@@ -19,7 +19,7 @@
 ## 2. 当前架构基线（请勿回退）
 
 1. **单主线双产品架构**（品牌与配置集中在 `products/`）：
-   - `products/stronghold/`（默认完整版）：`PRTS Stronghold`（`com.prts.stronghold` / `com.prts.stronghold.mobile`），含 3 域桌面终端（`01 战术跟打` · `02 实时战报` · `03 战术资料`）+ Android 攻略随行版。
+   - `products/stronghold/`（默认完整版）：`PRTS Stronghold`（`com.prts.stronghold` / `com.prts.stronghold.mobile`），含 4 域桌面终端（`01 战术跟打` · `02 实时战报` · `03 战术资料` · `04 趣味工具`）+ Android 攻略随行版。
    - `products/telemetry/`（独立纯净版 · A 模式 · **PRTS Stronghold Lite**）：`PRTS Stronghold Lite · 卫戍战报仪`（`com.stronghold.telemetry`），纯 PC 轻量战报工具，彻底剥离攻略、Boss 路线图与手机副屏，仅保留干员头像/字体与实时战报核心（40px+34px 极简顶栏、`1180×740` 总览、`460px` 侧边栏贴边 + 窗口记忆、牌库「追踪我场上干员」与桌面悬浮窗）。
    - 共享源码禁止硬编码单一产品名，统一经 `src/brand/productBrand.ts`、`products/<id>/product.json` 或 Android 资源读取。
 2. **Windows 桌面采集与启动**：
@@ -101,19 +101,28 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-11-28 16:09（完成 **本地战报默认落盘持久化 + 自定义保存目录迁移 UI**，并已完成 `2.2.0 → 2.2.0-p1` 云端热更新实机验证：① 新建主进程 [electron/report-store.cjs](../electron/report-store.cjs) 与 Preload `reportStore` IPC，默认保存至 `我的文档\PRTS Stronghold\BattleReports` / `PRTS Stronghold Lite\BattleReports`（单局原子 JSON，上限 100 局，重启/热更/重装均不丢失），支持原生选目录、自动迁移已有战报、一键打开目录与单局删除；② 新建 [useReportPersistence.ts](../src/desktop/useReportPersistence.ts) 与 [ReportStorageDialog.tsx](../src/desktop/ReportStorageDialog.tsx) 接入 PC Full 与 PC Lite（含 `localStorage` 旧壳兜底）；③ 已完成长图 PNG 导出双雷修复与 PC/Android 7B 盟约实时层数解码（`18b93ab`），并在 `hot-2.2.0-p1` 实测验通 Cloudflare 1.7 MB 签名热更）
-- **同步基线提交**：见 `git log -n 5 --oneline`
+- **最后更新**：2026-11-30 00:35（完成 **零 C 盘便携存储架构 + 自动迁移/C 盘清理工具 + OCR/悬浮窗闪烁与连局修复 + 04 趣味工具战术电台 BGM 选曲列表 & 存储弹窗 UI 重构**，并按用户指令发布了仅限 `v2.2.4+` 接收的 **`2.2.4-p1`** 隔离测试热更新）
+- **同步基线提交**：`0a9708a`（其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - `npm test` **268/268 全绿**（`tsc --noEmit` 通过 + TS 136/136 + Node 61/61 + Python 71/71）+ Cloudflare Worker **7/7 全绿**
-  - Cloudflare 线上全链路实测通过（`api.arknightsprts.ggff.net` 健康/鉴权/D1 读写 + `cdn.arknightsprts.ggff.net` 反代 GitHub Release + `hot-2.2.0-p1` 实机 1.73 MiB 增量热更验收通过）
-  - 本轮修复（已合入 `main` 并打包 `v2.2.2` 本地测试大包，未发公开 Release）：
-    1. **桌面悬浮窗多屏与显现兜底（`electron/hud-overlay.cjs`）**：改为锚定主窗口所在显示器工作区（不再在双屏时总弹出到主屏游戏背后），新增 `readyShowTimer` + `did-finish-load` 显现兜底、`revealHudWindow()` 置顶拉起与安全 GPU 非透明回退，杜绝「按钮亮黄但看不到悬浮窗」；
-    2. **首领战同口径对比、血量归零与跨回合隔离（`stats.py` / `analyzer.py` / `combat_meter.py` / `BattleReportPanels.tsx` / `BattleReportTelemetry.tsx` / `hudTelemetryViewModel.ts` / `HudStripApp.tsx`）**：修复 0 伤害 `310` 心跳误删 `366` 20%/50%/80% 达标信号、`R14→R15` 直切备战补采 R14 结算、击破首领血条归 `0`、R15 血条不再串扣 R14 伤害、战中悬浮窗默认公平「前3单卡」并标注 `全队 / 单卡 / 达标 / 未入前3`；
-    3. **302 协防/Boss 盟约解码与 `b3..b4` 探针 + 四人牌池规则提示（`wire.py` / `stats.py` / `analyzer.py` / `BattleReportDeckPool.tsx`）**：解出 `302` 协防与 Boss 部署帧中的 7B 盟约并支持 `b3..b4` 临时层数累加与诊断采集；核实官服四人共享池 `12/14/18/16/8/5` 不翻倍并补充说明提示。
-  - `npm run build:telemetry` → `npm run build` 双产品构建通过（`dist/` 停留在默认 `stronghold`）
-  - **换机密钥提醒**：当前生效的生产签名私钥与管理员密钥均只存本机仓外（未入 Git）：`work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`；若需在公司电脑签发 L1/L2 热更补丁或调 `/v1/admin/manifest`，请私下拷贝上述两个文件到公司仓库 `work/secrets/` 同路径
-  - **本地最新 `v2.2.2` 测试包（位于本机 `release/v2.2.2/`，未入 Git、未发 Release；全量包含 7B 盟约 + 302 协防/Boss 探针 + 本地战报目录 + 悬浮窗多屏修复 + Boss 血量/同口径修复）**
-  - **下次接续第一步**：见 [docs/CLOUD_HOTUPDATE_AND_COMPS_PLAN.md](CLOUD_HOTUPDATE_AND_COMPS_PLAN.md) —— ① 若验收 `v2.2.0` PC 双包无误，可发正式 GitHub Release（`v2.2.0`），之后所有前端修复均可 1.7 MB 热更秒推；② 进入 **Phase 2（`04 阵容工坊` 社区阵容库）**：先在本地起 Vite 模拟 UI（广场页 + 精简编辑器 + 与 `01 战术跟打` 联动）供验收样式后再接入 D1 API
+  - 全栈测试 **278/278 全绿**（`tsc --noEmit` 通过 + TS `141/141` + Node/Cloudflare Worker `66/66` + Python `71/71`）
+  - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
+- **本轮核心改动（已全部合入 `origin/main`）**：
+  1. **04 趣味工具 · 战术电台动态 BGM & UI 重构（`3297785` / `946ca38` / `0a9708a`）**：
+     - 4 个阶段插槽（开局 BP / 备战选购 / R14-15 首领战 / 本路协防）改为单一主操作条 **`♪ 当前曲目 | 选择 BGM ▾`** + 试听/还原按钮；点击打开弹出式 **BGM 选曲列表**（含内置 `Clip 1`–`Clip 4` + 四槽位共用 IndexedDB 本地上传曲库，支持列表内直接试听、上传、切换与删除）。
+     - 修复 `FunToolsView` 总控条挤压重叠、移除 250ms 根组件状态轮询消除开启 BGM 后的重绘卡顿、改用 50ms `setInterval` 淡入淡出，并阻止空大厅 `ocrSeenCount === 0` 误触发 BP 音乐。
+  2. **零 C 盘侵占便携存储架构 + 一键自动迁移 + C 盘清理工具（`cf160d2` / `00f47a7` / `a88453b` / `f938485` / `0a9708a`）**：
+     - 新增 `electron/storage-manager.cjs`（+ `tests/storage-manager.test.cjs`）、原生 WinForms `--pick-storage` 引导器（`scripts/windows-splash.cs` / `scripts/windows-startup.nsh`）与 `src/desktop/StorageManagerPanel.tsx`：非 C 盘自动在 EXE 同级建 `PRTS-Data`；仅当 EXE 位于 C 盘（或原路径失效）时弹窗选盘；覆盖更新自动继承路径；裁剪 Electron 50+ 无用语言包仅留 `zh-CN` / `en-US` 并限制 Chromium 缓存 64 MB。
+     - 支持应用内一键迁出 C 盘 / 更换目录自动迁移（退出→`robocopy`→校验→重置 `report-storage.json`→切指针→清旧目录→自动重启），并精简了存储与 C 盘残留弹窗布局使底部清理按钮一屏可见。
+     - 修复独立工具 `scripts/PRTS-C盘残留与卸载清理.bat` 在 `cmd.exe` 下闪退（改为纯 ASCII CRLF + PowerShell `-EncodedCommand` UTF-16LE Base64，实机 `cmd.exe` 验通）。
+  3. **OCR 连局识别、悬浮窗防闪烁与 Boss 遥测修复（`3ae9b57` / `f938485`）**：
+     - 移除 `electron/covenant-ocr.cjs` 后台 `pollOnce()` 中的 `captureWithHudHidden`（根治每 2.4s 悬浮窗闪烁），增加 6s 非禁选页冷却与 1080p `1.5x` 放大；修复 `src/desktop/battleBanSync.ts` 在对局 `settle`/`end` 后未恢复后续对局自动 OCR 禁选的问题；避免 `electron/hud-overlay.cjs` 重复 `setFocusable/setAlwaysOnTop` 抖动。
+     - 修正 Boss 战报 `366` 20%/50%/80% 达标覆盖小额单卡、保留同名双单卡、战中 Boss 余血上限条与 R14 阵亡余血推算/上限展示。
+- **云端热更新与发版现状（严格遵守用户约定：未获明确指令禁止自动推热更新 / tag / Release）**：
+  - **线上 `stable` 频道当前热更**：Full (`stronghold`) 与 Lite (`telemetry`) 均已发布并校验 **`2.2.4-p1`**（预发布标签 `hot-2.2.4-p1`，`make_latest=false`），**锁死 `minNativeVersion: "2.2.4"`、`native: null`** —— **`v2.2.1` / `v2.2.2` / `v2.2.3` 均不会收到推送**，仅供 `v2.2.4` 测试验收。
+  - **GitHub 公开正式版（Latest）**：仍保持 **`v2.1.0`** 未变。
+  - **家里本机测试包（未入 Git）**：`release/v2.2.4/` 含 `PRTS-Stronghold-Full-2.2.4-Win64.exe`、`PRTS-Stronghold-Lite-2.2.4-Win64.exe` 与 `PRTS-C盘残留与卸载清理.bat`。
+  - **换机密钥提醒**：生产签名私钥与 Cloudflare 管理令牌仅存本机仓外（未入 Git）：`work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`；若需在公司电脑签发 L1/L2 热更或更新 `/v1/admin/manifest`，请确认公司机同路径已有这两份文件。
+  - **家里工作区提示**：`docs/Npcap残留清理修复.bat` 为历史未跟踪文件，保持未入库。
 - **已发布最新正式版本（`v2.1.0` · Latest，2026-11-27 15:01 同步刷新 PC 双包至 GitHub Release）**：
   - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.1.0`（PC 双包已基于 `ea4439a` 替换更新）
   - **PC 完整版**：`PRTS-Stronghold-Full-2.1.0-Win64.exe`（229.48 MiB / 240,628,926 字节，SHA-256: `ab7286d246cc52e865edcefcfb7bf9d13714bd15fec4fdc9cdfe56934cc2f73d`）
@@ -177,8 +186,9 @@ npm run build
     - 解除 `BOSS_ROUNDS = (14, 15)` 硬编码，完整支持单人极速模拟 R9 等动态首领回合与单兵结算文案；同步修复移动端 LAN 导入动态首领伤害与已淘汰回合过滤。
     - 队友淘汰席位自动灰态斜纹并标 `已淘汰 · R×`，不伪造 0 漏怪且持卡自动回流共享池；`我` 徽章严格锁定真实本机席位，新增 `回我视角` 与局末自动保留回放防白屏；忽略本机阵亡后观战 311 包。
     - 新增「当局牌库」标签页：实时余量扣除（普通=1/金卡=3/阵亡回流）、1–6 本沙盘切换、精准超几何单刷/5刷/10刷/期望资金/升本收益对比/三连三选一概率，支持一键导入当前攻略核心阵容。
-- **未完成项 / 已知问题与次日上班接续第一步**：
-  - **次日上班第一步（优先）**：在公司/常用电脑执行 `git pull --ff-only origin main`，检查 `git log -n 5 --oneline`，并结合最新 `2.0.6` 全四端本地实测反馈推进收尾：
-    1. **PC / MuMu 实机验收**：实测 `PRTS-Stronghold-Full-2.0.6-Win64.exe` 与 `PRTS-Stronghold-Lite-2.0.6-Win64.exe` 在普通 PC 端及 MuMu 12 下的外侧贴边 / 内侧防挡黄条一键收起至顶部 HUD / `460×188` 双波与 2×2 盟约悬浮窗，以及 `Ctrl+Shift+F9` 诊断面板下的 MuMu 抓包稳定性；
-    2. **Android 实机验收**：实测 `PRTS-Stronghold-2.0.6-Android.apk`（5 页签「战报」闭环）与 `卫戍战报仪-Android-2.0.6.apk` 的局内横屏 `~136dp` 原生悬浮窗零遮挡表现、2×2 盟约显示与免 Root VPN 断线/加速器冲突自愈；
-    3. **发布决策**：实机验收确认无微调需求后，按需决定是否统一打正式版本并发布 GitHub Release（`v2.0.6` / `lite-v2.0.6`）。
+- **未完成项 / 已知问题与公司电脑接续第一步**：
+  - **公司电脑接续第一步**：执行 `git pull --ff-only origin main`，核对 `git log -n 10 --oneline` 与本文件；如需在公司电脑推送热更新，先确认 `work/secrets/` 已放入签名私钥与 Cloudflare Admin Token（并严格遵守「用户未明确指令不自动推热更新」约定）。
+  - **待跟进验收项**：
+    1. **`v2.2.4` + `2.2.4-p1` 热更新实机反馈**：确认新版 **战术电台 4 插槽与弹出式 BGM 曲库列表**（含是否将内置 4 首曲目精简为 3 首）、精简后的 **存储迁移/C 盘清理弹窗**、连局禁选 OCR 与悬浮窗无闪烁表现，以及独立 `PRTS-C盘残留与卸载清理.bat`；
+    2. **发版决策（经用户明确授权后执行）**：验收满意后，统一打包正式 PC 双包（含已内置新 UI 的 EXE + 清理 `.bat`）并发布 GitHub Latest Release，同时整理线上 `manifest.json`（避免长期停留在 `2.2.4-p1` 测试态）；
+    3. **后续规划**：参考 [docs/CLOUD_HOTUPDATE_AND_COMPS_PLAN.md](CLOUD_HOTUPDATE_AND_COMPS_PLAN.md) 推进 Phase 2（社区阵容工坊）。
