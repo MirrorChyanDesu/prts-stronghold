@@ -235,6 +235,11 @@ export interface StorageOverview {
   portableDir: string;
   source: 'env' | 'portable-ini' | 'pointer-ini' | 'auto-exedir' | 'legacy-appdata';
   isOnSystemDrive: boolean;
+  recommendedTarget?: {
+    drive: string;
+    path: string;
+    freeBytes: number;
+  } | null;
   freeBytesOnDataDrive: number | null;
   freeBytesOnCDrive: number | null;
   sizes: {

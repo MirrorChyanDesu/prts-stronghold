@@ -92,6 +92,28 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
     );
   }
 
+  const startAutoMigration = async (targetPath: string, includeReportsFlag = true) => {
+    setNotice('');
+    setError('');
+    setBusy('migrate');
+    try {
+      const res = await api.migrateRoot({
+        targetDir: targetPath,
+        includeReports: includeReportsFlag,
+      });
+      if (!res.ok) {
+        setError(res.error || '启动迁移失败');
+        setBusy(null);
+        return;
+      }
+      setPendingTarget(null);
+      setNotice(`已自动开始迁移至 ${res.newDataRoot}（含配置、本地 BGM 与战报），软件将在 2~3 秒内自动重启并清理旧缓存…`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '启动迁移失败');
+      setBusy(null);
+    }
+  };
+
   const handleChooseTarget = async () => {
     setNotice('');
     setError('');
@@ -99,39 +121,27 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
     try {
       const res = await api.chooseRoot();
       if (res.canceled) return;
-      if (!res.ok) {
+      if (!res.ok || !res.normalizedPath) {
         setError(res.error || '所选路径不可用');
         setPendingTarget(null);
+        return;
+      }
+      // 无风险提示时直接全自动迁移并重启，省去二次确认点击；仅在选中 C 盘或 OneDrive 时暂停提醒
+      if (!res.warning) {
+        await startAutoMigration(res.normalizedPath, migrateReports);
         return;
       }
       setPendingTarget(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : '选择目录失败');
     } finally {
-      setBusy(null);
+      setBusy(prev => (prev === 'choose' ? null : prev));
     }
   };
 
   const handleConfirmMigrate = async () => {
     if (!pendingTarget?.normalizedPath) return;
-    setNotice('');
-    setError('');
-    setBusy('migrate');
-    try {
-      const res = await api.migrateRoot({
-        targetDir: pendingTarget.normalizedPath,
-        includeReports: migrateReports,
-      });
-      if (!res.ok) {
-        setError(res.error || '启动迁移失败');
-        setBusy(null);
-        return;
-      }
-      setNotice(`已启动安全迁移至 ${res.newDataRoot}，软件即将自动退出并在迁移校验完成后重新启动…`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '启动迁移失败');
-      setBusy(null);
-    }
+    await startAutoMigration(pendingTarget.normalizedPath, migrateReports);
   };
 
   const handleClearCache = async () => {
@@ -289,14 +299,30 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
         </p>
 
         <div className="d-storage-mgr-actions">
+          {overview?.isOnSystemDrive && overview.recommendedTarget && (
+            <button
+              type="button"
+              className="d-button d-primary d-small"
+              disabled={busy !== null}
+              onClick={() => void startAutoMigration(overview.recommendedTarget!.path, true)}
+              title={`自动迁移全部数据至 ${overview.recommendedTarget.path}（目标盘剩余 ${fmtBytes(overview.recommendedTarget.freeBytes)}），迁移后自动重启并清理 C 盘旧缓存`}
+            >
+              <FolderCog size={13} />
+              <span>
+                {busy === 'migrate'
+                  ? '正在全自动迁移并重启…'
+                  : `一键自动迁出 C 盘（至 ${overview.recommendedTarget.drive} · 余 ${fmtBytes(overview.recommendedTarget.freeBytes)}）`}
+              </span>
+            </button>
+          )}
           <button
             type="button"
-            className="d-button d-primary d-small"
+            className={overview?.isOnSystemDrive && overview.recommendedTarget ? 'd-button d-small' : 'd-button d-primary d-small'}
             disabled={busy !== null}
             onClick={() => void handleChooseTarget()}
           >
             <FolderCog size={13} />
-            <span>{busy === 'choose' ? '选择中…' : '更改存储路径并迁移…'}</span>
+            <span>{busy === 'choose' ? '选择目录…' : busy === 'migrate' ? '迁移中…' : '选择新目录并自动迁移…'}</span>
           </button>
           <button
             type="button"

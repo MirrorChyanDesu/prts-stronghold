@@ -88,6 +88,26 @@ function getFreeBytesForPath(targetPath) {
   return null;
 }
 
+function recommendNonSystemRoot({ env = process.env, currentRoot = '', platform = process.platform } = {}) {
+  if (platform !== 'win32') return null;
+  const sysDrive = (env.SystemDrive || 'C:').replace(/\\+$/, '').toUpperCase();
+  let best = null;
+  for (let code = 68; code <= 90; code++) { // D..Z
+    const letter = `${String.fromCharCode(code)}:`;
+    if (letter === sysDrive) continue;
+    const driveRoot = `${letter}\\`;
+    if (!fs.existsSync(driveRoot)) continue;
+    const freeBytes = getFreeBytesForPath(driveRoot);
+    if (freeBytes === null || freeBytes < MIN_FREE_MARGIN_BYTES) continue;
+    const candidate = path.join(driveRoot, 'PRTS-Stronghold-Data');
+    if (currentRoot && path.resolve(currentRoot).toLowerCase() === candidate.toLowerCase()) continue;
+    if (!best || freeBytes > best.freeBytes) {
+      best = { drive: letter, path: candidate, freeBytes };
+    }
+  }
+  return best;
+}
+
 function measureDirBytes(dirPath, maxEntries = 20000) {
   if (!dirPath || !fs.existsSync(dirPath)) return 0;
   let total = 0;
@@ -459,6 +479,8 @@ function buildMigrationScript({
   if (oldRuntimeCacheDir) {
     lines.push(
       `if (${psQuote(oldRuntimeCacheDir)} -and (Test-Path ${psQuote(oldRuntimeCacheDir)})) { Remove-Item -Path ${psQuote(oldRuntimeCacheDir)} -Recurse -Force -ErrorAction SilentlyContinue }`,
+      `$parentOldCache = Split-Path -Parent ${psQuote(oldRuntimeCacheDir)}`,
+      'if ($parentOldCache -and (Test-Path $parentOldCache) -and -not (Get-ChildItem $parentOldCache -Force -ErrorAction SilentlyContinue)) { Remove-Item -Path $parentOldCache -Force -ErrorAction SilentlyContinue }',
     );
   }
   lines.push(
@@ -550,6 +572,7 @@ function installStorageManager({
     const cDriveCleanableBytes = cDriveResidues.filter((i) => i.canCleanNow).reduce((s, item) => s + item.bytes, 0);
 
     const sysDriveRoot = `${(process.env.SystemDrive || 'C:').replace(/\\+$/, '')}\\`;
+    const recommendedTarget = recommendNonSystemRoot({ env: process.env, currentRoot: effectiveRoot });
     return {
       productKey: key,
       dataRoot: bootstrap.dataRoot,
@@ -560,6 +583,7 @@ function installStorageManager({
       portableDir: bootstrap.portableDir,
       source: bootstrap.source,
       isOnSystemDrive: isSystemDrivePath(effectiveRoot),
+      recommendedTarget,
       freeBytesOnDataDrive: getFreeBytesForPath(effectiveRoot),
       freeBytesOnCDrive: getFreeBytesForPath(sysDriveRoot),
       sizes: {
@@ -774,6 +798,7 @@ module.exports = {
   measureDirBytes,
   productStorageKey,
   readPointerIni,
+  recommendNonSystemRoot,
   resolveBootstrapStorage,
   validateMigrationTarget,
   writePointerIni,

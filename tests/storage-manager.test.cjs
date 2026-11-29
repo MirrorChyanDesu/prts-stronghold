@@ -12,6 +12,7 @@ const {
   isSameOrSubPath,
   isSystemDrivePath,
   readPointerIni,
+  recommendNonSystemRoot,
   resolveBootstrapStorage,
   validateMigrationTarget,
   writePointerIni,
@@ -157,6 +158,12 @@ test('discoverCDriveResidues distinguishes active vs cleanable directories and s
 
     const uninstallScript = buildUninstallCleanupScript({ waitPid: 1234, pathsToDelete: [fullCache, liteCache] });
     assert.match(uninstallScript, /Stop-Process/);
+
+    const rec = recommendNonSystemRoot({ env: { SystemDrive: 'C:' }, platform: 'win32' });
+    if (rec) {
+      assert.ok(!/^C:/i.test(rec.drive));
+      assert.match(rec.path, /PRTS-Stronghold-Data$/);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
