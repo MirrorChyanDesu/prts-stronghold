@@ -102,7 +102,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
     try {
       # 裁掉右侧 20% 无效地图预览区，仅保留左侧 0..80% 宽度与全高度（含顶部模式标题）
       $mainCropW = [Math]::Max(1, [int]($src.Width * 0.80))
-      $scale = if ($src.Width -lt 1800) { 2.0 } else { 1.0 }
+      $scale = if ($src.Width -lt 1800) { 2.0 } elseif ($src.Width -lt 2400) { 1.5 } else { 1.0 }
       $scaled = [System.Drawing.Bitmap]::new([int]($mainCropW * $scale), [int]($src.Height * $scale))
       $g = [System.Drawing.Graphics]::FromImage($scaled)
       $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
@@ -713,6 +713,7 @@ function installCovenantOcr({
   let autoPollEnabled = true;
   let lastAutoFingerprint = '';
   let lastAutoAppliedSignature = '';
+  let lastAutoMissAt = 0;
   const accumulatedStates = new Map();
   let pollTimer;
 
@@ -799,10 +800,10 @@ function installCovenantOcr({
       const thumbBgra = thumbCaptured.image.toBitmap();
       const gate = looksLikeCovenantScreen(thumbBgra, thumbSize.width, thumbSize.height);
       if (!gate.match || gate.fingerprint === lastAutoFingerprint) return;
-      lastAutoFingerprint = gate.fingerprint;
+      if (lastAutoMissAt > 0 && Date.now() - lastAutoMissAt < 6000) return;
 
-      // Stage 2：门控命中且指纹变化后，暂时隐藏悬浮窗防遮挡，仅抓一次 1920×1080 高清画面送 WinRT OCR
-      const captured = await captureWithHudHidden(false, { width: 1920, height: 1080 });
+      // Stage 2：后台自动轮询只抓游戏窗口表面（WGC/PrintWindow 不受悬浮窗遮挡），绝对不隐藏悬浮窗以免导致周期性闪烁！
+      const captured = await captureGameOrScreen(false, { width: 1920, height: 1080 });
       if (!captured || disposed || !autoPollEnabled || mainWindow.isDestroyed()) return;
       const size = captured.image.getSize();
       if (Math.min(size.width, size.height) < 200) return;
@@ -813,7 +814,12 @@ function installCovenantOcr({
       const result = evaluateOcrLines(ocr.lines, bgra, size.width, size.height);
       const canMergePartial = accumulatedStates.size > 0 && !state.complete && result.seenCovenants.length >= 4;
       const validOpening = result.complete || (result.headerConfirmed && result.seenCovenants.length >= 16) || canMergePartial;
-      if (!validOpening) return;
+      if (!validOpening) {
+        lastAutoMissAt = Date.now();
+        return;
+      }
+      lastAutoMissAt = 0;
+      lastAutoFingerprint = gate.fingerprint;
 
       let conflictsBefore = 0;
       for (const [name, val] of Object.entries(result.stateByName || {})) {
@@ -937,6 +943,7 @@ function installCovenantOcr({
     autoPollEnabled = Boolean(enabled);
     if (autoPollEnabled) {
       lastAutoFingerprint = '';
+      lastAutoMissAt = 0;
     }
     return state;
   }
@@ -944,6 +951,7 @@ function installCovenantOcr({
   function reset() {
     lastAutoFingerprint = '';
     lastAutoAppliedSignature = '';
+    lastAutoMissAt = 0;
     accumulatedStates.clear();
     return publish({
       id: '',

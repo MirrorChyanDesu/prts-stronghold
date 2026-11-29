@@ -344,6 +344,12 @@ test('installCovenantOcr temporarily hides HUD during capture, restores even on 
     const errRes = await handlers.get('covenant-ocr-window')(senderEvent);
     assert.equal(errRes.status, 'error');
     assert.deepEqual(hudTimeline, ['hide', 'capture', 'restore']);
+
+    // Background auto-poll (window capture only) must NEVER hide/flicker the HUD!
+    hudTimeline.length = 0;
+    shouldThrowCapture = false;
+    await ocr.pollOnce();
+    assert.ok(!hudTimeline.includes('hide') && !hudTimeline.includes('restore'), 'pollOnce must not hide/flicker HUD');
   } finally {
     ocr.dispose();
   }

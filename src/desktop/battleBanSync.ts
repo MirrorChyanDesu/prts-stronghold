@@ -9,6 +9,7 @@ export interface LightBattleSyncMeta {
   current: number | null;
   latestRound: number | null;
   latestRoundSettled?: boolean;
+  matchEnded?: boolean;
   mode: string;
   bannedCovenants: string[];
   hasMatchActivity: boolean;
@@ -91,6 +92,7 @@ export function readLightBattleSyncMeta(rawReport: unknown): LightBattleSyncMeta
 
   let latestRound: number | null = null;
   let latestRoundSettled = false;
+  let matchEnded = false;
   for (let r = 15; r >= 1; r--) {
     const row = asObject(rounds[r]);
     if (row) {
@@ -100,6 +102,7 @@ export function readLightBattleSyncMeta(rawReport: unknown): LightBattleSyncMeta
         || (typeof row.unassigned_self_leaks === 'number' && Number.isSafeInteger(row.unassigned_self_leaks) && row.unassigned_self_leaks >= 0);
       const hasHelpFinish = row.assists_status === 'reported';
       latestRoundSettled = phase !== 'end' && (phase === 'settle' || hasSelfFinish || hasHelpFinish);
+      matchEnded = phase === 'end' || phase === 'settle';
       break;
     }
   }
@@ -145,6 +148,7 @@ export function readLightBattleSyncMeta(rawReport: unknown): LightBattleSyncMeta
     current,
     latestRound,
     ...(latestRoundSettled ? { latestRoundSettled: true } : {}),
+    ...(matchEnded ? { matchEnded: true } : {}),
     mode,
     bannedCovenants,
     hasMatchActivity,
@@ -162,6 +166,7 @@ export function resolvePacketSyncSnapshot(
   let liveRound: number | null = null;
   let liveRoundConfirmed = false;
   let hasMatchActivity = false;
+  let matchEnded = false;
 
   if (feed.report) {
     const meta = readLightBattleSyncMeta(feed.report);
@@ -170,6 +175,7 @@ export function resolvePacketSyncSnapshot(
       packetBans = meta.bannedCovenants;
       hasDownlink = meta.current !== null || Boolean(meta.mode) || packetBans.length > 0;
       hasMatchActivity = meta.hasMatchActivity;
+      matchEnded = Boolean(meta.matchEnded);
       if (meta.current !== null && meta.current >= 1 && meta.current <= 15) {
         liveRound = meta.current;
         liveRoundConfirmed = true;
@@ -182,10 +188,11 @@ export function resolvePacketSyncSnapshot(
     }
   }
 
-  const hasPacketBans = Boolean(matchKey && packetBans.length > 0);
-  const sameMatchKeptPaused = Boolean(matchKey && wasAutoPollPaused && previousMatchKey === matchKey);
+  const isLiveMatch = Boolean(matchKey && !matchEnded && feed.status === 'listening');
+  const hasPacketBans = Boolean(isLiveMatch && packetBans.length > 0);
+  const sameMatchKeptPaused = Boolean(isLiveMatch && wasAutoPollPaused && previousMatchKey === matchKey);
   const shouldPauseAutoPoll = Boolean(
-    matchKey && (
+    isLiveMatch && (
       hasPacketBans
       || (liveRound !== null && liveRound >= 1)
       || (hasDownlink && hasMatchActivity)
@@ -194,12 +201,12 @@ export function resolvePacketSyncSnapshot(
   );
 
   return {
-    matchKey,
-    packetBans,
+    matchKey: isLiveMatch ? matchKey : '',
+    packetBans: isLiveMatch ? packetBans : [],
     hasPacketBans,
     hasDownlink,
-    liveRound,
-    liveRoundConfirmed,
+    liveRound: isLiveMatch ? liveRound : null,
+    liveRoundConfirmed: isLiveMatch ? liveRoundConfirmed : false,
     shouldPauseAutoPoll,
   };
 }

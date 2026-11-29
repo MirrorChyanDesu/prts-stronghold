@@ -146,13 +146,21 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     return state;
   }
 
+  let appliedLocked = null;
+  function syncWindowLockFlags(locked) {
+    if (!hudWindow || hudWindow.isDestroyed()) return;
+    const nextLocked = Boolean(locked);
+    if (appliedLocked !== nextLocked) {
+      hudWindow.setIgnoreMouseEvents(nextLocked, { forward: true });
+      hudWindow.setFocusable(!nextLocked);
+      hudWindow.setAlwaysOnTop(true, 'screen-saver');
+      appliedLocked = nextLocked;
+    }
+  }
+
   function applyLockState(locked) {
     state = { ...state, locked: Boolean(locked) };
-    if (hudWindow && !hudWindow.isDestroyed()) {
-      hudWindow.setIgnoreMouseEvents(state.locked, { forward: true });
-      hudWindow.setFocusable(!state.locked);
-      hudWindow.setAlwaysOnTop(true, 'screen-saver');
-    }
+    syncWindowLockFlags(state.locked);
     return broadcast();
   }
 
@@ -180,14 +188,17 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     } catch {
       // ignore bounds query errors
     }
-    if (!hudWindow.isVisible()) {
+    const wasVisible = hudWindow.isVisible();
+    if (!wasVisible) {
       hudWindow.showInactive();
-    }
-    applyLockState(state.locked);
-    try {
-      hudWindow.moveTop();
-    } catch {
-      // ignore z-order errors
+      syncWindowLockFlags(state.locked);
+      try {
+        hudWindow.moveTop();
+      } catch {
+        // ignore z-order errors
+      }
+    } else {
+      syncWindowLockFlags(state.locked);
     }
   }
 
@@ -265,6 +276,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     hudWindow.on('closed', () => {
       clearReadyShowTimer();
       hudWindow = null;
+      appliedLocked = null;
       if (!disposed) {
         state = { ...state, open: false, locked: false, drawerCollapsed: false };
         broadcast();

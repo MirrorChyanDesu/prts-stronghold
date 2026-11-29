@@ -158,6 +158,21 @@ test('resolvePacketSyncSnapshot pauses OCR auto-poll for 0-ban matches and no-Np
   }, true, '2:3');
   assert.equal(nextMatchPre.matchKey, '2:4');
   assert.equal(nextMatchPre.shouldPauseAutoPoll, false);
+
+  // 8. Finished match (last round phase = settle / end) MUST resume OCR auto-poll for next match's BP screen
+  const finishedMatch = resolvePacketSyncSnapshot({
+    status: 'listening',
+    reportRun: 2,
+    report: {
+      capture: { match: 4, round: 14 },
+      battle_config: { mode_id: 'mode_multi_abyss', banned_bonds: ['yanShip'] },
+      players: { 1: 'A' },
+      rounds: { 14: { phase: 'settle' } },
+    },
+  }, true, '2:4');
+  assert.equal(finishedMatch.shouldPauseAutoPoll, false);
+  assert.equal(finishedMatch.hasPacketBans, false);
+  assert.equal(finishedMatch.matchKey, '');
 });
 
 test('normalizeBanSignature sorts and deduplicates banned covenants', () => {
