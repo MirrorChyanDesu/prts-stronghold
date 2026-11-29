@@ -46,8 +46,11 @@ test('restoreRadioConfig sanitizes corrupt JSON and preserves valid custom slot 
     enabled: true,
     volume: 1.8,
     crossfadeMs: -50,
+    customTracks: [
+      { id: 'trk1', name: 's14-bp.mp3', size: 123456, addedAt: 1700000000000 },
+    ],
     slots: {
-      bp: { enabled: true, source: 'custom', presetId: 'clip2', customName: 's14-bp.mp3', customSize: 123456 },
+      bp: { enabled: true, source: 'custom', presetId: 'clip2', customTrackId: 'trk1', customName: 's14-bp.mp3', customSize: 123456 },
       prep: { enabled: true, source: 'custom', presetId: 'invalid' }, // missing customName -> falls back to preset + defaultPreset
       boss: { enabled: false, source: 'preset', presetId: 'clip4' },
     },
@@ -55,7 +58,10 @@ test('restoreRadioConfig sanitizes corrupt JSON and preserves valid custom slot 
   assert.equal(restored.enabled, true);
   assert.equal(restored.volume, 1);
   assert.equal(restored.crossfadeMs, 0);
+  assert.equal(restored.customTracks.length, 1);
+  assert.equal(restored.customTracks[0].id, 'trk1');
   assert.equal(restored.slots.bp.source, 'custom');
+  assert.equal(restored.slots.bp.customTrackId, 'trk1');
   assert.equal(restored.slots.bp.presetId, 'clip2');
   assert.equal(restored.slots.bp.customName, 's14-bp.mp3');
   assert.equal(restored.slots.prep.source, 'preset');

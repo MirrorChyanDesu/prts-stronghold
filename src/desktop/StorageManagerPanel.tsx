@@ -7,7 +7,6 @@ import {
   FolderOpen,
   HardDrive,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -21,18 +20,9 @@ function fmtBytes(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function sourceLabel(source: StorageOverview['source']): string {
-  switch (source) {
-    case 'env':
-    case 'pointer-ini':
-      return '已记住自定义路径（更新自动继承）';
-    case 'portable-ini':
-      return '绿色便携模式（同目录自动跟随）';
-    case 'auto-exedir':
-      return '非 C 盘自动随 EXE 目录';
-    default:
-      return '旧版默认位置（AppData）';
-  }
+function compactPath(full: string): string {
+  if (!full) return '';
+  return full.replace(/^[A-Za-z]:\\Users\\[^\\]+\\/i, '~\\');
 }
 
 export function StorageManagerPanel({ active = true }: { active?: boolean }) {
@@ -84,8 +74,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
         <div>
           <strong>当前外壳版本尚未内置存储迁移与 C 盘清理接口</strong>
           <p>
-            本功能需要原生外壳支持（升级至新原生便携包后自动开启），可实现非 C 盘自动免弹窗落盘、C 盘首次启动弹窗选盘、软件内安全迁移与一键 C 盘残留清理。
-            若现在需要清理 C 盘旧缓存，可直接运行配套工具 <code>PRTS-C盘残留与卸载清理.bat</code>。
+            请升级至新版原生便携包以启用一键迁移，或直接运行配套脚本 <code>PRTS-C盘残留与卸载清理.bat</code>。
           </p>
         </div>
       </div>
@@ -107,7 +96,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
         return;
       }
       setPendingTarget(null);
-      setNotice(`已自动开始迁移至 ${res.newDataRoot}（含配置、本地 BGM 与战报），软件将在 2~3 秒内自动重启并清理旧缓存…`);
+      setNotice(`已开始自动迁移至 ${res.newDataRoot}，软件将在 2～3 秒内重启并清理旧缓存…`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '启动迁移失败');
       setBusy(null);
@@ -126,7 +115,6 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
         setPendingTarget(null);
         return;
       }
-      // 无风险提示时直接全自动迁移并重启，省去二次确认点击；仅在选中 C 盘或 OneDrive 时暂停提醒
       if (!res.warning) {
         await startAutoMigration(res.normalizedPath, migrateReports);
         return;
@@ -139,11 +127,6 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
     }
   };
 
-  const handleConfirmMigrate = async () => {
-    if (!pendingTarget?.normalizedPath) return;
-    await startAutoMigration(pendingTarget.normalizedPath, migrateReports);
-  };
-
   const handleClearCache = async () => {
     setNotice('');
     setError('');
@@ -151,7 +134,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
     try {
       const res = await api.clearCache();
       if (res.overview) setOverview(res.overview);
-      setNotice(res.freedBytes > 0 ? `已清理浏览器与脚本缓存，释放 ${fmtBytes(res.freedBytes)}。` : '缓存已处于干净状态。');
+      setNotice(res.freedBytes > 0 ? `已清理缓存，释放 ${fmtBytes(res.freedBytes)}。` : '浏览器缓存已干净。');
     } catch (err) {
       setError(err instanceof Error ? err.message : '清理缓存失败');
     } finally {
@@ -175,7 +158,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
         );
       }
       if (res.failed && res.failed.length > 0) {
-        setError(`部分目录仍被占用未能删除：${res.failed.join('、')}`);
+        setError(`部分目录被占用未能删除：${res.failed.join('、')}`);
       } else {
         setNotice(`已清理 ${res.cleanedCount ?? 0} 项 C 盘残留，释放 ${fmtBytes(res.freedBytes)}。`);
       }
@@ -205,9 +188,9 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
         return;
       }
       if (res.exiting) {
-        setNotice(`正在退出主程序并清理 C 盘全部 ${res.scheduledCount ?? 0} 个 PRTS 相关目录…`);
+        setNotice(`正在退出程序并清理 C 盘全部 ${res.scheduledCount ?? 0} 个 PRTS 目录…`);
       } else {
-        setNotice('C 盘当前未检测到任何 PRTS 相关残留目录。');
+        setNotice('C 盘当前无 PRTS 残留目录。');
         setUninstallArmed(false);
         setBusy(null);
       }
@@ -220,6 +203,10 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
   const toggleResidue = (id: string) => {
     setSelectedResidueIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
   };
+
+  const selectedBytes = (overview?.cDriveResidues ?? [])
+    .filter(item => selectedResidueIds.includes(item.id))
+    .reduce((sum, item) => sum + item.bytes, 0);
 
   return (
     <div className="d-storage-mgr">
@@ -236,15 +223,15 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
         </div>
       )}
 
-      {/* Section 1: Active Data Root & Two-Phase Safe Migration */}
+      {/* Block 1: Compact Storage Root & 1-Click Migration */}
       <section className={`d-panel d-storage-mgr-card${overview?.isOnSystemDrive ? ' is-warn' : ' is-safe'}`}>
         <header className="d-storage-mgr-head">
           <div className="d-storage-mgr-title">
-            <HardDrive size={15} />
-            <h3>应用数据存储位置与安全迁移</h3>
+            <HardDrive size={14} />
+            <h3>当前数据目录</h3>
             {overview && (
               <span className={`d-storage-mgr-pill${overview.isOnSystemDrive ? ' is-warn' : ' is-ok'}`}>
-                {overview.isOnSystemDrive ? '当前位于 C 盘 · 建议迁移' : '非 C 盘 · 零 C 盘侵占'}
+                {overview.isOnSystemDrive ? '位于 C 盘 · 建议迁出' : '非 C 盘 · 自动继承'}
               </span>
             )}
           </div>
@@ -255,48 +242,23 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
             onClick={() => void refresh()}
           >
             <RefreshCw size={12} className={loading ? 'd-hotupdate-spin' : undefined} />
-            <span>刷新统计</span>
+            <span>刷新</span>
           </button>
         </header>
 
-        <div className="d-storage-mgr-path-row">
+        <div className="d-storage-mgr-summary">
           <code className="d-storage-mgr-path" title={overview?.effectiveRoot ?? ''}>
-            {overview?.effectiveRoot ?? '正在读取存储路径…'}
+            {overview?.effectiveRoot ?? '读取中…'}
           </code>
-          {overview && <small className="d-storage-mgr-source">{sourceLabel(overview.source)}</small>}
+          {overview && (
+            <div className="d-storage-mgr-inline-stats">
+              <span>运行缓存 <b>{fmtBytes(overview.sizes.runtimeCacheBytes)}</b></span>
+              <span>配置 / BGM <b>{fmtBytes(overview.sizes.profileBytes)}</b></span>
+              <span>战报 <b>{fmtBytes(overview.sizes.reportsBytes)}</b></span>
+              <span>C 盘余 <b>{fmtBytes(overview.freeBytesOnCDrive)}</b></span>
+            </div>
+          )}
         </div>
-
-        {overview && (
-          <div className="d-storage-mgr-kpis">
-            <div className="d-storage-mgr-kpi">
-              <small>运行解包缓存</small>
-              <strong>{fmtBytes(overview.sizes.runtimeCacheBytes)}</strong>
-            </div>
-            <div className="d-storage-mgr-kpi">
-              <small>配置 / 热更 / BGM</small>
-              <strong>{fmtBytes(overview.sizes.profileBytes)}</strong>
-            </div>
-            <div className="d-storage-mgr-kpi">
-              <small>历史战报存档</small>
-              <strong>{fmtBytes(overview.sizes.reportsBytes)}</strong>
-            </div>
-            <div className="d-storage-mgr-kpi">
-              <small>浏览器缓存</small>
-              <strong>{fmtBytes(overview.sizes.browserCacheBytes)}</strong>
-            </div>
-            <div className="d-storage-mgr-kpi">
-              <small>C 盘当前可用</small>
-              <strong>{fmtBytes(overview.freeBytesOnCDrive)}</strong>
-            </div>
-          </div>
-        )}
-
-        <p className="d-storage-mgr-hint">
-          <ShieldCheck size={13} />
-          <span>
-            更改路径采用<strong>退出后先复制、再校验、最后切换指针并清理旧目录</strong>的两阶段原子迁移，不会因 Chromium 文件锁损坏 BGM 音频或配置；后续覆盖新版 EXE 将自动沿用新路径。
-          </span>
-        </p>
 
         <div className="d-storage-mgr-actions">
           {overview?.isOnSystemDrive && overview.recommendedTarget && (
@@ -305,13 +267,13 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
               className="d-button d-primary d-small"
               disabled={busy !== null}
               onClick={() => void startAutoMigration(overview.recommendedTarget!.path, true)}
-              title={`自动迁移全部数据至 ${overview.recommendedTarget.path}（目标盘剩余 ${fmtBytes(overview.recommendedTarget.freeBytes)}），迁移后自动重启并清理 C 盘旧缓存`}
+              title={`自动迁至 ${overview.recommendedTarget.path} 并重启清理旧缓存`}
             >
               <FolderCog size={13} />
               <span>
                 {busy === 'migrate'
-                  ? '正在全自动迁移并重启…'
-                  : `一键自动迁出 C 盘（至 ${overview.recommendedTarget.drive} · 余 ${fmtBytes(overview.recommendedTarget.freeBytes)}）`}
+                  ? '正在迁移并重启…'
+                  : `一键迁出 C 盘（至 ${overview.recommendedTarget.drive}）`}
               </span>
             </button>
           )}
@@ -320,9 +282,10 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
             className={overview?.isOnSystemDrive && overview.recommendedTarget ? 'd-button d-small' : 'd-button d-primary d-small'}
             disabled={busy !== null}
             onClick={() => void handleChooseTarget()}
+            title="选择新目录后将自动退出、复制校验、切换路径并重启（更新不丢失）"
           >
             <FolderCog size={13} />
-            <span>{busy === 'choose' ? '选择目录…' : busy === 'migrate' ? '迁移中…' : '选择新目录并自动迁移…'}</span>
+            <span>{busy === 'choose' ? '选择目录…' : busy === 'migrate' ? '迁移中…' : '更换目录并自动迁移…'}</span>
           </button>
           <button
             type="button"
@@ -331,7 +294,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
             onClick={() => void api.openDir(overview?.effectiveRoot)}
           >
             <FolderOpen size={13} />
-            <span>打开数据目录</span>
+            <span>打开目录</span>
           </button>
           <button
             type="button"
@@ -340,18 +303,15 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
             onClick={() => void handleClearCache()}
           >
             <Sparkles size={13} />
-            <span>{busy === 'cache' ? '清理中…' : '清理浏览器缓存'}</span>
+            <span>{busy === 'cache' ? '清理中…' : `清缓存 (${fmtBytes(overview?.sizes.browserCacheBytes)})`}</span>
           </button>
         </div>
 
         {pendingTarget?.ok && pendingTarget.normalizedPath && (
           <div className="d-storage-mgr-confirm">
             <div className="d-storage-mgr-confirm-head">
-              <strong>待确认迁移目标：</strong>
+              <strong>目标提醒：</strong>
               <code>{pendingTarget.normalizedPath}</code>
-              {pendingTarget.freeBytes != null && (
-                <small>目标盘剩余 {fmtBytes(pendingTarget.freeBytes)}</small>
-              )}
             </div>
             {pendingTarget.warning && (
               <p className="d-storage-mgr-warn-line">
@@ -365,24 +325,18 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
                 checked={migrateReports}
                 onChange={e => setMigrateReports(e.target.checked)}
               />
-              <span>同步迁移历史战报到新目录下（取消勾选则保留当前战报路径）</span>
+              <span>同步迁移历史战报到新目录</span>
             </label>
             <div className="d-storage-mgr-actions">
               <button
                 type="button"
                 className="d-button d-primary d-small"
                 disabled={busy !== null}
-                onClick={() => void handleConfirmMigrate()}
+                onClick={() => void startAutoMigration(pendingTarget.normalizedPath!, migrateReports)}
               >
-                <FolderCog size={13} />
-                <span>{busy === 'migrate' ? '正在启动迁移…' : '确认迁移并自动重启'}</span>
+                <span>仍要迁移并重启</span>
               </button>
-              <button
-                type="button"
-                className="d-button d-small"
-                disabled={busy !== null}
-                onClick={() => setPendingTarget(null)}
-              >
+              <button type="button" className="d-button d-small" onClick={() => setPendingTarget(null)}>
                 取消
               </button>
             </div>
@@ -390,17 +344,15 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
         )}
       </section>
 
-      {/* Section 2: C-Drive Residue & Uninstall Cleanup Tool */}
+      {/* Block 2: Compact C-Drive Residue & Uninstall Cleanup */}
       <section className="d-panel d-storage-mgr-card">
         <header className="d-storage-mgr-head">
           <div className="d-storage-mgr-title">
-            <Trash2 size={15} />
-            <h3>C 盘残留与卸载清理工具</h3>
+            <Trash2 size={14} />
+            <h3>C 盘残留清理</h3>
             {overview && (
               <span className={`d-storage-mgr-pill${overview.cDriveTotalBytes > 0 ? ' is-warn' : ' is-ok'}`}>
-                {overview.cDriveTotalBytes > 0
-                  ? `检测到 C 盘占用 ${fmtBytes(overview.cDriveTotalBytes)}`
-                  : 'C 盘无残留（0 B）'}
+                {overview.cDriveTotalBytes > 0 ? `共 ${fmtBytes(overview.cDriveTotalBytes)}` : '0 B 无残留'}
               </span>
             )}
           </div>
@@ -408,31 +360,32 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
 
         {overview && overview.cDriveResidues.length === 0 ? (
           <div className="d-storage-mgr-clean-ok">
-            <CheckCircle2 size={15} />
-            <span>未在 C 盘发现任何 PRTS 运行缓存、旧配置或热更残留文件。</span>
+            <CheckCircle2 size={14} />
+            <span>C 盘无任何 PRTS 缓存或残留文件。</span>
           </div>
         ) : (
           <div className="d-storage-mgr-list">
             {(overview?.cDriveResidues ?? []).map(item => {
               const checked = selectedResidueIds.includes(item.id);
               return (
-                <label key={item.id} className={`d-storage-mgr-row${item.isActive ? ' is-active' : ''}`}>
+                <label
+                  key={item.id}
+                  className={`d-storage-mgr-row${item.isActive ? ' is-active' : ''}`}
+                  title={`${item.path}\n${item.description}`}
+                >
                   <input
                     type="checkbox"
                     disabled={!item.canCleanNow || busy !== null}
                     checked={checked}
                     onChange={() => toggleResidue(item.id)}
                   />
-                  <div className="d-storage-mgr-row-info">
-                    <div className="d-storage-mgr-row-top">
-                      <strong>{item.label}</strong>
-                      <span className={`d-storage-mgr-tag${item.isActive ? ' is-lock' : item.category === 'pointer' ? ' is-ptr' : ' is-free'}`}>
-                        {item.isActive ? '当前使用中（需迁移或退出后清理）' : item.category === 'pointer' ? '仅彻底卸载清理' : '可立即安全清理'}
-                      </span>
-                    </div>
-                    <code title={item.path}>{item.path}</code>
-                    <small>{item.description}</small>
-                  </div>
+                  <span className="d-storage-mgr-row-name">
+                    <strong>{item.label}</strong>
+                    <code>{compactPath(item.path)}</code>
+                  </span>
+                  <span className={`d-storage-mgr-tag${item.isActive ? ' is-lock' : item.category === 'pointer' ? ' is-ptr' : ' is-free'}`}>
+                    {item.isActive ? '使用中' : item.category === 'pointer' ? '卸载时清' : '可清理'}
+                  </span>
                   <b className="d-storage-mgr-row-size">{fmtBytes(item.bytes)}</b>
                 </label>
               );
@@ -452,7 +405,9 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
               <span>
                 {busy === 'clean'
                   ? '清理中…'
-                  : `清理已选 C 盘残留（${selectedResidueIds.length} 项）`}
+                  : selectedResidueIds.length > 0
+                    ? `清理已选（${fmtBytes(selectedBytes)}）`
+                    : '清理已选'}
               </span>
             </button>
 
@@ -465,10 +420,10 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
               <Trash2 size={13} />
               <span>
                 {busy === 'uninstall'
-                  ? '正在退出并清理…'
+                  ? '正在退出清理…'
                   : uninstallArmed
                     ? '再次点击确认：退出并清空 C 盘全部 PRTS 文件'
-                    : '彻底卸载清理（退出并清空 C 盘全部相关文件）'}
+                    : '彻底卸载清理'}
               </span>
             </button>
 
@@ -491,7 +446,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
                 checked={uninstallIncludeReports}
                 onChange={e => setUninstallIncludeReports(e.target.checked)}
               />
-              <span>同时删除「我的文档」中的历史战报（默认不勾选，以防误删对局记录）</span>
+              <span>同时删除「我的文档」中的历史战报（默认保留）</span>
             </label>
           )}
         </div>
