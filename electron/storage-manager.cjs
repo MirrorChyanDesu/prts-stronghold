@@ -439,6 +439,9 @@ function buildMigrationScript({
   ];
   if (includeReports && oldReportsDir && newReportsDir && path.resolve(oldReportsDir).toLowerCase() !== path.resolve(newReportsDir).toLowerCase()) {
     lines.push(`SafeCopyDir ${psQuote(oldReportsDir)} ${psQuote(newReportsDir)}`);
+    // 若原先在 report-storage.json 里固定过旧自定义战报目录，随总目录一并迁移后应重置为跟随新默认目录
+    const migratedReportCfg = path.join(newProfileDir, 'report-storage.json');
+    lines.push(`if (Test-Path ${psQuote(migratedReportCfg)}) { Remove-Item -Path ${psQuote(migratedReportCfg)} -Force -ErrorAction SilentlyContinue }`);
   }
   const writeIniLines = (targetIni) => [
     `$iniDir = Split-Path -Parent ${psQuote(targetIni)}`,

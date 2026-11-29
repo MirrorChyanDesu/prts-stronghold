@@ -140,7 +140,22 @@ FunctionEnd
   StrCpy $prtsPointerIni "$LOCALAPPDATA\PRTS-Stronghold\${PRTS_POINTER_INI_NAME}"
 
   ; 1. Resolve existing storage root pointer (preserves user path across L1/L2 updates without re-prompting)
-  ReadINIStr $prtsDataRoot "$EXEDIR\prts-portable.ini" "storage" "dataRoot"
+  ;    If user moved the entire portable folder (EXE + PRTS-Data) to a new drive/folder, prefer the sibling PRTS-Data!
+  IfFileExists "$EXEDIR\PRTS-Data\${PRTS_PRODUCT_KEY}\profile\*.*" 0 prts_read_ini_pointer
+    StrCpy $0 "$EXEDIR\PRTS-Data"
+    Call PrtsTestWritableDir
+    ${If} $1 == "1"
+      StrCpy $prtsDataRoot "$0"
+      WriteINIStr "$EXEDIR\prts-portable.ini" "storage" "dataRoot" "$prtsDataRoot"
+      ${If} $LOCALAPPDATA != ""
+        CreateDirectory "$LOCALAPPDATA\PRTS-Stronghold"
+        WriteINIStr "$prtsPointerIni" "storage" "dataRoot" "$prtsDataRoot"
+      ${EndIf}
+    ${EndIf}
+prts_read_ini_pointer:
+  ${If} $prtsDataRoot == ""
+    ReadINIStr $prtsDataRoot "$EXEDIR\prts-portable.ini" "storage" "dataRoot"
+  ${EndIf}
   ${If} $prtsDataRoot == ""
   ${AndIf} $LOCALAPPDATA != ""
     ReadINIStr $prtsDataRoot "$prtsPointerIni" "storage" "dataRoot"
