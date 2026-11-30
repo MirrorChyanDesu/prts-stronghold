@@ -80,12 +80,15 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
   const [localError, setLocalError] = useState<string | null>(null);
   const lastPatchRef = useRef<HotUpdatePatchInfo | null>(null);
   const autoPromptedKeysRef = useRef<Set<string>>(new Set());
+  const latestStateRef = useRef<HotUpdateState | null>(null);
+  const lastAutoCheckAtRef = useRef<number>(0);
 
   useEffect(() => {
     if (!api) return;
     let mounted = true;
     const applyState = (next: HotUpdateState | null | undefined) => {
       if (!mounted || !next) return;
+      latestStateRef.current = next;
       if (next.availableUi) {
         lastPatchRef.current = next.availableUi;
       }
@@ -101,13 +104,48 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
         }
       }
     };
+    const triggerSilentCheck = (minIntervalMs: number) => {
+      if (!mounted) return;
+      const now = Date.now();
+      if (now - lastAutoCheckAtRef.current < minIntervalMs) return;
+      const cur = latestStateRef.current;
+      if (cur && (cur.status === 'checking' || cur.status === 'downloading' || cur.status === 'ready-to-restart' || cur.stagedUiVersion)) {
+        return;
+      }
+      lastAutoCheckAtRef.current = now;
+      void api.check().then(applyState).catch(() => {});
+    };
+
     const unsubscribe = api.onState(applyState);
+    let initialTimer: number | undefined;
     void api
       .confirmHealthy()
-      .then(applyState)
+      .then((res) => {
+        applyState(res);
+        // 若距上次检查已超过 60s（含页面重载或挂机场景），2 秒后自动补检一次，保证新推补丁能自动弹出
+        const checkedMs = res?.lastCheckedAt ? Date.parse(res.lastCheckedAt) : NaN;
+        if (!Number.isFinite(checkedMs) || Date.now() - checkedMs > 60_000) {
+          initialTimer = window.setTimeout(() => triggerSilentCheck(15_000), 2000);
+        }
+      })
       .catch(() => api.getState().then(applyState).catch(() => {}));
+
+    // 运行期间每 3 分钟静默巡检一次，切回窗口时按 60 秒节流复检；仅在发现全新补丁或当日首次时自动弹窗
+    const pollTimer = window.setInterval(() => triggerSilentCheck(150_000), 180_000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSilentCheck(60_000);
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
     return () => {
       mounted = false;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(pollTimer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
       unsubscribe?.();
     };
   }, [api]);

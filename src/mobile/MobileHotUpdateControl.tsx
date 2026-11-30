@@ -41,8 +41,26 @@ export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?
     bridge.confirmHealthy();
     if (overlay) return;
     sync();
-    const initial = window.setTimeout(() => { bridge.check(); sync(); }, 1500);
-    return () => { window.clearTimeout(initial); window.clearTimeout(timer.current); };
+    let lastCheckAt = 0;
+    const silentCheck = (minGapMs: number) => {
+      const now = Date.now();
+      if (now - lastCheckAt < minGapMs) return;
+      lastCheckAt = now;
+      bridge.check();
+      sync();
+    };
+    const initial = window.setTimeout(() => silentCheck(0), 1500);
+    const poll = window.setInterval(() => silentCheck(150_000), 180_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') silentCheck(60_000);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearTimeout(timer.current);
+    };
   }, [bridge, overlay, sync]);
 
   useEffect(() => {
