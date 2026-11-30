@@ -8,10 +8,14 @@ import {
   PACT_OPERATORS,
   PACT_STRATEGIES,
   PACT_WEAPONS,
+  filterPactBosses,
   filterPactEnemies,
   filterPactOperators,
   filterPactStrategies,
   filterPactWeapons,
+  parseCovenantSections,
+  parseStrategyMeta,
+  tokenizeRichEffect,
 } from '../data/pactEncyclopedia';
 import { TRANSFER_ITEM_RECIPES } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
@@ -108,4 +112,32 @@ test('filterPactWeapons, filterPactStrategies, and filterPactEnemies filter accu
   });
   assert.ok(topBosses.length >= 16);
   assert.ok(topBosses[0].hp >= topBosses[topBosses.length - 1].hp);
+
+  // Boss hidden vs normal filter
+  const normalBosses = filterPactBosses(PACT_BOSSES, { query: '', visibility: 'normal' });
+  const hiddenBosses = filterPactBosses(PACT_BOSSES, { query: '', visibility: 'hidden' });
+  assert.equal(normalBosses.length + hiddenBosses.length, PACT_BOSSES.length);
+  assert.ok(normalBosses.every((b) => !b.isHidden));
+  assert.ok(hiddenBosses.every((b) => b.isHidden));
+
+  // Rich effect tokenizer highlights timing, bond, and elite diff numbers
+  const diffTokens = tokenizeRichEffect('<进入休整期时>转化4层【乌萨斯】临时层数', '<进入休整期时>转化2层【乌萨斯】临时层数');
+  assert.ok(diffTokens.some((t) => t.kind === 'timing' && t.value === '进入休整期时'));
+  assert.ok(diffTokens.some((t) => t.kind === 'bond' && t.value === '【乌萨斯】'));
+  assert.ok(diffTokens.some((t) => t.kind === 'number-diff' && t.value === '4层'));
+
+  // Covenant section parser separates base effect and 6-op milestone
+  const yan = PACT_COVENANTS.find((c) => c.name === '炎')!;
+  const secs = parseCovenantSections(yan.formula);
+  assert.equal(secs.length, 2);
+  assert.equal(secs[0].kind, 'base');
+  assert.equal(secs[1].kind, 'full');
+
+  // Strategy meta parser extracts passive/active badge cleanly
+  const passiveMeta = parseStrategyMeta('被动效果：初始目标生命值为40点');
+  assert.equal(passiveMeta.actionKind, 'passive');
+  assert.equal(passiveMeta.body, '初始目标生命值为40点');
+  const activeMeta = parseStrategyMeta('拖拽使用（消耗0）：选择一名我方干员');
+  assert.equal(activeMeta.actionKind, 'active');
+  assert.equal(activeMeta.actionBadge, '拖拽·消耗0');
 });

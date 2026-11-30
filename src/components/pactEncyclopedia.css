@@ -1,4 +1,4 @@
-/* 青逝痕 Tenkinoko 制作 — 03 战术资料（盟约与干员查询中心）PRTS × 终末地工业风 */
+/* 青逝痕 Tenkinoko 制作 — 03 战术资料（盟约与干员查询中心）PRTS × 终末地工业风 v2 */
 
 .pe-shell {
   display: flex;
@@ -126,7 +126,7 @@
 .pe-search-input {
   width: 100%;
   height: 30px;
-  padding: 0 42px 0 28px;
+  padding: 0 36px 0 28px;
   background: #0a0c10;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 2px;
@@ -189,6 +189,44 @@
 
 .pe-comp-select:focus {
   border-color: #00e5ff;
+}
+
+/* 富文本高亮词条（解决没有焦点、看不出重点变化） */
+.pe-rt-timing {
+  display: inline-block;
+  padding: 0 5px;
+  margin-right: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 2px;
+  vertical-align: 1px;
+}
+
+.pe-rt-bond {
+  color: #67e8f9;
+  font-weight: 700;
+}
+
+.pe-rt-num {
+  font-family: var(--font-mono, 'Bahnschrift', monospace);
+  font-weight: 800;
+  color: #fde047;
+  padding: 0 1px;
+}
+
+.pe-rt-num-diff {
+  display: inline-block;
+  font-family: var(--font-mono, 'Bahnschrift', monospace);
+  font-weight: 800;
+  color: #0b0c0e;
+  background: #ffe600;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 2px;
+  line-height: 1.35;
 }
 
 /* 主工作区 */
@@ -285,11 +323,11 @@
 
 .pe-bond-btn:hover {
   background: #1c222d;
-  border-color: rgba(255, 230, 0, 0.4);
+  border-color: rgba(255, 230, 0, 0.45);
 }
 
 .pe-bond-btn.is-selected {
-  background: rgba(255, 230, 0, 0.14);
+  background: rgba(255, 230, 0, 0.16);
   border-color: #ffe600;
   color: #fff6a6;
 }
@@ -387,7 +425,7 @@
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 12px 16px 24px;
+  padding: 12px 16px 28px;
 }
 
 .pe-toolbar {
@@ -396,7 +434,7 @@
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
@@ -436,8 +474,8 @@
 }
 
 .pe-pill-btn {
-  padding: 3px 8px;
-  font-size: 11px;
+  padding: 4px 9px;
+  font-size: 11.5px;
   font-weight: 600;
   color: #9ba4b2;
   background: transparent;
@@ -461,40 +499,52 @@
   background: #00e5ff;
 }
 
+.pe-pill-btn.is-purple.is-active {
+  color: #0b0c0e;
+  background: #c084fc;
+}
+
 .pe-action-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  font-size: 11px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: #c8d1df;
+  color: #d6dde8;
   background: #141820;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 2px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .pe-action-btn:hover {
-  border-color: rgba(255, 230, 0, 0.45);
+  border-color: rgba(255, 230, 0, 0.5);
   color: #ffe600;
 }
 
+.pe-action-btn.is-active {
+  background: rgba(255, 230, 0, 0.14);
+  border-color: #ffe600;
+  color: #fff3a8;
+}
+
 .pe-select {
-  height: 26px;
+  height: 28px;
   padding: 0 8px;
-  font-size: 11px;
+  font-size: 11.5px;
   color: #d6dde8;
   background: #141820;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 2px;
   outline: none;
 }
 
-/* 阶数分组标题 */
+/* 阶数/分组标题 */
 .pe-tier-section {
-  margin-bottom: 18px;
+  margin-bottom: 20px;
 }
 
 .pe-tier-head {
@@ -502,13 +552,13 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
-  padding-left: 8px;
+  padding-left: 9px;
   border-left: 3px solid var(--tier-color, #ffe600);
 }
 
 .pe-tier-title {
   font-family: var(--font-mono, monospace);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 800;
   color: var(--tier-color, #ffe600);
   letter-spacing: 0.04em;
@@ -516,48 +566,42 @@
 
 .pe-tier-sub {
   font-size: 11.5px;
-  color: #7c8798;
+  color: #8b95a5;
 }
 
 /* 干员大卡网格 */
 .pe-op-grid-large {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 10px;
-}
-
-.pe-op-grid-small {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 11px;
 }
 
 .pe-op-card {
   position: relative;
   display: flex;
-  gap: 11px;
-  padding: 10px;
+  gap: 12px;
+  padding: 11px 12px;
   background: #13171f;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 2px;
   content-visibility: auto;
-  contain-intrinsic-size: auto 138px;
+  contain-intrinsic-size: auto 144px;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .pe-op-card:hover {
   background: #171c26;
-  border-color: rgba(255, 230, 0, 0.35);
+  border-color: rgba(255, 230, 0, 0.4);
 }
 
 .pe-op-card.is-comp-core {
-  border-color: rgba(0, 229, 255, 0.42);
+  border-color: rgba(0, 229, 255, 0.45);
   box-shadow: inset 2px 0 0 #00e5ff;
 }
 
 .pe-op-card.is-elite {
-  border-color: rgba(255, 230, 0, 0.45);
-  background: linear-gradient(135deg, rgba(255, 230, 0, 0.06), #13171f 55%);
+  border-color: rgba(255, 230, 0, 0.5);
+  background: linear-gradient(135deg, rgba(255, 230, 0, 0.07), #13171f 58%);
 }
 
 .pe-op-avatar-col {
@@ -598,7 +642,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .pe-op-top {
@@ -616,8 +660,8 @@
 }
 
 .pe-op-name {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 14.5px;
+  font-weight: 800;
   color: #f8fafc;
   background: none;
   border: none;
@@ -636,19 +680,26 @@
 .pe-skill-chip {
   font-size: 10.5px;
   font-weight: 700;
-  padding: 1px 5px;
+  padding: 1px 6px;
   background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.13);
   border-radius: 2px;
   color: #cbd5e1;
   flex-shrink: 0;
 }
 
-.pe-cost-chip {
+.pe-cost-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   font-family: var(--font-mono, monospace);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
-  color: #fbbf24;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #fde047;
+  background: rgba(250, 204, 21, 0.12);
+  border: 1px solid rgba(250, 204, 21, 0.35);
   flex-shrink: 0;
 }
 
@@ -660,25 +711,54 @@
   flex-wrap: wrap;
 }
 
-.pe-trigger-badge {
-  font-size: 10.5px;
-  color: #8b95a5;
+/* 高辨识语义触发机制胶囊 */
+.pe-trigger-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  line-height: 1.3;
+}
+
+.pe-trigger-pill.is-stack-loop {
+  color: #5eead4;
+  background: rgba(20, 184, 166, 0.14);
+  border-color: rgba(45, 212, 191, 0.38);
+}
+
+.pe-trigger-pill.is-stack-once {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.38);
+}
+
+.pe-trigger-pill.is-combat {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(251, 113, 133, 0.38);
+}
+
+.pe-trigger-pill.is-prep {
+  color: #d8b4fe;
+  background: rgba(168, 85, 247, 0.14);
+  border-color: rgba(192, 132, 252, 0.38);
 }
 
 .pe-grade-toggle {
   display: inline-flex;
   background: #0a0c10;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 2px;
   padding: 1px;
   flex-shrink: 0;
 }
 
 .pe-grade-btn {
-  padding: 1px 6px;
+  padding: 1px 7px;
   font-size: 10.5px;
   font-weight: 700;
   color: #8b95a5;
@@ -702,20 +782,20 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
 }
 
 .pe-op-bond-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
+  gap: 4px;
+  padding: 2px 7px;
   font-size: 11px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 2px;
-  color: #d6dde8;
+  color: #e2e8f0;
   cursor: pointer;
 }
 
@@ -741,15 +821,11 @@
 }
 
 .pe-op-desc {
-  font-size: 12px;
-  line-height: 1.5;
-  color: #cfd7e3;
+  font-size: 12.2px;
+  line-height: 1.58;
+  color: #d3dce8;
   white-space: pre-line;
   margin: 0;
-}
-
-.pe-op-card.is-elite .pe-op-desc {
-  color: #fff4b8;
 }
 
 .pe-op-footer {
@@ -757,12 +833,13 @@
   align-items: center;
   justify-content: space-between;
   margin-top: auto;
-  padding-top: 3px;
+  padding-top: 2px;
 }
 
 .pe-detail-link {
-  font-size: 10.5px;
-  color: #00e5ff;
+  font-size: 11px;
+  font-weight: 600;
+  color: #38bdf8;
   background: none;
   border: none;
   padding: 0;
@@ -773,36 +850,16 @@
 }
 
 .pe-detail-link:hover {
+  color: #7cf3ff;
   text-decoration: underline;
 }
 
-/* 干员小卡 */
-.pe-op-card-small {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
-  background: #13171f;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 2px;
-  cursor: pointer;
-  transition: border-color 0.12s ease;
-}
-
-.pe-op-card-small:hover {
-  border-color: rgba(255, 230, 0, 0.45);
-}
-
-.pe-op-card-small.is-comp-core {
-  border-color: rgba(0, 229, 255, 0.42);
-}
-
-/* 列表模式表格 */
+/* 列表模式表格（更疏朗、精锐差值亮金聚焦） */
 .pe-table-wrap {
   overflow-x: auto;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 2px;
-  background: #11151c;
+  background: #10141b;
 }
 
 .pe-table {
@@ -811,26 +868,36 @@
   font-size: 12px;
 }
 
+.pe-table.is-ops {
+  table-layout: fixed;
+}
+
+.pe-table.is-ops td {
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
 .pe-table th {
   text-align: left;
-  padding: 8px 10px;
+  padding: 9px 12px;
   font-size: 11px;
   font-weight: 700;
-  color: #8b95a5;
-  background: #0d1016;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+  background: #0c0f14;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   white-space: nowrap;
 }
 
 .pe-table td {
-  padding: 7px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   color: #d6dde8;
   vertical-align: middle;
+  line-height: 1.55;
 }
 
 .pe-table tbody tr:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(255, 230, 0, 0.03);
 }
 
 .pe-num {
@@ -838,34 +905,36 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 盟约 26 卡片 */
+/* 盟约 26 卡片（2列宽松焦点卡片 + 分段结构化效果） */
 .pe-cov-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(460px, 1fr));
+  gap: 12px;
 }
 
 .pe-cov-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: 10px;
+  padding: 14px;
   background: #13171f;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 2px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 185px;
 }
 
 .pe-cov-card.is-core {
-  border-top: 2px solid #ffe600;
+  border-left: 3px solid #ffe600;
 }
 
 .pe-cov-card.is-sub {
-  border-top: 2px solid #00e5ff;
+  border-left: 3px solid #00e5ff;
 }
 
 .pe-cov-card.is-banned {
   border-color: rgba(255, 59, 48, 0.45);
-  opacity: 0.7;
+  opacity: 0.72;
 }
 
 .pe-cov-head {
@@ -879,42 +948,79 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .pe-cov-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 800;
   color: #f8fafc;
 }
 
-.pe-cov-formula {
-  font-size: 12px;
-  line-height: 1.55;
-  color: #dce3ee;
-  white-space: pre-line;
+.pe-cov-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pe-cov-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   padding: 8px 10px;
   background: #0d1016;
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 2px;
 }
 
+.pe-cov-sec.is-full {
+  background: rgba(255, 230, 0, 0.045);
+  border-color: rgba(255, 230, 0, 0.22);
+}
+
+.pe-cov-sec.is-milestone {
+  background: rgba(0, 229, 255, 0.045);
+  border-color: rgba(0, 229, 255, 0.22);
+}
+
+.pe-cov-sec-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #94a3b8;
+}
+
+.pe-cov-sec.is-full .pe-cov-sec-tag {
+  color: #ffe600;
+}
+
+.pe-cov-sec.is-milestone .pe-cov-sec-tag {
+  color: #38bdf8;
+}
+
+.pe-cov-sec-text {
+  font-size: 12.2px;
+  line-height: 1.58;
+  color: #dce3ee;
+}
+
 /* 武器 70 卡片 */
 .pe-weapon-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(305px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 11px;
 }
 
 .pe-weapon-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 11px;
+  gap: 9px;
+  padding: 12px;
   background: #13171f;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 2px;
   content-visibility: auto;
-  contain-intrinsic-size: auto 130px;
+  contain-intrinsic-size: auto 138px;
 }
 
 .pe-weapon-card.is-transfer {
@@ -928,61 +1034,129 @@
 }
 
 .pe-weapon-recipe {
-  padding: 7px 9px;
-  background: rgba(255, 230, 0, 0.05);
+  padding: 8px 10px;
+  background: rgba(255, 230, 0, 0.045);
   border: 1px solid rgba(255, 230, 0, 0.22);
   border-radius: 2px;
   font-size: 11.5px;
-  color: #e2e8f0;
+  color: #d6dde8;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
-/* 策略 61 卡片 */
+/* 策略 61 卡片（3列宽卡 + 清晰操作徽章 + 效果聚焦） */
 .pe-strat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 12px;
 }
 
 .pe-strat-card {
   display: flex;
-  gap: 10px;
-  padding: 10px;
+  gap: 12px;
+  padding: 12px;
   background: #13171f;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 2px;
   content-visibility: auto;
-  contain-intrinsic-size: auto 110px;
+  contain-intrinsic-size: auto 132px;
+  transition: border-color 0.14s ease;
+}
+
+.pe-strat-card:hover {
+  border-color: rgba(255, 230, 0, 0.35);
 }
 
 .pe-strat-img {
-  width: 56px;
-  height: 56px;
+  width: 58px;
+  height: 58px;
   object-fit: cover;
   border-radius: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   background: #0a0c10;
   flex-shrink: 0;
 }
 
-/* Boss 17 卡片 */
+.pe-strat-kind {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid transparent;
+}
+
+.pe-strat-kind.is-passive {
+  color: #5eead4;
+  background: rgba(20, 184, 166, 0.14);
+  border-color: rgba(45, 212, 191, 0.35);
+}
+
+.pe-strat-kind.is-active {
+  color: #fde047;
+  background: rgba(250, 204, 21, 0.14);
+  border-color: rgba(250, 204, 21, 0.38);
+}
+
+.pe-strat-subnote {
+  padding: 6px 8px;
+  background: #0d1016;
+  border-left: 2px solid rgba(0, 229, 255, 0.45);
+  border-radius: 1px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #9fb0c6;
+}
+
+/* Boss 17 卡片（清爽卡片 + 点击右侧抽屉展开详情） */
 .pe-boss-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
 }
 
 .pe-boss-card {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 12px;
+  gap: 10px;
+  padding: 13px;
   background: #13171f;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-left: 3px solid #ff3b30;
   border-radius: 2px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 172px;
+}
+
+.pe-boss-card:hover {
+  background: #171c26;
+  border-color: rgba(255, 230, 0, 0.45);
+}
+
+.pe-boss-card.is-hidden {
+  border-left-color: #c084fc;
+}
+
+.pe-boss-tag-normal {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #ff9b95;
+  background: rgba(255, 59, 48, 0.14);
+  border: 1px solid rgba(255, 59, 48, 0.38);
+}
+
+.pe-boss-tag-hidden {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #e9d5ff;
+  background: rgba(168, 85, 247, 0.18);
+  border: 1px solid rgba(192, 132, 252, 0.48);
 }
 
 .pe-boss-stats {
@@ -1005,66 +1179,106 @@
 
 .pe-boss-stat-val {
   font-family: var(--font-mono, monospace);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 800;
   color: #f8fafc;
 }
 
-/* 干员详情弹窗 */
-.pe-modal-backdrop {
+/* 右侧滑出侧边抽屉（统一用于：图文盟约筛选抽屉 / 干员详情 / Boss 详情） */
+.pe-drawer-backdrop {
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(5, 7, 10, 0.78);
+  background: rgba(5, 7, 10, 0.62);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
+  justify-content: flex-end;
 }
 
-.pe-modal {
-  width: min(680px, 100%);
-  max-height: 84vh;
+.pe-drawer {
+  width: min(440px, 92vw);
+  height: 100%;
   display: flex;
   flex-direction: column;
-  background: #12161e;
-  border: 1px solid rgba(255, 230, 0, 0.45);
-  border-radius: 2px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
-  overflow: hidden;
+  background: #10141c;
+  border-left: 1px solid rgba(255, 230, 0, 0.4);
+  box-shadow: -18px 0 48px rgba(0, 0, 0, 0.65);
 }
 
-.pe-modal-head {
+.pe-drawer.is-wide {
+  width: min(560px, 94vw);
+}
+
+.pe-drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  background: #0d1016;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 10px;
+  padding: 13px 16px;
+  background: #0c0f15;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  flex-shrink: 0;
 }
 
-.pe-modal-body {
-  padding: 14px 16px 18px;
+.pe-drawer-body {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  padding: 14px 16px 22px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
-.pe-modal-block {
+.pe-drawer-block {
   padding: 10px 12px;
   background: #0d1016;
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 2px;
 }
 
-.pe-modal-block h4 {
-  margin: 0 0 6px;
+.pe-drawer-block h4 {
+  margin: 0 0 8px;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 800;
   color: #ffe600;
   letter-spacing: 0.04em;
+}
+
+.pe-drawer-bond-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.pe-drawer-bond-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #151a24;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.pe-drawer-bond-card:hover {
+  border-color: rgba(255, 230, 0, 0.5);
+  background: #1b2230;
+}
+
+.pe-drawer-bond-card.is-selected {
+  background: rgba(255, 230, 0, 0.16);
+  border-color: #ffe600;
+  color: #fff5aa;
+}
+
+.pe-drawer-bond-card.is-empty {
+  opacity: 0.42;
 }
 
 .pe-empty {
@@ -1084,9 +1298,15 @@
     width: 185px;
   }
   .pe-comp-select {
-    max-width: 138px;
+    max-width: 145px;
   }
   .pe-op-grid-large {
-    grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  }
+  .pe-cov-grid {
+    grid-template-columns: 1fr;
+  }
+  .pe-strat-grid {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   }
 }

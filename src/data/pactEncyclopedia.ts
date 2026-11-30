@@ -237,3 +237,142 @@ export function filterPactEnemies(
   });
   return [...filtered].sort((a, b) => b[options.sortBy] - a[options.sortBy]);
 }
+
+export function filterPactBosses(
+  bosses: readonly PactBoss[],
+  options: { query: string; visibility: 'all' | 'normal' | 'hidden' },
+): PactBoss[] {
+  const q = options.query.trim().toLowerCase();
+  return bosses.filter((b) => {
+    if (options.visibility === 'normal' && b.isHidden) return false;
+    if (options.visibility === 'hidden' && !b.isHidden) return false;
+    if (q && !`${b.name} ${b.bossId} ${b.enemyId}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+export interface CovenantSection {
+  tag: string;
+  kind: 'base' | 'milestone' | 'full';
+  text: string;
+}
+
+export function parseCovenantSections(formula: string): CovenantSection[] {
+  const lines = formula
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.map((line, idx) => {
+    const condMatch = /^<([^>]+)>(.*)$/.exec(line);
+    if (condMatch) {
+      const cond = condMatch[1].trim();
+      const rest = condMatch[2].trim();
+      const isFull = /在场\s*6|6\s*名/.test(cond);
+      return {
+        tag: isFull ? '6人满编质变' : cond,
+        kind: isFull ? 'full' : 'milestone',
+        text: rest || line,
+      };
+    }
+    return {
+      tag: idx === 0 ? '基础效果' : '补充机制',
+      kind: 'base',
+      text: line,
+    };
+  });
+}
+
+export interface StrategyParsedMeta {
+  actionKind: 'passive' | 'active';
+  actionBadge: string;
+  unlockNote: string;
+  body: string;
+  subNotes: string[];
+}
+
+export function parseStrategyMeta(effect: string): StrategyParsedMeta {
+  const lines = effect
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  let unlockNote = '';
+  let actionKind: 'passive' | 'active' = 'passive';
+  let actionBadge = '被动';
+  const mainLines: string[] = [];
+  const subNotes: string[] = [];
+
+  for (const line of lines) {
+    if (/^第\d+回合解锁$/.test(line)) {
+      unlockNote = line;
+      continue;
+    }
+    if (/^<[^>]+>[：:]/.test(line) || /^第[\d、]+回合.*升级/.test(line)) {
+      subNotes.push(line);
+      continue;
+    }
+    const passiveMatch = /^被动效果[：:]\s*(.*)$/.exec(line);
+    if (passiveMatch) {
+      actionKind = 'passive';
+      actionBadge = '被动';
+      if (passiveMatch[1]) mainLines.push(passiveMatch[1]);
+      continue;
+    }
+    const activeMatch = /^(拖拽使用|点击使用)(?:[（(]([^）)]+)[）)])?[：:]\s*(.*)$/.exec(line);
+    if (activeMatch) {
+      actionKind = 'active';
+      const costText = activeMatch[2] ? `·${activeMatch[2]}` : '';
+      actionBadge = `${activeMatch[1] === '拖拽使用' ? '拖拽' : '点击'}${costText}`;
+      if (activeMatch[3]) mainLines.push(activeMatch[3]);
+      continue;
+    }
+    mainLines.push(line);
+  }
+
+  return {
+    actionKind,
+    actionBadge,
+    unlockNote,
+    body: mainLines.join('\n') || effect,
+    subNotes,
+  };
+}
+
+export type RichEffectTokenKind = 'text' | 'timing' | 'bond' | 'number' | 'number-diff';
+
+export interface RichEffectToken {
+  kind: RichEffectTokenKind;
+  value: string;
+}
+
+const RICH_TOKEN_RE = /(<[^<>\n]{1,22}>|【[^【】\n]{1,12}】|[+-]?\(\d+(?:\.\d+)?(?:\s*[+×x*]\s*\d+(?:\.\d+)?(?:×层数|层数)?)*\)%?|[+-]?\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)*(?:%|层|秒|名|点|格|次|资金|阶)?)/g;
+
+export function tokenizeRichEffect(text: string, baselineText?: string): RichEffectToken[] {
+  if (!text) return [];
+  const baseNums = baselineText
+    ? new Set((baselineText.match(RICH_TOKEN_RE) || []).filter((t) => !t.startsWith('<') && !t.startsWith('【')))
+    : null;
+
+  const tokens: RichEffectToken[] = [];
+  let lastIndex = 0;
+  for (const match of text.matchAll(RICH_TOKEN_RE)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIndex) {
+      tokens.push({ kind: 'text', value: text.slice(lastIndex, idx) });
+    }
+    const raw = match[0];
+    if (raw.startsWith('<') && raw.endsWith('>')) {
+      tokens.push({ kind: 'timing', value: raw.slice(1, -1) });
+    } else if (raw.startsWith('【') && raw.endsWith('】')) {
+      tokens.push({ kind: 'bond', value: raw });
+    } else {
+      const isDiff = Boolean(baseNums && !baseNums.has(raw));
+      tokens.push({ kind: isDiff ? 'number-diff' : 'number', value: raw });
+    }
+    lastIndex = idx + raw.length;
+  }
+  if (lastIndex < text.length) {
+    tokens.push({ kind: 'text', value: text.slice(lastIndex) });
+  }
+  return tokens;
+}
