@@ -783,6 +783,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         },
       })
     : null;
+  let ocrPrevMainOpacity = 1;
   const covenantOcr = process.platform === 'win32' && product.mode === 'full'
     ? installCovenantOcr({
         mainWindow,
@@ -790,7 +791,25 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         desktopCapturer,
         clipboard,
         globalShortcut,
+        isSingleDisplay: () => {
+          try {
+            return screen.getAllDisplays().length <= 1;
+          } catch {
+            return false;
+          }
+        },
         setHudTemporarilyHidden: (hidden) => Boolean(hudOverlay?.setTemporarilyHidden?.(hidden)),
+        setMainWindowTemporarilyHidden: (hidden) => {
+          if (mainWindow.isDestroyed()) return false;
+          if (hidden) {
+            if (!mainWindow.isVisible() || mainWindow.isMinimized()) return false;
+            ocrPrevMainOpacity = typeof mainWindow.getOpacity === 'function' ? mainWindow.getOpacity() : 1;
+            mainWindow.setOpacity(0);
+            return true;
+          }
+          mainWindow.setOpacity(Number.isFinite(ocrPrevMainOpacity) && ocrPrevMainOpacity > 0 ? ocrPrevMainOpacity : 1);
+          return true;
+        },
       })
     : null;
   const reportStore = installReportStore({

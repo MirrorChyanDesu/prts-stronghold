@@ -12,6 +12,7 @@ const {
   evaluateOcrLines,
   probeBottomSixSubBadges,
   mergeCovenantScanResult,
+  encodeImageForOcr,
   createWinRtOcrRunner,
   installCovenantOcr,
 } = require('../electron/covenant-ocr.cjs');
@@ -525,4 +526,193 @@ test('PS_WINRT_OCR_SCRIPT disposes SoftwareBitmap/IDisposable decoder, encodes B
   assert.doesNotMatch(PS_WINRT_OCR_SCRIPT, /ImageFormat\]::Png/);
   assert.match(PS_WINRT_OCR_SCRIPT, /\$src\.Width\s*\*\s*0\.80/);
   assert.match(PS_WINRT_OCR_SCRIPT, /\$skipLeftRescue\s*=/);
+  assert.match(PS_WINRT_OCR_SCRIPT, /if \(\$req\.warmup\)/);
+});
+
+test('manualScan preempts an in-flight background pollOnce instead of silently dropping the user click', async () => {
+  const std = buildStandardScreen(new Set(['炎', '维多利亚']));
+  const handlers = new Map();
+  const published = [];
+  const mainFrame = { url: 'prts://app/' };
+  const fakeMain = {
+    isDestroyed: () => false,
+    getMediaSourceId: () => 'window:1:0',
+    webContents: {
+      mainFrame,
+      send: (_ch, payload) => published.push({ ...payload }),
+    },
+  };
+  const senderEvent = { sender: fakeMain.webContents, senderFrame: mainFrame };
+
+  let releasePollCapture;
+  const pollCaptureGate = new Promise(resolve => { releasePollCapture = resolve; });
+  let captureCallIndex = 0;
+
+  const ocr = installCovenantOcr({
+    mainWindow: fakeMain,
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: (ch) => handlers.delete(ch) },
+    desktopCapturer: {
+      getSources: async ({ thumbnailSize }) => {
+        captureCallIndex++;
+        if (captureCallIndex === 1) {
+          // Hang background pollOnce stage-1 capture until manualScan clicks!
+          await pollCaptureGate;
+        }
+        const isThumb = thumbnailSize.width <= 480;
+        const w = isThumb ? thumbnailSize.width : std.width;
+        const h = isThumb ? thumbnailSize.height : std.height;
+        const bgra = isThumb ? downsampleBgra(std.bgra, std.width, std.height, w, h) : std.bgra;
+        return [{
+          id: 'window:2:0',
+          name: '明日方舟',
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => ({ width: w, height: h }),
+            toBitmap: () => bgra,
+            toJPEG: () => Buffer.from('jpg-frame'),
+            toPNG: () => Buffer.from('png-frame'),
+          },
+        }];
+      },
+    },
+    clipboard: { readImage: () => ({ isEmpty: () => true }) },
+    globalShortcut: null,
+    ocrRunner: { recognizePng: async () => ({ lines: std.lines }), stop: () => {} },
+    captureSettleMs: 0,
+    autoPollMs: 60_000,
+  });
+
+  try {
+    // 1. Start background pollOnce (now suspended inside stage-1 capture)
+    const pollTask = ocr.pollOnce();
+    // 2. User clicks manual OCR while pollOnce is in flight -> must immediately publish scanning (NOT return idle!)
+    const manualTask = handlers.get('covenant-ocr-window')(senderEvent);
+    assert.ok(published.some(s => s.status === 'scanning' && s.source === 'manual'), 'manual click must immediately emit scanning progress bar');
+
+    // 3. Release background pollOnce -> it must abort cleanly and hand off to manualScan
+    releasePollCapture();
+    await pollTask;
+    const res = await manualTask;
+    assert.equal(res.status, 'ready');
+    assert.equal(res.source, 'manual');
+    assert.equal(res.progress, 100);
+    assert.deepEqual(res.bannedCovenants, ['炎', '维多利亚']);
+  } finally {
+    ocr.dispose();
+  }
+});
+
+test('single-screen manualScan hides mainWindow, uses fast screen capture first, and falls back to window when occluded', async () => {
+  const std = buildStandardScreen(new Set(['萨尔贡', '精准']));
+  const dark1080 = createDarkBgra(1920, 1080);
+  const handlers = new Map();
+  const timeline = [];
+  const requestedTypes = [];
+  let screenHasCovenant = true;
+
+  const mainFrame = { url: 'prts://app/' };
+  const fakeMain = {
+    isDestroyed: () => false,
+    getMediaSourceId: () => 'window:1:0',
+    webContents: { mainFrame, send: () => {} },
+  };
+  const senderEvent = { sender: fakeMain.webContents, senderFrame: mainFrame };
+
+  const ocr = installCovenantOcr({
+    mainWindow: fakeMain,
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: (ch) => handlers.delete(ch) },
+    desktopCapturer: {
+      getSources: async ({ types }) => {
+        requestedTypes.push(types[0]);
+        timeline.push(`capture:${types[0]}`);
+        if (types.includes('screen')) {
+          return [{
+            id: 'screen:0:0',
+            name: 'Screen 1',
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => (screenHasCovenant ? { width: std.width, height: std.height } : { width: 1920, height: 1080 }),
+              toBitmap: () => (screenHasCovenant ? std.bgra : dark1080),
+              toJPEG: () => Buffer.from('screen-jpg'),
+              toPNG: () => Buffer.from('screen-png'),
+            },
+          }];
+        }
+        return [{
+          id: 'window:2:0',
+          name: '明日方舟',
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => ({ width: std.width, height: std.height }),
+            toBitmap: () => std.bgra,
+            toJPEG: () => Buffer.from('win-jpg'),
+            toPNG: () => Buffer.from('win-png'),
+          },
+        }];
+      },
+    },
+    clipboard: { readImage: () => ({ isEmpty: () => true }) },
+    globalShortcut: null,
+    ocrRunner: { recognizePng: async () => ({ lines: std.lines }), stop: () => {} },
+    isSingleDisplay: () => true,
+    setHudTemporarilyHidden: (h) => { timeline.push(h ? 'hud:hide' : 'hud:restore'); return true; },
+    setMainWindowTemporarilyHidden: (h) => { timeline.push(h ? 'main:hide' : 'main:restore'); return true; },
+    captureSettleMs: 0,
+    autoPollMs: 60_000,
+  });
+
+  try {
+    // Case 1: Game directly behind PRTS on single screen -> captures screen ONLY (zero window enumeration!)
+    const res1 = await handlers.get('covenant-ocr-window')(senderEvent);
+    assert.equal(res1.status, 'ready');
+    assert.deepEqual(requestedTypes, ['screen']);
+    assert.deepEqual(timeline, ['hud:hide', 'main:hide', 'capture:screen', 'main:restore', 'hud:restore']);
+
+    // Case 2: Browser sitting between PRTS and Arknights -> screen gate misses, falls back cleanly to window capture
+    requestedTypes.length = 0;
+    timeline.length = 0;
+    screenHasCovenant = false;
+    const res2 = await handlers.get('covenant-ocr-window')(senderEvent);
+    assert.equal(res2.status, 'ready');
+    assert.deepEqual(requestedTypes, ['screen', 'window']);
+    assert.equal(timeline[timeline.length - 1], 'capture:window');
+    assert.ok(timeline.includes('main:restore') && timeline.includes('hud:restore'));
+  } finally {
+    ocr.dispose();
+  }
+});
+
+test('encodeImageForOcr prefers JPEG(92) over PNG and runner.warmup sends warmup handshake', async () => {
+  const jpgBuf = encodeImageForOcr({
+    toJPEG: (q) => Buffer.from(`jpg:${q}`),
+    toPNG: () => Buffer.from('png'),
+  });
+  assert.equal(jpgBuf.toString('utf8'), 'jpg:92');
+  const pngFallback = encodeImageForOcr({ toPNG: () => Buffer.from('png') });
+  assert.equal(pngFallback.toString('utf8'), 'png');
+
+  const written = [];
+  let fakeProc = null;
+  const runner = createWinRtOcrRunner({
+    timeoutMs: 5_000,
+    spawnFn: () => {
+      fakeProc = new EventEmitter();
+      fakeProc.stdout = new EventEmitter();
+      fakeProc.stdout.setEncoding = () => {};
+      fakeProc.stdin = new EventEmitter();
+      fakeProc.stdin.write = (line) => {
+        written.push(JSON.parse(line.trim()));
+        return true;
+      };
+      fakeProc.kill = () => {};
+      return fakeProc;
+    },
+  });
+  const wp = runner.warmup();
+  assert.equal(written.length, 1);
+  assert.equal(written[0].warmup, true);
+  fakeProc.stdout.emit('data', JSON.stringify({ id: written[0].id, ready: true }) + '\n');
+  const res = await wp;
+  assert.equal(res.ready, true);
+  runner.stop();
 });

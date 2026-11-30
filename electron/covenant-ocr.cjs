@@ -91,6 +91,11 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
   try {
     $req = $line | ConvertFrom-Json
     $reqId = [string]$req.id
+    if ($req.warmup) {
+      $resp = @{ id = $reqId; ready = [bool]$engine } | ConvertTo-Json -Compress
+      [Console]::Out.WriteLine($resp)
+      continue
+    }
     if (-not $engine) { throw '系统未安装简体中文 OCR 语言组件。' }
     $raw = [Convert]::FromBase64String([string]$req.image)
     $inStream = [System.IO.MemoryStream]::new($raw)
@@ -599,8 +604,12 @@ function createWinRtOcrRunner(options = {}) {
       stop();
     }, timeoutMs);
     try {
-      const payload = (Buffer.isBuffer(job.pngBuffer) ? job.pngBuffer : Buffer.from(job.pngBuffer)).toString('base64');
-      proc.stdin.write(JSON.stringify({ id: job.id, image: payload }) + '\n');
+      if (job.warmup) {
+        proc.stdin.write(JSON.stringify({ id: job.id, warmup: true }) + '\n');
+      } else {
+        const payload = (Buffer.isBuffer(job.pngBuffer) ? job.pngBuffer : Buffer.from(job.pngBuffer)).toString('base64');
+        proc.stdin.write(JSON.stringify({ id: job.id, image: payload }) + '\n');
+      }
     } catch (err) {
       if (activeJob === job) {
         activeJob = null;
@@ -657,7 +666,16 @@ function createWinRtOcrRunner(options = {}) {
     });
   }
 
-  return { recognizePng, stop };
+  function warmup() {
+    if (child || activeJob || queue.length > 0) return Promise.resolve({ ready: true });
+    const id = randomUUID();
+    return new Promise((resolve, reject) => {
+      queue.push({ id, warmup: true, resolve, reject, timer: null });
+      pumpQueue();
+    });
+  }
+
+  return { recognizePng, warmup, stop };
 }
 
 function isArknightsWindowName(name) {
@@ -696,6 +714,14 @@ function pickGameCaptureWindow(windows, ownHandle) {
     || null;
 }
 
+function encodeImageForOcr(nativeImg) {
+  if (typeof nativeImg?.toJPEG === 'function') {
+    const jpg = nativeImg.toJPEG(92);
+    if (jpg && jpg.length > 0) return jpg;
+  }
+  return nativeImg.toPNG();
+}
+
 function installCovenantOcr({
   mainWindow,
   ipcMain,
@@ -704,18 +730,24 @@ function installCovenantOcr({
   globalShortcut,
   ocrRunner,
   setHudTemporarilyHidden,
+  setMainWindowTemporarilyHidden,
+  isSingleDisplay,
   captureSettleMs = 80,
   autoPollMs = AUTO_POLL_MS,
+  warmupMs = ocrRunner ? 0 : 1500,
 }) {
   const runner = ocrRunner || createWinRtOcrRunner();
   let disposed = false;
-  let busy = false;
+  let manualBusy = false;
+  let pollPromise = null;
+  let manualRequestSeq = 0;
   let autoPollEnabled = true;
   let lastAutoFingerprint = '';
   let lastAutoAppliedSignature = '';
   let lastAutoMissAt = 0;
   const accumulatedStates = new Map();
   let pollTimer;
+  let warmupTimer;
 
   let state = {
     id: '',
@@ -737,17 +769,28 @@ function installCovenantOcr({
     return state;
   }
 
-  async function captureWithHudHidden(allowScreenFallback, thumbnailSize = { width: 1920, height: 1080 }) {
+  async function withOverlaysHidden(hideMainWindow, action) {
     let hidHud = false;
+    let hidMain = false;
     try {
       if (typeof setHudTemporarilyHidden === 'function') {
         hidHud = Boolean(await setHudTemporarilyHidden(true));
-        if (hidHud && captureSettleMs > 0) {
-          await new Promise(resolve => setTimeout(resolve, captureSettleMs));
+      }
+      if (hideMainWindow && typeof setMainWindowTemporarilyHidden === 'function') {
+        hidMain = Boolean(await setMainWindowTemporarilyHidden(true));
+      }
+      if ((hidHud || hidMain) && captureSettleMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, captureSettleMs));
+      }
+      return await action();
+    } finally {
+      if (hidMain && typeof setMainWindowTemporarilyHidden === 'function') {
+        try {
+          await setMainWindowTemporarilyHidden(false);
+        } catch {
+          // ignore mainWindow restore errors
         }
       }
-      return await captureGameOrScreen(allowScreenFallback, thumbnailSize);
-    } finally {
       if (hidHud && typeof setHudTemporarilyHidden === 'function') {
         try {
           await setHudTemporarilyHidden(false);
@@ -756,6 +799,15 @@ function installCovenantOcr({
         }
       }
     }
+  }
+
+  async function capturePrimaryScreen(thumbnailSize = { width: 1920, height: 1080 }) {
+    const screens = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize,
+    });
+    const first = screens.find(s => !s.thumbnail.isEmpty());
+    return first ? { image: first.thumbnail, label: '当前屏幕', isWindow: false } : null;
   }
 
   async function captureGameOrScreen(allowScreenFallback, thumbnailSize = { width: 1920, height: 1080 }) {
@@ -769,12 +821,45 @@ function installCovenantOcr({
       return { image: gameWin.thumbnail, label: gameWin.name, isWindow: true };
     }
     if (!allowScreenFallback) return null;
-    const screens = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize,
+    return capturePrimaryScreen(thumbnailSize);
+  }
+
+  async function captureForManualWindowScan(thumbnailSize = { width: 1920, height: 1080 }) {
+    const singleScreen = typeof isSingleDisplay === 'function' && Boolean(isSingleDisplay());
+    if (singleScreen) {
+      // 单屏快路径：先短暂隐藏主窗口与悬浮窗，直接抓唯一屏幕（避免遍历全系统 20+ 窗口做 1080p 缩略图，同时防止置顶主窗口遮挡游戏画面）
+      const screenShot = await withOverlaysHidden(true, () => capturePrimaryScreen(thumbnailSize));
+      if (screenShot) {
+        const size = screenShot.image.getSize();
+        const bgra = screenShot.image.toBitmap();
+        if (looksLikeCovenantScreen(bgra, size.width, size.height).match) {
+          return screenShot;
+        }
+        // 若单屏下游戏窗口被浏览器/QQ 挡住，再精准回退抓取游戏窗口表面
+        const winShot = await captureGameOrScreen(false, thumbnailSize);
+        return winShot || screenShot;
+      }
+    }
+    return withOverlaysHidden(false, async () => {
+      const winShot = await captureGameOrScreen(false, thumbnailSize);
+      if (winShot) return winShot;
+      // 回退到整屏截屏前，若可隐藏主窗口则先让出画面，避免截到 PRTS 自己
+      if (typeof setMainWindowTemporarilyHidden === 'function') {
+        let hidMain = false;
+        try {
+          hidMain = Boolean(await setMainWindowTemporarilyHidden(true));
+          if (hidMain && captureSettleMs > 0) {
+            await new Promise(resolve => setTimeout(resolve, captureSettleMs));
+          }
+          return await capturePrimaryScreen(thumbnailSize);
+        } finally {
+          if (hidMain) {
+            try { await setMainWindowTemporarilyHidden(false); } catch { /* ignore */ }
+          }
+        }
+      }
+      return capturePrimaryScreen(thumbnailSize);
     });
-    const first = screens.find(s => !s.thumbnail.isEmpty());
-    return first ? { image: first.thumbnail, label: '当前屏幕', isWindow: false } : null;
   }
 
   async function recognizeNativeImage(nativeImg) {
@@ -783,99 +868,116 @@ function installCovenantOcr({
       throw new Error('画面尺寸过小，请展开游戏窗口后重试。');
     }
     const bgra = nativeImg.toBitmap();
-    const png = nativeImg.toPNG();
-    const ocr = await runner.recognizePng(png);
+    const encodedImg = encodeImageForOcr(nativeImg);
+    const ocr = await runner.recognizePng(encodedImg);
     return evaluateOcrLines(ocr.lines, bgra, size.width, size.height);
   }
 
   async function pollOnce() {
-    if (disposed || busy || !autoPollEnabled || mainWindow.isDestroyed()) return;
-    busy = true;
-    try {
-      // Stage 1：极轻量 320×180 缩略图门控，日常带宽降低 ~97%，未命中时不抓 1080p
-      const thumbCaptured = await captureGameOrScreen(false, { width: 320, height: 180 });
-      if (!thumbCaptured || disposed || !autoPollEnabled || mainWindow.isDestroyed()) return;
-      const thumbSize = thumbCaptured.image.getSize();
-      if (thumbSize.width < 240 || thumbSize.height < 135) return;
-      const thumbBgra = thumbCaptured.image.toBitmap();
-      const gate = looksLikeCovenantScreen(thumbBgra, thumbSize.width, thumbSize.height);
-      if (!gate.match || gate.fingerprint === lastAutoFingerprint) return;
-      if (lastAutoMissAt > 0 && Date.now() - lastAutoMissAt < 6000) return;
+    if (disposed || manualBusy || pollPromise || !autoPollEnabled || mainWindow.isDestroyed()) return;
+    const seqAtStart = manualRequestSeq;
+    const run = (async () => {
+      try {
+        // Stage 1：极轻量 320×180 缩略图门控，日常带宽降低 ~97%，未命中时不抓 1080p
+        const thumbCaptured = await captureGameOrScreen(false, { width: 320, height: 180 });
+        if (!thumbCaptured || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
+        const thumbSize = thumbCaptured.image.getSize();
+        if (thumbSize.width < 240 || thumbSize.height < 135) return;
+        const thumbBgra = thumbCaptured.image.toBitmap();
+        const gate = looksLikeCovenantScreen(thumbBgra, thumbSize.width, thumbSize.height);
+        if (!gate.match || gate.fingerprint === lastAutoFingerprint) return;
+        if (lastAutoMissAt > 0 && Date.now() - lastAutoMissAt < 6000) return;
 
-      // Stage 2：后台自动轮询只抓游戏窗口表面（WGC/PrintWindow 不受悬浮窗遮挡），绝对不隐藏悬浮窗以免导致周期性闪烁！
-      const captured = await captureGameOrScreen(false, { width: 1920, height: 1080 });
-      if (!captured || disposed || !autoPollEnabled || mainWindow.isDestroyed()) return;
-      const size = captured.image.getSize();
-      if (Math.min(size.width, size.height) < 200) return;
-      const bgra = captured.image.toBitmap();
+        // Stage 2：后台自动轮询只抓游戏窗口表面（WGC/PrintWindow 不受悬浮窗遮挡），绝对不隐藏悬浮窗或主窗口以免导致周期性闪烁！
+        const captured = await captureGameOrScreen(false, { width: 1920, height: 1080 });
+        if (!captured || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
+        const size = captured.image.getSize();
+        if (Math.min(size.width, size.height) < 200) return;
+        const bgra = captured.image.toBitmap();
 
-      const ocr = await runner.recognizePng(captured.image.toPNG());
-      if (disposed || !autoPollEnabled || mainWindow.isDestroyed()) return;
-      const result = evaluateOcrLines(ocr.lines, bgra, size.width, size.height);
-      const canMergePartial = accumulatedStates.size > 0 && !state.complete && result.seenCovenants.length >= 4;
-      const validOpening = result.complete || (result.headerConfirmed && result.seenCovenants.length >= 16) || canMergePartial;
-      if (!validOpening) {
-        lastAutoMissAt = Date.now();
-        return;
+        const ocr = await runner.recognizePng(encodeImageForOcr(captured.image));
+        if (disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
+        const result = evaluateOcrLines(ocr.lines, bgra, size.width, size.height);
+        const canMergePartial = accumulatedStates.size > 0 && !state.complete && result.seenCovenants.length >= 4;
+        const validOpening = result.complete || (result.headerConfirmed && result.seenCovenants.length >= 16) || canMergePartial;
+        if (!validOpening) {
+          lastAutoMissAt = Date.now();
+          return;
+        }
+        lastAutoMissAt = 0;
+        lastAutoFingerprint = gate.fingerprint;
+
+        let conflictsBefore = 0;
+        for (const [name, val] of Object.entries(result.stateByName || {})) {
+          const prev = accumulatedStates.get(name);
+          if (prev !== undefined && prev !== val) conflictsBefore++;
+        }
+        if (state.complete && !result.complete && conflictsBefore === 0) return;
+
+        const merged = mergeCovenantScanResult(accumulatedStates, result, {
+          forceReset: state.complete && (result.complete || conflictsBefore > 0),
+        });
+        if (!result.complete && canMergePartial && merged.added === 0 && conflictsBefore === 0) return;
+
+        const signature = `${merged.complete ? 1 : 0}:${merged.seenCovenants.length}:${merged.bannedCovenants.join(',')}`;
+        if (signature === lastAutoAppliedSignature) return;
+        lastAutoAppliedSignature = signature;
+
+        publish({
+          id: `ocr-auto-${Date.now()}`,
+          status: merged.complete ? 'ready' : 'incomplete',
+          source: 'auto',
+          progress: merged.complete ? 100 : Math.min(96, Math.round((merged.seenCovenants.length / 26) * 100)),
+          stageLabel: merged.complete
+            ? (merged.isQuickMode ? '已读全 18/18' : '已读全 26/26')
+            : `已识别 ${merged.seenCovenants.length}/26`,
+          complete: merged.complete,
+          bannedCovenants: merged.bannedCovenants,
+          seenCovenants: merged.seenCovenants,
+          missingCovenants: merged.missingCovenants,
+          message: merged.complete
+            ? (merged.isQuickMode
+              ? `极速模拟已读全 18 项（其余 8 项自动标记受限），识别到 ${merged.bannedCovenants.length} 项受限盟约（${merged.bannedCovenants.join('、') || '本局无受限'}）。`
+              : `已从开局画面自动识别 ${merged.bannedCovenants.length} 项受限盟约（${merged.bannedCovenants.join('、') || '本局无受限'}）。`)
+            : `已识别 ${merged.seenCovenants.length}/26（受限 ${merged.bannedCovenants.length} 项），请向下滚动查看其余附加盟约后再次扫描（待补：${merged.missingCovenants.slice(0, 6).join('、')}${merged.missingCovenants.length > 6 ? '…' : ''}）。`,
+        });
+      } catch {
+        // 后台静默探测忽略瞬时失败，不影响前台体验
+      } finally {
+        if (pollPromise === run) pollPromise = null;
       }
-      lastAutoMissAt = 0;
-      lastAutoFingerprint = gate.fingerprint;
-
-      let conflictsBefore = 0;
-      for (const [name, val] of Object.entries(result.stateByName || {})) {
-        const prev = accumulatedStates.get(name);
-        if (prev !== undefined && prev !== val) conflictsBefore++;
-      }
-      if (state.complete && !result.complete && conflictsBefore === 0) return;
-
-      const merged = mergeCovenantScanResult(accumulatedStates, result, {
-        forceReset: state.complete && (result.complete || conflictsBefore > 0),
-      });
-      if (!result.complete && canMergePartial && merged.added === 0 && conflictsBefore === 0) return;
-
-      const signature = `${merged.complete ? 1 : 0}:${merged.seenCovenants.length}:${merged.bannedCovenants.join(',')}`;
-      if (signature === lastAutoAppliedSignature) return;
-      lastAutoAppliedSignature = signature;
-
-      publish({
-        id: `ocr-auto-${Date.now()}`,
-        status: merged.complete ? 'ready' : 'incomplete',
-        source: 'auto',
-        progress: merged.complete ? 100 : Math.min(96, Math.round((merged.seenCovenants.length / 26) * 100)),
-        stageLabel: merged.complete
-          ? (merged.isQuickMode ? '已读全 18/18' : '已读全 26/26')
-          : `已识别 ${merged.seenCovenants.length}/26`,
-        complete: merged.complete,
-        bannedCovenants: merged.bannedCovenants,
-        seenCovenants: merged.seenCovenants,
-        missingCovenants: merged.missingCovenants,
-        message: merged.complete
-          ? (merged.isQuickMode
-            ? `极速模拟已读全 18 项（其余 8 项自动标记受限），识别到 ${merged.bannedCovenants.length} 项受限盟约（${merged.bannedCovenants.join('、') || '本局无受限'}）。`
-            : `已从开局画面自动识别 ${merged.bannedCovenants.length} 项受限盟约（${merged.bannedCovenants.join('、') || '本局无受限'}）。`)
-          : `已识别 ${merged.seenCovenants.length}/26（受限 ${merged.bannedCovenants.length} 项），请向下滚动查看其余附加盟约后再次扫描（待补：${merged.missingCovenants.slice(0, 6).join('、')}${merged.missingCovenants.length > 6 ? '…' : ''}）。`,
-      });
-    } catch {
-      // 后台静默探测忽略瞬时失败，不影响前台体验
-    } finally {
-      busy = false;
-    }
+    })();
+    pollPromise = run;
+    return run;
   }
 
   async function manualScan(mode) {
     if (disposed) return state;
-    if (busy) return state;
-    busy = true;
+    if (manualBusy) return state;
+    manualBusy = true;
+    manualRequestSeq++;
+    lastAutoFingerprint = '';
+    lastAutoMissAt = 0;
     const id = randomUUID();
+    const singleScreen = mode !== 'clipboard' && typeof isSingleDisplay === 'function' && Boolean(isSingleDisplay());
     publish({
       id,
       status: 'scanning',
       source: mode === 'clipboard' ? 'clipboard' : 'manual',
       progress: 18,
-      stageLabel: mode === 'clipboard' ? '读取剪贴板截图' : '暂时隐藏悬浮窗并截取画面',
-      message: mode === 'clipboard' ? '正在识别剪贴板截图中的盟约…' : '已暂时隐藏悬浮窗，正在截取游戏画面…',
+      stageLabel: mode === 'clipboard'
+        ? '读取剪贴板截图'
+        : (singleScreen ? '短暂避让窗口并截取画面' : '暂时隐藏悬浮窗并截取画面'),
+      message: mode === 'clipboard'
+        ? '正在识别剪贴板截图中的盟约…'
+        : (singleScreen ? '单屏模式已短暂避让主窗口，正在极速截取游戏画面…' : '已暂时隐藏悬浮窗，正在截取游戏画面…'),
     });
     try {
+      // 若后台自动轮询恰好在跑，已通过 manualRequestSeq 通知其放弃写入，等当前轻量步骤退出后立即接管，绝不丢弃用户点击
+      if (pollPromise) {
+        await pollPromise.catch(() => {});
+        if (disposed) return state;
+      }
       let image;
       if (mode === 'clipboard') {
         image = clipboard.readImage();
@@ -883,7 +985,7 @@ function installCovenantOcr({
           throw new Error('剪贴板中没有截图，请先按 Win+Shift+S 截图后再粘贴识别。');
         }
       } else {
-        const captured = await captureWithHudHidden(true, { width: 1920, height: 1080 });
+        const captured = await captureForManualWindowScan({ width: 1920, height: 1080 });
         if (!captured) throw new Error('未找到明日方舟窗口或可用屏幕画面。');
         image = captured.image;
       }
@@ -935,7 +1037,7 @@ function installCovenantOcr({
         message: err instanceof Error ? err.message : 'OCR 识别失败，请重试或手动点选。',
       });
     } finally {
-      busy = false;
+      manualBusy = false;
     }
   }
 
@@ -994,12 +1096,21 @@ function installCovenantOcr({
 
   pollTimer = setInterval(() => { void pollOnce(); }, autoPollMs);
   pollTimer.unref?.();
+  if (warmupMs > 0 && typeof runner.warmup === 'function') {
+    warmupTimer = setTimeout(() => {
+      if (!disposed) {
+        void runner.warmup().catch(() => {});
+      }
+    }, warmupMs);
+    warmupTimer.unref?.();
+  }
 
   return {
     pollOnce,
     dispose() {
       disposed = true;
       clearInterval(pollTimer);
+      clearTimeout(warmupTimer);
       runner.stop();
       try { globalShortcut?.unregister(SHORTCUT); } catch { /* ignore */ }
       for (const channel of Object.keys(handlers)) ipcMain.removeHandler(channel);
@@ -1019,6 +1130,7 @@ module.exports = {
   probeBottomSixSubBadges,
   evaluateOcrLines,
   mergeCovenantScanResult,
+  encodeImageForOcr,
   createWinRtOcrRunner,
   isArknightsWindowName,
   isMumuEmulatorWindowName,

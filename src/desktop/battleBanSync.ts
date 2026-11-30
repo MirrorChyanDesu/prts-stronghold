@@ -409,6 +409,7 @@ export function useBattleBanSync(
     acceptPacket(externalFeed);
   }, [acceptPacket, externalFeed, hasExternalFeed]);
 
+  const acceptOcrRef = useRef<((ocr: CovenantOcrState) => void) | null>(null);
   useEffect(() => {
     let mounted = true;
     let changed = false;
@@ -450,6 +451,7 @@ export function useBattleBanSync(
         });
       }
     };
+    acceptOcrRef.current = acceptOcr;
 
     const unsubs: (() => void)[] = [];
     if (api && !hasExternalFeed) {
@@ -468,6 +470,7 @@ export function useBattleBanSync(
     }
     return () => {
       mounted = false;
+      acceptOcrRef.current = null;
       for (const fn of unsubs) fn();
     };
   }, [acceptPacket, api, hasExternalFeed, ocrApi]);
@@ -507,11 +510,49 @@ export function useBattleBanSync(
   }, [ocrApi]);
 
   const scanWindow = useCallback(async () => {
-    await ocrApi?.scanWindow();
+    if (!ocrApi) return;
+    setState(prev => ({
+      ...prev,
+      ocrStatus: 'scanning',
+      ocrProgress: 12,
+      ocrStageLabel: '准备截取游戏画面',
+      ocrMessage: '正在启动本机画面识别…',
+    }));
+    try {
+      const next = await ocrApi.scanWindow();
+      if (next) acceptOcrRef.current?.(next);
+    } catch {
+      setState(prev => ({
+        ...prev,
+        ocrStatus: 'error',
+        ocrProgress: 0,
+        ocrStageLabel: '识别未完成',
+        ocrMessage: 'OCR 识别调用失败，请重试。',
+      }));
+    }
   }, [ocrApi]);
 
   const scanClipboard = useCallback(async () => {
-    await ocrApi?.scanClipboard();
+    if (!ocrApi) return;
+    setState(prev => ({
+      ...prev,
+      ocrStatus: 'scanning',
+      ocrProgress: 12,
+      ocrStageLabel: '读取剪贴板截图',
+      ocrMessage: '正在识别剪贴板截图中的盟约…',
+    }));
+    try {
+      const next = await ocrApi.scanClipboard();
+      if (next) acceptOcrRef.current?.(next);
+    } catch {
+      setState(prev => ({
+        ...prev,
+        ocrStatus: 'error',
+        ocrProgress: 0,
+        ocrStageLabel: '识别未完成',
+        ocrMessage: '剪贴板截图识别失败，请重试。',
+      }));
+    }
   }, [ocrApi]);
 
   return { sync: state, resync, reset, scanWindow, scanClipboard };
