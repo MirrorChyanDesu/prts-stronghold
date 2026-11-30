@@ -101,25 +101,27 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-11-30 22:02（完成 **热更每日/新补丁自动弹窗 + 关闭窗口确认记忆 + DIY干员跨席位名称/47位头像全链路修复（`efbdf86`）**、**Cloudflare KV 私密托管热更包并清空 GitHub 全部 `hot-*` 预发布（`3e3b39a`）**、**全四端 `hot-p2` 放量覆盖 `2.2.0`/`2.2.3`/`2.4.0`**，并基于最新 `3e3b39a` 代码构建发布 **GitHub `v2.2.0` 全四端正式版（Latest）**）
-- **同步基线提交**：`3e3b39a`（已打标 `v2.2.0`，其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
+- **最后更新**：2026-11-30 23:58（完成 **单屏 OCR 卡慢与点击无进度条根治（`8e1f93b`）** + **手机端热更弹窗更新说明展示与 `showModal` 守卫加固（`e7a45c3`）**，并完成全四端 **`hot-p3`** 放量覆盖 `2.2.0` / `2.2.3` / `2.4.0`）
+- **同步基线提交**：`e7a45c3`（其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **297/297 全绿**（`tsc --noEmit` 通过 + TS `144/144` + Node/Cloudflare Worker `81/81` + Python `72/72`；Worker KV 单测 `10/10` 全绿）
-  - Android 8 个 Java 测试类共 **3,066 项检查全绿**（JBR 17 `-source 8 -target 8`，Android 36 SDK）
+  - 全栈测试 **301/301 全绿**（`tsc --noEmit` 通过 + TS `144/144` + Node/Cloudflare Worker `85/85` + Python `72/72`；本机实测 PowerShell WinRT 预热 `483 ms` 就绪）
   - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
-  - 线上热更新 **12 路路由（4 端 × 3 外壳版本 `2.2.0`/`2.2.3`/`2.4.0`）+ 4 份 Cloudflare KV `hot-p2` ZIP** 端到端 Ed25519 验签与 SHA-256 校验全绿
+  - 线上热更新 **12 路路由（4 端 × 3 外壳版本 `2.2.0`/`2.2.3`/`2.4.0`）+ 4 份 Cloudflare KV `hot-p3` ZIP** 端到端 Ed25519 验签、SHA-256 与 `X-PRTS-Asset-Origin: kv` 校验全绿
 - **本轮核心改动（已全部合入 `origin/main`）**：
-  1. **Cloudflare KV 私密托管热更包 & GitHub Releases 净化（`3e3b39a`）**：
+  1. **单屏 OCR 提速与点击必出进度条（`8e1f93b`）+ 手机端热更弹窗加固（`e7a45c3`）**：
+     - `electron/covenant-ocr.cjs` / `electron/main.cjs`：拆开 `manualBusy` 与 `pollPromise`，手动点击立即发 `scanning` 并抢占中止后台轮询；单屏手动扫短暂 `setOpacity(0)` 避让主窗直截唯一屏幕（被其他窗口挡住时自动回退抓游戏窗口）；切换 `toJPEG(92)`（体积降 7.3 倍、热态 OCR 降半）+ 启动 1.5s 后台预热 WinRT 引擎；`src/desktop/battleBanSync.ts` 点击即乐观显示进度条。
+     - `src/mobile/MobileHotUpdateControl.tsx`：弹窗新增 `availableUi.notes` 补丁说明展示，并在调用 `markHotUpdatePrompted` 前校验 `dialog.current` 挂载且对 `showModal()` 加 `try/catch`。
+  2. **Cloudflare KV 私密托管热更包 & GitHub Releases 净化（`3e3b39a`）**：
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
-  2. **热更每日/新补丁自动弹窗、关闭确认记忆与 DIY 干员全链路修复（`efbdf86`）**：
+  3. **热更每日/新补丁自动弹窗、关闭确认记忆与 DIY 干员全链路修复（`efbdf86`）**：
      - 新增 `src/utils/hotUpdatePrompt.ts` 接入 PC/Android 热更组件，仅在每日首次启动有更新或刚推送新补丁时自动弹窗提醒。
      - Electron 原生壳新增关闭按钮确认弹窗（最小化到任务栏 / 直接退出 + 记住选择，可在「版本与热更新」弹窗随时修改，持久化至 `window-layout.json`）。
      - Python `operator_catalog.py`/`stats.py` 与前端 `combatTelemetry.ts`/`battleReportData.ts` 双端修复跨席位 DIY 干员（`#286`..`#309`）解析并自动修复历史战报；离线扩充 47 位热门 DIY 干员本地头像（总计 206 位）并增加 PRTS Wiki 远程兜底。
-  3. **云端热更新按 `?native=` 三层精准分发 & Npcap 1.80 代理下载 & Android 双端热更新（`8b761ef` / `1426e5a` / `e4e6133` / `015fd77`）**：
+  4. **云端热更新按 `?native=` 三层精准分发 & Npcap 1.80 代理下载 & Android 双端热更新（`8b761ef` / `1426e5a` / `e4e6133` / `015fd77`）**：
      - Worker 按 `?native=` 精准返回对应版本签名；Npcap 默认锁定 `1.80` 改用 Electron 系统代理下载并支持本地安装包兜底；Android 双端补齐纯 Java 8 Ed25519 验签热更新、302 场景盟约与 366/首领归零；统一 UTF-16LE 便携指针文件与热更瘦身（~1.76 MiB）。
 - **云端热更新与发版现状（严格遵守用户约定：未获明确指令禁止自动推热更新 / tag / Release）**：
   - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
-  - **线上 `stable` 频道当前热更**：四端均已放量 **`hot-p2`**（Cloudflare KV 托管，`native: null`），覆盖 **`2.2.0` / `2.2.3` / `2.4.0`**（`stronghold`: `1,843,899 B` / `6c69c9c98555…`；`telemetry`: `1,719,374 B` / `68e0cdcb70fd…`；`v2.1.0` 及更早版本不受影响）。
+  - **线上 `stable` 频道当前热更**：四端均已放量 **`hot-p3`**（Cloudflare KV 托管，`native: null`），覆盖 **`2.2.0` / `2.2.3` / `2.4.0`**（`stronghold`: `1,844,128 B` / `ebf9f2755560…`；`telemetry`: `1,719,376 B` / `ff5852e6fbd6…`；`v2.1.0` 及更早版本不受影响）。
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
     - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.2.0`
     - **PC 完整版**：`PRTS-Stronghold-Full-2.2.0-Win64.exe`（234.99 MiB / 246,402,655 B，SHA-256 `a3553f470e39ef36ec6920de3049375f4b1cae5e1c75768aa1c5d940cdd6de57`）
