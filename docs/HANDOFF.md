@@ -101,28 +101,37 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-11-30 00:35（完成 **零 C 盘便携存储架构 + 自动迁移/C 盘清理工具 + OCR/悬浮窗闪烁与连局修复 + 04 趣味工具战术电台 BGM 选曲列表 & 存储弹窗 UI 重构**，并按用户指令发布了仅限 `v2.2.4+` 接收的 **`2.2.4-p1`** 隔离测试热更新）
-- **同步基线提交**：`0a9708a`（其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
+- **最后更新**：2026-11-30 18:27（完成 **Android 双端三层云端热更新 + 302 场景盟约/366 达标/首领击破归零 + Npcap 1.80 默认锁定与 Electron 代理下载/本地安装包兜底 + Cloudflare Worker 按 `?native=` 三层精准分发与前端去前缀补丁展示**，部署新版 `prts-stronghold-api` 并发布全四端无前缀热更新 **`hot-p1`** 覆盖 `2.2.0` / `2.2.3` / `2.4.0`）
+- **同步基线提交**：`8b761ef`（其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **278/278 全绿**（`tsc --noEmit` 通过 + TS `141/141` + Node/Cloudflare Worker `66/66` + Python `71/71`）
+  - 全栈测试 **294/294 全绿**（`tsc --noEmit` 通过 + TS `142/142` + Node/Cloudflare Worker `81/81` + Python `71/71`）
+  - Android 8 个 Java 测试类共 **3,066 项检查全绿**（JBR 17 `-source 8 -target 8`，Android 36 SDK）
   - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
+  - 线上热更新 **12 路路由（4 端 × 3 外壳版本 `2.2.0`/`2.2.3`/`2.4.0`）+ 4 份 CDN ZIP** 端到端 Ed25519 验签与 SHA-256 校验全绿
 - **本轮核心改动（已全部合入 `origin/main`）**：
-  1. **04 趣味工具 · 战术电台动态 BGM & UI 重构（`3297785` / `946ca38` / `0a9708a`）**：
-     - 4 个阶段插槽（开局 BP / 备战选购 / R14-15 首领战 / 本路协防）改为单一主操作条 **`♪ 当前曲目 | 选择 BGM ▾`** + 试听/还原按钮；点击打开弹出式 **BGM 选曲列表**（含内置 `Clip 1`–`Clip 4` + 四槽位共用 IndexedDB 本地上传曲库，支持列表内直接试听、上传、切换与删除）。
-     - 修复 `FunToolsView` 总控条挤压重叠、移除 250ms 根组件状态轮询消除开启 BGM 后的重绘卡顿、改用 50ms `setInterval` 淡入淡出，并阻止空大厅 `ocrSeenCount === 0` 误触发 BP 音乐。
-  2. **零 C 盘侵占便携存储架构 + 一键自动迁移 + C 盘清理工具（`cf160d2` / `00f47a7` / `a88453b` / `f938485` / `0a9708a`）**：
-     - 新增 `electron/storage-manager.cjs`（+ `tests/storage-manager.test.cjs`）、原生 WinForms `--pick-storage` 引导器（`scripts/windows-splash.cs` / `scripts/windows-startup.nsh`）与 `src/desktop/StorageManagerPanel.tsx`：非 C 盘自动在 EXE 同级建 `PRTS-Data`；仅当 EXE 位于 C 盘（或原路径失效）时弹窗选盘；覆盖更新自动继承路径；裁剪 Electron 50+ 无用语言包仅留 `zh-CN` / `en-US` 并限制 Chromium 缓存 64 MB。
-     - 支持应用内一键迁出 C 盘 / 更换目录自动迁移（退出→`robocopy`→校验→重置 `report-storage.json`→切指针→清旧目录→自动重启），并精简了存储与 C 盘残留弹窗布局使底部清理按钮一屏可见。
-     - 修复独立工具 `scripts/PRTS-C盘残留与卸载清理.bat` 在 `cmd.exe` 下闪退（改为纯 ASCII CRLF + PowerShell `-EncodedCommand` UTF-16LE Base64，实机 `cmd.exe` 验通）。
-  3. **OCR 连局识别、悬浮窗防闪烁与 Boss 遥测修复（`3ae9b57` / `f938485`）**：
-     - 移除 `electron/covenant-ocr.cjs` 后台 `pollOnce()` 中的 `captureWithHudHidden`（根治每 2.4s 悬浮窗闪烁），增加 6s 非禁选页冷却与 1080p `1.5x` 放大；修复 `src/desktop/battleBanSync.ts` 在对局 `settle`/`end` 后未恢复后续对局自动 OCR 禁选的问题；避免 `electron/hud-overlay.cjs` 重复 `setFocusable/setAlwaysOnTop` 抖动。
-     - 修正 Boss 战报 `366` 20%/50%/80% 达标覆盖小额单卡、保留同名双单卡、战中 Boss 余血上限条与 R14 阵亡余血推算/上限展示。
+  1. **云端热更新按 `?native=` 三层精准分发 & 前端去前缀展示（`8b761ef`）**：
+     - `cloudflare/src/worker.mjs` 新增 `uiByNative` 按请求 `?native=` 精准返回对应版本签名，对外仅吐标准 8 字段、绝不泄露内测/自测版本号，已通过 Wrangler 部署上线（Version ID `defef8bb-1f12-448f-b948-826166b7e14f`）。
+     - `scripts/build-hot-patch.cjs` 支持 `--native-versions 2.2.0,2.2.3,2.4.0 --patch N --default-native ...`，单份无前缀 ZIP（`PRTS-HotUI-*-p1.zip`）同时签发多外壳独立 Ed25519 签名；`src/utils/hotUpdateDisplay.ts` 与 `HotUpdateControl.tsx` / `MobileHotUpdateControl.tsx` 将热更补丁统一展示为 `补丁 P1` / `v2.2.0 · 补丁 P1` / 顶栏 `v2.2.0·P1`。
+  2. **Npcap 默认锁定 1.80 + Electron 系统代理下载 + 浏览器直下/本地安装包兜底（`1426e5a`）**：
+     - `electron/npcap-installer.cjs` 改默认 Win10/Win11 直下 `https://npcap.com/dist/npcap-1.80.exe`（跳过 `/dist/` 目录抓取），优先改用 Electron `net.fetch` / `net.request` 继承 Windows 系统代理 + 拦截 HTML 校验页并核验 `MZ` 头，新增 `runLocalNpcapInstaller` 清理残留后拉起本地安装包且绝不删原文件；`NpcapSetupBanner.tsx` 明确说明官方驱动固定装系统盘约 3MB 不支持改路径。
+  3. **Android 双端三层云端热更新 + 302 场景盟约 / 366 达标 / 首领击破归零（`e4e6133`）**：
+     - 新增纯 Java 8 RFC 8032 `Ed25519Verify.java`、`HotUpdateFiles.java`、`HotUpdateManager.java`（复用 `prts-hot-2026-v2` 公钥与 Cloudflare 双域名，A/B 槽位 + 15s 看门狗 + 崩溃回滚）、`GuideWebView.java` 热更桥接与 `MobileHotUpdateControl.tsx`（无线横屏副屏隐藏按钮条保持静默健康确认）；同步补齐 `StrongholdWireDecoder.java` 与 `BattleCaptureState.java` 的 302 场景四席盟约、366 档位下限与 Boss 击破归零。
+  4. **中文路径编码、IPC 同源校验、迁移防回弹与热更瘦身（`015fd77`）**：
+     - 统一 `storage-manager.cjs` / `windows-startup.nsh` / `windows-splash.cs` 为 UTF-16LE BOM 指针文件；修复迁移旧目录回弹与 `Telemetry-Worker` 停止逻辑；补齐 `report-store.cjs` 6 路 IPC 同源校验；`build-hot-patch.cjs` 默认排除 `assets/bgm` 将 Full 热更包从 13 MiB 瘦身至 ~1.75 MiB。
 - **云端热更新与发版现状（严格遵守用户约定：未获明确指令禁止自动推热更新 / tag / Release）**：
-  - **线上 `stable` 频道当前热更**：Full (`stronghold`) 与 Lite (`telemetry`) 均已发布并校验 **`2.2.4-p1`**（预发布标签 `hot-2.2.4-p1`，`make_latest=false`），**锁死 `minNativeVersion: "2.2.4"`、`native: null`** —— **`v2.2.1` / `v2.2.2` / `v2.2.3` 均不会收到推送**，仅供 `v2.2.4` 测试验收。
-  - **GitHub 公开正式版（Latest）**：仍保持 **`v2.1.0`** 未变。
-  - **家里本机测试包（未入 Git）**：`release/v2.2.4/` 含 `PRTS-Stronghold-Full-2.2.4-Win64.exe`、`PRTS-Stronghold-Lite-2.2.4-Win64.exe` 与 `PRTS-C盘残留与卸载清理.bat`。
-  - **换机密钥提醒**：生产签名私钥与 Cloudflare 管理令牌仅存本机仓外（未入 Git）：`work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`；若需在公司电脑签发 L1/L2 热更或更新 `/v1/admin/manifest`，请确认公司机同路径已有这两份文件。
-  - **家里工作区提示**：`docs/Npcap残留清理修复.bat` 为历史未跟踪文件，保持未入库。
+  - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；未来热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，各层只看到自己的版本号。
+  - **线上 `stable` 频道当前热更**：四端（`stronghold/win`、`stronghold/android`、`telemetry/win`、`telemetry/android`）均已发布无前缀共享包 **`hot-p1`**（预发布标签 `hot-p1`，`latest=false`，`native: null`），按 `?native=` 精准返回 `2.2.0-p1` / `2.2.3-p1` / `2.4.0-p1`（`v2.1.0` 及更早版本不受影响）。
+  - **GitHub 公开正式版（Latest）**：仍保持 **`v2.1.0`** 未变（`hot-2.4.0-p1` 历史预发布标签已不再被线上清单引用，可按需清理）。
+  - **本机已打齐 `v2.2.0` 四端成品（位于 `release/v2.2.0/`，未入 Git）**：
+    - PC Full（基于 `1426e5a` 重打）：`PRTS-Stronghold-Full-2.2.0-Win64.exe`（232.99 MiB，SHA-256 `99a03f12…3c5a0e7`）
+    - PC Lite（基于 `1426e5a` 重打）：`PRTS-Stronghold-Lite-2.2.0-Win64.exe`（119.32 MiB，SHA-256 `fc3e05cf…25c07bbc`）
+    - Android Full（基于 `e4e6133`）：`PRTS-Stronghold-2.2.0-Android.apk`（143.06 MiB，VC 220，SHA-256 `675c026f…a6489ce`）
+    - Android Lite（基于 `e4e6133`）：`PRTS-Stronghold-Lite-2.2.0-Android.apk`（32.21 MiB，VC 220，SHA-256 `2946819b…acad532`）
+    - 分发提醒：上传网盘/群文件时跳过 `release/v2.2.0/` 下本机试跑产生的 `PRTS-Data/` 和 `prts-portable.ini`。
+  - **本机密钥状态**：公司机与家里机现均已配齐仓外密钥 `work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`，且公司机已完成 Wrangler OAuth 登录。
+- **下次接续第一步**：
+  1. 执行 `git pull --ff-only origin main` 同步主线，核对 `v2.2.0` 与 `hot-p1` 在 PC / 安卓真机的检查更新与 Npcap 1.80 代理下载实测反馈；
+  2. 如需将 `v2.2.0` 正式推上 GitHub Release（`Latest`）或推下一版补丁 `P2`，待用户明确指令后再执行。
 - **已发布最新正式版本（`v2.1.0` · Latest，2026-11-27 15:01 同步刷新 PC 双包至 GitHub Release）**：
   - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.1.0`（PC 双包已基于 `ea4439a` 替换更新）
   - **PC 完整版**：`PRTS-Stronghold-Full-2.1.0-Win64.exe`（229.48 MiB / 240,628,926 字节，SHA-256: `ab7286d246cc52e865edcefcfb7bf9d13714bd15fec4fdc9cdfe56934cc2f73d`）
