@@ -101,27 +101,29 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-11-30 23:58（完成 **单屏 OCR 卡慢与点击无进度条根治（`8e1f93b`）** + **手机端热更弹窗更新说明展示与 `showModal` 守卫加固（`e7a45c3`）**，并完成全四端 **`hot-p3`** 放量覆盖 `2.2.0` / `2.2.3` / `2.4.0`）
-- **同步基线提交**：`e7a45c3`（其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
+- **最后更新**：2026-12-01 01:33（完成 **PC「03 战术资料」全量官方 V3_1 数据重构、盟约干员弹窗、全链路防卡顿优化（`058e08a`..`bc03f0e`）** + **客户端常驻热更新自动轮询弹窗修复（`a8fb731`）**；开发端 `2.4.0` 已验证上线 **`2.4.0-p7`**，已排程 **2026-12-01 09:00** 统一向全四端推送 **`hot-p4`** 覆盖 `2.2.0`/`2.2.3` 并保持 `stronghold/win` 开发端 `2.4.0-p7` 互不干扰）
+- **同步基线提交**：`bc03f0e`（其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **301/301 全绿**（`tsc --noEmit` 通过 + TS `144/144` + Node/Cloudflare Worker `85/85` + Python `72/72`；本机实测 PowerShell WinRT 预热 `483 ms` 就绪）
+  - 全栈测试 **304/304 全绿**（`tsc --noEmit` 通过 + TS `147/147` + Node/Cloudflare Worker `85/85` + Python `72/72`）
   - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
-  - 线上热更新 **12 路路由（4 端 × 3 外壳版本 `2.2.0`/`2.2.3`/`2.4.0`）+ 4 份 Cloudflare KV `hot-p3` ZIP** 端到端 Ed25519 验签、SHA-256 与 `X-PRTS-Asset-Origin: kv` 校验全绿
+  - Electron 60fps 实测点击到下一帧绘制耗时：首次打开「战术资料」`28.3 ms`、切回「战术跟打」`18.5 ms`、子页签热切换 `27.1 ~ 39.0 ms`、单卡精锐切换 `26.7 ms`、点开「炎」干员弹窗 `29.8 ms`（零溢出/零坏图/零报错）
 - **本轮核心改动（已全部合入 `origin/main`）**：
-  1. **单屏 OCR 提速与点击必出进度条（`8e1f93b`）+ 手机端热更弹窗加固（`e7a45c3`）**：
-     - `electron/covenant-ocr.cjs` / `electron/main.cjs`：拆开 `manualBusy` 与 `pollPromise`，手动点击立即发 `scanning` 并抢占中止后台轮询；单屏手动扫短暂 `setOpacity(0)` 避让主窗直截唯一屏幕（被其他窗口挡住时自动回退抓游戏窗口）；切换 `toJPEG(92)`（体积降 7.3 倍、热态 OCR 降半）+ 启动 1.5s 后台预热 WinRT 引擎；`src/desktop/battleBanSync.ts` 点击即乐观显示进度条。
+  1. **PC「03 战术资料」全量重构 + 盟约干员弹窗 + 防卡顿优化（`058e08a` / `7f1c3fc` / `247f8f7` / `bc03f0e`）**：
+     - 补齐官方 CN `V3_1` 全量数据至 `src/data/pactEncyclopediaData.json` 与 `src/data/pactEncyclopedia.ts`：**143 名干员**（普通/精锐完整词条、`◆ X费`、机制分类、全部本地头像）、**26 项盟约**（核心/附加与满编质变结构化分段）、**70 件武器**（含 18 份转职合成攻略与 46 件进阶词条）、**61 个策略家**（全部本地头像与主动/被动操作徽章）、**17 名首领**（10 常规 R14 + 7 隐秘 R15 + 5 档难度血量）与 **456 种敌方单位**。
+     - 界面交互：`PactEncyclopediaHub.tsx` + `pactEncyclopedia.css` 顶栏 6 主图鉴 + 2 辅助工具（`2D 站位`/`叠层模拟`）+ `/` 检索；高辨识机制胶囊、`RichEffectText` 数值与精锐质变亮黄块对比、武器/策略 26 盟约图文侧边抽屉、Boss 常规/隐秘筛选与侧边档案抽屉、盟约/策略页点击「查看 N 名干员」居中弹窗展示 I→VI 阶干员头像列表并支持叠开干员详情。
+     - 性能防卡顿：`App.tsx` 与 8 个子页签按需挂载后保活（`KeepAlivePanel` 隐藏期间跳过 React 重渲染）、`React.memo` 五类卡片与轻量 `OpCardPortrait`、图片 `loading="lazy" decoding="async"`、富文本分词与头像解析模块级缓存、`useDeferredValue` + `startTransition`。
+  2. **客户端常驻热更新自动轮询抓取修复（`a8fb731`）**：
+     - `src/desktop/HotUpdateControl.tsx` 与 `src/mobile/MobileHotUpdateControl.tsx` 补齐启动 2s 兜底、常驻每 3 分钟静默轮询及窗口获焦/切回前台（60s 节流）自动检测，仍严格遵守每日首次或发现新补丁才自动弹窗的防打扰规则。
+  3. **单屏 OCR 提速与点击必出进度条（`8e1f93b`）+ 手机端热更弹窗加固（`e7a45c3`）**：
+     - `electron/covenant-ocr.cjs` / `electron/main.cjs`：拆开 `manualBusy` 与 `pollPromise`，手动点击立即发 `scanning` 并抢占中止后台轮询；单屏手动扫短暂 `setOpacity(0)` 避让主窗直截唯一屏幕（被其他窗口挡住时自动回退抓游戏窗口）；切换 `toJPEG(92)`（体积降 7.3 倍、热态 OCR 降半）+ 启动 1.5s 后台预热 WinRT 引擎；`src/desktop/battleBanSync.ts` 点击即乐观显示进度条（注：Electron 主进程 OCR 提速需重打 PC EXE 才向用户生效）。
      - `src/mobile/MobileHotUpdateControl.tsx`：弹窗新增 `availableUi.notes` 补丁说明展示，并在调用 `markHotUpdatePrompted` 前校验 `dialog.current` 挂载且对 `showModal()` 加 `try/catch`。
-  2. **Cloudflare KV 私密托管热更包 & GitHub Releases 净化（`3e3b39a`）**：
+  4. **Cloudflare KV 私密托管热更包 & GitHub Releases 净化（`3e3b39a`）**：
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
-  3. **热更每日/新补丁自动弹窗、关闭确认记忆与 DIY 干员全链路修复（`efbdf86`）**：
-     - 新增 `src/utils/hotUpdatePrompt.ts` 接入 PC/Android 热更组件，仅在每日首次启动有更新或刚推送新补丁时自动弹窗提醒。
-     - Electron 原生壳新增关闭按钮确认弹窗（最小化到任务栏 / 直接退出 + 记住选择，可在「版本与热更新」弹窗随时修改，持久化至 `window-layout.json`）。
-     - Python `operator_catalog.py`/`stats.py` 与前端 `combatTelemetry.ts`/`battleReportData.ts` 双端修复跨席位 DIY 干员（`#286`..`#309`）解析并自动修复历史战报；离线扩充 47 位热门 DIY 干员本地头像（总计 206 位）并增加 PRTS Wiki 远程兜底。
-  4. **云端热更新按 `?native=` 三层精准分发 & Npcap 1.80 代理下载 & Android 双端热更新（`8b761ef` / `1426e5a` / `e4e6133` / `015fd77`）**：
-     - Worker 按 `?native=` 精准返回对应版本签名；Npcap 默认锁定 `1.80` 改用 Electron 系统代理下载并支持本地安装包兜底；Android 双端补齐纯 Java 8 Ed25519 验签热更新、302 场景盟约与 366/首领归零；统一 UTF-16LE 便携指针文件与热更瘦身（~1.76 MiB）。
 - **云端热更新与发版现状（严格遵守用户约定：未获明确指令禁止自动推热更新 / tag / Release）**：
   - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
-  - **线上 `stable` 频道当前热更**：四端均已放量 **`hot-p3`**（Cloudflare KV 托管，`native: null`），覆盖 **`2.2.0` / `2.2.3` / `2.4.0`**（`stronghold`: `1,844,128 B` / `ebf9f2755560…`；`telemetry`: `1,719,376 B` / `ff5852e6fbd6…`；`v2.1.0` 及更早版本不受影响）。
+  - **线上 `stable` 频道当前热更（2026-12-01 01:33 快照）**：
+    - `stronghold/win`：`2.4.0` → **`2.4.0-p7`**（`1,886,930 B` / `e4058e2a071a…` / `origin=kv`）；`2.2.3` → `2.2.3-p3`、`2.2.0` → `2.2.0-p3`（**已预约 2026-12-01 09:00 统一推 `hot-p4` 给 `2.2.0`/`2.2.3` 及另外三端，同时保留 `stronghold/win` `2.4.0-p7` 不降级不打扰**）。
+    - `stronghold/android` / `telemetry/win` / `telemetry/android`：当前 `2.2.0`/`2.2.3`/`2.4.0` 为 `hot-p3`（09:00 同步升级至 `hot-p4`）。
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
     - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.2.0`
     - **PC 完整版**：`PRTS-Stronghold-Full-2.2.0-Win64.exe`（234.99 MiB / 246,402,655 B，SHA-256 `a3553f470e39ef36ec6920de3049375f4b1cae5e1c75768aa1c5d940cdd6de57`）
@@ -131,8 +133,8 @@ npm run build
     - **配套工具**：`PRTS-C-Drive-Cleanup.bat`（标签 `PRTS-C盘残留与卸载清理.bat`，11,409 B）
   - **本机密钥状态**：家里机与公司机均已配齐仓外密钥 `work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`（家里机亦含 `cloudflare-api-token.txt`）。
 - **下次接续第一步**：
-  1. 执行 `git pull --ff-only origin main` 同步主线，跟进 `v2.2.0` 正式包与 `hot-p2` 的群内/公开实测反馈；
-  2. 后续若有 UI 增量修复，直接经 Cloudflare KV 推送 `hot-p3`（按 `2.4.0` → `2.2.3` → `2.2.0` 逐层放量），或推进 [docs/CLOUD_HOTUPDATE_AND_COMPS_PLAN.md](CLOUD_HOTUPDATE_AND_COMPS_PLAN.md) Phase 2（社区阵容工坊）。
+  1. 执行 `git pull --ff-only origin main` 同步主线，核对 09:00 `hot-p4` 全端放量结果与用户对新版「03 战术资料」的实测反馈；
+  2. 后续视需求推进：**移动端「战术资料」同步重构**、**重打含单屏 OCR 提速（`8e1f93b`）的 PC 原生安装包**，或 [docs/CLOUD_HOTUPDATE_AND_COMPS_PLAN.md](CLOUD_HOTUPDATE_AND_COMPS_PLAN.md) Phase 2（社区阵容工坊）。
 - **已发布最新正式版本（`v2.1.0` · Latest，2026-11-27 15:01 同步刷新 PC 双包至 GitHub Release）**：
   - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.1.0`（PC 双包已基于 `ea4439a` 替换更新）
   - **PC 完整版**：`PRTS-Stronghold-Full-2.1.0-Win64.exe`（229.48 MiB / 240,628,926 字节，SHA-256: `ab7286d246cc52e865edcefcfb7bf9d13714bd15fec4fdc9cdfe56934cc2f73d`）
