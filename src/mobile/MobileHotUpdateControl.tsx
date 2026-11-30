@@ -51,11 +51,15 @@ export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?
     const decision = shouldAutoPromptHotUpdate(state, stored);
     if (decision.shouldOpen && decision.versionKey) {
       const sessionKey = `${decision.today}:${decision.versionKey}`;
-      if (!autoPromptedKeysRef.current.has(sessionKey)) {
+      if (!autoPromptedKeysRef.current.has(sessionKey) && dialog.current) {
         autoPromptedKeysRef.current.add(sessionKey);
         markHotUpdatePrompted(decision.versionKey);
-        if (dialog.current && !dialog.current.open) {
-          dialog.current.showModal();
+        if (!dialog.current.open) {
+          try {
+            dialog.current.showModal();
+          } catch {
+            // ignore WebView showModal errors when dialog is not attached
+          }
         }
       }
     }
@@ -74,6 +78,7 @@ export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?
       <header><h2>应用更新</h2><button type="button" aria-label="关闭" onClick={() => dialog.current?.close()}><X size={18} /></button></header>
       <p>当前版本 {formatUiVersionLabel(state.uiVersion, state.nativeVersion, state.activeKind)}</p>
       {state.announcement && <p className="m-update-news">{state.announcement}</p>}
+      {state.availableUi?.notes && <p className="m-update-news">{state.availableUi.notes}</p>}
       <div aria-live="polite">
         {state.status === 'up-to-date' && <p>已是最新版本</p>}
         {state.error && <p role="alert">{state.error}</p>}
