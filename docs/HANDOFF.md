@@ -101,37 +101,36 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-11-30 18:27（完成 **Android 双端三层云端热更新 + 302 场景盟约/366 达标/首领击破归零 + Npcap 1.80 默认锁定与 Electron 代理下载/本地安装包兜底 + Cloudflare Worker 按 `?native=` 三层精准分发与前端去前缀补丁展示**，部署新版 `prts-stronghold-api` 并发布全四端无前缀热更新 **`hot-p1`** 覆盖 `2.2.0` / `2.2.3` / `2.4.0`）
-- **同步基线提交**：`8b761ef`（其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
+- **最后更新**：2026-11-30 22:02（完成 **热更每日/新补丁自动弹窗 + 关闭窗口确认记忆 + DIY干员跨席位名称/47位头像全链路修复（`efbdf86`）**、**Cloudflare KV 私密托管热更包并清空 GitHub 全部 `hot-*` 预发布（`3e3b39a`）**、**全四端 `hot-p2` 放量覆盖 `2.2.0`/`2.2.3`/`2.4.0`**，并基于最新 `3e3b39a` 代码构建发布 **GitHub `v2.2.0` 全四端正式版（Latest）**）
+- **同步基线提交**：`3e3b39a`（已打标 `v2.2.0`，其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **294/294 全绿**（`tsc --noEmit` 通过 + TS `142/142` + Node/Cloudflare Worker `81/81` + Python `71/71`）
+  - 全栈测试 **297/297 全绿**（`tsc --noEmit` 通过 + TS `144/144` + Node/Cloudflare Worker `81/81` + Python `72/72`；Worker KV 单测 `10/10` 全绿）
   - Android 8 个 Java 测试类共 **3,066 项检查全绿**（JBR 17 `-source 8 -target 8`，Android 36 SDK）
   - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
-  - 线上热更新 **12 路路由（4 端 × 3 外壳版本 `2.2.0`/`2.2.3`/`2.4.0`）+ 4 份 CDN ZIP** 端到端 Ed25519 验签与 SHA-256 校验全绿
+  - 线上热更新 **12 路路由（4 端 × 3 外壳版本 `2.2.0`/`2.2.3`/`2.4.0`）+ 4 份 Cloudflare KV `hot-p2` ZIP** 端到端 Ed25519 验签与 SHA-256 校验全绿
 - **本轮核心改动（已全部合入 `origin/main`）**：
-  1. **云端热更新按 `?native=` 三层精准分发 & 前端去前缀展示（`8b761ef`）**：
-     - `cloudflare/src/worker.mjs` 新增 `uiByNative` 按请求 `?native=` 精准返回对应版本签名，对外仅吐标准 8 字段、绝不泄露内测/自测版本号，已通过 Wrangler 部署上线（Version ID `defef8bb-1f12-448f-b948-826166b7e14f`）。
-     - `scripts/build-hot-patch.cjs` 支持 `--native-versions 2.2.0,2.2.3,2.4.0 --patch N --default-native ...`，单份无前缀 ZIP（`PRTS-HotUI-*-p1.zip`）同时签发多外壳独立 Ed25519 签名；`src/utils/hotUpdateDisplay.ts` 与 `HotUpdateControl.tsx` / `MobileHotUpdateControl.tsx` 将热更补丁统一展示为 `补丁 P1` / `v2.2.0 · 补丁 P1` / 顶栏 `v2.2.0·P1`。
-  2. **Npcap 默认锁定 1.80 + Electron 系统代理下载 + 浏览器直下/本地安装包兜底（`1426e5a`）**：
-     - `electron/npcap-installer.cjs` 改默认 Win10/Win11 直下 `https://npcap.com/dist/npcap-1.80.exe`（跳过 `/dist/` 目录抓取），优先改用 Electron `net.fetch` / `net.request` 继承 Windows 系统代理 + 拦截 HTML 校验页并核验 `MZ` 头，新增 `runLocalNpcapInstaller` 清理残留后拉起本地安装包且绝不删原文件；`NpcapSetupBanner.tsx` 明确说明官方驱动固定装系统盘约 3MB 不支持改路径。
-  3. **Android 双端三层云端热更新 + 302 场景盟约 / 366 达标 / 首领击破归零（`e4e6133`）**：
-     - 新增纯 Java 8 RFC 8032 `Ed25519Verify.java`、`HotUpdateFiles.java`、`HotUpdateManager.java`（复用 `prts-hot-2026-v2` 公钥与 Cloudflare 双域名，A/B 槽位 + 15s 看门狗 + 崩溃回滚）、`GuideWebView.java` 热更桥接与 `MobileHotUpdateControl.tsx`（无线横屏副屏隐藏按钮条保持静默健康确认）；同步补齐 `StrongholdWireDecoder.java` 与 `BattleCaptureState.java` 的 302 场景四席盟约、366 档位下限与 Boss 击破归零。
-  4. **中文路径编码、IPC 同源校验、迁移防回弹与热更瘦身（`015fd77`）**：
-     - 统一 `storage-manager.cjs` / `windows-startup.nsh` / `windows-splash.cs` 为 UTF-16LE BOM 指针文件；修复迁移旧目录回弹与 `Telemetry-Worker` 停止逻辑；补齐 `report-store.cjs` 6 路 IPC 同源校验；`build-hot-patch.cjs` 默认排除 `assets/bgm` 将 Full 热更包从 13 MiB 瘦身至 ~1.75 MiB。
+  1. **Cloudflare KV 私密托管热更包 & GitHub Releases 净化（`3e3b39a`）**：
+     - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
+  2. **热更每日/新补丁自动弹窗、关闭确认记忆与 DIY 干员全链路修复（`efbdf86`）**：
+     - 新增 `src/utils/hotUpdatePrompt.ts` 接入 PC/Android 热更组件，仅在每日首次启动有更新或刚推送新补丁时自动弹窗提醒。
+     - Electron 原生壳新增关闭按钮确认弹窗（最小化到任务栏 / 直接退出 + 记住选择，可在「版本与热更新」弹窗随时修改，持久化至 `window-layout.json`）。
+     - Python `operator_catalog.py`/`stats.py` 与前端 `combatTelemetry.ts`/`battleReportData.ts` 双端修复跨席位 DIY 干员（`#286`..`#309`）解析并自动修复历史战报；离线扩充 47 位热门 DIY 干员本地头像（总计 206 位）并增加 PRTS Wiki 远程兜底。
+  3. **云端热更新按 `?native=` 三层精准分发 & Npcap 1.80 代理下载 & Android 双端热更新（`8b761ef` / `1426e5a` / `e4e6133` / `015fd77`）**：
+     - Worker 按 `?native=` 精准返回对应版本签名；Npcap 默认锁定 `1.80` 改用 Electron 系统代理下载并支持本地安装包兜底；Android 双端补齐纯 Java 8 Ed25519 验签热更新、302 场景盟约与 366/首领归零；统一 UTF-16LE 便携指针文件与热更瘦身（~1.76 MiB）。
 - **云端热更新与发版现状（严格遵守用户约定：未获明确指令禁止自动推热更新 / tag / Release）**：
-  - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；未来热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，各层只看到自己的版本号。
-  - **线上 `stable` 频道当前热更**：四端（`stronghold/win`、`stronghold/android`、`telemetry/win`、`telemetry/android`）均已发布无前缀共享包 **`hot-p1`**（预发布标签 `hot-p1`，`latest=false`，`native: null`），按 `?native=` 精准返回 `2.2.0-p1` / `2.2.3-p1` / `2.4.0-p1`（`v2.1.0` 及更早版本不受影响）。
-  - **GitHub 公开正式版（Latest）**：仍保持 **`v2.1.0`** 未变（`hot-2.4.0-p1` 历史预发布标签已不再被线上清单引用，可按需清理）。
-  - **本机已打齐 `v2.2.0` 四端成品（位于 `release/v2.2.0/`，未入 Git）**：
-    - PC Full（基于 `1426e5a` 重打）：`PRTS-Stronghold-Full-2.2.0-Win64.exe`（232.99 MiB，SHA-256 `99a03f12…3c5a0e7`）
-    - PC Lite（基于 `1426e5a` 重打）：`PRTS-Stronghold-Lite-2.2.0-Win64.exe`（119.32 MiB，SHA-256 `fc3e05cf…25c07bbc`）
-    - Android Full（基于 `e4e6133`）：`PRTS-Stronghold-2.2.0-Android.apk`（143.06 MiB，VC 220，SHA-256 `675c026f…a6489ce`）
-    - Android Lite（基于 `e4e6133`）：`PRTS-Stronghold-Lite-2.2.0-Android.apk`（32.21 MiB，VC 220，SHA-256 `2946819b…acad532`）
-    - 分发提醒：上传网盘/群文件时跳过 `release/v2.2.0/` 下本机试跑产生的 `PRTS-Data/` 和 `prts-portable.ini`。
-  - **本机密钥状态**：公司机与家里机现均已配齐仓外密钥 `work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`，且公司机已完成 Wrangler OAuth 登录。
+  - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
+  - **线上 `stable` 频道当前热更**：四端均已放量 **`hot-p2`**（Cloudflare KV 托管，`native: null`），覆盖 **`2.2.0` / `2.2.3` / `2.4.0`**（`stronghold`: `1,843,899 B` / `6c69c9c98555…`；`telemetry`: `1,719,374 B` / `68e0cdcb70fd…`；`v2.1.0` 及更早版本不受影响）。
+  - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
+    - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.2.0`
+    - **PC 完整版**：`PRTS-Stronghold-Full-2.2.0-Win64.exe`（234.99 MiB / 246,402,655 B，SHA-256 `a3553f470e39ef36ec6920de3049375f4b1cae5e1c75768aa1c5d940cdd6de57`）
+    - **PC 纯净版（Lite）**：`PRTS-Stronghold-Lite-2.2.0-Win64.exe`（121.31 MiB / 127,199,872 B，SHA-256 `df7053d3992036874902d1d72f1782ba1b20b6441cfdc6019aada99e901c36e9`）
+    - **Android 完整版**：`PRTS-Stronghold-2.2.0-Android.apk`（145.13 MiB / 152,179,784 B，VC 220，SHA-256 `45cd555521e09cf98c19f99da8811c4cbffddab7140f86208e4f7e099d4e6bc5`，v2/v3 签名校验通过）
+    - **Android 纯净版（Lite）**：`PRTS-Stronghold-Lite-2.2.0-Android.apk`（32.21 MiB / 33,775,183 B，VC 220，SHA-256 `85fe67cae7a2032fa04cedaa6f6bcf48e89f7b257188ba3613099bb07464f20a`，v2/v3 签名校验通过）
+    - **配套工具**：`PRTS-C-Drive-Cleanup.bat`（标签 `PRTS-C盘残留与卸载清理.bat`，11,409 B）
+  - **本机密钥状态**：家里机与公司机均已配齐仓外密钥 `work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`（家里机亦含 `cloudflare-api-token.txt`）。
 - **下次接续第一步**：
-  1. 执行 `git pull --ff-only origin main` 同步主线，核对 `v2.2.0` 与 `hot-p1` 在 PC / 安卓真机的检查更新与 Npcap 1.80 代理下载实测反馈；
-  2. 如需将 `v2.2.0` 正式推上 GitHub Release（`Latest`）或推下一版补丁 `P2`，待用户明确指令后再执行。
+  1. 执行 `git pull --ff-only origin main` 同步主线，跟进 `v2.2.0` 正式包与 `hot-p2` 的群内/公开实测反馈；
+  2. 后续若有 UI 增量修复，直接经 Cloudflare KV 推送 `hot-p3`（按 `2.4.0` → `2.2.3` → `2.2.0` 逐层放量），或推进 [docs/CLOUD_HOTUPDATE_AND_COMPS_PLAN.md](CLOUD_HOTUPDATE_AND_COMPS_PLAN.md) Phase 2（社区阵容工坊）。
 - **已发布最新正式版本（`v2.1.0` · Latest，2026-11-27 15:01 同步刷新 PC 双包至 GitHub Release）**：
   - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.1.0`（PC 双包已基于 `ea4439a` 替换更新）
   - **PC 完整版**：`PRTS-Stronghold-Full-2.1.0-Win64.exe`（229.48 MiB / 240,628,926 字节，SHA-256: `ab7286d246cc52e865edcefcfb7bf9d13714bd15fec4fdc9cdfe56934cc2f73d`）
