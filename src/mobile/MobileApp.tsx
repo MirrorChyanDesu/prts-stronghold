@@ -26,6 +26,7 @@ import { StrategyBadge } from '../components/StrategyBadge';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { summarizeBlockedReasons } from '../components/guidePresentation';
 import './mobile.css';
+import { MobileHotUpdateControl } from './MobileHotUpdateControl';
 import './telemetryMobile.css';
 
 export default function MobileApp() {
@@ -173,18 +174,19 @@ export default function MobileApp() {
   const guiding = session.step === 'guide' && Boolean(comp);
   if (secondScreenOn && lanSync.lan) {
     return (
-      <MobileSecondScreen
+      <><MobileHotUpdateControl variant="full" overlay={true} /><MobileSecondScreen
         lan={lanSync.lan}
         onDisconnect={lanSync.disconnect}
         productMode={lanSync.lan.payload?.product === 'telemetry' ? 'telemetry' : 'full'}
-      />
+      /></>
     );
   }
   return <div className={`mobile-app ${overlay ? 'is-overlay' : ''}${guiding ? ' is-guiding' : ''}`}>
-    {!guiding && <header className="m-workbar"><strong>{session.step === 'ban' ? '识别与推荐' : session.step === 'plans' ? '选择方案' : session.step === 'report' ? '局内战报与导出' : '随行资料库'}</strong>
+    <header className="m-workbar" hidden={guiding}><strong>{session.step === 'ban' ? '识别与推荐' : session.step === 'plans' ? '选择方案' : session.step === 'report' ? '局内战报与导出' : '随行资料库'}</strong>
+      <MobileHotUpdateControl variant="full" overlay={overlay} />
       {overlay && lanSync.supported && <button className={`m-icon-button m-lan-trigger${lanSync.lan?.status === 'connected' ? ' is-connected' : ''}`} aria-label="无线副屏配对" title="无线副屏配对" onClick={() => setLanModal(true)}><Wifi size={16} /></button>}
       <button className="m-icon-button" aria-label="开始新局" title="开始新局" onClick={() => setResetPrompt(true)}><RotateCcw size={16} /></button><button className="m-icon-button" aria-label="使用帮助" onClick={() => setHelp(true)}><CircleHelp size={17} /></button>
-    </header>}
+    </header>
     {storageError && <p role="alert" className="m-warning">本机未能保存进度，关闭前请记下当前回合。</p>}
     <main className={`m-scroll ${session.step === 'guide' ? 'is-guide' : session.step === 'ban' ? 'is-scan' : ''}`} ref={scrollRef}>
       {session.step === 'ban' && <div className="m-scan-layout"><section className="m-scan-controls" aria-label="识别与校正">

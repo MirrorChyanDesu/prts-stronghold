@@ -1,0 +1,66 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Download, RefreshCw, X } from 'lucide-react';
+import type { HotUpdateState } from '../desktop/battleReports';
+
+interface UpdateBridge {
+  getState(): string;
+  check(): void;
+  downloadUi(): void;
+  applyRestart(): void;
+  confirmHealthy(): void;
+  rollback(): void;
+  openNativeUpdate(): void;
+}
+
+declare global {
+  interface Window { PRTSUpdate?: UpdateBridge }
+}
+
+export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?: 'full' | 'lite'; overlay: boolean }) {
+  const bridge = window.PRTSUpdate;
+  const [state, setState] = useState<HotUpdateState>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const sync = useCallback(function read() {
+    window.clearTimeout(timer.current);
+    if (!bridge) return;
+    const next: HotUpdateState = JSON.parse(bridge.getState());
+    setState(next);
+    if (next.status === 'checking' || next.status === 'downloading') timer.current = window.setTimeout(read, 400);
+  }, [bridge]);
+
+  useEffect(() => {
+    if (!bridge) return;
+    bridge.confirmHealthy();
+    if (overlay) return;
+    sync();
+    const initial = window.setTimeout(() => { bridge.check(); sync(); }, 1500);
+    return () => { window.clearTimeout(initial); window.clearTimeout(timer.current); };
+  }, [bridge, overlay, sync]);
+
+  if (!bridge || overlay || !state) return null;
+  const busy = state.status === 'checking' || state.status === 'downloading';
+  const ready = state.stagedUiVersion && state.activeKind !== 'pending';
+  const available = Boolean(state.availableUi || state.nativeUpdate || ready);
+  return <div className={`m-update m-update-${variant}`}>
+    <button type="button" className="m-update-trigger" aria-label={available ? '有可用更新' : '应用更新'} title="应用更新"
+      onClick={() => { sync(); dialog.current?.showModal(); }}>
+      <Download size={16} />{available && <i aria-hidden="true" />}
+    </button>
+    <dialog className="m-update-dialog" ref={dialog} aria-label="应用更新">
+      <header><h2>应用更新</h2><button type="button" aria-label="关闭" onClick={() => dialog.current?.close()}><X size={18} /></button></header>
+      <p>当前版本 v{state.nativeVersion}{state.activeKind !== 'builtin' && ` · UI ${state.uiVersion}`}</p>
+      {state.announcement && <p className="m-update-news">{state.announcement}</p>}
+      <div aria-live="polite">
+        {state.status === 'up-to-date' && <p>已是最新版本</p>}
+        {state.error && <p role="alert">{state.error}</p>}
+        {state.status === 'downloading' && <label>正在下载 {state.downloadProgress}%<progress max={100} value={state.downloadProgress} /></label>}
+      </div>
+      <button type="button" disabled={busy} onClick={() => { bridge.check(); sync(); }}><RefreshCw size={15} />{state.status === 'checking' ? '正在检查…' : '检查更新'}</button>
+      {state.availableUi && <button type="button" disabled={busy} onClick={() => { bridge.downloadUi(); sync(); }}>下载热更 {state.availableUi.version}</button>}
+      {ready && <button type="button" disabled={busy} onClick={() => bridge.applyRestart()}>立即刷新并应用 {state.stagedUiVersion}</button>}
+      {state.nativeUpdate && <button type="button" onClick={() => { bridge.openNativeUpdate(); sync(); }}>下载新版 APK · v{state.nativeUpdate.version}</button>}
+      {state.activeKind !== 'builtin' && <button type="button" disabled={busy} onClick={() => bridge.rollback()}>回退内置版本</button>}
+    </dialog>
+  </div>;
+}

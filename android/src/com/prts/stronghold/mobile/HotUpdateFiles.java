@@ -1,0 +1,138 @@
+package com.prts.stronghold.mobile;
+
+import java.io.*;
+import java.net.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.zip.*;
+import java.util.regex.Pattern;
+
+final class HotUpdateFiles {
+    static final int LIMIT = 30 * 1024 * 1024;
+    private static final Set<String> HOSTS = new HashSet<>(Arrays.asList("cdn.arknightsprts.ggff.net",
+        "api.arknightsprts.ggff.net", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"));
+    private static final Pattern BAD_PART = Pattern.compile("[\\p{Cntrl}:<>\"|?*]|[. ]$|^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\\.|$)", Pattern.CASE_INSENSITIVE);
+
+    interface Progress { void bytes(int count); }
+    static boolean allowed(String raw) {
+        try {
+            URI uri = new URI(raw);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getRawUserInfo() == null && uri.getHost() != null
+                && HOSTS.contains(uri.getHost().toLowerCase(Locale.ROOT));
+        } catch (Exception invalid) { return false; }
+    }
+
+    static byte[] download(String raw, int limit, Progress progress) throws IOException {
+        URL url = new URL(raw);
+        long deadline = System.nanoTime() + 60_000_000_000L;
+        for (int redirects = 0; redirects <= 5; redirects++) {
+            if (!allowed(url.toString())) throw new IOException("更新地址不受信任");
+            HttpURLConnection c = (HttpURLConnection) url.openConnection();
+            try {
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(10000);
+                int status = c.getResponseCode();
+                if (status >= 300 && status < 400) {
+                    String location = c.getHeaderField("Location");
+                    if (location == null) throw new IOException("重定向缺少地址");
+                    url = new URL(url, location);
+                    continue;
+                }
+                if (status != 200) throw new IOException("更新请求失败 (HTTP " + status + ")");
+                if (c.getContentLengthLong() > limit) throw new IOException("下载超过大小限制");
+                try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[16384];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        if (out.size() + n > limit || System.nanoTime() > deadline) throw new IOException("下载超时或超过大小限制");
+                        out.write(buffer, 0, n);
+                        if (progress != null) progress.bytes(out.size());
+                    }
+                    return out.toByteArray();
+                }
+            } finally { c.disconnect(); }
+        }
+        throw new IOException("更新地址重定向过多");
+    }
+
+    static File child(File root, String name) throws IOException {
+        if (name.contains("\\")) throw new IOException("非法资源路径");
+        for (String part : name.split("/", -1)) {
+            if (part.isEmpty() || part.contains("..") || BAD_PART.matcher(part).find()) throw new IOException("非法资源路径");
+        }
+        File path = new File(root, name);
+        if (!path.getCanonicalFile().equals(new File(root.getCanonicalFile(), name))
+            || !path.getCanonicalPath().startsWith(root.getCanonicalPath() + File.separator)) throw new IOException("非法资源路径");
+        return path;
+    }
+
+    static void extract(byte[] bytes, File dest) throws IOException {
+        if (bytes.length > LIMIT) throw new IOException("补丁超过大小限制");
+        Files.createDirectories(dest.toPath());
+        Path archive = Files.createTempFile(dest.toPath().getParent(), "patch-", ".zip");
+        try {
+            Files.write(archive, bytes);
+            try (ZipFile zip = new ZipFile(archive.toFile())) {
+                if (zip.size() > 500) throw new IOException("补丁文件过多");
+                Set<String> seen = new HashSet<>();
+                Map<String,String> spellings = new HashMap<>();
+                int total = 0;
+                byte[] buffer = new byte[16384];
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (entry.isDirectory()) name = name.substring(0, name.length() - 1);
+                    File file = child(dest, name);
+                    if (!seen.add(name.toLowerCase(Locale.ROOT))) throw new IOException("补丁存在重复路径");
+                    for (String prefix = name;; prefix = prefix.substring(0, prefix.lastIndexOf('/'))) {
+                        String previous = spellings.put(prefix.toLowerCase(Locale.ROOT), prefix);
+                        if (previous != null && !previous.equals(prefix)) throw new IOException("补丁路径大小写冲突");
+                        if (!prefix.contains("/")) break;
+                    }
+                    if (entry.getSize() > LIMIT - total) throw new IOException("补丁解压超过大小限制");
+                    if (entry.isDirectory()) {
+                        if (entry.getSize() != 0) throw new IOException("非法目录项");
+                        Files.createDirectories(file.toPath());
+                        continue;
+                    }
+                    Files.createDirectories(file.toPath().getParent());
+                    CRC32 crc = new CRC32();
+                    int size = 0;
+                    try (InputStream in = zip.getInputStream(entry);
+                         OutputStream out = Files.newOutputStream(file.toPath(), StandardOpenOption.CREATE_NEW)) {
+                        int n;
+                        while ((n = in.read(buffer)) != -1) {
+                            total += n;
+                            size += n;
+                            if (total > LIMIT) throw new IOException("补丁解压超过大小限制");
+                            crc.update(buffer, 0, n);
+                            out.write(buffer, 0, n);
+                        }
+                    }
+                    if (size != entry.getSize() || crc.getValue() != entry.getCrc()) throw new IOException("补丁文件损坏");
+                }
+            }
+        } finally { Files.deleteIfExists(archive); }
+    }
+
+    static void atomicWrite(File file, byte[] data) throws IOException {
+        Path dir = file.toPath().getParent();
+        Files.createDirectories(dir);
+        Path temp = Files.createTempFile(dir, "update-", ".tmp");
+        try {
+            Files.write(temp, data);
+            try {
+                Files.move(temp, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(temp, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally { Files.deleteIfExists(temp); }
+    }
+    static void removeSlot(File file) {
+        File[] children = Files.isSymbolicLink(file.toPath()) ? null : file.listFiles();
+        if (children != null) for (File child : children) removeSlot(child);
+        file.delete();
+    }
+}

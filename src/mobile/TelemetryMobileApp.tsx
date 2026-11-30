@@ -16,6 +16,7 @@ import {
   type MobileCaptureWave,
 } from './MobileCapturePanel';
 import './telemetryMobile.css';
+import { MobileHotUpdateControl } from './MobileHotUpdateControl';
 
 type LiteMobileTab = 'live' | 'waves' | 'report';
 
@@ -91,6 +92,7 @@ export default function TelemetryMobileApp() {
 
   return (
     <div className="mlite-root">
+      <MobileHotUpdateControl variant="lite" overlay={new URLSearchParams(window.location.search).get('overlay') === '1'} />
       {/* Main Content Area (方案 1：精简三页签 实况 / 出怪 / 战报) */}
       {tab === 'report' ? (
         <div className="mlite-body">

@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        HotUpdateManager.getInstance(getApplicationContext());
         OverlayService.installProcessCrashGuard();
         currentInstance = this;
         if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_SECOND_SCREEN, false)) {

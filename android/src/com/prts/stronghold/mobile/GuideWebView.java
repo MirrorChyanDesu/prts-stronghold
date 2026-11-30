@@ -19,12 +19,25 @@ import org.json.JSONArray;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 final class GuideWebView {
     private static final String HOST = "app.prts.local";
+    private static final Set<WebView> activeViews =
+        Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<WebView, Boolean>()));
+
+    static void reloadActive() {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            List<WebView> snapshot;
+            synchronized (activeViews) { snapshot = new ArrayList<>(activeViews); }
+            for (WebView view : snapshot) view.reload();
+        });
+    }
     private GuideWebView() {}
 
     static WebView create(Context context) {
@@ -37,11 +50,17 @@ final class GuideWebView {
 
     @SuppressLint("SetJavaScriptEnabled")
     static WebView create(Context context, boolean overlay, final Runnable onRendererGone) {
-        WebView view = new WebView(context);
+        WebView view = new WebView(context) {
+            @Override public void destroy() { activeViews.remove(this); super.destroy(); }
+        };
+        activeViews.add(view);
+        HotUpdateManager updates = HotUpdateManager.getInstance(context);
+        UpdateBridge updateBridge = new UpdateBridge(updates, context.getApplicationContext());
         view.setBackgroundColor(0xff0b0d11);
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -61,6 +80,7 @@ final class GuideWebView {
         view.addJavascriptInterface(new RoundBridge(context.getApplicationContext()), "PRTSRound");
         view.addJavascriptInterface(new LanSyncBridge(context.getApplicationContext()), "PRTSLan");
         view.addJavascriptInterface(new OverlayBridge(), "PRTSOverlay");
+        view.addJavascriptInterface(updateBridge, "PRTSUpdate");
         view.addJavascriptInterface(new DisplayBridge(context.getApplicationContext()), "PRTSDisplay");
         view.setWebViewClient(new WebViewClient() {
             private boolean local(Uri uri) { return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost()); }
@@ -73,11 +93,21 @@ final class GuideWebView {
                 try {
                     String mime = path.endsWith(".woff2") ? "font/woff2" : path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".html") ? "text/html" : path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".png") ? "image/png" : path.endsWith(".webp") ? "image/webp" : path.endsWith(".jpg") || path.endsWith(".jpeg") ? "image/jpeg" : "application/octet-stream";
                     Map<String, String> headers = new HashMap<>();
+                    if (path.endsWith(".json")) mime = "application/json";
+                    headers.put("Cache-Control", "no-store");
                     headers.put("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'");
-                    return new WebResourceResponse(mime, "UTF-8", 200, "OK", headers, context.getAssets().open(path.substring(1)));
+                    java.io.InputStream asset;
+                    synchronized (updates) {
+                        asset = updates.openUiAsset(context, path.substring(1));
+                        if (request.isForMainFrame() && "/index.html".equals(path))
+                            updateBridge.documentSlot = updates.currentSlot();
+                    }
+                    return new WebResourceResponse(mime, "UTF-8", 200, "OK", headers, asset);
                 } catch (IOException ignored) { return empty(404, "Not Found"); }
             }
             @Override public boolean onRenderProcessGone(WebView web, RenderProcessGoneDetail detail) {
+                activeViews.remove(web);
+                updates.handleRendererCrash();
                 // 返回 true 拦截系统默认崩溃，防止《明日方舟》高内存压力回收 WebView 渲染进程时连带杀掉悬浮球与抓包服务
                 if (onRendererGone != null) {
                     new Handler(Looper.getMainLooper()).post(onRendererGone);
@@ -88,6 +118,20 @@ final class GuideWebView {
         });
         view.loadUrl("https://" + HOST + "/index.html?mobile=1" + (overlay ? "&overlay=1" : ""));
         return view;
+    }
+
+    private static final class UpdateBridge {
+        private final HotUpdateManager manager;
+        private final Context context;
+        private volatile java.io.File documentSlot;
+        UpdateBridge(HotUpdateManager manager, Context context) { this.manager = manager; this.context = context; }
+        @JavascriptInterface public String getState() { return manager.getStateJson(); }
+        @JavascriptInterface public void check() { manager.checkForUpdates(); }
+        @JavascriptInterface public void downloadUi() { manager.downloadAndStageUi(); }
+        @JavascriptInterface public void applyRestart() { manager.applyPendingAndReload(); }
+        @JavascriptInterface public void confirmHealthy() { manager.confirmHealthy(documentSlot); }
+        @JavascriptInterface public void rollback() { manager.rollbackToBuiltin(); }
+        @JavascriptInterface public void openNativeUpdate() { manager.openNativeUpdate(context); }
     }
 
     private static final class ScanBridge {

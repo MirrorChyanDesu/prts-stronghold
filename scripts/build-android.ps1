@@ -110,7 +110,6 @@ try {
         }
         # aapt2 的 Windows 文件枚举不能正确处理中文头像名，使用 UTF-8 ZIP 条目打包资产。
         foreach ($asset in Get-ChildItem -LiteralPath $WebRoot -File -Recurse) {
-            if ($asset.Name -eq 'product.json') { continue }
             $entryName = 'assets/' + (Get-RelPath (Join-Path $projectRoot $WebRoot) $asset.FullName)
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $asset.FullName, $entryName, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
         }

@@ -240,6 +240,9 @@ final class BattleCaptureState {
     private static String bossIdRaw = "";
     private static int bossHp = -1;
     private static int bossMaxHp = 0;
+    private static boolean bossDefeated;
+    private static int bossRoundNumber;
+    private static final Map<Integer, Integer> bossMilestonePctBySeat = new HashMap<>();
     private static long bossStartMs = 0;
     private static long bossLastMs = 0;
 
@@ -320,6 +323,9 @@ final class BattleCaptureState {
         hpBySeat.clear();
         shopLevelBySeat.clear();
         bossDamageBySeat.clear();
+        bossDefeated = false;
+        bossRoundNumber = 0;
+        bossMilestonePctBySeat.clear();
         squadBondsBySeat.clear();
         activeBondsBySeat.clear();
         bannedCovenants.clear();
@@ -369,6 +375,9 @@ final class BattleCaptureState {
                 hpBySeat.clear();
                 shopLevelBySeat.clear();
                 bossDamageBySeat.clear();
+                bossDefeated = false;
+                bossRoundNumber = 0;
+                bossMilestonePctBySeat.clear();
                 squadBondsBySeat.clear();
                 activeBondsBySeat.clear();
                 bannedCovenants.clear();
@@ -410,7 +419,11 @@ final class BattleCaptureState {
             }
 
             if (ev.round >= 1 && ev.round <= 15) {
-                if ("boss".equals(ev.phase) && ev.round != currentRound) {
+                if ("boss".equals(ev.phase) && ev.round != bossRoundNumber) {
+                    bossRoundNumber = ev.round;
+                    bossDefeated = false;
+                    bossMilestonePctBySeat.clear();
+                    bossHp = -1;
                     bossStartMs = now;
                     bossLastMs = now;
                     bossMaxHp = 0;
@@ -462,6 +475,12 @@ final class BattleCaptureState {
                 String bEid = EnemyPortraitAtlas.resolveBossEnemyId(bossIdRaw);
                 appendLog("boss:" + br, now, br, "boss", 0, 0, bEid, 1, "首领战开始");
             }
+            if (ev.anyBossDefeated && ((bossRoundNumber > 0 && (bossRoundNumber < 14
+                || ev.defeatedBossRounds.contains(bossRoundNumber))) || ev.defeatedBossRounds.contains(ev.round))) bossDefeated = true;
+            if (bossDefeated) bossHp = 0;
+        } else if ("boss_ratio".equals(ev.kind)) {
+            for (Map.Entry<Integer, Integer> e : ev.bossMilestonePctBySeat.entrySet())
+                bossMilestonePctBySeat.merge(e.getKey(), e.getValue(), Math::max);
         } else if ("preparation".equals(ev.kind)) {
             if (ev.round >= 1 && ev.round <= 15 && ev.round >= currentRound) {
                 currentRound = ev.round;
@@ -1028,23 +1047,25 @@ final class BattleCaptureState {
         String resolvedId = EnemyPortraitAtlas.resolveBossEnemyId(bossIdRaw);
         String bName = !resolvedId.isEmpty() ? StrongholdEnemyCatalog.enemyName(resolvedId) : "终局首领";
         int teamDmg = 0;
+        List<int[]> rawSeats = new ArrayList<>();
         for (int s = 1; s <= 4; s++) {
-            Integer d = bossDamageBySeat.get(s);
-            if (d != null && d > 0) teamDmg += d;
+            int floor = (int)((long)bossMaxHp * bossMilestonePctBySeat.getOrDefault(s, 0) / 100);
+            int damage = Math.max(bossDamageBySeat.getOrDefault(s, 0), floor);
+            teamDmg = (int)Math.min(Integer.MAX_VALUE, (long)teamDmg + damage);
+            rawSeats.add(new int[] {s, damage});
         }
         long elapsedMs = (bossStartMs > 0 && bossLastMs >= bossStartMs) ? (bossLastMs - bossStartMs) : 0;
         int elapsedSec = Math.max(1, (int) Math.round(elapsedMs / 1000.0));
         int teamDps = teamDmg > 0 ? Math.round((float) teamDmg / elapsedSec) : 0;
 
-        int effMaxHp = Math.max(bossMaxHp, (bossHp > 0 ? bossHp : 0) + teamDmg);
-        int hpPct = (effMaxHp > 0 && bossHp >= 0) ? Math.max(0, Math.min(100, Math.round(bossHp * 100f / effMaxHp))) : -1;
+        int effMaxHp = Math.max(bossMaxHp, teamDmg);
+        int effectiveBossHp = bossDefeated ? 0 : bossHp;
+        if (!bossDefeated && effMaxHp > 0 && teamDmg > 0 && bossHp >= effMaxHp)
+            effectiveBossHp = Math.max(0, effMaxHp - teamDmg);
+        int hpPct = bossDefeated ? 0 : (effMaxHp > 0 && effectiveBossHp >= 0)
+            ? Math.max(0, Math.min(100, Math.round(effectiveBossHp * 100f / effMaxHp))) : -1;
 
         int effectiveSelf = selfSeat >= 1 && selfSeat <= 4 ? selfSeat : 1;
-        List<int[]> rawSeats = new ArrayList<>();
-        for (int s = 1; s <= 4; s++) {
-            int d = bossDamageBySeat.containsKey(s) ? bossDamageBySeat.get(s) : 0;
-            rawSeats.add(new int[] { s, d });
-        }
         Collections.sort(rawSeats, (a, b) -> {
             int c = Integer.compare(b[1], a[1]);
             return c != 0 ? c : Integer.compare(a[0], b[0]);
@@ -1057,7 +1078,7 @@ final class BattleCaptureState {
             double share = teamDmg > 0 ? (d * 100.0 / teamDmg) : 0.0;
             players.add(new BossPlayerRow(i + 1, s, seatLabel(s), s == effectiveSelf, d, dps, share));
         }
-        return new BossSnapshot(resolvedId, bName, bossHp, effMaxHp, hpPct, teamDmg, teamDps, elapsedSec, players);
+        return new BossSnapshot(resolvedId, bName, effectiveBossHp, effMaxHp, hpPct, teamDmg, teamDps, elapsedSec, players);
     }
 
     static synchronized String formatLeakSummary() {

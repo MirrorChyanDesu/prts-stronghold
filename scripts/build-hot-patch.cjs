@@ -64,11 +64,12 @@ const STATIC_OVERLAY_EXCLUDED_DIRS = new Set([
 ]);
 
 function buildHotPatch({
-  product, version, minNativeVersion, maxNativeVersion, notes = '', dist = 'dist',
+  product, platform = 'win', version, minNativeVersion, maxNativeVersion, notes = '', dist = 'dist',
   out = 'work/hot-patches', urlBase = `https://cdn.arknightsprts.ggff.net/releases/v${version}`,
   key = 'work/secrets/hot-update-ed25519.pem', includeStaticDirs = false, allowLocalhost = false,
 }) {
   if (!['stronghold', 'telemetry'].includes(product)) throw new Error('Expected --product stronghold or telemetry');
+  if (!['win', 'android'].includes(platform)) throw new Error('Expected --platform win or android');
   compareVersions(version, version);
   compareVersions(minNativeVersion, maxNativeVersion ?? minNativeVersion);
   if (maxNativeVersion && compareVersions(maxNativeVersion, minNativeVersion) < 0) throw new Error('Maximum native version precedes minimum');
@@ -99,7 +100,7 @@ function buildHotPatch({
   addFiles(dist);
   const zip = createZipBuffer(files);
   if (zip.length > limit) throw new Error('UI patch exceeds download limit');
-  const basename = `PRTS-HotUI-${product}-${version}`;
+  const basename = `PRTS-HotUI-${product}${platform === 'android' ? '-android' : ''}-${version}`;
   const base = new URL(urlBase);
   if (base.search || base.hash || !isAllowedUpdateUrl(base.href, { allowLocalhost })) throw new Error('Invalid --url-base');
   base.pathname = `${base.pathname.replace(/\/+$/, '')}/${basename}.zip`;
@@ -116,7 +117,7 @@ function buildHotPatch({
   ui.keyId = keyId;
 
   const manifest = {
-    schemaVersion: 1, product, platform: 'win', channel: 'stable', updatedAt: new Date().toISOString(),
+    schemaVersion: 1, product, platform, channel: 'stable', updatedAt: new Date().toISOString(),
     native: null, ui, data: null,
   };
   const zipPath = path.join(out, `${basename}.zip`);
@@ -130,7 +131,7 @@ function buildHotPatch({
 if (require.main === module) {
   try {
     const { values } = parseArgs({
-      options: Object.fromEntries(['product', 'version', 'min-native', 'max-native', 'notes', 'dist', 'out', 'url-base', 'key']
+      options: Object.fromEntries(['product', 'platform', 'version', 'min-native', 'max-native', 'notes', 'dist', 'out', 'url-base', 'key']
         .map((flag) => [flag, { type: 'string' }])),
     });
     const result = buildHotPatch({

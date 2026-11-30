@@ -32,6 +32,22 @@ public final class VpnCodecAndWireTest {
     }
 
     private static byte[] buildMinimalSceneBody(int state, int round, int selfHp, String previewEnemy, int previewCnt, int previewRound, String escapedEnemy, int bossHp, int[] seatBossDmg) throws Exception {
+        return buildSceneBody(state, round, selfHp, previewEnemy, previewCnt, previewRound, escapedEnemy, bossHp, seatBossDmg, false, 0);
+    }
+
+    private static void writeDeployments(DataOutputStream out, int firstSeat, boolean assist) throws Exception {
+        out.writeShort(2);
+        for (int s = firstSeat; s < firstSeat + 2; s++) {
+            out.writeByte(s);
+            out.writeLong(0); // pieces, equips, traps, positions
+            out.writeShort(1);
+            out.writeBoolean(true); out.writeShort(s); out.writeShort(0); out.writeByte(s); out.writeByte(s);
+            if (assist) { out.writeShort(1); out.write(new byte[7]); }
+        }
+    }
+
+    private static byte[] buildSceneBody(int state, int round, int selfHp, String previewEnemy, int previewCnt, int previewRound,
+            String escapedEnemy, int bossHp, int[] seatBossDmg, boolean deployments, int defeatedRound) throws Exception {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(baos);
         // scene header: b B B q
@@ -76,7 +92,7 @@ public final class VpnCodecAndWireTest {
                 out.writeByte(0);
                 out.writeByte(0);
             }
-            out.writeShort(0); // deployment list
+            if (deployments) writeDeployments(out, 1, true); else out.writeShort(0);
         } else {
             out.writeShort(0);
         }
@@ -87,13 +103,17 @@ public final class VpnCodecAndWireTest {
             out.writeInt(bossHp);
             out.writeShort(0);
             out.writeShort(0); // boss_spawns
-            out.writeShort(0); // deployments
+            if (deployments) writeDeployments(out, 3, false); else out.writeShort(0);
         } else {
             out.writeShort(0);
         }
         // last_hp_cost, boss_records, global_effects
         out.writeShort(0);
-        out.writeShort(0);
+        out.writeShort(defeatedRound == 0 ? 0 : 1);
+        if (defeatedRound != 0) {
+            out.writeByte(1); out.writeShort(1); writeStr(out, "boss");
+            out.writeBoolean(true); out.writeBoolean(defeatedRound == 15);
+        }
         out.writeShort(0);
         return baos.toByteArray();
     }
@@ -781,7 +801,37 @@ public final class VpnCodecAndWireTest {
         delayedTasks.get(1).run(); // stale delayed flush must be no-op
         check(rendered.equals(Arrays.asList("F1", "F4", "F6")), "leading-edge F6 supersedes stale F5 without duplicate flush: " + rendered);
 
+        testBossMilestonesAndSceneBonds();
         System.out.println("VpnCodecAndWire: " + checks + " checks passed");
+    }
+
+    private static void testBossMilestonesAndSceneBonds() throws Exception {
+        BattleCaptureState.resetMatch();
+        byte[] body = buildSceneBody(6, 14, 20, null, 0, 0, "enemy", 1000, new int[]{0,0,0,0}, true, 0);
+        StrongholdWireDecoder.Event scene = StrongholdWireDecoder.decodeMessage(1, 302, body, 0, body.length);
+        BattleCaptureState.accept(scene);
+        for (int s = 1; s <= 4; s++) {
+            check(scene.wireBondsBySeat.get(s).get(0).stacks == s && BattleCaptureState.getSeatBonds(s).get(0).count == s,
+                "302 deployment updates seat " + s);
+        }
+        int[] codes = {7,8,7,9}, expected = {200,500,500,800};
+        for (int i = 0; i < codes.length; i++) {
+            byte[] ratio = {1, 0, (byte)codes[i], 0, 1, 0, 1, 'x', 0, 1, 0, 0, 0, 1};
+            BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 366, ratio, 0, ratio.length));
+            BattleCaptureState.BossSnapshot snapshot = BattleCaptureState.buildBossSnapshot();
+            check(snapshot.teamDamage == expected[i] && snapshot.bossHp == 1000 - expected[i], "366 cumulative floor " + i);
+        }
+        body = buildSceneBody(7, 14, 20, null, 0, 0, null, 1000, new int[]{910}, false, 14);
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 302, body, 0, body.length));
+        BattleCaptureState.BossSnapshot dead = BattleCaptureState.buildBossSnapshot();
+        check(dead.bossHp == 0 && dead.hpPct == 0 && dead.teamDamage == 910, "defeated boss and higher settlement damage");
+        body = buildSceneBody(6, 15, 20, null, 0, 0, null, 2000, new int[]{0}, false, 14);
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 302, body, 0, body.length));
+        BattleCaptureState.BossSnapshot hidden = BattleCaptureState.buildBossSnapshot();
+        check(hidden.bossHp == 2000 && hidden.teamDamage == 0, "new hidden boss ignores prior defeat and floors");
+        body = buildSceneBody(7, 15, 20, null, 0, 0, null, 2000, null, false, 15);
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 302, body, 0, body.length));
+        check(BattleCaptureState.buildBossSnapshot().hpPct == 0, "hidden boss defeat");
     }
 
     private static int bondCount(List<BattleCaptureState.BondStatus> list, String name) {

@@ -1,4 +1,18 @@
 /* 青逝痕 Tenkinoko 制作 */
+.m-update-lite { --update-accent:#22d3ee; align-self:flex-end; margin:4px 10px; }
+.m-update-trigger, .m-update-dialog button { color:var(--update-accent); background:#151b21; border:1px solid #465460; border-radius:4px; cursor:pointer; }
+.m-update-trigger { width:32px; height:32px; position:relative; display:grid; place-items:center; }
+.m-update-trigger i { position:absolute; top:3px; right:3px; width:7px; height:7px; border-radius:50%; background:var(--update-accent); }
+.m-update-dialog { box-sizing:border-box; width:min(360px,92vw); max-height:85vh; overflow:auto; margin:auto; background:#10161b; color:#edf4f5; border:1px solid #465460; border-top:3px solid var(--update-accent); padding:18px; text-align:left; }
+.m-update-dialog::backdrop { background:#000a; }
+.m-update-dialog header { display:flex; align-items:center; justify-content:space-between; }
+.m-update-dialog h2 { margin:0; font-size:18px; }
+.m-update-dialog button { display:inline-flex; gap:6px; align-items:center; justify-content:center; min-height:36px; padding:6px 10px; }
+.m-update-dialog > button { width:100%; margin-top:7px; }
+.m-update-dialog button:disabled { opacity:.55; }
+.m-update-dialog p { overflow-wrap:anywhere; }
+.m-update-news { white-space:pre-line; }
+.m-update-dialog progress { width:100%; accent-color:var(--update-accent); }
 .mlite-root {
   min-height: 100dvh;
   background: #080c12;

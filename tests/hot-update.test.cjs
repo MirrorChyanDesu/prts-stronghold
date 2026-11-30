@@ -67,6 +67,20 @@ test('full UI patch skips BGM by default and includes it when static directories
   fs.writeFileSync(path.join(dist, 'product.json'), '{"id":"stronghold"}');
   const audio = Buffer.alloc(3 * 1024 * 1024, 42);
   fs.writeFileSync(path.join(dist, 'assets', 'bgm', 'clip1.mp3'), audio);
+  for (const folder of ['fonts', 'avatars']) {
+    fs.mkdirSync(path.join(dist, 'assets', folder));
+    fs.writeFileSync(path.join(dist, 'assets', folder, 'sample'), 'static');
+  }
+  const android = buildHotPatch({
+    platform: 'android', dist, out: tmp, key, product: 'stronghold', version: '2.1.0-p1', minNativeVersion: '2.1.0',
+  });
+  assert.equal(path.basename(android.zipPath), 'PRTS-HotUI-stronghold-android-2.1.0-p1.zip');
+  assert.equal(path.basename(android.manifestPath), 'PRTS-HotUI-stronghold-android-2.1.0-p1.manifest.json');
+  assert.equal(JSON.parse(fs.readFileSync(android.manifestPath)).platform, 'android');
+  const androidDest = path.join(tmp, 'android');
+  extractSafeZip(fs.readFileSync(android.zipPath), androidDest);
+  assert.deepEqual(fs.readdirSync(androidDest).sort(), ['index.html', 'product.json']);
+  assert.throws(() => buildHotPatch({ product: 'stronghold', platform: 'ios' }), /--platform/);
   for (const include of [false, true]) {
     const { zipPath } = buildHotPatch({
       dist, out: tmp, key, product: 'stronghold', version: '2.1.0-p1', minNativeVersion: '2.1.0',
@@ -79,6 +93,13 @@ test('full UI patch skips BGM by default and includes it when static directories
     assert.equal(fs.existsSync(mp3), include);
     if (include) assert.deepEqual(fs.readFileSync(mp3), audio);
   }
+});
+
+test('Android pins the desktop Ed25519 key and key ID', () => {
+  const java = fs.readFileSync(path.resolve(__dirname, '../android/src/com/prts/stronghold/mobile/HotUpdateManager.java'), 'utf8');
+  const desktop = require('../electron/hot-update-pubkey.cjs');
+  assert.ok(java.includes(`KEY_ID = ${JSON.stringify(desktop.keyId)}`));
+  assert.ok(java.includes(`PUBLIC_KEY_PEM = ${JSON.stringify(desktop.publicKeyPem)}`));
 });
 
 test('native and patch versions sort numerically', () => {

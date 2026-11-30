@@ -1,4 +1,5 @@
 <resources>
+    <string name="product_id">telemetry</string>
     <string name="app_name">卫戍战报仪</string>
     <string name="product_title">卫戍战报仪 · Stronghold Telemetry</string>
     <string name="home_subtitle">局内战报 · 自动回合识别 · 离线归档</string>
