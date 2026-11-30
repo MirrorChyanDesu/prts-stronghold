@@ -29,7 +29,15 @@ function isSystemDrivePath(targetPath, env = process.env) {
 function readPointerIni(iniPath) {
   try {
     if (!iniPath || !fs.existsSync(iniPath)) return null;
-    const raw = fs.readFileSync(iniPath, 'utf8').replace(/^\uFEFF/, '');
+    const bytes = fs.readFileSync(iniPath);
+    let raw;
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+      raw = bytes.subarray(2).toString('utf16le');
+    } else if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+      raw = bytes.subarray(2).swap16().toString('utf16le');
+    } else {
+      raw = bytes.toString('utf8').replace(/^\uFEFF/, '');
+    }
     for (const line of raw.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith(';') || trimmed.startsWith('#') || trimmed.startsWith('[')) continue;
@@ -49,8 +57,8 @@ function writePointerIni(iniPath, dataRoot) {
   fs.mkdirSync(dir, { recursive: true });
   const content = `[storage]\r\ndataRoot=${path.resolve(dataRoot)}\r\n`;
   const tmp = `${iniPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, content, 'utf8');
   try {
+    fs.writeFileSync(tmp, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(content, 'utf16le')]));
     fs.renameSync(tmp, iniPath);
   } catch (err) {
     try { fs.rmSync(tmp, { force: true }); } catch {}
@@ -447,10 +455,10 @@ function buildMigrationScript({
     '    Start-Sleep -Milliseconds 250',
     '  }',
     '}',
-    'Get-Process -Name "PRTS-Worker" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'Get-Process -Name "PRTS-Worker","Telemetry-Worker" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
     'Start-Sleep -Milliseconds 300',
     'function SafeCopyDir([string]$src, [string]$dst) {',
-    '  if (-not $src -or -not (Test-Path $src)) { return }',
+    '  if (-not $src -or -not (Test-Path -LiteralPath $src)) { return }',
     '  New-Item -ItemType Directory -Force -Path $dst | Out-Null',
     '  & robocopy $src $dst /E /COPY:DAT /R:2 /W:1 /NFL /NDL /NJH /NJS | Out-Null',
     '  if ($LASTEXITCODE -ge 8) { throw "Robocopy failed ($LASTEXITCODE): $src -> $dst" }',
@@ -466,7 +474,7 @@ function buildMigrationScript({
   const writeIniLines = (targetIni) => [
     `$iniDir = Split-Path -Parent ${psQuote(targetIni)}`,
     'New-Item -ItemType Directory -Force -Path $iniDir | Out-Null',
-    `[System.IO.File]::WriteAllText(${psQuote(targetIni)}, "[storage]\`r\`ndataRoot=" + ${psQuote(newDataRoot)} + "\`r\`n", (New-Object System.Text.UTF8Encoding($false)))`,
+    `[System.IO.File]::WriteAllText(${psQuote(targetIni)}, "[storage]\`r\`ndataRoot=" + ${psQuote(newDataRoot)} + "\`r\`n", (New-Object System.Text.UnicodeEncoding($false, $true)))`,
   ];
   lines.push(...writeIniLines(pointerFile));
   if (portableIni) {
@@ -474,11 +482,19 @@ function buildMigrationScript({
   }
   // Remove old profile and old runtime cache ONLY after copy & pointer switch succeeded
   lines.push(
-    `if (${psQuote(oldProfileDir)} -and (Test-Path ${psQuote(oldProfileDir)})) { Remove-Item -Path ${psQuote(oldProfileDir)} -Recurse -Force -ErrorAction SilentlyContinue }`,
+    'function RemoveOldDir([string]$dir) {',
+    '  for ($i = 0; $i -lt 5; $i++) {',
+    '    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return }',
+    '    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue',
+    '    if (-not (Test-Path -LiteralPath $dir)) { return }',
+    '    if ($i -lt 4) { Start-Sleep -Milliseconds 300 }',
+    '  }',
+    '}',
+    `RemoveOldDir ${psQuote(oldProfileDir)}`,
   );
   if (oldRuntimeCacheDir) {
     lines.push(
-      `if (${psQuote(oldRuntimeCacheDir)} -and (Test-Path ${psQuote(oldRuntimeCacheDir)})) { Remove-Item -Path ${psQuote(oldRuntimeCacheDir)} -Recurse -Force -ErrorAction SilentlyContinue }`,
+      `RemoveOldDir ${psQuote(oldRuntimeCacheDir)}`,
       `$parentOldCache = Split-Path -Parent ${psQuote(oldRuntimeCacheDir)}`,
       'if ($parentOldCache -and (Test-Path $parentOldCache) -and -not (Get-ChildItem $parentOldCache -Force -ErrorAction SilentlyContinue)) { Remove-Item -Path $parentOldCache -Force -ErrorAction SilentlyContinue }',
     );
@@ -492,7 +508,7 @@ function buildMigrationScript({
   return `${lines.join('\r\n')}\r\n`;
 }
 
-function buildUninstallCleanupScript({ waitPid, pathsToDelete }) {
+function buildUninstallCleanupScript({ waitPid, pathsToDelete, productTitle = 'PRTS Stronghold' }) {
   const safePaths = pathsToDelete.filter(Boolean);
   const lines = [
     `$waitPid = ${Number(waitPid) || 0}`,
@@ -502,7 +518,7 @@ function buildUninstallCleanupScript({ waitPid, pathsToDelete }) {
     '    Start-Sleep -Milliseconds 250',
     '  }',
     '}',
-    'Get-Process -Name "PRTS-Worker","PRTS Stronghold","PRTS Stronghold Lite" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'Get-Process -Name "PRTS-Worker","Telemetry-Worker","PRTS Stronghold","PRTS Stronghold Lite" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
     'Start-Sleep -Milliseconds 400',
     `$targets = @(${safePaths.map(psQuote).join(', ')})`,
     '$removed = 0',
@@ -513,7 +529,7 @@ function buildUninstallCleanupScript({ waitPid, pathsToDelete }) {
     '  }',
     '}',
     'Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue',
-    '[System.Windows.Forms.MessageBox]::Show("已完成 PRTS C 盘残留文件清理（已清除 $removed 个目录）。`r`n`r`n若需彻底卸载软件，直接删除主程序 EXE 即可。", "PRTS Stronghold 清理完成", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null',
+    `[System.Windows.Forms.MessageBox]::Show("已完成 C 盘残留文件清理（已清除 $removed 个目录）。\`r\`n\`r\`n若需彻底卸载软件，直接删除主程序 EXE 即可。", ${psQuote(productTitle + ' 清理完成')}, [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null`,
     'Remove-Item -Path $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue',
   ];
   return `${lines.join('\r\n')}\r\n`;
@@ -694,9 +710,12 @@ function installStorageManager({
 
   ipcMain.handle('storage-open-dir', async (event, targetPath) => {
     if (!isTrustedSender(event)) return false;
-    const overview = buildOverview();
-    const dir = typeof targetPath === 'string' && targetPath.trim() ? targetPath.trim() : overview.effectiveRoot;
-    if (!dir || !fs.existsSync(dir)) return false;
+    const dir = typeof targetPath === 'string' && targetPath.trim() ? targetPath.trim() : bootstrap.dataRoot || app.getPath('userData');
+    try {
+      if (!fs.statSync(dir).isDirectory()) return false;
+    } catch {
+      return false;
+    }
     const err = await shell.openPath(dir);
     return !err;
   });
@@ -729,7 +748,7 @@ function installStorageManager({
       if (pathsToDelete.length === 0) {
         return { ok: true, freedBytes: 0, cleanedCount: 0, exiting: false, overview };
       }
-      const script = buildUninstallCleanupScript({ waitPid: process.pid, pathsToDelete });
+      const script = buildUninstallCleanupScript({ waitPid: process.pid, pathsToDelete, productTitle: product?.desktop?.productName });
       const scriptPath = path.join(os.tmpdir(), `prts-uninstall-clean-${process.pid}-${Date.now()}.ps1`);
       fs.writeFileSync(scriptPath, `\uFEFF${script}`, 'utf8');
       const child = spawn('powershell.exe', [

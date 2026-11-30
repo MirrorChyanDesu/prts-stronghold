@@ -422,6 +422,40 @@ test('createStartupLogger preserves mainWindowShown and rendererRecoverCount fie
   }
 });
 
+test('NSIS reads Unicode picker output and gives saved pointers priority over a sibling profile', () => {
+  const nsh = fs.readFileSync(path.join(__dirname, '../scripts/windows-startup.nsh'), 'utf8');
+  assert.match(nsh, /FileWriteWord \$2 0xFEFF\s+FileWriteUTF16LE \$2 "\[storage\]/);
+  assert.doesNotMatch(nsh, /WriteINIStr/);
+  assert.match(nsh, /FileReadWord \$2 \$0[\s\S]+?FileSeek \$2 0 SET[\s\S]+?FileReadUTF16LE \$2 \$prtsDataRoot/);
+  const order = [
+    'ReadINIStr $prtsDataRoot "$EXEDIR\\prts-portable.ini"',
+    'ReadINIStr $prtsDataRoot "$prtsPointerIni"',
+    '${FileExists} "$prtsDataRoot\\*.*"',
+    'StrCpy $prtsPickReason "missing"',
+    'IfFileExists "$EXEDIR\\PRTS-Data\\${PRTS_PRODUCT_KEY}\\profile\\*.*"',
+    'ReadEnvStr $3 "SystemDrive"',
+    '--pick-storage',
+  ];
+  let offset = -1;
+  for (const statement of order) {
+    const index = nsh.indexOf(statement);
+    assert.ok(index > offset, statement);
+    offset = index;
+  }
+});
+
+test('cleanup batch preserves pointers in mode 2 and removes them with reports in mode 3', () => {
+  const bytes = fs.readFileSync(path.join(__dirname, '../scripts/PRTS-C盘残留与卸载清理.bat'));
+  assert.ok(bytes.every(b => b < 128));
+  const bat = bytes.toString('ascii');
+  assert.doesNotMatch(bat, /(?<!\r)\n|\r(?!\n)/);
+  const lines = bat.trimEnd().split('\r\n');
+  assert.ok(lines.slice(0, -1).every(line => line.length < 8191));
+  const script = Buffer.from(lines.at(-1), 'base64').toString('utf16le');
+  assert.match(script, /'2' \{ @\('cache', 'profile'\) \}/);
+  assert.match(script, /'3' \{ @\('cache', 'profile', 'pointer', 'reports'\) \}/);
+});
+
 test('NSIS portable startup script retries once in safe GPU mode, preserves splash, and alerts on failure', () => {
   const root = path.resolve(__dirname, '..');
   const nsis = require('app-builder-lib/out/targets/nsis/nsisUtil.js');

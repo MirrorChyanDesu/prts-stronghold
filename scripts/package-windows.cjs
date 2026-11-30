@@ -124,7 +124,7 @@ function compileSplash(root, templates, product) {
   const compiler = path.join(framework, 'csc.exe');
   if (!fs.existsSync(compiler)) throw new Error('缺少 Windows .NET Framework C# 编译器。');
   const metaPath = path.join(templates, 'splash-meta.txt');
-  fs.writeFileSync(metaPath, `${product.desktop.splashTitle}\n${product.desktop.splashAccent}\n`, 'utf8');
+  fs.writeFileSync(metaPath, `${product.desktop.splashTitle}\n${product.desktop.splashAccent}\n${product.mode || 'full'}\n`, 'utf8');
   execFileSync(compiler, [
     '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
     `/out:${path.join(templates, 'prts-splash.exe')}`,

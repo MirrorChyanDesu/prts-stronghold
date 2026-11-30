@@ -260,23 +260,38 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
   };
 }
 
-function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, defaultDirOverride = null }) {
+function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, defaultDirOverride = null, isTrustedSender = null }) {
+  const checkSender = typeof isTrustedSender === 'function' ? isTrustedSender : () => true;
   const store = createReportStore({
     userDataDir: app.getPath('userData'),
     defaultDir: defaultDirOverride || resolveDefaultReportDir(app, product),
   });
 
-  ipcMain.handle('report-store-load', () => store.loadRecords());
-  ipcMain.handle('report-store-save', (_event, record) => store.saveRecord(record));
-  ipcMain.handle('report-store-delete', (_event, keyOrId) => store.deleteRecord(keyOrId));
-  ipcMain.handle('report-store-reset-dir', () => store.resetDirectory());
-  ipcMain.handle('report-store-open-dir', async () => {
+  ipcMain.handle('report-store-load', (event) => {
+    if (!checkSender(event)) return null;
+    return store.loadRecords();
+  });
+  ipcMain.handle('report-store-save', (event, record) => {
+    if (!checkSender(event)) return { ok: false, error: 'untrusted' };
+    return store.saveRecord(record);
+  });
+  ipcMain.handle('report-store-delete', (event, keyOrId) => {
+    if (!checkSender(event)) return { ok: false, error: 'untrusted' };
+    return store.deleteRecord(keyOrId);
+  });
+  ipcMain.handle('report-store-reset-dir', (event) => {
+    if (!checkSender(event)) return null;
+    return store.resetDirectory();
+  });
+  ipcMain.handle('report-store-open-dir', async (event) => {
+    if (!checkSender(event)) return false;
     const dir = store.activeDir();
     try { fs.mkdirSync(dir, { recursive: true }); } catch {}
     const errMsg = await shell.openPath(dir);
     return !errMsg;
   });
-  ipcMain.handle('report-store-choose-dir', async (_event, options = {}) => {
+  ipcMain.handle('report-store-choose-dir', async (event, options = {}) => {
+    if (!checkSender(event)) return { canceled: true, migratedCount: 0 };
     const current = store.activeDir();
     try { fs.mkdirSync(current, { recursive: true }); } catch {}
     const res = await dialog.showOpenDialog(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined, {

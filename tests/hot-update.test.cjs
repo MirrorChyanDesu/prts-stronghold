@@ -49,6 +49,38 @@ function signEntry(kind, version, bytes) {
   return { ...entry, signature: crypto.sign(null, Buffer.from(payload), keys.privateKey).toString('base64') };
 }
 
+test('full UI patch skips BGM by default and includes it when static directories are requested', (t) => {
+  const { userDataDir: tmp, builtinDistDir: dist } = workspace(t);
+  // Build against a disposable key pair without accessing a release signing key.
+  for (const file of ['scripts/build-hot-patch.cjs', 'electron/hot-update.cjs']) {
+    const copy = path.join(tmp, file);
+    fs.mkdirSync(path.dirname(copy), { recursive: true });
+    fs.copyFileSync(path.resolve(__dirname, '..', file), copy);
+  }
+  fs.writeFileSync(path.join(tmp, 'electron', 'hot-update-pubkey.cjs'),
+    'module.exports = ' + JSON.stringify({ publicKeyPem, keyId: 'test-only' }));
+  const { buildHotPatch } = require(path.join(tmp, 'scripts', 'build-hot-patch.cjs'));
+  const key = path.join(tmp, 'test.pem');
+  fs.writeFileSync(key, keys.privateKey.export({ type: 'pkcs8', format: 'pem' }));
+  fs.mkdirSync(path.join(dist, 'assets', 'bgm'), { recursive: true });
+  fs.writeFileSync(path.join(dist, 'index.html'), 'ui');
+  fs.writeFileSync(path.join(dist, 'product.json'), '{"id":"stronghold"}');
+  const audio = Buffer.alloc(3 * 1024 * 1024, 42);
+  fs.writeFileSync(path.join(dist, 'assets', 'bgm', 'clip1.mp3'), audio);
+  for (const include of [false, true]) {
+    const { zipPath } = buildHotPatch({
+      dist, out: tmp, key, product: 'stronghold', version: '2.1.0-p1', minNativeVersion: '2.1.0',
+      ...(include ? { includeStaticDirs: true } : {}),
+    });
+    const dest = path.join(tmp, include ? 'with-static' : 'default');
+    extractSafeZip(fs.readFileSync(zipPath), dest);
+    assert.equal(fs.readFileSync(path.join(dest, 'index.html'), 'utf8'), 'ui');
+    const mp3 = path.join(dest, 'assets', 'bgm', 'clip1.mp3');
+    assert.equal(fs.existsSync(mp3), include);
+    if (include) assert.deepEqual(fs.readFileSync(mp3), audio);
+  }
+});
+
 test('native and patch versions sort numerically', () => {
   assert.equal(compareVersions('2.1.0-p1', '2.1.0'), 1);
   assert.equal(compareVersions('2.1.0-p10', '2.1.0-p2'), 1);

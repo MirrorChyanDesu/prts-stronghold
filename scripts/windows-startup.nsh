@@ -84,6 +84,28 @@ prts_dir_unwritable:
   StrCpy $1 "0"
 FunctionEnd
 
+; Input: $0 = INI path, $1 = data root.
+Function PrtsWritePointerIni
+  ClearErrors
+  FileOpen $2 "$0" w
+  IfErrors prts_pointer_done
+  FileWriteWord $2 0xFEFF
+  FileWriteUTF16LE $2 "[storage]$\r$\ndataRoot=$1$\r$\n"
+  FileClose $2
+prts_pointer_done:
+FunctionEnd
+
+Function PrtsSavePointers
+  StrCpy $1 "$prtsDataRoot"
+  StrCpy $0 "$EXEDIR\prts-portable.ini"
+  Call PrtsWritePointerIni
+  ${If} $LOCALAPPDATA != ""
+    CreateDirectory "$LOCALAPPDATA\PRTS-Stronghold"
+    StrCpy $0 "$prtsPointerIni"
+    Call PrtsWritePointerIni
+  ${EndIf}
+FunctionEnd
+
 ; Input: $0 = existing directory path, $2 = required MB. Output: $3 = "1" (ok) / "0" (low), $4 = free MB.
 Function PrtsCheckFreeSpaceMb
   StrCpy $3 "1"
@@ -139,53 +161,50 @@ FunctionEnd
   StrCpy $prtsCleanupInstDir "0"
   StrCpy $prtsPointerIni "$LOCALAPPDATA\PRTS-Stronghold\${PRTS_POINTER_INI_NAME}"
 
-  ; 1. Resolve existing storage root pointer (preserves user path across L1/L2 updates without re-prompting)
-  ;    If user moved the entire portable folder (EXE + PRTS-Data) to a new drive/folder, prefer the sibling PRTS-Data!
-  IfFileExists "$EXEDIR\PRTS-Data\${PRTS_PRODUCT_KEY}\profile\*.*" 0 prts_read_ini_pointer
-    StrCpy $0 "$EXEDIR\PRTS-Data"
-    Call PrtsTestWritableDir
-    ${If} $1 == "1"
-      StrCpy $prtsDataRoot "$0"
-      WriteINIStr "$EXEDIR\prts-portable.ini" "storage" "dataRoot" "$prtsDataRoot"
-      ${If} $LOCALAPPDATA != ""
-        CreateDirectory "$LOCALAPPDATA\PRTS-Stronghold"
-        WriteINIStr "$prtsPointerIni" "storage" "dataRoot" "$prtsDataRoot"
-      ${EndIf}
-    ${EndIf}
-prts_read_ini_pointer:
-  ${If} $prtsDataRoot == ""
-    ReadINIStr $prtsDataRoot "$EXEDIR\prts-portable.ini" "storage" "dataRoot"
-  ${EndIf}
+  ReadINIStr $prtsDataRoot "$EXEDIR\prts-portable.ini" "storage" "dataRoot"
   ${If} $prtsDataRoot == ""
   ${AndIf} $LOCALAPPDATA != ""
     ReadINIStr $prtsDataRoot "$prtsPointerIni" "storage" "dataRoot"
   ${EndIf}
 
   ${If} $prtsDataRoot != ""
-    StrCpy $0 "$prtsDataRoot"
-    Call PrtsTestWritableDir
+    StrCpy $1 "0"
+    ${If} ${FileExists} "$prtsDataRoot\*.*"
+      StrCpy $0 "$prtsDataRoot"
+      Call PrtsTestWritableDir
+    ${EndIf}
     ${If} $1 != "1"
       StrCpy $prtsDataRoot ""
       StrCpy $prtsPickReason "missing"
     ${EndIf}
   ${EndIf}
 
-  ; 2. First launch with no valid pointer:
-  ;    - Non-C: writable EXE folder -> silently auto-place in <EXEDIR>\PRTS-Data (zero C: usage!)
-  ;    - EXE on C: drive (or read-only / previous drive missing) -> show native path picker before unpacking
+  ; Recover a moved bundle only if the saved location is unavailable.
   ${If} $prtsDataRoot == ""
+    IfFileExists "$EXEDIR\PRTS-Data\${PRTS_PRODUCT_KEY}\profile\*.*" 0 prts_check_auto_placement
+    StrCpy $0 "$EXEDIR\PRTS-Data"
+    Call PrtsTestWritableDir
+    ${If} $1 == "1"
+      StrCpy $prtsDataRoot "$0"
+      StrCpy $prtsPickReason ""
+      Call PrtsSavePointers
+    ${EndIf}
+  ${EndIf}
+
+prts_check_auto_placement:
+  ${If} $prtsDataRoot == ""
+  ${AndIf} $prtsPickReason == ""
+    ReadEnvStr $3 "SystemDrive"
+    ${If} $3 == ""
+      StrCpy $3 "C:"
+    ${EndIf}
     StrCpy $2 "$EXEDIR" 2
-    ${If} $prtsPickReason == ""
-    ${AndIf} $2 != "C:"
+    ${If} $2 != $3
       StrCpy $0 "$EXEDIR\PRTS-Data"
       Call PrtsTestWritableDir
       ${If} $1 == "1"
         StrCpy $prtsDataRoot "$0"
-        WriteINIStr "$EXEDIR\prts-portable.ini" "storage" "dataRoot" "$prtsDataRoot"
-        ${If} $LOCALAPPDATA != ""
-          CreateDirectory "$LOCALAPPDATA\PRTS-Stronghold"
-          WriteINIStr "$prtsPointerIni" "storage" "dataRoot" "$prtsDataRoot"
-        ${EndIf}
+        Call PrtsSavePointers
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -202,7 +221,11 @@ prts_read_ini_pointer:
     ClearErrors
     FileOpen $2 "$PLUGINSDIR\picked-root.txt" r
     ${IfNot} ${Errors}
-      FileRead $2 $prtsDataRoot
+      FileReadWord $2 $0
+      ${If} $0 <> 0xFEFF
+        FileSeek $2 0 SET
+      ${EndIf}
+      FileReadUTF16LE $2 $prtsDataRoot
       FileClose $2
       ; Strip trailing CR/LF if any
       StrCpy $0 $prtsDataRoot 1 -1
@@ -215,10 +238,7 @@ prts_read_ini_pointer:
       ${EndIf}
     ${EndIf}
     ${If} $prtsDataRoot != ""
-      ${If} $LOCALAPPDATA != ""
-        CreateDirectory "$LOCALAPPDATA\PRTS-Stronghold"
-        WriteINIStr "$prtsPointerIni" "storage" "dataRoot" "$prtsDataRoot"
-      ${EndIf}
+      Call PrtsSavePointers
     ${EndIf}
     IfSilent prts_picker_resumed
       Call PrtsShowSplash

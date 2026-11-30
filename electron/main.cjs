@@ -749,6 +749,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     mainWindow,
     product,
     defaultDirOverride: storageBootstrap.defaultReportDir,
+    isTrustedSender: isTrustedMainSender,
   });
   installStorageManager({
     app,

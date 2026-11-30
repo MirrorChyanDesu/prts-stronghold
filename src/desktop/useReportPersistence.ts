@@ -230,7 +230,7 @@ export function useReportPersistence({
         savedFingerprintsRef.current.set(recordStorageId(item), fingerprintRecord(item));
       }
       setRecords(prev => ({ live: prev.live, history: res.records }));
-      setNotice('已恢复为默认「我的文档」战报路径。');
+      setNotice(res.config?.dir ? `已恢复默认战报路径：${res.config.dir}` : '已恢复为默认战报路径。');
     } catch {
       setError('恢复默认路径失败。');
     } finally {

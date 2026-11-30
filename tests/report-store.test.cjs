@@ -5,6 +5,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const {
   createReportStore,
+  installReportStore,
   filenameFromStorageId,
   storageIdFromRecord,
 } = require('../electron/report-store.cjs');
@@ -35,6 +36,41 @@ function sampleRecord(match, seenAt, roundsCount = 4) {
     },
   };
 }
+
+test('report-store IPC gates all six operations before accessing reports, shell or dialogs', async (t) => {
+  const { userDataDir, defaultDir, customDir } = makeTempEnv(t);
+  const handlers = new Map();
+  const opened = [];
+  let choices = 0;
+  const trusted = {};
+  installReportStore({
+    app: { getPath: () => userDataDir }, defaultDirOverride: defaultDir,
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+    isTrustedSender: event => event === trusted,
+    shell: { openPath: async dir => { opened.push(dir); return ''; } },
+    dialog: { showOpenDialog: async () => { choices++; return { filePaths: [customDir] }; } },
+  });
+  const call = (name, event, ...args) => handlers.get('report-store-' + name)(event, ...args);
+  const record = sampleRecord(1, 1732780100000);
+  const denied = { ok: false, error: 'untrusted' };
+  assert.deepEqual(call('save', {}, record), denied);
+  assert.equal(call('load', trusted).records.length, 0);
+  const { storageId } = call('save', trusted, record);
+  assert.equal(call('load', {}), null);
+  assert.deepEqual(call('delete', {}, storageId), denied);
+  assert.equal(call('load', trusted).records.length, 1);
+  assert.equal(await call('open-dir', {}), false);
+  assert.deepEqual(await call('choose-dir', {}), { canceled: true, migratedCount: 0 });
+  assert.equal(choices, 0);
+  assert.deepEqual(opened, []);
+  assert.equal((await call('choose-dir', trusted)).migratedCount, 1);
+  assert.equal(call('reset-dir', {}), null);
+  assert.equal(await call('open-dir', trusted), true);
+  assert.deepEqual(opened, [customDir]);
+  assert.equal(call('reset-dir', trusted).config.dir, defaultDir);
+  assert.equal(call('delete', trusted, storageId).ok, true);
+  assert.equal(call('load', trusted).records.length, 0);
+});
 
 test('storageIdFromRecord and filenameFromStorageId sanitize IDs and reject path traversal', () => {
   const id = storageIdFromRecord(sampleRecord(7, 1732780000123));

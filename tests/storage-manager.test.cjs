@@ -1,5 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -9,6 +10,7 @@ const {
   buildMigrationScript,
   buildUninstallCleanupScript,
   discoverCDriveResidues,
+  installStorageManager,
   isSameOrSubPath,
   isSystemDrivePath,
   readPointerIni,
@@ -18,16 +20,68 @@ const {
   writePointerIni,
 } = require('../electron/storage-manager.cjs');
 
-test('pointer INI round-trips paths including Chinese characters and spaces', () => {
+test('pointer INI writes UTF-16LE with BOM and reads UTF-16BE and legacy UTF-8', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-storage-ini-'));
   try {
     const ini = path.join(tmp, 'sub', 'storage-root.ini');
-    const target = path.join(tmp, '卫戍 协议 Data');
+    const target = path.join(tmp, "卫戍 协议 O'Brien");
     writePointerIni(ini, target);
-    assert.equal(readPointerIni(ini), path.resolve(target));
+    const content = `[storage]\r\ndataRoot=${target}\r\n`;
+    const littleEndian = Buffer.from('\uFEFF' + content, 'utf16le');
+    assert.deepEqual(fs.readFileSync(ini), littleEndian);
+    assert.equal(readPointerIni(ini), target);
+    for (const legacy of [littleEndian.swap16(), Buffer.from(content), Buffer.from('\uFEFF' + content)]) {
+      fs.writeFileSync(ini, legacy);
+      assert.equal(readPointerIni(ini), target);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('Win32 GetPrivateProfileStringW reads the same Unicode path as Node', { skip: process.platform !== 'win32' }, (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-win32-ini-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const ini = path.join(tmp, 'storage-root.ini');
+  const target = path.join(tmp, "卫戍 协议 O'Brien");
+  writePointerIni(ini, target);
+  const script = `
+$ErrorActionPreference = 'Stop'
+Add-Type -Name Profile -Namespace Win32 -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling=true)]
+public static extern uint GetPrivateProfileStringW(string section, string key, string fallback, System.Text.StringBuilder value, uint size, string file);
+'@
+$value = New-Object Text.StringBuilder 32768
+$null = [Win32.Profile]::GetPrivateProfileStringW('storage', 'dataRoot', '', $value, $value.Capacity, $env:PRTS_TEST_INI)
+[Console]::Write([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($value.ToString())))
+`;
+  const result = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    env: { ...process.env, PRTS_TEST_INI: ini }, encoding: 'ascii', windowsHide: true,
+  });
+  assert.equal(Buffer.from(result, 'base64').toString('utf16le'), target);
+});
+
+test('storage-open-dir opens only existing directories for trusted senders', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-open-dir-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const handles = new Map();
+  const opened = [];
+  installStorageManager({
+    bootstrap: { productKey: 'stronghold', dataRoot: tmp },
+    ipcMain: { handle: (name, fn) => handles.set(name, fn) },
+    isTrustedSender: event => event.trusted,
+    shell: { openPath: async dir => { opened.push(dir); return ''; } },
+  });
+  const open = handles.get('storage-open-dir');
+  for (const file of ['report.json', 'worker.exe']) {
+    const target = path.join(tmp, file);
+    fs.writeFileSync(target, '');
+    assert.equal(await open({ trusted: true }, target), false);
+  }
+  assert.equal(await open({ trusted: true }, path.join(tmp, 'missing')), false);
+  assert.equal(await open({ trusted: false }, tmp), false);
+  assert.equal(await open({ trusted: true }, tmp), true);
+  assert.deepEqual(opened, [tmp]);
 });
 
 test('resolveBootstrapStorage auto-places next to EXE on non-C drive and preserves pointer across updates', () => {
@@ -148,16 +202,22 @@ test('discoverCDriveResidues distinguishes active vs cleanable directories and s
       includeReports: false,
       oldRuntimeCacheDir: fullCache,
       pointerFile: path.join(fakeLocal, 'PRTS-Stronghold', 'storage-root.ini'),
-      portableIni: null,
+      portableIni: path.join(tmp, 'prts-portable.ini'),
       newDataRoot: 'D:\\PRTS-Data',
       relaunchExe: 'D:\\PRTS.exe',
       relaunchArgs: [],
     });
     assert.match(migScript, /a''b/);
     assert.match(migScript, /robocopy/);
+    assert.match(migScript, /"PRTS-Worker","Telemetry-Worker"/);
+    assert.equal(migScript.split('System.Text.UnicodeEncoding($false, $true)').length - 1, 2);
+    assert.match(migScript, /for \(\$i = 0; \$i -lt 5; \$i\+\+\)[\s\S]+?Remove-Item -LiteralPath \$dir[\s\S]+?Start-Sleep -Milliseconds 300/);
+    assert.match(migScript, /RemoveOldDir 'C:\\Users\\a''b\\AppData'/);
+    assert.ok(migScript.includes(`RemoveOldDir '${fullCache.replaceAll("'", "''")}'`));
 
-    const uninstallScript = buildUninstallCleanupScript({ waitPid: 1234, pathsToDelete: [fullCache, liteCache] });
-    assert.match(uninstallScript, /Stop-Process/);
+    const uninstallScript = buildUninstallCleanupScript({ waitPid: 1234, pathsToDelete: [fullCache, liteCache], productTitle: "测试 O'Brien" });
+    assert.match(uninstallScript, /"Telemetry-Worker".*Stop-Process/);
+    assert.ok(uninstallScript.includes("'测试 O''Brien 清理完成'"));
 
     const rec = recommendNonSystemRoot({ env: { SystemDrive: 'C:' }, platform: 'win32' });
     if (rec) {

@@ -101,8 +101,8 @@ export function readLightBattleSyncMeta(rawReport: unknown): LightBattleSyncMeta
       const hasSelfFinish = (typeof row.self_leaks === 'number' && Number.isSafeInteger(row.self_leaks) && row.self_leaks >= 0)
         || (typeof row.unassigned_self_leaks === 'number' && Number.isSafeInteger(row.unassigned_self_leaks) && row.unassigned_self_leaks >= 0);
       const hasHelpFinish = row.assists_status === 'reported';
-      latestRoundSettled = phase !== 'end' && (phase === 'settle' || hasSelfFinish || hasHelpFinish);
       matchEnded = phase === 'end' || phase === 'settle';
+      latestRoundSettled = !matchEnded && (hasSelfFinish || hasHelpFinish);
       break;
     }
   }

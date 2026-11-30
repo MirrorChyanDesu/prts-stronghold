@@ -489,7 +489,7 @@ export function useTacticalRadio({
 
   const resolveTrackBlobUrl = useCallback(async (
     spec: { kind: 'preset'; presetId: RadioPresetId } | { kind: 'custom'; storageKey: string; fallbackPreset: RadioPresetId },
-  ): Promise<string | null> => {
+  ): Promise<string> => {
     if (spec.kind === 'custom') {
       const cached = customBlobUrlsRef.current.get(spec.storageKey);
       if (cached) return cached;
@@ -588,21 +588,29 @@ export function useTacticalRadio({
     }
 
     setError('');
+    const outgoing = activeDeckRef.current === 'A' ? a : b;
+    const nextDeckName = activeDeckRef.current === 'A' ? 'B' : 'A';
+    const incoming = nextDeckName === 'A' ? a : b;
+    const stopAfterFailure = (message: string) => {
+      if (cancelled) return;
+      cancelFade();
+      outgoing.pause();
+      outgoing.volume = 0;
+      incoming.pause();
+      incoming.volume = 0;
+      currentKeyRef.current = '';
+      setIsPlaying(false);
+      setError(message);
+    };
     void resolveTrackBlobUrl(activeSelection.resolve).then(async (url) => {
-      if (cancelled || !url) return;
-      const outgoing = activeDeckRef.current === 'A' ? a : b;
-      const nextDeckName: 'A' | 'B' = activeDeckRef.current === 'A' ? 'B' : 'A';
-      const incoming = nextDeckName === 'A' ? a : b;
+      if (cancelled) return;
       incoming.src = url;
       incoming.currentTime = 0;
       incoming.volume = 0;
       try {
         await incoming.play();
       } catch (playErr) {
-        if (!cancelled) {
-          setError(playErr instanceof Error ? `播放被浏览器拦截或音频解码失败：${playErr.message}` : '音频播放失败，请点击试听确认权限');
-          setIsPlaying(false);
-        }
+        stopAfterFailure(playErr instanceof Error ? `播放被浏览器拦截或音频解码失败：${playErr.message}` : '音频播放失败，请点击试听确认权限');
         return;
       }
       if (cancelled) {
@@ -614,9 +622,7 @@ export function useTacticalRadio({
       setIsPlaying(true);
       startCrossfade(incoming, outgoing);
     }).catch((err) => {
-      if (!cancelled) {
-        setError(err instanceof Error ? err.message : '加载音频失败');
-      }
+      stopAfterFailure(err instanceof Error ? err.message : '加载音频失败');
     });
 
     return () => {

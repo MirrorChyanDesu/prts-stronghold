@@ -69,9 +69,10 @@ internal sealed class StartupSplash : Form
         }
     }
 
-    private static void LoadMeta(out string title, out Color accent)
+    private static void LoadMeta(out string title, out Color accent, out bool isTelemetry)
     {
         title = "PRTS Stronghold";
+        isTelemetry = false;
         accent = Color.FromArgb(255, 230, 0);
         try
         {
@@ -82,6 +83,7 @@ internal sealed class StartupSplash : Form
                 {
                     string line1 = reader.ReadLine();
                     string line2 = reader.ReadLine();
+                    isTelemetry = string.Equals(reader.ReadLine(), "telemetry", StringComparison.OrdinalIgnoreCase);
                     if (!string.IsNullOrWhiteSpace(line1)) title = line1.Trim();
                     if (!string.IsNullOrWhiteSpace(line2)) accent = ColorTranslator.FromHtml(line2.Trim());
                 }
@@ -136,7 +138,8 @@ internal sealed class StartupSplash : Form
         {
             string title;
             Color accent;
-            LoadMeta(out title, out accent);
+            bool isTelemetry;
+            LoadMeta(out title, out accent, out isTelemetry);
             using (var launcher = Process.GetProcessById(launcherId))
             using (var done = EventWaitHandle.OpenExisting(events + "Done"))
             using (var extracted = EventWaitHandle.OpenExisting(events + "Unpacked"))
@@ -171,7 +174,7 @@ internal sealed class StartupSplash : Form
         return 0;
     }
 
-    private static string RecommendNonSystemDir(string exeDir)
+    private static string RecommendNonSystemDir(string exeDir, string systemRoot)
     {
         try
         {
@@ -179,7 +182,7 @@ internal sealed class StartupSplash : Form
             foreach (var d in DriveInfo.GetDrives())
             {
                 if (!d.IsReady || d.DriveType != DriveType.Fixed) continue;
-                if (d.Name.StartsWith("C:", StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(d.Name, systemRoot, StringComparison.OrdinalIgnoreCase)) continue;
                 if (best == null || d.AvailableFreeSpace > best.AvailableFreeSpace)
                 {
                     best = d;
@@ -221,9 +224,12 @@ internal sealed class StartupSplash : Form
 
         string title;
         Color accent;
-        LoadMeta(out title, out accent);
+        bool isTelemetry;
+        LoadMeta(out title, out accent, out isTelemetry);
         if (!string.IsNullOrWhiteSpace(productTitle)) title = productTitle.Trim();
-        string recommended = RecommendNonSystemDir(exeDir);
+        string systemRoot = (Environment.GetEnvironmentVariable("SystemDrive") ?? "C:").TrimEnd('\\') + "\\";
+        bool onSystemDrive = string.Equals(Path.GetPathRoot(exeDir), systemRoot, StringComparison.OrdinalIgnoreCase);
+        string recommended = RecommendNonSystemDir(exeDir, systemRoot);
         string chosen = null;
 
         using (var form = new Form())
@@ -247,13 +253,16 @@ internal sealed class StartupSplash : Form
                 ForeColor = Color.White,
                 Text = string.Equals(reason, "missing", StringComparison.OrdinalIgnoreCase)
                     ? "原数据目录不可用，请重新选择存储位置"
-                    : "检测到程序位于 C 盘，建议指定非 C 盘数据目录",
+                    : onSystemDrive ? "检测到程序位于系统盘，建议指定非系统盘数据目录" : "请选择可写入的数据目录",
             };
             var desc = new Label
             {
                 Left = 22, Top = 48, Width = 516, Height = 44,
                 ForeColor = Color.FromArgb(160, 174, 192),
-                Text = "首次运行需释放约 500 MB 运行缓存，并用于保存热更新、历史战报与本地电台 BGM。\r\n后续替换新版 EXE 时将自动继承此处设置的路径，不会重复询问。",
+                Text = (isTelemetry
+                    ? "首次运行需释放约 390 MB 运行缓存，并用于保存热更新与历史战报。"
+                    : "首次运行需释放约 500 MB 运行缓存，并用于保存热更新、历史战报与本地电台 BGM。")
+                    + "\r\n后续替换新版 EXE 时将自动继承此处设置的路径，不会重复询问。",
             };
             var pathBox = new TextBox
             {
@@ -325,7 +334,7 @@ internal sealed class StartupSplash : Form
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(24, 34, 48),
                 ForeColor = Color.FromArgb(203, 213, 225),
-                Text = "仍放当前 C 盘目录",
+                Text = onSystemDrive ? "仍放当前 " + systemRoot.TrimEnd(':', '\\') + " 盘目录" : "使用程序同级目录",
             };
             stayBtn.FlatAppearance.BorderColor = Color.FromArgb(51, 65, 85);
 
@@ -349,11 +358,29 @@ internal sealed class StartupSplash : Form
                 }
                 try
                 {
-                    Directory.CreateDirectory(trimmed);
-                    string probe = Path.Combine(trimmed, ".prts-probe-" + Process.GetCurrentProcess().Id);
+                    string fullPath = Path.GetFullPath(trimmed);
+                    string root = Path.GetPathRoot(fullPath);
+                    fullPath = fullPath.TrimEnd('\\');
+                    if (string.Equals(fullPath, root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                    {
+                        warnLabel.Text = "不能直接选择磁盘根目录，请指定一个子文件夹。";
+                        return;
+                    }
+                    foreach (string name in new[] { "Windows", "Program Files", "Program Files (x86)", "ProgramData" })
+                    {
+                        string systemDir = Path.Combine(systemRoot, name);
+                        if (string.Equals(fullPath, systemDir, StringComparison.OrdinalIgnoreCase)
+                            || fullPath.StartsWith(systemDir + "\\", StringComparison.OrdinalIgnoreCase))
+                        {
+                            warnLabel.Text = "不能选择系统目录，请指定其他文件夹。";
+                            return;
+                        }
+                    }
+                    Directory.CreateDirectory(fullPath);
+                    string probe = Path.Combine(fullPath, ".prts-probe-" + Process.GetCurrentProcess().Id);
                     File.WriteAllText(probe, "ok");
                     File.Delete(probe);
-                    chosen = Path.GetFullPath(trimmed);
+                    chosen = fullPath;
                     form.DialogResult = DialogResult.OK;
                     form.Close();
                 }
@@ -379,7 +406,7 @@ internal sealed class StartupSplash : Form
 
         try
         {
-            File.WriteAllText(outFile, chosen, new UTF8Encoding(false));
+            File.WriteAllText(outFile, chosen, new UnicodeEncoding(false, true));
             return 0;
         }
         catch

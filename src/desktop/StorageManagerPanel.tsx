@@ -253,7 +253,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
           {overview && (
             <div className="d-storage-mgr-inline-stats">
               <span>运行缓存 <b>{fmtBytes(overview.sizes.runtimeCacheBytes)}</b></span>
-              <span>配置 / BGM <b>{fmtBytes(overview.sizes.profileBytes)}</b></span>
+              <span>{overview.productKey === 'telemetry' ? '配置 / 缓存' : '配置 / BGM'} <b>{fmtBytes(overview.sizes.profileBytes)}</b></span>
               <span>战报 <b>{fmtBytes(overview.sizes.reportsBytes)}</b></span>
               <span>C 盘余 <b>{fmtBytes(overview.freeBytesOnCDrive)}</b></span>
             </div>
