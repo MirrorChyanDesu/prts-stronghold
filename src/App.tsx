@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, BookOpen, Calculator, Grid, Images, PanelRight, Pin, Repeat2, Smartphone } from 'lucide-react';
+import { AppWindow, Images, PanelRight, Pin, Smartphone } from 'lucide-react';
 import { PRODUCT_BRAND } from './brand/productBrand';
 import {
   META_COMPS,
@@ -9,11 +9,8 @@ import {
   TacticalMapData,
   UPLOADED_GALLERY_ITEMS,
 } from './data/strongholdData';
-import { Tactical2DMapView } from './components/Tactical2DMapView';
 import { MetaCompsView } from './components/MetaCompsView';
-import { CovenantEncyclopediaView } from './components/CovenantEncyclopediaView';
-import { StackingCalculatorView } from './components/StackingCalculatorView';
-import { TransferItemsView } from './components/TransferItemsView';
+import { PactEncyclopediaHub, type PactReferenceTab } from './components/PactEncyclopediaHub';
 import { ImageLightboxModal } from './components/ImageLightboxModal';
 import {
   applyManualGuideRound,
@@ -52,9 +49,8 @@ import './desktop/desktop.css';
 import './desktop/mumuDrawer.css';
 
 type PrimaryDomain = 'guide' | 'reports' | 'reference' | 'fun';
-type ReferenceTab = 'tactical' | 'transfers' | 'covenants' | 'calculator';
+type ReferenceTab = PactReferenceTab | 'transfers';
 
-const FAV_STORAGE_KEY = 'stronghold_fav_covenants_v1';
 const desktopAPI = window.electronAPI;
 const BattleReportsView = lazy(() => import('./desktop/BattleReportsView'));
 
@@ -72,13 +68,6 @@ const mumuDemoScene: DemoScene = (
   || mumuDemoParam === 'coop_elim'
 ) ? mumuDemoParam : 'coop_elim';
 
-const REFERENCE_TABS: { id: ReferenceTab; label: string; Icon: React.ComponentType<{ size?: number }> }[] = [
-  { id: 'tactical', label: '2D 战术站位', Icon: Grid },
-  { id: 'transfers', label: '转职合成表', Icon: Repeat2 },
-  { id: 'covenants', label: '全盟约图鉴', Icon: BookOpen },
-  { id: 'calculator', label: '叠层模拟器', Icon: Calculator },
-];
-
 export default function App() {
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [pinPending, setPinPending] = useState(false);
@@ -93,7 +82,7 @@ export default function App() {
   };
 
   const [activeDomain, setActiveDomain] = useState<PrimaryDomain>('guide');
-  const [referenceTab, setReferenceTab] = useState<ReferenceTab>('tactical');
+  const [referenceTab, setReferenceTab] = useState<PactReferenceTab>('operators');
   const [selectedMapId, setSelectedMapId] = useState<string>(TACTICAL_MAPS[0].id);
   const [stageMode, setStageMode] = useState<'道中' | 'Boss战'>('Boss战');
 
@@ -291,37 +280,8 @@ export default function App() {
   };
 
   const openReference = (tab: ReferenceTab) => {
-    setReferenceTab(tab);
+    setReferenceTab(tab === 'transfers' ? 'weapons' : tab);
     setActiveDomain('reference');
-  };
-
-  // Covenant filter & favorite state
-  const [onlyCurrentCompPriority, setOnlyCurrentCompPriority] = useState<boolean>(false);
-  const [favoriteCovenantIds, setFavoriteCovenantIds] = useState<string[]>(() => {
-    try {
-      const saved = window.localStorage.getItem(FAV_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return ['ursus', 'kazimierz', 'yan'];
-  });
-
-  const handleToggleFavoriteCovenant = (covId: string) => {
-    setFavoriteCovenantIds((prev) => {
-      const next = prev.includes(covId)
-        ? prev.filter((id) => id !== covId)
-        : [...prev, covId];
-      try {
-        window.localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
   };
 
   const activeComp = META_COMPS.find((c) => c.id === selectedCompId) || META_COMPS[0];
@@ -616,7 +576,6 @@ export default function App() {
         onOpenImage={(url, title) => setLightboxImage({ url, title })}
         onJumpTo2DMap={() => openReference('tactical')}
         onJumpToPriorityCovenants={() => {
-          setOnlyCurrentCompPriority(true);
           openReference('covenants');
         }}
         onJumpToTransfers={() => openReference('transfers')}
@@ -652,76 +611,23 @@ export default function App() {
         </div>
       )}
 
-      {/* 4. Domain 03: Tactical Reference Hub (2D Map / Transfers / Covenants / Calculator) */}
+      {/* 4. Domain 03: Tactical Reference Hub (Pact & Operator Encyclopedia + 2D Map / Calculator) */}
       {activeDomain === 'reference' && (
         <div className="d-ref-shell">
-          <div className="d-ref-subnav" role="tablist" aria-label="战术资料分类">
-            <div className="d-ref-tabs">
-              {REFERENCE_TABS.map(({ id, label, Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={referenceTab === id}
-                  onClick={() => setReferenceTab(id)}
-                >
-                  <Icon size={14} />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-            <div className="d-ref-context">
-              <span className="d-muted">当前关联阵容</span>
-              <select
-                aria-label="切换全局关联阵容"
-                value={selectedCompId}
-                onChange={(e) => setSelectedCompId(e.target.value)}
-                className="d-ind-select"
-              >
-                {META_COMPS.map((comp) => (
-                  <option key={comp.id} value={comp.id}>
-                    {comp.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="d-ref-body">
-            {referenceTab === 'tactical' && (
-              <Tactical2DMapView
-                selectedMapId={selectedMapId}
-                onSelectMapId={setSelectedMapId}
-                stageMode={stageMode}
-                onChangeStageMode={setStageMode}
-                selectedPlacement={selectedPlacement}
-                onSelectPlacement={setSelectedPlacement}
-                onOpenImage={(url, title) => setLightboxImage({ url, title })}
-              />
-            )}
-            {referenceTab === 'transfers' && (
-              <TransferItemsView
-                selectedCompId={selectedCompId}
-                onSelectCompId={setSelectedCompId}
-              />
-            )}
-            {referenceTab === 'covenants' && (
-              <CovenantEncyclopediaView
-                selectedCompId={selectedCompId}
-                onSelectCompId={setSelectedCompId}
-                favoriteCovenantIds={favoriteCovenantIds}
-                onToggleFavoriteCovenant={handleToggleFavoriteCovenant}
-                onlyCurrentCompPriority={onlyCurrentCompPriority}
-                onChangeOnlyCurrentCompPriority={setOnlyCurrentCompPriority}
-                onOpenImage={(url, title) => setLightboxImage({ url, title })}
-              />
-            )}
-            {referenceTab === 'calculator' && (
-              <StackingCalculatorView
-                onOpenImage={(url, title) => setLightboxImage({ url, title })}
-              />
-            )}
-          </div>
+          <PactEncyclopediaHub
+            activeTab={referenceTab}
+            onChangeTab={setReferenceTab}
+            selectedCompId={selectedCompId}
+            onSelectCompId={setSelectedCompId}
+            bannedCovenants={banState.bannedCovenants}
+            selectedMapId={selectedMapId}
+            onSelectMapId={setSelectedMapId}
+            stageMode={stageMode}
+            onChangeStageMode={setStageMode}
+            selectedPlacement={selectedPlacement}
+            onSelectPlacement={setSelectedPlacement}
+            onOpenImage={(url, title) => setLightboxImage({ url, title })}
+          />
         </div>
       )}
 
