@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { PassThrough } = require('node:stream');
 const test = require('node:test');
@@ -14,6 +15,11 @@ const {
   parseUnknownDetails,
 } = require('../electron/battle-reports.cjs');
 const {
+  NPCAP_180_URL,
+  NPCAP_DOWNLOAD_PAGE,
+  fetchNpcapUrl,
+  runLocalNpcapInstaller,
+  validateLocalNpcapInstaller,
   detectConflictingNetworkApps,
   formatNpcapFailureMessage,
   inspectNpcapFailure,
@@ -1088,12 +1094,190 @@ test('formatNpcapFailureMessage and runNpcapInstaller diagnose 1072 reboot, conf
   }
 });
 
-test('battle-reports-install-npcap stops worker before install, surfaces failureMessage, auto-resumes on failure, and respects pause', async () => {
+function npcapTestDirectory(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'npcap-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function installerFixture() {
+  const bytes = Buffer.alloc(64 * 1024);
+  bytes.write('MZ');
+  return bytes;
+}
+
+test('Npcap downloads use Electron fetch, constrain every redirect and remove invalid downloads', async (t) => {
+  const destPath = path.join(npcapTestDirectory(t), 'download.exe');
+  const bytes = installerFixture();
+  const calls = [];
+  const result = await fetchNpcapUrl(NPCAP_180_URL, { destPath, electronNet: {
+    fetch: async (url, init) => {
+      calls.push(url);
+      assert.equal(init.redirect, 'manual');
+      assert.equal(init.method, 'GET');
+      assert.match(init.headers['User-Agent'], /Mozilla/);
+      assert.equal(init.headers.Accept, '*/*');
+      return calls.length === 1 ? new Response(null, { status: 302, headers: { location: '/binary' } }) : new Response(bytes);
+    },
+  } });
+  assert.deepEqual(calls, [NPCAP_180_URL, 'https://npcap.com/binary']);
+  assert.deepEqual(result, { bytes: bytes.length });
+  assert.deepEqual(fs.readFileSync(destPath), bytes);
+  fs.unlinkSync(destPath);
+
+  for (const location of ['https://example.org/file', 'http://npcap.com/file', 'https://name:pw@npcap.com/file']) {
+    let requests = 0;
+    await assert.rejects(fetchNpcapUrl(NPCAP_180_URL, { destPath, electronNet: {
+      fetch: async () => {
+        assert.equal(++requests, 1);
+        return new Response(null, { status: 307, headers: { location } });
+      },
+    } }), /非官方/);
+  }
+  let redirects = 0;
+  await assert.rejects(fetchNpcapUrl(NPCAP_180_URL, { electronNet: { fetch: async () => {
+    redirects++;
+    return new Response(null, { status: 302, headers: { location: '/again' } });
+  } } }), /重定向次数/);
+  assert.equal(redirects, 4);
+  for (const [response, pattern, maxBytes] of [
+    [new Response(null, { status: 403 }), /HTTP 403.*浏览器下 1\.80/],
+    [new Response('<html/>', { headers: { 'content-type': 'text/html' } }), /网页校验页/],
+    [new Response(Buffer.alloc(bytes.length)), /不完整或被拦截/],
+    [new Response('MZ'), /不完整或被拦截/],
+    [new Response(bytes), /体积超出/, 1024],
+  ]) {
+    await assert.rejects(fetchNpcapUrl(NPCAP_180_URL, {
+      destPath, maxBytes, electronNet: { fetch: async () => response },
+    }), pattern);
+    assert.equal(fs.existsSync(destPath), false);
+  }
+});
+
+test('Electron manual redirect cancellation uses the same proxy stack and validates the next URL', async () => {
+  const calls = [];
+  const electronNet = {
+    fetch: async (url) => {
+      calls.push(url);
+      if (url === NPCAP_180_URL) throw new Error('Redirect was cancelled');
+      return new Response('official directory');
+    },
+    request: (options) => {
+      calls.push(options.url);
+      assert.equal(options.redirect, 'manual');
+      const req = new EventEmitter();
+      req.abort = () => { req.emit('abort'); req.emit('close'); };
+      req.setHeader = () => {};
+      req.end = () => req.emit('redirect', 302, 'GET', '/listing');
+      return req;
+    },
+  };
+  assert.equal(await fetchNpcapUrl(NPCAP_180_URL, { electronNet }), 'official directory');
+  assert.deepEqual(calls, [NPCAP_180_URL, NPCAP_180_URL, 'https://npcap.com/listing']);
+});
+
+test('Node HTTPS fallback applies the same installer checks as Electron', async (t) => {
+  const destPath = path.join(npcapTestDirectory(t), 'download.exe');
+  const bytes = installerFixture();
+  let payload = bytes;
+  let type = 'application/octet-stream';
+  t.mock.method(require('node:https'), 'get', (_url, _options, callback) => {
+    const res = Object.assign(new PassThrough(), { statusCode: 200, headers: { 'content-type': type } });
+    callback(res);
+    res.end(payload);
+    return new EventEmitter();
+  });
+  const options = { destPath, electronNet: null };
+  await fetchNpcapUrl(NPCAP_180_URL, options);
+  assert.deepEqual(fs.readFileSync(destPath), bytes);
+  fs.unlinkSync(destPath);
+  payload = Buffer.alloc(bytes.length);
+  await assert.rejects(fetchNpcapUrl(NPCAP_180_URL, options), /不完整或被拦截/);
+  type = 'text/html';
+  await assert.rejects(fetchNpcapUrl(NPCAP_180_URL, options), /网页校验页/);
+  assert.equal(fs.existsSync(destPath), false);
+});
+
+test('local Npcap validates names, size and MZ, preserves selected files, and diagnoses installation failures', async (t) => {
+  const dir = npcapTestDirectory(t);
+  const installerPath = path.join(dir, 'npcap-1.80 (1).exe');
+  const bytes = installerFixture();
+  const other = path.join(dir, 'other.exe');
+  fs.writeFileSync(other, bytes);
+  for (const invalid of [undefined, '', dir, other, installerPath]) {
+    assert.throws(() => validateLocalNpcapInstaller(invalid), /请选择/);
+  }
+  for (const bad of [Buffer.from('MZ'), Buffer.alloc(bytes.length)]) {
+    fs.writeFileSync(installerPath, bad);
+    assert.throws(() => validateLocalNpcapInstaller(installerPath), /格式、大小/);
+  }
+  fs.writeFileSync(installerPath, bytes);
+  assert.deepEqual(validateLocalNpcapInstaller(installerPath), { filename: path.basename(installerPath), version: '1.80' });
+  for (const success of [true, false]) {
+    const calls = [];
+    let installed = false;
+    const result = await runLocalNpcapInstaller({
+      installerPath, platform: 'win32', hasNpcapFn: () => installed,
+      prepareEnvFn: async () => { calls.push('prepare'); return {}; },
+      spawnFn: (exe, args, options) => {
+        calls.push('spawn');
+        assert.equal(exe, installerPath);
+        assert.deepEqual(args, []);
+        assert.deepEqual(options, { cwd: dir, windowsHide: false, stdio: 'ignore' });
+        const child = new EventEmitter();
+        installed = success;
+        process.nextTick(() => child.emit('close', success ? 0 : 2));
+        return child;
+      },
+      inspectFailureFn: async ({ exitCode }) => {
+        assert.equal(exitCode, 2);
+        calls.push('diagnose');
+        return { failureMessage: '驱动安装失败' };
+      },
+    });
+    assert.deepEqual(calls, success ? ['prepare', 'spawn'] : ['prepare', 'spawn', 'diagnose']);
+    assert.equal(result.installed, success);
+    assert.equal(result.version, '1.80');
+    if (!success) {
+      assert.equal(result.failureMessage, '驱动安装失败');
+      assert.equal(result.canFallbackCompat180, false);
+    }
+    assert.deepEqual(fs.readFileSync(installerPath), bytes);
+  }
+});
+
+test('Win11 directly downloads 1.80 by default and recovers from an unavailable latest directory', async () => {
+  for (const options of [{}, { preferCompat180: false }]) {
+    const urls = [];
+    let installed = false;
+    const result = await runNpcapInstaller({
+      ...options, platform: 'win32', osRelease: '10.0.22631',
+      hasNpcapFn: () => installed, prepareEnvFn: async () => ({}),
+      fetchFn: async (url, { destPath }) => {
+        urls.push(url);
+        if (!destPath) throw new Error('HTTP 503');
+      },
+      spawnFn: () => {
+        const child = new EventEmitter();
+        installed = true;
+        process.nextTick(() => child.emit('close', 0));
+        return child;
+      },
+    });
+    assert.deepEqual(result, { installed: true, version: '1.80', exitCode: 0 });
+    assert.deepEqual(urls, options.preferCompat180 === false ? ['https://npcap.com/dist/', NPCAP_180_URL] : [NPCAP_180_URL]);
+  }
+});
+
+test('battle-reports-install-npcap stops worker before install, surfaces failureMessage, auto-resumes on failure, and respects pause', async (t) => {
   const published = [];
   const handlers = new Map();
   const children = [];
   let npcapPresent = false;
   let workerRunningDuringInstall = null;
+  const dir = npcapTestDirectory(t);
+  const installerPath = path.join(dir, 'npcap-1.80.exe');
+  let selection = { canceled: true, filePaths: [] };
   let nextInstallResult = {
     installed: false,
     version: '1.80',
@@ -1120,7 +1304,15 @@ test('battle-reports-install-npcap stops worker before install, surfaces failure
     onPublish: (state) => published.push({ ...state }),
     screenApi: null,
     hasNpcapFn: () => npcapPresent,
-    runNpcapInstallerFn: async () => {
+    chooseLocalNpcapInstallerFn: async () => selection,
+    runLocalNpcapInstallerFn: async (options) => {
+      assert.equal(options.installerPath, installerPath);
+      workerRunningDuringInstall = children.some((c) => !c.killed);
+      npcapPresent = true;
+      return { installed: true, version: '1.80', exitCode: 0 };
+    },
+    runNpcapInstallerFn: async ({ preferCompat180 }) => {
+      assert.equal(preferCompat180, true);
       workerRunningDuringInstall = children.some((c) => !c.killed);
       if (nextInstallResult.installed) {
         npcapPresent = true;
@@ -1150,6 +1342,30 @@ test('battle-reports-install-npcap stops worker before install, surfaces failure
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(children.length, 1);
 
+    const localInstall = handlers.get('battle-reports-install-npcap-local');
+    const current = handlers.get('battle-reports-get')(senderEvent);
+    const choosing = localInstall(senderEvent);
+    assert.equal(await handlers.get('battle-reports-install-npcap')(senderEvent), current);
+    assert.equal(await choosing, current);
+    selection = { canceled: false, filePaths: [installerPath] };
+    fs.writeFileSync(installerPath, 'broken');
+    assert.equal((await localInstall(senderEvent)).npcapInstall.status, 'error');
+    assert.equal(children.length, 1);
+    assert.equal(children[0].killed, false);
+    fs.writeFileSync(installerPath, installerFixture());
+    const opened = [];
+    const Module = require('node:module');
+    const load = Module._load;
+    const mock = t.mock.method(Module, '_load', function (name, ...args) {
+      if (name === 'electron') return { shell: { openExternal: async (url) => opened.push(url) } };
+      return load.call(this, name, ...args);
+    });
+    const openPage = handlers.get('battle-reports-open-npcap');
+    await openPage(senderEvent);
+    await openPage(senderEvent, { direct180: false });
+    mock.mock.restore();
+    assert.deepEqual(opened, [NPCAP_180_URL, NPCAP_DOWNLOAD_PAGE]);
+
     // 1. Install fails -> worker stopped before installer, failureMessage published, and worker auto-resumed in finally
     const failState = await handlers.get('battle-reports-install-npcap')(senderEvent);
     assert.equal(children[0].killed, true);
@@ -1177,7 +1393,7 @@ test('battle-reports-install-npcap stops worker before install, surfaces failure
     handlers.get('battle-reports-enable')(senderEvent, true);
     assert.equal(children.length, 3);
     workerRunningDuringInstall = null;
-    const okState = await handlers.get('battle-reports-install-npcap')(senderEvent);
+    const okState = await localInstall(senderEvent);
     assert.equal(children[2].killed, true);
     assert.equal(workerRunningDuringInstall, false, 'worker must be stopped before Npcap installer runs');
     assert.equal(okState.npcapInstalled, true);
@@ -1195,7 +1411,7 @@ test('battle-reports-install-npcap stops worker before install, surfaces failure
   }
 });
 
-test('isWindows10OrOlder and pickNpcapInstallerForOs select Npcap 1.80 on Win10 and latest on Win11', async () => {
+test('Npcap defaults to 1.80 on Win10 and Win11 and supports opt-in latest on Win11', async () => {
   assert.equal(isWindows10OrOlder('10.0.19045', 'win32'), true);
   assert.equal(isWindows10OrOlder('10.0.10240', 'win32'), true);
   assert.equal(isWindows10OrOlder('6.1.7601', 'win32'), true);
@@ -1223,7 +1439,7 @@ test('isWindows10OrOlder and pickNpcapInstallerForOs select Npcap 1.80 on Win10 
     },
   );
   assert.deepEqual(
-    pickNpcapInstallerForOs(fullHtml, { platform: 'win32', release: '10.0.22631' }),
+    pickNpcapInstallerForOs(fullHtml, { platform: 'win32', release: '10.0.22631', preferCompat180: false }),
     {
       version: '1.100',
       filename: 'npcap-1.100.exe',
@@ -1239,13 +1455,15 @@ test('isWindows10OrOlder and pickNpcapInstallerForOs select Npcap 1.80 on Win10 
 
   // runNpcapInstaller uses Win10 compat download message & picks 1.80 on Win10
   const progress = [];
+  const win10Urls = [];
   const win10Run = await runNpcapInstaller({
     platform: 'win32',
     osRelease: '10.0.19045',
     hasNpcapFn: () => false,
     prepareEnvFn: async () => ({ cleanedServices: [], cleanedDrivers: [], repairedSymlink: false, repairedMaxFilters: false, needsReboot: false }),
     onProgress: (status, message) => progress.push({ status, message }),
-    fetchFn: async (_url, opts) => {
+    fetchFn: async (url, opts) => {
+      win10Urls.push(url);
       if (opts?.destPath) {
         fs.writeFileSync(opts.destPath, 'stub', 'utf8');
         return { bytes: 4 };
@@ -1264,17 +1482,18 @@ test('isWindows10OrOlder and pickNpcapInstallerForOs select Npcap 1.80 on Win10 
     }),
   });
   assert.equal(win10Run.version, '1.80');
+  assert.deepEqual(win10Urls, [NPCAP_180_URL]);
   assert.equal(win10Run.canFallbackCompat180, false);
   assert.ok(progress.some((p) => p.status === 'downloading' && p.message.includes('Windows 10') && p.message.includes('npcap-1.80.exe')));
 
-  // Win11 explicit preferCompat180 picks 1.80 with manual-compat reason
+  // Win11 uses 1.80 by default as well.
   assert.deepEqual(
-    pickNpcapInstallerForOs(fullHtml, { platform: 'win32', release: '10.0.22631', preferCompat180: true }),
+    pickNpcapInstallerForOs(fullHtml, { platform: 'win32', release: '10.0.22631' }),
     {
       version: '1.80',
       filename: 'npcap-1.80.exe',
       url: 'https://npcap.com/dist/npcap-1.80.exe',
-      reason: 'manual-compat',
+      reason: 'default-compat',
     },
   );
 
@@ -1283,6 +1502,7 @@ test('isWindows10OrOlder and pickNpcapInstallerForOs select Npcap 1.80 on Win10 
   const fallbackProgress = [];
   let win11Installed = false;
   const win11FallbackRun = await runNpcapInstaller({
+    preferCompat180: false,
     platform: 'win32',
     osRelease: '10.0.22631',
     hasNpcapFn: () => win11Installed,
@@ -1314,6 +1534,7 @@ test('isWindows10OrOlder and pickNpcapInstallerForOs select Npcap 1.80 on Win10 
 
   // Win11 latest install failure without reboot surfaces canFallbackCompat180=true
   const win11InstallFail = await runNpcapInstaller({
+    preferCompat180: false,
     platform: 'win32',
     osRelease: '10.0.22631',
     hasNpcapFn: () => false,

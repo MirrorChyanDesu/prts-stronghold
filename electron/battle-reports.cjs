@@ -2,7 +2,10 @@
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { windowsWorkerLaunch } = require('./windows-runtime.cjs');
-const { NPCAP_DOWNLOAD_PAGE, hasNpcap, isWindows10OrOlder, runNpcapInstaller } = require('./npcap-installer.cjs');
+const {
+  NPCAP_180_URL, NPCAP_DOWNLOAD_PAGE, hasNpcap, isWindows10OrOlder,
+  runNpcapInstaller, runLocalNpcapInstaller, validateLocalNpcapInstaller,
+} = require('./npcap-installer.cjs');
 
 const WORKER_STATUSES = new Set(['waiting', 'connecting', 'listening', 'permission', 'unavailable', 'incompatible']);
 const CLIENT_SOURCES = new Set(['none', 'pc', 'mumu', 'ldplayer']);
@@ -136,6 +139,12 @@ function installBattleReports({
   screenApi,
   hasNpcapFn = hasNpcap,
   runNpcapInstallerFn = runNpcapInstaller,
+  runLocalNpcapInstallerFn = runLocalNpcapInstaller,
+  chooseLocalNpcapInstallerFn = (window) => require('electron').dialog.showOpenDialog(window, {
+    title: '选择本地 Npcap 安装程序（推荐 npcap-1.80.exe）',
+    properties: ['openFile'],
+    filters: [{ name: 'Npcap 安装程序 (*.exe)', extensions: ['exe'] }],
+  }),
   startupTimeoutMs = 25_000,
   restartBaseDelayMs = 1_500,
   maxAutoRestarts = 3,
@@ -513,6 +522,63 @@ function installBattleReports({
       showDiagnostics();
     }
   });
+  async function installNpcap(local, preferCompat180 = true) {
+    if (installingNpcap) return state;
+    if (checkNpcap()) return hotSwitchToNpcap('Npcap 已安装，已切换至驱动采集通道。');
+    installingNpcap = true;
+    let shouldResumeWorker = false;
+    let installSucceeded = false;
+    try {
+      let installerPath;
+      if (local) {
+        const selection = await chooseLocalNpcapInstallerFn(mainWindow);
+        if (disposed || selection.canceled || !selection.filePaths.length) return state;
+        installerPath = selection.filePaths[0];
+        validateLocalNpcapInstaller(installerPath);
+      }
+      shouldResumeWorker = state.status !== 'paused';
+      await stopAndWait(1500);
+      if (disposed) return state;
+      const launch = local ? runLocalNpcapInstallerFn : launchNpcapInstaller;
+      const result = await launch({
+        ...(local ? { installerPath } : { preferCompat180 }),
+        onProgress: (installStatus, message) => {
+          publish({ npcapInstall: { status: installStatus, message } });
+        },
+      });
+      if (disposed) return state;
+      if (result?.installed) {
+        installSucceeded = true;
+        return hotSwitchToNpcap(
+          `Npcap ${result.version ? `v${result.version} ` : ''}安装完成，已自动切换至驱动采集通道（无需重启软件）。`,
+          shouldResumeWorker && state.status !== 'paused',
+        );
+      }
+      return publish({
+        npcapInstalled: false,
+        npcapInstall: {
+          status: 'error',
+          message: result?.failureMessage || '安装向导已关闭但未检测到 Npcap，可点击「浏览器下 1.80」下载后选择「本地安装包」重试。',
+          canFallbackCompat180: Boolean(result?.canFallbackCompat180),
+        },
+      });
+    } catch (err) {
+      return publish({
+        npcapInstalled: checkNpcap(),
+        npcapInstall: {
+          status: 'error',
+          message: err instanceof Error ? err.message : '拉起 Npcap 官方安装失败，请点击「浏览器下 1.80」下载后选择「本地安装包」。',
+          canFallbackCompat180: !local && !preferCompat180 && !isWindows10OrOlder(),
+        },
+      });
+    } finally {
+      installingNpcap = false;
+      if (!disposed && !installSucceeded && shouldResumeWorker && state.status !== 'paused' && !worker) {
+        start(false);
+      }
+    }
+  }
+
   const handlers = {
     'battle-reports-get': () => {
       if (!state.npcapInstalled && checkNpcap()) {
@@ -530,54 +596,8 @@ function installBattleReports({
       return publish({ status: 'paused', restarting: false, failureReason: '' });
     },
     'battle-reports-restart': () => manualRestart(),
-    'battle-reports-install-npcap': async (options) => {
-      if (installingNpcap) return state;
-      if (checkNpcap()) return hotSwitchToNpcap('Npcap 已安装，已切换至驱动采集通道。');
-      const preferCompat180 = Boolean(options && typeof options === 'object' && options.preferCompat180 === true);
-      installingNpcap = true;
-      const shouldResumeWorker = state.status !== 'paused';
-      let installSucceeded = false;
-      try {
-        await stopAndWait(1500);
-        if (disposed) return state;
-        const result = await launchNpcapInstaller({
-          preferCompat180,
-          onProgress: (installStatus, message) => {
-            publish({ npcapInstall: { status: installStatus, message } });
-          },
-        });
-        if (disposed) return state;
-        if (result?.installed) {
-          installSucceeded = true;
-          return hotSwitchToNpcap(
-            `Npcap ${result.version ? `v${result.version} ` : ''}安装完成，已自动切换至驱动采集通道（无需重启软件）。`,
-            shouldResumeWorker,
-          );
-        }
-        return publish({
-          npcapInstalled: false,
-          npcapInstall: {
-            status: 'error',
-            message: result?.failureMessage || '安装向导已关闭但未检测到 Npcap，请确认完成安装或重试。',
-            canFallbackCompat180: Boolean(result?.canFallbackCompat180),
-          },
-        });
-      } catch (err) {
-        return publish({
-          npcapInstalled: checkNpcap(),
-          npcapInstall: {
-            status: 'error',
-            message: err instanceof Error ? err.message : '拉起 Npcap 官方安装失败，请点击打开官网手动安装。',
-            canFallbackCompat180: !preferCompat180 && !isWindows10OrOlder(),
-          },
-        });
-      } finally {
-        installingNpcap = false;
-        if (!disposed && !installSucceeded && shouldResumeWorker && state.status !== 'paused' && !worker) {
-          start(false);
-        }
-      }
-    },
+    'battle-reports-install-npcap': (options) => installNpcap(false, options?.preferCompat180 !== false),
+    'battle-reports-install-npcap-local': () => installNpcap(true),
     'battle-reports-recheck-npcap': () => {
       if (checkNpcap()) return hotSwitchToNpcap('检测到 Npcap 已安装，已自动切换至驱动采集通道。');
       return publish({
@@ -585,9 +605,9 @@ function installBattleReports({
         npcapInstall: { status: 'idle', message: '尚未检测到 Npcap（wpcap.dll）。' },
       });
     },
-    'battle-reports-open-npcap': async () => {
+    'battle-reports-open-npcap': async (options) => {
       const { shell } = require('electron');
-      await shell.openExternal(NPCAP_DOWNLOAD_PAGE);
+      await shell.openExternal(options?.direct180 === false ? NPCAP_DOWNLOAD_PAGE : NPCAP_180_URL);
       return true;
     },
   };

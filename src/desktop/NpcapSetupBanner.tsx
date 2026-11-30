@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React from 'react';
-import { CheckCircle2, Download, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, Download, ExternalLink, FolderOpen, RefreshCw, ShieldAlert } from 'lucide-react';
 import type { BattleReportsBridge, NpcapInstallState } from './battleReports';
 
 interface Props {
@@ -28,7 +28,10 @@ export function NpcapSetupBanner({ api, npcapInstalled, installState, compact = 
         </strong>
         <p className={errored ? 'd-warning' : undefined}>
           {installState?.message
-            || '不装 Npcap 仅能采到基础结算；安装官方 Npcap 后可自动热切换，获取开局 Ban 同步、4 人昵称与全队 Boss 伤害。'}
+            || <>默认安装高兼容版 Npcap 1.80。官方驱动固定安装在系统盘，约占 3 MB，无法更改路径。安装前可用内置通道记录基础结算，装好后自动切换，可获取开局 Ban 同步、4 人昵称与全队 Boss 伤害。
+              {api.openNpcapPage && (api.installNpcapLocal
+                ? '内置下载受限时，可点「浏览器下 1.80」，再选「本地安装包」。'
+                : '内置下载受限时，可从官网下载 1.80，手动安装后重新检测。')}</>}
         </p>
       </div>
       {!done && (
@@ -37,12 +40,12 @@ export function NpcapSetupBanner({ api, npcapInstalled, installState, compact = 
             type="button"
             className="d-button d-primary d-small"
             disabled={busy}
-            onClick={() => void api.installNpcap?.()}
+            onClick={() => void api.installNpcap?.({ preferCompat180: true })}
           >
             <Download size={13} />
             {installState?.status === 'downloading' ? '正在下载…'
               : installState?.status === 'installing' ? '等待安装完成…'
-                : '一键安装 Npcap'}
+                : '一键安装 Npcap 1.80'}
           </button>
           {errored && installState?.canFallbackCompat180 && (
             <button
@@ -60,9 +63,21 @@ export function NpcapSetupBanner({ api, npcapInstalled, installState, compact = 
               type="button"
               className="d-button d-small"
               disabled={busy}
-              onClick={() => void api.openNpcapPage?.()}
+              onClick={() => void api.openNpcapPage?.({ direct180: true })}
+              title="使用系统浏览器直接下载官方 npcap-1.80.exe（自动走浏览器代理）"
             >
-              <ExternalLink size={12} />打开官网
+              <ExternalLink size={12} />浏览器下 1.80
+            </button>
+          )}
+          {api.installNpcapLocal && (
+            <button
+              type="button"
+              className="d-button d-small"
+              disabled={busy}
+              onClick={() => void api.installNpcapLocal?.()}
+              title="选择已自行下载或群文件获取的 npcap-1.80.exe，由本工具清理残留后拉起安装"
+            >
+              <FolderOpen size={12} />本地安装包
             </button>
           )}
           {api.recheckNpcap && (

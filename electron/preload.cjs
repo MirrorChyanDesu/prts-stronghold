@@ -38,10 +38,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
       restart: () => ipcRenderer.invoke('battle-reports-restart'),
       installNpcap: (options) => ipcRenderer.invoke(
         'battle-reports-install-npcap',
-        options && typeof options === 'object' ? { preferCompat180: Boolean(options.preferCompat180) } : undefined,
+        options && typeof options === 'object' ? { preferCompat180: options.preferCompat180 !== false } : undefined,
       ),
+      installNpcapLocal: () => ipcRenderer.invoke('battle-reports-install-npcap-local'),
       recheckNpcap: () => ipcRenderer.invoke('battle-reports-recheck-npcap'),
-      openNpcapPage: () => ipcRenderer.invoke('battle-reports-open-npcap'),
+      openNpcapPage: (options) => ipcRenderer.invoke(
+        'battle-reports-open-npcap',
+        options && typeof options === 'object' ? { direct180: options.direct180 !== false } : undefined,
+      ),
       onState: (callback) => {
         const listener = (_event, state) => callback(state);
         ipcRenderer.on('battle-reports-state', listener);

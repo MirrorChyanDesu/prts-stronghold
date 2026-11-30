@@ -654,7 +654,13 @@ test('all 26 V3_1 bond IDs map cleanly to covenant names and defeated Boss round
     api: mockApi, npcapInstalled: false, installState: { status: 'idle' },
   }));
   assert.match(missingHtml, /未检测到 Npcap 驱动/);
-  assert.match(missingHtml, /一键安装 Npcap/);
+  assert.match(missingHtml, /一键安装 Npcap 1\.80/);
+  assert.match(missingHtml, /浏览器下 1\.80<\/button>/);
+  assert.doesNotMatch(missingHtml, /本地安装包/);
+  const localHtml = renderToStaticMarkup(createElement(NpcapSetupBanner, {
+    api: { ...mockApi, installNpcapLocal: mockApi.installNpcap }, npcapInstalled: false, compact: true,
+  }));
+  assert.match(localHtml, /本地安装包<\/button>/);
   const doneHtml = renderToStaticMarkup(createElement(NpcapSetupBanner, {
     api: mockApi, npcapInstalled: true, installState: { status: 'installed', message: '已自动切换至驱动采集通道' },
   }));

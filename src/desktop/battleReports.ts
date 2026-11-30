@@ -42,8 +42,9 @@ export interface BattleReportsBridge {
   setEnabled(enabled: boolean): Promise<ReportFeed>;
   restart?(): Promise<ReportFeed>;
   installNpcap?(options?: { preferCompat180?: boolean }): Promise<ReportFeed>;
+  installNpcapLocal?(): Promise<ReportFeed>;
   recheckNpcap?(): Promise<ReportFeed>;
-  openNpcapPage?(): Promise<boolean>;
+  openNpcapPage?(options?: { direct180?: boolean }): Promise<boolean>;
   onState(callback: (state: ReportFeed) => void): () => void;
 }
 

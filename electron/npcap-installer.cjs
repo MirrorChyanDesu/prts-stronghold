@@ -1,15 +1,23 @@
 // 青逝痕 Tenkinoko 制作
 const fs = require('node:fs');
 const https = require('node:https');
+const { Readable } = require('node:stream');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 
 const NPCAP_DIST_URL = 'https://npcap.com/dist/';
 const NPCAP_DOWNLOAD_PAGE = 'https://npcap.com/#download';
+const NPCAP_180_VERSION = '1.80';
+const NPCAP_180_FILENAME = 'npcap-1.80.exe';
+const NPCAP_180_URL = NPCAP_DIST_URL + NPCAP_180_FILENAME;
+const DEFAULT_USER_AGENT = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome || '131.0.0.0'} Safari/537.36 NpcapInstaller/1.0`;
+const DOWNLOAD_HINT = '请点击「浏览器下 1.80」下载，再通过「本地安装包」安装。';
+const MIN_INSTALLER_BYTES = 64 * 1024;
 const MAX_HTML_BYTES = 512 * 1024;
 const MAX_INSTALLER_BYTES = 20 * 1024 * 1024;
-const REQUEST_TIMEOUT_MS = 25_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+const DOWNLOAD_TOTAL_TIMEOUT_MS = 90_000;
 const LOG_TAIL_BYTES = 16 * 1024;
 const MARKED_FOR_DELETE_RE = /0x80070430|marked for deletion|已标记为删除|\b1072\b/i;
 const NPCAP_PROVIDER_RE = /nmap|insecure|npcap/i;
@@ -94,7 +102,7 @@ function pickLatestNpcapInstaller(html) {
   return { version: latestVersion, filename, url: `${NPCAP_DIST_URL}${filename}` };
 }
 
-function pickNpcapInstallerForOs(html, { platform = process.platform, release = os.release(), preferCompat180 = false } = {}) {
+function pickNpcapInstallerForOs(html, { platform = process.platform, release = os.release(), preferCompat180 = true } = {}) {
   const seen = collectNpcapInstallers(html);
   if (!seen.size) return null;
   const versions = [...seen.keys()].sort(compareVersion);
@@ -110,7 +118,7 @@ function pickNpcapInstallerForOs(html, { platform = process.platform, release = 
       version: chosenVersion,
       filename,
       url: `${NPCAP_DIST_URL}${filename}`,
-      reason: preferCompat180 ? 'manual-compat' : 'win10-compat',
+      reason: isWindows10OrOlder(release, platform) ? 'win10-compat' : 'default-compat',
     };
   }
   const filename = seen.get(latestVersion);
@@ -122,70 +130,145 @@ function pickNpcapInstallerForOs(html, { platform = process.platform, release = 
   };
 }
 
+class NpcapDownloadError extends Error {}
+
 function assertNpcapUrl(rawUrl) {
   const parsed = new URL(rawUrl);
-  if (parsed.protocol !== 'https:' || parsed.hostname !== 'npcap.com') {
-    throw new Error('非官方 Npcap 下载地址');
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'npcap.com' || parsed.username || parsed.password) {
+    throw new NpcapDownloadError('非官方 Npcap 下载地址');
   }
   return parsed;
 }
 
-function fetchHttps(urlString, { maxBytes, destPath, redirects = 0 } = {}) {
-  if (redirects > 3) return Promise.reject(new Error('下载重定向次数过多'));
-  const url = assertNpcapUrl(urlString);
+function nodeHttpsResponse(url, { headers, signal }) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, {
-      headers: { 'User-Agent': 'PRTS-Stronghold/1.0' },
-      timeout: REQUEST_TIMEOUT_MS,
-    }, (res) => {
-      if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        res.resume();
-        const nextUrl = new URL(res.headers.location, url).toString();
-        fetchHttps(nextUrl, { maxBytes, destPath, redirects: redirects + 1 }).then(resolve, reject);
-        return;
-      }
-      if (res.statusCode !== 200) {
-        res.resume();
-        reject(new Error(`下载失败（HTTP ${res.statusCode ?? '未知'}）`));
-        return;
-      }
-      let received = 0;
-      if (destPath) {
-        const out = fs.createWriteStream(destPath);
-        const fail = (err) => {
-          res.destroy();
-          out.destroy();
-          try { fs.unlinkSync(destPath); } catch {}
-          reject(err);
-        };
-        res.on('data', (chunk) => {
-          received += chunk.length;
-          if (received > maxBytes) fail(new Error('安装包体积超出安全限制'));
-        });
-        res.on('error', fail);
-        out.on('error', fail);
-        out.on('finish', () => resolve({ bytes: received }));
-        res.pipe(out);
-      } else {
-        const chunks = [];
-        res.on('data', (chunk) => {
-          received += chunk.length;
-          if (received > maxBytes) {
-            res.destroy();
-            reject(new Error('版本目录体积超出限制'));
-            return;
-          }
-          chunks.push(chunk);
-        });
-        res.on('error', reject);
-        res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-      }
-    });
-    req.on('timeout', () => {
-      req.destroy(new Error('连接 npcap.com 超时，请检查网络或手动打开官网下载'));
+    const req = https.get(url, { headers, signal }, (res) => {
+      resolve({ status: res.statusCode, headers: new Headers(res.headers), body: Readable.toWeb(res) });
     });
     req.on('error', reject);
   });
+}
+
+async function electronResponse(net, url, options) {
+  try {
+    return await net.fetch(url.href, options);
+  } catch (error) {
+    if (error.message !== 'Redirect was cancelled' || !net.request || options.signal.aborted) throw error;
+  }
+  // 部分 Electron 版本的 fetch 不暴露手动重定向响应，使用同一网络栈读取这一跳。
+  return new Promise((resolve, reject) => {
+    const req = net.request({ url: url.href, method: 'GET', redirect: 'manual' });
+    const abort = () => req.abort();
+    options.signal.addEventListener('abort', abort, { once: true });
+    req.once('close', () => options.signal.removeEventListener('abort', abort));
+    req.once('error', reject);
+    req.once('abort', () => reject(options.signal.reason || new Error('下载已取消')));
+    req.once('redirect', (status, _method, location) => {
+      resolve({ status, headers: new Headers({ location }) });
+      req.abort();
+    });
+    req.once('response', (res) => {
+      resolve({ status: res.statusCode, headers: new Headers(res.headers), body: Readable.toWeb(res) });
+    });
+    for (const [name, value] of Object.entries(options.headers)) req.setHeader(name, value);
+    req.end();
+  });
+}
+
+function checkInstallerFile(filePath, errorMessage) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const stat = fs.fstatSync(fd);
+    const magic = Buffer.alloc(2);
+    if (!stat.isFile() || stat.size < MIN_INSTALLER_BYTES || stat.size > MAX_INSTALLER_BYTES
+      || fs.readSync(fd, magic, 0, 2, 0) !== 2 || magic[0] !== 0x4d || magic[1] !== 0x5a) {
+      throw new NpcapDownloadError(errorMessage);
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function validateLocalNpcapInstaller(filePath) {
+  const hint = '请选择从 npcap.com 下载的官方 npcap-*.exe 安装程序。';
+  const filename = typeof filePath === 'string' ? path.basename(filePath) : '';
+  if (!/^npcap.*\.exe$/i.test(filename)) throw new Error(hint);
+  try {
+    checkInstallerFile(filePath, hint);
+  } catch {
+    throw new Error(`本地文件无法读取或安装包格式、大小不正确。${hint}`);
+  }
+  return { filename, version: /^npcap-(\d+(?:\.\d+)+)/i.exec(filename)?.[1] || '' };
+}
+
+async function defaultFetchNpcap(urlString, {
+  destPath, maxBytes = destPath ? MAX_INSTALLER_BYTES : MAX_HTML_BYTES, redirects = 0, electronNet,
+} = {}) {
+  if (electronNet === undefined) {
+    try { electronNet = require('electron').net; } catch {}
+  }
+  const headers = {
+    'User-Agent': DEFAULT_USER_AGENT,
+    Accept: destPath ? '*/*' : 'text/html,application/xhtml+xml,*/*;q=0.8',
+  };
+  const deadline = Date.now() + DOWNLOAD_TOTAL_TIMEOUT_MS;
+  let url = assertNpcapUrl(urlString);
+  for (; redirects <= 3; redirects++) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timeout = () => controller.abort(new NpcapDownloadError(`连接或下载 npcap.com 超时，请检查系统代理。${DOWNLOAD_HINT}`));
+    const headerTimer = setTimeout(timeout, REQUEST_TIMEOUT_MS);
+    const totalTimer = setTimeout(timeout, Math.max(0, deadline - Date.now()));
+    let file;
+    try {
+      const options = { method: 'GET', redirect: 'manual', headers, signal };
+      const response = electronNet?.fetch
+        ? await electronResponse(electronNet, url, options)
+        : await nodeHttpsResponse(url, options);
+      clearTimeout(headerTimer);
+      const { status } = response;
+      const location = response.headers.get('location');
+      if (status >= 300 && status < 400 && location) {
+        url = assertNpcapUrl(new URL(location, url));
+        controller.abort();
+        continue;
+      }
+      if (status !== 200) {
+        const reason = [403, 429, 503].includes(status) ? '官网访问受限或需要浏览器验证' : '官网请求失败';
+        throw new NpcapDownloadError(`${reason}（HTTP ${status}）。${DOWNLOAD_HINT}`);
+      }
+      if (destPath && /text\/html/i.test(response.headers.get('content-type') || '')) {
+        throw new NpcapDownloadError(`官网返回了网页校验页。${DOWNLOAD_HINT}`);
+      }
+      if (destPath) file = await fs.promises.open(destPath, 'wx');
+      const chunks = [];
+      let bytes = 0;
+      const body = response.body ? Readable.fromWeb(response.body, { signal }) : [Buffer.from(await response.arrayBuffer())];
+      for await (const chunk of body) {
+        bytes += chunk.length;
+        if (bytes > maxBytes) throw new NpcapDownloadError(`${destPath ? '安装包' : '版本目录'}体积超出限制`);
+        if (file) await file.writeFile(chunk);
+        else chunks.push(chunk);
+      }
+      if (!file) return Buffer.concat(chunks).toString('utf8');
+      await file.close();
+      checkInstallerFile(destPath, `下载内容不完整或被拦截。${DOWNLOAD_HINT}`);
+      return { bytes };
+    } catch (error) {
+      const reason = signal.aborted ? signal.reason : error;
+      controller.abort();
+      if (file) {
+        await file.close();
+        await fs.promises.rm(destPath, { force: true });
+      }
+      if (reason instanceof NpcapDownloadError) throw reason;
+      throw new Error(`从 npcap.com 下载失败（${reason.message}），请检查网络或系统代理。${DOWNLOAD_HINT}`, { cause: reason });
+    } finally {
+      clearTimeout(headerTimer);
+      clearTimeout(totalTimer);
+    }
+  }
+  throw new Error('下载重定向次数过多');
 }
 
 function parsePnputilNpcapDrivers(output) {
@@ -362,6 +445,7 @@ async function prepareNpcapEnvironment({
   hasNpcapFn = hasNpcap,
   hasLegacyWinPcapFn = defaultHasLegacyWinPcap,
   removePathFn,
+  preserveInstallerPath,
   sleepFn,
   onProgress,
 } = {}) {
@@ -432,6 +516,12 @@ async function prepareNpcapEnvironment({
   ];
   for (const targetPath of residualPaths) {
     try {
+      if (preserveInstallerPath && fs.existsSync(targetPath)) {
+        const dir = fs.realpathSync.native(targetPath) + path.sep;
+        const installer = fs.realpathSync.native(preserveInstallerPath);
+        if (installer.toLowerCase().startsWith(dir.toLowerCase())
+          || path.resolve(preserveInstallerPath).toLowerCase().startsWith((path.resolve(targetPath) + path.sep).toLowerCase())) continue;
+      }
       await removePath(targetPath);
     } catch {}
   }
@@ -507,6 +597,7 @@ async function inspectNpcapFailure({
   runCommand,
   hasNpcapFn = hasNpcap,
   programFilesDir,
+  preserveInstallerPath,
   prepareEnvFn = prepareNpcapEnvironment,
 } = {}) {
   const programFiles = programFilesDir || process.env.ProgramFiles || 'C:\\Program Files';
@@ -520,7 +611,7 @@ async function inspectNpcapFailure({
 
   let postPrep = null;
   if (logDiag.symlinkDisabled || logDiag.serviceCreateFailed || logDiag.filesInUse || logDiag.alreadyExists) {
-    postPrep = await prepareEnvFn({ platform: process.platform, runCommand, hasNpcapFn });
+    postPrep = await prepareEnvFn({ platform: process.platform, runCommand, hasNpcapFn, preserveInstallerPath });
     if (logDiag.symlinkDisabled) {
       const fsutilRes = await safeRunCommand(runCommand, 'fsutil.exe', ['behavior', 'set', 'SymlinkEvaluation', 'L2L:1', 'L2R:1']);
       if (fsutilRes.code === 0) {
@@ -541,22 +632,52 @@ async function inspectNpcapFailure({
   return { prep: mergedPrep, logDiag, conflicts };
 }
 
-async function runNpcapInstaller({
+async function downloadNpcapInstaller({ tempDir, fetchFn, onProgress, platform, osRelease, preferCompat180 }) {
+  const win10 = isWindows10OrOlder(osRelease, platform);
+  const compatible = {
+    version: NPCAP_180_VERSION, filename: NPCAP_180_FILENAME, url: NPCAP_180_URL,
+    reason: win10 ? 'win10-compat' : 'default-compat',
+  };
+  async function download(target, message) {
+    onProgress?.('downloading', message);
+    await fetchFn(target.url, { maxBytes: MAX_INSTALLER_BYTES, destPath: path.join(tempDir, target.filename) });
+    return target;
+  }
+
+  if (preferCompat180 || win10) {
+    return download(compatible, `${win10 ? '检测到 Windows 10，' : ''}正在下载高兼容官方 ${compatible.filename}…`);
+  }
+  onProgress?.('downloading', '正在从 npcap.com 获取官方安装程序目录…');
+  let latest;
+  try {
+    const listing = await fetchFn(NPCAP_DIST_URL, { maxBytes: MAX_HTML_BYTES });
+    latest = pickNpcapInstallerForOs(listing, { platform, release: osRelease, preferCompat180 });
+    if (latest) return await download(latest, `正在下载官方 ${latest.filename}…`);
+  } catch (error) {
+    if (latest?.url === compatible.url) throw error;
+  }
+  return download(compatible, `最新版获取失败，正在自动切换高兼容官方 ${compatible.filename}…`);
+}
+
+async function installNpcap({
+  installerPath,
   onProgress,
   prepareEnvFn = prepareNpcapEnvironment,
   inspectFailureFn,
   hasNpcapFn = hasNpcap,
-  fetchFn = fetchHttps,
+  fetchFn = defaultFetchNpcap,
   spawnFn = spawn,
   osRelease = os.release(),
   platform = process.platform,
-  preferCompat180 = false,
-} = {}) {
+  preferCompat180 = true,
+} = {}, local) {
   if (hasNpcapFn()) {
     return { installed: true, version: '', exitCode: 0 };
   }
+  let target = local ? validateLocalNpcapInstaller(installerPath) : undefined;
+  const preserveInstallerPath = local ? installerPath : undefined;
   onProgress?.('installing', '正在检查并自动清理残留 Npcap 驱动与安装环境…');
-  const prep = await prepareEnvFn({ platform, hasNpcapFn, onProgress });
+  const prep = await prepareEnvFn({ platform, hasNpcapFn, onProgress, preserveInstallerPath });
   if (prep?.needsReboot) {
     return {
       installed: false,
@@ -568,41 +689,17 @@ async function runNpcapInstaller({
     };
   }
 
-  onProgress?.('downloading', '正在从 npcap.com 获取官方安装程序目录…');
-  const listing = await fetchFn(NPCAP_DIST_URL, { maxBytes: MAX_HTML_BYTES });
-  let target = pickNpcapInstallerForOs(listing, { platform, release: osRelease, preferCompat180 });
-  if (!target) {
-    throw new Error('未能从 npcap.com/dist 解析到最新安装包，请打开官网手动下载');
-  }
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-npcap-'));
-  let installerPath = path.join(tempDir, target.filename);
+  let tempDir;
   try {
-    onProgress?.(
-      'downloading',
-      target.reason === 'win10-compat'
-        ? `检测到 Windows 10，正在下载高兼容官方 ${target.filename}…`
-        : target.reason === 'manual-compat'
-          ? `正在下载高兼容官方 ${target.filename}…`
-          : `正在下载官方 ${target.filename}…`,
-    );
-    try {
-      await fetchFn(target.url, { maxBytes: MAX_INSTALLER_BYTES, destPath: installerPath });
-    } catch (downloadErr) {
-      const compatTarget = target.reason === 'latest'
-        ? pickNpcapInstallerForOs(listing, { platform, release: osRelease, preferCompat180: true })
-        : null;
-      if (!compatTarget || compatTarget.filename === target.filename) {
-        throw downloadErr;
-      }
-      target = { ...compatTarget, reason: 'fallback-compat' };
+    if (!local) {
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'npcap-'));
+      target = await downloadNpcapInstaller({ tempDir, fetchFn, onProgress, platform, osRelease, preferCompat180 });
       installerPath = path.join(tempDir, target.filename);
-      onProgress?.('downloading', `最新版下载失败，正在自动切换高兼容官方 ${target.filename}…`);
-      await fetchFn(target.url, { maxBytes: MAX_INSTALLER_BYTES, destPath: installerPath });
     }
-    onProgress?.('installing', `已打开 ${target.filename} 官方安装向导，请按提示完成安装（建议勾选 WinPcap 兼容模式）…`);
+    onProgress?.('installing', `已打开${local ? '本地 ' : '官方 '}${target.filename} 安装向导，请按提示完成安装（驱动固定装系统盘约 3MB，建议勾选 WinPcap 兼容模式）…`);
     const startedAt = Date.now();
     const exitCode = await new Promise((resolve, reject) => {
-      const child = spawnFn(installerPath, [], { cwd: tempDir, windowsHide: false, stdio: 'ignore' });
+      const child = spawnFn(installerPath, [], { cwd: path.dirname(installerPath), windowsHide: false, stdio: 'ignore' });
       child.on('error', reject);
       child.on('close', (code) => resolve(code ?? 0));
     });
@@ -610,12 +707,12 @@ async function runNpcapInstaller({
       return { installed: true, version: target.version, exitCode };
     }
     const inspectFn = typeof inspectFailureFn === 'function' ? inspectFailureFn : inspectNpcapFailure;
-    const diag = (await inspectFn({ startedAt, prep, exitCode, hasNpcapFn })) || {};
+    const diag = (await inspectFn({ startedAt, prep, exitCode, hasNpcapFn, preserveInstallerPath })) || {};
     const effectivePrep = diag.prep || prep;
     const logDiag = diag.logDiag || {};
     const conflicts = diag.conflicts || [];
     const needsReboot = Boolean(effectivePrep?.needsReboot || logDiag?.markedForDelete);
-    const canFallbackCompat180 = Boolean(!needsReboot && target.reason === 'latest');
+    const canFallbackCompat180 = Boolean(!needsReboot && target.reason === 'latest' && target.version !== NPCAP_180_VERSION);
     return {
       installed: false,
       version: target.version,
@@ -630,12 +727,28 @@ async function runNpcapInstaller({
       }),
     };
   } finally {
-    try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+    if (tempDir) {
+      try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+    }
   }
 }
 
+function runNpcapInstaller(options) {
+  return installNpcap(options, false);
+}
+
+function runLocalNpcapInstaller(options) {
+  return installNpcap(options, true);
+}
+
 module.exports = {
+  NPCAP_180_VERSION,
+  NPCAP_180_FILENAME,
+  NPCAP_180_URL,
   NPCAP_DOWNLOAD_PAGE,
+  fetchNpcapUrl: defaultFetchNpcap,
+  validateLocalNpcapInstaller,
+  runLocalNpcapInstaller,
   hasNpcap,
   npcapDllPath,
   isWindows10OrOlder,
