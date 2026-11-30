@@ -1,5 +1,13 @@
 // 青逝痕 Tenkinoko 制作
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   BookOpen,
   Calculator,
@@ -22,6 +30,7 @@ import {
 import {
   PACT_BOSSES,
   PACT_COVENANTS,
+  PACT_COVENANT_SECTIONS,
   PACT_ENEMIES,
   PACT_OPERATORS,
   PACT_STRATEGIES,
@@ -32,11 +41,15 @@ import {
   filterPactOperators,
   filterPactStrategies,
   filterPactWeapons,
-  parseCovenantSections,
+  getOperatorsByCovenant,
   parseStrategyMeta,
   tokenizeRichEffect,
   type PactBoss,
+  type PactCovenant,
   type PactOperator,
+  type PactStrategy,
+  type PactWeapon,
+  type StrategyParsedMeta,
 } from '../data/pactEncyclopedia';
 import {
   META_COMPS,
@@ -96,7 +109,58 @@ const enemySlotMap = new Map<string, number>(
 );
 const enemyPortraitRows = Math.ceil(enemyPortraitsJson.ids.length / enemyPortraitsJson.columns);
 
-function EnemyPortraitBadge({ id, size = 34 }: { id?: string; size?: number }) {
+const COVENANT_BY_NAME = new Map<string, PactCovenant>(
+  PACT_COVENANTS.map((c) => [c.name, c]),
+);
+
+const PARSED_STRATEGIES: readonly (PactStrategy & { parsed: StrategyParsedMeta })[] =
+  PACT_STRATEGIES.map((s) => ({ ...s, parsed: parseStrategyMeta(s.effect) }));
+
+const CORE_COVENANTS = PACT_COVENANTS.filter((c) => c.kind === 'core');
+const SUB_COVENANTS = PACT_COVENANTS.filter((c) => c.kind === 'sub');
+const NORMAL_BOSS_COUNT = PACT_BOSSES.filter((b) => !b.isHidden).length;
+const HIDDEN_BOSS_COUNT = PACT_BOSSES.filter((b) => b.isHidden).length;
+
+const RECIPE_BY_WEAPON_NAME = new Map<string, TransferItemRecipe>(
+  TRANSFER_ITEM_RECIPES.map((r) => [r.baseEquipmentName, r]),
+);
+const RECIPE_NAME_SET = new Set<string>(RECIPE_BY_WEAPON_NAME.keys());
+
+const ENCOUNTER_BY_ENEMY_ID = new Map<string, (typeof BOSS_ENCOUNTERS)[number]>(
+  BOSS_ENCOUNTERS.map((enc) => [enc.id, enc]),
+);
+
+const WEAPON_COUNT_BY_BOND = (() => {
+  const map = new Map<string, number>();
+  for (const w of PACT_WEAPONS) {
+    if (w.giveBond) map.set(w.giveBond, (map.get(w.giveBond) || 0) + 1);
+  }
+  return map;
+})();
+
+const STRAT_COUNT_BY_BOND = (() => {
+  const map = new Map<string, number>();
+  for (const s of PACT_STRATEGIES) {
+    for (const b of s.relateBonds) map.set(b, (map.get(b) || 0) + 1);
+  }
+  return map;
+})();
+
+const ENEMY_SPECIAL_TYPES = (() => {
+  const counts = new Map<string, number>();
+  for (const e of PACT_ENEMIES) {
+    if (e.specialType) counts.set(e.specialType, (counts.get(e.specialType) || 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+})();
+
+const EnemyPortraitBadge = React.memo(function EnemyPortraitBadge({
+  id,
+  size = 34,
+}: {
+  id?: string;
+  size?: number;
+}) {
   if (!id) return null;
   const direct = enemySlotMap.get(id) ?? enemySlotMap.get(id.replace(/_[23]$/, ''));
   if (direct === undefined) {
@@ -138,9 +202,15 @@ function EnemyPortraitBadge({ id, size = 34 }: { id?: string; size?: number }) {
       }}
     />
   );
-}
+});
 
-function OpMiniPortrait({ name, size = 24 }: { name: string; size?: number }) {
+const OpMiniPortrait = React.memo(function OpMiniPortrait({
+  name,
+  size = 24,
+}: {
+  name: string;
+  size?: number;
+}) {
   const item = resolveOperatorAvatars(name)[0];
   const src = item?.avatarUrl || item?.remoteAvatarUrl;
   if (!src) {
@@ -172,6 +242,7 @@ function OpMiniPortrait({ name, size = 24 }: { name: string; size?: number }) {
       width={size}
       height={size}
       loading="lazy"
+      decoding="async"
       style={{
         width: size,
         height: size,
@@ -183,9 +254,55 @@ function OpMiniPortrait({ name, size = 24 }: { name: string; size?: number }) {
       }}
     />
   );
-}
+});
 
-function RichEffectText({
+const OpCardPortrait = React.memo(function OpCardPortrait({
+  name,
+  tierColor,
+  size = 58,
+  className = 'pe-op-portrait',
+}: {
+  name: string;
+  tierColor: string;
+  size?: number;
+  className?: string;
+}) {
+  const item = resolveOperatorAvatars(name)[0];
+  const primary = item?.avatarUrl || item?.remoteAvatarUrl || null;
+  const fallback = item?.avatarUrl && item?.remoteAvatarUrl && item.remoteAvatarUrl !== item.avatarUrl
+    ? item.remoteAvatarUrl
+    : null;
+  const [failedStage, setFailedStage] = useState(0);
+  const src = failedStage === 0 ? primary : failedStage === 1 ? fallback : null;
+
+  if (!src) {
+    return (
+      <span
+        className="pe-op-portrait-fallback"
+        style={{ width: size, height: size, '--tier-color': tierColor } as React.CSSProperties}
+      >
+        {name.slice(0, 2)}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={name}
+      width={size}
+      height={size}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      className={className}
+      style={{ '--tier-color': tierColor } as React.CSSProperties}
+      onError={() => setFailedStage((s) => s + 1)}
+    />
+  );
+});
+
+const RichEffectText = React.memo(function RichEffectText({
   text,
   baselineText,
 }: {
@@ -228,7 +345,31 @@ function RichEffectText({
       })}
     </>
   );
-}
+});
+
+/**
+ * Keeps visited sub-tabs mounted in the DOM (hidden via CSS) so switching tabs
+ * is instant with zero remounting, while skipping React re-renders completely
+ * whenever the panel stays hidden (prev.active === false && next.active === false).
+ */
+const KeepAlivePanel = React.memo(
+  function KeepAlivePanel({
+    active,
+    className = 'pe-panel',
+    children,
+  }: {
+    active: boolean;
+    className?: string;
+    children: React.ReactNode;
+  }) {
+    return (
+      <div className={className} hidden={!active}>
+        {children}
+      </div>
+    );
+  },
+  (prev, next) => !prev.active && !next.active,
+);
 
 function triggerToneClass(triggerKind: string): string {
   if (triggerKind === '持续叠加') return 'is-stack-loop';
@@ -242,6 +383,426 @@ function formatWan(num: number): string {
   if (num >= 10000) return `${(num / 10000).toFixed(num >= 100000 ? 1 : 2)}万`;
   return num.toLocaleString('zh-CN');
 }
+
+const OperatorLargeCard = React.memo(function OperatorLargeCard({
+  op,
+  elite,
+  isComp,
+  bannedSet,
+  onSetElite,
+  onToggleBond,
+  onOpenDetail,
+}: {
+  op: PactOperator;
+  elite: boolean;
+  isComp: boolean;
+  bannedSet: ReadonlySet<string>;
+  onSetElite: (id: string, elite: boolean) => void;
+  onToggleBond: (bondName: string) => void;
+  onOpenDetail: (op: PactOperator) => void;
+}) {
+  const tierColor = TIER_COLORS[op.tier] || '#d4d4d8';
+  const desc = elite ? op.eliteDesc : op.normalDesc;
+  const hasRefDetail = Boolean(
+    operatorAbilities[op.name] || operatorAbilities[op.name.replace(/[“”"']/g, '')],
+  );
+
+  return (
+    <article className={`pe-op-card ${isComp ? 'is-comp-core' : ''} ${elite ? 'is-elite' : ''}`}>
+      <div className="pe-op-avatar-col">
+        <div
+          className="pe-op-avatar-box"
+          onClick={() => onOpenDetail(op)}
+          title="点击查看干员天赋、技能与模组详情"
+        >
+          <OpCardPortrait name={op.name} tierColor={tierColor} size={58} />
+          <span className="pe-tier-tag" style={{ '--tier-color': tierColor } as React.CSSProperties}>
+            {ROMAN_TIER[op.tier]}
+          </span>
+        </div>
+        {isComp && <span className="pe-comp-badge">阵容核</span>}
+      </div>
+
+      <div className="pe-op-body">
+        <div className="pe-op-top">
+          <div className="pe-op-name-row">
+            <button
+              type="button"
+              className="pe-op-name"
+              onClick={() => onOpenDetail(op)}
+              title={op.name}
+            >
+              {op.name}
+            </button>
+            <span className="pe-cost-badge" title={`商店购买费用 ${op.price} 资金`}>
+              ◆ {op.price}费
+            </span>
+          </div>
+          <div className="pe-grade-toggle" role="group" aria-label={`${op.name}普通或精锐切换`}>
+            <button
+              type="button"
+              className={`pe-grade-btn ${!elite ? 'is-active' : ''}`}
+              onClick={() => onSetElite(op.id, false)}
+            >
+              普通
+            </button>
+            <button
+              type="button"
+              className={`pe-grade-btn is-elite ${elite ? 'is-active' : ''}`}
+              onClick={() => onSetElite(op.id, true)}
+            >
+              精锐
+            </button>
+          </div>
+        </div>
+
+        <div className="pe-op-meta-row">
+          <span className={`pe-trigger-pill ${triggerToneClass(op.triggerKind)}`}>
+            <Sparkles size={11} />
+            <span>{op.triggerLabel}</span>
+          </span>
+
+          <div className="pe-op-bonds">
+            {op.bonds.map((b) => (
+              <button
+                key={b}
+                type="button"
+                className={`pe-op-bond-chip ${bannedSet.has(b) ? 'is-banned' : ''}`}
+                onClick={() => onToggleBond(b)}
+                title={bannedSet.has(b) ? `${b}（本局受限）· 点击筛选` : `点击筛选【${b}】`}
+              >
+                <CovenantEmblemSvg name={b} size={13} />
+                <span>{b}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <p className="pe-op-desc">
+          <RichEffectText text={desc || '暂无词条描述'} baselineText={elite ? op.normalDesc : undefined} />
+        </p>
+
+        {hasRefDetail && (
+          <div className="pe-op-footer">
+            <button type="button" className="pe-detail-link" onClick={() => onOpenDetail(op)}>
+              天赋 / 技能 / 模组详情 <ChevronRight size={12} />
+            </button>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+});
+
+const CovenantCard = React.memo(function CovenantCard({
+  c,
+  banned,
+  onOpenCovenantOps,
+}: {
+  c: PactCovenant;
+  banned: boolean;
+  onOpenCovenantOps: (cov: PactCovenant) => void;
+}) {
+  const sections = PACT_COVENANT_SECTIONS.get(c.id) ?? [];
+  return (
+    <article
+      className={`pe-cov-card ${c.kind === 'core' ? 'is-core' : 'is-sub'} ${banned ? 'is-banned' : ''}`}
+    >
+      <div className="pe-cov-head">
+        <div className="pe-cov-title-wrap">
+          <CovenantEmblemSvg name={c.name} size={24} />
+          <span className="pe-cov-title">{c.name}</span>
+          <span className="pe-skill-chip">
+            {c.kind === 'core' ? '核心' : '附加'} · {c.activeCount}人激活
+          </span>
+          {c.isActiveInDeck && <span className="pe-comp-badge">备战区生效</span>}
+          {banned && (
+            <span style={{ fontSize: 10.5, color: '#ff8e88', fontWeight: 700 }}>本局受限</span>
+          )}
+        </div>
+        {c.operatorCount > 0 ? (
+          <button
+            type="button"
+            className="pe-action-btn"
+            onClick={() => onOpenCovenantOps(c)}
+          >
+            查看 {c.operatorCount} 名干员 <ChevronRight size={12} />
+          </button>
+        ) : (
+          <span className="pe-skill-chip">自选 / 装备触发</span>
+        )}
+      </div>
+
+      <div className="pe-cov-sections">
+        {sections.map((sec, idx) => (
+          <div
+            key={idx}
+            className={`pe-cov-sec ${sec.kind === 'full' ? 'is-full' : sec.kind === 'milestone' ? 'is-milestone' : ''}`}
+          >
+            <span className="pe-cov-sec-tag">{sec.tag}</span>
+            <div className="pe-cov-sec-text">
+              <RichEffectText text={sec.text} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </article>
+  );
+});
+
+const WeaponCard = React.memo(function WeaponCard({
+  w,
+  recipe,
+  showElite,
+  activeWeaponBond,
+  onSelectWeaponBond,
+  onSetWeaponElite,
+}: {
+  w: PactWeapon;
+  recipe?: TransferItemRecipe;
+  showElite: boolean;
+  activeWeaponBond: string;
+  onSelectWeaponBond: (bond: string) => void;
+  onSetWeaponElite: (id: string, elite: boolean) => void;
+}) {
+  return (
+    <article className={`pe-weapon-card ${w.giveBond ? 'is-transfer' : ''}`}>
+      <div className="pe-weapon-top">
+        <EquipIcon trapId={w.trapId} name={w.name} size={44} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <strong style={{ fontSize: 14, color: '#f8fafc' }}>{w.name}</strong>
+            <span className="pe-cost-badge">◆ {w.price}费</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              {w.giveBond && (
+                <button
+                  type="button"
+                  className="pe-op-bond-chip"
+                  onClick={() => onSelectWeaponBond(activeWeaponBond === w.giveBond ? '全部' : w.giveBond)}
+                  title={`点击筛选【${w.giveBond}】转职武器`}
+                >
+                  <CovenantEmblemSvg name={w.giveBond} size={12} />
+                  <span>转职 · {w.giveBond}</span>
+                </button>
+              )}
+              {w.hideInShop && <span className="pe-skill-chip">特殊获取</span>}
+            </div>
+            {w.eliteDesc && (
+              <div className="pe-grade-toggle">
+                <button
+                  type="button"
+                  className={`pe-grade-btn ${!showElite ? 'is-active' : ''}`}
+                  onClick={() => onSetWeaponElite(w.id, false)}
+                >
+                  普通
+                </button>
+                <button
+                  type="button"
+                  className={`pe-grade-btn is-elite ${showElite ? 'is-active' : ''}`}
+                  onClick={() => onSetWeaponElite(w.id, true)}
+                >
+                  进阶
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <p className="pe-op-desc">
+        <RichEffectText
+          text={showElite && w.eliteDesc ? w.eliteDesc : w.normalDesc}
+          baselineText={showElite && w.eliteDesc ? w.normalDesc : undefined}
+        />
+      </p>
+
+      {recipe && (
+        <div className="pe-weapon-recipe">
+          {recipe.freeSourceOperators.length > 0 && (
+            <div>
+              <span style={{ color: '#94a3b8' }}>免费产出：</span>
+              <strong style={{ color: '#7cf3ff' }}>{recipe.freeSourceOperators.join('、')}</strong>
+            </div>
+          )}
+          {recipe.bestRecipients.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span style={{ color: '#94a3b8' }}>推荐佩戴：</span>
+              {recipe.bestRecipients.map((rName) => (
+                <span
+                  key={rName}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#ffe600', fontWeight: 700 }}
+                >
+                  <OpMiniPortrait name={rName} size={18} />
+                  {rName}
+                </span>
+              ))}
+            </div>
+          )}
+          <div style={{ color: '#cbd5e1', lineHeight: 1.48 }}>{recipe.tacticalNote}</div>
+        </div>
+      )}
+    </article>
+  );
+});
+
+const StrategyCard = React.memo(function StrategyCard({
+  s,
+  onOpenCovenantByName,
+}: {
+  s: PactStrategy & { parsed: StrategyParsedMeta };
+  onOpenCovenantByName: (bondName: string) => void;
+}) {
+  return (
+    <article className="pe-strat-card">
+      {s.image ? (
+        <img
+          src={s.image.startsWith('/') ? `.${s.image}` : s.image}
+          alt={`${s.name}·${s.title}`}
+          width={58}
+          height={58}
+          className="pe-strat-img"
+          loading="lazy"
+          decoding="async"
+        />
+      ) : (
+        <div className="pe-strat-img" />
+      )}
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 14.5, color: '#ffe600' }}>{s.title}</strong>
+            <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 600 }}>{s.name}</span>
+          </div>
+          <span
+            className="pe-num"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              fontSize: 12,
+              color: '#4ade80',
+              fontWeight: 800,
+              flexShrink: 0,
+            }}
+          >
+            <Heart size={11} />
+            {s.hp}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+          <span className={`pe-strat-kind ${s.parsed.actionKind === 'passive' ? 'is-passive' : 'is-active'}`}>
+            {s.parsed.actionBadge}
+          </span>
+          {s.parsed.unlockNote && (
+            <span className="pe-skill-chip">{s.parsed.unlockNote}</span>
+          )}
+          {s.relateBonds.map((b) => (
+            <button
+              key={b}
+              type="button"
+              className="pe-op-bond-chip"
+              onClick={() => onOpenCovenantByName(b)}
+              title={`查看【${b}】干员列表`}
+            >
+              <CovenantEmblemSvg name={b} size={12} />
+              <span>{b}</span>
+            </button>
+          ))}
+        </div>
+
+        <p className="pe-op-desc">
+          <RichEffectText text={s.parsed.body} />
+        </p>
+
+        {s.parsed.subNotes.map((note, idx) => (
+          <div key={idx} className="pe-strat-subnote">
+            <RichEffectText text={note} />
+          </div>
+        ))}
+      </div>
+    </article>
+  );
+});
+
+const BossCard = React.memo(function BossCard({
+  b,
+  bossDiff,
+  onSelectBoss,
+}: {
+  b: PactBoss;
+  bossDiff: keyof PactBoss['hpByMode'];
+  onSelectBoss: (boss: PactBoss) => void;
+}) {
+  const enc =
+    ENCOUNTER_BY_ENEMY_ID.get(b.enemyId) ||
+    ENCOUNTER_BY_ENEMY_ID.get(b.enemyId.replace(/_2$/, ''));
+  const wave = b.isHidden ? (enc?.rounds[15] || enc?.rounds[14]) : enc?.rounds[14];
+  const modeHp = b.hpByMode[bossDiff] || wave?.stats[0] || b.baseStats?.hp || 0;
+  const atk = wave ? Math.round(wave.stats[1]) : b.baseStats?.atk ?? null;
+  const def = wave ? Math.round(wave.stats[2]) : b.baseStats?.def ?? null;
+  const res = wave ? Math.round(wave.stats[3]) : b.baseStats?.res ?? null;
+
+  return (
+    <article
+      className={`pe-boss-card ${b.isHidden ? 'is-hidden' : ''}`}
+      onClick={() => onSelectBoss(b)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelectBoss(b);
+        }
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+        <EnemyPortraitBadge id={b.enemyId} size={50} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 15, color: '#f8fafc' }}>{b.name}</strong>
+            <span className={b.isHidden ? 'pe-boss-tag-hidden' : 'pe-boss-tag-normal'}>
+              {b.isHidden ? '隐秘首领 · R15' : '常规首领 · R14'}
+            </span>
+          </div>
+          <div style={{ fontSize: 11.5, color: '#8b95a5', marginTop: 3 }}>
+            {wave && wave.attendants.length > 0
+              ? `随行：${wave.attendants.map(([aName]) => aName).slice(0, 3).join(' / ')}`
+              : '点击查看全难度血量与首领档案'}
+          </div>
+        </div>
+        <ChevronRight size={15} style={{ color: '#64748b', flexShrink: 0 }} />
+      </div>
+
+      <div className="pe-boss-stats">
+        <div className="pe-boss-stat">
+          <div className="pe-boss-stat-label">当前难度血量</div>
+          <div className="pe-boss-stat-val" style={{ color: '#ff6b63' }}>
+            {formatWan(modeHp)}
+          </div>
+        </div>
+        <div className="pe-boss-stat">
+          <div className="pe-boss-stat-label">攻击</div>
+          <div className="pe-boss-stat-val">{atk ?? '—'}</div>
+        </div>
+        <div className="pe-boss-stat">
+          <div className="pe-boss-stat-label">防御</div>
+          <div className="pe-boss-stat-val" style={{ color: '#fbbf24' }}>
+            {def ?? '—'}
+          </div>
+        </div>
+        <div className="pe-boss-stat">
+          <div className="pe-boss-stat-label">法抗</div>
+          <div className="pe-boss-stat-val" style={{ color: '#7cf3ff' }}>
+            {res ?? '—'}
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+});
 
 const PRIMARY_TABS: {
   id: PactReferenceTab;
@@ -274,7 +835,7 @@ const BOSS_DIFF_LABELS: readonly (readonly [keyof PactBoss['hpByMode'], string])
   ['single15', '单人15'],
 ];
 
-export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
+export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.memo(({
   activeTab,
   onChangeTab,
   selectedCompId,
@@ -290,6 +851,28 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
 }) => {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
+
+  // Track visited tabs so each tab mounts lazily once and stays alive for instant switching
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<PactReferenceTab>>(
+    () => new Set<PactReferenceTab>([activeTab]),
+  );
+
+  useEffect(() => {
+    setVisitedTabs((prev) => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab]);
+
+  const switchSubTab = useCallback(
+    (tab: PactReferenceTab) => {
+      startTransition(() => onChangeTab(tab));
+    },
+    [onChangeTab],
+  );
 
   // Operator tab state (only large cards & list table; small card removed)
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -305,8 +888,9 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
   const [cardEliteMap, setCardEliteMap] = useState<Record<string, boolean>>({});
   const [detailOperator, setDetailOperator] = useState<PactOperator | null>(null);
 
-  // Covenants tab state
+  // Covenants tab state + Covenant Operators popup modal
   const [covScope, setCovScope] = useState<'all' | 'core' | 'sub'>('all');
+  const [covenantModal, setCovenantModal] = useState<PactCovenant | null>(null);
 
   // Weapons tab state
   const [weaponScope, setWeaponScope] = useState<'all' | 'transfer' | 'recipe' | 'upgradable'>('all');
@@ -332,20 +916,24 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
   const [enemySort, setEnemySort] = useState<'hp' | 'atk' | 'def' | 'res'>('hp');
   const [enemyLimit, setEnemyLimit] = useState(60);
 
-  // `/` shortcut focuses search bar, Esc closes drawer or clears search
+  // `/` shortcut focuses search bar, Esc closes topmost overlay or clears search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (bondDrawerTarget) {
-          setBondDrawerTarget(null);
+        if (detailOperator) {
+          setDetailOperator(null);
           return;
         }
         if (detailBoss) {
           setDetailBoss(null);
           return;
         }
-        if (detailOperator) {
-          setDetailOperator(null);
+        if (bondDrawerTarget) {
+          setBondDrawerTarget(null);
+          return;
+        }
+        if (covenantModal) {
+          setCovenantModal(null);
           return;
         }
         if (document.activeElement === searchInputRef.current) {
@@ -367,7 +955,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [bondDrawerTarget, detailBoss, detailOperator]);
+  }, [bondDrawerTarget, covenantModal, detailBoss, detailOperator]);
 
   const bannedSet = useMemo(() => new Set(bannedCovenants), [bannedCovenants]);
 
@@ -392,39 +980,12 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
     return set;
   }, [activeComp]);
 
-  const recipeByWeaponName = useMemo(() => {
-    const map = new Map<string, TransferItemRecipe>();
-    for (const r of TRANSFER_ITEM_RECIPES) map.set(r.baseEquipmentName, r);
-    return map;
-  }, []);
-
-  const recipeNameSet = useMemo(() => new Set(recipeByWeaponName.keys()), [recipeByWeaponName]);
-  const coreCovenants = useMemo(() => PACT_COVENANTS.filter((c) => c.kind === 'core'), []);
-  const subCovenants = useMemo(() => PACT_COVENANTS.filter((c) => c.kind === 'sub'), []);
-
-  // Live bond item counts for the visual side drawer
-  const weaponCountByBond = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const w of PACT_WEAPONS) {
-      if (w.giveBond) map.set(w.giveBond, (map.get(w.giveBond) || 0) + 1);
-    }
-    return map;
-  }, []);
-
-  const stratCountByBond = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const s of PACT_STRATEGIES) {
-      for (const b of s.relateBonds) map.set(b, (map.get(b) || 0) + 1);
-    }
-    return map;
-  }, []);
-
   const filteredOperators = useMemo(
     () =>
       filterPactOperators(PACT_OPERATORS, {
         selectedBonds,
         matchMode: bondMatchMode,
-        query,
+        query: deferredQuery,
         triggerKind: triggerFilter,
         tier: tierFilter,
         excludeBanned,
@@ -436,7 +997,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
     [
       selectedBonds,
       bondMatchMode,
-      query,
+      deferredQuery,
       triggerFilter,
       tierFilter,
       excludeBanned,
@@ -458,26 +1019,35 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
   }, [filteredOperators, sortBy]);
 
   const filteredCovenants = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return PACT_COVENANTS.filter((c) => {
       if (covScope !== 'all' && c.kind !== covScope) return false;
       if (q && !`${c.name} ${c.formula} ${c.officialDesc}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [covScope, query]);
+  }, [covScope, deferredQuery]);
+
+  const filteredCoreCovenants = useMemo(
+    () => filteredCovenants.filter((c) => c.kind === 'core'),
+    [filteredCovenants],
+  );
+  const filteredSubCovenants = useMemo(
+    () => filteredCovenants.filter((c) => c.kind === 'sub'),
+    [filteredCovenants],
+  );
 
   const filteredWeapons = useMemo(
     () =>
       filterPactWeapons(PACT_WEAPONS, {
-        query,
+        query: deferredQuery,
         scope: weaponScope,
         tier: weaponTier,
         bond: weaponBond,
-        recipeNames: recipeNameSet,
+        recipeNames: RECIPE_NAME_SET,
         excludeBanned,
         bannedCovenants,
       }),
-    [query, weaponScope, weaponTier, weaponBond, recipeNameSet, excludeBanned, bannedCovenants],
+    [deferredQuery, weaponScope, weaponTier, weaponBond, excludeBanned, bannedCovenants],
   );
 
   const groupedWeaponsByTier = useMemo(() => {
@@ -489,229 +1059,88 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
     return groups;
   }, [filteredWeapons]);
 
-  const parsedStrategies = useMemo(
-    () => PACT_STRATEGIES.map((s) => ({ ...s, parsed: parseStrategyMeta(s.effect) })),
-    [],
-  );
-
   const filteredStrategies = useMemo(() => {
     const base = filterPactStrategies(PACT_STRATEGIES, {
-      query,
+      query: deferredQuery,
       scope: stratScope === 'bond' ? 'bond' : 'all',
       bond: stratBond,
     });
     const allowedIds = new Set(base.map((s) => s.id));
-    return parsedStrategies.filter((s) => {
+    return PARSED_STRATEGIES.filter((s) => {
       if (!allowedIds.has(s.id)) return false;
       if (stratScope === 'passive' && s.parsed.actionKind !== 'passive') return false;
       if (stratScope === 'active' && s.parsed.actionKind !== 'active') return false;
       return true;
     });
-  }, [parsedStrategies, query, stratScope, stratBond]);
-
-  const encounterByEnemyId = useMemo(() => {
-    const map = new Map<string, (typeof BOSS_ENCOUNTERS)[number]>();
-    for (const enc of BOSS_ENCOUNTERS) map.set(enc.id, enc);
-    return map;
-  }, []);
-
-  const normalBossCount = useMemo(() => PACT_BOSSES.filter((b) => !b.isHidden).length, []);
-  const hiddenBossCount = useMemo(() => PACT_BOSSES.filter((b) => b.isHidden).length, []);
+  }, [deferredQuery, stratScope, stratBond]);
 
   const filteredBosses = useMemo(
-    () => filterPactBosses(PACT_BOSSES, { query, visibility: bossVisibility }),
-    [query, bossVisibility],
+    () => filterPactBosses(PACT_BOSSES, { query: deferredQuery, visibility: bossVisibility }),
+    [deferredQuery, bossVisibility],
   );
-
-  const enemySpecialTypes = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const e of PACT_ENEMIES) {
-      if (e.specialType) counts.set(e.specialType, (counts.get(e.specialType) || 0) + 1);
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  }, []);
 
   const filteredEnemies = useMemo(
-    () => filterPactEnemies(PACT_ENEMIES, { query, scope: enemyScope, sortBy: enemySort }),
-    [query, enemyScope, enemySort],
+    () => filterPactEnemies(PACT_ENEMIES, { query: deferredQuery, scope: enemyScope, sortBy: enemySort }),
+    [deferredQuery, enemyScope, enemySort],
   );
 
-  const toggleBond = (bondName: string) => {
+  const toggleBond = useCallback((bondName: string) => {
     setSelectedBonds((prev) =>
       prev.includes(bondName) ? prev.filter((x) => x !== bondName) : [...prev, bondName],
     );
-  };
+  }, []);
 
-  const jumpToBondOperators = (bondName: string) => {
-    setSelectedBonds([bondName]);
-    setBondMatchMode('and');
-    setTierFilter('all');
-    setTriggerFilter('全部');
-    setOnlyCompCore(false);
-    setQuery('');
-    onChangeTab('operators');
-  };
+  const jumpToBondOperators = useCallback(
+    (bondName: string) => {
+      setCovenantModal(null);
+      startTransition(() => {
+        setSelectedBonds([bondName]);
+        setBondMatchMode('and');
+        setTierFilter('all');
+        setTriggerFilter('全部');
+        setOnlyCompCore(false);
+        setQuery('');
+        onChangeTab('operators');
+      });
+    },
+    [onChangeTab],
+  );
+
+  const openCovenantOpsModal = useCallback((cov: PactCovenant) => {
+    setCovenantModal(cov);
+  }, []);
+
+  const openCovenantOpsByName = useCallback(
+    (bondName: string) => {
+      const cov = COVENANT_BY_NAME.get(bondName);
+      if (cov) setCovenantModal(cov);
+      else jumpToBondOperators(bondName);
+    },
+    [jumpToBondOperators],
+  );
+
+  const setOpElite = useCallback((id: string, elite: boolean) => {
+    setCardEliteMap((prev) => ({ ...prev, [id]: elite }));
+  }, []);
+
+  const setAllElite = useCallback((elite: boolean) => {
+    startTransition(() => {
+      setGlobalElite(elite);
+      setCardEliteMap({});
+    });
+  }, []);
+
+  const setWeaponElite = useCallback((id: string, elite: boolean) => {
+    setWeaponEliteMap((p) => ({ ...p, [id]: elite }));
+  }, []);
 
   const isOpElite = (id: string) =>
     Object.prototype.hasOwnProperty.call(cardEliteMap, id) ? cardEliteMap[id] : globalElite;
 
-  const setOpElite = (id: string, elite: boolean) => {
-    setCardEliteMap((prev) => ({ ...prev, [id]: elite }));
-  };
-
-  const setAllElite = (elite: boolean) => {
-    setGlobalElite(elite);
-    setCardEliteMap({});
-  };
-
-  const renderOperatorLargeCard = (op: PactOperator) => {
-    const elite = isOpElite(op.id);
-    const tierColor = TIER_COLORS[op.tier] || '#d4d4d8';
-    const isComp = compOperatorNames.has(op.name);
-    const desc = elite ? op.eliteDesc : op.normalDesc;
-    const hasRefDetail = Boolean(
-      operatorAbilities[op.name] || operatorAbilities[op.name.replace(/[“”"']/g, '')],
-    );
-
-    return (
-      <article
-        key={op.id}
-        className={`pe-op-card ${isComp ? 'is-comp-core' : ''} ${elite ? 'is-elite' : ''}`}
-      >
-        <div className="pe-op-avatar-col">
-          <div
-            className="pe-op-avatar-box"
-            onClick={() => setDetailOperator(op)}
-            title="点击查看干员天赋、技能与模组详情"
-          >
-            <OperatorAvatar name={op.name} size="md" showName={false} showTier={false} />
-            <span className="pe-tier-tag" style={{ '--tier-color': tierColor } as React.CSSProperties}>
-              {ROMAN_TIER[op.tier]}
-            </span>
-          </div>
-          {isComp && <span className="pe-comp-badge">阵容核</span>}
-        </div>
-
-        <div className="pe-op-body">
-          <div className="pe-op-top">
-            <div className="pe-op-name-row">
-              <button
-                type="button"
-                className="pe-op-name"
-                onClick={() => setDetailOperator(op)}
-                title={op.name}
-              >
-                {op.name}
-              </button>
-              <span className="pe-cost-badge" title={`商店购买费用 ${op.price} 资金`}>
-                ◆ {op.price}费
-              </span>
-            </div>
-            <div className="pe-grade-toggle" role="group" aria-label={`${op.name}普通或精锐切换`}>
-              <button
-                type="button"
-                className={`pe-grade-btn ${!elite ? 'is-active' : ''}`}
-                onClick={() => setOpElite(op.id, false)}
-              >
-                普通
-              </button>
-              <button
-                type="button"
-                className={`pe-grade-btn is-elite ${elite ? 'is-active' : ''}`}
-                onClick={() => setOpElite(op.id, true)}
-              >
-                精锐
-              </button>
-            </div>
-          </div>
-
-          <div className="pe-op-meta-row">
-            <span className={`pe-trigger-pill ${triggerToneClass(op.triggerKind)}`}>
-              <Sparkles size={11} />
-              <span>{op.triggerLabel}</span>
-            </span>
-
-            <div className="pe-op-bonds">
-              {op.bonds.map((b) => (
-                <button
-                  key={b}
-                  type="button"
-                  className={`pe-op-bond-chip ${bannedSet.has(b) ? 'is-banned' : ''}`}
-                  onClick={() => toggleBond(b)}
-                  title={bannedSet.has(b) ? `${b}（本局受限）· 点击筛选` : `点击筛选【${b}】`}
-                >
-                  <CovenantEmblemSvg name={b} size={13} />
-                  <span>{b}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <p className="pe-op-desc">
-            <RichEffectText text={desc || '暂无词条描述'} baselineText={elite ? op.normalDesc : undefined} />
-          </p>
-
-          {hasRefDetail && (
-            <div className="pe-op-footer">
-              <button type="button" className="pe-detail-link" onClick={() => setDetailOperator(op)}>
-                天赋 / 技能 / 模组详情 <ChevronRight size={12} />
-              </button>
-            </div>
-          )}
-        </div>
-      </article>
-    );
-  };
-
-  const renderCovenantCard = (c: (typeof PACT_COVENANTS)[number]) => {
-    const banned = bannedSet.has(c.name);
-    const sections = parseCovenantSections(c.formula);
-    return (
-      <article
-        key={c.id}
-        className={`pe-cov-card ${c.kind === 'core' ? 'is-core' : 'is-sub'} ${banned ? 'is-banned' : ''}`}
-      >
-        <div className="pe-cov-head">
-          <div className="pe-cov-title-wrap">
-            <CovenantEmblemSvg name={c.name} size={24} />
-            <span className="pe-cov-title">{c.name}</span>
-            <span className="pe-skill-chip">
-              {c.kind === 'core' ? '核心' : '附加'} · {c.activeCount}人激活
-            </span>
-            {c.isActiveInDeck && <span className="pe-comp-badge">备战区生效</span>}
-            {banned && (
-              <span style={{ fontSize: 10.5, color: '#ff8e88', fontWeight: 700 }}>本局受限</span>
-            )}
-          </div>
-          {c.operatorCount > 0 ? (
-            <button
-              type="button"
-              className="pe-action-btn"
-              onClick={() => jumpToBondOperators(c.name)}
-            >
-              查看 {c.operatorCount} 名干员 <ChevronRight size={12} />
-            </button>
-          ) : (
-            <span className="pe-skill-chip">自选 / 装备触发</span>
-          )}
-        </div>
-
-        <div className="pe-cov-sections">
-          {sections.map((sec, idx) => (
-            <div
-              key={idx}
-              className={`pe-cov-sec ${sec.kind === 'full' ? 'is-full' : sec.kind === 'milestone' ? 'is-milestone' : ''}`}
-            >
-              <span className="pe-cov-sec-tag">{sec.tag}</span>
-              <div className="pe-cov-sec-text">
-                <RichEffectText text={sec.text} />
-              </div>
-            </div>
-          ))}
-        </div>
-      </article>
-    );
-  };
+  const covenantModalOps = useMemo(
+    () => (covenantModal ? getOperatorsByCovenant(covenantModal.name) : []),
+    [covenantModal],
+  );
 
   const detailAbility = detailOperator
     ? operatorAbilities[detailOperator.name] ||
@@ -719,12 +1148,12 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
     : null;
 
   const detailBossEnc = detailBoss
-    ? encounterByEnemyId.get(detailBoss.enemyId) ||
-      encounterByEnemyId.get(detailBoss.enemyId.replace(/_2$/, ''))
+    ? ENCOUNTER_BY_ENEMY_ID.get(detailBoss.enemyId) ||
+      ENCOUNTER_BY_ENEMY_ID.get(detailBoss.enemyId.replace(/_2$/, ''))
     : null;
 
   const activeDrawerBond = bondDrawerTarget === 'weapons' ? weaponBond : stratBond;
-  const activeDrawerCounts = bondDrawerTarget === 'weapons' ? weaponCountByBond : stratCountByBond;
+  const activeDrawerCounts = bondDrawerTarget === 'weapons' ? WEAPON_COUNT_BY_BOND : STRAT_COUNT_BY_BOND;
   const handleSelectDrawerBond = (bondName: string) => {
     if (bondDrawerTarget === 'weapons') setWeaponBond(bondName);
     else if (bondDrawerTarget === 'strategies') setStratBond(bondName);
@@ -744,7 +1173,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
                 role="tab"
                 className="pe-tab"
                 aria-selected={activeTab === id}
-                onClick={() => onChangeTab(id)}
+                onClick={() => switchSubTab(id)}
               >
                 <Icon size={13} />
                 <span>{label}</span>
@@ -763,7 +1192,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
                 role="tab"
                 className="pe-tab is-tool"
                 aria-selected={activeTab === id}
-                onClick={() => onChangeTab(id)}
+                onClick={() => switchSubTab(id)}
               >
                 <Icon size={13} />
                 <span>{label}</span>
@@ -826,158 +1255,475 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
         </div>
       </div>
 
-      {/* 1. 干员查询（首页） */}
-      {activeTab === 'operators' && (
-        <div className="pe-workspace">
-          {sidebarOpen && (
-            <aside className="pe-sidebar" aria-label="盟约与条件筛选">
-              <div className="pe-side-head">
-                <span className="pe-side-title">盟约筛选</span>
-                <div className="pe-mode-switch" role="group" aria-label="多盟约匹配模式">
+      {/* 1. 干员查询（首页，首次访问挂载后保活） */}
+      {visitedTabs.has('operators') && (
+        <KeepAlivePanel active={activeTab === 'operators'}>
+          <div className="pe-workspace">
+            {sidebarOpen && (
+              <aside className="pe-sidebar" aria-label="盟约与条件筛选">
+                <div className="pe-side-head">
+                  <span className="pe-side-title">盟约筛选</span>
+                  <div className="pe-mode-switch" role="group" aria-label="多盟约匹配模式">
+                    <button
+                      type="button"
+                      className={`pe-mode-btn ${bondMatchMode === 'and' ? 'is-active' : ''}`}
+                      onClick={() => setBondMatchMode('and')}
+                      title="同时具备所选全部盟约（查交集）"
+                    >
+                      同时具备
+                    </button>
+                    <button
+                      type="button"
+                      className={`pe-mode-btn ${bondMatchMode === 'or' ? 'is-active' : ''}`}
+                      onClick={() => setBondMatchMode('or')}
+                      title="具备所选任意盟约（查并集）"
+                    >
+                      任一
+                    </button>
+                  </div>
+                </div>
+
+                {selectedBonds.length > 0 && (
                   <button
                     type="button"
-                    className={`pe-mode-btn ${bondMatchMode === 'and' ? 'is-active' : ''}`}
-                    onClick={() => setBondMatchMode('and')}
-                    title="同时具备所选全部盟约（查交集）"
+                    className="pe-side-clear"
+                    onClick={() => setSelectedBonds([])}
                   >
-                    同时具备
-                  </button>
-                  <button
-                    type="button"
-                    className={`pe-mode-btn ${bondMatchMode === 'or' ? 'is-active' : ''}`}
-                    onClick={() => setBondMatchMode('or')}
-                    title="具备所选任意盟约（查并集）"
-                  >
-                    任一
-                  </button>
-                </div>
-              </div>
-
-              {selectedBonds.length > 0 && (
-                <button
-                  type="button"
-                  className="pe-side-clear"
-                  onClick={() => setSelectedBonds([])}
-                >
-                  清空已选盟约 ({selectedBonds.length})
-                </button>
-              )}
-
-              <div>
-                <div className="pe-side-section-label">
-                  <span>核心盟约 · 3 人激活</span>
-                  <span>10</span>
-                </div>
-                <div className="pe-bond-grid">
-                  {coreCovenants.map((c) => {
-                    const selected = selectedBonds.includes(c.name);
-                    const banned = bannedSet.has(c.name);
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={`pe-bond-btn ${selected ? 'is-selected' : ''} ${banned ? 'is-banned' : ''}`}
-                        onClick={() => toggleBond(c.name)}
-                        title={banned ? `${c.name}（本局已 Ban）` : `${c.name}（${c.operatorCount} 名干员）`}
-                      >
-                        <span className="pe-bond-left">
-                          <CovenantEmblemSvg name={c.name} size={14} />
-                          <span className="pe-bond-name">{c.name}</span>
-                        </span>
-                        <span className="pe-bond-cnt">{c.operatorCount}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <div className="pe-side-section-label">
-                  <span>附加盟约</span>
-                  <span>16</span>
-                </div>
-                <div className="pe-bond-grid">
-                  {subCovenants.map((c) => {
-                    const selected = selectedBonds.includes(c.name);
-                    const banned = bannedSet.has(c.name);
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={`pe-bond-btn ${selected ? 'is-selected' : ''} ${banned ? 'is-banned' : ''}`}
-                        onClick={() => toggleBond(c.name)}
-                        title={banned ? `${c.name}（本局已 Ban）` : `${c.name}（${c.operatorCount} 名干员）`}
-                      >
-                        <span className="pe-bond-left">
-                          <CovenantEmblemSvg name={c.name} size={14} />
-                          <span className="pe-bond-name">{c.name}</span>
-                        </span>
-                        <span className="pe-bond-cnt">{c.operatorCount}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="pe-side-toggle-row">
-                {bannedCovenants.length > 0 && (
-                  <button
-                    type="button"
-                    className={`pe-check-pill is-danger ${excludeBanned ? 'is-active' : ''}`}
-                    onClick={() => setExcludeBanned((v) => !v)}
-                  >
-                    <span>排除本局被 Ban 盟约</span>
-                    <span className="pe-num">{bannedCovenants.length}</span>
+                    清空已选盟约 ({selectedBonds.length})
                   </button>
                 )}
-                <button
-                  type="button"
-                  className={`pe-check-pill ${onlyCompCore ? 'is-active' : ''}`}
-                  onClick={() => setOnlyCompCore((v) => !v)}
-                >
-                  <span>仅看当前阵容干员</span>
-                  <span className="pe-num">{compOperatorNames.size}</span>
-                </button>
-              </div>
-            </aside>
-          )}
 
+                <div>
+                  <div className="pe-side-section-label">
+                    <span>核心盟约 · 3 人激活</span>
+                    <span>10</span>
+                  </div>
+                  <div className="pe-bond-grid">
+                    {CORE_COVENANTS.map((c) => {
+                      const selected = selectedBonds.includes(c.name);
+                      const banned = bannedSet.has(c.name);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={`pe-bond-btn ${selected ? 'is-selected' : ''} ${banned ? 'is-banned' : ''}`}
+                          onClick={() => toggleBond(c.name)}
+                          title={banned ? `${c.name}（本局已 Ban）` : `${c.name}（${c.operatorCount} 名干员）`}
+                        >
+                          <span className="pe-bond-left">
+                            <CovenantEmblemSvg name={c.name} size={14} />
+                            <span className="pe-bond-name">{c.name}</span>
+                          </span>
+                          <span className="pe-bond-cnt">{c.operatorCount}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="pe-side-section-label">
+                    <span>附加盟约</span>
+                    <span>16</span>
+                  </div>
+                  <div className="pe-bond-grid">
+                    {SUB_COVENANTS.map((c) => {
+                      const selected = selectedBonds.includes(c.name);
+                      const banned = bannedSet.has(c.name);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={`pe-bond-btn ${selected ? 'is-selected' : ''} ${banned ? 'is-banned' : ''}`}
+                          onClick={() => toggleBond(c.name)}
+                          title={banned ? `${c.name}（本局已 Ban）` : `${c.name}（${c.operatorCount} 名干员）`}
+                        >
+                          <span className="pe-bond-left">
+                            <CovenantEmblemSvg name={c.name} size={14} />
+                            <span className="pe-bond-name">{c.name}</span>
+                          </span>
+                          <span className="pe-bond-cnt">{c.operatorCount}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="pe-side-toggle-row">
+                  {bannedCovenants.length > 0 && (
+                    <button
+                      type="button"
+                      className={`pe-check-pill is-danger ${excludeBanned ? 'is-active' : ''}`}
+                      onClick={() => setExcludeBanned((v) => !v)}
+                    >
+                      <span>排除本局被 Ban 盟约</span>
+                      <span className="pe-num">{bannedCovenants.length}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`pe-check-pill ${onlyCompCore ? 'is-active' : ''}`}
+                    onClick={() => setOnlyCompCore((v) => !v)}
+                  >
+                    <span>仅看当前阵容干员</span>
+                    <span className="pe-num">{compOperatorNames.size}</span>
+                  </button>
+                </div>
+              </aside>
+            )}
+
+            <main className="pe-main">
+              <div className="pe-toolbar">
+                <div className="pe-toolbar-left">
+                  <button
+                    type="button"
+                    className="pe-action-btn"
+                    onClick={() => setSidebarOpen((v) => !v)}
+                    title={sidebarOpen ? '收起左侧盟约筛选' : '展开左侧盟约筛选'}
+                  >
+                    {sidebarOpen ? <PanelLeftClose size={13} /> : <PanelLeftOpen size={13} />}
+                    <span>{sidebarOpen ? '收起筛选' : '展开筛选'}</span>
+                  </button>
+
+                  <span className="pe-stat-headline">
+                    <strong className="pe-stat-num">{filteredOperators.length}</strong>
+                    <span>名干员</span>
+                  </span>
+
+                  <div className="pe-pill-group" role="group" aria-label="按机制筛选">
+                    {['全部', '持续叠加', '单次叠加', '作战能力', '整备能力'].map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        className={`pe-pill-btn is-cyan ${triggerFilter === kind ? 'is-active' : ''}`}
+                        onClick={() => startTransition(() => setTriggerFilter(kind))}
+                      >
+                        {kind}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="pe-pill-group" role="group" aria-label="按阶数筛选">
+                    <button
+                      type="button"
+                      className={`pe-pill-btn ${tierFilter === 'all' ? 'is-active' : ''}`}
+                      onClick={() => startTransition(() => setTierFilter('all'))}
+                    >
+                      全阶
+                    </button>
+                    {[1, 2, 3, 4, 5, 6].map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        className={`pe-pill-btn ${tierFilter === t ? 'is-active' : ''}`}
+                        onClick={() => startTransition(() => setTierFilter(t))}
+                      >
+                        {ROMAN_TIER[t]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pe-toolbar-right">
+                  {viewMode === 'large' && (
+                    <div className="pe-pill-group" role="group" aria-label="全部切换普通或精锐">
+                      <button
+                        type="button"
+                        className={`pe-pill-btn ${!globalElite ? 'is-active' : ''}`}
+                        onClick={() => setAllElite(false)}
+                      >
+                        全普通
+                      </button>
+                      <button
+                        type="button"
+                        className={`pe-pill-btn ${globalElite ? 'is-active' : ''}`}
+                        onClick={() => setAllElite(true)}
+                      >
+                        全精锐
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="pe-pill-group" role="group" aria-label="视图模式">
+                    <button
+                      type="button"
+                      className={`pe-pill-btn is-cyan ${viewMode === 'large' ? 'is-active' : ''}`}
+                      onClick={() => startTransition(() => setViewMode('large'))}
+                      title="卡片视图"
+                    >
+                      大卡
+                    </button>
+                    <button
+                      type="button"
+                      className={`pe-pill-btn is-cyan ${viewMode === 'list' ? 'is-active' : ''}`}
+                      onClick={() => startTransition(() => setViewMode('list'))}
+                      title="普通/精锐对比列表"
+                    >
+                      <List size={12} style={{ display: 'inline', verticalAlign: '-2px' }} /> 列表
+                    </button>
+                  </div>
+
+                  <select
+                    className="pe-select"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as 'tier' | 'name' | 'comp')}
+                    aria-label="干员排序"
+                  >
+                    <option value="tier">按阶数分组</option>
+                    <option value="comp">当前阵容优先</option>
+                    <option value="name">按名称排序</option>
+                  </select>
+                </div>
+              </div>
+
+              {filteredOperators.length === 0 ? (
+                <div className="pe-empty">
+                  未找到符合条件的干员。可尝试切换「任一」匹配、放宽筛选条件或清空搜索关键词。
+                </div>
+              ) : viewMode === 'list' ? (
+                <div className="pe-table-wrap">
+                  <table className="pe-table is-ops">
+                    <colgroup>
+                      <col style={{ width: '19%' }} />
+                      <col style={{ width: '19%' }} />
+                      <col style={{ width: '31%' }} />
+                      <col style={{ width: '31%' }} />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>干员 / 阶费</th>
+                        <th>盟约 & 机制</th>
+                        <th>普通效果</th>
+                        <th>精锐效果（黄标为质变）</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredOperators.map((op) => (
+                        <tr key={op.id}>
+                          <td>
+                            <button
+                              type="button"
+                              className="pe-op-name"
+                              style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 12.5, whiteSpace: 'normal' }}
+                              onClick={() => setDetailOperator(op)}
+                            >
+                              <span
+                                className="pe-num"
+                                style={{
+                                  minWidth: 18,
+                                  textAlign: 'center',
+                                  padding: '1px 4px',
+                                  fontSize: 10,
+                                  fontWeight: 800,
+                                  color: '#0b0c0e',
+                                  background: TIER_COLORS[op.tier],
+                                  borderRadius: 2,
+                                }}
+                              >
+                                {ROMAN_TIER[op.tier]}
+                              </span>
+                              <OpMiniPortrait name={op.name} size={26} />
+                              <span>{op.name}</span>
+                              <span className="pe-cost-badge">◆{op.price}费</span>
+                            </button>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                              <div className="pe-op-bonds">
+                                {op.bonds.map((b) => (
+                                  <button
+                                    key={b}
+                                    type="button"
+                                    className={`pe-op-bond-chip ${bannedSet.has(b) ? 'is-banned' : ''}`}
+                                    onClick={() => toggleBond(b)}
+                                  >
+                                    <CovenantEmblemSvg name={b} size={12} />
+                                    <span>{b}</span>
+                                  </button>
+                                ))}
+                              </div>
+                              <span
+                                className={`pe-trigger-pill ${triggerToneClass(op.triggerKind)}`}
+                                style={{ width: 'fit-content', fontSize: 10.5 }}
+                              >
+                                {op.triggerLabel}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <RichEffectText text={op.normalDesc} />
+                          </td>
+                          <td style={{ background: 'rgba(255, 230, 0, 0.03)' }}>
+                            <RichEffectText text={op.eliteDesc} baselineText={op.normalDesc} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : groupedOperatorsByTier ? (
+                groupedOperatorsByTier.map((group) => (
+                  <section key={group.tier} className="pe-tier-section">
+                    <header
+                      className="pe-tier-head"
+                      style={{ '--tier-color': TIER_COLORS[group.tier] } as React.CSSProperties}
+                    >
+                      <span className="pe-tier-title">{ROMAN_TIER[group.tier]} 阶</span>
+                      <span className="pe-tier-sub">{group.items.length} 名</span>
+                    </header>
+                    <div className="pe-op-grid-large">
+                      {group.items.map((op) => (
+                        <OperatorLargeCard
+                          key={op.id}
+                          op={op}
+                          elite={isOpElite(op.id)}
+                          isComp={compOperatorNames.has(op.name)}
+                          bannedSet={bannedSet}
+                          onSetElite={setOpElite}
+                          onToggleBond={toggleBond}
+                          onOpenDetail={setDetailOperator}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ))
+              ) : (
+                <div className="pe-op-grid-large">
+                  {filteredOperators.map((op) => (
+                    <OperatorLargeCard
+                      key={op.id}
+                      op={op}
+                      elite={isOpElite(op.id)}
+                      isComp={compOperatorNames.has(op.name)}
+                      bannedSet={bannedSet}
+                      onSetElite={setOpElite}
+                      onToggleBond={toggleBond}
+                      onOpenDetail={setDetailOperator}
+                    />
+                  ))}
+                </div>
+              )}
+            </main>
+          </div>
+        </KeepAlivePanel>
+      )}
+
+      {/* 2. 盟约 26（核心/附加分区 + 点击「查看 N 名干员」直接弹窗展示干员头像列表） */}
+      {visitedTabs.has('covenants') && (
+        <KeepAlivePanel active={activeTab === 'covenants'}>
           <main className="pe-main">
             <div className="pe-toolbar">
               <div className="pe-toolbar-left">
-                <button
-                  type="button"
-                  className="pe-action-btn"
-                  onClick={() => setSidebarOpen((v) => !v)}
-                  title={sidebarOpen ? '收起左侧盟约筛选' : '展开左侧盟约筛选'}
-                >
-                  {sidebarOpen ? <PanelLeftClose size={13} /> : <PanelLeftOpen size={13} />}
-                  <span>{sidebarOpen ? '收起筛选' : '展开筛选'}</span>
-                </button>
-
                 <span className="pe-stat-headline">
-                  <strong className="pe-stat-num">{filteredOperators.length}</strong>
-                  <span>名干员</span>
+                  <strong className="pe-stat-num">{filteredCovenants.length}</strong>
+                  <span>项盟约（基础效果与满编质变分层展示）</span>
+                </span>
+                <div className="pe-pill-group">
+                  {(['all', 'core', 'sub'] as const).map((sc) => (
+                    <button
+                      key={sc}
+                      type="button"
+                      className={`pe-pill-btn ${covScope === sc ? 'is-active' : ''}`}
+                      onClick={() => setCovScope(sc)}
+                    >
+                      {sc === 'all' ? '全部 (26)' : sc === 'core' ? '核心盟约 (10)' : '附加盟约 (16)'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {covScope === 'all' ? (
+              <>
+                {filteredCoreCovenants.length > 0 && (
+                  <section className="pe-tier-section">
+                    <header className="pe-tier-head" style={{ '--tier-color': '#ffe600' } as React.CSSProperties}>
+                      <span className="pe-tier-title">核心盟约 · 3 人激活</span>
+                      <span className="pe-tier-sub">{filteredCoreCovenants.length} 项</span>
+                    </header>
+                    <div className="pe-cov-grid">
+                      {filteredCoreCovenants.map((c) => (
+                        <CovenantCard
+                          key={c.id}
+                          c={c}
+                          banned={bannedSet.has(c.name)}
+                          onOpenCovenantOps={openCovenantOpsModal}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {filteredSubCovenants.length > 0 && (
+                  <section className="pe-tier-section">
+                    <header className="pe-tier-head" style={{ '--tier-color': '#00e5ff' } as React.CSSProperties}>
+                      <span className="pe-tier-title">附加盟约</span>
+                      <span className="pe-tier-sub">{filteredSubCovenants.length} 项</span>
+                    </header>
+                    <div className="pe-cov-grid">
+                      {filteredSubCovenants.map((c) => (
+                        <CovenantCard
+                          key={c.id}
+                          c={c}
+                          banned={bannedSet.has(c.name)}
+                          onOpenCovenantOps={openCovenantOpsModal}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
+            ) : (
+              <div className="pe-cov-grid">
+                {filteredCovenants.map((c) => (
+                  <CovenantCard
+                    key={c.id}
+                    c={c}
+                    banned={bannedSet.has(c.name)}
+                    onOpenCovenantOps={openCovenantOpsModal}
+                  />
+                ))}
+              </div>
+            )}
+          </main>
+        </KeepAlivePanel>
+      )}
+
+      {/* 3. 武器 70（图文侧边抽屉选盟约，告别下拉框） */}
+      {visitedTabs.has('weapons') && (
+        <KeepAlivePanel active={activeTab === 'weapons'}>
+          <main className="pe-main">
+            <div className="pe-toolbar">
+              <div className="pe-toolbar-left">
+                <span className="pe-stat-headline">
+                  <strong className="pe-stat-num">{filteredWeapons.length}</strong>
+                  <span>件武器与装备</span>
                 </span>
 
-                <div className="pe-pill-group" role="group" aria-label="按机制筛选">
-                  {['全部', '持续叠加', '单次叠加', '作战能力', '整备能力'].map((kind) => (
+                <div className="pe-pill-group">
+                  {(
+                    [
+                      ['all', `全部 (${PACT_WEAPONS.length})`],
+                      ['transfer', '带盟约转职 (24)'],
+                      ['recipe', `含转职攻略 (${TRANSFER_ITEM_RECIPES.length})`],
+                      ['upgradable', '可进阶精锐 (46)'],
+                    ] as const
+                  ).map(([id, label]) => (
                     <button
-                      key={kind}
+                      key={id}
                       type="button"
-                      className={`pe-pill-btn is-cyan ${triggerFilter === kind ? 'is-active' : ''}`}
-                      onClick={() => setTriggerFilter(kind)}
+                      className={`pe-pill-btn ${weaponScope === id ? 'is-active' : ''}`}
+                      onClick={() => setWeaponScope(id)}
                     >
-                      {kind}
+                      {label}
                     </button>
                   ))}
                 </div>
 
-                <div className="pe-pill-group" role="group" aria-label="按阶数筛选">
+                <div className="pe-pill-group">
                   <button
                     type="button"
-                    className={`pe-pill-btn ${tierFilter === 'all' ? 'is-active' : ''}`}
-                    onClick={() => setTierFilter('all')}
+                    className={`pe-pill-btn is-cyan ${weaponTier === 'all' ? 'is-active' : ''}`}
+                    onClick={() => setWeaponTier('all')}
                   >
                     全阶
                   </button>
@@ -985,8 +1731,8 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
                     <button
                       key={t}
                       type="button"
-                      className={`pe-pill-btn ${tierFilter === t ? 'is-active' : ''}`}
-                      onClick={() => setTierFilter(t)}
+                      className={`pe-pill-btn is-cyan ${weaponTier === t ? 'is-active' : ''}`}
+                      onClick={() => setWeaponTier(t)}
                     >
                       {ROMAN_TIER[t]}
                     </button>
@@ -995,817 +1741,356 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
               </div>
 
               <div className="pe-toolbar-right">
-                {viewMode === 'large' && (
-                  <div className="pe-pill-group" role="group" aria-label="全部切换普通或精锐">
-                    <button
-                      type="button"
-                      className={`pe-pill-btn ${!globalElite ? 'is-active' : ''}`}
-                      onClick={() => setAllElite(false)}
-                    >
-                      全普通
-                    </button>
-                    <button
-                      type="button"
-                      className={`pe-pill-btn ${globalElite ? 'is-active' : ''}`}
-                      onClick={() => setAllElite(true)}
-                    >
-                      全精锐
-                    </button>
-                  </div>
+                <button
+                  type="button"
+                  className={`pe-action-btn ${weaponBond !== '全部' ? 'is-active' : ''}`}
+                  onClick={() => setBondDrawerTarget('weapons')}
+                >
+                  {weaponBond !== '全部' ? (
+                    <>
+                      <CovenantEmblemSvg name={weaponBond} size={14} />
+                      <span>转职：{weaponBond}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Filter size={13} />
+                      <span>按盟约筛选</span>
+                    </>
+                  )}
+                </button>
+                {weaponBond !== '全部' && (
+                  <button
+                    type="button"
+                    className="pe-action-btn"
+                    onClick={() => setWeaponBond('全部')}
+                    aria-label="清除武器盟约筛选"
+                  >
+                    <X size={12} /> 清除
+                  </button>
                 )}
 
-                <div className="pe-pill-group" role="group" aria-label="视图模式">
+                {bannedCovenants.length > 0 && (
                   <button
                     type="button"
-                    className={`pe-pill-btn is-cyan ${viewMode === 'large' ? 'is-active' : ''}`}
-                    onClick={() => setViewMode('large')}
-                    title="卡片视图"
+                    className="pe-action-btn"
+                    style={excludeBanned ? { borderColor: '#ff3b30', color: '#ff9b95' } : undefined}
+                    onClick={() => setExcludeBanned((v) => !v)}
                   >
-                    大卡
+                    {excludeBanned ? '已排除本局被Ban转职' : '排除被Ban转职'}
                   </button>
-                  <button
-                    type="button"
-                    className={`pe-pill-btn is-cyan ${viewMode === 'list' ? 'is-active' : ''}`}
-                    onClick={() => setViewMode('list')}
-                    title="普通/精锐对比列表"
-                  >
-                    <List size={12} style={{ display: 'inline', verticalAlign: '-2px' }} /> 列表
-                  </button>
-                </div>
-
-                <select
-                  className="pe-select"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as 'tier' | 'name' | 'comp')}
-                  aria-label="干员排序"
-                >
-                  <option value="tier">按阶数分组</option>
-                  <option value="comp">当前阵容优先</option>
-                  <option value="name">按名称排序</option>
-                </select>
+                )}
               </div>
             </div>
 
-            {filteredOperators.length === 0 ? (
-              <div className="pe-empty">
-                未找到符合条件的干员。可尝试切换「任一」匹配、放宽筛选条件或清空搜索关键词。
-              </div>
-            ) : viewMode === 'list' ? (
-              <div className="pe-table-wrap">
-                <table className="pe-table is-ops">
-                  <colgroup>
-                    <col style={{ width: '19%' }} />
-                    <col style={{ width: '19%' }} />
-                    <col style={{ width: '31%' }} />
-                    <col style={{ width: '31%' }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th>干员 / 阶费</th>
-                      <th>盟约 & 机制</th>
-                      <th>普通效果</th>
-                      <th>精锐效果（黄标为质变）</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredOperators.map((op) => (
-                      <tr key={op.id}>
-                        <td>
-                          <button
-                            type="button"
-                            className="pe-op-name"
-                            style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 12.5, whiteSpace: 'normal' }}
-                            onClick={() => setDetailOperator(op)}
-                          >
-                            <span
-                              className="pe-num"
-                              style={{
-                                minWidth: 18,
-                                textAlign: 'center',
-                                padding: '1px 4px',
-                                fontSize: 10,
-                                fontWeight: 800,
-                                color: '#0b0c0e',
-                                background: TIER_COLORS[op.tier],
-                                borderRadius: 2,
-                              }}
-                            >
-                              {ROMAN_TIER[op.tier]}
-                            </span>
-                            <OpMiniPortrait name={op.name} size={26} />
-                            <span>{op.name}</span>
-                            <span className="pe-cost-badge">◆{op.price}费</span>
-                          </button>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                            <div className="pe-op-bonds">
-                              {op.bonds.map((b) => (
-                                <button
-                                  key={b}
-                                  type="button"
-                                  className={`pe-op-bond-chip ${bannedSet.has(b) ? 'is-banned' : ''}`}
-                                  onClick={() => toggleBond(b)}
-                                >
-                                  <CovenantEmblemSvg name={b} size={12} />
-                                  <span>{b}</span>
-                                </button>
-                              ))}
-                            </div>
-                            <span
-                              className={`pe-trigger-pill ${triggerToneClass(op.triggerKind)}`}
-                              style={{ width: 'fit-content', fontSize: 10.5 }}
-                            >
-                              {op.triggerLabel}
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          <RichEffectText text={op.normalDesc} />
-                        </td>
-                        <td style={{ background: 'rgba(255, 230, 0, 0.03)' }}>
-                          <RichEffectText text={op.eliteDesc} baselineText={op.normalDesc} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : groupedOperatorsByTier ? (
-              groupedOperatorsByTier.map((group) => (
+            {filteredWeapons.length === 0 ? (
+              <div className="pe-empty">未找到符合条件的武器或装备。</div>
+            ) : (
+              groupedWeaponsByTier.map((group) => (
                 <section key={group.tier} className="pe-tier-section">
                   <header
                     className="pe-tier-head"
                     style={{ '--tier-color': TIER_COLORS[group.tier] } as React.CSSProperties}
                   >
-                    <span className="pe-tier-title">{ROMAN_TIER[group.tier]} 阶</span>
-                    <span className="pe-tier-sub">{group.items.length} 名</span>
+                    <span className="pe-tier-title">{ROMAN_TIER[group.tier]} 阶装备</span>
+                    <span className="pe-tier-sub">{group.items.length} 件</span>
                   </header>
-                  <div className="pe-op-grid-large">
-                    {group.items.map((op) => renderOperatorLargeCard(op))}
+                  <div className="pe-weapon-grid">
+                    {group.items.map((w) => (
+                      <WeaponCard
+                        key={w.id}
+                        w={w}
+                        recipe={RECIPE_BY_WEAPON_NAME.get(w.name)}
+                        showElite={Boolean(weaponEliteMap[w.id])}
+                        activeWeaponBond={weaponBond}
+                        onSelectWeaponBond={setWeaponBond}
+                        onSetWeaponElite={setWeaponElite}
+                      />
+                    ))}
                   </div>
                 </section>
               ))
-            ) : (
-              <div className="pe-op-grid-large">
-                {filteredOperators.map((op) => renderOperatorLargeCard(op))}
-              </div>
             )}
           </main>
-        </div>
-      )}
-
-      {/* 2. 盟约 26（核心/附加分区 + 结构化公式高亮） */}
-      {activeTab === 'covenants' && (
-        <main className="pe-main">
-          <div className="pe-toolbar">
-            <div className="pe-toolbar-left">
-              <span className="pe-stat-headline">
-                <strong className="pe-stat-num">{filteredCovenants.length}</strong>
-                <span>项盟约（基础效果与满编质变分层展示）</span>
-              </span>
-              <div className="pe-pill-group">
-                {(['all', 'core', 'sub'] as const).map((sc) => (
-                  <button
-                    key={sc}
-                    type="button"
-                    className={`pe-pill-btn ${covScope === sc ? 'is-active' : ''}`}
-                    onClick={() => setCovScope(sc)}
-                  >
-                    {sc === 'all' ? '全部 (26)' : sc === 'core' ? '核心盟约 (10)' : '附加盟约 (16)'}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {covScope === 'all' ? (
-            <>
-              {filteredCovenants.some((c) => c.kind === 'core') && (
-                <section className="pe-tier-section">
-                  <header className="pe-tier-head" style={{ '--tier-color': '#ffe600' } as React.CSSProperties}>
-                    <span className="pe-tier-title">核心盟约 · 3 人激活</span>
-                    <span className="pe-tier-sub">
-                      {filteredCovenants.filter((c) => c.kind === 'core').length} 项
-                    </span>
-                  </header>
-                  <div className="pe-cov-grid">
-                    {filteredCovenants.filter((c) => c.kind === 'core').map(renderCovenantCard)}
-                  </div>
-                </section>
-              )}
-              {filteredCovenants.some((c) => c.kind === 'sub') && (
-                <section className="pe-tier-section">
-                  <header className="pe-tier-head" style={{ '--tier-color': '#00e5ff' } as React.CSSProperties}>
-                    <span className="pe-tier-title">附加盟约</span>
-                    <span className="pe-tier-sub">
-                      {filteredCovenants.filter((c) => c.kind === 'sub').length} 项
-                    </span>
-                  </header>
-                  <div className="pe-cov-grid">
-                    {filteredCovenants.filter((c) => c.kind === 'sub').map(renderCovenantCard)}
-                  </div>
-                </section>
-              )}
-            </>
-          ) : (
-            <div className="pe-cov-grid">{filteredCovenants.map(renderCovenantCard)}</div>
-          )}
-        </main>
-      )}
-
-      {/* 3. 武器 70（图文侧边抽屉选盟约，告别下拉框） */}
-      {activeTab === 'weapons' && (
-        <main className="pe-main">
-          <div className="pe-toolbar">
-            <div className="pe-toolbar-left">
-              <span className="pe-stat-headline">
-                <strong className="pe-stat-num">{filteredWeapons.length}</strong>
-                <span>件武器与装备</span>
-              </span>
-
-              <div className="pe-pill-group">
-                {(
-                  [
-                    ['all', `全部 (${PACT_WEAPONS.length})`],
-                    ['transfer', '带盟约转职 (24)'],
-                    ['recipe', `含转职攻略 (${TRANSFER_ITEM_RECIPES.length})`],
-                    ['upgradable', '可进阶精锐 (46)'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`pe-pill-btn ${weaponScope === id ? 'is-active' : ''}`}
-                    onClick={() => setWeaponScope(id)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="pe-pill-group">
-                <button
-                  type="button"
-                  className={`pe-pill-btn is-cyan ${weaponTier === 'all' ? 'is-active' : ''}`}
-                  onClick={() => setWeaponTier('all')}
-                >
-                  全阶
-                </button>
-                {[1, 2, 3, 4, 5, 6].map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    className={`pe-pill-btn is-cyan ${weaponTier === t ? 'is-active' : ''}`}
-                    onClick={() => setWeaponTier(t)}
-                  >
-                    {ROMAN_TIER[t]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="pe-toolbar-right">
-              <button
-                type="button"
-                className={`pe-action-btn ${weaponBond !== '全部' ? 'is-active' : ''}`}
-                onClick={() => setBondDrawerTarget('weapons')}
-              >
-                {weaponBond !== '全部' ? (
-                  <>
-                    <CovenantEmblemSvg name={weaponBond} size={14} />
-                    <span>转职：{weaponBond}</span>
-                  </>
-                ) : (
-                  <>
-                    <Filter size={13} />
-                    <span>按盟约筛选</span>
-                  </>
-                )}
-              </button>
-              {weaponBond !== '全部' && (
-                <button
-                  type="button"
-                  className="pe-action-btn"
-                  onClick={() => setWeaponBond('全部')}
-                  aria-label="清除武器盟约筛选"
-                >
-                  <X size={12} /> 清除
-                </button>
-              )}
-
-              {bannedCovenants.length > 0 && (
-                <button
-                  type="button"
-                  className="pe-action-btn"
-                  style={excludeBanned ? { borderColor: '#ff3b30', color: '#ff9b95' } : undefined}
-                  onClick={() => setExcludeBanned((v) => !v)}
-                >
-                  {excludeBanned ? '已排除本局被Ban转职' : '排除被Ban转职'}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {filteredWeapons.length === 0 ? (
-            <div className="pe-empty">未找到符合条件的武器或装备。</div>
-          ) : (
-            groupedWeaponsByTier.map((group) => (
-              <section key={group.tier} className="pe-tier-section">
-                <header
-                  className="pe-tier-head"
-                  style={{ '--tier-color': TIER_COLORS[group.tier] } as React.CSSProperties}
-                >
-                  <span className="pe-tier-title">{ROMAN_TIER[group.tier]} 阶装备</span>
-                  <span className="pe-tier-sub">{group.items.length} 件</span>
-                </header>
-                <div className="pe-weapon-grid">
-                  {group.items.map((w) => {
-                    const recipe = recipeByWeaponName.get(w.name);
-                    const showElite = Boolean(weaponEliteMap[w.id]);
-                    return (
-                      <article
-                        key={w.id}
-                        className={`pe-weapon-card ${w.giveBond ? 'is-transfer' : ''}`}
-                      >
-                        <div className="pe-weapon-top">
-                          <EquipIcon trapId={w.trapId} name={w.name} size={44} />
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                              <strong style={{ fontSize: 14, color: '#f8fafc' }}>{w.name}</strong>
-                              <span className="pe-cost-badge">◆ {w.price}费</span>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                {w.giveBond && (
-                                  <button
-                                    type="button"
-                                    className="pe-op-bond-chip"
-                                    onClick={() => setWeaponBond(weaponBond === w.giveBond ? '全部' : w.giveBond)}
-                                    title={`点击筛选【${w.giveBond}】转职武器`}
-                                  >
-                                    <CovenantEmblemSvg name={w.giveBond} size={12} />
-                                    <span>转职 · {w.giveBond}</span>
-                                  </button>
-                                )}
-                                {w.hideInShop && <span className="pe-skill-chip">特殊获取</span>}
-                              </div>
-                              {w.eliteDesc && (
-                                <div className="pe-grade-toggle">
-                                  <button
-                                    type="button"
-                                    className={`pe-grade-btn ${!showElite ? 'is-active' : ''}`}
-                                    onClick={() => setWeaponEliteMap((p) => ({ ...p, [w.id]: false }))}
-                                  >
-                                    普通
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={`pe-grade-btn is-elite ${showElite ? 'is-active' : ''}`}
-                                    onClick={() => setWeaponEliteMap((p) => ({ ...p, [w.id]: true }))}
-                                  >
-                                    进阶
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <p className="pe-op-desc">
-                          <RichEffectText
-                            text={showElite && w.eliteDesc ? w.eliteDesc : w.normalDesc}
-                            baselineText={showElite && w.eliteDesc ? w.normalDesc : undefined}
-                          />
-                        </p>
-
-                        {recipe && (
-                          <div className="pe-weapon-recipe">
-                            {recipe.freeSourceOperators.length > 0 && (
-                              <div>
-                                <span style={{ color: '#94a3b8' }}>免费产出：</span>
-                                <strong style={{ color: '#7cf3ff' }}>{recipe.freeSourceOperators.join('、')}</strong>
-                              </div>
-                            )}
-                            {recipe.bestRecipients.length > 0 && (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                <span style={{ color: '#94a3b8' }}>推荐佩戴：</span>
-                                {recipe.bestRecipients.map((rName) => (
-                                  <span
-                                    key={rName}
-                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#ffe600', fontWeight: 700 }}
-                                  >
-                                    <OpMiniPortrait name={rName} size={18} />
-                                    {rName}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                            <div style={{ color: '#cbd5e1', lineHeight: 1.48 }}>{recipe.tacticalNote}</div>
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-            ))
-          )}
-        </main>
+        </KeepAlivePanel>
       )}
 
       {/* 4. 策略 61（3列大卡 + 操作类型徽章 + 富文本高亮 + 图文盟约抽屉） */}
-      {activeTab === 'strategies' && (
-        <main className="pe-main">
-          <div className="pe-toolbar">
-            <div className="pe-toolbar-left">
-              <span className="pe-stat-headline">
-                <strong className="pe-stat-num">{filteredStrategies.length}</strong>
-                <span>个策略家与开局策略</span>
-              </span>
-              <div className="pe-pill-group">
-                {(
-                  [
-                    ['all', `全部 (${PACT_STRATEGIES.length})`],
-                    ['passive', '被动效果'],
-                    ['active', '主动技能'],
-                    ['bond', '盟约关联'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`pe-pill-btn ${stratScope === id ? 'is-active' : ''}`}
-                    onClick={() => setStratScope(id)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="pe-toolbar-right">
-              <button
-                type="button"
-                className={`pe-action-btn ${stratBond !== '全部' ? 'is-active' : ''}`}
-                onClick={() => setBondDrawerTarget('strategies')}
-              >
-                {stratBond !== '全部' ? (
-                  <>
-                    <CovenantEmblemSvg name={stratBond} size={14} />
-                    <span>关联盟约：{stratBond}</span>
-                  </>
-                ) : (
-                  <>
-                    <Filter size={13} />
-                    <span>按盟约筛选</span>
-                  </>
-                )}
-              </button>
-              {stratBond !== '全部' && (
-                <button
-                  type="button"
-                  className="pe-action-btn"
-                  onClick={() => setStratBond('全部')}
-                  aria-label="清除策略盟约筛选"
-                >
-                  <X size={12} /> 清除
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="pe-strat-grid">
-            {filteredStrategies.map((s) => (
-              <article key={s.id} className="pe-strat-card">
-                {s.image ? (
-                  <img
-                    src={s.image.startsWith('/') ? `.${s.image}` : s.image}
-                    alt={`${s.name}·${s.title}`}
-                    className="pe-strat-img"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="pe-strat-img" />
-                )}
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: 14.5, color: '#ffe600' }}>{s.title}</strong>
-                      <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 600 }}>{s.name}</span>
-                    </div>
-                    <span
-                      className="pe-num"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 3,
-                        fontSize: 12,
-                        color: '#4ade80',
-                        fontWeight: 800,
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Heart size={11} />
-                      {s.hp}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                    <span className={`pe-strat-kind ${s.parsed.actionKind === 'passive' ? 'is-passive' : 'is-active'}`}>
-                      {s.parsed.actionBadge}
-                    </span>
-                    {s.parsed.unlockNote && (
-                      <span className="pe-skill-chip">{s.parsed.unlockNote}</span>
-                    )}
-                    {s.relateBonds.map((b) => (
-                      <button
-                        key={b}
-                        type="button"
-                        className="pe-op-bond-chip"
-                        onClick={() => jumpToBondOperators(b)}
-                      >
-                        <CovenantEmblemSvg name={b} size={12} />
-                        <span>{b}</span>
-                      </button>
-                    ))}
-                  </div>
-
-                  <p className="pe-op-desc">
-                    <RichEffectText text={s.parsed.body} />
-                  </p>
-
-                  {s.parsed.subNotes.map((note, idx) => (
-                    <div key={idx} className="pe-strat-subnote">
-                      <RichEffectText text={note} />
-                    </div>
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
-        </main>
-      )}
-
-      {/* 5. Boss 17（新增常规/隐秘筛选 + 点击侧边抽屉看全难度与随行详情） */}
-      {activeTab === 'bosses' && (
-        <main className="pe-main">
-          <div className="pe-toolbar">
-            <div className="pe-toolbar-left">
-              <div className="pe-pill-group">
-                <button
-                  type="button"
-                  className={`pe-pill-btn ${bossView === 'archive' ? 'is-active' : ''}`}
-                  onClick={() => setBossView('archive')}
-                >
-                  首领数值档案 ({PACT_BOSSES.length})
-                </button>
-                <button
-                  type="button"
-                  className={`pe-pill-btn is-cyan ${bossView === 'routes' ? 'is-active' : ''}`}
-                  onClick={() => setBossView('routes')}
-                >
-                  Boss 巡逻路线与随从详解
-                </button>
-              </div>
-
-              {bossView === 'archive' && (
-                <div className="pe-pill-group" role="group" aria-label="常规或隐秘首领筛选">
-                  <button
-                    type="button"
-                    className={`pe-pill-btn ${bossVisibility === 'all' ? 'is-active' : ''}`}
-                    onClick={() => setBossVisibility('all')}
-                  >
-                    全部 ({PACT_BOSSES.length})
-                  </button>
-                  <button
-                    type="button"
-                    className={`pe-pill-btn is-cyan ${bossVisibility === 'normal' ? 'is-active' : ''}`}
-                    onClick={() => setBossVisibility('normal')}
-                  >
-                    常规首领 ({normalBossCount})
-                  </button>
-                  <button
-                    type="button"
-                    className={`pe-pill-btn is-purple ${bossVisibility === 'hidden' ? 'is-active' : ''}`}
-                    onClick={() => setBossVisibility('hidden')}
-                  >
-                    隐秘首领 ({hiddenBossCount})
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {bossView === 'archive' && (
-              <div className="pe-toolbar-right">
-                <div className="pe-pill-group" role="group" aria-label="首领难度血量切换">
-                  {BOSS_DIFF_LABELS.map(([id, label]) => (
+      {visitedTabs.has('strategies') && (
+        <KeepAlivePanel active={activeTab === 'strategies'}>
+          <main className="pe-main">
+            <div className="pe-toolbar">
+              <div className="pe-toolbar-left">
+                <span className="pe-stat-headline">
+                  <strong className="pe-stat-num">{filteredStrategies.length}</strong>
+                  <span>个策略家与开局策略</span>
+                </span>
+                <div className="pe-pill-group">
+                  {(
+                    [
+                      ['all', `全部 (${PACT_STRATEGIES.length})`],
+                      ['passive', '被动效果'],
+                      ['active', '主动技能'],
+                      ['bond', '盟约关联'],
+                    ] as const
+                  ).map(([id, label]) => (
                     <button
                       key={id}
                       type="button"
-                      className={`pe-pill-btn is-cyan ${bossDiff === id ? 'is-active' : ''}`}
-                      onClick={() => setBossDiff(id)}
+                      className={`pe-pill-btn ${stratScope === id ? 'is-active' : ''}`}
+                      onClick={() => setStratScope(id)}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
               </div>
-            )}
-          </div>
 
-          {bossView === 'routes' ? (
-            <BossRoutes onOpenImage={onOpenImage} />
-          ) : (
-            <div className="pe-boss-grid">
-              {filteredBosses.map((b) => {
-                const enc =
-                  encounterByEnemyId.get(b.enemyId) ||
-                  encounterByEnemyId.get(b.enemyId.replace(/_2$/, ''));
-                const wave = b.isHidden ? (enc?.rounds[15] || enc?.rounds[14]) : enc?.rounds[14];
-                const modeHp = b.hpByMode[bossDiff] || wave?.stats[0] || b.baseStats?.hp || 0;
-                const atk = wave ? Math.round(wave.stats[1]) : b.baseStats?.atk ?? null;
-                const def = wave ? Math.round(wave.stats[2]) : b.baseStats?.def ?? null;
-                const res = wave ? Math.round(wave.stats[3]) : b.baseStats?.res ?? null;
-
-                return (
-                  <article
-                    key={b.bossId}
-                    className={`pe-boss-card ${b.isHidden ? 'is-hidden' : ''}`}
-                    onClick={() => setDetailBoss(b)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setDetailBoss(b);
-                      }
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                      <EnemyPortraitBadge id={b.enemyId} size={50} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <strong style={{ fontSize: 15, color: '#f8fafc' }}>{b.name}</strong>
-                          <span className={b.isHidden ? 'pe-boss-tag-hidden' : 'pe-boss-tag-normal'}>
-                            {b.isHidden ? '隐秘首领 · R15' : '常规首领 · R14'}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: 11.5, color: '#8b95a5', marginTop: 3 }}>
-                          {wave && wave.attendants.length > 0
-                            ? `随行：${wave.attendants.map(([aName]) => aName).slice(0, 3).join(' / ')}`
-                            : '点击查看全难度血量与首领档案'}
-                        </div>
-                      </div>
-                      <ChevronRight size={15} style={{ color: '#64748b', flexShrink: 0 }} />
-                    </div>
-
-                    <div className="pe-boss-stats">
-                      <div className="pe-boss-stat">
-                        <div className="pe-boss-stat-label">当前难度血量</div>
-                        <div className="pe-boss-stat-val" style={{ color: '#ff6b63' }}>
-                          {formatWan(modeHp)}
-                        </div>
-                      </div>
-                      <div className="pe-boss-stat">
-                        <div className="pe-boss-stat-label">攻击</div>
-                        <div className="pe-boss-stat-val">{atk ?? '—'}</div>
-                      </div>
-                      <div className="pe-boss-stat">
-                        <div className="pe-boss-stat-label">防御</div>
-                        <div className="pe-boss-stat-val" style={{ color: '#fbbf24' }}>
-                          {def ?? '—'}
-                        </div>
-                      </div>
-                      <div className="pe-boss-stat">
-                        <div className="pe-boss-stat-label">法抗</div>
-                        <div className="pe-boss-stat-val" style={{ color: '#7cf3ff' }}>
-                          {res ?? '—'}
-                        </div>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </main>
-      )}
-
-      {/* 6. 敌人 456 */}
-      {activeTab === 'enemies' && (
-        <main className="pe-main">
-          <div className="pe-toolbar">
-            <div className="pe-toolbar-left">
-              <span className="pe-stat-headline">
-                <strong className="pe-stat-num">{filteredEnemies.length}</strong>
-                <span>种敌方单位（官方 V3_1 全量面板）</span>
-              </span>
-
-              <div className="pe-pill-group">
+              <div className="pe-toolbar-right">
                 <button
                   type="button"
-                  className={`pe-pill-btn ${enemyScope === 'all' ? 'is-active' : ''}`}
-                  onClick={() => { setEnemyScope('all'); setEnemyLimit(60); }}
+                  className={`pe-action-btn ${stratBond !== '全部' ? 'is-active' : ''}`}
+                  onClick={() => setBondDrawerTarget('strategies')}
                 >
-                  全部 ({PACT_ENEMIES.length})
+                  {stratBond !== '全部' ? (
+                    <>
+                      <CovenantEmblemSvg name={stratBond} size={14} />
+                      <span>关联盟约：{stratBond}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Filter size={13} />
+                      <span>按盟约筛选</span>
+                    </>
+                  )}
                 </button>
-                <button
-                  type="button"
-                  className={`pe-pill-btn ${enemyScope === 'boss' ? 'is-active' : ''}`}
-                  onClick={() => { setEnemyScope('boss'); setEnemyLimit(60); }}
-                >
-                  首领
-                </button>
-                {enemySpecialTypes.slice(0, 6).map(([sp, cnt]) => (
+                {stratBond !== '全部' && (
                   <button
-                    key={sp}
                     type="button"
-                    className={`pe-pill-btn is-cyan ${enemyScope === sp ? 'is-active' : ''}`}
-                    onClick={() => { setEnemyScope(sp); setEnemyLimit(60); }}
+                    className="pe-action-btn"
+                    onClick={() => setStratBond('全部')}
+                    aria-label="清除策略盟约筛选"
                   >
-                    {sp} ({cnt})
+                    <X size={12} /> 清除
                   </button>
-                ))}
+                )}
               </div>
             </div>
 
-            <div className="pe-toolbar-right">
-              <select
-                className="pe-select"
-                value={enemySort}
-                onChange={(e) => setEnemySort(e.target.value as 'hp' | 'atk' | 'def' | 'res')}
-                aria-label="敌怪排序"
-              >
-                <option value="hp">按基础生命降序</option>
-                <option value="atk">按基础攻击降序</option>
-                <option value="def">按基础防御降序</option>
-                <option value="res">按基础法抗降序</option>
-              </select>
+            <div className="pe-strat-grid">
+              {filteredStrategies.map((s) => (
+                <StrategyCard
+                  key={s.id}
+                  s={s}
+                  onOpenCovenantByName={openCovenantOpsByName}
+                />
+              ))}
             </div>
-          </div>
+          </main>
+        </KeepAlivePanel>
+      )}
 
-          <div className="pe-table-wrap">
-            <table className="pe-table">
-              <thead>
-                <tr>
-                  <th>敌方单位</th>
-                  <th>机制标签</th>
-                  <th>基础生命</th>
-                  <th>攻击</th>
-                  <th>防御</th>
-                  <th>法抗</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredEnemies.slice(0, enemyLimit).map((e) => (
-                  <tr key={e.id}>
-                    <td>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                        <EnemyPortraitBadge id={e.id} size={32} />
-                        <div>
-                          <div style={{ fontWeight: 700, color: e.isBoss ? '#ff8e88' : '#f8fafc' }}>{e.name}</div>
-                          <div style={{ fontSize: 10, color: '#64748b' }}>{e.id}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      {e.isBoss && (
-                        <span className="pe-boss-tag-normal" style={{ marginRight: 4 }}>
-                          首领
-                        </span>
-                      )}
-                      {e.specialType && <span className="pe-skill-chip">{e.specialType}</span>}
-                    </td>
-                    <td className="pe-num" style={{ fontWeight: 800, color: '#f8fafc' }}>
-                      {formatWan(e.hp)}
-                    </td>
-                    <td className="pe-num">{e.atk.toLocaleString('zh-CN')}</td>
-                    <td className="pe-num" style={{ color: '#fbbf24', fontWeight: 700 }}>{e.def.toLocaleString('zh-CN')}</td>
-                    <td className="pe-num" style={{ color: '#7cf3ff', fontWeight: 700 }}>{e.res}</td>
-                  </tr>
+      {/* 5. Boss 17（新增常规/隐秘筛选 + 点击侧边抽屉看全难度与随行详情） */}
+      {visitedTabs.has('bosses') && (
+        <KeepAlivePanel active={activeTab === 'bosses'}>
+          <main className="pe-main">
+            <div className="pe-toolbar">
+              <div className="pe-toolbar-left">
+                <div className="pe-pill-group">
+                  <button
+                    type="button"
+                    className={`pe-pill-btn ${bossView === 'archive' ? 'is-active' : ''}`}
+                    onClick={() => setBossView('archive')}
+                  >
+                    首领数值档案 ({PACT_BOSSES.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`pe-pill-btn is-cyan ${bossView === 'routes' ? 'is-active' : ''}`}
+                    onClick={() => setBossView('routes')}
+                  >
+                    Boss 巡逻路线与随从详解
+                  </button>
+                </div>
+
+                {bossView === 'archive' && (
+                  <div className="pe-pill-group" role="group" aria-label="常规或隐秘首领筛选">
+                    <button
+                      type="button"
+                      className={`pe-pill-btn ${bossVisibility === 'all' ? 'is-active' : ''}`}
+                      onClick={() => setBossVisibility('all')}
+                    >
+                      全部 ({PACT_BOSSES.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`pe-pill-btn is-cyan ${bossVisibility === 'normal' ? 'is-active' : ''}`}
+                      onClick={() => setBossVisibility('normal')}
+                    >
+                      常规首领 ({NORMAL_BOSS_COUNT})
+                    </button>
+                    <button
+                      type="button"
+                      className={`pe-pill-btn is-purple ${bossVisibility === 'hidden' ? 'is-active' : ''}`}
+                      onClick={() => setBossVisibility('hidden')}
+                    >
+                      隐秘首领 ({HIDDEN_BOSS_COUNT})
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {bossView === 'archive' && (
+                <div className="pe-toolbar-right">
+                  <div className="pe-pill-group" role="group" aria-label="首领难度血量切换">
+                    {BOSS_DIFF_LABELS.map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`pe-pill-btn is-cyan ${bossDiff === id ? 'is-active' : ''}`}
+                        onClick={() => setBossDiff(id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {bossView === 'routes' ? (
+              <BossRoutes onOpenImage={onOpenImage} />
+            ) : (
+              <div className="pe-boss-grid">
+                {filteredBosses.map((b) => (
+                  <BossCard
+                    key={b.bossId}
+                    b={b}
+                    bossDiff={bossDiff}
+                    onSelectBoss={setDetailBoss}
+                  />
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </div>
+            )}
+          </main>
+        </KeepAlivePanel>
+      )}
 
-          {filteredEnemies.length > enemyLimit && (
-            <div style={{ textAlign: 'center', marginTop: 12 }}>
-              <button
-                type="button"
-                className="pe-action-btn"
-                onClick={() => setEnemyLimit((n) => n + 80)}
-              >
-                加载更多（当前 {enemyLimit} / {filteredEnemies.length}）
-              </button>
+      {/* 6. 敌人 456 */}
+      {visitedTabs.has('enemies') && (
+        <KeepAlivePanel active={activeTab === 'enemies'}>
+          <main className="pe-main">
+            <div className="pe-toolbar">
+              <div className="pe-toolbar-left">
+                <span className="pe-stat-headline">
+                  <strong className="pe-stat-num">{filteredEnemies.length}</strong>
+                  <span>种敌方单位（官方 V3_1 全量面板）</span>
+                </span>
+
+                <div className="pe-pill-group">
+                  <button
+                    type="button"
+                    className={`pe-pill-btn ${enemyScope === 'all' ? 'is-active' : ''}`}
+                    onClick={() => { setEnemyScope('all'); setEnemyLimit(60); }}
+                  >
+                    全部 ({PACT_ENEMIES.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`pe-pill-btn ${enemyScope === 'boss' ? 'is-active' : ''}`}
+                    onClick={() => { setEnemyScope('boss'); setEnemyLimit(60); }}
+                  >
+                    首领
+                  </button>
+                  {ENEMY_SPECIAL_TYPES.slice(0, 6).map(([sp, cnt]) => (
+                    <button
+                      key={sp}
+                      type="button"
+                      className={`pe-pill-btn is-cyan ${enemyScope === sp ? 'is-active' : ''}`}
+                      onClick={() => { setEnemyScope(sp); setEnemyLimit(60); }}
+                    >
+                      {sp} ({cnt})
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pe-toolbar-right">
+                <select
+                  className="pe-select"
+                  value={enemySort}
+                  onChange={(e) => setEnemySort(e.target.value as 'hp' | 'atk' | 'def' | 'res')}
+                  aria-label="敌怪排序"
+                >
+                  <option value="hp">按基础生命降序</option>
+                  <option value="atk">按基础攻击降序</option>
+                  <option value="def">按基础防御降序</option>
+                  <option value="res">按基础法抗降序</option>
+                </select>
+              </div>
             </div>
-          )}
-        </main>
+
+            <div className="pe-table-wrap">
+              <table className="pe-table">
+                <thead>
+                  <tr>
+                    <th>敌方单位</th>
+                    <th>机制标签</th>
+                    <th>基础生命</th>
+                    <th>攻击</th>
+                    <th>防御</th>
+                    <th>法抗</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredEnemies.slice(0, enemyLimit).map((e) => (
+                    <tr key={e.id}>
+                      <td>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                          <EnemyPortraitBadge id={e.id} size={32} />
+                          <div>
+                            <div style={{ fontWeight: 700, color: e.isBoss ? '#ff8e88' : '#f8fafc' }}>{e.name}</div>
+                            <div style={{ fontSize: 10, color: '#64748b' }}>{e.id}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        {e.isBoss && (
+                          <span className="pe-boss-tag-normal" style={{ marginRight: 4 }}>
+                            首领
+                          </span>
+                        )}
+                        {e.specialType && <span className="pe-skill-chip">{e.specialType}</span>}
+                      </td>
+                      <td className="pe-num" style={{ fontWeight: 800, color: '#f8fafc' }}>
+                        {formatWan(e.hp)}
+                      </td>
+                      <td className="pe-num">{e.atk.toLocaleString('zh-CN')}</td>
+                      <td className="pe-num" style={{ color: '#fbbf24', fontWeight: 700 }}>{e.def.toLocaleString('zh-CN')}</td>
+                      <td className="pe-num" style={{ color: '#7cf3ff', fontWeight: 700 }}>{e.res}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {filteredEnemies.length > enemyLimit && (
+              <div style={{ textAlign: 'center', marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="pe-action-btn"
+                  onClick={() => setEnemyLimit((n) => n + 80)}
+                >
+                  加载更多（当前 {enemyLimit} / {filteredEnemies.length}）
+                </button>
+              </div>
+            )}
+          </main>
+        </KeepAlivePanel>
       )}
 
       {/* 7. 辅助工具：2D 战术站位 */}
-      {activeTab === 'tactical' && (
-        <div className="pe-tool-body">
+      {visitedTabs.has('tactical') && (
+        <KeepAlivePanel active={activeTab === 'tactical'} className="pe-panel pe-tool-body">
           <Tactical2DMapView
             selectedMapId={selectedMapId}
             onSelectMapId={onSelectMapId}
@@ -1815,17 +2100,127 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
             onSelectPlacement={onSelectPlacement}
             onOpenImage={onOpenImage}
           />
-        </div>
+        </KeepAlivePanel>
       )}
 
       {/* 8. 辅助工具：叠层模拟器 */}
-      {activeTab === 'calculator' && (
-        <div className="pe-tool-body">
+      {visitedTabs.has('calculator') && (
+        <KeepAlivePanel active={activeTab === 'calculator'} className="pe-panel pe-tool-body">
           <StackingCalculatorView onOpenImage={onOpenImage} />
+        </KeepAlivePanel>
+      )}
+
+      {/* 居中弹窗：盟约对应干员头像与名字列表（按阶分组，点击干员可继续查看详情） */}
+      {covenantModal && (
+        <div
+          className="pe-modal-backdrop"
+          onClick={() => setCovenantModal(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${covenantModal.name}盟约干员列表`}
+        >
+          <div className="pe-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="pe-modal-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <CovenantEmblemSvg name={covenantModal.name} size={26} />
+                <strong style={{ fontSize: 17, color: '#ffe600' }}>{covenantModal.name}</strong>
+                <span className="pe-skill-chip">
+                  {covenantModal.kind === 'core' ? '核心盟约' : '附加盟约'} · {covenantModal.activeCount}人激活
+                </span>
+                <span className="pe-comp-badge">共 {covenantModalOps.length} 名干员</span>
+                {bannedSet.has(covenantModal.name) && (
+                  <span style={{ fontSize: 11, color: '#ff8e88', fontWeight: 700 }}>本局受限</span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="pe-action-btn"
+                onClick={() => setCovenantModal(null)}
+                aria-label="关闭盟约干员弹窗"
+              >
+                <X size={14} /> 关闭
+              </button>
+            </div>
+
+            <div className="pe-modal-formula">
+              <RichEffectText text={(PACT_COVENANT_SECTIONS.get(covenantModal.id)?.[0]?.text) || covenantModal.formula} />
+            </div>
+
+            <div className="pe-modal-body">
+              {covenantModalOps.length === 0 ? (
+                <div className="pe-empty">该盟约无固定归属干员，主要通过策略或转职装备触发。</div>
+              ) : (
+                <div className="pe-modal-op-grid">
+                  {covenantModalOps.map((op) => {
+                    const tierColor = TIER_COLORS[op.tier] || '#d4d4d8';
+                    const isComp = compOperatorNames.has(op.name);
+                    const otherBonds = op.bonds.filter((b) => b !== covenantModal.name);
+                    return (
+                      <button
+                        key={op.id}
+                        type="button"
+                        className={`pe-modal-op-tile ${isComp ? 'is-comp-core' : ''}`}
+                        onClick={() => setDetailOperator(op)}
+                        title={`点击查看 ${op.name}（${ROMAN_TIER[op.tier]}阶）的词条、天赋与技能详情`}
+                      >
+                        <div className="pe-modal-op-avatar">
+                          <OpCardPortrait
+                            name={op.name}
+                            tierColor={tierColor}
+                            size={46}
+                            className=""
+                          />
+                          <span
+                            className="pe-tier-tag"
+                            style={{ '--tier-color': tierColor } as React.CSSProperties}
+                          >
+                            {ROMAN_TIER[op.tier]}
+                          </span>
+                        </div>
+                        <div className="pe-modal-op-info">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                            <span className="pe-modal-op-name">{op.name}</span>
+                            {isComp && <span className="pe-comp-badge">核</span>}
+                          </div>
+                          <div className="pe-modal-op-sub">
+                            <span className="pe-cost-badge" style={{ padding: '0 4px', fontSize: 10 }}>
+                              ◆{op.price}费
+                            </span>
+                            {otherBonds.length > 0 && (
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                +{otherBonds.join('/')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="pe-modal-foot">
+              <span style={{ fontSize: 11.5, color: '#8b95a5' }}>
+                按 I → VI 阶升序排列 · 点击任意干员头像直接展开词条与技能详情
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {covenantModalOps.length > 0 && (
+                  <button
+                    type="button"
+                    className="pe-action-btn is-active"
+                    onClick={() => jumpToBondOperators(covenantModal.name)}
+                  >
+                    在干员图鉴中筛选「{covenantModal.name}」 <ChevronRight size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* 右侧图文侧边弹窗：按盟约筛选（武器 / 策略共享，彻底替换丑陋下拉列表） */}
+      {/* 右侧图文侧边弹窗：按盟约筛选（武器 / 策略共享，彻底替换下拉列表） */}
       {bondDrawerTarget && (
         <div
           className="pe-drawer-backdrop"
@@ -1867,7 +2262,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
               <div className="pe-drawer-block">
                 <h4>核心盟约（10）</h4>
                 <div className="pe-drawer-bond-grid">
-                  {coreCovenants.map((c) => {
+                  {CORE_COVENANTS.map((c) => {
                     const cnt = activeDrawerCounts.get(c.name) || 0;
                     const selected = activeDrawerBond === c.name;
                     return (
@@ -1893,7 +2288,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
               <div className="pe-drawer-block">
                 <h4>附加盟约（16）</h4>
                 <div className="pe-drawer-bond-grid">
-                  {subCovenants.map((c) => {
+                  {SUB_COVENANTS.map((c) => {
                     const cnt = activeDrawerCounts.get(c.name) || 0;
                     const selected = activeDrawerBond === c.name;
                     return (
@@ -2075,10 +2470,10 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
         </div>
       )}
 
-      {/* 右侧侧边抽屉：干员全量详情 */}
+      {/* 右侧侧边抽屉：干员全量详情（层级最高，可叠加在盟约干员弹窗之上） */}
       {detailOperator && (
         <div
-          className="pe-drawer-backdrop"
+          className="pe-drawer-backdrop is-top"
           onClick={() => setDetailOperator(null)}
           role="dialog"
           aria-modal="true"
@@ -2223,4 +2618,4 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
       )}
     </div>
   );
-};
+});

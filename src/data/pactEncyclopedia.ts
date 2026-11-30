@@ -346,9 +346,14 @@ export interface RichEffectToken {
 }
 
 const RICH_TOKEN_RE = /(<[^<>\n]{1,22}>|【[^【】\n]{1,12}】|[+-]?\(\d+(?:\.\d+)?(?:\s*[+×x*]\s*\d+(?:\.\d+)?(?:×层数|层数)?)*\)%?|[+-]?\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)*(?:%|层|秒|名|点|格|次|资金|阶)?)/g;
+const richTokenCache = new Map<string, RichEffectToken[]>();
 
 export function tokenizeRichEffect(text: string, baselineText?: string): RichEffectToken[] {
   if (!text) return [];
+  const cacheKey = baselineText ? `${text}\u0000${baselineText}` : text;
+  const cached = richTokenCache.get(cacheKey);
+  if (cached) return cached;
+
   const baseNums = baselineText
     ? new Set((baselineText.match(RICH_TOKEN_RE) || []).filter((t) => !t.startsWith('<') && !t.startsWith('【')))
     : null;
@@ -374,5 +379,24 @@ export function tokenizeRichEffect(text: string, baselineText?: string): RichEff
   if (lastIndex < text.length) {
     tokens.push({ kind: 'text', value: text.slice(lastIndex) });
   }
+  if (richTokenCache.size < 2000) {
+    richTokenCache.set(cacheKey, tokens);
+  }
   return tokens;
 }
+
+const operatorsByCovenantMap = new Map<string, readonly PactOperator[]>();
+for (const cov of PACT_COVENANTS) {
+  const ops = PACT_OPERATORS
+    .filter((op) => op.bonds.includes(cov.name))
+    .sort((a, b) => a.tier - b.tier || a.price - b.price);
+  operatorsByCovenantMap.set(cov.name, ops);
+}
+
+export function getOperatorsByCovenant(bondName: string): readonly PactOperator[] {
+  return operatorsByCovenantMap.get(bondName) ?? [];
+}
+
+export const PACT_COVENANT_SECTIONS: ReadonlyMap<string, readonly CovenantSection[]> = new Map(
+  PACT_COVENANTS.map((c) => [c.id, parseCovenantSections(c.formula)]),
+);

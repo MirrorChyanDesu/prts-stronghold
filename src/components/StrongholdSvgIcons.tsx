@@ -20,7 +20,7 @@ export interface CovenantEmblemProps {
  * Uses currentColor so it can be styled either as dark silhouette inside glowing cyan
  * or bright white/cyan inside dark cards.
  */
-export const CovenantEmblemSvg: React.FC<CovenantEmblemProps> = ({
+export const CovenantEmblemSvg: React.FC<CovenantEmblemProps> = React.memo(({
   name,
   size = 36,
   className = '',
@@ -342,7 +342,7 @@ export const CovenantEmblemSvg: React.FC<CovenantEmblemProps> = ({
       {renderPath()}
     </svg>
   );
-};
+});
 
 /**
  * In-Game Style Circular Covenant Ban/Pick Badge (1:1 recreation of Image 3:

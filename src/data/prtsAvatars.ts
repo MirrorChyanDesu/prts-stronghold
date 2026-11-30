@@ -465,6 +465,7 @@ export interface ResolvedOperatorAvatar {
 
 const localAvatarUrl = (sourceUrl: string) => `/assets/avatars/${sourceUrl.split('/').at(-1)}`;
 const stripOperatorQuotes = (raw: string) => raw.replace(/["“”'‘’「」『』]/g, '').trim();
+const resolvedAvatarCache = new Map<string, ResolvedOperatorAvatar[]>();
 
 /**
  * Strips parenthetical notes, quotation marks, star/count suffixes, and splits slash-separated combo names
@@ -472,6 +473,8 @@ const stripOperatorQuotes = (raw: string) => raw.replace(/["“”'‘’「」�
  */
 export function resolveOperatorAvatars(rawName: string): ResolvedOperatorAvatar[] {
   if (!rawName) return [];
+  const cached = resolvedAvatarCache.get(rawName);
+  if (cached) return cached;
 
   const unquoted = stripOperatorQuotes(rawName);
   const directKey = PRTS_OPERATOR_AVATARS[rawName]
@@ -480,7 +483,7 @@ export function resolveOperatorAvatars(rawName: string): ResolvedOperatorAvatar[
       ? unquoted
       : null;
   if (directKey) {
-    return [
+    const out: ResolvedOperatorAvatar[] = [
       {
         name: rawName,
         cleanName: directKey,
@@ -489,11 +492,13 @@ export function resolveOperatorAvatars(rawName: string): ResolvedOperatorAvatar[
         canonicalTier: PRTS_OPERATOR_TIERS[directKey],
       },
     ];
+    resolvedAvatarCache.set(rawName, out);
+    return out;
   }
 
   const aliasTarget = ALIAS_MAP[rawName] || ALIAS_MAP[unquoted];
   if (aliasTarget && PRTS_OPERATOR_AVATARS[aliasTarget]) {
-    return [
+    const out: ResolvedOperatorAvatar[] = [
       {
         name: rawName,
         cleanName: aliasTarget,
@@ -502,6 +507,8 @@ export function resolveOperatorAvatars(rawName: string): ResolvedOperatorAvatar[
         canonicalTier: PRTS_OPERATOR_TIERS[aliasTarget],
       },
     ];
+    resolvedAvatarCache.set(rawName, out);
+    return out;
   }
 
   const parts = rawName
@@ -537,6 +544,9 @@ export function resolveOperatorAvatars(rawName: string): ResolvedOperatorAvatar[
     });
   }
 
+  if (resolvedAvatarCache.size < 1000) {
+    resolvedAvatarCache.set(rawName, results);
+  }
   return results;
 }
 

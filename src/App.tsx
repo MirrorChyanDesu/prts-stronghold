@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, Images, PanelRight, Pin, Smartphone } from 'lucide-react';
 import { PRODUCT_BRAND } from './brand/productBrand';
 import {
@@ -82,7 +82,15 @@ export default function App() {
   };
 
   const [activeDomain, setActiveDomain] = useState<PrimaryDomain>('guide');
+  const [hasOpenedReference, setHasOpenedReference] = useState(false);
   const [referenceTab, setReferenceTab] = useState<PactReferenceTab>('operators');
+  const switchDomain = useCallback((next: PrimaryDomain) => {
+    if (next === 'reference') setHasOpenedReference(true);
+    startTransition(() => setActiveDomain(next));
+  }, []);
+  const handleOpenImage = useCallback((url: string, title: string) => {
+    setLightboxImage({ url, title });
+  }, []);
   const [selectedMapId, setSelectedMapId] = useState<string>(TACTICAL_MAPS[0].id);
   const [stageMode, setStageMode] = useState<'道中' | 'Boss战'>('Boss战');
 
@@ -279,10 +287,13 @@ export default function App() {
     setAutoFollowRound(true);
   };
 
-  const openReference = (tab: ReferenceTab) => {
-    setReferenceTab(tab === 'transfers' ? 'weapons' : tab);
-    setActiveDomain('reference');
-  };
+  const openReference = useCallback((tab: ReferenceTab) => {
+    setHasOpenedReference(true);
+    startTransition(() => {
+      setReferenceTab(tab === 'transfers' ? 'weapons' : tab);
+      setActiveDomain('reference');
+    });
+  }, []);
 
   const activeComp = META_COMPS.find((c) => c.id === selectedCompId) || META_COMPS[0];
   const activeMap: TacticalMapData =
@@ -416,7 +427,7 @@ export default function App() {
           href="#guide"
           onClick={(e) => {
             e.preventDefault();
-            setActiveDomain('guide');
+            switchDomain('guide');
           }}
           className="d-wordmark font-display"
         >
@@ -430,7 +441,7 @@ export default function App() {
             aria-current={activeDomain === 'guide' ? 'page' : undefined}
             onClick={(e) => {
               e.preventDefault();
-              setActiveDomain('guide');
+              switchDomain('guide');
             }}
           >
             <span className="d-nav-code">01</span>战术跟打
@@ -441,7 +452,7 @@ export default function App() {
               aria-current={activeDomain === 'reports' ? 'page' : undefined}
               onClick={(e) => {
                 e.preventDefault();
-                setActiveDomain('reports');
+                switchDomain('reports');
               }}
             >
               <span className="d-nav-code">02</span>实时战报
@@ -452,7 +463,7 @@ export default function App() {
             aria-current={activeDomain === 'reference' ? 'page' : undefined}
             onClick={(e) => {
               e.preventDefault();
-              setActiveDomain('reference');
+              switchDomain('reference');
             }}
           >
             <span className="d-nav-code">{desktopAPI?.battleReports || isMumuDemo ? '03' : '02'}</span>战术资料
@@ -463,7 +474,7 @@ export default function App() {
             className={tacticalRadio.isPlaying ? 'is-radio-live' : undefined}
             onClick={(e) => {
               e.preventDefault();
-              setActiveDomain('fun');
+              switchDomain('fun');
             }}
             title={tacticalRadio.isPlaying ? `战术电台播放中：${tacticalRadio.activeTrackLabel}` : '趣味工具栏（战术电台 / 动态 BGM 等小工具）'}
           >
@@ -611,9 +622,9 @@ export default function App() {
         </div>
       )}
 
-      {/* 4. Domain 03: Tactical Reference Hub (Pact & Operator Encyclopedia + 2D Map / Calculator) */}
-      {activeDomain === 'reference' && (
-        <div className="d-ref-shell">
+      {/* 4. Domain 03: Tactical Reference Hub (lazy-mounted once, kept alive to prevent tab-switch lag) */}
+      {hasOpenedReference && (
+        <div className="d-ref-shell" hidden={activeDomain !== 'reference'}>
           <PactEncyclopediaHub
             activeTab={referenceTab}
             onChangeTab={setReferenceTab}
@@ -626,7 +637,7 @@ export default function App() {
             onChangeStageMode={setStageMode}
             selectedPlacement={selectedPlacement}
             onSelectPlacement={setSelectedPlacement}
-            onOpenImage={(url, title) => setLightboxImage({ url, title })}
+            onOpenImage={handleOpenImage}
           />
         </div>
       )}

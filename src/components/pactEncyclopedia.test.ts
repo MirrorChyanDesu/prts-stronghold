@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   PACT_BOSSES,
   PACT_COVENANTS,
+  PACT_COVENANT_SECTIONS,
   PACT_ENEMIES,
   PACT_OPERATORS,
   PACT_STRATEGIES,
@@ -13,6 +14,7 @@ import {
   filterPactOperators,
   filterPactStrategies,
   filterPactWeapons,
+  getOperatorsByCovenant,
   parseCovenantSections,
   parseStrategyMeta,
   tokenizeRichEffect,
@@ -140,4 +142,14 @@ test('filterPactWeapons, filterPactStrategies, and filterPactEnemies filter accu
   const activeMeta = parseStrategyMeta('拖拽使用（消耗0）：选择一名我方干员');
   assert.equal(activeMeta.actionKind, 'active');
   assert.equal(activeMeta.actionBadge, '拖拽·消耗0');
+
+  // Covenant operator lookup matches operatorCount and is sorted by tier ascending
+  for (const cov of PACT_COVENANTS) {
+    const ops = getOperatorsByCovenant(cov.name);
+    assert.equal(ops.length, cov.operatorCount, `${cov.name} operatorCount mismatch`);
+    for (let i = 1; i < ops.length; i++) {
+      assert.ok(ops[i].tier >= ops[i - 1].tier, `${cov.name} operators not sorted by tier`);
+    }
+    assert.ok((PACT_COVENANT_SECTIONS.get(cov.id)?.length ?? 0) > 0, `${cov.name} missing precomputed sections`);
+  }
 });

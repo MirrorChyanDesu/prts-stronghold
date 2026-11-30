@@ -38,7 +38,7 @@ const SIZE_MAP = {
   xl: { box: 'w-22 h-22', text: 'text-lg', tier: 'text-sm px-2 py-0.5' },
 };
 
-export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
+export const OperatorAvatar: React.FC<OperatorAvatarProps> = React.memo(({
   name,
   tier,
   size = 'md',
@@ -92,6 +92,8 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
             <img
               src={primarySrc}
               alt={primary.cleanName}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setPrimaryStage({ key: primaryKey, idx: primaryIdx + 1 })}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-150"
@@ -117,6 +119,8 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
               <img
                 src={secondarySrc}
                 alt={secondary.cleanName}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setSecondaryStage({ key: secondaryKey, idx: secondaryIdx + 1 })}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-150"
@@ -153,4 +157,4 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
       )}
     </div>
   );
-};
+});
