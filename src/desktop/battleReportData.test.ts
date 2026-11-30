@@ -16,6 +16,29 @@ import { reportWithPlayerNames, setReportPlayerNames, setReportSelfSeat, updateL
 import { BOND_ID_TO_COVENANT, mapBannedBondsToCovenants } from './covenantBonds';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES } from '../data/strongholdData';
 import portraits from './enemyPortraits.json';
+import { formatHotPatchLabel, formatTriggerVersionLabel, formatUiVersionLabel, parseHotPatchSuffix } from '../utils/hotUpdateDisplay';
+
+test('hot update labels show the local shell and the active patch number', () => {
+  for (const missing of [undefined, null, '']) {
+    assert.equal(parseHotPatchSuffix(missing), null);
+    assert.equal(formatHotPatchLabel(missing), '');
+  }
+  assert.equal(formatHotPatchLabel('2.4.0'), 'v2.4.0');
+  assert.equal(parseHotPatchSuffix('2.4.0'), null);
+  for (const patch of ['1', '12']) {
+    const version = `2.4.0-p${patch}`;
+    assert.equal(parseHotPatchSuffix(version), `P${patch}`);
+    assert.equal(formatHotPatchLabel(version), `补丁 P${patch}`);
+    assert.equal(formatUiVersionLabel(version, '2.2.0', 'builtin'), 'v2.2.0');
+    assert.equal(formatTriggerVersionLabel(version, '2.2.0', 'builtin'), 'v2.2.0');
+    for (const kind of ['stable', 'pending'] as const) {
+      assert.equal(formatUiVersionLabel(version, '2.2.0', kind), `v2.2.0 · 补丁 P${patch}`);
+      assert.equal(formatTriggerVersionLabel(version, '2.2.0', kind), `v2.2.0·P${patch}`);
+      assert.equal(formatUiVersionLabel('2.4.0', '2.2.0', kind), 'v2.4.0');
+      assert.equal(formatTriggerVersionLabel('2.4.0', '2.2.0', kind), 'v2.2.0');
+    }
+  }
+});
 
 const report = (match: number, current: number, rounds: Record<number, unknown>, self: number | null = 1) =>
   readBattleReport({ capture: { match, round: current, self }, players: {}, rounds });

@@ -4,6 +4,7 @@ const CHANNELS = new Set(['stable', 'beta']);
 const GITHUB_HOSTS = new Set(['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
 const DOWNLOAD_HOSTS = new Set(['cdn.arknightsprts.ggff.net', 'api.arknightsprts.ggff.net', ...GITHUB_HOSTS]);
 const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-p(?:0|[1-9]\d*))?$/;
+const BASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 
@@ -38,6 +39,14 @@ function validPatch(entry, kind, product) {
     && validUrl(entry.url));
 }
 
+function validUiByNative(value, product) {
+  if (value == null) return true;
+  if (typeof value !== 'object' || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  return entries.length >= 1 && entries.length <= 32 && entries.every(([key, entry]) =>
+    matches(key, BASE_VERSION) && entry != null && validPatch(entry, 'ui', product));
+}
+
 async function authorized(header, token) {
   const encoder = new TextEncoder();
   const [actual, expected] = await Promise.all([header || '', `Bearer ${token}`]
@@ -54,11 +63,16 @@ async function getManifest(url, env) {
   const product = url.searchParams.get('product');
   const platform = url.searchParams.get('platform') ?? 'win';
   const channel = url.searchParams.get('channel') ?? 'stable';
+  const nativeParam = url.searchParams.get('native');
   if (!validTarget({ product, platform, channel })) return json({ error: 'invalid_manifest_target' }, 400);
   const row = await env.DB.prepare('SELECT manifest_json FROM releases WHERE product = ? AND platform = ? AND channel = ?')
     .bind(product, platform, channel).first();
-  const manifest = row ? JSON.parse(row.manifest_json) : {
-    schemaVersion: 1, product, platform, channel, updatedAt: null, native: null, ui: null, data: null,
+  const stored = row ? JSON.parse(row.manifest_json) : {};
+  const manifest = {
+    schemaVersion: 1, product, platform, channel, updatedAt: stored.updatedAt ?? null,
+    native: stored.native ?? null, data: stored.data ?? null,
+    ui: stored.uiByNative && nativeParam && Object.prototype.hasOwnProperty.call(stored.uiByNative, nativeParam)
+      ? stored.uiByNative[nativeParam] : stored.ui ?? null,
   };
   return json(manifest, 200, { 'Cache-Control': 'public, max-age=60' });
 }
@@ -73,14 +87,15 @@ async function putManifest(request, env) {
     return json({ error: 'invalid_manifest' }, 400);
   }
   if (!manifest || manifest.schemaVersion !== 1 || !validTarget(manifest)) return json({ error: 'invalid_manifest' }, 400);
-  const { product, platform, channel, native = null, ui = null, data = null } = manifest;
+  const { product, platform, channel, native = null, ui = null, data = null, uiByNative } = manifest;
   if ((native !== null && (!matches(native.version, VERSION) || !validUrl(native.downloadUrl)
     || (native.product !== undefined && native.product !== product)))
-    || !validPatch(ui, 'ui', product) || !validPatch(data, 'data', product)) {
+    || !validPatch(ui, 'ui', product) || !validPatch(data, 'data', product) || !validUiByNative(uiByNative, product)) {
     return json({ error: 'invalid_manifest' }, 400);
   }
   const updatedAt = new Date().toISOString();
   const release = { schemaVersion: 1, product, platform, channel, updatedAt, native, ui, data };
+  if (uiByNative != null) release.uiByNative = uiByNative;
   await env.DB.prepare(`INSERT INTO releases (product, platform, channel, manifest_json, updated_at)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(product, platform, channel) DO UPDATE SET
     manifest_json = excluded.manifest_json, updated_at = excluded.updated_at`)

@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -49,7 +50,7 @@ function signEntry(kind, version, bytes) {
   return { ...entry, signature: crypto.sign(null, Buffer.from(payload), keys.privateKey).toString('base64') };
 }
 
-test('full UI patch skips BGM by default and includes it when static directories are requested', (t) => {
+function patchWorkspace(t) {
   const { userDataDir: tmp, builtinDistDir: dist } = workspace(t);
   // Build against a disposable key pair without accessing a release signing key.
   for (const file of ['scripts/build-hot-patch.cjs', 'electron/hot-update.cjs']) {
@@ -59,12 +60,19 @@ test('full UI patch skips BGM by default and includes it when static directories
   }
   fs.writeFileSync(path.join(tmp, 'electron', 'hot-update-pubkey.cjs'),
     'module.exports = ' + JSON.stringify({ publicKeyPem, keyId: 'test-only' }));
-  const { buildHotPatch } = require(path.join(tmp, 'scripts', 'build-hot-patch.cjs'));
+  const script = path.join(tmp, 'scripts', 'build-hot-patch.cjs');
+  const { buildHotPatch } = require(script);
   const key = path.join(tmp, 'test.pem');
   fs.writeFileSync(key, keys.privateKey.export({ type: 'pkcs8', format: 'pem' }));
-  fs.mkdirSync(path.join(dist, 'assets', 'bgm'), { recursive: true });
+  fs.mkdirSync(dist, { recursive: true });
   fs.writeFileSync(path.join(dist, 'index.html'), 'ui');
   fs.writeFileSync(path.join(dist, 'product.json'), '{"id":"stronghold"}');
+  return { script, buildHotPatch, key, dist, tmp };
+}
+
+test('full UI patch skips BGM by default and includes it when static directories are requested', (t) => {
+  const { buildHotPatch, key, dist, tmp } = patchWorkspace(t);
+  fs.mkdirSync(path.join(dist, 'assets', 'bgm'), { recursive: true });
   const audio = Buffer.alloc(3 * 1024 * 1024, 42);
   fs.writeFileSync(path.join(dist, 'assets', 'bgm', 'clip1.mp3'), audio);
   for (const folder of ['fonts', 'avatars']) {
@@ -93,6 +101,45 @@ test('full UI patch skips BGM by default and includes it when static directories
     assert.equal(fs.existsSync(mp3), include);
     if (include) assert.deepEqual(fs.readFileSync(mp3), audio);
   }
+});
+
+test('multi-native build signs one ZIP independently for each native version', (t) => {
+  const { buildHotPatch, key, dist, tmp, script } = patchWorkspace(t);
+  const nativeVersions = ['2.2.0', '2.2.3', '2.4.0'];
+  const out = path.join(tmp, 'out');
+  const options = { product: 'stronghold', key, dist, out, nativeVersions, patch: '1', notes: 'shared UI' };
+  const { zipPath, manifestPath } = buildHotPatch(options);
+  const basename = 'PRTS-HotUI-stronghold-p1';
+  assert.deepEqual(fs.readdirSync(out).sort(), [basename + '.manifest.json', basename + '.zip']);
+  const zip = fs.readFileSync(zipPath);
+  const sha256 = crypto.createHash('sha256').update(zip).digest('hex');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath));
+  assert.equal(manifest.ui, null);
+  assert.deepEqual(Object.keys(manifest.uiByNative), nativeVersions);
+  for (const nv of nativeVersions) {
+    const entry = manifest.uiByNative[nv];
+    assert.deepEqual(entry, {
+      kind: 'ui', product: options.product, version: `${nv}-p1`, minNativeVersion: nv, maxNativeVersion: nv,
+      notes: options.notes, url: `https://cdn.arknightsprts.ggff.net/releases/hot-p1/${basename}.zip`,
+      sha256, size: zip.length, signature: entry.signature, keyId: 'test-only',
+    });
+    assert.ok(verifyEd25519Payload(buildCanonicalSignPayload(entry), entry.signature, publicKeyPem));
+  }
+
+  execFileSync(process.execPath, [script, '--product', 'stronghold', '--platform', 'android', '--dist', dist,
+    '--out', out, '--key', key, '--native-versions', '2.2.0,2.4.0,2.2.0', '--patch', '0',
+    '--default-native', '2.2.0', '--url-base', origin + '/custom']);
+  const android = JSON.parse(fs.readFileSync(path.join(out, 'PRTS-HotUI-stronghold-android-p0.manifest.json')));
+  assert.deepEqual(Object.keys(android.uiByNative), ['2.2.0', '2.4.0']);
+  assert.deepEqual(android.ui, android.uiByNative['2.2.0']);
+  assert.equal(android.ui.url, origin + '/custom/PRTS-HotUI-stronghold-android-p0.zip');
+  for (const patch of ['-1', '01', '1.5', undefined]) {
+    assert.throws(() => buildHotPatch({ ...options, patch }), /--patch/);
+  }
+  for (const nativeVersions of [[], '2.2.0,', ['2.2.0-p1'], ['2.02.0']]) {
+    assert.throws(() => buildHotPatch({ ...options, nativeVersions }), /--native-versions/);
+  }
+  assert.throws(() => buildHotPatch({ ...options, defaultNative: '2.3.0' }), /--default-native/);
 });
 
 test('Android pins the desktop Ed25519 key and key ID', () => {

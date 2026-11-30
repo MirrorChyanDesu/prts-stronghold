@@ -104,6 +104,47 @@ test('authenticated publish upserts and returns a manifest scoped to product, pl
   assert.equal(rows.size, 1);
 });
 
+test('native-specific UI selection publishes only the public manifest and falls back to the default UI', async () => {
+  const { send, rows } = fixture();
+  const versions = ['2.2.0', '2.2.3', '2.4.0'];
+  const uiByNative = Object.fromEntries(versions.map(nv => [nv, {
+    ...ui, version: `${nv}-p1`, minNativeVersion: nv, maxNativeVersion: nv,
+  }]));
+  for (const fallback of [ui, null]) {
+    const published = await send('/v1/admin/manifest', put({ ...empty, ui: fallback, uiByNative }));
+    assert.equal(published.status, 200);
+    const { updatedAt } = await published.json();
+    for (const nv of [...versions, '2.1.0', 'toString', '']) {
+      const response = await send(`/v1/manifest.json?product=stronghold${nv ? '&native=' + nv : ''}`);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('Cache-Control'), 'public, max-age=60');
+      assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
+      assert.deepEqual(await response.json(), { ...empty, updatedAt, ui: versions.includes(nv) ? uiByNative[nv] : fallback });
+    }
+  }
+  const legacy = await send('/v1/admin/manifest', put({ ...empty, ui, uiByNative: null }));
+  assert.equal(legacy.status, 200);
+  const stored = JSON.parse(rows.get('stronghold/win/stable').manifest_json);
+  assert.deepEqual(stored, { ...empty, ui, updatedAt: (await legacy.json()).updatedAt });
+  assert.deepEqual(await (await send('/v1/manifest.json?product=stronghold&native=2.2.0')).json(), stored);
+});
+
+test('admin rejects invalid native dictionaries and entries before writing to D1', async () => {
+  const { send, rows } = fixture();
+  const invalid = [
+    '2.2.0', [], {}, Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`2.2.${i}`, ui])),
+    { '02.2.0': ui }, { '2.2.0-p1': ui }, { '2.2.0': null }, { '2.2.0': { ...ui, kind: 'data' } },
+    { '2.2.0': { ...ui, product: 'telemetry' } }, { '2.2.0': { ...ui, url: 'https://example.org/app.zip' } },
+    { '2.2.0': { ...ui, signature: 'invalid' } },
+  ];
+  for (const uiByNative of invalid) {
+    const response = await send('/v1/admin/manifest', put({ ...empty, uiByNative }));
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: 'invalid_manifest' });
+  }
+  assert.equal(rows.size, 0);
+});
+
 test('release proxy follows a GitHub asset redirect and caches only successful files', async (t) => {
   const { send, pending } = fixture();
   const requests = [];

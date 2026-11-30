@@ -63,16 +63,32 @@ const STATIC_OVERLAY_EXCLUDED_DIRS = new Set([
   'assets/strategies',
 ]);
 
+const BASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+
 function buildHotPatch({
   product, platform = 'win', version, minNativeVersion, maxNativeVersion, notes = '', dist = 'dist',
-  out = 'work/hot-patches', urlBase = `https://cdn.arknightsprts.ggff.net/releases/v${version}`,
+  nativeVersions, patch, defaultNative, out = 'work/hot-patches', urlBase,
   key = 'work/secrets/hot-update-ed25519.pem', includeStaticDirs = false, allowLocalhost = false,
 }) {
   if (!['stronghold', 'telemetry'].includes(product)) throw new Error('Expected --product stronghold or telemetry');
   if (!['win', 'android'].includes(platform)) throw new Error('Expected --platform win or android');
-  compareVersions(version, version);
-  compareVersions(minNativeVersion, maxNativeVersion ?? minNativeVersion);
-  if (maxNativeVersion && compareVersions(maxNativeVersion, minNativeVersion) < 0) throw new Error('Maximum native version precedes minimum');
+  let targets;
+  if (nativeVersions !== undefined || patch !== undefined || defaultNative !== undefined) {
+    if (!(typeof patch === 'string' || Number.isSafeInteger(patch)) || !/^(?:0|[1-9]\d*)$/.test(String(patch))) {
+      throw new Error('Expected --patch to be a non-negative integer');
+    }
+    const versions = typeof nativeVersions === 'string' ? nativeVersions.split(',').map(v => v.trim()) : nativeVersions;
+    if (!Array.isArray(versions) || !versions.length || !versions.every(v => typeof v === 'string' && BASE_VERSION.test(v))) {
+      throw new Error('Expected --native-versions with X.Y.Z versions');
+    }
+    targets = [...new Set(versions)];
+    if (targets.length > 32) throw new Error('Expected at most 32 distinct native versions');
+    if (defaultNative !== undefined && !targets.includes(defaultNative)) throw new Error('--default-native must be in --native-versions');
+  } else {
+    compareVersions(version, version);
+    compareVersions(minNativeVersion, maxNativeVersion ?? minNativeVersion);
+    if (maxNativeVersion && compareVersions(maxNativeVersion, minNativeVersion) < 0) throw new Error('Maximum native version precedes minimum');
+  }
   const productFile = path.join(dist, 'product.json');
   if (!fs.lstatSync(path.join(dist, 'index.html')).isFile() || !fs.lstatSync(productFile).isFile()
     || JSON.parse(fs.readFileSync(productFile, 'utf8'))?.id !== product) {
@@ -100,25 +116,30 @@ function buildHotPatch({
   addFiles(dist);
   const zip = createZipBuffer(files);
   if (zip.length > limit) throw new Error('UI patch exceeds download limit');
-  const basename = `PRTS-HotUI-${product}${platform === 'android' ? '-android' : ''}-${version}`;
-  const base = new URL(urlBase);
+  const suffix = targets ? `p${patch}` : version;
+  const basename = `PRTS-HotUI-${product}${platform === 'android' ? '-android' : ''}-${suffix}`;
+  const base = new URL(urlBase === undefined ? `https://cdn.arknightsprts.ggff.net/releases/${targets ? 'hot-' : 'v'}${suffix}` : urlBase);
   if (base.search || base.hash || !isAllowedUpdateUrl(base.href, { allowLocalhost })) throw new Error('Invalid --url-base');
   base.pathname = `${base.pathname.replace(/\/+$/, '')}/${basename}.zip`;
-  const ui = {
-    kind: 'ui', product, version, minNativeVersion,
-    ...(maxNativeVersion ? { maxNativeVersion } : {}),
-    notes, url: base.href, sha256: crypto.createHash('sha256').update(zip).digest('hex'), size: zip.length,
-  };
-  const payload = buildCanonicalSignPayload(ui);
+  const sha256 = crypto.createHash('sha256').update(zip).digest('hex');
   const privateKey = crypto.createPrivateKey(fs.readFileSync(key));
   if (privateKey.asymmetricKeyType !== 'ed25519') throw new Error('Expected an Ed25519 private key');
-  ui.signature = crypto.sign(null, Buffer.from(payload, 'utf8'), privateKey).toString('base64');
-  if (!verifyEd25519Payload(payload, ui.signature, publicKeyPem)) throw new Error('Signing key does not match packaged public key');
-  ui.keyId = keyId;
+  function signUi(version, minNativeVersion, maxNativeVersion) {
+    const ui = {
+      kind: 'ui', product, version, minNativeVersion, ...(maxNativeVersion ? { maxNativeVersion } : {}),
+      notes, url: base.href, sha256, size: zip.length,
+    };
+    const payload = buildCanonicalSignPayload(ui);
+    const signature = crypto.sign(null, Buffer.from(payload, 'utf8'), privateKey).toString('base64');
+    if (!verifyEd25519Payload(payload, signature, publicKeyPem)) throw new Error('Signing key does not match packaged public key');
+    return { ...ui, signature, keyId };
+  }
 
+  const uiByNative = targets && Object.fromEntries(targets.map(nv => [nv, signUi(`${nv}-p${patch}`, nv, nv)]));
   const manifest = {
     schemaVersion: 1, product, platform, channel: 'stable', updatedAt: new Date().toISOString(),
-    native: null, ui, data: null,
+    native: null, ui: uiByNative ? uiByNative[defaultNative] ?? null : signUi(version, minNativeVersion, maxNativeVersion),
+    ...(uiByNative && { uiByNative }), data: null,
   };
   const zipPath = path.join(out, `${basename}.zip`);
   const manifestPath = path.join(out, `${basename}.manifest.json`);
@@ -131,11 +152,13 @@ function buildHotPatch({
 if (require.main === module) {
   try {
     const { values } = parseArgs({
-      options: Object.fromEntries(['product', 'platform', 'version', 'min-native', 'max-native', 'notes', 'dist', 'out', 'url-base', 'key']
+      options: Object.fromEntries(['product', 'platform', 'version', 'min-native', 'max-native', 'native-versions',
+        'patch', 'default-native', 'notes', 'dist', 'out', 'url-base', 'key']
         .map((flag) => [flag, { type: 'string' }])),
     });
     const result = buildHotPatch({
       ...values, minNativeVersion: values['min-native'], maxNativeVersion: values['max-native'], urlBase: values['url-base'],
+      nativeVersions: values['native-versions'], defaultNative: values['default-native'],
     });
     console.log(result.zipPath);
     console.log(result.manifestPath);

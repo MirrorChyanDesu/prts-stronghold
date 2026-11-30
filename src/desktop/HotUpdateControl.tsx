@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
+import { formatHotPatchLabel, formatTriggerVersionLabel, formatUiVersionLabel } from '../utils/hotUpdateDisplay';
 import { DesktopDialog } from './DesktopDialog';
 import { StorageManagerPanel } from './StorageManagerPanel';
 import type { HotUpdatePatchInfo, HotUpdateState } from './battleReports';
@@ -134,21 +135,22 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
   };
 
   const iconSize = variant === 'compact' ? 11 : 12;
-  let triggerText = `v${state.uiVersion}`;
+  const patchLabel = formatHotPatchLabel(state.stagedUiVersion ?? state.availableUi?.version);
+  let triggerText = formatTriggerVersionLabel(state.uiVersion, state.nativeVersion, state.activeKind);
   let triggerTitle = '检查热更新与版本信息';
   let TriggerIcon: typeof RefreshCw | null = isChecking ? RefreshCw : null;
 
   if (isReady) {
     triggerText = '重启更新';
-    triggerTitle = `前端热更新 v${state.stagedUiVersion ?? state.uiVersion} 已就绪，点击查看或重启应用`;
+    triggerTitle = `前端热更新 ${patchLabel} 已就绪，点击查看或重启应用`;
     TriggerIcon = RefreshCw;
   } else if (isDownloading) {
     triggerText = variant === 'compact' ? `${state.downloadProgress}%` : `更新中 ${state.downloadProgress}%`;
-    triggerTitle = `正在下载前端热更新 (${state.downloadProgress}%)`;
+    triggerTitle = `正在下载前端热更新 ${patchLabel} (${state.downloadProgress}%)`;
     TriggerIcon = Download;
   } else if (state.availableUi) {
     triggerText = variant === 'compact' ? '热更新' : `热更新 ${formatSize(state.availableUi.size)}`;
-    triggerTitle = `发现可用前端热更新 v${state.availableUi.version} (${formatSize(state.availableUi.size)})`;
+    triggerTitle = `发现可用前端热更新 ${patchLabel} (${formatSize(state.availableUi.size)})`;
     TriggerIcon = Download;
   } else if (state.nativeUpdate) {
     triggerText = variant === 'compact' ? '新版' : `新版 v${state.nativeUpdate.version}`;
@@ -164,7 +166,6 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
     .filter(Boolean)
     .join(' ');
 
-  const patchVersion = state.stagedUiVersion ?? state.availableUi?.version ?? '';
   const patchMeta =
     state.availableUi
     ?? (state.stagedUiVersion && lastPatchRef.current?.version === state.stagedUiVersion ? lastPatchRef.current : null);
@@ -222,7 +223,7 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
               <div className="d-hotupdate-meta-cell">
                 <span className="d-hotupdate-meta-label">当前前端版本</span>
                 <strong className="d-hotupdate-meta-val">
-                  <span>v{state.uiVersion}</span>
+                  <span>{formatUiVersionLabel(state.uiVersion, state.nativeVersion, state.activeKind)}</span>
                   <em className={`d-hotupdate-kind is-${state.activeKind}`}>{activeKindLabel(state.activeKind)}</em>
                 </strong>
               </div>
@@ -239,11 +240,7 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
               <section className="d-hotupdate-card" aria-label="前端热更新补丁">
                 <header className="d-hotupdate-card-head">
                   <strong>
-                    {isReady
-                      ? `热更新已就绪 · v${patchVersion}`
-                      : isDownloading
-                        ? `正在下载热更新 · v${patchVersion}`
-                        : `发现可用热更新 · v${patchVersion}`}
+                    {isReady ? '热更新已就绪' : isDownloading ? '正在下载热更新' : '发现可用热更新'} · {patchLabel}
                   </strong>
                   {patchMeta && <span className="d-hotupdate-size">{formatSize(patchMeta.size)}</span>}
                 </header>

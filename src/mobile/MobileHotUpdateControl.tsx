@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw, X } from 'lucide-react';
 import type { HotUpdateState } from '../desktop/battleReports';
+import { formatHotPatchLabel, formatUiVersionLabel } from '../utils/hotUpdateDisplay';
 
 interface UpdateBridge {
   getState(): string;
@@ -49,7 +50,7 @@ export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?
     </button>
     <dialog className="m-update-dialog" ref={dialog} aria-label="应用更新">
       <header><h2>应用更新</h2><button type="button" aria-label="关闭" onClick={() => dialog.current?.close()}><X size={18} /></button></header>
-      <p>当前版本 v{state.nativeVersion}{state.activeKind !== 'builtin' && ` · UI ${state.uiVersion}`}</p>
+      <p>当前版本 {formatUiVersionLabel(state.uiVersion, state.nativeVersion, state.activeKind)}</p>
       {state.announcement && <p className="m-update-news">{state.announcement}</p>}
       <div aria-live="polite">
         {state.status === 'up-to-date' && <p>已是最新版本</p>}
@@ -57,8 +58,8 @@ export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?
         {state.status === 'downloading' && <label>正在下载 {state.downloadProgress}%<progress max={100} value={state.downloadProgress} /></label>}
       </div>
       <button type="button" disabled={busy} onClick={() => { bridge.check(); sync(); }}><RefreshCw size={15} />{state.status === 'checking' ? '正在检查…' : '检查更新'}</button>
-      {state.availableUi && <button type="button" disabled={busy} onClick={() => { bridge.downloadUi(); sync(); }}>下载热更 {state.availableUi.version}</button>}
-      {ready && <button type="button" disabled={busy} onClick={() => bridge.applyRestart()}>立即刷新并应用 {state.stagedUiVersion}</button>}
+      {state.availableUi && <button type="button" disabled={busy} onClick={() => { bridge.downloadUi(); sync(); }}>下载热更 {formatHotPatchLabel(state.availableUi.version)}</button>}
+      {ready && <button type="button" disabled={busy} onClick={() => bridge.applyRestart()}>立即刷新并应用 {formatHotPatchLabel(state.stagedUiVersion)}</button>}
       {state.nativeUpdate && <button type="button" onClick={() => { bridge.openNativeUpdate(); sync(); }}>下载新版 APK · v{state.nativeUpdate.version}</button>}
       {state.activeKind !== 'builtin' && <button type="button" disabled={busy} onClick={() => bridge.rollback()}>回退内置版本</button>}
     </dialog>
