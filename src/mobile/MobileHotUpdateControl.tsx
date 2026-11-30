@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw, X } from 'lucide-react';
 import type { HotUpdateState } from '../desktop/battleReports';
 import { formatHotPatchLabel, formatUiVersionLabel } from '../utils/hotUpdateDisplay';
+import {
+  markHotUpdatePrompted,
+  readHotUpdatePromptRecord,
+  shouldAutoPromptHotUpdate,
+} from '../utils/hotUpdatePrompt';
 
 interface UpdateBridge {
   getState(): string;
@@ -22,6 +27,7 @@ export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?
   const [state, setState] = useState<HotUpdateState>();
   const dialog = useRef<HTMLDialogElement>(null);
   const timer = useRef<number | undefined>(undefined);
+  const autoPromptedKeysRef = useRef<Set<string>>(new Set());
   const sync = useCallback(function read() {
     window.clearTimeout(timer.current);
     if (!bridge) return;
@@ -38,6 +44,22 @@ export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?
     const initial = window.setTimeout(() => { bridge.check(); sync(); }, 1500);
     return () => { window.clearTimeout(initial); window.clearTimeout(timer.current); };
   }, [bridge, overlay, sync]);
+
+  useEffect(() => {
+    if (overlay || !state) return;
+    const stored = readHotUpdatePromptRecord();
+    const decision = shouldAutoPromptHotUpdate(state, stored);
+    if (decision.shouldOpen && decision.versionKey) {
+      const sessionKey = `${decision.today}:${decision.versionKey}`;
+      if (!autoPromptedKeysRef.current.has(sessionKey)) {
+        autoPromptedKeysRef.current.add(sessionKey);
+        markHotUpdatePrompted(decision.versionKey);
+        if (dialog.current && !dialog.current.open) {
+          dialog.current.showModal();
+        }
+      }
+    }
+  }, [overlay, state]);
 
   if (!bridge || overlay || !state) return null;
   const busy = state.status === 'checking' || state.status === 'downloading';

@@ -1118,3 +1118,82 @@ test('Boss milestone 20% upgrades smaller Top-3 card, keeps duplicate official T
   assert.match(html, /未归因 13\.1%/, 'Boss HP segmented bar should show unattributed residual segment');
   assert.match(html, /上报 · 血6\.8%/, 'Teammate uplink should be labeled 上报 instead of misleading 全队');
 });
+
+test('readBattleReport repairs unresolved DIY #286/#298 placeholders from own and cross-seat squads', () => {
+  const report = readBattleReport({
+    capture: { match: 7, round: 14, self: 2 },
+    players: { 1: '甲', 2: '乙', 3: '丙', 4: '丁' },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    lineups: {
+      2: {
+        seat: 2,
+        round: 14,
+        shop_level: 5,
+        deployed: [
+          { inst_id: 702, chess_id: 'chess_char_5_diy1_b', char_id: '', name: 'chess_char_5_diy1_b', tier: 5, is_golden: true },
+        ],
+        bench: [],
+        equips: [],
+        shop_goods: [],
+        squad: [
+          { chess_id: 'chess_char_5_21_a', char_id: 'char_4228_closur', name: '可露希尔', bonds: [], is_banned: false },
+        ],
+      },
+      4: {
+        seat: 4,
+        round: 14,
+        shop_level: 5,
+        deployed: [],
+        bench: [],
+        equips: [],
+        shop_goods: [],
+        squad: [
+          { chess_id: 'chess_char_5_diy1_a', char_id: 'char_1050_chen3', name: '赤刃明霄陈', bonds: [], is_banned: false },
+        ],
+      },
+    },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 24762000,
+        boss_official: [
+          { player: 2, identifier: 298, damage: 7528000 },
+          { player: 2, identifier: 286, damage: 1047000 },
+        ],
+      },
+    },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'protocol_wire',
+      coverage: 'protocol',
+      team_total_damage: 8575000,
+      operators: [
+        { char_id: 'slot_298', name: '干员 #298', seat: 2, total_damage: 7528000, share_ratio: 0.88 },
+        { char_id: 'slot_286', name: '干员 #286', seat: 2, total_damage: 1047000, share_ratio: 0.12 },
+      ],
+      rounds: {
+        14: {
+          scope: 'coop_boss',
+          source: 'protocol_wire',
+          coverage: 'protocol',
+          team_total_damage: 8575000,
+          operators: [
+            { char_id: 'slot_298', name: '干员 #298', seat: 2, total_damage: 7528000, share_ratio: 0.88 },
+          ],
+          rounds: {},
+        },
+      },
+    },
+  });
+
+  const r14 = report.rounds.find(r => r.number === 14)!;
+  assert.equal(r14.bossOfficial[0].charId, 'char_1050_chen3');
+  assert.equal(r14.bossOfficial[0].operatorName, '赤刃明霄陈');
+  assert.equal(r14.bossOfficial[1].operatorName, '赤刃明霄陈');
+  assert.equal(report.lineups[2].deployed[0].charId, 'char_1050_chen3');
+  assert.equal(report.lineups[2].deployed[0].name, '赤刃明霄陈');
+  assert.equal(report.telemetry?.operators[0].charId, 'char_1050_chen3');
+  assert.equal(report.telemetry?.operators[0].name, '赤刃明霄陈');
+  assert.equal(report.telemetry?.operators[1].name, '赤刃明霄陈');
+  assert.equal(report.telemetry?.rounds[14]?.operators[0].name, '赤刃明霄陈');
+});

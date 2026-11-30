@@ -337,22 +337,37 @@ class MatchStats:
                 if eff_round > prev.get("round", 0):
                     prev["round"] = eff_round
 
+    def _fallback_squad_slots(self, exclude_seat: int | None = None) -> list[dict]:
+        merged: list[dict] = []
+        for s in sorted(self.squads):
+            if s == exclude_seat:
+                continue
+            merged.extend(self.squads.get(s) or ())
+        return merged
+
     def resolve_boss_attacker(self, player: int, attacker: int, source: int | None = None, *, official: bool = False) -> tuple[str, str]:
         if player not in range(1, 5) or attacker < 0 or (source is not None and source not in (0, 1)):
             return ("", "")
         slots = self.squads.get(player) or ()
+        fallback_slots = self._fallback_squad_slots(player)
         squad_chars = tuple(s["char_id"] for s in slots if s.get("char_id"))
         pieces = (self.seat_loadouts.get(player) or {}).get("pieces") or {}
-        mapped_ident = pieces.get(attacker)
+        mapped_ident = None if official else pieces.get(attacker)
+        if mapped_ident is None and not official:
+            for rno in sorted(self.rounds, reverse=True):
+                r_pieces = (self.rounds[rno].seat_loadouts.get(player) or {}).get("pieces") or {}
+                if attacker in r_pieces:
+                    mapped_ident = r_pieces[attacker]
+                    break
         # 1. Exact V3_1 chess identifier lookup:
-        #    - For official rank rows (op=20), `attacker` IS the chess identifier (0..309).
-        #    - For uplink hit rows (341 op=3), `attacker` is a board instance ID that must map via `pieces`.
-        if mapped_ident is not None:
-            info = resolve_chess_identifier(mapped_ident, slots)
+        #    - For official rank rows (op=20), `attacker` IS the chess identifier (0..309) and must not collide with board inst_id.
+        #    - For uplink hit rows (341 op=3), `attacker` is a board instance ID that maps via `pieces`.
+        if official:
+            info = resolve_chess_identifier(attacker, slots, fallback_slots)
             if info and info.get("char_id"):
                 return (info["char_id"], info["name"])
-        elif official:
-            info = resolve_chess_identifier(attacker, slots)
+        elif mapped_ident is not None:
+            info = resolve_chess_identifier(mapped_ident, slots, fallback_slots)
             if info and info.get("char_id"):
                 return (info["char_id"], info["name"])
         # 2. Numeric char_id / squad fallback (only when matched against player's known squad or mapped piece)
@@ -942,6 +957,7 @@ class MatchStats:
         for seat in sorted(set(self.squads) | set(self.seat_loadouts)):
             loadout = self.seat_loadouts.get(seat) or {}
             slots = self.squads.get(seat) or ()
+            fallback_slots = self._fallback_squad_slots(seat)
             pieces = loadout.get("pieces") or {}
             piece_equips = loadout.get("piece_equips") or {}
             positions = loadout.get("positions") or {}
@@ -952,7 +968,7 @@ class MatchStats:
             deployed = []
             bench = []
             for inst_id, chess_ident in pieces.items():
-                resolved = resolve_chess_identifier(chess_ident, slots)
+                resolved = resolve_chess_identifier(chess_ident, slots, fallback_slots)
                 if resolved is None:
                     cid, cname = self.resolve_boss_attacker(seat, inst_id)
                     if not cid and isinstance(chess_ident, int) and chess_ident > 0:
@@ -1002,7 +1018,7 @@ class MatchStats:
                 cid = g.get("chess_id")
                 if not isinstance(cid, int):
                     continue
-                cinfo = resolve_chess_identifier(cid, slots)
+                cinfo = resolve_chess_identifier(cid, slots, fallback_slots)
                 if cinfo:
                     shop_goods.append({
                         "kind": "operator",
@@ -1106,9 +1122,10 @@ class MatchStats:
             if seat in self.eliminated:
                 continue
             slots = self.squads.get(seat) or ()
+            fallback_slots = self._fallback_squad_slots(seat)
             pieces = loadout.get("pieces") or {}
             for _inst, chess_ident in pieces.items():
-                resolved = resolve_chess_identifier(chess_ident, slots)
+                resolved = resolve_chess_identifier(chess_ident, slots, fallback_slots)
                 if not resolved or not resolved.get("char_id"):
                     continue
                 cid = resolved["char_id"]

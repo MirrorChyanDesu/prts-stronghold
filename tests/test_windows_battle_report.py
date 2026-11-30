@@ -1304,6 +1304,45 @@ class CombatMeterAndInspectorTests(unittest.TestCase):
         self.assertEqual(ebn_after['taken_total'], 0)
         self.assertEqual(ebn_after['remaining'], 16)
 
+    def test_cross_seat_diy_chess_resolution_and_official_collision_guard(self):
+        stats = MatchStats()
+        stats.set_players({1: 'Alpha', 2: 'Bravo', 4: 'Delta'})
+        # Seat 4 brought 赤刃明霄陈 in chess_char_5_diy1_a (#286 normal / #298 golden);
+        # Seat 2 bought it from the shared 4-player pool without having it in Seat 2's own squad.
+        stats.set_roster_squads({
+            2: [
+                {'chess_id': 'chess_char_5_21_a', 'char_id': 'char_4228_closur', 'bonds': ('rhodes',), 'is_banned': False},
+            ],
+            4: [
+                {'chess_id': 'chess_char_5_diy1_a', 'char_id': 'char_1050_chen3', 'bonds': ('yan',), 'is_banned': False},
+            ],
+        })
+        # Even if seat 2 happens to have a board inst_id == 298 colliding with chess_id 298,
+        # official=True must resolve chess identifier 298 directly instead of looking up pieces[298].
+        stats.set_shops([
+            {
+                'seat': 2,
+                'round': 14,
+                'shop_level': 5,
+                'pieces': {298: 216, 701: 286, 702: 298},
+                'positions': {298: 1, 701: 2, 702: 3},
+                'equips': {},
+                'traps': {},
+                'shop': [{'slot': 0, 'price': 5, 'chess_id': 286, 'frozen': 0}],
+            },
+        ])
+        stats.set_phase(14, 'boss')
+        stats.add_step(14, 1, [(20, (2, 298, 7528000, 2, 286, 1047000))], uplink=False)
+        snap = stats.snapshot()
+        official = snap['rounds'][14]['boss_official']
+        self.assertEqual(official[0]['char_id'], 'char_1050_chen3')
+        self.assertEqual(official[0]['operator_name'], '赤刃明霄陈')
+        self.assertEqual(official[1]['char_id'], 'char_1050_chen3')
+        self.assertEqual(official[1]['operator_name'], '赤刃明霄陈')
+        dep_names = [u['name'] for u in snap['lineups'][2]['deployed']]
+        self.assertIn('赤刃明霄陈', dep_names)
+        self.assertEqual(snap['lineups'][2]['shop_goods'][0]['name'], '赤刃明霄陈')
+
 
 class MumuCaptureDetectionTests(unittest.TestCase):
     def test_resolve_capture_target_prioritizes_pc_and_detects_mumu_instance_launch(self):

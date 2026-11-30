@@ -173,9 +173,41 @@ def resolve_chess_tier(chess_id: str, identifier: int | None = None) -> int:
     return 0
 
 
+def _strip_chess_grade(chess_id: str) -> str:
+    clean = (chess_id or "").strip()
+    if clean.endswith("_a") or clean.endswith("_b"):
+        return clean[:-2]
+    return clean
+
+
+def _lookup_diy_char_in_slots(
+    chess_id: str,
+    squad_slots: tuple[Mapping[str, Any], ...] | list[Mapping[str, Any]],
+) -> str:
+    if not chess_id or not squad_slots:
+        return ""
+    target_base = _strip_chess_grade(chess_id)
+    matches: list[tuple[bool, str]] = []
+    for slot in squad_slots:
+        s_cid = str(slot.get("chess_id") or "")
+        if not s_cid:
+            continue
+        if s_cid == chess_id or _strip_chess_grade(s_cid) == target_base:
+            char_id = str(slot.get("char_id") or "")
+            if char_id:
+                matches.append((bool(slot.get("is_banned")), char_id))
+    if not matches:
+        return ""
+    unbanned = [cid for banned, cid in matches if not banned]
+    if unbanned:
+        return unbanned[0]
+    return matches[0][1]
+
+
 def resolve_chess_identifier(
     identifier: int,
     squad_slots: tuple[Mapping[str, Any], ...] | list[Mapping[str, Any]] = (),
+    fallback_squad_slots: tuple[Mapping[str, Any], ...] | list[Mapping[str, Any]] = (),
 ) -> dict[str, Any] | None:
     """Resolve a numeric chess identifier (0..309) to {chess_id, char_id, name, tier, is_golden, copies}."""
     if not isinstance(identifier, int) or identifier < 0:
@@ -187,14 +219,12 @@ def resolve_chess_identifier(
         tier = int(entry.get("tier") or resolve_chess_tier(chess_id))
         is_golden = bool(entry.get("is_golden"))
         upgrade_num = int(entry.get("upgrade_num") or 3)
-        # DIY slots share chess_id like chess_char_5_diy1_a / _b; match against the player's roster squad
-        if not char_id and chess_id and squad_slots:
-            base_chess = chess_id[:-2] + "_a" if chess_id.endswith("_b") else chess_id
-            for slot in squad_slots:
-                s_cid = str(slot.get("chess_id") or "")
-                if s_cid == chess_id or s_cid == base_chess:
-                    char_id = str(slot.get("char_id") or "")
-                    break
+        # DIY slots share chess_id like chess_char_5_diy1_a / _b; match against the seat's roster first,
+        # then fall back to other seats in the shared 4-player shop pool when this seat bought a teammate's DIY.
+        if not char_id and chess_id:
+            char_id = _lookup_diy_char_in_slots(chess_id, squad_slots)
+            if not char_id and fallback_squad_slots:
+                char_id = _lookup_diy_char_in_slots(chess_id, fallback_squad_slots)
         name = resolve_operator_name(char_id) if char_id else (str(entry.get("name") or "") or chess_id)
         return {
             "identifier": identifier,

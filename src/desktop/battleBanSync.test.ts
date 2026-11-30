@@ -11,7 +11,9 @@ import {
   type CurrentGuideSyncState,
 } from './battleBanSync';
 import { readBattleReport } from './battleReportData';
+import type { HotUpdateState } from './battleReports';
 import { demoReport } from './demo/battleReportFixture';
+import { shouldAutoPromptHotUpdate } from '../utils/hotUpdatePrompt';
 
 test('readLightBattleSyncMeta matches readBattleReport metadata across valid and invalid snapshots', () => {
   assert.equal(readLightBattleSyncMeta(null), null);
@@ -341,4 +343,57 @@ test('guide auto-follow resumes when live round catches up to a look-ahead previ
   const explicitLock = { currentRound: 4, autoFollowRound: false };
   const stayedLocked = reconcileLiveGuideRound(explicitLock, 4, 5);
   assert.deepEqual(stayedLocked, { currentRound: 4, autoFollowRound: false });
+});
+
+test('hot update auto-prompt fires only on first open of the day or when a newer patch is pushed', () => {
+  const mkState = (version: string, sha: string, status: HotUpdateState['status'] = 'available'): HotUpdateState => ({
+    nativeVersion: '2.2.0',
+    uiVersion: '2.2.0',
+    activeKind: 'builtin',
+    status,
+    downloadProgress: 0,
+    error: null,
+    lastCheckedAt: '2026-11-30T10:00:00Z',
+    lastRollbackReason: null,
+    availableUi: {
+      version,
+      product: 'stronghold',
+      minNativeVersion: '2.2.0',
+      url: 'https://cdn.arknightsprts.ggff.net/releases/hot-p1/PRTS-HotUI-stronghold-p1.zip',
+      sha256: sha.repeat(64).slice(0, 64),
+      size: 1_800_000,
+      signature: 'sig',
+    },
+    stagedUiVersion: null,
+    nativeUpdate: null,
+    activeData: null,
+    announcement: null,
+  });
+
+  const day1 = new Date(2026, 10, 30, 9, 0, 0);
+  const day1Later = new Date(2026, 10, 30, 21, 0, 0);
+  const day2 = new Date(2026, 11, 1, 9, 0, 0);
+  const p1 = mkState('2.2.0-p1', 'a');
+  const p2 = mkState('2.2.0-p2', 'b');
+
+  // 1. First time seeing P1 -> should prompt
+  const first = shouldAutoPromptHotUpdate(p1, null, day1);
+  assert.equal(first.shouldOpen, true);
+  assert.ok(first.versionKey?.startsWith('ui:2.2.0-p1:'));
+
+  // 2. Re-opening app later the same day with same P1 -> must NOT prompt again
+  const sameDaySamePatch = shouldAutoPromptHotUpdate(p1, { lastDate: first.today, lastVersionKey: first.versionKey! }, day1Later);
+  assert.equal(sameDaySamePatch.shouldOpen, false);
+
+  // 3. Same day, but newly pushed P2 arrives -> MUST prompt immediately
+  const sameDayNewPatch = shouldAutoPromptHotUpdate(p2, { lastDate: first.today, lastVersionKey: first.versionKey! }, day1Later);
+  assert.equal(sameDayNewPatch.shouldOpen, true);
+
+  // 4. Next calendar day, still on unapplied P1 -> first open of day MUST prompt once
+  const nextDaySamePatch = shouldAutoPromptHotUpdate(p1, { lastDate: first.today, lastVersionKey: first.versionKey! }, day2);
+  assert.equal(nextDaySamePatch.shouldOpen, true);
+
+  // 5. While actively downloading -> never pop up
+  const downloading = shouldAutoPromptHotUpdate(mkState('2.2.0-p1', 'a', 'downloading'), null, day1);
+  assert.equal(downloading.shouldOpen, false);
 });

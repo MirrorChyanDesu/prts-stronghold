@@ -170,6 +170,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
   });
   const layoutFile = path.join(app.getPath('userData'), 'window-layout.json');
   const defaultPin = Boolean(desktop.defaultAlwaysOnTop);
+  const normalizeCloseBehavior = (value) => (value === 'minimize' || value === 'quit' ? value : 'ask');
   const readWindowLayout = () => {
     try {
       if (!fs.existsSync(layoutFile)) {
@@ -178,6 +179,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
           wideAlwaysOnTop: defaultPin,
           railAlwaysOnTop: defaultPin,
           mumuAlwaysOnTop: defaultPin,
+          closeBehavior: 'ask',
         };
       }
       const parsed = JSON.parse(fs.readFileSync(layoutFile, 'utf8'));
@@ -189,6 +191,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         wideAlwaysOnTop: typeof parsed?.wideAlwaysOnTop === 'boolean' ? parsed.wideAlwaysOnTop : defaultPin,
         railAlwaysOnTop: typeof parsed?.railAlwaysOnTop === 'boolean' ? parsed.railAlwaysOnTop : defaultPin,
         mumuAlwaysOnTop: typeof parsed?.mumuAlwaysOnTop === 'boolean' ? parsed.mumuAlwaysOnTop : defaultPin,
+        closeBehavior: normalizeCloseBehavior(parsed?.closeBehavior),
       };
     } catch {
       return {
@@ -196,6 +199,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         wideAlwaysOnTop: defaultPin,
         railAlwaysOnTop: defaultPin,
         mumuAlwaysOnTop: defaultPin,
+        closeBehavior: 'ask',
       };
     }
   };
@@ -232,6 +236,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
   const persistWindowLayout = () => {
     try {
       fs.mkdirSync(path.dirname(layoutFile), { recursive: true });
+      const closeBehavior = normalizeCloseBehavior(layoutState.closeBehavior);
       const payload = product.mode === 'telemetry'
         ? {
             mode: layoutState.mode === 'rail' ? 'rail' : 'wide',
@@ -239,10 +244,12 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
             railBounds: layoutState.railBounds,
             wideAlwaysOnTop: Boolean(layoutState.wideAlwaysOnTop),
             railAlwaysOnTop: Boolean(layoutState.railAlwaysOnTop),
+            closeBehavior,
           }
         : {
             wideAlwaysOnTop: Boolean(layoutState.wideAlwaysOnTop),
             mumuAlwaysOnTop: Boolean(layoutState.mumuAlwaysOnTop),
+            closeBehavior,
           };
       fs.writeFileSync(layoutFile, JSON.stringify(payload, null, 2), 'utf8');
     } catch {
@@ -566,25 +573,70 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     }
     sendLayoutState();
   });
-  mainWindow.on('close', () => {
-    if (mainWindow.isMinimized()) return;
-    if (product.mode === 'telemetry') {
-      const current = mainWindow.getBounds();
-      if (layoutState.mode === 'rail') {
-        layoutState.railBounds = current;
-        layoutState.railAlwaysOnTop = mainWindow.isAlwaysOnTop();
-      } else {
-        layoutState.wideBounds = current;
-        layoutState.wideAlwaysOnTop = mainWindow.isAlwaysOnTop();
-      }
-    } else {
-      if (layoutState.mode === 'mumu-drawer') {
-        layoutState.mumuAlwaysOnTop = mainWindow.isAlwaysOnTop();
-      } else {
-        layoutState.wideAlwaysOnTop = mainWindow.isAlwaysOnTop();
-      }
-    }
+  ipcMain.handle('window-close-get-pref', (event) => {
+    if (!isTrustedMainSender(event)) return { closeBehavior: 'ask' };
+    return { closeBehavior: normalizeCloseBehavior(layoutState.closeBehavior) };
+  });
+  ipcMain.handle('window-close-set-pref', (event, behavior) => {
+    if (!isTrustedMainSender(event)) return { closeBehavior: normalizeCloseBehavior(layoutState.closeBehavior) };
+    layoutState.closeBehavior = normalizeCloseBehavior(behavior);
     persistWindowLayout();
+    return { closeBehavior: layoutState.closeBehavior };
+  });
+  ipcMain.handle('window-close-respond', (event, payload) => {
+    if (!isTrustedMainSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    const action = payload && typeof payload === 'object' ? payload.action : 'cancel';
+    const remember = Boolean(payload && typeof payload === 'object' && payload.remember);
+    if (remember && (action === 'minimize' || action === 'quit')) {
+      layoutState.closeBehavior = action;
+      persistWindowLayout();
+    }
+    if (action === 'minimize') {
+      if (!mainWindow.isMinimized()) mainWindow.minimize();
+      return true;
+    }
+    if (action === 'quit') {
+      isQuitting = true;
+      app.quit();
+      return true;
+    }
+    return true;
+  });
+  mainWindow.on('close', (event) => {
+    if (!mainWindow.isMinimized()) {
+      if (product.mode === 'telemetry') {
+        const current = mainWindow.getBounds();
+        if (layoutState.mode === 'rail') {
+          layoutState.railBounds = current;
+          layoutState.railAlwaysOnTop = mainWindow.isAlwaysOnTop();
+        } else {
+          layoutState.wideBounds = current;
+          layoutState.wideAlwaysOnTop = mainWindow.isAlwaysOnTop();
+        }
+      } else {
+        if (layoutState.mode === 'mumu-drawer') {
+          layoutState.mumuAlwaysOnTop = mainWindow.isAlwaysOnTop();
+        } else {
+          layoutState.wideAlwaysOnTop = mainWindow.isAlwaysOnTop();
+        }
+      }
+      persistWindowLayout();
+    }
+    if (isQuitting) return;
+    const behavior = normalizeCloseBehavior(layoutState.closeBehavior);
+    if (behavior === 'quit') return;
+    if (behavior === 'minimize') {
+      event.preventDefault();
+      if (!mainWindow.isMinimized()) mainWindow.minimize();
+      return;
+    }
+    if (mainWindowShown && !mainWindow.webContents.isDestroyed()) {
+      event.preventDefault();
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.focus();
+      mainWindow.webContents.send('window-close-requested');
+    }
   });
 
   hudOverlay = process.platform === 'win32'
@@ -781,7 +833,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
       tray.on('click', showWindow);
       tray.setContextMenu(Menu.buildFromTemplate([
         { label: `打开${product.name}`, click: showWindow },
-        { label: '退出', click: () => app.quit() },
+        { label: '退出', click: () => { isQuitting = true; app.quit(); } },
       ]));
     } catch (err) {
       tray = null;

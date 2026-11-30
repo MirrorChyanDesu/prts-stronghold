@@ -781,6 +781,146 @@
   border-color: #f87171;
   background: rgba(248, 113, 113, 0.14);
 }
+.d-hotupdate-closepref {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #263346;
+}
+.d-hotupdate-closepref-label {
+  font-size: 12px;
+  color: #94a3b8;
+}
+.d-hotupdate-closepref-opts {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid #263346;
+  border-radius: 2px;
+  background: #0d121a;
+}
+.d-hotupdate-closepref-btn {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.d-hotupdate-closepref-btn:hover {
+  color: #e2e8f0;
+  background: rgba(148, 163, 184, 0.1);
+}
+.d-hotupdate-closepref-btn.is-active {
+  color: #0b0c0e;
+  background: #ffe600;
+  border-color: #ffe600;
+}
+
+/* ===== 关闭窗口确认弹窗 ===== */
+.d-close-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: min(440px, 82vw);
+}
+.d-close-dialog-desc {
+  margin: 0;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+.d-close-dialog-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.d-close-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #2a3648;
+  border-radius: 2px;
+  background: #121720;
+  color: #f1f5f9;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+.d-close-choice:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.d-close-choice.is-minimize:hover:not(:disabled) {
+  border-color: #ffe600;
+  background: rgba(255, 230, 0, 0.08);
+}
+.d-close-choice.is-quit:hover:not(:disabled) {
+  border-color: #f87171;
+  background: rgba(248, 113, 113, 0.1);
+}
+.d-close-choice-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.d-close-choice.is-minimize .d-close-choice-icon {
+  color: #ffe600;
+}
+.d-close-choice.is-quit .d-close-choice-icon {
+  color: #f87171;
+}
+.d-close-choice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.d-close-choice-body strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.d-close-choice-body small {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #94a3b8;
+}
+.d-close-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+  cursor: pointer;
+  user-select: none;
+}
+.d-close-remember input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: #ffe600;
+  cursor: pointer;
+}
+.d-close-dialog-hint {
+  margin: 0;
+  font-size: 11px;
+  color: #64748b;
+}
+@media (max-width: 560px) {
+  .d-close-dialog-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 @media (max-width: 500px) {
   .d-hotupdate-meta {

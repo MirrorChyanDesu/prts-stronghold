@@ -335,7 +335,7 @@ export function readBattleReport(input: unknown): BattleReport {
   const modeName = text(config?.mode_name);
   const stageName = text(config?.stage_name);
   const self = seat(capture?.self);
-  return { match: number(capture?.match), current: round(capture?.round), self, mode,
+  return repairReportDiyOperators({ match: number(capture?.match), current: round(capture?.round), self, mode,
     selfBySettlement: self !== null && capture?.self_basis === 'help',
     selfManual: false,
     difficulty: modeName || (single ? `单人规程 Lv.${single[1]}` : stageName || (Object.hasOwn(modes, mode) ? modes[mode] : '')),
@@ -348,7 +348,143 @@ export function readBattleReport(input: unknown): BattleReport {
     lineups,
     deckPool,
     telemetry,
+  });
+}
+
+const DIY_BASE_BY_IDENTIFIER: Readonly<Record<number, string>> = {
+  286: 'chess_char_5_diy1', 287: 'chess_char_5_diy2', 288: 'chess_char_5_diy3',
+  289: 'chess_char_5_diy4', 290: 'chess_char_5_diy5', 291: 'chess_char_5_diy6',
+  292: 'chess_char_6_diy1', 293: 'chess_char_6_diy2', 294: 'chess_char_6_diy3',
+  295: 'chess_char_6_diy4', 296: 'chess_char_6_diy5', 297: 'chess_char_6_diy6',
+  298: 'chess_char_5_diy1', 299: 'chess_char_5_diy2', 300: 'chess_char_5_diy3',
+  301: 'chess_char_5_diy4', 302: 'chess_char_5_diy5', 303: 'chess_char_5_diy6',
+  304: 'chess_char_6_diy1', 305: 'chess_char_6_diy2', 306: 'chess_char_6_diy3',
+  307: 'chess_char_6_diy4', 308: 'chess_char_6_diy5', 309: 'chess_char_6_diy6',
+};
+
+const stripChessGrade = (chessId: string) => chessId.replace(/_[ab]$/i, '');
+const isPlaceholderOperatorName = (name: string) =>
+  !name || /^干员\s*#\d+$/.test(name) || /^chess_char_\d+_diy\d+(?:_[ab])?$/i.test(name);
+
+function extractUnresolvedDiyBase(charId: string, name: string, identifier?: number | null): string | null {
+  if (typeof identifier === 'number' && DIY_BASE_BY_IDENTIFIER[identifier]) {
+    return DIY_BASE_BY_IDENTIFIER[identifier];
+  }
+  const slotMatch = /^slot_(\d+)$/.exec(charId);
+  if (slotMatch && DIY_BASE_BY_IDENTIFIER[Number(slotMatch[1])]) {
+    return DIY_BASE_BY_IDENTIFIER[Number(slotMatch[1])];
+  }
+  const nameIdMatch = /^干员\s*#(\d+)$/.exec(name);
+  if (nameIdMatch && DIY_BASE_BY_IDENTIFIER[Number(nameIdMatch[1])]) {
+    return DIY_BASE_BY_IDENTIFIER[Number(nameIdMatch[1])];
+  }
+  const chessMatch = /^(chess_char_\d+_diy\d+)(?:_[ab])?$/i.exec(name) || /^(chess_char_\d+_diy\d+)(?:_[ab])?$/i.exec(charId);
+  if (chessMatch) return chessMatch[1].toLowerCase();
+  return null;
+}
+
+/**
+ * Resolves unresolved DIY operator placeholders (e.g. `干员 #298` / `干员 #286` / `slot_298` / `chess_char_5_diy1_b`)
+ * using the seat's own roster squad first, then falling back to teammates' squads in the shared 4-player shop pool.
+ */
+export function repairReportDiyOperators(report: BattleReport): BattleReport {
+  const bySeat = new Map<number, Map<string, { charId: string; name: string }>>();
+  const shared = new Map<string, { charId: string; name: string; banned: boolean }>();
+
+  for (const s of REPORT_SEATS) {
+    const squad = report.lineups[s]?.squad;
+    if (!squad?.length) continue;
+    const seatMap = new Map<string, { charId: string; name: string }>();
+    for (const slot of squad) {
+      const base = stripChessGrade(slot.chessId || '').toLowerCase();
+      if (!base.includes('_diy') || !slot.charId || !slot.name || isPlaceholderOperatorName(slot.name)) continue;
+      if (!seatMap.has(base)) seatMap.set(base, { charId: slot.charId, name: slot.name });
+      const prev = shared.get(base);
+      if (!prev || (prev.banned && !slot.isBanned)) {
+        shared.set(base, { charId: slot.charId, name: slot.name, banned: slot.isBanned });
+      }
+    }
+    if (seatMap.size) bySeat.set(s, seatMap);
+  }
+  if (!shared.size) return report;
+
+  const lookup = (seatNo: number | null | undefined, base: string) => {
+    if (seatNo && bySeat.get(seatNo)?.has(base)) return bySeat.get(seatNo)!.get(base)!;
+    const hit = shared.get(base);
+    return hit ? { charId: hit.charId, name: hit.name } : null;
   };
+
+  let changed = false;
+
+  const repairHit = (hit: BossHit): BossHit => {
+    if (!isPlaceholderOperatorName(hit.operatorName ?? '')) return hit;
+    const base = extractUnresolvedDiyBase(hit.charId ?? '', hit.operatorName ?? '', hit.identifier);
+    if (!base) return hit;
+    const resolved = lookup(hit.seat, base);
+    if (!resolved) return hit;
+    changed = true;
+    return { ...hit, charId: resolved.charId, operatorName: resolved.name };
+  };
+
+  const rounds = report.rounds.map(r => {
+    let rowChanged = false;
+    const bossOfficial = r.bossOfficial.map(h => {
+      const next = repairHit(h);
+      if (next !== h) rowChanged = true;
+      return next;
+    });
+    const bossUplinkRows = r.bossUplinkRows.map(h => {
+      const next = repairHit(h);
+      if (next !== h) rowChanged = true;
+      return next;
+    });
+    return rowChanged ? { ...r, bossOfficial, bossUplinkRows } : r;
+  });
+
+  const lineups: Record<number, SeatLineup> = { ...report.lineups };
+  for (const s of REPORT_SEATS) {
+    const lu = report.lineups[s];
+    if (!lu) continue;
+    let luChanged = false;
+    const repairPiece = <T extends { chessId: string; charId: string; name: string }>(unit: T): T => {
+      if (unit.charId && !isPlaceholderOperatorName(unit.name)) return unit;
+      const base = extractUnresolvedDiyBase(unit.chessId || unit.charId, unit.name);
+      if (!base) return unit;
+      const resolved = lookup(s, base);
+      if (!resolved) return unit;
+      luChanged = true;
+      changed = true;
+      return { ...unit, charId: resolved.charId, name: resolved.name };
+    };
+    const deployed = lu.deployed.map(repairPiece);
+    const bench = lu.bench.map(repairPiece);
+    if (luChanged) lineups[s] = { ...lu, deployed, bench };
+  }
+
+  const repairTelemetrySnap = (snap: CombatTelemetrySnapshot): CombatTelemetrySnapshot => {
+    let snapChanged = false;
+    const repairedOps = snap.operators.map(op => {
+      if (!isPlaceholderOperatorName(op.name) && !/^slot_\d+$/.test(op.charId)) return op;
+      const base = extractUnresolvedDiyBase(op.charId, op.name);
+      if (!base) return op;
+      const resolved = lookup(op.seat, base);
+      if (!resolved) return op;
+      snapChanged = true;
+      changed = true;
+      return { ...op, charId: resolved.charId, name: resolved.name };
+    });
+    const nextRounds: Record<number, CombatTelemetrySnapshot> = {};
+    let roundsChanged = false;
+    for (const [k, sub] of Object.entries(snap.rounds)) {
+      const nextSub = repairTelemetrySnap(sub);
+      if (nextSub !== sub) roundsChanged = true;
+      nextRounds[Number(k)] = nextSub;
+    }
+    return snapChanged || roundsChanged ? { ...snap, operators: repairedOps, rounds: nextRounds } : snap;
+  };
+
+  const telemetry = report.telemetry ? repairTelemetrySnap(report.telemetry) : null;
+  return changed ? { ...report, rounds, lineups, telemetry } : report;
 }
 
 export const ownRoundLeaks = (row: BattleRound, report: BattleReport) =>

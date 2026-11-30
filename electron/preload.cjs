@@ -30,6 +30,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => ipcRenderer.removeListener('window-layout-state', listener);
     },
   },
+  windowClose: {
+    getPref: () => ipcRenderer.invoke('window-close-get-pref'),
+    setPref: (behavior) => ipcRenderer.invoke('window-close-set-pref', behavior),
+    respond: (payload) => ipcRenderer.invoke('window-close-respond', payload),
+    onRequest: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('window-close-requested', listener);
+      return () => ipcRenderer.removeListener('window-close-requested', listener);
+    },
+  },
   ...(process.platform === 'win32' ? {
     battleReports: {
       getState: () => ipcRenderer.invoke('battle-reports-get'),

@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { mergeBossRound, REPORT_SEATS, type BattleReport, type BattleRound } from './battleReportData';
+import { mergeBossRound, repairReportDiyOperators, REPORT_SEATS, type BattleReport, type BattleRound } from './battleReportData';
 
 export type ReportStatus = 'starting' | 'waiting' | 'connecting' | 'listening' | 'permission' | 'paused' | 'unavailable' | 'incompatible' | 'failed';
 export type ClientSource = 'none' | 'pc' | 'mumu' | 'ldplayer';
@@ -284,12 +284,22 @@ export interface StorageBridge {
   }>;
 }
 
+export type WindowCloseBehavior = 'ask' | 'minimize' | 'quit';
+
+export interface WindowCloseBridge {
+  getPref(): Promise<{ closeBehavior: WindowCloseBehavior }>;
+  setPref(behavior: WindowCloseBehavior): Promise<{ closeBehavior: WindowCloseBehavior }>;
+  respond(payload: { action: 'minimize' | 'quit' | 'cancel'; remember?: boolean }): Promise<boolean>;
+  onRequest(callback: () => void): () => void;
+}
+
 declare global {
   interface Window {
     electronAPI?: {
       setAlwaysOnTop(flag: boolean): Promise<boolean>;
       hotUpdate?: HotUpdateBridge;
       windowLayout?: WindowLayoutBridge;
+      windowClose?: WindowCloseBridge;
       battleReports?: BattleReportsBridge;
       reportStore?: ReportStoreBridge;
       storage?: StorageBridge;
@@ -331,7 +341,9 @@ export function mergeLoadedHistory(current: ReportRecords, loaded: ReportRecord[
     const id = recordStorageId(item);
     if (seenIds.has(id)) continue;
     seenIds.add(id);
-    merged.push(item.storageId ? item : { ...item, storageId: id });
+    const repairedReport = repairReportDiyOperators(item.report);
+    const nextItem = repairedReport !== item.report ? { ...item, report: repairedReport } : item;
+    merged.push(nextItem.storageId ? nextItem : { ...nextItem, storageId: id });
   }
   merged.sort((a, b) => b.seenAt - a.seenAt);
   return { live: current.live, history: merged.slice(0, MAX_REPORT_HISTORY) };

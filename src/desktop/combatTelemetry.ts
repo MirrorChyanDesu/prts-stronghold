@@ -368,7 +368,8 @@ function readPieces(raw: unknown): PieceUnit[] {
   return asArr(raw).flatMap(item => {
     const row = asObj(item);
     const charId = asStr(row?.char_id);
-    if (!row || !charId) return [];
+    const chessId = asStr(row?.chess_id);
+    if (!row || (!charId && !chessId)) return [];
     const equipIds = Array.isArray(row.equip_ids)
       ? row.equip_ids
           .map(v => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null))
@@ -376,9 +377,9 @@ function readPieces(raw: unknown): PieceUnit[] {
       : undefined;
     return [{
       instId: Math.trunc(asNum(row.inst_id) ?? 0),
-      chessId: asStr(row.chess_id),
+      chessId,
       charId,
-      name: asStr(row.name) || charId,
+      name: asStr(row.name) || charId || chessId,
       tier: Math.trunc(asNum(row.tier) ?? 0),
       isGolden: row.is_golden === true,
       ...(equipIds !== undefined ? { equipIds } : {}),

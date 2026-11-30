@@ -14,9 +14,15 @@ import {
 } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { formatHotPatchLabel, formatTriggerVersionLabel, formatUiVersionLabel } from '../utils/hotUpdateDisplay';
+import {
+  markHotUpdatePrompted,
+  readHotUpdatePromptRecord,
+  shouldAutoPromptHotUpdate,
+} from '../utils/hotUpdatePrompt';
 import { DesktopDialog } from './DesktopDialog';
 import { StorageManagerPanel } from './StorageManagerPanel';
-import type { HotUpdatePatchInfo, HotUpdateState } from './battleReports';
+import { WindowCloseDialog } from './WindowCloseDialog';
+import type { HotUpdatePatchInfo, HotUpdateState, WindowCloseBehavior } from './battleReports';
 
 export interface HotUpdateControlProps {
   variant?: 'desktop' | 'lite' | 'compact';
@@ -65,12 +71,15 @@ function statusLabel(status: HotUpdateState['status']): string {
 
 export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps) {
   const api = typeof window !== 'undefined' ? window.electronAPI?.hotUpdate : undefined;
+  const closeApi = typeof window !== 'undefined' ? window.electronAPI?.windowClose : undefined;
   const [state, setState] = useState<HotUpdateState | null>(null);
   const [open, setOpen] = useState(false);
   const [storageOpen, setStorageOpen] = useState(false);
+  const [closePref, setClosePref] = useState<WindowCloseBehavior | null>(null);
   const [busyAction, setBusyAction] = useState<'check' | 'download' | 'restart' | 'rollback' | 'native' | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const lastPatchRef = useRef<HotUpdatePatchInfo | null>(null);
+  const autoPromptedKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!api) return;
@@ -81,6 +90,16 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
         lastPatchRef.current = next.availableUi;
       }
       setState(next);
+      const stored = readHotUpdatePromptRecord();
+      const decision = shouldAutoPromptHotUpdate(next, stored);
+      if (decision.shouldOpen && decision.versionKey) {
+        const sessionKey = `${decision.today}:${decision.versionKey}`;
+        if (!autoPromptedKeysRef.current.has(sessionKey)) {
+          autoPromptedKeysRef.current.add(sessionKey);
+          markHotUpdatePrompted(decision.versionKey);
+          setOpen(true);
+        }
+      }
     };
     const unsubscribe = api.onState(applyState);
     void api
@@ -93,7 +112,16 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
     };
   }, [api]);
 
-  if (!api || !state) return null;
+  useEffect(() => {
+    if (!closeApi || !open) return;
+    let cancelled = false;
+    void closeApi.getPref().then((res) => {
+      if (!cancelled && res?.closeBehavior) setClosePref(res.closeBehavior);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [closeApi, open]);
+
+  if (!api || !state) return <WindowCloseDialog />;
 
   const isReady = Boolean(state.status === 'ready-to-restart' || state.stagedUiVersion);
   const isDownloading = state.status === 'downloading';
@@ -101,7 +129,7 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
   const hasActionableUpdate = Boolean(isReady || isDownloading || state.availableUi || state.nativeUpdate);
 
   if (variant === 'compact' && !hasActionableUpdate && !open) {
-    return null;
+    return <WindowCloseDialog />;
   }
 
   const runAction = async (
@@ -381,6 +409,33 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
                 )}
               </div>
             </div>
+
+            {closeApi && closePref && (
+              <div className="d-hotupdate-closepref" role="group" aria-label="点击关闭按钮行为">
+                <span className="d-hotupdate-closepref-label">点击右上角关闭按钮时</span>
+                <div className="d-hotupdate-closepref-opts">
+                  {([
+                    ['ask', '每次询问'],
+                    ['minimize', '最小化'],
+                    ['quit', '直接退出'],
+                  ] as const).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`d-hotupdate-closepref-btn${closePref === val ? ' is-active' : ''}`}
+                      onClick={() => {
+                        setClosePref(val);
+                        void closeApi.setPref(val).then((res) => {
+                          if (res?.closeBehavior) setClosePref(res.closeBehavior);
+                        }).catch(() => {});
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </DesktopDialog>
       )}
@@ -390,6 +445,8 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
           <StorageManagerPanel active={storageOpen} />
         </DesktopDialog>
       )}
+
+      <WindowCloseDialog onPrefChanged={(next) => setClosePref(next)} />
     </>
   );
 }

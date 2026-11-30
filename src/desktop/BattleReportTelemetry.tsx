@@ -27,16 +27,22 @@ const DONUT_PALETTE = PRTS_CHART.series;
 
 export function CompactOperatorBadge({ name, size = 28 }: { name: string; size?: number }) {
   const resolved = resolveOperatorAvatars(name)[0];
-  const [failed, setFailed] = useState(false);
+  const candidates = [resolved?.avatarUrl, resolved?.remoteAvatarUrl].filter(
+    (u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx,
+  );
+  const key = `${name}|${candidates.join('|')}`;
+  const [fallbackState, setFallbackState] = useState<{ key: string; idx: number }>({ key, idx: 0 });
+  const activeIdx = fallbackState.key === key ? fallbackState.idx : 0;
+  const activeSrc = candidates[activeIdx] ?? null;
   const clean = resolved?.cleanName || name;
   return (
     <span className="d-tele-avatar" style={{ width: size, height: size }} title={clean}>
-      {resolved?.avatarUrl && !failed ? (
+      {activeSrc ? (
         <img
-          src={resolved.avatarUrl}
+          src={activeSrc}
           alt=""
           referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
+          onError={() => setFallbackState({ key, idx: activeIdx + 1 })}
         />
       ) : (
         <b>{clean.slice(0, 2)}</b>

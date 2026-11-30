@@ -51,11 +51,24 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
     name,
     cleanName: name,
     avatarUrl: null,
+    remoteAvatarUrl: null,
   };
   const secondary = resolvedList[1] || null;
 
-  const [primaryErr, setPrimaryErr] = useState(false);
-  const [secondaryErr, setSecondaryErr] = useState(false);
+  const primaryUrls = [primary.avatarUrl, primary.remoteAvatarUrl].filter(
+    (u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx,
+  );
+  const secondaryUrls = [secondary?.avatarUrl, secondary?.remoteAvatarUrl].filter(
+    (u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx,
+  );
+  const primaryKey = `${name}|${primaryUrls.join('|')}`;
+  const secondaryKey = `${name}|${secondaryUrls.join('|')}`;
+  const [primaryStage, setPrimaryStage] = useState<{ key: string; idx: number }>({ key: primaryKey, idx: 0 });
+  const [secondaryStage, setSecondaryStage] = useState<{ key: string; idx: number }>({ key: secondaryKey, idx: 0 });
+  const primaryIdx = primaryStage.key === primaryKey ? primaryStage.idx : 0;
+  const secondaryIdx = secondaryStage.key === secondaryKey ? secondaryStage.idx : 0;
+  const primarySrc = primaryUrls[primaryIdx] ?? null;
+  const secondarySrc = secondaryUrls[secondaryIdx] ?? null;
 
   const sizeCfg = SIZE_MAP[size];
   const effectiveTier = primary.canonicalTier || tier;
@@ -75,12 +88,12 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
         <div
           className={`relative ${sizeCfg.box} rounded-xl overflow-hidden bg-slate-900 border-2 ${frameStyle} shadow-md shrink-0 flex items-center justify-center`}
         >
-          {primary.avatarUrl && !primaryErr ? (
+          {primarySrc ? (
             <img
-              src={primary.avatarUrl}
+              src={primarySrc}
               alt={primary.cleanName}
               referrerPolicy="no-referrer"
-              onError={() => setPrimaryErr(true)}
+              onError={() => setPrimaryStage({ key: primaryKey, idx: primaryIdx + 1 })}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-150"
             />
           ) : (
@@ -100,12 +113,12 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
           <div
             className={`relative ${sizeCfg.box} -ml-3 rounded-xl overflow-hidden bg-slate-900 border-2 ${secondaryFrameStyle} shadow-md shrink-0 flex items-center justify-center`}
           >
-            {secondary.avatarUrl && !secondaryErr ? (
+            {secondarySrc ? (
               <img
-                src={secondary.avatarUrl}
+                src={secondarySrc}
                 alt={secondary.cleanName}
                 referrerPolicy="no-referrer"
-                onError={() => setSecondaryErr(true)}
+                onError={() => setSecondaryStage({ key: secondaryKey, idx: secondaryIdx + 1 })}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-150"
               />
             ) : (

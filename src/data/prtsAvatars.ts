@@ -358,6 +358,54 @@ export const PRTS_OPERATOR_AVATARS: Record<string, string> = {
   假日威龙陈: 'https://media.prts.wiki/d/df/%E5%A4%B4%E5%83%8F_%E5%81%87%E6%97%A5%E5%A8%81%E9%BE%99%E9%99%88.png',
   娜仁图亚: 'https://media.prts.wiki/b/ba/%E5%A4%B4%E5%83%8F_%E5%A8%9C%E4%BB%81%E5%9B%BE%E4%BA%9A.png',
   维什戴尔: 'https://media.prts.wiki/6/66/%E5%A4%B4%E5%83%8F_%E7%BB%B4%E4%BB%80%E6%88%B4%E5%B0%94.png',
+  // ==================== 常见自选/DIY 干员头像 ====================
+  阿斯卡纶: 'https://media.prts.wiki/7/76/%E5%A4%B4%E5%83%8F_%E9%98%BF%E6%96%AF%E5%8D%A1%E7%BA%B6.png',
+  艾拉: 'https://media.prts.wiki/2/26/%E5%A4%B4%E5%83%8F_%E8%89%BE%E6%8B%89.png',
+  八幡海铃: 'https://media.prts.wiki/f/f2/%E5%A4%B4%E5%83%8F_%E5%85%AB%E5%B9%A1%E6%B5%B7%E9%93%83.png',
+  白面鸮: 'https://media.prts.wiki/8/83/%E5%A4%B4%E5%83%8F_%E7%99%BD%E9%9D%A2%E9%B8%AE.png',
+  百炼嘉维尔: 'https://media.prts.wiki/1/1b/%E5%A4%B4%E5%83%8F_%E7%99%BE%E7%82%BC%E5%98%89%E7%BB%B4%E5%B0%94.png',
+  苍苔: 'https://media.prts.wiki/9/95/%E5%A4%B4%E5%83%8F_%E8%8B%8D%E8%8B%94.png',
+  陈: 'https://media.prts.wiki/c/cf/%E5%A4%B4%E5%83%8F_%E9%99%88.png',
+  澄闪: 'https://media.prts.wiki/a/ab/%E5%A4%B4%E5%83%8F_%E6%BE%84%E9%97%AA.png',
+  德克萨斯: 'https://media.prts.wiki/5/57/%E5%A4%B4%E5%83%8F_%E5%BE%B7%E5%85%8B%E8%90%A8%E6%96%AF.png',
+  电弧: 'https://media.prts.wiki/5/56/%E5%A4%B4%E5%83%8F_%E7%94%B5%E5%BC%A7.png',
+  菲亚梅塔: 'https://media.prts.wiki/b/b8/%E5%A4%B4%E5%83%8F_%E8%8F%B2%E4%BA%9A%E6%A2%85%E5%A1%94.png',
+  丰川祥子: 'https://media.prts.wiki/c/cb/%E5%A4%B4%E5%83%8F_%E4%B8%B0%E5%B7%9D%E7%A5%A5%E5%AD%90.png',
+  风笛: 'https://media.prts.wiki/d/de/%E5%A4%B4%E5%83%8F_%E9%A3%8E%E7%AC%9B.png',
+  号角: 'https://media.prts.wiki/3/3f/%E5%A4%B4%E5%83%8F_%E5%8F%B7%E8%A7%92.png',
+  赫默: 'https://media.prts.wiki/3/39/%E5%A4%B4%E5%83%8F_%E8%B5%AB%E9%BB%98.png',
+  煌: 'https://media.prts.wiki/3/30/%E5%A4%B4%E5%83%8F_%E7%85%8C.png',
+  极境: 'https://media.prts.wiki/9/97/%E5%A4%B4%E5%83%8F_%E6%9E%81%E5%A2%83.png',
+  缄默德克萨斯: 'https://media.prts.wiki/b/b8/%E5%A4%B4%E5%83%8F_%E7%BC%84%E9%BB%98%E5%BE%B7%E5%85%8B%E8%90%A8%E6%96%AF.png',
+  凯尔希: 'https://media.prts.wiki/c/c5/%E5%A4%B4%E5%83%8F_%E5%87%AF%E5%B0%94%E5%B8%8C.png',
+  '凯尔希·思衡托': 'https://media.prts.wiki/5/57/%E5%A4%B4%E5%83%8F_%E5%87%AF%E5%B0%94%E5%B8%8C%C2%B7%E6%80%9D%E8%A1%A1%E6%89%98.png',
+  莱伊: 'https://media.prts.wiki/6/6a/%E5%A4%B4%E5%83%8F_%E8%8E%B1%E4%BC%8A.png',
+  林: 'https://media.prts.wiki/a/aa/%E5%A4%B4%E5%83%8F_%E6%9E%97.png',
+  令: 'https://media.prts.wiki/2/2c/%E5%A4%B4%E5%83%8F_%E4%BB%A4.png',
+  能天使: 'https://media.prts.wiki/a/ad/%E5%A4%B4%E5%83%8F_%E8%83%BD%E5%A4%A9%E4%BD%BF.png',
+  泥岩: 'https://media.prts.wiki/0/06/%E5%A4%B4%E5%83%8F_%E6%B3%A5%E5%B2%A9.png',
+  年: 'https://media.prts.wiki/9/9c/%E5%A4%B4%E5%83%8F_%E5%B9%B4.png',
+  麒麟R夜刀: 'https://media.prts.wiki/e/e5/%E5%A4%B4%E5%83%8F_%E9%BA%92%E9%BA%9FR%E5%A4%9C%E5%88%80.png',
+  琴柳: 'https://media.prts.wiki/9/96/%E5%A4%B4%E5%83%8F_%E7%90%B4%E6%9F%B3.png',
+  若叶睦: 'https://media.prts.wiki/a/a0/%E5%A4%B4%E5%83%8F_%E8%8B%A5%E5%8F%B6%E7%9D%A6.png',
+  三角初华: 'https://media.prts.wiki/b/b4/%E5%A4%B4%E5%83%8F_%E4%B8%89%E8%A7%92%E5%88%9D%E5%8D%8E.png',
+  闪灵: 'https://media.prts.wiki/5/54/%E5%A4%B4%E5%83%8F_%E9%97%AA%E7%81%B5.png',
+  圣约送葬人: 'https://media.prts.wiki/7/7e/%E5%A4%B4%E5%83%8F_%E5%9C%A3%E7%BA%A6%E9%80%81%E8%91%AC%E4%BA%BA.png',
+  弑君者: 'https://media.prts.wiki/1/12/%E5%A4%B4%E5%83%8F_%E5%BC%91%E5%90%9B%E8%80%85.png',
+  司霆惊蛰: 'https://media.prts.wiki/5/5c/%E5%A4%B4%E5%83%8F_%E5%8F%B8%E9%9C%86%E6%83%8A%E8%9B%B0.png',
+  死芒: 'https://media.prts.wiki/d/d9/%E5%A4%B4%E5%83%8F_%E6%AD%BB%E8%8A%92.png',
+  塑心: 'https://media.prts.wiki/0/05/%E5%A4%B4%E5%83%8F_%E5%A1%91%E5%BF%83.png',
+  桃金娘: 'https://media.prts.wiki/9/9d/%E5%A4%B4%E5%83%8F_%E6%A1%83%E9%87%91%E5%A8%98.png',
+  提丰: 'https://media.prts.wiki/7/70/%E5%A4%B4%E5%83%8F_%E6%8F%90%E4%B8%B0.png',
+  望: 'https://media.prts.wiki/3/38/%E5%A4%B4%E5%83%8F_%E6%9C%9B.png',
+  新约能天使: 'https://media.prts.wiki/3/3a/%E5%A4%B4%E5%83%8F_%E6%96%B0%E7%BA%A6%E8%83%BD%E5%A4%A9%E4%BD%BF.png',
+  焰影苇草: 'https://media.prts.wiki/9/94/%E5%A4%B4%E5%83%8F_%E7%84%B0%E5%BD%B1%E8%8B%87%E8%8D%89.png',
+  伊内丝: 'https://media.prts.wiki/8/8c/%E5%A4%B4%E5%83%8F_%E4%BC%8A%E5%86%85%E4%B8%9D.png',
+  祐天寺若麦: 'https://media.prts.wiki/d/df/%E5%A4%B4%E5%83%8F_%E7%A5%90%E5%A4%A9%E5%AF%BA%E8%8B%A5%E9%BA%A6.png',
+  斩业星熊: 'https://media.prts.wiki/e/e5/%E5%A4%B4%E5%83%8F_%E6%96%A9%E4%B8%9A%E6%98%9F%E7%86%8A.png',
+  止颂: 'https://media.prts.wiki/7/72/%E5%A4%B4%E5%83%8F_%E6%AD%A2%E9%A2%82.png',
+  重岳: 'https://media.prts.wiki/0/09/%E5%A4%B4%E5%83%8F_%E9%87%8D%E5%B2%B3.png',
+  左乐: 'https://media.prts.wiki/e/e0/%E5%A4%B4%E5%83%8F_%E5%B7%A6%E4%B9%90.png',
 };
 
 const ALIAS_MAP: Record<string, string> = {
@@ -411,6 +459,7 @@ export interface ResolvedOperatorAvatar {
   name: string;
   cleanName: string;
   avatarUrl: string | null;
+  remoteAvatarUrl: string | null;
   canonicalTier?: OperatorTier;
 }
 
@@ -436,6 +485,7 @@ export function resolveOperatorAvatars(rawName: string): ResolvedOperatorAvatar[
         name: rawName,
         cleanName: directKey,
         avatarUrl: localAvatarUrl(PRTS_OPERATOR_AVATARS[directKey]),
+        remoteAvatarUrl: PRTS_OPERATOR_AVATARS[directKey],
         canonicalTier: PRTS_OPERATOR_TIERS[directKey],
       },
     ];
@@ -448,6 +498,7 @@ export function resolveOperatorAvatars(rawName: string): ResolvedOperatorAvatar[
         name: rawName,
         cleanName: aliasTarget,
         avatarUrl: localAvatarUrl(PRTS_OPERATOR_AVATARS[aliasTarget]),
+        remoteAvatarUrl: PRTS_OPERATOR_AVATARS[aliasTarget],
         canonicalTier: PRTS_OPERATOR_TIERS[aliasTarget],
       },
     ];
@@ -481,6 +532,7 @@ export function resolveOperatorAvatars(rawName: string): ResolvedOperatorAvatar[
       name: part,
       cleanName: canonical,
       avatarUrl: url ? localAvatarUrl(url) : null,
+      remoteAvatarUrl: url,
       canonicalTier: tier,
     });
   }
