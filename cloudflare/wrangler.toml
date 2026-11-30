@@ -12,6 +12,10 @@ binding = "DB"
 database_name = "prts-stronghold-db"
 database_id = "d3aac764-0363-4228-a1fb-96b4db217fd6"
 
+[[kv_namespaces]]
+binding = "PATCHES"
+id = "5ce778802cf04bb19e885fceeb8f2918"
+
 [vars]
 GITHUB_REPO = "Tenkinoko-Hen/prts-stronghold"
 MAX_DAILY_UPLOADS = "10"

@@ -103,18 +103,87 @@ async function putManifest(request, env) {
   return json({ ok: true, updatedAt });
 }
 
-async function getRelease(url, env, ctx) {
-  const [, tag, filename] = /^\/releases\/([^/]+)\/([^/]+)$/.exec(url.pathname) || [];
+const MAX_PATCH_ASSET_BYTES = 24 * 1024 * 1024;
+
+function parseReleasePath(pathname, prefix = '/releases/') {
+  if (!pathname.startsWith(prefix)) return null;
+  const rest = pathname.slice(prefix.length);
+  const parts = rest.split('/');
+  if (parts.length !== 2) return null;
+  const [tag, filename] = parts;
   if (!matches(tag, /^[A-Za-z0-9._-]{1,64}$/) || !matches(filename, /^[A-Za-z0-9._-]{1,128}$/)
-    || tag.includes('..') || filename.includes('..')) return json({ error: 'invalid_release_path' }, 400);
-  if (!matches(env.GITHUB_REPO, /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/) || env.GITHUB_REPO.includes('..')) {
-    return json({ error: 'release_proxy_unavailable' }, 503);
+    || tag.includes('..') || filename.includes('..')) return null;
+  return { tag, filename, key: `${tag}/${filename}` };
+}
+
+async function putReleaseAsset(request, url, env) {
+  if (!env.ADMIN_TOKEN) return json({ error: 'admin_unavailable' }, 503);
+  if (!await authorized(request.headers.get('Authorization'), env.ADMIN_TOKEN)) return json({ error: 'unauthorized' }, 401);
+  if (!env.PATCHES) return json({ error: 'patch_storage_unavailable' }, 503);
+  const parsed = parseReleasePath(url.pathname, '/v1/admin/releases/');
+  if (!parsed) return json({ error: 'invalid_release_path' }, 400);
+  const declaredLen = Number(request.headers.get('Content-Length') || 0);
+  if (declaredLen > MAX_PATCH_ASSET_BYTES) return json({ error: 'asset_too_large' }, 413);
+  const bytes = await request.arrayBuffer();
+  if (!bytes.byteLength || bytes.byteLength > MAX_PATCH_ASSET_BYTES) {
+    return json({ error: bytes.byteLength ? 'asset_too_large' : 'empty_asset' }, bytes.byteLength ? 413 : 400);
   }
+  const contentType = request.headers.get('Content-Type')
+    || (parsed.filename.endsWith('.zip') ? 'application/zip' : 'application/octet-stream');
+  await env.PATCHES.put(parsed.key, bytes, {
+    metadata: { contentType, size: bytes.byteLength, uploadedAt: new Date().toISOString() },
+  });
+  return json({ ok: true, key: parsed.key, size: bytes.byteLength });
+}
+
+async function deleteReleaseAsset(request, url, env) {
+  if (!env.ADMIN_TOKEN) return json({ error: 'admin_unavailable' }, 503);
+  if (!await authorized(request.headers.get('Authorization'), env.ADMIN_TOKEN)) return json({ error: 'unauthorized' }, 401);
+  if (!env.PATCHES) return json({ error: 'patch_storage_unavailable' }, 503);
+  const parsed = parseReleasePath(url.pathname, '/v1/admin/releases/');
+  if (!parsed) return json({ error: 'invalid_release_path' }, 400);
+  await env.PATCHES.delete(parsed.key);
+  return json({ ok: true, key: parsed.key });
+}
+
+async function getRelease(url, env, ctx) {
+  const parsed = parseReleasePath(url.pathname, '/releases/');
+  if (!parsed) return json({ error: 'invalid_release_path' }, 400);
+  const { tag, filename, key } = parsed;
 
   const cache = globalThis.caches?.default;
   const cacheKey = new Request(`${url.origin}${url.pathname}`);
   const cached = await cache?.match(cacheKey);
   if (cached) return cached;
+
+  // Serve private hot-update patches directly from Cloudflare KV (hidden from public GitHub Releases)
+  if (env.PATCHES) {
+    try {
+      const stored = await env.PATCHES.getWithMetadata(key, 'stream');
+      if (stored && stored.value) {
+        const headers = new Headers({
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': IMMUTABLE,
+          'Content-Type': stored.metadata?.contentType || (filename.endsWith('.zip') ? 'application/zip' : 'application/octet-stream'),
+          'X-PRTS-Asset-Origin': 'kv',
+        });
+        if (Number.isSafeInteger(stored.metadata?.size) && stored.metadata.size > 0) {
+          headers.set('Content-Length', String(stored.metadata.size));
+        }
+        const response = new Response(stored.value, { status: 200, headers });
+        if (cache) {
+          const write = cache.put(cacheKey, response.clone()).catch(() => {});
+          if (ctx?.waitUntil) ctx.waitUntil(write);
+          else await write;
+        }
+        return response;
+      }
+    } catch {}
+  }
+
+  if (!matches(env.GITHUB_REPO, /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/) || env.GITHUB_REPO.includes('..')) {
+    return json({ error: 'release_proxy_unavailable' }, 503);
+  }
 
   let upstreamUrl = `https://github.com/${env.GITHUB_REPO}/releases/download/${tag}/${filename}`;
   try {
@@ -152,9 +221,11 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
     const { method } = request;
-    if (method === 'GET' && pathname === '/health') return json({ ok: true, service: 'prts-stronghold-api', version: '1.0.0' });
+    if (method === 'GET' && pathname === '/health') return json({ ok: true, service: 'prts-stronghold-api', version: '1.1.0' });
     if (method === 'GET' && pathname === '/v1/manifest.json') return getManifest(url, env);
     if (method === 'PUT' && pathname === '/v1/admin/manifest') return putManifest(request, env);
+    if (method === 'PUT' && pathname.startsWith('/v1/admin/releases/')) return putReleaseAsset(request, url, env);
+    if (method === 'DELETE' && pathname.startsWith('/v1/admin/releases/')) return deleteReleaseAsset(request, url, env);
     if (method === 'GET' && pathname.startsWith('/releases/')) return getRelease(url, env, ctx);
     if (pathname === '/v1/comps' || pathname.startsWith('/v1/comps/')) {
       return json({ error: 'community_comps_not_enabled', message: '社区阵容库将在后续阶段开放' }, 501);

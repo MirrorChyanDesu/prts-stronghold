@@ -53,7 +53,7 @@ function put(manifest, bearer = token) {
 test('GET /health reports the service status', async () => {
   const response = await fixture().send('/health');
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, service: 'prts-stronghold-api', version: '1.0.0' });
+  assert.deepEqual(await response.json(), { ok: true, service: 'prts-stronghold-api', version: '1.1.0' });
 });
 
 test('manifest returns an empty typed target and rejects invalid selectors', async () => {
@@ -195,6 +195,50 @@ test('release proxy rejects traversal, encoded separators, illegal names and off
   assert.equal(fetchMock.mock.callCount(), 0);
   assert.equal((await send('/releases/v1/app.zip')).status, 502);
   assert.equal(fetchMock.mock.callCount(), 1);
+});
+
+test('admin KV release asset upload serves private patches without hitting GitHub', async (t) => {
+  const { env, send } = fixture();
+  const kvStore = new Map();
+  env.PATCHES = {
+    async put(key, value, opts) {
+      kvStore.set(key, { bytes: new Uint8Array(value), metadata: opts?.metadata });
+    },
+    async getWithMetadata(key) {
+      const hit = kvStore.get(key);
+      if (!hit) return { value: null, metadata: null };
+      return { value: hit.bytes, metadata: hit.metadata };
+    },
+    async delete(key) {
+      kvStore.delete(key);
+    },
+  };
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('should not hit GitHub when served from KV');
+  });
+  const payload = new Uint8Array([80, 75, 3, 4, 9, 8, 7]);
+  assert.equal((await send('/v1/admin/releases/hot-p2/app.zip', { method: 'PUT', body: payload })).status, 401);
+  const up = await send('/v1/admin/releases/hot-p2/app.zip', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/zip' },
+    body: payload,
+  });
+  assert.equal(up.status, 200);
+  assert.deepEqual(await up.json(), { ok: true, key: 'hot-p2/app.zip', size: payload.byteLength });
+
+  const down = await send('/releases/hot-p2/app.zip');
+  assert.equal(down.status, 200);
+  assert.equal(down.headers.get('X-PRTS-Asset-Origin'), 'kv');
+  assert.equal(down.headers.get('Cache-Control'), 'public, max-age=31536000, immutable');
+  assert.deepEqual(new Uint8Array(await down.arrayBuffer()), payload);
+  assert.equal(fetchMock.mock.callCount(), 0);
+
+  const del = await send('/v1/admin/releases/hot-p2/app.zip', {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(del.status, 200);
+  assert.equal(kvStore.size, 0);
 });
 
 test('community comps and subpaths are disabled', async () => {
