@@ -382,7 +382,7 @@
 .d-op-ban-fold summary { cursor:pointer; font-size:12px; font-weight:700; color:var(--text-secondary); list-style:none; display:flex; align-items:center; justify-content:space-between; }
 .d-op-ban-fold summary::after { content:"＋"; font-family:var(--font-mono); color:var(--accent-endfield); }
 .d-op-ban-fold[open] summary::after { content:"－"; }
-.d-ref-shell { position:absolute; inset:52px 0 0; display:grid; grid-template-rows:44px minmax(0,1fr); background:var(--protocol-dots),var(--bg-canvas); }
+.d-ref-shell { position:absolute; inset:52px 0 0; display:flex; flex-direction:column; overflow:hidden; background:var(--protocol-dots),var(--bg-canvas); }
 .d-ref-subnav { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:0 16px; background:var(--bg-surface); border-bottom:1px solid var(--border-hairline); overflow-x:auto; }
 .d-ref-tabs { display:flex; align-items:center; gap:4px; height:100%; }
 .d-ref-tabs button { display:inline-flex; align-items:center; gap:6px; height:100%; padding:0 12px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--text-secondary); font-size:12.5px; font-weight:700; white-space:nowrap; }

@@ -1621,7 +1621,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
 
       {/* 7. 辅助工具：2D 战术站位 */}
       {activeTab === 'tactical' && (
-        <div className="d-ref-body">
+        <div className="pe-tool-body">
           <Tactical2DMapView
             selectedMapId={selectedMapId}
             onSelectMapId={onSelectMapId}
@@ -1636,7 +1636,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = ({
 
       {/* 8. 辅助工具：叠层模拟器 */}
       {activeTab === 'calculator' && (
-        <div className="d-ref-body">
+        <div className="pe-tool-body">
           <StackingCalculatorView onOpenImage={onOpenImage} />
         </div>
       )}

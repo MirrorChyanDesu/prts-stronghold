@@ -3,10 +3,20 @@
 .pe-shell {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  width: 100%;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
   background: var(--bg-base, #0b0c0e);
   color: var(--text-primary, #eef1f5);
+}
+
+.pe-tool-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
 }
 
 /* 顶栏：6主查询页签 + 右侧2辅助工具 + 全局搜索 */
@@ -163,13 +173,17 @@
 
 .pe-comp-select {
   height: 30px;
-  max-width: 175px;
+  max-width: 195px;
   padding: 0 8px;
   background: #0a0c10;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 2px;
   color: #d6dde8;
   font-size: 11px;
+  line-height: 28px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   outline: none;
 }
 
@@ -526,6 +540,8 @@
   background: #13171f;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 2px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 138px;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 
@@ -897,6 +913,8 @@
   background: #13171f;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 2px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 130px;
 }
 
 .pe-weapon-card.is-transfer {
@@ -935,6 +953,8 @@
   background: #13171f;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 2px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 110px;
 }
 
 .pe-strat-img {
