@@ -101,7 +101,7 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-12-01 01:33（完成 **PC「03 战术资料」全量官方 V3_1 数据重构、盟约干员弹窗、全链路防卡顿优化（`058e08a`..`bc03f0e`）** + **客户端常驻热更新自动轮询弹窗修复（`a8fb731`）**；开发端 `2.4.0` 已验证上线 **`2.4.0-p7`**，已排程 **2026-12-01 09:00** 统一向全四端推送 **`hot-p4`** 覆盖 `2.2.0`/`2.2.3` 并保持 `stronghold/win` 开发端 `2.4.0-p7` 互不干扰）
+- **最后更新**：2026-12-01 08:50（已完成全四端 **`hot-p4`** 统一放量覆盖 `2.2.0` / `2.2.3`，同时保持 `stronghold/win` 开发端 **`2.4.0-p7`** 互不干扰；全量交付 PC「03 战术资料」官方 V3_1 重构、盟约干员弹窗、全链路防卡顿与常驻热更自动轮询弹窗）
 - **同步基线提交**：`bc03f0e`（其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
 - **最新验证结果**：
   - 全栈测试 **304/304 全绿**（`tsc --noEmit` 通过 + TS `147/147` + Node/Cloudflare Worker `85/85` + Python `72/72`）
@@ -121,9 +121,10 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（严格遵守用户约定：未获明确指令禁止自动推热更新 / tag / Release）**：
   - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
-  - **线上 `stable` 频道当前热更（2026-12-01 01:33 快照）**：
-    - `stronghold/win`：`2.4.0` → **`2.4.0-p7`**（`1,886,930 B` / `e4058e2a071a…` / `origin=kv`）；`2.2.3` → `2.2.3-p3`、`2.2.0` → `2.2.0-p3`（**已预约 2026-12-01 09:00 统一推 `hot-p4` 给 `2.2.0`/`2.2.3` 及另外三端，同时保留 `stronghold/win` `2.4.0-p7` 不降级不打扰**）。
-    - `stronghold/android` / `telemetry/win` / `telemetry/android`：当前 `2.2.0`/`2.2.3`/`2.4.0` 为 `hot-p3`（09:00 同步升级至 `hot-p4`）。
+  - **线上 `stable` 频道当前热更（2026-12-01 08:50 已全量放量校验通过）**：
+    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（KV `hot-p4-rel`，`1,886,930 B` / `e4058e2a071a…` / `origin=kv`）；`2.4.0` 开发端保持 **`2.4.0-p7`** 互不干扰。
+    - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**（KV `hot-p4-rel`，`1,886,930 B` / `e4058e2a071a…` / `origin=kv`）。
+    - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**（KV `hot-p4-rel`，`1,719,823 B` / `adec1b70dc7a…` / `origin=kv`）。
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
     - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.2.0`
     - **PC 完整版**：`PRTS-Stronghold-Full-2.2.0-Win64.exe`（234.99 MiB / 246,402,655 B，SHA-256 `a3553f470e39ef36ec6920de3049375f4b1cae5e1c75768aa1c5d940cdd6de57`）
@@ -133,7 +134,7 @@ npm run build
     - **配套工具**：`PRTS-C-Drive-Cleanup.bat`（标签 `PRTS-C盘残留与卸载清理.bat`，11,409 B）
   - **本机密钥状态**：家里机与公司机均已配齐仓外密钥 `work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`（家里机亦含 `cloudflare-api-token.txt`）。
 - **下次接续第一步**：
-  1. 执行 `git pull --ff-only origin main` 同步主线，核对 09:00 `hot-p4` 全端放量结果与用户对新版「03 战术资料」的实测反馈；
+  1. 执行 `git pull --ff-only origin main` 同步主线，跟进群内/公开用户对 `hot-p4` 新版「03 战术资料」与自动轮询热更的实测反馈；
   2. 后续视需求推进：**移动端「战术资料」同步重构**、**重打含单屏 OCR 提速（`8e1f93b`）的 PC 原生安装包**，或 [docs/CLOUD_HOTUPDATE_AND_COMPS_PLAN.md](CLOUD_HOTUPDATE_AND_COMPS_PLAN.md) Phase 2（社区阵容工坊）。
 - **已发布最新正式版本（`v2.1.0` · Latest，2026-11-27 15:01 同步刷新 PC 双包至 GitHub Release）**：
   - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.1.0`（PC 双包已基于 `ea4439a` 替换更新）
