@@ -230,10 +230,9 @@ test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站�
     ...baseProps,
     defaultTab: '阵容评论',
   }));
-  assert.match(commentsHtml, /按点赞数由高到低排序/);
-  assert.match(commentsHtml, /每 30 分钟一次/);
-  assert.match(commentsHtml, /自行删除/);
-  assert.match(commentsHtml, /发言\/回复间隔 30 分钟，支持自行删除/);
+  assert.match(commentsHtml, /按赞排序 · 30分钟限1条/);
+  assert.match(commentsHtml, /发表阵容评论/);
+  assert.match(commentsHtml, /登录后评论/);
 
   const withMapsHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
     ...baseProps,

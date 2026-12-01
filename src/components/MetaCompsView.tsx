@@ -1,12 +1,13 @@
 // 青逝痕 Tenkinoko 制作
 import { StrategyBadge } from './StrategyBadge';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RotateCcw, Search, Star, Upload } from 'lucide-react';
+import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, RotateCcw, Search, Star, Upload } from 'lucide-react';
 import { DesktopBanSync } from './DesktopBanSync';
 import { type BattleBanSyncState } from '../desktop/battleBanSync';
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import { DesktopCompGuide } from '../desktop/DesktopCompGuide';
 import type { WorkshopFormation, WorkshopLineup } from '../desktop/lineupWorkshopModel';
+import type { PlazaSession } from '../shared/plazaApi';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, BAN_SENSITIVE_OPERATORS, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 import { type BanPickState, getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
@@ -49,10 +50,19 @@ interface MetaCompsViewProps {
   stage?: 'picker' | 'detail';
   onStageChange?(stage: 'picker' | 'detail'): void;
   customComps?: MetaCompGuide[];
+  plazaComps?: MetaCompGuide[];
+  builtinStatsById?: Record<string, { likeCount: number; commentCount: number; favoriteCount: number; updatedAt: string }>;
   workshopMapPositions?: Record<string, Record<string, WorkshopFormation[]>>;
   onOpenWorkshop?(editLineupId?: string): void;
   favoriteCompIds?: readonly string[];
   onToggleFavoriteComp?(id: string): void;
+  likedCompIds?: readonly string[];
+  onToggleLikeComp?(id: string): void;
+  plazaSession?: PlazaSession | null;
+  onRequireAuth?(hint?: string): void;
+  onCommentCountChange?(compId: string, count: number): void;
+  onRefreshPlaza?(): void;
+  plazaSyncing?: boolean;
   onImportShareLineup?(lineup: WorkshopLineup): boolean;
 }
 
@@ -80,15 +90,26 @@ export function MetaCompsView(props: MetaCompsViewProps) {
   const [localFavorites, setLocalFavorites] = useState<string[]>(() => loadFavoriteCompIds());
   const favoriteList = props.favoriteCompIds ?? localFavorites;
   const favoriteSet = useMemo(() => new Set(favoriteList), [favoriteList]);
+  const likedSet = useMemo(() => new Set(props.likedCompIds ?? []), [props.likedCompIds]);
   const handleToggleFavorite = (compId: string) => {
     if (props.onToggleFavoriteComp) props.onToggleFavoriteComp(compId);
     else setLocalFavorites(toggleFavoriteCompId(compId));
   };
 
-  const allComps = useMemo(
-    () => (props.customComps?.length ? [...props.customComps, ...META_COMPS] : META_COMPS),
-    [props.customComps],
-  );
+  const allComps = useMemo(() => {
+    const stats = props.builtinStatsById;
+    const enrichedBuiltins = stats
+      ? META_COMPS.map(comp => {
+        const s = stats[comp.id];
+        return s ? { ...comp, likeCount: s.likeCount, commentCount: s.commentCount, favoriteCount: s.favoriteCount } : comp;
+      })
+      : META_COMPS;
+    return [
+      ...(props.customComps ?? []),
+      ...(props.plazaComps ?? []),
+      ...enrichedBuiltins,
+    ];
+  }, [props.builtinStatsById, props.customComps, props.plazaComps]);
   const evaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
   const filtered = useMemo(
     () => filterAndSortEvaluations(evaluations, {
@@ -188,6 +209,18 @@ export function MetaCompsView(props: MetaCompsViewProps) {
                 <option value="comments">评论最多</option>
                 <option value="date">最新日期</option>
               </select>
+              {props.onRefreshPlaza && (
+                <button
+                  type="button"
+                  className="d-button d-small"
+                  title="从云端增量同步最新社区广场阵容与点赞评论数"
+                  disabled={props.plazaSyncing}
+                  onClick={props.onRefreshPlaza}
+                >
+                  <RefreshCw size={12} className={props.plazaSyncing ? 'p-spin' : undefined} />
+                  <span>{props.plazaSyncing ? '同步中' : '刷新广场'}</span>
+                </button>
+              )}
               {props.onImportShareLineup && (
                 <button
                   type="button"
@@ -275,6 +308,7 @@ export function MetaCompsView(props: MetaCompsViewProps) {
               <span>TOP {currentPage * 6 + index + 1} · {comp.difficulty}</span>
               {isCustom && <em className="w-custom-badge" style={{ fontStyle: 'normal' }}>自建</em>}
               {isOnline && <em className="d-online-badge" style={{ fontStyle: 'normal' }}>线上</em>}
+              {isOnline && comp.authorNickname && <span className="d-card-author" title={`作者：${comp.authorNickname}`}>@{comp.authorNickname}</span>}
               <StrategyBadge text={comp.strategist} />
               <button
                 type="button"
@@ -307,7 +341,7 @@ export function MetaCompsView(props: MetaCompsViewProps) {
         })}{!filtered.length && (
           <p className="d-empty">
             {onlyOnlineSelected
-              ? '线上社区阵容广场将在下一阶段接入，可先浏览本地阵容或粘贴分享码导入。'
+              ? '线上社区暂无玩家发布的原创阵容，可前往「02 阵容工坊」发布你的第一套阵容，或点击右上角「刷新广场」同步。'
               : onlyFavoriteSelected
                 ? '尚未收藏任何阵容，点击卡片右上角星标即可加入收藏。'
                 : '当前筛选条件下暂无匹配阵容，请调整来源或关键词。'}
@@ -326,7 +360,12 @@ export function MetaCompsView(props: MetaCompsViewProps) {
       customMapPositions={props.workshopMapPositions?.[activeComp.id]}
       onEditWorkshop={props.onOpenWorkshop && activeComp.id.startsWith('workshop-') ? () => props.onOpenWorkshop!(activeComp.id) : undefined}
       isFavorite={favoriteSet.has(activeComp.id)}
-      onToggleFavorite={() => handleToggleFavorite(activeComp.id)} />}
+      onToggleFavorite={() => handleToggleFavorite(activeComp.id)}
+      isLiked={likedSet.has(activeComp.cloudCompId || activeComp.id)}
+      onToggleLike={props.onToggleLikeComp ? () => props.onToggleLikeComp!(activeComp.cloudCompId || activeComp.id) : undefined}
+      plazaSession={props.plazaSession ?? null}
+      onRequireAuth={props.onRequireAuth}
+      onCommentCountChange={props.onCommentCountChange} />}
     {dialog === 'operators' && <DesktopDialog title="本局禁用核心干员" onClose={() => setDialog(null)}><div className="d-ban-operator-grid">{BAN_SENSITIVE_OPERATORS.map(op => <button key={op.name} data-testid={`ban-op-${op.name}`} aria-pressed={banState.bannedOperators.includes(op.name)} onClick={() => toggle('bannedOperators', op.name)}><OperatorAvatar name={op.name} size="sm" /><span>{banState.bannedOperators.includes(op.name) ? '已禁用' : '未禁用'}</span></button>)}</div></DesktopDialog>}
     {dialog === 'help' && <DesktopDialog title="禁选与筛选帮助" onClose={() => setDialog(null)}><p>Windows 版通过本地实时采集自动从开局场景同步本局 Ban 盟约（需安装 Npcap 并以管理员身份启动），也可随时直接点击下方标签手动勾选或修改。</p><p>所有抓包数据仅在本机内存中处理，不保存原始包、不上传网络。附加盟约受限不代表其全部干员被禁，实际被禁的核心干员可在「手动禁用干员」中补充标记。</p><p>适配分衡量构筑风险，不是胜率。攻略标注「推导」的回合由多份资料补全，请根据经济、来牌与承压调整。</p></DesktopDialog>}
     {dialog === 'reset' && <DesktopDialog title="开始新局" onClose={() => setDialog(null)}><p>清空本局盟约与干员禁用条件，并回到 R1？</p><div className="d-inline"><button className="d-button" onClick={() => setDialog(null)}>保留本局</button><button className="d-button d-primary" onClick={() => void reset()}>确认开始新局</button></div>{resetError && <p role="alert">{resetError}</p>}</DesktopDialog>}

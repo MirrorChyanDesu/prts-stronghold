@@ -8,6 +8,8 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  CloudOff,
+  CloudUpload,
   Copy,
   Download,
   Eye,
@@ -126,6 +128,15 @@ import {
   formatShareCodeMessage,
   isShareCodeInput,
 } from '../shared/lineupShareCode';
+import {
+  compressDataUrlToUploadBlob,
+  deletePlazaComp,
+  publishPlazaComp,
+  updatePlazaComp,
+  uploadPlazaMediaBlob,
+  type PlazaCompRecord,
+  type PlazaSession,
+} from '../shared/plazaApi';
 
 function ResolvedZoomImg({ url, alt }: { url: string; alt: string }) {
   const resolved = useResolvedLineupImage(url);
@@ -194,6 +205,10 @@ export interface LineupWorkshopViewProps {
   onGoToGuide?: (compId: string) => void;
   onOpenImage?: (url: string, title: string) => void;
   editRequest?: { lineupId?: string; nonce: number } | null;
+  plazaSession?: PlazaSession | null;
+  onRequireAuth?: (hint?: string) => void;
+  onPlazaCompPublished?: (item: PlazaCompRecord) => void;
+  onPlazaCompDeleted?: (compId: string) => void;
   defaultStageEditorOpen?: boolean;
   defaultLineup?: WorkshopLineup;
   defaultDrawerTab?: DrawerTab;
@@ -296,6 +311,10 @@ export function LineupWorkshopView({
   onGoToGuide,
   onOpenImage,
   editRequest,
+  plazaSession = null,
+  onRequireAuth,
+  onPlazaCompPublished,
+  onPlazaCompDeleted,
   defaultStageEditorOpen = false,
   defaultLineup,
   defaultDrawerTab = 'operators',
@@ -386,6 +405,7 @@ export function LineupWorkshopView({
   const [validationIssues, setValidationIssues] = useState<WorkshopValidationIssue[]>([]);
   const [lastSavedId, setLastSavedId] = useState<string>('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [plazaBusy, setPlazaBusy] = useState(false);
   const [infographicBusy, setInfographicBusy] = useState(false);
   const [infographicError, setInfographicError] = useState('');
   const [infographicAuto, setInfographicAuto] = useState<RenderedInfographicResult | null>(null);
@@ -950,6 +970,97 @@ export function LineupWorkshopView({
     setLastSavedId(toCompId(normalized.id));
     setDialog('saveSuccess');
   }, [activeStage?.id, catalog, lineup, showToast, syncSavedLibrary]);
+
+  const handlePublishToPlaza = useCallback(async () => {
+    if (plazaBusy) return;
+    if (!plazaSession?.token) {
+      onRequireAuth?.('登录社区账号后即可发布阵容到全站广场，并支持原位更新与撤回');
+      return;
+    }
+    const normalized = normalizeLineupAlliancesForGuide(lineup, activeStage?.id ?? '', catalog);
+    const result = validateWorkshopLineup(normalized);
+    if (!result.valid) {
+      setValidationIssues(result.issues);
+      setDialog('validationErrors');
+      return;
+    }
+    setPlazaBusy(true);
+    try {
+      let cloudImageUrl = '';
+      const rawRef = normalized.summary.referenceImageUrl.trim();
+      const isCustomImg = normalized.summary.referenceImageSource === 'custom'
+        || (Boolean(rawRef) && normalized.summary.referenceImageSource !== 'auto');
+      if (isCustomImg && rawRef) {
+        if (rawRef.startsWith('https://cdn.arknightsprts.ggff.net/media/') || rawRef.startsWith('https://cdn.prts325.top/media/')) {
+          cloudImageUrl = rawRef;
+        } else {
+          const resolvedDataUrl = await resolveLineupImageUrl(rawRef);
+          if (resolvedDataUrl) {
+            const webpBlob = await compressDataUrlToUploadBlob(resolvedDataUrl);
+            const uploaded = await uploadPlazaMediaBlob(plazaSession.token, webpBlob);
+            cloudImageUrl = uploaded.url;
+          }
+        }
+      }
+
+      const cloudPayload: WorkshopLineup = {
+        ...normalized,
+        summary: {
+          ...normalized.summary,
+          referenceImageUrl: cloudImageUrl,
+          ...(cloudImageUrl ? { referenceImageSource: 'custom' as const } : {}),
+        },
+      };
+      if (!cloudImageUrl) {
+        delete cloudPayload.summary.referenceImageSource;
+      }
+
+      const isUpdate = Boolean(normalized.cloudCompId);
+      const res = isUpdate
+        ? await updatePlazaComp(plazaSession.token, normalized.cloudCompId!, cloudPayload)
+        : await publishPlazaComp(plazaSession.token, cloudPayload);
+
+      const linkedLocal: WorkshopLineup = {
+        ...normalized,
+        cloudCompId: res.item.id,
+        updatedAt: res.item.updatedAt,
+      };
+      upsertSavedWorkshopLineup(linkedLocal);
+      setLineup(linkedLocal);
+      syncSavedLibrary(loadSavedWorkshopLineups());
+      setHasUnsavedEdits(false);
+      onPlazaCompPublished?.(res.item);
+      showToast(isUpdate ? '已原位更新线上版本（保留原有赞与评论）' : '已发布到 PRTS 社区广场！');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '发布到广场失败，请稍后重试', 'error');
+    } finally {
+      setPlazaBusy(false);
+    }
+  }, [activeStage?.id, catalog, lineup, onPlazaCompPublished, onRequireAuth, plazaBusy, plazaSession?.token, showToast, syncSavedLibrary]);
+
+  const handleDeleteFromPlaza = useCallback(async () => {
+    if (plazaBusy || !lineup.cloudCompId) return;
+    if (!plazaSession?.token) {
+      onRequireAuth?.('请先登录原发布账号后再撤回线上版本');
+      return;
+    }
+    const targetId = lineup.cloudCompId;
+    setPlazaBusy(true);
+    try {
+      await deletePlazaComp(plazaSession.token, targetId);
+      const unlinked: WorkshopLineup = { ...lineup };
+      delete unlinked.cloudCompId;
+      upsertSavedWorkshopLineup(unlinked);
+      setLineup(unlinked);
+      syncSavedLibrary(loadSavedWorkshopLineups());
+      onPlazaCompDeleted?.(targetId);
+      showToast('已从社区广场撤回（本地自建备份已保留）');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '撤回线上阵容失败', 'error');
+    } finally {
+      setPlazaBusy(false);
+    }
+  }, [lineup, onPlazaCompDeleted, onRequireAuth, plazaBusy, plazaSession?.token, showToast, syncSavedLibrary]);
 
   const handleFixIssue = useCallback((issue: WorkshopValidationIssue) => {
     setDialog(null);
@@ -1711,6 +1822,21 @@ export function LineupWorkshopView({
                         <Download size={14} />
                         <span>导出 JSON 备份</span>
                       </button>
+                      {lineup.cloudCompId && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="w-menu-item"
+                          disabled={plazaBusy}
+                          onClick={() => {
+                            setJsonMenuOpen(false);
+                            void handleDeleteFromPlaza();
+                          }}
+                        >
+                          <CloudOff size={14} />
+                          <span>撤回线上发布</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1770,6 +1896,16 @@ export function LineupWorkshopView({
           >
             <Save size={13} />
             <span>校验并保存</span>
+          </button>
+          <button
+            type="button"
+            className={`w-btn w-btn-plaza${lineup.cloudCompId ? ' is-published' : ''}`}
+            disabled={plazaBusy}
+            title={lineup.cloudCompId ? '原位更新已发布的社区广场版本（保留点赞与评论）' : '一键发布当前阵容到全站社区广场'}
+            onClick={() => void handlePublishToPlaza()}
+          >
+            <CloudUpload size={13} />
+            <span>{plazaBusy ? '同步中…' : lineup.cloudCompId ? '更新线上' : '发布到广场'}</span>
           </button>
         </div>
       </header>

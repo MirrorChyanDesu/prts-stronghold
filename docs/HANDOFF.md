@@ -102,13 +102,24 @@ npm run build
 ## 4. 当前状态快照（每次里程碑更新）
 
 - **最后更新**：2026-12-01 23:06（完成社区化 Step 1（`6dd33f6`）+ Step 2 云端后端（本次提交）：抽离纯 ESM 同源校验与违禁词库、新增 Cloudflare D1 迁移 `0002_plaza_auth_comments.sql` 与 R2 图床绑定、实装统一邮箱+密码登录与阿里云 DirectMail/Resend 双发信、阵容增量同步、点赞收藏举报与严格 30 分钟冷却评论区后端；线上 Worker 尚未 deploy、热更新仍停留在 `2.4.0-p20`）
-- **同步基线提交**：`6dd33f6` + 本次 Step 2 提交（见 `git log -n 10 --oneline`）
+- **同步基线提交**：`3b0be71` + 本次 Step 3 & Step 4 提交（见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **345/345 全绿**（`tsc --noEmit` 通过 + TS `183/183` + Node/Cloudflare Worker `90/90`，其中 `worker.test.mjs` 使用 `node:sqlite` 真实执行 `schema.sql` 覆盖全部 13 项测试 + Python `72/72`）
-  - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，`dist/assets/` 已无 `community` / `aegir-guide`，完整保留 20 张官方战场 WebP）
-  - Electron `offscreen` 真实窗口在 **`1440×900`** 与 **`1024×700`** 双视口烟测全通过（`6dd33f6`）：验证顶栏无 `原图库`、来源单/多选切换与收藏星标、内置阵容按需直出一图流与纯净看图器、工坊「卸模组/卡普通」自动写入防翻车条、图片存入 `idb://lineup-img/`、`PRTS1-` 分享码导出再导入闭环，零控制台报错与零横向溢出
+  - 全栈测试 **347/347 全绿**（`tsc --noEmit` 通过 + TS `184/184` + Node/Cloudflare Worker `91/91`，含 `worker.test.mjs` 14 项真实 SQLite 与零扣费硬熔断测试 + Python `72/72`）
+  - 三端生产构建 `npm run build:telemetry` → `npm run build:plaza` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，`dist-plaza/` 仅含网页广场最小资产）
+  - Electron `offscreen` 真实窗口冒烟验收全绿：覆盖桌面端（顶栏社区账号弹窗、实时 `阵容评论` 面板、工坊「发布到广场」按钮）与公网网页广场 PC `1440×900`（`/` 40 套展示、`/comp/:id` 完整跟打与分享码、`/workshop` 在线工坊）及手机 `390×844`（单列跟打与评论、`/workshop` 电脑端限定引导），零控制台报错、零横向溢出
+  - **线上生产全链路验收通过**：
+    - 后端 API：`https://api.arknightsprts.ggff.net`（`prts-stronghold-api`，已迁入 D1 `0002_plaza_auth_comments.sql`、`releases` 表 `2.2.0-p4`/`2.2.3-p4`/`2.4.0-p20` 100% 保留、R2 `prts-stronghold-media` 私有 Standard 桶已绑定、40 套官方公式已导入、`GET /v1/comps/sync` 返回 `40` 条）
+    - 邮件发信：新购域名 `prts325.top` 托管于 Cloudflare 免费版，阿里云华东1 DirectMail `mail.prts325.top` 四项（DKIM/SPF/DMARC/MX）全绿验证通过，触发地址 `noreply@mail.prts325.top` 实测向真实 QQ 邮箱发送验证码返回 HTTP `200`；RAM 子账号 `prts-directmail` 仅绑定最小策略 `PRTSDirectMailSendOnly`（仅 `dm:SingleSendMail`）
+    - 零扣费硬熔断：R2 存储 `8.0 GB` / 月写 `20 万` / 月回源读 `150 万` + D1 前置拦截随机 404（0 R2 读消耗）+ Cloudflare 1 年边缘缓存；阿里云发信按北京时间（UTC+8）日限 `180` + 累计免费池 `1,900` 硬顶
+    - 公网网页广场：**`https://plaza.prts325.top`**（Cloudflare Workers Static Assets `prts-stronghold-plaza`，免费无限静态流量，`/`、`/comp/:id`、`/workshop` 均返回 HTTP `200`）
 - **本轮新增里程碑（已全部合入 `origin/main`）**：
-  -2. **Cloudflare 社区广场、统一邮箱密码账号、R2 图床与 30 分钟冷却评论后端（Step 2）**：
+  -4. **公网网页广场 `https://plaza.prts325.top` 上线（Step 4）**：
+     - [vite.plaza.config.ts](../vite.plaza.config.ts)、[plaza.html](../plaza.html)、[PlazaApp.tsx](../src/plaza/PlazaApp.tsx)、[plaza.css](../src/plaza/plaza.css) & [wrangler.plaza.toml](../cloudflare/wrangler.plaza.toml)：独立构建 `dist-plaza/` 并托管至 Cloudflare Workers Static Assets 绑定 `plaza.prts325.top`；支持免登录浏览、本局 Ban 选模拟重排、`/comp/:id` 桌面/手机响应式逐回合跟打与实时评论、`/workshop` 电脑端浏览器在线工坊（手机端清晰提示）、`PRTS1-` 分享码互通与桌面客户端下载引导。
+  -3. **桌面端完整接入社区广场、统一账号、实时评论与工坊一键发布（Step 3）**：
+     - [plazaApi.ts](../src/shared/plazaApi.ts)、[plazaSyncStore.ts](../src/shared/plazaSyncStore.ts) & [plazaSyncStore.test.ts](../src/shared/plazaSyncStore.test.ts)：实现前后端共享社区 API 客户端、WebP `<= 300 KB` 客户端压缩上传、IndexedDB 增量同步缓存（`prts-stronghold-plaza-v1`，断网秒开、联机增量合并 `deletedIds`/`viewerVotes`）。
+     - [PlazaAuthModal.tsx](../src/components/PlazaAuthModal.tsx)、[CompCommentsPanel.tsx](../src/components/CompCommentsPanel.tsx) & [plazaWidgets.css](../src/components/plazaWidgets.css)：实现邮箱+密码登录/注册（60s 倒计时验证码）/重置密码/改昵称弹窗，以及实时 `阵容评论` 面板（按赞排序、30 分钟冷却倒计时、一级回复、点赞/举报、有回复软删占位/无回复硬删）。
+     - [App.tsx](../src/App.tsx)、[MetaCompsView.tsx](../src/components/MetaCompsView.tsx)、[DesktopCompGuide.tsx](../src/desktop/DesktopCompGuide.tsx) & [LineupWorkshopView.tsx](../src/desktop/LineupWorkshopView.tsx)：桌面顶栏新增社区账号入口、`01 战术跟打` 实时同步线上阵容与官方点赞/评论数并支持实时点赞/收藏/评论、`02 阵容工坊` 新增「发布到广场 / 更新线上 / 撤回线上发布」并自动将自定义参考图压缩上传至 R2（自动生成一图流保持本地直出零云存储消耗）。
+  -2. **Cloudflare 社区广场、统一邮箱密码账号、R2 图床与 30 分钟冷却评论后端（Step 2 + 零扣费熔断加固）**：
      - [lineupValidator.mjs](../src/shared/lineupValidator.mjs) & [blockedWords.mjs](../src/shared/blockedWords.mjs)：抽离前后端同源纯 ESM `validLineup` 校验器与敏感违禁词过滤。
      - [schema.sql](../cloudflare/schema.sql)、[0002_plaza_auth_comments.sql](../cloudflare/migrations/0002_plaza_auth_comments.sql) & [wrangler.toml](../cloudflare/wrangler.toml)：在保留 `releases` 表不变前提下新增 `users` / `email_codes` / `sessions` / `comps` / `comp_votes` / `comp_comments` / `comment_votes` / `media_objects` / `rate_limits` 表与 `MEDIA` R2 桶绑定。
      - [mailer.mjs](../cloudflare/src/mailer.mjs)、[cryptoAuth.mjs](../cloudflare/src/cryptoAuth.mjs)、[plazaRoutes.mjs](../cloudflare/src/plazaRoutes.mjs) & [worker.mjs](../cloudflare/src/worker.mjs)：实装阿里云 DirectMail RPC 1.0 HMAC-SHA1 / Resend 双发信、Turnstile 校验、PBKDF2 密码哈希与 90 天滑动续期 Session、R2 300KB/sha256 去重与 8.5GB 容量熔断图床、`/v1/comps/sync` 增量同步、点赞/收藏/举报自动折叠、官方 40 套初始化接口、以及按赞排序/30 分钟发言回复统一冷却/有回复软删无回复硬删的评论区 API，并在 [worker.test.mjs](../cloudflare/worker.test.mjs) 通过真实 SQLite 测试。

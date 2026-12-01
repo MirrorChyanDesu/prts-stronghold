@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, PanelRight, Pin, Smartphone } from 'lucide-react';
+import { AppWindow, PanelRight, Pin, Smartphone, User } from 'lucide-react';
 import { PRODUCT_BRAND } from './brand/productBrand';
 import {
   META_COMPS,
@@ -11,6 +11,28 @@ import {
 import { MetaCompsView } from './components/MetaCompsView';
 import { PactEncyclopediaHub, type PactReferenceTab } from './components/PactEncyclopediaHub';
 import { ImageLightboxModal } from './components/ImageLightboxModal';
+import { PlazaAuthModal } from './components/PlazaAuthModal';
+import {
+  fetchMe,
+  loadStoredPlazaSession,
+  PlazaApiError,
+  saveStoredPlazaSession,
+  votePlazaComp,
+  type PlazaCompRecord,
+  type PlazaSession,
+} from './shared/plazaApi';
+import {
+  applyLocalPlazaCommentCount,
+  applyLocalPlazaCompDelete,
+  applyLocalPlazaCompUpsert,
+  applyLocalPlazaVotePatch,
+  buildPlazaGuidesAndMaps,
+  EMPTY_PLAZA_CACHE,
+  loadCachedPlazaState,
+  saveCachedPlazaState,
+  syncPlazaCacheIncremental,
+  type PlazaCacheState,
+} from './shared/plazaSyncStore';
 import {
   applyManualGuideRound,
   decideBanSyncAction,
@@ -102,13 +124,128 @@ export default function App() {
   useEffect(() => subscribeSeasonCatalog(() => setSeasonCatalog(getActiveSeasonCatalog())), []);
   const [savedWorkshopLineups, setSavedWorkshopLineups] = useState<WorkshopLineup[]>(() => loadSavedWorkshopLineups());
   const [favoriteCompIds, setFavoriteCompIds] = useState<string[]>(() => loadFavoriteCompIds());
+  const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
+  const [authModalState, setAuthModalState] = useState<{ open: boolean; hint?: string }>({ open: false });
+  const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
+  const [plazaSyncing, setPlazaSyncing] = useState(false);
+
+  const openAuthModal = useCallback((hint?: string) => {
+    setAuthModalState({ open: true, hint });
+  }, []);
+
+  const refreshPlaza = useCallback(async (forceFull = false, tokenOverride?: string | null) => {
+    const token = tokenOverride !== undefined ? tokenOverride : plazaSession?.token;
+    setPlazaSyncing(true);
+    try {
+      const next = await syncPlazaCacheIncremental({ token, forceFull });
+      setPlazaCache(next);
+    } catch {
+      // keep cached offline data cleanly
+    } finally {
+      setPlazaSyncing(false);
+    }
+  }, [plazaSession?.token]);
+
   useEffect(() => {
     void migrateInlineLineupImages().then(changed => {
       if (changed > 0) setSavedWorkshopLineups(loadSavedWorkshopLineups());
     });
+    let cancelled = false;
+    void loadCachedPlazaState().then(cached => {
+      if (!cancelled) setPlazaCache(cached);
+      void syncPlazaCacheIncremental({ token: loadStoredPlazaSession()?.token }).then(synced => {
+        if (!cancelled) setPlazaCache(synced);
+      }).catch(() => {});
+    });
+    const stored = loadStoredPlazaSession();
+    if (stored?.token) {
+      void fetchMe(stored.token).then(user => {
+        if (cancelled) return;
+        const next: PlazaSession = { ...stored, user };
+        saveStoredPlazaSession(next);
+        setPlazaSession(next);
+      }).catch(err => {
+        if (cancelled) return;
+        if (err instanceof PlazaApiError && err.status === 401) {
+          saveStoredPlazaSession(null);
+          setPlazaSession(null);
+        }
+      });
+    }
+    return () => { cancelled = true; };
   }, []);
+
+  const mergedFavoriteIds = useMemo(() => {
+    if (!plazaSession) return favoriteCompIds;
+    return Array.from(new Set([...favoriteCompIds, ...plazaCache.favoritedIds]));
+  }, [favoriteCompIds, plazaCache.favoritedIds, plazaSession]);
+
   const handleToggleFavoriteComp = useCallback((compId: string) => {
     setFavoriteCompIds(toggleFavoriteCompId(compId));
+    if (!plazaSession?.token) return;
+    if (compId.startsWith('workshop-')) return;
+    void votePlazaComp(plazaSession.token, compId, 'favorite').then(res => {
+      setPlazaCache(prev => {
+        const next = applyLocalPlazaVotePatch(prev, compId, {
+          kind: 'favorite',
+          active: res.active,
+          likeCount: res.likeCount,
+          favoriteCount: res.favoriteCount,
+        });
+        void saveCachedPlazaState(next);
+        return next;
+      });
+    }).catch(() => {});
+  }, [plazaSession?.token]);
+
+  const handleToggleLikeComp = useCallback((compId: string) => {
+    if (!plazaSession?.token) {
+      openAuthModal('登录社区账号后即可为阵容点赞');
+      return;
+    }
+    if (compId.startsWith('workshop-')) return;
+    void votePlazaComp(plazaSession.token, compId, 'upvote').then(res => {
+      setPlazaCache(prev => {
+        const next = applyLocalPlazaVotePatch(prev, compId, {
+          kind: 'upvote',
+          active: res.active,
+          likeCount: res.likeCount,
+          favoriteCount: res.favoriteCount,
+        });
+        void saveCachedPlazaState(next);
+        return next;
+      });
+    }).catch(err => {
+      if (err instanceof PlazaApiError && err.status === 401) {
+        saveStoredPlazaSession(null);
+        setPlazaSession(null);
+        openAuthModal('登录已过期，请重新登录后点赞');
+      }
+    });
+  }, [openAuthModal, plazaSession?.token]);
+
+  const handleCommentCountChange = useCallback((compId: string, count: number) => {
+    setPlazaCache(prev => {
+      const next = applyLocalPlazaCommentCount(prev, compId, count);
+      if (next !== prev) void saveCachedPlazaState(next);
+      return next;
+    });
+  }, []);
+
+  const handlePlazaCompPublished = useCallback((item: PlazaCompRecord) => {
+    setPlazaCache(prev => {
+      const next = applyLocalPlazaCompUpsert(prev, item);
+      void saveCachedPlazaState(next);
+      return next;
+    });
+  }, []);
+
+  const handlePlazaCompDeleted = useCallback((compId: string) => {
+    setPlazaCache(prev => {
+      const next = applyLocalPlazaCompDelete(prev, compId);
+      void saveCachedPlazaState(next);
+      return next;
+    });
   }, []);
   const handleImportShareLineup = useCallback((lineup: WorkshopLineup) => {
     if (!upsertSavedWorkshopLineup(lineup)) return false;
@@ -345,13 +482,20 @@ export default function App() {
     () => savedWorkshopLineups.map(l => workshopLineupToMetaCompGuide(l, seasonCatalog)),
     [savedWorkshopLineups, seasonCatalog],
   );
+  const { plazaGuides, plazaMapPositions, builtinStatsById } = useMemo(
+    () => buildPlazaGuidesAndMaps(plazaCache, seasonCatalog),
+    [plazaCache, seasonCatalog],
+  );
   const allComps = useMemo(
-    () => (customComps.length ? [...customComps, ...META_COMPS] : META_COMPS),
-    [customComps],
+    () => [...customComps, ...plazaGuides, ...META_COMPS],
+    [customComps, plazaGuides],
   );
   const workshopMapPositions = useMemo(
-    () => Object.fromEntries(savedWorkshopLineups.map(l => [l.id.startsWith('workshop-') ? l.id : `workshop-${l.id}`, l.mapPositions])),
-    [savedWorkshopLineups],
+    () => ({
+      ...plazaMapPositions,
+      ...Object.fromEntries(savedWorkshopLineups.map(l => [l.id.startsWith('workshop-') ? l.id : `workshop-${l.id}`, l.mapPositions])),
+    }),
+    [plazaMapPositions, savedWorkshopLineups],
   );
 
   const activeComp = allComps.find((c) => c.id === selectedCompId) || allComps[0] || META_COMPS[0];
@@ -568,6 +712,15 @@ export default function App() {
             </button>
           )}
           <HotUpdateControl variant="desktop" />
+          <button
+            type="button"
+            onClick={() => openAuthModal()}
+            title={plazaSession ? `社区广场账号：${plazaSession.user.nickname}（${plazaSession.user.email}）` : '登录或注册 PRTS 社区广场账号（用于发布阵容、评论与点赞）'}
+            className={`d-button d-small d-pin-btn p-account-btn${plazaSession ? ' is-pinned' : ''}`}
+          >
+            <User size={13} />
+            <span>{plazaSession ? plazaSession.user.nickname : '社区账号'}</span>
+          </button>
           {isEmulatorClientSource(clientSource) && (desktopAPI?.windowLayout || isMumuDemo) && (
             <button
               type="button"
@@ -648,10 +801,19 @@ export default function App() {
         }}
         onJumpToTransfers={() => openReference('transfers')}
         customComps={customComps}
+        plazaComps={plazaGuides}
+        builtinStatsById={builtinStatsById}
         workshopMapPositions={workshopMapPositions}
         onOpenWorkshop={openWorkshop}
-        favoriteCompIds={favoriteCompIds}
+        favoriteCompIds={mergedFavoriteIds}
         onToggleFavoriteComp={handleToggleFavoriteComp}
+        likedCompIds={plazaCache.likedIds}
+        onToggleLikeComp={handleToggleLikeComp}
+        plazaSession={plazaSession}
+        onRequireAuth={openAuthModal}
+        onCommentCountChange={handleCommentCountChange}
+        onRefreshPlaza={() => void refreshPlaza(false)}
+        plazaSyncing={plazaSyncing}
         onImportShareLineup={handleImportShareLineup}
       />
 
@@ -722,6 +884,10 @@ export default function App() {
               onGoToGuide={handleGoToGuideFromWorkshop}
               onOpenImage={handleOpenImage}
               editRequest={workshopEditRequest}
+              plazaSession={plazaSession}
+              onRequireAuth={openAuthModal}
+              onPlazaCompPublished={handlePlazaCompPublished}
+              onPlazaCompDeleted={handlePlazaCompDeleted}
             />
           </Suspense>
         </WorkshopKeepAlivePanel>
@@ -735,6 +901,16 @@ export default function App() {
           onClose={() => setLightboxImage(null)}
         />
       )}
+      <PlazaAuthModal
+        open={authModalState.open}
+        session={plazaSession}
+        hint={authModalState.hint}
+        onSessionChange={next => {
+          setPlazaSession(next);
+          void refreshPlaza(true, next?.token ?? null);
+        }}
+        onClose={() => setAuthModalState({ open: false })}
+      />
       {desktopAPI?.lanSync && lanState && (
         <LanSyncDialog
           open={lanDialogOpen}

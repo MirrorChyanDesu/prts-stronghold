@@ -1,0 +1,6 @@
+name = "prts-stronghold-plaza"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "../dist-plaza"
+not_found_handling = "single-page-application"

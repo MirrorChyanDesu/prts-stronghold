@@ -1,0 +1,339 @@
+// 青逝痕 Tenkinoko 制作
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Flag, Heart, MessageSquare, RefreshCw, Reply, Send, Trash2, X } from 'lucide-react';
+import {
+  createCompComment,
+  deleteCompComment,
+  listCompComments,
+  PlazaApiError,
+  voteCompComment,
+  type PlazaCommentItem,
+  type PlazaSession,
+} from '../shared/plazaApi';
+import './plazaWidgets.css';
+
+interface CompCommentsPanelProps {
+  compId: string;
+  session: PlazaSession | null;
+  onRequireAuth(hint?: string): void;
+  onCommentCountChange?(compId: string, count: number): void;
+  isLocalOnly?: boolean;
+}
+
+const COOLDOWN_MS = 30 * 60 * 1000;
+
+function formatCommentTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  const diffMin = Math.floor((Date.now() - ts) / 60000);
+  if (diffMin < 1) return '刚刚';
+  if (diffMin < 60) return `${diffMin} 分钟前`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr} 小时前`;
+  return iso.slice(5, 16).replace('T', ' ');
+}
+
+export function CompCommentsPanel({
+  compId,
+  session,
+  onRequireAuth,
+  onCommentCountChange,
+  isLocalOnly = false,
+}: CompCommentsPanelProps) {
+  const [items, setItems] = useState<PlazaCommentItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [content, setContent] = useState('');
+  const [replyTo, setReplyTo] = useState<{ id: string; nickname: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
+  const [cooldownUntilMs, setCooldownUntilMs] = useState<number>(0);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const lastTs = session?.user.lastCommentAt ? Date.parse(session.user.lastCommentAt) : 0;
+    if (Number.isFinite(lastTs) && lastTs > 0) {
+      setCooldownUntilMs(prev => Math.max(prev, lastTs + COOLDOWN_MS));
+    }
+  }, [session?.user.lastCommentAt]);
+
+  const cooldownRemainingSec = Math.max(0, Math.ceil((cooldownUntilMs - nowTick) / 1000));
+
+  useEffect(() => {
+    if (cooldownRemainingSec <= 0) return;
+    const timer = window.setInterval(() => setNowTick(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, [cooldownRemainingSec > 0]);
+
+  const loadComments = useCallback(async (signal?: AbortSignal) => {
+    if (isLocalOnly || !compId) {
+      setItems([]);
+      setLoadError('');
+      return;
+    }
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await listCompComments(compId, session?.token, signal);
+      setItems(res.items);
+      const visibleCount = res.items.filter(c => !c.isDeleted).length;
+      onCommentCountChange?.(compId, visibleCount);
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      setLoadError(err instanceof Error ? err.message : '加载评论失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [compId, isLocalOnly, onCommentCountChange, session?.token]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setReplyTo(null);
+    setActionError('');
+    setActionNotice('');
+    void loadComments(controller.signal);
+    return () => controller.abort();
+  }, [loadComments]);
+
+  const visibleCount = useMemo(() => items.filter(c => !c.isDeleted).length, [items]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session) {
+      onRequireAuth('登录后即可发表实战评价与回复（无需验证码，密码直登）');
+      return;
+    }
+    const trimmed = content.trim();
+    if (trimmed.length < 2) {
+      setActionError('评论至少需要 2 个字');
+      return;
+    }
+    if (submitting) return;
+    setSubmitting(true);
+    setActionError('');
+    setActionNotice('');
+    try {
+      const res = await createCompComment(session.token, compId, trimmed, replyTo?.id ?? null);
+      const nextList = [res.item, ...items].sort((a, b) => b.likeCount - a.likeCount || b.createdAt.localeCompare(a.createdAt));
+      setItems(nextList);
+      setContent('');
+      setReplyTo(null);
+      setCooldownUntilMs(Date.now() + COOLDOWN_MS);
+      setNowTick(Date.now());
+      onCommentCountChange?.(compId, nextList.filter(c => !c.isDeleted).length);
+    } catch (err) {
+      if (err instanceof PlazaApiError && err.retryAfterSeconds) {
+        setCooldownUntilMs(Date.now() + err.retryAfterSeconds * 1000);
+        setNowTick(Date.now());
+      }
+      setActionError(err instanceof Error ? err.message : '发表评论失败');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVote = async (commentId: string, kind: 'upvote' | 'report') => {
+    if (!session) {
+      onRequireAuth('登录后即可点赞或反馈评论');
+      return;
+    }
+    setActionError('');
+    setActionNotice('');
+    try {
+      const res = await voteCompComment(session.token, commentId, kind);
+      if (kind === 'report') {
+        setActionNotice('已记录举报反馈，感谢维护社区环境');
+        return;
+      }
+      setItems(prev => prev
+        .map(c => c.id === commentId ? { ...c, likeCount: res.likeCount, viewerLiked: res.active } : c)
+        .sort((a, b) => b.likeCount - a.likeCount || b.createdAt.localeCompare(a.createdAt)));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '操作失败');
+    }
+  };
+
+  const handleDelete = async (commentId: string) => {
+    if (!session) return;
+    setActionError('');
+    try {
+      const res = await deleteCompComment(session.token, commentId);
+      setItems(prev => {
+        const next = res.softDeleted
+          ? prev.map(c => c.id === commentId
+            ? { ...c, isDeleted: true, status: 'deleted' as const, authorNickname: '', content: '该评论已由作者删除', isMine: false }
+            : c)
+          : prev.filter(c => c.id !== commentId);
+        onCommentCountChange?.(compId, next.filter(c => !c.isDeleted).length);
+        return next;
+      });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '删除评论失败');
+    }
+  };
+
+  if (isLocalOnly) {
+    return (
+      <div className="d-comments-panel">
+        <div className="d-comments-head">
+          <strong>阵容评论</strong>
+          <span className="d-comments-badge">本地未发布阵容</span>
+        </div>
+        <p className="d-comments-note">
+          当前为仅保存在本机的自建阵容。前往 <strong>02 阵容工坊</strong> 点击「发布到广场」后，即可开放全站评论与点赞交流。
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="d-comments-panel p-comments-live">
+      <div className="d-comments-head">
+        <strong>
+          <MessageSquare size={13} aria-hidden="true" />
+          阵容评论 <small>({visibleCount})</small>
+        </strong>
+        <div className="p-comments-head-right">
+          <span className="d-comments-badge">按赞排序 · 30分钟限1条</span>
+          <button
+            type="button"
+            className="d-icon p-mini-icon"
+            aria-label="刷新评论"
+            title="刷新评论"
+            disabled={loading}
+            onClick={() => void loadComments()}
+          >
+            <RefreshCw size={12} className={loading ? 'p-spin' : undefined} />
+          </button>
+        </div>
+      </div>
+
+      <form className="d-comments-composer" onSubmit={e => void handleSubmit(e)}>
+        {replyTo && (
+          <div className="p-reply-banner">
+            <span>回复 @{replyTo.nickname}</span>
+            <button type="button" aria-label="取消回复" onClick={() => setReplyTo(null)}>
+              <X size={12} />
+            </button>
+          </div>
+        )}
+        <textarea
+          className="d-comments-input"
+          rows={2}
+          maxLength={400}
+          aria-label="发表阵容评论"
+          value={content}
+          onChange={e => { setContent(e.target.value); setActionError(''); }}
+          placeholder={
+            !session
+              ? '点击右侧登录后即可发表实战反馈、站位细节或替代方案…'
+              : cooldownRemainingSec > 0
+                ? `发言冷却中（还剩约 ${Math.ceil(cooldownRemainingSec / 60)} 分钟）…`
+                : '分享实战体验、翻车避坑或变阵心得（2–400 字）…'
+          }
+          disabled={submitting || (Boolean(session) && cooldownRemainingSec > 0)}
+        />
+        <div className="d-comments-actions">
+          <span className="p-comment-counter">
+            {cooldownRemainingSec > 0
+              ? `冷却剩余 ${Math.ceil(cooldownRemainingSec / 60)} 分钟`
+              : `${[...content].length}/400`}
+          </span>
+          {!session ? (
+            <button
+              type="button"
+              className="d-button d-primary d-small"
+              onClick={() => onRequireAuth('登录社区账号后即可发表评论与点赞')}
+            >
+              登录后评论
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="d-button d-primary d-small"
+              disabled={submitting || cooldownRemainingSec > 0 || content.trim().length < 2}
+            >
+              <Send size={12} />
+              {submitting ? '发送中…' : replyTo ? '发表回复' : '发表评论'}
+            </button>
+          )}
+        </div>
+      </form>
+
+      {actionError && <p className="p-comment-msg is-error" role="alert">{actionError}</p>}
+      {actionNotice && <p className="p-comment-msg is-ok">{actionNotice}</p>}
+      {loadError && (
+        <p className="p-comment-msg is-error">
+          {loadError}
+          <button type="button" className="d-text-button" onClick={() => void loadComments()}>重试</button>
+        </p>
+      )}
+
+      <div className="p-comments-list" aria-live="polite">
+        {loading && !items.length && <p className="d-muted p-comments-empty">正在加载社区评论…</p>}
+        {!loading && !loadError && !items.length && (
+          <p className="d-muted p-comments-empty">暂无评论，欢迎分享你的实战体感与避坑提示。</p>
+        )}
+        {items.map(item => (
+          <article key={item.id} className={`p-comment-item${item.isDeleted ? ' is-deleted' : ''}`}>
+            <div className="p-comment-meta">
+              <strong className="p-comment-author">
+                {item.isDeleted ? '已删除' : item.authorNickname}
+              </strong>
+              {item.replyToNickname && !item.isDeleted && (
+                <span className="p-comment-reply-tag">回复 @{item.replyToNickname}</span>
+              )}
+              <span className="p-comment-time">{formatCommentTime(item.createdAt)}</span>
+            </div>
+            <p className="p-comment-body">{item.content}</p>
+            {!item.isDeleted && (
+              <div className="p-comment-foot">
+                <button
+                  type="button"
+                  className={`p-comment-btn${item.viewerLiked ? ' is-active' : ''}`}
+                  aria-pressed={item.viewerLiked}
+                  onClick={() => void handleVote(item.id, 'upvote')}
+                >
+                  <Heart size={11} fill={item.viewerLiked ? 'currentColor' : 'none'} />
+                  <span>{item.likeCount}</span>
+                </button>
+                <button
+                  type="button"
+                  className="p-comment-btn"
+                  onClick={() => {
+                    if (!session) {
+                      onRequireAuth('登录后即可回复评论');
+                      return;
+                    }
+                    setReplyTo({ id: item.id, nickname: item.authorNickname });
+                  }}
+                >
+                  <Reply size={11} />回复
+                </button>
+                {item.isMine ? (
+                  <button
+                    type="button"
+                    className="p-comment-btn is-danger"
+                    onClick={() => void handleDelete(item.id)}
+                  >
+                    <Trash2 size={11} />删除
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="p-comment-btn"
+                    title="举报违规评论"
+                    onClick={() => void handleVote(item.id, 'report')}
+                  >
+                    <Flag size={11} />举报
+                  </button>
+                )}
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}

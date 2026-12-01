@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Map as MapIcon, Maximize2, Pencil, Sparkles, Star } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Sparkles, Star } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
@@ -11,6 +11,8 @@ import { DesktopDialog } from './DesktopDialog';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
 import { DerivedText } from '../components/DerivedText';
 import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
+import { CompCommentsPanel } from '../components/CompCommentsPanel';
+import type { PlazaSession } from '../shared/plazaApi';
 import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from './lineupWorkshopModel';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
 import { useResolvedLineupImage } from './lineupImageStore';
@@ -45,9 +47,14 @@ interface Props {
   defaultTab?: (typeof guideTabs)[number];
   isFavorite?: boolean;
   onToggleFavorite?(): void;
+  isLiked?: boolean;
+  onToggleLike?(): void;
+  plazaSession?: PlazaSession | null;
+  onRequireAuth?(hint?: string): void;
+  onCommentCountChange?(compId: string, count: number): void;
 }
 
-export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, defaultTab = '打法与出装', isFavorite = false, onToggleFavorite }: Props) {
+export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, defaultTab = '打法与出装', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'mapPositions' | null>(null);
   const [operator, setOperator] = useState<GuideOperator | null>(null);
@@ -128,6 +135,18 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
         </span>;
       })}</div>
       {hasCustomMaps && <button type="button" className="d-button" onClick={() => setDialog('mapPositions')}><MapIcon size={14} />站位预览</button>}
+      {onToggleLike && (comp.sourceKind !== 'custom' || comp.cloudCompId) && (
+        <button
+          type="button"
+          className={`d-button d-like-header-btn${isLiked ? ' is-liked' : ''}`}
+          aria-pressed={isLiked}
+          title={isLiked ? '取消点赞' : '点赞阵容'}
+          onClick={onToggleLike}
+        >
+          <Heart size={14} fill={isLiked ? 'currentColor' : 'none'} />
+          <span>{typeof comp.likeCount === 'number' ? comp.likeCount : 0}</span>
+        </button>
+      )}
       {onToggleFavorite && <button type="button" className={`d-button d-fav-header-btn${isFavorite ? ' is-fav' : ''}`} aria-pressed={isFavorite} title={isFavorite ? '取消收藏' : '收藏阵容'} onClick={onToggleFavorite}><Star size={14} fill={isFavorite ? 'currentColor' : 'none'} />{isFavorite ? '已收藏' : '收藏'}</button>}
       {onEditWorkshop && <button type="button" className="d-button" onClick={onEditWorkshop}><Pencil size={14} />编辑阵容</button>}
     </header>
@@ -195,27 +214,13 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
           <button className="d-strategy-open" aria-label="查看策略详情" onClick={() => setDialog('strategy')}><StrategyBadge text={comp.strategist} /><ChevronRight size={14} /></button>
           </>}
           {tab === '阵容评论' && (
-            <div className="d-comments-panel">
-              <div className="d-comments-head">
-                <strong>阵容评论</strong>
-                <span className="d-comments-badge">即将开放 · 社区广场账号</span>
-              </div>
-              <p className="d-comments-note">
-                社区账号上线后将开放实战讨论：<strong>按点赞数由高到低排序</strong>，不设额外徽章；发言与回复统一<strong>每 30 分钟一次</strong>，且均支持<strong>自行删除</strong>。
-              </p>
-              <div className="d-comments-composer">
-                <textarea
-                  className="d-comments-input"
-                  rows={2}
-                  disabled
-                  aria-label="评论输入框（即将开放）"
-                  placeholder="社区账号上线后可发表评论（发言/回复间隔 30 分钟，支持自行删除）…"
-                />
-                <div className="d-comments-actions">
-                  <button type="button" className="d-button d-small" disabled>发表评论</button>
-                </div>
-              </div>
-            </div>
+            <CompCommentsPanel
+              compId={comp.cloudCompId || comp.id}
+              session={plazaSession}
+              onRequireAuth={hint => onRequireAuth?.(hint)}
+              onCommentCountChange={onCommentCountChange}
+              isLocalOnly={comp.sourceKind === 'custom' && !comp.cloudCompId}
+            />
           )}
           {tab === '全回合轴' && <ol className="d-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span><DerivedText text={item.action} /></span></button></li>)}</ol>}
           </div>
