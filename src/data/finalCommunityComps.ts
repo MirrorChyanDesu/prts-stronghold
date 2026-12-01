@@ -15,7 +15,7 @@ export const FINAL_COMMUNITY_COMPS: MetaCompGuide[] = [
     "3精准",
     "远见（可选）"
   ],
-  "imageUrl": "/assets/community/siracusa-precision.png",
+  "imageUrl": "",
   "coreHighlight": "三本空弦、伺夜与复奏衔接，留对子碰四阶。后期补贝洛内，六叙二精准先稳住，有转职再补三精准。",
   "equipmentTips": [
     "前期悬赏选择能完成的档位，优先对子；没有好对子就买能守路的牌，不能把悬赏收益预支为固定资金。",
@@ -225,7 +225,7 @@ export const FINAL_COMMUNITY_COMPS: MetaCompGuide[] = [
     "3坚守",
     "2助力（过渡）"
   ],
-  "imageUrl": "/assets/community/siracusa-bastion.png",
+  "imageUrl": "",
   "coreHighlight": "罗比菈塔保坚守，贝洛内承担输出。按空位选三叙三坚守或六叙二坚守，六阶仅作取得后的补强。",
   "equipmentTips": [
     "罗比菈塔是来源明确的核心；原图没有可核实的完整装备名称，不指定所谓必出神装。",
@@ -425,7 +425,7 @@ export const FINAL_COMMUNITY_COMPS: MetaCompGuide[] = [
     "聚合",
     "坚守（按需）"
   ],
-  "imageUrl": "/assets/community/yan-double-chen.png",
+  "imageUrl": "",
   "coreHighlight": "拜松过渡，三本风絮，四本补仇白、余和华法琳。双火陈到位后可四本收束；慢升本六炎另列方案。",
   "equipmentTips": [
     "来源建议战前准备带拜松、短带、霜叶，支援选火陈；原文技能为拜松1、短带2、霜叶1、仇白1用于叠灵巧，未确认的昵称保持原称，不强行绑定干员。",
@@ -638,9 +638,7 @@ export const FINAL_COMMUNITY_COMPS: MetaCompGuide[] = [
     "不屈（可选）",
     "聚合/协防（Boss补）"
   ],
-  "imageUrl": "/assets/community/eunectes-two-tier-guide.jpg",
-  "secondaryImageUrl": "/assets/community/source-044.jpg",
-  "coreHighlight": "两只精锐大丑各六金镜为目标，逐只保证灵巧覆盖。成型后可升三补协防、升四补治疗，装备出口按资源选择。",
+  "imageUrl": "",  "coreHighlight": "两只精锐大丑各六金镜为目标，逐只保证灵巧覆盖。成型后可升三补协防、升四补治疗，装备出口按资源选择。",
   "equipmentTips": [
     "找牌顺序：奇迹与灵巧户口够用后，优先复数云迹；前期承曦格雷伊场上保一只。045作者反对抓无关对子、囤普通装备或为电话买空装备池，空弦最多保一只对云迹，不另投整套远见经济。",
     "实名说明：048正文先列“异格格雷伊”，后文称“电狗”；结合已有卡表的二阶精准/灵巧与产狙击镜特质，对应承曦格雷伊。042作者推荐2技能的范围法伤与停顿；不是原帖逐字给出全名。",
@@ -869,7 +867,7 @@ export const FINAL_COMMUNITY_COMPS: MetaCompGuide[] = [
     "2灵巧",
     "奇迹（过渡）"
   ],
-  "imageUrl": "/assets/community/yan-slow-six.png",
+  "imageUrl": "",
   "coreHighlight": "二本云迹、三本风絮、四本华法琳配仇白1技能，五本补佩佩与黍。六炎三聚合二灵巧为收束目标，人数不足先保三炎。",
   "equipmentTips": [
     "慢升本六炎变体（补充图《杜瑶夜有成为二期二本叙这种轮椅的潜质》）：华法琳需可用、云迹最好可用；二本云迹、三本风絮、四本华法琳与仇白1技能、五本佩佩与黍，有投资人或奇迹组件就按空位补，不是固定第2~5回合连续升级。",

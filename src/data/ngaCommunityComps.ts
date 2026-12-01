@@ -1,8 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import type { MetaCompGuide } from './strongholdData';
 
-export const PEPE_POSITION_IMAGE = '/assets/community/pepe-position-084.svg';
-
 const pace = (steps: [number, string][]): MetaCompGuide['roundPace'] =>
   steps.map(([tier, action], index) => ({ round: index + 1, tier, action }));
 
@@ -15,9 +13,7 @@ export const NGA_COMMUNITY_COMPS: MetaCompGuide[] = [
     strategist: '复奏',
     strategistTip: '每轮第一次晋升精锐时多拿一次奖励。三本凑能打的牌，四本再用对子碰五阶；掉血时先补战力。',
     covenants: ['3谢拉格', '3精准', '聚合', '奥术（转谢分支）'],
-    imageUrl: '/assets/community/nga-070.jpg',
-    secondaryImageUrl: PEPE_POSITION_IMAGE,
-    coreHighlight: '前中期先精准。四本碰纯烬艾雅法拉、佩佩或凛御银灰；无转职就用圣聆初雪或成熟的雪猎，不硬凑六谢。',
+    imageUrl: '',    coreHighlight: '前中期先精准。四本碰纯烬艾雅法拉、佩佩或凛御银灰；无转职就用圣聆初雪或成熟的雪猎，不硬凑六谢。',
     equipmentTips: [
       '逻各斯有谢拉格转职才走精奥终端。没球用圣聆初雪；雪猎要等二迅捷达到 40 层，才吃到全队回技力，可再换双狙击镜。',
       '缺续航先补聚合，夜莺配纯烬艾雅法拉是候选。不要为了多一个谢拉格挂件撤掉在工作的治疗。',
@@ -80,7 +76,7 @@ export const NGA_COMMUNITY_COMPS: MetaCompGuide[] = [
     strategist: '铃兰 · 御守之力',
     strategistTip: '用指令触发承曦格雷伊获得狙击镜、耶拉发不融冰；装备已经足够时再点雪猎补精准和谢拉格。',
     covenants: ['3谢拉格', '3精准', '2迅捷', '坚守'],
-    imageUrl: '/assets/community/nga-076.jpg',
+    imageUrl: '',
     coreHighlight: 'R3 二本，先找雪猎和格雷伊对子。雪猎拿狙击镜，格雷伊或空弦控场；迅捷不够就先保战力，不在二本硬等。',
     equipmentTips: [
       '雪猎用 2 技能。二迅捷需到 40 层才给没有迅捷词条的雪猎回技力；此前有莱塔尼亚小鼓可先一镜一鼓。',
@@ -145,7 +141,7 @@ export const NGA_COMMUNITY_COMPS: MetaCompGuide[] = [
     strategist: '拜松 · 打包速递',
     strategistTip: 'R5 打包商店所有干员，不含装备；R6 四本，R7 再看能否打包。用后费用重置，留钱买治疗与装备。',
     covenants: ['3炎', '3维多利亚', '灵巧', '坚守', '聚合'],
-    imageUrl: '/assets/community/nga-072.jpg',
+    imageUrl: '',
     coreHighlight: '先用风絮、仇白、余守住。涤火杰西卡和装备到位后再开三维；火陈与维转同时到手才走完整科研分支。',
     equipmentTips: [
       '永久装备先铺到在场的有效单位，涤火杰西卡到手后用带装人数叠层。装备和补牌抢钱时，先保道中战力。',
@@ -220,7 +216,7 @@ export const NGA_COMMUNITY_COMPS: MetaCompGuide[] = [
     strategist: 'Mechanist（机械师分队）',
     strategistTip: '每轮首次装备合并并进阶才触发免费三选一，直接拿到进阶物品不触发。每轮另有两次免费换装备。',
     covenants: ['萨尔贡', '维多利亚', '坚守', '聚合（按需）'],
-    imageUrl: '/assets/community/nga-081.jpg',
+    imageUrl: '',
     coreHighlight: '异客产茶或币，拿来合装备。涤火杰西卡来了才转三维；精奥受限可用，但坚守高也得补清怪和对空。',
     equipmentTips: [
       '异客进入休整期自动给茶或币，站位不影响获取；把同类装备合并进阶，触发免费三选一。第二名异客是可选补充。',
@@ -281,7 +277,7 @@ export const NGA_COMMUNITY_COMPS: MetaCompGuide[] = [
     strategist: '渡桥 · 专享情报',
     strategistTip: '花 3 资金做一次特殊刷新，每场限一次，优先已部署的牌。锁下用得上的对子；次轮处理余下对子，不是再放一次技能。',
     covenants: ['精准（过渡）', '莱塔尼亚（分支）', '萨尔贡（分支）'],
-    imageUrl: '/assets/community/nga-082.jpg',
+    imageUrl: '',
     coreHighlight: 'R1–4 一本留对子，R5 二本、R6 三本、R7 四本。R8 碰的是五阶牌；奶羊到手转莱，佩佩或鸿雪到手才考虑萨。',
     equipmentTips: [
       '备战席不计入优先池。四本用对子奖励碰五阶，可能开出同名，也可能不出核心。',

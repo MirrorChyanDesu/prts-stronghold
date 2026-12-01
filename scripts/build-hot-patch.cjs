@@ -53,13 +53,11 @@ function createZipBuffer(files) {
 }
 
 const STATIC_OVERLAY_EXCLUDED_DIRS = new Set([
-  'assets/aegir-guide',
   'assets/aistudio',
   'assets/avatars',
   'assets/battlefields',
   'assets/bgm',
   'assets/boss-routes',
-  'assets/community',
   'assets/fonts',
   'assets/strategies',
 ]);

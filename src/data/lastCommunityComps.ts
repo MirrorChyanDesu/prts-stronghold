@@ -17,7 +17,7 @@ export const LAST_COMMUNITY_COMPS: MetaCompGuide[] = [
     "聚合",
     "奇迹（经济）"
   ],
-  "imageUrl": "/assets/community/source-029.jpg",
+  "imageUrl": "",
   "coreHighlight": "二本收复奏与对子，再用晋升奖励补四五阶。转职到位且精准输出仍足时，再换车尔尼等本家组件。",
   "equipmentTips": [
     "先核对叙拉古被禁、莱塔尼亚及复奏仍可用；若被动候选不止复奏，则按真实候选规划，避免为追被动刷空经济。",
@@ -222,9 +222,7 @@ export const LAST_COMMUNITY_COMPS: MetaCompGuide[] = [
     "聚合",
     "坚守（过渡）"
   ],
-  "imageUrl": "/assets/community/source-036-2.jpg",
-  "secondaryImageUrl": "/assets/community/source-036-1.jpg",
-  "coreHighlight": "三本追空弦、旅骨、海沫与蓝毒精锐。按实际转职先叠灵巧、再补伊比利亚，六伊看人数与承压。",
+  "imageUrl": "",  "coreHighlight": "三本追空弦、旅骨、海沫与蓝毒精锐。按实际转职先叠灵巧、再补伊比利亚，六伊看人数与承压。",
   "equipmentTips": [
     "注意（054回帖与失败反馈）：三本已有核心能守路即可考虑升四，不死等旅骨、海沫双精锐；缺回转、遇飞机或隐匿时优先补战力与流明、温蒂。",
     "旧版灵巧转空弦与新版伊转空弦/承曦格雷伊属于不同配置；先核对实际转职，不能默认全部都有。新版后续评论更偏向承曦格雷伊转伊、空弦朝向他。",
@@ -441,9 +439,7 @@ export const LAST_COMMUNITY_COMPS: MetaCompGuide[] = [
     "坚守",
     "聚合"
   ],
-  "imageUrl": "/assets/community/source-031.jpg",
-  "secondaryImageUrl": "/assets/community/source-035.jpg",
-  "coreHighlight": "旅骨、青枳与三伊生存打底，流明温蒂补治疗控制。迅捷转霍尔海雅后完善输出，余位按缺口补强。",
+  "imageUrl": "",  "coreHighlight": "旅骨、青枳与三伊生存打底，流明温蒂补治疗控制。迅捷转霍尔海雅后完善输出，余位按缺口补强。",
   "equipmentTips": [
     "迅捷转给霍尔海雅是条件配置；未取得转职先使用已有精准/聚合主体，不把获取装备写成固定回合事件。",
     "车尔尼的小鼓是作者前期补回转的备选，不要求同时上满所有经济与回转组件。",
@@ -646,7 +642,7 @@ export const LAST_COMMUNITY_COMPS: MetaCompGuide[] = [
     "聚合（生存）",
     "精准（按输出）"
   ],
-  "imageUrl": "/assets/community/ursus-arcane.png",
+  "imageUrl": "",
   "coreHighlight": "怒潮凛冬2技能承担过渡输出，塔露拉到位再交接装备。保住当前防线，按实际伤害补奥术与生存。",
   "equipmentTips": [
     "评论中的怒潮凛冬为2技能，楼主也表示常用2、没试过3；保留这条配置，不将3技能写成强制推荐。",
@@ -836,7 +832,7 @@ export const LAST_COMMUNITY_COMPS: MetaCompGuide[] = [
     "灵巧",
     "聚合（按需）"
   ],
-  "imageUrl": "/assets/community/sargon-discussion.png",
+  "imageUrl": "",
   "coreHighlight": "异客1技能过渡，佩佩、鸿雪取得后补三萨与精奥。对空不足单独补，不为六萨拆成熟小盟约。",
   "equipmentTips": [
     "技能问答明确异客1技能；另一个昵称“老奶”的1技能未确认标准名，不强行绑定。",
@@ -1032,7 +1028,7 @@ export const LAST_COMMUNITY_COMPS: MetaCompGuide[] = [
       "助力（可选）",
       "迅捷（有青枳与空位）"
     ],
-    "imageUrl": "/assets/community/iberia-bastion-formula.png",
+    "imageUrl": "",
     "coreHighlight": "蓝毒打伤害，旅骨朝温蒂或养高售价的海沫叠层，流明保生存。低阶已精锐但缺四阶就升四。",
     "equipmentTips": [
     "注意（054回帖与失败反馈）：三坚守与聚合解决部分生存，仍要看清怪速度。旅骨缺回转、蓝毒迟到或Boss伤害不足时补输出或升四，不预设队友能兜底。",
@@ -1310,9 +1306,7 @@ export const LAST_COMMUNITY_COMPS: MetaCompGuide[] = [
       "坚守（过渡）",
       "聚合（按需）"
     ],
-    "imageUrl": "/assets/community/source-053-preview.jpg",
-    "secondaryImageUrl": "/assets/community/source-053.jpg",
-    "coreHighlight": "雪猎2技能打Boss。能扛首击就用聚合回血；缺夜莺、碰到鱼或巨兽扛不住时，用角峰换圣聆初雪。",
+    "imageUrl": "",    "coreHighlight": "雪猎2技能打Boss。能扛首击就用聚合回血；缺夜莺、碰到鱼或巨兽扛不住时，用角峰换圣聆初雪。",
     "equipmentTips": [
     "注意（055失败求助帖的回帖建议，未附改善后复测）：已有冻结覆盖时，可让承曦格雷伊等高频攻击位拿冰，减少阿斯卡纶占位；道中保即时战力，Boss再上雪猎，撤银灰不固定回合。",
       "053楼主明确雪猎2技能；评论称该技能不受弹药限制、1技能不同，为未实测机制讨论。道中不必强行全程带她，R8–11先看即时清怪与生存，Boss再切终端。",

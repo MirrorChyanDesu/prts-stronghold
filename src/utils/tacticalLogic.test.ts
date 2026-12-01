@@ -27,7 +27,6 @@ import {
   TRANSFER_ITEM_RECIPES,
   UNIVERSAL_STACKERS,
   BAN_SENSITIVE_OPERATORS,
-  UPLOADED_GALLERY_ITEMS,
 } from '../data/strongholdData';
 import { PRTS_OPERATOR_TIERS, resolveOperatorAvatars } from '../data/prtsAvatars';
 
@@ -184,16 +183,15 @@ test('Community routes distinguish main-faction bans from restricted secondary c
   assert.equal(restricted.statusLabel.includes('%'), false);
 });
 
-test('Community data uses canonical tiers and shipped source images', () => {
-  assert.equal(UPLOADED_GALLERY_ITEMS.length, 87);
-  assert.equal(new Set(UPLOADED_GALLERY_ITEMS.map((item) => item.id)).size, UPLOADED_GALLERY_ITEMS.length);
-  for (const item of UPLOADED_GALLERY_ITEMS) {
-    assert.ok(existsSync(new URL(`../../public${item.url}`, import.meta.url)), item.url);
+test('Community data uses canonical tiers and purges legacy reference images while keeping tactical maps', () => {
+  assert.equal(TACTICAL_MAPS.length, 8);
+  for (const map of TACTICAL_MAPS) {
+    assert.ok(existsSync(new URL(`../../public${map.imageUrl}`, import.meta.url)), map.imageUrl);
   }
   assert.equal(new Set(META_COMPS.map((c) => c.id)).size, META_COMPS.length);
   for (const comp of META_COMPS) {
-    assert.ok(existsSync(new URL(`../../public${comp.imageUrl}`, import.meta.url)), comp.imageUrl);
-    if (comp.secondaryImageUrl) assert.ok(existsSync(new URL(`../../public${comp.secondaryImageUrl}`, import.meta.url)), comp.secondaryImageUrl);
+    assert.equal(comp.imageUrl, '', comp.id);
+    assert.equal(comp.secondaryImageUrl, undefined, comp.id);
     for (const phase of comp.phases) {
       for (const op of [...phase.fieldOperators, ...phase.benchOperators]) {
         assert.equal(op.tier, PRTS_OPERATOR_TIERS[op.name], `${comp.id}: ${op.name}`);

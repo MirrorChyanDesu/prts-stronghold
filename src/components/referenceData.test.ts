@@ -2,8 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { META_COMPS, SUB_COVENANT_GUIDES, TACTICAL_MAPS } from '../data/strongholdData';
-import { AEGIR_REFERENCES, AEGIR_SOURCES, aegirMapReferences, aegirImageUrl } from '../data/aegirReferences';
+import { META_COMPS, SUB_COVENANT_GUIDES } from '../data/strongholdData';
 import { AEGIR_HUNTERS_ID, AEGIR_PITH_ID } from '../data/aegirErosion';
 import { BOSS_ENCOUNTERS } from '../data/bossEncounterData';
 import { BOSS_ROUTE_GUIDES, BOSS_ROUTE_TERRAINS } from '../data/bossRoutes';
@@ -86,25 +85,6 @@ test('New strategies stay separate with viable eight-slot main phases and Ban de
     assert.equal(getRecommendedPaceForRound(comp,15).activePhaseName,comp.phases[2].phaseName);
   }
   assert(!suzuran.covenants.some(c=>/炎|投资人|迅捷/.test(c)));
-});
-
-test('Aegir guide includes 51 offline images without mixing relative placements into map results', () => {
-  assert.equal(AEGIR_REFERENCES.length, 51);
-  assert.equal(new Set(AEGIR_REFERENCES.map(item => item.id)).size, AEGIR_REFERENCES.length);
-  assert.deepEqual(new Set(AEGIR_REFERENCES.map(item => item.source)), new Set(Object.keys(AEGIR_SOURCES)));
-  for (const item of AEGIR_REFERENCES) {
-    assert(existsSync(new URL(`../../public${aegirImageUrl(item.id)}`, import.meta.url)), item.id);
-    assert(item.location && item.note, item.id);
-    if (item.mapId) assert(TACTICAL_MAPS.some(map => map.id === item.mapId), item.id);
-  }
-  assert.deepEqual(aegirMapReferences('desert-1', '道中').map(item => item.round), [5, 6, 6, 7, 10, 11]);
-  assert.deepEqual(aegirMapReferences('desert-1', 'Boss战').map(item => item.id), ['m21', 'm22']);
-  assert.deepEqual(aegirMapReferences('desert-3', 'Boss战').map(item => item.id), ['s03', 's12']);
-  assert.deepEqual(aegirMapReferences('desert-2', 'Boss战'), []);
-  assert.equal(AEGIR_REFERENCES.find(item => item.id === 's09')?.purpose, '纠偏');
-  const digestion = AEGIR_REFERENCES.filter(item => item.purpose === '吞噬摆位');
-  assert.equal(digestion.length, 12);
-  assert(digestion.every(item => item.source === 'nga079' && item.mapId === undefined));
 });
 
 test('NGA drafts keep distinct pivots and only recommend confirmed Ban-compatible routes', () => {

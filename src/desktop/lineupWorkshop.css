@@ -1263,6 +1263,57 @@
   min-width: 130px;
 }
 
+.w-select-xs {
+  height: 25px;
+  padding: 0 6px;
+  background: #0d1016;
+  border: 1px solid var(--w-line-strong);
+  border-radius: 2px;
+  color: var(--w-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.w-select-xs:focus {
+  outline: none;
+  border-color: var(--w-cyan);
+}
+
+.w-mod-pill,
+.w-elite-pill {
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.w-mod-pill {
+  background: rgba(255, 180, 0, 0.16);
+  border: 1px solid rgba(255, 180, 0, 0.55);
+  color: #fde047;
+}
+
+.w-mod-pill[data-mod="none"] {
+  background: rgba(249, 115, 22, 0.22);
+  border-color: rgba(249, 115, 22, 0.72);
+  color: #fdba74;
+}
+
+.w-elite-pill {
+  background: rgba(0, 229, 255, 0.14);
+  border: 1px solid rgba(0, 229, 255, 0.5);
+  color: #67e8f9;
+}
+
+.w-elite-pill[data-elite="1"] {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+}
+
 .w-unit-equip-tags {
   position: relative;
   display: flex;

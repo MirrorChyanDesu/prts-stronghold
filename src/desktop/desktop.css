@@ -1925,3 +1925,127 @@
   .d-global-nav a { padding: 5px 7px; font-size: 11.5px; }
   .d-global-header > .d-header-tools > button { padding: 4px 6px; font-size: 11px; }
 }
+
+/* 01 战术跟打：来源多选、排序、检索与收藏样式 */
+.d-comp-card { cursor: pointer; }
+.d-picker-heading.is-stacked {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-height: 0;
+}
+.d-picker-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.d-picker-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.d-picker-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 4px;
+  color: var(--text-secondary);
+}
+.d-picker-search input {
+  width: 130px;
+  background: transparent;
+  border: 0;
+  color: var(--text-primary);
+  font-size: 11.5px;
+  outline: none;
+}
+.d-picker-search:focus-within {
+  border-color: var(--accent-prts);
+  color: var(--accent-prts);
+}
+.d-picker-sort {
+  height: 28px;
+  padding: 0 6px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.d-import-share-btn {
+  height: 28px;
+  padding: 0 9px;
+}
+.d-picker-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.d-source-tabs button[aria-pressed=true] {
+  background: var(--accent-prts);
+  color: #061318;
+}
+.d-card-fav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  margin-left: auto;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #8fa0b5;
+  cursor: pointer;
+  flex: none;
+}
+.d-card-fav-btn:hover {
+  border-color: rgba(255, 230, 0, 0.45);
+  color: #ffe600;
+}
+.d-card-fav-btn.is-fav {
+  color: #ffe600;
+  background: rgba(255, 230, 0, 0.12);
+  border-color: rgba(255, 230, 0, 0.4);
+}
+.d-fav-header-btn.is-fav {
+  border-color: rgba(255, 230, 0, 0.55);
+  color: #ffe600;
+}
+.d-online-badge {
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(0, 229, 255, 0.14);
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  color: #67e8f9;
+  white-space: nowrap;
+}
+.d-card-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+@media (max-width: 1120px) {
+  .d-picker-heading.is-stacked { gap: 4px; }
+  .d-picker-search input { width: 114px; }
+  .d-picker-heading .d-tabs button { padding: 3px 6px; font-size: 11px; }
+  .d-comp-grid { gap: 8px; }
+  .d-comp-card { gap: 4px; padding: 8px; }
+  .d-comp-card h3 { font-size: 13.5px; min-height: 36px; }
+}

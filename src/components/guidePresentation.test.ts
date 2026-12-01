@@ -208,7 +208,7 @@ test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站�
   assert.doesNotMatch(withoutMapsHtml, /d-fit-inline/);
   assert.match(withoutMapsHtml, /转职配方/);
   assert.match(withoutMapsHtml, /阵容评论/);
-  assert.match(withoutMapsHtml, /放大阵容原图/);
+  assert.match(withoutMapsHtml, /生成标准一图流/);
 
   const blockedHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
     ...baseProps,
@@ -250,11 +250,22 @@ test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站�
   assert.match(withMapsHtml, /w-board-25d-scene is-realmap is-compact is-readonly/);
   assert.match(withMapsHtml, /w-realmap-img/);
   assert.match(withMapsHtml, /w-realmap-svg/);
-  if (META_COMPS[0].imageUrl) {
-    assert.match(withMapsHtml, /d-ref-tabs/);
-    assert.match(withMapsHtml, /自建站位图/);
-    assert.match(withMapsHtml, /一图流原图/);
-  }
+  const withImageAndMapsHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
+    ...baseProps,
+    comp: { ...META_COMPS[0], imageUrl: 'data:image/png;base64,iVBORw0KGgo=' },
+    customMapPositions: {
+      'bf-01': [{
+        formationId: 'formation-1',
+        name: '阵型 1',
+        condition: '',
+        placements: [{ opId: '砾', x: 2, y: 1, dir: 'right', order: 1 }],
+      }],
+    },
+  }));
+  assert.match(withImageAndMapsHtml, /d-ref-tabs/);
+  assert.match(withImageAndMapsHtml, /自建站位图/);
+  assert.match(withImageAndMapsHtml, /一图流攻略图/);
+
   const withoutImageWithMapsHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
     ...baseProps,
     comp: { ...META_COMPS[0], imageUrl: '' },
@@ -268,4 +279,10 @@ test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站�
     },
   }));
   assert.doesNotMatch(withoutImageWithMapsHtml, /d-ref-tabs/);
+
+  const withoutAnyRefHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
+    ...baseProps,
+    comp: { ...META_COMPS[0], imageUrl: '' },
+  }));
+  assert.match(withoutAnyRefHtml, /生成标准一图流/);
 });

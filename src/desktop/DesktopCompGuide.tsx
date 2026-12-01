@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Map as MapIcon, Maximize2, Pencil } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Map as MapIcon, Maximize2, Pencil, Sparkles, Star } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
@@ -11,10 +11,12 @@ import { DesktopDialog } from './DesktopDialog';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
 import { DerivedText } from '../components/DerivedText';
 import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
-import { AegirReferenceButton } from '../components/AegirReferenceGallery';
-import { isAegirGuide } from '../data/aegirErosion';
-import type { WorkshopFormation } from './lineupWorkshopModel';
+import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from './lineupWorkshopModel';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
+import { useResolvedLineupImage } from './lineupImageStore';
+import { renderLineupInfographic } from './lineupInfographic';
+
+const sessionGeneratedInfographicCache = new Map<string, string>();
 
 function EquipmentText({ text }: { text: string }) {
   const pattern = new RegExp(`(${equipmentNames.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g');
@@ -41,14 +43,19 @@ interface Props {
   customMapPositions?: Record<string, WorkshopFormation[]>;
   onEditWorkshop?(): void;
   defaultTab?: (typeof guideTabs)[number];
+  isFavorite?: boolean;
+  onToggleFavorite?(): void;
 }
 
-export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, defaultTab = '打法与出装' }: Props) {
+export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, defaultTab = '打法与出装', isFavorite = false, onToggleFavorite }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'mapPositions' | null>(null);
   const [operator, setOperator] = useState<GuideOperator | null>(null);
   const [tab, setTab] = useState<(typeof guideTabs)[number]>(defaultTab);
   const [refTab, setRefTab] = useState<'map' | 'image'>('map');
+  const [generatedInfographic, setGeneratedInfographic] = useState<string>(() => sessionGeneratedInfographicCache.get(comp.id) ?? '');
+  const [generatingInfographic, setGeneratingInfographic] = useState(false);
+  const [infographicError, setInfographicError] = useState('');
   const activeRound = useRef<HTMLButtonElement>(null);
   const pace = getRecommendedPaceForRound(comp, round);
   const automaticIndex = Math.max(0, comp.phases.findIndex(phase => phase.phaseName === pace.activePhaseName));
@@ -58,7 +65,9 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
   const hasBanConflict = evaluation.status === 'blocked' || evaluation.blockedReasons.length > 0;
   const configuredMaps = useMemo(() => getConfiguredWorkshopMaps(customMapPositions), [customMapPositions]);
   const hasCustomMaps = configuredMaps.length > 0;
-  const hasInfographicImage = Boolean(comp.imageUrl);
+  const resolvedStoredImage = useResolvedLineupImage(comp.imageUrl);
+  const effectiveInfographicUrl = resolvedStoredImage || generatedInfographic;
+  const hasInfographicImage = Boolean(effectiveInfographicUrl);
   const hasBothRefModes = hasCustomMaps && hasInfographicImage;
   const activeRefTab: 'map' | 'image' = hasBothRefModes ? refTab : hasCustomMaps ? 'map' : 'image';
   const unitTiers = useMemo(() => {
@@ -70,7 +79,15 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
     }
     return map;
   }, [comp.phases]);
-  useEffect(() => { setPhaseOverride(null); setDialog(null); setOperator(null); setTab(defaultTab); setRefTab(hasCustomMaps ? 'map' : 'image'); }, [comp.id, defaultTab, hasCustomMaps]);
+  useEffect(() => {
+    setPhaseOverride(null);
+    setDialog(null);
+    setOperator(null);
+    setTab(defaultTab);
+    setRefTab(hasCustomMaps ? 'map' : 'image');
+    setGeneratedInfographic(sessionGeneratedInfographicCache.get(comp.id) ?? '');
+    setInfographicError('');
+  }, [comp.id, defaultTab, hasCustomMaps]);
   useEffect(() => { setPhaseOverride(null); }, [round]);
   useEffect(() => { if (tab === '全回合轴') activeRound.current?.scrollIntoView({ block: 'center' }); }, [tab, round, comp.id]);
   const selectRound = (value: number) => { setPhaseOverride(null); onRound(Math.max(1, Math.min(15, value))); };
@@ -79,7 +96,21 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
   const action = pace.currentAction || comp.strategistTip;
   const focused = phaseOverride === null ? mentionedOperators(action) : [];
   const dialogTitle = operator?.name || ({ strategy: '完整打法与适用条件', equipment: '核心装备与技能', mapPositions: '站位预览' }[dialog || 'strategy']);
-  const aegir = isAegirGuide(comp.id);
+  const handleGenerateInfographic = async () => {
+    if (generatingInfographic) return;
+    setGeneratingInfographic(true);
+    setInfographicError('');
+    try {
+      const rendered = await renderLineupInfographic(metaCompGuideToWorkshopLineup(comp));
+      sessionGeneratedInfographicCache.set(comp.id, rendered.previewDataUrl);
+      setGeneratedInfographic(rendered.previewDataUrl);
+      setRefTab('image');
+    } catch {
+      setInfographicError('生成一图流失败，请重试');
+    } finally {
+      setGeneratingInfographic(false);
+    }
+  };
 
   return <div className="d-guide" data-testid="desktop-guide">
     <header className="d-guide-header d-panel">
@@ -97,6 +128,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
         </span>;
       })}</div>
       {hasCustomMaps && <button type="button" className="d-button" onClick={() => setDialog('mapPositions')}><MapIcon size={14} />站位预览</button>}
+      {onToggleFavorite && <button type="button" className={`d-button d-fav-header-btn${isFavorite ? ' is-fav' : ''}`} aria-pressed={isFavorite} title={isFavorite ? '取消收藏' : '收藏阵容'} onClick={onToggleFavorite}><Star size={14} fill={isFavorite ? 'currentColor' : 'none'} />{isFavorite ? '已收藏' : '收藏'}</button>}
       {onEditWorkshop && <button type="button" className="d-button" onClick={onEditWorkshop}><Pencil size={14} />编辑阵容</button>}
     </header>
     <div className="d-guide-grid">
@@ -166,10 +198,10 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
             <div className="d-comments-panel">
               <div className="d-comments-head">
                 <strong>阵容评论</strong>
-                <span className="d-comments-badge">即将开放 · 机器码账号</span>
+                <span className="d-comments-badge">即将开放 · 社区广场账号</span>
               </div>
               <p className="d-comments-note">
-                后续机器码账号体系落地后将开放实战讨论：<strong>按点赞数由高到低排序</strong>，不设额外徽章；发言与回复统一<strong>每 30 分钟一次</strong>，且均支持<strong>自行删除</strong>。
+                社区账号上线后将开放实战讨论：<strong>按点赞数由高到低排序</strong>，不设额外徽章；发言与回复统一<strong>每 30 分钟一次</strong>，且均支持<strong>自行删除</strong>。
               </p>
               <div className="d-comments-composer">
                 <textarea
@@ -177,7 +209,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
                   rows={2}
                   disabled
                   aria-label="评论输入框（即将开放）"
-                  placeholder="机器码账号上线后可发表评论（发言/回复间隔 30 分钟，支持自行删除）…"
+                  placeholder="社区账号上线后可发表评论（发言/回复间隔 30 分钟，支持自行删除）…"
                 />
                 <div className="d-comments-actions">
                   <button type="button" className="d-button d-small" disabled>发表评论</button>
@@ -188,11 +220,10 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
           {tab === '全回合轴' && <ol className="d-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span><DerivedText text={item.action} /></span></button></li>)}</ol>}
           </div>
         </section>
-        <section className="d-panel d-reference-panel"><div className="d-section-head">{hasBothRefModes ? <div className="d-ref-tabs" role="tablist" aria-label="参考图切换"><button type="button" role="tab" aria-selected={activeRefTab === 'map'} onClick={() => setRefTab('map')}>自建站位图</button><button type="button" role="tab" aria-selected={activeRefTab === 'image'} onClick={() => setRefTab('image')}>一图流原图</button></div> : <h2>{hasCustomMaps ? '自建站位图' : aegir ? '阿戈尔站位速查' : '阵容参考原图'}</h2>}<div className="d-inline">{comp.secondaryImageUrl && <button className="d-text-button" onClick={() => onOpenImage(comp.secondaryImageUrl!, `${comp.title} · 补充图`)}>补充图</button>}{activeRefTab === 'map' && hasCustomMaps ? <button className="d-icon" aria-label="放大站位图" onClick={() => setDialog('mapPositions')}><Maximize2 size={15} /></button> : hasInfographicImage ? <button className="d-icon" aria-label={hasBothRefModes ? '放大一图流原图' : '放大阵容原图'} onClick={() => onOpenImage(comp.imageUrl, comp.title)}><Maximize2 size={15} /></button> : null}</div></div>
+        <section className="d-panel d-reference-panel"><div className="d-section-head">{hasBothRefModes ? <div className="d-ref-tabs" role="tablist" aria-label="参考图切换"><button type="button" role="tab" aria-selected={activeRefTab === 'map'} onClick={() => setRefTab('map')}>自建站位图</button><button type="button" role="tab" aria-selected={activeRefTab === 'image'} onClick={() => setRefTab('image')}>一图流攻略图</button></div> : <h2>{hasCustomMaps ? '自建站位图' : '一图流攻略图'}</h2>}<div className="d-inline">{activeRefTab === 'map' && hasCustomMaps ? <button className="d-icon" aria-label="放大站位图" onClick={() => setDialog('mapPositions')}><Maximize2 size={15} /></button> : hasInfographicImage ? <button className="d-icon" aria-label="放大一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}><Maximize2 size={15} /></button> : null}</div></div>
           {activeRefTab === 'map' && hasCustomMaps ? <WorkshopMapPreview mapPositions={customMapPositions!} unitTiers={unitTiers} compact onOpenFull={() => setDialog('mapPositions')} />
-            : !hasCustomMaps && aegir ? <AegirReferenceButton key={comp.id} className="d-aegir-preview" preview round={round} stage={round >= 14 ? 'Boss战' : '道中'} />
-            : hasInfographicImage ? <button className="d-reference-image" aria-label="查看一图流原图" onClick={() => onOpenImage(comp.imageUrl, comp.title)}><img src={comp.imageUrl} alt={comp.title} /></button>
-            : <div className="w-map-preview-empty"><span>暂未配置站位图与参考原图</span>{onEditWorkshop && <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊配置</button>}</div>}
+            : hasInfographicImage ? <button className="d-reference-image" aria-label="查看一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}><img src={effectiveInfographicUrl} alt={comp.title} /></button>
+            : <div className="w-map-preview-empty"><span>暂无自定义图，可按通用格式直出一图流</span><div className="d-inline"><button type="button" className="d-button d-small d-primary" disabled={generatingInfographic} onClick={() => void handleGenerateInfographic()}><Sparkles size={13} />{generatingInfographic ? '生成中…' : '生成标准一图流'}</button>{onEditWorkshop && <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊上传</button>}</div>{infographicError && <small className="d-muted">{infographicError}</small>}</div>}
           {onTransfers && <div className="d-reference-footer"><button className="d-text-button d-action-link-pill" onClick={onTransfers}>转职配方</button></div>}
         </section>
       </aside>

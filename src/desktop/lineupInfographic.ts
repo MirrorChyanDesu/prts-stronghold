@@ -7,7 +7,10 @@ import {
 } from '../data/seasonCatalog';
 import { resolveEquipIconIndex } from './EquipIcon';
 import atlasMeta from './equipPortraits.json';
+import { resolveLineupImageUrl } from './lineupImageStore';
 import {
+  formatUnitEliteLabel,
+  formatUnitModuleLabel,
   getDefaultCardCovenantNames,
   isTileDeployable,
   recomputeDerivedRounds,
@@ -127,6 +130,20 @@ export function extractPrepWarning(
   lineup: Pick<WorkshopLineup, 'stages' | 'summary' | 'strategistNote'>
 ): string {
   const candidates: string[] = [];
+  const seenUnitKeys = new Set<string>();
+  for (const stage of lineup.stages) {
+    for (const u of stage.units) {
+      const modLabel = formatUnitModuleLabel(u.module);
+      const eliteLabel = formatUnitEliteLabel(u.elite);
+      if (!modLabel && !eliteLabel) continue;
+      const key = `${u.opId}:${modLabel}:${eliteLabel}:${u.skill}`;
+      if (seenUnitKeys.has(key)) continue;
+      seenUnitKeys.add(key);
+      const skillText = u.skill ? `带${u.skill}技能` : '';
+      const details = [modLabel, eliteLabel, skillText].filter(Boolean).join('、');
+      if (details) candidates.push(`${u.opId}：${details}`);
+    }
+  }
   const collect = (raw?: string) => {
     if (!raw) return;
     const cleaned = stripInternalPrefixes(raw);
@@ -148,7 +165,7 @@ export function extractPrepWarning(
     }
   }
   const unique = [...new Set(candidates)];
-  return unique.slice(0, 2).join('；');
+  return unique.slice(0, 3).join('；');
 }
 
 export function computeStageDiffs(stages: readonly WorkshopStage[]): StageDiffInfo[] {
@@ -578,8 +595,10 @@ async function paintInfographicCanvas(
     const unitSpecs = stage.units.map(u => {
       const covLine = (catalog.operatorByName.get(u.opId)?.covenants ?? []).slice(0, 2).join(' · ');
       const skillText = u.skill ? `${u.skill}技能` : '';
+      const modText = formatUnitModuleLabel(u.module);
+      const eliteText = formatUnitEliteLabel(u.elite);
       const eqText = u.equips.length ? u.equips.join('、') : u.note.replace(/\n+/g, ' · ');
-      const subText = [skillText, eqText].filter(Boolean).join(' · ') || covLine || '常规配装';
+      const subText = [skillText, modText, eliteText, eqText].filter(Boolean).join(' · ') || covLine || '常规配装';
       mctx.font = `13px ${FONT_FAMILY}`;
       const subMaxW = cardW - (isDense5Col ? 18 : 24 + avSize);
       const subLines = wrapTextAll(mctx, subText, Math.max(100, subMaxW));
@@ -1282,8 +1301,10 @@ export async function renderLineupInfographic(
 }
 
 export async function exportDataUrlAsPngBlob(dataUrl: string): Promise<Blob> {
-  if (dataUrl.startsWith('data:image/png')) return dataUrlToBlob(dataUrl);
-  const img = await loadSafeImage(dataUrl, 5000);
+  const resolved = await resolveLineupImageUrl(dataUrl);
+  if (!resolved) throw new Error('无法读取当前图片数据');
+  if (resolved.startsWith('data:image/png')) return dataUrlToBlob(resolved);
+  const img = await loadSafeImage(resolved, 5000);
   if (!img) throw new Error('无法转换当前图片为 PNG');
   const canvas = document.createElement('canvas');
   canvas.width = img.naturalWidth;

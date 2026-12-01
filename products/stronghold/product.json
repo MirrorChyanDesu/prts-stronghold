@@ -54,23 +54,19 @@
   },
   "publicAssetDirs": {
     "desktop": [
-      "aegir-guide",
       "aistudio",
       "avatars",
       "battlefields",
       "bgm",
       "boss-routes",
-      "community",
       "fonts",
       "strategies"
     ],
     "android": [
-      "aegir-guide",
       "aistudio",
       "avatars",
       "battlefields",
       "boss-routes",
-      "community",
       "fonts",
       "strategies"
     ]

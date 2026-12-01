@@ -1,10 +1,9 @@
 // 青逝痕 Tenkinoko 制作
 import React, { useState } from 'react';
 import { UNIVERSAL_STACKERS } from '../data/strongholdData';
-import { PEPE_POSITION_IMAGE } from '../data/ngaCommunityComps';
 import { calculateStackingProjection } from '../utils/tacticalLogic';
 import { OperatorAvatar } from './OperatorAvatar';
-import { Calculator, CheckCircle2, Eye, RotateCcw, Sparkles } from 'lucide-react';
+import { Calculator, CheckCircle2, RotateCcw, Sparkles } from 'lucide-react';
 
 export const StackingCalculatorView: React.FC<{ onOpenImage(url: string, title: string): void }> = ({ onOpenImage }) => {
   const [activeFieldIds, setActiveFieldIds] = useState<string[]>([
@@ -84,9 +83,6 @@ export const StackingCalculatorView: React.FC<{ onOpenImage(url: string, title: 
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" className="d-button d-small" onClick={() => onOpenImage(PEPE_POSITION_IMAGE, '佩佩四合院 · 站位')}>
-              <Eye size={12} />佩佩四合院站位
-            </button>
             <button type="button" className="d-button d-small" onClick={() => applyPreset('minor-dynasty')}>
               预设：帕拉斯+塞爹复制阵
             </button>

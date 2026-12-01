@@ -12,10 +12,13 @@ import { RoundSync, type RoundSyncProgress } from './RoundSync';
 import { DerivedText } from '../components/DerivedText';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
 import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
-import { AegirReferenceButton } from '../components/AegirReferenceGallery';
-import { isAegirGuide } from '../data/aegirErosion';
 import { MobileLiveWaveStrip, type MobileCaptureState } from './MobileCapturePanel';
 import type { OperatorOwnership } from './mobileSession';
+import { useResolvedLineupImage } from '../desktop/lineupImageStore';
+import { metaCompGuideToWorkshopLineup } from '../desktop/lineupWorkshopModel';
+import { renderLineupInfographic } from '../desktop/lineupInfographic';
+
+const mobileInfographicCache = new Map<string, string>();
 
 function canonicalOpName(rawName: string): string {
   return resolveOperatorAvatars(rawName)[0]?.cleanName || rawName;
@@ -187,6 +190,25 @@ export function MobileGuide({
     document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('pointerdown', dismiss); document.removeEventListener('keydown', escape); };
   }, [quickPick]);
+  const resolvedCompImage = useResolvedLineupImage(comp.imageUrl);
+  const [generatingInfographic, setGeneratingInfographic] = useState(false);
+  const openMobileInfographic = async () => {
+    const existing = resolvedCompImage || mobileInfographicCache.get(comp.id);
+    if (existing) {
+      onOpenImage(existing, comp.title);
+      return;
+    }
+    if (generatingInfographic) return;
+    setGeneratingInfographic(true);
+    try {
+      const rendered = await renderLineupInfographic(metaCompGuideToWorkshopLineup(comp));
+      const url = rendered.previewDataUrl;
+      mobileInfographicCache.set(comp.id, url);
+      onOpenImage(url, comp.title);
+    } finally {
+      setGeneratingInfographic(false);
+    }
+  };
   useEffect(() => { if (tab === '全程') detailRef.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'center' }); }, [tab, round]);
   const totalOwnedInComp = Object.keys(ownedMap).length;
   return <div className="m-guide-page" data-hud-view={hudView}>
@@ -198,7 +220,6 @@ export function MobileGuide({
         {quickPick && <div className="m-round-menu" role="group" aria-label="回合快选">{Array.from({ length: 15 }, (_, i) => i + 1).map(value => <button key={value} aria-pressed={round === value} onClick={() => manualRound(value)}>R{value}</button>)}</div>}
       </div>
       <RoundSync round={round} progress={roundSyncProgress} onRound={onRound} />
-      {isAegirGuide(comp.id) && <AegirReferenceButton key={comp.id} className="m-workbar-gallery" round={round} stage={round >= 14 ? 'Boss战' : '道中'} />}
       <div className="m-hud-round-nav">
         <button className="m-icon-button" aria-label="上一回合" disabled={round <= 1} onClick={() => manualRound(round - 1)}><ChevronLeft size={16} /></button>
         <button className="m-icon-button m-primary chamfer-box" aria-label="下一回合" disabled={round >= 15} onClick={() => manualRound(round + 1)}><ChevronRight size={16} /></button>
@@ -261,7 +282,11 @@ export function MobileGuide({
         })}</div></section>}
         {tab === '思路' && <section className="m-card"><StrategyBadge text={comp.strategist} detailed /><p>{comp.strategistTip}</p><p>{comp.coreHighlight}</p><p>{comp.subtitle}</p><p className="m-loadout-summary"><strong>核心出装</strong><EquipmentText text={loadoutSummary(comp)} /></p><div className="m-tags">{comp.covenants.map(cov => <span key={cov}>{cov}</span>)}</div></section>}
         {tab === '全程' && <section className="m-card"><h2>完整回合表</h2><ol className="m-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button aria-current={item.round === round ? 'step' : undefined} onClick={() => { manualRound(item.round); setTab('阵容'); }}><strong>R{item.round} · {item.tier} 本</strong><span><DerivedText text={item.action} /></span></button></li>)}</ol><h2>完整阶段操作</h2>{comp.phases.map((item, i) => <details key={i} className="m-subdetail"><summary>{item.phaseName} · {item.rounds}</summary><PhaseInfo phase={item} compId={comp.id} ownedMap={ownedMap} onToggleOwned={onToggleOwned} onOperator={setOperator} /></details>)}</section>}
-        <div className="m-two-buttons"><button className="m-secondary" onClick={() => onOpenImage(comp.imageUrl, comp.title)}>原始攻略图</button>{comp.secondaryImageUrl && <button className="m-secondary" onClick={() => onOpenImage(comp.secondaryImageUrl!, `${comp.title} · 补充图`)}>补充图</button>}</div>
+        <div className="m-two-buttons">
+          <button className="m-secondary" disabled={generatingInfographic} onClick={() => void openMobileInfographic()}>
+            {generatingInfographic ? '正在生成一图流…' : resolvedCompImage ? '查看一图流攻略图' : '生成标准一图流'}
+          </button>
+        </div>
       </div>
     </div>
   </div>

@@ -22,7 +22,7 @@ export const COMMUNITY_COMPS: MetaCompGuide[] = [
     "3莱塔尼亚",
     "聚合"
   ],
-  "imageUrl": "/assets/community/faith-mixer.jpg",
+  "imageUrl": "",
   "coreHighlight": "灰喉卡达过渡，三碰四找霍尔海雅黑键，再补莱塔与聚合。本线霍尔海雅2技能，优先保证两次启动。",
   "equipmentTips": [
     "技能参考：灰喉1、空弦1、霍尔海雅2；转维的迷迭香可带1。此处是本路线作者的技能取舍。",
@@ -234,7 +234,7 @@ export const COMMUNITY_COMPS: MetaCompGuide[] = [
     "聚合",
     "灵巧（可选变体）"
   ],
-  "imageUrl": "/assets/community/kjerag-swift.jpg",
+  "imageUrl": "",
   "coreHighlight": "华法琳覆盖灵知，普通初雪补支援。原帖“小皇帝”迅捷位未确认实名，条件不完整时仅作参考，不直接照表转型。",
   "equipmentTips": [
     "注意（055失败求助帖的回帖建议）：灵巧被禁时不能照抄华法琳灵巧循环；先核对存活组件与部署格。谢拉格层数再高，也不能替代精准、迅捷与实际输出。",
@@ -449,7 +449,7 @@ export const COMMUNITY_COMPS: MetaCompGuide[] = [
     "奥术",
     "聚合"
   ],
-  "imageUrl": "/assets/community/iberia-thorns.jpg",
+  "imageUrl": "",
   "coreHighlight": "霍尔海雅、承曦与空弦搭精准，瑰盐流明保聚合。云迹或佩佩补灵巧，棘刺到位后接输出，留一格补短板。",
   "equipmentTips": [
     "优先保证主输出的精准收益和聚合生存，再决定是否投入伊比利亚转职；不以单纯堆高伊比利亚层数代替实战输出检查。",
@@ -673,7 +673,7 @@ export const COMMUNITY_COMPS: MetaCompGuide[] = [
     "灵巧",
     "2/3聚合"
   ],
-  "imageUrl": "/assets/community/iberia-bluepoison.jpg",
+  "imageUrl": "",
   "coreHighlight": "蓝毒主C，旅骨配高售价目标叠层，华法琳支援。承压时可取二精准三聚合；三球配置按实际取得选择。",
   "equipmentTips": [
     "注意（054回帖与失败反馈）：六伊成型仍需回转、对空和Boss输出；三本核心够用就按缺口升四，不为六伊标签牺牲当轮战力。",
@@ -917,9 +917,7 @@ export const COMMUNITY_COMPS: MetaCompGuide[] = [
     "3不屈",
     "突袭"
   ],
-  "imageUrl": "/assets/community/kazimierz-gavial.jpg",
-  "secondaryImageUrl": "/assets/community/kazimierz-priority.png",
-  "coreHighlight": "砾再部署叠层，瑕光衔接生存与回转，四本追精锐玛恩纳。三不屈优先，三卡西按来牌补，不强求转职球。",
+  "imageUrl": "",  "coreHighlight": "砾再部署叠层，瑕光衔接生存与回转，四本追精锐玛恩纳。三不屈优先，三卡西按来牌补，不强求转职球。",
   "equipmentTips": [
     "前期策略技能给砾，作者称每轮可额外补6不屈；回转已经够用时，再考虑给精锐瑕光或玛恩纳应对高压。",
     "新评论优先级：三不屈 > 瑕光二突袭 > 三卡西。前期本家顺带；缺瑕光可用杰克/铸铁过渡，突袭不开可先坚守/精准保命，三不屈全程不要断。",
@@ -1124,7 +1122,7 @@ export const COMMUNITY_COMPS: MetaCompGuide[] = [
     "远见（可选）",
     "奇迹（可选）"
   ],
-  "imageUrl": "/assets/community/yan-suzuran.jpg",
+  "imageUrl": "",
   "coreHighlight": "忍冬触发策略收益，刷新优先找高质量对子。四本余仇白保战力，五阶组件到位后补投资人并转三炎精准。",
   "equipmentTips": [
     "作者按触发核算：忍冬每轮约2次免费刷新，精锐后约3次；开三投资人后约6次，投资人100层后约9次。按本局实际触发核对，未启动时不预支这些收益。",

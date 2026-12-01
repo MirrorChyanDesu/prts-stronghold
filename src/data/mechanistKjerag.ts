@@ -9,9 +9,7 @@ export const MECHANIST_KJERAG: MetaCompGuide = {
   strategist: 'Mechanist（机械师分队）',
   strategistTip: '前两轮先找装备。每回合首次合并进阶后，三选一免费拿装备；有合适对子可升二后再合。中期用免费刷新省钱，错开队友牌池。',
   covenants: ['3谢拉格', '2灵巧', '坚守（按需）', '聚合（按需）'],
-  imageUrl: '/assets/community/source-064.jpg',
-  secondaryImageUrl: '/assets/community/source-063.jpg',
-  coreHighlight: '承曦格雷伊拿【灵巧涡轮手套】和【谢拉格不融冰】，让普通初雪的攻击范围覆盖冻结区。飞行波和Boss另留实际输出与治疗。',
+  imageUrl: '',  coreHighlight: '承曦格雷伊拿【灵巧涡轮手套】和【谢拉格不融冰】，让普通初雪的攻击范围覆盖冻结区。飞行波和Boss另留实际输出与治疗。',
   equipmentTips: [
     '承曦格雷伊拿【灵巧涡轮手套】＋【谢拉格不融冰】。耶拉给冰，格雷伊给镜；装备达到合并条件并进阶才触发送装备。',
     '前两轮优先能回收资金的装备；缺阻挡、续航或清怪时，先留能解决本轮问题的装备。没凑成装备对子，继续用免费刷新，不花空买牌钱。',

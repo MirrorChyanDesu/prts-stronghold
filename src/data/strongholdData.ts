@@ -1,7 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { COMMUNITY_COMPS } from './communityComps';
-import { BOSS_ROUTE_GUIDES } from './bossRoutes';
-import { NGA_COMMUNITY_COMPS, PEPE_POSITION_IMAGE } from './ngaCommunityComps';
+import { NGA_COMMUNITY_COMPS } from './ngaCommunityComps';
 
 export type RoleType = '输出' | '重装' | '奶';
 export type DirectionType = '→' | '↓' | '↑' | '←' | '→↓';
@@ -74,6 +73,13 @@ export interface MetaCompGuide {
     criticalOperators?: string[];
     coreCovenants?: string[];
   };
+  updatedAt?: string;
+  sourceKind?: 'builtin' | 'custom' | 'plaza';
+  cloudCompId?: string;
+  likeCount?: number;
+  commentCount?: number;
+  favoriteCount?: number;
+  seasonId?: string;
   coreHighlight: string;
   equipmentTips: string[];
   phases: CompPhase[];
@@ -641,7 +647,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "2奇迹",
     "2灵巧"
   ],
-  "imageUrl": "/assets/aistudio/d9635fc45303d1b6421f720d122f0454_0a1a7ecb.png",
+  "imageUrl": "",
   "coreHighlight": "暴躁铁皮友伤触发砾再部署，叠不屈与卡西米尔。砾卸模组、带1技能；先稳定循环，再补玛恩纳对空。",
   "equipmentTips": [
     "砾专武：红色注射器 + 不屈弹射器（加快再部署与叠层效率）",
@@ -920,9 +926,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "2(3)聚合",
     "远见 / 奇迹"
   ],
-  "imageUrl": "/assets/aistudio/86a0177a75f0c1701ba6cde6a68e36ff_720_96c896a8.png",
-  "secondaryImageUrl": "/assets/community/fuzou-fast-four.png",
-  "coreHighlight": "先确认莱塔尼亚与霍尔海雅可用。一本留对子碰体系牌，四本补精奥聚合；关底佩佩、黑键按生存需求换夜莺、承曦格雷伊。",
+  "imageUrl": "",  "coreHighlight": "先确认莱塔尼亚与霍尔海雅可用。一本留对子碰体系牌，四本补精奥聚合；关底佩佩、黑键按生存需求换夜莺、承曦格雷伊。",
   "equipmentTips": [
     "1~5回合多余资金优先买低阶战力/经济装备稳住前期血量，剩余资金再刷新找对子",
     "主线R6升三、R9升四。快线只在已有对子且能守路时采用：R4可提前升三；缺战力先留低本补牌。",
@@ -1221,9 +1225,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "灵巧",
     "坚守（按需）"
   ],
-  "imageUrl": "/assets/aistudio/05e26e934e562dc78febb551ab9c3366_31155c5f.png",
-  "secondaryImageUrl": "/assets/community/source-049.jpg",
-  "coreHighlight": "精奥受限时，先用坚守聚合稳场，再上精锐风絮、余和仇白。仇白配华法琳叠灵巧，火陈或精锐老鲤到手再换输出。",
+  "imageUrl": "",  "coreHighlight": "精奥受限时，先用坚守聚合稳场，再上精锐风絮、余和仇白。仇白配华法琳叠灵巧，火陈或精锐老鲤到手再换输出。",
   "equipmentTips": [
     "四本优先风絮精锐、有效叠灵巧与主C装备；先核对灵巧、聚合是否有足够存活组件。余可补阻挡，但不是本分支每局唯一启动卡。",
     "049的四五百层炎、三四百层聚合与一两百层灵巧是作者终盘样本，不是人数要求或通关阈值。帖子中火陈面对Boss用远距离狙击镜还是贴脸的问题没有明确答复，按实际攻击覆盖与生存调整。",
@@ -1472,9 +1474,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "灵巧",
     "聚合（按需）"
   ],
-  "imageUrl": "/assets/aistudio/bd7b9f5af0ce29a4c9b417fb9c80c354_e3603720.png",
-  "secondaryImageUrl": "/assets/community/source-043.jpg",
-  "coreHighlight": "先守住道中，再用涤火杰西卡开三维三坚守。水灯心可过渡；群怪、对空和关底伤害缺哪项就补哪项。",
+  "imageUrl": "",  "coreHighlight": "先守住道中，再用涤火杰西卡开三维三坚守。水灯心可过渡；群怪、对空和关底伤害缺哪项就补哪项。",
   "equipmentTips": [
     "注意（056求助帖的回帖建议）：先用精准、灵巧、坚守等实际战力过渡，涤火杰西卡到手再转三维；核心迟到或装备不足就保过渡阵，别用八格硬塞六维三坚守。",
     "涤火杰西卡到位后，优先买便宜有效的装备，按场上带装备干员数叠维多利亚与坚守。三维能守再看五本塞雷娅与高阶输出，Boss不必硬凑六维。",
@@ -1792,9 +1792,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "3不屈",
     "2突袭"
   ],
-  "imageUrl": "/assets/aistudio/bba35c19e269a4f120602e9edd23f9bc_d0a3c042.png",
-  "secondaryImageUrl": "/assets/aistudio/e778a8ca1370b949f540e862a04df703_f94c3d19.png",
-  "coreHighlight": "砾叠不屈与卡西米尔，玛恩纳输出，远牙帮助再部署。六卡按实际人数开启，未齐先用四本精锐与三不屈守路。",
+  "imageUrl": "",  "coreHighlight": "砾叠不屈与卡西米尔，玛恩纳输出，远牙帮助再部署。六卡按实际人数开启，未齐先用四本精锐与三不屈守路。",
   "equipmentTips": [
     "卡西米尔转职章优先给高攻速或强力前排，凑齐6卡西米尔触发65%真伤",
     "砾带减少再部署时间装备，整备区最右侧放【耀骑士临光】或【焰尾】等召唤入场爆发",
@@ -1982,9 +1980,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "灵巧/奥术（可选）",
     "精准/迅捷（可选）"
   ],
-  "imageUrl": "/assets/aistudio/99896ed8f4e0e6febfb86823c73e873c_2ab3353f.png",
-  "secondaryImageUrl": "/assets/community/source-041.jpg",
-  "coreHighlight": "耶拉产不融冰给空弦，普通初雪覆盖冻结区，寒檀补远见。免控或伤害不足时补直接输出和生存。",
+  "imageUrl": "",  "coreHighlight": "耶拉产不融冰给空弦，普通初雪覆盖冻结区，寒檀补远见。免控或伤害不足时补直接输出和生存。",
   "equipmentTips": [
     "核心装备：【谢拉格不融冰】（由3阶耶拉获得时产出1/2件）直接绑给高攻速的【空弦】或主C",
     "两名远见即可激活，整备区也可凑人数。按随附盟约记录，每10层给2资金，80层与150层各降低1点远见干员购买价。",
@@ -2248,9 +2244,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "远见",
     "奇迹"
   ],
-  "imageUrl": "/assets/aistudio/f72f386c3d669a3f61f18dae3eb64b33_5b333aaa.png",
-  "secondaryImageUrl": "/assets/aistudio/df942b1692d631fed4626a916500e23b_f3034bb2.png",
-  "coreHighlight": "空弦、渡桥与华法琳搭叠层底座，现有精奥主C过渡。逻各斯实际取得后接有效输出装备，层数不能替代Boss伤害检查。",
+  "imageUrl": "",  "coreHighlight": "空弦、渡桥与华法琳搭叠层底座，现有精奥主C过渡。逻各斯实际取得后接有效输出装备，层数不能替代Boss伤害检查。",
   "equipmentTips": [
     "逻各斯毕业神装：【天马之翼】（攻击上限+160%，每次攻击造成160%真伤）+【佩尔森式】或双金色狙击镜",
     "普通加攻与乘区装备按主C实际收益选择，优先解决当前输出缺口，不因等毕业装空置装备位。远见达到190层后利用装备减费补输出装，先检查本局实际费用。",
@@ -2486,9 +2480,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "精准",
     "灵巧"
   ],
-  "imageUrl": "/assets/aistudio/8f27be849c1e862bb779e60b567e847d_f791bfa6.png",
-  "secondaryImageUrl": "/assets/community/sargon-nov13-part2.png",
-  "coreHighlight": "佩佩、鸿雪取得后补三萨与迅捷，五本追核心精锐。迅捷转职到手再给霍尔海雅或佩佩，六萨不挤掉必要治疗与对空。",
+  "imageUrl": "",  "coreHighlight": "佩佩、鸿雪取得后补三萨与迅捷，五本追核心精锐。迅捷转职到手再给霍尔海雅或佩佩，六萨不挤掉必要治疗与对空。",
   "equipmentTips": [
     "迅捷转职实际取得后可给霍尔海雅，配华法琳；没有转职就按原生迅捷与当前战力过渡。",
     "四阶异客进入休整期提供浓茶或盟约之币，偶有拟态物质；至简是固定一费的萨尔贡过渡牌。",
@@ -2696,9 +2688,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "2远见",
     "3/4莱塔尼亚"
   ],
-  "imageUrl": "/assets/aistudio/image_babfd902.png",
-  "secondaryImageUrl": "/assets/aistudio/image_7fa89991.png",
-  "coreHighlight": "用远见经济与精奥支援养铁皮，缪尔赛思和转职实际到位再换配置。逐只检查灵巧覆盖；双六镜长停二本另选云迹奇迹线。",
+  "imageUrl": "",  "coreHighlight": "用远见经济与精奥支援养铁皮，缪尔赛思和转职实际到位再换配置。逐只检查灵巧覆盖；双六镜长停二本另选云迹奇迹线。",
   "equipmentTips": [
     "二本核心：【简易通讯器】在2本时拖给大丑直接复制升精锐（不要硬找，但必须在升3本前用防歪初雪）；二本大概率拿到【阿米娅玩偶】滚经济",
     "与042/044/045/048的新二本镜子线分开：本卡保留旧空弦渡桥远见、升五转职出口；新线集中刷云迹并长期停二本，不把两套刷新预算、升本回合与终盘装备合成一张必做清单。",
@@ -2973,9 +2963,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "2远见",
     "2(3)聚合"
   ],
-  "imageUrl": "/assets/aistudio/image_7fa89991.png",
-  "secondaryImageUrl": "/assets/aistudio/86a0177a75f0c1701ba6cde6a68e36ff_720_96c896a8.png",
-  "coreHighlight": "空弦渡桥互叠远见，霍尔海雅与黑键接精奥。四本对子碰薇薇安娜、纯烬艾雅法拉；转职足够再扩六莱，聚合生存优先。",
+  "imageUrl": "",  "coreHighlight": "空弦渡桥互叠远见，霍尔海雅与黑键接精奥。四本对子碰薇薇安娜、纯烬艾雅法拉；转职足够再扩六莱，聚合生存优先。",
   "equipmentTips": [
     "小鼓与同构体实际取得后先给空弦过渡；空弦精锐且霍尔海雅到位后再转交。第二套转职到手才给空弦，不以R10保证发放。",
     "062 转莱分支：四本碰到五阶纯烬艾雅法拉可补治疗，中期伤害交给四阶艾雅法拉。缺灵巧时，人数允许才用六莱补攻速。",
@@ -3259,9 +3247,7 @@ export const META_COMPS: MetaCompGuide[] = [
     "2/3灵巧",
     "2聚合"
   ],
-  "imageUrl": "/assets/aistudio/image_7fa89991.png",
-  "secondaryImageUrl": "/assets/aistudio/05e26e934e562dc78febb551ab9c3366_31155c5f.png",
-  "coreHighlight": "仇白配华法琳叠灵巧，余与涤火杰西卡保坚守，风絮补聚合。高阶主C、变形同构体和维式重锤齐后再接转职终端。",
+  "imageUrl": "",  "coreHighlight": "仇白配华法琳叠灵巧，余与涤火杰西卡保坚守，风絮补聚合。高阶主C、变形同构体和维式重锤齐后再接转职终端。",
   "equipmentTips": [
     "注意（056求助帖的回帖建议）：四本维系核心未到，先保炎、灵巧与坚守战力；人数与装备齐后再开三维，不为标签提前卖掉有效输出。",
     "关键转职收尾：买【维式重锤/特殊维式重锤】搭配【缪尔赛思（变形同构体）】给主C转职，同时吃满炎+维多利亚+坚守+灵巧全部加成",
@@ -3506,9 +3492,7 @@ export const META_COMPS: MetaCompGuide[] = [
       "远见/灵巧按来牌",
       "莱塔尼亚等大盟约可选"
     ],
-    "imageUrl": "/assets/community/source-051-preview.jpg",
-    "secondaryImageUrl": "/assets/aistudio/f72f386c3d669a3f61f18dae3eb64b33_5b333aaa.png",
-    "coreHighlight": "精准检索补对子，霍尔海雅与黑键搭精奥输出，按来牌补聚合和治疗。远见与大盟约按需，四本能守住即可收束。",
+    "imageUrl": "",    "coreHighlight": "精准检索补对子，霍尔海雅与黑键搭精奥输出，按来牌补聚合和治疗。远见与大盟约按需，四本能守住即可收束。",
     "equipmentTips": [
       "技能参考：051与050均支持霍尔海雅1技能；旧资料保留空弦1、黑键2、艾雅法拉3、纯烬艾雅法拉2、塞雷娅3。按实际场面选择，不能以层数承诺通关。",
       "转职取舍：霍尔海雅转远见或灵巧在评论中有分歧；已有空渡经济链可补远见，已有有效灵巧发动机再补灵巧，不把任一转职当必需。",
@@ -3813,7 +3797,7 @@ export const COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '战斗中击杀单位叠加【乌萨斯】临时层数，并在休整期通过烈夏、真理等干员转化为永久固定层数；在场6名不同乌萨斯干员时击杀叠层大幅提升。',
     synergySubPacts: ['迅捷', '突袭', '奥术', '灵巧', '奇迹'],
     difficulty: '新手首选',
-    imageUrl: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png',
+    imageUrl: '',
     operators: [
       { name: '烈夏', tier: 'I', category: '前中期叠层', effect: '<进入休整期时>转化2/4层【乌萨斯】临时层数为固定层数（纯乌萨斯词条可喂寻呼）' },
       { name: '真理', tier: 'II', category: '前中期叠层', effect: '<进入休整期时>场上每有一名【乌萨斯】干员，转化1/2层临时层数为固定层数' },
@@ -3839,7 +3823,7 @@ export const COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '每次干员部署时卡西米尔干员攻击力提升；在场6名卡西米尔时，地面干员被击倒召唤整备区最右侧卡西米尔干员上场，且开技能或部署后30秒内攻击附带65%攻击力真实伤害！',
     synergySubPacts: ['不屈', '突袭', '迅捷', '灵巧'],
     difficulty: '爽快爆发',
-    imageUrl: '/assets/aistudio/e778a8ca1370b949f540e862a04df703_f94c3d19.png',
+    imageUrl: '',
     operators: [
       { name: '野鬃', tier: 'I', category: '前中期叠层', effect: '<战斗中>部署时使已激活的【卡西米尔】层数+1/2（每回合至多2/4层）' },
       { name: '砾', tier: 'II', category: '前中期叠层', effect: '<战斗中>部署时使已激活的【卡西米尔】【不屈】层数+2/4（每场至多12/24层）' },
@@ -3865,7 +3849,7 @@ export const COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '围绕干员“售出价格”进行指数级叠层，通过每回合自动涨价的干员配合旅骨、艾丽妮等按售价倍数加层的核心实现中后期层数爆炸。',
     synergySubPacts: ['聚合', '迅捷', '精准'],
     difficulty: '经济运营',
-    imageUrl: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png',
+    imageUrl: '',
     operators: [
       { name: '深靛', tier: 'I', category: '前中期叠层', effect: '<休整期结束时>使已激活的【伊比利亚】层数+2/4' },
       { name: '旅骨', tier: 'III', category: '前中期叠层', effect: '【前期叠层核心】<休整期结束时>使自身及身前一格干员已激活的盟约叠加等同于其售出价格1倍/2倍的层数' },
@@ -3888,7 +3872,7 @@ export const COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '前期靠每回合首次刷新与击杀叠层，中期黑键+艾雅法拉联动奥术与精准，后期薇薇安娜+纯烬艾雅法拉提供聚合与治疗兜底。',
     synergySubPacts: ['奥术', '精准', '聚合', '奇迹', '远见'],
     difficulty: '公式主流',
-    imageUrl: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png',
+    imageUrl: '',
     operators: [
       { name: '地灵', tier: 'I', category: '前中期叠层', effect: '<战斗中>攻击范围内每有一名敌人被击倒使【莱塔尼亚】+1/2（每回合至多1/2层）' },
       { name: '折光', tier: 'II', category: '辅助/过渡', effect: '【纯莱塔尼亚词条】二阶单莱塔尼亚词条干员，喂杰西卡寻呼机可100%定向搜出高阶莱塔尼亚核心！' },
@@ -3913,7 +3897,7 @@ export const COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '三人激活。开战时吞噬身前一格干员，造成物理伤害，取得其基础攻击力与阻挡数，并按对方等阶叠层。场上有六名不同阿戈尔时，前 3 名首次被击倒的本家可复活；歌蕾蒂娅策略会改为整备区替换。',
     synergySubPacts: ['灵巧', '突袭', '助力', '聚合'],
     difficulty: '进阶体系',
-    imageUrl: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png',
+    imageUrl: '',
     operators: [
       { name: '幽灵鲨', tier: 'I', category: '前中期叠层', effect: '<战斗中>部署时使已激活的【阿戈尔】层数+1/2；每回合上限1/2层' },
       { name: '安哲拉', tier: 'II', category: '前中期叠层', effect: '<战斗中>每击倒一名敌人或我方干员使已激活的【阿戈尔】【助力】层数+3/6（每回合至多9/18层）' },
@@ -3940,7 +3924,7 @@ export const COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '每次刷新商店都能直接转化为【叙拉古】与【奇迹】层数，配合云迹、矩与伺夜实现D牌即叠层！',
     synergySubPacts: ['奇迹', '精准', '突袭', '不屈', '莱塔尼亚'],
     difficulty: 'D牌爽局',
-    imageUrl: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png',
+    imageUrl: '',
     operators: [
       { name: '拉普兰德', tier: 'I', category: '前中期叠层', effect: '<获得时>【叙拉古】层数+2/4，自带沉默特效' },
       { name: '奥斯塔', tier: 'II', category: '前中期叠层', effect: '二阶散射手，叙拉古前期群体物理过渡' },
@@ -3965,7 +3949,7 @@ export const COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '前期靠购买干员与获得时词条快速起层，中期靠余/灼烧元素损伤爆发与聚合坚守肉成铁桶，后期黍+夕+烛煌接管比赛。',
     synergySubPacts: ['聚合', '坚守', '灵巧', '奥术', '远见', '维多利亚', '投资人'],
     difficulty: '版本强势',
-    imageUrl: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png',
+    imageUrl: '',
     operators: [
       { name: '拜松', tier: 'I', category: '前中期叠层', effect: '<获得时>【炎】层数+2/4，一阶优质重装过渡' },
       { name: '宴', tier: 'II', category: '前中期叠层', effect: '<获得时>获得等同于当前调度中心等级1/2倍的【炎】层数' },
@@ -3990,7 +3974,7 @@ export const COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '三谢拉格可用冰冻和叠层强化本家输出。飞行、分路与免控敌人需要独立处理。',
     synergySubPacts: ['精准', '远见', '灵巧', '维多利亚'],
     difficulty: '新手兜底',
-    imageUrl: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png',
+    imageUrl: '',
     operators: [
       { name: '角峰', tier: 'I', category: '辅助/过渡', effect: '一阶谢拉格重装，高法抗前排过渡' },
       { name: '雪猎', tier: 'II', category: '前中期叠层', effect: '<获得时>【谢拉格】【精准】层数+4/8' },
@@ -4015,7 +3999,7 @@ export const COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '通过赠送维式重锤、随机装备以及将普通装备升级为精锐装备，全员神装触发【维多利亚】【坚守】【奥术】【奇迹】多路叠层。',
     synergySubPacts: ['坚守', '奥术', '奇迹', '炎', '谢拉格'],
     difficulty: '装备大户',
-    imageUrl: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png',
+    imageUrl: '',
     operators: [
       { name: '慕斯', tier: 'I', category: '前中期叠层', effect: '<休整期结束时>使已激活的【维多利亚】【奥术】层数+1/2' },
       { name: '褐果', tier: 'I', category: '前中期叠层', effect: '<休整期结束时>使已激活的【维多利亚】层数+1/2' },
@@ -4041,7 +4025,7 @@ export const COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '围绕“开启技能”次数叠加萨尔贡、坚守与精准层数，道中提供盟约之币与萨尔贡蜜茶，后期异客、佩佩、鸿雪、真言输出拉满。',
     synergySubPacts: ['迅捷', '精准', '坚守', '不屈', '奥术'],
     difficulty: '高频技能',
-    imageUrl: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png',
+    imageUrl: '',
     operators: [
       { name: '折桠', tier: 'I', category: '前中期叠层', effect: '<战斗中>部署时使已激活的【萨尔贡】【不屈】层数+1/2，沙砾机1本核心' },
       { name: '艾丝黛尔', tier: 'I', category: '前中期叠层', effect: '<战斗中>每次开启技能时使已激活的【萨尔贡】层数+1/2（每回合至多2/4层）' },
@@ -4226,105 +4210,6 @@ export const UNIVERSAL_STACKERS: UniversalStacker[] = [
   },
 ];
 
-// ---------------------------------------------------------------------------
-// ALL UPLOADED GALLERY IMAGES (For 1-click full-resolution inspection)
-// ---------------------------------------------------------------------------
-export interface UploadedAssetItem {
-  id: string;
-  title: string;
-  category: '站位一图流' | '公式化运营' | '盟约全图鉴' | '贴吧高分实战';
-  url: string;
-  description: string;
-}
-
-export const UPLOADED_GALLERY_ITEMS: UploadedAssetItem[] = [
-  ...BOSS_ROUTE_GUIDES,
-  { id: 'nga-084-pepe', title: '佩佩四合院 · 指定目标叠层', category: '站位一图流', url: PEPE_POSITION_IMAGE, description: 'NGA 084 摆位示意：凛御银灰与阿米娅面向佩佩，目标放佩佩背后一格。' },
-  {id:'source-059', title:'复奏：三连奖励留给哪一档', category:'贴吧高分实战', url:'/assets/community/source-059.jpg', description:'作者的奖励分配；速三与一本留对子分开选择'},
-  {id:'source-060', title:'拜松：前六轮买牌与包店', category:'贴吧高分实战', url:'/assets/community/source-060.jpg', description:'R5 包店、R6 上四；高层数为个人样本'},
-  {id:'source-061', title:'雪猎：聚合回血或角峰抗首击', category:'贴吧高分实战', url:'/assets/community/source-061.jpg', description:'精迅三谢的两种生存配置'},
-  {id:'source-062', title:'多阵营运营：稳场后再升本', category:'贴吧高分实战', url:'/assets/community/source-062.jpg', description:'维、谢、阿、卡、伊、莱的启动条件与终端'},
-  {id:'source-063', title:'机械师分队：装备开局', category:'贴吧高分实战', url:'/assets/community/source-063.jpg', description:'同一策略搭配不同终盘的实战样本，包含中断局'},
-  {id:'source-064', title:'机械师谢拉格：格雷伊控场', category:'贴吧高分实战', url:'/assets/community/source-064.jpg', description:'手套和不融冰控制地面；该样本未通过隐藏Boss'},
-  {id:'source-065', title:'精准、奥术受限时的备选', category:'贴吧高分实战', url:'/assets/community/source-065.jpg', description:'拜松走地炎、灵巧坚守维、灵巧阿戈尔的来源摘录'},
-  {"id": "source-054", "title": "三本伊比利亚失败与升本讨论", "category": "贴吧高分实战", "url": "/assets/community/source-054.jpg", "description": "三本不硬追双精锐，按回转、清怪与Boss压力补强"},
-  {"id": "source-055", "title": "谢拉格冻结位与精迅输出", "category": "贴吧高分实战", "url": "/assets/community/source-055.jpg", "description": "失败求助与回帖建议；腾出输出位，不把层数视为通关保证"},
-  {"id": "source-056", "title": "维多利亚前期过渡与转型", "category": "贴吧高分实战", "url": "/assets/community/source-056.jpg", "description": "核心到手再转三维，前期保战力，不硬塞六维"},
-  {"id": "source-057", "title": "拜松整店经济与四本炎", "category": "贴吧高分实战", "url": "/assets/community/source-057.jpg", "description": "对子升本、整店购买与成功样本；费用按本局显示"},
-  {"id": "source-058", "title": "拜松风絮三炎与坚守", "category": "贴吧高分实战", "url": "/assets/community/source-058.jpg", "description": "三炎灵巧聚合、三坚守与五阶塞雷娅条件"},
-  {"id": "suzuran-acquisition", "title": "铃兰低本镜冰获取流", "category": "贴吧高分实战", "url": "/assets/community/suzuran-acquisition.jpg", "description": "正文及回复；及时升三，包含缺牌与Boss失败反馈"},
-  {"id": "strategy-reference-unknown-date", "title": "策略参考截图（日期待核）", "category": "贴吧高分实战", "url": "/assets/community/strategy-reference-unknown-date.png", "description": "图中11/25未标年份；数值以详情所列PRTS快照和本局游戏为准"},
-  { id: 'source-041', title: '谢拉格灵巧启动与精迅分支', category: '贴吧高分实战', url: '/assets/community/source-041.jpg', description: '先有叠层手再选灵巧；三谢与六谢、灵奥与精迅均有取舍' },
-  { id: 'source-042', title: '二本流大丑系统教学·抓取一', category: '贴吧高分实战', url: '/assets/community/source-042.jpg', description: '与044同帖不同抓取；云迹奇迹经济、双精锐大丑各六金镜目标' },
-  { id: 'source-043', title: '维多利亚叠层与条件终端讨论', category: '贴吧高分实战', url: '/assets/community/source-043.jpg', description: '大变空弦与大丑兜底分支；三四本核心、装备成本与前期崩线反例' },
-  { id: 'source-044', title: '二本流大丑系统教学·抓取二', category: '贴吧高分实战', url: '/assets/community/source-044.jpg', description: '与042合并为一条路线；保留不同展开回复及奇迹组件受限讨论' },
-  { id: 'source-045', title: '二本大丑刷新经济与缺牌反例', category: '贴吧高分实战', url: '/assets/community/source-045.jpg', description: '云迹优先、电话随缘、镜子循环；包含无电话、低灵巧飞机和Boss失败反馈' },
-  { id: 'source-046', title: '四本炎与投资人取舍', category: '贴吧高分实战', url: '/assets/community/source-046.jpg', description: '余2道中、老鲤2决战；投资人非硬门槛，保留早期崩线与高阶支援条件' },
-  { id: 'source-047', title: '追随者策略与生存转型', category: '贴吧高分实战', url: '/assets/community/source-047.jpg', description: '跨谢、维、萨的过渡讨论，不是固定新阵容；作者战绩与理论换人不作保证' },
-  { id: 'source-048', title: '二本大丑阶段与协防补强', category: '贴吧高分实战', url: '/assets/community/source-048.jpg', description: 'R2二本、云迹与异格格雷伊、成型后初雪协防；不屈为条件变体' },
-  { id: 'source-049', title: '杜遥夜四本走地炎', category: '贴吧高分实战', url: '/assets/community/source-049.jpg', description: '5~6回合有条件上四、精锐风絮优先；火陈/老鲤与按需升五，层数不等于人数' },
-  { id: 'source-050', title: '终极隐秘问答补充：技能与成型条件', category: '贴吧高分实战', url: '/assets/community/source-050.jpg', description: '与009同帖的新抓取，合并可见技能、阿戈尔资源集中与维多利亚条件，不重复建路线' },
-  { id: 'source-051', title: '杰西卡精准检索与四本精奥', category: '贴吧高分实战', url: '/assets/community/source-051.jpg', description: '三次策略节点、三碰四与四本收束；远见可选，补地面承压与Boss生存' },
-  { id: 'source-052', title: '铁皮构筑纠偏与条件讨论', category: '贴吧高分实战', url: '/assets/community/source-052.jpg', description: '原帖正文与可见评论；条件与争议合并到铁皮路线' },
-  { id: 'source-053', title: '三谢精迅雪猎终端', category: '贴吧高分实战', url: '/assets/community/source-053.jpg', description: '雪猎2技能、道中承压与迅捷来源条件，不以伤害样本保证强度' },
-  { id: 'iberia-bastion-formula', title: '伊比利亚坚守聚合公式一图流', category: '贴吧高分实战', url: '/assets/community/iberia-bastion-formula.png', description: '三本精锐旅骨海沫、坚守聚合过渡，普通棘刺到引星按高阶来源替换' },
-  { id: 'fuzou-leithanien-notes-1', title: '复奏莱塔尼亚构筑笔记·上', category: '贴吧高分实战', url: '/assets/community/fuzou-leithanien-notes-1.png', description: '同篇上页：Ban下位、道中与关底换人、相对站位及叠层搭档；对应复奏一本流的新分支' },
-  { id: 'fuzou-leithanien-notes-2', title: '复奏莱塔尼亚构筑笔记·下', category: '贴吧高分实战', url: '/assets/community/fuzou-leithanien-notes-2.png', description: '同篇下页：抓牌与三连优先级、狙击镜分配、R6三本/R9四本及有条件升五；对子阈值原文有歧义' },
-  { id: 'endgame-factions-discussion', title: '终极隐藏构筑讨论·正文与跟帖', category: '贴吧高分实战', url: '/assets/community/endgame-factions-discussion.png', description: '复奏/森蚺抓牌、精灵奥莱、双火陈、维多利亚成本及末楼卡西米尔异议；强度比较属作者意见' },
-  { id: 'ban-community-notes', title: '盟约Ban与顺势构筑讨论', category: '贴吧高分实战', url: '/assets/community/ban-community-notes.png', description: '精灵奥底层组件与转型经验；强度排名存在评论争议，不作统一评分' },
-  { id: 'sargon-nov13-part1', title: '萨尔贡五本精迅分支·上', category: '贴吧高分实战', url: '/assets/community/sargon-nov13-part1.png', description: '同篇连续正文上半；低本保血、五阶核心与六阶候选' },
-  { id: 'sargon-nov13-part2', title: '萨尔贡五本精迅分支·下', category: '贴吧高分实战', url: '/assets/community/sargon-nov13-part2.png', description: '四本短停、五本停3~4回合；条件转迅捷与缺核心跳车' },
-  { id: 'sargon-early-three', title: '早三萨精准坚守评论分支', category: '贴吧高分实战', url: '/assets/community/sargon-early-three.png', description: '四本霍尔海雅、对子奖励碰佩佩鸿雪；昵称未实名，不强绑策略' },
-  { id: 'source-029', title: '贾维分队禁叙保复奏', category: '贴吧高分实战', url: '/assets/community/source-029.jpg', description: 'R1~R13实战，正常Boss通过、隐藏弦未过' },
-  { id: 'source-030', title: '杜遥夜灵聚坚炎速四分支', category: '贴吧高分实战', url: '/assets/community/source-030.jpg', description: 'R4三本、R6四本，核心齐后升五；保留速四风险讨论' },
-  { id: 'source-031', title: '陈策略伊比利亚迅捷混搭', category: '贴吧高分实战', url: '/assets/community/source-031.jpg', description: '三伊生存骨架与条件迅捷转职' },
-  { id: 'source-032', title: '坚守维技能与可选分支', category: '贴吧高分实战', url: '/assets/community/source-032.jpg', description: '同015/018路线：助力可让位输出，奥术可选' },
-  { id: 'source-034', title: '二本狙击镜大丑讨论', category: '贴吧高分实战', url: '/assets/community/source-034.jpg', description: '特殊Ban池与射程，PDF底部评论截断' },
-  { id: 'source-035', title: '伊比利亚技能与失败反馈', category: '贴吧高分实战', url: '/assets/community/source-035.jpg', description: '旅骨1、普通棘刺2的评论参考与Boss生存争议' },
-  { id: 'source-036-1', title: '三本灵巧空弦伊比利亚原帖', category: '贴吧高分实战', url: '/assets/community/source-036-1.jpg', description: 'R3二本、R4三本、R5追低本精锐' },
-  { id: 'source-036-2', title: '复数旅骨伊比利亚更新', category: '贴吧高分实战', url: '/assets/community/source-036-2.jpg', description: '约40灵巧转本家，复数旅骨与精准海沫，决战转伊格雷伊' },
-  { id: 'fuzou-fast-four', title: '复奏R4升三精奥分支', category: '贴吧高分实战', url: '/assets/community/fuzou-fast-four.png', description: '早升三、碰两次四阶再四本，与原一本久停分开' },
-  { id: 'kazimierz-priority', title: '卡西三不屈与保命优先级', category: '贴吧高分实战', url: '/assets/community/kazimierz-priority.png', description: '三不屈优先，瑕光突袭衔接，四本守下限' },
-  { id: 'kazimierz-flametail', title: '焰尾卡西策略分支', category: '贴吧高分实战', url: '/assets/community/kazimierz-flametail.png', description: 'R2二本、R3策略找牌为作者经验，不保证出砾' },
-  { id: 'eunectes-scopes-update', title: '狙击镜大丑经济上限补充', category: '贴吧高分实战', url: '/assets/community/eunectes-scopes-update.png', description: '远见、奇迹电话、铃兰与投资人的条件分支' },
-  { id: 'community-ursus-arcane', title: '乌萨斯奥术输出讨论', category: '贴吧高分实战', url: '/assets/community/ursus-arcane.png', description: '塔露拉与怒潮凛冬输出思路，奥术、前排、治疗及评论分歧' },
-  { id: 'community-sargon-discussion', title: '三萨精奥与迅捷分支讨论', category: '贴吧高分实战', url: '/assets/community/sargon-discussion.png', description: '异客衔接佩佩鸿雪，三精三奥主线与飞机、缺核心反例' },
-  { id: 'community-yan-slow-six', title: '杜遥夜慢升本六炎补充', category: '贴吧高分实战', url: '/assets/community/yan-slow-six.png', description: '二本云迹、三本风絮、四本华法琳仇白、五本佩佩黍的逐档构筑，非固定回合' },
-  { id: 'community-siracusa-precision', title: '裁度叙拉古三本长停原帖', category: '贴吧高分实战', url: '/assets/community/siracusa-precision.png', description: '三本叙拉古精准叠层，8~9回合升四、11~12回合升五的来源参考' },
-  { id: 'community-siracusa-bastion', title: '坚守叙拉古原帖与评论', category: '贴吧高分实战', url: '/assets/community/siracusa-bastion.png', description: '罗比菈塔与贝洛内条件路线，包含作者收窄适用范围与Boss输出反例' },
-  { id: 'community-yan-double-chen', title: '低本双火陈炎灵巧原帖', category: '贴吧高分实战', url: '/assets/community/yan-double-chen.png', description: '拜松开局、四本灵巧聚合与策略双火陈收束思路' },
-  { id: 'community-eunectes-scopes', title: '二本灵巧狙击镜大丑原帖', category: '贴吧高分实战', url: '/assets/community/eunectes-scopes.png', description: '二回合升二，精锐装备成型后补聚合坚守；电话候选受Ban池影响' },
-  { id: 'community-gavial', title: '百炼嘉维尔卡西米尔原帖节选', category: '贴吧高分实战', url: '/assets/community/kazimierz-gavial.jpg', description: 'FireShot 017：砾→瑕光→四本玛恩纳，三不屈突袭路线；中期有漏怪风险' },
-  { id: 'community-suzuran', title: '铃兰忍冬炎倒转原帖节选', category: '贴吧高分实战', url: '/assets/community/yan-suzuran.jpg', description: 'FireShot 022：忍冬获取收益与三投资人刷新循环，先保战力再升本' },
-  { id: 'community-mixer', title: '信仰搅拌机策略说明原图', category: '贴吧高分实战', url: '/assets/community/faith-mixer.jpg', description: 'FireShot 010：献身护卫原文，升本以评论修订及当局经济为准' },
-  { id: 'community-kjerag', title: '迅捷谢拉格实战讨论图', category: '贴吧高分实战', url: '/assets/community/kjerag-swift.jpg', description: 'FireShot 009：灵知华法琳谢迅案例，不作为固定站位模板' },
-  { id: 'community-iberia-thorns', title: '伊比利亚精准混搭实战图', category: '贴吧高分实战', url: '/assets/community/iberia-thorns.jpg', description: 'FireShot 011：棘刺混搭路线的实战参考' },
-  { id: 'community-iberia-bluepoison', title: '伊比利亚蓝毒转职阵容图', category: '贴吧高分实战', url: '/assets/community/iberia-bluepoison.jpg', description: 'FireShot 013：蓝毒、旅骨、流明等七人配置，有转职再扩六伊' },
-  { id: 'img-1', title: '乌萨斯森蚺自动沙砾机公式化运营一图流', category: '公式化运营', url: '/assets/aistudio/d9635fc45303d1b6421f720d122f0454_0a1a7ecb.png', description: '森蚺大丑自动杀砾叠不屈与卡西米尔全流程一图流' },
-  { id: 'img-2', title: '复奏策略一本流公式化运营一图流（精聚奥莱）', category: '公式化运营', url: '/assets/aistudio/86a0177a75f0c1701ba6cde6a68e36ff_720_96c896a8.png', description: '1-5回合停1本凑对子、6/7回合升3本找霍尔海雅黑键公式化流程' },
-  { id: 'img-3', title: '卫戍协议盟约通用叠层干员一图流', category: '盟约全图鉴', url: '/assets/aistudio/e88e3dcc6c1b11c17535b2bd941f2bd4_caa476ba.png', description: '塞雷娅、Mon3tr、华法林、渡桥、魔王、阿米娅、空弦、帕拉斯等13名通用叠层干员详解' },
-  { id: 'img-4', title: '九大盟约：叠层/过渡/输出终端全景长图', category: '盟约全图鉴', url: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png', description: '涵盖乌萨斯、伊比利亚、莱塔尼亚、阿戈尔、叙拉古、炎、谢拉格、维多利亚、萨尔贡完整叠层与终端卡' },
-  { id: 'img-5', title: '卡西米尔盟约：叠层/过渡/输出终端一图流', category: '盟约全图鉴', url: '/assets/aistudio/e778a8ca1370b949f540e862a04df703_f94c3d19.png', description: '卡西米尔再部署叠层、倒地召唤整备区干员与玛恩纳/耀骑士临光终端详解' },
-  { id: 'img-6', title: '荒漠峡谷 I · 仙人掌十字高台（道中+Boss战站位）', category: '站位一图流', url: '/assets/aistudio/e6ef20ce1a0e24dc833771b27d890cf0_d19c05b8.png', description: '十字高台输出朝向与Boss战避开右侧红框站位图' },
-  { id: 'img-7', title: '荒漠峡谷 II · 双防空箱反打阵（道中+Boss战站位）', category: '站位一图流', url: '/assets/aistudio/40b87d6939e2f1ed3f4dae195069a21b_720_46dabf65.png', description: '道中左右包夹反打与Boss战中左阶梯口集火站位图' },
-  { id: 'img-8', title: '荒漠峡谷 III · 炙热格栅阵地（道中+Boss战站位）', category: '站位一图流', url: '/assets/aistudio/618fe16ca0c3c2f4adbd58d7ae537d62_720_97ed276b.png', description: '道中九宫格护卫与Boss战2x4高台射击矩阵站位图' },
-  { id: 'img-9', title: '莱塔尼亚街区 · 庆典气球大道（道中+Boss战站位）', category: '站位一图流', url: '/assets/aistudio/0065fe6f6a1ace53a03ee3a2dcce027d_720_b79d1d68.png', description: '右上重装朝下堵门与Boss战气球花车右侧防线站位图' },
-  { id: 'img-10', title: '荒漠峡谷 IV · 断崖沟壑阵地（道中+Boss战站位）', category: '站位一图流', url: '/assets/aistudio/1a3d06a1a8c1014e4b24b86986432911_720_4bdb22c8.png', description: '断崖沟壑两侧高台排布与下路走廊阻挡站位图' },
-  { id: 'img-11', title: '谢拉格雪原 · 冰封特种战壕（道中+Boss战站位）', category: '站位一图流', url: '/assets/aistudio/23b1e8cc791af8a2a6018e1fcf00e1c5_976348ed.png', description: '雪原特种格利用与Boss战下路双朝上集火站位图' },
-  { id: 'img-12', title: '维多利亚圣堂 I · 金色留声机回廊（道中+Boss战站位）', category: '站位一图流', url: '/assets/aistudio/2373e1a8fd8f99aa62c5fa79c83f07b8_720_147190f9.png', description: '圣堂双坑地形道中左翼抱团与Boss战中心推进站位图' },
-  { id: 'img-13', title: '维多利亚圣堂 II · 圣堂雕像中庭（道中+Boss战站位）', category: '站位一图流', url: '/assets/aistudio/dfc3bacf28e45685fac17d1b458d9d2f_720_bdb695b0.png', description: '圣堂中央双雕像两侧交叉火力与第5列4连输出站位图' },
-  { id: 'img-14', title: '实战流派：炎坚守聚合（火陈+望+余+仇白）', category: '贴吧高分实战', url: '/assets/aistudio/05e26e934e562dc78febb551ab9c3366_31155c5f.png', description: '坚守聚合过渡，四本找余和仇白，补齐输出与对空' },
-  { id: 'img-15', title: '实战流派：维多利亚坚守流（金杰西卡+塞爹）', category: '贴吧高分实战', url: '/assets/aistudio/bd7b9f5af0ce29a4c9b417fb9c80c354_e3603720.png', description: '坚守维多利亚案例；仍需补AOE、对空并检查Boss输出' },
-  { id: 'img-16', title: '实战流派：六卡西米尔远牙不屈流', category: '贴吧高分实战', url: '/assets/aistudio/bba35c19e269a4f120602e9edd23f9bc_d0a3c042.png', description: '找完砾找马头，备战席留人触发召唤，远牙射程内狂叠432层' },
-  { id: 'img-17', title: '旧版实战图：三谢双冰空弦', category: '贴吧高分实战', url: '/assets/aistudio/99896ed8f4e0e6febfb86823c73e873c_2ab3353f.png', description: '旧图留作站位参考；干员特质与远见阈值以更新后的方案和图鉴为准' },
-  { id: 'img-18', title: '实战流派：乌萨斯新手轮椅999层流', category: '贴吧高分实战', url: '/assets/aistudio/df942b1692d631fed4626a916500e23b_f3034bb2.png', description: '打个Boss凭空多出500层直达999层，配迅捷奥术灵巧' },
-  { id: 'img-19', title: '实战流派：萨尔贡鸿雪/大姨迅捷流讨论', category: '贴吧高分实战', url: '/assets/aistudio/8f27be849c1e862bb779e60b567e847d_f791bfa6.png', description: '四本碰鸿雪或转六萨迅捷，按发牌与输出缺口调整' },
-  { id: 'img-20', title: '实战流派：小盟约王朝 · 神装逻各斯镇楼', category: '贴吧高分实战', url: '/assets/aistudio/f72f386c3d669a3f61f18dae3eb64b33_5b333aaa.png', description: '放弃主盟约专心叠精灵奥远见，天马之翼+双金狙击镜独立乘区' },
-  { id: 'img-21', title: '实战流派：杜遥夜炎坚守速4碰5保姆流详解', category: '贴吧高分实战', url: '/assets/aistudio/70dbf3b6311674fef5e99042376a37f0_c4ee8a62.png', description: '余配3坚守2聚合稳道中，后续按来牌与经济补输出' },
-  { id: 'img-22', title: '附加盟约全图鉴 I（聚合/坚守/助力/远见/奇迹/投资人/协防/调和）', category: '盟约全图鉴', url: '/assets/aistudio/image_7fa89991.png', description: '八大功能与生存附加盟约机制、全阶干员与叠层评级长图' },
-  { id: 'img-23', title: '附加盟约全图鉴 II（精准/迅捷/灵巧/奥术/突袭/不屈）', category: '盟约全图鉴', url: '/assets/aistudio/image_babfd902.png', description: '六大输出与爆发附加盟约机制、全阶干员与叠层评级长图' },
-  { id: 'img-24', title: '局内核心盟约/附加盟约/干员 Ban 选面板实战截图', category: '盟约全图鉴', url: '/assets/aistudio/e540b6bc8f2cdd41866ef02d4a9d7c33_263d6fd8.png', description: '展示局内核心盟约、附加盟约与禁用干员的Ban选状态及敌方领袖信息' },
-];
 
 // ---------------------------------------------------------------------------
 // 5. 14 SUB-COVENANTS ENCYCLOPEDIA (附加盟约图鉴 - From image_7fa89991 & image_babfd902)
@@ -4338,7 +4223,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '聚合干员在攻击范围内为友方持续回复生命值与元素损伤；在场三名聚合干员增加范围内友方的庇护。效果随盟约层数提升。',
     synergySubPacts: ['坚守', '奥术', '炎', '莱塔尼亚'],
     difficulty: '功能神羁绊',
-    imageUrl: '/assets/aistudio/image_7fa89991.png',
+    imageUrl: '',
     operators: [
       { name: '波登可', tier: 'II', category: '辅助/过渡', effect: '二阶辅助，前期低费凑2聚合过渡' },
       { name: '风絮', tier: 'III', category: '前中期叠层', effect: '三阶医疗，同时具备【炎】与【聚合】标签，每回合获得干员叠层' },
@@ -4360,7 +4245,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '随盟约层数提升全队防御力与生命值，达到指定层数后额外获得固定数值减伤，是维多利亚坚守流与炎坚守流的绝对核心。',
     synergySubPacts: ['维多利亚', '炎', '聚合', '灵巧'],
     difficulty: '新手轮椅',
-    imageUrl: '/assets/aistudio/image_7fa89991.png',
+    imageUrl: '',
     operators: [
       { name: '拜松', tier: 'I', category: '辅助/过渡', effect: '一阶重装，炎与坚守过渡前排' },
       { name: '泡泡', tier: 'II', category: '前中期叠层', effect: '<战斗中>每次开启技能时使已激活的【萨尔贡】【坚守】层数+2/4' },
@@ -4381,7 +4266,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '所有干员防御提高，再部署时间缩短30%。休整结束额外叠加当前已激活的盟约。',
     synergySubPacts: ['坚守', '维多利亚', '阿戈尔'],
     difficulty: '辅助续航',
-    imageUrl: '/assets/aistudio/image_7fa89991.png',
+    imageUrl: '',
     operators: [
       { name: '野鬃', tier: 'I', category: '辅助/过渡', effect: '一阶先锋，卡西米尔与助力双标签开局卡' },
       { name: '安哲拉', tier: 'II', category: '前中期叠层', effect: '<战斗中>每击倒一名敌人或我方干员使【阿戈尔】【助力】+3/6' },
@@ -4401,7 +4286,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '整备区远见也计入人数。每10层获得2资金；首次达到80层和150层时，远见干员各永久减1费。',
     synergySubPacts: ['精准', '灵巧', '奥术', '奇迹'],
     difficulty: '分奴必挂',
-    imageUrl: '/assets/aistudio/image_7fa89991.png',
+    imageUrl: '',
     operators: [
       { name: '地灵', tier: 'I', category: '前中期叠层', effect: '一阶辅助，莱塔尼亚与远见双标签开局卡' },
       { name: '夏栎', tier: 'I', category: '辅助/过渡', effect: '<休整期结束时>使层数最多的盟约+2（整备区生效）' },
@@ -4423,7 +4308,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '唯一全员可在【整备区】直接激活的特殊盟约！周期性触发奇迹随机支援与经济/战斗加成。',
     synergySubPacts: ['远见', '精准', '奥术', '莱塔尼亚'],
     difficulty: '经济核心',
-    imageUrl: '/assets/aistudio/image_7fa89991.png',
+    imageUrl: '',
     operators: [
       { name: '云迹', tier: 'II', category: '前中期叠层', effect: '【必须上场】<进入休整期时>获得1/2次免费刷新（整备区不生效，可上两个云迹）' },
       { name: '复奏', tier: 'II', category: '辅助/过渡', effect: '二阶莱塔尼亚+奇迹干员，放整备区配合场上的云迹即可凑齐2奇迹' },
@@ -4444,7 +4329,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '围绕休整期资金运作、利息与商店刷新收益的经济型附加盟约，帮助快速升本或搜齐高阶金卡。',
     synergySubPacts: ['萨尔贡', '炎', '精准'],
     difficulty: '经济运营',
-    imageUrl: '/assets/aistudio/image_7fa89991.png',
+    imageUrl: '',
     operators: [
       { name: '杰克', tier: 'I', category: '辅助/过渡', effect: '一阶近卫，1本凑对子三合一常用卡' },
       { name: '褐果', tier: 'I', category: '辅助/过渡', effect: '一阶元素医疗，维多利亚与前期过渡' },
@@ -4465,7 +4350,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '特殊机械/精英协防单位盟约，提供强力的独立作战或再部署爆破能力。',
     synergySubPacts: ['精准', '灵巧', '奥术', '不屈'],
     difficulty: '大丑核心',
-    imageUrl: '/assets/aistudio/image_7fa89991.png',
+    imageUrl: '',
     operators: [
       { name: '初雪', tier: 'III', category: '辅助/过渡', effect: '攻击范围内的敌人进入冻结时叠谢拉格，摆位优先覆盖冻结区' },
       { name: '暴躁铁皮', tier: 'V', category: '本家输出终端', effect: '【五本大丑核心】配自动武装献祭砾刷不屈，或贴变形同构体继承精灵奥莱化身核弹' },
@@ -4483,7 +4368,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '根据目前已激活的不同盟约数量（每个已激活盟约计1层，核心盟约达到最高级时额外计2层）提供全队高额攻防与生命加成！',
     synergySubPacts: ['炎', '维多利亚', '灵巧', '坚守'],
     difficulty: '多羁绊焚诀',
-    imageUrl: '/assets/aistudio/image_7fa89991.png',
+    imageUrl: '',
     operators: [
       { name: '哈洛德', tier: 'II', category: '前中期叠层', effect: '二阶医疗，维多利亚与调和过渡核心（适合挂伪装服/聚合箱/护盾无人机）' },
       { name: 'Pith', tier: 'III', category: '前中期叠层', effect: '三阶精英术师，调和与奥术过渡' },
@@ -4502,7 +4387,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '随盟约层数大幅提升干员攻击力，并在攻击时概率触发高倍率暴击伤害，是【杰西卡精奥远分奴流】与【精聚奥莱】的第一主属性！',
     synergySubPacts: ['奥术', '远见', '灵巧', '莱塔尼亚'],
     difficulty: '爆杀核心',
-    imageUrl: '/assets/aistudio/image_babfd902.png',
+    imageUrl: '',
     operators: [
       { name: '灰喉', tier: 'I', category: '前中期叠层', effect: '一阶狙击，可作杰西卡精准检索目标与过渡；按对子和地面压力取舍' },
       { name: '蓝毒', tier: 'II', category: '前中期叠层', effect: '二阶狙击，多目标高频攻击过渡' },
@@ -4528,7 +4413,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '迅捷干员技能结束时有概率立刻回技力；层数提高概率，40层后所有干员也有额外回技力的机会。',
     synergySubPacts: ['萨尔贡', '乌萨斯', '伊比利亚', '卡西米尔'],
     difficulty: '技能回转',
-    imageUrl: '/assets/aistudio/image_babfd902.png',
+    imageUrl: '',
     operators: [
       { name: '伊桑', tier: 'III', category: '前中期叠层', effect: '三阶地刺，大范围多目标攻击高频触发迅捷叠层' },
       { name: '乌啾', tier: 'III', category: '前中期叠层', effect: '<战斗中>攻击范围内每有一名敌人被击倒使【乌萨斯】【迅捷】+1/2' },
@@ -4548,7 +4433,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '灵巧干员及周围四格单位获得攻速。达到40层后，覆盖扩大到周围八格。',
     synergySubPacts: ['炎', '奥术', '阿戈尔', '谢拉格'],
     difficulty: '攻速与回转',
-    imageUrl: '/assets/aistudio/image_babfd902.png',
+    imageUrl: '',
     operators: [
       { name: '承曦格雷伊', tier: 'II', category: '辅助/过渡', effect: '<获得时>得精准狙击镜；装备手套与不融冰可用于机械师控场' },
       { name: '凛御银灰', tier: 'V', category: '后期叠层', effect: '<战斗中>身前一格【谢拉格】【灵巧】干员每场战斗叠层上限+75%/150%' },
@@ -4571,7 +4456,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '随盟约层数提供高额法术伤害加成与法术穿透（无视法抗），是【精奥远】、【奥术坚守维】与【莱塔尼亚】的核心法伤乘区。',
     synergySubPacts: ['精准', '远见', '莱塔尼亚', '维多利亚'],
     difficulty: '法伤乘区',
-    imageUrl: '/assets/aistudio/image_babfd902.png',
+    imageUrl: '',
     operators: [
       { name: '慕斯', tier: 'I', category: '前中期叠层', effect: '一阶近卫，维多利亚与奥术双标签，休整期自动叠层' },
       { name: '卡达', tier: 'I', category: '前中期叠层', effect: '一阶浮游术师，奥术坚守维1本开局过渡卡' },
@@ -4595,7 +4480,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '部署后短时间内获得爆发性攻击力与伤害加成，精奥远全被Ban时可直接玩【突袭卡（突袭+卡西米尔）】！',
     synergySubPacts: ['卡西米尔', '乌萨斯', '不屈'],
     difficulty: '空降爆发',
-    imageUrl: '/assets/aistudio/image_babfd902.png',
+    imageUrl: '',
     operators: [
       { name: '星极', tier: 'II', category: '辅助/过渡', effect: '二阶近卫，前期近战法伤过渡' },
       { name: '历阵锐枪芬', tier: 'III', category: '前中期叠层', effect: '<战斗中>部署时使自身已激活的【卡西米尔】【突袭】层数+3/6' },
@@ -4615,7 +4500,7 @@ export const SUB_COVENANT_GUIDES: CovenantGuide[] = [
     pactSummary: '干员生命值越低或触发倒地/锁血时获得巨额攻防加成与护盾，是【乌萨斯森蚺自动沙砾机】与【卡西米尔献祭流】的黄金搭档！',
     synergySubPacts: ['卡西米尔', '乌萨斯', '协防干员'],
     difficulty: '献祭战神',
-    imageUrl: '/assets/aistudio/image_babfd902.png',
+    imageUrl: '',
     operators: [
       { name: '折桠', tier: 'I', category: '前中期叠层', effect: '一阶萨尔贡+不屈干员，自动沙砾机1本必拿开局卡' },
       { name: '幽灵鲨', tier: 'I', category: '前中期叠层', effect: '一阶阿戈尔+不屈干员，锁血抗线过渡' },

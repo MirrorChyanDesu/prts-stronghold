@@ -17,9 +17,7 @@ export const SUPPLEMENT_COMMUNITY_COMPS: MetaCompGuide[] = [
       "灵巧",
       "聚合"
     ],
-    "imageUrl": "/assets/community/source-058.jpg",
-    "secondaryImageUrl": "/assets/community/source-057.jpg",
-    "coreHighlight": "精准、奥术受限也可走。先用三坚守和两聚合保场，四本换入风絮、余、仇白、华法琳；五阶塞雷娅到手才复制风絮。",
+    "imageUrl": "",    "coreHighlight": "精准、奥术受限也可走。先用三坚守和两聚合保场，四本换入风絮、余、仇白、华法琳；五阶塞雷娅到手才复制风絮。",
     "equipmentTips": [
       "仇白默认1技能，由华法琳朝向她叠层；道中群怪挡不住可试2技能，Boss再按控制或输出缺口调回。余与三坚守抗线，装备先保前排。",
       "精锐风絮每回合获得干员叠炎/聚合有上限；拜松费用每轮下降、使用后重置，先看实际价格再留买牌资金，不套固定九金或五金。",
@@ -286,7 +284,7 @@ export const SUPPLEMENT_COMMUNITY_COMPS: MetaCompGuide[] = [
       "灵巧",
       "谢拉格"
     ],
-    "imageUrl": "/assets/community/suzuran-acquisition.jpg",
+    "imageUrl": "",
     "coreHighlight": "雪猎、格雷伊、云迹搭底座，三本补空弦、耶拉与坚守。迅捷不是前提；不为精锐死卡二本，双路分离图慎选。",
     "equipmentTips": [
       "雪猎作为输出候选，狙击镜优先给实际主输出；没有精锐格雷伊时可先用普通镜，不预设高阶镜与治疗附加收益。",

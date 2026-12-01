@@ -1,6 +1,5 @@
 // 青逝痕 Tenkinoko 制作
 import type { MetaCompGuide } from './strongholdData';
-import { aegirImageUrl } from './aegirReferences';
 
 export const AEGIR_PITH_ID = 'aegir-clemencia-erosion';
 export const AEGIR_HUNTERS_ID = 'aegir-gladiia-second-squad';
@@ -84,9 +83,7 @@ export const AEGIR_EROSION: MetaCompGuide = {
   strategist: 'Pith（优等生）',
   strategistTip: 'R1 拿调和干员。凑出调和后补核心盟约激活人数，先买能守住的输出和治疗。没有二队调度，也不会替换整备区干员。',
   covenants: ['阿戈尔', '调和', '灵巧优先'],
-  imageUrl: '/assets/aistudio/a083e6e53aaaf78184635027237880b4_dbd8a929.png',
-  secondaryImageUrl: aegirImageUrl('s05'),
-  coreHighlight: 'Pith 用调和减轻开盟约压力，低本先保战力。安哲拉负责叠层，水月站低压路，克莱门莎到手再交输出装。',
+  imageUrl: '',  coreHighlight: 'Pith 用调和减轻开盟约压力，低本先保战力。安哲拉负责叠层，水月站低压路，克莱门莎到手再交输出装。',
   equipmentTips: [
     '先补前排和清怪，为当前输出找攻速与续航。突袭要实际达到 50 层，才有全队攻速。',
     ...gears,
@@ -119,9 +116,7 @@ export const AEGIR_HUNTERS: MetaCompGuide = {
   strategist: '歌蕾蒂娅（猎人战法）',
   strategistTip: '四本后可花 1 资源调度一名不高于当前本数的阿戈尔。场上有 6 名不同阿戈尔时，改为前 3 名阿戈尔首次被击倒时，从整备区右端找到可部署到该格的阿戈尔替换。',
   covenants: ['阿戈尔', '灵巧优先', '突袭可选'],
-  imageUrl: aegirImageUrl('m02'),
-  secondaryImageUrl: aegirImageUrl('m06'),
-  coreHighlight: '通常 R6 四本开调度。能稳吃三元悬赏时可提前到 R5；双路分开扛线，克莱门莎关底接输出。',
+  imageUrl: '',  coreHighlight: '通常 R6 四本开调度。能稳吃三元悬赏时可提前到 R5；双路分开扛线，克莱门莎关底接输出。',
   equipmentTips: [
     '五阶自选外援可参考赤刃明霄陈或维什戴尔，按本局缺对空、清杂还是关底输出选；别为等外援拆掉现有战力。',
     '歌蕾蒂娅干员本体是五阶：普通需同行三人，精锐后免人数条件，休整时补低阶阿戈尔。选了同名策略也要实际抓到本体。',

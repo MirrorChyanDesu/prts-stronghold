@@ -21,6 +21,7 @@ import {
   RotateCcw,
   Save,
   Search,
+  Share2,
   Sparkles,
   Trash2,
   Upload,
@@ -72,6 +73,8 @@ import {
   createAegirSwapFormation,
   createDefaultWorkshopLineup,
   filterCatalogOperators,
+  formatUnitEliteLabel,
+  formatUnitModuleLabel,
   getDeployablePool,
   hasAegirUnits,
   isTileDeployable,
@@ -99,17 +102,36 @@ import {
   type WorkshopLineup,
   type WorkshopStage,
   type WorkshopUnit,
+  type WorkshopUnitElite,
+  type WorkshopUnitModule,
   type WorkshopValidationIssue,
 } from './lineupWorkshopModel';
 import {
   deleteSavedWorkshopLineup,
-  exportWorkshopLineupJson,
+  exportWorkshopLineupJsonAsync,
   loadSavedWorkshopLineups,
   loadWorkshopDraft,
   parseImportedWorkshopLineupJson,
   saveWorkshopDraft,
   upsertSavedWorkshopLineup,
 } from './lineupWorkshopStorage';
+import {
+  resolveLineupImageUrl,
+  storeLineupImage,
+  useResolvedLineupImage,
+} from './lineupImageStore';
+import {
+  decodeLineupShareCode,
+  encodeLineupShareCode,
+  formatShareCodeMessage,
+  isShareCodeInput,
+} from '../shared/lineupShareCode';
+
+function ResolvedZoomImg({ url, alt }: { url: string; alt: string }) {
+  const resolved = useResolvedLineupImage(url);
+  if (!resolved) return <div className="d-muted" style={{ padding: 24 }}>正在加载图片…</div>;
+  return <img src={resolved} alt={alt} />;
+}
 
 const LazyDesktopCompGuide = lazy(() =>
   import('./DesktopCompGuide').then(m => ({ default: m.DesktopCompGuide })),
@@ -952,9 +974,9 @@ export function LineupWorkshopView({
     }
   }, [lineup.stages]);
 
-  const handleExportJson = useCallback(() => {
+  const handleExportJson = useCallback(async () => {
     try {
-      const json = exportWorkshopLineupJson(previewReadyLineup);
+      const json = await exportWorkshopLineupJsonAsync(previewReadyLineup);
       const safeName = (previewReadyLineup.title.trim() || '未命名阵容').replace(/[\\/:*?"<>|]/g, '_');
       downloadJsonFile(`${safeName}.workshop.json`, json);
       showToast('已导出阵容 JSON 备份');
@@ -963,15 +985,34 @@ export function LineupWorkshopView({
     }
   }, [previewReadyLineup, showToast]);
 
-  const persistReferenceImageToLineup = useCallback((url: string, source: 'auto' | 'custom') => {
+  const handleCopyShareCode = useCallback(async () => {
+    try {
+      const code = await encodeLineupShareCode(previewReadyLineup);
+      const message = formatShareCodeMessage(previewReadyLineup, code);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(message);
+        showToast('已复制阵容分享码，可直接发给群友导入');
+      } else {
+        setImportText(message);
+        setImportError('');
+        setDialog('importJson');
+        showToast('已生成分享码，请在弹窗内手动复制', 'warn');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '分享码生成失败', 'error');
+    }
+  }, [previewReadyLineup, showToast]);
+
+  const persistReferenceImageToLineup = useCallback(async (url: string, source: 'auto' | 'custom') => {
+    const storedUrl = await storeLineupImage(url);
     const nextRaw: WorkshopLineup = {
       ...lineup,
-      summary: { ...lineup.summary, referenceImageUrl: url, referenceImageSource: source },
+      summary: { ...lineup.summary, referenceImageUrl: storedUrl, referenceImageSource: source },
       updatedAt: new Date().toISOString(),
     };
     applyEdit(prev => ({
       ...prev,
-      summary: { ...prev.summary, referenceImageUrl: url, referenceImageSource: source },
+      summary: { ...prev.summary, referenceImageUrl: storedUrl, referenceImageSource: source },
     }));
     if (savedLineups.some(item => item.id === lineup.id)) {
       const normalized = normalizeLineupAlliancesForGuide(nextRaw, activeStage?.id ?? '', catalog);
@@ -996,7 +1037,7 @@ export function LineupWorkshopView({
       const result = await renderLineupInfographic(previewReadyLineup, opts);
       setInfographicAuto(result);
       if (infographicAutoBind && !customUrlOverride) {
-        persistReferenceImageToLineup(result.storageDataUrl, 'auto');
+        await persistReferenceImageToLineup(result.storageDataUrl, 'auto');
       }
     } catch (err) {
       setInfographicError(err instanceof Error ? err.message : '一图流生成失败，可点击重新生成或上传图片替换');
@@ -1016,7 +1057,7 @@ export function LineupWorkshopView({
   const openInfographicModal = useCallback(async () => {
     const existingCustom =
       lineup.summary.referenceImageSource === 'custom' && lineup.summary.referenceImageUrl
-        ? lineup.summary.referenceImageUrl
+        ? (await resolveLineupImageUrl(lineup.summary.referenceImageUrl)) || null
         : null;
     const autoWarn = extractPrepWarning(previewReadyLineup);
     const nextShowWarn = Boolean(autoWarn);
@@ -1043,7 +1084,7 @@ export function LineupWorkshopView({
       const compressed = await compressImageFileForStorage(file);
       setInfographicCustomUrl(compressed);
       if (infographicAutoBind) {
-        persistReferenceImageToLineup(compressed, 'custom');
+        await persistReferenceImageToLineup(compressed, 'custom');
       }
       showToast('已替换为自定义一图流攻略图');
     } catch (err) {
@@ -1095,7 +1136,7 @@ export function LineupWorkshopView({
   const handleRestoreAutoInfographic = useCallback(() => {
     setInfographicCustomUrl(null);
     if (infographicAutoBind && infographicAuto?.storageDataUrl) {
-      persistReferenceImageToLineup(infographicAuto.storageDataUrl, 'auto');
+      void persistReferenceImageToLineup(infographicAuto.storageDataUrl, 'auto');
     }
     showToast('已恢复为自动生成一图流');
   }, [infographicAuto, infographicAutoBind, persistReferenceImageToLineup, showToast]);
@@ -1120,9 +1161,11 @@ export function LineupWorkshopView({
     return () => window.removeEventListener('paste', onPaste);
   }, [applyCustomInfographicBlob, dialog]);
 
-  const handleImportSubmit = useCallback(() => {
+  const handleImportSubmit = useCallback(async () => {
     try {
-      const parsed = parseImportedWorkshopLineupJson(importText);
+      const parsed = isShareCodeInput(importText)
+        ? await decodeLineupShareCode(importText, catalog.maps.map(m => m.id))
+        : parseImportedWorkshopLineupJson(importText);
       loadLineupIntoEditor(parsed, `已导入阵容「${parsed.title || '未命名'}」`);
       setImportText('');
       setImportError('');
@@ -1130,7 +1173,7 @@ export function LineupWorkshopView({
     } catch (err) {
       setImportError(err instanceof Error ? err.message : '导入失败');
     }
-  }, [importText, loadLineupIntoEditor]);
+  }, [catalog.maps, importText, loadLineupIntoEditor]);
 
   const handleImportFile = useCallback((file: File | undefined | null) => {
     if (!file) return;
@@ -1624,13 +1667,25 @@ export function LineupWorkshopView({
                     setStratMenuOpen(false);
                   }}
                 >
-                  <BookOpen size={13} />
-                  <span>JSON</span>
+                  <Share2 size={13} />
+                  <span>分享 / 导入</span>
                   <ChevronDown size={11} />
                 </button>
                 {jsonMenuOpen && (
-                  <div className="w-popover is-narrow" role="menu" aria-label="JSON 导入导出">
+                  <div className="w-popover is-narrow" role="menu" aria-label="分享与 JSON 导入导出">
                     <div className="w-menu-list">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="w-menu-item"
+                        onClick={() => {
+                          setJsonMenuOpen(false);
+                          void handleCopyShareCode();
+                        }}
+                      >
+                        <Share2 size={14} />
+                        <span>复制分享码 (PRTS1)</span>
+                      </button>
                       <button
                         type="button"
                         role="menuitem"
@@ -1642,7 +1697,7 @@ export function LineupWorkshopView({
                         }}
                       >
                         <Upload size={14} />
-                        <span>导入 JSON</span>
+                        <span>导入分享码 / JSON</span>
                       </button>
                       <button
                         type="button"
@@ -1650,7 +1705,7 @@ export function LineupWorkshopView({
                         className="w-menu-item"
                         onClick={() => {
                           setJsonMenuOpen(false);
-                          handleExportJson();
+                          void handleExportJson();
                         }}
                       >
                         <Download size={14} />
@@ -2069,6 +2124,16 @@ export function LineupWorkshopView({
                         <span className="w-tier-tag" data-tier={unit.tier}>{tierRoman}</span>
                         <div className="w-unit-top-right">
                           {unit.isCore && <span className="w-core-badge">核心</span>}
+                          {formatUnitModuleLabel(unit.module) && (
+                            <span className="w-mod-pill" data-mod={unit.module}>
+                              {formatUnitModuleLabel(unit.module)}
+                            </span>
+                          )}
+                          {formatUnitEliteLabel(unit.elite) && (
+                            <span className="w-elite-pill" data-elite={unit.elite}>
+                              {formatUnitEliteLabel(unit.elite)}
+                            </span>
+                          )}
                           {unit.skill > 0 && <span
                             className="w-skill-pill"
                             title={opEntry?.skillNames?.[unit.skill - 1] ?? `${unit.skill}技能`}
@@ -2170,6 +2235,52 @@ export function LineupWorkshopView({
                       );
                     })}
                   </div>
+
+                  <select
+                    className="w-select-xs"
+                    aria-label="模组配置"
+                    title="局外模组配置（非默认项将自动写入一图流防翻车提示）"
+                    value={selectedUnit.module ?? ''}
+                    onChange={e =>
+                      applyEdit(prev =>
+                        updateStageUnit(
+                          prev,
+                          activeStage.id,
+                          selectedUnit.opId,
+                          { module: e.target.value as WorkshopUnitModule },
+                          catalog,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="">模组: 默认</option>
+                    <option value="none">⚠ 卸模组</option>
+                    <option value="X">X 模组</option>
+                    <option value="Y">Y 模组</option>
+                    <option value="Δ">Δ 模组</option>
+                  </select>
+
+                  <select
+                    className="w-select-xs"
+                    aria-label="升阶配置"
+                    title="升阶提醒（如卡普通不合精锐 / 需精锐质变）"
+                    value={String(selectedUnit.elite ?? 0)}
+                    onChange={e =>
+                      applyEdit(prev =>
+                        updateStageUnit(
+                          prev,
+                          activeStage.id,
+                          selectedUnit.opId,
+                          { elite: Number(e.target.value) as WorkshopUnitElite },
+                          catalog,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="0">升阶: 常规</option>
+                    <option value="1">⚠ 卡普通</option>
+                    <option value="2">需精锐</option>
+                  </select>
 
                   {selectedOperator?.isAssist === true && (
                     <div
@@ -3464,7 +3575,7 @@ export function LineupWorkshopView({
       {dialog === 'importJson' && (
         <DesktopDialog
           key="importJson"
-          title="导入阵容 JSON"
+          title="导入分享码 / 阵容 JSON"
           onClose={() => setDialog(null)}
           contentRef={dialogContentDragRef}
           contentClassName="w-scroll w-drag-scroll"
@@ -3486,7 +3597,7 @@ export function LineupWorkshopView({
                 <Upload size={13} />
                 <span>选择本地 .json 文件</span>
               </button>
-              <span className="d-muted">或直接粘贴导出的阵容 JSON 文本</span>
+              <span className="d-muted">支持直接粘贴群聊 PRTS1-... 分享码整段文本，或完整阵容 JSON</span>
             </div>
             <textarea
               className="w-textarea"
@@ -3496,7 +3607,7 @@ export function LineupWorkshopView({
                 setImportText(e.target.value);
                 setImportError('');
               }}
-              placeholder='在此粘贴 {"schemaVersion": 1, ...} 阵容 JSON'
+              placeholder='在此粘贴群聊分享码（如 【PRTS阵容 · ...】PRTS1-... ）或 {"schemaVersion": 1, ...} 阵容 JSON'
             />
             {importError && (
               <p role="alert" style={{ color: '#ff8f89', margin: 0 }}>{importError}</p>
@@ -3506,7 +3617,7 @@ export function LineupWorkshopView({
                 type="button"
                 className="w-btn w-btn-primary"
                 disabled={!importText.trim()}
-                onClick={handleImportSubmit}
+                onClick={() => void handleImportSubmit()}
               >
                 解析并载入工坊
               </button>
@@ -3699,7 +3810,7 @@ export function LineupWorkshopView({
         <DesktopDialog key="zoomImage" title={zoomImage.title} onClose={() => setZoomImage(null)}>
           <div className="w-zoom-dialog">
             <div className="w-zoom-stage">
-              <img src={zoomImage.url} alt={zoomImage.title} />
+              <ResolvedZoomImg url={zoomImage.url} alt={zoomImage.title} />
             </div>
             <div className="w-modal-actions" style={{ justifyContent: 'flex-end' }}>
               {onOpenImage && (
@@ -3789,7 +3900,11 @@ export function LineupWorkshopView({
                 <ImageIcon size={13} />
                 <span>导出一图流攻略图</span>
               </button>
-              <button type="button" className="w-btn" onClick={handleExportJson}>
+              <button type="button" className="w-btn" onClick={() => void handleCopyShareCode()}>
+                <Share2 size={13} />
+                <span>复制分享码</span>
+              </button>
+              <button type="button" className="w-btn" onClick={() => void handleExportJson()}>
                 <Download size={13} />
                 <span>导出 JSON 备份</span>
               </button>
@@ -3836,9 +3951,9 @@ export function LineupWorkshopView({
                     setInfographicAutoBind(next);
                     if (next) {
                       if (infographicCustomUrl) {
-                        persistReferenceImageToLineup(infographicCustomUrl, 'custom');
+                        void persistReferenceImageToLineup(infographicCustomUrl, 'custom');
                       } else if (infographicAuto?.storageDataUrl) {
-                        persistReferenceImageToLineup(infographicAuto.storageDataUrl, 'auto');
+                        void persistReferenceImageToLineup(infographicAuto.storageDataUrl, 'auto');
                       }
                     }
                   }}

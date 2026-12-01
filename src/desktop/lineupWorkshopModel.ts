@@ -1,35 +1,35 @@
 import { getActiveSeasonCatalog, romanTiers, type SeasonCatalog, type SeasonOperatorEntry } from '../data/seasonCatalog';
 import type { MetaCompGuide, TileKind } from '../data/strongholdData';
+import {
+  sanitizeLegacyReferenceImageUrl,
+  type WorkshopAlliance,
+  type WorkshopBanPolicy,
+  type WorkshopDifficulty,
+  type WorkshopDirection,
+  type WorkshopFormation,
+  type WorkshopLineup,
+  type WorkshopPlacement,
+  type WorkshopRound,
+  type WorkshopStage,
+  type WorkshopUnit,
+  type WorkshopUnitElite,
+  type WorkshopUnitModule,
+} from '../shared/lineupSchema';
 
-export type WorkshopDifficulty = '新手轮椅' | '进阶公式' | '高难上限';
-export type WorkshopDirection = 'up' | 'right' | 'down' | 'left';
-export interface WorkshopUnit {
-  opId: string; tier: number; skill: 0 | 1 | 2 | 3; isCore: boolean; equips: string[]; note: string;
-}
-export interface WorkshopStage {
-  id: string; name: string; startRound: number; endRound: number; recommendedLevel: number;
-  stageNote: string; gearNote: string; units: WorkshopUnit[];
-}
-export interface WorkshopRound { round: number; level: number; instruction: string; isManual: boolean }
-export interface WorkshopAlliance { name: string; count: number; required: boolean }
-export interface WorkshopBanPolicy {
-  strictCoreOnly: boolean;
-  criticalOperators: string[];
-  coreCovenants: string[];
-}
-export interface WorkshopPlacement { opId: string; x: number; y: number; dir: WorkshopDirection; order: number }
-export interface WorkshopFormation { formationId: string; name: string; condition: string; placements: WorkshopPlacement[] }
-export interface WorkshopLineup {
-  id: string; schemaVersion: 1; seasonId: string; title: string; category: WorkshopDifficulty;
-  strategist: string; strategistNote: string;
-  summary: { build: string; tempo: string; gear: string; referenceImageUrl: string; referenceImageSource?: 'auto' | 'custom' };
-  alliances: WorkshopAlliance[]; stages: WorkshopStage[]; prepZone: string[]; rounds: WorkshopRound[];
-  mapPositions: Record<string, WorkshopFormation[]>; coverOps?: string[]; source?: 'local' | 'community';
-  author?: {deviceId?: string; nickname?: string}; updatedAt: string;
-  // 跨阶段切换或人数降为零后，仍记住作者显式指定的权重。
-  allianceRequirements?: Record<string, boolean>;
-  banPolicy?: WorkshopBanPolicy;
-}
+export type {
+  WorkshopAlliance,
+  WorkshopBanPolicy,
+  WorkshopDifficulty,
+  WorkshopDirection,
+  WorkshopFormation,
+  WorkshopLineup,
+  WorkshopPlacement,
+  WorkshopRound,
+  WorkshopStage,
+  WorkshopUnit,
+  WorkshopUnitElite,
+  WorkshopUnitModule,
+};
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, Math.trunc(value)));
 const finalStageId = (l: WorkshopLineup) => l.stages.at(-1)?.id ?? '';
@@ -360,6 +360,32 @@ export function resolveEffectiveBanPolicy(lineup: Pick<WorkshopLineup, 'alliance
   };
 }
 
+export function formatUnitModuleLabel(mod?: WorkshopUnitModule): string {
+  if (mod === 'none') return '卸模组';
+  if (mod === 'X' || mod === 'Y' || mod === 'Δ') return `${mod}模`;
+  return '';
+}
+
+export function formatUnitEliteLabel(elite?: WorkshopUnitElite): string {
+  if (elite === 1) return '卡普通';
+  if (elite === 2) return '需精锐';
+  return '';
+}
+
+function parseModuleToken(token: string): WorkshopUnitModule | undefined {
+  if (token === '卸模组') return 'none';
+  if (token === 'X模') return 'X';
+  if (token === 'Y模') return 'Y';
+  if (token === 'Δ模') return 'Δ';
+  return undefined;
+}
+
+function parseEliteToken(token: string): WorkshopUnitElite | undefined {
+  if (token === '卡普通') return 1;
+  if (token === '需精锐') return 2;
+  return undefined;
+}
+
 export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = getActiveSeasonCatalog()): MetaCompGuide {
   const covenants = lineup.alliances.map(a => `${a.count}${a.name}${a.required ? '（刚需）' : ''}`);
   const effectiveBan = resolveEffectiveBanPolicy(lineup);
@@ -383,7 +409,12 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
     if (s.gearNote) tips.push(`${s.name}：${s.gearNote}`);
     const fieldOperators = s.units.map(u => {
       const equips = u.equips.join('、');
-      const loadout = [u.skill ? `${u.skill}技能` : '', equips].filter(Boolean).join(' · ');
+      const loadout = [
+        u.skill ? `${u.skill}技能` : '',
+        formatUnitModuleLabel(u.module),
+        formatUnitEliteLabel(u.elite),
+        equips,
+      ].filter(Boolean).join(' · ');
       if (equips) tips.push(`${s.name} · ${u.opId}：${equips}`);
       return {name: u.opId, tier: romanTiers[u.tier - 1] ?? 'I', role: u.isCore ? '核心' : '上阵', note: [loadout, u.note].filter(Boolean).join('\n')};
     });
@@ -396,7 +427,14 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
   });
   return {id: lineup.id.startsWith('workshop-') ? lineup.id : `workshop-${lineup.id}`, title: lineup.title, subtitle: lineup.summary.tempo,
     difficulty: lineup.category, strategist: lineup.strategist, strategistTip: lineup.strategistNote, covenants,
-    imageUrl: lineup.summary.referenceImageUrl,
+    imageUrl: sanitizeLegacyReferenceImageUrl(lineup.summary.referenceImageUrl),
+    updatedAt: lineup.updatedAt,
+    seasonId: lineup.seasonId,
+    sourceKind: lineup.origin === 'plaza' || lineup.source === 'community' ? 'plaza' : 'custom',
+    ...(lineup.cloudCompId ? { cloudCompId: lineup.cloudCompId } : {}),
+    ...(typeof lineup.likeCount === 'number' ? { likeCount: lineup.likeCount } : {}),
+    ...(typeof lineup.commentCount === 'number' ? { commentCount: lineup.commentCount } : {}),
+    ...(typeof lineup.favoriteCount === 'number' ? { favoriteCount: lineup.favoriteCount } : {}),
     ...(lineup.coverOps?.length ? { coverOps: lineup.coverOps.slice(0, 5) } : {}),
     ...(cardCovenants.length ? { cardCovenants } : {}),
     banPolicy: effectiveBan,
@@ -443,18 +481,53 @@ export function metaCompGuideToWorkshopLineup(comp: MetaCompGuide, catalog = get
     const units = p.fieldOperators.map(field => {
       const unit = unitFor(field.name, operator(field.name, catalog));
       const text = field.note ?? '';
-      const header = text.match(/^([123])技能(?: · ([^\n]+))?(?:\n|$)/);
-      const skill = text.match(/(?<!\d)([123])技能/)?.[1];
       const firstLine = text.split('\n', 1)[0];
-      const equipLine = fromWorkshop && firstLine && comp.equipmentTips.includes(`${p.phaseName} · ${field.name}：${firstLine}`) ? firstLine : '';
-      const equips = header?.[2] ?? equipLine;
-      let note = text;
-      if (header) note = text.slice(header[0].length);
-      else if (equipLine) note = text.slice(equipLine.length + 1);
-      else if (!fromWorkshop) note = [field.role, text].filter(Boolean).join('\n');
-      return {...unit, skill: skill ? Number(skill) as WorkshopUnit['skill'] : 0,
-        equips: equips ? equips.split('、') : [], tier: romanTiers.indexOf(field.tier as SeasonOperatorEntry['tierRoman']) + 1 || unit.tier,
-        isCore: /核心|主C/i.test(field.role), note};
+      const tokens = firstLine ? firstLine.split(' · ').map(t => t.trim()).filter(Boolean) : [];
+      let parsedSkill: WorkshopUnit['skill'] | undefined;
+      let parsedModule: WorkshopUnitModule | undefined;
+      let parsedElite: WorkshopUnitElite | undefined;
+      let parsedEquips = '';
+      let matchedHeader = false;
+      if (fromWorkshop && tokens.length > 0) {
+        const remainingTokens: string[] = [];
+        for (const tok of tokens) {
+          const sk = /^([123])技能$/.exec(tok);
+          const mod = parseModuleToken(tok);
+          const el = parseEliteToken(tok);
+          const isEquipTok = comp.equipmentTips.includes(`${p.phaseName} · ${field.name}：${tok}`);
+          if (sk && parsedSkill === undefined) {
+            parsedSkill = Number(sk[1]) as WorkshopUnit['skill'];
+            matchedHeader = true;
+          } else if (mod !== undefined && parsedModule === undefined) {
+            parsedModule = mod;
+            matchedHeader = true;
+          } else if (el !== undefined && parsedElite === undefined) {
+            parsedElite = el;
+            matchedHeader = true;
+          } else if (isEquipTok && !parsedEquips) {
+            parsedEquips = tok;
+            matchedHeader = true;
+          } else {
+            remainingTokens.push(tok);
+          }
+        }
+        if (remainingTokens.length > 0) matchedHeader = false;
+      }
+      const fallbackSkill = parsedSkill === undefined ? text.match(/(?<!\d)([123])技能/)?.[1] : undefined;
+      const skillValue = parsedSkill ?? (fallbackSkill ? Number(fallbackSkill) as WorkshopUnit['skill'] : 0);
+      const note = matchedHeader
+        ? text.slice(firstLine.length).replace(/^\n/, '')
+        : (!fromWorkshop ? [field.role, text].filter(Boolean).join('\n') : text);
+      return {
+        ...unit,
+        skill: skillValue,
+        ...(parsedModule ? { module: parsedModule } : {}),
+        ...(parsedElite ? { elite: parsedElite } : {}),
+        equips: parsedEquips ? parsedEquips.split('、') : [],
+        tier: romanTiers.indexOf(field.tier as SeasonOperatorEntry['tierRoman']) + 1 || unit.tier,
+        isCore: /核心|主C/i.test(field.role),
+        note,
+      };
     });
     const actions = [...p.keyActions];
     if (!range) actions.unshift(p.rounds);
@@ -464,9 +537,10 @@ export function metaCompGuideToWorkshopLineup(comp: MetaCompGuide, catalog = get
   const roundPace = [...comp.roundPace].sort((a,b) => a.round - b.round);
   const alliances = guideAlliances(comp.covenants, catalog, fromWorkshop);
   const gear = comp.equipmentTips.filter(t => !fromWorkshop || !phases.some(p => t.startsWith(p.phaseName + '：') || t.startsWith(p.phaseName + ' · ')));
+  const cleanImageUrl = sanitizeLegacyReferenceImageUrl(comp.imageUrl);
   const result = recomputeDerivedRounds({...base, title: comp.title, category: comp.difficulty, strategist: comp.strategist,
     strategistNote: comp.strategistTip, alliances, allianceRequirements: Object.fromEntries(alliances.map(a => [a.name, a.required])),
-    summary: {build: comp.coreHighlight, tempo: comp.subtitle, gear: gear.join('\n'), referenceImageUrl: comp.imageUrl},
+    summary: {build: comp.coreHighlight, tempo: comp.subtitle, gear: gear.join('\n'), referenceImageUrl: cleanImageUrl},
     ...(comp.coverOps?.length ? {coverOps: comp.coverOps.slice(0, 5)} : {}),
     ...(comp.banPolicy ? {banPolicy: {
       strictCoreOnly: comp.banPolicy.strictCoreOnly ?? true,

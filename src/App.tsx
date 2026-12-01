@@ -1,13 +1,12 @@
 // 青逝痕 Tenkinoko 制作
 import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, Images, PanelRight, Pin, Smartphone } from 'lucide-react';
+import { AppWindow, PanelRight, Pin, Smartphone } from 'lucide-react';
 import { PRODUCT_BRAND } from './brand/productBrand';
 import {
   META_COMPS,
   OperatorPlacement,
   TACTICAL_MAPS,
   TacticalMapData,
-  UPLOADED_GALLERY_ITEMS,
 } from './data/strongholdData';
 import { MetaCompsView } from './components/MetaCompsView';
 import { PactEncyclopediaHub, type PactReferenceTab } from './components/PactEncyclopediaHub';
@@ -45,7 +44,9 @@ import MumuDrawerApp from './desktop/MumuDrawerApp';
 import { FunToolsView } from './desktop/FunToolsView';
 import { getActiveSeasonCatalog, subscribeSeasonCatalog } from './data/seasonCatalog';
 import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './desktop/lineupWorkshopModel';
-import { loadSavedWorkshopLineups } from './desktop/lineupWorkshopStorage';
+import { loadSavedWorkshopLineups, upsertSavedWorkshopLineup } from './desktop/lineupWorkshopStorage';
+import { migrateInlineLineupImages } from './desktop/lineupImageStore';
+import { loadFavoriteCompIds, toggleFavoriteCompId } from './desktop/compFavorites';
 import { useTacticalRadio } from './desktop/tacticalRadio';
 import { BanPickState, getRecommendedPaceForRound } from './utils/tacticalLogic';
 import './desktop/desktop.css';
@@ -100,6 +101,21 @@ export default function App() {
   const [seasonCatalog, setSeasonCatalog] = useState(() => getActiveSeasonCatalog());
   useEffect(() => subscribeSeasonCatalog(() => setSeasonCatalog(getActiveSeasonCatalog())), []);
   const [savedWorkshopLineups, setSavedWorkshopLineups] = useState<WorkshopLineup[]>(() => loadSavedWorkshopLineups());
+  const [favoriteCompIds, setFavoriteCompIds] = useState<string[]>(() => loadFavoriteCompIds());
+  useEffect(() => {
+    void migrateInlineLineupImages().then(changed => {
+      if (changed > 0) setSavedWorkshopLineups(loadSavedWorkshopLineups());
+    });
+  }, []);
+  const handleToggleFavoriteComp = useCallback((compId: string) => {
+    setFavoriteCompIds(toggleFavoriteCompId(compId));
+  }, []);
+  const handleImportShareLineup = useCallback((lineup: WorkshopLineup) => {
+    if (!upsertSavedWorkshopLineup(lineup)) return false;
+    setSavedWorkshopLineups(loadSavedWorkshopLineups());
+    setSelectedCompId(lineup.id.startsWith('workshop-') ? lineup.id : `workshop-${lineup.id}`);
+    return true;
+  }, []);
   const [workshopEditRequest, setWorkshopEditRequest] = useState<{ lineupId?: string; nonce: number } | null>(null);
   const switchDomain = useCallback((next: PrimaryDomain) => {
     if (next === 'reference') setHasOpenedReference(true);
@@ -603,20 +619,6 @@ export default function App() {
               <span>{pinError || (alwaysOnTop ? '已置顶' : '置顶')}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() =>
-              setLightboxImage({
-                url: activeMap.imageUrl,
-                title: `${activeMap.name}（原图一图流）`,
-              })
-            }
-            className="d-button d-small"
-            title={`查看全部 ${UPLOADED_GALLERY_ITEMS.length} 张原图资料`}
-          >
-            <Images size={13} />
-            <span>原图库 ({UPLOADED_GALLERY_ITEMS.length})</span>
-          </button>
         </div>
       </header>
 
@@ -648,6 +650,9 @@ export default function App() {
         customComps={customComps}
         workshopMapPositions={workshopMapPositions}
         onOpenWorkshop={openWorkshop}
+        favoriteCompIds={favoriteCompIds}
+        onToggleFavoriteComp={handleToggleFavoriteComp}
+        onImportShareLineup={handleImportShareLineup}
       />
 
       {/* 3. Domain 03: Live Battle Reports */}

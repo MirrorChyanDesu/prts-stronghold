@@ -1,16 +1,30 @@
 // 青逝痕 Tenkinoko 制作
 import { StrategyBadge } from './StrategyBadge';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RotateCcw } from 'lucide-react';
+import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RotateCcw, Search, Star, Upload } from 'lucide-react';
 import { DesktopBanSync } from './DesktopBanSync';
 import { type BattleBanSyncState } from '../desktop/battleBanSync';
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import { DesktopCompGuide } from '../desktop/DesktopCompGuide';
-import type { WorkshopFormation } from '../desktop/lineupWorkshopModel';
+import type { WorkshopFormation, WorkshopLineup } from '../desktop/lineupWorkshopModel';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, BAN_SENSITIVE_OPERATORS, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
+import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 import { type BanPickState, getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
 import { OperatorAvatar } from './OperatorAvatar';
 import { summarizeBlockedReasons } from './guidePresentation';
+import {
+  DEFAULT_SOURCE_FILTER,
+  filterAndSortEvaluations,
+  loadFavoriteCompIds,
+  resolveCompSourceKind,
+  toggleCompSourceFilter,
+  toggleFavoriteCompId,
+  type CompSortMode,
+  type CompSourceFilterState,
+  type CompSourceTag,
+} from '../desktop/compFavorites';
+import { parseImportedWorkshopLineupJson } from '../desktop/lineupWorkshopStorage';
+import { decodeLineupShareCode, isShareCodeInput } from '../shared/lineupShareCode';
 
 interface MetaCompsViewProps {
   visible: boolean;
@@ -37,27 +51,59 @@ interface MetaCompsViewProps {
   customComps?: MetaCompGuide[];
   workshopMapPositions?: Record<string, Record<string, WorkshopFormation[]>>;
   onOpenWorkshop?(editLineupId?: string): void;
+  favoriteCompIds?: readonly string[];
+  onToggleFavoriteComp?(id: string): void;
+  onImportShareLineup?(lineup: WorkshopLineup): boolean;
 }
+
+const SOURCE_TAGS: readonly { id: CompSourceTag; label: string }[] = [
+  { id: 'local', label: '本地' },
+  { id: 'online', label: '线上' },
+  { id: 'favorite', label: '☆ 收藏' },
+];
 
 export function MetaCompsView(props: MetaCompsViewProps) {
   const { banState, onChangeBanState, banSync, onResyncBans, onClearBans, selectedCompId, onSelectCompId } = props;
   const [internalStage, setInternalStage] = useState<'picker' | 'detail'>('picker');
   const stage = props.stage ?? internalStage;
   const setStage = props.onStageChange ?? setInternalStage;
+  const [sourceFilter, setSourceFilter] = useState<CompSourceFilterState>(DEFAULT_SOURCE_FILTER);
   const [difficulty, setDifficulty] = useState('全部');
+  const [sortMode, setSortMode] = useState<CompSortMode>('fit');
+  const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(0);
-  const [dialog, setDialog] = useState<'operators' | 'help' | 'reset' | null>(null);
+  const [dialog, setDialog] = useState<'operators' | 'help' | 'reset' | 'importShare' | null>(null);
   const [resetError, setResetError] = useState('');
+  const [shareText, setShareText] = useState('');
+  const [shareError, setShareError] = useState('');
+  const [shareBusy, setShareBusy] = useState(false);
+  const [localFavorites, setLocalFavorites] = useState<string[]>(() => loadFavoriteCompIds());
+  const favoriteList = props.favoriteCompIds ?? localFavorites;
+  const favoriteSet = useMemo(() => new Set(favoriteList), [favoriteList]);
+  const handleToggleFavorite = (compId: string) => {
+    if (props.onToggleFavoriteComp) props.onToggleFavoriteComp(compId);
+    else setLocalFavorites(toggleFavoriteCompId(compId));
+  };
+
   const allComps = useMemo(
     () => (props.customComps?.length ? [...props.customComps, ...META_COMPS] : META_COMPS),
     [props.customComps],
   );
-  const evaluations = rankCompsByBanState(allComps, banState);
-  const filtered = evaluations.filter(ev => difficulty === '全部' || ev.comp.difficulty === difficulty);
+  const evaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
+  const filtered = useMemo(
+    () => filterAndSortEvaluations(evaluations, {
+      difficulty,
+      sourceFilter,
+      sortMode,
+      searchQuery,
+      favoriteIds: favoriteSet,
+    }),
+    [difficulty, evaluations, favoriteSet, searchQuery, sortMode, sourceFilter],
+  );
   const pageCount = Math.max(1, Math.ceil(filtered.length / 6));
   const currentPage = Math.min(page, pageCount - 1);
   const activeComp = allComps.find(comp => comp.id === selectedCompId) || allComps[0] || META_COMPS[0];
-  useEffect(() => { setPage(0); }, [difficulty, banState]);
+  useEffect(() => { setPage(0); }, [difficulty, sourceFilter, sortMode, searchQuery, banState]);
   const toggle = (key: keyof BanPickState, name: string) => onChangeBanState(previous => ({ ...previous,
     [key]: previous[key].includes(name) ? previous[key].filter(item => item !== name) : [...previous[key], name],
   }));
@@ -65,12 +111,36 @@ export function MetaCompsView(props: MetaCompsViewProps) {
     try { await onClearBans(); setDialog(null); setResetError(''); }
     catch { setResetError('重置未完成，请重试。'); }
   };
+  const submitShareImport = async () => {
+    if (!shareText.trim() || shareBusy) return;
+    setShareBusy(true);
+    setShareError('');
+    try {
+      const catalog = getActiveSeasonCatalog();
+      const parsed = isShareCodeInput(shareText)
+        ? await decodeLineupShareCode(shareText, catalog.maps.map(m => m.id))
+        : parseImportedWorkshopLineupJson(shareText);
+      if (props.onImportShareLineup && !props.onImportShareLineup(parsed)) {
+        throw new Error('保存导入阵容失败，请检查本地存储权限');
+      }
+      setShareText('');
+      setDialog(null);
+      setStage('detail');
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : '分享码解析失败');
+    } finally {
+      setShareBusy(false);
+    }
+  };
   const chips = (names: readonly string[], group: string) => <div className="d-ban-grid">{names.map(name => {
     const banned = banState.bannedCovenants.includes(name);
     return <button key={name} type="button" data-testid={`ban-${group}-${name}`} aria-pressed={banned}
       aria-label={`${name}：${banned ? '受限，点击改为可用' : '未设为受限，点击标记受限'}`} className={banned ? 'is-banned' : ''}
       onClick={() => toggle('bannedCovenants', name)}>{banned && <Ban size={11} />}<span>{name}</span></button>;
   })}</div>;
+
+  const onlyOnlineSelected = !sourceFilter.all && sourceFilter.tags.length === 1 && sourceFilter.tags[0] === 'online';
+  const onlyFavoriteSelected = !sourceFilter.all && sourceFilter.tags.length === 1 && sourceFilter.tags[0] === 'favorite';
 
   return <main className="desktop-page" hidden={!props.visible}>
     {stage === 'picker' ? <div className="d-picker" data-testid="desktop-picker">
@@ -93,12 +163,84 @@ export function MetaCompsView(props: MetaCompsViewProps) {
         </section>
       </aside>
       <section className="d-pick-main d-panel" aria-label="选择本局阵容">
-        <div className="d-picker-heading"><h2><span className="d-step d-step-gold">2</span>选择本局阵容 <small>{filtered.length} 套</small></h2><div className="d-inline" style={{ flexWrap: 'wrap' }}><div className="d-tabs" aria-label="阵容难度筛选">
-          {['全部', '新手轮椅', '进阶公式', '高难上限'].map(item => <button key={item} aria-pressed={difficulty === item} onClick={() => setDifficulty(item)}>{item}</button>)}
-        </div>{props.onOpenWorkshop && <button type="button" className="w-create-btn" onClick={() => props.onOpenWorkshop?.()}><Plus size={13} /><span>创作阵容</span></button>}</div></div>
+        <div className="d-picker-heading is-stacked">
+          <div className="d-picker-top-row">
+            <h2><span className="d-step d-step-gold">2</span>选择本局阵容 <small>{filtered.length} 套</small></h2>
+            <div className="d-picker-tools">
+              <label className="d-picker-search">
+                <Search size={12} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="搜索阵容"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="搜阵容/干员/盟约"
+                />
+              </label>
+              <select
+                className="d-picker-sort"
+                aria-label="阵容排序方式"
+                value={sortMode}
+                onChange={e => setSortMode(e.target.value as CompSortMode)}
+              >
+                <option value="fit">适配优先</option>
+                <option value="likes">点赞最多</option>
+                <option value="comments">评论最多</option>
+                <option value="date">最新日期</option>
+              </select>
+              {props.onImportShareLineup && (
+                <button
+                  type="button"
+                  className="d-button d-small d-import-share-btn"
+                  onClick={() => { setShareError(''); setDialog('importShare'); }}
+                >
+                  <Upload size={12} />
+                  <span>导入分享码</span>
+                </button>
+              )}
+              {props.onOpenWorkshop && (
+                <button type="button" className="w-create-btn" onClick={() => props.onOpenWorkshop?.()}>
+                  <Plus size={13} />
+                  <span>创作阵容</span>
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="d-picker-filter-row">
+            <div className="d-tabs d-source-tabs" role="group" aria-label="阵容来源筛选">
+              <button
+                type="button"
+                aria-pressed={sourceFilter.all}
+                onClick={() => setSourceFilter(prev => toggleCompSourceFilter(prev, 'all'))}
+              >
+                全部
+              </button>
+              {SOURCE_TAGS.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={!sourceFilter.all && sourceFilter.tags.includes(item.id)}
+                  onClick={() => setSourceFilter(prev => toggleCompSourceFilter(prev, item.id))}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="d-tabs" role="group" aria-label="阵容难度筛选">
+              {['全部', '新手轮椅', '进阶公式', '高难上限'].map(item => (
+                <button key={item} type="button" aria-pressed={difficulty === item} onClick={() => setDifficulty(item)}>
+                  {item}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
         <div className="d-comp-grid">{filtered.slice(currentPage * 6, currentPage * 6 + 6).map((ev, index) => {
           const comp = ev.comp;
-          const isCustom = comp.id.startsWith('workshop-');
+          const sourceKind = resolveCompSourceKind(comp);
+          const isCustom = sourceKind === 'custom';
+          const isOnline = sourceKind === 'plaza';
+          const isFav = favoriteSet.has(comp.id);
           const mainPhaseName = getRecommendedPaceForRound(comp, 15).activePhaseName;
           const mainPhase = comp.phases.find(phase => phase.phaseName === mainPhaseName) ?? comp.phases[0];
           const tierLookup = new Map<string, string>();
@@ -111,15 +253,66 @@ export function MetaCompsView(props: MetaCompsViewProps) {
             ? comp.coverOps.slice(0, 5).map(name => ({ name, tier: tierLookup.get(name) ?? '' }))
             : (mainPhase?.fieldOperators.slice(0, 5) || []);
           const cardCovenants = comp.cardCovenants?.length ? comp.cardCovenants : comp.covenants;
-          return <button key={comp.id} type="button" data-testid={`comp-card-${comp.id}`} className={`d-comp-card ${selectedCompId === comp.id ? 'is-selected' : ''}`} onClick={() => { onSelectCompId(comp.id); setStage('detail'); }}>
-            <div className="d-card-kicker"><span>TOP {currentPage * 6 + index + 1} · {comp.difficulty}</span>{isCustom && <em className="w-custom-badge" style={{ fontStyle: 'normal' }}>自建</em>}<StrategyBadge text={comp.strategist} /></div>
+          const activateCard = () => {
+            onSelectCompId(comp.id);
+            setStage('detail');
+          };
+          return <div
+            key={comp.id}
+            role="button"
+            tabIndex={0}
+            data-testid={`comp-card-${comp.id}`}
+            className={`d-comp-card ${selectedCompId === comp.id ? 'is-selected' : ''}`}
+            onClick={activateCard}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                activateCard();
+              }
+            }}
+          >
+            <div className="d-card-kicker">
+              <span>TOP {currentPage * 6 + index + 1} · {comp.difficulty}</span>
+              {isCustom && <em className="w-custom-badge" style={{ fontStyle: 'normal' }}>自建</em>}
+              {isOnline && <em className="d-online-badge" style={{ fontStyle: 'normal' }}>线上</em>}
+              <StrategyBadge text={comp.strategist} />
+              <button
+                type="button"
+                className={`d-card-fav-btn${isFav ? ' is-fav' : ''}`}
+                aria-label={isFav ? `取消收藏 ${comp.title}` : `收藏 ${comp.title}`}
+                aria-pressed={isFav}
+                title={isFav ? '取消收藏' : '收藏阵容'}
+                onClick={e => {
+                  e.stopPropagation();
+                  handleToggleFavorite(comp.id);
+                }}
+              >
+                <Star size={12} fill={isFav ? 'currentColor' : 'none'} />
+              </button>
+            </div>
             <h3>{comp.title}</h3>
             <div className="d-preview-ops">{previewOps.map((op, i) => <OperatorAvatar key={`${op.name}-${i}`} name={op.name} tier={op.tier} size="sm" />)}</div>
             <div className="d-tags">{cardCovenants.map(cov => <span key={cov} className={banState.bannedCovenants.some(name => cov.includes(name)) ? 'is-hit' : ''}>{cov}</span>)}</div>
             <div className={`d-fit d-fit-${ev.status}`}><strong>{ev.status === 'optimal' ? <Check size={14} /> : <Ban size={14} />}{ev.statusLabel}</strong><span title={ev.blockedReasons.join('；') || comp.subtitle}>{summarizeBlockedReasons(ev.blockedReasons, comp.subtitle)}</span></div>
-            <span className="d-card-enter">{ev.blockedReasons.length ? '查看方案与替代组件' : '进入逐回合跟打'} <ChevronRight size={14} /></span>
-          </button>;
-        })}{!filtered.length && <p className="d-empty">此分类暂无阵容，请选择其他分类。</p>}</div>
+            <span className="d-card-enter">
+              <span>{ev.blockedReasons.length ? '查看方案与替代组件' : '进入逐回合跟打'}</span>
+              <span className="d-card-stats">
+                {typeof comp.likeCount === 'number' && <span>♡ {comp.likeCount}</span>}
+                {typeof comp.commentCount === 'number' && <span>评 {comp.commentCount}</span>}
+                {comp.updatedAt && <span>{comp.updatedAt.slice(5, 10)}</span>}
+                <ChevronRight size={14} />
+              </span>
+            </span>
+          </div>;
+        })}{!filtered.length && (
+          <p className="d-empty">
+            {onlyOnlineSelected
+              ? '线上社区阵容广场将在下一阶段接入，可先浏览本地阵容或粘贴分享码导入。'
+              : onlyFavoriteSelected
+                ? '尚未收藏任何阵容，点击卡片右上角星标即可加入收藏。'
+                : '当前筛选条件下暂无匹配阵容，请调整来源或关键词。'}
+          </p>
+        )}</div>
         <footer className="d-pagination"><span className="d-muted">适配分表示构筑风险；查看方案核对发牌与核心。</span><div className="d-inline">
           <button className="d-icon" aria-label="上一页阵容" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={17} /></button>
           <span data-testid="comp-page">{currentPage + 1} / {pageCount}</span>
@@ -131,9 +324,30 @@ export function MetaCompsView(props: MetaCompsViewProps) {
       onRound={props.onChangeRound} onSelectComp={onSelectCompId} onBack={() => setStage('picker')}
       onOpenImage={props.onOpenImage} onTransfers={props.onJumpToTransfers} onCovenants={props.onJumpToPriorityCovenants}
       customMapPositions={props.workshopMapPositions?.[activeComp.id]}
-      onEditWorkshop={props.onOpenWorkshop && activeComp.id.startsWith('workshop-') ? () => props.onOpenWorkshop!(activeComp.id) : undefined} />}
+      onEditWorkshop={props.onOpenWorkshop && activeComp.id.startsWith('workshop-') ? () => props.onOpenWorkshop!(activeComp.id) : undefined}
+      isFavorite={favoriteSet.has(activeComp.id)}
+      onToggleFavorite={() => handleToggleFavorite(activeComp.id)} />}
     {dialog === 'operators' && <DesktopDialog title="本局禁用核心干员" onClose={() => setDialog(null)}><div className="d-ban-operator-grid">{BAN_SENSITIVE_OPERATORS.map(op => <button key={op.name} data-testid={`ban-op-${op.name}`} aria-pressed={banState.bannedOperators.includes(op.name)} onClick={() => toggle('bannedOperators', op.name)}><OperatorAvatar name={op.name} size="sm" /><span>{banState.bannedOperators.includes(op.name) ? '已禁用' : '未禁用'}</span></button>)}</div></DesktopDialog>}
     {dialog === 'help' && <DesktopDialog title="禁选与筛选帮助" onClose={() => setDialog(null)}><p>Windows 版通过本地实时采集自动从开局场景同步本局 Ban 盟约（需安装 Npcap 并以管理员身份启动），也可随时直接点击下方标签手动勾选或修改。</p><p>所有抓包数据仅在本机内存中处理，不保存原始包、不上传网络。附加盟约受限不代表其全部干员被禁，实际被禁的核心干员可在「手动禁用干员」中补充标记。</p><p>适配分衡量构筑风险，不是胜率。攻略标注「推导」的回合由多份资料补全，请根据经济、来牌与承压调整。</p></DesktopDialog>}
     {dialog === 'reset' && <DesktopDialog title="开始新局" onClose={() => setDialog(null)}><p>清空本局盟约与干员禁用条件，并回到 R1？</p><div className="d-inline"><button className="d-button" onClick={() => setDialog(null)}>保留本局</button><button className="d-button d-primary" onClick={() => void reset()}>确认开始新局</button></div>{resetError && <p role="alert">{resetError}</p>}</DesktopDialog>}
+    {dialog === 'importShare' && <DesktopDialog title="导入分享码 / 阵容 JSON" onClose={() => setDialog(null)}>
+      <p className="d-muted" style={{ margin: '0 0 8px' }}>粘贴群聊中的「PRTS1-...」分享码整段文本，或导出的阵容 JSON，即可一键保存至本地阵容库并跟打。</p>
+      <textarea
+        className="w-textarea"
+        rows={6}
+        style={{ width: '100%', boxSizing: 'border-box' }}
+        aria-label="分享码或阵容 JSON"
+        value={shareText}
+        onChange={e => { setShareText(e.target.value); setShareError(''); }}
+        placeholder="粘贴【PRTS阵容 · ...】PRTS1-... 或 JSON 内容"
+      />
+      {shareError && <p role="alert" style={{ color: '#ff8f89', margin: '6px 0 0' }}>{shareError}</p>}
+      <div className="d-inline" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
+        <button type="button" className="d-button" onClick={() => setDialog(null)}>取消</button>
+        <button type="button" className="d-button d-primary" disabled={!shareText.trim() || shareBusy} onClick={() => void submitShareImport()}>
+          {shareBusy ? '解析中…' : '导入并开始跟打'}
+        </button>
+      </div>
+    </DesktopDialog>}
   </main>;
 }

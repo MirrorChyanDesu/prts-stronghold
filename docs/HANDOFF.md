@@ -101,14 +101,18 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-12-01 21:20（默认去除盟约「按需」冗余标签、重构「04 战术资料」干员卡去除费用角标并将触发胶囊提至顶部与干员名同行对齐，并通过 80 次跨页域高频切页与弹窗交互压测（`eb70cb8`），已定向发布 `stronghold/win` **`2.4.0-p20`**，公开版 `2.2.0-p4` 与内测版 `2.2.3-p4` 保持不变）
-- **同步基线提交**：`eb70cb8`（见 `git log -n 10 --oneline`）
+- **最后更新**：2026-12-01 23:00（完成社区化 Step 1：IndexedDB 图库扩容防止 `localStorage` 写爆、彻底清退 87 张旧参考原图与全端残留入口并接入标准一图流按需兜底、工坊新增干员「模组/升阶」防翻车标记、实装 `PRTS1-` 压缩分享码、以及 `01 战术跟打` 来源单多选 `全部 / 本地 / 线上 / ☆ 收藏` 与 4 维排行检索；线上热更新仍停留在 `2.4.0-p20`，待后续指令再统一下发）
+- **同步基线提交**：`315de23` + 本次 Step 1 提交（见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **338/338 全绿**（`tsc --noEmit` 通过 + TS `179/179` + Node/Cloudflare Worker `87/87` + Python `72/72`）
-  - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，完整版包含 `assets/battlefields/` 20 张 WebP，Lite 纯净版自动剥离）
-  - Electron `offscreen` 真实窗口在 **`1440×900`** 与 **`1024×700`** 双视口通过高频切页与稳定性压测：80 次跨页域往返切换（`avg=33.59ms`、`p95=47.20ms`、DOM `9923->9923`、零溢出、零控制台/页面报错），验证默认去除盟约「按需」仅保留刚需标记、以及「04 战术资料」干员卡去费角标与顶部对齐胶囊
-  - 前置 `cbe89cb` 烟测验证：右侧栏无拖滚与 26 枚头像选择器、取消仅核心判 Ban 后卡片展开 5 盟约、一图流 v2 渲染 `2480×5028` 2x 高清 PNG 与 125% 原图检视器高清锐度
+  - 全栈测试 **342/342 全绿**（`tsc --noEmit` 通过 + TS `183/183` + Node/Cloudflare Worker `87/87` + Python `72/72`）
+  - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，`dist/assets/` 已无 `community` / `aegir-guide`，完整保留 20 张官方战场 WebP）
+  - Electron `offscreen` 真实窗口在 **`1440×900`** 与 **`1024×700`** 双视口烟测全通过：验证顶栏无 `原图库`、来源单/多选切换与收藏星标、内置阵容按需直出一图流与纯净看图器、工坊「卸模组/卡普通」自动写入防翻车条、图片存入 `idb://lineup-img/`、`PRTS1-` 分享码导出再导入闭环，零控制台报错与零横向溢出
+  - 前置 `eb70cb8` 高频压测验证：80 次跨页域往返切换（`avg=33.59ms`、`p95=47.20ms`、DOM `9923->9923`、零溢出、零报错）
 - **本轮新增里程碑（已全部合入 `origin/main`）**：
+  -1. **IndexedDB 图库扩容、清退 87 张旧参考原图、干员模组/升阶标记与 `PRTS1-` 分享码 + 来源多选排行（Step 1）**：
+     - [lineupSchema.ts](../src/shared/lineupSchema.ts) & [lineupImageStore.ts](../src/desktop/lineupImageStore.ts)：抽离前后端同源 `validLineup` 并扩展 `module`（卸模组/X/Y/Δ）、`elite`（卡普通/需精锐）与云端元字段；新增 IndexedDB 图库 `prts-stronghold-media-v1` + 启动自动迁移 `migrateInlineLineupImages` 与旧静态路径清洗。
+     - 全量清理 `public/assets/community/`、`public/assets/aegir-guide/` 及非地图用 `aistudio` 旧图，移除顶栏 `原图库 (87)`、`AegirReferenceGallery`、`CovenantEncyclopediaView` 与安卓端旧图入口，内置阵容与纯净 [ImageLightboxModal.tsx](../src/components/ImageLightboxModal.tsx) 接入按需生成标准一图流与全屏缩放/下载。
+     - [lineupShareCode.ts](../src/shared/lineupShareCode.ts)、[compFavorites.ts](../src/desktop/compFavorites.ts)、[MetaCompsView.tsx](../src/components/MetaCompsView.tsx) & [LineupWorkshopView.tsx](../src/desktop/LineupWorkshopView.tsx)：实装 `PRTS1-` `deflate-raw` 分享码导入导出、`01 战术跟打` 来源单/多选（`全部 | 本地 | 线上 | ☆ 收藏`）与 4 维排行搜索。
   0. **阵容工坊布局优化、一图流攻略图闭环与 Ban 选防误判配置（`b3ee9f6`）**：
      - [LineupWorkshopView.tsx](../src/desktop/LineupWorkshopView.tsx) & [lineupWorkshop.css](../src/desktop/lineupWorkshop.css)：顶栏二行右置「新建空白 / 载入本地 / 复刻公式 / 导出一图流 / JSON ▾」，保存成功弹窗移除「复制社区分享 JSON」改为「导出一图流攻略图」，`全回合轴` 铺满右侧高度；`打法与出装` 新增「Ban 选可用性配置（核心必留条件）」（`strictCoreOnly`、关键不可 Ban 干员与最多 5 项卡片/核心盟约）。
      - [lineupInfographic.ts](../src/desktop/lineupInfographic.ts)、[DesktopCompGuide.tsx](../src/desktop/DesktopCompGuide.tsx) & [MetaCompsView.tsx](../src/components/MetaCompsView.tsx)：新增零依赖 Canvas 2D 黑金风一图流 PNG 渲染（含安全文字回退、压缩 WebP/JPEG 自动绑定及上传/粘贴替换与恢复），`01 战术跟打` 支持「自建站位图 | 一图流原图」切换与放大，选择页自建卡支持 `coverOps` 与精简 `cardCovenants`，并由 [tacticalLogic.ts](../src/utils/tacticalLogic.ts) 修复按需副盟约误扣分及补齐关键干员所属核心盟约联动校验。

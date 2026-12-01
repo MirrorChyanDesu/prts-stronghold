@@ -2,7 +2,6 @@
 import React, { useEffect, useState } from 'react';
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import { BossRoutes } from './BossRoutes';
-import { AegirReferenceButton } from './AegirReferenceGallery';
 import {
   OperatorPlacement,
   TACTICAL_MAPS,
@@ -134,7 +133,6 @@ export const Tactical2DMapView: React.FC<Tactical2DMapViewProps> = ({
     </div>
     <div className={`d-map-body ${displayMode === 'original' ? 'is-original' : ''}`}>
       <section className="d-panel d-map-reference"><div className="d-section-head"><h2><Eye size={15} />道中 / Boss 战原图</h2><div className="d-inline">
-        <AegirReferenceButton className="d-button d-small" mapId={activeMap.id} stage={stageMode} />
         <button className="d-icon" aria-label="放大战术原图" onClick={() => onOpenImage(activeMap.imageUrl, activeMap.name)}><Maximize2 size={15} /></button>
       </div></div>
         <button className="d-reference-image" onClick={() => onOpenImage(activeMap.imageUrl, activeMap.name)} aria-label="查看完整站位原图"><img src={activeMap.imageUrl} alt={`${activeMap.name} 道中与Boss战完整原图`} /></button>
