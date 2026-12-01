@@ -101,17 +101,19 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-12-01 16:57（升级 `01 战术跟打` 顶栏盟约标签为「核心黄 / 附加青 / 刚需实黄标 / 禁选红斜纹」高辨识胶囊，已定向发布 `stronghold/win` **`2.4.0-p14`**，公开版 `2.2.0-p4` 与内测版 `2.2.3-p4` 保持不变）
-- **同步基线提交**：`7eb0eab` 其后紧随本次 2.5D 立体站位与跟打精简提交（见 `git log -n 10 --oneline`）
+- **最后更新**：2026-12-01 17:56（落地 10 张官方《卫戍协议·规程》真实战场原图 + ±1px 透视精确地块高亮叠加棋盘与「阵容评论」最终规格文案，已定向发布 `stronghold/win` **`2.4.0-p15`**，公开版 `2.2.0-p4` 与内测版 `2.2.3-p4` 保持不变）
+- **同步基线提交**：见 `git log -n 10 --oneline`（`7efebdc` 其后紧随本次真实官方战场透视站位与评论规格更新提交）
 - **最新验证结果**：
-  - 全栈测试 **337/337 全绿**（`tsc --noEmit` 通过 + TS `178/178` + Node/Cloudflare Worker `87/87` + Python `72/72`）
-  - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
-  - Chrome Headless + CDP 真实窗口运行态端到端烟测在 **`1440×900`** 与 **`1024×700`** 双视口全通过：`01 战术跟打` 无站位阵容隐藏「站位预览」且移除「阵容总览/看原图/相关盟约」、「阵容评论」Tab 展示 30 分钟冷却与机器码账号预告；`02 阵容工坊` 视图二 2.5D 立体棋盘真实指针从托盘拖小人落格自动弹出四向朝向轮盘、点击 `朝上` 与左滑 `朝左` 实时切换金黄方向箭头、拖已部署干员挪位至 `(2,0)`、点「预览跟打」→「站位预览」弹窗完整呈现 2.5D 棋盘与朝向，零水平溢出、零控制台/页面报错
+  - 全栈测试 **336/336 全绿**（`tsc --noEmit` 通过 + TS `177/177` + Node/Cloudflare Worker `87/87` + Python `72/72`）
+  - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，完整版包含 `assets/battlefields/` 20 张 WebP，Lite 纯净版自动剥离）
+  - Chrome Headless + CDP 真实窗口运行态端到端烟测在 **`1440×900`** 与 **`1024×700`** 双视口全通过：验证 10 张官方战场列表与 `910×512` WebP 真实原图加载、精确透视 SVG 多边形高亮框（`#01` 6 高台/13 地面/3 阻隔工事、`#03` 4 射击台、`#04` 2 活性源石地板/3 阻隔工事）、拖小人落格自动弹四向轮盘、点击 `朝上` 与左滑 `朝左`、`领袖场地 / 常规场地` 实时切换、`站位预览` 宽屏弹窗与「阵容评论」定稿规范文案，零水平溢出、零控制台/页面报错
 - **本轮新增里程碑（已全部合入 `origin/main`）**：
-  1. **`01 战术跟打` 精简 / 条件「站位预览」弹窗 /「阵容评论」入口 + 2.5D 明日方舟立体站位棋盘与拖小人交互（本次提交）**：
-     - [DesktopCompGuide.tsx](../src/desktop/DesktopCompGuide.tsx) 移除顶栏「阵容总览」「看原图」及右下「相关盟约」按钮；仅当阵容实际配置站位图时显示顶栏「站位预览」按钮并弹出宽屏 2.5D 站位图弹窗；「本局适配」Tab 改为「阵容评论」预留入口（注明后续机器码账号落地后开放、每条回复间隔 30 分钟防刷屏，禁选冲突压缩保留至「打法与出装」顶部）。
-     - 新增共享组件 [TacticalBoard25D.tsx](../src/desktop/TacticalBoard25D.tsx) 统一服务 `02 阵容工坊` 与 `WorkshopMapPreview`：3D 凸起高台块（台阶侧壁厚度+投影+微孔纹理）、沉降石板地面与 Boss 危险区暗红斜纹、立体冰蓝/猩红门框图标、亮黄 `[!]` 装置标、干员立绘棋子（等阶/序号/名条/血条）与醒目金黄立体方向箭头。
-     - 交互升级为《明日方舟》风格：底部托盘 Pointer 拖小人落格自动弹出四向朝向轮盘（支持按住滑向四方向或直接点击锁定朝向 `setUnitDirectionOnMap`），已部署干员支持拖格挪位、单击重调朝向与右键/按钮撤下。
+  1. **真实官方战场原图 + 精确官方地块透视叠加棋盘 + 「阵容评论」最终规格定稿（本次提交）**：
+     - 新建 [sync-official-battlefields.mjs](../scripts/sync-official-battlefields.mjs) 与 [officialBattlefields.json](../src/data/officialBattlefields.json)：完整收录《卫戍协议·规程》全部 **10 张官方战场**（`#01–#06、#09–#12`）的 **20 张 910×512 官方纯净 WebP 原图**（`public/assets/battlefields/bf-XX-{mid,boss}.webp`，共 1.73 MB）及 `ArknightsGameData` 官方 `10×4` 地块坐标（自动过滤 `hidden: true` 隐藏模板装置，剔除右侧 `x=9` 相邻玩家过渡列），`lineupWorkshopModel.ts` 与 `WorkshopMapPreview.tsx` 通过 `resolveCatalogMap` 向下兼容 `desert-1` 等旧地图 ID。
+     - 升级 [TacticalBoard25D.tsx](../src/desktop/TacticalBoard25D.tsx) 与 [lineupWorkshop.css](../src/desktop/lineupWorkshop.css) 为三层合成透视棋盘：微压暗高清官方原图底图 + 内联单应性 2D 透视 SVG 战术高亮框（冰蓝框=高台/射击台、暖红框=地面、紫金框=活性源石/盐渍沼泽/决斗草坪/加速地板、琥珀虚线=阻隔工事，蓝门/红门/Boss 楼梯与石墙透明透出原画）+ 正向直立干员棋子与《明日方舟》拖小人/四向滑动轮盘，支持 `领袖场地 / 常规场地` 一键切换对照。
+     - **「阵容评论」最终落地规格已锁定**（先同步至 [DesktopCompGuide.tsx](../src/desktop/DesktopCompGuide.tsx) 预留入口，待机器码账号上线后按此实装）：① 按**点赞数由高到低**排序；② 不设额外徽章，不设作者置顶补充块；③ 发言与回复统一每 **30 分钟一次**，且均支持**自行删除**。
+  2. **`01 战术跟打` 精简 / 顶栏盟约高辨识胶囊 / 条件「站位预览」弹窗 + 拖小人定朝向（`5746213` / `7efebdc`）**：
+     - [DesktopCompGuide.tsx](../src/desktop/DesktopCompGuide.tsx) 移除顶栏「阵容总览」「看原图」及右下「相关盟约」按钮；顶栏 `.d-header-covenants` 升级为结构化语义胶囊（核心黄 / 附加青 / 刚需实黄标 / 禁选红斜纹）；仅当阵容配置站位图时显示「站位预览」弹窗按钮；「本局适配」Tab 改为「阵容评论」预留入口（禁选冲突移至「打法与出装」顶部内联提示）。
   2. **Stage 1A 可热更赛季数据层 + Stage 1B「02 阵容工坊」双视图编辑器（`5feda5e`）**：
      - 新增 `src/data/seasonCatalog.ts`（支持 L1 `activeData.seasonPatch` 热更覆盖与订阅）与 `scripts/build-hot-patch.cjs` `--include-assets` 增量静态资产热更能力，为 12.2 卫戍赛季更新做好准备。
      - 完整落地双视图所见即所得「阵容工坊」（阶段与 R1–R15 推导/手动回合配置、10×6 真实地图多阵型站位与阿戈尔换位模板、禁选模拟预览卡、预览跟打、校验锚点跳转、一键复刻全部 40 套官方/社区阵容、与 `01 战术跟打`/悬浮窗/局域网副屏双向打通）。
@@ -138,8 +140,8 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（严格遵守用户约定：未获明确指令禁止自动推热更新 / tag / Release）**：
   - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
-  - **线上 `stable` 频道当前热更（2026-12-01 16:57 校验通过）**：
-    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p14`**（KV `hot-p14/PRTS-HotUI-stronghold-p14.zip`，含新增 26 张外援本地头像，`origin=kv`）。
+  - **线上 `stable` 频道当前热更（2026-12-01 17:58 校验通过）**：
+    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p15`**（KV `hot-p15/PRTS-HotUI-stronghold-p15.zip`，含新增 26 张外援本地头像与 20 张官方战场 910×512 WebP 原图，`origin=kv`）。
     - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
     - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：

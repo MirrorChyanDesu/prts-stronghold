@@ -212,11 +212,20 @@ function editFormation(l: WorkshopLineup, mapId: string, id: string, edit: (f: W
   const formations = l.mapPositions[mapId] ?? [];
   return withFormations(l, mapId, formations.map(f => f.formationId === id ? edit(f) : f));
 }
+export const LEGACY_MAP_ID_ALIASES: Readonly<Record<string, string>> = {
+  'desert-1': 'bf-01', 'desert-2': 'bf-02', 'desert-3': 'bf-03', leithanien: 'bf-10',
+  'desert-4': 'bf-05', kjerag: 'bf-11', 'victoria-1': 'bf-12', 'victoria-2': 'bf-12',
+};
+export function resolveCatalogMap(catalog: SeasonCatalog, mapId: string) {
+  return catalog.maps.find(m => m.id === mapId) ?? catalog.maps.find(m => m.id === LEGACY_MAP_ID_ALIASES[mapId]);
+}
 function deployable(map: SeasonCatalog['maps'][number] | undefined, x: number, y: number) {
-  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < 10 && y >= 0 && y < 6 && isTileDeployable(map?.tiles[y]?.[x]);
+  return Number.isInteger(x) && Number.isInteger(y)
+    && y >= 0 && y < (map?.tiles.length ?? 0) && x >= 0 && x < (map?.tiles[y]?.length ?? 0)
+    && isTileDeployable(map?.tiles[y]?.[x]);
 }
 export function placeUnitOnMap(l: WorkshopLineup, mapId: string, id: string, opId: string, x: number, y: number, catalog = getActiveSeasonCatalog(), dir?: WorkshopDirection) {
-  if (!deployable(catalog.maps.find(m => m.id === mapId), x, y) || !getDeployablePool(l, catalog).includes(opId)) return {...l};
+  if (!deployable(resolveCatalogMap(catalog, mapId), x, y) || !getDeployablePool(l, catalog).includes(opId)) return {...l};
   return editFormation(l, mapId, id, f => {
     const old = f.placements.find(p => p.opId === opId);
     const rest = f.placements.filter(p => p !== old && (p.x !== x || p.y !== y));
@@ -252,7 +261,7 @@ export function hasAegirUnits(l: WorkshopLineup, catalog = getActiveSeasonCatalo
 }
 export function copyFormationToMap(l: WorkshopLineup, sourceMapId: string, sourceFormationId: string, targetMapId: string, catalog = getActiveSeasonCatalog()) {
   const source = l.mapPositions[sourceMapId]?.find(f => f.formationId === sourceFormationId);
-  const target = catalog.maps.find(m => m.id === targetMapId);
+  const target = resolveCatalogMap(catalog, targetMapId);
   const formations = l.mapPositions[targetMapId] ?? [];
   const skippedOps: string[] = [];
   if (!source || !target || formations.length >= 3) return {lineup: {...l}, formationId: null, skippedOps};

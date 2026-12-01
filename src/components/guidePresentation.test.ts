@@ -226,17 +226,28 @@ test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站�
     assert.match(yanBlockedHtml, /d-fit-inline/);
   }
 
+  const commentsHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
+    ...baseProps,
+    defaultTab: '阵容评论',
+  }));
+  assert.match(commentsHtml, /按点赞数由高到低排序/);
+  assert.match(commentsHtml, /每 30 分钟一次/);
+  assert.match(commentsHtml, /自行删除/);
+  assert.match(commentsHtml, /发言\/回复间隔 30 分钟，支持自行删除/);
+
   const withMapsHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
     ...baseProps,
     customMapPositions: {
-      'desert-1': [{
+      'bf-01': [{
         formationId: 'formation-1',
         name: '阵型 1',
         condition: '',
-        placements: [{ opId: '砾', x: 5, y: 2, dir: 'right', order: 1 }],
+        placements: [{ opId: '砾', x: 2, y: 1, dir: 'right', order: 1 }],
       }],
     },
   }));
   assert.match(withMapsHtml, />.*站位预览<\/button>/);
-  assert.match(withMapsHtml, /w-board-25d-scene is-compact is-readonly/);
+  assert.match(withMapsHtml, /w-board-25d-scene is-realmap is-compact is-readonly/);
+  assert.match(withMapsHtml, /w-realmap-img/);
+  assert.match(withMapsHtml, /w-realmap-svg/);
 });

@@ -2645,13 +2645,13 @@ export function LineupWorkshopView({
         </div>
       )}
 
-      {/* 3. View 2: 10x6 Full Map Final Placements */}
+      {/* 3. View 2: Official Battlefield Full Map Final Placements */}
       {subView === 'maps' && activeMap && (
         <div className="w-maps-body">
           {/* Left Map Group List */}
           <aside ref={mapsSidebarDragRef} className="w-maps-sidebar w-scroll w-drag-scroll" aria-label="地图列表">
             <div className="w-map-group-title">
-              <span>领袖 / 终局场地</span>
+              <span>官方战场</span>
               <span>{bossMaps.length}</span>
             </div>
             <div className="w-map-list">
@@ -2743,7 +2743,7 @@ export function LineupWorkshopView({
             </div>
           </aside>
 
-          {/* Right 10x6 Interactive Tactical Grid */}
+          {/* Right Interactive Tactical Board */}
           <div
             className="w-maps-workspace"
             onClickCapture={e => {
@@ -2896,7 +2896,7 @@ export function LineupWorkshopView({
                   onSetDirection={handleSetMapUnitDirection}
                   onRemoveUnit={handleRemoveMapUnit}
                   onCloseAiming={() => setAimingMapOpId(null)}
-                  ariaLabel={`${activeMap.name} 10×6 战术网格`}
+                  ariaLabel={`${activeMap.name} 官方战场站位图`}
                 />
               </div>
             )}

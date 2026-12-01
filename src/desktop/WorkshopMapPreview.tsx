@@ -2,7 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { Compass, Layers, Maximize2 } from 'lucide-react';
 import { getActiveSeasonCatalog, type SeasonCatalog, type SeasonMapEntry } from '../data/seasonCatalog';
-import type { WorkshopFormation } from './lineupWorkshopModel';
+import { resolveCatalogMap, type WorkshopFormation } from './lineupWorkshopModel';
 import {
   CIRCLED_NUMS,
   DIR_ARROW,
@@ -26,10 +26,32 @@ export function getConfiguredWorkshopMaps(
   catalog: SeasonCatalog = getActiveSeasonCatalog(),
 ): { map: SeasonMapEntry; formations: WorkshopFormation[]; placedCount: number }[] {
   if (!mapPositions) return [];
+  const officialIds = new Set(catalog.maps.map(m => m.id));
+  const mergedByMapId = new Map<string, WorkshopFormation[]>();
+  const entries = Object.entries(mapPositions).sort(([a], [b]) =>
+    (officialIds.has(a) ? 0 : 1) - (officialIds.has(b) ? 0 : 1),
+  );
+  for (const [rawMapId, list] of entries) {
+    const resolved = resolveCatalogMap(catalog, rawMapId);
+    if (!resolved || !Array.isArray(list)) continue;
+    const nonEmpty = list.filter(f => f.placements.length > 0);
+    if (!nonEmpty.length) continue;
+    const bucket = mergedByMapId.get(resolved.id) ?? [];
+    const seenIds = new Set(bucket.map(f => f.formationId));
+    for (const f of nonEmpty) {
+      if (!seenIds.has(f.formationId)) {
+        seenIds.add(f.formationId);
+        bucket.push(f);
+      } else {
+        bucket.push({ ...f, formationId: `${f.formationId}-${rawMapId}` });
+      }
+    }
+    mergedByMapId.set(resolved.id, bucket);
+  }
   const result: { map: SeasonMapEntry; formations: WorkshopFormation[]; placedCount: number }[] = [];
   for (const map of catalog.maps) {
-    const formations = (mapPositions[map.id] ?? []).filter(f => f.placements.length > 0);
-    if (!formations.length) continue;
+    const formations = mergedByMapId.get(map.id);
+    if (!formations?.length) continue;
     const placedOps = new Set(formations.flatMap(f => f.placements.map(p => p.opId)));
     result.push({ map, formations, placedCount: placedOps.size });
   }
@@ -99,7 +121,7 @@ export const WorkshopMapPreview: React.FC<WorkshopMapPreviewProps> = ({
             type="button"
             className="w-btn w-btn-ghost w-btn-xs"
             onClick={onOpenFull}
-            title="放大查看 10×6 站位图"
+            title="放大查看官方战场站位图"
           >
             <Maximize2 size={12} />
             <span>放大</span>

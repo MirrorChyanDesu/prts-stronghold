@@ -40,13 +40,14 @@ interface Props {
   onOpenImage(url: string, title: string): void; onTransfers?(): void; onCovenants?: () => void;
   customMapPositions?: Record<string, WorkshopFormation[]>;
   onEditWorkshop?(): void;
+  defaultTab?: (typeof guideTabs)[number];
 }
 
-export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop }: Props) {
+export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, defaultTab = '打法与出装' }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'mapPositions' | null>(null);
   const [operator, setOperator] = useState<GuideOperator | null>(null);
-  const [tab, setTab] = useState<(typeof guideTabs)[number]>('打法与出装');
+  const [tab, setTab] = useState<(typeof guideTabs)[number]>(defaultTab);
   const activeRound = useRef<HTMLButtonElement>(null);
   const pace = getRecommendedPaceForRound(comp, round);
   const automaticIndex = Math.max(0, comp.phases.findIndex(phase => phase.phaseName === pace.activePhaseName));
@@ -65,7 +66,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
     }
     return map;
   }, [comp.phases]);
-  useEffect(() => { setPhaseOverride(null); setDialog(null); setOperator(null); setTab('打法与出装'); }, [comp.id]);
+  useEffect(() => { setPhaseOverride(null); setDialog(null); setOperator(null); setTab(defaultTab); }, [comp.id, defaultTab]);
   useEffect(() => { setPhaseOverride(null); }, [round]);
   useEffect(() => { if (tab === '全回合轴') activeRound.current?.scrollIntoView({ block: 'center' }); }, [tab, round, comp.id]);
   const selectRound = (value: number) => { setPhaseOverride(null); onRound(Math.max(1, Math.min(15, value))); };
@@ -164,7 +165,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
                 <span className="d-comments-badge">即将开放 · 机器码账号</span>
               </div>
               <p className="d-comments-note">
-                后续机器码账号体系落地后将开放实战评论与变阵交流。为保障讨论质量、防止刷屏，<strong>每条回复间隔 30 分钟</strong>。
+                后续机器码账号体系落地后将开放实战讨论：<strong>按点赞数由高到低排序</strong>，不设额外徽章；发言与回复统一<strong>每 30 分钟一次</strong>，且均支持<strong>自行删除</strong>。
               </p>
               <div className="d-comments-composer">
                 <textarea
@@ -172,7 +173,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
                   rows={2}
                   disabled
                   aria-label="评论输入框（即将开放）"
-                  placeholder="机器码账号上线后可发表评论（回复间隔 30 分钟）…"
+                  placeholder="机器码账号上线后可发表评论（发言/回复间隔 30 分钟，支持自行删除）…"
                 />
                 <div className="d-comments-actions">
                   <button type="button" className="d-button d-small" disabled>发表评论</button>

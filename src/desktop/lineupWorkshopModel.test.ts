@@ -5,7 +5,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { applyRuntimeSeasonPatch, buildSeasonCatalog, connectSeasonCatalog, getActiveSeasonCatalog, subscribeSeasonCatalog } from '../data/seasonCatalog';
-import { META_COMPS, TACTICAL_MAPS, type TileKind } from '../data/strongholdData';
+import { META_COMPS, type TileKind } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { PACT_OPERATORS } from '../data/pactEncyclopedia';
 import { ASSIST_OPERATORS } from '../data/assistOperators';
@@ -22,7 +22,7 @@ import {
 } from './LineupWorkshopView';
 import { bindDragScroll, shouldIgnoreDragScrollTarget } from './useDragScroll';
 import { TacticalBoard25D } from './TacticalBoard25D';
-import { WorkshopMapPreview } from './WorkshopMapPreview';
+import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
 
 const catalog = buildSeasonCatalog();
 function contiguous(l: w.WorkshopLineup) {
@@ -35,14 +35,25 @@ function contiguous(l: w.WorkshopLineup) {
   assert.deepEqual(l.rounds.map(r => r.round), all);
 }
 test('official catalog and Chinese, alias, full pinyin and combined search', () => {
-  assert.deepEqual([catalog.operators.length,catalog.equips.length,catalog.strategists.length,catalog.maps.length], [209,70,61,8]);
+  assert.deepEqual([catalog.operators.length,catalog.equips.length,catalog.strategists.length,catalog.maps.length], [209,70,61,10]);
   assert.equal(catalog.operatorByName.size,209);
   for (const m of catalog.maps) {
-    const boss = TACTICAL_MAPS.find(map => map.id === m.id)!.bossStage;
-    assert.equal(m.isBossArena, !!boss.bossDangerZone);
-    assert.deepEqual(m.tiles, boss.tiles);
-    assert.ok(m.tiles.length === 6 && m.tiles.every(row => row.length === 10));
+    assert.equal(m.isBossArena, true, m.id);
+    assert.ok(m.tiles.length === 4 && m.tiles.every(row => row.length === 10), m.id);
+    assert.ok(m.midTiles && m.midTiles.length === 4 && m.midTiles.every(row => row.length === 10), m.id);
+    assert.equal(m.imageWidth, 910, m.id);
+    assert.equal(m.imageHeight, 512, m.id);
+    assert.equal(m.boardQuad?.length, 4, m.id);
+    for (const imgUrl of [m.imageUrl, m.midImageUrl]) {
+      assert.ok(imgUrl?.endsWith('.webp'), `${m.id}: ${imgUrl}`);
+      const buf = readFileSync(new URL('../../public' + imgUrl, import.meta.url));
+      assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF', `${m.id}: ${imgUrl}`);
+      assert.equal(buf.subarray(8, 12).toString('ascii'), 'WEBP', `${m.id}: ${imgUrl}`);
+    }
   }
+  const copy = buildSeasonCatalog();
+  (copy.maps[0].boardQuad as unknown as [number, number][])[0][0] = 9999;
+  assert.notEqual(buildSeasonCatalog().maps[0].boardQuad?.[0]?.[0], 9999);
   assert.ok(catalog.equips.find(e => e.name === '维式重锤')?.recipeText?.includes('维多利亚'));
   assert.ok(catalog.strategists.every(s => !!s.image && Array.isArray(s.relateBonds)));
   for (const [q,op] of [['zy','折桠'],['zheya','折桠'],['lgs','逻各斯'],['LOGOS','逻各斯'],['sr','森蚺'],['ml','砾'],['li','砾'],
@@ -56,16 +67,53 @@ test('official catalog and Chinese, alias, full pinyin and combined search', () 
   assert.equal(catalog.operatorByName.get('温蒂')?.elevation,'both');
 });
 
-test('all eight catalog maps copy only the four boss danger zone coordinates', () => {
-  assert.equal(catalog.maps.length, 8);
-  for (const {id, bossDangerZone} of catalog.maps) {
-    const source = TACTICAL_MAPS.find(map => map.id === id)?.bossStage.bossDangerZone;
-    assert.ok(source, id);
-    const {minX, maxX, minZ, maxZ} = source;
-    assert.deepEqual(bossDangerZone, {minX, maxX, minZ, maxZ}, id);
-    assert.notStrictEqual(bossDangerZone, source, id);
+test('all ten official battlefields match golden 10x4 tile coordinates and legacy map id aliases', () => {
+  assert.equal(catalog.maps.length, 10);
+  const byId = new Map(catalog.maps.map(m => [m.id, m]));
+
+  const bf01 = byId.get('bf-01')!;
+  assert.equal(bf01.tiles[3][0], 'blueGate');
+  for (const [x, y] of [[3, 1], [3, 2], [4, 2]]) assert.equal(bf01.tiles[y][x], 'box');
+  for (const [x, y] of [[1, 0], [1, 1], [1, 2], [4, 1], [5, 1], [5, 2]]) assert.equal(bf01.tiles[y][x], 'high');
+  for (const y of [0, 1, 2, 3]) assert.equal(bf01.tiles[y][2], 'ground');
+  for (const [x, y] of [[0, 0], [8, 0]]) assert.equal(bf01.tiles[y][x], 'hole');
+
+  const bf02 = byId.get('bf-02')!;
+  const bf02Features = Object.values(bf02.tileFeatures ?? {});
+  assert.ok(!bf02Features.some(f => f.kind === 'crate' || f.kind === 'platform'));
+  for (const [x, y] of [[2, 1], [3, 1], [2, 2], [3, 2]]) assert.equal(bf02.tiles[y][x], 'high');
+
+  const bf03 = byId.get('bf-03')!;
+  for (const [x, y] of [[1, 2], [2, 2], [5, 1], [6, 1]]) {
+    assert.equal(bf03.tiles[y][x], 'high');
+    assert.equal(bf03.tileFeatures?.[`${x},${y}`]?.kind, 'platform');
   }
-  assert.deepEqual(catalog.maps.find(m => m.id === 'desert-1')?.bossDangerZone, {minX: 5, maxX: 9, minZ: 1, maxZ: 3});
+  assert.equal(bf03.tiles[1][3], 'box');
+  assert.equal(bf03.tileFeatures?.['3,1']?.kind, 'crate');
+
+  const bf04 = byId.get('bf-04')!;
+  assert.ok(Object.values(bf04.tileFeatures ?? {}).some(f => f.kind === 'infection'));
+  assert.ok(Object.values(bf04.tileFeatures ?? {}).some(f => f.kind === 'crate'));
+
+  const bf05 = byId.get('bf-05')!;
+  const countHigh = (tiles: TileKind[][]) => tiles.flat().filter(t => t === 'high').length;
+  assert.equal(countHigh(bf05.tiles), 7);
+  assert.equal(countHigh(bf05.midTiles!), 4);
+
+  for (const [id, kind] of [['bf-06', 'mire'], ['bf-09', 'duel'], ['bf-12', 'speedup']] as const) {
+    const map = byId.get(id)!;
+    assert.ok(map.tiles.flat().some(t => t === 'special'), id);
+    assert.ok(Object.values(map.tileFeatures ?? {}).some(f => f.kind === kind), id);
+  }
+
+  for (const [legacy, target] of [
+    ['desert-1', 'bf-01'],
+    ['leithanien', 'bf-10'],
+    ['kjerag', 'bf-11'],
+    ['victoria-1', 'bf-12'],
+  ]) {
+    assert.equal(w.resolveCatalogMap(catalog, legacy)?.id, target, legacy);
+  }
 });
 
 test('assist pool has unique IDs, offline portraits, searchable names and composable filters', () => {
@@ -298,28 +346,28 @@ test('units, prep-only covenants, transfer gear and explicit requirements surviv
 test('placement accepts an initial direction and preserves or overrides it on move', () => {
   let lineup = w.createDefaultWorkshopLineup(catalog);
   lineup = w.addUnitToStage(lineup, lineup.stages[0].id, '砾', catalog).lineup;
-  const mapId = 'desert-1';
+  const mapId = 'bf-01';
   const formationId = lineup.mapPositions[mapId][0].formationId;
-  for (const [x, dir, expected] of [[0, 'left', 'left'], [1, undefined, 'left'], [2, 'up', 'up']] as const) {
-    lineup = w.placeUnitOnMap(lineup, mapId, formationId, '砾', x, 0, catalog, dir);
-    assert.deepEqual(lineup.mapPositions[mapId][0].placements, [{opId: '砾', x, y: 0, dir: expected, order: 1}]);
+  for (const [y, dir, expected] of [[0, 'left', 'left'], [1, undefined, 'left'], [2, 'up', 'up']] as const) {
+    lineup = w.placeUnitOnMap(lineup, mapId, formationId, '砾', 2, y, catalog, dir);
+    assert.deepEqual(lineup.mapPositions[mapId][0].placements, [{opId: '砾', x: 2, y, dir: expected, order: 1}]);
   }
 });
 
 test('directly setting four directions affects only the selected placement and ignores missing targets', () => {
   let lineup = w.createDefaultWorkshopLineup(catalog);
-  const mapId = 'desert-1';
+  const mapId = 'bf-01';
   const formationId = lineup.mapPositions[mapId][0].formationId;
-  for (const [x, opId] of ['砾', '灰喉'].entries()) {
+  for (const [y, opId] of ['砾', '灰喉'].entries()) {
     lineup = w.addUnitToStage(lineup, lineup.stages[0].id, opId, catalog).lineup;
-    lineup = w.placeUnitOnMap(lineup, mapId, formationId, opId, x, 0, catalog);
+    lineup = w.placeUnitOnMap(lineup, mapId, formationId, opId, 2, y, catalog);
   }
   const original = structuredClone(lineup);
   for (const dir of ['left', 'right', 'up', 'down'] as const) {
     const updated = w.setUnitDirectionOnMap(lineup, mapId, formationId, '砾', dir);
     assert.deepEqual(updated.mapPositions[mapId][0].placements, [
-      {opId: '砾', x: 0, y: 0, dir, order: 1},
-      {opId: '灰喉', x: 1, y: 0, dir: 'right', order: 2},
+      {opId: '砾', x: 2, y: 0, dir, order: 1},
+      {opId: '灰喉', x: 2, y: 1, dir: 'right', order: 2},
     ]);
   }
   for (const [map, formation, unit] of [[mapId, formationId, '缺席'], [mapId, 'missing', '砾'], ['missing', formationId, '砾']]) {
@@ -330,7 +378,7 @@ test('directly setting four directions affects only the selected placement and i
   assert.deepEqual(lineup, original);
 });
 
-test('10×6 placement, rotation, replacement, Aegir swap, map copy and limit', () => {
+test('10×4 placement, rotation, replacement, Aegir swap, map copy and limit', () => {
   let l = w.createDefaultWorkshopLineup();
   const stage = l.stages[2].id;
   for (const op of ['安哲拉','砾','灰喉']) l = w.addUnitToStage(l,stage,op).lineup;
@@ -469,7 +517,9 @@ test('LineupWorkshopView and WorkshopMapPreview SSR smoke test renders stages, r
   const deployable = firstMap.tiles.flatMap((row, y) => row.map((tile, x) => ({ x, y, tile }))).find(t => w.isTileDeployable(t.tile))!;
   l = w.placeUnitOnMap(l, firstMap.id, l.mapPositions[firstMap.id][0].formationId, '砾', deployable.x, deployable.y);
   const previewHtml = renderToStaticMarkup(createElement(WorkshopMapPreview, { mapPositions: l.mapPositions, catalog }));
-  assert.match(previewHtml, /w-map-grid/);
+  assert.match(previewHtml, /w-realmap-stage/);
+  assert.match(previewHtml, /w-realmap-img/);
+  assert.match(previewHtml, /w-realmap-svg/);
   assert.match(previewHtml, /砾/);
 });
 
@@ -969,31 +1019,35 @@ test('LineupWorkshopView renders V/VI tier toggle only for selected assist opera
   assert.doesNotMatch(normalHtml, /aria-label="选择自选外援等阶"/);
 });
 
-test('TacticalBoard25D, WorkshopMapPreview and View 2 render 2.5D terrain materials, Boss danger zone, golden direction arrows and aiming wheel', () => {
-  const map = catalog.maps.find(m => m.id === 'desert-1')!;
+test('TacticalBoard25D, WorkshopMapPreview and View 2 render real official battlefield perspective overlays, upright units, direction arrows and aiming wheel', () => {
+  const bf04 = catalog.maps.find(m => m.id === 'bf-04')!;
+  const bf03 = catalog.maps.find(m => m.id === 'bf-03')!;
   let lineup = w.createDefaultWorkshopLineup(catalog);
   const stageId = lineup.stages[2].id;
   lineup = w.addUnitToStage(lineup, stageId, '砾', catalog).lineup;
   lineup = w.addUnitToStage(lineup, stageId, '赤刃明霄陈', catalog, 5).lineup;
-  const formationId = lineup.mapPositions[map.id][0].formationId;
-  lineup = w.placeUnitOnMap(lineup, map.id, formationId, '砾', 5, 2, catalog, 'left');
-  lineup = w.placeUnitOnMap(lineup, map.id, formationId, '赤刃明霄陈', 4, 2, catalog, 'up');
+  const formationId = lineup.mapPositions[bf04.id][0].formationId;
+  lineup = w.placeUnitOnMap(lineup, bf04.id, formationId, '砾', 2, 1, catalog, 'left');
+  lineup = w.placeUnitOnMap(lineup, bf04.id, formationId, '赤刃明霄陈', 4, 1, catalog, 'up');
 
   const unitTiers = new Map<string, string>([['赤刃明霄陈', 'V']]);
   const readonlyBoardHtml = renderToStaticMarkup(createElement(TacticalBoard25D, {
-    map,
-    placements: lineup.mapPositions[map.id][0].placements,
+    map: bf04,
+    placements: lineup.mapPositions[bf04.id][0].placements,
     catalog,
     unitTiers,
     interactive: false,
   }));
-  assert.match(readonlyBoardHtml, /w-board-25d-scene/);
-  assert.match(readonlyBoardHtml, /w-tile is-high/);
-  assert.match(readonlyBoardHtml, /w-tile is-ground is-danger/);
-  assert.match(readonlyBoardHtml, /w-tile is-blue-gate/);
-  assert.match(readonlyBoardHtml, /w-tile is-box/);
-  assert.match(readonlyBoardHtml, /w-tile is-hole/);
-  assert.match(readonlyBoardHtml, /w-tile is-special/);
+  assert.match(readonlyBoardHtml, /w-board-25d-scene is-realmap/);
+  assert.match(readonlyBoardHtml, /<img class="w-realmap-img" src="\/assets\/battlefields\/bf-04-boss\.webp"/);
+  assert.match(readonlyBoardHtml, /<svg class="w-realmap-svg"/);
+  assert.match(readonlyBoardHtml, /w-poly-high/);
+  assert.match(readonlyBoardHtml, /w-poly-ground/);
+  assert.match(readonlyBoardHtml, /w-poly-special/);
+  assert.match(readonlyBoardHtml, /w-poly-box/);
+  assert.match(readonlyBoardHtml, /w-poly-passthrough/);
+  assert.match(readonlyBoardHtml, /领袖场地/);
+  assert.match(readonlyBoardHtml, /常规场地/);
   assert.match(readonlyBoardHtml, /w-tile-special-badge[^>]*>\[!\]</);
   assert.match(readonlyBoardHtml, /w-unit-dir-arrow is-left/);
   assert.match(readonlyBoardHtml, /w-unit-dir-arrow is-up/);
@@ -1001,9 +1055,19 @@ test('TacticalBoard25D, WorkshopMapPreview and View 2 render 2.5D terrain materi
   assert.match(readonlyBoardHtml, />V<\/span>/);
   assert.doesNotMatch(readonlyBoardHtml, /w-dir-wheel/);
 
+  const bf03Html = renderToStaticMarkup(createElement(TacticalBoard25D, {
+    map: bf03,
+    placements: [],
+    catalog,
+    interactive: false,
+  }));
+  assert.match(bf03Html, /w-poly-high is-platform/);
+  assert.match(bf03Html, /data-feature-kind="platform"/);
+  assert.match(bf03Html, /w-tile-platform-badge[^>]*>射击台</);
+
   const aimingBoardHtml = renderToStaticMarkup(createElement(TacticalBoard25D, {
-    map,
-    placements: lineup.mapPositions[map.id][0].placements,
+    map: bf04,
+    placements: lineup.mapPositions[bf04.id][0].placements,
     catalog,
     unitTiers,
     interactive: true,
@@ -1018,11 +1082,23 @@ test('TacticalBoard25D, WorkshopMapPreview and View 2 render 2.5D terrain materi
   assert.match(aimingBoardHtml, /aria-label="朝左"/);
   assert.match(aimingBoardHtml, /w-dir-wheel-remove[^>]*>撤下<\/button>/);
 
+  const legacyConfigured = getConfiguredWorkshopMaps({
+    'desert-1': [{
+      formationId: 'legacy-1',
+      name: '旧版阵型',
+      condition: '',
+      placements: [{ opId: '砾', x: 2, y: 1, dir: 'right', order: 1 }],
+    }],
+  }, catalog);
+  assert.equal(legacyConfigured.length, 1);
+  assert.equal(legacyConfigured[0].map.id, 'bf-01');
+  assert.equal(legacyConfigured[0].placedCount, 1);
+
   const previewHtml = renderToStaticMarkup(createElement(WorkshopMapPreview, {
     mapPositions: lineup.mapPositions,
     catalog,
   }));
-  assert.match(previewHtml, /w-board-25d-scene is-readonly/);
+  assert.match(previewHtml, /w-board-25d-scene is-realmap is-readonly/);
   assert.match(previewHtml, /w-unit-dir-arrow is-left/);
 
   const view2Html = renderToStaticMarkup(createElement(LineupWorkshopView, {
@@ -1030,7 +1106,8 @@ test('TacticalBoard25D, WorkshopMapPreview and View 2 render 2.5D terrain materi
     defaultLineup: lineup,
     defaultSubView: 'maps',
   }));
-  assert.match(view2Html, /w-board-25d-scene is-interactive/);
+  assert.match(view2Html, /w-board-25d-scene is-realmap is-interactive/);
+  assert.match(view2Html, /官方战场/);
   assert.match(view2Html, /按住拖小人落格/);
   assert.match(view2Html, /data-map-draggable="true"/);
 });

@@ -1,4 +1,5 @@
 import reference from './operatorReference.json';
+import officialBattlefields from './officialBattlefields.json';
 import { ASSIST_OPERATORS } from './assistOperators';
 import { PACT_COVENANTS, PACT_OPERATORS, PACT_STRATEGIES, PACT_WEAPONS } from './pactEncyclopedia';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, TACTICAL_MAPS, TRANSFER_ITEM_RECIPES, type TileKind } from './strongholdData';
@@ -16,9 +17,22 @@ export interface SeasonEquipEntry {
 export interface SeasonStrategistEntry {
   id: string; name: string; title: string; bandType: string; relateBonds: string[]; effect: string; image: string;
 }
+export type OfficialTileFeatureKind = 'platform' | 'infection' | 'mire' | 'duel' | 'speedup' | 'crate' | 'stairs' | 'wall';
+export interface OfficialTileFeature { kind: OfficialTileFeatureKind; label: string }
+export type BoardQuad = readonly [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
 export interface SeasonMapEntry {
   id: string; name: string; shortName: string; region: string; imageUrl: string; isBossArena: boolean; tiles: TileKind[][];
   bossDangerZone?: { minX: number; maxX: number; minZ: number; maxZ: number };
+  code?: string;
+  midImageUrl?: string;
+  midTiles?: TileKind[][];
+  hasMidDiff?: boolean;
+  specialTileLabel?: string;
+  tileFeatures?: Record<string, OfficialTileFeature>;
+  midTileFeatures?: Record<string, OfficialTileFeature>;
+  imageWidth?: number;
+  imageHeight?: number;
+  boardQuad?: BoardQuad;
 }
 export interface SeasonDataPatch {
   seasonId?: string; seasonLabel?: string; bondIdToCovenant?: Record<string, string>; charIdToOperator?: Record<string, string>;
@@ -139,12 +153,16 @@ export function buildSeasonCatalog(patch: SeasonDataPatch | null = {}): SeasonCa
     covenantThresholds: {...Object.fromEntries(PACT_COVENANTS.map(c => [c.name, c.activeCount])), ...p.covenantThresholds},
     operators, operatorByName: new Map(operators.map(op => [op.name, op])),
     equips: mergeEntries(baselineEquips, p.equips), strategists: mergeEntries<SeasonStrategistEntry>(PACT_STRATEGIES, p.strategists),
-    maps: TACTICAL_MAPS.map(({id, name, shortName, region, imageUrl, bossStage}) => ({
-      id, name, shortName, region, imageUrl, isBossArena: !!bossStage.bossDangerZone, tiles: bossStage.tiles.map(row => [...row]),
-      bossDangerZone: bossStage.bossDangerZone ? {
-        minX: bossStage.bossDangerZone.minX, maxX: bossStage.bossDangerZone.maxX,
-        minZ: bossStage.bossDangerZone.minZ, maxZ: bossStage.bossDangerZone.maxZ,
-      } : undefined,
+    maps: officialBattlefields.battlefields.map(map => structuredClone({
+      ...map,
+      isBossArena: true,
+      tiles: map.tiles as TileKind[][],
+      midTiles: map.midTiles as TileKind[][],
+      tileFeatures: map.tileFeatures as unknown as Record<string, OfficialTileFeature>,
+      midTileFeatures: map.midTileFeatures as unknown as Record<string, OfficialTileFeature>,
+      imageWidth: officialBattlefields.imageWidth,
+      imageHeight: officialBattlefields.imageHeight,
+      boardQuad: officialBattlefields.boardQuad as unknown as BoardQuad,
     })),
   };
 }
