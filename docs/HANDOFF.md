@@ -101,13 +101,16 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-12-01 19:10（强化官方战场可部署地块翡翠绿高亮、空位 `+` 准星与悬停/选人/拖小人联动反馈（`d1d8dac`），已定向发布 `stronghold/win` **`2.4.0-p17`**，公开版 `2.2.0-p4` 与内测版 `2.2.3-p4` 保持不变）
-- **同步基线提交**：见 `git log -n 10 --oneline`（`0c3f66e` 其后紧随本次极简头像棋子、统一网格与四机位透视校准提交）
+- **最后更新**：2026-12-01 20:16（完成工坊顶栏高频外置、一图流 Canvas PNG 生成/替换/双图切换、全回合轴铺满、Ban 选核心必留配置与精简卡片防误判重构（`b3ee9f6`），已定向发布 `stronghold/win` **`2.4.0-p18`**，公开版 `2.2.0-p4` 与内测版 `2.2.3-p4` 保持不变）
+- **同步基线提交**：`b3ee9f6`（见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **336/336 全绿**（`tsc --noEmit` 通过 + TS `177/177` + Node/Cloudflare Worker `87/87` + Python `72/72`）
+  - 全栈测试 **337/337 全绿**（`tsc --noEmit` 通过 + TS `178/178` + Node/Cloudflare Worker `87/87` + Python `72/72`）
   - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，完整版包含 `assets/battlefields/` 20 张 WebP，Lite 纯净版自动剥离）
-  - Chrome Headless + CDP 真实窗口运行态端到端烟测在 **`1440×900`** 与 **`1024×700`** 双视口全通过：验证纯头像六阶边框棋子（无左上/右上/底栏遮挡、静止态隐藏红叉）、统一极简网格与特殊地块高亮（`#03` 射击台、`#04` 活性源石地板、`#09` 决斗草坪等）、`#09/#10/#11/#12` 独立机位（含莱塔尼亚 `领袖场地` 与 `常规场地` 双机位）±1px 精准贴合、拖小人落格弹四向轮盘、`站位预览` 弹窗与「阵容评论」定稿文案，零水平溢出、零控制台/页面报错
+  - Electron `offscreen` 真实窗口端到端烟测在 **`1440×900`** 与 **`1024×700`** 双视口全通过：验证顶栏外置快捷操作零换行、`全回合轴 (R1–R15)` 铺满右侧无黑边、Canvas 2D 一图流渲染 `1360×1902` PNG 与替换/自动绑定、保存成功弹窗清理、Ban 选`按需`副盟约不降分误判及详情右下角「自建站位图 | 一图流原图」双图切换与顶层放大检视，零水平溢出、零控制台/页面报错
 - **本轮新增里程碑（已全部合入 `origin/main`）**：
+  0. **阵容工坊布局优化、一图流攻略图闭环与 Ban 选防误判配置（`b3ee9f6`）**：
+     - [LineupWorkshopView.tsx](../src/desktop/LineupWorkshopView.tsx) & [lineupWorkshop.css](../src/desktop/lineupWorkshop.css)：顶栏二行右置「新建空白 / 载入本地 / 复刻公式 / 导出一图流 / JSON ▾」，保存成功弹窗移除「复制社区分享 JSON」改为「导出一图流攻略图」，`全回合轴` 铺满右侧高度；`打法与出装` 新增「Ban 选可用性配置（核心必留条件）」（`strictCoreOnly`、关键不可 Ban 干员与最多 5 项卡片/核心盟约）。
+     - [lineupInfographic.ts](../src/desktop/lineupInfographic.ts)、[DesktopCompGuide.tsx](../src/desktop/DesktopCompGuide.tsx) & [MetaCompsView.tsx](../src/components/MetaCompsView.tsx)：新增零依赖 Canvas 2D 黑金风一图流 PNG 渲染（含安全文字回退、压缩 WebP/JPEG 自动绑定及上传/粘贴替换与恢复），`01 战术跟打` 支持「自建站位图 | 一图流原图」切换与放大，选择页自建卡支持 `coverOps` 与精简 `cardCovenants`，并由 [tacticalLogic.ts](../src/utils/tacticalLogic.ts) 修复按需副盟约误扣分及补齐关键干员所属核心盟约联动校验。
   1. **真实官方战场透视棋盘终版打磨（纯头像六阶边框 + 统一轻网格 + 全 20 场地独立机位校准，本次提交 + `0c3f66e`）**：
      - [sync-official-battlefields.mjs](../scripts/sync-official-battlefields.mjs) 与 [officialBattlefields.json](../src/data/officialBattlefields.json)：收录《卫戍协议·规程》全部 **10 张官方战场**（`#01–#06、#09–#12`）的 **20 张 910×512 官方纯净 WebP 原图**（共 1.73 MB）与 `ArknightsGameData` 官方 `10×4` 地块坐标（过滤 `hidden: true` 隐藏模板装置，剔除 `x=9` 相邻玩家过渡列）；按主题与场地写入 4 套独立镜头 `boardQuad` / `midBoardQuad`（荒漠/气球大道 `#01–#06`、谢拉格雪原 `#09/#11`、莱塔尼亚领袖 `#10/#12`、莱塔尼亚常规 `#10/#12`），全部 20 张图实测贴合至 ±1px；`resolveCatalogMap` 向下兼容 `desert-1` 等旧地图 ID。
      - [TacticalBoard25D.tsx](../src/desktop/TacticalBoard25D.tsx)、[LineupWorkshopView.tsx](../src/desktop/LineupWorkshopView.tsx) 与 [lineupWorkshop.css](../src/desktop/lineupWorkshop.css)：棋盘干员棋子精简为**纯头像 + 六阶等阶边框色**（`I` 灰 / `II` 绿 / `III` 蓝 / `IV` 紫 / `V` 金 / `VI` 橙）与金黄朝向箭头，彻底移除左上等阶标、右上序号标与底栏名称/血条（撤下 `×` 仅悬停显现，悬停 tooltip 保留完整信息）；普通可部署格取消红蓝高低台区分与高低错位告警，统一为极简透明网格框，仅重点高亮**特殊效果地块与装置**（射击台、活性源石地板、盐渍沼泽、决斗草坪、加速地板、阻隔工事），支持 `领袖场地 / 常规场地` 切换与拖小人四向滑动轮盘。
@@ -141,7 +144,7 @@ npm run build
 - **云端热更新与发版现状（严格遵守用户约定：未获明确指令禁止自动推热更新 / tag / Release）**：
   - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
   - **线上 `stable` 频道当前热更（2026-12-01 19:10 校验通过）**：
-    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p17`**（KV `hot-p17/PRTS-HotUI-stronghold-p17.zip`，`4,933,777 B`，`sha256=3f23627618a8…`，含 26 张外援本地头像与 20 张官方战场 910×512 WebP 原图，`origin=kv`）。
+    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p18`**（KV `hot-p18/PRTS-HotUI-stronghold-p18.zip`，`4,942,336 B`，`sha256=b955997de82f…`，含 46 项新增静态资源：26 张外援本地头像与 20 张官方战场 910×512 WebP 原图，`x-prts-asset-origin=kv`）。
     - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
     - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
