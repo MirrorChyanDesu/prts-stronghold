@@ -38,6 +38,7 @@ import { META_COMPS, type MetaCompGuide, type TileKind } from '../data/stronghol
 import { getPrimaryOperatorAvatar } from '../data/prtsAvatars';
 import { evaluateCompUnderBans, type BanPickState } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
+import { PlanACovenantPills, PlanAPortrait } from '../components/PlanACardParts';
 import { summarizeBlockedReasons } from '../components/guidePresentation';
 import { DesktopDialog } from './DesktopDialog';
 import { EquipIcon } from './EquipIcon';
@@ -109,6 +110,8 @@ export interface LineupWorkshopViewProps {
   onSavedLineupsChange?: (lineups: WorkshopLineup[]) => void;
   onGoToGuide?: (compId: string) => void;
   editRequest?: { lineupId?: string; nonce: number } | null;
+  defaultStageEditorOpen?: boolean;
+  defaultLineup?: WorkshopLineup;
 }
 
 type SubView = 'stages' | 'maps';
@@ -178,6 +181,8 @@ export function LineupWorkshopView({
   onSavedLineupsChange,
   onGoToGuide,
   editRequest,
+  defaultStageEditorOpen = false,
+  defaultLineup,
 }: LineupWorkshopViewProps) {
   const [catalog, setCatalog] = useState<SeasonCatalog>(() => getActiveSeasonCatalog());
   useEffect(() => subscribeSeasonCatalog(() => setCatalog(getActiveSeasonCatalog())), []);
@@ -190,6 +195,13 @@ export function LineupWorkshopView({
   }, [onSavedLineupsChange]);
 
   const initialState = useMemo(() => {
+    if (defaultLineup) {
+      return {
+        lineup: recomputeDerivedRounds(defaultLineup),
+        draftStatus: 'idle' as const,
+        draftTime: '',
+      };
+    }
     const draft = loadWorkshopDraft();
     if (draft) {
       return {
@@ -203,7 +215,7 @@ export function LineupWorkshopView({
       draftStatus: 'idle' as const,
       draftTime: '',
     };
-  }, []);
+  }, [defaultLineup]);
 
   const [lineup, setLineup] = useState<WorkshopLineup>(initialState.lineup);
   const [draftStatus, setDraftStatus] = useState<'idle' | 'dirty' | 'saved' | 'error'>(initialState.draftStatus);
@@ -214,7 +226,7 @@ export function LineupWorkshopView({
   const [activeStageId, setActiveStageId] = useState<string>(
     () => initialState.lineup.stages.at(-1)?.id ?? initialState.lineup.stages[0]?.id ?? '',
   );
-  const [stageEditorOpen, setStageEditorOpen] = useState(false);
+  const [stageEditorOpen, setStageEditorOpen] = useState(defaultStageEditorOpen);
   const [addTarget, setAddTarget] = useState<'stage' | 'prep'>('stage');
   const [selectedUnitOpId, setSelectedUnitOpId] = useState<string | null>(null);
   const [flashingOpId, setFlashingOpId] = useState<string | null>(null);
@@ -1153,9 +1165,9 @@ export function LineupWorkshopView({
                       }
                     />
                   </div>
-                  <div className="w-stage-meta-field">
+                  <div className="w-stage-meta-field is-level">
                     <label>推荐本数</label>
-                    <div className="w-seg-group">
+                    <div className="w-seg-group" role="group" aria-label="推荐本数">
                       {SHOP_LEVELS.map(lv => (
                         <button
                           key={lv}
@@ -1285,43 +1297,70 @@ export function LineupWorkshopView({
                       }}
                       title="点击选中编辑技能/核心/装备，右键打开快捷菜单"
                     >
+                      <PlanAPortrait
+                        name={unit.opId}
+                        wrapperClassName="w-unit-portrait"
+                        imgClassName="w-unit-portrait-img"
+                        fallbackClassName="w-unit-portrait-fallback"
+                      />
+                      <span className="w-unit-scrim" aria-hidden="true" />
+
                       <div className="w-unit-card-top">
                         <span className="w-tier-tag" data-tier={unit.tier}>{tierRoman}</span>
-                        {unit.isCore && <span className="w-core-badge">核心</span>}
+                        <div className="w-unit-top-right">
+                          {unit.isCore && <span className="w-core-badge">核心</span>}
+                          <span
+                            className="w-skill-pill"
+                            title={opEntry?.skillNames[unit.skill - 1] ?? `${unit.skill}技能`}
+                          >
+                            {unit.skill}技能
+                          </span>
+                          <button
+                            type="button"
+                            className="w-unit-remove-btn"
+                            aria-label={`移出 ${unit.opId}`}
+                            title="移出本阶段"
+                            onClick={e => {
+                              e.stopPropagation();
+                              const targetId = unit.opId;
+                              applyEdit(prev => removeStageUnit(prev, activeStage.id, targetId, catalog));
+                              if (selectedUnitOpId === targetId) setSelectedUnitOpId(null);
+                            }}
+                          >
+                            <X size={11} />
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="w-unit-card-hero">
-                        <span className="w-avatar-sm">
-                          <OperatorAvatar name={unit.opId} tier={tierRoman} size="sm" showName={false} showTier={false} />
-                        </span>
+                      <div className="w-unit-card-bottom">
                         <div className="w-unit-card-info">
                           <strong title={unit.opId}>{unit.opId}</strong>
-                          <span className="w-unit-covs" title={opEntry?.covenants.join(' / ')}>
-                            {opEntry?.covenants.join(' · ') || '特约干员'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="w-unit-card-meta">
-                        <span
-                          className="w-skill-pill"
-                          title={opEntry?.skillNames[unit.skill - 1] ?? `${unit.skill}技能`}
-                        >
-                          {unit.skill}技能
-                        </span>
-                        <div className="w-unit-equips">
-                          {unit.equips.slice(0, 3).map(eqName => (
-                            <EquipIcon
-                              key={eqName}
-                              trapId={equipByName.get(eqName)?.trapId}
-                              name={eqName}
-                              size={18}
+                          {opEntry?.covenants.length ? (
+                            <PlanACovenantPills
+                              covenants={opEntry.covenants}
+                              coreCovenants={catalog.coreCovenants}
+                              containerClassName="w-cov-pills"
+                              pillClassName="w-cov-pill"
                             />
-                          ))}
-                          {unit.equips.length > 3 && (
-                            <small className="d-muted">+{unit.equips.length - 3}</small>
+                          ) : (
+                            <span className="w-unit-covs">特约干员</span>
                           )}
                         </div>
+                        {unit.equips.length > 0 && (
+                          <div className="w-unit-equips">
+                            {unit.equips.slice(0, 3).map(eqName => (
+                              <EquipIcon
+                                key={eqName}
+                                trapId={equipByName.get(eqName)?.trapId}
+                                name={eqName}
+                                size={17}
+                              />
+                            ))}
+                            {unit.equips.length > 3 && (
+                              <small className="d-muted">+{unit.equips.length - 3}</small>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {unit.note && (
@@ -1857,19 +1896,29 @@ export function LineupWorkshopView({
                         key={op.name}
                         type="button"
                         role="listitem"
-                        className={`w-pool-card${(addTarget === 'prep' ? inPrep : inStage) ? ' is-in-stage' : ''}`}
+                        data-tier={op.tier}
+                        className={`w-pool-card is-operator${(addTarget === 'prep' ? inPrep : inStage) ? ' is-in-stage' : ''}`}
                         onClick={() => handlePickOperator(op)}
                         title={`${op.name}（${op.tierRoman} · ${op.covenants.join('/')}）`}
                       >
-                        <span className="w-avatar-xs">
-                          <OperatorAvatar name={op.name} tier={op.tierRoman} size="sm" showName={false} showTier={false} />
-                        </span>
+                        <PlanAPortrait
+                          name={op.name}
+                          wrapperClassName="w-pool-portrait"
+                          imgClassName="w-pool-portrait-img"
+                          fallbackClassName="w-pool-portrait-fallback"
+                        />
+                        <span className="w-pool-scrim" aria-hidden="true" />
                         <div className="w-pool-card-meta">
                           <div className="w-pool-card-name">
                             <span className="w-tier-tag" data-tier={op.tier}>{op.tierRoman}</span>
-                            <span>{op.name}</span>
+                            <span className="w-pool-op-name">{op.name}</span>
                           </div>
-                          <span className="w-pool-card-sub">{op.covenants.join(' · ')}</span>
+                          <PlanACovenantPills
+                            covenants={op.covenants}
+                            coreCovenants={catalog.coreCovenants}
+                            containerClassName="w-cov-pills"
+                            pillClassName="w-cov-pill"
+                          />
                         </div>
                       </button>
                     );

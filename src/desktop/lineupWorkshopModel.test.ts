@@ -285,3 +285,56 @@ test('LineupWorkshopView and WorkshopMapPreview SSR smoke test renders stages, r
   assert.match(previewHtml, /w-map-grid/);
   assert.match(previewHtml, /砾/);
 });
+
+test('LineupWorkshopView stage meta editor renders all 1本–6本 buttons, round selects, and Plan A cards', () => {
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  const finalStageId = lineup.stages[2].id;
+  lineup = w.updateStageMeta(lineup, finalStageId, { recommendedLevel: 6 });
+  lineup = w.addUnitToStage(lineup, finalStageId, '纯烬艾雅法拉', catalog).lineup;
+  lineup = w.updateStageUnit(lineup, finalStageId, '纯烬艾雅法拉', {
+    isCore: true,
+    skill: 2,
+    equips: ['精准狙击镜'],
+    note: '优先拿对子升精锐',
+  }, catalog);
+
+  const html = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true,
+    defaultStageEditorOpen: true,
+    defaultLineup: lineup,
+  }));
+
+  // 1. 阶段属性编辑 推荐本数 1本–6本 全部渲染，且 6本 激活高亮
+  const popoverMatch = html.match(/<div class="w-stage-meta-popover"[\s\S]*?<div class="w-alliance-bar"/);
+  assert.ok(popoverMatch, 'stage meta popover should render when open');
+  const popoverHtml = popoverMatch[0];
+  for (const lv of [1, 2, 3, 4, 5, 6]) {
+    const pressed = lv === 6 ? 'true' : 'false';
+    assert.match(
+      popoverHtml,
+      new RegExp(`<button[^>]*class="w-seg-btn"[^>]*aria-pressed="${pressed}"[^>]*>${lv}本<\\/button>`),
+      `missing or mis-pressed ${lv}本 button in stage meta popover`,
+    );
+  }
+
+  // 2. 右侧全回合轴 <select class="w-select w-round-level"> 完整包含 1本–6本 选项
+  const roundLevelSelect = html.match(/<select class="w-select w-round-level"[^>]*>[\s\S]*?<\/select>/);
+  assert.ok(roundLevelSelect, 'round level select should render');
+  for (const lv of [1, 2, 3, 4, 5, 6]) {
+    assert.match(roundLevelSelect[0], new RegExp(`<option value="${lv}"[^>]*>${lv}本<\\/option>`));
+  }
+  assert.match(html, /aria-label="R15 推荐本数"[\s\S]*?<option value="6" selected="">6本<\/option>/);
+
+  // 3. 舞台已上阵干员卡（方案 A）与底部选卡池干员卡（方案 A）
+  assert.match(html, /data-tier="5"[^>]*class="w-unit-card is-core"/);
+  assert.match(html, /class="w-unit-portrait-img"/);
+  assert.match(html, /class="w-core-badge">核心<\/span>/);
+  assert.match(html, /class="w-skill-pill"[^>]*>2技能<\/span>/);
+  assert.match(html, /class="w-unit-remove-btn"[^>]*aria-label="移出 纯烬艾雅法拉"/);
+  assert.match(html, /class="w-unit-note"[^>]*>优先拿对子升精锐<\/div>/);
+  assert.match(html, /data-tier="5"[^>]*class="w-pool-card is-operator is-in-stage"/);
+  assert.match(html, /class="w-pool-portrait-img"/);
+  assert.match(html, /class="w-cov-pill is-core">莱塔尼亚<\/span>/);
+  assert.match(html, /class="w-cov-pill is-sub">聚合<\/span>/);
+  assert.match(html, /class="w-cov-pill is-sub">远见<\/span>/);
+});
