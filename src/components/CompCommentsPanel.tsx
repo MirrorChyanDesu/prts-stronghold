@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Flag, Heart, MessageSquare, RefreshCw, Reply, Send, Trash2, X } from 'lucide-react';
 import {
   createCompComment,
@@ -50,6 +50,8 @@ export function CompCommentsPanel({
   const [actionNotice, setActionNotice] = useState('');
   const [cooldownUntilMs, setCooldownUntilMs] = useState<number>(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const onCountChangeRef = useRef(onCommentCountChange);
+  onCountChangeRef.current = onCommentCountChange;
 
   useEffect(() => {
     const lastTs = session?.user.lastCommentAt ? Date.parse(session.user.lastCommentAt) : 0;
@@ -78,14 +80,14 @@ export function CompCommentsPanel({
       const res = await listCompComments(compId, session?.token, signal);
       setItems(res.items);
       const visibleCount = res.items.filter(c => !c.isDeleted).length;
-      onCommentCountChange?.(compId, visibleCount);
+      onCountChangeRef.current?.(compId, visibleCount);
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
       setLoadError(err instanceof Error ? err.message : '加载评论失败');
     } finally {
       setLoading(false);
     }
-  }, [compId, isLocalOnly, onCommentCountChange, session?.token]);
+  }, [compId, isLocalOnly, session?.token]);
 
   useEffect(() => {
     const controller = new AbortController();

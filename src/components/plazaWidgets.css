@@ -185,6 +185,13 @@
   gap: 8px;
 }
 
+.p-comments-live .d-comments-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
 .p-comments-head-right {
   display: inline-flex;
   align-items: center;

@@ -26,9 +26,14 @@ function plazaPagesPlugin(): Plugin {
       if (fs.existsSync(iconSource)) {
         fs.copyFileSync(iconSource, path.join(outDir, STRONGHOLD_MANIFEST.faviconFile));
       }
+      fs.writeFileSync(
+        path.join(outDir, '_headers'),
+        '/*\n  Cache-Control: no-cache\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n',
+        'utf8',
+      );
 
-      // Strip desktop-only heavy audio/BGM assets from public web bundle
-      const allowedPublicDirs = new Set(['avatars', 'equips', 'aistudio', 'strategy']);
+      // Strip desktop-only heavy audio/BGM & boss-route assets from public web bundle
+      const allowedPublicDirs = new Set(['avatars', 'strategies', 'battlefields', 'aistudio', 'fonts']);
       const assetsDir = path.join(outDir, 'assets');
       if (fs.existsSync(assetsDir)) {
         for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {

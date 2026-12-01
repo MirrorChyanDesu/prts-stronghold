@@ -184,14 +184,15 @@ export function applyLocalPlazaVotePatch(
 
 export function applyLocalPlazaCommentCount(prev: PlazaCacheState, compId: string, commentCount: number): PlazaCacheState {
   const existing = prev.itemsById[compId];
-  if (!existing) return prev;
+  const nextCount = Math.max(0, commentCount);
+  if (!existing || existing.commentCount === nextCount) return prev;
   return {
     ...prev,
     itemsById: {
       ...prev.itemsById,
       [compId]: {
         ...existing,
-        commentCount: Math.max(0, commentCount),
+        commentCount: nextCount,
       },
     },
   };
