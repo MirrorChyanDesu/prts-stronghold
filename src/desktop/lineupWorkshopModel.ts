@@ -4,7 +4,7 @@ import type { MetaCompGuide, TileKind } from '../data/strongholdData';
 export type WorkshopDifficulty = '新手轮椅' | '进阶公式' | '高难上限';
 export type WorkshopDirection = 'up' | 'right' | 'down' | 'left';
 export interface WorkshopUnit {
-  opId: string; tier: number; skill: 1 | 2 | 3; isCore: boolean; equips: string[]; note: string;
+  opId: string; tier: number; skill: 0 | 1 | 2 | 3; isCore: boolean; equips: string[]; note: string;
 }
 export interface WorkshopStage {
   id: string; name: string; startRound: number; endRound: number; recommendedLevel: number;
@@ -119,7 +119,7 @@ function operator(name: string, catalog: SeasonCatalog) {
     ?? catalog.operatorByName.get(`“${name}”`);
 }
 function unitFor(name: string, op?: SeasonOperatorEntry): WorkshopUnit {
-  return {opId: op?.name ?? name, tier: op?.tier ?? 1, skill: op?.defaultSkill ?? 1, isCore: false, equips: [], note: ''};
+  return {opId: op?.name ?? name, tier: op?.tier ?? 1, skill: 0, isCore: false, equips: [], note: ''};
 }
 export function computeLineupAlliances(lineup: WorkshopLineup, activeStageId: string, catalog = getActiveSeasonCatalog()): WorkshopAlliance[] {
   const members = new Map<string, Set<string>>();
@@ -300,8 +300,9 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
   const phases = lineup.stages.map(s => {
     if (s.gearNote) tips.push(`${s.name}：${s.gearNote}`);
     const fieldOperators = s.units.map(u => {
-      const loadout = `${u.skill}技能${u.equips.length ? ' · ' + u.equips.join('、') : ''}`;
-      if (u.equips.length) tips.push(`${s.name} · ${u.opId}：${u.equips.join('、')}`);
+      const equips = u.equips.join('、');
+      const loadout = [u.skill ? `${u.skill}技能` : '', equips].filter(Boolean).join(' · ');
+      if (equips) tips.push(`${s.name} · ${u.opId}：${equips}`);
       return {name: u.opId, tier: romanTiers[u.tier - 1] ?? 'I', role: u.isCore ? '核心' : '上阵', note: [loadout, u.note].filter(Boolean).join('\n')};
     });
     return {
@@ -337,6 +338,7 @@ function guideAlliances(labels: string[], catalog: SeasonCatalog): WorkshopAllia
 export function metaCompGuideToWorkshopLineup(comp: MetaCompGuide, catalog = getActiveSeasonCatalog()): WorkshopLineup {
   const base = createDefaultWorkshopLineup(catalog);
   const phases = comp.phases.slice(0, 15);
+  const fromWorkshop = comp.id.startsWith('workshop-');
   let nextStart = 1;
   const stages = phases.map((p,i) => {
     const range = p.rounds.match(/^(\d+)\s*[~～-]\s*(\d+)/);
@@ -347,10 +349,19 @@ export function metaCompGuideToWorkshopLineup(comp: MetaCompGuide, catalog = get
     const level = Number(p.shopTier.match(/^(\d+)本$/)?.[1]) || comp.roundPace.find(r => r.round === start)?.tier || 1;
     const units = p.fieldOperators.map(field => {
       const unit = unitFor(field.name, operator(field.name, catalog));
-      const header = field.note?.match(/^([123])技能(?: · ([^\n]+))?(?:\n|$)/);
-      return {...unit, skill: header ? Number(header[1]) as WorkshopUnit['skill'] : unit.skill,
-        equips: header?.[2]?.split('、') ?? [], tier: romanTiers.indexOf(field.tier as SeasonOperatorEntry['tierRoman']) + 1 || unit.tier,
-        isCore: /核心|主C/i.test(field.role), note: header ? field.note!.slice(header[0].length) : [field.role, field.note].filter(Boolean).join('\n')};
+      const text = field.note ?? '';
+      const header = text.match(/^([123])技能(?: · ([^\n]+))?(?:\n|$)/);
+      const skill = text.match(/(?<!\d)([123])技能/)?.[1];
+      const firstLine = text.split('\n', 1)[0];
+      const equipLine = fromWorkshop && firstLine && comp.equipmentTips.includes(`${p.phaseName} · ${field.name}：${firstLine}`) ? firstLine : '';
+      const equips = header?.[2] ?? equipLine;
+      let note = text;
+      if (header) note = text.slice(header[0].length);
+      else if (equipLine) note = text.slice(equipLine.length + 1);
+      else if (!fromWorkshop) note = [field.role, text].filter(Boolean).join('\n');
+      return {...unit, skill: skill ? Number(skill) as WorkshopUnit['skill'] : 0,
+        equips: equips ? equips.split('、') : [], tier: romanTiers.indexOf(field.tier as SeasonOperatorEntry['tierRoman']) + 1 || unit.tier,
+        isCore: /核心|主C/i.test(field.role), note};
     });
     const actions = [...p.keyActions];
     if (!range) actions.unshift(p.rounds);
@@ -359,7 +370,6 @@ export function metaCompGuideToWorkshopLineup(comp: MetaCompGuide, catalog = get
   });
   const roundPace = [...comp.roundPace].sort((a,b) => a.round - b.round);
   const alliances = guideAlliances(comp.covenants, catalog);
-  const fromWorkshop = comp.id.startsWith('workshop-');
   const gear = comp.equipmentTips.filter(t => !fromWorkshop || !phases.some(p => t.startsWith(p.phaseName + '：') || t.startsWith(p.phaseName + ' · ')));
   const result = recomputeDerivedRounds({...base, title: comp.title, category: comp.difficulty, strategist: comp.strategist,
     strategistNote: comp.strategistTip, alliances, allianceRequirements: Object.fromEntries(alliances.map(a => [a.name, a.required])),

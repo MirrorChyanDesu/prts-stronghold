@@ -14,7 +14,7 @@ const fields = (v: Record<string, unknown>, keys: string[]) => keys.every(k => s
 const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v);
 const unique = (values: unknown[]) => new Set(values).size === values.length;
 function validUnit(u: unknown) {
-  return record(u) && safeKey(u.opId) && numberIn(u.tier,1,6) && numberIn(u.skill,1,3)
+  return record(u) && safeKey(u.opId) && numberIn(u.tier,1,6) && numberIn(u.skill,0,3)
     && typeof u.isCore === 'boolean' && strings(u.equips) && string(u.note);
 }
 function validFormation(f: unknown) {

@@ -104,6 +104,26 @@ const LazyDesktopCompGuide = lazy(() =>
 const CATEGORIES: readonly WorkshopDifficulty[] = ['新手轮椅', '进阶公式', '高难上限'];
 const SHOP_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 
+export const WORKSHOP_OP_MIME = 'application/x-prts-workshop-op';
+export const WORKSHOP_EQUIP_MIME = 'application/x-prts-workshop-equip';
+
+export type WorkshopDragPayload =
+  | { kind: 'operator'; name: string }
+  | { kind: 'equip'; name: string };
+
+export type DrawerTab = 'operators' | 'equips';
+export type DialogKind =
+  | null
+  | 'savedLibrary'
+  | 'officialTemplates'
+  | 'importJson'
+  | 'previewCard'
+  | 'previewGuide'
+  | 'validationErrors'
+  | 'saveSuccess'
+  | 'operatorPicker'
+  | 'equipPicker';
+
 export interface LineupWorkshopViewProps {
   visible?: boolean;
   savedLineups?: WorkshopLineup[];
@@ -112,20 +132,49 @@ export interface LineupWorkshopViewProps {
   editRequest?: { lineupId?: string; nonce: number } | null;
   defaultStageEditorOpen?: boolean;
   defaultLineup?: WorkshopLineup;
+  defaultDrawerTab?: DrawerTab;
+  defaultSelectedUnitOpId?: string | null;
+  defaultDialog?: DialogKind;
+  defaultAddTarget?: 'stage' | 'prep';
 }
 
 type SubView = 'stages' | 'maps';
 type SideTab = 'rounds' | 'summary';
-type DrawerTab = 'operators' | 'equips';
-type DialogKind =
-  | null
-  | 'savedLibrary'
-  | 'officialTemplates'
-  | 'importJson'
-  | 'previewCard'
-  | 'previewGuide'
-  | 'validationErrors'
-  | 'saveSuccess';
+type DropZoneState =
+  | { kind: 'stageGrid' }
+  | { kind: 'prep' }
+  | { kind: 'unitCard'; opId: string }
+  | { kind: 'unitEditorEquips' }
+  | null;
+
+export function extractWorkshopDragPayload(
+  dataTransfer: Pick<DataTransfer, 'getData' | 'types'> | null | undefined,
+  fallback: WorkshopDragPayload | null,
+  catalog?: SeasonCatalog,
+): WorkshopDragPayload | null {
+  const opName = dataTransfer?.getData(WORKSHOP_OP_MIME)?.trim();
+  if (opName) return { kind: 'operator', name: opName };
+  const equipName = dataTransfer?.getData(WORKSHOP_EQUIP_MIME)?.trim();
+  if (equipName) return { kind: 'equip', name: equipName };
+  if (fallback) return fallback;
+  const plain = dataTransfer?.getData('text/plain')?.trim();
+  if (plain && catalog) {
+    if (catalog.operatorByName.has(plain)) return { kind: 'operator', name: plain };
+    if (catalog.equips.some(e => e.name === plain)) return { kind: 'equip', name: plain };
+  }
+  return null;
+}
+
+function getActiveDragKind(
+  dataTransfer: Pick<DataTransfer, 'types'> | null | undefined,
+  draggingPayload: WorkshopDragPayload | null,
+): WorkshopDragPayload['kind'] | null {
+  if (draggingPayload) return draggingPayload.kind;
+  const types = dataTransfer?.types ? Array.from(dataTransfer.types) : [];
+  if (types.includes(WORKSHOP_OP_MIME)) return 'operator';
+  if (types.includes(WORKSHOP_EQUIP_MIME)) return 'equip';
+  return null;
+}
 
 interface ToastState {
   id: number;
@@ -183,6 +232,10 @@ export function LineupWorkshopView({
   editRequest,
   defaultStageEditorOpen = false,
   defaultLineup,
+  defaultDrawerTab = 'operators',
+  defaultSelectedUnitOpId = null,
+  defaultDialog = null,
+  defaultAddTarget = 'stage',
 }: LineupWorkshopViewProps) {
   const [catalog, setCatalog] = useState<SeasonCatalog>(() => getActiveSeasonCatalog());
   useEffect(() => subscribeSeasonCatalog(() => setCatalog(getActiveSeasonCatalog())), []);
@@ -227,20 +280,32 @@ export function LineupWorkshopView({
     () => initialState.lineup.stages.at(-1)?.id ?? initialState.lineup.stages[0]?.id ?? '',
   );
   const [stageEditorOpen, setStageEditorOpen] = useState(defaultStageEditorOpen);
-  const [addTarget, setAddTarget] = useState<'stage' | 'prep'>('stage');
-  const [selectedUnitOpId, setSelectedUnitOpId] = useState<string | null>(null);
+  const [addTarget, setAddTarget] = useState<'stage' | 'prep'>(defaultAddTarget);
+  const [modalAddTarget, setModalAddTarget] = useState<'stage' | 'prep'>(defaultAddTarget);
+  const [selectedUnitOpId, setSelectedUnitOpId] = useState<string | null>(defaultSelectedUnitOpId);
   const [flashingOpId, setFlashingOpId] = useState<string | null>(null);
   const [sideTab, setSideTab] = useState<SideTab>('rounds');
   const [drawerOpen, setDrawerOpen] = useState(true);
-  const [drawerTab, setDrawerTab] = useState<DrawerTab>('operators');
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>(defaultDrawerTab);
 
-  // Operator & equip library filters
+  // Operator & equip library filters (bottom drawer + centered picker modals)
   const [opTierFilter, setOpTierFilter] = useState<number | undefined>(undefined);
   const [opCoreCov, setOpCoreCov] = useState('');
   const [opSubCov, setOpSubCov] = useState('');
   const [opQuery, setOpQuery] = useState('');
   const [equipCategoryFilter, setEquipCategoryFilter] = useState<'全部' | '转职装备' | '核心装备'>('全部');
   const [equipQuery, setEquipQuery] = useState('');
+
+  const [modalOpTierFilter, setModalOpTierFilter] = useState<number | undefined>(undefined);
+  const [modalOpCoreCov, setModalOpCoreCov] = useState('');
+  const [modalOpSubCov, setModalOpSubCov] = useState('');
+  const [modalOpQuery, setModalOpQuery] = useState('');
+  const [modalEquipCategory, setModalEquipCategory] = useState<'全部' | '转职装备' | '核心装备'>('全部');
+  const [modalEquipQuery, setModalEquipQuery] = useState('');
+
+  // Drag & drop state
+  const [draggingPayload, setDraggingPayload] = useState<WorkshopDragPayload | null>(null);
+  const [dropZone, setDropZone] = useState<DropZoneState>(null);
 
   // Topbar popovers & dialogs
   const [stratMenuOpen, setStratMenuOpen] = useState(false);
@@ -250,7 +315,7 @@ export function LineupWorkshopView({
   const [templateDiffFilter, setTemplateDiffFilter] = useState<'全部' | WorkshopDifficulty>('全部');
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState('');
-  const [dialog, setDialog] = useState<DialogKind>(null);
+  const [dialog, setDialog] = useState<DialogKind>(defaultDialog);
   const [validationIssues, setValidationIssues] = useState<WorkshopValidationIssue[]>([]);
   const [lastSavedId, setLastSavedId] = useState<string>('');
   const [copiedShare, setCopiedShare] = useState(false);
@@ -277,12 +342,93 @@ export function LineupWorkshopView({
   const templateBoxRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const opSearchInputRef = useRef<HTMLInputElement>(null);
+  const modalOpSearchRef = useRef<HTMLInputElement>(null);
+  const modalEquipSearchRef = useRef<HTMLInputElement>(null);
   const r1InputRef = useRef<HTMLInputElement>(null);
   const importFileInputRef = useRef<HTMLInputElement>(null);
+  const dropLeaveTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((message: string, tone: ToastState['tone'] = 'info') => {
     setToast({ id: Date.now() + Math.random(), message, tone });
   }, []);
+
+  const cancelDropLeaveTimer = useCallback(() => {
+    if (dropLeaveTimerRef.current !== null) {
+      window.clearTimeout(dropLeaveTimerRef.current);
+      dropLeaveTimerRef.current = null;
+    }
+  }, []);
+
+  const clearDragState = useCallback(() => {
+    cancelDropLeaveTimer();
+    setDropZone(null);
+    setDraggingPayload(null);
+  }, [cancelDropLeaveTimer]);
+
+  const activateDropZone = useCallback((next: NonNullable<DropZoneState>) => {
+    cancelDropLeaveTimer();
+    setDropZone(prev => {
+      if (
+        prev
+        && prev.kind === next.kind
+        && (prev.kind !== 'unitCard' || next.kind !== 'unitCard' || prev.opId === next.opId)
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [cancelDropLeaveTimer]);
+
+  const scheduleLeaveDropZone = useCallback((
+    zoneKind: NonNullable<DropZoneState>['kind'],
+    e: React.DragEvent<HTMLElement>,
+    opId?: string,
+  ) => {
+    const related = e.relatedTarget as Node | null;
+    if (related && e.currentTarget.contains(related)) return;
+    cancelDropLeaveTimer();
+    const clearIfMatching = () => {
+      setDropZone(prev => {
+        if (!prev || prev.kind !== zoneKind) return prev;
+        if (zoneKind === 'unitCard' && prev.kind === 'unitCard' && opId && prev.opId !== opId) {
+          return prev;
+        }
+        return null;
+      });
+    };
+    if (related && !e.currentTarget.contains(related)) {
+      clearIfMatching();
+      return;
+    }
+    dropLeaveTimerRef.current = window.setTimeout(() => {
+      dropLeaveTimerRef.current = null;
+      clearIfMatching();
+    }, 45);
+  }, [cancelDropLeaveTimer]);
+
+  useEffect(() => {
+    if (!draggingPayload) return;
+    const onGlobalDragEnd = () => clearDragState();
+    window.addEventListener('dragend', onGlobalDragEnd);
+    window.addEventListener('drop', onGlobalDragEnd);
+    return () => {
+      window.removeEventListener('dragend', onGlobalDragEnd);
+      window.removeEventListener('drop', onGlobalDragEnd);
+    };
+  }, [clearDragState, draggingPayload]);
+
+  useEffect(() => () => cancelDropLeaveTimer(), [cancelDropLeaveTimer]);
+
+  useEffect(() => {
+    if (dialog === 'operatorPicker') {
+      const timer = window.setTimeout(() => modalOpSearchRef.current?.focus(), 30);
+      return () => window.clearTimeout(timer);
+    }
+    if (dialog === 'equipPicker') {
+      const timer = window.setTimeout(() => modalEquipSearchRef.current?.focus(), 30);
+      return () => window.clearTimeout(timer);
+    }
+  }, [dialog]);
 
   useEffect(() => {
     if (!toast) return;
@@ -399,6 +545,13 @@ export function LineupWorkshopView({
     () => activeStage?.units.find(u => u.opId === selectedUnitOpId) ?? null,
     [activeStage, selectedUnitOpId],
   );
+  const selectedOperator = selectedUnit ? catalog.operatorByName.get(selectedUnit.opId) : undefined;
+  const skillNames = selectedOperator?.skillNames ?? [];
+  const defaultSkill = selectedOperator?.defaultSkill;
+  const defaultSkillName = defaultSkill && skillNames[defaultSkill - 1];
+  const defaultSkillTitle = defaultSkill
+    ? `默认技能（官方默认：${defaultSkill}技能${defaultSkillName ? ' · ' + defaultSkillName : ''}）`
+    : '默认技能';
 
   const selectedStrategist = useMemo(
     () => catalog.strategists.find(s => s.name === lineup.strategist),
@@ -433,18 +586,42 @@ export function LineupWorkshopView({
     [catalog, opQuery, opTierFilter, opCoreCov, opSubCov],
   );
 
-  const filteredEquips = useMemo(() => {
-    const q = equipQuery.trim().toLowerCase();
-    return catalog.equips.filter(eq => {
-      if (equipCategoryFilter !== '全部' && eq.category !== equipCategoryFilter) return false;
-      if (!q) return true;
-      return (
-        eq.name.toLowerCase().includes(q)
-        || (eq.covenant?.toLowerCase().includes(q) ?? false)
-        || eq.normalDesc.toLowerCase().includes(q)
-      );
-    });
-  }, [catalog.equips, equipCategoryFilter, equipQuery]);
+  const filterEquipsList = useCallback(
+    (category: '全部' | '转职装备' | '核心装备', query: string) => {
+      const q = query.trim().toLowerCase();
+      return catalog.equips.filter(eq => {
+        if (category !== '全部' && eq.category !== category) return false;
+        if (!q) return true;
+        return (
+          eq.name.toLowerCase().includes(q)
+          || (eq.covenant?.toLowerCase().includes(q) ?? false)
+          || eq.normalDesc.toLowerCase().includes(q)
+        );
+      });
+    },
+    [catalog.equips],
+  );
+
+  const filteredEquips = useMemo(
+    () => filterEquipsList(equipCategoryFilter, equipQuery),
+    [equipCategoryFilter, equipQuery, filterEquipsList],
+  );
+
+  const modalFilteredOperators = useMemo(
+    () =>
+      filterCatalogOperators(catalog, {
+        query: modalOpQuery,
+        tier: modalOpTierFilter,
+        coreCovenant: modalOpCoreCov || undefined,
+        subCovenant: modalOpSubCov || undefined,
+      }),
+    [catalog, modalOpQuery, modalOpTierFilter, modalOpCoreCov, modalOpSubCov],
+  );
+
+  const modalFilteredEquips = useMemo(
+    () => filterEquipsList(modalEquipCategory, modalEquipQuery),
+    [filterEquipsList, modalEquipCategory, modalEquipQuery],
+  );
 
   const equipByName = useMemo(
     () => new Map<string, SeasonEquipEntry>(catalog.equips.map(e => [e.name, e])),
@@ -511,24 +688,59 @@ export function LineupWorkshopView({
   );
 
   // Handlers
+  const handleAddOperator = useCallback((opName: string) => {
+    if (!activeStage) return;
+    const resolved = catalog.operatorByName.get(opName);
+    if (!resolved || resolved.retired) return;
+    const probe = addUnitToStage(lineup, activeStage.id, resolved.name, catalog);
+    if (probe.duplicate) {
+      setFlashingOpId(resolved.name);
+      setSelectedUnitOpId(resolved.name);
+      showToast(`该干员已在当前阶段：${resolved.name}`, 'warn');
+      return;
+    }
+    applyEdit(prev => addUnitToStage(prev, activeStage.id, resolved.name, catalog).lineup);
+    setSelectedUnitOpId(resolved.name);
+  }, [activeStage, applyEdit, catalog, lineup, showToast]);
+
+  const handleTogglePrepOperator = useCallback((opName: string) => {
+    const resolved = catalog.operatorByName.get(opName);
+    if (!resolved || resolved.retired) return;
+    const removing = lineup.prepZone.includes(resolved.name);
+    applyEdit(prev => togglePrepZoneUnit(prev, resolved.name, activeStage?.id, catalog));
+    showToast(removing ? `已从整备区移出 ${resolved.name}` : `已将 ${resolved.name} 加入整备区`);
+  }, [activeStage?.id, applyEdit, catalog, lineup.prepZone, showToast]);
+
+  const handleAddOperatorToPrep = useCallback((opName: string) => {
+    const resolved = catalog.operatorByName.get(opName);
+    if (!resolved || resolved.retired) return;
+    if (lineup.prepZone.includes(resolved.name)) {
+      showToast(`${resolved.name} 已在整备区`, 'warn');
+      return;
+    }
+    applyEdit(prev => (
+      prev.prepZone.includes(resolved.name)
+        ? prev
+        : togglePrepZoneUnit(prev, resolved.name, activeStage?.id, catalog)
+    ));
+    showToast(`已将 ${resolved.name} 加入整备区`);
+  }, [activeStage?.id, applyEdit, catalog, lineup.prepZone, showToast]);
+
   const handlePickOperator = useCallback((op: SeasonOperatorEntry) => {
     if (addTarget === 'prep') {
-      const removing = lineup.prepZone.includes(op.name);
-      applyEdit(prev => togglePrepZoneUnit(prev, op.name, activeStage?.id, catalog));
-      showToast(removing ? `已从整备区移出 ${op.name}` : `已将 ${op.name} 加入整备区`);
+      handleTogglePrepOperator(op.name);
       return;
     }
-    if (!activeStage) return;
-    const probe = addUnitToStage(lineup, activeStage.id, op.name, catalog);
-    if (probe.duplicate) {
-      setFlashingOpId(op.name);
-      setSelectedUnitOpId(op.name);
-      showToast(`该干员已在当前阶段：${op.name}`, 'warn');
+    handleAddOperator(op.name);
+  }, [addTarget, handleAddOperator, handleTogglePrepOperator]);
+
+  const handleModalPickOperator = useCallback((op: SeasonOperatorEntry) => {
+    if (modalAddTarget === 'prep') {
+      handleTogglePrepOperator(op.name);
       return;
     }
-    applyEdit(prev => addUnitToStage(prev, activeStage.id, op.name, catalog).lineup);
-    setSelectedUnitOpId(op.name);
-  }, [activeStage, addTarget, applyEdit, catalog, lineup, showToast]);
+    handleAddOperator(op.name);
+  }, [handleAddOperator, handleTogglePrepOperator, modalAddTarget]);
 
   const handleToggleEquip = useCallback((eq: SeasonEquipEntry) => {
     if (!activeStage || !selectedUnit) {
@@ -537,6 +749,39 @@ export function LineupWorkshopView({
     }
     applyEdit(prev => toggleEquipOnUnit(prev, activeStage.id, selectedUnit.opId, eq.name, catalog));
   }, [activeStage, applyEdit, catalog, selectedUnit, showToast]);
+
+  const handleMountEquipOnUnit = useCallback((targetOpId: string, equipName: string) => {
+    if (!activeStage) return;
+    const targetUnit = activeStage.units.find(u => u.opId === targetOpId);
+    if (!targetUnit) return;
+    setSelectedUnitOpId(targetOpId);
+    if (targetUnit.equips.includes(equipName)) {
+      setFlashingOpId(targetOpId);
+      showToast(`${targetOpId} 已挂载 ${equipName}`, 'warn');
+      return;
+    }
+    applyEdit(prev => toggleEquipOnUnit(prev, activeStage.id, targetOpId, equipName, catalog));
+    showToast(`已为 ${targetOpId} 挂载 ${equipName}`);
+  }, [activeStage, applyEdit, catalog, showToast]);
+
+  const openOperatorPicker = useCallback((target: 'stage' | 'prep') => {
+    setModalAddTarget(target);
+    setModalOpTierFilter(undefined);
+    setModalOpCoreCov('');
+    setModalOpSubCov('');
+    setModalOpQuery('');
+    setDialog('operatorPicker');
+  }, []);
+
+  const openEquipPicker = useCallback(() => {
+    if (!activeStage || !selectedUnit) {
+      showToast('请先在上方点击选中一名干员再配装', 'warn');
+      return;
+    }
+    setModalEquipCategory('全部');
+    setModalEquipQuery('');
+    setDialog('equipPicker');
+  }, [activeStage, selectedUnit, showToast]);
 
   const handleToggleAlliance = useCallback((name: string) => {
     if (!activeStage) return;
@@ -1054,7 +1299,31 @@ export function LineupWorkshopView({
         <div className="w-stages-body">
           <div className="w-stages-split">
             {/* Left WYSIWYG Stage Canvas */}
-            <div className="w-canvas">
+            <div
+              className="w-canvas"
+              onDragEnter={e => {
+                if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'operator') return;
+                e.preventDefault();
+                activateDropZone({ kind: 'stageGrid' });
+              }}
+              onDragOver={e => {
+                if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'operator') return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+                activateDropZone({ kind: 'stageGrid' });
+              }}
+              onDragLeave={e => {
+                if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'operator') return;
+                scheduleLeaveDropZone('stageGrid', e);
+              }}
+              onDrop={e => {
+                if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'operator') return;
+                e.preventDefault();
+                const payload = extractWorkshopDragPayload(e.dataTransfer, draggingPayload, catalog);
+                if (payload?.kind === 'operator') handleAddOperator(payload.name);
+                clearDragState();
+              }}
+            >
               <div className={`w-stage-bar${highlightTarget === 'stages' ? ' w-highlight-pulse' : ''}`}>
                 <div className="w-stage-tabs" role="tablist" aria-label="阵容阶段">
                   {lineup.stages.map(s => {
@@ -1108,7 +1377,39 @@ export function LineupWorkshopView({
                 </div>
 
                 {/* Prep Zone Right-aligned Strip */}
-                <div className="w-prep-strip" aria-label="整备区">
+                <div
+                  className={`w-prep-strip${draggingPayload?.kind === 'operator' ? ' is-drop-ready' : ''}${dropZone?.kind === 'prep' ? ' is-drop-active' : ''}`}
+                  aria-label="整备区"
+                  onDragEnter={e => {
+                    if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'operator') return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    activateDropZone({ kind: 'prep' });
+                  }}
+                  onDragOver={e => {
+                    if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'operator') return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'copy';
+                    activateDropZone({ kind: 'prep' });
+                  }}
+                  onDragLeave={e => {
+                    if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'operator') return;
+                    e.stopPropagation();
+                    scheduleLeaveDropZone('prep', e);
+                  }}
+                  onDrop={e => {
+                    if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'operator') return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const payload = extractWorkshopDragPayload(e.dataTransfer, draggingPayload, catalog);
+                    if (payload?.kind === 'operator') handleAddOperatorToPrep(payload.name);
+                    clearDragState();
+                  }}
+                >
+                  {dropZone?.kind === 'prep' && (
+                    <span className="w-drop-overlay is-cyan" aria-hidden="true">松手加入整备区</span>
+                  )}
                   <span className="w-prep-label">整备区 [{lineup.prepZone.length} 席]</span>
                   {lineup.prepZone.length > 0 && (
                     <div className="w-prep-avatars">
@@ -1132,20 +1433,10 @@ export function LineupWorkshopView({
                   <button
                     type="button"
                     className="w-prep-mode-btn"
-                    aria-pressed={addTarget === 'prep'}
-                    onClick={() => {
-                      setAddTarget(prev => {
-                        const next = prev === 'prep' ? 'stage' : 'prep';
-                        if (next === 'prep') {
-                          setDrawerOpen(true);
-                          setDrawerTab('operators');
-                        }
-                        return next;
-                      });
-                    }}
-                    title="开启后点击底部干员库加入整备区，否则加入当前阶段"
+                    onClick={() => openOperatorPicker('prep')}
+                    title="打开干员选择弹窗加入整备区，或直接从底部干员库拖入此区"
                   >
-                    {addTarget === 'prep' ? '✓ 正在加入整备区' : '+ 添加到整备区'}
+                    + 添加到整备区
                   </button>
                 </div>
               </div>
@@ -1266,25 +1557,60 @@ export function LineupWorkshopView({
               </div>
 
               {/* 5-Column Operator Grid */}
-              <div className={`w-unit-grid${highlightTarget === 'units' ? ' w-highlight-pulse' : ''}`}>
+              <div
+                className={`w-unit-grid${highlightTarget === 'units' ? ' w-highlight-pulse' : ''}${draggingPayload?.kind === 'operator' ? ' is-drop-ready' : ''}${dropZone?.kind === 'stageGrid' ? ' is-drop-active' : ''}`}
+              >
+                {dropZone?.kind === 'stageGrid' && (
+                  <span className="w-grid-drop-banner" aria-hidden="true">
+                    松手加入当前阶段 · {activeStage.name}
+                  </span>
+                )}
                 {activeStage.units.map(unit => {
                   const opEntry = catalog.operatorByName.get(unit.opId);
                   const tierRoman = romanTiers[unit.tier - 1] ?? 'I';
                   const isSelected = selectedUnitOpId === unit.opId;
                   const isFlashing = flashingOpId === unit.opId;
+                  const isEquipDropReady = draggingPayload?.kind === 'equip';
+                  const isEquipDropActive = dropZone?.kind === 'unitCard' && dropZone.opId === unit.opId;
                   return (
                     <div
                       key={unit.opId}
                       role="button"
                       tabIndex={0}
                       data-tier={unit.tier}
-                      className={`w-unit-card${unit.isCore ? ' is-core' : ''}${isSelected ? ' is-selected' : ''}${isFlashing ? ' is-flashing' : ''}`}
+                      className={`w-unit-card${unit.isCore ? ' is-core' : ''}${isSelected ? ' is-selected' : ''}${isFlashing ? ' is-flashing' : ''}${isEquipDropReady ? ' is-equip-drop-ready' : ''}${isEquipDropActive ? ' is-equip-drop-active' : ''}`}
                       onClick={() => setSelectedUnitOpId(prev => (prev === unit.opId ? null : unit.opId))}
                       onKeyDown={e => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
                           setSelectedUnitOpId(prev => (prev === unit.opId ? null : unit.opId));
                         }
+                      }}
+                      onDragEnter={e => {
+                        if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'equip') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        activateDropZone({ kind: 'unitCard', opId: unit.opId });
+                      }}
+                      onDragOver={e => {
+                        if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'equip') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.dataTransfer.dropEffect = 'copy';
+                        activateDropZone({ kind: 'unitCard', opId: unit.opId });
+                      }}
+                      onDragLeave={e => {
+                        if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'equip') return;
+                        e.stopPropagation();
+                        scheduleLeaveDropZone('unitCard', e, unit.opId);
+                      }}
+                      onDrop={e => {
+                        if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'equip') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const payload = extractWorkshopDragPayload(e.dataTransfer, draggingPayload, catalog);
+                        if (payload?.kind === 'equip') handleMountEquipOnUnit(unit.opId, payload.name);
+                        clearDragState();
                       }}
                       onContextMenu={e => {
                         e.preventDefault();
@@ -1297,6 +1623,11 @@ export function LineupWorkshopView({
                       }}
                       title="点击选中编辑技能/核心/装备，右键打开快捷菜单"
                     >
+                      {isEquipDropActive && (
+                        <span className="w-drop-overlay is-cyan" aria-hidden="true">
+                          松手挂载至 {unit.opId}
+                        </span>
+                      )}
                       <PlanAPortrait
                         name={unit.opId}
                         wrapperClassName="w-unit-portrait"
@@ -1309,12 +1640,12 @@ export function LineupWorkshopView({
                         <span className="w-tier-tag" data-tier={unit.tier}>{tierRoman}</span>
                         <div className="w-unit-top-right">
                           {unit.isCore && <span className="w-core-badge">核心</span>}
-                          <span
+                          {unit.skill > 0 && <span
                             className="w-skill-pill"
-                            title={opEntry?.skillNames[unit.skill - 1] ?? `${unit.skill}技能`}
+                            title={opEntry?.skillNames?.[unit.skill - 1] ?? `${unit.skill}技能`}
                           >
                             {unit.skill}技能
-                          </span>
+                          </span>}
                           <button
                             type="button"
                             className="w-unit-remove-btn"
@@ -1375,15 +1706,10 @@ export function LineupWorkshopView({
                 <button
                   type="button"
                   className="w-add-unit-card"
-                  onClick={() => {
-                    setDrawerOpen(true);
-                    setDrawerTab('operators');
-                    setAddTarget('stage');
-                    window.setTimeout(() => opSearchInputRef.current?.focus(), 30);
-                  }}
+                  onClick={() => openOperatorPicker('stage')}
                 >
                   <UserPlus size={18} />
-                  <span>+ 添加干员</span>
+                  <span>{dropZone?.kind === 'stageGrid' ? '松手加入当前阶段' : '+ 添加干员'}</span>
                 </button>
               </div>
 
@@ -1395,10 +1721,8 @@ export function LineupWorkshopView({
                   </span>
 
                   <div className="w-seg-group" aria-label="选择技能">
-                    {([1, 2, 3] as const).map(skillIdx => {
-                      const skillTitle =
-                        catalog.operatorByName.get(selectedUnit.opId)?.skillNames[skillIdx - 1]
-                        ?? `${skillIdx}技能`;
+                    {([0, 1, 2, 3] as const).slice(0, 1 + (skillNames.length || 3)).map(skillIdx => {
+                      const skillTitle = skillIdx === 0 ? defaultSkillTitle : skillNames[skillIdx - 1] ?? `${skillIdx}技能`;
                       return (
                         <button
                           key={skillIdx}
@@ -1412,7 +1736,7 @@ export function LineupWorkshopView({
                             )
                           }
                         >
-                          {skillIdx}技能
+                          {skillIdx === 0 ? '默认' : `${skillIdx}技能`}
                         </button>
                       );
                     })}
@@ -1483,7 +1807,40 @@ export function LineupWorkshopView({
                     <span>移出本阶段</span>
                   </button>
 
-                  <div className="w-unit-equip-tags">
+                  <div
+                    className={`w-unit-equip-tags${draggingPayload?.kind === 'equip' ? ' is-equip-drop-ready' : ''}${dropZone?.kind === 'unitEditorEquips' ? ' is-equip-drop-active' : ''}`}
+                    onDragEnter={e => {
+                      if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'equip') return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      activateDropZone({ kind: 'unitEditorEquips' });
+                    }}
+                    onDragOver={e => {
+                      if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'equip') return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = 'copy';
+                      activateDropZone({ kind: 'unitEditorEquips' });
+                    }}
+                    onDragLeave={e => {
+                      if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'equip') return;
+                      e.stopPropagation();
+                      scheduleLeaveDropZone('unitEditorEquips', e);
+                    }}
+                    onDrop={e => {
+                      if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'equip') return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const payload = extractWorkshopDragPayload(e.dataTransfer, draggingPayload, catalog);
+                      if (payload?.kind === 'equip') handleMountEquipOnUnit(selectedUnit.opId, payload.name);
+                      clearDragState();
+                    }}
+                  >
+                    {dropZone?.kind === 'unitEditorEquips' && (
+                      <span className="w-drop-overlay is-cyan" aria-hidden="true">
+                        松手挂载至 {selectedUnit.opId}
+                      </span>
+                    )}
                     <span className="d-muted" style={{ fontSize: 11 }}>已挂装备：</span>
                     {selectedUnit.equips.map(eqName => (
                       <button
@@ -1505,12 +1862,9 @@ export function LineupWorkshopView({
                     <button
                       type="button"
                       className="w-btn w-btn-cyan w-btn-xs"
-                      onClick={() => {
-                        setDrawerOpen(true);
-                        setDrawerTab('equips');
-                      }}
+                      onClick={openEquipPicker}
                     >
-                      点底部装备库配装
+                      + 选择装备
                     </button>
                   </div>
                 </div>
@@ -1778,16 +2132,36 @@ export function LineupWorkshopView({
 
               <div className="w-drawer-head-right">
                 {drawerTab === 'operators' ? (
-                  <span className="w-drawer-hint">
-                    {addTarget === 'prep'
-                      ? '点击干员将加入：整备区'
-                      : `点击干员将加入：${activeStage.name}`}
-                  </span>
+                  <>
+                    <div className="w-seg-group" aria-label="底部选卡点击投放目标">
+                      <button
+                        type="button"
+                        className="w-seg-btn"
+                        aria-pressed={addTarget === 'stage'}
+                        onClick={() => setAddTarget('stage')}
+                      >
+                        加入阶段
+                      </button>
+                      <button
+                        type="button"
+                        className="w-seg-btn"
+                        aria-pressed={addTarget === 'prep'}
+                        onClick={() => setAddTarget('prep')}
+                      >
+                        加入整备区
+                      </button>
+                    </div>
+                    <span className="w-drawer-hint">
+                      {addTarget === 'prep'
+                        ? '点击加入整备区，或直接拖入上方舞台 / 整备区'
+                        : `点击加入「${activeStage.name}」，或拖入舞台 / 整备区`}
+                    </span>
+                  </>
                 ) : (
                   <span className="w-drawer-hint">
                     {selectedUnit
-                      ? `点击装备直接挂载至：${selectedUnit.opId}`
-                      : '先在上方点击选中一名干员即可一键配装'}
+                      ? `点击挂载至 ${selectedUnit.opId}，或拖拽至上方任意干员卡`
+                      : '拖拽装备至上方任意干员卡，或先点选干员再点击配装'}
                   </span>
                 )}
                 <button
@@ -1891,15 +2265,24 @@ export function LineupWorkshopView({
                   {filteredOperators.map(op => {
                     const inStage = activeStage.units.some(u => u.opId === op.name);
                     const inPrep = lineup.prepZone.includes(op.name);
+                    const isDragging = draggingPayload?.kind === 'operator' && draggingPayload.name === op.name;
                     return (
                       <button
                         key={op.name}
                         type="button"
                         role="listitem"
                         data-tier={op.tier}
-                        className={`w-pool-card is-operator${(addTarget === 'prep' ? inPrep : inStage) ? ' is-in-stage' : ''}`}
+                        draggable={true}
+                        className={`w-pool-card is-operator${(addTarget === 'prep' ? inPrep : inStage) ? ' is-in-stage' : ''}${isDragging ? ' is-dragging' : ''}`}
+                        onDragStart={e => {
+                          e.dataTransfer.effectAllowed = 'copy';
+                          e.dataTransfer.setData(WORKSHOP_OP_MIME, op.name);
+                          e.dataTransfer.setData('text/plain', op.name);
+                          setDraggingPayload({ kind: 'operator', name: op.name });
+                        }}
+                        onDragEnd={clearDragState}
                         onClick={() => handlePickOperator(op)}
-                        title={`${op.name}（${op.tierRoman} · ${op.covenants.join('/')}）`}
+                        title={`${op.name}（${op.tierRoman} · ${op.covenants.join('/')}）· 点击加入，或拖拽至上方舞台 / 整备区`}
                       >
                         <PlanAPortrait
                           name={op.name}
@@ -1956,6 +2339,13 @@ export function LineupWorkshopView({
                       className="w-input"
                       value={equipQuery}
                       onChange={e => setEquipQuery(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && filteredEquips[0]) {
+                          e.preventDefault();
+                          handleToggleEquip(filteredEquips[0]);
+                          setEquipQuery('');
+                        }
+                      }}
                       placeholder="搜装备名称 / 转职盟约 / 效果…"
                       aria-label="搜索装备"
                     />
@@ -1965,14 +2355,23 @@ export function LineupWorkshopView({
                 <div className="w-drawer-grid is-equips" role="list" aria-label="可选装备列表">
                   {filteredEquips.map(eq => {
                     const equipped = selectedUnit?.equips.includes(eq.name) ?? false;
+                    const isDragging = draggingPayload?.kind === 'equip' && draggingPayload.name === eq.name;
                     return (
                       <button
                         key={eq.id}
                         type="button"
                         role="listitem"
-                        className={`w-pool-card${equipped ? ' is-equipped' : ''}`}
+                        draggable={true}
+                        className={`w-pool-card${equipped ? ' is-equipped' : ''}${isDragging ? ' is-dragging' : ''}`}
+                        onDragStart={e => {
+                          e.dataTransfer.effectAllowed = 'copy';
+                          e.dataTransfer.setData(WORKSHOP_EQUIP_MIME, eq.name);
+                          e.dataTransfer.setData('text/plain', eq.name);
+                          setDraggingPayload({ kind: 'equip', name: eq.name });
+                        }}
+                        onDragEnd={clearDragState}
                         onClick={() => handleToggleEquip(eq)}
-                        title={`${eq.name}（${eq.tier}阶 · ${eq.price}费）\n普通：${eq.normalDesc}\n精锐：${eq.eliteDesc}${eq.recipeText ? `\n${eq.recipeText}` : ''}`}
+                        title={`${eq.name}（${eq.tier}阶 · ${eq.price}费）· 可直接拖拽至上方任意干员卡\n普通：${eq.normalDesc}\n精锐：${eq.eliteDesc}${eq.recipeText ? `\n${eq.recipeText}` : ''}`}
                       >
                         <EquipIcon trapId={eq.trapId} name={eq.name} size={26} />
                         <div className="w-pool-card-meta">
@@ -2835,6 +3234,393 @@ export function LineupWorkshopView({
               <button type="button" className="w-btn" onClick={() => void handleCopyShareJson()}>
                 <Copy size={13} />
                 <span>{copiedShare ? '已复制分享 JSON ✓' : '复制社区分享 JSON'}</span>
+              </button>
+            </div>
+          </div>
+        </DesktopDialog>
+      )}
+
+      {dialog === 'operatorPicker' && activeStage && (
+        <DesktopDialog
+          title={modalAddTarget === 'prep' ? '添加干员 · 整备区' : `添加干员 · ${activeStage.name}`}
+          onClose={() => setDialog(null)}
+        >
+          <div className="w-picker-modal">
+            <div className="w-picker-top">
+              <div className="w-picker-status-bar">
+                <div className="w-seg-group" aria-label="干员添加目标">
+                  <button
+                    type="button"
+                    className="w-seg-btn"
+                    aria-pressed={modalAddTarget === 'stage'}
+                    onClick={() => setModalAddTarget('stage')}
+                  >
+                    当前阶段 ({activeStage.name})
+                  </button>
+                  <button
+                    type="button"
+                    className="w-seg-btn"
+                    aria-pressed={modalAddTarget === 'prep'}
+                    onClick={() => setModalAddTarget('prep')}
+                  >
+                    整备区 ({lineup.prepZone.length} 席)
+                  </button>
+                </div>
+
+                <div className="w-picker-selected-chips">
+                  {modalAddTarget === 'stage' ? (
+                    <>
+                      <span className="w-picker-count">当前已选 {activeStage.units.length} 人：</span>
+                      {activeStage.units.map(u => (
+                        <button
+                          key={u.opId}
+                          type="button"
+                          className="w-prep-chip"
+                          onClick={() => {
+                            applyEdit(prev => removeStageUnit(prev, activeStage.id, u.opId, catalog));
+                            if (selectedUnitOpId === u.opId) setSelectedUnitOpId(null);
+                          }}
+                          title={`点击从「${activeStage.name}」移出 ${u.opId}`}
+                        >
+                          <span className="w-avatar-xs">
+                            <OperatorAvatar name={u.opId} size="sm" showName={false} showTier={false} />
+                          </span>
+                          <span>{u.opId}</span>
+                          <X size={10} />
+                        </button>
+                      ))}
+                      {activeStage.units.length === 0 && (
+                        <span className="d-muted">暂未上阵干员</span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span className="w-picker-count">整备区已选 {lineup.prepZone.length} 席：</span>
+                      {lineup.prepZone.map(name => (
+                        <button
+                          key={name}
+                          type="button"
+                          className="w-prep-chip"
+                          onClick={() => applyEdit(prev => togglePrepZoneUnit(prev, name, activeStage.id, catalog))}
+                          title={`点击从整备区移出 ${name}`}
+                        >
+                          <span className="w-avatar-xs">
+                            <OperatorAvatar name={name} size="sm" showName={false} showTier={false} />
+                          </span>
+                          <span>{name}</span>
+                          <X size={10} />
+                        </button>
+                      ))}
+                      {lineup.prepZone.length === 0 && (
+                        <span className="d-muted">整备区暂无干员</span>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="w-picker-filters">
+                <div className="w-seg-group" aria-label="弹窗干员等阶筛选">
+                  <button
+                    type="button"
+                    className="w-seg-btn"
+                    aria-pressed={modalOpTierFilter === undefined}
+                    onClick={() => setModalOpTierFilter(undefined)}
+                  >
+                    全部
+                  </button>
+                  {romanTiers.map((roman, idx) => (
+                    <button
+                      key={roman}
+                      type="button"
+                      className="w-seg-btn"
+                      aria-pressed={modalOpTierFilter === idx + 1}
+                      onClick={() => setModalOpTierFilter(prev => (prev === idx + 1 ? undefined : idx + 1))}
+                    >
+                      {roman}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  className="w-select"
+                  aria-label="弹窗核心盟约筛选"
+                  value={modalOpCoreCov}
+                  onChange={e => setModalOpCoreCov(e.target.value)}
+                >
+                  <option value="">核心盟约：全部</option>
+                  {catalog.coreCovenants.map(cov => (
+                    <option key={cov} value={cov}>{cov}</option>
+                  ))}
+                </select>
+
+                <select
+                  className="w-select"
+                  aria-label="弹窗附加盟约筛选"
+                  value={modalOpSubCov}
+                  onChange={e => setModalOpSubCov(e.target.value)}
+                >
+                  <option value="">附加盟约：全部</option>
+                  {catalog.subCovenants.map(cov => (
+                    <option key={cov} value={cov}>{cov}</option>
+                  ))}
+                </select>
+
+                <div className="w-drawer-search">
+                  <Search size={13} />
+                  <input
+                    ref={modalOpSearchRef}
+                    type="text"
+                    className="w-input"
+                    autoFocus
+                    value={modalOpQuery}
+                    onChange={e => setModalOpQuery(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && modalFilteredOperators[0]) {
+                        e.preventDefault();
+                        handleModalPickOperator(modalFilteredOperators[0]);
+                        setModalOpQuery('');
+                      }
+                    }}
+                    placeholder="搜干员（中文/拼音/首字母/简称），按 Enter 直接加入"
+                    aria-label="弹窗搜索干员"
+                  />
+                </div>
+
+                {(modalOpTierFilter !== undefined || modalOpCoreCov || modalOpSubCov || modalOpQuery) && (
+                  <button
+                    type="button"
+                    className="w-btn w-btn-ghost w-btn-xs"
+                    onClick={() => {
+                      setModalOpTierFilter(undefined);
+                      setModalOpCoreCov('');
+                      setModalOpSubCov('');
+                      setModalOpQuery('');
+                    }}
+                  >
+                    重置
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="w-picker-grid is-operators" role="list" aria-label="弹窗可选干员网格">
+              {modalFilteredOperators.map(op => {
+                const inStage = activeStage.units.some(u => u.opId === op.name);
+                const inPrep = lineup.prepZone.includes(op.name);
+                const isActive = modalAddTarget === 'prep' ? inPrep : inStage;
+                return (
+                  <button
+                    key={op.name}
+                    type="button"
+                    role="listitem"
+                    data-tier={op.tier}
+                    className={`w-pool-card is-operator is-modal-card${isActive ? ' is-in-stage' : ''}`}
+                    onClick={() => handleModalPickOperator(op)}
+                    title={`${op.name}（${op.tierRoman} · ${op.covenants.join('/')}）`}
+                  >
+                    <PlanAPortrait
+                      name={op.name}
+                      wrapperClassName="w-pool-portrait"
+                      imgClassName="w-pool-portrait-img"
+                      fallbackClassName="w-pool-portrait-fallback"
+                    />
+                    <span className="w-pool-scrim" aria-hidden="true" />
+                    {isActive && (
+                      <span className="w-picker-card-badge is-active">
+                        {modalAddTarget === 'prep' ? '在整备' : '已在阵'}
+                      </span>
+                    )}
+                    {!isActive && modalAddTarget === 'stage' && inPrep && (
+                      <span className="w-picker-card-badge is-subtle">整备中</span>
+                    )}
+                    <div className="w-pool-card-meta">
+                      <div className="w-pool-card-name">
+                        <span className="w-tier-tag" data-tier={op.tier}>{op.tierRoman}</span>
+                        <span className="w-pool-op-name">{op.name}</span>
+                      </div>
+                      <PlanACovenantPills
+                        covenants={op.covenants}
+                        coreCovenants={catalog.coreCovenants}
+                        containerClassName="w-cov-pills"
+                        pillClassName="w-cov-pill"
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+              {modalFilteredOperators.length === 0 && (
+                <div className="d-muted" style={{ gridColumn: '1 / -1', padding: 18, textAlign: 'center' }}>
+                  没有匹配的干员，试试清空筛选条件
+                </div>
+              )}
+            </div>
+
+            <div className="w-picker-footer">
+              <div className="w-picker-footer-info">
+                {toast ? (
+                  <span className={`w-picker-toast is-${toast.tone}`} role="status">
+                    {toast.tone === 'warn' || toast.tone === 'error' ? <AlertTriangle size={13} /> : <Check size={13} />}
+                    <span>{toast.message}</span>
+                  </span>
+                ) : (
+                  <span className="d-muted">
+                    {modalAddTarget === 'prep'
+                      ? `整备区已选 ${lineup.prepZone.length} 名 · 共 ${modalFilteredOperators.length} 名可选 · 支持连续点选`
+                      : `「${activeStage.name}」已选 ${activeStage.units.length} 名 · 共 ${modalFilteredOperators.length} 名可选 · 支持连续点选`}
+                  </span>
+                )}
+              </div>
+              <button type="button" className="w-btn w-btn-primary" onClick={() => setDialog(null)}>
+                完成
+              </button>
+            </div>
+          </div>
+        </DesktopDialog>
+      )}
+
+      {dialog === 'equipPicker' && selectedUnit && activeStage && (
+        <DesktopDialog title={`为 ${selectedUnit.opId} 配置装备`} onClose={() => setDialog(null)}>
+          <div className="w-picker-modal">
+            <div className="w-picker-top">
+              <div className="w-picker-status-bar">
+                <span className="w-picker-count">已挂装备 ({selectedUnit.equips.length})：</span>
+                <div className="w-picker-selected-chips">
+                  {selectedUnit.equips.map(eqName => (
+                    <button
+                      key={eqName}
+                      type="button"
+                      className="w-equip-chip"
+                      onClick={() =>
+                        applyEdit(prev =>
+                          toggleEquipOnUnit(prev, activeStage.id, selectedUnit.opId, eqName, catalog),
+                        )
+                      }
+                      title={`点击卸下 ${eqName}`}
+                    >
+                      <EquipIcon trapId={equipByName.get(eqName)?.trapId} name={eqName} size={16} />
+                      <span>{eqName}</span>
+                      <X size={10} />
+                    </button>
+                  ))}
+                  {selectedUnit.equips.length === 0 && (
+                    <span className="d-muted">暂未挂载装备，点击下方卡片或按 Enter 快速挂载</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="w-picker-filters">
+                <div className="w-seg-group" aria-label="弹窗装备分类筛选">
+                  {(['全部', '转职装备', '核心装备'] as const).map(cat => (
+                    <button
+                      key={cat}
+                      type="button"
+                      className="w-seg-btn"
+                      aria-pressed={modalEquipCategory === cat}
+                      onClick={() => setModalEquipCategory(cat)}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="w-drawer-search">
+                  <Search size={13} />
+                  <input
+                    ref={modalEquipSearchRef}
+                    type="text"
+                    className="w-input"
+                    autoFocus
+                    value={modalEquipQuery}
+                    onChange={e => setModalEquipQuery(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && modalFilteredEquips[0]) {
+                        e.preventDefault();
+                        handleToggleEquip(modalFilteredEquips[0]);
+                        setModalEquipQuery('');
+                      }
+                    }}
+                    placeholder="搜装备名 / 转职盟约 / 效果关键词，按 Enter 挂载/切换首位"
+                    aria-label="弹窗搜索装备"
+                  />
+                </div>
+
+                {(modalEquipCategory !== '全部' || modalEquipQuery) && (
+                  <button
+                    type="button"
+                    className="w-btn w-btn-ghost w-btn-xs"
+                    onClick={() => {
+                      setModalEquipCategory('全部');
+                      setModalEquipQuery('');
+                    }}
+                  >
+                    重置
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="w-picker-grid is-equips" role="list" aria-label="弹窗可选装备网格">
+              {modalFilteredEquips.map(eq => {
+                const equipped = selectedUnit.equips.includes(eq.name);
+                return (
+                  <button
+                    key={eq.id}
+                    type="button"
+                    role="listitem"
+                    className={`w-modal-equip-card${equipped ? ' is-equipped' : ''}`}
+                    onClick={() => handleToggleEquip(eq)}
+                    title={`${eq.name}（${eq.tier}阶 · ${eq.price}费）\n普通：${eq.normalDesc}\n精锐：${eq.eliteDesc}${eq.recipeText ? `\n${eq.recipeText}` : ''}`}
+                  >
+                    <div className="w-modal-equip-head">
+                      <EquipIcon trapId={eq.trapId} name={eq.name} size={32} />
+                      <div className="w-modal-equip-title">
+                        <div className="w-modal-equip-name-row">
+                          <strong>{eq.name}</strong>
+                          {eq.covenant && (
+                            <span className="w-equip-transfer-tag">{eq.covenant}转</span>
+                          )}
+                          {equipped && (
+                            <span className="w-picker-card-badge is-equipped">已挂载</span>
+                          )}
+                        </div>
+                        <span className="w-modal-equip-meta">
+                          {eq.category} · {eq.tier}阶 · {eq.price}费
+                        </span>
+                      </div>
+                    </div>
+                    <p className="w-modal-equip-desc">{eq.normalDesc}</p>
+                    {eq.eliteDesc && eq.eliteDesc !== eq.normalDesc && (
+                      <p className="w-modal-equip-elite">精锐：{eq.eliteDesc}</p>
+                    )}
+                    {eq.recipeText && (
+                      <p className="w-modal-equip-recipe">{eq.recipeText}</p>
+                    )}
+                  </button>
+                );
+              })}
+              {modalFilteredEquips.length === 0 && (
+                <div className="d-muted" style={{ gridColumn: '1 / -1', padding: 18, textAlign: 'center' }}>
+                  没有匹配的装备，试试清空筛选条件
+                </div>
+              )}
+            </div>
+
+            <div className="w-picker-footer">
+              <div className="w-picker-footer-info">
+                {toast ? (
+                  <span className={`w-picker-toast is-${toast.tone}`} role="status">
+                    {toast.tone === 'warn' || toast.tone === 'error' ? <AlertTriangle size={13} /> : <Check size={13} />}
+                    <span>{toast.message}</span>
+                  </span>
+                ) : (
+                  <span className="d-muted">
+                    已为 {selectedUnit.opId} 挂载 {selectedUnit.equips.length} 件装备 · 共 {modalFilteredEquips.length} 件可选 · 单击即可挂载/卸下
+                  </span>
+                )}
+              </div>
+              <button type="button" className="w-btn w-btn-primary" onClick={() => setDialog(null)}>
+                完成
               </button>
             </div>
           </div>

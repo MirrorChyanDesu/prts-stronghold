@@ -8,7 +8,12 @@ import { computeSeatCovenants, covenantThreshold, mapBondIdToCovenant } from './
 import { evaluateCompUnderBans, getRecommendedPaceForRound } from '../utils/tacticalLogic';
 import * as w from './lineupWorkshopModel';
 import * as storage from './lineupWorkshopStorage';
-import { LineupWorkshopView } from './LineupWorkshopView';
+import {
+  extractWorkshopDragPayload,
+  LineupWorkshopView,
+  WORKSHOP_EQUIP_MIME,
+  WORKSHOP_OP_MIME,
+} from './LineupWorkshopView';
 import { WorkshopMapPreview } from './WorkshopMapPreview';
 
 const catalog = buildSeasonCatalog();
@@ -138,7 +143,7 @@ test('units, prep-only covenants, transfer gear and explicit requirements surviv
   const id = l.stages[0].id;
   for (const op of ['甲','乙','丙']) l=w.addUnitToStage(l,id,op,c).lineup;
   assert.ok(w.addUnitToStage(l,id,'甲',c).duplicate);
-  assert.equal(l.stages[0].units[0].skill,3);
+  assert.equal(l.stages[0].units[0].skill,0);
   l = w.toggleAllianceRequired(l,'炎');
   l = w.toggleEquipOnUnit(l,id,'甲','炎国短刀',c);
   l = w.toggleEquipOnUnit(l,id,'乙','精准狙击镜',c);
@@ -222,9 +227,14 @@ test('guide projection drives real ban scoring and round tracker; validation anc
   for(const op of ['折桠','砾','灰喉']) l=w.addUnitToStage(l,id,op).lineup;
   l=w.updateStageMeta(l,id,{stageNote:'拿对子\n留钱',gearNote:'有锤先拿'});
   l=w.updateStageUnit(l,id,'砾',{isCore:true,skill:2,note:'关键',equips:['维式重锤']});
+  l=w.updateStageUnit(l,id,'折桠',{equips:['精准狙击镜','炎国短刀'],note:'留在场上'});
+  l=w.updateStageUnit(l,id,'灰喉',{note:'优先升精锐'});
   l={...l,alliances:[{name:'炎',count:3,required:true},{name:'远见',count:2,required:false}]};
   assert.equal(w.validateWorkshopLineup(l).valid,true);
   const comp=w.workshopLineupToMetaCompGuide(l);
+  assert.deepEqual(comp.phases[0].fieldOperators.map(f=>f.note),[
+    '精准狙击镜、炎国短刀\n留在场上','2技能 · 维式重锤\n关键','优先升精锐',
+  ]);
   const score=(bannedCovenants:string[],bannedOperators:string[]=[])=>evaluateCompUnderBans(comp,{bannedCovenants,bannedOperators}).score;
   assert.equal(score(['炎']),45); assert.equal(score(['远见']),90); assert.equal(score([],['砾']),45);
   assert.ok(comp.equipmentTips.some(s=>s.includes('维式重锤')));
@@ -232,12 +242,20 @@ test('guide projection drives real ban scoring and round tracker; validation anc
   assert.deepEqual(replica.alliances,l.alliances);
   assert.deepEqual(replica.stages[0].units,l.stages[0].units);
   assert.equal(replica.stages[0].gearNote,l.stages[0].gearNote);
+  comp.phases[0].fieldOperators[0].note='后期切3技能';
+  assert.equal(w.metaCompGuideToWorkshopLineup(comp).stages[0].units[0].skill,3);
   assert.equal(getRecommendedPaceForRound(comp,2).currentAction,'拿对子');
 });
 test('draft and saved library handle round trips, duplicate ids, corruption and unavailable storage', () => {
   const memory = new Map<string,string>();
   const store={getItem:(k:string)=>memory.get(k)??null,setItem:(k:string,v:string)=>{memory.set(k,v);},removeItem:(k:string)=>{memory.delete(k);}};
-  const l=w.createDefaultWorkshopLineup();
+  let l=w.createDefaultWorkshopLineup();
+  const stageId=l.stages[0].id;
+  for (const [op, skill] of [['折桠',0],['砾',1],['灰喉',2],['逻各斯',3]] as const) {
+    l=w.addUnitToStage(l,stageId,op).lineup;
+    l=w.updateStageUnit(l,stageId,op,{skill});
+  }
+  assert.deepEqual(l.stages[0].units.map(u=>u.skill),[0,1,2,3]);
   assert.equal(storage.saveWorkshopDraft(l,store),true);
   const draft=storage.loadWorkshopDraft(store)!;
   assert.deepEqual(draft.lineup,l);
@@ -337,4 +355,104 @@ test('LineupWorkshopView stage meta editor renders all 1本–6本 buttons, roun
   assert.match(html, /class="w-cov-pill is-core">莱塔尼亚<\/span>/);
   assert.match(html, /class="w-cov-pill is-sub">聚合<\/span>/);
   assert.match(html, /class="w-cov-pill is-sub">远见<\/span>/);
+
+  // 4. + 添加干员 虚线卡与底部干员卡 draggable 属性
+  assert.match(html, /class="w-add-unit-card"[\s\S]*?\+ 添加干员/);
+  assert.match(html, /draggable="true"[^>]*class="w-pool-card is-operator/);
+});
+
+test('workshop skill selector highlights the official default and lists only available skills', () => {
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  const stageId = lineup.stages[2].id;
+  lineup = w.addUnitToStage(lineup, stageId, '折桠', catalog).lineup;
+  const html = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true, defaultLineup: lineup, defaultSelectedUnitOpId: '折桠',
+  }));
+  const group = html.match(/aria-label="选择技能">([\s\S]*?)<\/div>/)?.[1];
+  assert.ok(group);
+  const op = catalog.operatorByName.get('折桠')!;
+  assert.ok(group.includes(`aria-pressed="true" title="默认技能（官方默认：${op.defaultSkill}技能 · ${op.skillNames[op.defaultSkill - 1]}）">默认</button>`));
+  assert.match(group, /title="绝境抵抗">1技能<\/button>/);
+  assert.match(group, /title="生存决心">2技能<\/button>/);
+  assert.doesNotMatch(group, /3技能<\/button>/);
+  assert.doesNotMatch(html, /class="w-skill-pill"/);
+});
+
+test('LineupWorkshopView draggable equip pool, drag payload parser, and operator/equip picker modals render cleanly', () => {
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  const finalStageId = lineup.stages[2].id;
+  lineup = w.addUnitToStage(lineup, finalStageId, '纯烬艾雅法拉', catalog).lineup;
+  lineup = w.updateStageUnit(lineup, finalStageId, '纯烬艾雅法拉', {
+    equips: ['精准狙击镜'],
+  }, catalog);
+
+  // 1. 底部装备库 draggable + 选中干员编辑条「+ 选择装备」按钮
+  const equipDrawerHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true,
+    defaultLineup: lineup,
+    defaultDrawerTab: 'equips',
+    defaultSelectedUnitOpId: '纯烬艾雅法拉',
+  }));
+  assert.match(equipDrawerHtml, /draggable="true"[^>]*class="w-pool-card/);
+  assert.match(equipDrawerHtml, /class="w-unit-equip-tags"[\s\S]*?\+ 选择装备/);
+  assert.doesNotMatch(equipDrawerHtml, /点底部装备库配装/);
+
+  // 2. 选择干员居中弹窗（4列方案 A 网格 + 已在阵徽章 + 筛选与搜索 + 完成按钮）
+  const opPickerHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true,
+    defaultLineup: lineup,
+    defaultDialog: 'operatorPicker',
+  }));
+  assert.match(opPickerHtml, /添加干员 · 3·9-15回合/);
+  assert.match(opPickerHtml, /class="w-picker-modal"/);
+  assert.match(opPickerHtml, /aria-label="弹窗干员等阶筛选"/);
+  assert.match(opPickerHtml, /aria-label="弹窗搜索干员"/);
+  assert.match(opPickerHtml, /class="w-picker-grid is-operators"/);
+  assert.match(opPickerHtml, /class="w-pool-card is-operator is-modal-card is-in-stage"[\s\S]*?class="w-picker-card-badge is-active">已在阵<\/span>/);
+  assert.match(opPickerHtml, />完成<\/button>/);
+
+  // 3. 配置装备居中弹窗（顶部已挂装备胶囊 + 分类筛选 + 搜索 + 已挂载标记）
+  const equipPickerHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true,
+    defaultLineup: lineup,
+    defaultSelectedUnitOpId: '纯烬艾雅法拉',
+    defaultDialog: 'equipPicker',
+  }));
+  assert.match(equipPickerHtml, /为 纯烬艾雅法拉 配置装备/);
+  assert.match(equipPickerHtml, /已挂装备 \(1\)：/);
+  assert.match(equipPickerHtml, /aria-label="弹窗装备分类筛选"/);
+  assert.match(equipPickerHtml, /aria-label="弹窗搜索装备"/);
+  assert.match(equipPickerHtml, /class="w-picker-grid is-equips"/);
+  assert.match(equipPickerHtml, /class="w-modal-equip-card is-equipped"[\s\S]*?已挂载/);
+  assert.match(equipPickerHtml, />完成<\/button>/);
+
+  // 4. 拖拽载荷解析（自定义 MIME / React state 回退 / text/plain 目录回退）
+  const mockTransfer = (entries: Record<string, string>) => ({
+    types: Object.keys(entries),
+    getData: (mime: string) => entries[mime] ?? '',
+  });
+  assert.deepEqual(
+    extractWorkshopDragPayload(mockTransfer({ [WORKSHOP_OP_MIME]: '折桠', 'text/plain': '折桠' }), null, catalog),
+    { kind: 'operator', name: '折桠' },
+  );
+  assert.deepEqual(
+    extractWorkshopDragPayload(mockTransfer({ [WORKSHOP_EQUIP_MIME]: '精准狙击镜', 'text/plain': '精准狙击镜' }), null, catalog),
+    { kind: 'equip', name: '精准狙击镜' },
+  );
+  assert.deepEqual(
+    extractWorkshopDragPayload(mockTransfer({}), { kind: 'equip', name: '维式重锤' }, catalog),
+    { kind: 'equip', name: '维式重锤' },
+  );
+  assert.deepEqual(
+    extractWorkshopDragPayload(mockTransfer({ 'text/plain': '折桠' }), null, catalog),
+    { kind: 'operator', name: '折桠' },
+  );
+  assert.deepEqual(
+    extractWorkshopDragPayload(mockTransfer({ 'text/plain': '精准狙击镜' }), null, catalog),
+    { kind: 'equip', name: '精准狙击镜' },
+  );
+  assert.equal(
+    extractWorkshopDragPayload(mockTransfer({ 'text/plain': '无关文本' }), null, catalog),
+    null,
+  );
 });
