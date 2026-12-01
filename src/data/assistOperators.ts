@@ -59,7 +59,6 @@ export const ASSIST_OPERATORS: readonly AssistOperator[] = [
   ['麦哲伦', 'char_248_mgllan', 5, '协防干员', 'high'],
   ['多萝西', 'char_4048_doroth', 5, '协防干员', 'high'],
   ['娜斯提', 'char_4212_nasti', 5, '协防干员', 'ground'],
-  ['响石', 'char_4214_cairn', 5, '协防干员', 'ground'],
   ['黑', 'char_340_shwaz', 5, '协防干员', 'high'],
   ['刻俄柏', 'char_2013_cerber', 5, '协防干员', 'high'],
   ['谬因', 'char_4229_aphris', 5, '协防干员', 'high'],

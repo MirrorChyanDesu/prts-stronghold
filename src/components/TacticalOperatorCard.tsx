@@ -32,6 +32,7 @@ export function TacticalOperatorCard({ operator, compId, className = '', onClick
     data-tier={tier}
     data-long-name={name.length >= 5 || undefined}
     data-has-portrait={portrait.isSingle ? 'true' : undefined}
+    data-assist={catalogEntry?.isAssist ? 'true' : undefined}
     aria-label={`查看${name}详情`}
     onClick={onClick}
   >
@@ -51,6 +52,7 @@ export function TacticalOperatorCard({ operator, compId, className = '', onClick
       <span className="ak-operator-heading">
         {tier && <span className="ak-operator-tier-inline">{tier}</span>}
         <strong>{name}</strong>
+        {catalogEntry?.isAssist === true && <span className="ak-assist-badge">外援</span>}
       </span>
       <PlanACovenantPills
         covenants={covenants}

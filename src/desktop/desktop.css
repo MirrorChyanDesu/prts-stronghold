@@ -555,6 +555,13 @@
 .d-field-ops .ak-operator-card[data-long-name] .ak-operator-caption strong {
   font-size:var(--operator-long-name-size, 12px);
 }
+.d-field-ops .ak-operator-card .ak-assist-badge {
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+  padding:0 4px; border:1px solid #afa6e2; border-radius:2px;
+  background:#242338; box-shadow:0 0 4px #ac9deb50;
+  color:#dcdeff; font-size:9.5px; font-weight:700; line-height:14px;
+  white-space:nowrap;
+}
 .d-field-ops .ak-operator-covenants {
   display:flex; flex-wrap:wrap; justify-content:flex-end; gap:3px; max-width:100%;
 }
@@ -616,6 +623,8 @@
 @media (max-width:1160px) {
   .d-field-ops .ak-operator-card { --operator-name-size:12px; --operator-long-name-size:11.5px; }
   .d-field-ops .ak-operator-caption { padding:6px 7px 6px 22%; gap:2px; }
+  .d-field-ops .ak-operator-heading { gap:4px; }
+  .d-field-ops .ak-operator-card .ak-assist-badge { padding:0 3px; font-size:9px; line-height:13px; }
 }
 
 /* 热更新微胶囊与版本详情弹窗 */

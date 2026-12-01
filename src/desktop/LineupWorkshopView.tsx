@@ -381,8 +381,8 @@ export function LineupWorkshopView({
   const stratListDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
   const canvasDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
   const sideScrollDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
-  const opDrawerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
-  const equipDrawerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const opDrawerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical', allowSecondaryButtons: true });
+  const equipDrawerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical', allowSecondaryButtons: true });
   const mapsSidebarDragRef = useDragScroll<HTMLElement>({ direction: 'vertical' });
   const mapBoardDragRef = useDragScroll<HTMLDivElement>({ direction: 'both' });
   const mapTrayDragRef = useDragScroll<HTMLDivElement>({ direction: 'horizontal', wheelHorizontal: true });
@@ -740,18 +740,18 @@ export function LineupWorkshopView({
   );
 
   // Handlers
-  const handleAddOperator = useCallback((opName: string) => {
+  const handleAddOperator = useCallback((opName: string, preferredTier?: 5 | 6) => {
     if (!activeStage) return;
     const resolved = catalog.operatorByName.get(opName);
     if (!resolved || resolved.retired) return;
-    const probe = addUnitToStage(lineup, activeStage.id, resolved.name, catalog);
+    const probe = addUnitToStage(lineup, activeStage.id, resolved.name, catalog, preferredTier);
     if (probe.duplicate) {
       setFlashingOpId(resolved.name);
       setSelectedUnitOpId(resolved.name);
       showToast(`该干员已在当前阶段：${resolved.name}`, 'warn');
       return;
     }
-    applyEdit(prev => addUnitToStage(prev, activeStage.id, resolved.name, catalog).lineup);
+    applyEdit(prev => addUnitToStage(prev, activeStage.id, resolved.name, catalog, preferredTier).lineup);
     setSelectedUnitOpId(resolved.name);
   }, [activeStage, applyEdit, catalog, lineup, showToast]);
 
@@ -783,16 +783,16 @@ export function LineupWorkshopView({
       handleTogglePrepOperator(op.name);
       return;
     }
-    handleAddOperator(op.name);
-  }, [addTarget, handleAddOperator, handleTogglePrepOperator]);
+    handleAddOperator(op.name, opTierFilter === 5 || opTierFilter === 6 ? opTierFilter : undefined);
+  }, [addTarget, handleAddOperator, handleTogglePrepOperator, opTierFilter]);
 
   const handleModalPickOperator = useCallback((op: SeasonOperatorEntry) => {
     if (modalAddTarget === 'prep') {
       handleTogglePrepOperator(op.name);
       return;
     }
-    handleAddOperator(op.name);
-  }, [handleAddOperator, handleTogglePrepOperator, modalAddTarget]);
+    handleAddOperator(op.name, modalOpTierFilter === 5 || modalOpTierFilter === 6 ? modalOpTierFilter : undefined);
+  }, [handleAddOperator, handleTogglePrepOperator, modalAddTarget, modalOpTierFilter]);
 
   const handleToggleEquip = useCallback((eq: SeasonEquipEntry) => {
     if (!activeStage || !selectedUnit) {
@@ -1373,7 +1373,9 @@ export function LineupWorkshopView({
                 if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'operator') return;
                 e.preventDefault();
                 const payload = extractWorkshopDragPayload(e.dataTransfer, draggingPayload, catalog);
-                if (payload?.kind === 'operator') handleAddOperator(payload.name);
+                if (payload?.kind === 'operator') {
+                  handleAddOperator(payload.name, opTierFilter === 5 || opTierFilter === 6 ? opTierFilter : undefined);
+                }
                 clearDragState();
               }}
             >
@@ -1796,6 +1798,32 @@ export function LineupWorkshopView({
                     })}
                   </div>
 
+                  {selectedOperator?.isAssist === true && (
+                    <div
+                      className="w-seg-group"
+                      role="group"
+                      aria-label="选择自选外援等阶"
+                      title="自选外援可放入第Ⅴ阶或第Ⅵ阶自选编队槽位"
+                    >
+                      {([5, 6] as const).map(tier => (
+                        <button
+                          key={tier}
+                          type="button"
+                          className="w-seg-btn"
+                          aria-pressed={selectedUnit.tier === tier}
+                          title="自选外援可放入第Ⅴ阶或第Ⅵ阶自选编队槽位"
+                          onClick={() =>
+                            applyEdit(prev =>
+                              updateStageUnit(prev, activeStage.id, selectedUnit.opId, { tier }, catalog),
+                            )
+                          }
+                        >
+                          {tier === 5 ? 'Ⅴ阶' : 'Ⅵ阶'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     className={`w-btn w-btn-xs${selectedUnit.isCore ? ' w-btn-primary' : ''}`}
@@ -2207,15 +2235,15 @@ export function LineupWorkshopView({
                     </div>
                     <span className="w-drawer-hint">
                       {addTarget === 'prep'
-                        ? '点击加入整备区，或直接拖入上方舞台 / 整备区'
-                        : `点击加入「${activeStage.name}」，或拖入舞台 / 整备区`}
+                        ? '点击或左键拖入整备区 · 滚轮或右键拖动翻页'
+                        : `点击或左键拖入「${activeStage.name}」· 滚轮或右键拖动翻页`}
                     </span>
                   </>
                 ) : (
                   <span className="w-drawer-hint">
                     {selectedUnit
-                      ? `点击挂载至 ${selectedUnit.opId}，或拖拽至上方任意干员卡`
-                      : '拖拽装备至上方任意干员卡，或先点选干员再点击配装'}
+                      ? `点击或拖至 ${selectedUnit.opId} · 滚轮或右键拖动翻页`
+                      : '左键拖至干员卡或先选干员 · 滚轮或右键拖动翻页'}
                   </span>
                 )}
                 <button

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createElement } from 'react';
@@ -7,6 +8,8 @@ import { applyRuntimeSeasonPatch, buildSeasonCatalog, connectSeasonCatalog, getA
 import { META_COMPS, TACTICAL_MAPS, type TileKind } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { PACT_OPERATORS } from '../data/pactEncyclopedia';
+import { ASSIST_OPERATORS } from '../data/assistOperators';
+import { baseTalentsFor, modeOperators, operatorAbilities, referenceNames } from '../components/referenceData';
 import { computeSeatCovenants, covenantThreshold, mapBondIdToCovenant } from './covenantBonds';
 import { evaluateCompUnderBans, getRecommendedPaceForRound } from '../utils/tacticalLogic';
 import * as w from './lineupWorkshopModel';
@@ -31,8 +34,8 @@ function contiguous(l: w.WorkshopLineup) {
   assert.deepEqual(l.rounds.map(r => r.round), all);
 }
 test('official catalog and Chinese, alias, full pinyin and combined search', () => {
-  assert.deepEqual([catalog.operators.length,catalog.equips.length,catalog.strategists.length,catalog.maps.length], [210,70,61,8]);
-  assert.equal(catalog.operatorByName.size,210);
+  assert.deepEqual([catalog.operators.length,catalog.equips.length,catalog.strategists.length,catalog.maps.length], [209,70,61,8]);
+  assert.equal(catalog.operatorByName.size,209);
   for (const m of catalog.maps) {
     const boss = TACTICAL_MAPS.find(map => map.id === m.id)!.bossStage;
     assert.equal(m.isBossArena, !!boss.bossDangerZone);
@@ -58,10 +61,10 @@ test('assist pool has unique IDs, offline portraits, searchable names and compos
   const assists = w.filterCatalogOperators(catalog, {pool: 'assist'});
   assert.deepEqual(catalog.operators.slice(0, 143).map(op => op.name), PACT_OPERATORS.map(op => op.name));
   assert.equal(shop.length, 143);
-  assert.equal(assists.length, 67);
+  assert.equal(assists.length, 66);
   assert.deepEqual(all, [...shop, ...assists]);
   for (const pool of [shop, assists]) assert.ok(pool.every((op, i) => !i || op.tier >= pool[i - 1].tier));
-  assert.equal(new Set(catalog.operators.map(op => op.charId)).size, 210);
+  assert.equal(new Set(catalog.operators.map(op => op.charId)).size, 209);
   for (const op of assists) {
     assert.equal(op.isAssist, true);
     assert.match(op.charId, /^char_\d+_[a-z0-9]+$/);
@@ -95,6 +98,54 @@ test('assist pool has unique IDs, offline portraits, searchable names and compos
   }
 });
 
+test('every assist has offline traits, base talents and three catalog skills with levels 4 and 7', () => {
+  assert.equal(ASSIST_OPERATORS.length, 66);
+  for (const [name] of ASSIST_OPERATORS) {
+    const ability = operatorAbilities[name];
+    assert.ok(ability, name);
+    assert.deepEqual(referenceNames(name), [name]);
+    assert.ok(ability.trait.length && ability.talents.length && baseTalentsFor(name).length, name);
+    const names = ability.skills.map(s => s.name);
+    assert.equal(names.length, 3, name);
+    assert.equal(new Set(names).size, 3, name);
+    assert.deepEqual(catalog.operatorByName.get(name)?.skillNames, names, name);
+    for (const skill of ability.skills) for (const level of ['4', '7']) {
+      assert.ok(skill.levels.some(([l, desc]) => l === level && desc.trim()), `${name} ${skill.name} ${level}`);
+    }
+  }
+});
+
+test('the original 146 ability records survive the assist import intact', () => {
+  assert.equal(Object.keys(modeOperators).length, 143);
+  assert.equal(Object.keys(operatorAbilities).length, 209);
+  const existingAssists = ['赤刃明霄陈', '假日威龙陈', '维什戴尔'];
+  const added = new Set(ASSIST_OPERATORS.map(([name]) => name).filter(name => !existingAssists.includes(name)));
+  const originals = Object.fromEntries(Object.entries(operatorAbilities).filter(([name]) => !added.has(name)));
+  assert.equal(Object.keys(originals).length, 146);
+  assert.equal(createHash('sha256').update(JSON.stringify(originals)).digest('hex'),
+    '9c9df40cc23e1eeaddb5cce86a8c065bce46ffdee4c393ea5d272c36d9e8029b');
+});
+
+test('tier V and VI list all assists after shop units and export the selected deployment tier', () => {
+  const lineup = w.createDefaultWorkshopLineup(catalog);
+  const stage = lineup.stages[0].id;
+  for (const [tier, native, other] of [[5, '赤刃明霄陈', '维什戴尔'], [6, '维什戴尔', '赤刃明霄陈']] as const) {
+    const filtered = w.filterCatalogOperators(catalog, {tier});
+    const firstAssist = filtered.findIndex(op => op.isAssist);
+    assert.ok(firstAssist > 0);
+    assert.ok(filtered.slice(0, firstAssist).every(op => op.tier === tier));
+    assert.ok(filtered.slice(firstAssist).every(op => op.isAssist));
+    assert.equal(filtered.length - firstAssist, 66);
+    const names = filtered.map(op => op.name);
+    assert.ok(names.indexOf(native) >= firstAssist && names.indexOf(other) > names.indexOf(native));
+    const selected = w.addUnitToStage(lineup, stage, other, catalog, tier).lineup;
+    assert.equal(selected.stages[0].units[0].tier, tier);
+    assert.equal(w.workshopLineupToMetaCompGuide(selected, catalog).phases[0].fieldOperators[0].tier, tier === 5 ? 'V' : 'VI');
+    assert.equal(w.addUnitToStage(lineup, stage, native, catalog).lineup.stages[0].units[0].tier, tier);
+  }
+  assert.ok(!w.filterCatalogOperators(catalog, {tier: 4}).some(op => op.isAssist));
+});
+
 test('assist stage members contribute covenants, retain default skills and display badges in both pickers', () => {
   let lineup = w.createDefaultWorkshopLineup(catalog);
   const stage = lineup.stages[2].id;
@@ -113,11 +164,11 @@ test('assist stage members contribute covenants, retain default skills and displ
   }));
   const cards = html.match(/<button\b[^>]*class="w-pool-card is-operator[^>]*>[\s\S]*?<\/button>/g) ?? [];
   for (const modal of [false, true]) {
-    assert.equal(cards.filter(card => card.includes('is-modal-card') === modal && card.includes('w-assist-badge')).length, 67);
+    assert.equal(cards.filter(card => card.includes('is-modal-card') === modal && card.includes('w-assist-badge')).length, 66);
   }
   assert.match(html, /class="w-unit-scrim"[^>]*><\/span><span class="w-assist-badge">外援<\/span>/);
   assert.match(html, /官方默认：3技能 · 赤霄·天喟/);
-  assert.match(html, /共 210 名可选（含 67 名外援）/);
+  assert.match(html, /共 209 名可选（含 66 名外援）/);
   assert.equal((html.match(/aria-pressed="false">外援<\/button>/g) ?? []).length, 2);
 });
 
@@ -156,7 +207,7 @@ test('L1 overlay, retirement, defensive copies, reset and static-first telemetry
   applyRuntimeSeasonPatch(null);
   assert.equal(calls,1);
   assert.equal(mapBondIdToCovenant('fresh'),'');
-  assert.equal(getActiveSeasonCatalog().operators.length,210);
+  assert.equal(getActiveSeasonCatalog().operators.length,209);
 });
 test('an older startup snapshot cannot undo a newer live season notification', async t => {
   t.after(() => applyRuntimeSeasonPatch(null));
@@ -359,7 +410,7 @@ test('LineupWorkshopView and WorkshopMapPreview SSR smoke test renders stages, r
   assert.match(html, /全回合轴 \(R1–R15\)/);
   assert.match(html, /R15/);
   assert.match(html, /推导/);
-  assert.match(html, /干员库 \(210\)/);
+  assert.match(html, /干员库 \(209\)/);
   assert.match(html, /装备库 \(70\)/);
   assert.match(html, /折桠/);
 
@@ -741,4 +792,131 @@ test('LineupWorkshopView attaches drag-scroll and scrollbar classes across View 
     defaultDialog: 'validationErrors',
   }));
   assert.match(validationHtml, /class="d-dialog-content w-scroll w-drag-scroll"/);
+});
+
+test('bindDragScroll with allowSecondaryButtons scrolls on draggable children with right/middle button without blocking left HTML5 drag', async () => {
+  const et = new EventTarget();
+  const classes = new Set<string>();
+  const el = Object.assign(et, {
+    isConnected: false,
+    scrollWidth: 400,
+    clientWidth: 392,
+    scrollHeight: 900,
+    clientHeight: 300,
+    offsetWidth: 400,
+    offsetHeight: 300,
+    clientLeft: 0,
+    clientTop: 0,
+    scrollLeft: 0,
+    scrollTop: 50,
+    classList: {
+      add: (c: string) => classes.add(c),
+      remove: (c: string) => classes.delete(c),
+      contains: (c: string) => classes.has(c),
+    },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }),
+    setPointerCapture: () => {},
+    hasPointerCapture: () => false,
+    releasePointerCapture: () => {},
+    closest: () => null,
+  }) as unknown as HTMLElement & { dispatchEvent: (e: Event) => boolean };
+
+  const makeTarget = (matchedSelectors: string[]) => ({
+    closest: (selector: string) => {
+      const tokens = selector.split(',').map(s => s.trim());
+      return tokens.some(t => matchedSelectors.includes(t)) ? {} : null;
+    },
+  });
+  const makePointer = (type: string, x: number, y: number, button: number, target?: unknown) => {
+    const ev = new Event(type, { bubbles: true, cancelable: true }) as unknown as PointerEvent;
+    Object.assign(ev, { pointerId: 2, button, pointerType: 'mouse', clientX: x, clientY: y });
+    if (target) Object.defineProperty(ev, 'target', { value: target });
+    return ev;
+  };
+  const makeCancelable = (type: string) => {
+    let stopped = false;
+    const ev = new Event(type, { bubbles: true, cancelable: true }) as unknown as Event & { stopped: boolean };
+    ev.stopPropagation = () => { stopped = true; };
+    ev.stopImmediatePropagation = () => { stopped = true; };
+    Object.defineProperty(ev, 'stopped', { get: () => stopped });
+    return ev;
+  };
+
+  const cleanup = bindDragScroll(el, { direction: 'vertical', threshold: 6, allowSecondaryButtons: true });
+
+  // 左键点击 draggable 子节点仍跳过拖动滚动，确保 HTML5 拖放不受影响
+  el.dispatchEvent(makePointer('pointerdown', 100, 100, 0, makeTarget(['[draggable="true"]'])));
+  el.dispatchEvent(makePointer('pointermove', 100, 60, 0));
+  assert.equal(el.scrollTop, 50);
+
+  // 右键在 draggable 子节点上拖动 > 6px，正常滚动并抑制抬起后的 contextmenu
+  el.dispatchEvent(makePointer('pointerdown', 100, 100, 2, makeTarget(['[draggable="true"]'])));
+  el.dispatchEvent(makePointer('pointermove', 100, 70, 2)); // dy = -30 -> scrollTop = 80
+  assert.equal(el.scrollTop, 80);
+  el.dispatchEvent(makePointer('pointerup', 100, 70, 2));
+  const suppressedCtx = makeCancelable('contextmenu');
+  el.dispatchEvent(suppressedCtx);
+  assert.equal(suppressedCtx.defaultPrevented, true);
+  assert.equal(suppressedCtx.stopped, true);
+
+  // 短右键不拖动不拦截 contextmenu
+  el.dispatchEvent(makePointer('pointerdown', 100, 100, 2, makeTarget(['[draggable="true"]'])));
+  el.dispatchEvent(makePointer('pointermove', 102, 102, 2));
+  assert.equal(el.scrollTop, 80);
+  el.dispatchEvent(makePointer('pointerup', 102, 102, 2));
+  const normalCtx = makeCancelable('contextmenu');
+  el.dispatchEvent(normalCtx);
+  assert.equal(normalCtx.defaultPrevented, false);
+
+  // 若右键拖动后未触发 contextmenu，短计时器后自动清理抑制
+  el.dispatchEvent(makePointer('pointerdown', 100, 100, 2, makeTarget(['[draggable="true"]'])));
+  el.dispatchEvent(makePointer('pointermove', 100, 80, 2)); // dy = -20 -> scrollTop = 100
+  assert.equal(el.scrollTop, 100);
+  el.dispatchEvent(makePointer('pointerup', 100, 80, 2));
+  await new Promise(resolve => setTimeout(resolve, 200));
+  const expiredCtx = makeCancelable('contextmenu');
+  el.dispatchEvent(expiredCtx);
+  assert.equal(expiredCtx.defaultPrevented, false);
+
+  // 右键在 input 上仍被忽略
+  el.dispatchEvent(makePointer('pointerdown', 100, 100, 2, makeTarget(['input'])));
+  el.dispatchEvent(makePointer('pointermove', 100, 60, 2));
+  assert.equal(el.scrollTop, 100);
+
+  // 中键在 draggable 子节点上拖动 > 6px，正常滚动并抑制抬起后的 auxclick
+  el.dispatchEvent(makePointer('pointerdown', 100, 100, 1, makeTarget(['[draggable="true"]'])));
+  el.dispatchEvent(makePointer('pointermove', 100, 75, 1)); // dy = -25 -> scrollTop = 125
+  assert.equal(el.scrollTop, 125);
+  el.dispatchEvent(makePointer('pointerup', 100, 75, 1));
+  const suppressedAux = makeCancelable('auxclick');
+  el.dispatchEvent(suppressedAux);
+  assert.equal(suppressedAux.defaultPrevented, true);
+
+  cleanup();
+});
+
+test('LineupWorkshopView renders V/VI tier toggle only for selected assist operators and reflects unit.tier', () => {
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  const stageId = lineup.stages[2].id;
+  lineup = w.addUnitToStage(lineup, stageId, '赤刃明霄陈', catalog, 5).lineup;
+  lineup = w.addUnitToStage(lineup, stageId, '折桠', catalog).lineup;
+
+  const assistHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true,
+    defaultLineup: lineup,
+    defaultSelectedUnitOpId: '赤刃明霄陈',
+  }));
+  assert.match(assistHtml, /data-tier="5"[^>]*class="w-unit-card[\s\S]*?<span class="w-tier-tag" data-tier="5">V<\/span>/);
+  const tierGroup = assistHtml.match(/aria-label="选择自选外援等阶"[\s\S]*?<\/div>/)?.[0] ?? '';
+  assert.ok(tierGroup.includes('title="自选外援可放入第Ⅴ阶或第Ⅵ阶自选编队槽位"'));
+  assert.match(tierGroup, /aria-pressed="true"[^>]*>Ⅴ阶<\/button>/);
+  assert.match(tierGroup, /aria-pressed="false"[^>]*>Ⅵ阶<\/button>/);
+  assert.match(assistHtml, /滚轮或右键拖动翻页/);
+
+  const normalHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true,
+    defaultLineup: lineup,
+    defaultSelectedUnitOpId: '折桠',
+  }));
+  assert.doesNotMatch(normalHtml, /aria-label="选择自选外援等阶"/);
 });

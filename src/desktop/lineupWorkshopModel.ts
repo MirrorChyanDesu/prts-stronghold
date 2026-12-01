@@ -162,12 +162,14 @@ function editUnits(lineup: WorkshopLineup, id: string, edit: (units: WorkshopUni
   const stages = lineup.stages.map(s => s.id === id ? {...s, units: edit(s.units)} : s);
   return withAlliances({...lineup, stages}, id, catalog);
 }
-export function addUnitToStage(lineup: WorkshopLineup, stageId: string, opName: string, catalog = getActiveSeasonCatalog()) {
+export function addUnitToStage(lineup: WorkshopLineup, stageId: string, opName: string, catalog = getActiveSeasonCatalog(), preferredTier?: 5 | 6) {
   const op = operator(opName, catalog);
   const stage = lineup.stages.find(s => s.id === stageId);
   const duplicate = stage?.units.some(u => u.opId === (op?.name ?? opName)) ?? false;
   if (duplicate || !stage || !op || op.retired) return {lineup: {...lineup}, duplicate};
-  return {lineup: editUnits(lineup, stageId, units => [...units, unitFor(opName, op)], catalog), duplicate};
+  const unit = unitFor(opName, op);
+  if (op.isAssist && (preferredTier === 5 || preferredTier === 6)) unit.tier = preferredTier;
+  return {lineup: editUnits(lineup, stageId, units => [...units, unit], catalog), duplicate};
 }
 export function updateStageUnit(lineup: WorkshopLineup, stageId: string, opId: string, patch: Partial<Omit<WorkshopUnit,'opId'>>, catalog = getActiveSeasonCatalog()) {
   return editUnits(lineup, stageId, units => units.map(u => u.opId === opId ? {...u, ...patch, equips: [...(patch.equips ?? u.equips)]} : u), catalog);
@@ -290,11 +292,14 @@ export function filterCatalogOperators(catalog: SeasonCatalog, {
     if (op.searchKeys.split(' ').some(key => key.startsWith(q))) return 3;
     return 4;
   }
-  return catalog.operators.filter(op => !op.retired && op.searchKeys.includes(q) && (!tier || op.tier === tier)
+  return catalog.operators.filter(op => !op.retired && op.searchKeys.includes(q)
+    && (!tier || op.tier === tier || (Boolean(op.isAssist) && (tier === 5 || tier === 6)))
     && (pool === 'all' || Boolean(op.isAssist) === (pool === 'assist'))
     && (!coreCovenant || op.covenants.includes(coreCovenant)) && (!subCovenant || op.covenants.includes(subCovenant)))
     .sort((a, b) => matchRank(a) - matchRank(b)
-      || Number(!!a.isAssist) - Number(!!b.isAssist) || a.tier - b.tier);
+      || Number(!!a.isAssist) - Number(!!b.isAssist)
+      || ((tier === 5 || tier === 6) ? Number(a.tier !== tier) - Number(b.tier !== tier) : 0)
+      || a.tier - b.tier);
 }
 export interface WorkshopValidationIssue {
   message: string; view: 'overview' | 'stages' | 'rounds'; field: 'title' | 'stages' | 'units' | 'instruction'; stageId?: string; round?: number;

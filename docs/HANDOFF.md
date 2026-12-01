@@ -19,7 +19,7 @@
 ## 2. 当前架构基线（请勿回退）
 
 1. **单主线双产品架构**（品牌与配置集中在 `products/`）：
-   - `products/stronghold/`（默认完整版）：`PRTS Stronghold`（`com.prts.stronghold` / `com.prts.stronghold.mobile`），含 4 域桌面终端（`01 战术跟打` · `02 实时战报` · `03 战术资料` · `04 趣味工具`）+ Android 攻略随行版。
+   - `products/stronghold/`（默认完整版）：`PRTS Stronghold`（`com.prts.stronghold` / `com.prts.stronghold.mobile`），含 5 域桌面终端（`01 战术跟打` · `02 阵容工坊` · `03 实时战报` · `04 战术资料` · `05 趣味工具`）+ Android 攻略随行版。
    - `products/telemetry/`（独立纯净版 · A 模式 · **PRTS Stronghold Lite**）：`PRTS Stronghold Lite · 卫戍战报仪`（`com.stronghold.telemetry`），纯 PC 轻量战报工具，彻底剥离攻略、Boss 路线图与手机副屏，仅保留干员头像/字体与实时战报核心（40px+34px 极简顶栏、`1180×740` 总览、`460px` 侧边栏贴边 + 窗口记忆、牌库「追踪我场上干员」与桌面悬浮窗）。
    - 共享源码禁止硬编码单一产品名，统一经 `src/brand/productBrand.ts`、`products/<id>/product.json` 或 Android 资源读取。
 2. **Windows 桌面采集与启动**：
@@ -101,14 +101,27 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-12-01 08:50（已完成全四端 **`hot-p4`** 统一放量覆盖 `2.2.0` / `2.2.3`，同时保持 `stronghold/win` 开发端 **`2.4.0-p7`** 互不干扰；全量交付 PC「03 战术资料」官方 V3_1 重构、盟约干员弹窗、全链路防卡顿与常驻热更自动轮询弹窗）
-- **同步基线提交**：`bc03f0e`（其后为本次 `HANDOFF.md` 同步提交，见 `git log -n 10 --oneline`）
+- **最后更新**：2026-12-01 15:45（完成「02 阵容工坊」全套创作体验升级、66 名纯 6★ 自选外援全链路闭环含 209 条离线技能天赋与本地头像、真窗双视口交互烟测全过，并已定向发布 `stronghold/win` **`2.4.0-p12`**，公开版 `2.2.0-p4` 与内测版 `2.2.3-p4` 保持不变）
+- **同步基线提交**：`4466445` 其后紧随本次闭环与交接提交（见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **304/304 全绿**（`tsc --noEmit` 通过 + TS `147/147` + Node/Cloudflare Worker `85/85` + Python `72/72`）
+  - 全栈测试 **331/331 全绿**（`tsc --noEmit` 通过 + TS `172/172` + Node/Cloudflare Worker `87/87` + Python `72/72`）
   - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
-  - Electron 60fps 实测点击到下一帧绘制耗时：首次打开「战术资料」`28.3 ms`、切回「战术跟打」`18.5 ms`、子页签热切换 `27.1 ~ 39.0 ms`、单卡精锐切换 `26.7 ms`、点开「炎」干员弹窗 `29.8 ms`（零溢出/零坏图/零报错）
-- **本轮核心改动（已全部合入 `origin/main`）**：
-  1. **PC「03 战术资料」全量重构 + 盟约干员弹窗 + 防卡顿优化（`058e08a` / `7f1c3fc` / `247f8f7` / `bc03f0e`）**：
+  - Chrome Headless + CDP 真实窗口运行态端到端烟测在 **`1440×900`** 与 **`1024×700`** 双视口全通过：居中弹窗 209 人（含 66 外援）左键拖滚不误选、底部抽屉 `[draggable="true"]` 卡片右键/中键拖滚无菜单弹出、外援 `Ⅴ阶`/`Ⅵ阶` 切换实时同步舞台卡片与跟打导出、跟打卡片「外援」徽章与 `OperatorDetails` 4/7 级真实技能天赋正常展示、零水平溢出、零控制台/页面报错
+- **本轮新增里程碑（已全部合入 `origin/main`）**：
+  1. **Stage 1A 可热更赛季数据层 + Stage 1B「02 阵容工坊」双视图编辑器（`5feda5e`）**：
+     - 新增 `src/data/seasonCatalog.ts`（支持 L1 `activeData.seasonPatch` 热更覆盖与订阅）与 `scripts/build-hot-patch.cjs` `--include-assets` 增量静态资产热更能力，为 12.2 卫戍赛季更新做好准备。
+     - 完整落地双视图所见即所得「阵容工坊」（阶段与 R1–R15 推导/手动回合配置、10×6 真实地图多阵型站位与阿戈尔换位模板、禁选模拟预览卡、预览跟打、校验锚点跳转、一键复刻全部 40 套官方/社区阵容、与 `01 战术跟打`/悬浮窗/局域网副屏双向打通）。
+     - 已在本机重打含最新 `PRTS-Worker.exe` 的 **`v2.4.0`** 自测底壳：`release/v2.4.0/PRTS-Stronghold-Full-2.4.0-Win64.exe`（235.11 MiB，SHA-256 `4f0783f9924bd746391d9770ea226a94edd34d5058725c5f7644fa211c4e5e54`，不入 Git）。
+  2. **方案 A 立绘渐变干员卡 + 拖拽/弹窗/默认技能 + 移至 `02 阵容工坊` + 全区域拖滚（`df7dafb` / `e809e7c` / `4466445`）**：
+     - 统一将工坊选卡池、舞台已上阵干员卡及 `01 战术跟打` 桌面干员卡升级为方案 A 左立绘右渐变风格（移动端 `MobileGuide` 保持原样），修复阶段推荐本数 `5本`/`6本` 裁切。
+     - 补齐干员/装备从底部抽屉拖拽投放至舞台/整备区/干员卡、点击 `+ 添加干员` / `+ 选择装备` 弹出居中选卡弹窗、以及干员默认技能（`skill: 0`）与按真实技能数展示。
+     - 将主导航调整为 `01 战术跟打` → **`02 阵容工坊`** → `03 实时战报` → `04 战术资料` → `05 趣味工具`；新建 `src/desktop/useDragScroll.ts` 接入全工坊滚动容器（底部抽屉支持右键/中键直接在卡片上拖滚且不干扰左键拖放）。
+  3. **66 名纯 6★ 自选外援全链路闭环（`4466445` + 本次提交）**：
+     - 新增 `src/data/assistOperators.ts`（66 名非商店预设 6★ 自选外援，已核除误录 5★ `响石`）与 `scripts/sync-assist-abilities.mjs`；补齐缺失 26 张 PRTS 本地头像与全部 63 名缺失外援的 `operatorReference.json` 离线 4/7 级技能/天赋/特性（总计 **209 名干员、209 条离线能力、143 名常规盟约图鉴不动**）。
+     - 支持外援在干员库同时匹配 `V`/`VI` 阶与独立「外援」档位筛选，支持在选中编辑条切换 `Ⅴ阶`/`Ⅵ阶`，`01 战术跟打` `TacticalOperatorCard` 同步展示「外援」徽章，`OperatorDetails` 精准区分占位槽位与具体干员兜底。
+     - 同步将「干员入库全链路闭环 / 多模型严分流与真窗烟测 / KV 热更与换机交接」3 条铁律固化进 [AGENTS.md](../AGENTS.md)。
+- **此前基线改动（`058e08a` → `bc03f0e` / `4b40e7f`，均已合入 `origin/main`）**：
+  1. **PC「04 战术资料」全量重构 + 盟约干员弹窗 + 防卡顿优化（`058e08a` / `7f1c3fc` / `247f8f7` / `bc03f0e`）**：
      - 补齐官方 CN `V3_1` 全量数据至 `src/data/pactEncyclopediaData.json` 与 `src/data/pactEncyclopedia.ts`：**143 名干员**（普通/精锐完整词条、`◆ X费`、机制分类、全部本地头像）、**26 项盟约**（核心/附加与满编质变结构化分段）、**70 件武器**（含 18 份转职合成攻略与 46 件进阶词条）、**61 个策略家**（全部本地头像与主动/被动操作徽章）、**17 名首领**（10 常规 R14 + 7 隐秘 R15 + 5 档难度血量）与 **456 种敌方单位**。
      - 界面交互：`PactEncyclopediaHub.tsx` + `pactEncyclopedia.css` 顶栏 6 主图鉴 + 2 辅助工具（`2D 站位`/`叠层模拟`）+ `/` 检索；高辨识机制胶囊、`RichEffectText` 数值与精锐质变亮黄块对比、武器/策略 26 盟约图文侧边抽屉、Boss 常规/隐秘筛选与侧边档案抽屉、盟约/策略页点击「查看 N 名干员」居中弹窗展示 I→VI 阶干员头像列表并支持叠开干员详情。
      - 性能防卡顿：`App.tsx` 与 8 个子页签按需挂载后保活（`KeepAlivePanel` 隐藏期间跳过 React 重渲染）、`React.memo` 五类卡片与轻量 `OpCardPortrait`、图片 `loading="lazy" decoding="async"`、富文本分词与头像解析模块级缓存、`useDeferredValue` + `startTransition`。
@@ -121,10 +134,10 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（严格遵守用户约定：未获明确指令禁止自动推热更新 / tag / Release）**：
   - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
-  - **线上 `stable` 频道当前热更（2026-12-01 08:50 已全量放量校验通过）**：
-    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（KV `hot-p4-rel`，`1,886,930 B` / `e4058e2a071a…` / `origin=kv`）；`2.4.0` 开发端保持 **`2.4.0-p7`** 互不干扰。
-    - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**（KV `hot-p4-rel`，`1,886,930 B` / `e4058e2a071a…` / `origin=kv`）。
-    - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**（KV `hot-p4-rel`，`1,719,823 B` / `adec1b70dc7a…` / `origin=kv`）。
+  - **线上 `stable` 频道当前热更（2026-12-01 15:45 校验通过）**：
+    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p12`**（KV `hot-p12/PRTS-HotUI-stronghold-p12.zip`，含新增 26 张外援本地头像，`origin=kv`）。
+    - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
+    - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
     - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.2.0`
     - **PC 完整版**：`PRTS-Stronghold-Full-2.2.0-Win64.exe`（234.99 MiB / 246,402,655 B，SHA-256 `a3553f470e39ef36ec6920de3049375f4b1cae5e1c75768aa1c5d940cdd6de57`）
@@ -134,8 +147,9 @@ npm run build
     - **配套工具**：`PRTS-C-Drive-Cleanup.bat`（标签 `PRTS-C盘残留与卸载清理.bat`，11,409 B）
   - **本机密钥状态**：家里机与公司机均已配齐仓外密钥 `work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`（家里机亦含 `cloudflare-api-token.txt`）。
 - **下次接续第一步**：
-  1. 执行 `git pull --ff-only origin main` 同步主线，跟进群内/公开用户对 `hot-p4` 新版「03 战术资料」与自动轮询热更的实测反馈；
-  2. 后续视需求推进：**移动端「战术资料」同步重构**、**重打含单屏 OCR 提速（`8e1f93b`）的 PC 原生安装包**，或 [docs/CLOUD_HOTUPDATE_AND_COMPS_PLAN.md](CLOUD_HOTUPDATE_AND_COMPS_PLAN.md) Phase 2（社区阵容工坊）。
+  1. 执行 `git pull --ff-only origin main` 同步主线，实测验证 `v2.4.0` 底壳拉取 **`2.4.0-p12`** 后「02 阵容工坊」与 66 名外援全链路体验；
+  2. 待 12 月 2 日中午卫戍协议赛季平衡更新落地后，采集官方新赛季变更数据，通过 `seasonCatalog` / L2 热更（`--include-assets`）快速下发新赛季配置；
+  3. 后续视用户实测决定何时将 `2.4.0-p12` 放量至内测 `2.2.3` / 公开 `2.2.0` 或推进社区云端阵容库 Phase 2。
 - **已发布最新正式版本（`v2.1.0` · Latest，2026-11-27 15:01 同步刷新 PC 双包至 GitHub Release）**：
   - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.1.0`（PC 双包已基于 `ea4439a` 替换更新）
   - **PC 完整版**：`PRTS-Stronghold-Full-2.1.0-Win64.exe`（229.48 MiB / 240,628,926 字节，SHA-256: `ab7286d246cc52e865edcefcfb7bf9d13714bd15fec4fdc9cdfe56934cc2f73d`）

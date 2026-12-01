@@ -1545,12 +1545,16 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .w-drawer-hint {
   font-size: 11px;
   color: var(--w-cyan);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .w-drawer-filters {

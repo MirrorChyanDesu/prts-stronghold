@@ -1,5 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { useState } from 'react';
+import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import type { GuideOperator } from '../mobile/guideContent';
 import { mentionedOperators } from '../mobile/guideContent';
 import { OperatorAvatar } from './OperatorAvatar';
@@ -12,6 +13,8 @@ export function OperatorDetails({ operator, equipmentTips, compId }: { operator:
   const [selected, setSelected] = useState(names[0] || '');
   const [elite, setElite] = useState(false);
   const name = names.includes(selected) ? selected : names[0];
+  const isPlaceholder = /任意|盟约干员|奇迹干员|远见干员|替补/.test(operator.name) || !resolveOperatorAvatars(operator.name)[0]?.cleanName;
+  const avatarName = name || (!isPlaceholder ? operator.name : '');
   const mode = modeOperators[name];
   const ability = operatorAbilities[name];
   const training = trainingState(mode, elite);
@@ -20,9 +23,9 @@ export function OperatorDetails({ operator, equipmentTips, compId }: { operator:
   const skillRecommendation = recommendedSkill(compId, name);
   return <div className="operator-reference" data-testid="operator-reference">
     {names.length > 1 && <div className="reference-switch" aria-label="选择干员">{names.map(item => <button key={item} aria-pressed={name === item} onClick={() => setSelected(item)}>{item}</button>)}</div>}
-    <div className="reference-heading">{name ? <OperatorAvatar key={name} name={name} tier={operator.tier} size="sm" /> : <strong>{operator.name}</strong>}<div><strong>{operator.role}</strong><p>{operator.note || '按本局来牌与装备安排。'}</p></div></div>
+    <div className="reference-heading">{avatarName ? <OperatorAvatar key={avatarName} name={avatarName} tier={operator.tier} size="sm" /> : <strong>{operator.name}</strong>}<div><strong>{operator.role}</strong><p>{operator.note || '按本局来牌与装备安排。'}</p></div></div>
     {tips.length > 0 && <details><summary>本方案配装与用法</summary>{tips.map((tip, i) => <p key={i}>{tip}</p>)}</details>}
-    {!ability ? <p>这是可替换槽位，请选定具体干员后查看能力。</p> : <>
+    {!ability ? <p>{isPlaceholder ? '这是可替换槽位，请选定具体干员后查看能力。' : '暂未收录该干员的离线技能详情，养成、盟约与技能请以游戏内为准。'}</p> : <>
       <div className="reference-switch" aria-label="干员养成状态"><button aria-pressed={!elite} onClick={() => setElite(false)}>普通{mode ? ' · 技能 4 级' : ' · 4 级参考'}</button><button aria-pressed={elite} onClick={() => setElite(true)}>精锐{mode ? ' · 技能 7 级' : ' · 7 级参考'}</button></div>
       <p className="reference-caption">{training ? `${mode.tier} 阶 · 精英 ${training.promotion} Lv.${training.level} · ${training.module ? `模组 ${training.module} 级（分支按游戏）` : '无模组'} · 信赖 0%` : '自选外援：养成、盟约与转职以本局游戏为准；下方技能为等级参考。'}</p>
       <div className="operator-detail-grid">

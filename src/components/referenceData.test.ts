@@ -14,7 +14,7 @@ import { baseTalentsFor, covenantEffects, modeOperators, operatorAbilities, refe
 
 test('Every named lineup operator has offline abilities, skill levels and covenant effects', () => {
   assert.equal(Object.keys(modeOperators).length, 143);
-  assert.equal(Object.keys(operatorAbilities).length, 146);
+  assert.equal(Object.keys(operatorAbilities).length, 209);
   assert.equal(Object.keys(covenantEffects).length, 26);
   for (const comp of META_COMPS) for (const phase of comp.phases) for (const op of [...phase.fieldOperators, ...phase.benchOperators]) {
     const names = referenceNames(op.name);

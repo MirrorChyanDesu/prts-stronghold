@@ -105,7 +105,8 @@
 .ak-operator-avatar > div > span { display:none; }
 .ak-operator-plan-a-portrait,
 .ak-operator-tier-inline,
-.ak-operator-covenants { display:none; }
+.ak-operator-covenants,
+.ak-assist-badge { display:none; }
 .ak-operator-heading { display:contents; }
 .ak-operator-tier { position:absolute; inset:4px auto auto 4px; z-index:1; padding:1px 5px; background:var(--operator-tier); color:var(--accent-endfield-fg); font:700 11px/1.2 var(--font-mono); }
 .ak-operator-caption { display:grid; gap:2px; padding:4px 7px 5px; background:var(--bg-canvas); min-width:0; line-height:1.3; }

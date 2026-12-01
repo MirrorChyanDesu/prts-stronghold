@@ -8,6 +8,7 @@ export interface DragScrollOptions {
   threshold?: number;
   wheelHorizontal?: boolean;
   disabled?: boolean;
+  allowSecondaryButtons?: boolean;
 }
 
 export interface NestedDragScrollRule {
@@ -16,13 +17,16 @@ export interface NestedDragScrollRule {
 }
 
 const DEFAULT_THRESHOLD = 6;
-const IGNORE_SELECTOR =
-  'input, textarea, select, option, [contenteditable]:not([contenteditable="false"]), [draggable="true"], [data-no-drag-scroll="true"]';
+const CONTEXT_SUPPRESS_TIMEOUT_MS = 160;
+const BASE_IGNORE_SELECTOR =
+  'input, textarea, select, option, [contenteditable]:not([contenteditable="false"]), [data-no-drag-scroll="true"]';
+const IGNORE_SELECTOR = `${BASE_IGNORE_SELECTOR}, [draggable="true"]`;
 
 const claimedPointerDowns = new WeakSet<Event>();
 
 interface DragSession {
   pointerId: number;
+  button: number;
   startX: number;
   startY: number;
   startScrollLeft: number;
@@ -49,10 +53,13 @@ function resolveTargetElement(target: EventTarget | null): { closest: (selector:
   return null;
 }
 
-export function shouldIgnoreDragScrollTarget(target: EventTarget | null): boolean {
+export function shouldIgnoreDragScrollTarget(
+  target: EventTarget | null,
+  ignoreDraggable = true,
+): boolean {
   const element = resolveTargetElement(target);
   if (!element) return false;
-  return Boolean(element.closest(IGNORE_SELECTOR));
+  return Boolean(element.closest(ignoreDraggable ? IGNORE_SELECTOR : BASE_IGNORE_SELECTOR));
 }
 
 function isPointerOnScrollbar(el: HTMLElement, clientX: number, clientY: number): boolean {
@@ -72,6 +79,7 @@ export function bindDragScroll(el: HTMLElement, options: DragScrollOptions = {})
   const direction = options.direction ?? 'vertical';
   const threshold = options.threshold ?? DEFAULT_THRESHOLD;
   const wheelHorizontal = Boolean(options.wheelHorizontal);
+  const allowSecondaryButtons = Boolean(options.allowSecondaryButtons);
   if (options.disabled) return () => {};
 
   const moveTarget: EventTarget =
@@ -80,11 +88,56 @@ export function bindDragScroll(el: HTMLElement, options: DragScrollOptions = {})
   let session: DragSession | null = null;
   let suppressClick = false;
   let suppressTimer: ReturnType<typeof setTimeout> | null = null;
+  let suppressAuxClick = false;
+  let auxSuppressTimer: ReturnType<typeof setTimeout> | null = null;
+  let contextMenuArmed = false;
+  let contextMenuTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clearSuppressTimer = () => {
     if (suppressTimer !== null) {
       globalThis.clearTimeout(suppressTimer);
       suppressTimer = null;
+    }
+  };
+
+  const clearAuxSuppress = () => {
+    suppressAuxClick = false;
+    if (auxSuppressTimer !== null) {
+      globalThis.clearTimeout(auxSuppressTimer);
+      auxSuppressTimer = null;
+    }
+  };
+
+  const clearContextMenuTimer = () => {
+    if (contextMenuTimer !== null) {
+      globalThis.clearTimeout(contextMenuTimer);
+      contextMenuTimer = null;
+    }
+  };
+
+  const onContextMenuCapture = (e: Event) => {
+    if (!contextMenuArmed) return;
+    clearContextMenuSuppression();
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof e.stopImmediatePropagation === 'function') {
+      e.stopImmediatePropagation();
+    }
+  };
+
+  const clearContextMenuSuppression = () => {
+    clearContextMenuTimer();
+    if (contextMenuArmed) {
+      contextMenuArmed = false;
+      moveTarget.removeEventListener('contextmenu', onContextMenuCapture, { capture: true });
+    }
+  };
+
+  const armContextMenuSuppression = () => {
+    clearContextMenuTimer();
+    if (!contextMenuArmed) {
+      contextMenuArmed = true;
+      moveTarget.addEventListener('contextmenu', onContextMenuCapture, { capture: true });
     }
   };
 
@@ -122,6 +175,24 @@ export function bindDragScroll(el: HTMLElement, options: DragScrollOptions = {})
         suppressClick = false;
         suppressTimer = null;
       }, 0);
+
+      if (active.button === 1 || active.button === 2) {
+        clearAuxSuppress();
+        suppressAuxClick = true;
+        auxSuppressTimer = globalThis.setTimeout(() => {
+          suppressAuxClick = false;
+          auxSuppressTimer = null;
+        }, CONTEXT_SUPPRESS_TIMEOUT_MS);
+      }
+
+      if (active.button === 2) {
+        armContextMenuSuppression();
+        contextMenuTimer = globalThis.setTimeout(() => {
+          clearContextMenuSuppression();
+        }, CONTEXT_SUPPRESS_TIMEOUT_MS);
+      }
+    } else if (active.button === 2) {
+      clearContextMenuSuppression();
     }
   };
 
@@ -133,6 +204,9 @@ export function bindDragScroll(el: HTMLElement, options: DragScrollOptions = {})
     if (!session.dragging) {
       if (Math.hypot(dx, dy) <= threshold) return;
       session.dragging = true;
+      if (session.button === 2) {
+        armContextMenuSuppression();
+      }
       el.classList.add('is-drag-scrolling');
       try {
         if (typeof el.setPointerCapture === 'function') {
@@ -172,9 +246,16 @@ export function bindDragScroll(el: HTMLElement, options: DragScrollOptions = {})
   };
 
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0 || e.pointerType === 'touch') return;
+    suppressClick = false;
+    clearSuppressTimer();
+    clearAuxSuppress();
+    clearContextMenuSuppression();
+
+    const isAllowedButton =
+      e.button === 0 || (allowSecondaryButtons && (e.button === 1 || e.button === 2));
+    if (!isAllowedButton || e.pointerType === 'touch') return;
     if (claimedPointerDowns.has(e)) return;
-    if (shouldIgnoreDragScrollTarget(e.target)) return;
+    if (shouldIgnoreDragScrollTarget(e.target, e.button === 0)) return;
     if (isPointerOnScrollbar(el, e.clientX, e.clientY)) return;
 
     const canScrollX =
@@ -184,8 +265,6 @@ export function bindDragScroll(el: HTMLElement, options: DragScrollOptions = {})
     if (!canScrollX && !canScrollY) return;
 
     claimedPointerDowns.add(e);
-    suppressClick = false;
-    clearSuppressTimer();
 
     if (session) {
       endSession(false);
@@ -193,6 +272,7 @@ export function bindDragScroll(el: HTMLElement, options: DragScrollOptions = {})
 
     session = {
       pointerId: e.pointerId,
+      button: e.button,
       startX: e.clientX,
       startY: e.clientY,
       startScrollLeft: el.scrollLeft,
@@ -208,10 +288,27 @@ export function bindDragScroll(el: HTMLElement, options: DragScrollOptions = {})
     moveTarget.addEventListener('blur', onWindowBlur as EventListener);
   };
 
+  const onMouseDown = (e: MouseEvent) => {
+    if (allowSecondaryButtons && session && session.button === 1 && e.button === 1) {
+      // Prevent browser native middle-click autoscroll from hijacking drag-scroll.
+      e.preventDefault();
+    }
+  };
+
   const onClickCapture = (e: MouseEvent) => {
     if (!suppressClick) return;
     suppressClick = false;
     clearSuppressTimer();
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof e.stopImmediatePropagation === 'function') {
+      e.stopImmediatePropagation();
+    }
+  };
+
+  const onAuxClickCapture = (e: MouseEvent) => {
+    if (!suppressAuxClick) return;
+    clearAuxSuppress();
     e.preventDefault();
     e.stopPropagation();
     if (typeof e.stopImmediatePropagation === 'function') {
@@ -233,6 +330,10 @@ export function bindDragScroll(el: HTMLElement, options: DragScrollOptions = {})
 
   el.addEventListener('pointerdown', onPointerDown as EventListener);
   el.addEventListener('click', onClickCapture as EventListener, { capture: true });
+  if (allowSecondaryButtons) {
+    el.addEventListener('mousedown', onMouseDown as EventListener);
+    el.addEventListener('auxclick', onAuxClickCapture as EventListener, { capture: true });
+  }
   if (wheelHorizontal) {
     el.addEventListener('wheel', onWheel as EventListener, { passive: false });
   }
@@ -241,8 +342,14 @@ export function bindDragScroll(el: HTMLElement, options: DragScrollOptions = {})
     endSession(false);
     suppressClick = false;
     clearSuppressTimer();
+    clearAuxSuppress();
+    clearContextMenuSuppression();
     el.removeEventListener('pointerdown', onPointerDown as EventListener);
     el.removeEventListener('click', onClickCapture as EventListener, { capture: true });
+    if (allowSecondaryButtons) {
+      el.removeEventListener('mousedown', onMouseDown as EventListener);
+      el.removeEventListener('auxclick', onAuxClickCapture as EventListener, { capture: true });
+    }
     if (wheelHorizontal) {
       el.removeEventListener('wheel', onWheel as EventListener);
     }
@@ -257,6 +364,7 @@ export function useDragScroll<T extends HTMLElement = HTMLDivElement>(
     threshold = DEFAULT_THRESHOLD,
     wheelHorizontal = false,
     disabled = false,
+    allowSecondaryButtons = false,
   } = options;
   const [element, setElement] = useState<T | null>(null);
 
@@ -266,8 +374,14 @@ export function useDragScroll<T extends HTMLElement = HTMLDivElement>(
 
   useEffect(() => {
     if (!element || disabled) return;
-    return bindDragScroll(element, { direction, threshold, wheelHorizontal, disabled });
-  }, [element, direction, threshold, wheelHorizontal, disabled]);
+    return bindDragScroll(element, {
+      direction,
+      threshold,
+      wheelHorizontal,
+      disabled,
+      allowSecondaryButtons,
+    });
+  }, [element, direction, threshold, wheelHorizontal, disabled, allowSecondaryButtons]);
 
   return ref;
 }

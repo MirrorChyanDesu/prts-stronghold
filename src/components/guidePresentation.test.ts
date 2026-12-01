@@ -19,6 +19,7 @@ export async function load(url, context, nextLoad) {
 `;
 register(`data:text/javascript;base64,${Buffer.from(cssHook, 'utf8').toString('base64')}`, import.meta.url);
 const { DesktopCompGuide } = await import('../desktop/DesktopCompGuide');
+const { OperatorDetails } = await import('./OperatorDetails');
 
 test('Skill recommendations follow the selected route and operator without guessing conditional variants', () => {
   assert.equal(recommendedSkill('fuzou-tier1-leithanien', '霍尔海雅'), 1);
@@ -128,4 +129,59 @@ test('TacticalOperatorCard preserves accessibility/focus attrs and renders Plan 
   }));
   assert.match(guideHtml, /class="d-field-ops"/);
   assert.match(guideHtml, /ak-operator-plan-a-img/);
+});
+
+test('TacticalOperatorCard marks assist operators with data-assist and badge while omitting them on normal operators', () => {
+  const assistHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
+    compId: 'yan-bison-victoria-research',
+    operator: { name: '赤刃明霄陈', tier: 'VI', role: '核心输出', note: '3技能' },
+    onClick: () => {},
+  }));
+  assert.match(assistHtml, /data-assist="true"/);
+  assert.match(assistHtml, /<strong>赤刃明霄陈<\/strong><span class="ak-assist-badge">外援<\/span>/);
+
+  const normalHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
+    compId: 'yan-bison-victoria-research',
+    operator: { name: '折桠', tier: 'I', role: '前期过渡' },
+    onClick: () => {},
+  }));
+  assert.doesNotMatch(normalHtml, /data-assist=/);
+  assert.doesNotMatch(normalHtml, /ak-assist-badge/);
+});
+
+test('OperatorDetails renders real abilities for assists and accurate fallback for unrecorded vs placeholder operators', () => {
+  for (const [name, expectedSkills, expectedTalent] of [
+    ['陈', ['鞘击', '赤霄·拔刀', '赤霄·绝影'], '持刀格斗术'],
+    ['凯尔希', ['指令：结构加固', '指令：战术协同', '指令：熔毁'], 'Mon3tr'],
+  ] as const) {
+    const html = renderToStaticMarkup(createElement(OperatorDetails, {
+      operator: { name, tier: 'VI', role: '核心' },
+      equipmentTips: [],
+    }));
+    assert.doesNotMatch(html, /这是可替换槽位/);
+    assert.match(html, /技能 · 4 级参考/);
+    assert.match(html, /精锐 · 7 级参考/);
+    assert.match(html, new RegExp(expectedTalent));
+    for (const skillName of expectedSkills) {
+      assert.match(html, new RegExp(skillName));
+      const skill = operatorAbilities[name].skills.find(s => s.name === skillName)!;
+      assert.ok(skill.levels.some(([lv, desc]) => lv === '4' && desc.trim()));
+      assert.ok(skill.levels.some(([lv, desc]) => lv === '7' && desc.trim()));
+    }
+  }
+
+  const unrecordedNamedHtml = renderToStaticMarkup(createElement(OperatorDetails, {
+    operator: { name: '八幡海铃', tier: 'V', role: '替补输出' },
+    equipmentTips: [],
+  }));
+  assert.match(unrecordedNamedHtml, /alt="八幡海铃"/);
+  assert.match(unrecordedNamedHtml, /暂未收录该干员的离线技能详情，养成、盟约与技能请以游戏内为准。/);
+  assert.doesNotMatch(unrecordedNamedHtml, /这是可替换槽位/);
+
+  const placeholderHtml = renderToStaticMarkup(createElement(OperatorDetails, {
+    operator: { name: '任意一阶对子', tier: 'I', role: '过渡占位' },
+    equipmentTips: [],
+  }));
+  assert.match(placeholderHtml, /这是可替换槽位，请选定具体干员后查看能力。/);
+  assert.doesNotMatch(placeholderHtml, /暂未收录该干员的离线技能详情/);
 });
