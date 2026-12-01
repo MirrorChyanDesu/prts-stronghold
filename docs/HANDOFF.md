@@ -101,18 +101,22 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-12-01 23:06（完成社区化 Step 1（`6dd33f6`）+ Step 2 云端后端（本次提交）：抽离纯 ESM 同源校验与违禁词库、新增 Cloudflare D1 迁移 `0002_plaza_auth_comments.sql` 与 R2 图床绑定、实装统一邮箱+密码登录与阿里云 DirectMail/Resend 双发信、阵容增量同步、点赞收藏举报与严格 30 分钟冷却评论区后端；线上 Worker 尚未 deploy、热更新仍停留在 `2.4.0-p20`）
-- **同步基线提交**：`3b0be71` + 本次 Step 3 & Step 4 提交（见 `git log -n 10 --oneline`）
+- **最后更新**：2026-12-02 02:53（完成公网网页广场 `https://plaza.prts325.top` **V2 全站重构 + 27 枚游戏原版盟约 PNG 实装 + 全局装备雪碧图修复 + 夸克网盘分流切换**，提交 `3bba668`；Worker `prts-stronghold-plaza` 已部署 Version `be2cb812-fd54-475e-91ea-4a2e018bd85f`；桌面端热更新保持 `2.2.0-p4` / `2.2.3-p4` / `2.4.0-p20` 不动）
+- **同步基线提交**：`3bba668` + 本次 `HANDOFF` 更新提交（见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **347/347 全绿**（`tsc --noEmit` 通过 + TS `184/184` + Node/Cloudflare Worker `91/91`，含 `worker.test.mjs` 14 项真实 SQLite 与零扣费硬熔断测试 + Python `72/72`）
-  - 三端生产构建 `npm run build:telemetry` → `npm run build:plaza` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，`dist-plaza/` 仅含网页广场最小资产）
-  - Electron `offscreen` 真实窗口冒烟验收全绿：覆盖桌面端（顶栏社区账号弹窗、实时 `阵容评论` 面板、工坊「发布到广场」按钮）与公网网页广场 PC `1440×900`（`/` 40 套展示、`/comp/:id` 完整跟打与分享码、`/workshop` 在线工坊）及手机 `390×844`（单列跟打与评论、`/workshop` 电脑端限定引导），零控制台报错、零横向溢出
+  - 全栈测试 **全绿**（`tsc --noEmit` 通过 + 16 组 `tsx` 单测 + Node `91/91`，含 `worker.test.mjs` 14 项真实 SQLite 与零扣费硬熔断测试 + Python `72/72`）
+  - 三端生产构建 `npm run build:telemetry` → `npm run build:plaza` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，`dist-plaza/` 含全部 27 枚 `/assets/bonds/*.png` 与 `/assets/boss-routes/`，已剔除 `bgm/` 音频）
+  - Electron `offscreen` 真实无缓存线上实测（`https://plaza.prts325.top`）全绿：`/plaza`（`bondMasks: 201`、`equipSpritesLoaded: 25/25`）、`/workshop` 装备库（`equipSpritesLoaded: 70/70`、`nativeSelects: 0`）、`/wiki?tab=weapons`（`equipSpritesLoaded: 70/70`）、`/wiki?tab=covenants`（`bondMasks: 26`）、首页 `/`（`bondMasks: 39`、`equipSpritesLoaded: 5/5`、桌面与移动端均无横向溢出 `overflow: false`、零控制台错误）
   - **线上生产全链路验收通过**：
     - 后端 API：`https://api.arknightsprts.ggff.net`（`prts-stronghold-api`，已迁入 D1 `0002_plaza_auth_comments.sql`、`releases` 表 `2.2.0-p4`/`2.2.3-p4`/`2.4.0-p20` 100% 保留、R2 `prts-stronghold-media` 私有 Standard 桶已绑定、40 套官方公式已导入、`GET /v1/comps/sync` 返回 `40` 条）
     - 邮件发信：新购域名 `prts325.top` 托管于 Cloudflare 免费版，阿里云华东1 DirectMail `mail.prts325.top` 四项（DKIM/SPF/DMARC/MX）全绿验证通过，触发地址 `noreply@mail.prts325.top` 实测向真实 QQ 邮箱发送验证码返回 HTTP `200`；RAM 子账号 `prts-directmail` 仅绑定最小策略 `PRTSDirectMailSendOnly`（仅 `dm:SingleSendMail`）
     - 零扣费硬熔断：R2 存储 `8.0 GB` / 月写 `20 万` / 月回源读 `150 万` + D1 前置拦截随机 404（0 R2 读消耗）+ Cloudflare 1 年边缘缓存；阿里云发信按北京时间（UTC+8）日限 `180` + 累计免费池 `1,900` 硬顶
-    - 公网网页广场：**`https://plaza.prts325.top`**（Cloudflare Workers Static Assets `prts-stronghold-plaza`，免费无限静态流量，`/`、`/comp/:id`、`/workshop` 均返回 HTTP `200`）
+    - 公网网页广场：**`https://plaza.prts325.top`**（Cloudflare Workers Static Assets `prts-stronghold-plaza`，Version ID `be2cb812-fd54-475e-91ea-4a2e018bd85f`，免费无限静态流量，`/index.html` 与 `/*` 均设 `no-store, no-cache, must-revalidate`）
 - **本轮新增里程碑（已全部合入 `origin/main`）**：
+  -5. **网页广场 V2 全站重构、游戏原版 27 枚盟约图标与夸克网盘分流（`3bba668`）**：
+     - [StrongholdSvgIcons.tsx](../src/components/StrongholdSvgIcons.tsx) & `public/assets/bonds/*.png`：收录并校验全部 27 枚解包游戏原版透明 PNG 盟约图标，升级 `CovenantEmblemSvg` 默认走原版 CSS `mask-image` + `currentColor` 渲染；解除 [lineupWorkshop.css](../src/desktop/lineupWorkshop.css) 中 `.d-equip-sprite` / `.d-equip-icon` 仅限 `.w-shell` 的作用域限制并在 [plaza.css](../src/plaza/plaza.css) 兜底导入，修复全站装备图标渲染；[vite.plaza.config.ts](../vite.plaza.config.ts) 放行 `bonds` 与 `boss-routes` 资产目录并加固 HTML `no-store` 响应头。
+     - [ClientDownloadDialog.tsx](../src/plaza/ClientDownloadDialog.tsx)：移除 `src/plaza/*` 内全部 GitHub Releases 下载链接，统一切换夸克网盘（`https://pan.quark.cn/s/ef6c74639c03`）并显著说明服务器带宽与负载分流原因及端内热更新特性。
+     - [PlazaApp.tsx](../src/plaza/PlazaApp.tsx)、[WebCompCard.tsx](../src/plaza/WebCompCard.tsx)、[WebCompDetailView.tsx](../src/plaza/WebCompDetailView.tsx) & [WebLineupEditor.tsx](../src/plaza/WebLineupEditor.tsx)：顶栏升级为 `首页 · 阵容广场 · 在线配阵 · 卫戍图鉴`；首页改为左右双栏即时「开局禁选速查台」+ 全图鉴直达卡；广场新增 10 大核心体系原版图标快筛、上下文感知卡片（未 Ban 展示核心玩法与装备，勾选 Ban 后才切换适配评分条）；详情页改为宽屏纵向攻略流（局外避坑警示横幅、全阶段纵览 `新上阵`/`核心` 标识、图文出装、2.5D 站位与一图流、右侧常驻 R1–R15 节奏台、底部通栏评论）；配阵工坊重构为左画布 + 右侧 `干员库 209 / 装备库 70 / 实时卡片预览` 三页签资源坞，全套改用一键胶囊按钮（零原生 `<select>`），修复复刻弹窗右半留白 Bug；开放 `/wiki` 免登录查阅完整 [PactEncyclopediaHub.tsx](../src/components/PactEncyclopediaHub.tsx)。
   -4. **公网网页广场 `https://plaza.prts325.top` 上线（Step 4）**：
      - [vite.plaza.config.ts](../vite.plaza.config.ts)、[plaza.html](../plaza.html)、[PlazaApp.tsx](../src/plaza/PlazaApp.tsx)、[plaza.css](../src/plaza/plaza.css) & [wrangler.plaza.toml](../cloudflare/wrangler.plaza.toml)：独立构建 `dist-plaza/` 并托管至 Cloudflare Workers Static Assets 绑定 `plaza.prts325.top`；支持免登录浏览、本局 Ban 选模拟重排、`/comp/:id` 桌面/手机响应式逐回合跟打与实时评论、`/workshop` 电脑端浏览器在线工坊（手机端清晰提示）、`PRTS1-` 分享码互通与桌面客户端下载引导。
   -3. **桌面端完整接入社区广场、统一账号、实时评论与工坊一键发布（Step 3）**：
@@ -173,11 +177,11 @@ npm run build
     - **Android 完整版**：`PRTS-Stronghold-2.2.0-Android.apk`（145.13 MiB / 152,179,784 B，VC 220，SHA-256 `45cd555521e09cf98c19f99da8811c4cbffddab7140f86208e4f7e099d4e6bc5`，v2/v3 签名校验通过）
     - **Android 纯净版（Lite）**：`PRTS-Stronghold-Lite-2.2.0-Android.apk`（32.21 MiB / 33,775,183 B，VC 220，SHA-256 `85fe67cae7a2032fa04cedaa6f6bcf48e89f7b257188ba3613099bb07464f20a`，v2/v3 签名校验通过）
     - **配套工具**：`PRTS-C-Drive-Cleanup.bat`（标签 `PRTS-C盘残留与卸载清理.bat`，11,409 B）
-  - **本机密钥状态**：家里机与公司机均已配齐仓外密钥 `work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`（家里机亦含 `cloudflare-api-token.txt`）。
+  - **本机密钥状态**：本机 `work/secrets/` 已配齐全部仓外密钥（不入 Git）：`hot-update-ed25519.pem`、`cloudflare-admin-token.txt`、`cloudflare-api-token.txt`、`aliyun-dm-access-key-id.txt`、`aliyun-dm-access-key-secret.txt`、`code-pepper.txt`、`ip-secret.txt`。
 - **下次接续第一步**：
-  1. 执行 `git pull --ff-only origin main` 同步主线，实测验证 `v2.4.0` 客户端拉取 **`2.4.0-p16`** 后的全 10 张官方战场（`#01–#06、#09–#12` × 领袖/常规双场地）透视网格贴合、纯头像六阶边框色棋子、特殊地块高亮与 `01 战术跟打`「站位预览」弹窗；
-  2. 待 12 月 2 日中午《卫戍协议》赛季平衡更新落地后，采集官方新赛季干员/装备/策略/战场变更数据，通过 `seasonCatalog` / `sync-assist-abilities.mjs` / `sync-official-battlefields.mjs` + KV `--include-assets` 快速下发更新；
-  3. 推进 Phase 2（机器码账号体系 + 云端社区阵容库 +「阵容评论」实装：按点赞数由高到低排序、不设徽章与作者补充块、发言与回复统一 30 分钟一次且均支持自行删除）；待用户实测满意并明确指令后，再决定何时将 `2.4.0-p16+` 放量至内测 `2.2.3` / 公开 `2.2.0`。
+  1. 执行 `git pull --ff-only origin main`，核对 `git log -n 10 --oneline` 与本文件；
+  2. 收集用户对 `https://plaza.prts325.top` V2 新版网页的实机浏览/配阵反馈；待 12 月 2 日《卫戍协议》赛季平衡更新落地后，采集干员/装备/策略/战场变更数据，通过 `seasonCatalog` / `sync-assist-abilities.mjs` / `sync-official-battlefields.mjs` 同步全端并同步重刷网页广场；
+  3. **仅在用户明确授权推热更新时**，为桌面端构建并下发含社区互通 Step 3 + 27 枚原版盟约 PNG（`--include-assets`）的 `2.4.0-p21` 热更先测后放量；若推进客户端深水区，则按计划衔接 **Phase 4（Electron 主进程森空岛攻略列表读取导入与注册表 `MachineGuid` 绑定）**。
 - **已发布最新正式版本（`v2.1.0` · Latest，2026-11-27 15:01 同步刷新 PC 双包至 GitHub Release）**：
   - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.1.0`（PC 双包已基于 `ea4439a` 替换更新）
   - **PC 完整版**：`PRTS-Stronghold-Full-2.1.0-Win64.exe`（229.48 MiB / 240,628,926 字节，SHA-256: `ab7286d246cc52e865edcefcfb7bf9d13714bd15fec4fdc9cdfe56934cc2f73d`）
@@ -242,8 +246,8 @@ npm run build
     - 队友淘汰席位自动灰态斜纹并标 `已淘汰 · R×`，不伪造 0 漏怪且持卡自动回流共享池；`我` 徽章严格锁定真实本机席位，新增 `回我视角` 与局末自动保留回放防白屏；忽略本机阵亡后观战 311 包。
     - 新增「当局牌库」标签页：实时余量扣除（普通=1/金卡=3/阵亡回流）、1–6 本沙盘切换、精准超几何单刷/5刷/10刷/期望资金/升本收益对比/三连三选一概率，支持一键导入当前攻略核心阵容。
 - **未完成项 / 已知问题与公司电脑接续第一步**：
-  - **公司电脑接续第一步**：执行 `git pull --ff-only origin main`，核对 `git log -n 10 --oneline` 与本文件；如需在公司电脑推送热更新，先确认 `work/secrets/` 已放入签名私钥与 Cloudflare Admin Token（并严格遵守「用户未明确指令不自动推热更新」约定）。
-  - **待跟进验收项**：
-    1. **`v2.2.4` + `2.2.4-p1` 热更新实机反馈**：确认新版 **战术电台 4 插槽与弹出式 BGM 曲库列表**（含是否将内置 4 首曲目精简为 3 首）、精简后的 **存储迁移/C 盘清理弹窗**、连局禁选 OCR 与悬浮窗无闪烁表现，以及独立 `PRTS-C盘残留与卸载清理.bat`；
-    2. **发版决策（经用户明确授权后执行）**：验收满意后，统一打包正式 PC 双包（含已内置新 UI 的 EXE + 清理 `.bat`）并发布 GitHub Latest Release，同时整理线上 `manifest.json`（避免长期停留在 `2.2.4-p1` 测试态）；
-    3. **后续规划**：参考 [docs/CLOUD_HOTUPDATE_AND_COMPS_PLAN.md](CLOUD_HOTUPDATE_AND_COMPS_PLAN.md) 推进 Phase 2（社区阵容工坊）。
+  - **接续第一步**：执行 `git pull --ff-only origin main`，核对 `git log -n 10 --oneline` 与上方最新快照；如需推热更新或重新部署 Cloudflare Worker，先确认 `work/secrets/` 密钥齐全（并严格遵守「用户未明确指令不自动推热更新 / 发版」约定）。
+  - **待跟进验收与后续规划**：
+    1. **公网网页广场 `https://plaza.prts325.top` V2 用户体验实测反馈**（含浏览器无痕/登录发阵/评论 30 分钟冷却/移动端跟打与 `/wiki` 图鉴）；
+    2. **桌面端热更新待授权发版**：Step 3 桌面端社区互通 + 27 枚 `public/assets/bonds/*.png` 尚未下发到桌面 KV 热更（当前线上仍维持 `2.2.0-p4` / `2.2.3-p4` / `2.4.0-p20`），待用户验收并明确下令后再发；
+    3. **12.2 赛季数据跟进 & Phase 4 原生主进程扩展**：跟进游戏《卫戍协议》最新平衡/赛季变动，以及 Electron 主进程森空岛攻略抓取导入与 `MachineGuid` 绑定（详见 [docs/CLOUD_HOTUPDATE_AND_COMPS_PLAN.md](CLOUD_HOTUPDATE_AND_COMPS_PLAN.md)）。
