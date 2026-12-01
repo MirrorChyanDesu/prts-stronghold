@@ -693,3 +693,79 @@ test('Comps plaza enforces shared schema validation, incremental sync, votes/rep
   });
   assert.equal(builtinComment.status, 201);
 });
+
+test('Zero-billing hard fuses block unknown media probes, R2 Class A/B overage, and email quota overage', async (t) => {
+  const { send, db, env } = sqlitePlazaFixture({
+    MAX_DAILY_EMAILS: '2',
+    MAX_TOTAL_FREE_EMAILS: '1',
+    MAX_MONTHLY_R2_CLASS_A: '1',
+    MAX_MONTHLY_R2_CLASS_B: '1',
+  });
+  let r2GetCalls = 0;
+  let r2PutCalls = 0;
+  const origGet = env.MEDIA.get.bind(env.MEDIA);
+  const origPut = env.MEDIA.put.bind(env.MEDIA);
+  env.MEDIA.get = async (k) => { r2GetCalls += 1; return origGet(k); };
+  env.MEDIA.put = async (k, b, o) => { r2PutCalls += 1; return origPut(k, b, o); };
+
+  let emailApiCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    emailApiCalls += 1;
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  // 1. Random 404 media probe never hits R2 Class B get()
+  const bogusKey = `${'a'.repeat(64)}.webp`;
+  const miss = await send(`/media/${bogusKey}`);
+  assert.equal(miss.status, 404);
+  assert.equal(r2GetCalls, 0);
+
+  // 2. Email cumulative free quota fuse (MAX_TOTAL_FREE_EMAILS = 1) stops 2nd send before touching Aliyun API
+  const e1 = await send('/v1/auth/email/send-code', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'fuse1@qq.com', purpose: 'register' }),
+  });
+  assert.equal(e1.status, 200);
+  assert.equal(emailApiCalls, 1);
+
+  const e2 = await send('/v1/auth/email/send-code', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'fuse2@qq.com', purpose: 'register' }),
+  });
+  assert.equal(e2.status, 429);
+  assert.equal((await e2.json()).error, 'mail_quota');
+  assert.equal(emailApiCalls, 1);
+
+  // 3. Seed one user session directly to test R2 Class A & Class B fuses
+  const nowIso = new Date().toISOString();
+  const expIso = new Date(Date.now() + 3600_000).toISOString();
+  db.prepare(`INSERT INTO users (id, email, nickname, nickname_key, password_hash, status, created_at)
+    VALUES ('u_fuse', 'u_fuse@qq.com', '熔断测试', '熔断测试', 'pbkdf2', 'active', ?)`).run(nowIso);
+  const rawToken = 'prts_s_fuse_token_test';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawToken));
+  const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  db.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, renewed_at, expires_at) VALUES (?, 'u_fuse', ?, ?, ?)`).run(tokenHash, nowIso, nowIso, expIso);
+
+  const webp1 = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x01]);
+  const webp2 = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x02]);
+  const up1 = await send('/v1/media', { method: 'POST', headers: { Authorization: `Bearer ${rawToken}` }, body: webp1 });
+  assert.equal(up1.status, 201);
+  assert.equal(r2PutCalls, 1);
+  const key1 = (await up1.json()).key;
+
+  // 2nd distinct upload blocked by MAX_MONTHLY_R2_CLASS_A = 1 before hitting R2 put()
+  const up2 = await send('/v1/media', { method: 'POST', headers: { Authorization: `Bearer ${rawToken}` }, body: webp2 });
+  assert.equal(up2.status, 507);
+  assert.equal((await up2.json()).error, 'media_class_a_limit');
+  assert.equal(r2PutCalls, 1);
+
+  // 1st valid media read succeeds (1 Class B call), 2nd cache-miss read blocked by MAX_MONTHLY_R2_CLASS_B = 1
+  const g1 = await send(`/media/${key1}`);
+  assert.equal(g1.status, 200);
+  assert.equal(r2GetCalls, 1);
+
+  const g2 = await send(`/media/${key1}`);
+  assert.equal(g2.status, 503);
+  assert.equal((await g2.json()).error, 'media_class_b_limit');
+  assert.equal(r2GetCalls, 1);
+});

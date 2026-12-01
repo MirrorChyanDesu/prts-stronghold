@@ -14,10 +14,14 @@ import {
 import { sendVerificationEmail, verifyTurnstileToken } from './mailer.mjs';
 
 const CDN_MEDIA_ORIGIN = 'https://cdn.arknightsprts.ggff.net/media/';
+const ALLOWED_MEDIA_ORIGINS = [
+  'https://cdn.arknightsprts.ggff.net/media/',
+  'https://cdn.prts325.top/media/',
+];
 const MEDIA_FILENAME_RE = /^([a-f0-9]{64})\.(webp|png|jpg)$/;
 const MAX_MEDIA_BYTES = 300 * 1024;
 const MAX_COMP_JSON_BYTES = 64 * 1024;
-const MAX_R2_TOTAL_BYTES = Math.floor(8.5 * 1024 * 1024 * 1024);
+const MAX_R2_TOTAL_BYTES = Math.floor(8.0 * 1024 * 1024 * 1024);
 const COMMENT_COOLDOWN_MS = 30 * 60 * 1000;
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const SESSION_RENEW_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
@@ -33,6 +37,14 @@ function nowIso(ms = Date.now()) {
 
 function utcDay(ms = Date.now()) {
   return new Date(ms).toISOString().slice(0, 10);
+}
+
+function beijingDay(ms = Date.now()) {
+  return new Date(ms + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function utcMonth(ms = Date.now()) {
+  return new Date(ms).toISOString().slice(0, 7);
 }
 
 async function readJsonBody(request, maxBytes = MAX_COMP_JSON_BYTES + 4096) {
@@ -78,8 +90,9 @@ function detectImageType(bytes) {
 
 function extractMediaKey(referenceImageUrl) {
   if (!referenceImageUrl) return null;
-  if (!referenceImageUrl.startsWith(CDN_MEDIA_ORIGIN)) return undefined;
-  const tail = referenceImageUrl.slice(CDN_MEDIA_ORIGIN.length);
+  const matchedOrigin = ALLOWED_MEDIA_ORIGINS.find(origin => referenceImageUrl.startsWith(origin));
+  if (!matchedOrigin) return undefined;
+  const tail = referenceImageUrl.slice(matchedOrigin.length);
   return MEDIA_FILENAME_RE.test(tail) ? tail : undefined;
 }
 
@@ -87,18 +100,18 @@ function collectLineupTextErrors(lineup) {
   const titleCheck = validateCleanText(lineup.title, { minLen: 2, maxLen: 60, field: '阵容名称' });
   if (!titleCheck.ok) return titleCheck.error;
   const textFields = [
-    ['推荐策略家', lineup.strategist, 40],
-    ['策略补充备注', lineup.strategistNote, 300],
-    ['构筑要点', lineup.summary.build, 500],
-    ['运营节奏', lineup.summary.tempo, 300],
-    ['核心出装', lineup.summary.gear, 600],
+    ['推荐策略家', lineup.strategist, 60],
+    ['策略补充备注', lineup.strategistNote, 500],
+    ['构筑要点', lineup.summary.build, 1000],
+    ['运营节奏', lineup.summary.tempo, 600],
+    ['核心出装', lineup.summary.gear, 2500],
     ...lineup.stages.flatMap(s => [
-      ['阶段名称', s.name, 40],
-      ['阶段运营说明', s.stageNote, 600],
-      ['阶段出装说明', s.gearNote, 400],
-      ...s.units.map(u => ['干员备注', u.note, 200]),
+      ['阶段名称', s.name, 60],
+      ['阶段运营说明', s.stageNote, 1000],
+      ['阶段出装说明', s.gearNote, 1000],
+      ...s.units.map(u => ['干员备注', u.note, 240]),
     ]),
-    ...lineup.rounds.map(r => [`R${r.round} 指令`, r.instruction, 240]),
+    ...lineup.rounds.map(r => [`R${r.round} 指令`, r.instruction, 300]),
   ];
   for (const [field, value, maxLen] of textFields) {
     if (typeof value !== 'string') continue;
@@ -152,9 +165,14 @@ async function cleanupOrphanMedia(env, imageKey) {
   const ref = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM comps WHERE custom_image_key = ? AND status != 'deleted'`)
     .bind(imageKey).first();
   if (Number(ref?.cnt || 0) > 0) return;
-  try {
-    await env.MEDIA?.delete(imageKey);
-  } catch {}
+  const month = utcMonth();
+  const maxClassA = Number(env.MAX_MONTHLY_R2_CLASS_A || 200000);
+  if (await getRateCount(env, '__global_r2_class_a__', month) < maxClassA) {
+    await incrementRateCount(env, '__global_r2_class_a__', month, 1);
+    try {
+      await env.MEDIA?.delete(imageKey);
+    } catch {}
+  }
   await env.DB.prepare('DELETE FROM media_objects WHERE key = ?').bind(imageKey).run();
 }
 
@@ -207,10 +225,14 @@ export async function handleSendEmailCode(request, env) {
     return json({ error: 'ip_hourly_limit', message: '当前网络请求验证码过多，请稍后再试' }, 429);
   }
 
-  const maxDaily = Number(env.MAX_DAILY_EMAILS || 190);
-  const day = utcDay(nowMs);
+  const maxDaily = Number(env.MAX_DAILY_EMAILS || 180);
+  const maxTotalFree = Number(env.MAX_TOTAL_FREE_EMAILS || 1900);
+  const day = beijingDay(nowMs);
   if (await getRateCount(env, '__global_email__', day) >= maxDaily) {
-    return json({ error: 'mail_quota', message: '今日验证码发送名额已用完，请明天再试' }, 429);
+    return json({ error: 'mail_quota', message: '今日免费验证码名额已用完（零扣费保护），请明天再试' }, 429);
+  }
+  if (maxTotalFree > 0 && await getRateCount(env, '__global_email_total__', 'all') >= maxTotalFree) {
+    return json({ error: 'mail_quota', message: '免费验证邮件配额已触发零扣费熔断保护，请联系管理员调整发信通道' }, 429);
   }
 
   const code = randomDigitsCode(6);
@@ -220,11 +242,14 @@ export async function handleSendEmailCode(request, env) {
     'INSERT INTO email_codes (email, purpose, code_hash, ip_hash, attempts, used, created_at, expires_at) VALUES (?, ?, ?, ?, 0, 0, ?, ?)',
   ).bind(email, purpose, codeHash, ipHash, nowIso(nowMs), nowIso(nowMs + 10 * 60 * 1000)).run();
 
+  // Count BEFORE calling external mail API so even timeout/retry cannot exceed free quota
+  await incrementRateCount(env, '__global_email__', day, 1);
+  await incrementRateCount(env, '__global_email_total__', 'all', 1);
+
   const sendResult = await sendVerificationEmail(env, { to: email, code, purpose });
   if (!sendResult.ok) {
     return json({ error: sendResult.error, message: sendResult.message }, sendResult.status);
   }
-  await incrementRateCount(env, '__global_email__', day, 1);
   return json({ ok: true, expiresInSeconds: 600 });
 }
 
@@ -426,16 +451,27 @@ export async function handleUploadMedia(request, env) {
   }
 
   const day = utcDay();
+  const month = utcMonth();
   const dailyActor = `media:${user.id}`;
   const maxDaily = Number(env.MAX_DAILY_MEDIA_UPLOADS || 15);
+  const maxGlobalDaily = Number(env.MAX_DAILY_GLOBAL_MEDIA_UPLOADS || 1000);
+  const maxClassA = Number(env.MAX_MONTHLY_R2_CLASS_A || 200000);
   if (await getRateCount(env, dailyActor, day) >= maxDaily) {
     return json({ error: 'media_daily_limit', message: '今日自定义图片上传已达上限' }, 429);
   }
+  if (await getRateCount(env, '__global_media_daily__', day) >= maxGlobalDaily) {
+    return json({ error: 'media_global_daily_limit', message: '今日全站免费图片上传配额已用完（零扣费保护），请明天再试' }, 429);
+  }
+  if (await getRateCount(env, '__global_r2_class_a__', month) >= maxClassA) {
+    return json({ error: 'media_class_a_limit', message: '本月免费写入次数已触发零扣费熔断保护' }, 507);
+  }
   const usageRow = await env.DB.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM media_objects').first();
   if (Number(usageRow?.total || 0) + bytes.byteLength > MAX_R2_TOTAL_BYTES) {
-    return json({ error: 'media_storage_full', message: '图床免费容量已满，暂不支持继续上传新图片' }, 507);
+    return json({ error: 'media_storage_full', message: '图床免费容量已满（8 GB 零扣费熔断），暂不支持继续上传新图片' }, 507);
   }
 
+  await incrementRateCount(env, '__global_r2_class_a__', month, 1);
+  await incrementRateCount(env, '__global_media_daily__', day, 1);
   await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: detected.contentType } });
   await env.DB.prepare(
     'INSERT OR IGNORE INTO media_objects (key, uploader_id, size_bytes, content_type, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -456,6 +492,20 @@ export async function handleGetMedia(url, env, ctx) {
   if (cached) return cached;
 
   if (!env.MEDIA) return json({ error: 'media_unavailable' }, 503);
+
+  // Guard R2 Class B reads: verify existence in D1 before touching R2 so random 404 probes cost 0 Class B ops
+  const indexed = await env.DB.prepare('SELECT key, content_type FROM media_objects WHERE key = ?').bind(filename).first();
+  if (!indexed) {
+    return json({ error: 'not_found' }, 404, { 'Cache-Control': 'public, max-age=60' });
+  }
+
+  const month = utcMonth();
+  const maxClassB = Number(env.MAX_MONTHLY_R2_CLASS_B || 1500000);
+  if (await getRateCount(env, '__global_r2_class_b__', month) >= maxClassB) {
+    return json({ error: 'media_class_b_limit', message: '本月免费回源读配额已触发零扣费熔断保护' }, 503, { 'Retry-After': '3600' });
+  }
+  await incrementRateCount(env, '__global_r2_class_b__', month, 1);
+
   const obj = await env.MEDIA.get(filename);
   if (!obj) return json({ error: 'not_found' }, 404);
 
