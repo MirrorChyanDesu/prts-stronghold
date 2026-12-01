@@ -23,6 +23,14 @@ import {
 import { bindDragScroll, shouldIgnoreDragScrollTarget } from './useDragScroll';
 import { TacticalBoard25D } from './TacticalBoard25D';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
+import {
+  buildCompactPaceMilestones,
+  computeStageDiffs,
+  extractInfographicSections,
+  extractPrepWarning,
+  matchCoreEquipments,
+  stripInternalPrefixes,
+} from './lineupInfographic';
 
 const catalog = buildSeasonCatalog();
 function contiguous(l: w.WorkshopLineup) {
@@ -859,7 +867,7 @@ test('LineupWorkshopView attaches drag-scroll and scrollbar classes across View 
     defaultLineup: lineup,
   }));
   assert.match(view1Html, /class="w-canvas w-scroll w-drag-scroll"/);
-  assert.match(view1Html, /class="w-side-scroll w-scroll w-drag-scroll"/);
+  assert.match(view1Html, /class="w-side-scroll w-scroll"/);
   assert.match(view1Html, /class="w-drawer-grid w-scroll w-drag-scroll"/);
 
   const view2Html = renderToStaticMarkup(createElement(LineupWorkshopView, {
@@ -1193,7 +1201,16 @@ test('banPolicy, compact cardCovenants, coverOps, critical operator faction link
   assert.deepEqual(replica.banPolicy, withPolicy.banPolicy);
   assert.deepEqual(replica.coverOps, ['折桠', '砾', '“暴躁铁皮”']);
 
-  // Workshop SSR verifies externalized topbar, saveSuccess cleanup & Ban policy config exist
+  // When strictCoreOnly is unchecked (false), cardCovenants expands to show up to 5 multi-covenants instead of freezing on 1
+  const nonStrictMulti = w.workshopLineupToMetaCompGuide({
+    ...l,
+    banPolicy: { strictCoreOnly: false, criticalOperators: ['砾'], coreCovenants: ['乌萨斯'] },
+  }, catalog);
+  assert.equal(nonStrictMulti.cardCovenants?.length, 5);
+  assert.equal(nonStrictMulti.cardCovenants?.[0], '2乌萨斯（刚需）');
+  assert.ok(nonStrictMulti.cardCovenants?.some(c => c.includes('卡西米尔')));
+
+  // Workshop SSR verifies externalized topbar, saveSuccess cleanup & no right-panel drag-scroll
   const workshopHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
     visible: true,
     defaultLineup: withPolicy,
@@ -1201,6 +1218,7 @@ test('banPolicy, compact cardCovenants, coverOps, critical operator faction link
   assert.match(workshopHtml, /新建空白/);
   assert.match(workshopHtml, /导出一图流/);
   assert.match(workshopHtml, /w-round-list/);
+  assert.match(workshopHtml, /class="w-side-scroll w-scroll"/);
 
   const saveSuccessHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
     visible: true,
@@ -1209,4 +1227,63 @@ test('banPolicy, compact cardCovenants, coverOps, critical operator faction link
   }));
   assert.doesNotMatch(saveSuccessHtml, /复制社区分享 JSON/);
   assert.match(saveSuccessHtml, /导出一图流攻略图/);
+});
+
+test('infographic v2 helpers: strip prefixes, prep warning, stage diff, equip icon matching, compact pace & extreme boundary', () => {
+  assert.equal(stripInternalPrefixes('【推导】先稳血留对子\n[推导] 补装备'), '先稳血留对子\n补装备');
+
+  let l = w.createDefaultWorkshopLineup(catalog);
+  const s1Id = l.stages[0].id;
+  for (const op of ['野鬃', '折桠', '砾']) l = w.addUnitToStage(l, s1Id, op).lineup;
+  l = w.updateStageMeta(l, s1Id, { stageNote: '砾进图前记得下掉模组并带1技能\n优先稳血' });
+  l = w.addWorkshopStage(l, s1Id, catalog);
+  const s2Id = l.stages[1].id;
+  l = w.removeStageUnit(l, s2Id, '野鬃');
+  l = w.addUnitToStage(l, s2Id, '云迹').lineup;
+  l = {
+    ...l,
+    title: '极简测试阵容',
+    summary: {
+      ...l.summary,
+      build: '暴躁铁皮友伤触发砾再部署。'.repeat(2),
+      gear: '核心出装：红针 + 不屈弹射器 + 无线电对讲机 + 变形同构体。' + '建议后期补足输出与生存装，确保 Boss 战不断档输出，优先给主C满配并及时替换冗余挂件。'.repeat(5),
+    },
+  };
+
+  assert.match(extractPrepWarning(l), /下掉模组.*带1技能/);
+
+  const diffs = computeStageDiffs(l.stages);
+  assert.equal(diffs[0].added.size, 0);
+  assert.deepEqual([...diffs[1].added], ['云迹']);
+  assert.deepEqual(diffs[1].removed, ['野鬃']);
+
+  const equips = matchCoreEquipments(l, catalog);
+  const equipNames = equips.map(e => e.name);
+  assert.ok(equipNames.includes('不屈弹射器'));
+  assert.ok(!equipNames.includes('弹射器'));
+  assert.ok(equipNames.includes('变形同构体'));
+  assert.ok(equipNames.includes('无线电对讲机'));
+  assert.ok(equipNames.some(n => n === '红针' || n === '红色注射器'));
+  assert.ok(equips.every(e => typeof e.iconIndex === 'number'));
+
+  const milestones = buildCompactPaceMilestones([
+    { round: 1, level: 1, instruction: '拿野鬃折桠', isManual: true },
+    { round: 2, level: 2, instruction: '升二找砾', isManual: true },
+    { round: 3, level: 2, instruction: '【推导】停二叠层', isManual: false },
+    { round: 4, level: 2, instruction: '【推导】继续停二', isManual: false },
+    { round: 9, level: 4, instruction: '【推导】升四找核心', isManual: false },
+    { round: 10, level: 5, instruction: '升五成型', isManual: true },
+  ]);
+  assert.deepEqual(milestones.map(m => [m.roundLabel, m.levelLabel, m.isLevelUp]), [
+    ['R1', '开局 1本', false],
+    ['R2–R4', '1→2本', true],
+    ['R9', '2→4本', true],
+    ['R10', '4→5本', true],
+  ]);
+  assert.ok(milestones.every(m => !m.action.includes('【推导】')));
+
+  const sections = extractInfographicSections(l, { paceMode: 'compact', includeMap: true }, catalog);
+  assert.equal(sections.mapEntry, null);
+  assert.ok(sections.gear.length > 200);
+  assert.ok(!sections.gear.includes('…'));
 });

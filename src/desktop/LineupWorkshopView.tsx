@@ -56,7 +56,10 @@ import {
   copyPngBlobToClipboard,
   downloadPngBlob,
   exportDataUrlAsPngBlob,
+  extractPrepWarning,
   renderLineupInfographic,
+  type InfographicPaceMode,
+  type InfographicRenderOptions,
   type RenderedInfographicResult,
 } from './lineupInfographic';
 import {
@@ -367,6 +370,11 @@ export function LineupWorkshopView({
   const [infographicCustomUrl, setInfographicCustomUrl] = useState<string | null>(null);
   const [infographicAutoBind, setInfographicAutoBind] = useState(true);
   const [copiedInfographic, setCopiedInfographic] = useState(false);
+  const [infographicPaceMode, setInfographicPaceMode] = useState<InfographicPaceMode>('compact');
+  const [infographicIncludeMap, setInfographicIncludeMap] = useState(true);
+  const [infographicMapId, setInfographicMapId] = useState('');
+  const [infographicShowWarning, setInfographicShowWarning] = useState(true);
+  const [infographicWarningText, setInfographicWarningText] = useState('');
   const [zoomImage, setZoomImage] = useState<{ url: string; title: string } | null>(null);
 
   // Preview states
@@ -412,7 +420,6 @@ export function LineupWorkshopView({
   // Drag-scroll bindings for every scrollable container in workshop & modals
   const stratListDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
   const canvasDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
-  const sideScrollDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
   const opDrawerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical', allowSecondaryButtons: true });
   const equipDrawerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical', allowSecondaryButtons: true });
   const mapsSidebarDragRef = useDragScroll<HTMLElement>({ direction: 'vertical' });
@@ -974,20 +981,21 @@ export function LineupWorkshopView({
     }
   }, [activeStage?.id, applyEdit, catalog, lineup, savedLineups, syncSavedLibrary]);
 
-  const openInfographicModal = useCallback(async () => {
-    const existingCustom =
-      lineup.summary.referenceImageSource === 'custom' && lineup.summary.referenceImageUrl
-        ? lineup.summary.referenceImageUrl
-        : null;
-    setCopiedInfographic(false);
+  const configuredMapEntries = useMemo(
+    () => getConfiguredWorkshopMaps(lineup.mapPositions, catalog),
+    [catalog, lineup.mapPositions],
+  );
+
+  const renderWithOptions = useCallback(async (
+    opts: InfographicRenderOptions,
+    customUrlOverride: string | null = infographicCustomUrl
+  ) => {
     setInfographicError('');
-    setInfographicCustomUrl(existingCustom);
-    setDialog('infographic');
     setInfographicBusy(true);
     try {
-      const result = await renderLineupInfographic(previewReadyLineup);
+      const result = await renderLineupInfographic(previewReadyLineup, opts);
       setInfographicAuto(result);
-      if (infographicAutoBind && !existingCustom) {
+      if (infographicAutoBind && !customUrlOverride) {
         persistReferenceImageToLineup(result.storageDataUrl, 'auto');
       }
     } catch (err) {
@@ -995,7 +1003,38 @@ export function LineupWorkshopView({
     } finally {
       setInfographicBusy(false);
     }
-  }, [infographicAutoBind, lineup.summary.referenceImageSource, lineup.summary.referenceImageUrl, persistReferenceImageToLineup, previewReadyLineup]);
+  }, [infographicAutoBind, infographicCustomUrl, persistReferenceImageToLineup, previewReadyLineup]);
+
+  const currentInfographicOpts = useCallback((overrides?: Partial<InfographicRenderOptions>): InfographicRenderOptions => ({
+    paceMode: overrides?.paceMode ?? infographicPaceMode,
+    includeMap: overrides?.includeMap ?? infographicIncludeMap,
+    selectedMapId: overrides?.selectedMapId ?? (infographicMapId || configuredMapEntries[0]?.map.id),
+    showWarningBar: overrides?.showWarningBar ?? infographicShowWarning,
+    customWarningText: overrides?.customWarningText ?? infographicWarningText,
+  }), [configuredMapEntries, infographicIncludeMap, infographicMapId, infographicPaceMode, infographicShowWarning, infographicWarningText]);
+
+  const openInfographicModal = useCallback(async () => {
+    const existingCustom =
+      lineup.summary.referenceImageSource === 'custom' && lineup.summary.referenceImageUrl
+        ? lineup.summary.referenceImageUrl
+        : null;
+    const autoWarn = extractPrepWarning(previewReadyLineup);
+    const nextShowWarn = Boolean(autoWarn);
+    const nextMapId = configuredMapEntries[0]?.map.id ?? '';
+    setCopiedInfographic(false);
+    setInfographicCustomUrl(existingCustom);
+    setInfographicWarningText(autoWarn);
+    setInfographicShowWarning(nextShowWarn);
+    setInfographicMapId(nextMapId);
+    setDialog('infographic');
+    await renderWithOptions({
+      paceMode: infographicPaceMode,
+      includeMap: infographicIncludeMap,
+      selectedMapId: nextMapId,
+      showWarningBar: nextShowWarn,
+      customWarningText: autoWarn,
+    }, existingCustom);
+  }, [configuredMapEntries, infographicIncludeMap, infographicPaceMode, lineup.summary.referenceImageSource, lineup.summary.referenceImageUrl, previewReadyLineup, renderWithOptions]);
 
   const applyCustomInfographicBlob = useCallback(async (file: Blob) => {
     setInfographicBusy(true);
@@ -2349,7 +2388,7 @@ export function LineupWorkshopView({
                 </button>
               </div>
 
-              <div ref={sideScrollDragRef} className="w-side-scroll w-scroll w-drag-scroll">
+              <div className="w-side-scroll w-scroll">
                 {sideTab === 'rounds' ? (
                   <div className="w-round-list">
                   {lineup.rounds.map(r => {
@@ -2476,7 +2515,7 @@ export function LineupWorkshopView({
                     </div>
                     <div className="w-summary-field">
                       <label>
-                        封面展示干员（最多 5 名，默认取末段前 5）
+                        封面干员 · 最多 5 名（默认末段前 5）
                         {Boolean(lineup.coverOps?.length) && (
                           <button
                             type="button"
@@ -2488,19 +2527,32 @@ export function LineupWorkshopView({
                           </button>
                         )}
                       </label>
-                      <div className="w-cover-ops-grid">
+                      <div className="w-op-avatar-grid">
                         {deployablePool.map(opName => {
                           const active = (lineup.coverOps ?? []).includes(opName);
+                          const avatarUrl = getPrimaryOperatorAvatar(opName);
+                          const tierRoman = unitTiers.get(opName) ?? catalog.operatorByName.get(opName)?.tierRoman;
                           return (
                             <button
                               key={opName}
                               type="button"
-                              className="w-cover-op-btn"
+                              className="w-op-avatar-pick"
+                              data-tier={tierRoman}
                               aria-pressed={active}
+                              aria-label={opName}
+                              title={opName}
                               onClick={() => toggleCoverOp(opName)}
                             >
-                              {active && <Check size={10} />}
-                              <span>{opName}</span>
+                              {avatarUrl ? (
+                                <img src={avatarUrl} alt={opName} loading="lazy" decoding="async" />
+                              ) : (
+                                <span className="w-op-avatar-fallback">{opName.slice(0, 1)}</span>
+                              )}
+                              {active && (
+                                <span className="w-op-avatar-check" aria-hidden="true">
+                                  <Check size={9} />
+                                </span>
+                              )}
                             </button>
                           );
                         })}
@@ -2521,7 +2573,7 @@ export function LineupWorkshopView({
                       return (
                         <div className="w-ban-policy-box">
                           <div className="w-ban-policy-head">
-                            <strong>Ban 选可用性配置（核心必留条件）</strong>
+                            <strong>防 Ban 核心配置</strong>
                             {lineup.banPolicy && (
                               <button
                                 type="button"
@@ -2539,20 +2591,25 @@ export function LineupWorkshopView({
                               checked={effectivePolicy.strictCoreOnly}
                               onChange={e => updatePolicy({ strictCoreOnly: e.target.checked })}
                             />
-                            <span>仅在核心必留条件被 Ban 时降分/标红（忽略按需副盟约）</span>
+                            <span>仅按核心条件判 Ban（关则全部盟约展示并参与扣分）</span>
                           </label>
 
                           <div className="w-summary-field">
-                            <label>关键不可 Ban 干员（默认取「核心」标记干员，含其所属核心盟约联动）</label>
-                            <div className="w-cover-ops-grid">
+                            <label>必留干员 · 悬停看名（联动其核心盟约）</label>
+                            <div className="w-op-avatar-grid">
                               {deployablePool.map(opName => {
                                 const active = effectivePolicy.criticalOperators.includes(opName);
+                                const avatarUrl = getPrimaryOperatorAvatar(opName);
+                                const tierRoman = unitTiers.get(opName) ?? catalog.operatorByName.get(opName)?.tierRoman;
                                 return (
                                   <button
                                     key={opName}
                                     type="button"
-                                    className="w-cover-op-btn"
+                                    className="w-op-avatar-pick"
+                                    data-tier={tierRoman}
                                     aria-pressed={active}
+                                    aria-label={opName}
+                                    title={opName}
                                     onClick={() =>
                                       updatePolicy({
                                         criticalOperators: active
@@ -2561,8 +2618,16 @@ export function LineupWorkshopView({
                                       })
                                     }
                                   >
-                                    {active && <Check size={10} />}
-                                    <span>{opName}</span>
+                                    {avatarUrl ? (
+                                      <img src={avatarUrl} alt={opName} loading="lazy" decoding="async" />
+                                    ) : (
+                                      <span className="w-op-avatar-fallback">{opName.slice(0, 1)}</span>
+                                    )}
+                                    {active && (
+                                      <span className="w-op-avatar-check" aria-hidden="true">
+                                        <Check size={9} />
+                                      </span>
+                                    )}
                                   </button>
                                 );
                               })}
@@ -2573,7 +2638,7 @@ export function LineupWorkshopView({
                           </div>
 
                           <div className="w-summary-field">
-                            <label>卡片展示与核心判定盟约（最多 5 项，默认取刚需盟约）</label>
+                            <label>核心与卡片盟约 · 最多 5 项</label>
                             <div className="w-cover-ops-grid">
                               {alliancePool.map(a => {
                                 const active = effectivePolicy.coreCovenants.includes(a.name);
@@ -2591,7 +2656,7 @@ export function LineupWorkshopView({
                                         return;
                                       }
                                       if (effectivePolicy.coreCovenants.length >= 5) {
-                                        showToast('卡片与核心判定盟约最多勾选 5 项', 'warn');
+                                        showToast('核心与卡片盟约最多勾选 5 项', 'warn');
                                         return;
                                       }
                                       updatePolicy({
@@ -2609,10 +2674,6 @@ export function LineupWorkshopView({
                               )}
                             </div>
                           </div>
-
-                          <p className="w-ban-policy-hint">
-                            已勾选盟约将精简显示在选择卡片上，仅勾选盟约与关键干员（含其所属核心盟约）会触发禁选降分。
-                          </p>
                         </div>
                       );
                     })()}
@@ -3755,14 +3816,14 @@ export function LineupWorkshopView({
             <div className="w-infographic-bar">
               <div className="w-infographic-meta">
                 <span className="w-infographic-tag">
-                  {infographicCustomUrl ? '自定义替换一图流' : 'PRTS 自动渲染一图流'}
+                  {infographicCustomUrl ? '自定义替换图' : `PRTS 2x 高清一图流`}
                 </span>
                 <span className="d-muted">
                   {infographicCustomUrl
-                    ? '已替换为本地图片（自动压缩并适配存储，可随时恢复自动生成）'
+                    ? '已替换为本地图片（自动压缩并适配存储）'
                     : infographicAuto
-                      ? `PNG ${infographicAuto.width}×${infographicAuto.height}${infographicAuto.usedSafeVectorFallback ? ' · 安全文字兼容模式' : ''}`
-                      : '正在按当前阶段、盟约、干员与回合轴排版渲染…'}
+                      ? `PNG ${infographicAuto.width}×${infographicAuto.height}${infographicAuto.usedSafeVectorFallback ? ' · 兼容回退' : ''}`
+                      : '正在渲染一图流攻略图…'}
                 </span>
               </div>
 
@@ -3782,9 +3843,116 @@ export function LineupWorkshopView({
                     }
                   }}
                 />
-                <span>自动绑定同步至「01 战术跟打」参考图</span>
+                <span>自动绑定到「01 战术跟打」参考图</span>
               </label>
             </div>
+
+            {!infographicCustomUrl && (
+              <div className="w-infographic-controls">
+                <div className="w-infographic-ctrl-group">
+                  <span className="d-muted">节奏轴：</span>
+                  <div className="w-seg-group" role="radiogroup" aria-label="一图流节奏轴模式">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={infographicPaceMode === 'compact'}
+                      className="w-seg-btn"
+                      onClick={() => {
+                        setInfographicPaceMode('compact');
+                        void renderWithOptions(currentInfographicOpts({ paceMode: 'compact' }));
+                      }}
+                    >
+                      精简升本轴 (推荐)
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={infographicPaceMode === 'full'}
+                      className="w-seg-btn"
+                      onClick={() => {
+                        setInfographicPaceMode('full');
+                        void renderWithOptions(currentInfographicOpts({ paceMode: 'full' }));
+                      }}
+                    >
+                      完整 R1–R15
+                    </button>
+                  </div>
+                </div>
+
+                {configuredMapEntries.length > 0 && (
+                  <div className="w-infographic-ctrl-group">
+                    <label className="w-infographic-bind">
+                      <input
+                        type="checkbox"
+                        checked={infographicIncludeMap}
+                        onChange={e => {
+                          const next = e.target.checked;
+                          setInfographicIncludeMap(next);
+                          void renderWithOptions(currentInfographicOpts({ includeMap: next }));
+                        }}
+                      />
+                      <span>附带站位图</span>
+                    </label>
+                    {infographicIncludeMap && configuredMapEntries.length > 1 && (
+                      <select
+                        className="w-select"
+                        style={{ height: 24, fontSize: 11.5 }}
+                        aria-label="选择附带展示的战场地图"
+                        value={infographicMapId || configuredMapEntries[0]?.map.id}
+                        onChange={e => {
+                          const nextId = e.target.value;
+                          setInfographicMapId(nextId);
+                          void renderWithOptions(currentInfographicOpts({ selectedMapId: nextId }));
+                        }}
+                      >
+                        {configuredMapEntries.map(entry => (
+                          <option key={entry.map.id} value={entry.map.id}>{entry.map.name}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+
+                <div className="w-infographic-ctrl-group w-infographic-warn-edit">
+                  <label className="w-infographic-bind">
+                    <input
+                      type="checkbox"
+                      checked={infographicShowWarning}
+                      onChange={e => {
+                        const next = e.target.checked;
+                        setInfographicShowWarning(next);
+                        void renderWithOptions(currentInfographicOpts({ showWarningBar: next }));
+                      }}
+                    />
+                    <span>局外提示</span>
+                  </label>
+                  {infographicShowWarning && (
+                    <>
+                      <input
+                        type="text"
+                        className="w-input"
+                        style={{ height: 24, fontSize: 11.5, minWidth: 210, flex: '1 1 210px' }}
+                        value={infographicWarningText}
+                        onChange={e => setInfographicWarningText(e.target.value)}
+                        onBlur={() => void renderWithOptions(currentInfographicOpts())}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') void renderWithOptions(currentInfographicOpts());
+                        }}
+                        placeholder="如：砾卸模组、带 1 技能（回车或失焦刷新）"
+                        aria-label="局外防翻车提示文案"
+                      />
+                      <button
+                        type="button"
+                        className="w-btn w-btn-xs"
+                        onClick={() => void renderWithOptions(currentInfographicOpts())}
+                      >
+                        应用
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
 
             {infographicError && (
               <div className="w-infographic-error" role="alert">

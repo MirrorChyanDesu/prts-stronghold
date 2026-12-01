@@ -1,6 +1,33 @@
 import { getPrimaryOperatorAvatar } from '../data/prtsAvatars';
-import { getActiveSeasonCatalog, romanTiers } from '../data/seasonCatalog';
-import { recomputeDerivedRounds, resolveEffectiveBanPolicy, type WorkshopLineup } from './lineupWorkshopModel';
+import {
+  getActiveSeasonCatalog,
+  romanTiers,
+  type BoardQuad,
+  type SeasonCatalog,
+} from '../data/seasonCatalog';
+import { resolveEquipIconIndex } from './EquipIcon';
+import atlasMeta from './equipPortraits.json';
+import {
+  getDefaultCardCovenantNames,
+  isTileDeployable,
+  recomputeDerivedRounds,
+  resolveEffectiveBanPolicy,
+  type WorkshopDirection,
+  type WorkshopLineup,
+  type WorkshopRound,
+  type WorkshopStage,
+} from './lineupWorkshopModel';
+import { getConfiguredWorkshopMaps } from './WorkshopMapPreview';
+
+export type InfographicPaceMode = 'compact' | 'full';
+
+export interface InfographicRenderOptions {
+  paceMode?: InfographicPaceMode;
+  includeMap?: boolean;
+  selectedMapId?: string;
+  showWarningBar?: boolean;
+  customWarningText?: string;
+}
 
 export interface RenderedInfographicResult {
   pngBlob: Blob;
@@ -8,24 +35,80 @@ export interface RenderedInfographicResult {
   storageDataUrl: string;
   width: number;
   height: number;
+  pixelRatio: number;
   usedSafeVectorFallback: boolean;
 }
 
+export interface StageDiffInfo {
+  added: ReadonlySet<string>;
+  removed: readonly string[];
+}
+
+export interface MatchedEquipmentItem {
+  name: string;
+  iconName: string;
+  iconIndex?: number;
+}
+
+export interface CompactPaceMilestone {
+  roundLabel: string;
+  levelLabel: string;
+  isLevelUp: boolean;
+  action: string;
+}
+
 const TIER_COLORS: readonly string[] = [
-  '#8b95a5', // I
+  '#94a3b8', // I
   '#34d399', // II
   '#38bdf8', // III
   '#c084fc', // IV
-  '#f59e0b', // V
+  '#facc15', // V
   '#fb7185', // VI
 ];
 
-const CANVAS_WIDTH = 1360;
-const PADDING_X = 44;
-const CONTENT_WIDTH = CANVAS_WIDTH - PADDING_X * 2;
-const FONT_FAMILY = '"Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif';
-const STORAGE_MAX_EDGE = 1440;
-const STORAGE_TARGET_BYTES = 260_000;
+const LOGICAL_WIDTH = 1240;
+const EXPORT_PIXEL_RATIO = 2;
+const PADDING_X = 40;
+const CONTENT_WIDTH = LOGICAL_WIDTH - PADDING_X * 2;
+const FONT_FAMILY = '"Noto Sans SC", "Source Han Sans CN", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif';
+const STORAGE_MAX_WIDTH = 1600;
+const STORAGE_TARGET_BYTES = 650_000;
+
+const INTERNAL_PREFIX_RE = /(?:【推导】|\[推导\]|（推导）|\(推导\))\s*/g;
+const PREP_WARNING_RE = /(?:模组|技能|局外|开局前|进图前|带\s*[123一二三]\s*技能|卸模组|下掉模组|换\s*[123一二三]\s*技能)/;
+
+const DEFAULT_BOARD_QUAD: BoardQuad = [
+  [225, 134],
+  [798, 134],
+  [855, 326],
+  [182, 326],
+];
+
+const EQUIP_ALIAS_TO_ICON: Readonly<Record<string, string>> = {
+  红色注射器: '浓缩嗅盐',
+  红针: '浓缩嗅盐',
+  注射器: '浓缩嗅盐',
+  无线电对讲机: '简易通讯机',
+  对讲机: '简易通讯机',
+  博士玩偶: '精打细算玩偶',
+  阿米娅玩偶: '见钱眼开玩偶',
+  变形同构体: '变形同构体',
+  同构体: '变形同构体',
+  不屈弹射器: '不屈弹射器',
+  弹射器: '便携弹射器',
+  维式重锤: '维式重锤',
+  重锤: '维式重锤',
+  精准狙击镜: '精准狙击镜',
+  狙击镜: '精准狙击镜',
+  灵巧涡轮手套: '灵巧涡轮手套',
+  涡轮手套: '灵巧涡轮手套',
+  炎国短刀: '炎国短刀',
+  短刀: '炎国短刀',
+  谢拉格不融冰: '谢拉格不融冰',
+  不融冰: '谢拉格不融冰',
+  乌萨斯呼吸器: '乌萨斯呼吸器',
+  呼吸器: '乌萨斯呼吸器',
+};
 
 function safeSlug(raw: string): string {
   const cleaned = raw.trim().replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '');
@@ -36,8 +119,146 @@ export function buildInfographicFilename(title: string): string {
   return `${safeSlug(title)}-一图流攻略.png`;
 }
 
-function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines = 4): string[] {
-  const paragraphs = text.replace(/\r/g, '').split('\n').map(s => s.trim()).filter(Boolean);
+export function stripInternalPrefixes(text: string): string {
+  return text.replace(INTERNAL_PREFIX_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function extractPrepWarning(
+  lineup: Pick<WorkshopLineup, 'stages' | 'summary' | 'strategistNote'>
+): string {
+  const candidates: string[] = [];
+  const collect = (raw?: string) => {
+    if (!raw) return;
+    const cleaned = stripInternalPrefixes(raw);
+    for (const part of cleaned.split(/[\n。；!！]+/)) {
+      const sentence = part.replace(/^[•·\-*\d.、\s]+/, '').trim();
+      if (sentence && sentence.length <= 56 && PREP_WARNING_RE.test(sentence)) {
+        candidates.push(sentence);
+      }
+    }
+  };
+  collect(lineup.stages[0]?.stageNote);
+  collect(lineup.summary.build);
+  collect(lineup.strategistNote);
+  collect(lineup.stages[0]?.gearNote);
+  collect(lineup.summary.gear);
+  for (const u of lineup.stages[0]?.units ?? []) {
+    if (u.note && PREP_WARNING_RE.test(u.note)) {
+      collect(`${u.opId}：${u.note}`);
+    }
+  }
+  const unique = [...new Set(candidates)];
+  return unique.slice(0, 2).join('；');
+}
+
+export function computeStageDiffs(stages: readonly WorkshopStage[]): StageDiffInfo[] {
+  return stages.map((stage, idx) => {
+    if (idx === 0) {
+      return { added: new Set<string>(), removed: [] };
+    }
+    const prevIds = new Set(stages[idx - 1].units.map(u => u.opId));
+    const currIds = new Set(stage.units.map(u => u.opId));
+    const added = new Set(stage.units.filter(u => !prevIds.has(u.opId)).map(u => u.opId));
+    const removed = [...new Set(stages[idx - 1].units.filter(u => !currIds.has(u.opId)).map(u => u.opId))];
+    return { added, removed };
+  });
+}
+
+export function matchCoreEquipments(
+  lineup: Pick<WorkshopLineup, 'summary' | 'stages'>,
+  catalog = getActiveSeasonCatalog()
+): MatchedEquipmentItem[] {
+  const equipByName = new Map(catalog.equips.map(e => [e.name, e]));
+  const atlasNames = atlasMeta.names as string[];
+  const explicitUnitEquips = lineup.stages.flatMap(s => s.units.flatMap(u => u.equips));
+  const corpus = [
+    lineup.summary.gear,
+    ...lineup.stages.map(s => s.gearNote),
+    ...lineup.stages.flatMap(s => s.units.map(u => `${u.equips.join(' ')} ${u.note}`)),
+    lineup.summary.build,
+  ].join('\n');
+
+  const results: MatchedEquipmentItem[] = [];
+  const seenKeys = new Set<string>();
+  const addMatch = (displayName: string, iconTargetName: string) => {
+    const trapId = equipByName.get(iconTargetName)?.trapId ?? equipByName.get(displayName)?.trapId;
+    const iconIndex = resolveEquipIconIndex(trapId, iconTargetName) ?? resolveEquipIconIndex(undefined, displayName);
+    const key = iconIndex !== undefined ? `idx:${iconIndex}:${displayName}` : `name:${displayName}`;
+    if (seenKeys.has(key)) return;
+    // Avoid adding generic alias if a more specific item with same icon is already listed
+    if (iconIndex !== undefined && results.some(r => r.iconIndex === iconIndex)) return;
+    seenKeys.add(key);
+    results.push({ name: displayName, iconName: iconTargetName, iconIndex });
+  };
+
+  for (const eq of explicitUnitEquips) {
+    const clean = eq.trim();
+    if (!clean) continue;
+    const mapped = EQUIP_ALIAS_TO_ICON[clean] ?? clean;
+    addMatch(clean, mapped);
+  }
+
+  const candidateTerms = new Map<string, string>();
+  for (const e of catalog.equips) candidateTerms.set(e.name, e.name);
+  for (const name of atlasNames) {
+    if (name.length >= 3 && !candidateTerms.has(name)) candidateTerms.set(name, name);
+  }
+  for (const [alias, target] of Object.entries(EQUIP_ALIAS_TO_ICON)) {
+    candidateTerms.set(alias, target);
+  }
+
+  const sortedTerms = [...candidateTerms.entries()].sort((a, b) => b[0].length - a[0].length);
+  let remainingCorpus = corpus;
+  for (const [term, iconTarget] of sortedTerms) {
+    if (term.length < 2) continue;
+    if (remainingCorpus.includes(term)) {
+      addMatch(term, iconTarget);
+      remainingCorpus = remainingCorpus.split(term).join(' ');
+    }
+  }
+  return results.slice(0, 8);
+}
+
+export function buildCompactPaceMilestones(rounds: readonly WorkshopRound[]): CompactPaceMilestone[] {
+  const ordered = [...rounds].sort((a, b) => a.round - b.round);
+  if (ordered.length === 0) return [];
+  const groups: WorkshopRound[][] = [];
+  for (const r of ordered) {
+    const prev = groups.at(-1);
+    if (prev && prev[0].level === r.level) {
+      prev.push(r);
+    } else {
+      groups.push([r]);
+    }
+  }
+
+  return groups.map((group, idx) => {
+    const first = group[0];
+    const last = group[group.length - 1];
+    const roundLabel = first.round === last.round ? `R${first.round}` : `R${first.round}–R${last.round}`;
+    const prevLevel = idx > 0 ? groups[idx - 1][0].level : first.level;
+    const isLevelUp = idx > 0 && first.level > prevLevel;
+    const levelLabel = isLevelUp ? `${prevLevel}→${first.level}本` : idx === 0 ? `开局 ${first.level}本` : `停 ${first.level}本`;
+
+    const actions: string[] = [];
+    for (const r of group) {
+      const cleaned = stripInternalPrefixes(r.instruction);
+      if (cleaned && !actions.some(a => a === cleaned || (cleaned.length >= 6 && a.includes(cleaned)))) {
+        actions.push(cleaned);
+      }
+    }
+    return {
+      roundLabel,
+      levelLabel,
+      isLevelUp,
+      action: actions.slice(0, 2).join('；') || `保持 ${first.level} 本按节奏发育`,
+    };
+  });
+}
+
+function wrapTextAll(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const normalized = stripInternalPrefixes(text).replace(/\r/g, '');
+  const paragraphs = normalized.split('\n').map(s => s.trim()).filter(Boolean);
   if (paragraphs.length === 0) return [];
   const lines: string[] = [];
   for (const para of paragraphs) {
@@ -47,18 +268,11 @@ function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: nu
       if (ctx.measureText(test).width > maxWidth && current) {
         lines.push(current);
         current = ch;
-        if (lines.length >= maxLines) break;
       } else {
         current = test;
       }
     }
-    if (lines.length >= maxLines) break;
     if (current) lines.push(current);
-    if (lines.length >= maxLines) break;
-  }
-  if (lines.length === maxLines && paragraphs.join('').length > lines.join('').length) {
-    const last = lines[maxLines - 1];
-    lines[maxLines - 1] = last.length > 2 ? `${last.slice(0, -2)}…` : `${last}…`;
   }
   return lines;
 }
@@ -93,7 +307,26 @@ function drawRoundedRect(
   }
 }
 
-function loadSafeImage(url: string, timeoutMs = 3000): Promise<HTMLImageElement | null> {
+function createQuadProjector(quad: BoardQuad) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = quad;
+  const dx1 = x1 - x2, dx2 = x3 - x2, sx = x0 - x1 + x2 - x3;
+  const dy1 = y1 - y2, dy2 = y3 - y2, sy = y0 - y1 + y2 - y3;
+  const det = dx1 * dy2 - dy1 * dx2;
+  const g = (sx * dy2 - sy * dx2) / det;
+  const h = (dx1 * sy - dy1 * sx) / det;
+  const a = x1 - x0 + g * x1;
+  const b = x3 - x0 + h * x3;
+  const c = x0;
+  const d = y1 - y0 + g * y1;
+  const e = y3 - y0 + h * y3;
+  const f = y0;
+  return (u: number, v: number): [number, number] => {
+    const denom = g * u + h * v + 1;
+    return [(a * u + b * v + c) / denom, (d * u + e * v + f) / denom];
+  };
+}
+
+function loadSafeImage(url: string, timeoutMs = 3500): Promise<HTMLImageElement | null> {
   return new Promise(resolve => {
     const img = new Image();
     let settled = false;
@@ -111,6 +344,24 @@ function loadSafeImage(url: string, timeoutMs = 3000): Promise<HTMLImageElement 
     img.onerror = () => finish(null);
     img.src = url;
   });
+}
+
+function resolveEquipAtlasImageUrl(): string | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const probe = document.createElement('span');
+    probe.className = 'd-equip-sprite';
+    probe.style.position = 'fixed';
+    probe.style.left = '-9999px';
+    probe.style.visibility = 'hidden';
+    document.body.appendChild(probe);
+    const bg = window.getComputedStyle(probe).backgroundImage;
+    probe.remove();
+    const m = /url\(["']?([^"')]+)["']?\)/.exec(bg ?? '');
+    return m?.[1] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function dataUrlToBlob(dataUrl: string): Blob {
@@ -159,7 +410,7 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 }
 
 export async function compressCanvasForStorage(canvas: HTMLCanvasElement): Promise<string> {
-  const scale = Math.min(1, STORAGE_MAX_EDGE / Math.max(canvas.width, canvas.height));
+  const scale = Math.min(1, STORAGE_MAX_WIDTH / Math.max(1, canvas.width));
   const target = document.createElement('canvas');
   target.width = Math.max(1, Math.round(canvas.width * scale));
   target.height = Math.max(1, Math.round(canvas.height * scale));
@@ -167,11 +418,13 @@ export async function compressCanvasForStorage(canvas: HTMLCanvasElement): Promi
   if (!ctx) throw new Error('无法创建图片压缩上下文');
   ctx.fillStyle = '#0d1016';
   ctx.fillRect(0, 0, target.width, target.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(canvas, 0, 0, target.width, target.height);
 
   for (const [mime, qualities] of [
-    ['image/webp', [0.86, 0.74, 0.62]],
-    ['image/jpeg', [0.85, 0.72, 0.6]],
+    ['image/webp', [0.9, 0.84, 0.76, 0.66]],
+    ['image/jpeg', [0.88, 0.78, 0.68]],
   ] as const) {
     for (const q of qualities) {
       const dataUrl = target.toDataURL(mime, q);
@@ -189,7 +442,7 @@ export async function compressImageFileForStorage(file: Blob): Promise<string> {
     const img = await loadSafeImage(objectUrl, 6000);
     if (!img) throw new Error('无法解析该图片文件，请改用 PNG / JPG / WebP 格式');
     const canvas = document.createElement('canvas');
-    const scale = Math.min(1, STORAGE_MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, STORAGE_MAX_WIDTH / Math.max(1, img.naturalWidth));
     canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
     const ctx = canvas.getContext('2d');
@@ -201,395 +454,811 @@ export async function compressImageFileForStorage(file: Blob): Promise<string> {
   }
 }
 
-export function extractInfographicSections(lineup: WorkshopLineup) {
+export function extractInfographicSections(
+  lineup: WorkshopLineup,
+  options: InfographicRenderOptions = {},
+  catalog: SeasonCatalog = getActiveSeasonCatalog()
+) {
   const derived = recomputeDerivedRounds(lineup);
   const banPolicy = resolveEffectiveBanPolicy(derived);
-  const coreSet = new Set(banPolicy.coreCovenants);
-  const criticalSet = new Set(banPolicy.criticalOperators);
+  const allianceByName = new Map(derived.alliances.map(a => [a.name, a]));
+  const pickedNames = banPolicy.coreCovenants.length > 0
+    ? banPolicy.coreCovenants
+    : getDefaultCardCovenantNames(derived, 4);
+  const coreAlliances = pickedNames
+    .map(name => allianceByName.get(name))
+    .filter((a): a is NonNullable<typeof a> => Boolean(a))
+    .slice(0, 4);
+
+  const stageDiffs = computeStageDiffs(derived.stages);
+  const autoWarning = extractPrepWarning(derived);
+  const warningText = options.showWarningBar === false
+    ? ''
+    : (options.customWarningText !== undefined ? options.customWarningText.trim() : autoWarning);
+
+  const configuredMaps = options.includeMap === false
+    ? []
+    : getConfiguredWorkshopMaps(derived.mapPositions, catalog);
+  const activeMapEntry = (options.selectedMapId
+    ? configuredMaps.find(m => m.map.id === options.selectedMapId)
+    : undefined) ?? configuredMaps[0] ?? null;
+
   return {
     title: derived.title.trim() || '未命名战术阵容',
     category: derived.category,
     strategist: derived.strategist.trim() || '任意策略家',
-    strategistNote: derived.strategistNote.trim(),
-    alliances: derived.alliances.map(a => ({
-      ...a,
-      isPolicyCore: coreSet.has(a.name),
+    strategistNote: stripInternalPrefixes(derived.strategistNote),
+    warningText,
+    coreAlliances,
+    criticalOperators: banPolicy.criticalOperators.map(opId => ({
+      opId,
+      tierRoman: romanTiers[(derived.stages.flatMap(s => s.units).find(u => u.opId === opId)?.tier ?? catalog.operatorByName.get(opId)?.tier ?? 1) - 1] ?? 'I',
     })),
-    stages: derived.stages.map(stage => ({
+    stages: derived.stages.map((stage, idx) => ({
       ...stage,
+      stageNote: stripInternalPrefixes(stage.stageNote),
+      gearNote: stripInternalPrefixes(stage.gearNote),
+      addedOps: stageDiffs[idx].added,
+      removedOps: stageDiffs[idx].removed,
       units: stage.units.map(u => ({
         ...u,
-        isCritical: u.isCore || criticalSet.has(u.opId),
+        note: stripInternalPrefixes(u.note),
       })),
     })),
     prepZone: derived.prepZone,
-    build: derived.summary.build.trim() || '围绕核心干员与刚需盟约展开，按经济与血量灵活升本。',
-    tempo: derived.summary.tempo.trim() || '前期保血搜对子，关键节点稳定升本补齐阵容。',
-    gear: derived.summary.gear.trim() || '优先合成主 C 核心输出装与关键转职装备。',
-    rounds: derived.rounds,
+    build: stripInternalPrefixes(derived.summary.build) || '围绕核心干员与刚需盟约展开，按经济与血量灵活升本。',
+    tempo: stripInternalPrefixes(derived.summary.tempo) || '前期保血搜对子，关键节点稳定升本补齐阵容。',
+    gear: stripInternalPrefixes(derived.summary.gear) || '优先合成主 C 核心输出装与关键转职装备。',
+    matchedEquips: matchCoreEquipments(derived, catalog),
+    mapEntry: activeMapEntry,
+    paceMode: options.paceMode ?? ('compact' as const),
+    milestones: buildCompactPaceMilestones(derived.rounds),
+    rounds: derived.rounds.map(r => ({
+      ...r,
+      instruction: stripInternalPrefixes(r.instruction) || '按节奏稳步发育',
+    })),
   };
 }
 
+function adaptiveColumns(unitCount: number): number {
+  if (unitCount <= 3) return 3;
+  if (unitCount === 4) return 4;
+  if (unitCount === 5) return 5;
+  if (unitCount === 6) return 3;
+  if (unitCount <= 8) return 4;
+  return 5;
+}
+
+const DIR_GLYPHS: Record<WorkshopDirection, string> = {
+  up: '▲',
+  right: '▶',
+  down: '▼',
+  left: '◀',
+};
+
 async function paintInfographicCanvas(
   lineup: WorkshopLineup,
-  avatars: ReadonlyMap<string, HTMLImageElement | null> | null
+  options: InfographicRenderOptions,
+  avatars: ReadonlyMap<string, HTMLImageElement | null> | null,
+  mapImg: HTMLImageElement | null,
+  equipAtlasImg: HTMLImageElement | null
 ): Promise<HTMLCanvasElement> {
-  const data = extractInfographicSections(lineup);
   const catalog = getActiveSeasonCatalog();
-  const measureCanvas = document.createElement('canvas');
-  measureCanvas.width = CANVAS_WIDTH;
-  measureCanvas.height = 400;
-  const mctx = measureCanvas.getContext('2d');
+  const data = extractInfographicSections(lineup, options, catalog);
+
+  const mCanvas = document.createElement('canvas');
+  mCanvas.width = LOGICAL_WIDTH;
+  mCanvas.height = 400;
+  const mctx = mCanvas.getContext('2d');
   if (!mctx) throw new Error('当前环境不支持 Canvas 2D 渲染');
 
-  // Pre-calculate wrapped text & dynamic heights
+  // 1. Measure all dynamic sections without ANY truncation
   mctx.font = `15px ${FONT_FAMILY}`;
-  const strategistNoteLines = data.strategistNote ? wrapTextLines(mctx, data.strategistNote, CONTENT_WIDTH - 48, 2) : [];
-  const stageLayouts = data.stages.map(stage => {
-    const unitRows = Math.max(1, Math.ceil(stage.units.length / 4));
+  const strategistNoteLines = data.strategistNote ? wrapTextAll(mctx, data.strategistNote, CONTENT_WIDTH - 48) : [];
+  const headerH = 104 + (strategistNoteLines.length > 0 ? strategistNoteLines.length * 22 + 10 : 12);
+
+  mctx.font = `700 14.5px ${FONT_FAMILY}`;
+  const warningLines = data.warningText ? wrapTextAll(mctx, data.warningText, CONTENT_WIDTH - 190) : [];
+  const warningH = warningLines.length > 0 ? Math.max(44, 18 + warningLines.length * 21) : 0;
+
+  // Top split strip height (Left: Core alliances | Right: Unbanned critical ops)
+  const banOpsCount = data.criticalOperators.length;
+  const topStripH = banOpsCount > 4 ? 76 : 62;
+
+  // Stages adaptive measurement
+  const stageLayouts = data.stages.map((stage, stageIdx) => {
+    const showPrepInsideEarly = stageIdx === 0 && stage.units.length === 5 && data.prepZone.length > 0;
+    const cols = adaptiveColumns(stage.units.length);
+    const cardGap = 12;
+    const cardW = (CONTENT_WIDTH - 36 - cardGap * (cols - 1)) / cols;
+    const isDense5Col = cols === 5;
+    const avSize = isDense5Col ? 48 : 56;
+
+    // Measure every unit card's lines & compute tallest card per grid row
+    const unitSpecs = stage.units.map(u => {
+      const covLine = (catalog.operatorByName.get(u.opId)?.covenants ?? []).slice(0, 2).join(' · ');
+      const skillText = u.skill ? `${u.skill}技能` : '';
+      const eqText = u.equips.length ? u.equips.join('、') : u.note.replace(/\n+/g, ' · ');
+      const subText = [skillText, eqText].filter(Boolean).join(' · ') || covLine || '常规配装';
+      mctx.font = `13px ${FONT_FAMILY}`;
+      const subMaxW = cardW - (isDense5Col ? 18 : 24 + avSize);
+      const subLines = wrapTextAll(mctx, subText, Math.max(100, subMaxW));
+      const baseH = isDense5Col ? 74 + subLines.length * 18 + 12 : Math.max(88, 52 + subLines.length * 18 + (covLine && !subText.includes(covLine) ? 20 : 0) + 10);
+      return { unit: u, subLines, covLine, cardH: baseH };
+    });
+
+    const rows: { specs: typeof unitSpecs; rowH: number }[] = [];
+    for (let i = 0; i < unitSpecs.length; i += cols) {
+      const slice = unitSpecs.slice(i, i + cols);
+      const rowH = Math.max(88, ...slice.map(x => x.cardH));
+      rows.push({ specs: slice, rowH });
+    }
+    const gridH = rows.length > 0
+      ? rows.reduce((sum, r) => sum + r.rowH, 0) + Math.max(0, rows.length - 1) * 10
+      : 32;
+
     mctx.font = `14px ${FONT_FAMILY}`;
-    const noteText = [stage.stageNote.trim(), stage.gearNote.trim() ? `装备：${stage.gearNote.trim()}` : ''].filter(Boolean).join(' ｜ ');
-    const noteLines = noteText ? wrapTextLines(mctx, noteText, CONTENT_WIDTH - 40, 2) : [];
-    const height = 56 + unitRows * 96 + (noteLines.length > 0 ? 12 + noteLines.length * 20 : 0) + 18;
-    return { stage, noteLines, unitRows, height };
+    const noteLines = [stage.stageNote, stage.gearNote ? `装备要点：${stage.gearNote}` : '']
+      .filter(Boolean)
+      .flatMap(t => wrapTextAll(mctx, t, CONTENT_WIDTH - 40));
+
+    const headerRemovedText = stage.removedOps.length > 0 ? `换下：${stage.removedOps.join('、')}` : '';
+    const height = 46 + 10 + gridH
+      + (noteLines.length > 0 ? 10 + noteLines.length * 21 : 0)
+      + (showPrepInsideEarly ? 56 : 0)
+      + 12;
+    return { stage, cols, cardGap, cardW, isDense5Col, avSize, rows, noteLines, headerRemovedText, showPrepInsideEarly, height };
   });
 
-  const colW = (CONTENT_WIDTH - 32) / 3;
-  mctx.font = `14px ${FONT_FAMILY}`;
-  const summaryCols = [
-    { label: '构筑核心', color: '#f3c623', lines: wrapTextLines(mctx, data.build, colW - 32, 6) },
-    { label: '节奏运营', color: '#60a5fa', lines: wrapTextLines(mctx, data.tempo, colW - 32, 6) },
-    { label: '核心出装', color: '#34d399', lines: wrapTextLines(mctx, data.gear, colW - 32, 6) },
-  ];
-  const maxSummaryLines = Math.max(2, ...summaryCols.map(c => c.lines.length));
-  const summaryBoxH = 54 + maxSummaryLines * 22;
+  const usedInlinePrep = stageLayouts.some(l => l.showPrepInsideEarly);
+  const prepStripH = !usedInlinePrep && data.prepZone.length > 0 ? 64 : 0;
 
-  const headerH = 128 + (strategistNoteLines.length > 0 ? strategistNoteLines.length * 22 + 12 : 0);
-  const allianceH = data.alliances.length > 0 ? 64 : 0;
-  const stagesTotalH = stageLayouts.reduce((sum, s) => sum + s.height + 14, 0);
-  const prepH = data.prepZone.length > 0 ? 48 : 0;
-  const roundsH = 290;
-  const footerH = 52;
-  const totalHeight = 32 + headerH + (allianceH ? allianceH + 16 : 0) + stagesTotalH + (prepH ? prepH + 14 : 0) + summaryBoxH + 18 + roundsH + footerH + 24;
+  // Dual column Strategy (47% Build+Tempo | 53% Equip Icon Wall + Gear Notes)
+  const leftW = Math.round((CONTENT_WIDTH - 16) * 0.47);
+  const rightW = CONTENT_WIDTH - 16 - leftW;
+  mctx.font = `14.5px ${FONT_FAMILY}`;
+  const buildLines = wrapTextAll(mctx, data.build, leftW - 36);
+  const tempoLines = wrapTextAll(mctx, data.tempo, leftW - 36);
+  const leftColH = 54 + buildLines.length * 22 + 34 + tempoLines.length * 22 + 18;
 
+  const equipIconRows = data.matchedEquips.length > 0 ? Math.ceil(data.matchedEquips.length / 4) : 0;
+  const equipWallH = equipIconRows > 0 ? equipIconRows * 46 + 14 : 0;
+  const gearLines = wrapTextAll(mctx, data.gear, rightW - 36);
+  const rightColH = 50 + equipWallH + gearLines.length * 22 + 18;
+  const strategyH = Math.max(leftColH, rightColH);
+
+  // Embedded Map section (optional)
+  const mapBlockH = data.mapEntry && mapImg ? 386 : 0;
+
+  // Pace Axis (compact milestones OR full R1–R15)
+  let paceHeaderH = 44;
+  let paceRows: { cells: { label: string; badge: string; highlight: boolean; lines: string[] }[]; rowH: number }[] = [];
+  if (data.paceMode === 'compact') {
+    const mCols = 2;
+    const mCellW = (CONTENT_WIDTH - 36 - 12) / mCols;
+    mctx.font = `14px ${FONT_FAMILY}`;
+    const built = data.milestones.map(m => ({
+      label: m.roundLabel,
+      badge: m.levelLabel,
+      highlight: m.isLevelUp,
+      lines: wrapTextAll(mctx, m.action, mCellW - 24),
+    }));
+    for (let i = 0; i < built.length; i += mCols) {
+      const slice = built.slice(i, i + mCols);
+      const rowH = Math.max(66, 36 + Math.max(...slice.map(c => c.lines.length)) * 20 + 12);
+      paceRows.push({ cells: slice, rowH });
+    }
+  } else {
+    const rCols = 3;
+    const rCellW = (CONTENT_WIDTH - 36 - 20) / rCols;
+    mctx.font = `13.5px ${FONT_FAMILY}`;
+    const built = data.rounds.slice(0, 15).map(r => ({
+      label: `R${r.round}`,
+      badge: `${r.level}本`,
+      highlight: r.isManual,
+      lines: wrapTextAll(mctx, r.instruction, rCellW - 20),
+    }));
+    for (let i = 0; i < built.length; i += rCols) {
+      const slice = built.slice(i, i + rCols);
+      const rowH = Math.max(68, 34 + Math.max(...slice.map(c => c.lines.length)) * 19 + 12);
+      paceRows.push({ cells: slice, rowH });
+    }
+  }
+  const paceH = paceHeaderH + paceRows.reduce((s, r) => s + r.rowH + 10, 0) + 12;
+
+  const footerH = 48;
+  const totalHeight = 28
+    + headerH + 12
+    + (warningH > 0 ? warningH + 12 : 0)
+    + topStripH + 14
+    + stageLayouts.reduce((s, l) => s + l.height + 12, 0)
+    + (prepStripH > 0 ? prepStripH + 12 : 0)
+    + strategyH + 14
+    + (mapBlockH > 0 ? mapBlockH + 14 : 0)
+    + paceH + 14
+    + footerH + 18;
+
+  // 2. Create 2x HiDPI Canvas
   const canvas = document.createElement('canvas');
-  canvas.width = CANVAS_WIDTH;
-  canvas.height = totalHeight;
+  canvas.width = LOGICAL_WIDTH * EXPORT_PIXEL_RATIO;
+  canvas.height = totalHeight * EXPORT_PIXEL_RATIO;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('无法创建一图流画布上下文');
+  if (!ctx) throw new Error('无法创建 2x 高清一图流画布');
+  ctx.scale(EXPORT_PIXEL_RATIO, EXPORT_PIXEL_RATIO);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
-  // Background
+  // Background & crisp grid
   const bgGrad = ctx.createLinearGradient(0, 0, 0, totalHeight);
-  bgGrad.addColorStop(0, '#0b0e14');
-  bgGrad.addColorStop(1, '#111622');
+  bgGrad.addColorStop(0, '#090c12');
+  bgGrad.addColorStop(1, '#101521');
   ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, totalHeight);
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, totalHeight);
 
-  // Subtle tactical grid
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.025)';
   ctx.lineWidth = 1;
-  for (let gx = 0; gx < CANVAS_WIDTH; gx += 48) {
-    ctx.beginPath();
-    ctx.moveTo(gx, 0);
-    ctx.lineTo(gx, totalHeight);
-    ctx.stroke();
+  for (let gx = 0; gx < LOGICAL_WIDTH; gx += 48) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, totalHeight); ctx.stroke();
   }
   for (let gy = 0; gy < totalHeight; gy += 48) {
-    ctx.beginPath();
-    ctx.moveTo(0, gy);
-    ctx.lineTo(CANVAS_WIDTH, gy);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(LOGICAL_WIDTH, gy); ctx.stroke();
   }
 
-  let cursorY = 32;
+  let cursorY = 28;
 
-  // Header panel
-  drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, headerH, 10, '#141923', '#2b3344', 1.5);
-  ctx.fillStyle = '#f3c623';
+  // Header
+  drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, headerH, 8, '#131823', '#2d3748', 1.5);
+  ctx.fillStyle = '#facc15';
   ctx.fillRect(PADDING_X, cursorY, 6, headerH);
 
-  // Top badges
-  ctx.font = `700 12px ${FONT_FAMILY}`;
-  ctx.fillStyle = '#f3c623';
-  ctx.fillText('PRTS STRONGHOLD // 卫戍协议一图流攻略', PADDING_X + 24, cursorY + 30);
+  ctx.font = `700 12.5px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#facc15';
+  ctx.fillText('PRTS STRONGHOLD // 卫戍协议一图流攻略', PADDING_X + 22, cursorY + 28);
 
   const dateText = `更新 ${new Date().toISOString().slice(0, 10)}`;
-  ctx.font = `12px ${FONT_FAMILY}`;
-  ctx.fillStyle = '#7b8799';
-  const dateW = ctx.measureText(dateText).width;
-  ctx.fillText(dateText, PADDING_X + CONTENT_WIDTH - dateW - 22, cursorY + 30);
+  ctx.font = `12.5px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText(dateText, PADDING_X + CONTENT_WIDTH - ctx.measureText(dateText).width - 20, cursorY + 28);
 
-  // Title + Difficulty pill + Strategist pill
-  ctx.font = `700 32px ${FONT_FAMILY}`;
-  ctx.fillStyle = '#f8fafc';
-  const titleMaxW = CONTENT_WIDTH - 360;
-  let titleText = data.title;
-  while (ctx.measureText(titleText).width > titleMaxW && titleText.length > 4) {
-    titleText = `${titleText.slice(0, -2)}…`;
-  }
-  ctx.fillText(titleText, PADDING_X + 24, cursorY + 74);
+  ctx.font = `800 34px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(data.title, PADDING_X + 22, cursorY + 72);
 
-  const titleW = ctx.measureText(titleText).width;
-  const diffX = PADDING_X + 24 + titleW + 16;
-  ctx.font = `700 13px ${FONT_FAMILY}`;
+  const badgeStartX = PADDING_X + 22 + ctx.measureText(data.title).width + 16;
+  ctx.font = `700 13.5px ${FONT_FAMILY}`;
   const diffW = ctx.measureText(data.category).width + 20;
-  drawRoundedRect(ctx, diffX, cursorY + 49, diffW, 28, 5, 'rgba(243, 198, 35, 0.16)', '#f3c623', 1);
-  ctx.fillStyle = '#f3c623';
-  ctx.fillText(data.category, diffX + 10, cursorY + 68);
+  if (badgeStartX + diffW < PADDING_X + CONTENT_WIDTH - 24) {
+    drawRoundedRect(ctx, badgeStartX, cursorY + 46, diffW, 28, 4, 'rgba(250, 204, 21, 0.16)', '#facc15', 1);
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(data.category, badgeStartX + 10, cursorY + 65);
 
-  const stratText = `策略家：${data.strategist}`;
-  const stratW = ctx.measureText(stratText).width + 22;
-  const stratX = diffX + diffW + 10;
-  if (stratX + stratW < PADDING_X + CONTENT_WIDTH - 20) {
-    drawRoundedRect(ctx, stratX, cursorY + 49, stratW, 28, 5, 'rgba(56, 189, 248, 0.12)', 'rgba(56, 189, 248, 0.45)', 1);
-    ctx.fillStyle = '#93c5fd';
-    ctx.fillText(stratText, stratX + 11, cursorY + 68);
-  }
-
-  // Strategist note or subtitle
-  ctx.font = `14px ${FONT_FAMILY}`;
-  if (strategistNoteLines.length > 0) {
-    ctx.fillStyle = '#cbd5e1';
-    strategistNoteLines.forEach((line, i) => {
-      ctx.fillText(line, PADDING_X + 24, cursorY + 110 + i * 22);
-    });
-  } else {
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(`策略备注：${data.strategist} 体系通用路线`, PADDING_X + 24, cursorY + 110);
-  }
-  cursorY += headerH + 16;
-
-  // Alliance pills
-  if (data.alliances.length > 0) {
-    drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, allianceH, 8, '#121720', '#232b3a', 1);
-    ctx.font = `700 13px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText('目标盟约', PADDING_X + 18, cursorY + 37);
-
-    let chipX = PADDING_X + 94;
-    const chipY = cursorY + 17;
-    for (const a of data.alliances) {
-      const label = `${a.count}${a.name} · ${a.required ? '刚需' : '按需'}`;
-      ctx.font = a.required ? `700 13px ${FONT_FAMILY}` : `500 13px ${FONT_FAMILY}`;
-      const chipW = ctx.measureText(label).width + 20;
-      if (chipX + chipW > PADDING_X + CONTENT_WIDTH - 16) break;
-      const fill = a.required ? 'rgba(243, 198, 35, 0.16)' : 'rgba(148, 163, 184, 0.10)';
-      const stroke = a.required ? '#d9aa1d' : a.isPolicyCore ? '#38bdf8' : '#334155';
-      drawRoundedRect(ctx, chipX, chipY, chipW, 30, 5, fill, stroke, 1);
-      ctx.fillStyle = a.required ? '#f7d358' : '#cbd5e1';
-      ctx.fillText(label, chipX + 10, chipY + 20);
-      chipX += chipW + 8;
+    const stratText = `策略家：${data.strategist}`;
+    const stratW = ctx.measureText(stratText).width + 20;
+    const stratX = badgeStartX + diffW + 10;
+    if (stratX + stratW < PADDING_X + CONTENT_WIDTH - 16) {
+      drawRoundedRect(ctx, stratX, cursorY + 46, stratW, 28, 4, 'rgba(56, 189, 248, 0.14)', 'rgba(56, 189, 248, 0.45)', 1);
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillText(stratText, stratX + 10, cursorY + 65);
     }
-    cursorY += allianceH + 16;
   }
+
+  if (strategistNoteLines.length > 0) {
+    ctx.font = `14.5px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#d8dee9';
+    strategistNoteLines.forEach((line, i) => {
+      ctx.fillText(line, PADDING_X + 22, cursorY + 106 + i * 22);
+    });
+  }
+  cursorY += headerH + 12;
+
+  // Prep Warning Bar
+  if (warningH > 0) {
+    drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, warningH, 6, '#281b07', '#f59e0b', 1.5);
+    drawRoundedRect(ctx, PADDING_X + 12, cursorY + 9, 134, 26, 4, '#f59e0b');
+    ctx.font = `800 12.5px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#11161f';
+    ctx.fillText('▲ 局外防翻车提示', PADDING_X + 21, cursorY + 27);
+
+    ctx.font = `700 14.5px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#fef3c7';
+    warningLines.forEach((line, i) => {
+      ctx.fillText(line, PADDING_X + 160, cursorY + 27 + i * 21);
+    });
+    cursorY += warningH + 12;
+  }
+
+  // Top Split Strip: Left (Core Covenants) | Right (未Ban即玩 Critical Operators with Avatars)
+  const splitLeftW = Math.round(CONTENT_WIDTH * 0.48);
+  const splitRightW = CONTENT_WIDTH - splitLeftW - 12;
+  drawRoundedRect(ctx, PADDING_X, cursorY, splitLeftW, topStripH, 7, '#121722', '#263042', 1);
+  drawRoundedRect(ctx, PADDING_X + splitLeftW + 12, cursorY, splitRightW, topStripH, 7, '#111a24', '#243b4a', 1);
+
+  ctx.font = `700 13px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#facc15';
+  ctx.fillText('核心盟约', PADDING_X + 16, cursorY + (topStripH / 2 + 5));
+  let covX = PADDING_X + 86;
+  const covY = cursorY + (topStripH - 30) / 2;
+  for (const a of data.coreAlliances) {
+    const label = `${a.count}${a.name}${a.required ? ' · 刚需' : ''}`;
+    ctx.font = a.required ? `700 13px ${FONT_FAMILY}` : `500 13px ${FONT_FAMILY}`;
+    const cw = ctx.measureText(label).width + 18;
+    if (covX + cw > PADDING_X + splitLeftW - 12) break;
+    drawRoundedRect(ctx, covX, covY, cw, 30, 4, a.required ? 'rgba(250, 204, 21, 0.16)' : 'rgba(148, 163, 184, 0.12)', a.required ? '#eab308' : '#475569', 1);
+    ctx.fillStyle = a.required ? '#fde047' : '#e2e8f0';
+    ctx.fillText(label, covX + 9, covY + 20);
+    covX += cw + 8;
+  }
+  if (data.coreAlliances.length === 0) {
+    ctx.font = `13px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('无硬性盟约限制', covX, cursorY + (topStripH / 2 + 5));
+  }
+
+  const rightBoxX = PADDING_X + splitLeftW + 12;
+  ctx.font = `700 13px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText('未Ban即玩', rightBoxX + 14, cursorY + (topStripH / 2 + 5));
+  let critX = rightBoxX + 90;
+  const critY = cursorY + (topStripH - 34) / 2;
+  for (const c of data.criticalOperators) {
+    ctx.font = `700 13px ${FONT_FAMILY}`;
+    const nameW = ctx.measureText(c.opId).width;
+    const pillW = 36 + nameW + 12;
+    if (critX + pillW > rightBoxX + splitRightW - 10) break;
+    drawRoundedRect(ctx, critX, critY, pillW, 34, 4, '#0d131d', '#334155', 1);
+    const av = avatars?.get(c.opId) ?? null;
+    drawRoundedRect(ctx, critX + 4, critY + 4, 26, 26, 3, '#1e293b', '#eab308', 1.2);
+    if (av) {
+      ctx.drawImage(av, critX + 5, critY + 5, 24, 24);
+    } else {
+      ctx.font = `700 13px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(c.opId.slice(0, 1), critX + 11, critY + 22);
+    }
+    ctx.font = `700 13px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillText(c.opId, critX + 35, critY + 22);
+    critX += pillW + 7;
+  }
+  if (data.criticalOperators.length === 0) {
+    ctx.font = `13px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('未绑定特定必留核心干员', critX, cursorY + (topStripH / 2 + 5));
+  }
+  cursorY += topStripH + 14;
 
   // Stages
   for (const layout of stageLayouts) {
-    const { stage, noteLines, height } = layout;
-    drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, height, 8, '#131822', '#262f3f', 1);
+    const { stage, cols, cardGap, cardW, isDense5Col, avSize, rows, noteLines, headerRemovedText, showPrepInsideEarly, height } = layout;
+    drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, height, 8, '#131823', '#273142', 1);
+    drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, 42, 8, '#1a2232');
 
-    // Stage header strip
-    drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, 42, 8, '#19202e');
-    ctx.fillStyle = '#f3c623';
-    ctx.font = `700 16px ${FONT_FAMILY}`;
+    ctx.font = `800 16.5px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#facc15';
     ctx.fillText(stage.name, PADDING_X + 18, cursorY + 27);
 
-    const metaText = `${stage.startRound}~${stage.endRound}回合 · 推荐 ${stage.recommendedLevel} 本 · ${stage.units.length} 名干员`;
-    ctx.font = `13px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#94a3b8';
-    const metaW = ctx.measureText(metaText).width;
-    ctx.fillText(metaText, PADDING_X + CONTENT_WIDTH - metaW - 18, cursorY + 26);
+    const stageMeta = `${stage.startRound}~${stage.endRound}回合 · 推荐 ${stage.recommendedLevel} 本 · ${stage.units.length}人`;
+    ctx.font = `600 13px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#cbd5e1';
+    const metaW = ctx.measureText(stageMeta).width;
+    ctx.fillText(stageMeta, PADDING_X + CONTENT_WIDTH - metaW - 18, cursorY + 26);
 
-    // Operator cards (4 columns)
-    const cardGap = 12;
-    const cardW = (CONTENT_WIDTH - 36 - cardGap * 3) / 4;
-    const cardH = 84;
-    const startCardX = PADDING_X + 18;
-    let unitY = cursorY + 54;
-
-    stage.units.forEach((u, idx) => {
-      const col = idx % 4;
-      const row = Math.floor(idx / 4);
-      const cx = startCardX + col * (cardW + cardGap);
-      const cy = unitY + row * (cardH + 12);
-      const tierColor = TIER_COLORS[Math.max(0, Math.min(5, u.tier - 1))];
-      const cardStroke = u.isCore ? '#d9aa1d' : '#2a3446';
-      drawRoundedRect(ctx, cx, cy, cardW, cardH, 6, '#0f131c', cardStroke, u.isCore ? 1.5 : 1);
-
-      // Avatar box
-      const avSize = 62;
-      const avX = cx + 10;
-      const avY = cy + 11;
-      const img = avatars?.get(u.opId) ?? null;
-      drawRoundedRect(ctx, avX, avY, avSize, avSize, 5, '#1e2636', tierColor, 2);
-      if (img) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.roundRect?.(avX + 2, avY + 2, avSize - 4, avSize - 4, 4);
-        if (!ctx.roundRect) ctx.rect(avX + 2, avY + 2, avSize - 4, avSize - 4);
-        ctx.clip();
-        ctx.drawImage(img, avX + 2, avY + 2, avSize - 4, avSize - 4);
-        ctx.restore();
-      } else {
-        ctx.font = `700 22px ${FONT_FAMILY}`;
-        ctx.fillStyle = tierColor;
-        const ch = u.opId.slice(0, 1);
-        const chW = ctx.measureText(ch).width;
-        ctx.fillText(ch, avX + (avSize - chW) / 2, avY + 40);
+    if (headerRemovedText) {
+      ctx.font = `600 12.5px ${FONT_FAMILY}`;
+      const remW = ctx.measureText(headerRemovedText).width;
+      const remX = PADDING_X + CONTENT_WIDTH - metaW - remW - 34;
+      if (remX > PADDING_X + 260) {
+        drawRoundedRect(ctx, remX - 8, cursorY + 10, remW + 16, 22, 4, 'rgba(251, 113, 133, 0.16)', 'rgba(251, 113, 133, 0.5)', 1);
+        ctx.fillStyle = '#fecdd3';
+        ctx.fillText(headerRemovedText, remX, cursorY + 25);
       }
+    }
 
-      // Tier tag
-      const tierRoman = romanTiers[u.tier - 1] ?? 'I';
-      drawRoundedRect(ctx, avX - 2, avY - 2, 22, 18, 3, '#0b0e14', tierColor, 1);
-      ctx.font = `700 11px ${FONT_FAMILY}`;
-      ctx.fillStyle = tierColor;
-      const tW = ctx.measureText(tierRoman).width;
-      ctx.fillText(tierRoman, avX - 2 + (22 - tW) / 2, avY + 11);
-
-      // Name + Core badge
-      const tx = avX + avSize + 10;
-      const maxNameW = cardW - (tx - cx) - 52;
-      ctx.font = `700 15px ${FONT_FAMILY}`;
-      ctx.fillStyle = '#f1f5f9';
-      let opName = u.opId;
-      while (ctx.measureText(opName).width > maxNameW && opName.length > 2) {
-        opName = `${opName.slice(0, -2)}…`;
-      }
-      ctx.fillText(opName, tx, cy + 29);
-
-      if (u.isCore) {
-        drawRoundedRect(ctx, cx + cardW - 46, cy + 12, 36, 20, 4, '#f3c623');
-        ctx.font = `700 11px ${FONT_FAMILY}`;
-        ctx.fillStyle = '#11161f';
-        ctx.fillText('核心', cx + cardW - 39, cy + 26);
-      }
-
-      // Covenants & skill + equips
-      const covLine = (catalog.operatorByName.get(u.opId)?.covenants ?? []).slice(0, 2).join(' · ');
-      const skillText = u.skill ? `${u.skill}技能` : '';
-      const eqText = u.equips.length ? u.equips.join('、') : u.note.split('\n')[0] || covLine;
-      const subLine = [skillText, eqText].filter(Boolean).join(' · ') || '常规配装';
-      ctx.font = `12px ${FONT_FAMILY}`;
+    let rowY = cursorY + 52;
+    const startX = PADDING_X + 18;
+    if (rows.length === 0) {
+      ctx.font = `13.5px ${FONT_FAMILY}`;
       ctx.fillStyle = '#94a3b8';
-      const maxSubW = cardW - (tx - cx) - 10;
-      let subDisplay = subLine;
-      while (ctx.measureText(subDisplay).width > maxSubW && subDisplay.length > 3) {
-        subDisplay = `${subDisplay.slice(0, -2)}…`;
-      }
-      ctx.fillText(subDisplay, tx, cy + 52);
+      ctx.fillText('本阶段暂无独立上阵变动，沿用前一阶段配置平稳发育', startX, rowY + 18);
+      rowY += 32;
+    }
+    for (const row of rows) {
+      row.specs.forEach((spec, colIdx) => {
+        const u = spec.unit;
+        const cx = startX + colIdx * (cardW + cardGap);
+        const tierColor = TIER_COLORS[Math.max(0, Math.min(5, u.tier - 1))];
+        const strokeColor = u.isCore ? '#eab308' : '#2d3748';
+        drawRoundedRect(ctx, cx, rowY, cardW, row.rowH, 6, '#0e121b', strokeColor, u.isCore ? 1.5 : 1);
 
-      if (covLine && subDisplay !== covLine) {
-        ctx.fillStyle = '#64748b';
-        ctx.fillText(covLine, tx, cy + 71);
-      }
-    });
+        const isAdded = stage.addedOps.has(u.opId);
+        const avX = cx + 10;
+        const avY = rowY + 11;
+        const av = avatars?.get(u.opId) ?? null;
+        drawRoundedRect(ctx, avX, avY, avSize, avSize, 5, '#1e2636', tierColor, 2);
+        if (av) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect?.(avX + 2, avY + 2, avSize - 4, avSize - 4, 4);
+          if (!ctx.roundRect) ctx.rect(avX + 2, avY + 2, avSize - 4, avSize - 4);
+          ctx.clip();
+          ctx.drawImage(av, avX + 2, avY + 2, avSize - 4, avSize - 4);
+          ctx.restore();
+        } else {
+          ctx.font = `700 20px ${FONT_FAMILY}`;
+          ctx.fillStyle = tierColor;
+          const ch = u.opId.slice(0, 1);
+          ctx.fillText(ch, avX + (avSize - ctx.measureText(ch).width) / 2, avY + avSize * 0.65);
+        }
 
-    if (stage.units.length === 0) {
-      ctx.font = `14px ${FONT_FAMILY}`;
-      ctx.fillStyle = '#64748b';
-      ctx.fillText('本阶段暂未配置干员', startCardX, unitY + 34);
+        const tierRoman = romanTiers[u.tier - 1] ?? 'I';
+        drawRoundedRect(ctx, avX - 2, avY - 2, 20, 17, 3, '#0b0e14', tierColor, 1);
+        ctx.font = `700 10.5px ${FONT_FAMILY}`;
+        ctx.fillStyle = tierColor;
+        ctx.fillText(tierRoman, avX - 2 + (20 - ctx.measureText(tierRoman).width) / 2, avY + 10);
+
+        // Badges on top-right: 核心 / 新上
+        let badgeRight = cx + cardW - 8;
+        if (u.isCore) {
+          drawRoundedRect(ctx, badgeRight - 36, rowY + 9, 36, 19, 3, '#facc15');
+          ctx.font = `800 11px ${FONT_FAMILY}`;
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText('核心', badgeRight - 29, rowY + 22);
+          badgeRight -= 40;
+        }
+        if (isAdded) {
+          drawRoundedRect(ctx, badgeRight - 36, rowY + 9, 36, 19, 3, '#10b981');
+          ctx.font = `800 11px ${FONT_FAMILY}`;
+          ctx.fillStyle = '#062016';
+          ctx.fillText('新上', badgeRight - 29, rowY + 22);
+        }
+
+        const tx = avX + avSize + 10;
+        ctx.font = `700 15.5px ${FONT_FAMILY}`;
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(u.opId, tx, rowY + 30);
+
+        if (isDense5Col) {
+          if (spec.covLine) {
+            ctx.font = `12px ${FONT_FAMILY}`;
+            ctx.fillStyle = '#93c5fd';
+            ctx.fillText(spec.covLine, tx, rowY + 49);
+          }
+          ctx.font = `13px ${FONT_FAMILY}`;
+          ctx.fillStyle = '#e2e8f0';
+          spec.subLines.forEach((line, li) => {
+            ctx.fillText(line, cx + 10, rowY + avSize + 26 + li * 18);
+          });
+        } else {
+          ctx.font = `13px ${FONT_FAMILY}`;
+          ctx.fillStyle = '#d8dee9';
+          spec.subLines.forEach((line, li) => {
+            ctx.fillText(line, tx, rowY + 51 + li * 18);
+          });
+          if (spec.covLine && !spec.subLines.join('').includes(spec.covLine)) {
+            ctx.font = `12px ${FONT_FAMILY}`;
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillText(spec.covLine, tx, rowY + 51 + spec.subLines.length * 18 + 2);
+          }
+        }
+      });
+      rowY += row.rowH + 10;
     }
 
     if (noteLines.length > 0) {
-      const noteY = cursorY + 54 + layout.unitRows * 96 + 8;
-      ctx.font = `13px ${FONT_FAMILY}`;
-      ctx.fillStyle = '#cbd5e1';
+      ctx.font = `14px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#e5e7eb';
       noteLines.forEach((line, i) => {
-        ctx.fillText(line, PADDING_X + 18, noteY + i * 20);
+        ctx.fillText(line, startX, rowY + 8 + i * 21);
       });
+      rowY += noteLines.length * 21 + 10;
     }
 
-    cursorY += height + 14;
+    if (showPrepInsideEarly) {
+      drawRoundedRect(ctx, startX, rowY + 2, CONTENT_WIDTH - 36, 44, 5, '#0e131d', '#2d3b52', 1);
+      ctx.font = `700 13px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('整备区留牌', startX + 12, rowY + 29);
+      let px = startX + 94;
+      for (const opName of data.prepZone) {
+        const av = avatars?.get(opName) ?? null;
+        ctx.font = `700 13px ${FONT_FAMILY}`;
+        const pw = 32 + ctx.measureText(opName).width + 12;
+        if (px + pw > PADDING_X + CONTENT_WIDTH - 24) break;
+        drawRoundedRect(ctx, px, rowY + 8, pw, 32, 4, '#161e2e', '#3b4a63', 1);
+        drawRoundedRect(ctx, px + 4, rowY + 11, 26, 26, 3, '#0b0e14', '#60a5fa', 1);
+        if (av) ctx.drawImage(av, px + 5, rowY + 12, 24, 24);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillText(opName, px + 34, rowY + 28);
+        px += pw + 8;
+      }
+    }
+
+    void cols;
+    cursorY += height + 12;
   }
 
-  // PrepZone
-  if (data.prepZone.length > 0) {
-    drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, prepH, 8, '#121720', '#232b3a', 1);
-    ctx.font = `700 13px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#f3c623';
-    ctx.fillText('整备区关键留牌', PADDING_X + 18, cursorY + 29);
-    ctx.font = `13px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillText(data.prepZone.join('  /  '), PADDING_X + 132, cursorY + 29);
-    cursorY += prepH + 14;
+  // Standalone visual PrepZone strip if not embedded inside stage 0
+  if (prepStripH > 0) {
+    drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, prepStripH, 7, '#121722', '#263042', 1);
+    ctx.font = `700 14px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#facc15';
+    ctx.fillText('整备区关键留牌', PADDING_X + 18, cursorY + 37);
+    let px = PADDING_X + 138;
+    for (const opName of data.prepZone) {
+      const av = avatars?.get(opName) ?? null;
+      ctx.font = `700 13.5px ${FONT_FAMILY}`;
+      const pw = 36 + ctx.measureText(opName).width + 14;
+      if (px + pw > PADDING_X + CONTENT_WIDTH - 16) break;
+      drawRoundedRect(ctx, px, cursorY + 14, pw, 36, 5, '#0d131d', '#334155', 1);
+      drawRoundedRect(ctx, px + 5, cursorY + 18, 28, 28, 3, '#1e293b', '#60a5fa', 1);
+      if (av) {
+        ctx.drawImage(av, px + 6, cursorY + 19, 26, 26);
+      } else {
+        ctx.fillStyle = '#93c5fd';
+        ctx.fillText(opName.slice(0, 1), px + 12, cursorY + 37);
+      }
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(opName, px + 38, cursorY + 37);
+      px += pw + 10;
+    }
+    cursorY += prepStripH + 12;
   }
 
-  // Build / Tempo / Gear 3 columns
-  summaryCols.forEach((col, i) => {
-    const x = PADDING_X + i * (colW + 16);
-    drawRoundedRect(ctx, x, cursorY, colW, summaryBoxH, 8, '#131822', '#262f3f', 1);
-    ctx.fillStyle = col.color;
-    ctx.fillRect(x + 14, cursorY + 16, 4, 16);
-    ctx.font = `700 15px ${FONT_FAMILY}`;
-    ctx.fillStyle = col.color;
-    ctx.fillText(col.label, x + 26, cursorY + 29);
-    ctx.font = `13px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#d1d9e6';
-    col.lines.forEach((line, li) => {
-      ctx.fillText(line, x + 16, cursorY + 56 + li * 22);
-    });
+  // Balanced Dual-Column Strategy + Core Equipment Icon Wall
+  const leftX = PADDING_X;
+  const rightX = PADDING_X + leftW + 16;
+  drawRoundedRect(ctx, leftX, cursorY, leftW, strategyH, 8, '#131823', '#273142', 1);
+  drawRoundedRect(ctx, rightX, cursorY, rightW, strategyH, 8, '#131823', '#273142', 1);
+
+  // Left: 构筑核心 + 节奏运营
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(leftX + 16, cursorY + 18, 4, 18);
+  ctx.font = `800 16.5px ${FONT_FAMILY}`;
+  ctx.fillText('构筑核心', leftX + 28, cursorY + 33);
+  ctx.font = `14.5px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#e5e7eb';
+  buildLines.forEach((line, i) => {
+    ctx.fillText(line, leftX + 18, cursorY + 58 + i * 22);
   });
-  cursorY += summaryBoxH + 18;
 
-  // R1-R15 Round Pace 5x3 grid
-  drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, roundsH, 8, '#121720', '#262f3f', 1);
-  ctx.font = `700 15px ${FONT_FAMILY}`;
-  ctx.fillStyle = '#f3c623';
-  ctx.fillText('R1–R15 全回合运营节拍摘要', PADDING_X + 18, cursorY + 28);
+  const tempoHeaderY = cursorY + 58 + buildLines.length * 22 + 12;
+  ctx.strokeStyle = '#242e3f';
+  ctx.beginPath(); ctx.moveTo(leftX + 16, tempoHeaderY - 8); ctx.lineTo(leftX + leftW - 16, tempoHeaderY - 8); ctx.stroke();
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(leftX + 16, tempoHeaderY + 2, 4, 18);
+  ctx.font = `800 16.5px ${FONT_FAMILY}`;
+  ctx.fillText('节奏运营', leftX + 28, tempoHeaderY + 17);
+  ctx.font = `14.5px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#e5e7eb';
+  tempoLines.forEach((line, i) => {
+    ctx.fillText(line, leftX + 18, tempoHeaderY + 42 + i * 22);
+  });
 
-  const cellGap = 10;
-  const cellW = (CONTENT_WIDTH - 36 - cellGap * 4) / 5;
-  const cellH = 74;
-  data.rounds.slice(0, 15).forEach((r, idx) => {
-    const col = idx % 5;
-    const row = Math.floor(idx / 5);
-    const rx = PADDING_X + 18 + col * (cellW + cellGap);
-    const ry = cursorY + 42 + row * (cellH + 8);
-    drawRoundedRect(ctx, rx, ry, cellW, cellH, 6, '#0d1119', r.isManual ? '#4d411c' : '#1f2836', 1);
+  // Right: 核心出装 (Icon Wall + Full Notes)
+  ctx.fillStyle = '#34d399';
+  ctx.fillRect(rightX + 16, cursorY + 18, 4, 18);
+  ctx.font = `800 16.5px ${FONT_FAMILY}`;
+  ctx.fillText('核心出装', rightX + 28, cursorY + 33);
 
-    ctx.font = `700 13px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#f3c623';
-    ctx.fillText(`R${r.round}`, rx + 10, ry + 20);
+  let gearTextY = cursorY + 56;
+  if (data.matchedEquips.length > 0) {
+    const eCols = 4;
+    const eGap = 8;
+    const eCardW = (rightW - 36 - eGap * (eCols - 1)) / eCols;
+    const atlasCols = atlasMeta.columns || 12;
+    const atlasRows = atlasMeta.rows || 12;
+    data.matchedEquips.forEach((eq, idx) => {
+      const col = idx % eCols;
+      const row = Math.floor(idx / eCols);
+      const ex = rightX + 18 + col * (eCardW + eGap);
+      const ey = cursorY + 50 + row * 44;
+      drawRoundedRect(ctx, ex, ey, eCardW, 38, 5, '#0d121c', '#2b3b4e', 1);
+      drawRoundedRect(ctx, ex + 5, ey + 5, 28, 28, 4, '#1a2333', '#34d399', 1);
+      if (equipAtlasImg && eq.iconIndex !== undefined) {
+        const sw = equipAtlasImg.naturalWidth / atlasCols;
+        const sh = equipAtlasImg.naturalHeight / atlasRows;
+        const sx = (eq.iconIndex % atlasCols) * sw;
+        const sy = Math.floor(eq.iconIndex / atlasCols) * sh;
+        ctx.drawImage(equipAtlasImg, sx, sy, sw, sh, ex + 6, ey + 6, 26, 26);
+      } else {
+        ctx.font = `700 12px ${FONT_FAMILY}`;
+        ctx.fillStyle = '#34d399';
+        ctx.fillText(eq.name.slice(0, 1), ex + 13, ey + 24);
+      }
+      ctx.font = `700 12.5px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#f1f5f9';
+      let label = eq.name;
+      const maxEW = eCardW - 42;
+      while (ctx.measureText(label).width > maxEW && label.length > 3) {
+        label = label.slice(0, -1);
+      }
+      ctx.fillText(label, ex + 37, ey + 24);
+    });
+    gearTextY += equipWallH - 4;
+  }
 
-    drawRoundedRect(ctx, rx + cellW - 44, ry + 7, 34, 18, 3, 'rgba(56, 189, 248, 0.14)');
-    ctx.font = `700 11px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#7dd3fc';
-    ctx.fillText(`${r.level}本`, rx + cellW - 36, ry + 20);
+  ctx.font = `14.5px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#e5e7eb';
+  gearLines.forEach((line, i) => {
+    ctx.fillText(line, rightX + 18, gearTextY + i * 22);
+  });
+  cursorY += strategyH + 14;
 
-    ctx.font = `12px ${FONT_FAMILY}`;
+  // Optional Embedded Tactical Map
+  if (mapBlockH > 0 && data.mapEntry && mapImg) {
+    const { map, formations } = data.mapEntry;
+    const formation = formations[0];
+    drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, mapBlockH, 8, '#131823', '#2d3b52', 1);
+    ctx.font = `800 16px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(`核心站位图 · ${map.name}（${formation.name}）`, PADDING_X + 18, cursorY + 29);
+
+    const drawMapW = 580;
+    const drawMapH = Math.round((512 / 910) * drawMapW);
+    const mapX = PADDING_X + 18;
+    const mapY = cursorY + 42;
+    drawRoundedRect(ctx, mapX, mapY, drawMapW, drawMapH, 5, '#090d14', '#334155', 1);
+    ctx.drawImage(mapImg, mapX, mapY, drawMapW, drawMapH);
+
+    const quad = map.boardQuad ?? DEFAULT_BOARD_QUAD;
+    const project = createQuadProjector(quad);
+    const sxScale = drawMapW / (map.imageWidth || 910);
+    const syScale = drawMapH / (map.imageHeight || 512);
+    const toCanvasPt = (u: number, v: number): [number, number] => {
+      const [px, py] = project(u, v);
+      return [mapX + px * sxScale, mapY + py * syScale];
+    };
+
+    // Draw deployable grid lightly
+    for (let y = 0; y < map.tiles.length; y++) {
+      for (let x = 0; x < (map.tiles[y]?.length ?? 0); x++) {
+        const kind = map.tiles[y][x];
+        if (!isTileDeployable(kind)) continue;
+        const pts = [
+          toCanvasPt((x + 0.06) / 10, (y + 0.06) / 4),
+          toCanvasPt((x + 0.94) / 10, (y + 0.06) / 4),
+          toCanvasPt((x + 0.94) / 10, (y + 0.94) / 4),
+          toCanvasPt((x + 0.06) / 10, (y + 0.94) / 4),
+        ];
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        pts.slice(1).forEach(pt => ctx.lineTo(pt[0], pt[1]));
+        ctx.closePath();
+        ctx.fillStyle = kind === 'special' ? 'rgba(250, 204, 21, 0.22)' : 'rgba(52, 211, 153, 0.16)';
+        ctx.fill();
+        ctx.strokeStyle = kind === 'special' ? 'rgba(250, 204, 21, 0.72)' : 'rgba(52, 211, 153, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
+    // Draw placed operators
+    for (const p of formation.placements) {
+      const [cx, cy] = toCanvasPt((p.x + 0.5) / 10, (p.y + 0.5) / 4);
+      const unitTier = lineup.stages.flatMap(s => s.units).find(u => u.opId === p.opId)?.tier ?? catalog.operatorByName.get(p.opId)?.tier ?? 4;
+      const tColor = TIER_COLORS[Math.max(0, Math.min(5, unitTier - 1))];
+      const av = avatars?.get(p.opId) ?? null;
+      drawRoundedRect(ctx, cx - 15, cy - 15, 30, 30, 4, '#0d131d', tColor, 2);
+      if (av) ctx.drawImage(av, cx - 13, cy - 13, 26, 26);
+      ctx.font = `700 12px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#facc15';
+      const arrowOffset: Record<WorkshopDirection, [number, number]> = {
+        up: [cx - 6, cy - 18],
+        right: [cx + 16, cy + 4],
+        down: [cx - 6, cy + 26],
+        left: [cx - 26, cy + 4],
+      };
+      const [ax, ay] = arrowOffset[p.dir];
+      ctx.fillText(DIR_GLYPHS[p.dir], ax, ay);
+    }
+
+    // Right legend of ordered placements
+    const legX = mapX + drawMapW + 18;
+    const legW = CONTENT_WIDTH - 36 - drawMapW - 18;
+    ctx.font = `700 13.5px ${FONT_FAMILY}`;
     ctx.fillStyle = '#cbd5e1';
-    const rLines = wrapTextLines(ctx, r.instruction.trim() || '按节奏稳步发育', cellW - 20, 2);
-    rLines.forEach((line, li) => {
-      ctx.fillText(line, rx + 10, ry + 42 + li * 16);
-    });
-  });
-  cursorY += roundsH + 16;
+    ctx.fillText(`站位顺位与朝向（${formation.placements.length} 人）`, legX, mapY + 18);
 
-  // Footer
-  ctx.font = `12px ${FONT_FAMILY}`;
-  ctx.fillStyle = '#64748b';
-  ctx.fillText('PRTS Stronghold · 卫戍协议战术终端自动生成一图流（可在工坊弹窗下载 / 复制 / 替换）', PADDING_X, cursorY + 18);
+    const colCoords = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+    const dirNames: Record<WorkshopDirection, string> = { up: '朝上', right: '朝右', down: '朝下', left: '朝左' };
+    formation.placements.slice(0, 8).forEach((p, idx) => {
+      const ly = mapY + 32 + idx * 36;
+      drawRoundedRect(ctx, legX, ly, legW, 31, 4, '#0d121c', '#253145', 1);
+      const av = avatars?.get(p.opId) ?? null;
+      drawRoundedRect(ctx, legX + 4, ly + 4, 23, 23, 3, '#1e293b', '#facc15', 1);
+      if (av) ctx.drawImage(av, legX + 5, ly + 5, 21, 21);
+      ctx.font = `700 13px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(`${p.order}. ${p.opId}`, legX + 34, ly + 20);
+      const posStr = `${colCoords[p.x] ?? p.x}${p.y + 1} · ${dirNames[p.dir]}`;
+      ctx.font = `600 12.5px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(posStr, legX + legW - ctx.measureText(posStr).width - 10, ly + 20);
+    });
+    cursorY += mapBlockH + 14;
+  }
+
+  // Pace Axis (Compact milestones or Full R1–R15)
+  drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, paceH, 8, '#121722', '#273142', 1);
+  ctx.font = `800 16.5px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#facc15';
+  ctx.fillText(data.paceMode === 'compact' ? '核心升本与运营节奏轴' : 'R1–R15 完整逐回合节拍表', PADDING_X + 18, cursorY + 29);
+
+  let pY = cursorY + paceHeaderH;
+  const pCols = data.paceMode === 'compact' ? 2 : 3;
+  const pGap = data.paceMode === 'compact' ? 12 : 10;
+  const pCellW = (CONTENT_WIDTH - 36 - pGap * (pCols - 1)) / pCols;
+  for (const row of paceRows) {
+    row.cells.forEach((cell, cIdx) => {
+      const rx = PADDING_X + 18 + cIdx * (pCellW + pGap);
+      const bg = cell.highlight ? 'rgba(250, 204, 21, 0.08)' : '#0d121c';
+      const stroke = cell.highlight ? '#ca8a04' : '#243042';
+      drawRoundedRect(ctx, rx, pY, pCellW, row.rowH, 6, bg, stroke, cell.highlight ? 1.5 : 1);
+
+      ctx.font = `800 14px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(cell.label, rx + 12, pY + 23);
+
+      ctx.font = `700 12px ${FONT_FAMILY}`;
+      const bW = ctx.measureText(cell.badge).width + 14;
+      drawRoundedRect(ctx, rx + pCellW - bW - 10, pY + 8, bW, 21, 4, cell.highlight ? '#facc15' : 'rgba(56, 189, 248, 0.16)');
+      ctx.fillStyle = cell.highlight ? '#0f172a' : '#7dd3fc';
+      ctx.fillText(cell.badge, rx + pCellW - bW - 3, pY + 23);
+
+      ctx.font = `${data.paceMode === 'compact' ? 14 : 13.5}px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#e5e7eb';
+      cell.lines.forEach((line, li) => {
+        ctx.fillText(line, rx + 12, pY + 46 + li * 20);
+      });
+    });
+    pY += row.rowH + 10;
+  }
+  cursorY += paceH + 14;
+
+  // Clean Community Footer
+  ctx.font = `600 13px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText(`PRTS Stronghold · 卫戍协议战术终端 // 一图流攻略    更新：${new Date().toISOString().slice(0, 10)}`, PADDING_X, cursorY + 18);
 
   return canvas;
 }
 
-export async function renderLineupInfographic(lineup: WorkshopLineup): Promise<RenderedInfographicResult> {
-  const uniqueOps = [...new Set(lineup.stages.flatMap(s => s.units.map(u => u.opId)))];
-  const avatarEntries = await Promise.all(uniqueOps.map(async opId => {
-    const url = getPrimaryOperatorAvatar(opId);
-    const img = url ? await loadSafeImage(url) : null;
-    return [opId, img] as const;
-  }));
+export async function renderLineupInfographic(
+  lineup: WorkshopLineup,
+  options: InfographicRenderOptions = {}
+): Promise<RenderedInfographicResult> {
+  const catalog = getActiveSeasonCatalog();
+  const sections = extractInfographicSections(lineup, options, catalog);
+  const uniqueOps = [
+    ...new Set([
+      ...lineup.stages.flatMap(s => s.units.map(u => u.opId)),
+      ...lineup.prepZone,
+      ...sections.criticalOperators.map(c => c.opId),
+      ...(sections.mapEntry?.formations[0]?.placements.map(p => p.opId) ?? []),
+    ]),
+  ];
+
+  const [avatarEntries, mapImg, equipAtlasImg] = await Promise.all([
+    Promise.all(uniqueOps.map(async opId => {
+      const url = getPrimaryOperatorAvatar(opId);
+      const img = url ? await loadSafeImage(url) : null;
+      return [opId, img] as const;
+    })),
+    sections.mapEntry?.map.imageUrl ? loadSafeImage(sections.mapEntry.map.imageUrl) : Promise.resolve(null),
+    (() => {
+      const url = resolveEquipAtlasImageUrl();
+      return url ? loadSafeImage(url) : Promise.resolve(null);
+    })(),
+  ]);
   const avatarMap = new Map(avatarEntries);
 
-  let canvas = await paintInfographicCanvas(lineup, avatarMap);
+  let canvas = await paintInfographicCanvas(lineup, options, avatarMap, mapImg, equipAtlasImg);
   let pngBlob = await canvasToBlobSafe(canvas, 'image/png');
   let usedSafeVectorFallback = false;
 
   if (!pngBlob) {
-    // Re-render without raster avatars so any strict CORS/file origin security rule cannot block export.
     usedSafeVectorFallback = true;
-    canvas = await paintInfographicCanvas(lineup, null);
+    canvas = await paintInfographicCanvas(lineup, options, null, null, null);
     pngBlob = await canvasToBlobSafe(canvas, 'image/png');
   }
   if (!pngBlob) {
@@ -607,6 +1276,7 @@ export async function renderLineupInfographic(lineup: WorkshopLineup): Promise<R
     storageDataUrl,
     width: canvas.width,
     height: canvas.height,
+    pixelRatio: EXPORT_PIXEL_RATIO,
     usedSafeVectorFallback,
   };
 }

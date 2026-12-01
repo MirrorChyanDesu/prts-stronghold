@@ -364,7 +364,17 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
   const covenants = lineup.alliances.map(a => `${a.count}${a.name}（${a.required ? '刚需' : '按需'}）`);
   const effectiveBan = resolveEffectiveBanPolicy(lineup);
   const allianceByName = new Map(lineup.alliances.map(a => [a.name, a]));
-  const cardCovenants = effectiveBan.coreCovenants.map(name => {
+  const selectedSet = new Set(effectiveBan.coreCovenants);
+  const cardCovenantNames = effectiveBan.strictCoreOnly
+    ? (effectiveBan.coreCovenants.length > 0 ? effectiveBan.coreCovenants : getDefaultCardCovenantNames(lineup, 4))
+    : [...lineup.alliances]
+        .sort((a, b) =>
+          Number(selectedSet.has(b.name)) - Number(selectedSet.has(a.name))
+          || Number(b.required) - Number(a.required)
+          || b.count - a.count)
+        .slice(0, 5)
+        .map(a => a.name);
+  const cardCovenants = cardCovenantNames.map(name => {
     const a = allianceByName.get(name);
     return a ? `${a.count}${a.name}（${a.required ? '刚需' : '按需'}）` : name;
   });
