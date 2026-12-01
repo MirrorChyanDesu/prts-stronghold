@@ -42,6 +42,7 @@ import { PlanACovenantPills, PlanAPortrait } from '../components/PlanACardParts'
 import { summarizeBlockedReasons } from '../components/guidePresentation';
 import { DesktopDialog } from './DesktopDialog';
 import { EquipIcon } from './EquipIcon';
+import { useDragScroll, useNestedDragScroll, type NestedDragScrollRule } from './useDragScroll';
 import {
   DIR_ARROW,
   MAP_COL_LABELS,
@@ -104,6 +105,32 @@ const LazyDesktopCompGuide = lazy(() =>
 const CATEGORIES: readonly WorkshopDifficulty[] = ['新手轮椅', '进阶公式', '高难上限'];
 const SHOP_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 
+type OperatorTierFilter = number | 'assist' | undefined;
+function OperatorTierButtons({ label, value, onChange }: {
+  label: string; value: OperatorTierFilter; onChange: (value: OperatorTierFilter) => void;
+}) {
+  return (
+    <div className="w-seg-group" aria-label={label}>
+      {['全部', ...romanTiers, '外援'].map((text, i) => {
+        const option = i === 0 ? undefined : text === '外援' ? 'assist' : i;
+        return (
+          <button key={text} type="button" className="w-seg-btn" aria-pressed={value === option}
+            onClick={() => onChange(value === option ? undefined : option)}>
+            {text}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const GUIDE_PREVIEW_SCROLL_RULES: readonly NestedDragScrollRule[] = [
+  {
+    selector: '.d-phase-body, .d-guide-tab-content, .d-guide-right, .d-dialog-content, .d-route-brief',
+    options: { direction: 'vertical' },
+  },
+];
+
 export const WORKSHOP_OP_MIME = 'application/x-prts-workshop-op';
 export const WORKSHOP_EQUIP_MIME = 'application/x-prts-workshop-equip';
 
@@ -136,6 +163,7 @@ export interface LineupWorkshopViewProps {
   defaultSelectedUnitOpId?: string | null;
   defaultDialog?: DialogKind;
   defaultAddTarget?: 'stage' | 'prep';
+  defaultSubView?: SubView;
 }
 
 type SubView = 'stages' | 'maps';
@@ -236,6 +264,7 @@ export function LineupWorkshopView({
   defaultSelectedUnitOpId = null,
   defaultDialog = null,
   defaultAddTarget = 'stage',
+  defaultSubView = 'stages',
 }: LineupWorkshopViewProps) {
   const [catalog, setCatalog] = useState<SeasonCatalog>(() => getActiveSeasonCatalog());
   useEffect(() => subscribeSeasonCatalog(() => setCatalog(getActiveSeasonCatalog())), []);
@@ -275,7 +304,7 @@ export function LineupWorkshopView({
   const [draftTime, setDraftTime] = useState<string>(initialState.draftTime);
   const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
 
-  const [subView, setSubView] = useState<SubView>('stages');
+  const [subView, setSubView] = useState<SubView>(defaultSubView);
   const [activeStageId, setActiveStageId] = useState<string>(
     () => initialState.lineup.stages.at(-1)?.id ?? initialState.lineup.stages[0]?.id ?? '',
   );
@@ -289,14 +318,14 @@ export function LineupWorkshopView({
   const [drawerTab, setDrawerTab] = useState<DrawerTab>(defaultDrawerTab);
 
   // Operator & equip library filters (bottom drawer + centered picker modals)
-  const [opTierFilter, setOpTierFilter] = useState<number | undefined>(undefined);
+  const [opTierFilter, setOpTierFilter] = useState<OperatorTierFilter>(undefined);
   const [opCoreCov, setOpCoreCov] = useState('');
   const [opSubCov, setOpSubCov] = useState('');
   const [opQuery, setOpQuery] = useState('');
   const [equipCategoryFilter, setEquipCategoryFilter] = useState<'全部' | '转职装备' | '核心装备'>('全部');
   const [equipQuery, setEquipQuery] = useState('');
 
-  const [modalOpTierFilter, setModalOpTierFilter] = useState<number | undefined>(undefined);
+  const [modalOpTierFilter, setModalOpTierFilter] = useState<OperatorTierFilter>(undefined);
   const [modalOpCoreCov, setModalOpCoreCov] = useState('');
   const [modalOpSubCov, setModalOpSubCov] = useState('');
   const [modalOpQuery, setModalOpQuery] = useState('');
@@ -347,6 +376,27 @@ export function LineupWorkshopView({
   const r1InputRef = useRef<HTMLInputElement>(null);
   const importFileInputRef = useRef<HTMLInputElement>(null);
   const dropLeaveTimerRef = useRef<number | null>(null);
+
+  // Drag-scroll bindings for every scrollable container in workshop & modals
+  const stratListDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const canvasDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const sideScrollDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const opDrawerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const equipDrawerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const mapsSidebarDragRef = useDragScroll<HTMLElement>({ direction: 'vertical' });
+  const mapBoardDragRef = useDragScroll<HTMLDivElement>({ direction: 'both' });
+  const mapTrayDragRef = useDragScroll<HTMLDivElement>({ direction: 'horizontal', wheelHorizontal: true });
+  const savedListDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const officialTemplatesListDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const opPickerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const opPickerChipsDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const equipPickerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const equipPickerChipsDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const dialogContentDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
+  const guidePreviewHostRef = useNestedDragScroll<HTMLDivElement>(
+    dialog === 'previewGuide',
+    GUIDE_PREVIEW_SCROLL_RULES,
+  );
 
   const showToast = useCallback((message: string, tone: ToastState['tone'] = 'info') => {
     setToast({ id: Date.now() + Math.random(), message, tone });
@@ -579,7 +629,8 @@ export function LineupWorkshopView({
     () =>
       filterCatalogOperators(catalog, {
         query: opQuery,
-        tier: opTierFilter,
+        tier: typeof opTierFilter === 'number' ? opTierFilter : undefined,
+        pool: opTierFilter === 'assist' ? 'assist' : 'all',
         coreCovenant: opCoreCov || undefined,
         subCovenant: opSubCov || undefined,
       }),
@@ -611,7 +662,8 @@ export function LineupWorkshopView({
     () =>
       filterCatalogOperators(catalog, {
         query: modalOpQuery,
-        tier: modalOpTierFilter,
+        tier: typeof modalOpTierFilter === 'number' ? modalOpTierFilter : undefined,
+        pool: modalOpTierFilter === 'assist' ? 'assist' : 'all',
         coreCovenant: modalOpCoreCov || undefined,
         subCovenant: modalOpSubCov || undefined,
       }),
@@ -1110,7 +1162,7 @@ export function LineupWorkshopView({
                       </button>
                     )}
                   </div>
-                  <div className="w-popover-list">
+                  <div ref={stratListDragRef} className="w-popover-list w-scroll w-drag-scroll">
                     {filteredStrategists.map(s => (
                       <button
                         key={s.id}
@@ -1121,7 +1173,7 @@ export function LineupWorkshopView({
                           setStratMenuOpen(false);
                         }}
                       >
-                        <img src={s.image} alt={s.name} loading="lazy" />
+                        <img src={s.image} alt={s.name} loading="lazy" draggable={false} />
                         <div className="w-strat-item-body">
                           <strong>{s.name} · {s.title}</strong>
                           <small>{s.effect}</small>
@@ -1300,7 +1352,8 @@ export function LineupWorkshopView({
           <div className="w-stages-split">
             {/* Left WYSIWYG Stage Canvas */}
             <div
-              className="w-canvas"
+              ref={canvasDragRef}
+              className="w-canvas w-scroll w-drag-scroll"
               onDragEnter={e => {
                 if (getActiveDragKind(e.dataTransfer, draggingPayload) !== 'operator') return;
                 e.preventDefault();
@@ -1635,6 +1688,7 @@ export function LineupWorkshopView({
                         fallbackClassName="w-unit-portrait-fallback"
                       />
                       <span className="w-unit-scrim" aria-hidden="true" />
+                      {opEntry?.isAssist && <span className="w-assist-badge">外援</span>}
 
                       <div className="w-unit-card-top">
                         <span className="w-tier-tag" data-tier={unit.tier}>{tierRoman}</span>
@@ -1933,7 +1987,7 @@ export function LineupWorkshopView({
                 </button>
               </div>
 
-              <div className="w-side-scroll">
+              <div ref={sideScrollDragRef} className="w-side-scroll w-scroll w-drag-scroll">
                 {sideTab === 'rounds' ? (
                   lineup.rounds.map(r => {
                     const inActiveStage =
@@ -2179,27 +2233,7 @@ export function LineupWorkshopView({
             {drawerOpen && drawerTab === 'operators' && (
               <>
                 <div className="w-drawer-filters">
-                  <div className="w-seg-group" aria-label="干员等阶筛选">
-                    <button
-                      type="button"
-                      className="w-seg-btn"
-                      aria-pressed={opTierFilter === undefined}
-                      onClick={() => setOpTierFilter(undefined)}
-                    >
-                      全部
-                    </button>
-                    {romanTiers.map((roman, idx) => (
-                      <button
-                        key={roman}
-                        type="button"
-                        className="w-seg-btn"
-                        aria-pressed={opTierFilter === idx + 1}
-                        onClick={() => setOpTierFilter(prev => (prev === idx + 1 ? undefined : idx + 1))}
-                      >
-                        {roman}
-                      </button>
-                    ))}
-                  </div>
+                  <OperatorTierButtons label="干员等阶筛选" value={opTierFilter} onChange={setOpTierFilter} />
 
                   <select
                     className="w-select"
@@ -2240,7 +2274,7 @@ export function LineupWorkshopView({
                           setOpQuery('');
                         }
                       }}
-                      placeholder="搜干员（中文/拼音/首字母/简称），按 Enter 直接加入当前阶段"
+                      placeholder="搜干员（中文/拼音/首字母/俗称，如火陈、ew）"
                       aria-label="搜索干员"
                     />
                   </div>
@@ -2261,7 +2295,7 @@ export function LineupWorkshopView({
                   )}
                 </div>
 
-                <div className="w-drawer-grid" role="list" aria-label="可选干员列表">
+                <div ref={opDrawerGridDragRef} className="w-drawer-grid w-scroll w-drag-scroll" role="list" aria-label="可选干员列表">
                   {filteredOperators.map(op => {
                     const inStage = activeStage.units.some(u => u.opId === op.name);
                     const inPrep = lineup.prepZone.includes(op.name);
@@ -2291,6 +2325,7 @@ export function LineupWorkshopView({
                           fallbackClassName="w-pool-portrait-fallback"
                         />
                         <span className="w-pool-scrim" aria-hidden="true" />
+                        {op.isAssist && <span className="w-assist-badge">外援</span>}
                         <div className="w-pool-card-meta">
                           <div className="w-pool-card-name">
                             <span className="w-tier-tag" data-tier={op.tier}>{op.tierRoman}</span>
@@ -2352,7 +2387,7 @@ export function LineupWorkshopView({
                   </div>
                 </div>
 
-                <div className="w-drawer-grid is-equips" role="list" aria-label="可选装备列表">
+                <div ref={equipDrawerGridDragRef} className="w-drawer-grid is-equips w-scroll w-drag-scroll" role="list" aria-label="可选装备列表">
                   {filteredEquips.map(eq => {
                     const equipped = selectedUnit?.equips.includes(eq.name) ?? false;
                     const isDragging = draggingPayload?.kind === 'equip' && draggingPayload.name === eq.name;
@@ -2397,7 +2432,7 @@ export function LineupWorkshopView({
       {subView === 'maps' && activeMap && (
         <div className="w-maps-body">
           {/* Left Map Group List */}
-          <aside className="w-maps-sidebar" aria-label="地图列表">
+          <aside ref={mapsSidebarDragRef} className="w-maps-sidebar w-scroll w-drag-scroll" aria-label="地图列表">
             <div className="w-map-group-title">
               <span>领袖 / 终局场地</span>
               <span>{bossMaps.length}</span>
@@ -2416,7 +2451,7 @@ export function LineupWorkshopView({
                     onClick={() => selectWorkshopMap(m.id)}
                     title={m.name}
                   >
-                    <img src={m.imageUrl} alt="" />
+                    <img src={m.imageUrl} alt="" draggable={false} />
                     <div className="w-map-item-info">
                       <small>{m.region}</small>
                       <strong>{m.shortName}</strong>
@@ -2448,7 +2483,7 @@ export function LineupWorkshopView({
                         aria-selected={m.id === activeMap.id}
                         onClick={() => selectWorkshopMap(m.id)}
                       >
-                        <img src={m.imageUrl} alt="" />
+                        <img src={m.imageUrl} alt="" draggable={false} />
                         <div className="w-map-item-info">
                           <small>{m.region}</small>
                           <strong>{m.shortName}</strong>
@@ -2604,7 +2639,7 @@ export function LineupWorkshopView({
             </div>
 
             {activeFormation && (
-              <div className="w-map-board-wrap">
+              <div ref={mapBoardDragRef} className="w-map-board-wrap w-scroll w-drag-scroll">
                 <div className="w-map-grid-shell">
                   <div className="w-map-col-axis" aria-hidden="true">
                     <span />
@@ -2711,7 +2746,7 @@ export function LineupWorkshopView({
                               {placement ? (
                                 <div className="w-tile-unit">
                                   {avatar ? (
-                                    <img src={avatar} alt={placement.opId} loading="lazy" />
+                                    <img src={avatar} alt={placement.opId} loading="lazy" draggable={false} />
                                   ) : (
                                     <span className="w-tile-fallback">{placement.opId.slice(0, 2)}</span>
                                   )}
@@ -2760,7 +2795,7 @@ export function LineupWorkshopView({
             )}
 
             {/* Bottom Deployable Operators Tray */}
-            <div className="w-map-tray" aria-label="本阵容待部署干员">
+            <div ref={mapTrayDragRef} className="w-map-tray w-scroll w-drag-scroll" aria-label="本阵容待部署干员">
               <span className="w-tray-title">本阵容待部署干员 ({deployablePool.length})</span>
               {deployablePool.map(opName => {
                 const placed = activeFormation?.placements.find(p => p.opId === opName);
@@ -2860,12 +2895,18 @@ export function LineupWorkshopView({
 
       {/* Modals */}
       {dialog === 'savedLibrary' && (
-        <DesktopDialog title={`本地已保存自建阵容 (${savedLineups.length})`} onClose={() => setDialog(null)}>
+        <DesktopDialog
+          key="savedLibrary"
+          title={`本地已保存自建阵容 (${savedLineups.length})`}
+          onClose={() => setDialog(null)}
+          contentRef={dialogContentDragRef}
+          contentClassName="w-scroll w-drag-scroll"
+        >
           <div className="w-modal-stack">
             {savedLineups.length === 0 ? (
               <p className="d-muted">暂无本地保存的阵容。完成创作后点击右上角「校验并保存」即可存入此处。</p>
             ) : (
-              <div className="w-template-list">
+              <div ref={savedListDragRef} className="w-template-list w-scroll w-drag-scroll">
                 {savedLineups.map(item => (
                   <div key={item.id} className="w-template-card">
                     <div className="w-template-card-head">
@@ -2903,7 +2944,13 @@ export function LineupWorkshopView({
       )}
 
       {dialog === 'officialTemplates' && (
-        <DesktopDialog title={`复刻官方 / 社区公式 (${META_COMPS.length})`} onClose={() => setDialog(null)}>
+        <DesktopDialog
+          key="officialTemplates"
+          title={`复刻官方 / 社区公式 (${META_COMPS.length})`}
+          onClose={() => setDialog(null)}
+          contentRef={dialogContentDragRef}
+          contentClassName="w-scroll w-drag-scroll"
+        >
           <div className="w-modal-stack w-dialog-preview">
             <div className="w-modal-actions">
               <div className="w-drawer-search" style={{ flex: 1 }}>
@@ -2931,7 +2978,7 @@ export function LineupWorkshopView({
               </div>
             </div>
 
-            <div className="w-template-list">
+            <div ref={officialTemplatesListDragRef} className="w-template-list w-scroll w-drag-scroll">
               {filteredTemplates.map(comp => (
                 <button
                   key={comp.id}
@@ -2957,7 +3004,13 @@ export function LineupWorkshopView({
       )}
 
       {dialog === 'importJson' && (
-        <DesktopDialog title="导入阵容 JSON" onClose={() => setDialog(null)}>
+        <DesktopDialog
+          key="importJson"
+          title="导入阵容 JSON"
+          onClose={() => setDialog(null)}
+          contentRef={dialogContentDragRef}
+          contentClassName="w-scroll w-drag-scroll"
+        >
           <div className="w-modal-stack">
             <div className="w-modal-actions">
               <input
@@ -3008,7 +3061,13 @@ export function LineupWorkshopView({
       )}
 
       {dialog === 'previewCard' && (
-        <DesktopDialog title="01 战术跟打 · 列表卡片 1:1 预览" onClose={() => setDialog(null)}>
+        <DesktopDialog
+          key="previewCard"
+          title="01 战术跟打 · 列表卡片 1:1 预览"
+          onClose={() => setDialog(null)}
+          contentRef={dialogContentDragRef}
+          contentClassName="w-scroll w-drag-scroll"
+        >
           <div className="w-modal-stack w-dialog-preview">
             <div className="w-ban-sim-box">
               <div className="w-ban-sim-head">
@@ -3159,8 +3218,8 @@ export function LineupWorkshopView({
       )}
 
       {dialog === 'previewGuide' && (
-        <DesktopDialog title="01 战术跟打 · 实战视角 1:1 预览" onClose={() => setDialog(null)}>
-          <div className="w-dialog-wide w-guide-preview-host">
+        <DesktopDialog key="previewGuide" title="01 战术跟打 · 实战视角 1:1 预览" onClose={() => setDialog(null)}>
+          <div ref={guidePreviewHostRef} className="w-dialog-wide w-guide-preview-host">
             <Suspense fallback={<p className="d-muted">正在加载跟打视图…</p>}>
               <LazyDesktopCompGuide
                 comp={previewComp}
@@ -3180,7 +3239,13 @@ export function LineupWorkshopView({
       )}
 
       {dialog === 'validationErrors' && (
-        <DesktopDialog title="校验未通过 · 请先补全必填项" onClose={() => setDialog(null)}>
+        <DesktopDialog
+          key="validationErrors"
+          title="校验未通过 · 请先补全必填项"
+          onClose={() => setDialog(null)}
+          contentRef={dialogContentDragRef}
+          contentClassName="w-scroll w-drag-scroll"
+        >
           <div className="w-modal-stack">
             <p className="d-muted" style={{ margin: 0 }}>
               以下项目未满足发布规范，点击右侧按钮可直接定位修复：
@@ -3203,7 +3268,13 @@ export function LineupWorkshopView({
       )}
 
       {dialog === 'saveSuccess' && (
-        <DesktopDialog title="校验通过 · 已保存到本地阵容库" onClose={() => setDialog(null)}>
+        <DesktopDialog
+          key="saveSuccess"
+          title="校验通过 · 已保存到本地阵容库"
+          onClose={() => setDialog(null)}
+          contentRef={dialogContentDragRef}
+          contentClassName="w-scroll w-drag-scroll"
+        >
           <div className="w-modal-stack">
             <div className="w-success-banner">
               <div>
@@ -3242,6 +3313,7 @@ export function LineupWorkshopView({
 
       {dialog === 'operatorPicker' && activeStage && (
         <DesktopDialog
+          key="operatorPicker"
           title={modalAddTarget === 'prep' ? '添加干员 · 整备区' : `添加干员 · ${activeStage.name}`}
           onClose={() => setDialog(null)}
         >
@@ -3267,7 +3339,7 @@ export function LineupWorkshopView({
                   </button>
                 </div>
 
-                <div className="w-picker-selected-chips">
+                <div ref={opPickerChipsDragRef} className="w-picker-selected-chips w-scroll w-drag-scroll">
                   {modalAddTarget === 'stage' ? (
                     <>
                       <span className="w-picker-count">当前已选 {activeStage.units.length} 人：</span>
@@ -3320,27 +3392,7 @@ export function LineupWorkshopView({
               </div>
 
               <div className="w-picker-filters">
-                <div className="w-seg-group" aria-label="弹窗干员等阶筛选">
-                  <button
-                    type="button"
-                    className="w-seg-btn"
-                    aria-pressed={modalOpTierFilter === undefined}
-                    onClick={() => setModalOpTierFilter(undefined)}
-                  >
-                    全部
-                  </button>
-                  {romanTiers.map((roman, idx) => (
-                    <button
-                      key={roman}
-                      type="button"
-                      className="w-seg-btn"
-                      aria-pressed={modalOpTierFilter === idx + 1}
-                      onClick={() => setModalOpTierFilter(prev => (prev === idx + 1 ? undefined : idx + 1))}
-                    >
-                      {roman}
-                    </button>
-                  ))}
-                </div>
+                <OperatorTierButtons label="弹窗干员等阶筛选" value={modalOpTierFilter} onChange={setModalOpTierFilter} />
 
                 <select
                   className="w-select"
@@ -3382,7 +3434,7 @@ export function LineupWorkshopView({
                         setModalOpQuery('');
                       }
                     }}
-                    placeholder="搜干员（中文/拼音/首字母/简称），按 Enter 直接加入"
+                    placeholder="搜干员（中文/拼音/首字母/俗称，如火陈、ew）"
                     aria-label="弹窗搜索干员"
                   />
                 </div>
@@ -3404,7 +3456,7 @@ export function LineupWorkshopView({
               </div>
             </div>
 
-            <div className="w-picker-grid is-operators" role="list" aria-label="弹窗可选干员网格">
+            <div ref={opPickerGridDragRef} className="w-picker-grid is-operators w-scroll w-drag-scroll" role="list" aria-label="弹窗可选干员网格">
               {modalFilteredOperators.map(op => {
                 const inStage = activeStage.units.some(u => u.opId === op.name);
                 const inPrep = lineup.prepZone.includes(op.name);
@@ -3426,6 +3478,7 @@ export function LineupWorkshopView({
                       fallbackClassName="w-pool-portrait-fallback"
                     />
                     <span className="w-pool-scrim" aria-hidden="true" />
+                    {op.isAssist && <span className="w-assist-badge">外援</span>}
                     {isActive && (
                       <span className="w-picker-card-badge is-active">
                         {modalAddTarget === 'prep' ? '在整备' : '已在阵'}
@@ -3466,8 +3519,9 @@ export function LineupWorkshopView({
                 ) : (
                   <span className="d-muted">
                     {modalAddTarget === 'prep'
-                      ? `整备区已选 ${lineup.prepZone.length} 名 · 共 ${modalFilteredOperators.length} 名可选 · 支持连续点选`
-                      : `「${activeStage.name}」已选 ${activeStage.units.length} 名 · 共 ${modalFilteredOperators.length} 名可选 · 支持连续点选`}
+                      ? `整备区已选 ${lineup.prepZone.length} 名`
+                      : `「${activeStage.name}」已选 ${activeStage.units.length} 名`}
+                    {` · 共 ${modalFilteredOperators.length} 名可选（含 ${modalFilteredOperators.filter(op => op.isAssist).length} 名外援） · 支持连续点选`}
                   </span>
                 )}
               </div>
@@ -3480,12 +3534,12 @@ export function LineupWorkshopView({
       )}
 
       {dialog === 'equipPicker' && selectedUnit && activeStage && (
-        <DesktopDialog title={`为 ${selectedUnit.opId} 配置装备`} onClose={() => setDialog(null)}>
+        <DesktopDialog key="equipPicker" title={`为 ${selectedUnit.opId} 配置装备`} onClose={() => setDialog(null)}>
           <div className="w-picker-modal">
             <div className="w-picker-top">
               <div className="w-picker-status-bar">
                 <span className="w-picker-count">已挂装备 ({selectedUnit.equips.length})：</span>
-                <div className="w-picker-selected-chips">
+                <div ref={equipPickerChipsDragRef} className="w-picker-selected-chips w-scroll w-drag-scroll">
                   {selectedUnit.equips.map(eqName => (
                     <button
                       key={eqName}
@@ -3560,7 +3614,7 @@ export function LineupWorkshopView({
               </div>
             </div>
 
-            <div className="w-picker-grid is-equips" role="list" aria-label="弹窗可选装备网格">
+            <div ref={equipPickerGridDragRef} className="w-picker-grid is-equips w-scroll w-drag-scroll" role="list" aria-label="弹窗可选装备网格">
               {modalFilteredEquips.map(eq => {
                 const equipped = selectedUnit.equips.includes(eq.name);
                 return (

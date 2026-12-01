@@ -52,7 +52,7 @@ import './desktop/desktop.css';
 import './desktop/mumuDrawer.css';
 import './desktop/lineupWorkshop.css';
 
-type PrimaryDomain = 'guide' | 'reports' | 'reference' | 'fun' | 'workshop';
+type PrimaryDomain = 'guide' | 'workshop' | 'reports' | 'reference' | 'fun';
 type ReferenceTab = PactReferenceTab | 'transfers';
 
 const desktopAPI = window.electronAPI;
@@ -490,6 +490,17 @@ export default function App() {
           >
             <span className="d-nav-code">01</span>战术跟打
           </a>
+          <a
+            href="#workshop"
+            aria-current={activeDomain === 'workshop' ? 'page' : undefined}
+            onClick={(e) => {
+              e.preventDefault();
+              switchDomain('workshop');
+            }}
+            title="阵容工坊：双视图创作、禁选适配预览与全地图站位配置"
+          >
+            <span className="d-nav-code">02</span>阵容工坊
+          </a>
           {(desktopAPI?.battleReports || isMumuDemo) && (
             <a
               href="#reports"
@@ -499,7 +510,7 @@ export default function App() {
                 switchDomain('reports');
               }}
             >
-              <span className="d-nav-code">02</span>实时战报
+              <span className="d-nav-code">03</span>实时战报
             </a>
           )}
           <a
@@ -510,7 +521,7 @@ export default function App() {
               switchDomain('reference');
             }}
           >
-            <span className="d-nav-code">{desktopAPI?.battleReports || isMumuDemo ? '03' : '02'}</span>战术资料
+            <span className="d-nav-code">{desktopAPI?.battleReports || isMumuDemo ? '04' : '03'}</span>战术资料
           </a>
           <a
             href="#fun"
@@ -522,19 +533,8 @@ export default function App() {
             }}
             title={tacticalRadio.isPlaying ? `战术电台播放中：${tacticalRadio.activeTrackLabel}` : '趣味工具栏（战术电台 / 动态 BGM 等小工具）'}
           >
-            <span className="d-nav-code">{desktopAPI?.battleReports || isMumuDemo ? '04' : '03'}</span>趣味工具
+            <span className="d-nav-code">{desktopAPI?.battleReports || isMumuDemo ? '05' : '04'}</span>趣味工具
             {tacticalRadio.isPlaying && <span className="d-nav-live-dot" aria-hidden="true" />}
-          </a>
-          <a
-            href="#workshop"
-            aria-current={activeDomain === 'workshop' ? 'page' : undefined}
-            onClick={(e) => {
-              e.preventDefault();
-              switchDomain('workshop');
-            }}
-            title="阵容工坊：双视图创作、禁选适配预览与全地图站位配置"
-          >
-            <span className="d-nav-code">{desktopAPI?.battleReports || isMumuDemo ? '05' : '04'}</span>阵容工坊
           </a>
         </nav>
 
@@ -650,7 +650,7 @@ export default function App() {
         onOpenWorkshop={openWorkshop}
       />
 
-      {/* 3. Domain 02: Live Battle Reports */}
+      {/* 3. Domain 03: Live Battle Reports */}
       {(desktopAPI?.battleReports || isMumuDemo) && (
         <div hidden={activeDomain !== 'reports'}>
           <Suspense fallback={activeDomain === 'reports' && <main className="desktop-page d-muted">正在打开战报…</main>}>
@@ -680,7 +680,7 @@ export default function App() {
         </div>
       )}
 
-      {/* 4. Domain 03: Tactical Reference Hub (lazy-mounted once, kept alive to prevent tab-switch lag) */}
+      {/* 4. Domain 04: Tactical Reference Hub (lazy-mounted once, kept alive to prevent tab-switch lag) */}
       {hasOpenedReference && (
         <div className="d-ref-shell" hidden={activeDomain !== 'reference'}>
           <PactEncyclopediaHub
@@ -700,13 +700,13 @@ export default function App() {
         </div>
       )}
 
-      {/* 4b. Domain 04: Fun Tools Hub (Tactical Radio & Future Mini-Tools) */}
+      {/* 4b. Domain 05: Fun Tools Hub (Tactical Radio & Future Mini-Tools) */}
       <FunToolsView
         visible={activeDomain === 'fun'}
         radio={tacticalRadio}
       />
 
-      {/* 4c. Domain 05: Lineup Workshop (lazy-mounted once, kept alive across tab switches) */}
+      {/* 2b. Domain 02: Lineup Workshop (lazy-mounted once, kept alive across tab switches) */}
       {hasOpenedWorkshop && (
         <WorkshopKeepAlivePanel active={activeDomain === 'workshop'}>
           <Suspense fallback={activeDomain === 'workshop' && <main className="desktop-page d-muted">正在打开阵容工坊…</main>}>

@@ -1,5 +1,5 @@
 /* 青逝痕 Tenkinoko 制作 */
-/* 05 阵容工坊 · PRTS × 终末地工业风（全 .w- 语义类隔离，适配 1440×900 与 1024×700） */
+/* 02 阵容工坊 · PRTS × 终末地工业风（全 .w- 语义类隔离，适配 1440×900 与 1024×700） */
 
 .w-shell {
   --w-bg: #0b0c0e;
@@ -1002,6 +1002,29 @@
   background: rgba(11, 14, 20, 0.88);
   border: 1px solid color-mix(in srgb, var(--w-tier-color, #94a3b8) 56%, transparent);
   color: var(--w-tier-color, #94a3b8);
+}
+
+.w-assist-badge {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  z-index: 3;
+  padding: 0 3px;
+  border: 1px solid #afa6e2;
+  border-radius: 2px;
+  background: #242338;
+  box-shadow: 0 0 4px #ac9deb50;
+  color: #dcdeff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.w-unit-card > .w-assist-badge {
+  top: 30px;
+  left: 9px;
 }
 
 .w-core-badge {
@@ -2008,8 +2031,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  align-items: safe center;
+  justify-content: safe center;
   overflow: auto;
   padding: 2px;
 }
@@ -2282,11 +2305,13 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 10px;
+  padding: 6px 10px 7px;
   background: var(--w-surface);
   border: 1px solid var(--w-line);
   border-radius: 2px;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
 }
 
 .w-tray-title {
@@ -3059,4 +3084,200 @@
     padding: 9px 12px;
     gap: 7px;
   }
+}
+
+/* Prominent industrial scrollbars & drag-scroll interactions across all workshop & dialog areas */
+.w-canvas,
+.w-side-scroll,
+.w-drawer-grid,
+.w-popover-list,
+.w-maps-sidebar,
+.w-map-board-wrap,
+.w-template-list,
+.w-picker-grid,
+.w-picker-selected-chips,
+.desktop-dialog:has(.w-modal-stack) .d-dialog-content,
+.desktop-dialog:has(.w-dialog-preview) .d-dialog-content,
+.w-guide-preview-host .d-phase-body,
+.w-guide-preview-host .d-guide-tab-content,
+.w-guide-preview-host .d-guide-right,
+.w-guide-preview-host .d-dialog-content,
+.w-guide-preview-host .d-route-brief {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.w-map-preview-tabs {
+  overscroll-behavior-x: contain;
+}
+
+.w-scroll::-webkit-scrollbar,
+.w-canvas::-webkit-scrollbar,
+.w-side-scroll::-webkit-scrollbar,
+.w-drawer-grid::-webkit-scrollbar,
+.w-popover-list::-webkit-scrollbar,
+.w-maps-sidebar::-webkit-scrollbar,
+.w-map-board-wrap::-webkit-scrollbar,
+.w-map-tray::-webkit-scrollbar,
+.w-map-preview-tabs::-webkit-scrollbar,
+.w-template-list::-webkit-scrollbar,
+.w-picker-grid::-webkit-scrollbar,
+.w-picker-selected-chips::-webkit-scrollbar,
+.desktop-dialog:has(.w-modal-stack) .d-dialog-content::-webkit-scrollbar,
+.desktop-dialog:has(.w-dialog-preview) .d-dialog-content::-webkit-scrollbar,
+.w-guide-preview-host .d-phase-body::-webkit-scrollbar,
+.w-guide-preview-host .d-guide-tab-content::-webkit-scrollbar,
+.w-guide-preview-host .d-guide-right::-webkit-scrollbar,
+.w-guide-preview-host .d-dialog-content::-webkit-scrollbar,
+.w-guide-preview-host .d-route-brief::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.w-scroll::-webkit-scrollbar-track,
+.w-canvas::-webkit-scrollbar-track,
+.w-side-scroll::-webkit-scrollbar-track,
+.w-drawer-grid::-webkit-scrollbar-track,
+.w-popover-list::-webkit-scrollbar-track,
+.w-maps-sidebar::-webkit-scrollbar-track,
+.w-map-board-wrap::-webkit-scrollbar-track,
+.w-map-tray::-webkit-scrollbar-track,
+.w-map-preview-tabs::-webkit-scrollbar-track,
+.w-template-list::-webkit-scrollbar-track,
+.w-picker-grid::-webkit-scrollbar-track,
+.w-picker-selected-chips::-webkit-scrollbar-track,
+.desktop-dialog:has(.w-modal-stack) .d-dialog-content::-webkit-scrollbar-track,
+.desktop-dialog:has(.w-dialog-preview) .d-dialog-content::-webkit-scrollbar-track,
+.w-guide-preview-host .d-phase-body::-webkit-scrollbar-track,
+.w-guide-preview-host .d-guide-tab-content::-webkit-scrollbar-track,
+.w-guide-preview-host .d-guide-right::-webkit-scrollbar-track,
+.w-guide-preview-host .d-dialog-content::-webkit-scrollbar-track,
+.w-guide-preview-host .d-route-brief::-webkit-scrollbar-track {
+  background: #0f131a;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+}
+
+.w-scroll::-webkit-scrollbar-thumb,
+.w-canvas::-webkit-scrollbar-thumb,
+.w-side-scroll::-webkit-scrollbar-thumb,
+.w-drawer-grid::-webkit-scrollbar-thumb,
+.w-popover-list::-webkit-scrollbar-thumb,
+.w-maps-sidebar::-webkit-scrollbar-thumb,
+.w-map-board-wrap::-webkit-scrollbar-thumb,
+.w-map-tray::-webkit-scrollbar-thumb,
+.w-map-preview-tabs::-webkit-scrollbar-thumb,
+.w-template-list::-webkit-scrollbar-thumb,
+.w-picker-grid::-webkit-scrollbar-thumb,
+.w-picker-selected-chips::-webkit-scrollbar-thumb,
+.desktop-dialog:has(.w-modal-stack) .d-dialog-content::-webkit-scrollbar-thumb,
+.desktop-dialog:has(.w-dialog-preview) .d-dialog-content::-webkit-scrollbar-thumb,
+.w-guide-preview-host .d-phase-body::-webkit-scrollbar-thumb,
+.w-guide-preview-host .d-guide-tab-content::-webkit-scrollbar-thumb,
+.w-guide-preview-host .d-guide-right::-webkit-scrollbar-thumb,
+.w-guide-preview-host .d-dialog-content::-webkit-scrollbar-thumb,
+.w-guide-preview-host .d-route-brief::-webkit-scrollbar-thumb {
+  background: #3d4a5c;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 2px;
+}
+
+.w-scroll::-webkit-scrollbar-thumb:hover,
+.w-canvas::-webkit-scrollbar-thumb:hover,
+.w-side-scroll::-webkit-scrollbar-thumb:hover,
+.w-drawer-grid::-webkit-scrollbar-thumb:hover,
+.w-popover-list::-webkit-scrollbar-thumb:hover,
+.w-maps-sidebar::-webkit-scrollbar-thumb:hover,
+.w-map-board-wrap::-webkit-scrollbar-thumb:hover,
+.w-map-tray::-webkit-scrollbar-thumb:hover,
+.w-map-preview-tabs::-webkit-scrollbar-thumb:hover,
+.w-template-list::-webkit-scrollbar-thumb:hover,
+.w-picker-grid::-webkit-scrollbar-thumb:hover,
+.w-picker-selected-chips::-webkit-scrollbar-thumb:hover,
+.desktop-dialog:has(.w-modal-stack) .d-dialog-content::-webkit-scrollbar-thumb:hover,
+.desktop-dialog:has(.w-dialog-preview) .d-dialog-content::-webkit-scrollbar-thumb:hover,
+.w-guide-preview-host .d-phase-body::-webkit-scrollbar-thumb:hover,
+.w-guide-preview-host .d-guide-tab-content::-webkit-scrollbar-thumb:hover,
+.w-guide-preview-host .d-guide-right::-webkit-scrollbar-thumb:hover,
+.w-guide-preview-host .d-dialog-content::-webkit-scrollbar-thumb:hover,
+.w-guide-preview-host .d-route-brief::-webkit-scrollbar-thumb:hover {
+  background: #ffe600;
+  border-color: #ffe600;
+}
+
+.w-scroll::-webkit-scrollbar-thumb:active,
+.w-canvas::-webkit-scrollbar-thumb:active,
+.w-side-scroll::-webkit-scrollbar-thumb:active,
+.w-drawer-grid::-webkit-scrollbar-thumb:active,
+.w-popover-list::-webkit-scrollbar-thumb:active,
+.w-maps-sidebar::-webkit-scrollbar-thumb:active,
+.w-map-board-wrap::-webkit-scrollbar-thumb:active,
+.w-map-tray::-webkit-scrollbar-thumb:active,
+.w-map-preview-tabs::-webkit-scrollbar-thumb:active,
+.w-template-list::-webkit-scrollbar-thumb:active,
+.w-picker-grid::-webkit-scrollbar-thumb:active,
+.w-picker-selected-chips::-webkit-scrollbar-thumb:active,
+.desktop-dialog:has(.w-modal-stack) .d-dialog-content::-webkit-scrollbar-thumb:active,
+.desktop-dialog:has(.w-dialog-preview) .d-dialog-content::-webkit-scrollbar-thumb:active,
+.w-guide-preview-host .d-phase-body::-webkit-scrollbar-thumb:active,
+.w-guide-preview-host .d-guide-tab-content::-webkit-scrollbar-thumb:active,
+.w-guide-preview-host .d-guide-right::-webkit-scrollbar-thumb:active,
+.w-guide-preview-host .d-dialog-content::-webkit-scrollbar-thumb:active,
+.w-guide-preview-host .d-route-brief::-webkit-scrollbar-thumb:active {
+  background: #00e5ff;
+  border-color: #00e5ff;
+}
+
+.w-scroll::-webkit-scrollbar-corner,
+.w-canvas::-webkit-scrollbar-corner,
+.w-side-scroll::-webkit-scrollbar-corner,
+.w-drawer-grid::-webkit-scrollbar-corner,
+.w-popover-list::-webkit-scrollbar-corner,
+.w-maps-sidebar::-webkit-scrollbar-corner,
+.w-map-board-wrap::-webkit-scrollbar-corner,
+.w-map-tray::-webkit-scrollbar-corner,
+.w-map-preview-tabs::-webkit-scrollbar-corner,
+.w-template-list::-webkit-scrollbar-corner,
+.w-picker-grid::-webkit-scrollbar-corner,
+.w-picker-selected-chips::-webkit-scrollbar-corner,
+.desktop-dialog:has(.w-modal-stack) .d-dialog-content::-webkit-scrollbar-corner,
+.desktop-dialog:has(.w-dialog-preview) .d-dialog-content::-webkit-scrollbar-corner,
+.w-guide-preview-host .d-phase-body::-webkit-scrollbar-corner,
+.w-guide-preview-host .d-guide-tab-content::-webkit-scrollbar-corner,
+.w-guide-preview-host .d-guide-right::-webkit-scrollbar-corner,
+.w-guide-preview-host .d-dialog-content::-webkit-scrollbar-corner,
+.w-guide-preview-host .d-route-brief::-webkit-scrollbar-corner {
+  background: #0f131a;
+}
+
+.w-drag-scroll:not(.is-drag-scrolling),
+.w-guide-preview-host :is(.d-phase-body, .d-guide-tab-content, .d-guide-right, .d-dialog-content, .d-route-brief):not(.is-drag-scrolling) {
+  cursor: grab;
+}
+
+.w-drag-scroll :is(input, textarea, select, option, [contenteditable]:not([contenteditable="false"])),
+.w-guide-preview-host :is(input, textarea, select, option, [contenteditable]:not([contenteditable="false"])) {
+  cursor: auto;
+}
+
+.w-drag-scroll :is(input[type="text"], input[type="search"], input[type="number"], textarea),
+.w-guide-preview-host :is(input[type="text"], input[type="search"], input[type="number"], textarea) {
+  cursor: text;
+}
+
+.w-drag-scroll img:not([draggable="true"]),
+.w-guide-preview-host img:not([draggable="true"]) {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+
+.is-drag-scrolling,
+.is-drag-scrolling * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.is-drag-scrolling {
+  scroll-behavior: auto !important;
 }

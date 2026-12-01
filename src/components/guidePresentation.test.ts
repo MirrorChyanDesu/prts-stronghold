@@ -96,7 +96,7 @@ test('TacticalOperatorCard preserves accessibility/focus attrs and renders Plan 
   // Operator absent from season catalog omits empty covenant pill container
   const nonCatalogHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
     compId: 'ursus-gravel-machine',
-    operator: { name: '维什戴尔', tier: 'VI', role: '替补输出', note: '3技能' },
+    operator: { name: '八幡海铃', tier: 'V', role: '替补输出' },
     onClick: () => {},
   }));
   assert.match(nonCatalogHtml, /data-has-portrait="true"/);

@@ -273,12 +273,28 @@ export function createAegirSwapFormation(l: WorkshopLineup, mapId: string, catal
   });
 }
 
-export function filterCatalogOperators(catalog: SeasonCatalog, {query = '', tier, coreCovenant, subCovenant}: {
+export interface CatalogOperatorFilter {
   query?: string; tier?: number; coreCovenant?: string; subCovenant?: string;
-} = {}) {
+  pool?: 'all' | 'shop' | 'assist';
+}
+export function filterCatalogOperators(catalog: SeasonCatalog, {
+  query = '', tier, coreCovenant, subCovenant, pool = 'all',
+}: CatalogOperatorFilter = {}) {
   const q = query.trim().toLowerCase();
+  function matchRank(op: SeasonOperatorEntry) {
+    if (!q) return 0;
+    const name = op.name.toLowerCase();
+    if (name === q) return 0;
+    if (name.startsWith(q)) return 1;
+    if (name.includes(q)) return 2;
+    if (op.searchKeys.split(' ').some(key => key.startsWith(q))) return 3;
+    return 4;
+  }
   return catalog.operators.filter(op => !op.retired && op.searchKeys.includes(q) && (!tier || op.tier === tier)
-    && (!coreCovenant || op.covenants.includes(coreCovenant)) && (!subCovenant || op.covenants.includes(subCovenant)));
+    && (pool === 'all' || Boolean(op.isAssist) === (pool === 'assist'))
+    && (!coreCovenant || op.covenants.includes(coreCovenant)) && (!subCovenant || op.covenants.includes(subCovenant)))
+    .sort((a, b) => matchRank(a) - matchRank(b)
+      || Number(!!a.isAssist) - Number(!!b.isAssist) || a.tier - b.tier);
 }
 export interface WorkshopValidationIssue {
   message: string; view: 'overview' | 'stages' | 'rounds'; field: 'title' | 'stages' | 'units' | 'instruction'; stageId?: string; round?: number;

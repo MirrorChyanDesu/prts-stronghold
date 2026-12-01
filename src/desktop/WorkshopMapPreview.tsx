@@ -5,6 +5,7 @@ import { getActiveSeasonCatalog, type SeasonCatalog, type SeasonMapEntry } from 
 import { getPrimaryOperatorAvatar } from '../data/prtsAvatars';
 import type { TileKind } from '../data/strongholdData';
 import type { WorkshopDirection, WorkshopFormation } from './lineupWorkshopModel';
+import { useDragScroll } from './useDragScroll';
 
 export const MAP_COL_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'] as const;
 
@@ -69,6 +70,7 @@ export const WorkshopMapPreview: React.FC<WorkshopMapPreviewProps> = ({
   const activeEntry = configured.find(entry => entry.map.id === selectedMapId) ?? configured[0];
   const activeFormation = activeEntry?.formations.find(f => f.formationId === selectedFormationId)
     ?? activeEntry?.formations[0];
+  const tabsDragRef = useDragScroll<HTMLDivElement>({ direction: 'horizontal', wheelHorizontal: true });
 
   if (!activeEntry || !activeFormation) {
     return (
@@ -84,7 +86,7 @@ export const WorkshopMapPreview: React.FC<WorkshopMapPreviewProps> = ({
   return (
     <div className={`w-map-preview${compact ? ' is-compact' : ''}`}>
       <div className="w-map-preview-bar">
-        <div className="w-map-preview-tabs" role="tablist" aria-label="已配置地图">
+        <div ref={tabsDragRef} className="w-map-preview-tabs w-scroll w-drag-scroll" role="tablist" aria-label="已配置地图">
           {configured.map(({ map, placedCount }) => (
             <button
               key={map.id}
@@ -180,7 +182,7 @@ export const WorkshopMapPreview: React.FC<WorkshopMapPreviewProps> = ({
                     {placement ? (
                       <div className="w-tile-unit">
                         {avatar ? (
-                          <img src={avatar} alt={placement.opId} loading="lazy" />
+                          <img src={avatar} alt={placement.opId} loading="lazy" draggable={false} />
                         ) : (
                           <span className="w-tile-fallback">{placement.opId.slice(0, 2)}</span>
                         )}

@@ -4,6 +4,8 @@
 // Source: https://prts.wiki/w/%E5%8D%AB%E6%88%8D%E5%8D%8F%E8%AE%AE%C2%B7%E8%A7%84%E7%A8%8B
 // ---------------------------------------------------------------------------
 
+import { ASSIST_OPERATORS } from './assistOperators';
+
 export type OperatorTier = 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI';
 
 /**
@@ -176,10 +178,7 @@ export const PRTS_OPERATOR_TIERS: Record<string, OperatorTier> = {
   缪尔赛思: 'VI',
   帕拉斯: 'VI',
   Misery: 'VI',
-  赤刃明霄陈: 'V',
-  假日威龙陈: 'VI',
-  娜仁图亚: 'VI',
-  维什戴尔: 'VI',
+  ...Object.fromEntries(ASSIST_OPERATORS.map(([name, , tier]) => [name, tier === 5 ? 'V' : 'VI'] as const)),
 };
 
 /**
@@ -359,6 +358,32 @@ export const PRTS_OPERATOR_AVATARS: Record<string, string> = {
   娜仁图亚: 'https://media.prts.wiki/b/ba/%E5%A4%B4%E5%83%8F_%E5%A8%9C%E4%BB%81%E5%9B%BE%E4%BA%9A.png',
   维什戴尔: 'https://media.prts.wiki/6/66/%E5%A4%B4%E5%83%8F_%E7%BB%B4%E4%BB%80%E6%88%B4%E5%B0%94.png',
   // ==================== 常见自选/DIY 干员头像 ====================
+  灰烬: 'https://media.prts.wiki/6/64/%E5%A4%B4%E5%83%8F_%E7%81%B0%E7%83%AC.png',
+  黑: 'https://media.prts.wiki/d/d4/%E5%A4%B4%E5%83%8F_%E9%BB%91.png',
+  焰狐龙梓兰: 'https://media.prts.wiki/2/20/%E5%A4%B4%E5%83%8F_%E7%84%B0%E7%8B%90%E9%BE%99%E6%A2%93%E5%85%B0.png',
+  早露: 'https://media.prts.wiki/6/63/%E5%A4%B4%E5%83%8F_%E6%97%A9%E9%9C%B2.png',
+  推进之王: 'https://media.prts.wiki/b/ba/%E5%A4%B4%E5%83%8F_%E6%8E%A8%E8%BF%9B%E4%B9%8B%E7%8E%8B.png',
+  嵯峨: 'https://media.prts.wiki/6/6d/%E5%A4%B4%E5%83%8F_%E5%B5%AF%E5%B3%A8.png',
+  伊芙利特: 'https://media.prts.wiki/e/ed/%E5%A4%B4%E5%83%8F_%E4%BC%8A%E8%8A%99%E5%88%A9%E7%89%B9.png',
+  谬因: 'https://media.prts.wiki/9/92/%E5%A4%B4%E5%83%8F_%E8%B0%AC%E5%9B%A0.png',
+  莫斯提马: 'https://media.prts.wiki/0/0b/%E5%A4%B4%E5%83%8F_%E8%8E%AB%E6%96%AF%E6%8F%90%E9%A9%AC.png',
+  刻俄柏: 'https://media.prts.wiki/4/4a/%E5%A4%B4%E5%83%8F_%E5%88%BB%E4%BF%84%E6%9F%8F.png',
+  玛露西尔: 'https://media.prts.wiki/8/84/%E5%A4%B4%E5%83%8F_%E7%8E%9B%E9%9C%B2%E8%A5%BF%E5%B0%94.png',
+  麦哲伦: 'https://media.prts.wiki/4/4d/%E5%A4%B4%E5%83%8F_%E9%BA%A6%E5%93%B2%E4%BC%A6.png',
+  娜斯提: 'https://media.prts.wiki/9/97/%E5%A4%B4%E5%83%8F_%E5%A8%9C%E6%96%AF%E6%8F%90.png',
+  傀影: 'https://media.prts.wiki/8/83/%E5%A4%B4%E5%83%8F_%E5%82%80%E5%BD%B1.png',
+  琳琅诗怀雅: 'https://media.prts.wiki/7/74/%E5%A4%B4%E5%83%8F_%E7%90%B3%E7%90%85%E8%AF%97%E6%80%80%E9%9B%85.png',
+  阿: 'https://media.prts.wiki/3/31/%E5%A4%B4%E5%83%8F_%E9%98%BF.png',
+  国度: 'https://media.prts.wiki/a/ab/%E5%A4%B4%E5%83%8F_%E5%9B%BD%E5%BA%A6.png',
+  结城理: 'https://media.prts.wiki/5/54/%E5%A4%B4%E5%83%8F_%E7%BB%93%E5%9F%8E%E7%90%86.png',
+  多萝西: 'https://media.prts.wiki/4/4f/%E5%A4%B4%E5%83%8F_%E5%A4%9A%E8%90%9D%E8%A5%BF.png',
+  予愿安洁莉娜: 'https://media.prts.wiki/c/c0/%E5%A4%B4%E5%83%8F_%E4%BA%88%E6%84%BF%E5%AE%89%E6%B4%81%E8%8E%89%E5%A8%9C.png',
+  缇缇: 'https://media.prts.wiki/a/aa/%E5%A4%B4%E5%83%8F_%E7%BC%87%E7%BC%87.png',
+  星熊: 'https://media.prts.wiki/0/07/%E5%A4%B4%E5%83%8F_%E6%98%9F%E7%86%8A.png',
+  信仰搅拌机: 'https://media.prts.wiki/1/13/%E5%A4%B4%E5%83%8F_%E4%BF%A1%E4%BB%B0%E6%90%85%E6%8B%8C%E6%9C%BA.png',
+  珊比: 'https://media.prts.wiki/0/0c/%E5%A4%B4%E5%83%8F_%E7%8F%8A%E6%AF%94.png',
+  银灰: 'https://media.prts.wiki/2/27/%E5%A4%B4%E5%83%8F_%E9%93%B6%E7%81%B0.png',
+  响石: 'https://media.prts.wiki/5/52/%E5%A4%B4%E5%83%8F_%E5%93%8D%E7%9F%B3.png',
   阿斯卡纶: 'https://media.prts.wiki/7/76/%E5%A4%B4%E5%83%8F_%E9%98%BF%E6%96%AF%E5%8D%A1%E7%BA%B6.png',
   艾拉: 'https://media.prts.wiki/2/26/%E5%A4%B4%E5%83%8F_%E8%89%BE%E6%8B%89.png',
   八幡海铃: 'https://media.prts.wiki/f/f2/%E5%A4%B4%E5%83%8F_%E5%85%AB%E5%B9%A1%E6%B5%B7%E9%93%83.png',
