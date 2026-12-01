@@ -361,7 +361,7 @@ export function resolveEffectiveBanPolicy(lineup: Pick<WorkshopLineup, 'alliance
 }
 
 export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = getActiveSeasonCatalog()): MetaCompGuide {
-  const covenants = lineup.alliances.map(a => `${a.count}${a.name}（${a.required ? '刚需' : '按需'}）`);
+  const covenants = lineup.alliances.map(a => `${a.count}${a.name}${a.required ? '（刚需）' : ''}`);
   const effectiveBan = resolveEffectiveBanPolicy(lineup);
   const allianceByName = new Map(lineup.alliances.map(a => [a.name, a]));
   const selectedSet = new Set(effectiveBan.coreCovenants);
@@ -376,7 +376,7 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
         .map(a => a.name);
   const cardCovenants = cardCovenantNames.map(name => {
     const a = allianceByName.get(name);
-    return a ? `${a.count}${a.name}（${a.required ? '刚需' : '按需'}）` : name;
+    return a ? `${a.count}${a.name}${a.required ? '（刚需）' : ''}` : name;
   });
   const tips = lineup.summary.gear.split('\n').filter(Boolean);
   const phases = lineup.stages.map(s => {
@@ -403,14 +403,21 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
     coreHighlight: lineup.summary.build, equipmentTips: tips, phases,
     roundPace: recomputeDerivedRounds(lineup).rounds.map(r => ({round: r.round, tier: r.level, action: r.instruction}))};
 }
-function guideAlliances(labels: string[], catalog: SeasonCatalog): WorkshopAlliance[] {
+function guideAlliances(labels: string[], catalog: SeasonCatalog, fromWorkshop = false): WorkshopAlliance[] {
   const byName = new Map<string, WorkshopAlliance>();
   const names = new Set([...catalog.coreCovenants, ...catalog.subCovenants, ...Object.values(catalog.bondIdToCovenant)]);
   for (const label of labels) {
-    const exact = /^(\d+)(.+)（(刚需|按需)）$/.exec(label);
+    const exact = /^(\d+)(.+?)（(刚需|按需)）$/.exec(label);
     if (exact) {
       byName.set(exact[2], {name: exact[2], count: Number(exact[1]), required: exact[3] === '刚需'});
       continue;
+    }
+    if (fromWorkshop) {
+      const workshopClean = /^(\d+)(.+)$/.exec(label);
+      if (workshopClean) {
+        byName.set(workshopClean[2], {name: workshopClean[2], count: Number(workshopClean[1]), required: false});
+        continue;
+      }
     }
     for (const name of names) {
       if (!label.includes(name) && !(name === '协防干员' && label.includes('协防'))) continue;
@@ -455,7 +462,7 @@ export function metaCompGuideToWorkshopLineup(comp: MetaCompGuide, catalog = get
       gearNote: comp.equipmentTips.find(tip => tip.startsWith(p.phaseName + '：'))?.slice(p.phaseName.length + 1) ?? ''};
   });
   const roundPace = [...comp.roundPace].sort((a,b) => a.round - b.round);
-  const alliances = guideAlliances(comp.covenants, catalog);
+  const alliances = guideAlliances(comp.covenants, catalog, fromWorkshop);
   const gear = comp.equipmentTips.filter(t => !fromWorkshop || !phases.some(p => t.startsWith(p.phaseName + '：') || t.startsWith(p.phaseName + ' · ')));
   const result = recomputeDerivedRounds({...base, title: comp.title, category: comp.difficulty, strategist: comp.strategist,
     strategistNote: comp.strategistTip, alliances, allianceRequirements: Object.fromEntries(alliances.map(a => [a.name, a.required])),

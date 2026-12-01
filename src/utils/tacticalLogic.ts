@@ -795,7 +795,7 @@ export function evaluateCompUnderBans(
     const parsedHard: string[] = [];
     const parsedSoft: string[] = [];
     for (const label of comp.covenants) {
-      const match = /^\d+(.+)（(刚需|按需)）$/.exec(label);
+      const match = /^\d+(.+?)(?:（(刚需|按需)）)?$/.exec(label);
       if (match) (match[2] === '刚需' ? parsedHard : parsedSoft).push(match[1]);
     }
     const hardRequiredCovenants = comp.banPolicy?.coreCovenants !== undefined

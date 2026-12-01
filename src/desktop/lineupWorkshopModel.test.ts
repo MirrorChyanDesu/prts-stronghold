@@ -1177,8 +1177,26 @@ test('banPolicy, compact cardCovenants, coverOps, critical operator faction link
   assert.deepEqual(effective.criticalOperators, ['砾', '“暴躁铁皮”']);
 
   const comp = w.workshopLineupToMetaCompGuide(l, catalog);
+  assert.deepEqual(comp.covenants, ['3卡西米尔（刚需）', '2乌萨斯（刚需）', '2不屈', '2灵巧', '1奇迹', '1远见']);
+  assert.ok(comp.covenants.every(c => !c.includes('按需')));
   assert.deepEqual(comp.cardCovenants, ['3卡西米尔（刚需）', '2乌萨斯（刚需）']);
   assert.deepEqual(comp.coverOps, ['折桠', '砾', '“暴躁铁皮”']);
+  // Round-tripping clean non-required core covenant keeps required: false
+  const noRequiredGuide = w.workshopLineupToMetaCompGuide({
+    ...l,
+    alliances: [
+      { name: '卡西米尔', count: 3, required: false },
+      { name: '乌萨斯', count: 2, required: true },
+    ],
+  }, catalog);
+  const roundTrippedClean = w.metaCompGuideToWorkshopLineup(noRequiredGuide, catalog);
+  assert.deepEqual(roundTrippedClean.alliances, [
+    { name: '卡西米尔', count: 3, required: false },
+    { name: '乌萨斯', count: 2, required: true },
+  ]);
+  // Legacy （按需） covenant labels still score identically
+  const legacySubBanned = evaluateCompUnderBans({ ...comp, covenants: ['3卡西米尔（刚需）', '2灵巧（按需）'] }, { bannedCovenants: ['灵巧'], bannedOperators: [] });
+  assert.equal(legacySubBanned.score, 100);
   // Unselected sub-covenants do NOT drop score when strictCoreOnly is enabled
   const subBanned = evaluateCompUnderBans(comp, { bannedCovenants: ['灵巧', '奇迹', '远见', '不屈'], bannedOperators: [] });
   assert.equal(subBanned.score, 100);
@@ -1210,15 +1228,19 @@ test('banPolicy, compact cardCovenants, coverOps, critical operator faction link
   assert.equal(nonStrictMulti.cardCovenants?.[0], '2乌萨斯（刚需）');
   assert.ok(nonStrictMulti.cardCovenants?.some(c => c.includes('卡西米尔')));
 
-  // Workshop SSR verifies externalized topbar, saveSuccess cleanup & no right-panel drag-scroll
+  // Workshop SSR verifies externalized topbar, saveSuccess cleanup, omitted 按需 & kept 刚需 pills
+  const activeFinalStage = withPolicy.stages.at(-1)!.id;
+  const withFinalUnits = ['野鬃', '砾', '折桠'].reduce((acc, op) => w.addUnitToStage(acc, activeFinalStage, op).lineup, withPolicy);
   const workshopHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
     visible: true,
-    defaultLineup: withPolicy,
+    defaultLineup: { ...withFinalUnits, allianceRequirements: { 卡西米尔: true, 乌萨斯: false } },
   }));
   assert.match(workshopHtml, /新建空白/);
   assert.match(workshopHtml, /导出一图流/);
   assert.match(workshopHtml, /w-round-list/);
   assert.match(workshopHtml, /class="w-side-scroll w-scroll"/);
+  assert.doesNotMatch(workshopHtml, /· 按需/);
+  assert.match(workshopHtml, /· 刚需/);
 
   const saveSuccessHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
     visible: true,

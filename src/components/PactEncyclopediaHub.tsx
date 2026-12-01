@@ -434,8 +434,9 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
             >
               {op.name}
             </button>
-            <span className="pe-cost-badge" title={`商店购买费用 ${op.price} 资金`}>
-              ◆ {op.price}费
+            <span className={`pe-trigger-pill ${triggerToneClass(op.triggerKind)}`}>
+              <Sparkles size={11} />
+              <span>{op.triggerLabel}</span>
             </span>
           </div>
           <div className="pe-grade-toggle" role="group" aria-label={`${op.name}普通或精锐切换`}>
@@ -456,26 +457,19 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
           </div>
         </div>
 
-        <div className="pe-op-meta-row">
-          <span className={`pe-trigger-pill ${triggerToneClass(op.triggerKind)}`}>
-            <Sparkles size={11} />
-            <span>{op.triggerLabel}</span>
-          </span>
-
-          <div className="pe-op-bonds">
-            {op.bonds.map((b) => (
-              <button
-                key={b}
-                type="button"
-                className={`pe-op-bond-chip ${bannedSet.has(b) ? 'is-banned' : ''}`}
-                onClick={() => onToggleBond(b)}
-                title={bannedSet.has(b) ? `${b}（本局受限）· 点击筛选` : `点击筛选【${b}】`}
-              >
-                <CovenantEmblemSvg name={b} size={13} />
-                <span>{b}</span>
-              </button>
-            ))}
-          </div>
+        <div className="pe-op-bonds">
+          {op.bonds.map((b) => (
+            <button
+              key={b}
+              type="button"
+              className={`pe-op-bond-chip ${bannedSet.has(b) ? 'is-banned' : ''}`}
+              onClick={() => onToggleBond(b)}
+              title={bannedSet.has(b) ? `${b}（本局受限）· 点击筛选` : `点击筛选【${b}】`}
+            >
+              <CovenantEmblemSvg name={b} size={13} />
+              <span>{b}</span>
+            </button>
+          ))}
         </div>
 
         <p className="pe-op-desc">
@@ -1491,7 +1485,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     </colgroup>
                     <thead>
                       <tr>
-                        <th>干员 / 阶费</th>
+                        <th>干员 / 等阶</th>
                         <th>盟约 & 机制</th>
                         <th>普通效果</th>
                         <th>精锐效果（黄标为质变）</th>
@@ -1524,7 +1518,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                               </span>
                               <OpMiniPortrait name={op.name} size={26} />
                               <span>{op.name}</span>
-                              <span className="pe-cost-badge">◆{op.price}费</span>
                             </button>
                           </td>
                           <td>
@@ -2182,16 +2175,13 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                             <span className="pe-modal-op-name">{op.name}</span>
                             {isComp && <span className="pe-comp-badge">核</span>}
                           </div>
-                          <div className="pe-modal-op-sub">
-                            <span className="pe-cost-badge" style={{ padding: '0 4px', fontSize: 10 }}>
-                              ◆{op.price}费
-                            </span>
-                            {otherBonds.length > 0 && (
+                          {otherBonds.length > 0 && (
+                            <div className="pe-modal-op-sub">
                               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                +{otherBonds.join('/')}
+                                {otherBonds.join(' · ')}
                               </span>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </div>
                       </button>
                     );
@@ -2492,7 +2482,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     >
                       {ROMAN_TIER[detailOperator.tier]} 阶
                     </span>
-                    <span className="pe-cost-badge">◆ {detailOperator.price}费</span>
                     <span className="pe-skill-chip">模式默认 {detailOperator.skillIndex} 技</span>
                   </div>
                   <div className="pe-op-bonds" style={{ marginTop: 5 }}>

@@ -1973,10 +1973,10 @@ export function LineupWorkshopView({
                       type="button"
                       className={`w-alliance-pill ${a.required ? 'is-required' : 'is-optional'}`}
                       onClick={() => handleToggleAlliance(a.name)}
-                      title="点击切换「刚需 / 按需」（影响 01 战术跟打禁选适配分）"
+                      title="点击切换是否「刚需」（影响 01 战术跟打禁选适配分）"
                     >
                       <span>{a.count}{a.name}</span>
-                      <small>· {a.required ? '刚需' : '按需'}</small>
+                      {a.required && <small>· 刚需</small>}
                     </button>
                   ))
                 ) : (
@@ -3560,7 +3560,7 @@ export function LineupWorkshopView({
                       }
                     >
                       {banned && <Ban size={11} />}
-                      <span>{a.name}（{a.required ? '刚需' : '按需'}）</span>
+                      <span>{a.name}{a.required ? '（刚需）' : ''}</span>
                     </button>
                   );
                 })}
