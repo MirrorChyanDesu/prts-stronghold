@@ -1174,15 +1174,16 @@ export function LineupWorkshopView({
     if (!mapDragState || !activeMap) return null;
     const avatar = getPrimaryOperatorAvatar(mapDragState.opId);
     const opEntry = catalog.operatorByName.get(mapDragState.opId);
+    const isRealMap = Boolean(activeMap.boardQuad && activeMap.imageUrl);
     let badge: { text: string; tone: 'valid' | 'warn' | 'blocked' } | null = null;
     if (hoverMapTile) {
       const tileKind = activeMap.tiles[hoverMapTile.y]?.[hoverMapTile.x];
       const canDeploy = isTileDeployable(tileKind);
       if (!canDeploy) {
         badge = { text: '不可部署', tone: 'blocked' };
-      } else if (opEntry?.elevation === 'ground' && tileKind === 'high') {
+      } else if (!isRealMap && opEntry?.elevation === 'ground' && tileKind === 'high') {
         badge = { text: '建议地面', tone: 'warn' };
-      } else if (opEntry?.elevation === 'high' && tileKind === 'ground') {
+      } else if (!isRealMap && opEntry?.elevation === 'high' && tileKind === 'ground') {
         badge = { text: '建议高台', tone: 'warn' };
       } else {
         badge = { text: `${MAP_COL_LABELS[hoverMapTile.x]}${hoverMapTile.y + 1}`, tone: 'valid' };

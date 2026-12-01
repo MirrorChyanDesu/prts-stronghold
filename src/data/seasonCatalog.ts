@@ -33,6 +33,7 @@ export interface SeasonMapEntry {
   imageWidth?: number;
   imageHeight?: number;
   boardQuad?: BoardQuad;
+  midBoardQuad?: BoardQuad;
 }
 export interface SeasonDataPatch {
   seasonId?: string; seasonLabel?: string; bondIdToCovenant?: Record<string, string>; charIdToOperator?: Record<string, string>;
@@ -162,7 +163,8 @@ export function buildSeasonCatalog(patch: SeasonDataPatch | null = {}): SeasonCa
       midTileFeatures: map.midTileFeatures as unknown as Record<string, OfficialTileFeature>,
       imageWidth: officialBattlefields.imageWidth,
       imageHeight: officialBattlefields.imageHeight,
-      boardQuad: officialBattlefields.boardQuad as unknown as BoardQuad,
+      boardQuad: (map.boardQuad ?? officialBattlefields.boardQuad) as unknown as BoardQuad,
+      midBoardQuad: (map.midBoardQuad ?? map.boardQuad ?? officialBattlefields.boardQuad) as unknown as BoardQuad,
     })),
   };
 }

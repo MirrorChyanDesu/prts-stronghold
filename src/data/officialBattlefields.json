@@ -29,6 +29,42 @@
       "imageUrl": "/assets/battlefields/bf-01-boss.webp",
       "midImageUrl": "/assets/battlefields/bf-01-mid.webp",
       "hasMidDiff": true,
+      "boardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
+      "midBoardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
       "tiles": [
         [
           "hole",
@@ -295,6 +331,42 @@
       "imageUrl": "/assets/battlefields/bf-02-boss.webp",
       "midImageUrl": "/assets/battlefields/bf-02-mid.webp",
       "hasMidDiff": true,
+      "boardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
+      "midBoardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
       "tiles": [
         [
           "hole",
@@ -545,6 +617,42 @@
       "imageUrl": "/assets/battlefields/bf-03-boss.webp",
       "midImageUrl": "/assets/battlefields/bf-03-mid.webp",
       "hasMidDiff": true,
+      "boardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
+      "midBoardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
       "tiles": [
         [
           "hole",
@@ -836,6 +944,42 @@
       "midImageUrl": "/assets/battlefields/bf-04-mid.webp",
       "specialTileLabel": "活性源石地板",
       "hasMidDiff": true,
+      "boardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
+      "midBoardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
       "tiles": [
         [
           "hole",
@@ -1138,10 +1282,46 @@
       "code": "#05",
       "name": "战场 #05 · 领袖高台阵地",
       "shortName": "战场 #05 · 领袖高台",
-      "region": "荒漠峡谷",
+      "region": "气球大道",
       "imageUrl": "/assets/battlefields/bf-05-boss.webp",
       "midImageUrl": "/assets/battlefields/bf-05-mid.webp",
       "hasMidDiff": true,
+      "boardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
+      "midBoardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
       "tiles": [
         [
           "hole",
@@ -1413,6 +1593,42 @@
       "midImageUrl": "/assets/battlefields/bf-06-mid.webp",
       "specialTileLabel": "盐渍沼泽",
       "hasMidDiff": true,
+      "boardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
+      "midBoardQuad": [
+        [
+          225,
+          134
+        ],
+        [
+          798,
+          134
+        ],
+        [
+          855,
+          326
+        ],
+        [
+          182,
+          326
+        ]
+      ],
       "tiles": [
         [
           "hole",
@@ -1704,6 +1920,42 @@
       "midImageUrl": "/assets/battlefields/bf-09-mid.webp",
       "specialTileLabel": "决斗草坪",
       "hasMidDiff": true,
+      "boardQuad": [
+        [
+          196,
+          190
+        ],
+        [
+          778,
+          190
+        ],
+        [
+          842,
+          388
+        ],
+        [
+          150,
+          388
+        ]
+      ],
+      "midBoardQuad": [
+        [
+          196,
+          190
+        ],
+        [
+          778,
+          190
+        ],
+        [
+          842,
+          388
+        ],
+        [
+          150,
+          388
+        ]
+      ],
       "tiles": [
         [
           "hole",
@@ -1986,6 +2238,42 @@
       "imageUrl": "/assets/battlefields/bf-10-boss.webp",
       "midImageUrl": "/assets/battlefields/bf-10-mid.webp",
       "hasMidDiff": true,
+      "boardQuad": [
+        [
+          187,
+          98
+        ],
+        [
+          786,
+          98
+        ],
+        [
+          862,
+          308
+        ],
+        [
+          130,
+          308
+        ]
+      ],
+      "midBoardQuad": [
+        [
+          194,
+          132
+        ],
+        [
+          792,
+          132
+        ],
+        [
+          864,
+          340
+        ],
+        [
+          138,
+          340
+        ]
+      ],
       "tiles": [
         [
           "hole",
@@ -2212,6 +2500,42 @@
       "imageUrl": "/assets/battlefields/bf-11-boss.webp",
       "midImageUrl": "/assets/battlefields/bf-11-mid.webp",
       "hasMidDiff": true,
+      "boardQuad": [
+        [
+          196,
+          190
+        ],
+        [
+          778,
+          190
+        ],
+        [
+          842,
+          388
+        ],
+        [
+          150,
+          388
+        ]
+      ],
+      "midBoardQuad": [
+        [
+          196,
+          190
+        ],
+        [
+          778,
+          190
+        ],
+        [
+          842,
+          388
+        ],
+        [
+          150,
+          388
+        ]
+      ],
       "tiles": [
         [
           "hole",
@@ -2455,6 +2779,42 @@
       "midImageUrl": "/assets/battlefields/bf-12-mid.webp",
       "specialTileLabel": "加速地板",
       "hasMidDiff": true,
+      "boardQuad": [
+        [
+          187,
+          98
+        ],
+        [
+          786,
+          98
+        ],
+        [
+          862,
+          308
+        ],
+        [
+          130,
+          308
+        ]
+      ],
+      "midBoardQuad": [
+        [
+          194,
+          132
+        ],
+        [
+          792,
+          132
+        ],
+        [
+          864,
+          340
+        ],
+        [
+          138,
+          340
+        ]
+      ],
       "tiles": [
         [
           "hole",

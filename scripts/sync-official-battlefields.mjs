@@ -2,17 +2,22 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
+const Q_DESERT = [[225, 134], [798, 134], [855, 326], [182, 326]];
+const Q_KJERAG = [[196, 190], [778, 190], [842, 388], [150, 388]];
+const Q_LEITH_BOSS = [[187, 98], [786, 98], [862, 308], [130, 308]];
+const Q_LEITH_MID = [[194, 132], [792, 132], [864, 340], [138, 340]];
+
 const battlefields = [
-  ['01', '阻隔工事', '标准训练场（阻隔工事）', '荒漠峡谷'],
-  ['02', '中央高台', '中央四格高台', '荒漠峡谷'],
-  ['03', '工事射击台', '阻隔工事与射击台', '荒漠峡谷'],
-  ['04', '源石地板', '活性源石地板', '荒漠峡谷', '活性源石地板'],
-  ['05', '领袖高台', '领袖高台阵地', '荒漠峡谷'],
-  ['06', '盐渍沼泽', '盐渍沼泽', '盐沼荒地', '盐渍沼泽'],
-  ['09', '决斗草坪', '决斗草坪', '谢拉格雪原', '决斗草坪'],
-  ['10', '莱塔尼亚', '莱塔尼亚街区', '莱塔尼亚街区'],
-  ['11', '谢拉格', '谢拉格雪原', '谢拉格雪原'],
-  ['12', '加速地板', '莱塔尼亚加速地板', '莱塔尼亚街区', '加速地板'],
+  ['01', '阻隔工事', '标准训练场（阻隔工事）', '荒漠峡谷', undefined, Q_DESERT, Q_DESERT],
+  ['02', '中央高台', '中央四格高台', '荒漠峡谷', undefined, Q_DESERT, Q_DESERT],
+  ['03', '工事射击台', '阻隔工事与射击台', '荒漠峡谷', undefined, Q_DESERT, Q_DESERT],
+  ['04', '源石地板', '活性源石地板', '荒漠峡谷', '活性源石地板', Q_DESERT, Q_DESERT],
+  ['05', '领袖高台', '领袖高台阵地', '气球大道', undefined, Q_DESERT, Q_DESERT],
+  ['06', '盐渍沼泽', '盐渍沼泽', '盐沼荒地', '盐渍沼泽', Q_DESERT, Q_DESERT],
+  ['09', '决斗草坪', '决斗草坪', '谢拉格雪原', '决斗草坪', Q_KJERAG, Q_KJERAG],
+  ['10', '莱塔尼亚', '莱塔尼亚街区', '莱塔尼亚街区', undefined, Q_LEITH_BOSS, Q_LEITH_MID],
+  ['11', '谢拉格', '谢拉格雪原', '谢拉格雪原', undefined, Q_KJERAG, Q_KJERAG],
+  ['12', '加速地板', '莱塔尼亚加速地板', '莱塔尼亚街区', '加速地板', Q_LEITH_BOSS, Q_LEITH_MID],
 ];
 const tileTypes = new Map(Object.entries({
   tile_fence_bound: ['high'],
@@ -96,8 +101,8 @@ with Image.open(BytesIO(sys.stdin.buffer.read())) as img:
 }
 
 const images = new Map();
-const catalog = { imageWidth: 910, imageHeight: 512, boardQuad: [[225, 134], [798, 134], [855, 326], [182, 326]], battlefields: [] };
-for (const [id, short, full, region, specialTileLabel] of battlefields) {
+const catalog = { imageWidth: 910, imageHeight: 512, boardQuad: Q_DESERT, battlefields: [] };
+for (const [id, short, full, region, specialTileLabel, boardQuad, midBoardQuad] of battlefields) {
   const level = await (await download(`https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData/master/zh_CN/gamedata/levels/activities/act3autochess/level_act3autochess_m${id}.json`)).json();
   const mid = readBoard(id, level, 1);
   const boss = readBoard(id, level, 15);
@@ -109,6 +114,7 @@ for (const [id, short, full, region, specialTileLabel] of battlefields) {
   catalog.battlefields.push({
     id: `bf-${id}`, code: `#${id}`, name: `战场 #${id} · ${full}`, shortName: `战场 #${id} · ${short}`, region,
     imageUrl, midImageUrl, specialTileLabel, hasMidDiff: JSON.stringify(mid) !== JSON.stringify(boss),
+    boardQuad, midBoardQuad,
     tiles: boss.tiles, midTiles: mid.tiles, tileFeatures: boss.features, midTileFeatures: mid.features,
   });
   console.log(`Verified bf-${id}: two 910×512 images, two 10×4 boards`);

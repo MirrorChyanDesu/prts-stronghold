@@ -54,6 +54,13 @@ test('official catalog and Chinese, alias, full pinyin and combined search', () 
   const copy = buildSeasonCatalog();
   (copy.maps[0].boardQuad as unknown as [number, number][])[0][0] = 9999;
   assert.notEqual(buildSeasonCatalog().maps[0].boardQuad?.[0]?.[0], 9999);
+  assert.equal(catalog.maps.find(m => m.id === 'bf-01')?.boardQuad?.[0]?.[1], 134);
+  assert.equal(catalog.maps.find(m => m.id === 'bf-09')?.boardQuad?.[0]?.[1], 190);
+  assert.equal(catalog.maps.find(m => m.id === 'bf-11')?.boardQuad?.[0]?.[1], 190);
+  assert.equal(catalog.maps.find(m => m.id === 'bf-10')?.boardQuad?.[0]?.[1], 98);
+  assert.equal(catalog.maps.find(m => m.id === 'bf-10')?.midBoardQuad?.[0]?.[1], 132);
+  assert.equal(catalog.maps.find(m => m.id === 'bf-12')?.boardQuad?.[0]?.[1], 98);
+  assert.equal(catalog.maps.find(m => m.id === 'bf-12')?.midBoardQuad?.[0]?.[1], 132);
   assert.ok(catalog.equips.find(e => e.name === '维式重锤')?.recipeText?.includes('维多利亚'));
   assert.ok(catalog.strategists.every(s => !!s.image && Array.isArray(s.relateBonds)));
   for (const [q,op] of [['zy','折桠'],['zheya','折桠'],['lgs','逻各斯'],['LOGOS','逻各斯'],['sr','森蚺'],['ml','砾'],['li','砾'],
@@ -1041,19 +1048,38 @@ test('TacticalBoard25D, WorkshopMapPreview and View 2 render real official battl
   assert.match(readonlyBoardHtml, /w-board-25d-scene is-realmap/);
   assert.match(readonlyBoardHtml, /<img class="w-realmap-img" src="\/assets\/battlefields\/bf-04-boss\.webp"/);
   assert.match(readonlyBoardHtml, /<svg class="w-realmap-svg"/);
-  assert.match(readonlyBoardHtml, /w-poly-high/);
-  assert.match(readonlyBoardHtml, /w-poly-ground/);
+  assert.match(readonlyBoardHtml, /w-poly-high w-poly-deployable/);
+  assert.match(readonlyBoardHtml, /w-poly-ground w-poly-deployable/);
   assert.match(readonlyBoardHtml, /w-poly-special/);
   assert.match(readonlyBoardHtml, /w-poly-box/);
   assert.match(readonlyBoardHtml, /w-poly-passthrough/);
+  assert.match(readonlyBoardHtml, /w-legend-chip is-deployable"><i><\/i>可部署格<\/span>/);
+  assert.doesNotMatch(readonlyBoardHtml, /w-legend-chip is-(?:high|ground)/);
+  assert.match(readonlyBoardHtml, /B2 · 可部署格/);
   assert.match(readonlyBoardHtml, /领袖场地/);
   assert.match(readonlyBoardHtml, /常规场地/);
   assert.match(readonlyBoardHtml, /w-tile-special-badge[^>]*>\[!\]</);
   assert.match(readonlyBoardHtml, /w-unit-dir-arrow is-left/);
   assert.match(readonlyBoardHtml, /w-unit-dir-arrow is-up/);
-  assert.match(readonlyBoardHtml, /w-tile-hp-bar/);
-  assert.match(readonlyBoardHtml, />V<\/span>/);
+  assert.match(readonlyBoardHtml, /class="w-tile-unit-frame" data-tier="V"/);
+  assert.match(readonlyBoardHtml, /class="w-tile-unit-frame" data-tier="II"/);
+  assert.match(readonlyBoardHtml, /赤刃明霄陈（V阶）/);
+  assert.doesNotMatch(readonlyBoardHtml, /w-tile-tier/);
+  assert.doesNotMatch(readonlyBoardHtml, /w-tile-order/);
+  assert.doesNotMatch(readonlyBoardHtml, /w-tile-name/);
+  assert.doesNotMatch(readonlyBoardHtml, /w-tile-hp-bar/);
   assert.doesNotMatch(readonlyBoardHtml, /w-dir-wheel/);
+
+  const crossElevationBoardHtml = renderToStaticMarkup(createElement(TacticalBoard25D, {
+    map: bf04,
+    placements: [
+      { opId: '砾', x: 1, y: 1, dir: 'right', order: 1 },
+      { opId: '灰喉', x: 2, y: 1, dir: 'up', order: 2 },
+    ],
+    catalog,
+    interactive: false,
+  }));
+  assert.doesNotMatch(crossElevationBoardHtml, /w-tile-warn/);
 
   const bf03Html = renderToStaticMarkup(createElement(TacticalBoard25D, {
     map: bf03,
@@ -1062,6 +1088,7 @@ test('TacticalBoard25D, WorkshopMapPreview and View 2 render real official battl
     interactive: false,
   }));
   assert.match(bf03Html, /w-poly-high is-platform/);
+  assert.doesNotMatch(bf03Html, /w-poly-high is-platform[^"]*w-poly-deployable/);
   assert.match(bf03Html, /data-feature-kind="platform"/);
   assert.match(bf03Html, /w-tile-platform-badge[^>]*>射击台</);
 

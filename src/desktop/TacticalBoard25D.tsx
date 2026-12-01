@@ -79,9 +79,9 @@ function createQuadProjector(quad: BoardQuad) {
 function getPolyKindClass(tileKind: TileKind, feature?: OfficialTileFeature): string {
   switch (tileKind) {
     case 'high':
-      return feature?.kind === 'platform' ? 'w-poly-high is-platform' : 'w-poly-high';
+      return feature?.kind === 'platform' ? 'w-poly-high is-platform' : 'w-poly-high w-poly-deployable';
     case 'ground':
-      return 'w-poly-ground';
+      return 'w-poly-ground w-poly-deployable';
     case 'special':
       return 'w-poly-special';
     case 'box':
@@ -362,7 +362,7 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
       ? (isAiming && swipePreview?.opId === placement.opId ? swipePreview.dir : placement.dir)
       : null;
     const dirMeta = effectiveDir ? DIR_ARROW[effectiveDir] : null;
-    const elevWarning = placement ? checkPlacementElevationWarning(placement.opId, tileKind, catalog) : null;
+    const elevWarning = placement && !isRealMap ? checkPlacementElevationWarning(placement.opId, tileKind, catalog) : null;
     const unitWarning = placement && !canDeploy ? '常规场地此格不可部署' : elevWarning;
     const isHovered = Boolean(hoverTile && hoverTile.x === x && hoverTile.y === y);
     const isDragValidTarget = Boolean(draggingOpId && isHovered && canDeploy);
@@ -388,9 +388,13 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
       x === cols - 1 ? 'is-edge-right' : '',
     ].filter(Boolean).join(' ');
 
+    const colLabel = MAP_COL_LABELS[x] ?? x + 1;
+    const emptyTileLabel = isRealMap && !feature && (tileKind === 'high' || tileKind === 'ground')
+      ? '可部署格'
+      : (feature?.label ?? terrain.label);
     const titleText = placement
-      ? `${formatOrderCircle(placement.order)} ${placement.opId}（${dirMeta?.label ?? ''}）· ${MAP_COL_LABELS[x] ?? x + 1}${y + 1}${interactive ? ' · 点击调朝向 / 拖动换位 / 右键撤下' : ''}${unitWarning ? `\n⚠ ${unitWarning}` : ''}`
-      : `${MAP_COL_LABELS[x] ?? x + 1}${y + 1} · ${feature?.label ?? terrain.label}${isDanger ? ' · Boss可攻击范围' : ''}`;
+      ? `${formatOrderCircle(placement.order)} ${placement.opId}${tierRoman ? `（${tierRoman}阶）` : ''}（${dirMeta?.label ?? ''}）· ${colLabel}${y + 1}${interactive ? ' · 点击调朝向 / 拖动换位 / 右键撤下' : ''}${unitWarning ? `\n⚠ ${unitWarning}` : ''}`
+      : `${colLabel}${y + 1} · ${emptyTileLabel}${isDanger ? ' · Boss可攻击范围' : ''}`;
 
     return {
       placement,
@@ -433,18 +437,12 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
           onUnitPointerDown(placement.opId, x, y, e);
         } : undefined}
       >
-        <div className="w-tile-unit-frame">
+        <div className="w-tile-unit-frame" data-tier={tierRoman}>
           {avatar ? (
             <img src={avatar} alt={placement.opId} loading="lazy" draggable={false} />
           ) : (
             <span className="w-tile-fallback">{placement.opId.slice(0, 2)}</span>
           )}
-          {tierRoman && <span className="w-tile-tier">{tierRoman}</span>}
-          <span className="w-tile-order">{formatOrderCircle(placement.order)}</span>
-          <div className="w-tile-unit-footer">
-            {!compact && <span className="w-tile-name">{placement.opId}</span>}
-            <span className="w-tile-hp-bar" aria-hidden="true" />
-          </div>
         </div>
 
         <UnitDirectionArrow dir={effectiveDir} />
@@ -536,7 +534,10 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
   const renderRealMap = () => {
     const imageWidth = map.imageWidth ?? 910;
     const imageHeight = map.imageHeight ?? 512;
-    const project = createQuadProjector(map.boardQuad ?? DEFAULT_BOARD_QUAD);
+    const activeQuad = arenaView === 'mid'
+      ? (map.midBoardQuad ?? map.boardQuad ?? DEFAULT_BOARD_QUAD)
+      : (map.boardQuad ?? DEFAULT_BOARD_QUAD);
+    const project = createQuadProjector(activeQuad);
 
     const cells = activeTiles.flatMap((row, y) =>
       row.map((tileKind, x) => {
@@ -708,8 +709,7 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
         {!compact && (
           <div className="w-board-25d-legend">
             <div className="w-board-25d-legend-items" aria-hidden="true">
-              <span className="w-legend-chip is-high"><i />高台</span>
-              <span className="w-legend-chip is-ground"><i />地面</span>
+              <span className="w-legend-chip is-deployable"><i />可部署格</span>
               {hasPlatform && <span className="w-legend-chip is-platform"><i />射击台</span>}
               {hasSpecial && (
                 <span className="w-legend-chip is-special">
