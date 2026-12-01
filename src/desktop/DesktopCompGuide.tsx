@@ -48,6 +48,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
   const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'mapPositions' | null>(null);
   const [operator, setOperator] = useState<GuideOperator | null>(null);
   const [tab, setTab] = useState<(typeof guideTabs)[number]>(defaultTab);
+  const [refTab, setRefTab] = useState<'map' | 'image'>('map');
   const activeRound = useRef<HTMLButtonElement>(null);
   const pace = getRecommendedPaceForRound(comp, round);
   const automaticIndex = Math.max(0, comp.phases.findIndex(phase => phase.phaseName === pace.activePhaseName));
@@ -57,6 +58,9 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
   const hasBanConflict = evaluation.status === 'blocked' || evaluation.blockedReasons.length > 0;
   const configuredMaps = useMemo(() => getConfiguredWorkshopMaps(customMapPositions), [customMapPositions]);
   const hasCustomMaps = configuredMaps.length > 0;
+  const hasInfographicImage = Boolean(comp.imageUrl);
+  const hasBothRefModes = hasCustomMaps && hasInfographicImage;
+  const activeRefTab: 'map' | 'image' = hasBothRefModes ? refTab : hasCustomMaps ? 'map' : 'image';
   const unitTiers = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of comp.phases) {
@@ -66,7 +70,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
     }
     return map;
   }, [comp.phases]);
-  useEffect(() => { setPhaseOverride(null); setDialog(null); setOperator(null); setTab(defaultTab); }, [comp.id, defaultTab]);
+  useEffect(() => { setPhaseOverride(null); setDialog(null); setOperator(null); setTab(defaultTab); setRefTab(hasCustomMaps ? 'map' : 'image'); }, [comp.id, defaultTab, hasCustomMaps]);
   useEffect(() => { setPhaseOverride(null); }, [round]);
   useEffect(() => { if (tab === '全回合轴') activeRound.current?.scrollIntoView({ block: 'center' }); }, [tab, round, comp.id]);
   const selectRound = (value: number) => { setPhaseOverride(null); onRound(Math.max(1, Math.min(15, value))); };
@@ -184,10 +188,10 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
           {tab === '全回合轴' && <ol className="d-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span><DerivedText text={item.action} /></span></button></li>)}</ol>}
           </div>
         </section>
-        <section className="d-panel d-reference-panel"><div className="d-section-head"><h2>{hasCustomMaps ? '自建站位图' : aegir ? '阿戈尔站位速查' : '阵容参考原图'}</h2><div className="d-inline">{comp.secondaryImageUrl && <button className="d-text-button" onClick={() => onOpenImage(comp.secondaryImageUrl!, `${comp.title} · 补充图`)}>补充图</button>}{hasCustomMaps ? <button className="d-icon" aria-label="放大站位图" onClick={() => setDialog('mapPositions')}><Maximize2 size={15} /></button> : comp.imageUrl ? <button className="d-icon" aria-label="放大阵容原图" onClick={() => onOpenImage(comp.imageUrl, comp.title)}><Maximize2 size={15} /></button> : null}</div></div>
-          {hasCustomMaps ? <WorkshopMapPreview mapPositions={customMapPositions!} unitTiers={unitTiers} compact onOpenFull={() => setDialog('mapPositions')} />
-            : aegir ? <AegirReferenceButton key={comp.id} className="d-aegir-preview" preview round={round} stage={round >= 14 ? 'Boss战' : '道中'} />
-            : comp.imageUrl ? <button className="d-reference-image" aria-label="查看阵容原图" onClick={() => onOpenImage(comp.imageUrl, comp.title)}><img src={comp.imageUrl} alt={comp.title} /></button>
+        <section className="d-panel d-reference-panel"><div className="d-section-head">{hasBothRefModes ? <div className="d-ref-tabs" role="tablist" aria-label="参考图切换"><button type="button" role="tab" aria-selected={activeRefTab === 'map'} onClick={() => setRefTab('map')}>自建站位图</button><button type="button" role="tab" aria-selected={activeRefTab === 'image'} onClick={() => setRefTab('image')}>一图流原图</button></div> : <h2>{hasCustomMaps ? '自建站位图' : aegir ? '阿戈尔站位速查' : '阵容参考原图'}</h2>}<div className="d-inline">{comp.secondaryImageUrl && <button className="d-text-button" onClick={() => onOpenImage(comp.secondaryImageUrl!, `${comp.title} · 补充图`)}>补充图</button>}{activeRefTab === 'map' && hasCustomMaps ? <button className="d-icon" aria-label="放大站位图" onClick={() => setDialog('mapPositions')}><Maximize2 size={15} /></button> : hasInfographicImage ? <button className="d-icon" aria-label={hasBothRefModes ? '放大一图流原图' : '放大阵容原图'} onClick={() => onOpenImage(comp.imageUrl, comp.title)}><Maximize2 size={15} /></button> : null}</div></div>
+          {activeRefTab === 'map' && hasCustomMaps ? <WorkshopMapPreview mapPositions={customMapPositions!} unitTiers={unitTiers} compact onOpenFull={() => setDialog('mapPositions')} />
+            : !hasCustomMaps && aegir ? <AegirReferenceButton key={comp.id} className="d-aegir-preview" preview round={round} stage={round >= 14 ? 'Boss战' : '道中'} />
+            : hasInfographicImage ? <button className="d-reference-image" aria-label="查看一图流原图" onClick={() => onOpenImage(comp.imageUrl, comp.title)}><img src={comp.imageUrl} alt={comp.title} /></button>
             : <div className="w-map-preview-empty"><span>暂未配置站位图与参考原图</span>{onEditWorkshop && <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊配置</button>}</div>}
           {onTransfers && <div className="d-reference-footer"><button className="d-text-button d-action-link-pill" onClick={onTransfers}>转职配方</button></div>}
         </section>

@@ -460,7 +460,11 @@ test('guide projection drives real ban scoring and round tracker; validation anc
     '精准狙击镜、炎国短刀\n留在场上','2技能 · 维式重锤\n关键','优先升精锐',
   ]);
   const score=(bannedCovenants:string[],bannedOperators:string[]=[])=>evaluateCompUnderBans(comp,{bannedCovenants,bannedOperators}).score;
-  assert.equal(score(['炎']),45); assert.equal(score(['远见']),90); assert.equal(score([],['砾']),45);
+  assert.equal(score(['炎']),45); assert.equal(score(['远见']),100); assert.equal(score([],['砾']),45);
+  assert.equal(score(['卡西米尔']),45);
+  assert.equal(score(['不屈']),100);
+  const nonStrict=w.workshopLineupToMetaCompGuide({...l,banPolicy:{strictCoreOnly:false,criticalOperators:['砾'],coreCovenants:['炎']}});
+  assert.equal(evaluateCompUnderBans(nonStrict,{bannedCovenants:['远见'],bannedOperators:[]}).score,90);
   assert.ok(comp.equipmentTips.some(s=>s.includes('维式重锤')));
   const replica=w.metaCompGuideToWorkshopLineup(comp);
   assert.deepEqual(replica.alliances,l.alliances);
@@ -1137,4 +1141,72 @@ test('TacticalBoard25D, WorkshopMapPreview and View 2 render real official battl
   assert.match(view2Html, /官方战场/);
   assert.match(view2Html, /按住拖小人落格/);
   assert.match(view2Html, /data-map-draggable="true"/);
+});
+
+test('banPolicy, compact cardCovenants, coverOps, critical operator faction linkage and workshop UI streamlining', () => {
+  let l = w.createDefaultWorkshopLineup(catalog);
+  const stageId = l.stages[0].id;
+  l = { ...l, title: '森蚺沙砾机 · 测试版' };
+  for (const op of ['折桠', '砾', '“暴躁铁皮”']) l = w.addUnitToStage(l, stageId, op).lineup;
+  l = w.updateStageUnit(l, stageId, '砾', { isCore: true });
+  l = w.updateStageUnit(l, stageId, '“暴躁铁皮”', { isCore: true });
+  l = {
+    ...l,
+    alliances: [
+      { name: '卡西米尔', count: 3, required: true },
+      { name: '乌萨斯', count: 2, required: true },
+      { name: '不屈', count: 2, required: false },
+      { name: '灵巧', count: 2, required: false },
+      { name: '奇迹', count: 1, required: false },
+      { name: '远见', count: 1, required: false },
+    ],
+    coverOps: ['折桠', '砾', '“暴躁铁皮”'],
+    summary: { ...l.summary, referenceImageUrl: 'data:image/webp;base64,AAAA', referenceImageSource: 'auto' },
+  };
+  const effective = w.resolveEffectiveBanPolicy(l);
+  assert.equal(effective.strictCoreOnly, true);
+  assert.deepEqual(effective.coreCovenants, ['卡西米尔', '乌萨斯']);
+  assert.deepEqual(effective.criticalOperators, ['砾', '“暴躁铁皮”']);
+
+  const comp = w.workshopLineupToMetaCompGuide(l, catalog);
+  assert.deepEqual(comp.cardCovenants, ['3卡西米尔（刚需）', '2乌萨斯（刚需）']);
+  assert.deepEqual(comp.coverOps, ['折桠', '砾', '“暴躁铁皮”']);
+  // Unselected sub-covenants do NOT drop score when strictCoreOnly is enabled
+  const subBanned = evaluateCompUnderBans(comp, { bannedCovenants: ['灵巧', '奇迹', '远见', '不屈'], bannedOperators: [] });
+  assert.equal(subBanned.score, 100);
+  assert.equal(subBanned.status, 'optimal');
+  assert.match(subBanned.pivotAdvice, /灵巧/);
+  // Pure sub-covenant critical operator (“暴躁铁皮” -> 协防干员) blocks comp when 协防干员 is banned
+  const neutralCritBlocked = evaluateCompUnderBans(comp, { bannedCovenants: ['协防干员'], bannedOperators: [] });
+  assert.equal(neutralCritBlocked.status, 'blocked');
+  assert.ok(neutralCritBlocked.score < 50);
+
+  // Explicit banPolicy round-trip in JSON & MetaCompGuide replica
+  const withPolicy: w.WorkshopLineup = {
+    ...l,
+    banPolicy: { strictCoreOnly: true, criticalOperators: ['砾'], coreCovenants: ['乌萨斯'] },
+  };
+  const roundTripped = storage.parseImportedWorkshopLineupJson(storage.exportWorkshopLineupJson(withPolicy));
+  assert.deepEqual(roundTripped.banPolicy, withPolicy.banPolicy);
+  assert.equal(roundTripped.summary.referenceImageSource, 'auto');
+  const replica = w.metaCompGuideToWorkshopLineup(w.workshopLineupToMetaCompGuide(withPolicy, catalog), catalog);
+  assert.deepEqual(replica.banPolicy, withPolicy.banPolicy);
+  assert.deepEqual(replica.coverOps, ['折桠', '砾', '“暴躁铁皮”']);
+
+  // Workshop SSR verifies externalized topbar, saveSuccess cleanup & Ban policy config exist
+  const workshopHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true,
+    defaultLineup: withPolicy,
+  }));
+  assert.match(workshopHtml, /新建空白/);
+  assert.match(workshopHtml, /导出一图流/);
+  assert.match(workshopHtml, /w-round-list/);
+
+  const saveSuccessHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true,
+    defaultLineup: withPolicy,
+    defaultDialog: 'saveSuccess',
+  }));
+  assert.doesNotMatch(saveSuccessHtml, /复制社区分享 JSON/);
+  assert.match(saveSuccessHtml, /导出一图流攻略图/);
 });

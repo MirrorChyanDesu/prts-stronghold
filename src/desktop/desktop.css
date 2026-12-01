@@ -674,6 +674,9 @@
 .d-reference-footer { display:flex; align-items:center; justify-content:flex-end; }
 .d-guide .d-reference-image { background:var(--bg-canvas); border-color:var(--border-hairline); }
 .d-guide .d-reference-image img { object-position:center 30%; }
+.d-ref-tabs { display:inline-flex; align-items:center; gap:4px; }
+.d-ref-tabs button { padding:3px 8px; font-size:12px; font-weight:700; border:1px solid var(--border-hairline); background:var(--bg-surface); color:var(--text-secondary); border-radius:2px; }
+.d-ref-tabs button[aria-selected=true] { border-color:var(--accent-endfield); background:#ffe6001a; color:var(--accent-endfield); }
 @media (max-height:780px) {
   .d-field-ops { grid-auto-rows:minmax(96px,auto); gap:6px; }
   .d-field-ops .ak-operator-card { min-height:96px; }

@@ -13,6 +13,7 @@ import {
   Eye,
   FilePlus2,
   FolderOpen,
+  Image as ImageIcon,
   Layers,
   MapPin,
   Pencil,
@@ -50,6 +51,15 @@ import {
   getConfiguredWorkshopMaps,
 } from './WorkshopMapPreview';
 import {
+  buildInfographicFilename,
+  compressImageFileForStorage,
+  copyPngBlobToClipboard,
+  downloadPngBlob,
+  exportDataUrlAsPngBlob,
+  renderLineupInfographic,
+  type RenderedInfographicResult,
+} from './lineupInfographic';
+import {
   addMapFormation,
   addUnitToStage,
   addWorkshopStage,
@@ -70,6 +80,7 @@ import {
   removeUnitFromMap,
   removeWorkshopStage,
   resetWorkshopRoundToDerived,
+  resolveEffectiveBanPolicy,
   setUnitDirectionOnMap,
   toggleAllianceRequired,
   toggleEquipOnUnit,
@@ -147,6 +158,7 @@ export type DialogKind =
   | 'previewGuide'
   | 'validationErrors'
   | 'saveSuccess'
+  | 'infographic'
   | 'operatorPicker'
   | 'equipPicker';
 
@@ -155,6 +167,7 @@ export interface LineupWorkshopViewProps {
   savedLineups?: WorkshopLineup[];
   onSavedLineupsChange?: (lineups: WorkshopLineup[]) => void;
   onGoToGuide?: (compId: string) => void;
+  onOpenImage?: (url: string, title: string) => void;
   editRequest?: { lineupId?: string; nonce: number } | null;
   defaultStageEditorOpen?: boolean;
   defaultLineup?: WorkshopLineup;
@@ -256,6 +269,7 @@ export function LineupWorkshopView({
   savedLineups: controlledSaved,
   onSavedLineupsChange,
   onGoToGuide,
+  onOpenImage,
   editRequest,
   defaultStageEditorOpen = false,
   defaultLineup,
@@ -338,7 +352,7 @@ export function LineupWorkshopView({
   // Topbar popovers & dialogs
   const [stratMenuOpen, setStratMenuOpen] = useState(false);
   const [stratQuery, setStratQuery] = useState('');
-  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [jsonMenuOpen, setJsonMenuOpen] = useState(false);
   const [templateQuery, setTemplateQuery] = useState('');
   const [templateDiffFilter, setTemplateDiffFilter] = useState<'全部' | WorkshopDifficulty>('全部');
   const [importText, setImportText] = useState('');
@@ -346,8 +360,14 @@ export function LineupWorkshopView({
   const [dialog, setDialog] = useState<DialogKind>(defaultDialog);
   const [validationIssues, setValidationIssues] = useState<WorkshopValidationIssue[]>([]);
   const [lastSavedId, setLastSavedId] = useState<string>('');
-  const [copiedShare, setCopiedShare] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [infographicBusy, setInfographicBusy] = useState(false);
+  const [infographicError, setInfographicError] = useState('');
+  const [infographicAuto, setInfographicAuto] = useState<RenderedInfographicResult | null>(null);
+  const [infographicCustomUrl, setInfographicCustomUrl] = useState<string | null>(null);
+  const [infographicAutoBind, setInfographicAutoBind] = useState(true);
+  const [copiedInfographic, setCopiedInfographic] = useState(false);
+  const [zoomImage, setZoomImage] = useState<{ url: string; title: string } | null>(null);
 
   // Preview states
   const [simBanState, setSimBanState] = useState<BanPickState>({ bannedCovenants: [], bannedOperators: [] });
@@ -370,7 +390,8 @@ export function LineupWorkshopView({
   const dirtyRef = useRef(false);
   const lastEditNonceRef = useRef<number | null>(null);
   const stratBoxRef = useRef<HTMLDivElement>(null);
-  const templateBoxRef = useRef<HTMLDivElement>(null);
+  const jsonMenuRef = useRef<HTMLDivElement>(null);
+  const infographicUploadRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const opSearchInputRef = useRef<HTMLInputElement>(null);
   const modalOpSearchRef = useRef<HTMLInputElement>(null);
@@ -511,21 +532,21 @@ export function LineupWorkshopView({
 
   // Dismiss popovers & context menu on outside click or Escape
   useEffect(() => {
-    if (!stratMenuOpen && !templateMenuOpen && !contextMenu) return;
+    if (!stratMenuOpen && !jsonMenuOpen && !contextMenu) return;
     const onPointerDown = (ev: MouseEvent) => {
       const target = ev.target as Node | null;
       if (stratMenuOpen && stratBoxRef.current && target && !stratBoxRef.current.contains(target)) {
         setStratMenuOpen(false);
       }
-      if (templateMenuOpen && templateBoxRef.current && target && !templateBoxRef.current.contains(target)) {
-        setTemplateMenuOpen(false);
+      if (jsonMenuOpen && jsonMenuRef.current && target && !jsonMenuRef.current.contains(target)) {
+        setJsonMenuOpen(false);
       }
       if (contextMenu) setContextMenu(null);
     };
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         setStratMenuOpen(false);
-        setTemplateMenuOpen(false);
+        setJsonMenuOpen(false);
         setContextMenu(null);
       }
     };
@@ -535,7 +556,7 @@ export function LineupWorkshopView({
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [contextMenu, stratMenuOpen, templateMenuOpen]);
+  }, [contextMenu, jsonMenuOpen, stratMenuOpen]);
 
   // Debounced draft auto-save (400ms)
   useEffect(() => {
@@ -898,7 +919,6 @@ export function LineupWorkshopView({
     syncSavedLibrary(loadSavedWorkshopLineups());
     setHasUnsavedEdits(false);
     setLastSavedId(toCompId(normalized.id));
-    setCopiedShare(false);
     setDialog('saveSuccess');
   }, [activeStage?.id, catalog, lineup, showToast, syncSavedLibrary]);
 
@@ -936,16 +956,130 @@ export function LineupWorkshopView({
     }
   }, [previewReadyLineup, showToast]);
 
-  const handleCopyShareJson = useCallback(async () => {
-    try {
-      const json = exportWorkshopLineupJson(previewReadyLineup);
-      await navigator.clipboard.writeText(json);
-      setCopiedShare(true);
-      showToast('已复制分享 JSON 到剪贴板');
-    } catch {
-      showToast('剪贴板写入受限，请使用导出 JSON 备份', 'warn');
+  const persistReferenceImageToLineup = useCallback((url: string, source: 'auto' | 'custom') => {
+    const nextRaw: WorkshopLineup = {
+      ...lineup,
+      summary: { ...lineup.summary, referenceImageUrl: url, referenceImageSource: source },
+      updatedAt: new Date().toISOString(),
+    };
+    applyEdit(prev => ({
+      ...prev,
+      summary: { ...prev.summary, referenceImageUrl: url, referenceImageSource: source },
+    }));
+    if (savedLineups.some(item => item.id === lineup.id)) {
+      const normalized = normalizeLineupAlliancesForGuide(nextRaw, activeStage?.id ?? '', catalog);
+      if (upsertSavedWorkshopLineup(normalized)) {
+        syncSavedLibrary(loadSavedWorkshopLineups());
+      }
     }
-  }, [previewReadyLineup, showToast]);
+  }, [activeStage?.id, applyEdit, catalog, lineup, savedLineups, syncSavedLibrary]);
+
+  const openInfographicModal = useCallback(async () => {
+    const existingCustom =
+      lineup.summary.referenceImageSource === 'custom' && lineup.summary.referenceImageUrl
+        ? lineup.summary.referenceImageUrl
+        : null;
+    setCopiedInfographic(false);
+    setInfographicError('');
+    setInfographicCustomUrl(existingCustom);
+    setDialog('infographic');
+    setInfographicBusy(true);
+    try {
+      const result = await renderLineupInfographic(previewReadyLineup);
+      setInfographicAuto(result);
+      if (infographicAutoBind && !existingCustom) {
+        persistReferenceImageToLineup(result.storageDataUrl, 'auto');
+      }
+    } catch (err) {
+      setInfographicError(err instanceof Error ? err.message : '一图流生成失败，可点击重新生成或上传图片替换');
+    } finally {
+      setInfographicBusy(false);
+    }
+  }, [infographicAutoBind, lineup.summary.referenceImageSource, lineup.summary.referenceImageUrl, persistReferenceImageToLineup, previewReadyLineup]);
+
+  const applyCustomInfographicBlob = useCallback(async (file: Blob) => {
+    setInfographicBusy(true);
+    setInfographicError('');
+    try {
+      const compressed = await compressImageFileForStorage(file);
+      setInfographicCustomUrl(compressed);
+      if (infographicAutoBind) {
+        persistReferenceImageToLineup(compressed, 'custom');
+      }
+      showToast('已替换为自定义一图流攻略图');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '读取图片失败';
+      setInfographicError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setInfographicBusy(false);
+    }
+  }, [infographicAutoBind, persistReferenceImageToLineup, showToast]);
+
+  const handleDownloadInfographic = useCallback(async () => {
+    try {
+      const blob = infographicCustomUrl
+        ? await exportDataUrlAsPngBlob(infographicCustomUrl)
+        : infographicAuto?.pngBlob;
+      if (!blob) {
+        showToast('一图流尚未生成完成', 'warn');
+        return;
+      }
+      downloadPngBlob(blob, buildInfographicFilename(lineup.title));
+      showToast('已导出 PNG 一图流攻略图');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'PNG 导出失败', 'error');
+    }
+  }, [infographicAuto, infographicCustomUrl, lineup.title, showToast]);
+
+  const handleCopyInfographic = useCallback(async () => {
+    try {
+      const blob = infographicCustomUrl
+        ? await exportDataUrlAsPngBlob(infographicCustomUrl)
+        : infographicAuto?.pngBlob;
+      if (!blob) {
+        showToast('一图流尚未生成完成', 'warn');
+        return;
+      }
+      const res = await copyPngBlobToClipboard(blob);
+      if (res.ok) {
+        setCopiedInfographic(true);
+        showToast('已复制一图流 PNG 到剪贴板');
+      } else {
+        showToast(res.error ?? '复制失败，请使用下载 PNG', 'warn');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '复制失败', 'error');
+    }
+  }, [infographicAuto, infographicCustomUrl, showToast]);
+
+  const handleRestoreAutoInfographic = useCallback(() => {
+    setInfographicCustomUrl(null);
+    if (infographicAutoBind && infographicAuto?.storageDataUrl) {
+      persistReferenceImageToLineup(infographicAuto.storageDataUrl, 'auto');
+    }
+    showToast('已恢复为自动生成一图流');
+  }, [infographicAuto, infographicAutoBind, persistReferenceImageToLineup, showToast]);
+
+  useEffect(() => {
+    if (dialog !== 'infographic') return;
+    const onPaste = (ev: ClipboardEvent) => {
+      const items = ev.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            ev.preventDefault();
+            void applyCustomInfographicBlob(file);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [applyCustomInfographicBlob, dialog]);
 
   const handleImportSubmit = useCallback(() => {
     try {
@@ -1313,7 +1447,7 @@ export function LineupWorkshopView({
                 aria-expanded={stratMenuOpen}
                 onClick={() => {
                   setStratMenuOpen(v => !v);
-                  setTemplateMenuOpen(false);
+                  setJsonMenuOpen(false);
                 }}
                 title={selectedStrategist ? `${selectedStrategist.name} · ${selectedStrategist.effect}` : '选择推荐策略家'}
               >
@@ -1390,95 +1524,105 @@ export function LineupWorkshopView({
             />
           </div>
 
-          <div className="w-popover-anchor" ref={templateBoxRef}>
-            <button
-              type="button"
-              className="w-btn"
-              aria-expanded={templateMenuOpen}
-              onClick={() => {
-                setTemplateMenuOpen(v => !v);
-                setStratMenuOpen(false);
-              }}
-            >
-              <BookOpen size={13} />
-              <span>复刻 / 模板</span>
-              <ChevronDown size={12} />
-            </button>
+          <div className="w-topbar-row2">
+            <span className={`w-draft-status is-${draftStatus}`} title="每次编辑后 400ms 自动保存到本地草稿">
+              {draftLabel}
+            </span>
 
-            {templateMenuOpen && (
-              <div className="w-popover is-narrow" role="menu" aria-label="复刻与模板操作">
-                <div className="w-menu-list">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="w-menu-item"
-                    onClick={() => {
-                      setTemplateMenuOpen(false);
-                      loadLineupIntoEditor(createDefaultWorkshopLineup(catalog), '已新建空白阵容');
-                    }}
-                  >
-                    <FilePlus2 size={14} />
-                    <span>新建空白阵容</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="w-menu-item"
-                    onClick={() => {
-                      setTemplateMenuOpen(false);
-                      setConfirmDeleteId(null);
-                      setDialog('savedLibrary');
-                    }}
-                  >
-                    <FolderOpen size={14} />
-                    <span>从本地已保存载入 ({savedLineups.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="w-menu-item"
-                    onClick={() => {
-                      setTemplateMenuOpen(false);
-                      setDialog('officialTemplates');
-                    }}
-                  >
-                    <Sparkles size={14} />
-                    <span>复刻官方 / 社区公式 ({META_COMPS.length})</span>
-                  </button>
-                  <div className="w-menu-sep" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="w-menu-item"
-                    onClick={() => {
-                      setTemplateMenuOpen(false);
-                      setImportError('');
-                      setDialog('importJson');
-                    }}
-                  >
-                    <Upload size={14} />
-                    <span>导入 JSON</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="w-menu-item"
-                    onClick={() => {
-                      setTemplateMenuOpen(false);
-                      handleExportJson();
-                    }}
-                  >
-                    <Download size={14} />
-                    <span>导出 JSON 备份</span>
-                  </button>
-                </div>
+            <div className="w-topbar-tools" role="toolbar" aria-label="阵容快捷操作">
+              <button
+                type="button"
+                className="w-btn w-btn-tool"
+                onClick={() => {
+                  setJsonMenuOpen(false);
+                  loadLineupIntoEditor(createDefaultWorkshopLineup(catalog), '已新建空白阵容');
+                }}
+              >
+                <FilePlus2 size={13} />
+                <span>新建空白</span>
+              </button>
+              <button
+                type="button"
+                className="w-btn w-btn-tool"
+                onClick={() => {
+                  setJsonMenuOpen(false);
+                  setConfirmDeleteId(null);
+                  setDialog('savedLibrary');
+                }}
+              >
+                <FolderOpen size={13} />
+                <span>载入本地 ({savedLineups.length})</span>
+              </button>
+              <button
+                type="button"
+                className="w-btn w-btn-tool"
+                onClick={() => {
+                  setJsonMenuOpen(false);
+                  setDialog('officialTemplates');
+                }}
+              >
+                <Sparkles size={13} />
+                <span>复刻公式 ({META_COMPS.length})</span>
+              </button>
+              <button
+                type="button"
+                className="w-btn w-btn-tool w-btn-gold-outline"
+                onClick={() => {
+                  setJsonMenuOpen(false);
+                  void openInfographicModal();
+                }}
+              >
+                <ImageIcon size={13} />
+                <span>导出一图流</span>
+              </button>
+              <div className="w-popover-anchor" ref={jsonMenuRef}>
+                <button
+                  type="button"
+                  className="w-btn w-btn-tool"
+                  aria-expanded={jsonMenuOpen}
+                  onClick={() => {
+                    setJsonMenuOpen(v => !v);
+                    setStratMenuOpen(false);
+                  }}
+                >
+                  <BookOpen size={13} />
+                  <span>JSON</span>
+                  <ChevronDown size={11} />
+                </button>
+                {jsonMenuOpen && (
+                  <div className="w-popover is-narrow" role="menu" aria-label="JSON 导入导出">
+                    <div className="w-menu-list">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="w-menu-item"
+                        onClick={() => {
+                          setJsonMenuOpen(false);
+                          setImportError('');
+                          setDialog('importJson');
+                        }}
+                      >
+                        <Upload size={14} />
+                        <span>导入 JSON</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="w-menu-item"
+                        onClick={() => {
+                          setJsonMenuOpen(false);
+                          handleExportJson();
+                        }}
+                      >
+                        <Download size={14} />
+                        <span>导出 JSON 备份</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </div>
-
-          <span className={`w-draft-status is-${draftStatus}`} title="每次编辑后 400ms 自动保存到本地草稿">
-            {draftLabel}
-          </span>
         </div>
 
         <div className="w-topbar-views" role="tablist" aria-label="工坊子视图">
@@ -2207,7 +2351,8 @@ export function LineupWorkshopView({
 
               <div ref={sideScrollDragRef} className="w-side-scroll w-scroll w-drag-scroll">
                 {sideTab === 'rounds' ? (
-                  lineup.rounds.map(r => {
+                  <div className="w-round-list">
+                  {lineup.rounds.map(r => {
                     const inActiveStage =
                       r.round >= activeStage.startRound && r.round <= activeStage.endRound;
                     const isR1Focus = r.round === 1 && highlightTarget === 'r1';
@@ -2264,7 +2409,8 @@ export function LineupWorkshopView({
                         </div>
                       </div>
                     );
-                  })
+                  })}
+                  </div>
                 ) : (
                   <div className="w-summary-form">
                     <div className="w-summary-field">
@@ -2363,6 +2509,113 @@ export function LineupWorkshopView({
                         )}
                       </div>
                     </div>
+
+                    {(() => {
+                      const effectivePolicy = resolveEffectiveBanPolicy(previewReadyLineup);
+                      const alliancePool = previewReadyLineup.alliances;
+                      const updatePolicy = (patch: Partial<typeof effectivePolicy>) =>
+                        applyEdit(prev => ({
+                          ...prev,
+                          banPolicy: { ...effectivePolicy, ...patch },
+                        }));
+                      return (
+                        <div className="w-ban-policy-box">
+                          <div className="w-ban-policy-head">
+                            <strong>Ban 选可用性配置（核心必留条件）</strong>
+                            {lineup.banPolicy && (
+                              <button
+                                type="button"
+                                className="w-btn w-btn-ghost w-btn-xs"
+                                onClick={() => applyEdit(prev => ({ ...prev, banPolicy: undefined }))}
+                              >
+                                恢复默认
+                              </button>
+                            )}
+                          </div>
+
+                          <label className="w-ban-policy-toggle">
+                            <input
+                              type="checkbox"
+                              checked={effectivePolicy.strictCoreOnly}
+                              onChange={e => updatePolicy({ strictCoreOnly: e.target.checked })}
+                            />
+                            <span>仅在核心必留条件被 Ban 时降分/标红（忽略按需副盟约）</span>
+                          </label>
+
+                          <div className="w-summary-field">
+                            <label>关键不可 Ban 干员（默认取「核心」标记干员，含其所属核心盟约联动）</label>
+                            <div className="w-cover-ops-grid">
+                              {deployablePool.map(opName => {
+                                const active = effectivePolicy.criticalOperators.includes(opName);
+                                return (
+                                  <button
+                                    key={opName}
+                                    type="button"
+                                    className="w-cover-op-btn"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                      updatePolicy({
+                                        criticalOperators: active
+                                          ? effectivePolicy.criticalOperators.filter(n => n !== opName)
+                                          : [...effectivePolicy.criticalOperators, opName],
+                                      })
+                                    }
+                                  >
+                                    {active && <Check size={10} />}
+                                    <span>{opName}</span>
+                                  </button>
+                                );
+                              })}
+                              {deployablePool.length === 0 && (
+                                <span className="d-muted">先在左侧阶段加入干员</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="w-summary-field">
+                            <label>卡片展示与核心判定盟约（最多 5 项，默认取刚需盟约）</label>
+                            <div className="w-cover-ops-grid">
+                              {alliancePool.map(a => {
+                                const active = effectivePolicy.coreCovenants.includes(a.name);
+                                return (
+                                  <button
+                                    key={a.name}
+                                    type="button"
+                                    className="w-cover-op-btn"
+                                    aria-pressed={active}
+                                    onClick={() => {
+                                      if (active) {
+                                        updatePolicy({
+                                          coreCovenants: effectivePolicy.coreCovenants.filter(n => n !== a.name),
+                                        });
+                                        return;
+                                      }
+                                      if (effectivePolicy.coreCovenants.length >= 5) {
+                                        showToast('卡片与核心判定盟约最多勾选 5 项', 'warn');
+                                        return;
+                                      }
+                                      updatePolicy({
+                                        coreCovenants: [...effectivePolicy.coreCovenants, a.name],
+                                      });
+                                    }}
+                                  >
+                                    {active && <Check size={10} />}
+                                    <span>{a.count}{a.name}{a.required ? '·刚需' : ''}</span>
+                                  </button>
+                                );
+                              })}
+                              {alliancePool.length === 0 && (
+                                <span className="d-muted">先加入干员生成阶段盟约</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <p className="w-ban-policy-hint">
+                            已勾选盟约将精简显示在选择卡片上，仅勾选盟约与关键干员（含其所属核心盟约）会触发禁选降分。
+                          </p>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -3321,7 +3574,7 @@ export function LineupWorkshopView({
                   ))}
                 </div>
                 <div className="d-tags">
-                  {previewComp.covenants.map(cov => (
+                  {(previewComp.cardCovenants?.length ? previewComp.cardCovenants : previewComp.covenants).map(cov => (
                     <span
                       key={cov}
                       className={simBanState.bannedCovenants.some(b => cov.includes(b)) ? 'is-hit' : ''}
@@ -3373,10 +3626,40 @@ export function LineupWorkshopView({
                 onRound={setPreviewRound}
                 onSelectComp={() => {}}
                 onBack={() => setDialog(null)}
-                onOpenImage={() => {}}
+                onOpenImage={(url, title) => setZoomImage({ url, title: title || previewComp.title || '阵容参考图' })}
                 customMapPositions={lineup.mapPositions}
               />
             </Suspense>
+          </div>
+        </DesktopDialog>
+      )}
+
+      {zoomImage && (
+        <DesktopDialog key="zoomImage" title={zoomImage.title} onClose={() => setZoomImage(null)}>
+          <div className="w-zoom-dialog">
+            <div className="w-zoom-stage">
+              <img src={zoomImage.url} alt={zoomImage.title} />
+            </div>
+            <div className="w-modal-actions" style={{ justifyContent: 'flex-end' }}>
+              {onOpenImage && (
+                <button
+                  type="button"
+                  className="w-btn"
+                  onClick={() => {
+                    const target = zoomImage;
+                    setZoomImage(null);
+                    setDialog(null);
+                    onOpenImage(target.url, target.title);
+                  }}
+                >
+                  <Eye size={13} />
+                  <span>在高清检视器打开</span>
+                </button>
+              )}
+              <button type="button" className="w-btn w-btn-primary" onClick={() => setZoomImage(null)}>
+                关闭放大
+              </button>
+            </div>
           </div>
         </DesktopDialog>
       )}
@@ -3441,14 +3724,135 @@ export function LineupWorkshopView({
                   <span>立即前往 01 战术跟打使用</span>
                 </button>
               )}
+              <button type="button" className="w-btn w-btn-cyan" onClick={() => void openInfographicModal()}>
+                <ImageIcon size={13} />
+                <span>导出一图流攻略图</span>
+              </button>
               <button type="button" className="w-btn" onClick={handleExportJson}>
                 <Download size={13} />
                 <span>导出 JSON 备份</span>
               </button>
-              <button type="button" className="w-btn" onClick={() => void handleCopyShareJson()}>
-                <Copy size={13} />
-                <span>{copiedShare ? '已复制分享 JSON ✓' : '复制社区分享 JSON'}</span>
-              </button>
+            </div>
+          </div>
+        </DesktopDialog>
+      )}
+
+      {dialog === 'infographic' && (
+        <DesktopDialog key="infographic" title="一图流攻略图 · 预览与导出" onClose={() => setDialog(null)}>
+          <div className="w-infographic-modal">
+            <input
+              ref={infographicUploadRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={e => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void applyCustomInfographicBlob(file);
+              }}
+            />
+
+            <div className="w-infographic-bar">
+              <div className="w-infographic-meta">
+                <span className="w-infographic-tag">
+                  {infographicCustomUrl ? '自定义替换一图流' : 'PRTS 自动渲染一图流'}
+                </span>
+                <span className="d-muted">
+                  {infographicCustomUrl
+                    ? '已替换为本地图片（自动压缩并适配存储，可随时恢复自动生成）'
+                    : infographicAuto
+                      ? `PNG ${infographicAuto.width}×${infographicAuto.height}${infographicAuto.usedSafeVectorFallback ? ' · 安全文字兼容模式' : ''}`
+                      : '正在按当前阶段、盟约、干员与回合轴排版渲染…'}
+                </span>
+              </div>
+
+              <label className="w-infographic-bind">
+                <input
+                  type="checkbox"
+                  checked={infographicAutoBind}
+                  onChange={e => {
+                    const next = e.target.checked;
+                    setInfographicAutoBind(next);
+                    if (next) {
+                      if (infographicCustomUrl) {
+                        persistReferenceImageToLineup(infographicCustomUrl, 'custom');
+                      } else if (infographicAuto?.storageDataUrl) {
+                        persistReferenceImageToLineup(infographicAuto.storageDataUrl, 'auto');
+                      }
+                    }
+                  }}
+                />
+                <span>自动绑定同步至「01 战术跟打」参考图</span>
+              </label>
+            </div>
+
+            {infographicError && (
+              <div className="w-infographic-error" role="alert">
+                <span>{infographicError}</span>
+                <button type="button" className="w-btn w-btn-xs" onClick={() => void openInfographicModal()}>
+                  <RotateCcw size={12} />
+                  <span>重新生成</span>
+                </button>
+              </div>
+            )}
+
+            <div className="w-infographic-stage w-scroll">
+              {infographicBusy ? (
+                <p className="d-muted">正在生成高清一图流攻略图…</p>
+              ) : (infographicCustomUrl || infographicAuto?.previewDataUrl) ? (
+                <img
+                  src={infographicCustomUrl || infographicAuto?.previewDataUrl}
+                  alt={`${lineup.title || '阵容'}一图流攻略图`}
+                />
+              ) : (
+                <p className="d-muted">暂无可预览的一图流图片，可点击下方按钮上传本地图片</p>
+              )}
+            </div>
+
+            <div className="w-infographic-actions">
+              <div className="w-inline" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="w-btn w-btn-primary"
+                  disabled={infographicBusy || (!infographicCustomUrl && !infographicAuto?.pngBlob)}
+                  onClick={() => void handleDownloadInfographic()}
+                >
+                  <Download size={13} />
+                  <span>导出 / 下载 PNG</span>
+                </button>
+                <button
+                  type="button"
+                  className="w-btn"
+                  disabled={infographicBusy || (!infographicCustomUrl && !infographicAuto?.pngBlob)}
+                  onClick={() => void handleCopyInfographic()}
+                >
+                  <Copy size={13} />
+                  <span>{copiedInfographic ? '已复制图片 ✓' : '复制到剪贴板'}</span>
+                </button>
+              </div>
+
+              <div className="w-inline" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="d-muted" style={{ fontSize: 11.5 }}>支持 Ctrl+V 粘贴图片</span>
+                <button
+                  type="button"
+                  className="w-btn"
+                  disabled={infographicBusy}
+                  onClick={() => infographicUploadRef.current?.click()}
+                >
+                  <Upload size={13} />
+                  <span>不满意？上传替换一图流</span>
+                </button>
+                {infographicCustomUrl && (
+                  <button
+                    type="button"
+                    className="w-btn w-btn-ghost"
+                    onClick={handleRestoreAutoInfographic}
+                  >
+                    <RotateCcw size={13} />
+                    <span>恢复自动生成</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </DesktopDialog>

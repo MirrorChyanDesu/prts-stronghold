@@ -100,12 +100,22 @@ export function MetaCompsView(props: MetaCompsViewProps) {
           const comp = ev.comp;
           const isCustom = comp.id.startsWith('workshop-');
           const mainPhaseName = getRecommendedPaceForRound(comp, 15).activePhaseName;
-          const previewOps = comp.phases.find(phase => phase.phaseName === mainPhaseName)?.fieldOperators.slice(0, 5) || [];
+          const mainPhase = comp.phases.find(phase => phase.phaseName === mainPhaseName) ?? comp.phases[0];
+          const tierLookup = new Map<string, string>();
+          for (const ph of comp.phases) {
+            for (const op of ph.fieldOperators) {
+              if (op.tier && !tierLookup.has(op.name)) tierLookup.set(op.name, op.tier);
+            }
+          }
+          const previewOps = comp.coverOps?.length
+            ? comp.coverOps.slice(0, 5).map(name => ({ name, tier: tierLookup.get(name) ?? '' }))
+            : (mainPhase?.fieldOperators.slice(0, 5) || []);
+          const cardCovenants = comp.cardCovenants?.length ? comp.cardCovenants : comp.covenants;
           return <button key={comp.id} type="button" data-testid={`comp-card-${comp.id}`} className={`d-comp-card ${selectedCompId === comp.id ? 'is-selected' : ''}`} onClick={() => { onSelectCompId(comp.id); setStage('detail'); }}>
             <div className="d-card-kicker"><span>TOP {currentPage * 6 + index + 1} · {comp.difficulty}</span>{isCustom && <em className="w-custom-badge" style={{ fontStyle: 'normal' }}>自建</em>}<StrategyBadge text={comp.strategist} /></div>
             <h3>{comp.title}</h3>
             <div className="d-preview-ops">{previewOps.map((op, i) => <OperatorAvatar key={`${op.name}-${i}`} name={op.name} tier={op.tier} size="sm" />)}</div>
-            <div className="d-tags">{comp.covenants.map(cov => <span key={cov} className={banState.bannedCovenants.some(name => cov.includes(name)) ? 'is-hit' : ''}>{cov}</span>)}</div>
+            <div className="d-tags">{cardCovenants.map(cov => <span key={cov} className={banState.bannedCovenants.some(name => cov.includes(name)) ? 'is-hit' : ''}>{cov}</span>)}</div>
             <div className={`d-fit d-fit-${ev.status}`}><strong>{ev.status === 'optimal' ? <Check size={14} /> : <Ban size={14} />}{ev.statusLabel}</strong><span title={ev.blockedReasons.join('；') || comp.subtitle}>{summarizeBlockedReasons(ev.blockedReasons, comp.subtitle)}</span></div>
             <span className="d-card-enter">{ev.blockedReasons.length ? '查看方案与替代组件' : '进入逐回合跟打'} <ChevronRight size={14} /></span>
           </button>;

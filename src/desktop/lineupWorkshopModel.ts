@@ -12,16 +12,23 @@ export interface WorkshopStage {
 }
 export interface WorkshopRound { round: number; level: number; instruction: string; isManual: boolean }
 export interface WorkshopAlliance { name: string; count: number; required: boolean }
+export interface WorkshopBanPolicy {
+  strictCoreOnly: boolean;
+  criticalOperators: string[];
+  coreCovenants: string[];
+}
 export interface WorkshopPlacement { opId: string; x: number; y: number; dir: WorkshopDirection; order: number }
 export interface WorkshopFormation { formationId: string; name: string; condition: string; placements: WorkshopPlacement[] }
 export interface WorkshopLineup {
   id: string; schemaVersion: 1; seasonId: string; title: string; category: WorkshopDifficulty;
-  strategist: string; strategistNote: string; summary: { build: string; tempo: string; gear: string; referenceImageUrl: string };
+  strategist: string; strategistNote: string;
+  summary: { build: string; tempo: string; gear: string; referenceImageUrl: string; referenceImageSource?: 'auto' | 'custom' };
   alliances: WorkshopAlliance[]; stages: WorkshopStage[]; prepZone: string[]; rounds: WorkshopRound[];
   mapPositions: Record<string, WorkshopFormation[]>; coverOps?: string[]; source?: 'local' | 'community';
   author?: {deviceId?: string; nickname?: string}; updatedAt: string;
   // 跨阶段切换或人数降为零后，仍记住作者显式指定的权重。
   allianceRequirements?: Record<string, boolean>;
+  banPolicy?: WorkshopBanPolicy;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, Math.trunc(value)));
@@ -328,8 +335,39 @@ export function validateWorkshopLineup(lineup: WorkshopLineup) {
   return {valid: issues.length === 0, issues};
 }
 
+export function getDefaultCoreOperators(lineup: Pick<WorkshopLineup, 'stages'>): string[] {
+  return [...new Set(lineup.stages.flatMap(s => s.units.filter(u => u.isCore).map(u => u.opId)))];
+}
+
+export function getDefaultCardCovenantNames(lineup: Pick<WorkshopLineup, 'alliances'>, limit = 4): string[] {
+  const required = lineup.alliances.filter(a => a.required).sort((a, b) => b.count - a.count);
+  const source = required.length > 0 ? required : [...lineup.alliances].sort((a, b) => b.count - a.count);
+  return source.slice(0, Math.max(1, limit)).map(a => a.name);
+}
+
+export function resolveEffectiveBanPolicy(lineup: Pick<WorkshopLineup, 'alliances' | 'stages' | 'banPolicy'>): WorkshopBanPolicy {
+  const explicit = lineup.banPolicy;
+  const criticalOperators = explicit && Array.isArray(explicit.criticalOperators)
+    ? [...new Set(explicit.criticalOperators.filter(Boolean))]
+    : getDefaultCoreOperators(lineup);
+  const coreCovenants = explicit && Array.isArray(explicit.coreCovenants)
+    ? [...new Set(explicit.coreCovenants.filter(Boolean))].slice(0, 5)
+    : getDefaultCardCovenantNames(lineup, 4);
+  return {
+    strictCoreOnly: explicit?.strictCoreOnly ?? true,
+    criticalOperators,
+    coreCovenants,
+  };
+}
+
 export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = getActiveSeasonCatalog()): MetaCompGuide {
   const covenants = lineup.alliances.map(a => `${a.count}${a.name}（${a.required ? '刚需' : '按需'}）`);
+  const effectiveBan = resolveEffectiveBanPolicy(lineup);
+  const allianceByName = new Map(lineup.alliances.map(a => [a.name, a]));
+  const cardCovenants = effectiveBan.coreCovenants.map(name => {
+    const a = allianceByName.get(name);
+    return a ? `${a.count}${a.name}（${a.required ? '刚需' : '按需'}）` : name;
+  });
   const tips = lineup.summary.gear.split('\n').filter(Boolean);
   const phases = lineup.stages.map(s => {
     if (s.gearNote) tips.push(`${s.name}：${s.gearNote}`);
@@ -348,7 +386,11 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
   });
   return {id: lineup.id.startsWith('workshop-') ? lineup.id : `workshop-${lineup.id}`, title: lineup.title, subtitle: lineup.summary.tempo,
     difficulty: lineup.category, strategist: lineup.strategist, strategistTip: lineup.strategistNote, covenants,
-    imageUrl: lineup.summary.referenceImageUrl, coreHighlight: lineup.summary.build, equipmentTips: tips, phases,
+    imageUrl: lineup.summary.referenceImageUrl,
+    ...(lineup.coverOps?.length ? { coverOps: lineup.coverOps.slice(0, 5) } : {}),
+    ...(cardCovenants.length ? { cardCovenants } : {}),
+    banPolicy: effectiveBan,
+    coreHighlight: lineup.summary.build, equipmentTips: tips, phases,
     roundPace: recomputeDerivedRounds(lineup).rounds.map(r => ({round: r.round, tier: r.level, action: r.instruction}))};
 }
 function guideAlliances(labels: string[], catalog: SeasonCatalog): WorkshopAlliance[] {
@@ -408,6 +450,12 @@ export function metaCompGuideToWorkshopLineup(comp: MetaCompGuide, catalog = get
   const result = recomputeDerivedRounds({...base, title: comp.title, category: comp.difficulty, strategist: comp.strategist,
     strategistNote: comp.strategistTip, alliances, allianceRequirements: Object.fromEntries(alliances.map(a => [a.name, a.required])),
     summary: {build: comp.coreHighlight, tempo: comp.subtitle, gear: gear.join('\n'), referenceImageUrl: comp.imageUrl},
+    ...(comp.coverOps?.length ? {coverOps: comp.coverOps.slice(0, 5)} : {}),
+    ...(comp.banPolicy ? {banPolicy: {
+      strictCoreOnly: comp.banPolicy.strictCoreOnly ?? true,
+      criticalOperators: [...(comp.banPolicy.criticalOperators ?? [])],
+      coreCovenants: [...(comp.banPolicy.coreCovenants ?? [])],
+    }} : {}),
     stages: stages.length ? stages : base.stages,
     prepZone: [...new Set(phases.flatMap(p => p.benchOperators.map(b => operator(b.name, catalog)?.name ?? b.name)))]});
   let cursor = 0;

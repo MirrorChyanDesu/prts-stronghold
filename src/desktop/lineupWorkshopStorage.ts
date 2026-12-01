@@ -26,7 +26,9 @@ function validFormation(f: unknown) {
 function validLineup(l: unknown): l is WorkshopLineup {
   if (!record(l) || l.schemaVersion !== 1 || !safeKey(l.id) || !fields(l,['seasonId','title','strategist','strategistNote','updatedAt'])
     || !string(l.category) || !['新手轮椅','进阶公式','高难上限'].includes(l.category) || !record(l.summary)
-    || !fields(l.summary,['build','tempo','gear','referenceImageUrl']) || !strings(l.prepZone)) return false;
+    || !fields(l.summary,['build','tempo','gear','referenceImageUrl'])
+    || !optional(l.summary.referenceImageSource, v => v === 'auto' || v === 'custom')
+    || !strings(l.prepZone)) return false;
   if (!Array.isArray(l.stages) || !numberIn(l.stages.length,1,15)) return false;
   let next = 1;
   for (const s of l.stages) {
@@ -42,6 +44,7 @@ function validLineup(l: unknown): l is WorkshopLineup {
       && forms.length <= 3 && forms.every(validFormation) && unique(forms.map(f => f.formationId)))
     && optional(l.allianceRequirements, v => record(v) && Object.entries(v).every(([k,b]) => safeKey(k) && typeof b === 'boolean'))
     && optional(l.author, v => record(v) && optional(v.deviceId,string) && optional(v.nickname,string))
+    && optional(l.banPolicy, v => record(v) && typeof v.strictCoreOnly === 'boolean' && strings(v.criticalOperators) && strings(v.coreCovenants))
     && optional(l.coverOps, strings) && optional(l.source, v => v === 'local' || v === 'community');
 }
 export function parseImportedWorkshopLineupJson(json: string): WorkshopLineup {

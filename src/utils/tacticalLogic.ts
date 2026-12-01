@@ -7,7 +7,68 @@ import {
   StageLayout,
   UNIVERSAL_STACKERS,
 } from '../data/strongholdData';
+import { ASSIST_OPERATORS } from '../data/assistOperators';
+import { PACT_OPERATORS } from '../data/pactEncyclopedia';
 import { AEGIR_HUNTERS_ID, AEGIR_PITH_ID, isAegirGuide } from '../data/aegirErosion';
+
+const QUOTE_STRIP_RE = /["'“”‘’]/g;
+const CORE_COVENANT_SET = new Set<string>(ALL_CORE_COVENANT_NAMES);
+
+const OPERATOR_BONDS_BY_NAME: ReadonlyMap<string, readonly string[]> = (() => {
+  const map = new Map<string, string[]>();
+  const register = (rawName: string, bonds: readonly string[]) => {
+    const clean = rawName.replace(QUOTE_STRIP_RE, '').trim();
+    const next = [...new Set(bonds.filter(Boolean))];
+    if (rawName) map.set(rawName, next);
+    if (clean) map.set(clean, next);
+  };
+  for (const op of PACT_OPERATORS) register(op.name, op.bonds);
+  for (const [name, , , covenant] of ASSIST_OPERATORS) {
+    const clean = name.replace(QUOTE_STRIP_RE, '').trim();
+    const existing = map.get(name) ?? map.get(clean) ?? [];
+    register(name, [...existing, covenant]);
+  }
+  return map;
+})();
+
+function getCriticalOperatorBanImpact(
+  opName: string,
+  bannedCovSet: ReadonlySet<string>,
+  bannedOpSet: ReadonlySet<string>,
+  hardRequiredSet: ReadonlySet<string>,
+  checkOwningCovenants: boolean
+): { unavailable: boolean; deduct: number; reason?: string } {
+  if (bannedOpSet.has(opName)) {
+    return { unavailable: true, deduct: 55, reason: `绝对核心【${opName}】被禁` };
+  }
+  if (!checkOwningCovenants) return { unavailable: false, deduct: 0 };
+  const clean = opName.replace(QUOTE_STRIP_RE, '').trim();
+  const bonds = OPERATOR_BONDS_BY_NAME.get(opName) ?? OPERATOR_BONDS_BY_NAME.get(clean) ?? [];
+  if (bonds.length === 0) return { unavailable: false, deduct: 0 };
+  const coreBonds = bonds.filter(b => CORE_COVENANT_SET.has(b));
+  if (coreBonds.length > 0) {
+    const bannedCore = coreBonds.find(b => bannedCovSet.has(b));
+    if (bannedCore) {
+      const alreadyCounted = hardRequiredSet.has(bannedCore);
+      return {
+        unavailable: true,
+        deduct: alreadyCounted ? 0 : 55,
+        reason: alreadyCounted ? undefined : `绝对核心【${opName}】所属核心盟约【${bannedCore}】被禁`,
+      };
+    }
+    return { unavailable: false, deduct: 0 };
+  }
+  if (bonds.every(b => bannedCovSet.has(b))) {
+    const primarySub = bonds[0];
+    const alreadyCounted = hardRequiredSet.has(primarySub);
+    return {
+      unavailable: true,
+      deduct: alreadyCounted ? 30 : 55,
+      reason: `绝对核心【${opName}】所属盟约【${bonds.join('/')}】被禁`,
+    };
+  }
+  return { unavailable: false, deduct: 0 };
+}
 
 /**
  * Converts Arknights operator facing arrows into Three.js / 2D rotation radians.
@@ -728,17 +789,33 @@ export function evaluateCompUnderBans(
   banState: BanPickState
 ): CompBanEvaluation {
   let profile = Object.hasOwn(COMP_BAN_PROFILES, comp.id) ? COMP_BAN_PROFILES[comp.id] : undefined;
-  if (comp.id.startsWith('workshop-')) {
-    const hardRequiredCovenants: string[] = [];
-    const softSupportCovenants: string[] = [];
+  let strictCoreOnly = false;
+  let strictSoftSubCovenants: string[] = [];
+  if (comp.banPolicy || comp.id.startsWith('workshop-')) {
+    const parsedHard: string[] = [];
+    const parsedSoft: string[] = [];
     for (const label of comp.covenants) {
       const match = /^\d+(.+)（(刚需|按需)）$/.exec(label);
-      if (match) (match[2] === '刚需' ? hardRequiredCovenants : softSupportCovenants).push(match[1]);
+      if (match) (match[2] === '刚需' ? parsedHard : parsedSoft).push(match[1]);
     }
+    const hardRequiredCovenants = comp.banPolicy?.coreCovenants !== undefined
+      ? [...new Set(comp.banPolicy.coreCovenants.filter(Boolean))]
+      : parsedHard;
+    const hardSet = new Set(hardRequiredCovenants);
+    const nonHardSoft = parsedSoft.filter(name => !hardSet.has(name));
+    strictCoreOnly = comp.banPolicy?.strictCoreOnly ?? true;
+    strictSoftSubCovenants = strictCoreOnly ? nonHardSoft : [];
+    const criticalOperators = comp.banPolicy?.criticalOperators !== undefined
+      ? [...new Set(comp.banPolicy.criticalOperators.filter(Boolean))]
+      : [...new Set(comp.phases.flatMap(p => p.fieldOperators.filter(op => op.role === '核心').map(op => op.name)))];
     profile = {
-      hardRequiredCovenants, softSupportCovenants, importantOperators: [],
-      criticalOperators: [...new Set(comp.phases.flatMap(p => p.fieldOperators.filter(op => op.role === '核心').map(op => op.name)))],
-      pivotTipWhenSoftBanned: '优先保留刚需盟约，按来牌替换按需组件。',
+      hardRequiredCovenants,
+      softSupportCovenants: strictCoreOnly ? [] : nonHardSoft,
+      importantOperators: [],
+      criticalOperators,
+      pivotTipWhenSoftBanned: strictCoreOnly
+        ? '未列入核心的按需副盟约被禁不影响核心，按发牌替换挂件即可。'
+        : '优先保留刚需盟约，按来牌替换按需组件。',
     };
   }
   const bannedCovSet = new Set(banState.bannedCovenants);
@@ -771,6 +848,7 @@ export function evaluateCompUnderBans(
   }
 
   if (profile) {
+    const hardRequiredSet = new Set(profile.hardRequiredCovenants);
     for (const hardCov of profile.hardRequiredCovenants) {
       if (bannedCovSet.has(hardCov)) {
         const isMainFaction = ALL_CORE_COVENANT_NAMES.some((name) => name === hardCov);
@@ -794,10 +872,11 @@ export function evaluateCompUnderBans(
     }
 
     for (const critOp of profile.criticalOperators) {
-      if (bannedOpSet.has(critOp)) {
-        score -= 55;
+      const impact = getCriticalOperatorBanImpact(critOp, bannedCovSet, bannedOpSet, hardRequiredSet, Boolean(comp.banPolicy || comp.id.startsWith('workshop-')));
+      if (impact.unavailable) {
+        score -= impact.deduct;
         coreUnavailable = true;
-        blockedReasons.push(`绝对核心【${critOp}】被禁`);
+        if (impact.reason) blockedReasons.push(impact.reason);
       }
     }
 
@@ -826,9 +905,15 @@ export function evaluateCompUnderBans(
     statusLabel = coreUnavailable ? `适配${score}分 · 核心被Ban` : `适配${score}分 · 构筑风险高`;
   }
 
-  const pivotAdvice = profile
+  const bannedOptionalSubs = strictCoreOnly
+    ? strictSoftSubCovenants.filter(cov => bannedCovSet.has(cov))
+    : [];
+  const basePivotAdvice = profile
     ? profile.pivotTipWhenSoftBanned
     : '根据本局未禁用盟约灵活替换副羁绊。';
+  const pivotAdvice = bannedOptionalSubs.length > 0
+    ? `按需副盟约【${bannedOptionalSubs.join('、')}】受限不影响核心；${basePivotAdvice}`
+    : basePivotAdvice;
 
   return {
     comp,

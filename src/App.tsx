@@ -715,6 +715,7 @@ export default function App() {
               savedLineups={savedWorkshopLineups}
               onSavedLineupsChange={setSavedWorkshopLineups}
               onGoToGuide={handleGoToGuideFromWorkshop}
+              onOpenImage={handleOpenImage}
               editRequest={workshopEditRequest}
             />
           </Suspense>

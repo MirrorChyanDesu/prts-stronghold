@@ -250,4 +250,22 @@ test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站�
   assert.match(withMapsHtml, /w-board-25d-scene is-realmap is-compact is-readonly/);
   assert.match(withMapsHtml, /w-realmap-img/);
   assert.match(withMapsHtml, /w-realmap-svg/);
+  if (META_COMPS[0].imageUrl) {
+    assert.match(withMapsHtml, /d-ref-tabs/);
+    assert.match(withMapsHtml, /自建站位图/);
+    assert.match(withMapsHtml, /一图流原图/);
+  }
+  const withoutImageWithMapsHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
+    ...baseProps,
+    comp: { ...META_COMPS[0], imageUrl: '' },
+    customMapPositions: {
+      'bf-01': [{
+        formationId: 'formation-1',
+        name: '阵型 1',
+        condition: '',
+        placements: [{ opId: '砾', x: 2, y: 1, dir: 'right', order: 1 }],
+      }],
+    },
+  }));
+  assert.doesNotMatch(withoutImageWithMapsHtml, /d-ref-tabs/);
 });

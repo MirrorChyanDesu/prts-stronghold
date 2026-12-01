@@ -67,6 +67,13 @@ export interface MetaCompGuide {
   covenants: string[];
   imageUrl: string;
   secondaryImageUrl?: string;
+  coverOps?: string[];
+  cardCovenants?: string[];
+  banPolicy?: {
+    strictCoreOnly?: boolean;
+    criticalOperators?: string[];
+    coreCovenants?: string[];
+  };
   coreHighlight: string;
   equipmentTips: string[];
   phases: CompPhase[];
