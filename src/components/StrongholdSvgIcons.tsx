@@ -9,6 +9,53 @@ import React from 'react';
  *    matching the 3 "新卫戍协议转职一览" infographics 1:1.
  */
 
+export const COVENANT_BOND_SLUGS: Record<string, string> = {
+  炎: 'yan',
+  萨尔贡: 'sargon',
+  维多利亚: 'victoria',
+  谢拉格: 'kjerag',
+  阿戈尔: 'egir',
+  叙拉古: 'siracusa',
+  卡西米尔: 'kazimierz',
+  乌萨斯: 'ursus',
+  伊比利亚: 'iberia',
+  莱塔尼亚: 'lethania',
+  拉特兰: 'laterano',
+  精准: 'preci',
+  迅捷: 'swift',
+  灵巧: 'skillful',
+  坚守: 'stead',
+  助力: 'deput',
+  远见: 'visi',
+  奇迹: 'mira',
+  投资人: 'invest',
+  突袭: 'raid',
+  不屈: 'indom',
+  调和: 'mani',
+  协防干员: 'empty',
+  协防: 'empty',
+  空置: 'empty',
+  独行: 'solo',
+  绝技: 'sunt',
+  特技: 'sunt',
+  聚合: 'doc',
+  奥术: 'arcane',
+};
+
+const COVENANT_SLUG_KEYS = Object.keys(COVENANT_BOND_SLUGS).sort((a, b) => b.length - a.length);
+
+export function getCovenantBondIconUrl(name: string): string | null {
+  const clean = name
+    .replace(/盟约|\(.*?\)|（.*?）/g, '')
+    .replace(/^\d+(?:\/\d+)?\s*/, '')
+    .trim();
+  if (!clean) return null;
+  const direct = COVENANT_BOND_SLUGS[clean];
+  if (direct) return `/assets/bonds/${direct}.png`;
+  const matched = COVENANT_SLUG_KEYS.find(k => clean.includes(k));
+  return matched ? `/assets/bonds/${COVENANT_BOND_SLUGS[matched]}.png` : null;
+}
+
 export interface CovenantEmblemProps {
   name: string;
   size?: number;
@@ -16,15 +63,41 @@ export interface CovenantEmblemProps {
 }
 
 /**
- * Renders the 1:1 vector emblem for any Core Covenant or Sub-Covenant.
- * Uses currentColor so it can be styled either as dark silhouette inside glowing cyan
- * or bright white/cyan inside dark cards.
+ * Renders the official extracted in-game covenant icon (CSS mask inheriting currentColor),
+ * with vector SVG fallback only when an unknown custom covenant string is supplied.
  */
 export const CovenantEmblemSvg: React.FC<CovenantEmblemProps> = React.memo(({
   name,
   size = 36,
   className = '',
 }) => {
+  const iconUrl = getCovenantBondIconUrl(name);
+  if (iconUrl) {
+    return (
+      <span
+        role="img"
+        aria-hidden="true"
+        className={`ak-covenant-icon ${className}`.trim()}
+        style={{
+          width: size,
+          height: size,
+          display: 'inline-block',
+          flexShrink: 0,
+          verticalAlign: 'middle',
+          backgroundColor: 'currentColor',
+          maskImage: `url("${iconUrl}")`,
+          WebkitMaskImage: `url("${iconUrl}")`,
+          maskRepeat: 'no-repeat',
+          WebkitMaskRepeat: 'no-repeat',
+          maskPosition: 'center',
+          WebkitMaskPosition: 'center',
+          maskSize: 'contain',
+          WebkitMaskSize: 'contain',
+        }}
+      />
+    );
+  }
+
   const clean = name.replace(/盟约|\(.*?\)|（.*?）/g, '').trim();
 
   const renderPath = () => {

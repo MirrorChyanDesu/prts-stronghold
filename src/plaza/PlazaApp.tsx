@@ -1,40 +1,40 @@
 // 青逝痕 Tenkinoko 制作
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft,
   ArrowRight,
   Ban,
+  BookOpen,
   Check,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
+  Compass,
   Cpu,
+  Crown,
   Download,
-  ExternalLink,
-  Heart,
   Layers,
   Monitor,
   Plus,
   Radio,
   RefreshCw,
   Search,
-  Share2,
   ShieldCheck,
+  Skull,
   Smartphone,
   Sparkles,
-  Star,
+  Swords,
   Upload,
   User,
+  Users,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   ALL_CORE_COVENANT_NAMES,
   ALL_SUB_COVENANT_NAMES,
   META_COMPS,
   type MetaCompGuide,
+  type OperatorPlacement,
 } from '../data/strongholdData';
 import { getActiveSeasonCatalog, subscribeSeasonCatalog } from '../data/seasonCatalog';
-import { rankCompsByBanState, getRecommendedPaceForRound, type BanPickState } from '../utils/tacticalLogic';
+import { rankCompsByBanState, type BanPickState } from '../utils/tacticalLogic';
 import {
   filterAndSortEvaluations,
   loadFavoriteCompIds,
@@ -50,17 +50,13 @@ import {
 } from '../desktop/lineupWorkshopModel';
 import { loadSavedWorkshopLineups, parseImportedWorkshopLineupJson, upsertSavedWorkshopLineup } from '../desktop/lineupWorkshopStorage';
 import { decodeLineupShareCode, encodeLineupShareCode, formatShareCodeMessage, isShareCodeInput } from '../shared/lineupShareCode';
-import { renderLineupInfographic } from '../desktop/lineupInfographic';
-import { useResolvedLineupImage } from '../desktop/lineupImageStore';
 import { OperatorAvatar } from '../components/OperatorAvatar';
-import { StrategyBadge } from '../components/StrategyBadge';
+import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
 import { summarizeBlockedReasons } from '../components/guidePresentation';
-import { DesktopCompGuide } from '../desktop/DesktopCompGuide';
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import { ImageLightboxModal } from '../components/ImageLightboxModal';
 import { PlazaAuthModal } from '../components/PlazaAuthModal';
-import { CompCommentsPanel } from '../components/CompCommentsPanel';
-import { DerivedText } from '../components/DerivedText';
+import type { PactReferenceTab } from '../components/PactEncyclopediaHub';
 import {
   fetchMe,
   fetchPlazaCompDetail,
@@ -83,21 +79,43 @@ import {
   syncPlazaCacheIncremental,
   type PlazaCacheState,
 } from '../shared/plazaSyncStore';
+import { ClientDownloadDialog } from './ClientDownloadDialog';
+import { WebCompCard } from './WebCompCard';
+import { WebCompDetailView } from './WebCompDetailView';
 
 const WebLineupEditor = lazy(() =>
   import('./WebLineupEditor').then(m => ({ default: m.WebLineupEditor })),
 );
-const DOWNLOAD_CLIENT_URL = 'https://github.com/Tenkinoko-Hen/prts-stronghold/releases/latest';
+const PactEncyclopediaHub = lazy(() =>
+  import('../components/PactEncyclopediaHub').then(m => ({ default: m.PactEncyclopediaHub })),
+);
+
+const WIKI_TABS = new Set<PactReferenceTab>([
+  'operators',
+  'covenants',
+  'weapons',
+  'strategies',
+  'bosses',
+  'enemies',
+  'tactical',
+  'calculator',
+]);
 
 type PlazaRoute =
   | { view: 'home' }
   | { view: 'plaza' }
+  | { view: 'wiki'; tab: PactReferenceTab }
   | { view: 'comp'; compId: string }
   | { view: 'workshop'; editLineupId?: string };
 
 function parsePlazaRoute(pathname: string, search: string): PlazaRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/plaza') return { view: 'plaza' };
+  if (clean === '/wiki') {
+    const rawTab = new URLSearchParams(search).get('tab') as PactReferenceTab | null;
+    const tab = rawTab && WIKI_TABS.has(rawTab) ? rawTab : 'operators';
+    return { view: 'wiki', tab };
+  }
   const compMatch = /^\/comp\/([^/]+)$/.exec(clean);
   if (compMatch) {
     return { view: 'comp', compId: decodeURIComponent(compMatch[1]) };
@@ -119,192 +137,12 @@ function useIsDesktopViewport(breakpoint = 960): boolean {
   return wide;
 }
 
-function MobileCompDetailView({
-  comp,
-  bans,
-  round,
-  onRound,
-  onBack,
-  onOpenImage,
-  onCopyShareCode,
-  isFavorite,
-  onToggleFavorite,
-  isLiked,
-  onToggleLike,
-  plazaSession,
-  onRequireAuth,
-  onCommentCountChange,
-}: {
-  comp: MetaCompGuide;
-  bans: BanPickState;
-  round: number;
-  onRound(round: number): void;
-  onBack(): void;
-  onOpenImage(url: string, title: string): void;
-  onCopyShareCode(): void;
-  isFavorite: boolean;
-  onToggleFavorite(): void;
-  isLiked: boolean;
-  onToggleLike(): void;
-  plazaSession: PlazaSession | null;
-  onRequireAuth(hint?: string): void;
-  onCommentCountChange(compId: string, count: number): void;
-}) {
-  const pace = getRecommendedPaceForRound(comp, round);
-  const autoIndex = Math.max(0, comp.phases.findIndex(p => p.phaseName === pace.activePhaseName));
-  const [phaseIdx, setPhaseIdx] = useState<number | null>(null);
-  const activePhase = comp.phases[phaseIdx ?? autoIndex] ?? comp.phases[0];
-  const resolvedImg = useResolvedLineupImage(comp.imageUrl);
-  const [generatedImg, setGeneratedImg] = useState('');
-  const [genBusy, setGenBusy] = useState(false);
-
-  useEffect(() => {
-    setPhaseIdx(null);
-    setGeneratedImg('');
-  }, [comp.id]);
-
-  const effectiveImg = resolvedImg || generatedImg;
-  const handleGen = async () => {
-    if (genBusy) return;
-    setGenBusy(true);
-    try {
-      const rendered = await renderLineupInfographic(metaCompGuideToWorkshopLineup(comp));
-      setGeneratedImg(rendered.previewDataUrl);
-    } finally {
-      setGenBusy(false);
-    }
-  };
-
-  return (
-    <div className="wp-mobile-detail">
-      <div className="wp-mobile-detail-bar">
-        <button type="button" className="d-button d-small" onClick={onBack}>
-          <ArrowLeft size={14} />返回广场
-        </button>
-        <div className="wp-mobile-detail-actions">
-          <button
-            type="button"
-            className={`d-button d-small d-like-header-btn${isLiked ? ' is-liked' : ''}`}
-            onClick={onToggleLike}
-          >
-            <Heart size={13} fill={isLiked ? 'currentColor' : 'none'} />
-            <span>{comp.likeCount ?? 0}</span>
-          </button>
-          <button
-            type="button"
-            className={`d-button d-small d-fav-header-btn${isFavorite ? ' is-fav' : ''}`}
-            onClick={onToggleFavorite}
-          >
-            <Star size={13} fill={isFavorite ? 'currentColor' : 'none'} />
-          </button>
-          <button type="button" className="d-button d-small" onClick={onCopyShareCode}>
-            <Share2 size={13} />分享码
-          </button>
-        </div>
-      </div>
-
-      <section className="d-panel wp-mobile-card">
-        <div className="wp-mobile-head">
-          <span className="wp-badge">{comp.difficulty}</span>
-          {comp.authorNickname && <span className="d-muted">@{comp.authorNickname}</span>}
-          <StrategyBadge text={comp.strategist} />
-        </div>
-        <h1 className="wp-mobile-title">{comp.title}</h1>
-        <p className="wp-mobile-sub">{comp.subtitle}</p>
-        <div className="d-tags">
-          {comp.covenants.map(cov => (
-            <span key={cov} className={bans.bannedCovenants.some(b => cov.includes(b)) ? 'is-hit' : ''}>{cov}</span>
-          ))}
-        </div>
-      </section>
-
-      <section className="d-panel wp-mobile-card">
-        <div className="wp-mobile-round-head">
-          <strong>R{round} / 15 · 推荐 {pace.recommendedTier} 本</strong>
-          <div className="d-inline">
-            <button type="button" className="d-icon" disabled={round <= 1} onClick={() => onRound(round - 1)}><ChevronLeft size={15} /></button>
-            <button type="button" className="d-icon" disabled={round >= 15} onClick={() => onRound(round + 1)}><ChevronRight size={15} /></button>
-          </div>
-        </div>
-        <p className="wp-mobile-round-action"><DerivedText text={pace.currentAction || comp.strategistTip} /></p>
-        <div className="wp-mobile-rounds">
-          {Array.from({ length: 15 }, (_, i) => i + 1).map(r => (
-            <button key={r} type="button" aria-pressed={r === round} onClick={() => onRound(r)}>R{r}</button>
-          ))}
-        </div>
-      </section>
-
-      <section className="d-panel wp-mobile-card">
-        <div className="wp-mobile-phase-tabs">
-          {comp.phases.map((p, i) => (
-            <button
-              key={p.phaseName}
-              type="button"
-              aria-pressed={(phaseIdx ?? autoIndex) === i}
-              onClick={() => setPhaseIdx(i)}
-            >
-              {i + 1} · {p.rounds}
-            </button>
-          ))}
-        </div>
-        <h2 className="wp-mobile-sec-title">{activePhase.phaseName} <small>{activePhase.shopTier}</small></h2>
-        <div className="wp-mobile-ops">
-          {activePhase.fieldOperators.map((op, i) => (
-            <div key={`${op.name}-${i}`} className="wp-mobile-op-item">
-              <OperatorAvatar name={op.name} tier={op.tier} size="sm" />
-              <div className="wp-mobile-op-meta">
-                <strong>{op.name}</strong>
-                <span>{op.role}{op.note ? ` · ${op.note}` : ''}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-        <ul className="d-key-actions" style={{ marginTop: 10 }}>
-          {activePhase.keyActions.map((line, i) => <li key={i}>{line}</li>)}
-        </ul>
-      </section>
-
-      <section className="d-panel wp-mobile-card">
-        <h2 className="wp-mobile-sec-title">构筑核心与出装</h2>
-        <p className="wp-mobile-para">{comp.coreHighlight}</p>
-        <ul className="d-key-actions">
-          {comp.equipmentTips.map((tip, i) => <li key={i}>{tip}</li>)}
-        </ul>
-      </section>
-
-      <section className="d-panel wp-mobile-card">
-        <div className="d-section-head">
-          <h2 className="wp-mobile-sec-title" style={{ margin: 0 }}>一图流攻略图</h2>
-          {!effectiveImg && (
-            <button type="button" className="d-button d-small d-primary" disabled={genBusy} onClick={() => void handleGen()}>
-              <Sparkles size={13} />{genBusy ? '生成中…' : '生成标准一图流'}
-            </button>
-          )}
-        </div>
-        {effectiveImg && (
-          <button
-            type="button"
-            className="d-reference-image"
-            style={{ marginTop: 8 }}
-            onClick={() => onOpenImage(effectiveImg, comp.title)}
-          >
-            <img src={effectiveImg} alt={comp.title} />
-          </button>
-        )}
-      </section>
-
-      <section className="d-panel wp-mobile-card">
-        <CompCommentsPanel
-          compId={comp.cloudCompId || comp.id}
-          session={plazaSession}
-          onRequireAuth={onRequireAuth}
-          onCommentCountChange={onCommentCountChange}
-          isLocalOnly={comp.sourceKind === 'custom' && !comp.cloudCompId}
-        />
-      </section>
-    </div>
-  );
-}
+const SORT_OPTIONS: readonly { id: CompSortMode; label: string }[] = [
+  { id: 'likes', label: '点赞最多' },
+  { id: 'fit', label: '适配优先' },
+  { id: 'comments', label: '评论最多' },
+  { id: 'date', label: '最新发布' },
+];
 
 export function PlazaApp() {
   const isDesktopViewport = useIsDesktopViewport(960);
@@ -316,18 +154,30 @@ export function PlazaApp() {
 
   const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
   const [authModal, setAuthModal] = useState<{ open: boolean; hint?: string }>({ open: false });
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
   const [syncing, setSyncing] = useState(false);
   const [savedLocalLineups, setSavedLocalLineups] = useState<WorkshopLineup[]>(() => loadSavedWorkshopLineups());
   const [localFavorites, setLocalFavorites] = useState<string[]>(() => loadFavoriteCompIds());
+
+  // Ban & Filter state
   const [banState, setBanState] = useState<BanPickState>({ bannedCovenants: [], bannedOperators: [] });
   const [banPanelOpen, setBanPanelOpen] = useState(false);
-  const [homeSpotlightTab, setHomeSpotlightTab] = useState<'hot' | 'beginner' | 'community'>('hot');
+  const [homeShowSubBans, setHomeShowSubBans] = useState(false);
+  const [homeSpotlightTab, setHomeSpotlightTab] = useState<'hot' | 'easy' | 'mid' | 'hard' | 'community'>('hot');
+  const [coreCovFilter, setCoreCovFilter] = useState<string>('');
   const [sourceTab, setSourceTab] = useState<'all' | 'builtin' | 'plaza' | 'favorite'>('all');
   const [difficulty, setDifficulty] = useState('全部');
   const [sortMode, setSortMode] = useState<CompSortMode>('likes');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Detail & Wiki state
   const [currentRound, setCurrentRound] = useState(1);
+  const [wikiMapId, setWikiMapId] = useState<string>(() => seasonCatalog.maps[0]?.id ?? '1');
+  const [wikiStageMode, setWikiStageMode] = useState<'道中' | 'Boss战'>('道中');
+  const [wikiPlacement, setWikiPlacement] = useState<OperatorPlacement | null>(null);
+
+  // Modals
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [shareText, setShareText] = useState('');
@@ -410,6 +260,7 @@ export function PlazaApp() {
     }),
     [builtinStatsById],
   );
+
   const allComps = useMemo(() => {
     const base = [...localGuides, ...plazaGuides, ...enrichedBuiltins];
     if (directLoadedComp && !base.some(c => c.id === directLoadedComp.id)) {
@@ -452,23 +303,44 @@ export function PlazaApp() {
   const likedSet = useMemo(() => new Set(plazaCache.likedIds), [plazaCache.likedIds]);
 
   const evaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
-  const filtered = useMemo(() => filterAndSortEvaluations(evaluations, {
-    difficulty,
-    sourceFilter: sourceTab === 'favorite'
-      ? { all: false, tags: ['favorite'] }
-      : sourceTab === 'plaza'
-        ? { all: false, tags: ['online'] }
-        : sourceTab === 'builtin'
-          ? { all: false, tags: ['local'] }
-          : { all: true, tags: [] },
-    sortMode: banState.bannedCovenants.length > 0 && sortMode === 'likes' ? 'fit' : sortMode,
-    searchQuery,
-    favoriteIds: mergedFavorites,
-  }), [banState.bannedCovenants.length, difficulty, evaluations, mergedFavorites, searchQuery, sortMode, sourceTab]);
+
+  const coreCovCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const cov of ALL_CORE_COVENANT_NAMES) {
+      counts.set(cov, evaluations.filter(ev => ev.comp.covenants.some(c => c.includes(cov))).length);
+    }
+    return counts;
+  }, [evaluations]);
+
+  const filtered = useMemo(() => {
+    const base = filterAndSortEvaluations(evaluations, {
+      difficulty,
+      sourceFilter: sourceTab === 'favorite'
+        ? { all: false, tags: ['favorite'] }
+        : sourceTab === 'plaza'
+          ? { all: false, tags: ['online'] }
+          : sourceTab === 'builtin'
+            ? { all: false, tags: ['local'] }
+            : { all: true, tags: [] },
+      sortMode: banState.bannedCovenants.length > 0 && sortMode === 'likes' ? 'fit' : sortMode,
+      searchQuery,
+      favoriteIds: mergedFavorites,
+    });
+    if (!coreCovFilter) return base;
+    return base.filter(ev => ev.comp.covenants.some(c => c.includes(coreCovFilter)));
+  }, [banState.bannedCovenants.length, coreCovFilter, difficulty, evaluations, mergedFavorites, searchQuery, sortMode, sourceTab]);
+
+  const homeQuickPicks = useMemo(() => evaluations.slice(0, 3), [evaluations]);
 
   const homeSpotlightComps = useMemo(() => {
-    if (homeSpotlightTab === 'beginner') {
+    if (homeSpotlightTab === 'easy') {
       return evaluations.filter(ev => ev.comp.difficulty === '新手轮椅').slice(0, 6);
+    }
+    if (homeSpotlightTab === 'mid') {
+      return evaluations.filter(ev => ev.comp.difficulty === '进阶公式').slice(0, 6);
+    }
+    if (homeSpotlightTab === 'hard') {
+      return evaluations.filter(ev => ev.comp.difficulty === '高难上限').slice(0, 6);
     }
     if (homeSpotlightTab === 'community') {
       const online = evaluations.filter(ev => resolveCompSourceKind(ev.comp) === 'plaza');
@@ -491,16 +363,16 @@ export function PlazaApp() {
     setAuthModal({ open: true, hint });
   }, []);
 
-  const handleToggleBan = (name: string) => {
+  const handleToggleBan = useCallback((name: string) => {
     setBanState(prev => ({
       ...prev,
       bannedCovenants: prev.bannedCovenants.includes(name)
         ? prev.bannedCovenants.filter(x => x !== name)
         : [...prev.bannedCovenants, name],
     }));
-  };
+  }, []);
 
-  const handleToggleFavorite = (compId: string) => {
+  const handleToggleFavorite = useCallback((compId: string) => {
     setLocalFavorites(toggleFavoriteCompId(compId));
     if (!plazaSession?.token || compId.startsWith('workshop-')) return;
     void votePlazaComp(plazaSession.token, compId, 'favorite').then(res => {
@@ -515,9 +387,9 @@ export function PlazaApp() {
         return next;
       });
     }).catch(() => {});
-  };
+  }, [plazaSession?.token]);
 
-  const handleToggleLike = (compId: string) => {
+  const handleToggleLike = useCallback((compId: string) => {
     if (!plazaSession?.token) {
       setAuthModal({ open: true, hint: '登录社区账号后即可为阵容点赞' });
       return;
@@ -535,18 +407,34 @@ export function PlazaApp() {
         return next;
       });
     }).catch(() => {});
-  };
+  }, [plazaSession?.token]);
 
-  const handleCopyShareCode = async (comp: MetaCompGuide) => {
+  const handleCopyShareCode = useCallback(async (comp: MetaCompGuide) => {
     try {
       const lineup = metaCompGuideToWorkshopLineup(comp, seasonCatalog);
       const code = await encodeLineupShareCode(lineup);
       await navigator.clipboard.writeText(formatShareCodeMessage(lineup, code));
-      notify('已复制 PRTS1 分享码，可直接发群聊或在客户端导入');
+      notify('已复制 PRTS1 分享码，可直接发群聊或导入桌面端');
     } catch {
       notify('复制分享码失败，请检查浏览器剪贴板权限');
     }
-  };
+  }, [notify, seasonCatalog]);
+
+  const handleSelectComp = useCallback((compId: string) => {
+    setCurrentRound(1);
+    navigate(`/comp/${encodeURIComponent(compId)}`);
+  }, [navigate]);
+
+  const handleCloneToWorkshop = useCallback((comp: MetaCompGuide) => {
+    const cloned = metaCompGuideToWorkshopLineup(comp, seasonCatalog);
+    cloned.title = `${comp.title} · 复刻`;
+    delete cloned.cloudCompId;
+    upsertSavedWorkshopLineup(cloned);
+    setSavedLocalLineups(loadSavedWorkshopLineups());
+    const nextId = cloned.id.startsWith('workshop-') ? cloned.id : `workshop-${cloned.id}`;
+    setWorkshopEditReq(prev => ({ lineupId: nextId, nonce: (prev?.nonce ?? 0) + 1 }));
+    navigate(`/workshop?edit=${encodeURIComponent(nextId)}`);
+  }, [navigate, seasonCatalog]);
 
   const handleImportShareSubmit = async () => {
     if (!shareText.trim() || shareBusy) return;
@@ -569,77 +457,6 @@ export function PlazaApp() {
     } finally {
       setShareBusy(false);
     }
-  };
-
-  const renderCompCard = (ev: (typeof evaluations)[number], index: number) => {
-    const comp = ev.comp;
-    const kind = resolveCompSourceKind(comp);
-    const isFav = mergedFavorites.has(comp.id);
-    const mainPhaseName = getRecommendedPaceForRound(comp, 15).activePhaseName;
-    const mainPhase = comp.phases.find(p => p.phaseName === mainPhaseName) ?? comp.phases[0];
-    const previewOps = comp.coverOps?.length
-      ? comp.coverOps.slice(0, 5).map(name => ({ name, tier: '' }))
-      : (mainPhase?.fieldOperators.slice(0, 5) ?? []);
-    const cardCovs = comp.cardCovenants?.length ? comp.cardCovenants : comp.covenants;
-    return (
-      <article
-        key={comp.id}
-        role="button"
-        tabIndex={0}
-        className="d-comp-card wp-card"
-        onClick={() => {
-          setCurrentRound(1);
-          navigate(`/comp/${encodeURIComponent(comp.id)}`);
-        }}
-        onKeyDown={e => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setCurrentRound(1);
-            navigate(`/comp/${encodeURIComponent(comp.id)}`);
-          }
-        }}
-      >
-        <div className="d-card-kicker">
-          <span>#{index + 1} · {comp.difficulty}</span>
-          {kind === 'plaza' && <em className="d-online-badge" style={{ fontStyle: 'normal' }}>玩家发布</em>}
-          {kind === 'custom' && <em className="w-custom-badge" style={{ fontStyle: 'normal' }}>本地导入</em>}
-          {comp.authorNickname && <span className="d-card-author">@{comp.authorNickname}</span>}
-          <StrategyBadge text={comp.strategist} />
-          <button
-            type="button"
-            className={`d-card-fav-btn${isFav ? ' is-fav' : ''}`}
-            aria-label={isFav ? '取消收藏' : '收藏阵容'}
-            onClick={e => {
-              e.stopPropagation();
-              handleToggleFavorite(comp.id);
-            }}
-          >
-            <Star size={12} fill={isFav ? 'currentColor' : 'none'} />
-          </button>
-        </div>
-        <h3>{comp.title}</h3>
-        <div className="d-preview-ops">
-          {previewOps.map((op, i) => <OperatorAvatar key={`${op.name}-${i}`} name={op.name} tier={op.tier} size="sm" />)}
-        </div>
-        <div className="d-tags">
-          {cardCovs.slice(0, 4).map(cov => (
-            <span key={cov} className={banState.bannedCovenants.some(b => cov.includes(b)) ? 'is-hit' : ''}>{cov}</span>
-          ))}
-        </div>
-        <div className={`d-fit d-fit-${ev.status}`}>
-          <strong>{ev.status === 'optimal' ? <Check size={14} /> : <Ban size={14} />}{ev.statusLabel}</strong>
-          <span>{summarizeBlockedReasons(ev.blockedReasons, comp.subtitle)}</span>
-        </div>
-        <div className="d-card-enter">
-          <span>进入逐回合跟打</span>
-          <span className="d-card-stats">
-            <span>♡ {comp.likeCount ?? 0}</span>
-            <span>评 {comp.commentCount ?? 0}</span>
-            <ChevronRight size={14} />
-          </span>
-        </div>
-      </article>
-    );
   };
 
   const activeComp = route.view === 'comp'
@@ -678,8 +495,15 @@ export function PlazaApp() {
             onClick={() => navigate('/workshop')}
           >
             <Wrench size={13} />
-            <span>网页配阵</span>
-            <em className="wp-desktop-tag">PC</em>
+            <span>在线配阵</span>
+          </button>
+          <button
+            type="button"
+            aria-current={route.view === 'wiki' ? 'page' : undefined}
+            onClick={() => navigate('/wiki?tab=operators')}
+          >
+            <BookOpen size={13} />
+            <span>卫戍图鉴</span>
           </button>
         </nav>
 
@@ -692,16 +516,14 @@ export function PlazaApp() {
             <Upload size={13} />
             <span>分享码</span>
           </button>
-          <a
+          <button
+            type="button"
             className="d-button d-small wp-download-btn"
-            href={DOWNLOAD_CLIENT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
+            onClick={() => setDownloadOpen(true)}
           >
             <Download size={13} />
             <span>下载客户端</span>
-            <ExternalLink size={11} />
-          </a>
+          </button>
           <button
             type="button"
             className={`d-button d-small p-account-btn${plazaSession ? ' is-pinned' : ''}`}
@@ -723,54 +545,164 @@ export function PlazaApp() {
             <div className="wp-hero-scrim" aria-hidden="true" />
             <div className="wp-hero-grid-overlay" aria-hidden="true" />
 
-            <div className="wp-hero-inner">
-              <div className="wp-hero-kicker">
-                <span className="wp-kicker-dot" />
-                <span>PRTS STRONGHOLD // 卫戍协议·盟约 开源社区平台</span>
-              </div>
-              <h1 className="wp-landing-title">
-                <span>卫戍协议全能战术中枢</span>
-                <em>网页直查公式 · 客户端自动读 Ban 与实时战报</em>
-              </h1>
-              <p className="wp-landing-desc">
-                无需登录即可浏览全部公式与社区原创阵容、模拟本局禁选实时算适配分、生成高清一图流与 PRTS1 分享码；搭配 Windows / Android 桌面与无线副屏终端，局内零切屏跟打。
-              </p>
+            <div className="wp-hero-split">
+              {/* Left Portal Intro */}
+              <div className="wp-hero-intro">
+                <div className="wp-hero-kicker">
+                  <span className="wp-kicker-dot" />
+                  <span>PRTS STRONGHOLD // 明日方舟《卫戍协议·盟约》社区门户</span>
+                </div>
+                <h1 className="wp-landing-title">
+                  <span>开局十秒定体系</span>
+                  <em>禁选速查 · 逐回合跟打 · 在线可视化配阵</em>
+                </h1>
+                <p className="wp-landing-desc">
+                  刚进游戏不知道这把玩什么？直接在右侧勾选本局被 Ban 盟约，即刻按适配度筛出最稳上分公式与阶段运营；
+                  网页端免登录查看全干员 / 转职 / 策略家百科，还可在线搭建阵容并生成高清 PRTS 一图流。
+                </p>
 
-              <div className="wp-landing-actions">
-                <button type="button" className="wp-cta-primary" onClick={() => navigate('/plaza')}>
-                  <span>进入阵容广场</span>
-                  <ArrowRight size={16} />
-                </button>
-                {isDesktopViewport && (
-                  <button type="button" className="wp-cta-secondary" onClick={() => navigate('/workshop')}>
-                    <Wrench size={15} />
-                    <span>打开网页配阵器</span>
+                <div className="wp-landing-actions">
+                  <button type="button" className="wp-cta-primary" onClick={() => navigate('/plaza')}>
+                    <span>浏览全部 {allComps.length} 套阵容</span>
+                    <ArrowRight size={16} />
                   </button>
-                )}
-                <a className="wp-cta-ghost" href={DOWNLOAD_CLIENT_URL} target="_blank" rel="noopener noreferrer">
-                  <Download size={15} />
-                  <span>下载 PC / Android 客户端</span>
-                </a>
+                  {isDesktopViewport && (
+                    <button type="button" className="wp-cta-secondary" onClick={() => navigate('/workshop')}>
+                      <Wrench size={15} />
+                      <span>在线配阵工坊</span>
+                    </button>
+                  )}
+                  <button type="button" className="wp-cta-ghost" onClick={() => navigate('/wiki?tab=operators')}>
+                    <BookOpen size={15} />
+                    <span>查干员与转职图鉴</span>
+                  </button>
+                </div>
+
+                <div className="wp-hero-pills">
+                  <span><Check size={13} />全程免登录查阵 / 导出一图流</span>
+                  <span><ShieldCheck size={13} />209 干员 · 70 装备 · 61 策略家离线资料</span>
+                  <button type="button" className="wp-hero-pill-link" onClick={() => setDownloadOpen(true)}>
+                    <Download size={13} />客户端夸克网盘分流（支持内更新）→
+                  </button>
+                </div>
               </div>
 
-              <div className="wp-hero-stats">
-                <div className="wp-stat-box">
-                  <strong>{allComps.length}</strong>
-                  <span>在线可用阵容（含 {plazaGuides.length} 玩家原创）</span>
+              {/* Right Interactive Quick Ban & Faction Recommender */}
+              <aside className="wp-quick-finder" aria-label="开局禁选与体系速查台">
+                <div className="wp-qf-head">
+                  <div>
+                    <span className="wp-sec-eyebrow">INSTANT BAN CHECKER</span>
+                    <h2>开局禁选速查台</h2>
+                  </div>
+                  {banState.bannedCovenants.length > 0 ? (
+                    <button
+                      type="button"
+                      className="d-text-button"
+                      onClick={() => setBanState({ bannedCovenants: [], bannedOperators: [] })}
+                    >
+                      清空已选 ({banState.bannedCovenants.length})
+                    </button>
+                  ) : (
+                    <span className="wp-qf-hint">点选本局被禁盟约</span>
+                  )}
                 </div>
-                <div className="wp-stat-box">
-                  <strong>209</strong>
-                  <span>常规 + 自选外援全技能离线资料</span>
+
+                <div className="wp-qf-chips" aria-label="十大核心盟约快捷禁用">
+                  {ALL_CORE_COVENANT_NAMES.map(name => {
+                    const active = banState.bannedCovenants.includes(name);
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        className={`wp-emblem-chip is-core${active ? ' is-banned' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => handleToggleBan(name)}
+                      >
+                        <CovenantEmblemSvg name={name} size={14} />
+                        <span>{name}</span>
+                        {active && <X size={11} />}
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="wp-stat-box">
-                  <strong>10 × 2</strong>
-                  <span>官方领袖 / 常规真实 2.5D 战场</span>
+
+                <div className="wp-qf-sub-toggle">
+                  <button type="button" className="d-text-button" onClick={() => setHomeShowSubBans(v => !v)}>
+                    {homeShowSubBans ? '收起 16 个附加盟约 ▲' : '展开 16 个附加盟约 (精准 / 迅捷 / 不屈…) ▼'}
+                  </button>
                 </div>
-                <div className="wp-stat-box">
-                  <strong>100%</strong>
-                  <span>浏览 / Ban 模拟 / 分享码零门槛免登录</span>
+
+                {homeShowSubBans && (
+                  <div className="wp-qf-chips is-sub">
+                    {ALL_SUB_COVENANT_NAMES.map(name => {
+                      const active = banState.bannedCovenants.includes(name);
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          className={`wp-emblem-chip${active ? ' is-banned' : ''}`}
+                          aria-pressed={active}
+                          onClick={() => handleToggleBan(name)}
+                        >
+                          <CovenantEmblemSvg name={name} size={13} />
+                          <span>{name}</span>
+                          {active && <X size={10} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="wp-qf-results">
+                  <div className="wp-qf-res-head">
+                    <strong>
+                      {banState.bannedCovenants.length > 0
+                        ? `当前禁选下最稳推荐（Top 3）`
+                        : `当前热门首选阵容（Top 3）`}
+                    </strong>
+                    <button type="button" className="d-text-button" onClick={() => navigate('/plaza')}>
+                      完整排序 →
+                    </button>
+                  </div>
+                  <div className="wp-qf-list">
+                    {homeQuickPicks.map(ev => {
+                      const mainOps = ev.comp.coverOps?.slice(0, 4)
+                        ?? ev.comp.phases.at(-1)?.fieldOperators.slice(0, 4).map(o => o.name)
+                        ?? [];
+                      return (
+                        <button
+                          key={ev.comp.id}
+                          type="button"
+                          className="wp-qf-item"
+                          onClick={() => handleSelectComp(ev.comp.id)}
+                        >
+                          <div className="wp-qf-item-main">
+                            <div className="wp-qf-item-top">
+                              <span className={`wc-diff ${ev.comp.difficulty === '新手轮椅' ? 'is-easy' : ev.comp.difficulty === '高难上限' ? 'is-hard' : 'is-mid'}`}>
+                                {ev.comp.difficulty}
+                              </span>
+                              {banState.bannedCovenants.length > 0 && (
+                                <span className={`wp-qf-fit is-${ev.status}`}>{ev.statusLabel}</span>
+                              )}
+                            </div>
+                            <strong>{ev.comp.title}</strong>
+                            <small>
+                              {banState.bannedCovenants.length > 0
+                                ? summarizeBlockedReasons(ev.blockedReasons, ev.comp.subtitle)
+                                : ev.comp.subtitle}
+                            </small>
+                          </div>
+                          <div className="wp-qf-item-ops">
+                            {mainOps.map(opName => (
+                              <OperatorAvatar key={opName} name={opName} size="sm" showName={false} showTier={false} />
+                            ))}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              </aside>
             </div>
           </section>
 
@@ -780,13 +712,19 @@ export function PlazaApp() {
               <div className="wp-section-head">
                 <div>
                   <span className="wp-sec-eyebrow">FEATURED COMPOSITIONS</span>
-                  <h2>热门与精选阵容速览</h2>
+                  <h2>热门与分流派阵容速览</h2>
                 </div>
                 <div className="wp-section-tools">
                   <div className="d-tabs" role="tablist">
                     <button type="button" aria-pressed={homeSpotlightTab === 'hot'} onClick={() => setHomeSpotlightTab('hot')}>综合热门</button>
-                    <button type="button" aria-pressed={homeSpotlightTab === 'beginner'} onClick={() => setHomeSpotlightTab('beginner')}>新手轮椅</button>
-                    <button type="button" aria-pressed={homeSpotlightTab === 'community'} onClick={() => setHomeSpotlightTab('community')}>社区原创</button>
+                    <button type="button" aria-pressed={homeSpotlightTab === 'easy'} onClick={() => setHomeSpotlightTab('easy')}>新手轮椅</button>
+                    <button type="button" aria-pressed={homeSpotlightTab === 'mid'} onClick={() => setHomeSpotlightTab('mid')}>进阶公式</button>
+                    <button type="button" aria-pressed={homeSpotlightTab === 'hard'} onClick={() => setHomeSpotlightTab('hard')}>高难上限</button>
+                    {plazaGuides.length > 0 && (
+                      <button type="button" aria-pressed={homeSpotlightTab === 'community'} onClick={() => setHomeSpotlightTab('community')}>
+                        玩家共创 ({plazaGuides.length})
+                      </button>
+                    )}
                   </div>
                   <button type="button" className="d-button d-small" onClick={() => navigate('/plaza')}>
                     全部 {allComps.length} 套阵容 <ArrowRight size={12} />
@@ -794,20 +732,76 @@ export function PlazaApp() {
                 </div>
               </div>
               <div className="wp-grid">
-                {homeSpotlightComps.map((ev, idx) => renderCompCard(ev, idx))}
+                {homeSpotlightComps.map((ev, idx) => (
+                  <WebCompCard
+                    key={ev.comp.id}
+                    evaluation={ev}
+                    rankIndex={idx}
+                    banState={banState}
+                    catalog={seasonCatalog}
+                    isFavorite={mergedFavorites.has(ev.comp.id)}
+                    onToggleFavorite={handleToggleFavorite}
+                    onCopyShareCode={c => void handleCopyShareCode(c)}
+                    onSelect={handleSelectComp}
+                  />
+                ))}
               </div>
             </section>
 
-            {/* Ecosystem Feature Showcase */}
+            {/* Encyclopedia Quick-Access Cards */}
+            <section className="wp-section">
+              <div className="wp-section-head">
+                <div>
+                  <span className="wp-sec-eyebrow">STRONGHOLD ENCYCLOPEDIA</span>
+                  <h2>卫戍协议全资料百科（网页免登录直查）</h2>
+                </div>
+                <button type="button" className="d-button d-small" onClick={() => navigate('/wiki?tab=operators')}>
+                  打开完整百科 <ArrowRight size={12} />
+                </button>
+              </div>
+
+              <div className="wp-wiki-grid">
+                <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=operators')}>
+                  <span className="wp-feature-icon is-gold"><Users size={19} /></span>
+                  <div>
+                    <strong>209 干员与盟约词条</strong>
+                    <small>普通 / 精锐变化对比、天赋模组与推荐携带技能</small>
+                  </div>
+                </button>
+                <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=weapons')}>
+                  <span className="wp-feature-icon is-cyan"><Swords size={19} /></span>
+                  <div>
+                    <strong>70 装备与转职合成公式</strong>
+                    <small>18 种转职装备底材路线与变形同构体合成速查</small>
+                  </div>
+                </button>
+                <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=strategies')}>
+                  <span className="wp-feature-icon is-emerald"><Crown size={19} /></span>
+                  <div>
+                    <strong>61 策略家与专属玩法</strong>
+                    <small>流派分类、开局资源机制与推荐搭配体系</small>
+                  </div>
+                </button>
+                <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=bosses')}>
+                  <span className="wp-feature-icon is-violet"><Skull size={19} /></span>
+                  <div>
+                    <strong>17 领袖 / 22 Boss 巡逻路线图</strong>
+                    <small>阶段机制弱点与全路线巡逻轨迹高亮直览</small>
+                  </div>
+                </button>
+              </div>
+            </section>
+
+            {/* Ecosystem Feature Showcase + Quark Download */}
             <section className="wp-section">
               <div className="wp-section-head">
                 <div>
                   <span className="wp-sec-eyebrow">DESKTOP × MOBILE × WEB ECOSYSTEM</span>
-                  <h2>网页端 + 客户端协同工作流</h2>
+                  <h2>搭配客户端：局内自动读 Ban 与无线副屏</h2>
                 </div>
-                <a className="d-button d-small wp-download-btn" href={DOWNLOAD_CLIENT_URL} target="_blank" rel="noopener noreferrer">
-                  <Download size={13} />前往 GitHub Releases 获取最新版
-                </a>
+                <button type="button" className="d-button d-small wp-download-btn" onClick={() => setDownloadOpen(true)}>
+                  <Download size={13} />夸克网盘获取 Windows / Android 版
+                </button>
               </div>
 
               <div className="wp-feature-grid">
@@ -824,7 +818,7 @@ export function PlazaApp() {
                 <article className="wp-feature-card">
                   <div className="wp-feature-icon is-emerald"><Radio size={20} /></div>
                   <h3>置顶穿透悬浮窗 & MuMu 抽屉</h3>
-                  <p>支持 Ctrl+Shift+F10 鼠标穿透微缩悬浮窗，以及 MuMu 模拟器右侧自动贴边战术抽屉，单屏也能轻松跟打。</p>
+                  <p>支持 Ctrl+Shift+F10 鼠标穿透微缩悬浮窗，以及 MuMu 模拟器右侧自动贴边战术抽屉，单屏轻松跟打。</p>
                 </article>
                 <article className="wp-feature-card">
                   <div className="wp-feature-icon is-violet"><Smartphone size={20} /></div>
@@ -834,15 +828,18 @@ export function PlazaApp() {
               </div>
             </section>
 
-            {/* Quick Tools Strip */}
+            {/* Quick Tools + Bandwidth Notice Strip */}
             <section className="wp-quick-strip d-panel">
               <div>
-                <strong>想把自己的独门理解分享给其他博士？</strong>
+                <strong>安装包夸克网盘分流说明 & 在线工坊入口</strong>
                 <p className="d-muted" style={{ margin: '4px 0 0' }}>
-                  在网页配阵器或桌面端 02 阵容工坊编排阶段与站位，一键生成高清黑金一图流、复制分享码或直接发布到全站广场。
+                  为降低公益服务器带宽压力与负载、保证全站阵库秒开，桌面端与安卓客户端由夸克网盘统一分流（首次安装后支持应用内自动热更新）。
                 </p>
               </div>
               <div className="d-inline">
+                <button type="button" className="d-button d-small" onClick={() => setDownloadOpen(true)}>
+                  <Download size={13} />网盘下载说明
+                </button>
                 <button type="button" className="d-button d-small" onClick={() => { setShareError(''); setImportOpen(true); }}>
                   <Upload size={13} />粘贴分享码查看
                 </button>
@@ -851,7 +848,7 @@ export function PlazaApp() {
                   className="d-button d-primary d-small"
                   onClick={() => navigate(isDesktopViewport ? '/workshop' : '/plaza')}
                 >
-                  <Layers size={13} />{isDesktopViewport ? '立刻开始配阵' : '去逛阵容广场'}
+                  <Layers size={13} />{isDesktopViewport ? '打开可视化配阵器' : '浏览阵容广场'}
                 </button>
               </div>
             </section>
@@ -868,7 +865,7 @@ export function PlazaApp() {
               <div>
                 <span className="wp-sec-eyebrow">PRTS STRONGHOLD // PLAZA</span>
                 <h1>开放阵容广场</h1>
-                <p>官方公式与社区玩家共创阵库 · 支持本局禁选实时重排与逐回合跟打</p>
+                <p>按核心阵营体系快筛，或模拟本局 Ban 选实时重排最稳可玩路线</p>
               </div>
               <div className="wp-hero-cta">
                 <button
@@ -882,26 +879,62 @@ export function PlazaApp() {
                 </button>
                 {isDesktopViewport && (
                   <button type="button" className="d-button d-primary d-small" onClick={() => navigate('/workshop')}>
-                    <Plus size={13} />在线创作并发布
+                    <Plus size={13} />创作并发布新阵容
                   </button>
                 )}
               </div>
             </div>
           </section>
 
+          {/* 10 Core Covenant Visual Faction Filter Strip */}
+          <section className="wp-faction-strip d-panel" aria-label="核心阵营体系快筛">
+            <button
+              type="button"
+              className={`wp-faction-pill${coreCovFilter === '' ? ' is-active' : ''}`}
+              aria-pressed={coreCovFilter === ''}
+              onClick={() => setCoreCovFilter('')}
+            >
+              <Compass size={15} />
+              <span>全部体系</span>
+              <small>{allComps.length}</small>
+            </button>
+            {ALL_CORE_COVENANT_NAMES.map(cov => {
+              const active = coreCovFilter === cov;
+              const banned = banState.bannedCovenants.includes(cov);
+              const count = coreCovCounts.get(cov) ?? 0;
+              return (
+                <button
+                  key={cov}
+                  type="button"
+                  className={`wp-faction-pill${active ? ' is-active' : ''}${banned ? ' is-banned' : ''}`}
+                  aria-pressed={active}
+                  title={banned ? `${cov}（本局已 Ban）` : `只看包含 ${cov} 的阵容`}
+                  onClick={() => setCoreCovFilter(prev => (prev === cov ? '' : cov))}
+                >
+                  <CovenantEmblemSvg name={cov} size={15} />
+                  <span>{cov}</span>
+                  <small>{count}</small>
+                </button>
+              );
+            })}
+          </section>
+
+          {/* Ban Simulation Drawer */}
           {(banPanelOpen || banState.bannedCovenants.length > 0) && (
             <section className="wp-ban-bar d-panel">
               <div className="wp-ban-bar-head">
-                <strong style={{ fontSize: 13 }}>本局受限盟约筛选</strong>
+                <strong style={{ fontSize: 13 }}>本局受限盟约筛选（勾选后卡片将实时计算适配评分）</strong>
                 {banState.bannedCovenants.length > 0 && (
                   <div className="wp-active-bans">
                     {banState.bannedCovenants.map(name => (
-                      <button key={name} type="button" className="wp-ban-chip is-banned" onClick={() => handleToggleBan(name)}>
-                        <Ban size={10} />{name} ×
+                      <button key={name} type="button" className="wp-emblem-chip is-banned" onClick={() => handleToggleBan(name)}>
+                        <CovenantEmblemSvg name={name} size={13} />
+                        <span>{name}</span>
+                        <X size={11} />
                       </button>
                     ))}
                     <button type="button" className="d-text-button" onClick={() => setBanState({ bannedCovenants: [], bannedOperators: [] })}>
-                      清空
+                      清空 Ban 选
                     </button>
                   </div>
                 )}
@@ -918,11 +951,13 @@ export function PlazaApp() {
                         <button
                           key={name}
                           type="button"
-                          className={`wp-ban-chip is-core${active ? ' is-banned' : ''}`}
+                          className={`wp-emblem-chip is-core${active ? ' is-banned' : ''}`}
                           aria-pressed={active}
                           onClick={() => handleToggleBan(name)}
                         >
-                          {active && <Ban size={10} />}{name}
+                          <CovenantEmblemSvg name={name} size={14} />
+                          <span>{name}</span>
+                          {active && <Ban size={11} />}
                         </button>
                       );
                     })}
@@ -934,11 +969,13 @@ export function PlazaApp() {
                         <button
                           key={name}
                           type="button"
-                          className={`wp-ban-chip${active ? ' is-banned' : ''}`}
+                          className={`wp-emblem-chip${active ? ' is-banned' : ''}`}
                           aria-pressed={active}
                           onClick={() => handleToggleBan(name)}
                         >
-                          {active && <Ban size={10} />}{name}
+                          <CovenantEmblemSvg name={name} size={13} />
+                          <span>{name}</span>
+                          {active && <Ban size={10} />}
                         </button>
                       );
                     })}
@@ -948,19 +985,24 @@ export function PlazaApp() {
             </section>
           )}
 
+          {/* Filters & Search Toolbar */}
           <section className="wp-toolbar d-panel">
             <div className="wp-filter-row">
               <div className="d-tabs" role="group" aria-label="来源筛选">
-                {([
-                  ['all', `全部 (${allComps.length})`],
-                  ['builtin', '官方/本地'],
-                  ['plaza', `玩家发布 (${plazaGuides.length})`],
-                  ['favorite', '☆ 收藏'],
-                ] as const).map(([id, label]) => (
-                  <button key={id} type="button" aria-pressed={sourceTab === id} onClick={() => setSourceTab(id)}>
-                    {label}
+                <button type="button" aria-pressed={sourceTab === 'all'} onClick={() => setSourceTab('all')}>
+                  全部 ({allComps.length})
+                </button>
+                <button type="button" aria-pressed={sourceTab === 'builtin'} onClick={() => setSourceTab('builtin')}>
+                  官方公式 ({enrichedBuiltins.length})
+                </button>
+                {(plazaGuides.length > 0 || sourceTab === 'plaza') && (
+                  <button type="button" aria-pressed={sourceTab === 'plaza'} onClick={() => setSourceTab('plaza')}>
+                    玩家发布 ({plazaGuides.length})
                   </button>
-                ))}
+                )}
+                <button type="button" aria-pressed={sourceTab === 'favorite'} onClick={() => setSourceTab('favorite')}>
+                  ☆ 收藏 ({mergedFavorites.size})
+                </button>
               </div>
               <div className="d-tabs" role="group" aria-label="难度筛选">
                 {['全部', '新手轮椅', '进阶公式', '高难上限'].map(d => (
@@ -973,25 +1015,33 @@ export function PlazaApp() {
 
             <div className="wp-search-row">
               <label className="wp-search-box">
-                <Search size={13} />
+                <Search size={14} />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="搜索阵容名、干员、盟约或策略家…"
+                  placeholder="搜索阵容名、干员（如 砾 / 玛恩纳 / 火陈）、盟约或策略家…"
                 />
+                {searchQuery && (
+                  <button type="button" className="d-text-button" aria-label="清除搜索" onClick={() => setSearchQuery('')}>
+                    <X size={13} />
+                  </button>
+                )}
               </label>
-              <select
-                className="d-picker-sort"
-                aria-label="排序方式"
-                value={sortMode}
-                onChange={e => setSortMode(e.target.value as CompSortMode)}
-              >
-                <option value="likes">点赞最多</option>
-                <option value="fit">适配优先</option>
-                <option value="comments">评论最多</option>
-                <option value="date">最新发布</option>
-              </select>
+
+              <div className="wp-sort-pills" role="group" aria-label="排序方式">
+                {SORT_OPTIONS.map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={sortMode === opt.id}
+                    onClick={() => setSortMode(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
               <button
                 type="button"
                 className="d-button d-small"
@@ -1005,22 +1055,50 @@ export function PlazaApp() {
           </section>
 
           <section className="wp-grid" aria-label="阵容广场列表">
-            {filtered.map((ev, index) => renderCompCard(ev, index))}
+            {filtered.map((ev, index) => (
+              <WebCompCard
+                key={ev.comp.id}
+                evaluation={ev}
+                rankIndex={index}
+                banState={banState}
+                catalog={seasonCatalog}
+                isFavorite={mergedFavorites.has(ev.comp.id)}
+                onToggleFavorite={handleToggleFavorite}
+                onCopyShareCode={c => void handleCopyShareCode(c)}
+                onSelect={handleSelectComp}
+              />
+            ))}
             {!filtered.length && (
               <div className="d-panel wp-empty">
-                <p>当前筛选条件下暂无阵容。</p>
-                {sourceTab === 'plaza' && isDesktopViewport && (
-                  <button type="button" className="d-button d-primary d-small" onClick={() => navigate('/workshop')}>
-                    <Plus size={13} />去网页配阵器发布第一套玩家阵容
-                  </button>
-                )}
+                <p>当前筛选条件下暂无匹配阵容。</p>
+                <div className="d-inline">
+                  {(coreCovFilter || difficulty !== '全部' || searchQuery || sourceTab !== 'all') && (
+                    <button
+                      type="button"
+                      className="d-button d-small"
+                      onClick={() => {
+                        setCoreCovFilter('');
+                        setDifficulty('全部');
+                        setSourceTab('all');
+                        setSearchQuery('');
+                      }}
+                    >
+                      重置所有筛选
+                    </button>
+                  )}
+                  {isDesktopViewport && (
+                    <button type="button" className="d-button d-primary d-small" onClick={() => navigate('/workshop')}>
+                      <Plus size={13} />去在线配阵创作新阵容
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </section>
         </main>
       )}
 
-      {/* 3. COMP DETAIL / FOLLOW-ALONG */}
+      {/* 3. WEB-NATIVE COMP DETAIL / FOLLOW-ALONG */}
       {route.view === 'comp' && (
         <main className="wp-detail-wrap">
           {!activeComp ? (
@@ -1028,62 +1106,19 @@ export function PlazaApp() {
               <p>正在加载阵容详情，或该阵容已被下架…</p>
               <button type="button" className="d-button d-small" onClick={() => navigate('/plaza')}>返回阵容广场</button>
             </div>
-          ) : isDesktopViewport ? (
-            <div className="wp-desktop-guide-shell">
-              <div className="wp-detail-subbar">
-                <span className="d-muted">
-                  {activeComp.authorNickname ? `发布者：@${activeComp.authorNickname}` : 'PRTS 官方预设公式'}
-                </span>
-                <div className="d-inline">
-                  <button type="button" className="d-button d-small" onClick={() => void handleCopyShareCode(activeComp)}>
-                    <Copy size={12} />复制 PRTS1 分享码
-                  </button>
-                  <button
-                    type="button"
-                    className="d-button d-small"
-                    onClick={() => {
-                      const cloned = metaCompGuideToWorkshopLineup(activeComp, seasonCatalog);
-                      cloned.title = `${activeComp.title} · 复刻`;
-                      delete cloned.cloudCompId;
-                      upsertSavedWorkshopLineup(cloned);
-                      setSavedLocalLineups(loadSavedWorkshopLineups());
-                      const nextId = cloned.id.startsWith('workshop-') ? cloned.id : `workshop-${cloned.id}`;
-                      setWorkshopEditReq(prev => ({ lineupId: nextId, nonce: (prev?.nonce ?? 0) + 1 }));
-                      navigate(`/workshop?edit=${encodeURIComponent(nextId)}`);
-                    }}
-                  >
-                    <Wrench size={12} />在网页配阵复刻
-                  </button>
-                </div>
-              </div>
-              <DesktopCompGuide
-                comp={activeComp}
-                evaluations={evaluations}
-                bans={banState}
-                round={currentRound}
-                onRound={setCurrentRound}
-                onSelectComp={id => navigate(`/comp/${encodeURIComponent(id)}`)}
-                onBack={() => navigate('/plaza')}
-                onOpenImage={(url, title) => setLightboxImage({ url, title })}
-                customMapPositions={allMapPositions[activeComp.id]}
-                isFavorite={mergedFavorites.has(activeComp.id)}
-                onToggleFavorite={() => handleToggleFavorite(activeComp.id)}
-                isLiked={likedSet.has(activeComp.cloudCompId || activeComp.id)}
-                onToggleLike={() => handleToggleLike(activeComp.cloudCompId || activeComp.id)}
-                plazaSession={plazaSession}
-                onRequireAuth={handleRequireAuth}
-                onCommentCountChange={handleCommentCountChange}
-              />
-            </div>
           ) : (
-            <MobileCompDetailView
+            <WebCompDetailView
               comp={activeComp}
               bans={banState}
+              catalog={seasonCatalog}
               round={currentRound}
               onRound={setCurrentRound}
               onBack={() => navigate('/plaza')}
               onOpenImage={(url, title) => setLightboxImage({ url, title })}
+              customMapPositions={allMapPositions[activeComp.id]}
               onCopyShareCode={() => void handleCopyShareCode(activeComp)}
+              onCloneToWorkshop={() => handleCloneToWorkshop(activeComp)}
+              isDesktopViewport={isDesktopViewport}
               isFavorite={mergedFavorites.has(activeComp.id)}
               onToggleFavorite={() => handleToggleFavorite(activeComp.id)}
               isLiked={likedSet.has(activeComp.cloudCompId || activeComp.id)}
@@ -1096,27 +1131,27 @@ export function PlazaApp() {
         </main>
       )}
 
-      {/* 4. WEB-NATIVE LINEUP BUILDER (/workshop) */}
+      {/* 4. WEB-NATIVE SPLIT LINEUP BUILDER (/workshop) */}
       {route.view === 'workshop' && (
         <main className="wp-workshop-wrap">
           {!isDesktopViewport ? (
             <div className="d-panel wp-desktop-only-gate">
               <Monitor size={34} />
-              <h2>在线阵容配阵器仅开放电脑端浏览器</h2>
-              <p>为了保证多阶段编队、2.5D 官方战场站位与一图流导出的编辑体验，手机端暂仅支持浏览广场、模拟 Ban 选评分、跟打与评论。</p>
+              <h2>在线可视化配阵工坊仅开放电脑端浏览器</h2>
+              <p>为了保证双栏干员/装备图鉴点选、多阶段编队、2.5D 官方战场站位与实时卡片预览体验，手机端暂仅支持查阵容、模拟 Ban 选、跟打与百科查阅。</p>
               <div className="d-inline">
                 <button type="button" className="d-button d-primary" onClick={() => navigate('/plaza')}>返回阵容广场</button>
-                <a className="d-button" href={DOWNLOAD_CLIENT_URL} target="_blank" rel="noopener noreferrer">
-                  下载 Windows 桌面端
-                </a>
+                <button type="button" className="d-button" onClick={() => setDownloadOpen(true)}>
+                  <Download size={14} />下载客户端（夸克网盘）
+                </button>
               </div>
             </div>
           ) : (
-            <Suspense fallback={<div className="d-panel wp-empty">正在加载网页配阵器…</div>}>
+            <Suspense fallback={<div className="d-panel wp-empty">正在加载可视化配阵工坊…</div>}>
               <WebLineupEditor
                 savedLineups={savedLocalLineups}
                 onSavedLineupsChange={setSavedLocalLineups}
-                onGoToComp={compId => navigate(`/comp/${encodeURIComponent(compId)}`)}
+                onGoToComp={handleSelectComp}
                 onOpenImage={(url, title) => setLightboxImage({ url, title })}
                 editRequest={workshopEditReq}
                 plazaSession={plazaSession}
@@ -1141,8 +1176,37 @@ export function PlazaApp() {
         </main>
       )}
 
+      {/* 5. WEB ENCYCLOPEDIA (/wiki) */}
+      {route.view === 'wiki' && (
+        <main className="wp-wiki-wrap">
+          <Suspense fallback={<div className="d-panel wp-empty">正在加载卫戍协议全资料图鉴…</div>}>
+            <div className="wp-wiki-frame">
+              <PactEncyclopediaHub
+                activeTab={route.tab}
+                onChangeTab={tab => navigate(`/wiki?tab=${encodeURIComponent(tab)}`)}
+                selectedCompId={allComps[0]?.id ?? '1'}
+                onSelectCompId={handleSelectComp}
+                bannedCovenants={banState.bannedCovenants}
+                selectedMapId={wikiMapId}
+                onSelectMapId={setWikiMapId}
+                stageMode={wikiStageMode}
+                onChangeStageMode={setWikiStageMode}
+                selectedPlacement={wikiPlacement}
+                onSelectPlacement={setWikiPlacement}
+                onOpenImage={(url, title) => setLightboxImage({ url, title })}
+              />
+            </div>
+          </Suspense>
+        </main>
+      )}
+
       <footer className="wp-footer">
-        <span>PRTS Stronghold · 明日方舟《卫戍协议》开源战术辅助与社区阵容广场</span>
+        <div className="wp-footer-left">
+          <span>PRTS Stronghold · 明日方舟《卫戍协议》开源战术辅助与社区阵容广场</span>
+          <button type="button" className="d-text-button" onClick={() => setDownloadOpen(true)}>
+            客户端夸克网盘分流说明
+          </button>
+        </div>
         <span>青逝痕 Tenkinoko 制作 · 仅作玩家战术交流工具，非鹰角网络官方站点</span>
       </footer>
 
@@ -1166,6 +1230,12 @@ export function PlazaApp() {
           </div>
         </DesktopDialog>
       )}
+
+      <ClientDownloadDialog
+        open={downloadOpen}
+        onClose={() => setDownloadOpen(false)}
+        onCopied={notify}
+      />
 
       {lightboxImage && (
         <ImageLightboxModal

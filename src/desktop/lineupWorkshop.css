@@ -46,7 +46,8 @@
 .w-shell [data-tier="5"] { --w-tier-color: #facc15; }
 .w-shell [data-tier="6"] { --w-tier-color: #ff8c3a; }
 
-/* EquipIcon sprite fallback inside workshop (independent of battleReports.css lazy load) */
+/* EquipIcon sprite fallback globally & inside workshop (independent of battleReports.css lazy load) */
+.d-equip-icon,
 .w-shell .d-equip-icon,
 .w-dialog-scope .d-equip-icon {
   display: inline-grid;
@@ -60,6 +61,7 @@
   flex: none;
 }
 
+.d-equip-sprite,
 .w-shell .d-equip-sprite,
 .w-dialog-scope .d-equip-sprite {
   display: inline-block;

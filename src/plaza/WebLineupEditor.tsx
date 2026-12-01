@@ -1,18 +1,21 @@
 // 青逝痕 Tenkinoko 制作
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CloudOff,
   CloudUpload,
   Copy,
   Download,
+  Eye,
   FilePlus2,
   FolderOpen,
   Image as ImageIcon,
   Map as MapIcon,
+  Package,
   Plus,
   RotateCcw,
   Save,
@@ -20,8 +23,10 @@ import {
   Share2,
   Sparkles,
   Star,
+  Swords,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -32,9 +37,11 @@ import {
   type SeasonEquipEntry,
   type SeasonOperatorEntry,
 } from '../data/seasonCatalog';
-import { META_COMPS } from '../data/strongholdData';
+import { ALL_CORE_COVENANT_NAMES, META_COMPS } from '../data/strongholdData';
 import { reference } from '../components/referenceData';
 import { OperatorAvatar } from '../components/OperatorAvatar';
+import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
+import { evaluateCompUnderBans } from '../utils/tacticalLogic';
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import { EquipIcon } from '../desktop/EquipIcon';
 import { TacticalBoard25D } from '../desktop/TacticalBoard25D';
@@ -63,6 +70,7 @@ import {
   updateStageMeta,
   updateStageUnit,
   updateWorkshopRound,
+  workshopLineupToMetaCompGuide,
   validateWorkshopLineup,
   type WorkshopDifficulty,
   type WorkshopDirection,
@@ -103,17 +111,18 @@ import {
   type PlazaCompRecord,
   type PlazaSession,
 } from '../shared/plazaApi';
+import { WebCompCard } from './WebCompCard';
 
 const CATEGORIES: readonly WorkshopDifficulty[] = ['新手轮椅', '进阶公式', '高难上限'];
 const MODULE_OPTIONS: readonly { value: WorkshopUnitModule; label: string }[] = [
-  { value: '', label: '模组默认' },
-  { value: 'none', label: '卸模组' },
-  { value: 'X', label: 'X 模组' },
-  { value: 'Y', label: 'Y 模组' },
-  { value: 'Δ', label: 'Δ 模组' },
+  { value: '', label: '默认' },
+  { value: 'none', label: '卸模' },
+  { value: 'X', label: 'X模' },
+  { value: 'Y', label: 'Y模' },
+  { value: 'Δ', label: 'Δ模' },
 ];
 const ELITE_OPTIONS: readonly { value: WorkshopUnitElite; label: string }[] = [
-  { value: 0, label: '升阶默认' },
+  { value: 0, label: '常规' },
   { value: 1, label: '卡普通' },
   { value: 2, label: '需精锐' },
 ];
@@ -159,19 +168,19 @@ export function WebLineupEditor({
     return draft ? recomputeDerivedRounds(draft.lineup) : createDefaultWorkshopLineup(getActiveSeasonCatalog());
   });
   const [activeStageId, setActiveStageId] = useState<string>(() => lineup.stages.at(-1)?.id ?? lineup.stages[0]?.id ?? '');
-  const [activeSection, setActiveSection] = useState<'basic' | 'stages' | 'guide' | 'media'>('basic');
+  const [dockTab, setDockTab] = useState<'operators' | 'equips' | 'preview'>('operators');
+  const [opPickerTarget, setOpPickerTarget] = useState<'stage' | 'prep'>('stage');
+  const [equipTargetOpId, setEquipTargetOpId] = useState<string>('');
   const [roundsExpanded, setRoundsExpanded] = useState(false);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [activeMapId, setActiveMapId] = useState<string>(() => catalog.maps[0]?.id ?? '');
   const [selectedMapOpId, setSelectedMapOpId] = useState<string | null>(null);
   const [aimingMapOpId, setAimingMapOpId] = useState<string | null>(null);
 
-  // Modals
+  // Filters & Modals
   const [modal, setModal] = useState<
-    null | 'opPicker' | 'equipPicker' | 'templates' | 'saved' | 'import' | 'strategies' | 'infographic' | 'errors'
+    null | 'templates' | 'saved' | 'import' | 'strategies' | 'infographic' | 'errors'
   >(null);
-  const [opPickerTarget, setOpPickerTarget] = useState<'stage' | 'prep'>('stage');
-  const [equipTargetOpId, setEquipTargetOpId] = useState<string>('');
   const [opTierFilter, setOpTierFilter] = useState<number | 'assist' | undefined>(undefined);
   const [opCoreCov, setOpCoreCov] = useState('');
   const [opQuery, setOpQuery] = useState('');
@@ -187,6 +196,7 @@ export function WebLineupEditor({
   const [plazaBusy, setPlazaBusy] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'warn' | 'err' } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const lastEditNonceRef = useRef<number | null>(null);
 
   const notify = useCallback((msg: string, tone: 'ok' | 'warn' | 'err' = 'ok') => {
@@ -194,7 +204,6 @@ export function WebLineupEditor({
     window.setTimeout(() => setToast(prev => (prev?.msg === msg ? null : prev)), 3000);
   }, []);
 
-  // Load requested saved lineup
   useEffect(() => {
     if (!editRequest?.lineupId || lastEditNonceRef.current === editRequest.nonce) return;
     lastEditNonceRef.current = editRequest.nonce;
@@ -207,7 +216,6 @@ export function WebLineupEditor({
     }
   }, [editRequest, savedLineups]);
 
-  // Auto-save draft
   useEffect(() => {
     const timer = window.setTimeout(() => {
       saveWorkshopDraft(lineup);
@@ -224,6 +232,7 @@ export function WebLineupEditor({
     [activeStageId, lineup.stages],
   );
   const activeStageIdx = lineup.stages.findIndex(s => s.id === activeStage?.id);
+  const prevStage = activeStageIdx > 0 ? lineup.stages[activeStageIdx - 1] : undefined;
   const nextStage = activeStageIdx >= 0 ? lineup.stages[activeStageIdx + 1] : undefined;
 
   const stageAlliances = useMemo(
@@ -241,6 +250,7 @@ export function WebLineupEditor({
   }, [lineup.prepZone, lineup.stages]);
 
   const effectiveBan = useMemo(() => resolveEffectiveBanPolicy(lineup), [lineup]);
+  const isFreshEmpty = !lineup.title.trim() && allLineupOps.length === 0;
 
   const filteredOps = useMemo(
     () => filterCatalogOperators(catalog, {
@@ -289,8 +299,24 @@ export function WebLineupEditor({
 
   const resolvedRefImage = useResolvedLineupImage(lineup.summary.referenceImageUrl);
 
+  const resolvedEquipTarget = useMemo(() => {
+    if (!activeStage?.units.length) return null;
+    return activeStage.units.find(u => u.opId === equipTargetOpId) ?? activeStage.units[0];
+  }, [activeStage, equipTargetOpId]);
+
+  const previewEvaluation = useMemo(() => {
+    const finalStageId = lineup.stages.at(-1)?.id ?? activeStage?.id ?? '';
+    const normalized = normalizeForSave(lineup, finalStageId, catalog);
+    const guide = workshopLineupToMetaCompGuide(normalized, catalog);
+    return evaluateCompUnderBans(guide, { bannedCovenants: [], bannedOperators: [] });
+  }, [activeStage?.id, catalog, lineup]);
+
+  const readinessIssues = useMemo(
+    () => validateWorkshopLineup(normalizeForSave(lineup, lineup.stages.at(-1)?.id ?? '', catalog)).issues,
+    [catalog, lineup],
+  );
+
   const scrollToSection = (id: 'basic' | 'stages' | 'guide' | 'media') => {
-    setActiveSection(id);
     document.getElementById(`we-sec-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -464,18 +490,42 @@ export function WebLineupEditor({
 
   const handlePickOp = (op: SeasonOperatorEntry) => {
     if (opPickerTarget === 'prep') {
+      const removing = lineup.prepZone.includes(op.name);
       applyEdit(prev => togglePrepZoneUnit(prev, op.name, activeStage?.id, catalog));
-      notify(lineup.prepZone.includes(op.name) ? `已移出整备区：${op.name}` : `已加入整备区：${op.name}`);
+      notify(removing ? `已移出整备区：${op.name}` : `已加入整备区：${op.name}`);
       return;
     }
     if (!activeStage) return;
-    const probe = addUnitToStage(lineup, activeStage.id, op.name, catalog);
-    if (probe.duplicate) {
-      notify(`${op.name} 已在当前阶段`, 'warn');
+    const exists = activeStage.units.some(u => u.opId === op.name);
+    if (exists) {
+      applyEdit(prev => removeStageUnit(prev, activeStage.id, op.name, catalog));
+      notify(`已从「${activeStage.name}」移出：${op.name}`);
       return;
     }
     applyEdit(prev => addUnitToStage(prev, activeStage.id, op.name, catalog).lineup);
-    notify(`已加入「${activeStage.name}」：${op.name}`);
+    setEquipTargetOpId(op.name);
+    notify(`已上阵「${activeStage.name}」：${op.name}`);
+  };
+
+  const handleClonePrevStageUnits = () => {
+    if (!activeStage || !prevStage?.units.length) return;
+    applyEdit(prev => {
+      let next = prev;
+      for (const u of prevStage.units) {
+        const res = addUnitToStage(next, activeStage.id, u.opId, catalog);
+        next = res.lineup;
+        next = updateStageUnit(next, activeStage.id, u.opId, {
+          skill: u.skill,
+          module: u.module,
+          elite: u.elite,
+          isCore: u.isCore,
+          note: u.note,
+          equips: [...u.equips],
+        }, catalog);
+      }
+      return next;
+    });
+    notify(`已继承「${prevStage.name}」的 ${prevStage.units.length} 名干员与配装`);
   };
 
   const ensureFormationForActiveMap = () => {
@@ -485,11 +535,9 @@ export function WebLineupEditor({
     }
   };
 
-  const equipTargetUnit = activeStage?.units.find(u => u.opId === equipTargetOpId) ?? null;
-
   return (
     <div className="we-root">
-      {/* Clean single sticky workspace bar */}
+      {/* Top Action Toolbar */}
       <div className="we-topbar">
         <div className="we-topbar-left">
           <button
@@ -505,7 +553,7 @@ export function WebLineupEditor({
             <FilePlus2 size={13} />新建空白
           </button>
           <button type="button" className="d-button d-small" onClick={() => { setTemplateQuery(''); setModal('templates'); }}>
-            <Copy size={13} />复刻公式 ({META_COMPS.length})
+            <Copy size={13} />复刻官方公式 ({META_COMPS.length})
           </button>
           <button type="button" className="d-button d-small" onClick={() => setModal('saved')}>
             <FolderOpen size={13} />本地库 ({savedLineups.length})
@@ -516,6 +564,13 @@ export function WebLineupEditor({
         </div>
 
         <div className="we-topbar-right">
+          <button
+            type="button"
+            className="d-button d-small"
+            onClick={() => setDockTab('preview')}
+          >
+            <Eye size={13} />实时预览卡片
+          </button>
           <button type="button" className="d-button d-small" disabled={infographicBusy} onClick={() => void handleRenderInfographic()}>
             <Sparkles size={13} />{infographicBusy ? '生成中…' : '导出一图流'}
           </button>
@@ -544,69 +599,78 @@ export function WebLineupEditor({
         </div>
       )}
 
-      <div className="we-layout">
-        {/* Left Sticky Step Outline + Live Summary */}
-        <aside className="we-sidebar">
-          <nav className="we-steps d-panel" aria-label="配阵步骤导航">
-            <div className="we-steps-title">配阵大纲</div>
-            {([
-              ['basic', '01', '基础信息 & 防 Ban'],
-              ['stages', '02', `阶段编队 (${lineup.stages.length}段)`],
-              ['guide', '03', '构筑出装 & 回合轴'],
-              ['media', '04', '地图站位 & 一图流'],
-            ] as const).map(([id, code, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={`we-step-btn${activeSection === id ? ' is-active' : ''}`}
-                onClick={() => scrollToSection(id)}
-              >
-                <span className="we-step-code">{code}</span>
-                <span>{label}</span>
-              </button>
-            ))}
-          </nav>
-
-          <section className="we-summary-card d-panel">
-            <div className="we-summary-head">
-              <strong>当前阶段盟约</strong>
-              <small>点击切换刚需</small>
+      {/* Quick-Start Guide for Empty State */}
+      {isFreshEmpty && (
+        <section className="we-quickstart" aria-label="快速起步引导">
+          <button
+            type="button"
+            className="we-qs-card is-accent"
+            onClick={() => { setTemplateQuery(''); setModal('templates'); }}
+          >
+            <span className="we-qs-icon"><Copy size={18} /></span>
+            <div>
+              <strong>基于热门公式改编（最快推荐）</strong>
+              <small>从 40 套成熟公式一键导入阶段、干员与回合轴，只改你想调整的细节</small>
             </div>
-            <div className="we-cov-list">
-              {stageAlliances.length === 0 ? (
-                <span className="d-muted" style={{ fontSize: 12 }}>添加干员后自动计算激活盟约</span>
-              ) : stageAlliances.map(al => (
+          </button>
+          <button
+            type="button"
+            className="we-qs-card"
+            onClick={() => { setImportError(''); setModal('import'); }}
+          >
+            <span className="we-qs-icon"><Upload size={18} /></span>
+            <div>
+              <strong>粘贴 PRTS1 分享码接着改</strong>
+              <small>粘贴好友或桌面端导出的分享码文本，在网页继续编辑发布</small>
+            </div>
+          </button>
+          <button
+            type="button"
+            className="we-qs-card"
+            onClick={() => {
+              setDockTab('operators');
+              titleInputRef.current?.focus();
+            }}
+          >
+            <span className="we-qs-icon"><Users size={18} /></span>
+            <div>
+              <strong>直接自建：右侧点选干员上阵</strong>
+              <small>填好标题后，在右侧常驻干员库直接单击头像即可拼出完整体系</small>
+            </div>
+          </button>
+        </section>
+      )}
+
+      {/* Split-Screen Visual Builder Workbench */}
+      <div className="we-workbench">
+        {/* LEFT MAIN CANVAS */}
+        <div className="we-builder-main">
+          {/* Anchor Nav Strip */}
+          <div className="we-anchor-bar d-panel">
+            <div className="we-anchor-links">
+              <button type="button" onClick={() => scrollToSection('basic')}>01 基础 & 防 Ban</button>
+              <button type="button" onClick={() => scrollToSection('stages')}>02 阶段编队 ({lineup.stages.length})</button>
+              <button type="button" onClick={() => scrollToSection('guide')}>03 出装 & 回合轴</button>
+              <button type="button" onClick={() => scrollToSection('media')}>04 站位 & 一图流</button>
+            </div>
+            <div className="we-anchor-covs">
+              {stageAlliances.slice(0, 5).map(al => (
                 <button
                   key={al.name}
                   type="button"
                   className={`we-cov-pill${al.required ? ' is-req' : ''}`}
+                  title="点击切换是否为本阵容刚需盟约"
                   onClick={() => applyEdit(prev => toggleAllianceRequired({ ...prev, alliances: stageAlliances }, al.name))}
                 >
-                  <span>{al.count} {al.name}</span>
+                  <CovenantEmblemSvg name={al.name} size={12} />
+                  <span>{al.count}{al.name}</span>
                   {al.required && <em>刚需</em>}
                 </button>
               ))}
             </div>
+          </div>
 
-            {lineup.cloudCompId && (
-              <div className="we-cloud-box">
-                <div className="we-cloud-badge">已发布至广场</div>
-                <div className="we-cloud-links">
-                  <button type="button" className="d-text-button" onClick={() => onGoToComp(lineup.cloudCompId!)}>
-                    查看线上页 →
-                  </button>
-                  <button type="button" className="d-text-button we-danger-link" disabled={plazaBusy} onClick={() => void handleUnpublish()}>
-                    <CloudOff size={11} />撤回发布
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-        </aside>
-
-        {/* Right Spacious Document-Style Editor Canvas */}
-        <div className="we-canvas">
-          {/* Section 01: Basic Info & Strategist & Ban Policy */}
+          {/* STEP 01: Basic Info & Strategist & Ban Policy */}
           <section id="we-sec-basic" className="we-card d-panel">
             <header className="we-card-head">
               <div>
@@ -631,6 +695,7 @@ export function WebLineupEditor({
               <label className="we-field we-span-2">
                 <span>阵容标题（必填，2–40 字）</span>
                 <input
+                  ref={titleInputRef}
                   type="text"
                   className="we-input we-title-input"
                   value={lineup.title}
@@ -658,7 +723,7 @@ export function WebLineupEditor({
               </div>
 
               <label className="we-field">
-                <span>策略家 / 局外避坑短备注（如卸模组、带技能）</span>
+                <span>策略家 / 局外避坑短备注（会在详情页醒目提示）</span>
                 <input
                   type="text"
                   className="we-input"
@@ -674,7 +739,7 @@ export function WebLineupEditor({
               <div className="we-ban-policy">
                 <div className="we-ban-policy-head">
                   <strong>防 Ban 核心必留干员（未 Ban 即 100% 可玩）</strong>
-                  <span className="d-muted">勾选后会在一图流顶部醒目标注，仅关键干员或刚需盟约被 Ban 才扣分</span>
+                  <span className="d-muted">点选真正缺了不能玩的核心卡，广场计算适配分时会据此精确判分</span>
                 </div>
                 <div className="we-ban-op-chips">
                   {allLineupOps.map(opName => {
@@ -693,7 +758,7 @@ export function WebLineupEditor({
                           return { ...prev, banPolicy: { ...base, criticalOperators: nextOps } };
                         })}
                       >
-                        <OperatorAvatar name={opName} size="sm" showTier={false} />
+                        <OperatorAvatar name={opName} size="sm" showName={false} showTier={false} />
                         <span>{opName}</span>
                         {selected && <Check size={11} />}
                       </button>
@@ -704,12 +769,12 @@ export function WebLineupEditor({
             )}
           </section>
 
-          {/* Section 02: Stage Roster Builder */}
+          {/* STEP 02: Stage Roster Builder */}
           <section id="we-sec-stages" className="we-card d-panel">
             <header className="we-card-head">
               <div>
                 <span className="we-sec-tag">STEP 02</span>
-                <h2>阶段阵容与干员配装</h2>
+                <h2>阶段阵容与干员配装（右侧点选干员/装备即时生效）</h2>
               </div>
               <div className="d-inline">
                 <button
@@ -717,26 +782,20 @@ export function WebLineupEditor({
                   className="d-button d-small d-primary"
                   onClick={() => {
                     setOpPickerTarget('stage');
-                    setOpTierFilter(undefined);
-                    setOpCoreCov('');
-                    setOpQuery('');
-                    setModal('opPicker');
+                    setDockTab('operators');
                   }}
                 >
-                  <Plus size={13} />添加干员
+                  <Users size={13} />去右侧选干员上阵
                 </button>
                 <button
                   type="button"
                   className="d-button d-small"
                   onClick={() => {
                     setOpPickerTarget('prep');
-                    setOpTierFilter(undefined);
-                    setOpCoreCov('');
-                    setOpQuery('');
-                    setModal('opPicker');
+                    setDockTab('operators');
                   }}
                 >
-                  <Plus size={13} />整备区 ({lineup.prepZone.length})
+                  <Plus size={13} />配整备区 ({lineup.prepZone.length})
                 </button>
               </div>
             </header>
@@ -788,29 +847,46 @@ export function WebLineupEditor({
                       onChange={e => applyEdit(prev => updateStageMeta(prev, activeStage.id, { name: e.target.value }))}
                     />
                   </label>
-                  <label className="we-inline-field is-compact">
+
+                  <div className="we-inline-pills">
                     <span>推荐本数</span>
-                    <select
-                      className="we-select"
-                      value={activeStage.recommendedLevel}
-                      onChange={e => applyEdit(prev => updateStageMeta(prev, activeStage.id, { recommendedLevel: Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 }))}
-                    >
-                      {[1, 2, 3, 4, 5, 6].map(lv => <option key={lv} value={lv}>{lv} 本</option>)}
-                    </select>
-                  </label>
-                  <label className="we-inline-field is-compact">
+                    <div className="we-seg-group">
+                      {([1, 2, 3, 4, 5, 6] as const).map(lv => (
+                        <button
+                          key={lv}
+                          type="button"
+                          aria-pressed={activeStage.recommendedLevel === lv}
+                          onClick={() => applyEdit(prev => updateStageMeta(prev, activeStage.id, { recommendedLevel: lv }))}
+                        >
+                          {lv}本
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="we-inline-pills">
                     <span>结束回合</span>
-                    <select
-                      className="we-select"
-                      disabled={activeStageIdx === lineup.stages.length - 1}
-                      value={activeStage.endRound}
-                      onChange={e => applyEdit(prev => updateStageMeta(prev, activeStage.id, { endRound: Number(e.target.value) }))}
-                    >
-                      {Array.from({ length: 15 }, (_, i) => i + 1)
-                        .filter(r => r >= activeStage.startRound && r <= 15)
-                        .map(r => <option key={r} value={r}>R{r}</option>)}
-                    </select>
-                  </label>
+                    <div className="we-stepper">
+                      <button
+                        type="button"
+                        disabled={activeStageIdx === lineup.stages.length - 1 || activeStage.endRound <= activeStage.startRound}
+                        onClick={() => applyEdit(prev => updateStageMeta(prev, activeStage.id, { endRound: activeStage.endRound - 1 }))}
+                        aria-label="减少结束回合"
+                      >
+                        <ChevronLeft size={13} />
+                      </button>
+                      <strong>R{activeStage.endRound}</strong>
+                      <button
+                        type="button"
+                        disabled={activeStageIdx === lineup.stages.length - 1 || activeStage.endRound >= 15 - (lineup.stages.length - 1 - activeStageIdx)}
+                        onClick={() => applyEdit(prev => updateStageMeta(prev, activeStage.id, { endRound: activeStage.endRound + 1 }))}
+                        aria-label="增加结束回合"
+                      >
+                        <ChevronRight size={13} />
+                      </button>
+                    </div>
+                  </div>
+
                   {lineup.stages.length > 1 && (
                     <button
                       type="button"
@@ -831,10 +907,11 @@ export function WebLineupEditor({
                   {activeStage.units.map(unit => {
                     const opMeta = catalog.operatorByName.get(unit.opId);
                     const skillCount = opMeta?.skillNames?.length || 3;
+                    const isEquipFocused = dockTab === 'equips' && resolvedEquipTarget?.opId === unit.opId;
                     return (
-                      <div key={unit.opId} className={`we-unit-card${unit.isCore ? ' is-core' : ''}`}>
+                      <div key={unit.opId} className={`we-unit-card${unit.isCore ? ' is-core' : ''}${isEquipFocused ? ' is-equip-target' : ''}`}>
                         <div className="we-unit-top">
-                          <OperatorAvatar name={unit.opId} tier={romanTiers[unit.tier - 1]} size="sm" />
+                          <OperatorAvatar name={unit.opId} tier={romanTiers[unit.tier - 1]} size="sm" showName={false} />
                           <div className="we-unit-id">
                             <strong>{unit.opId}</strong>
                             <span>{(opMeta?.covenants ?? []).slice(0, 2).join(' · ') || '自选干员'}</span>
@@ -857,34 +934,62 @@ export function WebLineupEditor({
                           </button>
                         </div>
 
-                        <div className="we-unit-controls">
-                          <select
-                            className="we-mini-select"
-                            aria-label={`${unit.opId}技能`}
-                            value={unit.skill}
-                            onChange={e => applyEdit(prev => updateStageUnit(prev, activeStage.id, unit.opId, { skill: Number(e.target.value) as WorkshopUnit['skill'] }, catalog))}
-                          >
-                            <option value={0}>技能默认</option>
-                            {Array.from({ length: Math.max(1, skillCount) }, (_, i) => i + 1).map(s => (
-                              <option key={s} value={s}>{s} 技能</option>
-                            ))}
-                          </select>
-                          <select
-                            className="we-mini-select"
-                            aria-label={`${unit.opId}模组`}
-                            value={unit.module ?? ''}
-                            onChange={e => applyEdit(prev => updateStageUnit(prev, activeStage.id, unit.opId, { module: e.target.value as WorkshopUnitModule }, catalog))}
-                          >
-                            {MODULE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                          </select>
-                          <select
-                            className="we-mini-select"
-                            aria-label={`${unit.opId}升阶`}
-                            value={unit.elite ?? 0}
-                            onChange={e => applyEdit(prev => updateStageUnit(prev, activeStage.id, unit.opId, { elite: Number(e.target.value) as WorkshopUnitElite }, catalog))}
-                          >
-                            {ELITE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                          </select>
+                        {/* One-Click Segmented Pill Controls (No Native Select!) */}
+                        <div className="we-pill-controls">
+                          <div className="we-pill-row">
+                            <span className="we-pill-label">技能</span>
+                            <div className="we-seg-group">
+                              <button
+                                type="button"
+                                aria-pressed={unit.skill === 0}
+                                onClick={() => applyEdit(prev => updateStageUnit(prev, activeStage.id, unit.opId, { skill: 0 }, catalog))}
+                              >
+                                默认
+                              </button>
+                              {Array.from({ length: Math.max(1, skillCount) }, (_, i) => i + 1).map(s => (
+                                <button
+                                  key={s}
+                                  type="button"
+                                  aria-pressed={unit.skill === s}
+                                  onClick={() => applyEdit(prev => updateStageUnit(prev, activeStage.id, unit.opId, { skill: s as WorkshopUnit['skill'] }, catalog))}
+                                >
+                                  {s}技
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="we-pill-row">
+                            <span className="we-pill-label">模组</span>
+                            <div className="we-seg-group">
+                              {MODULE_OPTIONS.map(o => (
+                                <button
+                                  key={o.value || 'default'}
+                                  type="button"
+                                  aria-pressed={(unit.module ?? '') === o.value}
+                                  onClick={() => applyEdit(prev => updateStageUnit(prev, activeStage.id, unit.opId, { module: o.value }, catalog))}
+                                >
+                                  {o.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="we-pill-row">
+                            <span className="we-pill-label">形态</span>
+                            <div className="we-seg-group">
+                              {ELITE_OPTIONS.map(o => (
+                                <button
+                                  key={o.value}
+                                  type="button"
+                                  aria-pressed={(unit.elite ?? 0) === o.value}
+                                  onClick={() => applyEdit(prev => updateStageUnit(prev, activeStage.id, unit.opId, { elite: o.value }, catalog))}
+                                >
+                                  {o.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         </div>
 
                         <div className="we-unit-equips">
@@ -906,12 +1011,10 @@ export function WebLineupEditor({
                             className="we-eq-add"
                             onClick={() => {
                               setEquipTargetOpId(unit.opId);
-                              setEquipCat('全部');
-                              setEquipQuery('');
-                              setModal('equipPicker');
+                              setDockTab('equips');
                             }}
                           >
-                            + 装备
+                            + 配装
                           </button>
                         </div>
 
@@ -942,21 +1045,16 @@ export function WebLineupEditor({
                     );
                   })}
 
-                  <button
-                    type="button"
-                    className="we-add-unit-slot"
-                    onClick={() => {
-                      setOpPickerTarget('stage');
-                      setOpTierFilter(undefined);
-                      setOpCoreCov('');
-                      setOpQuery('');
-                      setModal('opPicker');
-                    }}
-                  >
-                    <Plus size={22} />
-                    <span>添加干员到「{activeStage.name}」</span>
-                    <small>支持 143 常规干员 + 66 自选外援搜索多选</small>
-                  </button>
+                  {activeStage.units.length === 0 && (
+                    <div className="we-empty-stage-hint">
+                      <p>当前「{activeStage.name}」暂未安排干员——可在右侧干员库直接单击添加</p>
+                      {prevStage && prevStage.units.length > 0 && (
+                        <button type="button" className="d-button d-small d-primary" onClick={handleClonePrevStageUnits}>
+                          <Copy size={13} />一键继承「{prevStage.name}」({prevStage.units.length}人)
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Prep Zone Row */}
@@ -972,7 +1070,7 @@ export function WebLineupEditor({
                           title="点击移出整备区"
                           onClick={() => applyEdit(prev => togglePrepZoneUnit(prev, opName, activeStage.id, catalog))}
                         >
-                          <OperatorAvatar name={opName} size="sm" showTier={false} />
+                          <OperatorAvatar name={opName} size="sm" showName={false} showTier={false} />
                           <span>{opName}</span>
                           <X size={11} />
                         </button>
@@ -995,7 +1093,7 @@ export function WebLineupEditor({
             )}
           </section>
 
-          {/* Section 03: Guide Summary & R1-R15 Pace */}
+          {/* STEP 03: Guide Summary & R1-R15 Pace */}
           <section id="we-sec-guide" className="we-card d-panel">
             <header className="we-card-head">
               <div>
@@ -1052,13 +1150,18 @@ export function WebLineupEditor({
                 {lineup.rounds.map(r => (
                   <div key={r.round} className={`we-round-row${r.isManual ? ' is-manual' : ''}`}>
                     <span className="we-round-num">R{r.round}</span>
-                    <select
-                      className="we-mini-select"
-                      value={r.level}
-                      onChange={e => applyEdit(prev => updateWorkshopRound(prev, r.round, { level: Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 }))}
-                    >
-                      {[1, 2, 3, 4, 5, 6].map(lv => <option key={lv} value={lv}>{lv}本</option>)}
-                    </select>
+                    <div className="we-seg-group is-compact">
+                      {([1, 2, 3, 4, 5, 6] as const).map(lv => (
+                        <button
+                          key={lv}
+                          type="button"
+                          aria-pressed={r.level === lv}
+                          onClick={() => applyEdit(prev => updateWorkshopRound(prev, r.round, { level: lv }))}
+                        >
+                          {lv}
+                        </button>
+                      ))}
+                    </div>
                     <input
                       type="text"
                       className="we-input"
@@ -1084,7 +1187,7 @@ export function WebLineupEditor({
             )}
           </section>
 
-          {/* Section 04: Optional 2.5D Map Placement & Infographic */}
+          {/* STEP 04: Optional 2.5D Map Placement & Infographic */}
           <section id="we-sec-media" className="we-card d-panel">
             <header className="we-card-head">
               <div>
@@ -1107,27 +1210,28 @@ export function WebLineupEditor({
 
             {mapExpanded && activeMap && (
               <div className="we-map-editor">
-                <div className="we-map-toolbar">
-                  <select
-                    className="we-select"
-                    value={activeMap.id}
-                    onChange={e => {
-                      const nextId = e.target.value;
-                      setActiveMapId(nextId);
-                      setSelectedMapOpId(null);
-                      setAimingMapOpId(null);
-                      if (!lineup.mapPositions[nextId]?.length) {
-                        applyEdit(prev => addMapFormation(prev, nextId));
-                      }
-                    }}
-                  >
-                    {catalog.maps.map(m => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}（{m.isBossArena ? '领袖' : '常规'}）{(lineup.mapPositions[m.id]?.[0]?.placements.length ?? 0) > 0 ? ` · 已摆 ${lineup.mapPositions[m.id][0].placements.length} 人` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="d-muted" style={{ fontSize: 12 }}>先点下方干员，再点棋盘可部署格即可放置；点已摆干员可调朝向</span>
+                <div className="we-map-pills">
+                  {catalog.maps.map(m => {
+                    const count = lineup.mapPositions[m.id]?.[0]?.placements.length ?? 0;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`we-map-pill${m.id === activeMap.id ? ' is-active' : ''}`}
+                        onClick={() => {
+                          setActiveMapId(m.id);
+                          setSelectedMapOpId(null);
+                          setAimingMapOpId(null);
+                          if (!lineup.mapPositions[m.id]?.length) {
+                            applyEdit(prev => addMapFormation(prev, m.id));
+                          }
+                        }}
+                      >
+                        <span>{m.shortName || m.name}</span>
+                        {count > 0 && <small>{count}</small>}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="we-map-pool">
@@ -1140,7 +1244,7 @@ export function WebLineupEditor({
                         className={`we-map-op-btn${selectedMapOpId === opName ? ' is-selected' : ''}${placed ? ' is-placed' : ''}`}
                         onClick={() => setSelectedMapOpId(prev => (prev === opName ? null : opName))}
                       >
-                        <OperatorAvatar name={opName} size="sm" showTier={false} />
+                        <OperatorAvatar name={opName} size="sm" showName={false} showTier={false} />
                         <span>{opName}</span>
                       </button>
                     );
@@ -1186,7 +1290,7 @@ export function WebLineupEditor({
               <div className="we-media-info">
                 <strong>一图流与参考图策略（零流量浪费）</strong>
                 <p className="d-muted">
-                  默认无需上传图片：玩家查看时自动按本阵容数据本地直出高清 PRTS 一图流；如你有额外手绘/标注图，可上传 1 张（发布时自动压至 300 KB 以内 WebP）。
+                  默认无需上传图片：玩家查看时自动按本阵容数据本地直出高清 PRTS 一图流；如有额外手绘标注图，可上传 1 张（自动压至 300 KB 以内 WebP）。
                 </p>
                 <div className="d-inline">
                   <button type="button" className="d-button d-small d-primary" disabled={infographicBusy} onClick={() => void handleRenderInfographic()}>
@@ -1229,113 +1333,285 @@ export function WebLineupEditor({
             </div>
           </section>
         </div>
-      </div>
 
-      {/* Operator Picker Modal */}
-      {modal === 'opPicker' && (
-        <DesktopDialog
-          title={opPickerTarget === 'prep' ? '选择整备区留牌干员' : `添加干员到「${activeStage?.name ?? '当前阶段'}」`}
-          onClose={() => setModal(null)}
-        >
-          <div className="we-picker-modal">
-            <div className="we-picker-filters">
-              <div className="d-tabs">
-                {(['全部', ...romanTiers, '外援'] as const).map((label, i) => {
-                  const val: number | 'assist' | undefined = i === 0 ? undefined : label === '外援' ? 'assist' : i;
-                  return (
-                    <button key={label} type="button" aria-pressed={opTierFilter === val} onClick={() => setOpTierFilter(val)}>
-                      {label}
-                    </button>
-                  );
-                })}
+        {/* RIGHT STICKY RESOURCE DOCK (Team Builder Style!) */}
+        <aside className="we-dock d-panel" aria-label="右侧资源与实时预览面板">
+          <div className="we-dock-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dockTab === 'operators'}
+              onClick={() => setDockTab('operators')}
+            >
+              <Users size={14} />
+              <span>干员库 ({catalog.operators.filter(o => !o.retired).length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dockTab === 'equips'}
+              onClick={() => setDockTab('equips')}
+            >
+              <Swords size={14} />
+              <span>装备库 ({catalog.equips.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dockTab === 'preview'}
+              onClick={() => setDockTab('preview')}
+            >
+              <Eye size={14} />
+              <span>卡片预览</span>
+            </button>
+          </div>
+
+          {/* DOCK TAB 1: OPERATORS PALETTE */}
+          {dockTab === 'operators' && (
+            <div className="we-dock-body">
+              <div className="we-dock-target-bar">
+                <button
+                  type="button"
+                  aria-pressed={opPickerTarget === 'stage'}
+                  onClick={() => setOpPickerTarget('stage')}
+                >
+                  上阵：{activeStage?.name ?? '当前阶段'} ({activeStage?.units.length ?? 0})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={opPickerTarget === 'prep'}
+                  onClick={() => setOpPickerTarget('prep')}
+                >
+                  整备区留牌 ({lineup.prepZone.length})
+                </button>
               </div>
-              <div className="we-picker-search-row">
-                <select className="we-select" value={opCoreCov} onChange={e => setOpCoreCov(e.target.value)}>
-                  <option value="">全部核心盟约</option>
-                  {catalog.coreCovenants.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
+
+              <div className="we-dock-filters">
+                <div className="we-seg-group is-full">
+                  {(['全部', ...romanTiers, '外援'] as const).map((label, i) => {
+                    const val: number | 'assist' | undefined = i === 0 ? undefined : label === '外援' ? 'assist' : i;
+                    return (
+                      <button key={label} type="button" aria-pressed={opTierFilter === val} onClick={() => setOpTierFilter(val)}>
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="we-dock-covs">
+                  <button
+                    type="button"
+                    className={`we-dock-cov-btn${opCoreCov === '' ? ' is-active' : ''}`}
+                    onClick={() => setOpCoreCov('')}
+                  >
+                    全部
+                  </button>
+                  {ALL_CORE_COVENANT_NAMES.map(cov => (
+                    <button
+                      key={cov}
+                      type="button"
+                      className={`we-dock-cov-btn${opCoreCov === cov ? ' is-active' : ''}`}
+                      title={cov}
+                      onClick={() => setOpCoreCov(prev => (prev === cov ? '' : cov))}
+                    >
+                      <CovenantEmblemSvg name={cov} size={13} />
+                      <span>{cov}</span>
+                    </button>
+                  ))}
+                </div>
+
                 <label className="wp-search-box">
                   <Search size={13} />
                   <input
                     type="search"
-                    autoFocus
                     value={opQuery}
                     onChange={e => setOpQuery(e.target.value)}
-                    placeholder="搜干员名 / 拼音 / 盟约…"
+                    placeholder="搜干员名 / 拼音 / 盟约（点击直接上阵或移出）…"
                   />
+                  {opQuery && (
+                    <button type="button" className="d-text-button" onClick={() => setOpQuery('')}>
+                      <X size={12} />
+                    </button>
+                  )}
                 </label>
               </div>
-            </div>
-            <div className="we-picker-grid">
-              {filteredOps.map(op => {
-                const inTarget = opPickerTarget === 'prep'
-                  ? lineup.prepZone.includes(op.name)
-                  : activeStage?.units.some(u => u.opId === op.name);
-                return (
-                  <button
-                    key={op.name}
-                    type="button"
-                    className={`we-pick-op${inTarget ? ' is-selected' : ''}`}
-                    onClick={() => handlePickOp(op)}
-                  >
-                    <OperatorAvatar name={op.name} tier={op.tierRoman} size="sm" />
-                    <div className="we-pick-op-info">
-                      <strong>{op.name}</strong>
-                      <span>{op.covenants.slice(0, 2).join(' · ')}</span>
-                    </div>
-                    {inTarget && <Check size={13} className="we-pick-check" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </DesktopDialog>
-      )}
 
-      {/* Equip Picker Modal */}
-      {modal === 'equipPicker' && equipTargetUnit && activeStage && (
-        <DesktopDialog title={`为 ${equipTargetUnit.opId} 选择装备`} onClose={() => setModal(null)}>
-          <div className="we-picker-modal">
-            <div className="we-picker-search-row">
-              <div className="d-tabs">
-                {(['全部', '转职装备', '核心装备'] as const).map(c => (
-                  <button key={c} type="button" aria-pressed={equipCat === c} onClick={() => setEquipCat(c)}>{c}</button>
-                ))}
+              <div className="we-dock-grid">
+                {filteredOps.map(op => {
+                  const inTarget = opPickerTarget === 'prep'
+                    ? lineup.prepZone.includes(op.name)
+                    : activeStage?.units.some(u => u.opId === op.name);
+                  return (
+                    <button
+                      key={op.name}
+                      type="button"
+                      className={`we-dock-op${inTarget ? ' is-selected' : ''}`}
+                      onClick={() => handlePickOp(op)}
+                    >
+                      <OperatorAvatar name={op.name} tier={op.tierRoman} size="sm" showName={false} />
+                      <div className="we-dock-op-meta">
+                        <strong>{op.name}</strong>
+                        <span>{op.covenants.slice(0, 2).join('·')}</span>
+                      </div>
+                      {inTarget && <Check size={13} className="we-pick-check" />}
+                    </button>
+                  );
+                })}
               </div>
-              <label className="wp-search-box">
-                <Search size={13} />
-                <input
-                  type="search"
-                  autoFocus
-                  value={equipQuery}
-                  onChange={e => setEquipQuery(e.target.value)}
-                  placeholder="搜装备名 / 转职盟约…"
-                />
-              </label>
             </div>
-            <div className="we-picker-grid">
-              {filteredEquips.map(eq => {
-                const mounted = equipTargetUnit.equips.includes(eq.name);
-                return (
-                  <button
-                    key={eq.name}
-                    type="button"
-                    className={`we-pick-op${mounted ? ' is-selected' : ''}`}
-                    onClick={() => applyEdit(prev => toggleEquipOnUnit(prev, activeStage.id, equipTargetUnit.opId, eq.name, catalog))}
-                  >
-                    <EquipIcon trapId={eq.trapId} name={eq.name} size={28} />
-                    <div className="we-pick-op-info">
-                      <strong>{eq.name}</strong>
-                      <span>{eq.covenant ? `转职：${eq.covenant}` : eq.normalDesc?.slice(0, 22) || '战力装备'}</span>
-                    </div>
-                    {mounted && <Check size={13} className="we-pick-check" />}
+          )}
+
+          {/* DOCK TAB 2: EQUIPS PALETTE */}
+          {dockTab === 'equips' && (
+            <div className="we-dock-body">
+              {!activeStage?.units.length ? (
+                <div className="we-dock-empty">
+                  <Package size={24} />
+                  <p>请先在「干员库」至少上阵 1 名干员到当前阶段，再为 TA 一键穿戴装备。</p>
+                  <button type="button" className="d-button d-small d-primary" onClick={() => setDockTab('operators')}>
+                    前往干员库添加
                   </button>
-                );
-              })}
+                </div>
+              ) : (
+                <>
+                  <div className="we-dock-target-ops">
+                    <small>点击切换当前要配装的干员：</small>
+                    <div className="we-dock-target-row">
+                      {activeStage.units.map(u => {
+                        const isTarget = resolvedEquipTarget?.opId === u.opId;
+                        return (
+                          <button
+                            key={u.opId}
+                            type="button"
+                            className={`we-dock-target-op${isTarget ? ' is-active' : ''}`}
+                            onClick={() => setEquipTargetOpId(u.opId)}
+                          >
+                            <OperatorAvatar name={u.opId} size="sm" showName={false} showTier={false} />
+                            <span>{u.opId}</span>
+                            {u.equips.length > 0 && <em>{u.equips.length}</em>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="we-dock-filters">
+                    <div className="we-seg-group is-full">
+                      {(['全部', '转职装备', '核心装备'] as const).map(c => (
+                        <button key={c} type="button" aria-pressed={equipCat === c} onClick={() => setEquipCat(c)}>
+                          {c}
+                        </button>
+                      ))}
+                    </div>
+                    <label className="wp-search-box">
+                      <Search size={13} />
+                      <input
+                        type="search"
+                        value={equipQuery}
+                        onChange={e => setEquipQuery(e.target.value)}
+                        placeholder="搜装备名 / 转职盟约…"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="we-dock-grid is-single">
+                    {filteredEquips.map(eq => {
+                      const mounted = resolvedEquipTarget?.equips.includes(eq.name) ?? false;
+                      return (
+                        <button
+                          key={eq.name}
+                          type="button"
+                          className={`we-dock-op${mounted ? ' is-selected' : ''}`}
+                          onClick={() => {
+                            if (!resolvedEquipTarget || !activeStage) return;
+                            applyEdit(prev => toggleEquipOnUnit(prev, activeStage.id, resolvedEquipTarget.opId, eq.name, catalog));
+                          }}
+                        >
+                          <EquipIcon trapId={eq.trapId} name={eq.name} size={28} />
+                          <div className="we-dock-op-meta">
+                            <strong>{eq.name}</strong>
+                            <span>{eq.covenant ? `转职：${eq.covenant}` : eq.normalDesc?.slice(0, 26) || '战力装备'}</span>
+                          </div>
+                          {mounted && <Check size={13} className="we-pick-check" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
-          </div>
-        </DesktopDialog>
-      )}
+          )}
+
+          {/* DOCK TAB 3: LIVE CARD PREVIEW & ALLIANCES */}
+          {dockTab === 'preview' && (
+            <div className="we-dock-body is-scroll">
+              <div className="we-dock-preview-note">
+                广场发布后对全站玩家展示的卡片效果（实时同步）：
+              </div>
+              <WebCompCard
+                evaluation={previewEvaluation}
+                banState={{ bannedCovenants: [], bannedOperators: [] }}
+                catalog={catalog}
+                isFavorite={false}
+                onToggleFavorite={() => {}}
+                onSelect={() => {}}
+                previewMode
+              />
+
+              <section className="we-summary-card d-panel" style={{ marginTop: 10 }}>
+                <div className="we-summary-head">
+                  <strong>当前阶段盟约统计</strong>
+                  <small>点击切换刚需</small>
+                </div>
+                <div className="we-cov-list">
+                  {stageAlliances.length === 0 ? (
+                    <span className="d-muted" style={{ fontSize: 12 }}>添加干员后自动计算激活盟约</span>
+                  ) : stageAlliances.map(al => (
+                    <button
+                      key={al.name}
+                      type="button"
+                      className={`we-cov-pill${al.required ? ' is-req' : ''}`}
+                      onClick={() => applyEdit(prev => toggleAllianceRequired({ ...prev, alliances: stageAlliances }, al.name))}
+                    >
+                      <CovenantEmblemSvg name={al.name} size={13} />
+                      <span>{al.count} {al.name}</span>
+                      {al.required && <em>刚需</em>}
+                    </button>
+                  ))}
+                </div>
+
+                {readinessIssues.length > 0 ? (
+                  <div className="we-readiness is-warn">
+                    <strong>发布前还需补充 ({readinessIssues.length})：</strong>
+                    <ul>
+                      {readinessIssues.map((iss, idx) => <li key={idx}>{iss.message}</li>)}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="we-readiness is-ok">
+                    <Check size={14} />
+                    <span>校验通过！可随时保存本地或发布到全站广场</span>
+                  </div>
+                )}
+
+                {lineup.cloudCompId && (
+                  <div className="we-cloud-box">
+                    <div className="we-cloud-badge">已发布至广场</div>
+                    <div className="we-cloud-links">
+                      <button type="button" className="d-text-button" onClick={() => onGoToComp(lineup.cloudCompId!)}>
+                        查看线上页 →
+                      </button>
+                      <button type="button" className="d-text-button we-danger-link" disabled={plazaBusy} onClick={() => void handleUnpublish()}>
+                        <CloudOff size={11} />撤回发布
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+        </aside>
+      </div>
 
       {/* Strategist Picker Modal */}
       {modal === 'strategies' && (
@@ -1376,7 +1652,7 @@ export function WebLineupEditor({
         </DesktopDialog>
       )}
 
-      {/* Clone Official Template Modal */}
+      {/* Clone Official Template Modal (Full Width Fixed!) */}
       {modal === 'templates' && (
         <DesktopDialog title="复刻官方公式为草稿" onClose={() => setModal(null)}>
           <div className="we-picker-modal">
@@ -1406,11 +1682,16 @@ export function WebLineupEditor({
                     notify(`已复刻「${comp.title}」`);
                   }}
                 >
-                  <div>
-                    <strong>{comp.title}</strong>
-                    <small>{comp.difficulty} · {comp.strategist}</small>
+                  <div className="we-template-meta">
+                    <div className="we-template-head">
+                      <span className={`wc-diff ${comp.difficulty === '新手轮椅' ? 'is-easy' : comp.difficulty === '高难上限' ? 'is-hard' : 'is-mid'}`}>
+                        {comp.difficulty}
+                      </span>
+                      <strong>{comp.title}</strong>
+                    </div>
+                    <small>{comp.strategist} · {comp.covenants.slice(0, 3).join(' / ')}</small>
                   </div>
-                  <span>复刻编辑 →</span>
+                  <span className="we-list-go">复刻编辑 →</span>
                 </button>
               ))}
             </div>
@@ -1421,37 +1702,39 @@ export function WebLineupEditor({
       {/* Saved Local Library Modal */}
       {modal === 'saved' && (
         <DesktopDialog title={`本地已保存阵容 (${savedLineups.length})`} onClose={() => setModal(null)}>
-          <div className="we-list-modal">
-            {savedLineups.length === 0 ? (
-              <p className="d-muted">本地暂无已保存阵容，编辑完成后点击「保存本地」或「发布到广场」即可入库。</p>
-            ) : savedLineups.map(item => (
-              <div key={item.id} className="we-list-row">
-                <button
-                  type="button"
-                  className="we-list-row-main"
-                  onClick={() => {
-                    const next = recomputeDerivedRounds(item);
-                    setLineup(next);
-                    setActiveStageId(next.stages.at(-1)?.id ?? next.stages[0]?.id ?? '');
-                    setModal(null);
-                  }}
-                >
-                  <strong>{item.title || '未命名阵容'}</strong>
-                  <small>{item.category} · {item.cloudCompId ? '已发布广场' : '仅本地'}</small>
-                </button>
-                <button
-                  type="button"
-                  className="d-icon"
-                  title="删除本地记录"
-                  onClick={() => {
-                    deleteSavedWorkshopLineup(item.id);
-                    onSavedLineupsChange(loadSavedWorkshopLineups());
-                  }}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))}
+          <div className="we-picker-modal">
+            <div className="we-list-modal">
+              {savedLineups.length === 0 ? (
+                <p className="d-muted">本地暂无已保存阵容，编辑完成后点击「保存本地」或「发布到广场」即可入库。</p>
+              ) : savedLineups.map(item => (
+                <div key={item.id} className="we-list-row">
+                  <button
+                    type="button"
+                    className="we-list-row-main"
+                    onClick={() => {
+                      const next = recomputeDerivedRounds(item);
+                      setLineup(next);
+                      setActiveStageId(next.stages.at(-1)?.id ?? next.stages[0]?.id ?? '');
+                      setModal(null);
+                    }}
+                  >
+                    <strong>{item.title || '未命名阵容'}</strong>
+                    <small>{item.category} · {item.cloudCompId ? '已发布广场' : '仅本地'}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="d-icon"
+                    title="删除本地记录"
+                    onClick={() => {
+                      deleteSavedWorkshopLineup(item.id);
+                      onSavedLineupsChange(loadSavedWorkshopLineups());
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         </DesktopDialog>
       )}

@@ -28,12 +28,12 @@ function plazaPagesPlugin(): Plugin {
       }
       fs.writeFileSync(
         path.join(outDir, '_headers'),
-        '/*\n  Cache-Control: no-cache\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n',
+        '/index.html\n  Cache-Control: no-store, no-cache, must-revalidate\n/*\n  Cache-Control: no-store, no-cache, must-revalidate\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n',
         'utf8',
       );
 
-      // Strip desktop-only heavy audio/BGM & boss-route assets from public web bundle
-      const allowedPublicDirs = new Set(['avatars', 'strategies', 'battlefields', 'aistudio', 'fonts']);
+      // Strip desktop-only heavy audio/BGM assets from public web bundle (keep bonds & boss-routes)
+      const allowedPublicDirs = new Set(['avatars', 'bonds', 'strategies', 'battlefields', 'boss-routes', 'aistudio', 'fonts']);
       const assetsDir = path.join(outDir, 'assets');
       if (fs.existsSync(assetsDir)) {
         for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {
