@@ -1,7 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Map as MapIcon, Maximize2, Pencil } from 'lucide-react';
-import type { MetaCompGuide } from '../data/strongholdData';
+import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { equipmentNames, isCorrection, mentionedOperators, type GuideOperator } from '../mobile/guideContent';
@@ -22,6 +22,16 @@ function EquipmentText({ text }: { text: string }) {
 }
 
 const guideTabs = ['打法与出装', '阵容评论', '全回合轴'] as const;
+
+function parseHeaderCovenant(raw: string) {
+  const m = /^(\d+)?\s*([^（(]+?)(?:[（(]([^）)]+)[）)])?$/.exec(raw.trim());
+  const count = m?.[1] ?? '';
+  const name = (m?.[2] ?? raw).trim();
+  const qual = (m?.[3] ?? '').trim();
+  const isCore = ALL_CORE_COVENANT_NAMES.some(core => name.includes(core));
+  const isRequired = /刚需|核心|必选/.test(qual);
+  return { count, name, qual, isCore, isRequired };
+}
 
 interface Props {
   comp: MetaCompGuide; evaluations: CompBanEvaluation[]; bans: BanPickState; round: number;
@@ -71,7 +81,16 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
       <button data-testid="back-to-ban-select" className="d-button" onClick={onBack}><ArrowLeft size={15} />返回</button>
       <div className="d-guide-title"><h1 title={comp.title}>{comp.title}</h1></div>
       <select aria-label="快速切换当前跟打阵容" value={comp.id} onChange={e => onSelectComp(e.target.value)}><option value={comp.id}>切换阵容…</option>{evaluations.filter(ev => ev.comp.id !== comp.id).map(ev => <option key={ev.comp.id} value={ev.comp.id}>{ev.comp.title} · {ev.statusLabel}</option>)}</select>
-      <div className="d-tags d-header-covenants">{comp.covenants.map(cov => <span key={cov} className={bans.bannedCovenants.some(name => cov.includes(name)) ? 'is-hit' : ''}>{cov}</span>)}</div>
+      <div className="d-tags d-header-covenants">{comp.covenants.map(cov => {
+        const hit = bans.bannedCovenants.some(name => cov.includes(name));
+        const { count, name, qual, isCore, isRequired } = parseHeaderCovenant(cov);
+        const cls = ['d-hcov-pill', isCore ? 'is-core' : 'is-sub', isRequired ? 'is-required' : 'is-optional', hit ? 'is-hit' : ''].filter(Boolean).join(' ');
+        return <span key={cov} className={cls} title={hit ? `${cov}（本局已禁选）` : cov}>
+          {count && <em className="d-hcov-count">{count}</em>}
+          <strong className="d-hcov-name">{name}</strong>
+          {qual && <small className="d-hcov-qual">{qual}</small>}
+        </span>;
+      })}</div>
       {hasCustomMaps && <button type="button" className="d-button" onClick={() => setDialog('mapPositions')}><MapIcon size={14} />站位预览</button>}
       {onEditWorkshop && <button type="button" className="d-button" onClick={onEditWorkshop}><Pencil size={14} />编辑阵容</button>}
     </header>
