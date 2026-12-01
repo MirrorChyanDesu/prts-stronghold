@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import worker from './src/worker.mjs';
+import { buildAliyunDirectMailRequest } from './src/mailer.mjs';
 
 const origin = 'https://api.arknightsprts.ggff.net';
 const token = 'unit-test-token';
@@ -241,13 +244,452 @@ test('admin KV release asset upload serves private patches without hitting GitHu
   assert.equal(kvStore.size, 0);
 });
 
-test('community comps and subpaths are disabled', async () => {
-  const { send } = fixture();
-  for (const pathname of ['/v1/comps', '/v1/comps/example/report']) {
-    const response = await send(pathname);
-    assert.equal(response.status, 501);
-    assert.deepEqual(await response.json(), {
-      error: 'community_comps_not_enabled', message: '社区阵容库将在后续阶段开放',
-    });
-  }
+function sqlitePlazaFixture(extraEnv = {}) {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec(fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+
+  const DB = {
+    prepare(sql) {
+      const stmt = db.prepare(sql);
+      const makeRunner = (args = []) => {
+        const cleanArgs = args.map(a => (a === undefined ? null : a));
+        return {
+          async first() {
+            const row = stmt.get(...cleanArgs);
+            return row === undefined ? null : { ...row };
+          },
+          async all() {
+            return { results: stmt.all(...cleanArgs).map(r => ({ ...r })), success: true };
+          },
+          async run() {
+            return stmt.run(...cleanArgs);
+          },
+        };
+      };
+      return {
+        ...makeRunner([]),
+        bind: (...args) => makeRunner(args),
+      };
+    },
+  };
+
+  const r2Map = new Map();
+  const MEDIA = {
+    async put(key, bytes, opts) {
+      r2Map.set(key, { body: new Uint8Array(bytes), httpMetadata: opts?.httpMetadata ?? {} });
+    },
+    async get(key) {
+      const hit = r2Map.get(key);
+      if (!hit) return null;
+      return { body: hit.body, httpMetadata: hit.httpMetadata };
+    },
+    async delete(key) {
+      r2Map.delete(key);
+    },
+  };
+
+  const env = {
+    DB,
+    MEDIA,
+    ADMIN_TOKEN: token,
+    GITHUB_REPO: repo,
+    CODE_PEPPER: 'test-pepper',
+    IP_SECRET: 'test-ip-secret',
+    ALIYUN_DM_ACCESS_KEY_ID: 'LTAI_TEST_ID',
+    ALIYUN_DM_ACCESS_KEY_SECRET: 'test_secret_key',
+    ALIYUN_DM_ACCOUNT: 'noreply@arknightsprts.ggff.net',
+    MAX_DAILY_UPLOADS: '10',
+    MAX_DAILY_MEDIA_UPLOADS: '15',
+    MAX_DAILY_EMAILS: '190',
+    WARN_REPORT_THRESHOLD: '3',
+    HIDE_REPORT_THRESHOLD: '10',
+    ...extraEnv,
+  };
+
+  const send = (pathUrl, options = {}) =>
+    worker.fetch(new Request(new URL(pathUrl, origin), options), env, { waitUntil() {} });
+
+  return { db, env, r2Map, send };
+}
+
+function makeValidLineup(overrides = {}) {
+  return {
+    id: 'workshop-test-1',
+    schemaVersion: 1,
+    seasonId: '2026-12-v2',
+    title: '森蚺沙砾测试阵',
+    category: '进阶公式',
+    strategist: '森蚺',
+    strategistNote: '二本找砾',
+    summary: {
+      build: '暴躁铁皮配合砾叠不屈',
+      tempo: '二本循环，稳场后升本',
+      gear: '红色注射器',
+      referenceImageUrl: '',
+    },
+    alliances: [
+      { name: '卡西米尔', count: 3, required: true },
+      { name: '不屈', count: 2, required: false },
+    ],
+    stages: [
+      {
+        id: 'stage-1',
+        name: '1·1-15回合',
+        startRound: 1,
+        endRound: 15,
+        recommendedLevel: 2,
+        stageNote: '稳住发育',
+        gearNote: '红色注射器',
+        units: [
+          { opId: '砾', tier: 2, skill: 1, module: 'none', elite: 1, isCore: true, equips: ['红色注射器'], note: '' },
+        ],
+      },
+    ],
+    prepZone: [],
+    rounds: Array.from({ length: 15 }, (_, i) => ({
+      round: i + 1,
+      level: i === 0 ? 1 : 2,
+      instruction: `R${i + 1} 节奏运营`,
+      isManual: i === 1,
+    })),
+    mapPositions: {
+      'bf-01': [{
+        formationId: 'formation-1',
+        name: '阵型 1',
+        condition: '',
+        placements: [{ opId: '砾', x: 2, y: 1, dir: 'right', order: 1 }],
+      }],
+    },
+    updatedAt: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+test('Aliyun DirectMail RPC builds signed SingleSendMail request', async () => {
+  const req = await buildAliyunDirectMailRequest({
+    accessKeyId: 'testid',
+    accessKeySecret: 'testsecret',
+    accountName: 'noreply@arknightsprts.ggff.net',
+    toAddress: 'doctor@qq.com',
+    subject: '验证码',
+    textBody: '123456',
+    timestamp: '2026-12-01T12:00:00Z',
+    signatureNonce: 'nonce-1',
+  });
+  assert.equal(req.url, 'https://dm.aliyuncs.com/');
+  assert.equal(req.init.method, 'POST');
+  const params = new URLSearchParams(req.init.body);
+  assert.equal(params.get('Action'), 'SingleSendMail');
+  assert.equal(params.get('SignatureMethod'), 'HMAC-SHA1');
+  assert.ok((params.get('Signature') || '').length > 10);
+});
+
+test('Email auth flow: send-code, rate limits, register, login, profile update, reset password', async (t) => {
+  const { send, db } = sqlitePlazaFixture();
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, 'https://dm.aliyuncs.com/');
+    const body = new URLSearchParams(init.body);
+    sentEmails.push({ to: body.get('ToAddress'), text: body.get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  // 1. Send code & extract 6-digit code
+  const sendResp = await send('/v1/auth/email/send-code', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'Doc1@qq.com', purpose: 'register' }),
+  });
+  assert.equal(sendResp.status, 200);
+  const code1 = /\b(\d{6})\b/.exec(sentEmails[0].text)[1];
+
+  // 2. Same email cooldown within 60s
+  const coolResp = await send('/v1/auth/email/send-code', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'doc1@qq.com', purpose: 'register' }),
+  });
+  assert.equal(coolResp.status, 429);
+  assert.equal((await coolResp.json()).error, 'code_cooldown');
+
+  // 3. Reject blocked nickname
+  const badNick = await send('/v1/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'doc1@qq.com', code: code1, password: 'Password123', nickname: '专业代练接单' }),
+  });
+  assert.equal(badNick.status, 400);
+
+  // 4. Register cleanly
+  const regResp = await send('/v1/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'doc1@qq.com', code: code1, password: 'Password123', nickname: 'PRTS博士' }),
+  });
+  assert.equal(regResp.status, 201);
+  const regData = await regResp.json();
+  assert.ok(regData.token.startsWith('prts_s_'));
+  assert.equal(regData.user.nickname, 'PRTS博士');
+
+  // 5. Login with password & update nickname
+  const loginResp = await send('/v1/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'doc1@qq.com', password: 'Password123' }),
+  });
+  assert.equal(loginResp.status, 200);
+  const { token: sessionToken } = await loginResp.json();
+
+  const profResp = await send('/v1/auth/profile', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${sessionToken}` },
+    body: JSON.stringify({ nickname: '博士一号' }),
+  });
+  assert.equal(profResp.status, 200);
+  assert.equal((await profResp.json()).user.nickname, '博士一号');
+
+  // 6. Reset password invalidates old sessions
+  db.prepare('DELETE FROM email_codes').run();
+  const resetCodeResp = await send('/v1/auth/email/send-code', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'doc1@qq.com', purpose: 'reset' }),
+  });
+  assert.equal(resetCodeResp.status, 200);
+  const resetCode = /\b(\d{6})\b/.exec(sentEmails[1].text)[1];
+
+  const resetResp = await send('/v1/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'doc1@qq.com', code: resetCode, password: 'NewPassword456' }),
+  });
+  assert.equal(resetResp.status, 200);
+  assert.equal((await send('/v1/auth/me', { headers: { Authorization: `Bearer ${sessionToken}` } })).status, 401);
+});
+
+async function registerTestUser(send, db, email, nickname, sentEmails) {
+  db.prepare('DELETE FROM email_codes WHERE email = ?').run(email.toLowerCase());
+  await send('/v1/auth/email/send-code', {
+    method: 'POST',
+    body: JSON.stringify({ email, purpose: 'register' }),
+  });
+  const code = /\b(\d{6})\b/.exec(sentEmails.at(-1).text)[1];
+  const resp = await send('/v1/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, password: 'Password123', nickname }),
+  });
+  return resp.json();
+}
+
+test('R2 media upload validates magic bytes, deduplicates by sha256, serves immutable cache & cleans up on delete', async (t) => {
+  const { send, db, r2Map } = sqlitePlazaFixture();
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_u, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+  const u1 = await registerTestUser(send, db, 'media@qq.com', '摄影师', sentEmails);
+
+  // Reject non-image bytes
+  const badMedia = await send('/v1/media', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: new TextEncoder().encode('not-an-image-payload'),
+  });
+  assert.equal(badMedia.status, 400);
+
+  // Upload valid minimal WebP header + bytes
+  const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x20, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]);
+  const up1 = await send('/v1/media', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}`, 'Content-Type': 'image/webp' },
+    body: webpBytes,
+  });
+  assert.equal(up1.status, 201);
+  const up1Json = await up1.json();
+  assert.ok(up1Json.url.startsWith('https://cdn.arknightsprts.ggff.net/media/'));
+  assert.equal(r2Map.size, 1);
+
+  // Deduplicate identical image
+  const up2 = await send('/v1/media', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: webpBytes,
+  });
+  assert.equal(up2.status, 200);
+  assert.equal((await up2.json()).deduplicated, true);
+
+  // Serve media with immutable & nosniff headers
+  const fetched = await send(`/media/${up1Json.key}`);
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.headers.get('X-PRTS-Asset-Origin'), 'r2');
+  assert.equal(fetched.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.deepEqual(new Uint8Array(await fetched.arrayBuffer()), webpBytes);
+
+  // Create comp with uploaded media, then delete comp -> orphan R2 object removed
+  const lineup = makeValidLineup();
+  lineup.summary.referenceImageUrl = up1Json.url;
+  const created = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup }),
+  });
+  assert.equal(created.status, 201);
+  const compId = (await created.json()).item.id;
+
+  const delComp = await send(`/v1/comps/${compId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${u1.token}` },
+  });
+  assert.equal(delComp.status, 200);
+  assert.equal(r2Map.size, 0);
+});
+
+test('Comps plaza enforces shared schema validation, incremental sync, votes/reports, and 30-min comment cooldown + sorting + soft/hard delete', async (t) => {
+  const { send, db } = sqlitePlazaFixture();
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_u, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  const u1 = await registerTestUser(send, db, 'a1@qq.com', '作者A', sentEmails);
+  const u2 = await registerTestUser(send, db, 'b2@qq.com', '评论员B', sentEmails);
+  const u3 = await registerTestUser(send, db, 'c3@qq.com', '路人C', sentEmails);
+
+  // 1. Seed builtin comp (requires ADMIN_TOKEN)
+  const builtin = makeValidLineup({ id: 'ursus-gravel-machine', title: '森蚺沙砾机 · 内置' });
+  const seedResp = await send('/v1/admin/comps/seed', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ items: [builtin] }),
+  });
+  assert.equal(seedResp.status, 200);
+  assert.equal((await seedResp.json()).count, 1);
+
+  // 2. Reject invalid lineup schema & third-party image URL & blocked word
+  const badSchema = makeValidLineup({ rounds: [] });
+  assert.equal((await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: badSchema }),
+  })).status, 400);
+
+  const badImg = makeValidLineup();
+  badImg.summary.referenceImageUrl = 'https://evil.example.com/x.png';
+  assert.equal((await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: badImg }),
+  })).status, 400);
+
+  // 3. Author publishes plaza comp, u2 votes upvote+favorite, author edits in-place keeping counts
+  const createResp = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '作者首发阵容' }) }),
+  });
+  assert.equal(createResp.status, 201);
+  const plazaCompId = (await createResp.json()).item.id;
+
+  const upVoteResp = await send(`/v1/comps/${plazaCompId}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ kind: 'upvote' }),
+  });
+  assert.equal((await upVoteResp.json()).likeCount, 1);
+
+  const favVoteResp = await send(`/v1/comps/${plazaCompId}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ kind: 'favorite' }),
+  });
+  assert.equal((await favVoteResp.json()).favoriteCount, 1);
+
+  // u2 cannot edit u1's comp
+  assert.equal((await send(`/v1/comps/${plazaCompId}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '冒充修改' }) }),
+  })).status, 403);
+
+  // u1 edits in-place preserving likes & favorites
+  const beforeUpdate = new Date(Date.now() - 5000).toISOString();
+  const editResp = await send(`/v1/comps/${plazaCompId}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '作者修订v2' }) }),
+  });
+  assert.equal(editResp.status, 200);
+  const editJson = await editResp.json();
+  assert.equal(editJson.item.title, '作者修订v2');
+  assert.equal(editJson.item.likeCount, 1);
+  assert.equal(editJson.item.favoriteCount, 1);
+
+  // Incremental sync returns viewerVotes accurately
+  const syncResp = await send(`/v1/comps/sync?since=${encodeURIComponent(beforeUpdate)}`, {
+    headers: { Authorization: `Bearer ${u2.token}` },
+  });
+  const syncData = await syncResp.json();
+  assert.ok(syncData.items.some(it => it.id === plazaCompId && it.title === '作者修订v2'));
+  assert.deepEqual(syncData.viewerVotes.likedIds, [plazaCompId]);
+  assert.deepEqual(syncData.viewerVotes.favoritedIds, [plazaCompId]);
+
+  // 4. Comments: u1 & u2 comment -> sorted by likeCount DESC; 30-min cooldown blocks second immediate comment/reply
+  const c1Resp = await send(`/v1/comps/${plazaCompId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ content: '这是作者一楼说明' }),
+  });
+  assert.equal(c1Resp.status, 201);
+  const c1Id = (await c1Resp.json()).item.id;
+
+  // u1 immediate second comment blocked by 30-min cooldown (429)
+  const cooldownResp = await send(`/v1/comps/${plazaCompId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ content: '连发一条试试' }),
+  });
+  assert.equal(cooldownResp.status, 429);
+  const cooldownBody = await cooldownResp.json();
+  assert.equal(cooldownBody.error, 'comment_cooldown');
+  assert.ok(cooldownBody.retryAfterSeconds > 1700);
+
+  // u2 replies to c1, and u1 upvotes u2's reply -> u2's comment ranks first when sorted by like_count DESC!
+  const c2Resp = await send(`/v1/comps/${plazaCompId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ content: '亲测好用，二楼赞一个', parentId: c1Id }),
+  });
+  assert.equal(c2Resp.status, 201);
+  const c2Id = (await c2Resp.json()).item.id;
+
+  await send(`/v1/comments/${c2Id}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ kind: 'upvote' }),
+  });
+
+  const listComments = await (await send(`/v1/comps/${plazaCompId}/comments`)).json();
+  assert.deepEqual(listComments.items.map(c => c.id), [c2Id, c1Id]);
+
+  // 5. Soft delete c1 (has reply c2) -> keeps placeholder '该评论已由作者删除'; hard delete c2 (no replies)
+  const softDel = await send(`/v1/comments/${c1Id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${u1.token}` },
+  });
+  assert.equal((await softDel.json()).softDeleted, true);
+  const afterSoft = await (await send(`/v1/comps/${plazaCompId}/comments`)).json();
+  const placeholder = afterSoft.items.find(c => c.id === c1Id);
+  assert.equal(placeholder.isDeleted, true);
+  assert.equal(placeholder.content, '该评论已由作者删除');
+  assert.equal(placeholder.authorNickname, '');
+
+  const hardDel = await send(`/v1/comments/${c2Id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${u2.token}` },
+  });
+  assert.equal((await hardDel.json()).softDeleted, false);
+
+  // 6. Test u3 comments on builtin comp cleanly
+  const builtinComment = await send('/v1/comps/ursus-gravel-machine/comments', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u3.token}` },
+    body: JSON.stringify({ content: '内置公式也很稳' }),
+  });
+  assert.equal(builtinComment.status, 201);
 });

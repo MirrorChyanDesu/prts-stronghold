@@ -7,34 +7,118 @@ CREATE TABLE IF NOT EXISTS releases (
   PRIMARY KEY (product, platform, channel)
 );
 
-CREATE TABLE IF NOT EXISTS comps (
+CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY NOT NULL,
-  uploader_id TEXT NOT NULL,
-  comp_json TEXT NOT NULL CHECK (json_valid(comp_json)),
-  warning_flag INTEGER NOT NULL DEFAULT 0 CHECK (warning_flag IN (0, 1)),
-  report_count INTEGER NOT NULL DEFAULT 0 CHECK (report_count >= 0),
-  status TEXT NOT NULL DEFAULT 'visible' CHECK (status IN ('visible', 'hidden')),
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  email TEXT NOT NULL UNIQUE,
+  nickname TEXT NOT NULL,
+  nickname_key TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'banned')),
+  last_comment_at TEXT,
+  created_at TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS comps_status_created ON comps (status, created_at DESC);
-CREATE INDEX IF NOT EXISTS comps_uploader_created ON comps (uploader_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS email_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK (purpose IN ('register', 'reset')),
+  code_hash TEXT NOT NULL,
+  ip_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  used INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1)),
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS email_codes_email_time ON email_codes (email, created_at DESC);
+CREATE INDEX IF NOT EXISTS email_codes_ip_time ON email_codes (ip_hash, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  renewed_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS comps (
+  id TEXT PRIMARY KEY NOT NULL,
+  author_id TEXT REFERENCES users (id) ON DELETE SET NULL,
+  author_nickname TEXT NOT NULL DEFAULT 'PRTS 官方预设',
+  source_kind TEXT NOT NULL DEFAULT 'plaza' CHECK (source_kind IN ('builtin', 'plaza')),
+  season_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  difficulty TEXT NOT NULL CHECK (difficulty IN ('新手轮椅', '进阶公式', '高难上限')),
+  strategist TEXT NOT NULL DEFAULT '',
+  comp_json TEXT NOT NULL CHECK (json_valid(comp_json)),
+  custom_image_key TEXT,
+  like_count INTEGER NOT NULL DEFAULT 0 CHECK (like_count >= 0),
+  comment_count INTEGER NOT NULL DEFAULT 0 CHECK (comment_count >= 0),
+  favorite_count INTEGER NOT NULL DEFAULT 0 CHECK (favorite_count >= 0),
+  warning_flag INTEGER NOT NULL DEFAULT 0 CHECK (warning_flag IN (0, 1)),
+  report_count INTEGER NOT NULL DEFAULT 0 CHECK (report_count >= 0),
+  status TEXT NOT NULL DEFAULT 'visible' CHECK (status IN ('visible', 'hidden', 'deleted')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS comps_status_updated ON comps (status, updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS comps_status_likes ON comps (status, like_count DESC, updated_at DESC);
+CREATE INDEX IF NOT EXISTS comps_status_comments ON comps (status, comment_count DESC, updated_at DESC);
+CREATE INDEX IF NOT EXISTS comps_author_updated ON comps (author_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS comps_image_key ON comps (custom_image_key);
 
 CREATE TABLE IF NOT EXISTS comp_votes (
   comp_id TEXT NOT NULL REFERENCES comps (id) ON DELETE CASCADE,
-  voter_id TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('upvote', 'report')),
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  voter_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('upvote', 'favorite', 'report')),
+  created_at TEXT NOT NULL,
   PRIMARY KEY (comp_id, voter_id, kind)
 );
 
 CREATE INDEX IF NOT EXISTS comp_votes_comp_kind ON comp_votes (comp_id, kind);
+CREATE INDEX IF NOT EXISTS comp_votes_voter ON comp_votes (voter_id, kind);
 
-CREATE TABLE IF NOT EXISTS rate_limits (
-  uploader_id TEXT NOT NULL,
-  day TEXT NOT NULL,
-  upload_count INTEGER NOT NULL DEFAULT 0 CHECK (upload_count >= 0),
-  PRIMARY KEY (uploader_id, day)
+CREATE TABLE IF NOT EXISTS comp_comments (
+  id TEXT PRIMARY KEY NOT NULL,
+  comp_id TEXT NOT NULL REFERENCES comps (id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  author_nickname TEXT NOT NULL,
+  parent_id TEXT REFERENCES comp_comments (id) ON DELETE CASCADE,
+  reply_to_nickname TEXT,
+  content TEXT NOT NULL,
+  like_count INTEGER NOT NULL DEFAULT 0 CHECK (like_count >= 0),
+  report_count INTEGER NOT NULL DEFAULT 0 CHECK (report_count >= 0),
+  status TEXT NOT NULL DEFAULT 'visible' CHECK (status IN ('visible', 'hidden', 'deleted')),
+  created_at TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS rate_limits_day ON rate_limits (day);
+CREATE INDEX IF NOT EXISTS comp_comments_sort ON comp_comments (comp_id, like_count DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS comp_comments_parent ON comp_comments (parent_id);
+
+CREATE TABLE IF NOT EXISTS comment_votes (
+  comment_id TEXT NOT NULL REFERENCES comp_comments (id) ON DELETE CASCADE,
+  voter_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('upvote', 'report')),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (comment_id, voter_id, kind)
+);
+
+CREATE INDEX IF NOT EXISTS comment_votes_voter ON comment_votes (voter_id, kind);
+
+CREATE TABLE IF NOT EXISTS media_objects (
+  key TEXT PRIMARY KEY NOT NULL,
+  uploader_id TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+  content_type TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  actor_id TEXT NOT NULL,
+  bucket TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0),
+  PRIMARY KEY (actor_id, bucket)
+);

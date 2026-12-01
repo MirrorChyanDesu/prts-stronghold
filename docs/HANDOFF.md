@@ -101,14 +101,17 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-12-01 23:00（完成社区化 Step 1：IndexedDB 图库扩容防止 `localStorage` 写爆、彻底清退 87 张旧参考原图与全端残留入口并接入标准一图流按需兜底、工坊新增干员「模组/升阶」防翻车标记、实装 `PRTS1-` 压缩分享码、以及 `01 战术跟打` 来源单多选 `全部 / 本地 / 线上 / ☆ 收藏` 与 4 维排行检索；线上热更新仍停留在 `2.4.0-p20`，待后续指令再统一下发）
-- **同步基线提交**：`315de23` + 本次 Step 1 提交（见 `git log -n 10 --oneline`）
+- **最后更新**：2026-12-01 23:06（完成社区化 Step 1（`6dd33f6`）+ Step 2 云端后端（本次提交）：抽离纯 ESM 同源校验与违禁词库、新增 Cloudflare D1 迁移 `0002_plaza_auth_comments.sql` 与 R2 图床绑定、实装统一邮箱+密码登录与阿里云 DirectMail/Resend 双发信、阵容增量同步、点赞收藏举报与严格 30 分钟冷却评论区后端；线上 Worker 尚未 deploy、热更新仍停留在 `2.4.0-p20`）
+- **同步基线提交**：`6dd33f6` + 本次 Step 2 提交（见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **342/342 全绿**（`tsc --noEmit` 通过 + TS `183/183` + Node/Cloudflare Worker `87/87` + Python `72/72`）
+  - 全栈测试 **345/345 全绿**（`tsc --noEmit` 通过 + TS `183/183` + Node/Cloudflare Worker `90/90`，其中 `worker.test.mjs` 使用 `node:sqlite` 真实执行 `schema.sql` 覆盖全部 13 项测试 + Python `72/72`）
   - 双产品生产构建 `npm run build:telemetry` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，`dist/assets/` 已无 `community` / `aegir-guide`，完整保留 20 张官方战场 WebP）
-  - Electron `offscreen` 真实窗口在 **`1440×900`** 与 **`1024×700`** 双视口烟测全通过：验证顶栏无 `原图库`、来源单/多选切换与收藏星标、内置阵容按需直出一图流与纯净看图器、工坊「卸模组/卡普通」自动写入防翻车条、图片存入 `idb://lineup-img/`、`PRTS1-` 分享码导出再导入闭环，零控制台报错与零横向溢出
-  - 前置 `eb70cb8` 高频压测验证：80 次跨页域往返切换（`avg=33.59ms`、`p95=47.20ms`、DOM `9923->9923`、零溢出、零报错）
+  - Electron `offscreen` 真实窗口在 **`1440×900`** 与 **`1024×700`** 双视口烟测全通过（`6dd33f6`）：验证顶栏无 `原图库`、来源单/多选切换与收藏星标、内置阵容按需直出一图流与纯净看图器、工坊「卸模组/卡普通」自动写入防翻车条、图片存入 `idb://lineup-img/`、`PRTS1-` 分享码导出再导入闭环，零控制台报错与零横向溢出
 - **本轮新增里程碑（已全部合入 `origin/main`）**：
+  -2. **Cloudflare 社区广场、统一邮箱密码账号、R2 图床与 30 分钟冷却评论后端（Step 2）**：
+     - [lineupValidator.mjs](../src/shared/lineupValidator.mjs) & [blockedWords.mjs](../src/shared/blockedWords.mjs)：抽离前后端同源纯 ESM `validLineup` 校验器与敏感违禁词过滤。
+     - [schema.sql](../cloudflare/schema.sql)、[0002_plaza_auth_comments.sql](../cloudflare/migrations/0002_plaza_auth_comments.sql) & [wrangler.toml](../cloudflare/wrangler.toml)：在保留 `releases` 表不变前提下新增 `users` / `email_codes` / `sessions` / `comps` / `comp_votes` / `comp_comments` / `comment_votes` / `media_objects` / `rate_limits` 表与 `MEDIA` R2 桶绑定。
+     - [mailer.mjs](../cloudflare/src/mailer.mjs)、[cryptoAuth.mjs](../cloudflare/src/cryptoAuth.mjs)、[plazaRoutes.mjs](../cloudflare/src/plazaRoutes.mjs) & [worker.mjs](../cloudflare/src/worker.mjs)：实装阿里云 DirectMail RPC 1.0 HMAC-SHA1 / Resend 双发信、Turnstile 校验、PBKDF2 密码哈希与 90 天滑动续期 Session、R2 300KB/sha256 去重与 8.5GB 容量熔断图床、`/v1/comps/sync` 增量同步、点赞/收藏/举报自动折叠、官方 40 套初始化接口、以及按赞排序/30 分钟发言回复统一冷却/有回复软删无回复硬删的评论区 API，并在 [worker.test.mjs](../cloudflare/worker.test.mjs) 通过真实 SQLite 测试。
   -1. **IndexedDB 图库扩容、清退 87 张旧参考原图、干员模组/升阶标记与 `PRTS1-` 分享码 + 来源多选排行（Step 1）**：
      - [lineupSchema.ts](../src/shared/lineupSchema.ts) & [lineupImageStore.ts](../src/desktop/lineupImageStore.ts)：抽离前后端同源 `validLineup` 并扩展 `module`（卸模组/X/Y/Δ）、`elite`（卡普通/需精锐）与云端元字段；新增 IndexedDB 图库 `prts-stronghold-media-v1` + 启动自动迁移 `migrateInlineLineupImages` 与旧静态路径清洗。
      - 全量清理 `public/assets/community/`、`public/assets/aegir-guide/` 及非地图用 `aistudio` 旧图，移除顶栏 `原图库 (87)`、`AegirReferenceGallery`、`CovenantEncyclopediaView` 与安卓端旧图入口，内置阵容与纯净 [ImageLightboxModal.tsx](../src/components/ImageLightboxModal.tsx) 接入按需生成标准一图流与全屏缩放/下载。

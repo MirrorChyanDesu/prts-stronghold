@@ -1,3 +1,29 @@
+import {
+  handleAdminBanUser,
+  handleAdminDeleteComment,
+  handleAdminDeleteComp,
+  handleAdminSeedComps,
+  handleCreateComment,
+  handleCreateComp,
+  handleDeleteComment,
+  handleDeleteComp,
+  handleGetCompDetail,
+  handleGetMe,
+  handleGetMedia,
+  handleListComments,
+  handleLogin,
+  handleLogout,
+  handleRegister,
+  handleResetPassword,
+  handleSendEmailCode,
+  handleSyncComps,
+  handleUpdateComp,
+  handleUpdateProfile,
+  handleUploadMedia,
+  handleVoteComment,
+  handleVoteComp,
+} from './plazaRoutes.mjs';
+
 const PRODUCTS = new Set(['stronghold', 'telemetry']);
 const PLATFORMS = new Set(['win', 'android']);
 const CHANNELS = new Set(['stable', 'beta']);
@@ -221,15 +247,75 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
     const { method } = request;
+    if (method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...CORS,
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          'Access-Control-Max-Age': '86400',
+        },
+      });
+    }
     if (method === 'GET' && pathname === '/health') return json({ ok: true, service: 'prts-stronghold-api', version: '1.1.0' });
     if (method === 'GET' && pathname === '/v1/manifest.json') return getManifest(url, env);
     if (method === 'PUT' && pathname === '/v1/admin/manifest') return putManifest(request, env);
     if (method === 'PUT' && pathname.startsWith('/v1/admin/releases/')) return putReleaseAsset(request, url, env);
     if (method === 'DELETE' && pathname.startsWith('/v1/admin/releases/')) return deleteReleaseAsset(request, url, env);
     if (method === 'GET' && pathname.startsWith('/releases/')) return getRelease(url, env, ctx);
-    if (pathname === '/v1/comps' || pathname.startsWith('/v1/comps/')) {
-      return json({ error: 'community_comps_not_enabled', message: '社区阵容库将在后续阶段开放' }, 501);
+
+    // Media (R2)
+    if (method === 'POST' && pathname === '/v1/media') return handleUploadMedia(request, env);
+    if (method === 'GET' && pathname.startsWith('/media/')) return handleGetMedia(url, env, ctx);
+
+    // Unified Email + Password Auth
+    if (method === 'POST' && pathname === '/v1/auth/email/send-code') return handleSendEmailCode(request, env);
+    if (method === 'POST' && pathname === '/v1/auth/register') return handleRegister(request, env);
+    if (method === 'POST' && pathname === '/v1/auth/login') return handleLogin(request, env);
+    if (method === 'POST' && pathname === '/v1/auth/reset-password') return handleResetPassword(request, env);
+    if (method === 'GET' && pathname === '/v1/auth/me') return handleGetMe(request, env);
+    if (method === 'PUT' && pathname === '/v1/auth/profile') return handleUpdateProfile(request, env);
+    if (method === 'POST' && pathname === '/v1/auth/logout') return handleLogout(request, env);
+
+    // Community Comps Plaza
+    if (method === 'GET' && pathname === '/v1/comps/sync') return handleSyncComps(request, url, env);
+    if (method === 'POST' && pathname === '/v1/comps') return handleCreateComp(request, env);
+    const compVoteMatch = /^\/v1\/comps\/([A-Za-z0-9._-]{1,80})\/vote$/.exec(pathname);
+    if (method === 'POST' && compVoteMatch) return handleVoteComp(request, env, decodeURIComponent(compVoteMatch[1]));
+    const compCommentsMatch = /^\/v1\/comps\/([A-Za-z0-9._-]{1,80})\/comments$/.exec(pathname);
+    if (compCommentsMatch) {
+      const compId = decodeURIComponent(compCommentsMatch[1]);
+      if (method === 'GET') return handleListComments(request, env, compId);
+      if (method === 'POST') return handleCreateComment(request, env, compId);
     }
+    const compDetailMatch = /^\/v1\/comps\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
+    if (compDetailMatch) {
+      const compId = decodeURIComponent(compDetailMatch[1]);
+      if (method === 'GET') return handleGetCompDetail(request, env, compId);
+      if (method === 'PUT') return handleUpdateComp(request, env, compId);
+      if (method === 'DELETE') return handleDeleteComp(request, env, compId);
+    }
+
+    // Comments
+    const commentVoteMatch = /^\/v1\/comments\/([A-Za-z0-9._-]{1,80})\/vote$/.exec(pathname);
+    if (method === 'POST' && commentVoteMatch) return handleVoteComment(request, env, decodeURIComponent(commentVoteMatch[1]));
+    const commentDeleteMatch = /^\/v1\/comments\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
+    if (method === 'DELETE' && commentDeleteMatch) return handleDeleteComment(request, env, decodeURIComponent(commentDeleteMatch[1]));
+
+    // Admin Plaza Management
+    if (pathname.startsWith('/v1/admin/')) {
+      if (!env.ADMIN_TOKEN) return json({ error: 'admin_unavailable' }, 503);
+      if (!await authorized(request.headers.get('Authorization'), env.ADMIN_TOKEN)) return json({ error: 'unauthorized' }, 401);
+      if (method === 'POST' && pathname === '/v1/admin/comps/seed') return handleAdminSeedComps(request, env);
+      const adminCompMatch = /^\/v1\/admin\/comps\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
+      if (method === 'DELETE' && adminCompMatch) return handleAdminDeleteComp(env, decodeURIComponent(adminCompMatch[1]));
+      const adminCommentMatch = /^\/v1\/admin\/comments\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
+      if (method === 'DELETE' && adminCommentMatch) return handleAdminDeleteComment(env, decodeURIComponent(adminCommentMatch[1]));
+      const adminBanMatch = /^\/v1\/admin\/users\/([A-Za-z0-9._-]{1,80})\/ban$/.exec(pathname);
+      if (method === 'POST' && adminBanMatch) return handleAdminBanUser(env, decodeURIComponent(adminBanMatch[1]));
+    }
+
     return json({ error: 'not_found' }, 404);
   },
 };
