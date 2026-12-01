@@ -153,9 +153,9 @@ npm run build
     - **配套工具**：`PRTS-C-Drive-Cleanup.bat`（标签 `PRTS-C盘残留与卸载清理.bat`，11,409 B）
   - **本机密钥状态**：家里机与公司机均已配齐仓外密钥 `work/secrets/hot-update-ed25519.pem`（匹配 `prts-hot-2026-v2`）与 `work/secrets/cloudflare-admin-token.txt`（家里机亦含 `cloudflare-api-token.txt`）。
 - **下次接续第一步**：
-  1. 执行 `git pull --ff-only origin main` 同步主线，实测验证 `v2.4.0` 底壳拉取 **`2.4.0-p13`** 后「01 战术跟打」站位预览弹窗/评论预留入口与「02 阵容工坊」2.5D 立体站位棋盘拖小人定朝向体验；
-  2. 待 12 月 2 日中午卫戍协议赛季平衡更新落地后，采集官方新赛季变更数据，通过 `seasonCatalog` / L2 热更（`--include-assets`）快速下发新赛季配置；
-  3. 后续视用户实测决定何时将 `2.4.0-p12` 放量至内测 `2.2.3` / 公开 `2.2.0` 或推进社区云端阵容库 Phase 2。
+  1. 执行 `git pull --ff-only origin main` 同步主线，实测验证 `v2.4.0` 客户端拉取 **`2.4.0-p16`** 后的全 10 张官方战场（`#01–#06、#09–#12` × 领袖/常规双场地）透视网格贴合、纯头像六阶边框色棋子、特殊地块高亮与 `01 战术跟打`「站位预览」弹窗；
+  2. 待 12 月 2 日中午《卫戍协议》赛季平衡更新落地后，采集官方新赛季干员/装备/策略/战场变更数据，通过 `seasonCatalog` / `sync-assist-abilities.mjs` / `sync-official-battlefields.mjs` + KV `--include-assets` 快速下发更新；
+  3. 推进 Phase 2（机器码账号体系 + 云端社区阵容库 +「阵容评论」实装：按点赞数由高到低排序、不设徽章与作者补充块、发言与回复统一 30 分钟一次且均支持自行删除）；待用户实测满意并明确指令后，再决定何时将 `2.4.0-p16+` 放量至内测 `2.2.3` / 公开 `2.2.0`。
 - **已发布最新正式版本（`v2.1.0` · Latest，2026-11-27 15:01 同步刷新 PC 双包至 GitHub Release）**：
   - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.1.0`（PC 双包已基于 `ea4439a` 替换更新）
   - **PC 完整版**：`PRTS-Stronghold-Full-2.1.0-Win64.exe`（229.48 MiB / 240,628,926 字节，SHA-256: `ab7286d246cc52e865edcefcfb7bf9d13714bd15fec4fdc9cdfe56934cc2f73d`）
