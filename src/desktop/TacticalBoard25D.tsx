@@ -199,6 +199,7 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
   );
 
   const [arenaView, setArenaView] = useState<'boss' | 'mid'>('boss');
+  const [hoveredCoord, setHoveredCoord] = useState<string | null>(null);
   const [swipePreview, setSwipePreview] = useState<{ opId: string; dir: WorkshopDirection } | null>(null);
   const swipeSessionRef = useRef<{
     opId: string;
@@ -212,7 +213,12 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
 
   useEffect(() => {
     setArenaView('boss');
+    setHoveredCoord(null);
   }, [map.id]);
+
+  useEffect(() => {
+    setHoveredCoord(null);
+  }, [arenaView]);
 
   useEffect(() => {
     setSwipePreview(null);
@@ -595,30 +601,49 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
             viewBox={`0 0 ${imageWidth} ${imageHeight}`}
             preserveAspectRatio="none"
           >
-            {cells.map(({ x, y, tileKind, polyPoints, ctx }) => {
+            {cells.map(({ x, y, tileKind, polyPoints, cx, cy, ctx }) => {
+              const coordKey = `${x},${y}`;
+              const isPointerHovered = interactive && !draggingOpId && hoveredCoord === coordKey;
               const polyClasses = [
                 'w-realmap-poly',
                 getPolyKindClass(tileKind, ctx.feature),
                 ctx.isDanger ? 'is-danger' : '',
                 interactive && ctx.canDeploy && selectedOpId ? 'is-ready' : '',
+                isPointerHovered && ctx.canDeploy ? 'is-hover' : '',
                 ctx.placement ? 'is-occupied' : '',
                 ctx.isAiming ? 'is-aiming' : '',
                 ctx.isDragValidTarget ? 'is-drop-target-valid' : '',
                 ctx.isDragInvalidTarget ? 'is-drop-target-invalid' : '',
               ].filter(Boolean).join(' ');
 
+              const showEmptyDeployMark =
+                interactive &&
+                !compact &&
+                ctx.canDeploy &&
+                !ctx.placement &&
+                tileKind !== 'special' &&
+                ctx.feature?.kind !== 'platform';
+
               return (
-                <polygon
-                  key={`poly-${x}-${y}`}
-                  points={polyPoints}
-                  className={polyClasses}
-                  data-tile-x={x}
-                  data-tile-y={y}
-                  data-tile-kind={tileKind}
-                  data-feature-kind={ctx.feature?.kind}
-                >
-                  <title>{ctx.titleText}</title>
-                </polygon>
+                <React.Fragment key={`poly-${x}-${y}`}>
+                  <polygon
+                    points={polyPoints}
+                    className={polyClasses}
+                    data-tile-x={x}
+                    data-tile-y={y}
+                    data-tile-kind={tileKind}
+                    data-feature-kind={ctx.feature?.kind}
+                  >
+                    <title>{ctx.titleText}</title>
+                  </polygon>
+                  {showEmptyDeployMark && (
+                    <path
+                      className={`w-realmap-deploy-mark${selectedOpId || draggingOpId ? ' is-ready' : ''}${isPointerHovered || ctx.isDragValidTarget ? ' is-hover' : ''}`}
+                      d={`M${(cx - 4.2).toFixed(1)},${cy.toFixed(1)}H${(cx + 4.2).toFixed(1)}M${cx.toFixed(1)},${(cy - 4.2).toFixed(1)}V${(cy + 4.2).toFixed(1)}`}
+                      aria-hidden="true"
+                    />
+                  )}
+                </React.Fragment>
               );
             })}
 
@@ -677,6 +702,8 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
                     width: `${(cellW / imageWidth) * 100}%`,
                     height: `${(cellH / imageHeight) * 100}%`,
                   }}
+                  onMouseEnter={interactive ? () => setHoveredCoord(`${x},${y}`) : undefined}
+                  onMouseLeave={interactive ? () => setHoveredCoord(prev => (prev === `${x},${y}` ? null : prev)) : undefined}
                   onClick={interactive ? () => onTileClick?.(x, y, tileKind, ctx.placement) : undefined}
                   onKeyDown={interactive ? e => {
                     if ((e.key === 'Enter' || e.key === ' ') && (ctx.canDeploy || ctx.placement)) {
@@ -790,7 +817,9 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
                     data-danger-zone={ctx.isDanger ? 'true' : undefined}
                     data-aiming-tile={ctx.isAiming ? 'true' : undefined}
                     className={ctx.tileClasses}
-                    onClick={interactive ? () => onTileClick?.(x, y, tileKind, ctx.placement) : undefined}
+                    onMouseEnter={interactive ? () => setHoveredCoord(`${x},${y}`) : undefined}
+                  onMouseLeave={interactive ? () => setHoveredCoord(prev => (prev === `${x},${y}` ? null : prev)) : undefined}
+                  onClick={interactive ? () => onTileClick?.(x, y, tileKind, ctx.placement) : undefined}
                     onKeyDown={interactive ? e => {
                       if ((e.key === 'Enter' || e.key === ' ') && (ctx.canDeploy || ctx.placement)) {
                         e.preventDefault();
