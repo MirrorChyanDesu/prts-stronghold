@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { applyRuntimeSeasonPatch, buildSeasonCatalog, connectSeasonCatalog, getActiveSeasonCatalog, subscribeSeasonCatalog } from '../data/seasonCatalog';
+import { META_COMPS, TACTICAL_MAPS, type TileKind } from '../data/strongholdData';
+import { computeSeatCovenants, covenantThreshold, mapBondIdToCovenant } from './covenantBonds';
+import { evaluateCompUnderBans, getRecommendedPaceForRound } from '../utils/tacticalLogic';
+import * as w from './lineupWorkshopModel';
+import * as storage from './lineupWorkshopStorage';
+import { LineupWorkshopView } from './LineupWorkshopView';
+import { WorkshopMapPreview } from './WorkshopMapPreview';
+
+const catalog = buildSeasonCatalog();
+function contiguous(l: w.WorkshopLineup) {
+  const range = l.stages.flatMap(s => {
+    assert.ok(s.endRound >= s.startRound);
+    return Array.from({length: s.endRound - s.startRound + 1}, (_,i) => s.startRound + i);
+  });
+  const all = Array.from({length: 15}, (_,i) => i + 1);
+  assert.deepEqual(range, all);
+  assert.deepEqual(l.rounds.map(r => r.round), all);
+}
+test('official catalog and Chinese, alias, full pinyin and combined search', () => {
+  assert.deepEqual([catalog.operators.length,catalog.equips.length,catalog.strategists.length,catalog.maps.length], [143,70,61,8]);
+  assert.equal(catalog.operatorByName.size,143);
+  for (const m of catalog.maps) {
+    const boss = TACTICAL_MAPS.find(map => map.id === m.id)!.bossStage;
+    assert.equal(m.isBossArena, !!boss.bossDangerZone);
+    assert.deepEqual(m.tiles, boss.tiles);
+    assert.ok(m.tiles.length === 6 && m.tiles.every(row => row.length === 10));
+  }
+  assert.ok(catalog.equips.find(e => e.name === '维式重锤')?.recipeText?.includes('维多利亚'));
+  assert.ok(catalog.strategists.every(s => !!s.image && Array.isArray(s.relateBonds)));
+  for (const [q,op] of [['zy','折桠'],['zheya','折桠'],['lgs','逻各斯'],['LOGOS','逻各斯'],['sr','森蚺'],['ml','砾'],['li','砾'],
+    ['奶羊','纯烬艾雅法拉'],['塞爹','塞雷娅'],['42','史尔特尔'],['叔叔','玛恩纳'],['罗比','罗比菈塔'],['小羊','艾雅法拉'],['银灰','凛御银灰']]) {
+    assert.ok(w.filterCatalogOperators(catalog,{query:q}).some(o => o.name === op),q);
+  }
+  const zy = {query:'zy',tier:1,coreCovenant:'乌萨斯',subCovenant:'不屈'};
+  assert.deepEqual(w.filterCatalogOperators(catalog,zy).map(o => o.name), ['折桠']);
+  assert.equal(w.filterCatalogOperators(catalog,{...zy,tier:6}).length,0);
+  const future = buildSeasonCatalog({operators:{维什戴尔:{},赤刃明霄陈:{},假日威龙陈:{},缄默德克萨斯:{},焰影苇草:{}}});
+  for (const [query,name] of [['ew','维什戴尔'],['火陈','赤刃明霄陈'],['水陈','假日威龙陈'],['异德','缄默德克萨斯'],['苇草','焰影苇草']]) {
+    assert.ok(w.filterCatalogOperators(future,{query}).some(op => op.name === name));
+  }
+  assert.deepEqual(catalog.operatorByName.get('折桠')?.skillNames,['绝境抵抗','生存决心']);
+  assert.equal(catalog.operatorByName.get('温蒂')?.elevation,'both');
+});
+
+test('L1 overlay, retirement, defensive copies, reset and static-first telemetry fallback', t => {
+  t.after(() => applyRuntimeSeasonPatch(null));
+  const patch = {seasonId:'s2',seasonLabel:'第二季',operators:{新人:{charId:'op-new',covenants:['新约'],tier:5},折桠:{tier:2}},
+    retiredOperators:['砾'], bondIdToCovenant:{fresh:'新约',yanShip:'其他'},charIdToOperator:{alternate:'新人'},
+    covenantThresholds:{新约:4,炎:7}, equips:[{...catalog.equips[0],price:77}], strategists:[{...catalog.strategists[0],effect:'新版'}]};
+  let calls = 0;
+  const off = subscribeSeasonCatalog(() => calls++);
+  t.after(off);
+  const c = applyRuntimeSeasonPatch({seasonPatch:patch});
+  assert.equal(getActiveSeasonCatalog(),c);
+  assert.equal(c.seasonId,'s2');
+  assert.equal(c.seasonLabel,'第二季');
+  assert.equal(c.equips.length,70);
+  assert.equal(c.equips[0].price,77);
+  assert.equal(c.strategists[0].effect,'新版');
+  assert.equal(c.operatorByName.get('折桠')?.tierRoman,'II');
+  assert.equal(catalog.operatorByName.get('折桠')?.tier,1);
+  assert.ok(!w.filterCatalogOperators(c,{}).some(o => o.name === '砾'));
+  assert.ok(c.operatorByName.get('砾')?.retired);
+  patch.operators.新人.covenants.push('不共享');
+  assert.deepEqual(c.operatorByName.get('新人')?.covenants,['新约']);
+  assert.equal(mapBondIdToCovenant('fresh'),'新约');
+  assert.equal(mapBondIdToCovenant('新约'),'新约');
+  assert.equal(mapBondIdToCovenant('yanShip'),'炎');
+  assert.equal(covenantThreshold('炎'),3);
+  assert.equal(covenantThreshold('新约'),4);
+  const seat = {seat:1,round:1,shopLevel:1,skillId:'',strategist:'',pieceCount:1,deployedCount:1,bench:[],equips:[],shopGoods:[],squad:[],
+    deployed:[{instId:1,chessId:'',charId:'alternate',name:'',tier:1,isGolden:false}]};
+  assert.deepEqual(computeSeatCovenants(seat).map(b => [b.name,b.threshold]),[['新约',4]]);
+  assert.equal(applyRuntimeSeasonPatch({seasonPatch:{operators:{broken:{covenants:42}}}}),c);
+  off();
+  applyRuntimeSeasonPatch(null);
+  assert.equal(calls,1);
+  assert.equal(mapBondIdToCovenant('fresh'),'');
+  assert.equal(getActiveSeasonCatalog().operators.length,143);
+});
+test('an older startup snapshot cannot undo a newer live season notification', async t => {
+  t.after(() => applyRuntimeSeasonPatch(null));
+  type Snapshot = {activeData: Record<string, unknown>};
+  let emit!: (snapshot: Snapshot) => void;
+  let ready!: (snapshot: Snapshot) => void;
+  let calls = 0;
+  const off = subscribeSeasonCatalog(() => calls++);
+  const disconnect = connectSeasonCatalog({onState(cb) { emit=cb; return off; }, getState:() => new Promise(resolve => { ready=resolve; })});
+  const state = {activeData:{seasonPatch:{seasonId:'new'}}};
+  emit(state); emit(structuredClone(state)); ready({activeData:{}});
+  await Promise.resolve();
+  assert.equal(getActiveSeasonCatalog().seasonId,'new');
+  assert.equal(calls,1);
+  disconnect();
+});
+
+test('continuous boundaries, deep split inheritance, merge and manual round reset', () => {
+  let l = w.createDefaultWorkshopLineup();
+  assert.deepEqual(l.stages.map(s => [s.name,s.recommendedLevel]),[['1·1-2回合',1],['2·3-8回合',3],['3·9-15回合',5]]);
+  const id = l.stages[1].id;
+  l = w.addUnitToStage(l,id,'折桠').lineup;
+  l = w.updateStageUnit(l,id,'折桠',{isCore:true,skill:3,equips:['炎国短刀'],note:'保留'});
+  l = w.updateStageMeta(l,id,{stageNote:'首行\n提示',gearNote:'转职',recommendedLevel:4});
+  assert.equal(l.rounds[2].instruction,'首行');
+  l = w.updateWorkshopRound(l,4,{level:2,instruction:'手动'});
+  const split = w.addWorkshopStage(l,id);
+  contiguous(split);
+  assert.deepEqual(split.stages[1].units,split.stages[2].units);
+  assert.notEqual(split.stages[1].units[0].equips,split.stages[2].units[0].equips);
+  assert.equal(split.stages[2].recommendedLevel,4);
+  const edited = w.updateStageMeta(split,id,{startRound:-8,endRound:90});
+  contiguous(edited);
+  assert.deepEqual(edited.rounds[3],{round:4,level:2,instruction:'手动',isManual:true});
+  assert.deepEqual(w.resetWorkshopRoundToDerived(edited,4).rounds[3],{round:4,level:4,instruction:'首行',isManual:false});
+  for (const s of split.stages) {
+    contiguous(w.removeWorkshopStage(split,s.id));
+    for (const n of [-10,1,4,15,99]) {
+      contiguous(w.updateStageMeta(split,s.id,{startRound:n}));
+      contiguous(w.updateStageMeta(split,s.id,{endRound:n}));
+    }
+  }
+  let expanded = split;
+  for (let i=0;i<16;i++) expanded = w.addWorkshopStage(expanded);
+  contiguous(expanded);
+  assert.equal(expanded.stages.length,15);
+  while (expanded.stages.length>1) expanded = w.removeWorkshopStage(expanded,expanded.stages[0].id);
+  contiguous(w.removeWorkshopStage(expanded,expanded.stages[0].id));
+});
+
+test('units, prep-only covenants, transfer gear and explicit requirements survive edits', () => {
+  const c = buildSeasonCatalog({operators:{甲:{covenants:['炎','远见'],defaultSkill:3},乙:{covenants:['炎']},丙:{covenants:['炎']},丁:{covenants:['投资人','精准','奇迹']}}});
+  let l = w.createDefaultWorkshopLineup(c);
+  const id = l.stages[0].id;
+  for (const op of ['甲','乙','丙']) l=w.addUnitToStage(l,id,op,c).lineup;
+  assert.ok(w.addUnitToStage(l,id,'甲',c).duplicate);
+  assert.equal(l.stages[0].units[0].skill,3);
+  l = w.toggleAllianceRequired(l,'炎');
+  l = w.toggleEquipOnUnit(l,id,'甲','炎国短刀',c);
+  l = w.toggleEquipOnUnit(l,id,'乙','精准狙击镜',c);
+  l = w.togglePrepZoneUnit(l,'甲',id,c);
+  l = w.togglePrepZoneUnit(l,'丁',id,c);
+  assert.deepEqual(Object.fromEntries(l.alliances.map(a => [a.name,a.count])),{炎:3,远见:1,精准:1,投资人:1,奇迹:1});
+  assert.equal(l.alliances.find(a => a.name==='炎')?.required,false);
+  l = w.toggleEquipOnUnit(l,id,'乙','精准狙击镜',c);
+  assert.ok(!l.alliances.some(a=>a.name==='精准'));
+  l = w.copyUnitToNextStage(l,id,'乙',c);
+  l = w.copyUnitToNextStage(l,id,'乙',c);
+  assert.equal(l.stages[1].units.length,1);
+  l = w.removeStageUnit(l,id,'乙',c);
+  assert.deepEqual(w.getDeployablePool(l,c),['乙','甲','丙','丁']);
+  assert.equal(w.togglePrepZoneUnit(l,'丁',id,c).prepZone.includes('丁'),false);
+});
+
+test('10×6 placement, rotation, replacement, Aegir swap, map copy and limit', () => {
+  let l = w.createDefaultWorkshopLineup();
+  const stage = l.stages[2].id;
+  for (const op of ['安哲拉','砾','灰喉']) l = w.addUnitToStage(l,stage,op).lineup;
+  assert.ok(w.hasAegirUnits(l));
+  const [source,target] = catalog.maps;
+  const id = l.mapPositions[source.id][0].formationId;
+  const all = source.tiles.flatMap((row,y)=>row.map((tile,x)=>({x,y,tile}))).filter(t=>w.isTileDeployable(t.tile));
+  const valid = all.find(t=>w.isTileDeployable(target.tiles[t.y][t.x]))!;
+  const invalid = all.find(t=>!w.isTileDeployable(target.tiles[t.y][t.x]))!;
+  const third = all.find(t=>t!==valid && t!==invalid)!;
+  const put = (op:string,p:{x:number;y:number}) => {l=w.placeUnitOnMap(l,source.id,id,op,p.x,p.y);};
+  const placements = () => l.mapPositions[source.id][0].placements;
+  put('安哲拉',valid); put('砾',invalid); put('灰喉',third);
+  l=w.rotateUnitOnMap(l,source.id,id,'砾');
+  put('砾',third);
+  assert.deepEqual(placements().map(p=>[p.opId,p.order,p.dir]),[['安哲拉',1,'right'],['砾',2,'down']]);
+  put('砾',invalid); put('灰喉',{x:10,y:6});
+  assert.equal(placements().length,2);
+  l=w.updateMapFormationMeta(l,source.id,id,{name:'原型',condition:'决战'});
+  const swap=w.createAegirSwapFormation(l,source.id);
+  assert.equal(swap.mapPositions[source.id][1].name,'换位阵型');
+  assert.equal(swap.mapPositions[source.id][1].placements[0].x,invalid.x);
+  const copy=w.copyFormationToMap(l,source.id,id,target.id);
+  assert.deepEqual(copy.skippedOps,['砾']);
+  assert.equal(copy.lineup.mapPositions[target.id][1].condition,'决战');
+  assert.equal(copy.lineup.mapPositions[target.id][1].placements.length,1);
+  const corruptCoordinates=structuredClone(l);
+  corruptCoordinates.mapPositions[source.id][0].placements[1].x=10;
+  assert.deepEqual(w.copyFormationToMap(corruptCoordinates,source.id,id,target.id).skippedOps,['砾']);
+  const full=w.addMapFormation(copy.lineup,target.id);
+  assert.equal(w.copyFormationToMap(full,source.id,id,target.id).formationId,null);
+  assert.equal(w.addMapFormation(full,target.id).mapPositions[target.id].length,3);
+  assert.equal(w.removeMapFormation(full,target.id,copy.formationId!).mapPositions[target.id].length,2);
+  l=w.removeUnitFromMap(l,source.id,id,'安哲拉');
+  assert.equal(placements()[0].order,1);
+  for(const tile of ['hole','box','blueGate','redGate'] as TileKind[]) assert.equal(w.isTileDeployable(tile),false);
+  assert.equal(w.isTileDeployable('special'),true);
+  assert.match(w.checkPlacementElevationWarning('砾','high')!,/地面/);
+  assert.match(w.checkPlacementElevationWarning('灰喉','ground')!,/高台/);
+  assert.equal(w.checkPlacementElevationWarning('温蒂','high'),null);
+});
+
+test('official and community guides replicate into contiguous, editable, serializable rounds', () => {
+  for(const comp of META_COMPS) {
+    const l=w.metaCompGuideToWorkshopLineup(comp);
+    contiguous(l);
+    assert.equal(l.stages.length,comp.phases.length);
+    assert.equal(l.summary.gear,comp.equipmentTips.join('\n'));
+    assert.ok(storage.parseImportedWorkshopLineupJson(storage.exportWorkshopLineupJson(l)));
+    for(const r of l.rounds) {
+      const official=getRecommendedPaceForRound(comp,r.round);
+      assert.equal(r.instruction,official.currentAction,comp.id);
+      assert.equal(r.level,official.recommendedTier,comp.id);
+    }
+  }
+});
+test('guide projection drives real ban scoring and round tracker; validation anchors identify missing content', () => {
+  let l=w.createDefaultWorkshopLineup();
+  assert.deepEqual(w.validateWorkshopLineup(l).issues.map(i=>i.field),['title','units','instruction']);
+  assert.equal(w.validateWorkshopLineup({...l,stages:[]}).issues[1].field,'stages');
+  const id=l.stages[0].id;
+  l={...l,title:'测试阵容'};
+  for(const op of ['折桠','砾','灰喉']) l=w.addUnitToStage(l,id,op).lineup;
+  l=w.updateStageMeta(l,id,{stageNote:'拿对子\n留钱',gearNote:'有锤先拿'});
+  l=w.updateStageUnit(l,id,'砾',{isCore:true,skill:2,note:'关键',equips:['维式重锤']});
+  l={...l,alliances:[{name:'炎',count:3,required:true},{name:'远见',count:2,required:false}]};
+  assert.equal(w.validateWorkshopLineup(l).valid,true);
+  const comp=w.workshopLineupToMetaCompGuide(l);
+  const score=(bannedCovenants:string[],bannedOperators:string[]=[])=>evaluateCompUnderBans(comp,{bannedCovenants,bannedOperators}).score;
+  assert.equal(score(['炎']),45); assert.equal(score(['远见']),90); assert.equal(score([],['砾']),45);
+  assert.ok(comp.equipmentTips.some(s=>s.includes('维式重锤')));
+  const replica=w.metaCompGuideToWorkshopLineup(comp);
+  assert.deepEqual(replica.alliances,l.alliances);
+  assert.deepEqual(replica.stages[0].units,l.stages[0].units);
+  assert.equal(replica.stages[0].gearNote,l.stages[0].gearNote);
+  assert.equal(getRecommendedPaceForRound(comp,2).currentAction,'拿对子');
+});
+test('draft and saved library handle round trips, duplicate ids, corruption and unavailable storage', () => {
+  const memory = new Map<string,string>();
+  const store={getItem:(k:string)=>memory.get(k)??null,setItem:(k:string,v:string)=>{memory.set(k,v);},removeItem:(k:string)=>{memory.delete(k);}};
+  const l=w.createDefaultWorkshopLineup();
+  assert.equal(storage.saveWorkshopDraft(l,store),true);
+  const draft=storage.loadWorkshopDraft(store)!;
+  assert.deepEqual(draft.lineup,l);
+  assert.ok(Number.isFinite(Date.parse(draft.savedAt)));
+  assert.equal(storage.clearWorkshopDraft(store),true);
+  assert.equal(storage.loadWorkshopDraft(store),null);
+  assert.equal(storage.upsertSavedWorkshopLineup(l,store),true);
+  assert.ok(storage.upsertSavedWorkshopLineup({...l,title:'修改'},store));
+  assert.deepEqual(storage.loadSavedWorkshopLineups(store).map(i=>i.title),['修改']);
+  assert.ok(storage.deleteSavedWorkshopLineup(l.id,store));
+  assert.deepEqual(storage.loadSavedWorkshopLineups(store),[]);
+  assert.deepEqual(storage.parseImportedWorkshopLineupJson(storage.exportWorkshopLineupJson(l)),l);
+  assert.throws(()=>storage.parseImportedWorkshopLineupJson('{'),/JSON 格式错误/);
+  for(const bad of [{...l,schemaVersion:2},{...l,rounds:[]},{...l,stages:[l.stages[1]]},{...l,mapPositions:{test:[{formationId:'f',placements:[null]}]}}]) {
+    assert.throws(()=>storage.parseImportedWorkshopLineupJson(JSON.stringify(bad)),/字段无效/);
+  }
+  const savedKey=[...memory.keys()][0];
+  memory.set(savedKey,'broken');
+  assert.equal(storage.upsertSavedWorkshopLineup(l,store),false);
+  assert.equal(memory.get(savedKey),'broken');
+  const failing={...store,setItem(){throw Error('quota');}};
+  assert.equal(storage.saveWorkshopDraft(l,failing),false);
+  assert.equal(storage.loadWorkshopDraft(),null);
+});
+
+test('LineupWorkshopView and WorkshopMapPreview SSR smoke test renders stages, round timeline and operator pool', () => {
+  const html = renderToStaticMarkup(createElement(LineupWorkshopView, { visible: true }));
+  assert.match(html, /data-testid="lineup-workshop"/);
+  assert.match(html, /1·1-2回合/);
+  assert.match(html, /3·9-15回合/);
+  assert.match(html, /全回合轴 \(R1–R15\)/);
+  assert.match(html, /R15/);
+  assert.match(html, /推导/);
+  assert.match(html, /干员库 \(143\)/);
+  assert.match(html, /装备库 \(70\)/);
+  assert.match(html, /折桠/);
+
+  let l = w.createDefaultWorkshopLineup();
+  const stageId = l.stages[2].id;
+  l = w.addUnitToStage(l, stageId, '砾').lineup;
+  const firstMap = catalog.maps[0];
+  const deployable = firstMap.tiles.flatMap((row, y) => row.map((tile, x) => ({ x, y, tile }))).find(t => w.isTileDeployable(t.tile))!;
+  l = w.placeUnitOnMap(l, firstMap.id, l.mapPositions[firstMap.id][0].formationId, '砾', deployable.x, deployable.y);
+  const previewHtml = renderToStaticMarkup(createElement(WorkshopMapPreview, { mapPositions: l.mapPositions, catalog }));
+  assert.match(previewHtml, /w-map-grid/);
+  assert.match(previewHtml, /砾/);
+});

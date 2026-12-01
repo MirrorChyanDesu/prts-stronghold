@@ -1,0 +1,2798 @@
+// 青逝痕 Tenkinoko 制作
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Ban,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Eye,
+  FilePlus2,
+  FolderOpen,
+  Layers,
+  MapPin,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import {
+  getActiveSeasonCatalog,
+  romanTiers,
+  subscribeSeasonCatalog,
+  type SeasonCatalog,
+  type SeasonEquipEntry,
+  type SeasonOperatorEntry,
+} from '../data/seasonCatalog';
+import { META_COMPS, type MetaCompGuide, type TileKind } from '../data/strongholdData';
+import { getPrimaryOperatorAvatar } from '../data/prtsAvatars';
+import { evaluateCompUnderBans, type BanPickState } from '../utils/tacticalLogic';
+import { OperatorAvatar } from '../components/OperatorAvatar';
+import { summarizeBlockedReasons } from '../components/guidePresentation';
+import { DesktopDialog } from './DesktopDialog';
+import { EquipIcon } from './EquipIcon';
+import {
+  DIR_ARROW,
+  MAP_COL_LABELS,
+  TERRAIN_META,
+  formatOrderCircle,
+  getConfiguredWorkshopMaps,
+} from './WorkshopMapPreview';
+import {
+  addMapFormation,
+  addUnitToStage,
+  addWorkshopStage,
+  checkPlacementElevationWarning,
+  computeLineupAlliances,
+  copyFormationToMap,
+  copyUnitToNextStage,
+  createAegirSwapFormation,
+  createDefaultWorkshopLineup,
+  filterCatalogOperators,
+  getDeployablePool,
+  hasAegirUnits,
+  isTileDeployable,
+  metaCompGuideToWorkshopLineup,
+  placeUnitOnMap,
+  recomputeDerivedRounds,
+  removeMapFormation,
+  removeStageUnit,
+  removeUnitFromMap,
+  removeWorkshopStage,
+  resetWorkshopRoundToDerived,
+  rotateUnitOnMap,
+  toggleAllianceRequired,
+  toggleEquipOnUnit,
+  togglePrepZoneUnit,
+  updateMapFormationMeta,
+  updateStageMeta,
+  updateStageUnit,
+  updateWorkshopRound,
+  validateWorkshopLineup,
+  workshopLineupToMetaCompGuide,
+  type WorkshopDifficulty,
+  type WorkshopLineup,
+  type WorkshopStage,
+  type WorkshopUnit,
+  type WorkshopValidationIssue,
+} from './lineupWorkshopModel';
+import {
+  deleteSavedWorkshopLineup,
+  exportWorkshopLineupJson,
+  loadSavedWorkshopLineups,
+  loadWorkshopDraft,
+  parseImportedWorkshopLineupJson,
+  saveWorkshopDraft,
+  upsertSavedWorkshopLineup,
+} from './lineupWorkshopStorage';
+
+const LazyDesktopCompGuide = lazy(() =>
+  import('./DesktopCompGuide').then(m => ({ default: m.DesktopCompGuide })),
+);
+
+const CATEGORIES: readonly WorkshopDifficulty[] = ['新手轮椅', '进阶公式', '高难上限'];
+const SHOP_LEVELS = [1, 2, 3, 4, 5, 6] as const;
+
+export interface LineupWorkshopViewProps {
+  visible?: boolean;
+  savedLineups?: WorkshopLineup[];
+  onSavedLineupsChange?: (lineups: WorkshopLineup[]) => void;
+  onGoToGuide?: (compId: string) => void;
+  editRequest?: { lineupId?: string; nonce: number } | null;
+}
+
+type SubView = 'stages' | 'maps';
+type SideTab = 'rounds' | 'summary';
+type DrawerTab = 'operators' | 'equips';
+type DialogKind =
+  | null
+  | 'savedLibrary'
+  | 'officialTemplates'
+  | 'importJson'
+  | 'previewCard'
+  | 'previewGuide'
+  | 'validationErrors'
+  | 'saveSuccess';
+
+interface ToastState {
+  id: number;
+  message: string;
+  tone: 'info' | 'warn' | 'error';
+}
+
+interface ContextMenuState {
+  opId: string;
+  x: number;
+  y: number;
+}
+
+function formatHHMM(iso: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return '';
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function toCompId(lineupId: string): string {
+  return lineupId.startsWith('workshop-') ? lineupId : `workshop-${lineupId}`;
+}
+
+function normalizeLineupAlliancesForGuide(
+  lineup: WorkshopLineup,
+  activeStageId: string,
+  catalog: SeasonCatalog,
+): WorkshopLineup {
+  if (lineup.alliances.length > 0) return lineup;
+  const fallbackStage =
+    [...lineup.stages].reverse().find(s => s.units.length > 0)
+    ?? lineup.stages.find(s => s.id === activeStageId)
+    ?? lineup.stages[0];
+  if (!fallbackStage) return lineup;
+  return { ...lineup, alliances: computeLineupAlliances(lineup, fallbackStage.id, catalog) };
+}
+
+function downloadJsonFile(filename: string, content: string) {
+  const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function LineupWorkshopView({
+  visible = true,
+  savedLineups: controlledSaved,
+  onSavedLineupsChange,
+  onGoToGuide,
+  editRequest,
+}: LineupWorkshopViewProps) {
+  const [catalog, setCatalog] = useState<SeasonCatalog>(() => getActiveSeasonCatalog());
+  useEffect(() => subscribeSeasonCatalog(() => setCatalog(getActiveSeasonCatalog())), []);
+
+  const [internalSaved, setInternalSaved] = useState<WorkshopLineup[]>(() => loadSavedWorkshopLineups());
+  const savedLineups = controlledSaved ?? internalSaved;
+  const syncSavedLibrary = useCallback((next: WorkshopLineup[]) => {
+    setInternalSaved(next);
+    onSavedLineupsChange?.(next);
+  }, [onSavedLineupsChange]);
+
+  const initialState = useMemo(() => {
+    const draft = loadWorkshopDraft();
+    if (draft) {
+      return {
+        lineup: recomputeDerivedRounds(draft.lineup),
+        draftStatus: 'saved' as const,
+        draftTime: formatHHMM(draft.savedAt),
+      };
+    }
+    return {
+      lineup: createDefaultWorkshopLineup(getActiveSeasonCatalog()),
+      draftStatus: 'idle' as const,
+      draftTime: '',
+    };
+  }, []);
+
+  const [lineup, setLineup] = useState<WorkshopLineup>(initialState.lineup);
+  const [draftStatus, setDraftStatus] = useState<'idle' | 'dirty' | 'saved' | 'error'>(initialState.draftStatus);
+  const [draftTime, setDraftTime] = useState<string>(initialState.draftTime);
+  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
+
+  const [subView, setSubView] = useState<SubView>('stages');
+  const [activeStageId, setActiveStageId] = useState<string>(
+    () => initialState.lineup.stages.at(-1)?.id ?? initialState.lineup.stages[0]?.id ?? '',
+  );
+  const [stageEditorOpen, setStageEditorOpen] = useState(false);
+  const [addTarget, setAddTarget] = useState<'stage' | 'prep'>('stage');
+  const [selectedUnitOpId, setSelectedUnitOpId] = useState<string | null>(null);
+  const [flashingOpId, setFlashingOpId] = useState<string | null>(null);
+  const [sideTab, setSideTab] = useState<SideTab>('rounds');
+  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('operators');
+
+  // Operator & equip library filters
+  const [opTierFilter, setOpTierFilter] = useState<number | undefined>(undefined);
+  const [opCoreCov, setOpCoreCov] = useState('');
+  const [opSubCov, setOpSubCov] = useState('');
+  const [opQuery, setOpQuery] = useState('');
+  const [equipCategoryFilter, setEquipCategoryFilter] = useState<'全部' | '转职装备' | '核心装备'>('全部');
+  const [equipQuery, setEquipQuery] = useState('');
+
+  // Topbar popovers & dialogs
+  const [stratMenuOpen, setStratMenuOpen] = useState(false);
+  const [stratQuery, setStratQuery] = useState('');
+  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [templateQuery, setTemplateQuery] = useState('');
+  const [templateDiffFilter, setTemplateDiffFilter] = useState<'全部' | WorkshopDifficulty>('全部');
+  const [importText, setImportText] = useState('');
+  const [importError, setImportError] = useState('');
+  const [dialog, setDialog] = useState<DialogKind>(null);
+  const [validationIssues, setValidationIssues] = useState<WorkshopValidationIssue[]>([]);
+  const [lastSavedId, setLastSavedId] = useState<string>('');
+  const [copiedShare, setCopiedShare] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Preview states
+  const [simBanState, setSimBanState] = useState<BanPickState>({ bannedCovenants: [], bannedOperators: [] });
+  const [previewRound, setPreviewRound] = useState(1);
+
+  // View 2 (Map formations) states
+  const [activeMapId, setActiveMapId] = useState<string>(() => catalog.maps[0]?.id ?? '');
+  const [activeFormationId, setActiveFormationId] = useState<string>('');
+  const [selectedMapOpId, setSelectedMapOpId] = useState<string | null>(null);
+  const [copyTargetMapId, setCopyTargetMapId] = useState<string>(() => catalog.maps[1]?.id ?? '');
+
+  // Context menu, toast, focus/highlight anchors
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [highlightTarget, setHighlightTarget] = useState<'title' | 'stages' | 'units' | 'r1' | null>(null);
+
+  const dirtyRef = useRef(false);
+  const lastEditNonceRef = useRef<number | null>(null);
+  const stratBoxRef = useRef<HTMLDivElement>(null);
+  const templateBoxRef = useRef<HTMLDivElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const opSearchInputRef = useRef<HTMLInputElement>(null);
+  const r1InputRef = useRef<HTMLInputElement>(null);
+  const importFileInputRef = useRef<HTMLInputElement>(null);
+
+  const showToast = useCallback((message: string, tone: ToastState['tone'] = 'info') => {
+    setToast({ id: Date.now() + Math.random(), message, tone });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 2800);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    if (!flashingOpId) return;
+    const timer = window.setTimeout(() => setFlashingOpId(null), 1200);
+    return () => window.clearTimeout(timer);
+  }, [flashingOpId]);
+
+  useEffect(() => {
+    if (!highlightTarget) return;
+    const timer = window.setTimeout(() => setHighlightTarget(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [highlightTarget]);
+
+  // Dismiss popovers & context menu on outside click or Escape
+  useEffect(() => {
+    if (!stratMenuOpen && !templateMenuOpen && !contextMenu) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      const target = ev.target as Node | null;
+      if (stratMenuOpen && stratBoxRef.current && target && !stratBoxRef.current.contains(target)) {
+        setStratMenuOpen(false);
+      }
+      if (templateMenuOpen && templateBoxRef.current && target && !templateBoxRef.current.contains(target)) {
+        setTemplateMenuOpen(false);
+      }
+      if (contextMenu) setContextMenu(null);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setStratMenuOpen(false);
+        setTemplateMenuOpen(false);
+        setContextMenu(null);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [contextMenu, stratMenuOpen, templateMenuOpen]);
+
+  // Debounced draft auto-save (400ms)
+  useEffect(() => {
+    if (!dirtyRef.current) return;
+    const timer = window.setTimeout(() => {
+      const ok = saveWorkshopDraft(lineup);
+      if (ok) {
+        setDraftStatus('saved');
+        setDraftTime(formatHHMM(new Date().toISOString()));
+      } else {
+        setDraftStatus('error');
+      }
+      dirtyRef.current = false;
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [lineup]);
+
+  const applyEdit = useCallback((updater: (prev: WorkshopLineup) => WorkshopLineup) => {
+    dirtyRef.current = true;
+    setDraftStatus('dirty');
+    setHasUnsavedEdits(true);
+    setLineup(prev => updater(prev));
+  }, []);
+
+  const loadLineupIntoEditor = useCallback((next: WorkshopLineup, toastMessage?: string) => {
+    const normalized = recomputeDerivedRounds(structuredClone(next));
+    dirtyRef.current = true;
+    setDraftStatus('dirty');
+    setHasUnsavedEdits(false);
+    setLineup(normalized);
+    setSubView('stages');
+    setActiveStageId(normalized.stages.at(-1)?.id ?? normalized.stages[0]?.id ?? '');
+    setSelectedUnitOpId(null);
+    setStageEditorOpen(false);
+    setSelectedMapOpId(null);
+    if (toastMessage) showToast(toastMessage);
+  }, [showToast]);
+
+  // Handle jump-to-edit requests from 01 战术跟打
+  useEffect(() => {
+    if (!editRequest || lastEditNonceRef.current === editRequest.nonce) return;
+    lastEditNonceRef.current = editRequest.nonce;
+    if (editRequest.lineupId) {
+      const target = savedLineups.find(
+        item => item.id === editRequest.lineupId || toCompId(item.id) === editRequest.lineupId,
+      );
+      if (target) {
+        loadLineupIntoEditor(target, `已载入「${target.title || '未命名阵容'}」进行编辑`);
+      } else {
+        showToast('未在本地自建阵容库找到目标方案', 'warn');
+      }
+      return;
+    }
+    if (!hasUnsavedEdits && savedLineups.some(item => item.id === lineup.id)) {
+      loadLineupIntoEditor(createDefaultWorkshopLineup(catalog), '已创建空白阵容草稿');
+    }
+  }, [catalog, editRequest, hasUnsavedEdits, lineup.id, loadLineupIntoEditor, savedLineups, showToast]);
+
+  const activeStage: WorkshopStage =
+    lineup.stages.find(s => s.id === activeStageId) ?? lineup.stages[0];
+
+  const activeAlliances = useMemo(
+    () => (activeStage ? computeLineupAlliances(lineup, activeStage.id, catalog) : []),
+    [lineup, activeStage, catalog],
+  );
+
+  const selectedUnit: WorkshopUnit | null = useMemo(
+    () => activeStage?.units.find(u => u.opId === selectedUnitOpId) ?? null,
+    [activeStage, selectedUnitOpId],
+  );
+
+  const selectedStrategist = useMemo(
+    () => catalog.strategists.find(s => s.name === lineup.strategist),
+    [catalog.strategists, lineup.strategist],
+  );
+
+  const filteredStrategists = useMemo(() => {
+    const q = stratQuery.trim().toLowerCase();
+    if (!q) return catalog.strategists;
+    return catalog.strategists.filter(
+      s =>
+        s.name.toLowerCase().includes(q)
+        || s.title.toLowerCase().includes(q)
+        || s.effect.toLowerCase().includes(q)
+        || s.relateBonds.some(b => b.toLowerCase().includes(q)),
+    );
+  }, [catalog.strategists, stratQuery]);
+
+  const activeOperators = useMemo(
+    () => catalog.operators.filter(op => !op.retired),
+    [catalog.operators],
+  );
+
+  const filteredOperators = useMemo(
+    () =>
+      filterCatalogOperators(catalog, {
+        query: opQuery,
+        tier: opTierFilter,
+        coreCovenant: opCoreCov || undefined,
+        subCovenant: opSubCov || undefined,
+      }),
+    [catalog, opQuery, opTierFilter, opCoreCov, opSubCov],
+  );
+
+  const filteredEquips = useMemo(() => {
+    const q = equipQuery.trim().toLowerCase();
+    return catalog.equips.filter(eq => {
+      if (equipCategoryFilter !== '全部' && eq.category !== equipCategoryFilter) return false;
+      if (!q) return true;
+      return (
+        eq.name.toLowerCase().includes(q)
+        || (eq.covenant?.toLowerCase().includes(q) ?? false)
+        || eq.normalDesc.toLowerCase().includes(q)
+      );
+    });
+  }, [catalog.equips, equipCategoryFilter, equipQuery]);
+
+  const equipByName = useMemo(
+    () => new Map<string, SeasonEquipEntry>(catalog.equips.map(e => [e.name, e])),
+    [catalog.equips],
+  );
+
+  const deployablePool = useMemo(
+    () => getDeployablePool(lineup, catalog),
+    [lineup, catalog],
+  );
+
+  const configuredMapsCount = useMemo(
+    () => getConfiguredWorkshopMaps(lineup.mapPositions, catalog).length,
+    [lineup.mapPositions, catalog],
+  );
+
+  const activeMap = useMemo(
+    () => catalog.maps.find(m => m.id === activeMapId) ?? catalog.maps[0],
+    [catalog.maps, activeMapId],
+  );
+
+  const activeMapFormations = useMemo(
+    () => (activeMap ? lineup.mapPositions[activeMap.id] ?? [] : []),
+    [lineup.mapPositions, activeMap],
+  );
+
+  const activeFormation = useMemo(
+    () =>
+      activeMapFormations.find(f => f.formationId === activeFormationId)
+      ?? activeMapFormations[0],
+    [activeMapFormations, activeFormationId],
+  );
+
+  const aegirActive = useMemo(() => hasAegirUnits(lineup, catalog), [lineup, catalog]);
+
+  const filteredTemplates = useMemo(() => {
+    const q = templateQuery.trim().toLowerCase();
+    return META_COMPS.filter(comp => {
+      if (templateDiffFilter !== '全部' && comp.difficulty !== templateDiffFilter) return false;
+      if (!q) return true;
+      return (
+        comp.title.toLowerCase().includes(q)
+        || comp.subtitle.toLowerCase().includes(q)
+        || comp.strategist.toLowerCase().includes(q)
+        || comp.covenants.some(c => c.toLowerCase().includes(q))
+      );
+    });
+  }, [templateDiffFilter, templateQuery]);
+
+  // Preview comp & ban evaluation
+  const previewReadyLineup = useMemo(
+    () => normalizeLineupAlliancesForGuide(lineup, activeStage?.id ?? '', catalog),
+    [lineup, activeStage?.id, catalog],
+  );
+
+  const previewComp = useMemo(
+    () => workshopLineupToMetaCompGuide(previewReadyLineup, catalog),
+    [previewReadyLineup, catalog],
+  );
+
+  const previewEvaluation = useMemo(
+    () => evaluateCompUnderBans(previewComp, simBanState),
+    [previewComp, simBanState],
+  );
+
+  // Handlers
+  const handlePickOperator = useCallback((op: SeasonOperatorEntry) => {
+    if (addTarget === 'prep') {
+      const removing = lineup.prepZone.includes(op.name);
+      applyEdit(prev => togglePrepZoneUnit(prev, op.name, activeStage?.id, catalog));
+      showToast(removing ? `已从整备区移出 ${op.name}` : `已将 ${op.name} 加入整备区`);
+      return;
+    }
+    if (!activeStage) return;
+    const probe = addUnitToStage(lineup, activeStage.id, op.name, catalog);
+    if (probe.duplicate) {
+      setFlashingOpId(op.name);
+      setSelectedUnitOpId(op.name);
+      showToast(`该干员已在当前阶段：${op.name}`, 'warn');
+      return;
+    }
+    applyEdit(prev => addUnitToStage(prev, activeStage.id, op.name, catalog).lineup);
+    setSelectedUnitOpId(op.name);
+  }, [activeStage, addTarget, applyEdit, catalog, lineup, showToast]);
+
+  const handleToggleEquip = useCallback((eq: SeasonEquipEntry) => {
+    if (!activeStage || !selectedUnit) {
+      showToast('请先在上方点击选中一名干员再配装', 'warn');
+      return;
+    }
+    applyEdit(prev => toggleEquipOnUnit(prev, activeStage.id, selectedUnit.opId, eq.name, catalog));
+  }, [activeStage, applyEdit, catalog, selectedUnit, showToast]);
+
+  const handleToggleAlliance = useCallback((name: string) => {
+    if (!activeStage) return;
+    applyEdit(prev => {
+      const synced = prev.alliances.some(a => a.name === name)
+        ? prev
+        : { ...prev, alliances: computeLineupAlliances(prev, activeStage.id, catalog) };
+      return toggleAllianceRequired(synced, name);
+    });
+  }, [activeStage, applyEdit, catalog]);
+
+  const handleAddStage = useCallback(() => {
+    if (!activeStage) return;
+    const next = addWorkshopStage(lineup, activeStage.id, catalog);
+    if (next.stages.length === lineup.stages.length) {
+      showToast('当前无可继续拆分的阶段', 'warn');
+      return;
+    }
+    const created = next.stages.find(s => !lineup.stages.some(old => old.id === s.id));
+    applyEdit(prev => addWorkshopStage(prev, activeStage.id, catalog));
+    if (created) setActiveStageId(created.id);
+    setSelectedUnitOpId(null);
+  }, [activeStage, applyEdit, catalog, lineup, showToast]);
+
+  const handleRemoveStage = useCallback((stageId: string) => {
+    if (lineup.stages.length <= 1) return;
+    const idx = lineup.stages.findIndex(s => s.id === stageId);
+    const fallbackStage = lineup.stages[Math.max(0, idx - 1)] ?? lineup.stages[1];
+    applyEdit(prev => removeWorkshopStage(prev, stageId, catalog));
+    if (fallbackStage) setActiveStageId(fallbackStage.id);
+    setStageEditorOpen(false);
+    setSelectedUnitOpId(null);
+  }, [applyEdit, catalog, lineup.stages]);
+
+  const handleValidateAndSave = useCallback(() => {
+    const normalized = normalizeLineupAlliancesForGuide(lineup, activeStage?.id ?? '', catalog);
+    const result = validateWorkshopLineup(normalized);
+    if (!result.valid) {
+      setValidationIssues(result.issues);
+      setDialog('validationErrors');
+      return;
+    }
+    const savedOk = upsertSavedWorkshopLineup(normalized);
+    if (!savedOk) {
+      showToast('保存失败：本地存储空间受限或数据异常', 'error');
+      return;
+    }
+    syncSavedLibrary(loadSavedWorkshopLineups());
+    setHasUnsavedEdits(false);
+    setLastSavedId(toCompId(normalized.id));
+    setCopiedShare(false);
+    setDialog('saveSuccess');
+  }, [activeStage?.id, catalog, lineup, showToast, syncSavedLibrary]);
+
+  const handleFixIssue = useCallback((issue: WorkshopValidationIssue) => {
+    setDialog(null);
+    setSubView('stages');
+    if (issue.field === 'title') {
+      setHighlightTarget('title');
+      window.setTimeout(() => titleInputRef.current?.focus(), 40);
+    } else if (issue.field === 'stages') {
+      setHighlightTarget('stages');
+    } else if (issue.field === 'units') {
+      const targetStageId = issue.stageId ?? lineup.stages.at(-1)?.id ?? lineup.stages[0]?.id;
+      if (targetStageId) setActiveStageId(targetStageId);
+      setDrawerOpen(true);
+      setDrawerTab('operators');
+      setAddTarget('stage');
+      setHighlightTarget('units');
+      window.setTimeout(() => opSearchInputRef.current?.focus(), 40);
+    } else if (issue.field === 'instruction') {
+      setSideTab('rounds');
+      setHighlightTarget('r1');
+      window.setTimeout(() => r1InputRef.current?.focus(), 40);
+    }
+  }, [lineup.stages]);
+
+  const handleExportJson = useCallback(() => {
+    try {
+      const json = exportWorkshopLineupJson(previewReadyLineup);
+      const safeName = (previewReadyLineup.title.trim() || '未命名阵容').replace(/[\\/:*?"<>|]/g, '_');
+      downloadJsonFile(`${safeName}.workshop.json`, json);
+      showToast('已导出阵容 JSON 备份');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '导出失败', 'error');
+    }
+  }, [previewReadyLineup, showToast]);
+
+  const handleCopyShareJson = useCallback(async () => {
+    try {
+      const json = exportWorkshopLineupJson(previewReadyLineup);
+      await navigator.clipboard.writeText(json);
+      setCopiedShare(true);
+      showToast('已复制分享 JSON 到剪贴板');
+    } catch {
+      showToast('剪贴板写入受限，请使用导出 JSON 备份', 'warn');
+    }
+  }, [previewReadyLineup, showToast]);
+
+  const handleImportSubmit = useCallback(() => {
+    try {
+      const parsed = parseImportedWorkshopLineupJson(importText);
+      loadLineupIntoEditor(parsed, `已导入阵容「${parsed.title || '未命名'}」`);
+      setImportText('');
+      setImportError('');
+      setDialog(null);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : '导入失败');
+    }
+  }, [importText, loadLineupIntoEditor]);
+
+  const handleImportFile = useCallback((file: File | undefined | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      setImportText(text);
+      setImportError('');
+    };
+    reader.readAsText(file, 'utf-8');
+  }, []);
+
+  const handleDeleteSaved = useCallback((id: string) => {
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      return;
+    }
+    deleteSavedWorkshopLineup(id);
+    syncSavedLibrary(loadSavedWorkshopLineups());
+    setConfirmDeleteId(null);
+    showToast('已删除本地自建阵容');
+  }, [confirmDeleteId, showToast, syncSavedLibrary]);
+
+  const handleCopyFormation = useCallback(() => {
+    if (!activeMap || !activeFormation || !copyTargetMapId || copyTargetMapId === activeMap.id) return;
+    const res = copyFormationToMap(lineup, activeMap.id, activeFormation.formationId, copyTargetMapId, catalog);
+    if (!res.formationId) {
+      showToast('目标地图变阵已达 3 套上限，请先精简后再复制', 'warn');
+      return;
+    }
+    applyEdit(() => res.lineup);
+    const targetName = catalog.maps.find(m => m.id === copyTargetMapId)?.shortName ?? copyTargetMapId;
+    if (res.skippedOps.length > 0) {
+      showToast(
+        `已复制至「${targetName}」，以下干员因目标格不可部署已跳过：${res.skippedOps.join('、')}`,
+        'warn',
+      );
+    } else {
+      showToast(`已将「${activeFormation.name}」复制至「${targetName}」`);
+    }
+  }, [activeFormation, activeMap, applyEdit, catalog, copyTargetMapId, lineup, showToast]);
+
+  const handleGenerateAegirSwap = useCallback(() => {
+    if (!activeMap) return;
+    if (activeMapFormations.length >= 3) {
+      showToast('当前地图变阵已达 3 套上限', 'warn');
+      return;
+    }
+    const next = createAegirSwapFormation(lineup, activeMap.id, catalog);
+    const created = (next.mapPositions[activeMap.id] ?? []).at(-1);
+    applyEdit(() => next);
+    if (created) setActiveFormationId(created.formationId);
+    showToast('已一键生成阿戈尔换位阵型');
+  }, [activeMap, activeMapFormations.length, applyEdit, catalog, lineup, showToast]);
+
+  const selectWorkshopMap = useCallback((mapId: string) => {
+    setActiveMapId(mapId);
+    setActiveFormationId('');
+    if (!(lineup.mapPositions[mapId]?.length)) {
+      applyEdit(prev => (prev.mapPositions[mapId]?.length ? prev : addMapFormation(prev, mapId)));
+    }
+  }, [applyEdit, lineup.mapPositions]);
+
+  const bossMaps = useMemo(() => catalog.maps.filter(m => m.isBossArena), [catalog.maps]);
+  const normalMaps = useMemo(() => catalog.maps.filter(m => !m.isBossArena), [catalog.maps]);
+  const otherCopyMaps = useMemo(
+    () => catalog.maps.filter(m => m.id !== activeMap?.id),
+    [catalog.maps, activeMap?.id],
+  );
+
+  // Ensure copyTargetMapId stays valid when activeMapId changes
+  useEffect(() => {
+    if (copyTargetMapId === activeMap?.id || !otherCopyMaps.some(m => m.id === copyTargetMapId)) {
+      setCopyTargetMapId(otherCopyMaps[0]?.id ?? '');
+    }
+  }, [activeMap?.id, copyTargetMapId, otherCopyMaps]);
+
+  const draftLabel =
+    draftStatus === 'saved'
+      ? `草稿已保存 ${draftTime}`
+      : draftStatus === 'dirty'
+        ? '草稿保存中…'
+        : draftStatus === 'error'
+          ? '草稿未写入'
+          : '草稿就绪';
+
+  const contextMenuUnit = contextMenu && activeStage
+    ? activeStage.units.find(u => u.opId === contextMenu.opId) ?? null
+    : null;
+  const activeStageIndex = lineup.stages.findIndex(s => s.id === activeStage?.id);
+  const nextStage = activeStageIndex >= 0 ? lineup.stages[activeStageIndex + 1] : undefined;
+
+  const toggleCoverOp = useCallback((opName: string) => {
+    applyEdit(prev => {
+      const current = prev.coverOps ?? [];
+      if (current.includes(opName)) {
+        return { ...prev, coverOps: current.filter(n => n !== opName) };
+      }
+      if (current.length >= 5) {
+        showToast('封面最多展示 5 名干员', 'warn');
+        return prev;
+      }
+      return { ...prev, coverOps: [...current, opName] };
+    });
+  }, [applyEdit, showToast]);
+
+  const previewOps = useMemo(() => {
+    if (lineup.coverOps?.length) {
+      return lineup.coverOps.map(name => ({
+        name,
+        tier: catalog.operatorByName.get(name)?.tierRoman ?? '',
+      }));
+    }
+    const lastPhase = previewComp.phases.at(-1) ?? previewComp.phases[0];
+    return (lastPhase?.fieldOperators ?? []).slice(0, 5);
+  }, [catalog.operatorByName, lineup.coverOps, previewComp.phases]);
+
+  const allSimCovenants = useMemo(() => {
+    const names = new Set<string>([
+      ...previewReadyLineup.alliances.map(a => a.name),
+      ...catalog.coreCovenants,
+      ...catalog.subCovenants,
+    ]);
+    return [...names];
+  }, [catalog.coreCovenants, catalog.subCovenants, previewReadyLineup.alliances]);
+
+  const coreOpCandidates = useMemo(
+    () => [
+      ...new Set(
+        lineup.stages.flatMap(s => s.units.filter(u => u.isCore).map(u => u.opId)),
+      ),
+    ],
+    [lineup.stages],
+  );
+
+  return (
+    <section className="w-shell" aria-label="阵容工坊" hidden={!visible} data-testid="lineup-workshop">
+      {/* 1. Top Global Toolbar */}
+      <header className="w-topbar">
+        <div className="w-topbar-left">
+          <div className="w-title-wrap">
+            <input
+              ref={titleInputRef}
+              type="text"
+              className={`w-input w-title-input${highlightTarget === 'title' ? ' w-highlight-pulse' : ''}`}
+              value={lineup.title}
+              onChange={e => applyEdit(prev => ({ ...prev, title: e.target.value }))}
+              placeholder="输入阵容名称，如：乌萨斯公式化运营"
+              aria-label="阵容标题（必填）"
+              required
+            />
+            {!lineup.title.trim() && (
+              <span className="w-req-dot" title="必填：阵容标题">*</span>
+            )}
+          </div>
+
+          <div className="w-seg-group" role="radiogroup" aria-label="阵容分类">
+            {CATEGORIES.map(cat => (
+              <button
+                key={cat}
+                type="button"
+                role="radio"
+                aria-checked={lineup.category === cat}
+                className="w-seg-btn"
+                onClick={() => applyEdit(prev => ({ ...prev, category: cat }))}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="w-strat-box" ref={stratBoxRef}>
+            <div className="w-popover-anchor">
+              <button
+                type="button"
+                className="w-btn w-strat-trigger"
+                aria-expanded={stratMenuOpen}
+                onClick={() => {
+                  setStratMenuOpen(v => !v);
+                  setTemplateMenuOpen(false);
+                }}
+                title={selectedStrategist ? `${selectedStrategist.name} · ${selectedStrategist.effect}` : '选择推荐策略家'}
+              >
+                {selectedStrategist?.image && (
+                  <img className="w-strat-mini-face" src={selectedStrategist.image} alt="" />
+                )}
+                <span className="w-strat-trigger-text">
+                  {lineup.strategist || '策略家（可选）'}
+                </span>
+                <ChevronDown size={12} />
+              </button>
+
+              {stratMenuOpen && (
+                <div className="w-popover" role="dialog" aria-label="选择推荐策略家">
+                  <div className="w-popover-head">
+                    <Search size={13} />
+                    <input
+                      type="text"
+                      className="w-input"
+                      style={{ flex: 1, height: 26 }}
+                      value={stratQuery}
+                      onChange={e => setStratQuery(e.target.value)}
+                      placeholder={`搜索 ${catalog.strategists.length} 名策略家 / 效果 / 盟约...`}
+                      autoFocus
+                    />
+                    {lineup.strategist && (
+                      <button
+                        type="button"
+                        className="w-btn w-btn-ghost w-btn-xs"
+                        onClick={() => {
+                          applyEdit(prev => ({ ...prev, strategist: '' }));
+                          setStratMenuOpen(false);
+                        }}
+                      >
+                        清除
+                      </button>
+                    )}
+                  </div>
+                  <div className="w-popover-list">
+                    {filteredStrategists.map(s => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className={`w-strat-item${lineup.strategist === s.name ? ' is-selected' : ''}`}
+                        onClick={() => {
+                          applyEdit(prev => ({ ...prev, strategist: s.name }));
+                          setStratMenuOpen(false);
+                        }}
+                      >
+                        <img src={s.image} alt={s.name} loading="lazy" />
+                        <div className="w-strat-item-body">
+                          <strong>{s.name} · {s.title}</strong>
+                          <small>{s.effect}</small>
+                        </div>
+                      </button>
+                    ))}
+                    {filteredStrategists.length === 0 && (
+                      <div className="d-muted" style={{ padding: 10, textAlign: 'center' }}>
+                        无匹配策略家
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <input
+              type="text"
+              className="w-input w-strat-note-input"
+              value={lineup.strategistNote}
+              onChange={e => applyEdit(prev => ({ ...prev, strategistNote: e.target.value }))}
+              placeholder="策略备注（选填）"
+              aria-label="策略家简短备注"
+            />
+          </div>
+
+          <div className="w-popover-anchor" ref={templateBoxRef}>
+            <button
+              type="button"
+              className="w-btn"
+              aria-expanded={templateMenuOpen}
+              onClick={() => {
+                setTemplateMenuOpen(v => !v);
+                setStratMenuOpen(false);
+              }}
+            >
+              <BookOpen size={13} />
+              <span>复刻 / 模板</span>
+              <ChevronDown size={12} />
+            </button>
+
+            {templateMenuOpen && (
+              <div className="w-popover is-narrow" role="menu" aria-label="复刻与模板操作">
+                <div className="w-menu-list">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="w-menu-item"
+                    onClick={() => {
+                      setTemplateMenuOpen(false);
+                      loadLineupIntoEditor(createDefaultWorkshopLineup(catalog), '已新建空白阵容');
+                    }}
+                  >
+                    <FilePlus2 size={14} />
+                    <span>新建空白阵容</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="w-menu-item"
+                    onClick={() => {
+                      setTemplateMenuOpen(false);
+                      setConfirmDeleteId(null);
+                      setDialog('savedLibrary');
+                    }}
+                  >
+                    <FolderOpen size={14} />
+                    <span>从本地已保存载入 ({savedLineups.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="w-menu-item"
+                    onClick={() => {
+                      setTemplateMenuOpen(false);
+                      setDialog('officialTemplates');
+                    }}
+                  >
+                    <Sparkles size={14} />
+                    <span>复刻官方 / 社区公式 ({META_COMPS.length})</span>
+                  </button>
+                  <div className="w-menu-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="w-menu-item"
+                    onClick={() => {
+                      setTemplateMenuOpen(false);
+                      setImportError('');
+                      setDialog('importJson');
+                    }}
+                  >
+                    <Upload size={14} />
+                    <span>导入 JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="w-menu-item"
+                    onClick={() => {
+                      setTemplateMenuOpen(false);
+                      handleExportJson();
+                    }}
+                  >
+                    <Download size={14} />
+                    <span>导出 JSON 备份</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <span className={`w-draft-status is-${draftStatus}`} title="每次编辑后 400ms 自动保存到本地草稿">
+            {draftLabel}
+          </span>
+        </div>
+
+        <div className="w-topbar-views" role="tablist" aria-label="工坊子视图">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'stages'}
+            className="w-view-tab"
+            onClick={() => setSubView('stages')}
+          >
+            <span>① 阶段与回合配置</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'maps'}
+            className="w-view-tab"
+            onClick={() => setSubView('maps')}
+          >
+            <span>② 全地图最终站位（选填）</span>
+            <span className={`w-view-badge${configuredMapsCount > 0 ? ' is-active' : ''}`}>
+              {configuredMapsCount}/{catalog.maps.length}
+            </span>
+          </button>
+        </div>
+
+        <div className="w-topbar-actions">
+          <button
+            type="button"
+            className="w-btn"
+            onClick={() => setDialog('previewCard')}
+          >
+            <Eye size={13} />
+            <span>预览卡片</span>
+          </button>
+          <button
+            type="button"
+            className="w-btn"
+            onClick={() => {
+              setPreviewRound(1);
+              setDialog('previewGuide');
+            }}
+          >
+            <Layers size={13} />
+            <span>预览跟打</span>
+          </button>
+          <button
+            type="button"
+            className="w-btn w-btn-primary"
+            onClick={handleValidateAndSave}
+          >
+            <Save size={13} />
+            <span>校验并保存</span>
+          </button>
+        </div>
+      </header>
+
+      {/* 2. View 1: Stages, Units, Rounds & Bottom Pool */}
+      {subView === 'stages' && activeStage && (
+        <div className="w-stages-body">
+          <div className="w-stages-split">
+            {/* Left WYSIWYG Stage Canvas */}
+            <div className="w-canvas">
+              <div className={`w-stage-bar${highlightTarget === 'stages' ? ' w-highlight-pulse' : ''}`}>
+                <div className="w-stage-tabs" role="tablist" aria-label="阵容阶段">
+                  {lineup.stages.map(s => {
+                    const isActive = s.id === activeStage.id;
+                    return (
+                      <div key={s.id} className={`w-stage-tab-group${isActive ? ' is-active' : ''}`}>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          className="w-stage-tab"
+                          onClick={() => {
+                            setActiveStageId(s.id);
+                            setSelectedUnitOpId(null);
+                          }}
+                          onDoubleClick={() => {
+                            setActiveStageId(s.id);
+                            setStageEditorOpen(true);
+                          }}
+                          title="点击切换阶段，双击编辑阶段参数"
+                        >
+                          {s.name}
+                          <small>{s.recommendedLevel}本 · {s.units.length}人</small>
+                        </button>
+                        {isActive && (
+                          <button
+                            type="button"
+                            className="w-stage-edit-btn"
+                            aria-label={`编辑阶段 ${s.name}`}
+                            aria-expanded={stageEditorOpen}
+                            onClick={() => setStageEditorOpen(v => !v)}
+                            title="编辑阶段名称、本数、起止回合或删除"
+                          >
+                            <Pencil size={11} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    className="w-btn w-btn-xs"
+                    disabled={lineup.stages.length >= 15}
+                    onClick={handleAddStage}
+                    title="从当前或最长阶段拆分新阶段并继承干员"
+                  >
+                    <Plus size={12} />
+                    <span>新增阶段</span>
+                  </button>
+                </div>
+
+                {/* Prep Zone Right-aligned Strip */}
+                <div className="w-prep-strip" aria-label="整备区">
+                  <span className="w-prep-label">整备区 [{lineup.prepZone.length} 席]</span>
+                  {lineup.prepZone.length > 0 && (
+                    <div className="w-prep-avatars">
+                      {lineup.prepZone.map(name => (
+                        <button
+                          key={name}
+                          type="button"
+                          className="w-prep-chip"
+                          onClick={() => applyEdit(prev => togglePrepZoneUnit(prev, name, activeStage.id, catalog))}
+                          title={`点击从整备区移出：${name}`}
+                        >
+                          <span className="w-avatar-xs">
+                            <OperatorAvatar name={name} size="sm" showName={false} showTier={false} />
+                          </span>
+                          <span>{name}</span>
+                          <X size={10} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="w-prep-mode-btn"
+                    aria-pressed={addTarget === 'prep'}
+                    onClick={() => {
+                      setAddTarget(prev => {
+                        const next = prev === 'prep' ? 'stage' : 'prep';
+                        if (next === 'prep') {
+                          setDrawerOpen(true);
+                          setDrawerTab('operators');
+                        }
+                        return next;
+                      });
+                    }}
+                    title="开启后点击底部干员库加入整备区，否则加入当前阶段"
+                  >
+                    {addTarget === 'prep' ? '✓ 正在加入整备区' : '+ 添加到整备区'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Lightweight Stage Meta Editor */}
+              {stageEditorOpen && (
+                <div className="w-stage-meta-popover" aria-label="阶段属性编辑">
+                  <div className="w-stage-meta-field">
+                    <label htmlFor="w-stage-name">阶段名称</label>
+                    <input
+                      id="w-stage-name"
+                      type="text"
+                      className="w-input"
+                      value={activeStage.name}
+                      onChange={e =>
+                        applyEdit(prev => updateStageMeta(prev, activeStage.id, { name: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="w-stage-meta-field">
+                    <label>推荐本数</label>
+                    <div className="w-seg-group">
+                      {SHOP_LEVELS.map(lv => (
+                        <button
+                          key={lv}
+                          type="button"
+                          className="w-seg-btn"
+                          aria-pressed={activeStage.recommendedLevel === lv}
+                          onClick={() =>
+                            applyEdit(prev =>
+                              updateStageMeta(prev, activeStage.id, { recommendedLevel: lv }),
+                            )
+                          }
+                        >
+                          {lv}本
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="w-stage-meta-field">
+                    <label htmlFor="w-stage-start">起始回合 (1–15)</label>
+                    <input
+                      id="w-stage-start"
+                      type="number"
+                      min={1}
+                      max={15}
+                      disabled={activeStageIndex === 0}
+                      className="w-input"
+                      value={activeStage.startRound}
+                      onChange={e =>
+                        applyEdit(prev =>
+                          updateStageMeta(prev, activeStage.id, {
+                            startRound: Number(e.target.value) || activeStage.startRound,
+                          }),
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="w-stage-meta-field">
+                    <label htmlFor="w-stage-end">结束回合 (1–15)</label>
+                    <input
+                      id="w-stage-end"
+                      type="number"
+                      min={1}
+                      max={15}
+                      disabled={activeStageIndex === lineup.stages.length - 1}
+                      className="w-input"
+                      value={activeStage.endRound}
+                      onChange={e =>
+                        applyEdit(prev =>
+                          updateStageMeta(prev, activeStage.id, {
+                            endRound: Number(e.target.value) || activeStage.endRound,
+                          }),
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="w-stage-meta-actions">
+                    <button
+                      type="button"
+                      className="w-btn w-btn-danger w-btn-xs"
+                      disabled={lineup.stages.length <= 1}
+                      onClick={() => handleRemoveStage(activeStage.id)}
+                    >
+                      <Trash2 size={11} />
+                      <span>删除此阶段</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="w-btn w-btn-xs"
+                      onClick={() => setStageEditorOpen(false)}
+                    >
+                      收起编辑
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Live Alliances & Required/Optional Toggle Strip */}
+              <div className="w-alliance-bar" aria-label="实时盟约统计">
+                <span className="w-alliance-title">当前阶段盟约</span>
+                {activeAlliances.length > 0 ? (
+                  activeAlliances.map(a => (
+                    <button
+                      key={a.name}
+                      type="button"
+                      className={`w-alliance-pill ${a.required ? 'is-required' : 'is-optional'}`}
+                      onClick={() => handleToggleAlliance(a.name)}
+                      title="点击切换「刚需 / 按需」（影响 01 战术跟打禁选适配分）"
+                    >
+                      <span>{a.count}{a.name}</span>
+                      <small>· {a.required ? '刚需' : '按需'}</small>
+                    </button>
+                  ))
+                ) : (
+                  <span className="d-muted">从下方干员库点选上阵后自动统计盟约权重</span>
+                )}
+              </div>
+
+              {/* 5-Column Operator Grid */}
+              <div className={`w-unit-grid${highlightTarget === 'units' ? ' w-highlight-pulse' : ''}`}>
+                {activeStage.units.map(unit => {
+                  const opEntry = catalog.operatorByName.get(unit.opId);
+                  const tierRoman = romanTiers[unit.tier - 1] ?? 'I';
+                  const isSelected = selectedUnitOpId === unit.opId;
+                  const isFlashing = flashingOpId === unit.opId;
+                  return (
+                    <div
+                      key={unit.opId}
+                      role="button"
+                      tabIndex={0}
+                      data-tier={unit.tier}
+                      className={`w-unit-card${unit.isCore ? ' is-core' : ''}${isSelected ? ' is-selected' : ''}${isFlashing ? ' is-flashing' : ''}`}
+                      onClick={() => setSelectedUnitOpId(prev => (prev === unit.opId ? null : unit.opId))}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedUnitOpId(prev => (prev === unit.opId ? null : unit.opId));
+                        }
+                      }}
+                      onContextMenu={e => {
+                        e.preventDefault();
+                        setSelectedUnitOpId(unit.opId);
+                        setContextMenu({
+                          opId: unit.opId,
+                          x: Math.min(e.clientX, (typeof window !== 'undefined' ? window.innerWidth : 1024) - 180),
+                          y: Math.min(e.clientY, (typeof window !== 'undefined' ? window.innerHeight : 700) - 140),
+                        });
+                      }}
+                      title="点击选中编辑技能/核心/装备，右键打开快捷菜单"
+                    >
+                      <div className="w-unit-card-top">
+                        <span className="w-tier-tag" data-tier={unit.tier}>{tierRoman}</span>
+                        {unit.isCore && <span className="w-core-badge">核心</span>}
+                      </div>
+
+                      <div className="w-unit-card-hero">
+                        <span className="w-avatar-sm">
+                          <OperatorAvatar name={unit.opId} tier={tierRoman} size="sm" showName={false} showTier={false} />
+                        </span>
+                        <div className="w-unit-card-info">
+                          <strong title={unit.opId}>{unit.opId}</strong>
+                          <span className="w-unit-covs" title={opEntry?.covenants.join(' / ')}>
+                            {opEntry?.covenants.join(' · ') || '特约干员'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="w-unit-card-meta">
+                        <span
+                          className="w-skill-pill"
+                          title={opEntry?.skillNames[unit.skill - 1] ?? `${unit.skill}技能`}
+                        >
+                          {unit.skill}技能
+                        </span>
+                        <div className="w-unit-equips">
+                          {unit.equips.slice(0, 3).map(eqName => (
+                            <EquipIcon
+                              key={eqName}
+                              trapId={equipByName.get(eqName)?.trapId}
+                              name={eqName}
+                              size={18}
+                            />
+                          ))}
+                          {unit.equips.length > 3 && (
+                            <small className="d-muted">+{unit.equips.length - 3}</small>
+                          )}
+                        </div>
+                      </div>
+
+                      {unit.note && (
+                        <div className="w-unit-note" title={unit.note}>
+                          {unit.note}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  className="w-add-unit-card"
+                  onClick={() => {
+                    setDrawerOpen(true);
+                    setDrawerTab('operators');
+                    setAddTarget('stage');
+                    window.setTimeout(() => opSearchInputRef.current?.focus(), 30);
+                  }}
+                >
+                  <UserPlus size={18} />
+                  <span>+ 添加干员</span>
+                </button>
+              </div>
+
+              {/* Selected Unit Quick Editor Strip */}
+              {selectedUnit && (
+                <div className="w-unit-editor" aria-label={`编辑干员 ${selectedUnit.opId}`}>
+                  <span className="w-unit-editor-name">
+                    <span>{selectedUnit.opId}</span>
+                  </span>
+
+                  <div className="w-seg-group" aria-label="选择技能">
+                    {([1, 2, 3] as const).map(skillIdx => {
+                      const skillTitle =
+                        catalog.operatorByName.get(selectedUnit.opId)?.skillNames[skillIdx - 1]
+                        ?? `${skillIdx}技能`;
+                      return (
+                        <button
+                          key={skillIdx}
+                          type="button"
+                          className="w-seg-btn"
+                          aria-pressed={selectedUnit.skill === skillIdx}
+                          title={skillTitle}
+                          onClick={() =>
+                            applyEdit(prev =>
+                              updateStageUnit(prev, activeStage.id, selectedUnit.opId, { skill: skillIdx }, catalog),
+                            )
+                          }
+                        >
+                          {skillIdx}技能
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`w-btn w-btn-xs${selectedUnit.isCore ? ' w-btn-primary' : ''}`}
+                    aria-pressed={selectedUnit.isCore}
+                    onClick={() =>
+                      applyEdit(prev =>
+                        updateStageUnit(
+                          prev,
+                          activeStage.id,
+                          selectedUnit.opId,
+                          { isCore: !selectedUnit.isCore },
+                          catalog,
+                        ),
+                      )
+                    }
+                  >
+                    {selectedUnit.isCore ? '★ 核心必选' : '设为必选核心'}
+                  </button>
+
+                  <input
+                    type="text"
+                    className="w-input w-unit-editor-note"
+                    value={selectedUnit.note}
+                    onChange={e =>
+                      applyEdit(prev =>
+                        updateStageUnit(
+                          prev,
+                          activeStage.id,
+                          selectedUnit.opId,
+                          { note: e.target.value },
+                          catalog,
+                        ),
+                      )
+                    }
+                    placeholder="备注（如：留对子 / 对空）"
+                    aria-label="干员备注"
+                  />
+
+                  <button
+                    type="button"
+                    className="w-btn w-btn-xs"
+                    disabled={!nextStage || nextStage.units.some(u => u.opId === selectedUnit.opId)}
+                    onClick={() => {
+                      applyEdit(prev => copyUnitToNextStage(prev, activeStage.id, selectedUnit.opId, catalog));
+                      showToast(`已复制 ${selectedUnit.opId} 到 ${nextStage?.name}`);
+                    }}
+                    title="复制到下一阶段"
+                  >
+                    <Copy size={11} />
+                    <span>复制到下阶段</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="w-btn w-btn-danger w-btn-xs"
+                    onClick={() => {
+                      const targetId = selectedUnit.opId;
+                      applyEdit(prev => removeStageUnit(prev, activeStage.id, targetId, catalog));
+                      setSelectedUnitOpId(null);
+                    }}
+                  >
+                    <Trash2 size={11} />
+                    <span>移出本阶段</span>
+                  </button>
+
+                  <div className="w-unit-equip-tags">
+                    <span className="d-muted" style={{ fontSize: 11 }}>已挂装备：</span>
+                    {selectedUnit.equips.map(eqName => (
+                      <button
+                        key={eqName}
+                        type="button"
+                        className="w-equip-chip"
+                        onClick={() =>
+                          applyEdit(prev =>
+                            toggleEquipOnUnit(prev, activeStage.id, selectedUnit.opId, eqName, catalog),
+                          )
+                        }
+                        title={`点击卸下 ${eqName}`}
+                      >
+                        <EquipIcon trapId={equipByName.get(eqName)?.trapId} name={eqName} size={16} />
+                        <span>{eqName}</span>
+                        <X size={10} />
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="w-btn w-btn-cyan w-btn-xs"
+                      onClick={() => {
+                        setDrawerOpen(true);
+                        setDrawerTab('equips');
+                      }}
+                    >
+                      点底部装备库配装
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom 2 Tactical Brief Input Cards */}
+              <div className="w-brief-grid">
+                <section className="w-brief-card">
+                  <div className="w-brief-card-head">
+                    <h3>目标盟约与阶段操作</h3>
+                    <small>首行自动同步给右侧「推导」回合</small>
+                  </div>
+                  <textarea
+                    className="w-textarea"
+                    rows={3}
+                    value={activeStage.stageNote}
+                    onChange={e =>
+                      applyEdit(prev =>
+                        updateStageMeta(prev, activeStage.id, { stageNote: e.target.value }),
+                      )
+                    }
+                    placeholder="首行：本阶段核心回合指令（如：保血量拿对子，有余钱升二本）&#10;换行可补充详细运营要点…"
+                  />
+                </section>
+
+                <section className="w-brief-card">
+                  <div className="w-brief-card-head">
+                    <h3>核心装备与技能说明</h3>
+                    <small>写入跟打配装提示</small>
+                  </div>
+                  <textarea
+                    className="w-textarea"
+                    rows={3}
+                    value={activeStage.gearNote}
+                    onChange={e =>
+                      applyEdit(prev =>
+                        updateStageMeta(prev, activeStage.id, { gearNote: e.target.value }),
+                      )
+                    }
+                    placeholder="填写本阶段关键装备去向、转职优先级或技能切换时机…"
+                  />
+                </section>
+              </div>
+            </div>
+
+            {/* Right Panel: 全回合轴 | 打法与出装 */}
+            <aside className="w-side-panel" aria-label="回合轴与构筑总览">
+              <div className="w-side-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideTab === 'rounds'}
+                  className="w-side-tab"
+                  onClick={() => setSideTab('rounds')}
+                >
+                  全回合轴 (R1–R15)
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideTab === 'summary'}
+                  className="w-side-tab"
+                  onClick={() => setSideTab('summary')}
+                >
+                  打法与出装
+                </button>
+              </div>
+
+              <div className="w-side-scroll">
+                {sideTab === 'rounds' ? (
+                  lineup.rounds.map(r => {
+                    const inActiveStage =
+                      r.round >= activeStage.startRound && r.round <= activeStage.endRound;
+                    const isR1Focus = r.round === 1 && highlightTarget === 'r1';
+                    return (
+                      <div
+                        key={r.round}
+                        className={`w-round-row${inActiveStage ? ' is-in-stage' : ''}${isR1Focus ? ' w-highlight-pulse' : ''}`}
+                      >
+                        <span className="w-round-num">R{r.round}</span>
+                        <select
+                          className="w-select w-round-level"
+                          aria-label={`R${r.round} 推荐本数`}
+                          value={r.level}
+                          onChange={e =>
+                            applyEdit(prev =>
+                              updateWorkshopRound(prev, r.round, { level: Number(e.target.value) }),
+                            )
+                          }
+                        >
+                          {SHOP_LEVELS.map(lv => (
+                            <option key={lv} value={lv}>{lv}本</option>
+                          ))}
+                        </select>
+                        <input
+                          ref={r.round === 1 ? r1InputRef : undefined}
+                          type="text"
+                          className="w-input w-round-input"
+                          value={r.instruction}
+                          onChange={e =>
+                            applyEdit(prev =>
+                              updateWorkshopRound(prev, r.round, { instruction: e.target.value }),
+                            )
+                          }
+                          placeholder={r.round === 1 ? '必填：R1 开局指令' : '同步阶段首行，或手动覆盖'}
+                          aria-label={`R${r.round} 回合指令`}
+                        />
+                        <div className="w-round-status">
+                          <span className={`w-mode-badge ${r.isManual ? 'is-manual' : 'is-derived'}`}>
+                            {r.isManual ? '手动' : '推导'}
+                          </span>
+                          {r.isManual && (
+                            <button
+                              type="button"
+                              className="w-round-reset"
+                              onClick={() =>
+                                applyEdit(prev => resetWorkshopRoundToDerived(prev, r.round))
+                              }
+                              title="恢复为所属阶段首行自动推导"
+                              aria-label={`恢复 R${r.round} 为阶段推导`}
+                            >
+                              <RotateCcw size={11} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="w-summary-form">
+                    <div className="w-summary-field">
+                      <label htmlFor="w-sum-build">构筑核心</label>
+                      <textarea
+                        id="w-sum-build"
+                        className="w-textarea"
+                        rows={3}
+                        value={lineup.summary.build}
+                        onChange={e =>
+                          applyEdit(prev => ({
+                            ...prev,
+                            summary: { ...prev.summary, build: e.target.value },
+                          }))
+                        }
+                        placeholder="一句话概括核心思路、终局阵容构成与强弱势期…"
+                      />
+                    </div>
+                    <div className="w-summary-field">
+                      <label htmlFor="w-sum-tempo">节奏运营</label>
+                      <textarea
+                        id="w-sum-tempo"
+                        className="w-textarea"
+                        rows={2}
+                        value={lineup.summary.tempo}
+                        onChange={e =>
+                          applyEdit(prev => ({
+                            ...prev,
+                            summary: { ...prev.summary, tempo: e.target.value },
+                          }))
+                        }
+                        placeholder="如：R2 升二保连胜，R6 升四找核心…"
+                      />
+                    </div>
+                    <div className="w-summary-field">
+                      <label htmlFor="w-sum-gear">核心出装</label>
+                      <textarea
+                        id="w-sum-gear"
+                        className="w-textarea"
+                        rows={3}
+                        value={lineup.summary.gear}
+                        onChange={e =>
+                          applyEdit(prev => ({
+                            ...prev,
+                            summary: { ...prev.summary, gear: e.target.value },
+                          }))
+                        }
+                        placeholder="每行一条装备建议（如：维式重锤优先给主C）…"
+                      />
+                    </div>
+                    <div className="w-summary-field">
+                      <label htmlFor="w-sum-strat-note">策略家补充说明（选填）</label>
+                      <textarea
+                        id="w-sum-strat-note"
+                        className="w-textarea"
+                        rows={2}
+                        value={lineup.strategistNote}
+                        onChange={e =>
+                          applyEdit(prev => ({ ...prev, strategistNote: e.target.value }))
+                        }
+                        placeholder="开局策略选牌或替代策略建议…"
+                      />
+                    </div>
+                    <div className="w-summary-field">
+                      <label>
+                        封面展示干员（最多 5 名，默认取末段前 5）
+                        {Boolean(lineup.coverOps?.length) && (
+                          <button
+                            type="button"
+                            className="w-btn w-btn-ghost w-btn-xs"
+                            style={{ marginLeft: 8 }}
+                            onClick={() => applyEdit(prev => ({ ...prev, coverOps: undefined }))}
+                          >
+                            恢复默认
+                          </button>
+                        )}
+                      </label>
+                      <div className="w-cover-ops-grid">
+                        {deployablePool.map(opName => {
+                          const active = (lineup.coverOps ?? []).includes(opName);
+                          return (
+                            <button
+                              key={opName}
+                              type="button"
+                              className="w-cover-op-btn"
+                              aria-pressed={active}
+                              onClick={() => toggleCoverOp(opName)}
+                            >
+                              {active && <Check size={10} />}
+                              <span>{opName}</span>
+                            </button>
+                          );
+                        })}
+                        {deployablePool.length === 0 && (
+                          <span className="d-muted">先在左侧阶段加入干员</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </aside>
+          </div>
+
+          {/* Bottom OP.GG-style Collapsible Card Drawer */}
+          <section
+            className={`w-drawer${drawerOpen ? '' : ' is-collapsed'}`}
+            aria-label="干员与装备选卡抽屉"
+          >
+            <div className="w-drawer-head">
+              <div className="w-drawer-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={drawerTab === 'operators'}
+                  className="w-drawer-tab"
+                  onClick={() => {
+                    setDrawerTab('operators');
+                    setDrawerOpen(true);
+                  }}
+                >
+                  干员库 ({activeOperators.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={drawerTab === 'equips'}
+                  className="w-drawer-tab"
+                  onClick={() => {
+                    setDrawerTab('equips');
+                    setDrawerOpen(true);
+                  }}
+                >
+                  装备库 ({catalog.equips.length})
+                </button>
+              </div>
+
+              <div className="w-drawer-head-right">
+                {drawerTab === 'operators' ? (
+                  <span className="w-drawer-hint">
+                    {addTarget === 'prep'
+                      ? '点击干员将加入：整备区'
+                      : `点击干员将加入：${activeStage.name}`}
+                  </span>
+                ) : (
+                  <span className="w-drawer-hint">
+                    {selectedUnit
+                      ? `点击装备直接挂载至：${selectedUnit.opId}`
+                      : '先在上方点击选中一名干员即可一键配装'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="w-btn w-btn-ghost w-btn-xs"
+                  aria-expanded={drawerOpen}
+                  onClick={() => setDrawerOpen(v => !v)}
+                >
+                  {drawerOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                  <span>{drawerOpen ? '折叠抽屉' : '展开选卡池'}</span>
+                </button>
+              </div>
+            </div>
+
+            {drawerOpen && drawerTab === 'operators' && (
+              <>
+                <div className="w-drawer-filters">
+                  <div className="w-seg-group" aria-label="干员等阶筛选">
+                    <button
+                      type="button"
+                      className="w-seg-btn"
+                      aria-pressed={opTierFilter === undefined}
+                      onClick={() => setOpTierFilter(undefined)}
+                    >
+                      全部
+                    </button>
+                    {romanTiers.map((roman, idx) => (
+                      <button
+                        key={roman}
+                        type="button"
+                        className="w-seg-btn"
+                        aria-pressed={opTierFilter === idx + 1}
+                        onClick={() => setOpTierFilter(prev => (prev === idx + 1 ? undefined : idx + 1))}
+                      >
+                        {roman}
+                      </button>
+                    ))}
+                  </div>
+
+                  <select
+                    className="w-select"
+                    aria-label="核心盟约筛选"
+                    value={opCoreCov}
+                    onChange={e => setOpCoreCov(e.target.value)}
+                  >
+                    <option value="">核心盟约：全部</option>
+                    {catalog.coreCovenants.map(cov => (
+                      <option key={cov} value={cov}>{cov}</option>
+                    ))}
+                  </select>
+
+                  <select
+                    className="w-select"
+                    aria-label="附加盟约筛选"
+                    value={opSubCov}
+                    onChange={e => setOpSubCov(e.target.value)}
+                  >
+                    <option value="">附加盟约：全部</option>
+                    {catalog.subCovenants.map(cov => (
+                      <option key={cov} value={cov}>{cov}</option>
+                    ))}
+                  </select>
+
+                  <div className="w-drawer-search">
+                    <Search size={13} />
+                    <input
+                      ref={opSearchInputRef}
+                      type="text"
+                      className="w-input"
+                      value={opQuery}
+                      onChange={e => setOpQuery(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && filteredOperators[0]) {
+                          e.preventDefault();
+                          handlePickOperator(filteredOperators[0]);
+                          setOpQuery('');
+                        }
+                      }}
+                      placeholder="搜干员（中文/拼音/首字母/简称），按 Enter 直接加入当前阶段"
+                      aria-label="搜索干员"
+                    />
+                  </div>
+
+                  {(opTierFilter !== undefined || opCoreCov || opSubCov || opQuery) && (
+                    <button
+                      type="button"
+                      className="w-btn w-btn-ghost w-btn-xs"
+                      onClick={() => {
+                        setOpTierFilter(undefined);
+                        setOpCoreCov('');
+                        setOpSubCov('');
+                        setOpQuery('');
+                      }}
+                    >
+                      重置
+                    </button>
+                  )}
+                </div>
+
+                <div className="w-drawer-grid" role="list" aria-label="可选干员列表">
+                  {filteredOperators.map(op => {
+                    const inStage = activeStage.units.some(u => u.opId === op.name);
+                    const inPrep = lineup.prepZone.includes(op.name);
+                    return (
+                      <button
+                        key={op.name}
+                        type="button"
+                        role="listitem"
+                        className={`w-pool-card${(addTarget === 'prep' ? inPrep : inStage) ? ' is-in-stage' : ''}`}
+                        onClick={() => handlePickOperator(op)}
+                        title={`${op.name}（${op.tierRoman} · ${op.covenants.join('/')}）`}
+                      >
+                        <span className="w-avatar-xs">
+                          <OperatorAvatar name={op.name} tier={op.tierRoman} size="sm" showName={false} showTier={false} />
+                        </span>
+                        <div className="w-pool-card-meta">
+                          <div className="w-pool-card-name">
+                            <span className="w-tier-tag" data-tier={op.tier}>{op.tierRoman}</span>
+                            <span>{op.name}</span>
+                          </div>
+                          <span className="w-pool-card-sub">{op.covenants.join(' · ')}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                  {filteredOperators.length === 0 && (
+                    <div className="d-muted" style={{ gridColumn: '1 / -1', padding: 14, textAlign: 'center' }}>
+                      没有匹配的干员，试试清空筛选条件
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {drawerOpen && drawerTab === 'equips' && (
+              <>
+                <div className="w-drawer-filters">
+                  <div className="w-seg-group" aria-label="装备分类筛选">
+                    {(['全部', '转职装备', '核心装备'] as const).map(cat => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className="w-seg-btn"
+                        aria-pressed={equipCategoryFilter === cat}
+                        onClick={() => setEquipCategoryFilter(cat)}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="w-drawer-search">
+                    <Search size={13} />
+                    <input
+                      type="text"
+                      className="w-input"
+                      value={equipQuery}
+                      onChange={e => setEquipQuery(e.target.value)}
+                      placeholder="搜装备名称 / 转职盟约 / 效果…"
+                      aria-label="搜索装备"
+                    />
+                  </div>
+                </div>
+
+                <div className="w-drawer-grid is-equips" role="list" aria-label="可选装备列表">
+                  {filteredEquips.map(eq => {
+                    const equipped = selectedUnit?.equips.includes(eq.name) ?? false;
+                    return (
+                      <button
+                        key={eq.id}
+                        type="button"
+                        role="listitem"
+                        className={`w-pool-card${equipped ? ' is-equipped' : ''}`}
+                        onClick={() => handleToggleEquip(eq)}
+                        title={`${eq.name}（${eq.tier}阶 · ${eq.price}费）\n普通：${eq.normalDesc}\n精锐：${eq.eliteDesc}${eq.recipeText ? `\n${eq.recipeText}` : ''}`}
+                      >
+                        <EquipIcon trapId={eq.trapId} name={eq.name} size={26} />
+                        <div className="w-pool-card-meta">
+                          <div className="w-pool-card-name">
+                            <span>{eq.name}</span>
+                            {eq.covenant && (
+                              <span className="w-equip-transfer-tag">{eq.covenant}转</span>
+                            )}
+                          </div>
+                          <span className="w-pool-card-sub">{eq.normalDesc}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* 3. View 2: 10x6 Full Map Final Placements */}
+      {subView === 'maps' && activeMap && (
+        <div className="w-maps-body">
+          {/* Left Map Group List */}
+          <aside className="w-maps-sidebar" aria-label="地图列表">
+            <div className="w-map-group-title">
+              <span>领袖 / 终局场地</span>
+              <span>{bossMaps.length}</span>
+            </div>
+            <div className="w-map-list">
+              {bossMaps.map(m => {
+                const placedSet = new Set(
+                  (lineup.mapPositions[m.id] ?? []).flatMap(f => f.placements.map(p => p.opId)),
+                );
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className="w-map-item"
+                    aria-selected={m.id === activeMap.id}
+                    onClick={() => selectWorkshopMap(m.id)}
+                    title={m.name}
+                  >
+                    <img src={m.imageUrl} alt="" />
+                    <div className="w-map-item-info">
+                      <small>{m.region}</small>
+                      <strong>{m.shortName}</strong>
+                    </div>
+                    <span className={`w-map-badge ${placedSet.size > 0 ? 'is-set' : 'is-unset'}`}>
+                      {placedSet.size > 0 ? `✓ ${placedSet.size}人` : '未配'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {normalMaps.length > 0 && (
+              <details>
+                <summary className="w-map-group-title" style={{ cursor: 'pointer' }}>
+                  <span>常规场地</span>
+                  <span>{normalMaps.length}</span>
+                </summary>
+                <div className="w-map-list" style={{ marginTop: 5 }}>
+                  {normalMaps.map(m => {
+                    const placedSet = new Set(
+                      (lineup.mapPositions[m.id] ?? []).flatMap(f => f.placements.map(p => p.opId)),
+                    );
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className="w-map-item"
+                        aria-selected={m.id === activeMap.id}
+                        onClick={() => selectWorkshopMap(m.id)}
+                      >
+                        <img src={m.imageUrl} alt="" />
+                        <div className="w-map-item-info">
+                          <small>{m.region}</small>
+                          <strong>{m.shortName}</strong>
+                        </div>
+                        <span className={`w-map-badge ${placedSet.size > 0 ? 'is-set' : 'is-unset'}`}>
+                          {placedSet.size > 0 ? `✓ ${placedSet.size}人` : '未配'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
+
+            <div className="w-map-copy-box">
+              <label htmlFor="w-copy-target-map">将当前阵型复制到其他地图</label>
+              <div className="w-map-copy-row">
+                <select
+                  id="w-copy-target-map"
+                  className="w-select"
+                  value={copyTargetMapId}
+                  onChange={e => setCopyTargetMapId(e.target.value)}
+                >
+                  {otherCopyMaps.map(m => (
+                    <option key={m.id} value={m.id}>
+                      {m.region} · {m.shortName}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="w-btn w-btn-xs"
+                  disabled={!activeFormation || !copyTargetMapId}
+                  onClick={handleCopyFormation}
+                >
+                  <Copy size={11} />
+                  <span>复制</span>
+                </button>
+              </div>
+            </div>
+          </aside>
+
+          {/* Right 10x6 Interactive Tactical Grid */}
+          <div className="w-maps-workspace">
+            {aegirActive && (
+              <div className="w-aegir-banner">
+                <span>检测到阿戈尔体系 · 建议配置换位阵型</span>
+                <button
+                  type="button"
+                  className="w-btn w-btn-cyan w-btn-xs"
+                  disabled={activeMapFormations.length >= 3}
+                  onClick={handleGenerateAegirSwap}
+                  title={activeMapFormations.length >= 3 ? '当前地图变阵已达 3 套上限' : '复制主阵型并自动交换阿戈尔与邻位坐标'}
+                >
+                  <Plus size={12} />
+                  <span>一键生成换位阵型</span>
+                </button>
+              </div>
+            )}
+
+            {activeFormation && (
+              <div className="w-formation-bar">
+                <div className="w-formation-tabs" role="tablist" aria-label="当前地图变阵">
+                  {activeMapFormations.map(f => (
+                    <button
+                      key={f.formationId}
+                      type="button"
+                      role="tab"
+                      aria-selected={f.formationId === activeFormation.formationId}
+                      className="w-formation-tab"
+                      onClick={() => setActiveFormationId(f.formationId)}
+                    >
+                      {f.name} ({f.placements.length})
+                    </button>
+                  ))}
+                  {activeMapFormations.length < 3 && (
+                    <button
+                      type="button"
+                      className="w-btn w-btn-xs"
+                      onClick={() => {
+                        const next = addMapFormation(lineup, activeMap.id);
+                        const created = (next.mapPositions[activeMap.id] ?? []).at(-1);
+                        applyEdit(() => next);
+                        if (created) setActiveFormationId(created.formationId);
+                      }}
+                    >
+                      <Plus size={11} />
+                      <span>新增变阵</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="w-formation-meta">
+                  <input
+                    type="text"
+                    className="w-input"
+                    style={{ width: 112 }}
+                    value={activeFormation.name}
+                    onChange={e =>
+                      applyEdit(prev =>
+                        updateMapFormationMeta(prev, activeMap.id, activeFormation.formationId, {
+                          name: e.target.value,
+                        }),
+                      )
+                    }
+                    placeholder="阵型名称"
+                    aria-label="阵型名称"
+                  />
+                  <input
+                    type="text"
+                    className="w-input"
+                    style={{ flex: '1 1 150px', minWidth: 120 }}
+                    value={activeFormation.condition}
+                    onChange={e =>
+                      applyEdit(prev =>
+                        updateMapFormationMeta(prev, activeMap.id, activeFormation.formationId, {
+                          condition: e.target.value,
+                        }),
+                      )
+                    }
+                    placeholder="触发条件备注（如：Boss 2阶段换位）"
+                    aria-label="变阵触发条件"
+                  />
+                  <button
+                    type="button"
+                    className="w-btn w-btn-danger w-btn-xs"
+                    disabled={activeMapFormations.length <= 1}
+                    onClick={() => {
+                      const remaining = activeMapFormations.filter(
+                        f => f.formationId !== activeFormation.formationId,
+                      );
+                      applyEdit(prev =>
+                        removeMapFormation(prev, activeMap.id, activeFormation.formationId),
+                      );
+                      setActiveFormationId(remaining[0]?.formationId ?? '');
+                    }}
+                    title="至少保留 1 套阵型"
+                  >
+                    <Trash2 size={11} />
+                    <span>删除</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="w-map-legend">
+              <span>{activeMap.name}</span>
+              <span>
+                {selectedMapOpId
+                  ? `已选「${selectedMapOpId}」· 点击任意可部署格放置`
+                  : '先选下方干员再点格子（或拖拽）· 左键已部署格顺时针转朝向 · 右键或点 × 撤下'}
+              </span>
+            </div>
+
+            {activeFormation && (
+              <div className="w-map-board-wrap">
+                <div className="w-map-grid-shell">
+                  <div className="w-map-col-axis" aria-hidden="true">
+                    <span />
+                    {MAP_COL_LABELS.map(label => (
+                      <span key={label}>{label}</span>
+                    ))}
+                  </div>
+                  <div className="w-map-rows-wrap">
+                    <div className="w-map-row-axis" aria-hidden="true">
+                      {Array.from({ length: 6 }, (_, y) => (
+                        <span key={y}>{y + 1}</span>
+                      ))}
+                    </div>
+                    <div className="w-map-grid" role="grid" aria-label={`${activeMap.name} 10×6 战术网格`}>
+                      {activeMap.tiles.map((row, y) =>
+                        row.map((tileKind, x) => {
+                          const placement = activeFormation.placements.find(p => p.x === x && p.y === y);
+                          const canDeploy = isTileDeployable(tileKind);
+                          const terrain = TERRAIN_META[tileKind];
+                          const avatar = placement ? getPrimaryOperatorAvatar(placement.opId) : null;
+                          const opEntry = placement ? catalog.operatorByName.get(placement.opId) : undefined;
+                          const dirMeta = placement ? DIR_ARROW[placement.dir] : null;
+                          const elevWarning = placement
+                            ? checkPlacementElevationWarning(placement.opId, tileKind, catalog)
+                            : null;
+
+                          return (
+                            <div
+                              key={`${x}-${y}`}
+                              role="gridcell"
+                              tabIndex={canDeploy || placement ? 0 : -1}
+                              className={`w-tile ${terrain.className}${canDeploy ? ' is-deployable' : ' is-blocked'}${canDeploy && selectedMapOpId ? ' is-ready' : ''}${placement ? ' is-occupied' : ''}`}
+                              draggable={Boolean(placement)}
+                              onDragStart={e => {
+                                if (placement) e.dataTransfer.setData('text/plain', placement.opId);
+                              }}
+                              onDragOver={e => {
+                                if (canDeploy) e.preventDefault();
+                              }}
+                              onDrop={e => {
+                                if (!canDeploy) return;
+                                e.preventDefault();
+                                const draggedOp = e.dataTransfer.getData('text/plain');
+                                if (!draggedOp) return;
+                                applyEdit(prev =>
+                                  placeUnitOnMap(
+                                    prev,
+                                    activeMap.id,
+                                    activeFormation.formationId,
+                                    draggedOp,
+                                    x,
+                                    y,
+                                    catalog,
+                                  ),
+                                );
+                                setSelectedMapOpId(null);
+                              }}
+                              onClick={() => {
+                                if (!canDeploy) return;
+                                if (selectedMapOpId && selectedMapOpId !== placement?.opId) {
+                                  applyEdit(prev =>
+                                    placeUnitOnMap(
+                                      prev,
+                                      activeMap.id,
+                                      activeFormation.formationId,
+                                      selectedMapOpId,
+                                      x,
+                                      y,
+                                      catalog,
+                                    ),
+                                  );
+                                  setSelectedMapOpId(null);
+                                  return;
+                                }
+                                if (placement) {
+                                  applyEdit(prev =>
+                                    rotateUnitOnMap(
+                                      prev,
+                                      activeMap.id,
+                                      activeFormation.formationId,
+                                      placement.opId,
+                                    ),
+                                  );
+                                }
+                              }}
+                              onContextMenu={e => {
+                                if (!placement) return;
+                                e.preventDefault();
+                                applyEdit(prev =>
+                                  removeUnitFromMap(
+                                    prev,
+                                    activeMap.id,
+                                    activeFormation.formationId,
+                                    placement.opId,
+                                  ),
+                                );
+                              }}
+                              title={
+                                placement
+                                  ? `${formatOrderCircle(placement.order)} ${placement.opId}（${dirMeta?.label ?? ''}）· 左键旋转 / 右键撤下${elevWarning ? `\n⚠ ${elevWarning}` : ''}`
+                                  : `${MAP_COL_LABELS[x]}${y + 1} · ${terrain.label}`
+                              }
+                            >
+                              {placement ? (
+                                <div className="w-tile-unit">
+                                  {avatar ? (
+                                    <img src={avatar} alt={placement.opId} loading="lazy" />
+                                  ) : (
+                                    <span className="w-tile-fallback">{placement.opId.slice(0, 2)}</span>
+                                  )}
+                                  {opEntry?.tierRoman && (
+                                    <span className="w-tile-tier">{opEntry.tierRoman}</span>
+                                  )}
+                                  <span className="w-tile-order">{formatOrderCircle(placement.order)}</span>
+                                  {dirMeta && (
+                                    <span className={`w-tile-dir is-${placement.dir}`} aria-label={dirMeta.label}>
+                                      {dirMeta.glyph}
+                                    </span>
+                                  )}
+                                  {elevWarning && (
+                                    <span className="w-tile-warn" title={elevWarning}>!</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="w-tile-remove"
+                                    aria-label={`撤下 ${placement.opId}`}
+                                    onClick={e => {
+                                      e.stopPropagation();
+                                      applyEdit(prev =>
+                                        removeUnitFromMap(
+                                          prev,
+                                          activeMap.id,
+                                          activeFormation.formationId,
+                                          placement.opId,
+                                        ),
+                                      );
+                                    }}
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="w-tile-label">{terrain.shortLabel}</span>
+                              )}
+                            </div>
+                          );
+                        }),
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Bottom Deployable Operators Tray */}
+            <div className="w-map-tray" aria-label="本阵容待部署干员">
+              <span className="w-tray-title">本阵容待部署干员 ({deployablePool.length})</span>
+              {deployablePool.map(opName => {
+                const placed = activeFormation?.placements.find(p => p.opId === opName);
+                const selected = selectedMapOpId === opName;
+                return (
+                  <button
+                    key={opName}
+                    type="button"
+                    className="w-tray-chip"
+                    aria-pressed={selected}
+                    draggable
+                    onDragStart={e => e.dataTransfer.setData('text/plain', opName)}
+                    onClick={() => setSelectedMapOpId(prev => (prev === opName ? null : opName))}
+                    title={placed ? `${opName} 已部署（第 ${placed.order} 顺位），点击或拖拽可移动位置` : `点击选中 ${opName}，再点地图可部署格放置`}
+                  >
+                    <span className="w-avatar-xs">
+                      <OperatorAvatar name={opName} size="sm" showName={false} showTier={false} />
+                    </span>
+                    <span>{opName}</span>
+                    {placed && (
+                      <span className="w-tray-placed-tag">已在阵 {formatOrderCircle(placed.order)}</span>
+                    )}
+                  </button>
+                );
+              })}
+              {deployablePool.length === 0 && (
+                <span className="d-muted">请先在「① 阶段与回合配置」中加入上阵或整备区干员</span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Right-click Context Menu for Stage Units */}
+      {contextMenu && contextMenuUnit && activeStage && (
+        <div
+          className="w-ctx-menu"
+          role="menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onMouseDown={e => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="w-menu-item"
+            onClick={() => {
+              applyEdit(prev =>
+                updateStageUnit(
+                  prev,
+                  activeStage.id,
+                  contextMenuUnit.opId,
+                  { isCore: !contextMenuUnit.isCore },
+                  catalog,
+                ),
+              );
+              setContextMenu(null);
+            }}
+          >
+            <span>{contextMenuUnit.isCore ? '取消核心必选' : '设为核心必选'}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="w-menu-item"
+            disabled={!nextStage || nextStage.units.some(u => u.opId === contextMenuUnit.opId)}
+            onClick={() => {
+              applyEdit(prev => copyUnitToNextStage(prev, activeStage.id, contextMenuUnit.opId, catalog));
+              setContextMenu(null);
+              showToast(`已复制到 ${nextStage?.name}`);
+            }}
+          >
+            <span>复制到下一阶段</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="w-menu-item is-danger"
+            onClick={() => {
+              const target = contextMenuUnit.opId;
+              applyEdit(prev => removeStageUnit(prev, activeStage.id, target, catalog));
+              if (selectedUnitOpId === target) setSelectedUnitOpId(null);
+              setContextMenu(null);
+            }}
+          >
+            <span>移出本阶段</span>
+          </button>
+        </div>
+      )}
+
+      {/* Lightweight Toast */}
+      {toast && (
+        <div key={toast.id} className={`w-toast is-${toast.tone}`} role="status">
+          {toast.tone === 'warn' || toast.tone === 'error' ? <AlertTriangle size={14} /> : <Check size={14} />}
+          <span>{toast.message}</span>
+        </div>
+      )}
+
+      {/* Modals */}
+      {dialog === 'savedLibrary' && (
+        <DesktopDialog title={`本地已保存自建阵容 (${savedLineups.length})`} onClose={() => setDialog(null)}>
+          <div className="w-modal-stack">
+            {savedLineups.length === 0 ? (
+              <p className="d-muted">暂无本地保存的阵容。完成创作后点击右上角「校验并保存」即可存入此处。</p>
+            ) : (
+              <div className="w-template-list">
+                {savedLineups.map(item => (
+                  <div key={item.id} className="w-template-card">
+                    <div className="w-template-card-head">
+                      <strong>{item.title || '未命名阵容'}</strong>
+                      <span className="w-custom-badge">{item.category}</span>
+                    </div>
+                    <small>
+                      {item.strategist || '无指定策略家'} · {item.stages.length} 阶段 · 更新于 {formatHHMM(item.updatedAt) || '近期'}
+                    </small>
+                    <div className="w-modal-actions" style={{ marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="w-btn w-btn-primary w-btn-xs"
+                        onClick={() => {
+                          loadLineupIntoEditor(item, `已载入「${item.title}」`);
+                          setDialog(null);
+                        }}
+                      >
+                        载入编辑
+                      </button>
+                      <button
+                        type="button"
+                        className="w-btn w-btn-danger w-btn-xs"
+                        onClick={() => handleDeleteSaved(item.id)}
+                      >
+                        {confirmDeleteId === item.id ? '确认删除？' : '删除'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </DesktopDialog>
+      )}
+
+      {dialog === 'officialTemplates' && (
+        <DesktopDialog title={`复刻官方 / 社区公式 (${META_COMPS.length})`} onClose={() => setDialog(null)}>
+          <div className="w-modal-stack w-dialog-preview">
+            <div className="w-modal-actions">
+              <div className="w-drawer-search" style={{ flex: 1 }}>
+                <Search size={13} />
+                <input
+                  type="text"
+                  className="w-input"
+                  value={templateQuery}
+                  onChange={e => setTemplateQuery(e.target.value)}
+                  placeholder="搜索官方/社区阵容名称、策略家、盟约…"
+                />
+              </div>
+              <div className="w-seg-group">
+                {(['全部', ...CATEGORIES] as const).map(diff => (
+                  <button
+                    key={diff}
+                    type="button"
+                    className="w-seg-btn"
+                    aria-pressed={templateDiffFilter === diff}
+                    onClick={() => setTemplateDiffFilter(diff)}
+                  >
+                    {diff}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="w-template-list">
+              {filteredTemplates.map(comp => (
+                <button
+                  key={comp.id}
+                  type="button"
+                  className="w-template-card"
+                  onClick={() => {
+                    const cloned = metaCompGuideToWorkshopLineup(comp, catalog);
+                    loadLineupIntoEditor(cloned, `已套用公式「${comp.title}」`);
+                    setDialog(null);
+                  }}
+                >
+                  <div className="w-template-card-head">
+                    <strong>{comp.title}</strong>
+                    <span className="w-mode-badge is-derived">{comp.difficulty}</span>
+                  </div>
+                  <small>{comp.covenants.join(' · ')}</small>
+                  <small>{comp.strategist || '通用策略'} · {comp.phases.length} 阶段</small>
+                </button>
+              ))}
+            </div>
+          </div>
+        </DesktopDialog>
+      )}
+
+      {dialog === 'importJson' && (
+        <DesktopDialog title="导入阵容 JSON" onClose={() => setDialog(null)}>
+          <div className="w-modal-stack">
+            <div className="w-modal-actions">
+              <input
+                ref={importFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                hidden
+                onChange={e => handleImportFile(e.target.files?.[0])}
+              />
+              <button
+                type="button"
+                className="w-btn"
+                onClick={() => importFileInputRef.current?.click()}
+              >
+                <Upload size={13} />
+                <span>选择本地 .json 文件</span>
+              </button>
+              <span className="d-muted">或直接粘贴导出的阵容 JSON 文本</span>
+            </div>
+            <textarea
+              className="w-textarea"
+              rows={9}
+              value={importText}
+              onChange={e => {
+                setImportText(e.target.value);
+                setImportError('');
+              }}
+              placeholder='在此粘贴 {"schemaVersion": 1, ...} 阵容 JSON'
+            />
+            {importError && (
+              <p role="alert" style={{ color: '#ff8f89', margin: 0 }}>{importError}</p>
+            )}
+            <div className="w-modal-actions">
+              <button
+                type="button"
+                className="w-btn w-btn-primary"
+                disabled={!importText.trim()}
+                onClick={handleImportSubmit}
+              >
+                解析并载入工坊
+              </button>
+              <button type="button" className="w-btn" onClick={() => setDialog(null)}>
+                取消
+              </button>
+            </div>
+          </div>
+        </DesktopDialog>
+      )}
+
+      {dialog === 'previewCard' && (
+        <DesktopDialog title="01 战术跟打 · 列表卡片 1:1 预览" onClose={() => setDialog(null)}>
+          <div className="w-modal-stack w-dialog-preview">
+            <div className="w-ban-sim-box">
+              <div className="w-ban-sim-head">
+                <span>禁选模拟开关（点击标签实时验证适配分与扣分原因）</span>
+                {(simBanState.bannedCovenants.length > 0 || simBanState.bannedOperators.length > 0) && (
+                  <button
+                    type="button"
+                    className="w-btn w-btn-ghost w-btn-xs"
+                    onClick={() => setSimBanState({ bannedCovenants: [], bannedOperators: [] })}
+                  >
+                    清空模拟禁用
+                  </button>
+                )}
+              </div>
+
+              <div className="w-ban-sim-chips">
+                {previewReadyLineup.alliances.map(a => {
+                  const banned = simBanState.bannedCovenants.includes(a.name);
+                  return (
+                    <button
+                      key={a.name}
+                      type="button"
+                      className="w-ban-chip"
+                      aria-pressed={banned}
+                      onClick={() =>
+                        setSimBanState(prev => ({
+                          ...prev,
+                          bannedCovenants: banned
+                            ? prev.bannedCovenants.filter(x => x !== a.name)
+                            : [...prev.bannedCovenants, a.name],
+                        }))
+                      }
+                    >
+                      {banned && <Ban size={11} />}
+                      <span>{a.name}（{a.required ? '刚需' : '按需'}）</span>
+                    </button>
+                  );
+                })}
+                {coreOpCandidates.map(opName => {
+                  const banned = simBanState.bannedOperators.includes(opName);
+                  return (
+                    <button
+                      key={opName}
+                      type="button"
+                      className="w-ban-chip"
+                      aria-pressed={banned}
+                      onClick={() =>
+                        setSimBanState(prev => ({
+                          ...prev,
+                          bannedOperators: banned
+                            ? prev.bannedOperators.filter(x => x !== opName)
+                            : [...prev.bannedOperators, opName],
+                        }))
+                      }
+                    >
+                      {banned && <Ban size={11} />}
+                      <span>核心干员：{opName}</span>
+                    </button>
+                  );
+                })}
+                {!previewReadyLineup.alliances.length && !coreOpCandidates.length && (
+                  <span className="d-muted">当前暂无阶段干员盟约，请展开下方全部盟约测试</span>
+                )}
+              </div>
+
+              <details>
+                <summary className="d-muted" style={{ cursor: 'pointer', fontSize: 11.5 }}>
+                  模拟全部核心 / 附加盟约 ({allSimCovenants.length})
+                </summary>
+                <div className="w-ban-sim-chips" style={{ marginTop: 6 }}>
+                  {allSimCovenants.map(name => {
+                    const banned = simBanState.bannedCovenants.includes(name);
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        className="w-ban-chip"
+                        aria-pressed={banned}
+                        onClick={() =>
+                          setSimBanState(prev => ({
+                            ...prev,
+                            bannedCovenants: banned
+                              ? prev.bannedCovenants.filter(x => x !== name)
+                              : [...prev.bannedCovenants, name],
+                          }))
+                        }
+                      >
+                        {banned && <Ban size={11} />}
+                        <span>{name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+            </div>
+
+            <div className="w-preview-card-wrap">
+              <div className="d-comp-card">
+                <div className="d-card-kicker">
+                  <span>自建 · {previewComp.difficulty}</span>
+                  <small title={previewComp.strategist}>{previewComp.strategist || '通用策略'}</small>
+                </div>
+                <h3>{previewComp.title || '（未填写阵容标题）'}</h3>
+                <div className="d-preview-ops">
+                  {previewOps.map((op, idx) => (
+                    <OperatorAvatar key={`${op.name}-${idx}`} name={op.name} tier={op.tier} size="sm" />
+                  ))}
+                </div>
+                <div className="d-tags">
+                  {previewComp.covenants.map(cov => (
+                    <span
+                      key={cov}
+                      className={simBanState.bannedCovenants.some(b => cov.includes(b)) ? 'is-hit' : ''}
+                    >
+                      {cov}
+                    </span>
+                  ))}
+                </div>
+                <div className={`d-fit d-fit-${previewEvaluation.status}`}>
+                  <strong>
+                    {previewEvaluation.status === 'optimal' ? <Check size={14} /> : <Ban size={14} />}
+                    {previewEvaluation.statusLabel}
+                  </strong>
+                  <span>{summarizeBlockedReasons(previewEvaluation.blockedReasons, previewComp.subtitle || '暂无构筑副标题')}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="w-preview-reasons">
+              <strong>实时适配诊断（{previewEvaluation.score} 分）：</strong>
+              {previewEvaluation.blockedReasons.length > 0 ? (
+                <ul>
+                  {previewEvaluation.blockedReasons.map(reason => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="d-success" style={{ marginLeft: 6 }}>
+                  当前禁选未命中该阵容关键盟约或核心干员
+                </span>
+              )}
+              <div className="d-muted" style={{ marginTop: 4 }}>
+                对策建议：{previewEvaluation.pivotAdvice}
+              </div>
+            </div>
+          </div>
+        </DesktopDialog>
+      )}
+
+      {dialog === 'previewGuide' && (
+        <DesktopDialog title="01 战术跟打 · 实战视角 1:1 预览" onClose={() => setDialog(null)}>
+          <div className="w-dialog-wide w-guide-preview-host">
+            <Suspense fallback={<p className="d-muted">正在加载跟打视图…</p>}>
+              <LazyDesktopCompGuide
+                comp={previewComp}
+                evaluations={[previewEvaluation]}
+                bans={simBanState}
+                round={previewRound}
+                onRound={setPreviewRound}
+                onSelectComp={() => {}}
+                onBack={() => setDialog(null)}
+                onOpenImage={() => {}}
+                onCovenants={() => showToast('预览模式下盟约百科跳转已禁用')}
+                customMapPositions={lineup.mapPositions}
+              />
+            </Suspense>
+          </div>
+        </DesktopDialog>
+      )}
+
+      {dialog === 'validationErrors' && (
+        <DesktopDialog title="校验未通过 · 请先补全必填项" onClose={() => setDialog(null)}>
+          <div className="w-modal-stack">
+            <p className="d-muted" style={{ margin: 0 }}>
+              以下项目未满足发布规范，点击右侧按钮可直接定位修复：
+            </p>
+            {validationIssues.map((issue, idx) => (
+              <div key={`${issue.field}-${idx}`} className="w-issue-row">
+                <span>{issue.message}</span>
+                <button
+                  type="button"
+                  className="w-btn w-btn-primary w-btn-xs"
+                  onClick={() => handleFixIssue(issue)}
+                >
+                  <span>去修复</span>
+                  <ArrowRight size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </DesktopDialog>
+      )}
+
+      {dialog === 'saveSuccess' && (
+        <DesktopDialog title="校验通过 · 已保存到本地阵容库" onClose={() => setDialog(null)}>
+          <div className="w-modal-stack">
+            <div className="w-success-banner">
+              <div>
+                <strong>{lineup.title}</strong>
+                <div className="d-muted">已同步至「01 战术跟打」与桌面/无线副屏共享阵容列表</div>
+              </div>
+              <span className="w-future-badge">社区广场云端发布（即将开放）</span>
+            </div>
+
+            <div className="w-modal-actions">
+              {onGoToGuide && (
+                <button
+                  type="button"
+                  className="w-btn w-btn-primary"
+                  onClick={() => {
+                    setDialog(null);
+                    onGoToGuide(lastSavedId);
+                  }}
+                >
+                  <MapPin size={13} />
+                  <span>立即前往 01 战术跟打使用</span>
+                </button>
+              )}
+              <button type="button" className="w-btn" onClick={handleExportJson}>
+                <Download size={13} />
+                <span>导出 JSON 备份</span>
+              </button>
+              <button type="button" className="w-btn" onClick={() => void handleCopyShareJson()}>
+                <Copy size={13} />
+                <span>{copiedShare ? '已复制分享 JSON ✓' : '复制社区分享 JSON'}</span>
+              </button>
+            </div>
+          </div>
+        </DesktopDialog>
+      )}
+    </section>
+  );
+}
+
+export default LineupWorkshopView;

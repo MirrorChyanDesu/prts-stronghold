@@ -103,6 +103,40 @@ test('full UI patch skips BGM by default and includes it when static directories
   }
 });
 
+test('allowlisted static files reach the extracted ZIP through the CLI', t => {
+  const { script, key, dist, tmp } = patchWorkspace(t);
+  const dir = path.join(dist, 'assets', 'avatars');
+  fs.mkdirSync(dir, {recursive:true});
+  for (const name of ['new.png', 'second.png', 'old.png']) fs.writeFileSync(path.join(dir,name),name);
+  execFileSync(process.execPath, [script, '--product', 'stronghold', '--dist', dist, '--out', tmp, '--key', key,
+    '--native-versions', '2.0.1', '--patch', '1', '--include-assets', 'assets\\avatars\\new.png,assets/avatars/second.png,index.html']);
+  const dest = path.join(tmp, 'extracted');
+  extractSafeZip(fs.readFileSync(path.join(tmp,'PRTS-HotUI-stronghold-p1.zip')),dest);
+  assert.deepEqual(fs.readdirSync(path.join(dest,'assets','avatars')).sort(), ['new.png','second.png']);
+  assert.equal(fs.readFileSync(path.join(dest,'assets','avatars','new.png'),'utf8'),'new.png');
+});
+
+test('asset whitelist rejects missing, unsafe, repeated and non-regular entries and shares both extraction limits', t => {
+  const { buildHotPatch, key, dist, tmp } = patchWorkspace(t);
+  const build = includeAssets => buildHotPatch({product:'stronghold', key, dist, out:tmp, nativeVersions:'2.0.1', patch:1, includeAssets});
+  const dir = path.join(dist,'assets','avatars');
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'a.png'),'a');
+  assert.throws(()=>build('assets/avatars/missing.png'),/Missing.*missing.png/);
+  assert.throws(()=>build('assets/avatars'),/Unsupported/);
+  assert.throws(()=>build(['assets/avatars/a.png','assets\\avatars\\A.png']),/Duplicate/);
+  for (const name of ['../out','/etc/test','C:\\file','assets/../test','\\\\server\\test','assets/avatars/nul']) {
+    assert.throws(()=>build(name),/Unsafe/);
+  }
+  fs.symlinkSync(tmp,path.join(dir,'linked'),process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(()=>build('assets/avatars/linked/test.pem'),/Unsupported/);
+  fs.writeFileSync(path.join(dir,'big'),'');
+  fs.truncateSync(path.join(dir,'big'),30*1024*1024);
+  assert.throws(()=>build('assets/avatars/big'),/limits/);
+  for (let i=0;i<498;i++) fs.writeFileSync(path.join(dist,'chunk'+i),'');
+  assert.throws(()=>build('assets/avatars/a.png'),/limits/);
+});
+
 test('multi-native build signs one ZIP independently for each native version', (t) => {
   const { buildHotPatch, key, dist, tmp, script } = patchWorkspace(t);
   const nativeVersions = ['2.2.0', '2.2.3', '2.4.0'];

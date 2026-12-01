@@ -43,16 +43,28 @@ import { useReportPersistence } from './desktop/useReportPersistence';
 import { LanSyncDialog } from './desktop/LanSyncDialog';
 import MumuDrawerApp from './desktop/MumuDrawerApp';
 import { FunToolsView } from './desktop/FunToolsView';
+import { getActiveSeasonCatalog, subscribeSeasonCatalog } from './data/seasonCatalog';
+import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './desktop/lineupWorkshopModel';
+import { loadSavedWorkshopLineups } from './desktop/lineupWorkshopStorage';
 import { useTacticalRadio } from './desktop/tacticalRadio';
 import { BanPickState, getRecommendedPaceForRound } from './utils/tacticalLogic';
 import './desktop/desktop.css';
 import './desktop/mumuDrawer.css';
+import './desktop/lineupWorkshop.css';
 
-type PrimaryDomain = 'guide' | 'reports' | 'reference' | 'fun';
+type PrimaryDomain = 'guide' | 'reports' | 'reference' | 'fun' | 'workshop';
 type ReferenceTab = PactReferenceTab | 'transfers';
 
 const desktopAPI = window.electronAPI;
 const BattleReportsView = lazy(() => import('./desktop/BattleReportsView'));
+const LineupWorkshopView = lazy(() => import('./desktop/LineupWorkshopView'));
+
+const WorkshopKeepAlivePanel = React.memo(
+  function WorkshopKeepAlivePanel({ active, children }: { active: boolean; children: React.ReactNode }) {
+    return <div hidden={!active}>{children}</div>;
+  },
+  (prev, next) => !prev.active && !next.active,
+);
 
 const mumuDemoParam = typeof window !== 'undefined'
   ? new URLSearchParams(window.location.search).get('mumu-demo')
@@ -83,9 +95,15 @@ export default function App() {
 
   const [activeDomain, setActiveDomain] = useState<PrimaryDomain>('guide');
   const [hasOpenedReference, setHasOpenedReference] = useState(false);
+  const [hasOpenedWorkshop, setHasOpenedWorkshop] = useState(false);
   const [referenceTab, setReferenceTab] = useState<PactReferenceTab>('operators');
+  const [seasonCatalog, setSeasonCatalog] = useState(() => getActiveSeasonCatalog());
+  useEffect(() => subscribeSeasonCatalog(() => setSeasonCatalog(getActiveSeasonCatalog())), []);
+  const [savedWorkshopLineups, setSavedWorkshopLineups] = useState<WorkshopLineup[]>(() => loadSavedWorkshopLineups());
+  const [workshopEditRequest, setWorkshopEditRequest] = useState<{ lineupId?: string; nonce: number } | null>(null);
   const switchDomain = useCallback((next: PrimaryDomain) => {
     if (next === 'reference') setHasOpenedReference(true);
+    if (next === 'workshop') setHasOpenedWorkshop(true);
     startTransition(() => setActiveDomain(next));
   }, []);
   const handleOpenImage = useCallback((url: string, title: string) => {
@@ -295,7 +313,32 @@ export default function App() {
     });
   }, []);
 
-  const activeComp = META_COMPS.find((c) => c.id === selectedCompId) || META_COMPS[0];
+  const openWorkshop = useCallback((editLineupId?: string) => {
+    setHasOpenedWorkshop(true);
+    setWorkshopEditRequest(prev => ({ lineupId: editLineupId, nonce: (prev?.nonce ?? 0) + 1 }));
+    startTransition(() => setActiveDomain('workshop'));
+  }, []);
+
+  const handleGoToGuideFromWorkshop = useCallback((compId: string) => {
+    setSelectedCompId(compId);
+    setGuideStage('detail');
+    startTransition(() => setActiveDomain('guide'));
+  }, []);
+
+  const customComps = useMemo(
+    () => savedWorkshopLineups.map(l => workshopLineupToMetaCompGuide(l, seasonCatalog)),
+    [savedWorkshopLineups, seasonCatalog],
+  );
+  const allComps = useMemo(
+    () => (customComps.length ? [...customComps, ...META_COMPS] : META_COMPS),
+    [customComps],
+  );
+  const workshopMapPositions = useMemo(
+    () => Object.fromEntries(savedWorkshopLineups.map(l => [l.id.startsWith('workshop-') ? l.id : `workshop-${l.id}`, l.mapPositions])),
+    [savedWorkshopLineups],
+  );
+
+  const activeComp = allComps.find((c) => c.id === selectedCompId) || allComps[0] || META_COMPS[0];
   const activeMap: TacticalMapData =
     TACTICAL_MAPS.find((m) => m.id === selectedMapId) || TACTICAL_MAPS[0];
   const currentLayout =
@@ -415,6 +458,7 @@ export default function App() {
           else setWindowMode('wide');
         }}
         onCollapseToHud={desktopAPI?.windowLayout?.collapseToHud ? () => void desktopAPI.windowLayout?.collapseToHud?.() : undefined}
+        customComps={customComps}
       />
     );
   }
@@ -480,6 +524,17 @@ export default function App() {
           >
             <span className="d-nav-code">{desktopAPI?.battleReports || isMumuDemo ? '04' : '03'}</span>趣味工具
             {tacticalRadio.isPlaying && <span className="d-nav-live-dot" aria-hidden="true" />}
+          </a>
+          <a
+            href="#workshop"
+            aria-current={activeDomain === 'workshop' ? 'page' : undefined}
+            onClick={(e) => {
+              e.preventDefault();
+              switchDomain('workshop');
+            }}
+            title="阵容工坊：双视图创作、禁选适配预览与全地图站位配置"
+          >
+            <span className="d-nav-code">{desktopAPI?.battleReports || isMumuDemo ? '05' : '04'}</span>阵容工坊
           </a>
         </nav>
 
@@ -590,6 +645,9 @@ export default function App() {
           openReference('covenants');
         }}
         onJumpToTransfers={() => openReference('transfers')}
+        customComps={customComps}
+        workshopMapPositions={workshopMapPositions}
+        onOpenWorkshop={openWorkshop}
       />
 
       {/* 3. Domain 02: Live Battle Reports */}
@@ -647,6 +705,21 @@ export default function App() {
         visible={activeDomain === 'fun'}
         radio={tacticalRadio}
       />
+
+      {/* 4c. Domain 05: Lineup Workshop (lazy-mounted once, kept alive across tab switches) */}
+      {hasOpenedWorkshop && (
+        <WorkshopKeepAlivePanel active={activeDomain === 'workshop'}>
+          <Suspense fallback={activeDomain === 'workshop' && <main className="desktop-page d-muted">正在打开阵容工坊…</main>}>
+            <LineupWorkshopView
+              visible={activeDomain === 'workshop'}
+              savedLineups={savedWorkshopLineups}
+              onSavedLineupsChange={setSavedWorkshopLineups}
+              onGoToGuide={handleGoToGuideFromWorkshop}
+              editRequest={workshopEditRequest}
+            />
+          </Suspense>
+        </WorkshopKeepAlivePanel>
+      )}
 
       {/* 5. High-Resolution Original Image Lightbox Modal */}
       {lightboxImage && (

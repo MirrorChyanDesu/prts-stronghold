@@ -1,5 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import operatorReference from '../data/operatorReference.json';
+import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES } from '../data/strongholdData';
 import type { DeckPoolSnapshot, EquipUnit, PieceUnit, SeatLineup } from './combatTelemetry';
 
@@ -114,11 +115,20 @@ const BOND_ID_ALIASES: Readonly<Record<string, string>> = {
 
 const VALID_COVENANTS = new Set<string>([...ALL_CORE_COVENANT_NAMES, ...ALL_SUB_COVENANT_NAMES]);
 
+function knownCovenant(name: string): boolean {
+  if (VALID_COVENANTS.has(name)) return true;
+  const catalog = getActiveSeasonCatalog();
+  return Object.hasOwn(catalog.covenantThresholds, name) || Object.values(catalog.bondIdToCovenant).includes(name)
+    || catalog.operators.some(op => op.covenants.includes(name));
+}
+
 export function mapBondIdToCovenant(raw: string): string {
   if (!raw) return '';
   if (Object.hasOwn(BOND_ID_TO_COVENANT, raw)) return BOND_ID_TO_COVENANT[raw];
   if (Object.hasOwn(BOND_ID_ALIASES, raw)) return BOND_ID_ALIASES[raw];
-  return VALID_COVENANTS.has(raw) ? raw : '';
+  if (VALID_COVENANTS.has(raw)) return raw;
+  const ids = getActiveSeasonCatalog().bondIdToCovenant;
+  return Object.hasOwn(ids, raw) ? ids[raw] : knownCovenant(raw) ? raw : '';
 }
 
 export function mapBannedBondsToCovenants(raw: unknown): string[] {
@@ -137,7 +147,9 @@ export function mapBannedBondsToCovenants(raw: unknown): string[] {
 }
 
 export function covenantThreshold(name: string): number {
-  return COVENANT_THRESHOLDS[name] ?? 2;
+  if (Object.hasOwn(COVENANT_THRESHOLDS, name)) return COVENANT_THRESHOLDS[name];
+  const thresholds = getActiveSeasonCatalog().covenantThresholds;
+  return Object.hasOwn(thresholds, name) ? thresholds[name] : 2;
 }
 
 export function shortCovenantName(name: string): string {
@@ -224,10 +236,14 @@ export function computeSeatCovenants(
 
   const resolveUnitNativeCovenants = (unit: PieceUnit): string[] => {
     const normName = normalizeOperatorName(unit.name);
+    const catalog = getActiveSeasonCatalog();
     return (unit.chessId ? byChess.get(unit.chessId) : undefined)
       ?? (unit.charId ? byChar.get(unit.charId) : undefined)
       ?? (normName ? byName.get(normName) : undefined)
       ?? (normName ? REF_COVENANTS_BY_NAME.get(normName) : undefined)
+      ?? catalog.operatorByName.get(unit.name)?.covenants
+      ?? catalog.operatorByName.get(normName)?.covenants
+      ?? catalog.operatorByName.get(catalog.charIdToOperator[unit.charId])?.covenants
       ?? [];
   };
 
@@ -258,7 +274,7 @@ export function computeSeatCovenants(
   for (const held of lineup.equips) {
     if (held.instId <= 0) continue;
     const cov = resolveEquipCovenant(held);
-    if (cov && VALID_COVENANTS.has(cov)) equipBondByInstId.set(held.instId, cov);
+    if (cov && knownCovenant(cov)) equipBondByInstId.set(held.instId, cov);
   }
 
   const hasExplicitEquipIds = lineup.deployed.some(u => u.equipIds !== undefined)
@@ -282,12 +298,12 @@ export function computeSeatCovenants(
     const set = ensureUnitSet(unit);
     if (!set) continue;
     for (const cov of resolveUnitNativeCovenants(unit)) {
-      if (VALID_COVENANTS.has(cov)) set.add(cov);
+      if (knownCovenant(cov)) set.add(cov);
     }
     if (hasExplicitEquipIds && unit.equipIds) {
       for (const eqInstId of unit.equipIds) {
         const cov = equipBondByInstId.get(eqInstId);
-        if (cov && VALID_COVENANTS.has(cov)) set.add(cov);
+        if (cov && knownCovenant(cov)) set.add(cov);
       }
     }
   }
@@ -296,14 +312,14 @@ export function computeSeatCovenants(
   for (const unit of lineup.bench) {
     const benchCovs: string[] = [];
     for (const cov of resolveUnitNativeCovenants(unit)) {
-      if (BENCH_ACTIVATABLE_COVENANTS.has(cov) && VALID_COVENANTS.has(cov)) {
+      if (BENCH_ACTIVATABLE_COVENANTS.has(cov) && knownCovenant(cov)) {
         benchCovs.push(cov);
       }
     }
     if (hasExplicitEquipIds && unit.equipIds) {
       for (const eqInstId of unit.equipIds) {
         const cov = equipBondByInstId.get(eqInstId);
-        if (cov && BENCH_ACTIVATABLE_COVENANTS.has(cov) && VALID_COVENANTS.has(cov)) {
+        if (cov && BENCH_ACTIVATABLE_COVENANTS.has(cov) && knownCovenant(cov)) {
           benchCovs.push(cov);
         }
       }
@@ -325,7 +341,7 @@ export function computeSeatCovenants(
   if (!hasExplicitEquipIds && lineup.equips.length > 0) {
     for (const held of lineup.equips) {
       const cov = resolveEquipCovenant(held);
-      if (cov && VALID_COVENANTS.has(cov)) {
+      if (cov && knownCovenant(cov)) {
         counts.set(cov, (counts.get(cov) ?? 0) + 1);
       }
     }

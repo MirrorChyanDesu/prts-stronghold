@@ -1,0 +1,376 @@
+import { getActiveSeasonCatalog, romanTiers, type SeasonCatalog, type SeasonOperatorEntry } from '../data/seasonCatalog';
+import type { MetaCompGuide, TileKind } from '../data/strongholdData';
+
+export type WorkshopDifficulty = '新手轮椅' | '进阶公式' | '高难上限';
+export type WorkshopDirection = 'up' | 'right' | 'down' | 'left';
+export interface WorkshopUnit {
+  opId: string; tier: number; skill: 1 | 2 | 3; isCore: boolean; equips: string[]; note: string;
+}
+export interface WorkshopStage {
+  id: string; name: string; startRound: number; endRound: number; recommendedLevel: number;
+  stageNote: string; gearNote: string; units: WorkshopUnit[];
+}
+export interface WorkshopRound { round: number; level: number; instruction: string; isManual: boolean }
+export interface WorkshopAlliance { name: string; count: number; required: boolean }
+export interface WorkshopPlacement { opId: string; x: number; y: number; dir: WorkshopDirection; order: number }
+export interface WorkshopFormation { formationId: string; name: string; condition: string; placements: WorkshopPlacement[] }
+export interface WorkshopLineup {
+  id: string; schemaVersion: 1; seasonId: string; title: string; category: WorkshopDifficulty;
+  strategist: string; strategistNote: string; summary: { build: string; tempo: string; gear: string; referenceImageUrl: string };
+  alliances: WorkshopAlliance[]; stages: WorkshopStage[]; prepZone: string[]; rounds: WorkshopRound[];
+  mapPositions: Record<string, WorkshopFormation[]>; coverOps?: string[]; source?: 'local' | 'community';
+  author?: {deviceId?: string; nickname?: string}; updatedAt: string;
+  // 跨阶段切换或人数降为零后，仍记住作者显式指定的权重。
+  allianceRequirements?: Record<string, boolean>;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, Math.trunc(value)));
+const finalStageId = (l: WorkshopLineup) => l.stages.at(-1)?.id ?? '';
+const stageName = (index: number, start: number, end: number) => `${index + 1}·${start}-${end}回合`;
+function newStage(index: number, start: number, end: number, level: number): WorkshopStage {
+  return {id: `stage-${index + 1}`, name: stageName(index, start, end), startRound: start, endRound: end,
+    recommendedLevel: level, stageNote: '', gearNote: '', units: []};
+}
+function nextId(prefix: string, existing: string[]) {
+  let i = 1;
+  while (existing.includes(`${prefix}-${i}`)) i++;
+  return `${prefix}-${i}`;
+}
+function createFormation(formations: WorkshopFormation[]): WorkshopFormation {
+  return { formationId: nextId('formation', formations.map(f => f.formationId)), name: `阵型 ${formations.length + 1}`, condition: '', placements: [] };
+}
+export function createDefaultWorkshopLineup(catalog = getActiveSeasonCatalog()): WorkshopLineup {
+  const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8,'0')).join('');
+  return recomputeDerivedRounds({
+    id: `workshop-${id}`, schemaVersion: 1, seasonId: catalog.seasonId, title: '', category: '进阶公式',
+    strategist: '', strategistNote: '', summary: {build: '', tempo: '', gear: '', referenceImageUrl: ''},
+    alliances: [], stages: [newStage(0, 1, 2, 1), newStage(1, 3, 8, 3), newStage(2, 9, 15, 5)],
+    prepZone: [], rounds: [], mapPositions: Object.fromEntries(catalog.maps.map(m => [m.id, [createFormation([])]])),
+    source: 'local', updatedAt: new Date().toISOString(),
+  });
+}
+
+export function recomputeDerivedRounds(lineup: WorkshopLineup): WorkshopLineup {
+  const rounds = Array.from({length: 15}, (_, i) => {
+    const round = i + 1;
+    const manual = lineup.rounds.find(r => r.round === round && r.isManual);
+    if (manual) return {...manual};
+    const stage = lineup.stages.find(s => s.startRound <= round && round <= s.endRound);
+    return {round, level: stage?.recommendedLevel ?? 1, instruction: stage?.stageNote.split(/\r?\n/, 1)[0] ?? '', isManual: false};
+  });
+  return {...lineup, rounds};
+}
+export function updateWorkshopRound(lineup: WorkshopLineup, round: number, patch: Partial<Pick<WorkshopRound, 'level' | 'instruction'>>) {
+  return {...lineup, rounds: lineup.rounds.map(r => r.round === round ? {...r, ...patch, isManual: true} : r)};
+}
+export function resetWorkshopRoundToDerived(lineup: WorkshopLineup, round: number) {
+  return recomputeDerivedRounds({...lineup, rounds: lineup.rounds.filter(r => r.round !== round)});
+}
+function withStages(lineup: WorkshopLineup, stages: WorkshopStage[]) {
+  return recomputeDerivedRounds({...lineup, stages: stages.map((s, i) => /^\d+·\d+-\d+回合$/.test(s.name)
+    ? {...s, name: stageName(i, s.startRound, s.endRound)} : s)});
+}
+type StageMeta = Partial<Omit<WorkshopStage, 'id' | 'units'>>;
+export function updateStageMeta(lineup: WorkshopLineup, stageId: string, patch: StageMeta) {
+  const stages = lineup.stages.map(s => ({...s}));
+  const i = stages.findIndex(s => s.id === stageId);
+  if (i < 0) return {...lineup};
+  const previous = stages[i];
+  const last = stages.length - 1;
+  const earliest = i + 1;
+  const latest = 15 - last + i;
+  const requestedEnd = i === last ? 15 : clamp(Number.isFinite(patch.endRound) ? patch.endRound! : previous.endRound, earliest, latest);
+  const start = i === 0 ? 1 : Number.isFinite(patch.startRound) ? clamp(patch.startRound!, earliest, latest) : Math.min(previous.startRound, requestedEnd);
+  const end = Math.max(start, requestedEnd);
+  stages[i] = {...previous, ...patch, startRound: start, endRound: end};
+  for (let j = i - 1; j >= 0; j--) {
+    stages[j].endRound = stages[j + 1].startRound - 1;
+    stages[j].startRound = Math.min(stages[j].startRound, stages[j].endRound);
+  }
+  for (let j = i + 1; j <= last; j++) {
+    stages[j].startRound = stages[j - 1].endRound + 1;
+    stages[j].endRound = Math.max(stages[j].endRound, stages[j].startRound);
+  }
+  return withStages(lineup, stages);
+}
+export function addWorkshopStage(lineup: WorkshopLineup, afterStageId?: string, catalog = getActiveSeasonCatalog()) {
+  const splittable = lineup.stages.filter(s => s.startRound < s.endRound);
+  const target = splittable.find(s => s.id === afterStageId) ?? splittable.sort((a,b) => (b.endRound-b.startRound) - (a.endRound-a.startRound))[0];
+  if (!target) return {...lineup};
+  const mid = Math.floor((target.startRound + target.endRound) / 2);
+  const id = nextId('stage', lineup.stages.map(s => s.id));
+  const split = {...structuredClone(target), id, name: stageName(0, mid + 1, target.endRound), startRound: mid + 1};
+  const result = withStages(lineup, lineup.stages.flatMap(s => s === target ? [{...s, endRound: mid}, split] : [s]));
+  return withAlliances(result, id, catalog);
+}
+export function removeWorkshopStage(lineup: WorkshopLineup, stageId: string, catalog = getActiveSeasonCatalog()) {
+  const i = lineup.stages.findIndex(s => s.id === stageId);
+  if (i < 0 || lineup.stages.length <= 1) return {...lineup};
+  const target = lineup.stages[i];
+  const stages = lineup.stages.filter(s => s !== target).map((s,j) => {
+    if (i === 0 && j === 0) return {...s, startRound: 1};
+    return j === i - 1 ? {...s, endRound: target.endRound} : s;
+  });
+  return withAlliances(withStages(lineup, stages), stages[Math.max(0, i-1)].id, catalog);
+}
+
+function operator(name: string, catalog: SeasonCatalog) {
+  return catalog.operatorByName.get(name) ?? catalog.operatorByName.get(catalog.charIdToOperator[name])
+    ?? catalog.operatorByName.get(`“${name}”`);
+}
+function unitFor(name: string, op?: SeasonOperatorEntry): WorkshopUnit {
+  return {opId: op?.name ?? name, tier: op?.tier ?? 1, skill: op?.defaultSkill ?? 1, isCore: false, equips: [], note: ''};
+}
+export function computeLineupAlliances(lineup: WorkshopLineup, activeStageId: string, catalog = getActiveSeasonCatalog()): WorkshopAlliance[] {
+  const members = new Map<string, Set<string>>();
+  function count(name: string, bond: string) {
+    if (!members.has(bond)) members.set(bond, new Set());
+    members.get(bond)!.add(name);
+  }
+  const stage = lineup.stages.find(s => s.id === activeStageId);
+  for (const unit of stage?.units ?? []) {
+    const op = operator(unit.opId, catalog);
+    const name = op?.name ?? unit.opId;
+    for (const bond of op?.covenants ?? []) count(name, bond);
+    for (const item of unit.equips) {
+      const equip = catalog.equips.find(e => e.name === item || e.id === item);
+      if (equip?.category === '转职装备' && equip.covenant) count(name, equip.covenant);
+    }
+  }
+  for (const name of lineup.prepZone) {
+    const op = operator(name, catalog);
+    for (const bond of op?.covenants ?? []) if (['远见','奇迹','投资人'].includes(bond)) count(op!.name, bond);
+  }
+  return Array.from(members, ([name, ops]) => {
+    const core = catalog.coreCovenants.includes(name);
+    const old = lineup.alliances.find(a => a.name === name);
+    const previousOverride = old && old.required !== (core && old.count >= 3) ? old.required : undefined;
+    const override = Object.hasOwn(lineup.allianceRequirements ?? {}, name) ? lineup.allianceRequirements![name] : previousOverride;
+    return {name, count: ops.size, required: override ?? (core && ops.size >= 3)};
+  });
+}
+function withAlliances(lineup: WorkshopLineup, stageId: string, catalog: SeasonCatalog) {
+  return {...lineup, alliances: computeLineupAlliances(lineup, stageId, catalog)};
+}
+export function toggleAllianceRequired(lineup: WorkshopLineup, name: string) {
+  const current = lineup.alliances.find(a => a.name === name);
+  if (!current) return {...lineup};
+  return {...lineup, allianceRequirements: {...lineup.allianceRequirements, [name]: !current.required},
+    alliances: lineup.alliances.map(a => a === current ? {...a, required: !a.required} : a)};
+}
+function editUnits(lineup: WorkshopLineup, id: string, edit: (units: WorkshopUnit[]) => WorkshopUnit[], catalog: SeasonCatalog) {
+  const stages = lineup.stages.map(s => s.id === id ? {...s, units: edit(s.units)} : s);
+  return withAlliances({...lineup, stages}, id, catalog);
+}
+export function addUnitToStage(lineup: WorkshopLineup, stageId: string, opName: string, catalog = getActiveSeasonCatalog()) {
+  const op = operator(opName, catalog);
+  const stage = lineup.stages.find(s => s.id === stageId);
+  const duplicate = stage?.units.some(u => u.opId === (op?.name ?? opName)) ?? false;
+  if (duplicate || !stage || !op || op.retired) return {lineup: {...lineup}, duplicate};
+  return {lineup: editUnits(lineup, stageId, units => [...units, unitFor(opName, op)], catalog), duplicate};
+}
+export function updateStageUnit(lineup: WorkshopLineup, stageId: string, opId: string, patch: Partial<Omit<WorkshopUnit,'opId'>>, catalog = getActiveSeasonCatalog()) {
+  return editUnits(lineup, stageId, units => units.map(u => u.opId === opId ? {...u, ...patch, equips: [...(patch.equips ?? u.equips)]} : u), catalog);
+}
+export function removeStageUnit(lineup: WorkshopLineup, stageId: string, opId: string, catalog = getActiveSeasonCatalog()) {
+  return editUnits(lineup, stageId, units => units.filter(u => u.opId !== opId), catalog);
+}
+export function copyUnitToNextStage(lineup: WorkshopLineup, stageId: string, opId: string, catalog = getActiveSeasonCatalog()) {
+  const i = lineup.stages.findIndex(s => s.id === stageId);
+  const unit = lineup.stages[i]?.units.find(u => u.opId === opId);
+  const next = lineup.stages[i+1];
+  if (!unit || !next || next.units.some(u => u.opId === opId)) return {...lineup};
+  return editUnits(lineup, next.id, units => [...units, structuredClone(unit)], catalog);
+}
+export function toggleEquipOnUnit(lineup: WorkshopLineup, stageId: string, opId: string, equipName: string, catalog = getActiveSeasonCatalog()) {
+  return editUnits(lineup, stageId, units => units.map(u => u.opId !== opId ? u : {...u,
+    equips: u.equips.includes(equipName) ? u.equips.filter(e => e !== equipName) : [...u.equips, equipName]}), catalog);
+}
+export function togglePrepZoneUnit(lineup: WorkshopLineup, opName: string, activeStageId = finalStageId(lineup), catalog = getActiveSeasonCatalog()) {
+  const prepZone = lineup.prepZone.includes(opName) ? lineup.prepZone.filter(n => n !== opName) : [...lineup.prepZone, opName];
+  return withAlliances({...lineup, prepZone}, activeStageId, catalog);
+}
+export function getDeployablePool(lineup: WorkshopLineup, catalog = getActiveSeasonCatalog()): string[] {
+  const ids = [...lineup.stages].reverse().flatMap(s => s.units.map(u => u.opId)).concat(lineup.prepZone);
+  return [...new Set(ids.map(id => operator(id, catalog)?.name ?? id))];
+}
+export function isTileDeployable(tileKind: TileKind | undefined) {
+  return tileKind === 'high' || tileKind === 'ground' || tileKind === 'special';
+}
+export function checkPlacementElevationWarning(opName: string, tileKind: TileKind, catalog = getActiveSeasonCatalog()) {
+  const where = operator(opName, catalog)?.elevation;
+  if (where === 'ground' && tileKind === 'high') return `${opName}通常部署在地面，当前选择了高台。`;
+  if (where === 'high' && tileKind === 'ground') return `${opName}通常部署在高台，当前选择了地面。`;
+  return null;
+}
+function withFormations(l: WorkshopLineup, mapId: string, formations: WorkshopFormation[]): WorkshopLineup {
+  return {...l, mapPositions: {...l.mapPositions, [mapId]: formations}};
+}
+function editFormation(l: WorkshopLineup, mapId: string, id: string, edit: (f: WorkshopFormation) => WorkshopFormation) {
+  const formations = l.mapPositions[mapId] ?? [];
+  return withFormations(l, mapId, formations.map(f => f.formationId === id ? edit(f) : f));
+}
+function deployable(map: SeasonCatalog['maps'][number] | undefined, x: number, y: number) {
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < 10 && y >= 0 && y < 6 && isTileDeployable(map?.tiles[y]?.[x]);
+}
+export function placeUnitOnMap(l: WorkshopLineup, mapId: string, id: string, opId: string, x: number, y: number, catalog = getActiveSeasonCatalog()) {
+  if (!deployable(catalog.maps.find(m => m.id === mapId), x, y) || !getDeployablePool(l, catalog).includes(opId)) return {...l};
+  return editFormation(l, mapId, id, f => {
+    const old = f.placements.find(p => p.opId === opId);
+    const rest = f.placements.filter(p => p !== old && (p.x !== x || p.y !== y));
+    const order = old?.order ?? Math.max(0, ...f.placements.map(p => p.order)) + 1;
+    return {...f, placements: [...rest, {opId, x, y, dir: old?.dir ?? 'right', order}].sort((a,b) => a.order - b.order)};
+  });
+}
+export function rotateUnitOnMap(l: WorkshopLineup, mapId: string, id: string, opId: string) {
+  const clockwise = {right: 'down', down: 'left', left: 'up', up: 'right'} as const;
+  return editFormation(l, mapId, id, f => ({...f, placements: f.placements.map(p => p.opId === opId ? {...p, dir: clockwise[p.dir]} : p)}));
+}
+export function removeUnitFromMap(l: WorkshopLineup, mapId: string, id: string, opId: string) {
+  return editFormation(l, mapId, id, f => ({...f, placements: f.placements.filter(p => p.opId !== opId).map((p,i) => ({...p, order: i + 1}))}));
+}
+export function addMapFormation(l: WorkshopLineup, mapId: string, name?: string) {
+  const formations = l.mapPositions[mapId] ?? [];
+  if (formations.length >= 3) return {...l};
+  const f = createFormation(formations);
+  return withFormations(l, mapId, [...formations, {...f, name: name ?? f.name}]);
+}
+export function updateMapFormationMeta(l: WorkshopLineup, mapId: string, id: string, patch: Partial<Pick<WorkshopFormation,'name'|'condition'>>) {
+  return editFormation(l, mapId, id, f => ({...f, ...patch}));
+}
+export function removeMapFormation(l: WorkshopLineup, mapId: string, id: string) {
+  return withFormations(l, mapId, (l.mapPositions[mapId] ?? []).filter(f => f.formationId !== id));
+}
+export function hasAegirUnits(l: WorkshopLineup, catalog = getActiveSeasonCatalog()) {
+  return getDeployablePool(l, catalog).some(n => operator(n, catalog)?.covenants.includes('阿戈尔'));
+}
+export function copyFormationToMap(l: WorkshopLineup, sourceMapId: string, sourceFormationId: string, targetMapId: string, catalog = getActiveSeasonCatalog()) {
+  const source = l.mapPositions[sourceMapId]?.find(f => f.formationId === sourceFormationId);
+  const target = catalog.maps.find(m => m.id === targetMapId);
+  const formations = l.mapPositions[targetMapId] ?? [];
+  const skippedOps: string[] = [];
+  if (!source || !target || formations.length >= 3) return {lineup: {...l}, formationId: null, skippedOps};
+  const f = {...createFormation(formations), name: source.name, condition: source.condition};
+  for (const p of source.placements) {
+    if (deployable(target, p.x, p.y)) f.placements.push({...p, order: f.placements.length + 1});
+    else skippedOps.push(p.opId);
+  }
+  return {lineup: withFormations(l, targetMapId, [...formations, f]), formationId: f.formationId, skippedOps};
+}
+export function createAegirSwapFormation(l: WorkshopLineup, mapId: string, catalog = getActiveSeasonCatalog()) {
+  if (!hasAegirUnits(l, catalog)) return {...l};
+  const first = l.mapPositions[mapId]?.[0];
+  if (!first) return addMapFormation(l, mapId, '换位阵型');
+  const copy = copyFormationToMap(l, mapId, first.formationId, mapId, catalog);
+  if (!copy.formationId) return {...l};
+  return editFormation(copy.lineup, mapId, copy.formationId, f => {
+    const aegir = f.placements.find(p => operator(p.opId, catalog)?.covenants.includes('阿戈尔'));
+    const partner = f.placements.find(p => !operator(p.opId, catalog)?.covenants.includes('阿戈尔')) ?? f.placements.find(p => p !== aegir);
+    return {...f, name: '换位阵型', placements: f.placements.map(p => {
+      const other = p === aegir ? partner : p === partner ? aegir : undefined;
+      return other ? {...p, x: other.x, y: other.y} : p;
+    })};
+  });
+}
+
+export function filterCatalogOperators(catalog: SeasonCatalog, {query = '', tier, coreCovenant, subCovenant}: {
+  query?: string; tier?: number; coreCovenant?: string; subCovenant?: string;
+} = {}) {
+  const q = query.trim().toLowerCase();
+  return catalog.operators.filter(op => !op.retired && op.searchKeys.includes(q) && (!tier || op.tier === tier)
+    && (!coreCovenant || op.covenants.includes(coreCovenant)) && (!subCovenant || op.covenants.includes(subCovenant)));
+}
+export interface WorkshopValidationIssue {
+  message: string; view: 'overview' | 'stages' | 'rounds'; field: 'title' | 'stages' | 'units' | 'instruction'; stageId?: string; round?: number;
+}
+export function validateWorkshopLineup(lineup: WorkshopLineup) {
+  const issues: WorkshopValidationIssue[] = [];
+  if (!lineup.title.trim()) issues.push({message: '请填写阵容标题', view: 'overview', field: 'title'});
+  if (!lineup.stages.length) issues.push({message: '请添加至少一个阶段', view: 'stages', field: 'stages'});
+  else if (!lineup.stages.some(s => new Set(s.units.map(u => u.opId)).size >= 3)) {
+    issues.push({message: '请在至少一个阶段加入三名干员', view: 'stages', field: 'units', stageId: finalStageId(lineup)});
+  }
+  if (!lineup.rounds.find(r => r.round === 1)?.instruction.trim()) issues.push({message: '请填写 R1 指令', view: 'rounds', field: 'instruction', round: 1});
+  return {valid: issues.length === 0, issues};
+}
+
+export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = getActiveSeasonCatalog()): MetaCompGuide {
+  const covenants = lineup.alliances.map(a => `${a.count}${a.name}（${a.required ? '刚需' : '按需'}）`);
+  const tips = lineup.summary.gear.split('\n').filter(Boolean);
+  const phases = lineup.stages.map(s => {
+    if (s.gearNote) tips.push(`${s.name}：${s.gearNote}`);
+    const fieldOperators = s.units.map(u => {
+      const loadout = `${u.skill}技能${u.equips.length ? ' · ' + u.equips.join('、') : ''}`;
+      if (u.equips.length) tips.push(`${s.name} · ${u.opId}：${u.equips.join('、')}`);
+      return {name: u.opId, tier: romanTiers[u.tier - 1] ?? 'I', role: u.isCore ? '核心' : '上阵', note: [loadout, u.note].filter(Boolean).join('\n')};
+    });
+    return {
+      phaseName: s.name, rounds: `${s.startRound}~${s.endRound}回合`, shopTier: `${s.recommendedLevel}本`,
+      covenantTarget: computeLineupAlliances(lineup, s.id, catalog).map(a => `${a.count}${a.name}`).join(' / '),
+      fieldOperators, benchOperators: lineup.prepZone.map(name => ({name, tier: operator(name, catalog)?.tierRoman ?? '', note: '整备区'})),
+      keyActions: s.stageNote.split('\n').filter(Boolean),
+    };
+  });
+  return {id: lineup.id.startsWith('workshop-') ? lineup.id : `workshop-${lineup.id}`, title: lineup.title, subtitle: lineup.summary.tempo,
+    difficulty: lineup.category, strategist: lineup.strategist, strategistTip: lineup.strategistNote, covenants,
+    imageUrl: lineup.summary.referenceImageUrl, coreHighlight: lineup.summary.build, equipmentTips: tips, phases,
+    roundPace: recomputeDerivedRounds(lineup).rounds.map(r => ({round: r.round, tier: r.level, action: r.instruction}))};
+}
+function guideAlliances(labels: string[], catalog: SeasonCatalog): WorkshopAlliance[] {
+  const byName = new Map<string, WorkshopAlliance>();
+  const names = new Set([...catalog.coreCovenants, ...catalog.subCovenants, ...Object.values(catalog.bondIdToCovenant)]);
+  for (const label of labels) {
+    const exact = /^(\d+)(.+)（(刚需|按需)）$/.exec(label);
+    if (exact) {
+      byName.set(exact[2], {name: exact[2], count: Number(exact[1]), required: exact[3] === '刚需'});
+      continue;
+    }
+    for (const name of names) {
+      if (!label.includes(name) && !(name === '协防干员' && label.includes('协防'))) continue;
+      const count = Number(label.match(/^\d+/)?.[0]) || catalog.covenantThresholds[name] || 1;
+      const required = /刚需|\(核心\)/.test(label) || (catalog.coreCovenants.includes(name) && !/可选|按需|分支/.test(label));
+      byName.set(name, {name, count, required});
+    }
+  }
+  return [...byName.values()];
+}
+export function metaCompGuideToWorkshopLineup(comp: MetaCompGuide, catalog = getActiveSeasonCatalog()): WorkshopLineup {
+  const base = createDefaultWorkshopLineup(catalog);
+  const phases = comp.phases.slice(0, 15);
+  let nextStart = 1;
+  const stages = phases.map((p,i) => {
+    const range = p.rounds.match(/^(\d+)\s*[~～-]\s*(\d+)/);
+    const start = nextStart;
+    const maxEnd = 15 - (phases.length - i - 1);
+    const end = i === phases.length - 1 ? 15 : clamp(range ? Number(range[2]) : start, start, maxEnd);
+    nextStart = end + 1;
+    const level = Number(p.shopTier.match(/^(\d+)本$/)?.[1]) || comp.roundPace.find(r => r.round === start)?.tier || 1;
+    const units = p.fieldOperators.map(field => {
+      const unit = unitFor(field.name, operator(field.name, catalog));
+      const header = field.note?.match(/^([123])技能(?: · ([^\n]+))?(?:\n|$)/);
+      return {...unit, skill: header ? Number(header[1]) as WorkshopUnit['skill'] : unit.skill,
+        equips: header?.[2]?.split('、') ?? [], tier: romanTiers.indexOf(field.tier as SeasonOperatorEntry['tierRoman']) + 1 || unit.tier,
+        isCore: /核心|主C/i.test(field.role), note: header ? field.note!.slice(header[0].length) : [field.role, field.note].filter(Boolean).join('\n')};
+    });
+    const actions = [...p.keyActions];
+    if (!range) actions.unshift(p.rounds);
+    return {...newStage(i, start, end, level), name: p.phaseName, units, stageNote: actions.join('\n'),
+      gearNote: comp.equipmentTips.find(tip => tip.startsWith(p.phaseName + '：'))?.slice(p.phaseName.length + 1) ?? ''};
+  });
+  const roundPace = [...comp.roundPace].sort((a,b) => a.round - b.round);
+  const alliances = guideAlliances(comp.covenants, catalog);
+  const fromWorkshop = comp.id.startsWith('workshop-');
+  const gear = comp.equipmentTips.filter(t => !fromWorkshop || !phases.some(p => t.startsWith(p.phaseName + '：') || t.startsWith(p.phaseName + ' · ')));
+  const result = recomputeDerivedRounds({...base, title: comp.title, category: comp.difficulty, strategist: comp.strategist,
+    strategistNote: comp.strategistTip, alliances, allianceRequirements: Object.fromEntries(alliances.map(a => [a.name, a.required])),
+    summary: {build: comp.coreHighlight, tempo: comp.subtitle, gear: gear.join('\n'), referenceImageUrl: comp.imageUrl},
+    stages: stages.length ? stages : base.stages,
+    prepZone: [...new Set(phases.flatMap(p => p.benchOperators.map(b => operator(b.name, catalog)?.name ?? b.name)))]});
+  let cursor = 0;
+  return {...result, rounds: result.rounds.map(r => {
+    while (cursor + 1 < roundPace.length && roundPace[cursor + 1].round <= r.round) cursor++;
+    const step = roundPace[cursor];
+    if (!step || step.round > r.round || (step.action === r.instruction && step.tier === r.level)) return r;
+    return {...r, instruction: step.action, level: step.tier, isManual: true};
+  })};
+}

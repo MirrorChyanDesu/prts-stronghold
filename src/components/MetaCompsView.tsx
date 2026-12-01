@@ -1,12 +1,13 @@
 // 青逝痕 Tenkinoko 制作
 import { StrategyBadge } from './StrategyBadge';
-import React, { useEffect, useState } from 'react';
-import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, RotateCcw } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RotateCcw } from 'lucide-react';
 import { DesktopBanSync } from './DesktopBanSync';
 import { type BattleBanSyncState } from '../desktop/battleBanSync';
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import { DesktopCompGuide } from '../desktop/DesktopCompGuide';
-import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, BAN_SENSITIVE_OPERATORS, META_COMPS } from '../data/strongholdData';
+import type { WorkshopFormation } from '../desktop/lineupWorkshopModel';
+import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, BAN_SENSITIVE_OPERATORS, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { type BanPickState, getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
 import { OperatorAvatar } from './OperatorAvatar';
 import { summarizeBlockedReasons } from './guidePresentation';
@@ -33,6 +34,9 @@ interface MetaCompsViewProps {
   onJumpToTransfers?(): void;
   stage?: 'picker' | 'detail';
   onStageChange?(stage: 'picker' | 'detail'): void;
+  customComps?: MetaCompGuide[];
+  workshopMapPositions?: Record<string, Record<string, WorkshopFormation[]>>;
+  onOpenWorkshop?(editLineupId?: string): void;
 }
 
 export function MetaCompsView(props: MetaCompsViewProps) {
@@ -44,11 +48,15 @@ export function MetaCompsView(props: MetaCompsViewProps) {
   const [page, setPage] = useState(0);
   const [dialog, setDialog] = useState<'operators' | 'help' | 'reset' | null>(null);
   const [resetError, setResetError] = useState('');
-  const evaluations = rankCompsByBanState(META_COMPS, banState);
+  const allComps = useMemo(
+    () => (props.customComps?.length ? [...props.customComps, ...META_COMPS] : META_COMPS),
+    [props.customComps],
+  );
+  const evaluations = rankCompsByBanState(allComps, banState);
   const filtered = evaluations.filter(ev => difficulty === '全部' || ev.comp.difficulty === difficulty);
   const pageCount = Math.max(1, Math.ceil(filtered.length / 6));
   const currentPage = Math.min(page, pageCount - 1);
-  const activeComp = META_COMPS.find(comp => comp.id === selectedCompId) || META_COMPS[0];
+  const activeComp = allComps.find(comp => comp.id === selectedCompId) || allComps[0] || META_COMPS[0];
   useEffect(() => { setPage(0); }, [difficulty, banState]);
   const toggle = (key: keyof BanPickState, name: string) => onChangeBanState(previous => ({ ...previous,
     [key]: previous[key].includes(name) ? previous[key].filter(item => item !== name) : [...previous[key], name],
@@ -85,15 +93,16 @@ export function MetaCompsView(props: MetaCompsViewProps) {
         </section>
       </aside>
       <section className="d-pick-main d-panel" aria-label="选择本局阵容">
-        <div className="d-picker-heading"><h2><span className="d-step d-step-gold">2</span>选择本局阵容 <small>{filtered.length} 套</small></h2><div className="d-tabs" aria-label="阵容难度筛选">
+        <div className="d-picker-heading"><h2><span className="d-step d-step-gold">2</span>选择本局阵容 <small>{filtered.length} 套</small></h2><div className="d-inline" style={{ flexWrap: 'wrap' }}><div className="d-tabs" aria-label="阵容难度筛选">
           {['全部', '新手轮椅', '进阶公式', '高难上限'].map(item => <button key={item} aria-pressed={difficulty === item} onClick={() => setDifficulty(item)}>{item}</button>)}
-        </div></div>
+        </div>{props.onOpenWorkshop && <button type="button" className="w-create-btn" onClick={() => props.onOpenWorkshop?.()}><Plus size={13} /><span>创作阵容</span></button>}</div></div>
         <div className="d-comp-grid">{filtered.slice(currentPage * 6, currentPage * 6 + 6).map((ev, index) => {
           const comp = ev.comp;
+          const isCustom = comp.id.startsWith('workshop-');
           const mainPhaseName = getRecommendedPaceForRound(comp, 15).activePhaseName;
           const previewOps = comp.phases.find(phase => phase.phaseName === mainPhaseName)?.fieldOperators.slice(0, 5) || [];
           return <button key={comp.id} type="button" data-testid={`comp-card-${comp.id}`} className={`d-comp-card ${selectedCompId === comp.id ? 'is-selected' : ''}`} onClick={() => { onSelectCompId(comp.id); setStage('detail'); }}>
-            <div className="d-card-kicker"><span>TOP {currentPage * 6 + index + 1} · {comp.difficulty}</span><StrategyBadge text={comp.strategist} /></div>
+            <div className="d-card-kicker"><span>TOP {currentPage * 6 + index + 1} · {comp.difficulty}</span>{isCustom && <em className="w-custom-badge" style={{ fontStyle: 'normal' }}>自建</em>}<StrategyBadge text={comp.strategist} /></div>
             <h3>{comp.title}</h3>
             <div className="d-preview-ops">{previewOps.map((op, i) => <OperatorAvatar key={`${op.name}-${i}`} name={op.name} tier={op.tier} size="sm" />)}</div>
             <div className="d-tags">{comp.covenants.map(cov => <span key={cov} className={banState.bannedCovenants.some(name => cov.includes(name)) ? 'is-hit' : ''}>{cov}</span>)}</div>
@@ -110,7 +119,9 @@ export function MetaCompsView(props: MetaCompsViewProps) {
     </div> : <DesktopCompGuide comp={activeComp} evaluations={evaluations} bans={banState} round={props.currentRound}
       liveRound={props.liveRound} autoFollowRound={props.autoFollowRound} onToggleAutoFollow={props.onToggleAutoFollow}
       onRound={props.onChangeRound} onSelectComp={onSelectCompId} onBack={() => setStage('picker')}
-      onOpenImage={props.onOpenImage} onTransfers={props.onJumpToTransfers} onCovenants={props.onJumpToPriorityCovenants} />}
+      onOpenImage={props.onOpenImage} onTransfers={props.onJumpToTransfers} onCovenants={props.onJumpToPriorityCovenants}
+      customMapPositions={props.workshopMapPositions?.[activeComp.id]}
+      onEditWorkshop={props.onOpenWorkshop && activeComp.id.startsWith('workshop-') ? () => props.onOpenWorkshop!(activeComp.id) : undefined} />}
     {dialog === 'operators' && <DesktopDialog title="本局禁用核心干员" onClose={() => setDialog(null)}><div className="d-ban-operator-grid">{BAN_SENSITIVE_OPERATORS.map(op => <button key={op.name} data-testid={`ban-op-${op.name}`} aria-pressed={banState.bannedOperators.includes(op.name)} onClick={() => toggle('bannedOperators', op.name)}><OperatorAvatar name={op.name} size="sm" /><span>{banState.bannedOperators.includes(op.name) ? '已禁用' : '未禁用'}</span></button>)}</div></DesktopDialog>}
     {dialog === 'help' && <DesktopDialog title="禁选与筛选帮助" onClose={() => setDialog(null)}><p>Windows 版通过本地实时采集自动从开局场景同步本局 Ban 盟约（需安装 Npcap 并以管理员身份启动），也可随时直接点击下方标签手动勾选或修改。</p><p>所有抓包数据仅在本机内存中处理，不保存原始包、不上传网络。附加盟约受限不代表其全部干员被禁，实际被禁的核心干员可在「手动禁用干员」中补充标记。</p><p>适配分衡量构筑风险，不是胜率。攻略标注「推导」的回合由多份资料补全，请根据经济、来牌与承压调整。</p></DesktopDialog>}
     {dialog === 'reset' && <DesktopDialog title="开始新局" onClose={() => setDialog(null)}><p>清空本局盟约与干员禁用条件，并回到 R1？</p><div className="d-inline"><button className="d-button" onClick={() => setDialog(null)}>保留本局</button><button className="d-button d-primary" onClick={() => void reset()}>确认开始新局</button></div>{resetError && <p role="alert">{resetError}</p>}</DesktopDialog>}

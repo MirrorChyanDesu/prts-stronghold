@@ -13,6 +13,26 @@ const mobile =
   /Android|iPhone/i.test(navigator.userAgent);
 const root = createRoot(document.getElementById('root')!);
 
+const desktopUpdates = window.electronAPI?.hotUpdate;
+const mobileUpdates = window.PRTSUpdate;
+if (desktopUpdates || mobileUpdates) {
+  void import('./data/seasonCatalog').then(({connectSeasonCatalog, applyRuntimeSeasonPatch}) => {
+    if (desktopUpdates) {
+      const disconnect = connectSeasonCatalog(desktopUpdates);
+      import.meta.hot?.dispose(disconnect);
+    } else if (mobileUpdates) {
+      // Android 的更新桥只提供同步快照，没有状态事件。
+      const refresh = () => {
+        try { applyRuntimeSeasonPatch(JSON.parse(mobileUpdates.getState()).activeData); }
+        catch { /* 原生桥尚未就绪时保留当前目录。 */ }
+      };
+      refresh();
+      const timer = window.setInterval(refresh, 5000);
+      import.meta.hot?.dispose(() => window.clearInterval(timer));
+    }
+  });
+}
+
 function mountWithGuard(element: React.ReactNode, compact = false) {
   root.render(<AppErrorBoundary compact={compact}>{element}</AppErrorBoundary>);
 }

@@ -28,6 +28,7 @@ import {
   ALL_CORE_COVENANT_NAMES,
   ALL_SUB_COVENANT_NAMES,
   META_COMPS,
+  type MetaCompGuide,
 } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { isCorrection, mentionedOperators } from '../mobile/guideContent';
@@ -120,6 +121,7 @@ export interface MumuDrawerAppProps {
   onExpandWide?(): void;
   onCollapseToHud?(): void;
   onShowDiagnostics?(): void;
+  customComps?: MetaCompGuide[];
 }
 
 export default function MumuDrawerApp({
@@ -152,6 +154,7 @@ export default function MumuDrawerApp({
   onExpandWide,
   onCollapseToHud,
   onShowDiagnostics,
+  customComps,
 }: MumuDrawerAppProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('overview');
   const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('rounds');
@@ -212,7 +215,8 @@ export default function MumuDrawerApp({
     ?? Object.values(report?.lineups ?? {}).find(l => l.shopLevel)?.shopLevel
     ?? 1;
 
-  const evaluations = useMemo(() => rankCompsByBanState(META_COMPS, banState), [banState]);
+  const allComps = useMemo(() => (customComps?.length ? [...customComps, ...META_COMPS] : META_COMPS), [customComps]);
+  const evaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
   const activeEval = evaluations.find(ev => ev.comp.id === selectedCompId) || evaluations[0];
   const activeComp = activeEval.comp;
   const pace = useMemo(() => getRecommendedPaceForRound(activeComp, currentRound), [activeComp, currentRound]);

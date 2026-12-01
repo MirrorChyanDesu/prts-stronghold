@@ -68,7 +68,7 @@ const BASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 function buildHotPatch({
   product, platform = 'win', version, minNativeVersion, maxNativeVersion, notes = '', dist = 'dist',
   nativeVersions, patch, defaultNative, out = 'work/hot-patches', urlBase,
-  key = 'work/secrets/hot-update-ed25519.pem', includeStaticDirs = false, allowLocalhost = false,
+  key = 'work/secrets/hot-update-ed25519.pem', includeStaticDirs = false, includeAssets = [], allowLocalhost = false,
 }) {
   if (!['stronghold', 'telemetry'].includes(product)) throw new Error('Expected --product stronghold or telemetry');
   if (!['win', 'android'].includes(platform)) throw new Error('Expected --platform win or android');
@@ -98,6 +98,14 @@ function buildHotPatch({
   const files = [];
   let totalSize = 0;
   const limit = 30 * 1024 * 1024;
+  const included = new Set();
+  function addFile(name, file) {
+    if (included.has(name.toLowerCase())) throw new Error('Duplicate ZIP path: ' + name);
+    totalSize += fs.statSync(file).size;
+    if (totalSize > limit || files.length >= 500) throw new Error('UI patch exceeds extraction limits');
+    files.push({ name, data: fs.readFileSync(file) });
+    included.add(name.toLowerCase());
+  }
   function addFiles(dir, prefix = '') {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const file = path.join(dir, entry.name);
@@ -108,12 +116,32 @@ function buildHotPatch({
         continue;
       }
       if (!entry.isFile()) throw new Error(`Unsupported dist entry: ${name}`);
-      totalSize += fs.statSync(file).size;
-      if (totalSize > limit || files.length >= 500) throw new Error('UI patch exceeds extraction limits');
-      files.push({ name, data: fs.readFileSync(file) });
+      addFile(name, file);
     }
   }
   addFiles(dist);
+  const requested = new Set();
+  for (const asset of typeof includeAssets === 'string' ? includeAssets.split(',') : includeAssets) {
+    const name = asset.trim().replaceAll('\\', '/');
+    const parts = name.split('/');
+    if (parts.some(part => !part || part === '.' || part.includes('..')
+      || /[\x00-\x1f:<>"|?*]|[. ]$|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part))) {
+      throw new Error('Unsafe --include-assets path: ' + name);
+    }
+    const canonical = name.toLowerCase();
+    if (requested.has(canonical)) throw new Error('Duplicate --include-assets path: ' + name);
+    requested.add(canonical);
+    let file = dist;
+    for (const [index, part] of parts.entries()) {
+      file = path.join(file, part);
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (!stat) throw new Error('Missing --include-assets file: ' + name);
+      if (index === parts.length - 1 ? !stat.isFile() : !stat.isDirectory()) {
+        throw new Error('Unsupported --include-assets entry: ' + name);
+      }
+    }
+    if (!included.has(canonical)) addFile(name, file);
+  }
   const zip = createZipBuffer(files);
   if (zip.length > limit) throw new Error('UI patch exceeds download limit');
   const suffix = targets ? `p${patch}` : version;
@@ -153,12 +181,13 @@ if (require.main === module) {
   try {
     const { values } = parseArgs({
       options: Object.fromEntries(['product', 'platform', 'version', 'min-native', 'max-native', 'native-versions',
-        'patch', 'default-native', 'notes', 'dist', 'out', 'url-base', 'key']
+        'patch', 'default-native', 'notes', 'dist', 'out', 'url-base', 'key', 'include-assets']
         .map((flag) => [flag, { type: 'string' }])),
     });
     const result = buildHotPatch({
       ...values, minNativeVersion: values['min-native'], maxNativeVersion: values['max-native'], urlBase: values['url-base'],
       nativeVersions: values['native-versions'], defaultNative: values['default-native'],
+      includeAssets: values['include-assets'],
     });
     console.log(result.zipPath);
     console.log(result.manifestPath);

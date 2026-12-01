@@ -727,7 +727,20 @@ export function evaluateCompUnderBans(
   comp: MetaCompGuide,
   banState: BanPickState
 ): CompBanEvaluation {
-  const profile = COMP_BAN_PROFILES[comp.id];
+  let profile = Object.hasOwn(COMP_BAN_PROFILES, comp.id) ? COMP_BAN_PROFILES[comp.id] : undefined;
+  if (comp.id.startsWith('workshop-')) {
+    const hardRequiredCovenants: string[] = [];
+    const softSupportCovenants: string[] = [];
+    for (const label of comp.covenants) {
+      const match = /^\d+(.+)（(刚需|按需)）$/.exec(label);
+      if (match) (match[2] === '刚需' ? hardRequiredCovenants : softSupportCovenants).push(match[1]);
+    }
+    profile = {
+      hardRequiredCovenants, softSupportCovenants, importantOperators: [],
+      criticalOperators: [...new Set(comp.phases.flatMap(p => p.fieldOperators.filter(op => op.role === '核心').map(op => op.name)))],
+      pivotTipWhenSoftBanned: '优先保留刚需盟约，按来牌替换按需组件。',
+    };
+  }
   const bannedCovSet = new Set(banState.bannedCovenants);
   const bannedOpSet = new Set(banState.bannedOperators);
 
