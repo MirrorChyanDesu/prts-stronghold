@@ -25,4 +25,10 @@
 
 - **干员入库全链路闭环**：凡向 `seasonCatalog` / `prtsAvatars` 新增干员（含赛季更新与自选外援），必须同步核验四件套闭环：① `public/assets/avatars/` 本地头像（热更附带 `--include-assets`）；② `src/data/operatorReference.json` 的 `abilities` 技能/天赋数据（确保 `01 战术跟打` `OperatorDetails` 弹窗可点开查看）；③ `01 战术跟打` 与 `02 阵容工坊` 双端卡片角标一致；④ 搜索拼音与常用俗称单测覆盖。
 - **多模型严分流与真窗烟测**：跨 `> 3` 文件排查必先派只读侦察摸清上下游调用链；数据脚本/后端/打包交 `Astra`、React/CSS 前端交 `Hydrogen` 按白名单串行施工（遇契约冲突或越界必 `STOP & REPORT` 停笔上报）；主控不重复空跑子代理已通过的全量单测，但凡涉及 UI 交互（拖拽、滚动、弹窗、`1440×900` & `1024×700` 视口）必须具备至少 1 次真实浏览器窗口运行态烟测。
-- **Cloudflare KV 热更与换机交接**：查询线上清单固定走 `GET /v1/manifest.json?product=<p>&platform=<pl>&channel=stable&native=<ver>`，发布前必先拉取并原样保留公开版/内测版 `uiByNative` 条目；每完成一个功能里程碑或推送新测试补丁后，同批或紧随更新 `docs/HANDOFF.md`「当前状态快照」并推送到 `origin/main`。
+- **Cloudflare KV 热更与换机交接**：查询线上清单固定走 `GET /v1/manifest.json?product=<p>&platform=<pl>&channel=stable&native=<ver>`，发布前必先拉取并原样保留非目标通道 `uiByNative` 条目；严禁覆盖曾发布过的 `/releases/<tag>/*.zip` 路径（重用补丁号必传新 `--url-base` 避开边缘 `immutable` 缓存），且连续发补丁必带齐目标底壳缺失的全部 `--include-assets` 并实包下载校验 `size + sha256 + origin=kv`；里程碑或推包后紧随更新 `docs/HANDOFF.md` 推送 `origin/main`（步骤见 `.agents/skills/prts-kv-hotupdate`）。
+
+## 5. UI 交互偏好、性能与环境怪癖
+
+- **控件与聚焦偏好**：多维带图标筛选（如 26 盟约）一律用图文侧边抽屉替代原生 `<select>`；跨分类查看子项（如盟约下属干员）优先用一屏居中弹窗而非强制跳页；词条对比须高亮核心数值与质变差值，剔除无信息增量的冗余视图（如小卡）。
+- **切页保活与样式防坑**：100+ 条目图鉴页须按需挂载并用 `hidden` 保活（跳过隐藏期重绘）+ `React.memo` 卡片 + 图片 `loading="lazy" decoding="async"`；凡对 `display: flex/grid` 容器使用 `hidden`，必配 `[hidden] { display: none !important; }`。
+- **实景叠加与本机环境**：游戏实景底图叠加层须同时校验亮底（沙地/白雪）与暗底可读性（加深色投影描边），上层命中块须透传悬停态；Windows 下网络请求走 `curl.exe -4`，Electron 离屏测帧/截图须开 `offscreen: true` + `Start-Process -Wait` 且窗口高度 `≤ 900px`。

@@ -1,0 +1,28 @@
+---
+name: self-retrospective
+description: >-
+  Run structured conversation and git-history retrospectives to distill reusable root-cause
+  rules and SOP skills, and perform periodic rule compaction every 5-10 iterations.
+metadata:
+  iteration_count: "1"
+---
+
+# 双日复盘沉淀与规则库瘦身 SOP
+
+## 适用触发场景
+1. 每两天定时任务自动拉起新会话复盘近 48 小时对话日志与 Git 提交；
+2. 用户在对话中要求复盘沉淀经验。
+
+## 执行步骤
+1. **采集近 48h 证据（定时模式下）**：扫描 `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` 中最近 48 小时修改过的会话及仓库 `git log --since="2 days ago" --oneline`，提取返工提交、用户纠正指令与踩坑修复；若近 48h 无实质交互，直接简短汇报「近两日无新增摩擦点」并结束。
+2. **去噪与分流**：严格剔除一次性文件/拼写噪音，仅保留跨任务复用的「根因 → 正确做法」，按「是什么/边界 → `AGENTS.md`」与「多步流程 → `.agents/skills/*`」分流。
+3. **去重合并与定期瘦身检查**：
+   - 读取 `AGENTS.md`、全局 `~/.gemini/GEMINI.md` 及本文件 frontmatter 的 `iteration_count`；
+   - **常规迭代**：优先合并改写已有条目，单条控制在 1~2 句祈使句；
+   - **每满 6 次迭代（5~10 次区间中值）自动触发「瘦身专场」**：通读全部规则与技能文件，合并同类项、删除已被代码根治或过时的历史约束、压缩总字数（保持 `AGENTS.md` ≤ 45 行），防止规则膨胀导致遵循率下降。
+4. **先出提案、等确认再落盘**：输出标准 4 段式提案（丢弃噪音 / 拟更新规则 / 拟沉淀技能 / 待拍板问题），**未经用户明确回复「确认」严禁直接修改任何配置文件**；确认落盘后将 `iteration_count` 加 1 并推送 `origin/main`。
+
+## 避坑检查点
+- [ ] 是否做到了「未经用户确认绝不提前写入任何规则或技能文件」？
+- [ ] 新增内容是否已与旧条目合并去重（杜绝泛泛而谈的空话）？
+- [ ] `iteration_count` 是否达到 6 的倍数、是否需要执行本次「合并同类项 + 删过时约束 + 压缩字数」专场？
