@@ -34,7 +34,7 @@ import {
   type SeasonEquipEntry,
   type SeasonOperatorEntry,
 } from '../data/seasonCatalog';
-import { META_COMPS, type MetaCompGuide, type TileKind } from '../data/strongholdData';
+import { META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { getPrimaryOperatorAvatar } from '../data/prtsAvatars';
 import { evaluateCompUnderBans, type BanPickState } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
@@ -43,10 +43,9 @@ import { summarizeBlockedReasons } from '../components/guidePresentation';
 import { DesktopDialog } from './DesktopDialog';
 import { EquipIcon } from './EquipIcon';
 import { useDragScroll, useNestedDragScroll, type NestedDragScrollRule } from './useDragScroll';
+import { TacticalBoard25D } from './TacticalBoard25D';
 import {
-  DIR_ARROW,
   MAP_COL_LABELS,
-  TERRAIN_META,
   formatOrderCircle,
   getConfiguredWorkshopMaps,
 } from './WorkshopMapPreview';
@@ -54,7 +53,6 @@ import {
   addMapFormation,
   addUnitToStage,
   addWorkshopStage,
-  checkPlacementElevationWarning,
   computeLineupAlliances,
   copyFormationToMap,
   copyUnitToNextStage,
@@ -72,7 +70,7 @@ import {
   removeUnitFromMap,
   removeWorkshopStage,
   resetWorkshopRoundToDerived,
-  rotateUnitOnMap,
+  setUnitDirectionOnMap,
   toggleAllianceRequired,
   toggleEquipOnUnit,
   togglePrepZoneUnit,
@@ -83,6 +81,7 @@ import {
   validateWorkshopLineup,
   workshopLineupToMetaCompGuide,
   type WorkshopDifficulty,
+  type WorkshopDirection,
   type WorkshopLineup,
   type WorkshopStage,
   type WorkshopUnit,
@@ -358,6 +357,9 @@ export function LineupWorkshopView({
   const [activeMapId, setActiveMapId] = useState<string>(() => catalog.maps[0]?.id ?? '');
   const [activeFormationId, setActiveFormationId] = useState<string>('');
   const [selectedMapOpId, setSelectedMapOpId] = useState<string | null>(null);
+  const [aimingMapOpId, setAimingMapOpId] = useState<string | null>(null);
+  const [mapDragState, setMapDragState] = useState<{ opId: string; clientX: number; clientY: number } | null>(null);
+  const [hoverMapTile, setHoverMapTile] = useState<{ x: number; y: number } | null>(null);
   const [copyTargetMapId, setCopyTargetMapId] = useState<string>(() => catalog.maps[1]?.id ?? '');
 
   // Context menu, toast, focus/highlight anchors
@@ -376,6 +378,15 @@ export function LineupWorkshopView({
   const r1InputRef = useRef<HTMLInputElement>(null);
   const importFileInputRef = useRef<HTMLInputElement>(null);
   const dropLeaveTimerRef = useRef<number | null>(null);
+  const mapDragSessionRef = useRef<{
+    opId: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    active: boolean;
+  } | null>(null);
+  const mapDragCleanupRef = useRef<(() => void) | null>(null);
+  const suppressNextMapClickRef = useRef(false);
 
   // Drag-scroll bindings for every scrollable container in workshop & modals
   const stratListDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
@@ -384,8 +395,8 @@ export function LineupWorkshopView({
   const opDrawerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical', allowSecondaryButtons: true });
   const equipDrawerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical', allowSecondaryButtons: true });
   const mapsSidebarDragRef = useDragScroll<HTMLElement>({ direction: 'vertical' });
-  const mapBoardDragRef = useDragScroll<HTMLDivElement>({ direction: 'both' });
-  const mapTrayDragRef = useDragScroll<HTMLDivElement>({ direction: 'horizontal', wheelHorizontal: true });
+  const mapBoardDragRef = useDragScroll<HTMLDivElement>({ direction: 'both', allowSecondaryButtons: true });
+  const mapTrayDragRef = useDragScroll<HTMLDivElement>({ direction: 'horizontal', wheelHorizontal: true, allowSecondaryButtons: true });
   const savedListDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
   const officialTemplatesListDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
   const opPickerGridDragRef = useDragScroll<HTMLDivElement>({ direction: 'vertical' });
@@ -560,6 +571,9 @@ export function LineupWorkshopView({
     setSelectedUnitOpId(null);
     setStageEditorOpen(false);
     setSelectedMapOpId(null);
+    setAimingMapOpId(null);
+    setMapDragState(null);
+    setHoverMapTile(null);
     if (toastMessage) showToast(toastMessage);
   }, [showToast]);
 
@@ -1002,10 +1016,185 @@ export function LineupWorkshopView({
   const selectWorkshopMap = useCallback((mapId: string) => {
     setActiveMapId(mapId);
     setActiveFormationId('');
+    setAimingMapOpId(null);
     if (!(lineup.mapPositions[mapId]?.length)) {
       applyEdit(prev => (prev.mapPositions[mapId]?.length ? prev : addMapFormation(prev, mapId)));
     }
   }, [applyEdit, lineup.mapPositions]);
+
+  const unitTiers = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const stage of lineup.stages) {
+      for (const unit of stage.units) {
+        const roman = romanTiers[unit.tier - 1];
+        if (roman) map.set(unit.opId, roman);
+      }
+    }
+    return map;
+  }, [lineup.stages]);
+
+  const handlePlaceOnMap = useCallback((opId: string, x: number, y: number) => {
+    if (!activeMap || !activeFormation) return;
+    if (!isTileDeployable(activeMap.tiles[y]?.[x])) return;
+    applyEdit(prev =>
+      placeUnitOnMap(
+        prev,
+        activeMap.id,
+        activeFormation.formationId,
+        opId,
+        x,
+        y,
+        catalog,
+      ),
+    );
+    setSelectedMapOpId(null);
+    setAimingMapOpId(opId);
+  }, [activeFormation, activeMap, applyEdit, catalog]);
+
+  const handleSetMapUnitDirection = useCallback((opId: string, dir: WorkshopDirection) => {
+    if (!activeMap || !activeFormation) return;
+    applyEdit(prev => setUnitDirectionOnMap(prev, activeMap.id, activeFormation.formationId, opId, dir));
+  }, [activeFormation, activeMap, applyEdit]);
+
+  const handleRemoveMapUnit = useCallback((opId: string) => {
+    if (!activeMap || !activeFormation) return;
+    applyEdit(prev => removeUnitFromMap(prev, activeMap.id, activeFormation.formationId, opId));
+    setAimingMapOpId(prev => (prev === opId ? null : prev));
+  }, [activeFormation, activeMap, applyEdit]);
+
+  const resolveTileAtPoint = useCallback((clientX: number, clientY: number): { x: number; y: number } | null => {
+    if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return null;
+    const hit = document.elementFromPoint(clientX, clientY);
+    const tileEl = hit?.closest('[data-tile-x][data-tile-y]');
+    if (!tileEl) return null;
+    const x = Number(tileEl.getAttribute('data-tile-x'));
+    const y = Number(tileEl.getAttribute('data-tile-y'));
+    if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
+    return { x, y };
+  }, []);
+
+  const startMapOperatorDrag = useCallback((opId: string, e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || e.pointerType === 'touch') return;
+    mapDragCleanupRef.current?.();
+    const session = {
+      opId,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+    };
+    mapDragSessionRef.current = session;
+
+    const finish = (dropEvent: PointerEvent | null) => {
+      mapDragCleanupRef.current?.();
+      mapDragCleanupRef.current = null;
+      const active = mapDragSessionRef.current;
+      mapDragSessionRef.current = null;
+      setMapDragState(null);
+      setHoverMapTile(null);
+      if (active?.active) {
+        suppressNextMapClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextMapClickRef.current = false;
+        }, 0);
+        if (dropEvent) {
+          const targetTile = resolveTileAtPoint(dropEvent.clientX, dropEvent.clientY);
+          if (targetTile) {
+            handlePlaceOnMap(active.opId, targetTile.x, targetTile.y);
+          }
+        }
+      }
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const active = mapDragSessionRef.current;
+      if (!active || ev.pointerId !== active.pointerId) return;
+      if (!active.active) {
+        if (Math.hypot(ev.clientX - active.startX, ev.clientY - active.startY) <= 5) return;
+        active.active = true;
+        setAimingMapOpId(null);
+      }
+      setMapDragState({ opId: active.opId, clientX: ev.clientX, clientY: ev.clientY });
+      setHoverMapTile(resolveTileAtPoint(ev.clientX, ev.clientY));
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      const active = mapDragSessionRef.current;
+      if (!active || ev.pointerId !== active.pointerId) return;
+      finish(ev);
+    };
+
+    const onCancel = (ev: PointerEvent) => {
+      const active = mapDragSessionRef.current;
+      if (!active || ev.pointerId !== active.pointerId) return;
+      finish(null);
+    };
+
+    const onBlur = () => finish(null);
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onBlur);
+    mapDragCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [handlePlaceOnMap, resolveTileAtPoint]);
+
+  useEffect(() => {
+    if (subView !== 'maps') {
+      setAimingMapOpId(null);
+      mapDragCleanupRef.current?.();
+      mapDragCleanupRef.current = null;
+      mapDragSessionRef.current = null;
+      setMapDragState(null);
+      setHoverMapTile(null);
+    }
+  }, [subView]);
+
+  useEffect(() => () => {
+    mapDragCleanupRef.current?.();
+    mapDragCleanupRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    setAimingMapOpId(null);
+  }, [activeMap?.id, activeFormation?.formationId]);
+
+  useEffect(() => {
+    if (aimingMapOpId && !activeFormation?.placements.some(p => p.opId === aimingMapOpId)) {
+      setAimingMapOpId(null);
+    }
+  }, [activeFormation?.placements, aimingMapOpId]);
+
+  const dragGhostInfo = useMemo(() => {
+    if (!mapDragState || !activeMap) return null;
+    const avatar = getPrimaryOperatorAvatar(mapDragState.opId);
+    const opEntry = catalog.operatorByName.get(mapDragState.opId);
+    let badge: { text: string; tone: 'valid' | 'warn' | 'blocked' } | null = null;
+    if (hoverMapTile) {
+      const tileKind = activeMap.tiles[hoverMapTile.y]?.[hoverMapTile.x];
+      const canDeploy = isTileDeployable(tileKind);
+      if (!canDeploy) {
+        badge = { text: '不可部署', tone: 'blocked' };
+      } else if (opEntry?.elevation === 'ground' && tileKind === 'high') {
+        badge = { text: '建议地面', tone: 'warn' };
+      } else if (opEntry?.elevation === 'high' && tileKind === 'ground') {
+        badge = { text: '建议高台', tone: 'warn' };
+      } else {
+        badge = { text: `${MAP_COL_LABELS[hoverMapTile.x]}${hoverMapTile.y + 1}`, tone: 'valid' };
+      }
+    }
+    return {
+      ...mapDragState,
+      avatar,
+      tierRoman: unitTiers.get(mapDragState.opId) ?? opEntry?.tierRoman,
+      badge,
+    };
+  }, [activeMap, catalog, hoverMapTile, mapDragState, unitTiers]);
 
   const bossMaps = useMemo(() => catalog.maps.filter(m => m.isBossArena), [catalog.maps]);
   const normalMaps = useMemo(() => catalog.maps.filter(m => !m.isBossArena), [catalog.maps]);
@@ -2555,7 +2744,16 @@ export function LineupWorkshopView({
           </aside>
 
           {/* Right 10x6 Interactive Tactical Grid */}
-          <div className="w-maps-workspace">
+          <div
+            className="w-maps-workspace"
+            onClickCapture={e => {
+              if (suppressNextMapClickRef.current) {
+                suppressNextMapClickRef.current = false;
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
+          >
             {aegirActive && (
               <div className="w-aegir-banner">
                 <span>检测到阿戈尔体系 · 建议配置换位阵型</span>
@@ -2660,165 +2858,46 @@ export function LineupWorkshopView({
             <div className="w-map-legend">
               <span>{activeMap.name}</span>
               <span>
-                {selectedMapOpId
-                  ? `已选「${selectedMapOpId}」· 点击任意可部署格放置`
-                  : '先选下方干员再点格子（或拖拽）· 左键已部署格顺时针转朝向 · 右键或点 × 撤下'}
+                {aimingMapOpId
+                  ? `正在为「${aimingMapOpId}」定朝向 · 滑向或点击 ↑→↓← 锁定朝向 · Esc 收起`
+                  : selectedMapOpId
+                    ? `已选「${selectedMapOpId}」· 点击任意可部署格放置并定朝向`
+                    : '按住拖小人落格（或轻点选中再点格）· 单击已部署干员调朝向轮盘 · 右键或点 × 撤下'}
               </span>
             </div>
 
             {activeFormation && (
               <div ref={mapBoardDragRef} className="w-map-board-wrap w-scroll w-drag-scroll">
-                <div className="w-map-grid-shell">
-                  <div className="w-map-col-axis" aria-hidden="true">
-                    <span />
-                    {MAP_COL_LABELS.map(label => (
-                      <span key={label}>{label}</span>
-                    ))}
-                  </div>
-                  <div className="w-map-rows-wrap">
-                    <div className="w-map-row-axis" aria-hidden="true">
-                      {Array.from({ length: 6 }, (_, y) => (
-                        <span key={y}>{y + 1}</span>
-                      ))}
-                    </div>
-                    <div className="w-map-grid" role="grid" aria-label={`${activeMap.name} 10×6 战术网格`}>
-                      {activeMap.tiles.map((row, y) =>
-                        row.map((tileKind, x) => {
-                          const placement = activeFormation.placements.find(p => p.x === x && p.y === y);
-                          const canDeploy = isTileDeployable(tileKind);
-                          const terrain = TERRAIN_META[tileKind];
-                          const avatar = placement ? getPrimaryOperatorAvatar(placement.opId) : null;
-                          const opEntry = placement ? catalog.operatorByName.get(placement.opId) : undefined;
-                          const dirMeta = placement ? DIR_ARROW[placement.dir] : null;
-                          const elevWarning = placement
-                            ? checkPlacementElevationWarning(placement.opId, tileKind, catalog)
-                            : null;
-
-                          return (
-                            <div
-                              key={`${x}-${y}`}
-                              role="gridcell"
-                              tabIndex={canDeploy || placement ? 0 : -1}
-                              className={`w-tile ${terrain.className}${canDeploy ? ' is-deployable' : ' is-blocked'}${canDeploy && selectedMapOpId ? ' is-ready' : ''}${placement ? ' is-occupied' : ''}`}
-                              draggable={Boolean(placement)}
-                              onDragStart={e => {
-                                if (placement) e.dataTransfer.setData('text/plain', placement.opId);
-                              }}
-                              onDragOver={e => {
-                                if (canDeploy) e.preventDefault();
-                              }}
-                              onDrop={e => {
-                                if (!canDeploy) return;
-                                e.preventDefault();
-                                const draggedOp = e.dataTransfer.getData('text/plain');
-                                if (!draggedOp) return;
-                                applyEdit(prev =>
-                                  placeUnitOnMap(
-                                    prev,
-                                    activeMap.id,
-                                    activeFormation.formationId,
-                                    draggedOp,
-                                    x,
-                                    y,
-                                    catalog,
-                                  ),
-                                );
-                                setSelectedMapOpId(null);
-                              }}
-                              onClick={() => {
-                                if (!canDeploy) return;
-                                if (selectedMapOpId && selectedMapOpId !== placement?.opId) {
-                                  applyEdit(prev =>
-                                    placeUnitOnMap(
-                                      prev,
-                                      activeMap.id,
-                                      activeFormation.formationId,
-                                      selectedMapOpId,
-                                      x,
-                                      y,
-                                      catalog,
-                                    ),
-                                  );
-                                  setSelectedMapOpId(null);
-                                  return;
-                                }
-                                if (placement) {
-                                  applyEdit(prev =>
-                                    rotateUnitOnMap(
-                                      prev,
-                                      activeMap.id,
-                                      activeFormation.formationId,
-                                      placement.opId,
-                                    ),
-                                  );
-                                }
-                              }}
-                              onContextMenu={e => {
-                                if (!placement) return;
-                                e.preventDefault();
-                                applyEdit(prev =>
-                                  removeUnitFromMap(
-                                    prev,
-                                    activeMap.id,
-                                    activeFormation.formationId,
-                                    placement.opId,
-                                  ),
-                                );
-                              }}
-                              title={
-                                placement
-                                  ? `${formatOrderCircle(placement.order)} ${placement.opId}（${dirMeta?.label ?? ''}）· 左键旋转 / 右键撤下${elevWarning ? `\n⚠ ${elevWarning}` : ''}`
-                                  : `${MAP_COL_LABELS[x]}${y + 1} · ${terrain.label}`
-                              }
-                            >
-                              {placement ? (
-                                <div className="w-tile-unit">
-                                  {avatar ? (
-                                    <img src={avatar} alt={placement.opId} loading="lazy" draggable={false} />
-                                  ) : (
-                                    <span className="w-tile-fallback">{placement.opId.slice(0, 2)}</span>
-                                  )}
-                                  {opEntry?.tierRoman && (
-                                    <span className="w-tile-tier">{opEntry.tierRoman}</span>
-                                  )}
-                                  <span className="w-tile-order">{formatOrderCircle(placement.order)}</span>
-                                  {dirMeta && (
-                                    <span className={`w-tile-dir is-${placement.dir}`} aria-label={dirMeta.label}>
-                                      {dirMeta.glyph}
-                                    </span>
-                                  )}
-                                  {elevWarning && (
-                                    <span className="w-tile-warn" title={elevWarning}>!</span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="w-tile-remove"
-                                    aria-label={`撤下 ${placement.opId}`}
-                                    onClick={e => {
-                                      e.stopPropagation();
-                                      applyEdit(prev =>
-                                        removeUnitFromMap(
-                                          prev,
-                                          activeMap.id,
-                                          activeFormation.formationId,
-                                          placement.opId,
-                                        ),
-                                      );
-                                    }}
-                                  >
-                                    ×
-                                  </button>
-                                </div>
-                              ) : (
-                                <span className="w-tile-label">{terrain.shortLabel}</span>
-                              )}
-                            </div>
-                          );
-                        }),
-                      )}
-                    </div>
-                  </div>
-                </div>
+                <TacticalBoard25D
+                  map={activeMap}
+                  placements={activeFormation.placements}
+                  catalog={catalog}
+                  unitTiers={unitTiers}
+                  interactive={true}
+                  selectedOpId={selectedMapOpId}
+                  aimingOpId={aimingMapOpId}
+                  draggingOpId={mapDragState?.opId ?? null}
+                  hoverTile={hoverMapTile}
+                  onTileClick={(x, y, tileKind, placement) => {
+                    if (!isTileDeployable(tileKind)) return;
+                    if (selectedMapOpId && selectedMapOpId !== placement?.opId) {
+                      handlePlaceOnMap(selectedMapOpId, x, y);
+                      return;
+                    }
+                    if (placement) {
+                      setSelectedMapOpId(null);
+                      setAimingMapOpId(prev => (prev === placement.opId ? null : placement.opId));
+                    }
+                  }}
+                  onTileContextMenu={(_x, _y, placement) => {
+                    if (placement) handleRemoveMapUnit(placement.opId);
+                  }}
+                  onUnitPointerDown={(opId, _x, _y, e) => startMapOperatorDrag(opId, e)}
+                  onSetDirection={handleSetMapUnitDirection}
+                  onRemoveUnit={handleRemoveMapUnit}
+                  onCloseAiming={() => setAimingMapOpId(null)}
+                  ariaLabel={`${activeMap.name} 10×6 战术网格`}
+                />
               </div>
             )}
 
@@ -2828,16 +2907,26 @@ export function LineupWorkshopView({
               {deployablePool.map(opName => {
                 const placed = activeFormation?.placements.find(p => p.opId === opName);
                 const selected = selectedMapOpId === opName;
+                const isDraggingThis = mapDragState?.opId === opName;
                 return (
                   <button
                     key={opName}
                     type="button"
-                    className="w-tray-chip"
+                    className={`w-tray-chip${isDraggingThis ? ' is-dragging' : ''}`}
+                    data-map-draggable="true"
                     aria-pressed={selected}
-                    draggable
-                    onDragStart={e => e.dataTransfer.setData('text/plain', opName)}
-                    onClick={() => setSelectedMapOpId(prev => (prev === opName ? null : opName))}
-                    title={placed ? `${opName} 已部署（第 ${placed.order} 顺位），点击或拖拽可移动位置` : `点击选中 ${opName}，再点地图可部署格放置`}
+                    draggable={false}
+                    onDragStart={e => e.preventDefault()}
+                    onPointerDownCapture={e => {
+                      if (e.button !== 0) return;
+                      e.stopPropagation();
+                      startMapOperatorDrag(opName, e);
+                    }}
+                    onClick={() => {
+                      setAimingMapOpId(null);
+                      setSelectedMapOpId(prev => (prev === opName ? null : opName));
+                    }}
+                    title={placed ? `${opName} 已部署（第 ${placed.order} 顺位），按住拖小人可挪位` : `按住拖小人至棋盘可部署格，或轻点后点击格子放置`}
                   >
                     <span className="w-avatar-xs">
                       <OperatorAvatar name={opName} size="sm" showName={false} showTier={false} />
@@ -2853,6 +2942,32 @@ export function LineupWorkshopView({
                 <span className="d-muted">请先在「① 阶段与回合配置」中加入上阵或整备区干员</span>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Drag Ghost for View 2 Operator Drag-to-Place */}
+      {subView === 'maps' && dragGhostInfo && (
+        <div
+          className={`w-drag-ghost${dragGhostInfo.badge ? ` is-${dragGhostInfo.badge.tone}` : ''}`}
+          style={{ left: dragGhostInfo.clientX, top: dragGhostInfo.clientY }}
+          aria-hidden="true"
+        >
+          <div className="w-drag-ghost-token">
+            {dragGhostInfo.avatar ? (
+              <img src={dragGhostInfo.avatar} alt="" draggable={false} />
+            ) : (
+              <span>{dragGhostInfo.opId.slice(0, 2)}</span>
+            )}
+            {dragGhostInfo.tierRoman && <small className="w-drag-ghost-tier">{dragGhostInfo.tierRoman}</small>}
+          </div>
+          <div className="w-drag-ghost-meta">
+            <strong>{dragGhostInfo.opId}</strong>
+            {dragGhostInfo.badge && (
+              <span className={`w-drag-ghost-tag is-${dragGhostInfo.badge.tone}`}>
+                {dragGhostInfo.badge.text}
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -3258,7 +3373,6 @@ export function LineupWorkshopView({
                 onSelectComp={() => {}}
                 onBack={() => setDialog(null)}
                 onOpenImage={() => {}}
-                onCovenants={() => showToast('预览模式下盟约百科跳转已禁用')}
                 customMapPositions={lineup.mapPositions}
               />
             </Suspense>

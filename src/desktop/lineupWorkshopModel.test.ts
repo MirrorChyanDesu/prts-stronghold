@@ -21,6 +21,7 @@ import {
   WORKSHOP_OP_MIME,
 } from './LineupWorkshopView';
 import { bindDragScroll, shouldIgnoreDragScrollTarget } from './useDragScroll';
+import { TacticalBoard25D } from './TacticalBoard25D';
 import { WorkshopMapPreview } from './WorkshopMapPreview';
 
 const catalog = buildSeasonCatalog();
@@ -53,6 +54,18 @@ test('official catalog and Chinese, alias, full pinyin and combined search', () 
   assert.equal(w.filterCatalogOperators(catalog,{...zy,tier:6}).length,0);
   assert.deepEqual(catalog.operatorByName.get('折桠')?.skillNames,['绝境抵抗','生存决心']);
   assert.equal(catalog.operatorByName.get('温蒂')?.elevation,'both');
+});
+
+test('all eight catalog maps copy only the four boss danger zone coordinates', () => {
+  assert.equal(catalog.maps.length, 8);
+  for (const {id, bossDangerZone} of catalog.maps) {
+    const source = TACTICAL_MAPS.find(map => map.id === id)?.bossStage.bossDangerZone;
+    assert.ok(source, id);
+    const {minX, maxX, minZ, maxZ} = source;
+    assert.deepEqual(bossDangerZone, {minX, maxX, minZ, maxZ}, id);
+    assert.notStrictEqual(bossDangerZone, source, id);
+  }
+  assert.deepEqual(catalog.maps.find(m => m.id === 'desert-1')?.bossDangerZone, {minX: 5, maxX: 9, minZ: 1, maxZ: 3});
 });
 
 test('assist pool has unique IDs, offline portraits, searchable names and composable filters', () => {
@@ -280,6 +293,41 @@ test('units, prep-only covenants, transfer gear and explicit requirements surviv
   l = w.removeStageUnit(l,id,'乙',c);
   assert.deepEqual(w.getDeployablePool(l,c),['乙','甲','丙','丁']);
   assert.equal(w.togglePrepZoneUnit(l,'丁',id,c).prepZone.includes('丁'),false);
+});
+
+test('placement accepts an initial direction and preserves or overrides it on move', () => {
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  lineup = w.addUnitToStage(lineup, lineup.stages[0].id, '砾', catalog).lineup;
+  const mapId = 'desert-1';
+  const formationId = lineup.mapPositions[mapId][0].formationId;
+  for (const [x, dir, expected] of [[0, 'left', 'left'], [1, undefined, 'left'], [2, 'up', 'up']] as const) {
+    lineup = w.placeUnitOnMap(lineup, mapId, formationId, '砾', x, 0, catalog, dir);
+    assert.deepEqual(lineup.mapPositions[mapId][0].placements, [{opId: '砾', x, y: 0, dir: expected, order: 1}]);
+  }
+});
+
+test('directly setting four directions affects only the selected placement and ignores missing targets', () => {
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  const mapId = 'desert-1';
+  const formationId = lineup.mapPositions[mapId][0].formationId;
+  for (const [x, opId] of ['砾', '灰喉'].entries()) {
+    lineup = w.addUnitToStage(lineup, lineup.stages[0].id, opId, catalog).lineup;
+    lineup = w.placeUnitOnMap(lineup, mapId, formationId, opId, x, 0, catalog);
+  }
+  const original = structuredClone(lineup);
+  for (const dir of ['left', 'right', 'up', 'down'] as const) {
+    const updated = w.setUnitDirectionOnMap(lineup, mapId, formationId, '砾', dir);
+    assert.deepEqual(updated.mapPositions[mapId][0].placements, [
+      {opId: '砾', x: 0, y: 0, dir, order: 1},
+      {opId: '灰喉', x: 1, y: 0, dir: 'right', order: 2},
+    ]);
+  }
+  for (const [map, formation, unit] of [[mapId, formationId, '缺席'], [mapId, 'missing', '砾'], ['missing', formationId, '砾']]) {
+    const unchanged = w.setUnitDirectionOnMap(lineup, map, formation, unit, 'down');
+    assert.notStrictEqual(unchanged, lineup);
+    assert.deepEqual(unchanged, original);
+  }
+  assert.deepEqual(lineup, original);
 });
 
 test('10×6 placement, rotation, replacement, Aegir swap, map copy and limit', () => {
@@ -919,4 +967,70 @@ test('LineupWorkshopView renders V/VI tier toggle only for selected assist opera
     defaultSelectedUnitOpId: '折桠',
   }));
   assert.doesNotMatch(normalHtml, /aria-label="选择自选外援等阶"/);
+});
+
+test('TacticalBoard25D, WorkshopMapPreview and View 2 render 2.5D terrain materials, Boss danger zone, golden direction arrows and aiming wheel', () => {
+  const map = catalog.maps.find(m => m.id === 'desert-1')!;
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  const stageId = lineup.stages[2].id;
+  lineup = w.addUnitToStage(lineup, stageId, '砾', catalog).lineup;
+  lineup = w.addUnitToStage(lineup, stageId, '赤刃明霄陈', catalog, 5).lineup;
+  const formationId = lineup.mapPositions[map.id][0].formationId;
+  lineup = w.placeUnitOnMap(lineup, map.id, formationId, '砾', 5, 2, catalog, 'left');
+  lineup = w.placeUnitOnMap(lineup, map.id, formationId, '赤刃明霄陈', 4, 2, catalog, 'up');
+
+  const unitTiers = new Map<string, string>([['赤刃明霄陈', 'V']]);
+  const readonlyBoardHtml = renderToStaticMarkup(createElement(TacticalBoard25D, {
+    map,
+    placements: lineup.mapPositions[map.id][0].placements,
+    catalog,
+    unitTiers,
+    interactive: false,
+  }));
+  assert.match(readonlyBoardHtml, /w-board-25d-scene/);
+  assert.match(readonlyBoardHtml, /w-tile is-high/);
+  assert.match(readonlyBoardHtml, /w-tile is-ground is-danger/);
+  assert.match(readonlyBoardHtml, /w-tile is-blue-gate/);
+  assert.match(readonlyBoardHtml, /w-tile is-box/);
+  assert.match(readonlyBoardHtml, /w-tile is-hole/);
+  assert.match(readonlyBoardHtml, /w-tile is-special/);
+  assert.match(readonlyBoardHtml, /w-tile-special-badge[^>]*>\[!\]</);
+  assert.match(readonlyBoardHtml, /w-unit-dir-arrow is-left/);
+  assert.match(readonlyBoardHtml, /w-unit-dir-arrow is-up/);
+  assert.match(readonlyBoardHtml, /w-tile-hp-bar/);
+  assert.match(readonlyBoardHtml, />V<\/span>/);
+  assert.doesNotMatch(readonlyBoardHtml, /w-dir-wheel/);
+
+  const aimingBoardHtml = renderToStaticMarkup(createElement(TacticalBoard25D, {
+    map,
+    placements: lineup.mapPositions[map.id][0].placements,
+    catalog,
+    unitTiers,
+    interactive: true,
+    aimingOpId: '砾',
+    onSetDirection: () => {},
+    onRemoveUnit: () => {},
+  }));
+  assert.match(aimingBoardHtml, /w-dir-wheel/);
+  assert.match(aimingBoardHtml, /aria-label="朝上"/);
+  assert.match(aimingBoardHtml, /aria-label="朝右"/);
+  assert.match(aimingBoardHtml, /aria-label="朝下"/);
+  assert.match(aimingBoardHtml, /aria-label="朝左"/);
+  assert.match(aimingBoardHtml, /w-dir-wheel-remove[^>]*>撤下<\/button>/);
+
+  const previewHtml = renderToStaticMarkup(createElement(WorkshopMapPreview, {
+    mapPositions: lineup.mapPositions,
+    catalog,
+  }));
+  assert.match(previewHtml, /w-board-25d-scene is-readonly/);
+  assert.match(previewHtml, /w-unit-dir-arrow is-left/);
+
+  const view2Html = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true,
+    defaultLineup: lineup,
+    defaultSubView: 'maps',
+  }));
+  assert.match(view2Html, /w-board-25d-scene is-interactive/);
+  assert.match(view2Html, /按住拖小人落格/);
+  assert.match(view2Html, /data-map-draggable="true"/);
 });

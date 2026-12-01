@@ -215,14 +215,18 @@ function editFormation(l: WorkshopLineup, mapId: string, id: string, edit: (f: W
 function deployable(map: SeasonCatalog['maps'][number] | undefined, x: number, y: number) {
   return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < 10 && y >= 0 && y < 6 && isTileDeployable(map?.tiles[y]?.[x]);
 }
-export function placeUnitOnMap(l: WorkshopLineup, mapId: string, id: string, opId: string, x: number, y: number, catalog = getActiveSeasonCatalog()) {
+export function placeUnitOnMap(l: WorkshopLineup, mapId: string, id: string, opId: string, x: number, y: number, catalog = getActiveSeasonCatalog(), dir?: WorkshopDirection) {
   if (!deployable(catalog.maps.find(m => m.id === mapId), x, y) || !getDeployablePool(l, catalog).includes(opId)) return {...l};
   return editFormation(l, mapId, id, f => {
     const old = f.placements.find(p => p.opId === opId);
     const rest = f.placements.filter(p => p !== old && (p.x !== x || p.y !== y));
     const order = old?.order ?? Math.max(0, ...f.placements.map(p => p.order)) + 1;
-    return {...f, placements: [...rest, {opId, x, y, dir: old?.dir ?? 'right', order}].sort((a,b) => a.order - b.order)};
+    return {...f, placements: [...rest, {opId, x, y, dir: dir ?? old?.dir ?? 'right', order}].sort((a,b) => a.order - b.order)};
   });
+}
+export function setUnitDirectionOnMap(l: WorkshopLineup, mapId: string, id: string, opId: string, dir: WorkshopDirection): WorkshopLineup {
+  if (!Object.hasOwn(l.mapPositions, mapId)) return {...l};
+  return editFormation(l, mapId, id, f => ({...f, placements: f.placements.map(p => p.opId === opId ? {...p, dir} : p)}));
 }
 export function rotateUnitOnMap(l: WorkshopLineup, mapId: string, id: string, opId: string) {
   const clockwise = {right: 'down', down: 'left', left: 'up', up: 'right'} as const;

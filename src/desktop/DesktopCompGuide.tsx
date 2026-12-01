@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Map as MapIcon, Maximize2, Pencil, Radar } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Map as MapIcon, Maximize2, Pencil } from 'lucide-react';
 import type { MetaCompGuide } from '../data/strongholdData';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
@@ -8,8 +8,7 @@ import { equipmentNames, isCorrection, mentionedOperators, type GuideOperator } 
 import { OperatorDetails } from '../components/OperatorDetails';
 import { StrategyBadge } from '../components/StrategyBadge';
 import { DesktopDialog } from './DesktopDialog';
-import { DesktopRouteOverview } from './DesktopRouteOverview';
-import { loadoutSummary } from '../components/guidePresentation';
+import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
 import { DerivedText } from '../components/DerivedText';
 import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
 import { AegirReferenceButton } from '../components/AegirReferenceGallery';
@@ -22,20 +21,20 @@ function EquipmentText({ text }: { text: string }) {
   return <>{text.split(pattern).map((part, index) => equipmentNames.includes(part) ? <mark key={index}>{part}</mark> : part)}</>;
 }
 
-const guideTabs = ['打法与出装', '本局适配', '全回合轴'] as const;
+const guideTabs = ['打法与出装', '阵容评论', '全回合轴'] as const;
 
 interface Props {
   comp: MetaCompGuide; evaluations: CompBanEvaluation[]; bans: BanPickState; round: number;
   liveRound?: number | null; autoFollowRound?: boolean; onToggleAutoFollow?(): void;
   onRound(round: number): void; onSelectComp(id: string): void; onBack(): void;
-  onOpenImage(url: string, title: string): void; onTransfers?(): void; onCovenants(): void;
+  onOpenImage(url: string, title: string): void; onTransfers?(): void; onCovenants?: () => void;
   customMapPositions?: Record<string, WorkshopFormation[]>;
   onEditWorkshop?(): void;
 }
 
-export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, onCovenants, customMapPositions, onEditWorkshop }: Props) {
+export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
-  const [dialog, setDialog] = useState<'overview' | 'strategy' | 'equipment' | 'mapPositions' | null>(null);
+  const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'mapPositions' | null>(null);
   const [operator, setOperator] = useState<GuideOperator | null>(null);
   const [tab, setTab] = useState<(typeof guideTabs)[number]>('打法与出装');
   const activeRound = useRef<HTMLButtonElement>(null);
@@ -44,8 +43,18 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
   const phaseIndex = phaseOverride ?? automaticIndex;
   const phase = comp.phases[phaseIndex] || comp.phases[0];
   const evaluation = evaluateCompUnderBans(comp, bans);
+  const hasBanConflict = evaluation.status === 'blocked' || evaluation.blockedReasons.length > 0;
   const configuredMaps = useMemo(() => getConfiguredWorkshopMaps(customMapPositions), [customMapPositions]);
   const hasCustomMaps = configuredMaps.length > 0;
+  const unitTiers = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of comp.phases) {
+      for (const op of item.fieldOperators) {
+        if (op.tier) map.set(op.name, op.tier);
+      }
+    }
+    return map;
+  }, [comp.phases]);
   useEffect(() => { setPhaseOverride(null); setDialog(null); setOperator(null); setTab('打法与出装'); }, [comp.id]);
   useEffect(() => { setPhaseOverride(null); }, [round]);
   useEffect(() => { if (tab === '全回合轴') activeRound.current?.scrollIntoView({ block: 'center' }); }, [tab, round, comp.id]);
@@ -54,7 +63,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
   const firstSentence = (value: string) => value.split(/[。；]/)[0];
   const action = pace.currentAction || comp.strategistTip;
   const focused = phaseOverride === null ? mentionedOperators(action) : [];
-  const dialogTitle = operator?.name || ({ overview: '阵容总览', strategy: '完整打法与适用条件', equipment: '核心装备与技能', mapPositions: `${comp.title} · 站位图` }[dialog || 'strategy']);
+  const dialogTitle = operator?.name || ({ strategy: '完整打法与适用条件', equipment: '核心装备与技能', mapPositions: '站位预览' }[dialog || 'strategy']);
   const aegir = isAegirGuide(comp.id);
 
   return <div className="d-guide" data-testid="desktop-guide">
@@ -63,10 +72,8 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
       <div className="d-guide-title"><h1 title={comp.title}>{comp.title}</h1></div>
       <select aria-label="快速切换当前跟打阵容" value={comp.id} onChange={e => onSelectComp(e.target.value)}><option value={comp.id}>切换阵容…</option>{evaluations.filter(ev => ev.comp.id !== comp.id).map(ev => <option key={ev.comp.id} value={ev.comp.id}>{ev.comp.title} · {ev.statusLabel}</option>)}</select>
       <div className="d-tags d-header-covenants">{comp.covenants.map(cov => <span key={cov} className={bans.bannedCovenants.some(name => cov.includes(name)) ? 'is-hit' : ''}>{cov}</span>)}</div>
-      {hasCustomMaps && <button type="button" className="d-button" onClick={() => setDialog('mapPositions')}><MapIcon size={14} />站位图</button>}
+      {hasCustomMaps && <button type="button" className="d-button" onClick={() => setDialog('mapPositions')}><MapIcon size={14} />站位预览</button>}
       {onEditWorkshop && <button type="button" className="d-button" onClick={onEditWorkshop}><Pencil size={14} />编辑阵容</button>}
-      <button className="d-button d-overview-button" onClick={() => setDialog('overview')}><Radar size={15} />阵容总览</button>
-      {!aegir && comp.imageUrl && <button className="d-button" onClick={() => onOpenImage(comp.imageUrl, comp.title)}><Maximize2 size={14} />看原图</button>}
     </header>
     <div className="d-guide-grid">
         <section className="d-panel d-phase-panel" aria-label="当前阶段阵容" data-phase-name={phase.phaseName}>
@@ -118,30 +125,60 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
           <div className="d-guide-tabs" aria-label="战术资料">{guideTabs.map(label => <button key={label} className="ak-skew-tag" aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}</div>
           <div className="d-guide-tab-content" key={tab}>
           {tab === '打法与出装' && <>
+          {hasBanConflict && (
+            <div
+              className={`d-fit d-fit-${evaluation.status} d-fit-inline`}
+              title={evaluation.blockedReasons.join('；') || evaluation.pivotAdvice}
+            >
+              <strong>{evaluation.statusLabel}</strong>
+              <span>{summarizeBlockedReasons(evaluation.blockedReasons, evaluation.pivotAdvice || '本局存在禁选冲突')}</span>
+            </div>
+          )}
           <div className="d-strategy-summary"><p><strong>构筑</strong>{firstSentence(comp.coreHighlight)}</p><p><strong>节奏</strong>{comp.subtitle}</p></div>
           <p className="d-loadout-summary"><strong>出装</strong><EquipmentText text={loadoutSummary(comp)} /></p>
           <button className="d-strategy-open" aria-label="查看策略详情" onClick={() => setDialog('strategy')}><StrategyBadge text={comp.strategist} /><ChevronRight size={14} /></button>
           </>}
-          {tab === '本局适配' && <div className={`d-fit d-fit-${evaluation.status}`}><strong>{evaluation.statusLabel}</strong>{evaluation.blockedReasons.length > 0 && <ul className="d-key-actions">{evaluation.blockedReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}<p>{evaluation.pivotAdvice || '当前未命中关键限制，按来牌与对局压力调整。'}</p></div>}
+          {tab === '阵容评论' && (
+            <div className="d-comments-panel">
+              <div className="d-comments-head">
+                <strong>阵容评论</strong>
+                <span className="d-comments-badge">即将开放 · 机器码账号</span>
+              </div>
+              <p className="d-comments-note">
+                后续机器码账号体系落地后将开放实战评论与变阵交流。为保障讨论质量、防止刷屏，<strong>每条回复间隔 30 分钟</strong>。
+              </p>
+              <div className="d-comments-composer">
+                <textarea
+                  className="d-comments-input"
+                  rows={2}
+                  disabled
+                  aria-label="评论输入框（即将开放）"
+                  placeholder="机器码账号上线后可发表评论（回复间隔 30 分钟）…"
+                />
+                <div className="d-comments-actions">
+                  <button type="button" className="d-button d-small" disabled>发表评论</button>
+                </div>
+              </div>
+            </div>
+          )}
           {tab === '全回合轴' && <ol className="d-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span><DerivedText text={item.action} /></span></button></li>)}</ol>}
           </div>
         </section>
         <section className="d-panel d-reference-panel"><div className="d-section-head"><h2>{hasCustomMaps ? '自建站位图' : aegir ? '阿戈尔站位速查' : '阵容参考原图'}</h2><div className="d-inline">{comp.secondaryImageUrl && <button className="d-text-button" onClick={() => onOpenImage(comp.secondaryImageUrl!, `${comp.title} · 补充图`)}>补充图</button>}{hasCustomMaps ? <button className="d-icon" aria-label="放大站位图" onClick={() => setDialog('mapPositions')}><Maximize2 size={15} /></button> : comp.imageUrl ? <button className="d-icon" aria-label="放大阵容原图" onClick={() => onOpenImage(comp.imageUrl, comp.title)}><Maximize2 size={15} /></button> : null}</div></div>
-          {hasCustomMaps ? <WorkshopMapPreview mapPositions={customMapPositions!} compact onOpenFull={() => setDialog('mapPositions')} />
+          {hasCustomMaps ? <WorkshopMapPreview mapPositions={customMapPositions!} unitTiers={unitTiers} compact onOpenFull={() => setDialog('mapPositions')} />
             : aegir ? <AegirReferenceButton key={comp.id} className="d-aegir-preview" preview round={round} stage={round >= 14 ? 'Boss战' : '道中'} />
             : comp.imageUrl ? <button className="d-reference-image" aria-label="查看阵容原图" onClick={() => onOpenImage(comp.imageUrl, comp.title)}><img src={comp.imageUrl} alt={comp.title} /></button>
             : <div className="w-map-preview-empty"><span>暂未配置站位图与参考原图</span>{onEditWorkshop && <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊配置</button>}</div>}
-          <div className="d-reference-footer"><button className="d-text-button d-action-link-pill" onClick={onCovenants}>相关盟约</button>{onTransfers && <button className="d-text-button d-action-link-pill" onClick={onTransfers}>转职配方</button>}</div>
+          {onTransfers && <div className="d-reference-footer"><button className="d-text-button d-action-link-pill" onClick={onTransfers}>转职配方</button></div>}
         </section>
       </aside>
     </div>
     <div className="d-round-foot"><span>回合</span><div className="d-round-track" aria-label="选择回合">{Array.from({ length: 15 }, (_, index) => index + 1).map(value => <button key={value} data-round={value} aria-pressed={round === value} onClick={() => selectRound(value)}>R{value}</button>)}</div></div>
     {(dialog || operator) && <DesktopDialog title={dialogTitle} onClose={close}>
-      {dialog === 'overview' && <DesktopRouteOverview phases={comp.phases} initialIndex={phaseIndex} automaticIndex={automaticIndex} round={round} action={action} onPreview={index => { setPhaseOverride(index === automaticIndex ? null : index); close(); }} />}
       {operator && <OperatorDetails key={operator.name} operator={operator} equipmentTips={comp.equipmentTips} compId={comp.id} />}
       {dialog === 'strategy' && <><h3>{comp.title}</h3><p>{comp.subtitle}</p><h3>构筑与适用条件</h3><p>{comp.coreHighlight}</p><StrategyBadge text={comp.strategist} detailed /><p>{comp.strategistTip}</p></>}
       {dialog === 'equipment' && <div className="d-equipment-list">{comp.equipmentTips.map((tip, index) => <article key={index} className={isCorrection(tip) ? 'is-correction' : ''}><div>{mentionedOperators(tip).slice(0, 2).map(name => <OperatorAvatar key={name} name={name} size="sm" />)}</div><p><EquipmentText text={tip} /></p></article>)}</div>}
-      {dialog === 'mapPositions' && customMapPositions && <div className="w-dialog-wide"><WorkshopMapPreview mapPositions={customMapPositions} /></div>}
+      {dialog === 'mapPositions' && customMapPositions && <div className="w-dialog-wide"><WorkshopMapPreview mapPositions={customMapPositions} unitTiers={unitTiers} /></div>}
     </DesktopDialog>}
   </div>;
 }

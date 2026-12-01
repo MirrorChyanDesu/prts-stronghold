@@ -18,6 +18,7 @@ export interface SeasonStrategistEntry {
 }
 export interface SeasonMapEntry {
   id: string; name: string; shortName: string; region: string; imageUrl: string; isBossArena: boolean; tiles: TileKind[][];
+  bossDangerZone?: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 export interface SeasonDataPatch {
   seasonId?: string; seasonLabel?: string; bondIdToCovenant?: Record<string, string>; charIdToOperator?: Record<string, string>;
@@ -140,6 +141,10 @@ export function buildSeasonCatalog(patch: SeasonDataPatch | null = {}): SeasonCa
     equips: mergeEntries(baselineEquips, p.equips), strategists: mergeEntries<SeasonStrategistEntry>(PACT_STRATEGIES, p.strategists),
     maps: TACTICAL_MAPS.map(({id, name, shortName, region, imageUrl, bossStage}) => ({
       id, name, shortName, region, imageUrl, isBossArena: !!bossStage.bossDangerZone, tiles: bossStage.tiles.map(row => [...row]),
+      bossDangerZone: bossStage.bossDangerZone ? {
+        minX: bossStage.bossDangerZone.minX, maxX: bossStage.bossDangerZone.maxX,
+        minZ: bossStage.bossDangerZone.minZ, maxZ: bossStage.bossDangerZone.maxZ,
+      } : undefined,
     })),
   };
 }

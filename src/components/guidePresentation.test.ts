@@ -185,3 +185,58 @@ test('OperatorDetails renders real abilities for assists and accurate fallback f
   assert.match(placeholderHtml, /这是可替换槽位，请选定具体干员后查看能力。/);
   assert.doesNotMatch(placeholderHtml, /暂未收录该干员的离线技能详情/);
 });
+
+test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站位预览, and swaps 本局适配 for 阵容评论', () => {
+  const baseProps = {
+    comp: META_COMPS[0],
+    evaluations: [],
+    bans: { bannedCovenants: [], bannedOperators: [] },
+    round: 1,
+    onRound: () => {},
+    onSelectComp: () => {},
+    onBack: () => {},
+    onOpenImage: () => {},
+    onTransfers: () => {},
+  };
+
+  const withoutMapsHtml = renderToStaticMarkup(createElement(DesktopCompGuide, baseProps));
+  assert.doesNotMatch(withoutMapsHtml, /站位预览/);
+  assert.doesNotMatch(withoutMapsHtml, /阵容总览/);
+  assert.doesNotMatch(withoutMapsHtml, /看原图/);
+  assert.doesNotMatch(withoutMapsHtml, /相关盟约/);
+  assert.doesNotMatch(withoutMapsHtml, /本局适配/);
+  assert.doesNotMatch(withoutMapsHtml, /d-fit-inline/);
+  assert.match(withoutMapsHtml, /转职配方/);
+  assert.match(withoutMapsHtml, /阵容评论/);
+  assert.match(withoutMapsHtml, /放大阵容原图/);
+
+  const blockedHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
+    ...baseProps,
+    bans: { bannedCovenants: ['炎'], bannedOperators: [] },
+  }));
+  if (META_COMPS[0].covenants.some(c => c.includes('炎'))) {
+    assert.match(blockedHtml, /d-fit-inline/);
+  } else {
+    const yanComp = META_COMPS.find(c => c.covenants.some(cov => cov.includes('炎')))!;
+    const yanBlockedHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
+      ...baseProps,
+      comp: yanComp,
+      bans: { bannedCovenants: ['炎'], bannedOperators: [] },
+    }));
+    assert.match(yanBlockedHtml, /d-fit-inline/);
+  }
+
+  const withMapsHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
+    ...baseProps,
+    customMapPositions: {
+      'desert-1': [{
+        formationId: 'formation-1',
+        name: '阵型 1',
+        condition: '',
+        placements: [{ opId: '砾', x: 5, y: 2, dir: 'right', order: 1 }],
+      }],
+    },
+  }));
+  assert.match(withMapsHtml, />.*站位预览<\/button>/);
+  assert.match(withMapsHtml, /w-board-25d-scene is-compact is-readonly/);
+});
