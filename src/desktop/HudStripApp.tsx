@@ -53,16 +53,6 @@ function FoldTriangleIcon({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-function HudDragGripIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-      <rect x="1.5" y="2" width="11" height="10" rx="1.6" stroke="currentColor" strokeWidth="1.35" />
-      <path d="M1.5 5.2h11" stroke="currentColor" strokeWidth="1.2" />
-      <path d="M9.6 10.1H11V8.7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 const HUD_SCALE_CYCLE: readonly HudScale[] = ['sm', 'md', 'lg'];
 function nextHudScale(current: HudScale): HudScale {
   const idx = HUD_SCALE_CYCLE.indexOf(current);
@@ -167,6 +157,7 @@ export default function HudStripApp({
   const [hoverBright, setHoverBright] = useState(false);
   const [autoPassthrough, setAutoPassthrough] = useState(false);
   const autoPassthroughRef = useRef(false);
+  const pendingUnlockRef = useRef(false);
   const manualLockedRef = useRef(false);
   const hoverTimerRef = useRef<number | null>(null);
   const altPeekTimerRef = useRef<number | null>(null);
@@ -176,7 +167,7 @@ export default function HudStripApp({
   const isCollapsed = hasNativeCollapse ? Boolean(state.collapsed) : localCollapsed;
   const isPeeking = isCollapsed && Boolean(state.peeking || localPeeking);
   const effectivelyCollapsed = isCollapsed && !isPeeking;
-  const isUiLocked = Boolean(state.locked && !autoPassthrough);
+  const isUiLocked = Boolean(state.locked && !autoPassthrough && !pendingUnlockRef.current);
   const collapseShortcutLabel = state.collapseShortcut || 'Alt+Z';
 
   const engageAutoPassthrough = (next: boolean) => {
@@ -184,13 +175,22 @@ export default function HudStripApp({
     if (autoPassthroughRef.current === next) return;
     autoPassthroughRef.current = next;
     setAutoPassthrough(next);
-    void hudApi.setLocked(next);
+    if (next) {
+      pendingUnlockRef.current = false;
+      void hudApi.setLocked(true);
+    } else {
+      pendingUnlockRef.current = true;
+      void hudApi.setLocked(false).finally(() => {
+        pendingUnlockRef.current = false;
+      });
+    }
   };
 
   const handleRequestManualLock = () => {
     if (!hudApi || isUiLocked) return;
     manualLockedRef.current = true;
     autoPassthroughRef.current = false;
+    pendingUnlockRef.current = false;
     setAutoPassthrough(false);
     void hudApi.setLocked(true);
   };
@@ -346,7 +346,8 @@ export default function HudStripApp({
       if (!mounted) return;
       if (!next.locked) {
         manualLockedRef.current = false;
-      } else if (!autoPassthroughRef.current) {
+        pendingUnlockRef.current = false;
+      } else if (!autoPassthroughRef.current && !pendingUnlockRef.current) {
         manualLockedRef.current = true;
       }
       setState(next);
@@ -374,22 +375,17 @@ export default function HudStripApp({
     const MINI_HIT_HEIGHT = 38;
     const onMouseMove = (event: MouseEvent) => {
       if (manualLockedRef.current) return;
-      const onMiniBar = event.clientY >= 0 && event.clientY <= MINI_HIT_HEIGHT;
-      if (onMiniBar) {
-        engageAutoPassthrough(false);
-      } else {
+      // 严禁监听 document mouseleave：进入 -webkit-app-region: drag (HTCAPTION) 时 Chromium 会立刻触发 mouseleave，
+      // 若在 mouseleave 中开启穿透会把刚碰到胶囊条准备拖拽的窗口瞬间锁死；仅在指针明确进入下方透明区 (clientY > 38) 时穿透。
+      if (event.clientY > MINI_HIT_HEIGHT) {
         engageAutoPassthrough(true);
+      } else if (event.clientY >= 0) {
+        engageAutoPassthrough(false);
       }
     };
-    const onMouseLeave = () => {
-      if (manualLockedRef.current) return;
-      engageAutoPassthrough(true);
-    };
     window.addEventListener('mousemove', onMouseMove, true);
-    document.addEventListener('mouseleave', onMouseLeave);
     return () => {
       window.removeEventListener('mousemove', onMouseMove, true);
-      document.removeEventListener('mouseleave', onMouseLeave);
     };
   }, [effectivelyCollapsed, hasNativeCollapse, hudApi, previewState]);
 
@@ -843,7 +839,7 @@ export default function HudStripApp({
           onDoubleClick={handleToggleCollapsed}
           onMouseEnter={handleMiniMouseEnter}
           onMouseLeave={handleMiniMouseLeave}
-          style={{ fontSize: fs(12) }}
+          style={{ fontSize: fs(12), WebkitAppRegion: isUiLocked ? 'no-drag' : 'drag' } as React.CSSProperties}
         >
           <button
             type="button"
@@ -860,16 +856,6 @@ export default function HudStripApp({
           >
             <FoldTriangleIcon collapsed={true} />
           </button>
-
-          {!isUiLocked && (
-            <span
-              className="d-hud-drag-grip"
-              title="按住拖拽移动悬浮条"
-              onDoubleClick={(e) => e.stopPropagation()}
-            >
-              <HudDragGripIcon />
-            </span>
-          )}
 
           <div className="d-hud-mini-metrics">
             {miniSummary.segments.map((seg, idx) => (
@@ -961,16 +947,6 @@ export default function HudStripApp({
           >
             <FoldTriangleIcon collapsed={false} />
           </button>
-
-          {!state.locked && (
-            <span
-              className="d-hud-drag-grip"
-              title="按住拖拽移动悬浮窗"
-              onDoubleClick={(e) => e.stopPropagation()}
-            >
-              <HudDragGripIcon />
-            </span>
-          )}
 
           <span
             style={{

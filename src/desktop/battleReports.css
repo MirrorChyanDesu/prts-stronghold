@@ -1155,24 +1155,6 @@ html.prts-hud-transparent #root {
   transform: rotate(-90deg);
 }
 
-.d-hud-drag-grip {
-  flex: none;
-  width: 18px;
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(226, 232, 240, 0.74);
-  border-radius: 3px;
-  cursor: grab;
-  -webkit-app-region: drag;
-  transition: color 0.14s ease, background 0.14s ease;
-}
-.d-hud-drag-grip:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.08);
-}
-
 .d-hud-mini-bar {
   position: relative;
   height: 30px;
