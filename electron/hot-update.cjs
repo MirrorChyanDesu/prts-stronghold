@@ -264,10 +264,12 @@ function createHotUpdateManager({
   }
 
   function getPublicState() {
+    const previousRoot = validSlot(state.previousUi, slotsDir, product.id, nativeVersion);
     return {
       nativeVersion, uiVersion: current.uiVersion, activeKind: current.activeKind, ...update,
       lastRollbackReason: state.lastRollbackReason ?? null,
       stagedUiVersion: state.pendingUi?.version ?? null,
+      previousUiVersion: previousRoot ? state.previousUi.version : null,
       activeData, announcement: activeData?.announcement ?? null,
     };
   }
@@ -463,6 +465,20 @@ function createHotUpdateManager({
     if (current.activeKind !== 'pending' && validSlot(state.pendingUi, slotsDir, product.id, nativeVersion)) return relaunchApp();
   }
 
+  function rollbackToPrevious() {
+    const previousRoot = validSlot(state.previousUi, slotsDir, product.id, nativeVersion);
+    if (!previousRoot) return rollbackToBuiltin();
+    const { pendingUi, activeUi, previousUi, ...rest } = state;
+    const restored = { ...previousUi, status: 'stable', failures: 0 };
+    save({ ...rest, activeUi: restored, lastRollbackReason: 'manual-rollback-previous' });
+    clearTimeout(watchdog);
+    lifetime.abort();
+    current = { uiRoot: previousRoot, activeKind: 'stable', uiVersion: restored.version };
+    update.status = update.availableUi || update.nativeUpdate ? 'available' : 'idle';
+    publish();
+    return relaunchApp();
+  }
+
   function rollbackToBuiltin() {
     const { pendingUi, activeUi, previousUi, ...rest } = state;
     save({ ...rest, lastRollbackReason: 'manual-rollback' });
@@ -487,7 +503,7 @@ function createHotUpdateManager({
       'hot-update-download-ui': downloadAndStageUi,
       'hot-update-apply-restart': applyAndRestart,
       'hot-update-confirm-healthy': confirmHealthy,
-      'hot-update-rollback': rollbackToBuiltin,
+      'hot-update-rollback': rollbackToPrevious,
       'hot-update-open-native': openNativeDownload,
     };
     for (const [channel, handler] of Object.entries(handlers)) {
@@ -497,7 +513,7 @@ function createHotUpdateManager({
 
   return {
     getUiRoot: () => current.uiRoot, getPublicState, checkForUpdates, downloadAndStageUi,
-    applyAndRestart, confirmHealthy, handleRendererGone, rollbackToBuiltin,
+    applyAndRestart, confirmHealthy, handleRendererGone, rollbackToPrevious, rollbackToBuiltin,
     openNativeDownload, installHotUpdateIpc,
     dispose() {
       clearTimeout(watchdog);

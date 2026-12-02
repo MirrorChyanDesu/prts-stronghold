@@ -178,6 +178,24 @@ final class HotUpdateManager {
     private synchronized void rollbackPending(String reason) {
         if ("pending".equals(kind)) rollback(reason, false);
     }
+    synchronized void rollbackToPrevious() {
+        JSONObject prev = saved.optJSONObject("previousUi");
+        if (slot(prev) == null) {
+            rollbackToBuiltin();
+            return;
+        }
+        try {
+            JSONObject next = copySaved();
+            next.remove("pendingUi");
+            JSONObject restored = new JSONObject(prev.toString()).put("failures", 0).put("status", "stable");
+            next.put("activeUi", restored);
+            next.remove("previousUi");
+            save(next.put("lastRollbackReason", "manual-rollback-previous"));
+            generation++;
+            if (watchdog != null) watchdog.cancel(false);
+            selectStable(); status = "idle"; error = null; cleanSlots(); reload.run();
+        } catch (Exception e) { fail(e); }
+    }
     synchronized void rollbackToBuiltin() { rollback("manual-rollback", true); }
     private void rollback(String reason, boolean builtin) {
         try {
@@ -211,6 +229,8 @@ final class HotUpdateManager {
             nullable(o, "lastRollbackReason", saved.opt("lastRollbackReason"));
             JSONObject pending = saved.optJSONObject("pendingUi");
             nullable(o, "stagedUiVersion", pending == null ? null : pending.opt("version"));
+            JSONObject prev = saved.optJSONObject("previousUi");
+            nullable(o, "previousUiVersion", slot(prev) == null ? null : prev.opt("version"));
             nullable(o, "activeData", data); nullable(o, "announcement", data == null ? null : data.opt("announcement"));
             return o.toString();
         } catch (JSONException impossible) { throw new IllegalStateException(impossible); }

@@ -209,6 +209,7 @@ export interface HotUpdateState {
   lastRollbackReason: string | null;
   availableUi: HotUpdatePatchInfo | null;
   stagedUiVersion: string | null;
+  previousUiVersion?: string | null;
   nativeUpdate: HotUpdateNativeInfo | null;
   activeData: Record<string, unknown> | null;
   announcement: string | null;

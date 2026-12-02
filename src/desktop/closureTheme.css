@@ -858,6 +858,66 @@ html[data-theme="closure"] .ft-modal-head {
   background: rgba(11, 13, 40, 0.96);
   border-bottom: 2px solid #2b3ef0;
 }
+html[data-theme="closure"] .d-hotupdate-verbar {
+  background: rgba(11, 14, 42, 0.92);
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .d-hotupdate-verbar-label,
+html[data-theme="closure"] .d-hotupdate-checked-at {
+  color: #9aaae0;
+}
+html[data-theme="closure"] .d-hotupdate-card {
+  background: linear-gradient(180deg, rgba(35, 53, 240, 0.16), rgba(11, 14, 42, 0.95) 42%);
+  border-color: #4960ff;
+  border-top: 2px solid #1cf2ff;
+}
+html[data-theme="closure"] .d-hotupdate-card-title {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-hotupdate-patch-pill {
+  border-color: rgba(255, 46, 147, 0.6);
+  background: rgba(255, 46, 147, 0.16);
+  color: #ff9dd0;
+}
+html[data-theme="closure"] .d-hotupdate-size {
+  background: rgba(16, 20, 58, 0.94);
+  border-color: #3647b8;
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .d-hotupdate-changelog li {
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-hotupdate-changelog li::before {
+  background: #1cf2ff;
+}
+html[data-theme="closure"] .d-hotupdate-actions {
+  border-top-color: #2f3da8;
+}
+html[data-theme="closure"] .d-hotupdate-util-btn {
+  background: rgba(14, 18, 52, 0.92);
+  border-color: #3647b8;
+  color: #c7d4ff;
+}
+html[data-theme="closure"] .d-hotupdate-rollback {
+  border-color: rgba(255, 46, 147, 0.48);
+  color: #ff9dd0;
+}
+html[data-theme="closure"] .d-hotupdate-rollback:hover:not(:disabled) {
+  border-color: #ff2e93;
+  background: rgba(255, 46, 147, 0.16);
+}
+html[data-theme="closure"] .d-hotupdate-closepref {
+  border-top-color: #2f3da8;
+}
+html[data-theme="closure"] .d-hotupdate-closepref-opts {
+  background: #0a0c28;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .d-hotupdate-closepref-btn.is-active {
+  background: #ffd83d;
+  border-color: #ffd83d;
+  color: #091026;
+}
 
 /* ==================== HUD CLOSURE THEME ACCENT ==================== */
 html[data-theme="closure"] .d-hud-mini-bar[data-tone="intel"],

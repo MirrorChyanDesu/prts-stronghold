@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw, X } from 'lucide-react';
 import type { HotUpdateState } from '../desktop/battleReports';
-import { formatHotPatchLabel, formatUiVersionLabel } from '../utils/hotUpdateDisplay';
+import { formatHotPatchLabel, formatUiVersionLabel, parseHotUpdateChangelog } from '../utils/hotUpdateDisplay';
 import {
   markHotUpdatePrompted,
   readHotUpdatePromptRecord,
@@ -87,6 +87,7 @@ export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?
   const busy = state.status === 'checking' || state.status === 'downloading';
   const ready = state.stagedUiVersion && state.activeKind !== 'pending';
   const available = Boolean(state.availableUi || state.nativeUpdate || ready);
+  const changelog = parseHotUpdateChangelog(state.availableUi?.notes);
   return <div className={`m-update m-update-${variant}`}>
     <button type="button" className="m-update-trigger" aria-label={available ? '有可用更新' : '应用更新'} title="应用更新"
       onClick={() => { sync(); dialog.current?.showModal(); }}>
@@ -96,7 +97,11 @@ export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?
       <header><h2>应用更新</h2><button type="button" aria-label="关闭" onClick={() => dialog.current?.close()}><X size={18} /></button></header>
       <p>当前版本 {formatUiVersionLabel(state.uiVersion, state.nativeVersion, state.activeKind)}</p>
       {state.announcement && <p className="m-update-news">{state.announcement}</p>}
-      {state.availableUi?.notes && <p className="m-update-news">{state.availableUi.notes}</p>}
+      {changelog.length > 0 && (
+        <ul className="m-update-news" style={{ paddingLeft: 18, margin: '6px 0' }}>
+          {changelog.map((item, idx) => <li key={idx}>{item}</li>)}
+        </ul>
+      )}
       <div aria-live="polite">
         {state.status === 'up-to-date' && <p>已是最新版本</p>}
         {state.error && <p role="alert">{state.error}</p>}
@@ -106,7 +111,7 @@ export function MobileHotUpdateControl({ variant = 'full', overlay }: { variant?
       {state.availableUi && <button type="button" disabled={busy} onClick={() => { bridge.downloadUi(); sync(); }}>下载热更 {formatHotPatchLabel(state.availableUi.version)}</button>}
       {ready && <button type="button" disabled={busy} onClick={() => bridge.applyRestart()}>立即刷新并应用 {formatHotPatchLabel(state.stagedUiVersion)}</button>}
       {state.nativeUpdate && <button type="button" onClick={() => { bridge.openNativeUpdate(); sync(); }}>下载新版 APK · v{state.nativeUpdate.version}</button>}
-      {state.activeKind !== 'builtin' && <button type="button" disabled={busy} onClick={() => bridge.rollback()}>回退内置版本</button>}
+      {state.activeKind !== 'builtin' && <button type="button" disabled={busy} onClick={() => bridge.rollback()}>回退上一版本</button>}
     </dialog>
   </div>;
 }

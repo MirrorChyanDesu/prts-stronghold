@@ -130,7 +130,7 @@ final class GuideWebView {
         @JavascriptInterface public void downloadUi() { manager.downloadAndStageUi(); }
         @JavascriptInterface public void applyRestart() { manager.applyPendingAndReload(); }
         @JavascriptInterface public void confirmHealthy() { manager.confirmHealthy(documentSlot); }
-        @JavascriptInterface public void rollback() { manager.rollbackToBuiltin(); }
+        @JavascriptInterface public void rollback() { manager.rollbackToPrevious(); }
         @JavascriptInterface public void openNativeUpdate() { manager.openNativeUpdate(context); }
     }
 

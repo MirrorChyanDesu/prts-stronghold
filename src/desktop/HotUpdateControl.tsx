@@ -10,10 +10,15 @@ import {
   Megaphone,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
-import { formatHotPatchLabel, formatTriggerVersionLabel, formatUiVersionLabel } from '../utils/hotUpdateDisplay';
+import {
+  formatHotPatchLabel,
+  formatTriggerVersionLabel,
+  formatUiVersionLabel,
+  parseHotUpdateChangelog,
+} from '../utils/hotUpdateDisplay';
 import {
   markHotUpdatePrompted,
   readHotUpdatePromptRecord,
@@ -275,10 +280,18 @@ export function HotUpdateControl({
   const patchMeta =
     state.availableUi
     ?? (state.stagedUiVersion && lastPatchRef.current?.version === state.stagedUiVersion ? lastPatchRef.current : null);
+  const patchChangelog = parseHotUpdateChangelog(patchMeta?.notes);
+  const nativeChangelog = parseHotUpdateChangelog(state.nativeUpdate?.notes);
   const effectiveError = localError || state.error;
-  const rollbackMessage = state.lastRollbackReason === 'manual-rollback'
-    ? '已手动回退到内置稳定版本，可随时重新检查更新'
-    : '上次热更新启动异常，已自动回退到稳定版本';
+  const rollbackMessage = state.lastRollbackReason === 'manual-rollback-previous'
+    ? '已回退到上一版本，可随时重新检查更新'
+    : state.lastRollbackReason === 'manual-rollback'
+      ? '已回退到上一可用版本（初始内置版），可随时重新检查更新'
+      : '上次热更新启动异常，已自动回退到稳定版本';
+  const previousPatchLabel = state.previousUiVersion ? formatHotPatchLabel(state.previousUiVersion) : '';
+  const rollbackTitle = previousPatchLabel
+    ? `回退到上一版本（${previousPatchLabel}）`
+    : '回退到上一可用版本';
 
   return (
     <>
@@ -298,9 +311,21 @@ export function HotUpdateControl({
       {open && (
         <DesktopDialog title="版本与热更新" onClose={() => setOpen(false)}>
           <div className="d-hotupdate-body">
-            <p className="d-hotupdate-subtitle">
-              {PRODUCT_BRAND.shortName} 客户端增量热更新与版本护航（对局期间不主动打断，可随时延后应用）
-            </p>
+            <div className="d-hotupdate-verbar">
+              <div className="d-hotupdate-verbar-main">
+                <span className="d-hotupdate-verbar-label">当前版本</span>
+                <strong className="d-hotupdate-verbar-val">
+                  {formatUiVersionLabel(state.uiVersion, state.nativeVersion, state.activeKind)}
+                </strong>
+                <em className={`d-hotupdate-kind is-${state.activeKind}`}>{activeKindLabel(state.activeKind)}</em>
+              </div>
+              <div className="d-hotupdate-verbar-meta">
+                <span className={`d-hotupdate-status-tag is-${state.status}`}>{statusLabel(state.status)}</span>
+                {state.lastCheckedAt && (
+                  <span className="d-hotupdate-checked-at">{formatCheckedAt(state.lastCheckedAt)}</span>
+                )}
+              </div>
+            </div>
 
             {state.announcement && (
               <div className="d-hotupdate-notice is-info" role="status">
@@ -311,7 +336,7 @@ export function HotUpdateControl({
 
             {state.lastRollbackReason && (
               <div className="d-hotupdate-notice is-safe" role="status">
-                <ShieldCheck size={14} />
+                <RotateCcw size={14} />
                 <span>{rollbackMessage}</span>
               </div>
             )}
@@ -323,41 +348,32 @@ export function HotUpdateControl({
               </div>
             )}
 
-            <div className="d-hotupdate-meta">
-              <div className="d-hotupdate-meta-cell">
-                <span className="d-hotupdate-meta-label">当前外壳版本</span>
-                <strong className="d-hotupdate-meta-val">v{state.nativeVersion}</strong>
-              </div>
-              <div className="d-hotupdate-meta-cell">
-                <span className="d-hotupdate-meta-label">当前前端版本</span>
-                <strong className="d-hotupdate-meta-val">
-                  <span>{formatUiVersionLabel(state.uiVersion, state.nativeVersion, state.activeKind)}</span>
-                  <em className={`d-hotupdate-kind is-${state.activeKind}`}>{activeKindLabel(state.activeKind)}</em>
-                </strong>
-              </div>
-              <div className="d-hotupdate-meta-cell">
-                <span className="d-hotupdate-meta-label">最近检查时间</span>
-                <strong className="d-hotupdate-meta-val">
-                  <span>{formatCheckedAt(state.lastCheckedAt)}</span>
-                  <small className="d-hotupdate-status-tag">{statusLabel(state.status)}</small>
-                </strong>
-              </div>
-            </div>
-
             {(state.availableUi || state.stagedUiVersion) && (
-              <section className="d-hotupdate-card" aria-label="前端热更新补丁">
+              <section className="d-hotupdate-card" aria-label="本次更新内容">
                 <header className="d-hotupdate-card-head">
-                  <strong>
-                    {isReady ? '热更新已就绪' : isDownloading ? '正在下载热更新' : '发现可用热更新'} · {patchLabel}
-                  </strong>
+                  <div className="d-hotupdate-card-title">
+                    <Sparkles size={14} />
+                    <strong>
+                      {isReady ? '已就绪 · 更新内容' : isDownloading ? '正在下载 · 更新内容' : '本次更新内容'}
+                    </strong>
+                    {patchLabel && <span className="d-hotupdate-patch-pill">{patchLabel}</span>}
+                  </div>
                   {patchMeta && <span className="d-hotupdate-size">{formatSize(patchMeta.size)}</span>}
                 </header>
 
-                <p className="d-hotupdate-notes">
-                  {patchMeta?.notes || (isReady
-                    ? '热更新包已通过校验并写入隔离槽位，将在重启应用后生效；若启动异常将自动回退。'
-                    : '包含前端界面与数据功能增量更新，无需重新安装客户端外壳。')}
-                </p>
+                {patchChangelog.length > 0 ? (
+                  <ul className="d-hotupdate-changelog">
+                    {patchChangelog.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="d-hotupdate-notes">
+                    {isReady
+                      ? '更新包已准备就绪，重启后立即生效。'
+                      : '包含界面与功能增量优化，无需重新安装客户端。'}
+                  </p>
+                )}
 
                 {isDownloading && (
                   <div className="d-hotupdate-progress-row">
@@ -377,116 +393,127 @@ export function HotUpdateControl({
                     <span className="d-hotupdate-progress-val">{state.downloadProgress}%</span>
                   </div>
                 )}
-
-                <div className="d-hotupdate-shields" aria-label="安全保护机制">
-                  <span className="d-hotupdate-shield"><ShieldCheck size={12} />Ed25519 验签</span>
-                  <span className="d-hotupdate-shield"><ShieldCheck size={12} />外壳兼容校验</span>
-                  <span className="d-hotupdate-shield"><ShieldCheck size={12} />崩溃自动回滚</span>
-                </div>
               </section>
             )}
 
             {state.nativeUpdate && (
-              <section className="d-hotupdate-card is-native" aria-label="客户端外壳更新">
+              <section className="d-hotupdate-card is-native" aria-label="客户端新版更新内容">
                 <header className="d-hotupdate-card-head">
-                  <strong>发现新版客户端整包 · v{state.nativeUpdate.version}</strong>
+                  <div className="d-hotupdate-card-title">
+                    <ArrowUpCircle size={14} />
+                    <strong>客户端整包更新</strong>
+                    <span className="d-hotupdate-patch-pill is-native">v{state.nativeUpdate.version}</span>
+                  </div>
                   {state.nativeUpdate.size ? (
                     <span className="d-hotupdate-size">{formatSize(state.nativeUpdate.size)}</span>
                   ) : null}
                 </header>
-                <p className="d-hotupdate-notes">
-                  {state.nativeUpdate.notes || '此更新包含原生内核或采集组件升级，请前往下载新版安装包完成覆盖安装。'}
-                </p>
+                {nativeChangelog.length > 0 ? (
+                  <ul className="d-hotupdate-changelog">
+                    {nativeChangelog.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="d-hotupdate-notes">
+                    包含底层内核或采集组件升级，请前往下载新版安装包覆盖安装。
+                  </p>
+                )}
               </section>
             )}
 
             {!state.availableUi && !state.stagedUiVersion && !state.nativeUpdate && state.status === 'up-to-date' && (
               <div className="d-hotupdate-notice is-safe" role="status">
                 <CheckCircle2 size={14} />
-                <span>当前 {PRODUCT_BRAND.shortName} 已是最新版本，无需额外更新。</span>
+                <span>当前 {PRODUCT_BRAND.shortName} 已是最新版本，无需更新。</span>
               </div>
             )}
 
             <div className="d-hotupdate-actions">
-              {isReady ? (
-                <>
-                  <button
-                    type="button"
-                    className="d-button d-primary"
-                    disabled={busyAction !== null}
-                    onClick={() => void runAction('restart', () => api.applyRestart())}
-                  >
-                    <RefreshCw size={13} />
-                    <span>立即应用并重启</span>
-                  </button>
-                  <button type="button" className="d-button" onClick={() => setOpen(false)}>
-                    本局打完再更
-                  </button>
-                </>
-              ) : state.availableUi ? (
-                <>
-                  <button
-                    type="button"
-                    className="d-button d-primary"
-                    disabled={isDownloading || busyAction !== null}
-                    onClick={() => void runAction('download', () => api.downloadUi())}
-                  >
-                    <Download size={13} />
-                    <span>{isDownloading ? `下载中 ${state.downloadProgress}%` : '下载热更新'}</span>
-                  </button>
-                  <button type="button" className="d-button" onClick={() => setOpen(false)}>
-                    稍后再说
-                  </button>
-                </>
-              ) : null}
+              {(isReady || state.availableUi || state.nativeUpdate) && (
+                <div className="d-hotupdate-actions-primary">
+                  {isReady ? (
+                    <>
+                      <button
+                        type="button"
+                        className="d-button d-primary"
+                        disabled={busyAction !== null}
+                        onClick={() => void runAction('restart', () => api.applyRestart())}
+                      >
+                        <RefreshCw size={13} />
+                        <span>立即应用并重启</span>
+                      </button>
+                      <button type="button" className="d-button" onClick={() => setOpen(false)}>
+                        本局打完再更
+                      </button>
+                    </>
+                  ) : state.availableUi ? (
+                    <>
+                      <button
+                        type="button"
+                        className="d-button d-primary"
+                        disabled={isDownloading || busyAction !== null}
+                        onClick={() => void runAction('download', () => api.downloadUi())}
+                      >
+                        <Download size={13} />
+                        <span>{isDownloading ? `下载中 ${state.downloadProgress}%` : '立即下载更新'}</span>
+                      </button>
+                      <button type="button" className="d-button" onClick={() => setOpen(false)}>
+                        稍后再说
+                      </button>
+                    </>
+                  ) : null}
 
-              {state.nativeUpdate && (
-                <button
-                  type="button"
-                  className={isReady || state.availableUi ? 'd-button' : 'd-button d-primary'}
-                  disabled={busyAction !== null}
-                  onClick={() => void runAction('native', () => api.openNativeDownload())}
-                >
-                  <ExternalLink size={13} />
-                  <span>前往下载新版</span>
-                </button>
+                  {state.nativeUpdate && (
+                    <button
+                      type="button"
+                      className={isReady || state.availableUi ? 'd-button' : 'd-button d-primary'}
+                      disabled={busyAction !== null}
+                      onClick={() => void runAction('native', () => api.openNativeDownload())}
+                    >
+                      <ExternalLink size={13} />
+                      <span>前往下载新版</span>
+                    </button>
+                  )}
+                </div>
               )}
 
               <div className="d-hotupdate-actions-tail">
                 <button
                   type="button"
-                  className="d-button"
-                  disabled={busyAction !== null}
-                  onClick={() => {
-                    setOpen(false);
-                    setStorageOpen(true);
-                  }}
-                >
-                  <HardDrive size={13} />
-                  <span>存储路径与 C 盘清理</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="d-button"
+                  className="d-button d-hotupdate-util-btn"
                   disabled={isChecking || isDownloading || busyAction !== null}
                   onClick={() => void runAction('check', () => api.check())}
                 >
-                  <RefreshCw size={13} className={isChecking ? 'd-hotupdate-spin' : undefined} />
+                  <RefreshCw size={12} className={isChecking ? 'd-hotupdate-spin' : undefined} />
                   <span>{isChecking ? '检查中…' : '检查更新'}</span>
                 </button>
 
                 {state.activeKind !== 'builtin' && (
                   <button
                     type="button"
-                    className="d-button d-hotupdate-rollback"
+                    className="d-button d-hotupdate-util-btn d-hotupdate-rollback"
+                    title={rollbackTitle}
                     disabled={isDownloading || busyAction !== null}
                     onClick={() => void runAction('rollback', () => api.rollback())}
                   >
-                    <RotateCcw size={13} />
-                    <span>回退内置版本</span>
+                    <RotateCcw size={12} />
+                    <span>{previousPatchLabel ? `回退上一版本 (${previousPatchLabel})` : '回退上一版本'}</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  className="d-button d-hotupdate-util-btn"
+                  disabled={busyAction !== null}
+                  onClick={() => {
+                    setOpen(false);
+                    setStorageOpen(true);
+                  }}
+                >
+                  <HardDrive size={12} />
+                  <span>存储与 C 盘清理</span>
+                </button>
               </div>
             </div>
 

@@ -426,3 +426,52 @@ test('an incompatible UI offers the native update and modified download bytes ca
   assert.equal(state.stagedUiVersion, null);
   assert.deepEqual(fs.readdirSync(fixture.slots), []);
 });
+
+test('rollbackToPrevious restores previousUi first and falls back to builtin when no previous slot exists', (t) => {
+  const fixture = workspace(t);
+  const prev = fixture.makeSlot('2.1.0-p1');
+  const active = fixture.makeSlot('2.1.0-p2');
+  const pending = fixture.makeSlot('2.1.0-p3');
+  fixture.writeSaved({ activeUi: active, previousUi: prev, pendingUi: pending });
+
+  let restarts = 0;
+  const start = () => {
+    const manager = createHotUpdateManager({
+      ...fixture,
+      product: { id: productId },
+      nativeVersion,
+      publicKeyPem,
+      relaunchApp: () => restarts++,
+    });
+    t.after(() => manager.dispose());
+    return manager;
+  };
+
+  let manager = start();
+  const handlers = new Map();
+  manager.installHotUpdateIpc({ handle: (name, handle) => handlers.set(name, handle) }, (event) => event.trusted);
+  assert.equal(manager.getPublicState().previousUiVersion, '2.1.0-p1');
+
+  // IPC hot-update-rollback invokes rollbackToPrevious: promotes p1 instead of jumping to builtin.
+  handlers.get('hot-update-rollback')({ trusted: true });
+  assert.equal(restarts, 1);
+  assert.equal(manager.getUiRoot(), prev.slotDir);
+  assert.equal(manager.getPublicState().activeKind, 'stable');
+  assert.equal(manager.getPublicState().uiVersion, '2.1.0-p1');
+  assert.equal(manager.getPublicState().previousUiVersion, null);
+  assert.equal(manager.getPublicState().lastRollbackReason, 'manual-rollback-previous');
+  assert.equal(fixture.getSaved().activeUi.version, '2.1.0-p1');
+  assert.equal(fixture.getSaved().previousUi, undefined);
+  assert.equal(fixture.getSaved().pendingUi, undefined);
+
+  // Rolling back again with no previousUi falls back to builtin.
+  manager = start();
+  assert.equal(manager.getPublicState().uiVersion, '2.1.0-p1');
+  assert.equal(manager.getPublicState().previousUiVersion, null);
+  manager.rollbackToPrevious();
+  assert.equal(restarts, 2);
+  assert.equal(manager.getUiRoot(), fixture.builtinDistDir);
+  assert.equal(manager.getPublicState().activeKind, 'builtin');
+  assert.equal(manager.getPublicState().uiVersion, nativeVersion);
+  assert.equal(manager.getPublicState().lastRollbackReason, 'manual-rollback');
+});
