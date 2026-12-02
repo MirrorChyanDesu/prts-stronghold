@@ -174,17 +174,17 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（自测端 `3.1.0` 已授权验证通过后自动推送；向 `3.0.0` 公开版放量及 `tag` / Release 仍须明确指令）**：
   - **双层 `3.x` 版本体系约定（旧版 `2.2.0` / `2.2.3` / `2.4.0` 已彻底停用）**：测试/超管端 **`3.1.0`** → 公开四端 **`3.0.0`**（底壳基线 commit 为 `4ee4998`）；后续热更统一按 **`3.1.0` 先测 → 直接放量 `3.0.0`** 执行（URL 标签走 `hot-3x-p<N>`）。
-  - **线上 `stable` 频道当前热更（2026-12-02 22:30 同源 `api.` 下载域切换 + 全四端实包下载 + SHA-256 + Ed25519 验签通过）**：
-    - 说明：针对国内用户拉清单成功但跨子域 `cdn.` 触发 `ERR_CONNECTION_REFUSED` 的问题，四端清单下载 URL 已零重装统一切至同源 `https://api.arknightsprts.ggff.net/releases/...`（与清单域名复用 HTTP/2 连接）；
+  - **线上 `stable` 频道当前热更（2026-12-02 23:35 新增 `api.prts325.top` 双域名回退 + `3.1.0-p4` 测试端与网页广场上线校验通过）**：
+    - 说明：针对部分国内运营商直连 `.ggff.net` 触发 `ERR_CONNECTION_RESET` 的问题，已部署 `prts-stronghold-api`（Version ID `1b294634-656c-4902-a312-44b3974d12a4`）正式绑定 `api.prts325.top` 与 `cdn.prts325.top`，社区接口启用 `api.prts325.top` ↔ `api.arknightsprts.ggff.net` 双域名回退、Electron 主进程代理旁路 + IPv4 回退（新底壳生效）、同步失败诊断提示与重试入口，并修复热更 `TimeoutError`（`The operation was aborted due to timeout`）重试与报错识别；
     - `stronghold/win`：
       - `3.0.0` 公开版 → **`3.0.0-p2`**（`https://api.arknightsprts.ggff.net/releases/hot-300-p2/PRTS-HotUI-stronghold-p2.zip`，`2,040,893 B` / `1.95 MiB`，`sha256=91dfbfd39e475830…`，`x-prts-asset-origin=kv`；合并下发：按 12.2 `V3_1_1` 数据库校准首领 DPS 参战干员名称与 12.2 本地历史战报、拦截 `#301→刻刀` 等 DIY/机关撞号、支持 5 本 / 6 本双本位外援独立识别与统计、优化全阶段盟约去重与未带变形同构体时不误显转职效果，并包含此前终盘锚定、隐藏凑数/纯外援未激活盟约与 28 字标题防爆框修复）；
-      - `3.1.0` 测试端 → **`3.1.0-p3`**（`https://api.arknightsprts.ggff.net/releases/hot-3x-p4/PRTS-HotUI-stronghold-p3.zip`，`2,040,893 B` / `1.95 MiB`，`sha256=91dfbfd39e475830…`，`x-prts-asset-origin=kv`）。
+      - `3.1.0` 测试端 → **`3.1.0-p4`**（`https://api.arknightsprts.ggff.net/releases/hot-3x-p5/PRTS-HotUI-stronghold-3.1.0-p4.zip`，`2,043,785 B` / `1.95 MiB`，`sha256=355599dfca43c950…`，`x-prts-asset-origin=kv`；社区 API 双域名回退、线上同步失败诊断提示与重试、热更超时错误识别，并包含此前 `3.1.0-p3` 全部校准修复；`npm test` 386/386 全绿 + Chrome CDP 双视口烟测通过）。
     - `stronghold/android`：
       - `3.0.0` 公开版 → **`3.0.0-p2`**（`https://api.arknightsprts.ggff.net/releases/hot-300-p2/PRTS-HotUI-stronghold-android-p2.zip`，`1,869,408 B` / `1.78 MiB`，`sha256=66e02fbfc628e117…`，`x-prts-asset-origin=kv`；与公开版同轮放量 `V3_1_1` Boss DPS 校准、撞号拦截、双本位外援与全阶段盟约去重修复）；
       - `3.1.0` 测试端 → **`3.1.0-p4`**（`https://api.arknightsprts.ggff.net/releases/hot-3x-p4/PRTS-HotUI-stronghold-android-p4.zip`，`1,869,408 B` / `1.78 MiB`，`sha256=66e02fbfc628e117…`，`x-prts-asset-origin=kv`）。
     - `telemetry/win`：`3.0.0` 公开版 → **`3.0.0-p1`**（`https://api.arknightsprts.ggff.net/releases/hot-300-p2/PRTS-HotUI-telemetry-p1.zip`，`1,840,645 B` / `1.76 MiB`，`sha256=c22f670135ec4844…`，`x-prts-asset-origin=kv`；同步下发 `V3_1_1` 首领 DPS 校准、撞号拦截与 5/6 本双本位外援独立建账）；`3.1.0` 当前 `ui=null`。
     - `telemetry/android`：`3.0.0` 公开版 → **`3.0.0-p1`**（`https://api.arknightsprts.ggff.net/releases/hot-300-p2/PRTS-HotUI-telemetry-android-p1.zip`，`1,788,874 B` / `1.71 MiB`，`sha256=35b4eb8b1c454a6e…`，`x-prts-asset-origin=kv`）；`3.1.0` 当前 `ui=null`。
-    - 网页广场 `https://plaza.prts325.top` 已同步部署上线（Version ID `cfc2b1db-3ba0-44b0-a115-bc4feaf8cbfc`）。
+    - 网页广场 `https://plaza.prts325.top` 已同步部署上线（Version ID `350e2d13-f95a-4736-b56d-69db69a8e508`）。
   - **最新本地出包矩阵（PC 2026-12-02 17:17 构建；Android 三包 2026-12-02 18:50 全新构建，已合入：弱网 15s/30s/120s 下载超时提档 + `Accept-Encoding: identity` + 自动重试 1 次 + 启动后台预检 + 悬浮窗抽屉模式支持热更新自动弹窗与直接更新 + 跟打页防吞弹窗，均输出至 `release/` 且不入 Git，未创建 tag / GitHub Release）**：
     - **公开版 `v3.0.0`（四端全配齐，开箱即默认可露希尔主题 + 线上广场跟打 + 原生 Ed25519 热更新 + 回退上一版本）**：
       - **PC Full `3.0.0`**：`release/v3.0.0/PRTS-Stronghold-Full-3.0.0-Win64.exe`（143.98 MiB / `150,973,514` B，SHA-256 `14fd476a2a856c4c65952cc830a15a144289149c623ac5f1698d27aff9312c7a`）

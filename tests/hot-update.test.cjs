@@ -511,7 +511,7 @@ test('hot update falls back to directFetchImpl on ERR_CONNECTION_REFUSED and fro
   assert.equal(staged1.status, 'ready-to-restart');
   assert.equal(staged1.stagedUiVersion, '2.1.0-p4');
   assert.deepEqual(calls1, [
-    ['primary', 'https://api.arknightsprts.ggff.net/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
+    ['primary', 'https://api.prts325.top/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
     ['primary', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
     ['direct', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
   ]);
@@ -547,5 +547,52 @@ test('hot update falls back to directFetchImpl on ERR_CONNECTION_REFUSED and fro
     ['primary', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
     ['direct', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
     ['direct', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+  ]);
+
+  // 3. TimeoutError DOMException ("The operation was aborted due to timeout") retries and falls back across prts325.top <-> ggff.net.
+  const fixture3 = workspace(t);
+  const calls3 = [];
+  const ggffEntry = signEntry('ui', '2.1.0-p4', zip);
+  ggffEntry.url = 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip';
+  const manifest3 = { schemaVersion: 1, product: productId, ui: ggffEntry };
+  const manager3 = createHotUpdateManager({
+    ...fixture3,
+    product: { id: productId },
+    nativeVersion,
+    publicKeyPem,
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      calls3.push(['primary', url]);
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    },
+    directFetchImpl: async (url) => {
+      calls3.push(['direct', url]);
+      const parsed = new URL(url);
+      if (parsed.pathname === '/v1/manifest.json' && parsed.hostname === 'api.prts325.top') {
+        throw new Error('net::ERR_CONNECTION_RESET');
+      }
+      if (parsed.pathname === '/v1/manifest.json') {
+        return Response.json(manifest3);
+      }
+      if (parsed.hostname === 'api.arknightsprts.ggff.net') {
+        throw new Error('net::ERR_CONNECTION_RESET');
+      }
+      return new Response(zip);
+    },
+  });
+  t.after(() => manager3.dispose());
+  const checked3 = await manager3.checkForUpdates();
+  assert.equal(checked3.status, 'available');
+  const staged3 = await manager3.downloadAndStageUi();
+  assert.equal(staged3.status, 'ready-to-restart');
+  assert.deepEqual(calls3, [
+    ['primary', 'https://api.prts325.top/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
+    ['direct', 'https://api.prts325.top/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
+    ['primary', 'https://api.arknightsprts.ggff.net/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
+    ['direct', 'https://api.arknightsprts.ggff.net/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
+    ['primary', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+    ['direct', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+    ['primary', 'https://api.prts325.top/releases/hot-test/ui.zip'],
+    ['direct', 'https://api.prts325.top/releases/hot-test/ui.zip'],
   ]);
 });

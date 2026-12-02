@@ -1,15 +1,47 @@
 // 青逝痕 Tenkinoko 制作
 import { validLineup, type WorkshopLineup } from './lineupSchema';
+import { formatPlazaNetworkError } from './networkErrorFormat';
+
+const DEFAULT_PRIMARY_API_BASE = 'https://api.prts325.top';
+const DEFAULT_FALLBACK_API_BASE = 'https://api.arknightsprts.ggff.net';
+const ENV_PLAZA_API_BASE = (
+  typeof import.meta !== 'undefined'
+    ? (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_PLAZA_API_BASE
+    : undefined
+)?.trim();
 
 export const PLAZA_API_BASE = (
-  (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_PLAZA_API_BASE)
-  || 'https://api.arknightsprts.ggff.net'
+  ENV_PLAZA_API_BASE || DEFAULT_PRIMARY_API_BASE
 ).replace(/\/+$/, '');
 
 export const PLAZA_WEB_ORIGIN = (
   (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_PLAZA_WEB_ORIGIN)
   || 'https://plaza.prts325.top'
 ).replace(/\/+$/, '');
+
+let preferredApiBase: string | null = null;
+
+export function resetPreferredPlazaApiBaseForTests(): void {
+  preferredApiBase = null;
+}
+
+function isLegacyAndroidLocalShell(): boolean {
+  if (typeof window === 'undefined' || window.location?.hostname !== 'app.prts.local') return false;
+  const bridge = (window as unknown as { PRTSUpdate?: { supportsHost?: (host: string) => boolean } }).PRTSUpdate;
+  return typeof bridge?.supportsHost !== 'function' || !bridge.supportsHost('api.prts325.top');
+}
+
+export function resolvePlazaApiCandidates(baseUrlOverride?: string): string[] {
+  if (baseUrlOverride) return [baseUrlOverride.replace(/\/+$/, '')];
+  if (ENV_PLAZA_API_BASE) return [ENV_PLAZA_API_BASE.replace(/\/+$/, '')];
+  // 兼容已安装的 v3.0.0 安卓底壳：其 WebView CSP 仅放行 ggff.net
+  if (isLegacyAndroidLocalShell()) return [DEFAULT_FALLBACK_API_BASE];
+  const defaults = [DEFAULT_PRIMARY_API_BASE, DEFAULT_FALLBACK_API_BASE];
+  if (preferredApiBase && defaults.includes(preferredApiBase)) {
+    return [preferredApiBase, ...defaults.filter(item => item !== preferredApiBase)];
+  }
+  return defaults;
+}
 
 const AUTH_STORAGE_KEY = 'stronghold.plaza.auth.v1';
 
@@ -76,13 +108,15 @@ export class PlazaApiError extends Error {
   status: number;
   code: string;
   retryAfterSeconds?: number;
+  detail?: string;
 
-  constructor(message: string, status: number, code: string, retryAfterSeconds?: number) {
+  constructor(message: string, status: number, code: string, retryAfterSeconds?: number, detail?: string) {
     super(message);
     this.name = 'PlazaApiError';
     this.status = status;
     this.code = code;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.detail = detail;
   }
 }
 
@@ -113,6 +147,104 @@ export function saveStoredPlazaSession(session: PlazaSession | null): void {
   }
 }
 
+function parseJsonObjectSafe(rawText: string): {
+  error?: string;
+  message?: string;
+  retryAfterSeconds?: number;
+  [key: string]: unknown;
+} {
+  try {
+    const parsed = JSON.parse(rawText);
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+interface ElectronPlazaNetResponse {
+  ok: boolean;
+  status: number;
+  bodyText?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+interface ElectronPlazaNetBridge {
+  request(payload: {
+    url: string;
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    headers?: Record<string, string>;
+    body?: string | Uint8Array;
+    timeoutMs?: number;
+  }): Promise<ElectronPlazaNetResponse>;
+}
+
+function getElectronPlazaNet(): ElectronPlazaNetBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (window as unknown as { electronAPI?: { plazaNet?: ElectronPlazaNetBridge } }).electronAPI?.plazaNet;
+}
+
+async function invokeElectronPlazaNet(
+  bridge: ElectronPlazaNetBridge,
+  payload: Parameters<ElectronPlazaNetBridge['request']>[0],
+): Promise<ElectronPlazaNetResponse> {
+  try {
+    return await bridge.request(payload);
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      errorMessage: extractThrownDetail(err),
+    };
+  }
+}
+
+function throwIfCallerAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : Object.assign(new Error('Aborted'), { name: 'AbortError' });
+  }
+}
+
+async function fetchWithAttemptTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  callerSignal?: AbortSignal,
+): Promise<Response> {
+  throwIfCallerAborted(callerSignal);
+  const controller = new AbortController();
+  let timedOut = false;
+  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(Object.assign(new Error(`Request timed out after ${timeoutMs}ms`), { name: 'TimeoutError' }));
+  }, timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    throwIfCallerAborted(callerSignal);
+    if (timedOut) {
+      throw Object.assign(new Error(`ETIMEDOUT (${timeoutMs}ms)`), { name: 'TimeoutError' });
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  }
+}
+
+function extractThrownDetail(err: unknown): string {
+  if (!err || typeof err !== 'object') return typeof err === 'string' ? err : '';
+  const anyErr = err as { name?: unknown; code?: unknown; message?: unknown; cause?: { code?: unknown } };
+  const code = typeof anyErr.code === 'string' ? anyErr.code : typeof anyErr.cause?.code === 'string' ? anyErr.cause.code : '';
+  const message = typeof anyErr.message === 'string' ? anyErr.message : '';
+  if (code && message && !message.includes(code)) return `${code}: ${message}`;
+  return message || code || (typeof anyErr.name === 'string' ? anyErr.name : '');
+}
+
 async function requestJson<T>(
   path: string,
   options: {
@@ -121,41 +253,99 @@ async function requestJson<T>(
     body?: unknown;
     baseUrl?: string;
     signal?: AbortSignal;
+    timeoutMs?: number;
   } = {},
 ): Promise<T> {
-  const base = (options.baseUrl || PLAZA_API_BASE).replace(/\/+$/, '');
+  const method = options.method ?? 'GET';
   const headers: Record<string, string> = {};
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
-  let body: BodyInit | undefined;
+  let serializedBody: string | undefined;
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
-    body = JSON.stringify(options.body);
+    serializedBody = JSON.stringify(options.body);
   }
-  let resp: Response;
-  try {
-    resp = await fetch(`${base}${path}`, {
-      method: options.method ?? 'GET',
-      headers,
-      body,
-      signal: options.signal,
-    });
-  } catch {
-    throw new PlazaApiError('无法连接社区服务器，请检查网络或稍后重试', 0, 'network_error');
-  }
-  const data = (await resp.json().catch(() => ({}))) as {
-    error?: string;
-    message?: string;
-    retryAfterSeconds?: number;
-  };
-  if (!resp.ok) {
-    throw new PlazaApiError(
-      data.message || `请求失败（HTTP ${resp.status}）`,
-      resp.status,
-      data.error || `http_${resp.status}`,
+  const timeoutMs = options.timeoutMs ?? (path.startsWith('/v1/comps/sync') ? 20_000 : 12_000);
+  const bases = resolvePlazaApiCandidates(options.baseUrl);
+  const electronNet = getElectronPlazaNet();
+  let lastNetworkDetail = '';
+
+  const buildHttpError = (status: number, data: { error?: string; message?: string; retryAfterSeconds?: number }) =>
+    new PlazaApiError(
+      data.message || `请求失败（HTTP ${status}）`,
+      status,
+      data.error || `http_${status}`,
       typeof data.retryAfterSeconds === 'number' ? data.retryAfterSeconds : undefined,
     );
+
+  for (let idx = 0; idx < bases.length; idx++) {
+    const base = bases[idx];
+    const url = `${base}${path}`;
+    const hasMoreBases = idx < bases.length - 1;
+    let shouldTryDirect = false;
+
+    try {
+      const resp = await fetchWithAttemptTimeout(
+        url,
+        { method, headers, body: serializedBody },
+        timeoutMs,
+        options.signal,
+      );
+      const data = await resp.json().catch(() => ({})) as {
+        error?: string;
+        message?: string;
+        retryAfterSeconds?: number;
+      };
+      if (resp.ok) {
+        if (!options.baseUrl && !ENV_PLAZA_API_BASE) preferredApiBase = base;
+        return data as T;
+      }
+      if (hasMoreBases && method === 'GET' && resp.status >= 502 && resp.status <= 504) {
+        lastNetworkDetail = `HTTP ${resp.status}`;
+        continue;
+      }
+      throw buildHttpError(resp.status, data);
+    } catch (err) {
+      if (err instanceof PlazaApiError) throw err;
+      throwIfCallerAborted(options.signal);
+      const detail = extractThrownDetail(err);
+      if (detail) lastNetworkDetail = detail;
+      shouldTryDirect = Boolean(electronNet);
+    }
+
+    if (shouldTryDirect && electronNet) {
+      throwIfCallerAborted(options.signal);
+      const direct = await invokeElectronPlazaNet(electronNet, {
+        url,
+        method,
+        headers,
+        body: serializedBody,
+        timeoutMs,
+      });
+      throwIfCallerAborted(options.signal);
+      if (direct.status > 0) {
+        const data = parseJsonObjectSafe(direct.bodyText || '');
+        if (direct.ok) {
+          if (!options.baseUrl && !ENV_PLAZA_API_BASE) preferredApiBase = base;
+          return data as T;
+        }
+        if (hasMoreBases && method === 'GET' && direct.status >= 502 && direct.status <= 504) {
+          lastNetworkDetail = `HTTP ${direct.status}`;
+          continue;
+        }
+        throw buildHttpError(direct.status, data);
+      }
+      const directDetail = direct.errorMessage || direct.errorCode || '';
+      if (directDetail) lastNetworkDetail = directDetail;
+    }
   }
-  return data as T;
+
+  throw new PlazaApiError(
+    formatPlazaNetworkError(lastNetworkDetail),
+    0,
+    'network_error',
+    undefined,
+    lastNetworkDetail || undefined,
+  );
 }
 
 type CreatedShareCode = { ok: true; code: string; shortCode: string; deduplicated?: boolean };
@@ -163,19 +353,15 @@ type ResolvedShareCode = { ok: true; code: string; shortCode: string; lineup: Wo
 const resolvedShareCodes = new Map<string, ResolvedShareCode>();
 
 export async function createCloudShareCode(lineup: WorkshopLineup, timeoutMs = 4500): Promise<CreatedShareCode> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const result = await requestJson<CreatedShareCode>('/v1/share-codes', {
-      method: 'POST', body: { lineup }, signal: controller.signal,
-    });
-    if (!result.ok || !/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(result.code) || result.shortCode !== 'PRTS#' + result.code) {
-      throw new Error('服务器返回的阵容短分享码无效');
-    }
-    return result;
-  } finally {
-    clearTimeout(timer);
+  const result = await requestJson<CreatedShareCode>('/v1/share-codes', {
+    method: 'POST',
+    body: { lineup },
+    timeoutMs: Math.max(1, timeoutMs),
+  });
+  if (!result.ok || !/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(result.code) || result.shortCode !== 'PRTS#' + result.code) {
+    throw new Error('服务器返回的阵容短分享码无效');
   }
+  return result;
 }
 
 export async function resolveCloudShareCode(code: string, signal?: AbortSignal): Promise<ResolvedShareCode> {
@@ -450,6 +636,127 @@ export async function compressDataUrlToUploadBlob(dataUrl: string): Promise<Blob
   throw new PlazaApiError('自定义攻略图压缩后仍超过 300 KB，请换用更小分辨率图片', 413, 'media_too_large');
 }
 
+interface BinaryUploadResponse {
+  ok?: boolean;
+  key?: string;
+  url?: string;
+  kind?: 'image' | 'video';
+  contentType?: string;
+  size?: number;
+  deduplicated?: boolean;
+  error?: string;
+  message?: string;
+}
+
+function uploadViaXhr(
+  url: string,
+  token: string,
+  contentType: string,
+  payload: Blob,
+  onProgress?: (percent: number) => void,
+): Promise<{ status: number; data: BinaryUploadResponse }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.timeout = 30_000;
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('Content-Type', contentType);
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && onProgress) {
+        onProgress(Math.max(1, Math.min(99, Math.round((ev.loaded / ev.total) * 100))));
+      }
+    };
+    xhr.onload = () => {
+      onProgress?.(100);
+      resolve({ status: xhr.status, data: parseJsonObjectSafe(xhr.responseText || '') as BinaryUploadResponse });
+    };
+    xhr.onerror = () => reject(new Error('XHR network error'));
+    xhr.ontimeout = () => reject(Object.assign(new Error('ETIMEDOUT (30000ms)'), { name: 'TimeoutError' }));
+    xhr.send(payload);
+  });
+}
+
+async function uploadBinaryWithFallback(
+  path: string,
+  token: string,
+  contentType: string,
+  payload: Blob,
+  fallbackErrorLabel: string,
+  onProgress?: (percent: number) => void,
+): Promise<BinaryUploadResponse> {
+  const bases = resolvePlazaApiCandidates();
+  const electronNet = getElectronPlazaNet();
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': contentType,
+  };
+  let bodyBytes: Uint8Array | null = null;
+  let lastNetworkDetail = '';
+
+  const buildUploadHttpError = (status: number, data: BinaryUploadResponse) =>
+    new PlazaApiError(
+      String(data.message || `${fallbackErrorLabel}（HTTP ${status}）`),
+      status,
+      String(data.error || 'upload_failed'),
+    );
+
+  for (const base of bases) {
+    const url = `${base}${path}`;
+    let shouldTryDirect = false;
+
+    try {
+      const result = typeof XMLHttpRequest !== 'undefined' && onProgress
+        ? await uploadViaXhr(url, token, contentType, payload, onProgress)
+        : await (async () => {
+          const resp = await fetchWithAttemptTimeout(url, { method: 'POST', headers, body: payload }, 30_000);
+          return { status: resp.status, data: (await resp.json().catch(() => ({}))) as BinaryUploadResponse };
+        })();
+      if (result.status >= 200 && result.status < 300 && result.data.url && result.data.key) {
+        if (!ENV_PLAZA_API_BASE) preferredApiBase = base;
+        return result.data;
+      }
+      throw buildUploadHttpError(result.status, result.data);
+    } catch (err) {
+      if (err instanceof PlazaApiError) throw err;
+      const detail = extractThrownDetail(err);
+      if (detail) lastNetworkDetail = detail;
+      shouldTryDirect = Boolean(electronNet);
+    }
+
+    if (shouldTryDirect && electronNet) {
+      if (!bodyBytes) {
+        bodyBytes = new Uint8Array(await payload.arrayBuffer());
+      }
+      const direct = await invokeElectronPlazaNet(electronNet, {
+        url,
+        method: 'POST',
+        headers,
+        body: bodyBytes,
+        timeoutMs: 35_000,
+      });
+      if (direct.status > 0) {
+        const data = parseJsonObjectSafe(direct.bodyText || '') as BinaryUploadResponse;
+        if (direct.ok && data.url && data.key) {
+          onProgress?.(100);
+          if (!ENV_PLAZA_API_BASE) preferredApiBase = base;
+          return data;
+        }
+        throw buildUploadHttpError(direct.status, data);
+      }
+      const directDetail = direct.errorMessage || direct.errorCode || '';
+      if (directDetail) lastNetworkDetail = directDetail;
+    }
+  }
+
+  throw new PlazaApiError(
+    formatPlazaNetworkError(lastNetworkDetail),
+    0,
+    'network_error',
+    undefined,
+    lastNetworkDetail || undefined,
+  );
+}
+
 export async function uploadPlazaMediaBlob(
   token: string,
   blob: Blob,
@@ -457,32 +764,14 @@ export async function uploadPlazaMediaBlob(
   if (blob.size <= 0 || blob.size > MAX_UPLOAD_MEDIA_BYTES) {
     throw new PlazaApiError('图片压缩后不能超过 300 KB', 413, 'media_too_large');
   }
-  let resp: Response;
-  try {
-    resp = await fetch(`${PLAZA_API_BASE}/v1/media`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': blob.type || 'image/webp',
-      },
-      body: blob,
-    });
-  } catch {
-    throw new PlazaApiError('上传图片时无法连接服务器，请检查网络', 0, 'network_error');
-  }
-  const data = (await resp.json().catch(() => ({}))) as {
-    ok?: boolean;
-    key?: string;
-    url?: string;
-    size?: number;
-    deduplicated?: boolean;
-    error?: string;
-    message?: string;
-  };
-  if (!resp.ok || !data.url || !data.key) {
-    throw new PlazaApiError(data.message || `图片上传失败（HTTP ${resp.status}）`, resp.status, data.error || 'upload_failed');
-  }
-  return { ok: true, key: data.key, url: data.url, size: data.size, deduplicated: data.deduplicated };
+  const data = await uploadBinaryWithFallback(
+    '/v1/media',
+    token,
+    blob.type || 'image/webp',
+    blob,
+    '图片上传失败',
+  );
+  return { ok: true, key: data.key!, url: data.url!, size: data.size, deduplicated: data.deduplicated };
 }
 
 /* ==================== FEEDBACK & BUG TICKETS API ==================== */
@@ -582,42 +871,14 @@ export async function uploadTicketMediaFile(
     ? (file.type || (file.name.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4'))
     : (payload.type || 'image/webp');
 
-  const data = await new Promise<{
-    ok?: boolean;
-    key?: string;
-    url?: string;
-    kind?: 'image' | 'video';
-    contentType?: string;
-    size?: number;
-    error?: string;
-    message?: string;
-  }>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${PLAZA_API_BASE}/v1/tickets/media`, true);
-    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    xhr.setRequestHeader('Content-Type', contentType);
-    xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable && onProgress) {
-        onProgress(Math.max(1, Math.min(99, Math.round((ev.loaded / ev.total) * 100))));
-      }
-    };
-    xhr.onload = () => {
-      onProgress?.(100);
-      let parsed: Record<string, unknown> = {};
-      try { parsed = JSON.parse(xhr.responseText || '{}'); } catch {}
-      if (xhr.status >= 200 && xhr.status < 300 && parsed.key && parsed.url) {
-        resolve(parsed as never);
-      } else {
-        reject(new PlazaApiError(
-          String(parsed.message || `附件上传失败（HTTP ${xhr.status}）`),
-          xhr.status,
-          String(parsed.error || 'upload_failed'),
-        ));
-      }
-    };
-    xhr.onerror = () => reject(new PlazaApiError('上传附件时无法连接服务器，请检查网络', 0, 'network_error'));
-    xhr.send(payload);
-  });
+  const data = await uploadBinaryWithFallback(
+    '/v1/tickets/media',
+    token,
+    contentType,
+    payload,
+    '附件上传失败',
+    onProgress,
+  );
 
   return {
     key: data.key!,

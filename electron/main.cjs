@@ -1,11 +1,10 @@
 // 青逝痕 Tenkinoko 制作
 const fs = require('node:fs');
-const https = require('node:https');
 const path = require('node:path');
-const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, net, protocol, screen, session, shell, Tray, Menu } = require('electron');
-const { createHotUpdateManager } = require('./hot-update.cjs');
+const { ALLOWED_DOWNLOAD_HOSTS, createHotUpdateManager } = require('./hot-update.cjs');
+const { createDirectHotUpdateFetch, installPlazaNetIpc } = require('./plaza-net.cjs');
 const HOT_UPDATE_PUBKEY = require('./hot-update-pubkey.cjs');
 const { installBattleReports } = require('./battle-reports.cjs');
 const { installReportStore } = require('./report-store.cjs');
@@ -133,23 +132,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     app.exit(0);
   };
   const builtinDistDir = path.join(app.getAppPath(), 'dist');
-  const directHotUpdateFetch = (url, { signal } = {}) => new Promise((resolve, reject) => {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:') {
-      reject(new Error('Unsupported protocol for direct fetch'));
-      return;
-    }
-    const req = https.get(parsed.href, { headers: { 'Accept-Encoding': 'identity' }, signal }, (res) => {
-      const status = res.statusCode || 0;
-      resolve({
-        ok: status >= 200 && status < 300,
-        status,
-        headers: new Headers(res.headers),
-        body: Readable.toWeb(res),
-      });
-    });
-    req.on('error', reject);
-  });
+  const directHotUpdateFetch = createDirectHotUpdateFetch({ allowedHosts: ALLOWED_DOWNLOAD_HOSTS });
   const hotUpdate = createHotUpdateManager({
     product,
     userDataDir: app.getPath('userData'),
@@ -310,6 +293,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     && event.sender === mainWindow.webContents
     && event.senderFrame === mainWindow.webContents.mainFrame;
   hotUpdate.installHotUpdateIpc(ipcMain, isTrustedMainSender);
+  installPlazaNetIpc({ ipcMain, isTrustedMainSender, logStartup });
 
   const getLayoutPublicState = () => ({
     mode: layoutState.mode,

@@ -9,8 +9,11 @@ import java.util.regex.Pattern;
 
 final class HotUpdateFiles {
     static final int LIMIT = 30 * 1024 * 1024;
-    private static final Set<String> HOSTS = new HashSet<>(Arrays.asList("cdn.arknightsprts.ggff.net",
-        "api.arknightsprts.ggff.net", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"));
+    private static final Set<String> HOSTS = new HashSet<>(Arrays.asList(
+        "api.prts325.top", "cdn.prts325.top",
+        "cdn.arknightsprts.ggff.net", "api.arknightsprts.ggff.net",
+        "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"
+    ));
     private static final Pattern BAD_PART = Pattern.compile("[\\p{Cntrl}:<>\"|?*]|[. ]$|^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\\.|$)", Pattern.CASE_INSENSITIVE);
 
     interface Progress { void bytes(int count); }
@@ -49,8 +52,47 @@ final class HotUpdateFiles {
         }
     }
 
+    static List<String> buildCandidateUrls(String raw) {
+        List<String> candidates = new ArrayList<>();
+        candidates.add(raw);
+        try {
+            URI uri = new URI(raw);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            List<String> alternates = new ArrayList<>();
+            if ("cdn.arknightsprts.ggff.net".equals(host)) {
+                alternates.add("api.arknightsprts.ggff.net");
+                alternates.add("api.prts325.top");
+            } else if ("api.arknightsprts.ggff.net".equals(host)) {
+                alternates.add("api.prts325.top");
+            } else if ("cdn.prts325.top".equals(host)) {
+                alternates.add("api.prts325.top");
+                alternates.add("api.arknightsprts.ggff.net");
+            } else if ("api.prts325.top".equals(host)) {
+                alternates.add("api.arknightsprts.ggff.net");
+            }
+            for (String altHost : alternates) {
+                URI alt = new URI(uri.getScheme(), uri.getRawUserInfo(), altHost, uri.getPort(),
+                    uri.getRawPath(), uri.getRawQuery(), uri.getRawFragment());
+                String altStr = alt.toString();
+                if (!candidates.contains(altStr)) candidates.add(altStr);
+            }
+        } catch (Exception ignored) {}
+        return candidates;
+    }
+
     static byte[] download(String raw, int limit, Progress progress) throws IOException {
-        return downloadWithRetry(() -> downloadOnce(raw, limit, progress), 2, 1200L, progress);
+        List<String> candidates = buildCandidateUrls(raw);
+        IOException lastError = null;
+        for (String candidate : candidates) {
+            try {
+                return downloadWithRetry(() -> downloadOnce(candidate, limit, progress), 2, 1200L, progress);
+            } catch (NonRetryableException e) {
+                throw e;
+            } catch (IOException e) {
+                lastError = e;
+            }
+        }
+        throw lastError != null ? lastError : new IOException("下载失败");
     }
 
     private static byte[] downloadOnce(String raw, int limit, Progress progress) throws IOException {

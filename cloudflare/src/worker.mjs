@@ -37,7 +37,11 @@ const PRODUCTS = new Set(['stronghold', 'telemetry']);
 const PLATFORMS = new Set(['win', 'android']);
 const CHANNELS = new Set(['stable', 'beta']);
 const GITHUB_HOSTS = new Set(['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
-const DOWNLOAD_HOSTS = new Set(['cdn.arknightsprts.ggff.net', 'api.arknightsprts.ggff.net', 'api.prts325.top', ...GITHUB_HOSTS]);
+const DOWNLOAD_HOSTS = new Set([
+  'cdn.arknightsprts.ggff.net', 'api.arknightsprts.ggff.net',
+  'cdn.prts325.top', 'api.prts325.top',
+  ...GITHUB_HOSTS,
+]);
 const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-p(?:0|[1-9]\d*))?$/;
 const BASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const IMMUTABLE = 'public, max-age=31536000, immutable';

@@ -69,6 +69,7 @@ interface MetaCompsViewProps {
   onCommentCountChange?(compId: string, count: number): void;
   onRefreshPlaza?(): void;
   plazaSyncing?: boolean;
+  plazaSyncError?: string | null;
   onImportShareLineup?(lineup: WorkshopLineup): boolean | { ok: boolean; duplicate?: boolean; lineupId?: string };
   onDeleteLocalLineup?(compId: string): void;
   onDeleteOnlineComp?(compId: string): Promise<void>;
@@ -340,6 +341,17 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
               ))}
             </div>
           </div>
+          {props.plazaSyncError && onlyOnlineSelected && filtered.length > 0 && (
+            <div className="d-plaza-sync-alert" role="alert">
+              <span>线上刷新失败（当前展示本地缓存）：{props.plazaSyncError}</span>
+              {props.onRefreshPlaza && (
+                <button type="button" className="d-button d-small" disabled={props.plazaSyncing} onClick={props.onRefreshPlaza}>
+                  <RefreshCw size={11} className={props.plazaSyncing ? 'p-spin' : undefined} />
+                  <span>{props.plazaSyncing ? '重试中' : '重试'}</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div className="d-comp-grid">{filtered.slice(currentPage * 6, currentPage * 6 + 6).map((ev, index) => {
           const comp = ev.comp;
@@ -461,6 +473,42 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
           </div>;
         })}{!filtered.length && (
           sequence === 'seq1' ? (
+            onlyOnlineSelected && props.plazaSyncError ? (
+              <div className="d-empty-guide-card is-error" role="alert">
+                <strong>无法连接社区广场，暂未拉取到序列 I 线上阵容</strong>
+                <p>{props.plazaSyncError}</p>
+                <div className="d-empty-guide-actions">
+                  {props.onRefreshPlaza && (
+                    <button
+                      type="button"
+                      className="d-button d-primary"
+                      disabled={props.plazaSyncing}
+                      onClick={props.onRefreshPlaza}
+                    >
+                      <RefreshCw size={14} className={props.plazaSyncing ? 'p-spin' : undefined} />
+                      <span>{props.plazaSyncing ? '正在重连…' : '重试同步'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="d-button"
+                    onClick={() => setSequence('seq0')}
+                  >
+                    <span>查看序列 0 历史公式</span>
+                  </button>
+                  {(props.onOpenWorkshopTemplate || props.onOpenWorkshop) && (
+                    <button
+                      type="button"
+                      className="d-button"
+                      onClick={() => (props.onOpenWorkshopTemplate ?? props.onOpenWorkshop)?.()}
+                    >
+                      <Sparkles size={14} />
+                      <span>离线用默认模板创作</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
             <div className="d-empty-guide-card">
               <strong>
                 {onlyOnlineSelected
@@ -503,7 +551,22 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                 </button>
               </div>
             </div>
+            )
           ) : (
+            onlyOnlineSelected && props.plazaSyncError ? (
+              <div className="d-empty-guide-card is-error" role="alert">
+                <strong>无法连接社区广场</strong>
+                <p>{props.plazaSyncError}</p>
+                {props.onRefreshPlaza && (
+                  <div className="d-empty-guide-actions">
+                    <button type="button" className="d-button d-primary" disabled={props.plazaSyncing} onClick={props.onRefreshPlaza}>
+                      <RefreshCw size={14} className={props.plazaSyncing ? 'p-spin' : undefined} />
+                      <span>{props.plazaSyncing ? '正在重连…' : '重试同步'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
             <p className="d-empty">
               {onlyOnlineSelected
                 ? '线上社区暂无玩家发布的原创阵容，可前往「02 阵容工坊」发布你的第一套阵容，或点击右上角「刷新广场」同步。'
@@ -511,6 +574,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                   ? '尚未收藏任何阵容，点击卡片右上角星标即可加入收藏。'
                   : '当前筛选条件下暂无匹配阵容，请调整来源或关键词。'}
             </p>
+            )
           )
         )}</div>
         <footer className="d-pagination"><span className="d-muted">适配分表示构筑风险；查看方案核对发牌与核心。</span><div className="d-inline">

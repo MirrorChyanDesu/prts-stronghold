@@ -5,6 +5,8 @@ compatibility_date = "2026-11-01"
 routes = [
   { pattern = "api.arknightsprts.ggff.net", custom_domain = true },
   { pattern = "cdn.arknightsprts.ggff.net", custom_domain = true },
+  { pattern = "api.prts325.top", custom_domain = true },
+  { pattern = "cdn.prts325.top", custom_domain = true },
 ]
 
 [[d1_databases]]

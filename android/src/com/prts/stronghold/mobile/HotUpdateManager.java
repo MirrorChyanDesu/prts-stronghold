@@ -20,7 +20,7 @@ import java.util.regex.*;
 final class HotUpdateManager {
     static final String KEY_ID = "prts-hot-2026-v2";
     static final String PUBLIC_KEY_PEM = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAitlQijKZkVH6SkXF7dcoIluxBMcbRNVvsr+9bnH5px0=\n-----END PUBLIC KEY-----";
-    private static final String MANIFEST = "https://api.arknightsprts.ggff.net/v1/manifest.json";
+    private static final String MANIFEST = "https://api.prts325.top/v1/manifest.json";
     private static final Pattern VERSION = Pattern.compile("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-p(0|[1-9][0-9]*))?");
     private static HotUpdateManager instance;
     interface Fetch { byte[] get(String url, int limit, HotUpdateFiles.Progress progress) throws IOException; }

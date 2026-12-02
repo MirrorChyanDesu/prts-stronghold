@@ -261,6 +261,7 @@ export function PlazaApp() {
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
   const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [savedLocalLineups, setSavedLocalLineups] = useState<WorkshopLineup[]>(() => loadSavedWorkshopLineups());
   const [localFavorites, setLocalFavorites] = useState<string[]>(() => loadFavoriteCompIds());
 
@@ -492,11 +493,13 @@ export function PlazaApp() {
   const refreshPlaza = useCallback(async (forceFull = false, tokenOverride?: string | null) => {
     const token = tokenOverride !== undefined ? tokenOverride : plazaSession?.token;
     setSyncing(true);
+    setSyncError(null);
     try {
       const next = await syncPlazaCacheIncremental({ token, forceFull });
       setPlazaCache(next);
-    } catch {
-      // preserve offline cache
+      setSyncError(null);
+    } catch (err) {
+      setSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
     } finally {
       setSyncing(false);
     }
@@ -506,9 +509,19 @@ export function PlazaApp() {
     let cancelled = false;
     void loadCachedPlazaState().then(cached => {
       if (!cancelled) setPlazaCache(cached);
+      if (!cancelled) setSyncing(true);
       void syncPlazaCacheIncremental({ token: loadStoredPlazaSession()?.token }).then(synced => {
-        if (!cancelled) setPlazaCache(synced);
-      }).catch(() => {});
+        if (!cancelled) {
+          setPlazaCache(synced);
+          setSyncError(null);
+        }
+      }).catch(err => {
+        if (!cancelled) {
+          setSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
+        }
+      }).finally(() => {
+        if (!cancelled) setSyncing(false);
+      });
     });
     const stored = loadStoredPlazaSession();
     if (stored?.token) {
@@ -1747,6 +1760,20 @@ export function PlazaApp() {
             </section>
 
             <section className="wp-grid" aria-label="阵容广场列表">
+              {syncError && sourceFilter.tags[0] === 'online' && filtered.length > 0 && (
+                <div className="wp-sync-alert" role="alert">
+                  <span>线上同步失败（当前显示缓存内容）：{syncError}</span>
+                  <button
+                    type="button"
+                    className="d-button d-small"
+                    disabled={syncing}
+                    onClick={() => void refreshPlaza(false)}
+                  >
+                    <RefreshCw size={12} className={syncing ? 'p-spin' : undefined} />
+                    <span>{syncing ? '重试中' : '重试'}</span>
+                  </button>
+                </div>
+              )}
               {filtered.map((ev, index) => (
                 <WebCompCard
                   key={ev.comp.id}
@@ -1764,6 +1791,42 @@ export function PlazaApp() {
               ))}
               {!filtered.length && (
                 sequence === 'seq1' ? (
+                  sourceFilter.tags[0] === 'online' && syncError ? (
+                    <div className="d-panel wp-empty wp-empty-seq1 is-error" role="alert">
+                      <strong>无法连接社区广场，暂未拉取到序列 I 线上阵容</strong>
+                      <p>{syncError}</p>
+                      <div className="d-inline" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+                        <button
+                          type="button"
+                          className="d-button d-primary d-small"
+                          disabled={syncing}
+                          onClick={() => void refreshPlaza(false)}
+                        >
+                          <RefreshCw size={13} className={syncing ? 'p-spin' : undefined} />
+                          <span>{syncing ? '正在重连…' : '重试同步'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="d-button d-small"
+                          onClick={() => {
+                            setSequence('seq0');
+                            setSourceFilter(LOCAL_SOURCE_FILTER);
+                          }}
+                        >
+                          查看序列 0 历史经典阵容 ({sequenceCounts.seq0} 套)
+                        </button>
+                        {isDesktopViewport && (
+                          <button
+                            type="button"
+                            className="d-button d-small"
+                            onClick={handleOpenWorkshopWithDefaultTemplate}
+                          >
+                            <Sparkles size={13} />套用官方默认模板创作序列 I 阵容
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
                   <div className="d-panel wp-empty wp-empty-seq1">
                     <strong>
                       {sourceFilter.tags[0] === 'online'
@@ -1819,7 +1882,32 @@ export function PlazaApp() {
                       )}
                     </div>
                   </div>
+                  )
                 ) : (
+                  sourceFilter.tags[0] === 'online' && syncError ? (
+                    <div className="d-panel wp-empty is-error" role="alert">
+                      <strong>无法连接社区广场</strong>
+                      <p>{syncError}</p>
+                      <div className="d-inline">
+                        <button
+                          type="button"
+                          className="d-button d-primary d-small"
+                          disabled={syncing}
+                          onClick={() => void refreshPlaza(false)}
+                        >
+                          <RefreshCw size={13} className={syncing ? 'p-spin' : undefined} />
+                          <span>{syncing ? '正在重连…' : '重试同步'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="d-button d-small"
+                          onClick={() => setSourceFilter(LOCAL_SOURCE_FILTER)}
+                        >
+                          切回序列 0 本地与内置 ({plazaSourceCounts.local} 套)
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
                   <div className="d-panel wp-empty">
                     <p>当前筛选条件下暂无匹配阵容。</p>
                     <div className="d-inline">
@@ -1852,6 +1940,7 @@ export function PlazaApp() {
                       )}
                     </div>
                   </div>
+                  )
                 )
               )}
             </section>

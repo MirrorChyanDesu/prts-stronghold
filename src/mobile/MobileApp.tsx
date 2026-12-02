@@ -102,6 +102,8 @@ export default function MobileApp() {
   const handleSelectTheme = (next: DesktopThemeId) => setThemeId(applyDesktopTheme(next));
   const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
+  const [plazaSyncing, setPlazaSyncing] = useState(false);
+  const [plazaSyncError, setPlazaSyncError] = useState<string | null>(null);
   const [importedComps, setImportedComps] = useState<MetaCompGuide[]>(loadMobileImportedComps);
   const [sysMenuOpen, setSysMenuOpen] = useState(false);
   const [authModalState, setAuthModalState] = useState<{ open: boolean; hint?: string }>({ open: false });
@@ -125,6 +127,21 @@ export default function MobileApp() {
   const scrollRef = useRef<HTMLElement>(null);
   const roundSyncProgress = useRef<RoundSyncProgress>({ id: '', handled: '', synchronized: false, pending: null });
 
+  const refreshPlaza = useCallback(async (forceFull = false, tokenOverride?: string | null) => {
+    const token = tokenOverride !== undefined ? tokenOverride : plazaSession?.token;
+    setPlazaSyncing(true);
+    setPlazaSyncError(null);
+    try {
+      const synced = await syncPlazaCacheIncremental({ token, forceFull });
+      setPlazaCache(synced);
+      setPlazaSyncError(null);
+    } catch (err) {
+      setPlazaSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
+    } finally {
+      setPlazaSyncing(false);
+    }
+  }, [plazaSession?.token]);
+
   useEffect(() => {
     let alive = true;
     const existing = loadStoredPlazaSession();
@@ -144,9 +161,19 @@ export default function MobileApp() {
     void loadCachedPlazaState().then(cached => {
       if (!alive) return;
       setPlazaCache(cached);
+      setPlazaSyncing(true);
       void syncPlazaCacheIncremental({ token: existing?.token ?? null }).then(synced => {
-        if (alive) setPlazaCache(synced);
-      }).catch(() => {});
+        if (alive) {
+          setPlazaCache(synced);
+          setPlazaSyncError(null);
+        }
+      }).catch(err => {
+        if (alive) {
+          setPlazaSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
+        }
+      }).finally(() => {
+        if (alive) setPlazaSyncing(false);
+      });
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -458,7 +485,29 @@ export default function MobileApp() {
           </div>
         </div>
         {session.scanComplete === false && <p className="m-warning">本次盟约尚未读全，以下为候选方案。</p>}
+        {plazaSyncError && sourceFilter === 'online' && filtered.length > 0 && (
+          <div className="m-warning" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span>线上刷新失败：{plazaSyncError}</span>
+            <button type="button" className="m-text-button" disabled={plazaSyncing} onClick={() => void refreshPlaza(false)}>
+              {plazaSyncing ? '重试中…' : '重试'}
+            </button>
+          </div>
+        )}
         {filtered.length === 0 && (
+          sourceFilter === 'online' && plazaSyncError ? (
+            <div className="m-card" role="alert">
+              <h2>无法连接社区广场</h2>
+              <p>{plazaSyncError}</p>
+              <div className="m-two-buttons" style={{ marginTop: 8 }}>
+                <button type="button" className="m-primary" disabled={plazaSyncing} onClick={() => void refreshPlaza(false)}>
+                  {plazaSyncing ? '正在重连…' : '重试同步'}
+                </button>
+                <button type="button" className="m-secondary" onClick={() => { setSeasonFilter('v0'); setSourceFilter('local'); setDifficulty('全部'); }}>
+                  查看序列 0 公式
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="m-card">
             <h2>{difficulty === '已收藏' ? '还没有可用的收藏阵容' : sourceFilter === 'online' ? '当前筛选暂无线上下发阵容' : '当前版本本地暂无阵容'}</h2>
             <p>{difficulty === '已收藏' ? '点击任意方案右上角星标即可收藏并置顶。' : '可切换「序列 0 / 本地」查看经典 40 套官方公式，或直接导入分享码。'}</p>
@@ -471,6 +520,7 @@ export default function MobileApp() {
               </button>
             </div>
           </div>
+          )
         )}
         <div className="m-plan-grid m-plan-grid-compact">{filtered.map(({ comp: item, score, statusLabel, blockedReasons, pivotAdvice }, index) => {
           const mainPhase = getRecommendedPaceForRound(item, 15).activePhaseName;
@@ -766,7 +816,10 @@ export default function MobileApp() {
       open={authModalState.open}
       session={plazaSession}
       hint={authModalState.hint}
-      onSessionChange={next => setPlazaSession(next)}
+      onSessionChange={next => {
+        setPlazaSession(next);
+        void refreshPlaza(true, next?.token ?? null);
+      }}
       onClose={() => setAuthModalState({ open: false })}
     />
     <FeedbackTicketModal

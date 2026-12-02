@@ -172,6 +172,7 @@ export default function App() {
   }, [plazaSession?.token, plazaSession?.user?.isAdmin]);
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
   const [plazaSyncing, setPlazaSyncing] = useState(false);
+  const [plazaSyncError, setPlazaSyncError] = useState<string | null>(null);
 
   const openAuthModal = useCallback((hint?: string) => {
     setAuthModalState({ open: true, hint });
@@ -180,11 +181,13 @@ export default function App() {
   const refreshPlaza = useCallback(async (forceFull = false, tokenOverride?: string | null) => {
     const token = tokenOverride !== undefined ? tokenOverride : plazaSession?.token;
     setPlazaSyncing(true);
+    setPlazaSyncError(null);
     try {
       const next = await syncPlazaCacheIncremental({ token, forceFull });
       setPlazaCache(next);
-    } catch {
-      // keep cached offline data cleanly
+      setPlazaSyncError(null);
+    } catch (err) {
+      setPlazaSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
     } finally {
       setPlazaSyncing(false);
     }
@@ -197,9 +200,19 @@ export default function App() {
     let cancelled = false;
     void loadCachedPlazaState().then(cached => {
       if (!cancelled) setPlazaCache(cached);
+      if (!cancelled) setPlazaSyncing(true);
       void syncPlazaCacheIncremental({ token: loadStoredPlazaSession()?.token }).then(synced => {
-        if (!cancelled) setPlazaCache(synced);
-      }).catch(() => {});
+        if (!cancelled) {
+          setPlazaCache(synced);
+          setPlazaSyncError(null);
+        }
+      }).catch(err => {
+        if (!cancelled) {
+          setPlazaSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
+        }
+      }).finally(() => {
+        if (!cancelled) setPlazaSyncing(false);
+      });
     });
     const stored = loadStoredPlazaSession();
     if (stored?.token) {
@@ -1051,6 +1064,7 @@ export default function App() {
         onCommentCountChange={handleCommentCountChange}
         onRefreshPlaza={handleRefreshPlaza}
         plazaSyncing={plazaSyncing}
+        plazaSyncError={plazaSyncError}
         onImportShareLineup={handleImportShareLineup}
         onDeleteLocalLineup={handleDeleteLocalLineup}
         onDeleteOnlineComp={handleDeleteOnlineComp}

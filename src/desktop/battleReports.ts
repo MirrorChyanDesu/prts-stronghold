@@ -304,10 +304,33 @@ export interface WindowCloseBridge {
   onRequest(callback: () => void): () => void;
 }
 
+export interface PlazaNetRequestPayload {
+  url: string;
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  headers?: Record<string, string>;
+  body?: string | Uint8Array;
+  timeoutMs?: number;
+}
+
+export interface PlazaNetResponse {
+  ok: boolean;
+  status: number;
+  statusText?: string;
+  headers?: Record<string, string>;
+  bodyText?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface PlazaNetBridge {
+  request(payload: PlazaNetRequestPayload): Promise<PlazaNetResponse>;
+}
+
 declare global {
   interface Window {
     electronAPI?: {
       setAlwaysOnTop(flag: boolean): Promise<boolean>;
+      plazaNet?: PlazaNetBridge;
       hotUpdate?: HotUpdateBridge;
       windowLayout?: WindowLayoutBridge;
       windowClose?: WindowCloseBridge;

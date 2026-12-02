@@ -34,14 +34,16 @@ import java.util.WeakHashMap;
 final class GuideWebView {
     private static final String HOST = "app.prts.local";
     private static final Set<String> ALLOWED_REMOTE_HOSTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+        "api.prts325.top",
+        "cdn.prts325.top",
         "api.arknightsprts.ggff.net",
         "cdn.arknightsprts.ggff.net"
     )));
     private static final String CONTENT_SECURITY_POLICY =
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        + "img-src 'self' data: blob: https://api.arknightsprts.ggff.net https://cdn.arknightsprts.ggff.net; "
-        + "media-src 'self' blob: https://api.arknightsprts.ggff.net https://cdn.arknightsprts.ggff.net; "
-        + "connect-src 'self' https://api.arknightsprts.ggff.net https://cdn.arknightsprts.ggff.net; "
+        + "img-src 'self' data: blob: https://api.prts325.top https://cdn.prts325.top https://api.arknightsprts.ggff.net https://cdn.arknightsprts.ggff.net; "
+        + "media-src 'self' blob: https://api.prts325.top https://cdn.prts325.top https://api.arknightsprts.ggff.net https://cdn.arknightsprts.ggff.net; "
+        + "connect-src 'self' https://api.prts325.top https://cdn.prts325.top https://api.arknightsprts.ggff.net https://cdn.arknightsprts.ggff.net; "
         + "object-src 'none'; frame-src 'none'";
     private static final Set<WebView> activeViews =
         Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<WebView, Boolean>()));
@@ -160,6 +162,9 @@ final class GuideWebView {
         @JavascriptInterface public void confirmHealthy() { manager.confirmHealthy(documentSlot); }
         @JavascriptInterface public void rollback() { manager.rollbackToPrevious(); }
         @JavascriptInterface public void openNativeUpdate() { manager.openNativeUpdate(context); }
+        @JavascriptInterface public boolean supportsHost(String host) {
+            return host != null && ALLOWED_REMOTE_HOSTS.contains(host.toLowerCase(Locale.ROOT));
+        }
     }
 
     private static final class ScanBridge {

@@ -179,6 +179,8 @@ test('formatHotUpdateError maps network and integrity failures to actionable hin
   assert.equal(formatHotUpdateError('   '), null);
   assert.match(formatHotUpdateError('net::ERR_CONNECTION_REFUSED') ?? '', /连接被拒绝.*系统代理.*net::ERR_CONNECTION_REFUSED/);
   assert.match(formatHotUpdateError('net::ERR_TIMED_OUT') ?? '', /超时.*net::ERR_TIMED_OUT/);
+  assert.match(formatHotUpdateError('The operation was aborted due to timeout') ?? '', /超时.*aborted due to timeout/);
+  assert.match(formatHotUpdateError('net::ERR_CONNECTION_RESET') ?? '', /重置.*ERR_CONNECTION_RESET/);
   assert.match(formatHotUpdateError('net::ERR_NAME_NOT_RESOLVED') ?? '', /域名解析失败.*net::ERR_NAME_NOT_RESOLVED/);
   assert.match(formatHotUpdateError('Hot update size or SHA-256 mismatch') ?? '', /校验未通过.*SHA-256 mismatch/);
   assert.equal(formatHotUpdateError('custom unhandled error'), 'custom unhandled error');

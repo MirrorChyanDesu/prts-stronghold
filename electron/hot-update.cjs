@@ -3,10 +3,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { inflateRawSync } = require('node:zlib');
 
-const DEFAULT_MANIFEST_URL = 'https://api.arknightsprts.ggff.net/v1/manifest.json';
+const DEFAULT_MANIFEST_URL = 'https://api.prts325.top/v1/manifest.json';
 const ALLOWED_DOWNLOAD_HOSTS = new Set([
-  'cdn.arknightsprts.ggff.net', 'api.arknightsprts.ggff.net', 'api.prts325.top', 'github.com',
-  'objects.githubusercontent.com', 'release-assets.githubusercontent.com',
+  'cdn.arknightsprts.ggff.net', 'api.arknightsprts.ggff.net',
+  'cdn.prts325.top', 'api.prts325.top',
+  'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com',
 ]);
 const MAX_PATCH_BYTES = 30 * 1024 * 1024;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-p(0|[1-9]\d*))?$/;
@@ -233,22 +234,34 @@ function isProxyOrRefusedError(error) {
 }
 
 function isRetryableNetworkError(error) {
-  if (!error || error.name === 'AbortError') return false;
-  if (error.retryable === true) return true;
-  if (isProxyOrRefusedError(error)) return true;
+  if (!error) return false;
   const msg = String(error?.message || error || '');
   const code = String(error?.code || error?.cause?.code || '');
-  return /ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_TIMED_OUT|ERR_NAME_NOT_RESOLVED|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED|TimeoutError|fetch failed|network/i.test(msg)
-    || ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'ENOTFOUND'].includes(code);
+  if (error.name === 'AbortError' && !/timeout/i.test(msg)) return false;
+  if (error.retryable === true || error.name === 'TimeoutError' || isProxyOrRefusedError(error)) return true;
+  return /ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_TIMED_OUT|ERR_NAME_NOT_RESOLVED|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|aborted due to timeout|timed out|timeout|TimeoutError|socket hang up|fetch failed|network/i.test(msg)
+    || ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'ECONNABORTED'].includes(code);
 }
 
 function buildCandidateUrls(rawUrl) {
   const primary = new URL(rawUrl);
   const candidates = [primary.href];
+  const pushHost = (hostname) => {
+    if (!hostname || hostname === primary.hostname) return;
+    const alt = new URL(primary.href);
+    alt.hostname = hostname;
+    if (!candidates.includes(alt.href)) candidates.push(alt.href);
+  };
   if (primary.hostname === 'cdn.arknightsprts.ggff.net') {
-    const fallback = new URL(primary.href);
-    fallback.hostname = 'api.arknightsprts.ggff.net';
-    candidates.push(fallback.href);
+    pushHost('api.arknightsprts.ggff.net');
+    pushHost('api.prts325.top');
+  } else if (primary.hostname === 'api.arknightsprts.ggff.net') {
+    pushHost('api.prts325.top');
+  } else if (primary.hostname === 'cdn.prts325.top') {
+    pushHost('api.prts325.top');
+    pushHost('api.arknightsprts.ggff.net');
+  } else if (primary.hostname === 'api.prts325.top') {
+    pushHost('api.arknightsprts.ggff.net');
   }
   return candidates;
 }

@@ -4,6 +4,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('set-always-on-top', Boolean(flag)),
   relaunchApp: () => ipcRenderer.invoke('app-relaunch'),
+  plazaNet: {
+    request: (payload) => ipcRenderer.invoke('plaza-net-request', payload),
+  },
   hotUpdate: {
     getState: () => ipcRenderer.invoke('hot-update-get'),
     check: () => ipcRenderer.invoke('hot-update-check'),
