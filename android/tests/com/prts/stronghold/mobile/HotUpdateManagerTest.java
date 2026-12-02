@@ -1,9 +1,11 @@
 package com.prts.stronghold.mobile;
 
 import java.io.*;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.*;
 import org.json.JSONObject;
 
@@ -179,10 +181,62 @@ public final class HotUpdateManagerTest {
         check(HotUpdateFiles.allowed("https://github.com/file") && !HotUpdateFiles.allowed("https://user@github.com/file")
             && !HotUpdateFiles.allowed("http://github.com/file") && !HotUpdateFiles.allowed("https://github.com.example/file"), "HTTPS allowlist");
     }
+    private static void downloadRetries() throws Exception {
+        List<Integer> progressEvents = new ArrayList<>();
+        HotUpdateFiles.Progress progress = progressEvents::add;
+        AtomicInteger transientAttempts = new AtomicInteger();
+        byte[] ok = HotUpdateFiles.downloadWithRetry(() -> {
+            if (transientAttempts.incrementAndGet() == 1) {
+                progress.bytes(128);
+                throw new SocketTimeoutException("read timed out");
+            }
+            progress.bytes(2);
+            return utf("ok");
+        }, 2, 1L, progress);
+        check(transientAttempts.get() == 2 && Arrays.equals(ok, utf("ok")), "retry succeeds after transient timeout");
+        check(progressEvents.equals(Arrays.asList(128, 0, 2)), "progress resets to 0 before retry");
+
+        AtomicInteger nonRetryableAttempts = new AtomicInteger();
+        try {
+            HotUpdateFiles.downloadWithRetry(() -> {
+                nonRetryableAttempts.incrementAndGet();
+                throw new HotUpdateFiles.NonRetryableException("下载超过大小限制");
+            }, 2, 1L, null);
+            throw new AssertionError("non-retryable error should fail immediately");
+        } catch (HotUpdateFiles.NonRetryableException expected) {
+            check(nonRetryableAttempts.get() == 1 && "下载超过大小限制".equals(expected.getMessage()),
+                "non-retryable error does not retry");
+        }
+
+        AtomicInteger exhaustedAttempts = new AtomicInteger();
+        try {
+            HotUpdateFiles.downloadWithRetry(() -> {
+                exhaustedAttempts.incrementAndGet();
+                throw new SocketTimeoutException("connect timed out");
+            }, 2, 1L, null);
+            throw new AssertionError("exhausted retries should throw");
+        } catch (SocketTimeoutException expected) {
+            check(exhaustedAttempts.get() == 2, "exhausted retries stop at maxAttempts");
+        }
+
+        AtomicInteger interruptedAttempts = new AtomicInteger();
+        Thread.currentThread().interrupt();
+        try {
+            HotUpdateFiles.downloadWithRetry(() -> {
+                interruptedAttempts.incrementAndGet();
+                throw new SocketTimeoutException("timeout");
+            }, 2, 10L, null);
+            throw new AssertionError("interrupted backoff should throw");
+        } catch (IOException expected) {
+            check(interruptedAttempts.get() == 1 && Thread.interrupted() && "下载已中断".equals(expected.getMessage()),
+                "interrupted backoff preserves interrupt flag");
+        }
+    }
     public static void main(String[] args) throws Exception {
         File root = Files.createTempDirectory("hot-update-tests-").toFile();
         try {
             signatures();
+            downloadRetries();
             explicitNullManifestFields(new File(root, "explicit-null"));
             check(HotUpdateManager.compareVersions("2.4.0", "2.2.3") > 0 && HotUpdateManager.compareVersions("2.2.3", "2.2.0") > 0, "rollout ordering");
             check(HotUpdateManager.compareVersions("2.4.0-p10", "2.4.0-p2") > 0 && HotUpdateManager.compareVersions("2.4.0-p0", "2.4.0") > 0, "patch ordering");

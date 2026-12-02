@@ -1,11 +1,98 @@
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { HotUpdateState } from '../desktop/battleReports';
+import { META_COMPS } from '../data/strongholdData';
+import { MOBILE_SESSION_KEY } from '../mobile/mobileSession';
 import {
   formatHotPatchLabel,
   formatTriggerVersionLabel,
   formatUiVersionLabel,
   parseHotUpdateChangelog,
 } from './hotUpdateDisplay';
+
+const assetHook = `
+const ASSET_EXTS = ['.css', '.webp', '.png', '.jpg', '.jpeg', '.svg', '.woff2'];
+export async function load(url, context, nextLoad) {
+  const cleanUrl = url.split('?')[0];
+  if (cleanUrl.endsWith('.css')) {
+    return { format: 'module', shortCircuit: true, source: 'export default {};' };
+  }
+  if (ASSET_EXTS.some(ext => cleanUrl.endsWith(ext))) {
+    return { format: 'module', shortCircuit: true, source: 'export default ' + JSON.stringify(cleanUrl) + ';' };
+  }
+  return nextLoad(url, context);
+}
+`;
+register(`data:text/javascript;base64,${Buffer.from(assetHook, 'utf8').toString('base64')}`, import.meta.url);
+
+const { MobileHotUpdateControl } = await import('../mobile/MobileHotUpdateControl');
+const { default: MobileApp } = await import('../mobile/MobileApp');
+const { default: TelemetryMobileApp } = await import('../mobile/TelemetryMobileApp');
+
+function createAvailableUpdateState(): HotUpdateState {
+  return {
+    nativeVersion: '3.0.0',
+    uiVersion: '3.0.0',
+    activeKind: 'builtin',
+    status: 'available',
+    downloadProgress: 0,
+    error: null,
+    lastCheckedAt: null,
+    lastRollbackReason: null,
+    availableUi: {
+      version: '3.0.0-p2',
+      product: 'stronghold',
+      minNativeVersion: '3.0.0',
+      url: 'https://cdn.arknightsprts.ggff.net/releases/v3.0.0-p2/ui.zip',
+      size: 1024,
+      sha256: 'a'.repeat(64),
+      signature: 'sig',
+      notes: '3.0.0-p2：1. 支持悬浮窗抽屉热更新；2. 优化弱网重试',
+    },
+    stagedUiVersion: null,
+    previousUiVersion: null,
+    nativeUpdate: null,
+    activeData: null,
+    announcement: null,
+  };
+}
+
+function withMockMobileUpdateBrowser<T>(
+  options: { search?: string; sessionJson?: string | null; updateState?: HotUpdateState },
+  fn: () => T,
+): T {
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const updateState = options.updateState ?? createAvailableUpdateState();
+  (globalThis as Record<string, unknown>).window = {
+    location: { search: options.search ?? '' },
+    PRTSUpdate: {
+      getState: () => JSON.stringify(updateState),
+      check: () => {},
+      downloadUi: () => {},
+      applyRestart: () => {},
+      confirmHealthy: () => {},
+      rollback: () => {},
+      openNativeUpdate: () => {},
+    },
+  };
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (key: string) => (key === MOBILE_SESSION_KEY ? (options.sessionJson ?? null) : null),
+    setItem: () => {},
+    removeItem: () => {},
+  };
+  try {
+    return fn();
+  } finally {
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+    if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+    else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+}
 
 test('parseHotUpdateChangelog strips version prefix and splits structured bullets cleanly', () => {
   assert.deepEqual(parseHotUpdateChangelog(''), []);
@@ -32,4 +119,56 @@ test('version display labels format builtin and hot patches consistently', () =>
   assert.equal(formatHotPatchLabel('2.4.0-p35'), '补丁 P35');
   assert.equal(formatUiVersionLabel('2.4.0-p35', '2.4.0', 'stable'), 'v2.4.0 · 补丁 P35');
   assert.equal(formatTriggerVersionLabel('2.4.0-p35', '2.4.0', 'stable'), 'v2.4.0·P35');
+});
+
+test('MobileHotUpdateControl enables overlay dialog with is-overlay class unless silent is true', () => {
+  withMockMobileUpdateBrowser({ search: '?overlay=1' }, () => {
+    const overlayHtml = renderToStaticMarkup(
+      createElement(MobileHotUpdateControl, { variant: 'full', overlay: true, headless: true }),
+    );
+    assert.match(overlayHtml, /<dialog class="m-update-dialog is-overlay"/);
+    assert.match(overlayHtml, /版本与热更新/);
+    assert.match(overlayHtml, /立即下载更新 \(补丁 P2\)/);
+    assert.match(overlayHtml, /支持悬浮窗抽屉热更新/);
+
+    const standardHtml = renderToStaticMarkup(
+      createElement(MobileHotUpdateControl, { variant: 'full', overlay: false, headless: true }),
+    );
+    assert.match(standardHtml, /<dialog class="m-update-dialog"/);
+    assert.doesNotMatch(standardHtml, /is-overlay/);
+
+    const silentHtml = renderToStaticMarkup(
+      createElement(MobileHotUpdateControl, { variant: 'full', overlay: true, silent: true }),
+    );
+    assert.equal(silentHtml, '');
+  });
+});
+
+test('MobileApp mounts MobileHotUpdateControl outside hidden m-workbar in guiding overlay mode and TelemetryMobileApp keeps overlay dialog', () => {
+  const guidingSession = JSON.stringify({
+    step: 'guide',
+    compId: META_COMPS[0]?.id ?? null,
+    bans: { bannedCovenants: [], bannedOperators: [] },
+    rounds: {},
+  });
+  const fullHtml = withMockMobileUpdateBrowser(
+    { search: '?overlay=1', sessionJson: guidingSession },
+    () => renderToStaticMarkup(createElement(MobileApp)),
+  );
+  assert.match(fullHtml, /class="mobile-app is-overlay is-guiding"/);
+  assert.match(fullHtml, /<dialog class="m-update-dialog is-overlay"/);
+  const workbarMatch = fullHtml.match(/<header class="m-workbar"[^>]*>[\s\S]*?<\/header>/);
+  assert.ok(workbarMatch, 'expected m-workbar header in MobileApp markup');
+  assert.doesNotMatch(workbarMatch[0], /m-update-dialog/);
+  assert.ok(
+    fullHtml.indexOf('m-update-dialog is-overlay') < fullHtml.indexOf('<header class="m-workbar"'),
+    'expected MobileHotUpdateControl dialog to mount directly under .mobile-app before m-workbar',
+  );
+
+  const liteHtml = withMockMobileUpdateBrowser(
+    { search: '?overlay=1' },
+    () => renderToStaticMarkup(createElement(TelemetryMobileApp)),
+  );
+  assert.match(liteHtml, /class="mlite-root"/);
+  assert.match(liteHtml, /<dialog class="m-update-dialog is-overlay"/);
 });

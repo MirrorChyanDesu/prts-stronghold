@@ -172,7 +172,7 @@ export default function TelemetryMobileApp() {
           <span className="mlite-brand-name">{PRODUCT_BRAND.shortName}</span>
         </div>
         <div className="mlite-topbar-actions">
-          {!overlay && hotUpdateSummary?.hasUpdate && (
+          {hotUpdateSummary?.hasUpdate && (
             <button
               type="button"
               className="mlite-top-btn is-alert"
@@ -190,7 +190,7 @@ export default function TelemetryMobileApp() {
           >
             <SlidersHorizontal size={12} />
             <span>菜单</span>
-            {(adminOpenTickets > 0 || (!overlay && hotUpdateSummary?.hasUpdate)) && <span className="m-menu-dot" aria-hidden="true" />}
+            {(adminOpenTickets > 0 || hotUpdateSummary?.hasUpdate) && <span className="m-menu-dot" aria-hidden="true" />}
           </button>
         </div>
       </header>
@@ -444,7 +444,7 @@ export default function TelemetryMobileApp() {
                 <span className="m-sysmenu-item-text">工单与意见反馈</span>
                 {adminOpenTickets > 0 ? <span className="m-sysmenu-badge is-alert">{adminOpenTickets} 待处理</span> : <span className="m-sysmenu-badge">截图 / 视频</span>}
               </button>
-              {!overlay && window.PRTSUpdate && (
+              {window.PRTSUpdate && (
                 <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setHotUpdateOpenSignal(n => n + 1); }}>
                   <Download size={15} />
                   <span className="m-sysmenu-item-text">版本与热更新</span>

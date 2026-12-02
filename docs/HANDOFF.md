@@ -174,24 +174,24 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（自测端 `3.1.0` 已授权验证通过后自动推送；向 `3.0.0` 公开版放量及 `tag` / Release 仍须明确指令）**：
   - **双层 `3.x` 版本体系约定（旧版 `2.2.0` / `2.2.3` / `2.4.0` 已彻底停用）**：测试/超管端 **`3.1.0`** → 公开四端 **`3.0.0`**（底壳基线 commit 为 `4ee4998`）；后续热更统一按 **`3.1.0` 先测 → 直接放量 `3.0.0`** 执行（URL 标签走 `hot-3x-p<N>`）。
-  - **线上 `stable` 频道当前热更（2026-12-02 18:06 实包下载校验通过）**：
+  - **线上 `stable` 频道当前热更（2026-12-02 18:51 实包下载校验通过）**：
     - `stronghold/win`：
       - `3.0.0` 公开版 → **`3.0.0-p1`**（KV `hot-300-p1/PRTS-HotUI-stronghold-p1.zip`，`2,026,905 B` / `1.93 MiB`，`sha256=07ce43a78dac7503…`，`x-prts-asset-origin=kv`；合并下发：终盘锚定全局盟约并自愈线上旧阵容、自动隐藏未激活凑数散件如 `1坚守/1突袭` 及仅由自选外援贡献的单个刚需盟约如仅靠外援国度的 `1乌萨斯刚需`、修复跟打顶栏超长标题折行爆框并收紧标题输入上限为 28 字）；
       - `3.1.0` 测试端 → **`3.1.0-p2`**（KV `hot-3x-p2/PRTS-HotUI-stronghold-p2.zip`，`2,026,905 B` / `1.93 MiB`，`sha256=07ce43a78dac7503…`，`x-prts-asset-origin=kv`）。
     - `stronghold/android`：
       - `3.0.0` 公开版 → **`3.0.0-p1`**（KV `hot-300-p1/PRTS-HotUI-stronghold-android-p1.zip`，`1,856,597 B` / `1.77 MiB`，`sha256=cda28a3cebd44b79…`，`x-prts-asset-origin=kv`）；
-      - `3.1.0` 测试端 → **`3.1.0-p2`**（KV `hot-3x-p2/PRTS-HotUI-stronghold-android-p2.zip`，`1,856,597 B` / `1.77 MiB`，`sha256=cda28a3cebd44b79…`，`x-prts-asset-origin=kv`）。
+      - `3.1.0` 测试端 → **`3.1.0-p3`**（KV `hot-3x-p3/PRTS-HotUI-stronghold-android-p3.zip`，`1,856,732 B` / `1.77 MiB`，`sha256=2a22994b887ab670…`，`x-prts-asset-origin=kv`；新增悬浮窗抽屉模式热更自动弹窗/顶栏红点/菜单入口，修复跟打页 `hidden` 顶栏吞弹窗）。
     - `telemetry/win` & `telemetry/android`：当前 `ui=null`（已清理全部历史 56 项 `2.x` KV 旧包）。
     - 网页广场 `https://plaza.prts325.top` 已同步部署上线（Version ID `cfc2b1db-3ba0-44b0-a115-bc4feaf8cbfc`）。
-  - **最新本地出包矩阵（2026-12-02 17:17 全新构建，已合入：全端首次安装默认可露希尔主题 + Android 线上/分享码动态阵容跟打/收藏/打卡全链路修复 + Android 原生主页/悬浮顶栏可露希尔配色统一 + `GuideWebView` 自家 API/CDN 白名单与工单文件选择器，手机端真实 Chrome E2E 19/19 全绿，均输出至 `release/` 且不入 Git，未创建 tag / GitHub Release）**：
+  - **最新本地出包矩阵（PC 2026-12-02 17:17 构建；Android 三包 2026-12-02 18:50 全新构建，已合入：弱网 15s/30s/120s 下载超时提档 + `Accept-Encoding: identity` + 自动重试 1 次 + 启动后台预检 + 悬浮窗抽屉模式支持热更新自动弹窗与直接更新 + 跟打页防吞弹窗，均输出至 `release/` 且不入 Git，未创建 tag / GitHub Release）**：
     - **公开版 `v3.0.0`（四端全配齐，开箱即默认可露希尔主题 + 线上广场跟打 + 原生 Ed25519 热更新 + 回退上一版本）**：
       - **PC Full `3.0.0`**：`release/v3.0.0/PRTS-Stronghold-Full-3.0.0-Win64.exe`（143.98 MiB / `150,973,514` B，SHA-256 `14fd476a2a856c4c65952cc830a15a144289149c623ac5f1698d27aff9312c7a`）
       - **PC Lite `3.0.0`**：`release/telemetry-3.0.0/PRTS-Stronghold-Lite-3.0.0-Win64.exe`（122.81 MiB / `128,770,450` B，SHA-256 `a3da28fca5f51a39bd1da44f201d0625e26978c1c918131416e7a9573a2e0ed7`）
-      - **Android Full `3.0.0`**：`release/PRTS-Stronghold-3.0.0-Android.apk`（52.90 MiB / `55,473,937` B，VC `300`，SHA-256 `06c3b0fadb8846746cc1bd16836a83c900b685fa63beef0492934903472f0705`，v2/v3 签名校验通过）
-      - **Android Lite `3.0.0`**：`release/telemetry-3.0.0/卫戍战报仪-Android-3.0.0.apk`（32.34 MiB / `33,914,532` B，VC `300`，SHA-256 `dd4a24ff1b6cd5207fbb5d2fabde4a94bf503e3560209ef24f7976b5544e9d73`，v2/v3 签名校验通过）
+      - **Android Full `3.0.0`**：`release/PRTS-Stronghold-3.0.0-Android.apk`（52.90 MiB / `55,473,937` B，VC `300`，SHA-256 `eac520c4f064f898efe672d3a5fa357eb67c873dcd24d53bd20445a1ffc62232`，v2/v3 签名校验通过）
+      - **Android Lite `3.0.0`**：`release/telemetry-3.0.0/卫戍战报仪-Android-3.0.0.apk`（32.35 MiB / `33,918,628` B，VC `300`，SHA-256 `39f946c369cda376f782097f853705bc32a6654d13b680b0895471d3def8e69d`，v2/v3 签名校验通过）
     - **超级管理+自测端 `v3.1.0`（独立 `native=3.1.0` 热更通道隔离，登录 `qingshihen@gmail.com` 自动激活云端超管删阵/删评/工单收件箱权限）**：
       - **PC Full `3.1.0`**：`release/v3.1.0/PRTS-Stronghold-Full-3.1.0-Win64.exe`（143.98 MiB / `150,974,224` B，SHA-256 `459ccbbd9ed3853e54dfac83cda8084b2d92e11a8249a769213297ca4c51f196`）
-      - **Android Full `3.1.0`**：`release/PRTS-Stronghold-3.1.0-Android.apk`（52.90 MiB / `55,473,937` B，VC `310`，SHA-256 `f40dd347f10000285a20d4a5e4df95c761ce4085e1832a260adc9633160dece5`，v2/v3 签名校验通过）
+      - **Android Full `3.1.0`**：`release/PRTS-Stronghold-3.1.0-Android.apk`（52.90 MiB / `55,473,937` B，VC `310`，SHA-256 `485adaadcaa2e702e2b5daedd71bcb035e34fc285c4fd57da8c91127edf057b8`，v2/v3 签名校验通过）
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
     - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.2.0`
     - **PC 完整版**：`PRTS-Stronghold-Full-2.2.0-Win64.exe`（234.99 MiB / 246,402,655 B，SHA-256 `a3553f470e39ef36ec6920de3049375f4b1cae5e1c75768aa1c5d940cdd6de57`）

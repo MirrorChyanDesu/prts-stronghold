@@ -4,6 +4,7 @@
 .m-update-trigger { width:32px; height:32px; position:relative; display:grid; place-items:center; }
 .m-update-trigger i { position:absolute; top:3px; right:3px; width:7px; height:7px; border-radius:50%; background:var(--update-accent); }
 .m-update-dialog { box-sizing:border-box; width:min(360px,92vw); max-height:85vh; overflow:auto; margin:auto; background:#10161b; color:#edf4f5; border:1px solid #465460; border-top:3px solid var(--update-accent); padding:18px; text-align:left; }
+.m-update-dialog.is-overlay { width:min(320px,90vw); max-height:82vh; padding:14px; }
 .m-update-dialog::backdrop { background:#000a; }
 .m-update-dialog header { display:flex; align-items:center; justify-content:space-between; }
 .m-update-dialog h2 { margin:0; font-size:18px; }

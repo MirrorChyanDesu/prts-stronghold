@@ -29,38 +29,66 @@ export interface MobileHotUpdateSummary {
   isReady: boolean;
 }
 
+function readBridgeState(bridge: UpdateBridge | undefined, silent: boolean): HotUpdateState | undefined {
+  if (silent || !bridge) return undefined;
+  try {
+    return JSON.parse(bridge.getState()) as HotUpdateState;
+  } catch {
+    return undefined;
+  }
+}
+
 export function MobileHotUpdateControl({
   variant = 'full',
   overlay,
+  silent = false,
   headless = false,
   externalOpenSignal = 0,
   onSummaryChange,
 }: {
   variant?: 'full' | 'lite';
   overlay: boolean;
+  silent?: boolean;
   headless?: boolean;
   externalOpenSignal?: number;
   onSummaryChange?: (summary: MobileHotUpdateSummary) => void;
 }) {
-  const bridge = window.PRTSUpdate;
-  const [state, setState] = useState<HotUpdateState>();
+  const bridge = typeof window !== 'undefined' ? window.PRTSUpdate : undefined;
+  const [state, setState] = useState<HotUpdateState | undefined>(() => readBridgeState(bridge, silent));
   const dialog = useRef<HTMLDialogElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const autoPromptedKeysRef = useRef<Set<string>>(new Set());
   const lastSignalRef = useRef(externalOpenSignal);
 
-  const sync = useCallback(function read() {
+  const sync = useCallback(function read(): HotUpdateState | undefined {
     window.clearTimeout(timer.current);
-    if (!bridge) return;
+    if (!bridge) return undefined;
     const next: HotUpdateState = JSON.parse(bridge.getState());
     setState(next);
     if (next.status === 'checking' || next.status === 'downloading') timer.current = window.setTimeout(read, 400);
+    return next;
   }, [bridge]);
+
+  const openDialog = useCallback(() => {
+    if (silent || !bridge || !dialog.current) return;
+    const next = sync();
+    if (next?.status === 'idle') {
+      bridge.check();
+      sync();
+    }
+    if (!dialog.current.open) {
+      try {
+        dialog.current.showModal();
+      } catch {
+        // ignore WebView showModal errors when dialog is not attached
+      }
+    }
+  }, [bridge, silent, sync]);
 
   useEffect(() => {
     if (!bridge) return;
     bridge.confirmHealthy();
-    if (overlay) return;
+    if (silent) return;
     sync();
     let lastCheckAt = 0;
     const silentCheck = (minGapMs: number) => {
@@ -75,51 +103,53 @@ export function MobileHotUpdateControl({
     const onVisible = () => {
       if (document.visibilityState === 'visible') silentCheck(60_000);
     };
+    const onFocus = () => {
+      silentCheck(60_000);
+    };
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('prts-overlay-expanded', onFocus);
     return () => {
       window.clearTimeout(initial);
       window.clearInterval(poll);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('prts-overlay-expanded', onFocus);
       window.clearTimeout(timer.current);
     };
-  }, [bridge, overlay, sync]);
+  }, [bridge, silent, sync]);
 
   useEffect(() => {
-    if (overlay || !state) return;
+    if (silent || !state) return;
     const stored = readHotUpdatePromptRecord();
     const decision = shouldAutoPromptHotUpdate(state, stored);
     if (decision.shouldOpen && decision.versionKey) {
       const sessionKey = `${decision.today}:${decision.versionKey}`;
-      if (!autoPromptedKeysRef.current.has(sessionKey) && dialog.current) {
-        autoPromptedKeysRef.current.add(sessionKey);
-        markHotUpdatePrompted(decision.versionKey);
-        if (!dialog.current.open) {
+      const dialogEl = dialog.current;
+      if (!autoPromptedKeysRef.current.has(sessionKey) && dialogEl) {
+        if (!dialogEl.open) {
           try {
-            dialog.current.showModal();
+            dialogEl.showModal();
           } catch {
             // ignore WebView showModal errors when dialog is not attached
           }
         }
+        if (dialogEl.open) {
+          autoPromptedKeysRef.current.add(sessionKey);
+          markHotUpdatePrompted(decision.versionKey);
+        }
       }
     }
-  }, [overlay, state]);
+  }, [silent, state]);
 
   useEffect(() => {
     if (externalOpenSignal <= lastSignalRef.current) return;
     lastSignalRef.current = externalOpenSignal;
-    if (!bridge || !dialog.current) return;
-    sync();
-    if (!dialog.current.open) {
-      try {
-        dialog.current.showModal();
-      } catch {
-        // ignore
-      }
-    }
-  }, [bridge, externalOpenSignal, sync]);
+    openDialog();
+  }, [externalOpenSignal, openDialog]);
 
   useEffect(() => {
-    if (!state || !onSummaryChange) return;
+    if (silent || !state || !onSummaryChange) return;
     const ready = Boolean(state.stagedUiVersion && state.activeKind !== 'pending');
     const hasUpdate = Boolean(state.availableUi || state.nativeUpdate || ready);
     const label = ready
@@ -130,9 +160,9 @@ export function MobileHotUpdateControl({
           ? `新版 v${state.nativeUpdate.version}`
           : formatUiVersionLabel(state.uiVersion, state.nativeVersion, state.activeKind);
     onSummaryChange({ label, hasUpdate, isReady: ready });
-  }, [onSummaryChange, state]);
+  }, [onSummaryChange, silent, state]);
 
-  if (!bridge || overlay || !state) return null;
+  if (!bridge || silent || !state) return null;
   const busy = state.status === 'checking' || state.status === 'downloading';
   const ready = Boolean(state.stagedUiVersion && state.activeKind !== 'pending');
   const available = Boolean(state.availableUi || state.nativeUpdate || ready);
@@ -141,19 +171,22 @@ export function MobileHotUpdateControl({
   const targetPatchLabel = formatHotPatchLabel(state.stagedUiVersion ?? state.availableUi?.version);
 
   return (
-    <div className={`m-update m-update-${variant}`} style={headless ? { margin: 0, width: 0, height: 0, overflow: 'visible' } : undefined}>
+    <div
+      className={`m-update m-update-${variant}`}
+      style={headless ? { position: 'fixed', top: 0, left: 0, margin: 0, width: 0, height: 0, overflow: 'visible' } : undefined}
+    >
       {!headless && (
         <button
           type="button"
           className="m-update-trigger"
           aria-label={available ? '有可用更新' : '应用更新'}
           title="应用更新"
-          onClick={() => { sync(); dialog.current?.showModal(); }}
+          onClick={openDialog}
         >
           <Download size={16} />{available && <i aria-hidden="true" />}
         </button>
       )}
-      <dialog className="m-update-dialog" ref={dialog} aria-label="版本与热更新">
+      <dialog className={`m-update-dialog${overlay ? ' is-overlay' : ''}`} ref={dialog} aria-label="版本与热更新">
         <header>
           <h2>版本与热更新</h2>
           <button type="button" aria-label="关闭" onClick={() => dialog.current?.close()}><X size={18} /></button>

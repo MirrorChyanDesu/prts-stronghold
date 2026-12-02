@@ -332,7 +332,7 @@ export default function MobileApp() {
   const guiding = session.step === 'guide' && Boolean(comp);
   if (secondScreenOn && lanSync.lan) {
     return (
-      <><MobileHotUpdateControl variant="full" overlay={true} /><MobileSecondScreen
+      <><MobileHotUpdateControl variant="full" overlay={true} silent /><MobileSecondScreen
         lan={lanSync.lan}
         onDisconnect={lanSync.disconnect}
         productMode={lanSync.lan.payload?.product === 'telemetry' ? 'telemetry' : 'full'}
@@ -340,15 +340,15 @@ export default function MobileApp() {
     );
   }
   return <div className={`mobile-app ${overlay ? 'is-overlay' : ''}${guiding ? ' is-guiding' : ''}`}>
+    <MobileHotUpdateControl
+      variant="full"
+      overlay={overlay}
+      headless
+      externalOpenSignal={hotUpdateOpenSignal}
+      onSummaryChange={setHotUpdateSummary}
+    />
     <header className="m-workbar" hidden={guiding}><strong>{session.step === 'ban' ? '识别与推荐' : session.step === 'plans' ? '选择方案' : session.step === 'report' ? '局内战报与导出' : '随行资料库'}</strong>
-      <MobileHotUpdateControl
-        variant="full"
-        overlay={overlay}
-        headless
-        externalOpenSignal={hotUpdateOpenSignal}
-        onSummaryChange={setHotUpdateSummary}
-      />
-      {!overlay && hotUpdateSummary?.hasUpdate && (
+      {hotUpdateSummary?.hasUpdate && (
         <button
           type="button"
           className="m-icon-button m-menu-trigger"
@@ -720,7 +720,7 @@ export default function MobileApp() {
                 <span className="m-sysmenu-badge">{lanSync.lan?.status === 'connected' ? '已连接' : '配对'}</span>
               </button>
             )}
-            {!overlay && window.PRTSUpdate && (
+            {window.PRTSUpdate && (
               <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setHotUpdateOpenSignal(n => n + 1); }}>
                 <Download size={15} />
                 <span className="m-sysmenu-item-text">版本与热更新</span>

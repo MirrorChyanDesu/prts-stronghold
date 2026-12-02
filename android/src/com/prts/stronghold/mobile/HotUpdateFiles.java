@@ -14,6 +14,11 @@ final class HotUpdateFiles {
     private static final Pattern BAD_PART = Pattern.compile("[\\p{Cntrl}:<>\"|?*]|[. ]$|^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\\.|$)", Pattern.CASE_INSENSITIVE);
 
     interface Progress { void bytes(int count); }
+    @FunctionalInterface
+    interface Attempt { byte[] run() throws IOException; }
+    static final class NonRetryableException extends IOException {
+        NonRetryableException(String message) { super(message); }
+    }
     static boolean allowed(String raw) {
         try {
             URI uri = new URI(raw);
@@ -22,30 +27,66 @@ final class HotUpdateFiles {
         } catch (Exception invalid) { return false; }
     }
 
+    static byte[] downloadWithRetry(Attempt op, int maxAttempts, long backoffMs, Progress progress) throws IOException {
+        int total = Math.max(1, maxAttempts);
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return op.run();
+            } catch (NonRetryableException e) {
+                throw e;
+            } catch (IOException e) {
+                if (attempt >= total) throw e;
+                if (progress != null) progress.bytes(0);
+                if (backoffMs > 0) {
+                    try {
+                        Thread.sleep(backoffMs);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("下载已中断", ie);
+                    }
+                }
+            }
+        }
+    }
+
     static byte[] download(String raw, int limit, Progress progress) throws IOException {
+        return downloadWithRetry(() -> downloadOnce(raw, limit, progress), 2, 1200L, progress);
+    }
+
+    private static byte[] downloadOnce(String raw, int limit, Progress progress) throws IOException {
+        if (!allowed(raw)) throw new NonRetryableException("更新地址不受信任");
         URL url = new URL(raw);
-        long deadline = System.nanoTime() + 60_000_000_000L;
+        long deadline = System.nanoTime() + 120_000_000_000L;
         for (int redirects = 0; redirects <= 5; redirects++) {
-            if (!allowed(url.toString())) throw new IOException("更新地址不受信任");
+            if (System.nanoTime() > deadline) throw new IOException("下载超时，请重试");
+            if (!allowed(url.toString())) throw new NonRetryableException("更新地址不受信任");
             HttpURLConnection c = (HttpURLConnection) url.openConnection();
             try {
                 c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(10000);
-                c.setReadTimeout(10000);
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                c.setRequestProperty("Accept-Encoding", "identity");
                 int status = c.getResponseCode();
                 if (status >= 300 && status < 400) {
                     String location = c.getHeaderField("Location");
-                    if (location == null) throw new IOException("重定向缺少地址");
+                    if (location == null) throw new NonRetryableException("重定向缺少地址");
                     url = new URL(url, location);
                     continue;
                 }
-                if (status != 200) throw new IOException("更新请求失败 (HTTP " + status + ")");
-                if (c.getContentLengthLong() > limit) throw new IOException("下载超过大小限制");
+                if (status != 200) {
+                    String message = "更新请求失败 (HTTP " + status + ")";
+                    if (status >= 400 && status < 500 && status != 408 && status != 429) {
+                        throw new NonRetryableException(message);
+                    }
+                    throw new IOException(message);
+                }
+                if (c.getContentLengthLong() > limit) throw new NonRetryableException("下载超过大小限制");
                 try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                     byte[] buffer = new byte[16384];
                     int n;
                     while ((n = in.read(buffer)) != -1) {
-                        if (out.size() + n > limit || System.nanoTime() > deadline) throw new IOException("下载超时或超过大小限制");
+                        if ((long) out.size() + n > limit) throw new NonRetryableException("下载超过大小限制");
+                        if (System.nanoTime() > deadline) throw new IOException("下载超时，请重试");
                         out.write(buffer, 0, n);
                         if (progress != null) progress.bytes(out.size());
                     }
@@ -53,7 +94,7 @@ final class HotUpdateFiles {
                 }
             } finally { c.disconnect(); }
         }
-        throw new IOException("更新地址重定向过多");
+        throw new NonRetryableException("更新地址重定向过多");
     }
 
     static File child(File root, String name) throws IOException {
