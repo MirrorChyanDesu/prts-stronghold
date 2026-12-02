@@ -18,17 +18,19 @@
 
 ## 3. 跨设备接续同步
 
-- 跨电脑（如家里电脑 ↔ 常用电脑）接续开发时，优先执行 `git pull --ff-only origin main` 并阅读 [docs/HANDOFF.md](docs/HANDOFF.md) 与 `git log -n 10 --oneline` 以恢复最新上下文。
+- 跨电脑（如家里电脑 ↔ 常用电脑）接续开发时，优先执行 `git pull --ff-only origin main` 并阅读 [docs/HANDOFF.md](docs/HANDOFF.md) 与 `git log -n 10 --oneline` 以恢复最新上下文；协作规则与技能统一沉淀在本仓库 `AGENTS.md` 与 `.agents/skills/`（本机全局 `GEMINI.md` 留空），确保双机随 Git 自动双向同步。
 - 完成重要里程碑或准备换机收工时，同步更新 `docs/HANDOFF.md` 中的「当前状态快照」并一并推送到 `origin/main`。
 
-## 4. 干员入库、多模型分流与 KV 热更铁律
+## 4. 数据、多模型分流、热更与线上同步铁律
 
-- **干员入库全链路闭环**：凡向 `seasonCatalog` / `prtsAvatars` 新增干员（含赛季更新与自选外援），必须同步核验四件套闭环：① `public/assets/avatars/` 本地头像（热更附带 `--include-assets`）；② `src/data/operatorReference.json` 的 `abilities` 技能/天赋数据（确保 `01 战术跟打` `OperatorDetails` 弹窗可点开查看）；③ `01 战术跟打` 与 `02 阵容工坊` 双端卡片角标一致；④ 搜索拼音与常用俗称单测覆盖。
-- **多模型严分流与真窗烟测**：跨 `> 3` 文件排查必先派只读侦察摸清上下游调用链；数据脚本/后端/打包交 `Astra`、React/CSS 前端交 `Hydrogen` 按白名单串行施工（遇契约冲突或越界必 `STOP & REPORT` 停笔上报）；主控不重复空跑子代理已通过的全量单测，但凡涉及 UI 交互（拖拽、滚动、弹窗、`1440×900` & `1024×700` 视口）必须具备至少 1 次真实浏览器窗口运行态烟测。
-- **Cloudflare KV 热更与换机交接**：旧版底壳（`2.2.0` / `2.2.3` / `2.4.0`）已停用并清空；现行采用**双层 `3.x` 通道**——**`3.1.0`（超级管理 + 测试端）→ `3.0.0`（公开四端最新版）**。**用户已授权桌面完整版改动验证通过后自动推送 `stronghold/win` `3.1.0` 测试端 KV 热更**（向 `3.0.0` 公开版放量仍须等待用户明确指令）；查询线上清单固定走 `GET /v1/manifest.json?product=<p>&platform=<pl>&channel=stable&native=<ver>`，发布前必先拉取并原样保留非目标通道 `uiByNative` 条目；严禁覆盖曾发布过的 `/releases/<tag>/*.zip` 路径（重用补丁号必传新 `--url-base` 避开边缘 `immutable` 缓存），且连续发补丁必带齐目标底壳（基线 `9c42bbf`）缺失的全部 `--include-assets` 并实包下载校验 `size + sha256 + origin=kv`；里程碑或推包后紧随更新 `docs/HANDOFF.md` 推送 `origin/main`（步骤见 `.agents/skills/prts-kv-hotupdate`）。
+- **赛季数据与干员入库闭环**：向 `seasonCatalog`/`prtsAvatars` 新增或更新赛季数据时，须以最新解包表全量校准干员与首领 DPS 棋子映射（拦截 DIY 撞号，自选外援不绑定单一本位等级），并闭环核验四件套（`public/assets/avatars/` 本地头像 + `--include-assets`、`operatorReference.json` 技能天赋、双端卡片角标、拼音/俗称单测）；删改图片或存储结构前必先全局检索全端引用与配额上限（大图进 IndexedDB/R2，严禁以 dataURL 塞入 `localStorage`）。
+- **多模型严分流与真窗看图验收**：跨 `> 3` 文件排查必先派只读侦察摸清上下游调用链；数据脚本/后端/打包交 `Astra`、React/CSS 前端交 `Hydrogen` 按白名单串行施工（遇契约冲突或越界必 `STOP & REPORT` 停笔上报）；UI/图标优先复用仓库已有图鉴静态资产（严禁手绘替代已有图标）；凡涉及 UI 交互、Canvas 导出或长文/空状态边界，必须在 `1440×900` & `1024×700` 真窗按首次用户路径实测并**逐张看图验收**。
+- **Cloudflare KV 热更与底壳边界**：旧版底壳已退役，现行**双层 `3.x` 通道**（`3.1.0` 测试端验证通过自动推 `stronghold/win` → `3.0.0` 公开四端须用户明确放量）；**UI 热更仅替换前端渲染层 `dist/`，凡改 `electron/*.cjs` 主进程或安卓原生白名单/CSP 必重打底壳，严禁拿推 UI 热更解决底层断连**；发包严格遵循 `.agents/skills/prts-kv-hotupdate`（保留非目标通道 `uiByNative`、新 URL 避 `immutable` 缓存、带齐基线 `9c42bbf` 缺失 `--include-assets`、实包验 `size + sha256 + origin=kv`），推包后紧随更新 `docs/HANDOFF.md` 推送 `origin/main`。
+- **线上域名、网络排障与 D1 增量同步**：线上 API/热更/媒体/分享码域名统一收口常量（主用自有 `prts325.top`，`.ggff.net` 仅作旧壳兼容回退、禁作新数据持久化 URL）；用户断连排查先以双域实测区分「本地代理残留 vs 域名被重置」；多层重试须封顶总超时且外层 `AbortSignal` 不得提前掐死内层回退，非幂等 `POST` 禁在响应超时后盲目重发；**直写生产 D1 同步表时 `updated_at` 必由 SQL 服务端 `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')` 生成（禁硬编码或客户端预生成防时间差），验收必实测带 `?since=` 的增量接口**（周期迁阵见 `.agents/skills/skland-import`）。
 
-## 5. UI 交互偏好、性能与环境怪癖
+## 5. UI 交互、性能、Canvas 与本机环境
 
-- **控件与聚焦偏好**：多维带图标筛选（如 26 盟约）一律用图文侧边抽屉替代原生 `<select>`；跨分类查看子项（如盟约下属干员）优先用一屏居中弹窗而非强制跳页；词条对比须高亮核心数值与质变差值，剔除无信息增量的冗余视图（如小卡）。
-- **切页保活与样式防坑**：100+ 条目图鉴页须按需挂载并用 `hidden` 保活（跳过隐藏期重绘）+ `React.memo` 卡片 + 图片 `loading="lazy" decoding="async"`；凡对 `display: flex/grid` 容器使用 `hidden`，必配 `[hidden] { display: none !important; }`。
-- **实景叠加与本机环境**：游戏实景底图叠加层须同时校验亮底（沙地/白雪）与暗底可读性（加深色投影描边），上层命中块须透传悬停态；Windows 下网络请求走 `curl.exe -4`，Electron 离屏测帧/截图须开 `offscreen: true` + `Start-Process -Wait` 且窗口高度 `≤ 900px`。
+- **控件与聚焦偏好**：多维带图标筛选一律用图文侧边抽屉替代原生 `<select>`，跨分类看子项用一屏居中弹窗，词条对比高亮核心数值与质变差值并剔除无增量小卡；短选区干员列表优先正方形头像（悬停看名），含输入/勾选的编辑侧栏禁用 `useDragScroll` 且 `textarea` 设 `resize: none`，展示字段须与核心开关（如 `strictCoreOnly`/变形同构体状态）同源联动。
+- **切页保活与性能防坑**：100+ 条目图鉴页须按需挂载并用 `hidden` 保活（跳过隐藏期重绘）+ `React.memo` 卡片 + 图片 `loading="lazy" decoding="async"`，对 `flex/grid` 容器配 `[hidden] { display: none !important; }`；网页端大体积词典分包（如 `data-opref`/`data-encyclopedia`）严禁进入首屏 `modulepreload`，须按需加载。
+- **Canvas 导出与静态图规范**：一图流及持久化缩略图须按 `2× HiDPI`（配额内保画质、超限降档）绘制，禁用 `…` 截断并清洗 `【推导】` 等内部前缀；每次 `fillText` 前显式重置 `fillStyle`，关键词匹配图标按词长降序消费语料以防子串误命中。
+- **实景叠加与本机环境**：实景底图叠加层须兼顾亮底（沙地/白雪）与暗底可读性（深色投影描边）且上层命中块透传悬停态；Windows 下文本检索用 `Select-String`/`git grep`（本机无 `rg`），联网走 `curl.exe -4`，向 `node -e` 传 JSON 走 stdin 管道或临时文件（禁命令行参数传引号）；Node 调 `electron.exe` 离屏截图须清除 `ELECTRON_RUN_AS_NODE`、开 `offscreen: true` + `Start-Process -Wait` 且窗高 `≤ 900px`。

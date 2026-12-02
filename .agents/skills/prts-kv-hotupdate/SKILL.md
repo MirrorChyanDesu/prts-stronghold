@@ -18,7 +18,7 @@ description: >-
 2. **盘点底壳缺失增量资源**：对比 `v3.0.0` / `v3.1.0` 原生底壳构建基线提交（`9c42bbf`）至当前 `HEAD` 新增的被默认排除目录文件：
    `git -c core.quotepath=false diff --name-only --diff-filter=A 9c42bbf..HEAD -- public/assets/avatars public/assets/battlefields public/assets/strategies public/assets/bonds`
    去掉 `public/` 前缀后拼入 `--include-assets`（连续发补丁时每次都必须完整携带，防止槽位替换丢图）。
-3. **构建与防缓存冲突命名**：执行对应产品构建后调用 `node scripts/build-hot-patch.cjs`。使用全新唯一 URL 路径（默认统一同源走 `https://api.arknightsprts.ggff.net/releases/hot-3x-p<N>` 与清单域复用 HTTP/2 连接，规避跨子域 DNS/代理拒绝），严禁复用历史上曾被 Cloudflare 边缘缓存过的旧 URL。
+3. **构建与防缓存冲突命名**：执行对应产品构建后调用 `node scripts/build-hot-patch.cjs`。使用全新唯一 URL 路径（新壳优先同源走 `https://api.prts325.top/releases/hot-3x-p<N>`；面向仅放行 `ggff.net` 的存量 `v3.0.0` 原生底壳走 `https://api.arknightsprts.ggff.net/releases/hot-3x-p<N>` 与清单域复用 HTTP/2 连接），严禁复用历史上曾被 Cloudflare 边缘缓存过的旧 URL。
 4. **上传 KV 与合并清单**：`PUT /v1/admin/releases/<url-tag>/<zip>` 上传包体，再将新签名条目与第 1 步备份的其余版本条目合并后 `PUT /v1/admin/manifest`（仅写入 `uiByNative`，顶层 `ui` 置 `null` 避免跨底壳串版）。
 5. **端到端闭环校验与复位**：
    - 逐一请求 `3.1.0` / `3.0.0` 线上 manifest，断言 `version`、`min/maxNativeVersion`、`sha256`、`signature` 及 `native === null`；
@@ -26,6 +26,7 @@ description: >-
    - 若期间构建过 `telemetry`，末尾必须执行 `npm run build` 使 `dist/` 停留在 `stronghold`，并同步更新 `docs/HANDOFF.md` 推送 `origin/main`。
 
 ## 避坑检查点
+- [ ] 本次修复是否仅涉及前端渲染层 `dist/`（若改了 `electron/*.cjs` 主进程或安卓原生白名单/CSP，不可靠推 UI 热更解决，须评估重打底壳）？
 - [ ] 是否原样保留了其他通道的线上 `uiByNative` 条目（绝不用本地旧文件覆盖现网）？
 - [ ] 顶层 `ui` 是否保持为 `null`，仅通过 `uiByNative['3.1.0']` / `uiByNative['3.0.0']` 精准路由？
 - [ ] 目标 URL 路径是否为从未被 Cloudflare 边缘缓存过的全新路径？
