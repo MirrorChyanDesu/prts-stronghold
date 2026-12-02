@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
@@ -10,14 +11,41 @@ const STRONGHOLD_MANIFEST = JSON.parse(
   fs.readFileSync(path.resolve(ROOT_DIR, 'products/stronghold/product.json'), 'utf8'),
 );
 
+const WEBP_ASSET_RE = /\/assets\/(avatars|boss-routes|battlefields|aistudio|strategies)\/([^"'`)\s\\]+?)\.png\b/gi;
+
 function plazaPagesPlugin(): Plugin {
   const iconSource = path.resolve(ROOT_DIR, 'products/stronghold/public', STRONGHOLD_MANIFEST.faviconFile);
   const outDir = path.resolve(ROOT_DIR, 'dist-plaza');
+  const convertScript = path.resolve(ROOT_DIR, 'scripts/convert-plaza-webp.py');
 
   return {
     name: 'prts-plaza-pages',
+    enforce: 'pre',
+    transform(code, id) {
+      const normalized = id.replace(/\\/g, '/');
+      // 1. Strip the 7.53 MB local CJK font from public web build (browsers use crisp native CJK fonts)
+      if (normalized.endsWith('/src/index.css')) {
+        return code.replace(/@font-face\s*\{[\s\S]*?SourceHanSansCN-VF\.woff2[\s\S]*?\}/g, '/* web portal uses native system CJK fonts */');
+      }
+      // 2. Replace 555 KB PNG equip sprite with 80% smaller WebP sprite in plaza CSS bundle
+      if (normalized.endsWith('/src/desktop/lineupWorkshop.css') || normalized.endsWith('/src/desktop/desktop.css')) {
+        if (code.includes('equipPortraits.png')) {
+          return code.replace(/equipPortraits\.png/g, '../plaza/assets/equipPortraits.webp');
+        }
+      }
+      return null;
+    },
+    generateBundle(_options, bundle) {
+      for (const item of Object.values(bundle)) {
+        if (item.type === 'chunk' && item.code.includes('/assets/')) {
+          item.code = item.code.replace(WEBP_ASSET_RE, '/assets/$1/$2.webp');
+        } else if (item.type === 'asset' && typeof item.source === 'string' && item.source.includes('/assets/')) {
+          item.source = item.source.replace(WEBP_ASSET_RE, '/assets/$1/$2.webp');
+        }
+      }
+    },
     writeBundle() {
-      // Promote plaza.html -> index.html for Cloudflare Pages root serving
+      // Promote plaza.html -> index.html for Cloudflare Workers Static Assets root serving
       const plazaHtml = path.join(outDir, 'plaza.html');
       const indexHtml = path.join(outDir, 'index.html');
       if (fs.existsSync(plazaHtml)) {
@@ -32,14 +60,25 @@ function plazaPagesPlugin(): Plugin {
         'utf8',
       );
 
-      // Strip desktop-only heavy audio/BGM assets from public web bundle (keep bonds & boss-routes)
-      const allowedPublicDirs = new Set(['avatars', 'bonds', 'strategies', 'battlefields', 'boss-routes', 'aistudio', 'fonts']);
+      // Strip desktop-only heavy audio/BGM & 7.53 MB local fonts from public web bundle
+      const allowedPublicDirs = new Set(['avatars', 'bonds', 'strategies', 'battlefields', 'boss-routes', 'aistudio']);
       const assetsDir = path.join(outDir, 'assets');
       if (fs.existsSync(assetsDir)) {
         for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {
           if (entry.isDirectory() && !allowedPublicDirs.has(entry.name)) {
             fs.rmSync(path.join(assetsDir, entry.name), { recursive: true, force: true });
           }
+        }
+      }
+
+      // Batch-convert static PNG images in dist-plaza/assets to WebP (~80-90% size reduction)
+      if (fs.existsSync(convertScript) && fs.existsSync(assetsDir)) {
+        let res = spawnSync('python', [convertScript, assetsDir], { stdio: 'inherit' });
+        if (res.error || res.status === 9009) {
+          res = spawnSync('py', [convertScript, assetsDir], { stdio: 'inherit' });
+        }
+        if (res.status !== 0) {
+          throw new Error(`convert-plaza-webp.py failed with exit code ${res.status}`);
         }
       }
     },
@@ -50,6 +89,7 @@ export default defineConfig({
   base: '/',
   plugins: [react(), tailwindcss(), plazaPagesPlugin()],
   define: {
+    __PLAZA_WEBP__: JSON.stringify(true),
     __PRODUCT_MODE__: JSON.stringify('full'),
     __PRODUCT_BRAND__: JSON.stringify({
       id: STRONGHOLD_MANIFEST.id,
@@ -73,6 +113,27 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: path.resolve(ROOT_DIR, 'plaza.html'),
+      output: {
+        manualChunks(id) {
+          const norm = id.replace(/\\/g, '/');
+          if (norm.includes('/node_modules/react/') || norm.includes('/node_modules/react-dom/')) {
+            return 'vendor-react';
+          }
+          if (norm.includes('/node_modules/lucide-react/')) {
+            return 'vendor-icons';
+          }
+          if (norm.includes('/src/data/operatorReference.json')) {
+            return 'data-opref';
+          }
+          if (norm.includes('/src/data/pactEncyclopediaData.json') || norm.includes('/src/data/officialBattlefields.json')) {
+            return 'data-encyclopedia';
+          }
+          if (norm.includes('/src/data/strongholdData.ts')) {
+            return 'data-comps';
+          }
+          return undefined;
+        },
+      },
     },
   },
 });

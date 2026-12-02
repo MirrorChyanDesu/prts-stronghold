@@ -495,7 +495,13 @@ export interface ResolvedOperatorAvatar {
   canonicalTier?: OperatorTier;
 }
 
-const localAvatarUrl = (sourceUrl: string) => `/assets/avatars/${sourceUrl.split('/').at(-1)}`;
+declare const __PLAZA_WEBP__: boolean | undefined;
+
+const USE_WEBP_AVATARS = typeof __PLAZA_WEBP__ !== 'undefined' && __PLAZA_WEBP__;
+const localAvatarUrl = (sourceUrl: string) => {
+  const file = sourceUrl.split('/').at(-1) ?? '';
+  return `/assets/avatars/${USE_WEBP_AVATARS ? file.replace(/\.png$/i, '.webp') : file}`;
+};
 const stripOperatorQuotes = (raw: string) => raw.replace(/["“”'‘’「」『』]/g, '').trim();
 const resolvedAvatarCache = new Map<string, ResolvedOperatorAvatar[]>();
 

@@ -979,15 +979,56 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     ],
   );
 
+  // Progressive rendering on narrow mobile screens (<768px) to prevent 144 simultaneous avatar fetches
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768,
+  );
+  const [mobileOpLimit, setMobileOpLimit] = useState(28);
+  const opLoadMoreRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setIsMobileViewport(window.innerWidth < 768);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    if (isMobileViewport) setMobileOpLimit(28);
+  }, [isMobileViewport, selectedBonds, bondMatchMode, deferredQuery, triggerFilter, tierFilter, excludeBanned, sortBy]);
+
+  const effectiveOpLimit = isMobileViewport ? mobileOpLimit : filteredOperators.length;
+  const visibleOperators = useMemo(
+    () => (effectiveOpLimit < filteredOperators.length ? filteredOperators.slice(0, effectiveOpLimit) : filteredOperators),
+    [filteredOperators, effectiveOpLimit],
+  );
+  const hasMoreMobileOps = isMobileViewport && visibleOperators.length < filteredOperators.length;
+
+  useEffect(() => {
+    if (!hasMoreMobileOps || typeof IntersectionObserver === 'undefined') return;
+    const el = opLoadMoreRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setMobileOpLimit((n) => n + 28);
+        }
+      },
+      { rootMargin: '260px 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMoreMobileOps, visibleOperators.length]);
+
   const groupedOperatorsByTier = useMemo(() => {
     if (sortBy !== 'tier') return null;
     const groups: { tier: number; items: PactOperator[] }[] = [];
     for (let t = 1; t <= 6; t++) {
-      const items = filteredOperators.filter((o) => o.tier === t);
+      const items = visibleOperators.filter((o) => o.tier === t);
       if (items.length > 0) groups.push({ tier: t, items });
     }
     return groups;
-  }, [filteredOperators, sortBy]);
+  }, [visibleOperators, sortBy]);
 
   const filteredCovenants = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
@@ -1534,7 +1575,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 ))
               ) : (
                 <div className="pe-op-grid-large">
-                  {filteredOperators.map((op) => (
+                  {visibleOperators.map((op) => (
                     <OperatorLargeCard
                       key={op.id}
                       op={op}
@@ -1545,6 +1586,34 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                       onOpenDetail={setDetailOperator}
                     />
                   ))}
+                </div>
+              )}
+              {hasMoreMobileOps && (
+                <div
+                  ref={opLoadMoreRef}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    padding: '14px 8px 6px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="pe-action-btn"
+                    onClick={() => setMobileOpLimit((n) => n + 28)}
+                  >
+                    加载更多干员（已显示 {visibleOperators.length} / {filteredOperators.length}）
+                  </button>
+                  <button
+                    type="button"
+                    className="pe-action-btn"
+                    onClick={() => setMobileOpLimit(filteredOperators.length)}
+                  >
+                    一次展开全部
+                  </button>
                 </div>
               )}
             </main>

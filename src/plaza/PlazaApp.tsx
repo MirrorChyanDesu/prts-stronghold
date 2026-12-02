@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUp,
@@ -75,8 +75,6 @@ import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
 import { summarizeBlockedReasons } from '../components/guidePresentation';
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import { EquipIcon } from '../desktop/EquipIcon';
-import { ImageLightboxModal } from '../components/ImageLightboxModal';
-import { PlazaAuthModal } from '../components/PlazaAuthModal';
 import type { PactReferenceTab } from '../components/PactEncyclopediaHub';
 import {
   fetchMe,
@@ -101,7 +99,6 @@ import {
   syncPlazaCacheIncremental,
   type PlazaCacheState,
 } from '../shared/plazaSyncStore';
-import { ClientDownloadDialog } from './ClientDownloadDialog';
 import {
   LiveTelemetryHudPreview,
   PlazaBootOverlay,
@@ -112,14 +109,27 @@ import {
   PlazaVisualWorld,
 } from './plazaHomeSections';
 import { WebCompCard } from './WebCompCard';
-import { WebCompDetailView } from './WebCompDetailView';
-import closureChibiUrl from './assets/closure-chibi.png';
+import { lazyWithRetry, PlazaChunkBoundary } from './lazyWithRetry';
+import closureChibiUrl from './assets/closure-chibi.webp';
 
-const WebLineupEditor = lazy(() =>
+const loadPactEncyclopediaHub = () =>
+  import('../components/PactEncyclopediaHub').then(m => ({ default: m.PactEncyclopediaHub }));
+
+const WebLineupEditor = lazyWithRetry(() =>
   import('./WebLineupEditor').then(m => ({ default: m.WebLineupEditor })),
 );
-const PactEncyclopediaHub = lazy(() =>
-  import('../components/PactEncyclopediaHub').then(m => ({ default: m.PactEncyclopediaHub })),
+const PactEncyclopediaHub = lazyWithRetry(loadPactEncyclopediaHub);
+const WebCompDetailView = lazyWithRetry(() =>
+  import('./WebCompDetailView').then(m => ({ default: m.WebCompDetailView })),
+);
+const ClientDownloadDialog = lazyWithRetry(() =>
+  import('./ClientDownloadDialog').then(m => ({ default: m.ClientDownloadDialog })),
+);
+const PlazaAuthModal = lazyWithRetry(() =>
+  import('../components/PlazaAuthModal').then(m => ({ default: m.PlazaAuthModal })),
+);
+const ImageLightboxModal = lazyWithRetry(() =>
+  import('../components/ImageLightboxModal').then(m => ({ default: m.ImageLightboxModal })),
 );
 
 const MOTION_STORAGE_KEY = 'prts-plaza-motion';
@@ -396,6 +406,17 @@ export function PlazaApp() {
   useEffect(() => () => {
     if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
   }, []);
+
+  // Quietly warm up the wiki encyclopedia chunk after first paint unless user enabled Save-Data
+  useEffect(() => {
+    if (typeof window === 'undefined' || route.view === 'wiki') return;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return;
+    const timer = window.setTimeout(() => {
+      void loadPactEncyclopediaHub().catch(() => {});
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [route.view]);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -1825,31 +1846,35 @@ export function PlazaApp() {
                 <button type="button" className="d-button d-small" onClick={() => navigate('/plaza')}>返回阵容广场</button>
               </div>
             ) : (
-              <WebCompDetailView
-                comp={activeComp}
-                bans={banState}
-                catalog={seasonCatalog}
-                round={currentRound}
-                onRound={setCurrentRound}
-                onBack={() => navigate('/plaza')}
-                onOpenImage={(url, title) => setLightboxImage({ url, title })}
-                customMapPositions={allMapPositions[activeComp.id]}
-                onCopyShareCode={() => void handleCopyShareCode(activeComp)}
-                onCloneToWorkshop={() => handleCloneToWorkshop(activeComp)}
-                onEditWorkshop={
-                  activeComp.id.startsWith('workshop-')
-                    ? () => handleEditLocalDraft(activeComp.id)
-                    : undefined
-                }
-                isDesktopViewport={isDesktopViewport}
-                isFavorite={mergedFavorites.has(activeComp.id)}
-                onToggleFavorite={() => handleToggleFavorite(activeComp.id)}
-                isLiked={likedSet.has(activeComp.cloudCompId || activeComp.id)}
-                onToggleLike={() => handleToggleLike(activeComp.cloudCompId || activeComp.id)}
-                plazaSession={plazaSession}
-                onRequireAuth={handleRequireAuth}
-                onCommentCountChange={handleCommentCountChange}
-              />
+              <PlazaChunkBoundary label="阵容详情页">
+                <Suspense fallback={<div className="d-panel wp-empty">正在加载阵容详情…</div>}>
+                  <WebCompDetailView
+                    comp={activeComp}
+                    bans={banState}
+                    catalog={seasonCatalog}
+                    round={currentRound}
+                    onRound={setCurrentRound}
+                    onBack={() => navigate('/plaza')}
+                    onOpenImage={(url, title) => setLightboxImage({ url, title })}
+                    customMapPositions={allMapPositions[activeComp.id]}
+                    onCopyShareCode={() => void handleCopyShareCode(activeComp)}
+                    onCloneToWorkshop={() => handleCloneToWorkshop(activeComp)}
+                    onEditWorkshop={
+                      activeComp.id.startsWith('workshop-')
+                        ? () => handleEditLocalDraft(activeComp.id)
+                        : undefined
+                    }
+                    isDesktopViewport={isDesktopViewport}
+                    isFavorite={mergedFavorites.has(activeComp.id)}
+                    onToggleFavorite={() => handleToggleFavorite(activeComp.id)}
+                    isLiked={likedSet.has(activeComp.cloudCompId || activeComp.id)}
+                    onToggleLike={() => handleToggleLike(activeComp.cloudCompId || activeComp.id)}
+                    plazaSession={plazaSession}
+                    onRequireAuth={handleRequireAuth}
+                    onCommentCountChange={handleCommentCountChange}
+                  />
+                </Suspense>
+              </PlazaChunkBoundary>
             )}
           </main>
         )}
@@ -1870,32 +1895,34 @@ export function PlazaApp() {
                 </div>
               </div>
             ) : (
-              <Suspense fallback={<div className="d-panel wp-empty">正在加载可视化配阵工坊…</div>}>
-                <WebLineupEditor
-                  savedLineups={savedLocalLineups}
-                  onSavedLineupsChange={setSavedLocalLineups}
-                  onGoToComp={handleSelectComp}
-                  onOpenImage={(url, title) => setLightboxImage({ url, title })}
-                  editRequest={effectiveWorkshopEditReq}
-                  plazaComps={plazaGuides}
-                  plazaSession={plazaSession}
-                  onRequireAuth={handleRequireAuth}
-                  onPlazaCompPublished={item => {
-                    setPlazaCache(prev => {
-                      const next = applyLocalPlazaCompUpsert(prev, item);
-                      void saveCachedPlazaState(next);
-                      return next;
-                    });
-                  }}
-                  onPlazaCompDeleted={compId => {
-                    setPlazaCache(prev => {
-                      const next = applyLocalPlazaCompDelete(prev, compId);
-                      void saveCachedPlazaState(next);
-                      return next;
-                    });
-                  }}
-                />
-              </Suspense>
+              <PlazaChunkBoundary label="在线配阵工坊">
+                <Suspense fallback={<div className="d-panel wp-empty">正在加载可视化配阵工坊…</div>}>
+                  <WebLineupEditor
+                    savedLineups={savedLocalLineups}
+                    onSavedLineupsChange={setSavedLocalLineups}
+                    onGoToComp={handleSelectComp}
+                    onOpenImage={(url, title) => setLightboxImage({ url, title })}
+                    editRequest={effectiveWorkshopEditReq}
+                    plazaComps={plazaGuides}
+                    plazaSession={plazaSession}
+                    onRequireAuth={handleRequireAuth}
+                    onPlazaCompPublished={item => {
+                      setPlazaCache(prev => {
+                        const next = applyLocalPlazaCompUpsert(prev, item);
+                        void saveCachedPlazaState(next);
+                        return next;
+                      });
+                    }}
+                    onPlazaCompDeleted={compId => {
+                      setPlazaCache(prev => {
+                        const next = applyLocalPlazaCompDelete(prev, compId);
+                        void saveCachedPlazaState(next);
+                        return next;
+                      });
+                    }}
+                  />
+                </Suspense>
+              </PlazaChunkBoundary>
             )}
           </main>
         )}
@@ -1903,24 +1930,26 @@ export function PlazaApp() {
         {/* 5. WEB ENCYCLOPEDIA (/wiki) */}
         {route.view === 'wiki' && (
           <main className="wp-wiki-wrap">
-            <Suspense fallback={<div className="d-panel wp-empty">正在加载卫戍协议全资料图鉴…</div>}>
-              <div className="wp-wiki-frame">
-                <PactEncyclopediaHub
-                  activeTab={route.tab}
-                  onChangeTab={tab => navigate(`/wiki?tab=${encodeURIComponent(tab)}`)}
-                  selectedCompId=""
-                  onSelectCompId={handleSelectComp}
-                  bannedCovenants={banState.bannedCovenants}
-                  selectedMapId={wikiMapId}
-                  onSelectMapId={setWikiMapId}
-                  stageMode={wikiStageMode}
-                  onChangeStageMode={setWikiStageMode}
-                  selectedPlacement={wikiPlacement}
-                  onSelectPlacement={setWikiPlacement}
-                  onOpenImage={(url, title) => setLightboxImage({ url, title })}
-                />
-              </div>
-            </Suspense>
+            <PlazaChunkBoundary label="卫戍协议全资料图鉴">
+              <Suspense fallback={<div className="d-panel wp-empty">正在加载卫戍协议全资料图鉴…</div>}>
+                <div className="wp-wiki-frame">
+                  <PactEncyclopediaHub
+                    activeTab={route.tab}
+                    onChangeTab={tab => navigate(`/wiki?tab=${encodeURIComponent(tab)}`)}
+                    selectedCompId=""
+                    onSelectCompId={handleSelectComp}
+                    bannedCovenants={banState.bannedCovenants}
+                    selectedMapId={wikiMapId}
+                    onSelectMapId={setWikiMapId}
+                    stageMode={wikiStageMode}
+                    onChangeStageMode={setWikiStageMode}
+                    selectedPlacement={wikiPlacement}
+                    onSelectPlacement={setWikiPlacement}
+                    onOpenImage={(url, title) => setLightboxImage({ url, title })}
+                  />
+                </div>
+              </Suspense>
+            </PlazaChunkBoundary>
           </main>
         )}
       </div>
@@ -2002,30 +2031,40 @@ export function PlazaApp() {
         </DesktopDialog>
       )}
 
-      <ClientDownloadDialog
-        open={downloadOpen}
-        onClose={() => setDownloadOpen(false)}
-        onCopied={notify}
-      />
-
-      {lightboxImage && (
-        <ImageLightboxModal
-          initialUrl={lightboxImage.url}
-          initialTitle={lightboxImage.title}
-          onClose={() => setLightboxImage(null)}
-        />
+      {downloadOpen && (
+        <Suspense fallback={null}>
+          <ClientDownloadDialog
+            open={downloadOpen}
+            onClose={() => setDownloadOpen(false)}
+            onCopied={notify}
+          />
+        </Suspense>
       )}
 
-      <PlazaAuthModal
-        open={authModal.open}
-        session={plazaSession}
-        hint={authModal.hint}
-        onSessionChange={next => {
-          setPlazaSession(next);
-          void refreshPlaza(true, next?.token ?? null);
-        }}
-        onClose={() => setAuthModal({ open: false })}
-      />
+      {lightboxImage && (
+        <Suspense fallback={null}>
+          <ImageLightboxModal
+            initialUrl={lightboxImage.url}
+            initialTitle={lightboxImage.title}
+            onClose={() => setLightboxImage(null)}
+          />
+        </Suspense>
+      )}
+
+      {authModal.open && (
+        <Suspense fallback={null}>
+          <PlazaAuthModal
+            open={authModal.open}
+            session={plazaSession}
+            hint={authModal.hint}
+            onSessionChange={next => {
+              setPlazaSession(next);
+              void refreshPlaza(true, next?.token ?? null);
+            }}
+            onClose={() => setAuthModal({ open: false })}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

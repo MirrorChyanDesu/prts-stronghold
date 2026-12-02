@@ -36,7 +36,7 @@ html.prts-booting body {
   flex: none;
   border: 1px solid #2b384c;
   background-color: #111722;
-  background-image: url('../desktop/equipPortraits.png');
+  background-image: url('./assets/equipPortraits.webp');
   background-repeat: no-repeat;
   border-radius: 2px;
 }
@@ -4436,6 +4436,25 @@ html[data-motion="off"] .wp-afdian-card:hover .wp-afdian-mascot {
   }
   .wp-dl-channel-card { padding: 12px 13px; }
   .wp-dl-qq-plate strong { font-size: 18px; }
+}
+
+@media (max-width: 768px) {
+  .wp-header {
+    backdrop-filter: none;
+    background: rgba(15, 16, 19, 0.97);
+  }
+  html[data-theme="closure"] .wp-header {
+    backdrop-filter: none;
+    background: rgba(11, 13, 40, 0.97);
+  }
+  .wp-vw-orbit {
+    display: none;
+  }
+  .wc-card,
+  .pe-op-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 210px;
+  }
 }
 
 /* ==================== THEME: "全能的"可露希尔 (CLOSURE TERMINAL OS) ==================== */
