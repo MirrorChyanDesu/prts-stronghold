@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   relaunchApp: () => ipcRenderer.invoke('app-relaunch'),
   plazaNet: {
     request: (payload) => ipcRenderer.invoke('plaza-net-request', payload),
+    abort: (requestId) => ipcRenderer.invoke('plaza-net-abort', String(requestId || '')),
   },
   hotUpdate: {
     getState: () => ipcRenderer.invoke('hot-update-get'),

@@ -15,8 +15,10 @@ import { sendVerificationEmail, verifyTurnstileToken } from './mailer.mjs';
 
 const CDN_MEDIA_ORIGIN = 'https://cdn.arknightsprts.ggff.net/media/';
 const ALLOWED_MEDIA_ORIGINS = [
-  'https://cdn.arknightsprts.ggff.net/media/',
   'https://cdn.prts325.top/media/',
+  'https://api.prts325.top/media/',
+  'https://cdn.arknightsprts.ggff.net/media/',
+  'https://api.arknightsprts.ggff.net/media/',
 ];
 const MEDIA_FILENAME_RE = /^(?:tk-)?([a-f0-9]{64})\.(webp|png|jpg|mp4|webm)$/;
 const COMP_IMAGE_FILENAME_RE = /^([a-f0-9]{64})\.(webp|png|jpg)$/;
@@ -27,9 +29,48 @@ const COMMENT_COOLDOWN_MS = 30 * 60 * 1000;
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const SESSION_RENEW_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
 const CORS = { 'Access-Control-Allow-Origin': '*' };
+const PUBLIC_SYNC_CACHE_CONTROL = 'public, max-age=30, stale-while-revalidate=120';
 
 function json(body, status = 200, headers = {}) {
   return Response.json(body, { status, headers: { ...CORS, ...headers } });
+}
+
+function etagMatches(ifNoneMatch, etag) {
+  if (!ifNoneMatch || !etag) return false;
+  const stripWeak = value => value.trim().replace(/^W\//i, '');
+  const target = stripWeak(etag);
+  return ifNoneMatch.split(',').some(part => {
+    const token = part.trim();
+    return token === '*' || stripWeak(token) === target;
+  });
+}
+
+function buildSyncCacheKey(origin, season = '') {
+  const qs = season ? `?season=${encodeURIComponent(season)}` : '';
+  return new Request(`${origin}/v1/comps/sync${qs}`, { method: 'GET' });
+}
+
+async function invalidateSyncCache(request, ctx, seasons = []) {
+  const cache = globalThis.caches?.default;
+  if (!cache || !request?.url) return;
+  let origin;
+  try {
+    origin = new URL(request.url).origin;
+  } catch {
+    return;
+  }
+  const keys = [buildSyncCacheKey(origin)];
+  const seenSeasons = new Set();
+  for (const season of seasons) {
+    if (typeof season !== 'string') continue;
+    const trimmed = season.trim();
+    if (!trimmed || seenSeasons.has(trimmed)) continue;
+    seenSeasons.add(trimmed);
+    keys.push(buildSyncCacheKey(origin, trimmed));
+  }
+  const work = Promise.all(keys.map(key => cache.delete(key).catch(() => {})));
+  if (ctx?.waitUntil) ctx.waitUntil(work);
+  else await work;
 }
 
 function nowIso(ms = Date.now()) {
@@ -406,7 +447,7 @@ export async function handleGetMe(request, env) {
   });
 }
 
-export async function handleUpdateProfile(request, env) {
+export async function handleUpdateProfile(request, env, ctx = null) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录社区账号' }, 401);
   if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
@@ -422,6 +463,7 @@ export async function handleUpdateProfile(request, env) {
   await env.DB.prepare('UPDATE users SET nickname = ?, nickname_key = ? WHERE id = ?').bind(nickname, nicknameKey, user.id).run();
   await env.DB.prepare('UPDATE comps SET author_nickname = ? WHERE author_id = ?').bind(nickname, user.id).run();
   await env.DB.prepare('UPDATE comp_comments SET author_nickname = ? WHERE author_id = ?').bind(nickname, user.id).run();
+  await invalidateSyncCache(request, ctx);
   return json({ ok: true, user: { id: user.id, nickname, email: user.email } });
 }
 
@@ -604,11 +646,41 @@ function formatCompRow(row) {
   };
 }
 
-export async function handleSyncComps(request, url, env) {
+export async function handleSyncComps(request, url, env, ctx = null) {
   const since = url.searchParams.get('since')?.trim() || '';
   const season = url.searchParams.get('season')?.trim() || '';
+  const hasAuthHeader = Boolean((request.headers.get('Authorization') || '').trim());
+  const isCacheablePublicFullSync = !hasAuthHeader && !since;
+  const ifNoneMatch = request.headers.get('If-None-Match') || '';
+  const cache = isCacheablePublicFullSync ? globalThis.caches?.default : null;
+  const cacheKey = cache ? buildSyncCacheKey(url.origin, season) : null;
+
+  if (cache && cacheKey) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const cachedEtag = cached.headers.get('ETag') || '';
+        if (etagMatches(ifNoneMatch, cachedEtag)) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ...CORS,
+              ETag: cachedEtag,
+              'Cache-Control': PUBLIC_SYNC_CACHE_CONTROL,
+              Vary: 'Authorization',
+              'X-PRTS-Cache': 'HIT',
+            },
+          });
+        }
+        const headers = new Headers(cached.headers);
+        headers.set('X-PRTS-Cache', 'HIT');
+        return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers });
+      }
+    } catch {}
+  }
+
   const serverTime = nowIso();
-  const viewer = await resolveSessionUser(request, env);
+  const viewer = hasAuthHeader ? await resolveSessionUser(request, env) : null;
 
   let rowsResult;
   if (since) {
@@ -640,7 +712,43 @@ export async function handleSyncComps(request, url, env) {
     }
   }
 
-  return json({ ok: true, serverTime, items, deletedIds, viewerVotes }, 200, { 'Cache-Control': 'no-store' });
+  if (isCacheablePublicFullSync) {
+    const fingerprint = `${items.map(i => `${i.id}:${i.updatedAt}:${i.likeCount}:${i.commentCount}:${i.favoriteCount}`).join('|')}#${deletedIds.join(',')}`;
+    const etag = `W/"${(await sha256Hex(fingerprint)).slice(0, 20)}"`;
+    const bodyText = JSON.stringify({ ok: true, serverTime, items, deletedIds, viewerVotes });
+    const cacheableHeaders = {
+      ...CORS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': PUBLIC_SYNC_CACHE_CONTROL,
+      ETag: etag,
+      Vary: 'Authorization',
+      'X-PRTS-Cache': 'MISS',
+    };
+    if (cache && cacheKey) {
+      const toCache = new Response(bodyText, { status: 200, headers: cacheableHeaders });
+      const write = cache.put(cacheKey, toCache).catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(write);
+      else await write;
+    }
+    if (etagMatches(ifNoneMatch, etag)) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ...CORS,
+          ETag: etag,
+          'Cache-Control': PUBLIC_SYNC_CACHE_CONTROL,
+          Vary: 'Authorization',
+          'X-PRTS-Cache': 'MISS',
+        },
+      });
+    }
+    return new Response(bodyText, { status: 200, headers: cacheableHeaders });
+  }
+
+  return json({ ok: true, serverTime, items, deletedIds, viewerVotes }, 200, {
+    'Cache-Control': 'no-store',
+    Vary: 'Authorization',
+  });
 }
 
 export async function handleGetCompDetail(request, env, compId) {
@@ -694,7 +802,10 @@ function prepareNormalizedLineup(rawLineup, { compId, authorId, authorNickname, 
 function sharePayload(lineup) {
   const pick = (object, keys) => Object.fromEntries(keys.map(key => [key, object[key]]));
   const summary = pick(lineup.summary, ['build', 'tempo', 'gear', 'referenceImageUrl', 'referenceImageSource']);
-  if (!summary.referenceImageUrl.startsWith(CDN_MEDIA_ORIGIN)) {
+  const mediaKey = extractMediaKey(typeof summary.referenceImageUrl === 'string' ? summary.referenceImageUrl : '');
+  if (mediaKey) {
+    summary.referenceImageUrl = `${CDN_MEDIA_ORIGIN}${mediaKey}`;
+  } else {
     summary.referenceImageUrl = '';
     delete summary.referenceImageSource;
   }
@@ -795,7 +906,7 @@ const DEFAULT_TEMPLATE_ID = 'ursus-gravel-machine';
 const DEFAULT_TEMPLATE_TITLE = '默认模板';
 const PUBLISH_WINDOW_MS = 5 * 60 * 60 * 1000;
 
-export async function handleCreateComp(request, env) {
+export async function handleCreateComp(request, env, ctx = null) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录后再发布阵容' }, 401);
   if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
@@ -879,6 +990,7 @@ export async function handleCreateComp(request, env) {
     prep.mediaKey, now, now,
   ).run();
   await incrementRateCount(env, actor, day, 1);
+  await invalidateSyncCache(request, ctx, [prep.storedLineup.seasonId]);
 
   return json({ ok: true, item: formatCompRow({
     id: compId, author_id: user.id, author_nickname: user.nickname, source_kind: 'plaza',
@@ -888,7 +1000,7 @@ export async function handleCreateComp(request, env) {
   }) }, 201);
 }
 
-export async function handleUpdateComp(request, env, compId) {
+export async function handleUpdateComp(request, env, compId, ctx = null) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录社区账号' }, 401);
   if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
@@ -936,15 +1048,16 @@ export async function handleUpdateComp(request, env, compId) {
   if (existing.custom_image_key && existing.custom_image_key !== prep.mediaKey) {
     await cleanupOrphanMedia(env, existing.custom_image_key);
   }
+  await invalidateSyncCache(request, ctx, [existing.season_id, prep.storedLineup.seasonId]);
   const updated = await env.DB.prepare('SELECT * FROM comps WHERE id = ?').bind(compId).first();
   return json({ ok: true, item: formatCompRow(updated) });
 }
 
-export async function handleDeleteComp(request, env, compId) {
+export async function handleDeleteComp(request, env, compId, ctx = null) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录社区账号' }, 401);
   if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
-  const existing = await env.DB.prepare('SELECT id, author_id, source_kind, custom_image_key, status FROM comps WHERE id = ?').bind(compId).first();
+  const existing = await env.DB.prepare('SELECT id, author_id, source_kind, season_id, custom_image_key, status FROM comps WHERE id = ?').bind(compId).first();
   if (!existing || existing.status === 'deleted') {
     return json({ error: 'comp_not_found', message: '阵容不存在或已被删除' }, 404);
   }
@@ -958,10 +1071,11 @@ export async function handleDeleteComp(request, env, compId) {
   if (existing.custom_image_key) {
     await cleanupOrphanMedia(env, existing.custom_image_key);
   }
+  await invalidateSyncCache(request, ctx, [existing.season_id]);
   return json({ ok: true, id: compId });
 }
 
-export async function handleVoteComp(request, env, compId) {
+export async function handleVoteComp(request, env, compId, ctx = null) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录社区账号' }, 401);
   if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
@@ -972,7 +1086,7 @@ export async function handleVoteComp(request, env, compId) {
     return json({ error: 'invalid_vote_kind', message: '无效的操作类型' }, 400);
   }
 
-  const comp = await env.DB.prepare(`SELECT id, status FROM comps WHERE id = ?`).bind(compId).first();
+  const comp = await env.DB.prepare(`SELECT id, season_id, status FROM comps WHERE id = ?`).bind(compId).first();
   if (!comp || comp.status !== 'visible') {
     return json({ error: 'comp_not_found', message: '阵容不存在或已下架' }, 404);
   }
@@ -1012,6 +1126,7 @@ export async function handleVoteComp(request, env, compId) {
   await env.DB.prepare(
     'UPDATE comps SET like_count = ?, favorite_count = ?, report_count = ?, warning_flag = ?, status = ?, updated_at = ? WHERE id = ?',
   ).bind(likes, favs, reports, warningFlag, nextStatus, nowIso(), compId).run();
+  await invalidateSyncCache(request, ctx, [comp.season_id]);
 
   return json({ ok: true, kind, active, likeCount: likes, favoriteCount: favs, status: nextStatus });
 }
@@ -1052,12 +1167,12 @@ export async function handleListComments(request, env, compId) {
   return json({ ok: true, items }, 200, { 'Cache-Control': 'no-store' });
 }
 
-export async function handleCreateComment(request, env, compId) {
+export async function handleCreateComment(request, env, compId, ctx = null) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录后再发表评论' }, 401);
   if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
 
-  const comp = await env.DB.prepare(`SELECT id, status FROM comps WHERE id = ?`).bind(compId).first();
+  const comp = await env.DB.prepare(`SELECT id, season_id, status FROM comps WHERE id = ?`).bind(compId).first();
   if (!comp || comp.status !== 'visible') {
     return json({ error: 'comp_not_found', message: '阵容不存在或已下架' }, 404);
   }
@@ -1107,6 +1222,7 @@ export async function handleCreateComment(request, env, compId) {
     .bind(compId).first();
   await env.DB.prepare('UPDATE comps SET comment_count = ?, updated_at = ? WHERE id = ?')
     .bind(Number(cntRow?.cnt || 0), now, compId).run();
+  await invalidateSyncCache(request, ctx, [comp.season_id]);
 
   return json({
     ok: true,
@@ -1128,7 +1244,7 @@ export async function handleCreateComment(request, env, compId) {
   }, 201);
 }
 
-export async function handleDeleteComment(request, env, commentId) {
+export async function handleDeleteComment(request, env, commentId, ctx = null) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录社区账号' }, 401);
   const existing = await env.DB.prepare('SELECT id, comp_id, author_id, status FROM comp_comments WHERE id = ?')
@@ -1155,6 +1271,7 @@ export async function handleDeleteComment(request, env, commentId) {
     .bind(existing.comp_id).first();
   await env.DB.prepare('UPDATE comps SET comment_count = ?, updated_at = ? WHERE id = ?')
     .bind(Number(cntRow?.cnt || 0), now, existing.comp_id).run();
+  await invalidateSyncCache(request, ctx);
 
   return json({ ok: true, id: commentId, softDeleted: hasVisibleReplies });
 }
@@ -1208,7 +1325,7 @@ export async function handleVoteComment(request, env, commentId) {
   return json({ ok: true, kind, active, likeCount: likes, status: nextStatus });
 }
 
-export async function handleAdminSeedComps(request, env) {
+export async function handleAdminSeedComps(request, env, ctx = null) {
   const parsed = await readJsonBody(request, 2 * 1024 * 1024);
   if (!parsed.ok) return json({ error: parsed.error, message: parsed.message }, parsed.status);
   const items = parsed.data?.items;
@@ -1254,18 +1371,20 @@ export async function handleAdminSeedComps(request, env) {
     ).run();
     count++;
   }
+  await invalidateSyncCache(request, ctx, items.map(i => i?.seasonId));
   return json({ ok: true, count });
 }
 
-export async function handleAdminDeleteComp(env, compId) {
-  const existing = await env.DB.prepare('SELECT id, custom_image_key FROM comps WHERE id = ?').bind(compId).first();
+export async function handleAdminDeleteComp(env, compId, request = null, ctx = null) {
+  const existing = await env.DB.prepare('SELECT id, season_id, custom_image_key FROM comps WHERE id = ?').bind(compId).first();
   if (!existing) return json({ error: 'comp_not_found' }, 404);
   await env.DB.prepare(`UPDATE comps SET status = 'deleted', updated_at = ? WHERE id = ?`).bind(nowIso(), compId).run();
   if (existing.custom_image_key) await cleanupOrphanMedia(env, existing.custom_image_key);
+  await invalidateSyncCache(request, ctx, [existing.season_id]);
   return json({ ok: true, id: compId });
 }
 
-export async function handleAdminDeleteComment(env, commentId) {
+export async function handleAdminDeleteComment(env, commentId, request = null, ctx = null) {
   const existing = await env.DB.prepare('SELECT id, comp_id FROM comp_comments WHERE id = ?').bind(commentId).first();
   if (!existing) return json({ error: 'comment_not_found' }, 404);
   await env.DB.prepare(`UPDATE comp_comments SET status = 'hidden', content = '' WHERE id = ?`).bind(commentId).run();
@@ -1273,6 +1392,7 @@ export async function handleAdminDeleteComment(env, commentId) {
     .bind(existing.comp_id).first();
   await env.DB.prepare('UPDATE comps SET comment_count = ?, updated_at = ? WHERE id = ?')
     .bind(Number(cntRow?.cnt || 0), nowIso(), existing.comp_id).run();
+  await invalidateSyncCache(request, ctx);
   return json({ ok: true, id: commentId });
 }
 

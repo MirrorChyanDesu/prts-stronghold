@@ -141,11 +141,18 @@ import {
   type PlazaCompRecord,
   type PlazaSession,
 } from '../shared/plazaApi';
+import { advanceMediaElementFallback, isOfficialMediaUrl } from '../shared/prtsEndpoints';
 
 function ResolvedZoomImg({ url, alt }: { url: string; alt: string }) {
   const resolved = useResolvedLineupImage(url);
   if (!resolved) return <div className="d-muted" style={{ padding: 24 }}>正在加载图片…</div>;
-  return <img src={resolved} alt={alt} />;
+  return (
+    <img
+      src={resolved}
+      alt={alt}
+      onError={e => { advanceMediaElementFallback(e.currentTarget, url); }}
+    />
+  );
 }
 
 const LazyDesktopCompGuide = lazy(() =>
@@ -1201,7 +1208,7 @@ export function LineupWorkshopView({
       const isCustomImg = normalized.summary.referenceImageSource === 'custom'
         || (Boolean(rawRef) && normalized.summary.referenceImageSource !== 'auto');
       if (isCustomImg && rawRef) {
-        if (rawRef.startsWith('https://cdn.arknightsprts.ggff.net/media/') || rawRef.startsWith('https://cdn.prts325.top/media/')) {
+        if (isOfficialMediaUrl(rawRef)) {
           cloudImageUrl = rawRef;
         } else {
           const resolvedDataUrl = await resolveLineupImageUrl(rawRef);

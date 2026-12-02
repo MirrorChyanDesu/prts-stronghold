@@ -56,14 +56,14 @@ function put(manifest, bearer = token) {
 test('GET /health reports the service status', async () => {
   const response = await fixture().send('/health');
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, service: 'prts-stronghold-api', version: '1.1.0' });
+  assert.deepEqual(await response.json(), { ok: true, service: 'prts-stronghold-api', version: '1.2.0' });
 });
 
 test('manifest returns an empty typed target and rejects invalid selectors', async () => {
   const { send } = fixture();
   const response = await send('/v1/manifest.json?product=stronghold');
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=60');
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=60, stale-while-revalidate=300');
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
   assert.deepEqual(await response.json(), empty);
   const other = await send('/v1/manifest.json?product=telemetry&platform=android&channel=beta');
@@ -120,7 +120,7 @@ test('native-specific UI selection publishes only the public manifest and falls 
     for (const nv of [...versions, '2.1.0', 'toString', '']) {
       const response = await send(`/v1/manifest.json?product=stronghold${nv ? '&native=' + nv : ''}`);
       assert.equal(response.status, 200);
-      assert.equal(response.headers.get('Cache-Control'), 'public, max-age=60');
+      assert.equal(response.headers.get('Cache-Control'), 'public, max-age=60, stale-while-revalidate=300');
       assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
       assert.deepEqual(await response.json(), { ...empty, updatedAt, ui: versions.includes(nv) ? uiByNative[nv] : fallback });
     }
@@ -1107,4 +1107,96 @@ test('Feedback tickets support image & MP4 video upload, 206 Range streaming, us
   })).status, 200);
   assert.equal(r2Map.has(imgData.key), false);
   assert.equal(r2Map.has(vidData.key), false);
+});
+
+test('anonymous /v1/comps/sync uses edge cache + ETag/304, bypasses for authed users, and invalidates on write', async (t) => {
+  const { send, db } = sqlitePlazaFixture();
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_u, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  const store = new Map();
+  const prevCaches = globalThis.caches;
+  globalThis.caches = {
+    default: {
+      async match(req) {
+        const entry = store.get(typeof req === 'string' ? req : req.url);
+        return entry ? entry.clone() : undefined;
+      },
+      async put(req, resp) {
+        store.set(typeof req === 'string' ? req : req.url, resp.clone());
+      },
+      async delete(req) {
+        return store.delete(typeof req === 'string' ? req : req.url);
+      },
+    },
+  };
+  t.after(() => {
+    if (prevCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = prevCaches;
+  });
+
+  const u1 = await registerTestUser(send, db, 'cache@qq.com', '缓存测试员', sentEmails);
+
+  // HEAD /health returns 200
+  const headHealth = await send('/health', { method: 'HEAD' });
+  assert.equal(headHealth.status, 200);
+
+  // First anonymous sync -> MISS, sets ETag & public cache headers
+  const r1 = await send('/v1/comps/sync');
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get('X-PRTS-Cache'), 'MISS');
+  assert.match(r1.headers.get('Cache-Control') || '', /public, max-age=30, stale-while-revalidate=120/);
+  const etag1 = r1.headers.get('ETag');
+  assert.ok(etag1 && etag1.startsWith('W/"'));
+
+  // Second anonymous sync -> HIT
+  const r2 = await send('/v1/comps/sync');
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get('X-PRTS-Cache'), 'HIT');
+
+  // Conditional request with matching ETag -> 304 Not Modified
+  const r304 = await send('/v1/comps/sync', { headers: { 'If-None-Match': etag1 } });
+  assert.equal(r304.status, 304);
+  assert.equal(r304.headers.get('ETag'), etag1);
+
+  // Authenticated request bypasses edge cache completely and returns no-store
+  const rAuth = await send('/v1/comps/sync', { headers: { Authorization: `Bearer ${u1.token}` } });
+  assert.equal(rAuth.status, 200);
+  assert.equal(rAuth.headers.get('Cache-Control'), 'no-store');
+  assert.equal(rAuth.headers.get('X-PRTS-Cache'), null);
+
+  // Publishing a comp invalidates the anonymous edge cache immediately
+  const lineup = makeValidLineup({ title: '缓存失效测试阵容' });
+  const hash = 'b'.repeat(64);
+  lineup.summary.referenceImageUrl = `https://cdn.prts325.top/media/${hash}.webp`;
+  lineup.summary.referenceImageSource = 'custom';
+
+  // Share code should also preserve cdn.prts325.top reference image URL
+  const shareResp = await send('/v1/share-codes', {
+    method: 'POST',
+    body: JSON.stringify({ lineup }),
+  });
+  assert.equal(shareResp.status, 201);
+  const shareJson = await shareResp.json();
+  const fetchedShare = await (await send(`/v1/share-codes/${shareJson.code}`)).json();
+  assert.equal(fetchedShare.lineup.summary.referenceImageUrl, `https://cdn.arknightsprts.ggff.net/media/${hash}.webp`);
+
+  const created = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup }),
+  });
+  assert.equal(created.status, 201);
+
+  // Next anonymous sync is a fresh MISS with new item and updated ETag
+  const rAfter = await send('/v1/comps/sync');
+  assert.equal(rAfter.status, 200);
+  assert.equal(rAfter.headers.get('X-PRTS-Cache'), 'MISS');
+  assert.notEqual(rAfter.headers.get('ETag'), etag1);
+  const afterData = await rAfter.json();
+  assert.equal(afterData.items.length, 1);
+  assert.equal(afterData.items[0].title, '缓存失效测试阵容');
 });

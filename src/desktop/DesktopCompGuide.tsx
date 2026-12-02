@@ -18,6 +18,7 @@ import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from './lineupW
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
 import { useResolvedLineupImage } from './lineupImageStore';
 import { renderLineupInfographic } from './lineupInfographic';
+import { advanceMediaElementFallback } from '../shared/prtsEndpoints';
 
 const sessionGeneratedInfographicCache = new Map<string, string>();
 
@@ -332,7 +333,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
         </section>
         <section className="d-panel d-reference-panel"><div className="d-section-head">{hasBothRefModes ? <div className="d-ref-tabs" role="tablist" aria-label="参考图切换"><button type="button" role="tab" aria-selected={activeRefTab === 'map'} onClick={() => setRefTab('map')}>自建站位图</button><button type="button" role="tab" aria-selected={activeRefTab === 'image'} onClick={() => setRefTab('image')}>一图流攻略图</button></div> : <h2>{hasCustomMaps ? '自建站位图' : '一图流攻略图'}</h2>}<div className="d-inline">{activeRefTab === 'map' && hasCustomMaps ? <button className="d-icon" aria-label="放大站位图" onClick={() => setDialog('mapPositions')}><Maximize2 size={15} /></button> : hasInfographicImage ? <button className="d-icon" aria-label="放大一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}><Maximize2 size={15} /></button> : null}</div></div>
           {activeRefTab === 'map' && hasCustomMaps ? <WorkshopMapPreview mapPositions={customMapPositions!} unitTiers={unitTiers} compact onOpenFull={() => setDialog('mapPositions')} />
-            : hasInfographicImage ? <button className="d-reference-image" aria-label="查看一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}><img src={effectiveInfographicUrl} alt={comp.title} /></button>
+            : hasInfographicImage ? <button className="d-reference-image" aria-label="查看一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}><img src={effectiveInfographicUrl} alt={comp.title} onError={e => { advanceMediaElementFallback(e.currentTarget, comp.imageUrl || effectiveInfographicUrl); }} /></button>
             : <div className="w-map-preview-empty"><span>暂无自定义图，可按通用格式直出一图流</span><div className="d-inline"><button type="button" className="d-button d-small d-primary" disabled={generatingInfographic} onClick={() => void handleGenerateInfographic()}><Sparkles size={13} />{generatingInfographic ? '生成中…' : '生成标准一图流'}</button>{onEditWorkshop && <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊上传</button>}</div>{infographicError && <small className="d-muted">{infographicError}</small>}</div>}
           {onTransfers && <div className="d-reference-footer"><button className="d-text-button d-action-link-pill" onClick={onTransfers}>转职配方</button></div>}
         </section>

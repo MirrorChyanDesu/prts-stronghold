@@ -236,6 +236,51 @@
   white-space: nowrap;
 }
 
+.mumu-sync-alert {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: rgba(248, 113, 113, 0.13);
+  border-bottom: 1px solid rgba(248, 113, 113, 0.42);
+  color: #fecaca;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.mumu-sync-alert > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mumu-sync-alert > span > svg {
+  flex: none;
+  color: var(--mumu-red);
+}
+.mumu-sync-alert > button {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  background: rgba(248, 113, 113, 0.16);
+  color: #fee2e2;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+.mumu-sync-alert > button:hover:not(:disabled) {
+  border-color: var(--mumu-red);
+  background: rgba(248, 113, 113, 0.28);
+}
+.mumu-sync-alert > button:disabled {
+  opacity: 0.6;
+}
+
 /* 3. Scrollable Main Body */
 .mumu-body {
   flex: 1;

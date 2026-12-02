@@ -7,11 +7,11 @@ import {
 } from './lineupSchema';
 
 import { createCloudShareCode, resolveCloudShareCode } from './plazaApi';
+import { extractOfficialMediaKey, LEGACY_CDN_MEDIA_PREFIX } from './prtsEndpoints';
 
 const SHARE_PREFIX = 'PRTS1-';
 const MAX_COMPRESSED_BYTES = 96 * 1024;
 const MAX_DECOMPRESSED_BYTES = 128 * 1024;
-const CDN_MEDIA_PREFIX = 'https://cdn.arknightsprts.ggff.net/media/';
 
 interface CompactSharePayload {
   v: 1;
@@ -156,7 +156,9 @@ export function formatShareCodeMessage(lineup: Pick<WorkshopLineup, 'title'>, co
 
 function buildCompactSharePayload(lineup: WorkshopLineup): CompactSharePayload {
   const refUrl = sanitizeLegacyReferenceImageUrl(lineup.summary.referenceImageUrl);
-  const cdnImg = refUrl.startsWith(CDN_MEDIA_PREFIX) ? refUrl : '';
+  const mediaKey = extractOfficialMediaKey(refUrl);
+  // 分享码载荷内保持规范化官方媒体前缀，兼容 v3.0.0 旧客户端导入；新版客户端渲染时自动优先走 cdn.prts325.top
+  const cdnImg = mediaKey ? `${LEGACY_CDN_MEDIA_PREFIX}${mediaKey}` : '';
   const compactMaps: Record<string, WorkshopFormation[]> = {};
   for (const mapId of Object.keys(lineup.mapPositions).sort()) {
     const nonEmpty = lineup.mapPositions[mapId].filter(f => f.placements.length > 0);
@@ -277,7 +279,8 @@ export async function decodeLineupShareCode(
     }
   }
   const rawImg = typeof p.sum?.img === 'string' ? sanitizeLegacyReferenceImageUrl(p.sum.img) : '';
-  const safeImg = rawImg.startsWith(CDN_MEDIA_PREFIX) ? rawImg : '';
+  const decodedMediaKey = extractOfficialMediaKey(rawImg);
+  const safeImg = decodedMediaKey ? `${LEGACY_CDN_MEDIA_PREFIX}${decodedMediaKey}` : '';
   const candidate: WorkshopLineup = {
     id: newLineupId(),
     schemaVersion: 1,

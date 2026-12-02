@@ -128,6 +128,9 @@ export interface MumuDrawerAppProps {
   onShowDiagnostics?(): void;
   customComps?: MetaCompGuide[];
   plazaComps?: MetaCompGuide[];
+  plazaSyncError?: string | null;
+  plazaSyncing?: boolean;
+  onRefreshPlaza?(): void;
   onOpenTickets?(): void;
 }
 
@@ -163,6 +166,9 @@ export default function MumuDrawerApp({
   onShowDiagnostics,
   customComps,
   plazaComps,
+  plazaSyncError,
+  plazaSyncing = false,
+  onRefreshPlaza,
   onOpenTickets,
 }: MumuDrawerAppProps) {
   const [desktopTheme, setDesktopTheme] = useState<DesktopThemeId>(readDesktopTheme);
@@ -486,6 +492,20 @@ export default function MumuDrawerApp({
           {onCollapseToHud && (
             <button type="button" onClick={onCollapseToHud}>
               挡商店时收起至HUD ▸
+            </button>
+          )}
+        </div>
+      )}
+
+      {plazaSyncError && (
+        <div className="mumu-sync-alert" role="alert" title={plazaSyncError}>
+          <span>
+            <AlertTriangle size={11} />
+            线上阵容同步失败：{plazaSyncError}
+          </span>
+          {onRefreshPlaza && (
+            <button type="button" disabled={plazaSyncing} onClick={onRefreshPlaza}>
+              {plazaSyncing ? '同步中…' : '重试同步'}
             </button>
           )}
         </div>

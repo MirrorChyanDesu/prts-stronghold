@@ -6,7 +6,9 @@ import {
   PlazaApiError,
   resetPreferredPlazaApiBaseForTests,
   resolvePlazaApiCandidates,
+  sendEmailCode,
   syncPlazaComps,
+  votePlazaComp,
 } from './plazaApi';
 import { formatPlazaNetworkError } from './networkErrorFormat';
 
@@ -152,4 +154,143 @@ test('formatPlazaNetworkError categorizes reset, timeout, refused, dns, and gene
     formatPlazaNetworkError('Failed to fetch'),
     '无法连接社区服务器，请检查网络连接、确认未残留系统代理后重试',
   );
+});
+
+test('plazaApi remembers Electron direct IPC preference after Chromium fetch fails so subsequent calls skip fetch', async (t) => {
+  resetPreferredPlazaApiBaseForTests();
+  const originalFetch = globalThis.fetch;
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = originalWindow;
+    resetPreferredPlazaApiBaseForTests();
+  });
+
+  let fetchCalls = 0;
+  let directCalls = 0;
+  (globalThis as { window?: unknown }).window = {
+    electronAPI: {
+      plazaNet: {
+        async request() {
+          directCalls++;
+          return {
+            ok: true,
+            status: 200,
+            bodyText: JSON.stringify({
+              ok: true,
+              serverTime: '2026-12-03T00:00:00.000Z',
+              items: [],
+              deletedIds: [],
+              viewerVotes: { likedIds: [], favoritedIds: [] },
+            }),
+          };
+        },
+      },
+    },
+  };
+  globalThis.fetch = (async () => {
+    fetchCalls++;
+    throw new TypeError('Failed to fetch');
+  }) as typeof fetch;
+
+  await syncPlazaComps();
+  assert.equal(fetchCalls, 1);
+  assert.equal(directCalls, 1);
+
+  // Second request should go straight to Electron plazaNet without touching Chromium fetch
+  await syncPlazaComps();
+  assert.equal(fetchCalls, 1);
+  assert.equal(directCalls, 2);
+});
+
+test('plazaApi does not replay non-idempotent POST endpoints after timeout, but still retries immediate pre-connect failures', async (t) => {
+  resetPreferredPlazaApiBaseForTests();
+  const originalFetch = globalThis.fetch;
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = originalWindow;
+    resetPreferredPlazaApiBaseForTests();
+  });
+
+  const seenUrls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    seenUrls.push(String(input));
+    throw Object.assign(new Error('ETIMEDOUT (7500ms)'), { name: 'TimeoutError' });
+  }) as typeof fetch;
+
+  await assert.rejects(
+    () => sendEmailCode('doc@example.com', 'register'),
+    (err: unknown) => err instanceof PlazaApiError && err.code === 'network_error',
+  );
+  // Timeout on send-code MUST NOT replay on fallback host
+  assert.deepEqual(seenUrls, ['https://api.prts325.top/v1/auth/email/send-code']);
+
+  seenUrls.length = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    seenUrls.push(url);
+    if (url.startsWith('https://api.prts325.top/')) {
+      throw new TypeError('Failed to fetch');
+    }
+    return new Response(JSON.stringify({
+      ok: true,
+      kind: 'upvote',
+      active: true,
+      likeCount: 1,
+      favoriteCount: 0,
+      status: 'visible',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+
+  const voted = await votePlazaComp('tok_1', 'comp-1', 'upvote');
+  assert.equal(voted.active, true);
+  assert.deepEqual(seenUrls, [
+    'https://api.prts325.top/v1/comps/comp-1/vote',
+    'https://api.arknightsprts.ggff.net/v1/comps/comp-1/vote',
+  ]);
+});
+
+test('plazaApi forwards AbortSignal cancellation to Electron plazaNet abort IPC', async (t) => {
+  resetPreferredPlazaApiBaseForTests();
+  const originalFetch = globalThis.fetch;
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = originalWindow;
+    resetPreferredPlazaApiBaseForTests();
+  });
+
+  const abortedIds: string[] = [];
+  let resolveDirect: ((value: { ok: boolean; status: number; errorCode: string }) => void) | null = null;
+  (globalThis as { window?: unknown }).window = {
+    electronAPI: {
+      plazaNet: {
+        request(payload: { requestId?: string }) {
+          return new Promise(resolve => {
+            resolveDirect = resolve;
+            assert.ok(payload.requestId);
+          });
+        },
+        async abort(requestId: string) {
+          abortedIds.push(requestId);
+          resolveDirect?.({ ok: false, status: 0, errorCode: 'AbortError' });
+          return true;
+        },
+      },
+    },
+  };
+  globalThis.fetch = (async () => {
+    throw new TypeError('Failed to fetch');
+  }) as typeof fetch;
+
+  const ac = new AbortController();
+  const pending = syncPlazaComps({ signal: ac.signal });
+  await new Promise(resolve => setTimeout(resolve, 15));
+  ac.abort();
+  await assert.rejects(() => pending, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+  assert.equal(abortedIds.length, 1);
 });

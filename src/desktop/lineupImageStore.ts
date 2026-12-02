@@ -5,6 +5,7 @@ import {
   validLineup,
   type WorkshopLineup,
 } from '../shared/lineupSchema';
+import { resolvePreferredMediaUrl } from '../shared/prtsEndpoints';
 
 const DB_NAME = 'prts-stronghold-media-v1';
 const DB_VERSION = 1;
@@ -147,7 +148,7 @@ export async function storeLineupImage(dataUrl: string): Promise<string> {
 export async function resolveLineupImageUrl(url: string | null | undefined): Promise<string> {
   const cleaned = sanitizeLegacyReferenceImageUrl(url ?? '');
   if (!cleaned) return '';
-  if (!isIdbImageRef(cleaned)) return cleaned;
+  if (!isIdbImageRef(cleaned)) return resolvePreferredMediaUrl(cleaned);
   const cached = memoryImageMap.get(cleaned);
   if (cached) return cached;
   const existing = inflightResolves.get(cleaned);
@@ -170,7 +171,7 @@ export async function resolveLineupImageUrl(url: string | null | undefined): Pro
 export function peekResolvedLineupImageUrl(url: string | null | undefined): string {
   const cleaned = sanitizeLegacyReferenceImageUrl(url ?? '');
   if (!cleaned) return '';
-  if (!isIdbImageRef(cleaned)) return cleaned;
+  if (!isIdbImageRef(cleaned)) return resolvePreferredMediaUrl(cleaned);
   const cached = memoryImageMap.get(cleaned);
   if (cached) return cached;
   void resolveLineupImageUrl(cleaned);

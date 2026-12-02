@@ -81,24 +81,24 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-03 01:18
-- **同步基线提交**：`47ae387`（含第 2 轮复盘规则更新与 `skland-import` SOP）
-- **最新验证结果**：`npm test` **386/386 全绿**（`tsc --noEmit` + TS `209/209` + Node `103/103` + Python `74/74`）
+- **最后更新**：2026-12-03 01:33
+- **同步基线提交**：`76dca2a` → 本次网络/媒体/首屏/CF 缓存专项优化提交
+- **最新验证结果**：`npm test` **395/395 全绿**（`tsc --noEmit` + TS `214/214` + Node `107/107` + Python `74/74`）+ Android `HotUpdateFiles.java` `javac` 零错 + 无头 Chrome CDP 三端（桌面宽屏、MuMu 抽屉、网页广场）冒烟全过
 - **线上生产实时态**：
-  - **后端 API**：`prts-stronghold-api`（Version `1b294634-656c-4902-a312-44b3974d12a4`），已绑定 `api.prts325.top` / `cdn.prts325.top`（兼容 `.ggff.net`），D1/R2/DirectMail 熔断正常。
-  - **网页广场**：`https://plaza.prts325.top`（`prts-stronghold-plaza` Version `350e2d13-f95a-4736-b56d-69db69a8e508`），已实测正常拉取全部序列 I 线上阵容。
-  - **D1 阵容库（`prts-stronghold-db`）**：序列 I（`act3autochess-v3_1_1`）共 **29 套**可见线上阵容（**24 套 `@官方` 森空岛高质去重 `plaza-skland-*`** + 5 套玩家共创，最新 `updated_at = 2026-12-02T16:52:09.420Z`，`?since=` 增量同步已验）+ 序列 0 历史 41 套。
+  - **后端 API**：`prts-stronghold-api`（Version `caf2c98d-e33b-4c74-95c1-0d73fdd1e05a`），已绑定 `api.prts325.top` / `cdn.prts325.top`（兼容 `.ggff.net`）；新增匿名 `/v1/comps/sync` 边缘缓存 + `ETag`/`304` + 写操作实时失效、`HEAD /health`、`manifest` `stale-while-revalidate=300`；D1/R2/DirectMail 熔断正常。
+  - **网页广场**：`https://plaza.prts325.top`（`prts-stronghold-plaza` Version `28e8f66e-20e5-4d67-b5db-e7d27d716460`），`wrangler.plaza.toml` 已固化自定义域名；首屏剥离 641 KB `data-opref` 预加载、加 `preconnect`、改图鉴悬停按需预热、HTML 改 `no-cache` 协商复用。
+  - **D1 阵容库（`prts-stronghold-db`）**：序列 I（`act3autochess-v3_1_1`）共 **29 套**可见线上阵容（**24 套 `@官方` 森空岛高质去重 `plaza-skland-*`** + 5 套玩家共创）+ 序列 0 历史 41 套。
   - **KV `stable` 热更现网（双层 `3.x` 通道，底壳基线 `9c42bbf` / `4ee4998`）**：
-    - `stronghold/win`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p2`）｜ `3.1.0` → **`3.1.0-p4`**（`hot-3x-p5`）
+    - `stronghold/win`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p2`）｜ `3.1.0` → **`3.1.0-p5`**（`hot-3x-p6/PRTS-HotUI-stronghold-p5.zip`，`2,045,130 B`，`x-prts-asset-origin: kv`）
     - `stronghold/android`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p2`）｜ `3.1.0` → **`3.1.0-p4`**（`hot-3x-p4`）
     - `telemetry/win` & `telemetry/android`：`3.0.0` → **`3.0.0-p1`**（`hot-300-p2`）｜ `3.1.0` → `ui=null`
   - **最新原生底壳**：本机 `release/` 已存 `v3.0.0` 四端公开包 + `v3.1.0` 双端超管自测包（2026-12-02 构建，不入 Git）；夸克网盘对外分流 `v3.0.0`，GitHub Releases Latest 为 `v2.2.0`。
 - **近期核心改动（12-02 ~ 12-03）**：
   - `fc050d0` / `17b7c6e`：按 12.2 `V3_1_1` 校准首领 DPS 棋子映射、拦截 `#301→刻刀` DIY 撞号、支持 5/6 本双本位外援，并完成 `3.0.0` 四端公开热更放量。
-  - `fb9bcb8` / `b179063`：上线 `api.prts325.top` 双域名回退、Electron 主进程代理旁路 + IPv4 回退与同步失败诊断提示，同步推送 `stronghold/win` `3.1.0-p4` 并更新网页广场。
-  - 线上 D1 完成首轮 24 套 `12-02` 森空岛精选阵容迁移（`@官方`），改用 D1 服务端 `strftime(..., 'now')` 彻底消除增量同步时间差。
-  - `47ae387` + 本次提交：完成第 2 轮复盘沉淀（`iteration_count: "2"`）、新建 `.agents/skills/skland-import/SKILL.md`，并将新版「上班 / 下班」与精简快照规则固化至 `AGENTS.md` 与本文件。
+  - `fb9bcb8` / `b179063`：上线 `api.prts325.top` 双域名回退、Electron 主进程代理旁路 + IPv4 回退与同步失败诊断提示。
+  - 线上 D1 完成首轮 24 套 `12-02` 森空岛精选阵容迁移（`@官方`）；`47ae387` / `76dca2a` 完成第 2 轮复盘规则沉淀并升级上下班交接规范。
+  - **本次提交**：新建 `prtsEndpoints.ts` 单源端点与多域名图床/工单媒体回退；收紧接口总超时、会话直连粘性、非幂等 POST 防重放、`plaza-net` `gzip/br` 解压与 `plaza-net-abort` 取消、热更新双栈首跳 IPv4 快速切换及安卓下载超时预算；MuMu 抽屉补齐同步失败重试条；Worker 边缘缓存 + 网页广场首屏减重 604 KB 并发布 `stronghold/win` `3.1.0-p5`。
 - **未完成项 / 代码与线上差异 / 下次接续第一步**：
-  1. **并行会话 P0 收口**：隔壁会话（`55066240`）正在落地国内网络与网页首屏专项优化（`prtsEndpoints.ts` 单源域名收口、图床/视频自动切 `cdn.prts325.top`、超时预算与非幂等 POST 保护、网页去除 867 KB 大字典 `modulepreload`），待其验证提交并部署 Worker/网页广场。
-  2. **原生底壳重打窗口**：存量 `v3.0.0` 底壳的 Electron 主进程与安卓 CSP 仍锁 `.ggff.net`，待 P0 网络收口全量验收后择机重打 `v3.0.1` 替换夸克网盘安装包。
+  1. **原生底壳重打窗口**：存量 `v3.0.0` 底壳的 Electron 主进程（`plaza-net.cjs`、`hot-update.cjs`）与安卓底壳（`GuideWebView` CSP、`HotUpdateFiles`）仍为旧版，待 `3.1.0-p5` 与网页端验收无误后择机重打 `v3.0.1` 替换夸克网盘安装包（及按需推 `3.0.0` 公开热更）。
+  2. **国内直连进阶（可选）**：当前无 ICP 备案，已完成无备案条件下 Cloudflare 边缘缓存与包体优化；后续如完成域名备案可切入国内 CDN（如 EdgeOne / 阿里云 ESA）进一步降低跨海抖动。
   3. **周期运营排期**：按 `.agents/skills/skland-import` 每隔几天增量迁移森空岛新优质阵容；`self-retrospective` 当前 `iteration_count = 2`（满 6 轮自动触发规则库瘦身专场）。

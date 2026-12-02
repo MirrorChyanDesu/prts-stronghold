@@ -104,6 +104,7 @@ import {
   type RenderedInfographicResult,
 } from '../desktop/lineupInfographic';
 import { resolveLineupImageUrl, storeLineupImage, useResolvedLineupImage } from '../desktop/lineupImageStore';
+import { advanceMediaElementFallback, isOfficialMediaUrl } from '../shared/prtsEndpoints';
 import {
   createPreferredShareCode,
   importLineupFromShareInput,
@@ -696,7 +697,7 @@ export function WebLineupEditor({
       const isCustom = normalized.summary.referenceImageSource === 'custom'
         || (Boolean(rawRef) && normalized.summary.referenceImageSource !== 'auto');
       if (isCustom && rawRef) {
-        if (rawRef.startsWith('https://cdn.arknightsprts.ggff.net/media/') || rawRef.startsWith('https://cdn.prts325.top/media/')) {
+        if (isOfficialMediaUrl(rawRef)) {
           cloudImageUrl = rawRef;
         } else {
           const dataUrl = await resolveLineupImageUrl(rawRef);
@@ -1997,7 +1998,11 @@ export function WebLineupEditor({
                   className="we-media-thumb"
                   onClick={() => onOpenImage(resolvedRefImage, lineup.title || '自定义攻略图')}
                 >
-                  <img src={resolvedRefImage} alt="自定义参考图" />
+                  <img
+                    src={resolvedRefImage}
+                    alt="自定义参考图"
+                    onError={e => { advanceMediaElementFallback(e.currentTarget, lineup.summary.referenceImageUrl || resolvedRefImage); }}
+                  />
                 </button>
               )}
             </div>

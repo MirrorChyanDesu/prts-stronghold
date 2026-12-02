@@ -2,7 +2,9 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { test } = require('node:test');
+const zlib = require('node:zlib');
 const {
+  createDirectHotUpdateFetch,
   installPlazaNetIpc,
   isAllowedHttpsUrl,
   ALLOWED_PLAZA_API_HOSTS,
@@ -113,4 +115,122 @@ test('installPlazaNetIpc rejects untrusted senders and surfaces errorCode on tot
   assert.equal(failed.status, 0);
   assert.equal(failed.errorCode, 'ECONNRESET');
   assert.match(failed.errorMessage, /ECONNRESET/);
+});
+
+test('performDirectPlazaRequest advertises gzip/br and transparently decompresses Brotli and gzip payloads', async () => {
+  const sample = JSON.stringify({ ok: true, items: Array.from({ length: 40 }, (_, i) => ({ id: `comp-${i}`, title: '测试阵容' })) });
+  for (const [encoding, compressed] of [
+    ['br', zlib.brotliCompressSync(Buffer.from(sample, 'utf8'))],
+    ['gzip', zlib.gzipSync(Buffer.from(sample, 'utf8'))],
+  ]) {
+    let seenAcceptEncoding = '';
+    const mockHttps = makeMockHttps((_url, options) => {
+      seenAcceptEncoding = options.headers['Accept-Encoding'];
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'content-encoding': encoding },
+        body: compressed,
+      };
+    });
+    const res = await performDirectPlazaRequest({
+      url: 'https://api.prts325.top/v1/comps/sync',
+      method: 'GET',
+    }, { httpsModule: mockHttps });
+    assert.equal(seenAcceptEncoding, 'gzip, br');
+    assert.equal(res.ok, true);
+    assert.equal(res.bodyText, sample);
+  }
+});
+
+test('createDirectHotUpdateFetch triggers IPv4 fallback before outer AbortSignal fires', async () => {
+  const attempts = [];
+  const mockHttps = {
+    request(_url, options, onResponse) {
+      const req = new EventEmitter();
+      attempts.push({ family: options.family ?? null });
+      let timeoutHandler = null;
+      req.setTimeout = (ms, cb) => {
+        if (ms > 0) timeoutHandler = setTimeout(cb, Math.min(ms, 40));
+        else if (timeoutHandler) clearTimeout(timeoutHandler);
+      };
+      req.destroy = (err) => {
+        if (timeoutHandler) clearTimeout(timeoutHandler);
+        if (err) queueMicrotask(() => req.emit('error', err));
+      };
+      req.end = () => {
+        if (options.family === 4) {
+          queueMicrotask(() => {
+            if (timeoutHandler) clearTimeout(timeoutHandler);
+            const res = new PassThrough();
+            res.statusCode = 200;
+            res.headers = { 'content-type': 'application/json' };
+            onResponse(res);
+            res.end('{"ok":true}');
+          });
+        }
+      };
+      return req;
+    },
+  };
+
+  const directFetch = createDirectHotUpdateFetch({
+    allowedHosts: ALLOWED_PLAZA_API_HOSTS,
+    httpsModule: mockHttps,
+    firstAttemptTimeoutMs: 30,
+    timeoutMs: 200,
+  });
+  const resp = await directFetch('https://api.prts325.top/v1/manifest.json', {
+    signal: AbortSignal.timeout(500),
+  });
+  assert.equal(resp.ok, true);
+  assert.deepEqual(attempts, [{ family: null }, { family: 4 }]);
+});
+
+test('performDirectPlazaRequest does not replay non-idempotent POST on post-connect timeout and supports IPC abort', async () => {
+  const attempts = [];
+  const mockHttps = makeMockHttps((_url, options) => {
+    attempts.push(options.family ?? null);
+    return Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT', beforeSend: false });
+  });
+  await assert.rejects(
+    () => performDirectPlazaRequest({
+      url: 'https://api.prts325.top/v1/auth/email/send-code',
+      method: 'POST',
+      body: JSON.stringify({ email: 'a@b.com', purpose: 'register' }),
+      allowRetryOnTimeout: false,
+    }, { httpsModule: mockHttps }),
+    /ETIMEDOUT/,
+  );
+  assert.deepEqual(attempts, [null]);
+
+  const handlers = new Map();
+  let destroyed = false;
+  const hangingHttps = {
+    request() {
+      const req = new EventEmitter();
+      req.setTimeout = () => {};
+      req.destroy = (err) => {
+        destroyed = true;
+        if (err) queueMicrotask(() => req.emit('error', err));
+      };
+      req.end = () => {};
+      return req;
+    },
+  };
+  installPlazaNetIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+    isTrustedMainSender: () => true,
+    httpsModule: hangingHttps,
+  });
+  const pending = handlers.get('plaza-net-request')({ trusted: true }, {
+    url: 'https://api.prts325.top/v1/comps/sync',
+    method: 'GET',
+    requestId: 'req-abort-1',
+  });
+  const aborted = await handlers.get('plaza-net-abort')({ trusted: true }, 'req-abort-1');
+  assert.equal(aborted, true);
+  const result = await pending;
+  assert.equal(destroyed, true);
+  assert.equal(result.ok, false);
+  assert.equal(result.errorCode, 'AbortError');
 });

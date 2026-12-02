@@ -723,6 +723,9 @@ export default function App() {
           onCollapseToHud={desktopAPI?.windowLayout?.collapseToHud ? () => void desktopAPI.windowLayout?.collapseToHud?.() : undefined}
           customComps={customComps}
           plazaComps={plazaGuides}
+          plazaSyncError={plazaSyncError}
+          plazaSyncing={plazaSyncing}
+          onRefreshPlaza={() => void refreshPlaza(true)}
           onOpenTickets={() => setTicketModalOpen(true)}
         />
         {lightboxImage && (

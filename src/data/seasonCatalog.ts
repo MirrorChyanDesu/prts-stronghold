@@ -1,6 +1,6 @@
-import reference from './operatorReference.json';
 import officialBattlefields from './officialBattlefields.json';
 import { ASSIST_OPERATORS } from './assistOperators';
+import { OPERATOR_CATALOG_META } from './operatorReferenceMeta';
 import { PACT_COVENANTS, PACT_OPERATORS, PACT_STRATEGIES, PACT_WEAPONS } from './pactEncyclopedia';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, TACTICAL_MAPS, TRANSFER_ITEM_RECIPES, type TileKind } from './strongholdData';
 
@@ -107,25 +107,18 @@ function searchIndex(name: string, charId: string, extra: string) {
   return [name, charId, syllables.join(''), syllables.map(s => s[0]).join(''), Object.hasOwn(aliases,name) ? aliases[name] : '', extra].join(' ').toLowerCase();
 }
 
-function elevation(trait: string): SeasonOperatorEntry['elevation'] {
-  if (/全部位|可以放置于远程位/.test(trait)) return 'both';
-  const branch = trait.match(/描述\s+(\S+)/)?.[1] ?? '';
-  return /^(速射手|秘术师|驭械术师|护佑者|行医|炮手|凝滞师|本源术师|链愈师|猎手|扩散术师|散射手|投掷手|炼金师|战术家|攻城手|群愈师|链术师|神射手|阵法术师|守望者|削弱者|回环射手|巫役|中坚术师|疗养师|医师|重射手|吟游者)$/.test(branch) ? 'high' : 'ground';
-}
-
-const abilities: Record<string, { skills: {name: string}[]; trait: string[] }> = reference.abilities;
 const baselineOperators: SeasonOperatorEntry[] = PACT_OPERATORS.map(op => {
-  const ability = abilities[op.name.replace(/[“”]/g, '')];
+  const meta = OPERATOR_CATALOG_META[op.name.replace(/[“”]/g, '')];
   return {
     name: op.name, charId: op.charId, tier: op.tier, tierRoman: romanTiers[op.tier - 1], price: op.price,
     covenants: op.bonds, defaultSkill: Math.max(1, Math.min(3, op.skillIndex)) as 1 | 2 | 3,
-    skillNames: ability?.skills.map(s => s.name) ?? [], elevation: elevation(ability?.trait.join(' ') ?? ''),
+    skillNames: meta?.skillNames ?? [], elevation: meta?.elevation ?? 'ground',
     normal: op.normalDesc, elite: op.eliteDesc, triggerLabel: op.triggerLabel, searchKeys: '',
   };
 });
 const assistOperators: SeasonOperatorEntry[] = ASSIST_OPERATORS.map(([name, charId, tier, covenant, elevation]) => ({
   name, charId, tier, tierRoman: romanTiers[tier - 1], price: tier, covenants: [covenant], elevation,
-  isAssist: true, defaultSkill: 3, skillNames: abilities[name]?.skills.map(s => s.name) ?? [],
+  isAssist: true, defaultSkill: 3, skillNames: OPERATOR_CATALOG_META[name]?.skillNames ?? [],
   normal: '自选外援（V/VI阶自选编队可用）：无专属卫戍特质，按自身势力归属核心盟约或协防干员。',
   elite: '精锐状态仅提升基础属性与技能等级，无专属卫戍特质。', triggerLabel: '自选外援', searchKeys: '',
 }));

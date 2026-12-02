@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import reference from '../data/operatorReference.json';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
+export { strategiesFor } from '../data/operatorReferenceMeta';
 
 export { reference };
 export type ModeOperator = (typeof reference.mode)['风絮'];
@@ -13,16 +14,6 @@ export function referenceNames(rawName: string): string[] {
   // 泛称槽位不能误用头像兼容别名，显示成一名确定干员。
   if (/任意|盟约干员|奇迹干员|远见干员|替补/.test(rawName)) return [];
   return resolveOperatorAvatars(rawName).map(item => item.cleanName).filter(name => !!operatorAbilities[name]);
-}
-
-export function strategiesFor(text: string) {
-  // 括号内旧备注不作为发起人；“变形者集群(复奏)”不能匹配成两种策略。
-  let remaining = text.replace(/[（(][^）)]*[）)]/g, '');
-  return [...reference.strategies].sort((a, b) => b.name.length - a.name.length).filter(strategy => {
-    if (!remaining.includes(strategy.name)) return false;
-    remaining = remaining.replaceAll(strategy.name, '');
-    return true;
-  });
 }
 
 export function trainingState(mode: ModeOperator | undefined, elite: boolean) {

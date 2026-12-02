@@ -12,6 +12,51 @@ const STRONGHOLD_MANIFEST = JSON.parse(
 );
 
 const WEBP_ASSET_RE = /\/assets\/(avatars|boss-routes|battlefields|aistudio|strategies)\/([^"'`)\s\\]+?)\.png\b/gi;
+const HIGH_GROUND_BRANCH_RE = /^(速射手|秘术师|驭械术师|护佑者|行医|炮手|凝滞师|本源术师|链愈师|猎手|扩散术师|散射手|投掷手|炼金师|战术家|攻城手|群愈师|链术师|神射手|阵法术师|守望者|削弱者|回环射手|巫役|中坚术师|疗养师|医师|重射手|吟游者)$/;
+
+function buildSlimOperatorReferenceMetaSource(): string {
+  const raw = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT_DIR, 'src/data/operatorReference.json'), 'utf8'),
+  ) as {
+    date: string;
+    strategies: unknown[];
+    abilities: Record<string, { skills?: { name: string }[]; trait?: string[] }>;
+  };
+  const catalogMeta: Record<string, { skillNames: string[]; elevation: 'ground' | 'high' | 'both' }> = {};
+  for (const [name, ability] of Object.entries(raw.abilities || {})) {
+    const trait = (ability?.trait || []).join(' ');
+    let elevation: 'ground' | 'high' | 'both' = 'ground';
+    if (/全部位|可以放置于远程位/.test(trait)) {
+      elevation = 'both';
+    } else {
+      const branch = trait.match(/描述\s+(\S+)/)?.[1] ?? '';
+      if (HIGH_GROUND_BRANCH_RE.test(branch)) elevation = 'high';
+    }
+    catalogMeta[name] = {
+      skillNames: (ability?.skills || []).map(s => s.name),
+      elevation,
+    };
+  }
+  return [
+    'const HIGH_GROUND_BRANCH_RE = /^(速射手|秘术师|驭械术师|护佑者|行医|炮手|凝滞师|本源术师|链愈师|猎手|扩散术师|散射手|投掷手|炼金师|战术家|攻城手|群愈师|链术师|神射手|阵法术师|守望者|削弱者|回环射手|巫役|中坚术师|疗养师|医师|重射手|吟游者)$/;',
+    'export function computeOperatorElevation(trait) {',
+    "  if (/全部位|可以放置于远程位/.test(trait)) return 'both';",
+    "  const branch = trait.match(/描述\\s+(\\S+)/)?.[1] ?? '';",
+    "  return HIGH_GROUND_BRANCH_RE.test(branch) ? 'high' : 'ground';",
+    '}',
+    `export const REFERENCE_DATE = ${JSON.stringify(raw.date)};`,
+    `export const REFERENCE_STRATEGIES = ${JSON.stringify(raw.strategies)};`,
+    `export const OPERATOR_CATALOG_META = ${JSON.stringify(catalogMeta)};`,
+    'export function strategiesFor(text) {',
+    "  let remaining = text.replace(/[（(][^）)]*[）)]/g, '');",
+    '  return [...REFERENCE_STRATEGIES].sort((a, b) => b.name.length - a.name.length).filter(strategy => {',
+    '    if (!remaining.includes(strategy.name)) return false;',
+    "    remaining = remaining.replaceAll(strategy.name, '');",
+    '    return true;',
+    '  });',
+    '}',
+  ].join('\n');
+}
 
 function plazaPagesPlugin(): Plugin {
   const iconSource = path.resolve(ROOT_DIR, 'products/stronghold/public', STRONGHOLD_MANIFEST.faviconFile);
@@ -23,6 +68,10 @@ function plazaPagesPlugin(): Plugin {
     enforce: 'pre',
     transform(code, id) {
       const normalized = id.replace(/\\/g, '/');
+      // 0. Replace full 641 KB operatorReference.json dependency in initial plaza entry with ~19 KB pre-extracted metadata
+      if (normalized.endsWith('/src/data/operatorReferenceMeta.ts')) {
+        return buildSlimOperatorReferenceMetaSource();
+      }
       // 1. Strip the 7.53 MB local CJK font from public web build (browsers use crisp native CJK fonts)
       if (normalized.endsWith('/src/index.css')) {
         return code.replace(/@font-face\s*\{[\s\S]*?SourceHanSansCN-VF\.woff2[\s\S]*?\}/g, '/* web portal uses native system CJK fonts */');
@@ -56,7 +105,7 @@ function plazaPagesPlugin(): Plugin {
       }
       fs.writeFileSync(
         path.join(outDir, '_headers'),
-        '/\n  Cache-Control: no-store, no-cache, must-revalidate\n/index.html\n  Cache-Control: no-store, no-cache, must-revalidate\n/plaza\n  Cache-Control: no-store, no-cache, must-revalidate\n/workshop\n  Cache-Control: no-store, no-cache, must-revalidate\n/wiki\n  Cache-Control: no-store, no-cache, must-revalidate\n/comp/*\n  Cache-Control: no-store, no-cache, must-revalidate\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n',
+        '/\n  Cache-Control: no-cache, must-revalidate\n/index.html\n  Cache-Control: no-cache, must-revalidate\n/plaza\n  Cache-Control: no-cache, must-revalidate\n/workshop\n  Cache-Control: no-cache, must-revalidate\n/wiki\n  Cache-Control: no-cache, must-revalidate\n/comp/*\n  Cache-Control: no-cache, must-revalidate\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n',
         'utf8',
       );
 

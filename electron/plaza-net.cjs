@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 const https = require('node:https');
 const { Readable } = require('node:stream');
+const zlib = require('node:zlib');
 
 const ALLOWED_PLAZA_API_HOSTS = new Set([
   'api.arknightsprts.ggff.net',
@@ -53,6 +54,7 @@ function openNodeHttpsRequest(parsed, {
   headers = {},
   bodyBuffer = null,
   timeoutMs = 15000,
+  acceptEncoding = 'identity',
   signal,
   family,
   httpsModule = https,
@@ -64,6 +66,7 @@ function openNodeHttpsRequest(parsed, {
     }
 
     let settled = false;
+    let socketConnected = false;
     let req;
     const cleanup = () => {
       signal?.removeEventListener?.('abort', onAbort);
@@ -72,6 +75,9 @@ function openNodeHttpsRequest(parsed, {
       if (settled) return;
       settled = true;
       cleanup();
+      if (err && typeof err === 'object' && typeof err.beforeSend !== 'boolean') {
+        err.beforeSend = !socketConnected;
+      }
       reject(err);
     };
     const onAbort = () => {
@@ -81,7 +87,7 @@ function openNodeHttpsRequest(parsed, {
     };
 
     const reqHeaders = {
-      'Accept-Encoding': 'identity',
+      'Accept-Encoding': acceptEncoding,
       ...headers,
     };
     if (bodyBuffer !== null && reqHeaders['Content-Length'] === undefined && reqHeaders['content-length'] === undefined) {
@@ -101,7 +107,9 @@ function openNodeHttpsRequest(parsed, {
           return;
         }
         settled = true;
+        socketConnected = true;
         cleanup();
+        try { req?.setTimeout?.(0); } catch {}
         if (signal) {
           const abortStream = () => {
             try { res.destroy(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' })); } catch {}
@@ -119,11 +127,22 @@ function openNodeHttpsRequest(parsed, {
       return;
     }
 
+    req.on?.('socket', (socket) => {
+      if (!socket || typeof socket.once !== 'function') return;
+      socket.once('secureConnect', () => {
+        socketConnected = true;
+      });
+      socket.once('connect', () => {
+        if (!socket.encrypted) socketConnected = true;
+      });
+    });
+
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
       req.setTimeout(timeoutMs, () => {
         const err = Object.assign(new Error(`Request timed out after ${timeoutMs}ms`), {
           name: 'TimeoutError',
           code: 'ETIMEDOUT',
+          beforeSend: !socketConnected,
         });
         req.destroy(err);
       });
@@ -140,13 +159,33 @@ function openNodeHttpsRequest(parsed, {
 }
 
 async function openNodeHttpsWithIpv4Fallback(parsed, options) {
+  const totalTimeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 15000;
+  const startedAt = Date.now();
+  // 双栈环境下缩短首跳超时，避免 IPv6 黑洞拖死整个外层 AbortSignal 导致 IPv4 回退永远不触发
+  const firstAttemptTimeoutMs = options.family
+    ? totalTimeoutMs
+    : Math.min(
+      options.firstAttemptTimeoutMs ?? 4500,
+      totalTimeoutMs <= 1800 ? totalTimeoutMs : Math.max(1500, Math.floor(totalTimeoutMs * 0.45)),
+    );
+
   try {
-    return await openNodeHttpsRequest(parsed, options);
+    return await openNodeHttpsRequest(parsed, { ...options, timeoutMs: firstAttemptTimeoutMs });
   } catch (err) {
     if (options.signal?.aborted || options.family === 4 || !isRetryableNetworkError(err)) {
       throw err;
     }
-    return await openNodeHttpsRequest(parsed, { ...options, family: 4 });
+    // 非幂等写请求一旦已完成 TLS 握手并发出请求体，禁止超时后再次重放
+    if (options.allowRetryOnTimeout === false && err?.beforeSend === false) {
+      throw err;
+    }
+    const elapsed = Date.now() - startedAt;
+    const remainingTimeoutMs = Math.max(1500, totalTimeoutMs - elapsed);
+    return await openNodeHttpsRequest(parsed, {
+      ...options,
+      family: 4,
+      timeoutMs: remainingTimeoutMs,
+    });
   }
 }
 
@@ -154,6 +193,8 @@ function createDirectHotUpdateFetch({
   allowedHosts,
   allowLocalhost = false,
   httpsModule = https,
+  firstAttemptTimeoutMs = 4500,
+  timeoutMs = 12000,
 } = {}) {
   return async (rawUrl, { signal } = {}) => {
     const parsed = new URL(String(rawUrl));
@@ -162,7 +203,9 @@ function createDirectHotUpdateFetch({
     }
     const res = await openNodeHttpsWithIpv4Fallback(parsed, {
       method: 'GET',
-      timeoutMs: 30000,
+      acceptEncoding: 'identity',
+      firstAttemptTimeoutMs,
+      timeoutMs,
       signal,
       httpsModule,
     });
@@ -176,12 +219,22 @@ function createDirectHotUpdateFetch({
   };
 }
 
-function readNodeResponseBody(res, maxBytes, timeoutMs, signal) {
+function createDecompressor(contentEncoding) {
+  const normalized = String(contentEncoding || '').trim().toLowerCase();
+  if (normalized === 'br') return zlib.createBrotliDecompress();
+  if (normalized === 'gzip' || normalized === 'x-gzip') return zlib.createGunzip();
+  if (normalized === 'deflate') return zlib.createInflate();
+  return null;
+}
+
+function readNodeResponseBody(res, maxBytes, timeoutMs, signal, { decompress = false } = {}) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
     let settled = false;
     let timer = null;
+    const decompressor = decompress ? createDecompressor(res.headers?.['content-encoding']) : null;
+    const source = decompressor ? res.pipe(decompressor) : res;
 
     const cleanup = () => {
       if (timer) clearTimeout(timer);
@@ -191,6 +244,10 @@ function readNodeResponseBody(res, maxBytes, timeoutMs, signal) {
       if (settled) return;
       settled = true;
       cleanup();
+      if (err && typeof err === 'object' && typeof err.beforeSend !== 'boolean') {
+        err.beforeSend = false;
+      }
+      try { decompressor?.destroy(); } catch {}
       try { res.destroy(); } catch {}
       reject(err);
     };
@@ -203,13 +260,18 @@ function readNodeResponseBody(res, maxBytes, timeoutMs, signal) {
         fail(Object.assign(new Error(`Response body timed out after ${timeoutMs}ms`), {
           name: 'TimeoutError',
           code: 'ETIMEDOUT',
+          beforeSend: false,
         }));
       }, timeoutMs);
     }
 
     signal?.addEventListener?.('abort', onAbort, { once: true });
 
-    res.on('data', (chunk) => {
+    if (decompressor) {
+      res.on('error', fail);
+    }
+
+    source.on('data', (chunk) => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buf.byteLength;
       if (total > maxBytes) {
@@ -218,19 +280,20 @@ function readNodeResponseBody(res, maxBytes, timeoutMs, signal) {
       }
       chunks.push(buf);
     });
-    res.on('end', () => {
+    source.on('end', () => {
       if (settled) return;
       settled = true;
       cleanup();
       resolve(Buffer.concat(chunks, total));
     });
-    res.on('error', fail);
+    source.on('error', fail);
   });
 }
 
 async function performDirectPlazaRequest(payload, {
   allowedHosts = ALLOWED_PLAZA_API_HOSTS,
   httpsModule = https,
+  signal,
 } = {}) {
   if (!payload || typeof payload !== 'object') {
     throw new Error('Invalid plaza request payload');
@@ -270,18 +333,25 @@ async function performDirectPlazaRequest(payload, {
 
   const rawTimeout = Number(payload.timeoutMs);
   const timeoutMs = Number.isFinite(rawTimeout)
-    ? Math.max(2000, Math.min(45000, Math.trunc(rawTimeout)))
+    ? Math.max(1500, Math.min(45000, Math.trunc(rawTimeout)))
     : 15000;
+  const startedAt = Date.now();
 
   const res = await openNodeHttpsWithIpv4Fallback(parsed, {
     method,
     headers: sanitizedHeaders,
     bodyBuffer,
     timeoutMs,
+    acceptEncoding: 'gzip, br',
+    allowRetryOnTimeout: payload.allowRetryOnTimeout !== false,
+    signal,
     httpsModule,
   });
 
-  const bodyBuf = await readNodeResponseBody(res, MAX_RESPONSE_BODY_BYTES, timeoutMs);
+  const remainingForBody = Math.max(2000, timeoutMs - (Date.now() - startedAt));
+  const bodyBuf = await readNodeResponseBody(res, MAX_RESPONSE_BODY_BYTES, remainingForBody, signal, {
+    decompress: true,
+  });
   const status = res.statusCode || 0;
   const responseHeaders = {};
   for (const [key, value] of Object.entries(res.headers || {})) {
@@ -304,12 +374,34 @@ function installPlazaNetIpc({
   logStartup = () => {},
   httpsModule = https,
 } = {}) {
+  const activeControllers = new Map();
+
+  ipcMain.handle('plaza-net-abort', async (event, requestId) => {
+    if (!isTrustedMainSender(event)) return false;
+    if (typeof requestId !== 'string' || !requestId) return false;
+    const controller = activeControllers.get(requestId);
+    if (!controller) return false;
+    activeControllers.delete(requestId);
+    controller.abort(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    return true;
+  });
+
   ipcMain.handle('plaza-net-request', async (event, payload) => {
     if (!isTrustedMainSender(event)) {
       return { ok: false, status: 0, errorCode: 'FORBIDDEN', errorMessage: 'Untrusted IPC sender' };
     }
+    const requestId = typeof payload?.requestId === 'string' && payload.requestId.length <= 64
+      ? payload.requestId
+      : '';
+    const controller = requestId ? new AbortController() : null;
+    if (controller && requestId) {
+      activeControllers.set(requestId, controller);
+    }
     try {
-      return await performDirectPlazaRequest(payload, { httpsModule });
+      return await performDirectPlazaRequest(payload, {
+        httpsModule,
+        signal: controller?.signal,
+      });
     } catch (error) {
       const info = extractNetworkErrorInfo(error);
       logStartup('plaza-net-direct-failed', {
@@ -322,7 +414,12 @@ function installPlazaNetIpc({
         status: 0,
         errorCode: info.code || info.name || 'NETWORK_ERROR',
         errorMessage: info.detail,
+        beforeSend: Boolean(error?.beforeSend),
       };
+    } finally {
+      if (requestId && activeControllers.get(requestId) === controller) {
+        activeControllers.delete(requestId);
+      }
     }
   });
 }

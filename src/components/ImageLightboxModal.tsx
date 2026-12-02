@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, Images, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useResolvedLineupImage } from '../desktop/lineupImageStore';
 import { buildInfographicFilename, downloadPngBlob, exportDataUrlAsPngBlob } from '../desktop/lineupInfographic';
+import { advanceMediaElementFallback } from '../shared/prtsEndpoints';
 
 interface ImageLightboxModalProps {
   initialUrl: string | null;
@@ -179,6 +180,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
               alt={title}
               draggable={false}
               referrerPolicy="no-referrer"
+              onError={e => { advanceMediaElementFallback(e.currentTarget, initialUrl || resolvedUrl); }}
               className="max-w-full rounded-sm border border-[#252B36] shadow-2xl bg-[#0D1016]"
             />
           </div>

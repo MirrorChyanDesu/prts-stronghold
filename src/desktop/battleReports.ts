@@ -310,6 +310,8 @@ export interface PlazaNetRequestPayload {
   headers?: Record<string, string>;
   body?: string | Uint8Array;
   timeoutMs?: number;
+  requestId?: string;
+  allowRetryOnTimeout?: boolean;
 }
 
 export interface PlazaNetResponse {
@@ -320,10 +322,12 @@ export interface PlazaNetResponse {
   bodyText?: string;
   errorCode?: string;
   errorMessage?: string;
+  beforeSend?: boolean;
 }
 
 export interface PlazaNetBridge {
   request(payload: PlazaNetRequestPayload): Promise<PlazaNetResponse>;
+  abort?(requestId: string): Promise<boolean>;
 }
 
 declare global {

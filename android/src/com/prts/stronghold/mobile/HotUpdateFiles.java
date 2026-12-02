@@ -82,31 +82,36 @@ final class HotUpdateFiles {
 
     static byte[] download(String raw, int limit, Progress progress) throws IOException {
         List<String> candidates = buildCandidateUrls(raw);
+        long totalBudgetNs = limit <= 256 * 1024 ? 25_000_000_000L : 90_000_000_000L;
+        long totalDeadline = System.nanoTime() + totalBudgetNs;
+        int attemptsPerHost = candidates.size() > 1 ? 1 : 2;
         IOException lastError = null;
         for (String candidate : candidates) {
+            if (System.nanoTime() >= totalDeadline) break;
             try {
-                return downloadWithRetry(() -> downloadOnce(candidate, limit, progress), 2, 1200L, progress);
+                return downloadWithRetry(() -> downloadOnce(candidate, limit, progress, totalDeadline), attemptsPerHost, 800L, progress);
             } catch (NonRetryableException e) {
                 throw e;
             } catch (IOException e) {
                 lastError = e;
             }
         }
-        throw lastError != null ? lastError : new IOException("下载失败");
+        throw lastError != null ? lastError : new IOException("下载超时，请重试");
     }
 
-    private static byte[] downloadOnce(String raw, int limit, Progress progress) throws IOException {
+    private static byte[] downloadOnce(String raw, int limit, Progress progress, long totalDeadline) throws IOException {
         if (!allowed(raw)) throw new NonRetryableException("更新地址不受信任");
         URL url = new URL(raw);
-        long deadline = System.nanoTime() + 120_000_000_000L;
+        long deadline = Math.min(totalDeadline, System.nanoTime() + (limit <= 256 * 1024 ? 12_000_000_000L : 60_000_000_000L));
         for (int redirects = 0; redirects <= 5; redirects++) {
-            if (System.nanoTime() > deadline) throw new IOException("下载超时，请重试");
+            long remainingMs = (deadline - System.nanoTime()) / 1_000_000L;
+            if (remainingMs <= 0) throw new IOException("下载超时，请重试");
             if (!allowed(url.toString())) throw new NonRetryableException("更新地址不受信任");
             HttpURLConnection c = (HttpURLConnection) url.openConnection();
             try {
                 c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(30000);
+                c.setConnectTimeout((int) Math.max(1500L, Math.min(8000L, remainingMs)));
+                c.setReadTimeout((int) Math.max(2000L, Math.min(15000L, remainingMs)));
                 c.setRequestProperty("Accept-Encoding", "identity");
                 int status = c.getResponseCode();
                 if (status >= 300 && status < 400) {

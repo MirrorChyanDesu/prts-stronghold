@@ -30,6 +30,7 @@ import {
   type TicketCategory,
   type TicketStatus,
 } from '../shared/plazaApi';
+import { advanceMediaElementFallback, resolvePreferredMediaUrl } from '../shared/prtsEndpoints';
 import './feedbackTicket.css';
 
 interface FeedbackTicketModalProps {
@@ -458,12 +459,18 @@ export function FeedbackTicketModal({
                       <div key={att.key} className={`ft-att-card is-${att.kind}`}>
                         {att.kind === 'image' ? (
                           <img
-                            src={att.url}
+                            src={resolvePreferredMediaUrl(att.url)}
                             alt={att.name}
-                            onClick={() => onOpenImage?.(att.url, att.name)}
+                            onError={e => { advanceMediaElementFallback(e.currentTarget, att.url); }}
+                            onClick={() => onOpenImage?.(resolvePreferredMediaUrl(att.url), att.name)}
                           />
                         ) : (
-                          <video src={att.url} controls preload="metadata" />
+                          <video
+                            src={resolvePreferredMediaUrl(att.url)}
+                            controls
+                            preload="metadata"
+                            onError={e => { advanceMediaElementFallback(e.currentTarget, att.url); }}
+                          />
                         )}
                         <div className="ft-att-foot">
                           <span title={att.name}>{att.name} · {fmtBytes(att.size)}</span>
@@ -579,12 +586,18 @@ export function FeedbackTicketModal({
                               <div key={att.key} className={`ft-att-card is-${att.kind}`}>
                                 {att.kind === 'image' ? (
                                   <img
-                                    src={att.url}
+                                    src={resolvePreferredMediaUrl(att.url)}
                                     alt={att.name}
-                                    onClick={() => onOpenImage?.(att.url, att.name)}
+                                    onError={e => { advanceMediaElementFallback(e.currentTarget, att.url); }}
+                                    onClick={() => onOpenImage?.(resolvePreferredMediaUrl(att.url), att.name)}
                                   />
                                 ) : (
-                                  <video src={att.url} controls preload="metadata" />
+                                  <video
+                                    src={resolvePreferredMediaUrl(att.url)}
+                                    controls
+                                    preload="metadata"
+                                    onError={e => { advanceMediaElementFallback(e.currentTarget, att.url); }}
+                                  />
                                 )}
                                 <div className="ft-att-foot">
                                   <span title={att.name}>{att.name} · {fmtBytes(att.size)}</span>

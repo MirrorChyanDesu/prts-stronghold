@@ -45,6 +45,7 @@ import { useResolvedLineupImage } from '../desktop/lineupImageStore';
 import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from '../desktop/lineupWorkshopModel';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from '../desktop/WorkshopMapPreview';
 import { prefetchCompComments, type PlazaSession } from '../shared/plazaApi';
+import { advanceMediaElementFallback } from '../shared/prtsEndpoints';
 import { extractCompFeaturedEquips, extractCovenantDisplayName } from './WebCompCard';
 
 function EquipmentText({ text }: { text: string }) {
@@ -551,7 +552,11 @@ export function WebCompDetailView({
                 className="wd-infographic-preview"
                 onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}
               >
-                <img src={effectiveInfographicUrl} alt={`${comp.title} 一图流攻略`} />
+                <img
+                  src={effectiveInfographicUrl}
+                  alt={`${comp.title} 一图流攻略`}
+                  onError={e => { advanceMediaElementFallback(e.currentTarget, comp.imageUrl || effectiveInfographicUrl); }}
+                />
                 <span className="wd-img-hint">点击放大查看高清大图（右键可另存）</span>
               </button>
             ) : (

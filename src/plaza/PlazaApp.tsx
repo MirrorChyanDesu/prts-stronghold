@@ -416,16 +416,12 @@ export function PlazaApp() {
     if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
   }, []);
 
-  // Quietly warm up the wiki encyclopedia chunk after first paint unless user enabled Save-Data
-  useEffect(() => {
-    if (typeof window === 'undefined' || route.view === 'wiki') return;
+  // 按需悬停预热图鉴分包，避免首屏加载期与 /v1/comps/sync 及头像抢占弱网带宽
+  const prefetchWikiChunk = useCallback(() => {
     const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
     if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return;
-    const timer = window.setTimeout(() => {
-      void loadPactEncyclopediaHub().catch(() => {});
-    }, 1800);
-    return () => window.clearTimeout(timer);
-  }, [route.view]);
+    void loadPactEncyclopediaHub().catch(() => {});
+  }, []);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -926,6 +922,8 @@ export function PlazaApp() {
           <button
             type="button"
             aria-current={route.view === 'wiki' ? 'page' : undefined}
+            onMouseEnter={prefetchWikiChunk}
+            onFocus={prefetchWikiChunk}
             onClick={() => navigate('/wiki?tab=operators')}
           >
             <em className="wp-nav-idx">03</em>

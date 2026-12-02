@@ -1,9 +1,13 @@
 // 青逝痕 Tenkinoko 制作
 import { validLineup, type WorkshopLineup } from './lineupSchema';
 import { formatPlazaNetworkError } from './networkErrorFormat';
+import {
+  FALLBACK_API_BASE,
+  isLegacyAndroidLocalShell,
+  PLAZA_WEB_DEFAULT_ORIGIN,
+  PRIMARY_API_BASE,
+} from './prtsEndpoints';
 
-const DEFAULT_PRIMARY_API_BASE = 'https://api.prts325.top';
-const DEFAULT_FALLBACK_API_BASE = 'https://api.arknightsprts.ggff.net';
 const ENV_PLAZA_API_BASE = (
   typeof import.meta !== 'undefined'
     ? (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_PLAZA_API_BASE
@@ -11,32 +15,29 @@ const ENV_PLAZA_API_BASE = (
 )?.trim();
 
 export const PLAZA_API_BASE = (
-  ENV_PLAZA_API_BASE || DEFAULT_PRIMARY_API_BASE
+  ENV_PLAZA_API_BASE || PRIMARY_API_BASE
 ).replace(/\/+$/, '');
 
 export const PLAZA_WEB_ORIGIN = (
   (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_PLAZA_WEB_ORIGIN)
-  || 'https://plaza.prts325.top'
+  || PLAZA_WEB_DEFAULT_ORIGIN
 ).replace(/\/+$/, '');
 
 let preferredApiBase: string | null = null;
+let preferElectronDirect = false;
+let nextPlazaNetReqSeq = 1;
 
 export function resetPreferredPlazaApiBaseForTests(): void {
   preferredApiBase = null;
-}
-
-function isLegacyAndroidLocalShell(): boolean {
-  if (typeof window === 'undefined' || window.location?.hostname !== 'app.prts.local') return false;
-  const bridge = (window as unknown as { PRTSUpdate?: { supportsHost?: (host: string) => boolean } }).PRTSUpdate;
-  return typeof bridge?.supportsHost !== 'function' || !bridge.supportsHost('api.prts325.top');
+  preferElectronDirect = false;
 }
 
 export function resolvePlazaApiCandidates(baseUrlOverride?: string): string[] {
   if (baseUrlOverride) return [baseUrlOverride.replace(/\/+$/, '')];
   if (ENV_PLAZA_API_BASE) return [ENV_PLAZA_API_BASE.replace(/\/+$/, '')];
   // 兼容已安装的 v3.0.0 安卓底壳：其 WebView CSP 仅放行 ggff.net
-  if (isLegacyAndroidLocalShell()) return [DEFAULT_FALLBACK_API_BASE];
-  const defaults = [DEFAULT_PRIMARY_API_BASE, DEFAULT_FALLBACK_API_BASE];
+  if (isLegacyAndroidLocalShell()) return [FALLBACK_API_BASE];
+  const defaults = [PRIMARY_API_BASE, FALLBACK_API_BASE];
   if (preferredApiBase && defaults.includes(preferredApiBase)) {
     return [preferredApiBase, ...defaults.filter(item => item !== preferredApiBase)];
   }
@@ -167,6 +168,7 @@ interface ElectronPlazaNetResponse {
   bodyText?: string;
   errorCode?: string;
   errorMessage?: string;
+  beforeSend?: boolean;
 }
 
 interface ElectronPlazaNetBridge {
@@ -176,7 +178,10 @@ interface ElectronPlazaNetBridge {
     headers?: Record<string, string>;
     body?: string | Uint8Array;
     timeoutMs?: number;
+    requestId?: string;
+    allowRetryOnTimeout?: boolean;
   }): Promise<ElectronPlazaNetResponse>;
+  abort?(requestId: string): Promise<boolean>;
 }
 
 function getElectronPlazaNet(): ElectronPlazaNetBridge | undefined {
@@ -187,16 +192,72 @@ function getElectronPlazaNet(): ElectronPlazaNetBridge | undefined {
 async function invokeElectronPlazaNet(
   bridge: ElectronPlazaNetBridge,
   payload: Parameters<ElectronPlazaNetBridge['request']>[0],
+  callerSignal?: AbortSignal,
 ): Promise<ElectronPlazaNetResponse> {
+  throwIfCallerAborted(callerSignal);
+  const requestId = callerSignal && typeof bridge.abort === 'function'
+    ? `pn_${Date.now().toString(36)}_${nextPlazaNetReqSeq++}`
+    : undefined;
+  const onAbort = () => {
+    if (requestId) void bridge.abort?.(requestId).catch(() => {});
+  };
+  callerSignal?.addEventListener('abort', onAbort, { once: true });
   try {
-    return await bridge.request(payload);
+    return await bridge.request(requestId ? { ...payload, requestId } : payload);
   } catch (err) {
     return {
       ok: false,
       status: 0,
       errorMessage: extractThrownDetail(err),
+      beforeSend: false,
     };
+  } finally {
+    callerSignal?.removeEventListener('abort', onAbort);
   }
+}
+
+function isIdempotentForTimeoutRetry(method: string, path: string): boolean {
+  if (method !== 'POST') return true;
+  const cleanPath = path.split('?')[0];
+  return cleanPath === '/v1/auth/login'
+    || cleanPath === '/v1/auth/logout'
+    || cleanPath === '/v1/share-codes'
+    || cleanPath === '/v1/media'
+    || cleanPath === '/v1/tickets/media';
+}
+
+function isSafePreConnectFailure(
+  detail: string,
+  err: unknown,
+  elapsedMs: number,
+  explicitBeforeSend?: boolean,
+): boolean {
+  if (typeof explicitBeforeSend === 'boolean') return explicitBeforeSend;
+  if (err instanceof Error && err.name === 'TimeoutError') return false;
+  if (/ETIMEDOUT|ERR_TIMED_OUT|timed out|aborted due to timeout/i.test(detail)) return false;
+  if (/ERR_CONNECTION_REFUSED|ERR_PROXY_CONNECTION_FAILED|ERR_TUNNEL_CONNECTION_FAILED|ERR_SOCKS_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED|ENOTFOUND|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH/i.test(detail)) {
+    return true;
+  }
+  return elapsedMs < 2500;
+}
+
+function buildTransportPlan(
+  bases: string[],
+  hasElectronNet: boolean,
+): Array<{ base: string; transport: 'fetch' | 'direct' }> {
+  if (!hasElectronNet) {
+    return bases.map(base => ({ base, transport: 'fetch' as const }));
+  }
+  if (preferElectronDirect) {
+    return [
+      ...bases.map(base => ({ base, transport: 'direct' as const })),
+      ...bases.map(base => ({ base, transport: 'fetch' as const })),
+    ];
+  }
+  return bases.flatMap(base => [
+    { base, transport: 'fetch' as const },
+    { base, transport: 'direct' as const },
+  ]);
 }
 
 function throwIfCallerAborted(signal?: AbortSignal): void {
@@ -264,9 +325,16 @@ async function requestJson<T>(
     headers['Content-Type'] = 'application/json';
     serializedBody = JSON.stringify(options.body);
   }
-  const timeoutMs = options.timeoutMs ?? (path.startsWith('/v1/comps/sync') ? 20_000 : 12_000);
+  const totalBudgetMs = options.timeoutMs ?? (path.startsWith('/v1/comps/sync') ? 22_000 : 15_000);
+  const perAttemptCapMs = options.timeoutMs
+    ? options.timeoutMs
+    : (path.startsWith('/v1/comps/sync') ? 10_000 : 7_500);
+  const deadline = Date.now() + totalBudgetMs;
   const bases = resolvePlazaApiCandidates(options.baseUrl);
   const electronNet = getElectronPlazaNet();
+  const allowRetryAfterTimeout = isIdempotentForTimeoutRetry(method, path);
+  const plan = buildTransportPlan(bases, Boolean(electronNet));
+  const skippedGatewayBases = new Set<string>();
   let lastNetworkDetail = '';
 
   const buildHttpError = (status: number, data: { error?: string; message?: string; retryAfterSeconds?: number }) =>
@@ -277,65 +345,91 @@ async function requestJson<T>(
       typeof data.retryAfterSeconds === 'number' ? data.retryAfterSeconds : undefined,
     );
 
-  for (let idx = 0; idx < bases.length; idx++) {
-    const base = bases[idx];
-    const url = `${base}${path}`;
-    const hasMoreBases = idx < bases.length - 1;
-    let shouldTryDirect = false;
+  for (let i = 0; i < plan.length; i++) {
+    const { base, transport } = plan[i];
+    if (skippedGatewayBases.has(base)) continue;
+    throwIfCallerAborted(options.signal);
 
-    try {
-      const resp = await fetchWithAttemptTimeout(
-        url,
-        { method, headers, body: serializedBody },
-        timeoutMs,
-        options.signal,
-      );
-      const data = await resp.json().catch(() => ({})) as {
-        error?: string;
-        message?: string;
-        retryAfterSeconds?: number;
-      };
-      if (resp.ok) {
-        if (!options.baseUrl && !ENV_PLAZA_API_BASE) preferredApiBase = base;
-        return data as T;
+    const remainingMs = deadline - Date.now();
+    if (i > 0 && remainingMs <= 300) {
+      if (!lastNetworkDetail) lastNetworkDetail = `ETIMEDOUT (${totalBudgetMs}ms)`;
+      break;
+    }
+    const slotsLeft = Math.max(1, plan.slice(i).filter(step => !skippedGatewayBases.has(step.base)).length);
+    const minAttemptMs = Math.min(2500, totalBudgetMs);
+    const attemptTimeoutMs = Math.max(
+      1,
+      Math.min(Math.max(remainingMs, 1), Math.max(minAttemptMs, Math.min(perAttemptCapMs, Math.ceil(Math.max(remainingMs, 1) / slotsLeft)))),
+    );
+    const hasAnotherBase = plan.slice(i + 1).some(step => step.base !== base && !skippedGatewayBases.has(step.base));
+    const url = `${base}${path}`;
+    const attemptStartedAt = Date.now();
+
+    if (transport === 'fetch') {
+      try {
+        const resp = await fetchWithAttemptTimeout(
+          url,
+          { method, headers, body: serializedBody },
+          attemptTimeoutMs,
+          options.signal,
+        );
+        const data = await resp.json().catch(() => ({})) as {
+          error?: string;
+          message?: string;
+          retryAfterSeconds?: number;
+        };
+        if (resp.ok) {
+          if (!options.baseUrl && !ENV_PLAZA_API_BASE) preferredApiBase = base;
+          if (electronNet) preferElectronDirect = false;
+          return data as T;
+        }
+        if (hasAnotherBase && method === 'GET' && resp.status >= 502 && resp.status <= 504) {
+          lastNetworkDetail = `HTTP ${resp.status}`;
+          skippedGatewayBases.add(base);
+          continue;
+        }
+        throw buildHttpError(resp.status, data);
+      } catch (err) {
+        if (err instanceof PlazaApiError) throw err;
+        throwIfCallerAborted(options.signal);
+        const detail = extractThrownDetail(err);
+        if (detail) lastNetworkDetail = detail;
+        if (!allowRetryAfterTimeout && !isSafePreConnectFailure(detail, err, Date.now() - attemptStartedAt)) {
+          break;
+        }
       }
-      if (hasMoreBases && method === 'GET' && resp.status >= 502 && resp.status <= 504) {
-        lastNetworkDetail = `HTTP ${resp.status}`;
-        continue;
-      }
-      throw buildHttpError(resp.status, data);
-    } catch (err) {
-      if (err instanceof PlazaApiError) throw err;
-      throwIfCallerAborted(options.signal);
-      const detail = extractThrownDetail(err);
-      if (detail) lastNetworkDetail = detail;
-      shouldTryDirect = Boolean(electronNet);
+      continue;
     }
 
-    if (shouldTryDirect && electronNet) {
-      throwIfCallerAborted(options.signal);
+    if (electronNet) {
       const direct = await invokeElectronPlazaNet(electronNet, {
         url,
         method,
         headers,
         body: serializedBody,
-        timeoutMs,
-      });
+        timeoutMs: attemptTimeoutMs,
+        allowRetryOnTimeout: allowRetryAfterTimeout,
+      }, options.signal);
       throwIfCallerAborted(options.signal);
       if (direct.status > 0) {
         const data = parseJsonObjectSafe(direct.bodyText || '');
         if (direct.ok) {
           if (!options.baseUrl && !ENV_PLAZA_API_BASE) preferredApiBase = base;
+          preferElectronDirect = true;
           return data as T;
         }
-        if (hasMoreBases && method === 'GET' && direct.status >= 502 && direct.status <= 504) {
+        if (hasAnotherBase && method === 'GET' && direct.status >= 502 && direct.status <= 504) {
           lastNetworkDetail = `HTTP ${direct.status}`;
+          skippedGatewayBases.add(base);
           continue;
         }
         throw buildHttpError(direct.status, data);
       }
       const directDetail = direct.errorMessage || direct.errorCode || '';
       if (directDetail) lastNetworkDetail = directDetail;
+      if (!allowRetryAfterTimeout && !isSafePreConnectFailure(directDetail, null, Date.now() - attemptStartedAt, direct.beforeSend)) {
+        break;
+      }
     }
   }
 
@@ -653,12 +747,13 @@ function uploadViaXhr(
   token: string,
   contentType: string,
   payload: Blob,
+  timeoutMs: number,
   onProgress?: (percent: number) => void,
 ): Promise<{ status: number; data: BinaryUploadResponse }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url, true);
-    xhr.timeout = 30_000;
+    xhr.timeout = timeoutMs;
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     xhr.setRequestHeader('Content-Type', contentType);
     xhr.upload.onprogress = (ev) => {
@@ -671,7 +766,7 @@ function uploadViaXhr(
       resolve({ status: xhr.status, data: parseJsonObjectSafe(xhr.responseText || '') as BinaryUploadResponse });
     };
     xhr.onerror = () => reject(new Error('XHR network error'));
-    xhr.ontimeout = () => reject(Object.assign(new Error('ETIMEDOUT (30000ms)'), { name: 'TimeoutError' }));
+    xhr.ontimeout = () => reject(Object.assign(new Error(`ETIMEDOUT (${timeoutMs}ms)`), { name: 'TimeoutError' }));
     xhr.send(payload);
   });
 }
@@ -686,6 +781,9 @@ async function uploadBinaryWithFallback(
 ): Promise<BinaryUploadResponse> {
   const bases = resolvePlazaApiCandidates();
   const electronNet = getElectronPlazaNet();
+  const plan = buildTransportPlan(bases, Boolean(electronNet));
+  const totalBudgetMs = 45_000;
+  const deadline = Date.now() + totalBudgetMs;
   const headers = {
     Authorization: `Bearer ${token}`,
     'Content-Type': contentType,
@@ -700,30 +798,36 @@ async function uploadBinaryWithFallback(
       String(data.error || 'upload_failed'),
     );
 
-  for (const base of bases) {
+  for (let i = 0; i < plan.length; i++) {
+    const { base, transport } = plan[i];
+    const remainingMs = deadline - Date.now();
+    if (i > 0 && remainingMs <= 1000) break;
+    const attemptTimeoutMs = Math.max(5000, Math.min(22_000, remainingMs));
     const url = `${base}${path}`;
-    let shouldTryDirect = false;
 
-    try {
-      const result = typeof XMLHttpRequest !== 'undefined' && onProgress
-        ? await uploadViaXhr(url, token, contentType, payload, onProgress)
-        : await (async () => {
-          const resp = await fetchWithAttemptTimeout(url, { method: 'POST', headers, body: payload }, 30_000);
-          return { status: resp.status, data: (await resp.json().catch(() => ({}))) as BinaryUploadResponse };
-        })();
-      if (result.status >= 200 && result.status < 300 && result.data.url && result.data.key) {
-        if (!ENV_PLAZA_API_BASE) preferredApiBase = base;
-        return result.data;
+    if (transport === 'fetch') {
+      try {
+        const result = typeof XMLHttpRequest !== 'undefined' && onProgress
+          ? await uploadViaXhr(url, token, contentType, payload, attemptTimeoutMs, onProgress)
+          : await (async () => {
+            const resp = await fetchWithAttemptTimeout(url, { method: 'POST', headers, body: payload }, attemptTimeoutMs);
+            return { status: resp.status, data: (await resp.json().catch(() => ({}))) as BinaryUploadResponse };
+          })();
+        if (result.status >= 200 && result.status < 300 && result.data.url && result.data.key) {
+          if (!ENV_PLAZA_API_BASE) preferredApiBase = base;
+          if (electronNet) preferElectronDirect = false;
+          return result.data;
+        }
+        throw buildUploadHttpError(result.status, result.data);
+      } catch (err) {
+        if (err instanceof PlazaApiError) throw err;
+        const detail = extractThrownDetail(err);
+        if (detail) lastNetworkDetail = detail;
       }
-      throw buildUploadHttpError(result.status, result.data);
-    } catch (err) {
-      if (err instanceof PlazaApiError) throw err;
-      const detail = extractThrownDetail(err);
-      if (detail) lastNetworkDetail = detail;
-      shouldTryDirect = Boolean(electronNet);
+      continue;
     }
 
-    if (shouldTryDirect && electronNet) {
+    if (electronNet) {
       if (!bodyBytes) {
         bodyBytes = new Uint8Array(await payload.arrayBuffer());
       }
@@ -732,13 +836,15 @@ async function uploadBinaryWithFallback(
         method: 'POST',
         headers,
         body: bodyBytes,
-        timeoutMs: 35_000,
+        timeoutMs: attemptTimeoutMs,
+        allowRetryOnTimeout: true,
       });
       if (direct.status > 0) {
         const data = parseJsonObjectSafe(direct.bodyText || '') as BinaryUploadResponse;
         if (direct.ok && data.url && data.key) {
           onProgress?.(100);
           if (!ENV_PLAZA_API_BASE) preferredApiBase = base;
+          preferElectronDirect = true;
           return data;
         }
         throw buildUploadHttpError(direct.status, data);
