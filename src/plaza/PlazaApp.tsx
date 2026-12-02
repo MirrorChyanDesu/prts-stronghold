@@ -109,6 +109,12 @@ import {
   PlazaVisualWorld,
 } from './plazaHomeSections';
 import { WebCompCard } from './WebCompCard';
+import {
+  PlazaAnnouncementBar,
+  PlazaAnnouncementDialog,
+  readAnnouncementDismissed,
+  writeAnnouncementDismissed,
+} from './PlazaAnnouncement';
 import { lazyWithRetry, PlazaChunkBoundary } from './lazyWithRetry';
 import closureChibiUrl from './assets/closure-chibi.webp';
 
@@ -251,6 +257,8 @@ export function PlazaApp() {
   const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
   const [authModal, setAuthModal] = useState<{ open: boolean; hint?: string }>({ open: false });
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const [noticeDismissed, setNoticeDismissed] = useState<boolean>(readAnnouncementDismissed);
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
   const [syncing, setSyncing] = useState(false);
   const [savedLocalLineups, setSavedLocalLineups] = useState<WorkshopLineup[]>(() => loadSavedWorkshopLineups());
@@ -974,6 +982,19 @@ export function PlazaApp() {
           </button>
         </div>
       </header>
+
+      {!noticeDismissed && route.view !== 'workshop' && (
+        <PlazaAnnouncementBar
+          isDesktopViewport={isDesktopViewport}
+          onOpenDetail={() => setNoticeOpen(true)}
+          onOpenWorkshop={() => navigate('/workshop')}
+          onDismiss={() => {
+            writeAnnouncementDismissed();
+            setNoticeDismissed(true);
+            notify('公告已收起，可在页面底部随时重新查看');
+          }}
+        />
+      )}
 
       {toast && <div className="wp-toast" role="status">{toast}</div>}
 
@@ -1974,6 +1995,9 @@ export function PlazaApp() {
           <button type="button" className="d-text-button" onClick={() => setDownloadOpen(true)}>
             夸克网盘 / 官方 QQ 群 1042680905
           </button>
+          <button type="button" className="d-text-button" onClick={() => setNoticeOpen(true)}>
+            站点公告
+          </button>
         </div>
         <span>青逝痕 Tenkinoko 制作 · 仅作玩家战术交流工具，非鹰角网络官方站点</span>
       </footer>
@@ -2039,6 +2063,26 @@ export function PlazaApp() {
             onCopied={notify}
           />
         </Suspense>
+      )}
+
+      {noticeOpen && (
+        <PlazaAnnouncementDialog
+          open={noticeOpen}
+          isDesktopViewport={isDesktopViewport}
+          onClose={() => setNoticeOpen(false)}
+          onOpenWorkshop={() => {
+            setNoticeOpen(false);
+            navigate('/workshop');
+          }}
+          onOpenPlaza={() => {
+            setNoticeOpen(false);
+            navigate('/plaza');
+          }}
+          onOpenDownload={() => {
+            setNoticeOpen(false);
+            setDownloadOpen(true);
+          }}
+        />
       )}
 
       {lightboxImage && (
