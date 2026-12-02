@@ -108,7 +108,7 @@ npm run build
   - 三端生产构建 `npm run build:telemetry` → `npm run build:plaza` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
   - 真窗 Chrome Headless + CDP 双视口（`1440×900` & `1024×700`）与线上实测全绿：默认进入 `序列 I` 空态引导、`序列 0` 切回、`全部/本地/线上/☆ 收藏` 严格单选互斥、线上短码 `PRTS#PHX8JRLZ` 实测导入成功、`阵容评论` 首次与二次切签均 0ms 秒开（底部留白 `2px`、底置输入栏 `34px`）、工坊模板弹窗仅显示 1 张 `默认模板` 卡与 `序列 I` 徽章，双视口零报错零溢出
   - **线上生产全链路验收通过**：
-    - 后端 API：`https://api.arknightsprts.ggff.net`（`prts-stronghold-api` Version `b4fae75d-bfbe-41dc-8d41-0965241512ea`，已迁入 D1 `0002_plaza_auth_comments.sql` + **`0003_share_codes.sql`**，`releases` 表 `2.2.0-p4`/`2.2.3-p4`/`2.4.0-p24` 100% 保留、`share_codes` 实测 `POST 201 / 去重 200 / GET 200 (max-age=3600)`、R2 `prts-stronghold-media` 与 40 套官方公式完好）
+    - 后端 API：`https://api.arknightsprts.ggff.net`（`prts-stronghold-api` Version `71a8dc58-ff6b-4dd3-9383-304834f1519a`，已迁入 D1 `0002_plaza_auth_comments.sql` + **`0003_share_codes.sql`**，`releases` 表 `2.2.0-p4`/`2.2.3-p4`/`2.4.0-p25` 100% 保留、`share_codes` 短码去重与发布防原样默认模板/同作者重复拦截/5小时5次限流全生效、R2 `prts-stronghold-media` 与 40 套官方公式完好）
     - 邮件发信：新购域名 `prts325.top` 托管于 Cloudflare 免费版，阿里云华东1 DirectMail `mail.prts325.top` 四项（DKIM/SPF/DMARC/MX）全绿验证通过，触发地址 `noreply@mail.prts325.top` 实测向真实 QQ 邮箱发送验证码返回 HTTP `200`；RAM 子账号 `prts-directmail` 仅绑定最小策略 `PRTSDirectMailSendOnly`（仅 `dm:SingleSendMail`）
     - 零扣费硬熔断：R2 存储 `8.0 GB` / 月写 `20 万` / 月回源读 `150 万` + D1 前置拦截随机 404（0 R2 读消耗）+ Cloudflare 1 年边缘缓存；阿里云发信按北京时间（UTC+8）日限 `180` + 累计免费池 `1,900` 硬顶
     - 公网网页广场：**`https://plaza.prts325.top`**（Cloudflare Workers Static Assets `prts-stronghold-plaza`，Version ID `701a869a-5c80-4b60-a498-39bc614bf7ae`，已上线 `V3_1_1` 全量数据与 4 张新干员 PNG 头像且实测均返回 `200 image/png`，免费无限静态流量，`/index.html` 与 `/*` 均设 `no-store, no-cache, must-revalidate`；本轮专注桌面端，网页端后续同步短码/版本切换）
@@ -174,8 +174,8 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（自测端 `2.4.0` 已授权验证通过后自动推送；向 `2.2.3` / `2.2.0` 放量及 `tag` / Release 仍须明确指令）**：
   - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
-  - **线上 `stable` 频道当前热更（2026-12-02 11:32 校验通过）**：
-    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p24`**（KV `hot-p24/PRTS-HotUI-stronghold-p24.zip`，`5,267,642 B`，`sha256=fce93f78d40f…`，在 `p23` 基础上重构 `02 阵容工坊` 顶栏为严格双行满宽工业指挥台并重排创作动线，总高压缩 58px、双视口零溢出，带齐 77 项增量静态资源，`x-prts-asset-origin=kv`）。
+  - **线上 `stable` 频道当前热更（2026-12-02 11:47 校验通过）**：
+    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p25`**（KV `hot-p25/PRTS-HotUI-stronghold-p25.zip`，`5,268,252 B`，`sha256=7f503e1f4fbe…`，精简来源为本地/线上/收藏三项、工坊与卡片策略家补齐头像并仅显示前名、前后端同步拦截原样默认模板/同作者重复发布并启用每人5小时5次新发额度，带齐 77 项增量静态资源，`x-prts-asset-origin=kv`）。
     - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
     - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
