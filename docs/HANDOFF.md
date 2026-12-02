@@ -81,8 +81,8 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-03 02:01
-- **同步基线提交**：最新 `main` + 本次四端公开热更全量收口提交
+- **最后更新**：2026-12-03 02:15
+- **同步基线提交**：`fac251a` → 本次 Lite `v3.0.0` 便携底壳记录更新
 - **最新验证结果**：`npm test` **396/396 全绿**（`tsc --noEmit` + TS `215/215` + Node `107/107` + Python `74/74`）+ Android `HotUpdateFiles.java` `javac` 零错 + 线上全四端（Full/Lite × Win/Android）清单与实包下载全绿
 - **线上生产实时态**：
   - **后端 API**：`prts-stronghold-api`（Version `caf2c98d-e33b-4c74-95c1-0d73fdd1e05a`），已绑定 `api.prts325.top` / `cdn.prts325.top`（兼容 `.ggff.net`）；支持匿名 `/v1/comps/sync` 边缘缓存 + `ETag`/`304` + 写操作实时失效、`HEAD /health`、`manifest` `stale-while-revalidate=300`；D1/R2/DirectMail 熔断正常。
@@ -93,12 +93,14 @@ npm run build
     - `stronghold/android`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3/PRTS-HotUI-stronghold-android-p3.zip`，`1,873,199 B`，`sha256=dd93080281f11036…`）｜ `3.1.0` → **`3.1.0-p5`**（`hot-3x-p8/PRTS-HotUI-stronghold-android-p5.zip`，`1,873,199 B`）
     - `telemetry/win`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p3-lite/PRTS-HotUI-telemetry-3.0.0-p2.zip`，`1,843,845 B`，`sha256=3690a6ebd2644216…`，`x-prts-asset-origin: kv`）｜ `3.1.0` → `ui=null`
     - `telemetry/android`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p3-lite-a/PRTS-HotUI-telemetry-android-3.0.0-p2.zip`，`1,791,987 B`，`sha256=e63a4381c17b4d68…`，`x-prts-asset-origin: kv`）｜ `3.1.0` → `ui=null`
-  - **最新原生底壳**：本机 `release/PRTS-Stronghold-Full-3.0.0-Win64.exe` 已重打最新 `v3.0.0` 便携版（`150,912,583 B`，`sha256=3b94b81648375a89…`，含最新主进程 `api.prts325.top` 优先热更与 `plaza-net` 旁路，与全员共用 `3.0.0` 热更通道，不入 Git）；夸克网盘可按需静默替换为该同号 `3.0.0` EXE。
+  - **最新原生底壳**：本机 `release/` 已重打最新同号 `v3.0.0` Windows 双便携版（均含最新主进程 `api.prts325.top` 优先热更、`plaza-net` 旁路与最新战报 Worker，与全员共用 `3.0.0` 热更通道，不入 Git）：
+    - 完整版：`release/PRTS-Stronghold-Full-3.0.0-Win64.exe`（`150,912,583 B`，`sha256=3b94b81648375a89…`）
+    - 战报仪 Lite：`release/PRTS-Stronghold-Lite-3.0.0-Win64.exe`（`128,711,564 B`，`sha256=630188950d3cdb74…`）
 - **近期核心改动（12-02 ~ 12-03）**：
   - `2aa5c8a`：落地 `prtsEndpoints.ts` 单源端点、图床/工单媒体回退、接口总超时与非幂等 POST 防重放、`plaza-net` `gzip/br` 与取消信号、Worker 边缘缓存及网页广场首屏减重 604 KB。
   - `c773d17` / `9f1796d`：修复四视口阵容卡裁切遮挡、优化可露希尔主题重绘与页签切换流畅度并推 `stronghold/win` `3.1.0-p6`。
-  - **本次提交**：调整 PC `hot-update.cjs` 与 Android `HotUpdateFiles.java` 下载候选顺序（遇到 `.ggff.net` 自动优先直连 `api.prts325.top`）；重打最新同号 `v3.0.0` Windows 便携版 EXE；完成 `stronghold/win` `3.0.0-p3` 及 `stronghold/android` `3.0.0-p3` / `3.1.0-p5` KV 热更放量与双域校验。
+  - `9da5243` / `fac251a`：PC/Android 热更下载优先直连 `api.prts325.top`，完成全四端公开热更放量（`stronghold` 双端 `3.0.0-p3`、`telemetry` 双端 `3.0.0-p2`），并重打 Full & Lite 同号 `v3.0.0` Windows 便携版 EXE。
 - **未完成项 / 代码与线上差异 / 下次接续第一步**：
-  1. **定向验证与网盘静默替换**：将 `release/PRTS-Stronghold-Full-3.0.0-Win64.exe` 发给 `.ggff.net` 被重置用户实测；确认无误后可静默替换夸克网盘中的 `3.0.0` Windows 包，让新用户直连 `api.prts325.top` 而不打扰已正常使用的老用户。
+  1. **定向验证与网盘静默替换**：将 `release/PRTS-Stronghold-Full-3.0.0-Win64.exe` 发给 `.ggff.net` 被重置用户实测；确认无误后将 Full 与 Lite 两份最新同号 `3.0.0` Windows EXE 一并静默替换至夸克网盘。
   2. **长期国内直连（可选）**：如后续完成域名 ICP 备案，可将 `plaza.prts325.top` 与静态媒体切入国内 CDN 进一步消除跨海抖动。
   3. **周期运营排期**：按 `.agents/skills/skland-import` 每隔几天增量迁移森空岛新优质阵容；`self-retrospective` 当前 `iteration_count = 2`（满 6 轮自动触发规则库瘦身专场）。
