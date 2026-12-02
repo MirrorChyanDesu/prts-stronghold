@@ -177,15 +177,15 @@ npm run build
   - **线上 `stable` 频道当前热更（2026-12-02 16:26 全量清空校验通过）**：
     - 全部 4 端（`stronghold/win`、`stronghold/android`、`telemetry/win`、`telemetry/android`）`stable` 清单已置空（`ui: null, data: null, native: null`，24 组版本查询 `dirty=0`）；
     - Cloudflare KV `PATCHES` 已清理 56 项历史 `hot-p1..p36` / `hot-p4-rel` 旧版热更包，实现零残留全新起跑。
-  - **最新本地出包矩阵（2026-12-02 16:18 基于 `9c42bbf` 全新构建，均输出至 `release/` 且不入 Git，未创建 tag / GitHub Release）**：
-    - **公开版 `v3.0.0`（四端全配齐，含 Android Full/Lite 原生 Ed25519 热更新 + 回退上一版本 + 默认显示线上）**：
+  - **最新本地出包矩阵（2026-12-02 16:38 全新构建，已合入 Android `GuideWebView` 自家 API/CDN 白名单放行与工单文件选择器修复，均输出至 `release/` 且不入 Git，未创建 tag / GitHub Release）**：
+    - **公开版 `v3.0.0`（四端全配齐，含 Android Full/Lite 原生 Ed25519 热更新 + 回退上一版本 + 默认显示线上 + WebView 线上广场/工单联网）**：
       - **PC Full `3.0.0`**：`release/v3.0.0/PRTS-Stronghold-Full-3.0.0-Win64.exe`（143.98 MiB / `150,974,072` B，SHA-256 `61b8b1b8f66e45eb419847c444d23c7b31c6edf64e612b3e765761c2cc711a34`）
       - **PC Lite `3.0.0`**：`release/telemetry-3.0.0/PRTS-Stronghold-Lite-3.0.0-Win64.exe`（122.81 MiB / `128,770,667` B，SHA-256 `40b22b47f12226b341c57b75d996f340dbf6a7663044a0160bf336b40838fe52`）
-      - **Android Full `3.0.0`**：`release/PRTS-Stronghold-3.0.0-Android.apk`（52.90 MiB / `55,473,937` B，VC `300`，SHA-256 `49776472a85bb303d33c5b3b52b5f20595152b57e9396de17ec10ef11264dea1`，v2/v3 签名校验通过）
-      - **Android Lite `3.0.0`**：`release/telemetry-3.0.0/卫戍战报仪-Android-3.0.0.apk`（32.34 MiB / `33,914,532` B，VC `300`，SHA-256 `b9e50b29b50fd0790e4457e07d06efea04b03cd8e0ed295e14ba3dca07ef714b`，v2/v3 签名校验通过）
+      - **Android Full `3.0.0`**：`release/PRTS-Stronghold-3.0.0-Android.apk`（52.90 MiB / `55,473,937` B，VC `300`，SHA-256 `09f8a5c59850178730e72d3da8c3993fa5e9cb78edf314d1e80b74589d2debed`，v2/v3 签名校验通过）
+      - **Android Lite `3.0.0`**：`release/telemetry-3.0.0/卫戍战报仪-Android-3.0.0.apk`（32.34 MiB / `33,914,532` B，VC `300`，SHA-256 `40b5ffba61ddf961f6d1b5874a98bf12cc0a9bd296ba01d6666291da2ae0a15b`，v2/v3 签名校验通过）
     - **超级管理+自测端 `v3.1.0`（独立 `native=3.1.0` 热更通道隔离，登录 `qingshihen@gmail.com` 自动激活云端超管删阵/删评/工单收件箱权限）**：
       - **PC Full `3.1.0`**：`release/v3.1.0/PRTS-Stronghold-Full-3.1.0-Win64.exe`（143.98 MiB / `150,975,310` B，SHA-256 `525dd0affbc80875cf179deb195f3ed1f29e824a743c19e45e25a575f5dcdb5b`）
-      - **Android Full `3.1.0`**：`release/PRTS-Stronghold-3.1.0-Android.apk`（52.90 MiB / `55,473,937` B，VC `310`，SHA-256 `5fc2abdeb8221c5ee8f497e45096b016884fdbda921db43cfbb93524cb4184e8`，v2/v3 签名校验通过）
+      - **Android Full `3.1.0`**：`release/PRTS-Stronghold-3.1.0-Android.apk`（52.90 MiB / `55,473,937` B，VC `310`，SHA-256 `0a24eb846fb222d77b099dc6f785f754b2d2b5373be2c899318178fc189d6f05`，v2/v3 签名校验通过）
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
     - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.2.0`
     - **PC 完整版**：`PRTS-Stronghold-Full-2.2.0-Win64.exe`（234.99 MiB / 246,402,655 B，SHA-256 `a3553f470e39ef36ec6920de3049375f4b1cae5e1c75768aa1c5d940cdd6de57`）

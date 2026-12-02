@@ -3,6 +3,7 @@ package com.prts.stronghold.mobile;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -20,6 +21,8 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -29,12 +32,14 @@ import android.widget.Toast;
 
 public class MainActivity extends Activity {
     static final String EXTRA_SECOND_SCREEN = "prts_second_screen";
+    private static final int REQ_FILE_CHOOSER = 41;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile MainActivity currentInstance;
     private static boolean visible;
     static boolean isVisible() { return visible; }
 
     private WebView guide;
+    private ValueCallback<Uri[]> pendingFileChooser;
     private LinearLayout guideControls;
     private TextView permissionBadge;
     private Button vpnToggleBtn;
@@ -415,6 +420,49 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() { super.onResume(); currentInstance = this; visible = true; updatePermission(); }
     @Override protected void onPause() { visible = false; super.onPause(); }
+    static boolean openFileChooserFromWebView(Context context, ValueCallback<Uri[]> callback, WebChromeClient.FileChooserParams params) {
+        MainActivity act = (context instanceof MainActivity) ? (MainActivity) context : currentInstance;
+        if (act == null || act.isFinishing() || act.isDestroyed()) return false;
+        if (act.pendingFileChooser != null) {
+            act.pendingFileChooser.onReceiveValue(null);
+            act.pendingFileChooser = null;
+        }
+        act.pendingFileChooser = callback;
+        try {
+            Intent intent = params != null ? params.createIntent() : new Intent(Intent.ACTION_GET_CONTENT);
+            if (params != null && params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            }
+            act.startActivityForResult(intent, REQ_FILE_CHOOSER);
+            return true;
+        } catch (RuntimeException error) {
+            act.pendingFileChooser = null;
+            return false;
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FILE_CHOOSER) {
+            ValueCallback<Uri[]> callback = pendingFileChooser;
+            pendingFileChooser = null;
+            if (callback != null) {
+                Uri[] result = null;
+                if (resultCode == RESULT_OK && data != null) {
+                    ClipData clip = data.getClipData();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        result = new Uri[clip.getItemCount()];
+                        for (int i = 0; i < clip.getItemCount(); i++) result[i] = clip.getItemAt(i).getUri();
+                    } else {
+                        result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+                    }
+                }
+                callback.onReceiveValue(result);
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
     @Override public void onBackPressed() {
         if (secondScreenActive) {
             LanSyncBridge.disconnectStatic();
@@ -425,6 +473,10 @@ public class MainActivity extends Activity {
         else super.onBackPressed();
     }
     @Override protected void onDestroy() {
+        if (pendingFileChooser != null) {
+            pendingFileChooser.onReceiveValue(null);
+            pendingFileChooser = null;
+        }
         if (currentInstance == this) currentInstance = null;
         if (guide != null) guide.destroy();
         super.onDestroy();

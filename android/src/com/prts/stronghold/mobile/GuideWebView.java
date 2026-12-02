@@ -10,6 +10,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -19,17 +21,37 @@ import org.json.JSONArray;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
 final class GuideWebView {
     private static final String HOST = "app.prts.local";
+    private static final Set<String> ALLOWED_REMOTE_HOSTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+        "api.arknightsprts.ggff.net",
+        "cdn.arknightsprts.ggff.net"
+    )));
+    private static final String CONTENT_SECURITY_POLICY =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        + "img-src 'self' data: blob: https://api.arknightsprts.ggff.net https://cdn.arknightsprts.ggff.net; "
+        + "media-src 'self' blob: https://api.arknightsprts.ggff.net https://cdn.arknightsprts.ggff.net; "
+        + "connect-src 'self' https://api.arknightsprts.ggff.net https://cdn.arknightsprts.ggff.net; "
+        + "object-src 'none'; frame-src 'none'";
     private static final Set<WebView> activeViews =
         Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<WebView, Boolean>()));
+
+    static boolean isAllowedRemoteUri(Uri uri) {
+        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
+        if (uri.getUserInfo() != null && !uri.getUserInfo().isEmpty()) return false;
+        String host = uri.getHost();
+        return host != null && ALLOWED_REMOTE_HOSTS.contains(host.toLowerCase(Locale.ROOT));
+    }
 
     static void reloadActive() {
         new Handler(Looper.getMainLooper()).post(() -> {
@@ -82,11 +104,17 @@ final class GuideWebView {
         view.addJavascriptInterface(new OverlayBridge(), "PRTSOverlay");
         view.addJavascriptInterface(updateBridge, "PRTSUpdate");
         view.addJavascriptInterface(new DisplayBridge(context.getApplicationContext()), "PRTSDisplay");
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+                return MainActivity.openFileChooserFromWebView(context, filePathCallback, fileChooserParams);
+            }
+        });
         view.setWebViewClient(new WebViewClient() {
             private boolean local(Uri uri) { return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost()); }
             @Override public boolean shouldOverrideUrlLoading(WebView web, WebResourceRequest request) { return !local(request.getUrl()); }
             @Override public WebResourceResponse shouldInterceptRequest(WebView web, WebResourceRequest request) {
                 Uri uri = request.getUrl();
+                if (isAllowedRemoteUri(uri)) return null;
                 String path = uri.getPath();
                 if (!local(uri) || !"GET".equals(request.getMethod()) || path == null || path.contains("..") || path.contains("\\")) return empty(403, "Forbidden");
                 if (path.equals("/")) path = "/index.html";
@@ -95,7 +123,7 @@ final class GuideWebView {
                     Map<String, String> headers = new HashMap<>();
                     if (path.endsWith(".json")) mime = "application/json";
                     headers.put("Cache-Control", "no-store");
-                    headers.put("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'");
+                    headers.put("Content-Security-Policy", CONTENT_SECURITY_POLICY);
                     java.io.InputStream asset;
                     synchronized (updates) {
                         asset = updates.openUiAsset(context, path.substring(1));
