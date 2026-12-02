@@ -174,14 +174,15 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（自测端 `3.1.0` 已授权验证通过后自动推送；向 `3.0.0` 公开版放量及 `tag` / Release 仍须明确指令）**：
   - **双层 `3.x` 版本体系约定（旧版 `2.2.0` / `2.2.3` / `2.4.0` 已彻底停用）**：测试/超管端 **`3.1.0`** → 公开四端 **`3.0.0`**（底壳基线 commit 为 `4ee4998`）；后续热更统一按 **`3.1.0` 先测 → 直接放量 `3.0.0`** 执行（URL 标签走 `hot-3x-p<N>`）。
-  - **线上 `stable` 频道当前热更（2026-12-02 18:51 实包下载校验通过）**：
+  - **线上 `stable` 频道当前热更（2026-12-02 22:17 全四端实包下载 + SHA-256 + Ed25519 验签通过）**：
     - `stronghold/win`：
-      - `3.0.0` 公开版 → **`3.0.0-p1`**（KV `hot-300-p1/PRTS-HotUI-stronghold-p1.zip`，`2,026,905 B` / `1.93 MiB`，`sha256=07ce43a78dac7503…`，`x-prts-asset-origin=kv`；合并下发：终盘锚定全局盟约并自愈线上旧阵容、自动隐藏未激活凑数散件如 `1坚守/1突袭` 及仅由自选外援贡献的单个刚需盟约如仅靠外援国度的 `1乌萨斯刚需`、修复跟打顶栏超长标题折行爆框并收紧标题输入上限为 28 字）；
-      - `3.1.0` 测试端 → **`3.1.0-p2`**（KV `hot-3x-p2/PRTS-HotUI-stronghold-p2.zip`，`2,026,905 B` / `1.93 MiB`，`sha256=07ce43a78dac7503…`，`x-prts-asset-origin=kv`）。
+      - `3.0.0` 公开版 → **`3.0.0-p2`**（KV `hot-300-p2/PRTS-HotUI-stronghold-p2.zip`，`2,040,893 B` / `1.95 MiB`，`sha256=91dfbfd39e475830…`，`x-prts-asset-origin=kv`；合并下发：按 12.2 `V3_1_1` 数据库校准首领 DPS 参战干员名称与 12.2 本地历史战报、拦截 `#301→刻刀` 等 DIY/机关撞号、支持 5 本 / 6 本双本位外援独立识别与统计、优化全阶段盟约去重与未带变形同构体时不误显转职效果，并包含此前终盘锚定、隐藏凑数/纯外援未激活盟约与 28 字标题防爆框修复）；
+      - `3.1.0` 测试端 → **`3.1.0-p3`**（KV `hot-3x-p4/PRTS-HotUI-stronghold-p3.zip`，`2,040,893 B` / `1.95 MiB`，`sha256=91dfbfd39e475830…`，`x-prts-asset-origin=kv`）。
     - `stronghold/android`：
-      - `3.0.0` 公开版 → **`ui=null`**（因已全新重打含全量修复的 `PRTS-Stronghold-3.0.0-Android.apk`，清零避免新装开箱重复弹窗）；
-      - `3.1.0` 测试端 → **`3.1.0-p3`**（KV `hot-3x-p3/PRTS-HotUI-stronghold-android-p3.zip`，`1,856,732 B` / `1.77 MiB`，`sha256=2a22994b887ab670…`，`x-prts-asset-origin=kv`；供新 `3.1.0` 测试端验证悬浮窗抽屉弹窗与弱网重试）。
-    - `telemetry/win` & `telemetry/android`：当前 `ui=null`（已清理全部历史 56 项 `2.x` KV 旧包）。
+      - `3.0.0` 公开版 → **`3.0.0-p2`**（KV `hot-300-p2/PRTS-HotUI-stronghold-android-p2.zip`，`1,869,408 B` / `1.78 MiB`，`sha256=66e02fbfc628e117…`，`x-prts-asset-origin=kv`；与公开版同轮放量 `V3_1_1` Boss DPS 校准、撞号拦截、双本位外援与全阶段盟约去重修复）；
+      - `3.1.0` 测试端 → **`3.1.0-p4`**（KV `hot-3x-p4/PRTS-HotUI-stronghold-android-p4.zip`，`1,869,408 B` / `1.78 MiB`，`sha256=66e02fbfc628e117…`，`x-prts-asset-origin=kv`）。
+    - `telemetry/win`：`3.0.0` 公开版 → **`3.0.0-p1`**（KV `hot-300-p2/PRTS-HotUI-telemetry-p1.zip`，`1,840,645 B` / `1.76 MiB`，`sha256=c22f670135ec4844…`，`x-prts-asset-origin=kv`；同步下发 `V3_1_1` 首领 DPS 校准、撞号拦截与 5/6 本双本位外援独立建账）；`3.1.0` 当前 `ui=null`。
+    - `telemetry/android`：`3.0.0` 公开版 → **`3.0.0-p1`**（KV `hot-300-p2/PRTS-HotUI-telemetry-android-p1.zip`，`1,788,874 B` / `1.71 MiB`，`sha256=35b4eb8b1c454a6e…`，`x-prts-asset-origin=kv`）；`3.1.0` 当前 `ui=null`。
     - 网页广场 `https://plaza.prts325.top` 已同步部署上线（Version ID `cfc2b1db-3ba0-44b0-a115-bc4feaf8cbfc`）。
   - **最新本地出包矩阵（PC 2026-12-02 17:17 构建；Android 三包 2026-12-02 18:50 全新构建，已合入：弱网 15s/30s/120s 下载超时提档 + `Accept-Encoding: identity` + 自动重试 1 次 + 启动后台预检 + 悬浮窗抽屉模式支持热更新自动弹窗与直接更新 + 跟打页防吞弹窗，均输出至 `release/` 且不入 Git，未创建 tag / GitHub Release）**：
     - **公开版 `v3.0.0`（四端全配齐，开箱即默认可露希尔主题 + 线上广场跟打 + 原生 Ed25519 热更新 + 回退上一版本）**：
