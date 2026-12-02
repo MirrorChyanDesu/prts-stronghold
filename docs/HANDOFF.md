@@ -108,7 +108,7 @@ npm run build
   - 三端生产构建 `npm run build:telemetry` → `npm run build:plaza` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
   - 真窗 Chrome Headless + CDP 双视口（`1440×900` & `1024×700`）与线上实测全绿：默认进入 `序列 I` 空态引导、`序列 0` 切回、`全部/本地/线上/☆ 收藏` 严格单选互斥、线上短码 `PRTS#PHX8JRLZ` 实测导入成功、`阵容评论` 首次与二次切签均 0ms 秒开（底部留白 `2px`、底置输入栏 `34px`）、工坊模板弹窗仅显示 1 张 `默认模板` 卡与 `序列 I` 徽章，双视口零报错零溢出
   - **线上生产全链路验收通过**：
-    - 后端 API：`https://api.arknightsprts.ggff.net`（`prts-stronghold-api` Version `85c5526b-9a8c-4dd2-8437-bb631aad2dfa`，已迁入 D1 `0002_plaza_auth_comments.sql` + **`0003_share_codes.sql`**，`releases` 表 `2.2.0-p4`/`2.2.3-p4`/`2.4.0-p28` 100% 保留、`SUPER_ADMIN_EMAILS=qingshihen@gmail.com` 超管删阵/删评权限生效、已清理两套测试重复「默认模板」、R2 `prts-stronghold-media` 与 40 套官方公式完好）
+    - 后端 API：`https://api.arknightsprts.ggff.net`（`prts-stronghold-api` Version `85c5526b-9a8c-4dd2-8437-bb631aad2dfa`，已迁入 D1 `0002_plaza_auth_comments.sql` + **`0003_share_codes.sql`**，`releases` 表 `2.2.0-p4`/`2.2.3-p4`/`2.4.0-p29` 100% 保留、`SUPER_ADMIN_EMAILS=qingshihen@gmail.com` 超管删阵/删评权限生效、已清理两套测试重复「默认模板」、R2 `prts-stronghold-media` 与 40 套官方公式完好）
     - 邮件发信：新购域名 `prts325.top` 托管于 Cloudflare 免费版，阿里云华东1 DirectMail `mail.prts325.top` 四项（DKIM/SPF/DMARC/MX）全绿验证通过，触发地址 `noreply@mail.prts325.top` 实测向真实 QQ 邮箱发送验证码返回 HTTP `200`；RAM 子账号 `prts-directmail` 仅绑定最小策略 `PRTSDirectMailSendOnly`（仅 `dm:SingleSendMail`）
     - 零扣费硬熔断：R2 存储 `8.0 GB` / 月写 `20 万` / 月回源读 `150 万` + D1 前置拦截随机 404（0 R2 读消耗）+ Cloudflare 1 年边缘缓存；阿里云发信按北京时间（UTC+8）日限 `180` + 累计免费池 `1,900` 硬顶
     - 公网网页广场：**`https://plaza.prts325.top`**（Cloudflare Workers Static Assets `prts-stronghold-plaza`，Version ID `f297e8e7-a33d-44c7-9a38-7279abfe6db4`，已完成 **V3.2 战术门户全站重构与图文瘦身**并全量同步桌面端新能力：首访 1.35s 快门与 `00..04` 编号顶栏/`动效 开·关`/阅读进度线/换页扫线、全面清理生硬英文与技术黑话、首屏 5fr:7fr 精简图文资源条 + 实局四席态势与真实超几何牌库概率试算、5 列图标大数卡、`#features` 8s 五频道图文检视台（含 4 张真实 910×512 官方战场实景图与 3 张设备浮窗示意图）、图文图鉴入口卡、紧凑 ✓/— 四端对比矩阵、**夸克网盘 + 官方 QQ 群 `1042680905` 双渠道下载**、13 字 `PRTS#` 短分享码与去重导入、`序列 I/0` 切换与三选一来源筛选、工坊右侧干员库补齐 16 附属盟约叠加筛选与单「默认模板」防原样发布拦截、评论 SWR 预取；实网校验 `/`、`plaza-CyxJIJ2l.css` (`text/css`) 与 `plaza-Digvo7xs.js` (`text/javascript`) 全返回 `200 OK`）
@@ -174,8 +174,8 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（自测端 `2.4.0` 已授权验证通过后自动推送；向 `2.2.3` / `2.2.0` 放量及 `tag` / Release 仍须明确指令）**：
   - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
-  - **线上 `stable` 频道当前热更（2026-12-02 12:31 校验通过）**：
-    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p28`**（KV `hot-p28/PRTS-HotUI-stronghold-p28.zip`，`5,272,980 B`，`sha256=19b5e0572f1b…`，HUD 新增全阶段 30px 单行折叠迷你条、锚点锁死三态切换、双击折叠、0.5s 悬停增亮与热键/Peek 窥视，带齐 77 项增量静态资源，`x-prts-asset-origin=kv`；注：Electron 主进程窗口物理缩高至 36px 与全局 `Alt+Z`/`F8` + Win32 `~`/`Alt` 窥视监听需下次重打 PC EXE 生效）。
+  - **线上 `stable` 频道当前热更（2026-12-02 12:36 校验通过）**：
+    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p29`**（KV `hot-p29/PRTS-HotUI-stronghold-p29.zip`，`5,273,240 B`，`sha256=ead3df3ae93e…`，修复 HUD 折叠态残留实心黑底与点阵背景实现纯透明 30px 悬浮胶囊条，带齐 77 项增量静态资源，`x-prts-asset-origin=kv`；注：Electron 主进程非穿透物理缩高至 36px 与全局 `Alt+Z`/`F8` + Win32 `~`/`Alt` 窥视监听需下次重打 PC EXE 生效）。
     - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
     - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
