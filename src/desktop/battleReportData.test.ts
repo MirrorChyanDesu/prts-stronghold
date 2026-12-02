@@ -10,7 +10,7 @@ import { SpawnPreview } from './BattleReportSpawns';
 import { laneKinds, laneLeaks, roundOutcome } from './battleRoundOutcome';
 import { demoReport } from './demo/battleReportFixture';
 import { BattleReportRoster } from './BattleReportRoster';
-import { defaultBossRound, hasBossDamage, ownLeakKinds, ownLeakPower, ownRoundLeaks, readBattleReport, reportProgress, resolvePreviewRound,
+import { defaultBossRound, hasBossDamage, ownLeakKinds, ownLeakPower, ownRoundLeaks, readBattleReport, repairReportDiyOperators, reportProgress, resolvePreviewRound,
   roundMetrics, visibleSpawnRows, type BattleReport, type ReportRoundFilter } from './battleReportData';
 import { reportWithPlayerNames, setReportPlayerNames, setReportSelfSeat, updateLiveReport } from './battleReports';
 import { BOND_ID_TO_COVENANT, mapBannedBondsToCovenants } from './covenantBonds';
@@ -1196,4 +1196,234 @@ test('readBattleReport repairs unresolved DIY #286/#298 placeholders from own an
   assert.equal(report.telemetry?.operators[0].name, '赤刃明霄陈');
   assert.equal(report.telemetry?.operators[1].name, '赤刃明霄陈');
   assert.equal(report.telemetry?.rounds[14]?.operators[0].name, '赤刃明霄陈');
+});
+
+test('strongholdChessCatalog matches python stronghold_catalog.json 100%', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const pyCat = JSON.parse(readFileSync(join(process.cwd(), 'electron/prts_battle_core/stronghold_catalog.json'), 'utf8')) as {
+    version: string;
+    chess_by_id: Record<string, { chess_id: string; char_id: string; name: string; tier: number; is_golden: boolean }>;
+    trap_by_id: Record<string, { trap_id: string; name: string }>;
+  };
+  const tsCat = JSON.parse(readFileSync(join(process.cwd(), 'src/data/strongholdChessCatalog.json'), 'utf8')) as {
+    version: string;
+    chess: Record<string, [string, string, string, number, boolean]>;
+    traps: Record<string, [string, string]>;
+  };
+
+  assert.equal(pyCat.version, 'V3_1_1');
+  assert.equal(tsCat.version, 'V3_1_1');
+  assert.equal(Object.keys(tsCat.chess).length, 312);
+  assert.equal(Object.keys(tsCat.traps).length, 116);
+  for (const [ident, pyRow] of Object.entries(pyCat.chess_by_id)) {
+    assert.deepEqual(tsCat.chess[ident], [pyRow.chess_id, pyRow.char_id, pyRow.name, pyRow.tier, pyRow.is_golden], `chess ${ident}`);
+  }
+  for (const [ident, pyTrap] of Object.entries(pyCat.trap_by_id)) {
+    assert.deepEqual(tsCat.traps[ident], [pyTrap.trap_id, pyTrap.name], `trap ${ident}`);
+  }
+});
+
+test('readBattleReport and mergeLoadedHistory calibrate V3_1_1 shifted IDs and block #301->刻刀 collision idempotently', async () => {
+  const { mergeLoadedHistory } = await import('./battleReports');
+
+  // Reproduces old Worker output captured after 2026-12-02 V3_1_1 patch:
+  // #266 mistakenly labeled 华法琳 (really 蕾缪安)
+  // #226 mistakenly labeled 褐果 (really 鸿雪)
+  // #218 mistakenly labeled 盟约·辅助干员 (really “暴躁铁皮”)
+  // #301 mistakenly labeled 刻刀 via char_301_cutter fallback (really chess_char_5_diy2_b)
+  const rawV311FromOldWorker = {
+    capture: { match: 18, round: 15, self: 2 },
+    players: { 1: '甲', 2: '乙', 3: '丙', 4: '丁' },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    lineups: {
+      2: {
+        seat: 2,
+        round: 14,
+        shop_level: 6,
+        deployed: [
+          { inst_id: 501, chess_id: 'chess_char_4_26_a', char_id: 'char_171_bldsk', name: '华法琳', tier: 4, is_golden: false },
+          { inst_id: 502, chess_id: 'chess_char_5_diy4_b', char_id: 'char_4121_zuole', name: '左乐', tier: 5, is_golden: true },
+        ],
+        bench: [],
+        equips: [],
+        shop_goods: [],
+        squad: [
+          { chess_id: 'chess_char_6_18_a', char_id: 'char_4193_lemuen', name: '蕾缪安', bonds: [], is_banned: false },
+          { chess_id: 'chess_char_5_diy2_a', char_id: 'char_1050_chen3', name: '赤刃明霄陈', bonds: [], is_banned: false },
+        ],
+      },
+    },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 24762000,
+        boss_official: [
+          { player: 2, identifier: 266, char_id: 'char_171_bldsk', operator_name: '华法琳', damage: 4885000 },
+          { player: 1, identifier: 226, char_id: 'char_4041_chnut', operator_name: '褐果', damage: 3140000 },
+          { player: 3, identifier: 218, char_id: 'char_616_pithst', operator_name: '盟约·辅助干员', damage: 2369000 },
+        ],
+        boss_uplink_rows: [
+          { player: 2, attacker: 501, source: 1, damage: 4885000, char_id: 'char_171_bldsk', operator_name: '华法琳' },
+          { player: 2, attacker: 502, source: 1, damage: 1200000, char_id: 'char_4121_zuole', operator_name: '左乐' },
+        ],
+      },
+      15: {
+        phase: 'boss',
+        boss_hp: 42686271,
+        boss_official: [
+          { player: 2, identifier: 301, char_id: 'char_301_cutter', operator_name: '刻刀', damage: 6456000 },
+        ],
+      },
+    },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'protocol_wire',
+      coverage: 'protocol',
+      team_total_damage: 16850000,
+      operators: [
+        { char_id: 'char_171_bldsk', name: '华法琳', seat: 2, total_damage: 4885000, share_ratio: 0.29 },
+        { char_id: 'char_4041_chnut', name: '褐果', seat: 1, total_damage: 3140000, share_ratio: 0.19 },
+        { char_id: 'char_616_pithst', name: '盟约·辅助干员', seat: 3, total_damage: 2369000, share_ratio: 0.14 },
+        { char_id: 'char_301_cutter', name: '刻刀', seat: 2, total_damage: 6456000, share_ratio: 0.38 },
+      ],
+      rounds: {
+        14: {
+          scope: 'coop_boss',
+          source: 'protocol_wire',
+          coverage: 'protocol',
+          team_total_damage: 10394000,
+          operators: [
+            { char_id: 'char_171_bldsk', name: '华法琳', seat: 2, total_damage: 4885000, share_ratio: 0.47 },
+          ],
+          rounds: {},
+        },
+        15: {
+          scope: 'coop_boss',
+          source: 'protocol_wire',
+          coverage: 'protocol',
+          team_total_damage: 6456000,
+          operators: [
+            { char_id: 'char_301_cutter', name: '刻刀', seat: 2, total_damage: 6456000, share_ratio: 1 },
+          ],
+          rounds: {},
+        },
+      },
+    },
+  };
+
+  const calibrated = readBattleReport(rawV311FromOldWorker, { assumeCurrentSeason: true });
+  assert.equal(calibrated.catalogVersion, 'V3_1_1');
+
+  const r14 = calibrated.rounds.find(r => r.number === 14)!;
+  assert.equal(r14.bossOfficial[0].charId, 'char_4193_lemuen');
+  assert.equal(r14.bossOfficial[0].operatorName, '蕾缪安');
+  assert.equal(r14.bossOfficial[1].charId, 'char_4055_bgsnow');
+  assert.equal(r14.bossOfficial[1].operatorName, '鸿雪');
+  assert.equal(r14.bossOfficial[2].charId, 'char_618_acrbot');
+  assert.equal(r14.bossOfficial[2].operatorName, '“暴躁铁皮”');
+  assert.equal(r14.bossUplinkRows[0].operatorName, '蕾缪安');
+  assert.equal(r14.bossUplinkRows[1].charId, 'char_1050_chen3');
+  assert.equal(r14.bossUplinkRows[1].operatorName, '赤刃明霄陈');
+
+  const r15 = calibrated.rounds.find(r => r.number === 15)!;
+  assert.equal(r15.bossOfficial[0].charId, 'char_1050_chen3');
+  assert.equal(r15.bossOfficial[0].operatorName, '赤刃明霄陈');
+
+  assert.equal(calibrated.lineups[2].deployed[0].name, '蕾缪安');
+  assert.equal(calibrated.lineups[2].deployed[1].name, '赤刃明霄陈');
+  assert.equal(calibrated.telemetry?.operators.find(o => o.seat === 2 && o.totalDamage === 4885000)?.name, '蕾缪安');
+  assert.equal(calibrated.telemetry?.operators.find(o => o.seat === 1)?.name, '鸿雪');
+  assert.equal(calibrated.telemetry?.operators.find(o => o.seat === 3)?.name, '“暴躁铁皮”');
+  assert.equal(calibrated.telemetry?.rounds[15]?.operators[0].name, '赤刃明霄陈');
+
+  // Idempotency guard: running repair again on an already-V3_1_1 report must not shift again
+  const secondPass = repairReportDiyOperators(calibrated, { assumeCurrentSeason: true });
+  assert.equal(secondPass, calibrated);
+
+  // Without squad slots, #301 clears mistaken 刻刀 and shows friendly placeholder
+  const noSquad = readBattleReport({
+    capture: { match: 19, round: 15, self: 1 },
+    players: { 1: '甲' },
+    rounds: {
+      15: {
+        phase: 'boss',
+        boss_official: [{ player: 1, identifier: 301, char_id: 'char_301_cutter', operator_name: '刻刀', damage: 500000 }],
+      },
+    },
+  }, { assumeCurrentSeason: true });
+  assert.equal(noSquad.rounds[0].bossOfficial[0].charId, '');
+  assert.equal(noSquad.rounds[0].bossOfficial[0].operatorName, '自选外援（5本#2）');
+
+  // Historical archive saved after 2026-12-02T07:00+08:00 auto-calibrates via seenAt
+  const legacySaved = readBattleReport(rawV311FromOldWorker);
+  assert.equal(legacySaved.rounds.find(r => r.number === 14)?.bossOfficial[0].operatorName, '华法琳');
+  const hydrated = mergeLoadedHistory({ history: [] }, [{
+    key: 'saved:report-v311',
+    report: legacySaved,
+    label: '测试局',
+    seenAt: 1796167000000,
+  }]);
+  assert.equal(hydrated.history[0].report.catalogVersion, 'V3_1_1');
+  assert.equal(hydrated.history[0].report.rounds.find(r => r.number === 14)?.bossOfficial[0].operatorName, '蕾缪安');
+
+  // Pre-12.2 historical V3_1 report with 乌有 marker keeps 250=塔露拉 untouched
+  const oldSeasonSaved = readBattleReport({
+    capture: { match: 5, round: 15, self: 1 },
+    players: { 1: '老局' },
+    lineups: {
+      1: {
+        seat: 1,
+        squad: [{ chess_id: 'chess_char_3_20_a', char_id: 'char_455_nothin', name: '乌有', bonds: [], is_banned: false }],
+      },
+    },
+    rounds: {
+      15: {
+        phase: 'boss',
+        boss_official: [{ player: 1, identifier: 250, char_id: 'char_4247_oxi', operator_name: '塔露拉', damage: 2102870 }],
+      },
+    },
+  }, { seenAt: 1795860218685 });
+  assert.equal(oldSeasonSaved.rounds[0].bossOfficial[0].operatorName, '塔露拉');
+});
+
+test('readBattleReport resolves same assist operator in both 5-cost and 6-cost DIY slots by exact slot chessId', () => {
+  const report = readBattleReport({
+    capture: { match: 21, round: 14, self: 2 },
+    players: { 2: 'Bravo', 4: 'Delta' },
+    battle_config: { mode_id: 'mode_multi_abyss', catalog_version: 'V3_1_1' },
+    lineups: {
+      2: {
+        seat: 2,
+        shop_level: 5,
+        squad: [{ chess_id: 'chess_char_5_diy1_a', char_id: 'char_2027_wang', name: '望', bonds: [], is_banned: false }],
+        deployed: [{ inst_id: 1, identifier: 300, chess_id: 'chess_char_5_diy1_b', char_id: '', name: 'chess_char_5_diy1_b', tier: 5, is_golden: true }],
+      },
+      4: {
+        seat: 4,
+        shop_level: 6,
+        squad: [{ chess_id: 'chess_char_6_diy4_a', char_id: 'char_2027_wang', name: '望', bonds: [], is_banned: false }],
+        deployed: [{ inst_id: 2, identifier: 297, chess_id: 'chess_char_6_diy4_a', char_id: '', name: '自选外援（6本#4）', tier: 6, is_golden: false }],
+      },
+    },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_official: [
+          { player: 2, identifier: 300, damage: 7200000 },
+          { player: 4, identifier: 297, damage: 5100000 },
+        ],
+      },
+    },
+  });
+
+  const r14 = report.rounds[0];
+  assert.equal(r14.bossOfficial[0].charId, 'char_2027_wang');
+  assert.equal(r14.bossOfficial[0].operatorName, '望');
+  assert.equal(r14.bossOfficial[1].charId, 'char_2027_wang');
+  assert.equal(r14.bossOfficial[1].operatorName, '望');
+  assert.equal(report.lineups[2].deployed[0].tier, 5);
+  assert.equal(report.lineups[2].deployed[0].name, '望');
+  assert.equal(report.lineups[4].deployed[0].tier, 6);
+  assert.equal(report.lineups[4].deployed[0].name, '望');
 });

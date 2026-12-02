@@ -352,7 +352,7 @@ export function mergeLoadedHistory(current: ReportRecords, loaded: ReportRecord[
     const id = recordStorageId(item);
     if (seenIds.has(id)) continue;
     seenIds.add(id);
-    const repairedReport = repairReportDiyOperators(item.report);
+    const repairedReport = repairReportDiyOperators(item.report, { seenAt: item.seenAt });
     const nextItem = repairedReport !== item.report ? { ...item, report: repairedReport } : item;
     merged.push(nextItem.storageId ? nextItem : { ...nextItem, storageId: id });
   }
@@ -506,7 +506,24 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
     telemetry = previous.telemetry;
     changed = true;
   }
-  return changed ? { ...incoming, self, selfBySettlement, names, hp, eliminated, bossRounds, bannedCovenants, defeatedBossRounds, lineups, deckPool, telemetry, rounds: [...rounds.values()].sort((a, b) => a.number - b.number) } : incoming;
+  const catalogVersion = incoming.catalogVersion ?? previous.catalogVersion;
+  if (!changed) return incoming;
+  return repairReportDiyOperators({
+    ...incoming,
+    ...(catalogVersion ? { catalogVersion } : {}),
+    self,
+    selfBySettlement,
+    names,
+    hp,
+    eliminated,
+    bossRounds,
+    bannedCovenants,
+    defeatedBossRounds,
+    lineups,
+    deckPool,
+    telemetry,
+    rounds: [...rounds.values()].sort((a, b) => a.number - b.number),
+  });
 }
 
 export function updateLiveReport(records: ReportRecords, report: BattleReport | null, run: number, now: number): ReportRecords {

@@ -423,7 +423,7 @@ export default function HudStripApp({
 
   const parsed = useMemo(() => {
     try {
-      return state.report ? readBattleReport(state.report) : null;
+      return state.report ? readBattleReport(state.report, { assumeCurrentSeason: true }) : null;
     } catch {
       return null;
     }

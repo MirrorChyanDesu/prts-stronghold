@@ -81,6 +81,7 @@ export interface SquadSlot {
 
 export interface PieceUnit {
   instId: number;
+  identifier?: number;
   chessId: string;
   charId: string;
   name: string;
@@ -370,6 +371,8 @@ function readPieces(raw: unknown): PieceUnit[] {
     const charId = asStr(row?.char_id);
     const chessId = asStr(row?.chess_id);
     if (!row || (!charId && !chessId)) return [];
+    const identifierRaw = asNum(row.identifier);
+    const identifier = identifierRaw !== null && Number.isInteger(identifierRaw) ? identifierRaw : undefined;
     const equipIds = Array.isArray(row.equip_ids)
       ? row.equip_ids
           .map(v => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null))
@@ -377,6 +380,7 @@ function readPieces(raw: unknown): PieceUnit[] {
       : undefined;
     return [{
       instId: Math.trunc(asNum(row.inst_id) ?? 0),
+      ...(identifier !== undefined ? { identifier } : {}),
       chessId,
       charId,
       name: asStr(row.name) || charId || chessId,

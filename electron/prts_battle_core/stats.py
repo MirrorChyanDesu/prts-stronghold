@@ -7,8 +7,11 @@ import struct
 from time import monotonic
 from typing import Iterable, Mapping
 from .operator_catalog import (
+    CATALOG_VERSION,
+    CHESS_BY_IDENTIFIER,
     POOL_COPIES_BY_TIER,
     SHOP_EQUIPS,
+    TRAP_BY_IDENTIFIER,
     get_shop_slots,
     resolve_char_by_numeric_id,
     resolve_chess_identifier,
@@ -359,35 +362,36 @@ class MatchStats:
                 if attacker in r_pieces:
                     mapped_ident = r_pieces[attacker]
                     break
-        # 1. Exact V3_1 chess identifier lookup:
-        #    - For official rank rows (op=20), `attacker` IS the chess identifier (0..309) and must not collide with board inst_id.
+        # 1. Exact chess/trap identifier lookup:
+        #    - For official rank rows (op=20), `attacker` IS the chess identifier (0..311) or trap/equip (312..427).
         #    - For uplink hit rows (341 op=3), `attacker` is a board instance ID that maps via `pieces`.
         if official:
             info = resolve_chess_identifier(attacker, slots, fallback_slots)
-            if info and info.get("char_id"):
-                return (info["char_id"], info["name"])
+            if info is not None:
+                if info.get("char_id"):
+                    return (info["char_id"], info["name"])
+                # Known DIY slot without squad mapping must NOT fall through to char_NNN matching (e.g. 301 -> 刻刀)
+                return ("", "")
+            tinfo = resolve_trap_identifier(attacker)
+            if tinfo is not None:
+                return (tinfo["trap_id"] or tinfo["chess_id"], tinfo["name"])
         elif mapped_ident is not None:
             info = resolve_chess_identifier(mapped_ident, slots, fallback_slots)
-            if info and info.get("char_id"):
-                return (info["char_id"], info["name"])
-        # 2. Numeric char_id / squad fallback (only when matched against player's known squad or mapped piece)
+            if info is not None:
+                if info.get("char_id"):
+                    return (info["char_id"], info["name"])
+                return ("", "")
+            tinfo = resolve_trap_identifier(mapped_ident)
+            if tinfo is not None:
+                return (tinfo["trap_id"] or tinfo["chess_id"], tinfo["name"])
+        # 2. Numeric char_id fallback (only when identifier is NOT a known chess/trap slot)
         candidate_num = mapped_ident if mapped_ident is not None else attacker
+        if candidate_num in CHESS_BY_IDENTIFIER or candidate_num in TRAP_BY_IDENTIFIER:
+            return ("", "")
         if candidate_num > 0 and (mapped_ident is not None or squad_chars):
             char_id, name = resolve_char_by_numeric_id(candidate_num, squad_chars)
             if char_id:
                 return (char_id, name)
-        # 3. Trailing numeric segment match in chess_id if unique within player's squad
-        if candidate_num > 0 and slots:
-            chess_matches = [
-                s["char_id"]
-                for s in slots
-                if s.get("char_id")
-                and s.get("chess_id")
-                and any(part.isdigit() and int(part) == candidate_num for part in s["chess_id"].split("_"))
-            ]
-            if len(set(chess_matches)) == 1:
-                cid = chess_matches[0]
-                return (cid, resolve_operator_name(cid))
         return ("", "")
     def add_spawn_plan(self, previews: Iterable[SpawnPreview], source: str, seen_round: int=0) -> None:
         """Keep every previewed batch under its own round, with the earliest round it was seen in.\n\n        seen_round 0 means loading, before the first round.\n        """
@@ -984,6 +988,7 @@ class MatchStats:
                     }
                 item = {
                     "inst_id": int(inst_id),
+                    "identifier": int(resolved["identifier"]),
                     "chess_id": resolved["chess_id"],
                     "char_id": resolved["char_id"],
                     "name": resolved["name"],
@@ -1070,6 +1075,8 @@ class MatchStats:
 
         boss_rounds = sorted(self.expected_boss_rounds())
         deck_pool = self._build_deck_pool(lineups, mode_id)
+        if battle_config or rounds or plan or lineups or self.banned_bonds:
+            battle_config["catalog_version"] = CATALOG_VERSION
         return {
             "players": players,
             "rounds": rounds,
@@ -1091,8 +1098,9 @@ class MatchStats:
         is_single = bool(mode_info.get("is_single"))
         banned_bonds = set(self.banned_bonds)
 
-        # 1. Build unified unbanned operator pool from roster squads
-        op_pool: dict[str, dict] = {}
+        # 1. Build unified unbanned operator pool keyed by (char_id, tier) so 5-cost and 6-cost DIY slots stay separate
+        op_pool: dict[tuple[str, int], dict] = {}
+        char_tiers: dict[str, set[int]] = {}
         for seat, slots in self.squads.items():
             for slot in slots:
                 char_id = str(slot.get("char_id") or "")
@@ -1102,9 +1110,11 @@ class MatchStats:
                 tier = resolve_chess_tier(chess_id)
                 if tier <= 0:
                     continue
-                entry = op_pool.get(char_id)
+                char_tiers.setdefault(char_id, set()).add(tier)
+                pkey = (char_id, tier)
+                entry = op_pool.get(pkey)
                 if entry is None:
-                    op_pool[char_id] = {
+                    op_pool[pkey] = {
                         "char_id": char_id,
                         "name": resolve_operator_name(char_id),
                         "tier": tier,
@@ -1130,9 +1140,14 @@ class MatchStats:
                     continue
                 cid = resolved["char_id"]
                 tier = resolved["tier"] or 1
+                pkey = (cid, tier)
+                if pkey not in op_pool and len(char_tiers.get(cid, ())) == 1:
+                    only_tier = next(iter(char_tiers[cid]))
+                    pkey = (cid, only_tier)
+                    tier = only_tier
                 copies = int(resolved.get("copies") or 1)
                 entry = op_pool.setdefault(
-                    cid,
+                    pkey,
                     {
                         "char_id": cid,
                         "name": resolved["name"],
@@ -1145,9 +1160,16 @@ class MatchStats:
                 )
                 entry["taken_by"][seat] = entry["taken_by"].get(seat, 0) + copies
             for g in (lineups.get(seat) or {}).get("shop_goods") or ():
-                if g.get("kind") == "operator" and g.get("char_id") in op_pool:
-                    if seat not in op_pool[g["char_id"]]["in_shop_seats"]:
-                        op_pool[g["char_id"]]["in_shop_seats"].append(seat)
+                if g.get("kind") == "operator" and g.get("char_id"):
+                    g_cid = g["char_id"]
+                    g_tier = int(g.get("tier") or 0)
+                    g_key = (g_cid, g_tier) if (g_cid, g_tier) in op_pool else None
+                    if g_key is None and len(char_tiers.get(g_cid, ())) == 1:
+                        only_tier = next(iter(char_tiers[g_cid]))
+                        if (g_cid, only_tier) in op_pool:
+                            g_key = (g_cid, only_tier)
+                    if g_key is not None and seat not in op_pool[g_key]["in_shop_seats"]:
+                        op_pool[g_key]["in_shop_seats"].append(seat)
 
         operators_out = []
         tier_stats = {t: {"tier": t, "operator_kinds": 0, "total_copies": 0, "taken_copies": 0, "remaining_copies": 0, "equip_kinds": 0} for t in range(1, 7)}

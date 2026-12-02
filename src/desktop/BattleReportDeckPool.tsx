@@ -520,7 +520,7 @@ export function BattleReportDeckPool({
               const inMyShop = selfSeat !== null && op.inShopSeats.includes(selfSeat);
 
               return (
-                <article key={op.charId} className="d-wish-card" data-status={item.status}>
+                <article key={`${op.charId}:${op.tier}`} className="d-wish-card" data-status={item.status}>
                   <div className="d-wish-top">
                     <CompactOperatorBadge name={op.name} size={28} />
                     <div className="d-wish-ident">
@@ -672,7 +672,7 @@ export function BattleReportDeckPool({
               const remPct = op.totalCopies > 0 ? (op.remaining / op.totalCopies) * 100 : 0;
               return (
                 <button
-                  key={op.charId}
+                  key={`${op.charId}:${op.tier}`}
                   type="button"
                   className="d-pool-card"
                   data-wished={wished}

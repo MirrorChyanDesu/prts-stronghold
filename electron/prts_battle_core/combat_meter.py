@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
 from .operator_catalog import (
+    CHESS_BY_IDENTIFIER,
+    format_diy_placeholder,
     is_stage_device,
     is_summon_token,
     resolve_operator_name,
@@ -600,7 +602,14 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
             dmg = float(hit.get("damage") or 0.0)
             if dmg <= 0 or seat not in range(1, 5):
                 continue
-            name = hit.get("operator_name") or resolve_operator_name(char_id, f"干员 #{ident}")
+            default_label = f"干员 #{ident}"
+            if not hit.get("operator_name") and not hit.get("char_id") and is_official and isinstance(ident, int):
+                chess_entry = CHESS_BY_IDENTIFIER.get(ident)
+                if chess_entry is not None:
+                    diy_label = format_diy_placeholder(str(chess_entry.get("chess_id") or ""))
+                    if diy_label:
+                        default_label = diy_label
+            name = hit.get("operator_name") or resolve_operator_name(char_id, default_label)
             for target_map in (operator_totals, round_ops):
                 entry = target_map.setdefault(
                     (seat, char_id),

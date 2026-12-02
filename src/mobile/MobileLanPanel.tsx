@@ -80,7 +80,7 @@ export function useMobileLanSync(
           let reportRound = 0;
           try {
             if (next.payload.report) {
-              const parsed = readBattleReport(next.payload.report);
+              const parsed = readBattleReport(next.payload.report, { assumeCurrentSeason: true });
               reportBans = parsed.bannedCovenants;
               reportRound = parsed.current || parsed.rounds.at(-1)?.number || 0;
             }
@@ -158,7 +158,7 @@ export function MobileLanPanel({
 
   let liveReport: BattleReport | null = null;
   try {
-    if (lan?.payload?.report) liveReport = readBattleReport(lan.payload.report);
+    if (lan?.payload?.report) liveReport = readBattleReport(lan.payload.report, { assumeCurrentSeason: true });
   } catch {
     liveReport = null;
   }

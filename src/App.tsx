@@ -412,7 +412,7 @@ export default function App() {
       latestReport = feed.report;
       latestRun = feed.reportRun;
       try {
-        const parsed = feed.report === null ? null : readBattleReport(feed.report);
+        const parsed = feed.report === null ? null : readBattleReport(feed.report, { assumeCurrentSeason: true });
         setRecords(previous => updateLiveReport(previous, parsed, feed.reportRun, Date.now()));
       } catch {
         setReportStatus('incompatible');

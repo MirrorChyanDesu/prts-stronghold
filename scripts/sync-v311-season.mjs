@@ -32,9 +32,10 @@ const general = activity.autoChessData;
 const characters = JSON.parse(characterBytes);
 const skillTable = JSON.parse(skillBytes);
 const paths = ['src/data/pactEncyclopediaData.json', 'src/data/operatorReference.json',
-  'electron/prts_battle_core/stronghold_catalog.json', 'electron/prts_battle_core/enemy_power.json'];
+  'electron/prts_battle_core/stronghold_catalog.json', 'electron/prts_battle_core/enemy_power.json',
+  'src/data/strongholdChessCatalog.json'];
 const originals = await Promise.all(paths.map(path => readFile(local(path), 'utf8')));
-const [pact, reference, catalog] = originals.map(s => JSON.parse(s));
+const [pact, reference, catalog, , chessCatalog] = originals.map(s => JSON.parse(s));
 const bondNames = ids => (ids ?? []).map(id => season.bondInfoDict[id].name);
 const timing = { SERVER_BATTLE_FIN: '战斗结束', IN_BATTLE: '战斗中', SERVER_PREP_FIN: '休整期结束',
   SERVER_GAIN: '获得时', SERVER_REFRESH_SHOP: '刷新商店时', SERVER_CHESS_SOLD: '出售时',
@@ -86,6 +87,7 @@ pact.strategies = values(season.bandDataListDict).map(band => {
     image: '/assets/strategies/' + String(band.sortId - 1).padStart(2, '0') + '.png' };
 });
 
+catalog.version = 'V3_1_1';
 catalog.operators = pairs(entries(characters).map(([id, row]) => [id, row.name.trim()]));
 catalog.strategists = {};
 for (const strategy of pact.strategies) {
@@ -206,7 +208,19 @@ assert.deepEqual(Object.keys(catalog.trap_by_id).map(Number), Array.from({ lengt
 assert.equal(catalog.chess_by_id[288].chess_id, 'chess_char_5_diy1_a');
 assert.equal(catalog.chess_by_id[300].chess_id, 'chess_char_5_diy1_b');
 for (const [path, png] of portraits) await writeFile(path, png);
-for (const [i, data] of [pact, reference, catalog, power].entries()) {
+chessCatalog.version = 'V3_1_1';
+chessCatalog.chess = pairs(entries(catalog.chess_by_id).map(([id, v]) => [id, [v.chess_id, v.char_id, v.name, v.tier, v.is_golden]]));
+chessCatalog.traps = pairs(entries(catalog.trap_by_id).map(([id, v]) => [id, [v.trap_id, v.name]]));
+const knownPactOrAssist = new Set([...pact.operators.map(op => op.charId), ...chessCatalog.v311OnlyCharIds ?? []]);
+for (const cid of Object.keys(chessCatalog.extraOperators ?? {})) {
+  if (characters[cid]?.name && !pact.operators.some(op => op.charId === cid)) chessCatalog.extraOperators[cid] = characters[cid].name.trim();
+}
+for (const [id, data] of entries(characters)) {
+  if (id.startsWith('char_') && data?.name?.trim() && !pact.operators.some(op => op.charId === id) && !(id in (chessCatalog.extraOperators ?? {}))) {
+    chessCatalog.extraOperators[id] = data.name.trim();
+  }
+}
+for (const [i, data] of [pact, reference, catalog, power, chessCatalog].entries()) {
   const pretty = i === 1 || i === 3;
   const json = JSON.stringify(data, null, pretty ? 2 : undefined) + (pretty ? '\n' : '');
   const result = originals[i].includes('\r\n') ? json.replaceAll('\n', '\r\n') : json;

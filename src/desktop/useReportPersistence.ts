@@ -33,10 +33,12 @@ function fingerprintRecord(entry: ReportRecord): string {
   const rounds = entry.report.rounds;
   const lastRound = rounds[rounds.length - 1];
   const bossKeys = rounds.reduce((acc, r) => acc + Object.keys(r.bossDamage).length + r.bossOfficial.length + r.bossUplinkRows.length, 0);
+  const bossOpSig = rounds.map(r => r.bossOfficial.map(h => h.operatorName ?? '').join(',')).join(';');
   const manualNames = entry.manualNames ? JSON.stringify(entry.manualNames) : '';
   return [
     recordStorageId(entry),
     entry.label,
+    entry.report.catalogVersion ?? '',
     entry.report.current ?? 0,
     rounds.length,
     lastRound?.phase ?? '',
@@ -44,6 +46,7 @@ function fingerprintRecord(entry: ReportRecord): string {
     lastRound?.assistsStatus ?? '',
     lastRound?.selfLeaks ?? '',
     bossKeys,
+    bossOpSig,
     Object.keys(entry.report.eliminated).length,
     entry.report.telemetry?.operators.length ?? 0,
     entry.report.telemetry?.operators.reduce((sum, op) => sum + op.totalDamage, 0) ?? 0,

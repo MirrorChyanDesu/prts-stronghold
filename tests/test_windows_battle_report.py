@@ -1703,6 +1703,96 @@ class MumuCaptureDetectionTests(unittest.TestCase):
         self.assertEqual(by_id3['miraShip'], {'bond_id': 'miraShip', 'stacks': 10, 'count': 2, 'active': True})
         self.assertEqual(by_id3['suntShip'], {'bond_id': 'suntShip', 'stacks': 0, 'count': 4, 'active': True})
 
+    def test_v311_shifted_identifiers_and_no_char_number_collision_on_diy(self):
+        from electron.prts_battle_core.combat_meter import build_protocol_telemetry
+
+        stats = MatchStats()
+        stats.battle_config = {'mode_id': 'mode_multi_abyss'}
+        stats.set_players({1: 'Alpha', 2: 'Bravo', 3: 'Charlie', 4: 'Delta'})
+        # Without 300 squad slots, DIY #301/#306/#311 must NOT misresolve as 刻刀/惊蛰/泥岩!
+        stats.set_phase(14, 'boss')
+        stats.add_step(14, 1, [(20, (2, 266, 4885000, 1, 226, 3140000, 3, 301, 6456000))], uplink=False)
+        # Also verify #218 -> 暴躁铁皮, #286 -> 镜匠, #306/#311 do not collide
+        stats.set_phase(15, 'boss')
+        stats.add_step(15, 1, [(20, (3, 218, 2369000, 4, 286, 900000, 2, 306, 800000))], uplink=False)
+        snap = stats.snapshot()
+        self.assertEqual(snap['battle_config'].get('catalog_version'), 'V3_1_1')
+
+        r14 = snap['rounds'][14]['boss_official']
+        self.assertEqual(r14[0]['char_id'], 'char_4193_lemuen')
+        self.assertEqual(r14[0]['operator_name'], '蕾缪安')
+        self.assertEqual(r14[1]['char_id'], 'char_4055_bgsnow')
+        self.assertEqual(r14[1]['operator_name'], '鸿雪')
+        self.assertEqual(r14[2].get('char_id', ''), '')
+        self.assertEqual(r14[2].get('operator_name', ''), '')
+
+        r15 = snap['rounds'][15]['boss_official']
+        self.assertEqual(r15[0]['char_id'], 'char_618_acrbot')
+        self.assertEqual(r15[0]['operator_name'], '“暴躁铁皮”')
+        self.assertEqual(r15[1]['char_id'], 'char_4169_caledo')
+        self.assertEqual(r15[1]['operator_name'], '镜匠')
+        self.assertEqual(r15[2].get('char_id', ''), '')
+        self.assertEqual(r15[2].get('operator_name', ''), '')
+
+        # Telemetry should show friendly DIY placeholder instead of 刻刀
+        tele = build_protocol_telemetry(snap)
+        self.assertIsNotNone(tele)
+        names_by_cid = {op['char_id']: op['name'] for op in tele['operators']}
+        self.assertEqual(names_by_cid.get('slot_301'), '自选外援（5本#2）')
+        self.assertEqual(names_by_cid.get('slot_306'), '自选外援（6本#1）')
+
+    def test_same_assist_operator_in_both_tier5_and_tier6_diy_slots(self):
+        stats = MatchStats()
+        stats.battle_config = {'mode_id': 'mode_multi_abyss'}
+        stats.set_players({2: 'Bravo', 4: 'Delta'})
+        # Same assist operator (望 char_2027_wang) placed in tier-5 DIY#1 on seat 2 and tier-6 DIY#4 on seat 4
+        stats.set_roster_squads({
+            2: [{'chess_id': 'chess_char_5_diy1_a', 'char_id': 'char_2027_wang', 'bonds': ('yanShip',), 'is_banned': False}],
+            4: [{'chess_id': 'chess_char_6_diy4_a', 'char_id': 'char_2027_wang', 'bonds': ('yanShip',), 'is_banned': False}],
+        })
+        stats.set_shops([
+            {
+                'seat': 2,
+                'round': 14,
+                'shop_level': 5,
+                'pieces': {901: 288},  # V3_1_1 288 = chess_char_5_diy1_a
+                'positions': {901: 1},
+                'equips': {},
+                'traps': {},
+                'shop': [{'slot': 0, 'price': 5, 'chess_id': 288, 'frozen': 0}],
+            },
+            {
+                'seat': 4,
+                'round': 14,
+                'shop_level': 6,
+                'pieces': {902: 309},  # V3_1_1 309 = chess_char_6_diy4_b (golden)
+                'positions': {902: 2},
+                'equips': {},
+                'traps': {},
+                'shop': [{'slot': 0, 'price': 6, 'chess_id': 297, 'frozen': 0}],
+            },
+        ])
+        stats.set_phase(14, 'boss')
+        # Seat 2 deploys golden chess_char_5_diy1_b (#300), Seat 4 deploys normal chess_char_6_diy4_a (#297)
+        stats.add_step(14, 1, [(20, (2, 300, 7200000, 4, 297, 5100000))], uplink=False)
+        snap = stats.snapshot()
+        official = snap['rounds'][14]['boss_official']
+        self.assertEqual(official[0]['char_id'], 'char_2027_wang')
+        self.assertEqual(official[0]['operator_name'], '望')
+        self.assertEqual(official[1]['char_id'], 'char_2027_wang')
+        self.assertEqual(official[1]['operator_name'], '望')
+
+        pool_wang = [op for op in snap['deck_pool']['operators'] if op['char_id'] == 'char_2027_wang']
+        self.assertEqual(len(pool_wang), 2)
+        t5 = next(op for op in pool_wang if op['tier'] == 5)
+        t6 = next(op for op in pool_wang if op['tier'] == 6)
+        self.assertEqual(t5['total_copies'], 8)
+        self.assertEqual(t5['taken_by'], {'2': 1})
+        self.assertEqual(t5['in_shop_seats'], [2])
+        self.assertEqual(t6['total_copies'], 5)
+        self.assertEqual(t6['taken_by'], {'4': 3})
+        self.assertEqual(t6['in_shop_seats'], [4])
+
 
 if __name__ == '__main__':
     unittest.main()

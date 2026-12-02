@@ -43,6 +43,28 @@ try {
         throw "dist/ 构建产物属于 $($builtProduct.id)，与目标产品 $Product 不一致；请勿跳过前端构建或重新设置 PRTS_PRODUCT=$Product。"
     }
 
+    $workerDir = $productConfig.desktop.workerRuntimeDir
+    $workerCorePairs = @(
+        @{ Source = 'electron/prts_battle_core/stronghold_catalog.json'; Built = "$workerDir/_internal/prts_battle_core/stronghold_catalog.json" },
+        @{ Source = 'electron/prts_battle_core/enemy_power.json'; Built = "$workerDir/_internal/prts_battle_core/enemy_power.json" }
+    )
+    foreach ($pair in $workerCorePairs) {
+        if (!(Test-Path -LiteralPath $pair.Built -PathType Leaf)) {
+            throw "缺少战报 Worker 数据文件：$($pair.Built)，请先运行 ./scripts/build-windows-worker.ps1 -Product $Product。"
+        }
+        $srcHash = (Get-FileHash -LiteralPath $pair.Source -Algorithm SHA256).Hash
+        $dstHash = (Get-FileHash -LiteralPath $pair.Built -Algorithm SHA256).Hash
+        if ($srcHash -ne $dstHash) {
+            throw "战报 Worker 内置数据已过期：$($pair.Built) 与 $($pair.Source) 不一致，请先运行 ./scripts/build-windows-worker.ps1 -Product $Product 重建。"
+        }
+    }
+    $workerExeTime = (Get-Item -LiteralPath $workerExe).LastWriteTimeUtc
+    $newestPy = Get-ChildItem -LiteralPath 'electron/battle-report-worker.py', 'electron/prts_battle_core' -Filter '*.py' -Recurse |
+        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    if ($newestPy -and $workerExeTime -lt $newestPy.LastWriteTimeUtc) {
+        throw "战报 Worker 可执行文件已过期（早于 $($newestPy.FullName)），请先运行 ./scripts/build-windows-worker.ps1 -Product $Product 重建。"
+    }
+
     $probe = '' | & $workerExe '--battle-report-check'
     if ($LASTEXITCODE -ne 0 -or $probe -notcontains 'PRTS_BATTLE_REPORT_READY') {
         throw "战报运行库未就绪，请先运行 ./scripts/build-windows-worker.ps1 -Product $Product。"

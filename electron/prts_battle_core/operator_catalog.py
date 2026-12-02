@@ -19,6 +19,8 @@ def _load_catalog() -> dict[str, Any]:
 
 
 _CATALOG = _load_catalog()
+CATALOG_VERSION: str = str(_CATALOG.get("version") or "V3_1_1")
+_DIY_CHESS_RE = re.compile(r"^chess_char_(\d+)_diy(\d+)(?:_[ab])?$", re.IGNORECASE)
 
 OPERATOR_NAMES_BY_CHAR_ID: dict[str, str] = {
     **(_CATALOG.get("operators") or {}),
@@ -287,6 +289,11 @@ def get_shop_slots(mode_id: str, shop_level: int) -> dict[str, int]:
     return dict(DEFAULT_SHOP_SLOTS.get(level, DEFAULT_SHOP_SLOTS[4]))
 
 
+def format_diy_placeholder(chess_id: str) -> str:
+    m = _DIY_CHESS_RE.match((chess_id or "").strip())
+    return f"自选外援（{m.group(1)}本#{m.group(2)}）" if m else ""
+
+
 def _extract_char_number(char_id: str) -> int | None:
     parts = (char_id or "").strip().split("_")
     if len(parts) >= 3 and parts[0] in ("char", "token") and parts[1].isdigit():
@@ -298,21 +305,23 @@ def resolve_char_by_numeric_id(identifier: int, squad_char_ids: tuple[str, ...] 
     """Unambiguously map numeric operator/chess identifier to (char_id, display_name)."""
     if identifier < 0:
         return ("", "")
-    # 1. Exact V3_1 chess identifier lookup (0..309)
-    chess_entry = CHESS_BY_IDENTIFIER.get(identifier)
-    if chess_entry is not None and chess_entry.get("char_id"):
-        cid = str(chess_entry["char_id"])
-        if not squad_char_ids or cid in squad_char_ids:
+    # 1. Exact chess identifier lookup (0..311): never fall through to char_NNN regex on DIY slots
+    if identifier in CHESS_BY_IDENTIFIER:
+        chess_entry = CHESS_BY_IDENTIFIER[identifier]
+        cid = str(chess_entry.get("char_id") or "")
+        if cid and (not squad_char_ids or cid in squad_char_ids):
             return (cid, resolve_operator_name(cid))
-    if identifier <= 0:
         return ("", "")
-    # 2. Match numeric segment inside squad char_ids (e.g., 1035 -> char_1035_wisdel)
+    # 2. Trap/equip identifiers (312..427) never fall through to char_NNN operator matching
+    if identifier in TRAP_BY_IDENTIFIER or identifier <= 0:
+        return ("", "")
+    # 3. Match numeric segment inside squad char_ids (e.g., 1035 -> char_1035_wisdel)
     if squad_char_ids:
         matches = [cid for cid in dict.fromkeys(squad_char_ids) if _extract_char_number(cid) == identifier]
         if len(matches) == 1:
             cid = matches[0]
             return (cid, resolve_operator_name(cid))
-    # 3. Fallback to global catalog numeric segment if unique
+    # 4. Fallback to global catalog numeric segment if unique
     catalog_matches = [cid for cid in OPERATOR_NAMES_BY_CHAR_ID if _extract_char_number(cid) == identifier]
     if len(catalog_matches) == 1:
         cid = catalog_matches[0]

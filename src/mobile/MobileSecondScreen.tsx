@@ -61,7 +61,7 @@ export function MobileSecondScreen({
 
   const report = useMemo<BattleReport | null>(() => {
     try {
-      return lan.payload?.report ? readBattleReport(lan.payload.report) : null;
+      return lan.payload?.report ? readBattleReport(lan.payload.report, { assumeCurrentSeason: true }) : null;
     } catch {
       return null;
     }

@@ -109,7 +109,7 @@ export default function BattleReportsView({
       latest = feed.report;
       latestRun = feed.reportRun;
       try {
-        const report = feed.report === null ? null : readBattleReport(feed.report);
+        const report = feed.report === null ? null : readBattleReport(feed.report, { assumeCurrentSeason: true });
         const seenAt = Date.now();
         setLocalRecords(previous => updateLiveReport(previous, report, feed.reportRun, seenAt));
       } catch { setLocalStatus('incompatible'); }
