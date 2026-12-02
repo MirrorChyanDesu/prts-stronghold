@@ -81,9 +81,9 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-03 01:58
-- **同步基线提交**：`9f1796d` → 本次热更域名优先与 `3.0.0-p3` 放量提交
-- **最新验证结果**：`npm test` **396/396 全绿**（`tsc --noEmit` + TS `215/215` + Node `107/107` + Python `74/74`）+ Android `HotUpdateFiles.java` `javac` 零错 + 线上 Win/Android 清单与双域实包下载全绿
+- **最后更新**：2026-12-03 02:01
+- **同步基线提交**：最新 `main` + 本次四端公开热更全量收口提交
+- **最新验证结果**：`npm test` **396/396 全绿**（`tsc --noEmit` + TS `215/215` + Node `107/107` + Python `74/74`）+ Android `HotUpdateFiles.java` `javac` 零错 + 线上全四端（Full/Lite × Win/Android）清单与实包下载全绿
 - **线上生产实时态**：
   - **后端 API**：`prts-stronghold-api`（Version `caf2c98d-e33b-4c74-95c1-0d73fdd1e05a`），已绑定 `api.prts325.top` / `cdn.prts325.top`（兼容 `.ggff.net`）；支持匿名 `/v1/comps/sync` 边缘缓存 + `ETag`/`304` + 写操作实时失效、`HEAD /health`、`manifest` `stale-while-revalidate=300`；D1/R2/DirectMail 熔断正常。
   - **网页广场**：`https://plaza.prts325.top`（`prts-stronghold-plaza` Version `28e8f66e-20e5-4d67-b5db-e7d27d716460`），`wrangler.plaza.toml` 已固化自定义域名；首屏剥离 641 KB `data-opref` 预加载、加 `preconnect`、改图鉴悬停按需预热。
@@ -91,7 +91,8 @@ npm run build
   - **KV `stable` 热更现网（双层 `3.x` 通道，顶层 `ui=null`）**：
     - `stronghold/win`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3/PRTS-HotUI-stronghold-p3.zip`，`2,045,808 B`，`sha256=0d9c6c3a22697fce…`）｜ `3.1.0` → **`3.1.0-p6`**（`hot-3x-p7/PRTS-HotUI-stronghold-3.1.0-p6.zip`，保留未动）
     - `stronghold/android`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3/PRTS-HotUI-stronghold-android-p3.zip`，`1,873,199 B`，`sha256=dd93080281f11036…`）｜ `3.1.0` → **`3.1.0-p5`**（`hot-3x-p8/PRTS-HotUI-stronghold-android-p5.zip`，`1,873,199 B`）
-    - `telemetry/win` & `telemetry/android`：`3.0.0` → **`3.0.0-p1`**（`hot-300-p2`）｜ `3.1.0` → `ui=null`
+    - `telemetry/win`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p3-lite/PRTS-HotUI-telemetry-3.0.0-p2.zip`，`1,843,845 B`，`sha256=3690a6ebd2644216…`，`x-prts-asset-origin: kv`）｜ `3.1.0` → `ui=null`
+    - `telemetry/android`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p3-lite-a/PRTS-HotUI-telemetry-android-3.0.0-p2.zip`，`1,791,987 B`，`sha256=e63a4381c17b4d68…`，`x-prts-asset-origin: kv`）｜ `3.1.0` → `ui=null`
   - **最新原生底壳**：本机 `release/PRTS-Stronghold-Full-3.0.0-Win64.exe` 已重打最新 `v3.0.0` 便携版（`150,912,583 B`，`sha256=3b94b81648375a89…`，含最新主进程 `api.prts325.top` 优先热更与 `plaza-net` 旁路，与全员共用 `3.0.0` 热更通道，不入 Git）；夸克网盘可按需静默替换为该同号 `3.0.0` EXE。
 - **近期核心改动（12-02 ~ 12-03）**：
   - `2aa5c8a`：落地 `prtsEndpoints.ts` 单源端点、图床/工单媒体回退、接口总超时与非幂等 POST 防重放、`plaza-net` `gzip/br` 与取消信号、Worker 边缘缓存及网页广场首屏减重 604 KB。
