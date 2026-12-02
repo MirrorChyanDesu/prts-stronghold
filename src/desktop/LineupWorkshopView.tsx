@@ -1782,7 +1782,14 @@ export function LineupWorkshopView({
     <section className="w-shell" aria-label="阵容工坊" hidden={!visible} data-testid="lineup-workshop">
       {/* 1. Top Global Toolbar */}
       <header className="w-topbar">
-        <div className="w-topbar-left">
+        <div className="w-topbar-primary">
+          <span
+            className={`w-seq-pill is-${lineupSequence}`}
+            title={lineupSequence === 'seq1' ? '当前编辑版本：序列 I（12.2 最新）' : '当前编辑版本：序列 0（历史公式）'}
+          >
+            {lineupSequence === 'seq1' ? '序列 I' : '序列 0'}
+          </span>
+
           <div className="w-title-wrap">
             <input
               ref={titleInputRef}
@@ -1813,6 +1820,8 @@ export function LineupWorkshopView({
               </button>
             ))}
           </div>
+
+          <span className="w-topbar-sep" aria-hidden="true" />
 
           <div className="w-strat-box" ref={stratBoxRef}>
             <div className="w-popover-anchor">
@@ -1899,199 +1908,209 @@ export function LineupWorkshopView({
             />
           </div>
 
-          <div className="w-topbar-row2">
-            <span className={`w-seq-pill is-${lineupSequence}`} title={lineupSequence === 'seq1' ? '当前编辑版本：序列 I（12.2 最新）' : '当前编辑版本：序列 0（历史公式）'}>
-              {lineupSequence === 'seq1' ? '序列 I' : '序列 0'}
-            </span>
+          <div className="w-topbar-commit">
+            <button
+              type="button"
+              className="w-btn w-btn-primary"
+              onClick={handleValidateAndSave}
+            >
+              <Save size={13} />
+              <span>校验并保存</span>
+            </button>
+            <button
+              type="button"
+              className={`w-btn w-btn-plaza${lineup.cloudCompId ? ' is-published' : ''}`}
+              disabled={plazaBusy}
+              title={lineup.cloudCompId ? '原位更新已发布的社区广场版本（保留点赞与评论）' : '一键发布当前阵容到全站社区广场'}
+              onClick={() => void handlePublishToPlaza()}
+            >
+              <CloudUpload size={13} />
+              <span>{plazaBusy ? '同步中…' : lineup.cloudCompId ? '更新线上' : '发布到广场'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="w-topbar-secondary">
+          <div className="w-topbar-files" role="toolbar" aria-label="阵容快捷操作">
+            <button
+              type="button"
+              className="w-btn w-btn-tool"
+              title="新建空白阵容"
+              onClick={() => {
+                setJsonMenuOpen(false);
+                loadLineupIntoEditor(createDefaultWorkshopLineup(catalog), '已新建空白阵容');
+              }}
+            >
+              <FilePlus2 size={13} />
+              <span>新建空白</span>
+            </button>
+            <button
+              type="button"
+              className="w-btn w-btn-tool"
+              title="载入本地已保存阵容"
+              onClick={() => {
+                setJsonMenuOpen(false);
+                setConfirmDeleteId(null);
+                setDialog('savedLibrary');
+              }}
+            >
+              <FolderOpen size={13} />
+              <span>载入本地 ({savedLineups.length})</span>
+            </button>
+            <button
+              type="button"
+              className="w-btn w-btn-tool"
+              title={`默认模板 / 复刻 (${templateTotalCount})`}
+              onClick={() => {
+                setJsonMenuOpen(false);
+                setDialog('officialTemplates');
+              }}
+            >
+              <Sparkles size={13} />
+              <span>默认模板<span className="w-compact-hide"> / 复刻</span> ({templateTotalCount})</span>
+            </button>
+          </div>
+
+          <div className="w-topbar-views" role="tablist" aria-label="工坊子视图">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subView === 'stages'}
+              className="w-view-tab"
+              onClick={() => setSubView('stages')}
+            >
+              <span>① 阶段与回合配置</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subView === 'maps'}
+              className="w-view-tab"
+              title="选填：配置各战场最终站位"
+              onClick={() => setSubView('maps')}
+            >
+              <span>② 全地图最终站位</span>
+              <span className={`w-view-badge${configuredMapsCount > 0 ? ' is-active' : ''}`}>
+                {configuredMapsCount}/{catalog.maps.length}
+              </span>
+            </button>
+          </div>
+
+          <div className="w-topbar-utils">
             <span className={`w-draft-status is-${draftStatus}`} title="每次编辑后 400ms 自动保存到本地草稿">
               {draftLabel}
             </span>
 
-            <div className="w-topbar-tools" role="toolbar" aria-label="阵容快捷操作">
+            <span className="w-topbar-sep" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="w-btn w-btn-tool"
+              title="预览阵容卡片"
+              onClick={() => setDialog('previewCard')}
+            >
+              <Eye size={13} />
+              <span>预览卡片</span>
+            </button>
+            <button
+              type="button"
+              className="w-btn w-btn-tool"
+              title="预览实战跟打视图"
+              onClick={() => {
+                setPreviewRound(1);
+                setDialog('previewGuide');
+              }}
+            >
+              <Layers size={13} />
+              <span>预览跟打</span>
+            </button>
+            <button
+              type="button"
+              className="w-btn w-btn-tool w-btn-gold-outline"
+              title="导出长图一图流"
+              onClick={() => {
+                setJsonMenuOpen(false);
+                void openInfographicModal();
+              }}
+            >
+              <ImageIcon size={13} />
+              <span>导出一图流</span>
+            </button>
+            <div className="w-popover-anchor" ref={jsonMenuRef}>
               <button
                 type="button"
                 className="w-btn w-btn-tool"
+                aria-expanded={jsonMenuOpen}
+                title="分享码与 JSON 导入导出"
                 onClick={() => {
-                  setJsonMenuOpen(false);
-                  loadLineupIntoEditor(createDefaultWorkshopLineup(catalog), '已新建空白阵容');
+                  setJsonMenuOpen(v => !v);
+                  setStratMenuOpen(false);
                 }}
               >
-                <FilePlus2 size={13} />
-                <span>新建空白</span>
+                <Share2 size={13} />
+                <span>分享<span className="w-compact-hide"> / 导入</span></span>
+                <ChevronDown size={11} />
               </button>
-              <button
-                type="button"
-                className="w-btn w-btn-tool"
-                onClick={() => {
-                  setJsonMenuOpen(false);
-                  setConfirmDeleteId(null);
-                  setDialog('savedLibrary');
-                }}
-              >
-                <FolderOpen size={13} />
-                <span>载入本地 ({savedLineups.length})</span>
-              </button>
-              <button
-                type="button"
-                className="w-btn w-btn-tool"
-                onClick={() => {
-                  setJsonMenuOpen(false);
-                  setDialog('officialTemplates');
-                }}
-              >
-                <Sparkles size={13} />
-                <span>默认模板 / 复刻 ({templateTotalCount})</span>
-              </button>
-              <button
-                type="button"
-                className="w-btn w-btn-tool w-btn-gold-outline"
-                onClick={() => {
-                  setJsonMenuOpen(false);
-                  void openInfographicModal();
-                }}
-              >
-                <ImageIcon size={13} />
-                <span>导出一图流</span>
-              </button>
-              <div className="w-popover-anchor" ref={jsonMenuRef}>
-                <button
-                  type="button"
-                  className="w-btn w-btn-tool"
-                  aria-expanded={jsonMenuOpen}
-                  onClick={() => {
-                    setJsonMenuOpen(v => !v);
-                    setStratMenuOpen(false);
-                  }}
-                >
-                  <Share2 size={13} />
-                  <span>分享 / 导入</span>
-                  <ChevronDown size={11} />
-                </button>
-                {jsonMenuOpen && (
-                  <div className="w-popover is-narrow" role="menu" aria-label="分享与 JSON 导入导出">
-                    <div className="w-menu-list">
+              {jsonMenuOpen && (
+                <div className="w-popover is-narrow is-align-right" role="menu" aria-label="分享与 JSON 导入导出">
+                  <div className="w-menu-list">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="w-menu-item"
+                      onClick={() => {
+                        setJsonMenuOpen(false);
+                        void handleCopyShareCode();
+                      }}
+                    >
+                      <Share2 size={14} />
+                      <span>复制分享码 (PRTS# / PRTS1)</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="w-menu-item"
+                      onClick={() => {
+                        setJsonMenuOpen(false);
+                        setImportError('');
+                        setDialog('importJson');
+                      }}
+                    >
+                      <Upload size={14} />
+                      <span>导入分享码 / JSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="w-menu-item"
+                      onClick={() => {
+                        setJsonMenuOpen(false);
+                        void handleExportJson();
+                      }}
+                    >
+                      <Download size={14} />
+                      <span>导出 JSON 备份</span>
+                    </button>
+                    {lineup.cloudCompId && (
                       <button
                         type="button"
                         role="menuitem"
                         className="w-menu-item"
+                        disabled={plazaBusy}
                         onClick={() => {
                           setJsonMenuOpen(false);
-                          void handleCopyShareCode();
+                          void handleDeleteFromPlaza();
                         }}
                       >
-                        <Share2 size={14} />
-                        <span>复制分享码 (PRTS# / PRTS1)</span>
+                        <CloudOff size={14} />
+                        <span>撤回线上发布</span>
                       </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="w-menu-item"
-                        onClick={() => {
-                          setJsonMenuOpen(false);
-                          setImportError('');
-                          setDialog('importJson');
-                        }}
-                      >
-                        <Upload size={14} />
-                        <span>导入分享码 / JSON</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="w-menu-item"
-                        onClick={() => {
-                          setJsonMenuOpen(false);
-                          void handleExportJson();
-                        }}
-                      >
-                        <Download size={14} />
-                        <span>导出 JSON 备份</span>
-                      </button>
-                      {lineup.cloudCompId && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="w-menu-item"
-                          disabled={plazaBusy}
-                          onClick={() => {
-                            setJsonMenuOpen(false);
-                            void handleDeleteFromPlaza();
-                          }}
-                        >
-                          <CloudOff size={14} />
-                          <span>撤回线上发布</span>
-                        </button>
-                      )}
-                    </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
-        </div>
-
-        <div className="w-topbar-views" role="tablist" aria-label="工坊子视图">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subView === 'stages'}
-            className="w-view-tab"
-            onClick={() => setSubView('stages')}
-          >
-            <span>① 阶段与回合配置</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subView === 'maps'}
-            className="w-view-tab"
-            onClick={() => setSubView('maps')}
-          >
-            <span>② 全地图最终站位（选填）</span>
-            <span className={`w-view-badge${configuredMapsCount > 0 ? ' is-active' : ''}`}>
-              {configuredMapsCount}/{catalog.maps.length}
-            </span>
-          </button>
-        </div>
-
-        <div className="w-topbar-actions">
-          <button
-            type="button"
-            className="w-btn"
-            onClick={() => setDialog('previewCard')}
-          >
-            <Eye size={13} />
-            <span>预览卡片</span>
-          </button>
-          <button
-            type="button"
-            className="w-btn"
-            onClick={() => {
-              setPreviewRound(1);
-              setDialog('previewGuide');
-            }}
-          >
-            <Layers size={13} />
-            <span>预览跟打</span>
-          </button>
-          <button
-            type="button"
-            className="w-btn w-btn-primary"
-            onClick={handleValidateAndSave}
-          >
-            <Save size={13} />
-            <span>校验并保存</span>
-          </button>
-          <button
-            type="button"
-            className={`w-btn w-btn-plaza${lineup.cloudCompId ? ' is-published' : ''}`}
-            disabled={plazaBusy}
-            title={lineup.cloudCompId ? '原位更新已发布的社区广场版本（保留点赞与评论）' : '一键发布当前阵容到全站社区广场'}
-            onClick={() => void handlePublishToPlaza()}
-          >
-            <CloudUpload size={13} />
-            <span>{plazaBusy ? '同步中…' : lineup.cloudCompId ? '更新线上' : '发布到广场'}</span>
-          </button>
         </div>
       </header>
 
