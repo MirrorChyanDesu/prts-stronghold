@@ -1,4 +1,4 @@
-/* PRTS Stronghold Public Web Portal V3 (https://plaza.prts325.top) */
+/* PRTS Stronghold Public Web Portal V3.1 (https://plaza.prts325.top) */
 
 :root {
   --wp-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -11,6 +11,7 @@
   --wp-surface: #131315;
   --wp-surface-2: #1b1d20;
   --wp-border: #35373c;
+  --wp-portal-rev: "3.1";
 }
 
 html.prts-booting,

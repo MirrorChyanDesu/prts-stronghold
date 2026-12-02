@@ -307,6 +307,21 @@ export function WebLineupEditor({
   const prevStage = activeStageIdx > 0 ? lineup.stages[activeStageIdx - 1] : undefined;
   const nextStage = activeStageIdx >= 0 ? lineup.stages[activeStageIdx + 1] : undefined;
 
+  const selectedStrategist = useMemo(() => {
+    const raw = lineup.strategist.trim();
+    if (!raw) return undefined;
+    const exact = catalog.strategists.find(
+      s => s.name === raw || `${s.name} · ${s.title}` === raw || `${s.name}·${s.title}` === raw,
+    );
+    if (exact) return exact;
+    const head = raw.split(/\s*[·(（/／]\s*/)[0]?.trim();
+    if (head) {
+      const byHead = catalog.strategists.find(s => s.name === head || s.title === head);
+      if (byHead) return byHead;
+    }
+    return catalog.strategists.find(s => raw.includes(s.name));
+  }, [catalog.strategists, lineup.strategist]);
+
   const stageAlliances = useMemo(
     () => (activeStage ? computeLineupAlliances(lineup, activeStage.id, catalog) : []),
     [activeStage, catalog, lineup],
@@ -486,6 +501,45 @@ export function WebLineupEditor({
       setValidationIssues(res.issues);
       setModal('errors');
       return;
+    }
+    if (normalized.title.trim() === DEFAULT_WORKSHOP_TEMPLATE_TITLE) {
+      titleInputRef.current?.focus();
+      notify('请先修改「默认模板」标题后再发布到社区广场', 'warn');
+      return;
+    }
+    if (!normalized.cloudCompId) {
+      const tplComp = META_COMPS.find(c => c.id === DEFAULT_WORKSHOP_TEMPLATE_ID);
+      if (tplComp) {
+        const tplLineup = normalizeForSave(
+          metaCompGuideToWorkshopLineup(tplComp, catalog, {
+            targetSeasonId: normalized.seasonId,
+            titleOverride: normalized.title,
+          }),
+          activeStage?.id ?? '',
+          catalog,
+        );
+        const coreSig = (item: WorkshopLineup) => JSON.stringify({
+          strategist: item.strategist,
+          strategistNote: item.strategistNote,
+          build: item.summary.build,
+          tempo: item.summary.tempo,
+          gear: item.summary.gear,
+          stages: item.stages.map(s => ({
+            name: s.name, startRound: s.startRound, endRound: s.endRound,
+            recommendedLevel: s.recommendedLevel, stageNote: s.stageNote, gearNote: s.gearNote,
+            units: s.units.map(u => ({
+              opId: u.opId, tier: u.tier, skill: u.skill, module: u.module,
+              elite: u.elite, isCore: u.isCore, equips: u.equips, note: u.note,
+            })),
+          })),
+          prepZone: item.prepZone,
+          rounds: item.rounds,
+        });
+        if (coreSig(normalized) === coreSig(tplLineup)) {
+          notify('当前阵容与官方「默认模板」内容完全一致，请先修改为原创内容后再发布', 'warn');
+          return;
+        }
+      }
     }
     setPlazaBusy(true);
     try {
@@ -816,6 +870,14 @@ export function WebLineupEditor({
               <div className="we-field">
                 <span>推荐策略家（选填）</span>
                 <div className="we-strat-picker-row">
+                  {selectedStrategist?.image && (
+                    <img
+                      src={selectedStrategist.image}
+                      alt={selectedStrategist.name}
+                      className="we-strat-img"
+                      style={{ flexShrink: 0 }}
+                    />
+                  )}
                   <input
                     type="text"
                     className="we-input"

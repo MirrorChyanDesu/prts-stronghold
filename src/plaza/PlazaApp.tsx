@@ -33,6 +33,7 @@ import {
 } from '../data/strongholdData';
 import { PACT_BOSSES } from '../data/pactEncyclopedia';
 import {
+  CURRENT_SEASON_ID,
   CURRENT_SEQUENCE_ID,
   SEQUENCE_OPTIONS,
   getActiveSeasonCatalog,
@@ -42,7 +43,6 @@ import {
 } from '../data/seasonCatalog';
 import { rankCompsByBanState, type BanPickState } from '../utils/tacticalLogic';
 import {
-  DEFAULT_SOURCE_FILTER,
   filterAndSortEvaluations,
   loadFavoriteCompIds,
   resolveCompSourceKind,
@@ -193,6 +193,8 @@ const SORT_OPTIONS: readonly { id: CompSortMode; label: string }[] = [
   { id: 'date', label: '最新发布' },
 ];
 
+const INITIAL_PLAZA_SOURCE_FILTER: CompSourceFilterState = { all: false, tags: ['online'] };
+const LOCAL_SOURCE_FILTER: CompSourceFilterState = { all: false, tags: ['local'] };
 const SOURCE_FILTER_ITEMS: readonly { id: CompSourceTag; label: string }[] = [
   { id: 'local', label: '本地与内置' },
   { id: 'online', label: '线上共创' },
@@ -235,7 +237,7 @@ export function PlazaApp() {
   const [homeShowSubBans, setHomeShowSubBans] = useState(false);
   const [homeSpotlightTab, setHomeSpotlightTab] = useState<'hot' | 'easy' | 'mid' | 'hard' | 'community'>('hot');
   const [sequence, setSequence] = useState<CompSequenceId>(CURRENT_SEQUENCE_ID);
-  const [sourceFilter, setSourceFilter] = useState<CompSourceFilterState>(DEFAULT_SOURCE_FILTER);
+  const [sourceFilter, setSourceFilter] = useState<CompSourceFilterState>(INITIAL_PLAZA_SOURCE_FILTER);
   const [coreCovFilter, setCoreCovFilter] = useState<string>('');
   const [difficulty, setDifficulty] = useState('全部');
   const [sortMode, setSortMode] = useState<CompSortMode>('likes');
@@ -713,7 +715,7 @@ export function PlazaApp() {
   }, [navigate]);
 
   const handleCloneToWorkshop = useCallback((comp: MetaCompGuide) => {
-    const cloned = metaCompGuideToWorkshopLineup(comp, seasonCatalog);
+    const cloned = metaCompGuideToWorkshopLineup(comp, seasonCatalog, { targetSeasonId: CURRENT_SEASON_ID });
     cloned.title = `${comp.title} · 复刻`;
     delete cloned.cloudCompId;
     upsertSavedWorkshopLineup(cloned);
@@ -746,6 +748,7 @@ export function PlazaApp() {
         setShareDuplicateId(targetId);
         setShareError('该分享码阵容已在本地阵容库中，已避免重复导入');
         setSequence(resolveCompSequence(res.lineup.seasonId));
+        setSourceFilter(LOCAL_SOURCE_FILTER);
         return;
       }
       setSavedLocalLineups(loadSavedWorkshopLineups());
@@ -753,6 +756,7 @@ export function PlazaApp() {
       setShareText('');
       setShareDuplicateId(null);
       setSequence(resolveCompSequence(res.lineup.seasonId));
+      setSourceFilter(LOCAL_SOURCE_FILTER);
       navigate(`/comp/${encodeURIComponent(targetId)}`);
       notify(`已导入阵容「${res.lineup.title || '未命名阵容'}」`);
     } catch (err) {
@@ -1451,7 +1455,14 @@ export function PlazaApp() {
                           type="button"
                           aria-pressed={sequence === opt.id}
                           title={`${opt.label}（${opt.seasonLabel}）`}
-                          onClick={() => setSequence(opt.id)}
+                          onClick={() => {
+                            setSequence(opt.id);
+                            if (opt.id === 'seq0' && sourceFilter.tags[0] === 'online') {
+                              setSourceFilter(LOCAL_SOURCE_FILTER);
+                            } else if (opt.id === 'seq1' && sourceFilter.tags[0] === 'local') {
+                              setSourceFilter(INITIAL_PLAZA_SOURCE_FILTER);
+                            }
+                          }}
                         >
                           <span>{opt.label}</span>
                           <small className="d-seq-badge">{opt.badge}</small>
@@ -1461,15 +1472,8 @@ export function PlazaApp() {
                     })}
                   </div>
 
-                  {/* Exclusive 4-Mode Source Filter */}
+                  {/* Exclusive 3-Mode Source Filter (aligned with desktop 83e9d2b) */}
                   <div className="d-tabs d-source-tabs" role="radiogroup" aria-label="来源筛选">
-                    <button
-                      type="button"
-                      aria-pressed={sourceFilter.all}
-                      onClick={() => setSourceFilter(prev => toggleCompSourceFilter(prev, 'all'))}
-                    >
-                      全部 ({plazaSourceCounts.all})
-                    </button>
                     {SOURCE_FILTER_ITEMS.map(item => {
                       const cnt = item.id === 'local'
                         ? plazaSourceCounts.local
@@ -1559,15 +1563,33 @@ export function PlazaApp() {
               {!filtered.length && (
                 sequence === 'seq1' ? (
                   <div className="d-panel wp-empty wp-empty-seq1">
-                    <strong>当前「序列 I（V3_1_1 最新）」下暂无匹配阵容</strong>
+                    <strong>
+                      {sourceFilter.tags[0] === 'online'
+                        ? '序列 I 线上社区暂无匹配阵容'
+                        : sourceFilter.tags[0] === 'favorite'
+                          ? '序列 I 尚未收藏任何阵容'
+                          : '当前「序列 I（V3_1_1 最新）」本地暂无该版本阵容'}
+                    </strong>
                     <p>
-                      旧版 {sequenceCounts.seq0} 套官方公式与经典阵容已归档至「序列 0」；你可以立即切回序列 0 查阅，或基于官方「默认模板」直接创作序列 I 新版阵容。
+                      旧版 {sequenceCounts.seq0} 套官方公式与经典阵容已归档至「序列 0」；你可以切回序列 0 或线上共创查阅，也可基于官方「默认模板」直接创作序列 I 新版阵容。
                     </p>
                     <div className="d-inline" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+                      {sourceFilter.tags[0] !== 'online' && plazaSourceCounts.online > 0 && (
+                        <button
+                          type="button"
+                          className="d-button d-primary d-small"
+                          onClick={() => setSourceFilter(INITIAL_PLAZA_SOURCE_FILTER)}
+                        >
+                          查看序列 I 线上共创 ({plazaSourceCounts.online} 套)
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="d-button d-small"
-                        onClick={() => setSequence('seq0')}
+                        onClick={() => {
+                          setSequence('seq0');
+                          setSourceFilter(LOCAL_SOURCE_FILTER);
+                        }}
                       >
                         查看序列 0 历史经典阵容 ({sequenceCounts.seq0} 套)
                       </button>
@@ -1580,18 +1602,17 @@ export function PlazaApp() {
                           <Sparkles size={13} />套用官方默认模板创作序列 I 阵容
                         </button>
                       )}
-                      {(coreCovFilter || difficulty !== '全部' || searchQuery || !sourceFilter.all) && (
+                      {(coreCovFilter || difficulty !== '全部' || searchQuery) && (
                         <button
                           type="button"
                           className="d-button d-small"
                           onClick={() => {
                             setCoreCovFilter('');
                             setDifficulty('全部');
-                            setSourceFilter(DEFAULT_SOURCE_FILTER);
                             setSearchQuery('');
                           }}
                         >
-                          重置所有筛选
+                          重置筛选词
                         </button>
                       )}
                     </div>
@@ -1600,22 +1621,30 @@ export function PlazaApp() {
                   <div className="d-panel wp-empty">
                     <p>当前筛选条件下暂无匹配阵容。</p>
                     <div className="d-inline">
-                      {(coreCovFilter || difficulty !== '全部' || searchQuery || !sourceFilter.all) && (
+                      {sourceFilter.tags[0] !== 'local' && (
+                        <button
+                          type="button"
+                          className="d-button d-primary d-small"
+                          onClick={() => setSourceFilter(LOCAL_SOURCE_FILTER)}
+                        >
+                          切回序列 0 本地与内置 ({plazaSourceCounts.local} 套)
+                        </button>
+                      )}
+                      {(coreCovFilter || difficulty !== '全部' || searchQuery) && (
                         <button
                           type="button"
                           className="d-button d-small"
                           onClick={() => {
                             setCoreCovFilter('');
                             setDifficulty('全部');
-                            setSourceFilter(DEFAULT_SOURCE_FILTER);
                             setSearchQuery('');
                           }}
                         >
-                          重置所有筛选
+                          重置筛选词
                         </button>
                       )}
                       {isDesktopViewport && (
-                        <button type="button" className="d-button d-primary d-small" onClick={() => navigate('/workshop')}>
+                        <button type="button" className="d-button d-small" onClick={() => navigate('/workshop')}>
                           <Plus size={13} />去在线配阵创作新阵容
                         </button>
                       )}

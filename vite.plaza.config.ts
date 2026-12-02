@@ -28,7 +28,7 @@ function plazaPagesPlugin(): Plugin {
       }
       fs.writeFileSync(
         path.join(outDir, '_headers'),
-        '/index.html\n  Cache-Control: no-store, no-cache, must-revalidate\n/*\n  Cache-Control: no-store, no-cache, must-revalidate\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n',
+        '/\n  Cache-Control: no-store, no-cache, must-revalidate\n/index.html\n  Cache-Control: no-store, no-cache, must-revalidate\n/plaza\n  Cache-Control: no-store, no-cache, must-revalidate\n/workshop\n  Cache-Control: no-store, no-cache, must-revalidate\n/wiki\n  Cache-Control: no-store, no-cache, must-revalidate\n/comp/*\n  Cache-Control: no-store, no-cache, must-revalidate\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n',
         'utf8',
       );
 
