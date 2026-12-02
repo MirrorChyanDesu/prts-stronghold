@@ -2,29 +2,32 @@
 name: prts-kv-hotupdate
 description: >-
   Build, upload, merge, and verify Cloudflare KV hot-update patches for PRTS Stronghold
-  and Stronghold Lite across native versions (2.2.0 / 2.2.3 / 2.4.0). Activate ONLY when
-  the user explicitly instructs pushing a hot-update.
+  and Stronghold Lite across active native versions (3.1.0 test -> 3.0.0 public). Activate ONLY when
+  pushing a hot-update per user instruction or authorized 3.1.0 self-test flow.
 ---
 
 # PRTS Cloudflare KV 热更新标准作业流程（SOP）
 
 ## 适用触发场景
-用户明确要求推送前端 L2 热更新（单发 `2.4.0` 自测端，或放量至 `2.2.3` / `2.2.0` 全四端）。未获明确指令严禁触发。
+- **双层通道体系（旧版 `2.2.0` / `2.2.3` / `2.4.0` 已全部退役清空）**：
+  1. **`3.1.0`（超级管理 + 测试端）**：桌面完整版改动验证通过后，已授权自动推 `stronghold/win` `3.1.0` 测试端（补丁号从 `3.1.0-p1` 起算）；
+  2. **`3.0.0`（全四端公开最新版）**：测试端验收无误并获用户明确放量指令后，直接向 `3.0.0`（`stronghold/win`、`stronghold/android`、`telemetry/win`、`telemetry/android`）推包放量（补丁号从 `3.0.0-p1` 起算）。
 
 ## 执行步骤
-1. **拉取线上现网基线**：用 `curl.exe -4` 请求各目标平台 `GET /v1/manifest.json?product=<p>&platform=<pl>&channel=stable&native=<ver>`，原样保存非本次升级版本的 `uiByNative` 条目（如推 `2.4.0` 时锁死 `2.2.0`/`2.2.3`；推公开 `p4` 时锁死更高版本的 `2.4.0-pN`）。
-2. **盘点底壳缺失增量资源**：对比目标原生壳构建 commit 至当前 `HEAD` 新增的被默认排除目录文件：
-   `git -c core.quotepath=false diff --name-only --diff-filter=A <native-base-commit>..HEAD -- public/assets/avatars public/assets/battlefields public/assets/strategies`
-   去掉 `public/` 前缀后拼入 `--include-assets`（连续推自测补丁时每次都必须完整携带，防止槽位替换丢图）。
-3. **构建与防缓存冲突命名**：执行对应产品构建后调用 `node scripts/build-hot-patch.cjs`。若目标 `<tag>`（如 `hot-p4`）历史上曾上传过任何测试包，**必须**指定全新 `--url-base https://cdn.arknightsprts.ggff.net/releases/hot-p<N>-<rev>`，严禁覆盖旧 URL。
-4. **上传 KV 与合并清单**：`PUT /v1/admin/releases/<url-tag>/<zip>` 上传包体，再将新签名条目与第 1 步备份的其余版本条目合并后 `PUT /v1/admin/manifest`。
+1. **拉取线上现网基线**：用 `curl.exe -4` 请求各目标平台 `GET /v1/manifest.json?product=<p>&platform=<pl>&channel=stable&native=<ver>`，原样保存非本次升级版本的 `uiByNative` 条目（如推 `3.1.0` 测试端时锁死 `3.0.0`；推 `3.0.0` 公开版时锁死更高或已测的 `3.1.0` 条目）。
+2. **盘点底壳缺失增量资源**：对比 `v3.0.0` / `v3.1.0` 原生底壳构建基线提交（`9c42bbf`）至当前 `HEAD` 新增的被默认排除目录文件：
+   `git -c core.quotepath=false diff --name-only --diff-filter=A 9c42bbf..HEAD -- public/assets/avatars public/assets/battlefields public/assets/strategies public/assets/bonds`
+   去掉 `public/` 前缀后拼入 `--include-assets`（连续发补丁时每次都必须完整携带，防止槽位替换丢图）。
+3. **构建与防缓存冲突命名**：执行对应产品构建后调用 `node scripts/build-hot-patch.cjs`。使用全新唯一 URL 路径（如 `--url-base https://cdn.arknightsprts.ggff.net/releases/hot-3x-p<N>`），严禁复用历史上曾被 Cloudflare 边缘缓存过的旧 URL。
+4. **上传 KV 与合并清单**：`PUT /v1/admin/releases/<url-tag>/<zip>` 上传包体，再将新签名条目与第 1 步备份的其余版本条目合并后 `PUT /v1/admin/manifest`（仅写入 `uiByNative`，顶层 `ui` 置 `null` 避免跨底壳串版）。
 5. **端到端闭环校验与复位**：
-   - 逐一请求 `2.2.0` / `2.2.3` / `2.4.0` 线上 manifest，断言 `version`、`min/maxNativeVersion`、`sha256`、`signature` 及 `native === null`；
+   - 逐一请求 `3.1.0` / `3.0.0` 线上 manifest，断言 `version`、`min/maxNativeVersion`、`sha256`、`signature` 及 `native === null`；
    - 实包下载新 `ui.url`（带 `-D` 响应头），断言字节长度、`sha256` 完全一致且 `x-prts-asset-origin: kv`；
    - 若期间构建过 `telemetry`，末尾必须执行 `npm run build` 使 `dist/` 停留在 `stronghold`，并同步更新 `docs/HANDOFF.md` 推送 `origin/main`。
 
 ## 避坑检查点
 - [ ] 是否原样保留了其他通道的线上 `uiByNative` 条目（绝不用本地旧文件覆盖现网）？
+- [ ] 顶层 `ui` 是否保持为 `null`，仅通过 `uiByNative['3.1.0']` / `uiByNative['3.0.0']` 精准路由？
 - [ ] 目标 URL 路径是否为从未被 Cloudflare 边缘缓存过的全新路径？
-- [ ] 是否完整带齐了该底壳出包后新增的全部本地图片资源？
+- [ ] 是否完整带齐了 `9c42bbf..HEAD` 新增的全部本地图片资源？
 - [ ] 实包下载校验的 `sha256` 与 `x-prts-asset-origin: kv` 是否均通过？

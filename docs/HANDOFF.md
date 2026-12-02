@@ -172,12 +172,11 @@ npm run build
      - `src/mobile/MobileHotUpdateControl.tsx`：弹窗新增 `availableUi.notes` 补丁说明展示，并在调用 `markHotUpdatePrompted` 前校验 `dialog.current` 挂载且对 `showModal()` 加 `try/catch`。
   4. **Cloudflare KV 私密托管热更包 & GitHub Releases 净化（`3e3b39a`）**：
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
-- **云端热更新与发版现状（自测端 `2.4.0` 已授权验证通过后自动推送；向 `2.2.3` / `2.2.0` 放量及 `tag` / Release 仍须明确指令）**：
-  - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
-  - **线上 `stable` 频道当前热更（2026-12-02 15:05 校验通过）**：
-    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p36`**（KV `hot-p36/PRTS-HotUI-stronghold-p36.zip`，`5,292,143 B`，`sha256=60cd0dc61fd8…`，完成 PC 模拟器抽屉、PC Lite 宽屏/模拟器窄栏、Android Full（无工坊与趣味工具）与 Android Lite 全端辐射适配：双主题、统一菜单、截图/视频工单反馈、新版热更弹窗与回退上一版本，带齐 77 项增量静态资源，`x-prts-asset-origin=kv`；`telemetry` 与 `android` 线上通道待指令放量）。
-    - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
-    - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
+- **云端热更新与发版现状（自测端 `3.1.0` 已授权验证通过后自动推送；向 `3.0.0` 公开版放量及 `tag` / Release 仍须明确指令）**：
+  - **双层 `3.x` 版本体系约定（旧版 `2.2.0` / `2.2.3` / `2.4.0` 已彻底停用）**：测试/超管端 **`3.1.0`** → 公开四端 **`3.0.0`**（底壳基线 commit 均为 `9c42bbf`，`3.0.0` 已完整涵盖截至 `9c42bbf` 测试端的全部优化与修改）；后续热更统一按 **`3.1.0` 先测 → 直接放量 `3.0.0`** 执行，补丁号从 `p1` 全新起算（URL 标签走 `hot-3x-p<N>`）。
+  - **线上 `stable` 频道当前热更（2026-12-02 16:26 全量清空校验通过）**：
+    - 全部 4 端（`stronghold/win`、`stronghold/android`、`telemetry/win`、`telemetry/android`）`stable` 清单已置空（`ui: null, data: null, native: null`，24 组版本查询 `dirty=0`）；
+    - Cloudflare KV `PATCHES` 已清理 56 项历史 `hot-p1..p36` / `hot-p4-rel` 旧版热更包，实现零残留全新起跑。
   - **最新本地出包矩阵（2026-12-02 16:18 基于 `9c42bbf` 全新构建，均输出至 `release/` 且不入 Git，未创建 tag / GitHub Release）**：
     - **公开版 `v3.0.0`（四端全配齐，含 Android Full/Lite 原生 Ed25519 热更新 + 回退上一版本 + 默认显示线上）**：
       - **PC Full `3.0.0`**：`release/v3.0.0/PRTS-Stronghold-Full-3.0.0-Win64.exe`（143.98 MiB / `150,974,072` B，SHA-256 `61b8b1b8f66e45eb419847c444d23c7b31c6edf64e612b3e765761c2cc711a34`）
