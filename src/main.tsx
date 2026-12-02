@@ -8,6 +8,12 @@ declare const __PRODUCT_MODE__: 'full' | 'telemetry';
 
 const searchParams = new URLSearchParams(window.location.search);
 const isHud = searchParams.get('hud') === '1';
+if (isHud) {
+  document.documentElement.classList.add('prts-hud-transparent');
+  document.documentElement.style.background = 'transparent';
+  document.body.classList.remove('bg-[#0B0E14]');
+  document.body.style.background = 'transparent';
+}
 const mobile =
   searchParams.get('mobile') === '1' ||
   /Android|iPhone/i.test(navigator.userAgent);

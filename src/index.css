@@ -52,6 +52,14 @@
     padding: 0;
   }
 
+  html.prts-hud-transparent,
+  html.prts-hud-transparent body,
+  html.prts-hud-transparent #root {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+  }
+
   button, input, select, textarea, svg, text {
     font-family: inherit;
   }

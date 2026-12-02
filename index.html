@@ -15,6 +15,13 @@
     <style>
       html { color-scheme: dark; background: #0b0c0e; }
       body { margin: 0; }
+      html.prts-hud-transparent,
+      html.prts-hud-transparent body,
+      html.prts-hud-transparent #root {
+        background: transparent !important;
+        background-color: transparent !important;
+        background-image: none !important;
+      }
       #app-startup {
         position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px;
         background: radial-gradient(#adbac615 1px, transparent 1px) center / 24px 24px,

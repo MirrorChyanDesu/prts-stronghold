@@ -224,6 +224,18 @@ export default function HudStripApp({
   }, []);
 
   useEffect(() => {
+    document.documentElement.classList.add('prts-hud-transparent');
+    document.documentElement.style.background = 'transparent';
+    document.body.classList.remove('bg-[#0B0E14]');
+    document.body.style.background = 'transparent';
+    return () => {
+      document.documentElement.classList.remove('prts-hud-transparent');
+      document.documentElement.style.background = '';
+      document.body.style.background = '';
+    };
+  }, []);
+
+  useEffect(() => {
     if (previewState) {
       setLocalCollapsed(Boolean(previewState.collapsed));
       setLocalPeeking(Boolean(previewState.peeking));
