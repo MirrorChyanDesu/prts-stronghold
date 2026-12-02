@@ -345,7 +345,6 @@ export function WebCompDetailView({
           <section className="wd-card d-panel" aria-label="阵容阶段演进">
             <div className="wd-sec-head">
               <div>
-                <span className="wp-sec-eyebrow">LINEUP PROGRESSION</span>
                 <h2>阵容阶段演进（前期过渡 → 成型终场）</h2>
               </div>
               <div className="d-tabs" role="tablist" aria-label="阶段查看模式">
@@ -397,7 +396,7 @@ export function WebCompDetailView({
                   >
                     <div className="wd-stage-head">
                       <div className="wd-stage-title-group">
-                        <span className="wd-stage-index">STAGE 0{index + 1}</span>
+                        <span className="wd-stage-index">阶段 0{index + 1}</span>
                         <h3>{phase.phaseName}</h3>
                         <span className="wd-stage-rounds">{phase.rounds}</span>
                         <span className="wd-stage-tier">{phase.shopTier}</span>
@@ -467,7 +466,6 @@ export function WebCompDetailView({
           <section className="wd-card d-panel" aria-label="核心构筑与出装">
             <div className="wd-sec-head">
               <div>
-                <span className="wp-sec-eyebrow">CORE BUILD & EQUIPMENT</span>
                 <h2>核心构筑与出装指南</h2>
               </div>
               <span className="d-muted" style={{ fontSize: 12 }}>高亮装备名可核对转职与战力搭配</span>
@@ -509,7 +507,6 @@ export function WebCompDetailView({
           <section className="wd-card d-panel" aria-label="战场站位与一图流">
             <div className="wd-sec-head">
               <div>
-                <span className="wp-sec-eyebrow">POSITIONING & INFOGRAPHIC</span>
                 <h2>战场站位与高清一图流</h2>
               </div>
               <div className="d-inline">
@@ -574,7 +571,7 @@ export function WebCompDetailView({
           <section className="wd-commander d-panel" aria-label="逐回合跟打指挥台">
             <div className="wd-cmd-head">
               <div className="chamfer-box">
-                <small>回合 / ROUND</small>
+                <small>当前回合</small>
                 <strong>{String(round).padStart(2, '0')} <span>/ 15</span></strong>
               </div>
               <div className="wd-cmd-meta">

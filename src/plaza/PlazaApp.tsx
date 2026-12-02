@@ -5,7 +5,6 @@ import {
   ArrowUp,
   Ban,
   BookOpen,
-  Check,
   Compass,
   Crown,
   Download,
@@ -13,7 +12,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  ShieldCheck,
   Skull,
   Sparkles,
   Swords,
@@ -74,6 +72,7 @@ import { OperatorAvatar } from '../components/OperatorAvatar';
 import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
 import { summarizeBlockedReasons } from '../components/guidePresentation';
 import { DesktopDialog } from '../desktop/DesktopDialog';
+import { EquipIcon } from '../desktop/EquipIcon';
 import { ImageLightboxModal } from '../components/ImageLightboxModal';
 import { PlazaAuthModal } from '../components/PlazaAuthModal';
 import type { PactReferenceTab } from '../components/PactEncyclopediaHub';
@@ -800,7 +799,7 @@ export function PlazaApp() {
           <span className="wp-brand-mark">PRTS</span>
           <span className="wp-brand-text">
             <strong>PRTS Stronghold</strong>
-            <small>卫戍协议 · 战术门户 V3_1_1</small>
+            <small>卫戍协议 · 序列 I</small>
           </span>
         </button>
 
@@ -864,7 +863,7 @@ export function PlazaApp() {
             onClick={toggleMotion}
           >
             <span className="wp-motion-dot" aria-hidden="true" />
-            <span>{motionEnabled ? 'MOTION ON' : 'MOTION OFF'}</span>
+            <span>{motionEnabled ? '动效 开' : '动效 关'}</span>
           </button>
           <button
             type="button"
@@ -909,28 +908,13 @@ export function PlazaApp() {
                 <div className="wp-hero-intro">
                   <div className="wp-hero-kicker">
                     <span className="wp-kicker-dot" />
-                    <span>RHODES ISLAND :// PRTS STRONGHOLD // V3_1_1</span>
+                    <span>明日方舟 · 卫戍协议 · 序列 I</span>
                   </div>
 
                   <h1 className="wp-landing-title">
                     <span>开局十秒定体系</span>
-                    <em>禁选速查 · 实局遥测 · 超几何牌库 · 在线配阵</em>
+                    <em>禁选排阵 · 回合跟打 · 在线配阵</em>
                   </h1>
-
-                  <p className="wp-landing-desc">
-                    覆盖《明日方舟》卫戍协议（序列 I / 序列 0）全流程：右侧即刻点选本局 Ban 盟约判分或试算牌库抽卡概率；
-                    免登录直查 {activeOperatorsCount} 名干员、{seasonCatalog.equips.length} 件装备与 {PACT_BOSSES.length} 名首领路线，与桌面端 / 安卓端共用 13 字短分享码。
-                  </p>
-
-                  <div className="wp-hero-loop" aria-label="四步实战闭环">
-                    <span><b>01</b> 开局禁选判分</span>
-                    <i aria-hidden="true" />
-                    <span><b>02</b> 牌库概率决策</span>
-                    <i aria-hidden="true" />
-                    <span><b>03</b> R1–R15 逐拍跟打</span>
-                    <i aria-hidden="true" />
-                    <span><b>04</b> 短码 / 客户端联动</span>
-                  </div>
 
                   <div className="wp-landing-actions">
                     <button type="button" className="wp-endfield-btn wp-hero-primary" onClick={() => navigate('/plaza')}>
@@ -940,19 +924,58 @@ export function PlazaApp() {
                     </button>
                     <button type="button" className="wp-cta-secondary" onClick={() => navigate('/workshop')}>
                       <Wrench size={15} />
-                      <span>在线可视化配阵</span>
+                      <span>在线配阵</span>
                     </button>
                     <button type="button" className="wp-cta-ghost" onClick={() => setDownloadOpen(true)}>
                       <Download size={15} />
-                      <span>夸克网盘 / QQ群 1042680905</span>
+                      <span>网盘 / QQ群 1042680905</span>
                     </button>
                   </div>
 
-                  <div className="wp-hero-pills">
-                    <span><Check size={13} />全站免登录查阵 / 导出一图流</span>
-                    <span><ShieldCheck size={13} />{activeOperatorsCount} 干员 · {seasonCatalog.equips.length} 装备 · {seasonCatalog.strategists.length} 策略家</span>
-                    <button type="button" className="wp-hero-pill-link" onClick={() => navigate('/wiki?tab=operators')}>
-                      <BookOpen size={13} />直达卫戍协议全图鉴 →
+                  <div className="wp-hero-visual-strip" aria-label="图鉴快速直达">
+                    <button
+                      type="button"
+                      className="wp-hero-vis-pill"
+                      onClick={() => navigate('/wiki?tab=operators')}
+                    >
+                      <span className="wp-hero-vis-thumbs">
+                        {(['诗怀雅', '截云', '镜匠', '莫菲丝'] as const).map(name => (
+                          <OperatorAvatar key={name} name={name} size="sm" showName={false} showTier={false} />
+                        ))}
+                      </span>
+                      <span className="wp-hero-vis-label">{activeOperatorsCount} 干员</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="wp-hero-vis-pill"
+                      onClick={() => navigate('/wiki?tab=weapons')}
+                    >
+                      <span className="wp-hero-vis-thumbs">
+                        {seasonCatalog.equips.slice(0, 3).map(eq => (
+                          <EquipIcon key={eq.id} trapId={eq.trapId} name={eq.name} size={24} />
+                        ))}
+                      </span>
+                      <span className="wp-hero-vis-label">{seasonCatalog.equips.length} 装备</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="wp-hero-vis-pill"
+                      onClick={() => navigate('/wiki?tab=bosses')}
+                    >
+                      {seasonCatalog.maps[0]?.imageUrl && (
+                        <span className="wp-hero-vis-thumbs">
+                          <img
+                            src={seasonCatalog.maps[0].imageUrl}
+                            alt={seasonCatalog.maps[0].shortName || '官方战场'}
+                            className="wp-hero-vis-map"
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        </span>
+                      )}
+                      <span className="wp-hero-vis-label">{seasonCatalog.maps.length} 战场 / {PACT_BOSSES.length} 首领</span>
                     </button>
                   </div>
                 </div>
@@ -966,7 +989,7 @@ export function PlazaApp() {
                       aria-selected={heroConsoleTab === 'ban'}
                       onClick={() => setHeroConsoleTab('ban')}
                     >
-                      <span>01 · 开局禁选速查台</span>
+                      <span>开局禁选</span>
                     </button>
                     <button
                       type="button"
@@ -974,7 +997,7 @@ export function PlazaApp() {
                       aria-selected={heroConsoleTab === 'telemetry'}
                       onClick={() => setHeroConsoleTab('telemetry')}
                     >
-                      <span>02 · 实局遥测 &amp; 牌库概率</span>
+                      <span>实局与概率</span>
                     </button>
                   </div>
 
@@ -982,8 +1005,7 @@ export function PlazaApp() {
                     <>
                       <div className="wp-qf-head">
                         <div>
-                          <span className="wp-sec-eyebrow">INSTANT BAN CHECKER</span>
-                          <h2>开局禁选速查台</h2>
+                          <h2>开局禁选速查</h2>
                         </div>
 
                         <div className="wp-qf-head-right">
@@ -1032,7 +1054,7 @@ export function PlazaApp() {
 
                       <div className="wp-qf-sub-toggle">
                         <button type="button" className="d-text-button" onClick={() => setHomeShowSubBans(v => !v)}>
-                          {homeShowSubBans ? '收起 16 个附加盟约 ▲' : '展开 16 个附加盟约 (精准 / 迅捷 / 不屈…) ▼'}
+                          {homeShowSubBans ? '收起 16 个附加盟约 ▲' : '展开 16 个附加盟约 ▼'}
                         </button>
                       </div>
 
@@ -1138,7 +1160,7 @@ export function PlazaApp() {
 
               {/* Hero Bottom 26-Covenant Emblem Pulse Strip */}
               <div className="wp-hero-cov-strip" aria-label="26 盟约快速体系直达">
-                <span className="wp-cov-strip-label">26 COVENANTS // 点击跳转对应体系阵容</span>
+                <span className="wp-cov-strip-label">26 盟约速查 · 点击直达对应阵容</span>
                 <div className="wp-cov-strip-items">
                   {ALL_26_COVENANTS.map((name, idx) => {
                     const isCore = idx < ALL_CORE_COVENANT_NAMES.length;
@@ -1183,7 +1205,6 @@ export function PlazaApp() {
               <section className="wp-section wp-reveal">
                 <div className="wp-section-head">
                   <div>
-                    <span className="wp-sec-eyebrow">FEATURED COMPOSITIONS</span>
                     <h2 className="wp-plate-heading">热门与分流派阵容速览</h2>
                   </div>
                   <div className="wp-section-tools">
@@ -1263,8 +1284,7 @@ export function PlazaApp() {
               <section className="wp-section wp-reveal">
                 <div className="wp-section-head">
                   <div>
-                    <span className="wp-sec-eyebrow">STRONGHOLD ENCYCLOPEDIA</span>
-                    <h2 className="wp-plate-heading">卫戍协议全资料百科（网页免登录直查）</h2>
+                    <h2 className="wp-plate-heading">卫戍协议图鉴直达</h2>
                   </div>
                   <button type="button" className="d-button d-small" onClick={() => navigate('/wiki?tab=operators')}>
                     打开完整百科 <ArrowRight size={12} />
@@ -1273,31 +1293,82 @@ export function PlazaApp() {
 
                 <div className="wp-wiki-grid">
                   <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=operators')}>
-                    <span className="wp-feature-icon is-gold"><Users size={19} /></span>
-                    <div>
-                      <strong>{activeOperatorsCount} 干员与盟约词条</strong>
-                      <small>普通 / 精锐变化对比、天赋模组与推荐携带技能</small>
+                    <div className="wp-wiki-entry-top">
+                      <span className="wp-feature-icon is-gold"><Users size={19} /></span>
+                      <div>
+                        <strong>干员图鉴</strong>
+                        <small>{activeOperatorsCount} 名干员 · 普通/精锐对比与技能</small>
+                      </div>
+                    </div>
+                    <div className="wp-wiki-thumbs">
+                      {(['诗怀雅', '维什戴尔', '玛恩纳', '莫菲丝'] as const).map(name => (
+                        <OperatorAvatar key={name} name={name} size="sm" showName={false} showTier={false} />
+                      ))}
                     </div>
                   </button>
+
                   <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=weapons')}>
-                    <span className="wp-feature-icon is-cyan"><Swords size={19} /></span>
-                    <div>
-                      <strong>{seasonCatalog.equips.length} 装备与转职合成公式</strong>
-                      <small>{TRANSFER_ITEM_RECIPES.length} 种转职装备底材路线与变形同构体合成速查</small>
+                    <div className="wp-wiki-entry-top">
+                      <span className="wp-feature-icon is-cyan"><Swords size={19} /></span>
+                      <div>
+                        <strong>装备与转职</strong>
+                        <small>{seasonCatalog.equips.length} 件装备 · {TRANSFER_ITEM_RECIPES.length} 条转职合成公式</small>
+                      </div>
+                    </div>
+                    <div className="wp-wiki-thumbs">
+                      {seasonCatalog.equips.slice(0, 4).map(eq => (
+                        <EquipIcon key={eq.id} trapId={eq.trapId} name={eq.name} size={32} />
+                      ))}
                     </div>
                   </button>
+
                   <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=strategies')}>
-                    <span className="wp-feature-icon is-emerald"><Crown size={19} /></span>
-                    <div>
-                      <strong>{seasonCatalog.strategists.length} 策略家与专属玩法</strong>
-                      <small>流派分类、开局资源机制与推荐搭配体系</small>
+                    <div className="wp-wiki-entry-top">
+                      <span className="wp-feature-icon is-emerald"><Crown size={19} /></span>
+                      <div>
+                        <strong>策略家图鉴</strong>
+                        <small>{seasonCatalog.strategists.length} 名策略家 · 开局机制与推荐流派</small>
+                      </div>
+                    </div>
+                    <div className="wp-wiki-thumbs">
+                      {seasonCatalog.strategists.slice(0, 4).map(s => (
+                        <img
+                          key={s.id}
+                          src={s.image}
+                          alt={s.name}
+                          className="wp-wiki-strat-thumb"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ))}
                     </div>
                   </button>
+
                   <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=bosses')}>
-                    <span className="wp-feature-icon is-violet"><Skull size={19} /></span>
-                    <div>
-                      <strong>{PACT_BOSSES.length} 领袖 / 22 Boss 巡逻路线图</strong>
-                      <small>阶段机制弱点与全路线巡逻轨迹高亮直览</small>
+                    <div className="wp-wiki-entry-top">
+                      <span className="wp-feature-icon is-violet"><Skull size={19} /></span>
+                      <div>
+                        <strong>首领与路线</strong>
+                        <small>{PACT_BOSSES.length} 名首领 · 22 张巡逻路线图</small>
+                      </div>
+                    </div>
+                    <div className="wp-wiki-thumbs is-scenes">
+                      <img
+                        src="/assets/boss-routes/beast-1.png"
+                        alt="首领巡逻路线图"
+                        className="wp-wiki-scene-thumb"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      {seasonCatalog.maps[0]?.imageUrl && (
+                        <img
+                          src={seasonCatalog.maps[0].imageUrl}
+                          alt={seasonCatalog.maps[0].shortName || '官方战场'}
+                          className="wp-wiki-scene-thumb"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      )}
                     </div>
                   </button>
                 </div>
@@ -1319,7 +1390,6 @@ export function PlazaApp() {
               {heroBgUrl && <div className="wp-plaza-banner-bg" style={{ backgroundImage: `url(${heroBgUrl})` }} aria-hidden="true" />}
               <div className="wp-plaza-banner-inner">
                 <div>
-                  <span className="wp-sec-eyebrow">PRTS STRONGHOLD // PLAZA</span>
                   <h1>开放阵容广场</h1>
                   <p>切换序列 I / 序列 0 版本库、按核心阵营快筛，或模拟本局 Ban 选实时重排最稳可玩路线</p>
                 </div>
@@ -1568,7 +1638,7 @@ export function PlazaApp() {
                         ? '序列 I 线上社区暂无匹配阵容'
                         : sourceFilter.tags[0] === 'favorite'
                           ? '序列 I 尚未收藏任何阵容'
-                          : '当前「序列 I（V3_1_1 最新）」本地暂无该版本阵容'}
+                          : '当前「序列 I」本地暂无该版本阵容'}
                     </strong>
                     <p>
                       旧版 {sequenceCounts.seq0} 套官方公式与经典阵容已归档至「序列 0」；你可以切回序列 0 或线上共创查阅，也可基于官方「默认模板」直接创作序列 I 新版阵容。
@@ -1775,7 +1845,7 @@ export function PlazaApp() {
           onClick={() => window.scrollTo({ top: 0, behavior: motionEnabled ? 'smooth' : 'auto' })}
         >
           <ArrowUp size={15} />
-          <span>TOP</span>
+          <span>顶部</span>
         </button>
       )}
 
@@ -1790,9 +1860,9 @@ export function PlazaApp() {
       </footer>
 
       {importOpen && (
-        <DesktopDialog title="导入分享码 / 阵容 JSON" onClose={() => { setImportOpen(false); setShareDuplicateId(null); }}>
+        <DesktopDialog title="导入分享码 / 阵容数据" onClose={() => { setImportOpen(false); setShareDuplicateId(null); }}>
           <p className="d-muted" style={{ margin: '0 0 8px' }}>
-            粘贴群聊中的 13 字「PRTS#...」短分享码、旧版「PRTS1-...」离线码或阵容 JSON，即可一键保存至本地阵容库并开始逐回合跟打。
+            粘贴群聊中的 13 字「PRTS#...」短分享码、离线分享码或导出数据，即可一键保存至本地阵容库并开始逐回合跟打。
           </p>
           <textarea
             className="w-textarea"
@@ -1800,7 +1870,7 @@ export function PlazaApp() {
             style={{ width: '100%', boxSizing: 'border-box' }}
             value={shareText}
             onChange={e => { setShareText(e.target.value); setShareError(''); setShareDuplicateId(null); }}
-            placeholder="粘贴【PRTS阵容 · ...】PRTS#XXXXXXXX、PRTS1-... 或 JSON"
+            placeholder="粘贴【PRTS阵容 · ...】PRTS#XXXXXXXX、离线码或导出数据"
           />
           {shareError && (
             <p

@@ -74,22 +74,21 @@ export function ClientDownloadDialog({
         <div className="wp-dl-notice" role="note">
           <div className="wp-dl-notice-head">
             <Info size={16} />
-            <strong>SERVER OFFLOAD // 公益服务器分流与热更新说明</strong>
+            <strong>公益分流与热更新说明</strong>
           </div>
           <p>
-            本站为作者个人维护的免费公益战术社区。为避免大体积桌面端 / Android 安装包占满源站带宽、保证阵容广场与评论区稳定秒开，安装包由
-            <strong>夸克网盘</strong>与<strong>官方 QQ 群文件</strong>双通道分流提供；首次安装基础版后，后续补丁均支持客户端内在线静默热更新。
+            安装包由<strong>夸克网盘</strong>与<strong>官方 QQ 群</strong>双通道分流提供，首次安装后均支持客户端内自动热更新。
           </p>
         </div>
 
         <div className="wp-dl-channels">
           <article className="wp-dl-channel-card is-quark">
             <div className="wp-dl-channel-head">
-              <span className="wp-dl-channel-tag">CHANNEL 01 · 免登录直下</span>
-              <strong>夸克网盘高速分流</strong>
+              <span className="wp-dl-channel-tag">渠道 01 · 夸克网盘</span>
+              <strong>免登录直下全平台安装包</strong>
             </div>
             <p className="wp-dl-channel-desc">
-              内含 Windows 完整版 / Lite 卫戍战报仪 / Android APK 全平台安装包。
+              内含 Windows 完整版、Stronghold Lite 与 Android 安装包。
             </p>
             <div className="wp-dl-code-box">
               <code>{QUARK_DOWNLOAD_URL}</code>
@@ -114,15 +113,15 @@ export function ClientDownloadDialog({
 
           <article className="wp-dl-channel-card is-qq">
             <div className="wp-dl-channel-head">
-              <span className="wp-dl-channel-tag">CHANNEL 02 · 群文件实时同步</span>
-              <strong>官方 QQ 群文件下载</strong>
+              <span className="wp-dl-channel-tag">渠道 02 · 官方 QQ 群</span>
+              <strong>群文件同步最新版与实战交流</strong>
             </div>
             <div className="wp-dl-qq-plate" aria-label={`官方 QQ 群号 ${OFFICIAL_QQ_GROUP}`}>
-              <small>OFFICIAL QQ GROUP</small>
+              <small>官方 QQ 群号</small>
               <strong>{OFFICIAL_QQ_GROUP}</strong>
             </div>
             <p className="wp-dl-channel-desc">
-              群文件实时同步最新安装包、版本更新说明与序列 I 实战阵容交流。
+              群文件同步最新版安装包、更新说明与序列 I 阵容交流。
             </p>
             <div className="wp-dl-channel-actions">
               <button
@@ -147,9 +146,9 @@ export function ClientDownloadDialog({
               </div>
             </div>
             <ul>
-              <li><ShieldCheck size={13} />5 域终端、开局本机 WinRT 原生 OCR 自动读 Ban</li>
-              <li><Radio size={13} />实时四席战报与超几何牌库概率、<code>Ctrl+Shift+F10</code> 置顶穿透微缩 HUD</li>
-              <li><Check size={13} />MuMu 右侧贴边战术抽屉（<code>mumu-drawer</code>）单屏无遮挡跟打</li>
+              <li><ShieldCheck size={13} />开局自动识图读 Ban，支持全套跟打与配阵</li>
+              <li><Radio size={13} />实时四席战报与牌库概率、置顶穿透悬浮窗（HUD）</li>
+              <li><Check size={13} />MuMu 模拟器右侧战术抽屉，单屏无遮挡跟打</li>
             </ul>
           </article>
 
@@ -157,14 +156,14 @@ export function ClientDownloadDialog({
             <div className="wp-dl-platform-head">
               <span className="wp-dl-icon is-cyan"><Radio size={17} /></span>
               <div>
-                <strong>Windows 纯净版 (Stronghold Lite · 卫戍战报仪)</strong>
+                <strong>Windows 纯净版 (Stronghold Lite)</strong>
                 <small>极简战报计数与概率监测</small>
               </div>
             </div>
             <ul>
-              <li><Check size={13} />极简纯战报 + 牌库超几何抽卡概率</li>
-              <li><Check size={13} />置顶穿透微缩 HUD 与 MuMu 窄轨贴边（<code>rail</code>）</li>
-              <li><Check size={13} />独立签名发布，彻底剥离攻略与副屏，专注轻量化实时战报</li>
+              <li><Check size={13} />极简纯战报 + 牌库抽卡概率监测</li>
+              <li><Check size={13} />置顶穿透微缩 HUD 与 MuMu 极简窄条贴边</li>
+              <li><Check size={13} />独立签名发布，剥离攻略与副屏，专注轻量化战报</li>
             </ul>
           </article>
 
@@ -172,14 +171,14 @@ export function ClientDownloadDialog({
             <div className="wp-dl-platform-head">
               <span className="wp-dl-icon is-emerald"><Smartphone size={17} /></span>
               <div>
-                <strong>Android 免 Root 随行/副屏端</strong>
-                <small>同局域网无线配对连接</small>
+                <strong>Android 随行副屏端</strong>
+                <small>同局域网扫码配对连接</small>
               </div>
             </div>
             <ul>
-              <li><Check size={13} />配对连接 PC 完整版化身横屏无线战术副屏与战报相册同步</li>
+              <li><Check size={13} />配对电脑完整版化身横屏无线副屏，同步战报相册</li>
               <li><Check size={13} />实时同步回合跟打指令、站位参考与战报记录</li>
-              <li><Check size={13} />全端互通 <code>PRTS#</code> 13 字云端短码与 <code>PRTS1-</code> 离线分享码</li>
+              <li><Check size={13} />全端互通 <code>PRTS#</code> 13 字云端短码</li>
             </ul>
           </article>
         </div>

@@ -39,7 +39,7 @@ import {
   type SeasonEquipEntry,
   type SeasonOperatorEntry,
 } from '../data/seasonCatalog';
-import { ALL_CORE_COVENANT_NAMES, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
+import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { reference } from '../components/referenceData';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
@@ -239,6 +239,8 @@ export function WebLineupEditor({
   >(null);
   const [opTierFilter, setOpTierFilter] = useState<number | 'assist' | undefined>(undefined);
   const [opCoreCov, setOpCoreCov] = useState('');
+  const [opSubCov, setOpSubCov] = useState('');
+  const [opCovGroup, setOpCovGroup] = useState<'core' | 'sub'>('core');
   const [opQuery, setOpQuery] = useState('');
   const [equipCat, setEquipCat] = useState<'全部' | '转职装备' | '核心装备'>('全部');
   const [equipQuery, setEquipQuery] = useState('');
@@ -359,9 +361,10 @@ export function WebLineupEditor({
       tier: opTierFilter === 'assist' ? undefined : opTierFilter,
       pool: opTierFilter === 'assist' ? 'assist' : 'all',
       coreCovenant: opCoreCov || undefined,
+      subCovenant: opSubCov || undefined,
       query: deferredOpQuery,
     }),
-    [catalog, opCoreCov, deferredOpQuery, opTierFilter],
+    [catalog, deferredOpQuery, opCoreCov, opSubCov, opTierFilter],
   );
 
   const equipByName = useMemo(
@@ -485,7 +488,7 @@ export function WebLineupEditor({
       }));
       notify('已绑定自定义参考图（发布时将自动压至 300KB 内传至云端）');
     } catch {
-      notify('图片读取或压缩失败，请更换 PNG/JPG/WebP', 'err');
+      notify('图片读取或压缩失败，请更换其他图片文件', 'err');
     }
   };
 
@@ -698,7 +701,7 @@ export function WebLineupEditor({
         <div className="we-topbar-left">
           <span
             className={`we-seq-pill is-${lineupSequence}`}
-            title={lineupSequence === 'seq1' ? '当前编辑版本：序列 I（V3_1_1 最新）' : '当前编辑版本：序列 0（历史公式）'}
+            title={lineupSequence === 'seq1' ? '当前编辑版本：序列 I（最新）' : '当前编辑版本：序列 0（历史公式）'}
           >
             {lineupSequence === 'seq1' ? '序列 I' : '序列 0'}
           </span>
@@ -836,7 +839,7 @@ export function WebLineupEditor({
           <section id="we-sec-basic" className="we-card d-panel">
             <header className="we-card-head">
               <div>
-                <span className="we-sec-tag">STEP 01</span>
+                <span className="we-sec-tag">步骤 01</span>
                 <h2>基础信息、策略家与防 Ban 必留条件</h2>
               </div>
               <div className="we-diff-group" role="group" aria-label="难度分级">
@@ -943,7 +946,7 @@ export function WebLineupEditor({
           <section id="we-sec-stages" className="we-card d-panel">
             <header className="we-card-head">
               <div>
-                <span className="we-sec-tag">STEP 02</span>
+                <span className="we-sec-tag">步骤 02</span>
                 <h2>阶段阵容与干员配装（右侧点选干员/装备即时生效）</h2>
               </div>
               <div className="d-inline">
@@ -1267,7 +1270,7 @@ export function WebLineupEditor({
           <section id="we-sec-guide" className="we-card d-panel">
             <header className="we-card-head">
               <div>
-                <span className="we-sec-tag">STEP 03</span>
+                <span className="we-sec-tag">步骤 03</span>
                 <h2>构筑核心、出装指南与全回合节奏</h2>
               </div>
               <button
@@ -1361,7 +1364,7 @@ export function WebLineupEditor({
           <section id="we-sec-media" className="we-card d-panel">
             <header className="we-card-head">
               <div>
-                <span className="we-sec-tag">STEP 04 · 选填</span>
+                <span className="we-sec-tag">步骤 04 · 选填</span>
                 <h2>官方战场 2.5D 站位与攻略图</h2>
               </div>
               <button
@@ -1460,7 +1463,7 @@ export function WebLineupEditor({
               <div className="we-media-info">
                 <strong>一图流与参考图策略（零流量浪费）</strong>
                 <p className="d-muted">
-                  默认无需上传图片：玩家查看时自动按本阵容数据本地直出高清 PRTS 一图流；如有额外手绘标注图，可上传 1 张（自动压至 300 KB 以内 WebP）。
+                  默认无需上传图片：玩家查看时自动按本阵容数据本地直出高清一图流；如有额外手绘标注图，可上传 1 张（自动压至 300 KB 以内）。
                 </p>
                 <div className="d-inline">
                   <button type="button" className="d-button d-small d-primary" disabled={infographicBusy} onClick={() => void handleRenderInfographic()}>
@@ -1568,26 +1571,87 @@ export function WebLineupEditor({
                   })}
                 </div>
 
-                <div className="we-dock-covs">
+                <div className="we-dock-cov-tabs" role="tablist" aria-label="盟约分类切换">
                   <button
                     type="button"
-                    className={`we-dock-cov-btn${opCoreCov === '' ? ' is-active' : ''}`}
-                    onClick={() => setOpCoreCov('')}
+                    role="tab"
+                    aria-selected={opCovGroup === 'core'}
+                    className={`we-dock-cov-tab${opCovGroup === 'core' ? ' is-active' : ''}${opCoreCov ? ' has-pick' : ''}`}
+                    onClick={() => setOpCovGroup('core')}
                   >
-                    全部
+                    <span>核心盟约 ({ALL_CORE_COVENANT_NAMES.length})</span>
+                    {opCoreCov && <em className="we-cov-tab-badge">· {opCoreCov}</em>}
                   </button>
-                  {ALL_CORE_COVENANT_NAMES.map(cov => (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={opCovGroup === 'sub'}
+                    className={`we-dock-cov-tab${opCovGroup === 'sub' ? ' is-active' : ''}${opSubCov ? ' has-pick' : ''}`}
+                    onClick={() => setOpCovGroup('sub')}
+                  >
+                    <span>附属盟约 ({ALL_SUB_COVENANT_NAMES.length})</span>
+                    {opSubCov && <em className="we-cov-tab-badge">· {opSubCov}</em>}
+                  </button>
+                  {(opCoreCov || opSubCov) && (
                     <button
-                      key={cov}
                       type="button"
-                      className={`we-dock-cov-btn${opCoreCov === cov ? ' is-active' : ''}`}
-                      title={cov}
-                      onClick={() => setOpCoreCov(prev => (prev === cov ? '' : cov))}
+                      className="we-dock-cov-clear"
+                      onClick={() => {
+                        setOpCoreCov('');
+                        setOpSubCov('');
+                      }}
                     >
-                      <CovenantEmblemSvg name={cov} size={13} />
-                      <span>{cov}</span>
+                      清空
                     </button>
-                  ))}
+                  )}
+                </div>
+
+                <div className="we-dock-covs">
+                  {opCovGroup === 'core' ? (
+                    <>
+                      <button
+                        type="button"
+                        className={`we-dock-cov-btn${opCoreCov === '' ? ' is-active' : ''}`}
+                        onClick={() => setOpCoreCov('')}
+                      >
+                        全部
+                      </button>
+                      {ALL_CORE_COVENANT_NAMES.map(cov => (
+                        <button
+                          key={cov}
+                          type="button"
+                          className={`we-dock-cov-btn${opCoreCov === cov ? ' is-active' : ''}`}
+                          title={cov}
+                          onClick={() => setOpCoreCov(prev => (prev === cov ? '' : cov))}
+                        >
+                          <CovenantEmblemSvg name={cov} size={13} />
+                          <span>{cov}</span>
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={`we-dock-cov-btn${opSubCov === '' ? ' is-active' : ''}`}
+                        onClick={() => setOpSubCov('')}
+                      >
+                        全部
+                      </button>
+                      {ALL_SUB_COVENANT_NAMES.map(cov => (
+                        <button
+                          key={cov}
+                          type="button"
+                          className={`we-dock-cov-btn${opSubCov === cov ? ' is-active' : ''}`}
+                          title={cov}
+                          onClick={() => setOpSubCov(prev => (prev === cov ? '' : cov))}
+                        >
+                          <CovenantEmblemSvg name={cov} size={13} />
+                          <span>{cov}</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
                 </div>
 
                 <label className="wp-search-box">
@@ -1620,6 +1684,11 @@ export function WebLineupEditor({
                     />
                   );
                 })}
+                {filteredOps.length === 0 && (
+                  <div className="we-dock-empty" style={{ gridColumn: '1 / -1', padding: '18px 10px' }}>
+                    <p style={{ margin: 0, fontSize: 12 }}>当前筛选下暂无匹配干员</p>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1853,7 +1922,7 @@ export function WebLineupEditor({
                         </span>
                         <strong>{DEFAULT_WORKSHOP_TEMPLATE_TITLE}</strong>
                       </div>
-                      <small>官方排版与阶段节奏示范 · 套用后默认归属序列 I（V3_1_1）</small>
+                      <small>官方排版与阶段节奏示范 · 套用后默认归属序列 I</small>
                     </div>
                     <span className="we-list-go">套用默认模板 →</span>
                   </button>
@@ -1961,13 +2030,13 @@ export function WebLineupEditor({
 
       {/* Import Share Code Modal */}
       {modal === 'import' && (
-        <DesktopDialog title="导入分享码 / 阵容 JSON" onClose={() => setModal(null)}>
+        <DesktopDialog title="导入分享码 / 阵容数据" onClose={() => setModal(null)}>
           <textarea
             className="we-textarea"
             rows={5}
             value={importText}
             onChange={e => { setImportText(e.target.value); setImportError(''); }}
-            placeholder="粘贴 PRTS# 短分享码、PRTS1- 离线码或阵容 JSON"
+            placeholder="粘贴 PRTS# 短分享码、离线分享码或导出数据"
           />
           {importError && <p role="alert" style={{ color: '#ff9690', margin: '6px 0 0' }}>{importError}</p>}
           <div className="d-inline" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
@@ -2000,7 +2069,7 @@ export function WebLineupEditor({
                 className="d-button d-primary"
                 onClick={() => downloadPngBlob(infographicResult.pngBlob, buildInfographicFilename(lineup.title))}
               >
-                <Download size={13} />下载高清 PNG
+                <Download size={13} />下载高清一图流
               </button>
             </div>
           </div>
