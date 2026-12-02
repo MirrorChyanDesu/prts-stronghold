@@ -877,7 +877,7 @@ export default function HudStripApp({
             gap: '5px',
             padding: '0 8px 0 6px',
             borderBottom: '1px solid rgba(45, 54, 68, 0.78)',
-            WebkitAppRegion: 'no-drag',
+            WebkitAppRegion: state.locked ? 'no-drag' : 'drag',
             fontFamily: 'var(--font-sans)',
             fontSize: fs(12),
           } as React.CSSProperties}

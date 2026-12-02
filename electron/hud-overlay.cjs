@@ -393,6 +393,18 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     });
     hudWindow.setMenu(null);
     hudWindow.setAlwaysOnTop(true, 'screen-saver');
+    if (process.platform === 'win32' && typeof hudWindow.hookWindowMessage === 'function') {
+      try {
+        // WM_NCLBUTTONDBLCLK (0x00A3): 双击整条拖拽区直接切换折叠/展开
+        hudWindow.hookWindowMessage(0x00A3, () => {
+          if (!disposed && state.open && !state.locked) {
+            setCollapsed(!state.collapsed);
+          }
+        });
+      } catch {
+        // ignore unsupported hook
+      }
+    }
     try {
       hudWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     } catch {
