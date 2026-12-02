@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, MessageSquareWarning, PanelRight, Pin, Smartphone, User } from 'lucide-react';
+import { AppWindow, ChevronDown, Download, MessageSquareWarning, PanelRight, Pin, Settings2, Smartphone, User } from 'lucide-react';
 import { PRODUCT_BRAND } from './brand/productBrand';
 import {
   META_COMPS,
@@ -62,7 +62,7 @@ import {
   type WindowLayoutState,
 } from './desktop/battleReports';
 import { demoReport, type DemoScene } from './desktop/demo/battleReportFixture';
-import { HotUpdateControl } from './desktop/HotUpdateControl';
+import { HotUpdateControl, type HotUpdateSummary } from './desktop/HotUpdateControl';
 import { useReportPersistence } from './desktop/useReportPersistence';
 import { LanSyncDialog } from './desktop/LanSyncDialog';
 import MumuDrawerApp from './desktop/MumuDrawerApp';
@@ -133,11 +133,32 @@ export default function App() {
   const [authModalState, setAuthModalState] = useState<{ open: boolean; hint?: string }>({ open: false });
   const [ticketModalOpen, setTicketModalOpen] = useState(false);
   const [adminOpenTickets, setAdminOpenTickets] = useState(0);
+  const [sysMenuOpen, setSysMenuOpen] = useState(false);
+  const sysMenuRef = useRef<HTMLDivElement>(null);
+  const [hotUpdateSignal, setHotUpdateSignal] = useState(0);
+  const [hotUpdateSummary, setHotUpdateSummary] = useState<HotUpdateSummary | null>(null);
   const [desktopTheme, setDesktopTheme] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setDesktopTheme), []);
-  const toggleDesktopTheme = useCallback(() => {
-    setDesktopTheme(prev => applyDesktopTheme(prev === 'closure' ? 'endfield' : 'closure'));
+  const setAppTheme = useCallback((next: DesktopThemeId) => {
+    setDesktopTheme(applyDesktopTheme(next));
   }, []);
+  useEffect(() => {
+    if (!sysMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (sysMenuRef.current && !sysMenuRef.current.contains(e.target as Node)) {
+        setSysMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSysMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sysMenuOpen]);
   useEffect(() => {
     if (!plazaSession?.token || !plazaSession.user?.isAdmin) {
       setAdminOpenTickets(0);
@@ -767,6 +788,12 @@ export default function App() {
         </nav>
 
         <div className="d-header-tools">
+          <HotUpdateControl
+            variant="desktop"
+            headless
+            externalOpenSignal={hotUpdateSignal}
+            onSummaryChange={setHotUpdateSummary}
+          />
           {desktopAPI?.battleReports && (
             <button
               type="button"
@@ -779,36 +806,17 @@ export default function App() {
               <span>{telemetryLabel}</span>
             </button>
           )}
-          <HotUpdateControl variant="desktop" />
-          <button
-            type="button"
-            onClick={toggleDesktopTheme}
-            aria-pressed={desktopTheme === 'closure'}
-            title="切换终端主题风格（工业黑金 ↔ 全能的可露希尔）"
-            className={`d-button d-small d-theme-btn${desktopTheme === 'closure' ? ' is-closure' : ''}`}
-          >
-            <span className="d-theme-swatch" aria-hidden="true" />
-            <span>{desktopTheme === 'closure' ? '可露希尔' : '工业黑金'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTicketModalOpen(true)}
-            title="提交修改建议或 Bug 反馈工单（支持附带截图与短视频）"
-            className="d-button d-small d-ticket-btn"
-          >
-            <MessageSquareWarning size={13} />
-            <span>工单反馈</span>
-            {adminOpenTickets > 0 && <span className="d-ticket-badge">{adminOpenTickets}</span>}
-          </button>
-          <button
-            type="button"
-            onClick={() => openAuthModal()}
-            title={plazaSession ? `社区广场账号：${plazaSession.user.nickname}（${plazaSession.user.email}）` : '登录或注册 PRTS 社区广场账号（用于发布阵容、评论与点赞）'}
-            className={`d-button d-small d-pin-btn p-account-btn${plazaSession ? ' is-pinned' : ''}`}
-          >
-            <User size={13} />
-            <span>{plazaSession ? plazaSession.user.nickname : '社区账号'}</span>
-          </button>
+          {hotUpdateSummary?.hasUpdate && (
+            <button
+              type="button"
+              onClick={() => setHotUpdateSignal(s => s + 1)}
+              title="发现可用热更新，点击查看详情"
+              className={`d-button d-small d-hotupdate-alert-btn${hotUpdateSummary.isReady ? ' is-ready' : ''}`}
+            >
+              <Download size={12} />
+              <span>{hotUpdateSummary.isReady ? '重启更新' : '有更新'}</span>
+            </button>
+          )}
           {isEmulatorClientSource(clientSource) && (desktopAPI?.windowLayout || isMumuDemo) && (
             <button
               type="button"
@@ -828,23 +836,11 @@ export default function App() {
               type="button"
               onClick={() => void desktopAPI.hud?.setOpen(!hudState?.open)}
               aria-pressed={Boolean(hudState?.open)}
-              title="打开/关闭桌面置顶小窗（Ctrl+Shift+F10 锁定鼠标穿透）"
+              title="打开/关闭桌面置顶悬浮窗（支持 30px 折叠迷你条）"
               className={`d-button d-small d-pin-btn${hudState?.open ? ' is-pinned' : ''}`}
             >
               <AppWindow size={13} />
-              <span>{hudState?.open ? (hudState.locked ? '悬浮穿透' : '悬浮窗') : '悬浮窗'}</span>
-            </button>
-          )}
-          {desktopAPI?.lanSync && (
-            <button
-              type="button"
-              onClick={() => setLanDialogOpen(true)}
-              aria-pressed={Boolean(lanState?.enabled)}
-              title="PC ↔ 免 Root 安卓局域网无线副屏与战报同步"
-              className={`d-button d-small d-pin-btn${lanState?.enabled ? ' is-pinned' : ''}`}
-            >
-              <Smartphone size={13} />
-              <span>{lanState?.enabled ? `副屏(${lanState.peerCount})` : '无线副屏'}</span>
+              <span>悬浮窗</span>
             </button>
           )}
           {desktopAPI && (
@@ -853,13 +849,137 @@ export default function App() {
               onClick={toggleAlwaysOnTop}
               disabled={pinPending}
               aria-pressed={alwaysOnTop}
-              title={pinError || '切换系统窗口置顶'}
-              className={`d-button d-small d-pin-btn${alwaysOnTop ? ' is-pinned' : ''}`}
+              aria-label={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+              title={pinError || (alwaysOnTop ? '已置顶（点击取消）' : '切换系统窗口置顶')}
+              className={`d-icon d-pin-icon-btn${alwaysOnTop ? ' is-pinned' : ''}`}
             >
               <Pin size={13} />
-              <span>{pinError || (alwaysOnTop ? '已置顶' : '置顶')}</span>
             </button>
           )}
+
+          <div className="d-sysmenu-wrap" ref={sysMenuRef}>
+            <button
+              type="button"
+              className={`d-button d-small d-sysmenu-trigger${sysMenuOpen ? ' is-open' : ''}${plazaSession ? ' is-authed' : ''}`}
+              aria-expanded={sysMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setSysMenuOpen(v => !v)}
+              title="账号、主题切换、工单反馈与终端设置"
+            >
+              {plazaSession ? <User size={13} /> : <Settings2 size={13} />}
+              <span className="d-sysmenu-name">{plazaSession ? plazaSession.user.nickname : '菜单'}</span>
+              {(adminOpenTickets > 0 || hotUpdateSummary?.hasUpdate) && (
+                <span className="d-sysmenu-dot" aria-hidden="true" />
+              )}
+              <ChevronDown size={12} className={`d-sysmenu-caret${sysMenuOpen ? ' is-open' : ''}`} />
+            </button>
+
+            {sysMenuOpen && (
+              <div className="d-sysmenu-popover" role="menu">
+                <div className="d-sysmenu-account">
+                  <div className="d-sysmenu-avatar" aria-hidden="true">
+                    {plazaSession ? plazaSession.user.nickname.slice(0, 1).toUpperCase() : <User size={14} />}
+                  </div>
+                  <div className="d-sysmenu-account-meta">
+                    <strong>{plazaSession ? plazaSession.user.nickname : '未登录社区账号'}</strong>
+                    <small>{plazaSession ? plazaSession.user.email : '登录后可发阵、评论与提交工单'}</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="d-button d-small"
+                    onClick={() => {
+                      setSysMenuOpen(false);
+                      openAuthModal();
+                    }}
+                  >
+                    {plazaSession ? '管理' : '登录'}
+                  </button>
+                </div>
+
+                <div className="d-sysmenu-section">
+                  <span className="d-sysmenu-label">界面主题</span>
+                  <div className="d-sysmenu-theme-seg" role="radiogroup" aria-label="切换终端主题">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={desktopTheme === 'endfield'}
+                      className={desktopTheme === 'endfield' ? 'is-active' : undefined}
+                      onClick={() => setAppTheme('endfield')}
+                    >
+                      <span className="d-theme-swatch" aria-hidden="true" />
+                      <span>工业黑金</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={desktopTheme === 'closure'}
+                      className={desktopTheme === 'closure' ? 'is-active is-closure' : undefined}
+                      onClick={() => setAppTheme('closure')}
+                    >
+                      <span className="d-theme-swatch is-closure-dot" aria-hidden="true" />
+                      <span>可露希尔</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="d-sysmenu-list">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="d-sysmenu-item"
+                    onClick={() => {
+                      setSysMenuOpen(false);
+                      setTicketModalOpen(true);
+                    }}
+                  >
+                    <MessageSquareWarning size={14} />
+                    <span className="d-sysmenu-item-text">工单与意见反馈</span>
+                    {adminOpenTickets > 0 ? (
+                      <span className="d-ticket-badge">{adminOpenTickets}</span>
+                    ) : (
+                      <span className="d-sysmenu-item-meta">截图 / 视频</span>
+                    )}
+                  </button>
+
+                  {desktopAPI?.lanSync && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="d-sysmenu-item"
+                      onClick={() => {
+                        setSysMenuOpen(false);
+                        setLanDialogOpen(true);
+                      }}
+                    >
+                      <Smartphone size={14} />
+                      <span className="d-sysmenu-item-text">局域网无线副屏</span>
+                      <span className={`d-sysmenu-item-meta${lanState?.enabled ? ' is-live' : ''}`}>
+                        {lanState?.enabled ? `已连 ${lanState.peerCount} 台` : '未开启'}
+                      </span>
+                    </button>
+                  )}
+
+                  {desktopAPI?.hotUpdate && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="d-sysmenu-item"
+                      onClick={() => {
+                        setSysMenuOpen(false);
+                        setHotUpdateSignal(s => s + 1);
+                      }}
+                    >
+                      <Download size={14} />
+                      <span className="d-sysmenu-item-text">版本与热更新</span>
+                      <span className={`d-sysmenu-item-meta${hotUpdateSummary?.hasUpdate ? ' is-hot' : ''}`}>
+                        {hotUpdateSummary?.label || '检查更新'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 

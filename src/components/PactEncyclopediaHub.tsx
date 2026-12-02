@@ -834,7 +834,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   activeTab,
   onChangeTab,
   selectedCompId,
-  onSelectCompId,
+  onSelectCompId: _onSelectCompId,
   bannedCovenants,
   selectedMapId,
   onSelectMapId,
@@ -1236,20 +1236,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
               )}
             </div>
           )}
-
-          <select
-            className="pe-comp-select"
-            value={selectedCompId}
-            onChange={(e) => onSelectCompId(e.target.value)}
-            aria-label="当前关联阵容"
-            title="当前关联阵容（用于高亮核心干员与站位关联）"
-          >
-            {META_COMPS.map((c) => (
-              <option key={c.id} value={c.id}>
-                关联：{c.title}
-              </option>
-            ))}
-          </select>
         </div>
       </div>
 

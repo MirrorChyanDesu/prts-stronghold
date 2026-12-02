@@ -24,8 +24,17 @@ import { StorageManagerPanel } from './StorageManagerPanel';
 import { WindowCloseDialog } from './WindowCloseDialog';
 import type { HotUpdatePatchInfo, HotUpdateState, WindowCloseBehavior } from './battleReports';
 
+export interface HotUpdateSummary {
+  label: string;
+  hasUpdate: boolean;
+  isReady: boolean;
+}
+
 export interface HotUpdateControlProps {
   variant?: 'desktop' | 'lite' | 'compact';
+  headless?: boolean;
+  externalOpenSignal?: number;
+  onSummaryChange?: (summary: HotUpdateSummary) => void;
 }
 
 const dateTimeFmt = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
@@ -69,7 +78,12 @@ function statusLabel(status: HotUpdateState['status']): string {
   }
 }
 
-export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps) {
+export function HotUpdateControl({
+  variant = 'desktop',
+  headless = false,
+  externalOpenSignal = 0,
+  onSummaryChange,
+}: HotUpdateControlProps) {
   const api = typeof window !== 'undefined' ? window.electronAPI?.hotUpdate : undefined;
   const closeApi = typeof window !== 'undefined' ? window.electronAPI?.windowClose : undefined;
   const [state, setState] = useState<HotUpdateState | null>(null);
@@ -82,6 +96,7 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
   const autoPromptedKeysRef = useRef<Set<string>>(new Set());
   const latestStateRef = useRef<HotUpdateState | null>(null);
   const lastAutoCheckAtRef = useRef<number>(0);
+  const lastSignalRef = useRef(externalOpenSignal);
 
   useEffect(() => {
     if (!api) return;
@@ -158,6 +173,31 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [closeApi, open]);
+
+  useEffect(() => {
+    if (externalOpenSignal <= lastSignalRef.current) return;
+    lastSignalRef.current = externalOpenSignal;
+    if (!api || !state) return;
+    setLocalError(null);
+    setOpen(true);
+    const hasUpdate = Boolean(state.status === 'ready-to-restart' || state.stagedUiVersion || state.status === 'downloading' || state.availableUi || state.nativeUpdate);
+    if (!hasUpdate && state.status !== 'checking' && state.status !== 'downloading' && state.status !== 'error') {
+      void api.check().then(res => { if (res) setState(res); }).catch(() => {});
+    }
+  }, [api, externalOpenSignal, state]);
+
+  useEffect(() => {
+    if (!state || !onSummaryChange) return;
+    const ready = Boolean(state.status === 'ready-to-restart' || state.stagedUiVersion);
+    const downloading = state.status === 'downloading';
+    const hasUpdate = Boolean(ready || downloading || state.availableUi || state.nativeUpdate);
+    let label = formatTriggerVersionLabel(state.uiVersion, state.nativeVersion, state.activeKind);
+    if (ready) label = '重启更新';
+    else if (downloading) label = `更新中 ${state.downloadProgress}%`;
+    else if (state.availableUi) label = `可更新 ${formatHotPatchLabel(state.availableUi.version)}`;
+    else if (state.nativeUpdate) label = `新版 v${state.nativeUpdate.version}`;
+    onSummaryChange({ label, hasUpdate, isReady: ready });
+  }, [onSummaryChange, state]);
 
   if (!api || !state) return <WindowCloseDialog />;
 
@@ -242,16 +282,18 @@ export function HotUpdateControl({ variant = 'desktop' }: HotUpdateControlProps)
 
   return (
     <>
-      <button
-        type="button"
-        data-testid="hot-update-trigger"
-        className={triggerClassName}
-        title={triggerTitle}
-        onClick={handleTriggerClick}
-      >
-        {TriggerIcon && <TriggerIcon size={iconSize} className={isChecking ? 'd-hotupdate-spin' : undefined} />}
-        <span>{triggerText}</span>
-      </button>
+      {!headless && (
+        <button
+          type="button"
+          data-testid="hot-update-trigger"
+          className={triggerClassName}
+          title={triggerTitle}
+          onClick={handleTriggerClick}
+        >
+          {TriggerIcon && <TriggerIcon size={iconSize} className={isChecking ? 'd-hotupdate-spin' : undefined} />}
+          <span>{triggerText}</span>
+        </button>
+      )}
 
       {open && (
         <DesktopDialog title="版本与热更新" onClose={() => setOpen(false)}>
