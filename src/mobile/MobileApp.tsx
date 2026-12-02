@@ -510,6 +510,15 @@ export default function MobileApp() {
         {blocked.length > 0 && <details className="m-card m-blocked-fold"><summary>受限方案 <span>{blocked.length} 套</span><ChevronDown size={15} /></summary>{blocked.map(item => <div className="m-blocked" key={item.comp.id}><h3>{item.comp.title}</h3><ul>{item.blockedReasons.map(line => <li key={line}>{line}</li>)}</ul><p>{item.pivotAdvice}</p><button className="m-secondary m-wide" onClick={() => dispatch({ type: 'choose', id: item.comp.id })}>查看攻略与限制</button></div>)}</details>}
       </>}
 
+      {session.step === 'guide' && !comp && (
+        <div className="m-card" style={{ marginTop: 8 }}>
+          <h2>正在载入方案数据…</h2>
+          <p className="m-muted">若该线上方案已被作者删除或尚未同步完成，可返回列表重新选择。</p>
+          <button type="button" className="m-primary m-wide" style={{ marginTop: 8 }} onClick={() => dispatch({ type: 'step', step: 'plans' })}>
+            返回选择方案
+          </button>
+        </div>
+      )}
       {guiding && comp && <>
         {!overlay && <MobileLanPanel
           sharedLan={lanSync.lan}

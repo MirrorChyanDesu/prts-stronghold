@@ -110,7 +110,7 @@ public class MainActivity extends Activity {
     private void prepareRoot() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xff0b0d11);
+        root.setBackgroundColor(0xff0b0d2c);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
@@ -166,16 +166,18 @@ public class MainActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
 
         boolean isLite = getPackageName().contains("telemetry") || !getResources().getBoolean(R.bool.covenant_scan_enabled);
-        int accentBg = isLite ? 0xff22d3ee : 0xffffe600;
-        // PRTS × Endfield 工业风头部
+        int accentBg = isLite ? 0xff00d9ff : 0xff2c49ff;
+        int accentStroke = isLite ? 0xff00d9ff : 0xffff2eb8;
+        int accentText = isLite ? 0xff061328 : 0xfff5f7ff;
+        // PRTS × 可露希尔主题头部
         LinearLayout headerRow = new LinearLayout(this);
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView chip = label(isLite ? "LITE" : "PRTS", 12f, 0xff0b0d11, true);
+        TextView chip = label(isLite ? "LITE" : "PRTS", 12f, accentText, true);
         chip.setPadding(dp(8), dp(3), dp(8), dp(3));
-        chip.setBackground(box(accentBg, 2, accentBg));
+        chip.setBackground(box(accentBg, 3, accentStroke));
         headerRow.addView(chip);
-        TextView title = label("  " + getString(R.string.product_title), 21f, 0xfff1f5f9, true);
+        TextView title = label("  " + getString(R.string.product_title), 21f, 0xfff5f7ff, true);
         if (getResources().getBoolean(R.bool.show_home_icon)) {
             Drawable mark = getDrawable(getApplicationInfo().icon);
             if (mark != null) {
@@ -187,7 +189,7 @@ public class MainActivity extends Activity {
         headerRow.addView(title);
         body.addView(headerRow);
 
-        TextView subtitle = label(getString(R.string.home_subtitle), 13.5f, 0xff00e5ff, true);
+        TextView subtitle = label(getString(R.string.home_subtitle), 13.5f, 0xff00d9ff, true);
         subtitle.setPadding(0, dp(8), 0, dp(14));
         body.addView(subtitle);
 
@@ -195,7 +197,7 @@ public class MainActivity extends Activity {
         LinearLayout statusCard = new LinearLayout(this);
         statusCard.setOrientation(LinearLayout.VERTICAL);
         statusCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-        statusCard.setBackground(box(0xff11151d, 4, 0xff252d3a));
+        statusCard.setBackground(box(0xff13164a, 6, 0xff2f3590));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
         cardLp.bottomMargin = dp(16);
         body.addView(statusCard, cardLp);
@@ -206,26 +208,26 @@ public class MainActivity extends Activity {
             isLite
                 ? "悬浮球手势：单击弹出实时 Logs 战报抽屉 · 长按切顶部纯战报 HUD（4人双轨 + 流水 + Boss DPS）\n不抢游戏焦点：异常或切网 5ms 自动切回游戏直连，零断线风险"
                 : "悬浮球手势：单击展开侧边抽屉 · 双击一键扫盟约 · 长按切顶部战术迷你条\n不抢游戏焦点：展开抽屉时窗外点击直达游戏，同局共享授权免二次弹窗",
-            12.5f, 0xff94a3b8, false
+            12.5f, 0xffb2b9e4, false
         );
         gestureGuide.setLineSpacing(dp(3), 1f);
         gestureGuide.setPadding(0, dp(6), 0, 0);
         statusCard.addView(gestureGuide);
 
-        // 主 CTA：全量版工业黄 / 战报仪电光青
-        actionButton(body, isLite ? "开启悬浮战报仪 · 进入游戏" : "开启悬浮助手 · 进入游戏", accentBg, accentBg, 0xff0b0d11, 50, v -> startOverlay());
+        // 主 CTA：可露希尔电光蓝洋红 / 战报仪霓虹青
+        actionButton(body, isLite ? "开启悬浮战报仪 · 进入游戏" : "开启悬浮助手 · 进入游戏", accentBg, accentStroke, accentText, 50, v -> startOverlay());
         // 本机免 Root 实时抓包开关（可选）
         vpnToggleBtn = actionButton(
             body,
             isLite ? "开启本机实时抓包（实时 Logs / 4人漏兜 / Boss DPS）" : "开启本机实时抓包（出怪预告 / 漏怪兜底）",
-            0xff0d232b, 0xff00e5ff, 0xff67e8f9, 46, v -> toggleVpnCapture()
+            0xff122052, 0xff00d9ff, 0xff7ceeff, 46, v -> toggleVpnCapture()
         );
         // 次要 CTA：应用内查阅 + 无线副屏
-        actionButton(body, getString(R.string.home_open_button) + " / 无线副屏", 0xff171c26, 0xff334155, 0xfff1f5f9, 46, v -> {
+        actionButton(body, getString(R.string.home_open_button) + " / 无线副屏", 0xff191d5c, 0xff3d45a8, 0xfff5f7ff, 46, v -> {
             OverlayService.stopActive();
             showGuide();
         });
-        actionButton(body, "关闭悬浮助手与抓包", 0xff11151d, 0xff252d3a, 0xffcbd5e1, 42, v -> {
+        actionButton(body, "关闭悬浮助手与抓包", 0xff13164a, 0xff2f3590, 0xffc7cef5, 42, v -> {
             stopService(new Intent(this, OverlayService.class));
             stopService(new Intent(this, CovenantScanService.class));
             StrongholdVpnService.stopActive(this);
@@ -234,9 +236,9 @@ public class MainActivity extends Activity {
         });
 
         // 权限按钮：未授权时高亮显示，已授权时收起为紧凑配置项
-        overlaySettingBtn = actionButton(body, "去开启「显示在其他应用上层」权限", 0xff2b2210, 0xffd97706, 0xfffef08a, 44, v -> openOverlaySettings());
+        overlaySettingBtn = actionButton(body, "去开启「显示在其他应用上层」权限", 0xff2d144a, 0xffff2eb8, 0xffffb3e6, 44, v -> openOverlaySettings());
         if (Build.VERSION.SDK_INT >= 33) {
-            notifyBtn = actionButton(body, "允许状态栏快捷控制通知（可选）", 0xff11151d, 0xff252d3a, 0xff94a3b8, 40,
+            notifyBtn = actionButton(body, "允许状态栏快捷控制通知（可选）", 0xff13164a, 0xff2f3590, 0xffb2b9e4, 40,
                 v -> requestPermissions(new String[]{ Manifest.permission.POST_NOTIFICATIONS }, 20));
         } else {
             notifyBtn = null;
@@ -246,7 +248,7 @@ public class MainActivity extends Activity {
         LinearLayout tipsCard = new LinearLayout(this);
         tipsCard.setOrientation(LinearLayout.VERTICAL);
         tipsCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-        tipsCard.setBackground(box(0xff0f131a, 4, 0xff1d2432));
+        tipsCard.setBackground(box(0xff10133e, 6, 0xff272d7a));
         LinearLayout.LayoutParams tipsLp = new LinearLayout.LayoutParams(-1, -2);
         tipsLp.topMargin = dp(6);
         body.addView(tipsCard, tipsLp);
@@ -385,14 +387,14 @@ public class MainActivity extends Activity {
     private void showGuide() {
         prepareRoot();
         LinearLayout controls = new LinearLayout(this);
-        controls.setBackgroundColor(0xff0d1118);
+        controls.setBackgroundColor(0xff0b0d2c);
         controls.setPadding(dp(8), dp(4), dp(8), dp(4));
         Button back = new Button(this);
         back.setText("← 主页");
         back.setAllCaps(false);
         back.setTextSize(13f);
-        back.setTextColor(0xffcbd5e1);
-        back.setBackground(box(0xff171c26, 3, 0xff2b3444));
+        back.setTextColor(0xffe0e6ff);
+        back.setBackground(box(0xff191d5c, 4, 0xff3d45a8));
         back.setOnClickListener(v -> showHome());
         LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(0, dp(38), 1);
         backLp.rightMargin = dp(6);
@@ -403,8 +405,8 @@ public class MainActivity extends Activity {
         floatButton.setAllCaps(false);
         floatButton.setTextSize(13f);
         floatButton.setTypeface(null, 1);
-        floatButton.setTextColor(0xff0b0d11);
-        floatButton.setBackground(box(0xffffe600, 3, 0xffffe600));
+        floatButton.setTextColor(0xfff5f7ff);
+        floatButton.setBackground(box(0xff2c49ff, 4, 0xffff2eb8));
         floatButton.setOnClickListener(v -> startOverlay());
         controls.addView(floatButton, new LinearLayout.LayoutParams(0, dp(38), 2));
 

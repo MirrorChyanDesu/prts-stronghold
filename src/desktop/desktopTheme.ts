@@ -6,7 +6,7 @@ export const DESKTOP_THEME_STORAGE_KEY = 'prts-desktop-theme';
 const THEME_CHANGE_EVENT = 'prts:desktop-theme-change';
 
 export function normalizeDesktopTheme(raw: unknown): DesktopThemeId {
-  return raw === 'closure' ? 'closure' : 'endfield';
+  return raw === 'endfield' ? 'endfield' : 'closure';
 }
 
 export function readDesktopTheme(): DesktopThemeId {
@@ -21,7 +21,7 @@ export function readDesktopTheme(): DesktopThemeId {
   } catch {
     // ignore storage errors
   }
-  return 'endfield';
+  return 'closure';
 }
 
 export function applyDesktopTheme(theme: DesktopThemeId): DesktopThemeId {

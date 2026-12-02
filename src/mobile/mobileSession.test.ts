@@ -184,3 +184,30 @@ test('极端损坏缓存与非法输入在 restoreSession / restoreFavorites / m
   });
   assert.deepEqual(['炎'], s.bans.bannedCovenants);
 });
+
+test('线上广场与分享码动态阵容支持选定跟打、收藏置顶、干员打卡与会话恢复', () => {
+  const plazaId = 'plaza-abc123def456';
+  const shareId = 'share-PHX8JRLZ';
+  let session = mobileReducer(emptySession(), { type: 'choose', id: plazaId });
+  assert.equal('guide', session.step);
+  assert.equal(plazaId, session.compId);
+
+  session = mobileReducer(session, { type: 'round', round: 6 });
+  session = mobileReducer(session, { type: 'toggleOwned', compId: plazaId, name: '烛煌' });
+  assert.equal(6, session.rounds[plazaId]);
+  assert.equal('owned', session.ownedOperators?.[plazaId]?.['烛煌']);
+
+  const restored = restoreSession(JSON.stringify(session));
+  assert.equal('guide', restored.step);
+  assert.equal(plazaId, restored.compId);
+  assert.equal(6, restored.rounds[plazaId]);
+  assert.equal('owned', restored.ownedOperators?.[plazaId]?.['烛煌']);
+
+  let favs = toggleFavoriteId([], plazaId);
+  favs = toggleFavoriteId(favs, shareId);
+  assert.deepEqual([shareId, plazaId], restoreFavorites(JSON.stringify(favs)));
+
+  const shareSession = mobileReducer(emptySession(), { type: 'choose', id: shareId });
+  assert.equal('guide', shareSession.step);
+  assert.equal(shareId, shareSession.compId);
+});

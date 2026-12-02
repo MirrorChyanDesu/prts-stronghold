@@ -166,36 +166,34 @@ export default function TelemetryMobileApp() {
         externalOpenSignal={hotUpdateOpenSignal}
         onSummaryChange={setHotUpdateSummary}
       />
-      {!overlay && (
-        <header className="mlite-topbar">
-          <div className="mlite-brand">
-            <span className="mlite-brand-chip">LITE</span>
-            <span className="mlite-brand-name">{PRODUCT_BRAND.shortName}</span>
-          </div>
-          <div className="mlite-topbar-actions">
-            {hotUpdateSummary?.hasUpdate && (
-              <button
-                type="button"
-                className="mlite-top-btn is-alert"
-                onClick={() => setHotUpdateOpenSignal(n => n + 1)}
-              >
-                <Download size={12} />
-                <span>{hotUpdateSummary.label}</span>
-              </button>
-            )}
+      <header className="mlite-topbar">
+        <div className="mlite-brand">
+          <span className="mlite-brand-chip">LITE</span>
+          <span className="mlite-brand-name">{PRODUCT_BRAND.shortName}</span>
+        </div>
+        <div className="mlite-topbar-actions">
+          {!overlay && hotUpdateSummary?.hasUpdate && (
             <button
               type="button"
-              className="mlite-top-btn"
-              aria-label="打开系统菜单"
-              onClick={() => setSysMenuOpen(true)}
+              className="mlite-top-btn is-alert"
+              onClick={() => setHotUpdateOpenSignal(n => n + 1)}
             >
-              <SlidersHorizontal size={12} />
-              <span>菜单</span>
-              {(adminOpenTickets > 0 || hotUpdateSummary?.hasUpdate) && <span className="m-menu-dot" aria-hidden="true" />}
+              <Download size={12} />
+              <span>{hotUpdateSummary.label}</span>
             </button>
-          </div>
-        </header>
-      )}
+          )}
+          <button
+            type="button"
+            className="mlite-top-btn"
+            aria-label="打开系统菜单"
+            onClick={() => setSysMenuOpen(true)}
+          >
+            <SlidersHorizontal size={12} />
+            <span>菜单</span>
+            {(adminOpenTickets > 0 || (!overlay && hotUpdateSummary?.hasUpdate)) && <span className="m-menu-dot" aria-hidden="true" />}
+          </button>
+        </div>
+      </header>
       {/* Main Content Area (方案 1：精简三页签 实况 / 出怪 / 战报) */}
       {tab === 'report' ? (
         <div className="mlite-body">

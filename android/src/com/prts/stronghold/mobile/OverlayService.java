@@ -2298,7 +2298,7 @@ public class OverlayService extends Service {
     private void createPanel() {
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(background(0xff0b0d11, 6, 0xff252d3a));
+        panel.setBackground(background(0xff0b0d2c, 6, 0xff3d45a8));
         panel.setPadding(dp(1), dp(1), dp(1), dp(1));
         panel.setElevation(dp(10));
         panelParams = params(1, 1, false, true);
@@ -2307,39 +2307,42 @@ public class OverlayService extends Service {
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setBackgroundColor(0xff0d1118);
+        toolbar.setBackgroundColor(0xff111442);
         toolbar.setPadding(dp(8), dp(2), dp(4), dp(2));
 
         boolean lite = isLiteTelemetryMode();
-        int brandCol = lite ? 0xff22d3ee : 0xffffe600;
+        int brandBg = lite ? 0xff00d9ff : 0xff2c49ff;
+        int brandStroke = lite ? 0xff00d9ff : 0xffff2eb8;
+        int brandText = lite ? 0xff061328 : 0xfff5f7ff;
+        int stripAccent = lite ? 0xff00d9ff : 0xffff6cd2;
         TextView badge = new TextView(this);
         badge.setText(lite ? "LITE" : "PRTS");
         badge.setTextSize(11.5f);
         badge.setTypeface(prtsSans(true));
-        badge.setTextColor(lite ? 0xff061318 : 0xff0b0d11);
+        badge.setTextColor(brandText);
         badge.setPadding(dp(5), dp(1), dp(5), dp(1));
-        badge.setBackground(background(brandCol, 2, brandCol));
+        badge.setBackground(background(brandBg, 3, brandStroke));
         toolbar.addView(badge);
 
         TextView grip = new TextView(this);
         grip.setText(" ⠿ 拖动");
         grip.setContentDescription(getString(R.string.overlay_drag));
-        grip.setTextColor(0xff94a3b8);
+        grip.setTextColor(0xffb2b9e4);
         grip.setTextSize(12f);
         grip.setTypeface(prtsSans(false));
         grip.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.addView(grip, new LinearLayout.LayoutParams(0, dp(30), 1));
         makeDraggable(grip, panel, panelParams, false, null);
 
-        alphaButton = toolbarChip(toolbar, alphaLabel(), "切换悬浮窗透明度", 0xff00e5ff, v -> cycleAlpha());
-        toolbarChip(toolbar, "迷你条", "切换顶部战术迷你条（支持点击穿透）", brandCol, v -> enterStrip(false));
-        sizeButton = toolbarChip(toolbar, "↔", "切换宽窄抽屉", 0xffdbe4ef, v -> {
+        alphaButton = toolbarChip(toolbar, alphaLabel(), "切换悬浮窗透明度", 0xff00d9ff, v -> cycleAlpha());
+        toolbarChip(toolbar, "迷你条", "切换顶部战术迷你条（支持点击穿透）", stripAccent, v -> enterStrip(false));
+        sizeButton = toolbarChip(toolbar, "↔", "切换宽窄抽屉", 0xffe0e6ff, v -> {
             compactPanel = !compactPanel;
             sizePanel();
             try { manager.updateViewLayout(panel, panelParams); } catch (RuntimeException error) { fail(); }
         });
-        toolbarChip(toolbar, "—", getString(R.string.overlay_collapse), 0xffdbe4ef, v -> collapseToBall());
-        toolbarChip(toolbar, "×", "退出悬浮助手", 0xfff87171, v -> { dispose(); stopSelf(); });
+        toolbarChip(toolbar, "—", getString(R.string.overlay_collapse), 0xffe0e6ff, v -> collapseToBall());
+        toolbarChip(toolbar, "×", "退出悬浮助手", 0xffff6b8b, v -> { dispose(); stopSelf(); });
 
         panel.addView(toolbar);
         attachFreshWebView();

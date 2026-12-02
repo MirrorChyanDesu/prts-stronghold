@@ -114,15 +114,18 @@ export function MobileGuide({
   const pickRef = useRef<HTMLDivElement>(null);
   const pace = getRecommendedPaceForRound(comp, round);
   const prevTier = round > 1 ? getRecommendedPaceForRound(comp, round - 1).recommendedTier : pace.recommendedTier;
-  const automaticPhaseIndex = Math.max(0, comp.phases.findIndex(item => item.phaseName === pace.activePhaseName));
-  const phaseIndex = phaseOverride ?? automaticPhaseIndex;
-  const phase = comp.phases[phaseIndex];
+  const phases = comp.phases?.length ? comp.phases : [];
+  const automaticPhaseIndex = Math.max(0, phases.findIndex(item => item.phaseName === pace.activePhaseName));
+  const phaseIndex = Math.min(Math.max(0, phaseOverride ?? automaticPhaseIndex), Math.max(0, phases.length - 1));
+  const phase = phases[phaseIndex];
   const evaluation = evaluateCompUnderBans(comp, bans);
-  const activePhase = comp.phases[automaticPhaseIndex];
-  const action = pace.currentAction || comp.strategistTip;
-  const relevant = roundOperators(comp, activePhase, action);
+  const activePhase = phases[automaticPhaseIndex] || phases[0];
+  const action = pace.currentAction || comp.strategistTip || '按当前经济与来牌节奏稳步过渡。';
+  const relevant = activePhase ? roundOperators(comp, activePhase, action) : [];
   const named = mentionedOperators(action);
-  const operators = [...(named.length ? relevant : []), ...activePhase.fieldOperators.filter(op => !named.includes(op.name))].slice(0, 4);
+  const operators = activePhase
+    ? [...(named.length ? relevant : []), ...(activePhase.fieldOperators || []).filter(op => !named.includes(op.name))].slice(0, 4)
+    : [];
 
   const currentRoundNames = useMemo(() => {
     const set = new Set<string>();
@@ -134,7 +137,7 @@ export function MobileGuide({
   const phaseTargets = useMemo<string[]>(() => {
     const seen = new Set<string>();
     const list: string[] = [];
-    for (const op of activePhase.fieldOperators) {
+    for (const op of activePhase?.fieldOperators || []) {
       const clean = canonicalOpName(op.name);
       if (seen.has(clean)) continue;
       seen.add(clean);
@@ -307,7 +310,7 @@ export function MobileGuide({
   </div>
     <nav className="m-hud-tabs" aria-label="悬浮窗视图">
       <button aria-pressed={hudView === 'round'} onClick={() => setHudView('round')}>本回合 · {operators.length} 人</button>
-      <button aria-pressed={hudView === 'formation'} onClick={() => { setHudView('formation'); setTab('阵容'); }}>完整阵容 · {phase.fieldOperators.length} 人</button>
+      <button aria-pressed={hudView === 'formation'} onClick={() => { setHudView('formation'); setTab('阵容'); }}>完整阵容 · {phase?.fieldOperators?.length ?? 0} 人</button>
       <button aria-pressed={hudView === 'loadout'} onClick={() => { setHudView('loadout'); setTab('装备'); }}>出装与思路</button>
     </nav>
     {(operator || fullAction) && <div className="m-modal-backdrop" onClick={() => { setOperator(null); setFullAction(false); }}><section className="m-confirm m-operator-detail" role="dialog" aria-modal="true" aria-label={operator?.name || '本回合完整指令'} onClick={e => e.stopPropagation()}>

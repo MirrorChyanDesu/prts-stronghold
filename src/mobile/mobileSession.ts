@@ -31,21 +31,28 @@ export const emptySession = (): MobileSession => ({
 });
 
 const compIds = new Set(META_COMPS.map(comp => comp.id));
+const DYNAMIC_COMP_ID_PATTERN = /^(?:plaza|share|custom|workshop|lineup|user|imported|cmp|comp)-[A-Za-z0-9._-]{2,80}$/;
 const covenantNames = new Set<string>([...ALL_CORE_COVENANT_NAMES, ...ALL_SUB_COVENANT_NAMES]);
 const operatorNames = new Set<string>(BAN_SENSITIVE_OPERATORS.map(op => op.name));
+
+export function isAcceptableCompId(id: unknown): id is string {
+  if (typeof id !== 'string') return false;
+  if (id.length === 0 || id.length > 96 || id.trim() !== id) return false;
+  return compIds.has(id) || DYNAMIC_COMP_ID_PATTERN.test(id);
+}
 
 export function restoreFavorites(raw: string | null): string[] {
   try {
     const parsed = JSON.parse(raw || '[]');
     if (!Array.isArray(parsed)) return [];
-    return [...new Set(parsed.filter((id): id is string => typeof id === 'string' && compIds.has(id)))];
+    return [...new Set(parsed.filter((id): id is string => isAcceptableCompId(id)))];
   } catch {
     return [];
   }
 }
 
 export function toggleFavoriteId(favorites: string[], compId: string): string[] {
-  if (!compIds.has(compId)) return favorites;
+  if (!isAcceptableCompId(compId)) return favorites;
   return favorites.includes(compId) ? favorites.filter(id => id !== compId) : [compId, ...favorites];
 }
 
@@ -64,12 +71,12 @@ export function restoreSession(raw: string | null): MobileSession {
       ? [...new Set(items.filter((name): name is string => typeof name === 'string' && names.has(name)))] : [];
     const rounds: Record<string, number> = {};
     for (const [id, round] of Object.entries(value.rounds || {})) {
-      if (compIds.has(id) && typeof round === 'number' && Number.isFinite(round)) rounds[id] = Math.max(1, Math.min(15, Math.trunc(round)));
+      if (isAcceptableCompId(id) && typeof round === 'number' && Number.isFinite(round)) rounds[id] = Math.max(1, Math.min(15, Math.trunc(round)));
     }
     const ownedOperators: Record<string, Record<string, OperatorOwnership>> = {};
     if (value.ownedOperators && typeof value.ownedOperators === 'object') {
       for (const [cid, entries] of Object.entries(value.ownedOperators as Record<string, unknown>)) {
-        if (!compIds.has(cid) || !entries || typeof entries !== 'object') continue;
+        if (!isAcceptableCompId(cid) || !entries || typeof entries !== 'object') continue;
         const clean: Record<string, OperatorOwnership> = {};
         for (const [opName, st] of Object.entries(entries as Record<string, unknown>)) {
           if (typeof opName === 'string' && opName.trim() && (st === 'owned' || st === 'elite')) {
@@ -79,7 +86,7 @@ export function restoreSession(raw: string | null): MobileSession {
         if (Object.keys(clean).length > 0) ownedOperators[cid] = clean;
       }
     }
-    const compId = compIds.has(value.compId) ? value.compId : null;
+    const compId = isAcceptableCompId(value.compId) ? value.compId : null;
     const step = ['ban', 'plans', 'guide', 'report', 'library'].includes(value.step) ? value.step : 'ban';
     return {
       step: step === 'guide' && !compId ? 'plans' : step,
@@ -134,7 +141,7 @@ export function mobileReducer(state: MobileSession, action: MobileAction): Mobil
     case 'applyLanSync': {
       const cleanBans = [...new Set(action.bannedCovenants.filter(name => covenantNames.has(name)))];
       const clampedRound = Math.max(1, Math.min(15, Math.trunc(action.round || 1)));
-      const nextCompId = state.compId || (action.selectedCompId && compIds.has(action.selectedCompId) ? action.selectedCompId : null);
+      const nextCompId = state.compId || (action.selectedCompId && isAcceptableCompId(action.selectedCompId) ? action.selectedCompId : null);
       const nextRounds = nextCompId ? { ...state.rounds, [nextCompId]: clampedRound } : state.rounds;
       return {
         ...state,
@@ -188,7 +195,7 @@ export function mobileReducer(state: MobileSession, action: MobileAction): Mobil
     }
     case 'step': return { ...state, step: action.step === 'guide' && !state.compId ? 'plans' : action.step };
     case 'choose': {
-      if (!compIds.has(action.id)) return state;
+      if (!isAcceptableCompId(action.id)) return state;
       const liveRound = state.captureRound && state.captureRound >= 1 ? state.captureRound : 0;
       const existingRound = state.rounds[action.id] || 0;
       const nextRounds = liveRound > 0 && existingRound < liveRound
@@ -198,7 +205,7 @@ export function mobileReducer(state: MobileSession, action: MobileAction): Mobil
     }
     case 'round': return state.compId && Number.isFinite(action.round) ? { ...state, rounds: { ...state.rounds, [state.compId]: Math.max(1, Math.min(15, Math.trunc(action.round))) } } : state;
     case 'toggleOwned': {
-      if (!compIds.has(action.compId) || !action.name.trim()) return state;
+      if (!isAcceptableCompId(action.compId) || !action.name.trim()) return state;
       const key = action.name.trim();
       const prevAll = state.ownedOperators || {};
       const prevComp = { ...(prevAll[action.compId] || {}) };
