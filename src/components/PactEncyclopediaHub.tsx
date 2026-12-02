@@ -869,7 +869,9 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   );
 
   // Operator tab state (only large cards & list table; small card removed)
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window === 'undefined' ? true : window.innerWidth >= 900,
+  );
   const [selectedBonds, setSelectedBonds] = useState<string[]>([]);
   const [bondMatchMode, setBondMatchMode] = useState<'and' | 'or'>('and');
   const [excludeBanned, setExcludeBanned] = useState(false);

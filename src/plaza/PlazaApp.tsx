@@ -123,7 +123,7 @@ const PactEncyclopediaHub = lazy(() =>
 );
 
 const MOTION_STORAGE_KEY = 'prts-plaza-motion';
-const THEME_STORAGE_KEY = 'prts-plaza-theme';
+const THEME_STORAGE_KEY = 'prts-plaza-theme-v2';
 const AFDIAN_URL = 'https://afdian.com/a/PRTS325';
 
 type PlazaThemeId = 'endfield' | 'closure';
@@ -184,15 +184,15 @@ function readInitialMotionEnabled(): boolean {
 
 function readInitialTheme(): PlazaThemeId {
   if (typeof document !== 'undefined' && document.documentElement.dataset.theme) {
-    return document.documentElement.dataset.theme === 'closure' ? 'closure' : 'endfield';
+    return document.documentElement.dataset.theme === 'endfield' ? 'endfield' : 'closure';
   }
   try {
     const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_STORAGE_KEY) : null;
-    if (saved === 'closure') return 'closure';
+    if (saved === 'endfield') return 'endfield';
   } catch {
     // ignore storage errors
   }
-  return 'endfield';
+  return 'closure';
 }
 
 function useIsDesktopViewport(breakpoint = 960): boolean {
