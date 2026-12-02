@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, PanelRight, Pin, Smartphone, User } from 'lucide-react';
+import { AppWindow, MessageSquareWarning, PanelRight, Pin, Smartphone, User } from 'lucide-react';
 import { PRODUCT_BRAND } from './brand/productBrand';
 import {
   META_COMPS,
@@ -12,8 +12,10 @@ import { MetaCompsView } from './components/MetaCompsView';
 import { PactEncyclopediaHub, type PactReferenceTab } from './components/PactEncyclopediaHub';
 import { ImageLightboxModal } from './components/ImageLightboxModal';
 import { PlazaAuthModal } from './components/PlazaAuthModal';
+import { FeedbackTicketModal } from './components/FeedbackTicketModal';
 import {
   deletePlazaComp,
+  fetchFeedbackTickets,
   fetchMe,
   loadStoredPlazaSession,
   PlazaApiError,
@@ -71,10 +73,12 @@ import { deleteSavedWorkshopLineup, importSavedWorkshopLineup, loadSavedWorkshop
 import { migrateInlineLineupImages } from './desktop/lineupImageStore';
 import { loadFavoriteCompIds, toggleFavoriteCompId } from './desktop/compFavorites';
 import { useTacticalRadio } from './desktop/tacticalRadio';
+import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktop/desktopTheme';
 import { BanPickState, getRecommendedPaceForRound } from './utils/tacticalLogic';
 import './desktop/desktop.css';
 import './desktop/mumuDrawer.css';
 import './desktop/lineupWorkshop.css';
+import './desktop/closureTheme.css';
 
 type PrimaryDomain = 'guide' | 'workshop' | 'reports' | 'reference' | 'fun';
 type ReferenceTab = PactReferenceTab | 'transfers';
@@ -127,6 +131,24 @@ export default function App() {
   const [favoriteCompIds, setFavoriteCompIds] = useState<string[]>(() => loadFavoriteCompIds());
   const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
   const [authModalState, setAuthModalState] = useState<{ open: boolean; hint?: string }>({ open: false });
+  const [ticketModalOpen, setTicketModalOpen] = useState(false);
+  const [adminOpenTickets, setAdminOpenTickets] = useState(0);
+  const [desktopTheme, setDesktopTheme] = useState<DesktopThemeId>(readDesktopTheme);
+  useEffect(() => subscribeDesktopTheme(setDesktopTheme), []);
+  const toggleDesktopTheme = useCallback(() => {
+    setDesktopTheme(prev => applyDesktopTheme(prev === 'closure' ? 'endfield' : 'closure'));
+  }, []);
+  useEffect(() => {
+    if (!plazaSession?.token || !plazaSession.user?.isAdmin) {
+      setAdminOpenTickets(0);
+      return;
+    }
+    let cancelled = false;
+    void fetchFeedbackTickets(plazaSession.token, { scope: 'all', status: 'open' })
+      .then(res => { if (!cancelled) setAdminOpenTickets(res.openCount); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [plazaSession?.token, plazaSession?.user?.isAdmin]);
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
   const [plazaSyncing, setPlazaSyncing] = useState(false);
 
@@ -760,6 +782,26 @@ export default function App() {
           <HotUpdateControl variant="desktop" />
           <button
             type="button"
+            onClick={toggleDesktopTheme}
+            aria-pressed={desktopTheme === 'closure'}
+            title="切换终端主题风格（工业黑金 ↔ 全能的可露希尔）"
+            className={`d-button d-small d-theme-btn${desktopTheme === 'closure' ? ' is-closure' : ''}`}
+          >
+            <span className="d-theme-swatch" aria-hidden="true" />
+            <span>{desktopTheme === 'closure' ? '可露希尔' : '工业黑金'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTicketModalOpen(true)}
+            title="提交修改建议或 Bug 反馈工单（支持附带截图与短视频）"
+            className="d-button d-small d-ticket-btn"
+          >
+            <MessageSquareWarning size={13} />
+            <span>工单反馈</span>
+            {adminOpenTickets > 0 && <span className="d-ticket-badge">{adminOpenTickets}</span>}
+          </button>
+          <button
+            type="button"
             onClick={() => openAuthModal()}
             title={plazaSession ? `社区广场账号：${plazaSession.user.nickname}（${plazaSession.user.email}）` : '登录或注册 PRTS 社区广场账号（用于发布阵容、评论与点赞）'}
             className={`d-button d-small d-pin-btn p-account-btn${plazaSession ? ' is-pinned' : ''}`}
@@ -958,6 +1000,15 @@ export default function App() {
           void refreshPlaza(true, next?.token ?? null);
         }}
         onClose={() => setAuthModalState({ open: false })}
+      />
+      <FeedbackTicketModal
+        open={ticketModalOpen}
+        session={plazaSession}
+        activeTheme={desktopTheme}
+        onClose={() => setTicketModalOpen(false)}
+        onRequireAuth={openAuthModal}
+        onOpenImage={handleOpenImage}
+        onAdminOpenCountChange={setAdminOpenTickets}
       />
       {desktopAPI?.lanSync && lanState && (
         <LanSyncDialog

@@ -25,6 +25,13 @@ import {
   handleVoteComment,
   handleVoteComp,
 } from './plazaRoutes.mjs';
+import {
+  handleCreateTicket,
+  handleDeleteTicket,
+  handleListTickets,
+  handleUpdateTicket,
+  handleUploadTicketMedia,
+} from './ticketRoutes.mjs';
 
 const PRODUCTS = new Set(['stronghold', 'telemetry']);
 const PLATFORMS = new Set(['win', 'android']);
@@ -254,8 +261,8 @@ export default {
         status: 204,
         headers: {
           ...CORS,
-          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range',
           'Access-Control-Max-Age': '86400',
         },
       });
@@ -274,7 +281,18 @@ export default {
 
     // Media (R2)
     if (method === 'POST' && pathname === '/v1/media') return handleUploadMedia(request, env);
-    if (method === 'GET' && pathname.startsWith('/media/')) return handleGetMedia(url, env, ctx);
+    if (method === 'POST' && pathname === '/v1/tickets/media') return handleUploadTicketMedia(request, env);
+    if (method === 'GET' && pathname.startsWith('/media/')) return handleGetMedia(url, env, ctx, request);
+
+    // Feedback & Bug Tickets
+    if (method === 'POST' && pathname === '/v1/tickets') return handleCreateTicket(request, env);
+    if (method === 'GET' && pathname === '/v1/tickets') return handleListTickets(request, url, env);
+    const ticketDetailMatch = /^\/v1\/tickets\/(tk-[A-Za-z0-9_-]{6,40})$/.exec(pathname);
+    if (ticketDetailMatch) {
+      const ticketId = ticketDetailMatch[1];
+      if (method === 'PATCH') return handleUpdateTicket(request, env, ticketId);
+      if (method === 'DELETE') return handleDeleteTicket(request, env, ticketId);
+    }
 
     // Unified Email + Password Auth
     if (method === 'POST' && pathname === '/v1/auth/email/send-code') return handleSendEmailCode(request, env);

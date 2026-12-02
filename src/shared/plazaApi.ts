@@ -116,7 +116,7 @@ export function saveStoredPlazaSession(session: PlazaSession | null): void {
 async function requestJson<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     token?: string | null;
     body?: unknown;
     baseUrl?: string;
@@ -483,4 +483,199 @@ export async function uploadPlazaMediaBlob(
     throw new PlazaApiError(data.message || `图片上传失败（HTTP ${resp.status}）`, resp.status, data.error || 'upload_failed');
   }
   return { ok: true, key: data.key, url: data.url, size: data.size, deduplicated: data.deduplicated };
+}
+
+/* ==================== FEEDBACK & BUG TICKETS API ==================== */
+export type TicketCategory = 'bug' | 'suggestion' | 'data' | 'other';
+export type TicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+
+export interface TicketAttachment {
+  key: string;
+  url: string;
+  kind: 'image' | 'video';
+  contentType: string;
+  size: number;
+  name: string;
+}
+
+export interface FeedbackTicket {
+  id: string;
+  authorId: string;
+  authorNickname: string;
+  authorEmail?: string;
+  category: TicketCategory;
+  title: string;
+  description: string;
+  clientMeta: Record<string, string>;
+  attachments: TicketAttachment[];
+  status: TicketStatus;
+  adminReply: string;
+  repliedBy: string | null;
+  repliedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const MAX_TICKET_IMAGE_UPLOAD_BYTES = 1800 * 1024;
+const MAX_TICKET_VIDEO_UPLOAD_BYTES = 20 * 1024 * 1024;
+
+export async function compressTicketImageFile(file: File): Promise<Blob> {
+  if (file.size <= 500 * 1024 && (file.type === 'image/webp' || file.type === 'image/png' || file.type === 'image/jpeg')) {
+    return file;
+  }
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return file;
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('无法读取该截图文件'));
+      el.src = objectUrl;
+    });
+    const maxSides = [1920, 1440, 1080];
+    const qualities = [0.86, 0.74, 0.6];
+    for (const maxSide of maxSides) {
+      const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+      const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) break;
+      ctx.drawImage(img, 0, 0, width, height);
+      for (const quality of qualities) {
+        const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(b => resolve(b), 'image/webp', quality));
+        if (blob && blob.size > 0 && blob.size <= MAX_TICKET_IMAGE_UPLOAD_BYTES) {
+          return blob;
+        }
+      }
+    }
+    if (file.size <= MAX_TICKET_IMAGE_UPLOAD_BYTES) return file;
+    throw new PlazaApiError('截图压缩后仍超过 2 MB，请裁剪后重试', 413, 'media_too_large');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function uploadTicketMediaFile(
+  token: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<TicketAttachment> {
+  const isVideo = file.type === 'video/mp4' || file.type === 'video/webm' || /\.(mp4|webm)$/i.test(file.name);
+  const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name);
+  if (!isVideo && !isImage) {
+    throw new PlazaApiError('仅支持 PNG / JPEG / WebP 截图，或 MP4 / WebM 视频', 400, 'invalid_media_format');
+  }
+  const payload: Blob = isImage ? await compressTicketImageFile(file) : file;
+  if (isVideo && payload.size > MAX_TICKET_VIDEO_UPLOAD_BYTES) {
+    throw new PlazaApiError('单个视频大小不能超过 20 MB，建议剪辑至 30 秒内后上传', 413, 'media_too_large');
+  }
+  if (isImage && payload.size > MAX_TICKET_IMAGE_UPLOAD_BYTES) {
+    throw new PlazaApiError('单张截图大小不能超过 2 MB', 413, 'media_too_large');
+  }
+
+  const contentType = isVideo
+    ? (file.type || (file.name.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4'))
+    : (payload.type || 'image/webp');
+
+  const data = await new Promise<{
+    ok?: boolean;
+    key?: string;
+    url?: string;
+    kind?: 'image' | 'video';
+    contentType?: string;
+    size?: number;
+    error?: string;
+    message?: string;
+  }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${PLAZA_API_BASE}/v1/tickets/media`, true);
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('Content-Type', contentType);
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && onProgress) {
+        onProgress(Math.max(1, Math.min(99, Math.round((ev.loaded / ev.total) * 100))));
+      }
+    };
+    xhr.onload = () => {
+      onProgress?.(100);
+      let parsed: Record<string, unknown> = {};
+      try { parsed = JSON.parse(xhr.responseText || '{}'); } catch {}
+      if (xhr.status >= 200 && xhr.status < 300 && parsed.key && parsed.url) {
+        resolve(parsed as never);
+      } else {
+        reject(new PlazaApiError(
+          String(parsed.message || `附件上传失败（HTTP ${xhr.status}）`),
+          xhr.status,
+          String(parsed.error || 'upload_failed'),
+        ));
+      }
+    };
+    xhr.onerror = () => reject(new PlazaApiError('上传附件时无法连接服务器，请检查网络', 0, 'network_error'));
+    xhr.send(payload);
+  });
+
+  return {
+    key: data.key!,
+    url: data.url!,
+    kind: data.kind || (isVideo ? 'video' : 'image'),
+    contentType: data.contentType || contentType,
+    size: Number(data.size || payload.size),
+    name: file.name || data.key!,
+  };
+}
+
+export async function createFeedbackTicket(
+  token: string,
+  payload: {
+    category: TicketCategory;
+    title: string;
+    description: string;
+    attachments: Array<{ key: string; name: string }>;
+    clientMeta?: Record<string, string>;
+  },
+): Promise<{ ok: true; ticket: FeedbackTicket }> {
+  return requestJson('/v1/tickets', {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+}
+
+export async function fetchFeedbackTickets(
+  token: string,
+  options?: { scope?: 'mine' | 'all'; status?: TicketStatus | ''; category?: TicketCategory | '' },
+): Promise<{ ok: true; isAdmin: boolean; scope: 'mine' | 'all'; openCount: number; tickets: FeedbackTicket[] }> {
+  const qs = new URLSearchParams();
+  if (options?.scope) qs.set('scope', options.scope);
+  if (options?.status) qs.set('status', options.status);
+  if (options?.category) qs.set('category', options.category);
+  const query = qs.toString();
+  return requestJson(`/v1/tickets${query ? `?${query}` : ''}`, { token });
+}
+
+export async function updateFeedbackTicket(
+  token: string,
+  ticketId: string,
+  patch: { status?: TicketStatus; adminReply?: string },
+): Promise<{ ok: true; ticket: FeedbackTicket }> {
+  return requestJson(`/v1/tickets/${encodeURIComponent(ticketId)}`, {
+    method: 'PATCH',
+    token,
+    body: patch,
+  });
+}
+
+export async function deleteFeedbackTicket(
+  token: string,
+  ticketId: string,
+): Promise<{ ok: true; id: string }> {
+  return requestJson(`/v1/tickets/${encodeURIComponent(ticketId)}`, {
+    method: 'DELETE',
+    token,
+  });
 }

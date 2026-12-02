@@ -22,8 +22,10 @@ import { computeOperatorOdds } from './deckPoolMath';
 import { HUD_COLLAPSED_WINDOW_HEIGHT, HUD_SCALE_SPECS, buildHudBossTeamData, buildHudLeakData, buildHudMiniSummary } from './hudTelemetryViewModel';
 import { PRTS_CHART } from './prtsChartKit';
 import { emulatorShortLabel, isEmulatorClientSource, type HudOverlayState, type HudScale } from './battleReports';
+import { subscribeDesktopTheme } from './desktopTheme';
 import './desktop.css';
 import './battleReports.css';
+import './closureTheme.css';
 
 export type HudNormalPage = 'intel' | 'peers' | 'leak' | 'dps';
 type HudTab = 'intel' | 'leak' | 'dps';
@@ -253,7 +255,9 @@ export default function HudStripApp({
     document.documentElement.style.background = 'transparent';
     document.body.classList.remove('bg-[#0B0E14]');
     document.body.style.background = 'transparent';
+    const unsubTheme = subscribeDesktopTheme(() => {});
     return () => {
+      unsubTheme();
       document.documentElement.classList.remove('prts-hud-transparent');
       document.documentElement.style.background = '';
       document.body.style.background = '';
@@ -874,19 +878,6 @@ export default function HudStripApp({
           </div>
 
           <div className="d-hud-mini-actions" onDoubleClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className={`d-hud-mini-action-btn${isUiLocked ? ' is-pass-on' : ''}`}
-              aria-pressed={isUiLocked}
-              title={isUiLocked ? `鼠标穿透已开启（${state.shortcut} 解锁）` : `开启鼠标穿透（${state.shortcut} 随时解锁）`}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleRequestManualLock();
-              }}
-            >
-              穿
-            </button>
-            <span className="d-hud-mini-action-sep" aria-hidden="true" />
             <button
               type="button"
               className="d-hud-mini-action-btn"

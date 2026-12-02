@@ -1,0 +1,375 @@
+/* 青逝痕 Tenkinoko 制作 */
+/* ===== 桌面端主题切换按钮 + 「"全能的"可露希尔」Closure Terminal OS 全量皮肤 ===== */
+
+.d-theme-btn {
+  border-color: rgba(255, 230, 0, 0.36);
+  color: #f4f1c2;
+  white-space: nowrap;
+}
+.d-theme-btn:hover:not(:disabled) {
+  border-color: rgba(255, 230, 0, 0.72);
+  color: #ffffff;
+}
+.d-theme-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #ffe600 50%, #1b1d20 50%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+.d-theme-btn.is-closure .d-theme-swatch {
+  background: linear-gradient(135deg, #1cf2ff 45%, #2335f0 50%, #ff2e93 100%);
+  border-color: rgba(28, 242, 255, 0.85);
+  box-shadow: 0 0 6px rgba(28, 242, 255, 0.55);
+}
+
+.d-ticket-btn {
+  position: relative;
+  border-color: rgba(0, 229, 255, 0.38);
+  color: #bae6fd;
+  white-space: nowrap;
+}
+.d-ticket-btn:hover:not(:disabled) {
+  border-color: rgba(0, 229, 255, 0.78);
+  color: #ffffff;
+}
+.d-ticket-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ff2e93;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* ==================== CLOSURE THEME TOKENS ==================== */
+html[data-theme="closure"] {
+  --bg-canvas: #080a20;
+  --bg-surface: #111334;
+  --bg-elevated: #191d4a;
+  --border-hairline: #3b49b8;
+  --border-active: #1cf2ff;
+  --accent-endfield: #ffd83d;
+  --accent-prts: #1cf2ff;
+  --accent-danger: #ff2e93;
+  --text-primary: #eef3ff;
+  --text-secondary: #b6c4f0;
+  --text-muted: #8b9cd6;
+  --d-line: #3b49b8;
+  --closure-blue: #2335f0;
+  --closure-blue-hi: #3b52ff;
+  --closure-cyan: #1cf2ff;
+  --closure-pink: #ff2e93;
+  --closure-gold: #ffd83d;
+  --closure-bg: #080a20;
+  --closure-surface: #111334;
+  --closure-surface-2: #191d4a;
+}
+
+html[data-theme="closure"]:not(.prts-hud-transparent) body {
+  background:
+    radial-gradient(ellipse 68% 42% at 90% 4%, rgba(255, 46, 147, 0.16), transparent 58%),
+    radial-gradient(ellipse 64% 40% at 10% 10%, rgba(35, 53, 240, 0.24), transparent 58%),
+    radial-gradient(ellipse 56% 36% at 86% 88%, rgba(28, 242, 255, 0.10), transparent 60%),
+    linear-gradient(to right, rgba(92, 114, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(92, 114, 255, 0.08) 1px, transparent 1px),
+    var(--closure-bg) !important;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px, 24px 24px, 100% 100% !important;
+  background-attachment: fixed;
+  color: #eef3ff;
+}
+
+html[data-theme="closure"] ::-webkit-scrollbar-track {
+  background: #0a0c26;
+}
+html[data-theme="closure"] ::-webkit-scrollbar-thumb {
+  background: rgba(92, 114, 255, 0.45);
+}
+html[data-theme="closure"] ::-webkit-scrollbar-thumb:hover {
+  background: #1cf2ff;
+}
+
+/* ==================== GLOBAL TOP HEADER ==================== */
+html[data-theme="closure"] .d-global-header {
+  background: rgba(11, 13, 40, 0.94);
+  border-bottom: 2px solid #2b3ef0;
+  box-shadow: 0 4px 22px rgba(28, 242, 255, 0.12);
+}
+html[data-theme="closure"] .d-brand-mark,
+html[data-theme="closure"] .d-wordmark b {
+  background: linear-gradient(135deg, #2335f0 0%, #ff2e93 100%);
+  color: #ffffff;
+  box-shadow: 2px 2px 0 #1cf2ff;
+}
+html[data-theme="closure"] .d-wordmark,
+html[data-theme="closure"] .d-wordmark strong {
+  color: #f6f8ff;
+}
+html[data-theme="closure"] .d-wordmark small {
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .d-global-nav a {
+  color: #c8d4fc;
+}
+html[data-theme="closure"] .d-global-nav a .d-nav-code {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-global-nav a:hover {
+  color: #ffffff;
+  background: rgba(59, 82, 255, 0.22);
+}
+html[data-theme="closure"] .d-global-nav a[aria-current="page"] {
+  background: #2335f0;
+  color: #ffffff;
+  border-color: #1cf2ff;
+  box-shadow: 2px 2px 0 #ff2e93;
+}
+html[data-theme="closure"] .d-global-nav a[aria-current="page"] .d-nav-code {
+  color: #ffd83d;
+}
+
+html[data-theme="closure"] .d-button,
+html[data-theme="closure"] .d-icon {
+  background: #141848;
+  border-color: #3c54ff;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-button:hover:not(:disabled),
+html[data-theme="closure"] .d-icon:hover:not(:disabled) {
+  background: #1f266b;
+  border-color: #1cf2ff;
+  color: #ffffff;
+}
+html[data-theme="closure"] .d-theme-btn.is-closure {
+  border-color: #1cf2ff;
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.52), rgba(255, 46, 147, 0.36));
+  color: #aaf8ff;
+  box-shadow: 2px 2px 0 #ff2e93;
+}
+html[data-theme="closure"] .d-ticket-btn {
+  border-color: rgba(255, 46, 147, 0.65);
+  background: rgba(255, 46, 147, 0.14);
+  color: #ffd6eb;
+}
+html[data-theme="closure"] .d-ticket-btn:hover:not(:disabled) {
+  border-color: #ff2e93;
+  background: rgba(255, 46, 147, 0.26);
+  color: #ffffff;
+}
+html[data-theme="closure"] .d-pin-btn.is-pinned {
+  border-color: #ff2e93;
+  background: rgba(255, 46, 147, 0.22);
+  color: #ffd6eb;
+}
+html[data-theme="closure"] .d-primary {
+  background: #ffd83d;
+  border-color: #ffe566;
+  color: #10112a;
+  box-shadow: 2px 2px 0 #2335f0;
+}
+html[data-theme="closure"] .d-primary:hover:not(:disabled) {
+  background: #ffec80;
+  border-color: #1cf2ff;
+}
+
+/* ==================== DOMAIN 01: META COMPS & GUIDE ==================== */
+html[data-theme="closure"] .desktop-page,
+html[data-theme="closure"] .d-panel,
+html[data-theme="closure"] .d-ban-panel,
+html[data-theme="closure"] .d-comps-panel,
+html[data-theme="closure"] .d-guide-shell,
+html[data-theme="closure"] .d-guide-card,
+html[data-theme="closure"] .d-guide-stage-panel {
+  background-color: rgba(17, 19, 52, 0.90);
+  border-color: #3444b2;
+}
+html[data-theme="closure"] .desktop-page {
+  background-color: transparent;
+}
+html[data-theme="closure"] .d-step {
+  background: linear-gradient(135deg, #2335f0, #1cf2ff);
+  color: #ffffff;
+}
+html[data-theme="closure"] .d-comp-card {
+  background: linear-gradient(180deg, rgba(22, 26, 68, 0.94), rgba(14, 17, 46, 0.96));
+  border-color: #3b49b8;
+  box-shadow: 3px 3px 0 rgba(35, 53, 240, 0.42);
+}
+html[data-theme="closure"] .d-comp-card:hover {
+  border-color: #1cf2ff;
+  box-shadow: 4px 4px 0 rgba(255, 46, 147, 0.55);
+}
+html[data-theme="closure"] .d-comp-card.is-selected {
+  border-color: #ffd83d;
+  box-shadow: 4px 4px 0 #ff2e93;
+}
+html[data-theme="closure"] .d-card-kicker > span:first-child {
+  background: rgba(35, 53, 240, 0.34);
+  border-color: #4960ff;
+  color: #ffd83d;
+}
+html[data-theme="closure"] .d-card-author {
+  background: rgba(28, 242, 255, 0.12);
+  border-color: rgba(28, 242, 255, 0.35);
+  color: #aaf8ff;
+}
+html[data-theme="closure"] .d-sequence-tabs,
+html[data-theme="closure"] .d-source-tabs {
+  background: rgba(10, 12, 36, 0.92);
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .d-sequence-tabs button[aria-pressed="true"] {
+  background: #ffd83d;
+  color: #10112a;
+}
+html[data-theme="closure"] .d-source-tabs button[aria-pressed="true"] {
+  background: #1cf2ff;
+  color: #091026;
+}
+html[data-theme="closure"] .d-pill {
+  background: rgba(20, 24, 68, 0.85);
+  border-color: #3b49b8;
+  color: #dce5ff;
+}
+html[data-theme="closure"] .d-pill[aria-pressed="true"],
+html[data-theme="closure"] .d-pill.is-active {
+  background: #2335f0;
+  border-color: #1cf2ff;
+  color: #ffffff;
+}
+html[data-theme="closure"] .d-pill.is-banned {
+  background: rgba(255, 46, 147, 0.24);
+  border-color: #ff2e93;
+  color: #ffd6eb;
+}
+html[data-theme="closure"] .d-search-input,
+html[data-theme="closure"] .d-select-box,
+html[data-theme="closure"] input[type="text"],
+html[data-theme="closure"] input[type="search"],
+html[data-theme="closure"] input[type="email"],
+html[data-theme="closure"] input[type="password"],
+html[data-theme="closure"] textarea,
+html[data-theme="closure"] select {
+  background-color: #0d1030;
+  border-color: #3b49b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] input:focus,
+html[data-theme="closure"] textarea:focus,
+html[data-theme="closure"] select:focus {
+  border-color: #1cf2ff;
+  outline-color: rgba(28, 242, 255, 0.35);
+}
+
+/* ==================== DOMAIN 02: WORKSHOP ==================== */
+html[data-theme="closure"] .w-shell {
+  background: transparent;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .w-topbar,
+html[data-theme="closure"] .w-panel,
+html[data-theme="closure"] .w-drawer,
+html[data-theme="closure"] .w-stage-card,
+html[data-theme="closure"] .w-round-box {
+  background: rgba(16, 19, 52, 0.94);
+  border-color: #3b49b8;
+}
+html[data-theme="closure"] .w-topbar-primary {
+  border-bottom-color: #2b3ef0;
+}
+html[data-theme="closure"] .w-topbar-secondary {
+  background: rgba(11, 14, 42, 0.92);
+}
+html[data-theme="closure"] .w-btn-primary {
+  background: #ffd83d;
+  border-color: #ffe566;
+  color: #10112a;
+  box-shadow: 2px 2px 0 #ff2e93;
+}
+html[data-theme="closure"] .w-seg-group button.is-active,
+html[data-theme="closure"] .w-view-tab.is-active {
+  background: #2335f0;
+  border-color: #1cf2ff;
+  color: #ffffff;
+}
+
+/* ==================== DOMAIN 03: BATTLE REPORTS & LITE ==================== */
+html[data-theme="closure"] .desktop-page.d-report-page,
+html[data-theme="closure"] .d-report-shell {
+  background: transparent;
+  --bg-canvas: #080a20;
+  --bg-panel: #111334;
+  --border-hairline: #3b49b8;
+  --report-active: #ffd83d;
+  --report-round: #1cf2ff;
+}
+html[data-theme="closure"] .d-report-context,
+html[data-theme="closure"] .d-unified-seats,
+html[data-theme="closure"] .d-pool-card,
+html[data-theme="closure"] .d-round-row,
+html[data-theme="closure"] .lite-topbar,
+html[data-theme="closure"] .lite-subbar,
+html[data-theme="closure"] .lite-card,
+html[data-theme="closure"] .mumu-shell {
+  background-color: rgba(16, 19, 52, 0.93);
+  border-color: #3b49b8;
+}
+html[data-theme="closure"] .lite-topbar {
+  border-bottom: 2px solid #2b3ef0;
+}
+
+/* ==================== DOMAIN 04: ENCYCLOPEDIA ==================== */
+html[data-theme="closure"] .pe-hub,
+html[data-theme="closure"] .pe-topbar,
+html[data-theme="closure"] .pe-card,
+html[data-theme="closure"] .pe-drawer-panel {
+  background-color: rgba(16, 19, 52, 0.92);
+  border-color: #3b49b8;
+}
+html[data-theme="closure"] .pe-tab.is-active {
+  background: #2335f0;
+  border-color: #1cf2ff;
+  color: #ffffff;
+  box-shadow: 2px 2px 0 #ff2e93;
+}
+
+/* ==================== DIALOGS & MODALS ==================== */
+html[data-theme="closure"] .desktop-dialog,
+html[data-theme="closure"] .p-auth-card,
+html[data-theme="closure"] .ft-modal-card {
+  background: linear-gradient(180deg, #13163e 0%, #0b0d29 100%);
+  border: 1px solid #4960ff;
+  box-shadow: 6px 6px 0 rgba(35, 53, 240, 0.55), 0 24px 64px rgba(0, 0, 0, 0.72);
+  color: #eef3ff;
+}
+html[data-theme="closure"] .p-auth-head,
+html[data-theme="closure"] .ft-modal-head {
+  background: rgba(11, 13, 40, 0.96);
+  border-bottom: 2px solid #2b3ef0;
+}
+
+/* ==================== HUD CLOSURE THEME ACCENT ==================== */
+html[data-theme="closure"] .d-hud-mini-bar[data-tone="intel"],
+html[data-theme="closure"] .d-hud-mini-bar[data-tone="idle"] {
+  border-color: rgba(28, 242, 255, 0.58);
+  background: linear-gradient(90deg, rgba(24, 28, 86, 0.92) 0%, rgba(13, 15, 44, 0.92) 55%, rgba(44, 15, 56, 0.92) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(28, 242, 255, 0.45),
+    inset 0 -1px 0 rgba(255, 46, 147, 0.45),
+    0 1px 4px rgba(0, 0, 0, 0.52);
+}
+html[data-theme="closure"] .d-hud-mini-bar[data-tone="boss"] {
+  border-color: rgba(255, 46, 147, 0.62);
+  background: linear-gradient(90deg, rgba(52, 13, 42, 0.93) 0%, rgba(15, 16, 48, 0.92) 55%, rgba(16, 26, 74, 0.92) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(28, 242, 255, 0.48),
+    inset 0 -1px 0 rgba(255, 46, 147, 0.5),
+    0 1px 4px rgba(0, 0, 0, 0.52);
+}

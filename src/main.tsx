@@ -2,7 +2,10 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {AppErrorBoundary} from './components/AppErrorBoundary';
+import {initDesktopTheme} from './desktop/desktopTheme';
 import './index.css';
+
+initDesktopTheme();
 
 declare const __PRODUCT_MODE__: 'full' | 'telemetry';
 

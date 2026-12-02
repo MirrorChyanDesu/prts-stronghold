@@ -56,9 +56,11 @@ import {
   type WindowLayoutState,
 } from './battleReports';
 import { LiteCockpitView, type LiteTab } from './LiteCockpitView';
+import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import './desktop.css';
 import './battleReports.css';
 import './telemetryLite.css';
+import './closureTheme.css';
 
 const desktopAPI = window.electronAPI;
 
@@ -104,6 +106,11 @@ export default function TelemetryApp({
   const reportsApi = previewApi ?? desktopAPI?.battleReports;
 
   const [alwaysOnTop, setAlwaysOnTop] = useState(PRODUCT_BRAND.defaultAlwaysOnTop);
+  const [desktopTheme, setDesktopTheme] = useState<DesktopThemeId>(readDesktopTheme);
+  useEffect(() => subscribeDesktopTheme(setDesktopTheme), []);
+  const handleToggleTheme = () => {
+    setDesktopTheme(applyDesktopTheme(desktopTheme === 'closure' ? 'endfield' : 'closure'));
+  };
   const [windowMode, setWindowMode] = useState<'wide' | 'rail'>(previewRail ? 'rail' : 'wide');
   const [pinPending, setPinPending] = useState(false);
   const [layoutPending, setLayoutPending] = useState(false);
@@ -395,6 +402,17 @@ export default function TelemetryApp({
               <span>收起至HUD</span>
             </button>
           )}
+
+          <button
+            type="button"
+            className={`lite-tool-btn d-theme-btn${desktopTheme === 'closure' ? ' is-closure' : ''}`}
+            aria-pressed={desktopTheme === 'closure'}
+            title="切换界面视觉主题（工业黑金 ↔ 全能的可露希尔）"
+            onClick={handleToggleTheme}
+          >
+            <span className="d-theme-swatch" aria-hidden="true" />
+            <span>{desktopTheme === 'closure' ? '可露希尔' : '主题'}</span>
+          </button>
 
           {desktopAPI?.hud && (
             <button

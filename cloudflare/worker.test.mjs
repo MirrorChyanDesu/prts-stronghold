@@ -290,9 +290,14 @@ function sqlitePlazaFixture(extraEnv = {}) {
     async put(key, bytes, opts) {
       r2Map.set(key, { body: new Uint8Array(bytes), httpMetadata: opts?.httpMetadata ?? {} });
     },
-    async get(key) {
+    async get(key, opts) {
       const hit = r2Map.get(key);
       if (!hit) return null;
+      if (opts?.range && typeof opts.range.offset === 'number') {
+        const start = opts.range.offset;
+        const end = opts.range.length ? start + opts.range.length : hit.body.byteLength;
+        return { body: hit.body.slice(start, end), httpMetadata: hit.httpMetadata };
+      }
       return { body: hit.body, httpMetadata: hit.httpMetadata };
     },
     async delete(key) {
@@ -977,4 +982,129 @@ test('Super-admin qingshihen@gmail.com can delete any user plaza comp and commen
   assert.equal((await send(`/v1/comments/${commentId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${admin.token}` } })).status, 200);
   assert.equal((await send(`/v1/comps/${compId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${admin.token}` } })).status, 200);
   assert.equal((await send(`/v1/comps/${compId}`)).status, 404);
+});
+
+test('Feedback tickets support image & MP4 video upload, 206 Range streaming, user isolation, and super-admin inbox', async (t) => {
+  const { send, db, r2Map } = sqlitePlazaFixture();
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_u, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  const reporter = await registerTestUser(send, db, 'reporter@qq.com', '反馈玩家', sentEmails);
+  const stranger = await registerTestUser(send, db, 'stranger@qq.com', '路人丙', sentEmails);
+  const admin = await registerTestUser(send, db, 'qingshihen@gmail.com', '青逝痕', sentEmails);
+
+  // Anonymous upload / submit blocked
+  assert.equal((await send('/v1/tickets', { method: 'POST', body: JSON.stringify({ category: 'bug', title: '测试', description: '匿名提交测试' }) })).status, 401);
+
+  // Invalid magic bytes rejected
+  const badRes = await send('/v1/tickets/media', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${reporter.token}`, 'Content-Type': 'video/mp4' },
+    body: new Uint8Array([0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b]),
+  });
+  assert.equal(badRes.status, 400);
+
+  // Upload valid PNG screenshot + MP4 video
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+  const mp4Bytes = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00, 0xde, 0xad, 0xbe, 0xef]);
+
+  const upImg = await send('/v1/tickets/media', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${reporter.token}`, 'Content-Type': 'image/png' },
+    body: pngBytes,
+  });
+  assert.equal(upImg.status, 201);
+  const imgData = await upImg.json();
+  assert.equal(imgData.kind, 'image');
+  assert.ok(imgData.key.startsWith('tk-') && imgData.key.endsWith('.png'));
+
+  const upVid = await send('/v1/tickets/media', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${reporter.token}`, 'Content-Type': 'video/mp4' },
+    body: mp4Bytes,
+  });
+  assert.equal(upVid.status, 201);
+  const vidData = await upVid.json();
+  assert.equal(vidData.kind, 'video');
+  assert.ok(vidData.key.startsWith('tk-') && vidData.key.endsWith('.mp4'));
+
+  // Video Range request returns 206 Partial Content with exact slice
+  const rangeRes = await send(`/media/${vidData.key}`, { headers: { Range: 'bytes=4-11' } });
+  assert.equal(rangeRes.status, 206);
+  assert.equal(rangeRes.headers.get('Content-Range'), `bytes 4-11/${mp4Bytes.byteLength}`);
+  assert.equal(rangeRes.headers.get('Content-Type'), 'video/mp4');
+  const sliceBuf = new Uint8Array(await rangeRes.arrayBuffer());
+  assert.deepEqual(Array.from(sliceBuf), Array.from(mp4Bytes.slice(4, 12)));
+
+  // Submit ticket with both screenshot + video
+  const createRes = await send('/v1/tickets', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${reporter.token}` },
+    body: JSON.stringify({
+      category: 'bug',
+      title: '悬浮窗偶发位置偏移',
+      description: '切到可露希尔主题后在双屏下拖到副屏，详见截图与录屏。',
+      attachments: [
+        { key: imgData.key, name: 'bug.png' },
+        { key: vidData.key, name: 'repro.mp4' },
+      ],
+      clientMeta: { product: 'PRTS Stronghold', theme: 'closure' },
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  const created = (await createRes.json()).ticket;
+  assert.equal(created.attachments.length, 2);
+  assert.equal(created.status, 'open');
+
+  // Stranger cannot see reporter's ticket even with scope=all, nor patch/delete it
+  const strangerList = await (await send('/v1/tickets?scope=all', { headers: { Authorization: `Bearer ${stranger.token}` } })).json();
+  assert.equal(strangerList.isAdmin, false);
+  assert.equal(strangerList.tickets.length, 0);
+  assert.equal((await send(`/v1/tickets/${created.id}`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${stranger.token}` },
+    body: JSON.stringify({ status: 'resolved' }),
+  })).status, 403);
+  assert.equal((await send(`/v1/tickets/${created.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${stranger.token}` },
+  })).status, 403);
+
+  // Super-admin sees all users' tickets with email + openCount, updates status & reply
+  const adminInbox = await (await send('/v1/tickets?scope=all', { headers: { Authorization: `Bearer ${admin.token}` } })).json();
+  assert.equal(adminInbox.isAdmin, true);
+  assert.equal(adminInbox.openCount, 1);
+  assert.equal(adminInbox.tickets.length, 1);
+  assert.equal(adminInbox.tickets[0].authorEmail, 'reporter@qq.com');
+
+  const patchRes = await send(`/v1/tickets/${created.id}`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${admin.token}` },
+    body: JSON.stringify({ status: 'resolved', adminReply: '已在下个热更补丁修复，感谢反馈！' }),
+  });
+  assert.equal(patchRes.status, 200);
+  const patched = (await patchRes.json()).ticket;
+  assert.equal(patched.status, 'resolved');
+  assert.equal(patched.adminReply, '已在下个热更补丁修复，感谢反馈！');
+
+  // Reporter sees developer reply on own list, and cannot delete resolved ticket
+  const myList = await (await send('/v1/tickets', { headers: { Authorization: `Bearer ${reporter.token}` } })).json();
+  assert.equal(myList.tickets[0].adminReply, '已在下个热更补丁修复，感谢反馈！');
+  assert.equal((await send(`/v1/tickets/${created.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${reporter.token}` },
+  })).status, 403);
+
+  // Super-admin deletes ticket and cleans up unreferenced R2 attachments
+  assert.equal(r2Map.has(imgData.key), true);
+  assert.equal(r2Map.has(vidData.key), true);
+  assert.equal((await send(`/v1/tickets/${created.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${admin.token}` },
+  })).status, 200);
+  assert.equal(r2Map.has(imgData.key), false);
+  assert.equal(r2Map.has(vidData.key), false);
 });

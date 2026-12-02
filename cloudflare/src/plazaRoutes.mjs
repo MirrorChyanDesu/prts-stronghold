@@ -18,7 +18,8 @@ const ALLOWED_MEDIA_ORIGINS = [
   'https://cdn.arknightsprts.ggff.net/media/',
   'https://cdn.prts325.top/media/',
 ];
-const MEDIA_FILENAME_RE = /^([a-f0-9]{64})\.(webp|png|jpg)$/;
+const MEDIA_FILENAME_RE = /^(?:tk-)?([a-f0-9]{64})\.(webp|png|jpg|mp4|webm)$/;
+const COMP_IMAGE_FILENAME_RE = /^([a-f0-9]{64})\.(webp|png|jpg)$/;
 const MAX_MEDIA_BYTES = 300 * 1024;
 const MAX_COMP_JSON_BYTES = 64 * 1024;
 const MAX_R2_TOTAL_BYTES = Math.floor(8.0 * 1024 * 1024 * 1024);
@@ -93,7 +94,7 @@ function extractMediaKey(referenceImageUrl) {
   const matchedOrigin = ALLOWED_MEDIA_ORIGINS.find(origin => referenceImageUrl.startsWith(origin));
   if (!matchedOrigin) return undefined;
   const tail = referenceImageUrl.slice(matchedOrigin.length);
-  return MEDIA_FILENAME_RE.test(tail) ? tail : undefined;
+  return COMP_IMAGE_FILENAME_RE.test(tail) ? tail : undefined;
 }
 
 function collectLineupTextErrors(lineup) {
@@ -125,7 +126,7 @@ function collectLineupTextErrors(lineup) {
   return null;
 }
 
-async function resolveSessionUser(request, env) {
+export async function resolveSessionUser(request, env) {
   const auth = request.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
   const token = auth.slice(7).trim();
@@ -278,7 +279,7 @@ async function consumeEmailCode(env, email, purpose, code) {
 
 const DEFAULT_SUPER_ADMIN_EMAILS = ['qingshihen@gmail.com'];
 
-function isSuperAdminUser(user, env) {
+export function isSuperAdminUser(user, env) {
   const email = typeof user?.email === 'string' ? user.email.trim().toLowerCase() : '';
   if (!email) return false;
   const raw = typeof env?.SUPER_ADMIN_EMAILS === 'string' && env.SUPER_ADMIN_EMAILS.trim()
@@ -494,12 +495,13 @@ export async function handleUploadMedia(request, env) {
   return json({ ok: true, key, url: `${CDN_MEDIA_ORIGIN}${key}`, size: bytes.byteLength }, 201);
 }
 
-export async function handleGetMedia(url, env, ctx) {
+export async function handleGetMedia(url, env, ctx, request = null) {
   const filename = url.pathname.slice('/media/'.length);
   if (!MEDIA_FILENAME_RE.test(filename)) {
     return json({ error: 'invalid_media_key' }, 400);
   }
-  const cache = globalThis.caches?.default;
+  const rangeHeader = request?.headers?.get?.('Range') || null;
+  const cache = !rangeHeader ? globalThis.caches?.default : null;
   const cacheKey = new Request(`${url.origin}${url.pathname}`);
   const cached = await cache?.match(cacheKey);
   if (cached) return cached;
@@ -507,7 +509,7 @@ export async function handleGetMedia(url, env, ctx) {
   if (!env.MEDIA) return json({ error: 'media_unavailable' }, 503);
 
   // Guard R2 Class B reads: verify existence in D1 before touching R2 so random 404 probes cost 0 Class B ops
-  const indexed = await env.DB.prepare('SELECT key, content_type FROM media_objects WHERE key = ?').bind(filename).first();
+  const indexed = await env.DB.prepare('SELECT key, content_type, size_bytes FROM media_objects WHERE key = ?').bind(filename).first();
   if (!indexed) {
     return json({ error: 'not_found' }, 404, { 'Cache-Control': 'public, max-age=60' });
   }
@@ -519,21 +521,62 @@ export async function handleGetMedia(url, env, ctx) {
   }
   await incrementRateCount(env, '__global_r2_class_b__', month, 1);
 
+  const ext = filename.split('.').pop();
+  const fallbackMime = ext === 'webp'
+    ? 'image/webp'
+    : ext === 'png'
+      ? 'image/png'
+      : ext === 'jpg'
+        ? 'image/jpeg'
+        : ext === 'mp4'
+          ? 'video/mp4'
+          : 'video/webm';
+
+  // Range request support for MP4/WebM video scrubbing in <video controls>
+  if (rangeHeader) {
+    const m = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader.trim());
+    const totalSize = Number(indexed.size_bytes || 0);
+    if (m && totalSize > 0) {
+      const start = Math.max(0, Math.min(totalSize - 1, Number(m[1])));
+      const requestedEnd = m[2] ? Number(m[2]) : Math.min(totalSize - 1, start + 2 * 1024 * 1024 - 1);
+      const end = Math.max(start, Math.min(totalSize - 1, requestedEnd));
+      const length = end - start + 1;
+      const obj = await env.MEDIA.get(filename, { range: { offset: start, length } });
+      if (!obj) return json({ error: 'not_found' }, 404);
+      const contentType = obj.httpMetadata?.contentType || indexed.content_type || fallbackMime;
+      return new Response(obj.body, {
+        status: 206,
+        headers: {
+          ...CORS,
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+          'Content-Length': String(length),
+          'Cache-Control': 'public, max-age=31536000, immutable',
+          'Content-Type': contentType,
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'",
+          'X-PRTS-Asset-Origin': 'r2',
+        },
+      });
+    }
+  }
+
   const obj = await env.MEDIA.get(filename);
   if (!obj) return json({ error: 'not_found' }, 404);
 
-  const ext = filename.split('.').pop();
-  const contentType = obj.httpMetadata?.contentType || (ext === 'webp' ? 'image/webp' : ext === 'png' ? 'image/png' : 'image/jpeg');
+  const contentType = obj.httpMetadata?.contentType || indexed.content_type || fallbackMime;
   const headers = new Headers({
     ...CORS,
+    'Accept-Ranges': 'bytes',
     'Cache-Control': 'public, max-age=31536000, immutable',
     'Content-Type': contentType,
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'",
     'X-PRTS-Asset-Origin': 'r2',
   });
+  if (indexed.size_bytes) headers.set('Content-Length', String(indexed.size_bytes));
   const response = new Response(obj.body, { status: 200, headers });
-  if (cache) {
+  if (cache && (ext === 'webp' || ext === 'png' || ext === 'jpg')) {
     const write = cache.put(cacheKey, response.clone()).catch(() => {});
     if (ctx?.waitUntil) ctx.waitUntil(write);
     else await write;
