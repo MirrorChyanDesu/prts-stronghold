@@ -5,7 +5,7 @@ const { inflateRawSync } = require('node:zlib');
 
 const DEFAULT_MANIFEST_URL = 'https://api.arknightsprts.ggff.net/v1/manifest.json';
 const ALLOWED_DOWNLOAD_HOSTS = new Set([
-  'cdn.arknightsprts.ggff.net', 'api.arknightsprts.ggff.net', 'github.com',
+  'cdn.arknightsprts.ggff.net', 'api.arknightsprts.ggff.net', 'api.prts325.top', 'github.com',
   'objects.githubusercontent.com', 'release-assets.githubusercontent.com',
 ]);
 const MAX_PATCH_BYTES = 30 * 1024 * 1024;
@@ -225,9 +225,53 @@ function resolveActiveUiRoot({ userDataDir, builtinDistDir, productId, nativeVer
   return { uiRoot: builtinDistDir, activeKind: 'builtin', uiVersion: nativeVersion, rolledBack };
 }
 
+function isProxyOrRefusedError(error) {
+  const msg = String(error?.message || error || '');
+  const code = String(error?.code || error?.cause?.code || '');
+  return /ERR_CONNECTION_REFUSED|ERR_PROXY_CONNECTION_FAILED|ERR_TUNNEL_CONNECTION_FAILED|ERR_SOCKS_CONNECTION_FAILED/i.test(msg)
+    || code === 'ECONNREFUSED';
+}
+
+function isRetryableNetworkError(error) {
+  if (!error || error.name === 'AbortError') return false;
+  if (error.retryable === true) return true;
+  if (isProxyOrRefusedError(error)) return true;
+  const msg = String(error?.message || error || '');
+  const code = String(error?.code || error?.cause?.code || '');
+  return /ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_TIMED_OUT|ERR_NAME_NOT_RESOLVED|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED|TimeoutError|fetch failed|network/i.test(msg)
+    || ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'ENOTFOUND'].includes(code);
+}
+
+function buildCandidateUrls(rawUrl) {
+  const primary = new URL(rawUrl);
+  const candidates = [primary.href];
+  if (primary.hostname === 'cdn.arknightsprts.ggff.net') {
+    const fallback = new URL(primary.href);
+    fallback.hostname = 'api.arknightsprts.ggff.net';
+    candidates.push(fallback.href);
+  }
+  return candidates;
+}
+
+function waitAbortable(ms, signal) {
+  if (!(ms > 0) || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
+}
+
 function createHotUpdateManager({
   product, userDataDir, builtinDistDir, nativeVersion, publicKeyPem,
-  manifestUrl = DEFAULT_MANIFEST_URL, fetchImpl = globalThis.fetch, openExternal,
+  manifestUrl = DEFAULT_MANIFEST_URL, fetchImpl = globalThis.fetch, directFetchImpl = null,
+  retryDelayMs = 800, openExternal,
   getMainWindow = () => null, relaunchApp, logStartup = () => {}, watchdogMs = 15000, allowLocalhost = false,
 }) {
   const root = path.join(userDataDir, 'hot-update');
@@ -286,12 +330,12 @@ function createHotUpdateManager({
 
   const allowed = (url) => isAllowedUpdateUrl(url, { allowLocalhost });
 
-  async function getBytes(rawUrl, limit, timeoutMs, onProgress) {
+  async function getBytesOnce(rawUrl, limit, timeoutMs, onProgress, fetcher) {
     let url = new URL(rawUrl);
     const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeoutMs)]);
     for (let redirects = 0; redirects <= 5; redirects++) {
       if (!allowed(url)) throw new Error('Hot update URL is not allowed');
-      const response = await fetchImpl(url.href, { redirect: 'manual', signal });
+      const response = await fetcher(url.href, { redirect: 'manual', signal });
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
         await response.body?.cancel();
@@ -301,7 +345,10 @@ function createHotUpdateManager({
       }
       if (!response.ok || Number(response.headers.get('content-length')) > limit) {
         await response.body?.cancel();
-        throw new Error(response.ok ? 'Hot update download size limit exceeded' : `Hot update request failed (HTTP ${response.status})`);
+        if (response.ok) throw new Error('Hot update download size limit exceeded');
+        const httpErr = new Error(`Hot update request failed (HTTP ${response.status})`);
+        httpErr.retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+        throw httpErr;
       }
       const chunks = [];
       let length = 0;
@@ -318,6 +365,48 @@ function createHotUpdateManager({
       return Buffer.concat(chunks, length);
     }
     throw new Error('Too many hot update redirects');
+  }
+
+  async function getBytes(rawUrl, limit, timeoutMs, onProgress) {
+    const candidateUrls = buildCandidateUrls(rawUrl);
+    const attempts = [];
+    for (const candidateUrl of candidateUrls) {
+      attempts.push({ url: candidateUrl, fetcher: fetchImpl, via: 'primary', delay: false });
+      if (directFetchImpl) {
+        attempts.push({ url: candidateUrl, fetcher: directFetchImpl, via: 'direct', delay: false });
+      }
+    }
+    if (attempts.length === 1) {
+      attempts.push({ url: candidateUrls[0], fetcher: fetchImpl, via: 'retry', delay: true });
+    }
+
+    let lastError;
+    let proxyRefusedSeen = false;
+    for (let i = 0; i < attempts.length; i++) {
+      const attempt = attempts[i];
+      if (i > 0) {
+        if (proxyRefusedSeen && attempt.via === 'primary' && directFetchImpl) {
+          continue;
+        }
+        onProgress?.(0);
+        if (attempt.delay) {
+          await waitAbortable(retryDelayMs, lifetime.signal);
+        }
+      }
+      try {
+        return await getBytesOnce(attempt.url, limit, timeoutMs, onProgress, attempt.fetcher);
+      } catch (error) {
+        lastError = error;
+        if (lifetime.signal.aborted || !isRetryableNetworkError(error)) {
+          throw error;
+        }
+        if (isProxyOrRefusedError(error)) {
+          proxyRefusedSeen = true;
+        }
+        logStartup('hot-update-fetch-retry', { url: attempt.url, via: attempt.via, message: error.message });
+      }
+    }
+    throw lastError;
   }
 
   function validPatch(entry, kind) {

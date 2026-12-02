@@ -146,7 +146,7 @@ function buildHotPatch({
   if (zip.length > limit) throw new Error('UI patch exceeds download limit');
   const suffix = targets ? `p${patch}` : version;
   const basename = `PRTS-HotUI-${product}${platform === 'android' ? '-android' : ''}-${suffix}`;
-  const base = new URL(urlBase === undefined ? `https://cdn.arknightsprts.ggff.net/releases/${targets ? 'hot-' : 'v'}${suffix}` : urlBase);
+  const base = new URL(urlBase === undefined ? `https://api.arknightsprts.ggff.net/releases/${targets ? 'hot-' : 'v'}${suffix}` : urlBase);
   if (base.search || base.hash || !isAllowedUpdateUrl(base.href, { allowLocalhost })) throw new Error('Invalid --url-base');
   base.pathname = `${base.pathname.replace(/\/+$/, '')}/${basename}.zip`;
   const sha256 = crypto.createHash('sha256').update(zip).digest('hex');

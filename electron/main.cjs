@@ -1,6 +1,8 @@
 // 青逝痕 Tenkinoko 制作
 const fs = require('node:fs');
+const https = require('node:https');
 const path = require('node:path');
+const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, net, protocol, screen, session, shell, Tray, Menu } = require('electron');
 const { createHotUpdateManager } = require('./hot-update.cjs');
@@ -131,6 +133,23 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     app.exit(0);
   };
   const builtinDistDir = path.join(app.getAppPath(), 'dist');
+  const directHotUpdateFetch = (url, { signal } = {}) => new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') {
+      reject(new Error('Unsupported protocol for direct fetch'));
+      return;
+    }
+    const req = https.get(parsed.href, { headers: { 'Accept-Encoding': 'identity' }, signal }, (res) => {
+      const status = res.statusCode || 0;
+      resolve({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: new Headers(res.headers),
+        body: Readable.toWeb(res),
+      });
+    });
+    req.on('error', reject);
+  });
   const hotUpdate = createHotUpdateManager({
     product,
     userDataDir: app.getPath('userData'),
@@ -140,6 +159,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     manifestUrl: process.env.PRTS_HOT_UPDATE_MANIFEST_URL || undefined,
     allowLocalhost: process.env.PRTS_HOT_UPDATE_ALLOW_LOCALHOST === '1',
     fetchImpl: (url, init) => net.fetch(url, init),
+    directFetchImpl: directHotUpdateFetch,
     openExternal: (url) => shell.openExternal(url),
     getMainWindow: () => mainWindow,
     relaunchApp,

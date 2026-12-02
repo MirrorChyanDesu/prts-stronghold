@@ -2,7 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { HotUpdateState } from '../desktop/battleReports';
-import { formatHotPatchLabel, formatUiVersionLabel, parseHotUpdateChangelog } from '../utils/hotUpdateDisplay';
+import {
+  formatHotPatchLabel,
+  formatHotUpdateError,
+  formatUiVersionLabel,
+  parseHotUpdateChangelog,
+} from '../utils/hotUpdateDisplay';
 import {
   markHotUpdatePrompted,
   readHotUpdatePromptRecord,
@@ -218,7 +223,7 @@ export function MobileHotUpdateControl({
         )}
         <div aria-live="polite">
           {state.status === 'up-to-date' && <p style={{ fontSize: 12.5, opacity: 0.85 }}>当前已是最新版本</p>}
-          {state.error && <p role="alert" style={{ color: '#fca5a5', fontSize: 12.5 }}>{state.error}</p>}
+          {state.error && <p role="alert" style={{ color: '#fca5a5', fontSize: 12.5 }}>{formatHotUpdateError(state.error)}</p>}
           {state.status === 'downloading' && (
             <label style={{ display: 'block', fontSize: 12.5 }}>
               正在下载 {state.downloadProgress}%

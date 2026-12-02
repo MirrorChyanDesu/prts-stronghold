@@ -8,6 +8,7 @@ import { META_COMPS } from '../data/strongholdData';
 import { MOBILE_SESSION_KEY } from '../mobile/mobileSession';
 import {
   formatHotPatchLabel,
+  formatHotUpdateError,
   formatTriggerVersionLabel,
   formatUiVersionLabel,
   parseHotUpdateChangelog,
@@ -171,4 +172,14 @@ test('MobileApp mounts MobileHotUpdateControl outside hidden m-workbar in guidin
   );
   assert.match(liteHtml, /class="mlite-root"/);
   assert.match(liteHtml, /<dialog class="m-update-dialog is-overlay"/);
+});
+
+test('formatHotUpdateError maps network and integrity failures to actionable hints', () => {
+  assert.equal(formatHotUpdateError(null), null);
+  assert.equal(formatHotUpdateError('   '), null);
+  assert.match(formatHotUpdateError('net::ERR_CONNECTION_REFUSED') ?? '', /连接被拒绝.*系统代理.*net::ERR_CONNECTION_REFUSED/);
+  assert.match(formatHotUpdateError('net::ERR_TIMED_OUT') ?? '', /超时.*net::ERR_TIMED_OUT/);
+  assert.match(formatHotUpdateError('net::ERR_NAME_NOT_RESOLVED') ?? '', /域名解析失败.*net::ERR_NAME_NOT_RESOLVED/);
+  assert.match(formatHotUpdateError('Hot update size or SHA-256 mismatch') ?? '', /校验未通过.*SHA-256 mismatch/);
+  assert.equal(formatHotUpdateError('custom unhandled error'), 'custom unhandled error');
 });

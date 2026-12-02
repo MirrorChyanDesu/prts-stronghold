@@ -18,7 +18,7 @@ description: >-
 2. **盘点底壳缺失增量资源**：对比 `v3.0.0` / `v3.1.0` 原生底壳构建基线提交（`9c42bbf`）至当前 `HEAD` 新增的被默认排除目录文件：
    `git -c core.quotepath=false diff --name-only --diff-filter=A 9c42bbf..HEAD -- public/assets/avatars public/assets/battlefields public/assets/strategies public/assets/bonds`
    去掉 `public/` 前缀后拼入 `--include-assets`（连续发补丁时每次都必须完整携带，防止槽位替换丢图）。
-3. **构建与防缓存冲突命名**：执行对应产品构建后调用 `node scripts/build-hot-patch.cjs`。使用全新唯一 URL 路径（如 `--url-base https://cdn.arknightsprts.ggff.net/releases/hot-3x-p<N>`），严禁复用历史上曾被 Cloudflare 边缘缓存过的旧 URL。
+3. **构建与防缓存冲突命名**：执行对应产品构建后调用 `node scripts/build-hot-patch.cjs`。使用全新唯一 URL 路径（默认统一同源走 `https://api.arknightsprts.ggff.net/releases/hot-3x-p<N>` 与清单域复用 HTTP/2 连接，规避跨子域 DNS/代理拒绝），严禁复用历史上曾被 Cloudflare 边缘缓存过的旧 URL。
 4. **上传 KV 与合并清单**：`PUT /v1/admin/releases/<url-tag>/<zip>` 上传包体，再将新签名条目与第 1 步备份的其余版本条目合并后 `PUT /v1/admin/manifest`（仅写入 `uiByNative`，顶层 `ui` 置 `null` 避免跨底壳串版）。
 5. **端到端闭环校验与复位**：
    - 逐一请求 `3.1.0` / `3.0.0` 线上 manifest，断言 `version`、`min/maxNativeVersion`、`sha256`、`signature` 及 `native === null`；

@@ -15,6 +15,7 @@ import {
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import {
   formatHotPatchLabel,
+  formatHotUpdateError,
   formatTriggerVersionLabel,
   formatUiVersionLabel,
   parseHotUpdateChangelog,
@@ -282,7 +283,7 @@ export function HotUpdateControl({
     ?? (state.stagedUiVersion && lastPatchRef.current?.version === state.stagedUiVersion ? lastPatchRef.current : null);
   const patchChangelog = parseHotUpdateChangelog(patchMeta?.notes);
   const nativeChangelog = parseHotUpdateChangelog(state.nativeUpdate?.notes);
-  const effectiveError = localError || state.error;
+  const effectiveError = formatHotUpdateError(localError || state.error);
   const rollbackMessage = state.lastRollbackReason === 'manual-rollback-previous'
     ? '已回退到上一版本，可随时重新检查更新'
     : state.lastRollbackReason === 'manual-rollback'

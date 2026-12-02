@@ -154,7 +154,7 @@ test('multi-native build signs one ZIP independently for each native version', (
     const entry = manifest.uiByNative[nv];
     assert.deepEqual(entry, {
       kind: 'ui', product: options.product, version: `${nv}-p1`, minNativeVersion: nv, maxNativeVersion: nv,
-      notes: options.notes, url: `https://cdn.arknightsprts.ggff.net/releases/hot-p1/${basename}.zip`,
+      notes: options.notes, url: `https://api.arknightsprts.ggff.net/releases/hot-p1/${basename}.zip`,
       sha256, size: zip.length, signature: entry.signature, keyId: 'test-only',
     });
     assert.ok(verifyEd25519Payload(buildCanonicalSignPayload(entry), entry.signature, publicKeyPem));
@@ -208,6 +208,7 @@ test('canonical Ed25519 signature binds all signed metadata', () => {
 
 test('download URLs require a trusted HTTPS host or opt-in localhost', () => {
   assert.equal(isAllowedUpdateUrl(`${origin}/ui`), true);
+  assert.equal(isAllowedUpdateUrl('https://api.prts325.top/releases/ui.zip'), true);
   const local = 'http://127.0.0.1:8080/ui';
   assert.equal(isAllowedUpdateUrl(local), false);
   assert.equal(isAllowedUpdateUrl(local, { allowLocalhost: true }), true);
@@ -474,4 +475,77 @@ test('rollbackToPrevious restores previousUi first and falls back to builtin whe
   assert.equal(manager.getPublicState().activeKind, 'builtin');
   assert.equal(manager.getPublicState().uiVersion, nativeVersion);
   assert.equal(manager.getPublicState().lastRollbackReason, 'manual-rollback');
+});
+
+test('hot update falls back to directFetchImpl on ERR_CONNECTION_REFUSED and from cdn host to api host', async (t) => {
+  const fixture = workspace(t);
+  const zip = createZipBuffer([
+    { name: 'index.html', data: '<p>direct-ok</p>' },
+    { name: 'product.json', data: JSON.stringify({ id: productId }) },
+  ]);
+  const entry = signEntry('ui', '2.1.0-p4', zip);
+  entry.url = 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip';
+  const manifest = { schemaVersion: 1, product: productId, ui: entry };
+
+  // 1. Primary fetch throws ERR_CONNECTION_REFUSED on cdn -> directFetchImpl succeeds cleanly without proxy.
+  const calls1 = [];
+  const manager1 = createHotUpdateManager({
+    ...fixture,
+    product: { id: productId },
+    nativeVersion,
+    publicKeyPem,
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      calls1.push(['primary', url]);
+      if (new URL(url).pathname === '/v1/manifest.json') return Response.json(manifest);
+      throw new Error('net::ERR_CONNECTION_REFUSED');
+    },
+    directFetchImpl: async (url) => {
+      calls1.push(['direct', url]);
+      return new Response(zip);
+    },
+  });
+  t.after(() => manager1.dispose());
+  await manager1.checkForUpdates();
+  const staged1 = await manager1.downloadAndStageUi();
+  assert.equal(staged1.status, 'ready-to-restart');
+  assert.equal(staged1.stagedUiVersion, '2.1.0-p4');
+  assert.deepEqual(calls1, [
+    ['primary', 'https://api.arknightsprts.ggff.net/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
+    ['primary', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+    ['direct', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+  ]);
+
+  // 2. Both primary & direct fail on cdn host -> falls back to same path on api host via directFetchImpl.
+  const fixture2 = workspace(t);
+  const calls2 = [];
+  const manager2 = createHotUpdateManager({
+    ...fixture2,
+    product: { id: productId },
+    nativeVersion,
+    publicKeyPem,
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      calls2.push(['primary', url]);
+      if (new URL(url).pathname === '/v1/manifest.json') return Response.json(manifest);
+      throw new Error('net::ERR_CONNECTION_REFUSED');
+    },
+    directFetchImpl: async (url) => {
+      calls2.push(['direct', url]);
+      if (new URL(url).hostname === 'cdn.arknightsprts.ggff.net') {
+        throw new Error('net::ERR_TIMED_OUT');
+      }
+      return new Response(zip);
+    },
+  });
+  t.after(() => manager2.dispose());
+  await manager2.checkForUpdates();
+  const staged2 = await manager2.downloadAndStageUi();
+  assert.equal(staged2.status, 'ready-to-restart');
+  assert.equal(staged2.stagedUiVersion, '2.1.0-p4');
+  assert.deepEqual(calls2.slice(1), [
+    ['primary', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+    ['direct', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+    ['direct', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+  ]);
 });
