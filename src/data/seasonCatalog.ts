@@ -4,6 +4,18 @@ import { ASSIST_OPERATORS } from './assistOperators';
 import { PACT_COVENANTS, PACT_OPERATORS, PACT_STRATEGIES, PACT_WEAPONS } from './pactEncyclopedia';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, TACTICAL_MAPS, TRANSFER_ITEM_RECIPES, type TileKind } from './strongholdData';
 
+export type CompSequenceId = 'seq1' | 'seq0';
+export const CURRENT_SEASON_ID = 'act3autochess-v3_1_1';
+export const CURRENT_SEQUENCE_ID: CompSequenceId = 'seq1';
+export const SEQUENCE_OPTIONS: readonly { id: CompSequenceId; label: string; badge: string; seasonLabel: string }[] = [
+  { id: 'seq1', label: '序列 I', badge: '最新', seasonLabel: '卫戍协议 V3_1_1' },
+  { id: 'seq0', label: '序列 0', badge: '历史', seasonLabel: '卫戍协议 V3_1' },
+];
+
+export function resolveCompSequence(seasonId?: string | null): CompSequenceId {
+  return /v3_1_1|seq1/i.test(seasonId ?? '') ? 'seq1' : 'seq0';
+}
+
 export interface SeasonOperatorEntry {
   name: string; charId: string; tier: number; tierRoman: 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI';
   price: number; covenants: string[]; defaultSkill: 1 | 2 | 3; skillNames: string[];
@@ -148,7 +160,7 @@ export function buildSeasonCatalog(patch: SeasonDataPatch | null = {}): SeasonCa
     retired: retired.has(op.name) || retired.has(op.charId) || op.retired,
   }));
   return {
-    seasonId: p.seasonId ?? 'act3autochess', seasonLabel: p.seasonLabel ?? '卫戍协议 V3_1_1',
+    seasonId: p.seasonId ?? CURRENT_SEASON_ID, seasonLabel: p.seasonLabel ?? SEQUENCE_OPTIONS[0].seasonLabel,
     coreCovenants: [...ALL_CORE_COVENANT_NAMES], subCovenants: [...ALL_SUB_COVENANT_NAMES],
     bondIdToCovenant: {...Object.fromEntries(PACT_COVENANTS.map(c => [c.id, c.name])), ...p.bondIdToCovenant},
     charIdToOperator: {...Object.fromEntries(operators.filter(op => op.charId).map(op => [op.charId, op.name])), ...p.charIdToOperator},

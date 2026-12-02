@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { applyRuntimeSeasonPatch, buildSeasonCatalog, connectSeasonCatalog, getActiveSeasonCatalog, subscribeSeasonCatalog } from '../data/seasonCatalog';
+import { applyRuntimeSeasonPatch, buildSeasonCatalog, connectSeasonCatalog, CURRENT_SEASON_ID, getActiveSeasonCatalog, resolveCompSequence, subscribeSeasonCatalog } from '../data/seasonCatalog';
 import { META_COMPS, type TileKind } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { PACT_OPERATORS } from '../data/pactEncyclopedia';
@@ -34,6 +34,23 @@ import {
 } from './lineupInfographic';
 
 const catalog = buildSeasonCatalog();
+test('legacy and current season IDs retain their sequence', () => {
+  for (const id of [undefined, null, '', 'act3autochess', 'v3_1']) assert.equal(resolveCompSequence(id), 'seq0');
+  for (const id of [CURRENT_SEASON_ID, 'ACT3AUTOCHESS-V3_1_1', 'demo-SEQ1']) assert.equal(resolveCompSequence(id), 'seq1');
+  assert.equal(catalog.seasonId, 'act3autochess-v3_1_1');
+});
+
+test('default workshop template can target a sequence and override its title', () => {
+  const guide = META_COMPS.find(comp => comp.id === w.DEFAULT_WORKSHOP_TEMPLATE_ID);
+  assert.ok(guide);
+  const template = w.metaCompGuideToWorkshopLineup(guide, catalog, { targetSeasonId: 'seq0', titleOverride: w.DEFAULT_WORKSHOP_TEMPLATE_TITLE });
+  assert.equal(template.title, '默认模板');
+  assert.equal(template.seasonId, 'seq0');
+  const original = w.metaCompGuideToWorkshopLineup(guide, catalog);
+  assert.equal(original.title, guide.title);
+  assert.equal(original.seasonId, catalog.seasonId);
+});
+
 function contiguous(l: w.WorkshopLineup) {
   const range = l.stages.flatMap(s => {
     assert.ok(s.endRound >= s.startRound);

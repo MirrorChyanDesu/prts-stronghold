@@ -445,7 +445,7 @@ export const TacticalBoard25D: React.FC<TacticalBoard25DProps> = ({
       >
         <div className="w-tile-unit-frame" data-tier={tierRoman}>
           {avatar ? (
-            <img src={avatar} alt={placement.opId} loading="lazy" draggable={false} />
+            <img src={avatar} alt={placement.opId} loading="lazy" decoding="async" draggable={false} />
           ) : (
             <span className="w-tile-fallback">{placement.opId.slice(0, 2)}</span>
           )}

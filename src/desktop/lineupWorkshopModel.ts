@@ -31,6 +31,9 @@ export type {
   WorkshopUnitModule,
 };
 
+export const DEFAULT_WORKSHOP_TEMPLATE_ID = 'ursus-gravel-machine';
+export const DEFAULT_WORKSHOP_TEMPLATE_TITLE = '默认模板';
+
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, Math.trunc(value)));
 const finalStageId = (l: WorkshopLineup) => l.stages.at(-1)?.id ?? '';
 const stageName = (index: number, start: number, end: number) => `${index + 1}·${start}-${end}回合`;
@@ -466,7 +469,11 @@ function guideAlliances(labels: string[], catalog: SeasonCatalog, fromWorkshop =
   }
   return [...byName.values()];
 }
-export function metaCompGuideToWorkshopLineup(comp: MetaCompGuide, catalog = getActiveSeasonCatalog()): WorkshopLineup {
+export function metaCompGuideToWorkshopLineup(
+  comp: MetaCompGuide,
+  catalog = getActiveSeasonCatalog(),
+  options?: { targetSeasonId?: string; titleOverride?: string },
+): WorkshopLineup {
   const base = createDefaultWorkshopLineup(catalog);
   const phases = comp.phases.slice(0, 15);
   const fromWorkshop = comp.id.startsWith('workshop-');
@@ -538,7 +545,8 @@ export function metaCompGuideToWorkshopLineup(comp: MetaCompGuide, catalog = get
   const alliances = guideAlliances(comp.covenants, catalog, fromWorkshop);
   const gear = comp.equipmentTips.filter(t => !fromWorkshop || !phases.some(p => t.startsWith(p.phaseName + '：') || t.startsWith(p.phaseName + ' · ')));
   const cleanImageUrl = sanitizeLegacyReferenceImageUrl(comp.imageUrl);
-  const result = recomputeDerivedRounds({...base, title: comp.title, category: comp.difficulty, strategist: comp.strategist,
+  const result = recomputeDerivedRounds({...base, seasonId: options?.targetSeasonId ?? catalog.seasonId,
+    title: options?.titleOverride ?? comp.title, category: comp.difficulty, strategist: comp.strategist,
     strategistNote: comp.strategistTip, alliances, allianceRequirements: Object.fromEntries(alliances.map(a => [a.name, a.required])),
     summary: {build: comp.coreHighlight, tempo: comp.subtitle, gear: gear.join('\n'), referenceImageUrl: cleanImageUrl},
     ...(comp.coverOps?.length ? {coverOps: comp.coverOps.slice(0, 5)} : {}),

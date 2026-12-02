@@ -1,7 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import { StrategyBadge } from './StrategyBadge';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, RotateCcw, Search, Star, Upload } from 'lucide-react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, RotateCcw, Search, Sparkles, Star, Upload } from 'lucide-react';
 import { DesktopBanSync } from './DesktopBanSync';
 import { type BattleBanSyncState } from '../desktop/battleBanSync';
 import { DesktopDialog } from '../desktop/DesktopDialog';
@@ -9,7 +9,13 @@ import { DesktopCompGuide } from '../desktop/DesktopCompGuide';
 import type { WorkshopFormation, WorkshopLineup } from '../desktop/lineupWorkshopModel';
 import type { PlazaSession } from '../shared/plazaApi';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, BAN_SENSITIVE_OPERATORS, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
-import { getActiveSeasonCatalog } from '../data/seasonCatalog';
+import {
+  CURRENT_SEQUENCE_ID,
+  SEQUENCE_OPTIONS,
+  getActiveSeasonCatalog,
+  resolveCompSequence,
+  type CompSequenceId,
+} from '../data/seasonCatalog';
 import { type BanPickState, getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
 import { OperatorAvatar } from './OperatorAvatar';
 import { summarizeBlockedReasons } from './guidePresentation';
@@ -25,7 +31,7 @@ import {
   type CompSourceTag,
 } from '../desktop/compFavorites';
 import { parseImportedWorkshopLineupJson } from '../desktop/lineupWorkshopStorage';
-import { decodeLineupShareCode, isShareCodeInput } from '../shared/lineupShareCode';
+import { importLineupFromShareInput, isShareCodeInput } from '../shared/lineupShareCode';
 
 interface MetaCompsViewProps {
   visible: boolean;
@@ -54,6 +60,7 @@ interface MetaCompsViewProps {
   builtinStatsById?: Record<string, { likeCount: number; commentCount: number; favoriteCount: number; updatedAt: string }>;
   workshopMapPositions?: Record<string, Record<string, WorkshopFormation[]>>;
   onOpenWorkshop?(editLineupId?: string): void;
+  onOpenWorkshopTemplate?(): void;
   favoriteCompIds?: readonly string[];
   onToggleFavoriteComp?(id: string): void;
   likedCompIds?: readonly string[];
@@ -72,15 +79,17 @@ const SOURCE_TAGS: readonly { id: CompSourceTag; label: string }[] = [
   { id: 'favorite', label: '☆ 收藏' },
 ];
 
-export function MetaCompsView(props: MetaCompsViewProps) {
+export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsViewProps) {
   const { banState, onChangeBanState, banSync, onResyncBans, onClearBans, selectedCompId, onSelectCompId } = props;
   const [internalStage, setInternalStage] = useState<'picker' | 'detail'>('picker');
   const stage = props.stage ?? internalStage;
   const setStage = props.onStageChange ?? setInternalStage;
+  const [sequence, setSequence] = useState<CompSequenceId>(CURRENT_SEQUENCE_ID);
   const [sourceFilter, setSourceFilter] = useState<CompSourceFilterState>(DEFAULT_SOURCE_FILTER);
   const [difficulty, setDifficulty] = useState('全部');
   const [sortMode, setSortMode] = useState<CompSortMode>('fit');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [page, setPage] = useState(0);
   const [dialog, setDialog] = useState<'operators' | 'help' | 'reset' | 'importShare' | null>(null);
   const [resetError, setResetError] = useState('');
@@ -110,21 +119,53 @@ export function MetaCompsView(props: MetaCompsViewProps) {
       ...enrichedBuiltins,
     ];
   }, [props.builtinStatsById, props.customComps, props.plazaComps]);
+  const cardMetaByCompId = useMemo(() => {
+    const map = new Map<string, {
+      sourceKind: 'builtin' | 'custom' | 'plaza';
+      previewOps: readonly { name: string; tier: string }[];
+      cardCovenants: readonly string[];
+    }>();
+    for (const comp of allComps) {
+      const tierLookup = new Map<string, string>();
+      for (const ph of comp.phases) {
+        for (const op of ph.fieldOperators) {
+          if (op.tier && !tierLookup.has(op.name)) tierLookup.set(op.name, op.tier);
+        }
+      }
+      const previewOps = comp.coverOps?.length
+        ? comp.coverOps.slice(0, 5).map(name => ({ name, tier: tierLookup.get(name) ?? '' }))
+        : (() => {
+          const mainPhaseName = getRecommendedPaceForRound(comp, 15).activePhaseName;
+          const mainPhase = comp.phases.find(phase => phase.phaseName === mainPhaseName) ?? comp.phases[0];
+          return mainPhase?.fieldOperators.slice(0, 5) || [];
+        })();
+      map.set(comp.id, {
+        sourceKind: resolveCompSourceKind(comp),
+        previewOps,
+        cardCovenants: comp.cardCovenants?.length ? comp.cardCovenants : comp.covenants,
+      });
+    }
+    return map;
+  }, [allComps]);
   const evaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
   const filtered = useMemo(
     () => filterAndSortEvaluations(evaluations, {
+      sequence,
       difficulty,
       sourceFilter,
       sortMode,
-      searchQuery,
+      searchQuery: deferredSearchQuery,
       favoriteIds: favoriteSet,
     }),
-    [difficulty, evaluations, favoriteSet, searchQuery, sortMode, sourceFilter],
+    [difficulty, evaluations, favoriteSet, deferredSearchQuery, sequence, sortMode, sourceFilter],
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / 6));
   const currentPage = Math.min(page, pageCount - 1);
-  const activeComp = allComps.find(comp => comp.id === selectedCompId) || allComps[0] || META_COMPS[0];
-  useEffect(() => { setPage(0); }, [difficulty, sourceFilter, sortMode, searchQuery, banState]);
+  const activeComp = useMemo(
+    () => allComps.find(comp => comp.id === selectedCompId) || allComps[0] || META_COMPS[0],
+    [allComps, selectedCompId],
+  );
+  useEffect(() => { setPage(0); }, [sequence, difficulty, sourceFilter, sortMode, deferredSearchQuery, banState]);
   const toggle = (key: keyof BanPickState, name: string) => onChangeBanState(previous => ({ ...previous,
     [key]: previous[key].includes(name) ? previous[key].filter(item => item !== name) : [...previous[key], name],
   }));
@@ -139,11 +180,12 @@ export function MetaCompsView(props: MetaCompsViewProps) {
     try {
       const catalog = getActiveSeasonCatalog();
       const parsed = isShareCodeInput(shareText)
-        ? await decodeLineupShareCode(shareText, catalog.maps.map(m => m.id))
+        ? await importLineupFromShareInput(shareText, catalog.maps.map(m => m.id))
         : parseImportedWorkshopLineupJson(shareText);
       if (props.onImportShareLineup && !props.onImportShareLineup(parsed)) {
         throw new Error('保存导入阵容失败，请检查本地存储权限');
       }
+      setSequence(resolveCompSequence(parsed.seasonId));
       setShareText('');
       setDialog(null);
       setStage('detail');
@@ -240,24 +282,40 @@ export function MetaCompsView(props: MetaCompsViewProps) {
             </div>
           </div>
           <div className="d-picker-filter-row">
-            <div className="d-tabs d-source-tabs" role="group" aria-label="阵容来源筛选">
-              <button
-                type="button"
-                aria-pressed={sourceFilter.all}
-                onClick={() => setSourceFilter(prev => toggleCompSourceFilter(prev, 'all'))}
-              >
-                全部
-              </button>
-              {SOURCE_TAGS.map(item => (
+            <div className="d-picker-filter-left">
+              <div className="d-tabs d-sequence-tabs" role="radiogroup" aria-label="版本序列筛选">
+                {SEQUENCE_OPTIONS.map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={sequence === opt.id}
+                    title={`${opt.label}（${opt.seasonLabel}）`}
+                    onClick={() => setSequence(opt.id)}
+                  >
+                    <span>{opt.label}</span>
+                    <small className="d-seq-badge">{opt.badge}</small>
+                  </button>
+                ))}
+              </div>
+              <div className="d-tabs d-source-tabs" role="radiogroup" aria-label="阵容来源筛选">
                 <button
-                  key={item.id}
                   type="button"
-                  aria-pressed={!sourceFilter.all && sourceFilter.tags.includes(item.id)}
-                  onClick={() => setSourceFilter(prev => toggleCompSourceFilter(prev, item.id))}
+                  aria-pressed={sourceFilter.all}
+                  onClick={() => setSourceFilter(prev => toggleCompSourceFilter(prev, 'all'))}
                 >
-                  {item.label}
+                  全部
                 </button>
-              ))}
+                {SOURCE_TAGS.map(item => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={!sourceFilter.all && sourceFilter.tags.includes(item.id)}
+                    onClick={() => setSourceFilter(prev => toggleCompSourceFilter(prev, item.id))}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="d-tabs" role="group" aria-label="阵容难度筛选">
               {['全部', '新手轮椅', '进阶公式', '高难上限'].map(item => (
@@ -270,22 +328,13 @@ export function MetaCompsView(props: MetaCompsViewProps) {
         </div>
         <div className="d-comp-grid">{filtered.slice(currentPage * 6, currentPage * 6 + 6).map((ev, index) => {
           const comp = ev.comp;
-          const sourceKind = resolveCompSourceKind(comp);
+          const meta = cardMetaByCompId.get(comp.id);
+          const sourceKind = meta?.sourceKind ?? resolveCompSourceKind(comp);
           const isCustom = sourceKind === 'custom';
           const isOnline = sourceKind === 'plaza';
           const isFav = favoriteSet.has(comp.id);
-          const mainPhaseName = getRecommendedPaceForRound(comp, 15).activePhaseName;
-          const mainPhase = comp.phases.find(phase => phase.phaseName === mainPhaseName) ?? comp.phases[0];
-          const tierLookup = new Map<string, string>();
-          for (const ph of comp.phases) {
-            for (const op of ph.fieldOperators) {
-              if (op.tier && !tierLookup.has(op.name)) tierLookup.set(op.name, op.tier);
-            }
-          }
-          const previewOps = comp.coverOps?.length
-            ? comp.coverOps.slice(0, 5).map(name => ({ name, tier: tierLookup.get(name) ?? '' }))
-            : (mainPhase?.fieldOperators.slice(0, 5) || []);
-          const cardCovenants = comp.cardCovenants?.length ? comp.cardCovenants : comp.covenants;
+          const previewOps = meta?.previewOps ?? [];
+          const cardCovenants = meta?.cardCovenants ?? (comp.cardCovenants?.length ? comp.cardCovenants : comp.covenants);
           const activateCard = () => {
             onSelectCompId(comp.id);
             setStage('detail');
@@ -339,13 +388,41 @@ export function MetaCompsView(props: MetaCompsViewProps) {
             </span>
           </div>;
         })}{!filtered.length && (
-          <p className="d-empty">
-            {onlyOnlineSelected
-              ? '线上社区暂无玩家发布的原创阵容，可前往「02 阵容工坊」发布你的第一套阵容，或点击右上角「刷新广场」同步。'
-              : onlyFavoriteSelected
-                ? '尚未收藏任何阵容，点击卡片右上角星标即可加入收藏。'
-                : '当前筛选条件下暂无匹配阵容，请调整来源或关键词。'}
-          </p>
+          sequence === 'seq1' ? (
+            <div className="d-empty-guide-card">
+              <strong>当前为 序列 I（12.2 新版），暂无该版本阵容</strong>
+              <p>
+                旧版 40 套官方公式已归档至「序列 0」；你可以基于「默认模板」直接创作序列 I 新版阵容，或切回序列 0 查阅历史公式。
+              </p>
+              <div className="d-empty-guide-actions">
+                {(props.onOpenWorkshopTemplate || props.onOpenWorkshop) && (
+                  <button
+                    type="button"
+                    className="d-button d-primary"
+                    onClick={() => (props.onOpenWorkshopTemplate ?? props.onOpenWorkshop)?.()}
+                  >
+                    <Sparkles size={14} />
+                    <span>用默认模板新建序列 I 阵容</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="d-button"
+                  onClick={() => setSequence('seq0')}
+                >
+                  <span>查看序列 0 历史公式</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="d-empty">
+              {onlyOnlineSelected
+                ? '线上社区暂无玩家发布的原创阵容，可前往「02 阵容工坊」发布你的第一套阵容，或点击右上角「刷新广场」同步。'
+                : onlyFavoriteSelected
+                  ? '尚未收藏任何阵容，点击卡片右上角星标即可加入收藏。'
+                  : '当前筛选条件下暂无匹配阵容，请调整来源或关键词。'}
+            </p>
+          )
         )}</div>
         <footer className="d-pagination"><span className="d-muted">适配分表示构筑风险；查看方案核对发牌与核心。</span><div className="d-inline">
           <button className="d-icon" aria-label="上一页阵容" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={17} /></button>
@@ -370,7 +447,7 @@ export function MetaCompsView(props: MetaCompsViewProps) {
     {dialog === 'help' && <DesktopDialog title="禁选与筛选帮助" onClose={() => setDialog(null)}><p>Windows 版通过本地实时采集自动从开局场景同步本局 Ban 盟约（需安装 Npcap 并以管理员身份启动），也可随时直接点击下方标签手动勾选或修改。</p><p>所有抓包数据仅在本机内存中处理，不保存原始包、不上传网络。附加盟约受限不代表其全部干员被禁，实际被禁的核心干员可在「手动禁用干员」中补充标记。</p><p>适配分衡量构筑风险，不是胜率。攻略标注「推导」的回合由多份资料补全，请根据经济、来牌与承压调整。</p></DesktopDialog>}
     {dialog === 'reset' && <DesktopDialog title="开始新局" onClose={() => setDialog(null)}><p>清空本局盟约与干员禁用条件，并回到 R1？</p><div className="d-inline"><button className="d-button" onClick={() => setDialog(null)}>保留本局</button><button className="d-button d-primary" onClick={() => void reset()}>确认开始新局</button></div>{resetError && <p role="alert">{resetError}</p>}</DesktopDialog>}
     {dialog === 'importShare' && <DesktopDialog title="导入分享码 / 阵容 JSON" onClose={() => setDialog(null)}>
-      <p className="d-muted" style={{ margin: '0 0 8px' }}>粘贴群聊中的「PRTS1-...」分享码整段文本，或导出的阵容 JSON，即可一键保存至本地阵容库并跟打。</p>
+      <p className="d-muted" style={{ margin: '0 0 8px' }}>粘贴群聊中的「PRTS#...」短分享码、旧版「PRTS1-...」离线码整段文本，或导出的阵容 JSON，即可一键保存至本地阵容库并跟打。</p>
       <textarea
         className="w-textarea"
         rows={6}
@@ -378,7 +455,7 @@ export function MetaCompsView(props: MetaCompsViewProps) {
         aria-label="分享码或阵容 JSON"
         value={shareText}
         onChange={e => { setShareText(e.target.value); setShareError(''); }}
-        placeholder="粘贴【PRTS阵容 · ...】PRTS1-... 或 JSON 内容"
+        placeholder="粘贴 PRTS# 短分享码、旧版 PRTS1- 或阵容 JSON…"
       />
       {shareError && <p role="alert" style={{ color: '#ff8f89', margin: '6px 0 0' }}>{shareError}</p>}
       <div className="d-inline" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
@@ -389,4 +466,4 @@ export function MetaCompsView(props: MetaCompsViewProps) {
       </div>
     </DesktopDialog>}
   </main>;
-}
+});

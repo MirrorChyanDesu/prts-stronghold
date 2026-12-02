@@ -253,7 +253,7 @@ export default function App() {
     setSelectedCompId(lineup.id.startsWith('workshop-') ? lineup.id : `workshop-${lineup.id}`);
     return true;
   }, []);
-  const [workshopEditRequest, setWorkshopEditRequest] = useState<{ lineupId?: string; nonce: number } | null>(null);
+  const [workshopEditRequest, setWorkshopEditRequest] = useState<{ lineupId?: string; useDefaultTemplate?: boolean; nonce: number } | null>(null);
   const switchDomain = useCallback((next: PrimaryDomain) => {
     if (next === 'reference') setHasOpenedReference(true);
     if (next === 'workshop') setHasOpenedWorkshop(true);
@@ -424,21 +424,21 @@ export default function App() {
     }
   }, [autoFollowRound, banSync.liveRound]);
 
-  const handleManualRound = (nextRound: number) => {
+  const handleManualRound = useCallback((nextRound: number) => {
     const nextState = applyManualGuideRound(nextRound, banSync.liveRound);
     setCurrentRound(nextState.currentRound);
     setAutoFollowRound(nextState.autoFollowRound);
-  };
+  }, [banSync.liveRound]);
 
-  const toggleAutoFollow = () => {
+  const toggleAutoFollow = useCallback(() => {
     setAutoFollowRound(prev => {
       const next = !prev;
       if (next && banSync.liveRound !== null) setCurrentRound(banSync.liveRound);
       return next;
     });
-  };
+  }, [banSync.liveRound]);
 
-  const clearBans = async () => {
+  const clearBans = useCallback(async () => {
     resetBanSync();
     prevLiveRoundRef.current = null;
     const emptyBanState: BanPickState = { bannedCovenants: [], bannedOperators: [] };
@@ -456,7 +456,7 @@ export default function App() {
     setSelectedCompId(META_COMPS[0].id);
     setCurrentRound(1);
     setAutoFollowRound(true);
-  };
+  }, [resetBanSync]);
 
   const openReference = useCallback((tab: ReferenceTab) => {
     setHasOpenedReference(true);
@@ -466,9 +466,22 @@ export default function App() {
     });
   }, []);
 
+  const handleJumpTo2DMap = useCallback(() => openReference('tactical'), [openReference]);
+  const handleJumpToPriorityCovenants = useCallback(() => openReference('covenants'), [openReference]);
+  const handleJumpToTransfers = useCallback(() => openReference('transfers'), [openReference]);
+  const handleRefreshPlaza = useCallback(() => {
+    void refreshPlaza(false);
+  }, [refreshPlaza]);
+
   const openWorkshop = useCallback((editLineupId?: string) => {
     setHasOpenedWorkshop(true);
     setWorkshopEditRequest(prev => ({ lineupId: editLineupId, nonce: (prev?.nonce ?? 0) + 1 }));
+    startTransition(() => setActiveDomain('workshop'));
+  }, []);
+
+  const openWorkshopTemplate = useCallback(() => {
+    setHasOpenedWorkshop(true);
+    setWorkshopEditRequest(prev => ({ useDefaultTemplate: true, nonce: (prev?.nonce ?? 0) + 1 }));
     startTransition(() => setActiveDomain('workshop'));
   }, []);
 
@@ -794,17 +807,16 @@ export default function App() {
         autoFollowRound={autoFollowRound}
         onToggleAutoFollow={toggleAutoFollow}
         onChangeRound={handleManualRound}
-        onOpenImage={(url, title) => setLightboxImage({ url, title })}
-        onJumpTo2DMap={() => openReference('tactical')}
-        onJumpToPriorityCovenants={() => {
-          openReference('covenants');
-        }}
-        onJumpToTransfers={() => openReference('transfers')}
+        onOpenImage={handleOpenImage}
+        onJumpTo2DMap={handleJumpTo2DMap}
+        onJumpToPriorityCovenants={handleJumpToPriorityCovenants}
+        onJumpToTransfers={handleJumpToTransfers}
         customComps={customComps}
         plazaComps={plazaGuides}
         builtinStatsById={builtinStatsById}
         workshopMapPositions={workshopMapPositions}
         onOpenWorkshop={openWorkshop}
+        onOpenWorkshopTemplate={openWorkshopTemplate}
         favoriteCompIds={mergedFavoriteIds}
         onToggleFavoriteComp={handleToggleFavoriteComp}
         likedCompIds={plazaCache.likedIds}
@@ -812,7 +824,7 @@ export default function App() {
         plazaSession={plazaSession}
         onRequireAuth={openAuthModal}
         onCommentCountChange={handleCommentCountChange}
-        onRefreshPlaza={() => void refreshPlaza(false)}
+        onRefreshPlaza={handleRefreshPlaza}
         plazaSyncing={plazaSyncing}
         onImportShareLineup={handleImportShareLineup}
       />
@@ -884,6 +896,7 @@ export default function App() {
               onGoToGuide={handleGoToGuideFromWorkshop}
               onOpenImage={handleOpenImage}
               editRequest={workshopEditRequest}
+              plazaComps={plazaGuides}
               plazaSession={plazaSession}
               onRequireAuth={openAuthModal}
               onPlazaCompPublished={handlePlazaCompPublished}

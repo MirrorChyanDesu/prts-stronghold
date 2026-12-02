@@ -854,17 +854,20 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   );
 
   useEffect(() => {
-    setVisitedTabs((prev) => {
-      if (prev.has(activeTab)) return prev;
-      const next = new Set(prev);
-      next.add(activeTab);
-      return next;
+    if (visitedTabs.has(activeTab)) return;
+    startTransition(() => {
+      setVisitedTabs((prev) => {
+        if (prev.has(activeTab)) return prev;
+        const next = new Set(prev);
+        next.add(activeTab);
+        return next;
+      });
     });
-  }, [activeTab]);
+  }, [activeTab, visitedTabs]);
 
   const switchSubTab = useCallback(
     (tab: PactReferenceTab) => {
-      startTransition(() => onChangeTab(tab));
+      onChangeTab(tab);
     },
     [onChangeTab],
   );
@@ -1088,6 +1091,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const jumpToBondOperators = useCallback(
     (bondName: string) => {
       setCovenantModal(null);
+      onChangeTab('operators');
       startTransition(() => {
         setSelectedBonds([bondName]);
         setBondMatchMode('and');
@@ -1095,7 +1099,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
         setTriggerFilter('全部');
         setOnlyCompCore(false);
         setQuery('');
-        onChangeTab('operators');
       });
     },
     [onChangeTab],

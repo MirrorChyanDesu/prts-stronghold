@@ -8,9 +8,15 @@ import {
 } from './lineupSchema';
 import {
   decodeLineupShareCode,
+  createPreferredShareCode,
   encodeLineupShareCode,
+  extractShortShareCode,
+  extractShortShareCodeKey,
   formatShareCodeMessage,
+  importLineupFromShareInput,
+  isShareCodeInput,
 } from './lineupShareCode';
+import { createCloudShareCode, getCachedCompComments, listCompComments, prefetchCompComments, setCachedCompComments } from './plazaApi';
 import {
   addUnitToStage,
   createDefaultWorkshopLineup,
@@ -191,7 +197,70 @@ test('PRTS1 share code round-trips cleanly from chat text and rejects tampered t
   await assert.rejects(() => decodeLineupShareCode('PRTS1-invalid_corrupted_token_payload_123'), /分享码/);
 });
 
-test('compFavorites supports all/local/online/favorite multi-select toggles and 4-mode sorting', () => {
+test('share inputs recognize short and offline tokens in surrounding text', () => {
+  const short = '群聊 → prts#abcd2345。';
+  assert.equal(extractShortShareCode(short), 'PRTS#ABCD2345');
+  assert.equal(extractShortShareCodeKey(short), 'ABCD2345');
+  assert.equal(isShareCodeInput(short), true);
+  assert.equal(isShareCodeInput('群聊 → PRTS1-abCD_2345。'), true);
+  assert.equal(isShareCodeInput('PRTS#AB'), false);
+  assert.equal(extractShortShareCodeKey('PRTS1-abCD_2345'), null);
+});
+
+test('preferred share codes import cached content as independent local lineups and fall back offline', async t => {
+  const lineup = createDefaultWorkshopLineup(getActiveSeasonCatalog());
+  const code = 'ABCD2345';
+  const shortCode = 'PRTS#' + code;
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (_url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') return Response.json({ ok: true, code, shortCode }, { status: 201 });
+    return Response.json({ ok: true, code, shortCode, lineup: { ...lineup, mapPositions: {} }, createdAt: lineup.updatedAt });
+  });
+  const shared = await createPreferredShareCode(lineup);
+  assert.deepEqual(shared, { code: shortCode, mode: 'short', message: formatShareCodeMessage(lineup, shortCode) });
+  const first = await importLineupFromShareInput(shared.message, ['demo']);
+  first.summary.build = '编辑已导入阵容';
+  const second = await importLineupFromShareInput(shortCode.toLowerCase(), ['demo']);
+  assert.equal(fetchMock.mock.callCount(), 2);
+  assert.notEqual(first.id, second.id);
+  assert.equal(second.summary.build, lineup.summary.build);
+  assert.deepEqual(second.mapPositions.demo[0].placements, []);
+  assert.equal(second.source, 'local');
+  assert.equal(second.origin, 'local');
+  assert.equal(validLineup(second), true);
+  fetchMock.mock.mockImplementation(async () => Response.json({}, { status: 503 }));
+  const offline = await createPreferredShareCode(lineup);
+  assert.equal(offline.mode, 'offline');
+  assert.match(offline.code, /^PRTS1-/);
+  assert.equal((await importLineupFromShareInput(offline.message)).seasonId, lineup.seasonId);
+  await assert.rejects(importLineupFromShareInput('无效输入'), /未识别/);
+  fetchMock.mock.mockImplementation((_url: string, options?: RequestInit) =>
+    new Promise<Response>((_, reject) => options?.signal?.addEventListener('abort', () => reject(new Error('timeout')))));
+  await assert.rejects(createCloudShareCode(lineup, 5), /无法连接/);
+});
+
+test('comment prefetch shares pending reads, revalidates after 60 seconds and isolates viewers', async t => {
+  const id = 'test-comments-swr';
+  const clock = t.mock.method(Date, 'now', () => 1000);
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true, items: [] }));
+  assert.equal(getCachedCompComments(id), null);
+  prefetchCompComments(id);
+  prefetchCompComments(id);
+  await listCompComments(id);
+  prefetchCompComments(id);
+  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.deepEqual(getCachedCompComments(id), { items: [], fresh: true });
+  clock.mock.mockImplementation(() => 61_000);
+  assert.equal(getCachedCompComments(id)?.fresh, false);
+  prefetchCompComments(id);
+  await listCompComments(id);
+  assert.equal(fetchMock.mock.callCount(), 2);
+  assert.equal(getCachedCompComments(id)?.fresh, true);
+  assert.equal(getCachedCompComments(id, 'session-123'), null);
+  setCachedCompComments(id, [], 'session-123');
+  assert.equal(getCachedCompComments(id, 'session-123')?.fresh, true);
+});
+
+test('compFavorites supports exclusive all/local/online/favorite selection, sequence filtering and 4-mode sorting', () => {
   let state = DEFAULT_SOURCE_FILTER;
   assert.deepEqual(state, { all: true, tags: [] });
 
@@ -199,13 +268,13 @@ test('compFavorites supports all/local/online/favorite multi-select toggles and 
   assert.deepEqual(state, { all: false, tags: ['local'] });
 
   state = toggleCompSourceFilter(state, 'favorite');
-  assert.deepEqual(state, { all: false, tags: ['local', 'favorite'] });
-
-  state = toggleCompSourceFilter(state, 'local');
   assert.deepEqual(state, { all: false, tags: ['favorite'] });
 
   state = toggleCompSourceFilter(state, 'favorite');
-  assert.deepEqual(state, { all: true, tags: [] });
+  assert.deepEqual(state, { all: false, tags: ['favorite'] });
+
+  state = toggleCompSourceFilter(state, 'online');
+  assert.deepEqual(state, { all: false, tags: ['online'] });
 
   state = toggleCompSourceFilter({ all: false, tags: ['online', 'favorite'] }, 'all');
   assert.deepEqual(state, { all: true, tags: [] });
@@ -225,9 +294,16 @@ test('compFavorites supports all/local/online/favorite multi-select toggles and 
 
   const evals: CompBanEvaluation[] = [
     makeEval({ id: 'builtin-1', title: '本地内置', sourceKind: 'builtin', likeCount: 10, commentCount: 2, updatedAt: '2026-11-30T10:00:00Z' }, 100),
-    makeEval({ id: 'workshop-1', title: '本地自建', sourceKind: 'custom', likeCount: 5, commentCount: 9, updatedAt: '2026-12-01T10:00:00Z' }, 95),
+    makeEval({ id: 'workshop-1', title: '本地自建', seasonId: 'act3autochess-v3_1_1', sourceKind: 'custom', likeCount: 5, commentCount: 9, updatedAt: '2026-12-01T10:00:00Z' }, 95),
     makeEval({ id: 'plaza-1', title: '线上广场', sourceKind: 'plaza', likeCount: 40, commentCount: 1, updatedAt: '2026-11-29T10:00:00Z' }, 80),
   ];
+
+  for (const sequence of ['seq1', 'seq0'] as const) {
+    const result = filterAndSortEvaluations(evals, {
+      difficulty: '全部', sourceFilter: DEFAULT_SOURCE_FILTER, sortMode: 'fit', favoriteIds: new Set(), sequence,
+    });
+    assert.deepEqual(result.map(e => e.comp.id), sequence === 'seq1' ? ['workshop-1'] : ['builtin-1', 'plaza-1']);
+  }
 
   assert.deepEqual(
     filterAndSortEvaluations(evals, {

@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -31,7 +31,9 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CURRENT_SEASON_ID,
   getActiveSeasonCatalog,
+  resolveCompSequence,
   romanTiers,
   subscribeSeasonCatalog,
   type SeasonCatalog,
@@ -74,6 +76,8 @@ import {
   copyUnitToNextStage,
   createAegirSwapFormation,
   createDefaultWorkshopLineup,
+  DEFAULT_WORKSHOP_TEMPLATE_ID,
+  DEFAULT_WORKSHOP_TEMPLATE_TITLE,
   filterCatalogOperators,
   formatUnitEliteLabel,
   formatUnitModuleLabel,
@@ -123,9 +127,8 @@ import {
   useResolvedLineupImage,
 } from './lineupImageStore';
 import {
-  decodeLineupShareCode,
-  encodeLineupShareCode,
-  formatShareCodeMessage,
+  createPreferredShareCode,
+  importLineupFromShareInput,
   isShareCodeInput,
 } from '../shared/lineupShareCode';
 import {
@@ -204,7 +207,8 @@ export interface LineupWorkshopViewProps {
   onSavedLineupsChange?: (lineups: WorkshopLineup[]) => void;
   onGoToGuide?: (compId: string) => void;
   onOpenImage?: (url: string, title: string) => void;
-  editRequest?: { lineupId?: string; nonce: number } | null;
+  editRequest?: { lineupId?: string; useDefaultTemplate?: boolean; nonce: number } | null;
+  plazaComps?: readonly MetaCompGuide[];
   plazaSession?: PlazaSession | null;
   onRequireAuth?: (hint?: string) => void;
   onPlazaCompPublished?: (item: PlazaCompRecord) => void;
@@ -304,6 +308,99 @@ function downloadJsonFile(filename: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
+const WorkshopPoolOperatorCard = React.memo(function WorkshopPoolOperatorCard({
+  op,
+  coreCovenants,
+  isInTarget,
+  isDragging,
+  onPick,
+  onDragStartOp,
+  onDragEnd,
+}: {
+  op: SeasonOperatorEntry;
+  coreCovenants: readonly string[];
+  isInTarget: boolean;
+  isDragging: boolean;
+  onPick: (op: SeasonOperatorEntry) => void;
+  onDragStartOp: (name: string, e: React.DragEvent<HTMLButtonElement>) => void;
+  onDragEnd: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="listitem"
+      data-tier={op.tier}
+      draggable={true}
+      className={`w-pool-card is-operator${isInTarget ? ' is-in-stage' : ''}${isDragging ? ' is-dragging' : ''}`}
+      onDragStart={e => onDragStartOp(op.name, e)}
+      onDragEnd={onDragEnd}
+      onClick={() => onPick(op)}
+      title={`${op.name}（${op.tierRoman} · ${op.covenants.join('/')}）· 点击加入，或拖拽至上方舞台 / 整备区`}
+    >
+      <PlanAPortrait
+        name={op.name}
+        wrapperClassName="w-pool-portrait"
+        imgClassName="w-pool-portrait-img"
+        fallbackClassName="w-pool-portrait-fallback"
+      />
+      <span className="w-pool-scrim" aria-hidden="true" />
+      {op.isAssist && <span className="w-assist-badge">外援</span>}
+      <div className="w-pool-card-meta">
+        <div className="w-pool-card-name">
+          <span className="w-tier-tag" data-tier={op.tier}>{op.tierRoman}</span>
+          <span className="w-pool-op-name">{op.name}</span>
+        </div>
+        <PlanACovenantPills
+          covenants={op.covenants}
+          coreCovenants={coreCovenants}
+          containerClassName="w-cov-pills"
+          pillClassName="w-cov-pill"
+        />
+      </div>
+    </button>
+  );
+});
+
+const WorkshopPoolEquipCard = React.memo(function WorkshopPoolEquipCard({
+  eq,
+  equipped,
+  isDragging,
+  onToggle,
+  onDragStartEquip,
+  onDragEnd,
+}: {
+  eq: SeasonEquipEntry;
+  equipped: boolean;
+  isDragging: boolean;
+  onToggle: (eq: SeasonEquipEntry) => void;
+  onDragStartEquip: (name: string, e: React.DragEvent<HTMLButtonElement>) => void;
+  onDragEnd: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="listitem"
+      draggable={true}
+      className={`w-pool-card${equipped ? ' is-equipped' : ''}${isDragging ? ' is-dragging' : ''}`}
+      onDragStart={e => onDragStartEquip(eq.name, e)}
+      onDragEnd={onDragEnd}
+      onClick={() => onToggle(eq)}
+      title={`${eq.name}（${eq.tier}阶 · ${eq.price}费）· 可直接拖拽至上方任意干员卡\n普通：${eq.normalDesc}\n精锐：${eq.eliteDesc}${eq.recipeText ? `\n${eq.recipeText}` : ''}`}
+    >
+      <EquipIcon trapId={eq.trapId} name={eq.name} size={26} />
+      <div className="w-pool-card-meta">
+        <div className="w-pool-card-name">
+          <span>{eq.name}</span>
+          {eq.covenant && (
+            <span className="w-equip-transfer-tag">{eq.covenant}转</span>
+          )}
+        </div>
+        <span className="w-pool-card-sub">{eq.normalDesc}</span>
+      </div>
+    </button>
+  );
+});
+
 export function LineupWorkshopView({
   visible = true,
   savedLineups: controlledSaved,
@@ -311,6 +408,7 @@ export function LineupWorkshopView({
   onGoToGuide,
   onOpenImage,
   editRequest,
+  plazaComps = [],
   plazaSession = null,
   onRequireAuth,
   onPlazaCompPublished,
@@ -651,6 +749,17 @@ export function LineupWorkshopView({
   useEffect(() => {
     if (!editRequest || lastEditNonceRef.current === editRequest.nonce) return;
     lastEditNonceRef.current = editRequest.nonce;
+    if (editRequest.useDefaultTemplate) {
+      const tpl = META_COMPS.find(c => c.id === DEFAULT_WORKSHOP_TEMPLATE_ID) ?? META_COMPS[0];
+      if (tpl) {
+        const cloned = metaCompGuideToWorkshopLineup(tpl, catalog, {
+          targetSeasonId: CURRENT_SEASON_ID,
+          titleOverride: DEFAULT_WORKSHOP_TEMPLATE_TITLE,
+        });
+        loadLineupIntoEditor(cloned, `已载入「${DEFAULT_WORKSHOP_TEMPLATE_TITLE}」（序列 I）`);
+      }
+      return;
+    }
     if (editRequest.lineupId) {
       const target = savedLineups.find(
         item => item.id === editRequest.lineupId || toCompId(item.id) === editRequest.lineupId,
@@ -667,12 +776,26 @@ export function LineupWorkshopView({
     }
   }, [catalog, editRequest, hasUnsavedEdits, lineup.id, loadLineupIntoEditor, savedLineups, showToast]);
 
+  const deferredLineup = useDeferredValue(lineup);
+  const deferredOpQuery = useDeferredValue(opQuery);
+  const deferredEquipQuery = useDeferredValue(equipQuery);
+  const lineupSequence = resolveCompSequence(lineup.seasonId);
+
   const activeStage: WorkshopStage =
     lineup.stages.find(s => s.id === activeStageId) ?? lineup.stages[0];
 
   const activeAlliances = useMemo(
-    () => (activeStage ? computeLineupAlliances(lineup, activeStage.id, catalog) : []),
-    [lineup, activeStage, catalog],
+    () => (activeStage ? computeLineupAlliances(
+      {
+        stages: lineup.stages,
+        prepZone: lineup.prepZone,
+        alliances: lineup.alliances,
+        allianceRequirements: lineup.allianceRequirements,
+      } as WorkshopLineup,
+      activeStage.id,
+      catalog,
+    ) : []),
+    [lineup.stages, lineup.prepZone, lineup.alliances, lineup.allianceRequirements, activeStage, catalog],
   );
 
   const selectedUnit: WorkshopUnit | null = useMemo(
@@ -712,13 +835,13 @@ export function LineupWorkshopView({
   const filteredOperators = useMemo(
     () =>
       filterCatalogOperators(catalog, {
-        query: opQuery,
+        query: deferredOpQuery,
         tier: typeof opTierFilter === 'number' ? opTierFilter : undefined,
         pool: opTierFilter === 'assist' ? 'assist' : 'all',
         coreCovenant: opCoreCov || undefined,
         subCovenant: opSubCov || undefined,
       }),
-    [catalog, opQuery, opTierFilter, opCoreCov, opSubCov],
+    [catalog, deferredOpQuery, opTierFilter, opCoreCov, opSubCov],
   );
 
   const filterEquipsList = useCallback(
@@ -738,8 +861,8 @@ export function LineupWorkshopView({
   );
 
   const filteredEquips = useMemo(
-    () => filterEquipsList(equipCategoryFilter, equipQuery),
-    [equipCategoryFilter, equipQuery, filterEquipsList],
+    () => filterEquipsList(equipCategoryFilter, deferredEquipQuery),
+    [equipCategoryFilter, deferredEquipQuery, filterEquipsList],
   );
 
   const modalFilteredOperators = useMemo(
@@ -762,6 +885,16 @@ export function LineupWorkshopView({
   const equipByName = useMemo(
     () => new Map<string, SeasonEquipEntry>(catalog.equips.map(e => [e.name, e])),
     [catalog.equips],
+  );
+
+  const stageUnitOpIds = useMemo(
+    () => new Set((activeStage?.units ?? []).map(u => u.opId)),
+    [activeStage?.units],
+  );
+  const prepZoneSet = useMemo(() => new Set(lineup.prepZone), [lineup.prepZone]);
+  const selectedUnitEquipSet = useMemo(
+    () => new Set(selectedUnit?.equips ?? []),
+    [selectedUnit?.equips],
   );
 
   const deployablePool = useMemo(
@@ -793,24 +926,47 @@ export function LineupWorkshopView({
 
   const aegirActive = useMemo(() => hasAegirUnits(lineup, catalog), [lineup, catalog]);
 
-  const filteredTemplates = useMemo(() => {
+  const defaultTemplateComp = useMemo(
+    () => META_COMPS.find(c => c.id === DEFAULT_WORKSHOP_TEMPLATE_ID) ?? META_COMPS[0],
+    [],
+  );
+  const seq1PlazaComps = useMemo(
+    () => plazaComps.filter(c => resolveCompSequence(c.seasonId) === 'seq1'),
+    [plazaComps],
+  );
+  const templateTotalCount = (defaultTemplateComp ? 1 : 0) + seq1PlazaComps.length;
+
+  const matchesTemplateFilter = useCallback((displayTitle: string, comp: MetaCompGuide) => {
+    if (templateDiffFilter !== '全部' && comp.difficulty !== templateDiffFilter) return false;
     const q = templateQuery.trim().toLowerCase();
-    return META_COMPS.filter(comp => {
-      if (templateDiffFilter !== '全部' && comp.difficulty !== templateDiffFilter) return false;
-      if (!q) return true;
-      return (
-        comp.title.toLowerCase().includes(q)
-        || comp.subtitle.toLowerCase().includes(q)
-        || comp.strategist.toLowerCase().includes(q)
-        || comp.covenants.some(c => c.toLowerCase().includes(q))
-      );
-    });
+    if (!q) return true;
+    return (
+      displayTitle.toLowerCase().includes(q)
+      || comp.title.toLowerCase().includes(q)
+      || comp.subtitle.toLowerCase().includes(q)
+      || comp.strategist.toLowerCase().includes(q)
+      || comp.covenants.some(c => c.toLowerCase().includes(q))
+    );
   }, [templateDiffFilter, templateQuery]);
 
-  // Preview comp & ban evaluation
-  const previewReadyLineup = useMemo(
+  const showDefaultTemplate = useMemo(
+    () => Boolean(defaultTemplateComp && matchesTemplateFilter(DEFAULT_WORKSHOP_TEMPLATE_TITLE, defaultTemplateComp)),
+    [defaultTemplateComp, matchesTemplateFilter],
+  );
+  const filteredSeq1Templates = useMemo(
+    () => seq1PlazaComps.filter(comp => matchesTemplateFilter(comp.title, comp)),
+    [matchesTemplateFilter, seq1PlazaComps],
+  );
+
+  const buildCurrentNormalizedLineup = useCallback(
     () => normalizeLineupAlliancesForGuide(lineup, activeStage?.id ?? '', catalog),
     [lineup, activeStage?.id, catalog],
+  );
+
+  // Preview comp & ban evaluation (deferred so editing doesn't block typing/clicking)
+  const previewReadyLineup = useMemo(
+    () => normalizeLineupAlliancesForGuide(deferredLineup, activeStage?.id ?? '', catalog),
+    [deferredLineup, activeStage?.id, catalog],
   );
 
   const previewComp = useMemo(
@@ -1085,34 +1241,54 @@ export function LineupWorkshopView({
     }
   }, [lineup.stages]);
 
+  const handleDragStartOperator = useCallback((name: string, e: React.DragEvent<HTMLButtonElement>) => {
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData(WORKSHOP_OP_MIME, name);
+    e.dataTransfer.setData('text/plain', name);
+    setDraggingPayload({ kind: 'operator', name });
+  }, []);
+
+  const handleDragStartEquip = useCallback((name: string, e: React.DragEvent<HTMLButtonElement>) => {
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData(WORKSHOP_EQUIP_MIME, name);
+    e.dataTransfer.setData('text/plain', name);
+    setDraggingPayload({ kind: 'equip', name });
+  }, []);
+
   const handleExportJson = useCallback(async () => {
     try {
-      const json = await exportWorkshopLineupJsonAsync(previewReadyLineup);
-      const safeName = (previewReadyLineup.title.trim() || '未命名阵容').replace(/[\\/:*?"<>|]/g, '_');
+      const normalized = buildCurrentNormalizedLineup();
+      const json = await exportWorkshopLineupJsonAsync(normalized);
+      const safeName = (normalized.title.trim() || '未命名阵容').replace(/[\\/:*?"<>|]/g, '_');
       downloadJsonFile(`${safeName}.workshop.json`, json);
       showToast('已导出阵容 JSON 备份');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '导出失败', 'error');
     }
-  }, [previewReadyLineup, showToast]);
+  }, [buildCurrentNormalizedLineup, showToast]);
 
   const handleCopyShareCode = useCallback(async () => {
     try {
-      const code = await encodeLineupShareCode(previewReadyLineup);
-      const message = formatShareCodeMessage(previewReadyLineup, code);
+      const normalized = buildCurrentNormalizedLineup();
+      const { code, mode, message } = await createPreferredShareCode(normalized);
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(message);
-        showToast('已复制阵容分享码，可直接发给群友导入');
+        showToast(
+          mode === 'short'
+            ? `已复制短分享码 ${code}`
+            : '当前离线，已回退复制 PRTS1 分享码',
+          mode === 'short' ? 'info' : 'warn',
+        );
       } else {
         setImportText(message);
         setImportError('');
         setDialog('importJson');
-        showToast('已生成分享码，请在弹窗内手动复制', 'warn');
+        showToast(`已生成分享码 ${code}，请在弹窗内手动复制`, 'warn');
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : '分享码生成失败', 'error');
     }
-  }, [previewReadyLineup, showToast]);
+  }, [buildCurrentNormalizedLineup, showToast]);
 
   const persistReferenceImageToLineup = useCallback(async (url: string, source: 'auto' | 'custom') => {
     const storedUrl = await storeLineupImage(url);
@@ -1145,7 +1321,7 @@ export function LineupWorkshopView({
     setInfographicError('');
     setInfographicBusy(true);
     try {
-      const result = await renderLineupInfographic(previewReadyLineup, opts);
+      const result = await renderLineupInfographic(buildCurrentNormalizedLineup(), opts);
       setInfographicAuto(result);
       if (infographicAutoBind && !customUrlOverride) {
         await persistReferenceImageToLineup(result.storageDataUrl, 'auto');
@@ -1155,7 +1331,7 @@ export function LineupWorkshopView({
     } finally {
       setInfographicBusy(false);
     }
-  }, [infographicAutoBind, infographicCustomUrl, persistReferenceImageToLineup, previewReadyLineup]);
+  }, [buildCurrentNormalizedLineup, infographicAutoBind, infographicCustomUrl, persistReferenceImageToLineup]);
 
   const currentInfographicOpts = useCallback((overrides?: Partial<InfographicRenderOptions>): InfographicRenderOptions => ({
     paceMode: overrides?.paceMode ?? infographicPaceMode,
@@ -1170,7 +1346,7 @@ export function LineupWorkshopView({
       lineup.summary.referenceImageSource === 'custom' && lineup.summary.referenceImageUrl
         ? (await resolveLineupImageUrl(lineup.summary.referenceImageUrl)) || null
         : null;
-    const autoWarn = extractPrepWarning(previewReadyLineup);
+    const autoWarn = extractPrepWarning(buildCurrentNormalizedLineup());
     const nextShowWarn = Boolean(autoWarn);
     const nextMapId = configuredMapEntries[0]?.map.id ?? '';
     setCopiedInfographic(false);
@@ -1186,7 +1362,7 @@ export function LineupWorkshopView({
       showWarningBar: nextShowWarn,
       customWarningText: autoWarn,
     }, existingCustom);
-  }, [configuredMapEntries, infographicIncludeMap, infographicPaceMode, lineup.summary.referenceImageSource, lineup.summary.referenceImageUrl, previewReadyLineup, renderWithOptions]);
+  }, [buildCurrentNormalizedLineup, configuredMapEntries, infographicIncludeMap, infographicPaceMode, lineup.summary.referenceImageSource, lineup.summary.referenceImageUrl, renderWithOptions]);
 
   const applyCustomInfographicBlob = useCallback(async (file: Blob) => {
     setInfographicBusy(true);
@@ -1275,7 +1451,7 @@ export function LineupWorkshopView({
   const handleImportSubmit = useCallback(async () => {
     try {
       const parsed = isShareCodeInput(importText)
-        ? await decodeLineupShareCode(importText, catalog.maps.map(m => m.id))
+        ? await importLineupFromShareInput(importText, catalog.maps.map(m => m.id))
         : parseImportedWorkshopLineupJson(importText);
       loadLineupIntoEditor(parsed, `已导入阵容「${parsed.title || '未命名'}」`);
       setImportText('');
@@ -1718,6 +1894,9 @@ export function LineupWorkshopView({
           </div>
 
           <div className="w-topbar-row2">
+            <span className={`w-seq-pill is-${lineupSequence}`} title={lineupSequence === 'seq1' ? '当前编辑版本：序列 I（12.2 最新）' : '当前编辑版本：序列 0（历史公式）'}>
+              {lineupSequence === 'seq1' ? '序列 I' : '序列 0'}
+            </span>
             <span className={`w-draft-status is-${draftStatus}`} title="每次编辑后 400ms 自动保存到本地草稿">
               {draftLabel}
             </span>
@@ -1755,7 +1934,7 @@ export function LineupWorkshopView({
                 }}
               >
                 <Sparkles size={13} />
-                <span>复刻公式 ({META_COMPS.length})</span>
+                <span>默认模板 / 复刻 ({templateTotalCount})</span>
               </button>
               <button
                 type="button"
@@ -1795,7 +1974,7 @@ export function LineupWorkshopView({
                         }}
                       >
                         <Share2 size={14} />
-                        <span>复制分享码 (PRTS1)</span>
+                        <span>复制分享码 (PRTS# / PRTS1)</span>
                       </button>
                       <button
                         type="button"
@@ -3076,48 +3255,19 @@ export function LineupWorkshopView({
 
                 <div ref={opDrawerGridDragRef} className="w-drawer-grid w-scroll w-drag-scroll" role="list" aria-label="可选干员列表">
                   {filteredOperators.map(op => {
-                    const inStage = activeStage.units.some(u => u.opId === op.name);
-                    const inPrep = lineup.prepZone.includes(op.name);
+                    const isInTarget = addTarget === 'prep' ? prepZoneSet.has(op.name) : stageUnitOpIds.has(op.name);
                     const isDragging = draggingPayload?.kind === 'operator' && draggingPayload.name === op.name;
                     return (
-                      <button
+                      <WorkshopPoolOperatorCard
                         key={op.name}
-                        type="button"
-                        role="listitem"
-                        data-tier={op.tier}
-                        draggable={true}
-                        className={`w-pool-card is-operator${(addTarget === 'prep' ? inPrep : inStage) ? ' is-in-stage' : ''}${isDragging ? ' is-dragging' : ''}`}
-                        onDragStart={e => {
-                          e.dataTransfer.effectAllowed = 'copy';
-                          e.dataTransfer.setData(WORKSHOP_OP_MIME, op.name);
-                          e.dataTransfer.setData('text/plain', op.name);
-                          setDraggingPayload({ kind: 'operator', name: op.name });
-                        }}
+                        op={op}
+                        coreCovenants={catalog.coreCovenants}
+                        isInTarget={isInTarget}
+                        isDragging={isDragging}
+                        onPick={handlePickOperator}
+                        onDragStartOp={handleDragStartOperator}
                         onDragEnd={clearDragState}
-                        onClick={() => handlePickOperator(op)}
-                        title={`${op.name}（${op.tierRoman} · ${op.covenants.join('/')}）· 点击加入，或拖拽至上方舞台 / 整备区`}
-                      >
-                        <PlanAPortrait
-                          name={op.name}
-                          wrapperClassName="w-pool-portrait"
-                          imgClassName="w-pool-portrait-img"
-                          fallbackClassName="w-pool-portrait-fallback"
-                        />
-                        <span className="w-pool-scrim" aria-hidden="true" />
-                        {op.isAssist && <span className="w-assist-badge">外援</span>}
-                        <div className="w-pool-card-meta">
-                          <div className="w-pool-card-name">
-                            <span className="w-tier-tag" data-tier={op.tier}>{op.tierRoman}</span>
-                            <span className="w-pool-op-name">{op.name}</span>
-                          </div>
-                          <PlanACovenantPills
-                            covenants={op.covenants}
-                            coreCovenants={catalog.coreCovenants}
-                            containerClassName="w-cov-pills"
-                            pillClassName="w-cov-pill"
-                          />
-                        </div>
-                      </button>
+                      />
                     );
                   })}
                   {filteredOperators.length === 0 && (
@@ -3168,36 +3318,18 @@ export function LineupWorkshopView({
 
                 <div ref={equipDrawerGridDragRef} className="w-drawer-grid is-equips w-scroll w-drag-scroll" role="list" aria-label="可选装备列表">
                   {filteredEquips.map(eq => {
-                    const equipped = selectedUnit?.equips.includes(eq.name) ?? false;
+                    const equipped = selectedUnitEquipSet.has(eq.name);
                     const isDragging = draggingPayload?.kind === 'equip' && draggingPayload.name === eq.name;
                     return (
-                      <button
+                      <WorkshopPoolEquipCard
                         key={eq.id}
-                        type="button"
-                        role="listitem"
-                        draggable={true}
-                        className={`w-pool-card${equipped ? ' is-equipped' : ''}${isDragging ? ' is-dragging' : ''}`}
-                        onDragStart={e => {
-                          e.dataTransfer.effectAllowed = 'copy';
-                          e.dataTransfer.setData(WORKSHOP_EQUIP_MIME, eq.name);
-                          e.dataTransfer.setData('text/plain', eq.name);
-                          setDraggingPayload({ kind: 'equip', name: eq.name });
-                        }}
+                        eq={eq}
+                        equipped={equipped}
+                        isDragging={isDragging}
+                        onToggle={handleToggleEquip}
+                        onDragStartEquip={handleDragStartEquip}
                         onDragEnd={clearDragState}
-                        onClick={() => handleToggleEquip(eq)}
-                        title={`${eq.name}（${eq.tier}阶 · ${eq.price}费）· 可直接拖拽至上方任意干员卡\n普通：${eq.normalDesc}\n精锐：${eq.eliteDesc}${eq.recipeText ? `\n${eq.recipeText}` : ''}`}
-                      >
-                        <EquipIcon trapId={eq.trapId} name={eq.name} size={26} />
-                        <div className="w-pool-card-meta">
-                          <div className="w-pool-card-name">
-                            <span>{eq.name}</span>
-                            {eq.covenant && (
-                              <span className="w-equip-transfer-tag">{eq.covenant}转</span>
-                            )}
-                          </div>
-                          <span className="w-pool-card-sub">{eq.normalDesc}</span>
-                        </div>
-                      </button>
+                      />
                     );
                   })}
                 </div>
@@ -3651,7 +3783,7 @@ export function LineupWorkshopView({
       {dialog === 'officialTemplates' && (
         <DesktopDialog
           key="officialTemplates"
-          title={`复刻官方 / 社区公式 (${META_COMPS.length})`}
+          title="从模板 / 序列 I 阵容创建"
           onClose={() => setDialog(null)}
           contentRef={dialogContentDragRef}
           contentClassName="w-scroll w-drag-scroll"
@@ -3665,7 +3797,7 @@ export function LineupWorkshopView({
                   className="w-input"
                   value={templateQuery}
                   onChange={e => setTemplateQuery(e.target.value)}
-                  placeholder="搜索官方/社区阵容名称、策略家、盟约…"
+                  placeholder="搜索默认模板、序列 I 社区阵容名称、策略家、盟约…"
                 />
               </div>
               <div className="w-seg-group">
@@ -3683,26 +3815,75 @@ export function LineupWorkshopView({
               </div>
             </div>
 
-            <div ref={officialTemplatesListDragRef} className="w-template-list w-scroll w-drag-scroll">
-              {filteredTemplates.map(comp => (
+            {showDefaultTemplate && defaultTemplateComp && (
+              <div className="w-template-section">
+                <div className="w-template-section-head">
+                  <span>官方示范模板</span>
+                  <small>固定 1 套 · 仅作排版与节奏参照</small>
+                </div>
                 <button
-                  key={comp.id}
                   type="button"
-                  className="w-template-card"
+                  className="w-template-card is-default"
                   onClick={() => {
-                    const cloned = metaCompGuideToWorkshopLineup(comp, catalog);
-                    loadLineupIntoEditor(cloned, `已套用公式「${comp.title}」`);
+                    const cloned = metaCompGuideToWorkshopLineup(defaultTemplateComp, catalog, {
+                      targetSeasonId: CURRENT_SEASON_ID,
+                      titleOverride: DEFAULT_WORKSHOP_TEMPLATE_TITLE,
+                    });
+                    loadLineupIntoEditor(cloned, `已套用「${DEFAULT_WORKSHOP_TEMPLATE_TITLE}」（序列 I）`);
                     setDialog(null);
                   }}
                 >
                   <div className="w-template-card-head">
-                    <strong>{comp.title}</strong>
-                    <span className="w-mode-badge is-derived">{comp.difficulty}</span>
+                    <strong>{DEFAULT_WORKSHOP_TEMPLATE_TITLE}</strong>
+                    <div className="w-inline" style={{ gap: 5 }}>
+                      <span className="w-custom-badge">官方模板</span>
+                      <span className="w-mode-badge is-derived">{defaultTemplateComp.difficulty}</span>
+                    </div>
                   </div>
-                  <small>{comp.covenants.join(' · ')}</small>
-                  <small>{comp.strategist || '通用策略'} · {comp.phases.length} 阶段</small>
+                  <small>官方排版与节奏示范 · 套用后默认创建为序列 I</small>
+                  <small>{defaultTemplateComp.strategist || '通用策略'} · {defaultTemplateComp.phases.length} 阶段</small>
                 </button>
-              ))}
+              </div>
+            )}
+
+            <div className="w-template-section">
+              <div className="w-template-section-head">
+                <span>序列 I 最新社区阵容 ({seq1PlazaComps.length})</span>
+                <small>仅展示 V3_1_1 最新版本阵容</small>
+              </div>
+              <div ref={officialTemplatesListDragRef} className="w-template-list w-scroll w-drag-scroll">
+                {seq1PlazaComps.length === 0 ? (
+                  <p className="w-template-empty-hint" style={{ gridColumn: '1 / -1' }}>
+                    当前序列 I 暂无社区公开阵容，可直接套用上方默认模板或新建空白创作
+                  </p>
+                ) : filteredSeq1Templates.length === 0 ? (
+                  <p className="w-template-empty-hint" style={{ gridColumn: '1 / -1' }}>
+                    无匹配的序列 I 社区阵容，试试调整搜索词或难度筛选
+                  </p>
+                ) : (
+                  filteredSeq1Templates.map(comp => (
+                    <button
+                      key={comp.id}
+                      type="button"
+                      className="w-template-card"
+                      onClick={() => {
+                        const cloned = metaCompGuideToWorkshopLineup(comp, catalog, {
+                          targetSeasonId: CURRENT_SEASON_ID,
+                        });
+                        loadLineupIntoEditor(cloned, `已套用序列 I 阵容「${comp.title}」`);
+                        setDialog(null);
+                      }}
+                    >
+                      <div className="w-template-card-head">
+                        <strong>{comp.title}</strong>
+                        <span className="w-mode-badge is-derived">{comp.difficulty}</span>
+                      </div>
+                      <small>{comp.covenants.join(' · ')}</small>
+                      <small>{comp.strategist || '通用策略'} · {comp.phases.length} 阶段</small>
+                    </button>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         </DesktopDialog>
@@ -3733,7 +3914,7 @@ export function LineupWorkshopView({
                 <Upload size={13} />
                 <span>选择本地 .json 文件</span>
               </button>
-              <span className="d-muted">支持直接粘贴群聊 PRTS1-... 分享码整段文本，或完整阵容 JSON</span>
+              <span className="d-muted">支持直接粘贴群聊 PRTS# 短分享码、旧版 PRTS1- 离线码整段文本，或完整阵容 JSON</span>
             </div>
             <textarea
               className="w-textarea"
@@ -3743,7 +3924,7 @@ export function LineupWorkshopView({
                 setImportText(e.target.value);
                 setImportError('');
               }}
-              placeholder='在此粘贴群聊分享码（如 【PRTS阵容 · ...】PRTS1-... ）或 {"schemaVersion": 1, ...} 阵容 JSON'
+              placeholder='在此粘贴群聊分享码（如 PRTS#XXXXXXXX 或 PRTS1-... ）或 {"schemaVersion": 1, ...} 阵容 JSON'
             />
             {importError && (
               <p role="alert" style={{ color: '#ff8f89', margin: 0 }}>{importError}</p>

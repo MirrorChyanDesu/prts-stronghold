@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Sparkles, Star } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Share2, Sparkles, Star } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
@@ -12,7 +12,8 @@ import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePres
 import { DerivedText } from '../components/DerivedText';
 import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
 import { CompCommentsPanel } from '../components/CompCommentsPanel';
-import type { PlazaSession } from '../shared/plazaApi';
+import { prefetchCompComments, type PlazaSession } from '../shared/plazaApi';
+import { createPreferredShareCode } from '../shared/lineupShareCode';
 import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from './lineupWorkshopModel';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
 import { useResolvedLineupImage } from './lineupImageStore';
@@ -59,16 +60,19 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
   const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'mapPositions' | null>(null);
   const [operator, setOperator] = useState<GuideOperator | null>(null);
   const [tab, setTab] = useState<(typeof guideTabs)[number]>(defaultTab);
+  const [hasVisitedComments, setHasVisitedComments] = useState(defaultTab === '阵容评论');
   const [refTab, setRefTab] = useState<'map' | 'image'>('map');
   const [generatedInfographic, setGeneratedInfographic] = useState<string>(() => sessionGeneratedInfographicCache.get(comp.id) ?? '');
   const [generatingInfographic, setGeneratingInfographic] = useState(false);
   const [infographicError, setInfographicError] = useState('');
+  const [shareFeedback, setShareFeedback] = useState<'idle' | 'busy' | 'short' | 'offline' | 'error'>('idle');
+  const shareTimerRef = useRef<number | null>(null);
   const activeRound = useRef<HTMLButtonElement>(null);
-  const pace = getRecommendedPaceForRound(comp, round);
+  const pace = useMemo(() => getRecommendedPaceForRound(comp, round), [comp, round]);
   const automaticIndex = Math.max(0, comp.phases.findIndex(phase => phase.phaseName === pace.activePhaseName));
   const phaseIndex = phaseOverride ?? automaticIndex;
   const phase = comp.phases[phaseIndex] || comp.phases[0];
-  const evaluation = evaluateCompUnderBans(comp, bans);
+  const evaluation = useMemo(() => evaluateCompUnderBans(comp, bans), [comp, bans]);
   const hasBanConflict = evaluation.status === 'blocked' || evaluation.blockedReasons.length > 0;
   const configuredMaps = useMemo(() => getConfiguredWorkshopMaps(customMapPositions), [customMapPositions]);
   const hasCustomMaps = configuredMaps.length > 0;
@@ -77,6 +81,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
   const hasInfographicImage = Boolean(effectiveInfographicUrl);
   const hasBothRefModes = hasCustomMaps && hasInfographicImage;
   const activeRefTab: 'map' | 'image' = hasBothRefModes ? refTab : hasCustomMaps ? 'map' : 'image';
+  const isLocalCommentsOnly = comp.sourceKind === 'custom' && !comp.cloudCompId;
   const unitTiers = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of comp.phases) {
@@ -91,18 +96,69 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
     setDialog(null);
     setOperator(null);
     setTab(defaultTab);
+    setHasVisitedComments(defaultTab === '阵容评论');
     setRefTab(hasCustomMaps ? 'map' : 'image');
     setGeneratedInfographic(sessionGeneratedInfographicCache.get(comp.id) ?? '');
     setInfographicError('');
+    setShareFeedback('idle');
+    if (shareTimerRef.current !== null) {
+      window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = null;
+    }
   }, [comp.id, defaultTab, hasCustomMaps]);
+  useEffect(() => () => {
+    if (shareTimerRef.current !== null) {
+      window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => {
+    if (tab === '阵容评论') setHasVisitedComments(true);
+  }, [tab]);
+  useEffect(() => {
+    if (isLocalCommentsOnly) return;
+    const targetId = comp.cloudCompId || comp.id;
+    if (!targetId) return;
+    const timer = window.setTimeout(() => {
+      prefetchCompComments(targetId, plazaSession?.token);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [comp.cloudCompId, comp.id, isLocalCommentsOnly, plazaSession?.token]);
   useEffect(() => { setPhaseOverride(null); }, [round]);
   useEffect(() => { if (tab === '全回合轴') activeRound.current?.scrollIntoView({ block: 'center' }); }, [tab, round, comp.id]);
   const selectRound = (value: number) => { setPhaseOverride(null); onRound(Math.max(1, Math.min(15, value))); };
   const close = () => { setDialog(null); setOperator(null); };
   const firstSentence = (value: string) => value.split(/[。；]/)[0];
   const action = pace.currentAction || comp.strategistTip;
-  const focused = phaseOverride === null ? mentionedOperators(action) : [];
+  const focused = useMemo(
+    () => (phaseOverride === null ? mentionedOperators(action) : []),
+    [action, phaseOverride],
+  );
   const dialogTitle = operator?.name || ({ strategy: '完整打法与适用条件', equipment: '核心装备与技能', mapPositions: '站位预览' }[dialog || 'strategy']);
+  const handleCopyShareCode = async () => {
+    if (shareFeedback === 'busy') return;
+    setShareFeedback('busy');
+    if (shareTimerRef.current !== null) {
+      window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = null;
+    }
+    try {
+      const lineup = metaCompGuideToWorkshopLineup(comp);
+      const { mode, message } = await createPreferredShareCode(lineup);
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(message);
+      setShareFeedback(mode === 'short' ? 'short' : 'offline');
+    } catch {
+      setShareFeedback('error');
+    } finally {
+      shareTimerRef.current = window.setTimeout(() => {
+        shareTimerRef.current = null;
+        setShareFeedback('idle');
+      }, 2000);
+    }
+  };
   const handleGenerateInfographic = async () => {
     if (generatingInfographic) return;
     setGeneratingInfographic(true);
@@ -148,6 +204,24 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
         </button>
       )}
       {onToggleFavorite && <button type="button" className={`d-button d-fav-header-btn${isFavorite ? ' is-fav' : ''}`} aria-pressed={isFavorite} title={isFavorite ? '取消收藏' : '收藏阵容'} onClick={onToggleFavorite}><Star size={14} fill={isFavorite ? 'currentColor' : 'none'} />{isFavorite ? '已收藏' : '收藏'}</button>}
+      <button
+        type="button"
+        className={`d-button d-share-header-btn${shareFeedback === 'short' || shareFeedback === 'offline' ? ' is-copied' : shareFeedback === 'error' ? ' is-error' : ''}`}
+        disabled={shareFeedback === 'busy'}
+        title="生成并复制阵容短分享码（离线自动回退 PRTS1 分享码）"
+        onClick={() => void handleCopyShareCode()}
+      >
+        {shareFeedback === 'short' || shareFeedback === 'offline' ? <Check size={14} /> : <Share2 size={14} />}
+        <span>
+          {shareFeedback === 'short'
+            ? '已复制短码'
+            : shareFeedback === 'offline'
+              ? '已复制离线码'
+              : shareFeedback === 'error'
+                ? '复制失败'
+                : '分享码'}
+        </span>
+      </button>
       {onEditWorkshop && <button type="button" className="d-button" onClick={onEditWorkshop}><Pencil size={14} />编辑阵容</button>}
     </header>
     <div className="d-guide-grid">
@@ -198,32 +272,38 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
         </section>
         <section className="d-panel d-strategy-panel">
           <div className="d-guide-tabs" aria-label="战术资料">{guideTabs.map(label => <button key={label} className="ak-skew-tag" aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}</div>
-          <div className="d-guide-tab-content" key={tab}>
-          {tab === '打法与出装' && <>
-          {hasBanConflict && (
-            <div
-              className={`d-fit d-fit-${evaluation.status} d-fit-inline`}
-              title={evaluation.blockedReasons.join('；') || evaluation.pivotAdvice}
-            >
-              <strong>{evaluation.statusLabel}</strong>
-              <span>{summarizeBlockedReasons(evaluation.blockedReasons, evaluation.pivotAdvice || '本局存在禁选冲突')}</span>
+          {tab === '打法与出装' && (
+            <div className="d-guide-tab-content">
+              {hasBanConflict && (
+                <div
+                  className={`d-fit d-fit-${evaluation.status} d-fit-inline`}
+                  title={evaluation.blockedReasons.join('；') || evaluation.pivotAdvice}
+                >
+                  <strong>{evaluation.statusLabel}</strong>
+                  <span>{summarizeBlockedReasons(evaluation.blockedReasons, evaluation.pivotAdvice || '本局存在禁选冲突')}</span>
+                </div>
+              )}
+              <div className="d-strategy-summary"><p><strong>构筑</strong>{firstSentence(comp.coreHighlight)}</p><p><strong>节奏</strong>{comp.subtitle}</p></div>
+              <p className="d-loadout-summary"><strong>出装</strong><EquipmentText text={loadoutSummary(comp)} /></p>
+              <button className="d-strategy-open" aria-label="查看策略详情" onClick={() => setDialog('strategy')}><StrategyBadge text={comp.strategist} /><ChevronRight size={14} /></button>
             </div>
           )}
-          <div className="d-strategy-summary"><p><strong>构筑</strong>{firstSentence(comp.coreHighlight)}</p><p><strong>节奏</strong>{comp.subtitle}</p></div>
-          <p className="d-loadout-summary"><strong>出装</strong><EquipmentText text={loadoutSummary(comp)} /></p>
-          <button className="d-strategy-open" aria-label="查看策略详情" onClick={() => setDialog('strategy')}><StrategyBadge text={comp.strategist} /><ChevronRight size={14} /></button>
-          </>}
-          {tab === '阵容评论' && (
-            <CompCommentsPanel
-              compId={comp.cloudCompId || comp.id}
-              session={plazaSession}
-              onRequireAuth={hint => onRequireAuth?.(hint)}
-              onCommentCountChange={onCommentCountChange}
-              isLocalOnly={comp.sourceKind === 'custom' && !comp.cloudCompId}
-            />
+          {(hasVisitedComments || tab === '阵容评论') && (
+            <div className="d-guide-tab-content is-comments" hidden={tab !== '阵容评论'}>
+              <CompCommentsPanel
+                compId={comp.cloudCompId || comp.id}
+                session={plazaSession}
+                onRequireAuth={hint => onRequireAuth?.(hint)}
+                onCommentCountChange={onCommentCountChange}
+                isLocalOnly={isLocalCommentsOnly}
+              />
+            </div>
           )}
-          {tab === '全回合轴' && <ol className="d-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span><DerivedText text={item.action} /></span></button></li>)}</ol>}
-          </div>
+          {tab === '全回合轴' && (
+            <div className="d-guide-tab-content">
+              <ol className="d-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span><DerivedText text={item.action} /></span></button></li>)}</ol>
+            </div>
+          )}
         </section>
         <section className="d-panel d-reference-panel"><div className="d-section-head">{hasBothRefModes ? <div className="d-ref-tabs" role="tablist" aria-label="参考图切换"><button type="button" role="tab" aria-selected={activeRefTab === 'map'} onClick={() => setRefTab('map')}>自建站位图</button><button type="button" role="tab" aria-selected={activeRefTab === 'image'} onClick={() => setRefTab('image')}>一图流攻略图</button></div> : <h2>{hasCustomMaps ? '自建站位图' : '一图流攻略图'}</h2>}<div className="d-inline">{activeRefTab === 'map' && hasCustomMaps ? <button className="d-icon" aria-label="放大站位图" onClick={() => setDialog('mapPositions')}><Maximize2 size={15} /></button> : hasInfographicImage ? <button className="d-icon" aria-label="放大一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}><Maximize2 size={15} /></button> : null}</div></div>
           {activeRefTab === 'map' && hasCustomMaps ? <WorkshopMapPreview mapPositions={customMapPositions!} unitTiers={unitTiers} compact onOpenFull={() => setDialog('mapPositions')} />

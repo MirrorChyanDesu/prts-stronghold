@@ -25,9 +25,18 @@ function compactPath(full: string): string {
   return full.replace(/^[A-Za-z]:\\Users\\[^\\]+\\/i, '~\\');
 }
 
+let cachedOverview: StorageOverview | null = null;
+
+function defaultSelectedResidues(next: StorageOverview | null): string[] {
+  if (!next) return [];
+  return next.cDriveResidues
+    .filter(item => item.canCleanNow && item.category !== 'reports')
+    .map(item => item.id);
+}
+
 export function StorageManagerPanel({ active = true }: { active?: boolean }) {
   const api = typeof window !== 'undefined' ? window.electronAPI?.storage : undefined;
-  const [overview, setOverview] = useState<StorageOverview | null>(null);
+  const [overview, setOverview] = useState<StorageOverview | null>(() => cachedOverview);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -36,34 +45,40 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
   const [pendingTarget, setPendingTarget] = useState<StorageChooseRootResult | null>(null);
   const [migrateReports, setMigrateReports] = useState(true);
 
-  const [selectedResidueIds, setSelectedResidueIds] = useState<string[]>([]);
+  const [selectedResidueIds, setSelectedResidueIds] = useState<string[]>(() => defaultSelectedResidues(cachedOverview));
   const [uninstallArmed, setUninstallArmed] = useState(false);
   const [uninstallIncludeReports, setUninstallIncludeReports] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const applyOverview = useCallback((next: StorageOverview | null) => {
+    cachedOverview = next;
+    setOverview(next);
+    if (next) {
+      setSelectedResidueIds(defaultSelectedResidues(next));
+    }
+  }, []);
+
+  const refresh = useCallback(async (opts?: { silent?: boolean }) => {
     if (!api) return;
-    setLoading(true);
-    setError('');
+    const silent = opts?.silent ?? false;
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const next = await api.getOverview();
-      setOverview(next);
-      if (next) {
-        setSelectedResidueIds(
-          next.cDriveResidues
-            .filter(item => item.canCleanNow && item.category !== 'reports')
-            .map(item => item.id),
-        );
-      }
+      applyOverview(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '读取存储信息失败');
+      if (!silent) {
+        setError(err instanceof Error ? err.message : '读取存储信息失败');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [api]);
+  }, [api, applyOverview]);
 
   useEffect(() => {
     if (active && api) {
-      void refresh();
+      void refresh({ silent: Boolean(cachedOverview) });
     }
   }, [active, api, refresh]);
 
@@ -133,7 +148,10 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
     setBusy('cache');
     try {
       const res = await api.clearCache();
-      if (res.overview) setOverview(res.overview);
+      if (res.overview) {
+        cachedOverview = res.overview;
+        setOverview(res.overview);
+      }
       setNotice(res.freedBytes > 0 ? `已清理缓存，释放 ${fmtBytes(res.freedBytes)}。` : '浏览器缓存已干净。');
     } catch (err) {
       setError(err instanceof Error ? err.message : '清理缓存失败');
@@ -150,12 +168,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
     try {
       const res = await api.cleanCDriveResidues({ ids: selectedResidueIds, uninstallAll: false });
       if (res.overview) {
-        setOverview(res.overview);
-        setSelectedResidueIds(
-          res.overview.cDriveResidues
-            .filter(item => item.canCleanNow && item.category !== 'reports')
-            .map(item => item.id),
-        );
+        applyOverview(res.overview);
       }
       if (res.failed && res.failed.length > 0) {
         setError(`部分目录被占用未能删除：${res.failed.join('、')}`);
@@ -239,7 +252,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
             type="button"
             className="d-button d-small"
             disabled={loading || busy !== null}
-            onClick={() => void refresh()}
+            onClick={() => void refresh({ silent: false })}
           >
             <RefreshCw size={12} className={loading ? 'd-hotupdate-spin' : undefined} />
             <span>刷新</span>

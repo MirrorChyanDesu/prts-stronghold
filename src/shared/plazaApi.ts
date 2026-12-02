@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import type { WorkshopLineup } from '../desktop/lineupWorkshopModel';
+import { validLineup, type WorkshopLineup } from './lineupSchema';
 
 export const PLAZA_API_BASE = (
   (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_PLAZA_API_BASE)
@@ -157,6 +157,41 @@ async function requestJson<T>(
   return data as T;
 }
 
+type CreatedShareCode = { ok: true; code: string; shortCode: string; deduplicated?: boolean };
+type ResolvedShareCode = { ok: true; code: string; shortCode: string; lineup: WorkshopLineup };
+const resolvedShareCodes = new Map<string, ResolvedShareCode>();
+
+export async function createCloudShareCode(lineup: WorkshopLineup, timeoutMs = 4500): Promise<CreatedShareCode> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const result = await requestJson<CreatedShareCode>('/v1/share-codes', {
+      method: 'POST', body: { lineup }, signal: controller.signal,
+    });
+    if (!result.ok || !/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(result.code) || result.shortCode !== 'PRTS#' + result.code) {
+      throw new Error('服务器返回的阵容短分享码无效');
+    }
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function resolveCloudShareCode(code: string, signal?: AbortSignal): Promise<ResolvedShareCode> {
+  const key = code.trim().toUpperCase().replace(/^PRTS#/, '');
+  if (!/^[A-Z0-9]{6,16}$/.test(key)) throw new Error('阵容短分享码格式无效');
+  const cached = resolvedShareCodes.get(key);
+  if (cached) return structuredClone(cached);
+  const data = await requestJson<ResolvedShareCode & { createdAt: string }>(`/v1/share-codes/${key}`, { signal });
+  const lineup = { ...data.lineup, id: 'share-' + key, updatedAt: data.createdAt };
+  if (!data.ok || data.code !== key || data.shortCode !== 'PRTS#' + key || !validLineup(lineup)) {
+    throw new Error('分享码中的阵容数据校验未通过');
+  }
+  const result = { ok: true as const, code: key, shortCode: data.shortCode, lineup };
+  resolvedShareCodes.set(key, result);
+  return structuredClone(result);
+}
+
 export async function sendEmailCode(
   email: string,
   purpose: 'register' | 'reset',
@@ -290,12 +325,53 @@ export async function votePlazaComp(
   });
 }
 
+type CommentList = { ok: true; items: PlazaCommentItem[] };
+const commentCache = new Map<string, { items: PlazaCommentItem[]; savedAt: number }>();
+const pendingComments = new Map<string, { request: Promise<CommentList>; signal?: AbortSignal }>();
+
+function commentCacheKey(compId: string, token?: string | null): string {
+  return `${compId}::${token ? token.slice(-12) : 'anon'}`;
+}
+
+export function getCachedCompComments(compId: string, token?: string | null): { items: PlazaCommentItem[]; fresh: boolean } | null {
+  const cached = commentCache.get(commentCacheKey(compId, token));
+  return cached ? { items: cached.items, fresh: Date.now() - cached.savedAt < 60_000 } : null;
+}
+
+export function setCachedCompComments(compId: string, items: PlazaCommentItem[], token?: string | null): void {
+  const key = commentCacheKey(compId, token);
+  pendingComments.delete(key);
+  commentCache.set(key, { items, savedAt: Date.now() });
+}
+
+export function prefetchCompComments(compId: string, token?: string | null): void {
+  const pending = pendingComments.get(commentCacheKey(compId, token));
+  if (!compId || (pending && !pending.signal?.aborted) || getCachedCompComments(compId, token)?.fresh) return;
+  void listCompComments(compId, token).catch(() => {});
+}
+
 export async function listCompComments(
   compId: string,
   token?: string | null,
   signal?: AbortSignal,
-): Promise<{ ok: true; items: PlazaCommentItem[] }> {
-  return requestJson(`/v1/comps/${encodeURIComponent(compId)}/comments`, { token, signal });
+): Promise<CommentList> {
+  const key = commentCacheKey(compId, token);
+  const pending = pendingComments.get(key);
+  signal?.throwIfAborted();
+  if (pending && (!pending.signal || pending.signal === signal)) {
+    const result = await pending.request;
+    signal?.throwIfAborted();
+    return result;
+  }
+  const request = requestJson<CommentList>(`/v1/comps/${encodeURIComponent(compId)}/comments`, { token, signal });
+  pendingComments.set(key, { request, signal });
+  try {
+    const result = await request;
+    if (pendingComments.get(key)?.request === request) setCachedCompComments(compId, result.items, token);
+    return result;
+  } finally {
+    if (pendingComments.get(key)?.request === request) pendingComments.delete(key);
+  }
 }
 
 export async function createCompComment(

@@ -6,6 +6,8 @@ import {
   type WorkshopRound,
 } from './lineupSchema';
 
+import { createCloudShareCode, resolveCloudShareCode } from './plazaApi';
+
 const SHARE_PREFIX = 'PRTS1-';
 const MAX_COMPRESSED_BYTES = 96 * 1024;
 const MAX_DECOMPRESSED_BYTES = 128 * 1024;
@@ -134,8 +136,17 @@ export function extractShareCodeToken(input: string): string | null {
   return match ? match[0] : null;
 }
 
+export function extractShortShareCodeKey(input: string): string | null {
+  return /PRTS#([A-Za-z0-9]{6,16})/i.exec(input)?.[1].toUpperCase() ?? null;
+}
+
+export function extractShortShareCode(input: string): string | null {
+  const key = extractShortShareCodeKey(input);
+  return key ? 'PRTS#' + key : null;
+}
+
 export function isShareCodeInput(input: string): boolean {
-  return extractShareCodeToken(input) !== null;
+  return extractShortShareCodeKey(input) !== null || extractShareCodeToken(input) !== null;
 }
 
 export function formatShareCodeMessage(lineup: Pick<WorkshopLineup, 'title'>, code: string): string {
@@ -184,6 +195,37 @@ export async function encodeLineupShareCode(lineup: WorkshopLineup): Promise<str
   return `${SHARE_PREFIX}${bytesToBase64Url(compressed)}`;
 }
 
+export async function createPreferredShareCode(lineup: WorkshopLineup): Promise<{ code: string; mode: 'short' | 'offline'; message: string }> {
+  if (!validLineup(lineup)) throw new Error('当前阵容数据结构无效，无法生成分享码');
+  try {
+    const { shortCode } = await createCloudShareCode(lineup);
+    return { code: shortCode, mode: 'short', message: formatShareCodeMessage(lineup, shortCode) };
+  } catch {
+    const code = await encodeLineupShareCode(lineup);
+    return { code, mode: 'offline', message: formatShareCodeMessage(lineup, code) };
+  }
+}
+
+function defaultMapPositions(mapIds: readonly string[]): WorkshopLineup['mapPositions'] {
+  return Object.fromEntries(mapIds.map(id => [id, [{ formationId: 'formation-1', name: '阵型 1', condition: '', placements: [] }]]));
+}
+
+export async function importLineupFromShareInput(input: string, defaultMapIds: readonly string[] = []): Promise<WorkshopLineup> {
+  const key = extractShortShareCodeKey(input);
+  if (key) {
+    const { lineup } = await resolveCloudShareCode(key);
+    const candidate: WorkshopLineup = {
+      ...lineup,
+      id: newLineupId(), source: 'local', origin: 'local', updatedAt: new Date().toISOString(),
+      mapPositions: { ...defaultMapPositions(defaultMapIds), ...lineup.mapPositions },
+    };
+    if (!validLineup(candidate)) throw new Error('分享码中的阵容数据校验未通过');
+    return candidate;
+  }
+  if (extractShareCodeToken(input)) return decodeLineupShareCode(input, defaultMapIds);
+  throw new Error('未识别到阵容分享码，请复制完整的 PRTS# 短码或 PRTS1- 离线码');
+}
+
 export async function decodeLineupShareCode(
   input: string,
   defaultMapIds: readonly string[] = [],
@@ -218,10 +260,7 @@ export async function decodeLineupShareCode(
   if (!Array.isArray(p.stg)) {
     throw new Error('分享码缺少阶段配置');
   }
-  const mapPositions: Record<string, WorkshopFormation[]> = {};
-  for (const mapId of defaultMapIds) {
-    mapPositions[mapId] = [{ formationId: 'formation-1', name: '阵型 1', condition: '', placements: [] }];
-  }
+  const mapPositions = defaultMapPositions(defaultMapIds);
   if (p.mp && typeof p.mp === 'object' && !Array.isArray(p.mp)) {
     for (const [mapId, formations] of Object.entries(p.mp)) {
       if (Array.isArray(formations) && formations.length > 0) {

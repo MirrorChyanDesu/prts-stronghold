@@ -4,8 +4,10 @@ import { Flag, Heart, MessageSquare, RefreshCw, Reply, Send, Trash2, X } from 'l
 import {
   createCompComment,
   deleteCompComment,
+  getCachedCompComments,
   listCompComments,
   PlazaApiError,
+  setCachedCompComments,
   voteCompComment,
   type PlazaCommentItem,
   type PlazaSession,
@@ -40,10 +42,13 @@ export function CompCommentsPanel({
   onCommentCountChange,
   isLocalOnly = false,
 }: CompCommentsPanelProps) {
-  const [items, setItems] = useState<PlazaCommentItem[]>([]);
+  const [items, setItems] = useState<PlazaCommentItem[]>(() =>
+    (!isLocalOnly && compId ? getCachedCompComments(compId, session?.token)?.items ?? [] : []),
+  );
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [content, setContent] = useState('');
+  const [composerFocused, setComposerFocused] = useState(false);
   const [replyTo, setReplyTo] = useState<{ id: string; nickname: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -52,6 +57,7 @@ export function CompCommentsPanel({
   const [nowTick, setNowTick] = useState(() => Date.now());
   const onCountChangeRef = useRef(onCommentCountChange);
   onCountChangeRef.current = onCommentCountChange;
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const lastTs = session?.user.lastCommentAt ? Date.parse(session.user.lastCommentAt) : 0;
@@ -68,24 +74,40 @@ export function CompCommentsPanel({
     return () => window.clearInterval(timer);
   }, [cooldownRemainingSec > 0]);
 
-  const loadComments = useCallback(async (signal?: AbortSignal) => {
+  const loadComments = useCallback(async (signal?: AbortSignal, force = false) => {
     if (isLocalOnly || !compId) {
       setItems([]);
       setLoadError('');
+      setLoading(false);
       return;
     }
-    setLoading(true);
+    const cached = getCachedCompComments(compId, session?.token);
+    if (!force && cached) {
+      setItems(cached.items);
+      setLoadError('');
+      onCountChangeRef.current?.(compId, cached.items.filter(c => !c.isDeleted).length);
+      if (cached.fresh) {
+        setLoading(false);
+        return;
+      }
+    } else if (!force) {
+      setItems([]);
+    }
+
+    const silent = !force && Boolean(cached);
+    if (!silent) setLoading(true);
     setLoadError('');
     try {
       const res = await listCompComments(compId, session?.token, signal);
       setItems(res.items);
+      setCachedCompComments(compId, res.items, session?.token);
       const visibleCount = res.items.filter(c => !c.isDeleted).length;
       onCountChangeRef.current?.(compId, visibleCount);
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
-      setLoadError(err instanceof Error ? err.message : '加载评论失败');
+      if (!silent) setLoadError(err instanceof Error ? err.message : '加载评论失败');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [compId, isLocalOnly, session?.token]);
 
@@ -94,14 +116,14 @@ export function CompCommentsPanel({
     setReplyTo(null);
     setActionError('');
     setActionNotice('');
-    void loadComments(controller.signal);
+    void loadComments(controller.signal, false);
     return () => controller.abort();
   }, [loadComments]);
 
   const visibleCount = useMemo(() => items.filter(c => !c.isDeleted).length, [items]);
+  const isExpanded = composerFocused || content.includes('\n') || content.length > 26;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitComment = async () => {
     if (!session) {
       onRequireAuth('登录后即可发表实战评价与回复（无需验证码，密码直登）');
       return;
@@ -119,7 +141,9 @@ export function CompCommentsPanel({
       const res = await createCompComment(session.token, compId, trimmed, replyTo?.id ?? null);
       const nextList = [res.item, ...items].sort((a, b) => b.likeCount - a.likeCount || b.createdAt.localeCompare(a.createdAt));
       setItems(nextList);
+      setCachedCompComments(compId, nextList, session.token);
       setContent('');
+      setComposerFocused(false);
       setReplyTo(null);
       setCooldownUntilMs(Date.now() + COOLDOWN_MS);
       setNowTick(Date.now());
@@ -135,6 +159,11 @@ export function CompCommentsPanel({
     }
   };
 
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitComment();
+  };
+
   const handleVote = async (commentId: string, kind: 'upvote' | 'report') => {
     if (!session) {
       onRequireAuth('登录后即可点赞或反馈评论');
@@ -148,9 +177,13 @@ export function CompCommentsPanel({
         setActionNotice('已记录举报反馈，感谢维护社区环境');
         return;
       }
-      setItems(prev => prev
-        .map(c => c.id === commentId ? { ...c, likeCount: res.likeCount, viewerLiked: res.active } : c)
-        .sort((a, b) => b.likeCount - a.likeCount || b.createdAt.localeCompare(a.createdAt)));
+      setItems(prev => {
+        const nextList = prev
+          .map(c => c.id === commentId ? { ...c, likeCount: res.likeCount, viewerLiked: res.active } : c)
+          .sort((a, b) => b.likeCount - a.likeCount || b.createdAt.localeCompare(a.createdAt));
+        setCachedCompComments(compId, nextList, session.token);
+        return nextList;
+      });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : '操作失败');
     }
@@ -167,6 +200,7 @@ export function CompCommentsPanel({
             ? { ...c, isDeleted: true, status: 'deleted' as const, authorNickname: '', content: '该评论已由作者删除', isMine: false }
             : c)
           : prev.filter(c => c.id !== commentId);
+        setCachedCompComments(compId, next, session.token);
         onCommentCountChange?.(compId, next.filter(c => !c.isDeleted).length);
         return next;
       });
@@ -204,76 +238,21 @@ export function CompCommentsPanel({
             aria-label="刷新评论"
             title="刷新评论"
             disabled={loading}
-            onClick={() => void loadComments()}
+            onClick={() => void loadComments(undefined, true)}
           >
             <RefreshCw size={12} className={loading ? 'p-spin' : undefined} />
           </button>
         </div>
       </div>
 
-      <form className="d-comments-composer" onSubmit={e => void handleSubmit(e)}>
-        {replyTo && (
-          <div className="p-reply-banner">
-            <span>回复 @{replyTo.nickname}</span>
-            <button type="button" aria-label="取消回复" onClick={() => setReplyTo(null)}>
-              <X size={12} />
-            </button>
-          </div>
-        )}
-        <textarea
-          className="d-comments-input"
-          rows={2}
-          maxLength={400}
-          aria-label="发表阵容评论"
-          value={content}
-          onChange={e => { setContent(e.target.value); setActionError(''); }}
-          placeholder={
-            !session
-              ? '点击右侧登录后即可发表实战反馈、站位细节或替代方案…'
-              : cooldownRemainingSec > 0
-                ? `发言冷却中（还剩约 ${Math.ceil(cooldownRemainingSec / 60)} 分钟）…`
-                : '分享实战体验、翻车避坑或变阵心得（2–400 字）…'
-          }
-          disabled={submitting || (Boolean(session) && cooldownRemainingSec > 0)}
-        />
-        <div className="d-comments-actions">
-          <span className="p-comment-counter">
-            {cooldownRemainingSec > 0
-              ? `冷却剩余 ${Math.ceil(cooldownRemainingSec / 60)} 分钟`
-              : `${[...content].length}/400`}
-          </span>
-          {!session ? (
-            <button
-              type="button"
-              className="d-button d-primary d-small"
-              onClick={() => onRequireAuth('登录社区账号后即可发表评论与点赞')}
-            >
-              登录后评论
-            </button>
-          ) : (
-            <button
-              type="submit"
-              className="d-button d-primary d-small"
-              disabled={submitting || cooldownRemainingSec > 0 || content.trim().length < 2}
-            >
-              <Send size={12} />
-              {submitting ? '发送中…' : replyTo ? '发表回复' : '发表评论'}
-            </button>
-          )}
-        </div>
-      </form>
-
-      {actionError && <p className="p-comment-msg is-error" role="alert">{actionError}</p>}
-      {actionNotice && <p className="p-comment-msg is-ok">{actionNotice}</p>}
-      {loadError && (
-        <p className="p-comment-msg is-error">
-          {loadError}
-          <button type="button" className="d-text-button" onClick={() => void loadComments()}>重试</button>
-        </p>
-      )}
-
       <div className="p-comments-list" aria-live="polite">
         {loading && !items.length && <p className="d-muted p-comments-empty">正在加载社区评论…</p>}
+        {!loading && loadError && !items.length && (
+          <p className="p-comment-msg is-error p-comments-empty">
+            {loadError}
+            <button type="button" className="d-text-button" onClick={() => void loadComments(undefined, true)}>重试</button>
+          </p>
+        )}
         {!loading && !loadError && !items.length && (
           <p className="d-muted p-comments-empty">暂无评论，欢迎分享你的实战体感与避坑提示。</p>
         )}
@@ -309,6 +288,8 @@ export function CompCommentsPanel({
                       return;
                     }
                     setReplyTo({ id: item.id, nickname: item.authorNickname });
+                    setComposerFocused(true);
+                    window.setTimeout(() => inputRef.current?.focus(), 0);
                   }}
                 >
                   <Reply size={11} />回复
@@ -336,6 +317,81 @@ export function CompCommentsPanel({
           </article>
         ))}
       </div>
+
+      {actionError && <p className="p-comment-msg is-error" role="alert">{actionError}</p>}
+      {actionNotice && <p className="p-comment-msg is-ok">{actionNotice}</p>}
+      {loadError && items.length > 0 && (
+        <p className="p-comment-msg is-error">
+          {loadError}
+          <button type="button" className="d-text-button" onClick={() => void loadComments(undefined, true)}>重试</button>
+        </p>
+      )}
+
+      {!session ? (
+        <div className="p-comments-composer-dock p-comments-auth-bar">
+          <span className="p-comments-auth-hint">登录后发表阵容评论与回复</span>
+          <button
+            type="button"
+            className="d-button d-primary d-small p-comments-auth-btn"
+            onClick={() => onRequireAuth('登录社区账号后即可发表评论与点赞')}
+          >
+            登录后评论
+          </button>
+        </div>
+      ) : (
+        <form className="d-comments-composer p-comments-composer-dock" onSubmit={handleSubmit}>
+          {replyTo && (
+            <div className="p-reply-banner">
+              <span>回复 @{replyTo.nickname}</span>
+              <button type="button" aria-label="取消回复" onClick={() => setReplyTo(null)}>
+                <X size={12} />
+              </button>
+            </div>
+          )}
+          <div className="p-comments-input-row">
+            <textarea
+              ref={inputRef}
+              className={`d-comments-input${isExpanded ? ' is-expanded' : ''}`}
+              rows={isExpanded ? 3 : 1}
+              maxLength={400}
+              aria-label="发表阵容评论"
+              value={content}
+              onFocus={() => setComposerFocused(true)}
+              onBlur={() => { if (!content) setComposerFocused(false); }}
+              onChange={e => { setContent(e.target.value); setActionError(''); }}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  void submitComment();
+                }
+              }}
+              placeholder={
+                cooldownRemainingSec > 0
+                  ? `发言冷却中（还剩约 ${Math.ceil(cooldownRemainingSec / 60)} 分钟）…`
+                  : '分享实战心得或避坑提示（Ctrl+Enter 发送）…'
+              }
+              disabled={submitting || cooldownRemainingSec > 0}
+            />
+            <button
+              type="submit"
+              className="d-button d-primary d-small p-comments-send-btn"
+              disabled={submitting || cooldownRemainingSec > 0 || content.trim().length < 2}
+            >
+              <Send size={12} />
+              <span>{submitting ? '发送中' : replyTo ? '回复' : '发送'}</span>
+            </button>
+          </div>
+          {isExpanded && (
+            <div className="p-comments-dock-meta">
+              <span className="p-comment-counter">
+                {cooldownRemainingSec > 0
+                  ? `冷却剩余 ${Math.ceil(cooldownRemainingSec / 60)} 分钟`
+                  : `${[...content].length}/400 · Ctrl+Enter 快捷发送`}
+              </span>
+            </div>
+          )}
+        </form>
+      )}
     </div>
   );
 }

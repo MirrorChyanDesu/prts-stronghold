@@ -5,11 +5,13 @@ import {
   handleAdminSeedComps,
   handleCreateComment,
   handleCreateComp,
+  handleCreateShareCode,
   handleDeleteComment,
   handleDeleteComp,
   handleGetCompDetail,
   handleGetMe,
   handleGetMedia,
+  handleGetShareCode,
   handleListComments,
   handleLogin,
   handleLogout,
@@ -264,6 +266,11 @@ export default {
     if (method === 'PUT' && pathname.startsWith('/v1/admin/releases/')) return putReleaseAsset(request, url, env);
     if (method === 'DELETE' && pathname.startsWith('/v1/admin/releases/')) return deleteReleaseAsset(request, url, env);
     if (method === 'GET' && pathname.startsWith('/releases/')) return getRelease(url, env, ctx);
+
+    if (method === 'POST' && pathname === '/v1/share-codes') return handleCreateShareCode(request, env);
+    const shareCodeMatch = /^\/v1\/share-codes\/([A-Za-z0-9]{6,16})$/.exec(pathname);
+    if (method === 'GET' && shareCodeMatch) return handleGetShareCode(request, env, shareCodeMatch[1]);
+    if (method === 'GET' && pathname.startsWith('/v1/share-codes/')) return json({ error: 'invalid_share_code', message: '阵容短分享码格式无效' }, 400);
 
     // Media (R2)
     if (method === 'POST' && pathname === '/v1/media') return handleUploadMedia(request, env);

@@ -1,4 +1,5 @@
 import type { MetaCompGuide } from '../data/strongholdData';
+import { resolveCompSequence, type CompSequenceId } from '../data/seasonCatalog';
 import type { CompBanEvaluation } from '../utils/tacticalLogic';
 
 const FAVORITES_KEY = 'stronghold.comp.favorites.v1';
@@ -46,20 +47,13 @@ export function toggleFavoriteCompId(compId: string, storage?: Store): string[] 
 }
 
 export function toggleCompSourceFilter(
-  current: CompSourceFilterState,
+  _current: CompSourceFilterState,
   clicked: 'all' | CompSourceTag,
 ): CompSourceFilterState {
   if (clicked === 'all') {
     return { all: true, tags: [] };
   }
-  const existing = current.all ? [] : current.tags;
-  const nextTags = existing.includes(clicked)
-    ? existing.filter(t => t !== clicked)
-    : [...existing, clicked];
-  if (nextTags.length === 0) {
-    return { all: true, tags: [] };
-  }
-  return { all: false, tags: nextTags };
+  return { all: false, tags: [clicked] };
 }
 
 export function resolveCompSourceKind(comp: Pick<MetaCompGuide, 'id' | 'sourceKind'>): 'builtin' | 'custom' | 'plaza' {
@@ -89,6 +83,7 @@ function matchesSearchQuery(comp: MetaCompGuide, query: string): boolean {
 }
 
 export interface FilterAndSortOptions {
+  sequence?: CompSequenceId | 'all';
   difficulty: string;
   sourceFilter: CompSourceFilterState;
   sortMode: CompSortMode;
@@ -104,6 +99,7 @@ export function filterAndSortEvaluations(
 
   const filtered = evaluations.filter(ev => {
     const comp = ev.comp;
+    if (options.sequence && options.sequence !== 'all' && resolveCompSequence(comp.seasonId) !== options.sequence) return false;
     if (difficulty !== '全部' && comp.difficulty !== difficulty) {
       return false;
     }

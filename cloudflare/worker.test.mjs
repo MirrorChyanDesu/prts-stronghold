@@ -250,6 +250,17 @@ function sqlitePlazaFixture(extraEnv = {}) {
   db.exec(fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
 
   const DB = {
+    async batch(statements) {
+      db.exec('BEGIN');
+      try {
+        const results = statements.map(statement => ({ success: true, meta: statement.run() }));
+        db.exec('COMMIT');
+        return results;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
     prepare(sql) {
       const stmt = db.prepare(sql);
       const makeRunner = (args = []) => {
@@ -262,7 +273,7 @@ function sqlitePlazaFixture(extraEnv = {}) {
           async all() {
             return { results: stmt.all(...cleanArgs).map(r => ({ ...r })), success: true };
           },
-          async run() {
+          run() {
             return stmt.run(...cleanArgs);
           },
         };
@@ -365,6 +376,67 @@ function makeValidLineup(overrides = {}) {
     ...overrides,
   };
 }
+
+function postShareCode(send, lineup) {
+  return send('/v1/share-codes', { method: 'POST', body: JSON.stringify({ lineup }) });
+}
+
+test('anonymous share codes round-trip content fields and discard private metadata and empty formations', async () => {
+  const { send } = sqlitePlazaFixture();
+  const lineup = makeValidLineup({
+    coverOps: ['砾'], allianceRequirements: { '不屈': true },
+    banPolicy: { strictCoreOnly: true, criticalOperators: ['砾'], coreCovenants: [] },
+  });
+  const { id, updatedAt, ...expected } = structuredClone(lineup);
+  lineup.author = { nickname: 'private' };
+  lineup.likeCount = 3;
+  lineup.summary.referenceImageUrl = 'idb://private-image';
+  lineup.summary.referenceImageSource = 'custom';
+  const empty = { formationId: 'empty', name: '', condition: '', placements: [] };
+  lineup.mapPositions['empty-map'] = [empty];
+  lineup.mapPositions['bf-01'].push(empty);
+  const created = await postShareCode(send, lineup);
+  assert.equal(created.status, 201);
+  const { code, shortCode, deduplicated } = await created.json();
+  assert.match(code, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/);
+  assert.equal(shortCode, 'PRTS#' + code);
+  assert.equal(deduplicated, false);
+  const get = await send('/v1/share-codes/' + code.toLowerCase());
+  assert.equal(get.status, 200);
+  assert.equal(get.headers.get('Cache-Control'), 'public, max-age=3600');
+  const data = await get.json();
+  assert.deepEqual(data.lineup, expected);
+  assert.deepEqual(data, { ok: true, code, shortCode, seasonId: lineup.seasonId, title: lineup.title, lineup: expected, createdAt: data.createdAt });
+  assert.ok(Number.isFinite(Date.parse(data.createdAt)));
+});
+
+test('identical content shares one code and one quota charge even for concurrent requests', async () => {
+  const { send, db } = sqlitePlazaFixture();
+  const lineup = makeValidLineup({ allianceRequirements: { a: true, b: false } });
+  const other = { ...lineup, id: 'another-id', source: 'community', updatedAt: 'different', allianceRequirements: { b: false, a: true } };
+  const responses = await Promise.all([postShareCode(send, lineup), postShareCode(send, other)]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 201]);
+  const [a, b] = await Promise.all(responses.map(r => r.json()));
+  assert.equal(a.code, b.code);
+  assert.notEqual(a.deduplicated, b.deduplicated);
+  assert.equal(db.prepare('SELECT SUM(count) AS n FROM rate_limits').get().n, 1);
+  db.exec('UPDATE rate_limits SET count = 30');
+  assert.equal((await postShareCode(send, other)).status, 200);
+  assert.equal((await postShareCode(send, { ...other, title: '新内容' })).status, 429);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM share_codes').get().n, 1);
+});
+
+test('share code routes reject invalid lineups, oversized UTF-8 content, malformed and missing codes', async () => {
+  const { send } = sqlitePlazaFixture();
+  assert.equal((await postShareCode(send, {})).status, 400);
+  const oversized = await postShareCode(send, makeValidLineup({ title: '砾'.repeat(11_000) }));
+  assert.equal(oversized.status, 400);
+  assert.deepEqual(await oversized.json(), { error: 'payload_too_large', message: '阵容数据过大，请改用离线导出' });
+  assert.equal((await send('/v1/share-codes/bad!')).status, 400);
+  const missing = await send('/v1/share-codes/ABCDEFGH');
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { error: 'share_code_not_found', message: '未找到对应的阵容短分享码' });
+});
 
 test('Aliyun DirectMail RPC builds signed SingleSendMail request', async () => {
   const req = await buildAliyunDirectMailRequest({

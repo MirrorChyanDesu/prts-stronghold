@@ -635,6 +635,93 @@ function prepareNormalizedLineup(rawLineup, { compId, authorId, authorNickname, 
   return { ok: true, storedLineup, mediaKey: mediaKey ?? null };
 }
 
+function sharePayload(lineup) {
+  const pick = (object, keys) => Object.fromEntries(keys.map(key => [key, object[key]]));
+  const summary = pick(lineup.summary, ['build', 'tempo', 'gear', 'referenceImageUrl', 'referenceImageSource']);
+  if (!summary.referenceImageUrl.startsWith(CDN_MEDIA_ORIGIN)) {
+    summary.referenceImageUrl = '';
+    delete summary.referenceImageSource;
+  }
+  const mapPositions = Object.create(null);
+  for (const id of Object.keys(lineup.mapPositions).sort()) {
+    const formations = lineup.mapPositions[id].filter(f => f.placements.length);
+    if (formations.length) {
+      mapPositions[id] = formations.map(f => ({
+        ...pick(f, ['formationId', 'name', 'condition']),
+        placements: f.placements.map(p => pick(p, ['opId', 'x', 'y', 'dir', 'order'])),
+      }));
+    }
+  }
+  return {
+    ...pick(lineup, ['schemaVersion', 'seasonId', 'title', 'category', 'strategist', 'strategistNote']),
+    summary,
+    alliances: lineup.alliances.map(a => pick(a, ['name', 'count', 'required'])),
+    allianceRequirements: lineup.allianceRequirements && pick(lineup.allianceRequirements, Object.keys(lineup.allianceRequirements).sort()),
+    banPolicy: lineup.banPolicy && pick(lineup.banPolicy, ['strictCoreOnly', 'criticalOperators', 'coreCovenants']),
+    coverOps: lineup.coverOps,
+    stages: lineup.stages.map(s => ({
+      ...pick(s, ['id', 'name', 'startRound', 'endRound', 'recommendedLevel', 'stageNote', 'gearNote']),
+      units: s.units.map(u => pick(u, ['opId', 'tier', 'skill', 'module', 'elite', 'isCore', 'equips', 'note'])),
+    })),
+    prepZone: lineup.prepZone,
+    rounds: lineup.rounds.map(r => pick(r, ['round', 'level', 'instruction', 'isManual'])),
+    mapPositions,
+  };
+}
+
+function shareCodeResponse(code, deduplicated) {
+  return json({ ok: true, code, shortCode: 'PRTS#' + code, deduplicated }, deduplicated ? 200 : 201);
+}
+
+export async function handleCreateShareCode(request, env) {
+  const body = await request.json().catch(() => null);
+  const lineup = body?.lineup;
+  if (!validLineup(lineup)) return json({ error: 'invalid_lineup', message: '阵容数据校验未通过' }, 400);
+  const payload = JSON.stringify(sharePayload(lineup));
+  const bytes = new TextEncoder().encode(payload);
+  if (bytes.length > 32 * 1024) return json({ error: 'payload_too_large', message: '阵容数据过大，请改用离线导出' }, 400);
+  const sha = await sha256Hex(bytes);
+  const lookup = env.DB.prepare('SELECT code FROM share_codes WHERE sha256 = ?').bind(sha);
+  const existing = await lookup.first();
+  if (existing) return shareCodeResponse(existing.code, true);
+
+  const now = nowIso();
+  const actor = await hashClientIp(request, env);
+  const bucket = 'share-code:' + now.slice(0, 13);
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => alphabet[b % alphabet.length]).join('');
+    // 同一事务检查配额并写入；只有上一条 INSERT 成功才扣一次配额。
+    const [insert] = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO share_codes (code, sha256, season_id, title, payload_json, created_at, last_accessed_at)
+        SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE COALESCE((SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?), 0) < 30
+          AND (SELECT COUNT(*) FROM share_codes) < 200000
+        ON CONFLICT DO NOTHING`).bind(code, sha, lineup.seasonId, lineup.title, payload, now, now, actor, bucket),
+      env.DB.prepare(`INSERT INTO rate_limits (actor_id, bucket, count) SELECT ?, ?, 1 WHERE changes() = 1
+        ON CONFLICT(actor_id, bucket) DO UPDATE SET count = count + 1`).bind(actor, bucket),
+    ]);
+    if (insert.meta.changes === 1) return shareCodeResponse(code, false);
+    const winner = await lookup.first();
+    if (winner) return shareCodeResponse(winner.code, true);
+    if (await getRateCount(env, actor, bucket) >= 30) return json({ error: 'share_code_rate_limited', message: '本小时创建短码次数已达上限' }, 429);
+    const total = await env.DB.prepare('SELECT COUNT(*) AS count FROM share_codes').first();
+    if (total.count >= 200000) return json({ error: 'share_code_capacity', message: '短码数量已达上限，请改用离线导出' }, 503);
+  }
+  return json({ error: 'share_code_unavailable', message: '短码暂时无法生成，请稍后重试' }, 503);
+}
+
+export async function handleGetShareCode(request, env, code) {
+  const key = code.toUpperCase();
+  if (!/^[A-Z0-9]{6,16}$/.test(key)) return json({ error: 'invalid_share_code', message: '阵容短分享码格式无效' }, 400);
+  const row = await env.DB.prepare('SELECT code, season_id, title, payload_json, created_at FROM share_codes WHERE code = ?').bind(key).first();
+  if (!row) return json({ error: 'share_code_not_found', message: '未找到对应的阵容短分享码' }, 404);
+  return json({
+    ok: true, code: row.code, shortCode: 'PRTS#' + row.code, seasonId: row.season_id,
+    title: row.title, lineup: JSON.parse(row.payload_json), createdAt: row.created_at,
+  }, 200, { 'Cache-Control': 'public, max-age=3600' });
+}
+
 export async function handleCreateComp(request, env) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录后再发布阵容' }, 401);
