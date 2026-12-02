@@ -13,6 +13,7 @@ import { PactEncyclopediaHub, type PactReferenceTab } from './components/PactEnc
 import { ImageLightboxModal } from './components/ImageLightboxModal';
 import { PlazaAuthModal } from './components/PlazaAuthModal';
 import {
+  deletePlazaComp,
   fetchMe,
   loadStoredPlazaSession,
   PlazaApiError,
@@ -66,7 +67,7 @@ import MumuDrawerApp from './desktop/MumuDrawerApp';
 import { FunToolsView } from './desktop/FunToolsView';
 import { getActiveSeasonCatalog, subscribeSeasonCatalog } from './data/seasonCatalog';
 import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './desktop/lineupWorkshopModel';
-import { deleteSavedWorkshopLineup, importSavedWorkshopLineup, loadSavedWorkshopLineups } from './desktop/lineupWorkshopStorage';
+import { deleteSavedWorkshopLineup, importSavedWorkshopLineup, loadSavedWorkshopLineups, upsertSavedWorkshopLineup } from './desktop/lineupWorkshopStorage';
 import { migrateInlineLineupImages } from './desktop/lineupImageStore';
 import { loadFavoriteCompIds, toggleFavoriteCompId } from './desktop/compFavorites';
 import { useTacticalRadio } from './desktop/tacticalRadio';
@@ -266,6 +267,25 @@ export default function App() {
       setSelectedCompId(prev => (prev === compId || prev === target.id || prev === `workshop-${target.id}` ? META_COMPS[0].id : prev));
     }
   }, []);
+  const handleDeleteOnlineComp = useCallback(async (compId: string) => {
+    if (!plazaSession?.token) {
+      openAuthModal('请先登录原发布账号或管理员账号后再下架线上阵容');
+      throw new Error('请先登录社区账号');
+    }
+    await deletePlazaComp(plazaSession.token, compId);
+    handlePlazaCompDeleted(compId);
+    const localList = loadSavedWorkshopLineups();
+    let changed = false;
+    for (const item of localList) {
+      if (item.cloudCompId === compId) {
+        const unlinked = { ...item };
+        delete unlinked.cloudCompId;
+        if (upsertSavedWorkshopLineup(unlinked)) changed = true;
+      }
+    }
+    if (changed) setSavedWorkshopLineups(loadSavedWorkshopLineups());
+    setSelectedCompId(prev => (prev === compId ? META_COMPS[0].id : prev));
+  }, [handlePlazaCompDeleted, openAuthModal, plazaSession?.token]);
   const [workshopEditRequest, setWorkshopEditRequest] = useState<{ lineupId?: string; useDefaultTemplate?: boolean; nonce: number } | null>(null);
   const switchDomain = useCallback((next: PrimaryDomain) => {
     if (next === 'reference') setHasOpenedReference(true);
@@ -841,6 +861,7 @@ export default function App() {
         plazaSyncing={plazaSyncing}
         onImportShareLineup={handleImportShareLineup}
         onDeleteLocalLineup={handleDeleteLocalLineup}
+        onDeleteOnlineComp={handleDeleteOnlineComp}
       />
 
       {/* 3. Domain 03: Live Battle Reports */}

@@ -241,6 +241,7 @@ export function buildPlazaGuidesAndMaps(
         id: record.id,
         cloudCompId: record.id,
         sourceKind: 'plaza',
+        authorId: record.authorId,
         authorNickname: record.authorNickname,
         likeCount: record.likeCount,
         commentCount: record.commentCount,

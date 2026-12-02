@@ -2064,6 +2064,31 @@
   border-color: rgba(255, 230, 0, 0.55);
   color: #ffe600;
 }
+.d-delete-header-btn {
+  color: #fca5a5;
+  border-color: rgba(255, 59, 48, 0.35);
+}
+.d-delete-header-btn:hover {
+  border-color: rgba(255, 59, 48, 0.7);
+  background: rgba(255, 59, 48, 0.14);
+  color: #fecaca;
+}
+.d-delete-header-btn.is-confirm {
+  border-color: #ff3b30;
+  background: rgba(255, 59, 48, 0.24);
+  color: #fff;
+}
+.d-card-kicker .strategy-badge {
+  flex: none;
+  white-space: nowrap;
+}
+.d-card-author {
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
 .d-online-badge {
   padding: 1px 5px;
   border-radius: 3px;

@@ -76,6 +76,7 @@ export interface MetaCompGuide {
   updatedAt?: string;
   sourceKind?: 'builtin' | 'custom' | 'plaza';
   cloudCompId?: string;
+  authorId?: string | null;
   authorNickname?: string;
   likeCount?: number;
   commentCount?: number;

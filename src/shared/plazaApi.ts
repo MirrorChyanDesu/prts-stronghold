@@ -18,6 +18,7 @@ export interface PlazaUser {
   nickname: string;
   email: string;
   lastCommentAt?: string | null;
+  isAdmin?: boolean;
 }
 
 export interface PlazaSession {

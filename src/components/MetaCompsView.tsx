@@ -71,6 +71,7 @@ interface MetaCompsViewProps {
   plazaSyncing?: boolean;
   onImportShareLineup?(lineup: WorkshopLineup): boolean | { ok: boolean; duplicate?: boolean; lineupId?: string };
   onDeleteLocalLineup?(compId: string): void;
+  onDeleteOnlineComp?(compId: string): Promise<void>;
 }
 
 const SOURCE_TAGS: readonly { id: CompSourceTag; label: string }[] = [
@@ -98,6 +99,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
   const [shareDuplicate, setShareDuplicate] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingOnlineId, setDeletingOnlineId] = useState<string | null>(null);
   useEffect(() => {
     if (!confirmDeleteId) return;
     const timer = window.setTimeout(() => setConfirmDeleteId(null), 3200);
@@ -392,6 +394,38 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                     {confirmDeleteId === comp.id ? '确认删?' : <Trash2 size={12} />}
                   </button>
                 )}
+                {isOnline && props.onDeleteOnlineComp && props.plazaSession && (
+                  props.plazaSession.user.isAdmin || (comp.authorId && comp.authorId === props.plazaSession.user.id)
+                ) && (
+                  <button
+                    type="button"
+                    className={`d-card-del-btn${confirmDeleteId === comp.id ? ' is-confirm' : ''}`}
+                    disabled={deletingOnlineId === comp.id}
+                    aria-label={confirmDeleteId === comp.id ? `确认下架线上阵容 ${comp.title}` : `下架线上阵容 ${comp.title}`}
+                    title={
+                      confirmDeleteId === comp.id
+                        ? '再次点击确认从云端下架'
+                        : (props.plazaSession.user.isAdmin && comp.authorId !== props.plazaSession.user.id
+                          ? '超级管理员：下架该线上阵容'
+                          : '下架我发布的线上阵容')
+                    }
+                    onClick={e => {
+                      e.stopPropagation();
+                      if (deletingOnlineId === comp.id) return;
+                      if (confirmDeleteId === comp.id) {
+                        setConfirmDeleteId(null);
+                        setDeletingOnlineId(comp.id);
+                        void props.onDeleteOnlineComp?.(comp.cloudCompId || comp.id)
+                          .catch(() => {})
+                          .finally(() => setDeletingOnlineId(prev => (prev === comp.id ? null : prev)));
+                      } else {
+                        setConfirmDeleteId(comp.id);
+                      }
+                    }}
+                  >
+                    {deletingOnlineId === comp.id ? '下架中' : confirmDeleteId === comp.id ? '确认下架?' : <Trash2 size={12} />}
+                  </button>
+                )}
                 <button
                   type="button"
                   className={`d-card-fav-btn${isFav ? ' is-fav' : ''}`}
@@ -487,6 +521,15 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
       onOpenImage={props.onOpenImage} onTransfers={props.onJumpToTransfers} onCovenants={props.onJumpToPriorityCovenants}
       customMapPositions={props.workshopMapPositions?.[activeComp.id]}
       onEditWorkshop={props.onOpenWorkshop && activeComp.id.startsWith('workshop-') ? () => props.onOpenWorkshop!(activeComp.id) : undefined}
+      onDeleteOnline={
+        props.onDeleteOnlineComp && props.plazaSession && activeComp.sourceKind === 'plaza'
+        && (props.plazaSession.user.isAdmin || (activeComp.authorId && activeComp.authorId === props.plazaSession.user.id))
+          ? async () => {
+            await props.onDeleteOnlineComp!(activeComp.cloudCompId || activeComp.id);
+            setStage('picker');
+          }
+          : undefined
+      }
       isFavorite={favoriteSet.has(activeComp.id)}
       onToggleFavorite={() => handleToggleFavorite(activeComp.id)}
       isLiked={likedSet.has(activeComp.cloudCompId || activeComp.id)}

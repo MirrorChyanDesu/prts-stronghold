@@ -276,6 +276,17 @@ async function consumeEmailCode(env, email, purpose, code) {
   return { ok: true };
 }
 
+const DEFAULT_SUPER_ADMIN_EMAILS = ['qingshihen@gmail.com'];
+
+function isSuperAdminUser(user, env) {
+  const email = typeof user?.email === 'string' ? user.email.trim().toLowerCase() : '';
+  if (!email) return false;
+  const raw = typeof env?.SUPER_ADMIN_EMAILS === 'string' && env.SUPER_ADMIN_EMAILS.trim()
+    ? env.SUPER_ADMIN_EMAILS.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+    : DEFAULT_SUPER_ADMIN_EMAILS;
+  return raw.includes(email);
+}
+
 export async function handleRegister(request, env) {
   const parsed = await readJsonBody(request, 8192);
   if (!parsed.ok) return json({ error: parsed.error, message: parsed.message }, parsed.status);
@@ -311,7 +322,7 @@ export async function handleRegister(request, env) {
     ok: true,
     token: session.token,
     expiresAt: session.expiresAt,
-    user: { id: userId, nickname, email },
+    user: { id: userId, nickname, email, isAdmin: isSuperAdminUser({ email }, env) },
   }, 201);
 }
 
@@ -349,6 +360,7 @@ export async function handleLogin(request, env) {
       nickname: user.nickname,
       email: user.email,
       lastCommentAt: user.last_comment_at ?? null,
+      isAdmin: isSuperAdminUser(user, env),
     },
   });
 }
@@ -388,6 +400,7 @@ export async function handleGetMe(request, env) {
       nickname: user.nickname,
       email: user.email,
       lastCommentAt: user.last_comment_at ?? null,
+      isAdmin: isSuperAdminUser(user, env),
     },
   });
 }
@@ -887,11 +900,15 @@ export async function handleUpdateComp(request, env, compId) {
 export async function handleDeleteComp(request, env, compId) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录社区账号' }, 401);
-  const existing = await env.DB.prepare('SELECT id, author_id, custom_image_key, status FROM comps WHERE id = ?').bind(compId).first();
+  if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
+  const existing = await env.DB.prepare('SELECT id, author_id, source_kind, custom_image_key, status FROM comps WHERE id = ?').bind(compId).first();
   if (!existing || existing.status === 'deleted') {
     return json({ error: 'comp_not_found', message: '阵容不存在或已被删除' }, 404);
   }
-  if (existing.author_id !== user.id) {
+  if (existing.source_kind === 'builtin') {
+    return json({ error: 'forbidden', message: '官方内置阵容不可直接下架' }, 403);
+  }
+  if (existing.author_id !== user.id && !isSuperAdminUser(user, env)) {
     return json({ error: 'forbidden', message: '无权删除他人发布的阵容' }, 403);
   }
   await env.DB.prepare(`UPDATE comps SET status = 'deleted', updated_at = ? WHERE id = ?`).bind(nowIso(), compId).run();
@@ -1076,8 +1093,8 @@ export async function handleDeleteComment(request, env, commentId) {
   if (!existing || existing.status === 'deleted') {
     return json({ error: 'comment_not_found', message: '评论不存在或已删除' }, 404);
   }
-  if (existing.author_id !== user.id) {
-    return json({ error: 'forbidden', message: '仅本人可删除自己的评论' }, 403);
+  if (existing.author_id !== user.id && !isSuperAdminUser(user, env)) {
+    return json({ error: 'forbidden', message: '仅本人或管理员可删除该评论' }, 403);
   }
 
   const childRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM comp_comments WHERE parent_id = ? AND status = 'visible'`)

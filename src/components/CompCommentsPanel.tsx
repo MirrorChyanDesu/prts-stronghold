@@ -294,10 +294,11 @@ export function CompCommentsPanel({
                 >
                   <Reply size={11} />回复
                 </button>
-                {item.isMine ? (
+                {(item.isMine || Boolean(session?.user.isAdmin)) ? (
                   <button
                     type="button"
                     className="p-comment-btn is-danger"
+                    title={item.isMine ? '删除我的评论' : '管理员删除该评论'}
                     onClick={() => void handleDelete(item.id)}
                   >
                     <Trash2 size={11} />删除

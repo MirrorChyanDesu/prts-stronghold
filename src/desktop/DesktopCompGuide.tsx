@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Share2, Sparkles, Star } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Share2, Sparkles, Star, Trash2 } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
@@ -45,6 +45,7 @@ interface Props {
   onOpenImage(url: string, title: string): void; onTransfers?(): void; onCovenants?: () => void;
   customMapPositions?: Record<string, WorkshopFormation[]>;
   onEditWorkshop?(): void;
+  onDeleteOnline?(): Promise<void> | void;
   defaultTab?: (typeof guideTabs)[number];
   isFavorite?: boolean;
   onToggleFavorite?(): void;
@@ -55,8 +56,10 @@ interface Props {
   onCommentCountChange?(compId: string, count: number): void;
 }
 
-export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, defaultTab = '打法与出装', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange }: Props) {
+export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '打法与出装', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
+  const [confirmUnpublish, setConfirmUnpublish] = useState(false);
+  const [unpublishing, setUnpublishing] = useState(false);
   const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'mapPositions' | null>(null);
   const [operator, setOperator] = useState<GuideOperator | null>(null);
   const [tab, setTab] = useState<(typeof guideTabs)[number]>(defaultTab);
@@ -223,6 +226,28 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
         </span>
       </button>
       {onEditWorkshop && <button type="button" className="d-button" onClick={onEditWorkshop}><Pencil size={14} />编辑阵容</button>}
+      {onDeleteOnline && (
+        <button
+          type="button"
+          className={`d-button d-delete-header-btn${confirmUnpublish ? ' is-confirm' : ''}`}
+          disabled={unpublishing}
+          title={confirmUnpublish ? '再次点击确认从云端下架该阵容' : '下架此线上阵容'}
+          onClick={() => {
+            if (unpublishing) return;
+            if (!confirmUnpublish) {
+              setConfirmUnpublish(true);
+              window.setTimeout(() => setConfirmUnpublish(false), 3200);
+              return;
+            }
+            setConfirmUnpublish(false);
+            setUnpublishing(true);
+            void Promise.resolve(onDeleteOnline()).catch(() => {}).finally(() => setUnpublishing(false));
+          }}
+        >
+          <Trash2 size={14} />
+          <span>{unpublishing ? '下架中…' : confirmUnpublish ? '确认下架?' : '下架'}</span>
+        </button>
+      )}
     </header>
     <div className="d-guide-grid">
         <section className="d-panel d-phase-panel" aria-label="当前阶段阵容" data-phase-name={phase.phaseName}>

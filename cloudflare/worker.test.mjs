@@ -923,3 +923,58 @@ test('POST /v1/comps blocks unmodified default template, same-author duplicates,
   });
   assert.equal(rPut.status, 200);
 });
+
+test('Super-admin qingshihen@gmail.com can delete any user plaza comp and comment, while builtin comps stay protected', async (t) => {
+  const { send, db } = sqlitePlazaFixture();
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_u, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  const author = await registerTestUser(send, db, 'user1@qq.com', '普通作者', sentEmails);
+  const other = await registerTestUser(send, db, 'user2@qq.com', '路人乙', sentEmails);
+  const admin = await registerTestUser(send, db, 'qingshihen@gmail.com', '青逝痕', sentEmails);
+  assert.equal(admin.user.isAdmin, true);
+  assert.equal(other.user.isAdmin, false);
+
+  const meAdmin = await (await send('/v1/auth/me', { headers: { Authorization: `Bearer ${admin.token}` } })).json();
+  assert.equal(meAdmin.user.isAdmin, true);
+
+  // Seed 1 builtin comp
+  const builtin = makeValidLineup({ id: 'ursus-gravel-machine', title: '森蚺沙砾机 · 内置' });
+  assert.equal((await send('/v1/admin/comps/seed', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ items: [builtin] }),
+  })).status, 200);
+
+  // Author creates comp + comment
+  const cRes = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '待审核阵容', strategistNote: '原创测试' }) }),
+  });
+  assert.equal(cRes.status, 201);
+  const compId = (await cRes.json()).item.id;
+
+  const cmRes = await send(`/v1/comps/${compId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ content: '测试违规评论清理' }),
+  });
+  assert.equal(cmRes.status, 201);
+  const commentId = (await cmRes.json()).item.id;
+
+  // Ordinary user cannot delete author's comp or comment
+  assert.equal((await send(`/v1/comps/${compId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${other.token}` } })).status, 403);
+  assert.equal((await send(`/v1/comments/${commentId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${other.token}` } })).status, 403);
+
+  // Super-admin cannot accidentally delete builtin comp
+  assert.equal((await send('/v1/comps/ursus-gravel-machine', { method: 'DELETE', headers: { Authorization: `Bearer ${admin.token}` } })).status, 403);
+
+  // Super-admin CAN delete author's comment and plaza comp
+  assert.equal((await send(`/v1/comments/${commentId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${admin.token}` } })).status, 200);
+  assert.equal((await send(`/v1/comps/${compId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${admin.token}` } })).status, 200);
+  assert.equal((await send(`/v1/comps/${compId}`)).status, 404);
+});
