@@ -27,6 +27,7 @@ import {
   workshopLineupToMetaCompGuide,
 } from '../desktop/lineupWorkshopModel';
 import { extractPrepWarning } from '../desktop/lineupInfographic';
+import { importSavedWorkshopLineup, loadSavedWorkshopLineups } from '../desktop/lineupWorkshopStorage';
 import {
   isIdbImageRef,
   migrateInlineLineupImages,
@@ -354,4 +355,31 @@ test('compFavorites supports exclusive all/local/online/favorite selection, sequ
     }).map(e => e.comp.id),
     ['plaza-1'],
   );
+});
+
+test('importSavedWorkshopLineup deduplicates repeated imports of identical lineup content', async () => {
+  const catalog = getActiveSeasonCatalog();
+  const base = metaCompGuideToWorkshopLineup(META_COMPS[0], catalog);
+  const code = await encodeLineupShareCode(base);
+  const firstDecoded = await decodeLineupShareCode(code, catalog.maps.map(m => m.id));
+  const secondDecoded = await decodeLineupShareCode(code, catalog.maps.map(m => m.id));
+  assert.notEqual(firstDecoded.id, secondDecoded.id);
+
+  const backing = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => backing.get(k) ?? null,
+    setItem: (k: string, v: string) => { backing.set(k, v); },
+    removeItem: (k: string) => { backing.delete(k); },
+  };
+
+  const first = importSavedWorkshopLineup(firstDecoded, mockStorage);
+  assert.equal(first.ok, true);
+  assert.equal(first.duplicate, false);
+  assert.equal(loadSavedWorkshopLineups(mockStorage).length, 1);
+
+  const second = importSavedWorkshopLineup(secondDecoded, mockStorage);
+  assert.equal(second.ok, true);
+  assert.equal(second.duplicate, true);
+  assert.equal(second.lineup.id, first.lineup.id);
+  assert.equal(loadSavedWorkshopLineups(mockStorage).length, 1);
 });

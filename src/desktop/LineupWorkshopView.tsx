@@ -115,6 +115,7 @@ import {
 import {
   deleteSavedWorkshopLineup,
   exportWorkshopLineupJsonAsync,
+  findDuplicateSavedWorkshopLineup,
   loadSavedWorkshopLineups,
   loadWorkshopDraft,
   parseImportedWorkshopLineupJson,
@@ -1453,7 +1454,12 @@ export function LineupWorkshopView({
       const parsed = isShareCodeInput(importText)
         ? await importLineupFromShareInput(importText, catalog.maps.map(m => m.id))
         : parseImportedWorkshopLineupJson(importText);
-      loadLineupIntoEditor(parsed, `已导入阵容「${parsed.title || '未命名'}」`);
+      const existing = findDuplicateSavedWorkshopLineup(parsed);
+      if (existing) {
+        loadLineupIntoEditor(existing, '该分享码阵容已在本地库中，已直接载入（未重复导入）');
+      } else {
+        loadLineupIntoEditor(parsed, `已导入阵容「${parsed.title || '未命名'}」`);
+      }
       setImportText('');
       setImportError('');
       setDialog(null);
@@ -4194,9 +4200,15 @@ export function LineupWorkshopView({
             <div className="w-success-banner">
               <div>
                 <strong>{lineup.title}</strong>
-                <div className="d-muted">已同步至「01 战术跟打」与桌面/无线副屏共享阵容列表</div>
+                <div className="d-muted">
+                  {lineup.cloudCompId
+                    ? '已同步至「01 战术跟打」与桌面/无线副屏共享阵容列表'
+                    : '已同步至「01 战术跟打」本地列表，可在顶栏点击「发布到广场」公开分享'}
+                </div>
               </div>
-              <span className="w-future-badge">社区广场云端发布（即将开放）</span>
+              {lineup.cloudCompId && (
+                <span className="w-sync-badge">已同步至线上广场</span>
+              )}
             </div>
 
             <div className="w-modal-actions">

@@ -66,7 +66,7 @@ import MumuDrawerApp from './desktop/MumuDrawerApp';
 import { FunToolsView } from './desktop/FunToolsView';
 import { getActiveSeasonCatalog, subscribeSeasonCatalog } from './data/seasonCatalog';
 import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './desktop/lineupWorkshopModel';
-import { loadSavedWorkshopLineups, upsertSavedWorkshopLineup } from './desktop/lineupWorkshopStorage';
+import { deleteSavedWorkshopLineup, importSavedWorkshopLineup, loadSavedWorkshopLineups } from './desktop/lineupWorkshopStorage';
 import { migrateInlineLineupImages } from './desktop/lineupImageStore';
 import { loadFavoriteCompIds, toggleFavoriteCompId } from './desktop/compFavorites';
 import { useTacticalRadio } from './desktop/tacticalRadio';
@@ -247,11 +247,24 @@ export default function App() {
       return next;
     });
   }, []);
-  const handleImportShareLineup = useCallback((lineup: WorkshopLineup) => {
-    if (!upsertSavedWorkshopLineup(lineup)) return false;
-    setSavedWorkshopLineups(loadSavedWorkshopLineups());
-    setSelectedCompId(lineup.id.startsWith('workshop-') ? lineup.id : `workshop-${lineup.id}`);
-    return true;
+  const handleImportShareLineup = useCallback((lineup: WorkshopLineup): { ok: boolean; duplicate: boolean; lineupId?: string } => {
+    const res = importSavedWorkshopLineup(lineup);
+    if (!res.ok) return { ok: false, duplicate: false };
+    if (!res.duplicate) {
+      setSavedWorkshopLineups(loadSavedWorkshopLineups());
+    }
+    setSelectedCompId(res.lineup.id.startsWith('workshop-') ? res.lineup.id : `workshop-${res.lineup.id}`);
+    return { ok: true, duplicate: res.duplicate, lineupId: res.lineup.id };
+  }, []);
+  const handleDeleteLocalLineup = useCallback((compId: string) => {
+    const bareId = compId.replace(/^workshop-/, '');
+    const current = loadSavedWorkshopLineups();
+    const target = current.find(item => item.id === compId || item.id === bareId || `workshop-${item.id}` === compId);
+    if (!target) return;
+    if (deleteSavedWorkshopLineup(target.id)) {
+      setSavedWorkshopLineups(loadSavedWorkshopLineups());
+      setSelectedCompId(prev => (prev === compId || prev === target.id || prev === `workshop-${target.id}` ? META_COMPS[0].id : prev));
+    }
   }, []);
   const [workshopEditRequest, setWorkshopEditRequest] = useState<{ lineupId?: string; useDefaultTemplate?: boolean; nonce: number } | null>(null);
   const switchDomain = useCallback((next: PrimaryDomain) => {
@@ -827,6 +840,7 @@ export default function App() {
         onRefreshPlaza={handleRefreshPlaza}
         plazaSyncing={plazaSyncing}
         onImportShareLineup={handleImportShareLineup}
+        onDeleteLocalLineup={handleDeleteLocalLineup}
       />
 
       {/* 3. Domain 03: Live Battle Reports */}

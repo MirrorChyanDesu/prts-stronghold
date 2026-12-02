@@ -1,7 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import { StrategyBadge } from './StrategyBadge';
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, RotateCcw, Search, Sparkles, Star, Upload } from 'lucide-react';
+import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, RotateCcw, Search, Sparkles, Star, Trash2, Upload } from 'lucide-react';
 import { DesktopBanSync } from './DesktopBanSync';
 import { type BattleBanSyncState } from '../desktop/battleBanSync';
 import { DesktopDialog } from '../desktop/DesktopDialog';
@@ -70,7 +70,8 @@ interface MetaCompsViewProps {
   onCommentCountChange?(compId: string, count: number): void;
   onRefreshPlaza?(): void;
   plazaSyncing?: boolean;
-  onImportShareLineup?(lineup: WorkshopLineup): boolean;
+  onImportShareLineup?(lineup: WorkshopLineup): boolean | { ok: boolean; duplicate?: boolean; lineupId?: string };
+  onDeleteLocalLineup?(compId: string): void;
 }
 
 const SOURCE_TAGS: readonly { id: CompSourceTag; label: string }[] = [
@@ -95,7 +96,14 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
   const [resetError, setResetError] = useState('');
   const [shareText, setShareText] = useState('');
   const [shareError, setShareError] = useState('');
+  const [shareDuplicate, setShareDuplicate] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const timer = window.setTimeout(() => setConfirmDeleteId(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [confirmDeleteId]);
   const [localFavorites, setLocalFavorites] = useState<string[]>(() => loadFavoriteCompIds());
   const favoriteList = props.favoriteCompIds ?? localFavorites;
   const favoriteSet = useMemo(() => new Set(favoriteList), [favoriteList]);
@@ -177,15 +185,23 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
     if (!shareText.trim() || shareBusy) return;
     setShareBusy(true);
     setShareError('');
+    setShareDuplicate(false);
     try {
       const catalog = getActiveSeasonCatalog();
       const parsed = isShareCodeInput(shareText)
         ? await importLineupFromShareInput(shareText, catalog.maps.map(m => m.id))
         : parseImportedWorkshopLineupJson(shareText);
-      if (props.onImportShareLineup && !props.onImportShareLineup(parsed)) {
+      const result = props.onImportShareLineup?.(parsed);
+      const ok = result === undefined ? true : typeof result === 'boolean' ? result : result.ok;
+      if (!ok) {
         throw new Error('保存导入阵容失败，请检查本地存储权限');
       }
       setSequence(resolveCompSequence(parsed.seasonId));
+      if (typeof result === 'object' && result?.duplicate) {
+        setShareDuplicate(true);
+        setShareError('该分享码阵容已在本地阵容库中，已避免重复导入');
+        return;
+      }
       setShareText('');
       setDialog(null);
       setStage('detail');
@@ -267,7 +283,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                 <button
                   type="button"
                   className="d-button d-small d-import-share-btn"
-                  onClick={() => { setShareError(''); setDialog('importShare'); }}
+                  onClick={() => { setShareError(''); setShareDuplicate(false); setDialog('importShare'); }}
                 >
                   <Upload size={12} />
                   <span>导入分享码</span>
@@ -359,19 +375,40 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
               {isOnline && <em className="d-online-badge" style={{ fontStyle: 'normal' }}>线上</em>}
               {isOnline && comp.authorNickname && <span className="d-card-author" title={`作者：${comp.authorNickname}`}>@{comp.authorNickname}</span>}
               <StrategyBadge text={comp.strategist} />
-              <button
-                type="button"
-                className={`d-card-fav-btn${isFav ? ' is-fav' : ''}`}
-                aria-label={isFav ? `取消收藏 ${comp.title}` : `收藏 ${comp.title}`}
-                aria-pressed={isFav}
-                title={isFav ? '取消收藏' : '收藏阵容'}
-                onClick={e => {
-                  e.stopPropagation();
-                  handleToggleFavorite(comp.id);
-                }}
-              >
-                <Star size={12} fill={isFav ? 'currentColor' : 'none'} />
-              </button>
+              <span className="d-card-kicker-actions">
+                {isCustom && props.onDeleteLocalLineup && (
+                  <button
+                    type="button"
+                    className={`d-card-del-btn${confirmDeleteId === comp.id ? ' is-confirm' : ''}`}
+                    aria-label={confirmDeleteId === comp.id ? `确认删除本地阵容 ${comp.title}` : `删除本地阵容 ${comp.title}`}
+                    title={confirmDeleteId === comp.id ? '再次点击确认删除' : '删除本地自建阵容'}
+                    onClick={e => {
+                      e.stopPropagation();
+                      if (confirmDeleteId === comp.id) {
+                        setConfirmDeleteId(null);
+                        props.onDeleteLocalLineup?.(comp.id);
+                      } else {
+                        setConfirmDeleteId(comp.id);
+                      }
+                    }}
+                  >
+                    {confirmDeleteId === comp.id ? '确认删?' : <Trash2 size={12} />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`d-card-fav-btn${isFav ? ' is-fav' : ''}`}
+                  aria-label={isFav ? `取消收藏 ${comp.title}` : `收藏 ${comp.title}`}
+                  aria-pressed={isFav}
+                  title={isFav ? '取消收藏' : '收藏阵容'}
+                  onClick={e => {
+                    e.stopPropagation();
+                    handleToggleFavorite(comp.id);
+                  }}
+                >
+                  <Star size={12} fill={isFav ? 'currentColor' : 'none'} />
+                </button>
+              </span>
             </div>
             <h3>{comp.title}</h3>
             <div className="d-preview-ops">{previewOps.map((op, i) => <OperatorAvatar key={`${op.name}-${i}`} name={op.name} tier={op.tier} size="sm" />)}</div>
@@ -454,13 +491,35 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
         style={{ width: '100%', boxSizing: 'border-box' }}
         aria-label="分享码或阵容 JSON"
         value={shareText}
-        onChange={e => { setShareText(e.target.value); setShareError(''); }}
+        onChange={e => { setShareText(e.target.value); setShareError(''); setShareDuplicate(false); }}
         placeholder="粘贴 PRTS# 短分享码、旧版 PRTS1- 或阵容 JSON…"
       />
-      {shareError && <p role="alert" style={{ color: '#ff8f89', margin: '6px 0 0' }}>{shareError}</p>}
+      {shareError && (
+        <p
+          role={shareDuplicate ? 'status' : 'alert'}
+          style={{ color: shareDuplicate ? '#34d399' : '#ff8f89', margin: '6px 0 0' }}
+        >
+          {shareError}
+        </p>
+      )}
       <div className="d-inline" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
         <button type="button" className="d-button" onClick={() => setDialog(null)}>取消</button>
-        <button type="button" className="d-button d-primary" disabled={!shareText.trim() || shareBusy} onClick={() => void submitShareImport()}>
+        {shareDuplicate && (
+          <button
+            type="button"
+            className="d-button d-primary"
+            onClick={() => {
+              setShareText('');
+              setShareError('');
+              setShareDuplicate(false);
+              setDialog(null);
+              setStage('detail');
+            }}
+          >
+            直接打开该阵容
+          </button>
+        )}
+        <button type="button" className={shareDuplicate ? 'd-button' : 'd-button d-primary'} disabled={!shareText.trim() || shareBusy} onClick={() => void submitShareImport()}>
           {shareBusy ? '解析中…' : '导入并开始跟打'}
         </button>
       </div>

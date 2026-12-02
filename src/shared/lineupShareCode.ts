@@ -154,21 +154,18 @@ export function formatShareCodeMessage(lineup: Pick<WorkshopLineup, 'title'>, co
   return `【PRTS阵容 · ${title}】复制整段导入：${code}`;
 }
 
-export async function encodeLineupShareCode(lineup: WorkshopLineup): Promise<string> {
-  if (!validLineup(lineup)) {
-    throw new Error('当前阵容数据结构无效，无法生成分享码');
-  }
+function buildCompactSharePayload(lineup: WorkshopLineup): CompactSharePayload {
   const refUrl = sanitizeLegacyReferenceImageUrl(lineup.summary.referenceImageUrl);
   const cdnImg = refUrl.startsWith(CDN_MEDIA_PREFIX) ? refUrl : '';
   const compactMaps: Record<string, WorkshopFormation[]> = {};
-  for (const [mapId, formations] of Object.entries(lineup.mapPositions)) {
-    const nonEmpty = formations.filter(f => f.placements.length > 0);
+  for (const mapId of Object.keys(lineup.mapPositions).sort()) {
+    const nonEmpty = lineup.mapPositions[mapId].filter(f => f.placements.length > 0);
     if (nonEmpty.length > 0) {
       compactMaps[mapId] = nonEmpty;
     }
   }
   const manualRounds = lineup.rounds.filter(r => r.isManual);
-  const payload: CompactSharePayload = {
+  return {
     v: 1,
     s: lineup.seasonId,
     t: lineup.title,
@@ -190,6 +187,17 @@ export async function encodeLineupShareCode(lineup: WorkshopLineup): Promise<str
     ...(manualRounds.length ? { mr: manualRounds } : {}),
     ...(Object.keys(compactMaps).length ? { mp: compactMaps } : {}),
   };
+}
+
+export function computeLineupContentKey(lineup: WorkshopLineup): string {
+  return JSON.stringify(buildCompactSharePayload(lineup));
+}
+
+export async function encodeLineupShareCode(lineup: WorkshopLineup): Promise<string> {
+  if (!validLineup(lineup)) {
+    throw new Error('当前阵容数据结构无效，无法生成分享码');
+  }
+  const payload = buildCompactSharePayload(lineup);
   const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
   const compressed = await deflateRaw(jsonBytes);
   return `${SHARE_PREFIX}${bytesToBase64Url(compressed)}`;

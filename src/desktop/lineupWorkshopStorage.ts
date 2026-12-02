@@ -3,6 +3,7 @@ import {
   validLineup,
   type WorkshopLineup,
 } from '../shared/lineupSchema';
+import { computeLineupContentKey } from '../shared/lineupShareCode';
 import { isIdbImageRef, resolveLineupImageUrl } from './lineupImageStore';
 
 const DRAFT_KEY = 'stronghold.workshop.draft.v1';
@@ -91,6 +92,29 @@ export function upsertSavedWorkshopLineup(lineup: WorkshopLineup, storage?: Stor
     store.setItem(SAVED_KEY, JSON.stringify([{ ...cleaned, updatedAt: new Date().toISOString() }, ...rest]));
     return true;
   } catch { return false; }
+}
+export function findDuplicateSavedWorkshopLineup(
+  lineup: WorkshopLineup,
+  storage?: Store,
+): WorkshopLineup | null {
+  try {
+    if (!validLineup(lineup)) return null;
+    const cleaned = sanitizeWorkshopLineupLegacyImages(lineup).lineup;
+    const targetKey = computeLineupContentKey(cleaned);
+    const saved = loadSavedWorkshopLineups(storage);
+    return saved.find(item => item.id === cleaned.id || computeLineupContentKey(item) === targetKey) ?? null;
+  } catch { return null; }
+}
+export function importSavedWorkshopLineup(
+  lineup: WorkshopLineup,
+  storage?: Store,
+): { ok: boolean; duplicate: boolean; lineup: WorkshopLineup } {
+  const existing = findDuplicateSavedWorkshopLineup(lineup, storage);
+  if (existing) {
+    return { ok: true, duplicate: true, lineup: existing };
+  }
+  const ok = upsertSavedWorkshopLineup(lineup, storage);
+  return { ok, duplicate: false, lineup };
 }
 export function deleteSavedWorkshopLineup(id: string, storage?: Store): boolean {
   try {
