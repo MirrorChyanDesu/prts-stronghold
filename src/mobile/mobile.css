@@ -383,7 +383,7 @@
 .m-scroll.is-guide { padding:0; }
 .m-guide-page { position:relative; }
 .m-guide-workbar { z-index:5; gap:7px; }
-.m-guide-workbar > strong { flex:1; }
+.m-guide-workbar > strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .m-round-select { position:relative; flex:none; }
 .m-round-trigger { --tag-bg:var(--accent-endfield); gap:2px; padding:3px 6px; min-height:24px; font:800 13px/1.2 var(--font-mono)!important; color:var(--accent-endfield-fg); }
 .m-round-menu {

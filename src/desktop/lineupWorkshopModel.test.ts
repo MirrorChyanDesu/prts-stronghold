@@ -1212,7 +1212,7 @@ test('banPolicy, compact cardCovenants, coverOps, critical operator faction link
   assert.deepEqual(effective.criticalOperators, ['砾', '“暴躁铁皮”']);
 
   const comp = w.workshopLineupToMetaCompGuide(l, catalog);
-  assert.deepEqual(comp.covenants, ['3卡西米尔（刚需）', '2乌萨斯（刚需）', '2不屈', '2灵巧', '1奇迹', '1远见']);
+  assert.deepEqual(comp.covenants, ['3卡西米尔（刚需）', '2乌萨斯（刚需）', '2不屈', '2灵巧']);
   assert.ok(comp.covenants.every(c => !c.includes('按需')));
   assert.deepEqual(comp.cardCovenants, ['3卡西米尔（刚需）', '2乌萨斯（刚需）']);
   assert.deepEqual(comp.coverOps, ['折桠', '砾', '“暴躁铁皮”']);
@@ -1259,9 +1259,10 @@ test('banPolicy, compact cardCovenants, coverOps, critical operator faction link
     ...l,
     banPolicy: { strictCoreOnly: false, criticalOperators: ['砾'], coreCovenants: ['乌萨斯'] },
   }, catalog);
-  assert.equal(nonStrictMulti.cardCovenants?.length, 5);
+  assert.equal(nonStrictMulti.cardCovenants?.length, 4);
   assert.equal(nonStrictMulti.cardCovenants?.[0], '2乌萨斯（刚需）');
   assert.ok(nonStrictMulti.cardCovenants?.some(c => c.includes('卡西米尔')));
+  assert.ok(nonStrictMulti.cardCovenants?.every(c => !c.includes('1奇迹') && !c.includes('1远见')));
 
   // Workshop SSR verifies externalized topbar, saveSuccess cleanup, omitted 按需 & kept 刚需 pills
   const activeFinalStage = withPolicy.stages.at(-1)!.id;
@@ -1343,4 +1344,37 @@ test('infographic v2 helpers: strip prefixes, prep warning, stage diff, equip ic
   assert.equal(sections.mapEntry, null);
   assert.ok(sections.gear.length > 200);
   assert.ok(!sections.gear.includes('…'));
+});
+
+test('terminal stage anchors global alliances, heals stale earlier-stage snapshots, and hides unactivated filler bonds', () => {
+  let l = w.createDefaultWorkshopLineup(catalog);
+  const earlyId = l.stages[0].id;
+  const finalId = l.stages[2].id;
+
+  // Populate final stage with 5 阿戈尔 + 3 不屈 + 1 坚守 + 1 突袭 + 1 卡西米尔
+  for (const name of ['风丸', '乌尔比安', '幽灵鲨', '深巡', '斯卡蒂', '砾', '克莱门莎']) {
+    l = w.addUnitToStage(l, finalId, name, catalog).lineup;
+  }
+  assert.equal(l.alliances.find(a => a.name === '阿戈尔')?.count, 5);
+  assert.equal(l.alliances.find(a => a.name === '不屈')?.count, 3);
+
+  // Editing an earlier stage must NOT overwrite global terminal alliances
+  l = w.addUnitToStage(l, earlyId, '折桠', catalog).lineup;
+  assert.equal(l.alliances.find(a => a.name === '阿戈尔')?.count, 5);
+  assert.equal(l.alliances.find(a => a.name === '不屈')?.count, 3);
+
+  // Legacy comp whose saved alliances accidentally captured an earlier stage is healed to terminal stage
+  const staleLineup: w.WorkshopLineup = {
+    ...l,
+    alliances: w.computeLineupAlliances(l, earlyId, catalog),
+  };
+  const guide = w.workshopLineupToMetaCompGuide(staleLineup, catalog);
+  assert.ok(guide.covenants.some(c => c.startsWith('5阿戈尔')));
+  assert.ok(guide.covenants.some(c => c.startsWith('3不屈')));
+  // Unactivated 1-count fillers (1坚守, 1突袭, 1卡西米尔) are hidden automatically
+  assert.ok(!guide.covenants.some(c => c.includes('坚守') || c.includes('突袭') || c.includes('卡西米尔')));
+  assert.equal(guide.phases[2].covenantTarget.includes('1坚守'), false);
+  assert.equal(guide.phases[2].covenantTarget.includes('1突袭'), false);
+  assert.ok(guide.phases[2].covenantTarget.includes('5阿戈尔'));
+  assert.ok(guide.phases[2].covenantTarget.includes('3不屈'));
 });

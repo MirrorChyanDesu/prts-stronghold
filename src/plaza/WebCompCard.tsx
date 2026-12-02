@@ -180,7 +180,7 @@ export const WebCompCard: React.FC<WebCompCardProps> = React.memo(({
           </span>
         </div>
 
-        <h3 className="wc-title">{comp.title || '未命名阵容'}</h3>
+        <h3 className="wc-title" title={comp.title || '未命名阵容'}>{comp.title || '未命名阵容'}</h3>
         <div className="wc-strat-row">
           <StrategyBadge text={comp.strategist || '任意策略家'} compact />
         </div>

@@ -92,7 +92,7 @@
 .d-card-kicker { display:flex; align-items:center; justify-content:flex-start; gap:6px; font-size:11px; min-width:0; }
 .d-card-kicker > span:first-child { color:#f6d175; background:#342d1c; border:1px solid #6a5730; padding:2px 6px; border-radius:4px; white-space:nowrap; flex:none; }
 .d-card-kicker small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#a6b2c5; }
-.d-comp-card h3 { font-size:15px; font-weight:800; line-height:1.35; text-wrap:initial; min-height:21px; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.d-comp-card h3 { font-size:15px; font-weight:800; line-height:1.35; min-height:21px; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .d-preview-ops { display:flex; justify-content:flex-start; align-items:flex-start; gap:10px; padding:5px 3px 0; }
 .d-preview-ops > div { min-width:0; flex:0 0 42px; width:42px; }
 .d-preview-ops .w-12 { width:42px; height:42px; border-radius:7px; }
@@ -116,9 +116,9 @@
 .d-empty { align-self:center; grid-column:1/-1; text-align:center; color:#9caec1; }
 .desktop-app:has(.desktop-page:not([hidden]) .d-guide) .d-global-header { background:#1c201f; border-color:#50564f; }
 .d-guide { --d-line:#545b55; --d-muted:#4b5956; --d-ink:#202523; --d-cold:#9bd7f4; --d-signal:#f5df3e; height:100%; display:grid; grid-template-rows:52px minmax(0,1fr) 43px; gap:0; border:1px solid var(--d-line); background:#202523; }
-.d-guide-header { display:flex; align-items:center; gap:10px; padding:7px 12px; border:0; border-bottom:1px solid var(--d-line); background:#262b28; border-radius:0; }
-.d-guide-title { flex:1; min-width:0; }
-.d-guide-title h1 { font-size:clamp(16px,1.6vw,23px); font-weight:850; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-wrap:initial; }
+.d-guide-header { display:flex; align-items:center; gap:10px; padding:7px 12px; border:0; border-bottom:1px solid var(--d-line); background:#262b28; border-radius:0; overflow:hidden; }
+.d-guide-title { flex:1; min-width:0; overflow:hidden; }
+.d-guide-title h1 { font-size:clamp(15px,1.45vw,21px); font-weight:850; line-height:1.25; margin:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .d-guide-header select { width:108px; padding:6px; font-size:12px; background:#292f2c; border:1px solid #59625d; border-radius:2px; color:#e4e9e5; }
 .d-guide .d-button, .d-guide .d-icon { border-color:#59625d; border-radius:2px; background:#2c322e; }
 .d-guide .d-button:hover:not(:disabled), .d-guide .d-icon:hover:not(:disabled) { background:#394744; border-color:var(--d-cold); }

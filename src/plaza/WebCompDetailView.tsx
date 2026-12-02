@@ -288,7 +288,7 @@ export function WebCompDetailView({
             <StrategyBadge text={comp.strategist} detailed={false} />
           </div>
 
-          <h1 className="wd-title">{comp.title}</h1>
+          <h1 className="wd-title" title={comp.title}>{comp.title}</h1>
           <p className="wd-subtitle">{comp.subtitle}</p>
           {comp.strategistTip && comp.strategistTip !== comp.subtitle && (
             <p className="wd-strat-tip">策略家与定位提示：{comp.strategistTip}</p>

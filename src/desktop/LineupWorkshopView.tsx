@@ -288,13 +288,12 @@ function normalizeLineupAlliancesForGuide(
   activeStageId: string,
   catalog: SeasonCatalog,
 ): WorkshopLineup {
-  if (lineup.alliances.length > 0) return lineup;
-  const fallbackStage =
+  const targetStage =
     [...lineup.stages].reverse().find(s => s.units.length > 0)
     ?? lineup.stages.find(s => s.id === activeStageId)
     ?? lineup.stages[0];
-  if (!fallbackStage) return lineup;
-  return { ...lineup, alliances: computeLineupAlliances(lineup, fallbackStage.id, catalog) };
+  if (!targetStage) return lineup;
+  return { ...lineup, alliances: computeLineupAlliances(lineup, targetStage.id, catalog) };
 }
 
 function downloadJsonFile(filename: string, content: string) {
@@ -1850,8 +1849,9 @@ export function LineupWorkshopView({
               type="text"
               className={`w-input w-title-input${highlightTarget === 'title' ? ' w-highlight-pulse' : ''}`}
               value={lineup.title}
+              maxLength={28}
               onChange={e => applyEdit(prev => ({ ...prev, title: e.target.value }))}
-              placeholder="输入阵容名称，如：乌萨斯公式化运营"
+              placeholder="输入阵容名称（28 字内，如：不屈阿戈尔 · 乌尔比安）"
               aria-label="阵容标题（必填）"
               required
             />

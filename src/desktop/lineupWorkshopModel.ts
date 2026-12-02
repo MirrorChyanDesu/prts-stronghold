@@ -35,7 +35,9 @@ export const DEFAULT_WORKSHOP_TEMPLATE_ID = 'ursus-gravel-machine';
 export const DEFAULT_WORKSHOP_TEMPLATE_TITLE = '默认模板';
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, Math.trunc(value)));
-const finalStageId = (l: WorkshopLineup) => l.stages.at(-1)?.id ?? '';
+export const terminalAllianceStageId = (l: WorkshopLineup, fallbackStageId = '') =>
+  [...l.stages].reverse().find(s => s.units.length > 0)?.id ?? fallbackStageId ?? l.stages.at(-1)?.id ?? '';
+const finalStageId = (l: WorkshopLineup) => terminalAllianceStageId(l);
 const stageName = (index: number, start: number, end: number) => `${index + 1}·${start}-${end}回合`;
 function newStage(index: number, start: number, end: number, level: number): WorkshopStage {
   return {id: `stage-${index + 1}`, name: stageName(index, start, end), startRound: start, endRound: end,
@@ -159,8 +161,30 @@ export function computeLineupAlliances(lineup: WorkshopLineup, activeStageId: st
     return {name, count: ops.size, required: override ?? (core && ops.size >= 3)};
   });
 }
+export function isActivatedAlliance(
+  alliance: Pick<WorkshopAlliance, 'name' | 'count'>,
+  catalog = getActiveSeasonCatalog(),
+): boolean {
+  const threshold = catalog.covenantThresholds[alliance.name] ?? 2;
+  return alliance.count >= threshold;
+}
+export function filterDisplayAlliances(
+  alliances: readonly WorkshopAlliance[],
+  catalog = getActiveSeasonCatalog(),
+  { includeRequired = true }: { includeRequired?: boolean } = {},
+): WorkshopAlliance[] {
+  const kept = alliances.filter(a => (includeRequired && a.required) || isActivatedAlliance(a, catalog));
+  return kept.length > 0 ? kept : [...alliances];
+}
+function allianceSignature(alliances: readonly Pick<WorkshopAlliance, 'name' | 'count'>[]): string {
+  return [...alliances]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(a => `${a.name}:${a.count}`)
+    .join('|');
+}
 function withAlliances(lineup: WorkshopLineup, stageId: string, catalog: SeasonCatalog) {
-  return {...lineup, alliances: computeLineupAlliances(lineup, stageId, catalog)};
+  const targetStageId = terminalAllianceStageId(lineup, stageId);
+  return {...lineup, alliances: computeLineupAlliances(lineup, targetStageId, catalog)};
 }
 export function toggleAllianceRequired(lineup: WorkshopLineup, name: string) {
   const current = lineup.alliances.find(a => a.name === name);
@@ -390,13 +414,32 @@ function parseEliteToken(token: string): WorkshopUnitElite | undefined {
 }
 
 export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = getActiveSeasonCatalog()): MetaCompGuide {
-  const covenants = lineup.alliances.map(a => `${a.count}${a.name}${a.required ? '（刚需）' : ''}`);
-  const effectiveBan = resolveEffectiveBanPolicy(lineup);
-  const allianceByName = new Map(lineup.alliances.map(a => [a.name, a]));
+  const terminalId = terminalAllianceStageId(lineup);
+  let effectiveAlliances = lineup.alliances;
+  if (terminalId && lineup.stages.length > 1) {
+    const terminalAlliances = computeLineupAlliances(lineup, terminalId, catalog);
+    const savedSig = allianceSignature(lineup.alliances);
+    const terminalSig = allianceSignature(terminalAlliances);
+    if (lineup.alliances.length === 0) {
+      effectiveAlliances = terminalAlliances;
+    } else if (savedSig !== terminalSig) {
+      const matchedEarlierStage = lineup.stages.some(
+        s => s.id !== terminalId && s.units.length > 0 && allianceSignature(computeLineupAlliances(lineup, s.id, catalog)) === savedSig,
+      );
+      if (matchedEarlierStage) {
+        effectiveAlliances = terminalAlliances;
+      }
+    }
+  }
+  const displayAlliances = filterDisplayAlliances(effectiveAlliances, catalog, { includeRequired: true });
+  const effectiveLineup = effectiveAlliances === lineup.alliances ? lineup : { ...lineup, alliances: effectiveAlliances };
+  const covenants = displayAlliances.map(a => `${a.count}${a.name}${a.required ? '（刚需）' : ''}`);
+  const effectiveBan = resolveEffectiveBanPolicy(effectiveLineup);
+  const allianceByName = new Map(displayAlliances.map(a => [a.name, a]));
   const selectedSet = new Set(effectiveBan.coreCovenants);
   const cardCovenantNames = effectiveBan.strictCoreOnly
-    ? (effectiveBan.coreCovenants.length > 0 ? effectiveBan.coreCovenants : getDefaultCardCovenantNames(lineup, 4))
-    : [...lineup.alliances]
+    ? (effectiveBan.coreCovenants.length > 0 ? effectiveBan.coreCovenants : getDefaultCardCovenantNames({ ...effectiveLineup, alliances: displayAlliances }, 4))
+    : [...displayAlliances]
         .sort((a, b) =>
           Number(selectedSet.has(b.name)) - Number(selectedSet.has(a.name))
           || Number(b.required) - Number(a.required)
@@ -404,7 +447,7 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
         .slice(0, 5)
         .map(a => a.name);
   const cardCovenants = cardCovenantNames.map(name => {
-    const a = allianceByName.get(name);
+    const a = allianceByName.get(name) ?? effectiveAlliances.find(item => item.name === name);
     return a ? `${a.count}${a.name}${a.required ? '（刚需）' : ''}` : name;
   });
   const tips = lineup.summary.gear.split('\n').filter(Boolean);
@@ -421,9 +464,10 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
       if (equips) tips.push(`${s.name} · ${u.opId}：${equips}`);
       return {name: u.opId, tier: romanTiers[u.tier - 1] ?? 'I', role: u.isCore ? '核心' : '上阵', note: [loadout, u.note].filter(Boolean).join('\n')};
     });
+    const stageAlliances = filterDisplayAlliances(computeLineupAlliances(lineup, s.id, catalog), catalog, { includeRequired: false });
     return {
       phaseName: s.name, rounds: `${s.startRound}~${s.endRound}回合`, shopTier: `${s.recommendedLevel}本`,
-      covenantTarget: computeLineupAlliances(lineup, s.id, catalog).map(a => `${a.count}${a.name}`).join(' / '),
+      covenantTarget: stageAlliances.map(a => `${a.count}${a.name}`).join(' / '),
       fieldOperators, benchOperators: lineup.prepZone.map(name => ({name, tier: operator(name, catalog)?.tierRoman ?? '', note: '整备区'})),
       keyActions: s.stageNote.split('\n').filter(Boolean),
     };

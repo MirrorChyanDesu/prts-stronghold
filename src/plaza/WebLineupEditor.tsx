@@ -196,7 +196,10 @@ const DockEquipCard = React.memo(function DockEquipCard({
 
 function normalizeForSave(lineup: WorkshopLineup, stageId: string, catalog: SeasonCatalog): WorkshopLineup {
   const withRounds = recomputeDerivedRounds(lineup);
-  const targetStage = withRounds.stages.find(s => s.id === stageId) ?? withRounds.stages.at(-1);
+  const targetStage =
+    [...withRounds.stages].reverse().find(s => s.units.length > 0)
+    ?? withRounds.stages.find(s => s.id === stageId)
+    ?? withRounds.stages.at(-1);
   return {
     ...withRounds,
     alliances: computeLineupAlliances(withRounds, targetStage?.id ?? '', catalog),
@@ -858,15 +861,15 @@ export function WebLineupEditor({
 
             <div className="we-form-grid">
               <label className="we-field we-span-2">
-                <span>阵容标题（必填，2–40 字）</span>
+                <span>阵容标题（必填，2–28 字）</span>
                 <input
                   ref={titleInputRef}
                   type="text"
                   className="we-input we-title-input"
                   value={lineup.title}
-                  maxLength={60}
+                  maxLength={28}
                   onChange={e => applyEdit(prev => ({ ...prev, title: e.target.value }))}
-                  placeholder="例如：森蚺沙砾机 · 不屈卡西（让人 3 秒看懂核心玩法）"
+                  placeholder="例如：森蚺沙砾机 · 不屈卡西（28 字内说清核心）"
                 />
               </label>
 
