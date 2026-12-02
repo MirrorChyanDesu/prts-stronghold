@@ -108,7 +108,7 @@ npm run build
   - 三端生产构建 `npm run build:telemetry` → `npm run build:plaza` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
   - 真窗 Chrome Headless + CDP 双视口（`1440×900` & `1024×700`）与线上实测全绿：默认进入 `序列 I` 空态引导、`序列 0` 切回、`全部/本地/线上/☆ 收藏` 严格单选互斥、线上短码 `PRTS#PHX8JRLZ` 实测导入成功、`阵容评论` 首次与二次切签均 0ms 秒开（底部留白 `2px`、底置输入栏 `34px`）、工坊模板弹窗仅显示 1 张 `默认模板` 卡与 `序列 I` 徽章，双视口零报错零溢出
   - **线上生产全链路验收通过**：
-    - 后端 API：`https://api.arknightsprts.ggff.net`（`prts-stronghold-api` Version `2e250610-5e56-4c30-ab78-466be99a5d8a`，已迁入 D1 `0002_plaza_auth_comments.sql` + `0003_share_codes.sql` + **`0004_tickets.sql`**，`releases` 表 `2.2.0-p4`/`2.2.3-p4`/`2.4.0-p35` 100% 保留、`SUPER_ADMIN_EMAILS=qingshihen@gmail.com` 超管删阵/删评/工单收件箱与 R2 截图+MP4/WebM Range 流式播放全生效、已清理两套测试重复「默认模板」、R2 `prts-stronghold-media` 与 40 套官方公式完好）
+    - 后端 API：`https://api.arknightsprts.ggff.net`（`prts-stronghold-api` Version `2e250610-5e56-4c30-ab78-466be99a5d8a`，已迁入 D1 `0002_plaza_auth_comments.sql` + `0003_share_codes.sql` + **`0004_tickets.sql`**，`releases` 表 `2.2.0-p4`/`2.2.3-p4`/`2.4.0-p36` 100% 保留、`SUPER_ADMIN_EMAILS=qingshihen@gmail.com` 超管删阵/删评/工单收件箱与 R2 截图+MP4/WebM Range 流式播放全生效、已清理两套测试重复「默认模板」、R2 `prts-stronghold-media` 与 40 套官方公式完好）
     - 邮件发信：新购域名 `prts325.top` 托管于 Cloudflare 免费版，阿里云华东1 DirectMail `mail.prts325.top` 四项（DKIM/SPF/DMARC/MX）全绿验证通过，触发地址 `noreply@mail.prts325.top` 实测向真实 QQ 邮箱发送验证码返回 HTTP `200`；RAM 子账号 `prts-directmail` 仅绑定最小策略 `PRTSDirectMailSendOnly`（仅 `dm:SingleSendMail`）
     - 零扣费硬熔断：R2 存储 `8.0 GB` / 月写 `20 万` / 月回源读 `150 万` + D1 前置拦截随机 404（0 R2 读消耗）+ Cloudflare 1 年边缘缓存；阿里云发信按北京时间（UTC+8）日限 `180` + 累计免费池 `1,900` 硬顶
     - 公网网页广场：**`https://plaza.prts325.top`**（Cloudflare Workers Static Assets `prts-stronghold-plaza`，Version ID `3d2b5179-fafb-4aa0-9614-5de540c876b0`，已设默认主题为 **「"全能的"可露希尔」卫戍终端主题**（`prts-plaza-theme-v2`，支持顶栏自由切回「工业黑金」并持久化），通过 **7 视口（`360×800` / `390×844` / `430×932` / `768×1024` / `1024×700` / `1440×900` / `1920×1080`）× 5 路由 × 29 项真窗压测零异常**，修复手机端 `/wiki` 侧栏默认收起与窄屏上下堆叠、页签换行与表格独立横滑、360px 顶栏去裁切与下载弹窗内部横滚条；实网校验 `/`、`plaza-DQBm9oZC.css` (`text/css`)、`plaza-C4N1ZBdT.js` (`text/javascript`) 与 `PactEncyclopediaHub-DHlIXKEd.js` (`text/javascript`) 全返回 `200 OK`）
@@ -174,8 +174,8 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（自测端 `2.4.0` 已授权验证通过后自动推送；向 `2.2.3` / `2.2.0` 放量及 `tag` / Release 仍须明确指令）**：
   - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
-  - **线上 `stable` 频道当前热更（2026-12-02 14:35 校验通过）**：
-    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p35`**（KV `hot-p35/PRTS-HotUI-stronghold-p35.zip`，`5,285,166 B`，`sha256=4869041cc59c…`，优化热更新弹窗移除底部技术标签与右侧留白、改为聚焦结构化更新内容清单，升级回退为优先「回退上一版本」，并移除 `04 战术资料` 基于跟打阵容的「阵容核」标签/高亮框/筛选入口，带齐 77 项增量静态资源，`x-prts-asset-origin=kv`）。
+  - **线上 `stable` 频道当前热更（2026-12-02 15:05 校验通过）**：
+    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p36`**（KV `hot-p36/PRTS-HotUI-stronghold-p36.zip`，`5,292,143 B`，`sha256=60cd0dc61fd8…`，完成 PC 模拟器抽屉、PC Lite 宽屏/模拟器窄栏、Android Full（无工坊与趣味工具）与 Android Lite 全端辐射适配：双主题、统一菜单、截图/视频工单反馈、新版热更弹窗与回退上一版本，带齐 77 项增量静态资源，`x-prts-asset-origin=kv`；`telemetry` 与 `android` 线上通道待指令放量）。
     - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
     - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
