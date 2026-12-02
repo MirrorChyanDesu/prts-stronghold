@@ -16,10 +16,11 @@
   - `products/telemetry/`（独立纯净版 · A 模式）：卫戍战报仪 · Stronghold Telemetry，仅保留战报与 Boss 路线参照，剥离攻略图与桌面盟约 OCR，使用 `com.stronghold.telemetry` 与独立签名。
 - 共享战报代码（前端、Electron、Android Java）必须通过 `src/brand/productBrand.ts`、`products/<id>/product.json` 或 Android 资源读取品牌与路径，**禁止在共享源码中硬编码单一产品名称**；切换构建产品（`-Product stronghold | telemetry`）不得弄脏工作区已跟踪文件。
 
-## 3. 跨设备接续同步
+## 3. 跨设备接续与上下班口令
 
-- 跨电脑（如家里电脑 ↔ 常用电脑）接续开发时，优先执行 `git pull --ff-only origin main` 并阅读 [docs/HANDOFF.md](docs/HANDOFF.md) 与 `git log -n 10 --oneline` 以恢复最新上下文；协作规则与技能统一沉淀在本仓库 `AGENTS.md` 与 `.agents/skills/`（本机全局 `GEMINI.md` 留空），确保双机随 Git 自动双向同步。
-- 完成重要里程碑或准备换机收工时，同步更新 `docs/HANDOFF.md` 中的「当前状态快照」并一并推送到 `origin/main`。
+- **双机规则同步**：全部协作规则与技能统一沉淀在本仓库 `AGENTS.md` 与 `.agents/skills/`（本机全局 `GEMINI.md` 留空），随 `origin/main` 自动双向同步；里程碑或换机收工前同步覆写 [docs/HANDOFF.md](docs/HANDOFF.md) 精简快照并推送。
+- **快捷口令「上班」**：执行 `git fetch origin && git status --short`，工作区干净则 `git pull --ff-only origin main`（有未提交改动或并发施工先汇报不强覆盖），**拉取后重读**最新 `AGENTS.md`、`.agents/skills/`、[docs/HANDOFF.md](docs/HANDOFF.md) 与 `git log -n 10 --oneline`，输出 ≤5 行接续简报待拍板。
+- **快捷口令「下班」**：先核对后台任务与并发会话防误提交（严禁盲目 `git add -A`），有源码改动时跑完 `npm test` 与三端构建（`build:telemetry → build:plaza → build`，`dist/` 留 `stronghold`），覆写精简版 [docs/HANDOFF.md](docs/HANDOFF.md) 快照（含线上服务/热更/底壳与代码差异及下一步），推送 `origin/main` 并返回 commit hash 与 3 行摘要。
 
 ## 4. 数据、多模型分流、热更与线上同步铁律
 
