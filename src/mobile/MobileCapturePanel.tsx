@@ -487,8 +487,9 @@ export function resolveMobileNextTwoWaves(
 }
 
 function fmtTelemetryWan(n: number): string {
-  if (n >= 10000) return `${(n / 10000).toFixed(1)}万`;
-  return n.toLocaleString('zh-CN');
+  const safe = Number.isFinite(n) ? n : 0;
+  if (safe >= 10000) return `${(safe / 10000).toFixed(1)}万`;
+  return safe.toLocaleString('zh-CN');
 }
 
 export function MobileSeatCards({
@@ -683,29 +684,30 @@ export function MobileBossRankCard({
   brand?: 'full' | 'telemetry';
   iconClassName?: string;
 }) {
-  if (!boss || (boss.teamDamage <= 0 && boss.hp < 0)) return null;
+  if (!boss || (!Number.isFinite(boss.teamDamage) && !Number.isFinite(boss.hp)) || ((boss.teamDamage ?? 0) <= 0 && (boss.hp ?? -1) < 0)) return null;
   const selfNameColor = brand === 'full' ? '#ffe600' : '#67e8f9';
+  const players = Array.isArray(boss.players) ? boss.players : [];
   return (
     <section className="mlite-panel mlite-boss-panel" aria-label="首领实时战况">
       <div className="mlite-panel-head">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
           <Swords size={12} />
           <MobileEnemyIcon id={boss.enemyId} size={16} className={iconClassName} />
-          {boss.name} · {boss.hpPct >= 0 ? `HP ${boss.hpPct}%` : '首领战'}
+          {boss.name || '首领'} · {(boss.hpPct ?? -1) >= 0 ? `HP ${boss.hpPct}%` : '首领战'}
         </span>
         <span className="mlite-boss-total">
-          全队 {fmtTelemetryWan(boss.teamDamage)} ({fmtTelemetryWan(boss.teamDps)}/s)
+          全队 {fmtTelemetryWan(boss.teamDamage ?? 0)} ({fmtTelemetryWan(boss.teamDps ?? 0)}/s)
         </span>
       </div>
       <div className="mlite-boss-rows">
-        {boss.players.map(p => (
+        {players.map(p => (
           <div key={p.seat} className="mlite-boss-row">
             <b style={{ color: p.rank === 1 ? '#fde047' : '#94a3b8', minWidth: 20 }}>#{p.rank}</b>
             <span className="mlite-boss-name" style={{ color: p.isSelf ? selfNameColor : '#e2e8f0' }}>
               {p.isSelf ? '我·' : ''}{p.name}
             </span>
-            <b style={{ color: '#ffffff' }}>{fmtTelemetryWan(p.damage)}</b>
-            <span className="mlite-boss-share">{p.sharePct.toFixed(1)}%</span>
+            <b style={{ color: '#ffffff' }}>{fmtTelemetryWan(p.damage ?? 0)}</b>
+            <span className="mlite-boss-share">{(p.sharePct ?? 0).toFixed(1)}%</span>
           </div>
         ))}
       </div>

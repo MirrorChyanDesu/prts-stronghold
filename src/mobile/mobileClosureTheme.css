@@ -382,44 +382,184 @@
   }
 }
 
-/* ==================== CLOSURE ("全能的"可露希尔) THEME FOR ANDROID FULL & LITE ==================== */
+/* ==================== CLOSURE ("全能的"可露希尔) ROOT TOKENS & TYPOGRAPHY ==================== */
+.mobile-app,
+.mlite-root,
+.ms-root {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme="closure"] {
+  --bg-canvas: #080a20;
+  --bg-surface: #111334;
+  --bg-elevated: #191d4a;
+  --border-hairline: #3b49b8;
+  --border-active: #1cf2ff;
+  --border-yellow: #1cf2ff;
+  --accent-endfield: #ffd83d;
+  --accent-endfield-fg: #091026;
+  --accent-prts: #1cf2ff;
+  --accent-crisis: #ff2e93;
+  --text-primary: #eef3ff;
+  --text-secondary: #b6c4f0;
+  --text-muted: #8b9cd6;
+}
+
+html[data-theme="closure"] :is(
+  .m-workbar strong,
+  .m-plan-title,
+  .m-card h2,
+  .m-section-heading h1,
+  .m-sysmenu-head h2,
+  .mlite-brand-name,
+  .m-quick-plan strong
+) {
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
+}
+
+html[data-theme="closure"] :is(
+  .m-plan-rank,
+  .m-plan-score,
+  .m-compact-count,
+  .m-plan-diff,
+  .m-tags span,
+  .m-round-trigger,
+  .m-all-wave-r,
+  .mlite-pill,
+  .mlite-wave-badge
+) {
+  font-family: var(--font-mono);
+}
+
+/* ==================== CLOSURE THEME FOR ANDROID FULL & OVERLAY HUD ==================== */
 html[data-theme="closure"] .mobile-app {
   --m-bg: #080a20;
   --m-card: #12153d;
   --m-line: #3647b8;
   --m-accent: #1cf2ff;
   --m-muted: #9aaae0;
-  background: radial-gradient(circle at 12% 0%, rgba(43, 62, 240, 0.26), transparent 48%),
-    radial-gradient(circle at 88% 100%, rgba(255, 46, 147, 0.16), transparent 44%),
+  background:
+    radial-gradient(ellipse 72% 40% at 92% 4%, rgba(255, 46, 147, 0.16), transparent 58%),
+    radial-gradient(ellipse 68% 42% at 8% 8%, rgba(35, 53, 240, 0.28), transparent 58%),
+    linear-gradient(to right, rgba(92, 114, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(92, 114, 255, 0.07) 1px, transparent 1px),
     #080a20;
+  background-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px, 100% 100%;
   color: #eef3ff;
 }
 html[data-theme="closure"] .m-workbar,
-html[data-theme="closure"] .m-header {
+html[data-theme="closure"] .m-header,
+html[data-theme="closure"] .m-guide-workbar {
   background: rgba(10, 12, 36, 0.96);
   border-bottom: 2px solid #2b3ef0;
+  box-shadow: 0 3px 16px rgba(28, 242, 255, 0.1);
 }
 html[data-theme="closure"] .m-icon-button {
   background: #14194a;
-  border-color: #3647b8;
+  border-color: #3b49b8;
   color: #dce6ff;
+}
+html[data-theme="closure"] .m-icon-button:hover:not(:disabled) {
+  border-color: #1cf2ff;
+  color: #ffffff;
 }
 html[data-theme="closure"] .m-card,
 html[data-theme="closure"] .m-plan {
   background: linear-gradient(180deg, rgba(20, 24, 66, 0.94), rgba(12, 15, 44, 0.96));
   border-color: #3647b8;
 }
-html[data-theme="closure"] .m-quick-plan-row.is-first .m-quick-plan,
+html[data-theme="closure"] .m-plan.is-fav {
+  border-color: #ff2e93;
+}
+html[data-theme="closure"] .m-quick-plan-row {
+  background: linear-gradient(135deg, rgba(20, 25, 70, 0.94), rgba(14, 16, 48, 0.96));
+  border-color: #3b49b8;
+}
+html[data-theme="closure"] .m-quick-plan-row.is-first,
 html[data-theme="closure"] .m-plan.is-selected {
   border-color: #1cf2ff;
-  box-shadow: 0 0 0 1px rgba(28, 242, 255, 0.3);
+  box-shadow: inset 2px 0 0 #1cf2ff, 0 0 0 1px rgba(28, 242, 255, 0.25);
+}
+html[data-theme="closure"] .m-quick-plan {
+  background: transparent;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .m-quick-rank {
+  background: rgba(35, 53, 240, 0.35);
+  border-color: #4960ff;
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-quick-rank.is-fav {
+  background: linear-gradient(135deg, #2335f0, #ff2e93);
+  color: #ffffff;
+}
+
+/* Compact Plans Toolbar & Cards — eliminate ALL old green/slate/yellow mismatches */
+html[data-theme="closure"] .m-plans-compact-bar {
+  border-bottom-color: #2f3da8;
+}
+html[data-theme="closure"] .m-compact-back {
+  background: #14194a;
+  border-color: #4960ff;
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-compact-count {
+  background: rgba(255, 46, 147, 0.16);
+  border-color: rgba(255, 46, 147, 0.58);
+  color: #ffd83d;
+}
+html[data-theme="closure"] .m-plan-rank {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-plan-score {
+  color: #ffd83d;
+}
+html[data-theme="closure"] .m-star-btn {
+  background: #14194a;
+  border-color: #3b49b8 !important;
+  color: #9aaae0;
+}
+html[data-theme="closure"] .m-star-btn.is-active {
+  background: rgba(255, 216, 61, 0.16);
+  border-color: #ffd83d !important;
+  color: #ffd83d;
+}
+html[data-theme="closure"] .m-plan-go {
+  background: linear-gradient(135deg, #2335f0 0%, #6d28d9 52%, #ff2e93 100%);
+  border-color: #1cf2ff;
+  color: #ffffff;
+  box-shadow: 1.5px 1.5px 0 rgba(28, 242, 255, 0.55);
+}
+html[data-theme="closure"] .m-plan-diff {
+  background: rgba(43, 62, 240, 0.24);
+  border-color: #4960ff;
+  color: #dce6ff;
+}
+html[data-theme="closure"] .m-tags span,
+html[data-theme="closure"] .m-tags-compact span {
+  background: rgba(16, 20, 58, 0.92);
+  border: 1px solid #3647b8;
+  color: #c7d4ff;
+}
+html[data-theme="closure"] .m-text-button,
+html[data-theme="closure"] .m-inline-back {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-ban-result {
+  background: rgba(16, 20, 56, 0.9);
+  border: 1px solid #3647b8;
+  border-radius: 4px;
+  padding: 8px 10px;
 }
 html[data-theme="closure"] .m-ban {
-  background: rgba(20, 26, 74, 0.9);
+  background: rgba(20, 26, 74, 0.92);
   border-color: #3a4dc4;
   color: #dce6ff;
 }
-html[data-theme="closure"] .m-ban.is-banned {
+html[data-theme="closure"] .m-ban.is-banned,
+html[data-theme="closure"] .m-restricted-chips button {
   background: rgba(88, 18, 56, 0.9);
   border-color: #ff2e93;
   color: #ffb8dc;
@@ -435,19 +575,179 @@ html[data-theme="closure"] .m-chips button[aria-pressed="true"] {
   color: #ffffff;
   box-shadow: 2px 2px 0 #ff2e93;
 }
-html[data-theme="closure"] .m-primary {
-  background: linear-gradient(135deg, #2335f0, #5b21b6);
+html[data-theme="closure"] .m-primary,
+html[data-theme="closure"] .m-round-controls .m-primary,
+html[data-theme="closure"] .m-workbar .m-hud-round-nav .m-primary {
+  background: linear-gradient(135deg, #2335f0 0%, #6d28d9 52%, #ff2e93 100%);
   border-color: #1cf2ff;
   color: #ffffff;
+}
+html[data-theme="closure"] .m-scan-toolbar .m-primary {
+  background: linear-gradient(135deg, #2335f0, #1cf2ff);
+  border-color: #1cf2ff;
+  color: #091026;
 }
 html[data-theme="closure"] .m-secondary {
   background: #14194a;
   border-color: #3b49b8;
   color: #e4ecff;
 }
+
+/* Mobile Guide & Overlay HUD Stages in Closure Theme */
+html[data-theme="closure"] .m-guide-tabs,
+html[data-theme="closure"] .m-hud-tabs,
+html[data-theme="closure"] .m-hud-detail-tabs {
+  background: rgba(11, 14, 42, 0.96);
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-guide-tabs button,
+html[data-theme="closure"] .m-hud-tabs button,
+html[data-theme="closure"] .m-hud-detail-tabs button {
+  color: #a6b7eb;
+}
+html[data-theme="closure"] .m-guide-tabs button[aria-pressed="true"],
+html[data-theme="closure"] .m-hud-tabs button[aria-pressed="true"],
+html[data-theme="closure"] .m-hud-detail-tabs button[aria-pressed="true"] {
+  --tag-bg: rgba(35, 53, 240, 0.36);
+  background: rgba(35, 53, 240, 0.36);
+  color: #1cf2ff;
+  box-shadow: inset 0 -2px #1cf2ff;
+}
+html[data-theme="closure"] .m-round-trigger {
+  --tag-bg: #2335f0;
+  background: linear-gradient(135deg, #2335f0, #ff2e93);
+  color: #ffffff;
+}
+html[data-theme="closure"] .m-round-menu {
+  background: #11143a;
+  border-color: #1cf2ff;
+}
+html[data-theme="closure"] .m-round-menu button[aria-pressed="true"] {
+  background: #2335f0;
+  color: #ffffff;
+}
+html[data-theme="closure"] .m-auto-round {
+  background: #14194a;
+  border-color: #3b49b8;
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-guide-action,
 html[data-theme="closure"] .m-round-card {
-  background: linear-gradient(135deg, rgba(35, 53, 240, 0.32), rgba(255, 46, 147, 0.16));
+  background: linear-gradient(135deg, rgba(24, 30, 82, 0.96), rgba(14, 17, 50, 0.97));
   border-color: #4960ff;
+  border-left: 3px solid #1cf2ff;
+}
+html[data-theme="closure"] .m-action-heading,
+html[data-theme="closure"] .m-action-heading button {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-missing-bar {
+  background: rgba(11, 14, 42, 0.92);
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-missing-chip {
+  background: rgba(35, 53, 240, 0.24);
+  border-color: #4960ff;
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-owned-reset {
+  background: #14194a;
+  border-color: #3b49b8;
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .m-guide-page :is(.m-turn-operator, .m-avatar-button) {
+  background: rgba(18, 22, 62, 0.94);
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-card-check {
+  background: rgba(10, 12, 36, 0.88);
+  border-color: #4960ff;
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .m-card-check.is-owned {
+  background: #1cf2ff;
+  border-color: #1cf2ff;
+  color: #091026;
+}
+html[data-theme="closure"] .m-card-check.is-elite {
+  background: #ff2e93;
+  border-color: #ff2e93;
+  color: #ffffff;
+}
+html[data-theme="closure"] .m-live-row {
+  background: rgba(18, 22, 62, 0.92);
+  border-left-color: #1cf2ff;
+}
+html[data-theme="closure"] .m-live-row.is-leak {
+  background: rgba(68, 16, 48, 0.88);
+  border-left-color: #ff2e93;
+}
+html[data-theme="closure"] .m-live-row.is-leak .m-live-tag {
+  color: #ff8bc4;
+}
+html[data-theme="closure"] .m-enemy-chip {
+  background: rgba(14, 18, 52, 0.94);
+  border-color: #3647b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .m-enemy-chip.is-leak {
+  background: rgba(82, 18, 52, 0.9);
+  border-color: #ff2e93;
+}
+html[data-theme="closure"] .m-capture-bar {
+  background: linear-gradient(180deg, rgba(19, 23, 64, 0.94), rgba(12, 15, 44, 0.96));
+  border-color: #3647b8;
+  border-left-color: #1cf2ff;
+}
+html[data-theme="closure"] .m-capture-bar.is-running {
+  border-color: #1cf2ff;
+  background: linear-gradient(90deg, rgba(28, 242, 255, 0.14), rgba(14, 17, 48, 0.95) 60%);
+}
+html[data-theme="closure"] .m-capture-start {
+  background: linear-gradient(135deg, #2335f0, #1cf2ff);
+  border-color: #1cf2ff;
+  color: #091026;
+}
+html[data-theme="closure"] .m-phase-heading select,
+html[data-theme="closure"] .m-loadout-summary,
+html[data-theme="closure"] .m-overview nav button {
+  background: rgba(15, 19, 54, 0.92);
+  border-color: #3647b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .m-action-pill {
+  background: rgba(35, 53, 240, 0.25);
+  border-color: #4960ff;
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-timeline li {
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-timeline li.is-active {
+  background: rgba(35, 53, 240, 0.28);
+  border-left-color: #1cf2ff;
+}
+html[data-theme="closure"] .m-notice {
+  background: rgba(68, 20, 56, 0.55);
+  border-color: rgba(255, 46, 147, 0.55);
+  color: #ffd6eb;
+}
+html[data-theme="closure"] .m-waves-toggle {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.14);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-waves-toggle.is-open {
+  background: #1cf2ff;
+  color: #091026;
+}
+html[data-theme="closure"] .m-all-waves-list {
+  background: #0a0c28;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-all-wave-item {
+  background: rgba(16, 20, 56, 0.92);
+  border-left-color: #3647b8;
 }
 html[data-theme="closure"] .m-round-controls,
 html[data-theme="closure"] .m-bottom-nav {
@@ -485,13 +785,17 @@ html[data-theme="closure"] .m-season-seg {
   background: #0a0c28;
   border-color: #3647b8;
 }
+html[data-theme="closure"] .m-season-seg button {
+  color: #b6c4f0;
+}
 html[data-theme="closure"] .m-season-seg button.is-active {
   background: #2335f0;
   color: #ffffff;
+  box-shadow: 1.5px 1.5px 0 #ff2e93;
 }
 html[data-theme="closure"] .m-share-btn {
-  border-color: rgba(28, 242, 255, 0.55);
-  background: rgba(28, 242, 255, 0.14);
+  border-color: #1cf2ff;
+  background: rgba(35, 53, 240, 0.28);
   color: #1cf2ff;
 }
 html[data-theme="closure"] .m-update-full,
@@ -502,6 +806,34 @@ html[data-theme="closure"] .m-update-dialog button {
   background: #14194a;
   border-color: #4960ff;
   color: #1cf2ff;
+}
+
+/* Mobile Wireless Second Screen (.ms-root) Closure Theme */
+html[data-theme="closure"] .ms-root {
+  background: radial-gradient(circle at 12% 0%, rgba(43, 62, 240, 0.26), transparent 46%),
+    radial-gradient(circle at 88% 100%, rgba(255, 46, 147, 0.16), transparent 42%),
+    #080a20;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .ms-topbar {
+  background: rgba(10, 12, 36, 0.96);
+  border-bottom-color: #2b3ef0;
+  border-top-color: #1cf2ff;
+}
+html[data-theme="closure"] .ms-chip {
+  background: linear-gradient(135deg, #2335f0 0%, #7c3aed 52%, #ff2e93 100%);
+  color: #ffffff;
+}
+html[data-theme="closure"] .ms-tab[aria-selected="true"],
+html[data-theme="closure"] .ms-tab.is-active {
+  background: rgba(35, 53, 240, 0.36);
+  border-color: #1cf2ff;
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .ms-card,
+html[data-theme="closure"] .ms-panel {
+  background: linear-gradient(180deg, rgba(19, 23, 64, 0.94), rgba(12, 15, 44, 0.96));
+  border-color: #3647b8;
 }
 
 /* ==================== ANDROID LITE CAPTURE BAR BASE & CLOSURE ==================== */

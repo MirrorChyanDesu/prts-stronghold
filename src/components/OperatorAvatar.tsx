@@ -10,6 +10,7 @@ export interface OperatorAvatarProps {
   highlightColor?: 'amber' | 'emerald' | 'sky' | 'rose' | 'purple';
   showName?: boolean;
   showTier?: boolean;
+  eager?: boolean;
   className?: string;
 }
 
@@ -44,6 +45,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = React.memo(({
   size = 'md',
   showName = true,
   showTier = true,
+  eager = false,
   className = '',
 }) => {
   const resolvedList = resolveOperatorAvatars(name);
@@ -92,7 +94,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = React.memo(({
             <img
               src={primarySrc}
               alt={primary.cleanName}
-              loading="lazy"
+              loading={eager ? 'eager' : 'lazy'}
               decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setPrimaryStage({ key: primaryKey, idx: primaryIdx + 1 })}
@@ -107,7 +109,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = React.memo(({
           )}
 
           {/* Bottom Gradient Scrim inside Avatar */}
-          <div className="absolute inset-x-0 bottom-0 h-4 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
+          <div className="ak-op-scrim absolute inset-x-0 bottom-0 h-4 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
         </div>
 
         {/* Optional Dual/Combo Operator Second Avatar */}
@@ -138,7 +140,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = React.memo(({
         {/* Roman Numeral Tier Badge (Top-Left, matches Arknights Stronghold UI) */}
         {showTier && effectiveTier && (
           <span
-            className={`absolute -top-1.5 -left-1.5 z-10 font-mono-tabular font-black rounded border shadow ${sizeCfg.tier} ${tierBadgeStyle}`}
+            className={`ak-op-tier-badge absolute -top-1.5 -left-1.5 z-10 font-mono-tabular font-black rounded border shadow ${sizeCfg.tier} ${tierBadgeStyle}`}
           >
             {effectiveTier}
           </span>
