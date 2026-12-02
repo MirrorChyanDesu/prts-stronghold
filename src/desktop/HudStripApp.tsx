@@ -19,7 +19,7 @@ import { CompactOperatorBadge } from './BattleReportTelemetry';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode, type DeckPoolOperator } from './combatTelemetry';
 import { formatCovenantsTooltip, normalizeOperatorName } from './covenantBonds';
 import { computeOperatorOdds } from './deckPoolMath';
-import { HUD_SCALE_SPECS, buildHudBossTeamData, buildHudLeakData } from './hudTelemetryViewModel';
+import { HUD_COLLAPSED_WINDOW_HEIGHT, HUD_SCALE_SPECS, buildHudBossTeamData, buildHudLeakData, buildHudMiniSummary } from './hudTelemetryViewModel';
 import { PRTS_CHART } from './prtsChartKit';
 import { emulatorShortLabel, isEmulatorClientSource, type HudOverlayState, type HudScale } from './battleReports';
 import './desktop.css';
@@ -30,6 +30,38 @@ type HudTab = 'intel' | 'leak' | 'dps';
 type HudDpsSub = 'team' | 'ops';
 
 const HUD_PAGE_STORAGE_KEY = 'prts:hud-normal-page:v2';
+const HUD_COLLAPSED_STORAGE_KEY = 'prts:hud-collapsed:v1';
+
+function readSavedHudCollapsed(): boolean {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      return localStorage.getItem(HUD_COLLAPSED_STORAGE_KEY) === '1';
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function FoldTriangleIcon({ collapsed }: { collapsed: boolean }) {
+  return (
+    <span className={`d-hud-fold-icon${collapsed ? ' is-collapsed' : ''}`} aria-hidden="true">
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
+        <path d="M1.6 2.75h6.8L5 7.95 1.6 2.75z" />
+      </svg>
+    </span>
+  );
+}
+
+function HudDragGripIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <rect x="1.5" y="2" width="11" height="10" rx="1.6" stroke="currentColor" strokeWidth="1.35" />
+      <path d="M1.5 5.2h11" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M9.6 10.1H11V8.7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 const HUD_SCALE_CYCLE: readonly HudScale[] = ['sm', 'md', 'lg'];
 function nextHudScale(current: HudScale): HudScale {
@@ -128,7 +160,143 @@ export default function HudStripApp({
   const [showAllWaves, setShowAllWaves] = useState(false);
   const [expandedBondSeat, setExpandedBondSeat] = useState<number | null>(null);
   const [storageTick, setStorageTick] = useState(0);
+  const [localCollapsed, setLocalCollapsed] = useState<boolean>(() =>
+    previewState ? Boolean(previewState.collapsed) : readSavedHudCollapsed(),
+  );
+  const [localPeeking, setLocalPeeking] = useState(false);
+  const [hoverBright, setHoverBright] = useState(false);
+  const hoverTimerRef = useRef<number | null>(null);
+  const altPeekTimerRef = useRef<number | null>(null);
   const autoSwitchedBossRoundRef = useRef(0);
+
+  const hasNativeCollapse = Boolean(hudApi?.setCollapsed);
+  const isCollapsed = hasNativeCollapse ? Boolean(state.collapsed) : localCollapsed;
+  const isPeeking = isCollapsed && Boolean(state.peeking || localPeeking);
+  const effectivelyCollapsed = isCollapsed && !isPeeking;
+  const collapseShortcutLabel = state.collapseShortcut || 'Alt+Z';
+
+  const setCollapsedState = (nextCollapsed: boolean) => {
+    setLocalPeeking(false);
+    setHoverBright(false);
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (hasNativeCollapse && hudApi?.setCollapsed) {
+      void hudApi.setCollapsed(nextCollapsed);
+      return;
+    }
+    setLocalCollapsed(nextCollapsed);
+    if (!previewState) {
+      try {
+        localStorage.setItem(HUD_COLLAPSED_STORAGE_KEY, nextCollapsed ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  };
+
+  const handleToggleCollapsed = () => {
+    if (state.locked) return;
+    setCollapsedState(!isCollapsed);
+  };
+
+  const handleMiniMouseEnter = () => {
+    if (state.locked) return;
+    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setHoverBright(true);
+    }, 500);
+  };
+
+  const handleMiniMouseLeave = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHoverBright(false);
+  };
+
+  useEffect(() => () => {
+    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    if (altPeekTimerRef.current !== null) window.clearTimeout(altPeekTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (previewState) {
+      setLocalCollapsed(Boolean(previewState.collapsed));
+      setLocalPeeking(Boolean(previewState.peeking));
+    }
+  }, [previewState]);
+
+  // 渲染进程键盘回退：在浏览器预览、焦点在 HUD 或旧原生壳中均支持 Alt+Z / F8 折叠与按住 ~ / Alt 临时窥视
+  useEffect(() => {
+    const clearAltTimer = () => {
+      if (altPeekTimerRef.current !== null) {
+        window.clearTimeout(altPeekTimerRef.current);
+        altPeekTimerRef.current = null;
+      }
+    };
+    const releasePeek = () => {
+      clearAltTimer();
+      setLocalPeeking(prev => {
+        if (prev && hudApi?.setPeeking) void hudApi.setPeeking(false);
+        return false;
+      });
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      const isAltZ = event.altKey && !event.ctrlKey && !event.metaKey && (event.code === 'KeyZ' || event.key.toLowerCase() === 'z');
+      const isF8 = !event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'F8';
+      if (isAltZ || isF8) {
+        clearAltTimer();
+        if (!hasNativeCollapse || !state.collapseShortcutAvailable) {
+          event.preventDefault();
+          setCollapsedState(!isCollapsed);
+        }
+        return;
+      }
+      if (!isCollapsed || state.peekKey === 'off') return;
+      const allowTilde = !state.peekKey || state.peekKey === 'both' || state.peekKey === 'tilde';
+      const allowAlt = !state.peekKey || state.peekKey === 'both' || state.peekKey === 'alt';
+      if (allowTilde && (event.code === 'Backquote' || event.key === '`' || event.key === '~') && !event.ctrlKey && !event.metaKey) {
+        if (!event.repeat) {
+          setLocalPeeking(true);
+          if (hudApi?.setPeeking) void hudApi.setPeeking(true);
+        }
+        return;
+      }
+      if (allowAlt && event.key === 'Alt' && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        if (!event.repeat && altPeekTimerRef.current === null) {
+          altPeekTimerRef.current = window.setTimeout(() => {
+            altPeekTimerRef.current = null;
+            setLocalPeeking(true);
+            if (hudApi?.setPeeking) void hudApi.setPeeking(true);
+          }, 160);
+        }
+        return;
+      }
+      if (event.altKey) {
+        clearAltTimer();
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Backquote' || event.key === '`' || event.key === '~' || event.key === 'Alt') {
+        releasePeek();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releasePeek);
+    return () => {
+      clearAltTimer();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releasePeek);
+    };
+  }, [hasNativeCollapse, hudApi, isCollapsed, state.collapseShortcutAvailable, state.peekKey]);
 
   useEffect(() => {
     if (previewState) {
@@ -510,7 +678,67 @@ export default function HudStripApp({
       void hudApi.setScale(next);
     }
   };
-  const headerH = Math.round(32 * scaleSpec.ratio);
+  const miniSummary = useMemo(() => {
+    const miniOps = trackedOps.slice(0, 2).map(op => {
+      const odds = parsed?.deckPool ? computeOperatorOdds(parsed.deckPool, op, liveShopLevel) : null;
+      return {
+        name: op.name,
+        remaining: op.remaining,
+        oddsText: odds && odds.status !== 'locked' && odds.status !== 'empty' && odds.perRollProb > 0
+          ? fmtHudPct(odds.perRollProb)
+          : undefined,
+      };
+    });
+    const firstWave = nextTwoWaves[0]
+      ? {
+          round: nextTwoWaves[0].round,
+          enemies: nextTwoWaves[0].enemies.map(e => ({ name: e.name, count: e.count, boss: e.boss })),
+        }
+      : null;
+    const topOp = opRows[0] ? { name: opRows[0].name, damage: opRows[0].damage, share: opRows[0].share } : null;
+    const selfHp = selfSeat !== null ? parsed?.hp[selfSeat] : undefined;
+    return buildHudMiniSummary({
+      hasReport: Boolean(parsed),
+      effectiveTab,
+      isBossContext,
+      soloMode,
+      isLiteBrand,
+      roundNo,
+      liveShopLevel,
+      selfSeat,
+      selfHp,
+      compTitle: state.guide.compTitle,
+      bossRoundNo: bossRound?.number ?? bossRoundNo,
+      bossElapsedSec,
+      bossTeamData,
+      topOp,
+      leakData,
+      leakCumulative,
+      leakSelectedRound,
+      trackedOps: miniOps,
+      nextWave: firstWave,
+    });
+  }, [
+    bossElapsedSec,
+    bossRound?.number,
+    bossRoundNo,
+    bossTeamData,
+    effectiveTab,
+    isBossContext,
+    isLiteBrand,
+    leakCumulative,
+    leakData,
+    leakSelectedRound,
+    liveShopLevel,
+    nextTwoWaves,
+    opRows,
+    parsed,
+    roundNo,
+    selfSeat,
+    soloMode,
+    state.guide.compTitle,
+    trackedOps,
+  ]);
   const avatarOpSize = Math.round(18 * scaleSpec.ratio);
   const avatarEnemySize = Math.round(15 * scaleSpec.ratio);
 
@@ -518,7 +746,7 @@ export default function HudStripApp({
     <div
       style={{
         width: previewState ? `${scaleSpec.width}px` : '100vw',
-        height: previewState ? `${scaleSpec.height}px` : '100vh',
+        height: previewState ? `${effectivelyCollapsed ? HUD_COLLAPSED_WINDOW_HEIGHT : scaleSpec.height}px` : '100vh',
         boxSizing: 'border-box',
         padding: '3px 4px',
         background: 'transparent',
@@ -527,8 +755,91 @@ export default function HudStripApp({
         fontFamily: 'var(--font-sans)',
         fontVariantNumeric: 'tabular-nums',
         WebkitFontSmoothing: 'antialiased',
+        ['--hud-brand-accent' as string]: brandAccent,
       }}
     >
+      {effectivelyCollapsed ? (
+        <div
+          className={`d-hud-mini-bar${state.locked ? ' is-locked' : ''}${hoverBright && !state.locked ? ' is-hover-bright' : ''}`}
+          data-tone={miniSummary.tone}
+          data-brand={isLiteBrand ? 'lite' : 'full'}
+          data-stage={miniSummary.stage}
+          onDoubleClick={handleToggleCollapsed}
+          onMouseEnter={handleMiniMouseEnter}
+          onMouseLeave={handleMiniMouseLeave}
+          style={{ fontSize: fs(12) }}
+        >
+          <button
+            type="button"
+            className={`d-hud-fold-btn${state.locked ? ' is-locked' : ''}`}
+            data-hud-fold-btn="true"
+            aria-expanded="false"
+            aria-label="展开悬浮窗"
+            title={state.locked ? `已穿透 · 按 ${collapseShortcutLabel} 展开或按住 ~ / Alt 临时窥视` : `展开完整面板（${collapseShortcutLabel} / 双击 / 按住 ~ 或 Alt 窥视）`}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleToggleCollapsed();
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <FoldTriangleIcon collapsed={true} />
+          </button>
+
+          {!state.locked && (
+            <span
+              className="d-hud-drag-grip"
+              title="按住拖拽移动悬浮条"
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <HudDragGripIcon />
+            </span>
+          )}
+
+          <div className="d-hud-mini-metrics">
+            {miniSummary.segments.map((seg, idx) => (
+              <React.Fragment key={seg.key}>
+                {idx > 0 && <span className="d-hud-mini-sep" aria-hidden="true" />}
+                <span
+                  className={`d-hud-mini-seg${seg.shrink ? ' is-shrink' : ''}`}
+                  data-tone={seg.tone}
+                >
+                  {seg.prefix && <span className="d-hud-mini-prefix">{seg.prefix}</span>}
+                  <span className="d-hud-mini-val">{seg.value}</span>
+                  {seg.suffix && <span className="d-hud-mini-suffix">{seg.suffix}</span>}
+                </span>
+              </React.Fragment>
+            ))}
+          </div>
+
+          <div className="d-hud-mini-actions" onDoubleClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className={`d-hud-mini-action-btn${state.locked ? ' is-pass-on' : ''}`}
+              aria-pressed={state.locked}
+              title={state.locked ? `鼠标穿透已开启（${state.shortcut} 解锁）` : `开启鼠标穿透（${state.shortcut} 随时解锁）`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!state.locked) void hudApi?.setLocked(true);
+              }}
+            >
+              穿
+            </button>
+            <span className="d-hud-mini-action-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="d-hud-mini-action-btn"
+              aria-label="关闭悬浮条"
+              title="关闭悬浮条"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!state.locked) void hudApi?.setOpen(false);
+              }}
+            >
+              <X size={12} />
+            </button>
+          </div>
+        </div>
+      ) : (
       <section
         style={{
           height: '100%',
@@ -542,21 +853,49 @@ export default function HudStripApp({
           overflow: 'hidden',
         }}
       >
-        {/* Top Compact Drag Header */}
+        {/* Top Compact Header (Left toggle anchor strictly aligned with collapsed mini-bar at Δx=0, Δy=0) */}
         <header
+          onDoubleClick={handleToggleCollapsed}
           style={{
             flex: 'none',
-            height: `${headerH}px`,
+            height: '29px',
+            boxSizing: 'border-box',
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
-            padding: '0 8px',
+            gap: '5px',
+            padding: '0 8px 0 6px',
             borderBottom: '1px solid rgba(45, 54, 68, 0.78)',
-            WebkitAppRegion: state.locked ? 'no-drag' : 'drag',
+            WebkitAppRegion: 'no-drag',
             fontFamily: 'var(--font-sans)',
             fontSize: fs(12),
           } as React.CSSProperties}
         >
+          <button
+            type="button"
+            className={`d-hud-fold-btn${state.locked ? ' is-locked' : ''}`}
+            data-hud-fold-btn="true"
+            aria-expanded="true"
+            aria-label="折叠为迷你条"
+            title={isPeeking ? '临时窥视中 · 松开按键自动缩回迷你条' : `折叠为单行迷你条（${collapseShortcutLabel} / 双击标题栏）`}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleToggleCollapsed();
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <FoldTriangleIcon collapsed={false} />
+          </button>
+
+          {!state.locked && (
+            <span
+              className="d-hud-drag-grip"
+              title="按住拖拽移动悬浮窗"
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <HudDragGripIcon />
+            </span>
+          )}
+
           <span
             style={{
               padding: '1px 6px',
@@ -564,7 +903,7 @@ export default function HudStripApp({
               color: effectiveTab === 'dps' ? '#ffffff' : brandFg,
               fontFamily: isAsciiBadge ? 'var(--font-mono)' : 'var(--font-sans)',
               fontWeight: 800,
-              fontSize: fs(12),
+              fontSize: fs(11.5),
               lineHeight: 1.25,
               borderRadius: '2px',
               flexShrink: 0,
@@ -573,17 +912,24 @@ export default function HudStripApp({
             {badgeLabel}
           </span>
 
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#cbd5e1', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 600 }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#cbd5e1', fontFamily: 'var(--font-sans)', fontSize: fs(12), fontWeight: 600 }}>
             {effectiveTab === 'dps'
               ? bossTeamData.bossName
               : [state.guide.compTitle, parsed?.difficulty].filter(Boolean).join(' · ') || `${PRODUCT_BRAND.shortName} 战术悬浮条`}
           </span>
+
+          {isPeeking && (
+            <span style={{ color: '#fde047', fontSize: fs(10.5), fontWeight: 700, padding: '1px 5px', border: '1px solid rgba(253,224,71,0.45)', borderRadius: '2px', background: 'rgba(253,224,71,0.12)', flexShrink: 0, whiteSpace: 'nowrap' }}>
+              窥视
+            </span>
+          )}
 
           {/* Unified Mode Capsule */}
           {parsed && !state.locked && (
             <div
               role="tablist"
               aria-label="悬浮条视图切换"
+              onDoubleClick={(e) => e.stopPropagation()}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -635,7 +981,10 @@ export default function HudStripApp({
               穿透 · {state.shortcut}
             </span>
           ) : (
-            <div style={{ display: 'inline-flex', gap: '3px', flexShrink: 0, WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+            <div
+              onDoubleClick={(e) => e.stopPropagation()}
+              style={{ display: 'inline-flex', gap: '3px', flexShrink: 0, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            >
               <button
                 type="button"
                 onClick={handleCycleScale}
@@ -1681,6 +2030,7 @@ export default function HudStripApp({
           )}
         </div>
       </section>
+      )}
     </div>
   );
 }

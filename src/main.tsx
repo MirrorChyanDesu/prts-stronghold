@@ -60,6 +60,8 @@ function mountLoadFailure(err: unknown) {
 if (isHud) {
   const hudDemoKey = import.meta.env.DEV ? searchParams.get('hud-demo') : null;
   const hudScaleParam = import.meta.env.DEV ? searchParams.get('hud-scale') : null;
+  const hudCollapsedParam = import.meta.env.DEV ? searchParams.get('hud-collapsed') === '1' : false;
+  const hudLockedParam = import.meta.env.DEV ? searchParams.get('hud-locked') === '1' : false;
   const validScale = hudScaleParam === 'sm' || hudScaleParam === 'md' || hudScaleParam === 'lg'
     ? hudScaleParam
     : undefined;
@@ -67,7 +69,10 @@ if (isHud) {
     const { default: HudStripApp } = await import('./desktop/HudStripApp');
     if (hudDemoKey) {
       const { buildHudDemoPreview } = await import('./desktop/demo/hudDemoFixture');
-      const demo = buildHudDemoPreview(hudDemoKey, validScale ?? 'md');
+      const demo = buildHudDemoPreview(hudDemoKey, validScale ?? 'md', {
+        collapsed: hudCollapsedParam,
+        locked: hudLockedParam,
+      });
       if (demo) {
         mountWithGuard(
           <HudStripApp

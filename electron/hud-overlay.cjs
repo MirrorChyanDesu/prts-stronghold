@@ -1,11 +1,14 @@
 // 青逝痕 Tenkinoko 制作
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const electron = require('electron');
 const { BrowserWindow, screen } = electron && typeof electron === 'object' ? electron : {};
 const { isSafeGpuMode } = require('./startup-guard.cjs');
 
 const HUD_SHORTCUT = 'CommandOrControl+Shift+F10';
+const HUD_COLLAPSE_SHORTCUT_DEFAULTS = ['Alt+Z', 'F8'];
+const HUD_COLLAPSED_HEIGHT = 36;
 
 const HUD_SCALES = {
   sm: { width: 500, height: 248 },
@@ -17,24 +20,102 @@ function normalizeHudScale(scale) {
   return scale === 'sm' || scale === 'md' || scale === 'lg' ? scale : null;
 }
 
+function normalizePeekKey(value) {
+  return value === 'both' || value === 'tilde' || value === 'alt' || value === 'off' ? value : null;
+}
+
+function normalizeCollapseShortcut(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 48) return null;
+  if (!/^[A-Za-z0-9+`~_-]+$/.test(trimmed)) return null;
+  return trimmed;
+}
+
 function defaultHudScaleForWorkArea(workArea) {
   return Number(workArea?.width) >= 1800 ? 'md' : 'sm';
 }
 
-function getHudDimensions(scale) {
-  return HUD_SCALES[normalizeHudScale(scale) || 'md'];
+function getHudDimensions(scale, collapsed = false) {
+  const base = HUD_SCALES[normalizeHudScale(scale) || 'md'];
+  return collapsed ? { width: base.width, height: HUD_COLLAPSED_HEIGHT } : base;
 }
 
 function clampHudBoundsToWorkArea(bounds, workArea) {
   const waX = Number(workArea?.x) || 0;
   const waY = Number(workArea?.y) || 0;
   const waW = Math.max(360, Number(workArea?.width) || 1280);
-  const waH = Math.max(120, Number(workArea?.height) || 720);
+  const waH = Math.max(36, Number(workArea?.height) || 720);
   const width = Math.min(bounds.width, waW);
   const height = Math.min(bounds.height, waH);
   const x = Math.max(waX, Math.min(waX + waW - width, bounds.x));
   const y = Math.max(waY, Math.min(waY + waH - height, bounds.y));
   return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+}
+
+function computeAnchoredHudBounds(prevBounds, targetSize, workArea) {
+  const raw = {
+    x: Math.round(Number(prevBounds?.x) || 0),
+    y: Math.round(Number(prevBounds?.y) || 0),
+    width: Math.round(targetSize.width),
+    height: Math.round(targetSize.height),
+  };
+  return clampHudBoundsToWorkArea(raw, workArea);
+}
+
+function createWin32PeekWatcher(peekKey, onPeekChange) {
+  if (process.platform !== 'win32' || peekKey === 'off') return null;
+  const watchTilde = peekKey === 'both' || peekKey === 'tilde' ? '$true' : '$false';
+  const watchAlt = peekKey === 'both' || peekKey === 'alt' ? '$true' : '$false';
+  const psScript = [
+    'Add-Type -TypeDefinition "using System; using System.Runtime.InteropServices; public static class PrtsKey { [DllImport(\\"user32.dll\\")] public static extern short GetAsyncKeyState(int vKey); }" -ErrorAction Stop',
+    `$watchTilde = ${watchTilde}; $watchAlt = ${watchAlt}; $last = $false; $altHoldMs = 0`,
+    'while ($true) {',
+    '  $ctrl = ([PrtsKey]::GetAsyncKeyState(0x11) -band 0x8000) -ne 0',
+    '  $win = (([PrtsKey]::GetAsyncKeyState(0x5B) -band 0x8000) -ne 0) -or (([PrtsKey]::GetAsyncKeyState(0x5C) -band 0x8000) -ne 0)',
+    '  $tildeDown = $watchTilde -and (-not $ctrl) -and (-not $win) -and (([PrtsKey]::GetAsyncKeyState(0xC0) -band 0x8000) -ne 0)',
+    '  $altRaw = $watchAlt -and (-not $ctrl) -and (-not $win) -and (([PrtsKey]::GetAsyncKeyState(0x12) -band 0x8000) -ne 0)',
+    '  $altChord = (([PrtsKey]::GetAsyncKeyState(0x09) -band 0x8000) -ne 0) -or (([PrtsKey]::GetAsyncKeyState(0x5A) -band 0x8000) -ne 0) -or (([PrtsKey]::GetAsyncKeyState(0x73) -band 0x8000) -ne 0) -or (([PrtsKey]::GetAsyncKeyState(0x1B) -band 0x8000) -ne 0) -or (([PrtsKey]::GetAsyncKeyState(0x10) -band 0x8000) -ne 0)',
+    '  if ($altRaw -and (-not $altChord)) { $altHoldMs += 45 } else { $altHoldMs = 0 }',
+    '  $altDown = $altHoldMs -ge 160',
+    '  $active = $tildeDown -or $altDown',
+    '  if ($active -ne $last) { $last = $active; [Console]::Out.WriteLine($(if ($active) { "1" } else { "0" })); [Console]::Out.Flush() }',
+    '  Start-Sleep -Milliseconds 45',
+    '}',
+  ].join('\n');
+  let child = null;
+  let closed = false;
+  try {
+    child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    let buf = '';
+    child.stdout?.on('data', (chunk) => {
+      if (closed) return;
+      buf += String(chunk);
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed === '1') onPeekChange(true);
+        else if (trimmed === '0') onPeekChange(false);
+      }
+    });
+    child.on('error', () => {
+      // ignore watcher spawn failure
+    });
+  } catch {
+    return null;
+  }
+  return {
+    stop() {
+      if (closed) return;
+      closed = true;
+      try { child?.kill(); } catch {}
+      child = null;
+    },
+  };
 }
 
 function readPersistedHudPrefs(prefsPath) {
@@ -87,15 +168,17 @@ function resolveHudDisplayWorkArea({ screenApi, mainWindow, initialBounds }) {
   }
 }
 
-function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, onExpandDrawer }) {
+function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, onExpandDrawer, createPeekWatcher }) {
   let hudWindow = null;
   let readyShowTimer = null;
+  let peekWatcher = null;
+  let registeredCollapseShortcut = null;
   let tempHidden = false;
   let disposed = false;
   const prefsPath = app && typeof app.getPath === 'function'
     ? path.join(app.getPath('userData'), 'hud-prefs.json')
     : null;
-  const savedPrefs = readPersistedHudPrefs(prefsPath);
+  const currentPrefs = readPersistedHudPrefs(prefsPath);
   const primaryWorkArea = (() => {
     try {
       return screen.getPrimaryDisplay()?.workArea || { x: 0, y: 0, width: 1920, height: 1080 };
@@ -103,14 +186,23 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       return { x: 0, y: 0, width: 1920, height: 1080 };
     }
   })();
-  const initialScale = normalizeHudScale(savedPrefs.scale) || defaultHudScaleForWorkArea(primaryWorkArea);
+  const initialScale = normalizeHudScale(currentPrefs.scale) || defaultHudScaleForWorkArea(primaryWorkArea);
+  const initialCollapsed = Boolean(currentPrefs.collapsed);
+  const initialCollapseShortcut = normalizeCollapseShortcut(currentPrefs.collapseShortcut) || HUD_COLLAPSE_SHORTCUT_DEFAULTS[0];
+  const initialPeekKey = normalizePeekKey(currentPrefs.peekKey) || 'both';
+  const peekFactory = typeof createPeekWatcher === 'function' ? createPeekWatcher : createWin32PeekWatcher;
 
   let state = {
     open: false,
     locked: false,
+    collapsed: initialCollapsed,
+    peeking: false,
     scale: initialScale,
     shortcut: 'Ctrl+Shift+F10',
     shortcutAvailable: false,
+    collapseShortcut: initialCollapseShortcut,
+    collapseShortcutAvailable: false,
+    peekKey: initialPeekKey,
     status: 'starting',
     clientSource: 'none',
     drawerCollapsed: false,
@@ -122,6 +214,59 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       suggestedOperators: [],
     },
   };
+
+  function persistPrefs(patch) {
+    Object.assign(currentPrefs, patch);
+    writePersistedHudPrefs(prefsPath, currentPrefs);
+  }
+
+  function isEffectivelyCollapsed(targetState = state) {
+    return Boolean(targetState.collapsed && !targetState.peeking);
+  }
+
+  function stopPeekWatcher() {
+    if (peekWatcher) {
+      try { peekWatcher.stop(); } catch {}
+      peekWatcher = null;
+    }
+  }
+
+  function syncPeekWatcher() {
+    const shouldWatch = Boolean(
+      !disposed
+      && !tempHidden
+      && state.open
+      && state.collapsed
+      && state.peekKey !== 'off'
+      && hudWindow
+      && !hudWindow.isDestroyed(),
+    );
+    if (!shouldWatch) {
+      stopPeekWatcher();
+      return;
+    }
+    if (peekWatcher) return;
+    peekWatcher = peekFactory(state.peekKey, (active) => {
+      if (disposed || !state.open || !state.collapsed) return;
+      setPeeking(active);
+    });
+  }
+
+  function applyAnchoredSize() {
+    if (!hudWindow || hudWindow.isDestroyed()) return;
+    const target = getHudDimensions(state.scale, isEffectivelyCollapsed());
+    const prev = hudWindow.getBounds();
+    const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: prev });
+    const nextBounds = computeAnchoredHudBounds(prev, target, workArea);
+    if (
+      nextBounds.x !== prev.x
+      || nextBounds.y !== prev.y
+      || nextBounds.width !== prev.width
+      || nextBounds.height !== prev.height
+    ) {
+      hudWindow.setBounds(nextBounds);
+    }
+  }
 
   function isTrustedSender(event) {
     const sender = event.sender;
@@ -165,7 +310,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   }
 
   function getScaleBounds() {
-    return getHudDimensions(state.scale);
+    return getHudDimensions(state.scale, isEffectivelyCollapsed());
   }
 
   function clearReadyShowTimer() {
@@ -225,7 +370,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       width: clampedInitial.width,
       height: clampedInitial.height,
       minWidth: 360,
-      minHeight: 112,
+      minHeight: 30,
       maxWidth: 720,
       maxHeight: 360,
       frame: false,
@@ -275,10 +420,11 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     });
     hudWindow.on('closed', () => {
       clearReadyShowTimer();
+      stopPeekWatcher();
       hudWindow = null;
       appliedLocked = null;
       if (!disposed) {
-        state = { ...state, open: false, locked: false, drawerCollapsed: false };
+        state = { ...state, open: false, locked: false, peeking: false, drawerCollapsed: false };
         broadcast();
       }
     });
@@ -304,19 +450,21 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     const nextOpen = Boolean(flag);
     if (nextOpen) {
       const existed = Boolean(hudWindow && !hudWindow.isDestroyed());
-      state = { ...state, open: true };
+      state = { ...state, open: true, peeking: false };
       ensureHudWindow();
       if (existed) {
         revealHudWindow();
       }
+      syncPeekWatcher();
       return broadcast();
     }
     clearReadyShowTimer();
+    stopPeekWatcher();
     if (hudWindow && !hudWindow.isDestroyed()) {
       hudWindow.close();
       hudWindow = null;
     }
-    state = { ...state, open: false, locked: false, drawerCollapsed: false };
+    state = { ...state, open: false, locked: false, peeking: false, drawerCollapsed: false };
     return broadcast();
   }
 
@@ -326,6 +474,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     state = {
       ...state,
       open: true,
+      peeking: false,
       ...(drawerCollapsed !== undefined ? { drawerCollapsed: Boolean(drawerCollapsed) } : {}),
     };
     const win = ensureHudWindow(bounds);
@@ -338,7 +487,9 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     ) {
       const preset = getScaleBounds();
       const width = Number.isFinite(bounds.width) && bounds.width > 0 ? Math.round(bounds.width) : preset.width;
-      const height = Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : preset.height;
+      const height = isEffectivelyCollapsed()
+        ? HUD_COLLAPSED_HEIGHT
+        : (Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : preset.height);
       const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: bounds });
       const clamped = clampHudBoundsToWorkArea({ x: Math.round(bounds.x), y: Math.round(bounds.y), width, height }, workArea);
       win.setBounds(clamped);
@@ -346,6 +497,77 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
         revealHudWindow();
       }
     }
+    syncPeekWatcher();
+    return broadcast();
+  }
+
+  function setCollapsed(flag) {
+    if (disposed) return state;
+    const nextCollapsed = Boolean(flag);
+    state = { ...state, collapsed: nextCollapsed, peeking: false };
+    persistPrefs({ collapsed: nextCollapsed });
+    applyAnchoredSize();
+    syncPeekWatcher();
+    return broadcast();
+  }
+
+  function setPeeking(flag) {
+    if (disposed) return state;
+    const nextPeeking = Boolean(flag) && state.collapsed;
+    if (state.peeking === nextPeeking) return state;
+    state = { ...state, peeking: nextPeeking };
+    applyAnchoredSize();
+    return broadcast();
+  }
+
+  function registerCollapseShortcut(preferred) {
+    if (!globalShortcut) return false;
+    if (registeredCollapseShortcut) {
+      try { globalShortcut.unregister(registeredCollapseShortcut); } catch {}
+      registeredCollapseShortcut = null;
+    }
+    const candidates = [preferred, ...HUD_COLLAPSE_SHORTCUT_DEFAULTS].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx);
+    for (const candidate of candidates) {
+      try {
+        const ok = globalShortcut.register(candidate, () => {
+          if (!state.open) return;
+          setCollapsed(!state.collapsed);
+        });
+        if (ok) {
+          registeredCollapseShortcut = candidate;
+          state = { ...state, collapseShortcut: candidate, collapseShortcutAvailable: true };
+          return true;
+        }
+      } catch {
+        // try next fallback shortcut
+      }
+    }
+    state = { ...state, collapseShortcut: preferred || HUD_COLLAPSE_SHORTCUT_DEFAULTS[0], collapseShortcutAvailable: false };
+    return false;
+  }
+
+  function setCollapseShortcut(nextShortcut) {
+    if (disposed) return state;
+    const normalized = normalizeCollapseShortcut(nextShortcut);
+    if (!normalized) return state;
+    if (globalShortcut) {
+      registerCollapseShortcut(normalized);
+    } else {
+      state = { ...state, collapseShortcut: normalized, collapseShortcutAvailable: false };
+    }
+    persistPrefs({ collapseShortcut: state.collapseShortcut });
+    return broadcast();
+  }
+
+  function setPeekKey(nextKey) {
+    if (disposed) return state;
+    const normalized = normalizePeekKey(nextKey);
+    if (!normalized) return state;
+    state = { ...state, peekKey: normalized, peeking: normalized === 'off' ? false : state.peeking };
+    persistPrefs({ peekKey: normalized });
+    stopPeekWatcher();
+    applyAnchoredSize();
+    syncPeekWatcher();
     return broadcast();
   }
 
@@ -354,17 +576,12 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     const normalized = normalizeHudScale(nextScale);
     if (!normalized) return state;
     state = { ...state, scale: normalized };
-    writePersistedHudPrefs(prefsPath, { ...savedPrefs, scale: normalized });
+    persistPrefs({ scale: normalized });
     if (hudWindow && !hudWindow.isDestroyed()) {
-      const target = getHudDimensions(normalized);
+      const target = getHudDimensions(normalized, isEffectivelyCollapsed());
       const prev = hudWindow.getBounds();
-      const display = screen.getDisplayMatching(prev);
-      const clamped = clampHudBoundsToWorkArea({
-        x: prev.x + Math.round((prev.width - target.width) / 2),
-        y: prev.y,
-        width: target.width,
-        height: target.height,
-      }, display?.workArea);
+      const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: prev });
+      const clamped = computeAnchoredHudBounds(prev, target, workArea);
       hudWindow.setBounds(clamped);
     }
     return broadcast();
@@ -376,6 +593,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     if (nextHidden) {
       if (hudWindow && !hudWindow.isDestroyed() && hudWindow.isVisible()) {
         tempHidden = true;
+        stopPeekWatcher();
         hudWindow.hide();
         return true;
       }
@@ -385,6 +603,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     tempHidden = false;
     if (state.open && hudWindow && !hudWindow.isDestroyed()) {
       revealHudWindow();
+      syncPeekWatcher();
       return true;
     }
     return false;
@@ -436,6 +655,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     } catch {
       state = { ...state, shortcutAvailable: false };
     }
+    registerCollapseShortcut(state.collapseShortcut);
   }
 
   ipcMain.handle('hud-overlay-get', (event) => {
@@ -449,6 +669,22 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   ipcMain.handle('hud-overlay-lock', (event, locked) => {
     if (!isTrustedSender(event)) throw new Error('Forbidden');
     return applyLockState(locked);
+  });
+  ipcMain.handle('hud-overlay-collapse', (event, collapsed) => {
+    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    return setCollapsed(collapsed);
+  });
+  ipcMain.handle('hud-overlay-peek', (event, peeking) => {
+    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    return setPeeking(peeking);
+  });
+  ipcMain.handle('hud-overlay-collapse-shortcut', (event, shortcut) => {
+    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    return setCollapseShortcut(shortcut);
+  });
+  ipcMain.handle('hud-overlay-peek-key', (event, peekKey) => {
+    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    return setPeekKey(peekKey);
   });
   ipcMain.handle('hud-overlay-scale', (event, scalePatch) => {
     if (!isTrustedSender(event)) throw new Error('Forbidden');
@@ -470,6 +706,10 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     getScaleBounds,
     setOpen,
     setScale,
+    setCollapsed,
+    setPeeking,
+    setCollapseShortcut,
+    setPeekKey,
     openAtBounds,
     setDrawerCollapsed,
     setTemporarilyHidden,
@@ -478,7 +718,12 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     dispose() {
       disposed = true;
       clearReadyShowTimer();
+      stopPeekWatcher();
       try { globalShortcut?.unregister(HUD_SHORTCUT); } catch {}
+      if (registeredCollapseShortcut) {
+        try { globalShortcut?.unregister(registeredCollapseShortcut); } catch {}
+        registeredCollapseShortcut = null;
+      }
       if (hudWindow && !hudWindow.isDestroyed()) {
         hudWindow.destroy();
       }
@@ -489,10 +734,15 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
 
 module.exports = {
   HUD_SCALES,
+  HUD_COLLAPSED_HEIGHT,
+  HUD_COLLAPSE_SHORTCUT_DEFAULTS,
   normalizeHudScale,
+  normalizePeekKey,
+  normalizeCollapseShortcut,
   defaultHudScaleForWorkArea,
   getHudDimensions,
   clampHudBoundsToWorkArea,
+  computeAnchoredHudBounds,
   resolveHudDisplayWorkArea,
   installHudOverlay,
 };

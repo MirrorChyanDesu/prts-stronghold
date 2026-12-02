@@ -45,7 +45,15 @@ const {
 } = require('../electron/covenant-ocr.cjs');
 const { installLanSync, isPrivateLanIp, verifyPin } = require('../electron/lan-sync.cjs');
 const { computeMumuDrawerBounds, computeMumuHudBounds } = require('../electron/mumu-layout.cjs');
-const { HUD_SCALES, defaultHudScaleForWorkArea, installHudOverlay, resolveHudDisplayWorkArea } = require('../electron/hud-overlay.cjs');
+const {
+  HUD_SCALES,
+  HUD_COLLAPSED_HEIGHT,
+  computeAnchoredHudBounds,
+  defaultHudScaleForWorkArea,
+  getHudDimensions,
+  installHudOverlay,
+  resolveHudDisplayWorkArea,
+} = require('../electron/hud-overlay.cjs');
 
 const loadProduct = (id) =>
   JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'products', id, 'product.json'), 'utf8'));
@@ -778,6 +786,85 @@ test('HUD overlay exposes sm/md/lg presets, picks md on 2K displays, and persist
     resolveHudDisplayWorkArea({ screenApi: fakeScreen, mainWindow: null }),
     primaryWorkArea,
   );
+});
+
+test('HUD overlay supports top-left anchored collapse, Alt+Z/F8 fallback shortcut, click-through toggle, and Peek hold', async () => {
+  const os = require('node:os');
+  assert.equal(HUD_COLLAPSED_HEIGHT, 36);
+  assert.deepEqual(getHudDimensions('md', true), { width: 580, height: 36 });
+  assert.deepEqual(getHudDimensions('md', false), { width: 580, height: 280 });
+
+  // Top-left (x, y) MUST remain strictly locked across collapse <-> expand
+  const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
+  const collapsedBounds = computeAnchoredHudBounds({ x: 140, y: 28, width: 580, height: 280 }, { width: 580, height: 36 }, workArea);
+  assert.deepEqual(collapsedBounds, { x: 140, y: 28, width: 580, height: 36 });
+  const expandedBounds = computeAnchoredHudBounds(collapsedBounds, { width: 580, height: 280 }, workArea);
+  assert.deepEqual(expandedBounds, { x: 140, y: 28, width: 580, height: 280 });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-hud-collapse-'));
+  const handlers = {};
+  const registered = new Map();
+  const fakeMain = {
+    isDestroyed: () => false,
+    webContents: { mainFrame: { url: 'prts://app/' }, send: () => {} },
+  };
+  const fakeShortcut = {
+    register: (accel, cb) => {
+      // Simulate Alt+Z already taken (e.g., GeForce Experience) so it falls back to F8
+      if (accel === 'Alt+Z') return false;
+      registered.set(accel, cb);
+      return true;
+    },
+    unregister: (accel) => { registered.delete(accel); },
+  };
+  const overlay = installHudOverlay({
+    app: { getPath: () => tmpDir },
+    mainWindow: fakeMain,
+    ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
+    globalShortcut: fakeShortcut,
+    product: loadProduct('stronghold'),
+    createPeekWatcher: () => ({ stop() {} }),
+  });
+  const senderEvt = { sender: fakeMain.webContents, senderFrame: fakeMain.webContents.mainFrame };
+  try {
+    assert.equal(overlay.getState().collapseShortcut, 'F8');
+    assert.equal(overlay.getState().collapseShortcutAvailable, true);
+    assert.equal(overlay.getState().collapsed, false);
+
+    // Collapse via IPC -> persists collapsed=true and shrinks scale bounds to 36px
+    const s1 = await handlers['hud-overlay-collapse'](senderEvt, true);
+    assert.equal(s1.collapsed, true);
+    assert.equal(s1.peeking, false);
+    assert.equal(overlay.getScaleBounds().height, HUD_COLLAPSED_HEIGHT);
+    const saved = JSON.parse(fs.readFileSync(path.join(tmpDir, 'hud-prefs.json'), 'utf8'));
+    assert.equal(saved.collapsed, true);
+
+    // Peek hold temporarily expands height without modifying persisted collapsed flag
+    const sPeekOn = await handlers['hud-overlay-peek'](senderEvt, true);
+    assert.equal(sPeekOn.collapsed, true);
+    assert.equal(sPeekOn.peeking, true);
+    assert.equal(overlay.getScaleBounds().height, HUD_SCALES[sPeekOn.scale].height);
+
+    const sPeekOff = await handlers['hud-overlay-peek'](senderEvt, false);
+    assert.equal(sPeekOff.collapsed, true);
+    assert.equal(sPeekOff.peeking, false);
+    assert.equal(overlay.getScaleBounds().height, HUD_COLLAPSED_HEIGHT);
+
+    // Scale switch while collapsed preserves collapsed height
+    const sLg = await handlers['hud-overlay-scale'](senderEvt, 'lg');
+    assert.equal(sLg.scale, 'lg');
+    assert.deepEqual(overlay.getScaleBounds(), { width: 660, height: HUD_COLLAPSED_HEIGHT });
+
+    // Custom collapse shortcut via IPC
+    const sCustom = await handlers['hud-overlay-collapse-shortcut'](senderEvt, 'Alt+X');
+    assert.equal(sCustom.collapseShortcut, 'Alt+X');
+    assert.equal(registered.has('Alt+X'), true);
+    assert.equal(registered.has('F8'), false);
+  } finally {
+    overlay.dispose();
+    assert.equal(registered.size, 0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('parsePnputilNpcapDrivers handles EN/ZH pnputil output with strict Npcap allowlist and deduplication', () => {

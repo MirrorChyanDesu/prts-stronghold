@@ -170,16 +170,43 @@ function createIntelR4Report() {
 export function buildHudDemoPreview(
   demoKey: string,
   scale: HudScale = 'md',
+  options?: { collapsed?: boolean; locked?: boolean },
 ): { previewState: HudOverlayState; initialPage: HudNormalPage } | null {
+  const collapsed = Boolean(options?.collapsed);
+  const locked = Boolean(options?.locked);
+  if (demoKey === 'idle') {
+    return {
+      initialPage: 'intel',
+      previewState: {
+        open: true,
+        locked,
+        collapsed,
+        scale,
+        shortcut: 'Ctrl+Shift+F10',
+        shortcutAvailable: true,
+        collapseShortcut: 'Alt+Z',
+        collapseShortcutAvailable: true,
+        peekKey: 'both',
+        status: 'listening',
+        clientSource: 'pc',
+        report: null,
+        guide: { round: 1, compTitle: '森蚺沙砾机 · 不屈卡西', paceTip: '' },
+      },
+    };
+  }
   if (demoKey === 'leak_r8') {
     return {
       initialPage: 'leak',
       previewState: {
         open: true,
-        locked: false,
+        locked,
+        collapsed,
         scale,
         shortcut: 'Ctrl+Shift+F10',
         shortcutAvailable: true,
+        collapseShortcut: 'Alt+Z',
+        collapseShortcutAvailable: true,
+        peekKey: 'both',
         status: 'listening',
         clientSource: 'mumu',
         drawerCollapsed: true,
@@ -193,10 +220,14 @@ export function buildHudDemoPreview(
       initialPage: 'dps',
       previewState: {
         open: true,
-        locked: false,
+        locked,
+        collapsed,
         scale,
         shortcut: 'Ctrl+Shift+F10',
         shortcutAvailable: true,
+        collapseShortcut: 'Alt+Z',
+        collapseShortcutAvailable: true,
+        peekKey: 'both',
         status: 'listening',
         clientSource: 'mumu',
         drawerCollapsed: true,
@@ -210,10 +241,14 @@ export function buildHudDemoPreview(
       initialPage: 'intel',
       previewState: {
         open: true,
-        locked: false,
+        locked,
+        collapsed,
         scale,
         shortcut: 'Ctrl+Shift+F10',
         shortcutAvailable: true,
+        collapseShortcut: 'Alt+Z',
+        collapseShortcutAvailable: true,
+        peekKey: 'both',
         status: 'listening',
         clientSource: 'mumu',
         drawerCollapsed: true,

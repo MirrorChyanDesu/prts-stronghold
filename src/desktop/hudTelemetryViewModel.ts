@@ -15,11 +15,49 @@ import { visibleSeatCovenants, type SeatCovenantStatus } from './covenantBonds';
 
 type LaneQuality = NonNullable<LaneMetric>['quality'];
 
+export const HUD_COLLAPSED_BAR_HEIGHT = 30;
+export const HUD_COLLAPSED_WINDOW_HEIGHT = 36;
+
 export const HUD_SCALE_SPECS: Record<HudScale, { label: string; width: number; height: number; ratio: number }> = {
   sm: { label: '小', width: 500, height: 248, ratio: 0.92 },
   md: { label: '中', width: 580, height: 280, ratio: 1.0 },
   lg: { label: '大', width: 660, height: 316, ratio: 1.12 },
 };
+
+export type HudMiniTone = 'boss' | 'leak-alert' | 'leak-safe' | 'intel' | 'idle';
+
+export interface HudMiniSummarySegment {
+  key: string;
+  prefix?: string;
+  value: string;
+  suffix?: string;
+  tone: 'danger' | 'gold' | 'white' | 'cyan' | 'green' | 'muted' | 'brand';
+  shrink?: boolean;
+}
+
+export interface HudMiniSummary {
+  stage: 'boss' | 'leak' | 'intel' | 'idle';
+  tone: HudMiniTone;
+  segments: HudMiniSummarySegment[];
+}
+
+export function formatHudCnNumber(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  if (value >= 10_000_000) {
+    return `${Math.round(value / 10_000).toLocaleString('en-US')}万`;
+  }
+  if (value >= 10_000) {
+    const wan = Math.round((value / 10_000) * 10) / 10;
+    return `${wan.toLocaleString('en-US', { maximumFractionDigits: 1 })}万`;
+  }
+  return Math.round(value).toLocaleString('en-US');
+}
+
+function fmtMiniMmSs(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return '';
+  const s = Math.round(seconds);
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
 
 export interface SeatLeakCard {
   seat: number;
@@ -321,4 +359,249 @@ export function buildHudLeakData({
     totalAssisted: seats.reduce((sum, s) => sum + assistedMap[s], 0),
     totalEscaped: seats.reduce((sum, s) => sum + escapedMap[s], 0),
   };
+}
+
+export interface HudMiniTrackedOp {
+  name: string;
+  remaining: number;
+  oddsText?: string;
+}
+
+export interface HudMiniNextWave {
+  round: number;
+  enemies: Array<{ name: string; count: number | null; boss?: boolean }>;
+}
+
+/**
+ * 构建折叠态 30px 单行迷你条的核心摘要，完整覆盖 Boss 战、多人漏兜、常规牌池/出怪与待机全部阶段。
+ */
+export function buildHudMiniSummary({
+  hasReport,
+  effectiveTab,
+  isBossContext,
+  soloMode,
+  isLiteBrand,
+  roundNo,
+  liveShopLevel,
+  selfSeat,
+  selfHp,
+  compTitle,
+  bossRoundNo,
+  bossElapsedSec,
+  bossTeamData,
+  topOp,
+  leakData,
+  leakCumulative,
+  leakSelectedRound,
+  trackedOps,
+  nextWave,
+}: {
+  hasReport: boolean;
+  effectiveTab: 'intel' | 'leak' | 'dps';
+  isBossContext: boolean;
+  soloMode: boolean;
+  isLiteBrand: boolean;
+  roundNo: number;
+  liveShopLevel: number | null;
+  selfSeat: number | null;
+  selfHp?: number;
+  compTitle?: string;
+  bossRoundNo: number;
+  bossElapsedSec: number | null;
+  bossTeamData: ReturnType<typeof buildHudBossTeamData>;
+  topOp?: { name: string; damage: number; share: number } | null;
+  leakData: ReturnType<typeof buildHudLeakData>;
+  leakCumulative: boolean;
+  leakSelectedRound: number;
+  trackedOps: HudMiniTrackedOp[];
+  nextWave?: HudMiniNextWave | null;
+}): HudMiniSummary {
+  if (!hasReport) {
+    const segments: HudMiniSummarySegment[] = [
+      { key: 'brand', value: isLiteBrand ? 'LITE HUD' : 'PRTS HUD', tone: 'brand' },
+      { key: 'wait', value: '等待对局信号', tone: 'muted' },
+    ];
+    if (compTitle?.trim()) {
+      segments.push({ key: 'comp', prefix: '跟打', value: compTitle.trim(), tone: 'gold', shrink: true });
+    }
+    return { stage: 'idle', tone: 'idle', segments };
+  }
+
+  // 1. Boss 阶段：精准对齐效果图「BOSS 1,620万 | 总伤害 704.3万 | 00:38 | #1 玩家名 (43.1%)」
+  if (effectiveTab === 'dps' || (isBossContext && effectiveTab !== 'leak')) {
+    const segments: HudMiniSummarySegment[] = [];
+    if (bossTeamData.defeated) {
+      segments.push({ key: 'boss', value: 'BOSS 已击破', tone: 'green' });
+    } else {
+      const hpVal = bossTeamData.bossHp !== null && bossTeamData.bossHp > 0
+        ? bossTeamData.bossHp
+        : (bossTeamData.bossMaxHp ?? 0);
+      segments.push({
+        key: 'boss',
+        value: hpVal > 0 ? `BOSS ${formatHudCnNumber(hpVal)}` : `R${String(bossRoundNo).padStart(2, '0')} BOSS`,
+        tone: 'danger',
+      });
+    }
+
+    const totalDmg = bossTeamData.teamTotal > 0 ? bossTeamData.teamTotal : (topOp?.damage ?? 0);
+    segments.push({
+      key: 'total',
+      prefix: soloMode ? '输出' : '总伤害',
+      value: formatHudCnNumber(totalDmg),
+      tone: 'gold',
+    });
+
+    const elapsedText = fmtMiniMmSs(bossElapsedSec);
+    segments.push({
+      key: 'clock',
+      value: elapsedText || `R${String(bossRoundNo).padStart(2, '0')}`,
+      tone: 'white',
+    });
+
+    if (soloMode && topOp && topOp.damage > 0) {
+      segments.push({
+        key: 'self',
+        value: `#1 ${topOp.name}`,
+        suffix: `(${(topOp.share * 100).toFixed(1)}%)`,
+        tone: 'gold',
+        shrink: true,
+      });
+    } else {
+      const selfRow = bossTeamData.rows.find(r => r.isSelf && (r.damage > 0 || r.sharePct > 0))
+        ?? bossTeamData.rows.find(r => r.damage > 0 || r.sharePct > 0)
+        ?? bossTeamData.rows[0];
+      if (selfRow) {
+        const pctVal = Number.isFinite(selfRow.sharePct) ? selfRow.sharePct : 0;
+        segments.push({
+          key: 'self',
+          value: `#${selfRow.rank} ${selfRow.label}`,
+          suffix: `(${pctVal.toFixed(1)}%)`,
+          tone: 'gold',
+          shrink: true,
+        });
+      }
+    }
+
+    return { stage: 'boss', tone: 'boss', segments };
+  }
+
+  // 2. 漏兜阶段（多人协作漏怪/协防/盟约监控）
+  if (effectiveTab === 'leak' && !soloMode) {
+    const hasAlert = leakData.totalEscaped > 0 || leakData.totalLeaks > 0;
+    const roundBadge = leakCumulative
+      ? `R1-${String(roundNo).padStart(2, '0')}`
+      : `R${String(leakSelectedRound).padStart(2, '0')}`;
+    const selfCard = leakData.cards.find(c => c.isSelf) ?? leakData.cards.find(c => c.seat === selfSeat) ?? leakData.cards[0];
+    const segments: HudMiniSummarySegment[] = [
+      {
+        key: 'round',
+        value: liveShopLevel ? `${roundBadge}·${liveShopLevel}本` : roundBadge,
+        tone: hasAlert ? 'danger' : 'cyan',
+      },
+      leakData.totalEscaped > 0
+        ? { key: 'leak', prefix: '逃', value: `${leakData.totalEscaped}`, suffix: `漏${leakData.totalLeaks}`, tone: 'danger' }
+        : leakData.totalLeaks > 0
+          ? { key: 'leak', prefix: '漏', value: `${leakData.totalLeaks}`, suffix: `兜${leakData.totalAssisted}`, tone: 'gold' }
+          : { key: 'leak', value: leakData.totalAssisted > 0 ? `零逃·兜${leakData.totalAssisted}` : '全员零逃', tone: 'green' },
+    ];
+    if (selfCard) {
+      const hpPart = selfCard.hp !== undefined ? `♥${selfCard.hp}` : '';
+      const selfStatus = selfCard.leaked > 0
+        ? `漏${selfCard.leaked}`
+        : selfCard.assisted > 0
+          ? `兜${selfCard.assisted}`
+          : '零漏';
+      segments.push({
+        key: 'self',
+        value: [hpPart, selfStatus].filter(Boolean).join(' '),
+        tone: 'white',
+      });
+      const topBonds = selfCard.bonds.shown.slice(0, 2).map(b => `${b.shortName || b.name}${b.count}`).join(' · ');
+      const topEnemy = leakData.enemies[0];
+      if (topEnemy) {
+        segments.push({
+          key: 'focus',
+          value: `${topEnemy.name}×${topEnemy.count}`,
+          tone: 'gold',
+          shrink: true,
+        });
+      } else if (topBonds) {
+        segments.push({
+          key: 'focus',
+          value: topBonds,
+          tone: 'gold',
+          shrink: true,
+        });
+      }
+    }
+    return {
+      stage: 'leak',
+      tone: hasAlert ? 'leak-alert' : 'leak-safe',
+      segments,
+    };
+  }
+
+  // 3. 常规情报阶段（回合/本数 + 生命 + 关键牌池余量/池空告警 + 下波出怪）
+  const stageBadge = soloMode
+    ? `SOLO·R${String(roundNo).padStart(2, '0')}`
+    : `R${String(roundNo).padStart(2, '0')}${liveShopLevel ? `·${liveShopLevel}本` : ''}`;
+  const segments: HudMiniSummarySegment[] = [
+    { key: 'round', value: stageBadge, tone: 'brand' },
+  ];
+
+  const emptyOp = trackedOps.find(op => op.remaining === 0);
+  if (emptyOp) {
+    segments.push({
+      key: 'pool',
+      prefix: '池空',
+      value: emptyOp.name,
+      tone: 'danger',
+    });
+  } else if (trackedOps.length > 0) {
+    const primary = trackedOps[0];
+    segments.push({
+      key: 'pool',
+      value: `${primary.name} 余${primary.remaining}`,
+      suffix: primary.oddsText ? `(${primary.oddsText})` : undefined,
+      tone: 'gold',
+    });
+  } else if (compTitle?.trim()) {
+    segments.push({
+      key: 'comp',
+      value: compTitle.trim(),
+      tone: 'gold',
+      shrink: true,
+    });
+  }
+
+  if (selfHp !== undefined && Number.isFinite(selfHp)) {
+    segments.push({
+      key: 'hp',
+      value: `♥${selfHp}`,
+      tone: 'white',
+    });
+  }
+
+  if (nextWave && nextWave.enemies.length > 0) {
+    const lead = nextWave.enemies[0];
+    const isBossEnemy = Boolean(lead.boss);
+    segments.push({
+      key: 'wave',
+      prefix: `R${String(nextWave.round).padStart(2, '0')}`,
+      value: lead.count ? `${lead.name}×${lead.count}` : lead.name,
+      tone: isBossEnemy ? 'danger' : 'muted',
+      shrink: true,
+    });
+  } else if (trackedOps.length > 1) {
+    const second = trackedOps[1];
+    segments.push({
+      key: 'pool2',
+      value: `${second.name} 余${second.remaining}`,
+      suffix: second.oddsText ? `(${second.oddsText})` : undefined,
+      tone: 'muted',
+      shrink: true,
+    });
+  }
+
+  return { stage: 'intel', tone: 'intel', segments };
 }

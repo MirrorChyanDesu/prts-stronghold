@@ -99,13 +99,19 @@ export interface CovenantOcrBridge {
 }
 
 export type HudScale = 'sm' | 'md' | 'lg';
+export type HudPeekKey = 'both' | 'tilde' | 'alt' | 'off';
 
 export interface HudOverlayState {
   open: boolean;
   locked: boolean;
+  collapsed?: boolean;
+  peeking?: boolean;
   scale?: HudScale;
   shortcut: string;
   shortcutAvailable?: boolean;
+  collapseShortcut?: string;
+  collapseShortcutAvailable?: boolean;
+  peekKey?: HudPeekKey;
   status: ReportStatus;
   clientSource?: ClientSource;
   drawerCollapsed?: boolean;
@@ -121,6 +127,10 @@ export interface HudOverlayBridge {
   getState(): Promise<HudOverlayState>;
   setOpen(flag: boolean): Promise<HudOverlayState>;
   setLocked(locked: boolean): Promise<HudOverlayState>;
+  setCollapsed?(collapsed: boolean): Promise<HudOverlayState>;
+  setPeeking?(peeking: boolean): Promise<HudOverlayState>;
+  setCollapseShortcut?(shortcut: string): Promise<HudOverlayState>;
+  setPeekKey?(peekKey: HudPeekKey): Promise<HudOverlayState>;
   setScale?(scale: HudScale): Promise<HudOverlayState>;
   expandDrawer?(): Promise<HudOverlayState>;
   syncGuide(guide: { round?: number; compTitle?: string; paceTip?: string; suggestedOperators?: string[] }): Promise<HudOverlayState>;
