@@ -101,7 +101,7 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-12-02 02:53（完成公网网页广场 `https://plaza.prts325.top` **V2 全站重构 + 27 枚游戏原版盟约 PNG 实装 + 全局装备雪碧图修复 + 夸克网盘分流切换**，提交 `3bba668`；Worker `prts-stronghold-plaza` 已部署 Version `be2cb812-fd54-475e-91ea-4a2e018bd85f`；桌面端热更新保持 `2.2.0-p4` / `2.2.3-p4` / `2.4.0-p20` 不动）
+- **最后更新**：2026-12-02 08:52（修复 `products/stronghold/product.json` 补齐 `bonds` 资产目录并定向发布桌面端 **`2.4.0-p21`** 热更新，含 Step 3 社区广场互通 + 27 枚原版盟约 PNG + 73 项全量增量资源，实包下载校验 `size + sha256 + origin=kv` 全通过；同步已采集 `ArknightsGameData Client 2.8.01` 的 **`V3_1_1`** 全量平衡更新差异准备落地全端同步）
 - **同步基线提交**：`3bba668` + 本次 `HANDOFF` 更新提交（见 `git log -n 10 --oneline`）
 - **最新验证结果**：
   - 全栈测试 **全绿**（`tsc --noEmit` 通过 + 16 组 `tsx` 单测 + Node `91/91`，含 `worker.test.mjs` 14 项真实 SQLite 与零扣费硬熔断测试 + Python `72/72`）
@@ -166,8 +166,8 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（严格遵守用户约定：未获明确指令禁止自动推热更新 / tag / Release）**：
   - **三层版本体系约定**：公开版 **`2.2.0`** · 群内测 **`2.2.3`** · 自测版 **`2.4.0`**；后续热更按 `--native-versions 2.4.0` → `2.2.3,2.4.0` → `2.2.0,2.2.3,2.4.0` 逐层放量，补丁包统一上传至 Cloudflare KV（不再创建 GitHub 预发布/标签）。
-  - **线上 `stable` 频道当前热更（2026-12-01 19:10 校验通过）**：
-    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p20`**（KV `hot-p20/PRTS-HotUI-stronghold-p20.zip`，`4,947,752 B`，`sha256=aba4989846fb…`，含 46 项新增静态资源：26 张外援本地头像与 20 张官方战场 910×512 WebP 原图，`x-prts-asset-origin=kv`）。
+  - **线上 `stable` 频道当前热更（2026-12-02 08:51 校验通过）**：
+    - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p21`**（KV `hot-p21/PRTS-HotUI-stronghold-p21.zip`，`5,059,682 B`，`sha256=c2b6cfbb1540…`，含 Step 3 社区互通与 73 项新增静态资源：26 张外援本地头像 + 20 张官方战场 910×512 WebP + 27 枚原版盟约 PNG，`x-prts-asset-origin=kv`）。
     - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
     - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：

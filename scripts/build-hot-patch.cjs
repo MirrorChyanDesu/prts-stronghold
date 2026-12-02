@@ -57,6 +57,7 @@ const STATIC_OVERLAY_EXCLUDED_DIRS = new Set([
   'assets/avatars',
   'assets/battlefields',
   'assets/bgm',
+  'assets/bonds',
   'assets/boss-routes',
   'assets/fonts',
   'assets/strategies',
