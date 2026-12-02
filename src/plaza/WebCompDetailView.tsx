@@ -16,7 +16,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { MetaCompGuide } from '../data/strongholdData';
-import type { SeasonCatalog } from '../data/seasonCatalog';
+import { resolveCompSequence, type SeasonCatalog } from '../data/seasonCatalog';
 import {
   evaluateCompUnderBans,
   getRecommendedPaceForRound,
@@ -44,7 +44,7 @@ import {
 import { useResolvedLineupImage } from '../desktop/lineupImageStore';
 import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from '../desktop/lineupWorkshopModel';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from '../desktop/WorkshopMapPreview';
-import type { PlazaSession } from '../shared/plazaApi';
+import { prefetchCompComments, type PlazaSession } from '../shared/plazaApi';
 import { extractCompFeaturedEquips, extractCovenantDisplayName } from './WebCompCard';
 
 function EquipmentText({ text }: { text: string }) {
@@ -77,6 +77,7 @@ export interface WebCompDetailViewProps {
   customMapPositions?: Record<string, WorkshopFormation[]>;
   onCopyShareCode(): void;
   onCloneToWorkshop?: () => void;
+  onEditWorkshop?: () => void;
   isDesktopViewport: boolean;
   isFavorite: boolean;
   onToggleFavorite(): void;
@@ -98,6 +99,7 @@ export function WebCompDetailView({
   customMapPositions,
   onCopyShareCode,
   onCloneToWorkshop,
+  onEditWorkshop,
   isDesktopViewport,
   isFavorite,
   onToggleFavorite,
@@ -163,6 +165,9 @@ export function WebCompDetailView({
 
   const focusedOps = mentionedOperators(pace.currentAction || comp.strategistTip);
 
+  const isLocalOnly = comp.sourceKind === 'custom' && !comp.cloudCompId;
+  const seq = resolveCompSequence(comp.seasonId);
+
   useEffect(() => {
     setStageMode('overview');
     setFocusStageIdx(0);
@@ -170,6 +175,16 @@ export function WebCompDetailView({
     setGeneratedInfo(null);
     setGenError('');
   }, [comp.id]);
+
+  useEffect(() => {
+    if (isLocalOnly) return;
+    const targetId = comp.cloudCompId || comp.id;
+    if (!targetId) return;
+    const timer = window.setTimeout(() => {
+      prefetchCompComments(targetId, plazaSession?.token);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [comp.cloudCompId, comp.id, isLocalOnly, plazaSession?.token]);
 
   useEffect(() => {
     if (stageMode === 'focus') {
@@ -225,16 +240,26 @@ export function WebCompDetailView({
             <Star size={13} fill={isFavorite ? 'currentColor' : 'none'} />
             <span>{isFavorite ? '已收藏' : '收藏'}</span>
           </button>
-          <button type="button" className="d-button d-small" onClick={onCopyShareCode}>
+          <button
+            type="button"
+            className="d-button d-small"
+            title="支持复制 13 字 PRTS# 短码（离线自动回退 PRTS1）"
+            onClick={onCopyShareCode}
+          >
             <Copy size={13} />
-            <span>复制 PRTS1 分享码</span>
+            <span>复制分享码</span>
           </button>
-          {isDesktopViewport && onCloneToWorkshop && (
+          {isDesktopViewport && (isLocalOnly && onEditWorkshop ? (
+            <button type="button" className="d-button d-small d-primary" onClick={onEditWorkshop}>
+              <Wrench size={13} />
+              <span>编辑草稿并发布</span>
+            </button>
+          ) : onCloneToWorkshop ? (
             <button type="button" className="d-button d-small d-primary" onClick={onCloneToWorkshop}>
               <Wrench size={13} />
               <span>以此模板改阵</span>
             </button>
-          )}
+          ) : null)}
         </div>
       </div>
 
@@ -253,6 +278,7 @@ export function WebCompDetailView({
 
         <div className="wd-hero-content">
           <div className="wd-hero-kicker">
+            <span className={`wc-seq is-${seq}`}>{seq === 'seq1' ? '序列 I' : '序列 0'}</span>
             <span className={`wc-diff ${comp.difficulty === '新手轮椅' ? 'is-easy' : comp.difficulty === '高难上限' ? 'is-hard' : 'is-mid'}`}>
               {comp.difficulty}
             </span>
@@ -606,13 +632,36 @@ export function WebCompDetailView({
 
       {/* Full-Width Bottom Comments */}
       <section className="wd-comments-wrap d-panel" aria-label="阵容实战讨论区">
-        <CompCommentsPanel
-          compId={comp.cloudCompId || comp.id}
-          session={plazaSession}
-          onRequireAuth={onRequireAuth}
-          onCommentCountChange={onCommentCountChange}
-          isLocalOnly={comp.sourceKind === 'custom' && !comp.cloudCompId}
-        />
+        {isLocalOnly ? (
+          <div className="wd-local-draft-box">
+            <div className="wd-local-draft-head">
+              <div>
+                <strong>阵容实战讨论区</strong>
+                <span className="wd-local-badge">网页本地草稿 · 尚未公开</span>
+              </div>
+              {isDesktopViewport && (onEditWorkshop || onCloneToWorkshop) && (
+                <button
+                  type="button"
+                  className="d-button d-small d-primary"
+                  onClick={onEditWorkshop ?? onCloneToWorkshop}
+                >
+                  <Wrench size={13} />
+                  <span>前往在线配阵发布到广场</span>
+                </button>
+              )}
+            </div>
+            <p className="wd-local-draft-note">
+              当前为仅保存在浏览器本地的个人阵容草稿。点击「前往在线配阵发布到广场」并发布后，即可向全站玩家开放点赞、收藏与实战评论交流。
+            </p>
+          </div>
+        ) : (
+          <CompCommentsPanel
+            compId={comp.cloudCompId || comp.id}
+            session={plazaSession}
+            onRequireAuth={onRequireAuth}
+            onCommentCountChange={onCommentCountChange}
+          />
+        )}
       </section>
 
       {operatorDialog && (

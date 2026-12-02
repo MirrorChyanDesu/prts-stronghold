@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -30,14 +30,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CURRENT_SEASON_ID,
   getActiveSeasonCatalog,
+  resolveCompSequence,
   romanTiers,
   subscribeSeasonCatalog,
   type SeasonCatalog,
   type SeasonEquipEntry,
   type SeasonOperatorEntry,
 } from '../data/seasonCatalog';
-import { ALL_CORE_COVENANT_NAMES, META_COMPS } from '../data/strongholdData';
+import { ALL_CORE_COVENANT_NAMES, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { reference } from '../components/referenceData';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
@@ -46,6 +48,8 @@ import { DesktopDialog } from '../desktop/DesktopDialog';
 import { EquipIcon } from '../desktop/EquipIcon';
 import { TacticalBoard25D } from '../desktop/TacticalBoard25D';
 import {
+  DEFAULT_WORKSHOP_TEMPLATE_ID,
+  DEFAULT_WORKSHOP_TEMPLATE_TITLE,
   addMapFormation,
   addUnitToStage,
   addWorkshopStage,
@@ -82,6 +86,7 @@ import {
 } from '../desktop/lineupWorkshopModel';
 import {
   deleteSavedWorkshopLineup,
+  findDuplicateSavedWorkshopLineup,
   loadSavedWorkshopLineups,
   loadWorkshopDraft,
   parseImportedWorkshopLineupJson,
@@ -97,9 +102,8 @@ import {
 } from '../desktop/lineupInfographic';
 import { resolveLineupImageUrl, storeLineupImage, useResolvedLineupImage } from '../desktop/lineupImageStore';
 import {
-  decodeLineupShareCode,
-  encodeLineupShareCode,
-  formatShareCodeMessage,
+  createPreferredShareCode,
+  importLineupFromShareInput,
   isShareCodeInput,
 } from '../shared/lineupShareCode';
 import {
@@ -132,12 +136,63 @@ export interface WebLineupEditorProps {
   onSavedLineupsChange(lineups: WorkshopLineup[]): void;
   onGoToComp(compId: string): void;
   onOpenImage(url: string, title: string): void;
-  editRequest?: { lineupId?: string; nonce: number } | null;
+  editRequest?: { lineupId?: string; useDefaultTemplate?: boolean; nonce: number } | null;
+  plazaComps?: readonly MetaCompGuide[];
   plazaSession: PlazaSession | null;
   onRequireAuth(hint?: string): void;
   onPlazaCompPublished(item: PlazaCompRecord): void;
   onPlazaCompDeleted(compId: string): void;
 }
+
+const DockOperatorCard = React.memo(function DockOperatorCard({
+  op,
+  inTarget,
+  onPick,
+}: {
+  op: SeasonOperatorEntry;
+  inTarget: boolean;
+  onPick(op: SeasonOperatorEntry): void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`we-dock-op${inTarget ? ' is-selected' : ''}`}
+      onClick={() => onPick(op)}
+    >
+      <OperatorAvatar name={op.name} tier={op.tierRoman} size="sm" showName={false} />
+      <div className="we-dock-op-meta">
+        <strong>{op.name}</strong>
+        <span>{op.covenants.slice(0, 2).join('·')}</span>
+      </div>
+      {inTarget && <Check size={13} className="we-pick-check" />}
+    </button>
+  );
+});
+
+const DockEquipCard = React.memo(function DockEquipCard({
+  eq,
+  mounted,
+  onToggle,
+}: {
+  eq: SeasonEquipEntry;
+  mounted: boolean;
+  onToggle(equipName: string): void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`we-dock-op${mounted ? ' is-selected' : ''}`}
+      onClick={() => onToggle(eq.name)}
+    >
+      <EquipIcon trapId={eq.trapId} name={eq.name} size={28} />
+      <div className="we-dock-op-meta">
+        <strong>{eq.name}</strong>
+        <span>{eq.covenant ? `转职：${eq.covenant}` : eq.normalDesc?.slice(0, 26) || '战力装备'}</span>
+      </div>
+      {mounted && <Check size={13} className="we-pick-check" />}
+    </button>
+  );
+});
 
 function normalizeForSave(lineup: WorkshopLineup, stageId: string, catalog: SeasonCatalog): WorkshopLineup {
   const withRounds = recomputeDerivedRounds(lineup);
@@ -155,6 +210,7 @@ export function WebLineupEditor({
   onGoToComp,
   onOpenImage,
   editRequest,
+  plazaComps,
   plazaSession,
   onRequireAuth,
   onPlazaCompPublished,
@@ -205,8 +261,24 @@ export function WebLineupEditor({
   }, []);
 
   useEffect(() => {
-    if (!editRequest?.lineupId || lastEditNonceRef.current === editRequest.nonce) return;
+    if (!editRequest || lastEditNonceRef.current === editRequest.nonce) return;
     lastEditNonceRef.current = editRequest.nonce;
+    if (editRequest.useDefaultTemplate) {
+      const tpl = META_COMPS.find(c => c.id === DEFAULT_WORKSHOP_TEMPLATE_ID) ?? META_COMPS[0];
+      if (tpl) {
+        const cloned = metaCompGuideToWorkshopLineup(tpl, catalog, {
+          targetSeasonId: CURRENT_SEASON_ID,
+          titleOverride: DEFAULT_WORKSHOP_TEMPLATE_TITLE,
+        });
+        delete cloned.cloudCompId;
+        const next = recomputeDerivedRounds(cloned);
+        setLineup(next);
+        setActiveStageId(next.stages.at(-1)?.id ?? next.stages[0]?.id ?? '');
+        notify(`已套用「${DEFAULT_WORKSHOP_TEMPLATE_TITLE}」（序列 I）`);
+      }
+      return;
+    }
+    if (!editRequest.lineupId) return;
     const rawId = editRequest.lineupId.replace(/^workshop-/, '');
     const hit = savedLineups.find(l => l.id === editRequest.lineupId || l.id === rawId);
     if (hit) {
@@ -214,7 +286,7 @@ export function WebLineupEditor({
       setLineup(next);
       setActiveStageId(next.stages.at(-1)?.id ?? next.stages[0]?.id ?? '');
     }
-  }, [editRequest, savedLineups]);
+  }, [catalog, editRequest, notify, savedLineups]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -252,14 +324,29 @@ export function WebLineupEditor({
   const effectiveBan = useMemo(() => resolveEffectiveBanPolicy(lineup), [lineup]);
   const isFreshEmpty = !lineup.title.trim() && allLineupOps.length === 0;
 
+  const deferredOpQuery = useDeferredValue(opQuery);
+  const deferredEquipQuery = useDeferredValue(equipQuery);
+  const deferredLineup = useDeferredValue(lineup);
+  const lineupSequence = resolveCompSequence(lineup.seasonId);
+
+  const defaultTemplateComp = useMemo(
+    () => META_COMPS.find(c => c.id === DEFAULT_WORKSHOP_TEMPLATE_ID) ?? META_COMPS[0],
+    [],
+  );
+  const seq1Templates = useMemo(
+    () => (plazaComps ?? []).filter(c => resolveCompSequence(c.seasonId) === 'seq1'),
+    [plazaComps],
+  );
+  const templateTotalCount = (defaultTemplateComp ? 1 : 0) + seq1Templates.length;
+
   const filteredOps = useMemo(
     () => filterCatalogOperators(catalog, {
       tier: opTierFilter === 'assist' ? undefined : opTierFilter,
       pool: opTierFilter === 'assist' ? 'assist' : 'all',
       coreCovenant: opCoreCov || undefined,
-      query: opQuery,
+      query: deferredOpQuery,
     }),
-    [catalog, opCoreCov, opQuery, opTierFilter],
+    [catalog, opCoreCov, deferredOpQuery, opTierFilter],
   );
 
   const equipByName = useMemo(
@@ -268,7 +355,7 @@ export function WebLineupEditor({
   );
 
   const filteredEquips = useMemo(() => {
-    const q = equipQuery.trim().toLowerCase();
+    const q = deferredEquipQuery.trim().toLowerCase();
     return catalog.equips.filter(eq => {
       if (equipCat !== '全部' && eq.category !== equipCat) return false;
       if (!q) return true;
@@ -276,7 +363,7 @@ export function WebLineupEditor({
         || (eq.covenant || '').toLowerCase().includes(q)
         || (eq.normalDesc || '').toLowerCase().includes(q);
     });
-  }, [catalog.equips, equipCat, equipQuery]);
+  }, [catalog.equips, equipCat, deferredEquipQuery]);
 
   const activeMap = useMemo(
     () => catalog.maps.find(m => m.id === activeMapId) ?? catalog.maps[0],
@@ -305,11 +392,11 @@ export function WebLineupEditor({
   }, [activeStage, equipTargetOpId]);
 
   const previewEvaluation = useMemo(() => {
-    const finalStageId = lineup.stages.at(-1)?.id ?? activeStage?.id ?? '';
-    const normalized = normalizeForSave(lineup, finalStageId, catalog);
+    const finalStageId = deferredLineup.stages.at(-1)?.id ?? activeStage?.id ?? '';
+    const normalized = normalizeForSave(deferredLineup, finalStageId, catalog);
     const guide = workshopLineupToMetaCompGuide(normalized, catalog);
     return evaluateCompUnderBans(guide, { bannedCovenants: [], bannedOperators: [] });
-  }, [activeStage?.id, catalog, lineup]);
+  }, [activeStage?.id, catalog, deferredLineup]);
 
   const readinessIssues = useMemo(
     () => validateWorkshopLineup(normalizeForSave(lineup, lineup.stages.at(-1)?.id ?? '', catalog)).issues,
@@ -346,9 +433,13 @@ export function WebLineupEditor({
       return;
     }
     try {
-      const code = await encodeLineupShareCode(normalized);
-      await navigator.clipboard.writeText(formatShareCodeMessage(normalized, code));
-      notify('已复制 PRTS1 分享码，可发群聊或导入桌面端');
+      const { code, mode, message } = await createPreferredShareCode(normalized);
+      await navigator.clipboard.writeText(message);
+      notify(
+        mode === 'short'
+          ? `已复制 13 字短分享码 ${code}，可发群聊或导入客户端`
+          : '已复制 PRTS1 离线分享码，可发群聊或导入客户端',
+      );
     } catch {
       notify('复制分享码失败，请检查剪贴板权限', 'err');
     }
@@ -475,20 +566,26 @@ export function WebLineupEditor({
     setImportError('');
     try {
       const parsed = isShareCodeInput(importText)
-        ? await decodeLineupShareCode(importText, catalog.maps.map(m => m.id))
+        ? await importLineupFromShareInput(importText, catalog.maps.map(m => m.id))
         : parseImportedWorkshopLineupJson(importText);
-      const next = recomputeDerivedRounds(parsed);
+      const existing = findDuplicateSavedWorkshopLineup(parsed);
+      const target = existing ?? parsed;
+      const next = recomputeDerivedRounds(target);
       setLineup(next);
       setActiveStageId(next.stages.at(-1)?.id ?? next.stages[0]?.id ?? '');
       setImportText('');
       setModal(null);
-      notify(`已载入阵容「${next.title || '未命名'}」`);
+      notify(
+        existing
+          ? `本地库已存在相同阵容「${existing.title || '未命名'}」，已直接载入该记录`
+          : `已载入阵容「${next.title || '未命名'}」`,
+      );
     } catch (err) {
       setImportError(err instanceof Error ? err.message : '解析失败');
     }
   };
 
-  const handlePickOp = (op: SeasonOperatorEntry) => {
+  const handlePickOp = useCallback((op: SeasonOperatorEntry) => {
     if (opPickerTarget === 'prep') {
       const removing = lineup.prepZone.includes(op.name);
       applyEdit(prev => togglePrepZoneUnit(prev, op.name, activeStage?.id, catalog));
@@ -505,7 +602,12 @@ export function WebLineupEditor({
     applyEdit(prev => addUnitToStage(prev, activeStage.id, op.name, catalog).lineup);
     setEquipTargetOpId(op.name);
     notify(`已上阵「${activeStage.name}」：${op.name}`);
-  };
+  }, [activeStage, applyEdit, catalog, lineup.prepZone, notify, opPickerTarget]);
+
+  const handleToggleDockEquip = useCallback((equipName: string) => {
+    if (!resolvedEquipTarget || !activeStage) return;
+    applyEdit(prev => toggleEquipOnUnit(prev, activeStage.id, resolvedEquipTarget.opId, equipName, catalog));
+  }, [activeStage, applyEdit, catalog, resolvedEquipTarget]);
 
   const handleClonePrevStageUnits = () => {
     if (!activeStage || !prevStage?.units.length) return;
@@ -540,6 +642,12 @@ export function WebLineupEditor({
       {/* Top Action Toolbar */}
       <div className="we-topbar">
         <div className="we-topbar-left">
+          <span
+            className={`we-seq-pill is-${lineupSequence}`}
+            title={lineupSequence === 'seq1' ? '当前编辑版本：序列 I（V3_1_1 最新）' : '当前编辑版本：序列 0（历史公式）'}
+          >
+            {lineupSequence === 'seq1' ? '序列 I' : '序列 0'}
+          </span>
           <button
             type="button"
             className="d-button d-small"
@@ -553,7 +661,7 @@ export function WebLineupEditor({
             <FilePlus2 size={13} />新建空白
           </button>
           <button type="button" className="d-button d-small" onClick={() => { setTemplateQuery(''); setModal('templates'); }}>
-            <Copy size={13} />复刻官方公式 ({META_COMPS.length})
+            <Copy size={13} />套用模板 ({templateTotalCount})
           </button>
           <button type="button" className="d-button d-small" onClick={() => setModal('saved')}>
             <FolderOpen size={13} />本地库 ({savedLineups.length})
@@ -609,8 +717,8 @@ export function WebLineupEditor({
           >
             <span className="we-qs-icon"><Copy size={18} /></span>
             <div>
-              <strong>基于热门公式改编（最快推荐）</strong>
-              <small>从 40 套成熟公式一键导入阶段、干员与回合轴，只改你想调整的细节</small>
+              <strong>套用官方默认模板或序列 I 阵容</strong>
+              <small>一键导入官方示范「默认模板」或序列 I 社区共创阵容，直接按阶段改写发布</small>
             </div>
           </button>
           <button
@@ -620,8 +728,8 @@ export function WebLineupEditor({
           >
             <span className="we-qs-icon"><Upload size={18} /></span>
             <div>
-              <strong>粘贴 PRTS1 分享码接着改</strong>
-              <small>粘贴好友或桌面端导出的分享码文本，在网页继续编辑发布</small>
+              <strong>粘贴 PRTS# 短码 / PRTS1 接着改</strong>
+              <small>粘贴 13 字云端短分享码或旧版离线分享码，在网页继续编辑发布</small>
             </div>
           </button>
           <button
@@ -1440,21 +1548,14 @@ export function WebLineupEditor({
                 {filteredOps.map(op => {
                   const inTarget = opPickerTarget === 'prep'
                     ? lineup.prepZone.includes(op.name)
-                    : activeStage?.units.some(u => u.opId === op.name);
+                    : Boolean(activeStage?.units.some(u => u.opId === op.name));
                   return (
-                    <button
+                    <DockOperatorCard
                       key={op.name}
-                      type="button"
-                      className={`we-dock-op${inTarget ? ' is-selected' : ''}`}
-                      onClick={() => handlePickOp(op)}
-                    >
-                      <OperatorAvatar name={op.name} tier={op.tierRoman} size="sm" showName={false} />
-                      <div className="we-dock-op-meta">
-                        <strong>{op.name}</strong>
-                        <span>{op.covenants.slice(0, 2).join('·')}</span>
-                      </div>
-                      {inTarget && <Check size={13} className="we-pick-check" />}
-                    </button>
+                      op={op}
+                      inTarget={inTarget}
+                      onPick={handlePickOp}
+                    />
                   );
                 })}
               </div>
@@ -1518,22 +1619,12 @@ export function WebLineupEditor({
                     {filteredEquips.map(eq => {
                       const mounted = resolvedEquipTarget?.equips.includes(eq.name) ?? false;
                       return (
-                        <button
+                        <DockEquipCard
                           key={eq.name}
-                          type="button"
-                          className={`we-dock-op${mounted ? ' is-selected' : ''}`}
-                          onClick={() => {
-                            if (!resolvedEquipTarget || !activeStage) return;
-                            applyEdit(prev => toggleEquipOnUnit(prev, activeStage.id, resolvedEquipTarget.opId, eq.name, catalog));
-                          }}
-                        >
-                          <EquipIcon trapId={eq.trapId} name={eq.name} size={28} />
-                          <div className="we-dock-op-meta">
-                            <strong>{eq.name}</strong>
-                            <span>{eq.covenant ? `转职：${eq.covenant}` : eq.normalDesc?.slice(0, 26) || '战力装备'}</span>
-                          </div>
-                          {mounted && <Check size={13} className="we-pick-check" />}
-                        </button>
+                          eq={eq}
+                          mounted={mounted}
+                          onToggle={handleToggleDockEquip}
+                        />
                       );
                     })}
                   </div>
@@ -1652,9 +1743,9 @@ export function WebLineupEditor({
         </DesktopDialog>
       )}
 
-      {/* Clone Official Template Modal (Full Width Fixed!) */}
+      {/* Template Modal: Default Official Template + Sequence I Online Comps Only */}
       {modal === 'templates' && (
-        <DesktopDialog title="复刻官方公式为草稿" onClose={() => setModal(null)}>
+        <DesktopDialog title="套用官方默认模板与序列 I 阵容" onClose={() => setModal(null)}>
           <div className="we-picker-modal">
             <label className="wp-search-box">
               <Search size={13} />
@@ -1663,37 +1754,104 @@ export function WebLineupEditor({
                 autoFocus
                 value={templateQuery}
                 onChange={e => setTemplateQuery(e.target.value)}
-                placeholder="搜官方公式名 / 策略家 / 盟约…"
+                placeholder="搜默认模板、序列 I 社区阵容名 / 策略家 / 盟约…"
               />
             </label>
             <div className="we-list-modal">
-              {META_COMPS.filter(c => !templateQuery.trim() || c.title.includes(templateQuery.trim()) || c.strategist.includes(templateQuery.trim()) || c.covenants.some(cv => cv.includes(templateQuery.trim()))).map(comp => (
-                <button
-                  key={comp.id}
-                  type="button"
-                  className="we-list-row"
-                  onClick={() => {
-                    const cloned = metaCompGuideToWorkshopLineup(comp, catalog);
-                    cloned.title = `${comp.title} · 改`;
-                    delete cloned.cloudCompId;
-                    setLineup(recomputeDerivedRounds(cloned));
-                    setActiveStageId(cloned.stages.at(-1)?.id ?? cloned.stages[0]?.id ?? '');
-                    setModal(null);
-                    notify(`已复刻「${comp.title}」`);
-                  }}
-                >
-                  <div className="we-template-meta">
-                    <div className="we-template-head">
-                      <span className={`wc-diff ${comp.difficulty === '新手轮椅' ? 'is-easy' : comp.difficulty === '高难上限' ? 'is-hard' : 'is-mid'}`}>
-                        {comp.difficulty}
-                      </span>
-                      <strong>{comp.title}</strong>
+              {defaultTemplateComp && (() => {
+                const q = templateQuery.trim().toLowerCase();
+                const matchesDefault = !q
+                  || DEFAULT_WORKSHOP_TEMPLATE_TITLE.toLowerCase().includes(q)
+                  || defaultTemplateComp.title.toLowerCase().includes(q)
+                  || defaultTemplateComp.strategist.toLowerCase().includes(q)
+                  || defaultTemplateComp.covenants.some(cv => cv.toLowerCase().includes(q));
+                if (!matchesDefault) return null;
+                return (
+                  <button
+                    type="button"
+                    className="we-list-row is-default-template"
+                    onClick={() => {
+                      const cloned = metaCompGuideToWorkshopLineup(defaultTemplateComp, catalog, {
+                        targetSeasonId: CURRENT_SEASON_ID,
+                        titleOverride: DEFAULT_WORKSHOP_TEMPLATE_TITLE,
+                      });
+                      delete cloned.cloudCompId;
+                      const next = recomputeDerivedRounds(cloned);
+                      setLineup(next);
+                      setActiveStageId(next.stages.at(-1)?.id ?? next.stages[0]?.id ?? '');
+                      setModal(null);
+                      notify(`已套用「${DEFAULT_WORKSHOP_TEMPLATE_TITLE}」（序列 I）`);
+                    }}
+                  >
+                    <div className="we-template-meta">
+                      <div className="we-template-head">
+                        <span className="wc-seq is-seq1">官方模板</span>
+                        <span className={`wc-diff ${defaultTemplateComp.difficulty === '新手轮椅' ? 'is-easy' : defaultTemplateComp.difficulty === '高难上限' ? 'is-hard' : 'is-mid'}`}>
+                          {defaultTemplateComp.difficulty}
+                        </span>
+                        <strong>{DEFAULT_WORKSHOP_TEMPLATE_TITLE}</strong>
+                      </div>
+                      <small>官方排版与阶段节奏示范 · 套用后默认归属序列 I（V3_1_1）</small>
                     </div>
-                    <small>{comp.strategist} · {comp.covenants.slice(0, 3).join(' / ')}</small>
-                  </div>
-                  <span className="we-list-go">复刻编辑 →</span>
-                </button>
-              ))}
+                    <span className="we-list-go">套用默认模板 →</span>
+                  </button>
+                );
+              })()}
+
+              {(() => {
+                const q = templateQuery.trim().toLowerCase();
+                const filteredSeq1 = seq1Templates.filter(c =>
+                  !q
+                  || c.title.toLowerCase().includes(q)
+                  || c.strategist.toLowerCase().includes(q)
+                  || c.covenants.some(cv => cv.toLowerCase().includes(q)),
+                );
+                if (seq1Templates.length === 0) {
+                  return (
+                    <p className="d-muted" style={{ margin: '6px 0', fontSize: 12.5 }}>
+                      当前序列 I 暂无社区公开阵容，可直接套用上方「{DEFAULT_WORKSHOP_TEMPLATE_TITLE}」或新建空白创作。
+                    </p>
+                  );
+                }
+                if (filteredSeq1.length === 0) {
+                  return (
+                    <p className="d-muted" style={{ margin: '6px 0', fontSize: 12.5 }}>
+                      暂无匹配的序列 I 社区阵容。
+                    </p>
+                  );
+                }
+                return filteredSeq1.map(comp => (
+                  <button
+                    key={comp.id}
+                    type="button"
+                    className="we-list-row"
+                    onClick={() => {
+                      const cloned = metaCompGuideToWorkshopLineup(comp, catalog, {
+                        targetSeasonId: CURRENT_SEASON_ID,
+                      });
+                      cloned.title = `${comp.title} · 改`;
+                      delete cloned.cloudCompId;
+                      const next = recomputeDerivedRounds(cloned);
+                      setLineup(next);
+                      setActiveStageId(next.stages.at(-1)?.id ?? next.stages[0]?.id ?? '');
+                      setModal(null);
+                      notify(`已套用序列 I 阵容「${comp.title}」`);
+                    }}
+                  >
+                    <div className="we-template-meta">
+                      <div className="we-template-head">
+                        <span className="wc-seq is-seq1">序列 I</span>
+                        <span className={`wc-diff ${comp.difficulty === '新手轮椅' ? 'is-easy' : comp.difficulty === '高难上限' ? 'is-hard' : 'is-mid'}`}>
+                          {comp.difficulty}
+                        </span>
+                        <strong>{comp.title}</strong>
+                      </div>
+                      <small>{comp.strategist || '任意策略家'} · {comp.covenants.slice(0, 3).join(' / ')}</small>
+                    </div>
+                    <span className="we-list-go">套用编辑 →</span>
+                  </button>
+                ));
+              })()}
             </div>
           </div>
         </DesktopDialog>
@@ -1741,13 +1899,13 @@ export function WebLineupEditor({
 
       {/* Import Share Code Modal */}
       {modal === 'import' && (
-        <DesktopDialog title="导入 PRTS1 分享码 / JSON" onClose={() => setModal(null)}>
+        <DesktopDialog title="导入分享码 / 阵容 JSON" onClose={() => setModal(null)}>
           <textarea
             className="we-textarea"
             rows={5}
             value={importText}
             onChange={e => { setImportText(e.target.value); setImportError(''); }}
-            placeholder="粘贴 PRTS1-... 分享码或 JSON"
+            placeholder="粘贴 PRTS# 短分享码、PRTS1- 离线码或阵容 JSON"
           />
           {importError && <p role="alert" style={{ color: '#ff9690', margin: '6px 0 0' }}>{importError}</p>}
           <div className="d-inline" style={{ marginTop: 10, justifyContent: 'flex-end' }}>

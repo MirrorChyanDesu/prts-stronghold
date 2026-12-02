@@ -1,8 +1,8 @@
 // 青逝痕 Tenkinoko 制作
-import React from 'react';
-import { Ban, Check, ChevronRight, Heart, MessageSquare, Share2, Star } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Ban, Check, ChevronRight, Heart, MessageSquare, Share2, Star, Trash2 } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
-import type { SeasonCatalog, SeasonEquipEntry } from '../data/seasonCatalog';
+import { resolveCompSequence, type SeasonCatalog, type SeasonEquipEntry } from '../data/seasonCatalog';
 import { getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { resolveCompSourceKind } from '../desktop/compFavorites';
 import { EquipIcon } from '../desktop/EquipIcon';
@@ -64,6 +64,8 @@ export interface WebCompCardProps {
   isFavorite: boolean;
   onToggleFavorite(compId: string): void;
   onCopyShareCode?(comp: MetaCompGuide): void;
+  onDeleteLocal?(compId: string): void;
+  onPrefetch?(comp: MetaCompGuide): void;
   onSelect(compId: string): void;
   previewMode?: boolean;
 }
@@ -76,11 +78,21 @@ export const WebCompCard: React.FC<WebCompCardProps> = React.memo(({
   isFavorite,
   onToggleFavorite,
   onCopyShareCode,
+  onDeleteLocal,
+  onPrefetch,
   onSelect,
   previewMode = false,
 }) => {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const timer = window.setTimeout(() => setConfirmDelete(false), 3200);
+    return () => window.clearTimeout(timer);
+  }, [confirmDelete]);
+
   const comp = evaluation.comp;
   const kind = resolveCompSourceKind(comp);
+  const seq = resolveCompSequence(comp.seasonId);
   const mainPhaseName = getRecommendedPaceForRound(comp, 15).activePhaseName;
   const mainPhase = comp.phases.find(p => p.phaseName === mainPhaseName) ?? comp.phases[0];
   const previewOps = comp.coverOps?.length
@@ -99,6 +111,8 @@ export const WebCompCard: React.FC<WebCompCardProps> = React.memo(({
       className={`wc-card${previewMode ? ' is-preview' : ''}`}
       role={previewMode ? undefined : 'button'}
       tabIndex={previewMode ? undefined : 0}
+      onMouseEnter={previewMode ? undefined : () => onPrefetch?.(comp)}
+      onFocus={previewMode ? undefined : () => onPrefetch?.(comp)}
       onClick={previewMode ? undefined : () => onSelect(comp.id)}
       onKeyDown={previewMode ? undefined : e => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -126,22 +140,44 @@ export const WebCompCard: React.FC<WebCompCardProps> = React.memo(({
 
         <div className="wc-kicker">
           {rankIndex !== undefined && <span className="wc-rank">#{rankIndex + 1}</span>}
+          <span className={`wc-seq is-${seq}`}>{seq === 'seq1' ? '序列 I' : '序列 0'}</span>
           <span className={`wc-diff ${diffCls}`}>{comp.difficulty}</span>
           {kind === 'plaza' && <span className="wc-source is-plaza">玩家共创</span>}
           {kind === 'custom' && <span className="wc-source is-local">本地草稿</span>}
           {kind === 'builtin' && <span className="wc-source is-builtin">官方公式</span>}
           {comp.authorNickname && <span className="wc-author">@{comp.authorNickname}</span>}
-          <button
-            type="button"
-            className={`wc-fav-btn${isFavorite ? ' is-fav' : ''}`}
-            aria-label={isFavorite ? '取消收藏' : '收藏阵容'}
-            onClick={e => {
-              e.stopPropagation();
-              onToggleFavorite(comp.id);
-            }}
-          >
-            <Star size={13} fill={isFavorite ? 'currentColor' : 'none'} />
-          </button>
+          <span className="wc-kicker-actions">
+            {kind === 'custom' && onDeleteLocal && !previewMode && (
+              <button
+                type="button"
+                className={`wc-del-btn${confirmDelete ? ' is-confirm' : ''}`}
+                aria-label={confirmDelete ? `确认删除本地阵容 ${comp.title}` : `删除本地阵容 ${comp.title}`}
+                title={confirmDelete ? '再次点击确认删除' : '删除本地草稿'}
+                onClick={e => {
+                  e.stopPropagation();
+                  if (confirmDelete) {
+                    setConfirmDelete(false);
+                    onDeleteLocal(comp.id);
+                  } else {
+                    setConfirmDelete(true);
+                  }
+                }}
+              >
+                {confirmDelete ? '确认删?' : <Trash2 size={12} />}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`wc-fav-btn${isFavorite ? ' is-fav' : ''}`}
+              aria-label={isFavorite ? '取消收藏' : '收藏阵容'}
+              onClick={e => {
+                e.stopPropagation();
+                onToggleFavorite(comp.id);
+              }}
+            >
+              <Star size={13} fill={isFavorite ? 'currentColor' : 'none'} />
+            </button>
+          </span>
         </div>
 
         <h3 className="wc-title">{comp.title || '未命名阵容'}</h3>
@@ -219,14 +255,14 @@ export const WebCompCard: React.FC<WebCompCardProps> = React.memo(({
             <button
               type="button"
               className="wc-share-mini"
-              title="复制 PRTS1 分享码"
+              title="复制 13 字短分享码（离线自动回退 PRTS1）"
               onClick={e => {
                 e.stopPropagation();
                 onCopyShareCode(comp);
               }}
             >
               <Share2 size={12} />
-              <span>分享码</span>
+              <span>短分享码</span>
             </button>
           )}
           <span className="wc-stat"><Heart size={12} />{comp.likeCount ?? 0}</span>
