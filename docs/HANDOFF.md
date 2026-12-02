@@ -101,8 +101,8 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-12-02 10:46（完成桌面端软件 5 项体验与性能全面升级：① **方案 A 全场景 13 字超短分享码 `PRTS#XXXXXXXX`** — 新增 Cloudflare D1 `share_codes` 表（迁移 `0003_share_codes.sql`）与 `/v1/share-codes` 去重短码接口并部署 `prts-stronghold-api` Version `b4fae75d`，实测 5,850 字长码压缩至 13 字 `PRTS#PHX8JRLZ`，断网回退 `PRTS1-` 且兼容历史码，桌面跟打页补齐顶栏「分享码」入口；② **录屏卡顿与加载不及时根治** — 评论 60s SWR 缓存+120ms 后台预取+`hidden` 保活实现 0ms 二次秒开，顶层回调稳定化+`MetaCompsView` `React.memo`/搜索 `useDeferredValue`，`LineupWorkshopView` 预览 `useDeferredValue`+211 干员/70 装备卡片 `React.memo`，`PactEncyclopediaHub` 同步切签高亮，`StorageManagerPanel` 模块级缓存消除重复“检测中”；③ **「阵容评论」全高撑满 + 底置 34px 紧凑单行输入栏**，消除底部空白与误灰显；④ **「选择本局阵容」来源回归四选一单选 + 新增 `序列 I / 序列 0` 版本切换**，默认 `序列 I`（`act3autochess-v3_1_1`）并提供默认模板一键新建与切回序列 0 空态引导；⑤ **工坊新建/复刻改造为仅展示 `序列 I` 阵容 + 唯一官方「默认模板」**；全栈测试 355/355 + 三端构建 + 真窗双视口实测全绿）
-- **同步基线提交**：`2b9c297` + 本次桌面软件 5 项升级与 `HANDOFF` 提交（见 `git log -n 10 --oneline`）
+- **最后更新**：2026-12-02 16:20（完成「可露希尔主题辐射全四端 + 手机端微缩角标/全阶段样式统一 + 热更弹窗瘦身与回退上一版本 + 全端默认显示线上 + `v3.0.0` 四端安装包 & `v3.1.0` 超级管理+测试端本地出包」：① **全端 UI 与功能辐射完成** — PC Full 模拟器抽屉、PC Lite（宽屏/460px 窄栏）、Android Full（严格不含阵容工坊与趣味工具）、Android Lite 全部同步可露希尔/默认双主题、统一系统菜单、截图+视频工单反馈与新版热更弹窗；② **手机端微缩角标与六阶段 HUD 视觉统一** — 修正方案卡等阶角标比例与头像即时加载、全量收敛手机端按钮/字体/表单/横屏悬浮窗/无线副屏为可露希尔主题并完成 6 阶段 Chrome CDP 实窗验证；③ **热更体验升级** — 弹窗瘦身至 `580px` 聚焦更新要点，PC（`electron/hot-update.cjs`）与 Android（`HotUpdateManager.java`）双端将「回退内置版本」升级为优先「回退上一版本」；④ **全端默认显示线上** — PC Full（`MetaCompsView`）与 Android Full（`MobileApp`）默认均展示 `序列 I` + `线上` 广场阵容（`9c42bbf`）；⑤ **本地完整构建 6 枚安装包** — `v3.0.0` 公开四端包 + `v3.1.0` 超级管理/自测双端包全部构建校验通过，APK 全数通过 v2/v3 签名验证）
+- **同步基线提交**：`9c42bbf` + 本次 `HANDOFF` 提交（见 `git log -n 10 --oneline`）
 - **最新验证结果**：
   - 全栈测试 **全绿（355/355）**：`tsc --noEmit` 通过 + 16 组 `tsx` 单测 `189/189` + Node `94/94`（含 `worker.test.mjs` 新增 `share_codes` 真实 SQLite 去重/解析/校验测试）+ Python `72/72`
   - 三端生产构建 `npm run build:telemetry` → `npm run build:plaza` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`）
@@ -178,6 +178,15 @@ npm run build
     - `stronghold/win`：`2.2.0` → **`2.2.0-p4`**、`2.2.3` → **`2.2.3-p4`**（保持不变）；`2.4.0` 自测端 → **`2.4.0-p36`**（KV `hot-p36/PRTS-HotUI-stronghold-p36.zip`，`5,292,143 B`，`sha256=60cd0dc61fd8…`，完成 PC 模拟器抽屉、PC Lite 宽屏/模拟器窄栏、Android Full（无工坊与趣味工具）与 Android Lite 全端辐射适配：双主题、统一菜单、截图/视频工单反馈、新版热更弹窗与回退上一版本，带齐 77 项增量静态资源，`x-prts-asset-origin=kv`；`telemetry` 与 `android` 线上通道待指令放量）。
     - `stronghold/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
     - `telemetry/win` & `telemetry/android`：`2.2.0`/`2.2.3`/`2.4.0` → **`hot-p4`**。
+  - **最新本地出包矩阵（2026-12-02 16:18 基于 `9c42bbf` 全新构建，均输出至 `release/` 且不入 Git，未创建 tag / GitHub Release）**：
+    - **公开版 `v3.0.0`（四端全配齐，含 Android Full/Lite 原生 Ed25519 热更新 + 回退上一版本 + 默认显示线上）**：
+      - **PC Full `3.0.0`**：`release/v3.0.0/PRTS-Stronghold-Full-3.0.0-Win64.exe`（143.98 MiB / `150,974,072` B，SHA-256 `61b8b1b8f66e45eb419847c444d23c7b31c6edf64e612b3e765761c2cc711a34`）
+      - **PC Lite `3.0.0`**：`release/telemetry-3.0.0/PRTS-Stronghold-Lite-3.0.0-Win64.exe`（122.81 MiB / `128,770,667` B，SHA-256 `40b22b47f12226b341c57b75d996f340dbf6a7663044a0160bf336b40838fe52`）
+      - **Android Full `3.0.0`**：`release/PRTS-Stronghold-3.0.0-Android.apk`（52.90 MiB / `55,473,937` B，VC `300`，SHA-256 `49776472a85bb303d33c5b3b52b5f20595152b57e9396de17ec10ef11264dea1`，v2/v3 签名校验通过）
+      - **Android Lite `3.0.0`**：`release/telemetry-3.0.0/卫戍战报仪-Android-3.0.0.apk`（32.34 MiB / `33,914,532` B，VC `300`，SHA-256 `b9e50b29b50fd0790e4457e07d06efea04b03cd8e0ed295e14ba3dca07ef714b`，v2/v3 签名校验通过）
+    - **超级管理+自测端 `v3.1.0`（独立 `native=3.1.0` 热更通道隔离，登录 `qingshihen@gmail.com` 自动激活云端超管删阵/删评/工单收件箱权限）**：
+      - **PC Full `3.1.0`**：`release/v3.1.0/PRTS-Stronghold-Full-3.1.0-Win64.exe`（143.98 MiB / `150,975,310` B，SHA-256 `525dd0affbc80875cf179deb195f3ed1f29e824a743c19e45e25a575f5dcdb5b`）
+      - **Android Full `3.1.0`**：`release/PRTS-Stronghold-3.1.0-Android.apk`（52.90 MiB / `55,473,937` B，VC `310`，SHA-256 `5fc2abdeb8221c5ee8f497e45096b016884fdbda921db43cfbb93524cb4184e8`，v2/v3 签名校验通过）
   - **已发布最新正式版本（`v2.2.0` · Latest，2026-11-30 基于 `3e3b39a` 全新构建四端）**：
     - Release 页面：`https://github.com/Tenkinoko-Hen/prts-stronghold/releases/tag/v2.2.0`
     - **PC 完整版**：`PRTS-Stronghold-Full-2.2.0-Win64.exe`（234.99 MiB / 246,402,655 B，SHA-256 `a3553f470e39ef36ec6920de3049375f4b1cae5e1c75768aa1c5d940cdd6de57`）
