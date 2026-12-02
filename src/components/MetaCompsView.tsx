@@ -369,12 +369,10 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
             }}
           >
             <div className="d-card-kicker">
-              <span>TOP {currentPage * 6 + index + 1} · {comp.difficulty}</span>
+              <span className="d-card-rank-pill">TOP {currentPage * 6 + index + 1} · {comp.difficulty}</span>
               {isCustom && <em className="w-custom-badge" style={{ fontStyle: 'normal' }}>自建</em>}
               {isOnline && <em className="d-online-badge" style={{ fontStyle: 'normal' }}>线上</em>}
-              {isOnline && comp.authorNickname && <span className="d-card-author" title={`作者：${comp.authorNickname}`}>@{comp.authorNickname}</span>}
-              <StrategyBadge text={comp.strategist} compact />
-              <span className="d-card-kicker-actions">
+              <div className="d-card-kicker-actions">
                 {isCustom && props.onDeleteLocalLineup && (
                   <button
                     type="button"
@@ -439,9 +437,15 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                 >
                   <Star size={12} fill={isFav ? 'currentColor' : 'none'} />
                 </button>
-              </span>
+              </div>
             </div>
             <h3>{comp.title}</h3>
+            <div className="d-card-meta-row">
+              <StrategyBadge text={comp.strategist} compact />
+              {isOnline && comp.authorNickname && (
+                <span className="d-card-author" title={`作者：${comp.authorNickname}`}>@{comp.authorNickname}</span>
+              )}
+            </div>
             <div className="d-preview-ops">{previewOps.map((op, i) => <OperatorAvatar key={`${op.name}-${i}`} name={op.name} tier={op.tier} size="sm" />)}</div>
             <div className="d-tags">{cardCovenants.map(cov => <span key={cov} className={banState.bannedCovenants.some(name => cov.includes(name)) ? 'is-hit' : ''}>{cov}</span>)}</div>
             <div className={`d-fit d-fit-${ev.status}`}><strong>{ev.status === 'optimal' ? <Check size={14} /> : <Ban size={14} />}{ev.statusLabel}</strong><span title={ev.blockedReasons.join('；') || comp.subtitle}>{summarizeBlockedReasons(ev.blockedReasons, comp.subtitle)}</span></div>
