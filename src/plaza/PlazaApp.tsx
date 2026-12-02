@@ -8,6 +8,7 @@ import {
   Compass,
   Crown,
   Download,
+  ExternalLink,
   Monitor,
   Plus,
   RefreshCw,
@@ -20,6 +21,7 @@ import {
   Users,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   ALL_CORE_COVENANT_NAMES,
@@ -111,6 +113,7 @@ import {
 } from './plazaHomeSections';
 import { WebCompCard } from './WebCompCard';
 import { WebCompDetailView } from './WebCompDetailView';
+import closureChibiUrl from './assets/closure-chibi.png';
 
 const WebLineupEditor = lazy(() =>
   import('./WebLineupEditor').then(m => ({ default: m.WebLineupEditor })),
@@ -120,6 +123,10 @@ const PactEncyclopediaHub = lazy(() =>
 );
 
 const MOTION_STORAGE_KEY = 'prts-plaza-motion';
+const THEME_STORAGE_KEY = 'prts-plaza-theme';
+const AFDIAN_URL = 'https://afdian.com/a/PRTS325';
+
+type PlazaThemeId = 'endfield' | 'closure';
 
 const WIKI_TABS = new Set<PactReferenceTab>([
   'operators',
@@ -175,6 +182,19 @@ function readInitialMotionEnabled(): boolean {
   return true;
 }
 
+function readInitialTheme(): PlazaThemeId {
+  if (typeof document !== 'undefined' && document.documentElement.dataset.theme) {
+    return document.documentElement.dataset.theme === 'closure' ? 'closure' : 'endfield';
+  }
+  try {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_STORAGE_KEY) : null;
+    if (saved === 'closure') return 'closure';
+  } catch {
+    // ignore storage errors
+  }
+  return 'endfield';
+}
+
 function useIsDesktopViewport(breakpoint = 960): boolean {
   const [wide, setWide] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= breakpoint));
   useEffect(() => {
@@ -205,6 +225,7 @@ const ALL_26_COVENANTS = [...ALL_CORE_COVENANT_NAMES, ...ALL_SUB_COVENANT_NAMES]
 export function PlazaApp() {
   const isDesktopViewport = useIsDesktopViewport(960);
   const [motionEnabled, setMotionEnabled] = useState<boolean>(readInitialMotionEnabled);
+  const [theme, setTheme] = useState<PlazaThemeId>(readInitialTheme);
   const [route, setRoute] = useState<PlazaRoute>(() =>
     parsePlazaRoute(window.location.pathname, window.location.search),
   );
@@ -275,6 +296,20 @@ export function PlazaApp() {
       // ignore storage errors
     }
   }, [motionEnabled]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.theme = theme;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'closure' ? '#0b0d2c' : '#0b0c0e');
+    }
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   const toggleMotion = useCallback(() => {
     setMotionEnabled(prev => {
@@ -366,6 +401,23 @@ export function PlazaApp() {
     setToast(msg);
     window.setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 2800);
   }, []);
+
+  const toggleTheme = useCallback(() => {
+    const next: PlazaThemeId = theme === 'closure' ? 'endfield' : 'closure';
+    setTheme(next);
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = next;
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) {
+        metaTheme.setAttribute('content', next === 'closure' ? '#0b0d2c' : '#0b0c0e');
+      }
+    }
+    notify(
+      next === 'closure'
+        ? '已切换至「"全能的"可露希尔」卫戍终端主题'
+        : '已切换回「工业黑金」战术主题',
+    );
+  }, [notify, theme]);
 
   const triggerTransitionRule = useCallback(() => {
     if (!motionEnabled) return;
@@ -857,6 +909,16 @@ export function PlazaApp() {
         <div className="wp-header-tools">
           <button
             type="button"
+            className={`d-button d-small wp-theme-btn${theme === 'closure' ? ' is-closure' : ''}`}
+            aria-pressed={theme === 'closure'}
+            title="切换网站视觉风格（工业黑金 ↔ 全能的可露希尔）"
+            onClick={toggleTheme}
+          >
+            <span className="wp-theme-swatch" aria-hidden="true" />
+            <span>{theme === 'closure' ? '可露希尔' : '工业黑金'}</span>
+          </button>
+          <button
+            type="button"
             className={`d-button d-small wp-motion-btn${motionEnabled ? ' is-on' : ' is-off'}`}
             aria-pressed={motionEnabled}
             title="切换动效模式（保留/关闭快门、轨道动画与滚动揭示）"
@@ -978,6 +1040,34 @@ export function PlazaApp() {
                       <span className="wp-hero-vis-label">{seasonCatalog.maps.length} 战场 / {PACT_BOSSES.length} 首领</span>
                     </button>
                   </div>
+
+                  <a
+                    className="wp-afdian-card"
+                    href={AFDIAN_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="前往爱发电赞助 PRTS Stronghold 公益维护"
+                  >
+                    <div className="wp-afdian-bg-fx" aria-hidden="true" />
+                    <div className="wp-afdian-content">
+                      <span className="wp-afdian-badge">
+                        <Zap size={12} />
+                        <span>爱发电 · 公益资助</span>
+                      </span>
+                      <strong className="wp-afdian-title">为 PRTS 公益站充电</strong>
+                      <p className="wp-afdian-desc">赞助服务器与工具维护，用爱发电持续更新</p>
+                      <span className="wp-afdian-cta">
+                        <span>前往爱发电</span>
+                        <ExternalLink size={13} />
+                      </span>
+                    </div>
+                    <img
+                      src={closureChibiUrl}
+                      alt="全能的可露希尔 Q版立绘"
+                      className="wp-afdian-mascot"
+                      decoding="async"
+                    />
+                  </a>
                 </div>
 
                 {/* Right Dual-Mode Console */}
