@@ -165,6 +165,9 @@ export default function HudStripApp({
   );
   const [localPeeking, setLocalPeeking] = useState(false);
   const [hoverBright, setHoverBright] = useState(false);
+  const [autoPassthrough, setAutoPassthrough] = useState(false);
+  const autoPassthroughRef = useRef(false);
+  const manualLockedRef = useRef(false);
   const hoverTimerRef = useRef<number | null>(null);
   const altPeekTimerRef = useRef<number | null>(null);
   const autoSwitchedBossRoundRef = useRef(0);
@@ -173,7 +176,24 @@ export default function HudStripApp({
   const isCollapsed = hasNativeCollapse ? Boolean(state.collapsed) : localCollapsed;
   const isPeeking = isCollapsed && Boolean(state.peeking || localPeeking);
   const effectivelyCollapsed = isCollapsed && !isPeeking;
+  const isUiLocked = Boolean(state.locked && !autoPassthrough);
   const collapseShortcutLabel = state.collapseShortcut || 'Alt+Z';
+
+  const engageAutoPassthrough = (next: boolean) => {
+    if (!hudApi || hasNativeCollapse || manualLockedRef.current) return;
+    if (autoPassthroughRef.current === next) return;
+    autoPassthroughRef.current = next;
+    setAutoPassthrough(next);
+    void hudApi.setLocked(next);
+  };
+
+  const handleRequestManualLock = () => {
+    if (!hudApi || isUiLocked) return;
+    manualLockedRef.current = true;
+    autoPassthroughRef.current = false;
+    setAutoPassthrough(false);
+    void hudApi.setLocked(true);
+  };
 
   const setCollapsedState = (nextCollapsed: boolean) => {
     setLocalPeeking(false);
@@ -181,6 +201,11 @@ export default function HudStripApp({
     if (hoverTimerRef.current !== null) {
       window.clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = null;
+    }
+    if (!nextCollapsed && autoPassthroughRef.current && hudApi && !hasNativeCollapse) {
+      autoPassthroughRef.current = false;
+      setAutoPassthrough(false);
+      void hudApi.setLocked(false);
     }
     if (hasNativeCollapse && hudApi?.setCollapsed) {
       void hudApi.setCollapsed(nextCollapsed);
@@ -197,12 +222,12 @@ export default function HudStripApp({
   };
 
   const handleToggleCollapsed = () => {
-    if (state.locked) return;
+    if (isUiLocked) return;
     setCollapsedState(!isCollapsed);
   };
 
   const handleMiniMouseEnter = () => {
-    if (state.locked) return;
+    if (isUiLocked) return;
     if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
     hoverTimerRef.current = window.setTimeout(() => {
       hoverTimerRef.current = null;
@@ -317,17 +342,56 @@ export default function HudStripApp({
     }
     if (!hudApi) return;
     let mounted = true;
-    const remove = hudApi.onState(next => {
-      if (mounted) setState(next);
-    });
-    void hudApi.getState().then(next => {
-      if (mounted) setState(next);
-    }).catch(() => {});
+    const syncState = (next: HudOverlayState) => {
+      if (!mounted) return;
+      if (!next.locked) {
+        manualLockedRef.current = false;
+      } else if (!autoPassthroughRef.current) {
+        manualLockedRef.current = true;
+      }
+      setState(next);
+    };
+    const remove = hudApi.onState(syncState);
+    void hudApi.getState().then(syncState).catch(() => {});
     return () => {
       mounted = false;
       remove();
     };
   }, [hudApi, previewState]);
+
+  // 旧原生底壳（未物理缩高至 36px）兼容：利用 Electron setIgnoreMouseEvents(true, { forward: true })
+  // 鼠标移出顶部 38px 迷你条区域时自动对下方透明区开启鼠标穿透，移回 38px 胶囊条瞬间自动恢复拖拽与点击
+  useEffect(() => {
+    if (previewState || !hudApi || hasNativeCollapse) return;
+    if (!effectivelyCollapsed) {
+      if (autoPassthroughRef.current) {
+        autoPassthroughRef.current = false;
+        setAutoPassthrough(false);
+        if (!manualLockedRef.current) void hudApi.setLocked(false);
+      }
+      return;
+    }
+    const MINI_HIT_HEIGHT = 38;
+    const onMouseMove = (event: MouseEvent) => {
+      if (manualLockedRef.current) return;
+      const onMiniBar = event.clientY >= 0 && event.clientY <= MINI_HIT_HEIGHT;
+      if (onMiniBar) {
+        engageAutoPassthrough(false);
+      } else {
+        engageAutoPassthrough(true);
+      }
+    };
+    const onMouseLeave = () => {
+      if (manualLockedRef.current) return;
+      engageAutoPassthrough(true);
+    };
+    window.addEventListener('mousemove', onMouseMove, true);
+    document.addEventListener('mouseleave', onMouseLeave);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove, true);
+      document.removeEventListener('mouseleave', onMouseLeave);
+    };
+  }, [effectivelyCollapsed, hasNativeCollapse, hudApi, previewState]);
 
   useEffect(() => {
     if (previewState) setActiveTab(toHudTab(initialPage));
@@ -772,7 +836,7 @@ export default function HudStripApp({
     >
       {effectivelyCollapsed ? (
         <div
-          className={`d-hud-mini-bar${state.locked ? ' is-locked' : ''}${hoverBright && !state.locked ? ' is-hover-bright' : ''}`}
+          className={`d-hud-mini-bar${isUiLocked ? ' is-locked' : ''}${hoverBright && !isUiLocked ? ' is-hover-bright' : ''}`}
           data-tone={miniSummary.tone}
           data-brand={isLiteBrand ? 'lite' : 'full'}
           data-stage={miniSummary.stage}
@@ -783,11 +847,11 @@ export default function HudStripApp({
         >
           <button
             type="button"
-            className={`d-hud-fold-btn${state.locked ? ' is-locked' : ''}`}
+            className={`d-hud-fold-btn${isUiLocked ? ' is-locked' : ''}`}
             data-hud-fold-btn="true"
             aria-expanded="false"
             aria-label="展开悬浮窗"
-            title={state.locked ? `已穿透 · 按 ${collapseShortcutLabel} 展开或按住 ~ / Alt 临时窥视` : `展开完整面板（${collapseShortcutLabel} / 双击 / 按住 ~ 或 Alt 窥视）`}
+            title={isUiLocked ? `已穿透 · 按 ${collapseShortcutLabel} 展开或按住 ~ / Alt 临时窥视` : `展开完整面板（${collapseShortcutLabel} / 双击 / 按住 ~ 或 Alt 窥视）`}
             onClick={(e) => {
               e.stopPropagation();
               handleToggleCollapsed();
@@ -797,7 +861,7 @@ export default function HudStripApp({
             <FoldTriangleIcon collapsed={true} />
           </button>
 
-          {!state.locked && (
+          {!isUiLocked && (
             <span
               className="d-hud-drag-grip"
               title="按住拖拽移动悬浮条"
@@ -826,12 +890,12 @@ export default function HudStripApp({
           <div className="d-hud-mini-actions" onDoubleClick={(e) => e.stopPropagation()}>
             <button
               type="button"
-              className={`d-hud-mini-action-btn${state.locked ? ' is-pass-on' : ''}`}
-              aria-pressed={state.locked}
-              title={state.locked ? `鼠标穿透已开启（${state.shortcut} 解锁）` : `开启鼠标穿透（${state.shortcut} 随时解锁）`}
+              className={`d-hud-mini-action-btn${isUiLocked ? ' is-pass-on' : ''}`}
+              aria-pressed={isUiLocked}
+              title={isUiLocked ? `鼠标穿透已开启（${state.shortcut} 解锁）` : `开启鼠标穿透（${state.shortcut} 随时解锁）`}
               onClick={(e) => {
                 e.stopPropagation();
-                if (!state.locked) void hudApi?.setLocked(true);
+                handleRequestManualLock();
               }}
             >
               穿
@@ -844,7 +908,7 @@ export default function HudStripApp({
               title="关闭悬浮条"
               onClick={(e) => {
                 e.stopPropagation();
-                if (!state.locked) void hudApi?.setOpen(false);
+                if (!isUiLocked) void hudApi?.setOpen(false);
               }}
             >
               <X size={12} />
@@ -1045,7 +1109,7 @@ export default function HudStripApp({
               )}
               <button
                 type="button"
-                onClick={() => void hudApi?.setLocked(true)}
+                onClick={handleRequestManualLock}
                 title={`锁定鼠标穿透（${state.shortcut} 随时解锁）`}
                 style={{
                   display: 'inline-flex',
