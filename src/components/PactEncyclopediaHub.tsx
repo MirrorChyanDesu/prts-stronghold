@@ -53,7 +53,6 @@ import {
   type StrategyParsedMeta,
 } from '../data/pactEncyclopedia';
 import {
-  META_COMPS,
   TRANSFER_ITEM_RECIPES,
   type OperatorPlacement,
   type TransferItemRecipe,
@@ -388,7 +387,6 @@ function formatWan(num: number): string {
 const OperatorLargeCard = React.memo(function OperatorLargeCard({
   op,
   elite,
-  isComp,
   bannedSet,
   onSetElite,
   onToggleBond,
@@ -396,7 +394,6 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
 }: {
   op: PactOperator;
   elite: boolean;
-  isComp: boolean;
   bannedSet: ReadonlySet<string>;
   onSetElite: (id: string, elite: boolean) => void;
   onToggleBond: (bondName: string) => void;
@@ -409,7 +406,7 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
   );
 
   return (
-    <article className={`pe-op-card ${isComp ? 'is-comp-core' : ''} ${elite ? 'is-elite' : ''}`}>
+    <article className={`pe-op-card ${elite ? 'is-elite' : ''}`}>
       <div className="pe-op-avatar-col">
         <div
           className="pe-op-avatar-box"
@@ -421,7 +418,6 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
             {ROMAN_TIER[op.tier]}
           </span>
         </div>
-        {isComp && <span className="pe-comp-badge">阵容核</span>}
       </div>
 
       <div className="pe-op-body">
@@ -833,7 +829,7 @@ const BOSS_DIFF_LABELS: readonly (readonly [keyof PactBoss['hpByMode'], string])
 export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.memo(({
   activeTab,
   onChangeTab,
-  selectedCompId,
+  selectedCompId: _selectedCompId,
   onSelectCompId: _onSelectCompId,
   bannedCovenants,
   selectedMapId,
@@ -877,11 +873,10 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const [selectedBonds, setSelectedBonds] = useState<string[]>([]);
   const [bondMatchMode, setBondMatchMode] = useState<'and' | 'or'>('and');
   const [excludeBanned, setExcludeBanned] = useState(false);
-  const [onlyCompCore, setOnlyCompCore] = useState(false);
   const [triggerFilter, setTriggerFilter] = useState<string>('全部');
   const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
   const [viewMode, setViewMode] = useState<'large' | 'list'>('large');
-  const [sortBy, setSortBy] = useState<'tier' | 'name' | 'comp'>('tier');
+  const [sortBy, setSortBy] = useState<'tier' | 'name'>('tier');
   const [globalElite, setGlobalElite] = useState(false);
   const [cardEliteMap, setCardEliteMap] = useState<Record<string, boolean>>({});
   const [detailOperator, setDetailOperator] = useState<PactOperator | null>(null);
@@ -957,30 +952,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
 
   const bannedSet = useMemo(() => new Set(bannedCovenants), [bannedCovenants]);
 
-  const activeComp = useMemo(
-    () => (selectedCompId ? META_COMPS.find((c) => c.id === selectedCompId) ?? null : null),
-    [selectedCompId],
-  );
-
-  const compOperatorNames = useMemo(() => {
-    const set = new Set<string>();
-    if (!activeComp) return set;
-    for (const phase of activeComp.phases || []) {
-      for (const op of phase.fieldOperators || []) {
-        const clean = op.name.replace(/[（(][^）)]*[）)]/g, '').trim();
-        if (clean) set.add(clean);
-      }
-      for (const op of phase.benchOperators || []) {
-        const clean = op.name.replace(/[（(][^）)]*[）)]/g, '').trim();
-        if (clean) set.add(clean);
-      }
-    }
-    return set;
-  }, [activeComp]);
-
-  const hasActiveComp = compOperatorNames.size > 0;
-  const effectiveSortBy = !hasActiveComp && sortBy === 'comp' ? 'tier' : sortBy;
-
   const filteredOperators = useMemo(
     () =>
       filterPactOperators(PACT_OPERATORS, {
@@ -991,9 +962,8 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
         tier: tierFilter,
         excludeBanned,
         bannedCovenants,
-        onlyCompNames: hasActiveComp && onlyCompCore ? compOperatorNames : null,
-        sortBy: effectiveSortBy,
-        compNames: compOperatorNames,
+        onlyCompNames: null,
+        sortBy,
       }),
     [
       selectedBonds,
@@ -1003,15 +973,12 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
       tierFilter,
       excludeBanned,
       bannedCovenants,
-      hasActiveComp,
-      onlyCompCore,
-      compOperatorNames,
-      effectiveSortBy,
+      sortBy,
     ],
   );
 
   const groupedOperatorsByTier = useMemo(() => {
-    if (effectiveSortBy !== 'tier') return null;
+    if (sortBy !== 'tier') return null;
     const groups: { tier: number; items: PactOperator[] }[] = [];
     for (let t = 1; t <= 6; t++) {
       const items = filteredOperators.filter((o) => o.tier === t);
@@ -1101,7 +1068,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
         setBondMatchMode('and');
         setTierFilter('all');
         setTriggerFilter('全部');
-        setOnlyCompCore(false);
         setQuery('');
       });
     },
@@ -1337,28 +1303,16 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                   </div>
                 </div>
 
-                {(bannedCovenants.length > 0 || hasActiveComp) && (
+                {bannedCovenants.length > 0 && (
                   <div className="pe-side-toggle-row">
-                    {bannedCovenants.length > 0 && (
-                      <button
-                        type="button"
-                        className={`pe-check-pill is-danger ${excludeBanned ? 'is-active' : ''}`}
-                        onClick={() => setExcludeBanned((v) => !v)}
-                      >
-                        <span>排除本局被 Ban 盟约</span>
-                        <span className="pe-num">{bannedCovenants.length}</span>
-                      </button>
-                    )}
-                    {hasActiveComp && (
-                      <button
-                        type="button"
-                        className={`pe-check-pill ${onlyCompCore ? 'is-active' : ''}`}
-                        onClick={() => setOnlyCompCore((v) => !v)}
-                      >
-                        <span>仅看当前阵容干员</span>
-                        <span className="pe-num">{compOperatorNames.size}</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className={`pe-check-pill is-danger ${excludeBanned ? 'is-active' : ''}`}
+                      onClick={() => setExcludeBanned((v) => !v)}
+                    >
+                      <span>排除本局被 Ban 盟约</span>
+                      <span className="pe-num">{bannedCovenants.length}</span>
+                    </button>
                   </div>
                 )}
               </aside>
@@ -1457,12 +1411,11 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
 
                   <select
                     className="pe-select"
-                    value={effectiveSortBy}
-                    onChange={(e) => setSortBy(e.target.value as 'tier' | 'name' | 'comp')}
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as 'tier' | 'name')}
                     aria-label="干员排序"
                   >
                     <option value="tier">按阶数分组</option>
-                    {hasActiveComp && <option value="comp">当前阵容优先</option>}
                     <option value="name">按名称排序</option>
                   </select>
                 </div>
@@ -1568,7 +1521,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                           key={op.id}
                           op={op}
                           elite={isOpElite(op.id)}
-                          isComp={compOperatorNames.has(op.name)}
                           bannedSet={bannedSet}
                           onSetElite={setOpElite}
                           onToggleBond={toggleBond}
@@ -1585,7 +1537,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                       key={op.id}
                       op={op}
                       elite={isOpElite(op.id)}
-                      isComp={compOperatorNames.has(op.name)}
                       bannedSet={bannedSet}
                       onSetElite={setOpElite}
                       onToggleBond={toggleBond}
@@ -2144,13 +2095,12 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 <div className="pe-modal-op-grid">
                   {covenantModalOps.map((op) => {
                     const tierColor = TIER_COLORS[op.tier] || '#d4d4d8';
-                    const isComp = compOperatorNames.has(op.name);
                     const otherBonds = op.bonds.filter((b) => b !== covenantModal.name);
                     return (
                       <button
                         key={op.id}
                         type="button"
-                        className={`pe-modal-op-tile ${isComp ? 'is-comp-core' : ''}`}
+                        className="pe-modal-op-tile"
                         onClick={() => setDetailOperator(op)}
                         title={`点击查看 ${op.name}（${ROMAN_TIER[op.tier]}阶）的词条、天赋与技能详情`}
                       >
@@ -2171,7 +2121,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                         <div className="pe-modal-op-info">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
                             <span className="pe-modal-op-name">{op.name}</span>
-                            {isComp && <span className="pe-comp-badge">核</span>}
                           </div>
                           {otherBonds.length > 0 && (
                             <div className="pe-modal-op-sub">
