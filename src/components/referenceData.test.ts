@@ -12,9 +12,25 @@ import { evaluateCompUnderBans, getRecommendedPaceForRound, isCovenantRecommende
 import { baseTalentsFor, covenantEffects, modeOperators, operatorAbilities, reference, referenceNames, strategiesFor, trainingState } from './referenceData';
 
 test('Every named lineup operator has offline abilities, skill levels and covenant effects', () => {
-  assert.equal(Object.keys(modeOperators).length, 143);
-  assert.equal(Object.keys(operatorAbilities).length, 209);
+  assert.equal(Object.keys(modeOperators).length, 144);
+  assert.equal(Object.keys(operatorAbilities).length, 213);
   assert.equal(Object.keys(covenantEffects).length, 26);
+  assert.equal(META_COMPS.length, 40);
+  for (const [name, count] of [['诗怀雅', 2], ['截云', 2], ['镜匠', 2], ['莫菲丝', 3]] as const) {
+    const ability = operatorAbilities[name];
+    assert.deepEqual(referenceNames(name), [name]);
+    assert.ok(ability.trait.length && baseTalentsFor(name).length);
+    assert.equal(ability.skills.length, count);
+    for (const skill of ability.skills) {
+      assert.deepEqual(skill.levels.map(row => row[0]), ['4', '7', '专精3']);
+      assert.ok(skill.levels.every(row => row[1].trim()));
+    }
+    assert.doesNotMatch(JSON.stringify(ability), /<[@$]|<\/>|\{[^"{}]+\}/);
+  }
+  for (const retired of ['矩', '乌有']) {
+    assert.equal(modeOperators[retired], undefined);
+    assert.deepEqual(referenceNames(retired), [retired]);
+  }
   for (const comp of META_COMPS) for (const phase of comp.phases) for (const op of [...phase.fieldOperators, ...phase.benchOperators]) {
     const names = referenceNames(op.name);
     assert(names.length, `${comp.id}: ${op.name}`);

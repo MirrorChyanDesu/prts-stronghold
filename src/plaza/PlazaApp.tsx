@@ -30,9 +30,11 @@ import {
   ALL_CORE_COVENANT_NAMES,
   ALL_SUB_COVENANT_NAMES,
   META_COMPS,
+  TRANSFER_ITEM_RECIPES,
   type MetaCompGuide,
   type OperatorPlacement,
 } from '../data/strongholdData';
+import { PACT_BOSSES } from '../data/pactEncyclopedia';
 import { getActiveSeasonCatalog, subscribeSeasonCatalog } from '../data/seasonCatalog';
 import { rankCompsByBanState, type BanPickState } from '../utils/tacticalLogic';
 import {
@@ -580,7 +582,7 @@ export function PlazaApp() {
 
                 <div className="wp-hero-pills">
                   <span><Check size={13} />全程免登录查阵 / 导出一图流</span>
-                  <span><ShieldCheck size={13} />209 干员 · 70 装备 · 61 策略家离线资料</span>
+                  <span><ShieldCheck size={13} />{seasonCatalog.operators.length} 干员 · {seasonCatalog.equips.length} 装备 · {seasonCatalog.strategists.length} 策略家离线资料</span>
                   <button type="button" className="wp-hero-pill-link" onClick={() => setDownloadOpen(true)}>
                     <Download size={13} />客户端夸克网盘分流（支持内更新）→
                   </button>
@@ -764,28 +766,28 @@ export function PlazaApp() {
                 <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=operators')}>
                   <span className="wp-feature-icon is-gold"><Users size={19} /></span>
                   <div>
-                    <strong>209 干员与盟约词条</strong>
+                    <strong>{seasonCatalog.operators.length} 干员与盟约词条</strong>
                     <small>普通 / 精锐变化对比、天赋模组与推荐携带技能</small>
                   </div>
                 </button>
                 <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=weapons')}>
                   <span className="wp-feature-icon is-cyan"><Swords size={19} /></span>
                   <div>
-                    <strong>70 装备与转职合成公式</strong>
-                    <small>18 种转职装备底材路线与变形同构体合成速查</small>
+                    <strong>{seasonCatalog.equips.length} 装备与转职合成公式</strong>
+                    <small>{TRANSFER_ITEM_RECIPES.length} 种转职装备底材路线与变形同构体合成速查</small>
                   </div>
                 </button>
                 <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=strategies')}>
                   <span className="wp-feature-icon is-emerald"><Crown size={19} /></span>
                   <div>
-                    <strong>61 策略家与专属玩法</strong>
+                    <strong>{seasonCatalog.strategists.length} 策略家与专属玩法</strong>
                     <small>流派分类、开局资源机制与推荐搭配体系</small>
                   </div>
                 </button>
                 <button type="button" className="wp-wiki-entry" onClick={() => navigate('/wiki?tab=bosses')}>
                   <span className="wp-feature-icon is-violet"><Skull size={19} /></span>
                   <div>
-                    <strong>17 领袖 / 22 Boss 巡逻路线图</strong>
+                    <strong>{PACT_BOSSES.length} 领袖 / 22 Boss 巡逻路线图</strong>
                     <small>阶段机制弱点与全路线巡逻轨迹高亮直览</small>
                   </div>
                 </button>
@@ -939,7 +941,7 @@ export function PlazaApp() {
                   </div>
                 )}
                 <button type="button" className="d-text-button" style={{ marginLeft: 'auto' }} onClick={() => setBanPanelOpen(v => !v)}>
-                  {banPanelOpen ? '收起盟约面板' : '展开全部 26 盟约'}
+                  {banPanelOpen ? '收起盟约面板' : `展开全部 ${ALL_CORE_COVENANT_NAMES.length + ALL_SUB_COVENANT_NAMES.length} 盟约`}
                 </button>
               </div>
               {banPanelOpen && (

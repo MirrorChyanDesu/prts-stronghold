@@ -31,6 +31,7 @@ import {
   PACT_BOSSES,
   PACT_COVENANTS,
   PACT_COVENANT_SECTIONS,
+  PACT_ENCYCLOPEDIA,
   PACT_ENEMIES,
   PACT_OPERATORS,
   PACT_STRATEGIES,
@@ -1976,7 +1977,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
               <div className="pe-toolbar-left">
                 <span className="pe-stat-headline">
                   <strong className="pe-stat-num">{filteredEnemies.length}</strong>
-                  <span>种敌方单位（官方 V3_1 全量面板）</span>
+                  <span>种敌方单位（官方 {PACT_ENCYCLOPEDIA.version} 全量面板）</span>
                 </span>
 
                 <div className="pe-pill-group">

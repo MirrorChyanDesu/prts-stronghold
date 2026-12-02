@@ -8,6 +8,7 @@ import { applyRuntimeSeasonPatch, buildSeasonCatalog, connectSeasonCatalog, getA
 import { META_COMPS, type TileKind } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { PACT_OPERATORS } from '../data/pactEncyclopedia';
+import { OperatorAvatar } from '../components/OperatorAvatar';
 import { ASSIST_OPERATORS } from '../data/assistOperators';
 import { baseTalentsFor, modeOperators, operatorAbilities, referenceNames } from '../components/referenceData';
 import { computeSeatCovenants, covenantThreshold, mapBondIdToCovenant } from './covenantBonds';
@@ -43,8 +44,8 @@ function contiguous(l: w.WorkshopLineup) {
   assert.deepEqual(l.rounds.map(r => r.round), all);
 }
 test('official catalog and Chinese, alias, full pinyin and combined search', () => {
-  assert.deepEqual([catalog.operators.length,catalog.equips.length,catalog.strategists.length,catalog.maps.length], [209,70,61,10]);
-  assert.equal(catalog.operatorByName.size,209);
+  assert.deepEqual([catalog.operators.length,catalog.equips.length,catalog.strategists.length,catalog.maps.length], [211,70,61,10]);
+  assert.equal(catalog.operatorByName.size,211);
   for (const m of catalog.maps) {
     assert.equal(m.isBossArena, true, m.id);
     assert.ok(m.tiles.length === 4 && m.tiles.every(row => row.length === 10), m.id);
@@ -135,12 +136,12 @@ test('assist pool has unique IDs, offline portraits, searchable names and compos
   const all = w.filterCatalogOperators(catalog);
   const shop = w.filterCatalogOperators(catalog, {pool: 'shop'});
   const assists = w.filterCatalogOperators(catalog, {pool: 'assist'});
-  assert.deepEqual(catalog.operators.slice(0, 143).map(op => op.name), PACT_OPERATORS.map(op => op.name));
-  assert.equal(shop.length, 143);
-  assert.equal(assists.length, 66);
+  assert.deepEqual(catalog.operators.slice(0, 144).map(op => op.name), PACT_OPERATORS.map(op => op.name));
+  assert.equal(shop.length, 144);
+  assert.equal(assists.length, 67);
   assert.deepEqual(all, [...shop, ...assists]);
   for (const pool of [shop, assists]) assert.ok(pool.every((op, i) => !i || op.tier >= pool[i - 1].tier));
-  assert.equal(new Set(catalog.operators.map(op => op.charId)).size, 209);
+  assert.equal(new Set(catalog.operators.map(op => op.charId)).size, 211);
   for (const op of assists) {
     assert.equal(op.isAssist, true);
     assert.match(op.charId, /^char_\d+_[a-z0-9]+$/);
@@ -164,6 +165,17 @@ test('assist pool has unique IDs, offline portraits, searchable names and compos
     ['苇草','焰影苇草'], ['塑心','塑心'], ['大祥老师','丰川祥子'], ['结城理','结城理'],
     ['小火龙','伊芙利特'], ['chirenmingxiaochen','赤刃明霄陈'], ['chongyue','重岳'], ['kexsht','凯尔希·思衡托'],
   ]) assert.equal(names(query)[0], name, query);
+  for (const [name, tier, queries] of [
+    ['诗怀雅', 'III', ['大小姐', 'shy', 'shihuaiya']], ['截云', 'II', ['jy', 'jieyun']],
+    ['镜匠', 'I', ['jj', 'jingjiang']], ['莫菲丝', 'VI', ['mfs', 'mofeisi']],
+  ] as const) {
+    for (const query of queries) assert.ok(names(query).includes(name), query);
+    const [portrait] = resolveOperatorAvatars(name);
+    assert.equal(portrait.canonicalTier, tier);
+    assert.equal(catalog.operatorByName.get(name)?.tierRoman, tier);
+    assert.match(renderToStaticMarkup(createElement(OperatorAvatar, {name})), new RegExp('>' + tier + '</span>'));
+    assert.equal(readFileSync(new URL('../../public' + portrait.avatarUrl, import.meta.url)).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  }
   const yan = w.filterCatalogOperators(catalog, {pool: 'assist', coreCovenant: '炎'});
   for (const name of ['赤刃明霄陈', '陈', '重岳']) assert.ok(yan.some(op => op.name === name));
   assert.ok(yan.every(op => op.isAssist && op.covenants.includes('炎')));
@@ -175,7 +187,7 @@ test('assist pool has unique IDs, offline portraits, searchable names and compos
 });
 
 test('every assist has offline traits, base talents and three catalog skills with levels 4 and 7', () => {
-  assert.equal(ASSIST_OPERATORS.length, 66);
+  assert.equal(ASSIST_OPERATORS.length, 67);
   for (const [name] of ASSIST_OPERATORS) {
     const ability = operatorAbilities[name];
     assert.ok(ability, name);
@@ -192,10 +204,16 @@ test('every assist has offline traits, base talents and three catalog skills wit
 });
 
 test('the original 146 ability records survive the assist import intact', () => {
-  assert.equal(Object.keys(modeOperators).length, 143);
-  assert.equal(Object.keys(operatorAbilities).length, 209);
+  assert.equal(Object.keys(modeOperators).length, 144);
+  assert.equal(Object.keys(operatorAbilities).length, 213);
   const existingAssists = ['赤刃明霄陈', '假日威龙陈', '维什戴尔'];
   const added = new Set(ASSIST_OPERATORS.map(([name]) => name).filter(name => !existingAssists.includes(name)));
+  for (const name of ['诗怀雅', '截云', '镜匠']) added.add(name);
+  const priorAssists = Object.fromEntries(Object.entries(operatorAbilities).filter(([name]) =>
+    added.has(name) && !['诗怀雅', '截云', '镜匠', '莫菲丝'].includes(name)));
+  assert.equal(Object.keys(priorAssists).length, 63);
+  assert.equal(createHash('sha256').update(JSON.stringify(priorAssists)).digest('hex'),
+    '81956d3ad6e35bd7e14b887227ba8be9891c8049804429ff114a623f3a2405e9');
   const originals = Object.fromEntries(Object.entries(operatorAbilities).filter(([name]) => !added.has(name)));
   assert.equal(Object.keys(originals).length, 146);
   assert.equal(createHash('sha256').update(JSON.stringify(originals)).digest('hex'),
@@ -211,7 +229,7 @@ test('tier V and VI list all assists after shop units and export the selected de
     assert.ok(firstAssist > 0);
     assert.ok(filtered.slice(0, firstAssist).every(op => op.tier === tier));
     assert.ok(filtered.slice(firstAssist).every(op => op.isAssist));
-    assert.equal(filtered.length - firstAssist, 66);
+    assert.equal(filtered.length - firstAssist, 67);
     const names = filtered.map(op => op.name);
     assert.ok(names.indexOf(native) >= firstAssist && names.indexOf(other) > names.indexOf(native));
     const selected = w.addUnitToStage(lineup, stage, other, catalog, tier).lineup;
@@ -240,11 +258,11 @@ test('assist stage members contribute covenants, retain default skills and displ
   }));
   const cards = html.match(/<button\b[^>]*class="w-pool-card is-operator[^>]*>[\s\S]*?<\/button>/g) ?? [];
   for (const modal of [false, true]) {
-    assert.equal(cards.filter(card => card.includes('is-modal-card') === modal && card.includes('w-assist-badge')).length, 66);
+    assert.equal(cards.filter(card => card.includes('is-modal-card') === modal && card.includes('w-assist-badge')).length, 67);
   }
   assert.match(html, /class="w-unit-scrim"[^>]*><\/span><span class="w-assist-badge">外援<\/span>/);
   assert.match(html, /官方默认：3技能 · 赤霄·天喟/);
-  assert.match(html, /共 209 名可选（含 66 名外援）/);
+  assert.match(html, /共 211 名可选（含 67 名外援）/);
   assert.equal((html.match(/aria-pressed="false">外援<\/button>/g) ?? []).length, 2);
 });
 
@@ -283,7 +301,7 @@ test('L1 overlay, retirement, defensive copies, reset and static-first telemetry
   applyRuntimeSeasonPatch(null);
   assert.equal(calls,1);
   assert.equal(mapBondIdToCovenant('fresh'),'');
-  assert.equal(getActiveSeasonCatalog().operators.length,209);
+  assert.equal(getActiveSeasonCatalog().operators.length,211);
 });
 test('an older startup snapshot cannot undo a newer live season notification', async t => {
   t.after(() => applyRuntimeSeasonPatch(null));
@@ -525,7 +543,7 @@ test('LineupWorkshopView and WorkshopMapPreview SSR smoke test renders stages, r
   assert.match(html, /全回合轴 \(R1–R15\)/);
   assert.match(html, /R15/);
   assert.match(html, /推导/);
-  assert.match(html, /干员库 \(209\)/);
+  assert.match(html, /干员库 \(211\)/);
   assert.match(html, /装备库 \(70\)/);
   assert.match(html, /折桠/);
 

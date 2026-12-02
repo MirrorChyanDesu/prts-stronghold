@@ -372,7 +372,7 @@ test('computeSeatCovenants normalizes smart quotes and falls back to operatorRef
   });
   const s1Bonds = computeSeatCovenants(lineups[1], null);
   const preci = s1Bonds.find(b => b.name === '精准');
-  assert.ok(preci && preci.count === 2 && preci.active);
+  assert.ok(preci && preci.count === 1 && !preci.active);
   assert.ok(s1Bonds.some(b => b.name === '奥术' && b.count === 1));
 
   const s3Bonds = computeSeatCovenants(lineups[3], null);

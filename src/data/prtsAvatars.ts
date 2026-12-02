@@ -13,6 +13,7 @@ export type OperatorTier = 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI';
  */
 export const PRTS_OPERATOR_TIERS: Record<string, OperatorTier> = {
   // ==================== 等阶 I (1本) ====================
+  镜匠: 'I',
   折桠: 'I',
   艾丝黛尔: 'I',
   幽灵鲨: 'I',
@@ -34,6 +35,7 @@ export const PRTS_OPERATOR_TIERS: Record<string, OperatorTier> = {
   地灵: 'I',
 
   // ==================== 等阶 II (2本) ====================
+  截云: 'II',
   折光: 'II',
   蓝毒: 'II',
   泡泡: 'II',
@@ -66,6 +68,7 @@ export const PRTS_OPERATOR_TIERS: Record<string, OperatorTier> = {
   乌啾: 'III',
   海沫: 'III',
   旅骨: 'III',
+  诗怀雅: 'III',
   风絮: 'III',
   极光: 'III',
   耶拉: 'III',
@@ -186,6 +189,7 @@ export const PRTS_OPERATOR_TIERS: Record<string, OperatorTier> = {
  */
 export const PRTS_OPERATOR_AVATARS: Record<string, string> = {
   // ==================== 等阶 I (1本) — 19名 ====================
+  镜匠: 'https://media.prts.wiki/7/7d/%E5%A4%B4%E5%83%8F_%E9%95%9C%E5%8C%A0.png',
   折桠: 'https://media.prts.wiki/a/a0/%E5%A4%B4%E5%83%8F_%E6%8A%98%E6%A1%A0.png',
   艾丝黛尔: 'https://media.prts.wiki/5/57/%E5%A4%B4%E5%83%8F_%E8%89%BE%E4%B8%9D%E9%BB%9B%E5%B0%94.png',
   幽灵鲨: 'https://media.prts.wiki/2/28/%E5%A4%B4%E5%83%8F_%E5%B9%BD%E7%81%B5%E9%B2%A8.png',
@@ -207,6 +211,7 @@ export const PRTS_OPERATOR_AVATARS: Record<string, string> = {
   地灵: 'https://media.prts.wiki/5/57/%E5%A4%B4%E5%83%8F_%E5%9C%B0%E7%81%B5.png',
 
   // ==================== 等阶 II (2本) — 24名 ====================
+  截云: 'https://media.prts.wiki/8/81/%E5%A4%B4%E5%83%8F_%E6%88%AA%E4%BA%91.png',
   折光: 'https://media.prts.wiki/c/c2/%E5%A4%B4%E5%83%8F_%E6%8A%98%E5%85%89.png',
   蓝毒: 'https://media.prts.wiki/6/63/%E5%A4%B4%E5%83%8F_%E8%93%9D%E6%AF%92.png',
   泡泡: 'https://media.prts.wiki/2/28/%E5%A4%B4%E5%83%8F_%E6%B3%A1%E6%B3%A1.png',
@@ -238,6 +243,7 @@ export const PRTS_OPERATOR_AVATARS: Record<string, string> = {
   乌啾: 'https://media.prts.wiki/5/55/%E5%A4%B4%E5%83%8F_%E4%B9%8C%E5%95%BE.png',
   海沫: 'https://media.prts.wiki/6/6c/%E5%A4%B4%E5%83%8F_%E6%B5%B7%E6%B2%AB.png',
   旅骨: 'https://media.prts.wiki/2/29/%E5%A4%B4%E5%83%8F_%E6%97%85%E9%AA%A8.png',
+  诗怀雅: 'https://media.prts.wiki/5/50/%E5%A4%B4%E5%83%8F_%E8%AF%97%E6%80%80%E9%9B%85.png',
   风絮: 'https://media.prts.wiki/1/1c/%E5%A4%B4%E5%83%8F_%E9%A3%8E%E7%B5%AE.png',
   极光: 'https://media.prts.wiki/4/43/%E5%A4%B4%E5%83%8F_%E6%9E%81%E5%85%89.png',
   耶拉: 'https://media.prts.wiki/7/71/%E5%A4%B4%E5%83%8F_%E8%80%B6%E6%8B%89.png',
@@ -356,6 +362,7 @@ export const PRTS_OPERATOR_AVATARS: Record<string, string> = {
   赤刃明霄陈: 'https://media.prts.wiki/d/d0/%E5%A4%B4%E5%83%8F_%E8%B5%A4%E5%88%83%E6%98%8E%E9%9C%84%E9%99%88.png',
   假日威龙陈: 'https://media.prts.wiki/d/df/%E5%A4%B4%E5%83%8F_%E5%81%87%E6%97%A5%E5%A8%81%E9%BE%99%E9%99%88.png',
   娜仁图亚: 'https://media.prts.wiki/b/ba/%E5%A4%B4%E5%83%8F_%E5%A8%9C%E4%BB%81%E5%9B%BE%E4%BA%9A.png',
+  莫菲丝: 'https://media.prts.wiki/5/5a/%E5%A4%B4%E5%83%8F_%E8%8E%AB%E8%8F%B2%E4%B8%9D.png',
   维什戴尔: 'https://media.prts.wiki/6/66/%E5%A4%B4%E5%83%8F_%E7%BB%B4%E4%BB%80%E6%88%B4%E5%B0%94.png',
   // ==================== 常见自选/DIY 干员头像 ====================
   灰烬: 'https://media.prts.wiki/6/64/%E5%A4%B4%E5%83%8F_%E7%81%B0%E7%83%AC.png',

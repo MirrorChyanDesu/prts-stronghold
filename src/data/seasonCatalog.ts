@@ -73,7 +73,7 @@ const readings = `
 愿yuan 早zao 国guo 度du 止zhi 颂song 新xin 能neng 天tian 使shi 菲fei 梅mei 莫mo 提ti 马ma 塑su
 送song 葬zang 信xin 仰yang 搅jiao 拌ban 衡heng 托tuo 电dian 弧hu 纶lun 泥ni 岩yan 弑shi 君jun 者zhe
 苇wei 死si 芒mang 丰feng 珊shan 麦mai 伦lun 萝luo 响xiang 石shi 刻ke 俄e 柏bo 谬miu 因yin 嵯cuo 峨e
-麒qi 麟lin 刀dao 川chuan 祥xiang 子zi 结jie 城cheng 狐hu 梓zi
+麒qi 麟lin 刀dao 川chuan 祥xiang 子zi 结jie 城cheng 狐hu 梓zi 截jie 镜jing 匠jiang
 `;
 const pinyin = new Map(readings.trim().split(/\s+/).map(pair => [pair[0], pair.slice(1)]));
 const aliases: Record<string, string> = {
@@ -87,6 +87,7 @@ const aliases: Record<string, string> = {
   提丰: 'tf', 塑心: 'sx 阿尔图罗', 圣约送葬人: '圣葬 sz shengzang', 斩业星熊: '异星熊 斩星熊',
   重岳: '大哥 dg dage', 丰川祥子: '祥子 大祥老师 xj', 结城理: 'p3 jcl', 信仰搅拌机: '搅拌机 帕特里奇昂',
   伊芙利特: '小火龙 xhl', 推进之王: '推王 tw', 琳琅诗怀雅: '异怀雅 水怀雅', 百炼嘉维尔: '水嘉 嘉维尔',
+  诗怀雅: '大小姐 shy shihuaiya', 截云: 'jy jieyun', 镜匠: 'jj jingjiang', 莫菲丝: 'mfs mofeisi',
   '盟约·辅助干员': 'pith 辅助干员',
 };
 function searchIndex(name: string, charId: string, extra: string) {
@@ -147,7 +148,7 @@ export function buildSeasonCatalog(patch: SeasonDataPatch | null = {}): SeasonCa
     retired: retired.has(op.name) || retired.has(op.charId) || op.retired,
   }));
   return {
-    seasonId: p.seasonId ?? 'act3autochess', seasonLabel: p.seasonLabel ?? '卫戍协议 V3_1',
+    seasonId: p.seasonId ?? 'act3autochess', seasonLabel: p.seasonLabel ?? '卫戍协议 V3_1_1',
     coreCovenants: [...ALL_CORE_COVENANT_NAMES], subCovenants: [...ALL_SUB_COVENANT_NAMES],
     bondIdToCovenant: {...Object.fromEntries(PACT_COVENANTS.map(c => [c.id, c.name])), ...p.bondIdToCovenant},
     charIdToOperator: {...Object.fromEntries(operators.filter(op => op.charId).map(op => [op.charId, op.name])), ...p.charIdToOperator},

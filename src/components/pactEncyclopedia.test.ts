@@ -22,17 +22,30 @@ import {
 import { TRANSFER_ITEM_RECIPES } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 
-test('pactEncyclopedia dataset contains complete official V3_1 operators, covenants, weapons, strategies, bosses, and enemies', () => {
-  assert.equal(PACT_OPERATORS.length, 143);
+test('pactEncyclopedia dataset contains complete official V3_1_1 operators, covenants, weapons, strategies, bosses, and enemies', () => {
+  assert.equal(PACT_OPERATORS.length, 144);
   assert.equal(PACT_COVENANTS.length, 26);
   assert.equal(PACT_COVENANTS.filter((c) => c.kind === 'core').length, 10);
   assert.equal(PACT_COVENANTS.filter((c) => c.kind === 'sub').length, 16);
   assert.equal(PACT_WEAPONS.length, 70);
   assert.equal(PACT_STRATEGIES.length, 61);
-  assert.ok(PACT_BOSSES.length >= 16);
-  assert.ok(PACT_ENEMIES.length >= 450);
+  assert.equal(PACT_BOSSES.length, 17);
+  assert.equal(PACT_ENEMIES.length, 456);
+  for (const [name, tier, bonds] of [
+    ['诗怀雅', 3, ['炎']], ['截云', 2, ['炎', '精准']], ['镜匠', 1, ['协防干员']],
+  ] as const) {
+    const op = PACT_OPERATORS.find(o => o.name === name);
+    assert.equal(op?.tier, tier);
+    assert.deepEqual(op.bonds, bonds);
+  }
+  assert.ok(!PACT_OPERATORS.some(o => ['矩', '乌有', '莫菲丝'].includes(o.name)));
+  assert.match(PACT_COVENANTS.find(c => c.name === '炎')!.formula, /20%的随机元素损伤.*80\+1\.5×层数/);
+  assert.match(PACT_COVENANTS.find(c => c.name === '谢拉格')!.formula, /每25秒.*20\+0\.1×层数/);
+  assert.equal(PACT_STRATEGIES.find(s => s.name === '复奏')?.hp, 18);
+  assert.match(PACT_STRATEGIES.find(s => s.name === '耶拉')!.effect, /不眠雪山/);
+  assert.equal(PACT_BOSSES.find(b => b.bossId === 'boss_1')?.hpByMode.abyss, 6501000);
 
-  // Every single one of the 143 operators has normal & elite descriptions, tier 1..6, and a local avatar
+  // Every single one of the 144 operators has normal & elite descriptions, tier 1..6, and a local avatar
   for (const op of PACT_OPERATORS) {
     assert.ok(op.tier >= 1 && op.tier <= 6, `${op.name} tier out of range`);
     assert.ok(op.normalDesc.length > 0, `${op.name} missing normalDesc`);
@@ -74,17 +87,17 @@ test('filterPactOperators supports AND/OR bond matching, live ban exclusion, tri
   assert.ok(orOps.every((o) => o.bonds.includes('炎') || o.bonds.includes('阿戈尔')));
 
   // Excluding banned covenants removes operators whose bonds are all banned
-  const noYan = filterPactOperators(PACT_OPERATORS, {
+  const bannedBison = filterPactOperators(PACT_OPERATORS, {
     selectedBonds: [],
     matchMode: 'and',
     query: '拜松',
     triggerKind: '全部',
     tier: 'all',
     excludeBanned: true,
-    bannedCovenants: ['炎'],
+    bannedCovenants: ['炎', '坚守'],
     sortBy: 'tier',
   });
-  assert.equal(noYan.length, 0);
+  assert.equal(bannedBison.length, 0);
 });
 
 test('filterPactWeapons, filterPactStrategies, and filterPactEnemies filter accurately', () => {

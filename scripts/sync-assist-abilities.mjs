@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DOMParser } from '@xmldom/xmldom';
 import { ASSIST_OPERATORS } from '../src/data/assistOperators.ts';
-
-const file = new URL('../src/data/operatorReference.json', import.meta.url);
-const original = await readFile(file, 'utf8');
-const reference = JSON.parse(original);
-const missing = ASSIST_OPERATORS.map(([name]) => name).filter(name => !Object.hasOwn(reference.abilities, name));
 
 async function fetchPage(name) {
   const api = 'https://prts.wiki/api.php?action=parse&page=' + encodeURIComponent(name) + '&prop=text&format=json';
@@ -108,7 +104,7 @@ function parseSkill(table) {
   return { name, type, levels };
 }
 
-function parseAbility(html, name) {
+export function parseAbility(html, name, skillCount = 3) {
   const traits = wikiTables(sectionHtml(html, '特性')).flatMap(table => {
     const [header, ...rows] = tableRows(table);
     const columns = header?.map(clean).join('|');
@@ -125,50 +121,55 @@ function parseAbility(html, name) {
   assert(talents.some(([, condition]) => /精英[12]/.test(condition)), '缺少精英1或精英2基础天赋');
   const section = sectionHtml(html, '技能');
   const slots = Array.from(section.matchAll(/<p>\s*<b>技能\s*([1-3])[^<]*<\/b>/g));
-  assert.deepEqual(slots.map(m => m[1]), ['1', '2', '3'], '主干员技能编号异常：' + slots.map(m => m[1]).join('、'));
+  assert.deepEqual(slots.map(m => m[1]), ['1', '2', '3'].slice(0, skillCount), '主干员技能编号异常：' + slots.map(m => m[1]).join('、'));
   const skills = slots.map((slot, i) => {
     const block = section.slice(slot.index + slot[0].length, slots[i + 1]?.index);
     const table = wikiTables(block).find(t => t.getAttribute('class').split(/\s+/).includes('nomobile'));
     assert(table, '缺少主干员技能' + slot[1] + '表');
     return parseSkill(table);
   });
-  assert.equal(new Set(skills.map(s => s.name)).size, 3, '主干员技能名重复：' + skills.map(s => s.name).join('、'));
+  assert.equal(new Set(skills.map(s => s.name)).size, skillCount, '主干员技能名重复：' + skills.map(s => s.name).join('、'));
   return { url: 'https://prts.wiki/w/' + encodeURIComponent(name), trait: traits, talents, skills };
 }
 
-const existingCount = Object.keys(reference.abilities).length;
-if (!missing.length) {
-  assert.equal(existingCount, 209, '已同步的能力总数异常');
-  console.log('外援已全部同步，abilities 共 209 条');
-  process.exit(0);
-}
-assert.equal(existingCount, 146, '导入前的能力条数异常');
-assert.equal(new Set(missing).size, 63, '缺失外援名单异常');
-assert.equal(missing.length, 63, '缺失外援数量异常');
-const failures = [];
-for (const [i, name] of missing.entries()) {
-  try {
-    const ability = parseAbility(await fetchPage(name), name);
-    reference.abilities[name] = ability;
-    console.log(`${i + 1}/${missing.length} ${name} ${ability.skills.map(s => s.name).join('、')}`);
-  } catch (error) {
-    failures.push(name + '：' + error.message + (error.cause?.message ? '（' + error.cause.message + '）' : ''));
+async function syncAssists() {
+  const file = new URL('../src/data/operatorReference.json', import.meta.url);
+  const original = await readFile(file, 'utf8');
+  const reference = JSON.parse(original);
+  const missing = ASSIST_OPERATORS.map(([name]) => name).filter(name => !Object.hasOwn(reference.abilities, name));
+  const existingCount = Object.keys(reference.abilities).length;
+  if (!missing.length) {
+    console.log(`外援已全部同步，abilities 共 ${existingCount} 条`);
+    return;
+  }
+  assert.equal(new Set(missing).size, missing.length, '重复外援');
+  const failures = [];
+  for (const [i, name] of missing.entries()) {
+    try {
+      const ability = parseAbility(await fetchPage(name), name);
+      reference.abilities[name] = ability;
+      console.log(`${i + 1}/${missing.length} ${name} ${ability.skills.map(s => s.name).join('、')}`);
+    } catch (error) {
+      failures.push(name + '：' + error.message + (error.cause?.message ? '（' + error.cause.message + '）' : ''));
+    }
+  }
+
+  if (failures.length) {
+    console.error(`解析成功 ${missing.length - failures.length}/${missing.length}，未写回。失败清单：\n` + failures.join('\n'));
+    process.exitCode = 1;
+  } else {
+    assert.equal(Object.keys(reference.abilities).length, existingCount + missing.length, '导入后的能力条数异常');
+    const newline = original.includes('\r\n') ? '\r\n' : '\n';
+    const temporary = new URL('operatorReference.' + randomUUID() + '.tmp', file);
+    try {
+      await writeFile(temporary, JSON.stringify(reference, null, 2).replaceAll('\n', newline) + newline, { flag: 'wx' });
+      assert(await readFile(file, 'utf8') === original, '抓取期间数据文件被修改');
+      await rename(temporary, file);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+    console.log(`已新增 ${missing.length} 条，abilities 共 ${existingCount + missing.length} 条`);
   }
 }
 
-if (failures.length) {
-  console.error(`解析成功 ${missing.length - failures.length}/${missing.length}，未写回。失败清单：\n` + failures.join('\n'));
-  process.exitCode = 1;
-} else {
-  assert.equal(Object.keys(reference.abilities).length, 209, '导入后的能力条数异常');
-  const newline = original.includes('\r\n') ? '\r\n' : '\n';
-  const temporary = new URL('operatorReference.' + randomUUID() + '.tmp', file);
-  try {
-    await writeFile(temporary, JSON.stringify(reference, null, 2).replaceAll('\n', newline) + newline, { flag: 'wx' });
-    assert(await readFile(file, 'utf8') === original, '抓取期间数据文件被修改');
-    await rename(temporary, file);
-  } finally {
-    await rm(temporary, { force: true });
-  }
-  console.log('解析成功 63/63，已写回，abilities 共 209 条');
-}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await syncAssists();

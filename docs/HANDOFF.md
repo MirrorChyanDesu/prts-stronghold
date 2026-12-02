@@ -101,18 +101,22 @@ npm run build
 
 ## 4. 当前状态快照（每次里程碑更新）
 
-- **最后更新**：2026-12-02 08:52（修复 `products/stronghold/product.json` 补齐 `bonds` 资产目录并定向发布桌面端 **`2.4.0-p21`** 热更新，含 Step 3 社区广场互通 + 27 枚原版盟约 PNG + 73 项全量增量资源，实包下载校验 `size + sha256 + origin=kv` 全通过；同步已采集 `ArknightsGameData Client 2.8.01` 的 **`V3_1_1`** 全量平衡更新差异准备落地全端同步）
-- **同步基线提交**：`3bba668` + 本次 `HANDOFF` 更新提交（见 `git log -n 10 --oneline`）
+- **最后更新**：2026-12-02 09:43（完成 2026-12-02 明日方舟 `Client 2.8.01`《卫戍协议·规程》**`V3_1_1`** 全量平衡更新全端同步与 4 名新干员四件套闭环入库：`诗怀雅`/`截云`/`镜匠` 入商店池、`莫菲丝` 入 6★ 自选外援池，总计 **144 商店干员 / 67 自选外援 / 211 工坊干员 / 213 离线技能档案 / 26 盟约 / 70 装备 / 61 策略家 / 17 首领 / 456 敌人**；同步刷新公网网页广场 `https://plaza.prts325.top` 至 Version ID `701a869a-5c80-4b60-a498-39bc614bf7ae`；全栈测试 347/347 + 三端构建 + 真窗 Chrome CDP 双视口实测全绿）
+- **同步基线提交**：`b052f6d` + 本次 `V3_1_1` 全端同步与 `HANDOFF` 提交（见 `git log -n 10 --oneline`）
 - **最新验证结果**：
-  - 全栈测试 **全绿**（`tsc --noEmit` 通过 + 16 组 `tsx` 单测 + Node `91/91`，含 `worker.test.mjs` 14 项真实 SQLite 与零扣费硬熔断测试 + Python `72/72`）
-  - 三端生产构建 `npm run build:telemetry` → `npm run build:plaza` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，`dist-plaza/` 含全部 27 枚 `/assets/bonds/*.png` 与 `/assets/boss-routes/`，已剔除 `bgm/` 音频）
-  - Electron `offscreen` 真实无缓存线上实测（`https://plaza.prts325.top`）全绿：`/plaza`（`bondMasks: 201`、`equipSpritesLoaded: 25/25`）、`/workshop` 装备库（`equipSpritesLoaded: 70/70`、`nativeSelects: 0`）、`/wiki?tab=weapons`（`equipSpritesLoaded: 70/70`）、`/wiki?tab=covenants`（`bondMasks: 26`）、首页 `/`（`bondMasks: 39`、`equipSpritesLoaded: 5/5`、桌面与移动端均无横向溢出 `overflow: false`、零控制台错误）
+  - 全栈测试 **全绿（347/347）**：`tsc --noEmit` 通过 + 16 组 `tsx` 单测 `184/184` + Node `91/91`（含 `worker.test.mjs` 14 项真实 SQLite 与零扣费硬熔断测试）+ Python `72/72`
+  - 三端生产构建 `npm run build:telemetry` → `npm run build:plaza` → `npm run build` 全通过（`dist/` 停留在默认 `stronghold`，`dist/` 与 `dist-plaza/` 均含全部 27 枚 `/assets/bonds/*.png` 与 4 枚新干员头像 PNG）
+  - 真窗 Chrome Headless + CDP 双视口（`1440×900` & `1024×700`）烟测全绿：桌面端 `dist/` 百科显示 `144` 商店干员、`官方 PC-CN V3_1_1 全量面板`、4 新干员头像加载（`naturalWidth > 0`）且 `乌有` 已移出商店池，工坊 `mfs`/`大小姐`/`jy`/`jj` 检索与 `外援` 徽章全通过；网页广场 `dist-plaza/` 动态显示 `211 干员 · 70 装备 · 61 策略家` 与 `V3_1_1`，双端双视口零控制台错误、零横向溢出
   - **线上生产全链路验收通过**：
-    - 后端 API：`https://api.arknightsprts.ggff.net`（`prts-stronghold-api`，已迁入 D1 `0002_plaza_auth_comments.sql`、`releases` 表 `2.2.0-p4`/`2.2.3-p4`/`2.4.0-p20` 100% 保留、R2 `prts-stronghold-media` 私有 Standard 桶已绑定、40 套官方公式已导入、`GET /v1/comps/sync` 返回 `40` 条）
+    - 后端 API：`https://api.arknightsprts.ggff.net`（`prts-stronghold-api`，已迁入 D1 `0002_plaza_auth_comments.sql`、`releases` 表 `2.2.0-p4`/`2.2.3-p4`/`2.4.0-p21` 100% 保留、R2 `prts-stronghold-media` 私有 Standard 桶已绑定、40 套官方公式已导入、`GET /v1/comps/sync` 返回 `40` 条）
     - 邮件发信：新购域名 `prts325.top` 托管于 Cloudflare 免费版，阿里云华东1 DirectMail `mail.prts325.top` 四项（DKIM/SPF/DMARC/MX）全绿验证通过，触发地址 `noreply@mail.prts325.top` 实测向真实 QQ 邮箱发送验证码返回 HTTP `200`；RAM 子账号 `prts-directmail` 仅绑定最小策略 `PRTSDirectMailSendOnly`（仅 `dm:SingleSendMail`）
     - 零扣费硬熔断：R2 存储 `8.0 GB` / 月写 `20 万` / 月回源读 `150 万` + D1 前置拦截随机 404（0 R2 读消耗）+ Cloudflare 1 年边缘缓存；阿里云发信按北京时间（UTC+8）日限 `180` + 累计免费池 `1,900` 硬顶
-    - 公网网页广场：**`https://plaza.prts325.top`**（Cloudflare Workers Static Assets `prts-stronghold-plaza`，Version ID `be2cb812-fd54-475e-91ea-4a2e018bd85f`，免费无限静态流量，`/index.html` 与 `/*` 均设 `no-store, no-cache, must-revalidate`）
+    - 公网网页广场：**`https://plaza.prts325.top`**（Cloudflare Workers Static Assets `prts-stronghold-plaza`，Version ID `701a869a-5c80-4b60-a498-39bc614bf7ae`，已上线 `V3_1_1` 全量数据与 4 张新干员 PNG 头像且实测均返回 `200 image/png`，免费无限静态流量，`/index.html` 与 `/*` 均设 `no-store, no-cache, must-revalidate`）
 - **本轮新增里程碑（已全部合入 `origin/main`）**：
+  -6. **12.2 卫戍协议 `V3_1_1` 全端数据同步、4 新干员四件套闭环与网页广场线上刷新（本次提交 + `b052f6d`）**：
+     - [sync-v311-season.mjs](../scripts/sync-v311-season.mjs) & [sync-assist-abilities.mjs](../scripts/sync-assist-abilities.mjs)：以 `ArknightsGameData 9a71210`（`Client 2.8.01` `V3_1_1`）为唯一官方真源全量同步 [pactEncyclopediaData.json](../src/data/pactEncyclopediaData.json)、[operatorReference.json](../src/data/operatorReference.json)、[stronghold_catalog.json](../electron/prts_battle_core/stronghold_catalog.json)（棋子 `0..311` / DIY `288..311` / 装置 `312..427`）与 [enemy_power.json](../electron/prts_battle_core/enemy_power.json)，保留 TypeScript 历史战报 `#286/#298` 修复兼容层不动。
+     - 四新干员全链路闭环（[assistOperators.ts](../src/data/assistOperators.ts)、[prtsAvatars.ts](../src/data/prtsAvatars.ts)、[seasonCatalog.ts](../src/data/seasonCatalog.ts) & `public/assets/avatars/`）：新增 `诗怀雅`（III/炎）、`截云`（II/炎·精准）、`镜匠`（I/协防）及 6★ 自选外援 `莫菲丝`（VI/维多利亚），补齐 4 张 PNG 本地头像、离线 4/7/专三技能天赋、拼音俗称检索；保留退池干员 `矩`/`乌有` 头像与离线能力，确保既有 40 套阵容 100% 无断图；同步动态化 [PactEncyclopediaHub.tsx](../src/components/PactEncyclopediaHub.tsx) 版本文案与 [PlazaApp.tsx](../src/plaza/PlazaApp.tsx) 统计数字。
+     - 桌面端热更 **`2.4.0-p21`** 已上线（`b052f6d`）；本次 `V3_1_1` 桌面热更 **`2.4.0-p22`**（需含 77 项增量静态资源：30 张头像 + 20 战场 + 27 盟约）待用户明确指令后再推。
   -5. **网页广场 V2 全站重构、游戏原版 27 枚盟约图标与夸克网盘分流（`3bba668`）**：
      - [StrongholdSvgIcons.tsx](../src/components/StrongholdSvgIcons.tsx) & `public/assets/bonds/*.png`：收录并校验全部 27 枚解包游戏原版透明 PNG 盟约图标，升级 `CovenantEmblemSvg` 默认走原版 CSS `mask-image` + `currentColor` 渲染；解除 [lineupWorkshop.css](../src/desktop/lineupWorkshop.css) 中 `.d-equip-sprite` / `.d-equip-icon` 仅限 `.w-shell` 的作用域限制并在 [plaza.css](../src/plaza/plaza.css) 兜底导入，修复全站装备图标渲染；[vite.plaza.config.ts](../vite.plaza.config.ts) 放行 `bonds` 与 `boss-routes` 资产目录并加固 HTML `no-store` 响应头。
      - [ClientDownloadDialog.tsx](../src/plaza/ClientDownloadDialog.tsx)：移除 `src/plaza/*` 内全部 GitHub Releases 下载链接，统一切换夸克网盘（`https://pan.quark.cn/s/ef6c74639c03`）并显著说明服务器带宽与负载分流原因及端内热更新特性。

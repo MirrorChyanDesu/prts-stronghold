@@ -1267,7 +1267,7 @@ class CombatMeterAndInspectorTests(unittest.TestCase):
                 ],
             },
             'shops': [
-                {'seat': 1, 'round': 5, 'shop_level': 4, 'skill_id': 'aceffect_band_22', 'pieces': {10: 4}, 'positions': {10: 3, 20: 5, 999: 8}, 'equips': {20: 311}, 'traps': {}, 'shop': [{'slot': 0, 'price': 2, 'chess_id': 4, 'frozen': 0}]},
+                {'seat': 1, 'round': 5, 'shop_level': 4, 'skill_id': 'aceffect_band_22', 'pieces': {10: 4}, 'positions': {10: 3, 20: 5, 999: 8}, 'equips': {20: 313}, 'traps': {}, 'shop': [{'slot': 0, 'price': 2, 'chess_id': 4, 'frozen': 0}]},
                 {'seat': 2, 'round': 5, 'shop_level': 4, 'skill_id': 'aceffect_band_22', 'pieces': {11: 5}, 'positions': {11: 3}, 'equips': {}, 'traps': {}, 'shop': []},
             ],
             'player_status': {1: {'hp': 10, 'finished': True}, 2: {'hp': 5, 'finished': True}, 3: {'hp': 15, 'finished': True}, 4: {'hp': 20, 'finished': True}},
@@ -1317,22 +1317,22 @@ class CombatMeterAndInspectorTests(unittest.TestCase):
                 {'chess_id': 'chess_char_5_diy1_a', 'char_id': 'char_1050_chen3', 'bonds': ('yan',), 'is_banned': False},
             ],
         })
-        # Even if seat 2 happens to have a board inst_id == 298 colliding with chess_id 298,
-        # official=True must resolve chess identifier 298 directly instead of looking up pieces[298].
+        # Even if seat 2 happens to have a board inst_id == 300 colliding with chess_id 300,
+        # official=True must resolve chess identifier 300 directly instead of looking up pieces[300].
         stats.set_shops([
             {
                 'seat': 2,
                 'round': 14,
                 'shop_level': 5,
-                'pieces': {298: 216, 701: 286, 702: 298},
-                'positions': {298: 1, 701: 2, 702: 3},
+                'pieces': {300: 216, 701: 288, 702: 300},
+                'positions': {300: 1, 701: 2, 702: 3},
                 'equips': {},
                 'traps': {},
-                'shop': [{'slot': 0, 'price': 5, 'chess_id': 286, 'frozen': 0}],
+                'shop': [{'slot': 0, 'price': 5, 'chess_id': 288, 'frozen': 0}],
             },
         ])
         stats.set_phase(14, 'boss')
-        stats.add_step(14, 1, [(20, (2, 298, 7528000, 2, 286, 1047000))], uplink=False)
+        stats.add_step(14, 1, [(20, (2, 300, 7528000, 2, 288, 1047000))], uplink=False)
         snap = stats.snapshot()
         official = snap['rounds'][14]['boss_official']
         self.assertEqual(official[0]['char_id'], 'char_1050_chen3')
