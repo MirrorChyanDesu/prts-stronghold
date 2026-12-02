@@ -811,10 +811,27 @@ export function LineupWorkshopView({
     ? `默认技能（官方默认：${defaultSkill}技能${defaultSkillName ? ' · ' + defaultSkillName : ''}）`
     : '默认技能';
 
-  const selectedStrategist = useMemo(
-    () => catalog.strategists.find(s => s.name === lineup.strategist),
-    [catalog.strategists, lineup.strategist],
-  );
+  const selectedStrategist = useMemo(() => {
+    const raw = lineup.strategist.trim();
+    if (!raw) return undefined;
+    const exact = catalog.strategists.find(
+      s => s.name === raw || `${s.name} · ${s.title}` === raw || `${s.name}·${s.title}` === raw,
+    );
+    if (exact) return exact;
+    const head = raw.split(/\s*[·(（/／]\s*/)[0]?.trim();
+    if (head) {
+      const byHead = catalog.strategists.find(s => s.name === head || s.title === head);
+      if (byHead) return byHead;
+    }
+    return catalog.strategists.find(s => raw.includes(s.name));
+  }, [catalog.strategists, lineup.strategist]);
+
+  const strategistShortLabel = useMemo(() => {
+    if (selectedStrategist) return selectedStrategist.name;
+    const raw = lineup.strategist.trim();
+    if (!raw) return '';
+    return raw.split(/\s*[·(（/／]\s*/)[0]?.trim() || raw;
+  }, [lineup.strategist, selectedStrategist]);
 
   const filteredStrategists = useMemo(() => {
     const q = stratQuery.trim().toLowerCase();
@@ -1140,6 +1157,43 @@ export function LineupWorkshopView({
       setValidationIssues(result.issues);
       setDialog('validationErrors');
       return;
+    }
+    if (normalized.title.trim() === DEFAULT_WORKSHOP_TEMPLATE_TITLE) {
+      setHighlightTarget('title');
+      titleInputRef.current?.focus();
+      showToast('请先修改「默认模板」标题后再发布到社区广场', 'warn');
+      return;
+    }
+    if (!normalized.cloudCompId) {
+      const tplComp = META_COMPS.find(c => c.id === DEFAULT_WORKSHOP_TEMPLATE_ID);
+      if (tplComp) {
+        const tplLineup = normalizeLineupAlliancesForGuide(
+          metaCompGuideToWorkshopLineup(tplComp, catalog, {
+            targetSeasonId: normalized.seasonId,
+            titleOverride: normalized.title,
+          }),
+          activeStage?.id ?? '',
+          catalog,
+        );
+        const coreSig = (item: WorkshopLineup) => JSON.stringify({
+          strategist: item.strategist,
+          strategistNote: item.strategistNote,
+          build: item.summary.build,
+          tempo: item.summary.tempo,
+          gear: item.summary.gear,
+          stages: item.stages.map(s => ({
+            name: s.name, startRound: s.startRound, endRound: s.endRound,
+            recommendedLevel: s.recommendedLevel, stageNote: s.stageNote, gearNote: s.gearNote,
+            units: s.units.map(u => ({ opId: u.opId, tier: u.tier, skill: u.skill, module: u.module, elite: u.elite, isCore: u.isCore, equips: u.equips, note: u.note })),
+          })),
+          prepZone: item.prepZone,
+          rounds: item.rounds,
+        });
+        if (coreSig(normalized) === coreSig(tplLineup)) {
+          showToast('当前阵容与官方「默认模板」内容完全一致，请先修改为原创内容后再发布', 'warn');
+          return;
+        }
+      }
     }
     setPlazaBusy(true);
     try {
@@ -1839,7 +1893,7 @@ export function LineupWorkshopView({
                   <img className="w-strat-mini-face" src={selectedStrategist.image} alt="" />
                 )}
                 <span className="w-strat-trigger-text">
-                  {lineup.strategist || '策略家（可选）'}
+                  {strategistShortLabel || '策略家（可选）'}
                 </span>
                 <ChevronDown size={12} />
               </button>

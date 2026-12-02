@@ -722,6 +722,23 @@ export async function handleGetShareCode(request, env, code) {
   }, 200, { 'Cache-Control': 'public, max-age=3600' });
 }
 
+function compCoreFingerprint(lineup) {
+  const payload = sharePayload(lineup);
+  return JSON.stringify({
+    strategist: payload.strategist,
+    strategistNote: payload.strategistNote,
+    summary: { build: payload.summary.build, tempo: payload.summary.tempo, gear: payload.summary.gear },
+    stages: payload.stages,
+    prepZone: payload.prepZone,
+    rounds: payload.rounds,
+    mapPositions: payload.mapPositions,
+  });
+}
+
+const DEFAULT_TEMPLATE_ID = 'ursus-gravel-machine';
+const DEFAULT_TEMPLATE_TITLE = '默认模板';
+const PUBLISH_WINDOW_MS = 5 * 60 * 60 * 1000;
+
 export async function handleCreateComp(request, env) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录后再发布阵容' }, 401);
@@ -732,6 +749,51 @@ export async function handleCreateComp(request, env) {
   const candidate = parsed.data?.lineup ?? parsed.data;
   if (!validLineup(candidate)) {
     return json({ error: 'invalid_lineup', message: '阵容数据格式校验未通过' }, 400);
+  }
+  if (candidate.title.trim() === DEFAULT_TEMPLATE_TITLE) {
+    return json({ error: 'template_title_not_allowed', message: '请先修改「默认模板」标题后再发布到社区广场' }, 400);
+  }
+
+  const candidateCore = compCoreFingerprint(candidate);
+  const builtinTpl = await env.DB.prepare(
+    `SELECT comp_json FROM comps WHERE id = ? AND source_kind = 'builtin' AND status != 'deleted' LIMIT 1`,
+  ).bind(DEFAULT_TEMPLATE_ID).first();
+  if (builtinTpl?.comp_json) {
+    try {
+      const tplLineup = JSON.parse(builtinTpl.comp_json);
+      if (validLineup(tplLineup) && compCoreFingerprint(tplLineup) === candidateCore) {
+        return json({ error: 'unmodified_template', message: '当前阵容与官方「默认模板」内容完全一致，请先调整为原创内容后再发布' }, 400);
+      }
+    } catch { /* ignore malformed legacy json */ }
+  }
+
+  const ownComps = await env.DB.prepare(
+    `SELECT id, comp_json FROM comps WHERE author_id = ? AND source_kind = 'plaza' AND status != 'deleted' ORDER BY updated_at DESC LIMIT 60`,
+  ).bind(user.id).all();
+  for (const row of ownComps.results || []) {
+    try {
+      const prev = JSON.parse(row.comp_json);
+      if (validLineup(prev) && compCoreFingerprint(prev) === candidateCore) {
+        return json({ error: 'duplicate_comp', message: '你已发布过内容完全相同的阵容，请从本地载入原阵容并点击「更新线上」' }, 409);
+      }
+    } catch { /* ignore */ }
+  }
+
+  const nowMs = Date.now();
+  const windowStart = new Date(nowMs - PUBLISH_WINDOW_MS).toISOString();
+  const max5h = Number(env.MAX_5H_UPLOADS || 5);
+  const windowRow = await env.DB.prepare(
+    `SELECT COUNT(*) AS cnt, MIN(created_at) AS oldest FROM comps WHERE author_id = ? AND source_kind = 'plaza' AND created_at >= ?`,
+  ).bind(user.id, windowStart).first();
+  if (Number(windowRow?.cnt || 0) >= max5h) {
+    const oldestMs = windowRow?.oldest ? Date.parse(windowRow.oldest) : nowMs;
+    const retryAfterSeconds = Math.max(60, Math.ceil((oldestMs + PUBLISH_WINDOW_MS - nowMs) / 1000));
+    const remainMin = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+    return json({
+      error: 'publish_rate_limited',
+      message: `每 5 小时最多发布 ${max5h} 套新阵容，请约 ${remainMin} 分钟后再试（更新已有阵容不计入额度）`,
+      retryAfterSeconds,
+    }, 429);
   }
 
   const day = utcDay();
@@ -788,6 +850,9 @@ export async function handleUpdateComp(request, env, compId) {
   const candidate = parsed.data?.lineup ?? parsed.data;
   if (!validLineup(candidate)) {
     return json({ error: 'invalid_lineup', message: '阵容数据格式校验未通过' }, 400);
+  }
+  if (candidate.title.trim() === DEFAULT_TEMPLATE_TITLE) {
+    return json({ error: 'template_title_not_allowed', message: '请先修改「默认模板」标题后再更新线上版本' }, 400);
   }
 
   const now = nowIso();

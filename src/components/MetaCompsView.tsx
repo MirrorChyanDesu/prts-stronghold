@@ -20,7 +20,6 @@ import { type BanPickState, getRecommendedPaceForRound, rankCompsByBanState } fr
 import { OperatorAvatar } from './OperatorAvatar';
 import { summarizeBlockedReasons } from './guidePresentation';
 import {
-  DEFAULT_SOURCE_FILTER,
   filterAndSortEvaluations,
   loadFavoriteCompIds,
   resolveCompSourceKind,
@@ -86,7 +85,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
   const stage = props.stage ?? internalStage;
   const setStage = props.onStageChange ?? setInternalStage;
   const [sequence, setSequence] = useState<CompSequenceId>(CURRENT_SEQUENCE_ID);
-  const [sourceFilter, setSourceFilter] = useState<CompSourceFilterState>(DEFAULT_SOURCE_FILTER);
+  const [sourceFilter, setSourceFilter] = useState<CompSourceFilterState>({ all: false, tags: ['local'] });
   const [difficulty, setDifficulty] = useState('全部');
   const [sortMode, setSortMode] = useState<CompSortMode>('fit');
   const [searchQuery, setSearchQuery] = useState('');
@@ -197,6 +196,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
         throw new Error('保存导入阵容失败，请检查本地存储权限');
       }
       setSequence(resolveCompSequence(parsed.seasonId));
+      setSourceFilter({ all: false, tags: ['local'] });
       if (typeof result === 'object' && result?.duplicate) {
         setShareDuplicate(true);
         setShareError('该分享码阵容已在本地阵容库中，已避免重复导入');
@@ -220,6 +220,10 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
 
   const onlyOnlineSelected = !sourceFilter.all && sourceFilter.tags.length === 1 && sourceFilter.tags[0] === 'online';
   const onlyFavoriteSelected = !sourceFilter.all && sourceFilter.tags.length === 1 && sourceFilter.tags[0] === 'favorite';
+  const seq1OnlineCount = useMemo(
+    () => (props.plazaComps ?? []).filter(comp => resolveCompSequence(comp.seasonId) === 'seq1').length,
+    [props.plazaComps],
+  );
 
   return <main className="desktop-page" hidden={!props.visible}>
     {stage === 'picker' ? <div className="d-picker" data-testid="desktop-picker">
@@ -314,13 +318,6 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                 ))}
               </div>
               <div className="d-tabs d-source-tabs" role="radiogroup" aria-label="阵容来源筛选">
-                <button
-                  type="button"
-                  aria-pressed={sourceFilter.all}
-                  onClick={() => setSourceFilter(prev => toggleCompSourceFilter(prev, 'all'))}
-                >
-                  全部
-                </button>
                 {SOURCE_TAGS.map(item => (
                   <button
                     key={item.id}
@@ -374,7 +371,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
               {isCustom && <em className="w-custom-badge" style={{ fontStyle: 'normal' }}>自建</em>}
               {isOnline && <em className="d-online-badge" style={{ fontStyle: 'normal' }}>线上</em>}
               {isOnline && comp.authorNickname && <span className="d-card-author" title={`作者：${comp.authorNickname}`}>@{comp.authorNickname}</span>}
-              <StrategyBadge text={comp.strategist} />
+              <StrategyBadge text={comp.strategist} compact />
               <span className="d-card-kicker-actions">
                 {isCustom && props.onDeleteLocalLineup && (
                   <button
@@ -427,11 +424,28 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
         })}{!filtered.length && (
           sequence === 'seq1' ? (
             <div className="d-empty-guide-card">
-              <strong>当前为 序列 I（12.2 新版），暂无该版本阵容</strong>
+              <strong>
+                {onlyOnlineSelected
+                  ? '序列 I 线上社区暂无匹配阵容'
+                  : onlyFavoriteSelected
+                    ? '序列 I 尚未收藏任何阵容'
+                    : '当前为 序列 I（12.2 新版），本地暂无该版本阵容'}
+              </strong>
               <p>
-                旧版 40 套官方公式已归档至「序列 0」；你可以基于「默认模板」直接创作序列 I 新版阵容，或切回序列 0 查阅历史公式。
+                {onlyFavoriteSelected
+                  ? '切换到「线上」或「本地」并点击卡片右上角星标即可加入收藏。'
+                  : '旧版 40 套官方公式已归档至「序列 0」；你可以基于「默认模板」创作序列 I 新版阵容，或切换查看线上 / 序列 0 公式。'}
               </p>
               <div className="d-empty-guide-actions">
+                {!onlyOnlineSelected && seq1OnlineCount > 0 && (
+                  <button
+                    type="button"
+                    className="d-button"
+                    onClick={() => setSourceFilter({ all: false, tags: ['online'] })}
+                  >
+                    <span>查看序列 I 线上阵容 ({seq1OnlineCount})</span>
+                  </button>
+                )}
                 {(props.onOpenWorkshopTemplate || props.onOpenWorkshop) && (
                   <button
                     type="button"

@@ -653,7 +653,7 @@ test('Comps plaza enforces shared schema validation, incremental sync, votes/rep
   const createResp = await send('/v1/comps', {
     method: 'POST',
     headers: { Authorization: `Bearer ${u1.token}` },
-    body: JSON.stringify({ lineup: makeValidLineup({ title: '作者首发阵容' }) }),
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '作者首发阵容', strategistNote: '原创测试运营' }) }),
   });
   assert.equal(createResp.status, 201);
   const plazaCompId = (await createResp.json()).item.id;
@@ -840,4 +840,86 @@ test('Zero-billing hard fuses block unknown media probes, R2 Class A/B overage, 
   assert.equal(g2.status, 503);
   assert.equal((await g2.json()).error, 'media_class_b_limit');
   assert.equal(r2GetCalls, 1);
+});
+
+test('POST /v1/comps blocks unmodified default template, same-author duplicates, and enforces 5 publishes per 5 hours', async (t) => {
+  const { send, db } = sqlitePlazaFixture();
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_u, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  const u1 = await registerTestUser(send, db, 'limit1@qq.com', '限流作者', sentEmails);
+  const builtin = makeValidLineup({ id: 'ursus-gravel-machine', title: '森蚺沙砾机 · 内置' });
+  assert.equal((await send('/v1/admin/comps/seed', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ items: [builtin] }),
+  })).status, 200);
+
+  // Reject title = '默认模板'
+  const rTplTitle = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '默认模板', strategistNote: '改过备注也不行' }) }),
+  });
+  assert.equal(rTplTitle.status, 400);
+  assert.equal((await rTplTitle.json()).error, 'template_title_not_allowed');
+
+  // Reject unmodified copy of builtin template even with new title
+  const rTplCopy = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '只改了标题的模板' }) }),
+  });
+  assert.equal(rTplCopy.status, 400);
+  assert.equal((await rTplCopy.json()).error, 'unmodified_template');
+
+  // Publish 1st distinct comp -> 201, identical 2nd -> 409 duplicate_comp
+  const firstPayload = makeValidLineup({ title: '原创一', strategistNote: '节奏A' });
+  const r1 = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: firstPayload }),
+  });
+  assert.equal(r1.status, 201);
+  const firstId = (await r1.json()).item.id;
+
+  const rDup = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '原创一副本', strategistNote: '节奏A' }) }),
+  });
+  assert.equal(rDup.status, 409);
+  assert.equal((await rDup.json()).error, 'duplicate_comp');
+
+  // Publish 4 more distinct comps (total 5 within 5 hours -> all 201)
+  for (let i = 2; i <= 5; i++) {
+    const ri = await send('/v1/comps', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u1.token}` },
+      body: JSON.stringify({ lineup: makeValidLineup({ title: `原创${i}`, strategistNote: `节奏${i}` }) }),
+    });
+    assert.equal(ri.status, 201);
+  }
+
+  // 6th publish within 5 hours -> 429 publish_rate_limited
+  const r6 = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '原创6', strategistNote: '节奏6' }) }),
+  });
+  assert.equal(r6.status, 429);
+  const r6Json = await r6.json();
+  assert.equal(r6Json.error, 'publish_rate_limited');
+  assert.ok(r6Json.retryAfterSeconds > 0);
+
+  // In-place update (PUT) still succeeds even at 5h create quota
+  const rPut = await send(`/v1/comps/${firstId}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '原创一·更新', strategistNote: '节奏A+' }) }),
+  });
+  assert.equal(rPut.status, 200);
 });
