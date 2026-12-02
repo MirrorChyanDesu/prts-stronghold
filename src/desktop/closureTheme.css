@@ -558,7 +558,7 @@ html[data-theme="closure"] .w-view-tab.is-active {
   color: #ffffff;
 }
 
-/* ==================== DOMAIN 03: BATTLE REPORTS & LITE ==================== */
+/* ==================== DOMAIN 03: BATTLE REPORTS, PC LITE & MUMU DRAWER ==================== */
 html[data-theme="closure"] .desktop-page.d-report-page,
 html[data-theme="closure"] .d-report-shell {
   background: transparent;
@@ -568,19 +568,129 @@ html[data-theme="closure"] .d-report-shell {
   --report-active: #ffd83d;
   --report-round: #1cf2ff;
 }
+html[data-theme="closure"] .lite-app {
+  --lite-canvas: #080a20;
+  --lite-surface: #11143a;
+  --lite-elevated: #171c52;
+  --lite-line: #3647b8;
+  --lite-line-soft: #26348c;
+  --lite-cyan: #1cf2ff;
+  --lite-blue: #4960ff;
+  --lite-ochre: #ffd83d;
+  --lite-text: #eef3ff;
+  --lite-muted: #9aaae0;
+  background: radial-gradient(circle at 12% 0%, rgba(43, 62, 240, 0.24), transparent 46%),
+    radial-gradient(circle at 88% 100%, rgba(255, 46, 147, 0.14), transparent 42%),
+    #080a20;
+}
+html[data-theme="closure"] .lite-brand-chip {
+  background: linear-gradient(135deg, #2335f0 0%, #7c3aed 52%, #ff2e93 100%);
+  color: #ffffff;
+  box-shadow: 2px 2px 0 #1cf2ff;
+}
+html[data-theme="closure"] .lite-topbar {
+  background: rgba(10, 12, 36, 0.96);
+  border-bottom: 2px solid #2b3ef0;
+}
+html[data-theme="closure"] .lite-nav button[aria-pressed="true"] {
+  color: #ffffff;
+  border-bottom-color: #1cf2ff;
+  background: rgba(35, 53, 240, 0.32);
+}
+html[data-theme="closure"] .lite-nav button[aria-pressed="true"] i {
+  background: rgba(28, 242, 255, 0.2);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .lite-tool-btn {
+  background: rgba(15, 19, 54, 0.9);
+  border-color: #3647b8;
+  color: #d6e2ff;
+}
+html[data-theme="closure"] .lite-tool-btn:hover:not(:disabled) {
+  border-color: #1cf2ff;
+  color: #ffffff;
+  background: rgba(35, 53, 240, 0.34);
+}
+html[data-theme="closure"] .lite-tool-btn[aria-pressed="true"],
+html[data-theme="closure"] .lite-tool-btn.is-active {
+  background: rgba(35, 53, 240, 0.42);
+  border-color: #1cf2ff;
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .lite-subbar,
+html[data-theme="closure"] .lite-card,
 html[data-theme="closure"] .d-report-context,
 html[data-theme="closure"] .d-unified-seats,
 html[data-theme="closure"] .d-pool-card,
 html[data-theme="closure"] .d-round-row,
-html[data-theme="closure"] .lite-topbar,
-html[data-theme="closure"] .lite-subbar,
-html[data-theme="closure"] .lite-card,
 html[data-theme="closure"] .mumu-shell {
-  background-color: rgba(16, 19, 52, 0.93);
-  border-color: #3b49b8;
+  background-color: rgba(15, 19, 52, 0.93);
+  border-color: #3647b8;
 }
-html[data-theme="closure"] .lite-topbar {
+html[data-theme="closure"] .lite-diff-badge {
+  border-color: rgba(255, 46, 147, 0.55);
+  background: rgba(255, 46, 147, 0.16);
+  color: #ff9dd0;
+}
+html[data-theme="closure"] .mumu-drawer {
+  --mumu-bg: #080a20;
+  --mumu-surface: #11143a;
+  --mumu-elevated: #171c52;
+  --mumu-line: #3647b8;
+  --mumu-line-soft: #26348c;
+  --mumu-yellow: #ffd83d;
+  --mumu-cyan: #1cf2ff;
+  --mumu-red: #ff6b9d;
+  --mumu-green: #2ee6b8;
+  --mumu-text: #eef3ff;
+  --mumu-muted: #9aaae0;
+  background: radial-gradient(circle at 0% 0%, rgba(43, 62, 240, 0.25), transparent 50%),
+    radial-gradient(circle at 100% 100%, rgba(255, 46, 147, 0.15), transparent 45%),
+    #080a20;
+}
+html[data-theme="closure"] .mumu-topbar {
+  background: rgba(10, 12, 36, 0.96);
   border-bottom: 2px solid #2b3ef0;
+}
+html[data-theme="closure"] .mumu-brand-chip {
+  background: linear-gradient(135deg, #2335f0 0%, #7c3aed 52%, #ff2e93 100%);
+  color: #ffffff;
+  box-shadow: 2px 2px 0 #1cf2ff;
+}
+html[data-theme="closure"] .mumu-tabs {
+  background: rgba(12, 15, 44, 0.94);
+  border-bottom-color: #3647b8;
+}
+html[data-theme="closure"] .mumu-tabs button[aria-selected="true"] {
+  background: rgba(35, 53, 240, 0.36);
+  color: #ffffff;
+  border-bottom-color: #1cf2ff;
+}
+html[data-theme="closure"] .mumu-card {
+  background: linear-gradient(180deg, rgba(19, 23, 64, 0.94), rgba(12, 15, 44, 0.96));
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .mumu-pace-banner {
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.26), rgba(255, 46, 147, 0.14));
+  border-color: #4960ff;
+}
+html[data-theme="closure"] .mumu-footer {
+  background: rgba(10, 12, 36, 0.96);
+  border-top-color: #2b3ef0;
+}
+html[data-theme="closure"] .mumu-top-btn,
+html[data-theme="closure"] .mumu-foot-btn,
+html[data-theme="closure"] .mumu-btn,
+html[data-theme="closure"] .mumu-select {
+  background: rgba(14, 18, 52, 0.92);
+  border-color: #3647b8;
+  color: #dce6ff;
+}
+html[data-theme="closure"] .mumu-foot-btn.is-active,
+html[data-theme="closure"] .mumu-top-btn.is-pinned {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.16);
+  color: #1cf2ff;
 }
 
 /* ==================== DOMAIN 04: ENCYCLOPEDIA (PactEncyclopediaHub) ==================== */

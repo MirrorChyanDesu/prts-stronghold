@@ -193,6 +193,11 @@
   background: rgba(245, 208, 0, 0.12);
   color: var(--lite-ochre);
 }
+.lite-tool-btn.d-pin-icon-btn {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+}
 
 /* 2. 34px Context Strip (Match Selector + Ban Covenants + 4-Seat Roster) */
 .lite-subbar {

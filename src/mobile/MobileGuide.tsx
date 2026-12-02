@@ -17,6 +17,8 @@ import type { OperatorOwnership } from './mobileSession';
 import { useResolvedLineupImage } from '../desktop/lineupImageStore';
 import { metaCompGuideToWorkshopLineup } from '../desktop/lineupWorkshopModel';
 import { renderLineupInfographic } from '../desktop/lineupInfographic';
+import { CompCommentsPanel } from '../components/CompCommentsPanel';
+import type { PlazaSession } from '../shared/plazaApi';
 
 const mobileInfographicCache = new Map<string, string>();
 
@@ -71,7 +73,7 @@ function PhaseInfo({
   </>;
 }
 
-const guideTabs = ['阵容', '装备', '思路', '全程', '总览'] as const;
+const guideTabs = ['阵容', '装备', '思路', '全程', '总览', '评论'] as const;
 
 export function MobileGuide({
   comp,
@@ -85,6 +87,8 @@ export function MobileGuide({
   onClearOwned,
   onBack,
   onOpenImage,
+  plazaSession,
+  onRequireAuth,
 }: {
   comp: MetaCompGuide;
   round: number;
@@ -97,6 +101,8 @@ export function MobileGuide({
   onClearOwned(): void;
   onBack(): void;
   onOpenImage(url: string, title: string): void;
+  plazaSession?: PlazaSession | null;
+  onRequireAuth?: (hint?: string) => void;
 }) {
   const [tab, setTab] = useState<(typeof guideTabs)[number]>('阵容');
   const [hudView, setHudView] = useState<'round' | 'formation' | 'loadout'>('round');
@@ -282,6 +288,15 @@ export function MobileGuide({
         })}</div></section>}
         {tab === '思路' && <section className="m-card"><StrategyBadge text={comp.strategist} detailed /><p>{comp.strategistTip}</p><p>{comp.coreHighlight}</p><p>{comp.subtitle}</p><p className="m-loadout-summary"><strong>核心出装</strong><EquipmentText text={loadoutSummary(comp)} /></p><div className="m-tags">{comp.covenants.map(cov => <span key={cov}>{cov}</span>)}</div></section>}
         {tab === '全程' && <section className="m-card"><h2>完整回合表</h2><ol className="m-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button aria-current={item.round === round ? 'step' : undefined} onClick={() => { manualRound(item.round); setTab('阵容'); }}><strong>R{item.round} · {item.tier} 本</strong><span><DerivedText text={item.action} /></span></button></li>)}</ol><h2>完整阶段操作</h2>{comp.phases.map((item, i) => <details key={i} className="m-subdetail"><summary>{item.phaseName} · {item.rounds}</summary><PhaseInfo phase={item} compId={comp.id} ownedMap={ownedMap} onToggleOwned={onToggleOwned} onOperator={setOperator} /></details>)}</section>}
+        {tab === '评论' && (
+          <section className="m-card">
+            <CompCommentsPanel
+              compId={comp.cloudCompId || comp.id}
+              session={plazaSession ?? null}
+              onRequireAuth={onRequireAuth ?? (() => {})}
+            />
+          </section>
+        )}
         <div className="m-two-buttons">
           <button className="m-secondary" disabled={generatingInfographic} onClick={() => void openMobileInfographic()}>
             {generatingInfographic ? '正在生成一图流…' : resolvedCompImage ? '查看一图流攻略图' : '生成标准一图流'}

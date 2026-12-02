@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  AppWindow,
   Ban,
   ChevronRight,
   Compass,
@@ -11,6 +12,8 @@ import {
   Layers,
   LayoutDashboard,
   Maximize2,
+  MessageSquarePlus,
+  Palette,
   PanelTopClose,
   Pin,
   Radio,
@@ -68,9 +71,11 @@ import { isSoloMode, type DeckPoolOperator } from './combatTelemetry';
 import { computeOperatorOdds } from './deckPoolMath';
 import { HotUpdateControl } from './HotUpdateControl';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
+import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import './desktop.css';
 import './battleReports.css';
 import './mumuDrawer.css';
+import './closureTheme.css';
 
 type DrawerTab = 'overview' | 'guide' | 'deck' | 'report';
 type ReportSubTab = 'rounds' | 'boss' | 'telemetry' | 'preview';
@@ -122,6 +127,8 @@ export interface MumuDrawerAppProps {
   onCollapseToHud?(): void;
   onShowDiagnostics?(): void;
   customComps?: MetaCompGuide[];
+  plazaComps?: MetaCompGuide[];
+  onOpenTickets?(): void;
 }
 
 export default function MumuDrawerApp({
@@ -155,7 +162,14 @@ export default function MumuDrawerApp({
   onCollapseToHud,
   onShowDiagnostics,
   customComps,
+  plazaComps,
+  onOpenTickets,
 }: MumuDrawerAppProps) {
+  const [desktopTheme, setDesktopTheme] = useState<DesktopThemeId>(readDesktopTheme);
+  useEffect(() => subscribeDesktopTheme(setDesktopTheme), []);
+  const handleToggleTheme = () => {
+    setDesktopTheme(applyDesktopTheme(desktopTheme === 'closure' ? 'endfield' : 'closure'));
+  };
   const [activeTab, setActiveTab] = useState<DrawerTab>('overview');
   const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('rounds');
   const [openedKey, setOpenedKey] = useState<string | null>(null);
@@ -215,7 +229,16 @@ export default function MumuDrawerApp({
     ?? Object.values(report?.lineups ?? {}).find(l => l.shopLevel)?.shopLevel
     ?? 1;
 
-  const allComps = useMemo(() => (customComps?.length ? [...customComps, ...META_COMPS] : META_COMPS), [customComps]);
+  const allComps = useMemo(() => {
+    const merged: MetaCompGuide[] = [];
+    const seen = new Set<string>();
+    for (const item of [...(customComps ?? []), ...(plazaComps ?? []), ...META_COMPS]) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+    }
+    return merged;
+  }, [customComps, plazaComps]);
   const evaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
   const activeEval = evaluations.find(ev => ev.comp.id === selectedCompId) || evaluations[0];
   const activeComp = activeEval.comp;
@@ -359,15 +382,10 @@ export default function MumuDrawerApp({
     }));
   };
 
-  const toggleHudClickThrough = async () => {
+  const toggleHudWindow = async () => {
     const hudApi = window.electronAPI?.hud;
     if (!hudApi) return;
-    if (!hudState?.open) {
-      await hudApi.setOpen(true);
-      await hudApi.setLocked(true);
-    } else {
-      await hudApi.setLocked(!hudState.locked);
-    }
+    await hudApi.setOpen(!hudState?.open);
   };
 
   return (
@@ -1018,14 +1036,35 @@ export default function MumuDrawerApp({
               重启采集
             </button>
           )}
+          <button
+            type="button"
+            className={`mumu-foot-btn${desktopTheme === 'closure' ? ' is-active' : ''}`}
+            onClick={handleToggleTheme}
+            title="切换主题（工业黑金 ↔ 可露希尔）"
+          >
+            <Palette size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
+            {desktopTheme === 'closure' ? '可露希尔' : '主题'}
+          </button>
+          {onOpenTickets && (
+            <button
+              type="button"
+              className="mumu-foot-btn"
+              onClick={onOpenTickets}
+              title="提交意见建议 / Bug 反馈工单"
+            >
+              <MessageSquarePlus size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
+              工单
+            </button>
+          )}
           {window.electronAPI?.hud && (
             <button
               type="button"
-              className={`mumu-foot-btn${hudState?.open && hudState?.locked ? ' is-active' : ''}`}
-              onClick={() => void toggleHudClickThrough()}
-              title="切换悬浮条与鼠标点击穿透（Ctrl+Shift+F10 解锁）"
+              className={`mumu-foot-btn${hudState?.open ? ' is-active' : ''}`}
+              onClick={() => void toggleHudWindow()}
+              title="开关游戏悬浮窗（支持一键折叠单行迷你条）"
             >
-              悬浮穿透
+              <AppWindow size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
+              悬浮窗
             </button>
           )}
           {onExpandWide && (

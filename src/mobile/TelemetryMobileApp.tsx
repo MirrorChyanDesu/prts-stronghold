@@ -1,6 +1,30 @@
 // 青逝痕 Tenkinoko 制作
-import { useMemo, useState } from 'react';
-import { Activity, BookOpen, ChevronLeft, ChevronRight, ListTree } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  ListTree,
+  MessageSquarePlus,
+  Palette,
+  SlidersHorizontal,
+  User,
+  X,
+} from 'lucide-react';
+import { PRODUCT_BRAND } from '../brand/productBrand';
+import { FeedbackTicketModal } from '../components/FeedbackTicketModal';
+import { ImageLightboxModal } from '../components/ImageLightboxModal';
+import { PlazaAuthModal } from '../components/PlazaAuthModal';
+import {
+  fetchFeedbackTickets,
+  fetchMe,
+  loadStoredPlazaSession,
+  saveStoredPlazaSession,
+  type PlazaSession,
+} from '../shared/plazaApi';
+import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from '../desktop/desktopTheme';
 import MatchReport from './MatchReport';
 import {
   MobileBossRankCard,
@@ -16,15 +40,58 @@ import {
   type MobileCaptureWave,
 } from './MobileCapturePanel';
 import './telemetryMobile.css';
-import { MobileHotUpdateControl } from './MobileHotUpdateControl';
+import './mobileClosureTheme.css';
+import { MobileHotUpdateControl, type MobileHotUpdateSummary } from './MobileHotUpdateControl';
 
 type LiteMobileTab = 'live' | 'waves' | 'report';
 
 export default function TelemetryMobileApp() {
   const { capture, supported, start, stop, restart } = useMobileCaptureSync();
+  const overlay = new URLSearchParams(window.location.search).get('overlay') === '1';
   const [tab, setTab] = useState<LiteMobileTab>(() => (window.PRTSCapture ? 'live' : 'report'));
   const [cumulative, setCumulative] = useState(true);
   const [selectedRound, setSelectedRound] = useState(1);
+  const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
+  useEffect(() => subscribeDesktopTheme(setThemeId), []);
+  const handleSelectTheme = (next: DesktopThemeId) => setThemeId(applyDesktopTheme(next));
+  const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
+  const [sysMenuOpen, setSysMenuOpen] = useState(false);
+  const [authModalState, setAuthModalState] = useState<{ open: boolean; hint?: string }>({ open: false });
+  const [ticketModalOpen, setTicketModalOpen] = useState(false);
+  const [adminOpenTickets, setAdminOpenTickets] = useState(0);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
+  const [hotUpdateSummary, setHotUpdateSummary] = useState<MobileHotUpdateSummary | null>(null);
+  const [hotUpdateOpenSignal, setHotUpdateOpenSignal] = useState(0);
+
+  useEffect(() => {
+    const existing = loadStoredPlazaSession();
+    if (!existing) return;
+    let alive = true;
+    void fetchMe(existing.token).then(user => {
+      if (!alive) return;
+      if (user) {
+        const next: PlazaSession = { ...existing, user };
+        saveStoredPlazaSession(next);
+        setPlazaSession(next);
+      } else {
+        saveStoredPlazaSession(null);
+        setPlazaSession(null);
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!plazaSession?.user?.isAdmin) {
+      setAdminOpenTickets(0);
+      return;
+    }
+    let alive = true;
+    void fetchFeedbackTickets(plazaSession.token, { scope: 'all', status: 'open' })
+      .then(res => { if (alive) setAdminOpenTickets(res.openCount); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [plazaSession?.token, plazaSession?.user?.isAdmin]);
 
   const curRound = Math.max(1, Math.min(15, capture?.round || 1));
   const rounds = useMemo(() => capture?.rounds ?? [], [capture?.rounds]);
@@ -92,7 +159,43 @@ export default function TelemetryMobileApp() {
 
   return (
     <div className="mlite-root">
-      <MobileHotUpdateControl variant="lite" overlay={new URLSearchParams(window.location.search).get('overlay') === '1'} />
+      <MobileHotUpdateControl
+        variant="lite"
+        overlay={overlay}
+        headless
+        externalOpenSignal={hotUpdateOpenSignal}
+        onSummaryChange={setHotUpdateSummary}
+      />
+      {!overlay && (
+        <header className="mlite-topbar">
+          <div className="mlite-brand">
+            <span className="mlite-brand-chip">LITE</span>
+            <span className="mlite-brand-name">{PRODUCT_BRAND.shortName}</span>
+          </div>
+          <div className="mlite-topbar-actions">
+            {hotUpdateSummary?.hasUpdate && (
+              <button
+                type="button"
+                className="mlite-top-btn is-alert"
+                onClick={() => setHotUpdateOpenSignal(n => n + 1)}
+              >
+                <Download size={12} />
+                <span>{hotUpdateSummary.label}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="mlite-top-btn"
+              aria-label="打开系统菜单"
+              onClick={() => setSysMenuOpen(true)}
+            >
+              <SlidersHorizontal size={12} />
+              <span>菜单</span>
+              {(adminOpenTickets > 0 || hotUpdateSummary?.hasUpdate) && <span className="m-menu-dot" aria-hidden="true" />}
+            </button>
+          </div>
+        </header>
+      )}
       {/* Main Content Area (方案 1：精简三页签 实况 / 出怪 / 战报) */}
       {tab === 'report' ? (
         <div className="mlite-body">
@@ -311,6 +414,73 @@ export default function TelemetryMobileApp() {
           <BookOpen size={13} />战报
         </button>
       </nav>
+
+      {sysMenuOpen && (
+        <div className="m-modal-backdrop" onClick={() => setSysMenuOpen(false)}>
+          <section className="m-sysmenu-card" role="dialog" aria-modal="true" aria-label="系统与账号菜单" onClick={e => e.stopPropagation()}>
+            <div className="m-sysmenu-head">
+              <h2>战报仪菜单</h2>
+              <button type="button" className="mlite-top-btn" aria-label="关闭菜单" onClick={() => setSysMenuOpen(false)}><X size={14} /></button>
+            </div>
+            <button
+              type="button"
+              className="m-sysmenu-account"
+              onClick={() => { setSysMenuOpen(false); setAuthModalState({ open: true }); }}
+            >
+              <span className="m-sysmenu-avatar"><User size={16} /></span>
+              <span className="m-sysmenu-account-meta">
+                <strong>{plazaSession ? plazaSession.user.nickname : '登录 / 注册账号'}</strong>
+                <small>{plazaSession ? plazaSession.user.email : '登录后可提交反馈工单与附带截图/视频'}</small>
+              </span>
+            </button>
+            <div className="m-sysmenu-theme-row">
+              <span className="m-sysmenu-row-label"><Palette size={14} /><span>界面主题</span></span>
+              <div className="m-sysmenu-theme-seg" role="group" aria-label="主题切换">
+                <button type="button" className={themeId === 'endfield' ? 'is-active' : ''} onClick={() => handleSelectTheme('endfield')}>工业黑金</button>
+                <button type="button" className={themeId === 'closure' ? 'is-active is-closure' : ''} onClick={() => handleSelectTheme('closure')}>可露希尔</button>
+              </div>
+            </div>
+            <div className="m-sysmenu-list">
+              <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setTicketModalOpen(true); }}>
+                <MessageSquarePlus size={15} />
+                <span className="m-sysmenu-item-text">工单与意见反馈</span>
+                {adminOpenTickets > 0 ? <span className="m-sysmenu-badge is-alert">{adminOpenTickets} 待处理</span> : <span className="m-sysmenu-badge">截图 / 视频</span>}
+              </button>
+              {!overlay && window.PRTSUpdate && (
+                <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setHotUpdateOpenSignal(n => n + 1); }}>
+                  <Download size={15} />
+                  <span className="m-sysmenu-item-text">版本与热更新</span>
+                  <span className={`m-sysmenu-badge${hotUpdateSummary?.hasUpdate ? ' is-alert' : ''}`}>{hotUpdateSummary?.label || '检查更新'}</span>
+                </button>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {lightboxImage && (
+        <ImageLightboxModal
+          initialUrl={lightboxImage.url}
+          initialTitle={lightboxImage.title}
+          onClose={() => setLightboxImage(null)}
+        />
+      )}
+      <PlazaAuthModal
+        open={authModalState.open}
+        session={plazaSession}
+        hint={authModalState.hint}
+        onSessionChange={next => setPlazaSession(next)}
+        onClose={() => setAuthModalState({ open: false })}
+      />
+      <FeedbackTicketModal
+        open={ticketModalOpen}
+        session={plazaSession}
+        activeTheme={themeId}
+        onClose={() => setTicketModalOpen(false)}
+        onRequireAuth={hint => setAuthModalState({ open: true, hint })}
+        onOpenImage={(url, title) => setLightboxImage({ url, title })}
+        onAdminOpenCountChange={setAdminOpenTickets}
+      />
     </div>
   );
 }

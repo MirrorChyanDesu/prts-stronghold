@@ -674,41 +674,71 @@ export default function App() {
 
   if (windowMode === 'mumu-drawer') {
     return (
-      <MumuDrawerApp
-        records={records}
-        reportStatus={reportStatus}
-        failureReason={latestFeed?.failureReason}
-        restarting={latestFeed?.restarting}
-        clientSource={clientSource}
-        mumuWindow={mumuWindow}
-        placement={mumuPlacement}
-        npcapInstalled={npcapInstalled}
-        npcapInstall={npcapInstall}
-        reportsApi={desktopAPI?.battleReports}
-        banState={banState}
-        onChangeBanState={setBanState}
-        banSync={banSync}
-        onResyncBans={resyncBans}
-        onScanWindow={scanWindow}
-        onClearBans={clearBans}
-        selectedCompId={selectedCompId}
-        onSelectCompId={setSelectedCompId}
-        currentRound={currentRound}
-        autoFollowRound={autoFollowRound}
-        onToggleAutoFollow={toggleAutoFollow}
-        onChangeRound={handleManualRound}
-        hudState={hudState}
-        alwaysOnTop={alwaysOnTop}
-        pinPending={pinPending}
-        onToggleAlwaysOnTop={desktopAPI ? toggleAlwaysOnTop : undefined}
-        onSnapMumu={desktopAPI?.windowLayout?.snapToMumu ? () => void desktopAPI.windowLayout?.snapToMumu?.() : undefined}
-        onExpandWide={() => {
-          if (desktopAPI?.windowLayout) void desktopAPI.windowLayout.setMode('wide');
-          else setWindowMode('wide');
-        }}
-        onCollapseToHud={desktopAPI?.windowLayout?.collapseToHud ? () => void desktopAPI.windowLayout?.collapseToHud?.() : undefined}
-        customComps={customComps}
-      />
+      <>
+        <MumuDrawerApp
+          records={records}
+          reportStatus={reportStatus}
+          failureReason={latestFeed?.failureReason}
+          restarting={latestFeed?.restarting}
+          clientSource={clientSource}
+          mumuWindow={mumuWindow}
+          placement={mumuPlacement}
+          npcapInstalled={npcapInstalled}
+          npcapInstall={npcapInstall}
+          reportsApi={desktopAPI?.battleReports}
+          banState={banState}
+          onChangeBanState={setBanState}
+          banSync={banSync}
+          onResyncBans={resyncBans}
+          onScanWindow={scanWindow}
+          onClearBans={clearBans}
+          selectedCompId={selectedCompId}
+          onSelectCompId={setSelectedCompId}
+          currentRound={currentRound}
+          autoFollowRound={autoFollowRound}
+          onToggleAutoFollow={toggleAutoFollow}
+          onChangeRound={handleManualRound}
+          hudState={hudState}
+          alwaysOnTop={alwaysOnTop}
+          pinPending={pinPending}
+          onToggleAlwaysOnTop={desktopAPI ? toggleAlwaysOnTop : undefined}
+          onSnapMumu={desktopAPI?.windowLayout?.snapToMumu ? () => void desktopAPI.windowLayout?.snapToMumu?.() : undefined}
+          onExpandWide={() => {
+            if (desktopAPI?.windowLayout) void desktopAPI.windowLayout.setMode('wide');
+            else setWindowMode('wide');
+          }}
+          onCollapseToHud={desktopAPI?.windowLayout?.collapseToHud ? () => void desktopAPI.windowLayout?.collapseToHud?.() : undefined}
+          customComps={customComps}
+          plazaComps={plazaGuides}
+          onOpenTickets={() => setTicketModalOpen(true)}
+        />
+        {lightboxImage && (
+          <ImageLightboxModal
+            initialUrl={lightboxImage.url}
+            initialTitle={lightboxImage.title}
+            onClose={() => setLightboxImage(null)}
+          />
+        )}
+        <PlazaAuthModal
+          open={authModalState.open}
+          session={plazaSession}
+          hint={authModalState.hint}
+          onSessionChange={next => {
+            setPlazaSession(next);
+            void refreshPlaza(true, next?.token ?? null);
+          }}
+          onClose={() => setAuthModalState({ open: false })}
+        />
+        <FeedbackTicketModal
+          open={ticketModalOpen}
+          session={plazaSession}
+          activeTheme={desktopTheme}
+          onClose={() => setTicketModalOpen(false)}
+          onRequireAuth={openAuthModal}
+          onOpenImage={handleOpenImage}
+          onAdminOpenCountChange={setAdminOpenTickets}
+        />
+      </>
     );
   }
 

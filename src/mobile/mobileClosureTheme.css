@@ -1,0 +1,638 @@
+/* 青逝痕 Tenkinoko 制作 */
+/* 移动端双端（Android Full & Android Lite）共享：系统菜单、分享码导入、弹窗适配与「"全能的"可露希尔」主题 */
+
+/* ==================== MOBILE UNIFIED SYSTEM MENU & SHARE IMPORT ==================== */
+.m-sysmenu-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 390px;
+  width: 100%;
+  padding: 16px;
+  border-radius: 14px;
+  background: #121c25;
+  border: 1px solid #2c4152;
+  color: #edf4f5;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.72);
+}
+.m-sysmenu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.m-sysmenu-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+}
+.m-sysmenu-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #2b3f50;
+  background: #182532;
+  color: #edf4f5;
+  text-align: left;
+  cursor: pointer;
+}
+.m-sysmenu-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  background: rgba(156, 227, 187, 0.14);
+  border: 1px solid rgba(156, 227, 187, 0.36);
+  color: #9ce3bb;
+  flex: none;
+}
+.m-sysmenu-account-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.m-sysmenu-account-meta strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-sysmenu-account-meta small {
+  font-size: 11px;
+  color: #93a7b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-sysmenu-theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #263848;
+  background: #15212c;
+}
+.m-sysmenu-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #c6d6e2;
+}
+.m-sysmenu-theme-seg {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #0b1219;
+  border: 1px solid #283a4a;
+}
+.m-sysmenu-theme-seg button {
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #96aab9;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.m-sysmenu-theme-seg button.is-active {
+  background: #ffe600;
+  color: #0b0d11;
+}
+.m-sysmenu-theme-seg button.is-active.is-closure {
+  background: linear-gradient(135deg, #2335f0, #ff2e93);
+  color: #ffffff;
+}
+.m-sysmenu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.m-sysmenu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid #253646;
+  background: #16222e;
+  color: #e6f0f5;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.m-sysmenu-item-text {
+  flex: 1;
+  min-width: 0;
+}
+.m-sysmenu-badge {
+  font: 700 10.5px/1.2 var(--font-mono);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #a9bac8;
+}
+.m-sysmenu-badge.is-alert {
+  background: rgba(255, 230, 0, 0.18);
+  color: #ffe600;
+  border: 1px solid rgba(255, 230, 0, 0.45);
+}
+
+.m-menu-trigger {
+  position: relative;
+}
+.m-menu-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff2e93;
+  box-shadow: 0 0 6px #ff2e93;
+}
+
+/* ==================== ANDROID LITE COMPACT TOPBAR ==================== */
+.mlite-topbar {
+  height: 36px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #0c121b;
+  border-bottom: 1px solid #1e2a3a;
+  flex: none;
+}
+.mlite-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mlite-brand-chip {
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: #22d3ee;
+  color: #061318;
+  font: 800 10px/1.25 var(--font-mono);
+  letter-spacing: 0.08em;
+}
+.mlite-brand-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #edf4f5;
+  white-space: nowrap;
+}
+.mlite-topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mlite-top-btn {
+  position: relative;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid #2b3c52;
+  background: #121c29;
+  color: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mlite-top-btn.is-alert {
+  border-color: rgba(34, 211, 238, 0.65);
+  background: rgba(34, 211, 238, 0.14);
+  color: #22d3ee;
+}
+
+/* ==================== ANDROID FULL SHARE CODE & SEASON ROW ==================== */
+.m-plans-source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.m-season-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #0d161f;
+  border: 1px solid #283b4a;
+}
+.m-season-seg button {
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #99aebc;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.m-season-seg button.is-active {
+  background: #ffe600;
+  color: #0b0d11;
+}
+.m-share-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(156, 227, 187, 0.45);
+  background: rgba(156, 227, 187, 0.12);
+  color: #9ce3bb;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.m-share-textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #354c5e;
+  background: #0a121a;
+  color: #edf4f5;
+  font: 500 12.5px/1.5 var(--font-mono);
+  resize: vertical;
+}
+
+/* ==================== UPGRADED MOBILE UPDATE DIALOG ==================== */
+.m-update-verbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  margin: 10px 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 12px;
+}
+.m-update-changelog-box {
+  padding: 10px 12px;
+  margin: 8px 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-top: 2px solid var(--update-accent, #ffe600);
+}
+.m-update-changelog-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--update-accent, #ffe600);
+  margin-bottom: 6px;
+}
+.m-update-changelog-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.m-update-changelog-list li {
+  position: relative;
+  padding-left: 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #e2e8f0;
+}
+.m-update-changelog-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--update-accent, #ffe600);
+}
+
+/* ==================== MOBILE RESPONSIVE SHARED DIALOGS (AUTH & TICKETS) ==================== */
+.mobile-app .desktop-dialog,
+.mlite-root .desktop-dialog {
+  box-sizing: border-box;
+  width: min(420px, 94vw);
+  max-height: 88dvh;
+  margin: auto;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid #334556;
+  background: #101720;
+  color: #edf4f5;
+  overflow: hidden;
+}
+.mobile-app .desktop-dialog::backdrop,
+.mlite-root .desktop-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+.mobile-app .desktop-dialog > header,
+.mlite-root .desktop-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid #263646;
+}
+.mobile-app .desktop-dialog > header h2,
+.mlite-root .desktop-dialog > header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+.mobile-app .d-dialog-content,
+.mlite-root .d-dialog-content {
+  padding: 14px;
+  max-height: calc(88dvh - 52px);
+  overflow-y: auto;
+}
+@media (max-width: 640px) {
+  .ft-modal-card {
+    width: 96vw !important;
+    max-height: 92dvh !important;
+  }
+}
+
+/* ==================== CLOSURE ("全能的"可露希尔) THEME FOR ANDROID FULL & LITE ==================== */
+html[data-theme="closure"] .mobile-app {
+  --m-bg: #080a20;
+  --m-card: #12153d;
+  --m-line: #3647b8;
+  --m-accent: #1cf2ff;
+  --m-muted: #9aaae0;
+  background: radial-gradient(circle at 12% 0%, rgba(43, 62, 240, 0.26), transparent 48%),
+    radial-gradient(circle at 88% 100%, rgba(255, 46, 147, 0.16), transparent 44%),
+    #080a20;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .m-workbar,
+html[data-theme="closure"] .m-header {
+  background: rgba(10, 12, 36, 0.96);
+  border-bottom: 2px solid #2b3ef0;
+}
+html[data-theme="closure"] .m-icon-button {
+  background: #14194a;
+  border-color: #3647b8;
+  color: #dce6ff;
+}
+html[data-theme="closure"] .m-card,
+html[data-theme="closure"] .m-plan {
+  background: linear-gradient(180deg, rgba(20, 24, 66, 0.94), rgba(12, 15, 44, 0.96));
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-quick-plan-row.is-first .m-quick-plan,
+html[data-theme="closure"] .m-plan.is-selected {
+  border-color: #1cf2ff;
+  box-shadow: 0 0 0 1px rgba(28, 242, 255, 0.3);
+}
+html[data-theme="closure"] .m-ban {
+  background: rgba(20, 26, 74, 0.9);
+  border-color: #3a4dc4;
+  color: #dce6ff;
+}
+html[data-theme="closure"] .m-ban.is-banned {
+  background: rgba(88, 18, 56, 0.9);
+  border-color: #ff2e93;
+  color: #ffb8dc;
+}
+html[data-theme="closure"] .m-chips button {
+  background: #121642;
+  border-color: #3647b8;
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .m-chips button[aria-pressed="true"] {
+  background: #2335f0;
+  border-color: #1cf2ff;
+  color: #ffffff;
+  box-shadow: 2px 2px 0 #ff2e93;
+}
+html[data-theme="closure"] .m-primary {
+  background: linear-gradient(135deg, #2335f0, #5b21b6);
+  border-color: #1cf2ff;
+  color: #ffffff;
+}
+html[data-theme="closure"] .m-secondary {
+  background: #14194a;
+  border-color: #3b49b8;
+  color: #e4ecff;
+}
+html[data-theme="closure"] .m-round-card {
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.32), rgba(255, 46, 147, 0.16));
+  border-color: #4960ff;
+}
+html[data-theme="closure"] .m-round-controls,
+html[data-theme="closure"] .m-bottom-nav {
+  background: rgba(10, 12, 36, 0.97);
+  border-top: 2px solid #2b3ef0;
+}
+html[data-theme="closure"] .m-bottom-nav button {
+  color: #9aaae0;
+}
+html[data-theme="closure"] .m-bottom-nav button[aria-current="page"] {
+  color: #1cf2ff;
+  background: rgba(35, 53, 240, 0.34);
+}
+html[data-theme="closure"] .m-confirm,
+html[data-theme="closure"] .m-sysmenu-card,
+html[data-theme="closure"] .m-update-dialog {
+  background: linear-gradient(180deg, #13163e 0%, #0b0d29 100%);
+  border-color: #4960ff;
+  color: #eef3ff;
+  box-shadow: 5px 5px 0 rgba(35, 53, 240, 0.5), 0 20px 56px rgba(0, 0, 0, 0.72);
+}
+html[data-theme="closure"] .m-sysmenu-account,
+html[data-theme="closure"] .m-sysmenu-theme-row,
+html[data-theme="closure"] .m-sysmenu-item {
+  background: rgba(16, 20, 58, 0.92);
+  border-color: #3647b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .m-sysmenu-avatar {
+  background: rgba(28, 242, 255, 0.15);
+  border-color: rgba(28, 242, 255, 0.45);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-season-seg {
+  background: #0a0c28;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-season-seg button.is-active {
+  background: #2335f0;
+  color: #ffffff;
+}
+html[data-theme="closure"] .m-share-btn {
+  border-color: rgba(28, 242, 255, 0.55);
+  background: rgba(28, 242, 255, 0.14);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-update-full,
+html[data-theme="closure"] .m-update-lite {
+  --update-accent: #1cf2ff;
+}
+html[data-theme="closure"] .m-update-dialog button {
+  background: #14194a;
+  border-color: #4960ff;
+  color: #1cf2ff;
+}
+
+/* ==================== ANDROID LITE CAPTURE BAR BASE & CLOSURE ==================== */
+.mlite-root .m-capture-bar {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid #243347;
+  background: #101824;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mlite-root .m-capture-bar.is-running {
+  border-color: rgba(34, 211, 238, 0.48);
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.08), #101824 55%);
+}
+.mlite-root .m-capture-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mlite-root .m-capture-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  color: #22d3ee;
+}
+.mlite-root .m-capture-title strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f1f5f9;
+}
+.mlite-root .m-capture-title small {
+  font-size: 11px;
+  color: #94a3b8;
+  flex-basis: 100%;
+}
+.mlite-root .m-capture-bar .m-secondary,
+.mlite-root .m-capture-bar .m-capture-start {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid #354b66;
+  background: #162232;
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mlite-root .m-capture-bar .m-capture-start {
+  border-color: #22d3ee;
+  background: #22d3ee;
+  color: #061318;
+}
+.mlite-root .m-capture-err {
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+  color: #fca5a5;
+}
+html[data-theme="closure"] .mlite-root .m-capture-bar {
+  background: linear-gradient(180deg, rgba(19, 23, 64, 0.94), rgba(12, 15, 44, 0.96));
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .mlite-root .m-capture-bar.is-running {
+  border-color: #1cf2ff;
+  background: linear-gradient(90deg, rgba(28, 242, 255, 0.14), rgba(14, 17, 48, 0.95) 60%);
+}
+html[data-theme="closure"] .mlite-root .m-capture-title {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .mlite-root .m-capture-bar .m-secondary {
+  border-color: #ff2e93;
+  background: rgba(255, 46, 147, 0.14);
+  color: #ff9dd0;
+}
+
+/* Android Lite Closure overrides */
+html[data-theme="closure"] .mlite-root {
+  background: radial-gradient(circle at 10% 0%, rgba(43, 62, 240, 0.26), transparent 46%),
+    radial-gradient(circle at 90% 100%, rgba(255, 46, 147, 0.16), transparent 42%),
+    #080a20;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .mlite-topbar {
+  background: rgba(10, 12, 36, 0.96);
+  border-bottom: 2px solid #2b3ef0;
+}
+html[data-theme="closure"] .mlite-brand-chip {
+  background: linear-gradient(135deg, #2335f0 0%, #7c3aed 52%, #ff2e93 100%);
+  color: #ffffff;
+  box-shadow: 2px 2px 0 #1cf2ff;
+}
+html[data-theme="closure"] .mlite-top-btn {
+  background: rgba(16, 20, 58, 0.92);
+  border-color: #3647b8;
+  color: #dce6ff;
+}
+html[data-theme="closure"] .mlite-panel,
+html[data-theme="closure"] .mlite-seat-card,
+html[data-theme="closure"] .mlite-cap-bar {
+  background: linear-gradient(180deg, rgba(19, 23, 64, 0.94), rgba(12, 15, 44, 0.96));
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .mlite-seg {
+  background: #0a0c28;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .mlite-seg button.is-active {
+  background: #1cf2ff;
+  color: #091026;
+}
+html[data-theme="closure"] .mlite-seg button.is-active-round {
+  background: #ff2e93;
+  color: #ffffff;
+}
+html[data-theme="closure"] .mlite-bottom-nav {
+  background: rgba(10, 12, 36, 0.97);
+  border-top: 2px solid #2b3ef0;
+}
+html[data-theme="closure"] .mlite-bottom-nav button.is-active {
+  color: #1cf2ff;
+  border-top-color: #1cf2ff;
+  background: rgba(35, 53, 240, 0.34);
+}

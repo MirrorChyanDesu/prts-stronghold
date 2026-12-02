@@ -7,18 +7,32 @@ import {
   BarChart3,
   ChevronDown,
   Crosshair,
+  Download,
   FileDown,
   LayoutDashboard,
   Layers,
   ListTree,
   Maximize2,
+  MessageSquarePlus,
   Minimize2,
   PanelTopClose,
   Pin,
   RotateCcw,
+  SlidersHorizontal,
   Swords,
+  User,
 } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
+import { FeedbackTicketModal } from '../components/FeedbackTicketModal';
+import { ImageLightboxModal } from '../components/ImageLightboxModal';
+import { PlazaAuthModal } from '../components/PlazaAuthModal';
+import {
+  fetchFeedbackTickets,
+  fetchMe,
+  loadStoredPlazaSession,
+  saveStoredPlazaSession,
+  type PlazaSession,
+} from '../shared/plazaApi';
 import {
   defaultBossRound,
   readBattleReport,
@@ -32,7 +46,7 @@ import { BattleReportTelemetry } from './BattleReportTelemetry';
 import { BattleReportDeckPool } from './BattleReportDeckPool';
 import { BattleReportRoster } from './BattleReportRoster';
 import { BattleReportExportDialog } from './BattleReportExportDialog';
-import { HotUpdateControl } from './HotUpdateControl';
+import { HotUpdateControl, type HotUpdateSummary } from './HotUpdateControl';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
 import { ReportStorageButton } from './ReportStorageDialog';
 import { useReportPersistence } from './useReportPersistence';
@@ -108,9 +122,66 @@ export default function TelemetryApp({
   const [alwaysOnTop, setAlwaysOnTop] = useState(PRODUCT_BRAND.defaultAlwaysOnTop);
   const [desktopTheme, setDesktopTheme] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setDesktopTheme), []);
-  const handleToggleTheme = () => {
-    setDesktopTheme(applyDesktopTheme(desktopTheme === 'closure' ? 'endfield' : 'closure'));
+  const handleSelectTheme = (next: DesktopThemeId) => {
+    setDesktopTheme(applyDesktopTheme(next));
   };
+  const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
+  const [authModalState, setAuthModalState] = useState<{ open: boolean; hint?: string }>({ open: false });
+  const [ticketModalOpen, setTicketModalOpen] = useState(false);
+  const [adminOpenTickets, setAdminOpenTickets] = useState(0);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
+  const [sysMenuOpen, setSysMenuOpen] = useState(false);
+  const sysMenuRef = useRef<HTMLDivElement>(null);
+  const [hotUpdateSummary, setHotUpdateSummary] = useState<HotUpdateSummary | null>(null);
+  const [hotUpdateOpenSignal, setHotUpdateOpenSignal] = useState(0);
+
+  useEffect(() => {
+    const existing = loadStoredPlazaSession();
+    if (!existing) return;
+    let alive = true;
+    void fetchMe(existing.token).then(user => {
+      if (!alive) return;
+      if (user) {
+        const refreshed: PlazaSession = { ...existing, user };
+        saveStoredPlazaSession(refreshed);
+        setPlazaSession(refreshed);
+      } else {
+        saveStoredPlazaSession(null);
+        setPlazaSession(null);
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!plazaSession?.user?.isAdmin) {
+      setAdminOpenTickets(0);
+      return;
+    }
+    let alive = true;
+    void fetchFeedbackTickets(plazaSession.token, { scope: 'all', status: 'open' })
+      .then(res => { if (alive) setAdminOpenTickets(res.openCount); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [plazaSession?.token, plazaSession?.user?.isAdmin]);
+
+  useEffect(() => {
+    if (!sysMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (sysMenuRef.current && !sysMenuRef.current.contains(e.target as Node)) {
+        setSysMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSysMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sysMenuOpen]);
   const [windowMode, setWindowMode] = useState<'wide' | 'rail'>(previewRail ? 'rail' : 'wide');
   const [pinPending, setPinPending] = useState(false);
   const [layoutPending, setLayoutPending] = useState(false);
@@ -342,7 +413,23 @@ export default function TelemetryApp({
         </nav>
 
         <div className="lite-tools">
-          <HotUpdateControl variant="lite" />
+          <HotUpdateControl
+            variant="lite"
+            headless
+            externalOpenSignal={hotUpdateOpenSignal}
+            onSummaryChange={setHotUpdateSummary}
+          />
+          {hotUpdateSummary?.hasUpdate && (
+            <button
+              type="button"
+              className={`lite-tool-btn d-hotupdate-alert-btn${hotUpdateSummary.isReady ? ' is-ready' : ''}`}
+              title="查看可用热更新并应用"
+              onClick={() => setHotUpdateOpenSignal(n => n + 1)}
+            >
+              <Download size={12} />
+              <span>{hotUpdateSummary.label}</span>
+            </button>
+          )}
           <button
             type="button"
             className={`lite-tool-btn${replay ? ' is-highlight' : ''}`}
@@ -403,23 +490,12 @@ export default function TelemetryApp({
             </button>
           )}
 
-          <button
-            type="button"
-            className={`lite-tool-btn d-theme-btn${desktopTheme === 'closure' ? ' is-closure' : ''}`}
-            aria-pressed={desktopTheme === 'closure'}
-            title="切换界面视觉主题（工业黑金 ↔ 全能的可露希尔）"
-            onClick={handleToggleTheme}
-          >
-            <span className="d-theme-swatch" aria-hidden="true" />
-            <span>{desktopTheme === 'closure' ? '可露希尔' : '主题'}</span>
-          </button>
-
           {desktopAPI?.hud && (
             <button
               type="button"
               className="lite-tool-btn"
               aria-pressed={Boolean(hudState?.open)}
-              title="打开置顶小窗（Ctrl+Shift+F10 锁定鼠标穿透）"
+              title="打开置顶小窗（支持一键折叠单行迷你条）"
               onClick={() => void desktopAPI.hud?.setOpen(!hudState?.open)}
             >
               <AppWindow size={13} />
@@ -430,16 +506,124 @@ export default function TelemetryApp({
           {desktopAPI && (
             <button
               type="button"
-              className="lite-tool-btn"
+              className="lite-tool-btn d-pin-icon-btn"
               aria-pressed={alwaysOnTop}
               disabled={pinPending}
-              title="切换系统窗口置顶"
+              title={alwaysOnTop ? '已置顶（点击取消置顶）' : '切换系统窗口置顶'}
+              aria-label={alwaysOnTop ? '取消置顶' : '窗口置顶'}
               onClick={() => void toggleAlwaysOnTop()}
             >
               <Pin size={13} />
-              <span>{alwaysOnTop ? '已置顶' : '置顶'}</span>
             </button>
           )}
+
+          <div className="d-sysmenu-wrap" ref={sysMenuRef}>
+            <button
+              type="button"
+              className={`lite-tool-btn d-sysmenu-trigger${sysMenuOpen ? ' is-open' : ''}${plazaSession ? ' is-authed' : ''}`}
+              aria-expanded={sysMenuOpen}
+              aria-haspopup="menu"
+              title="账号、主题切换、工单反馈与版本更新"
+              onClick={() => setSysMenuOpen(v => !v)}
+            >
+              {plazaSession ? <User size={12} /> : <SlidersHorizontal size={12} />}
+              <span className="d-sysmenu-trigger-label">
+                {plazaSession ? plazaSession.user.nickname : '菜单'}
+              </span>
+              {(adminOpenTickets > 0 || hotUpdateSummary?.hasUpdate) && (
+                <span className="d-sysmenu-dot" aria-hidden="true" />
+              )}
+              <ChevronDown size={11} className={`d-sysmenu-chev${sysMenuOpen ? ' is-open' : ''}`} />
+            </button>
+
+            {sysMenuOpen && (
+              <div className="d-sysmenu-popover" role="menu" aria-label="系统与账号菜单">
+                <div className="d-sysmenu-account">
+                  <div className="d-sysmenu-avatar" aria-hidden="true">
+                    {plazaSession ? plazaSession.user.nickname.slice(0, 1).toUpperCase() : <User size={14} />}
+                  </div>
+                  <div className="d-sysmenu-account-meta">
+                    <strong>{plazaSession ? plazaSession.user.nickname : '未登录社区账号'}</strong>
+                    <small>{plazaSession ? plazaSession.user.email : '登录后可提交反馈工单与附件'}</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="d-button d-small"
+                    onClick={() => {
+                      setSysMenuOpen(false);
+                      setAuthModalState({ open: true });
+                    }}
+                  >
+                    {plazaSession ? '管理' : '登录'}
+                  </button>
+                </div>
+
+                <div className="d-sysmenu-section">
+                  <span className="d-sysmenu-label">界面主题</span>
+                  <div className="d-sysmenu-theme-seg" role="radiogroup" aria-label="主题切换">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={desktopTheme === 'endfield'}
+                      className={desktopTheme === 'endfield' ? 'is-active' : undefined}
+                      onClick={() => handleSelectTheme('endfield')}
+                    >
+                      <span className="d-theme-swatch" aria-hidden="true" />
+                      <span>工业黑金</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={desktopTheme === 'closure'}
+                      className={desktopTheme === 'closure' ? 'is-active is-closure' : undefined}
+                      onClick={() => handleSelectTheme('closure')}
+                    >
+                      <span className="d-theme-swatch is-closure-dot" aria-hidden="true" />
+                      <span>可露希尔</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="d-sysmenu-list">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="d-sysmenu-item"
+                    onClick={() => {
+                      setSysMenuOpen(false);
+                      setTicketModalOpen(true);
+                    }}
+                  >
+                    <MessageSquarePlus size={14} />
+                    <span className="d-sysmenu-item-text">工单与意见反馈</span>
+                    {adminOpenTickets > 0 ? (
+                      <span className="d-sysmenu-badge is-alert">{adminOpenTickets} 待处理</span>
+                    ) : (
+                      <span className="d-sysmenu-badge">截图 / 视频</span>
+                    )}
+                  </button>
+
+                  {desktopAPI?.hotUpdate && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="d-sysmenu-item"
+                      onClick={() => {
+                        setSysMenuOpen(false);
+                        setHotUpdateOpenSignal(n => n + 1);
+                      }}
+                    >
+                      <Download size={14} />
+                      <span className="d-sysmenu-item-text">版本与热更新</span>
+                      <span className={`d-sysmenu-badge${hotUpdateSummary?.hasUpdate ? ' is-alert' : ''}`}>
+                        {hotUpdateSummary?.label || '检查更新'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -593,6 +777,29 @@ export default function TelemetryApp({
       </main>
 
       {exported && <BattleReportExportDialog report={exported} onClose={() => setExported(null)} />}
+      {lightboxImage && (
+        <ImageLightboxModal
+          initialUrl={lightboxImage.url}
+          initialTitle={lightboxImage.title}
+          onClose={() => setLightboxImage(null)}
+        />
+      )}
+      <PlazaAuthModal
+        open={authModalState.open}
+        session={plazaSession}
+        hint={authModalState.hint}
+        onSessionChange={next => setPlazaSession(next)}
+        onClose={() => setAuthModalState({ open: false })}
+      />
+      <FeedbackTicketModal
+        open={ticketModalOpen}
+        session={plazaSession}
+        activeTheme={desktopTheme}
+        onClose={() => setTicketModalOpen(false)}
+        onRequireAuth={hint => setAuthModalState({ open: true, hint })}
+        onOpenImage={(url, title) => setLightboxImage({ url, title })}
+        onAdminOpenCountChange={setAdminOpenTickets}
+      />
     </div>
   );
 }
