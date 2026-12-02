@@ -133,26 +133,45 @@ function operator(name: string, catalog: SeasonCatalog) {
 function unitFor(name: string, op?: SeasonOperatorEntry): WorkshopUnit {
   return {opId: op?.name ?? name, tier: op?.tier ?? 1, skill: 0, isCore: false, equips: [], note: ''};
 }
-export function computeLineupAlliances(lineup: WorkshopLineup, activeStageId: string, catalog = getActiveSeasonCatalog()): WorkshopAlliance[] {
+function collectStageAllianceMembers(
+  lineup: Pick<WorkshopLineup, 'stages' | 'prepZone'>,
+  stageId: string,
+  catalog: SeasonCatalog,
+) {
   const members = new Map<string, Set<string>>();
-  function count(name: string, bond: string) {
-    if (!members.has(bond)) members.set(bond, new Set());
-    members.get(bond)!.add(name);
+  const assistMembers = new Map<string, Set<string>>();
+  const regularMembers = new Map<string, Set<string>>();
+  function record(target: Map<string, Set<string>>, name: string, bond: string) {
+    if (!target.has(bond)) target.set(bond, new Set());
+    target.get(bond)!.add(name);
   }
-  const stage = lineup.stages.find(s => s.id === activeStageId);
+  function count(name: string, bond: string, isAssist: boolean) {
+    record(members, name, bond);
+    record(isAssist ? assistMembers : regularMembers, name, bond);
+  }
+  const stage = lineup.stages.find(s => s.id === stageId);
   for (const unit of stage?.units ?? []) {
     const op = operator(unit.opId, catalog);
     const name = op?.name ?? unit.opId;
-    for (const bond of op?.covenants ?? []) count(name, bond);
+    const isAssist = op?.isAssist === true;
+    for (const bond of op?.covenants ?? []) count(name, bond, isAssist);
     for (const item of unit.equips) {
       const equip = catalog.equips.find(e => e.name === item || e.id === item);
-      if (equip?.category === '转职装备' && equip.covenant) count(name, equip.covenant);
+      if (equip?.category === '转职装备' && equip.covenant) count(name, equip.covenant, false);
     }
   }
   for (const name of lineup.prepZone) {
     const op = operator(name, catalog);
-    for (const bond of op?.covenants ?? []) if (['远见','奇迹','投资人'].includes(bond)) count(op!.name, bond);
+    if (!op) continue;
+    const isAssist = op.isAssist === true;
+    for (const bond of op.covenants) {
+      if (['远见', '奇迹', '投资人'].includes(bond)) count(op.name, bond, isAssist);
+    }
   }
+  return { members, assistMembers, regularMembers };
+}
+export function computeLineupAlliances(lineup: WorkshopLineup, activeStageId: string, catalog = getActiveSeasonCatalog()): WorkshopAlliance[] {
+  const { members } = collectStageAllianceMembers(lineup, activeStageId, catalog);
   return Array.from(members, ([name, ops]) => {
     const core = catalog.coreCovenants.includes(name);
     const old = lineup.alliances.find(a => a.name === name);
@@ -160,6 +179,18 @@ export function computeLineupAlliances(lineup: WorkshopLineup, activeStageId: st
     const override = Object.hasOwn(lineup.allianceRequirements ?? {}, name) ? lineup.allianceRequirements![name] : previousOverride;
     return {name, count: ops.size, required: override ?? (core && ops.size >= 3)};
   });
+}
+export function getAssistOnlyAllianceNames(
+  lineup: Pick<WorkshopLineup, 'stages' | 'prepZone'>,
+  stageId: string,
+  catalog = getActiveSeasonCatalog(),
+): Set<string> {
+  const { assistMembers, regularMembers } = collectStageAllianceMembers(lineup, stageId, catalog);
+  const assistOnly = new Set<string>();
+  for (const [bond, ops] of assistMembers) {
+    if (ops.size > 0 && !(regularMembers.get(bond)?.size)) assistOnly.add(bond);
+  }
+  return assistOnly;
 }
 export function isActivatedAlliance(
   alliance: Pick<WorkshopAlliance, 'name' | 'count'>,
@@ -171,10 +202,12 @@ export function isActivatedAlliance(
 export function filterDisplayAlliances(
   alliances: readonly WorkshopAlliance[],
   catalog = getActiveSeasonCatalog(),
-  { includeRequired = true }: { includeRequired?: boolean } = {},
+  { includeRequired = true, assistOnlyNames }: { includeRequired?: boolean; assistOnlyNames?: ReadonlySet<string> } = {},
 ): WorkshopAlliance[] {
-  const kept = alliances.filter(a => (includeRequired && a.required) || isActivatedAlliance(a, catalog));
-  return kept.length > 0 ? kept : [...alliances];
+  const kept = alliances.filter(
+    a => isActivatedAlliance(a, catalog) || (includeRequired && a.required && !assistOnlyNames?.has(a.name)),
+  );
+  return kept.length > 0 ? kept : alliances.filter(a => !assistOnlyNames?.has(a.name));
 }
 function allianceSignature(alliances: readonly Pick<WorkshopAlliance, 'name' | 'count'>[]): string {
   return [...alliances]
@@ -431,14 +464,21 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
       }
     }
   }
-  const displayAlliances = filterDisplayAlliances(effectiveAlliances, catalog, { includeRequired: true });
+  const assistOnlyNames = terminalId ? getAssistOnlyAllianceNames(lineup, terminalId, catalog) : new Set<string>();
+  const displayAlliances = filterDisplayAlliances(effectiveAlliances, catalog, { includeRequired: true, assistOnlyNames });
   const effectiveLineup = effectiveAlliances === lineup.alliances ? lineup : { ...lineup, alliances: effectiveAlliances };
   const covenants = displayAlliances.map(a => `${a.count}${a.name}${a.required ? '（刚需）' : ''}`);
   const effectiveBan = resolveEffectiveBanPolicy(effectiveLineup);
+  const hiddenAssistBonds = new Set(
+    effectiveAlliances
+      .filter(a => !isActivatedAlliance(a, catalog) && assistOnlyNames.has(a.name))
+      .map(a => a.name),
+  );
   const allianceByName = new Map(displayAlliances.map(a => [a.name, a]));
   const selectedSet = new Set(effectiveBan.coreCovenants);
+  const filteredCore = effectiveBan.coreCovenants.filter(name => !hiddenAssistBonds.has(name));
   const cardCovenantNames = effectiveBan.strictCoreOnly
-    ? (effectiveBan.coreCovenants.length > 0 ? effectiveBan.coreCovenants : getDefaultCardCovenantNames({ ...effectiveLineup, alliances: displayAlliances }, 4))
+    ? (filteredCore.length > 0 ? filteredCore : getDefaultCardCovenantNames({ ...effectiveLineup, alliances: displayAlliances }, 4))
     : [...displayAlliances]
         .sort((a, b) =>
           Number(selectedSet.has(b.name)) - Number(selectedSet.has(a.name))
@@ -464,7 +504,10 @@ export function workshopLineupToMetaCompGuide(lineup: WorkshopLineup, catalog = 
       if (equips) tips.push(`${s.name} · ${u.opId}：${equips}`);
       return {name: u.opId, tier: romanTiers[u.tier - 1] ?? 'I', role: u.isCore ? '核心' : '上阵', note: [loadout, u.note].filter(Boolean).join('\n')};
     });
-    const stageAlliances = filterDisplayAlliances(computeLineupAlliances(lineup, s.id, catalog), catalog, { includeRequired: false });
+    const stageAlliances = filterDisplayAlliances(computeLineupAlliances(lineup, s.id, catalog), catalog, {
+      includeRequired: false,
+      assistOnlyNames: getAssistOnlyAllianceNames(lineup, s.id, catalog),
+    });
     return {
       phaseName: s.name, rounds: `${s.startRound}~${s.endRound}回合`, shopTier: `${s.recommendedLevel}本`,
       covenantTarget: stageAlliances.map(a => `${a.count}${a.name}`).join(' / '),

@@ -9,12 +9,16 @@ import { resolveEquipIconIndex } from './EquipIcon';
 import atlasMeta from './equipPortraits.json';
 import { resolveLineupImageUrl } from './lineupImageStore';
 import {
+  filterDisplayAlliances,
   formatUnitEliteLabel,
   formatUnitModuleLabel,
+  getAssistOnlyAllianceNames,
   getDefaultCardCovenantNames,
+  isActivatedAlliance,
   isTileDeployable,
   recomputeDerivedRounds,
   resolveEffectiveBanPolicy,
+  terminalAllianceStageId,
   type WorkshopDirection,
   type WorkshopLineup,
   type WorkshopRound,
@@ -477,11 +481,23 @@ export function extractInfographicSections(
   catalog: SeasonCatalog = getActiveSeasonCatalog()
 ) {
   const derived = recomputeDerivedRounds(lineup);
+  const terminalId = terminalAllianceStageId(derived);
+  const assistOnlyNames = terminalId ? getAssistOnlyAllianceNames(derived, terminalId, catalog) : new Set<string>();
+  const displayAlliances = filterDisplayAlliances(derived.alliances, catalog, { includeRequired: true, assistOnlyNames });
+  const hiddenAssistBonds = new Set(
+    derived.alliances
+      .filter(a => !isActivatedAlliance(a, catalog) && assistOnlyNames.has(a.name))
+      .map(a => a.name),
+  );
   const banPolicy = resolveEffectiveBanPolicy(derived);
-  const allianceByName = new Map(derived.alliances.map(a => [a.name, a]));
-  const pickedNames = banPolicy.coreCovenants.length > 0
+  const allianceByName = new Map(displayAlliances.map(a => [a.name, a]));
+  const rawPickedNames = banPolicy.coreCovenants.length > 0
     ? banPolicy.coreCovenants
-    : getDefaultCardCovenantNames(derived, 4);
+    : getDefaultCardCovenantNames({ ...derived, alliances: displayAlliances }, 4);
+  const filteredPickedNames = rawPickedNames.filter(name => !hiddenAssistBonds.has(name) && allianceByName.has(name));
+  const pickedNames = filteredPickedNames.length > 0
+    ? filteredPickedNames
+    : getDefaultCardCovenantNames({ ...derived, alliances: displayAlliances }, 4);
   const coreAlliances = pickedNames
     .map(name => allianceByName.get(name))
     .filter((a): a is NonNullable<typeof a> => Boolean(a))

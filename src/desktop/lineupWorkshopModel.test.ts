@@ -264,7 +264,9 @@ test('assist stage members contribute covenants, retain default skills and displ
     lineup = w.addUnitToStage(lineup, stage, name, catalog).lineup;
   }
   assert.deepEqual(Object.fromEntries(lineup.alliances.map(a => [a.name, a.count])), {炎: 2, 协防干员: 1, 维多利亚: 1});
-  assert.match(w.workshopLineupToMetaCompGuide(lineup, catalog).phases[2].covenantTarget, /2炎/);
+  assert.equal(w.workshopLineupToMetaCompGuide(lineup, catalog).phases[2].covenantTarget, '');
+  const activatedYan = w.addUnitToStage(lineup, stage, '年', catalog).lineup;
+  assert.match(w.workshopLineupToMetaCompGuide(activatedYan, catalog).phases[2].covenantTarget, /3炎/);
   assert.ok(!w.validateWorkshopLineup(lineup).issues.some(issue => issue.field === 'units'));
   assert.match(w.checkPlacementElevationWarning('赤刃明霄陈', 'high', catalog)!, /地面/);
   assert.match(w.checkPlacementElevationWarning('维什戴尔', 'ground', catalog)!, /高台/);
@@ -1377,4 +1379,106 @@ test('terminal stage anchors global alliances, heals stale earlier-stage snapsho
   assert.equal(guide.phases[2].covenantTarget.includes('1突袭'), false);
   assert.ok(guide.phases[2].covenantTarget.includes('5阿戈尔'));
   assert.ok(guide.phases[2].covenantTarget.includes('3不屈'));
+});
+
+test('unactivated assist-only required covenants are hidden while regular required and activated covenants remain visible', () => {
+  // 1. 终盘 5阿戈尔 + 3不屈 + 1砾(卡西米尔刚需) + 1国度(外援, 乌萨斯刚需) 且 banPolicy.coreCovenants 含 乌萨斯
+  let l = w.createDefaultWorkshopLineup(catalog);
+  const finalId = l.stages.at(-1)!.id;
+  for (const name of ['风丸', '乌尔比安', '幽灵鲨', '深巡', '斯卡蒂', '砾', '克莱门莎', '国度']) {
+    l = w.addUnitToStage(l, finalId, name, catalog).lineup;
+  }
+  assert.equal(catalog.operatorByName.get('国度')?.isAssist, true);
+  l = w.toggleAllianceRequired(l, '卡西米尔');
+  l = w.toggleAllianceRequired(l, '乌萨斯');
+
+  const assistOnly = w.getAssistOnlyAllianceNames(l, finalId, catalog);
+  assert.ok(assistOnly.has('乌萨斯'));
+  assert.ok(!assistOnly.has('卡西米尔'));
+
+  const withPolicy: w.WorkshopLineup = {
+    ...l,
+    banPolicy: {
+      strictCoreOnly: true,
+      criticalOperators: ['砾'],
+      coreCovenants: ['阿戈尔', '不屈', '卡西米尔', '乌萨斯'],
+    },
+  };
+  const guide = w.workshopLineupToMetaCompGuide(withPolicy, catalog);
+  assert.ok(!guide.covenants.some(c => c.includes('乌萨斯')));
+  assert.ok(guide.covenants.some(c => c.startsWith('5阿戈尔')));
+  assert.ok(guide.covenants.some(c => c.startsWith('3不屈')));
+  assert.ok(guide.covenants.includes('1卡西米尔（刚需）'));
+
+  assert.ok(!guide.cardCovenants?.some(c => c.includes('乌萨斯')));
+  assert.ok(guide.cardCovenants?.some(c => c.startsWith('5阿戈尔')));
+  assert.ok(guide.cardCovenants?.some(c => c.startsWith('3不屈')));
+  assert.ok(guide.cardCovenants?.includes('1卡西米尔（刚需）'));
+
+  const finalTarget = guide.phases.at(-1)!.covenantTarget;
+  assert.ok(!finalTarget.includes('乌萨斯'));
+  assert.ok(finalTarget.includes('5阿戈尔'));
+  assert.ok(finalTarget.includes('3不屈'));
+  assert.deepEqual(guide.banPolicy, withPolicy.banPolicy);
+
+  const sections = extractInfographicSections(withPolicy, {}, catalog);
+  assert.ok(!sections.coreAlliances.some(a => a.name === '乌萨斯'));
+  assert.deepEqual(
+    sections.coreAlliances.map(a => [a.name, a.count, a.required]),
+    [['阿戈尔', 5, true], ['不屈', 3, false], ['卡西米尔', 1, true]],
+  );
+
+  // Even when banPolicy.coreCovenants only names 乌萨斯, strict filtering falls back without leaking 乌萨斯
+  const assistOnlyPolicy: w.WorkshopLineup = {
+    ...l,
+    banPolicy: { strictCoreOnly: true, criticalOperators: ['砾'], coreCovenants: ['乌萨斯'] },
+  };
+  assert.ok(!w.workshopLineupToMetaCompGuide(assistOnlyPolicy, catalog).cardCovenants?.some(c => c.includes('乌萨斯')));
+  assert.ok(!extractInfographicSections(assistOnlyPolicy, {}, catalog).coreAlliances.some(a => a.name === '乌萨斯'));
+
+  // 2. 国度 + 2 名常规乌萨斯干员凑齐 3乌萨斯（已激活）时正常显示；1门槛盟约（独行/调和）同样保留
+  let activated = w.createDefaultWorkshopLineup(catalog);
+  const activatedFinalId = activated.stages.at(-1)!.id;
+  for (const name of ['国度', '烈夏', '真理']) {
+    activated = w.addUnitToStage(activated, activatedFinalId, name, catalog).lineup;
+  }
+  activated = {
+    ...activated,
+    banPolicy: { strictCoreOnly: true, criticalOperators: [], coreCovenants: ['乌萨斯'] },
+  };
+  const activatedGuide = w.workshopLineupToMetaCompGuide(activated, catalog);
+  assert.ok(activatedGuide.covenants.some(c => c.startsWith('3乌萨斯')));
+  assert.ok(activatedGuide.cardCovenants?.some(c => c.startsWith('3乌萨斯')));
+  assert.ok(activatedGuide.phases.at(-1)!.covenantTarget.includes('3乌萨斯'));
+  assert.ok(extractInfographicSections(activated, {}, catalog).coreAlliances.some(a => a.name === '乌萨斯' && a.count === 3));
+  assert.deepEqual(
+    w.filterDisplayAlliances(
+      [{ name: '独行', count: 1, required: false }, { name: '调和', count: 1, required: false }],
+      catalog,
+      { includeRequired: true, assistOnlyNames: new Set(['独行']) },
+    ).map(a => a.name),
+    ['独行', '调和'],
+  );
+
+  // 3. 终盘仅有外援 国度 单独上阵时，filterDisplayAlliances 兜底也不泄漏 1乌萨斯，而常规未激活盟约照常兜底
+  let soloAssist = w.createDefaultWorkshopLineup(catalog);
+  const soloFinalId = soloAssist.stages.at(-1)!.id;
+  soloAssist = w.addUnitToStage(soloAssist, soloFinalId, '国度', catalog).lineup;
+  const soloAssistOnly = w.getAssistOnlyAllianceNames(soloAssist, soloFinalId, catalog);
+  assert.deepEqual([...soloAssistOnly], ['乌萨斯']);
+  assert.deepEqual(w.filterDisplayAlliances(soloAssist.alliances, catalog, { includeRequired: true, assistOnlyNames: soloAssistOnly }), []);
+  soloAssist = w.toggleAllianceRequired(soloAssist, '乌萨斯');
+  assert.deepEqual(w.filterDisplayAlliances(soloAssist.alliances, catalog, { includeRequired: true, assistOnlyNames: soloAssistOnly }), []);
+  const soloGuide = w.workshopLineupToMetaCompGuide(soloAssist, catalog);
+  assert.deepEqual(soloGuide.covenants, []);
+  assert.equal(soloGuide.cardCovenants, undefined);
+  assert.equal(soloGuide.phases.at(-1)!.covenantTarget, '');
+  assert.deepEqual(extractInfographicSections(soloAssist, {}, catalog).coreAlliances, []);
+
+  let mixedUnactivated = w.addUnitToStage(soloAssist, soloFinalId, '砾', catalog).lineup;
+  const mixedAssistOnly = w.getAssistOnlyAllianceNames(mixedUnactivated, soloFinalId, catalog);
+  assert.deepEqual(
+    w.filterDisplayAlliances(mixedUnactivated.alliances, catalog, { includeRequired: false, assistOnlyNames: mixedAssistOnly }).map(a => a.name),
+    ['卡西米尔', '不屈'],
+  );
 });

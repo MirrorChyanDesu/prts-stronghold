@@ -174,11 +174,11 @@ npm run build
      - 新建 KV 命名空间 `PATCHES`（`5ce778802cf04bb19e885fceeb8f2918`），Worker `prts-stronghold-api` v1.1.0（Version ID `e3e36ac6-eb7c-43c2-875b-0cc2b21eea69`）支持 `PUT/DELETE /v1/admin/releases/:tag/:filename` 并优先由 KV 透明分发 `cdn.arknightsprts.ggff.net/releases/*`（`X-PRTS-Asset-Origin: kv`）；已彻底清理 GitHub 上全部 8 条 `hot-*` 预发布与标签，公开 Releases 仅保留正式版。
 - **云端热更新与发版现状（自测端 `3.1.0` 已授权验证通过后自动推送；向 `3.0.0` 公开版放量及 `tag` / Release 仍须明确指令）**：
   - **双层 `3.x` 版本体系约定（旧版 `2.2.0` / `2.2.3` / `2.4.0` 已彻底停用）**：测试/超管端 **`3.1.0`** → 公开四端 **`3.0.0`**（底壳基线 commit 为 `4ee4998`）；后续热更统一按 **`3.1.0` 先测 → 直接放量 `3.0.0`** 执行（URL 标签走 `hot-3x-p<N>`）。
-  - **线上 `stable` 频道当前热更（2026-12-02 17:38 实包下载校验通过）**：
-    - `stronghold/win`：`3.1.0` 测试端 → **`3.1.0-p1`**（KV `hot-3x-p1/PRTS-HotUI-stronghold-p1.zip`，`2,026,601 B` / `1.93 MiB`，`sha256=56f62c7f2935cd0d…`，`x-prts-asset-origin=kv`；修复工坊编辑前期阶段覆盖终盘全局盟约 Bug 并自愈线上旧阵容、自动隐藏未激活凑数散件如 `1坚守/1突袭`、修复顶栏标题 `text-wrap:initial` 折行爆框并收紧标题输入上限为 28 字）；`3.0.0` 公开版待指令放量（当前 `ui=null`）。
-    - `stronghold/android`：`3.1.0` 测试端 → **`3.1.0-p1`**（KV `hot-3x-p1/PRTS-HotUI-stronghold-android-p1.zip`，`1,856,302 B` / `1.77 MiB`，`sha256=36560f20cf79d50d…`，`x-prts-asset-origin=kv`）；`3.0.0` 公开版待指令放量（当前 `ui=null`）。
+  - **线上 `stable` 频道当前热更（2026-12-02 18:01 实包下载校验通过）**：
+    - `stronghold/win`：`3.1.0` 测试端 → **`3.1.0-p2`**（KV `hot-3x-p2/PRTS-HotUI-stronghold-p2.zip`，`2,026,905 B` / `1.93 MiB`，`sha256=07ce43a78dac7503…`，`x-prts-asset-origin=kv`；自动隐藏未达激活门槛且仅由自选外援贡献的单个刚需盟约如仅靠外援国度的 `1乌萨斯刚需`，保留常规干员刚需与已激活盟约，并完整包含 `p1` 的终盘锚定、凑数散件隐藏与全端标题防爆框/28 字上限）；`3.0.0` 公开版待指令放量（当前 `ui=null`）。
+    - `stronghold/android`：`3.1.0` 测试端 → **`3.1.0-p2`**（KV `hot-3x-p2/PRTS-HotUI-stronghold-android-p2.zip`，`1,856,597 B` / `1.77 MiB`，`sha256=cda28a3cebd44b79…`，`x-prts-asset-origin=kv`）；`3.0.0` 公开版待指令放量（当前 `ui=null`）。
     - `telemetry/win` & `telemetry/android`：当前 `ui=null`（已清理全部历史 56 项 `2.x` KV 旧包）。
-    - 网页广场 `https://plaza.prts325.top` 已同步部署上线（Version ID `e2573aec-0540-404c-aed6-bda8ae04c2bf`）。
+    - 网页广场 `https://plaza.prts325.top` 已同步部署上线（Version ID `cfc2b1db-3ba0-44b0-a115-bc4feaf8cbfc`）。
   - **最新本地出包矩阵（2026-12-02 17:17 全新构建，已合入：全端首次安装默认可露希尔主题 + Android 线上/分享码动态阵容跟打/收藏/打卡全链路修复 + Android 原生主页/悬浮顶栏可露希尔配色统一 + `GuideWebView` 自家 API/CDN 白名单与工单文件选择器，手机端真实 Chrome E2E 19/19 全绿，均输出至 `release/` 且不入 Git，未创建 tag / GitHub Release）**：
     - **公开版 `v3.0.0`（四端全配齐，开箱即默认可露希尔主题 + 线上广场跟打 + 原生 Ed25519 热更新 + 回退上一版本）**：
       - **PC Full `3.0.0`**：`release/v3.0.0/PRTS-Stronghold-Full-3.0.0-Win64.exe`（143.98 MiB / `150,973,514` B，SHA-256 `14fd476a2a856c4c65952cc830a15a144289149c623ac5f1698d27aff9312c7a`）
