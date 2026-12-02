@@ -95,7 +95,8 @@ export default function MobileApp() {
   const [storageError, setStorageError] = useState(false);
   const [operatorQuery, setOperatorQuery] = useState('');
   const [difficulty, setDifficulty] = useState('全部');
-  const [seasonFilter, setSeasonFilter] = useState<'all' | 'v1' | 'v0'>('all');
+  const [seasonFilter, setSeasonFilter] = useState<'v1' | 'v0'>('v1');
+  const [sourceFilter, setSourceFilter] = useState<'online' | 'local'>('online');
   const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setThemeId), []);
   const handleSelectTheme = (next: DesktopThemeId) => setThemeId(applyDesktopTheme(next));
@@ -213,6 +214,9 @@ export default function MobileApp() {
     const isSeq1 = item.comp.seasonId === seasonCatalog.seasonId;
     if (seasonFilter === 'v1' && !isSeq1) return false;
     if (seasonFilter === 'v0' && isSeq1) return false;
+    const isOnline = item.comp.sourceKind === 'plaza';
+    if (sourceFilter === 'online' && !isOnline) return false;
+    if (sourceFilter === 'local' && isOnline) return false;
     if (difficulty === '全部') return true;
     if (difficulty === '已收藏') return favSet.has(item.comp.id);
     return item.comp.difficulty === difficulty;
@@ -422,9 +426,12 @@ export default function MobileApp() {
       {session.step === 'plans' && <>
         <div className="m-plans-source-row">
           <div className="m-season-seg" role="group" aria-label="阵容版本序列">
-            <button type="button" className={seasonFilter === 'all' ? 'is-active' : ''} onClick={() => setSeasonFilter('all')}>全部</button>
             <button type="button" className={seasonFilter === 'v1' ? 'is-active' : ''} onClick={() => setSeasonFilter('v1')}>序列 I</button>
             <button type="button" className={seasonFilter === 'v0' ? 'is-active' : ''} onClick={() => setSeasonFilter('v0')}>序列 0</button>
+          </div>
+          <div className="m-season-seg" role="group" aria-label="阵容来源">
+            <button type="button" className={sourceFilter === 'online' ? 'is-active' : ''} onClick={() => setSourceFilter('online')}>线上</button>
+            <button type="button" className={sourceFilter === 'local' ? 'is-active' : ''} onClick={() => setSourceFilter('local')}>本地</button>
           </div>
           <button
             type="button"
@@ -432,12 +439,12 @@ export default function MobileApp() {
             onClick={() => { setShareError(''); setShareModalOpen(true); }}
           >
             <Import size={13} />
-            <span>导入分享码</span>
+            <span>分享码</span>
           </button>
         </div>
         <div className="m-plans-compact-bar">
           <button className="m-compact-back" onClick={() => dispatch({ type: 'step', step: 'ban' })}><ArrowLeft size={13} /> 校正({banCount}禁)</button>
-          <span className="m-compact-count">可用 {available.length} 套</span>
+          <span className="m-compact-count">可用 {filtered.length} 套</span>
           <div className="m-chips m-chips-compact" aria-label="阵容难度">
             {([
               ['全部', '全部'],
@@ -451,7 +458,20 @@ export default function MobileApp() {
           </div>
         </div>
         {session.scanComplete === false && <p className="m-warning">本次盟约尚未读全，以下为候选方案。</p>}
-        {filtered.length === 0 && <div className="m-card"><h2>{difficulty === '已收藏' ? '还没有可用的收藏阵容' : '暂无符合条件的方案'}</h2><p>{difficulty === '已收藏' ? '点击任意方案右上角星标即可收藏并置顶。' : '可以修改 Ban 或切回全部难度。'}</p></div>}
+        {filtered.length === 0 && (
+          <div className="m-card">
+            <h2>{difficulty === '已收藏' ? '还没有可用的收藏阵容' : sourceFilter === 'online' ? '当前筛选暂无线上下发阵容' : '当前版本本地暂无阵容'}</h2>
+            <p>{difficulty === '已收藏' ? '点击任意方案右上角星标即可收藏并置顶。' : '可切换「序列 0 / 本地」查看经典 40 套官方公式，或直接导入分享码。'}</p>
+            <div className="m-two-buttons" style={{ marginTop: 8 }}>
+              <button type="button" className="m-secondary" onClick={() => { setSeasonFilter('v0'); setSourceFilter('local'); setDifficulty('全部'); }}>
+                查看序列 0 公式
+              </button>
+              <button type="button" className="m-primary" onClick={() => { setShareError(''); setShareModalOpen(true); }}>
+                导入分享码
+              </button>
+            </div>
+          </div>
+        )}
         <div className="m-plan-grid m-plan-grid-compact">{filtered.map(({ comp: item, score, statusLabel, blockedReasons, pivotAdvice }, index) => {
           const mainPhase = getRecommendedPaceForRound(item, 15).activePhaseName;
           const previewOps = item.phases.find(phase => phase.phaseName === mainPhase)?.fieldOperators || [];
