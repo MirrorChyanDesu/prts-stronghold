@@ -1908,7 +1908,7 @@ export function PlazaApp() {
                 <PactEncyclopediaHub
                   activeTab={route.tab}
                   onChangeTab={tab => navigate(`/wiki?tab=${encodeURIComponent(tab)}`)}
-                  selectedCompId={allComps[0]?.id ?? '1'}
+                  selectedCompId=""
                   onSelectCompId={handleSelectComp}
                   bannedCovenants={banState.bannedCovenants}
                   selectedMapId={wikiMapId}

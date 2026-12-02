@@ -84,7 +84,7 @@ export type PactReferenceTab =
 interface PactEncyclopediaHubProps {
   activeTab: PactReferenceTab;
   onChangeTab: (tab: PactReferenceTab) => void;
-  selectedCompId: string;
+  selectedCompId?: string;
   onSelectCompId: (id: string) => void;
   bannedCovenants: string[];
   selectedMapId: string;
@@ -958,7 +958,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const bannedSet = useMemo(() => new Set(bannedCovenants), [bannedCovenants]);
 
   const activeComp = useMemo(
-    () => META_COMPS.find((c) => c.id === selectedCompId) || META_COMPS[0],
+    () => (selectedCompId ? META_COMPS.find((c) => c.id === selectedCompId) ?? null : null),
     [selectedCompId],
   );
 
@@ -978,6 +978,9 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     return set;
   }, [activeComp]);
 
+  const hasActiveComp = compOperatorNames.size > 0;
+  const effectiveSortBy = !hasActiveComp && sortBy === 'comp' ? 'tier' : sortBy;
+
   const filteredOperators = useMemo(
     () =>
       filterPactOperators(PACT_OPERATORS, {
@@ -988,8 +991,8 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
         tier: tierFilter,
         excludeBanned,
         bannedCovenants,
-        onlyCompNames: onlyCompCore ? compOperatorNames : null,
-        sortBy,
+        onlyCompNames: hasActiveComp && onlyCompCore ? compOperatorNames : null,
+        sortBy: effectiveSortBy,
         compNames: compOperatorNames,
       }),
     [
@@ -1000,14 +1003,15 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
       tierFilter,
       excludeBanned,
       bannedCovenants,
+      hasActiveComp,
       onlyCompCore,
       compOperatorNames,
-      sortBy,
+      effectiveSortBy,
     ],
   );
 
   const groupedOperatorsByTier = useMemo(() => {
-    if (sortBy !== 'tier') return null;
+    if (effectiveSortBy !== 'tier') return null;
     const groups: { tier: number; items: PactOperator[] }[] = [];
     for (let t = 1; t <= 6; t++) {
       const items = filteredOperators.filter((o) => o.tier === t);
@@ -1333,26 +1337,30 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                   </div>
                 </div>
 
-                <div className="pe-side-toggle-row">
-                  {bannedCovenants.length > 0 && (
-                    <button
-                      type="button"
-                      className={`pe-check-pill is-danger ${excludeBanned ? 'is-active' : ''}`}
-                      onClick={() => setExcludeBanned((v) => !v)}
-                    >
-                      <span>排除本局被 Ban 盟约</span>
-                      <span className="pe-num">{bannedCovenants.length}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={`pe-check-pill ${onlyCompCore ? 'is-active' : ''}`}
-                    onClick={() => setOnlyCompCore((v) => !v)}
-                  >
-                    <span>仅看当前阵容干员</span>
-                    <span className="pe-num">{compOperatorNames.size}</span>
-                  </button>
-                </div>
+                {(bannedCovenants.length > 0 || hasActiveComp) && (
+                  <div className="pe-side-toggle-row">
+                    {bannedCovenants.length > 0 && (
+                      <button
+                        type="button"
+                        className={`pe-check-pill is-danger ${excludeBanned ? 'is-active' : ''}`}
+                        onClick={() => setExcludeBanned((v) => !v)}
+                      >
+                        <span>排除本局被 Ban 盟约</span>
+                        <span className="pe-num">{bannedCovenants.length}</span>
+                      </button>
+                    )}
+                    {hasActiveComp && (
+                      <button
+                        type="button"
+                        className={`pe-check-pill ${onlyCompCore ? 'is-active' : ''}`}
+                        onClick={() => setOnlyCompCore((v) => !v)}
+                      >
+                        <span>仅看当前阵容干员</span>
+                        <span className="pe-num">{compOperatorNames.size}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </aside>
             )}
 
@@ -1449,12 +1457,12 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
 
                   <select
                     className="pe-select"
-                    value={sortBy}
+                    value={effectiveSortBy}
                     onChange={(e) => setSortBy(e.target.value as 'tier' | 'name' | 'comp')}
                     aria-label="干员排序"
                   >
                     <option value="tier">按阶数分组</option>
-                    <option value="comp">当前阵容优先</option>
+                    {hasActiveComp && <option value="comp">当前阵容优先</option>}
                     <option value="name">按名称排序</option>
                   </select>
                 </div>
