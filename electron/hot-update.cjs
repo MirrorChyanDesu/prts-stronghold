@@ -245,23 +245,30 @@ function isRetryableNetworkError(error) {
 
 function buildCandidateUrls(rawUrl) {
   const primary = new URL(rawUrl);
-  const candidates = [primary.href];
+  const candidates = [];
   const pushHost = (hostname) => {
-    if (!hostname || hostname === primary.hostname) return;
+    if (!hostname) return;
     const alt = new URL(primary.href);
     alt.hostname = hostname;
     if (!candidates.includes(alt.href)) candidates.push(alt.href);
   };
+  // 存量 v3.0.0 旧壳清单仍携带 ggff.net 下载地址；新版底壳自动将 api.prts325.top 置顶，避免国内首跳触发连接重置
   if (primary.hostname === 'cdn.arknightsprts.ggff.net') {
-    pushHost('api.arknightsprts.ggff.net');
     pushHost('api.prts325.top');
+    pushHost('api.arknightsprts.ggff.net');
+    pushHost('cdn.arknightsprts.ggff.net');
   } else if (primary.hostname === 'api.arknightsprts.ggff.net') {
     pushHost('api.prts325.top');
+    pushHost('api.arknightsprts.ggff.net');
   } else if (primary.hostname === 'cdn.prts325.top') {
+    pushHost('cdn.prts325.top');
     pushHost('api.prts325.top');
     pushHost('api.arknightsprts.ggff.net');
   } else if (primary.hostname === 'api.prts325.top') {
+    pushHost('api.prts325.top');
     pushHost('api.arknightsprts.ggff.net');
+  } else {
+    candidates.push(primary.href);
   }
   return candidates;
 }

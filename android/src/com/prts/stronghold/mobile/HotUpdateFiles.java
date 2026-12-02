@@ -54,29 +54,39 @@ final class HotUpdateFiles {
 
     static List<String> buildCandidateUrls(String raw) {
         List<String> candidates = new ArrayList<>();
-        candidates.add(raw);
         try {
             URI uri = new URI(raw);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
-            List<String> alternates = new ArrayList<>();
+            List<String> orderedHosts = new ArrayList<>();
+            // 存量 v3.0.0 清单兼容 ggff.net，新版底壳优先直连 api.prts325.top 避免国内首跳重置
             if ("cdn.arknightsprts.ggff.net".equals(host)) {
-                alternates.add("api.arknightsprts.ggff.net");
-                alternates.add("api.prts325.top");
+                orderedHosts.add("api.prts325.top");
+                orderedHosts.add("api.arknightsprts.ggff.net");
+                orderedHosts.add("cdn.arknightsprts.ggff.net");
             } else if ("api.arknightsprts.ggff.net".equals(host)) {
-                alternates.add("api.prts325.top");
+                orderedHosts.add("api.prts325.top");
+                orderedHosts.add("api.arknightsprts.ggff.net");
             } else if ("cdn.prts325.top".equals(host)) {
-                alternates.add("api.prts325.top");
-                alternates.add("api.arknightsprts.ggff.net");
+                orderedHosts.add("cdn.prts325.top");
+                orderedHosts.add("api.prts325.top");
+                orderedHosts.add("api.arknightsprts.ggff.net");
             } else if ("api.prts325.top".equals(host)) {
-                alternates.add("api.arknightsprts.ggff.net");
+                orderedHosts.add("api.prts325.top");
+                orderedHosts.add("api.arknightsprts.ggff.net");
             }
-            for (String altHost : alternates) {
-                URI alt = new URI(uri.getScheme(), uri.getRawUserInfo(), altHost, uri.getPort(),
-                    uri.getRawPath(), uri.getRawQuery(), uri.getRawFragment());
-                String altStr = alt.toString();
-                if (!candidates.contains(altStr)) candidates.add(altStr);
+            if (orderedHosts.isEmpty()) {
+                candidates.add(raw);
+            } else {
+                for (String altHost : orderedHosts) {
+                    URI alt = new URI(uri.getScheme(), uri.getRawUserInfo(), altHost, uri.getPort(),
+                        uri.getRawPath(), uri.getRawQuery(), uri.getRawFragment());
+                    String altStr = alt.toString();
+                    if (!candidates.contains(altStr)) candidates.add(altStr);
+                }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            candidates.add(raw);
+        }
         return candidates;
     }
 

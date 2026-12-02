@@ -314,7 +314,8 @@ test('manager applies data live, stages UI on demand, promotes healthy UI and ro
         dataFetches++;
         return new Response(data);
       }
-      assert.equal(url.href, manifest.ui.url);
+      assert.equal(url.hostname, 'api.prts325.top');
+      assert.equal(url.pathname, new URL(manifest.ui.url).pathname);
       return new Response(new ReadableStream({ start(controller) {
         controller.enqueue(zip.subarray(0, 32));
         controller.enqueue(zip.subarray(32));
@@ -512,11 +513,11 @@ test('hot update falls back to directFetchImpl on ERR_CONNECTION_REFUSED and fro
   assert.equal(staged1.stagedUiVersion, '2.1.0-p4');
   assert.deepEqual(calls1, [
     ['primary', 'https://api.prts325.top/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
-    ['primary', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
-    ['direct', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+    ['primary', 'https://api.prts325.top/releases/hot-test/ui.zip'],
+    ['direct', 'https://api.prts325.top/releases/hot-test/ui.zip'],
   ]);
 
-  // 2. Both primary & direct fail on cdn host -> falls back to same path on api host via directFetchImpl.
+  // 2. Both primary & direct fail on preferred api.prts325.top -> falls back to api.arknightsprts.ggff.net via directFetchImpl.
   const fixture2 = workspace(t);
   const calls2 = [];
   const manager2 = createHotUpdateManager({
@@ -532,7 +533,7 @@ test('hot update falls back to directFetchImpl on ERR_CONNECTION_REFUSED and fro
     },
     directFetchImpl: async (url) => {
       calls2.push(['direct', url]);
-      if (new URL(url).hostname === 'cdn.arknightsprts.ggff.net') {
+      if (new URL(url).hostname === 'api.prts325.top') {
         throw new Error('net::ERR_TIMED_OUT');
       }
       return new Response(zip);
@@ -544,8 +545,8 @@ test('hot update falls back to directFetchImpl on ERR_CONNECTION_REFUSED and fro
   assert.equal(staged2.status, 'ready-to-restart');
   assert.equal(staged2.stagedUiVersion, '2.1.0-p4');
   assert.deepEqual(calls2.slice(1), [
-    ['primary', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
-    ['direct', 'https://cdn.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+    ['primary', 'https://api.prts325.top/releases/hot-test/ui.zip'],
+    ['direct', 'https://api.prts325.top/releases/hot-test/ui.zip'],
     ['direct', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
   ]);
 
@@ -574,7 +575,7 @@ test('hot update falls back to directFetchImpl on ERR_CONNECTION_REFUSED and fro
       if (parsed.pathname === '/v1/manifest.json') {
         return Response.json(manifest3);
       }
-      if (parsed.hostname === 'api.arknightsprts.ggff.net') {
+      if (parsed.hostname === 'api.prts325.top') {
         throw new Error('net::ERR_CONNECTION_RESET');
       }
       return new Response(zip);
@@ -590,9 +591,9 @@ test('hot update falls back to directFetchImpl on ERR_CONNECTION_REFUSED and fro
     ['direct', 'https://api.prts325.top/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
     ['primary', 'https://api.arknightsprts.ggff.net/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
     ['direct', 'https://api.arknightsprts.ggff.net/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
-    ['primary', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
-    ['direct', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
     ['primary', 'https://api.prts325.top/releases/hot-test/ui.zip'],
     ['direct', 'https://api.prts325.top/releases/hot-test/ui.zip'],
+    ['primary', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
+    ['direct', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
   ]);
 });

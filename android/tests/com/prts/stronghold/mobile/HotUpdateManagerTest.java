@@ -189,9 +189,9 @@ public final class HotUpdateManagerTest {
             )), "api.prts325.top candidate fallback");
         check(HotUpdateFiles.buildCandidateUrls("https://cdn.arknightsprts.ggff.net/releases/ui.zip")
             .equals(Arrays.asList(
-                "https://cdn.arknightsprts.ggff.net/releases/ui.zip",
+                "https://api.prts325.top/releases/ui.zip",
                 "https://api.arknightsprts.ggff.net/releases/ui.zip",
-                "https://api.prts325.top/releases/ui.zip"
+                "https://cdn.arknightsprts.ggff.net/releases/ui.zip"
             )), "cdn candidate fallback");
     }
     private static void downloadRetries() throws Exception {

@@ -81,24 +81,23 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-03 01:53
-- **同步基线提交**：`c773d17` + 本次 `HANDOFF` 提交
-- **最新验证结果**：`npm test` **396/396 全绿**（`tsc --noEmit` + TS `215/215` + Node `107/107` + Python `74/74`）+ 三端构建（`telemetry` / `plaza` / `stronghold`）全绿 + Chrome CDP 四视口（`1440×900` / `1280×760` / `1024×906` / `1024×700`）逐图验收零遮挡零裁切 + 热切页 `11–49 ms`
+- **最后更新**：2026-12-03 01:58
+- **同步基线提交**：`9f1796d` → 本次热更域名优先与 `3.0.0-p3` 放量提交
+- **最新验证结果**：`npm test` **396/396 全绿**（`tsc --noEmit` + TS `215/215` + Node `107/107` + Python `74/74`）+ Android `HotUpdateFiles.java` `javac` 零错 + 线上 Win/Android 清单与双域实包下载全绿
 - **线上生产实时态**：
-  - **后端 API**：`prts-stronghold-api`（Version `caf2c98d-e33b-4c74-95c1-0d73fdd1e05a`），已绑定 `api.prts325.top` / `cdn.prts325.top`（兼容 `.ggff.net`）；新增匿名 `/v1/comps/sync` 边缘缓存 + `ETag`/`304` + 写操作实时失效、`HEAD /health`、`manifest` `stale-while-revalidate=300`；D1/R2/DirectMail 熔断正常。
-  - **网页广场**：`https://plaza.prts325.top`（`prts-stronghold-plaza` Version `28e8f66e-20e5-4d67-b5db-e7d27d716460`），`wrangler.plaza.toml` 已固化自定义域名；首屏剥离 641 KB `data-opref` 预加载、加 `preconnect`、改图鉴悬停按需预热、HTML 改 `no-cache` 协商复用。
+  - **后端 API**：`prts-stronghold-api`（Version `caf2c98d-e33b-4c74-95c1-0d73fdd1e05a`），已绑定 `api.prts325.top` / `cdn.prts325.top`（兼容 `.ggff.net`）；支持匿名 `/v1/comps/sync` 边缘缓存 + `ETag`/`304` + 写操作实时失效、`HEAD /health`、`manifest` `stale-while-revalidate=300`；D1/R2/DirectMail 熔断正常。
+  - **网页广场**：`https://plaza.prts325.top`（`prts-stronghold-plaza` Version `28e8f66e-20e5-4d67-b5db-e7d27d716460`），`wrangler.plaza.toml` 已固化自定义域名；首屏剥离 641 KB `data-opref` 预加载、加 `preconnect`、改图鉴悬停按需预热。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I（`act3autochess-v3_1_1`）共 **29 套**可见线上阵容（**24 套 `@官方` 森空岛高质去重 `plaza-skland-*`** + 5 套玩家共创）+ 序列 0 历史 41 套。
-  - **KV `stable` 热更现网（双层 `3.x` 通道，底壳基线 `9c42bbf` / `4ee4998`）**：
-    - `stronghold/win`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p2`）｜ `3.1.0` → **`3.1.0-p6`**（`hot-3x-p7/PRTS-HotUI-stronghold-3.1.0-p6.zip`，`2,045,808 B`，`sha256=0d9c6c3a22697fce…`，`x-prts-asset-origin: kv`）
-    - `stronghold/android`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p2`）｜ `3.1.0` → **`3.1.0-p4`**（`hot-3x-p4`）
+  - **KV `stable` 热更现网（双层 `3.x` 通道，顶层 `ui=null`）**：
+    - `stronghold/win`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3/PRTS-HotUI-stronghold-p3.zip`，`2,045,808 B`，`sha256=0d9c6c3a22697fce…`）｜ `3.1.0` → **`3.1.0-p6`**（`hot-3x-p7/PRTS-HotUI-stronghold-3.1.0-p6.zip`，保留未动）
+    - `stronghold/android`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3/PRTS-HotUI-stronghold-android-p3.zip`，`1,873,199 B`，`sha256=dd93080281f11036…`）｜ `3.1.0` → **`3.1.0-p5`**（`hot-3x-p8/PRTS-HotUI-stronghold-android-p5.zip`，`1,873,199 B`）
     - `telemetry/win` & `telemetry/android`：`3.0.0` → **`3.0.0-p1`**（`hot-300-p2`）｜ `3.1.0` → `ui=null`
-  - **最新原生底壳**：本机 `release/` 已存 `v3.0.0` 四端公开包 + `v3.1.0` 双端超管自测包（2026-12-02 构建，不入 Git）；夸克网盘对外分流 `v3.0.0`，GitHub Releases Latest 为 `v2.2.0`。
+  - **最新原生底壳**：本机 `release/PRTS-Stronghold-Full-3.0.0-Win64.exe` 已重打最新 `v3.0.0` 便携版（`150,912,583 B`，`sha256=3b94b81648375a89…`，含最新主进程 `api.prts325.top` 优先热更与 `plaza-net` 旁路，与全员共用 `3.0.0` 热更通道，不入 Git）；夸克网盘可按需静默替换为该同号 `3.0.0` EXE。
 - **近期核心改动（12-02 ~ 12-03）**：
-  - `fc050d0` / `17b7c6e`：按 12.2 `V3_1_1` 校准首领 DPS 棋子映射、拦截 `#301→刻刀` DIY 撞号、支持 5/6 本双本位外援，并完成 `3.0.0` 四端公开热更放量。
-  - 线上 D1 完成首轮 24 套 `12-02` 森空岛精选阵容迁移（`@官方`）；`47ae387` / `76dca2a` 完成第 2 轮复盘规则沉淀并升级上下班交接规范。
   - `2aa5c8a`：落地 `prtsEndpoints.ts` 单源端点、图床/工单媒体回退、接口总超时与非幂等 POST 防重放、`plaza-net` `gzip/br` 与取消信号、Worker 边缘缓存及网页广场首屏减重 604 KB。
-  - `c773d17`（本次）：修复宽屏/1280×760/半屏 1024×906/1024×700 全尺寸下阵容卡盟约遮挡、`.d-fit` 半截裁字与底栏丢失；移除可露希尔主题 `background-attachment: fixed` 与根级无效 `:has()`、将主面板转为不透明色、工坊 209 干员池加 `content-visibility: auto`、`plazaSyncStore` 加 `WeakMap` 与 0-delta 引用复用、全五域隐藏零重渲染并同步发布 `stronghold/win` **`3.1.0-p6`** 测试热更。
+  - `c773d17` / `9f1796d`：修复四视口阵容卡裁切遮挡、优化可露希尔主题重绘与页签切换流畅度并推 `stronghold/win` `3.1.0-p6`。
+  - **本次提交**：调整 PC `hot-update.cjs` 与 Android `HotUpdateFiles.java` 下载候选顺序（遇到 `.ggff.net` 自动优先直连 `api.prts325.top`）；重打最新同号 `v3.0.0` Windows 便携版 EXE；完成 `stronghold/win` `3.0.0-p3` 及 `stronghold/android` `3.0.0-p3` / `3.1.0-p5` KV 热更放量与双域校验。
 - **未完成项 / 代码与线上差异 / 下次接续第一步**：
-  1. **测试端验收与放量**：在 `v3.1.0` 客户端拉取 **`3.1.0-p6`** 验证卡片多窗口显示、切页流畅度与网络稳定性；验收无误且获指令后再推 `3.0.0` 公开热更。
-  2. **原生底壳重打窗口**：存量 `v3.0.0` 底壳的 Electron 主进程（`plaza-net.cjs`、`hot-update.cjs`）与安卓底壳（`GuideWebView` CSP、`HotUpdateFiles`）仍为旧版，待验收后择机重打 `v3.0.1` 替换夸克网盘安装包。
+  1. **定向验证与网盘静默替换**：将 `release/PRTS-Stronghold-Full-3.0.0-Win64.exe` 发给 `.ggff.net` 被重置用户实测；确认无误后可静默替换夸克网盘中的 `3.0.0` Windows 包，让新用户直连 `api.prts325.top` 而不打扰已正常使用的老用户。
+  2. **长期国内直连（可选）**：如后续完成域名 ICP 备案，可将 `plaza.prts325.top` 与静态媒体切入国内 CDN 进一步消除跨海抖动。
   3. **周期运营排期**：按 `.agents/skills/skland-import` 每隔几天增量迁移森空岛新优质阵容；`self-retrospective` 当前 `iteration_count = 2`（满 6 轮自动触发规则库瘦身专场）。
