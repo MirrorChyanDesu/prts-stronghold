@@ -257,6 +257,29 @@ test('tier V and VI list all assists after shop units and export the selected de
   assert.ok(!w.filterCatalogOperators(catalog, {tier: 4}).some(op => op.isAssist));
 });
 
+test('computeAllStagesAlliances deduplicates operators across stages and gates transfer bonds by 变形同构体', () => {
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  const [s1, s2] = lineup.stages;
+  lineup = w.addUnitToStage(lineup, s1.id, '折桠', catalog).lineup;
+  lineup = w.addUnitToStage(lineup, s1.id, '幽灵鲨', catalog).lineup;
+  lineup = w.addUnitToStage(lineup, s2.id, '折桠', catalog).lineup;
+  lineup = w.addUnitToStage(lineup, s2.id, '砾', catalog).lineup;
+  lineup = w.addUnitToStage(lineup, s2.id, '玛恩纳', catalog).lineup;
+  // Stage 1 仅装维式重锤（未装变形同构体）：不计维多利亚
+  lineup = w.toggleEquipOnUnit(lineup, s1.id, '折桠', '维式重锤', catalog);
+  let merged = Object.fromEntries(w.computeAllStagesAlliances(lineup, catalog).map(a => [a.name, a.count]));
+  assert.equal(merged['乌萨斯'], 1);
+  assert.equal(merged['卡西米尔'], 2);
+  assert.equal(merged['不屈'], 3);
+  assert.equal(merged['维多利亚'], undefined);
+
+  // 同干员补装变形同构体后，立刻计入 1 维多利亚；即使多阶段也有折桠，乌萨斯仍保持去重后 1
+  lineup = w.toggleEquipOnUnit(lineup, s1.id, '折桠', w.SHAPESHIFTER_EQUIP_NAME, catalog);
+  merged = Object.fromEntries(w.computeAllStagesAlliances(lineup, catalog).map(a => [a.name, a.count]));
+  assert.equal(merged['维多利亚'], 1);
+  assert.equal(merged['乌萨斯'], 1);
+});
+
 test('assist stage members contribute covenants, retain default skills and display badges in both pickers', () => {
   let lineup = w.createDefaultWorkshopLineup(catalog);
   const stage = lineup.stages[2].id;
@@ -381,11 +404,13 @@ test('units, prep-only covenants, transfer gear and explicit requirements surviv
   l = w.toggleAllianceRequired(l,'炎');
   l = w.toggleEquipOnUnit(l,id,'甲','炎国短刀',c);
   l = w.toggleEquipOnUnit(l,id,'乙','精准狙击镜',c);
+  assert.ok(!l.alliances.some(a=>a.name==='精准'));
+  l = w.toggleEquipOnUnit(l,id,'乙',w.SHAPESHIFTER_EQUIP_NAME,c);
   l = w.togglePrepZoneUnit(l,'甲',id,c);
   l = w.togglePrepZoneUnit(l,'丁',id,c);
   assert.deepEqual(Object.fromEntries(l.alliances.map(a => [a.name,a.count])),{炎:3,远见:1,精准:1,投资人:1,奇迹:1});
   assert.equal(l.alliances.find(a => a.name==='炎')?.required,false);
-  l = w.toggleEquipOnUnit(l,id,'乙','精准狙击镜',c);
+  l = w.toggleEquipOnUnit(l,id,'乙',w.SHAPESHIFTER_EQUIP_NAME,c);
   assert.ok(!l.alliances.some(a=>a.name==='精准'));
   l = w.copyUnitToNextStage(l,id,'乙',c);
   l = w.copyUnitToNextStage(l,id,'乙',c);
@@ -489,11 +514,14 @@ test('official and community guides replicate into contiguous, editable, seriali
 });
 test('guide projection drives real ban scoring and round tracker; validation anchors identify missing content', () => {
   let l=w.createDefaultWorkshopLineup();
-  assert.deepEqual(w.validateWorkshopLineup(l).issues.map(i=>i.field),['title','units','instruction']);
+  assert.deepEqual(w.validateWorkshopLineup(l).issues.map(i=>i.field),['title','units']);
   assert.equal(w.validateWorkshopLineup({...l,stages:[]}).issues[1].field,'stages');
+  assert.deepEqual(w.validateWorkshopLineup({...l,title:'A'}).issues.map(i=>i.field),['title','units']);
   const id=l.stages[0].id;
   l={...l,title:'测试阵容'};
   for(const op of ['折桠','砾','灰喉']) l=w.addUnitToStage(l,id,op).lineup;
+  assert.equal(w.validateWorkshopLineup(l).valid,true);
+  assert.ok(w.workshopLineupToMetaCompGuide(l).phases.length>=1);
   l=w.updateStageMeta(l,id,{stageNote:'拿对子\n留钱',gearNote:'有锤先拿'});
   l=w.updateStageUnit(l,id,'砾',{isCore:true,skill:2,note:'关键',equips:['维式重锤']});
   l=w.updateStageUnit(l,id,'折桠',{equips:['精准狙击镜','炎国短刀'],note:'留在场上'});

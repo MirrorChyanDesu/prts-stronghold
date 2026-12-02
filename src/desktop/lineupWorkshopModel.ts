@@ -133,9 +133,22 @@ function operator(name: string, catalog: SeasonCatalog) {
 function unitFor(name: string, op?: SeasonOperatorEntry): WorkshopUnit {
   return {opId: op?.name ?? name, tier: op?.tier ?? 1, skill: 0, isCore: false, equips: [], note: ''};
 }
-function collectStageAllianceMembers(
-  lineup: Pick<WorkshopLineup, 'stages' | 'prepZone'>,
-  stageId: string,
+export const SHAPESHIFTER_EQUIP_NAME = '变形同构体';
+
+export function hasShapeshifterEquip(
+  equips: readonly string[],
+  catalog: SeasonCatalog = getActiveSeasonCatalog(),
+): boolean {
+  return equips.some(item => {
+    if (item === SHAPESHIFTER_EQUIP_NAME) return true;
+    const equip = catalog.equips.find(e => e.name === item || e.id === item);
+    return equip?.name === SHAPESHIFTER_EQUIP_NAME;
+  });
+}
+
+function collectUnitsAllianceMembers(
+  units: readonly WorkshopUnit[],
+  prepZone: readonly string[],
   catalog: SeasonCatalog,
 ) {
   const members = new Map<string, Set<string>>();
@@ -149,18 +162,19 @@ function collectStageAllianceMembers(
     record(members, name, bond);
     record(isAssist ? assistMembers : regularMembers, name, bond);
   }
-  const stage = lineup.stages.find(s => s.id === stageId);
-  for (const unit of stage?.units ?? []) {
+  for (const unit of units) {
     const op = operator(unit.opId, catalog);
     const name = op?.name ?? unit.opId;
     const isAssist = op?.isAssist === true;
     for (const bond of op?.covenants ?? []) count(name, bond, isAssist);
-    for (const item of unit.equips) {
-      const equip = catalog.equips.find(e => e.name === item || e.id === item);
-      if (equip?.category === '转职装备' && equip.covenant) count(name, equip.covenant, false);
+    if (hasShapeshifterEquip(unit.equips, catalog)) {
+      for (const item of unit.equips) {
+        const equip = catalog.equips.find(e => e.name === item || e.id === item);
+        if (equip?.category === '转职装备' && equip.covenant) count(name, equip.covenant, false);
+      }
     }
   }
-  for (const name of lineup.prepZone) {
+  for (const name of prepZone) {
     const op = operator(name, catalog);
     if (!op) continue;
     const isAssist = op.isAssist === true;
@@ -170,8 +184,19 @@ function collectStageAllianceMembers(
   }
   return { members, assistMembers, regularMembers };
 }
-export function computeLineupAlliances(lineup: WorkshopLineup, activeStageId: string, catalog = getActiveSeasonCatalog()): WorkshopAlliance[] {
-  const { members } = collectStageAllianceMembers(lineup, activeStageId, catalog);
+function collectStageAllianceMembers(
+  lineup: Pick<WorkshopLineup, 'stages' | 'prepZone'>,
+  stageId: string,
+  catalog: SeasonCatalog,
+) {
+  const stage = lineup.stages.find(s => s.id === stageId);
+  return collectUnitsAllianceMembers(stage?.units ?? [], lineup.prepZone, catalog);
+}
+function mapAllianceEntries(
+  members: Map<string, Set<string>>,
+  lineup: Pick<WorkshopLineup, 'alliances' | 'allianceRequirements'>,
+  catalog: SeasonCatalog,
+): WorkshopAlliance[] {
   return Array.from(members, ([name, ops]) => {
     const core = catalog.coreCovenants.includes(name);
     const old = lineup.alliances.find(a => a.name === name);
@@ -179,6 +204,22 @@ export function computeLineupAlliances(lineup: WorkshopLineup, activeStageId: st
     const override = Object.hasOwn(lineup.allianceRequirements ?? {}, name) ? lineup.allianceRequirements![name] : previousOverride;
     return {name, count: ops.size, required: override ?? (core && ops.size >= 3)};
   });
+}
+export function computeLineupAlliances(lineup: WorkshopLineup, activeStageId: string, catalog = getActiveSeasonCatalog()): WorkshopAlliance[] {
+  const { members } = collectStageAllianceMembers(lineup, activeStageId, catalog);
+  return mapAllianceEntries(members, lineup, catalog);
+}
+export function computeAllStagesAlliances(
+  lineup: Pick<WorkshopLineup, 'stages' | 'prepZone' | 'alliances' | 'allianceRequirements'>,
+  catalog = getActiveSeasonCatalog(),
+): WorkshopAlliance[] {
+  const allUnits = lineup.stages.flatMap(s => s.units);
+  const { members } = collectUnitsAllianceMembers(allUnits, lineup.prepZone, catalog);
+  return mapAllianceEntries(members, lineup, catalog).sort((a, b) =>
+    Number(b.required) - Number(a.required)
+    || b.count - a.count
+    || Number(catalog.coreCovenants.includes(b.name)) - Number(catalog.coreCovenants.includes(a.name)),
+  );
 }
 export function getAssistOnlyAllianceNames(
   lineup: Pick<WorkshopLineup, 'stages' | 'prepZone'>,
@@ -219,11 +260,20 @@ function withAlliances(lineup: WorkshopLineup, stageId: string, catalog: SeasonC
   const targetStageId = terminalAllianceStageId(lineup, stageId);
   return {...lineup, alliances: computeLineupAlliances(lineup, targetStageId, catalog)};
 }
-export function toggleAllianceRequired(lineup: WorkshopLineup, name: string) {
+export function toggleAllianceRequired(
+  lineup: WorkshopLineup,
+  name: string,
+  fallbackCurrentRequired = false,
+) {
   const current = lineup.alliances.find(a => a.name === name);
-  if (!current) return {...lineup};
-  return {...lineup, allianceRequirements: {...lineup.allianceRequirements, [name]: !current.required},
-    alliances: lineup.alliances.map(a => a === current ? {...a, required: !a.required} : a)};
+  const nextRequired = current ? !current.required : !fallbackCurrentRequired;
+  return {
+    ...lineup,
+    allianceRequirements: {...lineup.allianceRequirements, [name]: nextRequired},
+    alliances: current
+      ? lineup.alliances.map(a => a === current ? {...a, required: nextRequired} : a)
+      : lineup.alliances,
+  };
 }
 function editUnits(lineup: WorkshopLineup, id: string, edit: (units: WorkshopUnit[]) => WorkshopUnit[], catalog: SeasonCatalog) {
   const stages = lineup.stages.map(s => s.id === id ? {...s, units: edit(s.units)} : s);
@@ -386,12 +436,18 @@ export interface WorkshopValidationIssue {
 }
 export function validateWorkshopLineup(lineup: WorkshopLineup) {
   const issues: WorkshopValidationIssue[] = [];
-  if (!lineup.title.trim()) issues.push({message: '请填写阵容标题', view: 'overview', field: 'title'});
-  if (!lineup.stages.length) issues.push({message: '请添加至少一个阶段', view: 'stages', field: 'stages'});
-  else if (!lineup.stages.some(s => new Set(s.units.map(u => u.opId)).size >= 3)) {
-    issues.push({message: '请在至少一个阶段加入三名干员', view: 'stages', field: 'units', stageId: finalStageId(lineup)});
+  const trimmedTitle = lineup.title.trim();
+  if (!trimmedTitle) {
+    issues.push({message: '请填写阵容标题（2–28 字）', view: 'overview', field: 'title'});
+  } else if (trimmedTitle.length < 2) {
+    issues.push({message: '阵容标题至少填写 2 个字', view: 'overview', field: 'title'});
   }
-  if (!lineup.rounds.find(r => r.round === 1)?.instruction.trim()) issues.push({message: '请填写 R1 指令', view: 'rounds', field: 'instruction', round: 1});
+  if (!lineup.stages.length) {
+    issues.push({message: '请添加至少一个阶段', view: 'stages', field: 'stages'});
+  } else if (!lineup.stages.some(s => new Set(s.units.map(u => u.opId)).size >= 3)) {
+    const targetStage = [...lineup.stages].sort((a, b) => b.units.length - a.units.length)[0] ?? lineup.stages[0];
+    issues.push({message: '请在至少一个阶段加入 3 名干员', view: 'stages', field: 'units', stageId: targetStage?.id});
+  }
   return {valid: issues.length === 0, issues};
 }
 
