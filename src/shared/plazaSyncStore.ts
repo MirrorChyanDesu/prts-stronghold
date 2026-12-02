@@ -88,23 +88,40 @@ export async function saveCachedPlazaState(state: PlazaCacheState): Promise<void
   });
 }
 
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function mergePlazaSyncDelta(
   prev: PlazaCacheState,
   delta: PlazaSyncResponse,
   options: { isFullRefresh?: boolean; hasSession?: boolean } = {},
 ): PlazaCacheState {
-  const nextMap: Record<string, PlazaCompRecord> = options.isFullRefresh ? {} : { ...prev.itemsById };
-  for (const id of delta.deletedIds || []) {
-    delete nextMap[id];
+  const deletedIds = delta.deletedIds || [];
+  const items = delta.items || [];
+  const hasMapMutation = Boolean(options.isFullRefresh || deletedIds.length > 0 || items.length > 0);
+  let nextMap: Record<string, PlazaCompRecord> = prev.itemsById;
+  if (hasMapMutation) {
+    nextMap = options.isFullRefresh ? {} : { ...prev.itemsById };
+    for (const id of deletedIds) {
+      delete nextMap[id];
+    }
+    for (const item of items) {
+      nextMap[item.id] = item;
+    }
   }
-  for (const item of delta.items || []) {
-    nextMap[item.id] = item;
-  }
+  const rawLiked = options.hasSession ? (delta.viewerVotes?.likedIds ?? []) : prev.likedIds;
+  const rawFavorited = options.hasSession ? (delta.viewerVotes?.favoritedIds ?? []) : prev.favoritedIds;
   return {
     lastSyncAt: delta.serverTime || prev.lastSyncAt,
     itemsById: nextMap,
-    likedIds: options.hasSession ? [...(delta.viewerVotes?.likedIds ?? [])] : prev.likedIds,
-    favoritedIds: options.hasSession ? [...(delta.viewerVotes?.favoritedIds ?? [])] : prev.favoritedIds,
+    likedIds: sameStringArray(prev.likedIds, rawLiked) ? prev.likedIds : [...rawLiked],
+    favoritedIds: sameStringArray(prev.favoritedIds, rawFavorited) ? prev.favoritedIds : [...rawFavorited],
   };
 }
 
@@ -198,14 +215,47 @@ export function applyLocalPlazaCommentCount(prev: PlazaCacheState, compId: strin
   };
 }
 
-export function buildPlazaGuidesAndMaps(
-  cache: PlazaCacheState,
-  catalog: SeasonCatalog,
-): {
+interface BuiltPlazaBundle {
   plazaGuides: MetaCompGuide[];
   plazaMapPositions: Record<string, Record<string, WorkshopFormation[]>>;
   builtinStatsById: Record<string, { likeCount: number; commentCount: number; favoriteCount: number; updatedAt: string }>;
-} {
+}
+
+interface CachedConvertedRecord {
+  guide: MetaCompGuide;
+  mapPositions?: Record<string, WorkshopFormation[]>;
+}
+
+const bundleCacheByCatalog = new WeakMap<SeasonCatalog, WeakMap<Record<string, PlazaCompRecord>, BuiltPlazaBundle>>();
+const recordCacheByCatalog = new WeakMap<SeasonCatalog, WeakMap<PlazaCompRecord, CachedConvertedRecord | null>>();
+
+function getCatalogBundleCache(catalog: SeasonCatalog): WeakMap<Record<string, PlazaCompRecord>, BuiltPlazaBundle> {
+  let map = bundleCacheByCatalog.get(catalog);
+  if (!map) {
+    map = new WeakMap();
+    bundleCacheByCatalog.set(catalog, map);
+  }
+  return map;
+}
+
+function getCatalogRecordCache(catalog: SeasonCatalog): WeakMap<PlazaCompRecord, CachedConvertedRecord | null> {
+  let map = recordCacheByCatalog.get(catalog);
+  if (!map) {
+    map = new WeakMap();
+    recordCacheByCatalog.set(catalog, map);
+  }
+  return map;
+}
+
+export function buildPlazaGuidesAndMaps(
+  cache: PlazaCacheState,
+  catalog: SeasonCatalog,
+): BuiltPlazaBundle {
+  const bundleCache = getCatalogBundleCache(catalog);
+  const cachedBundle = bundleCache.get(cache.itemsById);
+  if (cachedBundle) return cachedBundle;
+
+  const recordCache = getCatalogRecordCache(catalog);
   const plazaGuides: MetaCompGuide[] = [];
   const plazaMapPositions: Record<string, Record<string, WorkshopFormation[]>> = {};
   const builtinStatsById: Record<string, { likeCount: number; commentCount: number; favoriteCount: number; updatedAt: string }> = {};
@@ -220,42 +270,57 @@ export function buildPlazaGuidesAndMaps(
       };
       continue;
     }
-    try {
-      const converted = workshopLineupToMetaCompGuide(
-        {
-          ...record.lineup,
-          id: record.id,
-          cloudCompId: record.id,
-          origin: 'plaza',
-          source: 'community',
-          likeCount: record.likeCount,
-          commentCount: record.commentCount,
-          favoriteCount: record.favoriteCount,
-          updatedAt: record.updatedAt,
-          author: { nickname: record.authorNickname },
-        },
-        catalog,
-      );
-      plazaGuides.push({
-        ...converted,
-        id: record.id,
-        cloudCompId: record.id,
-        sourceKind: 'plaza',
-        authorId: record.authorId,
-        authorNickname: record.authorNickname,
-        likeCount: record.likeCount,
-        commentCount: record.commentCount,
-        favoriteCount: record.favoriteCount,
-        updatedAt: record.updatedAt,
-      });
-      if (record.lineup.mapPositions && Object.keys(record.lineup.mapPositions).length > 0) {
-        plazaMapPositions[record.id] = record.lineup.mapPositions;
+    let convertedEntry = recordCache.get(record);
+    if (convertedEntry === undefined) {
+      try {
+        const converted = workshopLineupToMetaCompGuide(
+          {
+            ...record.lineup,
+            id: record.id,
+            cloudCompId: record.id,
+            origin: 'plaza',
+            source: 'community',
+            likeCount: record.likeCount,
+            commentCount: record.commentCount,
+            favoriteCount: record.favoriteCount,
+            updatedAt: record.updatedAt,
+            author: { nickname: record.authorNickname },
+          },
+          catalog,
+        );
+        convertedEntry = {
+          guide: {
+            ...converted,
+            id: record.id,
+            cloudCompId: record.id,
+            sourceKind: 'plaza',
+            authorId: record.authorId,
+            authorNickname: record.authorNickname,
+            likeCount: record.likeCount,
+            commentCount: record.commentCount,
+            favoriteCount: record.favoriteCount,
+            updatedAt: record.updatedAt,
+          },
+          mapPositions: record.lineup.mapPositions && Object.keys(record.lineup.mapPositions).length > 0
+            ? record.lineup.mapPositions
+            : undefined,
+        };
+      } catch {
+        // skip malformed cached record safely
+        convertedEntry = null;
       }
-    } catch {
-      // skip malformed cached record safely
+      recordCache.set(record, convertedEntry);
+    }
+    if (convertedEntry) {
+      plazaGuides.push(convertedEntry.guide);
+      if (convertedEntry.mapPositions) {
+        plazaMapPositions[record.id] = convertedEntry.mapPositions;
+      }
     }
   }
 
   plazaGuides.sort((a, b) => (b.likeCount ?? 0) - (a.likeCount ?? 0) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  return { plazaGuides, plazaMapPositions, builtinStatsById };
+  const result: BuiltPlazaBundle = { plazaGuides, plazaMapPositions, builtinStatsById };
+  bundleCache.set(cache.itemsById, result);
+  return result;
 }

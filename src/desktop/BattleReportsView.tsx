@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Activity, BarChart3, ChevronDown, FileDown, Layers, ListTree, Radio, RotateCcw, Swords } from 'lucide-react';
 import { BossRoutes } from '../components/BossRoutes';
 import { ImageLightboxModal } from '../components/ImageLightboxModal';
@@ -41,7 +41,7 @@ const shortStatus: Record<ReportStatus, string> = { starting: '启动中', waiti
 const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 type Tab = keyof typeof TABS;
 
-export default function BattleReportsView({
+function BattleReportsViewInner({
   api,
   visible,
   sourceLabel,
@@ -67,6 +67,10 @@ export default function BattleReportsView({
     restarting?: boolean;
   };
 }) {
+  const [hasOpened, setHasOpened] = useState(visible);
+  useEffect(() => {
+    if (visible && !hasOpened) setHasOpened(true);
+  }, [hasOpened, visible]);
   const [localRecords, setLocalRecords] = useState<ReportRecords>({ history: [] });
   const localStorageCtrl = useReportPersistence({ records: localRecords, setRecords: setLocalRecords, disabled: Boolean(shared) });
   const storage = shared?.storage ?? localStorageCtrl;
@@ -174,8 +178,8 @@ export default function BattleReportsView({
     setPreviewFilter(null);
     setTab(nextTab);
   };
-  if (!visible) return null;
-  return <main className="desktop-page d-report-page">
+  if (!hasOpened && !visible) return null;
+  return <main className="desktop-page d-report-page" hidden={!visible}>
     <section className="d-report-shell" aria-label="本地战报">
       <header className="d-report-context">
         <label className="d-match-select"><select aria-label="选择对局" value={entry && entry.key !== records.live?.key ? entry.key : ''}
@@ -271,3 +275,10 @@ export default function BattleReportsView({
     </section>
   </main>;
 }
+
+const BattleReportsView = React.memo(
+  BattleReportsViewInner,
+  (prev, next) => !prev.visible && !next.visible && prev.shared?.records.live?.key === next.shared?.records.live?.key,
+);
+
+export default BattleReportsView;

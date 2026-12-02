@@ -90,3 +90,47 @@ test('mergePlazaSyncDelta applies upserts, deletions, and viewerVotes cleanly', 
   const deleted = applyLocalPlazaCompDelete(commented, 'plaza-abc2');
   assert.equal(deleted.itemsById['plaza-abc2'], undefined);
 });
+
+test('mergePlazaSyncDelta and buildPlazaGuidesAndMaps preserve object references on 0-delta sync', () => {
+  const catalog = getActiveSeasonCatalog();
+  const plaza1 = makeRecord('plaza-ref1', 'plaza', { likeCount: 10 });
+  const plaza2 = makeRecord('plaza-ref2', 'plaza', { likeCount: 3 });
+  const initial = mergePlazaSyncDelta(
+    EMPTY_PLAZA_CACHE,
+    {
+      ok: true,
+      serverTime: '2026-12-02T12:00:00.000Z',
+      items: [plaza1, plaza2],
+      deletedIds: [],
+      viewerVotes: { likedIds: ['plaza-ref1'], favoritedIds: [] },
+    },
+    { isFullRefresh: true, hasSession: true },
+  );
+  const built1 = buildPlazaGuidesAndMaps(initial, catalog);
+
+  // Empty incremental sync must reuse itemsById and cached converted bundle
+  const noOp = mergePlazaSyncDelta(
+    initial,
+    {
+      ok: true,
+      serverTime: '2026-12-02T12:05:00.000Z',
+      items: [],
+      deletedIds: [],
+      viewerVotes: { likedIds: ['plaza-ref1'], favoritedIds: [] },
+    },
+    { isFullRefresh: false, hasSession: true },
+  );
+  assert.equal(noOp.itemsById, initial.itemsById);
+  assert.equal(noOp.likedIds, initial.likedIds);
+  const built2 = buildPlazaGuidesAndMaps(noOp, catalog);
+  assert.equal(built2, built1);
+
+  // Patching only plaza1 reuses plaza2's already-converted guide reference
+  const patched = applyLocalPlazaCommentCount(noOp, 'plaza-ref1', 15);
+  const built3 = buildPlazaGuidesAndMaps(patched, catalog);
+  assert.notEqual(built3, built1);
+  const oldRef2 = built1.plazaGuides.find(g => g.id === 'plaza-ref2');
+  const newRef2 = built3.plazaGuides.find(g => g.id === 'plaza-ref2');
+  assert.equal(newRef2, oldRef2);
+  assert.equal(built3.plazaGuides.find(g => g.id === 'plaza-ref1')?.commentCount, 15);
+});

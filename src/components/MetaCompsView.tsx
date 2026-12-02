@@ -650,4 +650,4 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
       </div>
     </DesktopDialog>}
   </main>;
-});
+}, (prev, next) => !prev.visible && !next.visible);

@@ -103,12 +103,18 @@ interface Props {
   radio: TacticalRadioController;
 }
 
-export function FunToolsView({ visible, radio }: Props) {
+export const FunToolsView = React.memo(function FunToolsView({ visible, radio }: Props) {
+  const [hasOpened, setHasOpened] = useState(visible);
+  useEffect(() => {
+    if (visible && !hasOpened) setHasOpened(true);
+  }, [hasOpened, visible]);
   const [activeTab, setActiveTab] = useState<FunToolTab>('radio');
   const [pickerSlot, setPickerSlot] = useState<RadioSlotId | null>(null);
   const [dragOverSlot, setDragOverSlot] = useState<RadioSlotId | null>(null);
   const [busyUpload, setBusyUpload] = useState(false);
   const pickerUploadInputRef = useRef<HTMLInputElement | null>(null);
+
+  if (!hasOpened && !visible) return null;
 
   const { config } = radio;
   const anyCustomized = RADIO_SLOTS.some(s => isSlotCustomized(s.id, config.slots[s.id])) || config.customTracks.length > 0;
@@ -502,4 +508,4 @@ export function FunToolsView({ visible, radio }: Props) {
       )}
     </div>
   );
-}
+}, (prev, next) => !prev.visible && !next.visible);

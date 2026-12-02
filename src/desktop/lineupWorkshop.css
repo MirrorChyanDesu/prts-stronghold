@@ -2003,6 +2003,8 @@
   color: var(--w-text);
   text-align: left;
   min-width: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 46px;
 }
 
 .w-pool-card:hover {
@@ -2075,6 +2077,8 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: #141820;
   overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 

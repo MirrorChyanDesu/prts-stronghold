@@ -339,7 +339,6 @@ html[data-theme="closure"]:not(.prts-hud-transparent) body {
     linear-gradient(to bottom, rgba(92, 114, 255, 0.08) 1px, transparent 1px),
     var(--closure-bg) !important;
   background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px, 24px 24px, 100% 100% !important;
-  background-attachment: fixed;
   color: #eef3ff;
 }
 
@@ -355,9 +354,9 @@ html[data-theme="closure"] ::-webkit-scrollbar-thumb:hover {
 
 /* ==================== GLOBAL TOP HEADER ==================== */
 html[data-theme="closure"] .d-global-header {
-  background: rgba(11, 13, 40, 0.94);
+  background: #0b0d28;
   border-bottom: 2px solid #2b3ef0;
-  box-shadow: 0 4px 22px rgba(28, 242, 255, 0.12);
+  box-shadow: 0 4px 16px rgba(28, 242, 255, 0.12);
 }
 html[data-theme="closure"] .d-brand-mark,
 html[data-theme="closure"] .d-brand-chip,
@@ -445,7 +444,7 @@ html[data-theme="closure"] .d-comps-panel,
 html[data-theme="closure"] .d-guide-shell,
 html[data-theme="closure"] .d-guide-card,
 html[data-theme="closure"] .d-guide-stage-panel {
-  background-color: rgba(17, 19, 52, 0.90);
+  background-color: #101334;
   border-color: #3444b2;
 }
 html[data-theme="closure"] .desktop-page {
@@ -456,7 +455,7 @@ html[data-theme="closure"] .d-step {
   color: #ffffff;
 }
 html[data-theme="closure"] .d-comp-card {
-  background: linear-gradient(180deg, rgba(22, 26, 68, 0.94), rgba(14, 17, 46, 0.96));
+  background: linear-gradient(180deg, #161a44, #0e112e);
   border-color: #3b49b8;
   box-shadow: 3px 3px 0 rgba(35, 53, 240, 0.42);
 }
@@ -536,7 +535,7 @@ html[data-theme="closure"] .w-panel,
 html[data-theme="closure"] .w-drawer,
 html[data-theme="closure"] .w-stage-card,
 html[data-theme="closure"] .w-round-box {
-  background: rgba(16, 19, 52, 0.94);
+  background: #101334;
   border-color: #3b49b8;
 }
 html[data-theme="closure"] .w-topbar-primary {
@@ -699,7 +698,7 @@ html[data-theme="closure"] .pe-shell {
   color: #eef3ff;
 }
 html[data-theme="closure"] .pe-header {
-  background: rgba(11, 14, 42, 0.94);
+  background: #0b0e2a;
   border-bottom: 1px solid #2b3ef0;
 }
 html[data-theme="closure"] .pe-tabs {
@@ -745,7 +744,7 @@ html[data-theme="closure"] .pe-search-kbd {
 }
 
 html[data-theme="closure"] .pe-sidebar {
-  background: rgba(13, 16, 46, 0.92);
+  background: #0d102e;
   border-right-color: #2b3ef0;
 }
 html[data-theme="closure"] .pe-side-section-label {
@@ -801,7 +800,7 @@ html[data-theme="closure"] .pe-check-pill.is-danger.is-active {
 }
 
 html[data-theme="closure"] .pe-toolbar {
-  background: rgba(12, 15, 44, 0.9);
+  background: #0c0f2c;
   border-bottom-color: #2b3ef0;
 }
 html[data-theme="closure"] .pe-stat-num {
@@ -853,7 +852,7 @@ html[data-theme="closure"] .pe-cov-card,
 html[data-theme="closure"] .pe-weapon-card,
 html[data-theme="closure"] .pe-strat-card,
 html[data-theme="closure"] .pe-boss-card {
-  background: linear-gradient(180deg, rgba(20, 24, 66, 0.94), rgba(13, 16, 46, 0.96));
+  background: linear-gradient(180deg, #141842, #0d102e);
   border-color: #3647b8;
   box-shadow: 2px 2px 0 rgba(35, 53, 240, 0.38);
 }

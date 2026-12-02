@@ -408,7 +408,7 @@ const WorkshopPoolEquipCard = React.memo(function WorkshopPoolEquipCard({
   );
 });
 
-export function LineupWorkshopView({
+export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   visible = true,
   savedLineups: controlledSaved,
   onSavedLineupsChange,
@@ -4921,6 +4921,6 @@ export function LineupWorkshopView({
       )}
     </section>
   );
-}
+});
 
 export default LineupWorkshopView;

@@ -87,9 +87,17 @@ const desktopAPI = window.electronAPI;
 const BattleReportsView = lazy(() => import('./desktop/BattleReportsView'));
 const LineupWorkshopView = lazy(() => import('./desktop/LineupWorkshopView'));
 
-const WorkshopKeepAlivePanel = React.memo(
-  function WorkshopKeepAlivePanel({ active, children }: { active: boolean; children: React.ReactNode }) {
-    return <div hidden={!active}>{children}</div>;
+const DomainKeepAlivePanel = React.memo(
+  function DomainKeepAlivePanel({
+    active,
+    className,
+    children,
+  }: {
+    active: boolean;
+    className?: string;
+    children: React.ReactNode;
+  }) {
+    return <div className={className} hidden={!active}>{children}</div>;
   },
   (prev, next) => !prev.active && !next.active,
 );
@@ -124,6 +132,7 @@ export default function App() {
   const [activeDomain, setActiveDomain] = useState<PrimaryDomain>('guide');
   const [hasOpenedReference, setHasOpenedReference] = useState(false);
   const [hasOpenedWorkshop, setHasOpenedWorkshop] = useState(false);
+  const [hasOpenedReports, setHasOpenedReports] = useState(false);
   const [referenceTab, setReferenceTab] = useState<PactReferenceTab>('operators');
   const [seasonCatalog, setSeasonCatalog] = useState(() => getActiveSeasonCatalog());
   useEffect(() => subscribeSeasonCatalog(() => setSeasonCatalog(getActiveSeasonCatalog())), []);
@@ -346,7 +355,8 @@ export default function App() {
   const switchDomain = useCallback((next: PrimaryDomain) => {
     if (next === 'reference') setHasOpenedReference(true);
     if (next === 'workshop') setHasOpenedWorkshop(true);
-    startTransition(() => setActiveDomain(next));
+    if (next === 'reports') setHasOpenedReports(true);
+    setActiveDomain(next);
   }, []);
   const handleOpenImage = useCallback((url: string, title: string) => {
     setLightboxImage({ url, title });
@@ -413,15 +423,39 @@ export default function App() {
     let mounted = true;
     let latestReport: unknown;
     let latestRun: number | undefined;
+    let prevStatus: ReportStatus | undefined;
+    let prevClientSource: ClientSource | undefined;
+    let prevNpcapInstalled: boolean | undefined;
+    let prevRestarting: boolean | undefined;
+    let prevFailureReason: string | undefined;
+    let prevMumuKey = '';
     const accept = (feed: ReportFeed) => {
       if (!mounted) return;
+      const mumuKey = feed.mumuWindow
+        ? `${feed.mumuWindow.x},${feed.mumuWindow.y},${feed.mumuWindow.width},${feed.mumuWindow.height}`
+        : '';
+      const metaChanged = prevStatus !== feed.status
+        || prevClientSource !== feed.clientSource
+        || prevNpcapInstalled !== feed.npcapInstalled
+        || prevRestarting !== feed.restarting
+        || prevFailureReason !== feed.failureReason
+        || prevMumuKey !== mumuKey
+        || feed.npcapInstall !== undefined;
+      const reportChanged = latestReport !== feed.report || latestRun !== feed.reportRun;
+      if (!metaChanged && !reportChanged) return;
+      prevStatus = feed.status;
+      prevClientSource = feed.clientSource;
+      prevNpcapInstalled = feed.npcapInstalled;
+      prevRestarting = feed.restarting;
+      prevFailureReason = feed.failureReason;
+      prevMumuKey = mumuKey;
       setLatestFeed(feed);
       setReportStatus(feed.status);
       if (feed.clientSource !== undefined) setClientSource(feed.clientSource);
       if (feed.mumuWindow !== undefined) setMumuWindow(feed.mumuWindow ?? null);
       if (feed.npcapInstalled !== undefined) setNpcapInstalled(feed.npcapInstalled);
       if (feed.npcapInstall !== undefined) setNpcapInstall(feed.npcapInstall);
-      if (latestReport === feed.report && latestRun === feed.reportRun) return;
+      if (!reportChanged) return;
       latestReport = feed.report;
       latestRun = feed.reportRun;
       try {
@@ -668,6 +702,24 @@ export default function App() {
     }).catch(() => {});
   }, [activeComp, banState.bannedCovenants, currentRound, selectedCompId, suggestedOperatorNames]);
 
+  const battleReportsShared = useMemo(() => ({
+    records,
+    setRecords,
+    storage: reportStorage,
+    status: reportStatus,
+    npcapInstalled,
+    npcapInstall,
+    failureReason: latestFeed?.failureReason,
+    restarting: latestFeed?.restarting,
+  }), [latestFeed?.failureReason, latestFeed?.restarting, npcapInstall, npcapInstalled, records, reportStatus, reportStorage]);
+
+  const fallbackReportsApi = useMemo(() => ({
+    getState: async () => latestFeed ?? { status: reportStatus, report: null, reportRun: 1 },
+    showDiagnostics: async () => {},
+    setEnabled: async () => latestFeed ?? { status: reportStatus, report: null, reportRun: 1 },
+    onState: () => () => {},
+  }), [latestFeed, reportStatus]);
+
   const telemetryTone = banSync.npcapInstalled === false ? 'warn'
     : latestFeed?.restarting ? 'warn'
       : banSync.status === 'listening' ? 'live'
@@ -845,7 +897,7 @@ export default function App() {
               type="button"
               className="d-live-pill"
               data-tone={telemetryTone}
-              onClick={() => setActiveDomain('reports')}
+              onClick={() => switchDomain('reports')}
               title="点击前往实时战报与采集状态"
             >
               <span className="d-dot" aria-hidden="true" />
@@ -1073,39 +1125,25 @@ export default function App() {
         onDeleteOnlineComp={handleDeleteOnlineComp}
       />
 
-      {/* 3. Domain 03: Live Battle Reports */}
-      {(desktopAPI?.battleReports || isMumuDemo) && (
-        <div hidden={activeDomain !== 'reports'}>
+      {/* 3. Domain 03: Live Battle Reports (lazy-mounted once, kept alive across tab switches) */}
+      {(desktopAPI?.battleReports || isMumuDemo) && hasOpenedReports && (
+        <DomainKeepAlivePanel active={activeDomain === 'reports'}>
           <Suspense fallback={activeDomain === 'reports' && <main className="desktop-page d-muted">正在打开战报…</main>}>
             <BattleReportsView
-              api={desktopAPI?.battleReports ?? {
-                getState: async () => latestFeed ?? { status: reportStatus, report: null, reportRun: 1 },
-                showDiagnostics: async () => {},
-                setEnabled: async () => latestFeed ?? { status: reportStatus, report: null, reportRun: 1 },
-                onState: () => () => {},
-              }}
+              api={desktopAPI?.battleReports ?? fallbackReportsApi}
               visible={activeDomain === 'reports'}
               compTitle={activeComp.title}
               suggestedOperatorNames={suggestedOperatorNames}
               suggestedEquipNames={activeComp.equipmentTips}
-              shared={{
-                records,
-                setRecords,
-                storage: reportStorage,
-                status: reportStatus,
-                npcapInstalled,
-                npcapInstall,
-                failureReason: latestFeed?.failureReason,
-                restarting: latestFeed?.restarting,
-              }}
+              shared={battleReportsShared}
             />
           </Suspense>
-        </div>
+        </DomainKeepAlivePanel>
       )}
 
       {/* 4. Domain 04: Tactical Reference Hub (lazy-mounted once, kept alive to prevent tab-switch lag) */}
       {hasOpenedReference && (
-        <div className="d-ref-shell" hidden={activeDomain !== 'reference'}>
+        <DomainKeepAlivePanel className="d-ref-shell" active={activeDomain === 'reference'}>
           <PactEncyclopediaHub
             activeTab={referenceTab}
             onChangeTab={setReferenceTab}
@@ -1120,7 +1158,7 @@ export default function App() {
             onSelectPlacement={setSelectedPlacement}
             onOpenImage={handleOpenImage}
           />
-        </div>
+        </DomainKeepAlivePanel>
       )}
 
       {/* 4b. Domain 05: Fun Tools Hub (Tactical Radio & Future Mini-Tools) */}
@@ -1131,10 +1169,10 @@ export default function App() {
 
       {/* 2b. Domain 02: Lineup Workshop (lazy-mounted once, kept alive across tab switches) */}
       {hasOpenedWorkshop && (
-        <WorkshopKeepAlivePanel active={activeDomain === 'workshop'}>
+        <DomainKeepAlivePanel active={activeDomain === 'workshop'}>
           <Suspense fallback={activeDomain === 'workshop' && <main className="desktop-page d-muted">正在打开阵容工坊…</main>}>
             <LineupWorkshopView
-              visible={activeDomain === 'workshop'}
+              visible
               savedLineups={savedWorkshopLineups}
               onSavedLineupsChange={setSavedWorkshopLineups}
               onGoToGuide={handleGoToGuideFromWorkshop}
@@ -1147,7 +1185,7 @@ export default function App() {
               onPlazaCompDeleted={handlePlazaCompDeleted}
             />
           </Suspense>
-        </WorkshopKeepAlivePanel>
+        </DomainKeepAlivePanel>
       )}
 
       {/* 5. High-Resolution Original Image Lightbox Modal */}
