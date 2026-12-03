@@ -1,9 +1,9 @@
 ---
 name: prts-kv-hotupdate
 description: >-
-  Build, upload, merge, and verify Cloudflare KV hot-update patches for PRTS Stronghold
-  and Stronghold Lite across active native versions (3.1.0 test -> 3.0.0 public). Activate ONLY when
-  pushing a hot-update per user instruction or authorized 3.1.0 self-test flow.
+  Build, upload, merge, and verify Aliyun OSS + Cloudflare KV dual-source hot-update patches
+  for PRTS Stronghold and Stronghold Lite across active native versions (3.1.0 test -> 3.0.0 public).
+  Activate ONLY when pushing a hot-update per user instruction or authorized 3.1.0 self-test flow.
 ---
 
 # PRTS Cloudflare KV 热更新标准作业流程（SOP）

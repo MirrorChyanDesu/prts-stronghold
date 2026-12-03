@@ -102,7 +102,7 @@ npm run build
   - `3d5d8e3`：新增独立 Android 网络诊断工具工程（`tools/android-netdiag/` + `scripts/build-android-netdiag.ps1`），实机验证定位福建移动省网未备案拦截特征（见下方留档）。
 - **未完成项 / 留档方案 / 下次接续第一步**：
   1. **阿里云账号充值 & 夸克网盘底包替换**：给阿里云充 ¥10~¥20 消除深圳旧 OSS 桶 `¥ -0.01` 欠费（保障 OSS + DirectMail）；将 `release/` 下 6 枚最新底包替换上传至夸克网盘（GitHub Releases 目前仍在 `v2.2.0`，暂按需决定是否更新）。
-  2. **ICP 备案既定路线（路径 B）与续费提醒**：已拍板走 **路径 B**——保留 `prts325.top`（`2026-12-01` 注册于美国 Spaceship），待 60 天 ICANN 转出锁到期（**`2027-01-30`**）后转入国内实名并配合国内入门云主机完成 ICP 备案、切 EdgeOne 中国大陆加速区；腾讯云 EdgeOne 个人版自动续费已关（**`2027-01-03` 到期**，届时提前续费防断流）；`self-retrospective` 当前 `iteration_count = 2`。
+  2. **ICP 备案既定路线（路径 B）与续费提醒**：已拍板走 **路径 B**——保留 `prts325.top`（`2026-12-01` 注册于美国 Spaceship），待 60 天 ICANN 转出锁到期（**`2027-01-30`**）后转入国内实名并配合国内入门云主机完成 ICP 备案、切 EdgeOne 中国大陆加速区；腾讯云 EdgeOne 个人版自动续费已关（**`2027-01-03` 到期**，届时提前续费防断流）；`self-retrospective` 当前 `iteration_count = 3`。
   3. **留档（严控省网排查结论 & 下代底壳 OSS 防失联兜底待办，暂不急推）**：
      - **实机取证结论**：福建移动（DNS `112.5.230.54 / 211.143.147.120`）对未备案境外域实施双重拦截——`api.prts325.top` 被 DNS 污染至 `127.0.0.1 / ::1`，`plaza.prts325.top`（EdgeOne `43.159.98.113`）与 `api.arknightsprts.ggff.net`（CF）均在 TLS 握手遭 SNI `Connection reset`；同网络下国内已备案域 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com` 以 `198 ms / HTTP 200` 直通。受影响用户切至电信/联通卡或宽带即可立即恢复正常；普通省份电信/联通/移动不受影响。
      - **下代底壳顺手合入项**：下次因大版本或备案切域重打底壳时，顺手把 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com` 加入三端 `manifest.json` 第三跳回退链（仍强验本地 Ed25519 签名 + SHA-256），并按需将公开只读阵容快照同步 OSS + 放行 `GuideWebView.java` 只读 CSP，作为主域名/严控省网的永久防失联兜底。
