@@ -81,28 +81,24 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-03 02:22（主会话 + 隔壁网络专项会话双线合并收工）
-- **同步基线提交**：`de459c2` + 本次收工快照提交
-- **最新验证结果**：`npm test` **396/396 全绿**（`tsc --noEmit` + TS `215/215` + Node `107/107` + Python `74/74`）+ 三端构建通过（`dist/` 停留 `stronghold`）+ Android `HotUpdateFiles.java` `javac` 零错 + 四视口 CDP 逐图验收 & 线上全四端热更实包下载全绿
+- **最后更新**：2026-12-03 11:25（热更防断流与阿里云 OSS 国内双源架构落地 + `3.1.0-p7` 双源实网验通）
+- **同步基线提交**：`1f6f726` + 本次快照更新
+- **最新验证结果**：`npm test` **405/405 全绿**（`tsc --noEmit` + TS `215/215` + Node `116/116` + Python `74/74`）+ Android Java `HotUpdateManagerTest` **74/74 全绿** + 三端构建通过（`dist/` 停留 `stronghold`）+ `stronghold/win` `3.1.0-p7` 阿里云 OSS + CF KV 双源实包校验全绿
 - **线上生产实时态**：
-  - **后端 API**：`prts-stronghold-api`（Version `caf2c98d-e33b-4c74-95c1-0d73fdd1e05a`），已绑定 `api.prts325.top` / `cdn.prts325.top`（兼容 `.ggff.net`）；支持匿名 `/v1/comps/sync` 边缘缓存 + `ETag`/`304` + 写操作实时失效、`HEAD /health`、`manifest` `stale-while-revalidate=300`；D1/R2/DirectMail 熔断正常。
-  - **网页广场**：`https://plaza.prts325.top`（`prts-stronghold-plaza` Version `28e8f66e-20e5-4d67-b5db-e7d27d716460`），`wrangler.plaza.toml` 已固化自定义域名；首屏剥离 641 KB `data-opref` 预加载、加 `preconnect`、改图鉴悬停按需预热。
-  - **D1 阵容库（`prts-stronghold-db`）**：序列 I（`act3autochess-v3_1_1`）共 **29 套**可见线上阵容（**24 套 `@官方` 森空岛高质去重 `plaza-skland-*`** + 5 套玩家共创，最近 `updated_at = 2026-12-02T16:52:09.420Z`）+ 序列 0 历史 41 套。
-  - **KV `stable` 热更现网（双层 `3.x` 通道，顶层 `ui=null`）**：
-    - `stronghold/win`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3`，`2,045,808 B`，`sha256=0d9c6c3a22697fce…`）｜ `3.1.0` → **`3.1.0-p6`**（`hot-3x-p7`，与 `3.0.0-p3` 字节一致）
-    - `stronghold/android`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3`，`1,873,199 B`，`sha256=dd93080281f11036…`）｜ `3.1.0` → **`3.1.0-p5`**（`hot-3x-p8`，`1,873,199 B`）
-    - `telemetry/win`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p3-lite`，`1,843,845 B`，`sha256=3690a6ebd2644216…`）｜ `3.1.0` → `ui=null`
-    - `telemetry/android`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p3-lite-a`，`1,791,987 B`，`sha256=e63a4381c17b4d68…`）｜ `3.1.0` → `ui=null`
-  - **最新本机便携底壳（均含最新主进程 `api.prts325.top` 优先热更、`plaza-net` 旁路与最新战报 Worker，不入 Git）**：
-    - 同号公开 Full：`release/PRTS-Stronghold-Full-3.0.0-Win64.exe`（`150,912,583 B`，`sha256=3b94b81648375a89…`）
-    - 同号公开 Lite：`release/PRTS-Stronghold-Lite-3.0.0-Win64.exe`（`128,711,564 B`，`sha256=630188950d3cdb74…`）
-    - 超管测试 Full：`release/v3.1.0/PRTS-Stronghold-Full-3.1.0-Win64.exe`（`150,914,556 B`，`sha256=19afd72a2fcd0d02…`）
-    - **长期维护约定**：新旧 `3.0.0` 底壳共用同一 `3.0.0` 热更通道；存量旧 `3.0.0` 用户未退役前，推 `3.0.0` 热更的 `--url-base` 继续使用 `https://api.arknightsprts.ggff.net/releases/...`（新壳内置 `hot-update.cjs` 会自动优先改连 `api.prts325.top` 并保留回退，零分叉维护成本）。
-- **近期核心改动（12-02 ~ 12-03）**：
-  - `47ae387` / `76dca2a`：完成第 2 轮复盘沉淀（`iteration_count = 2`）、新建 `skland-import` SOP、锁定规则仅落仓库双机同步，并升级新版「上班 / 下班」与滚动精简交接规范；首轮迁入 24 套森空岛精选 `@官方` 阵容。
-  - `2aa5c8a` / `9da5243`（隔壁网络专项）：落地 `prtsEndpoints.ts` 单源端点、图床/工单媒体回退、接口总超时与非幂等 POST 防重放、`plaza-net` `gzip/br` 与取消信号、热更优先直连 `api.prts325.top`、Worker 边缘缓存及网页首屏减重 604 KB。
-  - `c773d17` / `fac251a` / `de459c2`：修复全尺寸阵容卡裁切遮挡、优化可露希尔主题重绘与五域热切页流畅度（11–49 ms）；完成全四端 `3.0.0` 公开热更放量与 Full/Lite `v3.0.0` + Full `v3.1.0` 三枚 Windows 便携底壳重打。
+  - **后端 API**：`prts-stronghold-api`（当前线上 Version `caf2c98d-e33b-4c74-95c1-0d73fdd1e05a`；仓库 `cloudflare/src/worker.mjs` 已新增 OSS `mirrorUrls` 校验待有 wrangler 令牌时择机部署，现网 Worker 已可无损存储并透传 `mirrorUrls`）。
+  - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot`（华东 1 杭州 · 标准本地冗余 · 私有 ACL），精确域名 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`，仅对 `releases/*` 开放匿名 HTTPS 只读（禁列目录、一键开启「阻止公共访问」即可毫秒熔断回退 CF KV）；最小权限 RAM 子账号 `prts-hot-uploader` 密钥存本机 `work/secrets/aliyun-oss.json`（不入 Git）。
+  - **网页广场**：`https://plaza.prts325.top`（`prts-stronghold-plaza` Version `28e8f66e-20e5-4d67-b5db-e7d27d716460`）。
+  - **D1 阵容库（`prts-stronghold-db`）**：序列 I（`act3autochess-v3_1_1`）共 **29 套**可见线上阵容（24 套 `@官方` 森空岛精选 + 5 套玩家共创）+ 序列 0 历史 41 套。
+  - **KV + OSS `stable` 热更现网（双层 `3.x` 通道，顶层 `ui=null`）**：
+    - `stronghold/win`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3`，`2,045,808 B`，纯 CF）｜ `3.1.0` → **`3.1.0-p7`**（`hot-3x-p9`，`2,045,873 B`，`sha256=3cdb28dbdc7fbdcd…`，**OSS 国内镜像 + CF KV 双源已实测验通**）
+    - `stronghold/android`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3`，`1,873,199 B`）｜ `3.1.0` → **`3.1.0-p5`**（`hot-3x-p8`，`1,873,199 B`）
+    - `telemetry/win`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p3-lite`，`1,843,845 B`）｜ `3.1.0` → `ui=null`
+    - `telemetry/android`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p3-lite-a`，`1,791,987 B`）｜ `3.1.0` → `ui=null`
+  - **双源兼容约定**：存量老 `3.0.0` 底壳未退役前，`ui.url` 继续使用 `https://api.arknightsprts.ggff.net/releases/...`（旧壳自动忽略 `mirrorUrls` 不断更）；新版底壳优先走 `ui.mirrorUrls`（阿里云杭州 OSS 三网直连），遇 `403` 熔断或网络故障自动回退 `api.prts325.top` → `.ggff.net`。
+- **近期核心改动（12-03）**：
+  - `25c17ee`：全套构建脚本（`build-android.ps1` / `package-windows.cjs` / `build-windows-worker.ps1`）自动清理中间产物防堆积 + 新增 `npm run clean:work`（`scripts/clean-workspace.ps1`）与沙箱单测；公司机清理历史冗余释放 **87.2 GB**。
+  - `1f6f726`：根治 PC 端 `The operation was aborted`（`AbortError`）误判掐死回退链的致命 BUG，新增 **15s 停滞快切 + `Range` 断点续传 + 中文报错归类**；PC / Android / Worker 三端精确放行 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com` 支持 `mirrorUrls` 国内优先与 403 熔断回退；新增零依赖上传校验脚本 `scripts/upload-oss-patch.cjs`。
 - **未完成项 / 代码与线上差异 / 下次接续第一步**：
-  1. **定向实测与网盘静默替换**：将最新同号 `v3.0.0` Full EXE 发给 `.ggff.net` 被重置用户验收；确认无误后将 `release/` 下 Full 与 Lite 两份最新 `3.0.0` Windows 便携版一并静默替换至夸克网盘（可选按需补打 `v3.1.0` 安卓测试 APK）。
-  2. **长期国内直连（可选）**：若后续完成 `prts325.top` ICP 备案，可将 `plaza.prts325.top` 与静态媒体切入国内 CDN 进一步消除跨海抖动。
-  3. **周期运营排期**：按 `.agents/skills/skland-import` 每隔几天增量迁移森空岛新优质阵容（上次：`2026-12-02` 24 套）；`self-retrospective` 当前 `iteration_count = 2`（下次排期 ~2 天后，满 6 轮触发规则库瘦身专场）。
+  1. **阿里云账号充值 & 重打最新底壳**：提醒给阿里云充值消除 `¥ -0.01` 欠费（保障 OSS + DirectMail）；待确认后重打含 `1f6f726` 主进程/安卓原生修复与 OSS 白名单的新版底壳（Windows Full/Lite `3.0.0` + Full `3.1.0`、Android Full/Lite `3.0.0` + `3.1.0`），并按需为 `3.0.0` 公开热更补挂阿里云 OSS `mirrorUrls` 后替换网盘。
+  2. **部署新版 `prts-stronghold-api` Worker（低优）**：在具备 wrangler 认证的环境下部署 `cloudflare/src/worker.mjs`，补齐后端 `mirrorUrls` 严格白名单校验（现网已兼容透传，不阻塞使用）。
+  3. **周期运营排期**：按 `.agents/skills/skland-import` 每隔几天增量迁移森空岛新优质阵容（上次：`2026-12-02` 24 套）；`self-retrospective` 当前 `iteration_count = 2`。
