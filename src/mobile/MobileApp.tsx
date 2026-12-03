@@ -14,6 +14,7 @@ import {
   Download,
   Import,
   MessageSquarePlus,
+  MessageSquareWarning,
   Palette,
   RotateCcw,
   ShieldBan,
@@ -389,6 +390,17 @@ export default function MobileApp() {
       )}
       {overlay && lanSync.supported && <button className={`m-icon-button m-lan-trigger${lanSync.lan?.status === 'connected' ? ' is-connected' : ''}`} aria-label="无线副屏配对" title="无线副屏配对" onClick={() => setLanModal(true)}><Wifi size={16} /></button>}
       <button className="m-icon-button" aria-label="开始新局" title="开始新局" onClick={() => setResetPrompt(true)}><RotateCcw size={16} /></button>
+      <button
+        type="button"
+        className={`m-workbar-ticket-btn${adminOpenTickets > 0 ? ' has-alert' : ''}`}
+        aria-label="工单与意见反馈"
+        title="工单与意见反馈"
+        onClick={() => setTicketModalOpen(true)}
+      >
+        <MessageSquareWarning size={14} />
+        <span>工单</span>
+        {adminOpenTickets > 0 && <span className="m-menu-dot" aria-hidden="true" />}
+      </button>
       <button
         type="button"
         className="m-icon-button m-menu-trigger"

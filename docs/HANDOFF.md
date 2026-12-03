@@ -81,9 +81,9 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-03 17:20（发布 `v3.0.0` 全四端 GitHub Release 并完成可露希尔主题 `README.md` 与 39 张 `.github/readme/` 2× 视觉套件改版）
-- **同步基线提交**：`3b05aa5` + 本次 `README.md` 改版提交（GitHub Releases 已发布并置顶 `v3.0.0` Latest，含全四端安装包 + `.sha256` + `PRTS-C-Drive-Cleanup.bat` 共 9 个资产）
-- **最新验证结果**：`npm test` **407/407 全绿**（`tsc --noEmit` + TS `215/215` + Node `118/118` + Python `74/74`）+ Android Java `HotUpdateManagerTest` **74/74 全绿** + EdgeOne 全三域（`plaza/api/cdn.prts325.top`）HTTPS `200 OK`、`EO-Cache-Status: HIT`、302 强制 HTTPS、29 套阵容同步、3.0.0-p4 manifest 与 `.ggff.net` Cloudflare 独立备域实测全绿；独立诊断包 `release/PRTS-NetDiag-Android.apk`（`37,259 B`，v2/v3 签名 + zipalign）真机实测通过
+- **最后更新**：2026-12-03 18:01（修复 `V3_1_1` 装备校准漏网与早期 `v3.0.0` 防二次偏移、全四端顶栏放出「工单」入口，并完成 `3.1.0-p8` / `3.0.0-p5` / `3.0.0-p4` 双源热更放量验收）
+- **同步基线提交**：`47feece` + 本次战报校准与顶栏工单入口提交（GitHub Releases 已置顶 `v3.0.0` Latest）
+- **最新验证结果**：`npm test` **410/410 全绿**（`tsc --noEmit` + TS `218/218` + Node `118/118` + Python `74/74`）+ 真窗 `1440×900` / `1024×700` 双主题 & `390×844` 移动端看图验收通过 + 阿里云 OSS & CF KV 双源全通道实包 SHA-256 + `origin=kv` 闭环验收通过
 - **线上生产实时态**：
   - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 个人版 `50 GB/月 + 300 万请求/月` · 有效期至 `2027-01-03` · 自动续费已关 · **CNAME 接入 + 全球可用区不含中国大陆**），Cloudflare DNS 仅 DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`，免费 SSL 证书全自动签发部署，已开 **强制 HTTPS + HTTP/2 回源 + Gzip/Brotli + 离线缓存**，并启用 **5 GB/天 全站流量封顶策略（80% 告警 + 超限停服，零超额爆账风险）**；**未开**任何增值付费项（智能加速 / HTTP3 关闭）。
   - **后端 API & 异构保底源站**：`prts-stronghold-api`（已部署最新 Version `ee9c3b40-f021-4bad-b153-5f1851eca1bc`，含 OSS `mirrorUrls` 白名单校验与防伪造 `getClientIp`），绑定回源专用域 `origin-api.prts325.top` / `origin-cdn.prts325.top`（供 EdgeOne HTTPS + 源站 Host 回源），并保留 `api.arknightsprts.ggff.net` / `cdn.arknightsprts.ggff.net` 在 Cloudflare 独立运行，实现「腾讯云 EdgeOne（主）+ Cloudflare（备）」真异构双云容灾。
@@ -91,10 +91,10 @@ npm run build
   - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot`（华东 1 杭州 · 标准本地冗余 · 私有 ACL），精确域名 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`，仅对 `releases/*` 开放匿名 HTTPS 只读；最小权限 RAM 密钥存本机 `work/secrets/aliyun-oss.json`（不入 Git）。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I（`act3autochess-v3_1_1`）共 **29 套**可见线上阵容（24 套 `@官方` 森空岛精选 + 5 套玩家共创）+ 序列 0 历史 41 套。
   - **KV + OSS `stable` 热更现网（双层 `3.x` 通道，顶层 `ui=null`）**：
-    - `stronghold/win`：`3.0.0` → **`3.0.0-p4`**（`hot-300-p4`，`2,045,873 B`，`sha256=3cdb28dbdc7fbdcd…`，OSS + KV 双源）｜ `3.1.0` → **`3.1.0-p7`**（`hot-3x-p9`，OSS + KV 双源）
-    - `stronghold/android`：`3.0.0` → **`3.0.0-p4`**（`hot-300-p4-a`，`1,873,257 B`，`sha256=3859d14f1cade88f…`，OSS + KV 双源）｜ `3.1.0` → **`3.1.0-p5`**（`hot-3x-p8`）
-    - `telemetry/win`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p4-lite`，`1,843,909 B`，`sha256=06a581172f939753…`，OSS + KV 双源）｜ `3.1.0` → `ui=null`
-    - `telemetry/android`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p4-lite-a`，`1,792,035 B`，`sha256=fdfe1f1cda9d263b…`，OSS + KV 双源）｜ `3.1.0` → `ui=null`
+    - `stronghold/win`：`3.0.0` → **`3.0.0-p5`**（`hot-300-p5`，`2,048,959 B`，`sha256=b3977b75decae1e6…`，OSS + KV 双源）｜ `3.1.0` → **`3.1.0-p8`**（`hot-3x-p10`，`2,048,959 B`，OSS + KV 双源）
+    - `stronghold/android`：`3.0.0` → **`3.0.0-p5`**（`hot-300-p5-a`，`2,048,959 B`，`sha256=b3977b75decae1e6…`，OSS + KV 双源）｜ `3.1.0` → **`3.1.0-p5`**（`hot-3x-p8`）
+    - `telemetry/win`：`3.0.0` → **`3.0.0-p4`**（`hot-300-p5-lite`，`1,847,005 B`，`sha256=657aea6e8c09bddc…`，OSS + KV 双源）｜ `3.1.0` → `ui=null`
+    - `telemetry/android`：`3.0.0` → **`3.0.0-p4`**（`hot-300-p5-lite-a`，`1,847,005 B`，`sha256=657aea6e8c09bddc…`，OSS + KV 双源）｜ `3.1.0` → `ui=null`
   - **最新本机底壳产物（`release/`，不入 Git）**：6 枚主线底壳（基于 `23f5e19`，PC/Android Full `3.0.0`/`3.1.0` + Lite `3.0.0`，SHA-256 见 `409a534`）+ 独立轻量网络诊断包 `PRTS-NetDiag-Android.apk`（`37,259 B`，SHA-256 `e3093f8d6cb08997…`，独立包名 `com.prts.stronghold.netdiag`，仅 `INTERNET` + `ACCESS_NETWORK_STATE` 零隐私采集）。
 - **近期核心改动（12-03）**：
   - `1f6f726` + `aebbc23` + `23f5e19`：修复热更 `AbortError` 误判、上线阿里云杭州 OSS 双源与 15s 停滞快切/Range 续传并放量全四端 `3.0.0`；加固 Windows 便携启动器 `scripts/windows-startup.nsh` 并重打全套 6 枚底包。

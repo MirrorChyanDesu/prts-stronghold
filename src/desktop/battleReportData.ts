@@ -8,6 +8,7 @@ import {
   readSeatLineups,
   type CombatTelemetrySnapshot,
   type DeckPoolSnapshot,
+  type EquipUnit,
   type OperatorTelemetry,
   type PieceUnit,
   type SeatLineup,
@@ -376,7 +377,9 @@ type StrongholdChessCatalogShape = {
   v311StartMs: number;
   chess: Record<string, readonly [string, string, string, number, boolean]>;
   traps: Record<string, readonly [string, string]>;
+  trapMeta: Record<string, readonly [string, number, boolean, string, string]>;
   v31OldIdentByChessId: Record<string, number>;
+  v31OldTrapIdentByChessId: Record<string, number>;
   v31SquadMarkers: readonly (readonly [string, string])[];
   v311SquadMarkers: readonly (readonly [string, string])[];
   v311OnlyCharIds: readonly string[];
@@ -387,6 +390,16 @@ type StrongholdChessCatalogShape = {
 const CHESS_CATALOG = strongholdChessCatalogJson as unknown as StrongholdChessCatalogShape;
 const V311_ONLY_CHARS = new Set(CHESS_CATALOG.v311OnlyCharIds);
 const V31_ONLY_CHARS = new Set(CHESS_CATALOG.v31OnlyCharIds);
+const stripChessGrade = (chessId: string) => chessId.replace(/_[ab]$/i, '');
+const V311_CHESS_BY_CHESS_ID = new Map<string, readonly [number, string, string, number, boolean]>(
+  Object.entries(CHESS_CATALOG.chess).map(([identStr, [chessId, charId, name, tier, isGolden]]) => [
+    chessId,
+    [Number(identStr), charId, name, tier, isGolden] as const,
+  ]),
+);
+const V311_MARKER_BY_BASE = new Map<string, string>(
+  CHESS_CATALOG.v311SquadMarkers.map(([chessId, charId]) => [stripChessGrade(chessId).toLowerCase(), charId]),
+);
 
 const DIY_BASE_BY_IDENTIFIER_V3_1: Readonly<Record<number, string>> = {
   286: 'chess_char_5_diy1', 287: 'chess_char_5_diy2', 288: 'chess_char_5_diy3',
@@ -399,7 +412,6 @@ const DIY_BASE_BY_IDENTIFIER_V3_1: Readonly<Record<number, string>> = {
   307: 'chess_char_6_diy4', 308: 'chess_char_6_diy5', 309: 'chess_char_6_diy6',
 };
 
-const stripChessGrade = (chessId: string) => chessId.replace(/_[ab]$/i, '');
 const DIY_CHESS_NAME_RE = /^chess_char_(\d+)_diy(\d+)(?:_[ab])?$/i;
 
 export function formatDiyPlaceholder(chessId: string): string {
@@ -479,6 +491,100 @@ function extractUnresolvedDiyBase(charId: string, name: string, identifier?: num
   const chessMatch = /^(chess_char_\d+_diy\d+)(?:_[ab])?$/i.exec(name) || /^(chess_char_\d+_diy\d+)(?:_[ab])?$/i.exec(charId);
   if (chessMatch) return chessMatch[1].toLowerCase();
   return null;
+}
+
+export type WorkerCatalogOrigin = 'old_worker' | 'v311_worker' | 'unknown';
+
+function classifyOperatorCatalogOrigin(
+  charId: string,
+  chessId: string,
+  tier: number,
+  identifier?: number,
+): WorkerCatalogOrigin {
+  if (/^piece_31[01]$/.test(charId)) return 'old_worker';
+  if (tier === 0 && charId === 'char_311_mudrok') return 'old_worker';
+  if (charId && V31_ONLY_CHARS.has(charId)) return 'old_worker';
+
+  let hasV311Signal = Boolean(charId && V311_ONLY_CHARS.has(charId));
+  if (identifier !== undefined) {
+    const byIdent = CHESS_CATALOG.chess[String(identifier)];
+    if (byIdent) {
+      const [, identCharId] = byIdent;
+      if (identCharId && charId) {
+        if (charId !== identCharId) return 'old_worker';
+        if (identifier >= 206 || V311_ONLY_CHARS.has(charId)) hasV311Signal = true;
+      } else if (!identCharId && charId && extractCharNumber(charId) === identifier) {
+        return 'old_worker';
+      }
+    }
+  }
+  if (chessId && charId) {
+    const byChessId = V311_CHESS_BY_CHESS_ID.get(chessId);
+    if (byChessId && byChessId[1]) {
+      if (charId !== byChessId[1]) return 'old_worker';
+      if (V311_ONLY_CHARS.has(charId) || V311_MARKER_BY_BASE.get(stripChessGrade(chessId).toLowerCase()) === charId) {
+        hasV311Signal = true;
+      }
+    }
+  }
+  return hasV311Signal ? 'v311_worker' : 'unknown';
+}
+
+export function detectWorkerCatalogOrigin(report: BattleReport): WorkerCatalogOrigin {
+  if (report.catalogVersion === 'V3_1_1') return 'v311_worker';
+  let hasV311Signal = false;
+
+  for (const s of REPORT_SEATS) {
+    const lu = report.lineups[s];
+    if (!lu) continue;
+
+    for (const eq of lu.equips) {
+      if (eq.identifier > 0) {
+        const trap = CHESS_CATALOG.traps[String(eq.identifier)];
+        if (trap) {
+          if (eq.trapId && eq.trapId !== trap[0]) return 'old_worker';
+          if (eq.trapId === trap[0]) hasV311Signal = true;
+        }
+      }
+    }
+
+    for (const unit of [...lu.deployed, ...lu.bench]) {
+      const origin = classifyOperatorCatalogOrigin(unit.charId, unit.chessId, unit.tier, unit.identifier);
+      if (origin === 'old_worker') return 'old_worker';
+      if (origin === 'v311_worker') hasV311Signal = true;
+    }
+
+    for (const g of lu.shopGoods) {
+      if (g.kind !== 'operator') continue;
+      const origin = classifyOperatorCatalogOrigin(g.charId ?? '', g.chessId ?? '', g.tier);
+      if (origin === 'old_worker') return 'old_worker';
+      if (origin === 'v311_worker') hasV311Signal = true;
+    }
+  }
+
+  for (const r of report.rounds) {
+    for (const hit of r.bossOfficial) {
+      if (hit.identifier === 301 && hit.charId === 'char_301_cutter') return 'old_worker';
+      const entry = CHESS_CATALOG.chess[String(hit.identifier)];
+      if (entry) {
+        const [, vCharId] = entry;
+        if (vCharId && hit.charId) {
+          if (hit.charId !== vCharId) return 'old_worker';
+          if (hit.identifier >= 206 || V311_ONLY_CHARS.has(hit.charId)) hasV311Signal = true;
+        } else if (!vCharId && hit.charId && extractCharNumber(hit.charId) === hit.identifier) {
+          return 'old_worker';
+        }
+        continue;
+      }
+      const trap = CHESS_CATALOG.traps[String(hit.identifier)];
+      if (trap && hit.charId) {
+        if (hit.charId !== trap[0]) return 'old_worker';
+        hasV311Signal = true;
+      }
+    }
+  }
+
+  return hasV311Signal ? 'v311_worker' : 'unknown';
 }
 
 /**
@@ -601,8 +707,11 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
   }
 
   // --- V3_1_1 Full Idempotent Calibration ---
-  const needsOldWorkerRemap = report.catalogVersion !== 'V3_1_1';
-  if (needsOldWorkerRemap) changed = true;
+  const workerOrigin = detectWorkerCatalogOrigin(report);
+  const needsOldWorkerRemap = workerOrigin === 'old_worker';
+  if (needsOldWorkerRemap || (workerOrigin === 'v311_worker' && report.catalogVersion !== 'V3_1_1')) {
+    changed = true;
+  }
 
   const pieceBySeatInst = new Map<string, PieceUnit>();
 
@@ -679,8 +788,64 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
       if (next.instId > 0) pieceBySeatInst.set(`${s}:${next.instId}`, next);
       return next;
     });
+    const equips = lu.equips.length
+      ? lu.equips.map((eq): EquipUnit => {
+          if (!(eq.identifier > 0)) return eq;
+          const trap = CHESS_CATALOG.traps[String(eq.identifier)];
+          if (!trap) return eq;
+          const [vTrapId, vName] = trap;
+          if (!needsOldWorkerRemap && eq.trapId && eq.trapId === vTrapId) return eq;
+          const meta = CHESS_CATALOG.trapMeta[String(eq.identifier)];
+          const nextChessId = meta ? meta[0] : eq.chessId;
+          const nextTier = meta ? meta[1] : eq.tier;
+          const nextGolden = meta ? meta[2] : eq.isGolden;
+          const nextItemType = meta ? meta[3] : eq.itemType;
+          const nextGiveBondId = meta ? meta[4] : (eq.giveBondId ?? '');
+          if (
+            eq.trapId === vTrapId
+            && eq.name === vName
+            && eq.chessId === nextChessId
+            && eq.tier === nextTier
+            && eq.isGolden === nextGolden
+            && eq.itemType === nextItemType
+            && (eq.giveBondId ?? '') === nextGiveBondId
+          ) {
+            return eq;
+          }
+          luChanged = true;
+          changed = true;
+          const { giveBondId: _prevGiveBond, ...eqBase } = eq;
+          return {
+            ...eqBase,
+            trapId: vTrapId,
+            name: vName,
+            chessId: nextChessId,
+            tier: nextTier,
+            isGolden: nextGolden,
+            itemType: nextItemType,
+            ...(nextGiveBondId ? { giveBondId: nextGiveBondId } : {}),
+          };
+        })
+      : lu.equips;
     const shopGoods = needsOldWorkerRemap && lu.shopGoods.length
       ? lu.shopGoods.map((g): ShopGood => {
+          if (g.kind === 'equip') {
+            if (!g.chessId) return g;
+            const oldId = CHESS_CATALOG.v31OldTrapIdentByChessId[g.chessId];
+            if (oldId === undefined) return g;
+            const trap = CHESS_CATALOG.traps[String(oldId)];
+            if (!trap) return g;
+            const [vTrapId, vName] = trap;
+            const meta = CHESS_CATALOG.trapMeta[String(oldId)];
+            const vChessId = meta ? meta[0] : g.chessId;
+            const vTier = meta ? meta[1] : g.tier;
+            if (g.trapId !== vTrapId || g.chessId !== vChessId || g.name !== vName || g.tier !== vTier) {
+              luChanged = true;
+              changed = true;
+              return { ...g, trapId: vTrapId, chessId: vChessId, name: vName, tier: vTier };
+            }
+            return g;
+          }
           if (g.kind !== 'operator' || !g.chessId) return g;
           const oldId = CHESS_CATALOG.v31OldIdentByChessId[g.chessId];
           if (oldId === undefined) return g;
@@ -706,7 +871,7 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
           return g;
         })
       : lu.shopGoods;
-    if (luChanged) lineups[s] = { ...lu, deployed, bench, shopGoods };
+    if (luChanged) lineups[s] = { ...lu, deployed, bench, equips, shopGoods };
   }
 
   // Track exact remappings from pre-calibration -> post-calibration hits for telemetry sync
@@ -859,7 +1024,14 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
 
   const telemetry = report.telemetry ? calibrateTelemetrySnapV311(report.telemetry) : null;
   if (!changed) return report;
-  return { ...report, catalogVersion: 'V3_1_1', rounds, lineups, telemetry };
+  const nextCatalogVersion = workerOrigin === 'unknown' ? report.catalogVersion : 'V3_1_1';
+  return {
+    ...report,
+    ...(nextCatalogVersion ? { catalogVersion: nextCatalogVersion } : {}),
+    rounds,
+    lineups,
+    telemetry,
+  };
 }
 
 export const calibrateBattleReport = repairReportDiyOperators;

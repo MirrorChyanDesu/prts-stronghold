@@ -198,6 +198,21 @@
   padding: 0;
   justify-content: center;
 }
+.lite-tool-btn.d-ticket-top-btn {
+  border-color: rgba(245, 208, 0, 0.44);
+  background: rgba(245, 208, 0, 0.09);
+  color: #f6e68a;
+}
+.lite-tool-btn.d-ticket-top-btn:hover:not(:disabled) {
+  border-color: rgba(245, 208, 0, 0.85);
+  background: rgba(245, 208, 0, 0.18);
+  color: #ffffff;
+}
+.lite-tool-btn.d-ticket-top-btn.has-alert {
+  border-color: rgba(255, 46, 147, 0.7);
+  background: rgba(255, 46, 147, 0.16);
+  color: #ffd6eb;
+}
 
 /* 2. 34px Context Strip (Match Selector + Ban Covenants + 4-Seat Roster) */
 .lite-subbar {
@@ -839,10 +854,26 @@
 /* 6. Responsive 460px Rail Companion Mode via Container Query */
 @container lite (max-width: 820px) {
   .lite-brand-name { display: none; }
-  .lite-tool-btn span { display: none; }
+  .lite-tool-btn span:not(.d-ticket-badge) { display: none; }
   .lite-tool-btn { padding: 0 7px; }
+  .lite-tool-btn.d-ticket-top-btn { padding: 0 6px; }
+  .lite-tool-btn.d-ticket-top-btn .d-ticket-badge {
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    font-size: 9px;
+  }
   .lite-cockpit-grid { grid-template-columns: minmax(0, 1fr); }
   .lite-standby { grid-template-columns: minmax(0, 1fr); }
+}
+
+.lite-app[data-window-mode="rail"] .lite-tool-btn.d-ticket-top-btn > span:not(.d-ticket-badge),
+.lite-root.is-rail .lite-tool-btn.d-ticket-top-btn > span:not(.d-ticket-badge) {
+  display: none;
+}
+.lite-app[data-window-mode="rail"] .lite-tool-btn.d-ticket-top-btn,
+.lite-root.is-rail .lite-tool-btn.d-ticket-top-btn {
+  padding: 0 6px;
 }
 
 @container lite (max-width: 620px) {

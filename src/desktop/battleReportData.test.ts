@@ -10,7 +10,7 @@ import { SpawnPreview } from './BattleReportSpawns';
 import { laneKinds, laneLeaks, roundOutcome } from './battleRoundOutcome';
 import { demoReport } from './demo/battleReportFixture';
 import { BattleReportRoster } from './BattleReportRoster';
-import { defaultBossRound, hasBossDamage, ownLeakKinds, ownLeakPower, ownRoundLeaks, readBattleReport, repairReportDiyOperators, reportProgress, resolvePreviewRound,
+import { defaultBossRound, detectWorkerCatalogOrigin, hasBossDamage, ownLeakKinds, ownLeakPower, ownRoundLeaks, readBattleReport, repairReportDiyOperators, reportProgress, resolvePreviewRound,
   roundMetrics, visibleSpawnRows, type BattleReport, type ReportRoundFilter } from './battleReportData';
 import { reportWithPlayerNames, setReportPlayerNames, setReportSelfSeat, updateLiveReport } from './battleReports';
 import { BOND_ID_TO_COVENANT, mapBannedBondsToCovenants } from './covenantBonds';
@@ -1204,23 +1204,32 @@ test('strongholdChessCatalog matches python stronghold_catalog.json 100%', async
   const pyCat = JSON.parse(readFileSync(join(process.cwd(), 'electron/prts_battle_core/stronghold_catalog.json'), 'utf8')) as {
     version: string;
     chess_by_id: Record<string, { chess_id: string; char_id: string; name: string; tier: number; is_golden: boolean }>;
-    trap_by_id: Record<string, { trap_id: string; name: string }>;
+    trap_by_id: Record<string, { chess_id: string; trap_id: string; name: string; tier: number; is_golden: boolean; item_type: string; give_bond_id?: string }>;
   };
   const tsCat = JSON.parse(readFileSync(join(process.cwd(), 'src/data/strongholdChessCatalog.json'), 'utf8')) as {
     version: string;
     chess: Record<string, [string, string, string, number, boolean]>;
     traps: Record<string, [string, string]>;
+    trapMeta: Record<string, [string, number, boolean, string, string]>;
+    v31OldTrapIdentByChessId: Record<string, number>;
   };
 
   assert.equal(pyCat.version, 'V3_1_1');
   assert.equal(tsCat.version, 'V3_1_1');
   assert.equal(Object.keys(tsCat.chess).length, 312);
   assert.equal(Object.keys(tsCat.traps).length, 116);
+  assert.equal(Object.keys(tsCat.trapMeta).length, 116);
+  assert.equal(Object.keys(tsCat.v31OldTrapIdentByChessId).length, 116);
   for (const [ident, pyRow] of Object.entries(pyCat.chess_by_id)) {
     assert.deepEqual(tsCat.chess[ident], [pyRow.chess_id, pyRow.char_id, pyRow.name, pyRow.tier, pyRow.is_golden], `chess ${ident}`);
   }
   for (const [ident, pyTrap] of Object.entries(pyCat.trap_by_id)) {
     assert.deepEqual(tsCat.traps[ident], [pyTrap.trap_id, pyTrap.name], `trap ${ident}`);
+    assert.deepEqual(
+      tsCat.trapMeta[ident],
+      [pyTrap.chess_id, pyTrap.tier, pyTrap.is_golden, pyTrap.item_type, pyTrap.give_bond_id ?? ''],
+      `trapMeta ${ident}`,
+    );
   }
 });
 
@@ -1426,4 +1435,162 @@ test('readBattleReport resolves same assist operator in both 5-cost and 6-cost D
   assert.equal(report.lineups[2].deployed[0].name, '望');
   assert.equal(report.lineups[4].deployed[0].tier, 6);
   assert.equal(report.lineups[4].deployed[0].name, '望');
+});
+
+test('readBattleReport calibrates old V3_0 Worker solo lineup equips, shop equips, and shifted pieces idempotently', () => {
+  const rawSoloOldWorker = {
+    capture: { match: 31, round: 10, self: 1 },
+    players: { 1: '单人测试' },
+    battle_config: { mode_id: 'mode_single_20' },
+    lineups: {
+      1: {
+        seat: 1,
+        round: 10,
+        shop_level: 5,
+        deployed: [
+          { inst_id: 101, chess_id: 'chess_char_2_21_a', char_id: 'char_195_glassb', name: '真理', tier: 2, is_golden: false, equip_ids: [901, 904] },
+          { inst_id: 102, chess_id: 'chess_char_2_22_b', char_id: 'char_333_sidero', name: '铸铁', tier: 2, is_golden: true, equip_ids: [902, 903, 905] },
+        ],
+        bench: [],
+        equips: [
+          { inst_id: 901, identifier: 337, chess_id: 'chess_item_5_02_e_a', trap_id: 'trap_1109_acarm109', name: '信标', tier: 5, is_golden: false, item_type: 'EQUIP' },
+          { inst_id: 902, identifier: 399, chess_id: 'chess_item_5_12_e_a', trap_id: 'trap_1143_acarm143', name: '驱逐者瓦斯', tier: 5, is_golden: false, item_type: 'EQUIP' },
+          { inst_id: 903, identifier: 359, chess_id: 'chess_item_2_04_e_b', trap_id: 'trap_1050_acarm050', name: '萨尔贡浓茶', tier: 2, is_golden: true, item_type: 'EQUIP', give_bond_id: 'sargonShip' },
+          { inst_id: 904, identifier: 347, chess_id: 'chess_item_1_04_e_a', trap_id: 'trap_1124_acarm124', name: '随身身份牌', tier: 1, is_golden: false, item_type: 'EQUIP' },
+          { inst_id: 905, identifier: 405, chess_id: 'chess_item_4_13_e_a', trap_id: 'trap_1150_acarm150', name: '动能单手弩', tier: 4, is_golden: false, item_type: 'EQUIP' },
+        ],
+        shop_goods: [
+          { kind: 'operator', slot: 1, price: 2, frozen: false, chess_id: 'chess_char_2_21_a', char_id: 'char_195_glassb', name: '真理', tier: 2 },
+          { kind: 'equip', slot: 2, price: 3, frozen: false, trap_id: 'trap_1124_acarm124', chess_id: 'chess_item_1_04_e_a', name: '随身身份牌', tier: 1 },
+        ],
+        squad: [
+          { chess_id: 'chess_char_4_25_a', char_id: 'char_291_aglina', name: '安洁莉娜', bonds: [], is_banned: false },
+          { chess_id: 'chess_char_1_18_a', char_id: 'char_140_whitew', name: '拉普兰德', bonds: [], is_banned: false },
+        ],
+      },
+    },
+    rounds: {
+      10: { phase: 'prep' },
+    },
+  };
+
+  const calibrated = readBattleReport(rawSoloOldWorker, { assumeCurrentSeason: true });
+  assert.equal(calibrated.catalogVersion, 'V3_1_1');
+
+  const lu = calibrated.lineups[1];
+  assert.equal(lu.deployed[0].identifier, 252);
+  assert.equal(lu.deployed[0].chessId, 'chess_char_4_25_a');
+  assert.equal(lu.deployed[0].charId, 'char_291_aglina');
+  assert.equal(lu.deployed[0].name, '安洁莉娜');
+  assert.equal(lu.deployed[0].tier, 4);
+  assert.equal(lu.deployed[0].isGolden, false);
+
+  assert.equal(lu.deployed[1].identifier, 265);
+  assert.equal(lu.deployed[1].chessId, 'chess_char_1_18_b');
+  assert.equal(lu.deployed[1].charId, 'char_140_whitew');
+  assert.equal(lu.deployed[1].name, '拉普兰德');
+  assert.equal(lu.deployed[1].tier, 1);
+  assert.equal(lu.deployed[1].isGolden, true);
+
+  assert.deepEqual(
+    lu.equips.map(eq => [eq.identifier, eq.name, eq.isGolden, eq.tier, eq.trapId, eq.chessId, eq.giveBondId ?? '']),
+    [
+      [337, '变形同构体', false, 6, 'trap_1073_acarm073', 'chess_item_6_03_e_a', ''],
+      [399, '瓶装烈性反应', false, 5, 'trap_1158_acarm158', 'chess_item_5_10_e_a', ''],
+      [359, '奥术法阵', true, 3, 'trap_1048_acarm048', 'chess_item_3_07_e_b', 'arcaneShip'],
+      [347, '叙拉古正装', false, 3, 'trap_1121_acarm121', 'chess_item_3_01_e_a', 'siracusaShip'],
+      [405, '不退者卫护系统', true, 6, 'trap_1148_acarm148', 'chess_item_6_06_e_a', ''],
+    ],
+  );
+
+  assert.equal(lu.shopGoods[0].charId, 'char_291_aglina');
+  assert.equal(lu.shopGoods[0].name, '安洁莉娜');
+  assert.equal(lu.shopGoods[0].tier, 4);
+  assert.equal(lu.shopGoods[1].trapId, 'trap_1121_acarm121');
+  assert.equal(lu.shopGoods[1].chessId, 'chess_item_3_01_e_a');
+  assert.equal(lu.shopGoods[1].name, '叙拉古正装');
+  assert.equal(lu.shopGoods[1].tier, 3);
+
+  const secondPass = repairReportDiyOperators(calibrated, { assumeCurrentSeason: true });
+  assert.equal(secondPass, calibrated);
+});
+
+test('early v3.0.0 (9c42bbf) V3_1_1 report without catalogVersion/piece.identifier does not double-shift 安洁莉娜/拉普兰德★', () => {
+  const earlyV300Report = readBattleReport({
+    capture: { match: 32, round: 8, self: 1 },
+    players: { 1: '早期300玩家' },
+    battle_config: { mode_id: 'mode_single_20' },
+    lineups: {
+      1: {
+        seat: 1,
+        round: 8,
+        shop_level: 5,
+        deployed: [
+          { inst_id: 201, chess_id: 'chess_char_4_25_a', char_id: 'char_291_aglina', name: '安洁莉娜', tier: 4, is_golden: false },
+          { inst_id: 202, chess_id: 'chess_char_1_18_b', char_id: 'char_140_whitew', name: '拉普兰德', tier: 1, is_golden: true },
+        ],
+        bench: [],
+        equips: [
+          { inst_id: 910, identifier: 347, chess_id: 'chess_item_3_01_e_a', trap_id: 'trap_1121_acarm121', name: '叙拉古正装', tier: 3, is_golden: false, item_type: 'EQUIP', give_bond_id: 'siracusaShip' },
+        ],
+        shop_goods: [
+          { kind: 'equip', slot: 1, price: 3, frozen: false, trap_id: 'trap_1121_acarm121', chess_id: 'chess_item_3_01_e_a', name: '叙拉古正装', tier: 3 },
+        ],
+        squad: [
+          { chess_id: 'chess_char_4_25_a', char_id: 'char_291_aglina', name: '安洁莉娜', bonds: [], is_banned: false },
+          { chess_id: 'chess_char_1_18_a', char_id: 'char_140_whitew', name: '拉普兰德', bonds: [], is_banned: false },
+        ],
+      },
+    },
+    rounds: {
+      8: { phase: 'prep' },
+    },
+  }, { assumeCurrentSeason: true });
+
+  assert.equal(detectWorkerCatalogOrigin(earlyV300Report), 'v311_worker');
+  assert.equal(earlyV300Report.catalogVersion, 'V3_1_1');
+  const lu = earlyV300Report.lineups[1];
+  assert.equal(lu.deployed[0].charId, 'char_291_aglina');
+  assert.equal(lu.deployed[0].name, '安洁莉娜');
+  assert.equal(lu.deployed[1].charId, 'char_140_whitew');
+  assert.equal(lu.deployed[1].name, '拉普兰德');
+  assert.equal(lu.deployed[1].isGolden, true);
+  assert.equal(lu.equips[0].name, '叙拉古正装');
+  assert.equal(lu.shopGoods[0].name, '叙拉古正装');
+
+  const secondPass = repairReportDiyOperators(earlyV300Report, { assumeCurrentSeason: true });
+  assert.equal(secondPass, earlyV300Report);
+});
+
+test('early v3.0.0 (9c42bbf) R1 report with no equips and only 拉普兰德 does not double-shift to 星源', () => {
+  const earlyR1Report = readBattleReport({
+    capture: { match: 33, round: 1, self: 1 },
+    players: { 1: '早期300R1' },
+    battle_config: { mode_id: 'mode_single_20' },
+    lineups: {
+      1: {
+        seat: 1,
+        round: 1,
+        shop_level: 1,
+        deployed: [
+          { inst_id: 301, chess_id: 'chess_char_1_18_a', char_id: 'char_140_whitew', name: '拉普兰德', tier: 1, is_golden: false },
+        ],
+        bench: [],
+        equips: [],
+        shop_goods: [],
+        squad: [
+          { chess_id: 'chess_char_1_18_a', char_id: 'char_140_whitew', name: '拉普兰德', bonds: [], is_banned: false },
+        ],
+      },
+    },
+    rounds: {
+      1: { phase: 'prep' },
+    },
+  }, { assumeCurrentSeason: true });
+
+  assert.equal(detectWorkerCatalogOrigin(earlyR1Report), 'unknown');
+  const lu = earlyR1Report.lineups[1];
+  assert.equal(lu.deployed[0].chessId, 'chess_char_1_18_a');
+  assert.equal(lu.deployed[0].charId, 'char_140_whitew');
+  assert.equal(lu.deployed[0].name, '拉普兰德');
 });

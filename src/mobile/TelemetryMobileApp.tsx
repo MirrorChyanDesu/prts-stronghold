@@ -8,6 +8,7 @@ import {
   Download,
   ListTree,
   MessageSquarePlus,
+  MessageSquareWarning,
   Palette,
   SlidersHorizontal,
   User,
@@ -182,6 +183,17 @@ export default function TelemetryMobileApp() {
               <span>{hotUpdateSummary.label}</span>
             </button>
           )}
+          <button
+            type="button"
+            className={`mlite-top-btn d-ticket-top-btn${adminOpenTickets > 0 ? ' has-alert' : ''}`}
+            aria-label="工单与意见反馈"
+            title="工单与意见反馈"
+            onClick={() => setTicketModalOpen(true)}
+          >
+            <MessageSquareWarning size={12} />
+            <span>工单</span>
+            {adminOpenTickets > 0 && <span className="m-menu-dot" aria-hidden="true" />}
+          </button>
           <button
             type="button"
             className="mlite-top-btn"

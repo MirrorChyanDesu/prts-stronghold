@@ -281,6 +281,36 @@ html[data-theme="closure"] .d-pin-icon-btn.is-pinned {
   color: #ffd6eb;
 }
 
+.d-ticket-top-btn {
+  position: relative;
+  flex-shrink: 0;
+  border-color: rgba(255, 230, 0, 0.44);
+  background: rgba(255, 230, 0, 0.08);
+  color: #f6e68a;
+  white-space: nowrap;
+}
+.d-ticket-top-btn:hover:not(:disabled) {
+  border-color: rgba(255, 230, 0, 0.85);
+  background: rgba(255, 230, 0, 0.16);
+  color: #ffffff;
+}
+.d-ticket-top-btn.has-alert {
+  border-color: rgba(255, 46, 147, 0.7);
+  background: rgba(255, 46, 147, 0.14);
+  color: #ffd6eb;
+}
+.d-ticket-top-btn .d-ticket-badge {
+  margin-left: 1px;
+}
+@media (max-width: 1080px) {
+  .d-sysmenu-trigger {
+    max-width: 122px;
+  }
+  .d-sysmenu-name {
+    max-width: 68px;
+  }
+}
+
 .d-ticket-btn {
   position: relative;
   border-color: rgba(0, 229, 255, 0.38);
@@ -410,7 +440,37 @@ html[data-theme="closure"] .d-theme-btn.is-closure {
   color: #aaf8ff;
   box-shadow: 2px 2px 0 #ff2e93;
 }
-html[data-theme="closure"] .d-ticket-btn {
+html[data-theme="closure"] .d-ticket-top-btn {
+  position: relative;
+  flex-shrink: 0;
+  border-color: rgba(255, 230, 0, 0.44);
+  background: rgba(255, 230, 0, 0.08);
+  color: #f6e68a;
+  white-space: nowrap;
+}
+.d-ticket-top-btn:hover:not(:disabled) {
+  border-color: rgba(255, 230, 0, 0.85);
+  background: rgba(255, 230, 0, 0.16);
+  color: #ffffff;
+}
+.d-ticket-top-btn.has-alert {
+  border-color: rgba(255, 46, 147, 0.7);
+  background: rgba(255, 46, 147, 0.14);
+  color: #ffd6eb;
+}
+.d-ticket-top-btn .d-ticket-badge {
+  margin-left: 1px;
+}
+@media (max-width: 1080px) {
+  .d-sysmenu-trigger {
+    max-width: 122px;
+  }
+  .d-sysmenu-name {
+    max-width: 68px;
+  }
+}
+
+.d-ticket-btn {
   border-color: rgba(255, 46, 147, 0.65);
   background: rgba(255, 46, 147, 0.14);
   color: #ffd6eb;
@@ -615,6 +675,26 @@ html[data-theme="closure"] .lite-tool-btn.is-active {
   background: rgba(35, 53, 240, 0.42);
   border-color: #1cf2ff;
   color: #1cf2ff;
+}
+html[data-theme="closure"] .d-button.d-ticket-top-btn,
+html[data-theme="closure"] .lite-tool-btn.d-ticket-top-btn {
+  border-color: #1cf2ff;
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.34), rgba(28, 242, 255, 0.16));
+  color: #d6fbff;
+  box-shadow: 0 0 8px rgba(28, 242, 255, 0.16);
+}
+html[data-theme="closure"] .d-button.d-ticket-top-btn:hover:not(:disabled),
+html[data-theme="closure"] .lite-tool-btn.d-ticket-top-btn:hover:not(:disabled) {
+  border-color: #ff2e93;
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.48), rgba(255, 46, 147, 0.28));
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(255, 46, 147, 0.32), 0 0 8px rgba(28, 242, 255, 0.25);
+}
+html[data-theme="closure"] .d-button.d-ticket-top-btn.has-alert,
+html[data-theme="closure"] .lite-tool-btn.d-ticket-top-btn.has-alert {
+  border-color: #ff2e93;
+  background: rgba(255, 46, 147, 0.22);
+  color: #ffd6eb;
 }
 html[data-theme="closure"] .lite-subbar,
 html[data-theme="closure"] .lite-card,

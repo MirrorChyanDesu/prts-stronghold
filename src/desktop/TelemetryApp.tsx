@@ -517,6 +517,17 @@ export default function TelemetryApp({
             </button>
           )}
 
+          <button
+            type="button"
+            className={`lite-tool-btn d-ticket-top-btn${adminOpenTickets > 0 ? ' has-alert' : ''}`}
+            title="提交 Bug 反馈与功能建议（支持 Ctrl+V 贴图 / 上传短视频）"
+            onClick={() => setTicketModalOpen(true)}
+          >
+            <MessageSquarePlus size={12} />
+            <span>工单</span>
+            {adminOpenTickets > 0 && <span className="d-ticket-badge">{adminOpenTickets}</span>}
+          </button>
+
           <div className="d-sysmenu-wrap" ref={sysMenuRef}>
             <button
               type="button"

@@ -198,11 +198,14 @@
   font-weight: 800;
   color: #edf4f5;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mlite-topbar-actions {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: none;
 }
 .mlite-top-btn {
   position: relative;
@@ -217,12 +220,44 @@
   gap: 4px;
   font-size: 11px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 .mlite-top-btn.is-alert {
   border-color: rgba(34, 211, 238, 0.65);
   background: rgba(34, 211, 238, 0.14);
   color: #22d3ee;
+}
+.mlite-top-btn.d-ticket-top-btn {
+  border-color: rgba(255, 230, 0, 0.46);
+  background: rgba(255, 230, 0, 0.09);
+  color: #f6e68a;
+}
+.mlite-top-btn.d-ticket-top-btn:hover:not(:disabled),
+.mlite-top-btn.d-ticket-top-btn:active:not(:disabled) {
+  border-color: rgba(255, 230, 0, 0.86);
+  background: rgba(255, 230, 0, 0.18);
+  color: #ffffff;
+}
+.mlite-top-btn.d-ticket-top-btn.has-alert {
+  border-color: rgba(255, 46, 147, 0.72);
+  background: rgba(255, 46, 147, 0.16);
+  color: #ffd6eb;
+}
+.m-workbar-ticket-btn .m-menu-dot,
+.mlite-top-btn .m-menu-dot {
+  top: 2px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+}
+@media (max-width: 340px) {
+  .mlite-brand-name {
+    display: none;
+  }
+  .mlite-top-btn {
+    padding: 0 6px;
+  }
 }
 
 /* ==================== ANDROID FULL SHARE CODE & SEASON ROW ==================== */
@@ -464,6 +499,24 @@ html[data-theme="closure"] .m-icon-button {
 html[data-theme="closure"] .m-icon-button:hover:not(:disabled) {
   border-color: #1cf2ff;
   color: #ffffff;
+}
+html[data-theme="closure"] .mobile-app .m-workbar-ticket-btn {
+  border-color: #1cf2ff;
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.34), rgba(28, 242, 255, 0.16));
+  color: #d6fbff;
+  box-shadow: 0 0 8px rgba(28, 242, 255, 0.18);
+}
+html[data-theme="closure"] .mobile-app .m-workbar-ticket-btn:hover:not(:disabled),
+html[data-theme="closure"] .mobile-app .m-workbar-ticket-btn:active:not(:disabled) {
+  border-color: #ff2e93;
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.5), rgba(255, 46, 147, 0.28));
+  color: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 46, 147, 0.36);
+}
+html[data-theme="closure"] .mobile-app .m-workbar-ticket-btn.has-alert {
+  border-color: #ff2e93;
+  background: rgba(255, 46, 147, 0.22);
+  color: #ffd6eb;
 }
 html[data-theme="closure"] .m-card,
 html[data-theme="closure"] .m-plan {
@@ -940,6 +993,24 @@ html[data-theme="closure"] .mlite-top-btn {
   background: rgba(16, 20, 58, 0.92);
   border-color: #3647b8;
   color: #dce6ff;
+}
+html[data-theme="closure"] .mlite-top-btn.d-ticket-top-btn {
+  border-color: #1cf2ff;
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.34), rgba(28, 242, 255, 0.16));
+  color: #d6fbff;
+  box-shadow: 0 0 8px rgba(28, 242, 255, 0.18);
+}
+html[data-theme="closure"] .mlite-top-btn.d-ticket-top-btn:hover:not(:disabled),
+html[data-theme="closure"] .mlite-top-btn.d-ticket-top-btn:active:not(:disabled) {
+  border-color: #ff2e93;
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.5), rgba(255, 46, 147, 0.28));
+  color: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 46, 147, 0.36);
+}
+html[data-theme="closure"] .mlite-top-btn.d-ticket-top-btn.has-alert {
+  border-color: #ff2e93;
+  background: rgba(255, 46, 147, 0.22);
+  color: #ffd6eb;
 }
 html[data-theme="closure"] .mlite-panel,
 html[data-theme="closure"] .mlite-seat-card,

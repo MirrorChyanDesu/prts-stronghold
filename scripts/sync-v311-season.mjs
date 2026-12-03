@@ -211,6 +211,7 @@ for (const [path, png] of portraits) await writeFile(path, png);
 chessCatalog.version = 'V3_1_1';
 chessCatalog.chess = pairs(entries(catalog.chess_by_id).map(([id, v]) => [id, [v.chess_id, v.char_id, v.name, v.tier, v.is_golden]]));
 chessCatalog.traps = pairs(entries(catalog.trap_by_id).map(([id, v]) => [id, [v.trap_id, v.name]]));
+chessCatalog.trapMeta = pairs(entries(catalog.trap_by_id).map(([id, v]) => [id, [v.chess_id, v.tier, v.is_golden, v.item_type, v.give_bond_id ?? '']]));
 const knownPactOrAssist = new Set([...pact.operators.map(op => op.charId), ...chessCatalog.v311OnlyCharIds ?? []]);
 for (const cid of Object.keys(chessCatalog.extraOperators ?? {})) {
   if (characters[cid]?.name && !pact.operators.some(op => op.charId === cid)) chessCatalog.extraOperators[cid] = characters[cid].name.trim();
