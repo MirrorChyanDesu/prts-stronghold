@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.*;
@@ -245,6 +246,18 @@ final class HotUpdateManager {
             if (e == null || !product.equals(e.opt("product")) || !type.equals(optStr(e, "kind", type))
                 || !KEY_ID.equals(optStr(e, "keyId", KEY_ID)) || !compatible(e)
                 || !VERSION.matcher(e.getString("version")).matches() || !HotUpdateFiles.allowed(e.getString("url"))) return false;
+            if (e.has("mirrorUrls") && !e.isNull("mirrorUrls")) {
+                Object rawMirrors = e.get("mirrorUrls");
+                if (!(rawMirrors instanceof JSONArray)) return false;
+                JSONArray mirrors = (JSONArray) rawMirrors;
+                if (mirrors.length() == 0 || mirrors.length() > 4) return false;
+                for (int i = 0; i < mirrors.length(); i++) {
+                    Object item = mirrors.get(i);
+                    if (!(item instanceof String) || ((String) item).isEmpty() || !HotUpdateFiles.allowed((String) item)) {
+                        return false;
+                    }
+                }
+            }
             Object rawSize = e.get("size");
             long size = e.getLong("size");
             String hash = e.getString("sha256").toLowerCase(Locale.ROOT);
@@ -258,9 +271,39 @@ final class HotUpdateManager {
                 && Ed25519Verify.verify(payload.getBytes(StandardCharsets.UTF_8), signature, publicKey);
         } catch (Exception invalid) { return false; }
     }
+    private static boolean shouldFallbackCandidate(IOException error) {
+        if (Thread.currentThread().isInterrupted()) return false;
+        String message = error.getMessage();
+        return message == null || (!message.contains("下载超过大小限制") && !message.contains("下载已中断"));
+    }
     private byte[] payload(JSONObject entry, HotUpdateFiles.Progress onProgress) throws Exception {
         int size = entry.getInt("size");
-        byte[] bytes = fetch.get(entry.getString("url"), size, onProgress);
+        Set<String> seen = new LinkedHashSet<>();
+        JSONArray mirrors = entry.optJSONArray("mirrorUrls");
+        if (mirrors != null) {
+            for (int i = 0; i < mirrors.length(); i++) {
+                Object item = mirrors.opt(i);
+                if (item instanceof String) {
+                    String candidate = (String) item;
+                    if (!candidate.isEmpty() && HotUpdateFiles.allowed(candidate)) seen.add(candidate);
+                }
+            }
+        }
+        seen.add(entry.getString("url"));
+        List<String> candidates = new ArrayList<>(seen);
+        byte[] bytes = null;
+        IOException lastError = null;
+        for (int i = 0; i < candidates.size(); i++) {
+            if (i > 0 && onProgress != null) onProgress.bytes(0);
+            try {
+                bytes = fetch.get(candidates.get(i), size, onProgress);
+                break;
+            } catch (IOException e) {
+                lastError = e;
+                if (i + 1 >= candidates.size() || !shouldFallbackCandidate(e)) throw e;
+            }
+        }
+        if (bytes == null) throw lastError != null ? lastError : new IOException("下载失败");
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
         String hex = String.format(Locale.ROOT, "%064x", new BigInteger(1, digest));
         if (bytes.length != size || !hex.equalsIgnoreCase(entry.getString("sha256"))) throw new IOException("补丁大小或 SHA-256 不匹配");

@@ -12,6 +12,7 @@ final class HotUpdateFiles {
     private static final Set<String> HOSTS = new HashSet<>(Arrays.asList(
         "api.prts325.top", "cdn.prts325.top",
         "cdn.arknightsprts.ggff.net", "api.arknightsprts.ggff.net",
+        "prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com",
         "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"
     ));
     private static final Pattern BAD_PART = Pattern.compile("[\\p{Cntrl}:<>\"|?*]|[. ]$|^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\\.|$)", Pattern.CASE_INSENSITIVE);

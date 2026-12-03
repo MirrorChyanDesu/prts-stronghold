@@ -9,10 +9,10 @@ export function classifyNetworkError(raw?: string | null): NetworkErrorCategory 
   if (/ERR_CONNECTION_REFUSED|ERR_PROXY_CONNECTION_FAILED|ERR_TUNNEL_CONNECTION_FAILED|ERR_SOCKS_CONNECTION_FAILED|ECONNREFUSED/i.test(text)) {
     return 'refused';
   }
-  if (/ERR_TIMED_OUT|TimeoutError|ETIMEDOUT|aborted due to timeout|timed out|timeout|超时/i.test(text)) {
+  if (/ERR_TIMED_OUT|TimeoutError|ETIMEDOUT|aborted due to timeout|Download stalled|timed out|timeout|超时/i.test(text)) {
     return 'timeout';
   }
-  if (/ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ECONNRESET|EPIPE|socket hang up/i.test(text)) {
+  if (/ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ECONNRESET|EPIPE|socket hang up|The operation was aborted|ABORT_ERR|UND_ERR_ABORT|\bterminated\b/i.test(text)) {
     return 'reset';
   }
   if (/ERR_NAME_NOT_RESOLVED|ENOTFOUND|EAI_AGAIN/i.test(text)) {

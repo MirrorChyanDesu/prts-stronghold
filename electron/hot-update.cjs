@@ -7,6 +7,7 @@ const DEFAULT_MANIFEST_URL = 'https://api.prts325.top/v1/manifest.json';
 const ALLOWED_DOWNLOAD_HOSTS = new Set([
   'cdn.arknightsprts.ggff.net', 'api.arknightsprts.ggff.net',
   'cdn.prts325.top', 'api.prts325.top',
+  'prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com',
   'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com',
 ]);
 const MAX_PATCH_BYTES = 30 * 1024 * 1024;
@@ -235,12 +236,16 @@ function isProxyOrRefusedError(error) {
 
 function isRetryableNetworkError(error) {
   if (!error) return false;
+  if (error.userAborted === true) return false;
   const msg = String(error?.message || error || '');
+  const causeMsg = String(error?.cause?.message || '');
+  const detail = causeMsg ? `${msg} ${causeMsg}` : msg;
   const code = String(error?.code || error?.cause?.code || '');
-  if (error.name === 'AbortError' && !/timeout/i.test(msg)) return false;
-  if (error.retryable === true || error.name === 'TimeoutError' || isProxyOrRefusedError(error)) return true;
-  return /ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_TIMED_OUT|ERR_NAME_NOT_RESOLVED|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|aborted due to timeout|timed out|timeout|TimeoutError|socket hang up|fetch failed|network/i.test(msg)
-    || ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'ECONNABORTED'].includes(code);
+  if (error.retryable === true || error.name === 'TimeoutError' || error.name === 'AbortError' || isProxyOrRefusedError(error)) {
+    return true;
+  }
+  return /ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_TIMED_OUT|ERR_NAME_NOT_RESOLVED|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|aborted due to timeout|The operation was aborted|Download stalled|\bterminated\b|timed out|timeout|TimeoutError|socket hang up|fetch failed|network/i.test(detail)
+    || ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'ECONNABORTED', 'ABORT_ERR', 'UND_ERR_ABORT'].includes(code);
 }
 
 function buildCandidateUrls(rawUrl) {
@@ -291,7 +296,7 @@ function waitAbortable(ms, signal) {
 function createHotUpdateManager({
   product, userDataDir, builtinDistDir, nativeVersion, publicKeyPem,
   manifestUrl = DEFAULT_MANIFEST_URL, fetchImpl = globalThis.fetch, directFetchImpl = null,
-  retryDelayMs = 800, openExternal,
+  retryDelayMs = 800, stallTimeoutMs = 15_000, openExternal,
   getMainWindow = () => null, relaunchApp, logStartup = () => {}, watchdogMs = 15000, allowLocalhost = false,
 }) {
   const root = path.join(userDataDir, 'hot-update');
@@ -350,54 +355,237 @@ function createHotUpdateManager({
 
   const allowed = (url) => isAllowedUpdateUrl(url, { allowLocalhost });
 
-  async function getBytesOnce(rawUrl, limit, timeoutMs, onProgress, fetcher) {
+  async function getBytesOnce(rawUrl, limit, timeoutMs, onProgress, fetcher, {
+    stallTimeoutMs: attemptStallTimeoutMs = 0,
+    maxRangeResumes = 2,
+  } = {}) {
     let url = new URL(rawUrl);
-    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeoutMs)]);
-    for (let redirects = 0; redirects <= 5; redirects++) {
-      if (!allowed(url)) throw new Error('Hot update URL is not allowed');
-      const response = await fetcher(url.href, { redirect: 'manual', signal });
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location');
-        await response.body?.cancel();
-        if (!location) throw new Error('Invalid hot update redirect');
-        url = new URL(location, url);
-        continue;
-      }
-      if (!response.ok || Number(response.headers.get('content-length')) > limit) {
-        await response.body?.cancel();
-        if (response.ok) throw new Error('Hot update download size limit exceeded');
-        const httpErr = new Error(`Hot update request failed (HTTP ${response.status})`);
-        httpErr.retryable = response.status === 408 || response.status === 429 || response.status >= 500;
-        throw httpErr;
-      }
-      const chunks = [];
-      let length = 0;
-      if (response.body) {
-        for await (const chunk of response.body) {
-          signal.throwIfAborted();
-          length += chunk.byteLength;
-          if (length > limit) throw new Error('Hot update download size limit exceeded');
-          chunks.push(Buffer.from(chunk));
-          onProgress?.(length);
+    const chunks = [];
+    let collectedLength = 0;
+    let rangeResumesUsed = 0;
+    let rangeResumeOffset = null;
+    let supportsRange = false;
+    let totalTimedOut = false;
+    let activeAttemptController = null;
+    const totalTimer = Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? setTimeout(() => {
+        totalTimedOut = true;
+        activeAttemptController?.abort(Object.assign(
+          new Error(`Hot update request timed out after ${timeoutMs}ms`),
+          { name: 'TimeoutError', code: 'ETIMEDOUT' },
+        ));
+      }, timeoutMs)
+      : null;
+    const enableStallTimer = Number.isFinite(attemptStallTimeoutMs)
+      && attemptStallTimeoutMs > 0
+      && (!Number.isFinite(timeoutMs) || attemptStallTimeoutMs < timeoutMs);
+
+    try {
+      while (true) {
+        if (lifetime.signal.aborted) {
+          throw lifetime.signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        }
+        const attemptController = new AbortController();
+        activeAttemptController = attemptController;
+        const requestSignal = AbortSignal.any([lifetime.signal, attemptController.signal]);
+        let stallTimer = null;
+        const armStallTimer = () => {
+          if (!enableStallTimer) return;
+          clearTimeout(stallTimer);
+          stallTimer = setTimeout(() => {
+            attemptController.abort(Object.assign(
+              new Error('Download stalled'),
+              { name: 'TimeoutError', code: 'ETIMEDOUT' },
+            ));
+          }, attemptStallTimeoutMs);
+        };
+        let onAbort = null;
+        const abortPromise = new Promise((_, reject) => {
+          if (requestSignal.aborted) {
+            reject(requestSignal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+            return;
+          }
+          onAbort = () => {
+            reject(requestSignal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+          };
+          requestSignal.addEventListener('abort', onAbort, { once: true });
+        });
+        abortPromise.catch(() => {});
+
+        try {
+          let response = null;
+          for (let redirects = 0; redirects <= 5; redirects++) {
+            if (!allowed(url)) throw new Error('Hot update URL is not allowed');
+            armStallTimer();
+            const fetchInit = rangeResumeOffset !== null
+              ? { redirect: 'manual', signal: requestSignal, headers: { Range: `bytes=${rangeResumeOffset}-` } }
+              : { redirect: 'manual', signal: requestSignal };
+            response = await Promise.race([
+              Promise.resolve().then(() => fetcher(url.href, fetchInit)),
+              abortPromise,
+            ]);
+            armStallTimer();
+            if (response.status >= 300 && response.status < 400) {
+              const location = response.headers.get('location');
+              await response.body?.cancel();
+              if (!location) throw new Error('Invalid hot update redirect');
+              url = new URL(location, url);
+              response = null;
+              continue;
+            }
+            break;
+          }
+          if (!response) {
+            throw new Error('Too many hot update redirects');
+          }
+
+          if (rangeResumeOffset !== null) {
+            if (response.status === 206) {
+              const contentRange = String(response.headers.get('content-range') || '').trim();
+              const match = new RegExp(`^bytes\\s+${collectedLength}-(\\d+)/(\\d+|\\*)$`, 'i').exec(contentRange);
+              const rangeEnd = match ? Number(match[1]) : -1;
+              const declaredTotal = match && match[2] !== '*' ? Number(match[2]) : null;
+              if (!match || !Number.isSafeInteger(rangeEnd) || rangeEnd < collectedLength
+                || (declaredTotal !== null && (!Number.isSafeInteger(declaredTotal) || rangeEnd >= declaredTotal))) {
+                await response.body?.cancel();
+                throw Object.assign(new Error('Invalid Content-Range in Range resume response'), { retryable: true });
+              }
+              if (declaredTotal !== null && declaredTotal > limit) {
+                await response.body?.cancel();
+                throw new Error('Hot update download size limit exceeded');
+              }
+              const contentLengthHeader = response.headers.get('content-length');
+              if (contentLengthHeader !== null && collectedLength + Number(contentLengthHeader) > limit) {
+                await response.body?.cancel();
+                throw new Error('Hot update download size limit exceeded');
+              }
+              const acceptRangesHeader = response.headers.get('accept-ranges');
+              supportsRange = acceptRangesHeader == null ? true : !/^none$/i.test(acceptRangesHeader.trim());
+            } else if (response.status === 200) {
+              if (Number(response.headers.get('content-length')) > limit) {
+                await response.body?.cancel();
+                throw new Error('Hot update download size limit exceeded');
+              }
+              chunks.length = 0;
+              collectedLength = 0;
+              onProgress?.(0);
+              supportsRange = /\bbytes\b/i.test(response.headers.get('accept-ranges') || '');
+            } else {
+              await response.body?.cancel();
+              const rangeErr = new Error(`Hot update Range request failed (HTTP ${response.status})`);
+              rangeErr.status = response.status;
+              rangeErr.retryable = true;
+              throw rangeErr;
+            }
+          } else {
+            if (!response.ok || Number(response.headers.get('content-length')) > limit) {
+              await response.body?.cancel();
+              if (response.ok) throw new Error('Hot update download size limit exceeded');
+              const httpErr = new Error(`Hot update request failed (HTTP ${response.status})`);
+              httpErr.status = response.status;
+              httpErr.retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+              throw httpErr;
+            }
+            supportsRange = /\bbytes\b/i.test(response.headers.get('accept-ranges') || '');
+          }
+
+          if (response.body) {
+            if (typeof response.body.getReader === 'function') {
+              const reader = response.body.getReader();
+              let streamDone = false;
+              try {
+                while (true) {
+                  armStallTimer();
+                  const { done, value } = await Promise.race([reader.read(), abortPromise]);
+                  if (done) {
+                    streamDone = true;
+                    break;
+                  }
+                  armStallTimer();
+                  const buf = Buffer.from(value);
+                  collectedLength += buf.byteLength;
+                  if (collectedLength > limit) throw new Error('Hot update download size limit exceeded');
+                  chunks.push(buf);
+                  onProgress?.(collectedLength);
+                }
+              } finally {
+                if (!streamDone) {
+                  void reader.cancel(requestSignal.aborted ? requestSignal.reason : undefined).catch(() => {});
+                }
+              }
+            } else {
+              const iterator = response.body[Symbol.asyncIterator]();
+              while (true) {
+                armStallTimer();
+                const { done, value } = await Promise.race([iterator.next(), abortPromise]);
+                if (done) break;
+                armStallTimer();
+                const buf = Buffer.from(value);
+                collectedLength += buf.byteLength;
+                if (collectedLength > limit) throw new Error('Hot update download size limit exceeded');
+                chunks.push(buf);
+                onProgress?.(collectedLength);
+              }
+            }
+          }
+          if (requestSignal.aborted) {
+            throw requestSignal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' });
+          }
+          return Buffer.concat(chunks, collectedLength);
+        } catch (err) {
+          if (!lifetime.signal.aborted && !totalTimedOut && supportsRange
+            && collectedLength > 0 && collectedLength < limit
+            && rangeResumesUsed < maxRangeResumes && isRetryableNetworkError(err)) {
+            rangeResumesUsed += 1;
+            rangeResumeOffset = collectedLength;
+            logStartup('hot-update-range-resume', {
+              url: url.href,
+              offset: collectedLength,
+              attempt: rangeResumesUsed,
+              message: err.message,
+            });
+            continue;
+          }
+          throw err;
+        } finally {
+          clearTimeout(stallTimer);
+          if (onAbort) requestSignal.removeEventListener('abort', onAbort);
+          if (activeAttemptController === attemptController) activeAttemptController = null;
         }
       }
-      signal.throwIfAborted();
-      return Buffer.concat(chunks, length);
+    } finally {
+      if (totalTimer) clearTimeout(totalTimer);
     }
-    throw new Error('Too many hot update redirects');
   }
 
-  async function getBytes(rawUrl, limit, timeoutMs, onProgress) {
-    const candidateUrls = buildCandidateUrls(rawUrl);
+  async function getBytes(rawUrl, limit, timeoutMs, onProgress, {
+    mirrorUrls = [],
+    stallTimeoutMs: attemptStallTimeoutMs = stallTimeoutMs,
+    maxRangeResumes = 2,
+  } = {}) {
+    const candidateEntries = [];
+    const seenUrls = new Set();
+    const pushCandidate = (url, isMirror) => {
+      if (typeof url !== 'string' || !url || seenUrls.has(url)) return;
+      seenUrls.add(url);
+      candidateEntries.push({ url, isMirror });
+    };
+    if (Array.isArray(mirrorUrls)) {
+      for (const mirrorUrl of mirrorUrls) pushCandidate(mirrorUrl, true);
+    }
+    for (const fallbackUrl of buildCandidateUrls(rawUrl)) {
+      pushCandidate(fallbackUrl, false);
+    }
+
     const attempts = [];
-    for (const candidateUrl of candidateUrls) {
-      attempts.push({ url: candidateUrl, fetcher: fetchImpl, via: 'primary', delay: false });
+    for (const candidate of candidateEntries) {
+      attempts.push({ url: candidate.url, isMirror: candidate.isMirror, fetcher: fetchImpl, via: 'primary', delay: false });
       if (directFetchImpl) {
-        attempts.push({ url: candidateUrl, fetcher: directFetchImpl, via: 'direct', delay: false });
+        attempts.push({ url: candidate.url, isMirror: candidate.isMirror, fetcher: directFetchImpl, via: 'direct', delay: false });
       }
     }
     if (attempts.length === 1) {
-      attempts.push({ url: candidateUrls[0], fetcher: fetchImpl, via: 'retry', delay: true });
+      attempts.push({ url: candidateEntries[0].url, isMirror: candidateEntries[0].isMirror, fetcher: fetchImpl, via: 'retry', delay: true });
     }
 
     let lastError;
@@ -414,10 +602,18 @@ function createHotUpdateManager({
         }
       }
       try {
-        return await getBytesOnce(attempt.url, limit, timeoutMs, onProgress, attempt.fetcher);
+        return await getBytesOnce(attempt.url, limit, timeoutMs, onProgress, attempt.fetcher, {
+          stallTimeoutMs: attemptStallTimeoutMs,
+          maxRangeResumes,
+        });
       } catch (error) {
         lastError = error;
-        if (lifetime.signal.aborted || !isRetryableNetworkError(error)) {
+        const hasFallbackUrl = attempts.slice(i + 1).some((next) => next.url !== attempt.url);
+        const canMirrorHttpFallback = attempt.isMirror
+          && hasFallbackUrl
+          && Number.isInteger(error?.status)
+          && (error.status === 403 || error.status === 404 || error.status >= 400);
+        if (lifetime.signal.aborted || (!isRetryableNetworkError(error) && !canMirrorHttpFallback)) {
           throw error;
         }
         if (isProxyOrRefusedError(error)) {
@@ -437,6 +633,12 @@ function createHotUpdateManager({
         || typeof entry.url !== 'string' || !allowed(entry.url)
         || compareVersions(nativeVersion, entry.minNativeVersion) < 0
         || (entry.maxNativeVersion && compareVersions(nativeVersion, entry.maxNativeVersion) > 0)) return false;
+      if (entry.mirrorUrls !== undefined && entry.mirrorUrls !== null) {
+        if (!Array.isArray(entry.mirrorUrls) || entry.mirrorUrls.length === 0 || entry.mirrorUrls.length > 4
+          || !entry.mirrorUrls.every((u) => typeof u === 'string' && allowed(u))) {
+          return false;
+        }
+      }
       compareVersions(entry.version, entry.version);
       return verifyEd25519Payload(buildCanonicalSignPayload({ ...entry, kind }), entry.signature, publicKeyPem);
     } catch {
@@ -446,7 +648,11 @@ function createHotUpdateManager({
 
   async function downloadPatch(entry, kind, onProgress) {
     if (!validPatch(entry, kind)) throw new Error('Invalid hot update signature or metadata');
-    const bytes = await getBytes(entry.url, entry.size, 60_000, onProgress);
+    const bytes = await getBytes(entry.url, entry.size, 60_000, onProgress, {
+      mirrorUrls: entry.mirrorUrls,
+      stallTimeoutMs,
+      maxRangeResumes: 2,
+    });
     if (bytes.length !== entry.size || crypto.createHash('sha256').update(bytes).digest('hex') !== entry.sha256.toLowerCase()) {
       throw new Error('Hot update size or SHA-256 mismatch');
     }
@@ -474,7 +680,10 @@ function createHotUpdateManager({
       url.searchParams.set('product', product.id);
       url.searchParams.set('platform', process.platform === 'win32' ? 'win' : process.platform);
       url.searchParams.set('native', nativeVersion);
-      const manifest = JSON.parse((await getBytes(url, 1024 * 1024, 10_000)).toString('utf8'));
+      const manifest = JSON.parse((await getBytes(url, 1024 * 1024, 10_000, undefined, {
+        stallTimeoutMs: 0,
+        maxRangeResumes: 0,
+      })).toString('utf8'));
       if (!manifest || manifest.schemaVersion !== 1 || manifest.product !== product.id) throw new Error('Invalid hot update manifest');
       const { ui, native, data } = manifest;
       update.lastCheckedAt = new Date().toISOString();

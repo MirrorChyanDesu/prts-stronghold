@@ -67,7 +67,7 @@ const BASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 
 function buildHotPatch({
   product, platform = 'win', version, minNativeVersion, maxNativeVersion, notes = '', dist = 'dist',
-  nativeVersions, patch, defaultNative, out = 'work/hot-patches', urlBase,
+  nativeVersions, patch, defaultNative, out = 'work/hot-patches', urlBase, mirrorUrlBase,
   key = 'work/secrets/hot-update-ed25519.pem', includeStaticDirs = false, includeAssets = [], allowLocalhost = false,
 }) {
   if (!['stronghold', 'telemetry'].includes(product)) throw new Error('Expected --product stronghold or telemetry');
@@ -149,6 +149,28 @@ function buildHotPatch({
   const base = new URL(urlBase === undefined ? `https://api.arknightsprts.ggff.net/releases/${targets ? 'hot-' : 'v'}${suffix}` : urlBase);
   if (base.search || base.hash || !isAllowedUpdateUrl(base.href, { allowLocalhost })) throw new Error('Invalid --url-base');
   base.pathname = `${base.pathname.replace(/\/+$/, '')}/${basename}.zip`;
+  let mirrorUrls;
+  if (mirrorUrlBase !== undefined && mirrorUrlBase !== null) {
+    const rawBases = typeof mirrorUrlBase === 'string'
+      ? mirrorUrlBase.split(',').map((item) => item.trim())
+      : (Array.isArray(mirrorUrlBase) ? mirrorUrlBase.map((item) => (typeof item === 'string' ? item.trim() : '')) : null);
+    if (!rawBases || rawBases.length === 0 || rawBases.length > 4) {
+      throw new Error('Expected 1 to 4 --mirror-url-base values');
+    }
+    mirrorUrls = [...new Set(rawBases.map((entryBase) => {
+      let parsed;
+      try {
+        parsed = new URL(entryBase);
+      } catch {
+        throw new Error('Invalid --mirror-url-base');
+      }
+      if (parsed.search || parsed.hash || !isAllowedUpdateUrl(parsed.href, { allowLocalhost })) {
+        throw new Error('Invalid --mirror-url-base');
+      }
+      parsed.pathname = `${parsed.pathname.replace(/\/+$/, '')}/${basename}.zip`;
+      return parsed.href;
+    }))];
+  }
   const sha256 = crypto.createHash('sha256').update(zip).digest('hex');
   const privateKey = crypto.createPrivateKey(fs.readFileSync(key));
   if (privateKey.asymmetricKeyType !== 'ed25519') throw new Error('Expected an Ed25519 private key');
@@ -160,7 +182,12 @@ function buildHotPatch({
     const payload = buildCanonicalSignPayload(ui);
     const signature = crypto.sign(null, Buffer.from(payload, 'utf8'), privateKey).toString('base64');
     if (!verifyEd25519Payload(payload, signature, publicKeyPem)) throw new Error('Signing key does not match packaged public key');
-    return { ...ui, signature, keyId };
+    return {
+      ...ui,
+      ...(mirrorUrls ? { mirrorUrls } : {}),
+      signature,
+      keyId,
+    };
   }
 
   const uiByNative = targets && Object.fromEntries(targets.map(nv => [nv, signUi(`${nv}-p${patch}`, nv, nv)]));
@@ -181,11 +208,12 @@ if (require.main === module) {
   try {
     const { values } = parseArgs({
       options: Object.fromEntries(['product', 'platform', 'version', 'min-native', 'max-native', 'native-versions',
-        'patch', 'default-native', 'notes', 'dist', 'out', 'url-base', 'key', 'include-assets']
+        'patch', 'default-native', 'notes', 'dist', 'out', 'url-base', 'mirror-url-base', 'key', 'include-assets']
         .map((flag) => [flag, { type: 'string' }])),
     });
     const result = buildHotPatch({
-      ...values, minNativeVersion: values['min-native'], maxNativeVersion: values['max-native'], urlBase: values['url-base'],
+      ...values, minNativeVersion: values['min-native'], maxNativeVersion: values['max-native'],
+      urlBase: values['url-base'], mirrorUrlBase: values['mirror-url-base'],
       nativeVersions: values['native-versions'], defaultNative: values['default-native'],
       includeAssets: values['include-assets'],
     });

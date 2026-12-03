@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.*;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class HotUpdateManagerTest {
@@ -182,6 +183,10 @@ public final class HotUpdateManagerTest {
             && !HotUpdateFiles.allowed("http://github.com/file") && !HotUpdateFiles.allowed("https://github.com.example/file"), "HTTPS allowlist");
         check(HotUpdateFiles.allowed("https://api.prts325.top/v1/manifest.json")
             && HotUpdateFiles.allowed("https://cdn.prts325.top/releases/ui.zip"), "prts325.top allowlist");
+        check(HotUpdateFiles.allowed("https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/hot-300-p4/ui.zip")
+            && !HotUpdateFiles.allowed("https://evil-bucket.oss-cn-hangzhou.aliyuncs.com/releases/hot-300-p4/ui.zip")
+            && !HotUpdateFiles.allowed("http://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/hot-300-p4/ui.zip"),
+            "exact Aliyun OSS host allowlist");
         check(HotUpdateFiles.buildCandidateUrls("https://api.prts325.top/v1/manifest.json?product=stronghold")
             .equals(Arrays.asList(
                 "https://api.prts325.top/v1/manifest.json?product=stronghold",
@@ -245,12 +250,101 @@ public final class HotUpdateManagerTest {
                 "interrupted backoff preserves interrupt flag");
         }
     }
+    private static void mirrorUrlsFallbackAndValidation(File root) throws Exception {
+        String ossMirror = "https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/p1/ui.zip";
+
+        // 1. HotUpdateManager 优先从 mirrorUrls 下载并通过 SHA-256 校验
+        List<String> mirrorHitUrls = new ArrayList<>();
+        JSONObject mirrorManifest = new JSONObject()
+            .put("schemaVersion", 1).put("product", "fixture").put("platform", "android")
+            .put("ui", new JSONObject(PATCH1).put("mirrorUrls", new JSONArray(Collections.singletonList(ossMirror))));
+        HotUpdateManager mirrorFirst = new HotUpdateManager(new File(root, "mirror-ok"), "fixture", "2.4.0",
+            "https://api.prts325.top/v1/manifest.json", PEM,
+            (url, limit, progress) -> {
+                if (url.contains("/v1/manifest.json")) return utf(mirrorManifest.toString());
+                mirrorHitUrls.add(url);
+                if (ossMirror.equals(url)) {
+                    if (progress != null) progress.bytes(UI.length);
+                    return UI;
+                }
+                throw new AssertionError("Should not fall back when mirror succeeds: " + url);
+            }, () -> {});
+        stage(mirrorFirst);
+        check(mirrorHitUrls.equals(Collections.singletonList(ossMirror)), "mirrorUrls used before primary url");
+
+        // 2. mirrorUrls 返回 HTTP 403（一键熔断）自动平滑回退主 url 成功
+        List<String> fuseUrls = new ArrayList<>();
+        HotUpdateManager fuseFallback = new HotUpdateManager(new File(root, "mirror-403"), "fixture", "2.4.0",
+            "https://api.prts325.top/v1/manifest.json", PEM,
+            (url, limit, progress) -> {
+                if (url.contains("/v1/manifest.json")) return utf(mirrorManifest.toString());
+                fuseUrls.add(url);
+                if (ossMirror.equals(url)) throw new HotUpdateFiles.NonRetryableException("更新请求失败 (HTTP 403)");
+                if ("https://github.com/ui".equals(url)) {
+                    if (progress != null) progress.bytes(UI.length);
+                    return UI;
+                }
+                throw new IOException("Unexpected URL: " + url);
+            }, () -> {});
+        stage(fuseFallback);
+        check(fuseUrls.equals(Arrays.asList(ossMirror, "https://github.com/ui")), "403 mirror fuse falls back to primary url");
+
+        // 3. mirrorUrls 超时失败时重置进度并回退主 url 成功
+        List<String> timeoutUrls = new ArrayList<>();
+        List<Integer> progressTicks = new ArrayList<>();
+        HotUpdateManager timeoutFallback = new HotUpdateManager(new File(root, "mirror-timeout"), "fixture", "2.4.0",
+            "https://api.prts325.top/v1/manifest.json", PEM,
+            (url, limit, progress) -> {
+                if (url.contains("/v1/manifest.json")) return utf(mirrorManifest.toString());
+                timeoutUrls.add(url);
+                if (ossMirror.equals(url)) {
+                    if (progress != null) {
+                        progress.bytes(64);
+                        progressTicks.add(64);
+                    }
+                    throw new SocketTimeoutException("read timed out");
+                }
+                if ("https://github.com/ui".equals(url)) {
+                    if (progress != null) {
+                        progress.bytes(0);
+                        progress.bytes(UI.length);
+                        progressTicks.add(UI.length);
+                    }
+                    return UI;
+                }
+                throw new IOException("Unexpected URL: " + url);
+            }, () -> {});
+        stage(timeoutFallback);
+        check(timeoutUrls.equals(Arrays.asList(ossMirror, "https://github.com/ui")), "timeout on mirror falls back to primary url");
+        check(progressTicks.equals(Arrays.asList(64, UI.length)), "fallback completes full UI payload");
+
+        // 4. 非法域名或非数组类型的 mirrorUrls 会被 valid() 拒绝
+        Object[] badMirrors = new Object[] {
+            new JSONArray(Collections.singletonList("https://evil-bucket.oss-cn-hangzhou.aliyuncs.com/ui.zip")),
+            ossMirror,
+            new JSONArray(),
+            new JSONArray(Arrays.asList(ossMirror, ossMirror, ossMirror, ossMirror, ossMirror)),
+            new JSONArray(Collections.singletonList(123)),
+        };
+        for (int idx = 0; idx < badMirrors.length; idx++) {
+            JSONObject invalidManifest = new JSONObject()
+                .put("schemaVersion", 1).put("product", "fixture").put("platform", "android")
+                .put("ui", new JSONObject(PATCH1).put("mirrorUrls", badMirrors[idx]));
+            HotUpdateManager invalidMgr = new HotUpdateManager(new File(root, "mirror-bad-" + idx), "fixture", "2.4.0",
+                "https://api.prts325.top/v1/manifest.json", PEM,
+                (url, limit, progress) -> utf(invalidManifest.toString()), () -> {});
+            invalidMgr.checkForUpdates();
+            check(settled(invalidMgr).isNull("availableUi"), "invalid mirrorUrls rejected #" + idx);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         File root = Files.createTempDirectory("hot-update-tests-").toFile();
         try {
             signatures();
             downloadRetries();
             explicitNullManifestFields(new File(root, "explicit-null"));
+            mirrorUrlsFallbackAndValidation(new File(root, "mirrors"));
             check(HotUpdateManager.compareVersions("2.4.0", "2.2.3") > 0 && HotUpdateManager.compareVersions("2.2.3", "2.2.0") > 0, "rollout ordering");
             check(HotUpdateManager.compareVersions("2.4.0-p10", "2.4.0-p2") > 0 && HotUpdateManager.compareVersions("2.4.0-p0", "2.4.0") > 0, "patch ordering");
             watchdog(new File(root, "watchdog"));

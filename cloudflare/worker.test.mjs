@@ -1200,3 +1200,44 @@ test('anonymous /v1/comps/sync uses edge cache + ETag/304, bypasses for authed u
   assert.equal(afterData.items.length, 1);
   assert.equal(afterData.items[0].title, '缓存失效测试阵容');
 });
+
+test('manifest validates and preserves optional Aliyun OSS mirrorUrls while rejecting untrusted hosts', async () => {
+  const { send, rows } = fixture();
+  const ossUrl = 'https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/hot-300-p4/PRTS-HotUI-stronghold-p4.zip';
+  const uiWithMirrors = {
+    ...ui,
+    version: '3.0.0-p4',
+    minNativeVersion: '3.0.0',
+    maxNativeVersion: '3.0.0',
+    url: 'https://api.prts325.top/releases/hot-300-p4/PRTS-HotUI-stronghold-p4.zip',
+    mirrorUrls: [ossUrl],
+  };
+
+  const okResp = await send('/v1/admin/manifest', put({
+    ...empty,
+    ui: null,
+    uiByNative: { '3.0.0': uiWithMirrors },
+  }));
+  assert.equal(okResp.status, 200);
+  const fetched = await (await send('/v1/manifest.json?product=stronghold&native=3.0.0')).json();
+  assert.deepEqual(fetched.ui.mirrorUrls, [ossUrl]);
+
+  const invalidEntries = [
+    { ...uiWithMirrors, mirrorUrls: ['https://evil-bucket.oss-cn-hangzhou.aliyuncs.com/releases/a.zip'] },
+    { ...uiWithMirrors, mirrorUrls: ['http://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/a.zip'] },
+    { ...uiWithMirrors, mirrorUrls: [] },
+    { ...uiWithMirrors, mirrorUrls: [ossUrl, ossUrl, ossUrl, ossUrl, ossUrl] },
+    { ...uiWithMirrors, mirrorUrls: ossUrl },
+    { ...uiWithMirrors, mirrorUrls: [123] },
+  ];
+  for (const badUi of invalidEntries) {
+    const badResp = await send('/v1/admin/manifest', put({
+      ...empty,
+      ui: null,
+      uiByNative: { '3.0.0': badUi },
+    }));
+    assert.equal(badResp.status, 400);
+    assert.deepEqual(await badResp.json(), { error: 'invalid_manifest' });
+  }
+  assert.equal(rows.size, 1);
+});

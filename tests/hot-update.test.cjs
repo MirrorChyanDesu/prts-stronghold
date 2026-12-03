@@ -11,6 +11,11 @@ const {
   resolveActiveUiRoot, verifyEd25519Payload,
 } = require('../electron/hot-update.cjs');
 const { createZipBuffer } = require('../scripts/build-hot-patch.cjs');
+const {
+  validateOssObjectKey,
+  buildOssAuthHeader,
+  uploadPatchToOss,
+} = require('../scripts/upload-oss-patch.cjs');
 
 const keys = crypto.generateKeyPairSync('ed25519');
 const publicKeyPem = keys.publicKey.export({ type: 'spki', format: 'pem' });
@@ -209,6 +214,9 @@ test('canonical Ed25519 signature binds all signed metadata', () => {
 test('download URLs require a trusted HTTPS host or opt-in localhost', () => {
   assert.equal(isAllowedUpdateUrl(`${origin}/ui`), true);
   assert.equal(isAllowedUpdateUrl('https://api.prts325.top/releases/ui.zip'), true);
+  assert.equal(isAllowedUpdateUrl('https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/hot-300-p4/a.zip'), true);
+  assert.equal(isAllowedUpdateUrl('https://other.oss-cn-hangzhou.aliyuncs.com/a.zip'), false);
+  assert.equal(isAllowedUpdateUrl('http://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/hot-300-p4/a.zip'), false);
   const local = 'http://127.0.0.1:8080/ui';
   assert.equal(isAllowedUpdateUrl(local), false);
   assert.equal(isAllowedUpdateUrl(local, { allowLocalhost: true }), true);
@@ -596,4 +604,309 @@ test('hot update falls back to directFetchImpl on ERR_CONNECTION_REFUSED and fro
     ['primary', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
     ['direct', 'https://api.arknightsprts.ggff.net/releases/hot-test/ui.zip'],
   ]);
+});
+
+test('The operation was aborted retries via directFetchImpl unless manager is disposed', async (t) => {
+  const fixture = workspace(t);
+  const zip = createZipBuffer([
+    { name: 'index.html', data: '<p>abort-recovered</p>' },
+    { name: 'product.json', data: JSON.stringify({ id: productId }) },
+  ]);
+  const entry = signEntry('ui', '2.1.0-p5', zip);
+  entry.url = 'https://api.prts325.top/releases/hot-abort/ui.zip';
+  const manifest = { schemaVersion: 1, product: productId, ui: entry };
+
+  const calls = [];
+  const manager = createHotUpdateManager({
+    ...fixture,
+    product: { id: productId },
+    nativeVersion,
+    publicKeyPem,
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      calls.push(['primary', url]);
+      if (new URL(url).pathname === '/v1/manifest.json') return Response.json(manifest);
+      throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+    },
+    directFetchImpl: async (url) => {
+      calls.push(['direct', url]);
+      return new Response(zip);
+    },
+  });
+  t.after(() => manager.dispose());
+  await manager.checkForUpdates();
+  const staged = await manager.downloadAndStageUi();
+  assert.equal(staged.status, 'ready-to-restart');
+  assert.equal(staged.stagedUiVersion, '2.1.0-p5');
+  assert.deepEqual(calls.slice(1), [
+    ['primary', 'https://api.prts325.top/releases/hot-abort/ui.zip'],
+    ['direct', 'https://api.prts325.top/releases/hot-abort/ui.zip'],
+  ]);
+
+  // If dispose() aborts lifetime, do not fall back or retry.
+  const fixtureDisposed = workspace(t);
+  let directCallsAfterDispose = 0;
+  const disposedMgr = createHotUpdateManager({
+    ...fixtureDisposed,
+    product: { id: productId },
+    nativeVersion,
+    publicKeyPem,
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      if (new URL(url).pathname === '/v1/manifest.json') return Response.json(manifest);
+      disposedMgr.dispose();
+      throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+    },
+    directFetchImpl: async () => {
+      directCallsAfterDispose++;
+      return new Response(zip);
+    },
+  });
+  await disposedMgr.checkForUpdates();
+  const disposedState = await disposedMgr.downloadAndStageUi();
+  assert.equal(disposedState.status, 'error');
+  assert.equal(directCallsAfterDispose, 0);
+});
+
+test('mirrorUrls prioritizes Aliyun OSS, falls back seamlessly on 403 or network error, and rejects invalid mirrorUrls', async (t) => {
+  const zip = createZipBuffer([
+    { name: 'index.html', data: '<p>oss-mirror</p>' },
+    { name: 'product.json', data: JSON.stringify({ id: productId }) },
+  ]);
+  const ossUrl = 'https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/hot-300-p4/ui.zip';
+  const baseEntry = signEntry('ui', '2.1.0-p6', zip);
+  baseEntry.url = 'https://api.prts325.top/releases/hot-300-p4/ui.zip';
+
+  // 1. Prefers OSS mirror when healthy.
+  const f1 = workspace(t);
+  const hits1 = [];
+  const m1 = createHotUpdateManager({
+    ...f1, product: { id: productId }, nativeVersion, publicKeyPem, retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      if (new URL(url).pathname === '/v1/manifest.json') {
+        return Response.json({ schemaVersion: 1, product: productId, ui: { ...baseEntry, mirrorUrls: [ossUrl] } });
+      }
+      hits1.push(url);
+      if (url === ossUrl) return new Response(zip);
+      throw new Error(`Unexpected fallback to ${url}`);
+    },
+  });
+  t.after(() => m1.dispose());
+  await m1.checkForUpdates();
+  assert.equal((await m1.downloadAndStageUi()).status, 'ready-to-restart');
+  assert.deepEqual(hits1, [ossUrl]);
+
+  // 2. HTTP 403 on OSS mirror (public access fuse) falls back cleanly to api.prts325.top.
+  const f2 = workspace(t);
+  const hits2 = [];
+  const m2 = createHotUpdateManager({
+    ...f2, product: { id: productId }, nativeVersion, publicKeyPem, retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      if (new URL(url).pathname === '/v1/manifest.json') {
+        return Response.json({ schemaVersion: 1, product: productId, ui: { ...baseEntry, mirrorUrls: [ossUrl] } });
+      }
+      hits2.push(['primary', url]);
+      if (url === ossUrl) return new Response('AccessDenied', { status: 403 });
+      return new Response(zip);
+    },
+    directFetchImpl: async (url) => {
+      hits2.push(['direct', url]);
+      if (url === ossUrl) return new Response('AccessDenied', { status: 403 });
+      return new Response(zip);
+    },
+  });
+  t.after(() => m2.dispose());
+  await m2.checkForUpdates();
+  assert.equal((await m2.downloadAndStageUi()).status, 'ready-to-restart');
+  assert.equal(hits2[0][1], ossUrl);
+  assert.deepEqual(hits2.at(-1), ['primary', 'https://api.prts325.top/releases/hot-300-p4/ui.zip']);
+
+  // 3. Network disconnect on OSS mirror falls back cleanly to api.prts325.top.
+  const f3 = workspace(t);
+  const hits3 = [];
+  const m3 = createHotUpdateManager({
+    ...f3, product: { id: productId }, nativeVersion, publicKeyPem, retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      if (new URL(url).pathname === '/v1/manifest.json') {
+        return Response.json({ schemaVersion: 1, product: productId, ui: { ...baseEntry, mirrorUrls: [ossUrl] } });
+      }
+      hits3.push(url);
+      if (url === ossUrl) throw new Error('net::ERR_CONNECTION_RESET');
+      return new Response(zip);
+    },
+  });
+  t.after(() => m3.dispose());
+  await m3.checkForUpdates();
+  assert.equal((await m3.downloadAndStageUi()).status, 'ready-to-restart');
+  assert.deepEqual(hits3, [ossUrl, 'https://api.prts325.top/releases/hot-300-p4/ui.zip']);
+
+  // 4. Reject invalid mirrorUrls (untrusted domain, non-array, empty, >4).
+  for (const badMirror of [
+    ['https://other.oss-cn-hangzhou.aliyuncs.com/ui.zip'],
+    ossUrl,
+    [],
+    [ossUrl, ossUrl, ossUrl, ossUrl, ossUrl],
+  ]) {
+    const fBad = workspace(t);
+    const mBad = createHotUpdateManager({
+      ...fBad, product: { id: productId }, nativeVersion, publicKeyPem,
+      fetchImpl: async () => Response.json({
+        schemaVersion: 1, product: productId, ui: { ...baseEntry, mirrorUrls: badMirror },
+      }),
+    });
+    t.after(() => mBad.dispose());
+    const checked = await mBad.checkForUpdates();
+    assert.equal(checked.availableUi, null);
+  }
+});
+
+test('stallTimeoutMs triggers Range resume from exact byte offset and passes SHA-256 verification', async (t) => {
+  const fixture = workspace(t);
+  const zip = createZipBuffer([
+    { name: 'index.html', data: '<p>range-resumed</p>' },
+    { name: 'product.json', data: JSON.stringify({ id: productId }) },
+    { name: 'assets/chunk.js', data: 'console.log("stronghold");'.repeat(40) },
+  ]);
+  const splitOffset = Math.floor(zip.length / 2);
+  const entry = signEntry('ui', '2.1.0-p7', zip);
+  entry.url = 'https://api.prts325.top/releases/hot-range/ui.zip';
+  const manifest = { schemaVersion: 1, product: productId, ui: entry };
+
+  const requestHeaders = [];
+  const manager = createHotUpdateManager({
+    ...fixture,
+    product: { id: productId },
+    nativeVersion,
+    publicKeyPem,
+    retryDelayMs: 0,
+    stallTimeoutMs: 40,
+    fetchImpl: async (url, init) => {
+      if (new URL(url).pathname === '/v1/manifest.json') return Response.json(manifest);
+      const rangeHeader = init?.headers?.Range || init?.headers?.range || null;
+      requestHeaders.push(rangeHeader);
+      if (!rangeHeader) {
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(zip.subarray(0, splitOffset));
+            // Intentionally keep stream open without closing to trigger stallTimeoutMs.
+          },
+          cancel() {},
+        }), {
+          status: 200,
+          headers: { 'Accept-Ranges': 'bytes', 'Content-Length': String(zip.length) },
+        });
+      }
+      assert.equal(rangeHeader, `bytes=${splitOffset}-`);
+      return new Response(zip.subarray(splitOffset), {
+        status: 206,
+        headers: {
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes ${splitOffset}-${zip.length - 1}/${zip.length}`,
+          'Content-Length': String(zip.length - splitOffset),
+        },
+      });
+    },
+  });
+  t.after(() => manager.dispose());
+  await manager.checkForUpdates();
+  const staged = await manager.downloadAndStageUi();
+  assert.equal(staged.status, 'ready-to-restart');
+  assert.deepEqual(requestHeaders, [null, `bytes=${splitOffset}-`]);
+  const slotDir = fixture.getSaved().pendingUi.slotDir;
+  assert.equal(fs.readFileSync(path.join(slotDir, 'index.html'), 'utf8'), '<p>range-resumed</p>');
+});
+
+test('buildHotPatch --mirror-url-base attaches unsigned mirrorUrls cleanly and upload-oss-patch validates keys and signs PUT', async (t) => {
+  const { script, buildHotPatch, key, dist, tmp } = patchWorkspace(t);
+  const out = path.join(tmp, 'oss-out');
+  const ossBase = 'https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/hot-300-p4';
+  execFileSync(process.execPath, [
+    script, '--product', 'stronghold', '--dist', dist, '--out', out, '--key', key,
+    '--native-versions', '3.0.0', '--patch', '4',
+    '--url-base', 'https://api.prts325.top/releases/hot-300-p4',
+    '--mirror-url-base', ossBase,
+  ]);
+  const manifest = JSON.parse(fs.readFileSync(path.join(out, 'PRTS-HotUI-stronghold-p4.manifest.json'), 'utf8'));
+  const entry = manifest.uiByNative['3.0.0'];
+  assert.deepEqual(entry.mirrorUrls, [`${ossBase}/PRTS-HotUI-stronghold-p4.zip`]);
+  assert.equal(verifyEd25519Payload(buildCanonicalSignPayload(entry), entry.signature, publicKeyPem), true);
+  assert.throws(() => buildHotPatch({
+    product: 'stronghold', key, dist, out, nativeVersions: '3.0.0', patch: '4',
+    mirrorUrlBase: 'https://other.oss-cn-hangzhou.aliyuncs.com/releases/hot-300-p4',
+  }), /--mirror-url-base/);
+  assert.throws(() => buildHotPatch({
+    product: 'stronghold', key, dist, out, nativeVersions: '3.0.0', patch: '4',
+    mirrorUrlBase: `${ossBase}?token=1`,
+  }), /--mirror-url-base/);
+
+  // upload-oss-patch.cjs unit tests
+  assert.equal(validateOssObjectKey('releases/hot-300-p4/PRTS-HotUI-stronghold-p4.zip'), 'releases/hot-300-p4/PRTS-HotUI-stronghold-p4.zip');
+  for (const badKey of ['', 'other/tag/a.zip', 'releases/tag/a..zip', 'releases/../a.zip', 'releases/tag/a/b.zip', 'releases/tag/bad file.zip']) {
+    assert.throws(() => validateOssObjectKey(badKey), /Invalid OSS object key/);
+  }
+  const gmtDate = 'Thu, 03 Dec 2026 03:00:00 GMT';
+  const expectedSig = crypto
+    .createHmac('sha1', 'unit-test-secret')
+    .update(`PUT\n\napplication/zip\n${gmtDate}\n/prts-stronghold-hot/releases/hot-300-p4/app.zip`, 'utf8')
+    .digest('base64');
+  assert.equal(
+    buildOssAuthHeader({
+      date: gmtDate,
+      bucket: 'prts-stronghold-hot',
+      key: 'releases/hot-300-p4/app.zip',
+      accessKeyId: 'unit-test-ak',
+      accessKeySecret: 'unit-test-secret',
+    }),
+    `OSS unit-test-ak:${expectedSig}`,
+  );
+
+  // uploadPatchToOss mock HTTPS PUT + IPv4 anonymous GET verification (no secret leakage)
+  const { EventEmitter } = require('node:events');
+  const { PassThrough } = require('node:stream');
+  const zipFile = path.join(out, 'PRTS-HotUI-stronghold-p4.zip');
+  const zipBytes = fs.readFileSync(zipFile);
+  const requests = [];
+  const mockHttps = {
+    request(url, options, onResponse) {
+      const req = new EventEmitter();
+      req.setTimeout = () => {};
+      req.destroy = () => {};
+      const chunks = [];
+      req.write = (buf) => chunks.push(Buffer.from(buf));
+      req.end = () => {
+        const body = Buffer.concat(chunks);
+        requests.push({ url, method: options.method, family: options.family, headers: options.headers, bodyLength: body.length });
+        queueMicrotask(() => {
+          const res = new PassThrough();
+          res.statusCode = 200;
+          res.headers = options.method === 'GET' ? { 'accept-ranges': 'bytes', 'content-length': String(zipBytes.length) } : {};
+          onResponse(res);
+          if (options.method === 'GET') res.write(zipBytes);
+          res.end();
+        });
+      };
+      return req;
+    },
+  };
+  const uploaded = await uploadPatchToOss({
+    filePath: zipFile,
+    key: 'releases/hot-300-p4/PRTS-HotUI-stronghold-p4.zip',
+    config: { accessKeyId: 'SECRET_AK_DO_NOT_LEAK', accessKeySecret: 'SECRET_SK_DO_NOT_LEAK' },
+    httpsModule: mockHttps,
+  });
+  assert.equal(uploaded.ok, true);
+  assert.equal(uploaded.url, 'https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/hot-300-p4/PRTS-HotUI-stronghold-p4.zip');
+  assert.equal(uploaded.size, zipBytes.length);
+  assert.equal(uploaded.sha256, crypto.createHash('sha256').update(zipBytes).digest('hex'));
+  assert.equal(uploaded.acceptRanges, 'bytes');
+  assert.equal(JSON.stringify(uploaded).includes('SECRET_'), false);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].method, 'PUT');
+  assert.equal(requests[0].family, 4);
+  assert.equal(requests[0].headers['Content-Type'], 'application/zip');
+  assert.equal(requests[0].headers['Cache-Control'], 'public, max-age=31536000, immutable');
+  assert.ok(requests[0].headers.Authorization.startsWith('OSS SECRET_AK_DO_NOT_LEAK:'));
+  assert.equal(requests[1].method, 'GET');
+  assert.equal(requests[1].family, 4);
+  assert.equal(requests[1].headers.Authorization, undefined);
 });

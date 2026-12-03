@@ -40,6 +40,7 @@ const GITHUB_HOSTS = new Set(['github.com', 'objects.githubusercontent.com', 're
 const DOWNLOAD_HOSTS = new Set([
   'cdn.arknightsprts.ggff.net', 'api.arknightsprts.ggff.net',
   'cdn.prts325.top', 'api.prts325.top',
+  'prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com',
   ...GITHUB_HOSTS,
 ]);
 const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-p(?:0|[1-9]\d*))?$/;
@@ -69,13 +70,22 @@ function matches(value, pattern) {
   return typeof value === 'string' && pattern.exec(value)?.[0] === value;
 }
 
+function validMirrorUrls(mirrorUrls) {
+  if (mirrorUrls === undefined || mirrorUrls === null) return true;
+  return Array.isArray(mirrorUrls)
+    && mirrorUrls.length >= 1
+    && mirrorUrls.length <= 4
+    && mirrorUrls.every((u) => validUrl(u));
+}
+
 function validPatch(entry, kind, product) {
   return entry == null || (entry.product === product && (entry.kind === undefined || entry.kind === kind)
     && matches(entry.version, VERSION) && matches(entry.minNativeVersion, VERSION)
     && (entry.maxNativeVersion == null || matches(entry.maxNativeVersion, VERSION))
     && Number.isSafeInteger(entry.size) && entry.size > 0 && entry.size <= 30 * 1024 * 1024
     && matches(entry.sha256, /^[a-f0-9]{64}$/i) && matches(entry.signature, /^[A-Za-z0-9+/]{86}==$/)
-    && validUrl(entry.url));
+    && validUrl(entry.url)
+    && validMirrorUrls(entry.mirrorUrls));
 }
 
 function validUiByNative(value, product) {

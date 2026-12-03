@@ -10,6 +10,7 @@ const ALLOWED_PLAZA_API_HOSTS = new Set([
 
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const ALLOWED_REQUEST_HEADERS = new Set(['authorization', 'content-type', 'accept']);
+const ALLOWED_HOT_UPDATE_HEADERS = new Set(['range', 'accept-encoding']);
 const MAX_REQUEST_BODY_BYTES = 22 * 1024 * 1024;
 const MAX_RESPONSE_BODY_BYTES = 16 * 1024 * 1024;
 
@@ -42,10 +43,17 @@ function isProxyOrRefusedError(error) {
 
 function isRetryableNetworkError(error) {
   if (!error) return false;
+  if (error.userAborted === true) return false;
   const { code, name, message } = extractNetworkErrorInfo(error);
-  if (name === 'AbortError' && !/timeout/i.test(message)) return false;
+  const causeMessage = String(error?.cause?.message || '').trim();
+  const detail = causeMessage ? `${message} ${causeMessage}` : message;
   if (error.retryable === true || name === 'TimeoutError' || isProxyOrRefusedError(error)) return true;
-  return /ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_TIMED_OUT|ERR_NAME_NOT_RESOLVED|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|aborted due to timeout|timed out|timeout|socket hang up|fetch failed|network/i.test(message)
+  if (['UND_ERR_ABORT', 'ABORT_ERR'].includes(code)
+    || /The operation was aborted|Download stalled|\bterminated\b/i.test(detail)) {
+    return true;
+  }
+  if (name === 'AbortError' && !/timeout/i.test(detail)) return false;
+  return /ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_TIMED_OUT|ERR_NAME_NOT_RESOLVED|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|aborted due to timeout|timed out|timeout|socket hang up|fetch failed|network/i.test(detail)
     || ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'ECONNABORTED'].includes(code);
 }
 
@@ -196,14 +204,29 @@ function createDirectHotUpdateFetch({
   firstAttemptTimeoutMs = 4500,
   timeoutMs = 12000,
 } = {}) {
-  return async (rawUrl, { signal } = {}) => {
+  return async (rawUrl, { signal, headers } = {}) => {
     const parsed = new URL(String(rawUrl));
     if (parsed.protocol !== 'https:' || (allowedHosts && !isAllowedHttpsUrl(parsed, allowedHosts, { allowLocalhost }))) {
       throw new Error('Unsupported or disallowed URL for direct fetch');
     }
+    const sanitizedHeaders = {};
+    let acceptEncoding = 'identity';
+    if (headers && typeof headers === 'object') {
+      const entries = typeof headers.entries === 'function' ? headers.entries() : Object.entries(headers);
+      for (const [k, v] of entries) {
+        const lower = String(k).toLowerCase();
+        if (!ALLOWED_HOT_UPDATE_HEADERS.has(lower) || typeof v !== 'string' || /[\r\n]/.test(v)) continue;
+        if (lower === 'accept-encoding') {
+          acceptEncoding = v;
+        } else {
+          sanitizedHeaders[lower] = v;
+        }
+      }
+    }
     const res = await openNodeHttpsWithIpv4Fallback(parsed, {
       method: 'GET',
-      acceptEncoding: 'identity',
+      headers: sanitizedHeaders,
+      acceptEncoding,
       firstAttemptTimeoutMs,
       timeoutMs,
       signal,
