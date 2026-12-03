@@ -476,3 +476,74 @@ test('NSIS portable startup script retries once in safe GPU mode, preserves spla
   assert.ok(startupNsh.includes('startup.log'));
   assert.ok(startupNsh.includes('Delete "$INSTDIR\\.prts-ready"'));
 });
+
+test('NSIS portable startup script captures CreateProcessW error code, retries transient AV locks, elevates on 740, and triages blocks', () => {
+  const root = path.resolve(__dirname, '..');
+  const startupNsh = fs.readFileSync(path.join(root, 'scripts', 'windows-startup.nsh'), 'utf8');
+
+  // 1. Required state variables & zero single-product hardcoding
+  for (const decl of ['Var prtsLaunchErr', 'Var prtsLaunchArgs', 'Var prtsLaunchTry']) {
+    assert.ok(startupNsh.includes(decl), `missing ${decl}`);
+  }
+  assert.ok(!startupNsh.includes('PRTS Stronghold') && !startupNsh.includes('卫戍战报仪'), 'must not hardcode a single product name');
+
+  // 2. CreateProcessW uses ?e and immediately pops GetLastError into $prtsLaunchErr with no intervening Win32 call
+  assert.match(
+    startupNsh,
+    /System::Call\s+'kernel32::CreateProcessW\([^']+\)i\.R4\s+\?e'\r?\n\s*Pop\s+\$prtsLaunchErr/,
+  );
+
+  // 3. Transient AV scan/lock backoff retry loop for errors 32, 33, 5 with Sleep 750
+  assert.match(
+    startupNsh,
+    /prts_launch_attempt:[\s\S]+?StrCpy\s+\$prtsLaunchTry\s+"0"[\s\S]+?prts_launch_retry:[\s\S]+?Call\s+PrtsLaunchProcess[\s\S]+?\$\{AndIf\}\s+\$prtsLaunchTry\s+<\s+4[\s\S]+?\$prtsLaunchErr\s+==\s+32[\s\S]+?\$prtsLaunchErr\s+==\s+33[\s\S]+?\$prtsLaunchErr\s+==\s+5[\s\S]+?IntOp\s+\$prtsLaunchTry\s+\$prtsLaunchTry\s+\+\s+1[\s\S]+?Sleep\s+750[\s\S]+?Goto\s+prts_launch_retry/,
+  );
+
+  // 4. PrtsShellExecuteElevated allocates persistent UTF-16LE buffers for 32-bit 60-byte SHELLEXECUTEINFOW and frees all allocations
+  const elevatedMatch = startupNsh.match(/Function\s+PrtsShellExecuteElevated[\s\S]+?FunctionEnd/);
+  assert.ok(elevatedMatch, 'missing PrtsShellExecuteElevated');
+  const elevatedBody = elevatedMatch[0];
+  assert.match(elevatedBody, /Push\s+\$0[\s\S]+?Push\s+\$1[\s\S]+?Push\s+\$2[\s\S]+?Push\s+\$3[\s\S]+?Push\s+\$4[\s\S]+?Push\s+\$5[\s\S]+?Push\s+\$6/);
+  assert.match(elevatedBody, /Pop\s+\$6[\s\S]+?Pop\s+\$5[\s\S]+?Pop\s+\$4[\s\S]+?Pop\s+\$3[\s\S]+?Pop\s+\$2[\s\S]+?Pop\s+\$1[\s\S]+?Pop\s+\$0/);
+  assert.ok(elevatedBody.includes(`System::Call '*(&w16 "runas")p.r3'`));
+  assert.ok(elevatedBody.includes(`System::Call '*(&w1024 r0)p.r4'`));
+  assert.ok(elevatedBody.includes(`System::Call '*(&w1024 r1)p.r5'`));
+  assert.ok(elevatedBody.includes(`System::Call '*(&w1024 r2)p.r6'`));
+  assert.ok(elevatedBody.includes(`System::Call '*(i 60,i 64,p 0,p r3,p r4,p r5,p r6,i 1,p 0,p 0,p 0,p 0,i 0,p 0,p 0)p.R2'`));
+  const structFields = elevatedBody.match(/System::Call\s+'\*\(([^)]+)\)p\.R2'/);
+  assert.ok(structFields, 'missing SHELLEXECUTEINFOW struct allocation');
+  const fieldList = structFields[1].split(',').map((s) => s.trim());
+  assert.equal(fieldList.length, 15, '32-bit SHELLEXECUTEINFOW must have exactly 15 4-byte fields (60 bytes)');
+  assert.ok(fieldList.every((field) => !/^w(?:\s|["']|$)/.test(field)), 'SHELLEXECUTEINFOW must not use inline temporary w pointers');
+  const readbackFields = elevatedBody.match(/System::Call\s+'\*\$R2\(([^)]+)\)'/);
+  assert.ok(readbackFields, 'missing SHELLEXECUTEINFOW hProcess readback');
+  assert.equal(readbackFields[1].split(',').length, 15, 'SHELLEXECUTEINFOW readback must match all 15 fields');
+  assert.match(readbackFields[1], /p\s+\.R5$/);
+  assert.match(elevatedBody, /System::Call\s+'shell32::ShellExecuteExW\(p R2\)i\.R4\s+\?e'\r?\n\s*Pop\s+\$prtsLaunchErr/);
+  assert.match(elevatedBody, /System::Call\s+'kernel32::GetProcessId\(p R5\)i\.R7'/);
+  for (const reg of ['$R2', '$3', '$4', '$5', '$6']) {
+    assert.ok(elevatedBody.includes(`System::Free ${reg}`), `missing System::Free ${reg}`);
+  }
+  assert.doesNotMatch(elevatedBody, /System::Free\s+\$r[3-6]/, 'System::Free must reference $3..$6, not case-insensitive $r3..$r6 ($R3..$R6)');
+
+  // Invoked when CreateProcessW returns 740, with $prtsLaunchArgs populated in both normal and safe-GPU paths
+  assert.match(startupNsh, /StrCpy\s+\$prtsLaunchArgs\s+"\$R0"/);
+  assert.match(startupNsh, /StrCpy\s+\$prtsLaunchArgs\s+'--prts-safe-gpu --disable-gpu --disable-gpu-sandbox --no-sandbox \$R0'/);
+  assert.match(
+    startupNsh,
+    /\$\{If\}\s+\$R5\s+==\s+0\r?\n\s*\$\{AndIf\}\s+\$prtsLaunchErr\s+==\s+740[\s\S]+?Call\s+PrtsShellExecuteElevated/,
+  );
+
+  // 5. Preserve .prts-ready when UAC elevation was needed/cancelled (740 / 1223)
+  assert.match(
+    startupNsh,
+    /\$\{If\}\s+\$prtsLaunchErr\s+!=\s+740\r?\n\s*\$\{AndIf\}\s+\$prtsLaunchErr\s+!=\s+1223\r?\n\s*\$\{AndIf\}\s+\$prtsCacheRoot\s+!=\s+""\r?\n\s*Delete\s+"\$INSTDIR\\\.prts-ready"/,
+  );
+
+  // 6. Triage dialogs cover quarantine check, 4551 Smart App Control, 740/1223 UAC, 225/226 AV block, and fallback with $prtsLaunchErr
+  assert.match(startupNsh, /\$\{IfNot\}\s+\$\{FileExists\}\s+"\$INSTDIR\\\$\{APP_EXECUTABLE_FILENAME\}"[\s\S]+?保护历史记录[\s\S]+?\$prtsLaunchErr[\s\S]+?\$INSTDIR/);
+  assert.match(startupNsh, /\$prtsLaunchErr\s+==\s+4551[\s\S]+?智能应用控制[\s\S]+?4551/);
+  assert.match(startupNsh, /\$prtsLaunchErr\s+==\s+740\r?\n\s*\$\{OrIf\}\s+\$prtsLaunchErr\s+==\s+1223[\s\S]+?管理员权限[\s\S]+?UAC[\s\S]+?\$prtsLaunchErr/);
+  assert.match(startupNsh, /\$prtsLaunchErr\s+==\s+225\r?\n\s*\$\{OrIf\}\s+\$prtsLaunchErr\s+==\s+226[\s\S]+?实时防护[\s\S]+?保护历史记录[\s\S]+?\$prtsLaunchErr/);
+  assert.match(startupNsh, /\$\{Else\}\r?\n\s*MessageBox\s+MB_OK\|MB_ICONSTOP\s+"无法启动主程序（Windows 错误码：\$prtsLaunchErr）[\s\S]+?\$INSTDIR\\\$\{APP_EXECUTABLE_FILENAME\}/);
+});

@@ -9,6 +9,9 @@ Var prtsStageDir
 Var prtsCleanupInstDir
 Var prtsSawWindow
 Var prtsRetriedSafe
+Var prtsLaunchErr
+Var prtsLaunchArgs
+Var prtsLaunchTry
 
 !ifndef PRTS_PRODUCT_KEY
   !define PRTS_PRODUCT_KEY "stronghold"
@@ -19,16 +22,63 @@ Var prtsRetriedSafe
 
 ; The portable NSIS stub is 32-bit. $R1 is the quoted command line, $R5 and $R7 are the child handle and PID.
 Function PrtsLaunchProcess
+  StrCpy $prtsLaunchErr "0"
   System::Call '*(i 68,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,&i2 0,&i2 0,i 0,i 0,i 0,i 0)p.R2'
   System::Call '*(i 0,i 0,i 0,i 0)p.R3'
-  System::Call 'kernel32::CreateProcessW(p 0,w R1,p 0,p 0,i 0,i 0,p 0,p 0,p R2,p R3)i.R4'
+  System::Call 'kernel32::CreateProcessW(p 0,w R1,p 0,p 0,i 0,i 0,p 0,p 0,p R2,p R3)i.R4 ?e'
+  Pop $prtsLaunchErr
   System::Free $R2
   StrCpy $R5 0
+  StrCpy $R7 0
   StrCmp $R4 0 prts_created
+  StrCpy $prtsLaunchErr "0"
   System::Call '*$R3(p .R5,p .R6,i .R7,i)'
   System::Call 'kernel32::CloseHandle(p R6)'
 prts_created:
   System::Free $R3
+FunctionEnd
+
+; 32-bit SHELLEXECUTEINFOW (60 bytes, 15 x 4-byte fields): fMask=64 (SEE_MASK_NOCLOSEPROCESS), lpVerb="runas".
+Function PrtsShellExecuteElevated
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  StrCpy $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+  StrCpy $1 "$prtsLaunchArgs"
+  StrCpy $2 "$INSTDIR"
+  StrCpy $prtsLaunchErr "0"
+  System::Call '*(&w16 "runas")p.r3'
+  System::Call '*(&w1024 r0)p.r4'
+  System::Call '*(&w1024 r1)p.r5'
+  System::Call '*(&w1024 r2)p.r6'
+  System::Call '*(i 60,i 64,p 0,p r3,p r4,p r5,p r6,i 1,p 0,p 0,p 0,p 0,i 0,p 0,p 0)p.R2'
+  System::Call 'shell32::ShellExecuteExW(p R2)i.R4 ?e'
+  Pop $prtsLaunchErr
+  StrCpy $R5 0
+  StrCpy $R7 0
+  ${If} $R4 != 0
+    System::Call '*$R2(i,i,p,p,p,p,p,i,p,p,p,p,i,p,p .R5)'
+    ${If} $R5 != 0
+      System::Call 'kernel32::GetProcessId(p R5)i.R7'
+      StrCpy $prtsLaunchErr "0"
+    ${EndIf}
+  ${EndIf}
+  System::Free $R2
+  System::Free $3
+  System::Free $4
+  System::Free $5
+  System::Free $6
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
 FunctionEnd
 
 Function PrtsShowSplash
@@ -390,19 +440,52 @@ Function PrtsRunApp
     System::Call 'kernel32::SetEvent(p $prtsSplashUnpacked)'
   ${EndIf}
   StrCpy $prtsRetriedSafe "0"
+  StrCpy $prtsLaunchArgs "$R0"
   StrCpy $R1 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" $R0'
 
 prts_launch_attempt:
   StrCpy $prtsSawWindow "0"
+  StrCpy $prtsLaunchTry "0"
+
+prts_launch_retry:
   System::Call 'kernel32::GetTickCount()i.r8'
   Call PrtsLaunchProcess
   ${If} $R5 == 0
-    ${If} $prtsCacheRoot != ""
+  ${AndIf} $prtsLaunchTry < 4
+    ${If} $prtsLaunchErr == 32
+    ${OrIf} $prtsLaunchErr == 33
+    ${OrIf} $prtsLaunchErr == 5
+      IntOp $prtsLaunchTry $prtsLaunchTry + 1
+      Sleep 750
+      Goto prts_launch_retry
+    ${EndIf}
+  ${EndIf}
+  ${If} $R5 == 0
+  ${AndIf} $prtsLaunchErr == 740
+    System::Call 'kernel32::GetTickCount()i.r8'
+    Call PrtsShellExecuteElevated
+  ${EndIf}
+  ${If} $R5 == 0
+    ${If} $prtsLaunchErr != 740
+    ${AndIf} $prtsLaunchErr != 1223
+    ${AndIf} $prtsCacheRoot != ""
       Delete "$INSTDIR\.prts-ready"
     ${EndIf}
     Call PrtsCloseSplash
     SetSilent normal
-    MessageBox MB_OK|MB_ICONSTOP "无法启动主程序，可能被安全软件（Windows Defender / 360 / 火绒）拦截。$\r$\n$\r$\n已自动标记下次启动重新释放缓存；请将本程序加入信任区后重试。"
+    ${IfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      MessageBox MB_OK|MB_ICONSTOP "主程序文件在释放后被安全软件移除或隔离（Windows 错误码：$prtsLaunchErr）。$\r$\n$\r$\n程序目录：$INSTDIR$\r$\n$\r$\n请打开 Windows 安全中心 →「保护历史记录」还原被隔离文件，并将整个所在文件夹及数据目录加入排除项后重试。"
+    ${ElseIf} $prtsLaunchErr == 4551
+      MessageBox MB_OK|MB_ICONSTOP "主程序被 Windows 11「智能应用控制」拦截（Windows 错误码：4551）。$\r$\n$\r$\n请打开 Windows 安全中心 →「应用和浏览器控制」→「智能应用控制设置」核查并放行后重试。"
+    ${ElseIf} $prtsLaunchErr == 740
+    ${OrIf} $prtsLaunchErr == 1223
+      MessageBox MB_OK|MB_ICONSTOP "需要管理员权限才能启动主程序（Windows 错误码：$prtsLaunchErr）。$\r$\n$\r$\n请右键安装包选择「以管理员身份运行」，并在系统 UAC 权限提示中点击「是」后重试。"
+    ${ElseIf} $prtsLaunchErr == 225
+    ${OrIf} $prtsLaunchErr == 226
+      MessageBox MB_OK|MB_ICONSTOP "主程序被安全软件实时防护阻止（Windows 错误码：$prtsLaunchErr）。$\r$\n$\r$\n程序目录：$INSTDIR$\r$\n$\r$\n请前往 Windows 安全中心「保护历史记录」放行，并将所在文件夹及数据目录加入排除项后重试。"
+    ${Else}
+      MessageBox MB_OK|MB_ICONSTOP "无法启动主程序（Windows 错误码：$prtsLaunchErr）。$\r$\n$\r$\n程序路径：$INSTDIR\${APP_EXECUTABLE_FILENAME}$\r$\n$\r$\n排查建议：$\r$\n1. 将所在文件夹及数据目录加入安全软件（Windows Defender / 360 / 火绒）排除项$\r$\n2. Windows 11 用户请检查「智能应用控制」设置是否拦截$\r$\n3. 尝试右键安装包选择「以管理员身份运行」$\r$\n$\r$\n已自动标记下次启动重新释放缓存，请在排查后重试。"
+    ${EndIf}
     SetErrorLevel 1
     Return
   ${EndIf}
@@ -443,6 +526,7 @@ prts_process_exited:
   ${AndIf} $prtsSawWindow == "0"
   ${AndIf} $prtsRetriedSafe == "0"
     StrCpy $prtsRetriedSafe "1"
+    StrCpy $prtsLaunchArgs '--prts-safe-gpu --disable-gpu --disable-gpu-sandbox --no-sandbox $R0'
     StrCpy $R1 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --prts-safe-gpu --disable-gpu --disable-gpu-sandbox --no-sandbox $R0'
     Goto prts_launch_attempt
   ${EndIf}
