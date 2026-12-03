@@ -81,24 +81,32 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-03 11:25（热更防断流与阿里云 OSS 国内双源架构落地 + `3.1.0-p7` 双源实网验通）
-- **同步基线提交**：`1f6f726` + 本次快照更新
-- **最新验证结果**：`npm test` **405/405 全绿**（`tsc --noEmit` + TS `215/215` + Node `116/116` + Python `74/74`）+ Android Java `HotUpdateManagerTest` **74/74 全绿** + 三端构建通过（`dist/` 停留 `stronghold`）+ `stronghold/win` `3.1.0-p7` 阿里云 OSS + CF KV 双源实包校验全绿
+- **最后更新**：2026-12-03 12:09（NSIS 启动器防误拦加固 + 全套 6 枚最新双端底包重打验收）
+- **同步基线提交**：`23f5e19` + 本次快照更新
+- **最新验证结果**：`npm test` **406/406 全绿**（`tsc --noEmit` + TS `215/215` + Node `117/117` + Python `74/74`）+ Android Java `HotUpdateManagerTest` **74/74 全绿** + 全套 6 枚新底包实打验签通过（`makensis.exe` 真实编译通过、`apksigner v2/v3` + `zipalign` 全绿、`work/` 临时构建残留 `0`）
 - **线上生产实时态**：
   - **后端 API**：`prts-stronghold-api`（当前线上 Version `caf2c98d-e33b-4c74-95c1-0d73fdd1e05a`；仓库 `cloudflare/src/worker.mjs` 已新增 OSS `mirrorUrls` 校验待有 wrangler 令牌时择机部署，现网 Worker 已可无损存储并透传 `mirrorUrls`）。
   - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot`（华东 1 杭州 · 标准本地冗余 · 私有 ACL），精确域名 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`，仅对 `releases/*` 开放匿名 HTTPS 只读（禁列目录、一键开启「阻止公共访问」即可毫秒熔断回退 CF KV）；最小权限 RAM 子账号 `prts-hot-uploader` 密钥存本机 `work/secrets/aliyun-oss.json`（不入 Git）。
   - **网页广场**：`https://plaza.prts325.top`（`prts-stronghold-plaza` Version `28e8f66e-20e5-4d67-b5db-e7d27d716460`）。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I（`act3autochess-v3_1_1`）共 **29 套**可见线上阵容（24 套 `@官方` 森空岛精选 + 5 套玩家共创）+ 序列 0 历史 41 套。
   - **KV + OSS `stable` 热更现网（双层 `3.x` 通道，顶层 `ui=null`）**：
-    - `stronghold/win`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3`，`2,045,808 B`，纯 CF）｜ `3.1.0` → **`3.1.0-p7`**（`hot-3x-p9`，`2,045,873 B`，`sha256=3cdb28dbdc7fbdcd…`，**OSS 国内镜像 + CF KV 双源已实测验通**）
+    - `stronghold/win`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3`，`2,045,808 B`，暂未推 OSS 镜像）｜ `3.1.0` → **`3.1.0-p7`**（`hot-3x-p9`，`2,045,873 B`，`sha256=3cdb28dbdc7fbdcd…`，**OSS 国内镜像 + CF KV 双源已实测验通**）
     - `stronghold/android`：`3.0.0` → **`3.0.0-p3`**（`hot-300-p3`，`1,873,199 B`）｜ `3.1.0` → **`3.1.0-p5`**（`hot-3x-p8`，`1,873,199 B`）
     - `telemetry/win`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p3-lite`，`1,843,845 B`）｜ `3.1.0` → `ui=null`
     - `telemetry/android`：`3.0.0` → **`3.0.0-p2`**（`hot-300-p3-lite-a`，`1,791,987 B`）｜ `3.1.0` → `ui=null`
+  - **最新本机 6 枚底壳产物（基于 `23f5e19`，全含热更防断流 + 阿里云 OSS 白名单 + NSIS 启动器加固，不入 Git）**：
+    - PC Full `3.0.0`：`release/v3.0.0/PRTS-Stronghold-Full-3.0.0-Win64.exe`（`150,988,466 B`，`sha256=07474f43…`）
+    - PC Full `3.1.0`：`release/v3.1.0/PRTS-Stronghold-Full-3.1.0-Win64.exe`（`150,986,909 B`，`sha256=20e38e26…`）
+    - PC Lite `3.0.0`：`release/telemetry-3.0.0/PRTS-Stronghold-Lite-3.0.0-Win64.exe`（`128,791,077 B`，`sha256=6d2344a2…`）
+    - Android Full `3.0.0`：`release/PRTS-Stronghold-3.0.0-Android.apk`（`55,490,321 B`，`sha256=25b1582b…`）
+    - Android Full `3.1.0`：`release/PRTS-Stronghold-3.1.0-Android.apk`（`55,490,321 B`，`sha256=9e3e6481…`）
+    - Android Lite `3.0.0`：`release/telemetry-3.0.0/卫戍战报仪-Android-3.0.0.apk`（`33,935,012 B`，`sha256=eca0a44e…`）
   - **双源兼容约定**：存量老 `3.0.0` 底壳未退役前，`ui.url` 继续使用 `https://api.arknightsprts.ggff.net/releases/...`（旧壳自动忽略 `mirrorUrls` 不断更）；新版底壳优先走 `ui.mirrorUrls`（阿里云杭州 OSS 三网直连），遇 `403` 熔断或网络故障自动回退 `api.prts325.top` → `.ggff.net`。
 - **近期核心改动（12-03）**：
-  - `25c17ee`：全套构建脚本（`build-android.ps1` / `package-windows.cjs` / `build-windows-worker.ps1`）自动清理中间产物防堆积 + 新增 `npm run clean:work`（`scripts/clean-workspace.ps1`）与沙箱单测；公司机清理历史冗余释放 **87.2 GB**。
-  - `1f6f726`：根治 PC 端 `The operation was aborted`（`AbortError`）误判掐死回退链的致命 BUG，新增 **15s 停滞快切 + `Range` 断点续传 + 中文报错归类**；PC / Android / Worker 三端精确放行 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com` 支持 `mirrorUrls` 国内优先与 403 熔断回退；新增零依赖上传校验脚本 `scripts/upload-oss-patch.cjs`。
+  - `25c17ee`：全套构建脚本自动清理中间产物防堆积 + 新增 `npm run clean:work` 与沙箱单测；公司机清理历史冗余释放 **87.2 GB**。
+  - `1f6f726`：根治 PC 端 `The operation was aborted` 误判掐死回退链，新增 **15s 停滞快切 + `Range` 断点续传 + 中文报错**；三端精确放行 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com` 支持 `mirrorUrls` 国内优先与 403 熔断回退；新增零依赖上传校验脚本 `scripts/upload-oss-patch.cjs`。
+  - `23f5e19`：加固 Windows 便携端 `scripts/windows-startup.nsh`：`CreateProcessW ?e` 即时捕获真实错误码、杀软刚解压瞬时扫锁（`32/33/5`）`750ms×4` 退避重试、`740` 提权走持久化宽字符缓冲 `ShellExecuteExW("runas")` 兜底、按错误码精准分诊弹窗（含 Win11 智能应用控制 `4551` 与隔离区还原指引）。
 - **未完成项 / 代码与线上差异 / 下次接续第一步**：
-  1. **阿里云账号充值 & 重打最新底壳**：提醒给阿里云充值消除 `¥ -0.01` 欠费（保障 OSS + DirectMail）；待确认后重打含 `1f6f726` 主进程/安卓原生修复与 OSS 白名单的新版底壳（Windows Full/Lite `3.0.0` + Full `3.1.0`、Android Full/Lite `3.0.0` + `3.1.0`），并按需为 `3.0.0` 公开热更补挂阿里云 OSS `mirrorUrls` 后替换网盘。
+  1. **阿里云账号充值 & 公开版热更放量确认**：给阿里云充 ¥10~¥20 消除深圳旧 OSS 桶产生的 `¥ -0.01` 欠费（保障 OSS + DirectMail）；确认是否给线上 `3.0.0` 四端公开热更同步补挂阿里云 OSS `mirrorUrls`（或将刚打好的 6 枚新底包替换至夸克网盘）。
   2. **部署新版 `prts-stronghold-api` Worker（低优）**：在具备 wrangler 认证的环境下部署 `cloudflare/src/worker.mjs`，补齐后端 `mirrorUrls` 严格白名单校验（现网已兼容透传，不阻塞使用）。
   3. **周期运营排期**：按 `.agents/skills/skland-import` 每隔几天增量迁移森空岛新优质阵容（上次：`2026-12-02` 24 套）；`self-retrospective` 当前 `iteration_count = 2`。
