@@ -24,6 +24,7 @@ description: >-
    - 逐一请求 `3.1.0` / `3.0.0` 线上 manifest，断言 `version`、`min/maxNativeVersion`、`sha256`、`signature` 及 `native === null`；
    - 实包下载新 `ui.url`（带 `-D` 响应头），断言字节长度、`sha256` 完全一致且 `x-prts-asset-origin: kv`；
    - 若期间构建过 `telemetry`，末尾必须执行 `npm run build` 使 `dist/` 停留在 `stronghold`，并同步更新 `docs/HANDOFF.md` 推送 `origin/main`。
+   - 端到端实包验通后，清理本次 `work/hot-patches/<tag>` 临时目录（或运行 `npm run clean:work`），避免本地补丁包长期堆积。
 
 ## 避坑检查点
 - [ ] 本次修复是否仅涉及前端渲染层 `dist/`（若改了 `electron/*.cjs` 主进程或安卓原生白名单/CSP，不可靠推 UI 热更解决，须评估重打底壳）？

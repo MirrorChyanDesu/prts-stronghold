@@ -139,6 +139,62 @@ function sha256File(filePath) {
   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
+function cleanupStaleNsisTempDirs(workDir, options = {}) {
+  const maxAgeMs = options.maxAgeMs ?? 60 * 60 * 1000;
+  const nowMs = options.nowMs ?? Date.now();
+  if (!workDir || !fs.existsSync(workDir)) return [];
+  const removed = [];
+  let entries;
+  try {
+    entries = fs.readdirSync(workDir, { withFileTypes: true });
+  } catch {
+    return removed;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith('nsis-startup-')) continue;
+    const fullPath = path.join(workDir, entry.name);
+    try {
+      const stat = fs.statSync(fullPath);
+      if (stat.mtimeMs < nowMs - maxAgeMs) {
+        fs.rmSync(fullPath, { recursive: true, force: true });
+        removed.push(fullPath);
+      }
+    } catch {
+      // Ignore transient lock or race condition when cleaning stale NSIS temp directories.
+    }
+  }
+  return removed;
+}
+
+function cleanupWindowsBuildIntermediates(outputPath, pkgName, version) {
+  if (!outputPath || !fs.existsSync(outputPath)) return [];
+  const targets = new Set(['win-unpacked', 'builder-debug.yml']);
+  if (pkgName && version) {
+    targets.add(`${pkgName}-${version}-x64.nsis.7z`);
+  }
+  try {
+    for (const entry of fs.readdirSync(outputPath, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.endsWith('.blockmap')) {
+        targets.add(entry.name);
+      }
+    }
+  } catch {
+    // Ignore directory read errors during best-effort cleanup.
+  }
+  const removed = [];
+  for (const name of targets) {
+    const targetPath = path.join(outputPath, name);
+    try {
+      if (!fs.existsSync(targetPath)) continue;
+      fs.rmSync(targetPath, { recursive: true, force: true });
+      removed.push(name);
+    } catch {
+      // Ignore transient file lock conflicts so packaging results remain intact.
+    }
+  }
+  return removed;
+}
+
 async function packageWindows(arg1, arg2) {
   const isProductFirst = arg1 === 'stronghold' || arg1 === 'telemetry';
   const productId = isProductFirst ? arg1 : 'stronghold';
@@ -153,8 +209,12 @@ async function packageWindows(arg1, arg2) {
   const template = patchPortableNsiTemplate(fs.readFileSync(path.join(oldTemplates, 'portable.nsi'), 'utf8'));
 
   fs.mkdirSync(work, { recursive: true });
+  cleanupStaleNsisTempDirs(work);
   // The portable target ignores the custom installer script option. Patch a private copy of its template.
   const templates = fs.mkdtempSync(path.join(work, 'nsis-startup-'));
+  const pkg = require('../package.json');
+  const outputDirectory = process.env.PRTS_WINDOWS_OUTPUT || desktop.outputDirTemplate.replace('${version}', version);
+  const outputPath = path.resolve(root, outputDirectory);
   try {
     fs.cpSync(oldTemplates, templates, { recursive: true });
     const productKey = product.id === 'telemetry' ? 'telemetry' : 'stronghold';
@@ -165,8 +225,6 @@ async function packageWindows(arg1, arg2) {
     fs.writeFileSync(path.join(templates, 'portable.nsi'), template);
     compileSplash(root, templates, product);
 
-    const pkg = require('../package.json');
-    const outputDirectory = process.env.PRTS_WINDOWS_OUTPUT || desktop.outputDirTemplate.replace('${version}', version);
     const artifactName = desktop.artifactName.replace('${version}', version).replace('${ext}', 'exe');
     const effectiveConfig = path.join(templates, 'electron-builder.json');
     fs.writeFileSync(effectiveConfig, JSON.stringify({
@@ -224,24 +282,32 @@ async function packageWindows(arg1, arg2) {
       },
     });
 
-    const outputPath = path.resolve(root, outputDirectory);
     const artifactPath = path.join(outputPath, artifactName);
     if (!fs.existsSync(artifactPath)) throw new Error(`Windows 便携包未生成：${artifactPath}`);
-    for (const entry of ['win-unpacked', 'builder-debug.yml', `${pkg.name}-${version}-x64.nsis.7z`]) {
-      fs.rmSync(path.join(outputPath, entry), { recursive: true, force: true });
-    }
     const hash = sha256File(artifactPath);
     fs.writeFileSync(`${artifactPath}.sha256`, `${hash}  ${artifactName}\n`, 'utf8');
     console.log(`EXE：${artifactPath}`);
     console.log(`大小：${fs.statSync(artifactPath).size} 字节`);
     console.log(`SHA-256：${hash}`);
   } finally {
+    if (process.env.PRTS_KEEP_BUILD_DIR !== '1') {
+      cleanupWindowsBuildIntermediates(outputPath, pkg.name, version);
+    }
     nsis.nsisTemplatesDir = oldTemplates;
-    fs.rmSync(templates, { recursive: true, force: true });
+    try {
+      fs.rmSync(templates, { recursive: true, force: true });
+    } catch {
+      // Ignore transient lock when cleaning temporary NSIS templates directory.
+    }
   }
 }
 
-module.exports = { patchPortableNsiTemplate, compileSplash };
+module.exports = {
+  patchPortableNsiTemplate,
+  compileSplash,
+  cleanupStaleNsisTempDirs,
+  cleanupWindowsBuildIntermediates,
+};
 
 if (require.main === module) {
   packageWindows(...process.argv.slice(2)).catch(error => {

@@ -7,7 +7,8 @@ param(
     [string]$SdkRoot = "$env:LOCALAPPDATA\Android\Sdk",
     [string]$JavaHome = "$env:USERPROFILE\.jdks\jbr-17.0.14",
     [switch]$SkipWebBuild,
-    [string]$WebRoot = ''
+    [string]$WebRoot = '',
+    [switch]$KeepBuildDir
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\prepare-android-ocr.ps1"
@@ -33,6 +34,23 @@ function Get-RelPath([string]$BaseDir, [string]$FullPath) {
         return $normFull.Substring($normBase.Length).Replace('\', '/')
     }
     return ([Uri]$normBase).MakeRelativeUri([Uri]$normFull).ToString()
+}
+function Remove-AndroidBuildDir([string]$TargetPath, [string]$AndroidWorkRoot) {
+    if ([string]::IsNullOrWhiteSpace($TargetPath) -or [string]::IsNullOrWhiteSpace($AndroidWorkRoot)) { return }
+    try {
+        $fullRoot = [IO.Path]::GetFullPath($AndroidWorkRoot).TrimEnd('\', '/')
+        $fullTarget = [IO.Path]::GetFullPath($TargetPath).TrimEnd('\', '/')
+        if (!(Test-Path -LiteralPath $fullTarget -PathType Container)) { return }
+        $parent = [IO.Path]::GetDirectoryName($fullTarget)
+        if ([string]::IsNullOrEmpty($parent)) { return }
+        $parent = $parent.TrimEnd('\', '/')
+        if (-not [string]::Equals($parent, $fullRoot, [StringComparison]::OrdinalIgnoreCase)) { return }
+        $dirName = [IO.Path]::GetFileName($fullTarget)
+        if ($dirName -notmatch '^build-(?:(?:stronghold|telemetry)-)?\d{8}-\d{6}$') { return }
+        Remove-Item -LiteralPath $fullTarget -Recurse -Force
+    } catch {
+        Write-Warning "清理 Android 临时构建目录失败（$TargetPath）：$($_.Exception.Message)"
+    }
 }
 
 $previousJavaHome = $env:JAVA_HOME
@@ -200,5 +218,21 @@ try {
     $env:PRTS_STORE_PASSWORD = $null
     $env:JAVA_HOME = $previousJavaHome
     $env:PRTS_PRODUCT = $previousProduct
+    if (-not $KeepBuildDir) {
+        try {
+            $androidWorkRoot = Join-Path $projectRoot 'work\android'
+            Remove-AndroidBuildDir (Join-Path $projectRoot $buildRoot) $androidWorkRoot
+            if (Test-Path -LiteralPath $androidWorkRoot -PathType Container) {
+                $staleCutoffUtc = (Get-Date).ToUniversalTime().AddHours(-1)
+                foreach ($staleDir in @(Get-ChildItem -LiteralPath $androidWorkRoot -Directory -ErrorAction SilentlyContinue)) {
+                    if ($staleDir.Name -match '^build-(?:(?:stronghold|telemetry)-)?\d{8}-\d{6}$' -and $staleDir.LastWriteTimeUtc -lt $staleCutoffUtc) {
+                        Remove-AndroidBuildDir $staleDir.FullName $androidWorkRoot
+                    }
+                }
+            }
+        } catch {
+            Write-Warning "扫描并清理历史 Android 构建目录失败：$($_.Exception.Message)"
+        }
+    }
     Pop-Location
 }

@@ -2,10 +2,12 @@
 param(
     [string]$Python = 'python',
     [ValidateSet('stronghold', 'telemetry')]
-    [string]$Product = 'stronghold'
+    [string]$Product = 'stronghold',
+    [switch]$KeepBuildDir
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+$buildRoot = $null
 Push-Location $root
 try {
     $productConfig = Get-Content -LiteralPath "products/$Product/product.json" -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -14,7 +16,7 @@ try {
         & $Python -m venv 'work/windows-worker/venv'
         if ($LASTEXITCODE -ne 0) { throw 'Could not create Python 3.12 x64 environment.' }
     }
-    & $venv -m pip install --index-url https://pypi.org/simple --require-hashes -r 'electron/worker-requirements.txt'
+    & $venv -m pip install --no-cache-dir --index-url https://pypi.org/simple --require-hashes -r 'electron/worker-requirements.txt'
     if ($LASTEXITCODE -ne 0) { throw 'Worker build dependency installation failed.' }
 
     $reportCatalog = Join-Path $root 'electron/prts_battle_core/enemy_power.json'
@@ -47,5 +49,15 @@ try {
     }
     Write-Output "Worker 就绪：$workerExe"
 } finally {
+    if (-not $KeepBuildDir -and $buildRoot) {
+        $pyinstallerWork = Join-Path $root "$buildRoot/pyinstaller"
+        if (Test-Path -LiteralPath $pyinstallerWork -PathType Container) {
+            try {
+                Remove-Item -LiteralPath $pyinstallerWork -Recurse -Force
+            } catch {
+                Write-Warning "清理 PyInstaller 临时目录失败（$pyinstallerWork）：$($_.Exception.Message)"
+            }
+        }
+    }
     Pop-Location
 }

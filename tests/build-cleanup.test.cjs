@@ -1,0 +1,194 @@
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+
+const {
+  cleanupStaleNsisTempDirs,
+  cleanupWindowsBuildIntermediates,
+} = require('../scripts/package-windows.cjs');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+function createSandbox(t, prefix = 'prts-build-cleanup-') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function writeSandboxFile(root, relPath, content = 'placeholder') {
+  const fullPath = path.join(root, relPath);
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+  fs.writeFileSync(fullPath, content);
+  return fullPath;
+}
+
+test('cleanupStaleNsisTempDirs removes only stale nsis-startup-* dirs and keeps fresh & protected dirs', (t) => {
+  const sandbox = createSandbox(t, 'prts-nsis-cleanup-');
+  const nowMs = Date.now();
+
+  const oldDir = path.join(sandbox, 'nsis-startup-old');
+  const freshDir = path.join(sandbox, 'nsis-startup-fresh');
+  writeSandboxFile(sandbox, 'nsis-startup-old/stub.txt', 'old');
+  writeSandboxFile(sandbox, 'nsis-startup-fresh/stub.txt', 'fresh');
+
+  const secretFile = writeSandboxFile(sandbox, 'secrets/hot-update-ed25519.pem', 'key');
+  const workerFile = writeSandboxFile(sandbox, 'windows-worker/runtime/PRTS-Worker.exe', 'exe');
+  const androidFile = writeSandboxFile(sandbox, 'android/ocr-libs/a.jar', 'jar');
+
+  const twoHoursAgo = new Date(nowMs - 2 * 60 * 60 * 1000);
+  const fiveMinutesAgo = new Date(nowMs - 5 * 60 * 1000);
+  fs.utimesSync(oldDir, twoHoursAgo, twoHoursAgo);
+  fs.utimesSync(freshDir, fiveMinutesAgo, fiveMinutesAgo);
+
+  const removed = cleanupStaleNsisTempDirs(sandbox, { nowMs });
+
+  assert.deepEqual(removed, [oldDir]);
+  assert.equal(fs.existsSync(oldDir), false);
+  assert.equal(fs.existsSync(freshDir), true);
+  assert.equal(fs.existsSync(secretFile), true);
+  assert.equal(fs.existsSync(workerFile), true);
+  assert.equal(fs.existsSync(androidFile), true);
+});
+
+test('cleanupWindowsBuildIntermediates deletes intermediates and preserves exe and sha256', (t) => {
+  const sandbox = createSandbox(t, 'prts-win-intermediates-');
+
+  const unpackedDll = writeSandboxFile(sandbox, 'win-unpacked/foo.dll', 'dll');
+  const debugYml = writeSandboxFile(sandbox, 'builder-debug.yml', 'debug: true');
+  const nsis7z = writeSandboxFile(sandbox, 'prts-stronghold-3.0.0-x64.nsis.7z', '7z');
+  const blockmap = writeSandboxFile(sandbox, 'PRTS-Stronghold-Full-3.0.0-Win64.exe.blockmap', 'map');
+  const exePath = writeSandboxFile(sandbox, 'PRTS-Stronghold-Full-3.0.0-Win64.exe', 'mz-binary');
+  const shaPath = writeSandboxFile(sandbox, 'PRTS-Stronghold-Full-3.0.0-Win64.exe.sha256', 'deadbeef  PRTS-Stronghold-Full-3.0.0-Win64.exe\n');
+
+  const removed = cleanupWindowsBuildIntermediates(sandbox, 'prts-stronghold', '3.0.0');
+
+  assert.equal(fs.existsSync(unpackedDll), false);
+  assert.equal(fs.existsSync(path.join(sandbox, 'win-unpacked')), false);
+  assert.equal(fs.existsSync(debugYml), false);
+  assert.equal(fs.existsSync(nsis7z), false);
+  assert.equal(fs.existsSync(blockmap), false);
+  assert.equal(removed.length, 4);
+
+  assert.equal(fs.existsSync(exePath), true);
+  assert.equal(fs.existsSync(shaPath), true);
+  assert.equal(fs.readFileSync(exePath, 'utf8'), 'mz-binary');
+});
+
+test('clean-workspace.ps1 supports DryRun and cleans only whitelisted temp artifacts while preserving protected paths', (t) => {
+  const sandbox = createSandbox(t, 'prts-clean-work-');
+  const cleanScript = path.join(REPO_ROOT, 'scripts', 'clean-workspace.ps1');
+
+  const removableTargets = [
+    { rel: 'android/build-stronghold-20261201-120000', file: 'android/build-stronghold-20261201-120000/classes.jar' },
+    { rel: 'hot-patches', file: 'hot-patches/p1/a.zip' },
+    { rel: 'nsis-startup-abc', file: 'nsis-startup-abc/portable.nsi' },
+    { rel: 'e2e-test', file: 'e2e-test/result.json' },
+    { rel: 'verify-host', file: 'verify-host/check.txt' },
+    { rel: 'verify-a.log', file: 'verify-a.log' },
+    { rel: 'workshop-tmp', file: 'workshop-tmp/draft.json' },
+    { rel: 'windows-3.0.0', file: 'windows-3.0.0/temp.bin' },
+    { rel: 'windows-ocr', file: 'windows-ocr/cache.dat' },
+    { rel: 'windows-worker/pyinstaller', file: 'windows-worker/pyinstaller/work.toc' },
+    { rel: 'windows-telemetry/pyinstaller', file: 'windows-telemetry/pyinstaller/work.toc' },
+  ];
+
+  const protectedFiles = [
+    'secrets/hot-update-ed25519.pem',
+    'android/ocr-libs/a.jar',
+    'android/web-stronghold/index.html',
+    'android/web-telemetry/index.html',
+    'windows-worker/venv/python.exe',
+    'windows-worker/runtime/PRTS-Worker.exe',
+    'windows-worker/PRTS-Worker.spec',
+    'windows-telemetry/runtime/Telemetry-Worker.exe',
+    'windows-telemetry/Telemetry-Worker.spec',
+  ];
+
+  for (const item of removableTargets) {
+    writeSandboxFile(sandbox, item.file, 'x'.repeat(2048));
+  }
+  for (const rel of protectedFiles) {
+    writeSandboxFile(sandbox, rel, 'protected');
+  }
+
+  const dryRun = spawnSync(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', cleanScript, '-WorkRoot', sandbox, '-DryRun'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(dryRun.error, undefined, dryRun.error?.message);
+  assert.equal(dryRun.status, 0, `DryRun failed:\n${dryRun.stdout}\n${dryRun.stderr}`);
+  assert.match(dryRun.stdout, /\[DRY-RUN\]/);
+
+  for (const item of removableTargets) {
+    assert.equal(fs.existsSync(path.join(sandbox, item.file)), true, `DryRun should preserve ${item.file}`);
+  }
+  for (const rel of protectedFiles) {
+    assert.equal(fs.existsSync(path.join(sandbox, rel)), true, `DryRun should preserve protected ${rel}`);
+  }
+
+  const realRun = spawnSync(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', cleanScript, '-WorkRoot', sandbox],
+    { encoding: 'utf8' },
+  );
+  assert.equal(realRun.error, undefined, realRun.error?.message);
+  assert.equal(realRun.status, 0, `Cleanup failed:\n${realRun.stdout}\n${realRun.stderr}`);
+  assert.match(realRun.stdout, /\[CLEANED\]/);
+
+  for (const item of removableTargets) {
+    assert.equal(fs.existsSync(path.join(sandbox, item.rel)), false, `Cleanup should remove ${item.rel}`);
+  }
+  for (const rel of protectedFiles) {
+    assert.equal(fs.existsSync(path.join(sandbox, rel)), true, `Cleanup must preserve protected ${rel}`);
+  }
+
+  const secondRun = spawnSync(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', cleanScript, '-WorkRoot', sandbox],
+    { encoding: 'utf8' },
+  );
+  assert.equal(secondRun.error, undefined, secondRun.error?.message);
+  assert.equal(secondRun.status, 0, `Second run on clean sandbox failed:\n${secondRun.stdout}\n${secondRun.stderr}`);
+});
+
+test('PowerShell AST parser validates modified and added ps1 scripts with zero syntax errors', () => {
+  const scripts = [
+    path.join(REPO_ROOT, 'scripts', 'build-android.ps1'),
+    path.join(REPO_ROOT, 'scripts', 'build-windows-worker.ps1'),
+    path.join(REPO_ROOT, 'scripts', 'clean-workspace.ps1'),
+  ];
+
+  const psCommand = [
+    "$ErrorActionPreference = 'Stop'",
+    '$files = $env:PRTS_PS_AST_FILES -split [IO.Path]::PathSeparator',
+    'foreach ($file in $files) {',
+    '  $tokens = $null',
+    '  $errors = $null',
+    '  [void][System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)',
+    '  if ($errors -and $errors.Count -gt 0) {',
+    '    $details = ($errors | ForEach-Object { "$($_.Extent.StartLineNumber):$($_.Extent.StartColumnNumber) $($_.Message)" }) -join "; "',
+    '    throw "PowerShell syntax error in ${file}: $details"',
+    '  }',
+    '  Write-Output "$file => OK"',
+    '}',
+  ].join('\n');
+
+  const result = spawnSync(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psCommand],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, PRTS_PS_AST_FILES: scripts.join(path.delimiter) },
+    },
+  );
+
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.equal(result.status, 0, `PowerShell AST check failed:\n${result.stdout}\n${result.stderr}`);
+  for (const script of scripts) {
+    assert.ok(result.stdout.includes(`${script} => OK`), `Expected OK output for ${script}`);
+  }
+});
