@@ -81,8 +81,8 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-03 18:01（修复 `V3_1_1` 装备校准漏网与早期 `v3.0.0` 防二次偏移、全四端顶栏放出「工单」入口，并完成 `3.1.0-p8` / `3.0.0-p5` / `3.0.0-p4` 双源热更放量验收）
-- **同步基线提交**：`47feece` + 本次战报校准与顶栏工单入口提交（GitHub Releases 已置顶 `v3.0.0` Latest）
+- **最后更新**：2026-12-03 18:25（收工交接快照：EdgeOne 加速、独立诊断包、第 3 轮复盘、`v3.0.0` GitHub Release、可露希尔 README 与 `3.0.0-p5` / `3.1.0-p8` 双源热更全部闭环）
+- **同步基线提交**：`8941cdf` + 本次收工交接快照（GitHub Releases 已发布并置顶 `v3.0.0` Latest，含全四端安装包 + `.sha256` + C 盘清理脚本共 9 个资产）
 - **最新验证结果**：`npm test` **410/410 全绿**（`tsc --noEmit` + TS `218/218` + Node `118/118` + Python `74/74`）+ 真窗 `1440×900` / `1024×700` 双主题 & `390×844` 移动端看图验收通过 + 阿里云 OSS & CF KV 双源全通道实包 SHA-256 + `origin=kv` 闭环验收通过
 - **线上生产实时态**：
   - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 个人版 `50 GB/月 + 300 万请求/月` · 有效期至 `2027-01-03` · 自动续费已关 · **CNAME 接入 + 全球可用区不含中国大陆**），Cloudflare DNS 仅 DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`，免费 SSL 证书全自动签发部署，已开 **强制 HTTPS + HTTP/2 回源 + Gzip/Brotli + 离线缓存**，并启用 **5 GB/天 全站流量封顶策略（80% 告警 + 超限停服，零超额爆账风险）**；**未开**任何增值付费项（智能加速 / HTTP3 关闭）。
@@ -99,7 +99,8 @@ npm run build
 - **近期核心改动（12-03）**：
   - `1f6f726` + `aebbc23` + `23f5e19`：修复热更 `AbortError` 误判、上线阿里云杭州 OSS 双源与 15s 停滞快切/Range 续传并放量全四端 `3.0.0`；加固 Windows 便携启动器 `scripts/windows-startup.nsh` 并重打全套 6 枚底包。
   - `4ab8990` + `8323e00`：`plaza/api/cdn.prts325.top` 零停机接入腾讯云 EdgeOne 亚太加速（回源 `origin-*.prts325.top`，保留 `.ggff.net` CF 异构保底），新增 `EO_ORIGIN_SECRET` 真实 IP 提取，并将网页广场 HTML 缓存头优化为 `s-maxage=300` 实现全站 `EO-Cache-Status: HIT`。
-  - `3d5d8e3`：新增独立 Android 网络诊断工具工程（`tools/android-netdiag/` + `scripts/build-android-netdiag.ps1`），实机验证定位福建移动省网未备案拦截特征（见下方留档）。
+  - `3d5d8e3` + `3b05aa5`：新增独立零隐私 Android 网络诊断包（`tools/android-netdiag/`）并实测定位福建移动未备案双重拦截；完成第 3 轮复盘迭代（`AGENTS.md` 维持 37 行，补齐 T3 Code 日志扫描路径）。
+  - `47feece` + `8941cdf`：发布 `v3.0.0` GitHub Release（Latest）并全面改版可露希尔主题 `README.md` + 39 张 2× 视觉套件；修复 `V3_1_1` 装备校准漏网与早期 `3.0.0` 防二次偏移、全四端顶栏放出「工单」入口并完成全通道双源热更（`3.1.0-p8` / `3.0.0-p5` / `3.0.0-p4`）实包验收。
 - **未完成项 / 留档方案 / 下次接续第一步**：
   1. **阿里云账号充值 & 夸克网盘底包替换**：给阿里云充 ¥10~¥20 消除深圳旧 OSS 桶 `¥ -0.01` 欠费（保障 OSS + DirectMail）；将 `release/` 下 6 枚最新底包替换上传至夸克网盘（GitHub Releases 已同步发布 `v3.0.0` Latest）。
   2. **ICP 备案既定路线（路径 B）与续费提醒**：已拍板走 **路径 B**——保留 `prts325.top`（`2026-12-01` 注册于美国 Spaceship），待 60 天 ICANN 转出锁到期（**`2027-01-30`**）后转入国内实名并配合国内入门云主机完成 ICP 备案、切 EdgeOne 中国大陆加速区；腾讯云 EdgeOne 个人版自动续费已关（**`2027-01-03` 到期**，届时提前续费防断流）；`self-retrospective` 当前 `iteration_count = 3`。
