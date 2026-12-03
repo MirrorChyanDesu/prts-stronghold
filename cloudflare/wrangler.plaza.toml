@@ -1,7 +1,7 @@
 name = "prts-stronghold-plaza"
 compatibility_date = "2026-11-01"
 routes = [
-  { pattern = "plaza.prts325.top", custom_domain = true },
+  { pattern = "origin-plaza.prts325.top", custom_domain = true },
 ]
 
 [assets]

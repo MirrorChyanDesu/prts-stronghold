@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import worker from './src/worker.mjs';
+import { getClientIp, hashClientIp } from './src/cryptoAuth.mjs';
 import { buildAliyunDirectMailRequest } from './src/mailer.mjs';
 
 const origin = 'https://api.arknightsprts.ggff.net';
@@ -1240,4 +1241,97 @@ test('manifest validates and preserves optional Aliyun OSS mirrorUrls while reje
     assert.deepEqual(await badResp.json(), { error: 'invalid_manifest' });
   }
   assert.equal(rows.size, 1);
+});
+
+test('getClientIp and hashClientIp validate EdgeOne origin secret before trusting EO-Connecting-IP', async (t) => {
+  const mkReq = (headers = {}) => new Request('https://origin-api.prts325.top/v1/health', { headers });
+  const cfNodeIp = '198.51.100.20';
+
+  // 1. Without EO_ORIGIN_SECRET configured, forged EO-Connecting-IP is ignored
+  for (const env of [{ IP_SECRET: 'sec' }, { IP_SECRET: 'sec', EO_ORIGIN_SECRET: '' }]) {
+    const forged = mkReq({
+      'CF-Connecting-IP': cfNodeIp,
+      'EO-Connecting-IP': '203.0.113.99',
+      'X-PRTS-EO-Secret': 'any-secret',
+    });
+    assert.equal(getClientIp(forged, env), cfNodeIp);
+  }
+  assert.equal(
+    getClientIp(mkReq({ 'EO-Connecting-IP': '203.0.113.99', 'X-Forwarded-For': '203.0.113.10, 10.0.0.1' }), {}),
+    '203.0.113.10',
+  );
+  assert.equal(getClientIp(mkReq({ 'EO-Connecting-IP': '203.0.113.99' }), {}), '127.0.0.1');
+
+  // 2. With EO_ORIGIN_SECRET configured, missing or mismatched X-PRTS-EO-Secret falls back to CF-Connecting-IP
+  const eoEnv = { IP_SECRET: 'test-ip-secret', EO_ORIGIN_SECRET: 'eo-origin-secret-v1' };
+  for (const secretHeader of [undefined, '', 'wrong-secret', 'eo-origin-secret-v2', 'eo-origin-secret-v1-extra']) {
+    const headers = {
+      'CF-Connecting-IP': cfNodeIp,
+      'EO-Connecting-IP': '203.0.113.99',
+      ...(secretHeader !== undefined ? { 'X-PRTS-EO-Secret': secretHeader } : {}),
+    };
+    assert.equal(getClientIp(mkReq(headers), eoEnv), cfNodeIp);
+  }
+
+  // 3. Valid X-PRTS-EO-Secret trusts valid EO-Connecting-IP (IPv4 & IPv6) and differentiates users behind same EdgeOne node
+  const clientA = mkReq({
+    'CF-Connecting-IP': cfNodeIp,
+    'EO-Connecting-IP': ' 203.0.113.41 ',
+    'X-PRTS-EO-Secret': 'eo-origin-secret-v1',
+  });
+  const clientB = mkReq({
+    'CF-Connecting-IP': cfNodeIp,
+    'EO-Connecting-IP': '2001:db8::42',
+    'X-PRTS-EO-Secret': 'eo-origin-secret-v1',
+  });
+  const clientASame = mkReq({
+    'CF-Connecting-IP': '198.51.100.21',
+    'EO-Connecting-IP': '203.0.113.41',
+    'X-PRTS-EO-Secret': 'eo-origin-secret-v1',
+  });
+  assert.equal(getClientIp(clientA, eoEnv), '203.0.113.41');
+  assert.equal(getClientIp(clientB, eoEnv), '2001:db8::42');
+  const [hashA, hashB, hashASame] = await Promise.all([
+    hashClientIp(clientA, eoEnv),
+    hashClientIp(clientB, eoEnv),
+    hashClientIp(clientASame, eoEnv),
+  ]);
+  assert.notEqual(hashA, hashB);
+  assert.equal(hashA, hashASame);
+
+  // 4. Valid secret with malformed, whitespace-only, or oversized (>64 chars) EO-Connecting-IP safely falls back to CF-Connecting-IP
+  for (const badIp of ['', '   ', '203.0.113.1 203.0.113.2', '203.0.113.1, 10.0.0.1', '203.0.113.1;drop', '1'.repeat(65)]) {
+    const badReq = mkReq({
+      'CF-Connecting-IP': cfNodeIp,
+      'EO-Connecting-IP': badIp,
+      'X-PRTS-EO-Secret': 'eo-origin-secret-v1',
+    });
+    assert.equal(getClientIp(badReq, eoEnv), cfNodeIp);
+  }
+
+  // 5. Turnstile verification in handleSendEmailCode forwards resolved EO-Connecting-IP as remoteip
+  const { send } = sqlitePlazaFixture({
+    EO_ORIGIN_SECRET: 'eo-origin-secret-v1',
+    TURNSTILE_SECRET: 'turnstile-secret-test',
+  });
+  const turnstilePayloads = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+      turnstilePayloads.push(new URLSearchParams(init.body));
+      return Response.json({ success: true });
+    }
+    return Response.json({ EnvId: 'ok' });
+  });
+  const resp = await send('/v1/auth/email/send-code', {
+    method: 'POST',
+    headers: {
+      'CF-Connecting-IP': cfNodeIp,
+      'EO-Connecting-IP': '203.0.113.88',
+      'X-PRTS-EO-Secret': 'eo-origin-secret-v1',
+    },
+    body: JSON.stringify({ email: 'eo-test@qq.com', purpose: 'register', turnstileToken: 'tok-ok' }),
+  });
+  assert.equal(resp.status, 200);
+  assert.equal(turnstilePayloads.length, 1);
+  assert.equal(turnstilePayloads[0].get('remoteip'), '203.0.113.88');
 });

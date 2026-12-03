@@ -1,6 +1,7 @@
 import { validateCleanText, containsBlockedWord } from '../../src/shared/blockedWords.mjs';
 import { sanitizeLegacyReferenceImageUrl, validLineup } from '../../src/shared/lineupValidator.mjs';
 import {
+  getClientIp,
   hashClientIp,
   hashPassword,
   hmacSha256Hex,
@@ -228,7 +229,7 @@ export async function handleSendEmailCode(request, env) {
     return json({ error: 'invalid_purpose', message: '验证码用途无效' }, 400);
   }
   const ipHash = await hashClientIp(request, env);
-  if (!await verifyTurnstileToken(env, parsed.data?.turnstileToken, request.headers.get('CF-Connecting-IP'))) {
+  if (!await verifyTurnstileToken(env, parsed.data?.turnstileToken, getClientIp(request, env))) {
     return json({ error: 'captcha_failed', message: '人机验证未通过，请重试' }, 400);
   }
   const existingUser = await env.DB.prepare('SELECT id, status FROM users WHERE email = ?').bind(email).first();

@@ -84,11 +84,31 @@ export function normalizeEmail(raw) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleaned) ? cleaned : '';
 }
 
-export async function hashClientIp(request, env) {
-  const rawIp =
-    request.headers.get('CF-Connecting-IP') ||
+const CLIENT_IP_RE = /^[0-9a-fA-F:.]+$/;
+
+export function getClientIp(request, env) {
+  if (typeof env?.EO_ORIGIN_SECRET === 'string' && env.EO_ORIGIN_SECRET.length > 0) {
+    const provided = request.headers.get('X-PRTS-EO-Secret');
+    if (typeof provided === 'string' && provided.length > 0) {
+      const providedBytes = encoder.encode(provided);
+      const expectedBytes = encoder.encode(env.EO_ORIGIN_SECRET);
+      if (providedBytes.length === expectedBytes.length && timingSafeEqualBytes(providedBytes, expectedBytes)) {
+        const eoIp = request.headers.get('EO-Connecting-IP')?.trim();
+        if (eoIp && eoIp.length <= 64 && CLIENT_IP_RE.test(eoIp)) {
+          return eoIp;
+        }
+      }
+    }
+  }
+  return (
+    request.headers.get('CF-Connecting-IP')?.trim() ||
     request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
-    '127.0.0.1';
+    '127.0.0.1'
+  );
+}
+
+export async function hashClientIp(request, env) {
+  const rawIp = getClientIp(request, env);
   const day = new Date().toISOString().slice(0, 10);
   return hmacSha256Hex(env.IP_SECRET || env.CODE_PEPPER || 'prts-ip-dev', `${day}:${rawIp}`);
 }
