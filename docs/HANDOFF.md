@@ -81,8 +81,8 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-03 16:15（新增独立 Android 网络诊断 APK 并实测定位福建移动省网拦截，留档下一代底壳 OSS 清单/只读阵容兜底方案）
-- **同步基线提交**：`3d5d8e3` + 本次 `docs/HANDOFF.md` 留档提交
+- **最后更新**：2026-12-03 17:20（发布 `v3.0.0` 全四端 GitHub Release 并完成可露希尔主题 `README.md` 与 39 张 `.github/readme/` 2× 视觉套件改版）
+- **同步基线提交**：`3b05aa5` + 本次 `README.md` 改版提交（GitHub Releases 已发布并置顶 `v3.0.0` Latest，含全四端安装包 + `.sha256` + `PRTS-C-Drive-Cleanup.bat` 共 9 个资产）
 - **最新验证结果**：`npm test` **407/407 全绿**（`tsc --noEmit` + TS `215/215` + Node `118/118` + Python `74/74`）+ Android Java `HotUpdateManagerTest` **74/74 全绿** + EdgeOne 全三域（`plaza/api/cdn.prts325.top`）HTTPS `200 OK`、`EO-Cache-Status: HIT`、302 强制 HTTPS、29 套阵容同步、3.0.0-p4 manifest 与 `.ggff.net` Cloudflare 独立备域实测全绿；独立诊断包 `release/PRTS-NetDiag-Android.apk`（`37,259 B`，v2/v3 签名 + zipalign）真机实测通过
 - **线上生产实时态**：
   - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 个人版 `50 GB/月 + 300 万请求/月` · 有效期至 `2027-01-03` · 自动续费已关 · **CNAME 接入 + 全球可用区不含中国大陆**），Cloudflare DNS 仅 DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`，免费 SSL 证书全自动签发部署，已开 **强制 HTTPS + HTTP/2 回源 + Gzip/Brotli + 离线缓存**，并启用 **5 GB/天 全站流量封顶策略（80% 告警 + 超限停服，零超额爆账风险）**；**未开**任何增值付费项（智能加速 / HTTP3 关闭）。
@@ -101,7 +101,7 @@ npm run build
   - `4ab8990` + `8323e00`：`plaza/api/cdn.prts325.top` 零停机接入腾讯云 EdgeOne 亚太加速（回源 `origin-*.prts325.top`，保留 `.ggff.net` CF 异构保底），新增 `EO_ORIGIN_SECRET` 真实 IP 提取，并将网页广场 HTML 缓存头优化为 `s-maxage=300` 实现全站 `EO-Cache-Status: HIT`。
   - `3d5d8e3`：新增独立 Android 网络诊断工具工程（`tools/android-netdiag/` + `scripts/build-android-netdiag.ps1`），实机验证定位福建移动省网未备案拦截特征（见下方留档）。
 - **未完成项 / 留档方案 / 下次接续第一步**：
-  1. **阿里云账号充值 & 夸克网盘底包替换**：给阿里云充 ¥10~¥20 消除深圳旧 OSS 桶 `¥ -0.01` 欠费（保障 OSS + DirectMail）；将 `release/` 下 6 枚最新底包替换上传至夸克网盘（GitHub Releases 目前仍在 `v2.2.0`，暂按需决定是否更新）。
+  1. **阿里云账号充值 & 夸克网盘底包替换**：给阿里云充 ¥10~¥20 消除深圳旧 OSS 桶 `¥ -0.01` 欠费（保障 OSS + DirectMail）；将 `release/` 下 6 枚最新底包替换上传至夸克网盘（GitHub Releases 已同步发布 `v3.0.0` Latest）。
   2. **ICP 备案既定路线（路径 B）与续费提醒**：已拍板走 **路径 B**——保留 `prts325.top`（`2026-12-01` 注册于美国 Spaceship），待 60 天 ICANN 转出锁到期（**`2027-01-30`**）后转入国内实名并配合国内入门云主机完成 ICP 备案、切 EdgeOne 中国大陆加速区；腾讯云 EdgeOne 个人版自动续费已关（**`2027-01-03` 到期**，届时提前续费防断流）；`self-retrospective` 当前 `iteration_count = 3`。
   3. **留档（严控省网排查结论 & 下代底壳 OSS 防失联兜底待办，暂不急推）**：
      - **实机取证结论**：福建移动（DNS `112.5.230.54 / 211.143.147.120`）对未备案境外域实施双重拦截——`api.prts325.top` 被 DNS 污染至 `127.0.0.1 / ::1`，`plaza.prts325.top`（EdgeOne `43.159.98.113`）与 `api.arknightsprts.ggff.net`（CF）均在 TLS 握手遭 SNI `Connection reset`；同网络下国内已备案域 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com` 以 `198 ms / HTTP 200` 直通。受影响用户切至电信/联通卡或宽带即可立即恢复正常；普通省份电信/联通/移动不受影响。
