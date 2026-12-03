@@ -87,7 +87,7 @@ npm run build
 - **线上生产实时态**：
   - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 个人版 `50 GB/月 + 300 万请求/月` · 有效期至 `2027-01-03` · 自动续费已关 · **CNAME 接入 + 全球可用区不含中国大陆**），Cloudflare DNS 仅 DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`，免费 SSL 证书全自动签发部署，已开 **强制 HTTPS + HTTP/2 回源 + Gzip/Brotli + 离线缓存**，并启用 **5 GB/天 全站流量封顶策略（80% 告警 + 超限停服，零超额爆账风险）**；**未开**任何增值付费项（智能加速 / HTTP3 关闭）。
   - **后端 API & 异构保底源站**：`prts-stronghold-api`（已部署最新 Version `ee9c3b40-f021-4bad-b153-5f1851eca1bc`，含 OSS `mirrorUrls` 白名单校验与防伪造 `getClientIp`），绑定回源专用域 `origin-api.prts325.top` / `origin-cdn.prts325.top`（供 EdgeOne HTTPS + 源站 Host 回源），并保留 `api.arknightsprts.ggff.net` / `cdn.arknightsprts.ggff.net` 在 Cloudflare 独立运行，实现「腾讯云 EdgeOne（主）+ Cloudflare（备）」真异构双云容灾。
-  - **网页广场**：`https://plaza.prts325.top`（经 EdgeOne 加速回源 `origin-plaza.prts325.top` → `prts-stronghold-plaza` Version `2963e08e-26f6-4665-8f89-97ba1b074db9`）。
+  - **网页广场**：`https://plaza.prts325.top`（经 EdgeOne 加速回源 `origin-plaza.prts325.top` → `prts-stronghold-plaza` Version `ae4a5ec4-b6af-452b-bbd8-34822344a600`，HTML 响应头 `public, max-age=0, s-maxage=300, stale-while-revalidate=600`，全站 HTML / 静态资源 / `/v1/comps/sync` / `/v1/manifest.json` 均已实测命中 `EO-Cache-Status: HIT`）。
   - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot`（华东 1 杭州 · 标准本地冗余 · 私有 ACL），精确域名 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`，仅对 `releases/*` 开放匿名 HTTPS 只读；最小权限 RAM 密钥存本机 `work/secrets/aliyun-oss.json`（不入 Git）。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I（`act3autochess-v3_1_1`）共 **29 套**可见线上阵容（24 套 `@官方` 森空岛精选 + 5 套玩家共创）+ 序列 0 历史 41 套。
   - **KV + OSS `stable` 热更现网（双层 `3.x` 通道，顶层 `ui=null`）**：
@@ -105,4 +105,4 @@ npm run build
 - **未完成项 / 代码与线上差异 / 下次接续第一步**：
   1. **阿里云账号充值 & 夸克网盘底包替换**：给阿里云充 ¥10~¥20 消除深圳旧 OSS 桶 `¥ -0.01` 欠费（保障 OSS + DirectMail）；将 `release/` 下 6 枚最新底包替换上传至夸克网盘。
   2. **可选增强（低优）**：如需让 `api.prts325.top` 的小时级 IP 限流精确区分同 EdgeOne 节点下的不同用户，可在 EdgeOne 规则引擎加一条回源请求头 `X-PRTS-EO-Secret` 并在 Cloudflare 设置同名 secret `EO_ORIGIN_SECRET`（当前不设也能正常运行，登录防爆破已按 `ip+email` 隔离）。
-  3. **周期运营与续费提醒**：腾讯云 EdgeOne 个人版当前关闭自动续费（`2027-01-03` 到期），实测三网效果满意后可续费；周期按 `.agents/skills/skland-import` 增量迁移森空岛新阵容；`self-retrospective` 当前 `iteration_count = 2`。
+  3. **ICP 备案条件核查结果 & 续费提醒**：`prts325.top` 注册于美国 Spaceship（`2026-12-01` 新注），受 ICANN 60 天转出锁限制最早 `2027-01-30` 才可转入境内实名备案（且阿里云/腾讯云账户下当前均无境内域名或已购国内云主机）；若想立刻备案则需在腾讯云/阿里云新注境内域名并购 3 个月入门国内云主机拿备案授权码。腾讯云 EdgeOne 个人版自动续费已关（`2027-01-03` 到期）；`self-retrospective` 当前 `iteration_count = 2`。
