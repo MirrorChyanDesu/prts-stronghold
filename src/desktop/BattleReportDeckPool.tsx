@@ -525,7 +525,7 @@ export function BattleReportDeckPool({
                     <CompactOperatorBadge name={op.name} size={28} />
                     <div className="d-wish-ident">
                       <strong>
-                        {op.name}
+                        <span className="d-op-name-clip" title={op.name}>{op.name}</span>
                         <span className={`d-tier-tag t-${op.tier}`}>{TIER_ROMAN[op.tier]}</span>
                         {inMyShop && <span className="d-shelf-hit">货架在售</span>}
                       </strong>
@@ -598,7 +598,7 @@ export function BattleReportDeckPool({
                     <EquipIcon trapId={eq.trapId} name={eq.name} size={28} />
                     <div className="d-wish-ident">
                       <strong>
-                        {eq.name}
+                        <span className="d-op-name-clip" title={eq.name}>{eq.name}</span>
                         <span className={`d-tier-tag t-${eq.tier}`}>{TIER_ROMAN[eq.tier]}</span>
                         {inMyShop && <span className="d-shelf-hit">货架在售</span>}
                       </strong>

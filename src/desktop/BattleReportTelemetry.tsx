@@ -768,7 +768,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
                     <CompactOperatorBadge name={op.name} size={30} />
                     <span className="d-tele-ident">
                       <strong>
-                        {op.name}
+                        <span className="d-op-name-clip" title={op.name}>{op.name}</span>
                         {op.onField && <i className="d-tele-onfield" title="当前在场" />}
                       </strong>
                       <small>

@@ -21,6 +21,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.inputmethod.InputMethodManager;
 import android.provider.Settings;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -238,6 +239,7 @@ public class OverlayService extends Service {
     private volatile boolean expanded;
     private volatile boolean stripMode;
     private volatile boolean stripLocked;
+    private boolean stripManualStepped = false;
     private String stripTab = "guide"; // "guide" | "leak" | "dps"
     private boolean leakCumulative = true;
     private int leakSelectedRound = 1;
@@ -286,6 +288,7 @@ public class OverlayService extends Service {
     static void notifyObservedRound(final int round) {
         mainHandler().post(() -> {
             if (round >= 1 && round <= 15) {
+                if (active != null) active.stripManualStepped = false;
                 pendingRound = round;
                 if (active != null) active.refreshStripAndBallContent();
             }
@@ -313,17 +316,29 @@ public class OverlayService extends Service {
         updateStripV2(round, tier, tier, headline, grabHint, "", "", "", "", detail);
     }
 
+    static void setManualRoundFromBridge(boolean manual) {
+        mainHandler().post(() -> {
+            if (active != null) active.stripManualStepped = manual;
+        });
+    }
+
+    static boolean staleStripRound(int round, int current, boolean manual, boolean following, boolean justExpanded) {
+        return round >= 1 && round < current && !manual && (following || (round == 1 && justExpanded));
+    }
+
     static void updateStripV2(
         final int round, final int tier, final int prevTier, final String headline,
         final String grabHint, final String progressText, final String banWarning,
         final String loadoutHint, final String fallbackAdvice, final String detail
     ) {
         mainHandler().post(() -> {
-            if (round >= 1 && round <= 15
-                && !(round == 1 && pendingRound > 1 && lastExpandElapsedMs > 0L
-                    && SystemClock.elapsedRealtime() - lastExpandElapsedMs < 1800L)) {
-                pendingRound = round;
-            }
+            boolean manual = active != null && active.stripManualStepped;
+            boolean following = RoundScanState.is("scanning")
+                || (liveTelemetry != null && liveTelemetry.vpnRunning && liveTelemetry.currentRound > 1);
+            boolean justExpanded = lastExpandElapsedMs > 0L
+                && SystemClock.elapsedRealtime() - lastExpandElapsedMs < 1800L;
+            if (staleStripRound(round, pendingRound, manual, following, justExpanded)) return;
+            if (round >= 1 && round <= 15) pendingRound = round;
             if (tier >= 1 && tier <= 6) pendingTier = tier;
             if (prevTier >= 0 && prevTier <= 6) pendingPrevTier = prevTier;
             if (headline != null) pendingHeadline = headline.trim();
@@ -345,8 +360,12 @@ public class OverlayService extends Service {
     }
 
     private static void applyTelemetrySnapshotOnMain(final BattleCaptureState.TelemetrySnapshot snap) {
+        BattleCaptureState.TelemetrySnapshot previous = liveTelemetry;
         liveTelemetry = snap;
-        if (snap != null && snap.currentRound >= 1 && snap.currentRound <= 15) {
+        boolean roundChanged = snap == null || previous == null || snap.currentRound != previous.currentRound;
+        if (roundChanged && active != null) active.stripManualStepped = false;
+        if (snap != null && snap.currentRound >= 1 && snap.currentRound <= 15
+            && roundChanged) {
             pendingRound = snap.currentRound;
         }
         if (active != null) active.refreshStripAndBallContent();
@@ -500,7 +519,15 @@ public class OverlayService extends Service {
         panelParams.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             | (focusable ? 0 : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
         if (panel.isAttachedToWindow()) {
-            try { manager.updateViewLayout(panel, panelParams); } catch (RuntimeException ignored) {}
+            try {
+                manager.updateViewLayout(panel, panelParams);
+                if (focusable) panel.post(() -> {
+                    if (!panelFocusable || web == null || !web.isAttachedToWindow()) return;
+                    web.requestFocus();
+                    InputMethodManager ime = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    if (ime != null) ime.showSoftInput(web, InputMethodManager.SHOW_IMPLICIT);
+                });
+            } catch (RuntimeException ignored) {}
         }
     }
 
@@ -1142,6 +1169,7 @@ public class OverlayService extends Service {
         int current = pendingRound >= 1 && pendingRound <= 15 ? pendingRound : 1;
         int next = Math.max(1, Math.min(15, current + delta));
         if (next == current) return;
+        stripManualStepped = true;
         pendingRound = next;
         refreshStripAndBallContent();
         dispatchJsEvent("prts-strip-round", String.valueOf(next));
@@ -2497,7 +2525,11 @@ public class OverlayService extends Service {
             updateForegroundNotification();
             if (web != null) {
                 web.onResume();
-                dispatchJsEvent("prts-overlay-expanded", String.valueOf(pendingRound));
+                String tab = "guide".equals(stripTab) || "dps".equals(stripTab) ? stripTab : "intel";
+                boolean hasComp = !pendingHeadline.isEmpty() && !isBrandPlaceholderHeadline(pendingHeadline);
+                dispatchJsEvent("prts-overlay-expanded", "{\"round\":" + pendingRound
+                    + ",\"manualStepped\":" + stripManualStepped + ",\"stripTab\":\"" + tab
+                    + "\",\"hasComp\":" + hasComp + "}");
             }
         } catch (RuntimeException error) { fail(); }
     }

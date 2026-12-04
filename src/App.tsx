@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, ChevronDown, Download, MessageSquareWarning, PanelRight, Pin, Settings2, Smartphone, User } from 'lucide-react';
+import { AppWindow, ChevronDown, Download, MessageSquareWarning, PanelRight, Pin, Settings2, Smartphone, Unlock, User } from 'lucide-react';
 import { PRODUCT_BRAND } from './brand/productBrand';
 import {
   META_COMPS,
@@ -9,7 +9,7 @@ import {
   TacticalMapData,
 } from './data/strongholdData';
 import { MetaCompsView } from './components/MetaCompsView';
-import { PactEncyclopediaHub, type PactReferenceTab } from './components/PactEncyclopediaHub';
+import type { PactReferenceTab } from './components/PactEncyclopediaHub';
 import { ImageLightboxModal } from './components/ImageLightboxModal';
 import { PlazaAuthModal } from './components/PlazaAuthModal';
 import { FeedbackTicketModal } from './components/FeedbackTicketModal';
@@ -66,8 +66,6 @@ import { demoReport, type DemoScene } from './desktop/demo/battleReportFixture';
 import { HotUpdateControl, type HotUpdateSummary } from './desktop/HotUpdateControl';
 import { useReportPersistence } from './desktop/useReportPersistence';
 import { LanSyncDialog } from './desktop/LanSyncDialog';
-import MumuDrawerApp from './desktop/MumuDrawerApp';
-import { FunToolsView } from './desktop/FunToolsView';
 import { getActiveSeasonCatalog, subscribeSeasonCatalog } from './data/seasonCatalog';
 import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './desktop/lineupWorkshopModel';
 import { deleteSavedWorkshopLineup, importSavedWorkshopLineup, loadSavedWorkshopLineups, upsertSavedWorkshopLineup } from './desktop/lineupWorkshopStorage';
@@ -87,6 +85,23 @@ type ReferenceTab = PactReferenceTab | 'transfers';
 const desktopAPI = window.electronAPI;
 const BattleReportsView = lazy(() => import('./desktop/BattleReportsView'));
 const LineupWorkshopView = lazy(() => import('./desktop/LineupWorkshopView'));
+const PactEncyclopediaHub = lazy(() => import('./components/PactEncyclopediaHub').then(m => ({ default: m.PactEncyclopediaHub })));
+const FunToolsView = lazy(() => import('./desktop/FunToolsView').then(m => ({ default: m.FunToolsView })));
+const MumuDrawerApp = lazy(() => import('./desktop/MumuDrawerApp'));
+
+function isSameHudCoreState(prev: HudOverlayState | null, next: HudOverlayState | null): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  return (
+    prev.open === next.open
+    && prev.locked === next.locked
+    && prev.scale === next.scale
+    && prev.collapsed === next.collapsed
+    && prev.drawerCollapsed === next.drawerCollapsed
+    && prev.shortcutAvailable === next.shortcutAvailable
+    && prev.shortcut === next.shortcut
+  );
+}
 
 const DomainKeepAlivePanel = React.memo(
   function DomainKeepAlivePanel({
@@ -134,6 +149,7 @@ export default function App() {
   const [hasOpenedReference, setHasOpenedReference] = useState(false);
   const [hasOpenedWorkshop, setHasOpenedWorkshop] = useState(false);
   const [hasOpenedReports, setHasOpenedReports] = useState(false);
+  const [hasOpenedFun, setHasOpenedFun] = useState(false);
   const [referenceTab, setReferenceTab] = useState<PactReferenceTab>('operators');
   const [seasonCatalog, setSeasonCatalog] = useState(() => getActiveSeasonCatalog());
   useEffect(() => subscribeSeasonCatalog(() => setSeasonCatalog(getActiveSeasonCatalog())), []);
@@ -357,6 +373,7 @@ export default function App() {
     if (next === 'reference') setHasOpenedReference(true);
     if (next === 'workshop') setHasOpenedWorkshop(true);
     if (next === 'reports') setHasOpenedReports(true);
+    if (next === 'fun') setHasOpenedFun(true);
     setActiveDomain(next);
   }, []);
   const handleOpenImage = useCallback((url: string, title: string) => {
@@ -686,9 +703,13 @@ export default function App() {
     const hud = desktopAPI?.hud;
     const lan = desktopAPI?.lanSync;
     let mounted = true;
-    const offHud = hud?.onState(next => { if (mounted) setHudState(next); });
+    const offHud = hud?.onState(next => {
+      if (mounted) setHudState(prev => (isSameHudCoreState(prev, next) ? prev : next));
+    });
     const offLan = lan?.onState(next => { if (mounted) setLanState(next); });
-    void hud?.getState().then(next => { if (mounted) setHudState(next); }).catch(() => {});
+    void hud?.getState().then(next => {
+      if (mounted) setHudState(prev => (isSameHudCoreState(prev, next) ? prev : next));
+    }).catch(() => {});
     void lan?.getState().then(next => { if (mounted) setLanState(next); }).catch(() => {});
     return () => {
       mounted = false;
@@ -696,6 +717,25 @@ export default function App() {
       offLan?.();
     };
   }, []);
+
+  useEffect(() => {
+    if (isMumuDemo || windowMode === 'mumu-drawer') return;
+    const preheat = () => {
+      void import('./desktop/BattleReportsView').catch(() => {});
+      void import('./components/PactEncyclopediaHub').catch(() => {});
+      void import('./desktop/LineupWorkshopView').catch(() => {});
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(preheat, { timeout: 2500 });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+    const timerId = window.setTimeout(preheat, 1200);
+    return () => window.clearTimeout(timerId);
+  }, [windowMode]);
 
   const suggestedOperatorNames = useMemo(
     () => [
@@ -713,19 +753,19 @@ export default function App() {
     const pace = getRecommendedPaceForRound(activeComp, currentRound);
     const fullAction = pace.currentAction || activeComp.strategistTip;
     const paceTip = `推荐 ${pace.recommendedTier} 本 · ${fullAction}`;
-    void desktopAPI?.hud?.syncGuide({
+    void desktopAPI?.hud?.syncGuide?.({
       round: currentRound,
       compTitle: activeComp.title,
       paceTip,
       suggestedOperators: suggestedOperatorNames,
-    }).catch(() => {});
-    void desktopAPI?.lanSync?.syncGuide({
+    })?.catch(() => {});
+    void desktopAPI?.lanSync?.syncGuide?.({
       bannedCovenants: banState.bannedCovenants,
       currentRound,
       selectedCompId,
       compTitle: activeComp.title,
       paceTip,
-    }).catch(() => {});
+    })?.catch(() => {});
   }, [activeComp, banState.bannedCovenants, currentRound, selectedCompId, suggestedOperatorNames]);
 
   const battleReportsShared = useMemo(() => ({
@@ -766,51 +806,53 @@ export default function App() {
   if (windowMode === 'mumu-drawer') {
     return (
       <>
-        <MumuDrawerApp
-          records={records}
-          reportStatus={reportStatus}
-          failureReason={latestFeed?.failureReason}
-          restarting={latestFeed?.restarting}
-          clientSource={clientSource}
-          mumuWindow={mumuWindow}
-          placement={mumuPlacement}
-          npcapInstalled={npcapInstalled}
-          npcapInstall={npcapInstall}
-          reportsApi={desktopAPI?.battleReports}
-          banState={banState}
-          onChangeBanState={setBanState}
-          banSync={banSync}
-          onResyncBans={resyncBans}
-          onScanWindow={scanWindow}
-          onClearBans={clearBans}
-          selectedCompId={selectedCompId}
-          onSelectCompId={id => {
-            setSelectedCompId(id);
-            setGuideStage('detail');
-          }}
-          currentRound={currentRound}
-          autoFollowRound={autoFollowRound}
-          onToggleAutoFollow={toggleAutoFollow}
-          onChangeRound={handleManualRound}
-          hudState={hudState}
-          alwaysOnTop={alwaysOnTop}
-          pinPending={pinPending}
-          onToggleAlwaysOnTop={desktopAPI ? toggleAlwaysOnTop : undefined}
-          onSnapMumu={desktopAPI?.windowLayout?.snapToMumu ? () => void desktopAPI.windowLayout?.snapToMumu?.() : undefined}
-          onExpandWide={() => {
-            if (desktopAPI?.windowLayout) void desktopAPI.windowLayout.setMode('wide');
-            else setWindowMode('wide');
-          }}
-          onCollapseToHud={desktopAPI?.windowLayout?.collapseToHud ? () => void desktopAPI.windowLayout?.collapseToHud?.() : undefined}
-          customComps={customComps}
-          plazaComps={plazaGuides}
-          plazaSyncError={plazaSyncError}
-          plazaSyncing={plazaSyncing}
-          onRefreshPlaza={() => void refreshPlaza(true)}
-          onOpenTickets={() => setTicketModalOpen(true)}
-          onOpenLanSync={desktopAPI?.lanSync ? () => setLanDialogOpen(true) : undefined}
-          lanEnabled={Boolean(lanState?.enabled)}
-        />
+        <Suspense fallback={<div className="mumu-drawer desktop-app d-muted" style={{ padding: 16 }}>正在加载战术抽屉…</div>}>
+          <MumuDrawerApp
+            records={records}
+            reportStatus={reportStatus}
+            failureReason={latestFeed?.failureReason}
+            restarting={latestFeed?.restarting}
+            clientSource={clientSource}
+            mumuWindow={mumuWindow}
+            placement={mumuPlacement}
+            npcapInstalled={npcapInstalled}
+            npcapInstall={npcapInstall}
+            reportsApi={desktopAPI?.battleReports}
+            banState={banState}
+            onChangeBanState={setBanState}
+            banSync={banSync}
+            onResyncBans={resyncBans}
+            onScanWindow={scanWindow}
+            onClearBans={clearBans}
+            selectedCompId={selectedCompId}
+            onSelectCompId={id => {
+              setSelectedCompId(id);
+              setGuideStage('detail');
+            }}
+            currentRound={currentRound}
+            autoFollowRound={autoFollowRound}
+            onToggleAutoFollow={toggleAutoFollow}
+            onChangeRound={handleManualRound}
+            hudState={hudState}
+            alwaysOnTop={alwaysOnTop}
+            pinPending={pinPending}
+            onToggleAlwaysOnTop={desktopAPI ? toggleAlwaysOnTop : undefined}
+            onSnapMumu={desktopAPI?.windowLayout?.snapToMumu ? () => void desktopAPI.windowLayout?.snapToMumu?.() : undefined}
+            onExpandWide={() => {
+              if (desktopAPI?.windowLayout) void desktopAPI.windowLayout.setMode('wide');
+              else setWindowMode('wide');
+            }}
+            onCollapseToHud={desktopAPI?.windowLayout?.collapseToHud ? () => void desktopAPI.windowLayout?.collapseToHud?.() : undefined}
+            customComps={customComps}
+            plazaComps={plazaGuides}
+            plazaSyncError={plazaSyncError}
+            plazaSyncing={plazaSyncing}
+            onRefreshPlaza={() => void refreshPlaza(true)}
+            onOpenTickets={() => setTicketModalOpen(true)}
+            onOpenLanSync={desktopAPI?.lanSync ? () => setLanDialogOpen(true) : undefined}
+            lanEnabled={Boolean(lanState?.enabled)}
+          />
+        </Suspense>
         {lightboxImage && (
           <ImageLightboxModal
             initialUrl={lightboxImage.url}
@@ -978,6 +1020,17 @@ export default function App() {
             >
               <AppWindow size={13} />
               <span>悬浮窗</span>
+            </button>
+          )}
+          {desktopAPI?.hud && hudState?.open && hudState?.locked && (
+            <button
+              type="button"
+              onClick={() => void desktopAPI.hud?.setLocked(false)}
+              title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
+              className="d-button d-small d-unlock-hud-btn"
+            >
+              <Unlock size={12} />
+              <span>解锁穿透</span>
             </button>
           )}
           {desktopAPI && (
@@ -1193,35 +1246,42 @@ export default function App() {
       {/* 4. Domain 04: Tactical Reference Hub (lazy-mounted once, kept alive to prevent tab-switch lag) */}
       {hasOpenedReference && (
         <DomainKeepAlivePanel className="d-ref-shell" active={activeDomain === 'reference'}>
-          <PactEncyclopediaHub
-            activeTab={referenceTab}
-            onChangeTab={setReferenceTab}
-            selectedCompId={selectedCompId}
-            onSelectCompId={setSelectedCompId}
-            bannedCovenants={banState.bannedCovenants}
-            selectedMapId={selectedMapId}
-            onSelectMapId={setSelectedMapId}
-            stageMode={stageMode}
-            onChangeStageMode={setStageMode}
-            selectedPlacement={selectedPlacement}
-            onSelectPlacement={setSelectedPlacement}
-            onOpenImage={handleOpenImage}
-          />
+          <Suspense fallback={activeDomain === 'reference' && <main className="desktop-page d-muted">正在加载战术资料…</main>}>
+            <PactEncyclopediaHub
+              visible={activeDomain === 'reference'}
+              activeTab={referenceTab}
+              onChangeTab={setReferenceTab}
+              selectedCompId={selectedCompId}
+              onSelectCompId={setSelectedCompId}
+              bannedCovenants={banState.bannedCovenants}
+              selectedMapId={selectedMapId}
+              onSelectMapId={setSelectedMapId}
+              stageMode={stageMode}
+              onChangeStageMode={setStageMode}
+              selectedPlacement={selectedPlacement}
+              onSelectPlacement={setSelectedPlacement}
+              onOpenImage={handleOpenImage}
+            />
+          </Suspense>
         </DomainKeepAlivePanel>
       )}
 
       {/* 4b. Domain 05: Fun Tools Hub (Tactical Radio & Future Mini-Tools) */}
-      <FunToolsView
-        visible={activeDomain === 'fun'}
-        radio={tacticalRadio}
-      />
+      {hasOpenedFun && (
+        <Suspense fallback={activeDomain === 'fun' && <main className="desktop-page d-muted">正在加载趣味工具…</main>}>
+          <FunToolsView
+            visible={activeDomain === 'fun'}
+            radio={tacticalRadio}
+          />
+        </Suspense>
+      )}
 
       {/* 2b. Domain 02: Lineup Workshop (lazy-mounted once, kept alive across tab switches) */}
       {hasOpenedWorkshop && (
-        <DomainKeepAlivePanel active={activeDomain === 'workshop'}>
+        <DomainKeepAlivePanel className="d-ref-shell" active={activeDomain === 'workshop'}>
           <Suspense fallback={activeDomain === 'workshop' && <main className="desktop-page d-muted">正在打开阵容工坊…</main>}>
             <LineupWorkshopView
-              visible
+              visible={activeDomain === 'workshop'}
               savedLineups={savedWorkshopLineups}
               onSavedLineupsChange={setSavedWorkshopLineups}
               onGoToGuide={handleGoToGuideFromWorkshop}

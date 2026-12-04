@@ -101,22 +101,57 @@ function parseLanHostState(raw: string | undefined): MobileLanHostState | null {
   }
 }
 
+export function useOverlayInputFocus(overlay: boolean) {
+  useEffect(() => {
+    if (!overlay || !window.PRTSOverlay?.setFocusable) return;
+    let blurTimer: number | null = null;
+    const isTextInput = (el: EventTarget | null) =>
+      (el instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button'].includes(el.type))
+      || el instanceof HTMLTextAreaElement;
+    const onFocusIn = (ev: FocusEvent) => {
+      if (isTextInput(ev.target)) {
+        if (blurTimer !== null) { window.clearTimeout(blurTimer); blurTimer = null; }
+        window.PRTSOverlay?.setFocusable?.(true);
+      }
+    };
+    const onFocusOut = () => {
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(() => {
+        blurTimer = null;
+        if (!isTextInput(document.activeElement)) {
+          window.PRTSOverlay?.setFocusable?.(false);
+        }
+      }, 90);
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    return () => {
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      window.PRTSOverlay?.setFocusable?.(false);
+    };
+  }, [overlay]);
+}
+
 export function useMobileLanHost(pollEnabled = true) {
   const bridge = typeof window !== 'undefined' ? window.PRTSLanHost : undefined;
-  const [hostState, setHostState] = useState<MobileLanHostState | null>(() => {
-    if (!bridge) return null;
-    try {
-      return parseLanHostState(bridge.getState());
-    } catch {
-      return null;
-    }
-  });
+  const initialRaw = (() => {
+    if (!bridge) return '';
+    try { return bridge.getState() || ''; } catch { return ''; }
+  })();
+  const [hostState, setHostState] = useState<MobileLanHostState | null>(() => parseLanHostState(initialRaw));
+  const lastRawRef = useRef(initialRaw);
   const lastGuideJsonRef = useRef('');
 
-  const poll = useCallback(() => {
+  const poll = useCallback((force = false) => {
     if (!bridge) return;
+    if (!force && typeof document !== 'undefined' && document.hidden) return;
     try {
-      const next = parseLanHostState(bridge.getState());
+      const raw = bridge.getState();
+      if (!force && (!raw || raw === lastRawRef.current)) return;
+      lastRawRef.current = raw;
+      const next = parseLanHostState(raw);
       if (next) setHostState(next);
     } catch {
       // ignore bridge parse error
@@ -125,16 +160,29 @@ export function useMobileLanHost(pollEnabled = true) {
 
   useEffect(() => {
     if (!bridge || !pollEnabled) return;
-    poll();
-    const timer = setInterval(poll, 1000);
-    return () => clearInterval(timer);
+    poll(false);
+    const timer = setInterval(() => poll(false), 1000);
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && !document.hidden) poll(false);
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    return () => {
+      clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+    };
   }, [bridge, poll, pollEnabled]);
 
   const setEnabled = useCallback((enabled: boolean) => {
     if (!bridge) return null;
     try {
       if (enabled) lastGuideJsonRef.current = '';
-      const next = parseLanHostState(bridge.setEnabled(enabled));
+      const raw = bridge.setEnabled(enabled);
+      lastRawRef.current = raw || '';
+      const next = parseLanHostState(raw);
       if (next) setHostState(next);
       return next;
     } catch {
@@ -145,7 +193,9 @@ export function useMobileLanHost(pollEnabled = true) {
   const refreshPin = useCallback(() => {
     if (!bridge) return null;
     try {
-      const next = parseLanHostState(bridge.refreshPin());
+      const raw = bridge.refreshPin();
+      lastRawRef.current = raw || '';
+      const next = parseLanHostState(raw);
       if (next) setHostState(next);
       return next;
     } catch {
@@ -259,15 +309,21 @@ export function buildLanJournalImportPayload(
 
 export function useMobileLanSync(
   onSyncGuide?: (data: { bannedCovenants: string[]; round: number; selectedCompId?: string }) => void,
+  enabled = true,
 ) {
   const bridge = typeof window !== 'undefined' ? window.PRTSLan : undefined;
   const [lan, setLan] = useState<MobileLanBridgeState | null>(null);
+  const lastRawRef = useRef('');
   const lastAppliedSeq = useRef<number>(0);
 
-  const poll = useCallback(() => {
+  const poll = useCallback((force = false) => {
     if (!bridge) return;
+    if (!force && typeof document !== 'undefined' && document.hidden) return;
     try {
-      const next = JSON.parse(bridge.getState()) as MobileLanBridgeState;
+      const raw = bridge.getState();
+      if (!force && (!raw || raw === lastRawRef.current)) return;
+      lastRawRef.current = raw;
+      const next = JSON.parse(raw) as MobileLanBridgeState;
       setLan(next);
       if (next.status === 'connected' && next.payload && next.payload.seq !== lastAppliedSeq.current) {
         lastAppliedSeq.current = next.payload.seq;
@@ -300,16 +356,27 @@ export function useMobileLanSync(
   }, [bridge, onSyncGuide]);
 
   useEffect(() => {
-    if (!bridge) return;
-    poll();
-    const timer = setInterval(poll, 1000);
-    return () => clearInterval(timer);
-  }, [bridge, poll]);
+    if (!bridge || !enabled) return;
+    poll(false);
+    const timer = setInterval(() => poll(false), 1000);
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && !document.hidden) poll(false);
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    return () => {
+      clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+    };
+  }, [bridge, enabled, poll]);
 
   const connect = useCallback((hostPort: string, pin: string) => {
     if (!bridge) return false;
     const ok = bridge.connect(hostPort, pin);
-    poll();
+    poll(true);
     return ok;
   }, [bridge, poll]);
 
@@ -317,7 +384,7 @@ export function useMobileLanSync(
     if (!bridge) return;
     bridge.disconnect();
     window.PRTSDisplay?.setSecondScreenMode(false);
-    poll();
+    poll(true);
   }, [bridge, poll]);
 
   return { lan, supported: Boolean(bridge), connect, disconnect, poll };
@@ -344,7 +411,7 @@ export function MobileLanPanel({
   onToggleHost?: (enabled: boolean) => MobileLanHostState | null | void;
   onRefreshHostPin?: () => MobileLanHostState | null | void;
 }) {
-  const internal = useMobileLanSync(sharedLan === undefined ? onSyncGuide : undefined);
+  const internal = useMobileLanSync(sharedLan === undefined ? onSyncGuide : undefined, sharedLan === undefined);
   const internalHost = useMobileLanHost(sharedHost === undefined);
   const lan = sharedLan !== undefined ? sharedLan : internal.lan;
   const connect = onConnect ?? internal.connect;

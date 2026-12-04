@@ -105,10 +105,14 @@ export const PACT_ASSIST_OPERATORS: readonly PactOperator[] = ASSIST_OPERATORS.m
 }));
 export const PACT_ALL_OPERATORS: readonly PactOperator[] = [...PACT_OPERATORS, ...PACT_ASSIST_OPERATORS];
 
-function pactSearchIndex(op: PactOperator): string {
-  return buildOperatorSearchIndex(op.name, op.charId, `${op.bonds.join(' ')} ${op.triggerLabel} ${op.normalDesc} ${op.eliteDesc}`);
+const searchIndexes = new WeakMap<PactOperator, string>();
+function getPactSearchIndex(op: PactOperator): string {
+  const cached = searchIndexes.get(op);
+  if (cached !== undefined) return cached;
+  const index = buildOperatorSearchIndex(op.name, op.charId, `${op.bonds.join(' ')} ${op.triggerLabel} ${op.normalDesc} ${op.eliteDesc}`);
+  searchIndexes.set(op, index);
+  return index;
 }
-const searchIndexes = new Map(PACT_ALL_OPERATORS.map(op => [op, pactSearchIndex(op)]));
 export const PACT_COVENANTS: readonly PactCovenant[] = PACT_ENCYCLOPEDIA.covenants;
 export const PACT_WEAPONS: readonly PactWeapon[] = PACT_ENCYCLOPEDIA.weapons;
 export const PACT_STRATEGIES: readonly PactStrategy[] = PACT_ENCYCLOPEDIA.strategies;
@@ -184,7 +188,7 @@ export function filterPactOperators(
     }
 
     if (q) {
-      if (!matchesOperatorQuery(searchIndexes.get(op) ?? pactSearchIndex(op), q)) return false;
+      if (!matchesOperatorQuery(getPactSearchIndex(op), q)) return false;
     }
 
     return true;

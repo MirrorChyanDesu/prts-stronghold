@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -27,19 +27,19 @@ import {
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, BAN_SENSITIVE_OPERATORS, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { buildOperatorSearchIndex, matchesOperatorQuery } from '../data/operatorSearchAlias';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
-import { getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
-import { MOBILE_FAVORITES_KEY, MOBILE_SESSION_KEY, mobileReducer, restoreFavorites, restoreSession, toggleFavoriteId } from './mobileSession';
-import { MobileReference } from './MobileReference';
+import { evaluateCompUnderBans, getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
+import { MOBILE_FAVORITES_KEY, MOBILE_SESSION_KEY, mobileReducer, restoreFavorites, restoreSession, toggleFavoriteId, type OperatorOwnership } from './mobileSession';
 import { CovenantScanner, useCovenantScanner } from './CovenantScanner';
 import type { CovenantScan } from './covenantScan';
-import { MobileGuide } from './MobileGuide';
-import MatchReport from './MatchReport';
+import { resolveOperatorAvatars } from '../data/prtsAvatars';
+import { mentionedOperators, roundOperators } from './guideContent';
 import {
   buildLanJournalImportPayload,
   isSecondScreenActive,
   MobileLanPanel,
   useMobileLanHost,
   useMobileLanSync,
+  useOverlayInputFocus,
 } from './MobileLanPanel';
 import type { BattleReport } from '../desktop/battleReportData';
 import {
@@ -52,11 +52,21 @@ import {
   resolveMobileNextTwoWaves,
   useMobileCaptureSync,
 } from './MobileCapturePanel';
-import { MobileSecondScreen } from './MobileSecondScreen';
-import { readBestNativeLiveRound, type RoundSyncProgress } from './RoundSync';
+import { parseOverlayExpandEvent, readBestNativeLiveRound, useRoundScannerSync, type RoundSyncProgress } from './RoundSync';
 import { StrategyBadge } from '../components/StrategyBadge';
 import { OperatorAvatar } from '../components/OperatorAvatar';
-import { summarizeBlockedReasons } from '../components/guidePresentation';
+import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
+
+const MobileReference = lazy(() =>
+  import('./MobileReference').then(m => ({ default: m.MobileReference })),
+);
+const MobileGuide = lazy(() =>
+  import('./MobileGuide').then(m => ({ default: m.MobileGuide })),
+);
+const MatchReport = lazy(() => import('./MatchReport'));
+const MobileSecondScreen = lazy(() =>
+  import('./MobileSecondScreen').then(m => ({ default: m.MobileSecondScreen })),
+);
 import { FeedbackTicketModal } from '../components/FeedbackTicketModal';
 import { PlazaAuthModal } from '../components/PlazaAuthModal';
 import {
@@ -82,6 +92,12 @@ import './telemetryMobile.css';
 import './mobileClosureTheme.css';
 
 const MOBILE_IMPORTED_COMPS_KEY = 'prts-mobile-imported-comps-v1';
+
+type MobileStep = 'ban' | 'plans' | 'guide' | 'report' | 'library';
+const EMPTY_OWNED_MAP: Record<string, OperatorOwnership> = {};
+function canonicalOpName(rawName: string): string {
+  return resolveOperatorAvatars(rawName)[0]?.cleanName || rawName;
+}
 
 export { readBestNativeLiveRound };
 
@@ -134,12 +150,48 @@ export default function MobileApp() {
   const [correcting, setCorrecting] = useState(false);
   const [reportCum, setReportCum] = useState(true);
   const [reportRound, setReportRound] = useState(1);
-  const [libraryVisited, setLibraryVisited] = useState(() => session.step === 'library');
+  const [visitedSteps, setVisitedSteps] = useState<ReadonlySet<MobileStep>>(
+    () => new Set<MobileStep>([session.step]),
+  );
   useEffect(() => {
-    if (session.step === 'library') setLibraryVisited(true);
+    setVisitedSteps(prev => {
+      if (prev.has(session.step)) return prev;
+      const next = new Set(prev);
+      next.add(session.step);
+      return next;
+    });
   }, [session.step]);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+    const preheat = () => {
+      void import('./MobileGuide');
+      void import('./MobileReference');
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      idleId = w.requestIdleCallback(preheat, { timeout: 1500 });
+    } else {
+      timerId = window.setTimeout(preheat, 1000);
+    }
+    return () => {
+      if (idleId !== null && typeof w.cancelIdleCallback === 'function') {
+        w.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, []);
   const overlay = new URLSearchParams(window.location.search).get('overlay') === '1';
   const scrollRef = useRef<HTMLElement>(null);
+  const scrollPositionsRef = useRef<Partial<Record<MobileStep, number>>>({});
+  const prevStepRef = useRef<MobileStep>(session.step);
+  const prevCompIdRef = useRef<string | undefined>(session.compId);
+  const lastManualStepAtRef = useRef(0);
+  const bootRoundCaughtUpRef = useRef(false);
   const roundSyncProgress = useRef<RoundSyncProgress>({ id: '', handled: '', synchronized: false, pending: null });
 
   const refreshPlaza = useCallback(async (forceFull = false, tokenOverride?: string | null) => {
@@ -244,15 +296,23 @@ export default function MobileApp() {
     }
   };
 
-  const comp = allComps.find(item => item.id === session.compId);
+  const comp = useMemo(() => allComps.find(item => item.id === session.compId), [allComps, session.compId]);
   const round = comp ? session.rounds[comp.id] || 1 : 1;
+  const compIdRef = useRef<string | undefined>(comp?.id);
+  compIdRef.current = comp?.id;
+  const stepRef = useRef<MobileStep>(session.step);
+  stepRef.current = session.step;
+  const ownedMapForComp = useMemo(
+    () => (comp ? session.ownedOperators?.[comp.id] ?? EMPTY_OWNED_MAP : EMPTY_OWNED_MAP),
+    [comp, session.ownedOperators],
+  );
   const favSet = useMemo(() => new Set(favorites), [favorites]);
   const ranked = useMemo(() => rankCompsByBanState(allComps, session.bans), [allComps, session.bans]);
   const available = useMemo(() => {
     const viable = ranked.filter(item => item.status !== 'blocked');
     return [...viable].sort((a, b) => Number(favSet.has(b.comp.id)) - Number(favSet.has(a.comp.id)));
   }, [ranked, favSet]);
-  const filtered = available.filter(item => {
+  const filtered = useMemo(() => available.filter(item => {
     const isSeq1 = item.comp.seasonId === seasonCatalog.seasonId;
     if (seasonFilter === 'v1' && !isSeq1) return false;
     if (seasonFilter === 'v0' && isSeq1) return false;
@@ -262,12 +322,27 @@ export default function MobileApp() {
     if (difficulty === '全部') return true;
     if (difficulty === '已收藏') return favSet.has(item.comp.id);
     return item.comp.difficulty === difficulty;
-  });
-  const blocked = ranked.filter(item => item.status === 'blocked');
+  }), [available, seasonCatalog.seasonId, seasonFilter, sourceFilter, difficulty, favSet]);
+  const blocked = useMemo(() => ranked.filter(item => item.status === 'blocked'), [ranked]);
   const banCount = session.bans.bannedCovenants.length + session.bans.bannedOperators.length;
-  const toggleFavorite = (id: string) => setFavorites(prev => toggleFavoriteId(prev, id));
-  const manualRound = (value: number) => { window.PRTSRound?.pause(); dispatch({ type: 'round', round: value }); };
-  const openImage = (url: string, title: string) => { setZoom(100); setImage({ url, title }); };
+  const toggleFavorite = useCallback((id: string) => setFavorites(prev => toggleFavoriteId(prev, id)), []);
+  const manualRound = useCallback((value: number) => {
+    window.PRTSRound?.pause();
+    dispatch({ type: 'round', round: value });
+  }, []);
+  const openImage = useCallback((url: string, title: string) => { setZoom(100); setImage({ url, title }); }, []);
+  const handleGuideRound = useCallback((value: number) => dispatch({ type: 'round', round: value }), []);
+  const handleRoundSync = useCallback((nextRound: number) => dispatch({ type: 'round', round: nextRound }), []);
+  const handleToggleOwned = useCallback((name: string) => {
+    if (!compIdRef.current) return;
+    dispatch({ type: 'toggleOwned', compId: compIdRef.current, name });
+  }, []);
+  const handleClearOwned = useCallback(() => {
+    if (!compIdRef.current) return;
+    dispatch({ type: 'clearOwned', compId: compIdRef.current });
+  }, []);
+  const handleGuideBack = useCallback(() => dispatch({ type: 'step', step: 'plans' }), []);
+  const handleRequireAuth = useCallback((hint?: string) => setAuthModalState({ open: true, hint }), []);
   const resetRoundSync = useCallback(() => {
     window.PRTSRound?.stop();
     roundSyncProgress.current = { id: '', handled: '', synchronized: false, pending: null };
@@ -282,7 +357,102 @@ export default function MobileApp() {
     dispatch({ type: 'applyScan', scan });
     setCorrecting(false);
   }, [resetRoundSync]);
-  const scanner = useCovenantScanner(session.scanId, applyScan);
+  const scanner = useCovenantScanner(session.scanId, applyScan, session.step === 'ban');
+  const roundSync = useRoundScannerSync(round, roundSyncProgress, handleRoundSync, Boolean(comp));
+  useEffect(() => {
+    if (bootRoundCaughtUpRef.current || !comp) return;
+    bootRoundCaughtUpRef.current = true;
+    if (round === 1) {
+      const nativeR = readBestNativeLiveRound();
+      if (nativeR !== null && nativeR > 1 && nativeR <= 15) {
+        dispatch({ type: 'round', round: nativeR });
+      }
+    }
+  }, [comp, round]);
+  const stripPayload = useMemo(() => {
+    if (!comp) return null;
+    const pace = getRecommendedPaceForRound(comp, round);
+    const prevTier = round > 1 ? getRecommendedPaceForRound(comp, round - 1).recommendedTier : pace.recommendedTier;
+    const phases = comp.phases?.length ? comp.phases : [];
+    const automaticPhaseIndex = Math.max(0, phases.findIndex(item => item.phaseName === pace.activePhaseName));
+    const activePhase = phases[automaticPhaseIndex] || phases[0];
+    const action = pace.currentAction || comp.strategistTip || '按当前经济与来牌节奏稳步过渡。';
+    const relevant = activePhase ? roundOperators(comp, activePhase, action) : [];
+    const named = mentionedOperators(action);
+    const operators = activePhase
+      ? [...(named.length ? relevant : []), ...(activePhase.fieldOperators || []).filter(op => !named.includes(op.name))].slice(0, 4)
+      : [];
+    const currentRoundSet = new Set<string>();
+    for (const op of operators) currentRoundSet.add(canonicalOpName(op.name));
+    const currentRoundNames = [...currentRoundSet];
+    const seenPhase = new Set<string>();
+    const phaseTargets: string[] = [];
+    for (const op of activePhase?.fieldOperators || []) {
+      const clean = canonicalOpName(op.name);
+      if (seenPhase.has(clean)) continue;
+      seenPhase.add(clean);
+      phaseTargets.push(clean);
+    }
+    const ownedCount = phaseTargets.filter(name => Boolean(ownedMapForComp[name])).length;
+    const missingPhaseOps = phaseTargets.filter(name => !ownedMapForComp[name]);
+    const priorityMissing = currentRoundNames.filter(n => !ownedMapForComp[n]);
+    const pool = priorityMissing.length > 0 ? priorityMissing : missingPhaseOps;
+    const grabHint = pool.length > 0
+      ? pool.slice(0, 4).join(' · ')
+      : phaseTargets.length > 0
+        ? '本阶段核心已齐 · 追精锐'
+        : '';
+    const progressText = phaseTargets.length > 0
+      ? (ownedCount >= phaseTargets.length ? `✓ 齐牌 ${ownedCount}/${phaseTargets.length}` : `核心 ${ownedCount}/${phaseTargets.length}`)
+      : '';
+    const evaluation = evaluateCompUnderBans(comp, session.bans);
+    const banWarning = evaluation.blockedReasons.length > 0
+      ? summarizeBlockedReasons(evaluation.blockedReasons, evaluation.statusLabel)
+      : '';
+    const loadout = loadoutSummary(comp);
+    const fallbackAdvice = evaluation.pivotAdvice
+      ? `${evaluation.pivotAdvice}；应急止损：①停升本 D 牌提即时战力 ②散件装备全穿上 ③备战留快活拦漏`
+      : '应急止损：①停升本把钱 D 完提即时战力 ②散件装备立即全穿上不留备战席 ③主核卡死时转副核保血稳前四';
+    return {
+      round,
+      tier: pace.recommendedTier,
+      prevTier,
+      title: comp.title,
+      grabHint,
+      progressText,
+      banWarning,
+      loadoutHint: loadout,
+      fallbackAdvice,
+      action,
+    };
+  }, [comp, round, ownedMapForComp, session.bans]);
+  useEffect(() => {
+    if (!stripPayload) return;
+    if (window.PRTSOverlay?.updateStripV2) {
+      window.PRTSOverlay.updateStripV2(
+        stripPayload.round,
+        stripPayload.tier,
+        stripPayload.prevTier,
+        stripPayload.title,
+        stripPayload.grabHint,
+        stripPayload.progressText,
+        stripPayload.banWarning,
+        stripPayload.loadoutHint,
+        stripPayload.fallbackAdvice,
+        stripPayload.action,
+      );
+    } else if (window.PRTSOverlay?.updateStripFull) {
+      window.PRTSOverlay.updateStripFull(
+        stripPayload.round,
+        stripPayload.tier,
+        stripPayload.title,
+        stripPayload.grabHint,
+        stripPayload.action,
+      );
+    } else {
+      window.PRTSOverlay?.updateStrip?.(stripPayload.round, stripPayload.title, stripPayload.action);
+    }
+  }, [stripPayload]);
   const handleLanSync = useCallback((data: { bannedCovenants: string[]; round: number; selectedCompId?: string }) => {
     dispatch({ type: 'applyLanSync', ...data });
   }, []);
@@ -294,7 +464,7 @@ export default function MobileApp() {
   const captureSync = useMobileCaptureSync(handleCaptureSync);
   const secondScreenOn = isSecondScreenActive(lanSync.lan);
   useEffect(() => {
-    window.PRTSDisplay?.setSecondScreenMode(secondScreenOn);
+    window.PRTSDisplay?.setSecondScreenMode?.(secondScreenOn);
   }, [secondScreenOn]);
   useEffect(() => {
     if (!lanHost.hostState?.enabled) return;
@@ -342,51 +512,55 @@ export default function MobileApp() {
   useEffect(() => {
     try { localStorage.setItem(MOBILE_FAVORITES_KEY, JSON.stringify(favorites)); } catch {}
   }, [favorites]);
+  const handleMainScroll = useCallback((ev: React.UIEvent<HTMLElement>) => {
+    if (session.step === 'guide') return;
+    scrollPositionsRef.current[session.step] = ev.currentTarget.scrollTop;
+  }, [session.step]);
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0 });
+    const prevStep = prevStepRef.current;
+    const prevCompId = prevCompIdRef.current;
+    prevStepRef.current = session.step;
+    prevCompIdRef.current = session.compId;
+    const el = scrollRef.current;
+    if (!el) return;
+    if (session.step === 'guide' || (prevStep === session.step && prevCompId !== session.compId)) {
+      el.scrollTo({ top: 0 });
+      return;
+    }
+    if (prevStep !== session.step) {
+      const targetTop = scrollPositionsRef.current[session.step] ?? 0;
+      const raf = requestAnimationFrame(() => {
+        el.scrollTop = targetTop;
+      });
+      return () => cancelAnimationFrame(raf);
+    }
   }, [session.step, session.compId]);
 
-  // 悬浮窗按需获取输入焦点：仅在聚焦输入框时弹出软键盘，平时保持 FLAG_NOT_FOCUSABLE 不抢游戏触控
-  useEffect(() => {
-    if (!overlay || !window.PRTSOverlay?.setFocusable) return;
-    let blurTimer: number | null = null;
-    const isTextInput = (el: EventTarget | null) =>
-      el instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button'].includes(el.type)
-      || el instanceof HTMLTextAreaElement;
-    const onFocusIn = (ev: FocusEvent) => {
-      if (isTextInput(ev.target)) {
-        if (blurTimer !== null) { window.clearTimeout(blurTimer); blurTimer = null; }
-        window.PRTSOverlay?.setFocusable?.(true);
-      }
-    };
-    const onFocusOut = () => {
-      if (blurTimer !== null) window.clearTimeout(blurTimer);
-      blurTimer = window.setTimeout(() => {
-        blurTimer = null;
-        if (!isTextInput(document.activeElement)) {
-          window.PRTSOverlay?.setFocusable?.(false);
-        }
-      }, 90);
-    };
-    document.addEventListener('focusin', onFocusIn);
-    document.addEventListener('focusout', onFocusOut);
-    return () => {
-      if (blurTimer !== null) window.clearTimeout(blurTimer);
-      document.removeEventListener('focusin', onFocusIn);
-      document.removeEventListener('focusout', onFocusOut);
-      window.PRTSOverlay?.setFocusable?.(false);
-    };
-  }, [overlay]);
+  useOverlayInputFocus(overlay);
 
   // 悬浮窗从球/条重新展开或页面恢复可见时同步实局回合与解除连续性死锁；监听战术迷你条的 ◀ ▶ 回合步进
   useEffect(() => {
     const syncNativeWakeRound = (detail?: unknown) => {
+      const parsed = parseOverlayExpandEvent(detail);
       roundSyncProgress.current.synchronized = false;
       roundSyncProgress.current.handled = '';
       roundSyncProgress.current.pending = null;
-      const bestRound = readBestNativeLiveRound(detail);
-      if (bestRound !== null && bestRound >= 1) {
-        dispatch({ type: 'round', round: bestRound });
+      if (parsed.manualStepped && parsed.round !== null) {
+        lastManualStepAtRef.current = Date.now();
+        window.PRTSRound?.pause();
+        dispatch({ type: 'round', round: parsed.round });
+      } else {
+        const bestRound = readBestNativeLiveRound(parsed.round ?? detail);
+        if (bestRound !== null && bestRound >= 1) {
+          dispatch({ type: 'round', round: bestRound });
+        }
+      }
+      if (parsed.stripTab === 'guide') {
+        if (compIdRef.current) {
+          dispatch({ type: 'step', step: 'guide' });
+        } else if (stepRef.current === 'library' || stepRef.current === 'report') {
+          dispatch({ type: 'step', step: 'ban' });
+        }
       }
     };
     const onExpanded = (ev: Event) => {
@@ -395,12 +569,15 @@ export default function MobileApp() {
     };
     const onVisibilityChange = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
-        syncNativeWakeRound();
+        if (Date.now() - lastManualStepAtRef.current > 1500) {
+          syncNativeWakeRound();
+        }
       }
     };
     const onStripRound = (ev: Event) => {
       const next = Number((ev as CustomEvent).detail);
       if (!Number.isFinite(next) || next < 1 || next > 15) return;
+      lastManualStepAtRef.current = Date.now();
       const targetRound = Math.trunc(next);
       try {
         const rawRound = window.PRTSRound?.getState?.();
@@ -444,13 +621,18 @@ export default function MobileApp() {
   const guiding = session.step === 'guide' && Boolean(comp);
   if (secondScreenOn && lanSync.lan) {
     return (
-      <><MobileHotUpdateControl variant="full" overlay={true} silent /><MobileSecondScreen
-        lan={lanSync.lan}
-        onDisconnect={lanSync.disconnect}
-        onImportReport={handleImportLanReport}
-        comps={allComps}
-        productMode={lanSync.lan.payload?.product === 'telemetry' ? 'telemetry' : 'full'}
-      /></>
+      <>
+        <MobileHotUpdateControl variant="full" overlay={true} silent />
+        <Suspense fallback={<div style={{ padding: 16 }}>正在载入双屏看板…</div>}>
+          <MobileSecondScreen
+            lan={lanSync.lan}
+            onDisconnect={lanSync.disconnect}
+            onImportReport={handleImportLanReport}
+            comps={allComps}
+            productMode={lanSync.lan.payload?.product === 'telemetry' ? 'telemetry' : 'full'}
+          />
+        </Suspense>
+      </>
     );
   }
   return <div className={`mobile-app ${overlay ? 'is-overlay' : ''}${guiding ? ' is-guiding' : ''}`}>
@@ -499,8 +681,10 @@ export default function MobileApp() {
       </button>
     </header>
     {storageError && <p role="alert" className="m-warning">本机未能保存进度，关闭前请记下当前回合。</p>}
-    <main className={`m-scroll ${session.step === 'guide' ? 'is-guide' : session.step === 'ban' ? 'is-scan' : session.step === 'library' ? 'is-library' : ''}`} ref={scrollRef}>
-      {session.step === 'ban' && <div className="m-scan-layout"><section className="m-scan-controls" aria-label="识别与校正">
+    <main className={`m-scroll ${session.step === 'guide' ? 'is-guide' : session.step === 'ban' ? 'is-scan' : session.step === 'library' ? 'is-library' : ''}`} ref={scrollRef} onScroll={handleMainScroll}>
+      {visitedSteps.has('ban') && (
+        <div className="m-step-panel" hidden={session.step !== 'ban'}>
+          <div className="m-scan-layout"><section className="m-scan-controls" aria-label="识别与校正">
         <CovenantScanner appliedId={session.scanId} scanner={scanner} />
         <MobileCaptureToggle
           capture={captureSync.capture}
@@ -556,9 +740,12 @@ export default function MobileApp() {
         })}</div>
         {available.length === 0 && <p className="m-notice">当前条件没有可用方案，可校正条件或查看全部方案中的受限说明。</p>}
         <button className="m-text-button m-wide" onClick={() => dispatch({ type: 'step', step: 'plans' })}>查看全部方案 · {available.length} 套候选 <ArrowRight size={16} /></button>
-        </section></div>}
+        </section></div>
+        </div>
+      )}
 
-      {session.step === 'plans' && <>
+      {visitedSteps.has('plans') && (
+        <div className="m-step-panel" hidden={session.step !== 'plans'}>
         <div className="m-plans-source-row">
           <div className="m-season-seg" role="group" aria-label="阵容版本序列">
             <button type="button" className={seasonFilter === 'v1' ? 'is-active' : ''} onClick={() => setSeasonFilter('v1')}>序列 I</button>
@@ -666,44 +853,56 @@ export default function MobileApp() {
           </article>;
         })}</div>
         {blocked.length > 0 && <details className="m-card m-blocked-fold"><summary>受限方案 <span>{blocked.length} 套</span><ChevronDown size={15} /></summary>{blocked.map(item => <div className="m-blocked" key={item.comp.id}><h3>{item.comp.title}</h3><ul>{item.blockedReasons.map(line => <li key={line}>{line}</li>)}</ul><p>{item.pivotAdvice}</p><button className="m-secondary m-wide" onClick={() => dispatch({ type: 'choose', id: item.comp.id })}>查看攻略与限制</button></div>)}</details>}
-      </>}
-
-      {session.step === 'guide' && !comp && (
-        <div className="m-card" style={{ marginTop: 8 }}>
-          <h2>正在载入方案数据…</h2>
-          <p className="m-muted">若该线上方案已被作者删除或尚未同步完成，可返回列表重新选择。</p>
-          <button type="button" className="m-primary m-wide" style={{ marginTop: 8 }} onClick={() => dispatch({ type: 'step', step: 'plans' })}>
-            返回选择方案
-          </button>
         </div>
       )}
-      {guiding && comp && <>
-        {!overlay && <MobileLanPanel
-          sharedLan={lanSync.lan}
-          onConnect={lanSync.connect}
-          onDisconnect={lanSync.disconnect}
-          sharedHost={lanHost.hostState}
-          hostSupported={lanHost.supported}
-          onToggleHost={lanHost.setEnabled}
-          onRefreshHostPin={lanHost.refreshPin}
-        />}
-        <MobileGuide
-          comp={comp}
-          round={round}
-          bans={session.bans}
-          ownedMap={session.ownedOperators?.[comp.id] || {}}
-          liveCapture={captureSync.capture}
-          roundSyncProgress={roundSyncProgress}
-          onRound={value => dispatch({ type: 'round', round: value })}
-          onToggleOwned={name => dispatch({ type: 'toggleOwned', compId: comp.id, name })}
-          onClearOwned={() => dispatch({ type: 'clearOwned', compId: comp.id })}
-          onBack={() => dispatch({ type: 'step', step: 'plans' })}
-          onOpenImage={openImage}
-          plazaSession={plazaSession}
-          onRequireAuth={hint => setAuthModalState({ open: true, hint })}
-        />
-      </>}
-      {session.step === 'report' && (() => {
+
+      {visitedSteps.has('guide') && (
+        <div className="m-step-panel is-guide-panel" hidden={session.step !== 'guide'}>
+          {!comp ? (
+            <div className="m-card" style={{ marginTop: 8 }}>
+              <h2>正在载入方案数据…</h2>
+              <p className="m-muted">若该线上方案已被作者删除或尚未同步完成，可返回列表重新选择。</p>
+              <button type="button" className="m-primary m-wide" style={{ marginTop: 8 }} onClick={() => dispatch({ type: 'step', step: 'plans' })}>
+                返回选择方案
+              </button>
+            </div>
+          ) : (
+            <>
+              {!overlay && <MobileLanPanel
+                sharedLan={lanSync.lan}
+                onConnect={lanSync.connect}
+                onDisconnect={lanSync.disconnect}
+                sharedHost={lanHost.hostState}
+                hostSupported={lanHost.supported}
+                onToggleHost={lanHost.setEnabled}
+                onRefreshHostPin={lanHost.refreshPin}
+              />}
+              <Suspense fallback={<div style={{ padding: 16 }}>正在载入攻略界面…</div>}>
+                <MobileGuide
+                  comp={comp}
+                  round={round}
+                  bans={session.bans}
+                  ownedMap={ownedMapForComp}
+                  liveCapture={captureSync.capture}
+                  roundSyncProgress={roundSyncProgress}
+                  roundSync={roundSync}
+                  onRound={handleGuideRound}
+                  onToggleOwned={handleToggleOwned}
+                  onClearOwned={handleClearOwned}
+                  onBack={handleGuideBack}
+                  onOpenImage={openImage}
+                  plazaSession={plazaSession}
+                  onRequireAuth={handleRequireAuth}
+                />
+              </Suspense>
+            </>
+          )}
+        </div>
+      )}
+
+      {visitedSteps.has('report') && (
+        <div className="m-step-panel" hidden={session.step !== 'report'}>
+          {(() => {
         const cap = captureSync.capture;
         const capRound = Math.max(1, Math.min(15, cap?.round || round || 1));
         const capRounds = cap?.rounds ?? [];
@@ -816,13 +1015,19 @@ export default function MobileApp() {
                 </div>
               </section>
             )}
-            <MatchReport />
+            <Suspense fallback={<div style={{ padding: 16 }}>正在载入战报…</div>}>
+              <MatchReport sharedLanSync={lanSync} hasActiveComp={Boolean(comp)} />
+            </Suspense>
           </div>
         );
       })()}
-      {libraryVisited && (
-        <div className="m-library-keepalive" hidden={session.step !== 'library'}>
-          <MobileReference bans={session.bans} onOpenImage={openImage} />
+        </div>
+      )}
+      {visitedSteps.has('library') && (
+        <div className="m-step-panel m-library-keepalive" hidden={session.step !== 'library'}>
+          <Suspense fallback={<div style={{ padding: 16 }}>正在载入资料库…</div>}>
+            <MobileReference bans={session.bans} onOpenImage={openImage} />
+          </Suspense>
         </div>
       )}
     </main>

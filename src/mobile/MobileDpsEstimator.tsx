@@ -142,6 +142,7 @@ export function MobileDpsEstimator() {
   const [covenantAtkPct, setCovenantAtkPct] = useState(120);
   const [defShredPct, setDefShredPct] = useState(0);
   const [resShredFlat, setResShredFlat] = useState(0);
+  const [numDrafts, setNumDrafts] = useState<Partial<Record<'atk' | 'def' | 'res', string>>>({});
   const [pickerModal, setPickerModal] = useState<null | 'preset' | 'boss'>(null);
 
   const preset = OPERATOR_PRESETS[presetIdx] ?? OPERATOR_PRESETS[0];
@@ -245,36 +246,47 @@ export function MobileDpsEstimator() {
       </div>
 
       <div className="m-number-grid">
-        <label className="m-field">
-          盟约与藏品加攻(%)
-          <input
-            type="number"
-            min={0}
-            max={1500}
-            value={covenantAtkPct}
-            onChange={e => setCovenantAtkPct(Math.max(0, Math.min(1500, Number(e.target.value) || 0)))}
-          />
-        </label>
-        <label className="m-field">
-          减防/脆弱折算(%)
-          <input
-            type="number"
-            min={0}
-            max={100}
-            value={defShredPct}
-            onChange={e => setDefShredPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
-          />
-        </label>
-        <label className="m-field">
-          削减法抗(点)
-          <input
-            type="number"
-            min={0}
-            max={100}
-            value={resShredFlat}
-            onChange={e => setResShredFlat(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
-          />
-        </label>
+        {([
+          ['atk', '盟约与藏品加攻(%)', covenantAtkPct, setCovenantAtkPct, 1500],
+          ['def', '减防/脆弱折算(%)', defShredPct, setDefShredPct, 100],
+          ['res', '削减法抗(点)', resShredFlat, setResShredFlat, 100],
+        ] as const).map(([key, label, val, setter, max]) => (
+          <label className="m-field" key={key}>
+            {label}
+            <input
+              type="number"
+              min={0}
+              max={max}
+              value={numDrafts[key] ?? String(val)}
+              onChange={e => {
+                const raw = e.target.value;
+                setNumDrafts(prev => ({ ...prev, [key]: raw }));
+                if (raw === '') {
+                  setter(0);
+                  return;
+                }
+                const parsed = Number(raw);
+                if (Number.isFinite(parsed)) {
+                  setter(Math.max(0, Math.min(max, parsed)));
+                }
+              }}
+              onBlur={() => {
+                const draft = numDrafts[key];
+                if (draft !== undefined) {
+                  if (draft.trim() === '' || !Number.isFinite(Number(draft))) {
+                    setter(0);
+                  }
+                  setNumDrafts(prev => {
+                    if (!(key in prev)) return prev;
+                    const next = { ...prev };
+                    delete next[key];
+                    return next;
+                  });
+                }
+              }}
+            />
+          </label>
+        ))}
       </div>
 
       <div className="m-result">

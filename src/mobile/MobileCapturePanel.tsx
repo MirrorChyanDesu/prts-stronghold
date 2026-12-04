@@ -199,6 +199,7 @@ declare global {
       getState(): string;
       isRunning(): boolean;
       start(): void;
+      startForce?(): boolean;
       stop(): void;
       restart?(): void;
       reset(): void;
@@ -206,30 +207,60 @@ declare global {
   }
 }
 
+function buildCaptureBusinessSignature(state: MobileCaptureState): string {
+  return JSON.stringify({
+    ...state,
+    packets: 0,
+    messages: 0,
+    updatedAt: 0,
+  });
+}
+
 export function useMobileCaptureSync(
   onAutoSync?: (data: { matchSerial: number; bansConfirmed: boolean; bannedCovenants: string[]; round: number }) => void,
 ) {
   const bridge = typeof window !== 'undefined' ? window.PRTSCapture : undefined;
-  const [capture, setCapture] = useState<MobileCaptureState | null>(() => {
-    if (!bridge) return null;
+  const initialParsed = (() => {
+    if (!bridge) return { raw: '', state: null as MobileCaptureState | null };
     try {
-      const raw = bridge.getState();
-      return raw ? (JSON.parse(raw) as MobileCaptureState) : null;
+      const raw = bridge.getState() || '';
+      return { raw, state: raw ? (JSON.parse(raw) as MobileCaptureState) : null };
     } catch {
-      return null;
+      return { raw: '', state: null as MobileCaptureState | null };
     }
-  });
+  })();
+  const [capture, setCapture] = useState<MobileCaptureState | null>(initialParsed.state);
   const lastSyncKey = useRef('');
-  const lastStateFingerprint = useRef('');
+  const lastStateFingerprint = useRef(initialParsed.raw);
+  const lastBusinessSigRef = useRef(initialParsed.state ? buildCaptureBusinessSignature(initialParsed.state) : '');
+  const lastCountersRef = useRef({
+    packets: initialParsed.state?.packets ?? -1,
+    messages: initialParsed.state?.messages ?? -1,
+  });
+  const lastCounterFlushRef = useRef(initialParsed.state ? Date.now() : 0);
 
-  const poll = useCallback(() => {
+  const poll = useCallback((force = false) => {
     if (!bridge) return;
+    if (!force && typeof document !== 'undefined' && document.hidden) return;
     try {
       const raw = bridge.getState();
-      if (raw === lastStateFingerprint.current) return;
+      if (!force && raw === lastStateFingerprint.current) return;
       lastStateFingerprint.current = raw;
       const next = JSON.parse(raw) as MobileCaptureState;
+      const businessSig = buildCaptureBusinessSignature(next);
+      const businessChanged = businessSig !== lastBusinessSigRef.current;
+      const now = Date.now();
+      const counterChanged =
+        next.packets !== lastCountersRef.current.packets
+        || next.messages !== lastCountersRef.current.messages;
+      const counterDue = counterChanged && (now - lastCounterFlushRef.current >= 1200);
+      if (!force && !businessChanged && !counterDue) return;
+
+      lastBusinessSigRef.current = businessSig;
+      lastCountersRef.current = { packets: next.packets, messages: next.messages };
+      lastCounterFlushRef.current = now;
       setCapture(next);
+
       if (onAutoSync && next.running && (next.bansConfirmed || next.bannedCovenants?.length > 0 || next.round > 0)) {
         const key = `${next.matchSerial}|${next.bansConfirmed ? 1 : 0}|${next.round}|${(next.bannedCovenants || []).join(',')}`;
         if (key !== lastSyncKey.current) {
@@ -249,28 +280,39 @@ export function useMobileCaptureSync(
 
   useEffect(() => {
     if (!bridge) return;
-    poll();
-    const timer = window.setInterval(poll, 350);
-    return () => window.clearInterval(timer);
+    poll(false);
+    const timer = window.setInterval(() => poll(false), 350);
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && !document.hidden) poll(false);
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    return () => {
+      window.clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+    };
   }, [bridge, poll]);
 
   const start = useCallback(() => {
     if (!bridge) return;
     bridge.start();
-    poll();
+    poll(true);
   }, [bridge, poll]);
 
   const stop = useCallback(() => {
     if (!bridge) return;
     bridge.stop();
-    poll();
+    poll(true);
   }, [bridge, poll]);
 
   const restart = useCallback(() => {
     if (!bridge) return;
     if (bridge.restart) bridge.restart();
     else bridge.start();
-    poll();
+    poll(true);
   }, [bridge, poll]);
 
   return { capture, supported: Boolean(bridge), start, stop, restart, poll };
@@ -307,7 +349,7 @@ export function MobileCaptureToggle({
                   : capture?.messages
                     ? `已收 ${capture.messages} 帧 · 待进局300帧（1/3选策略前请先点上方「识别盟约」）`
                     : '待进局300帧（1/3选策略前请先点上方「识别盟约」）')
-              : '免Root · 1/3选策略前用上方「识别盟约」，进局自动复核Ban/出怪/4人漏兜'}
+              : '免Root · 1/3选策略前用上方「识别盟约」，进局自动复核Ban/出怪/4人漏兜 · 建议进局前开启（对局中途开启会触发一次游戏短重连）'}
           </small>
         </span>
         <button
@@ -324,14 +366,35 @@ export function MobileCaptureToggle({
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 160 }}>
             <AlertTriangle size={12} /> {capture.message}
           </span>
-          <button
-            type="button"
-            className="m-capture-start"
-            style={{ minHeight: 24, padding: '2px 8px', fontSize: 10.5 }}
-            onClick={onRestart || onStart}
-          >
-            一键重连
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {!running && /加速器|其他 VPN/.test(capture.message) && (
+              <button
+                type="button"
+                className="m-secondary"
+                style={{
+                  minHeight: 24,
+                  padding: '2px 8px',
+                  borderRadius: 2,
+                  fontSize: 10.5,
+                  borderColor: 'rgba(255, 230, 0, 0.72)',
+                  background: 'rgba(255, 230, 0, 0.14)',
+                  color: '#ffe600',
+                  fontWeight: 700,
+                }}
+                onClick={() => (window.PRTSCapture?.startForce ? window.PRTSCapture.startForce() : onStart())}
+              >
+                强行接管开启
+              </button>
+            )}
+            <button
+              type="button"
+              className="m-capture-start"
+              style={{ minHeight: 24, padding: '2px 8px', fontSize: 10.5 }}
+              onClick={onRestart || onStart}
+            >
+              一键重连
+            </button>
+          </div>
         </div>
       )}
     </section>

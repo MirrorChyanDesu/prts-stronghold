@@ -414,7 +414,11 @@ export function WebCompDetailView({
                         const isNew = prevStageOps !== null && !prevStageOps.has(key);
                         const isCoreCarry = coreOpKeys.has(key);
                         return (
-                          <div key={`${op.name}-${opIdx}`} className="wd-op-slot">
+                          <div
+                            key={`${op.name}-${opIdx}`}
+                            className="wd-op-slot"
+                            data-has-badges={(isNew || isCoreCarry) ? 'true' : undefined}
+                          >
                             {(isNew || isCoreCarry) && (
                               <div className="wd-op-badges">
                                 {isCoreCarry && <span className="wd-badge-core">核心</span>}

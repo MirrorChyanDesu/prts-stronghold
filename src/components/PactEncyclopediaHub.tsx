@@ -70,11 +70,13 @@ import { EquipIcon } from '../desktop/EquipIcon';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { OperatorAvatar } from './OperatorAvatar';
 import { CovenantEmblemSvg } from './StrongholdSvgIcons';
-import { operatorAbilities } from './referenceData';
 import { Tactical2DMapView } from './Tactical2DMapView';
 import { StackingCalculatorView } from './StackingCalculatorView';
 import { BossRoutes } from './BossRoutes';
 import './pactEncyclopedia.css';
+
+type OperatorAbilityMap = typeof import('./referenceData').operatorAbilities;
+let cachedOperatorAbilities: OperatorAbilityMap | null = null;
 
 export type PactReferenceTab =
   | 'operators'
@@ -87,6 +89,7 @@ export type PactReferenceTab =
   | 'calculator';
 
 interface PactEncyclopediaHubProps {
+  visible?: boolean;
   activeTab: PactReferenceTab;
   onChangeTab: (tab: PactReferenceTab) => void;
   selectedCompId?: string;
@@ -421,6 +424,7 @@ function formatWan(num: number): string {
 const OperatorLargeCard = React.memo(function OperatorLargeCard({
   op,
   elite,
+  hasRefDetail,
   bannedSet,
   selectedBondSet,
   onSetElite,
@@ -429,6 +433,7 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
 }: {
   op: PactOperator;
   elite: boolean;
+  hasRefDetail: boolean;
   bannedSet: ReadonlySet<string>;
   selectedBondSet: ReadonlySet<string>;
   onSetElite: (id: string, elite: boolean) => void;
@@ -438,9 +443,6 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
   const isAssist = Boolean(op.isAssist);
   const tierColor = isAssist ? '#22d3ee' : (TIER_COLORS[op.tier] || '#d4d4d8');
   const desc = isAssist ? op.normalDesc : (elite ? op.eliteDesc : op.normalDesc);
-  const hasRefDetail = Boolean(
-    operatorAbilities[op.name] || operatorAbilities[op.name.replace(/[“”"']/g, '')],
-  );
 
   return (
     <article
@@ -880,6 +882,7 @@ const BOSS_DIFF_LABELS: readonly (readonly [keyof PactBoss['hpByMode'], string])
 ];
 
 export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.memo(({
+  visible = true,
   activeTab,
   onChangeTab,
   selectedCompId: _selectedCompId,
@@ -936,6 +939,20 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const [globalElite, setGlobalElite] = useState(false);
   const [cardEliteMap, setCardEliteMap] = useState<Record<string, boolean>>({});
   const [detailOperator, setDetailOperator] = useState<PactOperator | null>(null);
+  const [abilities, setAbilities] = useState<OperatorAbilityMap | null>(() => cachedOperatorAbilities);
+
+  useEffect(() => {
+    if (abilities) return;
+    if (!visible && !detailOperator) return;
+    let alive = true;
+    void import('./referenceData')
+      .then((mod) => {
+        cachedOperatorAbilities = mod.operatorAbilities;
+        if (alive) setAbilities(mod.operatorAbilities);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [abilities, detailOperator, visible]);
 
   // Covenants tab state + Covenant Operators popup modal
   const [covScope, setCovScope] = useState<'all' | 'core' | 'sub'>('all');
@@ -967,6 +984,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
 
   // `/` shortcut focuses search bar, Esc closes topmost overlay or clears search
   useEffect(() => {
+    if (!visible) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (detailOperator) {
@@ -1004,7 +1022,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [bondDrawerTarget, covenantModal, detailBoss, detailOperator]);
+  }, [bondDrawerTarget, covenantModal, detailBoss, detailOperator, visible]);
 
   const bannedSet = useMemo(() => new Set(bannedCovenants), [bannedCovenants]);
   const selectedBondSet = useMemo(() => new Set(selectedBonds), [selectedBonds]);
@@ -1051,11 +1069,13 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     ],
   );
 
-  // Progressive rendering on narrow mobile screens (<768px) to prevent 144 simultaneous avatar fetches
+  // Progressive rendering across all viewports to keep initial mount smooth (36 desktop / 28 narrow)
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 768,
   );
-  const [mobileOpLimit, setMobileOpLimit] = useState(28);
+  const [opLimit, setOpLimit] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 28 : 36,
+  );
   const opLoadMoreRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1066,31 +1086,52 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   }, []);
 
   useEffect(() => {
-    if (isMobileViewport) setMobileOpLimit(28);
+    setOpLimit(isMobileViewport ? 28 : 36);
   }, [isMobileViewport, selectedBonds, bondMatchMode, poolFilter, deferredQuery, triggerFilter, tierFilter, excludeBanned, sortBy]);
 
-  const effectiveOpLimit = isMobileViewport ? mobileOpLimit : filteredOperators.length;
+  const effectiveOpLimit = opLimit;
   const visibleOperators = useMemo(
     () => (effectiveOpLimit < filteredOperators.length ? filteredOperators.slice(0, effectiveOpLimit) : filteredOperators),
     [filteredOperators, effectiveOpLimit],
   );
-  const hasMoreMobileOps = isMobileViewport && visibleOperators.length < filteredOperators.length;
+  const hasMoreOps = viewMode === 'large' && visibleOperators.length < filteredOperators.length;
 
   useEffect(() => {
-    if (!hasMoreMobileOps || typeof IntersectionObserver === 'undefined') return;
+    if (!visible || activeTab !== 'operators' || !hasMoreOps || typeof IntersectionObserver === 'undefined') return;
     const el = opLoadMoreRef.current;
     if (!el) return;
+    const step = isMobileViewport ? 28 : 36;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          setMobileOpLimit((n) => n + 28);
+          setOpLimit((n) => Math.min(filteredOperators.length, n + step));
         }
       },
       { rootMargin: '260px 0px' },
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [hasMoreMobileOps, visibleOperators.length]);
+  }, [activeTab, filteredOperators.length, hasMoreOps, isMobileViewport, visible, visibleOperators.length]);
+
+  useEffect(() => {
+    if (!visible || activeTab !== 'operators' || !hasMoreOps || typeof window === 'undefined') return;
+    const batch = isMobileViewport ? 28 : 48;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const bump = () => {
+      startTransition(() => {
+        setOpLimit((n) => (n < filteredOperators.length ? Math.min(filteredOperators.length, n + batch) : n));
+      });
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(bump, { timeout: 900 });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+    const timer = window.setTimeout(bump, 180);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, filteredOperators.length, hasMoreOps, isMobileViewport, visible, visibleOperators.length]);
 
   const groupedOperatorsByTier = useMemo(() => {
     if (sortBy !== 'tier') return null;
@@ -1273,9 +1314,9 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     return groups;
   }, [covenantModalGroup.shop]);
 
-  const detailAbility = detailOperator
-    ? operatorAbilities[detailOperator.name] ||
-      operatorAbilities[detailOperator.name.replace(/[“”"']/g, '')]
+  const detailAbility = detailOperator && abilities
+    ? abilities[detailOperator.name] ||
+      abilities[detailOperator.name.replace(/[“”"']/g, '')]
     : null;
 
   const detailBossEnc = detailBoss
@@ -1749,6 +1790,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                           key={op.id}
                           op={op}
                           elite={isOpElite(op.id)}
+                          hasRefDetail={Boolean(abilities && (abilities[op.name] || abilities[op.name.replace(/[“”"']/g, '')]))}
                           bannedSet={bannedSet}
                           selectedBondSet={selectedBondSet}
                           onSetElite={setOpElite}
@@ -1766,6 +1808,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                       key={op.id}
                       op={op}
                       elite={isOpElite(op.id)}
+                      hasRefDetail={Boolean(abilities && (abilities[op.name] || abilities[op.name.replace(/[“”"']/g, '')]))}
                       bannedSet={bannedSet}
                       selectedBondSet={selectedBondSet}
                       onSetElite={setOpElite}
@@ -1775,7 +1818,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                   ))}
                 </div>
               )}
-              {hasMoreMobileOps && (
+              {hasMoreOps && (
                 <div
                   ref={opLoadMoreRef}
                   style={{
@@ -1790,14 +1833,14 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                   <button
                     type="button"
                     className="pe-action-btn"
-                    onClick={() => setMobileOpLimit((n) => n + 28)}
+                    onClick={() => setOpLimit((n) => Math.min(filteredOperators.length, n + (isMobileViewport ? 28 : 36)))}
                   >
                     加载更多干员（已显示 {visibleOperators.length} / {filteredOperators.length}）
                   </button>
                   <button
                     type="button"
                     className="pe-action-btn"
-                    onClick={() => setMobileOpLimit(filteredOperators.length)}
+                    onClick={() => setOpLimit(filteredOperators.length)}
                   >
                     一次展开全部
                   </button>
@@ -2922,6 +2965,10 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     </div>
                   )}
                 </>
+              ) : !abilities ? (
+                <div style={{ fontSize: 12, color: '#7c8798' }}>
+                  正在载入干员完整技能与天赋数据…
+                </div>
               ) : (
                 <div style={{ fontSize: 12, color: '#7c8798' }}>
                   该单位为卫戍协议专属单位，以上为其完整对局词条。

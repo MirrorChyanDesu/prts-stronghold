@@ -243,8 +243,14 @@ final class GuideWebView {
                 }
             });
         }
-        @JavascriptInterface public void pause() { RoundScanState.pause(); }
-        @JavascriptInterface public void resume() { RoundScanState.resume(); }
+        @JavascriptInterface public void pause() {
+            RoundScanState.pause();
+            OverlayService.setManualRoundFromBridge(true);
+        }
+        @JavascriptInterface public void resume() {
+            RoundScanState.resume();
+            OverlayService.setManualRoundFromBridge(false);
+        }
         @JavascriptInterface public void stop() {
             RoundScanState.stop("回合同步已停止");
             main.post(CovenantScanService::stopRoundKeepProjection);
@@ -257,12 +263,24 @@ final class GuideWebView {
         CaptureBridge(Context context) { this.context = context; }
         @JavascriptInterface public String getState() { return BattleCaptureState.json(); }
         @JavascriptInterface public boolean isRunning() { return BattleCaptureState.isRunning(); }
-        @JavascriptInterface public void start() {
-            main.post(() -> {
+        @JavascriptInterface public void start() { requestCapture(false); }
+        @JavascriptInterface public boolean startForce() { return requestCapture(true); }
+
+        private boolean requestCapture(boolean force) {
+            return main.post(() -> {
                 if (BattleCaptureState.isRunning()) return;
                 try {
-                    context.startActivity(new Intent(context, VpnPermissionActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
+                    if (!force && StrongholdVpnService.blockExternalVpn(context)) return;
+                    if (android.net.VpnService.prepare(context) == null) {
+                        Intent svc = new Intent(context, StrongholdVpnService.class)
+                            .setAction(StrongholdVpnService.ACTION_START)
+                            .putExtra(StrongholdVpnService.EXTRA_FORCE_TAKEOVER, force);
+                        context.startForegroundService(svc);
+                    } else {
+                        context.startActivity(new Intent(context, VpnPermissionActivity.class)
+                            .putExtra(StrongholdVpnService.EXTRA_FORCE_TAKEOVER, force)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
+                    }
                 } catch (RuntimeException error) {
                     BattleCaptureState.setStatus(false, "error", "无法打开系统 VPN 授权，请从主页启动抓包");
                 }

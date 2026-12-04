@@ -85,6 +85,16 @@ final class PacketCodec {
     }
 
     /** 构造 IPv4 + TCP 报文（SYN+ACK 自动携带 MSS=1400 选项，避免分片）。 */
+    static byte[] buildRstReplyForOrphanPacket(ParsedPacket pkt) {
+        boolean ack = (pkt.tcpFlags & TCP_ACK) != 0;
+        int end = pkt.tcpSeq + pkt.payloadLength;
+        if ((pkt.tcpFlags & TCP_SYN) != 0) end++;
+        if ((pkt.tcpFlags & TCP_FIN) != 0) end++;
+        return buildTcpPacket(pkt.dstIp, pkt.dstPort, pkt.srcIp, pkt.srcPort,
+            ack ? pkt.tcpAck : 0, ack ? 0 : end, ack ? TCP_RST : TCP_RST | TCP_ACK,
+            0, null, 0, 0);
+    }
+
     static byte[] buildTcpPacket(
         int srcIp, int srcPort,
         int dstIp, int dstPort,

@@ -15,17 +15,37 @@
 .m-update-news { white-space:pre-line; }
 .m-update-dialog progress { width:100%; accent-color:var(--update-accent); }
 .mlite-root {
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
   background: #080c12;
   color: #f1f5f9;
   font-family: var(--font-sans);
   display: flex;
   flex-direction: column;
-  padding-bottom: 48px;
+  box-sizing: border-box;
+  padding-bottom: 44px;
+}
+
+.mlite-tab-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+.mlite-tab-panel[hidden] {
+  display: none !important;
+}
+.mlite-tab-panel .match-report {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  flex: 0 0 auto;
 }
 
 .mlite-body {
-  flex: 1;
+  flex: 1 0 auto;
   padding: 8px 10px 14px;
   display: flex;
   flex-direction: column;
@@ -509,4 +529,163 @@
   color: #22d3ee;
   border-top-color: #22d3ee;
   background: rgba(34, 211, 238, 0.08);
+}
+
+/* MatchReport zero-<select> touch pickers */
+.mr-picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid #323a46;
+  border-radius: 4px;
+  background: #161a21;
+  color: #eceff4;
+  font-size: 12px;
+  font-weight: 700;
+}
+.mr-picker-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mr-round-pills {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.mr-round-pills button {
+  min-height: 30px;
+  padding: 2px 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  border: 1px solid #323a46;
+  border-radius: 3px;
+  background: #141922;
+  color: #94a3b8;
+}
+.mr-round-pills button[aria-pressed="true"] {
+  border-color: #ffe600;
+  background: rgba(255, 230, 0, 0.16);
+  color: #ffe600;
+}
+.mr-enemy-picker {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mr-enemy-selected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  background: #121720;
+  border: 1px solid #2b3544;
+  border-radius: 3px;
+  font-size: 12px;
+}
+.mr-enemy-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 112px;
+  overflow-y: auto;
+}
+.mr-enemy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 28px;
+  padding: 2px 7px;
+  font-size: 11.5px;
+  border: 1px solid #2f3a4a;
+  border-radius: 3px;
+  background: #141922;
+  color: #cbd5e1;
+}
+.mr-enemy-pill[aria-pressed="true"] {
+  border-color: #ffe600;
+  background: rgba(255, 230, 0, 0.15);
+  color: #ffe600;
+  font-weight: 700;
+}
+.mr-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 56dvh;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.mr-modal-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #2c3747;
+  border-radius: 4px;
+  background: #141922;
+  color: #e2e8f0;
+  font-size: 12.5px;
+}
+.mr-modal-opt[aria-pressed="true"] {
+  border-color: #ffe600;
+  background: rgba(255, 230, 0, 0.14);
+  color: #ffe600;
+  font-weight: 700;
+}
+.mr-picker-trigger.is-static {
+  opacity: 0.86;
+}
+.mr-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.mr-modal-head strong {
+  font-size: 13.5px;
+  color: #f1f5f9;
+}
+.mr-modal-head button {
+  min-height: 28px;
+  min-width: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+.m-modal-backdrop,
+.match-report .m-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(0, 0, 0, 0.68);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.m-confirm {
+  background: #131922;
+  border: 1px solid #2c3849;
+  border-radius: 10px;
+  padding: 14px;
+  width: 100%;
+  max-width: 390px;
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }

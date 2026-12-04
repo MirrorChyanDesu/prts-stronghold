@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   mergeLoadedHistory,
   recordStorageId,
@@ -264,7 +264,7 @@ export function useReportPersistence({
     });
   }, [setRecords, storeApi]);
 
-  return {
+  return useMemo(() => ({
     config,
     nativeSupported: Boolean(storeApi),
     busy,
@@ -274,5 +274,5 @@ export function useReportPersistence({
     resetDir,
     openDir,
     deleteRecord,
-  };
+  }), [busy, chooseDir, config, deleteRecord, error, notice, openDir, resetDir, storeApi]);
 }

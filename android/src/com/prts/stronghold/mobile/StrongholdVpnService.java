@@ -30,7 +30,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.LinkedList;
+import android.net.NetworkCapabilities;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -49,11 +49,15 @@ public final class StrongholdVpnService extends VpnService {
     static final String ACTION_STOP = "com.prts.stronghold.mobile.VPN_STOP";
     static final String ACTION_RESTART = "com.prts.stronghold.mobile.VPN_RESTART";
 
+    static final String EXTRA_FORCE_TAKEOVER = "force_takeover";
+    static final String VPN_CONFLICT = "检测到系统已开启加速器或其他 VPN：为防明日方舟掉线已暂停接管。请先关闭加速器后重试，或在开局前再次点击强行接管";
+    private static final byte[] WINDOW_PROBE = {0};
+
     private static final String CHANNEL_ID = "prts_vpn_capture";
     private static final int NOTIFICATION_ID = 4102;
     private static final int MTU = 1500;
     private static final int MSS = 1400;
-    private static final int MAX_TCP_INFLIGHT = 32768;
+    private static final int MAX_TCP_INFLIGHT = 65535;
     private static final long TCP_CONNECT_TIMEOUT_MS = 10_000L;
     private static final long TCP_IDLE_MS = 180_000L;
     private static final long TCP_CLOSING_MS = 15_000L;
@@ -106,6 +110,7 @@ public final class StrongholdVpnService extends VpnService {
     static void restartActive(Context context) {
         if (context == null) return;
         Context app = context.getApplicationContext();
+        if (!isRunning() && blockExternalVpn(app)) return;
         stopActive(app);
         try {
             if (VpnService.prepare(app) == null) {
@@ -143,7 +148,7 @@ public final class StrongholdVpnService extends VpnService {
             StrongholdEnemyCatalog.ensureLoaded(getApplicationContext());
             EnemyPortraitAtlas.preloadAsync(getApplicationContext());
             startForegroundNotification();
-            startTunnel();
+            startTunnel(intent != null && intent.getBooleanExtra(EXTRA_FORCE_TAKEOVER, false));
             return START_STICKY;
         }
         if (running) {
@@ -152,7 +157,7 @@ public final class StrongholdVpnService extends VpnService {
         StrongholdEnemyCatalog.ensureLoaded(getApplicationContext());
         EnemyPortraitAtlas.preloadAsync(getApplicationContext());
         startForegroundNotification();
-        startTunnel();
+        startTunnel(intent != null && intent.getBooleanExtra(EXTRA_FORCE_TAKEOVER, false));
         return START_STICKY;
     }
 
@@ -193,7 +198,46 @@ public final class StrongholdVpnService extends VpnService {
         }
     }
 
-    private void startTunnel() {
+    static boolean hasExternalActiveVpn(ConnectivityManager cm) {
+        if (cm == null) return false;
+        Network activeNetwork = cm.getActiveNetwork();
+        if (isVpn(cm, activeNetwork)) return true;
+        for (Network net : cm.getAllNetworks()) {
+            if (isVpn(cm, net)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isVpn(ConnectivityManager cm, Network net) {
+        NetworkCapabilities caps = net == null ? null : cm.getNetworkCapabilities(net);
+        return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+    }
+
+    static boolean blockExternalVpn(Context context) {
+        ConnectivityManager cm = (ConnectivityManager) context.getSystemService(CONNECTIVITY_SERVICE);
+        if (!hasExternalActiveVpn(cm)) return false;
+        BattleCaptureState.setStatus(false, "error", VPN_CONFLICT);
+        return true;
+    }
+
+    private static boolean addPhysicalDns(Builder builder, ConnectivityManager cm, Network net) {
+        NetworkCapabilities caps = net == null ? null : cm.getNetworkCapabilities(net);
+        if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false;
+        LinkProperties lp = cm.getLinkProperties(net);
+        boolean added = false;
+        if (lp != null) {
+            for (InetAddress addr : lp.getDnsServers()) {
+                if (addr instanceof Inet4Address) {
+                    builder.addDnsServer(addr);
+                    added = true;
+                }
+            }
+        }
+        return added;
+    }
+
+    private void startTunnel(boolean forceTakeover) {
         try {
             Builder builder = new Builder()
                 .setSession("PRTS 卫戍战报抓包")
@@ -201,22 +245,17 @@ public final class StrongholdVpnService extends VpnService {
                 .addAddress("10.215.173.1", 32)
                 .addRoute("0.0.0.0", 0);
 
-            // 优先沿用当前活跃网络的 IPv4 DNS，保校园网/企业网畅通
-            int dnsAdded = 0;
             ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-            if (cm != null) {
-                Network net = cm.getActiveNetwork();
-                LinkProperties lp = net != null ? cm.getLinkProperties(net) : null;
-                if (lp != null) {
-                    for (InetAddress addr : lp.getDnsServers()) {
-                        if (addr instanceof Inet4Address) {
-                            builder.addDnsServer(addr);
-                            dnsAdded++;
-                        }
+            boolean dnsAdded = cm != null && addPhysicalDns(builder, cm, cm.getActiveNetwork());
+            if (cm != null && !dnsAdded) {
+                for (Network net : cm.getAllNetworks()) {
+                    if (addPhysicalDns(builder, cm, net)) {
+                        dnsAdded = true;
+                        break;
                     }
                 }
             }
-            if (dnsAdded == 0) {
+            if (!dnsAdded) {
                 builder.addDnsServer("223.5.5.5");
                 builder.addDnsServer("119.29.29.29");
             }
@@ -233,6 +272,10 @@ public final class StrongholdVpnService extends VpnService {
                 } catch (PackageManager.NameNotFoundException ignored) {}
             }
 
+            if (!running && !forceTakeover && blockExternalVpn(this)) {
+                stopSelf();
+                return;
+            }
             tunFd = builder.establish();
             if (tunFd == null) {
                 BattleCaptureState.setStatus(false, "error", "无法建立本机 VPN 通道，请重试授权");
@@ -492,7 +535,7 @@ public final class StrongholdVpnService extends VpnService {
                 boolean inspect = pkt.dstPort != 80 && pkt.dstPort != 443;
                 int serverIsn = random.nextInt();
                 session = new TcpSession(key, ch, pkt.tcpSeq, serverIsn, inspect, now);
-                session.clientWindow = Math.max(1400, pkt.tcpWindow);
+                session.clientWindow = pkt.tcpWindow;
                 boolean connected = ch.connect(new InetSocketAddress(PacketCodec.toInetAddress(pkt.dstIp), pkt.dstPort));
                 tcpSessions.put(key, session);
                 if (connected) {
@@ -510,14 +553,15 @@ public final class StrongholdVpnService extends VpnService {
 
         if (session == null) {
             // 孤立段直接回 RST 让客户端干净重连
-            if (!fin) sendRstForPacket(pkt);
+            sendRstForPacket(pkt);
             return;
         }
 
         session.lastActiveAt = now;
         if (ack) {
-            session.clientWindow = Math.max(1400, pkt.tcpWindow);
-            processClientAck(session, pkt.tcpAck, pkt.payloadLength == 0 && !fin);
+            boolean sameWindow = session.clientWindow == pkt.tcpWindow;
+            session.clientWindow = pkt.tcpWindow;
+            processClientAck(session, pkt.tcpAck, sameWindow && pkt.tcpWindow > 0 && pkt.payloadLength == 0 && !fin);
             if (session.state == TcpSession.STATE_SYN_RECEIVED && seqDiff(pkt.tcpAck, session.serverSeq) >= 0) {
                 session.state = TcpSession.STATE_ESTABLISHED;
                 updateTcpInterest(session);
@@ -650,15 +694,19 @@ public final class StrongholdVpnService extends VpnService {
         }
     }
 
+    static boolean canReadDownstream(int clientWindow, int inFlightBytes) {
+        int maxWin = Math.min(MAX_TCP_INFLIGHT, Math.max(MSS * 3, clientWindow));
+        return clientWindow > inFlightBytes && maxWin - inFlightBytes >= MSS;
+    }
+
     private void readDownstream(TcpSession session) throws IOException {
         if (session.serverFinSent) return;
-        int availWindow = Math.min(MAX_TCP_INFLIGHT, Math.max(MSS * 3, session.clientWindow)) - session.inFlightBytes();
-        if (availWindow < MSS) {
+        if (!canReadDownstream(session.clientWindow, session.inFlightBytes)) {
             updateTcpInterest(session);
             return;
         }
         ioBuf.clear();
-        int maxRead = Math.min(ioBuf.capacity(), Math.max(MSS, availWindow));
+        int maxRead = Math.min(ioBuf.capacity(), Math.min(MAX_TCP_INFLIGHT, session.clientWindow) - session.inFlightBytes);
         ioBuf.limit(maxRead);
         int n = session.channel.read(ioBuf);
         if (n < 0) {
@@ -666,7 +714,7 @@ public final class StrongholdVpnService extends VpnService {
             int finSeq = session.serverSeq;
             session.serverSeq += 1;
             sendTcp(session, finSeq, session.clientNextSeq, PacketCodec.TCP_FIN | PacketCodec.TCP_ACK, null, 0, 0);
-            session.unacked.addLast(new SentSegment(finSeq, null, true, System.currentTimeMillis()));
+            session.track(new SentSegment(finSeq, null, true, System.currentTimeMillis()));
             updateTcpInterest(session);
             return;
         }
@@ -688,7 +736,7 @@ public final class StrongholdVpnService extends VpnService {
             sendTcp(session, segSeq, session.clientNextSeq, flags, data, offset, chunk);
             byte[] copy = new byte[chunk];
             System.arraycopy(data, offset, copy, 0, chunk);
-            session.unacked.addLast(new SentSegment(segSeq, copy, false, now));
+            session.track(new SentSegment(segSeq, copy, false, now));
             session.serverSeq += chunk;
             offset += chunk;
         }
@@ -703,7 +751,7 @@ public final class StrongholdVpnService extends VpnService {
                 SentSegment seg = session.unacked.peekFirst();
                 int segEnd = seg.seq + seg.seqLen();
                 if (seqDiff(ackNum, segEnd) >= 0) {
-                    session.unacked.pollFirst();
+                    session.removeHead();
                 } else {
                     break;
                 }
@@ -738,8 +786,7 @@ public final class StrongholdVpnService extends VpnService {
         int ops = 0;
         if (!session.upQueue.isEmpty()) ops |= SelectionKey.OP_WRITE;
         if (session.state == TcpSession.STATE_ESTABLISHED && !session.serverFinSent) {
-            int maxWin = Math.min(MAX_TCP_INFLIGHT, Math.max(MSS * 3, session.clientWindow));
-            if (session.inFlightBytes() < maxWin) ops |= SelectionKey.OP_READ;
+            if (canReadDownstream(session.clientWindow, session.inFlightBytes)) ops |= SelectionKey.OP_READ;
         }
         if (sk.interestOps() != ops) sk.interestOps(ops);
     }
@@ -747,7 +794,13 @@ public final class StrongholdVpnService extends VpnService {
     private void periodicMaintenance(long now) {
         List<TcpSession> toCloseTcp = null;
         for (TcpSession s : tcpSessions.values()) {
-            if (!s.unacked.isEmpty()) {
+            if (s.state == TcpSession.STATE_ESTABLISHED && s.clientWindow == 0) {
+                if (now - s.lastProbeAt >= 3200L) {
+                    // 已确认序号之前的一字节只请求当前窗口，不消费新序号。
+                    sendTcp(s, s.clientAckedSeq - 1, s.clientNextSeq, PacketCodec.TCP_ACK, WINDOW_PROBE, 0, 1);
+                    s.lastProbeAt = now;
+                }
+            } else if (!s.unacked.isEmpty()) {
                 SentSegment head = s.unacked.peekFirst();
                 long rto = RTO_BASE_MS << Math.min(head.retries, 3);
                 if (now - head.sentAt >= rto) {
@@ -791,6 +844,7 @@ public final class StrongholdVpnService extends VpnService {
 
     private void closeTcpSession(TcpSession session, boolean sendRst) {
         tcpSessions.remove(session.key);
+        session.clearUnacked();
         if (sendRst) {
             sendTcp(session, session.serverSeq, session.clientNextSeq, PacketCodec.TCP_RST | PacketCodec.TCP_ACK, null, 0, 0);
         }
@@ -825,14 +879,7 @@ public final class StrongholdVpnService extends VpnService {
     }
 
     private void sendRstForPacket(PacketCodec.ParsedPacket pkt) {
-        byte[] rst = PacketCodec.buildTcpPacket(
-            pkt.dstIp, pkt.dstPort,
-            pkt.srcIp, pkt.srcPort,
-            pkt.tcpAck, pkt.tcpSeq + Math.max(1, pkt.payloadLength),
-            PacketCodec.TCP_RST | PacketCodec.TCP_ACK, 0,
-            null, 0, 0
-        );
-        writeTun(rst);
+        writeTun(PacketCodec.buildRstReplyForOrphanPacket(pkt));
     }
 
     private void writeTun(byte[] pkt) {
@@ -864,7 +911,7 @@ public final class StrongholdVpnService extends VpnService {
         }
     }
 
-    private static final class SentSegment {
+    static final class SentSegment {
         final int seq;
         final byte[] data;
         final boolean isFin;
@@ -876,7 +923,7 @@ public final class StrongholdVpnService extends VpnService {
         int seqLen() { return isFin ? 1 : (data != null ? data.length : 0); }
     }
 
-    private static final class TcpSession {
+    static final class TcpSession {
         static final int STATE_CONNECTING = 0;
         static final int STATE_SYN_RECEIVED = 1;
         static final int STATE_ESTABLISHED = 2;
@@ -898,7 +945,9 @@ public final class StrongholdVpnService extends VpnService {
         boolean serverFinSent = false;
         long lastActiveAt;
         final ArrayDeque<ByteBuffer> upQueue = new ArrayDeque<>();
-        final LinkedList<SentSegment> unacked = new LinkedList<>();
+        int inFlightBytes = 0;
+        long lastProbeAt;
+        final ArrayDeque<SentSegment> unacked = new ArrayDeque<>();
         final TreeMap<Integer, byte[]> outOfOrder = new TreeMap<>((a, b) -> a - b);
 
         TcpSession(SessionKey key, SocketChannel channel, int clientIsn, int serverIsn, boolean inspect, long now) {
@@ -913,12 +962,19 @@ public final class StrongholdVpnService extends VpnService {
             this.lastActiveAt = now;
         }
 
-        int inFlightBytes() {
-            int total = 0;
-            for (SentSegment s : unacked) {
-                if (s.data != null) total += s.data.length;
-            }
-            return total;
+        void track(SentSegment seg) {
+            unacked.addLast(seg);
+            if (seg.data != null) inFlightBytes += seg.data.length;
+        }
+
+        void removeHead() {
+            SentSegment seg = unacked.removeFirst();
+            if (seg.data != null) inFlightBytes = Math.max(0, inFlightBytes - seg.data.length);
+        }
+
+        void clearUnacked() {
+            unacked.clear();
+            inFlightBytes = 0;
         }
     }
 

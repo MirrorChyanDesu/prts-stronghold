@@ -17,6 +17,7 @@ import { seatDisplayText } from './BattleReportPanels';
 import { EnemyAvatar } from './BattleReportSpawns';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode, type DeckPoolOperator } from './combatTelemetry';
+import { maxRoundForMode } from './battleBanSync';
 import { formatCovenantsTooltip, normalizeOperatorName } from './covenantBonds';
 import { computeOperatorOdds } from './deckPoolMath';
 import { HUD_COLLAPSED_WINDOW_HEIGHT, HUD_SCALE_SPECS, buildHudBossTeamData, buildHudLeakData, buildHudMiniSummary } from './hudTelemetryViewModel';
@@ -210,7 +211,7 @@ export default function HudStripApp({
       void hudApi.setLocked(false);
     }
     if (hasNativeCollapse && hudApi?.setCollapsed) {
-      void hudApi.setCollapsed(nextCollapsed);
+      void hudApi.setCollapsed?.(nextCollapsed);
       return;
     }
     setLocalCollapsed(nextCollapsed);
@@ -330,12 +331,16 @@ export default function HudStripApp({
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', releasePeek);
+    if (!hasNativeCollapse) {
+      window.addEventListener('blur', releasePeek);
+    }
     return () => {
       clearAltTimer();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', releasePeek);
+      if (!hasNativeCollapse) {
+        window.removeEventListener('blur', releasePeek);
+      }
     };
   }, [hasNativeCollapse, hudApi, isCollapsed, state.collapseShortcutAvailable, state.peekKey]);
 
@@ -429,8 +434,25 @@ export default function HudStripApp({
     }
   }, [state.report]);
 
-  const roundNo = parsed?.current || parsed?.rounds.at(-1)?.number || state.guide.round || 1;
-  const activeRound = parsed?.rounds.find(r => r.number === roundNo) ?? parsed?.rounds.at(-1);
+  const latestReportRound = parsed?.rounds.at(-1);
+  const latestRoundSettled = Boolean(
+    latestReportRound
+    && latestReportRound.phase !== 'end'
+    && latestReportRound.phase !== 'settle'
+    && (
+      (latestReportRound.selfLeaks !== null && latestReportRound.selfLeaks >= 0)
+      || (latestReportRound.unassignedSelfLeaks !== null && latestReportRound.unassignedSelfLeaks >= 0)
+      || latestReportRound.assistsStatus === 'reported'
+    )
+  );
+  const modeMax = maxRoundForMode(parsed?.mode ?? '');
+  const fallbackReportRound = latestReportRound
+    ? (latestRoundSettled && latestReportRound.number < modeMax
+        ? (state.guide.round > latestReportRound.number ? state.guide.round : latestReportRound.number + 1)
+        : latestReportRound.number)
+    : (state.guide.round || 1);
+  const roundNo = parsed?.current || fallbackReportRound || 1;
+  const activeRound = parsed?.rounds.find(r => r.number === roundNo) ?? latestReportRound;
   const soloMode = isSoloMode(parsed?.mode);
   const selfSeat = parsed?.self ?? (soloMode ? 1 : null);
   const selfLineup = selfSeat !== null ? parsed?.lineups[selfSeat] : undefined;
@@ -718,6 +740,8 @@ export default function HudStripApp({
   const maxTeamDamage = Math.max(1, ...bossTeamData.rows.map(r => r.damage));
   const emptyAlertCount = parsed?.deckPool ? trackedOps.filter(o => o.remaining === 0).length : 0;
   const fullGuideText = !isLiteBrand && state.guide.paceTip ? state.guide.paceTip : '';
+  const isManualGuidePreview = Boolean(state.guide.round && state.guide.round !== roundNo);
+  const shortcutBlocked = state.shortcutAvailable === false;
 
   const maxSelectableRound = Math.max(1, Math.min(15, parsed?.current || parsed?.rounds.at(-1)?.number || roundNo || 15));
   const stepLeakRound = (delta: number) => {
@@ -878,18 +902,38 @@ export default function HudStripApp({
           </div>
 
           <div className="d-hud-mini-actions" onDoubleClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="d-hud-mini-action-btn"
-              aria-label="关闭悬浮条"
-              title="关闭悬浮条"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!isUiLocked) void hudApi?.setOpen(false);
-              }}
-            >
-              <X size={12} />
-            </button>
+            {isUiLocked ? (
+              <span
+                className="d-hud-mini-locked-badge"
+                title={`按 ${state.shortcut} 或在主窗口解锁鼠标穿透`}
+                style={{
+                  fontSize: fs(10.5),
+                  fontWeight: 700,
+                  color: themeAccent,
+                  padding: '0 6px',
+                  borderRadius: '2px',
+                  border: `1px solid ${isLiteBrand ? 'rgba(34,211,238,0.42)' : 'rgba(255,230,0,0.42)'}`,
+                  background: isLiteBrand ? 'rgba(34,211,238,0.12)' : 'rgba(255,230,0,0.10)',
+                  whiteSpace: 'nowrap',
+                  lineHeight: 1.4,
+                }}
+              >
+                已穿透 · {state.shortcut}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="d-hud-mini-action-btn"
+                aria-label="关闭悬浮条"
+                title="关闭悬浮条"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void hudApi?.setOpen(false);
+                }}
+              >
+                <X size={12} />
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -1050,34 +1094,50 @@ export default function HudStripApp({
               >
                 {scaleSpec.label}
               </button>
-              {(isEmulatorClientSource(state.clientSource) || state.drawerCollapsed) && (
-                <button
-                  type="button"
-                  onClick={() => void hudApi?.expandDrawer?.()}
-                  title={isLiteBrand ? `展开右侧 ${emulatorShortLabel(state.clientSource)} 战报窄栏` : `展开右侧 ${emulatorShortLabel(state.clientSource)} 战术抽屉`}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '3px',
-                    padding: '2px 6px',
-                    fontFamily: 'var(--font-sans)',
-                    fontSize: fs(11.5),
-                    fontWeight: 600,
-                    lineHeight: 1.25,
-                    color: '#22d3ee',
-                    border: '1px solid rgba(34,211,238,0.5)',
-                    background: 'rgba(34,211,238,0.12)',
-                    borderRadius: '2px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <PanelRightOpen size={11} />{isLiteBrand ? '侧栏' : '抽屉'}
-                </button>
-              )}
+              {Boolean(hudApi?.expandDrawer) && (() => {
+                const isDrawerContext = isEmulatorClientSource(state.clientSource) || Boolean(state.drawerCollapsed);
+                const expandLabel = isDrawerContext ? (isLiteBrand ? '侧栏' : '抽屉') : '主窗';
+                const expandTitle = isDrawerContext
+                  ? (isLiteBrand ? `展开右侧 ${emulatorShortLabel(state.clientSource)} 战报窄栏` : `展开右侧 ${emulatorShortLabel(state.clientSource)} 战术抽屉`)
+                  : '展开 / 聚焦主控制台窗口';
+                return (
+                  <button
+                    type="button"
+                    onClick={() => void hudApi?.expandDrawer?.()}
+                    title={expandTitle}
+                    aria-label={expandTitle}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '3px',
+                      padding: activeScale === 'sm' ? '2px 5px' : '2px 6px',
+                      fontFamily: 'var(--font-sans)',
+                      fontSize: fs(11.5),
+                      fontWeight: 600,
+                      lineHeight: 1.25,
+                      color: '#22d3ee',
+                      border: '1px solid rgba(34,211,238,0.5)',
+                      background: 'rgba(34,211,238,0.12)',
+                      borderRadius: '2px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <PanelRightOpen size={11} />
+                    {activeScale !== 'sm' && <span>{expandLabel}</span>}
+                  </button>
+                );
+              })()}
               <button
                 type="button"
-                onClick={handleRequestManualLock}
-                title={`锁定鼠标穿透（${state.shortcut} 随时解锁）`}
+                disabled={shortcutBlocked}
+                onClick={() => {
+                  if (!shortcutBlocked) handleRequestManualLock();
+                }}
+                title={
+                  shortcutBlocked
+                    ? `全局解锁热键 ${state.shortcut} 已被其他软件占用，已禁用穿透以防锁死`
+                    : `锁定鼠标穿透（${state.shortcut} 随时解锁）`
+                }
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -1091,7 +1151,8 @@ export default function HudStripApp({
                   border: `1px solid ${isLiteBrand ? 'rgba(34,211,238,0.45)' : 'rgba(255,230,0,0.45)'}`,
                   background: isLiteBrand ? 'rgba(34,211,238,0.10)' : 'rgba(255,230,0,0.10)',
                   borderRadius: '2px',
-                  cursor: 'pointer',
+                  cursor: shortcutBlocked ? 'not-allowed' : 'pointer',
+                  opacity: shortcutBlocked ? 0.45 : 1,
                 }}
               >
                 <Lock size={11} />穿透
@@ -1130,10 +1191,104 @@ export default function HudStripApp({
           }}
         >
           {!parsed ? (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', color: '#94a3b8', fontFamily: 'var(--font-sans)', fontSize: fs(12), gap: '6px' }}>
-              <Unlock size={13} />
-              等待对局实时信号 · 自动同步牌池、双波出怪、4 人漏兜盟约与 Boss DPS
-            </div>
+            !isLiteBrand && state.guide?.compTitle ? (
+              <div
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  padding: '7px 10px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                  overflow: 'hidden',
+                }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', minHeight: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                    <span
+                      style={{
+                        padding: '1px 6px',
+                        borderRadius: '2px',
+                        background: 'rgba(255, 230, 0, 0.16)',
+                        border: '1px solid rgba(255, 230, 0, 0.45)',
+                        color: '#ffe600',
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: fs(11),
+                        fontWeight: 800,
+                        flexShrink: 0,
+                      }}
+                    >
+                      R{String(state.guide.round || 1).padStart(2, '0')} 跟打
+                    </span>
+                    <strong
+                      style={{
+                        fontSize: fs(12.5),
+                        color: '#f8fafc',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        minWidth: 0,
+                      }}
+                    >
+                      {state.guide.compTitle}
+                    </strong>
+                  </div>
+
+                  {state.guide.paceTip && (
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: fs(12),
+                        lineHeight: 1.42,
+                        color: '#e2e8f0',
+                        display: '-webkit-box',
+                        WebkitLineClamp: 3,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                      title={state.guide.paceTip}
+                    >
+                      {state.guide.paceTip}
+                    </p>
+                  )}
+
+                  {(state.guide.suggestedOperators?.length ?? 0) > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', paddingTop: '2px' }}>
+                      {(state.guide.suggestedOperators ?? []).slice(0, 6).map(opName => (
+                        <span
+                          key={opName}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 6px 2px 3px',
+                            borderRadius: '2px',
+                            background: '#131a24',
+                            border: '1px solid #263142',
+                            fontSize: fs(11),
+                            color: '#cbd5e1',
+                          }}
+                        >
+                          <CompactOperatorBadge name={opName} size={avatarOpSize} />
+                          <span>{opName}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#64748b', fontSize: fs(11), borderTop: '1px solid rgba(45,54,68,0.45)', paddingTop: '4px' }}>
+                  <Unlock size={11} />
+                  <span>等待对局实时信号…（进局自动同步牌池、出怪与 4 人漏兜）</span>
+                </div>
+              </div>
+            ) : (
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', color: '#94a3b8', fontFamily: 'var(--font-sans)', fontSize: fs(12), gap: '6px' }}>
+                <Unlock size={13} />
+                等待对局实时信号 · 自动同步牌池、双波出怪、4 人漏兜盟约与 Boss DPS
+              </div>
+            )
           ) : effectiveTab === 'dps' ? (
             /* ===== TAB 3: Boss MMO Damage Meter & Live DPS ([4人榜 | 干员DPS]) ===== */
             <div style={{ flex: '1 0 auto', padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
@@ -1793,14 +1948,20 @@ export default function HudStripApp({
                     background: 'rgba(255, 230, 0, 0.05)',
                     fontFamily: 'var(--font-sans)',
                     fontSize: fs(11.5),
-                    lineHeight: 1.35,
+                    lineHeight: 1.38,
                     color: '#e2e8f0',
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
                     overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
                   }}
-                  title={fullGuideText}
+                  title={isManualGuidePreview ? `[R${String(state.guide.round).padStart(2, '0')} 手动预览] ${fullGuideText}` : fullGuideText}
                 >
+                  {isManualGuidePreview && (
+                    <span style={{ color: brandAccent, fontWeight: 800, marginRight: '5px' }}>
+                      [R{String(state.guide.round).padStart(2, '0')} 手动预览]
+                    </span>
+                  )}
                   {fullGuideText}
                 </div>
               )}

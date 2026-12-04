@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { StrategyBadge } from './StrategyBadge';
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, RotateCcw, Search, Sparkles, Star, Trash2, Upload } from 'lucide-react';
 import { DesktopBanSync } from './DesktopBanSync';
 import { type BattleBanSyncState } from '../desktop/battleBanSync';
@@ -81,6 +81,16 @@ const SOURCE_TAGS: readonly { id: CompSourceTag; label: string }[] = [
   { id: 'favorite', label: '☆ 收藏' },
 ];
 
+function shallowPropsEqual<T extends object>(prev: T, next: T): boolean {
+  const prevKeys = Object.keys(prev) as Array<keyof T>;
+  const nextKeys = Object.keys(next) as Array<keyof T>;
+  if (prevKeys.length !== nextKeys.length) return false;
+  for (const key of prevKeys) {
+    if (!Object.is(prev[key], next[key])) return false;
+  }
+  return true;
+}
+
 export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsViewProps) {
   const { banState, onChangeBanState, banSync, onResyncBans, onClearBans, selectedCompId, onSelectCompId } = props;
   const [internalStage, setInternalStage] = useState<'picker' | 'detail'>('picker');
@@ -101,6 +111,13 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
   const [shareBusy, setShareBusy] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingOnlineId, setDeletingOnlineId] = useState<string | null>(null);
+  const pickerGridRef = useRef<HTMLDivElement>(null);
+  const pickerGridScrollRef = useRef(0);
+  useEffect(() => {
+    if (props.visible && stage === 'picker' && pickerGridRef.current) {
+      pickerGridRef.current.scrollTop = pickerGridScrollRef.current;
+    }
+  }, [props.visible, stage]);
   useEffect(() => {
     if (!confirmDeleteId) return;
     const timer = window.setTimeout(() => setConfirmDeleteId(null), 3200);
@@ -229,7 +246,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
   );
 
   return <main className="desktop-page" hidden={!props.visible}>
-    {stage === 'picker' ? <div className="d-picker" data-testid="desktop-picker">
+    <div className="d-picker" data-testid="desktop-picker" hidden={stage !== 'picker'}>
       <aside className="d-pick-side d-panel">
         <div className="d-section-head"><h1><span className="d-step">1</span>本局禁选</h1><div className="d-inline">
           <button className="d-icon" aria-label="禁选与筛选帮助" onClick={() => setDialog('help')}><CircleHelp size={17} /></button>
@@ -353,7 +370,13 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
             </div>
           )}
         </div>
-        <div className="d-comp-grid">{filtered.slice(currentPage * 6, currentPage * 6 + 6).map((ev, index) => {
+        <div
+          className="d-comp-grid"
+          ref={pickerGridRef}
+          onScroll={(e) => {
+            if (stage === 'picker') pickerGridScrollRef.current = e.currentTarget.scrollTop;
+          }}
+        >{filtered.slice(currentPage * 6, currentPage * 6 + 6).map((ev, index) => {
           const comp = ev.comp;
           const meta = cardMetaByCompId.get(comp.id);
           const sourceKind = meta?.sourceKind ?? resolveCompSourceKind(comp);
@@ -583,7 +606,8 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
           <button className="d-icon" aria-label="下一页阵容" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}><ChevronRight size={17} /></button>
         </div></footer>
       </section>
-    </div> : <DesktopCompGuide comp={activeComp} evaluations={evaluations} bans={banState} round={props.currentRound}
+    </div>
+    {stage === 'detail' && <DesktopCompGuide comp={activeComp} evaluations={evaluations} bans={banState} round={props.currentRound}
       liveRound={props.liveRound} autoFollowRound={props.autoFollowRound} onToggleAutoFollow={props.onToggleAutoFollow}
       onRound={props.onChangeRound} onSelectComp={onSelectCompId} onBack={() => setStage('picker')}
       onOpenImage={props.onOpenImage} onTransfers={props.onJumpToTransfers} onCovenants={props.onJumpToPriorityCovenants}
@@ -650,4 +674,8 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
       </div>
     </DesktopDialog>}
   </main>;
-}, (prev, next) => !prev.visible && !next.visible);
+}, (prev, next) => {
+  if (!prev.visible && !next.visible) return true;
+  if (prev.visible !== next.visible) return false;
+  return shallowPropsEqual(prev, next);
+});

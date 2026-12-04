@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import operatorReference from '../data/operatorReference.json';
+import { PACT_ALL_OPERATORS } from '../data/pactEncyclopedia';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES } from '../data/strongholdData';
 import type { DeckPoolSnapshot, EquipUnit, PieceUnit, SeatLineup } from './combatTelemetry';
@@ -10,20 +10,9 @@ export function normalizeOperatorName(name?: string | null): string {
   return name ? name.replace(OPERATOR_QUOTE_RE, '').trim() : '';
 }
 
-const REF_COVENANTS_BY_NAME: ReadonlyMap<string, string[]> = (() => {
-  const map = new Map<string, string[]>();
-  const mode = (operatorReference as { mode?: Record<string, { covenants?: unknown }> })?.mode;
-  if (!mode) return map;
-  for (const [rawName, entry] of Object.entries(mode)) {
-    const covs = Array.isArray(entry?.covenants)
-      ? entry.covenants.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
-      : [];
-    if (covs.length === 0) continue;
-    const norm = normalizeOperatorName(rawName);
-    if (norm) map.set(norm, covs);
-  }
-  return map;
-})();
+const REF_COVENANTS_BY_NAME: ReadonlyMap<string, string[]> = new Map(
+  PACT_ALL_OPERATORS.map(op => [normalizeOperatorName(op.name), [...op.bonds]]),
+);
 
 // 明日方舟《卫戍协议》V3_1（act3autochess）官方 bondInfoDict 全量 26 项盟约 ID 映射
 export const BOND_ID_TO_COVENANT: Readonly<Record<string, string>> = {

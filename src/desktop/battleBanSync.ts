@@ -355,6 +355,21 @@ export function decideBanSyncAction(
   };
 }
 
+function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameNpcapInstall(a: NpcapInstallState | undefined, b: NpcapInstallState | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.status === b.status && a.message === b.message && a.canFallbackCompat180 === b.canFallbackCompat180;
+}
+
 export function useBattleBanSync(
   onSync: (payload: BanSyncPayload) => void,
   options?: { externalFeed?: ReportFeed | null },
@@ -422,21 +437,48 @@ export function useBattleBanSync(
     setState(prev => {
       const keepPreviousOcr = !matchKeySwitched && prev.syncSource === 'ocr';
       const clearOcrFields = packetConfirmsBans || matchEndedOrLeft || matchKeySwitched;
+      const nextMatchKey = matchKey || (keepPreviousOcr ? prev.matchKey : '');
+      const rawNextBanned = packetConfirmsBans
+        ? packetBans
+        : matchKey
+          ? (keepPreviousOcr && !hasDownlink ? prev.bannedCovenants : [])
+          : (keepPreviousOcr ? prev.bannedCovenants : []);
+      const nextBanned = sameStringList(prev.bannedCovenants, rawNextBanned) ? prev.bannedCovenants : rawNextBanned;
+      const nextSyncSource: 'packet' | 'ocr' | null = packetConfirmsBans
+        ? 'packet'
+        : matchKey
+          ? (keepPreviousOcr && !hasDownlink ? 'ocr' : null)
+          : (keepPreviousOcr ? 'ocr' : null);
+      const ocrMatches = !clearOcrFields || (
+        prev.ocrStatus === 'idle'
+        && prev.ocrMessage === ''
+        && prev.ocrProgress === 0
+        && prev.ocrStageLabel === ''
+        && prev.ocrSeenCount === 0
+        && prev.ocrComplete === false
+      );
+      if (
+        prev.available === true
+        && prev.status === feed.status
+        && prev.matchKey === nextMatchKey
+        && prev.bannedCovenants === nextBanned
+        && prev.syncSource === nextSyncSource
+        && prev.hasDownlink === hasDownlink
+        && prev.liveRound === liveRound
+        && prev.liveRoundConfirmed === liveRoundConfirmed
+        && prev.npcapInstalled === feed.npcapInstalled
+        && sameNpcapInstall(prev.npcapInstall, feed.npcapInstall)
+        && ocrMatches
+      ) {
+        return prev;
+      }
       return {
         ...prev,
         available: true,
         status: feed.status,
-        matchKey: matchKey || (keepPreviousOcr ? prev.matchKey : ''),
-        bannedCovenants: packetConfirmsBans
-          ? packetBans
-          : matchKey
-            ? (keepPreviousOcr && !hasDownlink ? prev.bannedCovenants : [])
-            : (keepPreviousOcr ? prev.bannedCovenants : []),
-        syncSource: packetConfirmsBans
-          ? 'packet'
-          : matchKey
-            ? (keepPreviousOcr && !hasDownlink ? 'ocr' : null)
-            : (keepPreviousOcr ? 'ocr' : null),
+        matchKey: nextMatchKey,
+        bannedCovenants: nextBanned,
+        syncSource: nextSyncSource,
         hasDownlink,
         liveRound,
         liveRoundConfirmed,
@@ -485,21 +527,43 @@ export function useBattleBanSync(
         ? Math.max(0, Math.min(100, Math.round(ocr.progress)))
         : (ocr.complete ? 100 : (seenCount > 0 ? Math.min(96, Math.round((seenCount / 26) * 100)) : 0));
 
-      setState(prev => ({
-        ...prev,
-        ocrAvailable: true,
-        ocrStatus: ocr.status,
-        ocrMessage: ocr.message,
-        ocrProgress: derivedProgress,
-        ocrStageLabel: ocr.stageLabel || (ocr.complete ? '已读全' : (seenCount > 0 ? `已识别 ${seenCount}/26` : '')),
-        ocrSeenCount: seenCount,
-        ocrComplete: ocr.complete,
-        ...(canApplyOcr ? {
-          matchKey: ocr.id || `ocr:${ocr.bannedCovenants.join(',')}`,
-          bannedCovenants: ocr.bannedCovenants,
-          syncSource: 'ocr',
-        } : {}),
-      }));
+      const nextStageLabel = ocr.stageLabel || (ocr.complete ? '已读全' : (seenCount > 0 ? `已识别 ${seenCount}/26` : ''));
+      setState(prev => {
+        const nextMatchKey = canApplyOcr ? (ocr.id || `ocr:${ocr.bannedCovenants.join(',')}`) : prev.matchKey;
+        const nextBanned = canApplyOcr
+          ? (sameStringList(prev.bannedCovenants, ocr.bannedCovenants) ? prev.bannedCovenants : ocr.bannedCovenants)
+          : prev.bannedCovenants;
+        const nextSyncSource = canApplyOcr ? ('ocr' as const) : prev.syncSource;
+        if (
+          prev.ocrAvailable === true
+          && prev.ocrStatus === ocr.status
+          && prev.ocrMessage === ocr.message
+          && prev.ocrProgress === derivedProgress
+          && prev.ocrStageLabel === nextStageLabel
+          && prev.ocrSeenCount === seenCount
+          && prev.ocrComplete === ocr.complete
+          && prev.matchKey === nextMatchKey
+          && prev.bannedCovenants === nextBanned
+          && prev.syncSource === nextSyncSource
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          ocrAvailable: true,
+          ocrStatus: ocr.status,
+          ocrMessage: ocr.message,
+          ocrProgress: derivedProgress,
+          ocrStageLabel: nextStageLabel,
+          ocrSeenCount: seenCount,
+          ocrComplete: ocr.complete,
+          ...(canApplyOcr ? {
+            matchKey: nextMatchKey,
+            bannedCovenants: nextBanned,
+            syncSource: nextSyncSource,
+          } : {}),
+        };
+      });
 
       if (canApplyOcr && ocr.id && ocr.id !== appliedOcrRef.current) {
         appliedOcrRef.current = ocr.id;

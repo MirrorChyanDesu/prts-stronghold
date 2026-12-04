@@ -2518,10 +2518,9 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                         imgClassName="w-unit-portrait-img"
                         fallbackClassName="w-unit-portrait-fallback"
                       />
-                      <span className="w-unit-scrim" aria-hidden="true" />
-                      {opEntry?.isAssist && <span className="w-assist-badge">外援</span>}
-
                       <div className="w-unit-card-top">
+                        <span className="w-unit-scrim" aria-hidden="true" />
+                        {opEntry?.isAssist && <span className="w-assist-badge">外援</span>}
                         <span className="w-tier-tag" data-tier={unit.tier}>{tierRoman}</span>
                         <div className="w-unit-top-right">
                           {unit.isCore && <span className="w-core-badge">核心</span>}
@@ -2541,21 +2540,21 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                           >
                             {unit.skill}技能
                           </span>}
-                          <button
-                            type="button"
-                            className="w-unit-remove-btn"
-                            aria-label={`移出 ${unit.opId}`}
-                            title="移出本阶段"
-                            onClick={e => {
-                              e.stopPropagation();
-                              const targetId = unit.opId;
-                              applyEdit(prev => removeStageUnit(prev, activeStage.id, targetId, catalog));
-                              if (selectedUnitOpId === targetId) setSelectedUnitOpId(null);
-                            }}
-                          >
-                            <X size={11} />
-                          </button>
                         </div>
+                        <button
+                          type="button"
+                          className="w-unit-remove-btn"
+                          aria-label={`移出 ${unit.opId}`}
+                          title="移出本阶段"
+                          onClick={e => {
+                            e.stopPropagation();
+                            const targetId = unit.opId;
+                            applyEdit(prev => removeStageUnit(prev, activeStage.id, targetId, catalog));
+                            if (selectedUnitOpId === targetId) setSelectedUnitOpId(null);
+                          }}
+                        >
+                          <X size={11} />
+                        </button>
                       </div>
 
                       <div className="w-unit-card-bottom">

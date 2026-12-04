@@ -73,6 +73,10 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+
+  [hidden] {
+    display: none !important;
+  }
 }
 
 .chamfer-box { clip-path:var(--protocol-cut); }

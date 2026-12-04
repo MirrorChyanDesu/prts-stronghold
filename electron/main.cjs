@@ -413,6 +413,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
           drawerCollapsed = false;
           if (hudOpenedByCollapse) {
             hudOpenedByCollapse = false;
+            hudOverlay?.setDrawerCollapsed(false);
             hudOverlay?.setOpen(false);
           } else {
             hudOverlay?.setDrawerCollapsed(false);
@@ -467,6 +468,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     }
     if (hudOpenedByCollapse) {
       hudOpenedByCollapse = false;
+      hudOverlay?.setDrawerCollapsed(false);
       hudOverlay?.setOpen(false);
     } else {
       hudOverlay?.setDrawerCollapsed(false);
@@ -566,6 +568,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     drawerCollapsed = false;
     if (hudOpenedByCollapse) {
       hudOpenedByCollapse = false;
+      hudOverlay?.setDrawerCollapsed(false);
       hudOverlay?.setOpen(false);
     } else {
       hudOverlay?.setDrawerCollapsed(false);
@@ -650,11 +653,21 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         ipcMain,
         globalShortcut,
         product,
+        onCloseWhileCollapsed: () => {
+          drawerCollapsed = false;
+          hudOpenedByCollapse = false;
+          if (mainWindow.isDestroyed()) return;
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          if (!mainWindow.isVisible()) mainWindow.show();
+          mainWindow.focus();
+          sendLayoutState();
+        },
         onExpandDrawer: () => {
           if (mainWindow.isDestroyed()) return;
           drawerCollapsed = false;
           if (hudOpenedByCollapse) {
             hudOpenedByCollapse = false;
+            hudOverlay?.setDrawerCollapsed(false);
             hudOverlay?.setOpen(false);
           } else {
             hudOverlay?.setDrawerCollapsed(false);
@@ -662,25 +675,11 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
           if (mainWindow.isMinimized()) mainWindow.restore();
           if (!mainWindow.isVisible()) mainWindow.show();
           mainWindow.focus();
-          if (product.mode === 'full') {
-            manualOverride = false;
-            if (layoutState.mode !== 'mumu-drawer') {
-              switchLayoutMode('mumu-drawer', { isAuto: isEmulatorSource(latestClientSource) });
-            } else {
-              snapWindowToMumu(true);
-              sendLayoutState();
-            }
-          } else {
-            manualOverride = false;
-            if (layoutState.mode !== 'rail') {
-              switchLayoutMode('rail', { isManual: true, snapMumu: isEmulatorSource(latestClientSource) });
-            } else if (isEmulatorSource(latestClientSource)) {
-              snapWindowToMumu(true);
-              sendLayoutState();
-            } else {
-              sendLayoutState();
-            }
+          if ((product.mode === 'full' && layoutState.mode === 'mumu-drawer')
+            || (product.mode === 'telemetry' && layoutState.mode === 'rail' && isEmulatorSource(latestClientSource))) {
+            snapWindowToMumu(true);
           }
+          sendLayoutState();
         },
       })
     : null;
@@ -731,6 +730,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
                   drawerCollapsed = false;
                   if (hudOpenedByCollapse) {
                     hudOpenedByCollapse = false;
+                    hudOverlay?.setDrawerCollapsed(false);
                     hudOverlay?.setOpen(false);
                   } else {
                     hudOverlay?.setDrawerCollapsed(false);

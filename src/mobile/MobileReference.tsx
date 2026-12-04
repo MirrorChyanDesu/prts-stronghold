@@ -720,7 +720,7 @@ const MobileBossCard = React.memo(function MobileBossCard({
   );
 });
 
-export function MobileReference({
+export const MobileReference = React.memo(function MobileReference({
   bans,
   onOpenImage,
 }: {
@@ -736,6 +736,7 @@ export function MobileReference({
   );
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Lazy-load operatorAbilities without static dependency in first-screen modules
   const [abilities, setAbilities] = useState<OperatorAbilityMap | null>(() => cachedAbilities);
@@ -786,6 +787,7 @@ export function MobileReference({
   const [triggers, setTriggers] = useState(8);
   const [base, setBase] = useState(2);
   const [cap, setCap] = useState(24);
+  const [stackDrafts, setStackDrafts] = useState<Record<string, string>>({});
 
   // 2D tactical board state
   const [mapId, setMapId] = useState(TACTICAL_MAPS[0].id);
@@ -1162,6 +1164,7 @@ export function MobileReference({
         <div className="m-ref-search-bar">
           <Search size={14} className="m-ref-search-icon" />
           <input
+            ref={searchInputRef}
             type="search"
             className="m-ref-search-input"
             aria-label="全局检索战术图鉴"
@@ -1174,7 +1177,12 @@ export function MobileReference({
               type="button"
               className="m-ref-search-clear"
               aria-label="清空搜索"
-              onClick={() => setQuery('')}
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setQuery('');
+                searchInputRef.current?.focus();
+              }}
             >
               <X size={13} />
             </button>
@@ -1972,8 +1980,30 @@ export function MobileReference({
                       type="number"
                       min={min}
                       max={max}
-                      value={value}
-                      onChange={(e) => setter(Math.max(min, Math.min(max, Number(e.target.value) || min)))}
+                      value={stackDrafts[label] ?? String(value)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setStackDrafts((prev) => ({ ...prev, [label]: raw }));
+                        if (raw === '') return;
+                        const parsed = Number(raw);
+                        if (Number.isFinite(parsed)) {
+                          setter(Math.max(min, Math.min(max, parsed)));
+                        }
+                      }}
+                      onBlur={() => {
+                        const draft = stackDrafts[label];
+                        if (draft !== undefined) {
+                          if (draft.trim() === '' || !Number.isFinite(Number(draft))) {
+                            setter(min);
+                          }
+                          setStackDrafts((prev) => {
+                            if (!(label in prev)) return prev;
+                            const next = { ...prev };
+                            delete next[label];
+                            return next;
+                          });
+                        }
+                      }}
                     />
                   </label>
                 ))}
@@ -2776,4 +2806,4 @@ export function MobileReference({
       )}
     </div>
   );
-}
+});

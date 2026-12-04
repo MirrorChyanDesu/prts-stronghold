@@ -801,8 +801,48 @@ public final class VpnCodecAndWireTest {
         delayedTasks.get(1).run(); // stale delayed flush must be no-op
         check(rendered.equals(Arrays.asList("F1", "F4", "F6")), "leading-edge F6 supersedes stale F5 without duplicate flush: " + rendered);
 
+        testDownstreamWindowAndResets();
         testBossMilestonesAndSceneBonds();
         System.out.println("VpnCodecAndWire: " + checks + " checks passed");
+    }
+
+    private static void testDownstreamWindowAndResets() {
+        StrongholdVpnService.TcpSession session = new StrongholdVpnService.TcpSession(null, null, 0, 0, false, 0);
+        for (int i = 0; i < 23; i++) {
+            session.track(new StrongholdVpnService.SentSegment(i * 1400, new byte[1400], false, 0));
+        }
+        check(session.inFlightBytes == 32200, "23 segments tracked");
+        check(!StrongholdVpnService.canReadDownstream(32768, session.inFlightBytes), "568 bytes suppress read interest");
+        check(StrongholdVpnService.canReadDownstream(65535, session.inFlightBytes), "full window permits read");
+        session.removeHead();
+        check(session.inFlightBytes == 30800 && StrongholdVpnService.canReadDownstream(32768, session.inFlightBytes),
+            "ack restores read interest");
+        session.track(new StrongholdVpnService.SentSegment(32200, null, true, 0));
+        while (!session.unacked.isEmpty()) session.removeHead();
+        check(session.inFlightBytes == 0, "all acknowledgements release payload bytes");
+        session.track(new StrongholdVpnService.SentSegment(0, new byte[64], false, 0));
+        session.clearUnacked();
+        check(session.unacked.isEmpty() && session.inFlightBytes == 0, "close clears tracked payload");
+        check(!StrongholdVpnService.canReadDownstream(0, 0), "zero window pauses reads");
+        check(StrongholdVpnService.canReadDownstream(1, 0) && !StrongholdVpnService.canReadDownstream(1, 1),
+            "one byte window reopens and stops when full");
+
+        PacketCodec.ParsedPacket pkt = new PacketCodec.ParsedPacket();
+        pkt.tcpSeq = -1;
+        pkt.tcpAck = 7123;
+        for (int flags : new int[]{PacketCodec.TCP_ACK | PacketCodec.TCP_PSH, PacketCodec.TCP_SYN, PacketCodec.TCP_FIN}) {
+            pkt.tcpFlags = flags;
+            pkt.payloadLength = flags == PacketCodec.TCP_SYN ? 0 : 8;
+            byte[] bytes = PacketCodec.buildRstReplyForOrphanPacket(pkt);
+            PacketCodec.ParsedPacket rst = new PacketCodec.ParsedPacket();
+            check(PacketCodec.parse(bytes, bytes.length, rst), "parse reset reply");
+            if ((flags & PacketCodec.TCP_ACK) != 0) {
+                check(rst.tcpFlags == PacketCodec.TCP_RST && rst.tcpSeq == 7123 && rst.tcpAck == 0, "ACK reset");
+            } else {
+                check(rst.tcpFlags == (PacketCodec.TCP_RST | PacketCodec.TCP_ACK) && rst.tcpSeq == 0
+                    && rst.tcpAck == pkt.payloadLength, "reset acknowledges data and SYN/FIN across wrap");
+            }
+        }
     }
 
     private static void testBossMilestonesAndSceneBonds() throws Exception {

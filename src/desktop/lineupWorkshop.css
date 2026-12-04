@@ -1041,21 +1041,31 @@
 }
 
 .w-unit-card-top {
-  position: relative;
-  z-index: 2;
+  position: static;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 4px;
 }
 
+.w-unit-card-top > :not(.w-unit-scrim) {
+  position: relative;
+  z-index: 2;
+}
+
+.w-unit-card-top .w-tier-tag {
+  order: -1;
+}
+
 .w-unit-top-right {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 3px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   margin-left: auto;
-  flex: none;
+  min-width: 0;
+  flex: 1;
 }
 
 .w-tier-tag {
@@ -1089,9 +1099,12 @@
   pointer-events: none;
 }
 
-.w-unit-card > .w-assist-badge {
-  top: 30px;
-  left: 9px;
+.w-unit-card-top .w-assist-badge {
+  position: static;
+  top: auto;
+  left: auto;
+  flex: none;
+  align-self: flex-start;
 }
 
 .w-core-badge {
@@ -1108,6 +1121,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 18px;
   height: 18px;
   padding: 0;
@@ -2172,7 +2186,7 @@
   justify-content: center;
   align-items: flex-end;
   gap: 5px;
-  padding: 6px 8px 6px 36px;
+  padding: 6px 8px 6px 42px;
   text-align: right;
 }
 
@@ -4119,11 +4133,13 @@
 }
 
 .w-pool-card.is-operator.is-modal-card {
-  height: 78px;
+  height: auto;
+  min-height: 82px;
 }
 
 .w-pool-card.is-operator.is-modal-card .w-pool-card-meta {
-  padding: 20px 8px 6px 36px;
+  height: auto;
+  padding: 24px 8px 6px 42px;
   justify-content: flex-end;
 }
 

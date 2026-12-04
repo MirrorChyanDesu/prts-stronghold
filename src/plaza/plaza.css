@@ -2581,8 +2581,7 @@ html[data-motion="on"] .wp-afdian-card:hover .wp-afdian-mascot {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  flex-wrap: nowrap;
-  overflow: hidden;
+  flex-wrap: wrap;
 }
 
 .wc-roster .mt-2 { margin-top: 4px !important; font-size: 11.5px !important; max-width: 56px !important; }
@@ -3103,7 +3102,12 @@ html[data-motion="on"] .wp-afdian-card:hover .wp-afdian-mascot {
 
 .wd-ops-grid.d-field-ops .ak-operator-card {
   width: 100%;
-  min-height: 92px;
+  min-height: 108px;
+}
+
+.wd-op-slot[data-has-badges="true"] .ak-operator-card .ak-operator-caption {
+  padding-top: 26px;
+  justify-content: flex-end;
 }
 
 .wd-op-slot { position: relative; display: flex; }
@@ -4290,6 +4294,21 @@ html[data-motion="off"] .wp-afdian-card:hover .wp-afdian-mascot {
   .wp-hero-split { gap: 24px; }
 }
 
+@media (max-width: 1200px) {
+  .wc-roster {
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .wc-roster .w-12 {
+    width: 40px;
+    height: 40px;
+  }
+  .wc-roster .mt-2 {
+    font-size: 11px !important;
+    max-width: 48px !important;
+  }
+}
+
 @media (max-width: 1180px) {
   .wp-stats-ribbon { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .wp-grid,
@@ -4358,6 +4377,24 @@ html[data-motion="off"] .wp-afdian-card:hover .wp-afdian-mascot {
   .wp-dl-platforms,
   .we-quickstart { grid-template-columns: minmax(0, 1fr); }
   .wd-ops-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wd-ops-grid.d-field-ops .ak-operator-card {
+    --operator-name-size: 12px;
+    --operator-long-name-size: 11px;
+  }
+  .wd-ops-grid.d-field-ops .ak-operator-caption {
+    padding-left: 20%;
+    padding-right: 7px;
+  }
+  .wd-ops-grid.d-field-ops .ak-operator-heading {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .wd-ops-grid.d-field-ops .ak-operator-caption strong {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.2;
+  }
   .wp-wiki-frame { height: auto; min-height: 520px; }
 }
 

@@ -9,9 +9,16 @@ import android.os.Bundle;
 /** 向系统申请免 Root 本机 VPN 授权并启动 StrongholdVpnService。 */
 public final class VpnPermissionActivity extends Activity {
     private static final int REQUEST_VPN = 4102;
+    private boolean forceTakeover;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        forceTakeover = getIntent() != null
+            && getIntent().getBooleanExtra(StrongholdVpnService.EXTRA_FORCE_TAKEOVER, false);
+        if (!forceTakeover && StrongholdVpnService.blockExternalVpn(this)) {
+            finish();
+            return;
+        }
         BattleCaptureState.setStatus(false, "permission", "等待确认系统本机抓包授权…");
         Intent prepare = null;
         try {
@@ -47,7 +54,9 @@ public final class VpnPermissionActivity extends Activity {
     }
 
     private void launchService() {
-        Intent svc = new Intent(this, StrongholdVpnService.class).setAction(StrongholdVpnService.ACTION_START);
+        Intent svc = new Intent(this, StrongholdVpnService.class)
+            .setAction(StrongholdVpnService.ACTION_START)
+            .putExtra(StrongholdVpnService.EXTRA_FORCE_TAKEOVER, forceTakeover);
         try {
             startForegroundService(svc);
         } catch (RuntimeException error) {

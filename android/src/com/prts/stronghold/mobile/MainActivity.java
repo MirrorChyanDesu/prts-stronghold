@@ -206,7 +206,7 @@ public class MainActivity extends Activity {
         statusCard.addView(permissionBadge);
         TextView gestureGuide = label(
             isLite
-                ? "悬浮球手势：单击弹出实时 Logs 战报抽屉 · 长按切顶部纯战报 HUD（4人双轨 + 流水 + Boss DPS）\n不抢游戏焦点：异常或切网 5ms 自动切回游戏直连，零断线风险"
+                ? "悬浮球手势：单击弹出实时 Logs 战报抽屉 · 长按切顶部纯战报 HUD（4人漏兜 + 下波出怪 + Boss DPS）\n不抢游戏焦点：异常或切网 5ms 自动切回游戏直连，零断线风险"
                 : "悬浮球手势：单击展开侧边抽屉 · 双击一键扫盟约 · 长按切顶部战术迷你条\n不抢游戏焦点：展开抽屉时窗外点击直达游戏，同局共享授权免二次弹窗",
             12.5f, 0xffb2b9e4, false
         );
@@ -219,7 +219,7 @@ public class MainActivity extends Activity {
         // 本机免 Root 实时抓包开关（可选）
         vpnToggleBtn = actionButton(
             body,
-            isLite ? "开启本机实时抓包（实时 Logs / 4人漏兜 / Boss DPS）" : "开启本机实时抓包（出怪预告 / 漏怪兜底）",
+            captureButtonLabel(isLite),
             0xff122052, 0xff00d9ff, 0xff7ceeff, 46, v -> toggleVpnCapture()
         );
         // 次要 CTA：应用内查阅 + 无线副屏
@@ -265,6 +265,8 @@ public class MainActivity extends Activity {
         updatePermission();
     }
 
+    private boolean vpnConflictShown;
+
     private void toggleVpnCapture() {
         if (BattleCaptureState.isRunning()) {
             StrongholdVpnService.stopActive(this);
@@ -272,11 +274,23 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "已停止本机实时抓包", Toast.LENGTH_SHORT).show();
         } else {
             try {
-                startActivity(new Intent(this, VpnPermissionActivity.class));
+                boolean force = vpnConflictShown;
+                vpnConflictShown = false;
+                if (!force && StrongholdVpnService.blockExternalVpn(this)) {
+                    vpnConflictShown = true;
+                    Toast.makeText(this, StrongholdVpnService.VPN_CONFLICT, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                startActivity(new Intent(this, VpnPermissionActivity.class)
+                    .putExtra(StrongholdVpnService.EXTRA_FORCE_TAKEOVER, force));
             } catch (RuntimeException error) {
                 Toast.makeText(this, "无法打开本机抓包授权", Toast.LENGTH_SHORT).show();
             }
         }
+    }
+
+    private String captureButtonLabel(boolean isLite) {
+        return isLite ? "开启本机实时抓包（实时 Logs / 4人漏兜 / Boss DPS）" : "开启本机实时抓包（出怪预告 / 漏怪兜底）";
     }
 
     private void updatePermission() {
@@ -294,7 +308,8 @@ public class MainActivity extends Activity {
                 vpnToggleBtn.setTextColor(0xff0b0d11);
                 vpnToggleBtn.setBackground(box(0xff00e5ff, 4, 0xff00e5ff));
             } else {
-                vpnToggleBtn.setText("开启本机实时抓包（下回合出怪 / 漏怪兜底）");
+                vpnToggleBtn.setText(captureButtonLabel(getPackageName().contains("telemetry")
+                    || !getResources().getBoolean(R.bool.covenant_scan_enabled)));
                 vpnToggleBtn.setTextColor(0xff67e8f9);
                 vpnToggleBtn.setBackground(box(0xff0d232b, 4, 0xff00e5ff));
             }

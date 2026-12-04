@@ -23,6 +23,7 @@ import {
   Smartphone,
   Sparkles,
   Stethoscope,
+  Unlock,
 } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { DerivedText } from '../components/DerivedText';
@@ -418,11 +419,23 @@ export default function MumuDrawerApp({
 
         <div className="mumu-top-actions">
           <HotUpdateControl variant="compact" />
+          {window.electronAPI?.hud && hudState?.open && hudState?.locked && (
+            <button
+              type="button"
+              className="mumu-top-btn is-yellow"
+              onClick={() => void window.electronAPI?.hud?.setLocked(false)}
+              title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
+            >
+              <Unlock size={11} />
+              <span>解锁穿透</span>
+            </button>
+          )}
           {onToggleAlwaysOnTop && (
             <button
               type="button"
-              className={`mumu-top-btn${alwaysOnTop ? ' is-pinned' : ''}`}
+              className={`mumu-top-btn is-compact-icon${alwaysOnTop ? ' is-pinned' : ''}`}
               aria-pressed={alwaysOnTop}
+              aria-label={alwaysOnTop ? '取消窗口置顶' : '置顶窗口'}
               disabled={pinPending}
               onClick={onToggleAlwaysOnTop}
               title={alwaysOnTop ? '取消窗口置顶（切换其他软件时不再遮挡）' : `置顶窗口（${emulatorLabel} 全屏叠放时建议开启）`}
@@ -434,7 +447,8 @@ export default function MumuDrawerApp({
           {onSnapMumu && (
             <button
               type="button"
-              className="mumu-top-btn"
+              className="mumu-top-btn is-compact-icon"
+              aria-label={`重新吸附定位到 ${emulatorLabel} 窗口`}
               onClick={onSnapMumu}
               title={`重新吸附定位到 ${emulatorLabel} 窗口右侧`}
             >
@@ -445,7 +459,8 @@ export default function MumuDrawerApp({
           {onExpandWide && (
             <button
               type="button"
-              className="mumu-top-btn is-yellow"
+              className="mumu-top-btn is-yellow is-compact-icon"
+              aria-label="切回标准 3 域战术终端"
               onClick={onExpandWide}
               title="切回标准 3 域战术终端"
             >
@@ -1101,6 +1116,17 @@ export default function MumuDrawerApp({
             >
               <AppWindow size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
               悬浮窗
+            </button>
+          )}
+          {window.electronAPI?.hud && hudState?.open && hudState?.locked && (
+            <button
+              type="button"
+              className="mumu-foot-btn is-active"
+              onClick={() => void window.electronAPI?.hud?.setLocked(false)}
+              title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
+            >
+              <Unlock size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
+              解锁穿透
             </button>
           )}
           {onExpandWide && (

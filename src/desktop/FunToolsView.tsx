@@ -103,6 +103,16 @@ interface Props {
   radio: TacticalRadioController;
 }
 
+function shallowPropsEqual<T extends object>(prev: T, next: T): boolean {
+  const prevKeys = Object.keys(prev) as Array<keyof T>;
+  const nextKeys = Object.keys(next) as Array<keyof T>;
+  if (prevKeys.length !== nextKeys.length) return false;
+  for (const key of prevKeys) {
+    if (!Object.is(prev[key], next[key])) return false;
+  }
+  return true;
+}
+
 export const FunToolsView = React.memo(function FunToolsView({ visible, radio }: Props) {
   const [hasOpened, setHasOpened] = useState(visible);
   useEffect(() => {
@@ -508,4 +518,8 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
       )}
     </div>
   );
-}, (prev, next) => !prev.visible && !next.visible);
+}, (prev, next) => {
+  if (!prev.visible && !next.visible) return true;
+  if (prev.visible !== next.visible) return false;
+  return shallowPropsEqual(prev, next);
+});

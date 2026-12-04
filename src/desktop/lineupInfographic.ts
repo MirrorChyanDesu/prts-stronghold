@@ -562,6 +562,94 @@ function adaptiveColumns(unitCount: number): number {
   return 5;
 }
 
+interface UnitCardNameLayout {
+  belowBadges: boolean;
+  fontSize: number;
+  lines: string[];
+  extraNameH: number;
+}
+
+function computeUnitCardNameLayout(
+  ctx: CanvasRenderingContext2D,
+  opId: string,
+  cardW: number,
+  avSize: number,
+  isCore: boolean,
+  isAdded: boolean,
+): UnitCardNameLayout {
+  const txOffset = 10 + avSize + 10;
+  let badgeRightOffset = cardW - 8;
+  let badgeLeftOffset = cardW - 10;
+  if (isCore) {
+    badgeLeftOffset = badgeRightOffset - 36;
+    badgeRightOffset -= 40;
+  }
+  if (isAdded) {
+    badgeLeftOffset = badgeRightOffset - 36;
+  }
+  const availNameW = Math.max(48, badgeLeftOffset - txOffset - 6);
+
+  for (let fontSize = 15.5; fontSize >= 11; fontSize -= 0.5) {
+    ctx.font = `700 ${fontSize}px ${FONT_FAMILY}`;
+    if (ctx.measureText(opId).width <= availNameW) {
+      return { belowBadges: false, fontSize, lines: [opId], extraNameH: 0 };
+    }
+  }
+
+  const fullAvailW = Math.max(48, cardW - 10 - txOffset);
+  for (let fontSize = 15.5; fontSize >= 11; fontSize -= 0.5) {
+    ctx.font = `700 ${fontSize}px ${FONT_FAMILY}`;
+    if (ctx.measureText(opId).width <= fullAvailW) {
+      return { belowBadges: true, fontSize, lines: [opId], extraNameH: 15 };
+    }
+  }
+
+  ctx.font = `700 11px ${FONT_FAMILY}`;
+  const lines = wrapTextAll(ctx, opId, fullAvailW);
+  return {
+    belowBadges: true,
+    fontSize: 11,
+    lines,
+    extraNameH: 15 + Math.max(0, lines.length - 1) * 15,
+  };
+}
+
+function computeTitleLayout(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  category: string,
+  strategist: string,
+): { fontSize: number; lines: string[]; diffW: number; stratText: string; stratW: number; extraH: number } {
+  ctx.font = `700 13.5px ${FONT_FAMILY}`;
+  const diffW = ctx.measureText(category).width + 20;
+  const stratText = `策略家：${strategist}`;
+  const stratW = ctx.measureText(stratText).width + 20;
+  const maxHeaderW = CONTENT_WIDTH - 22 - 16;
+  const availWithCapsules = Math.max(240, maxHeaderW - (16 + diffW + 10 + stratW));
+
+  let fontSize = 34;
+  while (fontSize > 20) {
+    ctx.font = `800 ${fontSize}px ${FONT_FAMILY}`;
+    if (ctx.measureText(title).width <= availWithCapsules) break;
+    fontSize -= 1;
+  }
+
+  ctx.font = `800 ${fontSize}px ${FONT_FAMILY}`;
+  if (ctx.measureText(title).width <= maxHeaderW) {
+    return { fontSize, lines: [title], diffW, stratText, stratW, extraH: 0 };
+  }
+
+  const lines = wrapTextAll(ctx, title, maxHeaderW);
+  return {
+    fontSize,
+    lines,
+    diffW,
+    stratText,
+    stratW,
+    extraH: Math.max(0, lines.length - 1) * 26,
+  };
+}
+
 const DIR_GLYPHS: Record<WorkshopDirection, string> = {
   up: '▲',
   right: '▶',
@@ -586,9 +674,10 @@ async function paintInfographicCanvas(
   if (!mctx) throw new Error('当前环境不支持 Canvas 2D 渲染');
 
   // 1. Measure all dynamic sections without ANY truncation
+  const titleLayout = computeTitleLayout(mctx, data.title, data.category, data.strategist);
   mctx.font = `15px ${FONT_FAMILY}`;
   const strategistNoteLines = data.strategistNote ? wrapTextAll(mctx, data.strategistNote, CONTENT_WIDTH - 48) : [];
-  const headerH = 104 + (strategistNoteLines.length > 0 ? strategistNoteLines.length * 22 + 10 : 12);
+  const headerH = 104 + titleLayout.extraH + (strategistNoteLines.length > 0 ? strategistNoteLines.length * 22 + 10 : 12);
 
   mctx.font = `700 14.5px ${FONT_FAMILY}`;
   const warningLines = data.warningText ? wrapTextAll(mctx, data.warningText, CONTENT_WIDTH - 190) : [];
@@ -609,6 +698,8 @@ async function paintInfographicCanvas(
 
     // Measure every unit card's lines & compute tallest card per grid row
     const unitSpecs = stage.units.map(u => {
+      const isAdded = stage.addedOps.has(u.opId);
+      const nameLayout = computeUnitCardNameLayout(mctx, u.opId, cardW, avSize, u.isCore, isAdded);
       const covLine = (catalog.operatorByName.get(u.opId)?.covenants ?? []).slice(0, 2).join(' · ');
       const skillText = u.skill ? `${u.skill}技能` : '';
       const modText = formatUnitModuleLabel(u.module);
@@ -618,8 +709,11 @@ async function paintInfographicCanvas(
       mctx.font = `13px ${FONT_FAMILY}`;
       const subMaxW = cardW - (isDense5Col ? 18 : 24 + avSize);
       const subLines = wrapTextAll(mctx, subText, Math.max(100, subMaxW));
-      const baseH = isDense5Col ? 74 + subLines.length * 18 + 12 : Math.max(88, 52 + subLines.length * 18 + (covLine && !subText.includes(covLine) ? 20 : 0) + 10);
-      return { unit: u, subLines, covLine, cardH: baseH };
+      const extraH = nameLayout.extraNameH;
+      const baseH = isDense5Col
+        ? 74 + extraH + subLines.length * 18 + 12
+        : Math.max(88, 52 + extraH + subLines.length * 18 + (covLine && !subText.includes(covLine) ? 20 : 0) + 10);
+      return { unit: u, isAdded, nameLayout, subLines, covLine, cardH: baseH };
     });
 
     const rows: { specs: typeof unitSpecs; rowH: number }[] = [];
@@ -755,33 +849,38 @@ async function paintInfographicCanvas(
   ctx.fillStyle = '#94a3b8';
   ctx.fillText(dateText, PADDING_X + CONTENT_WIDTH - ctx.measureText(dateText).width - 20, cursorY + 28);
 
-  ctx.font = `800 34px ${FONT_FAMILY}`;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(data.title, PADDING_X + 22, cursorY + 72);
+  const titleX = PADDING_X + 22;
+  const titleBaseY = cursorY + 72 - Math.round((34 - titleLayout.fontSize) * 0.3);
+  ctx.font = `800 ${titleLayout.fontSize}px ${FONT_FAMILY}`;
+  titleLayout.lines.forEach((line, i) => {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(line, titleX, titleBaseY + i * 26);
+  });
 
-  const badgeStartX = PADDING_X + 22 + ctx.measureText(data.title).width + 16;
-  ctx.font = `700 13.5px ${FONT_FAMILY}`;
-  const diffW = ctx.measureText(data.category).width + 20;
-  if (badgeStartX + diffW < PADDING_X + CONTENT_WIDTH - 24) {
-    drawRoundedRect(ctx, badgeStartX, cursorY + 46, diffW, 28, 4, 'rgba(250, 204, 21, 0.16)', '#facc15', 1);
-    ctx.fillStyle = '#facc15';
-    ctx.fillText(data.category, badgeStartX + 10, cursorY + 65);
+  if (titleLayout.lines.length === 1) {
+    const badgeStartX = titleX + ctx.measureText(titleLayout.lines[0]).width + 16;
+    ctx.font = `700 13.5px ${FONT_FAMILY}`;
+    const diffW = titleLayout.diffW;
+    if (badgeStartX + diffW < PADDING_X + CONTENT_WIDTH - 20) {
+      drawRoundedRect(ctx, badgeStartX, cursorY + 46, diffW, 28, 4, 'rgba(250, 204, 21, 0.16)', '#facc15', 1);
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(data.category, badgeStartX + 10, cursorY + 65);
 
-    const stratText = `策略家：${data.strategist}`;
-    const stratW = ctx.measureText(stratText).width + 20;
-    const stratX = badgeStartX + diffW + 10;
-    if (stratX + stratW < PADDING_X + CONTENT_WIDTH - 16) {
-      drawRoundedRect(ctx, stratX, cursorY + 46, stratW, 28, 4, 'rgba(56, 189, 248, 0.14)', 'rgba(56, 189, 248, 0.45)', 1);
-      ctx.fillStyle = '#bae6fd';
-      ctx.fillText(stratText, stratX + 10, cursorY + 65);
+      const stratW = titleLayout.stratW;
+      const stratX = badgeStartX + diffW + 10;
+      if (stratX + stratW < PADDING_X + CONTENT_WIDTH - 16) {
+        drawRoundedRect(ctx, stratX, cursorY + 46, stratW, 28, 4, 'rgba(56, 189, 248, 0.14)', 'rgba(56, 189, 248, 0.45)', 1);
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillText(titleLayout.stratText, stratX + 10, cursorY + 65);
+      }
     }
   }
 
   if (strategistNoteLines.length > 0) {
     ctx.font = `14.5px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#d8dee9';
     strategistNoteLines.forEach((line, i) => {
-      ctx.fillText(line, PADDING_X + 22, cursorY + 106 + i * 22);
+      ctx.fillStyle = '#d8dee9';
+      ctx.fillText(line, PADDING_X + 22, cursorY + 106 + titleLayout.extraH + i * 22);
     });
   }
   cursorY += headerH + 12;
@@ -905,7 +1004,7 @@ async function paintInfographicCanvas(
         const strokeColor = u.isCore ? '#eab308' : '#2d3748';
         drawRoundedRect(ctx, cx, rowY, cardW, row.rowH, 6, '#0e121b', strokeColor, u.isCore ? 1.5 : 1);
 
-        const isAdded = stage.addedOps.has(u.opId);
+        const isAdded = spec.isAdded;
         const avX = cx + 10;
         const avY = rowY + 11;
         const av = avatars?.get(u.opId) ?? null;
@@ -932,47 +1031,69 @@ async function paintInfographicCanvas(
         ctx.fillText(tierRoman, avX - 2 + (20 - ctx.measureText(tierRoman).width) / 2, avY + 10);
 
         // Badges on top-right: 核心 / 新上
+        const { nameLayout } = spec;
+        const badgeY = nameLayout.belowBadges ? rowY + 7 : rowY + 9;
+        const badgeH = nameLayout.belowBadges ? 18 : 19;
+        const badgeTextY = nameLayout.belowBadges ? rowY + 20 : rowY + 22;
         let badgeRight = cx + cardW - 8;
+        let badgeLeftX = cx + cardW - 10;
         if (u.isCore) {
-          drawRoundedRect(ctx, badgeRight - 36, rowY + 9, 36, 19, 3, '#facc15');
+          badgeLeftX = badgeRight - 36;
+          drawRoundedRect(ctx, badgeLeftX, badgeY, 36, badgeH, 3, '#facc15');
           ctx.font = `800 11px ${FONT_FAMILY}`;
           ctx.fillStyle = '#0f172a';
-          ctx.fillText('核心', badgeRight - 29, rowY + 22);
+          ctx.fillText('核心', badgeRight - 29, badgeTextY);
           badgeRight -= 40;
         }
         if (isAdded) {
-          drawRoundedRect(ctx, badgeRight - 36, rowY + 9, 36, 19, 3, '#10b981');
+          badgeLeftX = badgeRight - 36;
+          drawRoundedRect(ctx, badgeLeftX, badgeY, 36, badgeH, 3, '#10b981');
           ctx.font = `800 11px ${FONT_FAMILY}`;
           ctx.fillStyle = '#062016';
-          ctx.fillText('新上', badgeRight - 29, rowY + 22);
+          ctx.fillText('新上', badgeRight - 29, badgeTextY);
         }
 
         const tx = avX + avSize + 10;
-        ctx.font = `700 15.5px ${FONT_FAMILY}`;
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillText(u.opId, tx, rowY + 30);
+        const availNameW = Math.max(48, badgeLeftX - tx - 6);
+        let drawFontSize = nameLayout.fontSize;
+        if (!nameLayout.belowBadges) {
+          while (drawFontSize > 11) {
+            ctx.font = `700 ${drawFontSize}px ${FONT_FAMILY}`;
+            if (ctx.measureText(u.opId).width <= availNameW) break;
+            drawFontSize -= 0.5;
+          }
+        }
+        ctx.font = `700 ${drawFontSize}px ${FONT_FAMILY}`;
+        const nameBaseY = nameLayout.belowBadges
+          ? rowY + 41
+          : rowY + 30 - Math.round((15.5 - drawFontSize) * 0.25);
+        nameLayout.lines.forEach((line, ni) => {
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(line, tx, nameBaseY + ni * 15);
+        });
 
+        const extraH = nameLayout.extraNameH;
         if (isDense5Col) {
           if (spec.covLine) {
             ctx.font = `12px ${FONT_FAMILY}`;
             ctx.fillStyle = '#93c5fd';
-            ctx.fillText(spec.covLine, tx, rowY + 49);
+            ctx.fillText(spec.covLine, tx, rowY + 49 + extraH);
           }
           ctx.font = `13px ${FONT_FAMILY}`;
-          ctx.fillStyle = '#e2e8f0';
           spec.subLines.forEach((line, li) => {
-            ctx.fillText(line, cx + 10, rowY + avSize + 26 + li * 18);
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillText(line, cx + 10, rowY + avSize + 26 + extraH + li * 18);
           });
         } else {
           ctx.font = `13px ${FONT_FAMILY}`;
-          ctx.fillStyle = '#d8dee9';
           spec.subLines.forEach((line, li) => {
-            ctx.fillText(line, tx, rowY + 51 + li * 18);
+            ctx.fillStyle = '#d8dee9';
+            ctx.fillText(line, tx, rowY + 51 + extraH + li * 18);
           });
           if (spec.covLine && !spec.subLines.join('').includes(spec.covLine)) {
             ctx.font = `12px ${FONT_FAMILY}`;
             ctx.fillStyle = '#94a3b8';
-            ctx.fillText(spec.covLine, tx, rowY + 51 + spec.subLines.length * 18 + 2);
+            ctx.fillText(spec.covLine, tx, rowY + 51 + extraH + spec.subLines.length * 18 + 2);
           }
         }
       });

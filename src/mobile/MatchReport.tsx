@@ -1,9 +1,8 @@
 // 青逝痕 Tenkinoko 制作
-import {useCallback, useEffect, useRef, useState} from 'react';
-import {ArrowDownLeft, ArrowUpRight, BookOpen, FileDown, Flag, ImageDown, Plus, ScanText} from 'lucide-react';
+import {lazy, Suspense, useCallback, useEffect, useRef, useState} from 'react';
+import {ArrowDownLeft, ArrowUpRight, BookOpen, ChevronDown, FileDown, Flag, ImageDown, Plus, ScanText, X} from 'lucide-react';
 import {RoundSync, type RoundSyncProgress} from './RoundSync';
 import {buildLanJournalImportPayload, isSecondScreenActive, MobileLanPanel, useMobileLanSync} from './MobileLanPanel';
-import {MobileSecondScreen} from './MobileSecondScreen';
 import {parseSettlementQuickText} from './settlementQuickParse';
 import type {BattleReport} from '../desktop/battleReportData';
 import atlas from '../desktop/enemyPortraits.json';
@@ -11,6 +10,10 @@ import atlasUrl from '../desktop/enemyPortraits.webp';
 import catalog from './reportEnemyNames.json';
 import {PRODUCT_BRAND, REPORT_BRAND} from '../brand/productBrand';
 import './matchReport.css';
+
+const MobileSecondScreen = lazy(() =>
+  import('./MobileSecondScreen').then((m) => ({ default: m.MobileSecondScreen })),
+);
 
 type Spawn = {id:string;name:string;batch:number;count:number};
 type AssistEntry = {name:string;count:number};
@@ -53,6 +56,7 @@ function Enemy({id}:{id:string}){
 function SpawnEditor({initial}:{initial:Spawn[]}){
   const [rows,set]=useState(initial);
   const [term,search]=useState('');
+  const [pickerOpen,setPickerOpen]=useState(false);
   const [batch,setBatch]=useState(1),[count,setCount]=useState(1);
   const options=allEnemies.filter(([id,name])=>!term||name.includes(term)||id.includes(term));
   const [selected,choose]=useState('');
@@ -60,11 +64,44 @@ function SpawnEditor({initial}:{initial:Spawn[]}){
   return <fieldset className="mr-spawn"><legend>怪种明细（选填 · 沉底收纳）</legend>
     {rows.map((e,i)=><div key={i}><Enemy id={e.id}/>{spawnLine(e)}<button type="button" aria-label={`移除${e.name}`} onClick={()=>set(rows.filter((_,j)=>i!==j))}>×</button></div>)}
     <input aria-label="搜索敌人" value={term} placeholder="搜索敌人名称" onChange={e=>search(e.target.value)}/>
-    <select aria-label="敌人" value={id??''} onChange={e=>choose(e.target.value)}>{options.map(([k,n])=><option key={k} value={k}>{n}</option>)}</select>
+    <div className="mr-enemy-picker" aria-label="敌人">
+      <div className="mr-enemy-selected">
+        <span>{id ? <><Enemy id={id}/>{catalog[id as keyof typeof catalog]}</> : '无匹配敌怪'}</span>
+        {options.length > 0 && <button type="button" onClick={() => setPickerOpen(true)}>全部 ({options.length})</button>}
+      </div>
+      {options.length > 0 && (
+        <div className="mr-enemy-pills" role="group" aria-label="快速选择敌怪">
+          {options.slice(0, 24).map(([k, n]) => (
+            <button key={k} type="button" className="mr-enemy-pill" aria-pressed={k === id} onClick={() => choose(k)}>
+              <Enemy id={k}/><span>{n}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
     <label>批次<input aria-label="批次" type="number" min="1" max="30" value={batch} onChange={e=>setBatch(Number(e.target.value))}/></label>
     <label>数量<input aria-label="数量" type="number" min="1" max="9999" value={count} onChange={e=>setCount(Number(e.target.value))}/></label>
     <button type="button" disabled={!id||rows.length>=45||!Number.isInteger(batch)||!Number.isInteger(count)||batch<1||batch>30||count<1||count>9999}
       onClick={()=>{if(id)set([...rows,{id,name:catalog[id as keyof typeof catalog],count,batch}]);}}>添加怪种</button><input type="hidden" name="spawns" value={JSON.stringify(rows)}/>
+    {pickerOpen && (
+      <div className="m-modal-backdrop" onClick={() => setPickerOpen(false)}>
+        <section className="m-confirm" role="dialog" aria-modal="true" aria-label="选择敌怪" onClick={(e) => e.stopPropagation()}>
+          <div className="mr-modal-head">
+            <strong>选择敌怪（{options.length}）</strong>
+            <button type="button" aria-label="关闭敌怪列表" onClick={() => setPickerOpen(false)}><X size={15}/></button>
+          </div>
+          <input aria-label="筛选敌人" value={term} placeholder="搜索敌人名称" onChange={e=>search(e.target.value)}/>
+          <div className="mr-modal-list">
+            {options.map(([k, n]) => (
+              <button key={k} type="button" className="mr-modal-opt" aria-pressed={k === id} onClick={() => { choose(k); setPickerOpen(false); }}>
+                <span><Enemy id={k}/>{n}</span>
+                {k === id && <small>已选</small>}
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+    )}
   </fieldset>;
 }
 
@@ -242,16 +279,25 @@ export function syncManualReportOverlayStrip(
   live: boolean,
   round: number,
   match: Match | undefined,
+  hasActiveComp = false,
 ): boolean {
   const recordedCount = match ? sorted(match).length : 0;
-  if (!live || !round || recordedCount === 0 || window.PRTSCapture?.isRunning?.()) {
+  if (hasActiveComp || !live || !round || recordedCount === 0 || window.PRTSCapture?.isRunning?.()) {
     return false;
   }
   window.PRTSOverlay?.updateStrip?.(round, REPORT_BRAND.name, `R${round} · 已录 ${recordedCount} 回合`);
   return true;
 }
 
-export default function MatchReport({onGuide}:{onGuide?:()=>void}){
+export default function MatchReport({
+  onGuide,
+  sharedLanSync,
+  hasActiveComp,
+}: {
+  onGuide?: () => void;
+  sharedLanSync?: ReturnType<typeof useMobileLanSync>;
+  hasActiveComp?: boolean;
+}){
   const journal=window.PRTSJournal;
   const [snap,setSnap]=useState<Snapshot>({});
   const [selected,select]=useState(0);
@@ -261,22 +307,38 @@ export default function MatchReport({onGuide}:{onGuide?:()=>void}){
   const [busy,setBusy]=useState(false);
   const [confirmEnd,confirm]=useState(false);
   const [quickText,setQuickText]=useState('');
+  const [matchPickerOpen,setMatchPickerOpen]=useState(false);
   const progress=useRef<RoundSyncProgress>({id:'',handled:'',synchronized:false,pending:null});
-  const refresh=useCallback(()=>{
-    try{setSnap(JSON.parse(journal?.snapshot()??'{}'));}catch{notify('无法读取本机对局');}
+  const lastRawRef=useRef<string | null>(null);
+  const refresh=useCallback((force=false)=>{
+    if(!force && typeof document!=='undefined' && document.hidden)return;
+    const raw=journal?.snapshot()??'{}';
+    if(!force && raw===lastRawRef.current)return;
+    lastRawRef.current=raw;
+    try{setSnap(JSON.parse(raw));}catch{notify('无法读取本机对局');}
   },[journal]);
-  useEffect(()=>{refresh();const timer=setInterval(refresh,1200);return()=>clearInterval(timer);},[refresh]);
+  useEffect(()=>{
+    refresh(true);
+    const timer=setInterval(()=>refresh(false),1200);
+    const onVisibility=()=>{if(!document.hidden)refresh(true);};
+    document.addEventListener('visibilitychange',onVisibility);
+    return()=>{
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange',onVisibility);
+    };
+  },[refresh]);
   const active=snap.active?.started?snap.active:undefined;
   const match=selected?snap.history?.find(m=>m.started===selected)??active:active;
   const live=!!active && !active.ended && match===active;
   const current=active?.current;
-  useEffect(()=>{if(!editing&&live&&current)setRound(current);},[current,live]);
+  useEffect(()=>{if(!editing&&live&&current)setRound(current);},[current,editing,live]);
   useEffect(()=>{
-    syncManualReportOverlayStrip(live, round, match);
-  },[live,round,match]);
+    syncManualReportOverlayStrip(live, round, match, Boolean(hasActiveComp));
+  },[live,round,match,hasActiveComp]);
 
   const standalone = PRODUCT_BRAND.mode === 'telemetry';
-  const lanSync = useMobileLanSync();
+  const internalLanSync = useMobileLanSync(undefined, !sharedLanSync);
+  const lanSync = sharedLanSync ?? internalLanSync;
 
   const handleImportLanReport = useCallback((pcReport: BattleReport) => {
     const raw = buildLanJournalImportPayload(pcReport, lanSync.lan?.payload?.mobileCapture?.boss);
@@ -288,7 +350,7 @@ export default function MatchReport({onGuide}:{onGuide?:()=>void}){
     if (journal?.importLanMatch?.(raw)) {
       select(0);
       edit(false);
-      refresh();
+      refresh(true);
       const msg = '已同步图形战报，可一键存入相册';
       notify(msg);
       return msg;
@@ -311,23 +373,30 @@ export default function MatchReport({onGuide}:{onGuide?:()=>void}){
   const allSpawns = roundList.flatMap(([n, r]) => (r.spawns ?? []).map(sp => ({ round: n, ...sp })));
 
   const start=()=>{if(!journal?.start()){notify('无法开始记录，请重试');return;}
-    window.PRTSRound?.stop();setRound(1);select(0);edit(false);notify('已开始记录本局');refresh();};
+    window.PRTSRound?.stop();setRound(1);select(0);edit(false);notify('已开始记录本局');refresh(true);};
   const save=async(kind:'image'|'document')=>{if(!match||busy)return;setBusy(true);try{notify(await exportMatch(match,kind));}catch{notify('战报导出失败，请重试');}finally{setBusy(false);}};
-  const secondScreenOn = isSecondScreenActive(lanSync.lan);
+  const secondScreenOn = !sharedLanSync && isSecondScreenActive(lanSync.lan);
   useEffect(() => {
+    if (sharedLanSync) return;
     window.PRTSDisplay?.setSecondScreenMode(secondScreenOn);
-  }, [secondScreenOn]);
+  }, [sharedLanSync, secondScreenOn]);
 
   if (secondScreenOn && lanSync.lan) {
     return (
-      <MobileSecondScreen
-        lan={lanSync.lan}
-        onDisconnect={lanSync.disconnect}
-        onImportReport={handleImportLanReport}
-        productMode={standalone ? 'telemetry' : 'full'}
-      />
+      <Suspense fallback={<div style={{ padding: 16 }}>正在载入双屏看板…</div>}>
+        <MobileSecondScreen
+          lan={lanSync.lan}
+          onDisconnect={lanSync.disconnect}
+          onImportReport={handleImportLanReport}
+          productMode={standalone ? 'telemetry' : 'full'}
+        />
+      </Suspense>
     );
   }
+
+  const historyList = [...(snap.history ?? [])].reverse();
+  const activeMatchLabel = active?.ended ? '最近对局' : '当前对局';
+  const selectedMatchLabel = selected === 0 ? activeMatchLabel : date(selected);
 
   return <main className="match-report"><header>{standalone ? <img src={`${import.meta.env.BASE_URL}${PRODUCT_BRAND.faviconFile}`} width="28" height="28" alt=""/> : <strong>{REPORT_BRAND.name}</strong>}<h1>{REPORT_BRAND.mobileHeaderTitle}</h1>{onGuide && <button onClick={onGuide}><BookOpen size={16}/>游戏攻略</button>}</header>
     <MobileLanPanel
@@ -338,8 +407,14 @@ export default function MatchReport({onGuide}:{onGuide?:()=>void}){
     />
     <section>
       <div className="mr-bar"><h2>{live?'本局态势':'历史战报'}</h2>
-        {active&&<select aria-label="对局" value={selected} onChange={e=>{select(Number(e.target.value));edit(false);confirm(false);}}>
-          <option value={0}>{active.ended?'最近对局':'当前对局'}</option>{[...(snap.history??[])].reverse().map(m=><option key={m.started} value={m.started}>{date(m.started)}</option>)}</select>}
+        {active && (historyList.length > 0 ? (
+          <button type="button" className="mr-picker-trigger" aria-label="对局" onClick={() => setMatchPickerOpen(true)}>
+            <span>{selectedMatchLabel}</span>
+            <ChevronDown size={13}/>
+          </button>
+        ) : (
+          <span className="mr-picker-trigger is-static">{activeMatchLabel}</span>
+        ))}
       </div>
       {match && count > 0 && (
         <div className="mr-kpis">
@@ -352,7 +427,7 @@ export default function MatchReport({onGuide}:{onGuide?:()=>void}){
       {!match && <p>尚无对局记录</p>}
       <div className="mr-actions">{(!active||active.ended)&&<button onClick={start}><Plus size={16}/>开始记录</button>}
         {live&&<><RoundSync round={round} progress={progress} onRound={setRound}/><button onClick={()=>confirm(true)}><Flag size={16}/>结束本局</button></>}
-        {confirmEnd&&live&&<><button onClick={()=>{if(journal?.finish(String(active.started))){window.PRTSRound?.stop();confirm(false);edit(false);refresh();}else notify('结束记录失败');}}>确认结束</button><button onClick={()=>confirm(false)}>继续</button></>}
+        {confirmEnd&&live&&<><button onClick={()=>{if(journal?.finish(String(active.started))){window.PRTSRound?.stop();confirm(false);edit(false);refresh(true);}else notify('结束记录失败');}}>确认结束</button><button onClick={()=>confirm(false)}>继续</button></>}
       </div>
       {snap.error&&<p role="alert">本机战报暂时无法读取</p>}
     </section>
@@ -412,7 +487,7 @@ export default function MatchReport({onGuide}:{onGuide?:()=>void}){
               setQuickText('');
               edit(false);
               notify(`R${targetRound} 已录入`);
-              refresh();
+              refresh(true);
             }
           }}><ScanText size={14}/>解析填入</button>
         </div>
@@ -420,8 +495,8 @@ export default function MatchReport({onGuide}:{onGuide?:()=>void}){
           e.preventDefault();const form=new FormData(e.currentTarget);
           const data=Object.fromEntries(fields.map(k=>[k,form.get(k)===''?null:Number(form.get(k))]));
           if(!journal?.record(String(match.started),round,JSON.stringify({...data,note:form.get('note'),spawns:JSON.parse(String(form.get('spawns')||'[]'))}))){notify('请至少填入一项');return;}
-          edit(false);notify(`R${round} 已保存`);refresh();
-        }}><label>回合<select value={round} onChange={e=>setRound(Number(e.target.value))}>{Array.from({length:15},(_,i)=><option key={i} value={i+1}>R{i+1}</option>)}</select></label>
+          edit(false);notify(`R${round} 已保存`);refresh(true);
+        }}><div className="mr-round-pills" role="group" aria-label="选择回合">{Array.from({length:15},(_,i)=>i+1).map(n=><button key={n} type="button" aria-pressed={round===n} onClick={()=>setRound(n)}>R{n}</button>)}</div>
         {fields.map(k=><label key={k}>{fieldNames[k]}<input name={k} type="number" inputMode="numeric" min={0} max={1000000000} step={1} defaultValue={previous?.[k]??''} placeholder="—"/></label>)}
         <SpawnEditor initial={previous?.spawns??[]}/><label>备注<textarea name="note" maxLength={400} defaultValue={previous?.note??''}/></label><button>保存</button></form></>}
       {count===0&&<p>等待识别回合或从电脑端同步。</p>}
@@ -464,5 +539,27 @@ export default function MatchReport({onGuide}:{onGuide?:()=>void}){
     </section>}
     {!!count&&<footer><button disabled={busy} onClick={()=>save('image')}><ImageDown size={16}/>保存长图到相册</button><button disabled={busy} onClick={()=>save('document')}><FileDown size={16}/>导出文档</button></footer>}
     {message&&<p role="status">{message}</p>}
+    {matchPickerOpen && active && (
+      <div className="m-modal-backdrop" onClick={() => setMatchPickerOpen(false)}>
+        <section className="m-confirm" role="dialog" aria-modal="true" aria-label="选择查看对局" onClick={(e) => e.stopPropagation()}>
+          <div className="mr-modal-head">
+            <strong>选择对局</strong>
+            <button type="button" aria-label="关闭对局列表" onClick={() => setMatchPickerOpen(false)}><X size={15}/></button>
+          </div>
+          <div className="mr-modal-list">
+            <button type="button" className="mr-modal-opt" aria-pressed={selected === 0} onClick={() => { select(0); edit(false); confirm(false); setMatchPickerOpen(false); }}>
+              <span>{activeMatchLabel}</span>
+              {selected === 0 && <small>当前</small>}
+            </button>
+            {historyList.map((m) => (
+              <button key={m.started} type="button" className="mr-modal-opt" aria-pressed={selected === m.started} onClick={() => { select(m.started); edit(false); confirm(false); setMatchPickerOpen(false); }}>
+                <span>{date(m.started)}</span>
+                {selected === m.started && <small>当前</small>}
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+    )}
   </main>;
 }

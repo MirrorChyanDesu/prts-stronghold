@@ -1860,3 +1860,53 @@ test('LDPlayer source parsing and OCR window recognition support LDPlayer with p
     '明日方舟',
   );
 });
+
+test('HUD returns to its bottom anchor after peek and restores a collapsed drawer once', (t) => {
+  class HudWindow extends EventEmitter {
+    constructor({ x, y, width, height }) {
+      super();
+      this.bounds = { x, y, width, height };
+      this.webContents = Object.assign(new EventEmitter(), { send() {}, setWindowOpenHandler() {} });
+    }
+    getBounds() { return this.bounds; }
+    setBounds(bounds) { this.bounds = bounds; this.emit('moved'); }
+    isDestroyed() { return false; }
+    isVisible() { return false; }
+    close() { this.emit('closed'); }
+    destroy() { this.close(); }
+    loadURL() {}
+    setMenu() {}
+    setAlwaysOnTop() {}
+    setVisibleOnAllWorkspaces() {}
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-anchor-'));
+  const handlers = {};
+  const mainWindow = {
+    isDestroyed: () => false,
+    webContents: { mainFrame: { url: 'prts://app/' }, send() {} },
+  };
+  let restores = 0;
+  const overlay = installHudOverlay({
+    app: { getPath: () => dir }, mainWindow, product: loadProduct('stronghold'),
+    ipcMain: { handle: (name, handler) => { handlers[name] = handler; } },
+    Window: HudWindow, createPeekWatcher: () => ({ stop() {} }),
+    onCloseWhileCollapsed: () => {
+      assert.equal(overlay.getState().drawerCollapsed, false);
+      restores++;
+    },
+  });
+  t.after(() => { overlay.dispose(); fs.rmSync(dir, { recursive: true, force: true }); });
+  overlay.setScale('md');
+  overlay.setCollapsed(true);
+  overlay.openAtBounds({ x: 100, y: 1044 }, { drawerCollapsed: true });
+  overlay.setPeeking(true);
+  const win = overlay.getWindow();
+  assert.equal(win.getBounds().y, 800);
+  win.emit('moved'); // 系统可能延迟派发程序定位事件
+  overlay.setPeeking(false);
+  assert.equal(win.getBounds().y, 1044);
+  const sender = { sender: mainWindow.webContents, senderFrame: mainWindow.webContents.mainFrame };
+  handlers['hud-overlay-open'](sender, false);
+  handlers['hud-overlay-open'](sender, false);
+  assert.equal(restores, 1);
+});

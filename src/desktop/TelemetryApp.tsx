@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -20,6 +20,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Swords,
+  Unlock,
   User,
 } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
@@ -108,6 +109,27 @@ const ERROR_TEXT: Partial<Record<ReportStatus, string>> = {
 
 const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 
+function isSameHudCoreState(prev: HudOverlayState | null, next: HudOverlayState | null): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  return (
+    prev.open === next.open
+    && prev.locked === next.locked
+    && prev.scale === next.scale
+    && prev.collapsed === next.collapsed
+    && prev.drawerCollapsed === next.drawerCollapsed
+    && prev.shortcutAvailable === next.shortcutAvailable
+    && prev.shortcut === next.shortcut
+  );
+}
+
+const LiteTabPanel = React.memo(
+  function LiteTabPanel({ active, children }: { active: boolean; children: React.ReactNode }) {
+    return <div className="lite-tab-panel" hidden={!active}>{children}</div>;
+  },
+  (prev, next) => !prev.active && !next.active,
+);
+
 export default function TelemetryApp({
   previewApi,
   previewRail,
@@ -191,6 +213,9 @@ export default function TelemetryApp({
   const reportStorage = useReportPersistence({ records, setRecords, disabled: Boolean(previewApi) });
   const [openedKey, setOpenedKey] = useState<string | null>(null);
   const [tab, setTab] = useState<LiteTab>('cockpit');
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<LiteTab>>(() => new Set<LiteTab>(['cockpit']));
+  const liteMainRef = useRef<HTMLElement>(null);
+  const tabScrollTopRef = useRef<Partial<Record<LiteTab, number>>>({});
   const [status, setStatus] = useState<ReportStatus>('starting');
   const [failureReason, setFailureReason] = useState('');
   const [restarting, setRestarting] = useState(false);
@@ -218,9 +243,13 @@ export default function TelemetryApp({
       if (next.clientSource !== undefined) setClientSource(next.clientSource);
       if (next.placement !== undefined) setMumuPlacement(next.placement ?? null);
     };
-    const offHud = desktopAPI?.hud?.onState(next => { if (mounted) setHudState(next); });
+    const offHud = desktopAPI?.hud?.onState(next => {
+      if (mounted) setHudState(prev => (isSameHudCoreState(prev, next) ? prev : next));
+    });
     const offLayout = desktopAPI?.windowLayout?.onState?.(applyLayout);
-    void desktopAPI?.hud?.getState().then(next => { if (mounted) setHudState(next); }).catch(() => {});
+    void desktopAPI?.hud?.getState().then(next => {
+      if (mounted) setHudState(prev => (isSameHudCoreState(prev, next) ? prev : next));
+    }).catch(() => {});
     void desktopAPI?.windowLayout?.getMode().then(applyLayout).catch(() => {});
     return () => {
       mounted = false;
@@ -331,6 +360,26 @@ export default function TelemetryApp({
   const previewRound = previewFilter?.key === key ? previewFilter.round : replay ? 'all' : 'follow';
   const bossNumber = bossFilter?.key === key ? bossFilter.round : defaultBossRound(report);
   const liveRound = report?.current || report?.rounds.at(-1)?.number || null;
+
+  useEffect(() => {
+    setVisitedTabs(prev => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab]);
+
+  useEffect(() => {
+    tabScrollTopRef.current = {};
+    if (liteMainRef.current) liteMainRef.current.scrollTop = 0;
+  }, [key]);
+
+  useEffect(() => {
+    if (liteMainRef.current) {
+      liteMainRef.current.scrollTop = tabScrollTopRef.current[activeTab] ?? 0;
+    }
+  }, [activeTab]);
 
   const isEmulator = isEmulatorClientSource(clientSource);
   const emulatorLabel = emulatorShortLabel(clientSource);
@@ -500,6 +549,17 @@ export default function TelemetryApp({
             >
               <AppWindow size={13} />
               <span>悬浮窗</span>
+            </button>
+          )}
+          {desktopAPI?.hud && hudState?.open && hudState?.locked && (
+            <button
+              type="button"
+              className="lite-tool-btn is-highlight"
+              title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
+              onClick={() => void desktopAPI.hud?.setLocked(false)}
+            >
+              <Unlock size={13} />
+              <span>解锁穿透</span>
             </button>
           )}
 
@@ -712,7 +772,13 @@ export default function TelemetryApp({
       )}
 
       {/* Row 3: Scrollable Instrument Viewport */}
-      <main className="lite-main">
+      <main
+        ref={liteMainRef}
+        className="lite-main"
+        onScroll={(e) => {
+          tabScrollTopRef.current[activeTab] = e.currentTarget.scrollTop;
+        }}
+      >
         <div className="lite-main-inner d-report-shell">
           {!previewApi && (restarting || ERROR_TEXT[status]) && (
             <div className="d-warning d-report-error" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
@@ -750,37 +816,53 @@ export default function TelemetryApp({
             </section>
           ) : (
             <>
-              {activeTab === 'cockpit' && (
-                <LiteCockpitView
-                  report={report}
-                  seat={seat}
-                  live={liveView}
-                  status={status}
-                  npcapInstalled={npcapInstalled}
-                  history={records.history}
-                  onSelectRecord={openRecord}
-                  onSelectSeat={s => setPerspective({ key, seat: s })}
-                  onResetPerspective={() => setPerspective(null)}
-                  onJumpTab={setTab}
-                  onOpenHud={desktopAPI?.hud ? () => void desktopAPI.hud?.setOpen(true) : undefined}
-                />
+              {(activeTab === 'cockpit' || visitedTabs.has('cockpit')) && (
+                <LiteTabPanel active={activeTab === 'cockpit'}>
+                  <LiteCockpitView
+                    report={report}
+                    seat={seat}
+                    live={liveView}
+                    status={status}
+                    npcapInstalled={npcapInstalled}
+                    history={records.history}
+                    onSelectRecord={openRecord}
+                    onSelectSeat={s => setPerspective({ key, seat: s })}
+                    onResetPerspective={() => setPerspective(null)}
+                    onJumpTab={setTab}
+                    onOpenHud={desktopAPI?.hud ? () => void desktopAPI.hud?.setOpen(true) : undefined}
+                  />
+                </LiteTabPanel>
               )}
-              {activeTab === 'rounds' && (
-                <RoundMatrix key={key} report={report} seat={seat} live={liveView} onPreview={() => showPreview('all')} />
+              {(activeTab === 'rounds' || visitedTabs.has('rounds')) && (
+                <LiteTabPanel active={activeTab === 'rounds'}>
+                  <RoundMatrix key={key} report={report} seat={seat} live={liveView} onPreview={() => showPreview('all')} />
+                </LiteTabPanel>
               )}
-              {activeTab === 'deck' && <BattleReportDeckPool key={key} report={report} />}
-              {activeTab === 'telemetry' && <BattleReportTelemetry key={key} report={report} />}
-              {activeTab === 'boss' && (
-                <BossDamage report={report} seat={seat} number={bossNumber} onRound={selectBossRound} reference={null} onPreview={showPreview} />
+              {(activeTab === 'deck' || visitedTabs.has('deck')) && (
+                <LiteTabPanel active={activeTab === 'deck'}>
+                  <BattleReportDeckPool key={key} report={report} />
+                </LiteTabPanel>
               )}
-              {activeTab === 'preview' && (
-                <SpawnPreview
-                  key={key}
-                  report={report}
-                  live={liveView}
-                  filter={previewRound}
-                  onSelect={round => setPreviewFilter({ key, round })}
-                />
+              {(activeTab === 'telemetry' || visitedTabs.has('telemetry')) && (
+                <LiteTabPanel active={activeTab === 'telemetry'}>
+                  <BattleReportTelemetry key={key} report={report} />
+                </LiteTabPanel>
+              )}
+              {(activeTab === 'boss' || visitedTabs.has('boss')) && (
+                <LiteTabPanel active={activeTab === 'boss'}>
+                  <BossDamage report={report} seat={seat} number={bossNumber} onRound={selectBossRound} reference={null} onPreview={showPreview} />
+                </LiteTabPanel>
+              )}
+              {(activeTab === 'preview' || visitedTabs.has('preview')) && (
+                <LiteTabPanel active={activeTab === 'preview'}>
+                  <SpawnPreview
+                    key={key}
+                    report={report}
+                    live={liveView}
+                    filter={previewRound}
+                    onSelect={round => setPreviewFilter({ key, round })}
+                  />
+                </LiteTabPanel>
               )}
             </>
           )}

@@ -50,6 +50,52 @@ interface ProductManifest {
 
 const ROOT_DIR = import.meta.dirname;
 
+const HIGH_GROUND_BRANCH_RE = /^(速射手|秘术师|驭械术师|护佑者|行医|炮手|凝滞师|本源术师|链愈师|猎手|扩散术师|散射手|投掷手|炼金师|战术家|攻城手|群愈师|链术师|神射手|阵法术师|守望者|削弱者|回环射手|巫役|中坚术师|疗养师|医师|重射手|吟游者)$/;
+
+function buildSlimOperatorReferenceMetaSource(): string {
+  const raw = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT_DIR, 'src/data/operatorReference.json'), 'utf8'),
+  ) as {
+    date: string;
+    strategies: unknown[];
+    abilities: Record<string, { skills?: { name: string }[]; trait?: string[] }>;
+  };
+  const catalogMeta: Record<string, { skillNames: string[]; elevation: 'ground' | 'high' | 'both' }> = {};
+  for (const [name, ability] of Object.entries(raw.abilities || {})) {
+    const trait = (ability?.trait || []).join(' ');
+    let elevation: 'ground' | 'high' | 'both' = 'ground';
+    if (/全部位|可以放置于远程位/.test(trait)) {
+      elevation = 'both';
+    } else {
+      const branch = trait.match(/描述\s+(\S+)/)?.[1] ?? '';
+      if (HIGH_GROUND_BRANCH_RE.test(branch)) elevation = 'high';
+    }
+    catalogMeta[name] = {
+      skillNames: (ability?.skills || []).map(s => s.name),
+      elevation,
+    };
+  }
+  return [
+    'const HIGH_GROUND_BRANCH_RE = /^(速射手|秘术师|驭械术师|护佑者|行医|炮手|凝滞师|本源术师|链愈师|猎手|扩散术师|散射手|投掷手|炼金师|战术家|攻城手|群愈师|链术师|神射手|阵法术师|守望者|削弱者|回环射手|巫役|中坚术师|疗养师|医师|重射手|吟游者)$/;',
+    'export function computeOperatorElevation(trait) {',
+    "  if (/全部位|可以放置于远程位/.test(trait)) return 'both';",
+    "  const branch = trait.match(/描述\\s+(\\S+)/)?.[1] ?? '';",
+    "  return HIGH_GROUND_BRANCH_RE.test(branch) ? 'high' : 'ground';",
+    '}',
+    `export const REFERENCE_DATE = ${JSON.stringify(raw.date)};`,
+    `export const REFERENCE_STRATEGIES = ${JSON.stringify(raw.strategies)};`,
+    `export const OPERATOR_CATALOG_META = ${JSON.stringify(catalogMeta)};`,
+    'export function strategiesFor(text) {',
+    "  let remaining = text.replace(/[（(][^）)]*[）)]/g, '');",
+    '  return [...REFERENCE_STRATEGIES].sort((a, b) => b.name.length - a.name.length).filter(strategy => {',
+    '    if (!remaining.includes(strategy.name)) return false;',
+    "    remaining = remaining.replaceAll(strategy.name, '');",
+    '    return true;',
+    '  });',
+    '}',
+  ].join('\n');
+}
+
 function loadProduct(rawId: string | undefined): ProductManifest {
   const id = (rawId || 'stronghold').trim();
   if (id !== 'stronghold' && id !== 'telemetry') {
@@ -65,6 +111,12 @@ function productFlavorPlugin(product: ProductManifest, mode: string): Plugin {
 
   return {
     name: 'prts-product-flavor',
+    enforce: 'pre',
+    transform(_code, id) {
+      if (id.replace(/\\/g, '/').endsWith('/src/data/operatorReferenceMeta.ts')) {
+        return buildSlimOperatorReferenceMetaSource();
+      }
+    },
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
     },
@@ -148,6 +200,20 @@ export default defineConfig(({mode}) => {
     resolve: {
       alias: {
         '@': path.resolve(ROOT_DIR, '.'),
+      },
+    },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'data-opref', test: /[\\/]src[\\/]data[\\/]operatorReference\.json$/ },
+            ],
+          },
+        },
+      },
+      modulePreload: {
+        resolveDependencies: (_file, deps) => deps.filter(dep => !dep.includes('data-opref-')),
       },
     },
     server: {

@@ -1,11 +1,10 @@
 // 青逝痕 Tenkinoko 制作
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Share2, Sparkles, Star, Trash2 } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { equipmentNames, isCorrection, mentionedOperators, type GuideOperator } from '../mobile/guideContent';
-import { OperatorDetails } from '../components/OperatorDetails';
 import { StrategyBadge } from '../components/StrategyBadge';
 import { DesktopDialog } from './DesktopDialog';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
@@ -19,6 +18,8 @@ import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPrev
 import { useResolvedLineupImage } from './lineupImageStore';
 import { renderLineupInfographic } from './lineupInfographic';
 import { advanceMediaElementFallback } from '../shared/prtsEndpoints';
+
+const OperatorDetails = lazy(() => import('../components/OperatorDetails').then(m => ({ default: m.OperatorDetails })));
 
 const sessionGeneratedInfographicCache = new Map<string, string>();
 
@@ -341,7 +342,11 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
     </div>
     <div className="d-round-foot"><span>回合</span><div className="d-round-track" aria-label="选择回合">{Array.from({ length: 15 }, (_, index) => index + 1).map(value => <button key={value} data-round={value} aria-pressed={round === value} onClick={() => selectRound(value)}>R{value}</button>)}</div></div>
     {(dialog || operator) && <DesktopDialog title={dialogTitle} onClose={close}>
-      {operator && <OperatorDetails key={operator.name} operator={operator} equipmentTips={comp.equipmentTips} compId={comp.id} />}
+      {operator && (
+        <Suspense fallback={<div style={{ padding: 16 }}>正在加载干员详情…</div>}>
+          <OperatorDetails key={operator.name} operator={operator} equipmentTips={comp.equipmentTips} compId={comp.id} />
+        </Suspense>
+      )}
       {dialog === 'strategy' && <><h3>{comp.title}</h3><p>{comp.subtitle}</p><h3>构筑与适用条件</h3><p>{comp.coreHighlight}</p><StrategyBadge text={comp.strategist} detailed /><p>{comp.strategistTip}</p></>}
       {dialog === 'equipment' && <div className="d-equipment-list">{comp.equipmentTips.map((tip, index) => <article key={index} className={isCorrection(tip) ? 'is-correction' : ''}><div>{mentionedOperators(tip).slice(0, 2).map(name => <OperatorAvatar key={name} name={name} size="sm" />)}</div><p><EquipmentText text={tip} /></p></article>)}</div>}
       {dialog === 'mapPositions' && customMapPositions && <div className="w-dialog-wide"><WorkshopMapPreview mapPositions={customMapPositions} unitTiers={unitTiers} /></div>}

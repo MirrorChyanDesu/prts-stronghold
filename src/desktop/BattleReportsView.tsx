@@ -41,6 +41,23 @@ const shortStatus: Record<ReportStatus, string> = { starting: '启动中', waiti
 const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 type Tab = keyof typeof TABS;
 
+const ReportTabPanel = React.memo(
+  function ReportTabPanel({ active, children }: { active: boolean; children: React.ReactNode }) {
+    return <div className="d-report-tab-panel" hidden={!active}>{children}</div>;
+  },
+  (prev, next) => !prev.active && !next.active,
+);
+
+function shallowPropsEqual<T extends object>(prev: T, next: T): boolean {
+  const prevKeys = Object.keys(prev) as Array<keyof T>;
+  const nextKeys = Object.keys(next) as Array<keyof T>;
+  if (prevKeys.length !== nextKeys.length) return false;
+  for (const key of prevKeys) {
+    if (!Object.is(prev[key], next[key])) return false;
+  }
+  return true;
+}
+
 function BattleReportsViewInner({
   api,
   visible,
@@ -87,7 +104,11 @@ function BattleReportsViewInner({
   const [exported, setExported] = useState<ReportSummary | null>(null);
   const [leaderKey, setLeaderKey] = useState('');
   const [leaderImage, setLeaderImage] = useState<{ url: string; title: string } | null>(null);
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<Tab>>(() => new Set<Tab>([tab]));
   const prevLiveKeyRef = useRef<string | undefined>(undefined);
+  const reportPageRef = useRef<HTMLElement>(null);
+  const reportBodyRef = useRef<HTMLDivElement>(null);
+  const tabScrollTopRef = useRef<Partial<Record<Tab, { page: number; body: number }>>>({});
 
   const records = shared ? shared.records : localRecords;
   const setRecords = shared ? shared.setRecords : setLocalRecords;
@@ -178,8 +199,38 @@ function BattleReportsViewInner({
     setPreviewFilter(null);
     setTab(nextTab);
   };
+  useEffect(() => {
+    setVisitedTabs(prev => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab]);
+  useEffect(() => {
+    tabScrollTopRef.current = {};
+    if (reportPageRef.current) reportPageRef.current.scrollTop = 0;
+    if (reportBodyRef.current) reportBodyRef.current.scrollTop = 0;
+  }, [key]);
+  useEffect(() => {
+    if (!visible) return;
+    const saved = tabScrollTopRef.current[activeTab];
+    if (reportPageRef.current) reportPageRef.current.scrollTop = saved?.page ?? 0;
+    if (reportBodyRef.current) reportBodyRef.current.scrollTop = saved?.body ?? 0;
+  }, [activeTab, visible]);
   if (!hasOpened && !visible) return null;
-  return <main className="desktop-page d-report-page" hidden={!visible}>
+  const saveCurrentScroll = () => {
+    tabScrollTopRef.current[activeTab] = {
+      page: reportPageRef.current?.scrollTop ?? 0,
+      body: reportBodyRef.current?.scrollTop ?? 0,
+    };
+  };
+  return <main
+    ref={reportPageRef}
+    className="desktop-page d-report-page"
+    hidden={!visible}
+    onScroll={saveCurrentScroll}
+  >
     <section className="d-report-shell" aria-label="本地战报">
       <header className="d-report-context">
         <label className="d-match-select"><select aria-label="选择对局" value={entry && entry.key !== records.live?.key ? entry.key : ''}
@@ -236,33 +287,51 @@ function BattleReportsViewInner({
         </button>; })}
         {report?.difficulty && <small>{report.difficulty}</small>}
       </nav>
-      <div className="d-report-body">
-        {activeTab === 'rounds' && report && !soloStage && (
-          <SeatTelemetryStrip
-            report={report}
-            focusSeat={seat}
-            onSelectSeat={s => setPerspective({ key, seat: s })}
-            onResetPerspective={() => setPerspective(null)}
-            title="四席实时态势"
-          />
+      <div ref={reportBodyRef} className="d-report-body" onScroll={saveCurrentScroll}>
+        {(activeTab === 'rounds' || visitedTabs.has('rounds')) && (
+          <ReportTabPanel active={activeTab === 'rounds'}>
+            {report && !soloStage && (
+              <SeatTelemetryStrip
+                report={report}
+                focusSeat={seat}
+                onSelectSeat={s => setPerspective({ key, seat: s })}
+                onResetPerspective={() => setPerspective(null)}
+                title="四席实时态势"
+              />
+            )}
+            <RoundMatrix key={key} report={report} seat={seat} live={liveView} onPreview={() => showPreview('all')} />
+          </ReportTabPanel>
         )}
-        {activeTab === 'rounds' && <RoundMatrix key={key} report={report} seat={seat} live={liveView} onPreview={() => showPreview('all')} />}
-        {activeTab === 'deck' && (
-          <BattleReportDeckPool
-            key={key}
-            report={report}
-            suggestedOperatorNames={suggestedOperatorNames}
-            suggestedEquipNames={suggestedEquipNames}
-            compTitle={compTitle}
-          />
+        {(activeTab === 'deck' || visitedTabs.has('deck')) && (
+          <ReportTabPanel active={activeTab === 'deck'}>
+            <BattleReportDeckPool
+              key={key}
+              report={report}
+              suggestedOperatorNames={suggestedOperatorNames}
+              suggestedEquipNames={suggestedEquipNames}
+              compTitle={compTitle}
+            />
+          </ReportTabPanel>
         )}
-        {activeTab === 'telemetry' && <BattleReportTelemetry key={key} report={report} />}
-        {activeTab === 'boss' && <BossDamage report={report} seat={seat} number={bossNumber} onRound={selectBossRound} reference={leader &&
-          <LeaderInlineBar encounter={leader} round={bossNumber} hidden={hiddenLeader}
-            liveHp={report?.rounds.find(r => r.number === bossNumber)?.bossHp}
-            onOpen={() => { setLeaderKey(key); setLeaderImage(null); }} />} onPreview={showPreview} />}
-        {activeTab === 'preview' && <SpawnPreview key={key} report={report} live={liveView} filter={previewRound}
-          onSelect={round => setPreviewFilter({ key, round })} />}
+        {(activeTab === 'telemetry' || visitedTabs.has('telemetry')) && (
+          <ReportTabPanel active={activeTab === 'telemetry'}>
+            <BattleReportTelemetry key={key} report={report} />
+          </ReportTabPanel>
+        )}
+        {(activeTab === 'boss' || visitedTabs.has('boss')) && (
+          <ReportTabPanel active={activeTab === 'boss'}>
+            <BossDamage report={report} seat={seat} number={bossNumber} onRound={selectBossRound} reference={leader &&
+              <LeaderInlineBar encounter={leader} round={bossNumber} hidden={hiddenLeader}
+                liveHp={report?.rounds.find(r => r.number === bossNumber)?.bossHp}
+                onOpen={() => { setLeaderKey(key); setLeaderImage(null); }} />} onPreview={showPreview} />
+          </ReportTabPanel>
+        )}
+        {(activeTab === 'preview' || visitedTabs.has('preview')) && (
+          <ReportTabPanel active={activeTab === 'preview'}>
+            <SpawnPreview key={key} report={report} live={liveView} filter={previewRound}
+              onSelect={round => setPreviewFilter({ key, round })} />
+          </ReportTabPanel>
+        )}
       </div>
       {exported && <BattleReportExportDialog report={exported} onClose={() => setExported(null)} />}
       {leaderKey === key && leader && <>
@@ -278,7 +347,13 @@ function BattleReportsViewInner({
 
 const BattleReportsView = React.memo(
   BattleReportsViewInner,
-  (prev, next) => !prev.visible && !next.visible && prev.shared?.records.live?.key === next.shared?.records.live?.key,
+  (prev, next) => {
+    if (!prev.visible && !next.visible) {
+      return prev.shared?.records.live?.key === next.shared?.records.live?.key;
+    }
+    if (prev.visible !== next.visible) return false;
+    return shallowPropsEqual(prev, next);
+  },
 );
 
 export default BattleReportsView;

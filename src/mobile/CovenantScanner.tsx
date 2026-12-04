@@ -1,16 +1,28 @@
 // 青逝痕 Tenkinoko 制作
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScanLine, Square } from 'lucide-react';
 import { parseCovenantScan, type CovenantScan } from './covenantScan';
 
-export function useCovenantScanner(appliedId: string | undefined, onApply: (scan: CovenantScan) => void) {
+export function useCovenantScanner(
+  appliedId: string | undefined,
+  onApply: (scan: CovenantScan) => void,
+  active = true,
+) {
   const [scan, setScan] = useState<CovenantScan | null>(null);
   const [error, setError] = useState('');
+  const lastRawRef = useRef('');
+  const lastParsedRef = useRef<CovenantScan | null>(null);
   const native = window.PRTSScan;
-  const read = useCallback(() => {
+  const read = useCallback((force = false) => {
     if (!native) return null;
     try {
-      const result = parseCovenantScan(native.getState());
+      const raw = native.getState();
+      if (!force && raw === lastRawRef.current) {
+        return lastParsedRef.current;
+      }
+      lastRawRef.current = raw;
+      const result = parseCovenantScan(raw);
+      lastParsedRef.current = result;
       setScan(result);
       return result;
     } catch {
@@ -18,21 +30,45 @@ export function useCovenantScanner(appliedId: string | undefined, onApply: (scan
       return null;
     }
   }, [native]);
+  const isScanning = scan?.status === 'scanning' || scan?.status === 'permission';
+  const shouldPoll = active || isScanning;
   useEffect(() => {
     if (!native) return;
-    const poll = () => {
-      const result = read();
+    const poll = (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.hidden) return;
+      const result = read(force);
       if (result?.status === 'ready' && result.id && result.id !== appliedId) onApply(result);
     };
-    poll(); const timer = window.setInterval(poll, 320);
-    return () => window.clearInterval(timer);
-  }, [native, read, appliedId, onApply]);
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        poll(false);
+      }
+    };
+    const onExpanded = () => {
+      poll(true);
+    };
+    if (shouldPoll) {
+      poll(false);
+    }
+    const timer = shouldPoll ? window.setInterval(() => poll(false), 320) : null;
+    window.addEventListener('prts-overlay-expanded', onExpanded);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    return () => {
+      if (timer !== null) window.clearInterval(timer);
+      window.removeEventListener('prts-overlay-expanded', onExpanded);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+    };
+  }, [native, read, appliedId, onApply, shouldPoll]);
   const control = (action: 'start' | 'stop') => {
-    try { setError(''); native?.[action](); read(); }
+    try { setError(''); native?.[action](); read(true); }
     catch { setError('识别操作未完成，请重试。'); }
   };
   const applyPartial = (id: string) => {
-    const current = read();
+    const current = read(true);
     if (current?.id === id && current.status === 'incomplete') onApply(current);
   };
   return {

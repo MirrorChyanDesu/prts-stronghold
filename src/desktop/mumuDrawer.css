@@ -1148,3 +1148,47 @@
   max-width: 100%;
   overflow-x: auto;
 }
+
+@media (max-width: 440px) {
+  .mumu-topbar {
+    padding: 0 6px;
+    gap: 4px;
+  }
+
+  .mumu-topbar-left {
+    gap: 4px;
+  }
+
+  .mumu-brand-chip {
+    padding: 2px 5px;
+    font-size: 10.5px;
+  }
+
+  .mumu-source-pill {
+    padding: 2px 5px;
+    font-size: 10.5px;
+  }
+
+  .mumu-top-actions {
+    gap: 3px;
+  }
+
+  .mumu-top-btn {
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+
+  .mumu-top-btn.is-compact-icon {
+    width: 24px;
+    padding: 0;
+  }
+
+  .mumu-top-btn.is-compact-icon > span {
+    display: none;
+  }
+
+  .mumu-drawer .d-hotupdate-btn.is-compact {
+    padding: 0 5px;
+    font-size: 10px;
+  }
+}

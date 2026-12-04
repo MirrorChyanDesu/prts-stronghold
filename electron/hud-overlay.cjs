@@ -168,8 +168,21 @@ function resolveHudDisplayWorkArea({ screenApi, mainWindow, initialBounds }) {
   }
 }
 
-function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, onExpandDrawer, createPeekWatcher }) {
+function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, onExpandDrawer, onCloseWhileCollapsed, createPeekWatcher, Window = BrowserWindow }) {
   let hudWindow = null;
+  let userAnchorPosition = null;
+  let programmedPosition = null;
+  let settingBounds = false;
+
+  function setHudBounds(bounds) {
+    programmedPosition = { x: bounds.x, y: bounds.y };
+    settingBounds = true;
+    try {
+      hudWindow.setBounds(bounds);
+    } finally {
+      settingBounds = false;
+    }
+  }
   let readyShowTimer = null;
   let peekWatcher = null;
   let registeredCollapseShortcut = null;
@@ -257,14 +270,14 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     const target = getHudDimensions(state.scale, isEffectivelyCollapsed());
     const prev = hudWindow.getBounds();
     const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: prev });
-    const nextBounds = computeAnchoredHudBounds(prev, target, workArea);
+    const nextBounds = computeAnchoredHudBounds({ ...prev, ...userAnchorPosition }, target, workArea);
     if (
       nextBounds.x !== prev.x
       || nextBounds.y !== prev.y
       || nextBounds.width !== prev.width
       || nextBounds.height !== prev.height
     ) {
-      hudWindow.setBounds(nextBounds);
+      setHudBounds(nextBounds);
     }
   }
 
@@ -283,7 +296,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
 
   function broadcast() {
     if (!mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('hud-overlay-state', state);
+      mainWindow.webContents.send('hud-overlay-state', { ...state, report: null });
     }
     if (hudWindow && !hudWindow.isDestroyed()) {
       hudWindow.webContents.send('hud-overlay-state', state);
@@ -328,7 +341,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: current });
       const clamped = clampHudBoundsToWorkArea(current, workArea);
       if (clamped.x !== current.x || clamped.y !== current.y || clamped.width !== current.width || clamped.height !== current.height) {
-        hudWindow.setBounds(clamped);
+        setHudBounds(clamped);
       }
     } catch {
       // ignore bounds query errors
@@ -363,13 +376,13 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     const clampedInitial = clampHudBoundsToWorkArea({ x: rawX, y: rawY, width, height }, workArea);
     const safeGpu = isSafeGpuMode({ argv: process.argv, commandLine: app?.commandLine });
 
-    hudWindow = new BrowserWindow({
+    hudWindow = new Window({
       title: `${product.shortName || 'PRTS'} 微缩遥测条`,
       x: clampedInitial.x,
       y: clampedInitial.y,
       width: clampedInitial.width,
       height: clampedInitial.height,
-      minWidth: 360,
+      minWidth: 460,
       minHeight: 30,
       maxWidth: 720,
       maxHeight: 360,
@@ -390,6 +403,15 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
         nodeIntegration: false,
         sandbox: !safeGpu,
       },
+    });
+    userAnchorPosition = { x: rawX, y: rawY };
+    programmedPosition = clampedInitial;
+    hudWindow.on('moved', () => {
+      if (settingBounds || !hudWindow || hudWindow.isDestroyed()) return;
+      const { x, y } = hudWindow.getBounds();
+      if (programmedPosition?.x === x && programmedPosition.y === y) return;
+      programmedPosition = null;
+      userAnchorPosition = { x, y };
     });
     hudWindow.setMenu(null);
     hudWindow.setAlwaysOnTop(true, 'screen-saver');
@@ -470,6 +492,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       syncPeekWatcher();
       return broadcast();
     }
+    const wasDrawerCollapsed = state.drawerCollapsed;
     clearReadyShowTimer();
     stopPeekWatcher();
     if (hudWindow && !hudWindow.isDestroyed()) {
@@ -477,6 +500,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       hudWindow = null;
     }
     state = { ...state, open: false, locked: false, peeking: false, drawerCollapsed: false };
+    if (wasDrawerCollapsed) onCloseWhileCollapsed?.();
     return broadcast();
   }
 
@@ -504,7 +528,8 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
         : (Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : preset.height);
       const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: bounds });
       const clamped = clampHudBoundsToWorkArea({ x: Math.round(bounds.x), y: Math.round(bounds.y), width, height }, workArea);
-      win.setBounds(clamped);
+      userAnchorPosition = { x: Math.round(bounds.x), y: Math.round(bounds.y) };
+      setHudBounds(clamped);
       if (existed || win.isVisible()) {
         revealHudWindow();
       }
@@ -589,13 +614,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     if (!normalized) return state;
     state = { ...state, scale: normalized };
     persistPrefs({ scale: normalized });
-    if (hudWindow && !hudWindow.isDestroyed()) {
-      const target = getHudDimensions(normalized, isEffectivelyCollapsed());
-      const prev = hudWindow.getBounds();
-      const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: prev });
-      const clamped = computeAnchoredHudBounds(prev, target, workArea);
-      hudWindow.setBounds(clamped);
-    }
+    applyAnchoredSize();
     return broadcast();
   }
 

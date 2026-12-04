@@ -123,6 +123,15 @@ export type MobileAction =
   | { type: 'clearBans' }
   | { type: 'newMatch' };
 
+function sameStringArray(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  if (!a) return b.length === 0;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function mobileReducer(state: MobileSession, action: MobileAction): MobileSession {
   switch (action.type) {
     case 'applyScan': {
@@ -142,17 +151,31 @@ export function mobileReducer(state: MobileSession, action: MobileAction): Mobil
       const cleanBans = [...new Set(action.bannedCovenants.filter(name => covenantNames.has(name)))];
       const clampedRound = Math.max(1, Math.min(15, Math.trunc(action.round || 1)));
       const nextCompId = state.compId || (action.selectedCompId && isAcceptableCompId(action.selectedCompId) ? action.selectedCompId : null);
-      const nextRounds = nextCompId ? { ...state.rounds, [nextCompId]: clampedRound } : state.rounds;
+      const roundChanged = Boolean(nextCompId && state.rounds[nextCompId] !== clampedRound);
+      const nextRounds = roundChanged && nextCompId ? { ...state.rounds, [nextCompId]: clampedRound } : state.rounds;
+      const applyBans = cleanBans.length > 0;
+      const bansSame = !applyBans || sameStringArray(state.bans.bannedCovenants, cleanBans);
+      const scanSame = !applyBans || (
+        state.scanId === 'lan-sync'
+        && state.scanComplete === true
+        && (state.confirmedCovenants?.length ?? 0) === covenantNames.size
+      );
+      if (nextCompId === state.compId && nextRounds === state.rounds && bansSame && scanSame) {
+        return state;
+      }
+      const nextBans = applyBans
+        ? (bansSame ? state.bans : { ...state.bans, bannedCovenants: cleanBans })
+        : state.bans;
       return {
         ...state,
         compId: nextCompId,
         rounds: nextRounds,
-        ...(cleanBans.length > 0
+        ...(applyBans
           ? {
               scanId: 'lan-sync',
               scanComplete: true,
-              confirmedCovenants: [...covenantNames],
-              bans: { ...state.bans, bannedCovenants: cleanBans },
+              confirmedCovenants: scanSame && state.confirmedCovenants ? state.confirmedCovenants : [...covenantNames],
+              bans: nextBans,
             }
           : {}),
       };
@@ -164,9 +187,22 @@ export function mobileReducer(state: MobileSession, action: MobileAction): Mobil
       const cleanBans = [...new Set(action.bannedCovenants.filter(name => covenantNames.has(name)))];
       const clampedRound = action.round >= 1 ? Math.max(1, Math.min(15, Math.trunc(action.round))) : 0;
       const nextCaptureRound = clampedRound > 0 ? clampedRound : base.captureRound;
-      const nextRounds = base.compId && clampedRound > 0
+      const roundChanged = Boolean(base.compId && clampedRound > 0 && base.rounds[base.compId] !== clampedRound);
+      const nextRounds = roundChanged && base.compId
         ? { ...base.rounds, [base.compId]: clampedRound }
         : base.rounds;
+      const bansSame = !action.bansConfirmed || sameStringArray(base.bans.bannedCovenants, cleanBans);
+      const scanSame = !action.bansConfirmed || (
+        base.scanId === scanId
+        && base.scanComplete === true
+        && (base.confirmedCovenants?.length ?? 0) === covenantNames.size
+      );
+      if (!isNewVpnMatch && nextRounds === base.rounds && nextCaptureRound === base.captureRound && bansSame && scanSame) {
+        return state;
+      }
+      const nextBans = action.bansConfirmed
+        ? (bansSame ? base.bans : { ...base.bans, bannedCovenants: cleanBans })
+        : base.bans;
       return {
         ...base,
         rounds: nextRounds,
@@ -175,8 +211,8 @@ export function mobileReducer(state: MobileSession, action: MobileAction): Mobil
           ? {
               scanId,
               scanComplete: true,
-              confirmedCovenants: [...covenantNames],
-              bans: { ...base.bans, bannedCovenants: cleanBans },
+              confirmedCovenants: scanSame && base.confirmedCovenants ? base.confirmedCovenants : [...covenantNames],
+              bans: nextBans,
             }
           : {}),
       };
