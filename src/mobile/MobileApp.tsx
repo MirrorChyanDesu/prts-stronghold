@@ -85,11 +85,12 @@ import {
 } from '../shared/plazaSyncStore';
 import { importLineupFromShareInput } from '../shared/lineupShareCode';
 import { workshopLineupToMetaCompGuide } from '../desktop/lineupWorkshopModel';
-import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from '../desktop/desktopTheme';
+import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from '../desktop/desktopTheme';
 import './mobile.css';
 import { MobileHotUpdateControl, type MobileHotUpdateSummary } from './MobileHotUpdateControl';
 import './telemetryMobile.css';
 import './mobileClosureTheme.css';
+import './mobileTerminalThemes.css';
 
 const MOBILE_IMPORTED_COMPS_KEY = 'prts-mobile-imported-comps-v1';
 
@@ -1073,9 +1074,24 @@ export default function MobileApp() {
           </button>
           <div className="m-sysmenu-theme-row">
             <span className="m-sysmenu-row-label"><Palette size={14} /><span>界面主题</span></span>
-            <div className="m-sysmenu-theme-seg" role="group" aria-label="主题切换">
-              <button type="button" className={themeId === 'endfield' ? 'is-active' : ''} onClick={() => handleSelectTheme('endfield')}>工业黑金</button>
-              <button type="button" className={themeId === 'closure' ? 'is-active is-closure' : ''} onClick={() => handleSelectTheme('closure')}>可露希尔</button>
+            <div className="m-sysmenu-theme-seg" role="radiogroup" aria-label="主题切换">
+              {TERMINAL_THEMES.map((t) => {
+                const active = themeId === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={active ? `is-active is-${t.id}` : undefined}
+                    title={`${t.fullTitle}：${t.subtitle}`}
+                    onClick={() => handleSelectTheme(t.id)}
+                  >
+                    <span className={`m-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
           <div className="m-sysmenu-list">

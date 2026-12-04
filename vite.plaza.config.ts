@@ -11,7 +11,7 @@ const STRONGHOLD_MANIFEST = JSON.parse(
   fs.readFileSync(path.resolve(ROOT_DIR, 'products/stronghold/product.json'), 'utf8'),
 );
 
-const WEBP_ASSET_RE = /\/assets\/(avatars|boss-routes|battlefields|aistudio|strategies)\/([^"'`)\s\\]+?)\.png\b/gi;
+const WEBP_ASSET_RE = /\/assets\/(avatars|battlefields|aistudio|strategies)\/([^"'`)\s\\]+?)\.png\b/gi;
 const HIGH_GROUND_BRANCH_RE = /^(速射手|秘术师|驭械术师|护佑者|行医|炮手|凝滞师|本源术师|链愈师|猎手|扩散术师|散射手|投掷手|炼金师|战术家|攻城手|群愈师|链术师|神射手|阵法术师|守望者|削弱者|回环射手|巫役|中坚术师|疗养师|医师|重射手|吟游者)$/;
 
 function buildSlimOperatorReferenceMetaSource(): string {
@@ -112,7 +112,7 @@ function plazaPagesPlugin(): Plugin {
       );
 
       // Strip desktop-only heavy audio/BGM & 7.53 MB local fonts from public web bundle
-      const allowedPublicDirs = new Set(['avatars', 'bonds', 'strategies', 'battlefields', 'boss-routes', 'aistudio']);
+      const allowedPublicDirs = new Set(['avatars', 'bonds', 'strategies', 'battlefields', 'aistudio']);
       const assetsDir = path.join(outDir, 'assets');
       if (fs.existsSync(assetsDir)) {
         for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {

@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { COMMUNITY_COMPS } from '../data/communityComps';
 import {
-  calculateStackingProjection,
   directionToRadians,
   evaluateCompUnderBans,
   extractConciseEffectBadges,
@@ -25,7 +24,6 @@ import {
   SUB_COVENANT_GUIDES,
   TACTICAL_MAPS,
   TRANSFER_ITEM_RECIPES,
-  UNIVERSAL_STACKERS,
   BAN_SENSITIVE_OPERATORS,
 } from '../data/strongholdData';
 import { PRTS_OPERATOR_TIERS, resolveOperatorAvatars } from '../data/prtsAvatars';
@@ -48,26 +46,6 @@ test('isInsideBossDangerZone and getStageRiskSummary accurately analyze tactical
   assert.equal(summary.defenderCount, 1);
   assert.equal(summary.medicCount, 1);
   assert.equal(summary.dpsCount, 6);
-});
-
-test('calculateStackingProjection computes Saria clone, Mon3tr cap, and Amiya uncapped bonus', () => {
-  const result = calculateStackingProjection({
-    activeFieldIds: ['pallas', 'saria', 'mon3tr', 'amiya', 'warfarin'],
-    activeBenchIds: ['astgenne', 'quercus'],
-    frontTargetSellPrice: 6,
-    combatTriggerCount: 10,
-    baseStacksPerTrigger: 3,
-    baseCombatCap: 20,
-    rounds: 5,
-  });
-
-  assert.equal(result.restPhaseStacksPerRound, 78);
-  assert.equal(result.effectiveCombatCap, 32);
-  assert.equal(result.combatStacksPerRound, 64);
-  assert.equal(result.totalStacksPerRound, 142);
-  assert.equal(result.projectedTotalStacks, 710);
-  assert.equal(result.foresight80Unlocked, true);
-  assert.equal(result.foresight190Unlocked, true);
 });
 
 test('getRecommendedPaceForRound resolves exact round pace for Ursus Eunectes Gravel comp', () => {
@@ -362,7 +340,7 @@ test('TRANSFER_ITEM_RECIPES and COVENANT_SHORT_DESCRIPTIONS cover all 18 synthes
   }
 });
 
-test('All operators across META_COMPS, COVENANT_GUIDES, SUB_COVENANT_GUIDES, UNIVERSAL_STACKERS, and BAN_SENSITIVE_OPERATORS resolve to valid PRTS avatars and canonical tiers', () => {
+test('All operators across META_COMPS, COVENANT_GUIDES, SUB_COVENANT_GUIDES, and BAN_SENSITIVE_OPERATORS resolve to valid PRTS avatars and canonical tiers', () => {
   const allOperatorNames = new Set<string>();
 
   for (const comp of META_COMPS) {
@@ -373,9 +351,6 @@ test('All operators across META_COMPS, COVENANT_GUIDES, SUB_COVENANT_GUIDES, UNI
   }
   for (const cov of [...COVENANT_GUIDES, ...SUB_COVENANT_GUIDES]) {
     for (const op of cov.operators) allOperatorNames.add(op.name);
-  }
-  for (const st of UNIVERSAL_STACKERS) {
-    allOperatorNames.add(st.name);
   }
   for (const b of BAN_SENSITIVE_OPERATORS) {
     allOperatorNames.add(b.name);

@@ -1,0 +1,965 @@
+/* 青逝痕 Tenkinoko 制作 */
+/* ===== 桌面端 PRTS Wiki 官方终端双主题：「卫戍协议终端 (protocol)」&「乌萨斯齐心团 (ursus)」 ===== */
+
+html[data-theme="protocol"] {
+  --bg-canvas: #091214;
+  --bg-surface: #0f1c1f;
+  --bg-elevated: #15272b;
+  --border-hairline: #244348;
+  --border-active: #1de2b0;
+  --accent-endfield: #ebb935;
+  --accent-endfield-fg: #081312;
+  --accent-prts: #1de2b0;
+  --accent-danger: #ff5c5c;
+  --accent-crisis: #ff5c5c;
+  --text-primary: #eafaf5;
+  --text-secondary: #a4cbc3;
+  --text-muted: #6d968f;
+  --d-line: #244348;
+
+  --tt-canvas: #091214;
+  --tt-surface: #0f1c1f;
+  --tt-surface-2: #122226;
+  --tt-elevated: #15272b;
+  --tt-topbar: #0b1619;
+  --tt-line: #244348;
+  --tt-line-soft: #1a3236;
+  --tt-border-active: #1de2b0;
+  --tt-brand: #0e6b58;
+  --tt-brand-hover: #13856e;
+  --tt-brand-fg: #eafaf5;
+  --tt-accent: #1de2b0;
+  --tt-accent-hi: #0fd4a3;
+  --tt-accent-fg: #081312;
+  --tt-accent-soft: rgba(29, 226, 176, 0.14);
+  --tt-accent-border: rgba(29, 226, 176, 0.48);
+  --tt-cta: #ebb935;
+  --tt-cta-hover: #f7ca4d;
+  --tt-cta-fg: #081312;
+  --tt-cta-soft: rgba(235, 185, 53, 0.16);
+  --tt-info: #5ac8fa;
+  --tt-info-soft: rgba(90, 200, 250, 0.14);
+  --tt-danger: #ff5c5c;
+  --tt-danger-soft: rgba(255, 92, 92, 0.16);
+  --tt-text: #eafaf5;
+  --tt-text-sec: #a4cbc3;
+  --tt-text-muted: #6d968f;
+  --tt-shadow: rgba(4, 14, 16, 0.62);
+  --tt-card-bg: linear-gradient(180deg, rgba(21, 39, 43, 0.94) 0%, rgba(12, 24, 27, 0.97) 100%);
+  --tt-bg-pattern:
+    radial-gradient(ellipse 64% 40% at 10% 8%, rgba(29, 226, 176, 0.14), transparent 58%),
+    radial-gradient(ellipse 58% 36% at 90% 6%, rgba(235, 185, 53, 0.10), transparent 58%),
+    linear-gradient(to right, rgba(29, 226, 176, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(29, 226, 176, 0.06) 1px, transparent 1px),
+    #091214;
+  --tt-bg-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px, 100% 100%;
+  --tt-hud-intel-bg: linear-gradient(90deg, rgba(14, 107, 88, 0.34) 0%, rgba(11, 22, 25, 0.94) 55%, rgba(15, 28, 31, 0.94) 100%);
+  --tt-hud-boss-bg: linear-gradient(90deg, rgba(64, 20, 24, 0.92) 0%, rgba(15, 28, 31, 0.94) 58%, rgba(21, 39, 43, 0.94) 100%);
+}
+
+html[data-theme="ursus"] {
+  --bg-canvas: #130f0d;
+  --bg-surface: #1c1613;
+  --bg-elevated: #271e1a;
+  --border-hairline: #4d352b;
+  --border-active: #f29b24;
+  --accent-endfield: #f29b24;
+  --accent-endfield-fg: #180f0a;
+  --accent-prts: #7ec4bc;
+  --accent-danger: #ff5a36;
+  --accent-crisis: #ff5a36;
+  --text-primary: #f7efe6;
+  --text-secondary: #cfb9a5;
+  --text-muted: #967e6b;
+  --d-line: #4d352b;
+
+  --tt-canvas: #130f0d;
+  --tt-surface: #1c1613;
+  --tt-surface-2: #221a17;
+  --tt-elevated: #271e1a;
+  --tt-topbar: #18120f;
+  --tt-line: #4d352b;
+  --tt-line-soft: #38261e;
+  --tt-border-active: #f29b24;
+  --tt-brand: #9e311b;
+  --tt-brand-hover: #bd3b21;
+  --tt-brand-fg: #fff4e8;
+  --tt-accent: #f29b24;
+  --tt-accent-hi: #ffba49;
+  --tt-accent-fg: #180f0a;
+  --tt-accent-soft: rgba(242, 155, 36, 0.15);
+  --tt-accent-border: rgba(242, 155, 36, 0.5);
+  --tt-cta: #f29b24;
+  --tt-cta-hover: #ffba49;
+  --tt-cta-fg: #180f0a;
+  --tt-cta-soft: rgba(242, 155, 36, 0.16);
+  --tt-info: #7ec4bc;
+  --tt-info-soft: rgba(56, 132, 136, 0.18);
+  --tt-danger: #ff5a36;
+  --tt-danger-soft: rgba(204, 65, 37, 0.22);
+  --tt-text: #f7efe6;
+  --tt-text-sec: #cfb9a5;
+  --tt-text-muted: #967e6b;
+  --tt-shadow: rgba(10, 5, 4, 0.66);
+  --tt-card-bg: linear-gradient(180deg, rgba(39, 30, 26, 0.95) 0%, rgba(22, 17, 14, 0.97) 100%);
+  --tt-bg-pattern:
+    radial-gradient(ellipse 62% 38% at 90% 6%, rgba(242, 155, 36, 0.15), transparent 58%),
+    radial-gradient(ellipse 64% 42% at 10% 10%, rgba(204, 65, 37, 0.18), transparent 60%),
+    repeating-linear-gradient(135deg, rgba(242, 155, 36, 0.032) 0 12px, rgba(0, 0, 0, 0.08) 12px 24px),
+    #130f0d;
+  --tt-bg-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  --tt-hud-intel-bg: linear-gradient(90deg, rgba(158, 49, 27, 0.42) 0%, rgba(24, 18, 15, 0.94) 55%, rgba(39, 30, 26, 0.94) 100%);
+  --tt-hud-boss-bg: linear-gradient(90deg, rgba(158, 49, 27, 0.68) 0%, rgba(28, 22, 19, 0.94) 58%, rgba(39, 30, 26, 0.94) 100%);
+}
+
+/* ==================== GLOBAL BACKGROUND & SCROLLBARS ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]):not(.prts-hud-transparent) body {
+  background: var(--tt-bg-pattern) !important;
+  background-size: var(--tt-bg-size) !important;
+  color: var(--tt-text);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]).prts-hud-transparent,
+html:is([data-theme="protocol"], [data-theme="ursus"]).prts-hud-transparent body,
+html:is([data-theme="protocol"], [data-theme="ursus"]).prts-hud-transparent #root {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .desktop-app {
+  --d-line: var(--tt-line);
+  --d-muted: var(--tt-text-sec);
+  --d-gold: var(--tt-cta);
+  --d-teal: var(--tt-accent);
+  background: transparent;
+  color: var(--tt-text);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) ::-webkit-scrollbar-track {
+  background: var(--tt-canvas);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) ::-webkit-scrollbar-thumb {
+  background: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) ::-webkit-scrollbar-thumb:hover {
+  background: var(--tt-accent);
+}
+
+/* ==================== GLOBAL TOPBAR & SYSTEM MENU ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-header {
+  background: var(--tt-topbar);
+  border-bottom: 2px solid var(--tt-line);
+  box-shadow: 0 4px 18px var(--tt-shadow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-brand-mark,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-brand-chip,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-wordmark b {
+  background: linear-gradient(135deg, var(--tt-brand) 0%, var(--tt-accent) 100%);
+  color: var(--tt-accent-fg);
+  box-shadow: 2px 2px 0 var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-wordmark,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-wordmark strong {
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-wordmark small {
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a {
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a .d-nav-code {
+  color: var(--tt-info);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a:hover {
+  color: var(--tt-text);
+  background: var(--tt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a[aria-current="page"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a[aria-current] {
+  background: var(--tt-brand);
+  color: var(--tt-brand-fg);
+  border-color: var(--tt-accent);
+  box-shadow: 0 2px 0 var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a[aria-current="page"] .d-nav-code,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a[aria-current] .d-nav-code {
+  color: var(--tt-cta);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-icon {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-button:hover:not(:disabled),
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-icon:hover:not(:disabled) {
+  background: var(--tt-surface-2);
+  border-color: var(--tt-accent);
+  color: #ffffff;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-primary {
+  background: var(--tt-cta);
+  border-color: var(--tt-cta-hover);
+  color: var(--tt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-primary:hover:not(:disabled) {
+  background: var(--tt-cta-hover);
+  border-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-text-button {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-button.d-ticket-top-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-tool-btn.d-ticket-top-btn {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-accent-soft);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-button.d-ticket-top-btn:hover:not(:disabled),
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-tool-btn.d-ticket-top-btn:hover:not(:disabled) {
+  border-color: var(--tt-accent);
+  background: var(--tt-brand);
+  color: var(--tt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pin-icon-btn.is-pinned,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pin-btn.is-pinned {
+  border-color: var(--tt-accent);
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-alert-btn {
+  border-color: var(--tt-cta);
+  background: var(--tt-cta-soft);
+  color: var(--tt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-alert-btn.is-ready {
+  background: var(--tt-cta);
+  color: var(--tt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-trigger.is-open {
+  border-color: var(--tt-accent);
+  background: var(--tt-brand);
+  color: var(--tt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-dot,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-ticket-badge {
+  background: var(--tt-danger);
+  color: #ffffff;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-popover {
+  background: linear-gradient(180deg, var(--tt-surface) 0%, var(--tt-canvas) 100%);
+  border-color: var(--tt-line);
+  box-shadow: 0 18px 46px var(--tt-shadow);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-account {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-account-meta strong {
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-account-meta small,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-label,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-item-meta {
+  color: var(--tt-text-muted);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-avatar {
+  background: linear-gradient(135deg, var(--tt-brand) 0%, var(--tt-accent) 100%);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-theme-seg {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-theme-seg button {
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-item {
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-item:hover {
+  background: var(--tt-accent-soft);
+  border-color: var(--tt-accent-border);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sysmenu-item-meta.is-live {
+  color: var(--tt-info);
+}
+
+/* ==================== DOMAIN 01: META COMPS & GUIDE ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .desktop-page {
+  background-color: transparent;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-panel,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-ban-panel,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-comps-panel,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pick-side,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-guide-shell,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-guide-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-guide-stage-panel {
+  background-color: var(--tt-surface);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pick-side > .d-section-head h1,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-success {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-step {
+  background: linear-gradient(135deg, var(--tt-brand), var(--tt-accent));
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-comp-card {
+  background: var(--tt-card-bg);
+  border-color: var(--tt-line);
+  box-shadow: 0 6px 18px var(--tt-shadow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-comp-card:hover {
+  border-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-comp-card.is-selected {
+  border-color: var(--tt-cta);
+  box-shadow: 0 0 0 1px var(--tt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-card-kicker > span:first-child {
+  background: var(--tt-accent-soft);
+  border-color: var(--tt-accent-border);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-card-author {
+  background: var(--tt-info-soft);
+  border-color: var(--tt-line);
+  color: var(--tt-info);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-card-enter {
+  color: var(--tt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-tags > span {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sequence-tabs,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-source-tabs,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-tabs,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-source-row,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-scan-status {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-sequence-tabs button[aria-pressed="true"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-tabs button[aria-pressed="true"] {
+  background: var(--tt-cta);
+  color: var(--tt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-source-tabs button[aria-pressed="true"] {
+  background: var(--tt-accent);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-ban-grid button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pill {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-ban-grid button:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pill:hover {
+  border-color: var(--tt-accent);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pill[aria-pressed="true"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pill.is-active {
+  background: var(--tt-brand);
+  border-color: var(--tt-accent);
+  color: var(--tt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-ban-grid button.is-banned,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pill.is-banned {
+  background: var(--tt-danger-soft);
+  border-color: var(--tt-danger);
+  color: #ffd4cc;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ak-operator-card {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ak-operator-caption {
+  background: var(--tt-canvas);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ak-operator-card:is(:hover, :focus-visible, .is-focused) {
+  border-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-live-pill,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-follow-pill {
+  background: var(--tt-surface);
+  border-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-live-pill[data-tone="live"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-follow-pill.is-live {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-guide {
+  border-color: var(--tt-line);
+  background: var(--tt-surface);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-guide-header {
+  background: var(--tt-topbar);
+  border-bottom-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-round-track button {
+  background: var(--tt-elevated);
+  border-bottom-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-round-track button[aria-pressed="true"] {
+  background: var(--tt-accent);
+  border-color: var(--tt-accent);
+  color: var(--tt-accent-fg);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) :is(
+  .d-search-input,
+  .d-select-box,
+  .d-ind-input,
+  .d-ind-select,
+  input[type="text"],
+  input[type="search"],
+  input[type="email"],
+  input[type="password"],
+  textarea,
+  select
+) {
+  background-color: var(--tt-canvas);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) :is(
+  input,
+  textarea,
+  select
+):focus {
+  border-color: var(--tt-accent);
+  outline-color: var(--tt-accent-border);
+}
+
+/* ==================== DOMAIN 02: WORKSHOP (.w-*) ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-shell {
+  --w-bg: var(--tt-canvas);
+  --w-surface: var(--tt-surface);
+  --w-elevated: var(--tt-elevated);
+  --w-card: var(--tt-surface-2);
+  --w-yellow: var(--tt-cta);
+  --w-yellow-fg: var(--tt-cta-fg);
+  --w-cyan: var(--tt-accent);
+  --w-red: var(--tt-danger);
+  --w-line: var(--tt-line);
+  --w-line-strong: var(--tt-border-active);
+  --w-text: var(--tt-text);
+  --w-muted: var(--tt-text-sec);
+  --w-dim: var(--tt-text-muted);
+  background: transparent;
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-topbar,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-panel,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-drawer,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-stage-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-round-box {
+  background: var(--tt-surface);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-topbar-primary {
+  border-bottom-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-topbar-secondary {
+  background: var(--tt-topbar);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn:hover:not(:disabled) {
+  border-color: var(--tt-accent);
+  background: var(--tt-surface-2);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn-primary {
+  background: var(--tt-cta);
+  border-color: var(--tt-cta);
+  color: var(--tt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn-primary:hover:not(:disabled) {
+  background: var(--tt-cta-hover);
+  border-color: var(--tt-cta-hover);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn-cyan {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-seg-group button.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-view-tab.is-active {
+  background: var(--tt-brand);
+  border-color: var(--tt-accent);
+  color: var(--tt-brand-fg);
+}
+
+/* ==================== DOMAIN 03: BATTLE REPORTS, PC LITE & MUMU DRAWER ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .battle-reports-root,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .desktop-page.d-report-page,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-shell {
+  background: transparent;
+  --bg-canvas: var(--tt-canvas);
+  --bg-panel: var(--tt-surface);
+  --border-hairline: var(--tt-line);
+  --d-muted: var(--tt-text-sec);
+  --report-active: var(--tt-cta);
+  --report-round: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-context,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-tabs,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-leader,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-unified-seats,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pool-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-round-cols,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-match-strip,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-kpi-strip,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-assist-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-boss-hero,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-boss-panel {
+  background-color: var(--tt-surface);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-round-row {
+  border-bottom-color: var(--tt-line-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-round-row:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-round-row[aria-expanded="true"] {
+  background: var(--tt-elevated);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-app,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .tlite-root {
+  --lite-canvas: var(--tt-canvas);
+  --lite-surface: var(--tt-surface);
+  --lite-elevated: var(--tt-elevated);
+  --lite-line: var(--tt-line);
+  --lite-line-soft: var(--tt-line-soft);
+  --lite-cyan: var(--tt-accent);
+  --lite-blue: var(--tt-info);
+  --lite-ochre: var(--tt-cta);
+  --lite-red: var(--tt-danger);
+  --lite-text: var(--tt-text);
+  --lite-muted: var(--tt-text-sec);
+  background: var(--tt-bg-pattern);
+  background-size: var(--tt-bg-size);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-topbar,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .tlite-topbar {
+  background: var(--tt-topbar);
+  border-bottom: 2px solid var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-brand-chip {
+  background: linear-gradient(135deg, var(--tt-brand) 0%, var(--tt-accent) 100%);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-nav button[aria-pressed="true"] {
+  color: var(--tt-text);
+  border-bottom-color: var(--tt-accent);
+  background: var(--tt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-nav button[aria-pressed="true"] i {
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-tool-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-status-pill {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-tool-btn:hover:not(:disabled) {
+  border-color: var(--tt-accent);
+  color: var(--tt-text);
+  background: var(--tt-brand);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-tool-btn[aria-pressed="true"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-tool-btn.is-active {
+  background: var(--tt-brand);
+  border-color: var(--tt-accent);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-subbar,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .tlite-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-panel {
+  background: var(--tt-surface);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .lite-diff-badge {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-drawer,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-shell {
+  --mumu-bg: var(--tt-canvas);
+  --mumu-surface: var(--tt-surface);
+  --mumu-elevated: var(--tt-elevated);
+  --mumu-line: var(--tt-line);
+  --mumu-line-soft: var(--tt-line-soft);
+  --mumu-yellow: var(--tt-cta);
+  --mumu-cyan: var(--tt-accent);
+  --mumu-red: var(--tt-danger);
+  --mumu-text: var(--tt-text);
+  --mumu-muted: var(--tt-text-sec);
+  background: var(--tt-bg-pattern);
+  background-size: var(--tt-bg-size);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-topbar {
+  background: var(--tt-topbar);
+  border-bottom: 2px solid var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-brand-chip {
+  background: linear-gradient(135deg, var(--tt-brand) 0%, var(--tt-accent) 100%);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-tabs {
+  background: var(--tt-topbar);
+  border-bottom-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-tabs button[aria-selected="true"] {
+  background: var(--tt-accent-soft);
+  color: var(--tt-text);
+  border-bottom-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-card {
+  background: var(--tt-card-bg);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-pace-banner {
+  background: linear-gradient(135deg, var(--tt-accent-soft), var(--tt-surface));
+  border-color: var(--tt-accent-border);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-footer {
+  background: var(--tt-topbar);
+  border-top-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-top-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-foot-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-select,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-round-grid button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-phase-pills button {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-foot-btn.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-top-btn.is-pinned,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-round-grid button[aria-pressed="true"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-phase-pills button[aria-pressed="true"] {
+  border-color: var(--tt-accent);
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mumu-btn.is-primary {
+  background: var(--tt-cta);
+  border-color: var(--tt-cta);
+  color: var(--tt-cta-fg);
+}
+
+/* ==================== DOMAIN 04: ENCYCLOPEDIA (.pe-*) ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-shell {
+  background: transparent;
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-header {
+  background: var(--tt-topbar);
+  border-bottom-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-tabs {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-tab {
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-tab:hover {
+  color: var(--tt-text);
+  background: var(--tt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-tab[aria-selected="true"] {
+  background: var(--tt-brand);
+  border-color: var(--tt-accent);
+  color: var(--tt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-tab[aria-selected="true"] .pe-tab-count {
+  color: var(--tt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-tab.is-tool[aria-selected="true"] {
+  background: var(--tt-accent);
+  border-color: var(--tt-accent);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-search-input,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-comp-select,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-select {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-search-input:focus,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-comp-select:focus {
+  border-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-search-kbd {
+  border-color: var(--tt-line);
+  color: var(--tt-text-muted);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-sidebar {
+  background: var(--tt-surface);
+  border-right-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-side-section-label {
+  color: var(--tt-text-muted);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-mode-switch,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-pill-group,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-grade-toggle {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-mode-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-pill-btn {
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-mode-btn.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-pill-btn.is-cyan.is-active {
+  background: var(--tt-accent);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-pill-btn.is-active {
+  background: var(--tt-cta);
+  color: var(--tt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-pill-btn.is-purple.is-active {
+  background: var(--tt-danger);
+  color: #ffffff;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-pill-btn.is-assist.is-active {
+  background: linear-gradient(135deg, var(--tt-cta) 0%, var(--tt-accent) 100%);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-bond-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-check-pill,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-side-clear,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-action-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-op-bond-chip {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-bond-btn:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-action-btn:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-op-bond-chip:hover {
+  border-color: var(--tt-accent);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-bond-btn.is-selected,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-action-btn.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-op-bond-chip.is-selected {
+  background: var(--tt-brand);
+  border-color: var(--tt-accent);
+  color: var(--tt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-bond-btn.is-banned,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-check-pill.is-danger.is-active {
+  background: var(--tt-danger-soft);
+  border-color: var(--tt-danger);
+  color: #ffd4cc;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-check-pill.is-active {
+  background: var(--tt-accent-soft);
+  border-color: var(--tt-accent);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-toolbar {
+  background: var(--tt-surface);
+  border-bottom-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-stat-num {
+  color: var(--tt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-tier-head {
+  border-bottom-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-tier-title {
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-op-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-cov-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-weapon-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-strat-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-boss-card {
+  background: var(--tt-card-bg);
+  border-color: var(--tt-line);
+  box-shadow: 0 4px 14px var(--tt-shadow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-op-card:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-cov-card:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-weapon-card:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-strat-card:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-boss-card:hover {
+  border-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-op-card.is-comp-core,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-op-card.is-assist {
+  border-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-op-card.is-elite {
+  border-color: var(--tt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-assist-badge {
+  background: linear-gradient(135deg, var(--tt-cta) 0%, var(--tt-accent) 100%);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-assist-scope-note,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-assist-slot-badge,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-assist-banner {
+  background: var(--tt-accent-soft);
+  border-color: var(--tt-accent-border);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-grade-btn.is-active {
+  background: var(--tt-brand);
+  color: var(--tt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-grade-btn.is-elite.is-active {
+  background: var(--tt-cta);
+  color: var(--tt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-detail-link {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-cov-sec,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-weapon-recipe,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-boss-stat,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-table-wrap,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-modal-op-tile {
+  background: var(--tt-surface);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-table th {
+  background: var(--tt-elevated);
+  color: var(--tt-accent);
+  border-bottom-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-table td {
+  border-bottom-color: var(--tt-line-soft);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-table tbody tr:hover {
+  background: var(--tt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-drawer,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-modal {
+  background: linear-gradient(180deg, var(--tt-surface) 0%, var(--tt-canvas) 100%);
+  border-color: var(--tt-border-active);
+  box-shadow: 0 18px 46px var(--tt-shadow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-modal-head {
+  background: var(--tt-topbar);
+  border-bottom-color: var(--tt-line);
+}
+
+/* ==================== DOMAIN 05: FUN TOOLS & RADIO ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-ref-shell,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-fun-shell {
+  background: transparent;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-ref-subnav {
+  background: var(--tt-topbar);
+  border-bottom-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-console,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-track-btn {
+  background: var(--tt-surface);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+
+/* ==================== DIALOGS, MODALS & HOT-UPDATE ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .desktop-dialog,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .p-auth-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card {
+  background: linear-gradient(180deg, var(--tt-surface) 0%, var(--tt-canvas) 100%);
+  border: 1px solid var(--tt-line);
+  box-shadow: 0 24px 64px var(--tt-shadow);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .desktop-dialog > header,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .p-auth-head,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-head {
+  background: var(--tt-topbar);
+  border-bottom: 1px solid var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-verbar,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-size,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-util-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-closepref-opts {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-card {
+  background: var(--tt-card-bg);
+  border-color: var(--tt-line);
+  border-top: 2px solid var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-card-title {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-changelog li::before {
+  background: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-closepref-btn.is-active {
+  background: var(--tt-cta);
+  border-color: var(--tt-cta);
+  color: var(--tt-cta-fg);
+}
+
+/* ==================== DESKTOP HUD FLOATING STRIP (.d-hud-* / .hud-*) ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-bar[data-tone="intel"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-bar[data-tone="idle"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .hud-bar,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .hud-shell {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-hud-intel-bg);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-bar[data-tone="boss"] {
+  border-color: var(--tt-danger);
+  background: var(--tt-hud-boss-bg);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-seg[data-tone="brand"] .d-hud-mini-val {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-action-btn:hover {
+  border-color: var(--tt-accent);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-scroll::-webkit-scrollbar-thumb {
+  background: var(--tt-line);
+}

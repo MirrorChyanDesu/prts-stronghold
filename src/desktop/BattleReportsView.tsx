@@ -1,9 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, BarChart3, ChevronDown, FileDown, Layers, ListTree, Radio, RotateCcw, Swords } from 'lucide-react';
-import { BossRoutes } from '../components/BossRoutes';
-import { ImageLightboxModal } from '../components/ImageLightboxModal';
-import { DesktopDialog } from './DesktopDialog';
 import { defaultBossRound, isHiddenBossRound, readBattleReport, reportLeader, reportProgress, type PreviewRoundFilter } from './battleReportData';
 import { BossDamage, LeaderInlineBar } from './BattleReportPanels';
 import { RoundMatrix } from './BattleReportRounds';
@@ -102,8 +99,6 @@ function BattleReportsViewInner({
   const [perspective, setPerspective] = useState<{ key: string; seat: ReportSeat } | null>(null);
   const [bossFilter, setBossFilter] = useState<{ key: string; round: number } | null>(null);
   const [exported, setExported] = useState<ReportSummary | null>(null);
-  const [leaderKey, setLeaderKey] = useState('');
-  const [leaderImage, setLeaderImage] = useState<{ url: string; title: string } | null>(null);
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<Tab>>(() => new Set<Tab>([tab]));
   const prevLiveKeyRef = useRef<string | undefined>(undefined);
   const reportPageRef = useRef<HTMLElement>(null);
@@ -182,20 +177,16 @@ function BattleReportsViewInner({
   const bossNumber = bossFilter?.key === key ? bossFilter.round : defaultBossRound(report);
   const leader = activeTab === 'boss' && report && reportLeader(report, bossNumber);
   const hiddenLeader = isHiddenBossRound(report, bossNumber);
-  const highDifficulty = ['mode_multi_hard', 'mode_multi_abyss'].includes(report?.mode ?? '') ? true
-    : ['mode_multi_funny', 'mode_multi_normal'].includes(report?.mode ?? '') ? false : undefined;
-  const selectBossRound = (round: number) => { if (round >= 1 && round <= 15) setBossFilter({ key, round }); setLeaderKey(''); };
+  const selectBossRound = (round: number) => { if (round >= 1 && round <= 15) setBossFilter({ key, round }); };
   const showPreview = (round: PreviewRoundFilter) => { setPreviewFilter({ key, round }); setTab('preview'); };
   const openTab = (name: Tab) => {
     if (name !== tab && name === 'preview') setPreviewFilter(null);
     setTab(name);
-    setLeaderKey('');
   };
   const openRecord = (recordKey: string | null, nextTab: Tab = 'rounds') => {
     setOpenedKey(recordKey);
     setPerspective(null);
     setBossFilter(null);
-    setLeaderKey('');
     setPreviewFilter(null);
     setTab(nextTab);
   };
@@ -322,8 +313,7 @@ function BattleReportsViewInner({
           <ReportTabPanel active={activeTab === 'boss'}>
             <BossDamage report={report} seat={seat} number={bossNumber} onRound={selectBossRound} reference={leader &&
               <LeaderInlineBar encounter={leader} round={bossNumber} hidden={hiddenLeader}
-                liveHp={report?.rounds.find(r => r.number === bossNumber)?.bossHp}
-                onOpen={() => { setLeaderKey(key); setLeaderImage(null); }} />} onPreview={showPreview} />
+                liveHp={report?.rounds.find(r => r.number === bossNumber)?.bossHp} />} onPreview={showPreview} />
           </ReportTabPanel>
         )}
         {(activeTab === 'preview' || visitedTabs.has('preview')) && (
@@ -334,13 +324,6 @@ function BattleReportsViewInner({
         )}
       </div>
       {exported && <BattleReportExportDialog report={exported} onClose={() => setExported(null)} />}
-      {leaderKey === key && leader && <>
-        <DesktopDialog open={visible && !leaderImage} title={`${leader.name} · R${bossNumber} 参考资料`} onClose={() => setLeaderKey('')}>
-          <BossRoutes key={`${key}-${leader.id}-${bossNumber}`} leader={{ encounter: leader, round: hiddenLeader ? 15 : 14,
-            highDifficulty }} onOpenImage={(url, title) => setLeaderImage({ url, title })} />
-        </DesktopDialog>
-        {visible && leaderImage && <ImageLightboxModal initialUrl={leaderImage.url} initialTitle={leaderImage.title} onClose={() => setLeaderImage(null)} />}
-      </>}
     </section>
   </main>;
 }

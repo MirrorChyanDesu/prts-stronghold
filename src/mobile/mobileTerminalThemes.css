@@ -1,0 +1,712 @@
+/* 青逝痕 Tenkinoko 制作 */
+/* ===== 移动端双端（Android Full & Android Lite）官方终端双主题：「protocol」&「ursus」 ===== */
+
+html[data-theme="protocol"] {
+  --bg-canvas: #091214;
+  --bg-surface: #0f1c1f;
+  --bg-elevated: #15272b;
+  --border-hairline: #244348;
+  --border-active: #1de2b0;
+  --border-yellow: #1de2b0;
+  --accent-endfield: #ebb935;
+  --accent-endfield-fg: #081312;
+  --accent-prts: #1de2b0;
+  --accent-crisis: #ff5c5c;
+  --text-primary: #eafaf5;
+  --text-secondary: #a4cbc3;
+  --text-muted: #6d968f;
+
+  --mtt-canvas: #091214;
+  --mtt-surface: #0f1c1f;
+  --mtt-elevated: #15272b;
+  --mtt-topbar: #0b1619;
+  --mtt-line: #244348;
+  --mtt-line-soft: #1a3236;
+  --mtt-brand: #0e6b58;
+  --mtt-brand-hover: #13856e;
+  --mtt-brand-fg: #eafaf5;
+  --mtt-accent: #1de2b0;
+  --mtt-accent-fg: #081312;
+  --mtt-accent-soft: rgba(29, 226, 176, 0.14);
+  --mtt-accent-border: rgba(29, 226, 176, 0.48);
+  --mtt-cta: #ebb935;
+  --mtt-cta-fg: #081312;
+  --mtt-cta-soft: rgba(235, 185, 53, 0.16);
+  --mtt-info: #5ac8fa;
+  --mtt-info-soft: rgba(90, 200, 250, 0.14);
+  --mtt-danger: #ff5c5c;
+  --mtt-danger-soft: rgba(255, 92, 92, 0.18);
+  --mtt-text: #eafaf5;
+  --mtt-text-sec: #a4cbc3;
+  --mtt-text-muted: #6d968f;
+  --mtt-shadow: rgba(4, 14, 16, 0.68);
+  --mtt-card-bg: linear-gradient(180deg, rgba(21, 39, 43, 0.95), rgba(11, 22, 25, 0.97));
+  --mtt-bg-pattern:
+    radial-gradient(ellipse 68% 42% at 8% 6%, rgba(29, 226, 176, 0.14), transparent 58%),
+    radial-gradient(ellipse 60% 36% at 92% 4%, rgba(235, 185, 53, 0.10), transparent 58%),
+    linear-gradient(to right, rgba(29, 226, 176, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(29, 226, 176, 0.06) 1px, transparent 1px),
+    #091214;
+  --mtt-bg-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px, 100% 100%;
+}
+
+html[data-theme="ursus"] {
+  --bg-canvas: #130f0d;
+  --bg-surface: #1c1613;
+  --bg-elevated: #271e1a;
+  --border-hairline: #4d352b;
+  --border-active: #f29b24;
+  --border-yellow: #f29b24;
+  --accent-endfield: #f29b24;
+  --accent-endfield-fg: #180f0a;
+  --accent-prts: #7ec4bc;
+  --accent-crisis: #ff5a36;
+  --text-primary: #f7efe6;
+  --text-secondary: #cfb9a5;
+  --text-muted: #967e6b;
+
+  --mtt-canvas: #130f0d;
+  --mtt-surface: #1c1613;
+  --mtt-elevated: #271e1a;
+  --mtt-topbar: #18120f;
+  --mtt-line: #4d352b;
+  --mtt-line-soft: #38261e;
+  --mtt-brand: #9e311b;
+  --mtt-brand-hover: #bd3b21;
+  --mtt-brand-fg: #fff4e8;
+  --mtt-accent: #f29b24;
+  --mtt-accent-fg: #180f0a;
+  --mtt-accent-soft: rgba(242, 155, 36, 0.15);
+  --mtt-accent-border: rgba(242, 155, 36, 0.5);
+  --mtt-cta: #f29b24;
+  --mtt-cta-fg: #180f0a;
+  --mtt-cta-soft: rgba(242, 155, 36, 0.16);
+  --mtt-info: #7ec4bc;
+  --mtt-info-soft: rgba(56, 132, 136, 0.18);
+  --mtt-danger: #ff5a36;
+  --mtt-danger-soft: rgba(204, 65, 37, 0.24);
+  --mtt-text: #f7efe6;
+  --mtt-text-sec: #cfb9a5;
+  --mtt-text-muted: #967e6b;
+  --mtt-shadow: rgba(10, 5, 4, 0.72);
+  --mtt-card-bg: linear-gradient(180deg, rgba(39, 30, 26, 0.95), rgba(22, 17, 14, 0.97));
+  --mtt-bg-pattern:
+    radial-gradient(ellipse 64% 38% at 90% 4%, rgba(242, 155, 36, 0.15), transparent 58%),
+    radial-gradient(ellipse 66% 42% at 10% 8%, rgba(204, 65, 37, 0.18), transparent 60%),
+    repeating-linear-gradient(135deg, rgba(242, 155, 36, 0.032) 0 12px, rgba(0, 0, 0, 0.08) 12px 24px),
+    #130f0d;
+  --mtt-bg-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+}
+
+/* ==================== ANDROID FULL & OVERLAY HUD ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mobile-app {
+  --m-bg: var(--mtt-canvas);
+  --m-card: var(--mtt-surface);
+  --m-line: var(--mtt-line);
+  --m-accent: var(--mtt-accent);
+  --m-muted: var(--mtt-text-sec);
+  background: var(--mtt-bg-pattern);
+  background-size: var(--mtt-bg-size);
+  color: var(--mtt-text);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) :is(
+  .m-workbar,
+  .m-header,
+  .m-guide-workbar
+) {
+  background: var(--mtt-topbar);
+  border-bottom: 2px solid var(--mtt-line);
+  box-shadow: 0 3px 16px var(--mtt-shadow);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-icon-button {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-icon-button:hover:not(:disabled) {
+  border-color: var(--mtt-accent);
+  color: #ffffff;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mobile-app .m-workbar-ticket-btn {
+  border-color: var(--mtt-accent-border);
+  background: var(--mtt-accent-soft);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mobile-app .m-workbar-ticket-btn:hover:not(:disabled),
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mobile-app .m-workbar-ticket-btn:active:not(:disabled) {
+  border-color: var(--mtt-accent);
+  background: var(--mtt-brand);
+  color: var(--mtt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mobile-app .m-workbar-ticket-btn.has-alert,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-menu-dot {
+  border-color: var(--mtt-danger);
+  background: var(--mtt-danger);
+  color: #ffffff;
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-plan {
+  background: var(--mtt-card-bg);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-plan.is-fav {
+  border-color: var(--mtt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-quick-plan-row {
+  background: var(--mtt-card-bg);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-quick-plan-row.is-first,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-plan.is-selected {
+  border-color: var(--mtt-accent);
+  box-shadow: inset 2px 0 0 var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-quick-plan {
+  background: transparent;
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-quick-rank {
+  background: var(--mtt-accent-soft);
+  border-color: var(--mtt-accent-border);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-quick-rank.is-fav {
+  background: linear-gradient(135deg, var(--mtt-brand), var(--mtt-accent));
+  color: var(--mtt-accent-fg);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-plans-compact-bar {
+  border-bottom-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-compact-back,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-star-btn {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-compact-count {
+  background: var(--mtt-accent-soft);
+  border-color: var(--mtt-accent-border);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-plan-rank {
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-plan-score {
+  color: var(--mtt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-star-btn.is-active {
+  background: var(--mtt-cta-soft);
+  border-color: var(--mtt-cta) !important;
+  color: var(--mtt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-plan-go {
+  background: linear-gradient(135deg, var(--mtt-brand) 0%, var(--mtt-accent) 100%);
+  border-color: var(--mtt-accent);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-plan-diff {
+  background: var(--mtt-info-soft);
+  border-color: var(--mtt-line);
+  color: var(--mtt-info);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-tags span,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-tags-compact span {
+  background: var(--mtt-elevated);
+  border: 1px solid var(--mtt-line);
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-text-button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-inline-back {
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ban-result {
+  background: var(--mtt-surface);
+  border: 1px solid var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ban,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-chips button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-secondary {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ban.is-banned,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-restricted-chips button {
+  background: var(--mtt-danger-soft);
+  border-color: var(--mtt-danger);
+  color: #ffd4cc;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-chips button[aria-pressed="true"] {
+  background: var(--mtt-brand);
+  border-color: var(--mtt-accent);
+  color: var(--mtt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-primary,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-round-controls .m-primary,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-workbar .m-hud-round-nav .m-primary {
+  background: var(--mtt-cta);
+  border-color: var(--mtt-cta);
+  color: var(--mtt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-scan-toolbar .m-primary {
+  background: linear-gradient(135deg, var(--mtt-brand), var(--mtt-accent));
+  border-color: var(--mtt-accent);
+  color: var(--mtt-accent-fg);
+}
+
+/* ==================== MOBILE GUIDE & OVERLAY HUD ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-guide-tabs,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-hud-tabs,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-hud-detail-tabs {
+  background: var(--mtt-topbar);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-guide-tabs button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-hud-tabs button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-hud-detail-tabs button {
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-guide-tabs button[aria-pressed="true"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-hud-tabs button[aria-pressed="true"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-hud-detail-tabs button[aria-pressed="true"] {
+  --tag-bg: var(--mtt-accent-soft);
+  background: var(--mtt-accent-soft);
+  color: var(--mtt-accent);
+  box-shadow: inset 0 -2px var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-round-trigger {
+  --tag-bg: var(--mtt-brand);
+  background: linear-gradient(135deg, var(--mtt-brand), var(--mtt-accent));
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-round-menu {
+  background: var(--mtt-surface);
+  border-color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-round-menu button[aria-pressed="true"] {
+  background: var(--mtt-brand);
+  color: var(--mtt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-auto-round {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-guide-action,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-round-card {
+  background: var(--mtt-card-bg);
+  border-color: var(--mtt-line);
+  border-left: 3px solid var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-action-heading,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-action-heading button {
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-missing-bar {
+  background: var(--mtt-surface);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-missing-chip {
+  background: var(--mtt-accent-soft);
+  border-color: var(--mtt-accent-border);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-owned-reset,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-guide-page :is(.m-turn-operator, .m-avatar-button) {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-card-check {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-card-check.is-owned {
+  background: var(--mtt-accent);
+  border-color: var(--mtt-accent);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-card-check.is-elite {
+  background: var(--mtt-cta);
+  border-color: var(--mtt-cta);
+  color: var(--mtt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-live-row {
+  background: var(--mtt-elevated);
+  border-left-color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-live-row.is-leak {
+  background: var(--mtt-danger-soft);
+  border-left-color: var(--mtt-danger);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-enemy-chip {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-enemy-chip.is-leak {
+  background: var(--mtt-danger-soft);
+  border-color: var(--mtt-danger);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-capture-bar,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-capture-bar {
+  background: var(--mtt-card-bg);
+  border-color: var(--mtt-line);
+  border-left-color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-capture-bar.is-running,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-capture-bar.is-running {
+  border-color: var(--mtt-accent);
+  background: linear-gradient(90deg, var(--mtt-accent-soft), var(--mtt-surface) 60%);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-capture-title {
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-capture-start,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-capture-bar .m-capture-start {
+  background: var(--mtt-cta);
+  border-color: var(--mtt-cta);
+  color: var(--mtt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-capture-bar .m-secondary {
+  border-color: var(--mtt-danger);
+  background: var(--mtt-danger-soft);
+  color: #ffd4cc;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-phase-heading select,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-loadout-summary,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-overview nav button {
+  background: var(--mtt-surface);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-action-pill {
+  background: var(--mtt-accent-soft);
+  border-color: var(--mtt-accent-border);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-timeline li {
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-timeline li.is-active {
+  background: var(--mtt-accent-soft);
+  border-left-color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-notice {
+  background: var(--mtt-danger-soft);
+  border-color: var(--mtt-danger);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-waves-toggle {
+  border-color: var(--mtt-accent);
+  background: var(--mtt-accent-soft);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-waves-toggle.is-open {
+  background: var(--mtt-accent);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-all-waves-list {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-all-wave-item {
+  background: var(--mtt-surface);
+  border-left-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-round-controls,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-bottom-nav {
+  background: var(--mtt-topbar);
+  border-top: 2px solid var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-bottom-nav button {
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-bottom-nav button[aria-current="page"] {
+  color: var(--mtt-accent);
+  background: var(--mtt-accent-soft);
+}
+
+/* ==================== SYSTEM MENU, AUTH, UPDATE DIALOG & SECOND SCREEN ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-confirm,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-update-dialog {
+  background: linear-gradient(180deg, var(--mtt-surface) 0%, var(--mtt-canvas) 100%);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+  box-shadow: 0 20px 56px var(--mtt-shadow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-account,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-theme-row,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-item {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-theme-seg,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-season-seg {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-theme-seg button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-season-seg button {
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-season-seg button.is-active {
+  background: var(--mtt-brand);
+  color: var(--mtt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-avatar {
+  background: var(--mtt-accent-soft);
+  border-color: var(--mtt-accent-border);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-share-btn {
+  border-color: var(--mtt-accent-border);
+  background: var(--mtt-accent-soft);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-update-full,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-update-lite {
+  --update-accent: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-update-dialog button {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-accent);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-root {
+  background: var(--mtt-bg-pattern);
+  background-size: var(--mtt-bg-size);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-topbar {
+  background: var(--mtt-topbar);
+  border-bottom-color: var(--mtt-line);
+  border-top-color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-chip {
+  background: linear-gradient(135deg, var(--mtt-brand) 0%, var(--mtt-accent) 100%);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-tab[aria-selected="true"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-tab.is-active {
+  background: var(--mtt-accent-soft);
+  border-color: var(--mtt-accent);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-panel {
+  background: var(--mtt-card-bg);
+  border-color: var(--mtt-line);
+}
+
+/* ==================== ANDROID LITE (.mlite-*) ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root {
+  background: var(--mtt-bg-pattern);
+  background-size: var(--mtt-bg-size);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-topbar {
+  background: var(--mtt-topbar);
+  border-bottom: 2px solid var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-brand-chip {
+  background: linear-gradient(135deg, var(--mtt-brand) 0%, var(--mtt-accent) 100%);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-top-btn {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-top-btn.d-ticket-top-btn {
+  border-color: var(--mtt-accent-border);
+  background: var(--mtt-accent-soft);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-panel,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-seat-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-cap-bar {
+  background: var(--mtt-card-bg);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-seg {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-seg button.is-active {
+  background: var(--mtt-accent);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-seg button.is-active-round {
+  background: var(--mtt-cta);
+  color: var(--mtt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-bottom-nav {
+  background: var(--mtt-topbar);
+  border-top: 2px solid var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-bottom-nav button.is-active {
+  color: var(--mtt-accent);
+  border-top-color: var(--mtt-accent);
+  background: var(--mtt-accent-soft);
+}
+
+/* ==================== MOBILE REFERENCE (.m-reference & .m-ref-*) ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-sticky-head {
+  background: var(--mtt-topbar);
+  border-bottom-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-search-input {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-search-input:focus {
+  border-color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-tab-btn {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-tab-btn[aria-selected="true"] {
+  background: var(--mtt-brand);
+  border-color: var(--mtt-accent);
+  color: var(--mtt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-tab-btn[aria-selected="true"] .m-ref-tab-cnt {
+  color: var(--mtt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-seg,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-grade-toggle {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-seg button {
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-seg button.is-active {
+  background: var(--mtt-cta);
+  color: var(--mtt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-seg button.is-active.is-cyan {
+  background: var(--mtt-accent);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-seg button.is-active.is-purple {
+  background: var(--mtt-danger);
+  color: #ffffff;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-seg button.is-active.is-assist {
+  background: linear-gradient(135deg, var(--mtt-cta) 0%, var(--mtt-accent) 100%);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-filter-trigger,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-clear-chip,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-dps-picker-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-dps-pill {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-filter-trigger.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-dps-pill[aria-pressed="true"] {
+  background: var(--mtt-accent-soft);
+  border-color: var(--mtt-accent);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) :is(
+  .m-ref-op-card,
+  .m-ref-cov-card,
+  .m-ref-item-card,
+  .m-ref-strat-card,
+  .m-ref-boss-card,
+  .m-ref-enemy-card
+) {
+  background: var(--mtt-card-bg);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-op-card.is-elite {
+  border-color: var(--mtt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-op-card.is-assist {
+  border-color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-assist-badge {
+  background: linear-gradient(135deg, var(--mtt-cta) 0%, var(--mtt-accent) 100%);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-assist-hint,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-assist-slot,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-assist-banner {
+  background: var(--mtt-accent-soft);
+  border-color: var(--mtt-accent-border);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-bond-chip {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-bond-chip.is-selected {
+  background: var(--mtt-brand);
+  border-color: var(--mtt-accent);
+  color: var(--mtt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-grade-toggle button.is-active {
+  background: var(--mtt-brand);
+  color: var(--mtt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-grade-toggle button.is-elite.is-active {
+  background: var(--mtt-cta);
+  color: var(--mtt-cta-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) :is(
+  .m-ref-cov-sec,
+  .m-ref-weapon-recipe,
+  .m-ref-stat-4 > div,
+  .m-ref-trait-box,
+  .m-ref-skill-panel,
+  .m-ref-boss-mode-cell,
+  .m-ref-attendant-row
+) {
+  background: var(--mtt-surface);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-trait-box.is-elite {
+  background: var(--mtt-cta-soft);
+  border-color: var(--mtt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-modal {
+  background: linear-gradient(180deg, var(--mtt-surface) 0%, var(--mtt-canvas) 100%);
+  border-color: var(--mtt-accent);
+  box-shadow: 0 20px 56px var(--mtt-shadow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-modal-head,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-modal-foot,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-modal-subbar {
+  background: var(--mtt-topbar);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-drawer-bond,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-modal-op-tile,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-dps-modal-item,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-modal-action,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-modal-close {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ref-drawer-bond.is-selected,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-dps-modal-item[aria-pressed="true"] {
+  background: var(--mtt-brand);
+  border-color: var(--mtt-accent);
+  color: var(--mtt-cta);
+}

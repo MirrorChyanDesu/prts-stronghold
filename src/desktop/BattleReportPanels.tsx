@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import type { ReactNode } from 'react';
-import { ChevronRight, Flame, Skull, Trophy } from 'lucide-react';
+import { Flame, Skull, Trophy } from 'lucide-react';
 import type { BossEncounter } from '../data/bossEncounterData';
 import { REPORT_SEATS, hasBossDamage, isHiddenBossRound, reportBossRounds, type BattleReport, type BattleRound } from './battleReportData';
 import { EnemyAvatar } from './BattleReportSpawns';
@@ -43,24 +43,20 @@ export function seatName(seat: number, report?: BattleReport, selfOverride = rep
   </span>;
 }
 
-export function LeaderInlineBar({ encounter, round, hidden = round === 15, liveHp, onOpen }: {
+export function LeaderInlineBar({ encounter, round, hidden = round === 15, liveHp }: {
   encounter: BossEncounter;
   round: number;
   hidden?: boolean;
   liveHp?: number | null;
-  onOpen(): void;
 }) {
   const wave = (hidden ? encounter.rounds[15] : undefined) ?? encounter.rounds[14];
   const [hp, atk, def, res, interval, speed] = wave.stats;
   const portraitId = hidden && encounter.rounds[15] ? `${encounter.id}_2` : encounter.id;
   const displayHp = liveHp && liveHp > 0 ? liveHp : hp;
   return (
-    <button
-      type="button"
+    <div
       className="d-report-leader"
-      onClick={onOpen}
-      aria-label={`查看 ${encounter.name} 详细属性、随从与实战路线`}
-      title="点击查看领袖详细面板、随行敌人与路线站位"
+      aria-label={`${encounter.name} 参考属性`}
     >
       <EnemyAvatar id={portraitId} size={30} />
       <strong className="d-leader-name">{encounter.name}</strong>
@@ -72,8 +68,7 @@ export function LeaderInlineBar({ encounter, round, hidden = round === 15, liveH
         <span><small>间隔</small><b>{leaderDigits.format(interval)}s</b></span>
         <span><small>移速</small><b>{leaderDigits.format(speed)}</b></span>
       </span>
-      <span className="d-leader-more">详情与路线<ChevronRight size={14} /></span>
-    </button>
+    </div>
   );
 }
 

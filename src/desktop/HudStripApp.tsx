@@ -27,6 +27,7 @@ import { subscribeDesktopTheme } from './desktopTheme';
 import './desktop.css';
 import './battleReports.css';
 import './closureTheme.css';
+import './terminalThemes.css';
 
 export type HudNormalPage = 'intel' | 'peers' | 'leak' | 'dps';
 type HudTab = 'intel' | 'leak' | 'dps';

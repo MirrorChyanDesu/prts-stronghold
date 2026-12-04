@@ -6,6 +6,7 @@ import '../desktop/desktop.css';
 import '../desktop/lineupWorkshop.css';
 import '../components/plazaWidgets.css';
 import './plaza.css';
+import './plazaTerminalThemes.css';
 import { PlazaApp } from './PlazaApp';
 
 createRoot(document.getElementById('root')!).render(

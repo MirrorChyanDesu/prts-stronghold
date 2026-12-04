@@ -10,7 +10,6 @@ import React, {
 } from 'react';
 import {
   BookOpen,
-  Calculator,
   ChevronRight,
   Crown,
   Filter,
@@ -71,8 +70,6 @@ import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { OperatorAvatar } from './OperatorAvatar';
 import { CovenantEmblemSvg } from './StrongholdSvgIcons';
 import { Tactical2DMapView } from './Tactical2DMapView';
-import { StackingCalculatorView } from './StackingCalculatorView';
-import { BossRoutes } from './BossRoutes';
 import './pactEncyclopedia.css';
 
 type OperatorAbilityMap = typeof import('./referenceData').operatorAbilities;
@@ -85,8 +82,7 @@ export type PactReferenceTab =
   | 'strategies'
   | 'bosses'
   | 'enemies'
-  | 'tactical'
-  | 'calculator';
+  | 'tactical';
 
 interface PactEncyclopediaHubProps {
   visible?: boolean;
@@ -870,7 +866,6 @@ const TOOL_TABS: {
   Icon: React.ComponentType<{ size?: number }>;
 }[] = [
   { id: 'tactical', label: '2D 站位', Icon: Grid },
-  { id: 'calculator', label: '叠层模拟', Icon: Calculator },
 ];
 
 const BOSS_DIFF_LABELS: readonly (readonly [keyof PactBoss['hpByMode'], string])[] = [
@@ -972,7 +967,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const [bondDrawerTarget, setBondDrawerTarget] = useState<null | 'weapons' | 'strategies'>(null);
 
   // Bosses tab state (with Normal / Hidden visibility filter + Side Detail Drawer)
-  const [bossView, setBossView] = useState<'archive' | 'routes'>('archive');
   const [bossDiff, setBossDiff] = useState<keyof PactBoss['hpByMode']>('abyss');
   const [bossVisibility, setBossVisibility] = useState<'all' | 'normal' | 'hidden'>('all');
   const [detailBoss, setDetailBoss] = useState<PactBoss | null>(null);
@@ -1374,7 +1368,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
         </div>
 
         <div className="pe-header-right">
-          {activeTab !== 'tactical' && activeTab !== 'calculator' && (
+          {activeTab !== 'tactical' && (
             <div className="pe-search-wrap">
               <Search size={13} className="pe-search-icon" />
               <input
@@ -2138,82 +2132,62 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
           <main className="pe-main">
             <div className="pe-toolbar">
               <div className="pe-toolbar-left">
-                <div className="pe-pill-group">
+                <span className="pe-stat-headline">
+                  <strong className="pe-stat-num">{filteredBosses.length}</strong>
+                  <span>首领数值档案 ({PACT_BOSSES.length})</span>
+                </span>
+
+                <div className="pe-pill-group" role="group" aria-label="常规或隐秘首领筛选">
                   <button
                     type="button"
-                    className={`pe-pill-btn ${bossView === 'archive' ? 'is-active' : ''}`}
-                    onClick={() => setBossView('archive')}
+                    className={`pe-pill-btn ${bossVisibility === 'all' ? 'is-active' : ''}`}
+                    onClick={() => setBossVisibility('all')}
                   >
-                    首领数值档案 ({PACT_BOSSES.length})
+                    全部 ({PACT_BOSSES.length})
                   </button>
                   <button
                     type="button"
-                    className={`pe-pill-btn is-cyan ${bossView === 'routes' ? 'is-active' : ''}`}
-                    onClick={() => setBossView('routes')}
+                    className={`pe-pill-btn is-cyan ${bossVisibility === 'normal' ? 'is-active' : ''}`}
+                    onClick={() => setBossVisibility('normal')}
                   >
-                    Boss 巡逻路线与随从详解
+                    常规首领 ({NORMAL_BOSS_COUNT})
+                  </button>
+                  <button
+                    type="button"
+                    className={`pe-pill-btn is-purple ${bossVisibility === 'hidden' ? 'is-active' : ''}`}
+                    onClick={() => setBossVisibility('hidden')}
+                  >
+                    隐秘首领 ({HIDDEN_BOSS_COUNT})
                   </button>
                 </div>
-
-                {bossView === 'archive' && (
-                  <div className="pe-pill-group" role="group" aria-label="常规或隐秘首领筛选">
-                    <button
-                      type="button"
-                      className={`pe-pill-btn ${bossVisibility === 'all' ? 'is-active' : ''}`}
-                      onClick={() => setBossVisibility('all')}
-                    >
-                      全部 ({PACT_BOSSES.length})
-                    </button>
-                    <button
-                      type="button"
-                      className={`pe-pill-btn is-cyan ${bossVisibility === 'normal' ? 'is-active' : ''}`}
-                      onClick={() => setBossVisibility('normal')}
-                    >
-                      常规首领 ({NORMAL_BOSS_COUNT})
-                    </button>
-                    <button
-                      type="button"
-                      className={`pe-pill-btn is-purple ${bossVisibility === 'hidden' ? 'is-active' : ''}`}
-                      onClick={() => setBossVisibility('hidden')}
-                    >
-                      隐秘首领 ({HIDDEN_BOSS_COUNT})
-                    </button>
-                  </div>
-                )}
               </div>
 
-              {bossView === 'archive' && (
-                <div className="pe-toolbar-right">
-                  <div className="pe-pill-group" role="group" aria-label="首领难度血量切换">
-                    {BOSS_DIFF_LABELS.map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={`pe-pill-btn is-cyan ${bossDiff === id ? 'is-active' : ''}`}
-                        onClick={() => setBossDiff(id)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+              <div className="pe-toolbar-right">
+                <div className="pe-pill-group" role="group" aria-label="首领难度血量切换">
+                  {BOSS_DIFF_LABELS.map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`pe-pill-btn is-cyan ${bossDiff === id ? 'is-active' : ''}`}
+                      onClick={() => setBossDiff(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
-              )}
+              </div>
             </div>
 
-            {bossView === 'routes' ? (
-              <BossRoutes onOpenImage={onOpenImage} />
-            ) : (
-              <div className="pe-boss-grid">
-                {filteredBosses.map((b) => (
-                  <BossCard
-                    key={b.bossId}
-                    b={b}
-                    bossDiff={bossDiff}
-                    onSelectBoss={setDetailBoss}
-                  />
-                ))}
-              </div>
-            )}
+            <div className="pe-boss-grid">
+              {filteredBosses.map((b) => (
+                <BossCard
+                  key={b.bossId}
+                  b={b}
+                  bossDiff={bossDiff}
+                  onSelectBoss={setDetailBoss}
+                />
+              ))}
+            </div>
           </main>
         </KeepAlivePanel>
       )}
@@ -2351,13 +2325,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
             onSelectPlacement={onSelectPlacement}
             onOpenImage={onOpenImage}
           />
-        </KeepAlivePanel>
-      )}
-
-      {/* 8. 辅助工具：叠层模拟器 */}
-      {visitedTabs.has('calculator') && (
-        <KeepAlivePanel active={activeTab === 'calculator'} className="pe-panel pe-tool-body">
-          <StackingCalculatorView onOpenImage={onOpenImage} />
         </KeepAlivePanel>
       )}
 
@@ -2766,18 +2733,6 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                   </div>
                 )
               )}
-
-              <button
-                type="button"
-                className="pe-action-btn is-active"
-                style={{ justifyContent: 'center', height: 34 }}
-                onClick={() => {
-                  setDetailBoss(null);
-                  setBossView('routes');
-                }}
-              >
-                查看 Boss 巡逻路线图与机制要点 <ChevronRight size={14} />
-              </button>
             </div>
           </div>
         </div>

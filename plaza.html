@@ -10,7 +10,7 @@
     <link rel="icon" type="image/svg+xml" href="/app-icon.svg" />
     <title>PRTS Stronghold · 明日方舟卫戍协议战术门户与阵容广场</title>
     <script>
-      (function(){try{var force=/[?&]boot\b/.test(location.search),seen=sessionStorage.getItem('prts-plaza-boot'),motion=localStorage.getItem('prts-plaza-motion'),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,off=motion==='off'||(motion===null&&reduced),theme=localStorage.getItem('prts-plaza-theme-v2')==='endfield'?'endfield':'closure',metaTheme=document.querySelector('meta[name="theme-color"]');document.documentElement.dataset.motion=off?'off':'on';document.documentElement.dataset.theme=theme;if(metaTheme)metaTheme.setAttribute('content',theme==='closure'?'#0b0d2c':'#0b0c0e');if(force||(!seen&&!off))document.documentElement.classList.add('prts-booting');}catch(e){}})();
+      (function(){try{var force=/[?&]boot\b/.test(location.search),seen=sessionStorage.getItem('prts-plaza-boot'),motion=localStorage.getItem('prts-plaza-motion'),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,off=motion==='off'||(motion===null&&reduced),raw=localStorage.getItem('prts-plaza-theme-v2'),colors={protocol:'#091214',ursus:'#14100d',closure:'#0b0d2c',endfield:'#0b0c0e'},theme=Object.prototype.hasOwnProperty.call(colors,raw)?raw:'closure',metaTheme=document.querySelector('meta[name="theme-color"]');document.documentElement.dataset.motion=off?'off':'on';document.documentElement.dataset.theme=theme;if(metaTheme)metaTheme.setAttribute('content',colors[theme]);if(force||(!seen&&!off))document.documentElement.classList.add('prts-booting');}catch(e){}})();
     </script>
   </head>
   <body>

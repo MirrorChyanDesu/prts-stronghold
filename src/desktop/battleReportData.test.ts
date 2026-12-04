@@ -738,10 +738,10 @@ test('full player IDs omit seat number prefix unless missing, zero estimate beco
     14: { stats: [3700000, 1889.72116, 1030, 20, 8.2, 0] as const, attendants: [] },
   } };
   const leaderHtml = renderToStaticMarkup(createElement(LeaderInlineBar, {
-    encounter: leader, round: 14, onOpen: () => {},
+    encounter: leader, round: 14,
   }));
   assert.match(leaderHtml, /d-report-portrait/);
-  assert.match(leaderHtml, /阿利斯泰尔，帝国余晖.*3,700,000.*1,890.*1,030.*20.*8\.2s.*0.*详情与路线/);
+  assert.match(leaderHtml, /阿利斯泰尔，帝国余晖.*3,700,000.*1,890.*1,030.*20.*8\.2s.*0/);
 
   // 验证图形化双栏条形图（我给谁兜 / 谁给我兜）排在上方，四席漏/兜微缩条形图居中，怪种折叠块沉底且无冗余句式
   const visualMatch = readBattleReport({

@@ -72,12 +72,13 @@ import { deleteSavedWorkshopLineup, importSavedWorkshopLineup, loadSavedWorkshop
 import { migrateInlineLineupImages } from './desktop/lineupImageStore';
 import { loadFavoriteCompIds, toggleFavoriteCompId } from './desktop/compFavorites';
 import { useTacticalRadio } from './desktop/tacticalRadio';
-import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktop/desktopTheme';
+import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktop/desktopTheme';
 import { BanPickState, getRecommendedPaceForRound } from './utils/tacticalLogic';
 import './desktop/desktop.css';
 import './desktop/mumuDrawer.css';
 import './desktop/lineupWorkshop.css';
 import './desktop/closureTheme.css';
+import './desktop/terminalThemes.css';
 
 type PrimaryDomain = 'guide' | 'workshop' | 'reports' | 'reference' | 'fun';
 type ReferenceTab = PactReferenceTab | 'transfers';
@@ -1099,26 +1100,23 @@ export default function App() {
                 <div className="d-sysmenu-section">
                   <span className="d-sysmenu-label">界面主题</span>
                   <div className="d-sysmenu-theme-seg" role="radiogroup" aria-label="切换终端主题">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={desktopTheme === 'endfield'}
-                      className={desktopTheme === 'endfield' ? 'is-active' : undefined}
-                      onClick={() => setAppTheme('endfield')}
-                    >
-                      <span className="d-theme-swatch" aria-hidden="true" />
-                      <span>工业黑金</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={desktopTheme === 'closure'}
-                      className={desktopTheme === 'closure' ? 'is-active is-closure' : undefined}
-                      onClick={() => setAppTheme('closure')}
-                    >
-                      <span className="d-theme-swatch is-closure-dot" aria-hidden="true" />
-                      <span>可露希尔</span>
-                    </button>
+                    {TERMINAL_THEMES.map((t) => {
+                      const active = desktopTheme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={active ? `is-active is-${t.id}` : undefined}
+                          title={`${t.fullTitle}：${t.subtitle}`}
+                          onClick={() => setAppTheme(t.id)}
+                        >
+                          <span className={`d-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
+                          <span>{t.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

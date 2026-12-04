@@ -5,7 +5,6 @@ import {
   DirectionType,
   MetaCompGuide,
   StageLayout,
-  UNIVERSAL_STACKERS,
 } from '../data/strongholdData';
 import { ASSIST_OPERATORS } from '../data/assistOperators';
 import { PACT_OPERATORS } from '../data/pactEncyclopedia';
@@ -145,159 +144,6 @@ export function getStageRiskSummary(layout: StageLayout): StageRiskSummary {
   };
 }
 
-export interface StackingSimConfig {
-  activeFieldIds: string[];
-  activeBenchIds: string[];
-  frontTargetSellPrice: number; // e.g., 6 for Lumen / Elite 6*
-  combatTriggerCount: number; // e.g., 8 triggers per round
-  baseStacksPerTrigger: number; // e.g., 2 stacks per trigger
-  baseCombatCap: number; // e.g., 24 cap per combat
-  rounds: number; // e.g., 10 rounds
-}
-
-export interface StackingSimResult {
-  restPhaseStacksPerRound: number;
-  combatStacksPerRound: number;
-  totalStacksPerRound: number;
-  projectedTotalStacks: number;
-  effectiveCombatCap: number;
-  sariaCloneBonus: number;
-  foresight80Unlocked: boolean;
-  foresight190Unlocked: boolean;
-  breakdown: { label: string; value: number }[];
-}
-
-export function calculateStackingProjection(
-  config: StackingSimConfig
-): StackingSimResult {
-  const breakdown: { label: string; value: number }[] = [];
-  let restPhaseStacksPerRound = 0;
-
-  const hasField = (id: string) => config.activeFieldIds.includes(id);
-  const hasBench = (id: string) => config.activeBenchIds.includes(id);
-
-  // 1. Field Rest-Phase Stackers
-  if (hasField('pallas')) {
-    const val = 36; // Self +18 and Front +18
-    restPhaseStacksPerRound += val;
-    breakdown.push({ label: '帕拉斯 (自身+身前各+18)', value: val });
-  }
-  if (hasField('civilight-eterna')) {
-    const val = 20;
-    restPhaseStacksPerRound += val;
-    breakdown.push({ label: '魔王 (核心盟约+20)', value: val });
-  }
-  if (hasField('archetto')) {
-    const val = 12; // Self +6 and Front +6
-    restPhaseStacksPerRound += val;
-    breakdown.push({ label: '空弦 (自身+身前各+6)', value: val });
-  }
-  if (hasField('poncirus')) {
-    const val = 12; // Self +6 and Back +6
-    restPhaseStacksPerRound += val;
-    breakdown.push({ label: '青枳 (自身+身后各+6)', value: val });
-  }
-  if (hasField('windscoot')) {
-    const val = 8; // Self +4 and Front +4
-    restPhaseStacksPerRound += val;
-    breakdown.push({ label: '渡桥 (自身+身前各+4)', value: val });
-  }
-  if (hasField('haigu')) {
-    const price = Math.max(1, config.frontTargetSellPrice);
-    const val = price * 2 * 2; // Self + Front based on 2x sell price
-    restPhaseStacksPerRound += val;
-    breakdown.push({ label: `骸骨 (按售价${price}×2倍双人叠加)`, value: val });
-  }
-  if (hasField('silence-alt')) {
-    const benchCount = Math.max(1, config.activeBenchIds.length || 4);
-    const val = benchCount * 2;
-    restPhaseStacksPerRound += val;
-    breakdown.push({ label: `淬羽赫默 (整备区${benchCount}人各+2)`, value: val });
-  }
-
-  // 2. Saria Specialization Clone Bonus (copies best active "休整期结束时" trait in front)
-  let sariaCloneBonus = 0;
-  if (hasField('saria')) {
-    if (hasField('pallas')) {
-      sariaCloneBonus = 36;
-    } else if (hasField('haigu')) {
-      sariaCloneBonus = Math.max(1, config.frontTargetSellPrice) * 4;
-    } else if (hasField('civilight-eterna')) {
-      sariaCloneBonus = 20;
-    } else if (hasField('windscoot')) {
-      sariaCloneBonus = 8;
-    } else {
-      sariaCloneBonus = 8; // Default clone value
-    }
-    restPhaseStacksPerRound += sariaCloneBonus;
-    breakdown.push({ label: '塞雷娅【特异化】复制身前休整特质', value: sariaCloneBonus });
-  }
-
-  // 3. Bench-active stackers (Astgenne & Quercus work from bench or field)
-  if (hasBench('astgenne') || hasField('astgenne')) {
-    restPhaseStacksPerRound += 4;
-    breakdown.push({ label: '星源 (整备区/场上最高盟约+4)', value: 4 });
-  }
-  if (hasBench('quercus') || hasField('quercus')) {
-    restPhaseStacksPerRound += 2;
-    breakdown.push({ label: '夏栎 (整备区/场上最高盟约+2)', value: 2 });
-  }
-
-  // 4. Combat Phase Calculation
-  const capMultiplier = hasField('mon3tr') ? 1.6 : 1.0;
-  const effectiveCombatCap = Math.round(config.baseCombatCap * capMultiplier);
-
-  const rawCombatStacks = Math.min(
-    effectiveCombatCap,
-    config.combatTriggerCount * config.baseStacksPerTrigger
-  );
-
-  // Amiya adds +2 per trigger (unaffected by stack cap!)
-  const amiyaBonus = hasField('amiya') ? config.combatTriggerCount * 2 : 0;
-  // Warfarin adds +2 per skill activation up to 14
-  const warfarinBonus = hasField('warfarin')
-    ? Math.min(14, config.combatTriggerCount * 2)
-    : 0;
-
-  const combatStacksPerRound = rawCombatStacks + amiyaBonus + warfarinBonus;
-
-  if (rawCombatStacks > 0) {
-    breakdown.push({
-      label: hasField('mon3tr')
-        ? `战斗内基础叠层 (Mon3tr上限提升至${effectiveCombatCap})`
-        : '战斗内基础叠层',
-      value: rawCombatStacks,
-    });
-  }
-  if (amiyaBonus > 0) {
-    breakdown.push({
-      label: `阿米娅 (身前每次叠层额外+2，无视上限×${config.combatTriggerCount}次)`,
-      value: amiyaBonus,
-    });
-  }
-  if (warfarinBonus > 0) {
-    breakdown.push({
-      label: '华法琳 (赋予身前开技能+2层，上限14)',
-      value: warfarinBonus,
-    });
-  }
-
-  const totalStacksPerRound = restPhaseStacksPerRound + combatStacksPerRound;
-  const projectedTotalStacks = totalStacksPerRound * Math.max(1, config.rounds);
-
-  return {
-    restPhaseStacksPerRound,
-    combatStacksPerRound,
-    totalStacksPerRound,
-    projectedTotalStacks,
-    effectiveCombatCap,
-    sariaCloneBonus,
-    foresight80Unlocked: projectedTotalStacks >= 80,
-    foresight190Unlocked: projectedTotalStacks >= 190,
-    breakdown,
-  };
-}
-
 export function getRecommendedPaceForRound(
   comp: MetaCompGuide,
   currentRound: number
@@ -332,21 +178,6 @@ export function getRecommendedPaceForRound(
     currentAction: matchedPace ? matchedPace.action : '',
     activePhaseName: activePhase ? activePhase.phaseName : '',
   };
-}
-
-export function filterUniversalStackers(query: string, benchOnly: boolean) {
-  const q = query.trim().toLowerCase();
-  return UNIVERSAL_STACKERS.filter((op) => {
-    if (benchOnly && !op.worksOnBench && op.targetZone !== '整备区生效') {
-      return false;
-    }
-    if (!q) return true;
-    return (
-      op.name.toLowerCase().includes(q) ||
-      op.description.toLowerCase().includes(q) ||
-      op.tag.toLowerCase().includes(q)
-    );
-  });
 }
 
 // Explicit mapping of each MetaCompGuide ID to its recommended priority CovenantGuide IDs (both Core and Sub)

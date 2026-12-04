@@ -5,7 +5,6 @@ import { existsSync } from 'node:fs';
 import { META_COMPS, SUB_COVENANT_GUIDES } from '../data/strongholdData';
 import { AEGIR_HUNTERS_ID, AEGIR_PITH_ID } from '../data/aegirErosion';
 import { BOSS_ENCOUNTERS } from '../data/bossEncounterData';
-import { BOSS_ROUTE_GUIDES, BOSS_ROUTE_TERRAINS } from '../data/bossRoutes';
 import { NGA_COMMUNITY_COMPS } from '../data/ngaCommunityComps';
 import { recommendedSkill } from './guidePresentation';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, isCovenantRecommendedForComp } from '../utils/tacticalLogic';
@@ -127,16 +126,11 @@ test('NGA drafts keep distinct pivots and only recommend confirmed Ban-compatibl
   assert.match(papyrus.roundPace[8].action, /剩余/);
 });
 
-test('Boss references preserve route originals and omit unconfigured hidden variants', () => {
+test('Boss encounter references omit unconfigured hidden variants', () => {
   assert.equal(BOSS_ENCOUNTERS.length, 10);
   assert.equal(BOSS_ENCOUNTERS.filter(item => item.rounds[15]).length, 6);
   assert.equal(BOSS_ENCOUNTERS.find(item => item.name === '矩兽')?.rounds[15], undefined);
   assert.equal(BOSS_ENCOUNTERS.find(item => item.name === '假想敌：铳')?.rounds[15]?.stats[0], 5980000);
-  for (const guide of BOSS_ROUTE_GUIDES) {
-    for (const image of [guide.url, ...Array.from({ length: BOSS_ROUTE_TERRAINS.length + 1 }, (_, i) => `/assets/boss-routes/${guide.id}-${i + 1}.png`)]) {
-      assert(existsSync(new URL(`../../public${image}`, import.meta.url)), image);
-    }
-  }
 });
 
 test('Aegir strategies have separate operating plans and manual terminal phases', () => {

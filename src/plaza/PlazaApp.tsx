@@ -5,6 +5,8 @@ import {
   ArrowUp,
   Ban,
   BookOpen,
+  Check,
+  ChevronDown,
   Compass,
   Crown,
   Download,
@@ -110,6 +112,13 @@ import {
 } from './plazaHomeSections';
 import { WebCompCard } from './WebCompCard';
 import {
+  TERMINAL_THEMES,
+  getTerminalThemeMeta,
+  isTerminalThemeId,
+  normalizeTerminalTheme,
+  type TerminalThemeId,
+} from '../shared/terminalThemes';
+import {
   PlazaAnnouncementBar,
   PlazaAnnouncementDialog,
   readAnnouncementDismissed,
@@ -142,8 +151,6 @@ const MOTION_STORAGE_KEY = 'prts-plaza-motion';
 const THEME_STORAGE_KEY = 'prts-plaza-theme-v2';
 const AFDIAN_URL = 'https://afdian.com/a/PRTS325';
 
-type PlazaThemeId = 'endfield' | 'closure';
-
 const WIKI_TABS = new Set<PactReferenceTab>([
   'operators',
   'covenants',
@@ -152,7 +159,6 @@ const WIKI_TABS = new Set<PactReferenceTab>([
   'bosses',
   'enemies',
   'tactical',
-  'calculator',
 ]);
 
 type PlazaRoute =
@@ -198,13 +204,13 @@ function readInitialMotionEnabled(): boolean {
   return true;
 }
 
-function readInitialTheme(): PlazaThemeId {
+function readInitialTheme(): TerminalThemeId {
   if (typeof document !== 'undefined' && document.documentElement.dataset.theme) {
-    return document.documentElement.dataset.theme === 'endfield' ? 'endfield' : 'closure';
+    return normalizeTerminalTheme(document.documentElement.dataset.theme);
   }
   try {
     const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_STORAGE_KEY) : null;
-    if (saved === 'endfield') return 'endfield';
+    if (isTerminalThemeId(saved)) return saved;
   } catch {
     // ignore storage errors
   }
@@ -241,7 +247,9 @@ const ALL_26_COVENANTS = [...ALL_CORE_COVENANT_NAMES, ...ALL_SUB_COVENANT_NAMES]
 export function PlazaApp() {
   const isDesktopViewport = useIsDesktopViewport(960);
   const [motionEnabled, setMotionEnabled] = useState<boolean>(readInitialMotionEnabled);
-  const [theme, setTheme] = useState<PlazaThemeId>(readInitialTheme);
+  const [theme, setTheme] = useState<TerminalThemeId>(readInitialTheme);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const themePickerRef = useRef<HTMLDivElement>(null);
   const [route, setRoute] = useState<PlazaRoute>(() =>
     parsePlazaRoute(window.location.pathname, window.location.search),
   );
@@ -321,7 +329,7 @@ export function PlazaApp() {
     document.documentElement.dataset.theme = theme;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'closure' ? '#0b0d2c' : '#0b0c0e');
+      metaTheme.setAttribute('content', getTerminalThemeMeta(theme).metaThemeColor);
     }
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
@@ -329,6 +337,24 @@ export function PlazaApp() {
       // ignore storage errors
     }
   }, [theme]);
+
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (themePickerRef.current && !themePickerRef.current.contains(e.target as Node)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setThemeMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [themeMenuOpen]);
 
   const toggleMotion = useCallback(() => {
     setMotionEnabled(prev => {
@@ -428,22 +454,25 @@ export function PlazaApp() {
     window.setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 2800);
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    const next: PlazaThemeId = theme === 'closure' ? 'endfield' : 'closure';
-    setTheme(next);
+  const selectTheme = useCallback((next: TerminalThemeId) => {
+    const normalized = normalizeTerminalTheme(next);
+    const meta = getTerminalThemeMeta(normalized);
+    setTheme(normalized);
     if (typeof document !== 'undefined') {
-      document.documentElement.dataset.theme = next;
+      document.documentElement.dataset.theme = normalized;
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.setAttribute('content', next === 'closure' ? '#0b0d2c' : '#0b0c0e');
+        metaTheme.setAttribute('content', meta.metaThemeColor);
       }
     }
-    notify(
-      next === 'closure'
-        ? '已切换至「"全能的"可露希尔」卫戍终端主题'
-        : '已切换回「工业黑金」战术主题',
-    );
-  }, [notify, theme]);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, normalized);
+    } catch {
+      // ignore storage errors
+    }
+    setThemeMenuOpen(false);
+    notify(`已切换至「${meta.fullTitle}」主题`);
+  }, [notify]);
 
   const triggerTransitionRule = useCallback(() => {
     if (!motionEnabled) return;
@@ -947,16 +976,49 @@ export function PlazaApp() {
         </nav>
 
         <div className="wp-header-tools">
-          <button
-            type="button"
-            className={`d-button d-small wp-theme-btn${theme === 'closure' ? ' is-closure' : ''}`}
-            aria-pressed={theme === 'closure'}
-            title="切换网站视觉风格（工业黑金 ↔ 全能的可露希尔）"
-            onClick={toggleTheme}
-          >
-            <span className="wp-theme-swatch" aria-hidden="true" />
-            <span>{theme === 'closure' ? '可露希尔' : '工业黑金'}</span>
-          </button>
+          {(() => {
+            const activeThemeMeta = getTerminalThemeMeta(theme);
+            return (
+              <div className="wp-theme-picker-wrap" ref={themePickerRef}>
+                <button
+                  type="button"
+                  className={`d-button d-small wp-theme-btn is-${theme}${themeMenuOpen ? ' is-open' : ''}`}
+                  aria-expanded={themeMenuOpen}
+                  aria-haspopup="menu"
+                  title={`当前主题：${activeThemeMeta.fullTitle}（点击切换四套终端主题）`}
+                  onClick={() => setThemeMenuOpen(v => !v)}
+                >
+                  <span className={`wp-theme-swatch ${activeThemeMeta.swatchClass}`} aria-hidden="true" />
+                  <span>{activeThemeMeta.label}</span>
+                  <ChevronDown size={11} className={`wp-theme-chev${themeMenuOpen ? ' is-open' : ''}`} aria-hidden="true" />
+                </button>
+                {themeMenuOpen && (
+                  <div className="wp-theme-popover" role="menu" aria-label="选择终端主题">
+                    {TERMINAL_THEMES.map((t) => {
+                      const active = theme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          className={`wp-theme-opt is-${t.id}${active ? ' is-active' : ''}`}
+                          onClick={() => selectTheme(t.id)}
+                        >
+                          <span className={`wp-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
+                          <span className="wp-theme-opt-text">
+                            <strong>{t.fullTitle}</strong>
+                            <small>{t.subtitle}</small>
+                          </span>
+                          {active && <Check size={13} className="wp-theme-opt-check" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           <button
             type="button"
             className={`d-button d-small wp-motion-btn${motionEnabled ? ' is-on' : ' is-off'}`}
@@ -1491,27 +1553,21 @@ export function PlazaApp() {
                     <div className="wp-wiki-entry-top">
                       <span className="wp-feature-icon is-violet"><Skull size={19} /></span>
                       <div>
-                        <strong>首领与路线</strong>
-                        <small>{PACT_BOSSES.length} 名首领 · 22 张巡逻路线图</small>
+                        <strong>首领数值档案</strong>
+                        <small>{PACT_BOSSES.length} 名常规与隐秘首领 · 多档血量机制</small>
                       </div>
                     </div>
                     <div className="wp-wiki-thumbs is-scenes">
-                      <img
-                        src="/assets/boss-routes/beast-1.png"
-                        alt="首领巡逻路线图"
-                        className="wp-wiki-scene-thumb"
-                        loading="lazy"
-                        decoding="async"
-                      />
-                      {seasonCatalog.maps[0]?.imageUrl && (
+                      {seasonCatalog.maps.filter(m => Boolean(m.imageUrl)).slice(0, 2).map(map => (
                         <img
-                          src={seasonCatalog.maps[0].imageUrl}
-                          alt={seasonCatalog.maps[0].shortName || '官方战场'}
+                          key={map.id}
+                          src={map.imageUrl}
+                          alt={map.shortName || '官方战场'}
                           className="wp-wiki-scene-thumb"
                           loading="lazy"
                           decoding="async"
                         />
-                      )}
+                      ))}
                     </div>
                   </button>
                 </div>

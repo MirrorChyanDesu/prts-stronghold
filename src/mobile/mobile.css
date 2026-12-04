@@ -320,7 +320,6 @@
 .m-reference h1 { font-size:16px; margin:0; }
 .m-reference>.m-chips { padding:4px 0; margin-bottom:4px; }
 .m-reference>.m-chips button { min-height:30px; padding:3px 9px; }
-.m-reference.is-tactical-reference>.m-section-heading { display:none; }
 @media (max-width:599px) and (max-height:330px) {
   .mobile-app { display:grid; grid-template-columns:36px minmax(0,1fr); grid-template-rows:28px minmax(0,1fr) auto; }
   .m-workbar { grid-column:2; grid-row:1; }
@@ -755,7 +754,7 @@
 .m-ref-tier-head span { font-size:11px; color:var(--m-muted); }
 
 .m-ref-op-list, .m-ref-list-gap { display:flex; flex-direction:column; gap:7px; }
-.m-ref-op-card, .m-ref-cov-card, .m-ref-item-card, .m-ref-strat-card, .m-ref-boss-card, .m-ref-enemy-card, .m-ref-stacker-card {
+.m-ref-op-card, .m-ref-cov-card, .m-ref-item-card, .m-ref-strat-card, .m-ref-boss-card, .m-ref-enemy-card {
   background:var(--bg-surface, #131b24); border:1px solid var(--m-line); border-radius:6px;
   padding:9px; display:flex; flex-direction:column; gap:6px; min-width:0;
 }
@@ -909,10 +908,6 @@
 
 .m-ref-enemy-head { display:flex; align-items:center; gap:8px; }
 .m-ref-enemy-id { font:600 10px/1.2 var(--font-mono); color:var(--m-muted); }
-.m-ref-stack-head { display:flex; flex-direction:column; gap:6px; margin-bottom:6px; }
-.m-ref-stack-head h2 { margin:0; }
-.m-ref-stacker-top { display:flex; align-items:center; gap:8px; }
-.m-ref-stacker-top small { display:block; font-size:11px; color:var(--m-muted); margin-top:2px; }
 .m-ref-loadmore { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; padding:10px 0 4px; }
 .m-ref-loadmore button { min-height:36px; font-size:12px; padding:6px 12px; }
 .m-ref-empty { padding:26px 12px; text-align:center; font-size:12.5px; color:var(--m-muted); }

@@ -802,7 +802,6 @@ export function MobileSecondScreen({
                     round={bossRound}
                     hidden={hiddenLeader}
                     liveHp={report?.rounds.find(r => r.number === bossRound)?.bossHp}
-                    onOpen={() => {}}
                   />
                 )}
               />

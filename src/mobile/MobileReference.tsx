@@ -55,7 +55,6 @@ import {
 import {
   TACTICAL_MAPS,
   TRANSFER_ITEM_RECIPES,
-  UNIVERSAL_STACKERS,
   type TransferItemRecipe,
 } from '../data/strongholdData';
 import { BOSS_ENCOUNTERS } from '../data/bossEncounterData';
@@ -65,12 +64,11 @@ import { EquipIcon } from '../desktop/EquipIcon';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
-import { BossRoutes } from '../components/BossRoutes';
-import { calculateStackingProjection, type BanPickState } from '../utils/tacticalLogic';
+import { type BanPickState } from '../utils/tacticalLogic';
 import { MobileDpsEstimator } from './MobileDpsEstimator';
 
 type MobileRefTab = 'operators' | 'covenants' | 'weapons' | 'strategies' | 'bosses' | 'tools';
-type ToolsSubView = 'enemies' | 'dps' | 'stacking' | 'tactical';
+type ToolsSubView = 'enemies' | 'dps' | 'tactical';
 type OperatorAbilityMap = typeof import('../components/referenceData').operatorAbilities;
 
 let cachedAbilities: OperatorAbilityMap | null = null;
@@ -769,25 +767,14 @@ export const MobileReference = React.memo(function MobileReference({
   const [stratBond, setStratBond] = useState<string>('全部');
 
   // Bosses state
-  const [bossSubView, setBossSubView] = useState<'archive' | 'routes'>('archive');
   const [bossDiff, setBossDiff] = useState<keyof PactBoss['hpByMode']>('abyss');
   const [bossVisibility, setBossVisibility] = useState<'all' | 'normal' | 'hidden'>('all');
 
-  // Tools sub-tabs state (enemies / dps / stacking / tactical)
+  // Tools sub-tabs state (enemies / dps / tactical)
   const [toolsSubView, setToolsSubView] = useState<ToolsSubView>('enemies');
   const [enemyScope, setEnemyScope] = useState<string>('all');
   const [enemySort, setEnemySort] = useState<'hp' | 'atk' | 'def' | 'res'>('hp');
   const [enemyLimit, setEnemyLimit] = useState(50);
-
-  // Stacking simulator state
-  const [fieldIds, setFieldIds] = useState<string[]>(['pallas', 'saria', 'mon3tr', 'amiya', 'archetto']);
-  const [benchIds, setBenchIds] = useState<string[]>(['astgenne', 'quercus']);
-  const [rounds, setRounds] = useState(5);
-  const [price, setPrice] = useState(6);
-  const [triggers, setTriggers] = useState(8);
-  const [base, setBase] = useState(2);
-  const [cap, setCap] = useState(24);
-  const [stackDrafts, setStackDrafts] = useState<Record<string, string>>({});
 
   // 2D tactical board state
   const [mapId, setMapId] = useState(TACTICAL_MAPS[0].id);
@@ -1099,51 +1086,6 @@ export const MobileReference = React.memo(function MobileReference({
   const tacticalLayout = isBossStage ? tacticalMap.bossStage : tacticalMap.midStage;
   const selectedPlacement = tacticalLayout.placements.find((p) => p.id === selectedPlacementId) ?? null;
 
-  const stackingProjection = useMemo(
-    () =>
-      calculateStackingProjection({
-        activeFieldIds: fieldIds,
-        activeBenchIds: benchIds,
-        frontTargetSellPrice: price,
-        combatTriggerCount: triggers,
-        baseStacksPerTrigger: base,
-        baseCombatCap: cap,
-        rounds,
-      }),
-    [fieldIds, benchIds, price, triggers, base, cap, rounds],
-  );
-
-  const toggleStackerList = (list: string[], id: string) =>
-    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
-
-  const applyStackPreset = (preset: 'minor' | 'iberia' | 'foresight') => {
-    if (preset === 'minor') {
-      setFieldIds(['pallas', 'saria', 'civilight-eterna', 'mon3tr', 'amiya', 'warfarin']);
-      setBenchIds(['astgenne', 'quercus']);
-      setPrice(6);
-      setTriggers(10);
-      setBase(2);
-      setCap(24);
-      setRounds(6);
-    } else if (preset === 'iberia') {
-      setFieldIds(['haigu', 'saria', 'archetto', 'poncirus']);
-      setBenchIds(['astgenne', 'quercus']);
-      setPrice(8);
-      setTriggers(6);
-      setBase(2);
-      setCap(16);
-      setRounds(6);
-    } else {
-      setFieldIds(['windscoot', 'archetto', 'poncirus']);
-      setBenchIds(['astgenne', 'quercus']);
-      setPrice(4);
-      setTriggers(6);
-      setBase(2);
-      setCap(16);
-      setRounds(5);
-    }
-  };
-
   const searchPlaceholder =
     activeTab === 'operators'
       ? '搜干员 / 拼音 / 黑话(ff0·ew·奶羊)…'
@@ -1158,7 +1100,7 @@ export const MobileReference = React.memo(function MobileReference({
               : '搜敌方名称 / 特性标签…';
 
   return (
-    <div className={`m-reference m-ref-hub ${activeTab === 'bosses' && bossSubView === 'routes' ? 'is-tactical-reference' : ''}`}>
+    <div className="m-reference m-ref-hub">
       {/* 吸顶搜索与 6 大主分类导航 */}
       <div className="m-ref-sticky-head">
         <div className="m-ref-search-bar">
@@ -1745,84 +1687,57 @@ export const MobileReference = React.memo(function MobileReference({
       {visitedTabs.has('bosses') && (
         <KeepAlivePanel active={activeTab === 'bosses'}>
           <div className="m-ref-controls">
+            <div className="m-ref-scroll-pills">
+              <div className="m-ref-seg is-compact">
+                {BOSS_DIFF_LABELS.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={bossDiff === id ? 'is-active is-cyan' : ''}
+                    onClick={() => setBossDiff(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="m-ref-filter-row">
-              <div className="m-ref-seg">
+              <div className="m-ref-seg is-compact">
                 <button
                   type="button"
-                  className={bossSubView === 'archive' ? 'is-active' : ''}
-                  onClick={() => setBossSubView('archive')}
+                  className={bossVisibility === 'all' ? 'is-active' : ''}
+                  onClick={() => setBossVisibility('all')}
                 >
-                  首领档案 ({PACT_BOSSES.length})
+                  全部 {PACT_BOSSES.length}
                 </button>
                 <button
                   type="button"
-                  className={bossSubView === 'routes' ? 'is-active is-cyan' : ''}
-                  onClick={() => setBossSubView('routes')}
+                  className={bossVisibility === 'normal' ? 'is-active is-cyan' : ''}
+                  onClick={() => setBossVisibility('normal')}
                 >
-                  路线与随从
+                  常规 R14 ({NORMAL_BOSS_COUNT})
+                </button>
+                <button
+                  type="button"
+                  className={bossVisibility === 'hidden' ? 'is-active is-purple' : ''}
+                  onClick={() => setBossVisibility('hidden')}
+                >
+                  隐秘 R15 ({HIDDEN_BOSS_COUNT})
                 </button>
               </div>
             </div>
-
-            {bossSubView === 'archive' && (
-              <>
-                <div className="m-ref-scroll-pills">
-                  <div className="m-ref-seg is-compact">
-                    {BOSS_DIFF_LABELS.map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={bossDiff === id ? 'is-active is-cyan' : ''}
-                        onClick={() => setBossDiff(id)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="m-ref-filter-row">
-                  <div className="m-ref-seg is-compact">
-                    <button
-                      type="button"
-                      className={bossVisibility === 'all' ? 'is-active' : ''}
-                      onClick={() => setBossVisibility('all')}
-                    >
-                      全部 {PACT_BOSSES.length}
-                    </button>
-                    <button
-                      type="button"
-                      className={bossVisibility === 'normal' ? 'is-active is-cyan' : ''}
-                      onClick={() => setBossVisibility('normal')}
-                    >
-                      常规 R14 ({NORMAL_BOSS_COUNT})
-                    </button>
-                    <button
-                      type="button"
-                      className={bossVisibility === 'hidden' ? 'is-active is-purple' : ''}
-                      onClick={() => setBossVisibility('hidden')}
-                    >
-                      隐秘 R15 ({HIDDEN_BOSS_COUNT})
-                    </button>
-                  </div>
-                </div>
-              </>
-            )}
           </div>
 
-          {bossSubView === 'routes' ? (
-            <BossRoutes onOpenImage={onOpenImage} />
-          ) : (
-            <div className="m-ref-list-gap">
-              {filteredBosses.map((b) => (
-                <MobileBossCard
-                  key={b.bossId}
-                  b={b}
-                  bossDiff={bossDiff}
-                  onSelectBoss={setDetailBoss}
-                />
-              ))}
-            </div>
-          )}
+          <div className="m-ref-list-gap">
+            {filteredBosses.map((b) => (
+              <MobileBossCard
+                key={b.bossId}
+                b={b}
+                bossDiff={bossDiff}
+                onSelectBoss={setDetailBoss}
+              />
+            ))}
+          </div>
         </KeepAlivePanel>
       )}
 
@@ -1836,7 +1751,6 @@ export const MobileReference = React.memo(function MobileReference({
                   [
                     ['enemies', `敌方 (${PACT_ENEMIES.length})`],
                     ['dps', '折损推演'],
-                    ['stacking', '叠层模拟'],
                     ['tactical', '2D站位'],
                   ] as const
                 ).map(([id, label]) => (
@@ -1951,131 +1865,6 @@ export const MobileReference = React.memo(function MobileReference({
             <MobileDpsEstimator />
           </div>
 
-          <div hidden={toolsSubView !== 'stacking'}>
-            <section className="m-card" style={{ marginTop: 4 }}>
-              <div className="m-ref-stack-head">
-                <h2>叠层收益推演</h2>
-                <div className="m-ref-scroll-pills">
-                  <div className="m-ref-seg is-compact">
-                    <button type="button" onClick={() => applyStackPreset('minor')}>帕拉斯+塞爹</button>
-                    <button type="button" onClick={() => applyStackPreset('iberia')}>骸骨8费</button>
-                    <button type="button" onClick={() => applyStackPreset('foresight')}>远见渡桥</button>
-                    <button type="button" onClick={() => { setFieldIds([]); setBenchIds([]); }}>清空</button>
-                  </div>
-                </div>
-              </div>
-              <div className="m-number-grid">
-                {(
-                  [
-                    ['预计回合', rounds, setRounds, 1, 15],
-                    ['目标售价', price, setPrice, 1, 99],
-                    ['每回合触发', triggers, setTriggers, 0, 99],
-                    ['基础每次叠层', base, setBase, 0, 99],
-                    ['战斗基础上限', cap, setCap, 0, 999],
-                  ] as const
-                ).map(([label, value, setter, min, max]) => (
-                  <label className="m-field" key={label}>
-                    {label}
-                    <input
-                      type="number"
-                      min={min}
-                      max={max}
-                      value={stackDrafts[label] ?? String(value)}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        setStackDrafts((prev) => ({ ...prev, [label]: raw }));
-                        if (raw === '') return;
-                        const parsed = Number(raw);
-                        if (Number.isFinite(parsed)) {
-                          setter(Math.max(min, Math.min(max, parsed)));
-                        }
-                      }}
-                      onBlur={() => {
-                        const draft = stackDrafts[label];
-                        if (draft !== undefined) {
-                          if (draft.trim() === '' || !Number.isFinite(Number(draft))) {
-                            setter(min);
-                          }
-                          setStackDrafts((prev) => {
-                            if (!(label in prev)) return prev;
-                            const next = { ...prev };
-                            delete next[label];
-                            return next;
-                          });
-                        }
-                      }}
-                    />
-                  </label>
-                ))}
-              </div>
-              <div className="m-result">
-                <span>每回合 <strong>{stackingProjection.totalStacksPerRound}</strong></span>
-                <span>{rounds} 回合 <strong>{stackingProjection.projectedTotalStacks}</strong></span>
-              </div>
-              <p style={{ fontSize: 12.5, marginTop: 8 }}>
-                远见 80 层：{stackingProjection.foresight80Unlocked ? '已达' : '未达'} · 190 层：{stackingProjection.foresight190Unlocked ? '已达' : '未达'}
-              </p>
-              <details>
-                <summary>计算明细</summary>
-                <ul>
-                  {stackingProjection.breakdown.map((line, i) => (
-                    <li key={i}>{line.label}：{line.value}</li>
-                  ))}
-                </ul>
-              </details>
-            </section>
-
-            <h3 style={{ margin: '10px 4px 6px' }}>上场与整备区干员（同干员仅选一处）</h3>
-            <div className="m-ref-list-gap">
-              {UNIVERSAL_STACKERS.map((op) => {
-                const onField = fieldIds.includes(op.id);
-                const onBench = benchIds.includes(op.id);
-                return (
-                  <article key={op.id} className="m-ref-stacker-card">
-                    <div className="m-ref-stacker-top">
-                      <OpMiniPortrait name={op.name} size={32} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                          <strong>{op.name}</strong>
-                          <span className="m-ref-mini-chip">{op.tier}</span>
-                          <span className="m-ref-mini-chip is-cyan">{op.tag}</span>
-                        </div>
-                        <small>{op.timing} · {op.targetZone} · 搭档：{op.bestPartner}</small>
-                      </div>
-                    </div>
-                    <p className="m-ref-desc">{op.description}</p>
-                    <div className="m-two-buttons" style={{ margin: '6px 0 0' }}>
-                      <button
-                        type="button"
-                        className="m-secondary"
-                        aria-pressed={onField}
-                        onClick={() => {
-                          setFieldIds(toggleStackerList(fieldIds, op.id));
-                          setBenchIds(benchIds.filter((id) => id !== op.id));
-                        }}
-                      >
-                        上场 {onField ? '✓' : ''}
-                      </button>
-                      {op.worksOnBench && (
-                        <button
-                          type="button"
-                          className="m-secondary"
-                          aria-pressed={onBench}
-                          onClick={() => {
-                            setBenchIds(toggleStackerList(benchIds, op.id));
-                            setFieldIds(fieldIds.filter((id) => id !== op.id));
-                          }}
-                        >
-                          整备区 {onBench ? '✓' : ''}
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-
           <div hidden={toolsSubView !== 'tactical'}>
             <div className="m-ref-controls" style={{ paddingTop: 0 }}>
               <div className="m-ref-scroll-pills">
@@ -2109,18 +1898,6 @@ export const MobileReference = React.memo(function MobileReference({
                     Boss 战
                   </button>
                 </div>
-                <button
-                  type="button"
-                  className="m-ref-filter-trigger"
-                  style={{ marginLeft: 'auto' }}
-                  onClick={() => {
-                    setActiveTab('bosses');
-                    setVisitedTabs((prev) => new Set(prev).add('bosses'));
-                    setBossSubView('routes');
-                  }}
-                >
-                  Boss 巡逻路线 ›
-                </button>
               </div>
             </div>
 
@@ -2787,19 +2564,6 @@ export const MobileReference = React.memo(function MobileReference({
                   </div>
                 )
               )}
-            </div>
-
-            <div className="m-ref-modal-foot">
-              <button
-                type="button"
-                className="m-primary m-wide"
-                onClick={() => {
-                  setDetailBoss(null);
-                  setBossSubView('routes');
-                }}
-              >
-                查看巡逻路线与实战地形图 <ChevronRight size={14} />
-              </button>
             </div>
           </div>
         </div>

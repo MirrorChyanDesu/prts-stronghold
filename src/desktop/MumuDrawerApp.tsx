@@ -73,11 +73,12 @@ import { isSoloMode, type DeckPoolOperator } from './combatTelemetry';
 import { computeOperatorOdds } from './deckPoolMath';
 import { HotUpdateControl } from './HotUpdateControl';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
-import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
+import { applyDesktopTheme, getTerminalThemeMeta, nextTerminalTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import './desktop.css';
 import './battleReports.css';
 import './mumuDrawer.css';
 import './closureTheme.css';
+import './terminalThemes.css';
 
 type DrawerTab = 'overview' | 'guide' | 'deck' | 'report';
 type ReportSubTab = 'rounds' | 'boss' | 'telemetry' | 'preview';
@@ -180,7 +181,7 @@ export default function MumuDrawerApp({
   const [desktopTheme, setDesktopTheme] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setDesktopTheme), []);
   const handleToggleTheme = () => {
-    setDesktopTheme(applyDesktopTheme(desktopTheme === 'closure' ? 'endfield' : 'closure'));
+    setDesktopTheme(applyDesktopTheme(nextTerminalTheme(desktopTheme)));
   };
   const [activeTab, setActiveTab] = useState<DrawerTab>('overview');
   const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('rounds');
@@ -1076,15 +1077,20 @@ export default function MumuDrawerApp({
               重启采集
             </button>
           )}
-          <button
-            type="button"
-            className={`mumu-foot-btn${desktopTheme === 'closure' ? ' is-active' : ''}`}
-            onClick={handleToggleTheme}
-            title="切换主题（工业黑金 ↔ 可露希尔）"
-          >
-            <Palette size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
-            {desktopTheme === 'closure' ? '可露希尔' : '主题'}
-          </button>
+          {(() => {
+            const themeMeta = getTerminalThemeMeta(desktopTheme);
+            return (
+              <button
+                type="button"
+                className={`mumu-foot-btn${desktopTheme !== 'endfield' ? ' is-active' : ''}`}
+                onClick={handleToggleTheme}
+                title={`当前：${themeMeta.fullTitle}（点击轮换四套终端主题）`}
+              >
+                <Palette size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
+                {themeMeta.shortLabel}
+              </button>
+            );
+          })()}
           {onOpenTickets && (
             <button
               type="button"

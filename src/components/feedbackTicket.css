@@ -107,6 +107,18 @@ html[data-theme="closure"] .ft-tabs button.is-active {
   color: #ffffff;
   box-shadow: 2px 2px 0 #ff2e93;
 }
+html[data-theme="protocol"] .ft-tabs button.is-active {
+  background: #0e6b58;
+  border-color: #1de2b0;
+  color: #eafaf5;
+  box-shadow: 0 0 10px rgba(29, 226, 176, 0.25);
+}
+html[data-theme="ursus"] .ft-tabs button.is-active {
+  background: #9e311b;
+  border-color: #f29b24;
+  color: #fff3dc;
+  box-shadow: 0 0 10px rgba(242, 155, 36, 0.24);
+}
 
 .ft-body {
   flex: 1;
@@ -230,6 +242,34 @@ html[data-theme="closure"] .ft-cat-btn.is-active {
 }
 html[data-theme="closure"] .ft-cat-btn.is-active b {
   color: #ffd83d;
+}
+html[data-theme="protocol"] .ft-cat-btn {
+  background: #122124;
+  border-color: #244348;
+  color: #a4cbc3;
+}
+html[data-theme="protocol"] .ft-cat-btn.is-active {
+  border-color: #1de2b0;
+  background: rgba(14, 107, 88, 0.36);
+  color: #1de2b0;
+  box-shadow: 0 0 10px rgba(29, 226, 176, 0.2);
+}
+html[data-theme="protocol"] .ft-cat-btn.is-active b {
+  color: #ebb935;
+}
+html[data-theme="ursus"] .ft-cat-btn {
+  background: #221915;
+  border-color: #4d352b;
+  color: #cfb9a5;
+}
+html[data-theme="ursus"] .ft-cat-btn.is-active {
+  border-color: #f29b24;
+  background: rgba(158, 49, 27, 0.38);
+  color: #f29b24;
+  box-shadow: 0 0 10px rgba(242, 155, 36, 0.2);
+}
+html[data-theme="ursus"] .ft-cat-btn.is-active b {
+  color: #ffba49;
 }
 
 .ft-att-head {
@@ -429,6 +469,14 @@ html[data-theme="closure"] .ft-cat-btn.is-active b {
 html[data-theme="closure"] .ft-ticket-item {
   background: rgba(19, 22, 60, 0.92);
   border-color: #3b49b8;
+}
+html[data-theme="protocol"] .ft-ticket-item {
+  background: rgba(15, 28, 31, 0.94);
+  border-color: #244348;
+}
+html[data-theme="ursus"] .ft-ticket-item {
+  background: rgba(28, 22, 19, 0.94);
+  border-color: #4d352b;
 }
 
 .ft-ticket-top {

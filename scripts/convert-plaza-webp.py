@@ -8,7 +8,6 @@ from PIL import Image
 TARGET_DIRS = {
     'avatars': {'max_side': 144, 'quality': 82},
     'strategies': {'max_side': 160, 'quality': 82},
-    'boss-routes': {'max_side': 1280, 'quality': 82},
     'battlefields': {'max_side': 1280, 'quality': 82},
     'aistudio': {'max_side': 1280, 'quality': 80},
 }

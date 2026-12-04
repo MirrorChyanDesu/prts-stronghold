@@ -1,12 +1,28 @@
 // 青逝痕 Tenkinoko 制作
 
-export type DesktopThemeId = 'endfield' | 'closure';
+import {
+  DEFAULT_TERMINAL_THEME,
+  getTerminalThemeMeta,
+  isTerminalThemeId,
+  normalizeTerminalTheme,
+  type TerminalThemeId,
+} from '../shared/terminalThemes';
+
+export {
+  TERMINAL_THEMES,
+  getTerminalThemeMeta,
+  nextTerminalTheme,
+  type TerminalThemeId,
+  type TerminalThemeMeta,
+} from '../shared/terminalThemes';
+
+export type DesktopThemeId = TerminalThemeId;
 
 export const DESKTOP_THEME_STORAGE_KEY = 'prts-desktop-theme';
 const THEME_CHANGE_EVENT = 'prts:desktop-theme-change';
 
 export function normalizeDesktopTheme(raw: unknown): DesktopThemeId {
-  return raw === 'endfield' ? 'endfield' : 'closure';
+  return normalizeTerminalTheme(raw);
 }
 
 export function readDesktopTheme(): DesktopThemeId {
@@ -16,12 +32,12 @@ export function readDesktopTheme(): DesktopThemeId {
   try {
     if (typeof localStorage !== 'undefined') {
       const saved = localStorage.getItem(DESKTOP_THEME_STORAGE_KEY);
-      if (saved === 'closure' || saved === 'endfield') return saved;
+      if (isTerminalThemeId(saved)) return saved;
     }
   } catch {
     // ignore storage errors
   }
-  return 'closure';
+  return DEFAULT_TERMINAL_THEME;
 }
 
 export function applyDesktopTheme(theme: DesktopThemeId): DesktopThemeId {
@@ -29,9 +45,7 @@ export function applyDesktopTheme(theme: DesktopThemeId): DesktopThemeId {
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.theme = normalized;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', normalized === 'closure' ? '#0b0d2c' : '#0b0c0e');
-    }
+    metaTheme?.setAttribute('content', getTerminalThemeMeta(normalized).metaThemeColor);
   }
   try {
     if (typeof localStorage !== 'undefined') {

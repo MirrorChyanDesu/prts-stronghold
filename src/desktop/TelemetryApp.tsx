@@ -71,11 +71,12 @@ import {
   type WindowLayoutState,
 } from './battleReports';
 import { LiteCockpitView, type LiteTab } from './LiteCockpitView';
-import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
+import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktopTheme';
 import './desktop.css';
 import './battleReports.css';
 import './telemetryLite.css';
 import './closureTheme.css';
+import './terminalThemes.css';
 
 const desktopAPI = window.electronAPI;
 
@@ -632,26 +633,23 @@ export default function TelemetryApp({
                 <div className="d-sysmenu-section">
                   <span className="d-sysmenu-label">界面主题</span>
                   <div className="d-sysmenu-theme-seg" role="radiogroup" aria-label="主题切换">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={desktopTheme === 'endfield'}
-                      className={desktopTheme === 'endfield' ? 'is-active' : undefined}
-                      onClick={() => handleSelectTheme('endfield')}
-                    >
-                      <span className="d-theme-swatch" aria-hidden="true" />
-                      <span>工业黑金</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={desktopTheme === 'closure'}
-                      className={desktopTheme === 'closure' ? 'is-active is-closure' : undefined}
-                      onClick={() => handleSelectTheme('closure')}
-                    >
-                      <span className="d-theme-swatch is-closure-dot" aria-hidden="true" />
-                      <span>可露希尔</span>
-                    </button>
+                    {TERMINAL_THEMES.map((t) => {
+                      const active = desktopTheme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={active ? `is-active is-${t.id}` : undefined}
+                          title={`${t.fullTitle}：${t.subtitle}`}
+                          onClick={() => handleSelectTheme(t.id)}
+                        >
+                          <span className={`d-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
+                          <span>{t.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
