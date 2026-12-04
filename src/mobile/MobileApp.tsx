@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, BAN_SENSITIVE_OPERATORS, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
+import { buildOperatorSearchIndex, matchesOperatorQuery } from '../data/operatorSearchAlias';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 import { getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
 import { MOBILE_FAVORITES_KEY, MOBILE_SESSION_KEY, mobileReducer, restoreFavorites, restoreSession, toggleFavoriteId } from './mobileSession';
@@ -133,6 +134,10 @@ export default function MobileApp() {
   const [correcting, setCorrecting] = useState(false);
   const [reportCum, setReportCum] = useState(true);
   const [reportRound, setReportRound] = useState(1);
+  const [libraryVisited, setLibraryVisited] = useState(() => session.step === 'library');
+  useEffect(() => {
+    if (session.step === 'library') setLibraryVisited(true);
+  }, [session.step]);
   const overlay = new URLSearchParams(window.location.search).get('overlay') === '1';
   const scrollRef = useRef<HTMLElement>(null);
   const roundSyncProgress = useRef<RoundSyncProgress>({ id: '', handled: '', synchronized: false, pending: null });
@@ -494,7 +499,7 @@ export default function MobileApp() {
       </button>
     </header>
     {storageError && <p role="alert" className="m-warning">本机未能保存进度，关闭前请记下当前回合。</p>}
-    <main className={`m-scroll ${session.step === 'guide' ? 'is-guide' : session.step === 'ban' ? 'is-scan' : ''}`} ref={scrollRef}>
+    <main className={`m-scroll ${session.step === 'guide' ? 'is-guide' : session.step === 'ban' ? 'is-scan' : session.step === 'library' ? 'is-library' : ''}`} ref={scrollRef}>
       {session.step === 'ban' && <div className="m-scan-layout"><section className="m-scan-controls" aria-label="识别与校正">
         <CovenantScanner appliedId={session.scanId} scanner={scanner} />
         <MobileCaptureToggle
@@ -524,8 +529,14 @@ export default function MobileApp() {
         <section className="m-card"><h2>附加盟约 <small>16</small></h2>{banButtons(ALL_SUB_COVENANT_NAMES, 'bannedCovenants')}<p className="m-footnote">附加盟约被 Ban 时仍需核对存活干员与转职，推荐会保留可调整的方案。</p></section>
         </div>
         <details className="m-card"><summary>核心干员 <span>{session.bans.bannedOperators.length} 项已禁</span><ChevronDown size={16} /></summary>
-          <input className="m-input" aria-label="搜索核心干员" placeholder="搜索干员" value={operatorQuery} onChange={e => setOperatorQuery(e.target.value)} />
-          {banButtons(BAN_SENSITIVE_OPERATORS.filter(op => op.name.includes(operatorQuery.trim())).map(op => op.name), 'bannedOperators')}
+          <input className="m-input" aria-label="搜索核心干员" placeholder="搜索干员 / 拼音 / 黑话" value={operatorQuery} onChange={e => setOperatorQuery(e.target.value)} />
+          {banButtons(
+            (operatorQuery.trim()
+              ? BAN_SENSITIVE_OPERATORS.filter(op => matchesOperatorQuery(buildOperatorSearchIndex(op.name, ''), operatorQuery))
+              : BAN_SENSITIVE_OPERATORS
+            ).map(op => op.name),
+            'bannedOperators'
+          )}
         </details>
         {banCount > 0 && <button className="m-text-button" onClick={() => { window.PRTSScan?.reset(); dispatch({ type: 'clearBans' }); }}>清空 Ban 选择</button>}
         </div></dialog>
@@ -809,7 +820,11 @@ export default function MobileApp() {
           </div>
         );
       })()}
-      {session.step === 'library' && <MobileReference onOpenImage={openImage} />}
+      {libraryVisited && (
+        <div className="m-library-keepalive" hidden={session.step !== 'library'}>
+          <MobileReference bans={session.bans} onOpenImage={openImage} />
+        </div>
+      )}
     </main>
     {guiding && <div className="m-round-controls"><button className="m-secondary chamfer-box" aria-label="上一回合" disabled={round <= 1} onClick={() => manualRound(round - 1)}><ArrowLeft size={17} /><span>上一回合</span></button><button className="m-primary chamfer-box" aria-label="下一回合" disabled={round >= 15} onClick={() => manualRound(round + 1)}><span>{round === 15 ? '已到终盘' : '下一回合'}</span><ArrowRight size={17} /></button></div>}
     <nav className="m-bottom-nav" aria-label="手机导航">{([

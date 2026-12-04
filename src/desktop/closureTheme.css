@@ -909,6 +909,15 @@ html[data-theme="closure"] .pe-pill-btn.is-purple.is-active {
   background: #ff2e93;
   color: #ffffff;
 }
+html[data-theme="closure"] .pe-pill-btn.is-assist.is-active {
+  background: linear-gradient(135deg, #ffd83d 0%, #1cf2ff 100%);
+  color: #091026;
+}
+html[data-theme="closure"] .pe-assist-scope-note {
+  background: rgba(28, 242, 255, 0.12);
+  border-color: rgba(28, 242, 255, 0.45);
+  color: #1cf2ff;
+}
 html[data-theme="closure"] .pe-action-btn {
   background: #141848;
   border-color: #3b49b8;
@@ -952,6 +961,21 @@ html[data-theme="closure"] .pe-op-card.is-elite {
   border-color: #ff2e93;
   box-shadow: 3px 3px 0 rgba(255, 46, 147, 0.42);
 }
+html[data-theme="closure"] .pe-op-card.is-assist {
+  border-color: #1cf2ff;
+  background: linear-gradient(135deg, rgba(28, 242, 255, 0.1), #0d102e 58%);
+  box-shadow: 2px 2px 0 rgba(28, 242, 255, 0.35);
+}
+html[data-theme="closure"] .pe-assist-badge {
+  background: linear-gradient(135deg, #ffd83d 0%, #1cf2ff 100%);
+  color: #091026;
+}
+html[data-theme="closure"] .pe-assist-slot-badge,
+html[data-theme="closure"] .pe-assist-banner {
+  background: rgba(28, 242, 255, 0.11);
+  border-color: rgba(28, 242, 255, 0.45);
+  color: #d6fbff;
+}
 html[data-theme="closure"] .pe-grade-toggle {
   background: #0a0c28;
   border-color: #3647b8;
@@ -972,6 +996,12 @@ html[data-theme="closure"] .pe-op-bond-chip {
 html[data-theme="closure"] .pe-op-bond-chip:hover {
   border-color: #1cf2ff;
   color: #ffffff;
+}
+html[data-theme="closure"] .pe-op-bond-chip.is-selected {
+  background: #2335f0;
+  border-color: #1cf2ff;
+  color: #ffd83d;
+  box-shadow: 1.5px 1.5px 0 #ff2e93;
 }
 html[data-theme="closure"] .pe-detail-link {
   color: #1cf2ff;

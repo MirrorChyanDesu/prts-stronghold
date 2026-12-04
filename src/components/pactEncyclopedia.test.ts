@@ -2,6 +2,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  PACT_ALL_OPERATORS,
+  PACT_ASSIST_OPERATORS,
+  coerceBondsForMatchMode,
+  toggleBondSelection,
+  getAllOperatorsByCovenant,
+  type OperatorFilterOptions,
   PACT_BOSSES,
   PACT_COVENANTS,
   PACT_COVENANT_SECTIONS,
@@ -21,6 +27,60 @@ import {
 } from '../data/pactEncyclopedia';
 import { TRANSFER_ITEM_RECIPES } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
+
+const defaultFilter: OperatorFilterOptions = {
+  selectedBonds: [], matchMode: 'single', query: '', triggerKind: '全部', tier: 'all',
+  excludeBanned: false, bannedCovenants: [], sortBy: 'tier',
+};
+
+test('all assist operators have portraits and qualify at both selectable tiers', () => {
+  assert.equal(PACT_ASSIST_OPERATORS.length, 67);
+  assert.equal(PACT_ALL_OPERATORS.length, 211);
+  for (const op of PACT_ASSIST_OPERATORS) assert.ok(resolveOperatorAvatars(op.name)[0]?.avatarUrl, op.name);
+  const filter = (options: Partial<OperatorFilterOptions>) => filterPactOperators(PACT_ALL_OPERATORS, {...defaultFilter, ...options});
+  assert.deepEqual(filter({}), PACT_ALL_OPERATORS);
+  assert.deepEqual(filter({pool: 'all'}), PACT_ALL_OPERATORS);
+  assert.deepEqual(filter({pool: 'shop'}), PACT_OPERATORS);
+  assert.deepEqual(filter({pool: 'assist'}), PACT_ASSIST_OPERATORS);
+  for (const tier of [1, 2, 3, 4, 5, 6]) {
+    assert.deepEqual(filter({tier, pool: 'assist'}), tier >= 5 ? PACT_ASSIST_OPERATORS : []);
+    assert.deepEqual(filter({tier, pool: 'shop'}), PACT_OPERATORS.filter(op => op.tier === tier));
+  }
+  const {shop, assist, all} = getAllOperatorsByCovenant('炎');
+  assert.deepEqual(shop, getOperatorsByCovenant('炎'));
+  assert.deepEqual(assist, PACT_ASSIST_OPERATORS.filter(op => op.bonds.includes('炎')));
+  assert.deepEqual(all, [...shop, ...assist]);
+});
+
+test('pact search finds names by slang, pinyin and combinations of independent terms', () => {
+  const search = (query: string) => filterPactOperators(PACT_ALL_OPERATORS, {...defaultFilter, query}).map(op => op.name);
+  for (const [query, name] of [
+    ['ff0', '华法琳'], ['hfl', '华法琳'], ['ew', '维什戴尔'], ['红蒂', '浊心斯卡蒂'],
+    ['归鲨', '归溟幽灵鲨'], ['盾猫', '涤火杰西卡'], ['荒拉', '荒芜拉普兰德'],
+    ['缪缪', '缪尔赛思'], ['42', '史尔特尔'],
+  ]) assert.ok(search(query).includes(name), query);
+  assert.deepEqual(search('  FF0   huafalin '), ['华法琳']);
+  assert.deepEqual(search('自选外援 维神'), ['维什戴尔']);
+  assert.deepEqual(search('ff0 盾猫'), []);
+});
+
+test('switching bond modes preserves selection order and single mode uses the last bond', () => {
+  const first = toggleBondSelection([], '炎', 'single');
+  assert.deepEqual(first, ['炎']);
+  assert.deepEqual(toggleBondSelection(first, '阿戈尔', 'single'), ['阿戈尔']);
+  assert.deepEqual(toggleBondSelection(first, '炎', 'single'), []);
+  for (const mode of ['and', 'or'] as const) {
+    const both = toggleBondSelection(coerceBondsForMatchMode(first, mode), '阿戈尔', mode);
+    assert.deepEqual(both, ['炎', '阿戈尔']);
+    assert.deepEqual(coerceBondsForMatchMode(both, mode), both);
+    assert.deepEqual(toggleBondSelection(both, '阿戈尔', mode), first);
+    const single = coerceBondsForMatchMode(both, 'single');
+    assert.deepEqual(single, ['阿戈尔']);
+    assert.deepEqual(toggleBondSelection(single, '阿戈尔', 'single'), []);
+    assert.deepEqual(filterPactOperators(PACT_ALL_OPERATORS, {...defaultFilter, selectedBonds: both}),
+      PACT_ALL_OPERATORS.filter(op => op.bonds.includes('阿戈尔')));
+  }
+});
 
 test('pactEncyclopedia dataset contains complete official V3_1_1 operators, covenants, weapons, strategies, bosses, and enemies', () => {
   assert.equal(PACT_OPERATORS.length, 144);

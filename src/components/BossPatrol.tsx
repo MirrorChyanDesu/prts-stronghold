@@ -63,9 +63,36 @@ export function BossPatrol() {
   const board = PATROL_BOARDS.find(item => item.id === boardId) ?? PATROL_BOARDS[0];
   return <div className="boss-patrol">
     <div className="boss-route-controls">
-      <label>领袖<select aria-label="选择巡逻领袖" value={boss} onChange={e => setBoss(e.target.value as typeof boss)}>{patrolBosses.map(name => <option key={name}>{name}</option>)}</select></label>
-      <label>战场<select aria-label="选择巡逻战场" value={boardId} onChange={e => setBoardId(e.target.value)}>{PATROL_BOARDS.map(item => <option key={item.id} value={item.id}>战场 #{item.id}</option>)}</select></label>
-      <label>看哪一路<select aria-label="选择巡逻方向" value={side} onChange={e => setSide(e.target.value as typeof side)}>{sides.map(name => <option key={name}>{name}</option>)}</select></label>
+      <div className="boss-ctrl-group">
+        <span className="boss-ctrl-label">领袖</span>
+        <div className="boss-pill-row" role="group" aria-label="选择巡逻领袖">
+          {patrolBosses.map(name => (
+            <button key={name} type="button" aria-pressed={boss === name} onClick={() => setBoss(name)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="boss-ctrl-group">
+        <span className="boss-ctrl-label">战场</span>
+        <div className="boss-pill-row" role="group" aria-label="选择巡逻战场">
+          {PATROL_BOARDS.map(item => (
+            <button key={item.id} type="button" aria-pressed={boardId === item.id} onClick={() => setBoardId(item.id)}>
+              战场 #{item.id}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="boss-ctrl-group">
+        <span className="boss-ctrl-label">看哪一路</span>
+        <div className="boss-pill-row" role="group" aria-label="选择巡逻方向">
+          {sides.map(name => (
+            <button key={name} type="button" aria-pressed={side === name} onClick={() => setSide(name)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
     <p className="boss-section-kicker">R14 · 普通领袖巡逻 · {boardId === '01' ? '标准 / 险境' : '险境 / 绝境 / 终极'}</p>
     <figure>

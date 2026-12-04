@@ -90,6 +90,8 @@ test('official catalog and Chinese, alias, full pinyin and combined search', () 
   assert.ok(catalog.equips.find(e => e.name === '维式重锤')?.recipeText?.includes('维多利亚'));
   assert.ok(catalog.strategists.every(s => !!s.image && Array.isArray(s.relateBonds)));
   for (const [q,op] of [['zy','折桠'],['zheya','折桠'],['lgs','逻各斯'],['LOGOS','逻各斯'],['sr','森蚺'],['ml','砾'],['li','砾'],
+    ['ff0','华法琳'],['hfl','华法琳'],['ew','维什戴尔'],['红蒂','浊心斯卡蒂'],['归鲨','归溟幽灵鲨'],
+    ['盾猫','涤火杰西卡'],['荒拉','荒芜拉普兰德'],['缪缪','缪尔赛思'],
     ['奶羊','纯烬艾雅法拉'],['塞爹','塞雷娅'],['42','史尔特尔'],['叔叔','玛恩纳'],['罗比','罗比菈塔'],['小羊','艾雅法拉'],['银灰','凛御银灰']]) {
     assert.ok(w.filterCatalogOperators(catalog,{query:q}).some(o => o.name === op),q);
   }

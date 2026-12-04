@@ -274,6 +274,8 @@
   font-weight: 700;
   color: #eef1f5;
   letter-spacing: 0.03em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pe-mode-switch {
@@ -282,17 +284,19 @@
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 2px;
   padding: 1px;
+  flex-shrink: 0;
 }
 
 .pe-mode-btn {
-  padding: 2px 7px;
-  font-size: 11px;
+  padding: 2px 6px;
+  font-size: 10.5px;
   font-weight: 600;
   color: #8b95a5;
   background: transparent;
   border: none;
   border-radius: 2px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .pe-mode-btn.is-active {
@@ -478,11 +482,13 @@
 .pe-pill-group {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 2px;
   background: #0a0c10;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 2px;
   padding: 2px;
+  max-width: 100%;
 }
 
 .pe-pill-btn {
@@ -514,6 +520,24 @@
 .pe-pill-btn.is-purple.is-active {
   color: #0b0c0e;
   background: #c084fc;
+}
+
+.pe-pill-btn.is-assist.is-active {
+  color: #071318;
+  background: linear-gradient(135deg, #fbbf24 0%, #22d3ee 100%);
+}
+
+.pe-assist-scope-note {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #67e8f9;
+  background: rgba(34, 211, 238, 0.09);
+  border: 1px solid rgba(34, 211, 238, 0.32);
+  border-radius: 2px;
+  white-space: nowrap;
 }
 
 .pe-action-btn {
@@ -616,6 +640,16 @@
   background: linear-gradient(135deg, rgba(255, 230, 0, 0.07), #13171f 58%);
 }
 
+.pe-op-card.is-assist {
+  border-left: 3px solid #22d3ee;
+  border-color: rgba(34, 211, 238, 0.34);
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.07), #13171f 55%);
+}
+
+.pe-op-card.is-assist:hover {
+  border-color: rgba(34, 211, 238, 0.72);
+}
+
 .pe-op-avatar-col {
   position: relative;
   flex-shrink: 0;
@@ -673,6 +707,51 @@
   background: var(--tier-color, #d4d4d8);
   border-radius: 1px;
   line-height: 1;
+}
+
+.pe-tier-tag.is-assist {
+  background: linear-gradient(135deg, #fbbf24 0%, #22d3ee 100%);
+  color: #071318;
+  font-size: 9.5px;
+  padding: 0 4px;
+}
+
+.pe-assist-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #071318;
+  background: linear-gradient(135deg, #fbbf24 0%, #22d3ee 100%);
+  border-radius: 2px;
+  line-height: 1.35;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.pe-assist-slot-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #67e8f9;
+  background: rgba(34, 211, 238, 0.11);
+  border: 1px solid rgba(34, 211, 238, 0.36);
+  border-radius: 2px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.pe-assist-banner {
+  padding: 10px 12px;
+  background: rgba(34, 211, 238, 0.08);
+  border: 1px solid rgba(34, 211, 238, 0.34);
+  border-left: 3px solid #22d3ee;
+  border-radius: 2px;
+  font-size: 12.2px;
+  color: #e2e8f0;
 }
 
 .pe-op-body {
@@ -787,6 +866,12 @@
   border-color: rgba(192, 132, 252, 0.38);
 }
 
+.pe-trigger-pill.is-assist {
+  color: #67e8f9;
+  background: rgba(34, 211, 238, 0.13);
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
 .pe-grade-toggle {
   display: inline-flex;
   background: #0a0c10;
@@ -841,6 +926,12 @@
 .pe-op-bond-chip:hover {
   border-color: #ffe600;
   color: #ffe600;
+}
+
+.pe-op-bond-chip.is-selected {
+  background: rgba(255, 230, 0, 0.18);
+  border-color: #ffe600;
+  color: #fff6a6;
 }
 
 .pe-op-bond-chip.is-banned {
@@ -1340,6 +1431,11 @@
   box-shadow: inset 2px 0 0 #00e5ff;
 }
 
+.pe-modal-op-tile.is-assist {
+  border-color: rgba(34, 211, 238, 0.35);
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.07), #141923 65%);
+}
+
 .pe-modal-op-avatar {
   position: relative;
   width: 46px;
@@ -1491,11 +1587,18 @@
 /* 1024×700 窄屏兼容 */
 @media (max-width: 1120px) {
   .pe-sidebar {
-    width: 214px;
+    width: 222px;
     padding: 8px;
   }
+  .pe-side-title {
+    font-size: 11px;
+  }
+  .pe-mode-btn {
+    padding: 2px 5px;
+    font-size: 10px;
+  }
   .pe-search-wrap {
-    width: 185px;
+    width: 210px;
   }
   .pe-comp-select {
     max-width: 145px;

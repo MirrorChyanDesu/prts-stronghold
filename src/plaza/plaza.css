@@ -5452,6 +5452,88 @@ html[data-theme="closure"] .pe-select {
   color: #eef3ff;
 }
 
+html[data-theme="closure"] .pe-pill-group {
+  background: #0a0c28;
+  border-color: #3b49b8;
+}
+
+html[data-theme="closure"] .pe-pill-btn {
+  color: #b6c4f0;
+}
+
+html[data-theme="closure"] .pe-pill-btn.is-active {
+  background: var(--wp-yellow);
+  color: var(--wp-yellow-ink);
+}
+
+html[data-theme="closure"] .pe-pill-btn.is-cyan.is-active {
+  background: var(--wp-cyan);
+  color: #091026;
+}
+
+html[data-theme="closure"] .pe-pill-btn.is-assist.is-active {
+  background: linear-gradient(135deg, var(--wp-yellow) 0%, var(--wp-cyan) 100%);
+  color: #091026;
+}
+
+html[data-theme="closure"] .pe-op-card.is-assist {
+  border-color: var(--wp-cyan);
+  background: linear-gradient(135deg, rgba(28, 242, 255, 0.09), #12153c 58%);
+}
+
+html[data-theme="closure"] .pe-assist-badge {
+  background: linear-gradient(135deg, var(--wp-yellow) 0%, var(--wp-cyan) 100%);
+  color: #091026;
+}
+
+html[data-theme="closure"] .pe-assist-slot-badge,
+html[data-theme="closure"] .pe-assist-scope-note,
+html[data-theme="closure"] .pe-assist-banner {
+  background: rgba(28, 242, 255, 0.12);
+  border-color: rgba(28, 242, 255, 0.45);
+  color: #d6fbff;
+}
+
+html[data-theme="closure"] .pe-op-bond-chip {
+  background: rgba(11, 14, 42, 0.85);
+  border-color: #3b49b8;
+  color: #dce5ff;
+}
+
+html[data-theme="closure"] .pe-op-bond-chip.is-selected {
+  background: var(--wp-closure-blue);
+  border-color: var(--wp-cyan);
+  color: var(--wp-yellow);
+  box-shadow: 1.5px 1.5px 0 var(--wp-closure-pink);
+}
+
+html[data-theme="closure"] .pe-mode-switch {
+  background: #0a0c28;
+  border-color: #3b49b8;
+}
+
+html[data-theme="closure"] .pe-mode-btn {
+  color: #b6c4f0;
+}
+
+html[data-theme="closure"] .pe-mode-btn.is-active {
+  background: var(--wp-cyan);
+  color: #091026;
+}
+
+html[data-theme="closure"] .pe-bond-btn {
+  background: rgba(19, 23, 62, 0.88);
+  border-color: #3b49b8;
+  color: #dde5ff;
+}
+
+html[data-theme="closure"] .pe-bond-btn.is-selected {
+  background: var(--wp-closure-blue);
+  border-color: var(--wp-cyan);
+  color: #ffffff;
+  box-shadow: 2px 2px 0 var(--wp-closure-pink);
+}
+
 /* Dialogs, Auth, Footer, Back-Top & Toast */
 html[data-theme="closure"] .desktop-dialog,
 html[data-theme="closure"] .d-dialog-panel {

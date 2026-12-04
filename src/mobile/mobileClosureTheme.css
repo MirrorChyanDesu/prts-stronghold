@@ -1039,3 +1039,160 @@ html[data-theme="closure"] .mlite-bottom-nav button.is-active {
   border-top-color: #1cf2ff;
   background: rgba(35, 53, 240, 0.34);
 }
+
+/* ==================== MOBILE REFERENCE & DPS CLOSURE THEME ==================== */
+html[data-theme="closure"] .m-ref-sticky-head {
+  background: rgba(9, 11, 34, 0.96);
+  border-bottom-color: #2b3ef0;
+}
+html[data-theme="closure"] .m-ref-search-input {
+  background: #0c0f30;
+  border-color: #3b49b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .m-ref-search-input:focus {
+  border-color: #1cf2ff;
+}
+html[data-theme="closure"] .m-ref-tab-btn {
+  background: #121642;
+  border-color: #3647b8;
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .m-ref-tab-btn[aria-selected="true"] {
+  background: #2335f0;
+  border-color: #1cf2ff;
+  color: #ffffff;
+  box-shadow: 2px 2px 0 #ff2e93;
+}
+html[data-theme="closure"] .m-ref-tab-btn[aria-selected="true"] .m-ref-tab-cnt {
+  color: #ffd83d;
+}
+html[data-theme="closure"] .m-ref-seg {
+  background: #0a0c28;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-ref-seg button {
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .m-ref-seg button.is-active {
+  background: #ffd83d;
+  color: #091026;
+}
+html[data-theme="closure"] .m-ref-seg button.is-active.is-cyan {
+  background: #1cf2ff;
+  color: #091026;
+}
+html[data-theme="closure"] .m-ref-seg button.is-active.is-purple {
+  background: #ff2e93;
+  color: #ffffff;
+}
+html[data-theme="closure"] .m-ref-seg button.is-active.is-assist {
+  background: linear-gradient(135deg, #ffd83d 0%, #1cf2ff 100%);
+  color: #091026;
+}
+html[data-theme="closure"] .m-ref-filter-trigger,
+html[data-theme="closure"] .m-ref-clear-chip,
+html[data-theme="closure"] .m-dps-picker-btn,
+html[data-theme="closure"] .m-dps-pill {
+  background: #141848;
+  border-color: #3b49b8;
+  color: #dce5ff;
+}
+html[data-theme="closure"] .m-ref-filter-trigger.is-active,
+html[data-theme="closure"] .m-dps-pill[aria-pressed="true"] {
+  background: rgba(35, 53, 240, 0.36);
+  border-color: #1cf2ff;
+  color: #ffd83d;
+}
+html[data-theme="closure"] .m-ref-op-card,
+html[data-theme="closure"] .m-ref-cov-card,
+html[data-theme="closure"] .m-ref-item-card,
+html[data-theme="closure"] .m-ref-strat-card,
+html[data-theme="closure"] .m-ref-boss-card,
+html[data-theme="closure"] .m-ref-enemy-card,
+html[data-theme="closure"] .m-ref-stacker-card {
+  background: linear-gradient(180deg, rgba(20, 24, 66, 0.94), rgba(12, 15, 44, 0.96));
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-ref-op-card.is-elite {
+  border-color: #ff2e93;
+  box-shadow: 2px 2px 0 rgba(255, 46, 147, 0.42);
+}
+html[data-theme="closure"] .m-ref-op-card.is-assist {
+  border-color: #1cf2ff;
+  background: linear-gradient(135deg, rgba(28, 242, 255, 0.1), #0d102e 60%);
+}
+html[data-theme="closure"] .m-ref-assist-badge {
+  background: linear-gradient(135deg, #ffd83d 0%, #1cf2ff 100%);
+  color: #091026;
+}
+html[data-theme="closure"] .m-ref-assist-hint,
+html[data-theme="closure"] .m-ref-assist-slot,
+html[data-theme="closure"] .m-ref-assist-banner {
+  background: rgba(28, 242, 255, 0.12);
+  border-color: rgba(28, 242, 255, 0.48);
+  color: #d6fbff;
+}
+html[data-theme="closure"] .m-ref-bond-chip {
+  background: rgba(11, 14, 42, 0.88);
+  border-color: #3b49b8;
+  color: #dce5ff;
+}
+html[data-theme="closure"] .m-ref-bond-chip.is-selected {
+  background: #2335f0;
+  border-color: #1cf2ff;
+  color: #ffd83d;
+  box-shadow: 1.5px 1.5px 0 #ff2e93;
+}
+html[data-theme="closure"] .m-ref-grade-toggle {
+  background: #0a0c28;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-ref-grade-toggle button.is-active {
+  background: #2335f0;
+  color: #ffffff;
+}
+html[data-theme="closure"] .m-ref-grade-toggle button.is-elite.is-active {
+  background: #ff2e93;
+  color: #ffffff;
+}
+html[data-theme="closure"] .m-ref-cov-sec,
+html[data-theme="closure"] .m-ref-weapon-recipe,
+html[data-theme="closure"] .m-ref-stat-4 > div,
+html[data-theme="closure"] .m-ref-trait-box,
+html[data-theme="closure"] .m-ref-skill-panel,
+html[data-theme="closure"] .m-ref-boss-mode-cell,
+html[data-theme="closure"] .m-ref-attendant-row {
+  background: rgba(10, 12, 36, 0.88);
+  border-color: #3242aa;
+}
+html[data-theme="closure"] .m-ref-trait-box.is-elite {
+  background: rgba(255, 46, 147, 0.12);
+  border-color: #ff2e93;
+}
+html[data-theme="closure"] .m-ref-modal {
+  background: linear-gradient(180deg, #13163e 0%, #0b0d29 100%);
+  border-color: #1cf2ff;
+  box-shadow: 4px 4px 0 rgba(35, 53, 240, 0.55), 0 20px 56px rgba(0, 0, 0, 0.78);
+}
+html[data-theme="closure"] .m-ref-modal-head,
+html[data-theme="closure"] .m-ref-modal-foot,
+html[data-theme="closure"] .m-ref-modal-subbar {
+  background: rgba(10, 12, 36, 0.96);
+  border-color: #2b3ef0;
+}
+html[data-theme="closure"] .m-ref-drawer-bond,
+html[data-theme="closure"] .m-ref-modal-op-tile,
+html[data-theme="closure"] .m-dps-modal-item,
+html[data-theme="closure"] .m-ref-modal-action,
+html[data-theme="closure"] .m-ref-modal-close {
+  background: rgba(19, 23, 62, 0.92);
+  border-color: #3647b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .m-ref-drawer-bond.is-selected,
+html[data-theme="closure"] .m-dps-modal-item[aria-pressed="true"] {
+  background: #2335f0;
+  border-color: #1cf2ff;
+  color: #ffd83d;
+}

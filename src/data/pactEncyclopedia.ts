@@ -1,5 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import rawData from './pactEncyclopediaData.json';
+import { ASSIST_OPERATORS } from './assistOperators';
+import { buildOperatorSearchIndex, matchesOperatorQuery } from './operatorSearchAlias';
 
 export interface PactOperator {
   id: string;
@@ -15,6 +17,8 @@ export interface PactOperator {
   normalDesc: string;
   eliteDesc: string;
   isHidden: boolean;
+  isAssist?: boolean;
+  elevation?: 'ground' | 'high' | 'both';
 }
 
 export interface PactCovenant {
@@ -92,6 +96,19 @@ export interface PactEncyclopediaDataset {
 
 export const PACT_ENCYCLOPEDIA = rawData as PactEncyclopediaDataset;
 export const PACT_OPERATORS: readonly PactOperator[] = PACT_ENCYCLOPEDIA.operators;
+export const PACT_ASSIST_OPERATORS: readonly PactOperator[] = ASSIST_OPERATORS.map(([name, charId, tier, covenant, elevation]) => ({
+  id: 'assist_' + charId, name, charId, tier, elevation, price: 0, skillIndex: 3,
+  bonds: [covenant], triggerKind: '自选外援', triggerWhen: '', triggerLabel: '自选外援',
+  normalDesc: 'V / VI 阶自选外援编队可用：无专属卫戍特质，按自身势力计入核心盟约或协防干员人数。',
+  eliteDesc: '精锐状态提升基础属性与技能等级（无额外卫戍专属词条）。',
+  isHidden: false, isAssist: true,
+}));
+export const PACT_ALL_OPERATORS: readonly PactOperator[] = [...PACT_OPERATORS, ...PACT_ASSIST_OPERATORS];
+
+function pactSearchIndex(op: PactOperator): string {
+  return buildOperatorSearchIndex(op.name, op.charId, `${op.bonds.join(' ')} ${op.triggerLabel} ${op.normalDesc} ${op.eliteDesc}`);
+}
+const searchIndexes = new Map(PACT_ALL_OPERATORS.map(op => [op, pactSearchIndex(op)]));
 export const PACT_COVENANTS: readonly PactCovenant[] = PACT_ENCYCLOPEDIA.covenants;
 export const PACT_WEAPONS: readonly PactWeapon[] = PACT_ENCYCLOPEDIA.weapons;
 export const PACT_STRATEGIES: readonly PactStrategy[] = PACT_ENCYCLOPEDIA.strategies;
@@ -107,9 +124,22 @@ export const ROMAN_TIER: Record<number, string> = {
   6: 'VI',
 };
 
+export type BondMatchMode = 'single' | 'and' | 'or';
+export type OperatorPoolScope = 'all' | 'shop' | 'assist';
+
+export function toggleBondSelection(prev: readonly string[], bondName: string, mode: BondMatchMode): string[] {
+  if (mode === 'single') return prev.length === 1 && prev[0] === bondName ? [] : [bondName];
+  return prev.includes(bondName) ? prev.filter(bond => bond !== bondName) : [...prev, bondName];
+}
+
+export function coerceBondsForMatchMode(prev: readonly string[], nextMode: BondMatchMode): string[] {
+  return nextMode === 'single' ? prev.slice(-1) : [...prev];
+}
+
 export interface OperatorFilterOptions {
   selectedBonds: string[];
-  matchMode: 'and' | 'or';
+  matchMode: BondMatchMode;
+  pool?: OperatorPoolScope;
   query: string;
   triggerKind: string;
   tier: number | 'all';
@@ -130,7 +160,12 @@ export function filterPactOperators(
     : null;
 
   const filtered = operators.filter((op) => {
-    if (options.tier !== 'all' && op.tier !== options.tier) return false;
+    if (options.pool === 'shop' && op.isAssist) return false;
+    if (options.pool === 'assist' && !op.isAssist) return false;
+    if (options.tier !== 'all') {
+      const matchesTier = op.isAssist ? options.tier === 5 || options.tier === 6 : op.tier === options.tier;
+      if (!matchesTier) return false;
+    }
     if (options.triggerKind !== '全部' && op.triggerKind !== options.triggerKind) return false;
     if (options.onlyCompNames && !options.onlyCompNames.has(op.name)) return false;
 
@@ -139,7 +174,9 @@ export function filterPactOperators(
     }
 
     if (options.selectedBonds.length > 0) {
-      if (options.matchMode === 'and') {
+      if (options.matchMode === 'single') {
+        if (!op.bonds.includes(options.selectedBonds[options.selectedBonds.length - 1])) return false;
+      } else if (options.matchMode === 'and') {
         if (!options.selectedBonds.every((b) => op.bonds.includes(b))) return false;
       } else {
         if (!options.selectedBonds.some((b) => op.bonds.includes(b))) return false;
@@ -147,8 +184,7 @@ export function filterPactOperators(
     }
 
     if (q) {
-      const hay = `${op.name} ${op.bonds.join(' ')} ${op.triggerLabel} ${op.normalDesc} ${op.eliteDesc}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+      if (!matchesOperatorQuery(searchIndexes.get(op) ?? pactSearchIndex(op), q)) return false;
     }
 
     return true;
@@ -395,6 +431,12 @@ for (const cov of PACT_COVENANTS) {
 
 export function getOperatorsByCovenant(bondName: string): readonly PactOperator[] {
   return operatorsByCovenantMap.get(bondName) ?? [];
+}
+
+export function getAllOperatorsByCovenant(covenantName: string): { shop: PactOperator[]; assist: PactOperator[]; all: PactOperator[] } {
+  const shop = [...getOperatorsByCovenant(covenantName)];
+  const assist = PACT_ASSIST_OPERATORS.filter(op => op.bonds.includes(covenantName));
+  return { shop, assist, all: [...shop, ...assist] };
 }
 
 export const PACT_COVENANT_SECTIONS: ReadonlyMap<string, readonly CovenantSection[]> = new Map(

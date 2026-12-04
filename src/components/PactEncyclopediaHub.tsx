@@ -28,6 +28,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  PACT_ALL_OPERATORS,
+  PACT_ASSIST_OPERATORS,
   PACT_BOSSES,
   PACT_COVENANTS,
   PACT_COVENANT_SECTIONS,
@@ -37,14 +39,18 @@ import {
   PACT_STRATEGIES,
   PACT_WEAPONS,
   ROMAN_TIER,
+  coerceBondsForMatchMode,
   filterPactBosses,
   filterPactEnemies,
   filterPactOperators,
   filterPactStrategies,
   filterPactWeapons,
-  getOperatorsByCovenant,
+  getAllOperatorsByCovenant,
   parseStrategyMeta,
+  toggleBondSelection,
   tokenizeRichEffect,
+  type BondMatchMode,
+  type OperatorPoolScope,
   type PactBoss,
   type PactCovenant,
   type PactOperator,
@@ -104,6 +110,29 @@ const TIER_COLORS: Record<number, string> = {
   6: '#fb923c',
 };
 
+function parseTraitDisplay(traits: readonly string[]): { branch: string; main: string; note: string } {
+  const raw = traits.join(' ').trim();
+  const [headRaw, ...noteParts] = raw.split(/\s+分支信息\s+/);
+  const head = headRaw.trim();
+  const note = noteParts.join(' ').trim();
+  const condMatch = head.match(/^分支\s+条件\s+描述\s+(\S+)\s+([\s\S]+)$/);
+  if (condMatch) {
+    const branch = condMatch[1];
+    const stages = condMatch[2]
+      .split(/精英阶段\d\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const lastStage = stages.length > 0 ? stages[stages.length - 1] : condMatch[2].trim();
+    const main = lastStage.replace(/[（(]精英\d后更新[）)]$/g, '').trim();
+    return { branch, main, note };
+  }
+  const simpleMatch = head.match(/^分支\s+描述\s+(\S+)\s+([\s\S]+)$/);
+  if (simpleMatch) {
+    return { branch: simpleMatch[1], main: simpleMatch[2].trim(), note };
+  }
+  return { branch: '', main: head, note };
+}
+
 const enemySlotMap = new Map<string, number>(
   (enemyPortraitsJson.ids as string[]).map((id, idx) => [id, idx]),
 );
@@ -111,6 +140,10 @@ const enemyPortraitRows = Math.ceil(enemyPortraitsJson.ids.length / enemyPortrai
 
 const COVENANT_BY_NAME = new Map<string, PactCovenant>(
   PACT_COVENANTS.map((c) => [c.name, c]),
+);
+
+const ALL_OPS_BY_COVENANT = new Map<string, { shop: PactOperator[]; assist: PactOperator[]; all: PactOperator[] }>(
+  PACT_COVENANTS.map((c) => [c.name, getAllOperatorsByCovenant(c.name)]),
 );
 
 const PARSED_STRATEGIES: readonly (PactStrategy & { parsed: StrategyParsedMeta })[] =
@@ -372,6 +405,7 @@ const KeepAlivePanel = React.memo(
 );
 
 function triggerToneClass(triggerKind: string): string {
+  if (triggerKind === '自选外援') return 'is-assist';
   if (triggerKind === '持续叠加') return 'is-stack-loop';
   if (triggerKind === '单次叠加') return 'is-stack-once';
   if (triggerKind === '作战能力') return 'is-combat';
@@ -388,6 +422,7 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
   op,
   elite,
   bannedSet,
+  selectedBondSet,
   onSetElite,
   onToggleBond,
   onOpenDetail,
@@ -395,18 +430,23 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
   op: PactOperator;
   elite: boolean;
   bannedSet: ReadonlySet<string>;
+  selectedBondSet: ReadonlySet<string>;
   onSetElite: (id: string, elite: boolean) => void;
   onToggleBond: (bondName: string) => void;
   onOpenDetail: (op: PactOperator) => void;
 }) {
-  const tierColor = TIER_COLORS[op.tier] || '#d4d4d8';
-  const desc = elite ? op.eliteDesc : op.normalDesc;
+  const isAssist = Boolean(op.isAssist);
+  const tierColor = isAssist ? '#22d3ee' : (TIER_COLORS[op.tier] || '#d4d4d8');
+  const desc = isAssist ? op.normalDesc : (elite ? op.eliteDesc : op.normalDesc);
   const hasRefDetail = Boolean(
     operatorAbilities[op.name] || operatorAbilities[op.name.replace(/[“”"']/g, '')],
   );
 
   return (
-    <article className={`pe-op-card ${elite ? 'is-elite' : ''}`}>
+    <article
+      className={`pe-op-card ${!isAssist && elite ? 'is-elite' : ''} ${isAssist ? 'is-assist' : ''}`}
+      data-assist={isAssist ? 'true' : undefined}
+    >
       <div className="pe-op-avatar-col">
         <div
           className="pe-op-avatar-box"
@@ -414,8 +454,11 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
           title="点击查看干员天赋、技能与模组详情"
         >
           <OpCardPortrait name={op.name} tierColor={tierColor} size={58} />
-          <span className="pe-tier-tag" style={{ '--tier-color': tierColor } as React.CSSProperties}>
-            {ROMAN_TIER[op.tier]}
+          <span
+            className={`pe-tier-tag ${isAssist ? 'is-assist' : ''}`}
+            style={{ '--tier-color': tierColor } as React.CSSProperties}
+          >
+            {isAssist ? 'V/VI' : ROMAN_TIER[op.tier]}
           </span>
         </div>
       </div>
@@ -431,27 +474,32 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
             >
               {op.name}
             </button>
+            {isAssist && <span className="pe-assist-badge">外援</span>}
             <span className={`pe-trigger-pill ${triggerToneClass(op.triggerKind)}`}>
               <Sparkles size={11} />
               <span>{op.triggerLabel}</span>
             </span>
           </div>
-          <div className="pe-grade-toggle" role="group" aria-label={`${op.name}普通或精锐切换`}>
-            <button
-              type="button"
-              className={`pe-grade-btn ${!elite ? 'is-active' : ''}`}
-              onClick={() => onSetElite(op.id, false)}
-            >
-              普通
-            </button>
-            <button
-              type="button"
-              className={`pe-grade-btn is-elite ${elite ? 'is-active' : ''}`}
-              onClick={() => onSetElite(op.id, true)}
-            >
-              精锐
-            </button>
-          </div>
+          {isAssist ? (
+            <span className="pe-assist-slot-badge">DIY V/VI阶编队</span>
+          ) : (
+            <div className="pe-grade-toggle" role="group" aria-label={`${op.name}普通或精锐切换`}>
+              <button
+                type="button"
+                className={`pe-grade-btn ${!elite ? 'is-active' : ''}`}
+                onClick={() => onSetElite(op.id, false)}
+              >
+                普通
+              </button>
+              <button
+                type="button"
+                className={`pe-grade-btn is-elite ${elite ? 'is-active' : ''}`}
+                onClick={() => onSetElite(op.id, true)}
+              >
+                精锐
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="pe-op-bonds">
@@ -459,7 +507,7 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
             <button
               key={b}
               type="button"
-              className={`pe-op-bond-chip ${bannedSet.has(b) ? 'is-banned' : ''}`}
+              className={`pe-op-bond-chip ${selectedBondSet.has(b) ? 'is-selected' : ''} ${bannedSet.has(b) ? 'is-banned' : ''}`}
               onClick={() => onToggleBond(b)}
               title={bannedSet.has(b) ? `${b}（本局受限）· 点击筛选` : `点击筛选【${b}】`}
             >
@@ -470,7 +518,10 @@ const OperatorLargeCard = React.memo(function OperatorLargeCard({
         </div>
 
         <p className="pe-op-desc">
-          <RichEffectText text={desc || '暂无词条描述'} baselineText={elite ? op.normalDesc : undefined} />
+          <RichEffectText
+            text={desc || '暂无词条描述'}
+            baselineText={!isAssist && elite ? op.normalDesc : undefined}
+          />
         </p>
 
         {hasRefDetail && (
@@ -495,6 +546,7 @@ const CovenantCard = React.memo(function CovenantCard({
   onOpenCovenantOps: (cov: PactCovenant) => void;
 }) {
   const sections = PACT_COVENANT_SECTIONS.get(c.id) ?? [];
+  const group = ALL_OPS_BY_COVENANT.get(c.name) ?? { shop: [], assist: [], all: [] };
   return (
     <article
       className={`pe-cov-card ${c.kind === 'core' ? 'is-core' : 'is-sub'} ${banned ? 'is-banned' : ''}`}
@@ -511,13 +563,14 @@ const CovenantCard = React.memo(function CovenantCard({
             <span style={{ fontSize: 10.5, color: '#ff8e88', fontWeight: 700 }}>本局受限</span>
           )}
         </div>
-        {c.operatorCount > 0 ? (
+        {group.all.length > 0 ? (
           <button
             type="button"
             className="pe-action-btn"
             onClick={() => onOpenCovenantOps(c)}
           >
-            查看 {c.operatorCount} 名干员 <ChevronRight size={12} />
+            查看 {group.shop.length}
+            {group.assist.length > 0 ? ` + ${group.assist.length}外援` : ''} 名干员 <ChevronRight size={12} />
           </button>
         ) : (
           <span className="pe-skill-chip">自选 / 装备触发</span>
@@ -801,7 +854,7 @@ const PRIMARY_TABS: {
   count: number;
   Icon: React.ComponentType<{ size?: number }>;
 }[] = [
-  { id: 'operators', label: '干员', count: PACT_OPERATORS.length, Icon: Users },
+  { id: 'operators', label: '干员', count: PACT_ALL_OPERATORS.length, Icon: Users },
   { id: 'covenants', label: '盟约', count: PACT_COVENANTS.length, Icon: BookOpen },
   { id: 'weapons', label: '武器', count: PACT_WEAPONS.length, Icon: Swords },
   { id: 'strategies', label: '策略', count: PACT_STRATEGIES.length, Icon: Flame },
@@ -873,7 +926,8 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     typeof window === 'undefined' ? true : window.innerWidth >= 900,
   );
   const [selectedBonds, setSelectedBonds] = useState<string[]>([]);
-  const [bondMatchMode, setBondMatchMode] = useState<'and' | 'or'>('and');
+  const [bondMatchMode, setBondMatchMode] = useState<BondMatchMode>('single');
+  const [poolFilter, setPoolFilter] = useState<OperatorPoolScope>('all');
   const [excludeBanned, setExcludeBanned] = useState(false);
   const [triggerFilter, setTriggerFilter] = useState<string>('全部');
   const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
@@ -953,12 +1007,29 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   }, [bondDrawerTarget, covenantModal, detailBoss, detailOperator]);
 
   const bannedSet = useMemo(() => new Set(bannedCovenants), [bannedCovenants]);
+  const selectedBondSet = useMemo(() => new Set(selectedBonds), [selectedBonds]);
+
+  const handleChangePool = useCallback((nextPool: OperatorPoolScope) => {
+    startTransition(() => {
+      setPoolFilter(nextPool);
+      if (nextPool === 'assist') {
+        setTriggerFilter((prev) => (prev !== '全部' ? '全部' : prev));
+        setTierFilter((prev) => (prev !== 'all' && prev !== 5 && prev !== 6 ? 'all' : prev));
+      }
+    });
+  }, []);
+
+  const handleChangeBondMatchMode = useCallback((nextMode: BondMatchMode) => {
+    setBondMatchMode(nextMode);
+    setSelectedBonds((prev) => coerceBondsForMatchMode(prev, nextMode));
+  }, []);
 
   const filteredOperators = useMemo(
     () =>
-      filterPactOperators(PACT_OPERATORS, {
+      filterPactOperators(PACT_ALL_OPERATORS, {
         selectedBonds,
         matchMode: bondMatchMode,
+        pool: poolFilter,
         query: deferredQuery,
         triggerKind: triggerFilter,
         tier: tierFilter,
@@ -970,6 +1041,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     [
       selectedBonds,
       bondMatchMode,
+      poolFilter,
       deferredQuery,
       triggerFilter,
       tierFilter,
@@ -995,7 +1067,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
 
   useEffect(() => {
     if (isMobileViewport) setMobileOpLimit(28);
-  }, [isMobileViewport, selectedBonds, bondMatchMode, deferredQuery, triggerFilter, tierFilter, excludeBanned, sortBy]);
+  }, [isMobileViewport, selectedBonds, bondMatchMode, poolFilter, deferredQuery, triggerFilter, tierFilter, excludeBanned, sortBy]);
 
   const effectiveOpLimit = isMobileViewport ? mobileOpLimit : filteredOperators.length;
   const visibleOperators = useMemo(
@@ -1022,13 +1094,47 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
 
   const groupedOperatorsByTier = useMemo(() => {
     if (sortBy !== 'tier') return null;
-    const groups: { tier: number; items: PactOperator[] }[] = [];
+    const groups: {
+      key: string;
+      tier: number;
+      title: string;
+      sub: string;
+      color: string;
+      isAssistGroup?: boolean;
+      items: PactOperator[];
+    }[] = [];
     for (let t = 1; t <= 6; t++) {
-      const items = visibleOperators.filter((o) => o.tier === t);
-      if (items.length > 0) groups.push({ tier: t, items });
+      const items = visibleOperators.filter((o) => !o.isAssist && o.tier === t);
+      if (items.length > 0) {
+        const totalCount = filteredOperators.filter((o) => !o.isAssist && o.tier === t).length;
+        groups.push({
+          key: `tier-${t}`,
+          tier: t,
+          title: `${ROMAN_TIER[t]} 阶`,
+          sub: items.length < totalCount ? `已显示 ${items.length} / ${totalCount} 名` : `${totalCount} 名`,
+          color: TIER_COLORS[t] || '#ffe600',
+          items,
+        });
+      }
+    }
+    const assistItems = visibleOperators.filter((o) => o.isAssist);
+    if (assistItems.length > 0) {
+      const totalCount = filteredOperators.filter((o) => o.isAssist).length;
+      groups.push({
+        key: 'assist',
+        tier: 7,
+        title: '自选外援 · V / VI 阶编队可用',
+        sub:
+          assistItems.length < totalCount
+            ? `已显示 ${assistItems.length} / ${totalCount} 名 · 按自身势力计入盟约`
+            : `${totalCount} 名 · 按自身势力计入盟约人数`,
+        color: '#22d3ee',
+        isAssistGroup: true,
+        items: assistItems,
+      });
     }
     return groups;
-  }, [visibleOperators, sortBy]);
+  }, [visibleOperators, filteredOperators, sortBy]);
 
   const filteredCovenants = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
@@ -1096,11 +1202,12 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     [deferredQuery, enemyScope, enemySort],
   );
 
-  const toggleBond = useCallback((bondName: string) => {
-    setSelectedBonds((prev) =>
-      prev.includes(bondName) ? prev.filter((x) => x !== bondName) : [...prev, bondName],
-    );
-  }, []);
+  const toggleBond = useCallback(
+    (bondName: string) => {
+      setSelectedBonds((prev) => toggleBondSelection(prev, bondName, bondMatchMode));
+    },
+    [bondMatchMode],
+  );
 
   const jumpToBondOperators = useCallback(
     (bondName: string) => {
@@ -1108,7 +1215,8 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
       onChangeTab('operators');
       startTransition(() => {
         setSelectedBonds([bondName]);
-        setBondMatchMode('and');
+        setBondMatchMode('single');
+        setPoolFilter('all');
         setTierFilter('all');
         setTriggerFilter('全部');
         setQuery('');
@@ -1148,10 +1256,22 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const isOpElite = (id: string) =>
     Object.prototype.hasOwnProperty.call(cardEliteMap, id) ? cardEliteMap[id] : globalElite;
 
-  const covenantModalOps = useMemo(
-    () => (covenantModal ? getOperatorsByCovenant(covenantModal.name) : []),
+  const covenantModalGroup = useMemo(
+    () =>
+      covenantModal
+        ? (ALL_OPS_BY_COVENANT.get(covenantModal.name) ?? { shop: [], assist: [], all: [] })
+        : { shop: [], assist: [], all: [] },
     [covenantModal],
   );
+
+  const covenantModalShopByTier = useMemo(() => {
+    const groups: { tier: number; items: PactOperator[] }[] = [];
+    for (let t = 1; t <= 6; t++) {
+      const items = covenantModalGroup.shop.filter((op) => op.tier === t);
+      if (items.length > 0) groups.push({ tier: t, items });
+    }
+    return groups;
+  }, [covenantModalGroup.shop]);
 
   const detailAbility = detailOperator
     ? operatorAbilities[detailOperator.name] ||
@@ -1224,7 +1344,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={
                   activeTab === 'operators'
-                    ? '搜索干员 / 盟约 / 叠层词条…'
+                    ? '搜索干员 / 拼音 / 黑话(ff0·ew·奶羊) / 盟约…'
                     : activeTab === 'weapons'
                       ? '搜索武器 / 转职 / 效果…'
                       : activeTab === 'strategies'
@@ -1260,11 +1380,19 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
               <aside className="pe-sidebar" aria-label="盟约与条件筛选">
                 <div className="pe-side-head">
                   <span className="pe-side-title">盟约筛选</span>
-                  <div className="pe-mode-switch" role="group" aria-label="多盟约匹配模式">
+                  <div className="pe-mode-switch" role="group" aria-label="盟约匹配模式">
+                    <button
+                      type="button"
+                      className={`pe-mode-btn ${bondMatchMode === 'single' ? 'is-active' : ''}`}
+                      onClick={() => handleChangeBondMatchMode('single')}
+                      title="单选盟约（点新盟约自动替换已选）"
+                    >
+                      单选
+                    </button>
                     <button
                       type="button"
                       className={`pe-mode-btn ${bondMatchMode === 'and' ? 'is-active' : ''}`}
-                      onClick={() => setBondMatchMode('and')}
+                      onClick={() => handleChangeBondMatchMode('and')}
                       title="同时具备所选全部盟约（查交集）"
                     >
                       同时具备
@@ -1272,7 +1400,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     <button
                       type="button"
                       className={`pe-mode-btn ${bondMatchMode === 'or' ? 'is-active' : ''}`}
-                      onClick={() => setBondMatchMode('or')}
+                      onClick={() => handleChangeBondMatchMode('or')}
                       title="具备所选任意盟约（查并集）"
                     >
                       任一
@@ -1299,19 +1427,27 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     {CORE_COVENANTS.map((c) => {
                       const selected = selectedBonds.includes(c.name);
                       const banned = bannedSet.has(c.name);
+                      const g = ALL_OPS_BY_COVENANT.get(c.name) ?? { shop: [], assist: [], all: [] };
+                      const cnt =
+                        poolFilter === 'shop'
+                          ? g.shop.length
+                          : poolFilter === 'assist'
+                            ? g.assist.length
+                            : g.all.length;
+                      const countHint = `棋池 ${g.shop.length} + 外援 ${g.assist.length}`;
                       return (
                         <button
                           key={c.id}
                           type="button"
                           className={`pe-bond-btn ${selected ? 'is-selected' : ''} ${banned ? 'is-banned' : ''}`}
                           onClick={() => toggleBond(c.name)}
-                          title={banned ? `${c.name}（本局已 Ban）` : `${c.name}（${c.operatorCount} 名干员）`}
+                          title={banned ? `${c.name}（本局已 Ban · ${countHint}）` : `${c.name}（${countHint}）`}
                         >
                           <span className="pe-bond-left">
                             <CovenantEmblemSvg name={c.name} size={14} />
                             <span className="pe-bond-name">{c.name}</span>
                           </span>
-                          <span className="pe-bond-cnt">{c.operatorCount}</span>
+                          <span className="pe-bond-cnt">{cnt}</span>
                         </button>
                       );
                     })}
@@ -1327,19 +1463,27 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     {SUB_COVENANTS.map((c) => {
                       const selected = selectedBonds.includes(c.name);
                       const banned = bannedSet.has(c.name);
+                      const g = ALL_OPS_BY_COVENANT.get(c.name) ?? { shop: [], assist: [], all: [] };
+                      const cnt =
+                        poolFilter === 'shop'
+                          ? g.shop.length
+                          : poolFilter === 'assist'
+                            ? g.assist.length
+                            : g.all.length;
+                      const countHint = `棋池 ${g.shop.length} + 外援 ${g.assist.length}`;
                       return (
                         <button
                           key={c.id}
                           type="button"
                           className={`pe-bond-btn ${selected ? 'is-selected' : ''} ${banned ? 'is-banned' : ''}`}
                           onClick={() => toggleBond(c.name)}
-                          title={banned ? `${c.name}（本局已 Ban）` : `${c.name}（${c.operatorCount} 名干员）`}
+                          title={banned ? `${c.name}（本局已 Ban · ${countHint}）` : `${c.name}（${countHint}）`}
                         >
                           <span className="pe-bond-left">
                             <CovenantEmblemSvg name={c.name} size={14} />
                             <span className="pe-bond-name">{c.name}</span>
                           </span>
-                          <span className="pe-bond-cnt">{c.operatorCount}</span>
+                          <span className="pe-bond-cnt">{cnt}</span>
                         </button>
                       );
                     })}
@@ -1379,18 +1523,48 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     <span>名干员</span>
                   </span>
 
-                  <div className="pe-pill-group" role="group" aria-label="按机制筛选">
-                    {['全部', '持续叠加', '单次叠加', '作战能力', '整备能力'].map((kind) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        className={`pe-pill-btn is-cyan ${triggerFilter === kind ? 'is-active' : ''}`}
-                        onClick={() => startTransition(() => setTriggerFilter(kind))}
-                      >
-                        {kind}
-                      </button>
-                    ))}
+                  <div className="pe-pill-group" role="group" aria-label="按干员来源筛选">
+                    <button
+                      type="button"
+                      className={`pe-pill-btn ${poolFilter === 'all' ? 'is-active' : ''}`}
+                      onClick={() => handleChangePool('all')}
+                    >
+                      全部 ({PACT_ALL_OPERATORS.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`pe-pill-btn is-cyan ${poolFilter === 'shop' ? 'is-active' : ''}`}
+                      onClick={() => handleChangePool('shop')}
+                    >
+                      常规棋池 ({PACT_OPERATORS.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`pe-pill-btn is-assist ${poolFilter === 'assist' ? 'is-active' : ''}`}
+                      onClick={() => handleChangePool('assist')}
+                    >
+                      自选外援 ({PACT_ASSIST_OPERATORS.length})
+                    </button>
                   </div>
+
+                  {poolFilter === 'assist' ? (
+                    <span className="pe-assist-scope-note">
+                      V/VI 阶编队位 · 按自身势力计入盟约
+                    </span>
+                  ) : (
+                    <div className="pe-pill-group" role="group" aria-label="按机制筛选">
+                      {['全部', '持续叠加', '单次叠加', '作战能力', '整备能力'].map((kind) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          className={`pe-pill-btn is-cyan ${triggerFilter === kind ? 'is-active' : ''}`}
+                          onClick={() => startTransition(() => setTriggerFilter(kind))}
+                        >
+                          {kind}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="pe-pill-group" role="group" aria-label="按阶数筛选">
                     <button
@@ -1400,7 +1574,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     >
                       全阶
                     </button>
-                    {[1, 2, 3, 4, 5, 6].map((t) => (
+                    {(poolFilter === 'assist' ? [5, 6] : [1, 2, 3, 4, 5, 6]).map((t) => (
                       <button
                         key={t}
                         type="button"
@@ -1414,7 +1588,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 </div>
 
                 <div className="pe-toolbar-right">
-                  {viewMode === 'large' && (
+                  {viewMode === 'large' && poolFilter !== 'assist' && (
                     <div className="pe-pill-group" role="group" aria-label="全部切换普通或精锐">
                       <button
                         type="button"
@@ -1452,15 +1626,22 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     </button>
                   </div>
 
-                  <select
-                    className="pe-select"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as 'tier' | 'name')}
-                    aria-label="干员排序"
-                  >
-                    <option value="tier">按阶数分组</option>
-                    <option value="name">按名称排序</option>
-                  </select>
+                  <div className="pe-pill-group" role="group" aria-label="干员排序">
+                    <button
+                      type="button"
+                      className={`pe-pill-btn ${sortBy === 'tier' ? 'is-active' : ''}`}
+                      onClick={() => startTransition(() => setSortBy('tier'))}
+                    >
+                      按阶分组
+                    </button>
+                    <button
+                      type="button"
+                      className={`pe-pill-btn ${sortBy === 'name' ? 'is-active' : ''}`}
+                      onClick={() => startTransition(() => setSortBy('name'))}
+                    >
+                      名称
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1486,8 +1667,10 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredOperators.map((op) => (
-                        <tr key={op.id}>
+                      {filteredOperators.map((op) => {
+                        const isAssist = Boolean(op.isAssist);
+                        return (
+                        <tr key={op.id} data-assist={isAssist ? 'true' : undefined}>
                           <td>
                             <button
                               type="button"
@@ -1496,7 +1679,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                               onClick={() => setDetailOperator(op)}
                             >
                               <span
-                                className="pe-num"
+                                className={`pe-num ${isAssist ? 'is-assist-tier-chip' : ''}`}
                                 style={{
                                   minWidth: 18,
                                   textAlign: 'center',
@@ -1504,14 +1687,15 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                                   fontSize: 10,
                                   fontWeight: 800,
                                   color: '#0b0c0e',
-                                  background: TIER_COLORS[op.tier],
+                                  background: isAssist ? 'linear-gradient(135deg, #fbbf24, #22d3ee)' : TIER_COLORS[op.tier],
                                   borderRadius: 2,
                                 }}
                               >
-                                {ROMAN_TIER[op.tier]}
+                                {isAssist ? 'V/VI' : ROMAN_TIER[op.tier]}
                               </span>
                               <OpMiniPortrait name={op.name} size={26} />
                               <span>{op.name}</span>
+                              {isAssist && <span className="pe-assist-badge">外援</span>}
                             </button>
                           </td>
                           <td>
@@ -1521,7 +1705,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                                   <button
                                     key={b}
                                     type="button"
-                                    className={`pe-op-bond-chip ${bannedSet.has(b) ? 'is-banned' : ''}`}
+                                    className={`pe-op-bond-chip ${selectedBondSet.has(b) ? 'is-selected' : ''} ${bannedSet.has(b) ? 'is-banned' : ''}`}
                                     onClick={() => toggleBond(b)}
                                   >
                                     <CovenantEmblemSvg name={b} size={12} />
@@ -1540,23 +1724,24 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                           <td>
                             <RichEffectText text={op.normalDesc} />
                           </td>
-                          <td style={{ background: 'rgba(255, 230, 0, 0.03)' }}>
-                            <RichEffectText text={op.eliteDesc} baselineText={op.normalDesc} />
+                          <td style={{ background: isAssist ? 'rgba(34, 211, 238, 0.03)' : 'rgba(255, 230, 0, 0.03)' }}>
+                            <RichEffectText text={op.eliteDesc} baselineText={isAssist ? undefined : op.normalDesc} />
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               ) : groupedOperatorsByTier ? (
                 groupedOperatorsByTier.map((group) => (
-                  <section key={group.tier} className="pe-tier-section">
+                  <section key={group.key} className="pe-tier-section">
                     <header
-                      className="pe-tier-head"
-                      style={{ '--tier-color': TIER_COLORS[group.tier] } as React.CSSProperties}
+                      className={`pe-tier-head ${group.isAssistGroup ? 'is-assist' : ''}`}
+                      style={{ '--tier-color': group.color } as React.CSSProperties}
                     >
-                      <span className="pe-tier-title">{ROMAN_TIER[group.tier]} 阶</span>
-                      <span className="pe-tier-sub">{group.items.length} 名</span>
+                      <span className="pe-tier-title">{group.title}</span>
+                      <span className="pe-tier-sub">{group.sub}</span>
                     </header>
                     <div className="pe-op-grid-large">
                       {group.items.map((op) => (
@@ -1565,6 +1750,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                           op={op}
                           elite={isOpElite(op.id)}
                           bannedSet={bannedSet}
+                          selectedBondSet={selectedBondSet}
                           onSetElite={setOpElite}
                           onToggleBond={toggleBond}
                           onOpenDetail={setDetailOperator}
@@ -1581,6 +1767,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                       op={op}
                       elite={isOpElite(op.id)}
                       bannedSet={bannedSet}
+                      selectedBondSet={selectedBondSet}
                       onSetElite={setOpElite}
                       onToggleBond={toggleBond}
                       onOpenDetail={setDetailOperator}
@@ -2028,17 +2215,25 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
               </div>
 
               <div className="pe-toolbar-right">
-                <select
-                  className="pe-select"
-                  value={enemySort}
-                  onChange={(e) => setEnemySort(e.target.value as 'hp' | 'atk' | 'def' | 'res')}
-                  aria-label="敌怪排序"
-                >
-                  <option value="hp">按基础生命降序</option>
-                  <option value="atk">按基础攻击降序</option>
-                  <option value="def">按基础防御降序</option>
-                  <option value="res">按基础法抗降序</option>
-                </select>
+                <div className="pe-pill-group" role="group" aria-label="敌怪排序">
+                  {(
+                    [
+                      ['hp', '按生命'],
+                      ['atk', '按攻击'],
+                      ['def', '按防御'],
+                      ['res', '按法抗'],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`pe-pill-btn ${enemySort === val ? 'is-active' : ''}`}
+                      onClick={() => setEnemySort(val)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -2140,7 +2335,12 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 <span className="pe-skill-chip">
                   {covenantModal.kind === 'core' ? '核心盟约' : '附加盟约'} · {covenantModal.activeCount}人激活
                 </span>
-                <span className="pe-comp-badge">共 {covenantModalOps.length} 名干员</span>
+                <span className="pe-comp-badge">
+                  共 {covenantModalGroup.all.length} 名
+                  {covenantModalGroup.assist.length > 0
+                    ? `（棋池 ${covenantModalGroup.shop.length} + 外援 ${covenantModalGroup.assist.length}）`
+                    : ''}
+                </span>
                 {bannedSet.has(covenantModal.name) && (
                   <span style={{ fontSize: 11, color: '#ff8e88', fontWeight: 700 }}>本局受限</span>
                 )}
@@ -2160,60 +2360,122 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
             </div>
 
             <div className="pe-modal-body">
-              {covenantModalOps.length === 0 ? (
+              {covenantModalGroup.all.length === 0 ? (
                 <div className="pe-empty">该盟约无固定归属干员，主要通过策略或转职装备触发。</div>
               ) : (
-                <div className="pe-modal-op-grid">
-                  {covenantModalOps.map((op) => {
-                    const tierColor = TIER_COLORS[op.tier] || '#d4d4d8';
-                    const otherBonds = op.bonds.filter((b) => b !== covenantModal.name);
+                <>
+                  {covenantModalShopByTier.map((grp) => {
+                    const tierColor = TIER_COLORS[grp.tier] || '#ffe600';
                     return (
-                      <button
-                        key={op.id}
-                        type="button"
-                        className="pe-modal-op-tile"
-                        onClick={() => setDetailOperator(op)}
-                        title={`点击查看 ${op.name}（${ROMAN_TIER[op.tier]}阶）的词条、天赋与技能详情`}
-                      >
-                        <div className="pe-modal-op-avatar">
-                          <OpCardPortrait
-                            name={op.name}
-                            tierColor={tierColor}
-                            size={46}
-                            className=""
-                          />
-                          <span
-                            className="pe-tier-tag"
-                            style={{ '--tier-color': tierColor } as React.CSSProperties}
-                          >
-                            {ROMAN_TIER[op.tier]}
-                          </span>
+                      <div key={grp.tier} className="pe-modal-tier-group">
+                        <div
+                          className="pe-modal-tier-label"
+                          style={{ '--tier-color': tierColor } as React.CSSProperties}
+                        >
+                          <span>{ROMAN_TIER[grp.tier]} 阶棋池</span>
+                          <span style={{ color: '#94a3b8', fontWeight: 600 }}>({grp.items.length})</span>
                         </div>
-                        <div className="pe-modal-op-info">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                            <span className="pe-modal-op-name">{op.name}</span>
-                          </div>
-                          {otherBonds.length > 0 && (
-                            <div className="pe-modal-op-sub">
-                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {otherBonds.join(' · ')}
-                              </span>
-                            </div>
-                          )}
+                        <div className="pe-modal-op-grid">
+                          {grp.items.map((op) => {
+                            const otherBonds = op.bonds.filter((b) => b !== covenantModal.name);
+                            return (
+                              <button
+                                key={op.id}
+                                type="button"
+                                className="pe-modal-op-tile"
+                                onClick={() => setDetailOperator(op)}
+                                title={`点击查看 ${op.name}（${ROMAN_TIER[op.tier]}阶）的词条、天赋与技能详情`}
+                              >
+                                <div className="pe-modal-op-avatar">
+                                  <OpCardPortrait
+                                    name={op.name}
+                                    tierColor={tierColor}
+                                    size={46}
+                                    className=""
+                                  />
+                                  <span
+                                    className="pe-tier-tag"
+                                    style={{ '--tier-color': tierColor } as React.CSSProperties}
+                                  >
+                                    {ROMAN_TIER[op.tier]}
+                                  </span>
+                                </div>
+                                <div className="pe-modal-op-info">
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                                    <span className="pe-modal-op-name">{op.name}</span>
+                                  </div>
+                                  {otherBonds.length > 0 && (
+                                    <div className="pe-modal-op-sub">
+                                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        {otherBonds.join(' · ')}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
-                </div>
+
+                  {covenantModalGroup.assist.length > 0 && (
+                    <div className="pe-modal-tier-group">
+                      <div
+                        className="pe-modal-tier-label"
+                        style={{ '--tier-color': '#22d3ee' } as React.CSSProperties}
+                      >
+                        <span>自选外援 · V / VI 阶编队</span>
+                        <span style={{ color: '#94a3b8', fontWeight: 600 }}>({covenantModalGroup.assist.length})</span>
+                      </div>
+                      <div className="pe-modal-op-grid">
+                        {covenantModalGroup.assist.map((op) => (
+                          <button
+                            key={op.id}
+                            type="button"
+                            className="pe-modal-op-tile is-assist"
+                            onClick={() => setDetailOperator(op)}
+                            title={`点击查看 ${op.name}（自选外援）的天赋与技能详情`}
+                          >
+                            <div className="pe-modal-op-avatar">
+                              <OpCardPortrait
+                                name={op.name}
+                                tierColor="#22d3ee"
+                                size={46}
+                                className=""
+                              />
+                              <span
+                                className="pe-tier-tag is-assist"
+                                style={{ '--tier-color': '#22d3ee' } as React.CSSProperties}
+                              >
+                                V/VI
+                              </span>
+                            </div>
+                            <div className="pe-modal-op-info">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                                <span className="pe-modal-op-name">{op.name}</span>
+                                <span className="pe-assist-badge">外援</span>
+                              </div>
+                              <div className="pe-modal-op-sub">
+                                <span>{op.elevation === 'high' ? '高台位' : op.elevation === 'both' ? '全地形' : '地面位'}</span>
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
             <div className="pe-modal-foot">
               <span style={{ fontSize: 11.5, color: '#8b95a5' }}>
-                按 I → VI 阶升序排列 · 点击任意干员头像直接展开词条与技能详情
+                按 I → VI 阶升序排列 · 外援可编入 V/VI 阶自选槽位 · 点击头像展开详情
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {covenantModalOps.length > 0 && (
+                {covenantModalGroup.all.length > 0 && (
                   <button
                     type="button"
                     className="pe-action-btn is-active"
@@ -2494,20 +2756,35 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                     <strong style={{ fontSize: 16.5, color: '#f8fafc' }}>{detailOperator.name}</strong>
-                    <span
-                      className="pe-skill-chip"
-                      style={{ color: TIER_COLORS[detailOperator.tier], borderColor: TIER_COLORS[detailOperator.tier] }}
-                    >
-                      {ROMAN_TIER[detailOperator.tier]} 阶
-                    </span>
-                    <span className="pe-skill-chip">模式默认 {detailOperator.skillIndex} 技</span>
+                    {detailOperator.isAssist ? (
+                      <span className="pe-assist-badge">自选外援 · V / VI 阶编队位</span>
+                    ) : (
+                      <>
+                        <span
+                          className="pe-skill-chip"
+                          style={{ color: TIER_COLORS[detailOperator.tier], borderColor: TIER_COLORS[detailOperator.tier] }}
+                        >
+                          {ROMAN_TIER[detailOperator.tier]} 阶
+                        </span>
+                        <span className="pe-cost-badge">◆ {detailOperator.price}费</span>
+                        <span className="pe-skill-chip">模式默认 {detailOperator.skillIndex} 技</span>
+                      </>
+                    )}
                   </div>
                   <div className="pe-op-bonds" style={{ marginTop: 5 }}>
                     {detailOperator.bonds.map((b) => (
-                      <span key={b} className="pe-op-bond-chip" style={{ cursor: 'default' }}>
+                      <button
+                        key={b}
+                        type="button"
+                        className="pe-op-bond-chip"
+                        onClick={() => {
+                          setDetailOperator(null);
+                          jumpToBondOperators(b);
+                        }}
+                      >
                         <CovenantEmblemSvg name={b} size={12} />
                         {b}
-                      </span>
+                      </button>
                     ))}
                     <span className={`pe-trigger-pill ${triggerToneClass(detailOperator.triggerKind)}`}>
                       {detailOperator.triggerLabel}
@@ -2526,34 +2803,61 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
             </div>
 
             <div className="pe-drawer-body">
-              <div className="pe-drawer-block">
-                <h4>卫戍协议专属效果（普通 / 精锐变化对比）</h4>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <div style={{ padding: '8px 10px', background: '#13171f', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 2 }}>
-                    <div style={{ fontSize: 10.5, color: '#94a3b8', marginBottom: 5, fontWeight: 700 }}>普通形态</div>
-                    <div style={{ fontSize: 12.2, color: '#e2e8f0', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+              {detailOperator.isAssist ? (
+                <div className="pe-drawer-block">
+                  <h4>卫戍协议编队机制（自选外援）</h4>
+                  <div className="pe-assist-banner">
+                    <p style={{ margin: 0, lineHeight: 1.58 }}>
                       <RichEffectText text={detailOperator.normalDesc} />
-                    </div>
+                    </p>
+                    <p style={{ margin: '6px 0 0', fontSize: 11.5, color: '#94a3b8', lineHeight: 1.5 }}>
+                      可于第 V / VI 阶自选外援槽位编入对局（非商店棋子，无卫戍专属普通/精锐词条质变；部署位：{detailOperator.elevation === 'high' ? '高台位' : detailOperator.elevation === 'both' ? '全地形位' : '地面位'}）。
+                    </p>
                   </div>
-                  <div style={{ padding: '8px 10px', background: 'rgba(255,230,0,0.06)', border: '1px solid rgba(255,230,0,0.34)', borderRadius: 2 }}>
-                    <div style={{ fontSize: 10.5, color: '#ffe600', marginBottom: 5, fontWeight: 700 }}>精锐形态（三连金卡）</div>
-                    <div style={{ fontSize: 12.2, color: '#fff4b8', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
-                      <RichEffectText text={detailOperator.eliteDesc} baselineText={detailOperator.normalDesc} />
+                </div>
+              ) : (
+                <div className="pe-drawer-block">
+                  <h4>卫戍协议专属效果（普通 / 精锐变化对比）</h4>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div style={{ padding: '8px 10px', background: '#13171f', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 2 }}>
+                      <div style={{ fontSize: 10.5, color: '#94a3b8', marginBottom: 5, fontWeight: 700 }}>普通形态</div>
+                      <div style={{ fontSize: 12.2, color: '#e2e8f0', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+                        <RichEffectText text={detailOperator.normalDesc} />
+                      </div>
+                    </div>
+                    <div style={{ padding: '8px 10px', background: 'rgba(255,230,0,0.06)', border: '1px solid rgba(255,230,0,0.34)', borderRadius: 2 }}>
+                      <div style={{ fontSize: 10.5, color: '#ffe600', marginBottom: 5, fontWeight: 700 }}>精锐形态（三连金卡）</div>
+                      <div style={{ fontSize: 12.2, color: '#fff4b8', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+                        <RichEffectText text={detailOperator.eliteDesc} baselineText={detailOperator.normalDesc} />
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               {detailAbility ? (
                 <>
-                  {detailAbility.trait?.length > 0 && (
-                    <div className="pe-drawer-block">
-                      <h4>职业特性</h4>
-                      <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.55 }}>
-                        {detailAbility.trait.join(' ')}
+                  {detailAbility.trait?.length > 0 && (() => {
+                    const parsed = parseTraitDisplay(detailAbility.trait);
+                    return (
+                      <div className="pe-drawer-block">
+                        <h4>职业特性</h4>
+                        <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.55 }}>
+                          {parsed.branch && (
+                            <span className="pe-skill-chip" style={{ marginRight: 6 }}>
+                              {parsed.branch}
+                            </span>
+                          )}
+                          <span>{parsed.main}</span>
+                          {parsed.note && (
+                            <div style={{ marginTop: 4, fontSize: 11, color: '#94a3b8', lineHeight: 1.5 }}>
+                              {parsed.note}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {detailAbility.talents?.length > 0 && (
                     <div className="pe-drawer-block">
@@ -2574,10 +2878,14 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
 
                   {detailAbility.skills?.length > 0 && (
                     <div className="pe-drawer-block">
-                      <h4>干员技能（模式默认携带 {detailOperator.skillIndex} 技）</h4>
+                      <h4>
+                        {detailOperator.isAssist
+                          ? '干员技能（1 / 2 / 3 技详情 · 按对局自选携带）'
+                          : `干员技能（模式默认携带 ${detailOperator.skillIndex} 技）`}
+                      </h4>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                         {detailAbility.skills.map((sk, idx) => {
-                          const isDefault = idx + 1 === detailOperator.skillIndex;
+                          const isDefault = !detailOperator.isAssist && idx + 1 === detailOperator.skillIndex;
                           const topLvl = sk.levels[sk.levels.length - 1];
                           return (
                             <div
