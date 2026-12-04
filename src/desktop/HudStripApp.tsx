@@ -600,6 +600,13 @@ export default function HudStripApp({
     }
   }, [leakCumulative, roundNo]);
 
+  // 锁定鼠标穿透时自动收起全波次展开态，防止锁定状态下卡在长滚轮视图
+  useEffect(() => {
+    if (state.locked && showAllWaves) {
+      setShowAllWaves(false);
+    }
+  }, [showAllWaves, state.locked]);
+
   // 3. Intel Tab: Deck Pool tracked operators
   const matchKey = buildDeckMatchKey(parsed);
   const { trackedOps, trackedSource } = useMemo<{
@@ -660,14 +667,13 @@ export default function HudStripApp({
     return { trackedOps: ranked.slice(0, 4), trackedSource: 'hot' };
   }, [liveShopLevel, matchKey, parsed?.deckPool, previewState, selfLineup?.deployed, selfSeat, state.guide.suggestedOperators, storageTick]);
 
-  // 4. Intel Tab: Multi-Wave Full-Width Forecast (近3波 + 动态终局首领定锚；残局≤2波全量展开)
+  // 4. Intel Tab: Multi-Wave Full-Width Forecast (无终局锚点常驻，近2~3波防溢出)
   const fullGuideText = !isLiteBrand && state.guide.paceTip ? state.guide.paceTip : '';
-  const { waveDisplayRows, isEndgameExpanded, spawnRound, spawnIsNext, allWaveRounds, firstUpcomingWave } = useMemo(() => {
+  const { waveDisplayRows, spawnRound, spawnIsNext, allWaveRounds, firstUpcomingWave } = useMemo(() => {
     type WaveItem = { id: string; name: string; count: number | null; boss?: true };
     if (!parsed || (parsed.preview.length === 0 && !parsed.boss && !(bossRounds.length > 1 && parsed.hiddenBoss))) {
       return {
         waveDisplayRows: [] as ReturnType<typeof buildHudWavePlan>['displayRows'],
-        isEndgameExpanded: false,
         spawnRound: roundNo,
         spawnIsNext: false,
         allWaveRounds: [] as Array<{ round: number; enemies: WaveItem[] }>,
@@ -725,7 +731,6 @@ export default function HudStripApp({
     const upcoming = plan.enrichedWaves.filter(w => w.round >= chosenRound);
     return {
       waveDisplayRows: plan.displayRows,
-      isEndgameExpanded: plan.isEndgameExpanded,
       spawnRound: chosenRound,
       spawnIsNext: chosenRound > roundNo,
       allWaveRounds: plan.enrichedWaves,
@@ -1226,7 +1231,7 @@ export default function HudStripApp({
           style={{
             flex: isSafeGpu ? '1 1 auto' : '0 1 auto',
             minHeight: 0,
-            overflowY: 'auto',
+            overflowY: Boolean(parsed) && effectiveTab === 'intel' && showAllWaves && !state.locked ? 'auto' : 'hidden',
             overflowX: 'hidden',
             display: 'flex',
             flexDirection: 'column',
@@ -1569,9 +1574,11 @@ export default function HudStripApp({
                 </div>
               )}
             </div>
-          ) : effectiveTab === 'leak' ? (
+          ) : effectiveTab === 'leak' ? (() => {
+            const leakCompactSm = activeScale === 'sm' && leakData.enemies.length > 0;
+            return (
             /* ===== TAB 2: 漏兜 2×2 紧凑宽卡（含 4 人已激活盟约）+ 零漏自动折叠底栏 ===== */
-            <div style={{ flex: '1 0 auto', padding: '4px 8px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+            <div style={{ flex: '1 0 auto', padding: leakCompactSm ? '3px 8px' : '4px 8px', display: 'flex', flexDirection: 'column', gap: leakCompactSm ? '2px' : '3px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minHeight: `${Math.round(20 * scaleSpec.ratio)}px` }}>
                 <div
                   style={{
@@ -1685,7 +1692,7 @@ export default function HudStripApp({
               </div>
 
               {/* 2×2 Wide Player Cards (昵称 + ♥HP + 本数 + 实时盟约 + 双轨 兜/漏) */}
-              <div style={{ display: 'grid', gridTemplateColumns: soloMode ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: '3px 4px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: soloMode ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: leakCompactSm ? '2px 4px' : '3px 4px' }}>
                 {(() => {
                   const maxMetric = Math.max(1, ...leakData.cards.map(c => Math.max(c.leaked, c.assisted)));
                   const bondPad = activeScale === 'sm' ? '0 3px' : '0 4px';
@@ -1706,9 +1713,9 @@ export default function HudStripApp({
                           position: 'relative',
                           display: 'flex',
                           flexDirection: 'column',
-                          gap: '1.5px',
-                          padding: '3px 6px',
-                          lineHeight: 1.25,
+                          gap: leakCompactSm ? '1px' : '1.5px',
+                          padding: leakCompactSm ? '2px 6px' : '3px 6px',
+                          lineHeight: leakCompactSm ? 1.18 : 1.25,
                           background: card.eliminated
                             ? 'rgba(18, 22, 30, 0.55)'
                             : card.isSelf
@@ -1939,7 +1946,7 @@ export default function HudStripApp({
                 const maxEnemies = activeScale === 'sm' ? 3 : 4;
                 const restCount = leakData.enemies.length - maxEnemies;
                 return (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '1.5px 6px', background: 'rgba(255,77,79,0.08)', border: '1px solid rgba(255,77,79,0.28)', borderRadius: '2px', minHeight: '20px', lineHeight: 1.25 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: leakCompactSm ? '1px 6px' : '1.5px 6px', background: 'rgba(255,77,79,0.08)', border: '1px solid rgba(255,77,79,0.28)', borderRadius: '2px', minHeight: leakCompactSm ? '18px' : '20px', lineHeight: 1.2 }}>
                     <span style={{ fontFamily: 'var(--font-sans)', fontSize: fs(11.5), fontWeight: 700, color: '#fb923c', flexShrink: 0 }}>
                       {leakCumulative ? `累计高漏(${leakData.totalLeaks})` : `R${String(leakSelectedRound).padStart(2, '0')}漏怪`}
                     </span>
@@ -1979,19 +1986,20 @@ export default function HudStripApp({
                 );
               })()}
             </div>
-          ) : (
-            /* ===== TAB 1: 情报（心仪牌池 + 未来两波单行同屏预报 + Full 节奏提示）===== */
+            );
+          })() : (
+            /* ===== TAB 1: 情报（心仪牌池 + 未来两/三波单行同屏预报 + Full 节奏提示）===== */
             <>
               {fullGuideText && (
                 <div
                   style={{
                     flex: 'none',
-                    padding: '4px 8px',
+                    padding: activeScale === 'sm' ? '3px 8px' : '4px 8px',
                     borderBottom: '1px solid rgba(45, 54, 68, 0.55)',
                     background: 'rgba(255, 230, 0, 0.05)',
                     fontFamily: 'var(--font-sans)',
                     fontSize: fs(11.5),
-                    lineHeight: 1.38,
+                    lineHeight: activeScale === 'sm' ? 1.32 : 1.38,
                     color: '#e2e8f0',
                     display: '-webkit-box',
                     WebkitLineClamp: 2,
@@ -2009,7 +2017,7 @@ export default function HudStripApp({
                 </div>
               )}
 
-              <div style={{ flex: '1 0 auto', padding: '5px 8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ flex: '1 0 auto', padding: activeScale === 'sm' ? '4px 8px' : '5px 8px', display: 'flex', flexDirection: 'column', gap: activeScale === 'sm' ? '4px' : '6px' }}>
                 {parsed.deckPool && trackedOps.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), color: '#7d8a9c' }}>
@@ -2037,7 +2045,7 @@ export default function HudStripApp({
                               display: 'flex',
                               alignItems: 'center',
                               gap: '5px',
-                              padding: '3.5px 6px 3.5px 4px',
+                              padding: activeScale === 'sm' ? '3px 6px 3px 4px' : '3.5px 6px 3.5px 4px',
                               background: isEmpty ? 'rgba(214, 72, 64, 0.10)' : inSelfShop ? 'rgba(216, 191, 75, 0.10)' : '#141922',
                               border: `1px solid ${isEmpty ? 'rgba(214, 72, 64, 0.50)' : inSelfShop ? 'rgba(216, 191, 75, 0.45)' : '#232c3b'}`,
                               borderLeft: isEmpty ? `2px solid ${PRTS_CHART.crimson}` : inSelfShop ? `2px solid ${PRTS_CHART.ochre}` : '2px solid #2d384b',
@@ -2086,12 +2094,8 @@ export default function HudStripApp({
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), color: '#7d8a9c' }}>
                       <span style={{ color: '#22d3ee', fontWeight: 700 }}>
                         {showAllWaves
-                          ? `// 全波次出怪总览 · ${allWaveRounds.length} 波`
-                          : isEndgameExpanded
-                            ? `// 决战波次全量展开 · ${waveDisplayRows.map(w => `R${w.round}`).join(' + ')}`
-                            : waveDisplayRows.some(w => w.kind === 'terminal-anchor')
-                              ? `// 近期出怪与终局定锚 · R${waveDisplayRows[0].round}~R${waveDisplayRows.filter(w => w.kind === 'near').at(-1)?.round ?? waveDisplayRows[0].round} + BOSS`
-                              : `// 连续波次出怪预告 · ${waveDisplayRows.map(w => `R${w.round}`).join(' · ')}`}
+                          ? `// 全波次出怪 · ${allWaveRounds.length} 波`
+                          : `// 近期出怪 · ${waveDisplayRows.map(w => `R${w.round}`).join(' · ')}`}
                       </span>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                         {allWaveRounds.length > 1 && !state.locked && (
@@ -2184,11 +2188,10 @@ export default function HudStripApp({
                         })}
                       </div>
                     ) : (
-                      /* Full-Width Multi-Wave Stack: 近3波逐行全宽 + 第4行终局首领定锚；残局≤2波自动折行全展开 */
+                      /* Full-Width Multi-Wave Stack: 近 2~3 波逐行全宽；单波残局有留白时适度折行 */
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                         {waveDisplayRows.map((w, idx) => {
-                          const isAnchor = w.kind === 'terminal-anchor';
-                          const shownEnemies = w.wrapAll ? w.enemies : w.enemies.slice(0, w.maxItems);
+                          const shownEnemies = w.enemies.slice(0, w.maxItems);
                           const hiddenWaves = w.enemies.length - shownEnemies.length;
                           return (
                             <div
@@ -2198,15 +2201,12 @@ export default function HudStripApp({
                                 alignItems: w.wrapAll ? 'flex-start' : 'center',
                                 gap: '5px',
                                 padding: '3px 5px',
-                                background: isAnchor
-                                  ? 'linear-gradient(90deg, rgba(185,28,28,0.22), rgba(20,16,24,0.88))'
-                                  : w.isBossWave
-                                    ? 'rgba(255,77,79,0.10)'
-                                    : idx === 0
-                                      ? 'rgba(34,211,238,0.08)'
-                                      : '#101620',
-                                border: `1px solid ${isAnchor ? 'rgba(248,113,113,0.55)' : w.isBossWave ? 'rgba(255,77,79,0.45)' : idx === 0 ? 'rgba(34,211,238,0.40)' : '#232e3f'}`,
-                                borderLeft: isAnchor ? '3px solid #f87171' : undefined,
+                                background: w.isBossWave
+                                  ? 'rgba(255,77,79,0.10)'
+                                  : idx === 0
+                                    ? 'rgba(34,211,238,0.08)'
+                                    : '#101620',
+                                border: `1px solid ${w.isBossWave ? 'rgba(255,77,79,0.45)' : idx === 0 ? 'rgba(34,211,238,0.40)' : '#232e3f'}`,
                                 borderRadius: '2px',
                                 minWidth: 0,
                                 overflow: 'hidden',
@@ -2215,15 +2215,15 @@ export default function HudStripApp({
                               <span
                                 style={{
                                   flexShrink: 0,
-                                  minWidth: isAnchor ? '54px' : '42px',
+                                  minWidth: '42px',
                                   textAlign: 'center',
                                   padding: '1px 5px',
                                   borderRadius: '2px',
                                   fontFamily: 'var(--font-sans)',
                                   fontSize: fs(10.5),
                                   fontWeight: 800,
-                                  background: isAnchor ? '#b91c1c' : w.isBossWave ? '#ff4d4f' : idx === 0 ? '#22d3ee' : '#1e3a5f',
-                                  color: isAnchor || w.isBossWave ? '#ffffff' : idx === 0 ? '#061318' : '#93c5fd',
+                                  background: w.isBossWave ? '#ff4d4f' : idx === 0 ? '#22d3ee' : '#1e3a5f',
+                                  color: w.isBossWave ? '#ffffff' : idx === 0 ? '#061318' : '#93c5fd',
                                   whiteSpace: 'nowrap',
                                   marginTop: w.wrapAll ? '1px' : 0,
                                 }}

@@ -170,12 +170,11 @@ html[data-theme="closure"] .wp-font-pill {
 
 /* ==================== 2. 全局基准护眼提档（标准 std 100% 即生效） ==================== */
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-tactical-brief .d-key-actions,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-tactical-brief .d-loadout-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-tactical-brief .d-brief-empty-note,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-strategy-summary,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide-tab-content .d-loadout-summary,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide .d-timeline-row {
   font-size: 13.5px;
-  line-height: 1.6;
+  line-height: 1.58;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-tactical-brief .d-key-actions {
@@ -217,14 +216,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-tac
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-tactical-brief .d-key-actions,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-tactical-brief .d-loadout-summary,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-pivot,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-outgoing,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-equip-meta strong,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-recipe-card strong,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-warnings,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-empty-note,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-strategy-summary,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-guide-tab-content .d-loadout-summary,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-guide .d-timeline-row,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comments-note,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comments-input,
@@ -234,15 +227,33 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .deskt
   line-height: 1.65;
 }
 
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-cov-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-equip-badge strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-pivot-inline {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-outgoing,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-warnings {
+  font-size: 13px;
+}
+
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-op-chip,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-equip-meta small,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-recipe-meta small,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-transition-head strong,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-row-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-loadout-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-transition-lead,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-more-loadouts,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-transfer-modal-meta,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-transfer-modal-note {
   font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-target-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-banned-tag {
+  font-size: 12px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-field-ops .ak-operator-caption small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-field-ops .ak-operator-caption em {
+  font-size: 11.5px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-round-action p {
@@ -604,7 +615,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite
 
 /* 3I. B 类防截断保护（lg） */
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-round-action {
-  max-height: 175px;
+  max-height: 155px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-guide .d-timeline-row {
@@ -628,14 +639,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tac
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tactical-brief .d-key-actions,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tactical-brief .d-loadout-summary,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-pivot,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-outgoing,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-equip-meta strong,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-recipe-card strong,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-warnings,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-empty-note,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-strategy-summary,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-guide-tab-content .d-loadout-summary,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-guide .d-timeline-row,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comments-note,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comments-input,
@@ -645,15 +650,33 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .deskt
   line-height: 1.65;
 }
 
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-cov-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-equip-badge strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-pivot-inline {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-outgoing,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-warnings {
+  font-size: 14.5px;
+}
+
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-op-chip,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-equip-meta small,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-recipe-meta small,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-transition-head strong,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-row-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-loadout-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-transition-lead,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-more-loadouts,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-transfer-modal-meta,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-transfer-modal-note {
   font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-target-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-banned-tag {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-field-ops .ak-operator-caption small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-field-ops .ak-operator-caption em {
+  font-size: 12.5px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action p {
@@ -1019,7 +1042,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite
 
 /* 4I. B 类防截断保护（xl） */
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action {
-  max-height: 215px;
+  max-height: 185px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-guide .d-timeline-row {

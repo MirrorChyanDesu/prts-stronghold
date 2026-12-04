@@ -64,7 +64,13 @@ function TransferRecipeModalCard({ recipe: r, matched }: { recipe: TransferItemR
   );
 }
 
-const guideTabs = ['打法与出装', '阵容评论', '全回合轴'] as const;
+const guideTabs = ['全局思路', '阵容评论', '全回合轴'] as const;
+type GuideTab = (typeof guideTabs)[number];
+
+function resolveGuideTab(value?: GuideTab | '打法与出装'): GuideTab {
+  if (value === '阵容评论' || value === '全回合轴') return value;
+  return '全局思路';
+}
 
 function parseHeaderCovenant(raw: string) {
   const m = /^(\d+)?\s*([^（(]+?)(?:[（(]([^）)]+)[）)])?$/.exec(raw.trim());
@@ -84,7 +90,7 @@ interface Props {
   customMapPositions?: Record<string, WorkshopFormation[]>;
   onEditWorkshop?(): void;
   onDeleteOnline?(): Promise<void> | void;
-  defaultTab?: (typeof guideTabs)[number];
+  defaultTab?: GuideTab | '打法与出装';
   isFavorite?: boolean;
   onToggleFavorite?(): void;
   isLiked?: boolean;
@@ -94,15 +100,15 @@ interface Props {
   onCommentCountChange?(compId: string, count: number): void;
 }
 
-export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '打法与出装', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange }: Props) {
+export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '全局思路', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [showAllActions, setShowAllActions] = useState(false);
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
   const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'transfers' | 'mapPositions' | null>(null);
   const [operator, setOperator] = useState<GuideOperator | null>(null);
-  const [tab, setTab] = useState<(typeof guideTabs)[number]>(defaultTab);
-  const [hasVisitedComments, setHasVisitedComments] = useState(defaultTab === '阵容评论');
+  const [tab, setTab] = useState<GuideTab>(() => resolveGuideTab(defaultTab));
+  const [hasVisitedComments, setHasVisitedComments] = useState(() => resolveGuideTab(defaultTab) === '阵容评论');
   const [refTab, setRefTab] = useState<'map' | 'image'>('map');
   const [generatedInfographic, setGeneratedInfographic] = useState<string>(() => sessionGeneratedInfographicCache.get(comp.id) ?? '');
   const [generatingInfographic, setGeneratingInfographic] = useState(false);
@@ -145,6 +151,11 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
   const hasInfographicImage = Boolean(effectiveInfographicUrl);
   const hasBothRefModes = hasCustomMaps && hasInfographicImage;
   const activeRefTab: 'map' | 'image' = hasBothRefModes ? refTab : hasCustomMaps ? 'map' : 'image';
+  const isRefEmpty = !hasCustomMaps && !hasInfographicImage;
+  const bannedStageChips = brief.covenantChips.filter(chip => chip.isBanned);
+  const visibleActionBullets = showAllActions ? brief.allActionBullets : brief.allActionBullets.slice(0, 2);
+  const shownLoadouts = brief.featuredLoadouts.slice(0, 2);
+  const extraLoadoutsCount = Math.max(0, brief.featuredLoadouts.length - 2);
   const isLocalCommentsOnly = comp.sourceKind === 'custom' && !comp.cloudCompId;
   const unitTiers = useMemo(() => {
     const map = new Map<string, string>();
@@ -160,8 +171,9 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
     setShowAllActions(false);
     setDialog(null);
     setOperator(null);
-    setTab(defaultTab);
-    setHasVisitedComments(defaultTab === '阵容评论');
+    const nextTab = resolveGuideTab(defaultTab);
+    setTab(nextTab);
+    setHasVisitedComments(nextTab === '阵容评论');
     setRefTab(hasCustomMaps ? 'map' : 'image');
     setGeneratedInfographic(sessionGeneratedInfographicCache.get(comp.id) ?? '');
     setInfographicError('');
@@ -327,233 +339,223 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
               className="d-deploy-card" focused={focused.some(name => op.name.includes(name))} onClick={() => setOperator(op)} />)}</div>
             <div className="d-tactical-brief">
               <section className="d-brief-card d-brief-ops-card">
-                <div className="d-section-head">
-                  <h3>目标盟约与阶段操作</h3>
-                  {phase.covenantTarget && (
-                    <span className="d-brief-target-pill" title={phase.covenantTarget}>
-                      {phase.covenantTarget}
-                    </span>
-                  )}
-                </div>
-                {brief.covenantChips.length > 0 && (
-                  <div className="d-brief-cov-strip">
-                    {brief.covenantChips.map(chip => (
+                <div className="d-section-head d-brief-card-head">
+                  <h3>本阶要点</h3>
+                  <div className="d-brief-head-meta">
+                    {bannedStageChips.length > 0 && (
                       <span
-                        key={chip.name}
-                        className={`d-brief-cov-chip${chip.active ? ' is-active' : ''}${chip.isCore ? ' is-core' : ''}${chip.isBanned ? ' is-banned' : ''}`}
-                        title={chip.isBanned ? `${chip.name}（本局已禁选）` : `${chip.name} ${chip.count}/${chip.threshold}`}
+                        className="d-brief-banned-tag"
+                        title={`本局已禁选：${bannedStageChips.map(c => c.name).join('、')}`}
                       >
-                        <CovenantEmblemSvg name={chip.name} size={14} />
-                        <strong>{chip.name}</strong>
-                        <em>{chip.count}/{chip.threshold}</em>
-                        {chip.isBanned && <small>禁</small>}
+                        禁选：{bannedStageChips.map(c => c.name).join('/')}
                       </span>
-                    ))}
+                    )}
+                    {phase.covenantTarget && (
+                      <span className="d-brief-target-pill" title={phase.covenantTarget}>
+                        {phase.covenantTarget}
+                      </span>
+                    )}
                   </div>
-                )}
-                {brief.actionBullets.length > 0 && (
+                </div>
+                {visibleActionBullets.length > 0 ? (
                   <>
                     <ul className="d-key-actions">
-                      {(showAllActions ? brief.allActionBullets : brief.actionBullets).map((line, index) => (
+                      {visibleActionBullets.map((line, index) => (
                         <li key={index}><DerivedText text={line} /></li>
                       ))}
                     </ul>
-                    {brief.hasMoreActions && (
+                    {brief.allActionBullets.length > 2 && (
                       <button
                         type="button"
-                        className="d-text-button"
+                        className="d-text-button d-brief-fold-btn"
                         onClick={() => setShowAllActions(v => !v)}
                       >
-                        {showAllActions ? '收起多余要点' : `展开全部 ${brief.allActionBullets.length} 条要点`}
+                        {showAllActions ? '收起多余要点' : `展开全部 ${brief.allActionBullets.length} 条`}
                       </button>
                     )}
                   </>
+                ) : (
+                  <p className="d-brief-empty-note">按当前推荐本数平稳搜牌过渡</p>
                 )}
-                <div className="d-brief-transition">
-                  {brief.transitionCard.kind === 'next-phase' ? (() => {
-                    const tc = brief.transitionCard;
-                    return (
-                      <>
-                        <div className="d-brief-transition-head">
-                          <strong>下一阶段预告 · {tc.nextPhaseLabel}</strong>
-                          <div className="d-brief-transition-actions">
-                            <span className="d-brief-tier-tag">{tc.nextShopTier}</span>
-                            <button
-                              type="button"
-                              className="d-text-button"
-                              onClick={() => setPhaseOverride(tc.nextPhaseIndex === automaticIndex ? null : tc.nextPhaseIndex)}
-                            >
-                              预看阶段 →
-                            </button>
-                          </div>
-                        </div>
-                        {tc.incomingOps.length > 0 && (
-                          <div className="d-brief-incoming-row">
-                            <span className="d-brief-row-label">新抓上阵</span>
-                            <div className="d-brief-op-chips">
-                              {tc.incomingOps.map(op => (
-                                <button
-                                  key={op.name}
-                                  type="button"
-                                  className={`d-brief-op-chip${op.isCore ? ' is-core' : ''}${op.inShop ? ' is-in-shop' : ''}`}
-                                  onClick={() => setOperator({ name: op.name, tier: op.tier || '', role: op.isCore ? '核心补强' : '下阶上阵' })}
-                                >
-                                  <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />
-                                  <span className="d-brief-op-name">{op.name}</span>
-                                  {op.isCore && <i className="d-brief-op-tag">核</i>}
-                                  {op.poolRemaining !== null && (
-                                    <em className="d-brief-pool-tag">{op.inShop ? '商店有' : `余${op.poolRemaining}`}</em>
-                                  )}
-                                </button>
-                              ))}
-                              {tc.overflowIncomingCount > 0 && (
-                                <span className="d-brief-more">+{tc.overflowIncomingCount}人</span>
-                              )}
-                            </div>
+                {brief.transitionCard.kind === 'next-phase' ? (() => {
+                  const tc = brief.transitionCard;
+                  const shownIncoming = tc.incomingOps.slice(0, 4);
+                  const extraIncoming = Math.max(0, tc.incomingOps.length - 4) + tc.overflowIncomingCount;
+                  return (
+                    <div className="d-brief-transition">
+                      <div className="d-brief-transition-line">
+                        <span className="d-brief-transition-lead">
+                          下阶 {tc.nextPhaseLabel}{tc.nextShopTier ? `（${tc.nextShopTier}）` : ''}
+                        </span>
+                        {shownIncoming.length > 0 && (
+                          <div className="d-brief-op-chips">
+                            {shownIncoming.map(op => (
+                              <button
+                                key={op.name}
+                                type="button"
+                                className={`d-brief-op-chip${op.inShop ? ' is-in-shop' : ''}`}
+                                title={op.inShop ? `${op.name} · 商店实时在售` : op.name}
+                                onClick={() => setOperator({ name: op.name, tier: op.tier || '', role: op.isCore ? '核心补强' : '下阶上阵' })}
+                              >
+                                <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />
+                                <span className="d-brief-op-name">{op.name}</span>
+                              </button>
+                            ))}
+                            {extraIncoming > 0 && (
+                              <span className="d-brief-more">+{extraIncoming}人</span>
+                            )}
                           </div>
                         )}
                         {tc.outgoingOps.length > 0 && (
-                          <p className="d-brief-outgoing">过渡换下：{tc.outgoingOps.join('、')}</p>
+                          <span className="d-brief-outgoing">
+                            换下 {tc.outgoingOps.slice(0, 2).join('、')}{tc.outgoingOps.length > 2 ? `等${tc.outgoingOps.length}人` : ''}
+                          </span>
                         )}
                         {tc.incomingOps.length === 0 && tc.outgoingOps.length === 0 && tc.nextCovenantTarget && (
-                          <p className="d-brief-outgoing">下阶目标：{tc.nextCovenantTarget}</p>
+                          <span className="d-brief-outgoing" title={tc.nextCovenantTarget}>
+                            目标 {tc.nextCovenantTarget}
+                          </span>
                         )}
-                      </>
-                    );
-                  })() : (() => {
-                    const tc = brief.transitionCard;
-                    return (
-                      <>
-                        <div className="d-brief-transition-head">
-                          <strong>终局决战检视 · R14~R15</strong>
-                        </div>
-                        {tc.livePoolWatch.length > 0 && (
-                          <div className="d-brief-incoming-row">
-                            <span className="d-brief-row-label">实时牌池余量</span>
+                        <button
+                          type="button"
+                          className="d-text-button d-brief-preview-btn"
+                          onClick={() => setPhaseOverride(tc.nextPhaseIndex === automaticIndex ? null : tc.nextPhaseIndex)}
+                        >
+                          预看 →
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })() : (() => {
+                  const tc = brief.transitionCard;
+                  const flexOps = tc.benchFlexOps.slice(0, 3);
+                  const endgameTip = firstSentence(tc.pivotAdvice || tc.bossRoundTip);
+                  if (flexOps.length === 0 && !endgameTip) return null;
+                  return (
+                    <div className="d-brief-transition">
+                      <div className="d-brief-transition-line">
+                        {flexOps.length > 0 ? (
+                          <>
+                            <span className="d-brief-transition-lead">终局灵动</span>
                             <div className="d-brief-op-chips">
-                              {tc.livePoolWatch.map(op => (
-                                <button
-                                  key={op.name}
-                                  type="button"
-                                  className={`d-brief-op-chip${op.inShop ? ' is-in-shop' : ''}`}
-                                  onClick={() => setOperator({ name: op.name, tier: op.tier || '', role: '终局追卡' })}
-                                >
-                                  <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />
-                                  <span className="d-brief-op-name">{op.name}</span>
-                                  <em className="d-brief-pool-tag">
-                                    {op.inShop ? `商店已刷 · 余${op.remaining}/${op.total}` : `余${op.remaining}/${op.total}`}
-                                  </em>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                        {tc.benchFlexOps.length > 0 && (
-                          <div className="d-brief-incoming-row">
-                            <span className="d-brief-row-label">灵动/挂件位：</span>
-                            <div className="d-brief-op-chips">
-                              {tc.benchFlexOps.map(op => (
+                              {flexOps.map(op => (
                                 <button
                                   key={op.name}
                                   type="button"
                                   className="d-brief-op-chip"
+                                  title={op.role ? `${op.name} · ${op.role}` : op.name}
                                   onClick={() => setOperator({ name: op.name, tier: op.tier || '', role: op.role })}
                                 >
                                   <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />
                                   <span className="d-brief-op-name">{op.name}</span>
-                                  {op.role && <em className="d-brief-pool-tag">{op.role}</em>}
                                 </button>
                               ))}
                             </div>
-                          </div>
+                          </>
+                        ) : (
+                          <>
+                            <span className="d-brief-transition-lead">终局决战</span>
+                            <span className="d-brief-pivot-inline" title={tc.pivotAdvice || tc.bossRoundTip}>
+                              <DerivedText text={endgameTip} />
+                            </span>
+                          </>
                         )}
-                        {tc.pivotAdvice ? (
-                          <p className="d-brief-pivot">变阵/补位：{tc.pivotAdvice}</p>
-                        ) : tc.bossRoundTip ? (
-                          <p className="d-brief-pivot"><DerivedText text={tc.bossRoundTip} /></p>
-                        ) : null}
-                      </>
-                    );
-                  })()}
-                </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
 
               <section className="d-brief-card d-brief-equip-card">
-                <div className="d-section-head">
-                  <h3>核心装备与转职</h3>
+                <div className="d-section-head d-brief-card-head">
+                  <h3>核心配装</h3>
                   <div className="d-inline">
                     <button type="button" className="d-text-button" onClick={() => setDialog('transfers')}>
-                      转职速查{brief.matchedTransferRecipeIds.length > 0 ? ` (${brief.matchedTransferRecipeIds.length})` : ''}
+                      转职配方{brief.matchedTransferRecipeIds.length > 0 ? ` (${brief.matchedTransferRecipeIds.length})` : ''}
                     </button>
                     {brief.totalEquipmentTipsCount > 0 && (
                       <button type="button" className="d-text-button" onClick={() => setDialog('equipment')}>
-                        完整配装 ({brief.totalEquipmentTipsCount})
+                        完整说明 ({brief.totalEquipmentTipsCount})
                       </button>
                     )}
                   </div>
                 </div>
-                {brief.featuredLoadouts.length > 0 && (
-                  <div className="d-brief-loadout-grid">
-                    {brief.featuredLoadouts.map(item => item.kind === 'transfer' ? (
-                      <div key={item.id} className="d-brief-recipe-card">
+                {shownLoadouts.length > 0 ? (
+                  <div className="d-brief-loadout-list">
+                    {shownLoadouts.map(item => item.kind === 'transfer' ? (
+                      <div
+                        key={item.id}
+                        className="d-brief-loadout-row is-transfer"
+                        title={`变形同构体 + ${item.baseEquipName}（${item.equipTier}阶）→ ${item.targetCovenant}转 · 推荐给：${item.recipients.join(' / ')}${item.freeSources.length ? ` · 抓${item.freeSources.join('/')}白送` : ''}`}
+                      >
                         <div className="d-brief-formula-row">
-                          <TransferEquipmentSvg itemKey="变形同构体" tier="VI" size={26} />
+                          <TransferEquipmentSvg itemKey="变形同构体" tier="VI" size={22} />
                           <span className="d-formula-op">+</span>
                           {item.baseTrapId
-                            ? <EquipIcon trapId={item.baseTrapId} name={item.baseEquipName} size={26} />
-                            : <TransferEquipmentSvg itemKey={item.baseEquipName} tier={item.equipTier as 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI'} size={26} />}
+                            ? <EquipIcon trapId={item.baseTrapId} name={item.baseEquipName} size={22} />
+                            : <TransferEquipmentSvg itemKey={item.baseEquipName} tier={item.equipTier as 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI'} size={22} />}
                           <span className="d-formula-op">→</span>
                           <span className="d-formula-cov">
-                            <CovenantEmblemSvg name={item.targetCovenant} size={14} />
+                            <CovenantEmblemSvg name={item.targetCovenant} size={13} />
                             {item.targetCovenant}转
                           </span>
                         </div>
-                        <div className="d-brief-recipe-meta">
-                          <strong>变形同构体 + {item.baseEquipName}（{item.equipTier}阶）</strong>
-                          <small>
-                            推荐给：{item.recipients.join(' / ')}
-                            {item.freeSources.length ? ` · 抓${item.freeSources.join('/')}白送` : ''}
-                          </small>
-                        </div>
+                        <span className="d-brief-loadout-desc">
+                          给 {item.recipients.slice(0, 2).join('/')}
+                          {item.freeSources.length ? ` · ${item.freeSources[0]}送` : ''}
+                        </span>
                       </div>
                     ) : (
-                      <div key={item.trapId || item.name} className="d-brief-equip-item">
-                        <EquipIcon trapId={item.trapId} name={item.name} size={28} />
-                        <div className="d-brief-equip-meta">
-                          <div className="d-brief-equip-head">
-                            <strong>{item.name}</strong>
-                            <span className="d-brief-eq-tier">{item.tier}阶</span>
-                            {item.holderOp && <em className="d-brief-eq-holder">给 {item.holderOp}</em>}
-                          </div>
-                          {item.summary && <small>{item.summary}</small>}
+                      <div
+                        key={item.trapId || item.name}
+                        className="d-brief-loadout-row is-equip"
+                        title={`${item.name}（${item.tier}阶）${item.holderOp ? `给 ${item.holderOp}` : ''}${item.summary ? ` · ${item.summary}` : ''}`}
+                      >
+                        <div className="d-brief-equip-badge">
+                          <EquipIcon trapId={item.trapId} name={item.name} size={24} />
+                          <strong>{item.name}</strong>
+                          <span className="d-brief-eq-tier">{item.tier}阶</span>
                         </div>
+                        <span className="d-brief-loadout-desc">
+                          {item.holderOp ? `给 ${item.holderOp}` : item.summary}
+                        </span>
                       </div>
                     ))}
+                    {extraLoadoutsCount > 0 && (
+                      <button
+                        type="button"
+                        className="d-brief-more-loadouts"
+                        onClick={() => setDialog('transfers')}
+                      >
+                        +其余 {extraLoadoutsCount} 项关联配装（点击查看）
+                      </button>
+                    )}
                   </div>
-                )}
-                {brief.equipmentBullets.length > 0 ? (
-                  <ul className="d-key-actions">
-                    {brief.equipmentBullets.map((tip, index) => (
-                      <li key={index}><EquipmentText text={tip} /></li>
+                ) : brief.equipmentBullets.length > 0 ? (
+                  <ul className="d-key-actions d-brief-equip-bullets">
+                    {brief.equipmentBullets.slice(0, 2).map((tip, index) => (
+                      <li key={index} title={tip}>
+                        <span className="d-brief-clamp-2"><EquipmentText text={tip} /></span>
+                      </li>
                     ))}
                   </ul>
-                ) : brief.featuredLoadouts.length === 0 ? (
-                  <p className="d-loadout-summary">
+                ) : (
+                  <p className="d-brief-empty-note">
                     <EquipmentText text={loadoutSummary(comp)} />
                     {onEditWorkshop && (
                       <>
                         {' '}
-                        <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊补充出装说明</button>
+                        <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊补充</button>
                       </>
                     )}
                   </p>
-                ) : null}
+                )}
                 {brief.prepWarnings.length > 0 && (
                   <div className="d-brief-warnings" role="note" aria-label="局外整备与避坑提醒">
-                    <strong>局外整备 / 避坑</strong>
+                    <strong>避坑</strong>
                     <ul>
-                      {brief.prepWarnings.map((w, index) => (
-                        <li key={index}><EquipmentText text={w} /></li>
+                      {brief.prepWarnings.slice(0, 2).map((w, index) => (
+                        <li key={index} title={w}><EquipmentText text={w} /></li>
                       ))}
                     </ul>
                   </div>
@@ -590,7 +592,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
         </section>
         <section className="d-panel d-strategy-panel">
           <div className="d-guide-tabs" aria-label="战术资料">{guideTabs.map(label => <button key={label} className="ak-skew-tag" aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}</div>
-          {tab === '打法与出装' && (
+          {tab === '全局思路' && (
             <div className="d-guide-tab-content">
               {hasBanConflict && (
                 <div
@@ -601,8 +603,10 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
                   <span>{summarizeBlockedReasons(evaluation.blockedReasons, evaluation.pivotAdvice || '本局存在禁选冲突')}</span>
                 </div>
               )}
-              <div className="d-strategy-summary"><p><strong>构筑</strong>{firstSentence(comp.coreHighlight)}</p><p><strong>节奏</strong>{comp.subtitle}</p></div>
-              <p className="d-loadout-summary"><strong>出装</strong><EquipmentText text={loadoutSummary(comp)} /></p>
+              <div className="d-strategy-summary">
+                <p title={comp.coreHighlight}><strong>构筑</strong>{firstSentence(comp.coreHighlight)}</p>
+                <p title={comp.subtitle}><strong>节奏</strong>{comp.subtitle}</p>
+              </div>
               <button className="d-strategy-open" aria-label="查看策略详情" onClick={() => setDialog('strategy')}><StrategyBadge text={comp.strategist} /><ChevronRight size={14} /></button>
             </div>
           )}
@@ -623,11 +627,58 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
             </div>
           )}
         </section>
-        <section className="d-panel d-reference-panel"><div className="d-section-head">{hasBothRefModes ? <div className="d-ref-tabs" role="tablist" aria-label="参考图切换"><button type="button" role="tab" aria-selected={activeRefTab === 'map'} onClick={() => setRefTab('map')}>自建站位图</button><button type="button" role="tab" aria-selected={activeRefTab === 'image'} onClick={() => setRefTab('image')}>一图流攻略图</button></div> : <h2>{hasCustomMaps ? '自建站位图' : '一图流攻略图'}</h2>}<div className="d-inline">{activeRefTab === 'map' && hasCustomMaps ? <button className="d-icon" aria-label="放大站位图" onClick={() => setDialog('mapPositions')}><Maximize2 size={15} /></button> : hasInfographicImage ? <button className="d-icon" aria-label="放大一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}><Maximize2 size={15} /></button> : null}</div></div>
-          {activeRefTab === 'map' && hasCustomMaps ? <WorkshopMapPreview mapPositions={customMapPositions!} unitTiers={unitTiers} compact onOpenFull={() => setDialog('mapPositions')} />
-            : hasInfographicImage ? <button className="d-reference-image" aria-label="查看一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}><img src={effectiveInfographicUrl} alt={comp.title} onError={e => { advanceMediaElementFallback(e.currentTarget, comp.imageUrl || effectiveInfographicUrl); }} /></button>
-            : <div className="w-map-preview-empty"><span>暂无自定义图，可按通用格式直出一图流</span><div className="d-inline"><button type="button" className="d-button d-small d-primary" disabled={generatingInfographic} onClick={() => void handleGenerateInfographic()}><Sparkles size={13} />{generatingInfographic ? '生成中…' : '生成标准一图流'}</button>{onEditWorkshop && <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊上传</button>}</div>{infographicError && <small className="d-muted">{infographicError}</small>}</div>}
-          <div className="d-reference-footer"><button type="button" className="d-text-button d-action-link-pill" onClick={() => setDialog('transfers')}>转职配方</button></div>
+        <section className={`d-panel d-reference-panel${isRefEmpty ? ' is-empty' : ''}`}>
+          {isRefEmpty ? (
+            <>
+              <div className="d-section-head d-ref-empty-row">
+                <h2>一图流攻略</h2>
+                <div className="d-inline">
+                  <button
+                    type="button"
+                    className="d-button d-small d-primary"
+                    disabled={generatingInfographic}
+                    onClick={() => void handleGenerateInfographic()}
+                  >
+                    <Sparkles size={13} />
+                    {generatingInfographic ? '生成中…' : '生成标准一图流'}
+                  </button>
+                  {onEditWorkshop && (
+                    <button type="button" className="d-text-button" onClick={onEditWorkshop}>
+                      去工坊上传
+                    </button>
+                  )}
+                </div>
+              </div>
+              {infographicError && <small className="d-muted d-ref-empty-err">{infographicError}</small>}
+            </>
+          ) : (
+            <>
+              <div className="d-section-head">
+                {hasBothRefModes ? (
+                  <div className="d-ref-tabs" role="tablist" aria-label="参考图切换">
+                    <button type="button" role="tab" aria-selected={activeRefTab === 'map'} onClick={() => setRefTab('map')}>自建站位图</button>
+                    <button type="button" role="tab" aria-selected={activeRefTab === 'image'} onClick={() => setRefTab('image')}>一图流攻略图</button>
+                  </div>
+                ) : (
+                  <h2>{hasCustomMaps ? '自建站位图' : '一图流攻略图'}</h2>
+                )}
+                <div className="d-inline">
+                  {activeRefTab === 'map' && hasCustomMaps ? (
+                    <button className="d-icon" aria-label="放大站位图" onClick={() => setDialog('mapPositions')}><Maximize2 size={15} /></button>
+                  ) : hasInfographicImage ? (
+                    <button className="d-icon" aria-label="放大一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}><Maximize2 size={15} /></button>
+                  ) : null}
+                </div>
+              </div>
+              {activeRefTab === 'map' && hasCustomMaps ? (
+                <WorkshopMapPreview mapPositions={customMapPositions!} unitTiers={unitTiers} compact onOpenFull={() => setDialog('mapPositions')} />
+              ) : (
+                <button className="d-reference-image" aria-label="查看一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}>
+                  <img src={effectiveInfographicUrl} alt={comp.title} onError={e => { advanceMediaElementFallback(e.currentTarget, comp.imageUrl || effectiveInfographicUrl); }} />
+                </button>
+              )}
+            </>
+          )}
         </section>
       </aside>
     </div>

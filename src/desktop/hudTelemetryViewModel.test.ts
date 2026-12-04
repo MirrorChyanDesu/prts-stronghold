@@ -166,7 +166,7 @@ test('buildHudMiniSummary covers Boss, Leak, Intel, and Idle stages with priorit
   assert.equal(leak.segments[3].value, '重装防御者×3');
 });
 
-test('buildHudWavePlan handles mid-game 3+1 terminal boss anchor, cramped sm budget, R12 dedup, and R14 endgame full unfold', () => {
+test('buildHudWavePlan enforces 2-wave guide+pool budget, 3-wave pure-telemetry budget, zero terminal-anchor rows, and bounded endgame wrapping', () => {
   const waves = Array.from({ length: 15 }, (_, idx) => {
     const r = idx + 1;
     return {
@@ -178,12 +178,15 @@ test('buildHudWavePlan handles mid-game 3+1 terminal boss anchor, cramped sm bud
         { id: `e_d_${r}`, name: '重装防御者', count: 2 },
         { id: `e_e_${r}`, name: '宿主士兵', count: 5 },
         { id: `e_f_${r}`, name: '假想敌：影役', count: 2 },
+        { id: `e_g_${r}`, name: '萨卡兹哨兵', count: 2 },
+        { id: `e_h_${r}`, name: '帝国炮火先兆者', count: 1 },
+        { id: `e_i_${r}`, name: '深池侦察兵', count: 3 },
       ],
     };
   });
 
-  // 1. Mid-game R06 on md: 3 near waves (R06, R07, R08) + 1 terminal boss anchor (R14 + R15)
-  const mid = buildHudWavePlan({
+  // 1. 有跟打条 + 牌池：固定 2 波零终局行
+  const withGuideAndPool = buildHudWavePlan({
     allWaveRounds: waves,
     chosenRound: 6,
     roundNo: 6,
@@ -193,28 +196,53 @@ test('buildHudWavePlan handles mid-game 3+1 terminal boss anchor, cramped sm bud
     leader14: { id: 'enemy_9013_acstmk', name: '假想敌：胄' },
     leader15: { id: 'enemy_9018_actrpa', name: '假想敌：铳', portraitId: 'enemy_9018_actrpa_2' },
   });
-  assert.equal(mid.isEndgameExpanded, false);
-  assert.equal(mid.displayRows.length, 4);
-  assert.deepEqual(mid.displayRows.map(r => r.badgeText), ['本R06', '预R07', '预R08', '终局BOSS']);
-  assert.equal(mid.displayRows[3].kind, 'terminal-anchor');
-  assert.equal(mid.displayRows[3].enemies[0].name, 'R14 假想敌：胄');
-  assert.equal(mid.displayRows[3].enemies[1].name, 'R15 假想敌：铳');
+  assert.equal(withGuideAndPool.isEndgameExpanded, false);
+  assert.equal(withGuideAndPool.displayRows.length, 2);
+  assert.deepEqual(withGuideAndPool.displayRows.map(r => r.badgeText), ['本R06', '预R07']);
+  assert.equal(withGuideAndPool.displayRows.every(r => r.kind === 'near' && !r.wrapAll), true);
+  assert.equal(withGuideAndPool.enrichedWaves.find(w => w.round === 14)?.enemies[0]?.boss, true);
+  assert.equal(withGuideAndPool.enrichedWaves.find(w => w.round === 15)?.enemies[0]?.boss, true);
 
-  // 2. Cramped sm window (guide banner + 4 tracked ops): shrinks near waves to 2 + 1 terminal anchor = 3 rows
-  const cramped = buildHudWavePlan({
+  // 2. 无跟打条（如纯净版/未选跟打阵容）且非 sm 满载牌池：展示近 3 波
+  const pureTelemetryMd = buildHudWavePlan({
+    allWaveRounds: waves,
+    chosenRound: 6,
+    roundNo: 6,
+    scale: 'md',
+    hasGuideBanner: false,
+    trackedOpCount: 4,
+    leader14: { id: 'enemy_9013_acstmk', name: '假想敌：胄' },
+    leader15: { id: 'enemy_9018_actrpa', name: '假想敌：铳', portraitId: 'enemy_9018_actrpa_2' },
+  });
+  assert.equal(pureTelemetryMd.displayRows.length, 3);
+  assert.deepEqual(pureTelemetryMd.displayRows.map(r => r.badgeText), ['本R06', '预R07', '预R08']);
+
+  // sm 满载牌池 (>2) 即便无跟打条也缩至 2 波；sm 仅 2 卡无跟打条仍保留 3 波
+  const smFullPool = buildHudWavePlan({
     allWaveRounds: waves,
     chosenRound: 6,
     roundNo: 6,
     scale: 'sm',
-    hasGuideBanner: true,
-    trackedOpCount: 4,
+    hasGuideBanner: false,
+    trackedOpCount: 3,
     leader14: { id: 'enemy_9013_acstmk', name: '假想敌：胄' },
     leader15: null,
   });
-  assert.equal(cramped.displayRows.length, 3);
-  assert.deepEqual(cramped.displayRows.map(r => r.badgeText), ['本R06', '预R07', '终局R14']);
+  assert.deepEqual(smFullPool.displayRows.map(r => r.badgeText), ['本R06', '预R07']);
 
-  // 3. R12: near waves already include R14 (R12, R13, R14), so 4th anchor row only pins R15 without duplicating R14
+  const smLightPool = buildHudWavePlan({
+    allWaveRounds: waves,
+    chosenRound: 6,
+    roundNo: 6,
+    scale: 'sm',
+    hasGuideBanner: false,
+    trackedOpCount: 2,
+    leader14: { id: 'enemy_9013_acstmk', name: '假想敌：胄' },
+    leader15: null,
+  });
+  assert.deepEqual(smLightPool.displayRows.map(r => r.badgeText), ['本R06', '预R07', '预R08']);
+
+  // 3. R12 无跟打条时展示 R12/R13/R14，R14 首领标签与头像正常注入，无第 4 行终局R15
   const r12 = buildHudWavePlan({
     allWaveRounds: waves,
     chosenRound: 12,
@@ -225,10 +253,12 @@ test('buildHudWavePlan handles mid-game 3+1 terminal boss anchor, cramped sm bud
     leader14: { id: 'enemy_9013_acstmk', name: '假想敌：胄' },
     leader15: { id: 'enemy_9018_actrpa', name: '假想敌：铳', portraitId: 'enemy_9018_actrpa_2' },
   });
-  assert.deepEqual(r12.displayRows.map(r => r.badgeText), ['本R12', '预R13', '预R14', '终局R15']);
+  assert.deepEqual(r12.displayRows.map(r => r.badgeText), ['本R12', '预R13', '预R14']);
+  assert.equal(r12.displayRows[2].isBossWave, true);
+  assert.equal(r12.displayRows[2].enemies[0].boss, true);
 
-  // 4. Endgame R14 (only R14 + R15 left): automatically unfolds all enemies with wrapAll=true
-  const endgame = buildHudWavePlan({
+  // 4. R14 双波残局不无限折行防滚轮（R14 + R15 两波时 wrapAll=false，保持单行截断）
+  const endgameR14 = buildHudWavePlan({
     allWaveRounds: waves,
     chosenRound: 14,
     roundNo: 14,
@@ -238,10 +268,57 @@ test('buildHudWavePlan handles mid-game 3+1 terminal boss anchor, cramped sm bud
     leader14: { id: 'enemy_9013_acstmk', name: '假想敌：胄' },
     leader15: { id: 'enemy_9018_actrpa', name: '假想敌：铳', portraitId: 'enemy_9018_actrpa_2' },
   });
-  assert.equal(endgame.isEndgameExpanded, true);
-  assert.equal(endgame.displayRows.length, 2);
-  assert.equal(endgame.displayRows[0].wrapAll, true);
-  assert.equal(endgame.displayRows[0].enemies.length, 7); // 1 boss + 6 attendants all shown!
+  assert.equal(endgameR14.isEndgameExpanded, false);
+  assert.equal(endgameR14.displayRows.length, 2);
+  assert.equal(endgameR14.displayRows[0].wrapAll, false);
+  assert.equal(endgameR14.displayRows[1].wrapAll, false);
+  assert.equal(endgameR14.displayRows[0].maxItems, 5);
+  assert.equal(endgameR14.displayRows[0].enemies[0].boss, true);
+
+  // 5. R15 单波残局适度展开（sm 上限 6，md/lg 上限 8），若上方跟打+4卡满载仍单行防滚轮
+  const endgameR15Sm = buildHudWavePlan({
+    allWaveRounds: waves,
+    chosenRound: 15,
+    roundNo: 15,
+    scale: 'sm',
+    hasGuideBanner: true,
+    trackedOpCount: 2,
+    leader14: { id: 'enemy_9013_acstmk', name: '假想敌：胄' },
+    leader15: { id: 'enemy_9018_actrpa', name: '假想敌：铳', portraitId: 'enemy_9018_actrpa_2' },
+  });
+  assert.equal(endgameR15Sm.isEndgameExpanded, true);
+  assert.equal(endgameR15Sm.displayRows.length, 1);
+  assert.equal(endgameR15Sm.displayRows[0].wrapAll, true);
+  assert.equal(endgameR15Sm.displayRows[0].maxItems, 6);
+  assert.equal(endgameR15Sm.displayRows[0].enemies[0].boss, true);
+
+  const endgameR15Md = buildHudWavePlan({
+    allWaveRounds: waves,
+    chosenRound: 15,
+    roundNo: 15,
+    scale: 'md',
+    hasGuideBanner: false,
+    trackedOpCount: 4,
+    leader14: { id: 'enemy_9013_acstmk', name: '假想敌：胄' },
+    leader15: { id: 'enemy_9018_actrpa', name: '假想敌：铳', portraitId: 'enemy_9018_actrpa_2' },
+  });
+  assert.equal(endgameR15Md.isEndgameExpanded, true);
+  assert.equal(endgameR15Md.displayRows[0].wrapAll, true);
+  assert.equal(endgameR15Md.displayRows[0].maxItems, 8);
+
+  const endgameR15Cramped = buildHudWavePlan({
+    allWaveRounds: waves,
+    chosenRound: 15,
+    roundNo: 15,
+    scale: 'lg',
+    hasGuideBanner: true,
+    trackedOpCount: 4,
+    leader14: { id: 'enemy_9013_acstmk', name: '假想敌：胄' },
+    leader15: { id: 'enemy_9018_actrpa', name: '假想敌：铳', portraitId: 'enemy_9018_actrpa_2' },
+  });
+  assert.equal(endgameR15Cramped.isEndgameExpanded, false);
+  assert.equal(endgameR15Cramped.displayRows[0].wrapAll, false);
+  assert.equal(endgameR15Cramped.displayRows[0].maxItems, 6);
 });
 
 test('mergeProtocolBossOperatorRows merges official Top-3 with self uplink operators up to 6+ sorted rows without duplicating top carry', () => {
@@ -352,12 +429,12 @@ test('buildHudWavePlan adapts dynamically to 9-round quick mode and 4-round trai
     leader15: { id: 'enemy_9018_actrpa', name: '不应注入的R15' },
   });
   assert.equal(quickPlan.isEndgameExpanded, false);
-  assert.deepEqual(quickPlan.displayRows.map(r => r.badgeText), ['本R03', '预R04', '预R05', '终局R09']);
-  assert.equal(quickPlan.displayRows[3].kind, 'terminal-anchor');
-  assert.equal(quickPlan.displayRows[3].enemies[0].name, '蒸汽骑士');
+  assert.deepEqual(quickPlan.displayRows.map(r => r.badgeText), ['本R03', '预R04', '预R05']);
+  assert.equal(quickPlan.enrichedWaves.find(w => w.round === 9)?.enemies[0]?.name, '蒸汽骑士');
+  assert.equal(quickPlan.enrichedWaves.find(w => w.round === 9)?.enemies[0]?.boss, true);
   assert.equal(quickPlan.enrichedWaves.some(w => w.round >= 14), false);
 
-  // 入门协议 4 回合模式：bossRounds = [4]，在 R01 时定锚终局R04
+  // 入门协议 4 回合模式：bossRounds = [4]，仅注入首领到 R04 而不强塞终局行
   const trainingWaves = Array.from({ length: 4 }, (_, idx) => ({
     round: idx + 1,
     enemies: [{ id: `e_t_${idx + 1}`, name: '训练敌怪', count: 2 }],
@@ -373,7 +450,7 @@ test('buildHudWavePlan adapts dynamically to 9-round quick mode and 4-round trai
     primaryLeader: { round: 4, id: 'enemy_9021_acduml', name: '重装首领' },
     hiddenLeader: null,
   });
-  assert.deepEqual(trainingPlan.displayRows.map(r => r.badgeText), ['本R01', '预R02', '终局R04']);
+  assert.deepEqual(trainingPlan.displayRows.map(r => r.badgeText), ['本R01', '预R02']);
   assert.equal(trainingPlan.enrichedWaves.find(w => w.round === 4)?.enemies[0]?.boss, true);
   assert.equal(trainingPlan.enrichedWaves.some(w => w.round >= 14), false);
 });

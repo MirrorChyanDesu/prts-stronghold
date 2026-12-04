@@ -246,7 +246,35 @@ function loadouts(comp: MetaCompGuide, phase: Phase, catalog: SeasonCatalog) {
     equips.push({ kind: 'equip', trapId: eq.trapId, name, tier: eq.tier, category: eq.category,
       covenant: eq.covenant ?? '', holderOp, summary: eq.normalDesc.split(/[。；\n]/)[0].trim(), stageBound });
   }
-  return { featuredLoadouts: [...transfers, ...equips.sort(stageFirst)].slice(0, 4), matchedTransferRecipeIds: transfers.map(t => t.id) };
+  return { featuredLoadouts: [...transfers, ...equips].sort(stageFirst).slice(0, 4), matchedTransferRecipeIds: transfers.map(t => t.id) };
+}
+
+/**
+ * 判断一条出装说明是否仅在复述已可视化展示在 featuredLoadouts 中的转职/装备条目，
+ * 以便主屏卡片区分开「重复公式复述」与「非合成公式类的特殊补充提示」。
+ */
+export function isRedundantEquipmentTip(
+  tip: string,
+  featuredLoadouts: readonly GuideFeaturedLoadoutItem[],
+): boolean {
+  const text = tip.trim();
+  if (!text || featuredLoadouts.length === 0) return false;
+  return featuredLoadouts.some(item => (
+    item.kind === 'transfer'
+      ? (
+          text.includes(item.baseEquipName)
+          || text.includes(`${item.targetCovenant}转`)
+          || text.includes(`转${item.targetCovenant}`)
+        )
+      : text.includes(item.name)
+  ));
+}
+
+export function filterSupplementalEquipmentTips(
+  bullets: readonly string[],
+  featuredLoadouts: readonly GuideFeaturedLoadoutItem[],
+): string[] {
+  return bullets.filter(tip => !isRedundantEquipmentTip(tip, featuredLoadouts));
 }
 
 export function buildStaticCompGuideTacticalBrief(
@@ -276,7 +304,7 @@ export function buildStaticCompGuideTacticalBrief(
   const equipmentBullets = effectiveTips.length ? effectiveTips.slice(0, 5) : phase.fieldOperators.filter(o => o.note?.trim())
     .slice(0, 4).map(o => `${o.name}：${o.note!.trim().replace(/\s*\n+\s*/g, ' · ')}`);
   return {
-    covenantChips: stageCovenants(comp, safeIdx, catalog, bans), actionBullets: actions.slice(0, 6), allActionBullets: actions, hasMoreActions: actions.length > 6,
+    covenantChips: stageCovenants(comp, safeIdx, catalog, bans), actionBullets: actions.slice(0, 3), allActionBullets: actions, hasMoreActions: actions.length > 3,
     ...loadouts(comp, phase, catalog), equipmentBullets,
     totalEquipmentTipsCount: tips.length, isSynthesizedEquipmentFallback: !nonWarningTips.length, prepWarnings,
   };

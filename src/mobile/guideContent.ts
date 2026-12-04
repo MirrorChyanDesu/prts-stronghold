@@ -32,7 +32,12 @@ export function roundOperators(comp: MetaCompGuide, phase: CompPhase | undefined
 export function loadoutTags(op: GuideOperator): string[] {
   // 保留短语的否定与条件，不把“不要带某装备”提取成正向配装推荐。
   const priority = (part: string) => /装备|转职|注射器|弹射器|同构体/.test(part) ? 0 : /技能/.test(part) ? 1 : 2;
-  return (op.note || '').split(/[，,；;。]/).filter(part => part.length <= 24 && /技能|模组|装备|转职|注射器|弹射器|同构体/.test(part)).sort((a, b) => priority(a) - priority(b)).slice(0, 3);
+  return (op.note || '')
+    .split(/[\r\n，,；;。！!]/)
+    .map(part => part.trim())
+    .filter(part => part.length > 0 && part.length <= 20 && /技能|模组|装备|转职|注射器|弹射器|同构体/.test(part))
+    .sort((a, b) => priority(a) - priority(b))
+    .slice(0, 3);
 }
 
 export const equipmentNames = [...new Set(TRANSFER_ITEM_RECIPES.map(item => item.baseEquipmentName).concat(['红色注射器', '精准狙击镜', '变形同构体', '维式重锤']))].sort((a, b) => b.length - a.length);

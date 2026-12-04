@@ -3,7 +3,12 @@ import test from 'node:test';
 import { getActiveSeasonCatalog, type SeasonEquipEntry } from '../data/seasonCatalog';
 import type { CompPhase, MetaCompGuide } from '../data/strongholdData';
 import { readBattleReport } from './battleReportData';
-import { buildCompGuideTacticalBrief, type BuildCompGuideBriefInput } from './compGuideTacticalBrief';
+import {
+  buildCompGuideTacticalBrief,
+  filterSupplementalEquipmentTips,
+  isRedundantEquipmentTip,
+  type BuildCompGuideBriefInput,
+} from './compGuideTacticalBrief';
 
 function phase(overrides: Partial<CompPhase> = {}): CompPhase {
   return { phaseName: '成型', rounds: '14~15', shopTier: '六本', covenantTarget: '',
@@ -141,7 +146,7 @@ test('长攻略限制条数，优先基础装备并消耗完整装备名', () =>
   request.catalog = { ...catalog, equips };
   const brief = buildCompGuideTacticalBrief(request);
   assert.equal(brief.covenantChips.length, 6);
-  assert.equal(brief.actionBullets.length, 6);
+  assert.equal(brief.actionBullets.length, 3);
   assert.equal(brief.allActionBullets.length, 10);
   assert.equal(brief.hasMoreActions, true);
   assert.equal(brief.transitionCard.kind, 'next-phase');
@@ -196,5 +201,47 @@ test('普通编号出装条目（1. / 2. / 1、）不会被阶段作用域正则
     '1. 主C优先合赤金并拉满输出装。',
     '2. 副C带源石补充回能。',
     '1、开局挂件随用随拆。',
+  ]);
+});
+
+test('featuredLoadouts 跨类型按 stageBound 优先排序，并区分重复公式与非合成补充提示', () => {
+  const catalog = getActiveSeasonCatalog();
+  const comp = guide([
+    phase({
+      rounds: '1~4',
+      fieldOperators: [op('砾', 'II', '', '带红色注射器')],
+    }),
+    phase({
+      rounds: '10~15',
+      fieldOperators: [op('空弦', 'IV', '主C', '给谢拉格转')],
+    }),
+  ], {
+    equipmentTips: [
+      '核心装备为「变形同构体+谢拉格不融冰」给空弦。',
+      '砾带红色注射器加快再部署。',
+      '前期留经济不空刷商店，优先保血量连胜。',
+      '1·1-4回合：观察全队路线后再决定转职归属。',
+    ],
+  });
+  const request = input(comp, 0);
+  request.catalog = {
+    ...catalog,
+    equips: [
+      ...catalog.equips,
+      { id: 'red-syringe', trapId: 'trap_red_syringe', name: '红色注射器', tier: 2, price: 2, category: '核心装备', normalDesc: '缩短再部署时间', eliteDesc: '' },
+    ],
+  };
+  const brief = buildCompGuideTacticalBrief(request);
+  assert.equal(brief.featuredLoadouts[0].kind, 'equip');
+  assert.equal(brief.featuredLoadouts[0].stageBound, true);
+  assert.equal(brief.featuredLoadouts[1].kind, 'transfer');
+  assert.equal(brief.featuredLoadouts[1].stageBound, false);
+
+  assert.equal(isRedundantEquipmentTip(comp.equipmentTips[0], brief.featuredLoadouts), true);
+  assert.equal(isRedundantEquipmentTip(comp.equipmentTips[1], brief.featuredLoadouts), true);
+  assert.equal(isRedundantEquipmentTip(comp.equipmentTips[2], brief.featuredLoadouts), false);
+  assert.deepEqual(filterSupplementalEquipmentTips(comp.equipmentTips, brief.featuredLoadouts), [
+    '前期留经济不空刷商店，优先保血量连胜。',
+    '1·1-4回合：观察全队路线后再决定转职归属。',
   ]);
 });

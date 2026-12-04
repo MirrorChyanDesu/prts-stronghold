@@ -7,7 +7,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { META_COMPS } from '../data/strongholdData';
 import { operatorAbilities } from './referenceData';
 import { loadoutSummary, recommendedSkill, summarizeBlockedReasons } from './guidePresentation';
-import { TacticalOperatorCard } from './TacticalOperatorCard';
+import { cleanOperatorUsage, formatOperatorCardUsage, TacticalOperatorCard } from './TacticalOperatorCard';
+import { loadoutTags } from '../mobile/guideContent';
 
 const cssHook = `
 export async function load(url, context, nextLoad) {
@@ -93,6 +94,27 @@ test('TacticalOperatorCard preserves accessibility/focus attrs and renders Plan 
   }));
   assert.match(quotedHtml, /data-has-portrait="true"/);
   assert.match(quotedHtml, /class="ak-cov-pill is-sub">协防干员<\/span>/);
+
+  // Redundant tier/covenant/role repetition in note is stripped while preserving real skill/module/equip tips
+  assert.equal(cleanOperatorUsage('1技能 3本谢拉格+迅捷+协防', ['谢拉格', '迅捷', '协防干员']), '1技能');
+  assert.equal(cleanOperatorUsage('3本谢拉格+迅捷+协防', ['谢拉格', '迅捷', '协防干员']), '');
+  assert.equal(cleanOperatorUsage('3技能 卸模组', ['谢拉格', '迅捷']), '3技能 卸模组');
+  assert.equal(cleanOperatorUsage('带不融冰', ['谢拉格']), '带不融冰');
+
+  const redundantNoteHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
+    compId: 'kjerag-permafrost-3',
+    operator: { name: '耶拉', tier: 'III', role: '核心', note: '1技能 3本谢拉格+迅捷+协防' },
+    onClick: () => {},
+  }));
+  assert.match(redundantNoteHtml, /class="ak-operator-meta-line"><small>核心<\/small><em>1技能<\/em><\/span>/);
+
+  const emptyAfterCleanHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
+    compId: 'kjerag-permafrost-3',
+    operator: { name: '耶拉', tier: 'III', role: '核心', note: '3本谢拉格+迅捷+协防' },
+    onClick: () => {},
+  }));
+  assert.match(emptyAfterCleanHtml, /class="ak-operator-meta-line"><small>核心<\/small><\/span>/);
+  assert.doesNotMatch(emptyAfterCleanHtml, /<em>/);
 
   // Operator absent from season catalog omits empty covenant pill container
   const nonCatalogHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
@@ -206,9 +228,25 @@ test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站�
   assert.doesNotMatch(withoutMapsHtml, /相关盟约/);
   assert.doesNotMatch(withoutMapsHtml, /本局适配/);
   assert.doesNotMatch(withoutMapsHtml, /d-fit-inline/);
+  assert.doesNotMatch(withoutMapsHtml, /打法与出装/);
+  assert.doesNotMatch(withoutMapsHtml, /d-brief-cov-strip/);
+  assert.doesNotMatch(withoutMapsHtml, /d-reference-footer/);
+  assert.doesNotMatch(withoutMapsHtml, /d-loadout-summary/);
+  assert.match(withoutMapsHtml, /全局思路/);
+  assert.match(withoutMapsHtml, /本阶要点/);
+  assert.match(withoutMapsHtml, /核心配装/);
   assert.match(withoutMapsHtml, /转职配方/);
   assert.match(withoutMapsHtml, /阵容评论/);
+  assert.match(withoutMapsHtml, /d-reference-panel is-empty/);
   assert.match(withoutMapsHtml, /生成标准一图流/);
+
+  // Legacy defaultTab='打法与出装' maps transparently to '全局思路'
+  const legacyTabHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
+    ...baseProps,
+    defaultTab: '打法与出装',
+  }));
+  assert.match(legacyTabHtml, /aria-pressed="true">全局思路<\/button>/);
+  assert.match(legacyTabHtml, /d-strategy-summary/);
 
   const blockedHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
     ...baseProps,
@@ -283,5 +321,87 @@ test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站�
     ...baseProps,
     comp: { ...META_COMPS[0], imageUrl: '' },
   }));
+  assert.match(withoutAnyRefHtml, /d-reference-panel is-empty/);
   assert.match(withoutAnyRefHtml, /生成标准一图流/);
+
+  assert.doesNotMatch(withMapsHtml, /d-reference-panel is-empty/);
+  assert.doesNotMatch(withImageAndMapsHtml, /d-reference-panel is-empty/);
+
+  // 极端多转职阵容（4 项转职配装）主屏仅渲染前 2 项并显示 "+其余 2 项关联配装"，且不再复述 equipmentBullets，被禁选盟约展示红色短签
+  const multiTransferComp = {
+    ...META_COMPS[0],
+    id: 'multi-transfer-test',
+    covenants: ['6谢拉格', '3精准'],
+    equipmentTips: ['给霍尔海雅合出谢拉格转、精准转、乌萨斯转、萨尔贡转，避免重复长列表占满屏幕。'],
+    phases: [{
+      phaseName: '成型',
+      rounds: '10~15',
+      shopTier: '六本',
+      covenantTarget: '6谢拉格 / 3精准',
+      fieldOperators: [{ name: '霍尔海雅', tier: 'IV', role: '核心输出', note: '谢拉格转 精准转 乌萨斯转 萨尔贡转' }],
+      benchOperators: [],
+      keyActions: ['要点1', '要点2', '要点3'],
+    }],
+  };
+  const multiHtml = renderToStaticMarkup(createElement(DesktopCompGuide, {
+    ...baseProps,
+    comp: multiTransferComp,
+    bans: { bannedCovenants: ['谢拉格'], bannedOperators: [] },
+  }));
+  assert.equal((multiHtml.match(/class="d-brief-loadout-row/g) ?? []).length, 2);
+  assert.match(multiHtml, /\+其余 2 项关联配装（点击查看）/);
+  assert.doesNotMatch(multiHtml, /避免重复长列表占满屏幕/);
+  assert.match(multiHtml, /class="d-brief-banned-tag"[^>]*>禁选：谢拉格<\/span>/);
+  assert.match(multiHtml, /展开全部 3 条/);
+});
+
+test('TacticalOperatorCard condenses multiline workshop notes to X技能 + <=10 char high-priority tag and preserves full note in title', () => {
+  const multilineEquipNote = '3技能 · 需精锐 · 谢拉格不融冰、变形同构体\n核心大C：转谢拉格';
+  const multilineEquipHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
+    compId: 'workshop-kjerag-siracusa',
+    operator: { name: '铃兰', tier: 'V', role: '核心', note: multilineEquipNote },
+    onClick: () => {},
+  }));
+  assert.match(multilineEquipHtml, /<em>3技能 · 谢拉格不融冰<\/em>/);
+  assert.doesNotMatch(multilineEquipHtml, /<em>[^<]*(?:变形同构体|核心大C)[^<]*<\/em>/);
+  assert.match(multilineEquipHtml, /title="铃兰：3技能 · 需精锐 · 谢拉格不融冰、变形同构体 · 核心大C：转谢拉格"/);
+
+  const multilineFullProseHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
+    compId: 'workshop-kjerag-siracusa',
+    operator: { name: '铃兰', tier: 'V', role: '核心', note: '3技能 · 需精锐 · 谢拉格不融冰、变形同构体\n核心大C：转谢拉格双吃高额增伤与攻速' },
+    onClick: () => {},
+  }));
+  assert.match(multilineFullProseHtml, /<em>3技能 · 谢拉格不融冰<\/em>/);
+
+  const eliteAndRedundantHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
+    compId: 'workshop-kjerag-siracusa',
+    operator: { name: '圣聆初雪', tier: 'VI', role: '核心', note: '1技能 · 需精锐\n5本谢拉格+奥术主C' },
+    onClick: () => {},
+  }));
+  assert.match(eliteAndRedundantHtml, /<em>1技能 · 需精锐<\/em>/);
+  assert.doesNotMatch(eliteAndRedundantHtml, /<em>[^<]*5本谢拉格[^<]*<\/em>/);
+
+  const flexNoteHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
+    compId: 'workshop-kjerag-siracusa',
+    operator: { name: '忍冬', tier: 'III', role: '灵动位', note: '3技能\n灵动位推荐1：补叙拉古' },
+    onClick: () => {},
+  }));
+  assert.match(flexNoteHtml, /<em>3技能<\/em>/);
+  assert.doesNotMatch(flexNoteHtml, /<em>[^<]*灵动位推荐[^<]*<\/em>/);
+  assert.match(flexNoteHtml, /title="忍冬：3技能 · 灵动位推荐1：补叙拉古"/);
+
+  const flexLongHtml = renderToStaticMarkup(createElement(TacticalOperatorCard, {
+    compId: 'workshop-kjerag-siracusa',
+    operator: { name: '忍冬', tier: 'III', role: '灵动位', note: '3技能\n灵动位推荐1：补叙拉古+增伤控场' },
+    onClick: () => {},
+  }));
+  assert.match(flexLongHtml, /<em>3技能<\/em>/);
+
+  // Priority: 卸模组/下模组 > XX转 > single key equipment > 需精锐; non-loadout prose is dropped when skill exists
+  assert.equal(formatOperatorCardUsage('2技能 · 需精锐 · 谢拉格不融冰 · 谢拉格转 · 卸模组', undefined, ['谢拉格']), '2技能 · 卸模组');
+  assert.equal(formatOperatorCardUsage('2技能 · 需精锐 · 谢拉格不融冰 · 谢拉格转', undefined, ['谢拉格']), '2技能 · 谢拉格转');
+  assert.equal(formatOperatorCardUsage('2技能 · 1本叙拉古低费过渡', undefined, ['叙拉古']), '2技能');
+  assert.equal(formatOperatorCardUsage('3技能 · 铃兰重点点名对象', undefined, ['叙拉古']), '3技能');
+  assert.equal(formatOperatorCardUsage('罗比菈塔可替代', undefined, ['坚守']), '罗比菈塔可替代');
+  assert.deepEqual(loadoutTags({ name: '铃兰', tier: 'V', role: '核心', note: '1技能 · 需精锐\n5本谢拉格+奥术主C' }), ['1技能 · 需精锐']);
 });

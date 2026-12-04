@@ -620,7 +620,7 @@ export interface HudWaveRound {
 
 export interface HudWaveDisplayRow {
   key: string;
-  kind: 'near' | 'terminal-anchor';
+  kind: 'near';
   round: number;
   badgeText: string;
   isBossWave: boolean;
@@ -739,8 +739,12 @@ export function buildHudWavePlan(params: {
   const upcoming = enrichedWaves.filter(w => w.round >= chosenRound);
   const activeUpcoming = upcoming.length > 0 ? upcoming : enrichedWaves.slice(-2);
 
-  // 极端残局态（仅剩 ≤ 2 波，如 R14 只剩 R14+R15，或 R15 只剩 R15）：自动折行摊开全部怪种，不留 +N 折叠
+  const rowMaxItems = scale === 'sm' ? 4 : scale === 'lg' ? 6 : 5;
+
+  // 残局态（仅剩 ≤ 2 波）：仅当单波且上方有留白时允许适度折行（最多约 2 行），其余单行防滚轮
   if (activeUpcoming.length <= 2) {
+    const allowWrap = activeUpcoming.length === 1 && (!hasGuideBanner || trackedOpCount <= 2);
+    const wrapMaxItems = scale === 'sm' ? 6 : 8;
     const displayRows: HudWaveDisplayRow[] = activeUpcoming.map((w, idx) => {
       const isBossWave = bossRoundSet.has(w.round) || w.enemies.some(e => e.boss);
       const isCurrent = w.round === roundNo;
@@ -752,21 +756,19 @@ export function buildHudWavePlan(params: {
         badgeText: `${prefix}${String(w.round).padStart(2, '0')}`,
         isBossWave,
         isCurrent,
-        wrapAll: true,
-        maxItems: 99,
+        wrapAll: allowWrap,
+        maxItems: allowWrap ? wrapMaxItems : rowMaxItems,
         enemies: w.enemies,
       };
     });
-    return { enrichedWaves, displayRows, isEndgameExpanded: true };
+    return { enrichedWaves, displayRows, isEndgameExpanded: allowWrap };
   }
 
-  // 常规道中态：上方满载且为 sm 小窗时弹性收至 2 近波 + 1 终局锚点（共 3 行）；其余默认 3 近波 + 1 终局锚点（共 4 行）
-  const crampedTop = scale === 'sm' && hasGuideBanner && trackedOpCount > 2;
-  const nearBudget = crampedTop ? 2 : 3;
-  const rowMaxItems = scale === 'sm' ? 4 : scale === 'lg' ? 6 : 5;
+  // 常规道中态：上方存在跟打条+牌池，或小窗牌池满载(>2)时固定 2 近波；其余情况展示近 3 波
+  const compactMidBudget = (hasGuideBanner && trackedOpCount > 0) || (scale === 'sm' && trackedOpCount > 2);
+  const nearBudget = compactMidBudget ? 2 : 3;
 
   const nearWaves = activeUpcoming.slice(0, nearBudget);
-  const nearRoundSet = new Set(nearWaves.map(w => w.round));
   const displayRows: HudWaveDisplayRow[] = nearWaves.map((w, idx) => {
     const isBossWave = bossRoundSet.has(w.round) || w.enemies.some(e => e.boss);
     const isCurrent = w.round === roundNo;
@@ -783,58 +785,6 @@ export function buildHudWavePlan(params: {
       enemies: w.enemies,
     };
   });
-
-  // 第 4 行钉住尚未出现在近波列表中的动态终局首领定锚（4/9/14/15 回合按当前模式适配）
-  const unshownBossWaves = enrichedWaves.filter(
-    w => !nearRoundSet.has(w.round) && (
-      w.round === primaryBossRound
-      || (hiddenBossRound !== null && w.round === hiddenBossRound && (Boolean(hiddenBoss) || w.enemies.some(e => e.boss)))
-    ),
-  );
-  if (unshownBossWaves.length > 0) {
-    const anchorEnemies: HudWaveItem[] = [];
-    for (const bw of unshownBossWaves) {
-      const bossUnits = bw.enemies.filter(e => e.boss);
-      if (bossUnits.length > 0) {
-        for (const bu of bossUnits) {
-          anchorEnemies.push({
-            id: bu.id,
-            name: unshownBossWaves.length > 1 ? `R${bw.round} ${bu.name}` : bu.name,
-            count: bu.count,
-            boss: true,
-          });
-        }
-      } else if (bw.enemies[0]) {
-        anchorEnemies.push({
-          id: bw.enemies[0].id,
-          name: unshownBossWaves.length > 1 ? `R${bw.round} ${bw.enemies[0].name}` : bw.enemies[0].name,
-          count: bw.enemies[0].count,
-          boss: true,
-        });
-      }
-    }
-    // 补入 R14 高威胁精英随从填满单行宽度
-    const primaryBossWave = unshownBossWaves[0];
-    for (const sp of primaryBossWave.enemies) {
-      if (anchorEnemies.length >= rowMaxItems) break;
-      if (sp.boss) continue;
-      anchorEnemies.push(sp);
-    }
-    const badgeText = unshownBossWaves.length >= 2
-      ? '终局BOSS'
-      : `终局R${String(unshownBossWaves[0].round).padStart(2, '0')}`;
-    displayRows.push({
-      key: `anchor-${unshownBossWaves.map(w => w.round).join('-')}`,
-      kind: 'terminal-anchor',
-      round: unshownBossWaves[0].round,
-      badgeText,
-      isBossWave: true,
-      isCurrent: false,
-      wrapAll: false,
-      maxItems: rowMaxItems,
-      enemies: anchorEnemies,
-    });
-  }
 
   return { enrichedWaves, displayRows, isEndgameExpanded: false };
 }
