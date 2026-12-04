@@ -81,26 +81,27 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-04 22:50（全端完成 Neon 多轮严苛终审 `APPROVE` + Carbon 4,363 项无上下文红队盲测 `PASS` 收口，零 P0/P1）
-- **同步基线提交**：`origin/main` 实时同步（`v3.0.0` GitHub Release 仍基于 `23f5e19` 底壳）
-- **最新验证结果**：`npm test` 全绿（`tsc --noEmit` + TS `250/250` + Node `136/136` + Python `75/75` + Android **9 套 Java 测试套件 3,181 项断言已并入 `npm test`**）+ 三端构建与 `1440×900` / `1024×700` / `375×812` / `416×820` 四主题×三档大字真窗看图验收通过
+- **最后更新**：2026-12-04 23:25（全量上线网页广场与 API Worker、下发四端 `3.0.0` 双源热更并发布 GitHub Release `v3.0.1` 全四端正式版）
+- **同步基线提交**：`origin/main` 实时同步（`v3.0.1` GitHub Release `Latest` 基于 `e7bc790` 打包并上传全部 9 个资产）
+- **最新验证结果**：`npm test` 全绿（`tsc --noEmit` + TS `250/250` + Node `136/136` + Python `75/75` + Android Java 9 套件 `3,181` 项断言）+ Neon 双轮终审 `APPROVE` + Carbon `4,363` 项盲测 `PASS` + 三端构建与双源热更实包校验通过
 - **线上生产实时态**：
   - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 有效期至 `2027-01-03` · 自动续费已关 · **5 GB/天 全站流量封顶策略**），Cloudflare DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`。
-  - **后端 API & 异构保底源站**：`prts-stronghold-api`（现网 Version `af352fa1-6d42-43cf-9f50-04f241bb5d71`；**注：最新 `cloudflare/src/*` 原子限流/隐私脱敏/缓存隔离与 R2 8GB 熔断保护代码已合入 `main`，待用户确认后执行 `wrangler deploy` 更新线上 Worker**）。
-  - **网页广场**：`https://plaza.prts325.top`（现网 Version `fc3647e6-0c16-49c8-9bfe-ac186faf3c33`；**注：本地 `dist-plaza/` 已剥离首屏 211KB `data-encyclopedia` 预加载并完成三档护眼大字与窄屏顶栏修复，待用户确认后同步部署**）。
+  - **后端 API & 异构保底源站**：`prts-stronghold-api`（现网 Version `61b18e03-0df1-4cd1-a0fd-3eb6b2b3b39a`，已实装单事务 `DB.batch` 原子限流、NFKC/隐形符敏感词拦截、匿名脱敏、`private, no-store` 缓存隔离与 R2 8GB 熔断保护）。
+  - **网页广场**：`https://plaza.prts325.top`（现网 Version `4d08eb0c-af66-4c1c-84da-fa8d1c192a9c`，首屏剥离 211KB `data-encyclopedia` 预加载、命中 EdgeOne 边缘缓存，并上线 `v3.0.0 热更 vs v3.0.1 原生底座` 边界通告）。
   - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`（仅 `releases/*` 匿名只读）。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I 共 **29 套**可见线上阵容 + 序列 0 历史 41 套。
-  - **KV + OSS `stable` 热更现网（尚未推送 `12-04` 补丁，待用户拍板热更或重打新底壳）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p5` ｜ `3.1.0` → `3.1.0-p8`
-    - `stronghold/android`：`3.0.0` → `3.0.0-p5` ｜ `3.1.0` → `3.1.0-p5`
-    - `telemetry/win` & `telemetry/android`：`3.0.0` → `3.0.0-p4` ｜ `3.1.0` → `ui=null`
-  - **本机底壳与最新源码差异（重要边界）**：`release/` 现存 6 枚 `3.0.0`/`3.1.0` 底壳基于 `23f5e19`；`12-04` 新增的原生层修复（安卓 `StrongholdVpnService` 防空转卡爆/纯 `RST`/重连 `Api30Impl` 自识别、`OverlayService` 首点弹软键盘与切阵仅刷标题、`LanHostServer` 平板副屏主机；PC `hud-overlay.cjs` 贴底恢复/`canFocusMain`/`safeGpu`、`plaza-net.cjs` Keep-Alive `beforeSend` 修复、`lan-sync.cjs` USB 隧道、双端 OCR 修复）**须重打新底壳（APK + EXE）方可生效**；纯前端改动（跟打双栏重构、全端三档护眼字号、四套主题、HUD 4/9/14/15 动态终局与双同名实例去重、67 外援与全端黑话检索）已做好 `3.0.0` 老壳 `canFocusMain` 与可选链兼容，可直接推 UI 热更生效。
+  - **KV + OSS `stable` 热更现网（双源实包 `size + sha256 + origin=kv` 已验通，`3.0.1` 新底壳设 `ui=null` 直跑内置最新前端）**：
+    - `stronghold/win`：`3.0.0` → `3.0.0-p6`（`hot-300-p6-w`）｜ `3.0.1` → `null` ｜ `3.1.0` → `3.1.0-p9`（`hot-310-p11`）
+    - `stronghold/android`：`3.0.0` → `3.0.0-p6`（`hot-300-p6-a`）｜ `3.0.1` → `null` ｜ `3.1.0` → `3.1.0-p6`（`hot-310-p11-a`）
+    - `telemetry/win`：`3.0.0` → `3.0.0-p5`（`hot-300-p6-lite`）｜ `3.0.1` → `null` ｜ `3.1.0` → `null`
+    - `telemetry/android`：`3.0.0` → `3.0.0-p5`（`hot-300-p6-lite-a`）｜ `3.0.1` → `null` ｜ `3.1.0` → `null`
+  - **本机安装包产物**：`v3.0.1` 四端安装包及清理脚本已归集至 `release/quark-3.0.1/`，代码与线上/底壳已完全对齐无积压差异。
 - **近期核心改动（12-04）**：
   - `db9ebf7`..`060ef81`：平板副屏主机与 USB 隧道、首屏剥离 `operatorReference.json` 与切页保活、安卓 VPN 防卡爆、全端四套终端主题与桌面 HUD 扩容。
-  - `d10fc7a` + `d6ac522`：上线网页广场 `05 留言板`（`/board` 共创讨论/建议投票/Bug 进度/私密工单），重构跟打双栏阶段预告与可视化转职卡，全端软件与网页新增三档护眼字号调节。
-  - 双轮终审与红队盲测收口：云端全写路由单事务 `DB.batch` 原子限流、NFKC/隐形符敏感词拦截、匿名脱敏与 `private, no-store` 缓存隔离、R2 删图故障保 `media_objects` 索引、广场首屏剥离 211KB `data-encyclopedia`、四处 Boss 同名双卡伤害统一、安卓 `?overlay=1` 后台不断流及四主题窄窗精修。
+  - `d10fc7a` + `d6ac522`：上线网页广场 `05 留言板`（`/board`），重构跟打双栏阶段预告与可视化转职卡，全端软件与网页新增三档护眼字号调节。
+  - `efe1185` + `e7bc790`：收敛双轮终审与 4,363 项盲测全部问题，更新站点通告明确 `3.0.0` 热更与 `3.0.1` 原生功能边界，完成全端热更下发与 `v3.0.1` 全四端打包发布。
 - **未完成项 / 留档方案 / 下次接续第一步**：
-  1. **待拍板线上部署与热更**：确认后执行 `cloudflare/` 双 Worker 部署（`prts-stronghold-api` + `prts-stronghold-plaza`），并按需推送 `3.1.0` 测试热更或重打 `3.0.1` 双端新底壳替换夸克网盘（阿里云顺手充 ¥10~¥20 消除深圳旧桶 `¥ -0.01` 欠费）。
+  1. **人工网盘与群文件替换**：将本机 `release/quark-3.0.1/` 内 5 个文件上传替换至夸克网盘（`https://pan.quark.cn/s/ef6c74639c03`）及内测 QQ 群（`1042680905`）；阿里云顺手充 ¥10~¥20 消除深圳旧桶 `¥ -0.01` 欠费。
   2. **ICP 备案既定路线（路径 B）与续费提醒**：保留 `prts325.top`，待 60 天转出锁到期（**`2027-01-30`**）转入国内完成 ICP 备案并切 EdgeOne 大陆加速区；腾讯云 EdgeOne 个人版（**`2027-01-03` 到期**）提前续费防断流；`self-retrospective` 当前 `iteration_count = 3`。
-  3. **留档（严控省网排查结论 & 下代底壳 OSS 兜底）**：福建移动对未备案境外域实施 DNS 污染（`127.0.0.1`）+ TLS SNI `RST`，同网下阿里云杭州 OSS（`198 ms / HTTP 200`）直通；下次重打底壳时顺手将杭州 OSS 纳入三端 `manifest.json` 第三跳回退链。
+  3. **留档（严控省网排查结论 & 下代底壳 OSS 兜底）**：福建移动对未备案境外域实施 DNS 污染（`127.0.0.1`）+ TLS SNI `RST`，同网下阿里云杭州 OSS（`198 ms / HTTP 200`）直通；后续演进底壳时可将杭州 OSS 纳入三端 `manifest.json` 第三跳回退链。
   4. **可选增强（低优）**：EdgeOne 规则引擎加回源头 `X-PRTS-EO-Secret` 配合 Cloudflare `EO_ORIGIN_SECRET` 细分同节点小时级 IP 限流。
