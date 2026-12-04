@@ -605,3 +605,309 @@ export function buildHudMiniSummary({
 
   return { stage: 'intel', tone: 'intel', segments };
 }
+
+export interface HudWaveItem {
+  id: string;
+  name: string;
+  count: number | null;
+  boss?: true;
+}
+
+export interface HudWaveRound {
+  round: number;
+  enemies: HudWaveItem[];
+}
+
+export interface HudWaveDisplayRow {
+  key: string;
+  kind: 'near' | 'terminal-anchor';
+  round: number;
+  badgeText: string;
+  isBossWave: boolean;
+  isCurrent: boolean;
+  wrapAll: boolean;
+  maxItems: number;
+  enemies: HudWaveItem[];
+}
+
+export function buildHudWavePlan(params: {
+  allWaveRounds: HudWaveRound[];
+  chosenRound: number;
+  roundNo: number;
+  scale: HudScale;
+  hasGuideBanner: boolean;
+  trackedOpCount: number;
+  leader14?: { id: string; name: string } | null;
+  leader15?: { id: string; name: string; portraitId?: string } | null;
+}): {
+  enrichedWaves: HudWaveRound[];
+  displayRows: HudWaveDisplayRow[];
+  isEndgameExpanded: boolean;
+} {
+  const {
+    allWaveRounds,
+    chosenRound,
+    roundNo,
+    scale,
+    hasGuideBanner,
+    trackedOpCount,
+    leader14,
+    leader15,
+  } = params;
+
+  if (allWaveRounds.length === 0 && !leader14 && !leader15) {
+    return { enrichedWaves: [], displayRows: [], isEndgameExpanded: false };
+  }
+
+  const byRound = new Map<number, HudWaveItem[]>();
+  for (const w of allWaveRounds) {
+    byRound.set(w.round, w.enemies.map(e => ({ ...e })));
+  }
+
+  if (leader14) {
+    const r14 = byRound.get(14) ?? [];
+    const hasBoss = r14.some(e => e.id === leader14.id || e.name === leader14.name);
+    if (!hasBoss) {
+      r14.unshift({ id: leader14.id, name: leader14.name, count: 1, boss: true });
+    } else {
+      for (const e of r14) {
+        if (e.id === leader14.id || e.name === leader14.name) e.boss = true;
+      }
+    }
+    byRound.set(14, r14);
+  }
+
+  if (leader15) {
+    const pid = leader15.portraitId || leader15.id;
+    const r15 = byRound.get(15) ?? [];
+    const hasBoss = r15.some(e => e.id === pid || e.id === leader15.id || e.name === leader15.name);
+    if (!hasBoss) {
+      r15.unshift({ id: pid, name: leader15.name, count: 1, boss: true });
+    } else {
+      for (const e of r15) {
+        if (e.id === pid || e.id === leader15.id || e.name === leader15.name) e.boss = true;
+      }
+    }
+    byRound.set(15, r15);
+  }
+
+  const enrichedWaves: HudWaveRound[] = [...byRound.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([round, enemies]) => ({
+      round,
+      enemies: [...enemies].sort(
+        (a, b) => Number(Boolean(b.boss)) - Number(Boolean(a.boss)) || (b.count ?? 0) - (a.count ?? 0),
+      ),
+    }));
+
+  const upcoming = enrichedWaves.filter(w => w.round >= chosenRound);
+  const activeUpcoming = upcoming.length > 0 ? upcoming : enrichedWaves.slice(-2);
+
+  // 极端残局态（仅剩 ≤ 2 波，如 R14 只剩 R14+R15，或 R15 只剩 R15）：自动折行摊开全部怪种，不留 +N 折叠
+  if (activeUpcoming.length <= 2) {
+    const displayRows: HudWaveDisplayRow[] = activeUpcoming.map((w, idx) => {
+      const isBossWave = w.round >= 14 || w.enemies.some(e => e.boss);
+      const isCurrent = w.round === roundNo;
+      const prefix = idx === 0 ? (w.round > roundNo ? '下R' : '本R') : '预R';
+      return {
+        key: `endgame-${w.round}`,
+        kind: 'near',
+        round: w.round,
+        badgeText: `${prefix}${String(w.round).padStart(2, '0')}`,
+        isBossWave,
+        isCurrent,
+        wrapAll: true,
+        maxItems: 99,
+        enemies: w.enemies,
+      };
+    });
+    return { enrichedWaves, displayRows, isEndgameExpanded: true };
+  }
+
+  // 常规道中态：上方满载且为 sm 小窗时弹性收至 2 近波 + 1 终局锚点（共 3 行）；其余默认 3 近波 + 1 终局锚点（共 4 行）
+  const crampedTop = scale === 'sm' && hasGuideBanner && trackedOpCount > 2;
+  const nearBudget = crampedTop ? 2 : 3;
+  const rowMaxItems = scale === 'sm' ? 4 : scale === 'lg' ? 6 : 5;
+
+  const nearWaves = activeUpcoming.slice(0, nearBudget);
+  const nearRoundSet = new Set(nearWaves.map(w => w.round));
+  const displayRows: HudWaveDisplayRow[] = nearWaves.map((w, idx) => {
+    const isBossWave = w.round >= 14 || w.enemies.some(e => e.boss);
+    const isCurrent = w.round === roundNo;
+    const prefix = idx === 0 ? (w.round > roundNo ? '下R' : '本R') : '预R';
+    return {
+      key: `near-${w.round}`,
+      kind: 'near',
+      round: w.round,
+      badgeText: `${prefix}${String(w.round).padStart(2, '0')}`,
+      isBossWave,
+      isCurrent,
+      wrapAll: false,
+      maxItems: rowMaxItems,
+      enemies: w.enemies,
+    };
+  });
+
+  // 第 4 行钉住尚未出现在近波列表中的 R14 / R15 终局首领定锚（R15 仅在确有隐秘首领时计入）
+  const unshownBossWaves = enrichedWaves.filter(
+    w => !nearRoundSet.has(w.round) && (w.round === 14 || (w.round >= 15 && (Boolean(leader15) || w.enemies.some(e => e.boss)))),
+  );
+  if (unshownBossWaves.length > 0) {
+    const anchorEnemies: HudWaveItem[] = [];
+    for (const bw of unshownBossWaves) {
+      const bossUnits = bw.enemies.filter(e => e.boss);
+      if (bossUnits.length > 0) {
+        for (const bu of bossUnits) {
+          anchorEnemies.push({
+            id: bu.id,
+            name: unshownBossWaves.length > 1 ? `R${bw.round} ${bu.name}` : bu.name,
+            count: bu.count,
+            boss: true,
+          });
+        }
+      } else if (bw.enemies[0]) {
+        anchorEnemies.push({
+          id: bw.enemies[0].id,
+          name: `R${bw.round} ${bw.enemies[0].name}`,
+          count: bw.enemies[0].count,
+          boss: true,
+        });
+      }
+    }
+    // 补入 R14 高威胁精英随从填满单行宽度
+    const primaryBossWave = unshownBossWaves[0];
+    for (const sp of primaryBossWave.enemies) {
+      if (anchorEnemies.length >= rowMaxItems) break;
+      if (sp.boss) continue;
+      anchorEnemies.push(sp);
+    }
+    const badgeText = unshownBossWaves.length >= 2
+      ? '终局BOSS'
+      : `终局R${String(unshownBossWaves[0].round).padStart(2, '0')}`;
+    displayRows.push({
+      key: `anchor-${unshownBossWaves.map(w => w.round).join('-')}`,
+      kind: 'terminal-anchor',
+      round: unshownBossWaves[0].round,
+      badgeText,
+      isBossWave: true,
+      isCurrent: false,
+      wrapAll: false,
+      maxItems: rowMaxItems,
+      enemies: anchorEnemies,
+    });
+  }
+
+  return { enrichedWaves, displayRows, isEndgameExpanded: false };
+}
+
+export interface RawOfficialOpHit {
+  seat: number;
+  identifier: number;
+  charId?: string;
+  operatorName?: string;
+  damage: number;
+}
+
+export function mergeProtocolBossOperatorRows(params: {
+  officialHits: RawOfficialOpHit[];
+  uplinkHits: RawOfficialOpHit[];
+  bossHp: number | null;
+  normalizeName: (raw: string) => string;
+  resolveOwner: (seat: number) => string | undefined;
+  selfSeat: number | null;
+}): Array<{
+  key: string;
+  name: string;
+  owner?: string;
+  isSelf: boolean;
+  damage: number;
+  dps: null;
+  share: number;
+  bossHpPct: number | null;
+}> {
+  const { officialHits, uplinkHits, bossHp, normalizeName, resolveOwner, selfSeat } = params;
+  const merged: Array<{
+    key: string;
+    seat: number;
+    identifier: number;
+    charId: string;
+    name: string;
+    damage: number;
+  }> = [];
+
+  const sortedOfficial = [...officialHits].filter(h => h.damage > 0).sort((a, b) => b.damage - a.damage);
+  sortedOfficial.forEach((h, idx) => {
+    const rawName = h.operatorName || `干员 #${h.identifier}`;
+    const name = normalizeName(rawName) || rawName;
+    merged.push({
+      key: `official:${idx}:${h.seat}:${h.identifier}`,
+      seat: h.seat,
+      identifier: h.identifier,
+      charId: h.charId || '',
+      name,
+      damage: h.damage,
+    });
+  });
+
+  // 聚合本机/上报的全干员伤害，剔除已在官方前3单卡中出现过的同席位同干员，补齐第4~6名及后续单卡
+  const uplinkAgg = new Map<string, { seat: number; identifier: number; charId: string; name: string; damage: number }>();
+  for (const h of uplinkHits) {
+    if (h.damage <= 0) continue;
+    const rawName = h.operatorName || `干员 #${h.identifier}`;
+    const name = normalizeName(rawName) || rawName;
+    const aggKey = `${h.seat}:${h.charId || h.identifier}:${name}`;
+    const prev = uplinkAgg.get(aggKey);
+    if (!prev) {
+      uplinkAgg.set(aggKey, {
+        seat: h.seat,
+        identifier: h.identifier,
+        charId: h.charId || '',
+        name,
+        damage: h.damage,
+      });
+    } else {
+      prev.damage += h.damage;
+    }
+  }
+
+  const consumedOfficialIdx = new Set<number>();
+  for (const [aggKey, up] of uplinkAgg.entries()) {
+    const dupIdx = merged.findIndex((m, idx) => {
+      if (consumedOfficialIdx.has(idx)) return false;
+      if (m.seat !== up.seat) return false;
+      if (up.identifier > 0 && m.identifier === up.identifier) return true;
+      if (up.charId && m.charId && m.charId === up.charId) return true;
+      return m.name === up.name;
+    });
+    if (dupIdx >= 0) {
+      consumedOfficialIdx.add(dupIdx);
+      if (up.damage > merged[dupIdx].damage) {
+        merged[dupIdx].damage = up.damage;
+      }
+      continue;
+    }
+    merged.push({
+      key: `uplink:${aggKey}`,
+      seat: up.seat,
+      identifier: up.identifier,
+      charId: up.charId,
+      name: up.name,
+      damage: up.damage,
+    });
+  }
+
+  merged.sort((a, b) => b.damage - a.damage);
+  const total = merged.reduce((s, r) => s + r.damage, 0);
+  const refHp = bossHp && bossHp > 0 ? bossHp : null;
+
+  return merged.map(r => ({
+    key: r.key,
+    name: r.name,
+    owner: resolveOwner(r.seat),
+    isSelf: selfSeat !== null && r.seat === selfSeat,
+    damage: r.damage,
+    dps: null,
+    share: total > 0 ? r.damage / total : 0,
+    bossHpPct: refHp ? Math.min(100, (r.damage * 100) / refHp) : null,
+  }));
+}

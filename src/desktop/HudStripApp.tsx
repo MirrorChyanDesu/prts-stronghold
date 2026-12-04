@@ -20,7 +20,15 @@ import { formatTelemetryRate, formatTelemetryTotal, isSoloMode, type DeckPoolOpe
 import { maxRoundForMode } from './battleBanSync';
 import { formatCovenantsTooltip, normalizeOperatorName } from './covenantBonds';
 import { computeOperatorOdds } from './deckPoolMath';
-import { HUD_COLLAPSED_WINDOW_HEIGHT, HUD_SCALE_SPECS, buildHudBossTeamData, buildHudLeakData, buildHudMiniSummary } from './hudTelemetryViewModel';
+import {
+  HUD_COLLAPSED_WINDOW_HEIGHT,
+  HUD_SCALE_SPECS,
+  buildHudBossTeamData,
+  buildHudLeakData,
+  buildHudMiniSummary,
+  buildHudWavePlan,
+  mergeProtocolBossOperatorRows,
+} from './hudTelemetryViewModel';
 import { PRTS_CHART } from './prtsChartKit';
 import { emulatorShortLabel, isEmulatorClientSource, type HudOverlayState, type HudScale } from './battleReports';
 import { readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
@@ -482,35 +490,9 @@ export default function HudStripApp({
     [activeRound, bossRoundNo, parsed],
   );
   const opRows = useMemo<HudOpRow[]>(() => {
-    const rows: HudOpRow[] = [];
-    // 非内存采样的协议态优先直读官方前3单卡，避免同名同席位双卡（如双暴躁铁皮）被聚合吞并成2行
     const isProtocolOnly = !roundTele || roundTele.coverage === 'protocol';
-    const officialRound = parsed
-      ? [bossRound, activeRound, ...reportBossRounds(parsed).map(n => parsed.rounds.find(r => r.number === n)).reverse()]
-          .find(r => r && r.bossOfficial.length > 0)
-      : undefined;
-    if (isProtocolOnly && officialRound && parsed) {
-      const sorted = [...officialRound.bossOfficial]
-        .filter(h => h.damage > 0)
-        .sort((a, b) => b.damage - a.damage);
-      const total = sorted.reduce((s, h) => s + h.damage, 0);
-      const refHp = officialRound.bossHp && officialRound.bossHp > 0 ? officialRound.bossHp : null;
-      sorted.forEach((h, idx) => {
-        const name = normalizeOpName(h.operatorName || `干员 #${h.identifier}`) || h.operatorName || `干员 #${h.identifier}`;
-        rows.push({
-          key: `official:${idx}:${h.seat}:${h.identifier}`,
-          name,
-          owner: soloMode ? undefined : seatDisplayText(h.seat, parsed),
-          isSelf: h.seat === selfSeat,
-          damage: h.damage,
-          dps: null,
-          share: total > 0 ? h.damage / total : 0,
-          bossHpPct: refHp ? Math.min(100, (h.damage * 100) / refHp) : null,
-        });
-      });
-      if (rows.length > 0) return rows;
-    }
-    if (roundTele && roundTele.operators.length > 0) {
+    if (!isProtocolOnly && roundTele && roundTele.operators.length > 0) {
+      const rows: HudOpRow[] = [];
       const valid = roundTele.operators.filter(o => o.totalDamage > 0);
       const total = valid.reduce((s, o) => s + o.totalDamage, 0);
       for (const op of valid) {
@@ -524,37 +506,23 @@ export default function HudStripApp({
           share: total > 0 ? op.totalDamage / total : 0,
         });
       }
-      return rows;
+      if (rows.length > 0) return rows;
     }
     if (parsed) {
-      const fallbackRound = [bossRound, activeRound, ...reportBossRounds(parsed).map(n => parsed.rounds.find(r => r.number === n)).reverse()]
-        .find(r => r && r.bossUplinkRows.length > 0);
-      if (fallbackRound) {
-        const agg = new Map<string, { name: string; seat: number; damage: number }>();
-        for (const h of fallbackRound.bossUplinkRows) {
-          if (h.damage <= 0) continue;
-          const k = `${h.seat}:${h.charId || h.identifier}`;
-          const prev = agg.get(k);
-          const name = normalizeOpName(h.operatorName || `干员 #${h.identifier}`) || h.operatorName || `干员 #${h.identifier}`;
-          if (!prev) agg.set(k, { name, seat: h.seat, damage: h.damage });
-          else prev.damage += h.damage;
-        }
-        const list = [...agg.entries()].sort((a, b) => b[1].damage - a[1].damage);
-        const total = list.reduce((s, [, v]) => s + v.damage, 0);
-        for (const [k, v] of list) {
-          rows.push({
-            key: k,
-            name: v.name,
-            owner: soloMode ? undefined : seatDisplayText(v.seat, parsed),
-            isSelf: v.seat === selfSeat,
-            damage: v.damage,
-            dps: null,
-            share: total > 0 ? v.damage / total : 0,
-          });
-        }
+      const candidateRounds = [bossRound, activeRound, ...reportBossRounds(parsed).map(n => parsed.rounds.find(r => r.number === n)).reverse()];
+      const targetRound = candidateRounds.find(r => r && (r.bossOfficial.length > 0 || r.bossUplinkRows.length > 0));
+      if (targetRound) {
+        return mergeProtocolBossOperatorRows({
+          officialHits: targetRound.bossOfficial,
+          uplinkHits: targetRound.bossUplinkRows,
+          bossHp: targetRound.bossHp && targetRound.bossHp > 0 ? targetRound.bossHp : null,
+          normalizeName: normalizeOpName,
+          resolveOwner: seat => (soloMode ? undefined : seatDisplayText(seat, parsed)),
+          selfSeat,
+        });
       }
     }
-    return rows;
+    return [];
   }, [activeRound, bossRound, parsed, roundTele, selfSeat, soloMode]);
 
   // 2. Boss 4-player MMO ranking + Boss HP bar
@@ -670,15 +638,18 @@ export default function HudStripApp({
     return { trackedOps: ranked.slice(0, 4), trackedSource: 'hot' };
   }, [liveShopLevel, matchKey, parsed?.deckPool, previewState, selfLineup?.deployed, selfSeat, state.guide.suggestedOperators, storageTick]);
 
-  // 4. Intel Tab: Dual-Wave Same-Row Forecast (下波 R+1 | 预 R+2) + Full All-Waves Schedule (R01-R15)
-  const { nextTwoWaves, spawnRound, spawnIsNext, allWaveRounds } = useMemo(() => {
+  // 4. Intel Tab: Multi-Wave Full-Width Forecast (近3波 + 终局R14/R15首领定锚；残局≤2波全量展开)
+  const fullGuideText = !isLiteBrand && state.guide.paceTip ? state.guide.paceTip : '';
+  const { waveDisplayRows, isEndgameExpanded, spawnRound, spawnIsNext, allWaveRounds, firstUpcomingWave } = useMemo(() => {
     type WaveItem = { id: string; name: string; count: number | null; boss?: true };
-    if (!parsed || parsed.preview.length === 0) {
+    if (!parsed || (parsed.preview.length === 0 && !parsed.boss && !parsed.hiddenBoss)) {
       return {
-        nextTwoWaves: [] as Array<{ round: number; enemies: WaveItem[] }>,
+        waveDisplayRows: [] as ReturnType<typeof buildHudWavePlan>['displayRows'],
+        isEndgameExpanded: false,
         spawnRound: roundNo,
         spawnIsNext: false,
         allWaveRounds: [] as Array<{ round: number; enemies: WaveItem[] }>,
+        firstUpcomingWave: null as { round: number; enemies: WaveItem[] } | null,
       };
     }
     const planRows = parsed.preview.filter(p => p.kind === 'plan');
@@ -692,7 +663,7 @@ export default function HudStripApp({
       else if (sp.count !== null) prev.count = (prev.count ?? 0) + sp.count;
       byRound.set(sp.round, bucket);
     }
-    const allWaveRounds = [...byRound.entries()]
+    const rawWaves = [...byRound.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([r, m]) => ({
         round: r,
@@ -704,16 +675,29 @@ export default function HudStripApp({
       ? roundNo + 1
       : byRound.has(roundNo)
         ? roundNo
-        : (allWaveRounds.find(w => w.round >= roundNo)?.round ?? allWaveRounds[0]?.round ?? roundNo);
-    const upcoming = allWaveRounds.filter(w => w.round >= chosenRound).slice(0, 2);
-    const nextTwoWaves = upcoming.length > 0 ? upcoming : allWaveRounds.slice(-2);
+        : (rawWaves.find(w => w.round >= roundNo)?.round ?? rawWaves[0]?.round ?? roundNo);
+    const l14 = reportLeader(parsed, 14);
+    const l15 = reportBossRounds(parsed).includes(15) || parsed.hiddenBoss ? reportLeader(parsed, 15) : null;
+    const plan = buildHudWavePlan({
+      allWaveRounds: rawWaves,
+      chosenRound,
+      roundNo,
+      scale: activeScale,
+      hasGuideBanner: Boolean(fullGuideText),
+      trackedOpCount: trackedOps.length,
+      leader14: l14 ? { id: l14.id, name: l14.name } : null,
+      leader15: l15 ? { id: l15.id, name: l15.name, portraitId: l15.rounds[15] ? `${l15.id}_2` : l15.id } : null,
+    });
+    const upcoming = plan.enrichedWaves.filter(w => w.round >= chosenRound);
     return {
-      nextTwoWaves,
+      waveDisplayRows: plan.displayRows,
+      isEndgameExpanded: plan.isEndgameExpanded,
       spawnRound: chosenRound,
       spawnIsNext: chosenRound > roundNo,
-      allWaveRounds,
+      allWaveRounds: plan.enrichedWaves,
+      firstUpcomingWave: upcoming[0] ?? plan.enrichedWaves.at(-1) ?? null,
     };
-  }, [activeRound?.phase, parsed, roundNo]);
+  }, [activeRound?.phase, activeScale, fullGuideText, parsed, roundNo, trackedOps.length]);
 
   // 5. Leak/Assist Tab (漏兜): 2×2 wide cards + active covenants + auto-collapsed zero-leak footer
   const leakData = useMemo(
@@ -757,10 +741,11 @@ export default function HudStripApp({
       ? (state.locked ? 'rgba(24, 15, 8, 0.84)' : 'rgba(22, 14, 9, 0.96)')
       : baseThemeBg;
 
-  const maxOpDamage = Math.max(1, ...opRows.map(o => o.damage));
+  const maxOpDisplay = activeScale === 'sm' ? 5 : 6;
+  const displayedOpRows = useMemo(() => opRows.slice(0, maxOpDisplay), [maxOpDisplay, opRows]);
+  const maxOpDamage = Math.max(1, ...displayedOpRows.map(o => o.damage));
   const maxTeamDamage = Math.max(1, ...bossTeamData.rows.map(r => r.damage));
   const emptyAlertCount = parsed?.deckPool ? trackedOps.filter(o => o.remaining === 0).length : 0;
-  const fullGuideText = !isLiteBrand && state.guide.paceTip ? state.guide.paceTip : '';
   const isManualGuidePreview = Boolean(state.guide.round && state.guide.round !== roundNo);
   const shortcutBlocked = state.shortcutAvailable === false;
 
@@ -810,10 +795,10 @@ export default function HudStripApp({
           : undefined,
       };
     });
-    const firstWave = nextTwoWaves[0]
+    const firstWave = firstUpcomingWave
       ? {
-          round: nextTwoWaves[0].round,
-          enemies: nextTwoWaves[0].enemies.map(e => ({ name: e.name, count: e.count, boss: e.boss })),
+          round: firstUpcomingWave.round,
+          enemies: firstUpcomingWave.enemies.map(e => ({ name: e.name, count: e.count, boss: e.boss })),
         }
       : null;
     const topOp = opRows[0] ? { name: opRows[0].name, damage: opRows[0].damage, share: opRows[0].share } : null;
@@ -851,7 +836,7 @@ export default function HudStripApp({
     leakData,
     leakSelectedRound,
     liveShopLevel,
-    nextTwoWaves,
+    firstUpcomingWave,
     opRows,
     parsed,
     roundNo,
@@ -960,7 +945,8 @@ export default function HudStripApp({
       ) : (
       <section
         style={{
-          height: '100%',
+          height: 'auto',
+          maxHeight: '100%',
           display: 'flex',
           flexDirection: 'column',
           background: shellBg,
@@ -1204,8 +1190,10 @@ export default function HudStripApp({
         <div
           className="d-hud-scroll"
           style={{
-            flex: 1,
+            flex: '0 1 auto',
             minHeight: 0,
+            overflowY: 'auto',
+            overflowX: 'hidden',
             display: 'flex',
             flexDirection: 'column',
             fontFamily: 'var(--font-sans)',
@@ -1390,7 +1378,7 @@ export default function HudStripApp({
                   >
                     {([
                       ['team', bossTeamData.hasServerTotals ? '4人榜' : '4人参考'],
-                      ['ops', bossTeamData.hasServerTotals ? '干员DPS' : '前3单卡'],
+                      ['ops', bossTeamData.hasServerTotals ? '干员DPS' : `前${Math.max(3, displayedOpRows.length)}单卡`],
                     ] as const).map(([id, label]) => (
                       <button
                         key={id}
@@ -1486,10 +1474,10 @@ export default function HudStripApp({
                   })()}
                 </div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  {opRows.map((op, i) => {
+                <div style={{ display: 'flex', flexDirection: 'column', gap: displayedOpRows.length >= 5 ? '3px' : '4px' }}>
+                  {displayedOpRows.map((op, i) => {
                     const pct = Math.max(4, (op.damage / maxOpDamage) * 100);
-                    const rowH = Math.round(30 * scaleSpec.ratio);
+                    const rowH = Math.round((displayedOpRows.length >= 5 ? 26 : 29) * scaleSpec.ratio);
                     const barBg = i === 0
                       ? 'linear-gradient(90deg, rgba(138, 115, 8, 0.88), rgba(212, 177, 6, 0.78))'
                       : peerBarPalettes[Math.min(i - 1, peerBarPalettes.length - 1)];
@@ -2059,15 +2047,17 @@ export default function HudStripApp({
                   </div>
                 )}
 
-                {nextTwoWaves.length > 0 && (
+                {waveDisplayRows.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), color: '#7d8a9c' }}>
                       <span style={{ color: '#22d3ee', fontWeight: 700 }}>
                         {showAllWaves
                           ? `// 全波次出怪总览 · ${allWaveRounds.length} 波`
-                          : nextTwoWaves.length >= 2
-                            ? `// 未来两波出怪 · R${nextTwoWaves[0].round} + R${nextTwoWaves[1].round}`
-                            : `// R${spawnRound} ${spawnIsNext ? '下波出怪' : '本波出怪'}`}
+                          : isEndgameExpanded
+                            ? `// 决战波次全量展开 · ${waveDisplayRows.map(w => `R${w.round}`).join(' + ')}`
+                            : waveDisplayRows.some(w => w.kind === 'terminal-anchor')
+                              ? `// 近期出怪与终局定锚 · R${waveDisplayRows[0].round}~R${waveDisplayRows.filter(w => w.kind === 'near').at(-1)?.round ?? waveDisplayRows[0].round} + BOSS`
+                              : `// 连续波次出怪预告 · ${waveDisplayRows.map(w => `R${w.round}`).join(' · ')}`}
                       </span>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                         {allWaveRounds.length > 1 && !state.locked && (
@@ -2160,23 +2150,29 @@ export default function HudStripApp({
                         })}
                       </div>
                     ) : (
-                      /* Single-row Dual-Wave Side-by-Side (下波 R+1 | 预 R+2) */
-                      <div style={{ display: 'grid', gridTemplateColumns: nextTwoWaves.length >= 2 ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: '4px' }}>
-                        {nextTwoWaves.map((w, idx) => {
-                          const isBossWave = w.round >= 14 || w.enemies.some(e => e.boss);
-                          const dual = nextTwoWaves.length >= 2;
-                          const maxItems = dual ? 2 : (activeScale === 'sm' ? 4 : 5);
-                          const hiddenWaves = w.enemies.length - maxItems;
+                      /* Full-Width Multi-Wave Stack: 近3波逐行全宽 + 第4行终局首领定锚；残局≤2波自动折行全展开 */
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                        {waveDisplayRows.map((w, idx) => {
+                          const isAnchor = w.kind === 'terminal-anchor';
+                          const shownEnemies = w.wrapAll ? w.enemies : w.enemies.slice(0, w.maxItems);
+                          const hiddenWaves = w.enemies.length - shownEnemies.length;
                           return (
                             <div
-                              key={w.round}
+                              key={w.key}
                               style={{
                                 display: 'flex',
-                                alignItems: 'center',
-                                gap: '4px',
+                                alignItems: w.wrapAll ? 'flex-start' : 'center',
+                                gap: '5px',
                                 padding: '3px 5px',
-                                background: isBossWave ? 'rgba(255,77,79,0.10)' : idx === 0 ? 'rgba(34,211,238,0.08)' : '#101620',
-                                border: `1px solid ${isBossWave ? 'rgba(255,77,79,0.45)' : idx === 0 ? 'rgba(34,211,238,0.40)' : '#232e3f'}`,
+                                background: isAnchor
+                                  ? 'linear-gradient(90deg, rgba(185,28,28,0.22), rgba(20,16,24,0.88))'
+                                  : w.isBossWave
+                                    ? 'rgba(255,77,79,0.10)'
+                                    : idx === 0
+                                      ? 'rgba(34,211,238,0.08)'
+                                      : '#101620',
+                                border: `1px solid ${isAnchor ? 'rgba(248,113,113,0.55)' : w.isBossWave ? 'rgba(255,77,79,0.45)' : idx === 0 ? 'rgba(34,211,238,0.40)' : '#232e3f'}`,
+                                borderLeft: isAnchor ? '3px solid #f87171' : undefined,
                                 borderRadius: '2px',
                                 minWidth: 0,
                                 overflow: 'hidden',
@@ -2185,35 +2181,50 @@ export default function HudStripApp({
                               <span
                                 style={{
                                   flexShrink: 0,
-                                  padding: '1px 4px',
+                                  minWidth: isAnchor ? '54px' : '42px',
+                                  textAlign: 'center',
+                                  padding: '1px 5px',
                                   borderRadius: '2px',
                                   fontFamily: 'var(--font-sans)',
-                                  fontSize: fs(11),
+                                  fontSize: fs(10.5),
                                   fontWeight: 800,
-                                  background: isBossWave ? '#ff4d4f' : idx === 0 ? '#22d3ee' : '#1e3a5f',
-                                  color: isBossWave ? '#ffffff' : idx === 0 ? '#061318' : '#7dd3fc',
+                                  background: isAnchor ? '#b91c1c' : w.isBossWave ? '#ff4d4f' : idx === 0 ? '#22d3ee' : '#1e3a5f',
+                                  color: isAnchor || w.isBossWave ? '#ffffff' : idx === 0 ? '#061318' : '#93c5fd',
                                   whiteSpace: 'nowrap',
+                                  marginTop: w.wrapAll ? '1px' : 0,
                                 }}
                               >
-                                {idx === 0 ? `下R${String(w.round).padStart(2, '0')}` : `预R${String(w.round).padStart(2, '0')}`}
+                                {w.badgeText}
                               </span>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '3px', overflow: 'hidden', flex: 1, minWidth: 0 }}>
-                                {w.enemies.slice(0, maxItems).map(sp => (
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  flexWrap: w.wrapAll ? 'wrap' : 'nowrap',
+                                  gap: '3.5px',
+                                  overflow: 'hidden',
+                                  flex: 1,
+                                  minWidth: 0,
+                                }}
+                              >
+                                {shownEnemies.map(sp => (
                                   <span
-                                    key={`${w.round}-${sp.id}-${sp.name}`}
+                                    key={`${w.key}-${sp.id}-${sp.name}`}
                                     title={`${sp.name}${sp.count !== null ? ` ×${sp.count}` : ''}`}
                                     style={{
                                       display: 'inline-flex',
                                       alignItems: 'center',
                                       gap: '3px',
                                       minWidth: 0,
-                                      padding: '1px 4px 1px 2px',
-                                      background: '#131822',
-                                      border: `1px solid ${sp.boss ? 'rgba(255,77,79,0.55)' : '#242e3e'}`,
+                                      flexShrink: w.wrapAll ? 0 : 1,
+                                      padding: '1px 5px 1px 2px',
+                                      background: sp.boss ? 'rgba(127, 29, 29, 0.42)' : '#131822',
+                                      border: `1px solid ${sp.boss ? 'rgba(252,165,165,0.62)' : '#242e3e'}`,
                                       borderRadius: '2px',
                                       fontFamily: 'var(--font-sans)',
                                       fontSize: fs(11.5),
-                                      color: '#e2e8f0',
+                                      color: sp.boss ? '#ffe4e6' : '#e2e8f0',
+                                      fontWeight: sp.boss ? 700 : 500,
                                       whiteSpace: 'nowrap',
                                       overflow: 'hidden',
                                     }}
@@ -2221,8 +2232,8 @@ export default function HudStripApp({
                                     <span style={{ display: 'inline-flex', flexShrink: 0 }}>
                                       <EnemyAvatar id={sp.id} size={avatarEnemySize} />
                                     </span>
-                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                      {dual && sp.name.length > 4 ? sp.name.slice(0, 4) : sp.name}
+                                    <span style={{ overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                                      {sp.name}
                                     </span>
                                     {sp.count !== null && (
                                       <b style={{ fontFamily: 'var(--font-mono)', color: sp.boss ? '#fca5a5' : brandAccent, fontSize: fs(11), flexShrink: 0 }}>
@@ -2245,7 +2256,7 @@ export default function HudStripApp({
                   </div>
                 )}
 
-                {!parsed.deckPool && nextTwoWaves.length === 0 && (
+                {!parsed.deckPool && waveDisplayRows.length === 0 && (
                   <span style={{ color: '#6b7888', fontFamily: 'var(--font-sans)', fontSize: fs(12) }}>
                     等待牌池与出怪预告同步 · 可随时切「漏兜」查 4 人数据，Boss 战自动切 MMO DPS 榜
                   </span>
