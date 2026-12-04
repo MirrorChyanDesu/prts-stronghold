@@ -50,7 +50,10 @@ import { readBattleReport } from './desktop/battleReportData';
 import {
   emulatorShortLabel,
   isEmulatorClientSource,
+  readHudAutoPassthrough,
+  subscribeHudAutoPassthrough,
   updateLiveReport,
+  writeHudAutoPassthrough,
   type ClientSource,
   type HudOverlayState,
   type LanSyncState,
@@ -692,6 +695,8 @@ export default function App() {
     title: string;
   } | null>(null);
   const [hudState, setHudState] = useState<HudOverlayState | null>(null);
+  const [hudAutoPassthrough, setHudAutoPassthrough] = useState(readHudAutoPassthrough);
+  useEffect(() => subscribeHudAutoPassthrough(() => setHudAutoPassthrough(readHudAutoPassthrough())), []);
   const [lanState, setLanState] = useState<LanSyncState | null>(null);
   const [lanDialogOpen, setLanDialogOpen] = useState(false);
   const prevExpandStateRef = useRef({
@@ -1041,10 +1046,13 @@ export default function App() {
               <span>悬浮窗</span>
             </button>
           )}
-          {desktopAPI?.hud && hudState?.open && hudState?.locked && (
+          {desktopAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough && (
             <button
               type="button"
-              onClick={() => void desktopAPI.hud?.setLocked(false)}
+              onClick={() => {
+                writeHudAutoPassthrough(false);
+                void desktopAPI.hud?.setLocked(false);
+              }}
               title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
               className="d-button d-small d-unlock-hud-btn"
             >

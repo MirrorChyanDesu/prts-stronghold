@@ -1861,17 +1861,24 @@ test('LDPlayer source parsing and OCR window recognition support LDPlayer with p
   );
 });
 
-test('HUD returns to its bottom anchor after peek and restores a collapsed drawer once', (t) => {
+function createHudWindowFixture(t, { safeGpu = false, onCloseWhileCollapsed } = {}) {
+  const send = t.mock.fn();
   class HudWindow extends EventEmitter {
     constructor({ x, y, width, height }) {
       super();
       this.bounds = { x, y, width, height };
-      this.webContents = Object.assign(new EventEmitter(), { send() {}, setWindowOpenHandler() {} });
+      this.webContents = Object.assign(new EventEmitter(), {
+        mainFrame: { url: 'prts://app/?hud=1' }, send, setWindowOpenHandler() {},
+      });
+      this.setIgnoreMouseEvents = t.mock.fn();
+      this.setFocusable = t.mock.fn();
     }
     getBounds() { return this.bounds; }
     setBounds(bounds) { this.bounds = bounds; this.emit('moved'); }
     isDestroyed() { return false; }
-    isVisible() { return false; }
+    isVisible() { return Boolean(this.visible); }
+    showInactive() { this.visible = true; }
+    moveTop() {}
     close() { this.emit('closed'); }
     destroy() { this.close(); }
     loadURL() {}
@@ -1879,23 +1886,32 @@ test('HUD returns to its bottom anchor after peek and restores a collapsed drawe
     setAlwaysOnTop() {}
     setVisibleOnAllWorkspaces() {}
   }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-anchor-'));
   const handlers = {};
   const mainWindow = {
     isDestroyed: () => false,
-    webContents: { mainFrame: { url: 'prts://app/' }, send() {} },
+    webContents: { mainFrame: { url: 'prts://app/' }, send },
   };
-  let restores = 0;
   const overlay = installHudOverlay({
-    app: { getPath: () => dir }, mainWindow, product: loadProduct('stronghold'),
+    app: { commandLine: { hasSwitch: (flag) => safeGpu && flag === 'disable-gpu' } },
+    mainWindow, product: loadProduct('stronghold'),
     ipcMain: { handle: (name, handler) => { handlers[name] = handler; } },
     Window: HudWindow, createPeekWatcher: () => ({ stop() {} }),
+    onCloseWhileCollapsed,
+  });
+  t.after(() => overlay.dispose());
+  const invoke = (channel, value, sender = mainWindow.webContents) =>
+    handlers[channel]({ sender, senderFrame: sender.mainFrame }, value);
+  return { overlay, invoke, send };
+}
+
+test('HUD returns to its bottom anchor after peek and restores a collapsed drawer once', (t) => {
+  let restores = 0;
+  const { overlay, invoke } = createHudWindowFixture(t, {
     onCloseWhileCollapsed: () => {
       assert.equal(overlay.getState().drawerCollapsed, false);
       restores++;
     },
   });
-  t.after(() => { overlay.dispose(); fs.rmSync(dir, { recursive: true, force: true }); });
   overlay.setScale('md');
   overlay.setCollapsed(true);
   overlay.openAtBounds({ x: 100, y: 1044 }, { drawerCollapsed: true });
@@ -1905,10 +1921,111 @@ test('HUD returns to its bottom anchor after peek and restores a collapsed drawe
   win.emit('moved'); // 系统可能延迟派发程序定位事件
   overlay.setPeeking(false);
   assert.equal(win.getBounds().y, 1044);
-  const sender = { sender: mainWindow.webContents, senderFrame: mainWindow.webContents.mainFrame };
-  handlers['hud-overlay-open'](sender, false);
-  handlers['hud-overlay-open'](sender, false);
+  invoke('hud-overlay-open', false);
+  invoke('hud-overlay-open', false);
   assert.equal(restores, 1);
+});
+
+test('HUD automatic passthrough changes window flags silently and respects manual lock', (t) => {
+  const { overlay, invoke, send } = createHudWindowFixture(t);
+  overlay.setOpen(true);
+  const win = overlay.getWindow();
+  win.emit('ready-to-show');
+  const passthrough = (active) => {
+    const count = send.mock.callCount();
+    const locked = overlay.getState().locked;
+    assert.deepEqual(invoke('hud-overlay-passthrough', active, win.webContents), {
+      ok: true, passthrough: active, locked,
+    });
+    assert.equal(overlay.getState().locked, locked);
+    assert.equal(send.mock.callCount(), count);
+  };
+
+  passthrough(true);
+  passthrough(false);
+  invoke('hud-overlay-lock', true);
+  passthrough(true);
+  passthrough(false);
+  invoke('hud-overlay-lock', false);
+  invoke('hud-overlay-lock', true);
+  passthrough(true);
+  invoke('hud-overlay-lock', false);
+  const expectedIgnore = [false, true, false, true, false, true];
+  assert.deepEqual(win.setIgnoreMouseEvents.mock.calls.map(call => call.arguments),
+    expectedIgnore.map(ignore => [ignore, { forward: true }]));
+  assert.deepEqual(win.setFocusable.mock.calls.map(call => call.arguments),
+    expectedIgnore.map(ignore => [!ignore]));
+
+  win.close();
+  overlay.setOpen(true);
+  const reopened = overlay.getWindow();
+  reopened.emit('ready-to-show');
+  assert.deepEqual(reopened.setIgnoreMouseEvents.mock.calls[0].arguments, [false, { forward: true }]);
+});
+
+test('HUD content height resizes at the user anchor through collapse, peek and scale changes', (t) => {
+  const { overlay, invoke, send } = createHudWindowFixture(t);
+  const anchor = { x: 140, y: 90 };
+  overlay.setScale('sm');
+  overlay.setOpen(true);
+  const win = overlay.getWindow();
+  win.setBounds({ ...win.getBounds(), ...anchor });
+  const checkBounds = (height, width = HUD_SCALES.sm.width) =>
+    assert.deepEqual(win.getBounds(), { ...anchor, width, height });
+  const measure = (value, height, ok = true) => {
+    const count = send.mock.callCount();
+    assert.deepEqual(invoke('hud-overlay-content-height', value, win.webContents), { ok, height });
+    assert.equal(send.mock.callCount(), count);
+  };
+
+  checkBounds(248);
+  measure(75.2, 76);
+  checkBounds(76);
+  measure(184, 184);
+  checkBounds(184);
+  measure(-1, 184, false);
+  checkBounds(184);
+  overlay.openAtBounds({ ...anchor, height: 240 });
+  checkBounds(184);
+  measure(1, HUD_COLLAPSED_HEIGHT);
+  checkBounds(36);
+  measure(400, HUD_SCALES.sm.height);
+  checkBounds(248);
+  overlay.setCollapsed(true);
+  measure(96, 96);
+  checkBounds(36);
+  overlay.setPeeking(true);
+  checkBounds(96);
+  overlay.setPeeking(false);
+  checkBounds(36);
+  overlay.setCollapsed(false);
+  checkBounds(96);
+  overlay.setScale('sm');
+  checkBounds(96);
+  overlay.setScale('lg');
+  checkBounds(316, 660);
+  measure(184, 184);
+  measure(null, null);
+  checkBounds(316, 660);
+  measure(184, 184);
+  overlay.setOpen(false);
+  overlay.openAtBounds({ ...anchor, height: 230 });
+  assert.deepEqual(overlay.getWindow().getBounds(), { ...anchor, width: 660, height: 230 });
+});
+
+test('HUD safe GPU mode keeps the preset size and manual mouse handling', (t) => {
+  const { overlay, invoke } = createHudWindowFixture(t, { safeGpu: true });
+  overlay.setScale('sm');
+  overlay.setOpen(true);
+  const win = overlay.getWindow();
+  win.emit('ready-to-show');
+  const other = { mainFrame: { url: 'prts://app/' } };
+  assert.throws(() => invoke('hud-overlay-passthrough', true, other), /Forbidden/);
+  assert.throws(() => invoke('hud-overlay-content-height', 76, other), /Forbidden/);
+  assert.deepEqual(overlay.setPassthrough(true), { ok: true, passthrough: false, locked: false });
+  assert.deepEqual(overlay.setContentHeight(76), { ok: true, height: 76 });
+  assert.equal(win.getBounds().height, HUD_SCALES.sm.height);
+  assert.deepEqual(win.setIgnoreMouseEvents.mock.calls.map(call => call.arguments), [[false, { forward: true }]]);
 });
 
 test('HUD overlay exposes canFocusMain and live safeGpu state flags across init and broadcasts', async (t) => {

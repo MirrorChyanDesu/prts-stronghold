@@ -7,8 +7,10 @@ import {
   buildHudMiniSummary,
   buildHudWavePlan,
   formatHudCnNumber,
+  isHudPointInsideRect,
   mergeProtocolBossOperatorRows,
   resolveHudChosenWaveRound,
+  resolveHudLegacySyncLockTransition,
 } from './hudTelemetryViewModel';
 
 test('formatHudCnNumber formats 10M+ and 10K+ values cleanly matching HUD compact style', () => {
@@ -488,4 +490,102 @@ test('resolveHudChosenWaveRound preserves endgame Boss round instead of falling 
     assert.equal(plan.displayRows[0].badgeText, `本R${String(bossRound).padStart(2, '0')}`);
     assert.equal(plan.displayRows[0].enemies[0].boss, true);
   }
+});
+
+test('isHudPointInsideRect checks hit bounds against shrunk HUD rect including padding and empty rects', () => {
+  const shrunkPanelRect = { left: 4, top: 3, right: 496, bottom: 72, width: 492, height: 69 };
+
+  // Inside shrunk 69px panel
+  assert.equal(isHudPointInsideRect(120, 40, shrunkPanelRect), true);
+  // Boundary with default pad=1
+  assert.equal(isHudPointInsideRect(3, 2, shrunkPanelRect), true);
+  // Below shrunk 69px panel inside 248px window -> outside
+  assert.equal(isHudPointInsideRect(120, 74, shrunkPanelRect), false);
+  assert.equal(isHudPointInsideRect(250, 180, shrunkPanelRect), false);
+  // Side 4px transparent padding -> outside when pad=1
+  assert.equal(isHudPointInsideRect(0, 35, shrunkPanelRect), false);
+  assert.equal(isHudPointInsideRect(499, 35, shrunkPanelRect), false);
+  // Zero-height / null / non-finite rects -> false
+  assert.equal(isHudPointInsideRect(10, 10, { left: 0, top: 0, right: 100, bottom: 0, width: 100, height: 0 }), false);
+  assert.equal(isHudPointInsideRect(10, 10, null), false);
+  assert.equal(isHudPointInsideRect(Number.NaN, 10, shrunkPanelRect), false);
+});
+
+test('resolveHudLegacySyncLockTransition handles all 5 branches for 3.0.0 legacy setLocked multiplexing', () => {
+  // 1. In-flight auto lock broadcasts are ignored ('keep')
+  assert.deepEqual(
+    resolveHudLegacySyncLockTransition({
+      nextLocked: false,
+      autoPassthrough: true,
+      manualLocked: false,
+      inFlightAutoLockCount: 1,
+    }),
+    { action: 'keep', manualLocked: false, autoPassthrough: true },
+  );
+
+  // 2. Stale pre-lock snapshot before main confirmed auto-lock -> reassert auto-lock without entering manual lock
+  assert.deepEqual(
+    resolveHudLegacySyncLockTransition({
+      nextLocked: false,
+      autoPassthrough: true,
+      manualLocked: false,
+      inFlightAutoLockCount: 0,
+      confirmedAutoLockOnMain: false,
+    }),
+    { action: 'reassert-auto-lock', manualLocked: false, autoPassthrough: true },
+  );
+
+  // 2b. External Ctrl+Shift+F10 toggled locked=false after main confirmed autoPassthrough held locked=true -> promote to manual lock
+  assert.deepEqual(
+    resolveHudLegacySyncLockTransition({
+      nextLocked: false,
+      autoPassthrough: true,
+      manualLocked: false,
+      inFlightAutoLockCount: 0,
+      confirmedAutoLockOnMain: true,
+    }),
+    { action: 'promote-manual-lock', manualLocked: true, autoPassthrough: false },
+  );
+
+  // 3. User unlocked manual lock (Ctrl+Shift+F10 or main window [解锁穿透]) -> clear manual lock
+  assert.deepEqual(
+    resolveHudLegacySyncLockTransition({
+      nextLocked: false,
+      autoPassthrough: false,
+      manualLocked: true,
+      inFlightAutoLockCount: 0,
+    }),
+    { action: 'clear-manual-lock', manualLocked: false, autoPassthrough: false },
+  );
+
+  // 4. External Ctrl+Shift+F10 locked while cursor was inside panel -> enter manual lock
+  assert.deepEqual(
+    resolveHudLegacySyncLockTransition({
+      nextLocked: true,
+      autoPassthrough: false,
+      manualLocked: false,
+      inFlightAutoLockCount: 0,
+    }),
+    { action: 'enter-manual-lock', manualLocked: true, autoPassthrough: false },
+  );
+
+  // 5. Steady-state autoPassthrough echo or already manual-locked echo -> keep
+  assert.deepEqual(
+    resolveHudLegacySyncLockTransition({
+      nextLocked: true,
+      autoPassthrough: true,
+      manualLocked: false,
+      inFlightAutoLockCount: 0,
+    }),
+    { action: 'keep', manualLocked: false, autoPassthrough: true },
+  );
+  assert.deepEqual(
+    resolveHudLegacySyncLockTransition({
+      nextLocked: true,
+      autoPassthrough: false,
+      manualLocked: true,
+      inFlightAutoLockCount: 0,
+    }),
+    { action: 'keep', manualLocked: true, autoPassthrough: false },
+  );
 });

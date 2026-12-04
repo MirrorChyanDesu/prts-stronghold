@@ -59,7 +59,10 @@ import { SeatTelemetryStrip } from './SeatTelemetryStrip';
 import {
   emulatorShortLabel,
   isEmulatorClientSource,
+  readHudAutoPassthrough,
   reportWithPlayerNames,
+  subscribeHudAutoPassthrough,
+  writeHudAutoPassthrough,
   type BattleReportsBridge,
   type ClientSource,
   type HudOverlayState,
@@ -211,6 +214,8 @@ export default function MumuDrawerApp({
   const [exported, setExported] = useState<ReportSummary | null>(null);
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [wishTick, setWishTick] = useState(0);
+  const [hudAutoPassthrough, setHudAutoPassthrough] = useState(readHudAutoPassthrough);
+  useEffect(() => subscribeHudAutoPassthrough(() => setHudAutoPassthrough(readHudAutoPassthrough())), []);
   const prevLiveKeyRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -439,11 +444,14 @@ export default function MumuDrawerApp({
 
         <div className="mumu-top-actions">
           <HotUpdateControl variant="compact" />
-          {window.electronAPI?.hud && hudState?.open && hudState?.locked && (
+          {window.electronAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough && (
             <button
               type="button"
               className="mumu-top-btn is-yellow"
-              onClick={() => void window.electronAPI?.hud?.setLocked(false)}
+              onClick={() => {
+                writeHudAutoPassthrough(false);
+                void window.electronAPI?.hud?.setLocked(false);
+              }}
               title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
             >
               <Unlock size={11} />
@@ -1151,11 +1159,14 @@ export default function MumuDrawerApp({
               悬浮窗
             </button>
           )}
-          {window.electronAPI?.hud && hudState?.open && hudState?.locked && (
+          {window.electronAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough && (
             <button
               type="button"
               className="mumu-foot-btn is-active"
-              onClick={() => void window.electronAPI?.hud?.setLocked(false)}
+              onClick={() => {
+                writeHudAutoPassthrough(false);
+                void window.electronAPI?.hud?.setLocked(false);
+              }}
               title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
             >
               <Unlock size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />

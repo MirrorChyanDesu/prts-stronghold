@@ -56,10 +56,13 @@ import { isCombatRound, summarizeBattleReport, type ReportSummary } from './batt
 import {
   emulatorShortLabel,
   isEmulatorClientSource,
+  readHudAutoPassthrough,
   reportWithPlayerNames,
   setReportPlayerNames,
   setReportSelfSeat,
+  subscribeHudAutoPassthrough,
   updateLiveReport,
+  writeHudAutoPassthrough,
   type BattleReportsBridge,
   type ClientSource,
   type HudOverlayState,
@@ -227,6 +230,8 @@ export default function TelemetryApp({
   const [pinPending, setPinPending] = useState(false);
   const [layoutPending, setLayoutPending] = useState(false);
   const [hudState, setHudState] = useState<HudOverlayState | null>(null);
+  const [hudAutoPassthrough, setHudAutoPassthrough] = useState(readHudAutoPassthrough);
+  useEffect(() => subscribeHudAutoPassthrough(() => setHudAutoPassthrough(readHudAutoPassthrough())), []);
 
   const [records, setRecords] = useState<ReportRecords>({ history: [] });
   const reportStorage = useReportPersistence({ records, setRecords, disabled: Boolean(previewApi) });
@@ -570,12 +575,15 @@ export default function TelemetryApp({
               <span>悬浮窗</span>
             </button>
           )}
-          {desktopAPI?.hud && hudState?.open && hudState?.locked && (
+          {desktopAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough && (
             <button
               type="button"
               className="lite-tool-btn is-highlight"
               title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
-              onClick={() => void desktopAPI.hud?.setLocked(false)}
+              onClick={() => {
+                writeHudAutoPassthrough(false);
+                void desktopAPI.hud?.setLocked(false);
+              }}
             >
               <Unlock size={13} />
               <span>解锁穿透</span>

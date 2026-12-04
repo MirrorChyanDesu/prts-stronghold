@@ -3772,6 +3772,7 @@
   left: 50%;
   transform: translateX(-50%);
   z-index: 70;
+  pointer-events: none;
   display: inline-flex;
   align-items: center;
   gap: 7px;

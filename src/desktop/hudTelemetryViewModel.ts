@@ -913,3 +913,47 @@ export function mergeProtocolBossOperatorRows(params: {
     bossHpPct: refHp ? Math.min(100, (r.damage * 100) / refHp) : null,
   }));
 }
+
+export function isHudPointInsideRect(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; right: number; top: number; bottom: number; width: number; height: number } | null | undefined,
+  pad = 1,
+): boolean {
+  if (!rect || rect.width <= 0 || rect.height <= 0 || !Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+    return false;
+  }
+  return clientX >= rect.left - pad
+    && clientX <= rect.right + pad
+    && clientY >= rect.top - pad
+    && clientY <= rect.bottom + pad;
+}
+
+export function resolveHudLegacySyncLockTransition(params: {
+  nextLocked: boolean;
+  autoPassthrough: boolean;
+  manualLocked: boolean;
+  inFlightAutoLockCount: number;
+  confirmedAutoLockOnMain?: boolean;
+}): {
+  action: 'keep' | 'reassert-auto-lock' | 'promote-manual-lock' | 'clear-manual-lock' | 'enter-manual-lock';
+  manualLocked: boolean;
+  autoPassthrough: boolean;
+} {
+  if (params.inFlightAutoLockCount > 0) {
+    return { action: 'keep', manualLocked: params.manualLocked, autoPassthrough: params.autoPassthrough };
+  }
+  if (!params.nextLocked && params.autoPassthrough && !params.manualLocked) {
+    if (params.confirmedAutoLockOnMain === false) {
+      return { action: 'reassert-auto-lock', manualLocked: false, autoPassthrough: true };
+    }
+    return { action: 'promote-manual-lock', manualLocked: true, autoPassthrough: false };
+  }
+  if (!params.nextLocked && params.manualLocked) {
+    return { action: 'clear-manual-lock', manualLocked: false, autoPassthrough: false };
+  }
+  if (params.nextLocked && !params.autoPassthrough && !params.manualLocked) {
+    return { action: 'enter-manual-lock', manualLocked: true, autoPassthrough: false };
+  }
+  return { action: 'keep', manualLocked: params.manualLocked, autoPassthrough: params.autoPassthrough };
+}

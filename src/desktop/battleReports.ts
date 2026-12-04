@@ -129,6 +129,8 @@ export interface HudOverlayBridge {
   getState(): Promise<HudOverlayState>;
   setOpen(flag: boolean): Promise<HudOverlayState>;
   setLocked(locked: boolean): Promise<HudOverlayState>;
+  setPassthrough?(active: boolean): Promise<{ ok: boolean; passthrough: boolean; locked: boolean }>;
+  setContentHeight?(heightPx: number | null): Promise<{ ok: boolean; height: number | null }>;
   setCollapsed?(collapsed: boolean): Promise<HudOverlayState>;
   setPeeking?(peeking: boolean): Promise<HudOverlayState>;
   setCollapseShortcut?(shortcut: string): Promise<HudOverlayState>;
@@ -137,6 +139,44 @@ export interface HudOverlayBridge {
   expandDrawer?(): Promise<HudOverlayState>;
   syncGuide(guide: { round?: number; compTitle?: string; paceTip?: string; suggestedOperators?: string[] }): Promise<HudOverlayState>;
   onState(callback: (state: HudOverlayState) => void): () => void;
+}
+
+export const HUD_AUTO_PASSTHROUGH_STORAGE_KEY = 'prts:hud-auto-passthrough';
+export const HUD_AUTO_PASSTHROUGH_EVENT = 'prts:hud-auto-passthrough-change';
+
+export function readHudAutoPassthrough(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HUD_AUTO_PASSTHROUGH_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeHudAutoPassthrough(active: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const nextVal = active ? '1' : '0';
+    if (localStorage.getItem(HUD_AUTO_PASSTHROUGH_STORAGE_KEY) === nextVal) return;
+    localStorage.setItem(HUD_AUTO_PASSTHROUGH_STORAGE_KEY, nextVal);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(HUD_AUTO_PASSTHROUGH_EVENT));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function subscribeHudAutoPassthrough(onChange: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const onStorage = (e: StorageEvent) => {
+    if (!e.key || e.key === HUD_AUTO_PASSTHROUGH_STORAGE_KEY) onChange();
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(HUD_AUTO_PASSTHROUGH_EVENT, onChange);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(HUD_AUTO_PASSTHROUGH_EVENT, onChange);
+  };
 }
 
 export interface LanSyncUsbReverseState {

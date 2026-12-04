@@ -27,11 +27,19 @@ import {
   buildHudLeakData,
   buildHudMiniSummary,
   buildHudWavePlan,
+  isHudPointInsideRect,
   mergeProtocolBossOperatorRows,
   resolveHudChosenWaveRound,
+  resolveHudLegacySyncLockTransition,
 } from './hudTelemetryViewModel';
 import { PRTS_CHART } from './prtsChartKit';
-import { emulatorShortLabel, isEmulatorClientSource, type HudOverlayState, type HudScale } from './battleReports';
+import {
+  emulatorShortLabel,
+  isEmulatorClientSource,
+  writeHudAutoPassthrough,
+  type HudOverlayState,
+  type HudScale,
+} from './battleReports';
 import { readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import './desktop.css';
 import './battleReports.css';
@@ -182,42 +190,74 @@ export default function HudStripApp({
   const [localPeeking, setLocalPeeking] = useState(false);
   const [hoverBright, setHoverBright] = useState(false);
   const [autoPassthrough, setAutoPassthrough] = useState(false);
+  const [manualLocked, setManualLocked] = useState(false);
   const autoPassthroughRef = useRef(false);
-  const pendingUnlockRef = useRef(false);
   const manualLockedRef = useRef(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const lastMouseClientRef = useRef<{ x: number; y: number } | null>(null);
+  const inFlightAutoLockCountRef = useRef(0);
+  const confirmedAutoLockOnMainRef = useRef(false);
+  const lastSentContentHeightRef = useRef(0);
   const hoverTimerRef = useRef<number | null>(null);
   const altPeekTimerRef = useRef<number | null>(null);
   const autoSwitchedBossRoundRef = useRef(0);
 
+  const isPreview = Boolean(previewState);
+  const isSafeGpu = !isPreview && Boolean(state.safeGpu);
+  const isSafeGpuRef = useRef(isSafeGpu);
+  isSafeGpuRef.current = isSafeGpu;
+
   const hasNativeCollapse = Boolean(hudApi?.setCollapsed);
+  const hasNativePassthrough = typeof hudApi?.setPassthrough === 'function';
+  const hasNativeContentHeight = typeof hudApi?.setContentHeight === 'function';
   const isCollapsed = hasNativeCollapse ? Boolean(state.collapsed) : localCollapsed;
   const isPeeking = isCollapsed && Boolean(state.peeking || localPeeking);
   const effectivelyCollapsed = isCollapsed && !isPeeking;
-  const isUiLocked = Boolean(state.locked && !autoPassthrough && !pendingUnlockRef.current);
+  const isUiLocked = previewState
+    ? Boolean(state.locked)
+    : Boolean(manualLocked || (!hasNativePassthrough && state.locked && !autoPassthrough && inFlightAutoLockCountRef.current === 0));
   const collapseShortcutLabel = state.collapseShortcut || 'Alt+Z';
 
+  const isCurrentPointInsidePanel = (pt: { x: number; y: number } | null): boolean => {
+    if (!pt) return false;
+    const rect = panelRef.current?.getBoundingClientRect();
+    return isHudPointInsideRect(pt.x, pt.y, rect, 1);
+  };
+
   const engageAutoPassthrough = (next: boolean) => {
-    if (!hudApi || hasNativeCollapse || manualLockedRef.current) return;
+    if (previewState || isSafeGpuRef.current || !hudApi || manualLockedRef.current) return;
     if (autoPassthroughRef.current === next) return;
     autoPassthroughRef.current = next;
     setAutoPassthrough(next);
-    if (next) {
-      pendingUnlockRef.current = false;
-      void hudApi.setLocked(true);
+    if (hasNativePassthrough) {
+      writeHudAutoPassthrough(false);
+      void hudApi.setPassthrough!(next);
     } else {
-      pendingUnlockRef.current = true;
-      void hudApi.setLocked(false).finally(() => {
-        pendingUnlockRef.current = false;
-      });
+      confirmedAutoLockOnMainRef.current = false;
+      writeHudAutoPassthrough(next);
+      inFlightAutoLockCountRef.current += 1;
+      void hudApi.setLocked(next)
+        .then((res) => {
+          if (next && autoPassthroughRef.current && res?.locked) {
+            confirmedAutoLockOnMainRef.current = true;
+          }
+        })
+        .finally(() => {
+          inFlightAutoLockCountRef.current = Math.max(0, inFlightAutoLockCountRef.current - 1);
+        });
     }
   };
 
   const handleRequestManualLock = () => {
     if (!hudApi || isUiLocked) return;
     manualLockedRef.current = true;
+    setManualLocked(true);
     autoPassthroughRef.current = false;
-    pendingUnlockRef.current = false;
+    confirmedAutoLockOnMainRef.current = false;
     setAutoPassthrough(false);
+    writeHudAutoPassthrough(false);
+    if (hasNativePassthrough) void hudApi.setPassthrough!(false);
     void hudApi.setLocked(true);
   };
 
@@ -227,11 +267,6 @@ export default function HudStripApp({
     if (hoverTimerRef.current !== null) {
       window.clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = null;
-    }
-    if (!nextCollapsed && autoPassthroughRef.current && hudApi && !hasNativeCollapse) {
-      autoPassthroughRef.current = false;
-      setAutoPassthrough(false);
-      void hudApi.setLocked(false);
     }
     if (hasNativeCollapse && hudApi?.setCollapsed) {
       void hudApi.setCollapsed?.(nextCollapsed);
@@ -274,8 +309,6 @@ export default function HudStripApp({
     if (altPeekTimerRef.current !== null) window.clearTimeout(altPeekTimerRef.current);
   }, []);
 
-  const isPreview = Boolean(previewState);
-  const isSafeGpu = !isPreview && Boolean(state.safeGpu);
   useEffect(() => {
     const unsubTheme = subscribeDesktopTheme(setThemeId);
     if (isPreview) {
@@ -394,11 +427,90 @@ export default function HudStripApp({
     let mounted = true;
     const syncState = (next: HudOverlayState) => {
       if (!mounted) return;
-      if (!next.locked) {
+      isSafeGpuRef.current = Boolean(next.safeGpu);
+      if (next.open === false) {
         manualLockedRef.current = false;
-        pendingUnlockRef.current = false;
-      } else if (!autoPassthroughRef.current && !pendingUnlockRef.current) {
+        setManualLocked(false);
+        autoPassthroughRef.current = false;
+        confirmedAutoLockOnMainRef.current = false;
+        setAutoPassthrough(false);
+        writeHudAutoPassthrough(false);
+        lastSentContentHeightRef.current = 0;
+        lastMouseClientRef.current = null;
+        setState(next);
+        return;
+      }
+      if (hasNativePassthrough) {
+        const nextManual = Boolean(next.locked);
+        const wasManual = manualLockedRef.current;
+        manualLockedRef.current = nextManual;
+        setManualLocked(nextManual);
+        if (nextManual) {
+          autoPassthroughRef.current = false;
+          setAutoPassthrough(false);
+        }
+        writeHudAutoPassthrough(false);
+        setState(next);
+        if (wasManual && !nextManual) {
+          engageAutoPassthrough(!isCurrentPointInsidePanel(lastMouseClientRef.current));
+        }
+        return;
+      }
+      if (next.locked && autoPassthroughRef.current) {
+        confirmedAutoLockOnMainRef.current = true;
+      }
+      const transition = resolveHudLegacySyncLockTransition({
+        nextLocked: Boolean(next.locked),
+        autoPassthrough: autoPassthroughRef.current,
+        manualLocked: manualLockedRef.current,
+        inFlightAutoLockCount: inFlightAutoLockCountRef.current,
+        confirmedAutoLockOnMain: confirmedAutoLockOnMainRef.current,
+      });
+      if (transition.action === 'reassert-auto-lock') {
+        inFlightAutoLockCountRef.current += 1;
+        void hudApi.setLocked(true)
+          .then((res) => {
+            if (autoPassthroughRef.current && res?.locked) {
+              confirmedAutoLockOnMainRef.current = true;
+            }
+          })
+          .finally(() => {
+            inFlightAutoLockCountRef.current = Math.max(0, inFlightAutoLockCountRef.current - 1);
+          });
+        setState({ ...next, locked: true });
+        return;
+      }
+      if (transition.action === 'promote-manual-lock') {
         manualLockedRef.current = true;
+        setManualLocked(true);
+        autoPassthroughRef.current = false;
+        confirmedAutoLockOnMainRef.current = false;
+        setAutoPassthrough(false);
+        writeHudAutoPassthrough(false);
+        void hudApi.setLocked(true);
+        setState({ ...next, locked: true });
+        return;
+      }
+      if (transition.action === 'clear-manual-lock') {
+        manualLockedRef.current = false;
+        setManualLocked(false);
+        autoPassthroughRef.current = false;
+        confirmedAutoLockOnMainRef.current = false;
+        setAutoPassthrough(false);
+        writeHudAutoPassthrough(false);
+        setState(next);
+        if (!isCurrentPointInsidePanel(lastMouseClientRef.current)) {
+          engageAutoPassthrough(true);
+        }
+        return;
+      }
+      if (transition.action === 'enter-manual-lock') {
+        manualLockedRef.current = true;
+        setManualLocked(true);
+        confirmedAutoLockOnMainRef.current = false;
+        writeHudAutoPassthrough(false);
+        setState(next);
+        return;
       }
       setState(next);
     };
@@ -408,36 +520,75 @@ export default function HudStripApp({
       mounted = false;
       remove();
     };
-  }, [hudApi, previewState]);
+  }, [hasNativePassthrough, hudApi, previewState]);
 
-  // 旧原生底壳（未物理缩高至 36px）兼容：利用 Electron setIgnoreMouseEvents(true, { forward: true })
-  // 鼠标移出顶部 38px 迷你条区域时自动对下方透明区开启鼠标穿透，移回 38px 胶囊条瞬间自动恢复拖拽与点击
+  useEffect(() => () => {
+    writeHudAutoPassthrough(false);
+  }, []);
+
+  // 全模式自动透明穿透与动态窗口高度同步（兼容 3.0.0 旧底壳与 3.0.1 原生底壳）
   useEffect(() => {
-    if (previewState || !hudApi || hasNativeCollapse) return;
-    if (!effectivelyCollapsed) {
-      if (autoPassthroughRef.current) {
-        autoPassthroughRef.current = false;
-        setAutoPassthrough(false);
-        if (!manualLockedRef.current) void hudApi.setLocked(false);
+    if (previewState || isSafeGpu || !hudApi || !state.open) {
+      if (!previewState && isSafeGpu) {
+        writeHudAutoPassthrough(false);
       }
       return;
     }
-    const MINI_HIT_HEIGHT = 38;
-    const onMouseMove = (event: MouseEvent) => {
-      if (manualLockedRef.current) return;
-      // 严禁监听 document mouseleave：进入 -webkit-app-region: drag (HTCAPTION) 时 Chromium 会立刻触发 mouseleave，
-      // 若在 mouseleave 中开启穿透会把刚碰到胶囊条准备拖拽的窗口瞬间锁死；仅在指针明确进入下方透明区 (clientY > 38) 时穿透。
-      if (event.clientY > MINI_HIT_HEIGHT) {
-        engageAutoPassthrough(true);
-      } else if (event.clientY >= 0) {
-        engageAutoPassthrough(false);
+    lastSentContentHeightRef.current = 0;
+
+    const syncLayoutAndHitTest = () => {
+      const el = panelRef.current;
+      const rect = el?.getBoundingClientRect();
+      if (hasNativeContentHeight && !effectivelyCollapsed && rect && rect.height > 0) {
+        const totalH = Math.ceil(rect.height + 6);
+        if (totalH !== lastSentContentHeightRef.current) {
+          lastSentContentHeightRef.current = totalH;
+          void hudApi.setContentHeight!(totalH);
+        }
+      }
+      if (!manualLockedRef.current) {
+        const inside = isCurrentPointInsidePanel(lastMouseClientRef.current);
+        engageAutoPassthrough(!inside);
       }
     };
+
+    syncLayoutAndHitTest();
+
+    const onMouseMove = (event: MouseEvent) => {
+      lastMouseClientRef.current = { x: event.clientX, y: event.clientY };
+      if (manualLockedRef.current) return;
+      engageAutoPassthrough(!isCurrentPointInsidePanel(lastMouseClientRef.current));
+    };
+
+    const onMouseLeave = (event: MouseEvent) => {
+      if (manualLockedRef.current || effectivelyCollapsed) return;
+      const headerBottom = headerRef.current?.getBoundingClientRect().bottom ?? 34;
+      const pt = { x: event.clientX, y: event.clientY };
+      if (event.clientY > headerBottom + 4 && !isCurrentPointInsidePanel(pt)) {
+        lastMouseClientRef.current = pt;
+        engageAutoPassthrough(true);
+      }
+    };
+
     window.addEventListener('mousemove', onMouseMove, true);
+    document.addEventListener('mouseleave', onMouseLeave);
+
+    const observedEl = panelRef.current;
+    const ro = typeof ResizeObserver !== 'undefined' && observedEl
+      ? new ResizeObserver(() => {
+          syncLayoutAndHitTest();
+        })
+      : null;
+    if (ro && observedEl) {
+      ro.observe(observedEl);
+    }
+
     return () => {
       window.removeEventListener('mousemove', onMouseMove, true);
+      document.removeEventListener('mouseleave', onMouseLeave);
+      ro?.disconnect();
     };
-  }, [effectivelyCollapsed, hasNativeCollapse, hudApi, previewState]);
+  }, [activeScale, effectivelyCollapsed, hasNativeContentHeight, hudApi, isSafeGpu, previewState, state.open, state.scale]);
 
   useEffect(() => {
     if (previewState) setActiveTab(toHudTab(initialPage));
@@ -455,7 +606,7 @@ export default function HudStripApp({
   }, [previewState]);
 
   const handleSelectTab = (tab: HudTab) => {
-    if (state.locked) return;
+    if (isUiLocked) return;
     setActiveTab(tab);
     setExpandedBondSeat(null);
     if (!previewState) {
@@ -602,10 +753,10 @@ export default function HudStripApp({
 
   // 锁定鼠标穿透时自动收起全波次展开态，防止锁定状态下卡在长滚轮视图
   useEffect(() => {
-    if (state.locked && showAllWaves) {
+    if (isUiLocked && showAllWaves) {
       setShowAllWaves(false);
     }
-  }, [showAllWaves, state.locked]);
+  }, [isUiLocked, showAllWaves]);
 
   // 3. Intel Tab: Deck Pool tracked operators
   const matchKey = buildDeckMatchKey(parsed);
@@ -768,16 +919,16 @@ export default function HudStripApp({
       ? (!leakCumulative || leakData.totalEscaped > 0 ? '#ff7a00' : (isLiteBrand ? '#22d3ee' : '#00e5ff'))
       : brandAccent;
   const baseThemeBg = themeId === 'protocol'
-    ? (state.locked ? 'rgba(9, 20, 23, 0.85)' : 'rgba(11, 24, 27, 0.96)')
+    ? (isUiLocked ? 'rgba(9, 20, 23, 0.85)' : 'rgba(11, 24, 27, 0.96)')
     : themeId === 'ursus'
-      ? (state.locked ? 'rgba(22, 16, 13, 0.86)' : 'rgba(26, 19, 15, 0.96)')
+      ? (isUiLocked ? 'rgba(22, 16, 13, 0.86)' : 'rgba(26, 19, 15, 0.96)')
       : themeId === 'closure'
-        ? (state.locked ? 'rgba(11, 14, 42, 0.85)' : 'rgba(14, 17, 50, 0.96)')
-        : (state.locked ? 'rgba(11, 14, 20, 0.84)' : 'rgba(12, 16, 23, 0.96)');
+        ? (isUiLocked ? 'rgba(11, 14, 42, 0.85)' : 'rgba(14, 17, 50, 0.96)')
+        : (isUiLocked ? 'rgba(11, 14, 20, 0.84)' : 'rgba(12, 16, 23, 0.96)');
   const shellBg = effectiveTab === 'dps'
-    ? (state.locked ? 'rgba(24, 10, 13, 0.84)' : 'rgba(20, 10, 14, 0.96)')
+    ? (isUiLocked ? 'rgba(24, 10, 13, 0.84)' : 'rgba(20, 10, 14, 0.96)')
     : effectiveTab === 'leak' && (!leakCumulative || leakData.totalEscaped > 0)
-      ? (state.locked ? 'rgba(24, 15, 8, 0.84)' : 'rgba(22, 14, 9, 0.96)')
+      ? (isUiLocked ? 'rgba(24, 15, 8, 0.84)' : 'rgba(22, 14, 9, 0.96)')
       : baseThemeBg;
 
   const maxOpDisplay = activeScale === 'sm' ? 5 : 6;
@@ -790,7 +941,7 @@ export default function HudStripApp({
 
   const maxSelectableRound = Math.max(1, Math.min(15, parsed?.current || parsed?.rounds.at(-1)?.number || roundNo || 15));
   const stepLeakRound = (delta: number) => {
-    if (state.locked) return;
+    if (isUiLocked) return;
     if (leakCumulative) {
       setLeakCumulative(false);
       setLeakSelectedRound(maxSelectableRound);
@@ -816,7 +967,7 @@ export default function HudStripApp({
 
   const isAsciiBadge = /^[A-Z0-9·-]+$/.test(badgeLabel);
   const handleCycleScale = () => {
-    if (state.locked) return;
+    if (isUiLocked) return;
     const next = nextHudScale(activeScale);
     setLocalScale(next);
     if (hudApi?.setScale) {
@@ -891,7 +1042,8 @@ export default function HudStripApp({
     <div
       style={{
         width: previewState ? `${scaleSpec.width}px` : '100vw',
-        height: previewState ? `${effectivelyCollapsed ? HUD_COLLAPSED_WINDOW_HEIGHT : scaleSpec.height}px` : '100vh',
+        height: previewState ? `${effectivelyCollapsed ? HUD_COLLAPSED_WINDOW_HEIGHT : scaleSpec.height}px` : (isSafeGpu ? '100vh' : 'auto'),
+        maxHeight: previewState ? undefined : `${effectivelyCollapsed ? HUD_COLLAPSED_WINDOW_HEIGHT : scaleSpec.height}px`,
         boxSizing: 'border-box',
         padding: '3px 4px',
         background: isSafeGpu ? '#0b0e14' : 'transparent',
@@ -905,6 +1057,7 @@ export default function HudStripApp({
     >
       {effectivelyCollapsed ? (
         <div
+          ref={(el) => { panelRef.current = el; }}
           className={`d-hud-mini-bar${isUiLocked ? ' is-locked' : ''}${hoverBright && !isUiLocked ? ' is-hover-bright' : ''}`}
           data-tone={miniSummary.tone}
           data-brand={isLiteBrand ? 'lite' : 'full'}
@@ -983,13 +1136,14 @@ export default function HudStripApp({
         </div>
       ) : (
       <section
+        ref={(el) => { panelRef.current = el; }}
         style={{
           height: isSafeGpu ? '100%' : 'auto',
-          maxHeight: '100%',
+          maxHeight: isSafeGpu ? '100%' : `${scaleSpec.height - 6}px`,
           display: 'flex',
           flexDirection: 'column',
           background: shellBg,
-          border: `1px solid ${state.locked ? `${themeAccent}66` : `${themeAccent}88`}`,
+          border: `1px solid ${isUiLocked ? `${themeAccent}66` : `${themeAccent}88`}`,
           borderLeft: `3px solid ${themeAccent}`,
           borderRadius: '2px',
           color: '#f1f5f9',
@@ -998,6 +1152,7 @@ export default function HudStripApp({
       >
         {/* Top Compact Header (Left toggle anchor strictly aligned with collapsed mini-bar at Δx=0, Δy=0) */}
         <header
+          ref={headerRef}
           onDoubleClick={handleToggleCollapsed}
           style={{
             flex: 'none',
@@ -1008,14 +1163,14 @@ export default function HudStripApp({
             gap: '5px',
             padding: '0 8px 0 6px',
             borderBottom: '1px solid rgba(45, 54, 68, 0.78)',
-            WebkitAppRegion: state.locked ? 'no-drag' : 'drag',
+            WebkitAppRegion: isUiLocked ? 'no-drag' : 'drag',
             fontFamily: 'var(--font-sans)',
             fontSize: fs(12),
           } as React.CSSProperties}
         >
           <button
             type="button"
-            className={`d-hud-fold-btn${state.locked ? ' is-locked' : ''}`}
+            className={`d-hud-fold-btn${isUiLocked ? ' is-locked' : ''}`}
             data-hud-fold-btn="true"
             aria-expanded="true"
             aria-label="折叠为迷你条"
@@ -1058,7 +1213,7 @@ export default function HudStripApp({
           )}
 
           {/* Unified Mode Capsule */}
-          {parsed && !state.locked && (
+          {parsed && !isUiLocked && (
             <div
               role="tablist"
               aria-label="悬浮条视图切换"
@@ -1109,7 +1264,7 @@ export default function HudStripApp({
             </div>
           )}
 
-          {state.locked ? (
+          {isUiLocked ? (
             <span style={{ color: themeAccent, fontSize: fs(11), fontFamily: 'var(--font-sans)', flexShrink: 0, whiteSpace: 'nowrap' }}>
               穿透 · {state.shortcut}
             </span>
@@ -1231,7 +1386,7 @@ export default function HudStripApp({
           style={{
             flex: isSafeGpu ? '1 1 auto' : '0 1 auto',
             minHeight: 0,
-            overflowY: Boolean(parsed) && effectiveTab === 'intel' && showAllWaves && !state.locked ? 'auto' : 'hidden',
+            overflowY: Boolean(parsed) && effectiveTab === 'intel' && showAllWaves && !isUiLocked ? 'auto' : 'hidden',
             overflowX: 'hidden',
             display: 'flex',
             flexDirection: 'column',
@@ -1403,7 +1558,7 @@ export default function HudStripApp({
                   </span>
                 </div>
 
-                {!soloMode && opRows.length > 0 && bossTeamData.teamTotal > 0 && !state.locked && (
+                {!soloMode && opRows.length > 0 && bossTeamData.teamTotal > 0 && !isUiLocked && (
                   <div
                     style={{
                       display: 'inline-flex',
@@ -1592,7 +1747,7 @@ export default function HudStripApp({
                 >
                   <button
                     type="button"
-                    disabled={state.locked}
+                    disabled={isUiLocked}
                     onClick={() => setLeakCumulative(true)}
                     style={{
                       padding: '1px 7px',
@@ -1602,7 +1757,7 @@ export default function HudStripApp({
                       lineHeight: 1.2,
                       border: 'none',
                       borderRadius: '1px',
-                      cursor: state.locked ? 'default' : 'pointer',
+                      cursor: isUiLocked ? 'default' : 'pointer',
                       background: leakCumulative ? (isLiteBrand ? '#22d3ee' : '#00e5ff') : 'transparent',
                       color: leakCumulative ? '#0b0d11' : '#94a3b8',
                     }}
@@ -1611,7 +1766,7 @@ export default function HudStripApp({
                   </button>
                   <button
                     type="button"
-                    disabled={state.locked}
+                    disabled={isUiLocked}
                     onClick={() => { setLeakCumulative(false); setLeakSelectedRound(roundNo); }}
                     style={{
                       padding: '1px 7px',
@@ -1621,7 +1776,7 @@ export default function HudStripApp({
                       lineHeight: 1.2,
                       border: 'none',
                       borderRadius: '1px',
-                      cursor: state.locked ? 'default' : 'pointer',
+                      cursor: isUiLocked ? 'default' : 'pointer',
                       background: !leakCumulative ? '#ff7a00' : 'transparent',
                       color: !leakCumulative ? '#0b0d11' : '#94a3b8',
                     }}
@@ -1630,7 +1785,7 @@ export default function HudStripApp({
                   </button>
                 </div>
 
-                {!state.locked && (
+                {!isUiLocked && (
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                     <button
                       type="button"
@@ -1705,7 +1860,7 @@ export default function HudStripApp({
                       ? '0'
                       : metricText({ value: card.leaked, quality: card.leakQuality });
                     const allBondsTitle = formatCovenantsTooltip(card.bonds.all);
-                    const bondsExpanded = !state.locked && expandedBondSeat === card.seat && card.bonds.all.length > 0;
+                    const bondsExpanded = !isUiLocked && expandedBondSeat === card.seat && card.bonds.all.length > 0;
                     return (
                       <div
                         key={card.seat}
@@ -1806,7 +1961,7 @@ export default function HudStripApp({
                               );
                             })}
                             {card.bonds.hiddenCount > 0 && (
-                              state.locked ? (
+                              isUiLocked ? (
                                 <span
                                   title={allBondsTitle}
                                   style={{
@@ -2098,7 +2253,7 @@ export default function HudStripApp({
                           : `// 近期出怪 · ${waveDisplayRows.map(w => `R${w.round}`).join(' · ')}`}
                       </span>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                        {allWaveRounds.length > 1 && !state.locked && (
+                        {allWaveRounds.length > 1 && !isUiLocked && (
                           <button
                             type="button"
                             onClick={() => setShowAllWaves(v => !v)}

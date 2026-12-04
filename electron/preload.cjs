@@ -98,6 +98,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       getState: () => ipcRenderer.invoke('hud-overlay-get'),
       setOpen: (flag) => ipcRenderer.invoke('hud-overlay-open', Boolean(flag)),
       setLocked: (locked) => ipcRenderer.invoke('hud-overlay-lock', Boolean(locked)),
+      setPassthrough: (active) => ipcRenderer.invoke('hud-overlay-passthrough', Boolean(active)),
+      setContentHeight: (heightPx) => ipcRenderer.invoke('hud-overlay-content-height', heightPx),
       setCollapsed: (collapsed) => ipcRenderer.invoke('hud-overlay-collapse', Boolean(collapsed)),
       setPeeking: (peeking) => ipcRenderer.invoke('hud-overlay-peek', Boolean(peeking)),
       setCollapseShortcut: (shortcut) => ipcRenderer.invoke('hud-overlay-collapse-shortcut', shortcut),

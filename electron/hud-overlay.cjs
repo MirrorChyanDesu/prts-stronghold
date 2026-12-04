@@ -270,7 +270,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
 
   function applyAnchoredSize() {
     if (!hudWindow || hudWindow.isDestroyed()) return;
-    const target = getHudDimensions(state.scale, isEffectivelyCollapsed());
+    const target = getEffectiveHudDimensions();
     const prev = hudWindow.getBounds();
     const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: prev });
     const nextBounds = computeAnchoredHudBounds({ ...prev, ...userAnchorPosition }, target, workArea);
@@ -308,21 +308,58 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   }
 
   let appliedLocked = null;
-  function syncWindowLockFlags(locked) {
+  let autoPassthrough = false;
+  let dynamicContentHeight = null;
+
+  function syncWindowLockFlags() {
     if (!hudWindow || hudWindow.isDestroyed()) return;
-    const nextLocked = Boolean(locked);
-    if (appliedLocked !== nextLocked) {
-      hudWindow.setIgnoreMouseEvents(nextLocked, { forward: true });
-      hudWindow.setFocusable(!nextLocked);
+    const effectiveIgnore = Boolean(state.locked || (!state.safeGpu && autoPassthrough));
+    if (appliedLocked !== effectiveIgnore) {
+      hudWindow.setIgnoreMouseEvents(effectiveIgnore, { forward: true });
+      hudWindow.setFocusable(!effectiveIgnore);
       hudWindow.setAlwaysOnTop(true, 'screen-saver');
-      appliedLocked = nextLocked;
+      appliedLocked = effectiveIgnore;
     }
   }
 
   function applyLockState(locked) {
     state = { ...state, locked: Boolean(locked) };
-    syncWindowLockFlags(state.locked);
+    syncWindowLockFlags();
     return broadcast();
+  }
+
+  function setPassthrough(flag) {
+    if (disposed) return { ok: false, passthrough: false, locked: state.locked };
+    const nextPassthrough = Boolean(flag) && !state.safeGpu;
+    if (autoPassthrough !== nextPassthrough) {
+      autoPassthrough = nextPassthrough;
+      syncWindowLockFlags();
+    }
+    return { ok: true, passthrough: autoPassthrough, locked: state.locked };
+  }
+
+  function getEffectiveHudDimensions() {
+    const collapsed = isEffectivelyCollapsed();
+    const base = getHudDimensions(state.scale, collapsed);
+    if (collapsed || state.safeGpu || !Number.isFinite(dynamicContentHeight) || dynamicContentHeight <= 0) {
+      return base;
+    }
+    const clampedH = Math.max(HUD_COLLAPSED_HEIGHT, Math.min(base.height, Math.ceil(dynamicContentHeight)));
+    return { width: base.width, height: clampedH };
+  }
+
+  function setContentHeight(rawHeight) {
+    if (disposed) return { ok: false, height: null };
+    if (rawHeight === null || rawHeight === undefined) {
+      dynamicContentHeight = null;
+    } else {
+      const num = Number(rawHeight);
+      if (!Number.isFinite(num) || num <= 0) return { ok: false, height: dynamicContentHeight };
+      const maxH = HUD_SCALES[normalizeHudScale(state.scale) || 'md'].height;
+      dynamicContentHeight = Math.max(HUD_COLLAPSED_HEIGHT, Math.min(maxH, Math.ceil(num)));
+    }
+    applyAnchoredSize();
+    return { ok: true, height: dynamicContentHeight };
   }
 
   function getScaleBounds() {
@@ -352,14 +389,14 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     const wasVisible = hudWindow.isVisible();
     if (!wasVisible) {
       hudWindow.showInactive();
-      syncWindowLockFlags(state.locked);
+      syncWindowLockFlags();
       try {
         hudWindow.moveTop();
       } catch {
         // ignore z-order errors
       }
     } else {
-      syncWindowLockFlags(state.locked);
+      syncWindowLockFlags();
     }
   }
 
@@ -462,6 +499,8 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       clearReadyShowTimer();
       stopPeekWatcher();
       hudWindow = null;
+      autoPassthrough = false;
+      dynamicContentHeight = null;
       appliedLocked = null;
       if (!disposed) {
         state = { ...state, open: false, locked: false, peeking: false, drawerCollapsed: false };
@@ -505,6 +544,9 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       hudWindow.close();
       hudWindow = null;
     }
+    autoPassthrough = false;
+    dynamicContentHeight = null;
+    appliedLocked = null;
     state = { ...state, open: false, locked: false, peeking: false, drawerCollapsed: false };
     if (wasDrawerCollapsed) onCloseWhileCollapsed?.();
     return broadcast();
@@ -529,9 +571,12 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     ) {
       const preset = getScaleBounds();
       const width = Number.isFinite(bounds.width) && bounds.width > 0 ? Math.round(bounds.width) : preset.width;
-      const height = isEffectivelyCollapsed()
-        ? HUD_COLLAPSED_HEIGHT
-        : (Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : preset.height);
+      let height = Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : preset.height;
+      if (isEffectivelyCollapsed()) {
+        height = HUD_COLLAPSED_HEIGHT;
+      } else if (!state.safeGpu && Number.isFinite(dynamicContentHeight) && dynamicContentHeight > 0) {
+        height = getEffectiveHudDimensions().height;
+      }
       const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: bounds });
       const clamped = clampHudBoundsToWorkArea({ x: Math.round(bounds.x), y: Math.round(bounds.y), width, height }, workArea);
       userAnchorPosition = { x: Math.round(bounds.x), y: Math.round(bounds.y) };
@@ -618,6 +663,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     if (disposed) return state;
     const normalized = normalizeHudScale(nextScale);
     if (!normalized) return state;
+    if (normalized !== state.scale) dynamicContentHeight = null;
     state = { ...state, scale: normalized };
     persistPrefs({ scale: normalized });
     applyAnchoredSize();
@@ -707,6 +753,14 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     if (!isTrustedSender(event)) throw new Error('Forbidden');
     return applyLockState(locked);
   });
+  ipcMain.handle('hud-overlay-passthrough', (event, active) => {
+    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    return setPassthrough(active);
+  });
+  ipcMain.handle('hud-overlay-content-height', (event, heightPx) => {
+    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    return setContentHeight(heightPx);
+  });
   ipcMain.handle('hud-overlay-collapse', (event, collapsed) => {
     if (!isTrustedSender(event)) throw new Error('Forbidden');
     return setCollapsed(collapsed);
@@ -742,6 +796,8 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     getWindow: () => hudWindow,
     getScaleBounds,
     setOpen,
+    setPassthrough,
+    setContentHeight,
     setScale,
     setCollapsed,
     setPeeking,
