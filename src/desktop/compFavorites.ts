@@ -1,5 +1,6 @@
+import { buildOperatorSearchIndex, matchesOperatorQuery } from '../data/operatorSearchAlias';
 import type { MetaCompGuide } from '../data/strongholdData';
-import { resolveCompSequence, type CompSequenceId } from '../data/seasonCatalog';
+import { resolveCompSequence, type CompSequenceId } from '../data/seasonMeta';
 import type { CompBanEvaluation } from '../utils/tacticalLogic';
 
 const FAVORITES_KEY = 'stronghold.comp.favorites.v1';
@@ -62,6 +63,16 @@ export function resolveCompSourceKind(comp: Pick<MetaCompGuide, 'id' | 'sourceKi
   return 'builtin';
 }
 
+const operatorSearchIndexCache = new Map<string, string>();
+function getOperatorSearchIndex(name: string): string {
+  let cached = operatorSearchIndexCache.get(name);
+  if (cached === undefined) {
+    cached = buildOperatorSearchIndex(name, '', '');
+    operatorSearchIndexCache.set(name, cached);
+  }
+  return cached;
+}
+
 function matchesSearchQuery(comp: MetaCompGuide, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
@@ -74,10 +85,10 @@ function matchesSearchQuery(comp: MetaCompGuide, query: string): boolean {
   if (comp.strategist.toLowerCase().includes(q)) return true;
   if (comp.covenants.some(c => c.toLowerCase().includes(q))) return true;
   if (comp.cardCovenants?.some(c => c.toLowerCase().includes(q))) return true;
-  if (comp.coverOps?.some(op => op.toLowerCase().includes(q))) return true;
+  if (comp.coverOps?.some(op => matchesOperatorQuery(getOperatorSearchIndex(op), q))) return true;
   for (const phase of comp.phases) {
-    if (phase.fieldOperators.some(op => op.name.toLowerCase().includes(q))) return true;
-    if (phase.benchOperators.some(op => op.name.toLowerCase().includes(q))) return true;
+    if (phase.fieldOperators.some(op => matchesOperatorQuery(getOperatorSearchIndex(op.name), q))) return true;
+    if (phase.benchOperators.some(op => matchesOperatorQuery(getOperatorSearchIndex(op.name), q))) return true;
   }
   return false;
 }

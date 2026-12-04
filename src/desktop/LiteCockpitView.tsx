@@ -39,6 +39,8 @@ import {
   type DeckPoolOperator,
 } from './combatTelemetry';
 import { computeEquipOdds, computeOperatorOdds } from './deckPoolMath';
+import { normalizeOperatorName } from './covenantBonds';
+import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
 import { EquipIcon } from './EquipIcon';
 import { PRTS_CHART } from './prtsChartKit';
 import type { ReportRecord, ReportSeat, ReportStatus } from './battleReports';
@@ -222,20 +224,14 @@ export function LiteCockpitView({
       .map(s => ({ seat: s, dmg: row.bossDamage[s] ?? row.bossUplink[s] ?? 0, pct: row.bossPercent[s] ?? 0 }))
       .filter(item => item.dmg > 0 || item.pct > 0);
     const totalDmg = seatDmg.reduce((s, item) => s + item.dmg, 0);
-    const hits = row.bossOfficial.length ? row.bossOfficial : row.bossUplinkRows;
-    const byOp = new Map<string, { name: string; damage: number; seat: number }>();
-    for (const h of hits) {
-      if (h.damage <= 0) continue;
-      const k = `${h.seat}:${h.charId || h.identifier}`;
-      const prev = byOp.get(k);
-      const name = h.operatorName || `干员 #${h.identifier}`;
-      if (!prev) byOp.set(k, { name, damage: h.damage, seat: h.seat });
-      else prev.damage += h.damage;
-    }
-    const topOps = [...byOp.entries()]
-      .sort((a, b) => b[1].damage - a[1].damage)
-      .slice(0, 5)
-      .map(([k, v]) => ({ key: k, ...v }));
+    const topOps = mergeProtocolBossOperatorRows({
+      officialHits: row.bossOfficial,
+      uplinkHits: row.bossUplinkRows,
+      bossHp: row.bossHp && row.bossHp > 0 ? row.bossHp : null,
+      normalizeName: raw => normalizeOperatorName(raw) || raw,
+      resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
+      selfSeat: report.self,
+    }).slice(0, 5);
     return { roundNo: bossRoundNo, seatDmg, totalDmg, bossHp: row.bossHp, topOps };
   }, [bossRoundNo, report, solo]);
 

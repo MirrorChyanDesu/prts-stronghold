@@ -100,6 +100,15 @@ export function readBestNativeLiveRound(eventDetail?: unknown): number | null {
   return candidates.length > 0 ? Math.max(...candidates) : null;
 }
 
+export function isOverlayRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URLSearchParams(window.location.search).get('overlay') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export interface RoundScannerController {
   scan: RoundScan | null;
   preview: string;
@@ -113,12 +122,15 @@ export function useRoundScannerSync(
   progress: RefObject<RoundSyncProgress>,
   onRound: (round: number) => void,
   enabled = true,
+  compId?: string | null,
 ): RoundScannerController {
   const [scan, setScan] = useState<RoundScan | null>(null);
   const [preview, setPreview] = useState('');
   const [pending, updatePending] = useState<number | null>(progress.current.pending);
+  const [docHidden, setDocHidden] = useState(() => typeof document !== 'undefined' && Boolean(document.hidden));
   const lastRawRef = useRef('');
   const lastPreviewRef = useRef('');
+  const prevCompIdRef = useRef<string | null | undefined>(compId);
   const onRoundRef = useRef(onRound);
   onRoundRef.current = onRound;
   const setPending = useCallback((value: number | null) => {
@@ -126,11 +138,16 @@ export function useRoundScannerSync(
     updatePending(value);
   }, [progress]);
   const native = typeof window !== 'undefined' ? window.PRTSRound : undefined;
+  const isActiveScan = Boolean(
+    scan && ['permission', 'capturing', 'calibrating', 'scanning'].includes(scan.status),
+  );
+  const overlayRuntime = isOverlayRuntime();
+  const pollIntervalMs = overlayRuntime && docHidden && !isActiveScan ? 1400 : 700;
 
   useEffect(() => {
     if (!native || !enabled) return;
     const poll = (force = false) => {
-      if (!force && typeof document !== 'undefined' && document.hidden) return;
+      if (!force && !overlayRuntime && typeof document !== 'undefined' && document.hidden) return;
       try {
         const raw = native.getState();
         if (!force && raw === lastRawRef.current) return;
@@ -171,12 +188,14 @@ export function useRoundScannerSync(
       resetAndPoll();
     };
     const onVisibility = () => {
-      if (typeof document !== 'undefined' && !document.hidden) {
+      const hidden = typeof document !== 'undefined' && Boolean(document.hidden);
+      setDocHidden(hidden);
+      if (!hidden) {
         resetAndPoll();
       }
     };
     poll(false);
-    const timer = window.setInterval(() => poll(false), 700);
+    const timer = window.setInterval(() => poll(false), pollIntervalMs);
     window.addEventListener('prts-overlay-expanded', onExpanded);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibility);
@@ -188,9 +207,15 @@ export function useRoundScannerSync(
         document.removeEventListener('visibilitychange', onVisibility);
       }
     };
-  }, [enabled, native, progress]);
+  }, [enabled, native, overlayRuntime, pollIntervalMs, progress]);
 
   useEffect(() => {
+    if (prevCompIdRef.current !== compId) {
+      prevCompIdRef.current = compId;
+      progress.current.handled = '';
+      progress.current.synchronized = false;
+      setPending(null);
+    }
     if (!enabled || !scan) return;
     if (progress.current.id !== scan.id) {
       progress.current = { id: scan.id, handled: '', synchronized: false, pending: null };
@@ -211,7 +236,7 @@ export function useRoundScannerSync(
       setPending(scan.round);
     }
     progress.current.synchronized = true;
-  }, [enabled, progress, round, scan, setPending]);
+  }, [compId, enabled, progress, round, scan, setPending]);
 
   const close = useCallback(() => {
     native?.stop();

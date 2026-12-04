@@ -186,14 +186,12 @@
 .d-report-npcap-hint { flex-basis:100%; color:#f6c54a; font-size:12px; line-height:1.5; }
 .d-opening-preview > button { justify-self:start; margin-top:5px; }.d-report-shell .d-primary { background:var(--report-active); border-color:var(--report-active); color:#101217; }
 .d-report-empty { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; padding:8px 10px; background:var(--bg-panel); color:var(--d-muted); }
-.d-report-leader { width:100%; display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; padding:7px 12px; background:var(--bg-panel); border:1px solid var(--border-hairline); border-left:3px solid var(--report-active); border-radius:2px; text-align:left; cursor:pointer; transition:border-color .15s,background .15s; }
-.d-report-leader:hover { border-color:var(--report-active); background:#171d26; }
+.d-report-leader { width:100%; display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; padding:7px 12px; background:var(--bg-panel); border:1px solid var(--border-hairline); border-left:3px solid var(--report-active); border-radius:2px; text-align:left; }
 .d-leader-name { font-size:14px; font-weight:700; color:#f3f5f8; white-space:nowrap; }
 .d-leader-stats { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px 14px; font-size:12px; font-variant-numeric:tabular-nums; }
 .d-leader-stats > span { display:inline-flex; align-items:baseline; gap:4px; white-space:nowrap; }
 .d-leader-stats small { color:var(--d-muted); font-size:11px; }
 .d-leader-stats b { color:#e8ebef; font:700 13px var(--font-mono); }
-.d-leader-more { margin-left:auto; display:inline-flex; align-items:center; gap:2px; font-size:12px; font-weight:600; color:var(--report-active); white-space:nowrap; }
 .d-report-table { overflow:auto; }
 .d-report-table table { width:100%; text-align:left; border-collapse:separate; border-spacing:0; font-size:12px; font-variant-numeric:tabular-nums; }
 .d-report-table th, .d-report-table td { padding:5px 8px; border-bottom:1px solid var(--border-hairline); }
@@ -368,9 +366,12 @@
 .d-boss-contrib-item { display:grid; grid-template-columns:8px minmax(0,1fr) auto auto; align-items:center; gap:7px; padding:4px 7px; background:#0e1218; border:1px solid #1e2531; border-radius:2px; font-variant-numeric:tabular-nums; }
 .d-boss-contrib-item[data-self="true"] { border-left:2px solid #d8bf4b; background:#12161e; }
 .d-boss-contrib-item > i { display:block; width:8px; height:8px; border-radius:1px; }
-.d-boss-contrib-name { min-width:0; font-size:12px; color:#dde4ee; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.d-boss-contrib-item > b { font:700 12px var(--font-mono); color:#f1f5f9; }
-.d-boss-contrib-item > small { font:600 10.5px var(--font-mono); color:var(--d-muted); min-width:3.8em; text-align:right; }
+.d-boss-contrib-name { min-width:0; flex:1 1 auto; font-size:12px; color:#dde4ee; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.d-boss-contrib-name > .d-report-seat { display:flex; width:100%; min-width:0; max-width:100%; align-items:baseline; gap:0; }
+.d-boss-contrib-name > .d-report-seat > .d-report-seat-name { min-width:0; flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; word-break:normal; }
+.d-boss-contrib-name > .d-report-seat > small { flex:none; margin-left:6px; }
+.d-boss-contrib-item > b { flex:none; font:700 12px var(--font-mono); color:#f1f5f9; white-space:nowrap; }
+.d-boss-contrib-item > small { flex:none; font:600 10.5px var(--font-mono); color:var(--d-muted); min-width:3.8em; text-align:right; white-space:nowrap; }
 .d-boss-dead-strip { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:5px 8px; background:#0c1016; border:1px dashed #242d3a; border-radius:2px; font-size:11px; }
 .d-boss-dead-label { display:inline-flex; align-items:center; gap:4px; color:#8894a6; font-weight:600; flex:none; }
 .d-boss-dead-tags { display:flex; flex-wrap:wrap; gap:5px; }
@@ -1119,6 +1120,13 @@ html.prts-hud-transparent body,
 html.prts-hud-transparent #root {
   background: transparent !important;
   background-color: transparent !important;
+  background-image: none !important;
+}
+html.prts-hud-safe-gpu,
+html.prts-hud-safe-gpu body,
+html.prts-hud-safe-gpu #root {
+  background: #0b0e14 !important;
+  background-color: #0b0e14 !important;
   background-image: none !important;
 }
 .d-hud-fold-btn {

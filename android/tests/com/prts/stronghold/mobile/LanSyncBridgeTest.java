@@ -41,7 +41,7 @@ public final class LanSyncBridgeTest {
             check("fixture".equals(pair.getString("product")) && "android".equals(pair.getString("hostKind")), "pair identity");
             JSONObject idle = request(port, "state", pin, 200);
             check(idle.has("report") && idle.isNull("report") && idle.isNull("mobileCapture"), "idle snapshot");
-            LanHostServer.syncGuide("{\"currentRound\":8,\"compTitle\":\"demo\"}");
+            LanHostServer.syncGuide("{\"currentRound\":8,\"compTitle\":\"demo\",\"paceTip\":\"推荐 3 本 · 【推导】稳血过渡（推导）(推导) [推导]\"}");
             StrongholdWireDecoder.Event event = new StrongholdWireDecoder.Event("phase");
             event.messageId = 300;
             event.round = 8;
@@ -55,7 +55,10 @@ public final class LanSyncBridgeTest {
             BattleCaptureState.accept(event);
             JSONObject live = request(port, "state", pin, 200);
             JSONObject report = live.getJSONObject("report");
-            check(live.getLong("seq") > idle.getLong("seq") && live.getJSONObject("guide").getInt("currentRound") == 8, "guide and capture updates");
+            check(live.getLong("seq") > idle.getLong("seq")
+                && live.getJSONObject("guide").getInt("currentRound") == 8
+                && "推荐 3 本 · 稳血过渡".equals(live.getJSONObject("guide").getString("paceTip")),
+                "guide, cleaned paceTip, and capture updates");
             check(report.getJSONObject("capture").getInt("self") == 2 && live.getJSONObject("mobileCapture").getInt("round") == 8, "capture seat and round");
             JSONObject config = report.getJSONObject("battle_config");
             check("mode_multi".equals(config.getString("mode_id")) && "yanShip".equals(config.getJSONArray("banned_bonds").getString(0)), "report mode and bans");

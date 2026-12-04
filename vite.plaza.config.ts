@@ -58,6 +58,14 @@ function buildSlimOperatorReferenceMetaSource(): string {
   ].join('\n');
 }
 
+function buildSlimTacticalOperatorsExpr(): string {
+  const raw = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT_DIR, 'src/data/pactEncyclopediaData.json'), 'utf8'),
+  ) as { operators: { name: string; bonds: string[] }[] };
+  const slim = (raw.operators || []).map(op => ({ name: op.name, bonds: op.bonds }));
+  return JSON.stringify(slim);
+}
+
 function plazaPagesPlugin(): Plugin {
   const iconSource = path.resolve(ROOT_DIR, 'products/stronghold/public', STRONGHOLD_MANIFEST.faviconFile);
   const outDir = path.resolve(ROOT_DIR, 'dist-plaza');
@@ -71,6 +79,13 @@ function plazaPagesPlugin(): Plugin {
       // 0. Replace full 641 KB operatorReference.json dependency in initial plaza entry with ~19 KB pre-extracted metadata
       if (normalized.endsWith('/src/data/operatorReferenceMeta.ts')) {
         return buildSlimOperatorReferenceMetaSource();
+      }
+      // 0b. Strip full 211 KB pactEncyclopediaData.json / officialBattlefields.json from plaza entry card/ban helpers
+      if (normalized.endsWith('/src/utils/tacticalLogic.ts')) {
+        return code.replace(
+          /import\s*\{\s*PACT_OPERATORS\s*\}\s*from\s*'\.\.\/data\/pactEncyclopedia';/,
+          `const PACT_OPERATORS = ${buildSlimTacticalOperatorsExpr()} as const;`,
+        );
       }
       // 1. Strip the 7.53 MB local CJK font from public web build (browsers use crisp native CJK fonts)
       if (normalized.endsWith('/src/index.css')) {
@@ -162,6 +177,10 @@ export default defineConfig({
   build: {
     outDir: 'dist-plaza',
     emptyOutDir: true,
+    modulePreload: {
+      resolveDependencies: (_file, deps) =>
+        deps.filter(dep => !dep.includes('data-opref-') && !dep.includes('data-encyclopedia-')),
+    },
     rollupOptions: {
       input: path.resolve(ROOT_DIR, 'plaza.html'),
       output: {

@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScanLine, Square } from 'lucide-react';
+import { isOverlayRuntime } from './RoundSync';
 import { parseCovenantScan, type CovenantScan } from './covenantScan';
 
 export function useCovenantScanner(
@@ -10,6 +11,7 @@ export function useCovenantScanner(
 ) {
   const [scan, setScan] = useState<CovenantScan | null>(null);
   const [error, setError] = useState('');
+  const [docHidden, setDocHidden] = useState(() => typeof document !== 'undefined' && Boolean(document.hidden));
   const lastRawRef = useRef('');
   const lastParsedRef = useRef<CovenantScan | null>(null);
   const native = window.PRTSScan;
@@ -30,18 +32,22 @@ export function useCovenantScanner(
       return null;
     }
   }, [native]);
+  const overlayRuntime = isOverlayRuntime();
   const isScanning = scan?.status === 'scanning' || scan?.status === 'permission';
-  const shouldPoll = active || isScanning;
+  const shouldPoll = active || isScanning || overlayRuntime;
+  const pollIntervalMs = overlayRuntime && docHidden && !isScanning ? 1400 : (active || isScanning ? 320 : 1000);
   useEffect(() => {
     if (!native) return;
     const poll = (force = false) => {
-      if (!force && typeof document !== 'undefined' && document.hidden) return;
+      if (!force && !overlayRuntime && typeof document !== 'undefined' && document.hidden) return;
       const result = read(force);
       if (result?.status === 'ready' && result.id && result.id !== appliedId) onApply(result);
     };
     const onVisible = () => {
-      if (typeof document !== 'undefined' && !document.hidden) {
-        poll(false);
+      const hidden = typeof document !== 'undefined' && Boolean(document.hidden);
+      setDocHidden(hidden);
+      if (!hidden) {
+        poll(true);
       }
     };
     const onExpanded = () => {
@@ -50,7 +56,7 @@ export function useCovenantScanner(
     if (shouldPoll) {
       poll(false);
     }
-    const timer = shouldPoll ? window.setInterval(() => poll(false), 320) : null;
+    const timer = shouldPoll ? window.setInterval(() => poll(false), pollIntervalMs) : null;
     window.addEventListener('prts-overlay-expanded', onExpanded);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisible);
@@ -62,7 +68,7 @@ export function useCovenantScanner(
         document.removeEventListener('visibilitychange', onVisible);
       }
     };
-  }, [native, read, appliedId, onApply, shouldPoll]);
+  }, [native, read, appliedId, onApply, shouldPoll, overlayRuntime, pollIntervalMs]);
   const control = (action: 'start' | 'stop') => {
     try { setError(''); native?.[action](); read(true); }
     catch { setError('识别操作未完成，请重试。'); }

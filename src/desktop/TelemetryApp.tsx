@@ -74,10 +74,9 @@ import { LiteCockpitView, type LiteTab } from './LiteCockpitView';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktopTheme';
 import {
   applyFontScale,
+  applyFontScaleKeyboardEvent,
   FONT_SCALES,
   readFontScale,
-  resolveFontScaleShortcut,
-  stepFontScale,
   subscribeFontScale,
   type FontScaleId,
 } from '../shared/fontScale';
@@ -161,22 +160,8 @@ export default function TelemetryApp({
   useEffect(() => subscribeFontScale(setFontScale), []);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const target = e.target;
-      const isEditableTarget = target instanceof HTMLElement && (
-        target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
-      );
-      const act = resolveFontScaleShortcut({
-        key: e.key,
-        code: e.code,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        altKey: e.altKey,
-        isEditableTarget,
-      });
-      if (!act) return;
-      e.preventDefault();
-      setFontScale(applyFontScale(act === 'reset' ? 'std' : stepFontScale(readFontScale(), act === 'up' ? 1 : -1)));
+      const next = applyFontScaleKeyboardEvent(e);
+      if (next) setFontScale(next);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

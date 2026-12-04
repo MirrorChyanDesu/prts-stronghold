@@ -502,6 +502,7 @@ test('Email auth flow: send-code, rate limits, register, login, profile update, 
     body: JSON.stringify({ email: 'doc1@qq.com', code: code1, password: 'Password123', nickname: 'PRTS博士' }),
   });
   assert.equal(regResp.status, 201);
+  assert.equal(regResp.headers.get('Cache-Control'), 'private, no-store');
   const regData = await regResp.json();
   assert.ok(regData.token.startsWith('prts_s_'));
   assert.equal(regData.user.nickname, 'PRTS博士');
@@ -512,6 +513,7 @@ test('Email auth flow: send-code, rate limits, register, login, profile update, 
     body: JSON.stringify({ email: 'doc1@qq.com', password: 'Password123' }),
   });
   assert.equal(loginResp.status, 200);
+  assert.equal(loginResp.headers.get('Cache-Control'), 'private, no-store');
   const { token: sessionToken } = await loginResp.json();
 
   const profResp = await send('/v1/auth/profile', {
@@ -536,6 +538,7 @@ test('Email auth flow: send-code, rate limits, register, login, profile update, 
     body: JSON.stringify({ email: 'doc1@qq.com', code: resetCode, password: 'NewPassword456' }),
   });
   assert.equal(resetResp.status, 200);
+  assert.equal(resetResp.headers.get('Cache-Control'), 'private, no-store');
   assert.equal((await send('/v1/auth/me', { headers: { Authorization: `Bearer ${sessionToken}` } })).status, 401);
 });
 
@@ -579,7 +582,7 @@ test('R2 media upload validates magic bytes, deduplicates by sha256, serves immu
   });
   assert.equal(up1.status, 201);
   const up1Json = await up1.json();
-  assert.ok(up1Json.url.startsWith('https://cdn.arknightsprts.ggff.net/media/'));
+  assert.ok(up1Json.url.startsWith('https://cdn.prts325.top/media/'));
   assert.equal(r2Map.size, 1);
 
   // Deduplicate identical image
@@ -1183,7 +1186,7 @@ test('anonymous /v1/comps/sync uses edge cache + ETag/304, bypasses for authed u
   assert.equal(shareResp.status, 201);
   const shareJson = await shareResp.json();
   const fetchedShare = await (await send(`/v1/share-codes/${shareJson.code}`)).json();
-  assert.equal(fetchedShare.lineup.summary.referenceImageUrl, `https://cdn.arknightsprts.ggff.net/media/${hash}.webp`);
+  assert.equal(fetchedShare.lineup.summary.referenceImageUrl, `https://cdn.prts325.top/media/${hash}.webp`);
 
   const created = await send('/v1/comps', {
     method: 'POST',
@@ -1460,8 +1463,13 @@ test('Board posts: public browse, category attachment rules, votes sorting, comm
   const second = await call('POST', commentsPath, admin, { content: '收到' }, 201);
   assert.equal(second.comment.isAdmin, true);
   assert.equal(second.commentCount, 2);
-  const ordered = [first.comment, second.comment].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-  assert.deepEqual(await call('GET', commentsPath), { ok: true, postId: p2.id, comments: ordered });
+  const ordered = [first.comment, second.comment]
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const orderedAnon = ordered.map(c => ({ ...c, authorId: '' }));
+  assert.deepEqual(await call('GET', commentsPath), { ok: true, postId: p2.id, comments: orderedAnon, total: 2, hasMore: false });
+  const orderedForAuthor = ordered.map(c => ({ ...c, authorId: c.authorId === author.user.id ? author.user.id : '' }));
+  assert.deepEqual(await call('GET', commentsPath, author), { ok: true, postId: p2.id, comments: orderedForAuthor, total: 2, hasMore: false });
+  assert.deepEqual(await call('GET', commentsPath, admin), { ok: true, postId: p2.id, comments: ordered, total: 2, hasMore: false });
   const commentPath = '/v1/board/comments/' + first.comment.id;
   await call('DELETE', commentPath, guestUser, undefined, 403, 'forbidden');
   assert.deepEqual(await call('DELETE', commentPath, author), { ok: true, id: first.comment.id, postId: p2.id, commentCount: 1 });
@@ -1491,4 +1499,909 @@ test('Board posts: public browse, category attachment rules, votes sorting, comm
   assert.equal(db.prepare('SELECT COUNT(*) AS cnt FROM board_comments WHERE post_id = ?').get(p2.id).cnt, 0);
   await call('GET', commentsPath, null, undefined, 404, 'not_found');
   await call('DELETE', chatPath, admin);
+});
+
+test('Board & tickets enforce private no-store headers, anonymize authorId/clientMeta, sanitize metadata, and tolerate R2 delete errors', async (t) => {
+  const { send, db, env } = sqlitePlazaFixture({ BOARD_POST_COOLDOWN_MS: '0', BOARD_COMMENT_COOLDOWN_MS: '0' });
+  t.after(() => db.close());
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  const author = await registerTestUser(send, db, 'sec1@qq.com', '安全测试甲', sentEmails);
+  const reader = await registerTestUser(send, db, 'sec2@qq.com', '安全测试乙', sentEmails);
+  const admin = await registerTestUser(send, db, 'qingshihen@gmail.com', '超管测试', sentEmails);
+
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13]);
+  const up = await send('/v1/tickets/media', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}`, 'Content-Type': 'image/png' },
+    body: pngBytes,
+  });
+  assert.equal(up.status, 201);
+  const mediaKey = (await up.json()).key;
+
+  // Blocked clientMeta & attachment name rejected on both board posts and tickets
+  const badMetaPost = await send('/v1/board/posts', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ category: 'bug', title: '测试环境敏感词', clientMeta: { note: '专业代练' } }),
+  });
+  assert.equal(badMetaPost.status, 400);
+  assert.equal((await badMetaPost.json()).error, 'content_blocked');
+
+  const badNamePost = await send('/v1/board/posts', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({
+      category: 'bug',
+      title: '测试附件名敏感词',
+      attachments: [{ key: mediaKey, name: '买外挂截图.png' }],
+    }),
+  });
+  assert.equal(badNamePost.status, 400);
+  assert.equal((await badNamePost.json()).error, 'content_blocked');
+
+  const badMetaTicket = await send('/v1/tickets', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ category: 'bug', title: '工单环境敏感词', description: '详细描述内容够长', clientMeta: { os: '外挂出售' } }),
+  });
+  assert.equal(badMetaTicket.status, 400);
+  assert.equal((await badMetaTicket.json()).error, 'content_blocked');
+
+  const badNameTicket = await send('/v1/tickets', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({
+      category: 'bug',
+      title: '工单附件敏感词',
+      description: '详细描述内容够长',
+      attachments: [{ key: mediaKey, name: '加vx联系.png' }],
+    }),
+  });
+  assert.equal(badNameTicket.status, 400);
+  assert.equal((await badNameTicket.json()).error, 'content_blocked');
+
+  // Create valid post with control chars and >120 char clientMeta value
+  const longMeta = 'a\u0007b'.repeat(70);
+  const postRes = await send('/v1/board/posts', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({
+      category: 'bug',
+      title: '隐私与截断校验',
+      attachments: [{ key: mediaKey, name: '正常\u0000截图.png' }],
+      clientMeta: { platform: 'win\u0007', longField: longMeta },
+    }),
+  });
+  assert.equal(postRes.status, 201);
+  const createdPost = (await postRes.json()).post;
+  assert.equal(createdPost.authorId, author.user.id);
+  assert.equal(createdPost.clientMeta.platform, 'win');
+  assert.equal(createdPost.clientMeta.longField.length, 120);
+  assert.equal(createdPost.attachments[0].name, '正常截图.png');
+
+  // Private no-store & Vary headers + anonymization for guest vs non-author vs author vs admin
+  const guestPostsRes = await send('/v1/board/posts');
+  assert.equal(guestPostsRes.status, 200);
+  assert.equal(guestPostsRes.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(guestPostsRes.headers.get('Vary'), 'Authorization');
+  const guestPosts = await guestPostsRes.json();
+  assert.equal(guestPosts.posts[0].authorId, '');
+  assert.deepEqual(guestPosts.posts[0].clientMeta, {});
+
+  const otherUserPosts = await (await send('/v1/board/posts', { headers: { Authorization: `Bearer ${reader.token}` } })).json();
+  assert.equal(otherUserPosts.posts[0].authorId, '');
+  assert.deepEqual(otherUserPosts.posts[0].clientMeta, {});
+
+  const authorPosts = await (await send('/v1/board/posts', { headers: { Authorization: `Bearer ${author.token}` } })).json();
+  assert.equal(authorPosts.posts[0].authorId, author.user.id);
+  assert.equal(authorPosts.posts[0].clientMeta.platform, 'win');
+
+  const adminPosts = await (await send('/v1/board/posts', { headers: { Authorization: `Bearer ${admin.token}` } })).json();
+  assert.equal(adminPosts.posts[0].authorId, author.user.id);
+  assert.equal(adminPosts.posts[0].clientMeta.platform, 'win');
+
+  const commentsRes = await send(`/v1/board/posts/${createdPost.id}/comments`);
+  assert.equal(commentsRes.status, 200);
+  assert.equal(commentsRes.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(commentsRes.headers.get('Vary'), 'Authorization');
+
+  const ticketRes = await send('/v1/tickets', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ category: 'bug', title: '测试工单头', description: '检查响应缓存头是否合规' }),
+  });
+  assert.equal(ticketRes.status, 201);
+  assert.equal(ticketRes.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(ticketRes.headers.get('Vary'), 'Authorization');
+  const tkId = (await ticketRes.json()).ticket.id;
+
+  const ticketListRes = await send('/v1/tickets', { headers: { Authorization: `Bearer ${author.token}` } });
+  assert.equal(ticketListRes.status, 200);
+  assert.equal(ticketListRes.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(ticketListRes.headers.get('Vary'), 'Authorization');
+
+  // Ticket PATCH validates body size <= 32768 and strips control chars in adminReply
+  const bigPatch = await send(`/v1/tickets/${tkId}`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${admin.token}` },
+    body: JSON.stringify({ adminReply: 'x'.repeat(33000) }),
+  });
+  assert.equal(bigPatch.status, 413);
+
+  const cleanPatch = await send(`/v1/tickets/${tkId}`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${admin.token}` },
+    body: JSON.stringify({ status: 'resolved', adminReply: '已\u0007修复' }),
+  });
+  assert.equal(cleanPatch.status, 200);
+  assert.equal((await cleanPatch.json()).ticket.adminReply, '已修复');
+
+  // R2 delete error does not cause DELETE /v1/board/posts/:id to fail with 500
+  const origMediaDelete = env.MEDIA.delete.bind(env.MEDIA);
+  env.MEDIA.delete = async () => { throw new Error('R2 temporary outage'); };
+  t.after(() => { env.MEDIA.delete = origMediaDelete; });
+  const delPostRes = await send(`/v1/board/posts/${createdPost.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${author.token}` },
+  });
+  assert.equal(delPostRes.status, 200);
+  assert.deepEqual(await delPostRes.json(), { ok: true, id: createdPost.id });
+  assert.equal(db.prepare('SELECT key FROM media_objects WHERE key = ?').get(mediaKey)?.key, mediaKey);
+});
+
+test('Board posts & comments enforce atomic concurrent rate limits, idempotent voting, and latest-100 comment window', async (t) => {
+  const { send, db, env } = sqlitePlazaFixture({
+    BOARD_POST_COOLDOWN_MS: '45000',
+    BOARD_COMMENT_COOLDOWN_MS: '15000',
+    MAX_DAILY_BOARD_POSTS: '2',
+    MAX_DAILY_BOARD_COMMENTS: '2',
+  });
+  t.after(() => db.close());
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  const user = await registerTestUser(send, db, 'conc@qq.com', '并发玩家', sentEmails);
+
+  // 1. Concurrent board post creation respects cooldown (only 1 succeeds out of 4)
+  const concurrentPosts = await Promise.all(
+    Array.from({ length: 4 }, (_, i) => send('/v1/board/posts', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${user.token}` },
+      body: JSON.stringify({ category: 'chat', title: `并发帖子${i}` }),
+    })),
+  );
+  assert.deepEqual(concurrentPosts.map(r => r.status).sort(), [201, 429, 429, 429]);
+  const postId = (await concurrentPosts.find(r => r.status === 201).json()).post.id;
+
+  // Disable cooldown and test concurrent daily limit (max 2 -> only 1 more succeeds)
+  env.BOARD_POST_COOLDOWN_MS = '0';
+  const concurrentDailyPosts = await Promise.all(
+    Array.from({ length: 4 }, (_, i) => send('/v1/board/posts', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${user.token}` },
+      body: JSON.stringify({ category: 'chat', title: `限额帖子${i}` }),
+    })),
+  );
+  assert.deepEqual(concurrentDailyPosts.map(r => r.status).sort(), [201, 429, 429, 429]);
+  assert.equal(db.prepare('SELECT count FROM rate_limits WHERE actor_id = ?').get('board_post:' + user.user.id).count, 2);
+
+  // 2. Concurrent comments respect cooldown and daily limit
+  const concurrentComments = await Promise.all(
+    Array.from({ length: 4 }, (_, i) => send(`/v1/board/posts/${postId}/comments`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${user.token}` },
+      body: JSON.stringify({ content: `并发评论${i}` }),
+    })),
+  );
+  assert.deepEqual(concurrentComments.map(r => r.status).sort(), [201, 429, 429, 429]);
+
+  env.BOARD_COMMENT_COOLDOWN_MS = '0';
+  const concurrentDailyComments = await Promise.all(
+    Array.from({ length: 4 }, (_, i) => send(`/v1/board/posts/${postId}/comments`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${user.token}` },
+      body: JSON.stringify({ content: `限额评论${i}` }),
+    })),
+  );
+  assert.deepEqual(concurrentDailyComments.map(r => r.status).sort(), [201, 429, 429, 429]);
+  assert.equal(db.prepare('SELECT count FROM rate_limits WHERE actor_id = ?').get('board_comment:' + user.user.id).count, 2);
+
+  // 3. Concurrent toggle votes do not throw 500, and explicit { voted } is idempotent
+  const concurrentToggleVotes = await Promise.all(
+    Array.from({ length: 5 }, () => send(`/v1/board/posts/${postId}/vote`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${user.token}` },
+    })),
+  );
+  assert.ok(concurrentToggleVotes.every(r => r.status === 200));
+
+  const v1 = await send(`/v1/board/posts/${postId}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${user.token}` },
+    body: JSON.stringify({ voted: true }),
+  });
+  assert.equal(v1.status, 200);
+  assert.deepEqual(await v1.json(), { ok: true, postId, voted: true, voteCount: 1 });
+
+  const v2 = await send(`/v1/board/posts/${postId}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${user.token}` },
+    body: JSON.stringify({ voted: true }),
+  });
+  assert.equal(v2.status, 200);
+  assert.deepEqual(await v2.json(), { ok: true, postId, voted: true, voteCount: 1 });
+
+  const vOff = await send(`/v1/board/posts/${postId}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${user.token}` },
+    body: JSON.stringify({ voted: false }),
+  });
+  assert.equal(vOff.status, 200);
+  assert.deepEqual(await vOff.json(), { ok: true, postId, voted: false, voteCount: 0 });
+
+  // Vote per-minute rate limit returns 429 once threshold is exceeded
+  env.MAX_MINUTE_BOARD_VOTES = '8';
+  const throttled = await send(`/v1/board/posts/${postId}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${user.token}` },
+    body: JSON.stringify({ voted: true }),
+  });
+  assert.equal(throttled.status, 429);
+  assert.equal((await throttled.json()).error, 'vote_rate_limited');
+  delete env.MAX_MINUTE_BOARD_VOTES;
+
+  // 4. More than 100 comments: returns latest 100 ordered chronologically ascending
+  db.prepare('DELETE FROM board_comments WHERE post_id = ?').run(postId);
+  const baseTime = Date.parse('2026-12-04T00:00:00.000Z');
+  const insertComment = db.prepare(
+    'INSERT INTO board_comments (id, post_id, author_id, author_nickname, is_admin, content, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)',
+  );
+  for (let i = 1; i <= 105; i++) {
+    insertComment.run(
+      `bc-bulk-${String(i).padStart(3, '0')}`,
+      postId,
+      user.user.id,
+      '并发玩家',
+      `第${i}条回复`,
+      new Date(baseTime + i * 1000).toISOString(),
+    );
+  }
+  const list100 = await (await send(`/v1/board/posts/${postId}/comments`)).json();
+  assert.equal(list100.comments.length, 100);
+  assert.equal(list100.total, 105);
+  assert.equal(list100.hasMore, true);
+  assert.equal(list100.comments[0].content, '第6条回复');
+  assert.equal(list100.comments[99].content, '第105条回复');
+
+  const listOlder = await (await send(`/v1/board/posts/${postId}/comments?offset=100`)).json();
+  assert.equal(listOlder.comments.length, 5);
+  assert.equal(listOlder.total, 105);
+  assert.equal(listOlder.hasMore, false);
+  assert.equal(listOlder.comments[0].content, '第1条回复');
+  assert.equal(listOlder.comments[4].content, '第5条回复');
+});
+
+test('Updating nickname syncs across comps, comp_comments, board, and tickets with SQL updated_at for incremental ?since=, and worker catches unhandled errors with CORS 500', async (t) => {
+  const { send, db, env } = sqlitePlazaFixture({ BOARD_POST_COOLDOWN_MS: '0', BOARD_COMMENT_COOLDOWN_MS: '0' });
+  t.after(() => db.close());
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  const author = await registerTestUser(send, db, 'rename1@qq.com', '旧昵称甲', sentEmails);
+  const replier = await registerTestUser(send, db, 'rename2@qq.com', '回复者乙', sentEmails);
+
+  const compRes = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '改名同步测试阵容', strategistNote: '原创测试备注' }) }),
+  });
+  assert.equal(compRes.status, 201);
+  const compId = (await compRes.json()).item.id;
+
+  const c1Res = await send(`/v1/comps/${compId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ content: '作者原名评论' }),
+  });
+  assert.equal(c1Res.status, 201);
+  const c1Id = (await c1Res.json()).item.id;
+
+  const c2Res = await send(`/v1/comps/${compId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${replier.token}` },
+    body: JSON.stringify({ content: '回复作者', parentId: c1Id }),
+  });
+  assert.equal(c2Res.status, 201);
+
+  const boardPostRes = await send('/v1/board/posts', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ category: 'chat', title: '改名前的留言' }),
+  });
+  assert.equal(boardPostRes.status, 201);
+  const boardPostId = (await boardPostRes.json()).post.id;
+
+  const boardCommentRes = await send(`/v1/board/posts/${boardPostId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ content: '改名前的跟评' }),
+  });
+  assert.equal(boardCommentRes.status, 201);
+
+  const ticketRes = await send('/v1/tickets', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ category: 'bug', title: '改名前的工单', description: '检查工单昵称同步' }),
+  });
+  assert.equal(ticketRes.status, 201);
+
+  // Wait briefly so SQL strftime('...%fZ', 'now') is strictly greater than beforeRename
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const beforeRename = new Date().toISOString();
+  await new Promise(resolve => setTimeout(resolve, 25));
+
+  const profRes = await send('/v1/auth/profile', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${author.token}` },
+    body: JSON.stringify({ nickname: '新昵称甲' }),
+  });
+  assert.equal(profRes.status, 200);
+  assert.equal(profRes.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(profRes.headers.get('Vary'), 'Authorization');
+  const profJson = await profRes.json();
+  assert.equal(profJson.user.nickname, '新昵称甲');
+  assert.equal(profJson.user.isAdmin, false);
+  const storedJson = JSON.parse(db.prepare('SELECT comp_json FROM comps WHERE id = ?').get(compId).comp_json);
+  assert.equal(storedJson.author.nickname, '新昵称甲');
+
+  // Incremental ?since= sync picks up renamed comp with new authorNickname
+  const deltaSync = await (await send(`/v1/comps/sync?since=${encodeURIComponent(beforeRename)}`)).json();
+  const syncedComp = deltaSync.items.find(it => it.id === compId);
+  assert.ok(syncedComp);
+  assert.equal(syncedComp.authorNickname, '新昵称甲');
+
+  const compComments = await (await send(`/v1/comps/${compId}/comments`)).json();
+  assert.equal(compComments.items.find(c => c.id === c1Id).authorNickname, '新昵称甲');
+  assert.equal(compComments.items.find(c => c.parentId === c1Id).replyToNickname, '新昵称甲');
+
+  const boardPosts = await (await send('/v1/board/posts')).json();
+  assert.equal(boardPosts.posts.find(p => p.id === boardPostId).authorNickname, '新昵称甲');
+
+  const boardComments = await (await send(`/v1/board/posts/${boardPostId}/comments`)).json();
+  assert.equal(boardComments.comments[0].authorNickname, '新昵称甲');
+
+  const tickets = await (await send('/v1/tickets', { headers: { Authorization: `Bearer ${author.token}` } })).json();
+  assert.equal(tickets.tickets[0].authorNickname, '新昵称甲');
+
+  // Unhandled async rejection in worker returns 500 JSON with CORS header
+  const origPrepare = env.DB.prepare;
+  env.DB.prepare = () => ({
+    bind: () => ({
+      first: async () => { throw new Error('boom db'); },
+      all: async () => { throw new Error('boom db'); },
+      run: async () => { throw new Error('boom db'); },
+    }),
+    first: async () => { throw new Error('boom db'); },
+    all: async () => { throw new Error('boom db'); },
+    run: async () => { throw new Error('boom db'); },
+  });
+  t.after(() => { env.DB.prepare = origPrepare; });
+  const errRes = await send('/v1/board/posts');
+  assert.equal(errRes.status, 500);
+  assert.equal(errRes.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.equal(errRes.headers.get('Cache-Control'), 'no-store');
+  assert.equal((await errRes.json()).error, 'internal_error');
+});
+
+test('Round 2A security & concurrency: moderation bypasses, private cache headers, atomic votes/comments/tickets/register, 3-level rename, and season cache invalidation', async (t) => {
+  const { send, db, env } = sqlitePlazaFixture({ BOARD_POST_COOLDOWN_MS: '0', MAX_DAILY_TICKETS: '5' });
+  t.after(() => db.close());
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  const store = new Map();
+  const prevCaches = globalThis.caches;
+  globalThis.caches = {
+    default: {
+      async match(req) {
+        const entry = store.get(typeof req === 'string' ? req : req.url);
+        return entry ? entry.clone() : undefined;
+      },
+      async put(req, resp) {
+        store.set(typeof req === 'string' ? req : req.url, resp.clone());
+      },
+      async delete(req) {
+        return store.delete(typeof req === 'string' ? req : req.url);
+      },
+    },
+  };
+  t.after(() => {
+    if (prevCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = prevCaches;
+  });
+
+  const u1 = await registerTestUser(send, db, 'r2a1@qq.com', '二轮用户甲', sentEmails);
+  const u2 = await registerTestUser(send, db, 'r2a2@qq.com', '二轮用户乙', sentEmails);
+  const u3 = await registerTestUser(send, db, 'r2a3@qq.com', '二轮用户丙', sentEmails);
+
+  // 1. NFKC + invisible format character moderation evasion blocked across board/register
+  for (const bad of ['代\u2060练', '傻\u00AD逼', '赌\uFE0F博', 'ｎｍｓｌ', '加ｖｘ']) {
+    const res = await send('/v1/board/posts', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u1.token}` },
+      body: JSON.stringify({ category: 'chat', title: `测试 ${bad}` }),
+    });
+    assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(bad)}`);
+  }
+
+  // 2. Register with taken nickname does not burn verification code
+  await send('/v1/auth/email/send-code', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'r2a-keepcode@qq.com', purpose: 'register' }),
+  });
+  const keepCode = /\b(\d{6})\b/.exec(sentEmails.at(-1).text)[1];
+  const clashReg = await send('/v1/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'r2a-keepcode@qq.com', code: keepCode, password: 'Password123', nickname: '二轮用户甲' }),
+  });
+  assert.equal(clashReg.status, 409);
+  // Simulate concurrent nickname clash inside DB.batch after pre-check passes -> transaction rolls back and keeps code unused!
+  const origDbPrepare = env.DB.prepare.bind(env.DB);
+  let racedOnce = false;
+  env.DB.prepare = (sql) => {
+    const stmt = origDbPrepare(sql);
+    if (!racedOnce && sql.includes('SELECT id FROM users WHERE nickname_key = ?')) {
+      return {
+        ...stmt,
+        bind: (...args) => {
+          const bound = stmt.bind(...args);
+          return {
+            ...bound,
+            async first() {
+              const res = await bound.first();
+              if (!racedOnce && args[0] === '并发抢注昵称') {
+                racedOnce = true;
+                db.prepare(`INSERT INTO users (id, email, nickname, nickname_key, password_hash, status, created_at)
+                  VALUES ('u_race_winner', 'race_winner@qq.com', '并发抢注昵称', '并发抢注昵称', 'hash', 'active', ?)`).run(new Date().toISOString());
+              }
+              return res;
+            },
+          };
+        },
+      };
+    }
+    return stmt;
+  };
+  t.after(() => { env.DB.prepare = origDbPrepare; });
+  const batchRaceClash = await send('/v1/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'r2a-keepcode@qq.com', code: keepCode, password: 'Password123', nickname: '并发抢注昵称' }),
+  });
+  env.DB.prepare = origDbPrepare;
+  assert.equal(batchRaceClash.status, 409);
+  assert.equal((await batchRaceClash.json()).error, 'nickname_taken');
+  const rowCode = db.prepare('SELECT used FROM email_codes WHERE email = ? ORDER BY id DESC LIMIT 1').get('r2a-keepcode@qq.com');
+  assert.equal(rowCode.used, 0);
+  const okReg = await send('/v1/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'r2a-keepcode@qq.com', code: keepCode, password: 'Password123', nickname: '二轮留码成功' }),
+  });
+  assert.equal(okReg.status, 201);
+
+  // 3. Private Cache-Control + Vary: Authorization on me / comp detail / comp comments / profile
+  const hash = 'c'.repeat(64);
+  const legacyCompPayload = makeValidLineup({ title: '双域名与缓存头测试', strategistNote: '测试注' });
+  legacyCompPayload.summary.referenceImageUrl = `https://cdn.arknightsprts.ggff.net/media/${hash}.webp`;
+  legacyCompPayload.summary.referenceImageSource = 'custom';
+  const cRes = await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: legacyCompPayload }),
+  });
+  assert.equal(cRes.status, 201);
+  const createdComp = (await cRes.json()).item;
+  assert.equal(createdComp.lineup.summary.referenceImageUrl, `https://cdn.prts325.top/media/${hash}.webp`);
+
+  for (const path of ['/v1/auth/me', `/v1/comps/${createdComp.id}`, `/v1/comps/${createdComp.id}/comments`]) {
+    const r = await send(path, { headers: { Authorization: `Bearer ${u1.token}` } });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('Cache-Control'), 'private, no-store');
+    assert.equal(r.headers.get('Vary'), 'Authorization');
+  }
+
+  // 4. Concurrent comp votes & comment votes never throw 500; soft-deleted comp cannot be resurrected by vote
+  const concurrentCompVotes = await Promise.all(
+    Array.from({ length: 5 }, () => send(`/v1/comps/${createdComp.id}/vote`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u2.token}` },
+      body: JSON.stringify({ kind: 'upvote' }),
+    })),
+  );
+  assert.ok(concurrentCompVotes.every(r => r.status === 200));
+
+  // Concurrent comment creation respects 30-min cooldown atomically (1 succeeds, 3 return 429)
+  const concurrentCompComments = await Promise.all(
+    Array.from({ length: 4 }, (_, i) => send(`/v1/comps/${createdComp.id}/comments`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u1.token}` },
+      body: JSON.stringify({ content: `并发阵容评论${i}` }),
+    })),
+  );
+  assert.deepEqual(concurrentCompComments.map(r => r.status).sort(), [201, 429, 429, 429]);
+  const rootCommentId = (await concurrentCompComments.find(r => r.status === 201).json()).item.id;
+
+  const concurrentCommentVotes = await Promise.all(
+    Array.from({ length: 5 }, () => send(`/v1/comments/${rootCommentId}/vote`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u2.token}` },
+      body: JSON.stringify({ kind: 'upvote' }),
+    })),
+  );
+  assert.ok(concurrentCommentVotes.every(r => r.status === 200));
+
+  // 5. 3-level flattened reply nickname update + profile no-op + rate limit + season cache invalidation on comment delete
+  const reply1 = await (await send(`/v1/comps/${createdComp.id}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ content: '二楼回复一楼', parentId: rootCommentId }),
+  })).json();
+  const reply2 = await (await send(`/v1/comps/${createdComp.id}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u3.token}` },
+    body: JSON.stringify({ content: '三楼回复二楼', parentId: reply1.item.id }),
+  })).json();
+  assert.equal(reply2.item.parentId, rootCommentId);
+  assert.equal(reply2.item.replyToNickname, '二轮用户乙');
+
+  // Same-nickname no-op does not hit rate limit
+  for (let i = 0; i < 6; i++) {
+    const noopRes = await send('/v1/auth/profile', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${u2.token}` },
+      body: JSON.stringify({ nickname: '二轮用户乙' }),
+    });
+    assert.equal(noopRes.status, 200);
+  }
+  const renameU2 = await send('/v1/auth/profile', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ nickname: '二轮新乙' }),
+  });
+  assert.equal(renameU2.status, 200);
+  const commentsAfterRename = await (await send(`/v1/comps/${createdComp.id}/comments`)).json();
+  assert.equal(commentsAfterRename.items.find(c => c.id === reply2.item.id).replyToNickname, '二轮新乙');
+
+  // Profile update rate limit (> 5/min -> 429)
+  for (let i = 1; i <= 4; i++) {
+    assert.equal((await send('/v1/auth/profile', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${u2.token}` },
+      body: JSON.stringify({ nickname: `二轮新乙${i}` }),
+    })).status, 200);
+  }
+  assert.equal((await send('/v1/auth/profile', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ nickname: '二轮超频乙' }),
+  })).status, 429);
+
+  // Warm season cache, delete reply2 -> season cache invalidated
+  assert.equal((await send(`/v1/comps/sync?season=${encodeURIComponent(createdComp.seasonId)}`)).headers.get('X-PRTS-Cache'), 'MISS');
+  assert.equal((await send(`/v1/comps/sync?season=${encodeURIComponent(createdComp.seasonId)}`)).headers.get('X-PRTS-Cache'), 'HIT');
+  assert.equal((await send(`/v1/comments/${reply2.item.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${u3.token}` } })).status, 200);
+  assert.equal((await send(`/v1/comps/sync?season=${encodeURIComponent(createdComp.seasonId)}`)).headers.get('X-PRTS-Cache'), 'MISS');
+
+  // Soft-delete comp and ensure vote returns 404 and does not resurrect status='visible'
+  assert.equal((await send(`/v1/comps/${createdComp.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${u1.token}` } })).status, 200);
+  assert.equal(db.prepare('SELECT status FROM comps WHERE id = ?').get(createdComp.id).status, 'deleted');
+  assert.equal((await send(`/v1/comps/${createdComp.id}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ kind: 'upvote' }),
+  })).status, 404);
+  assert.equal(db.prepare('SELECT status FROM comps WHERE id = ?').get(createdComp.id).status, 'deleted');
+
+  // 6. Concurrent tickets respect MAX_DAILY_TICKETS=5 & R2 failure keeps media_objects row
+  const concurrentTickets = await Promise.all(
+    Array.from({ length: 8 }, (_, i) => send('/v1/tickets', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u1.token}` },
+      body: JSON.stringify({ category: 'bug', title: `并发工单${i}`, description: '并发工单限额验证文本' }),
+    })),
+  );
+  assert.deepEqual(concurrentTickets.map(r => r.status).sort(), [201, 201, 201, 201, 201, 429, 429, 429]);
+
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13]);
+  const tkUp = await (await send('/v1/tickets/media', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u2.token}`, 'Content-Type': 'image/png' },
+    body: pngBytes,
+  })).json();
+  const tkRes = await send('/v1/tickets', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ category: 'bug', title: 'R2 删图故障工单', description: '验证 R2 删图失败时保留索引', attachments: [{ key: tkUp.key, name: 'err.png' }] }),
+  });
+  assert.equal(tkRes.status, 201);
+  const tkId = (await tkRes.json()).ticket.id;
+  const origMediaDelete = env.MEDIA.delete.bind(env.MEDIA);
+  env.MEDIA.delete = async () => { throw new Error('R2 outage'); };
+  t.after(() => { env.MEDIA.delete = origMediaDelete; });
+  assert.equal((await send(`/v1/tickets/${tkId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${u2.token}` } })).status, 200);
+  assert.equal(db.prepare('SELECT key FROM media_objects WHERE key = ?').get(tkUp.key)?.key, tkUp.key);
+});
+
+test('Plaza Round 2B hardening: orphan R2/media_objects safety, hidden comment/comp non-resurrection races, atomic concurrent comp rate limits, and deleted-comp update guard', async (t) => {
+  const { send, db, env, r2Map } = sqlitePlazaFixture({
+    MAX_5H_UPLOADS: '3',
+    MAX_DAILY_UPLOADS: '10',
+    MAX_MONTHLY_R2_CLASS_A: '1',
+    HIDE_REPORT_THRESHOLD: '2',
+  });
+  t.after(() => db.close());
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+
+  const u1 = await registerTestUser(send, db, 'r2b1@qq.com', '二审甲', sentEmails);
+  const u2 = await registerTestUser(send, db, 'r2b2@qq.com', '二审乙', sentEmails);
+  const u3 = await registerTestUser(send, db, 'r2b3@qq.com', '二审丙', sentEmails);
+  const admin = await registerTestUser(send, db, 'qingshihen@gmail.com', '超管青', sentEmails);
+
+  // (a) cleanupOrphanMedia preserves media_objects row when MEDIA.delete throws, and deletes free of Class A cap when MEDIA.delete succeeds
+  const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x20, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]);
+  const upRes = await send('/v1/media', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u3.token}`, 'Content-Type': 'image/webp' },
+    body: webpBytes,
+  });
+  assert.equal(upRes.status, 201);
+  const upJson = await upRes.json();
+  assert.equal(r2Map.has(upJson.key), true);
+
+  const imgLineup = makeValidLineup({ title: '图床容错测试阵', strategistNote: '图床容错备注' });
+  imgLineup.summary.referenceImageUrl = upJson.url;
+  const imgComp1 = await (await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u3.token}` },
+    body: JSON.stringify({ lineup: imgLineup }),
+  })).json();
+  assert.equal(imgComp1.ok, true);
+
+  const origMediaDelete = env.MEDIA.delete.bind(env.MEDIA);
+  env.MEDIA.delete = async () => { throw new Error('R2 delete failed'); };
+  const delFailRes = await send(`/v1/comps/${imgComp1.item.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${u3.token}` },
+  });
+  assert.equal(delFailRes.status, 200);
+  assert.equal(db.prepare('SELECT key FROM media_objects WHERE key = ?').get(upJson.key)?.key, upJson.key);
+  assert.equal(r2Map.has(upJson.key), true);
+
+  // Restore MEDIA.delete; even with __global_r2_class_a__ already at MAX_MONTHLY_R2_CLASS_A=1, delete must still remove R2 object & media_objects row without incrementing Class A
+  env.MEDIA.delete = origMediaDelete;
+  const imgLineup2 = makeValidLineup({ title: '图床容错二号阵', strategistNote: '图床容错二号备注' });
+  imgLineup2.summary.referenceImageUrl = upJson.url;
+  const imgComp2 = await (await send('/v1/comps', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u3.token}` },
+    body: JSON.stringify({ lineup: imgLineup2 }),
+  })).json();
+  assert.equal(imgComp2.ok, true);
+
+  const month = new Date().toISOString().slice(0, 7);
+  const classABefore = db.prepare('SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?')
+    .get('__global_r2_class_a__', month).count;
+  assert.equal(classABefore, 1);
+
+  const delOkRes = await send(`/v1/comps/${imgComp2.item.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${u3.token}` },
+  });
+  assert.equal(delOkRes.status, 200);
+  assert.equal(r2Map.has(upJson.key), false);
+  assert.equal(db.prepare('SELECT key FROM media_objects WHERE key = ?').get(upJson.key), undefined);
+  assert.equal(
+    db.prepare('SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?').get('__global_r2_class_a__', month).count,
+    1,
+  );
+
+  // (c) Promise.all concurrent POST /v1/comps never exceeds MAX_5H_UPLOADS (3) or MAX_DAILY_UPLOADS (2)
+  const batch5h = await Promise.all(
+    Array.from({ length: 6 }, (_, i) => send('/v1/comps', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u1.token}` },
+      body: JSON.stringify({ lineup: makeValidLineup({ title: `并发五小时阵${i}`, strategistNote: `并发五小时备注${i}` }) }),
+    })),
+  );
+  assert.deepEqual(batch5h.map(r => r.status).sort(), [201, 201, 201, 429, 429, 429]);
+  const rejected5h = await Promise.all(batch5h.filter(r => r.status === 429).map(r => r.json()));
+  assert.ok(rejected5h.every(body => body.error === 'publish_rate_limited'));
+  assert.equal(db.prepare(`SELECT COUNT(*) AS cnt FROM comps WHERE author_id = ?`).get(u1.user.id).cnt, 3);
+  const day = new Date().toISOString().slice(0, 10);
+  assert.equal(db.prepare('SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?').get(`comp:${u1.user.id}`, day).count, 3);
+
+  env.MAX_5H_UPLOADS = '10';
+  env.MAX_DAILY_UPLOADS = '2';
+  const batchDaily = await Promise.all(
+    Array.from({ length: 5 }, (_, i) => send('/v1/comps', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u2.token}` },
+      body: JSON.stringify({ lineup: makeValidLineup({ title: `并发每日阵${i}`, strategistNote: `并发每日备注${i}` }) }),
+    })),
+  );
+  assert.deepEqual(batchDaily.map(r => r.status).sort(), [201, 201, 429, 429, 429]);
+  const rejectedDaily = await Promise.all(batchDaily.filter(r => r.status === 429).map(r => r.json()));
+  assert.ok(rejectedDaily.every(body => body.error === 'upload_daily_limit'));
+  assert.equal(db.prepare(`SELECT COUNT(*) AS cnt FROM comps WHERE author_id = ?`).get(u2.user.id).cnt, 2);
+  assert.equal(db.prepare('SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?').get(`comp:${u2.user.id}`, day).count, 2);
+
+  // Super-admin bypasses publish rate limits
+  env.MAX_5H_UPLOADS = '1';
+  env.MAX_DAILY_UPLOADS = '1';
+  for (let i = 0; i < 2; i++) {
+    const adminRes = await send('/v1/comps', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${admin.token}` },
+      body: JSON.stringify({ lineup: makeValidLineup({ title: `超管直发${i}`, strategistNote: `超管直发备注${i}` }) }),
+    });
+    assert.equal(adminRes.status, 201);
+  }
+
+  // (b) Admin DELETE (hidden) racing with concurrent handleVoteComment must return 404 and never resurrect status='visible'
+  const compId = (await batch5h.find(r => r.status === 201).json()).item.id;
+  const cm1 = await (await send(`/v1/comps/${compId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ content: '等待管理员清理的评论' }),
+  })).json();
+  const commentId = cm1.item.id;
+
+  const origPrepare = env.DB.prepare.bind(env.DB);
+  let commentRaced = false;
+  let compVoteRaced = false;
+  let updateCompRaced = false;
+  let armCompVoteRace = false;
+  let armUpdateCompRace = false;
+  env.DB.prepare = (sql) => {
+    const stmt = origPrepare(sql);
+    if (!commentRaced && sql === 'SELECT id, comp_id, status FROM comp_comments WHERE id = ?') {
+      return {
+        ...stmt,
+        bind: (...args) => {
+          const bound = stmt.bind(...args);
+          return {
+            ...bound,
+            async first() {
+              const row = await bound.first();
+              if (!commentRaced && args[0] === commentId) {
+                commentRaced = true;
+                const adminDel = await send(`/v1/admin/comments/${commentId}`, {
+                  method: 'DELETE',
+                  headers: { Authorization: `Bearer ${token}` },
+                });
+                assert.equal(adminDel.status, 200);
+              }
+              return row;
+            },
+          };
+        },
+      };
+    }
+    if (armCompVoteRace && !compVoteRaced && sql === 'SELECT id, season_id, status FROM comps WHERE id = ?') {
+      return {
+        ...stmt,
+        bind: (...args) => {
+          const bound = stmt.bind(...args);
+          return {
+            ...bound,
+            async first() {
+              const row = await bound.first();
+              if (armCompVoteRace && !compVoteRaced && args[0] === compId) {
+                compVoteRaced = true;
+                db.prepare(`UPDATE comps SET status = 'hidden' WHERE id = ?`).run(compId);
+              }
+              return row;
+            },
+          };
+        },
+      };
+    }
+    if (armUpdateCompRace && !updateCompRaced && sql === 'SELECT * FROM comps WHERE id = ?') {
+      return {
+        ...stmt,
+        bind: (...args) => {
+          const bound = stmt.bind(...args);
+          return {
+            ...bound,
+            async first() {
+              const row = await bound.first();
+              if (armUpdateCompRace && !updateCompRaced && args[0] === compId) {
+                updateCompRaced = true;
+                db.prepare(`UPDATE comps SET status = 'deleted' WHERE id = ?`).run(compId);
+              }
+              return row;
+            },
+          };
+        },
+      };
+    }
+    return stmt;
+  };
+  t.after(() => { env.DB.prepare = origPrepare; });
+
+  const racedCommentVote = await send(`/v1/comments/${commentId}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ kind: 'upvote' }),
+  });
+  assert.equal(racedCommentVote.status, 404);
+  assert.deepEqual(
+    { ...db.prepare('SELECT status, content FROM comp_comments WHERE id = ?').get(commentId) },
+    { status: 'hidden', content: '' },
+  );
+
+  // Normal visible -> hidden transition via report threshold still works, and subsequent vote returns 404
+  const cm2 = await (await send(`/v1/comps/${compId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ content: '测试举报自动隐藏' }),
+  })).json();
+  const cm2Id = cm2.item.id;
+  const rep1 = await send(`/v1/comments/${cm2Id}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ kind: 'report' }),
+  });
+  assert.equal(rep1.status, 200);
+  assert.equal((await rep1.json()).status, 'visible');
+  const rep2 = await send(`/v1/comments/${cm2Id}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u3.token}` },
+    body: JSON.stringify({ kind: 'report' }),
+  });
+  assert.equal(rep2.status, 200);
+  assert.equal((await rep2.json()).status, 'hidden');
+  assert.equal((await send(`/v1/comments/${cm2Id}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ kind: 'upvote' }),
+  })).status, 404);
+  assert.equal(db.prepare('SELECT status FROM comp_comments WHERE id = ?').get(cm2Id).status, 'hidden');
+
+  // Raced handleVoteComp against hidden comp returns 404 and does not resurrect
+  armCompVoteRace = true;
+  const racedCompVote = await send(`/v1/comps/${compId}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${u2.token}` },
+    body: JSON.stringify({ kind: 'upvote' }),
+  });
+  assert.equal(racedCompVote.status, 404);
+  assert.equal(db.prepare('SELECT status FROM comps WHERE id = ?').get(compId).status, 'hidden');
+
+  // handleUpdateComp against concurrently soft-deleted comp returns 404
+  armUpdateCompRace = true;
+  const racedUpdateComp = await send(`/v1/comps/${compId}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${u1.token}` },
+    body: JSON.stringify({ lineup: makeValidLineup({ title: '并发已删更新', strategistNote: '并发已删备注' }) }),
+  });
+  assert.equal(racedUpdateComp.status, 404);
+  assert.equal(db.prepare('SELECT status FROM comps WHERE id = ?').get(compId).status, 'deleted');
 });

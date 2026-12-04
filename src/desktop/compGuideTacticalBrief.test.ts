@@ -117,7 +117,7 @@ test('无阶段时保留终局建议与策士提示', () => {
   const request = input(comp);
   request.evaluation.pivotAdvice = ' 转型建议 ';
   assert.deepEqual(buildCompGuideTacticalBrief(request), {
-    covenantChips: [], actionBullets: [], hasMoreActions: false,
+    covenantChips: [], actionBullets: [], allActionBullets: [], hasMoreActions: false,
     transitionCard: { kind: 'endgame', pivotAdvice: '转型建议', benchFlexOps: [], livePoolWatch: [], bossRoundTip: '策士提示' },
     featuredLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
     prepWarnings: [], matchedTransferRecipeIds: [],
@@ -142,6 +142,7 @@ test('长攻略限制条数，优先基础装备并消耗完整装备名', () =>
   const brief = buildCompGuideTacticalBrief(request);
   assert.equal(brief.covenantChips.length, 6);
   assert.equal(brief.actionBullets.length, 6);
+  assert.equal(brief.allActionBullets.length, 10);
   assert.equal(brief.hasMoreActions, true);
   assert.equal(brief.transitionCard.kind, 'next-phase');
   assert.equal(brief.transitionCard.incomingOps.length, 6);
@@ -178,5 +179,22 @@ test('分阶段前缀的出装提示按当前阶段就地过滤，总条数仍�
   assert.deepEqual(p3.equipmentBullets, [
     '核心装备为「变形同构体+谢拉格不融冰」给荒芜拉普兰德。',
     '3·9-15回合终盘：荒芜拉普兰德合成谢拉格转。',
+  ]);
+});
+
+test('普通编号出装条目（1. / 2. / 1、）不会被阶段作用域正则误吞', () => {
+  const comp = guide([phase({ rounds: '1~3' }), phase({ rounds: '4~8' })], {
+    equipmentTips: [
+      '1. 主C优先合赤金并拉满输出装。',
+      '2. 副C带源石补充回能。',
+      '1、开局挂件随用随拆。',
+      '阶段2：第4回合后再补辅助装。',
+    ],
+  });
+  const p1 = buildCompGuideTacticalBrief(input(comp, 0));
+  assert.deepEqual(p1.equipmentBullets, [
+    '1. 主C优先合赤金并拉满输出装。',
+    '2. 副C带源石补充回能。',
+    '1、开局挂件随用随拆。',
   ]);
 });

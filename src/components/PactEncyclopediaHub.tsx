@@ -926,7 +926,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const [selectedBonds, setSelectedBonds] = useState<string[]>([]);
   const [bondMatchMode, setBondMatchMode] = useState<BondMatchMode>('single');
   const [poolFilter, setPoolFilter] = useState<OperatorPoolScope>('all');
-  const [excludeBanned, setExcludeBanned] = useState(false);
+  const [excludeBannedOps, setExcludeBannedOps] = useState(false);
   const [triggerFilter, setTriggerFilter] = useState<string>('全部');
   const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
   const [viewMode, setViewMode] = useState<'large' | 'list'>('large');
@@ -957,6 +957,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const [weaponScope, setWeaponScope] = useState<'all' | 'transfer' | 'recipe' | 'upgradable'>('all');
   const [weaponTier, setWeaponTier] = useState<number | 'all'>('all');
   const [weaponBond, setWeaponBond] = useState<string>('全部');
+  const [excludeBannedWeapons, setExcludeBannedWeapons] = useState(false);
   const [weaponEliteMap, setWeaponEliteMap] = useState<Record<string, boolean>>({});
 
   // Strategies tab state
@@ -1045,7 +1046,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
         query: deferredQuery,
         triggerKind: triggerFilter,
         tier: tierFilter,
-        excludeBanned,
+        excludeBanned: excludeBannedOps,
         bannedCovenants,
         onlyCompNames: null,
         sortBy,
@@ -1057,7 +1058,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
       deferredQuery,
       triggerFilter,
       tierFilter,
-      excludeBanned,
+      excludeBannedOps,
       bannedCovenants,
       sortBy,
     ],
@@ -1081,7 +1082,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
 
   useEffect(() => {
     setOpLimit(isMobileViewport ? 28 : 36);
-  }, [isMobileViewport, selectedBonds, bondMatchMode, poolFilter, deferredQuery, triggerFilter, tierFilter, excludeBanned, sortBy]);
+  }, [isMobileViewport, selectedBonds, bondMatchMode, poolFilter, deferredQuery, triggerFilter, tierFilter, excludeBannedOps, sortBy]);
 
   const effectiveOpLimit = opLimit;
   const visibleOperators = useMemo(
@@ -1197,10 +1198,10 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
         tier: weaponTier,
         bond: weaponBond,
         recipeNames: RECIPE_NAME_SET,
-        excludeBanned,
+        excludeBanned: excludeBannedWeapons,
         bannedCovenants,
       }),
-    [deferredQuery, weaponScope, weaponTier, weaponBond, excludeBanned, bannedCovenants],
+    [deferredQuery, weaponScope, weaponTier, weaponBond, excludeBannedWeapons, bannedCovenants],
   );
 
   const groupedWeaponsByTier = useMemo(() => {
@@ -1529,8 +1530,8 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                   <div className="pe-side-toggle-row">
                     <button
                       type="button"
-                      className={`pe-check-pill is-danger ${excludeBanned ? 'is-active' : ''}`}
-                      onClick={() => setExcludeBanned((v) => !v)}
+                      className={`pe-check-pill is-danger ${excludeBannedOps ? 'is-active' : ''}`}
+                      onClick={() => setExcludeBannedOps((v) => !v)}
                     >
                       <span>排除本局被 Ban 盟约</span>
                       <span className="pe-num">{bannedCovenants.length}</span>
@@ -2010,10 +2011,10 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                   <button
                     type="button"
                     className="pe-action-btn"
-                    style={excludeBanned ? { borderColor: '#ff3b30', color: '#ff9b95' } : undefined}
-                    onClick={() => setExcludeBanned((v) => !v)}
+                    style={excludeBannedWeapons ? { borderColor: '#ff3b30', color: '#ff9b95' } : undefined}
+                    onClick={() => setExcludeBannedWeapons((v) => !v)}
                   >
-                    {excludeBanned ? '已排除本局被Ban转职' : '排除被Ban转职'}
+                    {excludeBannedWeapons ? '已排除本局被Ban转职' : '排除被Ban转职'}
                   </button>
                 )}
               </div>
@@ -2808,7 +2809,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     <p style={{ margin: 0, lineHeight: 1.58 }}>
                       <RichEffectText text={detailOperator.normalDesc} />
                     </p>
-                    <p style={{ margin: '6px 0 0', fontSize: 11.5, color: '#94a3b8', lineHeight: 1.5 }}>
+                    <p className="pe-detail-note">
                       可于第 V / VI 阶自选外援槽位编入对局（非商店棋子，无卫戍专属普通/精锐词条质变；部署位：{detailOperator.elevation === 'high' ? '高台位' : detailOperator.elevation === 'both' ? '全地形位' : '地面位'}）。
                     </p>
                   </div>
@@ -2819,13 +2820,13 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     <div style={{ padding: '8px 10px', background: '#13171f', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 2 }}>
                       <div style={{ fontSize: 10.5, color: '#94a3b8', marginBottom: 5, fontWeight: 700 }}>普通形态</div>
-                      <div style={{ fontSize: 12.2, color: '#e2e8f0', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+                      <div className="pe-detail-desc is-normal">
                         <RichEffectText text={detailOperator.normalDesc} />
                       </div>
                     </div>
                     <div style={{ padding: '8px 10px', background: 'rgba(255,230,0,0.06)', border: '1px solid rgba(255,230,0,0.34)', borderRadius: 2 }}>
                       <div style={{ fontSize: 10.5, color: '#ffe600', marginBottom: 5, fontWeight: 700 }}>精锐形态（三连金卡）</div>
-                      <div style={{ fontSize: 12.2, color: '#fff4b8', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+                      <div className="pe-detail-desc is-elite">
                         <RichEffectText text={detailOperator.eliteDesc} baselineText={detailOperator.normalDesc} />
                       </div>
                     </div>
@@ -2840,7 +2841,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     return (
                       <div className="pe-drawer-block">
                         <h4>职业特性</h4>
-                        <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.55 }}>
+                        <div className="pe-detail-desc">
                           {parsed.branch && (
                             <span className="pe-skill-chip" style={{ marginRight: 6 }}>
                               {parsed.branch}
@@ -2848,7 +2849,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                           )}
                           <span>{parsed.main}</span>
                           {parsed.note && (
-                            <div style={{ marginTop: 4, fontSize: 11, color: '#94a3b8', lineHeight: 1.5 }}>
+                            <div className="pe-detail-note">
                               {parsed.note}
                             </div>
                           )}
@@ -2862,7 +2863,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                       <h4>天赋与模组</h4>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                         {detailAbility.talents.map(([tName, stage, desc], idx) => (
-                          <div key={`${tName}-${stage}-${idx}`} style={{ fontSize: 12, lineHeight: 1.55 }}>
+                          <div key={`${tName}-${stage}-${idx}`} className="pe-talent-desc">
                             <strong style={{ color: '#7cf3ff' }}>{tName}</strong>
                             <span className="pe-skill-chip" style={{ margin: '0 6px' }}>{stage}</span>
                             <span style={{ color: '#d6dde8' }}>
@@ -2897,7 +2898,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                             >
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 4 }}>
                                 <div>
-                                  <strong style={{ color: isDefault ? '#7cf3ff' : '#f8fafc', fontSize: 12.5 }}>
+                                  <strong className={`pe-skill-title${isDefault ? ' is-default' : ''}`}>
                                     {idx + 1}技 · {sk.name}
                                   </strong>
                                   {isDefault && <span className="pe-comp-badge" style={{ marginLeft: 6 }}>模式默认</span>}
@@ -2905,10 +2906,10 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                                 <span style={{ fontSize: 10.5, color: '#94a3b8' }}>{sk.type}</span>
                               </div>
                               {topLvl && (
-                                <div style={{ fontSize: 12, color: '#d6dde8', lineHeight: 1.55 }}>
+                                <div className="pe-skill-desc">
                                   <span style={{ color: '#ffe600', marginRight: 6 }}>[{topLvl[0]}]</span>
                                   <RichEffectText text={topLvl[1]} />
-                                  <span style={{ color: '#94a3b8', marginLeft: 8, fontSize: 11 }}>
+                                  <span className="pe-skill-cost">
                                     （初始 {topLvl[2]} / 消耗 {topLvl[3]} / 持续 {topLvl[4]}）
                                   </span>
                                 </div>
@@ -2921,11 +2922,11 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                   )}
                 </>
               ) : !abilities ? (
-                <div style={{ fontSize: 12, color: '#7c8798' }}>
+                <div className="pe-detail-desc is-muted">
                   正在载入干员完整技能与天赋数据…
                 </div>
               ) : (
-                <div style={{ fontSize: 12, color: '#7c8798' }}>
+                <div className="pe-detail-desc is-muted">
                   该单位为卫戍协议专属单位，以上为其完整对局词条。
                 </div>
               )}

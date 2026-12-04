@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createBoardPost,
   fetchMe,
   loginAccount,
   PlazaApiError,
@@ -8,6 +9,7 @@ import {
   resolvePlazaApiCandidates,
   sendEmailCode,
   syncPlazaComps,
+  toggleBoardPostVote,
   votePlazaComp,
 } from './plazaApi';
 import { formatPlazaNetworkError } from './networkErrorFormat';
@@ -293,4 +295,93 @@ test('plazaApi forwards AbortSignal cancellation to Electron plazaNet abort IPC'
   ac.abort();
   await assert.rejects(() => pending, (err: unknown) => err instanceof Error && err.name === 'AbortError');
   assert.equal(abortedIds.length, 1);
+});
+
+test('plazaApi does not replay non-idempotent POST on ECONNRESET, slow (>800ms) Failed to fetch, or response body timeout, and sends voted payload', async (t) => {
+  resetPreferredPlazaApiBaseForTests();
+  const originalFetch = globalThis.fetch;
+  const originalDateNow = Date.now;
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    Date.now = originalDateNow;
+    globalThis.setTimeout = originalSetTimeout;
+    if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = originalWindow;
+    resetPreferredPlazaApiBaseForTests();
+  });
+
+  // 1. ECONNRESET on non-idempotent POST must not replay on fallback host
+  const seenUrls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    seenUrls.push(String(input));
+    throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+  }) as typeof fetch;
+
+  await assert.rejects(
+    () => createBoardPost('tok_1', { category: 'chat', title: '测试断连不重发' }),
+    (err: unknown) => err instanceof PlazaApiError && err.code === 'network_error',
+  );
+  assert.deepEqual(seenUrls, ['https://api.prts325.top/v1/board/posts']);
+
+  // 2. Slow (>800ms) TypeError: Failed to fetch on non-idempotent POST must not replay on fallback host
+  seenUrls.length = 0;
+  let fakeNow = 1_700_000_000_000;
+  Date.now = () => fakeNow;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    seenUrls.push(String(input));
+    fakeNow += 900;
+    throw new TypeError('Failed to fetch');
+  }) as typeof fetch;
+
+  await assert.rejects(
+    () => createBoardPost('tok_1', { category: 'chat', title: '测试慢断连不重发' }),
+    (err: unknown) => err instanceof PlazaApiError && err.code === 'network_error',
+  );
+  assert.deepEqual(seenUrls, ['https://api.prts325.top/v1/board/posts']);
+  Date.now = originalDateNow;
+
+  // 3. Stalled response body read hits attempt timeout and does not replay non-idempotent POST
+  seenUrls.length = 0;
+  globalThis.setTimeout = ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+    originalSetTimeout(fn, typeof ms === 'number' && ms >= 1000 ? 15 : ms, ...args)) as typeof setTimeout;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    seenUrls.push(String(input));
+    return new Response(new ReadableStream({ start() {} }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  await assert.rejects(
+    () => createBoardPost('tok_1', { category: 'chat', title: '测试响应体超时' }),
+    (err: unknown) => err instanceof PlazaApiError && err.code === 'network_error',
+  );
+  assert.deepEqual(seenUrls, ['https://api.prts325.top/v1/board/posts']);
+  globalThis.setTimeout = originalSetTimeout;
+
+  // 4. toggleBoardPostVote forwards explicit { voted } payload when provided
+  let capturedBody = '';
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    capturedBody = String(init?.body ?? '');
+    return new Response(JSON.stringify({ ok: true, postId: 'bp-123456', voted: true, voteCount: 1 }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+  const voteRes = await toggleBoardPostVote('tok_1', 'bp-123456', true);
+  assert.equal(voteRes.voted, true);
+  assert.deepEqual(JSON.parse(capturedBody), { voted: true });
+
+  // 5. Caller AbortSignal cancels stalled response body read cleanly
+  globalThis.fetch = (async () => new Response(new ReadableStream({ start() {} }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })) as typeof fetch;
+  const ac = new AbortController();
+  const bodyAbortPending = syncPlazaComps({ signal: ac.signal });
+  await new Promise(resolve => originalSetTimeout(resolve, 10));
+  ac.abort();
+  await assert.rejects(() => bodyAbortPending, (err: unknown) => err instanceof Error && err.name === 'AbortError');
 });

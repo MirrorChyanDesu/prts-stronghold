@@ -3,19 +3,16 @@ import officialBattlefields from './officialBattlefields.json';
 import { ASSIST_OPERATORS } from './assistOperators';
 import { OPERATOR_CATALOG_META } from './operatorReferenceMeta';
 import { PACT_COVENANTS, PACT_OPERATORS, PACT_STRATEGIES, PACT_WEAPONS } from './pactEncyclopedia';
+import {
+  type CompSequenceId,
+  CURRENT_SEASON_ID,
+  CURRENT_SEQUENCE_ID,
+  SEQUENCE_OPTIONS,
+  resolveCompSequence,
+} from './seasonMeta';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, TACTICAL_MAPS, TRANSFER_ITEM_RECIPES, type TileKind } from './strongholdData';
 
-export type CompSequenceId = 'seq1' | 'seq0';
-export const CURRENT_SEASON_ID = 'act3autochess-v3_1_1';
-export const CURRENT_SEQUENCE_ID: CompSequenceId = 'seq1';
-export const SEQUENCE_OPTIONS: readonly { id: CompSequenceId; label: string; badge: string; seasonLabel: string }[] = [
-  { id: 'seq1', label: '序列 I', badge: '最新', seasonLabel: '卫戍协议 V3_1_1' },
-  { id: 'seq0', label: '序列 0', badge: '历史', seasonLabel: '卫戍协议 V3_1' },
-];
-
-export function resolveCompSequence(seasonId?: string | null): CompSequenceId {
-  return /v3_1_1|seq1/i.test(seasonId ?? '') ? 'seq1' : 'seq0';
-}
+export { type CompSequenceId, CURRENT_SEASON_ID, CURRENT_SEQUENCE_ID, SEQUENCE_OPTIONS, resolveCompSequence };
 
 export interface SeasonOperatorEntry {
   name: string; charId: string; tier: number; tierRoman: 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI';
@@ -104,7 +101,10 @@ export function buildSeasonCatalog(patch: SeasonDataPatch | null = {}): SeasonCa
   }
   const retired = new Set(p.retiredOperators);
   const operators = Array.from(byName.values(), op => ({
-    ...op, covenants: [...op.covenants], skillNames: [...op.skillNames], searchKeys: buildOperatorSearchIndex(op.name, op.charId, op.searchKeys),
+    ...op,
+    covenants: [...op.covenants],
+    skillNames: [...op.skillNames],
+    searchKeys: buildOperatorSearchIndex(op.name, op.charId, `${op.covenants.join(' ')} ${op.triggerLabel} ${op.searchKeys}`),
     retired: retired.has(op.name) || retired.has(op.charId) || op.retired,
   }));
   return {

@@ -234,3 +234,62 @@ test('performDirectPlazaRequest does not replay non-idempotent POST on post-conn
   assert.equal(result.ok, false);
   assert.equal(result.errorCode, 'AbortError');
 });
+
+test('keep-alive reused socket marks beforeSend=false on timeout/ECONNRESET and never retries non-idempotent POST', async () => {
+  for (const mode of ['timeout', 'econnreset']) {
+    let requestCalls = 0;
+    const reusedSocket = Object.assign(new EventEmitter(), {
+      connecting: false,
+      destroyed: false,
+      authorized: true,
+      readyState: 'open',
+      encrypted: true,
+    });
+    const mockHttps = {
+      request(_url, _options, onResponse) {
+        requestCalls += 1;
+        const req = new EventEmitter();
+        let timeoutCb = null;
+        req.setTimeout = (ms, cb) => {
+          timeoutCb = ms > 0 ? cb : null;
+        };
+        req.write = () => {};
+        req.destroy = (err) => {
+          if (err) queueMicrotask(() => req.emit('error', err));
+        };
+        req.end = () => {
+          // Simulate Keep-Alive pooled socket: 'socket' fires with already-open socket; NO 'connect'/'secureConnect' event!
+          queueMicrotask(() => {
+            req.emit('socket', reusedSocket);
+            if (mode === 'timeout' && timeoutCb) {
+              timeoutCb();
+            } else {
+              req.emit('error', Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }));
+            }
+          });
+        };
+        void onResponse;
+        return req;
+      },
+    };
+
+    const handlers = new Map();
+    installPlazaNetIpc({
+      ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+      isTrustedMainSender: () => true,
+      httpsModule: mockHttps,
+    });
+
+    const res = await handlers.get('plaza-net-request')({ trusted: true }, {
+      url: 'https://api.prts325.top/v1/auth/register',
+      method: 'POST',
+      body: JSON.stringify({ email: 'a@b.com' }),
+      allowRetryOnTimeout: false,
+      timeoutMs: 2000,
+    });
+
+    assert.equal(requestCalls, 1, `${mode}: must NOT retry non-idempotent POST on reused keep-alive socket`);
+    assert.equal(res.ok, false);
+    assert.equal(res.beforeSend, false, `${mode}: reused keep-alive failure must mark beforeSend=false`);
+  }
+});

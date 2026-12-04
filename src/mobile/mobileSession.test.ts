@@ -6,6 +6,7 @@ import { readBattleReport } from '../desktop/battleReportData';
 import { demoReport } from '../desktop/demo/battleReportFixture';
 import { rankCompsByBanState } from '../utils/tacticalLogic';
 import { buildLanJournalImportPayload } from './MobileLanPanel';
+import { isOverlayRuntime } from './RoundSync';
 import { emptySession, mobileReducer, nextOwnershipState, restoreFavorites, restoreSession, toggleFavoriteId } from './mobileSession';
 
 test('选 Ban 后推荐排除被禁主阵营，清空恢复全部方案', () => {
@@ -258,4 +259,126 @@ test('applyLanSync 支持线上广场阵容选定与 buildLanJournalImportPayloa
   assert.equal(parsedTablet.current, 14);
   assert.equal(parsedTablet.rounds['14']?.boss, 400000);
   assert.equal(parsedTablet.rounds['14']?.helps, 2);
+});
+
+test('非 VPN 回合推进（OCR/副屏/手动步进）记录对局现场回合，未选阵或切新阵自动继承并在新局清零', () => {
+  const a = META_COMPS[0].id;
+  const b = META_COMPS[1].id;
+  const c = META_COMPS[2].id;
+
+  // 1. compId === null 时收到 round 事件不丢弃，后续 choose 阵容 B 自动继承 R7
+  let session = mobileReducer(emptySession(), { type: 'round', round: 7 });
+  assert.equal(session.liveRound, 7);
+  session = mobileReducer(session, { type: 'choose', id: b });
+  assert.equal(session.rounds[b], 7);
+
+  // 2. 阵容 A 跟打推进到 R9 后切换到未读过的阵容 C，阵容 C 自动继承 R9；已有更高回合时不降级
+  session = mobileReducer(emptySession(), { type: 'choose', id: a });
+  session = mobileReducer(session, { type: 'round', round: 9 });
+  assert.equal(session.liveRound, 9);
+  session = mobileReducer(session, { type: 'choose', id: c });
+  assert.equal(session.rounds[c], 9);
+
+  // C 手动回看 R4 后切回 A（A 之前已达 R9），A 保留更高回合 9
+  session = mobileReducer(session, { type: 'round', round: 4 });
+  session = mobileReducer(restoreSession(JSON.stringify(session)), { type: 'choose', id: a });
+  assert.equal(session.rounds[a], 9);
+  assert.equal(session.rounds[c], 4);
+
+  // 3. 新开局清零 liveRound，新阵容从 R1 起步
+  const reset = mobileReducer(session, { type: 'newMatch' });
+  assert.equal(reset.liveRound, undefined);
+  const nextMatch = mobileReducer(reset, { type: 'choose', id: b });
+  assert.equal(nextMatch.rounds[b], undefined);
+});
+
+test('captureMatchSerial 独立判新局（不依赖 bansConfirmed），进入实战清空赛前手动翻阅旧回合', () => {
+  const a = META_COMPS[0].id;
+  const b = META_COMPS[1].id;
+
+  // 1. 赛前非 VPN 状态手动翻阅阵容 A 至 R7、阵容 B 至 R5
+  let session = mobileReducer(emptySession(), { type: 'choose', id: a });
+  session = mobileReducer(session, { type: 'round', round: 7 });
+  session = mobileReducer(session, { type: 'choose', id: b });
+  session = mobileReducer(session, { type: 'round', round: 5 });
+  assert.equal(session.rounds[a], 7);
+  assert.equal(session.rounds[b], 5);
+
+  // 2. 即使 bansConfirmed=false，进入实战 VPN 第 1 局 (round=1) 立即清空赛前遗留的其他阵容旧 rounds
+  session = mobileReducer(session, {
+    type: 'applyCaptureSync',
+    matchSerial: 1,
+    bansConfirmed: false,
+    bannedCovenants: [],
+    round: 1,
+  });
+  assert.equal(session.captureMatchSerial, 1);
+  assert.equal(session.rounds[b], 1);
+  assert.equal(session.rounds[a], undefined);
+
+  // 推进至 R4 后切回赛前看过的阵容 A，精准对齐当前实战 R4 而非旧 R7
+  session = mobileReducer(session, {
+    type: 'applyCaptureSync',
+    matchSerial: 1,
+    bansConfirmed: false,
+    bannedCovenants: [],
+    round: 4,
+  });
+  session = mobileReducer(session, { type: 'choose', id: a });
+  assert.equal(session.rounds[a], 4);
+  session = mobileReducer(session, { type: 'toggleOwned', compId: a, name: '野鬃' });
+
+  // 3. 即使第 1 局全程 bansConfirmed=false，第 2 局 (matchSerial=2) 仍识别为新局并清空第 1 局打卡与回合
+  const restored = restoreSession(JSON.stringify(session));
+  assert.equal(restored.captureMatchSerial, 1);
+  const match2 = mobileReducer(restored, {
+    type: 'applyCaptureSync',
+    matchSerial: 2,
+    bansConfirmed: false,
+    bannedCovenants: [],
+    round: 1,
+  });
+  assert.equal(match2.captureMatchSerial, 2);
+  assert.equal(match2.compId, null);
+  assert.deepEqual(match2.rounds, {});
+  assert.deepEqual(match2.ownedOperators, {});
+
+  // 4. applyLanSync 检测到新开局 (round=1 且旧 liveRound > 2) 清空赛前翻阅的其他阵容旧 rounds
+  let lanPre = mobileReducer(emptySession(), { type: 'choose', id: a });
+  lanPre = mobileReducer(lanPre, { type: 'round', round: 8 });
+  lanPre = mobileReducer(lanPre, { type: 'choose', id: b });
+  const lanStart = mobileReducer(lanPre, {
+    type: 'applyLanSync',
+    bannedCovenants: ['炎'],
+    round: 1,
+  });
+  assert.equal(lanStart.rounds[b], 1);
+  assert.equal(lanStart.rounds[a], undefined);
+  const lanR3 = mobileReducer(lanStart, {
+    type: 'applyLanSync',
+    bannedCovenants: ['炎'],
+    round: 3,
+  });
+  const backToA = mobileReducer(lanR3, { type: 'choose', id: a });
+  assert.equal(backToA.rounds[a], 3);
+});
+
+test('isOverlayRuntime 严格依赖 ?overlay=1，不受 MainActivity 注入的 window.PRTSOverlay 误导', () => {
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  try {
+    (globalThis as Record<string, unknown>).window = {
+      location: { search: '?mobile=1' },
+      PRTSOverlay: { updateStripV2: () => {} },
+    };
+    assert.equal(isOverlayRuntime(), false);
+
+    (globalThis as Record<string, unknown>).window = {
+      location: { search: '?mobile=1&overlay=1' },
+      PRTSOverlay: { updateStripV2: () => {} },
+    };
+    assert.equal(isOverlayRuntime(), true);
+  } finally {
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+  }
 });

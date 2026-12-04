@@ -167,7 +167,7 @@ final class LanHostServer {
             next.put("currentRound", incoming.optInt("currentRound", 1));
             next.put("selectedCompId", incoming.optString("selectedCompId", ""));
             next.put("compTitle", incoming.optString("compTitle", ""));
-            next.put("paceTip", incoming.optString("paceTip", ""));
+            next.put("paceTip", OverlayService.cleanDerivedPrefix(incoming.optString("paceTip", "")));
             synchronized (LOCK) { guideJson = next.toString(); seq.incrementAndGet(); }
         } catch (Exception ignored) {}
     }

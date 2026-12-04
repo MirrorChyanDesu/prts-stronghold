@@ -326,6 +326,75 @@ public class OverlayService extends Service {
         return round >= 1 && round < current && !manual && (following || (round == 1 && justExpanded));
     }
 
+    static boolean isCompHeadlineChanged(String incomingHeadline, String currentHeadline) {
+        String next = incomingHeadline == null ? "" : incomingHeadline.trim();
+        if (next.isEmpty()) return false;
+        String cur = currentHeadline == null ? "" : currentHeadline.trim();
+        return !next.equals(cur);
+    }
+
+    /** 解析应落地的回合号：同阵容过期包返回 -1 整包丢弃；切换了新阵容时保持回合不倒退但放行新标题与文案更新。 */
+    static int resolveStripRound(
+        int round, int current, boolean manual, boolean following, boolean justExpanded,
+        String incomingHeadline, String currentHeadline
+    ) {
+        if (staleStripRound(round, current, manual, following, justExpanded)) {
+            if (!isCompHeadlineChanged(incomingHeadline, currentHeadline)) {
+                return -1;
+            }
+            return (current >= 1 && current <= 15) ? current : ((round >= 1 && round <= 15) ? round : current);
+        }
+        return (round >= 1 && round <= 15) ? round : current;
+    }
+
+    static void resetPendingStripForTests() {
+        pendingRound = 0;
+        pendingTier = 0;
+        pendingPrevTier = 0;
+        pendingHeadline = "";
+        pendingGrabHint = "";
+        pendingProgress = "";
+        pendingBanWarning = "";
+        pendingLoadoutHint = "";
+        pendingDetail = "";
+    }
+
+    static int getPendingTierForTests() { return pendingTier; }
+    static int getPendingPrevTierForTests() { return pendingPrevTier; }
+    static String getPendingHeadlineForTests() { return pendingHeadline; }
+    static String getPendingGrabHintForTests() { return pendingGrabHint; }
+    static String getPendingProgressForTests() { return pendingProgress; }
+    static String getPendingBanWarningForTests() { return pendingBanWarning; }
+    static String getPendingLoadoutHintForTests() { return pendingLoadoutHint; }
+    static String getPendingDetailForTests() { return pendingDetail; }
+
+    static boolean applyPendingStripUpdate(
+        int round, int tier, int prevTier, String headline,
+        String grabHint, String progressText, String banWarning,
+        String loadoutHint, String detail,
+        boolean manual, boolean following, boolean justExpanded
+    ) {
+        boolean isStale = staleStripRound(round, pendingRound, manual, following, justExpanded);
+        int resolvedRound = resolveStripRound(
+            round, pendingRound, manual, following, justExpanded, headline, pendingHeadline
+        );
+        if (resolvedRound < 0) return false;
+        if (resolvedRound >= 1 && resolvedRound <= 15) pendingRound = resolvedRound;
+        boolean staleHeadlineOnlySwitch = isStale && isCompHeadlineChanged(headline, pendingHeadline);
+        if (headline != null) pendingHeadline = headline.trim();
+        if (staleHeadlineOnlySwitch) {
+            return true;
+        }
+        if (tier >= 1 && tier <= 6) pendingTier = tier;
+        if (prevTier >= 0 && prevTier <= 6) pendingPrevTier = prevTier;
+        if (grabHint != null) pendingGrabHint = grabHint.trim();
+        if (progressText != null) pendingProgress = progressText.trim();
+        if (banWarning != null) pendingBanWarning = banWarning.trim();
+        if (loadoutHint != null) pendingLoadoutHint = loadoutHint.trim();
+        if (detail != null) pendingDetail = cleanDerivedPrefix(detail);
+        return true;
+    }
+
     static void updateStripV2(
         final int round, final int tier, final int prevTier, final String headline,
         final String grabHint, final String progressText, final String banWarning,
@@ -337,17 +406,12 @@ public class OverlayService extends Service {
                 || (liveTelemetry != null && liveTelemetry.vpnRunning && liveTelemetry.currentRound > 1);
             boolean justExpanded = lastExpandElapsedMs > 0L
                 && SystemClock.elapsedRealtime() - lastExpandElapsedMs < 1800L;
-            if (staleStripRound(round, pendingRound, manual, following, justExpanded)) return;
-            if (round >= 1 && round <= 15) pendingRound = round;
-            if (tier >= 1 && tier <= 6) pendingTier = tier;
-            if (prevTier >= 0 && prevTier <= 6) pendingPrevTier = prevTier;
-            if (headline != null) pendingHeadline = headline.trim();
-            if (grabHint != null) pendingGrabHint = grabHint.trim();
-            if (progressText != null) pendingProgress = progressText.trim();
-            if (banWarning != null) pendingBanWarning = banWarning.trim();
-            if (loadoutHint != null) pendingLoadoutHint = loadoutHint.trim();
-            if (detail != null) pendingDetail = cleanDerivedPrefix(detail);
-            if (active != null) active.refreshStripAndBallContent();
+            if (applyPendingStripUpdate(
+                round, tier, prevTier, headline, grabHint, progressText,
+                banWarning, loadoutHint, detail, manual, following, justExpanded
+            )) {
+                if (active != null) active.refreshStripAndBallContent();
+            }
         });
     }
 
@@ -371,13 +435,11 @@ public class OverlayService extends Service {
         if (active != null) active.refreshStripAndBallContent();
     }
 
-    private static String cleanDerivedPrefix(String raw) {
+    static String cleanDerivedPrefix(String raw) {
         if (raw == null) return "";
-        String s = raw.trim();
-        if (s.startsWith("【推导】")) s = s.substring(4).trim();
-        else if (s.startsWith("[推导]")) s = s.substring(4).trim();
-        else if (s.startsWith("推导：") || s.startsWith("推导:")) s = s.substring(3).trim();
-        return s;
+        String s = raw.trim().replaceAll("(?:【推导】|\\[推导\\]|（推导）|\\(推导\\))\\s*", "");
+        if (s.startsWith("推导：") || s.startsWith("推导:")) s = s.substring(3);
+        return s.trim();
     }
 
     static void enterStripFromBridge(final boolean locked) {

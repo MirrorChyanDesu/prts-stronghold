@@ -14,7 +14,7 @@ import {
 } from './cryptoAuth.mjs';
 import { sendVerificationEmail, verifyTurnstileToken } from './mailer.mjs';
 
-const CDN_MEDIA_ORIGIN = 'https://cdn.arknightsprts.ggff.net/media/';
+const CDN_MEDIA_ORIGIN = 'https://cdn.prts325.top/media/';
 const ALLOWED_MEDIA_ORIGINS = [
   'https://cdn.prts325.top/media/',
   'https://api.prts325.top/media/',
@@ -34,6 +34,18 @@ const PUBLIC_SYNC_CACHE_CONTROL = 'public, max-age=30, stale-while-revalidate=12
 
 function json(body, status = 200, headers = {}) {
   return Response.json(body, { status, headers: { ...CORS, ...headers } });
+}
+
+function privateJson(body, status = 200, headers = {}) {
+  return json(body, status, {
+    'Cache-Control': 'private, no-store',
+    Vary: 'Authorization',
+    ...headers,
+  });
+}
+
+function affectedChanges(res) {
+  return Number(res?.meta?.changes ?? res?.changes ?? 0);
 }
 
 function etagMatches(ifNoneMatch, etag) {
@@ -208,15 +220,22 @@ async function cleanupOrphanMedia(env, imageKey) {
   const ref = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM comps WHERE custom_image_key = ? AND status != 'deleted'`)
     .bind(imageKey).first();
   if (Number(ref?.cnt || 0) > 0) return;
-  const month = utcMonth();
-  const maxClassA = Number(env.MAX_MONTHLY_R2_CLASS_A || 200000);
-  if (await getRateCount(env, '__global_r2_class_a__', month) < maxClassA) {
-    await incrementRateCount(env, '__global_r2_class_a__', month, 1);
+  let r2Deleted = !env.MEDIA;
+  if (env.MEDIA) {
     try {
-      await env.MEDIA?.delete(imageKey);
-    } catch {}
+      await env.MEDIA.delete(imageKey);
+      r2Deleted = true;
+    } catch (err) {
+      console.error('[plaza] media delete failed:', imageKey, err);
+    }
   }
-  await env.DB.prepare('DELETE FROM media_objects WHERE key = ?').bind(imageKey).run();
+  if (r2Deleted) {
+    try {
+      await env.DB.prepare('DELETE FROM media_objects WHERE key = ?').bind(imageKey).run();
+    } catch (err) {
+      console.error('[plaza] media index delete failed:', imageKey, err);
+    }
+  }
 }
 
 export async function handleSendEmailCode(request, env) {
@@ -296,7 +315,7 @@ export async function handleSendEmailCode(request, env) {
   return json({ ok: true, expiresInSeconds: 600 });
 }
 
-async function consumeEmailCode(env, email, purpose, code) {
+async function verifyEmailCode(env, email, purpose, code) {
   if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) {
     return { ok: false, status: 400, error: 'invalid_code', message: '请输入 6 位数字验证码' };
   }
@@ -315,7 +334,16 @@ async function consumeEmailCode(env, email, purpose, code) {
     await env.DB.prepare('UPDATE email_codes SET attempts = attempts + 1 WHERE id = ?').bind(latest.id).run();
     return { ok: false, status: 400, error: 'invalid_code', message: '验证码不正确' };
   }
-  await env.DB.prepare('UPDATE email_codes SET used = 1 WHERE id = ?').bind(latest.id).run();
+  return { ok: true, codeId: latest.id };
+}
+
+async function consumeEmailCode(env, email, purpose, code) {
+  const verified = await verifyEmailCode(env, email, purpose, code);
+  if (!verified.ok) return verified;
+  const upd = await env.DB.prepare('UPDATE email_codes SET used = 1 WHERE id = ? AND used = 0').bind(verified.codeId).run();
+  if (affectedChanges(upd) !== 1) {
+    return { ok: false, status: 400, error: 'code_expired', message: '验证码已失效，请重新获取' };
+  }
   return { ok: true };
 }
 
@@ -350,18 +378,39 @@ export async function handleRegister(request, env) {
   const existingNick = await env.DB.prepare('SELECT id FROM users WHERE nickname_key = ?').bind(nicknameKey).first();
   if (existingNick) return json({ error: 'nickname_taken', message: '该昵称已被占用，请更换' }, 409);
 
-  const codeCheck = await consumeEmailCode(env, email, 'register', code);
+  const codeCheck = await verifyEmailCode(env, email, 'register', code);
   if (!codeCheck.ok) return json({ error: codeCheck.error, message: codeCheck.message }, codeCheck.status);
 
   const userId = `u_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
   const passwordHash = await hashPassword(password);
   const createdAt = nowIso();
-  await env.DB.prepare(
-    `INSERT INTO users (id, email, nickname, nickname_key, password_hash, status, created_at) VALUES (?, ?, ?, ?, ?, 'active', ?)`,
-  ).bind(userId, email, nickname, nicknameKey, passwordHash, createdAt).run();
+  let batchRes;
+  try {
+    batchRes = await env.DB.batch([
+      env.DB.prepare('UPDATE email_codes SET used = 1 WHERE id = ? AND used = 0').bind(codeCheck.codeId),
+      env.DB.prepare(
+        `INSERT INTO users (id, email, nickname, nickname_key, password_hash, status, created_at)
+         SELECT ?, ?, ?, ?, ?, 'active', ?
+         WHERE changes() = 1`,
+      ).bind(userId, email, nickname, nicknameKey, passwordHash, createdAt),
+    ]);
+  } catch (err) {
+    if (/UNIQUE constraint failed/i.test(String(err?.message || err))) {
+      const emailClash = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+      if (emailClash) return json({ error: 'email_exists', message: '该邮箱已注册' }, 409);
+      return json({ error: 'nickname_taken', message: '该昵称已被占用，请更换' }, 409);
+    }
+    throw err;
+  }
+  const [codeUpdateRes, userInsertRes] = batchRes;
+  if (affectedChanges(codeUpdateRes) !== 1 || affectedChanges(userInsertRes) !== 1) {
+    const emailClash = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+    if (emailClash) return json({ error: 'email_exists', message: '该邮箱已注册' }, 409);
+    return json({ error: 'code_expired', message: '验证码已失效，请重新获取' }, 400);
+  }
 
   const session = await createSessionForUser(env, userId);
-  return json({
+  return privateJson({
     ok: true,
     token: session.token,
     expiresAt: session.expiresAt,
@@ -394,7 +443,7 @@ export async function handleLogin(request, env) {
     return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
   }
   const session = await createSessionForUser(env, user.id);
-  return json({
+  return privateJson({
     ok: true,
     token: session.token,
     expiresAt: session.expiresAt,
@@ -429,14 +478,14 @@ export async function handleResetPassword(request, env) {
   await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(nextHash, user.id).run();
   await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run();
   const session = await createSessionForUser(env, user.id);
-  return json({ ok: true, token: session.token, expiresAt: session.expiresAt });
+  return privateJson({ ok: true, token: session.token, expiresAt: session.expiresAt });
 }
 
 export async function handleGetMe(request, env) {
   const user = await resolveSessionUser(request, env);
-  if (!user) return json({ error: 'unauthorized', message: '请先登录社区账号' }, 401);
-  if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
-  return json({
+  if (!user) return privateJson({ error: 'unauthorized', message: '请先登录社区账号' }, 401);
+  if (user.status === 'banned') return privateJson({ error: 'user_banned', message: '账号已被封禁' }, 403);
+  return privateJson({
     ok: true,
     user: {
       id: user.id,
@@ -450,22 +499,77 @@ export async function handleGetMe(request, env) {
 
 export async function handleUpdateProfile(request, env, ctx = null) {
   const user = await resolveSessionUser(request, env);
-  if (!user) return json({ error: 'unauthorized', message: '请先登录社区账号' }, 401);
-  if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
+  if (!user) return privateJson({ error: 'unauthorized', message: '请先登录社区账号' }, 401);
+  if (user.status === 'banned') return privateJson({ error: 'user_banned', message: '账号已被封禁' }, 403);
   const parsed = await readJsonBody(request, 4096);
-  if (!parsed.ok) return json({ error: parsed.error, message: parsed.message }, parsed.status);
+  if (!parsed.ok) return privateJson({ error: parsed.error, message: parsed.message }, parsed.status);
   const nickCheck = validateCleanText(parsed.data?.nickname, { minLen: 2, maxLen: 16, field: '昵称' });
-  if (!nickCheck.ok) return json({ error: 'invalid_nickname', message: nickCheck.error }, 400);
+  if (!nickCheck.ok) return privateJson({ error: 'invalid_nickname', message: nickCheck.error }, 400);
   const nickname = nickCheck.value;
+  if (nickname === user.nickname) {
+    return privateJson({
+      ok: true,
+      user: {
+        id: user.id,
+        nickname: user.nickname,
+        email: user.email,
+        isAdmin: isSuperAdminUser(user, env),
+        lastCommentAt: user.last_comment_at ?? null,
+      },
+    });
+  }
+
+  const profileActor = `profile_update:${user.id}`;
+  const utcMinute = nowIso().slice(0, 16);
+  const maxUpdatesPerMin = Number(env.MAX_MINUTE_PROFILE_UPDATES || 5);
+  const rateRes = await env.DB.prepare(`INSERT INTO rate_limits (actor_id, bucket, count)
+    SELECT ?, ?, 1
+    WHERE COALESCE((SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?), 0) < ?
+    ON CONFLICT(actor_id, bucket) DO UPDATE SET count = count + 1`)
+    .bind(profileActor, utcMinute, profileActor, utcMinute, maxUpdatesPerMin).run();
+  if (affectedChanges(rateRes) !== 1) {
+    return privateJson({ error: 'profile_rate_limited', message: '修改昵称过于频繁，请 1 分钟后再试' }, 429);
+  }
+
   const nicknameKey = nickname.toLowerCase();
   const clash = await env.DB.prepare('SELECT id FROM users WHERE nickname_key = ? AND id != ?').bind(nicknameKey, user.id).first();
-  if (clash) return json({ error: 'nickname_taken', message: '该昵称已被占用' }, 409);
+  if (clash) return privateJson({ error: 'nickname_taken', message: '该昵称已被占用' }, 409);
 
-  await env.DB.prepare('UPDATE users SET nickname = ?, nickname_key = ? WHERE id = ?').bind(nickname, nicknameKey, user.id).run();
-  await env.DB.prepare('UPDATE comps SET author_nickname = ? WHERE author_id = ?').bind(nickname, user.id).run();
-  await env.DB.prepare('UPDATE comp_comments SET author_nickname = ? WHERE author_id = ?').bind(nickname, user.id).run();
-  await invalidateSyncCache(request, ctx);
-  return json({ ok: true, user: { id: user.id, nickname, email: user.email } });
+  const seasonRows = await env.DB.prepare(
+    `SELECT DISTINCT season_id FROM comps WHERE author_id = ? AND status = 'visible'`,
+  ).bind(user.id).all();
+  const seasons = (seasonRows?.results ?? []).map(r => r.season_id).filter(Boolean);
+
+  try {
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET nickname = ?, nickname_key = ? WHERE id = ?').bind(nickname, nicknameKey, user.id),
+      env.DB.prepare(
+        `UPDATE comps SET author_nickname = ?, comp_json = json_set(comp_json, '$.author.nickname', ?), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE author_id = ?`,
+      ).bind(nickname, nickname, user.id),
+      env.DB.prepare('UPDATE comp_comments SET author_nickname = ? WHERE author_id = ?').bind(nickname, user.id),
+      env.DB.prepare('UPDATE comp_comments SET reply_to_nickname = ? WHERE reply_to_nickname = ?').bind(nickname, user.nickname),
+      env.DB.prepare('UPDATE board_posts SET author_nickname = ? WHERE author_id = ?').bind(nickname, user.id),
+      env.DB.prepare('UPDATE board_comments SET author_nickname = ? WHERE author_id = ?').bind(nickname, user.id),
+      env.DB.prepare('UPDATE tickets SET author_nickname = ? WHERE author_id = ?').bind(nickname, user.id),
+    ]);
+  } catch (err) {
+    if (/UNIQUE constraint failed/i.test(String(err?.message || err))) {
+      return privateJson({ error: 'nickname_taken', message: '该昵称已被占用' }, 409);
+    }
+    throw err;
+  }
+
+  await invalidateSyncCache(request, ctx, seasons);
+  return privateJson({
+    ok: true,
+    user: {
+      id: user.id,
+      nickname,
+      email: user.email,
+      isAdmin: isSuperAdminUser(user, env),
+      lastCommentAt: user.last_comment_at ?? null,
+    },
+  });
 }
 
 export async function handleLogout(request, env) {
@@ -754,7 +858,7 @@ export async function handleSyncComps(request, url, env, ctx = null) {
 
 export async function handleGetCompDetail(request, env, compId) {
   const row = await env.DB.prepare(`SELECT * FROM comps WHERE id = ? AND status = 'visible'`).bind(compId).first();
-  if (!row) return json({ error: 'comp_not_found', message: '阵容不存在或已下架' }, 404);
+  if (!row) return privateJson({ error: 'comp_not_found', message: '阵容不存在或已下架' }, 404);
   const viewer = await resolveSessionUser(request, env);
   let viewerLiked = false;
   let viewerFavorited = false;
@@ -765,7 +869,7 @@ export async function handleGetCompDetail(request, env, compId) {
       if (v.kind === 'favorite') viewerFavorited = true;
     }
   }
-  return json({ ok: true, item: formatCompRow(row), viewerLiked, viewerFavorited });
+  return privateJson({ ok: true, item: formatCompRow(row), viewerLiked, viewerFavorited });
 }
 
 function prepareNormalizedLineup(rawLineup, { compId, authorId, authorNickname, sourceKind, now, existingMeta }) {
@@ -907,6 +1011,27 @@ const DEFAULT_TEMPLATE_ID = 'ursus-gravel-machine';
 const DEFAULT_TEMPLATE_TITLE = '默认模板';
 const PUBLISH_WINDOW_MS = 5 * 60 * 60 * 1000;
 
+async function checkCreateCompLimit(env, userId, nowMs, max5h, actor, day, maxDaily) {
+  const windowStart = new Date(nowMs - PUBLISH_WINDOW_MS).toISOString();
+  const windowRow = await env.DB.prepare(
+    `SELECT COUNT(*) AS cnt, MIN(created_at) AS oldest FROM comps WHERE author_id = ? AND source_kind = 'plaza' AND created_at >= ?`,
+  ).bind(userId, windowStart).first();
+  if (Number(windowRow?.cnt || 0) >= max5h) {
+    const oldestMs = windowRow?.oldest ? Date.parse(windowRow.oldest) : nowMs;
+    const retryAfterSeconds = Math.max(60, Math.ceil((oldestMs + PUBLISH_WINDOW_MS - nowMs) / 1000));
+    const remainMin = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+    return json({
+      error: 'publish_rate_limited',
+      message: `每 5 小时最多发布 ${max5h} 套新阵容，请约 ${remainMin} 分钟后再试（更新已有阵容不计入额度）`,
+      retryAfterSeconds,
+    }, 429);
+  }
+  if (await getRateCount(env, actor, day) >= maxDaily) {
+    return json({ error: 'upload_daily_limit', message: `每日最多发布 ${maxDaily} 套阵容` }, 429);
+  }
+  return null;
+}
+
 export async function handleCreateComp(request, env, ctx = null) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录后再发布阵容' }, 401);
@@ -947,32 +1072,21 @@ export async function handleCreateComp(request, env, ctx = null) {
     } catch { /* ignore */ }
   }
 
+  const isAdmin = isSuperAdminUser(user, env);
   const nowMs = Date.now();
   const windowStart = new Date(nowMs - PUBLISH_WINDOW_MS).toISOString();
   const max5h = Number(env.MAX_5H_UPLOADS || 5);
-  const windowRow = await env.DB.prepare(
-    `SELECT COUNT(*) AS cnt, MIN(created_at) AS oldest FROM comps WHERE author_id = ? AND source_kind = 'plaza' AND created_at >= ?`,
-  ).bind(user.id, windowStart).first();
-  if (Number(windowRow?.cnt || 0) >= max5h) {
-    const oldestMs = windowRow?.oldest ? Date.parse(windowRow.oldest) : nowMs;
-    const retryAfterSeconds = Math.max(60, Math.ceil((oldestMs + PUBLISH_WINDOW_MS - nowMs) / 1000));
-    const remainMin = Math.max(1, Math.ceil(retryAfterSeconds / 60));
-    return json({
-      error: 'publish_rate_limited',
-      message: `每 5 小时最多发布 ${max5h} 套新阵容，请约 ${remainMin} 分钟后再试（更新已有阵容不计入额度）`,
-      retryAfterSeconds,
-    }, 429);
-  }
-
-  const day = utcDay();
+  const day = utcDay(nowMs);
   const actor = `comp:${user.id}`;
   const maxDaily = Number(env.MAX_DAILY_UPLOADS || 10);
-  if (await getRateCount(env, actor, day) >= maxDaily) {
-    return json({ error: 'upload_daily_limit', message: `每日最多发布 ${maxDaily} 套阵容` }, 429);
+
+  if (!isAdmin) {
+    const limitResp = await checkCreateCompLimit(env, user.id, nowMs, max5h, actor, day, maxDaily);
+    if (limitResp) return limitResp;
   }
 
   const compId = `plaza-${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-  const now = nowIso();
+  const now = nowIso(nowMs);
   const prep = prepareNormalizedLineup(candidate, {
     compId,
     authorId: user.id,
@@ -982,15 +1096,42 @@ export async function handleCreateComp(request, env, ctx = null) {
   });
   if (!prep.ok) return json({ error: prep.error, message: prep.message }, prep.status);
 
-  await env.DB.prepare(
-    `INSERT INTO comps (id, author_id, author_nickname, source_kind, season_id, title, difficulty, strategist, comp_json, custom_image_key, status, created_at, updated_at)
-     VALUES (?, ?, ?, 'plaza', ?, ?, ?, ?, ?, ?, 'visible', ?, ?)`,
-  ).bind(
-    compId, user.id, user.nickname, prep.storedLineup.seasonId, prep.storedLineup.title,
-    prep.storedLineup.category, prep.storedLineup.strategist, JSON.stringify(prep.storedLineup),
-    prep.mediaKey, now, now,
-  ).run();
-  await incrementRateCount(env, actor, day, 1);
+  if (isAdmin) {
+    await env.DB.prepare(
+      `INSERT INTO comps (id, author_id, author_nickname, source_kind, season_id, title, difficulty, strategist, comp_json, custom_image_key, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'plaza', ?, ?, ?, ?, ?, ?, 'visible', ?, ?)`,
+    ).bind(
+      compId, user.id, user.nickname, prep.storedLineup.seasonId, prep.storedLineup.title,
+      prep.storedLineup.category, prep.storedLineup.strategist, JSON.stringify(prep.storedLineup),
+      prep.mediaKey, now, now,
+    ).run();
+  } else {
+    const [insertResult] = await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO comps (id, author_id, author_nickname, source_kind, season_id, title, difficulty, strategist, comp_json, custom_image_key, status, created_at, updated_at)
+         SELECT ?, ?, ?, 'plaza', ?, ?, ?, ?, ?, ?, 'visible', ?, ?
+         WHERE (SELECT COUNT(*) FROM comps WHERE author_id = ? AND source_kind = 'plaza' AND created_at >= ?) < ?
+           AND COALESCE((SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?), 0) < ?`,
+      ).bind(
+        compId, user.id, user.nickname, prep.storedLineup.seasonId, prep.storedLineup.title,
+        prep.storedLineup.category, prep.storedLineup.strategist, JSON.stringify(prep.storedLineup),
+        prep.mediaKey, now, now,
+        user.id, windowStart, max5h, actor, day, maxDaily,
+      ),
+      env.DB.prepare(
+        `INSERT INTO rate_limits (actor_id, bucket, count) SELECT ?, ?, 1 WHERE changes() = 1
+         ON CONFLICT(actor_id, bucket) DO UPDATE SET count = count + 1`,
+      ).bind(actor, day),
+    ]);
+    if (affectedChanges(insertResult) !== 1) {
+      return (await checkCreateCompLimit(env, user.id, Date.now(), max5h, actor, day, maxDaily))
+        || json({
+          error: 'publish_rate_limited',
+          message: `每 5 小时最多发布 ${max5h} 套新阵容，请稍后再试（更新已有阵容不计入额度）`,
+          retryAfterSeconds: 60,
+        }, 429);
+    }
+  }
   await invalidateSyncCache(request, ctx, [prep.storedLineup.seasonId]);
 
   return json({ ok: true, item: formatCompRow({
@@ -1039,18 +1180,24 @@ export async function handleUpdateComp(request, env, compId, ctx = null) {
   });
   if (!prep.ok) return json({ error: prep.error, message: prep.message }, prep.status);
 
-  await env.DB.prepare(
-    `UPDATE comps SET author_nickname = ?, season_id = ?, title = ?, difficulty = ?, strategist = ?, comp_json = ?, custom_image_key = ?, updated_at = ? WHERE id = ?`,
+  const updateRes = await env.DB.prepare(
+    `UPDATE comps SET author_nickname = ?, season_id = ?, title = ?, difficulty = ?, strategist = ?, comp_json = ?, custom_image_key = ?, updated_at = ? WHERE id = ? AND status != 'deleted'`,
   ).bind(
     user.nickname, prep.storedLineup.seasonId, prep.storedLineup.title, prep.storedLineup.category,
     prep.storedLineup.strategist, JSON.stringify(prep.storedLineup), prep.mediaKey, now, compId,
   ).run();
+  if (affectedChanges(updateRes) === 0) {
+    return json({ error: 'comp_not_found', message: '阵容不存在或已被删除' }, 404);
+  }
 
   if (existing.custom_image_key && existing.custom_image_key !== prep.mediaKey) {
     await cleanupOrphanMedia(env, existing.custom_image_key);
   }
   await invalidateSyncCache(request, ctx, [existing.season_id, prep.storedLineup.seasonId]);
   const updated = await env.DB.prepare('SELECT * FROM comps WHERE id = ?').bind(compId).first();
+  if (!updated || updated.status === 'deleted') {
+    return json({ error: 'comp_not_found', message: '阵容不存在或已被删除' }, 404);
+  }
   return json({ ok: true, item: formatCompRow(updated) });
 }
 
@@ -1092,44 +1239,59 @@ export async function handleVoteComp(request, env, compId, ctx = null) {
     return json({ error: 'comp_not_found', message: '阵容不存在或已下架' }, 404);
   }
 
-  const existing = await env.DB.prepare('SELECT kind FROM comp_votes WHERE comp_id = ? AND voter_id = ? AND kind = ?')
-    .bind(compId, user.id, kind).first();
-  let active = true;
-  if (kind === 'report') {
-    if (!existing) {
-      await env.DB.prepare('INSERT INTO comp_votes (comp_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
+  try {
+    if (kind === 'report') {
+      await env.DB.prepare('INSERT OR IGNORE INTO comp_votes (comp_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
         .bind(compId, user.id, 'report', nowIso()).run();
+    } else {
+      const ins = await env.DB.prepare('INSERT OR IGNORE INTO comp_votes (comp_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
+        .bind(compId, user.id, kind, nowIso()).run();
+      if (affectedChanges(ins) !== 1) {
+        await env.DB.prepare('DELETE FROM comp_votes WHERE comp_id = ? AND voter_id = ? AND kind = ?')
+          .bind(compId, user.id, kind).run();
+      }
     }
-  } else if (existing) {
-    await env.DB.prepare('DELETE FROM comp_votes WHERE comp_id = ? AND voter_id = ? AND kind = ?')
-      .bind(compId, user.id, kind).run();
-    active = false;
-  } else {
-    await env.DB.prepare('INSERT INTO comp_votes (comp_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
-      .bind(compId, user.id, kind, nowIso()).run();
+  } catch (err) {
+    if (/FOREIGN KEY constraint failed/i.test(String(err?.message || err))) {
+      return json({ error: 'not_found', message: '阵容不存在或已删除' }, 404);
+    }
+    throw err;
   }
 
-  const counts = await env.DB.prepare(
-    `SELECT
-      SUM(CASE WHEN kind = 'upvote' THEN 1 ELSE 0 END) AS likes,
-      SUM(CASE WHEN kind = 'favorite' THEN 1 ELSE 0 END) AS favs,
-      SUM(CASE WHEN kind = 'report' THEN 1 ELSE 0 END) AS reports
-     FROM comp_votes WHERE comp_id = ?`,
-  ).bind(compId).first();
-  const likes = Number(counts?.likes || 0);
-  const favs = Number(counts?.favs || 0);
-  const reports = Number(counts?.reports || 0);
   const warnThresh = Number(env.WARN_REPORT_THRESHOLD || 3);
   const hideThresh = Number(env.HIDE_REPORT_THRESHOLD || 10);
-  const warningFlag = reports >= warnThresh ? 1 : 0;
-  const nextStatus = reports >= hideThresh ? 'hidden' : 'visible';
+  const updateRes = await env.DB.prepare(
+    `UPDATE comps SET
+      like_count = (SELECT COUNT(*) FROM comp_votes WHERE comp_id = ? AND kind = 'upvote'),
+      favorite_count = (SELECT COUNT(*) FROM comp_votes WHERE comp_id = ? AND kind = 'favorite'),
+      report_count = (SELECT COUNT(*) FROM comp_votes WHERE comp_id = ? AND kind = 'report'),
+      warning_flag = CASE WHEN (SELECT COUNT(*) FROM comp_votes WHERE comp_id = ? AND kind = 'report') >= ? THEN 1 ELSE 0 END,
+      status = CASE WHEN (SELECT COUNT(*) FROM comp_votes WHERE comp_id = ? AND kind = 'report') >= ? THEN 'hidden' ELSE 'visible' END,
+      updated_at = ?
+     WHERE id = ? AND status = 'visible'`,
+  ).bind(compId, compId, compId, compId, warnThresh, compId, hideThresh, nowIso(), compId).run();
 
-  await env.DB.prepare(
-    'UPDATE comps SET like_count = ?, favorite_count = ?, report_count = ?, warning_flag = ?, status = ?, updated_at = ? WHERE id = ?',
-  ).bind(likes, favs, reports, warningFlag, nextStatus, nowIso(), compId).run();
+  if (affectedChanges(updateRes) === 0) {
+    return json({ error: 'not_found', message: '阵容不存在或已删除' }, 404);
+  }
+
+  const updatedComp = await env.DB.prepare('SELECT like_count, favorite_count, status FROM comps WHERE id = ?')
+    .bind(compId).first();
+  if (!updatedComp || updatedComp.status === 'deleted') {
+    return json({ error: 'not_found', message: '阵容不存在或已删除' }, 404);
+  }
+  const activeRow = await env.DB.prepare('SELECT 1 FROM comp_votes WHERE comp_id = ? AND voter_id = ? AND kind = ?')
+    .bind(compId, user.id, kind).first();
   await invalidateSyncCache(request, ctx, [comp.season_id]);
 
-  return json({ ok: true, kind, active, likeCount: likes, favoriteCount: favs, status: nextStatus });
+  return json({
+    ok: true,
+    kind,
+    active: Boolean(activeRow),
+    likeCount: Number(updatedComp.like_count || 0),
+    favoriteCount: Number(updatedComp.favorite_count || 0),
+    status: updatedComp.status,
+  });
 }
 
 export async function handleListComments(request, env, compId) {
@@ -1165,13 +1327,14 @@ export async function handleListComments(request, env, compId) {
     viewerLiked: viewerLikes.has(r.id),
     createdAt: r.created_at,
   }));
-  return json({ ok: true, items }, 200, { 'Cache-Control': 'no-store' });
+  return privateJson({ ok: true, items });
 }
 
 export async function handleCreateComment(request, env, compId, ctx = null) {
   const user = await resolveSessionUser(request, env);
   if (!user) return json({ error: 'unauthorized', message: '请先登录后再发表评论' }, 401);
   if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
+  const isAdmin = isSuperAdminUser(user, env);
 
   const comp = await env.DB.prepare(`SELECT id, season_id, status FROM comps WHERE id = ?`).bind(compId).first();
   if (!comp || comp.status !== 'visible') {
@@ -1179,7 +1342,7 @@ export async function handleCreateComment(request, env, compId, ctx = null) {
   }
 
   const nowMs = Date.now();
-  if (user.last_comment_at) {
+  if (!isAdmin && user.last_comment_at) {
     const elapsed = nowMs - Date.parse(user.last_comment_at);
     if (elapsed >= 0 && elapsed < COMMENT_COOLDOWN_MS) {
       const retryAfterSeconds = Math.ceil((COMMENT_COOLDOWN_MS - elapsed) / 1000);
@@ -1198,12 +1361,13 @@ export async function handleCreateComment(request, env, compId, ctx = null) {
     return json({ error: 'invalid_comment', message: contentCheck.error }, 400);
   }
 
+  const targetParentId = parsed.data?.parentId ? String(parsed.data.parentId) : null;
   let effectiveParentId = null;
   let replyToNickname = null;
-  if (parsed.data?.parentId) {
+  if (targetParentId) {
     const parent = await env.DB.prepare(
       'SELECT id, comp_id, parent_id, author_nickname, status FROM comp_comments WHERE id = ?',
-    ).bind(String(parsed.data.parentId)).first();
+    ).bind(targetParentId).first();
     if (!parent || parent.comp_id !== compId || parent.status !== 'visible') {
       return json({ error: 'parent_comment_not_found', message: '回复的目标评论不存在或已删除' }, 404);
     }
@@ -1213,12 +1377,61 @@ export async function handleCreateComment(request, env, compId, ctx = null) {
 
   const commentId = `c_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
   const now = nowIso(nowMs);
-  await env.DB.prepare(
-    `INSERT INTO comp_comments (id, comp_id, author_id, author_nickname, parent_id, reply_to_nickname, content, like_count, report_count, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 'visible', ?)`,
-  ).bind(commentId, compId, user.id, user.nickname, effectiveParentId, replyToNickname, contentCheck.value, now).run();
+  if (isAdmin) {
+    const ins = await env.DB.prepare(
+      `INSERT INTO comp_comments (id, comp_id, author_id, author_nickname, parent_id, reply_to_nickname, content, like_count, report_count, status, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, 0, 0, 'visible', ?
+       WHERE EXISTS (SELECT 1 FROM comps WHERE id = ? AND status = 'visible')
+         AND (? IS NULL OR EXISTS (SELECT 1 FROM comp_comments WHERE id = ? AND comp_id = ? AND status = 'visible'))`,
+    ).bind(
+      commentId, compId, user.id, user.nickname, effectiveParentId, replyToNickname, contentCheck.value, now,
+      compId, targetParentId, targetParentId, compId,
+    ).run();
+    if (affectedChanges(ins) !== 1) {
+      const latestComp = await env.DB.prepare('SELECT status FROM comps WHERE id = ?').bind(compId).first();
+      if (!latestComp || latestComp.status !== 'visible') {
+        return json({ error: 'comp_not_found', message: '阵容不存在或已下架' }, 404);
+      }
+      return json({ error: 'parent_comment_not_found', message: '回复的目标评论不存在或已删除' }, 404);
+    }
+  } else {
+    const cutoffIso = nowIso(nowMs - COMMENT_COOLDOWN_MS);
+    const [, insertResult] = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE users SET last_comment_at = ?
+         WHERE id = ?
+           AND (last_comment_at IS NULL OR last_comment_at <= ?)
+           AND EXISTS (SELECT 1 FROM comps WHERE id = ? AND status = 'visible')
+           AND (? IS NULL OR EXISTS (SELECT 1 FROM comp_comments WHERE id = ? AND comp_id = ? AND status = 'visible'))`,
+      ).bind(now, user.id, cutoffIso, compId, targetParentId, targetParentId, compId),
+      env.DB.prepare(
+        `INSERT INTO comp_comments (id, comp_id, author_id, author_nickname, parent_id, reply_to_nickname, content, like_count, report_count, status, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, 0, 0, 'visible', ?
+         WHERE changes() = 1`,
+      ).bind(commentId, compId, user.id, user.nickname, effectiveParentId, replyToNickname, contentCheck.value, now),
+    ]);
+    if (affectedChanges(insertResult) !== 1) {
+      const latestComp = await env.DB.prepare('SELECT status FROM comps WHERE id = ?').bind(compId).first();
+      if (!latestComp || latestComp.status !== 'visible') {
+        return json({ error: 'comp_not_found', message: '阵容不存在或已下架' }, 404);
+      }
+      if (targetParentId) {
+        const latestParent = await env.DB.prepare('SELECT comp_id, status FROM comp_comments WHERE id = ?').bind(targetParentId).first();
+        if (!latestParent || latestParent.comp_id !== compId || latestParent.status !== 'visible') {
+          return json({ error: 'parent_comment_not_found', message: '回复的目标评论不存在或已删除' }, 404);
+        }
+      }
+      const freshUser = await env.DB.prepare('SELECT last_comment_at FROM users WHERE id = ?').bind(user.id).first();
+      const elapsed = freshUser?.last_comment_at ? Math.max(0, Date.now() - Date.parse(freshUser.last_comment_at)) : 0;
+      const retryAfterSeconds = Math.max(1, Math.ceil((COMMENT_COOLDOWN_MS - elapsed) / 1000));
+      return json({
+        error: 'comment_cooldown',
+        retryAfterSeconds,
+        message: `评论与回复统一每 30 分钟一次，还需等待 ${Math.ceil(retryAfterSeconds / 60)} 分钟`,
+      }, 429);
+    }
+  }
 
-  await env.DB.prepare('UPDATE users SET last_comment_at = ? WHERE id = ?').bind(now, user.id).run();
   const cntRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM comp_comments WHERE comp_id = ? AND status = 'visible'`)
     .bind(compId).first();
   await env.DB.prepare('UPDATE comps SET comment_count = ?, updated_at = ? WHERE id = ?')
@@ -1272,7 +1485,8 @@ export async function handleDeleteComment(request, env, commentId, ctx = null) {
     .bind(existing.comp_id).first();
   await env.DB.prepare('UPDATE comps SET comment_count = ?, updated_at = ? WHERE id = ?')
     .bind(Number(cntRow?.cnt || 0), now, existing.comp_id).run();
-  await invalidateSyncCache(request, ctx);
+  const compRow = await env.DB.prepare('SELECT season_id FROM comps WHERE id = ?').bind(existing.comp_id).first();
+  await invalidateSyncCache(request, ctx, compRow?.season_id ? [compRow.season_id] : []);
 
   return json({ ok: true, id: commentId, softDeleted: hasVisibleReplies });
 }
@@ -1293,37 +1507,53 @@ export async function handleVoteComment(request, env, commentId) {
     return json({ error: 'comment_not_found', message: '评论不存在或已删除' }, 404);
   }
 
-  const existingVote = await env.DB.prepare('SELECT kind FROM comment_votes WHERE comment_id = ? AND voter_id = ? AND kind = ?')
-    .bind(commentId, user.id, kind).first();
-  let active = true;
-  if (kind === 'report') {
-    if (!existingVote) {
-      await env.DB.prepare('INSERT INTO comment_votes (comment_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
+  try {
+    if (kind === 'report') {
+      await env.DB.prepare('INSERT OR IGNORE INTO comment_votes (comment_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
         .bind(commentId, user.id, 'report', nowIso()).run();
+    } else {
+      const ins = await env.DB.prepare('INSERT OR IGNORE INTO comment_votes (comment_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
+        .bind(commentId, user.id, 'upvote', nowIso()).run();
+      if (affectedChanges(ins) !== 1) {
+        await env.DB.prepare('DELETE FROM comment_votes WHERE comment_id = ? AND voter_id = ? AND kind = ?')
+          .bind(commentId, user.id, 'upvote').run();
+      }
     }
-  } else if (existingVote) {
-    await env.DB.prepare('DELETE FROM comment_votes WHERE comment_id = ? AND voter_id = ? AND kind = ?')
-      .bind(commentId, user.id, 'upvote').run();
-    active = false;
-  } else {
-    await env.DB.prepare('INSERT INTO comment_votes (comment_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
-      .bind(commentId, user.id, 'upvote', nowIso()).run();
+  } catch (err) {
+    if (/FOREIGN KEY constraint failed/i.test(String(err?.message || err))) {
+      return json({ error: 'comment_not_found', message: '评论不存在或已删除' }, 404);
+    }
+    throw err;
   }
 
-  const counts = await env.DB.prepare(
-    `SELECT
-      SUM(CASE WHEN kind = 'upvote' THEN 1 ELSE 0 END) AS likes,
-      SUM(CASE WHEN kind = 'report' THEN 1 ELSE 0 END) AS reports
-     FROM comment_votes WHERE comment_id = ?`,
-  ).bind(commentId).first();
-  const likes = Number(counts?.likes || 0);
-  const reports = Number(counts?.reports || 0);
-  const nextStatus = reports >= Number(env.HIDE_REPORT_THRESHOLD || 10) ? 'hidden' : 'visible';
+  const hideThresh = Number(env.HIDE_REPORT_THRESHOLD || 10);
+  const updateRes = await env.DB.prepare(
+    `UPDATE comp_comments SET
+      like_count = (SELECT COUNT(*) FROM comment_votes WHERE comment_id = ? AND kind = 'upvote'),
+      report_count = (SELECT COUNT(*) FROM comment_votes WHERE comment_id = ? AND kind = 'report'),
+      status = CASE WHEN (SELECT COUNT(*) FROM comment_votes WHERE comment_id = ? AND kind = 'report') >= ? THEN 'hidden' ELSE 'visible' END
+     WHERE id = ? AND status = 'visible'`,
+  ).bind(commentId, commentId, commentId, hideThresh, commentId).run();
 
-  await env.DB.prepare('UPDATE comp_comments SET like_count = ?, report_count = ?, status = ? WHERE id = ?')
-    .bind(likes, reports, nextStatus, commentId).run();
+  if (affectedChanges(updateRes) === 0) {
+    return json({ error: 'comment_not_found', message: '评论不存在或已删除' }, 404);
+  }
 
-  return json({ ok: true, kind, active, likeCount: likes, status: nextStatus });
+  const updatedComment = await env.DB.prepare('SELECT like_count, status FROM comp_comments WHERE id = ?')
+    .bind(commentId).first();
+  if (!updatedComment || updatedComment.status === 'deleted') {
+    return json({ error: 'comment_not_found', message: '评论不存在或已删除' }, 404);
+  }
+  const activeRow = await env.DB.prepare('SELECT 1 FROM comment_votes WHERE comment_id = ? AND voter_id = ? AND kind = ?')
+    .bind(commentId, user.id, kind).first();
+
+  return json({
+    ok: true,
+    kind,
+    active: Boolean(activeRow),
+    likeCount: Number(updatedComment.like_count || 0),
+    status: updatedComment.status,
+  });
 }
 
 export async function handleAdminSeedComps(request, env, ctx = null) {
@@ -1393,7 +1623,8 @@ export async function handleAdminDeleteComment(env, commentId, request = null, c
     .bind(existing.comp_id).first();
   await env.DB.prepare('UPDATE comps SET comment_count = ?, updated_at = ? WHERE id = ?')
     .bind(Number(cntRow?.cnt || 0), nowIso(), existing.comp_id).run();
-  await invalidateSyncCache(request, ctx);
+  const compRow = await env.DB.prepare('SELECT season_id FROM comps WHERE id = ?').bind(existing.comp_id).first();
+  await invalidateSyncCache(request, ctx, compRow?.season_id ? [compRow.season_id] : []);
   return json({ ok: true, id: commentId });
 }
 

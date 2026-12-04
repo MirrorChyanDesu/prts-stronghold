@@ -204,6 +204,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   const initialCollapseShortcut = normalizeCollapseShortcut(currentPrefs.collapseShortcut) || HUD_COLLAPSE_SHORTCUT_DEFAULTS[0];
   const initialPeekKey = normalizePeekKey(currentPrefs.peekKey) || 'both';
   const peekFactory = typeof createPeekWatcher === 'function' ? createPeekWatcher : createWin32PeekWatcher;
+  const resolveSafeGpu = () => isSafeGpuMode({ argv: process.argv, commandLine: app?.commandLine });
 
   let state = {
     open: false,
@@ -216,6 +217,8 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     collapseShortcut: initialCollapseShortcut,
     collapseShortcutAvailable: false,
     peekKey: initialPeekKey,
+    canFocusMain: true,
+    safeGpu: resolveSafeGpu(),
     status: 'starting',
     clientSource: 'none',
     drawerCollapsed: false,
@@ -374,7 +377,10 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       ? Math.round(initialBounds.y)
       : workArea.y + 16;
     const clampedInitial = clampHudBoundsToWorkArea({ x: rawX, y: rawY, width, height }, workArea);
-    const safeGpu = isSafeGpuMode({ argv: process.argv, commandLine: app?.commandLine });
+    const safeGpu = resolveSafeGpu();
+    if (state.safeGpu !== safeGpu) {
+      state = { ...state, safeGpu };
+    }
 
     hudWindow = new Window({
       title: `${product.shortName || 'PRTS'} 微缩遥测条`,

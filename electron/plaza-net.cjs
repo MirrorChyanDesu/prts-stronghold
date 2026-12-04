@@ -136,13 +136,24 @@ function openNodeHttpsRequest(parsed, {
     }
 
     req.on?.('socket', (socket) => {
-      if (!socket || typeof socket.once !== 'function') return;
+      if (!socket) return;
+      if (
+        !socket.connecting
+        && !socket.destroyed
+        && (socket.authorized || socket.readyState === 'open' || socket.readyState === 'readOnly' || socket.readyState === 'writeOnly')
+      ) {
+        socketConnected = true;
+      }
+      if (typeof socket.once !== 'function') return;
       socket.once('secureConnect', () => {
         socketConnected = true;
       });
       socket.once('connect', () => {
         if (!socket.encrypted) socketConnected = true;
       });
+    });
+    req.on?.('finish', () => {
+      socketConnected = true;
     });
 
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) {

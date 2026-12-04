@@ -803,7 +803,36 @@ public final class VpnCodecAndWireTest {
 
         testDownstreamWindowAndResets();
         testBossMilestonesAndSceneBonds();
+        testOwnVpnNetworkDetection();
         System.out.println("VpnCodecAndWire: " + checks + " checks passed");
+    }
+
+    private static void testOwnVpnNetworkDetection() {
+        // API 30+：ownerUid 匹配 myUid 时判定为自身 VPN（即使尚无地址）
+        check(StrongholdVpnService.isOwnVpnNetwork(30, 10234, 10234, false, false),
+            "API 30+ matching ownerUid is own VPN");
+        check(StrongholdVpnService.isOwnVpnNetwork(34, 10234, 10234, true, true),
+            "API 34 matching ownerUid with tun addr is own VPN");
+        // API 30+：ownerUid 属于外部加速器且无本机 TUN 地址 -> 判定外部 VPN 冲突
+        check(!StrongholdVpnService.isOwnVpnNetwork(33, 10234, 10999, false, true),
+            "API 30+ different ownerUid without own tun addr is external VPN");
+        // API 30+：teardown 期间 ownerUid=-1 但保留 10.215.173.1 且已授权 -> 判定自身 VPN
+        check(StrongholdVpnService.isOwnVpnNetwork(31, 10234, -1, true, true),
+            "API 30+ teardown with own tun addr and consent is own VPN");
+        // API 26~29：无 getOwnerUid，绝不采信 ownerUid；依赖 ownTunAddress && vpnAlreadyConsented
+        check(!StrongholdVpnService.isOwnVpnNetwork(26, 10234, 10234, false, false),
+            "API 26 ignores ownerUid when tun addr missing");
+        check(!StrongholdVpnService.isOwnVpnNetwork(29, 10234, 10234, true, false),
+            "API 29 requires vpnAlreadyConsented");
+        check(StrongholdVpnService.isOwnVpnNetwork(26, 10234, -1, true, true),
+            "API 26 own tun addr with consent is own VPN");
+        check(StrongholdVpnService.isOwnVpnNetwork(29, 10234, -1, true, true),
+            "API 29 own tun addr with consent is own VPN");
+        // 非法 myUid <= 0 不能因 0==0 或 -1==-1 误判为自身
+        check(!StrongholdVpnService.isOwnVpnNetwork(33, 0, 0, false, false),
+            "non-positive myUid never matches ownerUid");
+        check(!StrongholdVpnService.isOwnVpnNetwork(33, -1, -1, false, true),
+            "negative myUid never matches ownerUid");
     }
 
     private static void testDownstreamWindowAndResets() {

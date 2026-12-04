@@ -75,8 +75,11 @@ export function readFontScale(): FontScaleId {
 function updateDocumentScale(scale: FontScaleId) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  if (root.classList.contains('prts-hud-transparent')) delete root.dataset.fontScale;
-  else root.dataset.fontScale = scale;
+  if (root.classList.contains('prts-hud-transparent') || root.classList.contains('prts-hud-safe-gpu')) {
+    delete root.dataset.fontScale;
+  } else {
+    root.dataset.fontScale = scale;
+  }
 }
 
 export function applyFontScale(scale: FontScaleId): FontScaleId {
@@ -127,4 +130,41 @@ export function resolveFontScaleShortcut(input: {
   if (key === '-' || key === '_' || code === 'Minus' || code === 'NumpadSubtract') return 'down';
   if (key === '0' || code === 'Digit0' || code === 'Numpad0') return 'reset';
   return null;
+}
+
+export interface FontScaleKeyboardEventLike {
+  defaultPrevented: boolean;
+  repeat?: boolean;
+  target: EventTarget | null;
+  key: string;
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  preventDefault(): void;
+}
+
+export function applyFontScaleKeyboardEvent(
+  event: FontScaleKeyboardEventLike,
+  options: { releaseAtBoundary?: boolean } = {},
+): FontScaleId | null {
+  if (event.defaultPrevented || event.repeat) return null;
+  const el = event.target as { isContentEditable?: boolean; tagName?: string } | null;
+  const isEditableTarget = Boolean(
+    el && (el.isContentEditable || (typeof el.tagName === 'string' && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))),
+  );
+  const act = resolveFontScaleShortcut({
+    key: event.key,
+    code: event.code,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    altKey: event.altKey,
+    isEditableTarget,
+  });
+  if (!act) return null;
+  const current = readFontScale();
+  const next = act === 'reset' ? 'std' : stepFontScale(current, act === 'up' ? 1 : -1);
+  if (options.releaseAtBoundary && next === current) return null;
+  event.preventDefault();
+  return applyFontScale(next);
 }

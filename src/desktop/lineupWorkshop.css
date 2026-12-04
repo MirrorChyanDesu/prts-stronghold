@@ -265,10 +265,10 @@
   min-width: 145px;
 }
 
-.w-title-input {
+.w-title-wrap .w-title-input {
   width: 100%;
   font-weight: 700;
-  padding-right: 18px;
+  padding-right: 22px;
 }
 
 .w-req-dot {

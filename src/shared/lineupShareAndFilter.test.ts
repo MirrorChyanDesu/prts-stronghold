@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { META_COMPS } from '../data/strongholdData';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
+import { containsBlockedWord, normalizeForModeration, sanitizeUserText, validateCleanText } from './blockedWords.mjs';
 import {
   sanitizeLegacyReferenceImageUrl,
   validLineup,
@@ -382,4 +383,15 @@ test('importSavedWorkshopLineup deduplicates repeated imports of identical lineu
   assert.equal(second.duplicate, true);
   assert.equal(second.lineup.id, first.lineup.id);
   assert.equal(loadSavedWorkshopLineups(mockStorage).length, 1);
+});
+
+test('blockedWords strips invisible format characters and NFKC full-width bypasses', () => {
+  const evasions = ['代\u2060练', '傻\u00AD逼', '赌\uFE0F博', 'ｎｍｓｌ', '加ｖｘ'];
+  for (const text of evasions) {
+    assert.equal(containsBlockedWord(text), true, `expected blocked: ${JSON.stringify(text)}`);
+    assert.equal(validateCleanText(text, { minLen: 1, maxLen: 80 }).ok, false);
+  }
+  assert.equal(sanitizeUserText('代\u2060练\u034F\u061C\u180E\uFE0F'), '代练');
+  assert.equal(normalizeForModeration('加\u{E0020}ｖｘ'), '加vx');
+  assert.equal(containsBlockedWord('森蚺沙砾机 · 序列 I'), false);
 });

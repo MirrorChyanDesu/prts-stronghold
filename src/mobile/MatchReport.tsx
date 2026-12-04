@@ -378,7 +378,7 @@ export default function MatchReport({
   const secondScreenOn = !sharedLanSync && isSecondScreenActive(lanSync.lan);
   useEffect(() => {
     if (sharedLanSync) return;
-    window.PRTSDisplay?.setSecondScreenMode(secondScreenOn);
+    window.PRTSDisplay?.setSecondScreenMode?.(secondScreenOn);
   }, [sharedLanSync, secondScreenOn]);
 
   if (secondScreenOn && lanSync.lan) {

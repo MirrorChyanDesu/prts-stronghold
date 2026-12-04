@@ -112,6 +112,8 @@ export interface HudOverlayState {
   collapseShortcut?: string;
   collapseShortcutAvailable?: boolean;
   peekKey?: HudPeekKey;
+  canFocusMain?: boolean;
+  safeGpu?: boolean;
   status: ReportStatus;
   clientSource?: ClientSource;
   drawerCollapsed?: boolean;

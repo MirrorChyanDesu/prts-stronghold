@@ -34,16 +34,17 @@ import {
   type MetaCompGuide,
   type OperatorPlacement,
 } from '../data/strongholdData';
-import { PACT_BOSSES } from '../data/pactEncyclopedia';
+import type { SeasonCatalog } from '../data/seasonCatalog';
 import {
   CURRENT_SEASON_ID,
   CURRENT_SEQUENCE_ID,
+  HOME_CATALOG_SUMMARY,
+  PACT_BOSS_COUNT,
   SEQUENCE_OPTIONS,
-  getActiveSeasonCatalog,
+  isShareCodeInputLite,
   resolveCompSequence,
-  subscribeSeasonCatalog,
   type CompSequenceId,
-} from '../data/seasonCatalog';
+} from '../data/seasonMeta';
 import { rankCompsByBanState, type BanPickState } from '../utils/tacticalLogic';
 import {
   filterAndSortEvaluations,
@@ -55,12 +56,7 @@ import {
   type CompSourceFilterState,
   type CompSourceTag,
 } from '../desktop/compFavorites';
-import {
-  metaCompGuideToWorkshopLineup,
-  workshopLineupToMetaCompGuide,
-  type WorkshopFormation,
-  type WorkshopLineup,
-} from '../desktop/lineupWorkshopModel';
+import type { WorkshopFormation, WorkshopLineup } from '../desktop/lineupWorkshopModel';
 import {
   deleteSavedWorkshopLineup,
   importSavedWorkshopLineup,
@@ -68,11 +64,6 @@ import {
   parseImportedWorkshopLineupJson,
   upsertSavedWorkshopLineup,
 } from '../desktop/lineupWorkshopStorage';
-import {
-  createPreferredShareCode,
-  importLineupFromShareInput,
-  isShareCodeInput,
-} from '../shared/lineupShareCode';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
 import { summarizeBlockedReasons } from '../components/guidePresentation';
@@ -90,18 +81,7 @@ import {
   type PlazaCompRecord,
   type PlazaSession,
 } from '../shared/plazaApi';
-import {
-  applyLocalPlazaCommentCount,
-  applyLocalPlazaCompDelete,
-  applyLocalPlazaCompUpsert,
-  applyLocalPlazaVotePatch,
-  buildPlazaGuidesAndMaps,
-  EMPTY_PLAZA_CACHE,
-  loadCachedPlazaState,
-  saveCachedPlazaState,
-  syncPlazaCacheIncremental,
-  type PlazaCacheState,
-} from '../shared/plazaSyncStore';
+import type { PlazaCacheState } from '../shared/plazaSyncStore';
 import {
   LiveTelemetryHudPreview,
   PlazaBootOverlay,
@@ -121,11 +101,10 @@ import {
 } from '../shared/terminalThemes';
 import {
   applyFontScale,
+  applyFontScaleKeyboardEvent,
   FONT_SCALES,
   getFontScaleMeta,
   readFontScale,
-  resolveFontScaleShortcut,
-  stepFontScale,
   subscribeFontScale,
   type FontScaleId,
 } from '../shared/fontScale';
@@ -142,6 +121,32 @@ const loadPactEncyclopediaHub = () =>
   import('../components/PactEncyclopediaHub').then(m => ({ default: m.PactEncyclopediaHub }));
 const loadPlazaBoardView = () =>
   import('./PlazaBoardView').then(m => ({ default: m.PlazaBoardView }));
+const loadSeasonCatalogModule = () => import('../data/seasonCatalog');
+const loadWorkshopModelModule = () => import('../desktop/lineupWorkshopModel');
+const loadPlazaSyncStoreModule = () => import('../shared/plazaSyncStore');
+const loadLineupShareCodeModule = () => import('../shared/lineupShareCode');
+
+const EMPTY_PLAZA_CACHE: PlazaCacheState = {
+  lastSyncAt: '',
+  itemsById: {},
+  likedIds: [],
+  favoritedIds: [],
+};
+
+const HOME_FALLBACK_CATALOG = {
+  seasonId: HOME_CATALOG_SUMMARY.seasonId,
+  seasonLabel: HOME_CATALOG_SUMMARY.seasonLabel,
+  coreCovenants: ALL_CORE_COVENANT_NAMES,
+  subCovenants: ALL_SUB_COVENANT_NAMES,
+  bondIdToCovenant: {},
+  charIdToOperator: {},
+  covenantThresholds: {},
+  operators: [],
+  operatorByName: new Map(),
+  equips: HOME_CATALOG_SUMMARY.previewEquips,
+  strategists: HOME_CATALOG_SUMMARY.previewStrategists,
+  maps: HOME_CATALOG_SUMMARY.previewMaps,
+} as unknown as SeasonCatalog;
 
 const WebLineupEditor = lazyWithRetry(() =>
   import('./WebLineupEditor').then(m => ({ default: m.WebLineupEditor })),
@@ -270,22 +275,8 @@ export function PlazaApp() {
   useEffect(() => subscribeFontScale(setFontScale), []);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const target = e.target;
-      const isEditableTarget = target instanceof HTMLElement && (
-        target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
-      );
-      const act = resolveFontScaleShortcut({
-        key: e.key,
-        code: e.code,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        altKey: e.altKey,
-        isEditableTarget,
-      });
-      if (!act) return;
-      e.preventDefault();
-      setFontScale(applyFontScale(act === 'reset' ? 'std' : stepFontScale(readFontScale(), act === 'up' ? 1 : -1)));
+      const next = applyFontScaleKeyboardEvent(e, { releaseAtBoundary: true });
+      if (next) setFontScale(next);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -299,8 +290,41 @@ export function PlazaApp() {
   const transitionTimerRef = useRef<number | null>(null);
   const pendingScrollTargetRef = useRef<string | null>(null);
 
-  const [seasonCatalog, setSeasonCatalog] = useState(() => getActiveSeasonCatalog());
-  useEffect(() => subscribeSeasonCatalog(() => setSeasonCatalog(getActiveSeasonCatalog())), []);
+  const [seasonCatalog, setSeasonCatalog] = useState<SeasonCatalog | null>(null);
+  const [workshopModelMod, setWorkshopModelMod] = useState<typeof import('../desktop/lineupWorkshopModel') | null>(null);
+  const [plazaSyncMod, setPlazaSyncMod] = useState<typeof import('../shared/plazaSyncStore') | null>(null);
+  const catalogBootPromiseRef = useRef<Promise<{
+    catalog: SeasonCatalog;
+    workshopModel: typeof import('../desktop/lineupWorkshopModel');
+  }> | null>(null);
+  const catalogUnsubRef = useRef<(() => void) | null>(null);
+
+  const ensureCatalogAndWorkshop = useCallback(() => {
+    if (!catalogBootPromiseRef.current) {
+      catalogBootPromiseRef.current = Promise.all([loadSeasonCatalogModule(), loadWorkshopModelModule()])
+        .then(([catalogMod, wmMod]) => {
+          const current = catalogMod.getActiveSeasonCatalog();
+          setSeasonCatalog(current);
+          setWorkshopModelMod(() => wmMod);
+          if (!catalogUnsubRef.current) {
+            catalogUnsubRef.current = catalogMod.subscribeSeasonCatalog(() => {
+              setSeasonCatalog(catalogMod.getActiveSeasonCatalog());
+            });
+          }
+          return { catalog: current, workshopModel: wmMod };
+        })
+        .catch(err => {
+          catalogBootPromiseRef.current = null;
+          throw err;
+        });
+    }
+    return catalogBootPromiseRef.current;
+  }, []);
+
+  useEffect(() => () => {
+    catalogUnsubRef.current?.();
+    catalogUnsubRef.current = null;
+  }, []);
 
   const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
   const [authModal, setAuthModal] = useState<{ open: boolean; hint?: string }>({ open: false });
@@ -333,7 +357,7 @@ export function PlazaApp() {
 
   // Detail & Wiki state
   const [currentRound, setCurrentRound] = useState(1);
-  const [wikiMapId, setWikiMapId] = useState<string>(() => seasonCatalog.maps[0]?.id ?? '1');
+  const [wikiMapId, setWikiMapId] = useState<string>('bf-01');
   const [wikiStageMode, setWikiStageMode] = useState<'道中' | 'Boss战'>('道中');
   const [wikiPlacement, setWikiPlacement] = useState<OperatorPlacement | null>(null);
 
@@ -352,7 +376,7 @@ export function PlazaApp() {
   } | null>(null);
   const [directLoadedComp, setDirectLoadedComp] = useState<PlazaCompRecord | null>(null);
 
-  const heroBgUrl = seasonCatalog.maps.find(m => m.imageUrl)?.imageUrl ?? '';
+  const heroBgUrl = seasonCatalog?.maps.find(m => m.imageUrl)?.imageUrl ?? HOME_CATALOG_SUMMARY.heroBgUrl;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -566,7 +590,9 @@ export function PlazaApp() {
     setSyncing(true);
     setSyncError(null);
     try {
-      const next = await syncPlazaCacheIncremental({ token, forceFull });
+      const syncMod = plazaSyncMod ?? await loadPlazaSyncStoreModule();
+      setPlazaSyncMod(prev => prev ?? syncMod);
+      const next = await syncMod.syncPlazaCacheIncremental({ token, forceFull });
       setPlazaCache(next);
       setSyncError(null);
     } catch (err) {
@@ -574,26 +600,30 @@ export function PlazaApp() {
     } finally {
       setSyncing(false);
     }
-  }, [plazaSession?.token]);
+  }, [plazaSession?.token, plazaSyncMod]);
 
   useEffect(() => {
     let cancelled = false;
-    void loadCachedPlazaState().then(cached => {
-      if (!cancelled) setPlazaCache(cached);
-      if (!cancelled) setSyncing(true);
-      void syncPlazaCacheIncremental({ token: loadStoredPlazaSession()?.token }).then(synced => {
-        if (!cancelled) {
-          setPlazaCache(synced);
-          setSyncError(null);
-        }
-      }).catch(err => {
-        if (!cancelled) {
-          setSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
-        }
-      }).finally(() => {
-        if (!cancelled) setSyncing(false);
+    void loadPlazaSyncStoreModule().then(syncMod => {
+      if (cancelled) return;
+      setPlazaSyncMod(() => syncMod);
+      void syncMod.loadCachedPlazaState().then(cached => {
+        if (!cancelled) setPlazaCache(cached);
+        if (!cancelled) setSyncing(true);
+        void syncMod.syncPlazaCacheIncremental({ token: loadStoredPlazaSession()?.token }).then(synced => {
+          if (!cancelled) {
+            setPlazaCache(synced);
+            setSyncError(null);
+          }
+        }).catch(err => {
+          if (!cancelled) {
+            setSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
+          }
+        }).finally(() => {
+          if (!cancelled) setSyncing(false);
+        });
       });
-    });
+    }).catch(() => {});
     const stored = loadStoredPlazaSession();
     if (stored?.token) {
       void fetchMe(stored.token).then(user => {
@@ -611,13 +641,51 @@ export function PlazaApp() {
     return () => { cancelled = true; };
   }, []);
 
-  const { plazaGuides, plazaMapPositions, builtinStatsById } = useMemo(
-    () => buildPlazaGuidesAndMaps(plazaCache, seasonCatalog),
-    [plazaCache, seasonCatalog],
+  const hasCommunityCacheItems = useMemo(
+    () => Object.values(plazaCache.itemsById).some(item => item.sourceKind !== 'builtin'),
+    [plazaCache.itemsById],
   );
+
+  useEffect(() => {
+    if (
+      route.view === 'plaza'
+      || route.view === 'comp'
+      || route.view === 'workshop'
+      || route.view === 'wiki'
+      || savedLocalLineups.length > 0
+      || directLoadedComp !== null
+      || hasCommunityCacheItems
+    ) {
+      void ensureCatalogAndWorkshop().catch(() => {});
+    }
+  }, [directLoadedComp, ensureCatalogAndWorkshop, hasCommunityCacheItems, route.view, savedLocalLineups.length]);
+
+  const { plazaGuides, plazaMapPositions, builtinStatsById } = useMemo(() => {
+    if (plazaSyncMod && seasonCatalog) {
+      return plazaSyncMod.buildPlazaGuidesAndMaps(plazaCache, seasonCatalog);
+    }
+    const stats: Record<string, { likeCount: number; commentCount: number; favoriteCount: number; updatedAt: string }> = {};
+    for (const record of Object.values(plazaCache.itemsById)) {
+      if (record.sourceKind === 'builtin') {
+        stats[record.id] = {
+          likeCount: record.likeCount,
+          commentCount: record.commentCount,
+          favoriteCount: record.favoriteCount,
+          updatedAt: record.updatedAt,
+        };
+      }
+    }
+    return {
+      plazaGuides: [] as MetaCompGuide[],
+      plazaMapPositions: {} as Record<string, Record<string, WorkshopFormation[]>>,
+      builtinStatsById: stats,
+    };
+  }, [plazaCache, plazaSyncMod, seasonCatalog]);
   const localGuides = useMemo(
-    () => savedLocalLineups.map(l => workshopLineupToMetaCompGuide(l, seasonCatalog)),
-    [savedLocalLineups, seasonCatalog],
+    () => (workshopModelMod && seasonCatalog
+      ? savedLocalLineups.map(l => workshopModelMod.workshopLineupToMetaCompGuide(l, seasonCatalog))
+      : []),
+    [savedLocalLineups, seasonCatalog, workshopModelMod],
   );
   const enrichedBuiltins = useMemo(
     () => META_COMPS.map(c => {
@@ -629,8 +697,8 @@ export function PlazaApp() {
 
   const allComps = useMemo(() => {
     const base = [...localGuides, ...plazaGuides, ...enrichedBuiltins];
-    if (directLoadedComp && !base.some(c => c.id === directLoadedComp.id)) {
-      const converted = workshopLineupToMetaCompGuide(directLoadedComp.lineup, seasonCatalog);
+    if (directLoadedComp && workshopModelMod && seasonCatalog && !base.some(c => c.id === directLoadedComp.id)) {
+      const converted = workshopModelMod.workshopLineupToMetaCompGuide(directLoadedComp.lineup, seasonCatalog);
       return [{
         ...converted,
         id: directLoadedComp.id,
@@ -644,7 +712,7 @@ export function PlazaApp() {
       }, ...base];
     }
     return base;
-  }, [directLoadedComp, enrichedBuiltins, localGuides, plazaGuides, seasonCatalog]);
+  }, [directLoadedComp, enrichedBuiltins, localGuides, plazaGuides, seasonCatalog, workshopModelMod]);
 
   const allMapPositions = useMemo<Record<string, Record<string, WorkshopFormation[]>>>(() => ({
     ...plazaMapPositions,
@@ -763,8 +831,8 @@ export function PlazaApp() {
   }, [homeSeqEvaluations, homeSpotlightTab]);
 
   const activeOperatorsCount = useMemo(
-    () => seasonCatalog.operators.filter(o => !o.retired).length,
-    [seasonCatalog.operators],
+    () => (seasonCatalog ? seasonCatalog.operators.filter(o => !o.retired).length : HOME_CATALOG_SUMMARY.activeOperatorsCount),
+    [seasonCatalog],
   );
 
   const pulsingCovSet = useMemo(() => {
@@ -777,12 +845,14 @@ export function PlazaApp() {
   }, [motionEnabled, pulseStart]);
 
   const handleCommentCountChange = useCallback((id: string, count: number) => {
-    setPlazaCache(prev => {
-      const next = applyLocalPlazaCommentCount(prev, id, count);
-      if (next !== prev) void saveCachedPlazaState(next);
-      return next;
-    });
-  }, []);
+    void (plazaSyncMod ? Promise.resolve(plazaSyncMod) : loadPlazaSyncStoreModule()).then(syncMod => {
+      setPlazaCache(prev => {
+        const next = syncMod.applyLocalPlazaCommentCount(prev, id, count);
+        if (next !== prev) void syncMod.saveCachedPlazaState(next);
+        return next;
+      });
+    }).catch(() => {});
+  }, [plazaSyncMod]);
 
   const handleRequireAuth = useCallback((hint?: string) => {
     setAuthModal({ open: true, hint });
@@ -800,19 +870,20 @@ export function PlazaApp() {
   const handleToggleFavorite = useCallback((compId: string) => {
     setLocalFavorites(toggleFavoriteCompId(compId));
     if (!plazaSession?.token || compId.startsWith('workshop-')) return;
-    void votePlazaComp(plazaSession.token, compId, 'favorite').then(res => {
+    void votePlazaComp(plazaSession.token, compId, 'favorite').then(async res => {
+      const syncMod = plazaSyncMod ?? await loadPlazaSyncStoreModule();
       setPlazaCache(prev => {
-        const next = applyLocalPlazaVotePatch(prev, compId, {
+        const next = syncMod.applyLocalPlazaVotePatch(prev, compId, {
           kind: 'favorite',
           active: res.active,
           likeCount: res.likeCount,
           favoriteCount: res.favoriteCount,
         });
-        void saveCachedPlazaState(next);
+        void syncMod.saveCachedPlazaState(next);
         return next;
       });
     }).catch(() => {});
-  }, [plazaSession?.token]);
+  }, [plazaSession?.token, plazaSyncMod]);
 
   const handleToggleLike = useCallback((compId: string) => {
     if (!plazaSession?.token) {
@@ -820,24 +891,29 @@ export function PlazaApp() {
       return;
     }
     if (compId.startsWith('workshop-')) return;
-    void votePlazaComp(plazaSession.token, compId, 'upvote').then(res => {
+    void votePlazaComp(plazaSession.token, compId, 'upvote').then(async res => {
+      const syncMod = plazaSyncMod ?? await loadPlazaSyncStoreModule();
       setPlazaCache(prev => {
-        const next = applyLocalPlazaVotePatch(prev, compId, {
+        const next = syncMod.applyLocalPlazaVotePatch(prev, compId, {
           kind: 'upvote',
           active: res.active,
           likeCount: res.likeCount,
           favoriteCount: res.favoriteCount,
         });
-        void saveCachedPlazaState(next);
+        void syncMod.saveCachedPlazaState(next);
         return next;
       });
     }).catch(() => {});
-  }, [plazaSession?.token]);
+  }, [plazaSession?.token, plazaSyncMod]);
 
   const handleCopyShareCode = useCallback(async (comp: MetaCompGuide) => {
     try {
-      const lineup = metaCompGuideToWorkshopLineup(comp, seasonCatalog);
-      const { code, mode, message } = await createPreferredShareCode(lineup);
+      const [{ catalog, workshopModel }, shareMod] = await Promise.all([
+        ensureCatalogAndWorkshop(),
+        loadLineupShareCodeModule(),
+      ]);
+      const lineup = workshopModel.metaCompGuideToWorkshopLineup(comp, catalog);
+      const { code, mode, message } = await shareMod.createPreferredShareCode(lineup);
       await navigator.clipboard.writeText(message);
       notify(
         mode === 'short'
@@ -847,7 +923,7 @@ export function PlazaApp() {
     } catch {
       notify('复制分享码失败，请检查浏览器剪贴板权限');
     }
-  }, [notify, seasonCatalog]);
+  }, [ensureCatalogAndWorkshop, notify]);
 
   const handlePrefetchComp = useCallback((comp: MetaCompGuide) => {
     if (comp.sourceKind === 'custom' && !comp.cloudCompId) return;
@@ -878,8 +954,9 @@ export function PlazaApp() {
     navigate(`/workshop?edit=${encodeURIComponent(normalizedId)}`);
   }, [navigate]);
 
-  const handleCloneToWorkshop = useCallback((comp: MetaCompGuide) => {
-    const cloned = metaCompGuideToWorkshopLineup(comp, seasonCatalog, { targetSeasonId: CURRENT_SEASON_ID });
+  const handleCloneToWorkshop = useCallback(async (comp: MetaCompGuide) => {
+    const { catalog, workshopModel } = await ensureCatalogAndWorkshop();
+    const cloned = workshopModel.metaCompGuideToWorkshopLineup(comp, catalog, { targetSeasonId: CURRENT_SEASON_ID });
     cloned.title = `${comp.title} · 复刻`;
     delete cloned.cloudCompId;
     upsertSavedWorkshopLineup(cloned);
@@ -887,7 +964,7 @@ export function PlazaApp() {
     const nextId = cloned.id.startsWith('workshop-') ? cloned.id : `workshop-${cloned.id}`;
     setWorkshopEditReq(prev => ({ lineupId: nextId, nonce: (prev?.nonce ?? 0) + 1 }));
     navigate(`/workshop?edit=${encodeURIComponent(nextId)}`);
-  }, [navigate, seasonCatalog]);
+  }, [ensureCatalogAndWorkshop, navigate]);
 
   const handleOpenWorkshopWithDefaultTemplate = useCallback(() => {
     setWorkshopEditReq(prev => ({ useDefaultTemplate: true, nonce: (prev?.nonce ?? 0) + 1 }));
@@ -900,9 +977,16 @@ export function PlazaApp() {
     setShareError('');
     setShareDuplicateId(null);
     try {
-      const parsed = isShareCodeInput(shareText)
-        ? await importLineupFromShareInput(shareText, seasonCatalog.maps.map(m => m.id))
-        : parseImportedWorkshopLineupJson(shareText);
+      let parsed: WorkshopLineup;
+      if (isShareCodeInputLite(shareText)) {
+        const [{ catalog }, shareMod] = await Promise.all([
+          ensureCatalogAndWorkshop(),
+          loadLineupShareCodeModule(),
+        ]);
+        parsed = await shareMod.importLineupFromShareInput(shareText, catalog.maps.map(m => m.id));
+      } else {
+        parsed = parseImportedWorkshopLineupJson(shareText);
+      }
       const res = importSavedWorkshopLineup(parsed);
       if (!res.ok) {
         throw new Error('保存到浏览器本地失败');
@@ -946,6 +1030,24 @@ export function PlazaApp() {
     ? allComps.find(c => c.id === route.compId) ?? null
     : null;
 
+  useEffect(() => {
+    let nextTitle = 'PRTS Stronghold · 明日方舟卫戍协议战术门户与阵容广场';
+    if (route.view === 'plaza') {
+      nextTitle = '阵容广场 · PRTS Stronghold';
+    } else if (route.view === 'comp') {
+      nextTitle = activeComp?.title
+        ? `${activeComp.title} · PRTS Stronghold`
+        : '阵容详情 · PRTS Stronghold';
+    } else if (route.view === 'workshop') {
+      nextTitle = '在线配阵工坊 · PRTS Stronghold';
+    } else if (route.view === 'wiki') {
+      nextTitle = '卫戍图鉴百科 · PRTS Stronghold';
+    } else if (route.view === 'board') {
+      nextTitle = '共创留言板 · PRTS Stronghold';
+    }
+    document.title = nextTitle;
+  }, [route.view, activeComp?.title]);
+
   const effectiveWorkshopEditReq = workshopEditReq
     ?? (route.view === 'workshop' && route.editLineupId ? { lineupId: route.editLineupId, nonce: 0 } : null);
 
@@ -960,7 +1062,7 @@ export function PlazaApp() {
       <div className={`wp-transition-rule${transitionActive ? ' is-active' : ''}`} aria-hidden="true" />
 
       <header className="wp-header">
-        <button type="button" className="wp-brand" onClick={() => navigate('/')}>
+        <button type="button" className="wp-brand" aria-label="PRTS Stronghold 首页" onClick={() => navigate('/')}>
           <span className="wp-brand-mark">PRTS</span>
           <span className="wp-brand-text">
             <strong>PRTS Stronghold</strong>
@@ -1075,7 +1177,7 @@ export function PlazaApp() {
                     <div className="wp-font-scale-box">
                       <div className="wp-font-scale-head">
                         <span>阅读字号</span>
-                        <kbd>Ctrl ±</kbd>
+                        <kbd>Ctrl ± / 0</kbd>
                       </div>
                       <div className="wp-font-scale-seg" role="radiogroup" aria-label="切换阅读字号">
                         {FONT_SCALES.map((f) => {
@@ -1106,6 +1208,7 @@ export function PlazaApp() {
             type="button"
             className={`d-button d-small wp-motion-btn${motionEnabled ? ' is-on' : ' is-off'}`}
             aria-pressed={motionEnabled}
+            aria-label={motionEnabled ? '切换动效模式（当前开）' : '切换动效模式（当前关）'}
             title="切换动效模式（保留/关闭快门、轨道动画与滚动揭示）"
             onClick={toggleMotion}
           >
@@ -1114,7 +1217,9 @@ export function PlazaApp() {
           </button>
           <button
             type="button"
-            className="d-button d-small"
+            className="d-button d-small wp-share-btn"
+            title="导入 / 导出分享码"
+            aria-label="分享码"
             onClick={() => { setShareError(''); setShareDuplicateId(null); setImportOpen(true); }}
           >
             <Upload size={13} />
@@ -1123,6 +1228,8 @@ export function PlazaApp() {
           <button
             type="button"
             className="d-button d-small wp-download-btn"
+            title="客户端下载与官方 QQ 群"
+            aria-label="下载 / QQ群"
             onClick={() => setDownloadOpen(true)}
           >
             <Download size={13} />
@@ -1131,6 +1238,8 @@ export function PlazaApp() {
           <button
             type="button"
             className={`d-button d-small p-account-btn${plazaSession ? ' is-pinned' : ''}`}
+            title={plazaSession ? plazaSession.user.nickname : '登录 / 注册'}
+            aria-label={plazaSession ? plazaSession.user.nickname : '登录 / 注册'}
             onClick={() => setAuthModal({ open: true })}
           >
             <User size={13} />
@@ -1212,11 +1321,11 @@ export function PlazaApp() {
                       onClick={() => navigate('/wiki?tab=weapons')}
                     >
                       <span className="wp-hero-vis-thumbs">
-                        {seasonCatalog.equips.slice(0, 3).map(eq => (
+                        {(seasonCatalog?.equips ?? HOME_CATALOG_SUMMARY.previewEquips).slice(0, 3).map(eq => (
                           <EquipIcon key={eq.id} trapId={eq.trapId} name={eq.name} size={24} />
                         ))}
                       </span>
-                      <span className="wp-hero-vis-label">{seasonCatalog.equips.length} 装备</span>
+                      <span className="wp-hero-vis-label">{seasonCatalog ? seasonCatalog.equips.length : HOME_CATALOG_SUMMARY.equipsCount} 装备</span>
                     </button>
 
                     <button
@@ -1224,18 +1333,16 @@ export function PlazaApp() {
                       className="wp-hero-vis-pill"
                       onClick={() => navigate('/wiki?tab=bosses')}
                     >
-                      {seasonCatalog.maps[0]?.imageUrl && (
-                        <span className="wp-hero-vis-thumbs">
-                          <img
-                            src={seasonCatalog.maps[0].imageUrl}
-                            alt={seasonCatalog.maps[0].shortName || '官方战场'}
-                            className="wp-hero-vis-map"
-                            loading="lazy"
-                            decoding="async"
-                          />
-                        </span>
-                      )}
-                      <span className="wp-hero-vis-label">{seasonCatalog.maps.length} 战场 / {PACT_BOSSES.length} 首领</span>
+                      <span className="wp-hero-vis-thumbs">
+                        <img
+                          src={heroBgUrl}
+                          alt={seasonCatalog?.maps[0]?.shortName || HOME_CATALOG_SUMMARY.previewMaps[0].shortName || '官方战场'}
+                          className="wp-hero-vis-map"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      </span>
+                      <span className="wp-hero-vis-label">{seasonCatalog ? seasonCatalog.maps.length : HOME_CATALOG_SUMMARY.mapsCount} 战场 / {PACT_BOSS_COUNT} 首领</span>
                     </button>
                   </div>
 
@@ -1539,7 +1646,7 @@ export function PlazaApp() {
                       evaluation={ev}
                       rankIndex={idx}
                       banState={banState}
-                      catalog={seasonCatalog}
+                      catalog={seasonCatalog ?? HOME_FALLBACK_CATALOG}
                       isFavorite={mergedFavorites.has(ev.comp.id)}
                       onToggleFavorite={handleToggleFavorite}
                       onCopyShareCode={c => void handleCopyShareCode(c)}
@@ -1600,11 +1707,11 @@ export function PlazaApp() {
                       <span className="wp-feature-icon is-cyan"><Swords size={19} /></span>
                       <div>
                         <strong>装备与转职</strong>
-                        <small>{seasonCatalog.equips.length} 件装备 · {TRANSFER_ITEM_RECIPES.length} 条转职合成公式</small>
+                        <small>{seasonCatalog ? seasonCatalog.equips.length : HOME_CATALOG_SUMMARY.equipsCount} 件装备 · {TRANSFER_ITEM_RECIPES.length} 条转职合成公式</small>
                       </div>
                     </div>
                     <div className="wp-wiki-thumbs">
-                      {seasonCatalog.equips.slice(0, 4).map(eq => (
+                      {(seasonCatalog?.equips ?? HOME_CATALOG_SUMMARY.previewEquips).slice(0, 4).map(eq => (
                         <EquipIcon key={eq.id} trapId={eq.trapId} name={eq.name} size={32} />
                       ))}
                     </div>
@@ -1615,11 +1722,11 @@ export function PlazaApp() {
                       <span className="wp-feature-icon is-emerald"><Crown size={19} /></span>
                       <div>
                         <strong>策略家图鉴</strong>
-                        <small>{seasonCatalog.strategists.length} 名策略家 · 开局机制与推荐流派</small>
+                        <small>{seasonCatalog ? seasonCatalog.strategists.length : HOME_CATALOG_SUMMARY.strategistsCount} 名策略家 · 开局机制与推荐流派</small>
                       </div>
                     </div>
                     <div className="wp-wiki-thumbs">
-                      {seasonCatalog.strategists.slice(0, 4).map(s => (
+                      {(seasonCatalog?.strategists ?? HOME_CATALOG_SUMMARY.previewStrategists).slice(0, 4).map(s => (
                         <img
                           key={s.id}
                           src={s.image}
@@ -1637,11 +1744,11 @@ export function PlazaApp() {
                       <span className="wp-feature-icon is-violet"><Skull size={19} /></span>
                       <div>
                         <strong>首领数值档案</strong>
-                        <small>{PACT_BOSSES.length} 名常规与隐秘首领 · 多档血量机制</small>
+                        <small>{PACT_BOSS_COUNT} 名常规与隐秘首领 · 多档血量机制</small>
                       </div>
                     </div>
                     <div className="wp-wiki-thumbs is-scenes">
-                      {seasonCatalog.maps.filter(m => Boolean(m.imageUrl)).slice(0, 2).map(map => (
+                      {(seasonCatalog?.maps ?? HOME_CATALOG_SUMMARY.previewMaps).filter(m => Boolean(m.imageUrl)).slice(0, 2).map(map => (
                         <img
                           key={map.id}
                           src={map.imageUrl}
@@ -1917,7 +2024,7 @@ export function PlazaApp() {
                   evaluation={ev}
                   rankIndex={index}
                   banState={banState}
-                  catalog={seasonCatalog}
+                  catalog={seasonCatalog ?? HOME_FALLBACK_CATALOG}
                   isFavorite={mergedFavorites.has(ev.comp.id)}
                   onToggleFavorite={handleToggleFavorite}
                   onCopyShareCode={c => void handleCopyShareCode(c)}
@@ -2087,7 +2194,7 @@ export function PlazaApp() {
         {/* 3. WEB-NATIVE COMP DETAIL / FOLLOW-ALONG */}
         {route.view === 'comp' && (
           <main className="wp-detail-wrap">
-            {!activeComp ? (
+            {!activeComp || !seasonCatalog ? (
               <div className="d-panel wp-empty">
                 <p>正在加载阵容详情，或该阵容已被下架…</p>
                 <button type="button" className="d-button d-small" onClick={() => navigate('/plaza')}>返回阵容广场</button>
@@ -2105,7 +2212,7 @@ export function PlazaApp() {
                     onOpenImage={(url, title) => setLightboxImage({ url, title })}
                     customMapPositions={allMapPositions[activeComp.id]}
                     onCopyShareCode={() => void handleCopyShareCode(activeComp)}
-                    onCloneToWorkshop={() => handleCloneToWorkshop(activeComp)}
+                    onCloneToWorkshop={() => void handleCloneToWorkshop(activeComp)}
                     onEditWorkshop={
                       activeComp.id.startsWith('workshop-')
                         ? () => handleEditLocalDraft(activeComp.id)
@@ -2154,18 +2261,22 @@ export function PlazaApp() {
                     plazaSession={plazaSession}
                     onRequireAuth={handleRequireAuth}
                     onPlazaCompPublished={item => {
-                      setPlazaCache(prev => {
-                        const next = applyLocalPlazaCompUpsert(prev, item);
-                        void saveCachedPlazaState(next);
-                        return next;
-                      });
+                      void (plazaSyncMod ? Promise.resolve(plazaSyncMod) : loadPlazaSyncStoreModule()).then(syncMod => {
+                        setPlazaCache(prev => {
+                          const next = syncMod.applyLocalPlazaCompUpsert(prev, item);
+                          void syncMod.saveCachedPlazaState(next);
+                          return next;
+                        });
+                      }).catch(() => {});
                     }}
                     onPlazaCompDeleted={compId => {
-                      setPlazaCache(prev => {
-                        const next = applyLocalPlazaCompDelete(prev, compId);
-                        void saveCachedPlazaState(next);
-                        return next;
-                      });
+                      void (plazaSyncMod ? Promise.resolve(plazaSyncMod) : loadPlazaSyncStoreModule()).then(syncMod => {
+                        setPlazaCache(prev => {
+                          const next = syncMod.applyLocalPlazaCompDelete(prev, compId);
+                          void syncMod.saveCachedPlazaState(next);
+                          return next;
+                        });
+                      }).catch(() => {});
                     }}
                   />
                 </Suspense>

@@ -1,3 +1,4 @@
+import { matchesOperatorQuery } from '../data/operatorSearchAlias';
 import { getActiveSeasonCatalog, romanTiers, type SeasonCatalog, type SeasonOperatorEntry } from '../data/seasonCatalog';
 import type { MetaCompGuide, TileKind } from '../data/strongholdData';
 import {
@@ -419,10 +420,10 @@ export function filterCatalogOperators(catalog: SeasonCatalog, {
     if (name === q) return 0;
     if (name.startsWith(q)) return 1;
     if (name.includes(q)) return 2;
-    if (op.searchKeys.split(' ').some(key => key.startsWith(q))) return 3;
+    if (op.charId.toLowerCase().startsWith(q) || op.searchKeys.split(/\s+/).some(key => key.startsWith(q))) return 3;
     return 4;
   }
-  return catalog.operators.filter(op => !op.retired && op.searchKeys.includes(q)
+  return catalog.operators.filter(op => !op.retired && matchesOperatorQuery(op.searchKeys, q, op.charId)
     && (!tier || op.tier === tier || (Boolean(op.isAssist) && (tier === 5 || tier === 6)))
     && (pool === 'all' || Boolean(op.isAssist) === (pool === 'assist'))
     && (!coreCovenant || op.covenants.includes(coreCovenant)) && (!subCovenant || op.covenants.includes(subCovenant)))

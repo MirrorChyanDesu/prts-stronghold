@@ -4,7 +4,7 @@ const BLOCKED_TERMS = [
   '台独', '港独', '藏独', '疆独', '纳粹', '反华', 'nmsl', 'cnm', '操你妈', '傻逼', '死妈',
 ];
 
-const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\uFEFF]/g;
+const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF]/g;
 
 export function sanitizeUserText(raw) {
   if (typeof raw !== 'string') return '';
@@ -13,8 +13,9 @@ export function sanitizeUserText(raw) {
 
 export function normalizeForModeration(raw) {
   return sanitizeUserText(raw)
+    .normalize('NFKC')
     .toLowerCase()
-    .replace(/[\s._\-*/\\|·•~`'"!@#$%^&()+=[\]{}<>,?;:，。！？、：；“”‘’（）【】]/g, '');
+    .replace(/[\s\p{Cf}._\-*/\\|·•~`'"!@#$%^&()+=\[\]{}<>,?;:，。！？、：；“”‘’（）【】]/gu, '');
 }
 
 export function containsBlockedWord(raw) {

@@ -277,118 +277,123 @@ async function getRelease(url, env, ctx) {
 
 export default {
   async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    const { pathname } = url;
-    const { method } = request;
-    if (method === 'OPTIONS') {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          ...CORS,
-          'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range, If-None-Match',
-          'Access-Control-Expose-Headers': 'ETag, X-PRTS-Cache, X-PRTS-Asset-Origin',
-          'Access-Control-Max-Age': '86400',
-        },
-      });
-    }
-    if ((method === 'GET' || method === 'HEAD') && pathname === '/health') {
-      return method === 'HEAD'
-        ? new Response(null, { status: 200, headers: { ...CORS, 'Content-Type': 'application/json' } })
-        : json({ ok: true, service: 'prts-stronghold-api', version: '1.2.0' });
-    }
-    if (method === 'GET' && pathname === '/v1/manifest.json') return getManifest(url, env);
-    if (method === 'PUT' && pathname === '/v1/admin/manifest') return putManifest(request, env);
-    if (method === 'PUT' && pathname.startsWith('/v1/admin/releases/')) return putReleaseAsset(request, url, env);
-    if (method === 'DELETE' && pathname.startsWith('/v1/admin/releases/')) return deleteReleaseAsset(request, url, env);
-    if (method === 'GET' && pathname.startsWith('/releases/')) return getRelease(url, env, ctx);
+    try {
+      const url = new URL(request.url);
+      const { pathname } = url;
+      const { method } = request;
+      if (method === 'OPTIONS') {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            ...CORS,
+            'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range, If-None-Match',
+            'Access-Control-Expose-Headers': 'ETag, X-PRTS-Cache, X-PRTS-Asset-Origin',
+            'Access-Control-Max-Age': '86400',
+          },
+        });
+      }
+      if ((method === 'GET' || method === 'HEAD') && pathname === '/health') {
+        return method === 'HEAD'
+          ? new Response(null, { status: 200, headers: { ...CORS, 'Content-Type': 'application/json' } })
+          : json({ ok: true, service: 'prts-stronghold-api', version: '1.2.0' });
+      }
+      if (method === 'GET' && pathname === '/v1/manifest.json') return await getManifest(url, env);
+      if (method === 'PUT' && pathname === '/v1/admin/manifest') return await putManifest(request, env);
+      if (method === 'PUT' && pathname.startsWith('/v1/admin/releases/')) return await putReleaseAsset(request, url, env);
+      if (method === 'DELETE' && pathname.startsWith('/v1/admin/releases/')) return await deleteReleaseAsset(request, url, env);
+      if (method === 'GET' && pathname.startsWith('/releases/')) return await getRelease(url, env, ctx);
 
-    if (method === 'POST' && pathname === '/v1/share-codes') return handleCreateShareCode(request, env);
-    const shareCodeMatch = /^\/v1\/share-codes\/([A-Za-z0-9]{6,16})$/.exec(pathname);
-    if (method === 'GET' && shareCodeMatch) return handleGetShareCode(request, env, shareCodeMatch[1]);
-    if (method === 'GET' && pathname.startsWith('/v1/share-codes/')) return json({ error: 'invalid_share_code', message: '阵容短分享码格式无效' }, 400);
+      if (method === 'POST' && pathname === '/v1/share-codes') return await handleCreateShareCode(request, env);
+      const shareCodeMatch = /^\/v1\/share-codes\/([A-Za-z0-9]{6,16})$/.exec(pathname);
+      if (method === 'GET' && shareCodeMatch) return await handleGetShareCode(request, env, shareCodeMatch[1]);
+      if (method === 'GET' && pathname.startsWith('/v1/share-codes/')) return json({ error: 'invalid_share_code', message: '阵容短分享码格式无效' }, 400);
 
-    // Media (R2)
-    if (method === 'POST' && pathname === '/v1/media') return handleUploadMedia(request, env);
-    if (method === 'POST' && pathname === '/v1/tickets/media') return handleUploadTicketMedia(request, env);
-    if (method === 'GET' && pathname.startsWith('/media/')) return handleGetMedia(url, env, ctx, request);
+      // Media (R2)
+      if (method === 'POST' && pathname === '/v1/media') return await handleUploadMedia(request, env);
+      if (method === 'POST' && pathname === '/v1/tickets/media') return await handleUploadTicketMedia(request, env);
+      if (method === 'GET' && pathname.startsWith('/media/')) return await handleGetMedia(url, env, ctx, request);
 
-    // Feedback & Bug Tickets
-    if (method === 'POST' && pathname === '/v1/tickets') return handleCreateTicket(request, env);
-    if (method === 'GET' && pathname === '/v1/tickets') return handleListTickets(request, url, env);
-    const ticketDetailMatch = /^\/v1\/tickets\/(tk-[A-Za-z0-9_-]{6,40})$/.exec(pathname);
-    if (ticketDetailMatch) {
-      const ticketId = ticketDetailMatch[1];
-      if (method === 'PATCH') return handleUpdateTicket(request, env, ticketId);
-      if (method === 'DELETE') return handleDeleteTicket(request, env, ticketId);
+      // Feedback & Bug Tickets
+      if (method === 'POST' && pathname === '/v1/tickets') return await handleCreateTicket(request, env);
+      if (method === 'GET' && pathname === '/v1/tickets') return await handleListTickets(request, url, env);
+      const ticketDetailMatch = /^\/v1\/tickets\/(tk-[A-Za-z0-9_-]{6,40})$/.exec(pathname);
+      if (ticketDetailMatch) {
+        const ticketId = ticketDetailMatch[1];
+        if (method === 'PATCH') return await handleUpdateTicket(request, env, ticketId);
+        if (method === 'DELETE') return await handleDeleteTicket(request, env, ticketId);
+      }
+
+      if (pathname === '/v1/board/posts') {
+        if (method === 'GET') return await handleListBoardPosts(request, url, env);
+        if (method === 'POST') return await handleCreateBoardPost(request, env);
+      }
+      const boardVote = /^\/v1\/board\/posts\/(bp-[A-Za-z0-9_-]{6,40})\/vote$/.exec(pathname);
+      if (method === 'POST' && boardVote) return await handleToggleBoardVote(request, env, boardVote[1]);
+      const boardComments = /^\/v1\/board\/posts\/(bp-[A-Za-z0-9_-]{6,40})\/comments$/.exec(pathname);
+      if (boardComments) {
+        if (method === 'GET') return await handleListBoardComments(request, env, boardComments[1]);
+        if (method === 'POST') return await handleCreateBoardComment(request, env, boardComments[1]);
+      }
+      const boardComment = /^\/v1\/board\/comments\/(bc-[A-Za-z0-9_-]{6,40})$/.exec(pathname);
+      if (method === 'DELETE' && boardComment) return await handleDeleteBoardComment(request, env, boardComment[1]);
+      const boardPost = /^\/v1\/board\/posts\/(bp-[A-Za-z0-9_-]{6,40})$/.exec(pathname);
+      if (boardPost) {
+        if (method === 'PATCH') return await handleUpdateBoardPost(request, env, boardPost[1]);
+        if (method === 'DELETE') return await handleDeleteBoardPost(request, env, boardPost[1]);
+      }
+
+      // Unified Email + Password Auth
+      if (method === 'POST' && pathname === '/v1/auth/email/send-code') return await handleSendEmailCode(request, env);
+      if (method === 'POST' && pathname === '/v1/auth/register') return await handleRegister(request, env);
+      if (method === 'POST' && pathname === '/v1/auth/login') return await handleLogin(request, env);
+      if (method === 'POST' && pathname === '/v1/auth/reset-password') return await handleResetPassword(request, env);
+      if (method === 'GET' && pathname === '/v1/auth/me') return await handleGetMe(request, env);
+      if (method === 'PUT' && pathname === '/v1/auth/profile') return await handleUpdateProfile(request, env, ctx);
+      if (method === 'POST' && pathname === '/v1/auth/logout') return await handleLogout(request, env);
+
+      // Community Comps Plaza
+      if (method === 'GET' && pathname === '/v1/comps/sync') return await handleSyncComps(request, url, env, ctx);
+      if (method === 'POST' && pathname === '/v1/comps') return await handleCreateComp(request, env, ctx);
+      const compVoteMatch = /^\/v1\/comps\/([A-Za-z0-9._-]{1,80})\/vote$/.exec(pathname);
+      if (method === 'POST' && compVoteMatch) return await handleVoteComp(request, env, decodeURIComponent(compVoteMatch[1]), ctx);
+      const compCommentsMatch = /^\/v1\/comps\/([A-Za-z0-9._-]{1,80})\/comments$/.exec(pathname);
+      if (compCommentsMatch) {
+        const compId = decodeURIComponent(compCommentsMatch[1]);
+        if (method === 'GET') return await handleListComments(request, env, compId);
+        if (method === 'POST') return await handleCreateComment(request, env, compId, ctx);
+      }
+      const compDetailMatch = /^\/v1\/comps\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
+      if (compDetailMatch) {
+        const compId = decodeURIComponent(compDetailMatch[1]);
+        if (method === 'GET') return await handleGetCompDetail(request, env, compId);
+        if (method === 'PUT') return await handleUpdateComp(request, env, compId, ctx);
+        if (method === 'DELETE') return await handleDeleteComp(request, env, compId, ctx);
+      }
+
+      // Comments
+      const commentVoteMatch = /^\/v1\/comments\/([A-Za-z0-9._-]{1,80})\/vote$/.exec(pathname);
+      if (method === 'POST' && commentVoteMatch) return await handleVoteComment(request, env, decodeURIComponent(commentVoteMatch[1]));
+      const commentDeleteMatch = /^\/v1\/comments\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
+      if (method === 'DELETE' && commentDeleteMatch) return await handleDeleteComment(request, env, decodeURIComponent(commentDeleteMatch[1]), ctx);
+
+      // Admin Plaza Management
+      if (pathname.startsWith('/v1/admin/')) {
+        if (!env.ADMIN_TOKEN) return json({ error: 'admin_unavailable' }, 503);
+        if (!await authorized(request.headers.get('Authorization'), env.ADMIN_TOKEN)) return json({ error: 'unauthorized' }, 401);
+        if (method === 'POST' && pathname === '/v1/admin/comps/seed') return await handleAdminSeedComps(request, env, ctx);
+        const adminCompMatch = /^\/v1\/admin\/comps\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
+        if (method === 'DELETE' && adminCompMatch) return await handleAdminDeleteComp(env, decodeURIComponent(adminCompMatch[1]), request, ctx);
+        const adminCommentMatch = /^\/v1\/admin\/comments\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
+        if (method === 'DELETE' && adminCommentMatch) return await handleAdminDeleteComment(env, decodeURIComponent(adminCommentMatch[1]), request, ctx);
+        const adminBanMatch = /^\/v1\/admin\/users\/([A-Za-z0-9._-]{1,80})\/ban$/.exec(pathname);
+        if (method === 'POST' && adminBanMatch) return await handleAdminBanUser(env, decodeURIComponent(adminBanMatch[1]));
+      }
+
+      return json({ error: 'not_found' }, 404);
+    } catch (err) {
+      console.error('[worker] unhandled error:', err);
+      return json({ error: 'internal_error', message: '服务器内部错误，请稍后重试' }, 500, { 'Cache-Control': 'no-store' });
     }
-
-    if (pathname === '/v1/board/posts') {
-      if (method === 'GET') return handleListBoardPosts(request, url, env);
-      if (method === 'POST') return handleCreateBoardPost(request, env);
-    }
-    const boardVote = /^\/v1\/board\/posts\/(bp-[A-Za-z0-9_-]{6,40})\/vote$/.exec(pathname);
-    if (method === 'POST' && boardVote) return handleToggleBoardVote(request, env, boardVote[1]);
-    const boardComments = /^\/v1\/board\/posts\/(bp-[A-Za-z0-9_-]{6,40})\/comments$/.exec(pathname);
-    if (boardComments) {
-      if (method === 'GET') return handleListBoardComments(request, env, boardComments[1]);
-      if (method === 'POST') return handleCreateBoardComment(request, env, boardComments[1]);
-    }
-    const boardComment = /^\/v1\/board\/comments\/(bc-[A-Za-z0-9_-]{6,40})$/.exec(pathname);
-    if (method === 'DELETE' && boardComment) return handleDeleteBoardComment(request, env, boardComment[1]);
-    const boardPost = /^\/v1\/board\/posts\/(bp-[A-Za-z0-9_-]{6,40})$/.exec(pathname);
-    if (boardPost) {
-      if (method === 'PATCH') return handleUpdateBoardPost(request, env, boardPost[1]);
-      if (method === 'DELETE') return handleDeleteBoardPost(request, env, boardPost[1]);
-    }
-
-    // Unified Email + Password Auth
-    if (method === 'POST' && pathname === '/v1/auth/email/send-code') return handleSendEmailCode(request, env);
-    if (method === 'POST' && pathname === '/v1/auth/register') return handleRegister(request, env);
-    if (method === 'POST' && pathname === '/v1/auth/login') return handleLogin(request, env);
-    if (method === 'POST' && pathname === '/v1/auth/reset-password') return handleResetPassword(request, env);
-    if (method === 'GET' && pathname === '/v1/auth/me') return handleGetMe(request, env);
-    if (method === 'PUT' && pathname === '/v1/auth/profile') return handleUpdateProfile(request, env, ctx);
-    if (method === 'POST' && pathname === '/v1/auth/logout') return handleLogout(request, env);
-
-    // Community Comps Plaza
-    if (method === 'GET' && pathname === '/v1/comps/sync') return handleSyncComps(request, url, env, ctx);
-    if (method === 'POST' && pathname === '/v1/comps') return handleCreateComp(request, env, ctx);
-    const compVoteMatch = /^\/v1\/comps\/([A-Za-z0-9._-]{1,80})\/vote$/.exec(pathname);
-    if (method === 'POST' && compVoteMatch) return handleVoteComp(request, env, decodeURIComponent(compVoteMatch[1]), ctx);
-    const compCommentsMatch = /^\/v1\/comps\/([A-Za-z0-9._-]{1,80})\/comments$/.exec(pathname);
-    if (compCommentsMatch) {
-      const compId = decodeURIComponent(compCommentsMatch[1]);
-      if (method === 'GET') return handleListComments(request, env, compId);
-      if (method === 'POST') return handleCreateComment(request, env, compId, ctx);
-    }
-    const compDetailMatch = /^\/v1\/comps\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
-    if (compDetailMatch) {
-      const compId = decodeURIComponent(compDetailMatch[1]);
-      if (method === 'GET') return handleGetCompDetail(request, env, compId);
-      if (method === 'PUT') return handleUpdateComp(request, env, compId, ctx);
-      if (method === 'DELETE') return handleDeleteComp(request, env, compId, ctx);
-    }
-
-    // Comments
-    const commentVoteMatch = /^\/v1\/comments\/([A-Za-z0-9._-]{1,80})\/vote$/.exec(pathname);
-    if (method === 'POST' && commentVoteMatch) return handleVoteComment(request, env, decodeURIComponent(commentVoteMatch[1]));
-    const commentDeleteMatch = /^\/v1\/comments\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
-    if (method === 'DELETE' && commentDeleteMatch) return handleDeleteComment(request, env, decodeURIComponent(commentDeleteMatch[1]), ctx);
-
-    // Admin Plaza Management
-    if (pathname.startsWith('/v1/admin/')) {
-      if (!env.ADMIN_TOKEN) return json({ error: 'admin_unavailable' }, 503);
-      if (!await authorized(request.headers.get('Authorization'), env.ADMIN_TOKEN)) return json({ error: 'unauthorized' }, 401);
-      if (method === 'POST' && pathname === '/v1/admin/comps/seed') return handleAdminSeedComps(request, env, ctx);
-      const adminCompMatch = /^\/v1\/admin\/comps\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
-      if (method === 'DELETE' && adminCompMatch) return handleAdminDeleteComp(env, decodeURIComponent(adminCompMatch[1]), request, ctx);
-      const adminCommentMatch = /^\/v1\/admin\/comments\/([A-Za-z0-9._-]{1,80})$/.exec(pathname);
-      if (method === 'DELETE' && adminCommentMatch) return handleAdminDeleteComment(env, decodeURIComponent(adminCommentMatch[1]), request, ctx);
-      const adminBanMatch = /^\/v1\/admin\/users\/([A-Za-z0-9._-]{1,80})\/ban$/.exec(pathname);
-      if (method === 'POST' && adminBanMatch) return handleAdminBanUser(env, decodeURIComponent(adminBanMatch[1]));
-    }
-
-    return json({ error: 'not_found' }, 404);
   },
 };

@@ -244,6 +244,8 @@ interface BoardPostCardProps {
   expanded: boolean;
   comments: BoardComment[] | undefined;
   commentsLoading: boolean;
+  commentsHasMore: boolean;
+  commentsLoadingMore: boolean;
   commentsError: string;
   commentDraft: string;
   commentSubmitting: boolean;
@@ -259,6 +261,7 @@ interface BoardPostCardProps {
   onSubmitComment(post: BoardPost): void;
   onDeleteComment(postId: string, commentId: string): void;
   onRetryComments(postId: string): void;
+  onLoadOlderComments(postId: string): void;
   onAdminPatch(post: BoardPost, patch: { pinned?: boolean; status?: BoardStatus; adminReply?: string }): void;
   onAdminReplyDraftChange(postId: string, value: string): void;
 }
@@ -271,6 +274,8 @@ function BoardPostCard({
   expanded,
   comments,
   commentsLoading,
+  commentsHasMore,
+  commentsLoadingMore,
   commentsError,
   commentDraft,
   commentSubmitting,
@@ -286,6 +291,7 @@ function BoardPostCard({
   onSubmitComment,
   onDeleteComment,
   onRetryComments,
+  onLoadOlderComments,
   onAdminPatch,
   onAdminReplyDraftChange,
 }: BoardPostCardProps) {
@@ -453,6 +459,18 @@ function BoardPostCard({
             )}
             {comments && comments.length > 0 && (
               <div className="wb-comment-list">
+                {commentsHasMore && (
+                  <div className="wb-comments-state" style={{ justifyContent: 'center', padding: '4px 0 8px' }}>
+                    <button
+                      type="button"
+                      className="d-text-button"
+                      disabled={commentsLoadingMore}
+                      onClick={() => onLoadOlderComments(post.id)}
+                    >
+                      {commentsLoadingMore ? '正在加载更早跟评…' : '查看更早跟评'}
+                    </button>
+                  </div>
+                )}
                 {comments.map(c => {
                   const canDelComment = isAdmin || (Boolean(plazaSession?.user.id) && plazaSession?.user.id === c.authorId);
                   const isConfirm = confirmDeleteCommentId === c.id;
@@ -556,7 +574,9 @@ export function PlazaBoardView({
   // Comments drawer state
   const [expandedPostIds, setExpandedPostIds] = useState<Record<string, boolean>>({});
   const [commentsByPostId, setCommentsByPostId] = useState<Record<string, BoardComment[]>>({});
+  const [commentsHasMoreByPostId, setCommentsHasMoreByPostId] = useState<Record<string, boolean>>({});
   const [commentsLoadingIds, setCommentsLoadingIds] = useState<Record<string, boolean>>({});
+  const [commentsLoadingMoreIds, setCommentsLoadingMoreIds] = useState<Record<string, boolean>>({});
   const [commentsErrorIds, setCommentsErrorIds] = useState<Record<string, string>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [commentSubmittingIds, setCommentSubmittingIds] = useState<Record<string, boolean>>({});
@@ -578,6 +598,13 @@ export function PlazaBoardView({
 
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const postsEpochRef = useRef(0);
+  const ticketsEpochRef = useRef(0);
+  const commentsEpochRef = useRef(0);
+  const commentsByPostIdRef = useRef<Record<string, BoardComment[]>>({});
+  commentsByPostIdRef.current = commentsByPostId;
+  const expandedPostIdsRef = useRef<Record<string, boolean>>({});
+  expandedPostIdsRef.current = expandedPostIds;
 
   // 280ms debounce for public board search
   useEffect(() => {
@@ -590,9 +617,11 @@ export function PlazaBoardView({
   // Reset auth-only state on logout
   useEffect(() => {
     if (!plazaSession?.token) {
+      ticketsEpochRef.current += 1;
       setServerIsAdmin(false);
       setTickets([]);
       setOpenTicketCount(0);
+      setTicketsLoading(false);
       setTicketsError('');
       setConfirmDeletePostId(null);
       setConfirmDeleteTicketId(null);
@@ -603,8 +632,10 @@ export function PlazaBoardView({
   // Fetch public posts (zero 401 for guests)
   useEffect(() => {
     if (activeTab === 'private') return;
+    const epoch = ++postsEpochRef.current;
     const controller = new AbortController();
     setPostsLoading(true);
+    setPostsLoadingMore(false);
     setPostsError('');
     void fetchBoardPosts({
       category: activeTab,
@@ -615,6 +646,7 @@ export function PlazaBoardView({
       token: plazaSession?.token,
       signal: controller.signal,
     }).then(res => {
+      if (controller.signal.aborted || postsEpochRef.current !== epoch) return;
       setCounts(res.counts);
       setTotal(res.total);
       setPosts(res.posts);
@@ -629,18 +661,22 @@ export function PlazaBoardView({
         return next;
       });
     }).catch(err => {
-      if ((err as { name?: string })?.name === 'AbortError') return;
+      if ((err as { name?: string })?.name === 'AbortError' || postsEpochRef.current !== epoch) return;
       setPostsError(err instanceof Error ? err.message : '加载留言列表失败，请稍后重试');
     }).finally(() => {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && postsEpochRef.current === epoch) {
         setPostsLoading(false);
       }
     });
-    return () => controller.abort();
+    return () => {
+      postsEpochRef.current += 1;
+      controller.abort();
+    };
   }, [activeTab, debouncedQuery, plazaSession?.token, reloadNonce, sortMode]);
 
   const loadTickets = useCallback(async (silentBadgeOnly = false) => {
     if (!plazaSession?.token) return;
+    const epoch = ++ticketsEpochRef.current;
     if (!silentBadgeOnly) {
       setTicketsLoading(true);
       setTicketsError('');
@@ -650,6 +686,7 @@ export function PlazaBoardView({
         scope: isAdmin ? 'all' : 'mine',
         status: silentBadgeOnly ? '' : ticketStatusFilter,
       });
+      if (ticketsEpochRef.current !== epoch) return;
       setServerIsAdmin(res.isAdmin);
       if (res.isAdmin) setOpenTicketCount(res.openCount);
       if (!silentBadgeOnly) {
@@ -665,11 +702,12 @@ export function PlazaBoardView({
         });
       }
     } catch (err) {
+      if (ticketsEpochRef.current !== epoch) return;
       if (!silentBadgeOnly) {
         setTicketsError(err instanceof Error ? err.message : '加载私密工单失败');
       }
     } finally {
-      if (!silentBadgeOnly) {
+      if (!silentBadgeOnly && ticketsEpochRef.current === epoch) {
         setTicketsLoading(false);
       }
     }
@@ -880,7 +918,7 @@ export function PlazaBoardView({
     )));
 
     try {
-      const res = await toggleBoardPostVote(plazaSession.token, post.id);
+      const res = await toggleBoardPostVote(plazaSession.token, post.id, !post.viewerVoted);
       setPosts(prev => prev.map(p => (
         p.id === post.id ? { ...p, viewerVoted: res.voted, voteCount: res.voteCount } : p
       )));
@@ -895,20 +933,68 @@ export function PlazaBoardView({
   };
 
   const loadCommentsForPost = useCallback(async (postId: string) => {
+    const epoch = commentsEpochRef.current;
     setCommentsLoadingIds(prev => ({ ...prev, [postId]: true }));
     setCommentsErrorIds(prev => ({ ...prev, [postId]: '' }));
     try {
-      const res = await fetchBoardComments(postId, plazaSession?.token);
-      setCommentsByPostId(prev => ({ ...prev, [postId]: res.comments }));
+      const res = await fetchBoardComments(postId, plazaSession?.token, 0);
+      if (commentsEpochRef.current === epoch) {
+        setCommentsByPostId(prev => ({ ...prev, [postId]: res.comments }));
+        setCommentsHasMoreByPostId(prev => ({ ...prev, [postId]: res.hasMore }));
+      }
     } catch (err) {
-      setCommentsErrorIds(prev => ({
-        ...prev,
-        [postId]: err instanceof Error ? err.message : '加载跟评失败',
-      }));
+      if (commentsEpochRef.current === epoch) {
+        setCommentsErrorIds(prev => ({
+          ...prev,
+          [postId]: err instanceof Error ? err.message : '加载跟评失败',
+        }));
+      }
     } finally {
-      setCommentsLoadingIds(prev => ({ ...prev, [postId]: false }));
+      if (commentsEpochRef.current === epoch) {
+        setCommentsLoadingIds(prev => ({ ...prev, [postId]: false }));
+      }
     }
   }, [plazaSession?.token]);
+
+  const loadOlderCommentsForPost = useCallback(async (postId: string) => {
+    const existing = commentsByPostIdRef.current[postId] ?? [];
+    if (commentsLoadingMoreIds[postId]) return;
+    const epoch = commentsEpochRef.current;
+    setCommentsLoadingMoreIds(prev => ({ ...prev, [postId]: true }));
+    try {
+      const res = await fetchBoardComments(postId, plazaSession?.token, existing.length);
+      if (commentsEpochRef.current === epoch) {
+        setCommentsByPostId(prev => {
+          const cur = prev[postId] ?? [];
+          const seen = new Set(cur.map(c => c.id));
+          const older = res.comments.filter(c => !seen.has(c.id));
+          return { ...prev, [postId]: [...older, ...cur] };
+        });
+        setCommentsHasMoreByPostId(prev => ({ ...prev, [postId]: res.hasMore }));
+      }
+    } catch (err) {
+      if (commentsEpochRef.current === epoch) {
+        onNotify(err instanceof Error ? err.message : '加载更早跟评失败');
+      }
+    } finally {
+      if (commentsEpochRef.current === epoch) {
+        setCommentsLoadingMoreIds(prev => ({ ...prev, [postId]: false }));
+      }
+    }
+  }, [commentsLoadingMoreIds, onNotify, plazaSession?.token]);
+
+  useEffect(() => {
+    commentsEpochRef.current += 1;
+    setCommentsByPostId({});
+    setCommentsHasMoreByPostId({});
+    setCommentsErrorIds({});
+    setCommentsLoadingIds({});
+    setCommentsLoadingMoreIds({});
+    const openIds = Object.keys(expandedPostIdsRef.current).filter(id => expandedPostIdsRef.current[id]);
+    for (const postId of openIds) {
+      void loadCommentsForPost(postId);
+    }
+  }, [plazaSession?.token, loadCommentsForPost]);
 
   const handleToggleComments = (postId: string) => {
     const nextOpen = !expandedPostIds[postId];
@@ -1015,6 +1101,7 @@ export function PlazaBoardView({
 
   const handleLoadMorePosts = async () => {
     if (activeTab === 'private' || postsLoadingMore || posts.length >= total) return;
+    const epoch = postsEpochRef.current;
     setPostsLoadingMore(true);
     try {
       const res = await fetchBoardPosts({
@@ -1025,6 +1112,7 @@ export function PlazaBoardView({
         offset: posts.length,
         token: plazaSession?.token,
       });
+      if (postsEpochRef.current !== epoch) return;
       setTotal(res.total);
       setCounts(res.counts);
       setPosts(prev => {
@@ -1036,9 +1124,12 @@ export function PlazaBoardView({
         return merged;
       });
     } catch (err) {
+      if (postsEpochRef.current !== epoch) return;
       onNotify(err instanceof Error ? err.message : '加载更多留言失败');
     } finally {
-      setPostsLoadingMore(false);
+      if (postsEpochRef.current === epoch) {
+        setPostsLoadingMore(false);
+      }
     }
   };
 
@@ -1567,6 +1658,8 @@ export function PlazaBoardView({
               expanded={Boolean(expandedPostIds[post.id])}
               comments={commentsByPostId[post.id]}
               commentsLoading={Boolean(commentsLoadingIds[post.id])}
+              commentsHasMore={Boolean(commentsHasMoreByPostId[post.id])}
+              commentsLoadingMore={Boolean(commentsLoadingMoreIds[post.id])}
               commentsError={commentsErrorIds[post.id] || ''}
               commentDraft={commentDrafts[post.id] || ''}
               commentSubmitting={Boolean(commentSubmittingIds[post.id])}
@@ -1582,6 +1675,7 @@ export function PlazaBoardView({
               onSubmitComment={p => void handleSubmitComment(p)}
               onDeleteComment={(postId, commentId) => void handleDeleteComment(postId, commentId)}
               onRetryComments={postId => void loadCommentsForPost(postId)}
+              onLoadOlderComments={postId => void loadOlderCommentsForPost(postId)}
               onAdminPatch={(p, patch) => void handleAdminPatchPost(p, patch)}
               onAdminReplyDraftChange={(postId, value) => setAdminReplyDrafts(prev => ({ ...prev, [postId]: value }))}
             />

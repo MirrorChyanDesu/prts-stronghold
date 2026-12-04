@@ -745,7 +745,7 @@ export const MobileReference = React.memo(function MobileReference({
   const [selectedBonds, setSelectedBonds] = useState<string[]>([]);
   const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
   const [triggerFilter, setTriggerFilter] = useState<string>('全部');
-  const [excludeBanned, setExcludeBanned] = useState(false);
+  const [excludeBannedOps, setExcludeBannedOps] = useState(false);
   const [sortBy, setSortBy] = useState<'tier' | 'name'>('tier');
   const [globalElite, setGlobalElite] = useState(false);
   const [cardEliteMap, setCardEliteMap] = useState<Record<string, boolean>>({});
@@ -759,6 +759,7 @@ export const MobileReference = React.memo(function MobileReference({
   const [weaponScope, setWeaponScope] = useState<'all' | 'transfer' | 'recipe' | 'upgradable'>('all');
   const [weaponTier, setWeaponTier] = useState<number | 'all'>('all');
   const [weaponBond, setWeaponBond] = useState<string>('全部');
+  const [excludeBannedWeapons, setExcludeBannedWeapons] = useState(false);
   const [globalWeaponElite, setGlobalWeaponElite] = useState(false);
   const [weaponEliteMap, setWeaponEliteMap] = useState<Record<string, boolean>>({});
 
@@ -867,7 +868,7 @@ export const MobileReference = React.memo(function MobileReference({
         query: deferredQuery,
         triggerKind: triggerFilter,
         tier: tierFilter,
-        excludeBanned,
+        excludeBanned: excludeBannedOps,
         bannedCovenants,
         onlyCompNames: null,
         sortBy,
@@ -879,7 +880,7 @@ export const MobileReference = React.memo(function MobileReference({
       deferredQuery,
       triggerFilter,
       tierFilter,
-      excludeBanned,
+      excludeBannedOps,
       bannedCovenants,
       sortBy,
     ],
@@ -887,7 +888,7 @@ export const MobileReference = React.memo(function MobileReference({
 
   useEffect(() => {
     setOpLimit(28);
-  }, [selectedBonds, bondMatchMode, poolFilter, deferredQuery, triggerFilter, tierFilter, excludeBanned, sortBy]);
+  }, [selectedBonds, bondMatchMode, poolFilter, deferredQuery, triggerFilter, tierFilter, excludeBannedOps, sortBy]);
 
   const visibleOperators = useMemo(
     () => (opLimit < filteredOperators.length ? filteredOperators.slice(0, opLimit) : filteredOperators),
@@ -979,10 +980,10 @@ export const MobileReference = React.memo(function MobileReference({
         tier: weaponTier,
         bond: weaponBond,
         recipeNames: RECIPE_NAME_SET,
-        excludeBanned,
+        excludeBanned: excludeBannedWeapons,
         bannedCovenants,
       }),
-    [deferredQuery, weaponScope, weaponTier, weaponBond, excludeBanned, bannedCovenants],
+    [deferredQuery, weaponScope, weaponTier, weaponBond, excludeBannedWeapons, bannedCovenants],
   );
 
   const groupedWeaponsByTier = useMemo(() => {
@@ -1334,8 +1335,8 @@ export const MobileReference = React.memo(function MobileReference({
               {bannedCovenants.length > 0 && (
                 <button
                   type="button"
-                  className={`m-ref-ban-toggle ${excludeBanned ? 'is-active' : ''}`}
-                  onClick={() => setExcludeBanned((v) => !v)}
+                  className={`m-ref-ban-toggle ${excludeBannedOps ? 'is-active' : ''}`}
+                  onClick={() => setExcludeBannedOps((v) => !v)}
                 >
                   排除本局受限 ({bannedCovenants.length})
                 </button>
@@ -1576,8 +1577,8 @@ export const MobileReference = React.memo(function MobileReference({
               {bannedCovenants.length > 0 && (
                 <button
                   type="button"
-                  className={`m-ref-ban-toggle ${excludeBanned ? 'is-active' : ''}`}
-                  onClick={() => setExcludeBanned((v) => !v)}
+                  className={`m-ref-ban-toggle ${excludeBannedWeapons ? 'is-active' : ''}`}
+                  onClick={() => setExcludeBannedWeapons((v) => !v)}
                 >
                   排除受限转职 ({bannedCovenants.length})
                 </button>

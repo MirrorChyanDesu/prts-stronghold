@@ -3,6 +3,7 @@ import { groupEnemyOutcomes, hasBossDamage, REPORT_SEATS, reportLeader, roundMet
   type BattleReport, type BattleRound, type EnemyOutcome } from './battleReportData';
 import { isSkippedAssistInferred, laneKinds, roundOutcome, sumMetrics, type LaneMetric } from './battleRoundOutcome';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode, isSoloStageMode } from './combatTelemetry';
+import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
 import { REPORT_BRAND, type ReportBrand } from '../brand/productBrand';
 import type { ReportRecord } from './battleReports';
 
@@ -128,25 +129,25 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     const official = row.bossOfficial.filter(hit => hit.seat === seat);
     const uplinkHits = row.bossUplinkRows.filter(hit => hit.seat === seat);
     const local = row.bossUplink[seat] ?? (uplinkHits.length ? sum(uplinkHits.map(hit => hit.damage)) : undefined);
-    const value = official.length ? sum(official.map(hit => hit.damage)) : local;
+    const officialSum = official.length ? sum(official.map(hit => hit.damage)) : undefined;
+    const value = officialSum !== undefined && local !== undefined
+      ? Math.max(officialSum, local)
+      : (officialSum ?? local);
+    const fromOfficial = officialSum !== undefined && (local === undefined || officialSum > local);
     return { seat, damage: value === undefined ? undefined : { value, quality: 'partial' as const },
-      source: official.length ? '榜单明细' : local !== undefined ? '本端上报' : row.bossPercent[seat] !== undefined ? '仅血量比例' : '未记录' };
+      source: fromOfficial ? '榜单明细' : local !== undefined ? '本端上报' : row.bossPercent[seat] !== undefined ? '仅血量比例' : '未记录' };
   });
   const total = sumMetrics(seats.map(s => s.damage));
-  const rawHits = row.bossOfficial.length ? row.bossOfficial : row.bossUplinkRows;
-  const opMap = new Map<string, { name: string; seat: number; damage: number }>();
-  for (const hit of rawHits) {
-    if (hit.damage <= 0) continue;
-    const key = `${hit.seat}:${hit.charId || hit.identifier}`;
-    const name = hit.operatorName || `干员 #${hit.identifier}`;
-    const prev = opMap.get(key);
-    if (!prev) opMap.set(key, { name, seat: hit.seat, damage: hit.damage });
-    else prev.damage += hit.damage;
-  }
-  const opList = [...opMap.values()].sort((a, b) => b.damage - a.damage);
-  const opTotal = sum(opList.map(o => o.damage));
+  const opList = mergeProtocolBossOperatorRows({
+    officialHits: row.bossOfficial,
+    uplinkHits: row.bossUplinkRows,
+    bossHp: row.bossHp ?? null,
+    normalizeName: raw => raw,
+    resolveOwner: () => undefined,
+    selfSeat: report.self,
+  });
   const operators = opList.slice(0, 8).map(op => {
-    const share = opTotal > 0 ? (op.damage / opTotal) * 100 : 0;
+    const share = op.share * 100;
     return {
       name: op.name,
       seat: op.seat,

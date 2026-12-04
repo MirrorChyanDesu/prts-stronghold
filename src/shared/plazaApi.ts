@@ -235,10 +235,13 @@ function isSafePreConnectFailure(
   if (typeof explicitBeforeSend === 'boolean') return explicitBeforeSend;
   if (err instanceof Error && err.name === 'TimeoutError') return false;
   if (/ETIMEDOUT|ERR_TIMED_OUT|timed out|aborted due to timeout/i.test(detail)) return false;
+  if (/ECONNRESET|EPIPE|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_HTTP2_PROTOCOL_ERROR|socket hang up|UND_ERR_SOCKET|other side closed/i.test(detail)) {
+    return false;
+  }
   if (/ERR_CONNECTION_REFUSED|ERR_PROXY_CONNECTION_FAILED|ERR_TUNNEL_CONNECTION_FAILED|ERR_SOCKS_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED|ENOTFOUND|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH/i.test(detail)) {
     return true;
   }
-  return elapsedMs < 2500;
+  return elapsedMs < 800;
 }
 
 function buildTransportPlan(
@@ -273,19 +276,36 @@ async function fetchWithAttemptTimeout(
   init: RequestInit,
   timeoutMs: number,
   callerSignal?: AbortSignal,
-): Promise<Response> {
+): Promise<{ ok: boolean; status: number; text: string }> {
   throwIfCallerAborted(callerSignal);
   const controller = new AbortController();
   let timedOut = false;
   const onCallerAbort = () => controller.abort(callerSignal?.reason);
   callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+  const abortPromise = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener('abort', () => {
+      reject(controller.signal.reason instanceof Error
+        ? controller.signal.reason
+        : Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    }, { once: true });
+  });
+  abortPromise.catch(() => {});
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort(Object.assign(new Error(`Request timed out after ${timeoutMs}ms`), { name: 'TimeoutError' }));
   }, timeoutMs);
+  let resp: Response | undefined;
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    resp = await Promise.race([
+      fetch(url, { ...init, signal: controller.signal }),
+      abortPromise,
+    ]);
+    const text = typeof resp.text === 'function'
+      ? await Promise.race([resp.text(), abortPromise])
+      : JSON.stringify(await Promise.race([resp.json(), abortPromise]));
+    return { ok: resp.ok, status: resp.status, text };
   } catch (err) {
+    void resp?.body?.cancel?.().catch(() => {});
     throwIfCallerAborted(callerSignal);
     if (timedOut) {
       throw Object.assign(new Error(`ETIMEDOUT (${timeoutMs}ms)`), { name: 'TimeoutError' });
@@ -373,7 +393,7 @@ async function requestJson<T>(
           attemptTimeoutMs,
           options.signal,
         );
-        const data = await resp.json().catch(() => ({})) as {
+        const data = parseJsonObjectSafe(resp.text) as {
           error?: string;
           message?: string;
           retryAfterSeconds?: number;
@@ -811,7 +831,7 @@ async function uploadBinaryWithFallback(
           ? await uploadViaXhr(url, token, contentType, payload, attemptTimeoutMs, onProgress)
           : await (async () => {
             const resp = await fetchWithAttemptTimeout(url, { method: 'POST', headers, body: payload }, attemptTimeoutMs);
-            return { status: resp.status, data: (await resp.json().catch(() => ({}))) as BinaryUploadResponse };
+            return { status: resp.status, data: parseJsonObjectSafe(resp.text) as BinaryUploadResponse };
           })();
         if (result.status >= 200 && result.status < 300 && result.data.url && result.data.key) {
           if (!ENV_PLAZA_API_BASE) preferredApiBase = base;
@@ -1118,12 +1138,35 @@ export function createBoardPost(token: string, payload: {
   return requestJson('/v1/board/posts', { method: 'POST', token, body: payload });
 }
 
-export function toggleBoardPostVote(token: string, postId: string): Promise<{ ok: true; postId: string; voted: boolean; voteCount: number }> {
-  return requestJson(`/v1/board/posts/${encodeURIComponent(postId)}/vote`, { method: 'POST', token });
+export function toggleBoardPostVote(
+  token: string,
+  postId: string,
+  voted?: boolean,
+): Promise<{ ok: true; postId: string; voted: boolean; voteCount: number }> {
+  return requestJson(`/v1/board/posts/${encodeURIComponent(postId)}/vote`, {
+    method: 'POST',
+    token,
+    ...(typeof voted === 'boolean' ? { body: { voted } } : {}),
+  });
 }
 
-export function fetchBoardComments(postId: string, token?: string | null): Promise<{ ok: true; postId: string; comments: BoardComment[] }> {
-  return requestJson(`/v1/board/posts/${encodeURIComponent(postId)}/comments`, { token });
+export async function fetchBoardComments(
+  postId: string,
+  token?: string | null,
+  offset?: number,
+): Promise<{ ok: true; postId: string; comments: BoardComment[]; total: number; hasMore: boolean }> {
+  const qs = new URLSearchParams();
+  if (offset !== undefined && offset > 0) qs.set('offset', String(Math.trunc(offset)));
+  const query = qs.toString();
+  const res = await requestJson<{ ok: true; postId: string; comments: BoardComment[]; total?: number; hasMore?: boolean }>(
+    `/v1/board/posts/${encodeURIComponent(postId)}/comments${query ? `?${query}` : ''}`,
+    { token },
+  );
+  return {
+    ...res,
+    total: typeof res.total === 'number' ? res.total : res.comments.length,
+    hasMore: typeof res.hasMore === 'boolean' ? res.hasMore : false,
+  };
 }
 
 export function createBoardComment(token: string, postId: string, content: string): Promise<{ ok: true; comment: BoardComment; commentCount: number }> {

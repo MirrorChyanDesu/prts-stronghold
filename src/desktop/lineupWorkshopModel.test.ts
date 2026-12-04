@@ -11,8 +11,9 @@ import { PACT_OPERATORS } from '../data/pactEncyclopedia';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { ASSIST_OPERATORS } from '../data/assistOperators';
 import { baseTalentsFor, modeOperators, operatorAbilities, referenceNames } from '../components/referenceData';
+import { DEFAULT_SOURCE_FILTER, filterAndSortEvaluations } from './compFavorites';
 import { computeSeatCovenants, covenantThreshold, mapBondIdToCovenant } from './covenantBonds';
-import { evaluateCompUnderBans, getRecommendedPaceForRound } from '../utils/tacticalLogic';
+import { evaluateCompUnderBans, getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
 import * as w from './lineupWorkshopModel';
 import * as storage from './lineupWorkshopStorage';
 import {
@@ -26,7 +27,9 @@ import { TacticalBoard25D } from './TacticalBoard25D';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
 import {
   buildCompactPaceMilestones,
+  buildInfographicFilename,
   computeStageDiffs,
+  computeTitleLayout,
   extractInfographicSections,
   extractPrepWarning,
   matchCoreEquipments,
@@ -98,6 +101,30 @@ test('official catalog and Chinese, alias, full pinyin and combined search', () 
   const zy = {query:'zy',tier:1,coreCovenant:'乌萨斯',subCovenant:'不屈'};
   assert.deepEqual(w.filterCatalogOperators(catalog,zy).map(o => o.name), ['折桠']);
   assert.equal(w.filterCatalogOperators(catalog,{...zy,tier:6}).length,0);
+  // 精准搜索口径与盟约/外援组合过滤（与图鉴大一统）
+  assert.deepEqual(w.filterCatalogOperators(catalog, { query: 'char_4207_branch' }).map(o => o.name), ['折桠']);
+  assert.deepEqual(w.filterCatalogOperators(catalog, { query: '42' }).map(o => o.name), ['史尔特尔']);
+  assert.deepEqual(w.filterCatalogOperators(catalog, { query: '2' }), []);
+  const guardCovOps = w.filterCatalogOperators(catalog, { query: '协防干员' });
+  assert.ok(guardCovOps.length > 0 && guardCovOps.every(o => o.covenants.includes('协防干员')));
+  assert.deepEqual(w.filterCatalogOperators(catalog, { query: '自选外援 维神' }).map(o => o.name), ['维什戴尔']);
+  const slangComps = rankCompsByBanState(META_COMPS, { bannedCovenants: [], bannedOperators: [] });
+  for (const [q, expectedOp] of [['ew', '维什戴尔'], ['ff0', '华法琳'], ['42', '史尔特尔'], ['m3', '凯尔希']] as const) {
+    const matched = filterAndSortEvaluations(slangComps, {
+      sequence: 'all',
+      difficulty: '全部',
+      sourceFilter: DEFAULT_SOURCE_FILTER,
+      sortMode: 'likes',
+      searchQuery: q,
+      favoriteIds: new Set(),
+    });
+    if (slangComps.some(ev =>
+      ev.comp.coverOps?.includes(expectedOp)
+      || ev.comp.phases.some(p => p.fieldOperators.some(o => o.name === expectedOp) || p.benchOperators.some(o => o.name === expectedOp))
+    )) {
+      assert.ok(matched.length > 0, `filterAndSortEvaluations slang query ${q} should match comps containing ${expectedOp}`);
+    }
+  }
   assert.deepEqual(catalog.operatorByName.get('折桠')?.skillNames,['绝境抵抗','生存决心']);
   assert.equal(catalog.operatorByName.get('温蒂')?.elevation,'both');
 });
@@ -1376,6 +1403,80 @@ test('infographic v2 helpers: strip prefixes, prep warning, stage diff, equip ic
   assert.equal(sections.mapEntry, null);
   assert.ok(sections.gear.length > 200);
   assert.ok(!sections.gear.includes('…'));
+});
+
+test('infographic computeTitleLayout: short inline vs medium/long wrapped secondary badge row', () => {
+  const mockCtx = {
+    font: '800 34px sans-serif',
+    measureText(this: { font: string }, text: string) {
+      const m = /(\d+(?:\.\d+)?)px/.exec(this.font);
+      const px = m ? Number(m[1]) : 16;
+      let w = 0;
+      for (const ch of text) w += ch <= '\u00ff' ? px * 0.56 : px;
+      return { width: w };
+    },
+  } as unknown as CanvasRenderingContext2D;
+
+  const shortLayout = computeTitleLayout(mockCtx, '精准卡西米尔速推', '标准', '伊内丝');
+  assert.equal(shortLayout.lines.length, 1);
+  assert.equal(shortLayout.inlineCapsules, true);
+  assert.equal(shortLayout.extraH, 0);
+
+  const mediumLayout = computeTitleLayout(
+    mockCtx,
+    '精准维什戴尔阿戈尔不屈双核转职后期高上限稳吃超长单行标题名称专用二次测量测试长度补充字符对齐检查',
+    '标准 · 长线运营',
+    '迷迭香策略家超长署名测试文本',
+  );
+  assert.equal(mediumLayout.lines.length, 1);
+  assert.equal(mediumLayout.inlineCapsules, false);
+  assert.equal(mediumLayout.extraH, 36);
+
+  const longLayout = computeTitleLayout(
+    mockCtx,
+    '极长跨越多行标题测试精准维什戴尔阿戈尔不屈卡西米尔拉特兰深海全图通用稳定吃鸡超强运营阵容模板攻略终极完整教学与多核变阵全阶段详解',
+    '绝境 · 多核转换',
+    '维什戴尔',
+  );
+  assert.ok(longLayout.lines.length >= 2);
+  assert.equal(longLayout.inlineCapsules, false);
+  assert.equal(longLayout.extraH, (longLayout.lines.length - 1) * 26 + 36);
+
+  // 超长策略家署名时优先换行/多行包裹完整渲染，不跳过绘制且预留 extraH
+  const nextRowStrat = '维什戴尔阿戈尔深海卡西米尔乌萨斯不屈精准迅捷远见调和奇迹投资人全能策略家超长署名文本完整渲染测试验证绝不截断也不静默跳过绘制超出当前行宽自动折行换行检查';
+  const stratNextRowLayout = computeTitleLayout(mockCtx, '短标题', '高难上限', nextRowStrat);
+  assert.equal(stratNextRowLayout.inlineCapsules, false);
+  assert.equal(stratNextRowLayout.stratOnNextLine, true);
+  assert.equal(stratNextRowLayout.stratLines.join(''), `策略家：${nextRowStrat}`);
+  assert.ok(stratNextRowLayout.extraH > 36);
+
+  const ultraLongStrat = nextRowStrat + '追加测试字段确保即使缩放到最小字号仍超过单行上限从而触发多行完整折行包裹绘制绝不丢字';
+  const stratOverflowLayout = computeTitleLayout(
+    mockCtx,
+    '短标题',
+    '高难上限',
+    ultraLongStrat,
+  );
+  assert.equal(stratOverflowLayout.inlineCapsules, false);
+  assert.equal(stratOverflowLayout.stratOnNextLine, true);
+  assert.ok(stratOverflowLayout.stratLines.length >= 2);
+  assert.equal(stratOverflowLayout.stratLines.join(''), `策略家：${ultraLongStrat}`);
+  assert.ok(stratOverflowLayout.extraH > stratNextRowLayout.extraH);
+
+  // 一图流标题/策略家剥离【推导】前缀，且导出文件名 slug 限长 <= 48 字符
+  let derivedLineup = w.createDefaultWorkshopLineup(catalog);
+  derivedLineup = {
+    ...derivedLineup,
+    title: '【推导】超长标题导出测试一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥',
+    strategist: '[推导] 维什戴尔',
+  };
+  const derivedSections = extractInfographicSections(derivedLineup, { includeMap: false }, catalog);
+  assert.ok(!derivedSections.title.includes('【推导】'));
+  assert.equal(derivedSections.strategist, '维什戴尔');
+  const exportName = buildInfographicFilename(derivedSections.title);
+  assert.ok(exportName.endsWith('-一图流攻略.png'));
+  const slugPart = exportName.slice(0, -'-一图流攻略.png'.length);
+  assert.ok(slugPart.length > 0 && slugPart.length <= 48, `slug length=${slugPart.length}`);
 });
 
 test('terminal stage anchors global alliances, heals stale earlier-stage snapshots, and hides unactivated filler bonds', () => {

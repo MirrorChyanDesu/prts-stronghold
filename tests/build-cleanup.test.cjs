@@ -234,3 +234,35 @@ test('PowerShell AST parser validates modified and added ps1 scripts with zero s
     assert.ok(result.stdout.includes(`${script} => OK`), `Expected OK output for ${script}`);
   }
 });
+
+test('plaza web portal decouples heavy data-encyclopedia and data-opref from initial entry and modulepreload', () => {
+  const vitePlazaConfig = fs.readFileSync(path.join(REPO_ROOT, 'vite.plaza.config.ts'), 'utf8');
+  assert.match(vitePlazaConfig, /modulePreload\s*:/);
+  assert.match(vitePlazaConfig, /data-opref-/);
+  assert.match(vitePlazaConfig, /data-encyclopedia-/);
+
+  const plazaAppSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'plaza', 'PlazaApp.tsx'), 'utf8');
+  const plazaHomeSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'plaza', 'plazaHomeSections.tsx'), 'utf8');
+  const compFavSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'desktop', 'compFavorites.ts'), 'utf8');
+  assert.doesNotMatch(plazaAppSrc, /^import\s+(?!type\b)[^;]*from\s+['"]\.\.\/data\/pactEncyclopedia['"]/m);
+  assert.doesNotMatch(plazaAppSrc, /^import\s+(?!type\b)[^;]*from\s+['"]\.\.\/data\/seasonCatalog['"]/m);
+  assert.doesNotMatch(plazaAppSrc, /^import\s+(?!type\b)[^;]*from\s+['"]\.\.\/desktop\/lineupWorkshopModel['"]/m);
+  assert.doesNotMatch(plazaAppSrc, /^import\s+(?!type\b)[^;]*from\s+['"]\.\.\/shared\/plazaSyncStore['"]/m);
+  assert.doesNotMatch(plazaHomeSrc, /^import\s+(?!type\b)[^;]*from\s+['"]\.\.\/data\/pactEncyclopedia['"]/m);
+  assert.doesNotMatch(compFavSrc, /^import\s+(?!type\b)[^;]*from\s+['"]\.\.\/data\/seasonCatalog['"]/m);
+
+  const distHtmlPath = path.join(REPO_ROOT, 'dist-plaza', 'index.html');
+  if (fs.existsSync(distHtmlPath)) {
+    const distHtml = fs.readFileSync(distHtmlPath, 'utf8');
+    assert.doesNotMatch(distHtml, /data-encyclopedia/i);
+    assert.doesNotMatch(distHtml, /data-opref/i);
+    const entryMatch = /src="\/assets\/(plaza-[^"]+\.js)"/.exec(distHtml);
+    assert.ok(entryMatch, 'dist-plaza/index.html should reference entry plaza-*.js');
+    const entryCode = fs.readFileSync(path.join(REPO_ROOT, 'dist-plaza', 'assets', entryMatch[1]), 'utf8');
+    const topImports = [...entryCode.matchAll(/import\s*\{[^}]*\}\s*from\s*["']([^"']+)["']/g)].map(m => m[1]);
+    for (const dep of topImports) {
+      assert.doesNotMatch(dep, /data-encyclopedia-/i, `entry chunk statically imports ${dep}`);
+      assert.doesNotMatch(dep, /data-opref-/i, `entry chunk statically imports ${dep}`);
+    }
+  }
+});

@@ -26,8 +26,8 @@ import {
 } from 'lucide-react';
 import { hypergeometricAtLeastOne, repeatedRollProb } from '../desktop/deckPoolMath';
 import type { SeasonCatalog } from '../data/seasonCatalog';
+import { HOME_CATALOG_SUMMARY, PACT_BOSS_COUNT } from '../data/seasonMeta';
 import { TRANSFER_ITEM_RECIPES } from '../data/strongholdData';
-import { PACT_BOSSES } from '../data/pactEncyclopedia';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
 import { EquipIcon } from '../desktop/EquipIcon';
@@ -280,7 +280,7 @@ const SHOP_TIER_PRESETS: readonly {
 
 const REMAINING_OPTIONS = [1, 2, 3, 5, 9, 0] as const;
 
-export function LiveTelemetryHudPreview({ catalog }: { catalog: SeasonCatalog }) {
+export function LiveTelemetryHudPreview({ catalog: _catalog }: { catalog?: SeasonCatalog | null }) {
   const [presetId, setPresetId] = useState<string>('t3');
   const [targetRemaining, setTargetRemaining] = useState<number>(9);
 
@@ -434,21 +434,53 @@ export function PlazaStatsRibbon({
   catalog,
   totalCompsCount,
 }: {
-  catalog: SeasonCatalog;
+  catalog: SeasonCatalog | null;
   totalCompsCount: number;
 }) {
-  const activeOps = useMemo(() => catalog.operators.filter(o => !o.retired), [catalog.operators]);
-  const regularCount = useMemo(() => activeOps.filter(o => !o.isAssist).length, [activeOps]);
-  const assistCount = useMemo(() => activeOps.filter(o => o.isAssist).length, [activeOps]);
-  const covenantTotal = catalog.coreCovenants.length + catalog.subCovenants.length;
+  const {
+    activeOpsCount,
+    regularCount,
+    assistCount,
+    coreCovCount,
+    subCovCount,
+    equipsCount,
+    strategistsCount,
+    mapsCount,
+  } = useMemo(() => {
+    if (!catalog) {
+      return {
+        activeOpsCount: HOME_CATALOG_SUMMARY.activeOperatorsCount,
+        regularCount: HOME_CATALOG_SUMMARY.regularOperatorsCount,
+        assistCount: HOME_CATALOG_SUMMARY.assistOperatorsCount,
+        coreCovCount: HOME_CATALOG_SUMMARY.coreCovenantsCount,
+        subCovCount: HOME_CATALOG_SUMMARY.subCovenantsCount,
+        equipsCount: HOME_CATALOG_SUMMARY.equipsCount,
+        strategistsCount: HOME_CATALOG_SUMMARY.strategistsCount,
+        mapsCount: HOME_CATALOG_SUMMARY.mapsCount,
+      };
+    }
+    const activeOps = catalog.operators.filter(o => !o.retired);
+    const regular = activeOps.filter(o => !o.isAssist).length;
+    return {
+      activeOpsCount: activeOps.length,
+      regularCount: regular,
+      assistCount: activeOps.length - regular,
+      coreCovCount: catalog.coreCovenants.length,
+      subCovCount: catalog.subCovenants.length,
+      equipsCount: catalog.equips.length,
+      strategistsCount: catalog.strategists.length,
+      mapsCount: catalog.maps.length,
+    };
+  }, [catalog]);
+  const covenantTotal = coreCovCount + subCovCount;
   const recipeCount = TRANSFER_ITEM_RECIPES.length;
-  const bossCount = PACT_BOSSES.length;
+  const bossCount = PACT_BOSS_COUNT;
 
   const stats = [
     {
       icon: <Users size={15} />,
       kicker: '干员',
-      value: activeOps.length,
+      value: activeOpsCount,
       unit: '干员',
       sub: `${regularCount} 常规 + ${assistCount} 外援`,
       primary: true,
@@ -458,15 +490,15 @@ export function PlazaStatsRibbon({
       kicker: '盟约',
       value: covenantTotal,
       unit: '盟约',
-      sub: `${catalog.coreCovenants.length} 核心 + ${catalog.subCovenants.length} 附加`,
+      sub: `${coreCovCount} 核心 + ${subCovCount} 附加`,
       primary: false,
     },
     {
       icon: <Swords size={15} />,
       kicker: '装备与策略',
-      value: catalog.equips.length,
+      value: equipsCount,
       unit: '装备',
-      sub: `${recipeCount} 转职 · ${catalog.strategists.length} 策略`,
+      sub: `${recipeCount} 转职 · ${strategistsCount} 策略`,
       primary: false,
     },
     {
@@ -482,7 +514,7 @@ export function PlazaStatsRibbon({
       kicker: '阵容与战场',
       value: totalCompsCount,
       unit: '阵容',
-      sub: `${catalog.maps.length} 张官方战场`,
+      sub: `${mapsCount} 张官方战场`,
       primary: false,
     },
   ];
@@ -548,7 +580,7 @@ export function PlazaFeaturesShowcase({
   onOpenDownload,
   onOpenSampleComp,
 }: {
-  catalog: SeasonCatalog;
+  catalog: SeasonCatalog | null;
   motionEnabled: boolean;
   compsCount: number;
   onNavigate(path: string): void;
@@ -556,6 +588,8 @@ export function PlazaFeaturesShowcase({
   onOpenDownload(): void;
   onOpenSampleComp(): void;
 }) {
+  const previewMaps = catalog?.maps.slice(0, 4) ?? HOME_CATALOG_SUMMARY.previewMaps;
+  const previewEquips = catalog?.equips.slice(0, 2) ?? HOME_CATALOG_SUMMARY.previewEquips.slice(0, 2);
   const sectionRef = useRef<HTMLElement>(null);
   const [inView, setInView] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -718,7 +752,7 @@ export function PlazaFeaturesShowcase({
             {activeIdx === 1 && (
               <div className="wp-ch-panel">
                 <div className="wp-ch2-grid">
-                  {catalog.maps.slice(0, 4).map(m => (
+                  {previewMaps.map(m => (
                     <div key={m.id} className="wp-ch2-map-card">
                       <img
                         src={m.imageUrl}
@@ -816,7 +850,7 @@ export function PlazaFeaturesShowcase({
                     <OperatorAvatar name="暴躁铁皮" size="sm" showName={false} showTier={false} />
                     <OperatorAvatar name="玛恩纳" size="sm" showName={false} showTier={false} />
                     <span className="wp-ch5-plus" aria-hidden="true">+</span>
-                    {catalog.equips.slice(0, 2).map(eq => (
+                    {previewEquips.map(eq => (
                       <EquipIcon key={eq.id} trapId={eq.trapId} name={eq.name} size={28} />
                     ))}
                   </div>

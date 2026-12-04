@@ -27,6 +27,8 @@ import {
 } from '../data/pactEncyclopedia';
 import { TRANSFER_ITEM_RECIPES } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
+import { getActiveSeasonCatalog } from '../data/seasonCatalog';
+import { HOME_CATALOG_SUMMARY, PACT_BOSS_COUNT } from '../data/seasonMeta';
 
 const defaultFilter: OperatorFilterOptions = {
   selectedBonds: [], matchMode: 'single', query: '', triggerKind: '全部', tier: 'all',
@@ -62,6 +64,40 @@ test('pact search finds names by slang, pinyin and combinations of independent t
   assert.deepEqual(search('  FF0   huafalin '), ['华法琳']);
   assert.deepEqual(search('自选外援 维神'), ['维什戴尔']);
   assert.deepEqual(search('ff0 盾猫'), []);
+  // 纯数字黑话精准命中且不被 char_xxxx 数字或描述数字污染；干员原名独立数字段同样命中（如 Mon3tr / 12F / Castle-3 / PhonoR-0）
+  assert.deepEqual(search('42'), ['史尔特尔']);
+  assert.deepEqual(search('14'), ['伊内丝']);
+  assert.deepEqual(search('3'), ['Mon3tr']);
+  assert.deepEqual(search('0'), []);
+  assert.deepEqual(search('12'), []);
+  assert.deepEqual(search('4207'), []);
+  assert.deepEqual(search('char_4207_branch'), ['折桠']);
+  assert.ok(search('branch').includes('折桠'));
+  const sampleBase = PACT_ALL_OPERATORS[0];
+  const withRobots = [
+    ...PACT_ALL_OPERATORS,
+    { ...sampleBase, id: 'mock_12f', charId: 'char_009_12fce', name: '12F', tier: 1, bonds: ['萨尔贡'] },
+    { ...sampleBase, id: 'mock_castle', charId: 'char_286_cast3', name: 'Castle-3', tier: 1, bonds: ['机械'] },
+    { ...sampleBase, id: 'mock_friston', charId: 'char_4093_frston', name: 'Friston-3', tier: 1, bonds: ['机械'] },
+    { ...sampleBase, id: 'mock_lancet', charId: 'char_285_medic2', name: 'Lancet-2', tier: 1, bonds: ['机械'] },
+    { ...sampleBase, id: 'mock_phonor', charId: 'char_4136_phonor', name: 'PhonoR-0', tier: 1, bonds: ['机械'] },
+  ];
+  const searchWithRobots = (query: string) =>
+    filterPactOperators(withRobots, { ...defaultFilter, query }).map(op => op.name);
+  assert.deepEqual(searchWithRobots('42'), ['史尔特尔']);
+  assert.deepEqual(searchWithRobots('12'), ['12F']);
+  assert.deepEqual(new Set(searchWithRobots('3')), new Set(['Mon3tr', 'Castle-3', 'Friston-3']));
+  assert.deepEqual(searchWithRobots('2'), ['Lancet-2']);
+  assert.deepEqual(searchWithRobots('0'), ['PhonoR-0']);
+  // 剔除外援模板文案污染：搜「核心」「精锐」「属性」「技能」不再命中无词条外援，搜「协防干员」不命中非协防干员外援
+  const assistWithoutGuardBond = new Set(
+    PACT_ASSIST_OPERATORS.filter(op => !op.bonds.includes('协防干员')).map(op => op.name),
+  );
+  assert.ok(search('协防干员').every(name => !assistWithoutGuardBond.has(name)));
+  const assistNames = new Set(PACT_ASSIST_OPERATORS.map(op => op.name));
+  for (const kw of ['核心', '精锐', '属性', '技能']) {
+    assert.ok(search(kw).every(name => !assistNames.has(name)), kw);
+  }
 });
 
 test('switching bond modes preserves selection order and single mode uses the last bond', () => {
@@ -225,4 +261,53 @@ test('filterPactWeapons, filterPactStrategies, and filterPactEnemies filter accu
     }
     assert.ok((PACT_COVENANT_SECTIONS.get(cov.id)?.length ?? 0) > 0, `${cov.name} missing precomputed sections`);
   }
+});
+
+test('seasonMeta HOME_CATALOG_SUMMARY and PACT_BOSS_COUNT stay in sync with active season catalog and PACT_BOSSES', () => {
+  const catalog = getActiveSeasonCatalog();
+  const activeOps = catalog.operators.filter((op) => !op.retired);
+  const regularOps = activeOps.filter((op) => !op.isAssist);
+  const assistOps = activeOps.filter((op) => Boolean(op.isAssist));
+
+  assert.equal(PACT_BOSS_COUNT, PACT_BOSSES.length);
+  assert.equal(HOME_CATALOG_SUMMARY.seasonId, catalog.seasonId);
+  assert.equal(HOME_CATALOG_SUMMARY.seasonLabel, catalog.seasonLabel);
+  assert.equal(HOME_CATALOG_SUMMARY.activeOperatorsCount, activeOps.length);
+  assert.equal(HOME_CATALOG_SUMMARY.regularOperatorsCount, regularOps.length);
+  assert.equal(HOME_CATALOG_SUMMARY.assistOperatorsCount, assistOps.length);
+  assert.equal(HOME_CATALOG_SUMMARY.coreCovenantsCount, catalog.coreCovenants.length);
+  assert.equal(HOME_CATALOG_SUMMARY.subCovenantsCount, catalog.subCovenants.length);
+  assert.equal(HOME_CATALOG_SUMMARY.equipsCount, catalog.equips.length);
+  assert.equal(HOME_CATALOG_SUMMARY.strategistsCount, catalog.strategists.length);
+  assert.equal(HOME_CATALOG_SUMMARY.mapsCount, catalog.maps.length);
+  assert.equal(HOME_CATALOG_SUMMARY.bossCount, PACT_BOSSES.length);
+  assert.equal(HOME_CATALOG_SUMMARY.heroBgUrl, catalog.maps[0]?.imageUrl);
+  assert.deepEqual(
+    HOME_CATALOG_SUMMARY.previewMaps,
+    catalog.maps.slice(0, 4).map((m) => ({
+      id: m.id,
+      code: m.code,
+      shortName: m.shortName,
+      name: m.name,
+      region: m.region,
+      imageUrl: m.imageUrl,
+    })),
+  );
+  assert.deepEqual(
+    HOME_CATALOG_SUMMARY.previewEquips,
+    catalog.equips.slice(0, 4).map((e) => ({
+      id: e.id,
+      trapId: e.trapId,
+      name: e.name,
+      normalDesc: e.normalDesc,
+    })),
+  );
+  assert.deepEqual(
+    HOME_CATALOG_SUMMARY.previewStrategists,
+    catalog.strategists.slice(0, 4).map((s) => ({
+      id: s.id,
+      name: s.name,
+      image: s.image,
+    })),
+  );
 });

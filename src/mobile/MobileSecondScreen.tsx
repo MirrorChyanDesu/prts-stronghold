@@ -387,7 +387,9 @@ export function MobileSecondScreen({
                   <small>{guide?.compTitle || activeComp.title}</small>
                 </header>
                 <p className="ms-pace-copy">
-                  {guide?.paceTip || `推荐 ${pace.recommendedTier} 本 · ${pace.currentAction || activeComp.strategistTip}`}
+                  {(guide?.paceTip || `推荐 ${pace.recommendedTier} 本 · ${pace.currentAction || activeComp.strategistTip}`)
+                    .replace(/(?:【推导】|\[推导\]|（推导）|\(推导\))\s*/g, '')
+                    .trim()}
                 </p>
                 {bannedCovenants.length > 0 && (
                   <div className="ms-ban-strip">

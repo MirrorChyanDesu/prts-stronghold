@@ -1,8 +1,8 @@
-import { validateCleanText } from '../../src/shared/blockedWords.mjs';
+import { containsBlockedWord, sanitizeUserText, validateCleanText } from '../../src/shared/blockedWords.mjs';
 import { randomToken, sha256Hex } from './cryptoAuth.mjs';
 import { isSuperAdminUser, resolveSessionUser } from './plazaRoutes.mjs';
 
-const CDN_MEDIA_ORIGIN = 'https://cdn.arknightsprts.ggff.net/media/';
+const CDN_MEDIA_ORIGIN = 'https://cdn.prts325.top/media/';
 const TICKET_MEDIA_KEY_RE = /^tk-([a-f0-9]{64})\.(webp|png|jpg|mp4|webm)$/;
 const VALID_CATEGORIES = new Set(['bug', 'suggestion', 'data', 'other']);
 const VALID_STATUSES = new Set(['open', 'in_progress', 'resolved', 'closed']);
@@ -12,7 +12,15 @@ const MAX_R2_TOTAL_BYTES = Math.floor(8.0 * 1024 * 1024 * 1024);
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 
 function json(body, status = 200, headers = {}) {
-  return Response.json(body, { status, headers: { ...CORS, ...headers } });
+  return Response.json(body, {
+    status,
+    headers: {
+      ...CORS,
+      'Cache-Control': 'private, no-store',
+      Vary: 'Authorization',
+      ...headers,
+    },
+  });
 }
 
 function nowIso(ms = Date.now()) {
@@ -70,7 +78,7 @@ export function detectTicketMediaType(bytes) {
   return null;
 }
 
-function sanitizeClientMeta(raw) {
+export function sanitizeClientMeta(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out = {};
   let count = 0;
@@ -78,7 +86,7 @@ function sanitizeClientMeta(raw) {
     if (count >= 12) break;
     if (typeof k !== 'string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(k)) continue;
     if (typeof v === 'string') {
-      out[k] = v.trim().slice(0, 120);
+      out[k] = sanitizeUserText(v).slice(0, 120);
       count += 1;
     } else if (typeof v === 'number' && Number.isFinite(v)) {
       out[k] = String(v);
@@ -86,6 +94,16 @@ function sanitizeClientMeta(raw) {
     }
   }
   return out;
+}
+
+export function hasBlockedClientMeta(meta) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return false;
+  for (const [k, v] of Object.entries(meta)) {
+    if (containsBlockedWord(k) || containsBlockedWord(typeof v === 'string' ? v : String(v ?? ''))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function formatTicketRow(row, includeEmail = false) {
@@ -245,41 +263,75 @@ export async function handleCreateTicket(request, env) {
     else videoCount += 1;
     if (imageCount > 4) return json({ error: 'too_many_images', message: '最多附带 4 张截图' }, 400);
     if (videoCount > 1) return json({ error: 'too_many_videos', message: '每条工单最多附带 1 个视频' }, 400);
+    const cleanName = typeof item?.name === 'string' ? sanitizeUserText(item.name).slice(0, 80) : '';
+    if (cleanName && containsBlockedWord(cleanName)) {
+      return json({ error: 'content_blocked', message: '附件名称包含不当词汇' }, 400);
+    }
     validatedAttachments.push({
       key: mediaRow.key,
       url: `${CDN_MEDIA_ORIGIN}${mediaRow.key}`,
       kind,
       contentType: mediaRow.content_type,
       size: Number(mediaRow.size_bytes),
-      name: typeof item?.name === 'string' ? item.name.trim().slice(0, 80) : mediaRow.key,
+      name: cleanName || mediaRow.key,
     });
   }
 
   const clientMeta = sanitizeClientMeta(body?.clientMeta);
+  if (hasBlockedClientMeta(clientMeta)) {
+    return json({ error: 'content_blocked', message: '附加环境信息包含不当词汇' }, 400);
+  }
   const id = `tk-${randomToken('').slice(0, 12)}`;
   const now = nowIso();
-  await env.DB.prepare(`INSERT INTO tickets
-    (id, author_id, author_nickname, author_email, category, title, description, client_meta_json, attachments_json, status, admin_reply, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', '', ?, ?)`)
-    .bind(
-      id,
-      user.id,
-      user.nickname,
-      user.email,
-      category,
-      titleCheck.value,
-      descCheck.value,
-      JSON.stringify(clientMeta),
-      JSON.stringify(validatedAttachments),
-      now,
-      now,
-    ).run();
-
-  if (!isAdmin) {
-    await incrementRateCount(env, dailyActor, day, 1);
+  if (isAdmin) {
+    await env.DB.prepare(`INSERT INTO tickets
+      (id, author_id, author_nickname, author_email, category, title, description, client_meta_json, attachments_json, status, admin_reply, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', '', ?, ?)`)
+      .bind(
+        id,
+        user.id,
+        user.nickname,
+        user.email,
+        category,
+        titleCheck.value,
+        descCheck.value,
+        JSON.stringify(clientMeta),
+        JSON.stringify(validatedAttachments),
+        now,
+        now,
+      ).run();
+  } else {
+    const [insertResult] = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO tickets
+        (id, author_id, author_nickname, author_email, category, title, description, client_meta_json, attachments_json, status, admin_reply, created_at, updated_at)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', '', ?, ?
+        WHERE COALESCE((SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?), 0) < ?`)
+        .bind(
+          id,
+          user.id,
+          user.nickname,
+          user.email,
+          category,
+          titleCheck.value,
+          descCheck.value,
+          JSON.stringify(clientMeta),
+          JSON.stringify(validatedAttachments),
+          now,
+          now,
+          dailyActor,
+          day,
+          maxDailyTickets,
+        ),
+      env.DB.prepare(`INSERT INTO rate_limits (actor_id, bucket, count) SELECT ?, ?, 1 WHERE changes() = 1
+        ON CONFLICT(actor_id, bucket) DO UPDATE SET count = count + 1`).bind(dailyActor, day),
+    ]);
+    if (Number(insertResult?.meta?.changes ?? insertResult?.changes ?? 0) !== 1) {
+      return json({ error: 'ticket_daily_limit', message: '24 小时内最多提交 5 条工单，请明天再试' }, 429);
+    }
   }
 
   const created = await env.DB.prepare('SELECT * FROM tickets WHERE id = ?').bind(id).first();
+  if (!created) return json({ error: 'not_found', message: '工单不存在' }, 404);
   return json({ ok: true, ticket: formatTicketRow(created, isAdmin) }, 201);
 }
 
@@ -339,7 +391,11 @@ export async function handleUpdateTicket(request, env, ticketId) {
 
   let body;
   try {
-    body = JSON.parse(await request.text());
+    const bytes = await request.arrayBuffer();
+    if (bytes.byteLength > 32768) {
+      return json({ error: 'payload_too_large', message: '请求内容过大' }, 413);
+    }
+    body = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return json({ error: 'invalid_json', message: 'JSON 格式无效' }, 400);
   }
@@ -350,7 +406,7 @@ export async function handleUpdateTicket(request, env, ticketId) {
   let repliedAt = existing.replied_at;
   const now = nowIso();
   if (typeof body?.adminReply === 'string') {
-    const trimmed = body.adminReply.trim();
+    const trimmed = sanitizeUserText(body.adminReply);
     if ([...trimmed].length > 2000) {
       return json({ error: 'reply_too_long', message: '管理员回复不能超过 2000 字' }, 400);
     }
@@ -358,6 +414,9 @@ export async function handleUpdateTicket(request, env, ticketId) {
     if (trimmed) {
       repliedBy = user.nickname;
       repliedAt = now;
+    } else {
+      repliedBy = null;
+      repliedAt = null;
     }
   }
 
@@ -366,6 +425,7 @@ export async function handleUpdateTicket(request, env, ticketId) {
   ).bind(nextStatus, nextReply, repliedBy, repliedAt, now, ticketId).run();
 
   const updated = await env.DB.prepare('SELECT * FROM tickets WHERE id = ?').bind(ticketId).first();
+  if (!updated) return json({ error: 'not_found', message: '工单不存在' }, 404);
   return json({ ok: true, ticket: formatTicketRow(updated, true) });
 }
 
@@ -400,8 +460,22 @@ export async function handleDeleteTicket(request, env, ticketId) {
         .bind(`%${key}%`).first();
     }
     if (!stillUsed) {
-      try { await env.MEDIA?.delete(key); } catch {}
-      await env.DB.prepare('DELETE FROM media_objects WHERE key = ?').bind(key).run();
+      let r2Deleted = !env.MEDIA;
+      if (env.MEDIA) {
+        try {
+          await env.MEDIA.delete(key);
+          r2Deleted = true;
+        } catch (err) {
+          console.error('[ticket] media delete failed:', key, err);
+        }
+      }
+      if (r2Deleted) {
+        try {
+          await env.DB.prepare('DELETE FROM media_objects WHERE key = ?').bind(key).run();
+        } catch (err) {
+          console.error('[ticket] media index delete failed:', key, err);
+        }
+      }
     }
   }
 

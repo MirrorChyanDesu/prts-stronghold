@@ -10,11 +10,13 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
+import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -51,6 +53,7 @@ public final class StrongholdVpnService extends VpnService {
 
     static final String EXTRA_FORCE_TAKEOVER = "force_takeover";
     static final String VPN_CONFLICT = "检测到系统已开启加速器或其他 VPN：为防明日方舟掉线已暂停接管。请先关闭加速器后重试，或在开局前再次点击强行接管";
+    private static final String TUN_ADDRESS = "10.215.173.1";
     private static final byte[] WINDOW_PROBE = {0};
 
     private static final String CHANNEL_ID = "prts_vpn_capture";
@@ -114,7 +117,9 @@ public final class StrongholdVpnService extends VpnService {
         stopActive(app);
         try {
             if (VpnService.prepare(app) == null) {
-                Intent start = new Intent(app, StrongholdVpnService.class).setAction(ACTION_START);
+                Intent start = new Intent(app, StrongholdVpnService.class)
+                    .setAction(ACTION_RESTART)
+                    .putExtra(EXTRA_FORCE_TAKEOVER, true);
                 if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(start);
                 else app.startService(start);
             } else {
@@ -148,7 +153,7 @@ public final class StrongholdVpnService extends VpnService {
             StrongholdEnemyCatalog.ensureLoaded(getApplicationContext());
             EnemyPortraitAtlas.preloadAsync(getApplicationContext());
             startForegroundNotification();
-            startTunnel(intent != null && intent.getBooleanExtra(EXTRA_FORCE_TAKEOVER, false));
+            startTunnel(true);
             return START_STICKY;
         }
         if (running) {
@@ -198,24 +203,75 @@ public final class StrongholdVpnService extends VpnService {
         }
     }
 
+    static boolean isOwnVpnNetwork(
+        int sdkInt, int myUid, int ownerUid, boolean hasOwnTunAddress, boolean vpnAlreadyConsented
+    ) {
+        return (sdkInt >= 30 && myUid > 0 && ownerUid == myUid)
+            || (hasOwnTunAddress && vpnAlreadyConsented);
+    }
+
     static boolean hasExternalActiveVpn(ConnectivityManager cm) {
+        return hasExternalActiveVpn(null, cm);
+    }
+
+    static boolean hasExternalActiveVpn(Context context, ConnectivityManager cm) {
         if (cm == null) return false;
+        boolean vpnAlreadyConsented = false;
+        if (context != null) {
+            try {
+                vpnAlreadyConsented = VpnService.prepare(context) == null;
+            } catch (RuntimeException ignored) {}
+        }
+        int myUid = Process.myUid();
         Network activeNetwork = cm.getActiveNetwork();
-        if (isVpn(cm, activeNetwork)) return true;
-        for (Network net : cm.getAllNetworks()) {
-            if (isVpn(cm, net)) return true;
+        if (isExternalVpn(cm, activeNetwork, myUid, vpnAlreadyConsented)) return true;
+        Network[] allNetworks = cm.getAllNetworks();
+        if (allNetworks != null) {
+            for (Network net : allNetworks) {
+                if (isExternalVpn(cm, net, myUid, vpnAlreadyConsented)) return true;
+            }
         }
         return false;
     }
 
-    private static boolean isVpn(ConnectivityManager cm, Network net) {
-        NetworkCapabilities caps = net == null ? null : cm.getNetworkCapabilities(net);
-        return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+    private static final class Api30Impl {
+        static int getOwnerUid(NetworkCapabilities caps) {
+            return caps.getOwnerUid();
+        }
+    }
+
+    private static boolean isExternalVpn(
+        ConnectivityManager cm, Network net, int myUid, boolean vpnAlreadyConsented
+    ) {
+        if (net == null) return false;
+        NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false;
+        int ownerUid = -1;
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                ownerUid = Api30Impl.getOwnerUid(caps);
+            } catch (Throwable ignored) {}
+        }
+        boolean hasOwnTunAddress = false;
+        try {
+            LinkProperties lp = cm.getLinkProperties(net);
+            if (lp != null) {
+                for (LinkAddress la : lp.getLinkAddresses()) {
+                    InetAddress addr = la == null ? null : la.getAddress();
+                    if (addr != null && TUN_ADDRESS.equals(addr.getHostAddress())) {
+                        hasOwnTunAddress = true;
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return !isOwnVpnNetwork(Build.VERSION.SDK_INT, myUid, ownerUid, hasOwnTunAddress, vpnAlreadyConsented);
     }
 
     static boolean blockExternalVpn(Context context) {
+        if (context == null) return false;
         ConnectivityManager cm = (ConnectivityManager) context.getSystemService(CONNECTIVITY_SERVICE);
-        if (!hasExternalActiveVpn(cm)) return false;
+        if (!hasExternalActiveVpn(context, cm)) return false;
         BattleCaptureState.setStatus(false, "error", VPN_CONFLICT);
         return true;
     }
@@ -242,16 +298,19 @@ public final class StrongholdVpnService extends VpnService {
             Builder builder = new Builder()
                 .setSession("PRTS 卫戍战报抓包")
                 .setMtu(MTU)
-                .addAddress("10.215.173.1", 32)
+                .addAddress(TUN_ADDRESS, 32)
                 .addRoute("0.0.0.0", 0);
 
             ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
             boolean dnsAdded = cm != null && addPhysicalDns(builder, cm, cm.getActiveNetwork());
             if (cm != null && !dnsAdded) {
-                for (Network net : cm.getAllNetworks()) {
-                    if (addPhysicalDns(builder, cm, net)) {
-                        dnsAdded = true;
-                        break;
+                Network[] allNetworks = cm.getAllNetworks();
+                if (allNetworks != null) {
+                    for (Network net : allNetworks) {
+                        if (addPhysicalDns(builder, cm, net)) {
+                            dnsAdded = true;
+                            break;
+                        }
                     }
                 }
             }

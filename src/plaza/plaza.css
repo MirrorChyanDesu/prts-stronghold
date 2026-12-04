@@ -597,8 +597,14 @@ html.prts-booting body {
 
 @media (max-width: 720px) {
   .wp-theme-popover {
-    left: 0;
-    right: auto;
+    position: fixed;
+    top: 52px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: 340px;
+    margin-left: auto;
+    z-index: 200;
   }
 }
 
@@ -4470,17 +4476,22 @@ html[data-motion="off"] .wp-afdian-card:hover .wp-afdian-mascot {
   .we-roster-grid { grid-template-columns: 1fr; }
 }
 
-@media (max-width: 1120px) {
-  .wp-header { padding: 7px 10px; gap: 5px; }
-  .wp-brand { gap: 6px; }
-  .wp-brand-mark { padding: 3px 7px; font-size: 12px; }
-  .wp-brand-text strong { font-size: 12px; }
-  .wp-nav { gap: 2px; min-width: 0; }
-  .wp-nav button { padding: 4px 5px; font-size: 11px; gap: 2px; }
-  .wp-nav-idx { font-size: 9.5px; }
-  .wp-header-tools { gap: 4px; }
-  .wp-header-tools .d-button { padding: 4px 6px; font-size: 11px; gap: 4px; }
-  .p-account-btn { max-width: 108px; }
+@media (max-width: 1140px) {
+  .wp-header { flex-wrap: wrap; padding: 7px 14px; gap: 6px 10px; }
+  .wp-header-tools { margin-left: auto; }
+  .wp-nav {
+    order: 3;
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .wp-nav::-webkit-scrollbar { display: none; }
+  .wp-nav button { padding: 4px 8px; font-size: 12px; gap: 4px; flex-shrink: 0; }
+  .wp-nav button svg { display: inline-block; }
   .wp-afdian-card { min-height: 174px; padding: 16px 136px 16px 16px; }
   .wp-afdian-mascot { height: 158px; right: 8px; bottom: 2px; }
   .wp-afdian-title { font-size: 16.5px; }
@@ -4488,12 +4499,6 @@ html[data-motion="off"] .wp-afdian-card:hover .wp-afdian-mascot {
 
 @media (max-width: 1000px) {
   .wp-header { flex-wrap: wrap; }
-  .wp-nav {
-    max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .wp-nav::-webkit-scrollbar { display: none; }
   .wp-hero-split { grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .wp-afdian-card { min-height: 184px; padding: 18px 168px 18px 18px; }
   .wp-afdian-mascot { height: 172px; right: 12px; bottom: 2px; }
@@ -4638,27 +4643,57 @@ html[data-motion="off"] .wp-afdian-card:hover .wp-afdian-mascot {
   }
 }
 
-@media (max-width: 480px) {
-  .wp-header { padding: 8px 8px; gap: 6px; }
+@media (max-width: 520px) {
+  .wp-header { padding: 6px 10px; gap: 5px 8px; flex-wrap: wrap; }
+  .wp-brand { gap: 6px; min-width: 0; }
+  .wp-brand-mark { padding: 2px 6px; font-size: 11.5px; }
+  .wp-brand-text strong { font-size: 12px; }
+  .wp-header-tools {
+    order: 2;
+    width: auto;
+    margin-left: auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .wp-header-tools .d-button { padding: 4px 6px; font-size: 11px; gap: 3px; min-width: 0; }
+  .wp-theme-chev,
+  .wp-motion-btn span:not(.wp-motion-dot),
+  .wp-share-btn span,
+  .wp-download-btn span { display: none; }
+  .p-account-btn { max-width: 84px; }
+  .p-account-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .wp-nav {
+    order: 3;
     width: 100%;
     max-width: 100%;
+    flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 2px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
   }
   .wp-nav::-webkit-scrollbar { display: none; }
   .wp-nav-idx { display: none; }
-  .wp-nav button { padding: 4px 5px; font-size: 11.5px; flex-shrink: 0; }
-  .wp-header-tools {
-    width: 100%;
-    justify-content: space-between;
-    gap: 4px;
-    flex-wrap: wrap;
-  }
+  .wp-nav button { padding: 3px 6px; font-size: 11.5px; flex-shrink: 0; }
+  .wp-nav button svg { display: none; }
+}
+
+@media (max-width: 480px) {
   .wp-dl-channel-card { padding: 12px 13px; }
   .wp-dl-qq-plate strong { font-size: 18px; }
+}
+
+@media (max-width: 440px) {
+  .wp-brand-text {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .wp-font-pill { display: none; }
 }
 
 @media (max-width: 768px) {

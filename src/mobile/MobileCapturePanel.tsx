@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, AlertTriangle, ListTree, Radio, ShieldAlert, Square, Swords } from 'lucide-react';
+import { isOverlayRuntime } from './RoundSync';
 import enemyPortraitsJson from '../desktop/enemyPortraits.json';
 import enemyPortraitsUrl from '../desktop/enemyPortraits.webp';
 
@@ -230,6 +231,7 @@ export function useMobileCaptureSync(
     }
   })();
   const [capture, setCapture] = useState<MobileCaptureState | null>(initialParsed.state);
+  const [docHidden, setDocHidden] = useState(() => typeof document !== 'undefined' && Boolean(document.hidden));
   const lastSyncKey = useRef('');
   const lastStateFingerprint = useRef(initialParsed.raw);
   const lastBusinessSigRef = useRef(initialParsed.state ? buildCaptureBusinessSignature(initialParsed.state) : '');
@@ -238,10 +240,13 @@ export function useMobileCaptureSync(
     messages: initialParsed.state?.messages ?? -1,
   });
   const lastCounterFlushRef = useRef(initialParsed.state ? Date.now() : 0);
+  const overlayRuntime = isOverlayRuntime();
+  const isCapturing = Boolean(capture?.running) || capture?.status === 'permission';
+  const pollIntervalMs = overlayRuntime && docHidden && !isCapturing ? 1400 : 350;
 
   const poll = useCallback((force = false) => {
     if (!bridge) return;
-    if (!force && typeof document !== 'undefined' && document.hidden) return;
+    if (!force && !overlayRuntime && typeof document !== 'undefined' && document.hidden) return;
     try {
       const raw = bridge.getState();
       if (!force && raw === lastStateFingerprint.current) return;
@@ -276,25 +281,32 @@ export function useMobileCaptureSync(
     } catch {
       // ignore parse errors
     }
-  }, [bridge, onAutoSync]);
+  }, [bridge, onAutoSync, overlayRuntime]);
 
   useEffect(() => {
     if (!bridge) return;
     poll(false);
-    const timer = window.setInterval(() => poll(false), 350);
+    const timer = window.setInterval(() => poll(false), pollIntervalMs);
     const onVisible = () => {
-      if (typeof document !== 'undefined' && !document.hidden) poll(false);
+      const hidden = typeof document !== 'undefined' && Boolean(document.hidden);
+      setDocHidden(hidden);
+      if (!hidden) poll(true);
     };
+    const onExpanded = () => {
+      poll(true);
+    };
+    window.addEventListener('prts-overlay-expanded', onExpanded);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisible);
     }
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener('prts-overlay-expanded', onExpanded);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisible);
       }
     };
-  }, [bridge, poll]);
+  }, [bridge, poll, pollIntervalMs]);
 
   const start = useCallback(() => {
     if (!bridge) return;

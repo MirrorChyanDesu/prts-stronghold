@@ -363,7 +363,7 @@ export default function MobileApp() {
     setCorrecting(false);
   }, [resetRoundSync]);
   const scanner = useCovenantScanner(session.scanId, applyScan, session.step === 'ban');
-  const roundSync = useRoundScannerSync(round, roundSyncProgress, handleRoundSync, Boolean(comp));
+  const roundSync = useRoundScannerSync(round, roundSyncProgress, handleRoundSync, Boolean(comp), comp?.id ?? null);
   useEffect(() => {
     if (bootRoundCaughtUpRef.current || !comp) return;
     bootRoundCaughtUpRef.current = true;
@@ -382,7 +382,7 @@ export default function MobileApp() {
     const automaticPhaseIndex = Math.max(0, phases.findIndex(item => item.phaseName === pace.activePhaseName));
     const activePhase = phases[automaticPhaseIndex] || phases[0];
     const rawAction = pace.currentAction || comp.strategistTip || '按当前经济与来牌节奏稳步过渡。';
-    const action = rawAction.replace(/^【推导】\s*/, '');
+    const action = rawAction.replace(/(?:【推导】|\[推导\]|（推导）|\(推导\))\s*/g, '').trim();
     const relevant = activePhase ? roundOperators(comp, activePhase, action) : [];
     const named = mentionedOperators(action);
     const operators = activePhase
@@ -434,6 +434,7 @@ export default function MobileApp() {
   }, [comp, round, ownedMapForComp, session.bans]);
   useEffect(() => {
     if (!stripPayload) return;
+    if (!(overlay || (typeof document !== 'undefined' && !document.hidden))) return;
     if (window.PRTSOverlay?.updateStripV2) {
       window.PRTSOverlay.updateStripV2(
         stripPayload.round,
@@ -458,7 +459,7 @@ export default function MobileApp() {
     } else {
       window.PRTSOverlay?.updateStrip?.(stripPayload.round, stripPayload.title, stripPayload.action);
     }
-  }, [stripPayload]);
+  }, [overlay, stripPayload]);
   const handleLanSync = useCallback((data: { bannedCovenants: string[]; round: number; selectedCompId?: string }) => {
     dispatch({ type: 'applyLanSync', ...data });
   }, []);
@@ -475,11 +476,12 @@ export default function MobileApp() {
   useEffect(() => {
     if (!lanHost.hostState?.enabled) return;
     const activeGuideComp = comp || available[0]?.comp || META_COMPS[0];
-    const activeGuideRound = comp ? round : (session.captureRound || 1);
+    const activeGuideRound = comp ? round : (session.liveRound || session.captureRound || 1);
     const pace = activeGuideComp ? getRecommendedPaceForRound(activeGuideComp, activeGuideRound) : null;
-    const paceTip = pace
+    const rawPaceTip = pace
       ? `推荐 ${pace.recommendedTier} 本 · ${pace.currentAction || activeGuideComp.strategistTip}`
       : '';
+    const paceTip = rawPaceTip.replace(/(?:【推导】|\[推导\]|（推导）|\(推导\))\s*/g, '').trim();
     lanHost.syncGuide({
       bannedCovenants: session.bans.bannedCovenants,
       currentRound: activeGuideRound,
@@ -491,6 +493,7 @@ export default function MobileApp() {
     lanHost.hostState?.enabled,
     lanHost.syncGuide,
     session.bans.bannedCovenants,
+    session.liveRound,
     session.captureRound,
     comp,
     round,

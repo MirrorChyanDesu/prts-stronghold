@@ -145,10 +145,34 @@ export const OPERATOR_SLANG_ALIASES: Readonly<Record<string, string>> = {
 export function buildOperatorSearchIndex(name: string, charId: string, extra = ''): string {
   const unquoted = name.replace(/[“”"‘’']/g, '');
   const syllables = [...unquoted].filter(c => /[\p{L}\p{N}]/u.test(c)).map(c => pinyin.get(c) ?? c);
-  const slang = Object.hasOwn(OPERATOR_SLANG_ALIASES, name) ? OPERATOR_SLANG_ALIASES[name] : '';
-  return [name, charId, syllables.join(''), syllables.map(s => s[0]).join(''), unquoted, slang, extra].join(' ').toLowerCase();
+  const slang =
+    (Object.hasOwn(OPERATOR_SLANG_ALIASES, name) ? OPERATOR_SLANG_ALIASES[name] : '')
+    || (Object.hasOwn(OPERATOR_SLANG_ALIASES, unquoted) ? OPERATOR_SLANG_ALIASES[unquoted] : '')
+    || (Object.hasOwn(OPERATOR_SLANG_ALIASES, `“${unquoted}”`) ? OPERATOR_SLANG_ALIASES[`“${unquoted}”`] : '');
+  const charSuffix = charId.replace(/^char_\d+_/, '');
+  const core = [name, charSuffix, syllables.join(''), syllables.map(s => s[0]).join(''), unquoted, slang]
+    .join(' ')
+    .toLowerCase();
+  const trimmedExtra = extra.trim().toLowerCase();
+  return trimmedExtra ? `${core}\n${trimmedExtra}` : core;
 }
 
-export function matchesOperatorQuery(searchIndexText: string, rawQuery: string): boolean {
-  return rawQuery.trim().toLowerCase().split(/\s+/).every(token => searchIndexText.includes(token));
+export function matchesOperatorQuery(searchIndexText: string, rawQuery: string, charId = ''): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const nl = searchIndexText.indexOf('\n');
+  const head = nl >= 0 ? searchIndexText.slice(0, nl) : searchIndexText;
+  const headTokens = head.split(/\s+/).filter(Boolean);
+  const nameLower = headTokens[0] ?? '';
+  const normalizedCharId = charId.trim().toLowerCase();
+  return q.split(/\s+/).every(token => {
+    if (token.startsWith('char_')) {
+      return normalizedCharId ? normalizedCharId.includes(token) : searchIndexText.includes(token);
+    }
+    if (/^\d+$/.test(token)) {
+      return headTokens.includes(token)
+        || new RegExp(`(?:^|[^0-9])${token}(?:[^0-9]|$)`).test(nameLower);
+    }
+    return searchIndexText.includes(token);
+  });
 }

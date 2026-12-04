@@ -1,6 +1,7 @@
-import { sanitizeUserText, validateCleanText } from '../../src/shared/blockedWords.mjs';
+import { containsBlockedWord, sanitizeUserText, validateCleanText } from '../../src/shared/blockedWords.mjs';
 import { randomToken } from './cryptoAuth.mjs';
 import { isSuperAdminUser, resolveSessionUser } from './plazaRoutes.mjs';
+import { hasBlockedClientMeta, sanitizeClientMeta } from './ticketRoutes.mjs';
 
 const PRIMARY_CDN_MEDIA_ORIGIN = 'https://cdn.prts325.top/media/';
 const BOARD_MEDIA_KEY_RE = /^tk-([a-f0-9]{64})\.(webp|png|jpg)$/;
@@ -8,8 +9,20 @@ const VALID_CATEGORIES = new Set(['chat', 'suggest', 'bug']);
 const VALID_STATUSES = new Set(['', 'open', 'wip', 'done', 'closed']);
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 
-function json(body, status = 200) {
-  return Response.json(body, { status, headers: CORS });
+function json(body, status = 200, headers = {}) {
+  return Response.json(body, {
+    status,
+    headers: {
+      ...CORS,
+      'Cache-Control': 'private, no-store',
+      Vary: 'Authorization',
+      ...headers,
+    },
+  });
+}
+
+function affectedChanges(res) {
+  return Number(res?.meta?.changes ?? res?.changes ?? 0);
 }
 
 async function readBody(request) {
@@ -22,18 +35,31 @@ async function readBody(request) {
   }
 }
 
-function formatBoardPostRow(row, viewerVoted = false) {
-  const attachments = JSON.parse(row.attachments_json);
-  const clientMeta = JSON.parse(row.client_meta_json);
+function formatBoardPostRow(row, viewerVoted = false, viewer = null, isAdmin = false) {
+  let attachments = [];
+  let clientMeta = {};
+  try {
+    const parsed = JSON.parse(row.attachments_json || '[]');
+    if (Array.isArray(parsed)) attachments = parsed;
+  } catch {
+    attachments = [];
+  }
+  try {
+    const parsed = JSON.parse(row.client_meta_json || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) clientMeta = parsed;
+  } catch {
+    clientMeta = {};
+  }
+  const canSeeAuthorMeta = Boolean(isAdmin || (viewer && viewer.id === row.author_id));
   return {
     id: row.id,
-    authorId: row.author_id,
+    authorId: canSeeAuthorMeta ? row.author_id : '',
     authorNickname: row.author_nickname,
     category: row.category,
     title: row.title,
     content: row.content || '',
-    attachments: Array.isArray(attachments) ? attachments : [],
-    clientMeta,
+    attachments,
+    clientMeta: canSeeAuthorMeta ? clientMeta : {},
     pinned: Boolean(row.pinned),
     status: row.status || '',
     adminReply: row.admin_reply || '',
@@ -47,11 +73,12 @@ function formatBoardPostRow(row, viewerVoted = false) {
   };
 }
 
-function formatBoardCommentRow(row) {
+function formatBoardCommentRow(row, viewer = null, isAdmin = false) {
+  const canSeeAuthorId = Boolean(isAdmin || (viewer && viewer.id === row.author_id));
   return {
     id: row.id,
     postId: row.post_id,
-    authorId: row.author_id,
+    authorId: canSeeAuthorId ? row.author_id : '',
     authorNickname: row.author_nickname,
     isAdmin: Boolean(row.is_admin),
     content: row.content,
@@ -67,11 +94,6 @@ async function dailyCount(env, actor, day) {
   const row = await env.DB.prepare('SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?')
     .bind(actor, day).first();
   return Number(row?.count || 0);
-}
-
-function incrementDaily(env, actor, day) {
-  return env.DB.prepare(`INSERT INTO rate_limits (actor_id, bucket, count) VALUES (?, ?, 1)
-    ON CONFLICT(actor_id, bucket) DO UPDATE SET count = count + 1`).bind(actor, day);
 }
 
 function findPost(env, postId) {
@@ -121,7 +143,7 @@ export async function handleListBoardPosts(request, url, env) {
       .bind(user.id, ...ids).all();
     for (const vote of votes.results) votedIds.add(vote.post_id);
   }
-  const posts = rows.map(row => formatBoardPostRow(row, votedIds.has(row.id)));
+  const posts = rows.map(row => formatBoardPostRow(row, votedIds.has(row.id), user, isAdmin));
   return json({ ok: true, isAdmin, counts, total: Number(totalRow.cnt), posts });
 }
 
@@ -155,39 +177,99 @@ export async function handleCreateBoardPost(request, env) {
       return json({ error: 'invalid_attachment', message: '附件标识无效或重复' }, 400);
     }
     seenKeys.add(key);
+    const cleanName = typeof item?.name === 'string' ? sanitizeUserText(item.name).slice(0, 80) : '';
+    if (cleanName && containsBlockedWord(cleanName)) {
+      return json({ error: 'content_blocked', message: '附件名称包含不当词汇' }, 400);
+    }
     const mediaRow = await env.DB.prepare('SELECT key, size_bytes, content_type FROM media_objects WHERE key = ?').bind(key).first();
     if (!mediaRow) return json({ error: 'attachment_not_found', message: '附件尚未完成上传' }, 400);
     if (!String(mediaRow.content_type || '').startsWith('image/')) return json({ error: 'invalid_attachment', message: '仅支持截图' }, 400);
     attachments.push({
       key: mediaRow.key, url: PRIMARY_CDN_MEDIA_ORIGIN + mediaRow.key, kind: 'image',
       contentType: mediaRow.content_type, size: Number(mediaRow.size_bytes),
-      name: typeof item.name === 'string' ? item.name.trim().slice(0, 80) : mediaRow.key,
+      name: cleanName || mediaRow.key,
     });
   }
+  const clientMeta = sanitizeClientMeta(body.clientMeta);
+  if (hasBlockedClientMeta(clientMeta)) {
+    return json({ error: 'content_blocked', message: '附加环境信息包含不当词汇' }, 400);
+  }
+
   const isAdmin = isSuperAdminUser(user, env);
   const actor = 'board_post:' + user.id;
   const day = utcDay();
+  const rawCooldown = Number(env.BOARD_POST_COOLDOWN_MS ?? 45000);
+  const cooldownMs = Number.isFinite(rawCooldown) && rawCooldown >= 0 ? rawCooldown : 45000;
+  const maxDaily = Number(env.MAX_DAILY_BOARD_POSTS || 10);
+  const nowMs = Date.now();
   if (!isAdmin) {
-    const last = await env.DB.prepare('SELECT created_at FROM board_posts WHERE author_id = ? ORDER BY created_at DESC LIMIT 1')
-      .bind(user.id).first();
-    if (last && Date.now() - Date.parse(last.created_at) < Number(env.BOARD_POST_COOLDOWN_MS ?? 45000)) {
-      return json({ error: 'post_cooldown', message: '发帖太频繁，请稍候片刻再试' }, 429);
+    if (cooldownMs > 0) {
+      const last = await env.DB.prepare('SELECT created_at FROM board_posts WHERE author_id = ? ORDER BY created_at DESC LIMIT 1')
+        .bind(user.id).first();
+      if (last) {
+        const elapsed = nowMs - Date.parse(last.created_at);
+        if (elapsed < cooldownMs) {
+          return json({
+            error: 'post_cooldown',
+            retryAfterSeconds: Math.max(1, Math.ceil((cooldownMs - elapsed) / 1000)),
+            message: '发帖太频繁，请稍候片刻再试',
+          }, 429);
+        }
+      }
     }
-    if (await dailyCount(env, actor, day) >= Number(env.MAX_DAILY_BOARD_POSTS || 10)) {
+    if (await dailyCount(env, actor, day) >= maxDaily) {
       return json({ error: 'board_daily_limit', message: '今日公开留言次数已达上限（10 条），请明天再试' }, 429);
     }
   }
   const id = 'bp-' + randomToken('').slice(0, 12);
-  const now = new Date().toISOString();
-  const meta = body.clientMeta && typeof body.clientMeta === 'object' && !Array.isArray(body.clientMeta)
-    ? Object.fromEntries(Object.entries(body.clientMeta).filter(([, value]) => typeof value === 'string')) : {};
-  const insert = env.DB.prepare(`INSERT INTO board_posts
-    (id, author_id, author_nickname, category, title, content, attachments_json, client_meta_json, status, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, user.id, user.nickname, category, title.value, content,
-    JSON.stringify(attachments), JSON.stringify(meta), category === 'chat' ? '' : 'open', now, now);
-  if (isAdmin) await insert.run();
-  else await env.DB.batch([insert, incrementDaily(env, actor, day)]);
-  return json({ ok: true, post: formatBoardPostRow(await findPost(env, id), false) }, 201);
+  const now = new Date(nowMs).toISOString();
+  const statusValue = category === 'chat' ? '' : 'open';
+  if (isAdmin) {
+    await env.DB.prepare(`INSERT INTO board_posts
+      (id, author_id, author_nickname, category, title, content, attachments_json, client_meta_json, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      id, user.id, user.nickname, category, title.value, content,
+      JSON.stringify(attachments), JSON.stringify(clientMeta), statusValue, now, now,
+    ).run();
+  } else {
+    const cooldownClause = cooldownMs > 0
+      ? ' AND NOT EXISTS (SELECT 1 FROM board_posts WHERE author_id = ? AND created_at > ?)'
+      : '';
+    const insertParams = [
+      id, user.id, user.nickname, category, title.value, content,
+      JSON.stringify(attachments), JSON.stringify(clientMeta), statusValue, now, now,
+      actor, day, maxDaily,
+    ];
+    if (cooldownMs > 0) {
+      insertParams.push(user.id, new Date(nowMs - cooldownMs).toISOString());
+    }
+    const [insertResult] = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO board_posts
+        (id, author_id, author_nickname, category, title, content, attachments_json, client_meta_json, status, created_at, updated_at)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE COALESCE((SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?), 0) < ?${cooldownClause}`).bind(
+        ...insertParams,
+      ),
+      env.DB.prepare(`INSERT INTO rate_limits (actor_id, bucket, count) SELECT ?, ?, 1 WHERE changes() = 1
+        ON CONFLICT(actor_id, bucket) DO UPDATE SET count = count + 1`).bind(actor, day),
+    ]);
+    if (affectedChanges(insertResult) !== 1) {
+      if (await dailyCount(env, actor, day) >= maxDaily) {
+        return json({ error: 'board_daily_limit', message: '今日公开留言次数已达上限（10 条），请明天再试' }, 429);
+      }
+      const latest = await env.DB.prepare('SELECT created_at FROM board_posts WHERE author_id = ? ORDER BY created_at DESC LIMIT 1')
+        .bind(user.id).first();
+      const elapsed = latest ? Date.now() - Date.parse(latest.created_at) : 0;
+      return json({
+        error: 'post_cooldown',
+        retryAfterSeconds: Math.max(1, Math.ceil((cooldownMs - elapsed) / 1000)),
+        message: '发帖太频繁，请稍候片刻再试',
+      }, 429);
+    }
+  }
+  const createdPost = await findPost(env, id);
+  if (!createdPost) return json({ error: 'not_found', message: '该留言已被删除' }, 404);
+  return json({ ok: true, post: formatBoardPostRow(createdPost, false, user, isAdmin) }, 201);
 }
 
 export async function handleToggleBoardVote(request, env, postId) {
@@ -195,31 +277,108 @@ export async function handleToggleBoardVote(request, env, postId) {
   if (!user) return json({ error: 'unauthorized', message: '请先登录' }, 401);
   if (user.status === 'banned') return json({ error: 'user_banned', message: '账号已被封禁' }, 403);
   if (!await findPost(env, postId)) return json({ error: 'not_found', message: '留言不存在' }, 404);
-  const voted = !await findVote(env, postId, user.id);
-  if (voted) {
-    await env.DB.prepare('INSERT INTO board_votes (post_id, user_id, created_at) VALUES (?, ?, ?)')
-      .bind(postId, user.id, new Date().toISOString()).run();
-  } else {
-    await env.DB.prepare('DELETE FROM board_votes WHERE post_id = ? AND user_id = ?').bind(postId, user.id).run();
+
+  let desiredVoted;
+  const rawBytes = await request.arrayBuffer();
+  if (rawBytes.byteLength > 1024) {
+    return json({ error: 'payload_too_large', message: '请求内容过大' }, 413);
   }
-  const cntRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM board_votes WHERE post_id = ?').bind(postId).first();
-  const voteCount = Number(cntRow?.cnt || 0);
-  await env.DB.prepare('UPDATE board_posts SET vote_count = ? WHERE id = ?').bind(voteCount, postId).run();
+  if (rawBytes.byteLength > 0) {
+    const rawText = new TextDecoder().decode(rawBytes).trim();
+    if (rawText) {
+      let parsed;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        return json({ error: 'invalid_json', message: 'JSON 格式无效' }, 400);
+      }
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.voted !== undefined) {
+        if (typeof parsed.voted !== 'boolean') {
+          return json({ error: 'invalid_vote', message: 'voted 参数必须为布尔值' }, 400);
+        }
+        desiredVoted = parsed.voted;
+      }
+    }
+  }
+
+  const voteActor = 'board_vote:' + user.id;
+  const utcMinute = new Date().toISOString().slice(0, 16);
+  const maxVotesPerMin = Number(env.MAX_MINUTE_BOARD_VOTES || 40);
+  const rateRes = await env.DB.prepare(`INSERT INTO rate_limits (actor_id, bucket, count)
+    SELECT ?, ?, 1
+    WHERE COALESCE((SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?), 0) < ?
+    ON CONFLICT(actor_id, bucket) DO UPDATE SET count = count + 1`)
+    .bind(voteActor, utcMinute, voteActor, utcMinute, maxVotesPerMin).run();
+  if (affectedChanges(rateRes) !== 1) {
+    return json({ error: 'vote_rate_limited', message: '操作太频繁，请稍后再试' }, 429);
+  }
+
+  try {
+    if (typeof desiredVoted === 'boolean') {
+      if (desiredVoted) {
+        await env.DB.prepare('INSERT OR IGNORE INTO board_votes (post_id, user_id, created_at) VALUES (?, ?, ?)')
+          .bind(postId, user.id, new Date().toISOString()).run();
+      } else {
+        await env.DB.prepare('DELETE FROM board_votes WHERE post_id = ? AND user_id = ?')
+          .bind(postId, user.id).run();
+      }
+    } else {
+      const ins = await env.DB.prepare('INSERT OR IGNORE INTO board_votes (post_id, user_id, created_at) VALUES (?, ?, ?)')
+        .bind(postId, user.id, new Date().toISOString()).run();
+      if (affectedChanges(ins) !== 1) {
+        await env.DB.prepare('DELETE FROM board_votes WHERE post_id = ? AND user_id = ?')
+          .bind(postId, user.id).run();
+      }
+    }
+  } catch (err) {
+    if (/FOREIGN KEY constraint failed/i.test(String(err?.message || err))) {
+      return json({ error: 'not_found', message: '留言不存在' }, 404);
+    }
+    throw err;
+  }
+
+  await env.DB.prepare(
+    'UPDATE board_posts SET vote_count = (SELECT COUNT(*) FROM board_votes WHERE post_id = ?) WHERE id = ?',
+  ).bind(postId, postId).run();
+
+  const postRow = await env.DB.prepare('SELECT vote_count FROM board_posts WHERE id = ?').bind(postId).first();
+  if (!postRow) return json({ error: 'not_found', message: '留言不存在' }, 404);
+  const voted = Boolean(await findVote(env, postId, user.id));
+  const voteCount = Number(postRow.vote_count || 0);
   return json({ ok: true, postId, voted, voteCount });
 }
 
 export async function handleListBoardComments(request, env, postId) {
   if (!await findPost(env, postId)) return json({ error: 'not_found', message: '留言不存在' }, 404);
-  const { results } = await env.DB.prepare('SELECT * FROM board_comments WHERE post_id = ? ORDER BY created_at ASC, id ASC LIMIT 100')
-    .bind(postId).all();
-  return json({ ok: true, postId, comments: results.map(formatBoardCommentRow) });
+  const user = await resolveSessionUser(request, env);
+  const isAdmin = isSuperAdminUser(user, env);
+  let offset = 0;
+  try {
+    const parsedUrl = new URL(request.url);
+    offset = Math.max(0, Math.trunc(Number(parsedUrl.searchParams.get('offset') || 0) || 0));
+  } catch {
+    offset = 0;
+  }
+  const totalRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM board_comments WHERE post_id = ?').bind(postId).first();
+  const total = Number(totalRow?.cnt || 0);
+  const { results } = await env.DB.prepare(
+    'SELECT * FROM (SELECT * FROM board_comments WHERE post_id = ? ORDER BY created_at DESC, id DESC LIMIT 100 OFFSET ?) ORDER BY created_at ASC, id ASC',
+  ).bind(postId, offset).all();
+  return json({
+    ok: true,
+    postId,
+    comments: results.map(row => formatBoardCommentRow(row, user, isAdmin)),
+    total,
+    hasMore: offset + results.length < total,
+  });
 }
 
 async function refreshCommentCount(env, postId) {
-  const row = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM board_comments WHERE post_id = ?').bind(postId).first();
-  const count = Number(row.cnt);
-  await env.DB.prepare('UPDATE board_posts SET comment_count = ? WHERE id = ?').bind(count, postId).run();
-  return count;
+  await env.DB.prepare(
+    'UPDATE board_posts SET comment_count = (SELECT COUNT(*) FROM board_comments WHERE post_id = ?) WHERE id = ?',
+  ).bind(postId, postId).run();
+  const row = await env.DB.prepare('SELECT comment_count FROM board_posts WHERE id = ?').bind(postId).first();
+  return Number(row?.comment_count || 0);
 }
 
 export async function handleCreateBoardComment(request, env, postId) {
@@ -234,26 +393,87 @@ export async function handleCreateBoardComment(request, env, postId) {
   if (body instanceof Response) return body;
   const content = validateCleanText(body?.content, { minLen: 1, maxLen: 500, field: '回复内容' });
   if (!content.ok) return json({ error: 'invalid_content', message: content.error }, 400);
+
   const actor = 'board_comment:' + user.id;
   const day = utcDay();
+  const rawCooldown = Number(env.BOARD_COMMENT_COOLDOWN_MS ?? 15000);
+  const cooldownMs = Number.isFinite(rawCooldown) && rawCooldown >= 0 ? rawCooldown : 15000;
+  const maxDaily = Number(env.MAX_DAILY_BOARD_COMMENTS || 30);
+  const nowMs = Date.now();
   if (!isAdmin) {
-    const last = await env.DB.prepare('SELECT created_at FROM board_comments WHERE author_id = ? ORDER BY created_at DESC LIMIT 1')
-      .bind(user.id).first();
-    if (last && Date.now() - Date.parse(last.created_at) < Number(env.BOARD_COMMENT_COOLDOWN_MS ?? 15000)) {
-      return json({ error: 'comment_cooldown', message: '回复太频繁，请稍候片刻再试' }, 429);
+    if (cooldownMs > 0) {
+      const last = await env.DB.prepare('SELECT created_at FROM board_comments WHERE author_id = ? ORDER BY created_at DESC LIMIT 1')
+        .bind(user.id).first();
+      if (last) {
+        const elapsed = nowMs - Date.parse(last.created_at);
+        if (elapsed < cooldownMs) {
+          return json({
+            error: 'comment_cooldown',
+            retryAfterSeconds: Math.max(1, Math.ceil((cooldownMs - elapsed) / 1000)),
+            message: '回复太频繁，请稍候片刻再试',
+          }, 429);
+        }
+      }
     }
-    if (await dailyCount(env, actor, day) >= Number(env.MAX_DAILY_BOARD_COMMENTS || 30)) {
+    if (await dailyCount(env, actor, day) >= maxDaily) {
       return json({ error: 'comment_daily_limit', message: '今日回复次数已达上限，请明天再试' }, 429);
     }
   }
   const id = 'bc-' + randomToken('').slice(0, 12);
-  const insert = env.DB.prepare(`INSERT INTO board_comments (id, post_id, author_id, author_nickname, is_admin, content, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(id, postId, user.id, user.nickname, isAdmin ? 1 : 0, content.value, new Date().toISOString());
-  if (isAdmin) await insert.run();
-  else await env.DB.batch([insert, incrementDaily(env, actor, day)]);
+  const now = new Date(nowMs).toISOString();
+  if (isAdmin) {
+    const [insertResult] = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO board_comments (id, post_id, author_id, author_nickname, is_admin, content, created_at)
+        SELECT ?, ?, ?, ?, 1, ?, ?
+        WHERE EXISTS (SELECT 1 FROM board_posts WHERE id = ?)`).bind(
+        id, postId, user.id, user.nickname, content.value, now, postId,
+      ),
+    ]);
+    if (affectedChanges(insertResult) !== 1) {
+      return json({ error: 'not_found', message: '留言不存在' }, 404);
+    }
+  } else {
+    const cooldownClause = cooldownMs > 0
+      ? ' AND NOT EXISTS (SELECT 1 FROM board_comments WHERE author_id = ? AND created_at > ?)'
+      : '';
+    const insertParams = [
+      id, postId, user.id, user.nickname, content.value, now,
+      postId, actor, day, maxDaily,
+    ];
+    if (cooldownMs > 0) {
+      insertParams.push(user.id, new Date(nowMs - cooldownMs).toISOString());
+    }
+    const [insertResult] = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO board_comments (id, post_id, author_id, author_nickname, is_admin, content, created_at)
+        SELECT ?, ?, ?, ?, 0, ?, ?
+        WHERE EXISTS (SELECT 1 FROM board_posts WHERE id = ? AND status != 'closed')
+          AND COALESCE((SELECT count FROM rate_limits WHERE actor_id = ? AND bucket = ?), 0) < ?${cooldownClause}`).bind(
+        ...insertParams,
+      ),
+      env.DB.prepare(`INSERT INTO rate_limits (actor_id, bucket, count) SELECT ?, ?, 1 WHERE changes() = 1
+        ON CONFLICT(actor_id, bucket) DO UPDATE SET count = count + 1`).bind(actor, day),
+    ]);
+    if (affectedChanges(insertResult) !== 1) {
+      const latestPost = await findPost(env, postId);
+      if (!latestPost) return json({ error: 'not_found', message: '留言不存在' }, 404);
+      if (latestPost.status === 'closed') return json({ error: 'post_closed', message: '该帖已锁定关闭回复' }, 403);
+      if (await dailyCount(env, actor, day) >= maxDaily) {
+        return json({ error: 'comment_daily_limit', message: '今日回复次数已达上限，请明天再试' }, 429);
+      }
+      const latest = await env.DB.prepare('SELECT created_at FROM board_comments WHERE author_id = ? ORDER BY created_at DESC LIMIT 1')
+        .bind(user.id).first();
+      const elapsed = latest ? Date.now() - Date.parse(latest.created_at) : 0;
+      return json({
+        error: 'comment_cooldown',
+        retryAfterSeconds: Math.max(1, Math.ceil((cooldownMs - elapsed) / 1000)),
+        message: '回复太频繁，请稍候片刻再试',
+      }, 429);
+    }
+  }
   const commentCount = await refreshCommentCount(env, postId);
   const created = await env.DB.prepare('SELECT * FROM board_comments WHERE id = ?').bind(id).first();
-  return json({ ok: true, comment: formatBoardCommentRow(created), commentCount }, 201);
+  if (!created) return json({ error: 'not_found', message: '该留言已被删除' }, 404);
+  return json({ ok: true, comment: formatBoardCommentRow(created, user, isAdmin), commentCount }, 201);
 }
 
 export async function handleDeleteBoardComment(request, env, commentId) {
@@ -294,7 +514,8 @@ export async function handleUpdateBoardPost(request, env, postId) {
   await env.DB.prepare('UPDATE board_posts SET pinned = ?, status = ?, admin_reply = ?, replied_by = ?, replied_at = ?, updated_at = ? WHERE id = ?')
     .bind(pinned, body.status ?? existing.status, reply, repliedBy, repliedAt, now, postId).run();
   const updated = await findPost(env, postId);
-  return json({ ok: true, post: formatBoardPostRow(updated, await findVote(env, postId, user.id)) });
+  if (!updated) return json({ error: 'not_found', message: '该留言已被删除' }, 404);
+  return json({ ok: true, post: formatBoardPostRow(updated, await findVote(env, postId, user.id), user, true) });
 }
 
 export async function handleDeleteBoardPost(request, env, postId) {
@@ -306,14 +527,40 @@ export async function handleDeleteBoardPost(request, env, postId) {
     return json({ error: 'forbidden', message: '无权删除该留言' }, 403);
   }
   await env.DB.prepare('DELETE FROM board_posts WHERE id = ?').bind(postId).run();
-  for (const { key } of JSON.parse(existing.attachments_json)) {
+  let attachments = [];
+  try {
+    const parsed = JSON.parse(existing.attachments_json || '[]');
+    if (Array.isArray(parsed)) attachments = parsed;
+  } catch {
+    attachments = [];
+  }
+  for (const item of attachments) {
+    const key = typeof item?.key === 'string' ? item.key : '';
     if (!BOARD_MEDIA_KEY_RE.test(key)) continue;
-    const stillUsed = await env.DB.prepare(`SELECT 1 AS used FROM tickets WHERE attachments_json LIKE ?
-      UNION ALL SELECT 1 AS used FROM board_posts WHERE attachments_json LIKE ? LIMIT 1`)
-      .bind(`%${key}%`, `%${key}%`).first();
-    if (!stillUsed) {
-      await env.MEDIA?.delete(key);
-      await env.DB.prepare('DELETE FROM media_objects WHERE key = ?').bind(key).run();
+    try {
+      const stillUsed = await env.DB.prepare(`SELECT 1 AS used FROM tickets WHERE attachments_json LIKE ?
+        UNION ALL SELECT 1 AS used FROM board_posts WHERE attachments_json LIKE ? LIMIT 1`)
+        .bind(`%${key}%`, `%${key}%`).first();
+      if (!stillUsed) {
+        let r2Deleted = !env.MEDIA;
+        if (env.MEDIA) {
+          try {
+            await env.MEDIA.delete(key);
+            r2Deleted = true;
+          } catch (err) {
+            console.error('[board] media delete failed:', key, err);
+          }
+        }
+        if (r2Deleted) {
+          try {
+            await env.DB.prepare('DELETE FROM media_objects WHERE key = ?').bind(key).run();
+          } catch (err) {
+            console.error('[board] media index delete failed:', key, err);
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[board] media cleanup query failed:', key, err);
     }
   }
   return json({ ok: true, id: postId });

@@ -389,6 +389,23 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .ak-operator-card {
 html:is([data-theme="protocol"], [data-theme="ursus"]) .ak-operator-caption {
   background: var(--tt-canvas);
 }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-field-ops .ak-operator-caption {
+  background: transparent;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-field-ops .ak-operator-art {
+  background: var(--tt-elevated);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-field-ops .ak-operator-art::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--tt-elevated) 16%, transparent) 24%,
+    color-mix(in srgb, var(--tt-elevated) 78%, transparent) 46%,
+    color-mix(in srgb, var(--tt-elevated) 96%, transparent) 58%,
+    var(--tt-elevated) 68%,
+    var(--tt-elevated) 100%
+  );
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .ak-operator-card:is(:hover, :focus-visible, .is-focused) {
   border-color: var(--tt-accent);
 }

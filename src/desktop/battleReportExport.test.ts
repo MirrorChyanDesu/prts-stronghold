@@ -285,3 +285,42 @@ test('computeExportScales produces descending deduplicated scales capped by pixe
     for (let i = 1; i < invalid.length; i++) assert.ok(invalid[i - 1] > invalid[i]);
   }
 });
+
+test('Boss export merges official Top-3 with local uplink rows without collapsing same-seat duplicate operators', () => {
+  const r = summary({
+    capture: { self: 2 },
+    players: {},
+    rounds: {
+      15: {
+        boss_ended: true,
+        boss_official: [
+          { player: 2, identifier: 267, char_id: 'char_618_acrbot', operator_name: '“暴躁铁皮”', damage: 3400000 },
+          { player: 4, identifier: 108, char_id: 'char_180_amgoat', operator_name: '艾雅法拉', damage: 500000 },
+          { player: 4, identifier: 61, char_id: 'char_4119_wanqin', operator_name: '耶拉', damage: 360000 },
+        ],
+        boss_uplink_rows: [
+          { player: 2, attacker: 501, char_id: 'char_618_acrbot', operator_name: '暴躁铁皮', damage: 3400000 },
+          { player: 2, attacker: 502, char_id: 'char_618_acrbot', operator_name: '暴躁铁皮', damage: 1200000 },
+          { player: 2, attacker: 22, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 620000 },
+        ],
+      },
+    },
+  });
+  assert.equal(r.bosses.length, 1);
+  // 同席位双“暴躁铁皮”不折叠，且本端第4名玛恩纳不丢失
+  assert.deepEqual(
+    r.bosses[0].operators.map(o => [o.name, o.seat, o.damage]),
+    [
+      ['“暴躁铁皮”', 2, 3400000],
+      ['暴躁铁皮', 2, 1200000],
+      ['玛恩纳', 2, 620000],
+      ['艾雅法拉', 4, 500000],
+      ['耶拉', 4, 360000],
+    ],
+  );
+  // 2号位无结算总伤时取 Math.max(officialSum, localSum) = 5,220,000
+  assert.equal(exportCount(r.bosses[0].seats[1].damage), '5,220,000');
+  assert.equal(r.bosses[0].seats[1].source, '本端上报');
+  assert.equal(exportCount(r.bosses[0].seats[3].damage), '860,000');
+  assert.equal(r.bosses[0].seats[3].source, '榜单明细');
+});

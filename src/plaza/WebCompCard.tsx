@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { Ban, Check, ChevronRight, Heart, MessageSquare, Share2, Star, Trash2 } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
-import { resolveCompSequence, type SeasonCatalog, type SeasonEquipEntry } from '../data/seasonCatalog';
+import { resolveCompSequence, type SeasonCatalog, type SeasonEquipEntry } from '../data/seasonMeta';
 import { getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { resolveCompSourceKind } from '../desktop/compFavorites';
 import { EquipIcon } from '../desktop/EquipIcon';

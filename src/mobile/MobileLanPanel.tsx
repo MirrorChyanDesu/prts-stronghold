@@ -5,6 +5,7 @@ import { readBattleReport, type BattleReport } from '../desktop/battleReportData
 import { isSeatEliminatedInRound } from '../desktop/battleRoundOutcome';
 import { formatTelemetryRate, formatTelemetryTotal } from '../desktop/combatTelemetry';
 import type { MobileCaptureState } from './MobileCapturePanel';
+import { isOverlayRuntime } from './RoundSync';
 
 export interface MobileLanPayload {
   seq: number;
@@ -72,7 +73,7 @@ declare global {
       stopScreenShare?(): void;
     };
     PRTSDisplay?: {
-      setSecondScreenMode(enabled: boolean): void;
+      setSecondScreenMode?(enabled: boolean): void;
     };
   }
 }
@@ -141,12 +142,16 @@ export function useMobileLanHost(pollEnabled = true) {
     try { return bridge.getState() || ''; } catch { return ''; }
   })();
   const [hostState, setHostState] = useState<MobileLanHostState | null>(() => parseLanHostState(initialRaw));
+  const [docHidden, setDocHidden] = useState(() => typeof document !== 'undefined' && Boolean(document.hidden));
   const lastRawRef = useRef(initialRaw);
   const lastGuideJsonRef = useRef('');
+  const overlayRuntime = isOverlayRuntime();
+  const hostActive = Boolean(hostState?.enabled);
+  const pollIntervalMs = overlayRuntime && docHidden && !hostActive ? 1500 : 1000;
 
   const poll = useCallback((force = false) => {
     if (!bridge) return;
-    if (!force && typeof document !== 'undefined' && document.hidden) return;
+    if (!force && !overlayRuntime && typeof document !== 'undefined' && document.hidden) return;
     try {
       const raw = bridge.getState();
       if (!force && (!raw || raw === lastRawRef.current)) return;
@@ -156,25 +161,32 @@ export function useMobileLanHost(pollEnabled = true) {
     } catch {
       // ignore bridge parse error
     }
-  }, [bridge]);
+  }, [bridge, overlayRuntime]);
 
   useEffect(() => {
     if (!bridge || !pollEnabled) return;
     poll(false);
-    const timer = setInterval(() => poll(false), 1000);
+    const timer = setInterval(() => poll(false), pollIntervalMs);
     const onVisible = () => {
-      if (typeof document !== 'undefined' && !document.hidden) poll(false);
+      const hidden = typeof document !== 'undefined' && Boolean(document.hidden);
+      setDocHidden(hidden);
+      if (!hidden) poll(true);
     };
+    const onExpanded = () => {
+      poll(true);
+    };
+    window.addEventListener('prts-overlay-expanded', onExpanded);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisible);
     }
     return () => {
       clearInterval(timer);
+      window.removeEventListener('prts-overlay-expanded', onExpanded);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisible);
       }
     };
-  }, [bridge, poll, pollEnabled]);
+  }, [bridge, poll, pollEnabled, pollIntervalMs]);
 
   const setEnabled = useCallback((enabled: boolean) => {
     if (!bridge) return null;
@@ -313,12 +325,16 @@ export function useMobileLanSync(
 ) {
   const bridge = typeof window !== 'undefined' ? window.PRTSLan : undefined;
   const [lan, setLan] = useState<MobileLanBridgeState | null>(null);
+  const [docHidden, setDocHidden] = useState(() => typeof document !== 'undefined' && Boolean(document.hidden));
   const lastRawRef = useRef('');
   const lastAppliedSeq = useRef<number>(0);
+  const overlayRuntime = isOverlayRuntime();
+  const lanActive = Boolean(lan?.active);
+  const pollIntervalMs = overlayRuntime && docHidden && !lanActive ? 1500 : 1000;
 
   const poll = useCallback((force = false) => {
     if (!bridge) return;
-    if (!force && typeof document !== 'undefined' && document.hidden) return;
+    if (!force && !overlayRuntime && typeof document !== 'undefined' && document.hidden) return;
     try {
       const raw = bridge.getState();
       if (!force && (!raw || raw === lastRawRef.current)) return;
@@ -353,25 +369,32 @@ export function useMobileLanSync(
     } catch {
       // ignore bridge parse error
     }
-  }, [bridge, onSyncGuide]);
+  }, [bridge, onSyncGuide, overlayRuntime]);
 
   useEffect(() => {
     if (!bridge || !enabled) return;
     poll(false);
-    const timer = setInterval(() => poll(false), 1000);
+    const timer = setInterval(() => poll(false), pollIntervalMs);
     const onVisible = () => {
-      if (typeof document !== 'undefined' && !document.hidden) poll(false);
+      const hidden = typeof document !== 'undefined' && Boolean(document.hidden);
+      setDocHidden(hidden);
+      if (!hidden) poll(true);
     };
+    const onExpanded = () => {
+      poll(true);
+    };
+    window.addEventListener('prts-overlay-expanded', onExpanded);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisible);
     }
     return () => {
       clearInterval(timer);
+      window.removeEventListener('prts-overlay-expanded', onExpanded);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisible);
       }
     };
-  }, [bridge, enabled, poll]);
+  }, [bridge, enabled, poll, pollIntervalMs]);
 
   const connect = useCallback((hostPort: string, pin: string) => {
     if (!bridge) return false;
@@ -383,7 +406,7 @@ export function useMobileLanSync(
   const disconnect = useCallback(() => {
     if (!bridge) return;
     bridge.disconnect();
-    window.PRTSDisplay?.setSecondScreenMode(false);
+    window.PRTSDisplay?.setSecondScreenMode?.(false);
     poll(true);
   }, [bridge, poll]);
 

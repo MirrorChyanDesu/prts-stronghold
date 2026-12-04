@@ -54,6 +54,7 @@ import './telemetryMobile.css';
 import './mobileClosureTheme.css';
 import './mobileTerminalThemes.css';
 import { MobileHotUpdateControl, type MobileHotUpdateSummary } from './MobileHotUpdateControl';
+import { isOverlayRuntime } from './RoundSync';
 
 const MatchReport = lazy(() => import('./MatchReport'));
 const MobileSecondScreen = lazy(() =>
@@ -113,7 +114,7 @@ export default function TelemetryMobileApp() {
 
   const secondScreenOn = isSecondScreenActive(lanSync.lan);
   useEffect(() => {
-    window.PRTSDisplay?.setSecondScreenMode(secondScreenOn);
+    window.PRTSDisplay?.setSecondScreenMode?.(secondScreenOn);
   }, [secondScreenOn]);
 
   const pollLan = lanSync.poll;
@@ -124,7 +125,7 @@ export default function TelemetryMobileApp() {
       pollLan(true);
     };
     const onVisibility = () => {
-      if (typeof document !== 'undefined' && !document.hidden) {
+      if (isOverlayRuntime() || (typeof document !== 'undefined' && !document.hidden)) {
         pollCapture(true);
         pollLan(true);
       }

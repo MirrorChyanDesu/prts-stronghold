@@ -109,7 +109,10 @@ const searchIndexes = new WeakMap<PactOperator, string>();
 function getPactSearchIndex(op: PactOperator): string {
   const cached = searchIndexes.get(op);
   if (cached !== undefined) return cached;
-  const index = buildOperatorSearchIndex(op.name, op.charId, `${op.bonds.join(' ')} ${op.triggerLabel} ${op.normalDesc} ${op.eliteDesc}`);
+  const extra = op.isAssist
+    ? `${op.bonds.join(' ')} ${op.triggerLabel}`
+    : `${op.bonds.join(' ')} ${op.triggerLabel} ${op.normalDesc} ${op.eliteDesc}`;
+  const index = buildOperatorSearchIndex(op.name, op.charId, extra);
   searchIndexes.set(op, index);
   return index;
 }
@@ -188,7 +191,7 @@ export function filterPactOperators(
     }
 
     if (q) {
-      if (!matchesOperatorQuery(getPactSearchIndex(op), q)) return false;
+      if (!matchesOperatorQuery(getPactSearchIndex(op), q, op.charId)) return false;
     }
 
     return true;

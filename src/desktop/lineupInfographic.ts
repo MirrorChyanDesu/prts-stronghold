@@ -118,8 +118,8 @@ const EQUIP_ALIAS_TO_ICON: Readonly<Record<string, string>> = {
 };
 
 function safeSlug(raw: string): string {
-  const cleaned = raw.trim().replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '');
-  return cleaned || 'prts-lineup';
+  const cleaned = stripInternalPrefixes(raw).replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '');
+  return (cleaned || 'prts-lineup').slice(0, 48).replace(/-+$/g, '') || 'prts-lineup';
 }
 
 export function buildInfographicFilename(title: string): string {
@@ -517,9 +517,9 @@ export function extractInfographicSections(
     : undefined) ?? configuredMaps[0] ?? null;
 
   return {
-    title: derived.title.trim() || '未命名战术阵容',
+    title: stripInternalPrefixes(derived.title) || '未命名战术阵容',
     category: derived.category,
-    strategist: derived.strategist.trim() || '任意策略家',
+    strategist: stripInternalPrefixes(derived.strategist) || '任意策略家',
     strategistNote: stripInternalPrefixes(derived.strategistNote),
     warningText,
     coreAlliances,
@@ -614,18 +614,30 @@ function computeUnitCardNameLayout(
   };
 }
 
-function computeTitleLayout(
+export function computeTitleLayout(
   ctx: CanvasRenderingContext2D,
   title: string,
   category: string,
   strategist: string,
-): { fontSize: number; lines: string[]; diffW: number; stratText: string; stratW: number; extraH: number } {
+): {
+  fontSize: number;
+  lines: string[];
+  diffW: number;
+  stratText: string;
+  stratW: number;
+  stratFontSize: number;
+  stratLines: string[];
+  stratOnNextLine: boolean;
+  stratPillH: number;
+  inlineCapsules: boolean;
+  extraH: number;
+} {
   ctx.font = `700 13.5px ${FONT_FAMILY}`;
   const diffW = ctx.measureText(category).width + 20;
   const stratText = `策略家：${strategist}`;
-  const stratW = ctx.measureText(stratText).width + 20;
+  const baseStratW = ctx.measureText(stratText).width + 20;
   const maxHeaderW = CONTENT_WIDTH - 22 - 16;
-  const availWithCapsules = Math.max(240, maxHeaderW - (16 + diffW + 10 + stratW));
+  const availWithCapsules = Math.max(240, maxHeaderW - (16 + diffW + 10 + baseStratW));
 
   let fontSize = 34;
   while (fontSize > 20) {
@@ -634,19 +646,72 @@ function computeTitleLayout(
     fontSize -= 1;
   }
 
+  let stratFontSize = 13.5;
+  let stratW = baseStratW;
+  let stratLines = [stratText];
+  let stratOnNextLine = false;
+  let stratPillH = 26;
+
+  const computeWrappedStrat = () => {
+    stratOnNextLine = true;
+    for (const fs of [13.5, 12.5, 11.5]) {
+      ctx.font = `700 ${fs}px ${FONT_FAMILY}`;
+      const w = ctx.measureText(stratText).width + 20;
+      if (w <= maxHeaderW) {
+        stratFontSize = fs;
+        stratW = w;
+        stratLines = [stratText];
+        stratPillH = 26;
+        return;
+      }
+    }
+    stratFontSize = 12;
+    ctx.font = `700 ${stratFontSize}px ${FONT_FAMILY}`;
+    stratLines = wrapTextAll(ctx, stratText, maxHeaderW - 20);
+    stratW = Math.min(maxHeaderW, Math.max(...stratLines.map(l => ctx.measureText(l).width)) + 20);
+    stratPillH = 8 + stratLines.length * 18;
+  };
+
   ctx.font = `800 ${fontSize}px ${FONT_FAMILY}`;
-  if (ctx.measureText(title).width <= maxHeaderW) {
-    return { fontSize, lines: [title], diffW, stratText, stratW, extraH: 0 };
+  const singleW = ctx.measureText(title).width;
+  if (singleW <= maxHeaderW) {
+    const inlineCapsules = singleW + 16 + diffW + 10 + baseStratW <= maxHeaderW;
+    if (!inlineCapsules && diffW + 10 + baseStratW > maxHeaderW) {
+      computeWrappedStrat();
+    }
+    const extraStratH = stratOnNextLine ? stratPillH + 6 : 0;
+    return {
+      fontSize,
+      lines: [title],
+      diffW,
+      stratText,
+      stratW,
+      stratFontSize,
+      stratLines,
+      stratOnNextLine,
+      stratPillH,
+      inlineCapsules,
+      extraH: (inlineCapsules ? 0 : 36) + extraStratH,
+    };
   }
 
   const lines = wrapTextAll(ctx, title, maxHeaderW);
+  if (diffW + 10 + baseStratW > maxHeaderW) {
+    computeWrappedStrat();
+  }
+  const extraStratH = stratOnNextLine ? stratPillH + 6 : 0;
   return {
     fontSize,
     lines,
     diffW,
     stratText,
     stratW,
-    extraH: Math.max(0, lines.length - 1) * 26,
+    stratFontSize,
+    stratLines,
+    stratOnNextLine,
+    stratPillH,
+    inlineCapsules: false,
+    extraH: Math.max(0, lines.length - 1) * 26 + 36 + extraStratH,
   };
 }
 
@@ -857,22 +922,39 @@ async function paintInfographicCanvas(
     ctx.fillText(line, titleX, titleBaseY + i * 26);
   });
 
-  if (titleLayout.lines.length === 1) {
-    const badgeStartX = titleX + ctx.measureText(titleLayout.lines[0]).width + 16;
-    ctx.font = `700 13.5px ${FONT_FAMILY}`;
-    const diffW = titleLayout.diffW;
-    if (badgeStartX + diffW < PADDING_X + CONTENT_WIDTH - 20) {
-      drawRoundedRect(ctx, badgeStartX, cursorY + 46, diffW, 28, 4, 'rgba(250, 204, 21, 0.16)', '#facc15', 1);
-      ctx.fillStyle = '#facc15';
-      ctx.fillText(data.category, badgeStartX + 10, cursorY + 65);
+  const line0W = ctx.measureText(titleLayout.lines[0] ?? '').width;
+  const diffW = titleLayout.diffW;
+  const stratW = titleLayout.stratW;
+  ctx.font = `700 13.5px ${FONT_FAMILY}`;
+  if (titleLayout.inlineCapsules) {
+    const badgeStartX = titleX + line0W + 16;
+    drawRoundedRect(ctx, badgeStartX, cursorY + 46, diffW, 28, 4, 'rgba(250, 204, 21, 0.16)', '#facc15', 1);
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(data.category, badgeStartX + 10, cursorY + 65);
 
-      const stratW = titleLayout.stratW;
-      const stratX = badgeStartX + diffW + 10;
-      if (stratX + stratW < PADDING_X + CONTENT_WIDTH - 16) {
-        drawRoundedRect(ctx, stratX, cursorY + 46, stratW, 28, 4, 'rgba(56, 189, 248, 0.14)', 'rgba(56, 189, 248, 0.45)', 1);
+    const stratX = badgeStartX + diffW + 10;
+    drawRoundedRect(ctx, stratX, cursorY + 46, stratW, 28, 4, 'rgba(56, 189, 248, 0.14)', 'rgba(56, 189, 248, 0.45)', 1);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillText(titleLayout.stratText, stratX + 10, cursorY + 65);
+  } else {
+    const badgeY = titleBaseY + Math.max(0, titleLayout.lines.length - 1) * 26 + 12;
+    drawRoundedRect(ctx, titleX, badgeY, diffW, 26, 4, 'rgba(250, 204, 21, 0.16)', '#facc15', 1);
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(data.category, titleX + 10, badgeY + 18);
+
+    ctx.font = `700 ${titleLayout.stratFontSize}px ${FONT_FAMILY}`;
+    if (!titleLayout.stratOnNextLine) {
+      const stratX = titleX + diffW + 10;
+      drawRoundedRect(ctx, stratX, badgeY, stratW, 26, 4, 'rgba(56, 189, 248, 0.14)', 'rgba(56, 189, 248, 0.45)', 1);
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillText(titleLayout.stratText, stratX + 10, badgeY + 18);
+    } else {
+      const stratY = badgeY + 32;
+      drawRoundedRect(ctx, titleX, stratY, stratW, titleLayout.stratPillH, 4, 'rgba(56, 189, 248, 0.14)', 'rgba(56, 189, 248, 0.45)', 1);
+      titleLayout.stratLines.forEach((line, idx) => {
         ctx.fillStyle = '#bae6fd';
-        ctx.fillText(titleLayout.stratText, stratX + 10, cursorY + 65);
-      }
+        ctx.fillText(line, titleX + 10, stratY + 18 + idx * 18);
+      });
     }
   }
 

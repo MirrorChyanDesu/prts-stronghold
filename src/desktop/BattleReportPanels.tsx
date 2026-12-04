@@ -7,6 +7,7 @@ import { EnemyAvatar } from './BattleReportSpawns';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
 import { formatTelemetryTotal, isSoloMode } from './combatTelemetry';
 import { normalizeOperatorName } from './covenantBonds';
+import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
 import { formatAxisNumber, niceTicks, PRTS_CHART, PRTS_FONT_NUM, PRTS_FONT_SANS } from './prtsChartKit';
 
 const PHASES: Record<string, string> = {
@@ -332,41 +333,17 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
   const bossDamagePct = bossMaxHp && bossMaxHp > 0 ? Math.min(100, (teamTotalDamage / bossMaxHp) * 100) : null;
   const bossRemainHp = bossMaxHp !== null ? (defeated ? 0 : Math.max(0, bossMaxHp - teamTotalDamage)) : null;
 
-  // Aggregate operator contributions:
-  // - 官方 Top-3 榜单（bossOfficial）每条对应一张独立干员卡，保留全部3行，不按 charId 合并同名双卡（如双暴躁铁皮）
-  // - 本端上行明细（bossUplinkRows）按席位+干员聚合
-  const opBars = (() => {
-    if (data?.bossOfficial.length) {
-      return data.bossOfficial
-        .filter(hit => hit.damage > 0)
-        .map((hit, idx) => {
-          const rawName = hit.operatorName || `干员 #${hit.identifier}`;
-          const name = normalizeOperatorName(rawName) || rawName;
-          return {
-            key: `official:${idx}:${hit.seat}:${hit.identifier}`,
-            seat: hit.seat,
-            name,
-            identifier: hit.identifier,
-            damage: hit.damage,
-          };
-        })
-        .sort((a, b) => b.damage - a.damage);
-    }
-    const opAggMap = new Map<string, { key: string; seat: number; name: string; identifier: number; damage: number }>();
-    for (const hit of data?.bossUplinkRows ?? []) {
-      if (hit.damage <= 0) continue;
-      const key = `${hit.seat}:${hit.charId || hit.identifier}`;
-      const prev = opAggMap.get(key);
-      const rawName = hit.operatorName || `干员 #${hit.identifier}`;
-      const name = normalizeOperatorName(rawName) || rawName;
-      if (!prev) {
-        opAggMap.set(key, { key, seat: hit.seat, name, identifier: hit.identifier, damage: hit.damage });
-      } else {
-        prev.damage += hit.damage;
-      }
-    }
-    return [...opAggMap.values()].sort((a, b) => b.damage - a.damage);
-  })();
+  // Aggregate operator contributions uniformly with HUD via mergeProtocolBossOperatorRows
+  const opBars = data
+    ? mergeProtocolBossOperatorRows({
+        officialHits: data.bossOfficial,
+        uplinkHits: data.bossUplinkRows,
+        bossHp: bossMaxHp,
+        normalizeName: raw => normalizeOperatorName(raw) || raw,
+        resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
+        selfSeat: report?.self ?? null,
+      })
+    : [];
   const opTotal = opBars.reduce((acc, item) => acc + item.damage, 0);
   const shareDenom = teamTotalDamage > 0 ? Math.max(teamTotalDamage, opTotal) : opTotal;
   const opMax = Math.max(1, ...opBars.map(item => item.damage));
@@ -678,11 +655,15 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                 <header className="d-tele-subhead">
                   <span><b className="d-prts-slash">//</b>参战干员首领输出排行（Top {Math.min(10, opBars.length)}）</span>
                   <small>
-                    {data.bossOfficial.length
+                    {data.bossOfficial.length && data.bossUplinkRows.length
                       ? (teamTotalDamage > opTotal * 1.01
-                          ? `官方前${opBars.length}干员合计 ${formatTelemetryTotal(opTotal)}（其余席位见左侧总览）`
-                          : `源自官方榜单 · 合计 ${formatTelemetryTotal(opTotal)}`)
-                      : `源自本端上报 · 合计 ${formatTelemetryTotal(opTotal)}`}
+                          ? `官方榜+本端共${opBars.length}干员合计 ${formatTelemetryTotal(opTotal)}`
+                          : `源自官方榜单与本端上报 · 合计 ${formatTelemetryTotal(opTotal)}`)
+                      : data.bossOfficial.length
+                        ? (teamTotalDamage > opTotal * 1.01
+                            ? `官方前${opBars.length}干员合计 ${formatTelemetryTotal(opTotal)}（其余席位见左侧总览）`
+                            : `源自官方榜单 · 合计 ${formatTelemetryTotal(opTotal)}`)
+                        : `源自本端上报 · 合计 ${formatTelemetryTotal(opTotal)}`}
                   </small>
                 </header>
 

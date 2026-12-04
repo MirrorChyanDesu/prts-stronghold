@@ -16,7 +16,7 @@ import { CompCommentsPanel } from '../components/CompCommentsPanel';
 import { prefetchCompComments, type PlazaSession } from '../shared/plazaApi';
 import { createPreferredShareCode } from '../shared/lineupShareCode';
 import type { BattleReport } from './battleReportData';
-import { buildCompGuideTacticalBrief } from './compGuideTacticalBrief';
+import { buildCompGuideTransitionCard, buildStaticCompGuideTacticalBrief } from './compGuideTacticalBrief';
 import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from './lineupWorkshopModel';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
 import { useResolvedLineupImage } from './lineupImageStore';
@@ -96,6 +96,7 @@ interface Props {
 
 export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '打法与出装', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
+  const [showAllActions, setShowAllActions] = useState(false);
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
   const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'transfers' | 'mapPositions' | null>(null);
@@ -114,9 +115,17 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
   const phaseIndex = phaseOverride ?? automaticIndex;
   const phase = comp.phases[phaseIndex] || comp.phases[0];
   const evaluation = useMemo(() => evaluateCompUnderBans(comp, bans), [comp, bans]);
-  const brief = useMemo(
-    () => buildCompGuideTacticalBrief({ comp, phaseIndex, round, bans, evaluation, liveReport }),
+  const staticBrief = useMemo(
+    () => buildStaticCompGuideTacticalBrief({ comp, phaseIndex, bans, evaluation }),
+    [bans, comp, evaluation, phaseIndex],
+  );
+  const transitionCard = useMemo(
+    () => buildCompGuideTransitionCard({ comp, phaseIndex, round, bans, evaluation, liveReport }),
     [bans, comp, evaluation, liveReport, phaseIndex, round],
+  );
+  const brief = useMemo(
+    () => ({ ...staticBrief, transitionCard }),
+    [staticBrief, transitionCard],
   );
   const matchedTransferSet = useMemo(() => new Set(brief.matchedTransferRecipeIds), [brief.matchedTransferRecipeIds]);
   const transferRecipeGroups = useMemo(() => {
@@ -148,6 +157,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
   }, [comp.phases]);
   useEffect(() => {
     setPhaseOverride(null);
+    setShowAllActions(false);
     setDialog(null);
     setOperator(null);
     setTab(defaultTab);
@@ -161,6 +171,9 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
       shareTimerRef.current = null;
     }
   }, [comp.id, defaultTab, hasCustomMaps]);
+  useEffect(() => {
+    setShowAllActions(false);
+  }, [comp.id, phaseIndex]);
   useEffect(() => () => {
     if (shareTimerRef.current !== null) {
       window.clearTimeout(shareTimerRef.current);
@@ -316,7 +329,11 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
               <section className="d-brief-card d-brief-ops-card">
                 <div className="d-section-head">
                   <h3>目标盟约与阶段操作</h3>
-                  {phase.covenantTarget && <span className="d-brief-target-pill">{phase.covenantTarget}</span>}
+                  {phase.covenantTarget && (
+                    <span className="d-brief-target-pill" title={phase.covenantTarget}>
+                      {phase.covenantTarget}
+                    </span>
+                  )}
                 </div>
                 {brief.covenantChips.length > 0 && (
                   <div className="d-brief-cov-strip">
@@ -335,11 +352,22 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
                   </div>
                 )}
                 {brief.actionBullets.length > 0 && (
-                  <ul className="d-key-actions">
-                    {brief.actionBullets.map((line, index) => (
-                      <li key={index}><DerivedText text={line} /></li>
-                    ))}
-                  </ul>
+                  <>
+                    <ul className="d-key-actions">
+                      {(showAllActions ? brief.allActionBullets : brief.actionBullets).map((line, index) => (
+                        <li key={index}><DerivedText text={line} /></li>
+                      ))}
+                    </ul>
+                    {brief.hasMoreActions && (
+                      <button
+                        type="button"
+                        className="d-text-button"
+                        onClick={() => setShowAllActions(v => !v)}
+                      >
+                        {showAllActions ? '收起多余要点' : `展开全部 ${brief.allActionBullets.length} 条要点`}
+                      </button>
+                    )}
+                  </>
                 )}
                 <div className="d-brief-transition">
                   {brief.transitionCard.kind === 'next-phase' ? (() => {

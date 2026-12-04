@@ -70,6 +70,7 @@ export type GuideFeaturedLoadoutItem =
 export interface CompGuideTacticalBrief {
   covenantChips: GuideStageCovenantChip[];
   actionBullets: string[];
+  allActionBullets: string[];
   hasMoreActions: boolean;
   transitionCard: GuideTransitionCard;
   featuredLoadouts: GuideFeaturedLoadoutItem[];
@@ -79,6 +80,10 @@ export interface CompGuideTacticalBrief {
   prepWarnings: string[];
   matchedTransferRecipeIds: string[];
 }
+
+export type StaticCompGuideTacticalBrief = Omit<CompGuideTacticalBrief, 'transitionCard'>;
+
+const STAGE_TIP_PREFIX_RE = /^\s*(?:阶段\s*([1-9])|第\s*([1-9])\s*阶段|([1-9])\s*·\s*(?:\d+\s*[-~～至]\s*\d+\s*回合|R\d+|前|中|后|终|过渡|成型|启动|决战))/i;
 
 export interface BuildCompGuideBriefInput {
   comp: MetaCompGuide;
@@ -244,15 +249,18 @@ function loadouts(comp: MetaCompGuide, phase: Phase, catalog: SeasonCatalog) {
   return { featuredLoadouts: [...transfers, ...equips.sort(stageFirst)].slice(0, 4), matchedTransferRecipeIds: transfers.map(t => t.id) };
 }
 
-export function buildCompGuideTacticalBrief(input: BuildCompGuideBriefInput): CompGuideTacticalBrief {
-  const { comp, phaseIndex, bans, evaluation } = input;
+export function buildStaticCompGuideTacticalBrief(
+  input: Omit<BuildCompGuideBriefInput, 'liveReport' | 'round'>,
+): StaticCompGuideTacticalBrief {
+  const { comp, phaseIndex, bans } = input;
   const catalog = input.catalog ?? getActiveSeasonCatalog();
-  if (!comp.phases.length) return {
-    covenantChips: [], actionBullets: [], hasMoreActions: false,
-    transitionCard: { kind: 'endgame', pivotAdvice: evaluation.pivotAdvice.trim(), benchFlexOps: [], livePoolWatch: [], bossRoundTip: comp.strategistTip.trim() },
-    featuredLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
-    prepWarnings: [], matchedTransferRecipeIds: [],
-  };
+  if (!comp.phases.length) {
+    return {
+      covenantChips: [], actionBullets: [], allActionBullets: [], hasMoreActions: false,
+      featuredLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
+      prepWarnings: [], matchedTransferRecipeIds: [],
+    };
+  }
   const safeIdx = Math.max(0, Math.min(comp.phases.length - 1, phaseIndex));
   const phase = comp.phases[safeIdx];
   const actions = stageActions(comp, phase);
@@ -261,15 +269,31 @@ export function buildCompGuideTacticalBrief(input: BuildCompGuideBriefInput): Co
   const tips = comp.equipmentTips.map(t => t.trim()).filter(Boolean);
   const nonWarningTips = tips.filter(t => !prepWarnings.includes(t));
   const stageScopedTips = nonWarningTips.filter(t => {
-    const m = /^\s*([1-9])\s*[·.、]/.exec(t);
-    return !m || Number(m[1]) === safeIdx + 1;
+    const m = STAGE_TIP_PREFIX_RE.exec(t);
+    return !m || Number(m[1] || m[2] || m[3]) === safeIdx + 1;
   });
   const effectiveTips = stageScopedTips.length ? stageScopedTips : nonWarningTips;
   const equipmentBullets = effectiveTips.length ? effectiveTips.slice(0, 5) : phase.fieldOperators.filter(o => o.note?.trim())
     .slice(0, 4).map(o => `${o.name}：${o.note!.trim().replace(/\s*\n+\s*/g, ' · ')}`);
   return {
-    covenantChips: stageCovenants(comp, safeIdx, catalog, bans), actionBullets: actions.slice(0, 6), hasMoreActions: actions.length > 6,
-    transitionCard: transition(input, safeIdx), ...loadouts(comp, phase, catalog), equipmentBullets,
+    covenantChips: stageCovenants(comp, safeIdx, catalog, bans), actionBullets: actions.slice(0, 6), allActionBullets: actions, hasMoreActions: actions.length > 6,
+    ...loadouts(comp, phase, catalog), equipmentBullets,
     totalEquipmentTipsCount: tips.length, isSynthesizedEquipmentFallback: !nonWarningTips.length, prepWarnings,
+  };
+}
+
+export function buildCompGuideTransitionCard(input: BuildCompGuideBriefInput): GuideTransitionCard {
+  const { comp, phaseIndex, evaluation } = input;
+  if (!comp.phases.length) {
+    return { kind: 'endgame', pivotAdvice: evaluation.pivotAdvice.trim(), benchFlexOps: [], livePoolWatch: [], bossRoundTip: comp.strategistTip.trim() };
+  }
+  const safeIdx = Math.max(0, Math.min(comp.phases.length - 1, phaseIndex));
+  return transition(input, safeIdx);
+}
+
+export function buildCompGuideTacticalBrief(input: BuildCompGuideBriefInput): CompGuideTacticalBrief {
+  return {
+    ...buildStaticCompGuideTacticalBrief(input),
+    transitionCard: buildCompGuideTransitionCard(input),
   };
 }

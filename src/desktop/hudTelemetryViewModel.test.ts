@@ -8,6 +8,7 @@ import {
   buildHudWavePlan,
   formatHudCnNumber,
   mergeProtocolBossOperatorRows,
+  resolveHudChosenWaveRound,
 } from './hudTelemetryViewModel';
 
 test('formatHudCnNumber formats 10M+ and 10K+ values cleanly matching HUD compact style', () => {
@@ -270,4 +271,144 @@ test('mergeProtocolBossOperatorRows merges official Top-3 with self uplink opera
   );
   assert.equal(rows[0].isSelf, true);
   assert.equal(rows[2].isSelf, false);
+});
+
+test('mergeProtocolBossOperatorRows avoids double counting duplicate same-name operators and cross-namespace ID collisions', () => {
+  // (a) 同席位双暴躁铁皮均在官方榜时（含召唤物 source=1 累加）1对1消费不翻倍
+  const bothOfficial = mergeProtocolBossOperatorRows({
+    officialHits: [
+      { seat: 2, identifier: 267, charId: 'char_618_acrbot', operatorName: '“暴躁铁皮”', damage: 3435000 },
+      { seat: 2, identifier: 267, charId: 'char_618_acrbot', operatorName: '暴躁铁皮', damage: 1800000 },
+    ],
+    uplinkHits: [
+      { seat: 2, identifier: 501, charId: 'char_618_acrbot', operatorName: '暴躁铁皮', damage: 3000000 },
+      { seat: 2, identifier: 501, charId: 'char_618_acrbot', operatorName: '暴躁铁皮', damage: 435000 },
+      { seat: 2, identifier: 502, charId: 'char_618_acrbot', operatorName: '暴躁铁皮', damage: 1800000 },
+    ],
+    bossHp: 8000000,
+    normalizeName: raw => raw.replace(/[“”"]/g, ''),
+    resolveOwner: seat => `${seat}号`,
+    selfSeat: 2,
+  });
+  assert.equal(bothOfficial.length, 2);
+  assert.deepEqual(bothOfficial.map(r => r.damage), [3435000, 1800000]);
+
+  // (b) 同席位双暴躁铁皮一张在官方榜一张仅在上行时不吞卡不虚高
+  const oneOfficialOneUplink = mergeProtocolBossOperatorRows({
+    officialHits: [
+      { seat: 2, identifier: 267, charId: 'char_618_acrbot', operatorName: '暴躁铁皮', damage: 3435000 },
+    ],
+    uplinkHits: [
+      { seat: 2, identifier: 501, charId: 'char_618_acrbot', operatorName: '暴躁铁皮', damage: 3435000 },
+      { seat: 2, identifier: 502, charId: 'char_618_acrbot', operatorName: '暴躁铁皮', damage: 1200000 },
+    ],
+    bossHp: 8000000,
+    normalizeName: raw => raw.replace(/[“”"]/g, ''),
+    resolveOwner: seat => `${seat}号`,
+    selfSeat: 2,
+  });
+  assert.equal(oneOfficialOneUplink.length, 2);
+  assert.deepEqual(oneOfficialOneUplink.map(r => [r.name, r.damage]), [
+    ['暴躁铁皮', 3435000],
+    ['暴躁铁皮', 1200000],
+  ]);
+
+  // (c) instId = 61（玛恩纳）与 chessId = 61（耶拉）同席位绝不跨命名空间误合并
+  const namespaceIsolation = mergeProtocolBossOperatorRows({
+    officialHits: [
+      { seat: 2, identifier: 61, charId: 'char_4119_wanqin', operatorName: '耶拉', damage: 368000 },
+    ],
+    uplinkHits: [
+      { seat: 2, identifier: 61, charId: 'char_4064_mlynar', operatorName: '玛恩纳', damage: 620000 },
+    ],
+    bossHp: 2000000,
+    normalizeName: raw => raw.replace(/[“”"]/g, ''),
+    resolveOwner: seat => `${seat}号`,
+    selfSeat: 2,
+  });
+  assert.equal(namespaceIsolation.length, 2);
+  assert.deepEqual(namespaceIsolation.map(r => [r.name, r.damage]), [
+    ['玛恩纳', 620000],
+    ['耶拉', 368000],
+  ]);
+});
+
+test('buildHudWavePlan adapts dynamically to 9-round quick mode and 4-round training mode without fabricating R15', () => {
+  // 极速模拟 9 回合模式：bossRounds = [9]
+  const quickWaves = Array.from({ length: 9 }, (_, idx) => ({
+    round: idx + 1,
+    enemies: [{ id: `e_q_${idx + 1}`, name: '测试敌怪', count: 3 }],
+  }));
+  const quickPlan = buildHudWavePlan({
+    allWaveRounds: quickWaves,
+    chosenRound: 3,
+    roundNo: 3,
+    scale: 'md',
+    hasGuideBanner: false,
+    trackedOpCount: 0,
+    bossRounds: [9],
+    primaryLeader: { round: 9, id: 'enemy_9013_acstmk', name: '蒸汽骑士' },
+    hiddenLeader: null,
+    leader15: { id: 'enemy_9018_actrpa', name: '不应注入的R15' },
+  });
+  assert.equal(quickPlan.isEndgameExpanded, false);
+  assert.deepEqual(quickPlan.displayRows.map(r => r.badgeText), ['本R03', '预R04', '预R05', '终局R09']);
+  assert.equal(quickPlan.displayRows[3].kind, 'terminal-anchor');
+  assert.equal(quickPlan.displayRows[3].enemies[0].name, '蒸汽骑士');
+  assert.equal(quickPlan.enrichedWaves.some(w => w.round >= 14), false);
+
+  // 入门协议 4 回合模式：bossRounds = [4]，在 R01 时定锚终局R04
+  const trainingWaves = Array.from({ length: 4 }, (_, idx) => ({
+    round: idx + 1,
+    enemies: [{ id: `e_t_${idx + 1}`, name: '训练敌怪', count: 2 }],
+  }));
+  const trainingPlan = buildHudWavePlan({
+    allWaveRounds: trainingWaves,
+    chosenRound: 1,
+    roundNo: 1,
+    scale: 'sm',
+    hasGuideBanner: true,
+    trackedOpCount: 3,
+    bossRounds: [4],
+    primaryLeader: { round: 4, id: 'enemy_9021_acduml', name: '重装首领' },
+    hiddenLeader: null,
+  });
+  assert.deepEqual(trainingPlan.displayRows.map(r => r.badgeText), ['本R01', '预R02', '终局R04']);
+  assert.equal(trainingPlan.enrichedWaves.find(w => w.round === 4)?.enemies[0]?.boss, true);
+  assert.equal(trainingPlan.enrichedWaves.some(w => w.round >= 14), false);
+});
+
+test('resolveHudChosenWaveRound preserves endgame Boss round instead of falling back to R1 when preview omits Boss wave', () => {
+  for (const [bossRound, earlierWaves] of [
+    [4, [1, 2, 3]],
+    [9, [1, 2, 3, 4, 5, 6, 7, 8]],
+    [14, [1, 2, 3, 12, 13]],
+    [15, [1, 2, 3, 13, 14]],
+  ] as const) {
+    const chosen = resolveHudChosenWaveRound({
+      waveRounds: earlierWaves,
+      currentRound: bossRound,
+      isSettled: false,
+    });
+    assert.equal(chosen, bossRound, `R${bossRound} should not fall back to R1`);
+
+    const plan = buildHudWavePlan({
+      allWaveRounds: earlierWaves.map(round => ({
+        round,
+        enemies: [{ id: `e_${round}`, name: '常规敌怪', count: 3 }],
+      })),
+      chosenRound: chosen,
+      roundNo: bossRound,
+      scale: 'md',
+      hasGuideBanner: false,
+      trackedOpCount: 0,
+      bossRounds: [bossRound],
+      primaryLeader: { round: bossRound, id: 'enemy_9013_acstmk', name: '蒸汽骑士' },
+      hiddenLeader: null,
+    });
+    assert.equal(plan.isEndgameExpanded, true);
+    assert.equal(plan.displayRows[0].round, bossRound);
+    assert.equal(plan.displayRows[0].badgeText, `本R${String(bossRound).padStart(2, '0')}`);
+    assert.equal(plan.displayRows[0].enemies[0].boss, true);
+  }
 });

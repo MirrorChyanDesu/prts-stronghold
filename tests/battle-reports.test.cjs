@@ -1910,3 +1910,60 @@ test('HUD returns to its bottom anchor after peek and restores a collapsed drawe
   handlers['hud-overlay-open'](sender, false);
   assert.equal(restores, 1);
 });
+
+test('HUD overlay exposes canFocusMain and live safeGpu state flags across init and broadcasts', async (t) => {
+  const sentStates = [];
+  const handlers = {};
+  const tmpNormal = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-flags-normal-'));
+  const tmpSafe = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-flags-safe-'));
+  t.after(() => {
+    fs.rmSync(tmpNormal, { recursive: true, force: true });
+    fs.rmSync(tmpSafe, { recursive: true, force: true });
+  });
+
+  const fakeMain = {
+    isDestroyed: () => false,
+    webContents: {
+      mainFrame: { url: 'prts://app/' },
+      send(channel, payload) {
+        if (channel === 'hud-overlay-state') sentStates.push(payload);
+      },
+    },
+  };
+  const overlayNormal = installHudOverlay({
+    app: { getPath: () => tmpNormal, commandLine: { hasSwitch: () => false } },
+    mainWindow: fakeMain,
+    ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
+    globalShortcut: null,
+    product: loadProduct('stronghold'),
+  });
+  try {
+    const s = overlayNormal.getState();
+    assert.equal(s.canFocusMain, true);
+    assert.equal(s.safeGpu, false);
+    const got = await handlers['hud-overlay-get']({ sender: fakeMain.webContents, senderFrame: fakeMain.webContents.mainFrame });
+    assert.equal(got.canFocusMain, true);
+    assert.equal(got.safeGpu, false);
+    overlayNormal.setScale('lg');
+    assert.equal(sentStates.at(-1).canFocusMain, true);
+    assert.equal(sentStates.at(-1).safeGpu, false);
+  } finally {
+    overlayNormal.dispose();
+  }
+
+  const handlersSafe = {};
+  const overlaySafe = installHudOverlay({
+    app: { getPath: () => tmpSafe, commandLine: { hasSwitch: (flag) => flag === 'disable-gpu' } },
+    mainWindow: fakeMain,
+    ipcMain: { handle: (name, fn) => { handlersSafe[name] = fn; } },
+    globalShortcut: null,
+    product: loadProduct('stronghold'),
+  });
+  try {
+    const sSafe = overlaySafe.getState();
+    assert.equal(sSafe.canFocusMain, true);
+    assert.equal(sSafe.safeGpu, true);
+  } finally {
+    overlaySafe.dispose();
+  }
+});

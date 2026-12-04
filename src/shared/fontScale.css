@@ -1,10 +1,6 @@
 /* 青逝痕 Tenkinoko 制作 */
 /* 全端默认护眼提档 + 三档字号调节（标准 std / 护眼大字 lg / 超大字 xl） */
-/* 严格隔离：仅作用于 html:not(.prts-hud-transparent)，绝不触碰 ?hud=1 与 .br-doc 导出文档 */
-
-.br-doc {
-  font-size: 13px;
-}
+/* 严格隔离：仅作用于 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)，绝不触碰 ?hud=1 与独立导出的战报文档 */
 
 /* ==================== 1. 系统菜单与顶栏字号控件样式 ==================== */
 .d-sysmenu-label-row {
@@ -19,7 +15,7 @@
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.05);
-  color: var(--tt-text-muted, var(--text-secondary, #8b9bb4));
+  color: var(--tt-text-muted, var(--wpt-text-muted, var(--text-secondary, #8b9bb4)));
   font: 600 10px/1.3 var(--font-mono);
 }
 
@@ -31,8 +27,8 @@
   gap: 5px;
   padding: 4px;
   border-radius: 4px;
-  background: var(--tt-canvas, #0a0e16);
-  border: 1px solid var(--tt-line, #222e42);
+  background: var(--tt-canvas, var(--wpt-canvas, #0a0e16));
+  border: 1px solid var(--tt-line, var(--wpt-line, #222e42));
 }
 
 .m-sysmenu-font-seg {
@@ -54,7 +50,7 @@
   border: 1px solid transparent;
   border-radius: 3px;
   background: transparent;
-  color: var(--tt-text-sec, var(--text-secondary, #94a3b8));
+  color: var(--tt-text-sec, var(--wpt-text-sec, var(--text-secondary, #94a3b8)));
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
@@ -86,7 +82,7 @@
 .d-sysmenu-font-seg button:hover,
 .wp-font-scale-seg button:hover,
 .m-sysmenu-font-seg button:hover {
-  color: var(--tt-text, #f1f5f9);
+  color: var(--tt-text, var(--wpt-text, var(--mtt-text, #f1f5f9)));
   background: rgba(255, 255, 255, 0.06);
 }
 
@@ -99,9 +95,9 @@
 }
 
 html:is([data-theme="protocol"], [data-theme="ursus"]) :is(.d-sysmenu-font-seg, .wp-font-scale-seg, .m-sysmenu-font-seg) button.is-active {
-  background: var(--tt-accent-soft, rgba(29, 226, 176, 0.16));
-  border-color: var(--tt-accent, var(--mtt-accent, #1de2b0));
-  color: var(--tt-accent, var(--mtt-accent, #1de2b0));
+  background: var(--tt-accent-soft, var(--wpt-accent-soft, var(--mtt-accent-soft, rgba(29, 226, 176, 0.16))));
+  border-color: var(--tt-accent, var(--wpt-accent, var(--mtt-accent, #1de2b0)));
+  color: var(--tt-accent, var(--wpt-accent, var(--mtt-accent, #1de2b0)));
 }
 
 html[data-theme="closure"] :is(.d-sysmenu-font-seg, .wp-font-scale-seg, .m-sysmenu-font-seg) {
@@ -173,37 +169,37 @@ html[data-theme="closure"] .wp-font-pill {
 }
 
 /* ==================== 2. 全局基准护眼提档（标准 std 100% 即生效） ==================== */
-html:not(.prts-hud-transparent) .d-tactical-brief .d-key-actions,
-html:not(.prts-hud-transparent) .d-tactical-brief .d-loadout-summary,
-html:not(.prts-hud-transparent) .d-strategy-summary,
-html:not(.prts-hud-transparent) .d-guide-tab-content .d-loadout-summary,
-html:not(.prts-hud-transparent) .d-guide .d-timeline-row {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-tactical-brief .d-key-actions,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-tactical-brief .d-loadout-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-strategy-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide-tab-content .d-loadout-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide .d-timeline-row {
   font-size: 13.5px;
   line-height: 1.6;
 }
 
-html:not(.prts-hud-transparent) .d-tactical-brief .d-key-actions {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-tactical-brief .d-key-actions {
   color: var(--tt-text, var(--text-primary, #dce6f2));
 }
 
-html:not(.prts-hud-transparent) .d-round-action p {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-round-action p {
   font-size: 14.5px;
   line-height: 1.58;
 }
 
-html:not(.prts-hud-transparent) .d-equipment-list p,
-html:not(.prts-hud-transparent) .desktop-dialog p {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-equipment-list p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .desktop-dialog p {
   font-size: 13.5px;
   line-height: 1.62;
 }
 
 /* 通用 B 类防截断保护（含 1024×700 与低高屏） */
-html:not(.prts-hud-transparent) .d-guide {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide {
   grid-template-rows: minmax(52px, auto) minmax(0, 1fr) minmax(43px, auto);
 }
 
 @media (max-height: 820px) {
-  html:not(.prts-hud-transparent) .d-comp-grid {
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-comp-grid {
     grid-template-rows: none;
     grid-auto-rows: minmax(276px, auto);
     align-content: start;
@@ -211,73 +207,73 @@ html:not(.prts-hud-transparent) .d-guide {
 }
 
 /* ==================== 3. 护眼大字模式 (lg · 114%) ==================== */
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-global-header .d-global-nav a {
-  font-size: 13px;
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-global-header .d-global-nav a {
+  font-size: 13.5px;
 }
 
 /* 3A. 桌面跟打 01 */
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-tactical-brief h3 {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-tactical-brief h3 {
   font-size: 14.5px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-tactical-brief .d-key-actions,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-tactical-brief .d-loadout-summary,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-pivot,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-outgoing,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-equip-meta strong,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-recipe-card strong,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-warnings,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-strategy-summary,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-guide-tab-content .d-loadout-summary,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-guide .d-timeline-row,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-comments-note,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-comments-input,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-equipment-list p,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .desktop-dialog p {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-tactical-brief .d-key-actions,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-tactical-brief .d-loadout-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-pivot,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-outgoing,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-equip-meta strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-recipe-card strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-warnings,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-strategy-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-guide-tab-content .d-loadout-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-guide .d-timeline-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comments-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comments-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-equipment-list p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .desktop-dialog p {
   font-size: 15px;
   line-height: 1.65;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-cov-chip,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-op-chip,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-equip-meta small,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-recipe-meta small,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-transition-head strong,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-brief-row-label,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-transfer-modal-meta,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-transfer-modal-note {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-cov-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-op-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-equip-meta small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-recipe-meta small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-transition-head strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-brief-row-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-transfer-modal-meta,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-transfer-modal-note {
   font-size: 12.5px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-round-action p {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-round-action p {
   font-size: 16px;
   line-height: 1.58;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-phase-name h3 {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-phase-name h3 {
   font-size: 18.5px;
 }
 
 /* 3B. 桌面选阵与 Ban 侧栏 */
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-comp-card h3 {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comp-card h3 {
   font-size: 16.5px;
   min-height: 22px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-comp-card .d-fit strong {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comp-card .d-fit strong {
   font-size: 13.5px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-comp-card .d-fit > span {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comp-card .d-fit > span {
   font-size: 12.5px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-card-kicker,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-card-enter {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-card-kicker,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-card-enter {
   font-size: 12px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-ban-grid button {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-grid button {
   font-size: 13px;
   height: auto;
   min-height: 31px;
@@ -285,215 +281,410 @@ html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-ban-grid button {
 }
 
 /* 3C. 阵容工坊 02 */
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-input,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-textarea,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-stage-note,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-op-row,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-label,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-help,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-card-body,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-field label,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-field-hint,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-unit-editor-note,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-stage-meta-field label,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-brief-card .w-textarea {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-unit-card-info strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-pool-card.is-operator .w-pool-op-name {
+  font-size: 14.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-textarea,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-unit-editor-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-stage-meta-field label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-brief-card .w-textarea,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-brief-card-head h3 {
   font-size: 14px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-input,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .w-select {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-summary-field label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-round-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-alliance-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-pool-card-name {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-equip-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-modal-equip-desc {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-brief-card-head small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-unit-note {
+  font-size: 12px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-select {
   height: auto;
   min-height: 32px;
   padding: 4px 8px;
 }
 
-/* 3D. 实时战报 03（严格排除 .br-doc） */
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .br-table td:not(.br-doc *),
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .br-table th:not(.br-doc *),
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .br-summary:not(.br-doc *),
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .br-round-card:not(.br-doc *),
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .br-note:not(.br-doc *),
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .lite-shell,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-report-shell .d-round-grid,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-report-shell .d-match-strip > div,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-report-shell .d-wave-detail,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-report-shell .d-report-table td,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-report-shell .d-report-table th,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-report-shell .d-tele-note,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-report-shell .d-wish-ident strong,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .lite-app .lite-pace-text,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .lite-app .lite-check-row strong,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .lite-app .lite-check-row span,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .lite-app .lite-round-row,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .lite-app .lite-empty-note,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .lite-app .lite-muted {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .w-round-input {
+  height: auto;
+  min-height: 26px;
+}
+
+/* 3D. 实时战报 03、PC 纯净版 LiteCockpitView 与统一四席态势条 */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-empty h3 {
+  font-size: 15.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-ident strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-total b,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-rate b {
+  font-size: 14.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-round-grid,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-match-strip > div,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-wave-detail,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-report-table td,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-report-table th,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-wish-ident strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-empty p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-boss-op-name strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-boss-op-val b,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-card-head > span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-check-row strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-check-row span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-empty-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-muted {
   font-size: 14px;
 }
 
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-summons,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-devices,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-lineup-top,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-subhead,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-chart-head,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-boss-contrib-name,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-kpi-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-bar-who,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-pool-shelf,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-pool-card-top strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-round-line,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-pool-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-dps-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-history-list button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-seats-title {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-drawer-grid,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-op-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-donut-legend,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-boss-hp-labels,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-shelf-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-enemy-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-pool-rem,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-pool-odds,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-seat-name {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-ident small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-total small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-rate small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-drawer-grid span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-equip-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-kpi small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-spawn-meta,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-rpair,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-boss-legend,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-history-list span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-hp,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-hp b,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-recycled {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-tier-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-bars {
+  font-size: 11.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-bond-chip {
+  font-size: 11px;
+}
+
 /* 3E. 战术资料 04 */
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-card-desc,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-detail-desc,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-skill-desc,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-talent-desc,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-cov-desc,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-card-title,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-op-desc,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-cov-sec-text,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-assist-banner,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-strat-subnote,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-weapon-recipe,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-table,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-modal-formula,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-op-name,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .pe-cov-title,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .operator-reference p,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .operator-reference .reference-trait,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .operator-reference .reference-skill p {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-cov-title {
+  font-size: 17.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-op-name {
+  font-size: 16px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-detail-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-skill-title,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-skill-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-talent-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-op-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-cov-sec-text,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-assist-banner,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-strat-subnote,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-weapon-recipe,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-table,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-modal-formula,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-boss-stat-val,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-modal-op-name,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-drawer-bond-card,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .operator-reference p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .operator-reference .reference-trait,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .operator-reference .reference-skill p {
   font-size: 14.5px;
   line-height: 1.65;
 }
 
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-table th,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-detail-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-skill-cost {
+  font-size: 12.5px;
+}
+
 /* 3F. MuMu 侧栏抽屉 */
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mumu-pace-box,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mumu-op-row,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mumu-wave-row,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mumu-report-row,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mumu-drawer .mumu-pace-text,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mumu-drawer .mumu-tips-list,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mumu-drawer .mumu-op-note,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mumu-drawer .mumu-wish-ident strong,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mumu-drawer .mumu-spawn-chip,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mumu-drawer .mumu-muted {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-pace-text,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-tips-list,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-op-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-wish-ident strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-spawn-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-muted,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-select,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-card-title {
   font-size: 13.5px;
 }
 
-/* 3G. WebPlaza */
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wc-title {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-select {
+  height: auto;
+  min-height: 32px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-ban-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-op-box > div > span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .d-round-grid {
+  font-size: 12.5px;
+}
+
+/* 3G. WebPlaza + WebLineupEditor + PlazaBoardView */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-card-head h2 {
+  font-size: 17.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wc-title,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-card-title {
   font-size: 17px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wc-hook-sub,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wc-hook-highlight,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wc-fit,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wd-actions-list,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wd-loadout-box,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wd-cmd-instruction p,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wd-pace-row,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wd-eq-info,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wd-eq-info strong,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wd-eq-info span,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wb-card-body,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wb-post-desc,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wb-card-title,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wb-card-content,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .wb-comment-body {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-unit-id strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-template-head strong {
+  font-size: 15.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wc-hook-sub,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wc-hook-highlight,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wc-fit,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wd-actions-list,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wd-loadout-box,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wd-cmd-instruction p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wd-pace-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wd-eq-info,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wd-eq-info strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wd-eq-info span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-card-content,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-comment-body,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-textarea,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-hero-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-qs-card strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-textarea,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-stage-tab strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-pick-op-info strong {
   font-size: 15px;
   line-height: 1.62;
 }
 
-/* 3H. 手机端 */
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-action {
-  font-size: 18.5px;
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-title-input {
+  font-size: 16.5px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-list,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-ref-desc,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-ref-cov-sec-text,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-ref-talent-row,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-report-card,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-guide-action .m-action-text,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-action-preview,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-operator p,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-equipment-row summary > span,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .m-equipment-row p,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mlite-pace-text,
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .mlite-wave-row {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-title-input {
+  font-size: 15.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-comment-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-dev-reply p {
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-dev-reply-head strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wb-media-hint,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-field,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-mini-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-readiness-bar,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-dock-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-dock-op-meta strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-equip-target-banner strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-list-row small {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-field-hint,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-readiness-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-qs-card small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-stage-tab small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-unit-id span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-eq-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-eq-add,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-cov-pill {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-unit-meta-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .we-dock-op-meta span {
+  font-size: 12px;
+}
+
+/* 3H. 手机端（跟打 / 图鉴 / 战报仪 / 对局报告） */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .match-report form {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-ref-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-ref-cov-sec-text,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-ref-talent-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-guide-action .m-action-text,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-equipment-row summary > span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-equipment-row p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mr-assist-head,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mr-bar-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mr-modal-opt {
   font-size: 14px;
 }
 
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mr-mini-bar,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mr-spawn-fold,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mr-picker-trigger {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mr-sub,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mr-spawn-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mr-round-pills button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mr-enemy-pill {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-panel-head,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-seat-top,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-empty {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-boss-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-matrix-table {
+  font-size: 12px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-hp-tier,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-wave-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-enemy-chip {
+  font-size: 11.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-bond-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-track-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-enemy-chip b {
+  font-size: 11px;
+}
+
 /* 3I. B 类防截断保护（lg） */
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-round-action {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-round-action {
   max-height: 175px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-guide .d-timeline-row {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-guide .d-timeline-row {
   grid-template-columns: 76px minmax(0, 1fr);
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="lg"] .d-comp-grid {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comp-grid {
   grid-template-rows: none;
   grid-auto-rows: minmax(276px, auto);
   align-content: start;
 }
 
 /* ==================== 4. 超大字模式 (xl · 128%) ==================== */
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-global-header .d-global-nav a {
-  font-size: 13.5px;
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-global-header .d-global-nav a {
+  font-size: 14px;
 }
 
 /* 4A. 桌面跟打 01 */
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-tactical-brief h3 {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tactical-brief h3 {
   font-size: 16px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-tactical-brief .d-key-actions,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-tactical-brief .d-loadout-summary,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-pivot,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-outgoing,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-equip-meta strong,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-recipe-card strong,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-warnings,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-strategy-summary,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-guide-tab-content .d-loadout-summary,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-guide .d-timeline-row,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-comments-note,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-comments-input,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-equipment-list p,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .desktop-dialog p {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tactical-brief .d-key-actions,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tactical-brief .d-loadout-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-pivot,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-outgoing,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-equip-meta strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-recipe-card strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-warnings,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-strategy-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-guide-tab-content .d-loadout-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-guide .d-timeline-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comments-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comments-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-equipment-list p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .desktop-dialog p {
   font-size: 16.5px;
   line-height: 1.65;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-cov-chip,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-op-chip,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-equip-meta small,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-recipe-meta small,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-transition-head strong,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-brief-row-label,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-transfer-modal-meta,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-transfer-modal-note {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-cov-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-op-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-equip-meta small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-recipe-meta small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-transition-head strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-row-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-transfer-modal-meta,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-transfer-modal-note {
   font-size: 13.5px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-round-action p {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action p {
   font-size: 17.5px;
   line-height: 1.58;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-phase-name h3 {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-phase-name h3 {
   font-size: 20px;
 }
 
 /* 4B. 桌面选阵与 Ban 侧栏 */
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-comp-card h3 {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comp-card h3 {
   font-size: 17.5px;
   min-height: 24px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-comp-card .d-fit strong {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comp-card .d-fit strong {
   font-size: 14.5px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-comp-card .d-fit > span {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comp-card .d-fit > span {
   font-size: 13.5px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-card-kicker,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-card-enter {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-card-kicker,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-card-enter {
   font-size: 13px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-ban-grid button {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-grid button {
   font-size: 14px;
   height: auto;
   min-height: 34px;
@@ -501,143 +692,357 @@ html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-ban-grid button {
 }
 
 /* 4C. 阵容工坊 02 */
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-input,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-textarea,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-stage-note,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-op-row,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-label,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-help,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-card-body,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-field label,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-field-hint,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-unit-editor-note,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-stage-meta-field label,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-brief-card .w-textarea {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-unit-card-info strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-pool-card.is-operator .w-pool-op-name {
+  font-size: 16px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-textarea,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-unit-editor-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-stage-meta-field label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-brief-card .w-textarea,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-brief-card-head h3 {
   font-size: 15.5px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-input,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .w-select {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-summary-field label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-round-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-alliance-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-pool-card-name {
+  font-size: 14.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-equip-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-modal-equip-desc {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-brief-card-head small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-unit-note {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-select {
   height: auto;
   min-height: 35px;
   padding: 5px 8px;
 }
 
-/* 4D. 实时战报 03（严格排除 .br-doc） */
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .br-table td:not(.br-doc *),
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .br-table th:not(.br-doc *),
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .br-summary:not(.br-doc *),
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .br-round-card:not(.br-doc *),
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .br-note:not(.br-doc *),
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .lite-shell,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-report-shell .d-round-grid,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-report-shell .d-match-strip > div,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-report-shell .d-wave-detail,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-report-shell .d-report-table td,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-report-shell .d-report-table th,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-report-shell .d-tele-note,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-report-shell .d-wish-ident strong,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .lite-app .lite-pace-text,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .lite-app .lite-check-row strong,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .lite-app .lite-check-row span,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .lite-app .lite-round-row,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .lite-app .lite-empty-note,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .lite-app .lite-muted {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-round-input {
+  height: auto;
+  min-height: 28px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .w-title-wrap .w-title-input {
+  padding-right: 24px;
+}
+
+/* 4D. 实时战报 03、PC 纯净版 LiteCockpitView 与统一四席态势条 */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-empty h3 {
+  font-size: 17px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-ident strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-total b,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-rate b {
+  font-size: 16px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-round-grid,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-match-strip > div,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-wave-detail,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-report-table td,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-report-table th,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-wish-ident strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-empty p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-boss-op-name strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-boss-op-val b,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-card-head > span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-check-row strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-check-row span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-empty-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-muted {
   font-size: 15.5px;
 }
 
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-summons,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-devices,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-lineup-top,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-subhead,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-chart-head,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-boss-contrib-name,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-kpi-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-bar-who,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-pool-shelf,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-pool-card-top strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-round-line,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-pool-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-dps-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-history-list button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-seats-title {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-drawer-grid,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-op-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-donut-legend,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-boss-hp-labels,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-shelf-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-enemy-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-pool-rem,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-pool-odds,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-seat-name {
+  font-size: 14.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-ident small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-total small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-rate small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-drawer-grid span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-equip-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-kpi small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-spawn-meta,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-rpair,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-boss-legend,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-history-list span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-hp,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-hp b,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-recycled {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-tier-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-bars {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-bond-chip {
+  font-size: 12px;
+}
+
 /* 4E. 战术资料 04 */
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-card-desc,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-detail-desc,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-skill-desc,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-talent-desc,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-cov-desc,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-card-title,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-op-desc,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-cov-sec-text,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-assist-banner,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-strat-subnote,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-weapon-recipe,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-table,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-modal-formula,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-op-name,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .pe-cov-title,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .operator-reference p,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .operator-reference .reference-trait,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .operator-reference .reference-skill p {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-cov-title {
+  font-size: 19px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-op-name {
+  font-size: 17.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-detail-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-skill-title,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-skill-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-talent-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-op-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-cov-sec-text,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-assist-banner,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-strat-subnote,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-weapon-recipe,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-table,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-modal-formula,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-boss-stat-val,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-modal-op-name,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-drawer-bond-card,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .operator-reference p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .operator-reference .reference-trait,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .operator-reference .reference-skill p {
   font-size: 16px;
   line-height: 1.65;
 }
 
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-table th,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-detail-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-skill-cost {
+  font-size: 13.5px;
+}
+
 /* 4F. MuMu 侧栏抽屉 */
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mumu-pace-box,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mumu-op-row,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mumu-wave-row,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mumu-report-row,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mumu-drawer .mumu-pace-text,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mumu-drawer .mumu-tips-list,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mumu-drawer .mumu-op-note,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mumu-drawer .mumu-wish-ident strong,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mumu-drawer .mumu-spawn-chip,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mumu-drawer .mumu-muted {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-pace-text,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-tips-list,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-op-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-wish-ident strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-spawn-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-muted,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-select,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-card-title {
   font-size: 14.5px;
 }
 
-/* 4G. WebPlaza */
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wc-title {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-select {
+  height: auto;
+  min-height: 35px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-ban-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-op-box > div > span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .d-round-grid {
+  font-size: 13.5px;
+}
+
+/* 4G. WebPlaza + WebLineupEditor + PlazaBoardView */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-card-head h2 {
+  font-size: 19px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wc-title,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-card-title {
   font-size: 18.5px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wc-hook-sub,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wc-hook-highlight,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wc-fit,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wd-actions-list,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wd-loadout-box,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wd-cmd-instruction p,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wd-pace-row,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wd-eq-info,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wd-eq-info strong,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wd-eq-info span,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wb-card-body,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wb-post-desc,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wb-card-title,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wb-card-content,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .wb-comment-body {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-unit-id strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-template-head strong {
+  font-size: 17px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wc-hook-sub,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wc-hook-highlight,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wc-fit,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wd-actions-list,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wd-loadout-box,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wd-cmd-instruction p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wd-pace-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wd-eq-info,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wd-eq-info strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wd-eq-info span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-card-content,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-comment-body,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-textarea,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-hero-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-qs-card strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-textarea,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-stage-tab strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-pick-op-info strong {
   font-size: 16.5px;
   line-height: 1.62;
 }
 
-/* 4H. 手机端 */
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-action {
-  font-size: 20px;
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-title-input {
+  font-size: 18px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-list,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-ref-desc,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-ref-cov-sec-text,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-ref-talent-row,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-report-card,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-guide-action .m-action-text,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-action-preview,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-operator p,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-equipment-row summary > span,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .m-equipment-row p,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mlite-pace-text,
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .mlite-wave-row {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-title-input {
+  font-size: 17px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-comment-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-dev-reply p {
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-dev-reply-head strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wb-media-hint,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-field,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-mini-input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-readiness-bar,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-dock-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-dock-op-meta strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-equip-target-banner strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-list-row small {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-field-hint,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-readiness-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-qs-card small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-stage-tab small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-unit-id span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-eq-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-eq-add,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-cov-pill {
+  font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-unit-meta-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .we-dock-op-meta span {
+  font-size: 13px;
+}
+
+/* 4H. 手机端（跟打 / 图鉴 / 战报仪 / 对局报告） */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .match-report form {
+  font-size: 16.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-ref-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-ref-cov-sec-text,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-ref-talent-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-guide-action .m-action-text,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-equipment-row summary > span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-equipment-row p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mr-assist-head,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mr-bar-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mr-modal-opt {
   font-size: 15.5px;
 }
 
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mr-mini-bar,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mr-spawn-fold,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mr-picker-trigger {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mr-sub,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mr-spawn-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mr-round-pills button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mr-enemy-pill {
+  font-size: 14.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-panel-head,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-seat-top,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-empty {
+  font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-boss-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-matrix-table {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-hp-tier,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-wave-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-enemy-chip {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-bond-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-track-row,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-enemy-chip b {
+  font-size: 12px;
+}
+
 /* 4I. B 类防截断保护（xl） */
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-round-action {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action {
   max-height: 215px;
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-guide .d-timeline-row {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-guide .d-timeline-row {
   grid-template-columns: 84px minmax(0, 1fr);
 }
 
-html:not(.prts-hud-transparent)[data-font-scale="xl"] .d-comp-grid {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comp-grid {
   grid-template-rows: none;
   grid-auto-rows: minmax(294px, auto);
   align-content: start;
+}
+
+/* ==================== 5. 窄屏桌面顶栏防折行紧凑保护（1024×700 / <=1200px） ==================== */
+@media (max-width: 1200px) {
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .d-global-header .d-global-nav a {
+    font-size: 12.5px;
+    padding: 5px 7px;
+  }
+}
+
+@media (max-width: 1100px) {
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .d-global-header .d-global-nav a {
+    font-size: 12px;
+    padding: 5px 6px;
+  }
 }
