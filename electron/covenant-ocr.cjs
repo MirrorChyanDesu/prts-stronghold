@@ -17,6 +17,31 @@ const CORE_SET = new Set(CORE_COVENANTS);
 const SUB_SET = new Set(SUB_COVENANTS);
 const BADGE_OFFSET_RATIOS = [2.8, 2.25, 3.15, 3.85, 4.35];
 const SORTED_NAMES = [...COVENANT_NAMES].sort((a, b) => b.length - a.length);
+const UNIQUE_SINGLE_CHAR_MAP = {
+  坚: ['坚守', 0, 2], 守: ['坚守', 1, 2],
+  灵: ['灵巧', 0, 2], 巧: ['灵巧', 1, 2],
+  助: ['助力', 0, 2], 力: ['助力', 1, 2],
+  远: ['远见', 0, 2], 见: ['远见', 1, 2],
+  奇: ['奇迹', 0, 2], 迹: ['奇迹', 1, 2], 屈: ['不屈', 1, 2],
+  调: ['调和', 0, 2], 和: ['调和', 1, 2],
+  独: ['独行', 0, 2], 行: ['独行', 1, 2],
+  绝: ['绝技', 0, 2], 技: ['绝技', 1, 2],
+  精: ['精准', 0, 2], 准: ['精准', 1, 2],
+  迅: ['迅捷', 0, 2], 捷: ['迅捷', 1, 2],
+  突: ['突袭', 0, 2], 袭: ['突袭', 1, 2],
+  聚: ['聚合', 0, 2], 合: ['聚合', 1, 2],
+  奥: ['奥术', 0, 2], 术: ['奥术', 1, 2],
+  谢: ['谢拉格', 0, 3], 格: ['谢拉格', 2, 3],
+  乌: ['乌萨斯', 0, 3], 斯: ['乌萨斯', 2, 3],
+  阿: ['阿戈尔', 0, 3], 戈: ['阿戈尔', 1, 3],
+  叙: ['叙拉古', 0, 3], 古: ['叙拉古', 2, 3],
+  卡: ['卡西米尔', 0, 4], 西: ['卡西米尔', 1, 4], 米: ['卡西米尔', 2, 4],
+  莱: ['莱塔尼亚', 0, 4], 塔: ['莱塔尼亚', 1, 4], 尼: ['莱塔尼亚', 2, 4],
+  维: ['维多利亚', 0, 4], 多: ['维多利亚', 1, 4],
+  伊: ['伊比利亚', 0, 4], 比: ['伊比利亚', 1, 4], 贡: ['萨尔贡', 2, 3],
+  投: ['投资人', 0, 3], 资: ['投资人', 1, 3],
+  协: ['协防干员', 0, 4], 防: ['协防干员', 1, 4],
+};
 const SHORTCUT = 'CommandOrControl+Shift+F8';
 const AUTO_POLL_MS = 2400;
 const MAX_STDOUT = 2 * 1024 * 1024;
@@ -112,6 +137,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
     $leftBmp = $null
     $g = $null
     $lg = $null
+    $imgAttr = $null
     try {
       # 裁掉右侧 20% 无效地图预览区，仅保留左侧 0..80% 宽度与全高度（含顶部模式标题）
       $mainCropW = [Math]::Max(1, [int]($src.Width * 0.80))
@@ -141,19 +167,22 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
 
       $extra = @()
       if (-not $skipLeftRescue) {
-        $cropW = [Math]::Min($src.Width, [Math]::Max(40, [int]($src.Width * 0.20)))
-        $cropY = [int]($src.Height * 0.28)
-        $cropH = [Math]::Max(40, [int]($src.Height * 0.68))
-        if ($cropY + $cropH -gt $src.Height) { $cropH = [Math]::Max(1, $src.Height - $cropY) }
-        $subScale = if ($src.Width -lt 1800) { 3.0 } else { 2.0 }
+        $cropW = [Math]::Min($src.Width, [Math]::Max(80, [int]($src.Width * 0.80)))
+        $cropY = [int]($src.Height * 0.16)
+        $cropH = [Math]::Max(1, $src.Height - $cropY)
+        $subScale = if ($src.Width -lt 1400) { 3.0 } else { 2.0 }
         $pad = 48
-        $leftBmp = [System.Drawing.Bitmap]::new([int]($cropW * $subScale + $pad * 2), [int]($cropH * $subScale))
+        $leftBmp = [System.Drawing.Bitmap]::new([int]($cropW * $subScale + $pad * 2), [int]($cropH * $subScale + $pad))
         $lg = [System.Drawing.Graphics]::FromImage($leftBmp)
         $lg.Clear([System.Drawing.Color]::FromArgb(18, 22, 24))
         $lg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
         $destRect = [System.Drawing.Rectangle]::new($pad, 0, [int]($cropW * $subScale), [int]($cropH * $subScale))
-        $srcRect = [System.Drawing.Rectangle]::new(0, $cropY, $cropW, $cropH)
-        $lg.DrawImage($src, $destRect, $srcRect, [System.Drawing.GraphicsUnit]::Pixel)
+        $matrix = [System.Drawing.Imaging.ColorMatrix]::new()
+        $matrix.Matrix00 = $matrix.Matrix11 = $matrix.Matrix22 = 1.65
+        $matrix.Matrix40 = $matrix.Matrix41 = $matrix.Matrix42 = -0.06
+        $imgAttr = [System.Drawing.Imaging.ImageAttributes]::new()
+        $imgAttr.SetColorMatrix($matrix)
+        $lg.DrawImage($src, $destRect, 0, $cropY, $cropW, $cropH, [System.Drawing.GraphicsUnit]::Pixel, $imgAttr)
         $lg.Dispose()
         $lg = $null
         $extra = @(Run-OcrOnBitmap $leftBmp (1.0 / $subScale) 0 $cropY $pad)
@@ -165,6 +194,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
       $resp = @{ id = $reqId; width = $src.Width; height = $src.Height; lines = $allLines } | ConvertTo-Json -Compress -Depth 6
       [Console]::Out.WriteLine($resp)
     } finally {
+      if ($imgAttr) { $imgAttr.Dispose() }
       if ($lg) { $lg.Dispose() }
       if ($leftBmp) { $leftBmp.Dispose() }
       if ($g) { $g.Dispose() }
@@ -202,13 +232,13 @@ function classifyCircleBgra(bgra, width, height, cx, cy, radius) {
       const r = bgra[offset + 2];
       count++;
       if (g > 110 && g - r > 55 && b - r > 35) green++;
-      if (g > 55 && Math.max(r, g, b) - Math.min(r, g, b) < 45) neutral++;
-      if (r > 110 && g > 110 && b > 110) bright++;
+      if (g > 45 && Math.max(r, g, b) - Math.min(r, g, b) < 45) neutral++;
+      if (r > 92 && g > 92 && b > 92) bright++;
     }
   }
   if (!count) return 0;
   if (green > count * 0.20) return 1;
-  if (green < count * 0.015 && neutral > count * 0.30 && bright > count * 0.035) return -1;
+  if (green < count * 0.018 && neutral > count * 0.25 && bright > count * 0.020) return -1;
   return 0;
 }
 
@@ -271,6 +301,10 @@ function uniqueFuzzyCovenant(token) {
     return false;
   });
   if (matches.length === 1) return matches[0];
+  if (token.length === 3) {
+    const sub4 = COVENANT_NAMES.filter(target => target.length === 4 && target.includes(token));
+    if (sub4.length === 1) return sub4[0];
+  }
   const nearTwo = {
     '迅漣': '迅捷', '迅连': '迅捷', '迅建': '迅捷', '谌和': '调和', '周和': '调和',
     '精淮': '精准', '精难': '精准', '奇迹': '奇迹', '聚台': '聚合', '独仃': '独行',
@@ -278,6 +312,12 @@ function uniqueFuzzyCovenant(token) {
     '灵污': '灵巧', '灵功': '灵巧', '远觅': '远见', '炎国': '炎',
     '绝枝': '绝技', '绝妓': '绝技', '绝伎': '绝技', '奇连': '奇迹', '奇绩': '奇迹',
     '突装': '突袭', '突袋': '突袭', '远现': '远见', '独街': '独行',
+    '坚宇': '坚守', '紧守': '坚守', '竖守': '坚守', '鉴守': '坚守', '坚寺': '坚守',
+    '坚寸': '坚守', '悭守': '坚守', '坚宝': '坚守', '坚安': '坚守',
+    '不届': '不屈', '不屁': '不屈', '丕屈': '不屈', '聚会': '聚合', '娶合': '聚合',
+    '奧术': '奥术', '粤术': '奥术', '精佳': '精准', '情准': '精准', '讯捷': '迅捷',
+    '调禾': '调和', '肋力': '助力', '劲力': '助力', '炅巧': '灵巧', '绝投': '绝技',
+    '突表': '突袭', '独衍': '独行', '运见': '远见',
   };
   return nearTwo[token] ?? null;
 }
@@ -286,11 +326,12 @@ function extractCovenantBoxesFromLine(words) {
   if (!Array.isArray(words) || !words.length) return [];
   const chars = [];
   for (const w of words) {
-    const text = String(w?.t ?? '').trim();
+    const text = String(w?.t ?? '');
     if (!text) continue;
     const len = [...text].length;
     const cw = Number(w.w) / Math.max(1, len);
     [...text].forEach((ch, idx) => {
+      if (/^[\s,，.。、·:：;；!！?？'"“”‘’()（）[\]【】<>《》0-9A-Za-z+\-=_/\\|~`]+$/.test(ch)) return;
       chars.push({
         ch,
         left: Number(w.x) + idx * cw,
@@ -328,11 +369,14 @@ function extractCovenantBoxesFromLine(words) {
           break;
         }
       }
-      if (!matchedName && i === 0 && cluster.length >= 2 && cluster.length <= 4) {
-        const fuzzy = uniqueFuzzyCovenant(joined);
-        if (fuzzy) {
-          matchedName = fuzzy;
-          matchedLen = cluster.length;
+      if (!matchedName) {
+        for (const len of [4, 3, 2]) {
+          if (i + len > cluster.length) continue;
+          matchedName = uniqueFuzzyCovenant(joined.slice(i, i + len));
+          if (matchedName) {
+            matchedLen = len;
+            break;
+          }
         }
       }
       // 处理中间漏掉 1 个字的情况，如“谢 格”（x 跨度约 3 个字）或“叙 古”
@@ -360,6 +404,13 @@ function extractCovenantBoxesFromLine(words) {
         });
         i += matchedLen;
       } else {
+        const c = cluster[i];
+        if (cluster.length === 1 && UNIQUE_SINGLE_CHAR_MAP[c.ch]) {
+          const [name, charIdx, totalChars] = UNIQUE_SINGLE_CHAR_MAP[c.ch];
+          const cw = Math.max(6, c.right - c.left);
+          const left = c.left - charIdx * cw;
+          found.push({ name, singleChar: true, box: { left, right: left + totalChars * cw, top: c.top, bottom: c.bottom } });
+        }
         i += 1;
       }
     }
@@ -456,6 +507,108 @@ function probeBottomSixSubBadges(bgra, width, height, subHits, missingSub, coreL
   return out;
 }
 
+function inferMissingGridCovenants(bgra, width, height, coreHits, subHits, missingCore, missingSub) {
+  const inferred = {};
+  const inferCore = missingCore.length === 1 && coreHits.length === 9;
+  const inferSub = missingSub.length >= 1 && missingSub.length <= 6 && subHits.length >= 10;
+  if (!inferCore && !inferSub) return inferred;
+
+  const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const byX = (a, b) => a.cx - b.cx;
+  const coreRow = [...coreHits].sort(byX);
+  const minSubTop = Math.min(...subHits.map(hit => hit.top));
+  const inFirstSubRow = hit => Math.abs(hit.top - minSubTop) <= Math.max(12, hit.th * 1.4);
+  const subRow0 = subHits.filter(inFirstSubRow).sort(byX);
+  const anchors = [...coreRow, ...subRow0];
+  if (anchors.length < 10) return inferred;
+  const avgTh = mean(anchors.map(hit => hit.th));
+  const rows = [coreRow, subRow0].filter(row => row.length);
+  const gaps = [];
+  for (const row of rows) {
+    for (let i = 1; i < row.length; i++) {
+      const gap = row[i].cx - row[i - 1].cx;
+      if (gap >= avgTh * 3.0 && gap <= avgTh * 10.5) gaps.push(gap);
+    }
+  }
+  if (!gaps.length) return inferred;
+  const minGap = Math.min(...gaps);
+  const dx = mean(gaps.filter(gap => gap <= minGap * 1.45));
+  if (dx < avgTh * 3.0 || dx > width * 0.25) return inferred;
+  const span = row => row[row.length - 1].cx - row[0].cx;
+  const widest = rows.reduce((best, row) => span(row) > span(best) ? row : best);
+  const minLeft = Math.min(...rows.map(row => row[0].cx));
+  const baseX0 = widest[0].cx - Math.round((widest[0].cx - minLeft) / dx) * dx;
+  const origins = [];
+  for (const hit of anchors) {
+    const col = Math.round((hit.cx - baseX0) / dx);
+    if (col >= 0 && col <= 9) origins.push(hit.cx - col * dx);
+  }
+  const x0 = mean(origins);
+
+  function occupiedColumns(row, count) {
+    const occupied = new Set();
+    for (const hit of row) {
+      const col = Math.round((hit.cx - x0) / dx);
+      if (col < 0 || col >= count || occupied.has(col) || Math.abs(hit.cx - (x0 + col * dx)) > dx * 0.38) return null;
+      occupied.add(col);
+    }
+    return occupied;
+  }
+
+  function sampleAboveText(px, top, th) {
+    for (const ratio of BADGE_OFFSET_RATIOS) {
+      for (const radius of [1.65 * th, 1.9 * th]) {
+        const state = classifyCircleBgra(bgra, width, height, px, top - ratio * th, radius);
+        if (state !== 0) return state;
+      }
+    }
+    return 0;
+  }
+
+  if (inferCore) {
+    const occupied = occupiedColumns(coreRow, 10);
+    if (occupied) {
+      let col = 0;
+      while (occupied.has(col)) col++;
+      const state = sampleAboveText(x0 + col * dx, mean(coreRow.map(hit => hit.top)), mean(coreRow.map(hit => hit.th)));
+      if (state !== 0) inferred[missingCore[0]] = state;
+    }
+  }
+
+  if (!inferSub) return inferred;
+  const subRow1 = subHits.filter(hit => !inFirstSubRow(hit));
+  const occupied0 = occupiedColumns(subRow0, 10);
+  const occupied1 = occupiedColumns(subRow1, 6);
+  if (!occupied0 || !occupied1) return inferred;
+  const subTh = mean(subHits.map(hit => hit.th));
+  const subRow0Top = mean(subRow0.map(hit => hit.top));
+  const subRow1Top = subRow1.length ? mean(subRow1.map(hit => hit.top)) : subRow0Top + 6.8 * subTh;
+  const emptySlots = [];
+  for (let c = 0; c < 10; c++) if (!occupied0.has(c)) emptySlots.push([0, c]);
+  for (let c = 0; c < 6; c++) if (!occupied1.has(c)) emptySlots.push([1, c]);
+  if (emptySlots.length !== missingSub.length) return inferred;
+
+  const sampledStates = [];
+  for (const [row, col] of emptySlots) {
+    const px = x0 + col * dx;
+    let state;
+    if (row === 0 || subRow1.length) {
+      state = sampleAboveText(px, row === 0 ? subRow0Top : subRow1Top, subTh);
+    } else {
+      // 整排文字缺失时，按已有六圆章探测的中心与半径取样。
+      state = classifyCircleBgra(bgra, width, height, px, subRow1Top, 1.95 * subTh)
+        || classifyCircleBgra(bgra, width, height, px, subRow0Top + 6.1 * subTh, 1.65 * subTh)
+        || classifyCircleBgra(bgra, width, height, px, subRow0Top + 7.35 * subTh, 1.65 * subTh);
+    }
+    if (!state) return inferred;
+    sampledStates.push(state);
+  }
+  if (sampledStates.every(state => state === sampledStates[0])) {
+    for (const name of missingSub) inferred[name] = sampledStates[0];
+  }
+  return inferred;
+}
+
 function evaluateOcrLines(lines, bgra, width, height) {
   const states = new Map();
   const gridStates = new Map();
@@ -465,26 +618,24 @@ function evaluateOcrLines(lines, bgra, width, height) {
   const isSoloMode = !isQuickMode && /单人模拟|规程等级/.test(compactText);
   const headerConfirmed = /确认.?局信息|核心盟约|附加盟约|极速模拟|单人模拟|规程等级|激活的盟约/.test(compactText);
 
-  const subHitByName = new Map();
-  let coreLeftCx = NaN;
-
-  for (const words of lines || []) {
-    for (const { name, box } of extractCovenantBoxesFromLine(words)) {
-      const state = classifyBadgeBgra(bgra, width, height, box);
-      if (state !== 0) {
-        if (!states.has(name)) states.set(name, new Set());
-        states.get(name).add(state);
-        if (box.top >= height * 0.20) {
-          if (!gridStates.has(name)) gridStates.set(name, new Set());
-          gridStates.get(name).add(state);
-        }
-        const cx = (box.left + box.right) / 2;
-        if (CORE_SET.has(name)) {
-          coreLeftCx = Number.isNaN(coreLeftCx) ? cx : Math.min(coreLeftCx, cx);
-        } else if (SUB_SET.has(name) && !subHitByName.has(name)) {
-          subHitByName.set(name, { name, cx, top: box.top, th: box.bottom - box.top });
-        }
-      }
+  const gridHits = new Map();
+  const confirmedNames = new Set();
+  const candidates = (lines || []).flatMap(extractCovenantBoxesFromLine);
+  candidates.sort((a, b) => Number(Boolean(a.singleChar)) - Number(Boolean(b.singleChar)));
+  for (const { name, box, singleChar } of candidates) {
+    const inGrid = box.top >= height * 0.18 && box.right <= width * 0.80;
+    if (singleChar && (!inGrid || confirmedNames.has(name))) continue;
+    const state = classifyBadgeBgra(bgra, width, height, box);
+    if (state === 0) continue;
+    if (!singleChar) confirmedNames.add(name);
+    if (!states.has(name)) states.set(name, new Set());
+    states.get(name).add(state);
+    if (box.top >= height * 0.20) {
+      if (!gridStates.has(name)) gridStates.set(name, new Set());
+      gridStates.get(name).add(state);
+    }
+    if (inGrid && !gridHits.has(name)) {
+      gridHits.set(name, { name, cx: (box.left + box.right) / 2, top: box.top, th: box.bottom - box.top });
     }
   }
 
@@ -493,15 +644,14 @@ function evaluateOcrLines(lines, bgra, width, height) {
   }
 
   const cleanSet = new Set(COVENANT_NAMES.filter(name => states.get(name)?.size === 1));
-  const cleanCoreCount = CORE_COVENANTS.filter(name => cleanSet.has(name)).length;
-  if (!isQuickMode && (isSoloMode || cleanCoreCount >= 9) && cleanCoreCount >= 8) {
+  if (!isQuickMode) {
+    const hits = [...gridHits.values()].filter(hit => cleanSet.has(hit.name));
+    const missingCore = CORE_COVENANTS.filter(name => !cleanSet.has(name));
     const missingSub = SUB_COVENANTS.filter(name => !cleanSet.has(name));
-    if (missingSub.length === 6) {
-      const cleanSubHits = [...subHitByName.values()].filter(hit => cleanSet.has(hit.name));
-      const inferred = probeBottomSixSubBadges(bgra, width, height, cleanSubHits, missingSub, coreLeftCx);
-      for (const [name, inferredState] of Object.entries(inferred)) {
-        states.set(name, new Set([inferredState]));
-      }
+    const inferred = inferMissingGridCovenants(bgra, width, height,
+      hits.filter(hit => CORE_SET.has(hit.name)), hits.filter(hit => SUB_SET.has(hit.name)), missingCore, missingSub);
+    for (const [name, inferredState] of Object.entries(inferred)) {
+      states.set(name, new Set([inferredState]));
     }
   }
 
@@ -776,6 +926,15 @@ function encodeImageForOcr(nativeImg) {
   return nativeImg.toPNG();
 }
 
+function formatIncompleteOcrMessage(merged) {
+  const missingPreview = merged.missingCovenants.slice(0, 6).join('、') + (merged.missingCovenants.length > 6 ? '…' : '');
+  const count = `已识别 ${merged.seenCovenants.length}/26（受限 ${merged.bannedCovenants.length} 项`;
+  if (merged.isSoloMode && merged.missingCovenants.length >= 4) {
+    return `${count}），请向下滚动查看其余附加盟约后再次扫描（待补：${missingPreview}）。`;
+  }
+  return `${count}；未看清：${missingPreview}，请确认画面无遮挡后点按重扫或手动核对）。`;
+}
+
 function installCovenantOcr({
   mainWindow,
   ipcMain,
@@ -797,6 +956,8 @@ function installCovenantOcr({
   let manualRequestSeq = 0;
   let autoPollEnabled = true;
   let lastAutoFingerprint = '';
+  let autoIncompleteCount = 0;
+  let lastIncompleteFingerprint = '';
   let lastAutoAppliedSignature = '';
   let lastAutoMissAt = 0;
   const accumulatedStates = new Map();
@@ -860,8 +1021,15 @@ function installCovenantOcr({
       types: ['screen'],
       thumbnailSize,
     });
-    const first = screens.find(s => !s.thumbnail.isEmpty());
-    return first ? { image: first.thumbnail, label: '当前屏幕', isWindow: false } : null;
+    const candidates = screens.filter(s => !s.thumbnail.isEmpty());
+    let selected = candidates[0];
+    if (screens.length > 1) {
+      selected = candidates.find(({ thumbnail }) => {
+        const { width, height } = thumbnail.getSize();
+        return looksLikeCovenantScreen(thumbnail.toBitmap(), width, height).match;
+      }) || selected;
+    }
+    return selected ? { image: selected.thumbnail, label: '当前屏幕', isWindow: false } : null;
   }
 
   async function captureGameOrScreen(allowScreenFallback, thumbnailSize = { width: 1920, height: 1080 }) {
@@ -933,7 +1101,7 @@ function installCovenantOcr({
     const run = (async () => {
       try {
         // Stage 1：极轻量 320×180 缩略图门控，日常带宽降低 ~97%，未命中时不抓 1080p
-        const thumbCaptured = await captureGameOrScreen(false, { width: 320, height: 180 });
+        const thumbCaptured = await captureGameOrScreen(true, { width: 320, height: 180 });
         if (!thumbCaptured || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
         const thumbSize = thumbCaptured.image.getSize();
         if (thumbSize.width < 240 || thumbSize.height < 135) return;
@@ -942,8 +1110,8 @@ function installCovenantOcr({
         if (!gate.match || gate.fingerprint === lastAutoFingerprint) return;
         if (lastAutoMissAt > 0 && Date.now() - lastAutoMissAt < 6000) return;
 
-        // Stage 2：后台自动轮询只抓游戏窗口表面（WGC/PrintWindow 不受悬浮窗遮挡），绝对不隐藏悬浮窗或主窗口以免导致周期性闪烁！
-        const captured = await captureGameOrScreen(false, { width: 1920, height: 1080 });
+        // Stage 2：优先抓游戏窗口，找不到时直接抓屏，后台轮询始终保持窗口可见。
+        const captured = await captureGameOrScreen(true, { width: 1920, height: 1080 });
         if (!captured || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
         const size = captured.image.getSize();
         if (Math.min(size.width, size.height) < 200) return;
@@ -959,18 +1127,31 @@ function installCovenantOcr({
           return;
         }
         lastAutoMissAt = 0;
-        lastAutoFingerprint = gate.fingerprint;
 
         let conflictsBefore = 0;
         for (const [name, val] of Object.entries(result.stateByName || {})) {
           const prev = accumulatedStates.get(name);
           if (prev !== undefined && prev !== val) conflictsBefore++;
         }
-        if (state.complete && !result.complete && conflictsBefore === 0) return;
+        if (state.complete && !result.complete && conflictsBefore === 0) {
+          lastAutoFingerprint = gate.fingerprint;
+          autoIncompleteCount = 0;
+          lastIncompleteFingerprint = '';
+          return;
+        }
 
         const merged = mergeCovenantScanResult(accumulatedStates, result, {
           forceReset: state.complete && (result.complete || conflictsBefore > 0),
         });
+        if (merged.complete) {
+          lastAutoFingerprint = gate.fingerprint;
+          autoIncompleteCount = 0;
+          lastIncompleteFingerprint = '';
+        } else {
+          autoIncompleteCount = gate.fingerprint === lastIncompleteFingerprint ? autoIncompleteCount + 1 : 1;
+          lastIncompleteFingerprint = gate.fingerprint;
+          if (autoIncompleteCount >= 2) lastAutoFingerprint = gate.fingerprint;
+        }
         if (!result.complete && canMergePartial && merged.added === 0 && conflictsBefore === 0) return;
 
         const signature = `${merged.complete ? 1 : 0}:${merged.seenCovenants.length}:${merged.bannedCovenants.join(',')}`;
@@ -993,7 +1174,7 @@ function installCovenantOcr({
             ? (merged.isQuickMode
               ? `极速模拟已读全 18 项（其余 8 项自动标记受限），识别到 ${merged.bannedCovenants.length} 项受限盟约（${merged.bannedCovenants.join('、') || '本局无受限'}）。`
               : `已从开局画面自动识别 ${merged.bannedCovenants.length} 项受限盟约（${merged.bannedCovenants.join('、') || '本局无受限'}）。`)
-            : `已识别 ${merged.seenCovenants.length}/26（受限 ${merged.bannedCovenants.length} 项），请向下滚动查看其余附加盟约后再次扫描（待补：${merged.missingCovenants.slice(0, 6).join('、')}${merged.missingCovenants.length > 6 ? '…' : ''}）。`,
+            : formatIncompleteOcrMessage(merged),
         });
       } catch {
         // 后台静默探测忽略瞬时失败，不影响前台体验
@@ -1011,6 +1192,8 @@ function installCovenantOcr({
     manualBusy = true;
     manualRequestSeq++;
     lastAutoFingerprint = '';
+    autoIncompleteCount = 0;
+    lastIncompleteFingerprint = '';
     lastAutoMissAt = 0;
     const id = randomUUID();
     const singleScreen = mode !== 'clipboard' && typeof isSingleDisplay === 'function' && Boolean(isSingleDisplay());
@@ -1079,7 +1262,7 @@ function installCovenantOcr({
           ? (merged.isQuickMode
             ? `极速模拟已读全 18 项（其余 8 项自动标记受限），识别到 ${merged.bannedCovenants.length} 项受限盟约（${merged.bannedCovenants.join('、') || '无受限'}）。`
             : `OCR 已读全 26 项，识别到 ${merged.bannedCovenants.length} 项受限盟约（${merged.bannedCovenants.join('、') || '无受限'}）。`)
-          : `已识别 ${merged.seenCovenants.length}/26，请向下滚动查看其余附加盟约后再次扫描（受限 ${merged.bannedCovenants.length} 项；待补：${merged.missingCovenants.slice(0, 6).join('、')}${merged.missingCovenants.length > 6 ? '…' : ''}）。`,
+          : formatIncompleteOcrMessage(merged),
       });
     } catch (err) {
       return publish({
@@ -1099,6 +1282,8 @@ function installCovenantOcr({
     autoPollEnabled = Boolean(enabled);
     if (autoPollEnabled) {
       lastAutoFingerprint = '';
+      autoIncompleteCount = 0;
+      lastIncompleteFingerprint = '';
       lastAutoMissAt = 0;
     }
     return state;
@@ -1106,6 +1291,8 @@ function installCovenantOcr({
 
   function reset() {
     lastAutoFingerprint = '';
+    autoIncompleteCount = 0;
+    lastIncompleteFingerprint = '';
     lastAutoAppliedSignature = '';
     lastAutoMissAt = 0;
     accumulatedStates.clear();
@@ -1182,6 +1369,7 @@ module.exports = {
   looksLikeCovenantScreen,
   extractCovenantBoxesFromLine,
   probeBottomSixSubBadges,
+  inferMissingGridCovenants,
   evaluateOcrLines,
   mergeCovenantScanResult,
   encodeImageForOcr,

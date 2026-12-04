@@ -15,6 +15,7 @@ const {
   evaluateOcrLines,
   extractCovenantBoxesFromLine,
   probeBottomSixSubBadges,
+  inferMissingGridCovenants,
   mergeCovenantScanResult,
   encodeImageForOcr,
   createWinRtOcrRunner,
@@ -186,6 +187,80 @@ test('evaluateOcrLines handles standard 26-covenant scan, quick-mode 18/18 auto-
 test('grey-text OCR substitutions resolve to the canonical covenant', () => {
   for (const [canonical, variants] of Object.entries({ 绝技: ['绝枝','绝妓','绝伎'], 奇迹: ['奇连','奇绩'], 突袭: ['突装','突袋'], 远见: ['远现'], 独行: ['独街'] })) {
     for (const t of variants) assert.equal(extractCovenantBoxesFromLine([{ t, x: 10, y: 160, w: 40, h: 20 }])[0]?.name, canonical);
+  }
+});
+
+test('OCR strips punctuation without moving boxes, restores partial words and slides past noise', () => {
+  const word = (t, x) => ({ t, x, w: t.length * 16, y: 200, h: 18 });
+  const box = { left: 100, top: 200, right: 132, bottom: 218 };
+  const extract = words => extractCovenantBoxesFromLine(words);
+  assert.deepEqual(extract([word('，', 84), word('坚', 100), word('守', 116)]), [{ name: '坚守', box }]);
+  for (const [text, name] of [['坚宇', '坚守'], ['紧守', '坚守'], ['多利亚', '维多利亚'], ['西米尔', '卡西米尔'], ['助カ', '助力']]) {
+    assert.equal(extract([word(text, 100)])[0]?.name, name);
+  }
+  assert.deepEqual(extract([word('噪坚宇讯捷', 84)]).map(hit => hit.name), ['坚守', '迅捷']);
+  for (const [t, x] of [['坚', 100], ['守', 116]]) {
+    assert.deepEqual(extract([word(t, x)]), [{ name: '坚守', singleChar: true, box }]);
+  }
+  for (const ch of '核心盟约附加部分所含干员阵容不完整激活的亚利拉萨尔') assert.deepEqual(extract([word(ch, 100)]), []);
+  assert.equal(extract([word('炎', 100)])[0].singleChar, undefined);
+});
+
+test('single-character recovery requires an in-grid badge and yields to the full name in either pass', () => {
+  const width = 600, height = 600;
+  const bgra = createDarkBgra(width, height);
+  const char = (x, y) => [{ t: '坚', x, y, w: 16, h: 20 }];
+  const scan = lines => evaluateOcrLines(lines, bgra, width, height).stateByName;
+  for (const [x, y] of [[100, 200], [100, 100], [460, 350]]) {
+    paintBadge(bgra, width, height, x + 16, y - 56, 33, true);
+  }
+  assert.deepEqual(scan([char(100, 200)]), { 坚守: -1 });
+  assert.deepEqual(scan([char(100, 100), char(460, 350), char(300, 200)]), {});
+  const full = [{ t: '坚守', x: 240, y: 350, w: 32, h: 20 }];
+  paintBadge(bgra, width, height, 256, 294, 33, false);
+  assert.deepEqual(scan([char(100, 200), full]), { 坚守: 1 });
+  assert.deepEqual(scan([full, char(100, 200)]), { 坚守: 1 });
+});
+
+test('grid interpolation reads the missing second-row 坚守 badge and independently fills a missing core', () => {
+  for (const banned of [false, true]) {
+    const screen = buildStandardScreen(new Set(['炎']));
+    const { lines, bgra, width, height } = screen;
+    // 对局排序可变：把坚守放在附加第二排第二列，OCR 完全漏掉其文字。
+    const bottom = lines[3];
+    [bottom[1].t, bottom[3].t] = [bottom[3].t, bottom[1].t];
+    const [missingWord] = bottom.splice(1, 1);
+    assert.equal(missingWord.t, '坚守');
+    if (banned) {
+      const cx = missingWord.x + missingWord.w / 2;
+      const cy = missingWord.y - 2.8 * missingWord.h;
+      paintCircle(bgra, width, height, cx, cy, 1.65 * missingWord.h, 51, 50, 50);
+      paintCircle(bgra, width, height, cx, cy, 7, 98, 98, 98);
+    }
+    for (const omitCore of [false, true]) {
+      if (omitCore) lines[1].shift();
+      const result = evaluateOcrLines(lines, bgra, width, height);
+      assert.equal(result.complete, true);
+      assert.equal(result.seenCovenants.length, 26);
+      assert.deepEqual(result.bannedCovenants, banned ? ['炎', '坚守'] : ['炎']);
+    }
+  }
+});
+
+test('multiple empty grid slots need visible matching states and distinct aligned anchors', () => {
+  const missing = ['坚守', '奇迹'];
+  for (const bans of [[], missing, ['坚守']]) {
+    const { lines, bgra, width, height } = buildStandardScreen(new Set(bans));
+    const hits = words => words.map(w => ({ name: w.t, cx: w.x + w.w / 2, top: w.y, th: w.h }));
+    const core = hits(lines[1]);
+    const sub = hits([...lines[2], ...lines[3]].filter(w => !missing.includes(w.t)));
+    const infer = () => inferMissingGridCovenants(bgra, width, height, core, sub, [], missing);
+    assert.deepEqual(infer(), bans.length === 1 ? {} : { 坚守: bans.length ? -1 : 1, 奇迹: bans.length ? -1 : 1 });
+    const original = sub[0].cx;
+    sub[0].cx = sub[1].cx;
+    assert.deepEqual(infer(), {});
+    sub[0].cx = original + 130 * 0.46;
+    assert.deepEqual(infer(), {});
   }
 });
 
@@ -492,6 +567,75 @@ test('looksLikeCovenantScreen supports 320x180 thumbnail gating and two-stage ca
   }
 });
 
+test('automatic fallback selects the second display and retries an unchanged partial result exactly once', async () => {
+  const full = buildStandardScreen(new Set());
+  const partial = full.lines.map(words => words.filter(w => !['坚守', '灵巧'].includes(w.t)));
+  const missing = full.lines[3].find(w => w.t === '坚守');
+  paintBadge(full.bgra, full.width, full.height, missing.x + missing.w / 2, missing.y - 2.8 * missing.h, 1.65 * missing.h, true);
+  const thumb = downsampleBgra(full.bgra, full.width, full.height, 320, 180);
+  let calls = 0, useFullText = false;
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: () => {} };
+  const event = { sender: webContents, senderFrame: mainFrame };
+  const overlayChanges = [];
+  const ocr = installCovenantOcr({
+    mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    desktopCapturer: {
+      getSources: async ({ types, thumbnailSize }) => {
+        if (types.includes('window')) return [];
+        const small = thumbnailSize.width === 320;
+        const size = small ? thumbnailSize : { width: full.width, height: full.height };
+        return ['desktop', 'game'].map(label => ({ thumbnail: {
+          isEmpty: () => false, getSize: () => size,
+          toBitmap: () => label === 'game' ? (small ? thumb : full.bgra) : createDarkBgra(size.width, size.height),
+          toPNG: () => Buffer.from(label),
+        } }));
+      },
+    },
+    ocrRunner: {
+      recognizePng: async image => {
+        assert.equal(image.toString(), 'game');
+        calls++;
+        return { lines: useFullText ? full.lines : partial };
+      },
+      stop: () => {},
+    },
+    setHudTemporarilyHidden: flag => { overlayChanges.push(flag); return true; },
+    captureSettleMs: 0, autoPollMs: 60_000,
+  });
+  try {
+    const get = () => handlers.get('covenant-ocr-get')(event);
+    await ocr.pollOnce();
+    assert.equal(calls, 1);
+    assert.equal(get().status, 'incomplete');
+    assert.match(get().message, /已识别 24\/26.*未看清.*重扫/);
+    assert.doesNotMatch(get().message, /向下滚动/);
+    await ocr.pollOnce();
+    assert.equal(calls, 2);
+    await ocr.pollOnce();
+    assert.equal(calls, 2);
+    assert.deepEqual(overlayChanges, []);
+
+    const manual = await handlers.get('covenant-ocr-window')(event);
+    assert.equal(manual.status, 'incomplete');
+    assert.equal(manual.message, get().message);
+    assert.match(manual.message, /未看清/);
+    await ocr.pollOnce();
+    assert.equal(calls, 4);
+    useFullText = true;
+    await ocr.pollOnce();
+    assert.equal(calls, 5);
+    assert.equal(get().status, 'ready');
+    assert.deepEqual(get().bannedCovenants, ['坚守']);
+    await ocr.pollOnce();
+    assert.equal(calls, 5);
+  } finally {
+    ocr.dispose();
+  }
+});
+
 test('createWinRtOcrRunner serializes concurrent recognizePng requests and rejects all on stop()', async () => {
   const written = [];
   let killed = 0;
@@ -541,13 +685,24 @@ test('createWinRtOcrRunner serializes concurrent recognizePng requests and rejec
   await assert.rejects(p3, /OCR 进程已停止/);
 });
 
-test('PS_WINRT_OCR_SCRIPT disposes SoftwareBitmap/IDisposable decoder, encodes BMP, crops 0.80, and smart-skips rescue', () => {
+test('PS_WINRT_OCR_SCRIPT rescans the full grid with contrast and disposes its native resources', () => {
   assert.match(PS_WINRT_OCR_SCRIPT, /\$soft\s*=\s*\$null[\s\S]*try[\s\S]*finally[\s\S]*if \(\$soft\) \{ \$soft\.Dispose\(\) \}/);
   assert.match(PS_WINRT_OCR_SCRIPT, /\$decoder\s*-is\s*\[System\.IDisposable\]/);
   assert.match(PS_WINRT_OCR_SCRIPT, /ImageFormat\]::Bmp/);
   assert.doesNotMatch(PS_WINRT_OCR_SCRIPT, /ImageFormat\]::Png/);
   assert.match(PS_WINRT_OCR_SCRIPT, /\$src\.Width\s*\*\s*0\.80/);
-  assert.match(PS_WINRT_OCR_SCRIPT, /\$skipLeftRescue\s*=/);
+  assert.match(PS_WINRT_OCR_SCRIPT, /\$skipLeftRescue = \$firstText.Length -lt 6 -or \$recognizedCount -ge \$targetCount/);
+  const rescue = PS_WINRT_OCR_SCRIPT.split('if (-not $skipLeftRescue) {')[1];
+  for (const part of [
+    '$cropW = [Math]::Min($src.Width, [Math]::Max(80, [int]($src.Width * 0.80)))',
+    '$cropY = [int]($src.Height * 0.16)', '$cropH = [Math]::Max(1, $src.Height - $cropY)',
+    '$subScale = if ($src.Width -lt 1400) { 3.0 } else { 2.0 }',
+    '[int]($cropH * $subScale + $pad)',
+    '$matrix.Matrix00 = $matrix.Matrix11 = $matrix.Matrix22 = 1.65',
+    '$matrix.Matrix40 = $matrix.Matrix41 = $matrix.Matrix42 = -0.06',
+    '$imgAttr.SetColorMatrix($matrix)', '[System.Drawing.GraphicsUnit]::Pixel, $imgAttr)',
+    'Run-OcrOnBitmap $leftBmp (1.0 / $subScale) 0 $cropY $pad', '$imgAttr.Dispose()',
+  ]) assert.ok(rescue.includes(part), part);
   assert.match(PS_WINRT_OCR_SCRIPT, /if \(\$req\.warmup\)/);
 });
 

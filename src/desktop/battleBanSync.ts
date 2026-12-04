@@ -370,6 +370,28 @@ function sameNpcapInstall(a: NpcapInstallState | undefined, b: NpcapInstallState
   return a.status === b.status && a.message === b.message && a.canFallbackCompat180 === b.canFallbackCompat180;
 }
 
+const LEGACY_OCR_SCROLL_HINT = '请向下滚动查看其余附加盟约后再次扫描';
+
+/**
+ * 清洗旧版桌面底壳传来的误导性 OCR 提示：
+ * 当单屏已识别 23~25/26 仅漏 1~3 项时，提示核对重扫而非让 PC 玩家向下滚动。
+ */
+export function sanitizeDesktopOcrMessage(ocr: CovenantOcrState): string {
+  const rawMessage = typeof ocr.message === 'string' ? ocr.message : '';
+  if (
+    !ocr.complete
+    && rawMessage.includes(LEGACY_OCR_SCROLL_HINT)
+    && Array.isArray(ocr.missingCovenants)
+    && ocr.missingCovenants.length > 0
+    && ocr.missingCovenants.length <= 3
+  ) {
+    const seenCount = Array.isArray(ocr.seenCovenants) ? ocr.seenCovenants.length : 0;
+    const bannedCount = Array.isArray(ocr.bannedCovenants) ? ocr.bannedCovenants.length : 0;
+    return `已识别 ${seenCount}/26（受限 ${bannedCount} 项；未看清：${ocr.missingCovenants.join('、')}，请确认画面无遮挡后点按重扫或直接在下方核对）。`;
+  }
+  return rawMessage;
+}
+
 export function useBattleBanSync(
   onSync: (payload: BanSyncPayload) => void,
   options?: { externalFeed?: ReportFeed | null },
@@ -528,6 +550,7 @@ export function useBattleBanSync(
         : (ocr.complete ? 100 : (seenCount > 0 ? Math.min(96, Math.round((seenCount / 26) * 100)) : 0));
 
       const nextStageLabel = ocr.stageLabel || (ocr.complete ? '已读全' : (seenCount > 0 ? `已识别 ${seenCount}/26` : ''));
+      const nextOcrMessage = sanitizeDesktopOcrMessage(ocr);
       setState(prev => {
         const nextMatchKey = canApplyOcr ? (ocr.id || `ocr:${ocr.bannedCovenants.join(',')}`) : prev.matchKey;
         const nextBanned = canApplyOcr
@@ -537,7 +560,7 @@ export function useBattleBanSync(
         if (
           prev.ocrAvailable === true
           && prev.ocrStatus === ocr.status
-          && prev.ocrMessage === ocr.message
+          && prev.ocrMessage === nextOcrMessage
           && prev.ocrProgress === derivedProgress
           && prev.ocrStageLabel === nextStageLabel
           && prev.ocrSeenCount === seenCount
@@ -552,7 +575,7 @@ export function useBattleBanSync(
           ...prev,
           ocrAvailable: true,
           ocrStatus: ocr.status,
-          ocrMessage: ocr.message,
+          ocrMessage: nextOcrMessage,
           ocrProgress: derivedProgress,
           ocrStageLabel: nextStageLabel,
           ocrSeenCount: seenCount,

@@ -9,10 +9,11 @@ import {
   readLightBattleSyncMeta,
   reconcileLiveGuideRound,
   resolvePacketSyncSnapshot,
+  sanitizeDesktopOcrMessage,
   type CurrentGuideSyncState,
 } from './battleBanSync';
 import { readBattleReport } from './battleReportData';
-import type { HotUpdateState } from './battleReports';
+import type { CovenantOcrState, HotUpdateState } from './battleReports';
 import { demoReport } from './demo/battleReportFixture';
 import { shouldAutoPromptHotUpdate } from '../utils/hotUpdatePrompt';
 
@@ -468,4 +469,57 @@ test('hot update auto-prompt fires only on first open of the day or when a newer
   // 5. While actively downloading -> never pop up
   const downloading = shouldAutoPromptHotUpdate(mkState('2.2.0-p1', 'a', 'downloading'), null, day1);
   assert.equal(downloading.shouldOpen, false);
+});
+
+test('sanitizeDesktopOcrMessage rewrites misleading legacy scroll prompt when only 1-3 covenants are missing', () => {
+  const mkOcr = (overrides: Partial<CovenantOcrState>): CovenantOcrState => ({
+    id: 'ocr-1',
+    status: 'incomplete',
+    source: 'auto',
+    message: '已识别 25/26，请向下滚动查看其余附加盟约后再次扫描',
+    complete: false,
+    bannedCovenants: ['炎', '精准'],
+    seenCovenants: Array.from({ length: 25 }, (_, i) => `盟约${i + 1}`),
+    missingCovenants: ['坚守'],
+    ...overrides,
+  });
+
+  // 1. Legacy v3.0.0 single-screen 25/26 (1 missing) with scroll prompt -> sanitized
+  const sanitizedOneMissing = sanitizeDesktopOcrMessage(mkOcr({}));
+  assert.equal(
+    sanitizedOneMissing,
+    '已识别 25/26（受限 2 项；未看清：坚守，请确认画面无遮挡后点按重扫或直接在下方核对）。',
+  );
+  assert.equal(sanitizedOneMissing.includes('向下滚动'), false);
+
+  // 2. Single-player 20/26 (6 missing) with scroll prompt -> preserved verbatim
+  const soloScrollMessage = '已识别 20/26，请向下滚动查看其余附加盟约后再次扫描';
+  const soloSixMissing = sanitizeDesktopOcrMessage(mkOcr({
+    message: soloScrollMessage,
+    seenCovenants: Array.from({ length: 20 }, (_, i) => `盟约${i + 1}`),
+    missingCovenants: ['坚守', '迅速', '坚固', '穿透', '精准', '迅捷'],
+  }));
+  assert.equal(soloSixMissing, soloScrollMessage);
+
+  // 3. Complete === true -> preserved verbatim even if message happens to match
+  const completeMessage = '已识别 26/26（受限 2 项）';
+  assert.equal(
+    sanitizeDesktopOcrMessage(mkOcr({
+      status: 'ready',
+      complete: true,
+      message: completeMessage,
+      seenCovenants: Array.from({ length: 26 }, (_, i) => `盟约${i + 1}`),
+      missingCovenants: [],
+    })),
+    completeMessage,
+  );
+  assert.equal(
+    sanitizeDesktopOcrMessage(mkOcr({
+      status: 'ready',
+      complete: true,
+      message: '请向下滚动查看其余附加盟约后再次扫描',
+      missingCovenants: ['坚守'],
+    })),
+    '请向下滚动查看其余附加盟约后再次扫描',
+  );
 });
