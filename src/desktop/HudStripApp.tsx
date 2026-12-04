@@ -23,7 +23,7 @@ import { computeOperatorOdds } from './deckPoolMath';
 import { HUD_COLLAPSED_WINDOW_HEIGHT, HUD_SCALE_SPECS, buildHudBossTeamData, buildHudLeakData, buildHudMiniSummary } from './hudTelemetryViewModel';
 import { PRTS_CHART } from './prtsChartKit';
 import { emulatorShortLabel, isEmulatorClientSource, type HudOverlayState, type HudScale } from './battleReports';
-import { subscribeDesktopTheme } from './desktopTheme';
+import { readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import './desktop.css';
 import './battleReports.css';
 import './closureTheme.css';
@@ -124,8 +124,21 @@ export default function HudStripApp({
   previewScale?: HudScale;
 }) {
   const isLiteBrand = PRODUCT_BRAND.mode === 'telemetry';
-  const brandAccent = isLiteBrand ? '#22d3ee' : '#ffe600';
-  const brandFg = isLiteBrand ? '#061318' : '#0b0d11';
+  const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
+  const brandAccent = themeId === 'protocol'
+    ? '#1de2b0'
+    : themeId === 'ursus'
+      ? '#f29b24'
+      : themeId === 'closure'
+        ? (isLiteBrand ? '#1cf2ff' : '#ffd83d')
+        : (isLiteBrand ? '#22d3ee' : '#ffe600');
+  const brandFg = themeId === 'protocol'
+    ? '#061512'
+    : themeId === 'ursus'
+      ? '#180f0a'
+      : themeId === 'closure'
+        ? '#080a20'
+        : (isLiteBrand ? '#061318' : '#0b0d11');
 
   const hudApi = previewState ? undefined : window.electronAPI?.hud;
   const [state, setState] = useState<HudOverlayState>(
@@ -257,7 +270,7 @@ export default function HudStripApp({
     document.documentElement.style.background = 'transparent';
     document.body.classList.remove('bg-[#0B0E14]');
     document.body.style.background = 'transparent';
-    const unsubTheme = subscribeDesktopTheme(() => {});
+    const unsubTheme = subscribeDesktopTheme(setThemeId);
     return () => {
       unsubTheme();
       document.documentElement.classList.remove('prts-hud-transparent');
@@ -731,11 +744,18 @@ export default function HudStripApp({
     : effectiveTab === 'leak'
       ? (!leakCumulative || leakData.totalEscaped > 0 ? '#ff7a00' : (isLiteBrand ? '#22d3ee' : '#00e5ff'))
       : brandAccent;
+  const baseThemeBg = themeId === 'protocol'
+    ? (state.locked ? 'rgba(9, 20, 23, 0.85)' : 'rgba(11, 24, 27, 0.96)')
+    : themeId === 'ursus'
+      ? (state.locked ? 'rgba(22, 16, 13, 0.86)' : 'rgba(26, 19, 15, 0.96)')
+      : themeId === 'closure'
+        ? (state.locked ? 'rgba(11, 14, 42, 0.85)' : 'rgba(14, 17, 50, 0.96)')
+        : (state.locked ? 'rgba(11, 14, 20, 0.84)' : 'rgba(12, 16, 23, 0.96)');
   const shellBg = effectiveTab === 'dps'
     ? (state.locked ? 'rgba(24, 10, 13, 0.84)' : 'rgba(20, 10, 14, 0.96)')
     : effectiveTab === 'leak' && (!leakCumulative || leakData.totalEscaped > 0)
       ? (state.locked ? 'rgba(24, 15, 8, 0.84)' : 'rgba(22, 14, 9, 0.96)')
-      : (state.locked ? 'rgba(11, 14, 20, 0.84)' : 'rgba(12, 16, 23, 0.96)');
+      : baseThemeBg;
 
   const maxOpDamage = Math.max(1, ...opRows.map(o => o.damage));
   const maxTeamDamage = Math.max(1, ...bossTeamData.rows.map(r => r.damage));

@@ -377,7 +377,8 @@ export default function MobileApp() {
     const phases = comp.phases?.length ? comp.phases : [];
     const automaticPhaseIndex = Math.max(0, phases.findIndex(item => item.phaseName === pace.activePhaseName));
     const activePhase = phases[automaticPhaseIndex] || phases[0];
-    const action = pace.currentAction || comp.strategistTip || '按当前经济与来牌节奏稳步过渡。';
+    const rawAction = pace.currentAction || comp.strategistTip || '按当前经济与来牌节奏稳步过渡。';
+    const action = rawAction.replace(/^【推导】\s*/, '');
     const relevant = activePhase ? roundOperators(comp, activePhase, action) : [];
     const named = mentionedOperators(action);
     const operators = activePhase

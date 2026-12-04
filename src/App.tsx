@@ -752,7 +752,7 @@ export default function App() {
 
   useEffect(() => {
     const pace = getRecommendedPaceForRound(activeComp, currentRound);
-    const fullAction = pace.currentAction || activeComp.strategistTip;
+    const fullAction = (pace.currentAction || activeComp.strategistTip).replace(/^【推导】\s*/, '');
     const paceTip = `推荐 ${pace.recommendedTier} 本 · ${fullAction}`;
     void desktopAPI?.hud?.syncGuide?.({
       round: currentRound,
