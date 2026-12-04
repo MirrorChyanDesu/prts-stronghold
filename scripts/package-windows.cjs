@@ -195,6 +195,21 @@ function cleanupWindowsBuildIntermediates(outputPath, pkgName, version) {
   return removed;
 }
 
+function configureWindowsBuildCacheEnv(env = process.env, options = {}) {
+  const { defaultCacheBase = 'D:\\ProjectTemp\\Cache', existsSync = fs.existsSync, mkdirSync = fs.mkdirSync } = options;
+  const applied = {};
+  if (!defaultCacheBase || !existsSync(defaultCacheBase)) return { applied };
+
+  for (const [key, directory] of [['ELECTRON_CACHE', 'electron'], ['ELECTRON_BUILDER_CACHE', 'electron-builder']]) {
+    if (String(env[key] ?? '').trim() !== '') continue;
+    const target = path.join(defaultCacheBase, directory);
+    mkdirSync(target, { recursive: true });
+    env[key] = target;
+    applied[key] = target;
+  }
+  return { applied };
+}
+
 async function packageWindows(arg1, arg2) {
   const isProductFirst = arg1 === 'stronghold' || arg1 === 'telemetry';
   const productId = isProductFirst ? arg1 : 'stronghold';
@@ -263,6 +278,7 @@ async function packageWindows(arg1, arg2) {
 
     const keepLocales = new Set(['zh-CN.pak', 'en-US.pak']);
     nsis.nsisTemplatesDir = templates;
+    configureWindowsBuildCacheEnv(process.env);
     await build({
       projectDir: root,
       targets: Platform.WINDOWS.createTarget(['portable'], Arch.x64),
@@ -303,6 +319,7 @@ async function packageWindows(arg1, arg2) {
 }
 
 module.exports = {
+  configureWindowsBuildCacheEnv,
   patchPortableNsiTemplate,
   compileSplash,
   cleanupStaleNsisTempDirs,

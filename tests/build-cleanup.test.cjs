@@ -6,6 +6,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 
 const {
+  configureWindowsBuildCacheEnv,
   cleanupStaleNsisTempDirs,
   cleanupWindowsBuildIntermediates,
 } = require('../scripts/package-windows.cjs');
@@ -17,6 +18,35 @@ function createSandbox(t, prefix = 'prts-build-cleanup-') {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test('configureWindowsBuildCacheEnv creates cache directories for unset and blank overrides', (t) => {
+  const defaultCacheBase = createSandbox(t);
+  const env = { ELECTRON_BUILDER_CACHE: '  ' };
+  const expected = {
+    ELECTRON_CACHE: path.join(defaultCacheBase, 'electron'),
+    ELECTRON_BUILDER_CACHE: path.join(defaultCacheBase, 'electron-builder'),
+  };
+  assert.deepEqual(configureWindowsBuildCacheEnv(env, { defaultCacheBase }), { applied: expected });
+  assert.deepEqual(env, expected);
+  for (const directory of Object.values(expected)) assert.ok(fs.statSync(directory).isDirectory());
+});
+
+test('configureWindowsBuildCacheEnv preserves explicit cache paths', (t) => {
+  const defaultCacheBase = createSandbox(t);
+  const overrides = { ELECTRON_CACHE: 'custom electron', ELECTRON_BUILDER_CACHE: 'custom builder' };
+  const env = { ...overrides };
+  assert.deepEqual(configureWindowsBuildCacheEnv(env, { defaultCacheBase }), { applied: {} });
+  assert.deepEqual(env, overrides);
+  assert.deepEqual(fs.readdirSync(defaultCacheBase), []);
+});
+
+test('configureWindowsBuildCacheEnv leaves the environment alone when the base is missing', (t) => {
+  const defaultCacheBase = path.join(createSandbox(t), 'missing');
+  const env = { ELECTRON_CACHE: ' ' };
+  assert.deepEqual(configureWindowsBuildCacheEnv(env, { defaultCacheBase }), { applied: {} });
+  assert.deepEqual(env, { ELECTRON_CACHE: ' ' });
+  assert.equal(fs.existsSync(defaultCacheBase), false);
+});
 
 function writeSandboxFile(root, relPath, content = 'placeholder') {
   const fullPath = path.join(root, relPath);
@@ -158,6 +188,7 @@ test('clean-workspace.ps1 supports DryRun and cleans only whitelisted temp artif
 test('PowerShell AST parser validates modified and added ps1 scripts with zero syntax errors', () => {
   const scripts = [
     path.join(REPO_ROOT, 'scripts', 'build-android.ps1'),
+    path.join(REPO_ROOT, 'scripts', 'build-android-netdiag.ps1'),
     path.join(REPO_ROOT, 'scripts', 'build-windows-worker.ps1'),
     path.join(REPO_ROOT, 'scripts', 'clean-workspace.ps1'),
   ];
@@ -168,10 +199,21 @@ test('PowerShell AST parser validates modified and added ps1 scripts with zero s
     'foreach ($file in $files) {',
     '  $tokens = $null',
     '  $errors = $null',
-    '  [void][System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)',
+    '  $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)',
     '  if ($errors -and $errors.Count -gt 0) {',
     '    $details = ($errors | ForEach-Object { "$($_.Extent.StartLineNumber):$($_.Extent.StartColumnNumber) $($_.Message)" }) -join "; "',
     '    throw "PowerShell syntax error in ${file}: $details"',
+    '  }',
+    '  if ([IO.Path]::GetFileName($file) -in "build-android.ps1", "build-android-netdiag.ps1") {',
+    '    $param = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "SdkRoot" }',
+    '    if (!$param.DefaultValue) { throw "Missing SdkRoot default in $file" }',
+    '    $default = [scriptblock]::Create($param.DefaultValue.Extent.Text)',
+    '    $env:LOCALAPPDATA = "C:\\test-local"',
+    '    foreach ($case in @(@("sdk root", "android home", "sdk root"), @(" ", "android home", "android home"), @($null, " ", "C:\\test-local\\Android\\Sdk"))) {',
+    '      $env:ANDROID_SDK_ROOT, $env:ANDROID_HOME = $case[0], $case[1]',
+    '      $actual = & $default',
+    '      if ($actual -cne $case[2]) { throw "SdkRoot in ${file}: expected $($case[2]), got $actual" }',
+    '    }',
     '  }',
     '  Write-Output "$file => OK"',
     '}',

@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$SdkRoot = "$env:LOCALAPPDATA\Android\Sdk",
+    [string]$SdkRoot = $(if (-not [string]::IsNullOrWhiteSpace($env:ANDROID_SDK_ROOT)) { $env:ANDROID_SDK_ROOT } elseif (-not [string]::IsNullOrWhiteSpace($env:ANDROID_HOME)) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA\Android\Sdk" }),
     [string]$JavaHome = "$env:USERPROFILE\.jdks\jbr-17.0.14",
     [switch]$KeepBuildDir
 )
