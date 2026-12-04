@@ -15,6 +15,7 @@ import {
 import { DesktopDialog } from '../desktop/DesktopDialog';
 
 export const QUARK_DOWNLOAD_URL = 'https://pan.quark.cn/s/ef6c74639c03';
+export const GITHUB_RELEASE_URL = 'https://github.com/Tenkinoko-Hen/prts-stronghold/releases/latest';
 export const OFFICIAL_QQ_GROUP = '1042680905';
 
 export function ClientDownloadDialog({
@@ -74,10 +75,10 @@ export function ClientDownloadDialog({
         <div className="wp-dl-notice" role="note">
           <div className="wp-dl-notice-head">
             <Info size={16} />
-            <strong>公益分流与热更新说明</strong>
+            <strong>v3.0.1 底座更新与 v3.0.0 热更边界说明</strong>
           </div>
           <p>
-            安装包由<strong>夸克网盘</strong>与<strong>官方 QQ 群</strong>双通道分流提供，首次安装后均支持客户端内自动热更新。
+            已安装 <code>v3.0.0</code> 的客户端打开即自动热更双栏跟打、三档护眼大字与四套主题；而<strong>安卓 VPN 防卡死防断连大退、平板无线副屏主机、悬浮窗直弹软键盘、PC 端 HUD 唤回主窗、USB 自动转发隧道与双端底层 OCR 修复</strong>仅安装 <strong>v3.0.1</strong> 新版底壳方可加载生效（覆盖安装保留全部数据，亦可从 <a href={GITHUB_RELEASE_URL} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>GitHub Releases</a> 直下）。
           </p>
         </div>
 

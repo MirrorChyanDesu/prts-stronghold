@@ -1,9 +1,9 @@
 // 青逝痕 Tenkinoko 制作
-import { Compass, Megaphone, Sparkles, Users, Wrench, X } from 'lucide-react';
+import { Compass, Download, Megaphone, Sparkles, Wrench, X } from 'lucide-react';
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import closureChibiUrl from './assets/closure-chibi.webp';
 
-export const PLAZA_ANNOUNCEMENT_ID = 'seq1-launch-v1';
+export const PLAZA_ANNOUNCEMENT_ID = 'v301-hotupdate-notice-v1';
 export const PLAZA_ANNOUNCEMENT_STORAGE_KEY = 'prts-plaza-notice-dismissed';
 
 export function readAnnouncementDismissed(): boolean {
@@ -43,10 +43,10 @@ export function PlazaAnnouncementBar({
           <span className="wp-notice-dot" aria-hidden="true" />
           <span className="wp-notice-badge">
             <Megaphone size={12} aria-hidden="true" />
-            <span>工程部通告</span>
+            <span>版本通告</span>
           </span>
           <button type="button" className="wp-notice-text" onClick={onOpenDetail}>
-            「序列 I」新版本刚上线，当前实战阵库仍在开荒补全中——全靠各位博士分享独家神阵撑场子啦，万分感谢每一份支援！
+            v3.0.0 全端热更已下发（双栏跟打 / 三档护眼大字 / 四套主题直享）· 安卓 VPN 防断连、平板副屏主机、PC 悬浮窗唤回主窗与 USB 隧道等底层功能须安装 v3.0.1 方可加载
           </button>
         </div>
 
@@ -94,7 +94,7 @@ export function PlazaAnnouncementDialog({
 
   return (
     <DesktopDialog
-      title="PRTS 工程部公告 // 序列 I 开荒支援令"
+      title="PRTS 工程部公告 // v3.0.0 热更下发与 v3.0.1 专属底层功能说明"
       onClose={onClose}
       contentClassName="wp-notice-dialog-content"
     >
@@ -103,10 +103,10 @@ export function PlazaAnnouncementDialog({
           <div className="wp-notice-hero-text">
             <div className="wp-notice-hero-eyebrow">
               <Sparkles size={13} aria-hidden="true" />
-              <span>RHODES ISLAND · 工程部紧急广播</span>
+              <span>RHODES ISLAND · 版本更新与热更边界说明</span>
             </div>
-            <h3>博士——新版本刚上线，阵库急需支援！</h3>
-            <p className="wp-notice-hero-sub">《卫戍协议 · 序列 I》开放阵容广场 · 感谢每一份来援</p>
+            <h3>v3.0.0 热更已直推，底层原生功能须装 v3.0.1</h3>
+            <p className="wp-notice-hero-sub">界面新功能免重装自动生效 · 原生抓包/副屏/窗口修复仅限 v3.0.1 底壳加载</p>
           </div>
           <img
             src={closureChibiUrl}
@@ -118,37 +118,41 @@ export function PlazaAnnouncementDialog({
 
         <div className="wp-notice-letter">
           <p>
-            欢迎来到 PRTS Stronghold「序列 I」全新版本！新赛季干员、装备与盟约体系刚完成接入，站长和可露希尔工程部还在连夜核对调优。目前「序列 I」广场里的实战阵容还比较少、体系也远不算齐全，暂时还没法做到“开局一搜啥都有”，还请各位博士多多包涵 m(_ _)m
+            <strong>【v3.0.0 在线热更直享 · 免重装自动加载】</strong> 已安装 <code>v3.0.0</code> 的博士打开客户端即可通过双源热更直接获得：<strong>跟打双栏阶段目标预告与可视化转职合成卡</strong>、<strong>全端三档护眼大字调节</strong>（支持 <code>Ctrl ± / 0</code>）、<strong>新增「卫戍协议终端」「乌萨斯齐心团」四套终端主题</strong>、<strong>桌面 HUD 情报 3 近波 + 4/9/14/15 动态终局定锚与前 6 单卡同名独立 DPS 统计</strong>，以及 <strong>67 名自选外援与全端黑话/拼音精准检索</strong>。
           </p>
           <p>
-            一个人的理智终究有限，但罗德岛有千千万万位足智多谋的博士！无论你手里是稳吃烂分的轮椅公式、刚开发出的整活黑科技，还是能一锤定音的高难破局神阵，都非常欢迎在电脑端打开「在线配阵」把思路发布到广场，或者生成 13 字短分享码丢进群里互通有无。
+            <strong>【⚠️ 只有安装 v3.0.1 新版客户端才能加载的底层功能】</strong> 受操作系统原生权限与主进程安全边界限制，以下底层能力<strong>无法通过 UI 热更加载</strong>，需要体验或遇到对应问题的博士请下载安装 <code>v3.0.1</code>：
+            <br />
+            1. <strong>Android 端（v3.0.1 APK）</strong>：本地 VPN 抓包防空转卡死与纯 <code>RST</code> 防断连大退、重连与外部加速器冲突智能区分、悬浮窗输入框首点直弹软键盘、<strong>平板充当局域网无线副屏主机</strong>（免电脑直连手机副屏）、手机端回合与盟约 OCR 漏识修复；
+            <br />
+            2. <strong>Windows PC 端（v3.0.1 EXE）</strong>：桌面 HUD 贴底锚点记忆恢复、HUD 顶栏「主窗」一键唤回与关窗防失联、<strong>PC ↔ 安卓 USB 数据线一键自动端口转发隧道</strong>、Windows 原生禁选 OCR 漏识修复、Python 抓包核心 <code>wire</code> 与弱网连接池加固。
           </p>
           <p>
-            每一份被上传、被点赞、被复刻的阵容，都是在帮后来开荒的博士少走一次弯路。新版本开荒全靠各位博士鼎力相助——工程部全体（以及正在喝第 N 杯源石浓缩咖啡的站长）向大家致以十二万分的感谢！
+            同时网页端 <strong>05 共创留言板</strong>已正式开放，「序列 I」实战阵库仍在火热开荒中——非常欢迎各位博士在「在线配阵」分享独家轮椅公式或高难神阵，每一份投稿都在帮后来的博士少走弯路！
           </p>
         </div>
 
         <div className="wp-notice-tip" role="note">
-          ✦ 历史归档提示：旧赛季「序列 0」的经典攻略依然完整保留，可在首页速查或阵容广场随时切换回看。
+          ✦ 覆盖升级不丢数据：Windows 端解压新包、Android 端直接覆盖安装同名 <code>v3.0.1</code> APK，原有本地收藏阵容与偏好设置均自动保留。
         </div>
 
         <div className="wp-notice-dialog-actions">
+          <button type="button" className="d-button d-primary" onClick={onOpenDownload}>
+            <Download size={14} aria-hidden="true" />
+            <span>获取 v3.0.1 客户端安装包</span>
+          </button>
           {isDesktopViewport && (
-            <button type="button" className="d-button d-primary" onClick={onOpenWorkshop}>
+            <button type="button" className="d-button" onClick={onOpenWorkshop}>
               <Wrench size={14} aria-hidden="true" />
-              <span>立即前往「在线配阵」投稿</span>
+              <span>前往「在线配阵」投稿</span>
             </button>
           )}
           <button type="button" className="d-button" onClick={onOpenPlaza}>
             <Compass size={14} aria-hidden="true" />
             <span>去阵容广场逛逛</span>
           </button>
-          <button type="button" className="d-button" onClick={onOpenDownload}>
-            <Users size={14} aria-hidden="true" />
-            <span>加入交流 QQ 群</span>
-          </button>
           <button type="button" className="d-text-button" onClick={onClose}>
-            收到，先去开荒
+            收到，关闭公告
           </button>
         </div>
       </div>
