@@ -120,6 +120,16 @@ import {
   type TerminalThemeId,
 } from '../shared/terminalThemes';
 import {
+  applyFontScale,
+  FONT_SCALES,
+  getFontScaleMeta,
+  readFontScale,
+  resolveFontScaleShortcut,
+  stepFontScale,
+  subscribeFontScale,
+  type FontScaleId,
+} from '../shared/fontScale';
+import {
   PlazaAnnouncementBar,
   PlazaAnnouncementDialog,
   readAnnouncementDismissed,
@@ -256,6 +266,30 @@ export function PlazaApp() {
   const [theme, setTheme] = useState<TerminalThemeId>(readInitialTheme);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const themePickerRef = useRef<HTMLDivElement>(null);
+  const [fontScale, setFontScale] = useState<FontScaleId>(() => readFontScale());
+  useEffect(() => subscribeFontScale(setFontScale), []);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const target = e.target;
+      const isEditableTarget = target instanceof HTMLElement && (
+        target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+      );
+      const act = resolveFontScaleShortcut({
+        key: e.key,
+        code: e.code,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isEditableTarget,
+      });
+      if (!act) return;
+      e.preventDefault();
+      setFontScale(applyFontScale(act === 'reset' ? 'std' : stepFontScale(readFontScale(), act === 'up' ? 1 : -1)));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [route, setRoute] = useState<PlazaRoute>(() =>
     parsePlazaRoute(window.location.pathname, window.location.search),
   );
@@ -1008,15 +1042,16 @@ export function PlazaApp() {
                   className={`d-button d-small wp-theme-btn is-${theme}${themeMenuOpen ? ' is-open' : ''}`}
                   aria-expanded={themeMenuOpen}
                   aria-haspopup="menu"
-                  title={`当前主题：${activeThemeMeta.fullTitle}（点击切换四套终端主题）`}
+                  title={`当前主题：${activeThemeMeta.fullTitle} · 字号：${getFontScaleMeta(fontScale).label}（切换终端主题与护眼字号）`}
                   onClick={() => setThemeMenuOpen(v => !v)}
                 >
                   <span className={`wp-theme-swatch ${activeThemeMeta.swatchClass}`} aria-hidden="true" />
                   <span>{activeThemeMeta.label}</span>
+                  {fontScale !== 'std' && <em className="wp-font-pill">{getFontScaleMeta(fontScale).shortLabel}</em>}
                   <ChevronDown size={11} className={`wp-theme-chev${themeMenuOpen ? ' is-open' : ''}`} aria-hidden="true" />
                 </button>
                 {themeMenuOpen && (
-                  <div className="wp-theme-popover" role="menu" aria-label="选择终端主题">
+                  <div className="wp-theme-popover" role="menu" aria-label="选择终端主题与字号">
                     {TERMINAL_THEMES.map((t) => {
                       const active = theme === t.id;
                       return (
@@ -1037,6 +1072,31 @@ export function PlazaApp() {
                         </button>
                       );
                     })}
+                    <div className="wp-font-scale-box">
+                      <div className="wp-font-scale-head">
+                        <span>阅读字号</span>
+                        <kbd>Ctrl ±</kbd>
+                      </div>
+                      <div className="wp-font-scale-seg" role="radiogroup" aria-label="切换阅读字号">
+                        {FONT_SCALES.map((f) => {
+                          const active = fontScale === f.id;
+                          return (
+                            <button
+                              key={f.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              className={active ? 'is-active' : undefined}
+                              title={f.description}
+                              onClick={() => setFontScale(applyFontScale(f.id))}
+                            >
+                              <strong>{f.label}</strong>
+                              <small>{f.percentLabel}</small>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

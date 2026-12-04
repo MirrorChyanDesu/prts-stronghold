@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { getActiveSeasonCatalog, type SeasonEquipEntry } from '../data/seasonCatalog';
+import type { CompPhase, MetaCompGuide } from '../data/strongholdData';
+import { readBattleReport } from './battleReportData';
+import { buildCompGuideTacticalBrief, type BuildCompGuideBriefInput } from './compGuideTacticalBrief';
+
+function phase(overrides: Partial<CompPhase> = {}): CompPhase {
+  return { phaseName: '成型', rounds: '14~15', shopTier: '六本', covenantTarget: '',
+    fieldOperators: [], benchOperators: [], keyActions: [], ...overrides };
+}
+
+function guide(phases: CompPhase[], overrides: Partial<MetaCompGuide> = {}): MetaCompGuide {
+  return { id: 'brief-test', title: '测试阵容', subtitle: '', difficulty: '进阶公式',
+    strategist: '', strategistTip: '', covenants: [], imageUrl: '', coreHighlight: '',
+    equipmentTips: [], phases, roundPace: [], ...overrides };
+}
+
+function input(comp: MetaCompGuide, phaseIndex = 0): BuildCompGuideBriefInput {
+  return { comp, phaseIndex, round: 14, bans: { bannedCovenants: [], bannedOperators: [] },
+    evaluation: { comp, score: 90, status: 'viable', statusLabel: '', blockedReasons: [], safeHighlights: [], pivotAdvice: '' } };
+}
+
+function report(self: number | null) {
+  return readBattleReport({ capture: { self }, rounds: {}, players: {}, deck_pool: { operators: [
+    { char_id: 'test-1', name: '空 弦', tier: 4, remaining: 0, total_copies: 9, in_shop_seats: [2] },
+    { char_id: 'test-2', name: '砾', tier: 2, remaining: 6, total_copies: 12, in_shop_seats: [1] },
+  ] } });
+}
+
+const op = (name: string, tier: string, role = '', note = '') => ({ name, tier, role, note });
+
+test('中期合并目标盟约，保留完整配装说明，按核心优先列出换人', () => {
+  const tip = '空弦装备谢拉格不融冰。冻结覆盖稳定后再给其他输出补装备。';
+  const comp = guide([phase(), phase({
+    phaseName: '中期', rounds: '6~10', covenantTarget: '3 谢拉格 / 6谢拉格',
+    keyActions: [' 【推导】保留变形同构体 ', '【推导】保留变形同构体'],
+    fieldOperators: [op('耶拉', 'III', '', '提供谢拉格不融冰'), op('砾', 'II')],
+  }), phase({ fieldOperators: [op('「砾」', 'II'), op('霍尔海雅', 'VI'), op('空弦', 'IV', '主C')] })],
+  { equipmentTips: [tip, '留乌萨斯呼吸器'], coverOps: ['空弦'] });
+  const brief = buildCompGuideTacticalBrief({ ...input(comp, 1), liveReport: report(1) });
+  const chip = brief.covenantChips.find(c => c.name === '谢拉格');
+  assert.equal(chip?.count, 6);
+  assert.equal(chip?.active, true);
+  assert.deepEqual(brief.actionBullets, ['【推导】保留变形同构体']);
+  assert.deepEqual(brief.equipmentBullets, comp.equipmentTips);
+  assert.equal(brief.isSynthesizedEquipmentFallback, false);
+  assert.deepEqual(brief.matchedTransferRecipeIds, ['trans-kjerag', 'trans-ursus']);
+  assert.equal(brief.featuredLoadouts.length, 2);
+  const item = brief.featuredLoadouts[0];
+  assert.equal(item.kind, 'transfer');
+  assert.equal(item.stageBound, true);
+  assert.ok(item.baseTrapId);
+  assert.deepEqual(item.recipients, ['霍尔海雅', '空弦']);
+  const card = brief.transitionCard;
+  assert.equal(card.kind, 'next-phase');
+  assert.equal(card.nextPhaseIndex, 2);
+  assert.equal(card.nextPhaseLabel, '3 · 14~15');
+  assert.deepEqual(card.outgoingOps, ['耶拉']);
+  assert.deepEqual(card.incomingOps, [
+    { name: '空弦', tier: 'IV', isCore: true, poolRemaining: 0, inShop: false },
+    { name: '霍尔海雅', tier: 'VI', isCore: false, poolRemaining: null, inShop: false },
+  ]);
+});
+
+test('终局展示当前席位卡池、禁选、替补与首领提示', () => {
+  const comp = guide([phase(), phase({
+    covenantTarget: '4谢拉格', fieldOperators: [op('砾', 'II', '灵动补位'), op('“空弦”', 'IV', '核心')],
+    benchOperators: [{ name: '「砾」', tier: 'II', note: ' 临时前排 ' }], keyActions: ['进图前卸模组'],
+  })], { strategistTip: '进图前卸模组', equipmentTips: ['纠错：不要提前卖出', '配装保持不变'],
+    coreHighlight: '保留核心（按局势换前排）。', roundPace: [{ round: 14, tier: 6, action: '备战' }, { round: 15, tier: 6, action: ' 决战 ' }] });
+  const request = input(comp, comp.phases.length - 1);
+  request.bans.bannedCovenants.push('谢拉格');
+  request.evaluation.pivotAdvice = ' 保留转型空间 ';
+  const brief = buildCompGuideTacticalBrief({ ...request, liveReport: report(1), round: 15 });
+  assert.ok(brief.covenantChips.find(c => c.name === '谢拉格' && c.isCore && c.isBanned));
+  assert.deepEqual(brief.prepWarnings, ['进图前卸模组', '纠错：不要提前卖出']);
+  assert.deepEqual(brief.equipmentBullets, ['配装保持不变']);
+  assert.equal(brief.totalEquipmentTipsCount, 2);
+  assert.deepEqual(brief.transitionCard, {
+    kind: 'endgame', pivotAdvice: '保留转型空间', bossRoundTip: '决战',
+    benchFlexOps: [{ name: '「砾」', tier: 'II', role: '临时前排' }],
+    livePoolWatch: [
+      { name: '“空弦”', tier: 'IV', remaining: 0, total: 9, inShop: false },
+      { name: '砾', tier: 'II', remaining: 6, total: 12, inShop: true },
+    ],
+  });
+  request.evaluation.pivotAdvice = '';
+  const card = buildCompGuideTacticalBrief({ ...request, phaseIndex: 99, liveReport: report(null) }).transitionCard;
+  assert.equal(card.kind, 'endgame');
+  assert.equal(card.bossRoundTip, '备战');
+  assert.equal(card.pivotAdvice, '按局势换前排');
+  assert.equal(card.livePoolWatch[0].inShop, true);
+});
+
+test('极简草稿从阶段回合及干员备注生成简报', () => {
+  const comp = guide([phase({ rounds: '第2-3轮', fieldOperators: [op('砾', 'II', '', ' 先站前排\n 再移到侧面 ')] })], {
+    strategistTip: '保留经济', roundPace: [
+      { round: 1, tier: 1, action: '开局' }, { round: 2, tier: 2, action: ' 上砾 ' },
+      { round: 3, tier: 2, action: '升级' }, { round: 4, tier: 3, action: '转型' },
+    ],
+  });
+  const brief = buildCompGuideTacticalBrief(input(comp, -8));
+  assert.deepEqual(brief.actionBullets, ['R2（2本）：上砾', 'R3（2本）：升级']);
+  assert.deepEqual(brief.equipmentBullets, ['砾：先站前排 · 再移到侧面']);
+  assert.equal(brief.isSynthesizedEquipmentFallback, true);
+  assert.equal(brief.totalEquipmentTipsCount, 0);
+  assert.ok(brief.covenantChips.length);
+  comp.phases[0].rounds = 'R3';
+  assert.deepEqual(buildCompGuideTacticalBrief(input(comp)).actionBullets, ['R3（2本）：升级']);
+  comp.roundPace = [];
+  assert.deepEqual(buildCompGuideTacticalBrief(input(comp)).actionBullets, ['保留经济']);
+});
+
+test('无阶段时保留终局建议与策士提示', () => {
+  const comp = guide([], { strategistTip: ' 策士提示 ', equipmentTips: ['装备建议'] });
+  const request = input(comp);
+  request.evaluation.pivotAdvice = ' 转型建议 ';
+  assert.deepEqual(buildCompGuideTacticalBrief(request), {
+    covenantChips: [], actionBullets: [], hasMoreActions: false,
+    transitionCard: { kind: 'endgame', pivotAdvice: '转型建议', benchFlexOps: [], livePoolWatch: [], bossRoundTip: '策士提示' },
+    featuredLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
+    prepWarnings: [], matchedTransferRecipeIds: [],
+  });
+});
+
+test('长攻略限制条数，优先基础装备并消耗完整装备名', () => {
+  const catalog = getActiveSeasonCatalog();
+  const equipNames = ['镜片', '精制镜片', '手甲', '长弓', '护腕', '护腿', '短弓', '纹章'];
+  const makeEquip = (name: string): SeasonEquipEntry => ({
+    id: name, trapId: name + 'ID', name, tier: 3, price: 3, category: '核心装备', normalDesc: '保持全部原文；第二句', eliteDesc: '',
+  });
+  const equips = ['精制镜片★', ...equipNames].map(makeEquip);
+  const request = input(guide([phase({
+    keyActions: Array.from({ length: 10 }, (_, i) => '行动' + i),
+    covenantTarget: Object.keys(catalog.covenantThresholds).slice(0, 8).map(name => '9' + name).join('/'),
+    fieldOperators: [op('砾', 'II', '', '精制镜片')],
+  }), phase({ fieldOperators: Array.from({ length: 9 }, (_, i) => op('候选' + i, i % 2 ? '5' : 'IV')) })], {
+    equipmentTips: [equipNames.slice(1).join('、'), ...Array.from({ length: 9 }, (_, i) => '配装说明' + i)],
+  }));
+  request.catalog = { ...catalog, equips };
+  const brief = buildCompGuideTacticalBrief(request);
+  assert.equal(brief.covenantChips.length, 6);
+  assert.equal(brief.actionBullets.length, 6);
+  assert.equal(brief.hasMoreActions, true);
+  assert.equal(brief.transitionCard.kind, 'next-phase');
+  assert.equal(brief.transitionCard.incomingOps.length, 6);
+  assert.equal(brief.transitionCard.incomingOps[0].tier, '5');
+  assert.equal(brief.transitionCard.overflowIncomingCount, 3);
+  assert.equal(brief.featuredLoadouts.length, 4);
+  assert.equal(brief.equipmentBullets.length, 5);
+  assert.equal(brief.totalEquipmentTipsCount, 10);
+  request.comp.equipmentTips = [];
+  const single = buildCompGuideTacticalBrief(request);
+  assert.deepEqual(single.featuredLoadouts, [{
+    kind: 'equip', trapId: '精制镜片ID', name: '精制镜片', tier: 3, category: '核心装备', covenant: '',
+    holderOp: '砾', stageBound: true, summary: '保持全部原文',
+  }]);
+});
+
+test('分阶段前缀的出装提示按当前阶段就地过滤，总条数仍完整保留', () => {
+  const comp = guide([phase({ rounds: '1~3' }), phase({ rounds: '4~8' }), phase({ rounds: '9~15' })], {
+    equipmentTips: [
+      '核心装备为「变形同构体+谢拉格不融冰」给荒芜拉普兰德。',
+      '1·1-3回合前期：留低费精准配件。',
+      '2·4-8回合中期：留意耶拉白送不融冰。',
+      '3·9-15回合终盘：荒芜拉普兰德合成谢拉格转。',
+    ],
+  });
+  const p1 = buildCompGuideTacticalBrief(input(comp, 0));
+  assert.deepEqual(p1.equipmentBullets, [
+    '核心装备为「变形同构体+谢拉格不融冰」给荒芜拉普兰德。',
+    '1·1-3回合前期：留低费精准配件。',
+  ]);
+  assert.equal(p1.totalEquipmentTipsCount, 4);
+
+  const p3 = buildCompGuideTacticalBrief(input(comp, 2));
+  assert.deepEqual(p3.equipmentBullets, [
+    '核心装备为「变形同构体+谢拉格不融冰」给荒芜拉普兰德。',
+    '3·9-15回合终盘：荒芜拉普兰德合成谢拉格转。',
+  ]);
+});

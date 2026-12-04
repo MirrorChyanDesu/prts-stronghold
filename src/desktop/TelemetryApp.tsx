@@ -72,6 +72,15 @@ import {
 } from './battleReports';
 import { LiteCockpitView, type LiteTab } from './LiteCockpitView';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktopTheme';
+import {
+  applyFontScale,
+  FONT_SCALES,
+  readFontScale,
+  resolveFontScaleShortcut,
+  stepFontScale,
+  subscribeFontScale,
+  type FontScaleId,
+} from '../shared/fontScale';
 import './desktop.css';
 import './battleReports.css';
 import './telemetryLite.css';
@@ -148,6 +157,30 @@ export default function TelemetryApp({
   const handleSelectTheme = (next: DesktopThemeId) => {
     setDesktopTheme(applyDesktopTheme(next));
   };
+  const [fontScale, setFontScale] = useState<FontScaleId>(() => readFontScale());
+  useEffect(() => subscribeFontScale(setFontScale), []);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const target = e.target;
+      const isEditableTarget = target instanceof HTMLElement && (
+        target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+      );
+      const act = resolveFontScaleShortcut({
+        key: e.key,
+        code: e.code,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isEditableTarget,
+      });
+      if (!act) return;
+      e.preventDefault();
+      setFontScale(applyFontScale(act === 'reset' ? 'std' : stepFontScale(readFontScale(), act === 'up' ? 1 : -1)));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
   const [authModalState, setAuthModalState] = useState<{ open: boolean; hint?: string }>({ open: false });
   const [ticketModalOpen, setTicketModalOpen] = useState(false);
@@ -647,6 +680,32 @@ export default function TelemetryApp({
                         >
                           <span className={`d-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
                           <span>{t.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="d-sysmenu-section">
+                  <div className="d-sysmenu-label-row">
+                    <span className="d-sysmenu-label">字号大小</span>
+                    <kbd className="d-sysmenu-kbd">Ctrl ± / 0</kbd>
+                  </div>
+                  <div className="d-sysmenu-font-seg" role="radiogroup" aria-label="切换界面字号">
+                    {FONT_SCALES.map((f) => {
+                      const active = fontScale === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={active ? 'is-active' : undefined}
+                          title={f.description}
+                          onClick={() => setFontScale(applyFontScale(f.id))}
+                        >
+                          <strong>{f.label}</strong>
+                          <small>{f.percentLabel}</small>
                         </button>
                       );
                     })}

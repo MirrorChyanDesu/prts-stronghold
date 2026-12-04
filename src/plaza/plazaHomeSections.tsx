@@ -474,7 +474,7 @@ export function PlazaStatsRibbon({
       kicker: '首领与敌情',
       value: bossCount,
       unit: '首领',
-      sub: '22 张路线图',
+      sub: '常规 + 隐秘敌情档案',
       primary: false,
     },
     {

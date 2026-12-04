@@ -73,6 +73,15 @@ import { migrateInlineLineupImages } from './desktop/lineupImageStore';
 import { loadFavoriteCompIds, toggleFavoriteCompId } from './desktop/compFavorites';
 import { useTacticalRadio } from './desktop/tacticalRadio';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktop/desktopTheme';
+import {
+  applyFontScale,
+  FONT_SCALES,
+  readFontScale,
+  resolveFontScaleShortcut,
+  stepFontScale,
+  subscribeFontScale,
+  type FontScaleId,
+} from './shared/fontScale';
 import { BanPickState, getRecommendedPaceForRound } from './utils/tacticalLogic';
 import './desktop/desktop.css';
 import './desktop/mumuDrawer.css';
@@ -168,6 +177,30 @@ export default function App() {
   useEffect(() => subscribeDesktopTheme(setDesktopTheme), []);
   const setAppTheme = useCallback((next: DesktopThemeId) => {
     setDesktopTheme(applyDesktopTheme(next));
+  }, []);
+  const [fontScale, setFontScale] = useState<FontScaleId>(() => readFontScale());
+  useEffect(() => subscribeFontScale(setFontScale), []);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const target = e.target;
+      const isEditableTarget = target instanceof HTMLElement && (
+        target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+      );
+      const act = resolveFontScaleShortcut({
+        key: e.key,
+        code: e.code,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isEditableTarget,
+      });
+      if (!act) return;
+      e.preventDefault();
+      setFontScale(applyFontScale(act === 'reset' ? 'std' : stepFontScale(readFontScale(), act === 'up' ? 1 : -1)));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
   useEffect(() => {
     if (!sysMenuOpen) return;
@@ -1120,6 +1153,32 @@ export default function App() {
                   </div>
                 </div>
 
+                <div className="d-sysmenu-section">
+                  <div className="d-sysmenu-label-row">
+                    <span className="d-sysmenu-label">字号大小</span>
+                    <kbd className="d-sysmenu-kbd">Ctrl ± / 0</kbd>
+                  </div>
+                  <div className="d-sysmenu-font-seg" role="radiogroup" aria-label="切换界面字号">
+                    {FONT_SCALES.map((f) => {
+                      const active = fontScale === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={active ? 'is-active' : undefined}
+                          title={f.description}
+                          onClick={() => setFontScale(applyFontScale(f.id))}
+                        >
+                          <strong>{f.label}</strong>
+                          <small>{f.percentLabel}</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="d-sysmenu-list">
                   <button
                     type="button"
@@ -1197,6 +1256,7 @@ export default function App() {
         onSelectCompId={setSelectedCompId}
         currentRound={currentRound}
         liveRound={banSync.liveRound}
+        liveReport={records.live?.report ?? null}
         autoFollowRound={autoFollowRound}
         onToggleAutoFollow={toggleAutoFollow}
         onChangeRound={handleManualRound}

@@ -4,6 +4,7 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, RotateCcw, Search, Sparkles, Star, Trash2, Upload } from 'lucide-react';
 import { DesktopBanSync } from './DesktopBanSync';
 import { type BattleBanSyncState } from '../desktop/battleBanSync';
+import type { BattleReport } from '../desktop/battleReportData';
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import { DesktopCompGuide } from '../desktop/DesktopCompGuide';
 import type { WorkshopFormation, WorkshopLineup } from '../desktop/lineupWorkshopModel';
@@ -45,6 +46,7 @@ interface MetaCompsViewProps {
   onSelectCompId(id: string): void;
   currentRound: number;
   liveRound?: number | null;
+  liveReport?: BattleReport | null;
   autoFollowRound?: boolean;
   onToggleAutoFollow?(): void;
   onChangeRound(round: number): void;
@@ -608,7 +610,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
       </section>
     </div>
     {stage === 'detail' && <DesktopCompGuide comp={activeComp} evaluations={evaluations} bans={banState} round={props.currentRound}
-      liveRound={props.liveRound} autoFollowRound={props.autoFollowRound} onToggleAutoFollow={props.onToggleAutoFollow}
+      liveRound={props.liveRound} liveReport={props.liveReport ?? null} autoFollowRound={props.autoFollowRound} onToggleAutoFollow={props.onToggleAutoFollow}
       onRound={props.onChangeRound} onSelectComp={onSelectCompId} onBack={() => setStage('picker')}
       onOpenImage={props.onOpenImage} onTransfers={props.onJumpToTransfers} onCovenants={props.onJumpToPriorityCovenants}
       customMapPositions={props.workshopMapPositions?.[activeComp.id]}

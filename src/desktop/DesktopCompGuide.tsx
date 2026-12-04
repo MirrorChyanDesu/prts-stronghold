@@ -1,18 +1,22 @@
 // 青逝痕 Tenkinoko 制作
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Share2, Sparkles, Star, Trash2 } from 'lucide-react';
-import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
+import { ALL_CORE_COVENANT_NAMES, TRANSFER_ITEM_RECIPES, type MetaCompGuide, type TransferItemRecipe } from '../data/strongholdData';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { equipmentNames, isCorrection, mentionedOperators, type GuideOperator } from '../mobile/guideContent';
 import { StrategyBadge } from '../components/StrategyBadge';
+import { CovenantEmblemSvg, TransferEquipmentSvg } from '../components/StrongholdSvgIcons';
 import { DesktopDialog } from './DesktopDialog';
+import { EquipIcon } from './EquipIcon';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
 import { DerivedText } from '../components/DerivedText';
 import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
 import { CompCommentsPanel } from '../components/CompCommentsPanel';
 import { prefetchCompComments, type PlazaSession } from '../shared/plazaApi';
 import { createPreferredShareCode } from '../shared/lineupShareCode';
+import type { BattleReport } from './battleReportData';
+import { buildCompGuideTacticalBrief } from './compGuideTacticalBrief';
 import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from './lineupWorkshopModel';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
 import { useResolvedLineupImage } from './lineupImageStore';
@@ -26,6 +30,38 @@ const sessionGeneratedInfographicCache = new Map<string, string>();
 function EquipmentText({ text }: { text: string }) {
   const pattern = new RegExp(`(${equipmentNames.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g');
   return <>{text.split(pattern).map((part, index) => equipmentNames.includes(part) ? <mark key={index}>{part}</mark> : part)}</>;
+}
+
+function TransferRecipeModalCard({ recipe: r, matched }: { recipe: TransferItemRecipe; matched: boolean }) {
+  return (
+    <article className={`d-transfer-modal-card${matched ? ' is-matched' : ''}`}>
+      <div className="d-transfer-modal-head">
+        <span className="d-transfer-modal-cat">{r.category}</span>
+        <div className="d-inline">
+          {r.isNew && <span className="d-transfer-modal-new">NEW</span>}
+          {matched && <span className="d-transfer-modal-badge">本阵容关联</span>}
+        </div>
+      </div>
+      <div className="d-transfer-modal-formula">
+        <TransferEquipmentSvg itemKey="变形同构体" tier="VI" size={34} />
+        <span className="d-formula-op">+</span>
+        <span className="d-transfer-modal-part">
+          <TransferEquipmentSvg itemKey={r.baseEquipmentName} tier={r.equipmentTier} size={34} />
+          <small>{r.baseEquipmentName}</small>
+        </span>
+        <span className="d-formula-op">=</span>
+        <span className="d-transfer-modal-result">
+          <CovenantEmblemSvg name={r.targetCovenant} size={20} />
+          <strong>{r.targetCovenant}</strong>
+        </span>
+      </div>
+      <div className="d-transfer-modal-meta">
+        <span>白嫖干员：{r.freeSourceOperators.join(' / ') || '商店购买'}</span>
+        <span>推荐给：{r.bestRecipients.join(' / ')}</span>
+      </div>
+      <p className="d-transfer-modal-note">{r.tacticalNote}</p>
+    </article>
+  );
 }
 
 const guideTabs = ['打法与出装', '阵容评论', '全回合轴'] as const;
@@ -42,7 +78,7 @@ function parseHeaderCovenant(raw: string) {
 
 interface Props {
   comp: MetaCompGuide; evaluations: CompBanEvaluation[]; bans: BanPickState; round: number;
-  liveRound?: number | null; autoFollowRound?: boolean; onToggleAutoFollow?(): void;
+  liveRound?: number | null; liveReport?: BattleReport | null; autoFollowRound?: boolean; onToggleAutoFollow?(): void;
   onRound(round: number): void; onSelectComp(id: string): void; onBack(): void;
   onOpenImage(url: string, title: string): void; onTransfers?(): void; onCovenants?: () => void;
   customMapPositions?: Record<string, WorkshopFormation[]>;
@@ -58,11 +94,11 @@ interface Props {
   onCommentCountChange?(compId: string, count: number): void;
 }
 
-export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '打法与出装', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange }: Props) {
+export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '打法与出装', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
-  const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'mapPositions' | null>(null);
+  const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'transfers' | 'mapPositions' | null>(null);
   const [operator, setOperator] = useState<GuideOperator | null>(null);
   const [tab, setTab] = useState<(typeof guideTabs)[number]>(defaultTab);
   const [hasVisitedComments, setHasVisitedComments] = useState(defaultTab === '阵容评论');
@@ -78,6 +114,20 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
   const phaseIndex = phaseOverride ?? automaticIndex;
   const phase = comp.phases[phaseIndex] || comp.phases[0];
   const evaluation = useMemo(() => evaluateCompUnderBans(comp, bans), [comp, bans]);
+  const brief = useMemo(
+    () => buildCompGuideTacticalBrief({ comp, phaseIndex, round, bans, evaluation, liveReport }),
+    [bans, comp, evaluation, liveReport, phaseIndex, round],
+  );
+  const matchedTransferSet = useMemo(() => new Set(brief.matchedTransferRecipeIds), [brief.matchedTransferRecipeIds]);
+  const transferRecipeGroups = useMemo(() => {
+    const matched: TransferItemRecipe[] = [];
+    const others: TransferItemRecipe[] = [];
+    for (const r of TRANSFER_ITEM_RECIPES) {
+      if (matchedTransferSet.has(r.id)) matched.push(r);
+      else others.push(r);
+    }
+    return { matched, others };
+  }, [matchedTransferSet]);
   const hasBanConflict = evaluation.status === 'blocked' || evaluation.blockedReasons.length > 0;
   const configuredMaps = useMemo(() => getConfiguredWorkshopMaps(customMapPositions), [customMapPositions]);
   const hasCustomMaps = configuredMaps.length > 0;
@@ -139,7 +189,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
     () => (phaseOverride === null ? mentionedOperators(action) : []),
     [action, phaseOverride],
   );
-  const dialogTitle = operator?.name || ({ strategy: '完整打法与适用条件', equipment: '核心装备与技能', mapPositions: '站位预览' }[dialog || 'strategy']);
+  const dialogTitle = operator?.name || ({ strategy: '完整打法与适用条件', equipment: '核心装备与技能', transfers: '盟约转职合成速查', mapPositions: '站位预览' }[dialog || 'strategy']);
   const handleCopyShareCode = async () => {
     if (shareFeedback === 'busy') return;
     setShareFeedback('busy');
@@ -256,17 +306,230 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
           <div className="d-phase-header"><div className="d-phase-toolbar"><div className="d-phase-tabs" aria-label="阵容阶段">
             {comp.phases.map((item, index) => <button key={item.phaseName} aria-pressed={phaseIndex === index} title={item.phaseName} onClick={() => setPhaseOverride(index === automaticIndex ? null : index)}>{index + 1} · {item.rounds}</button>)}
           </div><section className="d-bench" aria-label="整备区"><strong>整备区</strong><div className="d-bench-ops">
-            {phase.benchOperators.map((op, index) => <button key={`${op.name}-${index}`} aria-label={`查看${op.name}详情`} onClick={() => setOperator({ ...op, role: '整备区' })}><OperatorAvatar name={op.name} tier={op.tier} size="sm" showTier={false} /></button>)}
+            {phase.benchOperators.map((op, index) => <button key={`${op.name}-${index}`} aria-label={`查看${op.name}详情`} onClick={() => setOperator({ ...op, role: '整备区' })}><OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} /></button>)}
           </div>{!phase.benchOperators.length && <span className="d-muted">无需固定挂件 · 留对子</span>}</section></div></div>
           <div className="d-phase-body" key={`${comp.id}-${phaseIndex}`}>
             <div className="d-section-head d-phase-name"><h3>{phase.phaseName} <small>上场 {phase.fieldOperators.length} 人</small></h3>{phaseOverride !== null ? <button className="d-text-button" onClick={() => setPhaseOverride(null)}>返回 R{round} 对应阶段</button> : <span className="d-muted">{phase.shopTier}</span>}</div>
             <div className="d-field-ops">{phase.fieldOperators.map((op, index) => <TacticalOperatorCard key={`${op.name}-${index}`} compId={comp.id} operator={op}
               className="d-deploy-card" focused={focused.some(name => op.name.includes(name))} onClick={() => setOperator(op)} />)}</div>
             <div className="d-tactical-brief">
-              <section><h3>目标盟约与阶段操作</h3><p className="d-phase-target">{phase.covenantTarget}</p><ul className="d-key-actions">{phase.keyActions.map((line, index) => <li key={index}>{line}</li>)}</ul></section>
-              <section><div className="d-section-head"><h3>核心装备与技能</h3><button className="d-text-button" onClick={() => setDialog('equipment')}>完整配装</button></div>
-                <p className="d-loadout-summary"><EquipmentText text={loadoutSummary(comp)} /></p>
-                <ul className="d-key-actions">{comp.equipmentTips.filter(tip => !isCorrection(tip)).slice(0, 2).map((tip, index) => <li key={index}><EquipmentText text={firstSentence(tip)} /></li>)}</ul>
+              <section className="d-brief-card d-brief-ops-card">
+                <div className="d-section-head">
+                  <h3>目标盟约与阶段操作</h3>
+                  {phase.covenantTarget && <span className="d-brief-target-pill">{phase.covenantTarget}</span>}
+                </div>
+                {brief.covenantChips.length > 0 && (
+                  <div className="d-brief-cov-strip">
+                    {brief.covenantChips.map(chip => (
+                      <span
+                        key={chip.name}
+                        className={`d-brief-cov-chip${chip.active ? ' is-active' : ''}${chip.isCore ? ' is-core' : ''}${chip.isBanned ? ' is-banned' : ''}`}
+                        title={chip.isBanned ? `${chip.name}（本局已禁选）` : `${chip.name} ${chip.count}/${chip.threshold}`}
+                      >
+                        <CovenantEmblemSvg name={chip.name} size={14} />
+                        <strong>{chip.name}</strong>
+                        <em>{chip.count}/{chip.threshold}</em>
+                        {chip.isBanned && <small>禁</small>}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {brief.actionBullets.length > 0 && (
+                  <ul className="d-key-actions">
+                    {brief.actionBullets.map((line, index) => (
+                      <li key={index}><DerivedText text={line} /></li>
+                    ))}
+                  </ul>
+                )}
+                <div className="d-brief-transition">
+                  {brief.transitionCard.kind === 'next-phase' ? (() => {
+                    const tc = brief.transitionCard;
+                    return (
+                      <>
+                        <div className="d-brief-transition-head">
+                          <strong>下一阶段预告 · {tc.nextPhaseLabel}</strong>
+                          <div className="d-brief-transition-actions">
+                            <span className="d-brief-tier-tag">{tc.nextShopTier}</span>
+                            <button
+                              type="button"
+                              className="d-text-button"
+                              onClick={() => setPhaseOverride(tc.nextPhaseIndex === automaticIndex ? null : tc.nextPhaseIndex)}
+                            >
+                              预看阶段 →
+                            </button>
+                          </div>
+                        </div>
+                        {tc.incomingOps.length > 0 && (
+                          <div className="d-brief-incoming-row">
+                            <span className="d-brief-row-label">新抓上阵</span>
+                            <div className="d-brief-op-chips">
+                              {tc.incomingOps.map(op => (
+                                <button
+                                  key={op.name}
+                                  type="button"
+                                  className={`d-brief-op-chip${op.isCore ? ' is-core' : ''}${op.inShop ? ' is-in-shop' : ''}`}
+                                  onClick={() => setOperator({ name: op.name, tier: op.tier || '', role: op.isCore ? '核心补强' : '下阶上阵' })}
+                                >
+                                  <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />
+                                  <span className="d-brief-op-name">{op.name}</span>
+                                  {op.isCore && <i className="d-brief-op-tag">核</i>}
+                                  {op.poolRemaining !== null && (
+                                    <em className="d-brief-pool-tag">{op.inShop ? '商店有' : `余${op.poolRemaining}`}</em>
+                                  )}
+                                </button>
+                              ))}
+                              {tc.overflowIncomingCount > 0 && (
+                                <span className="d-brief-more">+{tc.overflowIncomingCount}人</span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        {tc.outgoingOps.length > 0 && (
+                          <p className="d-brief-outgoing">过渡换下：{tc.outgoingOps.join('、')}</p>
+                        )}
+                        {tc.incomingOps.length === 0 && tc.outgoingOps.length === 0 && tc.nextCovenantTarget && (
+                          <p className="d-brief-outgoing">下阶目标：{tc.nextCovenantTarget}</p>
+                        )}
+                      </>
+                    );
+                  })() : (() => {
+                    const tc = brief.transitionCard;
+                    return (
+                      <>
+                        <div className="d-brief-transition-head">
+                          <strong>终局决战检视 · R14~R15</strong>
+                        </div>
+                        {tc.livePoolWatch.length > 0 && (
+                          <div className="d-brief-incoming-row">
+                            <span className="d-brief-row-label">实时牌池余量</span>
+                            <div className="d-brief-op-chips">
+                              {tc.livePoolWatch.map(op => (
+                                <button
+                                  key={op.name}
+                                  type="button"
+                                  className={`d-brief-op-chip${op.inShop ? ' is-in-shop' : ''}`}
+                                  onClick={() => setOperator({ name: op.name, tier: op.tier || '', role: '终局追卡' })}
+                                >
+                                  <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />
+                                  <span className="d-brief-op-name">{op.name}</span>
+                                  <em className="d-brief-pool-tag">
+                                    {op.inShop ? `商店已刷 · 余${op.remaining}/${op.total}` : `余${op.remaining}/${op.total}`}
+                                  </em>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {tc.benchFlexOps.length > 0 && (
+                          <div className="d-brief-incoming-row">
+                            <span className="d-brief-row-label">灵动/挂件位：</span>
+                            <div className="d-brief-op-chips">
+                              {tc.benchFlexOps.map(op => (
+                                <button
+                                  key={op.name}
+                                  type="button"
+                                  className="d-brief-op-chip"
+                                  onClick={() => setOperator({ name: op.name, tier: op.tier || '', role: op.role })}
+                                >
+                                  <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />
+                                  <span className="d-brief-op-name">{op.name}</span>
+                                  {op.role && <em className="d-brief-pool-tag">{op.role}</em>}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {tc.pivotAdvice ? (
+                          <p className="d-brief-pivot">变阵/补位：{tc.pivotAdvice}</p>
+                        ) : tc.bossRoundTip ? (
+                          <p className="d-brief-pivot"><DerivedText text={tc.bossRoundTip} /></p>
+                        ) : null}
+                      </>
+                    );
+                  })()}
+                </div>
+              </section>
+
+              <section className="d-brief-card d-brief-equip-card">
+                <div className="d-section-head">
+                  <h3>核心装备与转职</h3>
+                  <div className="d-inline">
+                    <button type="button" className="d-text-button" onClick={() => setDialog('transfers')}>
+                      转职速查{brief.matchedTransferRecipeIds.length > 0 ? ` (${brief.matchedTransferRecipeIds.length})` : ''}
+                    </button>
+                    {brief.totalEquipmentTipsCount > 0 && (
+                      <button type="button" className="d-text-button" onClick={() => setDialog('equipment')}>
+                        完整配装 ({brief.totalEquipmentTipsCount})
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {brief.featuredLoadouts.length > 0 && (
+                  <div className="d-brief-loadout-grid">
+                    {brief.featuredLoadouts.map(item => item.kind === 'transfer' ? (
+                      <div key={item.id} className="d-brief-recipe-card">
+                        <div className="d-brief-formula-row">
+                          <TransferEquipmentSvg itemKey="变形同构体" tier="VI" size={26} />
+                          <span className="d-formula-op">+</span>
+                          {item.baseTrapId
+                            ? <EquipIcon trapId={item.baseTrapId} name={item.baseEquipName} size={26} />
+                            : <TransferEquipmentSvg itemKey={item.baseEquipName} tier={item.equipTier as 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI'} size={26} />}
+                          <span className="d-formula-op">→</span>
+                          <span className="d-formula-cov">
+                            <CovenantEmblemSvg name={item.targetCovenant} size={14} />
+                            {item.targetCovenant}转
+                          </span>
+                        </div>
+                        <div className="d-brief-recipe-meta">
+                          <strong>变形同构体 + {item.baseEquipName}（{item.equipTier}阶）</strong>
+                          <small>
+                            推荐给：{item.recipients.join(' / ')}
+                            {item.freeSources.length ? ` · 抓${item.freeSources.join('/')}白送` : ''}
+                          </small>
+                        </div>
+                      </div>
+                    ) : (
+                      <div key={item.trapId || item.name} className="d-brief-equip-item">
+                        <EquipIcon trapId={item.trapId} name={item.name} size={28} />
+                        <div className="d-brief-equip-meta">
+                          <div className="d-brief-equip-head">
+                            <strong>{item.name}</strong>
+                            <span className="d-brief-eq-tier">{item.tier}阶</span>
+                            {item.holderOp && <em className="d-brief-eq-holder">给 {item.holderOp}</em>}
+                          </div>
+                          {item.summary && <small>{item.summary}</small>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {brief.equipmentBullets.length > 0 ? (
+                  <ul className="d-key-actions">
+                    {brief.equipmentBullets.map((tip, index) => (
+                      <li key={index}><EquipmentText text={tip} /></li>
+                    ))}
+                  </ul>
+                ) : brief.featuredLoadouts.length === 0 ? (
+                  <p className="d-loadout-summary">
+                    <EquipmentText text={loadoutSummary(comp)} />
+                    {onEditWorkshop && (
+                      <>
+                        {' '}
+                        <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊补充出装说明</button>
+                      </>
+                    )}
+                  </p>
+                ) : null}
+                {brief.prepWarnings.length > 0 && (
+                  <div className="d-brief-warnings" role="note" aria-label="局外整备与避坑提醒">
+                    <strong>局外整备 / 避坑</strong>
+                    <ul>
+                      {brief.prepWarnings.map((w, index) => (
+                        <li key={index}><EquipmentText text={w} /></li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </section>
             </div>
           </div>
@@ -336,7 +599,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
           {activeRefTab === 'map' && hasCustomMaps ? <WorkshopMapPreview mapPositions={customMapPositions!} unitTiers={unitTiers} compact onOpenFull={() => setDialog('mapPositions')} />
             : hasInfographicImage ? <button className="d-reference-image" aria-label="查看一图流攻略图" onClick={() => onOpenImage(effectiveInfographicUrl, comp.title)}><img src={effectiveInfographicUrl} alt={comp.title} onError={e => { advanceMediaElementFallback(e.currentTarget, comp.imageUrl || effectiveInfographicUrl); }} /></button>
             : <div className="w-map-preview-empty"><span>暂无自定义图，可按通用格式直出一图流</span><div className="d-inline"><button type="button" className="d-button d-small d-primary" disabled={generatingInfographic} onClick={() => void handleGenerateInfographic()}><Sparkles size={13} />{generatingInfographic ? '生成中…' : '生成标准一图流'}</button>{onEditWorkshop && <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊上传</button>}</div>{infographicError && <small className="d-muted">{infographicError}</small>}</div>}
-          {onTransfers && <div className="d-reference-footer"><button className="d-text-button d-action-link-pill" onClick={onTransfers}>转职配方</button></div>}
+          <div className="d-reference-footer"><button type="button" className="d-text-button d-action-link-pill" onClick={() => setDialog('transfers')}>转职配方</button></div>
         </section>
       </aside>
     </div>
@@ -348,7 +611,76 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, au
         </Suspense>
       )}
       {dialog === 'strategy' && <><h3>{comp.title}</h3><p>{comp.subtitle}</p><h3>构筑与适用条件</h3><p>{comp.coreHighlight}</p><StrategyBadge text={comp.strategist} detailed /><p>{comp.strategistTip}</p></>}
-      {dialog === 'equipment' && <div className="d-equipment-list">{comp.equipmentTips.map((tip, index) => <article key={index} className={isCorrection(tip) ? 'is-correction' : ''}><div>{mentionedOperators(tip).slice(0, 2).map(name => <OperatorAvatar key={name} name={name} size="sm" />)}</div><p><EquipmentText text={tip} /></p></article>)}</div>}
+      {dialog === 'equipment' && (
+        <div className="d-equipment-list">
+          {comp.equipmentTips.length > 0 ? comp.equipmentTips.map((tip, index) => (
+            <article key={index} className={isCorrection(tip) ? 'is-correction' : ''}>
+              <div>{mentionedOperators(tip).slice(0, 2).map(name => <OperatorAvatar key={name} name={name} size="sm" />)}</div>
+              <p><EquipmentText text={tip} /></p>
+            </article>
+          )) : (
+            <p className="d-muted">当前阵容暂未填写独立配装长文，可参考阶段出装标签或前往工坊补充。</p>
+          )}
+        </div>
+      )}
+      {dialog === 'transfers' && (
+        <div className="d-transfers-dialog">
+          <div className="d-transfers-toolbar">
+            <span>
+              六本商店直购或抓<strong>缪尔赛思</strong>送「变形同构体」 · 共 {TRANSFER_ITEM_RECIPES.length} 条转职公式
+            </span>
+            {onTransfers && (
+              <button
+                type="button"
+                className="d-button d-small"
+                onClick={() => {
+                  close();
+                  onTransfers();
+                }}
+              >
+                前往战术资料完整页
+              </button>
+            )}
+          </div>
+          {transferRecipeGroups.matched.length > 0 && (
+            <section className="d-transfers-section">
+              <div className="d-transfers-section-head">
+                <h4>本阵容关联转职</h4>
+                <span className="d-transfers-match-badge">优先推荐 · {transferRecipeGroups.matched.length} 项</span>
+              </div>
+              <div className="d-transfers-grid">
+                {transferRecipeGroups.matched.map(r => (
+                  <TransferRecipeModalCard key={r.id} recipe={r} matched />
+                ))}
+              </div>
+            </section>
+          )}
+          <section className="d-transfers-section">
+            <div className="d-transfers-section-head">
+              <h4>{transferRecipeGroups.matched.length > 0 ? '全部其余转职配方' : '全部转职合成配方'}</h4>
+            </div>
+            <div className="d-transfers-grid">
+              {transferRecipeGroups.others.map(r => (
+                <TransferRecipeModalCard key={r.id} recipe={r} matched={false} />
+              ))}
+            </div>
+          </section>
+          {onTransfers && (
+            <div className="d-transfers-footer">
+              <button
+                type="button"
+                className="d-text-button"
+                onClick={() => {
+                  close();
+                  onTransfers();
+                }}
+              >
+                前往战术资料完整页
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {dialog === 'mapPositions' && customMapPositions && <div className="w-dialog-wide"><WorkshopMapPreview mapPositions={customMapPositions} unitTiers={unitTiers} /></div>}
     </DesktopDialog>}
   </div>;

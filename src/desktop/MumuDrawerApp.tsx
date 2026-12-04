@@ -74,6 +74,16 @@ import { computeOperatorOdds } from './deckPoolMath';
 import { HotUpdateControl } from './HotUpdateControl';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
 import { applyDesktopTheme, getTerminalThemeMeta, nextTerminalTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
+import {
+  applyFontScale,
+  getFontScaleMeta,
+  nextFontScale,
+  readFontScale,
+  resolveFontScaleShortcut,
+  stepFontScale,
+  subscribeFontScale,
+  type FontScaleId,
+} from '../shared/fontScale';
 import './desktop.css';
 import './battleReports.css';
 import './mumuDrawer.css';
@@ -183,6 +193,30 @@ export default function MumuDrawerApp({
   const handleToggleTheme = () => {
     setDesktopTheme(applyDesktopTheme(nextTerminalTheme(desktopTheme)));
   };
+  const [fontScale, setFontScale] = useState<FontScaleId>(() => readFontScale());
+  useEffect(() => subscribeFontScale(setFontScale), []);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const target = e.target;
+      const isEditableTarget = target instanceof HTMLElement && (
+        target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+      );
+      const act = resolveFontScaleShortcut({
+        key: e.key,
+        code: e.code,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isEditableTarget,
+      });
+      if (!act) return;
+      e.preventDefault();
+      setFontScale(applyFontScale(act === 'reset' ? 'std' : stepFontScale(readFontScale(), act === 'up' ? 1 : -1)));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [activeTab, setActiveTab] = useState<DrawerTab>('overview');
   const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('rounds');
   const [openedKey, setOpenedKey] = useState<string | null>(null);
@@ -1091,6 +1125,14 @@ export default function MumuDrawerApp({
               </button>
             );
           })()}
+          <button
+            type="button"
+            className={`mumu-foot-btn${fontScale !== 'std' ? ' is-active' : ''}`}
+            onClick={() => setFontScale(applyFontScale(nextFontScale(fontScale)))}
+            title={`当前字号：${getFontScaleMeta(fontScale).label}（点击切换 标准 / 护眼大字 / 超大字）`}
+          >
+            Aa {getFontScaleMeta(fontScale).shortLabel}
+          </button>
           {onOpenTickets && (
             <button
               type="button"

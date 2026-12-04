@@ -20,6 +20,7 @@ import {
   ShieldBan,
   SlidersHorizontal,
   Star,
+  Type,
   User,
   Wifi,
   X,
@@ -86,6 +87,7 @@ import {
 import { importLineupFromShareInput } from '../shared/lineupShareCode';
 import { workshopLineupToMetaCompGuide } from '../desktop/lineupWorkshopModel';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from '../desktop/desktopTheme';
+import { applyFontScale, FONT_SCALES, readFontScale, subscribeFontScale, type FontScaleId } from '../shared/fontScale';
 import './mobile.css';
 import { MobileHotUpdateControl, type MobileHotUpdateSummary } from './MobileHotUpdateControl';
 import './telemetryMobile.css';
@@ -128,6 +130,8 @@ export default function MobileApp() {
   const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setThemeId), []);
   const handleSelectTheme = (next: DesktopThemeId) => setThemeId(applyDesktopTheme(next));
+  const [fontScale, setFontScale] = useState<FontScaleId>(() => readFontScale());
+  useEffect(() => subscribeFontScale(setFontScale), []);
   const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
   const [plazaSyncing, setPlazaSyncing] = useState(false);
@@ -1090,6 +1094,28 @@ export default function MobileApp() {
                   >
                     <span className={`m-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
                     <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="m-sysmenu-theme-row m-sysmenu-font-row">
+            <span className="m-sysmenu-row-label"><Type size={14} /><span>字号大小</span></span>
+            <div className="m-sysmenu-font-seg" role="radiogroup" aria-label="切换界面字号">
+              {FONT_SCALES.map((f) => {
+                const active = fontScale === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={active ? 'is-active' : undefined}
+                    title={f.description}
+                    onClick={() => setFontScale(applyFontScale(f.id))}
+                  >
+                    <strong>{f.label}</strong>
+                    <small>{f.percentLabel}</small>
                   </button>
                 );
               })}

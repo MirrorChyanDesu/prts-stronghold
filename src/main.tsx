@@ -3,7 +3,9 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {AppErrorBoundary} from './components/AppErrorBoundary';
 import {initDesktopTheme} from './desktop/desktopTheme';
+import {initFontScale} from './shared/fontScale';
 import './index.css';
+import './shared/fontScale.css';
 
 initDesktopTheme();
 
@@ -17,6 +19,7 @@ if (isHud) {
   document.body.classList.remove('bg-[#0B0E14]');
   document.body.style.background = 'transparent';
 }
+initFontScale();
 const mobile =
   searchParams.get('mobile') === '1' ||
   /Android|iPhone/i.test(navigator.userAgent);

@@ -1,0 +1,275 @@
+import { TRANSFER_ITEM_RECIPES, ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
+import { getActiveSeasonCatalog, type SeasonCatalog } from '../data/seasonCatalog';
+import { computeLineupAlliances, metaCompGuideToWorkshopLineup } from './lineupWorkshopModel';
+import { loadoutSummary } from '../components/guidePresentation';
+import { isCorrection } from '../mobile/guideContent';
+import type { BanPickState, CompBanEvaluation } from '../utils/tacticalLogic';
+import type { BattleReport } from './battleReportData';
+
+export interface GuideStageCovenantChip {
+  name: string;
+  count: number;
+  threshold: number;
+  active: boolean;
+  isCore: boolean;
+  isBanned: boolean;
+}
+
+export interface GuideIncomingOpChip {
+  name: string;
+  tier?: string;
+  isCore: boolean;
+  poolRemaining: number | null;
+  inShop: boolean;
+}
+
+export type GuideTransitionCard =
+  | {
+      kind: 'next-phase';
+      nextPhaseIndex: number;
+      nextPhaseLabel: string;
+      nextPhaseName: string;
+      nextShopTier: string;
+      nextCovenantTarget: string;
+      incomingOps: GuideIncomingOpChip[];
+      overflowIncomingCount: number;
+      outgoingOps: string[];
+    }
+  | {
+      kind: 'endgame';
+      pivotAdvice: string;
+      benchFlexOps: Array<{ name: string; tier?: string; role: string }>;
+      livePoolWatch: Array<{ name: string; tier?: string; remaining: number; total: number; inShop: boolean }>;
+      bossRoundTip: string;
+    };
+
+export type GuideFeaturedLoadoutItem =
+  | {
+      kind: 'transfer';
+      id: string;
+      baseEquipName: string;
+      baseTrapId: string;
+      equipTier: string;
+      targetCovenant: string;
+      freeSources: string[];
+      recipients: string[];
+      stageBound: boolean;
+    }
+  | {
+      kind: 'equip';
+      trapId: string;
+      name: string;
+      tier: number;
+      category: string;
+      covenant: string;
+      holderOp?: string;
+      summary: string;
+      stageBound: boolean;
+    };
+
+export interface CompGuideTacticalBrief {
+  covenantChips: GuideStageCovenantChip[];
+  actionBullets: string[];
+  hasMoreActions: boolean;
+  transitionCard: GuideTransitionCard;
+  featuredLoadouts: GuideFeaturedLoadoutItem[];
+  equipmentBullets: string[];
+  totalEquipmentTipsCount: number;
+  isSynthesizedEquipmentFallback: boolean;
+  prepWarnings: string[];
+  matchedTransferRecipeIds: string[];
+}
+
+export interface BuildCompGuideBriefInput {
+  comp: MetaCompGuide;
+  phaseIndex: number;
+  round: number;
+  bans: BanPickState;
+  evaluation: CompBanEvaluation;
+  liveReport?: BattleReport | null;
+  catalog?: SeasonCatalog;
+}
+
+type Phase = MetaCompGuide['phases'][number];
+const coreCovenants = new Set<string>(ALL_CORE_COVENANT_NAMES);
+const normalizeName = (name: string) => name.replace(/["'“”「」\s]/g, '');
+const uniqueLines = (lines: string[]) => [...new Set(lines.map(line => line.trim()).filter(Boolean))];
+const romanTiers = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+const tierRank = (tier?: string) => /^[1-6]$/.test(tier ?? '') ? Number(tier) : romanTiers.indexOf(tier ?? '') + 1;
+const coreFirst = (a: GuideIncomingOpChip, b: GuideIncomingOpChip) =>
+  Number(b.isCore) - Number(a.isCore) || tierRank(b.tier) - tierRank(a.tier);
+
+function stageCovenants(comp: MetaCompGuide, index: number, catalog: SeasonCatalog, bans: BanPickState) {
+  const lineup = metaCompGuideToWorkshopLineup(comp, catalog);
+  const stageId = lineup.stages[index]?.id ?? lineup.stages[0]?.id ?? 'early';
+  const counts = new Map(computeLineupAlliances(lineup, stageId, catalog).map(a => [a.name, a.count]));
+  const target = comp.phases[index].covenantTarget;
+  for (const [, number, name] of target.matchAll(/(\d+)\s*([^\s/、，,+＋（(]+)/g)) {
+    if (Object.hasOwn(catalog.covenantThresholds, name) || coreCovenants.has(name)) {
+      counts.set(name, Math.max(counts.get(name) ?? 0, Number(number)));
+    }
+  }
+  const chips = [...counts].filter(([, count]) => count > 0).map(([name, count]) => {
+    const catalogCore = catalog.coreCovenants.includes(name);
+    const threshold = catalog.covenantThresholds[name] ?? (catalogCore ? 3 : 2);
+    return { name, count, threshold, active: count >= threshold, isCore: catalogCore || coreCovenants.has(name),
+      isBanned: bans.bannedCovenants.includes(name) };
+  }).sort((a, b) => Number(b.active) - Number(a.active) || Number(b.isCore) - Number(a.isCore)
+    || b.count - a.count || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+  const relevant = chips.filter(chip => chip.active || target.includes(chip.name) || comp.covenants.some(c => c.includes(chip.name)));
+  return (relevant.length ? relevant : chips).slice(0, 6);
+}
+
+function stageActions(comp: MetaCompGuide, phase: Phase): string[] {
+  const actions = uniqueLines(phase.keyActions);
+  if (actions.length) return actions;
+  const range = phase.rounds.match(/(\d+)\s*[~-]\s*(\d+)/) ?? phase.rounds.match(/(\d+)/);
+  if (range) {
+    const first = Number(range[1]);
+    const last = Number(range[2] ?? first);
+    const pace = comp.roundPace.filter(r => r.round >= first && r.round <= last && r.action.trim())
+      .map(r => `R${r.round}（${r.tier}本）：${r.action.trim()}`);
+    if (pace.length) return uniqueLines(pace).slice(0, 3);
+  }
+  return uniqueLines([comp.strategistTip]);
+}
+
+function transition(input: BuildCompGuideBriefInput, index: number): GuideTransitionCard {
+  const { comp, liveReport, evaluation, round } = input;
+  const phase = comp.phases[index];
+  const last = comp.phases[comp.phases.length - 1];
+  const coreNames = new Set([
+    ...comp.coverOps ?? [], ...comp.banPolicy?.criticalOperators ?? [],
+    ...[...phase.fieldOperators, ...last.fieldOperators].filter(o => /核心|主C/.test(o.role)).map(o => o.name),
+  ].map(normalizeName));
+  const self = liveReport?.self ?? null;
+  const pool = new Map((liveReport?.deckPool?.operators ?? []).map(o => [normalizeName(o.name), {
+    remaining: o.remaining, total: o.totalCopies,
+    inShop: self === null ? o.inShopSeats.length > 0 : o.inShopSeats.includes(self),
+  }]));
+  const next = comp.phases[index + 1];
+  if (next) {
+    const currentNames = new Set(phase.fieldOperators.map(o => normalizeName(o.name)));
+    const nextNames = new Set(next.fieldOperators.map(o => normalizeName(o.name)));
+    const incoming = next.fieldOperators.filter(o => !currentNames.has(normalizeName(o.name))).map(o => {
+      const entry = pool.get(normalizeName(o.name));
+      return { name: o.name, tier: o.tier, isCore: coreNames.has(normalizeName(o.name)) || /核心|主C/.test(o.role),
+        poolRemaining: entry?.remaining ?? null, inShop: entry?.inShop ?? false };
+    }).sort(coreFirst);
+    return {
+      kind: 'next-phase', nextPhaseIndex: index + 1, nextPhaseLabel: `${index + 2} · ${next.rounds}`,
+      nextPhaseName: next.phaseName, nextShopTier: next.shopTier, nextCovenantTarget: next.covenantTarget,
+      incomingOps: incoming.slice(0, 6), overflowIncomingCount: Math.max(0, incoming.length - 6),
+      outgoingOps: phase.fieldOperators.filter(o => !nextNames.has(normalizeName(o.name))).slice(0, 5).map(o => o.name),
+    };
+  }
+  const flex = [
+    ...phase.benchOperators.map(o => ({ name: o.name, tier: o.tier, role: o.note?.trim() || '整备挂件' })),
+    ...phase.fieldOperators.filter(o => !coreNames.has(normalizeName(o.name)) && /灵动|摇摆|补位|替补|挂件|对策|过渡/.test(`${o.role} ${o.note ?? ''}`))
+      .map(o => ({ name: o.name, tier: o.tier, role: o.role || '灵动位' })),
+  ];
+  const watch = phase.fieldOperators.flatMap(o => {
+    const entry = pool.get(normalizeName(o.name));
+    return entry ? [{ name: o.name, tier: o.tier, isCore: coreNames.has(normalizeName(o.name)), ...entry }] : [];
+  }).sort((a, b) => Number(b.isCore) - Number(a.isCore) || tierRank(b.tier) - tierRank(a.tier));
+  const bossTip = (bossRound: number) => comp.roundPace.find(r => r.round === bossRound)?.action.trim();
+  return {
+    kind: 'endgame',
+    pivotAdvice: evaluation.pivotAdvice.trim() || comp.coreHighlight.split(/[（）()。；;，,\n]/)
+      .find(clause => /灵动|补位|替补|外援|可选|按局势/.test(clause))?.trim() || '',
+    benchFlexOps: flex.filter((o, i) => flex.findIndex(f => normalizeName(f.name) === normalizeName(o.name)) === i).slice(0, 5),
+    livePoolWatch: watch.slice(0, 5).map(({ isCore, ...entry }) => entry),
+    bossRoundTip: bossTip(round === 15 ? 15 : 14) || bossTip(14) || bossTip(15)
+      || comp.roundPace.at(-1)?.action.trim() || comp.strategistTip.trim(),
+  };
+}
+
+function loadouts(comp: MetaCompGuide, phase: Phase, catalog: SeasonCatalog) {
+  const fields = comp.phases.flatMap(p => p.fieldOperators);
+  const operators = comp.phases.flatMap(p => [...p.fieldOperators, ...p.benchOperators]);
+  const names = [...new Set(operators.map(o => o.name))];
+  const stageText = [phase.covenantTarget, ...phase.keyActions, ...phase.fieldOperators.map(o => `${o.name}：${o.note ?? ''}`)].join('\n');
+  const compText = [loadoutSummary(comp), comp.coreHighlight, ...comp.equipmentTips, ...comp.covenants, ...fields.map(o => o.note ?? '')].join('\n');
+  const cleanName = (name: string) => name.replace(/★$/, '').trim();
+  const stageFirst = (a: { stageBound: boolean }, b: { stageBound: boolean }) => Number(b.stageBound) - Number(a.stageBound);
+  const recipes = [...TRANSFER_ITEM_RECIPES].sort((a, b) => b.baseEquipmentName.length - a.baseEquipmentName.length);
+  const transfers = recipes.flatMap(recipe => {
+    const keywords = [recipe.baseEquipmentName, `${recipe.targetCovenant}转`, `转${recipe.targetCovenant}`];
+    const matches = (text: string) => keywords.some(word => text.includes(word));
+    const stageBound = matches(stageText);
+    if (!stageBound && !matches(compText)) return [];
+    const notes = operators.flatMap(o => (o.note ?? '').split('\n').filter(matches).map(text => ({ owner: o.name, text })));
+    const tips = comp.equipmentTips.flatMap(tip => tip.split('\n')).filter(matches);
+    const recipients = names.filter(name => {
+      const owned = notes.some(note => note.owner === name);
+      if (recipe.freeSourceOperators.includes(name)) {
+        const equipped = (text: string) => ['给', '交给', '装给'].some(verb => text.includes(verb + name) || text.includes(verb + '【' + name + '】'))
+          || ['装备', '携带', '佩戴'].some(verb => text.includes(name + verb));
+        return tips.some(equipped) || notes.some(note => equipped(note.text)
+          || (note.owner === name && /装备|携带|佩戴/.test(note.text)));
+      }
+      return owned || recipe.bestRecipients.includes(name) || tips.some(line => line.includes(name)) || notes.some(note => note.text.includes(name));
+    });
+    return [{
+      kind: 'transfer' as const, id: recipe.id, baseEquipName: recipe.baseEquipmentName,
+      baseTrapId: catalog.equips.find(eq => cleanName(eq.name) === recipe.baseEquipmentName)?.trapId ?? '',
+      equipTier: recipe.equipmentTier, targetCovenant: recipe.targetCovenant, freeSources: recipe.freeSourceOperators,
+      recipients: recipients.length ? recipients.slice(0, 3) : recipe.bestRecipients.slice(0, 2), stageBound,
+    }];
+  }).sort(stageFirst);
+
+  const represented = new Set(transfers.map(t => t.baseEquipName));
+  if (transfers.length) represented.add('变形同构体');
+  const byName = new Map<string, SeasonCatalog['equips'][number]>();
+  for (const eq of catalog.equips) {
+    const name = cleanName(eq.name);
+    if (name && (!byName.has(name) || byName.get(name)!.name.endsWith('★') && !eq.name.endsWith('★'))) byName.set(name, eq);
+  }
+  let remStage = stageText;
+  let remComp = compText;
+  const equips: GuideFeaturedLoadoutItem[] = [];
+  for (const [name, eq] of [...byName].sort(([a], [b]) => b.length - a.length)) {
+    const stageBound = remStage.includes(name);
+    if (!stageBound && !remComp.includes(name)) continue;
+    // 即使该装备已有转职卡，也先消耗完整词条，避免短词误命中。
+    remStage = remStage.replaceAll(name, ' ');
+    remComp = remComp.replaceAll(name, ' ');
+    if (represented.has(name)) continue;
+    const holds = (o: Phase['fieldOperators'][number]) => o.note?.includes(name);
+    const holderOp = phase.fieldOperators.find(holds)?.name ?? fields.find(holds)?.name
+      ?? names.find(op => comp.equipmentTips.some(line => line.includes(op) && line.includes(name)));
+    equips.push({ kind: 'equip', trapId: eq.trapId, name, tier: eq.tier, category: eq.category,
+      covenant: eq.covenant ?? '', holderOp, summary: eq.normalDesc.split(/[。；\n]/)[0].trim(), stageBound });
+  }
+  return { featuredLoadouts: [...transfers, ...equips.sort(stageFirst)].slice(0, 4), matchedTransferRecipeIds: transfers.map(t => t.id) };
+}
+
+export function buildCompGuideTacticalBrief(input: BuildCompGuideBriefInput): CompGuideTacticalBrief {
+  const { comp, phaseIndex, bans, evaluation } = input;
+  const catalog = input.catalog ?? getActiveSeasonCatalog();
+  if (!comp.phases.length) return {
+    covenantChips: [], actionBullets: [], hasMoreActions: false,
+    transitionCard: { kind: 'endgame', pivotAdvice: evaluation.pivotAdvice.trim(), benchFlexOps: [], livePoolWatch: [], bossRoundTip: comp.strategistTip.trim() },
+    featuredLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
+    prepWarnings: [], matchedTransferRecipeIds: [],
+  };
+  const safeIdx = Math.max(0, Math.min(comp.phases.length - 1, phaseIndex));
+  const phase = comp.phases[safeIdx];
+  const actions = stageActions(comp, phase);
+  const prepWarnings = uniqueLines([comp.strategistTip, ...comp.equipmentTips, ...phase.keyActions])
+    .filter(line => isCorrection(line) || /卸模组|下掉模组|拆模组|进图前|带[123]技能|切[123]技能|卡普通|切忌|千万别/.test(line)).slice(0, 3);
+  const tips = comp.equipmentTips.map(t => t.trim()).filter(Boolean);
+  const nonWarningTips = tips.filter(t => !prepWarnings.includes(t));
+  const stageScopedTips = nonWarningTips.filter(t => {
+    const m = /^\s*([1-9])\s*[·.、]/.exec(t);
+    return !m || Number(m[1]) === safeIdx + 1;
+  });
+  const effectiveTips = stageScopedTips.length ? stageScopedTips : nonWarningTips;
+  const equipmentBullets = effectiveTips.length ? effectiveTips.slice(0, 5) : phase.fieldOperators.filter(o => o.note?.trim())
+    .slice(0, 4).map(o => `${o.name}：${o.note!.trim().replace(/\s*\n+\s*/g, ' · ')}`);
+  return {
+    covenantChips: stageCovenants(comp, safeIdx, catalog, bans), actionBullets: actions.slice(0, 6), hasMoreActions: actions.length > 6,
+    transitionCard: transition(input, safeIdx), ...loadouts(comp, phase, catalog), equipmentBullets,
+    totalEquipmentTipsCount: tips.length, isSynthesizedEquipmentFallback: !nonWarningTips.length, prepWarnings,
+  };
+}
