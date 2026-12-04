@@ -20,7 +20,7 @@
    - **完整版（`products/stronghold/`）**：`PRTS Stronghold`（`com.prts.stronghold` / `com.prts.stronghold.mobile`），PC 5 域桌面终端 + 悬浮窗 + MuMu 贴边抽屉 + 无线副屏；Android Full 随行版（免 Root，严格不含阵容工坊与趣味工具）。
    - **纯净版（`products/telemetry/`）**：`PRTS Stronghold Lite · 卫戍战报仪`（`com.stronghold.telemetry`），仅保留战报与实时态势，剥离攻略与桌面盟约 OCR。
    - **公网网页广场（`src/plaza/` → `dist-plaza/`）**：托管于 Cloudflare Workers Static Assets（`prts-stronghold-plaza` → `https://plaza.prts325.top`），含首页、阵容广场、在线配阵与免登录卫戍图鉴。
-   - 共享源码统一经 `src/brand/productBrand.ts` 读取品牌，禁止硬编码单一产品名；全端默认启用「"全能的"可露希尔」主题并保留「工业黑金」双主题切换。
+   - 共享源码统一经 `src/brand/productBrand.ts` 读取品牌，禁止硬编码单一产品名；全端软件与网页广场统一支持四套终端主题切换（「卫戍协议终端」「乌萨斯齐心团」「"全能的"可露希尔」「工业黑金」）。
 2. **采集与原生底座**：
    - PC 端采用纯标准库 Python `PRTS-Worker`（`electron/prts_battle_core/*`）+ Windows 原生 OCR 禁选兜底 + 零注入算力采样 + Npcap 检测安装，默认管理员启动。
 3. **云端线上架构（零扣费熔断已生效）**：
@@ -81,26 +81,24 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-03 18:25（收工交接快照：EdgeOne 加速、独立诊断包、第 3 轮复盘、`v3.0.0` GitHub Release、可露希尔 README 与 `3.0.0-p5` / `3.1.0-p8` 双源热更全部闭环）
-- **同步基线提交**：`8941cdf` + 本次收工交接快照（GitHub Releases 已发布并置顶 `v3.0.0` Latest，含全四端安装包 + `.sha256` + C 盘清理脚本共 9 个资产）
-- **最新验证结果**：`npm test` **410/410 全绿**（`tsc --noEmit` + TS `218/218` + Node `118/118` + Python `74/74`）+ 真窗 `1440×900` / `1024×700` 双主题 & `390×844` 移动端看图验收通过 + 阿里云 OSS & CF KV 双源全通道实包 SHA-256 + `origin=kv` 闭环验收通过
+- **最后更新**：2026-12-04 16:15（网页广场四主题与首领档案上线、移除叠层模拟/Boss路线冗余模块、四端首屏拆包保活与安卓 VPN 防卡爆/防大退源码闭环）
+- **同步基线提交**：`850cddf`（`origin/main` 已同步；`v3.0.0` GitHub Release 仍基于 `23f5e19` 底壳）
+- **最新验证结果**：`npm test` **427/427 全绿**（`tsc --noEmit` + TS `225/225` + Node `127/127` + Python `75/75`）+ Android **9 套 Java 测试套件 3,149 项全绿** + 三端构建与 `1440×900` / `1024×700` / 网页广场 / `390×844` 四主题真窗看图验收通过
 - **线上生产实时态**：
-  - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 个人版 `50 GB/月 + 300 万请求/月` · 有效期至 `2027-01-03` · 自动续费已关 · **CNAME 接入 + 全球可用区不含中国大陆**），Cloudflare DNS 仅 DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`，免费 SSL 证书全自动签发部署，已开 **强制 HTTPS + HTTP/2 回源 + Gzip/Brotli + 离线缓存**，并启用 **5 GB/天 全站流量封顶策略（80% 告警 + 超限停服，零超额爆账风险）**；**未开**任何增值付费项（智能加速 / HTTP3 关闭）。
-  - **后端 API & 异构保底源站**：`prts-stronghold-api`（已部署最新 Version `ee9c3b40-f021-4bad-b153-5f1851eca1bc`，含 OSS `mirrorUrls` 白名单校验与防伪造 `getClientIp`），绑定回源专用域 `origin-api.prts325.top` / `origin-cdn.prts325.top`（供 EdgeOne HTTPS + 源站 Host 回源），并保留 `api.arknightsprts.ggff.net` / `cdn.arknightsprts.ggff.net` 在 Cloudflare 独立运行，实现「腾讯云 EdgeOne（主）+ Cloudflare（备）」真异构双云容灾。
-  - **网页广场**：`https://plaza.prts325.top`（经 EdgeOne 加速回源 `origin-plaza.prts325.top` → `prts-stronghold-plaza` Version `ae4a5ec4-b6af-452b-bbd8-34822344a600`，HTML 响应头 `public, max-age=0, s-maxage=300, stale-while-revalidate=600`，全站 HTML / 静态资源 / `/v1/comps/sync` / `/v1/manifest.json` 均已实测命中 `EO-Cache-Status: HIT`）。
-  - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot`（华东 1 杭州 · 标准本地冗余 · 私有 ACL），精确域名 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`，仅对 `releases/*` 开放匿名 HTTPS 只读；最小权限 RAM 密钥存本机 `work/secrets/aliyun-oss.json`（不入 Git）。
-  - **D1 阵容库（`prts-stronghold-db`）**：序列 I（`act3autochess-v3_1_1`）共 **29 套**可见线上阵容（24 套 `@官方` 森空岛精选 + 5 套玩家共创）+ 序列 0 历史 41 套。
-  - **KV + OSS `stable` 热更现网（双层 `3.x` 通道，顶层 `ui=null`）**：
-    - `stronghold/win`：`3.0.0` → **`3.0.0-p5`**（`hot-300-p5`，`2,048,959 B`，`sha256=b3977b75decae1e6…`，OSS + KV 双源）｜ `3.1.0` → **`3.1.0-p8`**（`hot-3x-p10`，`2,048,959 B`，OSS + KV 双源）
-    - `stronghold/android`：`3.0.0` → **`3.0.0-p5`**（`hot-300-p5-a`，`2,048,959 B`，`sha256=b3977b75decae1e6…`，OSS + KV 双源）｜ `3.1.0` → **`3.1.0-p5`**（`hot-3x-p8`）
-    - `telemetry/win`：`3.0.0` → **`3.0.0-p4`**（`hot-300-p5-lite`，`1,847,005 B`，`sha256=657aea6e8c09bddc…`，OSS + KV 双源）｜ `3.1.0` → `ui=null`
-    - `telemetry/android`：`3.0.0` → **`3.0.0-p4`**（`hot-300-p5-lite-a`，`1,847,005 B`，`sha256=657aea6e8c09bddc…`，OSS + KV 双源）｜ `3.1.0` → `ui=null`
-  - **最新本机底壳产物（`release/`，不入 Git）**：6 枚主线底壳（基于 `23f5e19`，PC/Android Full `3.0.0`/`3.1.0` + Lite `3.0.0`，SHA-256 见 `409a534`）+ 独立轻量网络诊断包 `PRTS-NetDiag-Android.apk`（`37,259 B`，SHA-256 `e3093f8d6cb08997…`，独立包名 `com.prts.stronghold.netdiag`，仅 `INTERNET` + `ACCESS_NETWORK_STATE` 零隐私采集）。
-- **近期核心改动（12-03）**：
-  - `1f6f726` + `aebbc23` + `23f5e19`：修复热更 `AbortError` 误判、上线阿里云杭州 OSS 双源与 15s 停滞快切/Range 续传并放量全四端 `3.0.0`；加固 Windows 便携启动器 `scripts/windows-startup.nsh` 并重打全套 6 枚底包。
-  - `4ab8990` + `8323e00`：`plaza/api/cdn.prts325.top` 零停机接入腾讯云 EdgeOne 亚太加速（回源 `origin-*.prts325.top`，保留 `.ggff.net` CF 异构保底），新增 `EO_ORIGIN_SECRET` 真实 IP 提取，并将网页广场 HTML 缓存头优化为 `s-maxage=300` 实现全站 `EO-Cache-Status: HIT`。
-  - `3d5d8e3` + `3b05aa5`：新增独立零隐私 Android 网络诊断包（`tools/android-netdiag/`）并实测定位福建移动未备案双重拦截；完成第 3 轮复盘迭代（`AGENTS.md` 维持 37 行，补齐 T3 Code 日志扫描路径）。
-  - `47feece` + `8941cdf`：发布 `v3.0.0` GitHub Release（Latest）并全面改版可露希尔主题 `README.md` + 39 张 2× 视觉套件；修复 `V3_1_1` 装备校准漏网与早期 `3.0.0` 防二次偏移、全四端顶栏放出「工单」入口并完成全通道双源热更（`3.1.0-p8` / `3.0.0-p5` / `3.0.0-p4`）实包验收。
+  - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 有效期至 `2027-01-03` · 自动续费已关 · **5 GB/天 全站流量封顶策略**），Cloudflare DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`。
+  - **后端 API & 异构保底源站**：`prts-stronghold-api`（Version `ee9c3b40-f021-4bad-b153-5f1851eca1bc`），回源 `origin-api.prts325.top` / `origin-cdn.prts325.top`，并保留 `*.arknightsprts.ggff.net` CF 异构保底。
+  - **网页广场（已同步最新 `850cddf`）**：`https://plaza.prts325.top`（`prts-stronghold-plaza` 最新 Version **`e5020961-d43d-454e-bff7-a08bb01844e7`**，已上线「卫戍协议终端」「乌萨斯齐心团」四主题浮层、Stage 3 卡片徽标零重叠与精简首领数值档案，`s-maxage=300` 边缘缓存实测通过）。
+  - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`（仅 `releases/*` 匿名只读）。
+  - **D1 阵容库（`prts-stronghold-db`）**：序列 I 共 **29 套**可见线上阵容 + 序列 0 历史 41 套。
+  - **KV + OSS `stable` 热更现网（尚未推送 `12-04` 补丁，待用户拍板热更或重打新底壳）**：
+    - `stronghold/win`：`3.0.0` → `3.0.0-p5` ｜ `3.1.0` → `3.1.0-p8`
+    - `stronghold/android`：`3.0.0` → `3.0.0-p5` ｜ `3.1.0` → `3.1.0-p5`
+    - `telemetry/win` & `telemetry/android`：`3.0.0` → `3.0.0-p4` ｜ `3.1.0` → `ui=null`
+  - **本机底壳与最新源码差异（重要边界）**：`release/` 现存 6 枚 `3.0.0`/`3.1.0` 底壳基于 `23f5e19`；`12-04` 新增的原生层修复（安卓 `StrongholdVpnService` 防空转卡爆/RFC 793 纯 `RST` 防断连大退/加速器冲突拦截、`OverlayService` 首点弹软键盘、`LanHostServer` 平板副屏主机；PC `hud-overlay.cjs` 贴底锚点恢复/关窗唤回主窗、`lan-sync.cjs` 自动 USB 隧道、双端 OCR 漏识修复）**须重打新底壳（APK + EXE）方可生效**；纯前端改动（四套主题、移除叠层模拟/Boss路线、首屏 `-53%~-61%` 拆包与切页保活、全端角标防重叠、67 外援与黑话检索）已做好旧 `3.0.0` 壳判空兼容，可直接推 UI 热更生效。
+- **近期核心改动（12-04）**：
+  - `db9ebf7` + `c56be73`：支持平板副屏主机与 PC 自动 USB 隧道、修复迷你条回 R1 失跟与双端 OCR 漏识；重设手机随行图鉴并补齐黑话/拼音检索、67 名自选外援池与单选盟约筛选。
+  - `ed32224`：剥离首屏 `operatorReference.json`（全端入口包缩减 `53%~61%`）并落地切页保活去重；修复 PC HUD 与手机迷你条状态机死角、全端与广场/一图流 8 处角标重叠；根治安卓 VPN `Selector` 空转卡爆、孤立连接 `RST` 失效大退与加速器冲突。
+  - `850cddf`：彻底清理「叠层模拟」与「Boss 路线」模块及 4.5 MB 静态图，全端软件与网页广场新增 PRTS Wiki 官方「卫戍协议终端」与「乌萨斯齐心团」主题，并将网页广场推送上线（`e5020961`）。
 - **未完成项 / 留档方案 / 下次接续第一步**：
   1. **阿里云账号充值 & 夸克网盘底包替换**：给阿里云充 ¥10~¥20 消除深圳旧 OSS 桶 `¥ -0.01` 欠费（保障 OSS + DirectMail）；将 `release/` 下 6 枚最新底包替换上传至夸克网盘（GitHub Releases 已同步发布 `v3.0.0` Latest）。
   2. **ICP 备案既定路线（路径 B）与续费提醒**：已拍板走 **路径 B**——保留 `prts325.top`（`2026-12-01` 注册于美国 Spaceship），待 60 天 ICANN 转出锁到期（**`2027-01-30`**）后转入国内实名并配合国内入门云主机完成 ICP 备案、切 EdgeOne 中国大陆加速区；腾讯云 EdgeOne 个人版自动续费已关（**`2027-01-03` 到期**，届时提前续费防断流）；`self-retrospective` 当前 `iteration_count = 3`。
