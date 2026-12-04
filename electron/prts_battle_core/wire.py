@@ -119,11 +119,12 @@ class WireDecoder:
                             offset += 1
                             continue
                     except WireError as exc:
-                        # 开局 R0/R1 的 300 帧若已完整解出 roster+banned_units，允许对齐并交由上层提取禁选。
+                        # 开局 R0/R1 的 300 帧若已解出 roster 与任一种禁选信息，允许首帧对齐。
+                        roster = exc.roster or {}
                         partial_opening = (
                             direction == "down" and message_id == 300
-                            and bool((exc.roster or {}).get('banned_units'))
-                            and exc.scene_round in (0, 1)
+                            and bool(roster.get('banned_bonds') or roster.get('banned_units'))
+                            and exc.scene_round in (None, 0, 1)
                         )
                         if not partial_opening:
                             if direction == "down" and message_id in (300, 302):

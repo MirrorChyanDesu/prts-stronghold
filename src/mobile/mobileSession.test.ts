@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { META_COMPS } from '../data/strongholdData';
+import { readBattleReport } from '../desktop/battleReportData';
+import { demoReport } from '../desktop/demo/battleReportFixture';
 import { rankCompsByBanState } from '../utils/tacticalLogic';
+import { buildLanJournalImportPayload } from './MobileLanPanel';
 import { emptySession, mobileReducer, nextOwnershipState, restoreFavorites, restoreSession, toggleFavoriteId } from './mobileSession';
 
 test('选 Ban 后推荐排除被禁主阵营，清空恢复全部方案', () => {
@@ -210,4 +213,49 @@ test('线上广场与分享码动态阵容支持选定跟打、收藏置顶、�
   const shareSession = mobileReducer(emptySession(), { type: 'choose', id: shareId });
   assert.equal('guide', shareSession.step);
   assert.equal(shareId, shareSession.compId);
+});
+
+test('applyLanSync 支持线上广场阵容选定与 buildLanJournalImportPayload 兼容 PC/平板 Boss 战报转换', () => {
+  const plazaId = 'plaza-test-99';
+  const synced = mobileReducer(emptySession(), {
+    type: 'applyLanSync',
+    bannedCovenants: ['炎'],
+    round: 8,
+    selectedCompId: plazaId,
+  });
+  assert.equal(synced.compId, plazaId);
+  assert.equal(synced.rounds[plazaId], 8);
+  assert.deepEqual(synced.bans.bannedCovenants, ['炎']);
+
+  const pcReport = readBattleReport(demoReport('coop_elim'));
+  const rawPc = buildLanJournalImportPayload(pcReport);
+  assert.ok(rawPc);
+  const parsedPc = JSON.parse(rawPc) as { current: number; rounds: Record<string, { leaks?: number; helps?: number; boss?: number }> };
+  assert.equal(parsedPc.current, pcReport.current);
+  assert.ok(Object.keys(parsedPc.rounds).length >= 1);
+
+  const tabletLikeReport = readBattleReport({
+    capture: { match: 1, round: 14, self: 1 },
+    battle_config: { mode_id: 'mode_multi' },
+    players: { 1: '平板主端' },
+    rounds: {
+      14: { phase: 'boss', self_leaks: 0, leaks: { 1: 0 }, assists_others: { 1: 2 }, uncovered_leaks: { 1: 0 } },
+    },
+  });
+  const rawTablet = buildLanJournalImportPayload(tabletLikeReport, {
+    enemyId: 'boss_8',
+    name: '蒸汽骑士·改',
+    hp: 100000,
+    maxHp: 500000,
+    hpPct: 20,
+    teamDamage: 400000,
+    teamDps: 12000,
+    elapsedSec: 33,
+    players: [],
+  });
+  assert.ok(rawTablet);
+  const parsedTablet = JSON.parse(rawTablet) as { current: number; rounds: Record<string, { boss?: number; helps?: number }> };
+  assert.equal(parsedTablet.current, 14);
+  assert.equal(parsedTablet.rounds['14']?.boss, 400000);
+  assert.equal(parsedTablet.rounds['14']?.helps, 2);
 });

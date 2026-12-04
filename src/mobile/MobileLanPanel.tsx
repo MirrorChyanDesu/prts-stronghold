@@ -1,12 +1,15 @@
 // 青逝痕 Tenkinoko 制作
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Cpu, Download, Link2, Unlink, Wifi } from 'lucide-react';
+import { Check, Copy, Cpu, Download, Link2, Radio, RefreshCw, Swords, Unlink, Usb, Wifi } from 'lucide-react';
 import { readBattleReport, type BattleReport } from '../desktop/battleReportData';
+import { isSeatEliminatedInRound } from '../desktop/battleRoundOutcome';
 import { formatTelemetryRate, formatTelemetryTotal } from '../desktop/combatTelemetry';
+import type { MobileCaptureState } from './MobileCapturePanel';
 
 export interface MobileLanPayload {
   seq: number;
   at: number;
+  hostKind?: string;
   product?: string;
   productName?: string;
   status?: string;
@@ -19,6 +22,7 @@ export interface MobileLanPayload {
     paceTip?: string;
   };
   report?: unknown;
+  mobileCapture?: MobileCaptureState | null;
 }
 
 export interface MobileLanBridgeState {
@@ -32,6 +36,16 @@ export interface MobileLanBridgeState {
   payload: MobileLanPayload | null;
 }
 
+export interface MobileLanHostState {
+  enabled: boolean;
+  port: number;
+  pin: string;
+  addresses: string[];
+  peerCount: number;
+  lastSyncAt: number;
+  error: string;
+}
+
 declare global {
   interface Window {
     PRTSLan?: {
@@ -39,7 +53,14 @@ declare global {
       connect(hostPort: string, pin: string): boolean;
       disconnect(): void;
     };
+    PRTSLanHost?: {
+      getState(): string;
+      setEnabled(enabled: boolean): string;
+      refreshPin(): string;
+      syncGuide(guideJson: string): void;
+    };
     PRTSOverlay?: {
+      getCurrentRound?(): number;
       updateStrip(round: number, headline: string, detail: string): void;
       updateStripFull?(round: number, tier: number, headline: string, grabHint: string, detail: string): void;
       updateStripV2?(
@@ -61,10 +82,185 @@ export function isSecondScreenActive(lan: MobileLanBridgeState | null): boolean 
   return lan.status === 'connected' || (lan.status === 'reconnecting' && Boolean(lan.payload));
 }
 
+function parseLanHostState(raw: string | undefined): MobileLanHostState | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<MobileLanHostState>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      enabled: Boolean(parsed.enabled),
+      port: typeof parsed.port === 'number' && Number.isFinite(parsed.port) ? parsed.port : 39527,
+      pin: typeof parsed.pin === 'string' ? parsed.pin : '',
+      addresses: Array.isArray(parsed.addresses) ? parsed.addresses.filter((x): x is string => typeof x === 'string') : [],
+      peerCount: typeof parsed.peerCount === 'number' && Number.isFinite(parsed.peerCount) ? parsed.peerCount : 0,
+      lastSyncAt: typeof parsed.lastSyncAt === 'number' ? parsed.lastSyncAt : 0,
+      error: typeof parsed.error === 'string' ? parsed.error : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function useMobileLanHost(pollEnabled = true) {
+  const bridge = typeof window !== 'undefined' ? window.PRTSLanHost : undefined;
+  const [hostState, setHostState] = useState<MobileLanHostState | null>(() => {
+    if (!bridge) return null;
+    try {
+      return parseLanHostState(bridge.getState());
+    } catch {
+      return null;
+    }
+  });
+  const lastGuideJsonRef = useRef('');
+
+  const poll = useCallback(() => {
+    if (!bridge) return;
+    try {
+      const next = parseLanHostState(bridge.getState());
+      if (next) setHostState(next);
+    } catch {
+      // ignore bridge parse error
+    }
+  }, [bridge]);
+
+  useEffect(() => {
+    if (!bridge || !pollEnabled) return;
+    poll();
+    const timer = setInterval(poll, 1000);
+    return () => clearInterval(timer);
+  }, [bridge, poll, pollEnabled]);
+
+  const setEnabled = useCallback((enabled: boolean) => {
+    if (!bridge) return null;
+    try {
+      if (enabled) lastGuideJsonRef.current = '';
+      const next = parseLanHostState(bridge.setEnabled(enabled));
+      if (next) setHostState(next);
+      return next;
+    } catch {
+      return null;
+    }
+  }, [bridge]);
+
+  const refreshPin = useCallback(() => {
+    if (!bridge) return null;
+    try {
+      const next = parseLanHostState(bridge.refreshPin());
+      if (next) setHostState(next);
+      return next;
+    } catch {
+      return null;
+    }
+  }, [bridge]);
+
+  const syncGuide = useCallback((guide: {
+    bannedCovenants?: string[];
+    currentRound?: number;
+    selectedCompId?: string;
+    compTitle?: string;
+    paceTip?: string;
+  }) => {
+    if (!bridge) return;
+    const payload = JSON.stringify({
+      bannedCovenants: Array.isArray(guide.bannedCovenants) ? guide.bannedCovenants : [],
+      currentRound: typeof guide.currentRound === 'number' && Number.isFinite(guide.currentRound)
+        ? Math.max(1, Math.min(15, Math.trunc(guide.currentRound)))
+        : 1,
+      selectedCompId: guide.selectedCompId ?? '',
+      compTitle: guide.compTitle ?? '',
+      paceTip: guide.paceTip ?? '',
+    });
+    if (payload === lastGuideJsonRef.current) return;
+    lastGuideJsonRef.current = payload;
+    try {
+      bridge.syncGuide(payload);
+    } catch {
+      // ignore bridge write error
+    }
+  }, [bridge]);
+
+  return {
+    hostState,
+    supported: Boolean(bridge),
+    setEnabled,
+    refreshPin,
+    syncGuide,
+    poll,
+  };
+}
+
+export function buildLanJournalImportPayload(
+  pcReport: BattleReport,
+  mobileBoss?: MobileCaptureState['boss'] | null,
+): string | null {
+  type JournalRow = { leaks?: number; helps?: number; boss?: number; note?: string };
+  const roundsPayload: Record<string, JournalRow> = {};
+  const selfSeat = pcReport.self;
+  const outTotals = new Map<number, number>();
+  const inTotals = new Map<number, number>();
+  const latestRound = pcReport.current || pcReport.rounds.at(-1)?.number || 1;
+
+  for (const r of pcReport.rounds) {
+    const selfElim = selfSeat ? isSeatEliminatedInRound(pcReport, selfSeat, r.number) : false;
+    const teamLeaks = Object.values(r.leaks).reduce((a, b) => a + b, 0);
+    const myHelps = selfSeat ? (r.assists[selfSeat] ?? 0) : Object.values(r.assists).reduce((a, b) => a + b, 0);
+    const bossDamageSum = Object.values(r.bossDamage).reduce((a, b) => a + b, 0);
+    const bossOfficialSum = r.bossOfficial.reduce((a, b) => a + b.damage, 0);
+    let teamBoss = bossOfficialSum > 0 ? bossOfficialSum : bossDamageSum;
+    if (teamBoss <= 0 && r.number === latestRound && mobileBoss?.teamDamage && mobileBoss.teamDamage > 0) {
+      teamBoss = Math.round(mobileBoss.teamDamage);
+    }
+    if (selfSeat) {
+      for (const p of r.assistPairs) {
+        if (p.killer === selfSeat && p.owner !== selfSeat) outTotals.set(p.owner, (outTotals.get(p.owner) ?? 0) + p.count);
+        if (p.owner === selfSeat && p.killer !== selfSeat) inTotals.set(p.killer, (inTotals.get(p.killer) ?? 0) + p.count);
+      }
+    }
+    const roundTeleOps = pcReport.telemetry?.rounds[r.number]?.operators.slice(0, 3) ?? [];
+    const teleSummary = roundTeleOps.length
+      ? roundTeleOps.map(o => `${o.name} ${formatTelemetryTotal(o.totalDamage)}${o.activeDps != null ? `(${formatTelemetryRate(o.activeDps)})` : ''}`).join(' · ')
+      : '';
+    const note = [selfElim ? '已淘汰' : '', teleSummary].filter(Boolean).join(' · ');
+    roundsPayload[String(r.number)] = {
+      ...(selfElim ? {} : { leaks: r.selfLeaks ?? (selfSeat ? r.leaks[selfSeat] : undefined) ?? teamLeaks }),
+      helps: myHelps,
+      ...(teamBoss > 0 ? { boss: teamBoss } : {}),
+      ...(note ? { note } : {}),
+    };
+  }
+
+  if (!Object.keys(roundsPayload).length && pcReport.telemetry?.operators.length) {
+    const top = pcReport.telemetry.operators.slice(0, 4);
+    roundsPayload['1'] = {
+      leaks: 0,
+      helps: 0,
+      boss: Math.round(pcReport.telemetry.teamTotalDamage),
+      note: top.map(o => `${o.name} ${formatTelemetryTotal(o.totalDamage)}(${formatTelemetryRate(o.activeDps)})`).join(' · '),
+    };
+  }
+  if (!Object.keys(roundsPayload).length) return null;
+
+  const seatLabel = (s: number) => pcReport.names[s]?.trim() || `${s}号`;
+  const iHelped = [...outTotals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([s, count]) => ({ name: seatLabel(s), count }));
+  const helpedMe = [...inTotals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([s, count]) => ({ name: seatLabel(s), count }));
+
+  return JSON.stringify({
+    current: latestRound,
+    ended: pcReport.rounds.at(-1)?.phase === 'end',
+    iHelped,
+    helpedMe,
+    rounds: roundsPayload,
+  });
+}
+
 export function useMobileLanSync(
   onSyncGuide?: (data: { bannedCovenants: string[]; round: number; selectedCompId?: string }) => void,
 ) {
-  const bridge = window.PRTSLan;
+  const bridge = typeof window !== 'undefined' ? window.PRTSLan : undefined;
   const [lan, setLan] = useState<MobileLanBridgeState | null>(null);
   const lastAppliedSeq = useRef<number>(0);
 
@@ -133,20 +329,36 @@ export function MobileLanPanel({
   sharedLan,
   onConnect,
   onDisconnect,
+  sharedHost,
+  hostSupported,
+  onToggleHost,
+  onRefreshHostPin,
 }: {
   onSyncGuide?: (data: { bannedCovenants: string[]; round: number; selectedCompId?: string }) => void;
   onImportReport?: (report: BattleReport) => void;
   sharedLan?: MobileLanBridgeState | null;
   onConnect?: (hostPort: string, pin: string) => boolean;
   onDisconnect?: () => void;
+  sharedHost?: MobileLanHostState | null;
+  hostSupported?: boolean;
+  onToggleHost?: (enabled: boolean) => MobileLanHostState | null | void;
+  onRefreshHostPin?: () => MobileLanHostState | null | void;
 }) {
   const internal = useMobileLanSync(sharedLan === undefined ? onSyncGuide : undefined);
+  const internalHost = useMobileLanHost(sharedHost === undefined);
   const lan = sharedLan !== undefined ? sharedLan : internal.lan;
   const connect = onConnect ?? internal.connect;
   const disconnect = onDisconnect ?? internal.disconnect;
+  const hostState = sharedHost !== undefined ? sharedHost : internalHost.hostState;
+  const hasHostBridge = hostSupported !== undefined ? hostSupported : internalHost.supported;
+  const toggleHost = onToggleHost ?? internalHost.setEnabled;
+  const refreshHostPin = onRefreshHostPin ?? internalHost.refreshPin;
+
   const [hostInput, setHostInput] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const [panelMode, setPanelMode] = useState<'client' | 'host'>(() => (hostState?.enabled && !lan?.active ? 'host' : 'client'));
+  const [copiedAddr, setCopiedAddr] = useState('');
 
   useEffect(() => {
     if (lan?.host) {
@@ -154,7 +366,7 @@ export function MobileLanPanel({
     }
   }, [lan?.host, lan?.port]);
 
-  if (!internal.supported && sharedLan === undefined) return null;
+  if (!internal.supported && !hasHostBridge && sharedLan === undefined && sharedHost === undefined) return null;
 
   let liveReport: BattleReport | null = null;
   try {
@@ -163,21 +375,59 @@ export function MobileLanPanel({
     liveReport = null;
   }
   const topOps = (liveReport?.telemetry?.operators ?? []).filter(o => o.totalDamage > 0).slice(0, 4);
+  const mobileBoss = lan?.payload?.mobileCapture?.boss;
+  const mobileBossPlayers = mobileBoss?.players ?? [];
   const connected = lan?.status === 'connected';
+  const isTabletHost = lan?.payload?.hostKind === 'android';
+  const hostActive = Boolean(hostState?.enabled);
+
+  const copyAddr = async (addr: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(addr);
+      } else if (typeof document !== 'undefined') {
+        const ta = document.createElement('textarea');
+        ta.value = addr;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedAddr(addr);
+      setTimeout(() => setCopiedAddr(''), 1800);
+    } catch {
+      setCopiedAddr('');
+    }
+  };
+
+  const headerTitle = connected
+    ? `${isTabletHost ? '已连平板副屏' : '已连电脑副屏'} · ${lan?.peerProduct || (isTabletHost ? 'Android' : 'PC')}`
+    : hostActive
+      ? `本机副屏主机运行中（已连 ${hostState?.peerCount ?? 0} 台）`
+      : '连接电脑 / 平板副屏（自动横屏）';
+
+  const toggleLabel = connected
+    ? (expanded ? '收起设置' : '配对详情')
+    : hostActive
+      ? (expanded ? '收起主机' : '主机详情')
+      : (expanded ? '收起' : '连接 / 投屏');
 
   return (
-    <section className="m-card" style={{ borderLeft: `3px solid ${connected ? '#3fa67a' : '#d8bf4b'}` }}>
+    <section className="m-card" style={{ borderLeft: `3px solid ${connected || hostActive ? '#3fa67a' : '#d8bf4b'}` }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
         <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13.5px' }}>
           <Wifi size={15} />
-          {connected ? `已连电脑副屏 · ${lan?.peerProduct || 'PC'}` : '连接电脑无线副屏（自动横屏）'}
+          {headerTitle}
         </strong>
         <button
           type="button"
           className="m-text-button"
+          style={{ minHeight: '30px', padding: '2px 0' }}
           onClick={() => setExpanded(!expanded)}
         >
-          {connected ? (expanded ? '收起设置' : '配对详情') : (expanded ? '收起' : '连接电脑')}
+          {toggleLabel}
         </button>
       </div>
 
@@ -198,6 +448,22 @@ export function MobileLanPanel({
         </div>
       )}
 
+      {connected && topOps.length === 0 && mobileBossPlayers.length > 0 && (
+        <div style={{ display: 'grid', gap: '4px', marginTop: '8px', paddingTop: '6px', borderTop: '1px solid #26313d' }}>
+          <small className="m-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <Swords size={12} />{mobileBoss?.name || 'Boss'} · 4人伤害排行
+          </small>
+          {mobileBossPlayers.slice(0, 4).map(p => (
+            <div key={p.seat} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
+              <span style={{ color: p.isSelf ? '#ffe600' : undefined }}>#{p.rank} <strong>{p.isSelf ? '我·' : ''}{p.name}</strong></span>
+              <span style={{ fontFamily: 'var(--font-mono)', color: '#ebd65c' }}>
+                {formatTelemetryTotal(p.damage)} ({p.sharePct.toFixed(1)}%)
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {connected && liveReport && onImportReport && (
         <button
           type="button"
@@ -205,47 +471,232 @@ export function MobileLanPanel({
           style={{ marginTop: '8px' }}
           onClick={() => onImportReport(liveReport!)}
         >
-          <Download size={15} />同步电脑端战报至本机并可存相册
+          <Download size={15} />同步{isTabletHost ? '主端' : '电脑端'}战报至本机并可存相册
         </button>
       )}
 
       {(expanded || lan?.status === 'error' || lan?.status === 'connecting' || lan?.status === 'reconnecting') && (
         <div style={{ display: 'grid', gap: '8px', marginTop: '8px' }}>
-          <p className="m-footnote" style={{ margin: 0 }}>
-            在电脑端顶部点击「无线副屏」，填入电脑内网地址与 4 位配对码；连接成功后手机将自动切入全屏横屏专用副屏，断开即自动回到手机攻略界面。
-          </p>
-          <input
-            className="m-input"
-            aria-label="电脑局域网地址"
-            placeholder="例如 192.168.1.10:39527"
-            value={hostInput}
-            onChange={e => setHostInput(e.target.value)}
-          />
-          <input
-            className="m-input"
-            aria-label="4位配对码"
-            inputMode="numeric"
-            maxLength={4}
-            placeholder="4 位数字配对码"
-            value={pinInput}
-            onChange={e => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-          />
-          {lan?.error && <p className="m-warning" style={{ margin: 0 }}>{lan.error}</p>}
-          <div className="m-two-buttons">
-            {lan?.active ? (
-              <button type="button" className="m-secondary" onClick={disconnect}>
-                <Unlink size={15} />断开副屏
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="m-primary"
-                onClick={() => { connect(hostInput, pinInput); }}
-              >
-                <Link2 size={15} />配对并进入横屏副屏
-              </button>
-            )}
+          <div
+            role="tablist"
+            aria-label="无线副屏角色切换"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '4px',
+              padding: '3px',
+              background: '#0c1219',
+              border: '1px solid #243242',
+              borderRadius: '4px',
+            }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={panelMode === 'client'}
+              onClick={() => setPanelMode('client')}
+              style={{
+                minHeight: '30px',
+                padding: '4px 6px',
+                border: 0,
+                borderRadius: '2px',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                background: panelMode === 'client' ? 'rgba(0, 229, 255, 0.16)' : 'transparent',
+                color: panelMode === 'client' ? '#67e8f9' : '#94a3b8',
+              }}
+            >
+              作为副屏（连电脑/平板）
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={panelMode === 'host'}
+              onClick={() => setPanelMode('host')}
+              style={{
+                minHeight: '30px',
+                padding: '4px 6px',
+                border: 0,
+                borderRadius: '2px',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                background: panelMode === 'host' ? 'rgba(255, 230, 0, 0.16)' : 'transparent',
+                color: panelMode === 'host' ? '#ffe600' : '#94a3b8',
+              }}
+            >
+              作为主机（本平板投副屏）
+            </button>
           </div>
+
+          {panelMode === 'client' ? (
+            <>
+              <p className="m-footnote" style={{ margin: 0 }}>
+                在电脑端「无线副屏」或平板端「作为主机」获取内网地址与 4 位配对码；无 Wi-Fi 时支持 PC 数据线 USB 直连（<code>127.0.0.1:39527</code>）。连接成功后手机自动切入全屏横屏专用副屏。
+              </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <input
+                  className="m-input"
+                  style={{ flex: '1 1 160px', margin: 0 }}
+                  aria-label="电脑或平板局域网地址"
+                  placeholder="例如 192.168.1.10:39527"
+                  value={hostInput}
+                  onChange={e => setHostInput(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="m-secondary"
+                  style={{
+                    minHeight: '36px',
+                    padding: '4px 10px',
+                    fontSize: '11.5px',
+                    borderRadius: '999px',
+                    whiteSpace: 'nowrap',
+                    borderColor: 'rgba(0, 229, 255, 0.45)',
+                    color: '#67e8f9',
+                  }}
+                  onClick={() => setHostInput('127.0.0.1:39527')}
+                >
+                  <Usb size={13} />填入 USB 直连 (127.0.0.1:39527)
+                </button>
+              </div>
+              <input
+                className="m-input"
+                style={{ margin: 0 }}
+                aria-label="4位配对码"
+                inputMode="numeric"
+                maxLength={4}
+                placeholder="4 位数字配对码"
+                value={pinInput}
+                onChange={e => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              />
+              {lan?.error && <p className="m-warning" style={{ margin: 0 }}>{lan.error}</p>}
+              <div className="m-two-buttons" style={{ margin: 0 }}>
+                {lan?.active ? (
+                  <button type="button" className="m-secondary" onClick={disconnect}>
+                    <Unlink size={15} />断开副屏
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="m-primary"
+                    onClick={() => { connect(hostInput, pinInput); }}
+                  >
+                    <Link2 size={15} />配对并进入横屏副屏
+                  </button>
+                )}
+              </div>
+            </>
+          ) : hasHostBridge ? (
+            <div style={{ display: 'grid', gap: '8px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  padding: '8px 10px',
+                  background: '#0d141c',
+                  border: '1px solid #263445',
+                  borderLeft: `3px solid ${hostActive ? '#34d399' : '#64748b'}`,
+                  borderRadius: '2px',
+                }}
+              >
+                <div style={{ display: 'grid', gap: '2px' }}>
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12.5px' }}>
+                    <Radio size={13} color={hostActive ? '#34d399' : '#94a3b8'} />
+                    {hostActive ? `广播运行中 · 已连 ${hostState?.peerCount ?? 0} 台设备` : '本机副屏广播未开启'}
+                  </strong>
+                  <small className="m-muted">
+                    {hostActive ? '手机填写下方地址与配对码即可投屏' : '开启后本机将作为局域网战术主机'}
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  className={hostActive ? 'm-secondary' : 'm-primary'}
+                  style={{ minHeight: '34px', padding: '4px 12px', fontSize: '12px' }}
+                  onClick={() => toggleHost(!hostActive)}
+                >
+                  {hostActive ? '停止广播' : '开启广播'}
+                </button>
+              </div>
+
+              {hostState?.error && <p className="m-warning" style={{ margin: 0 }}>{hostState.error}</p>}
+
+              {hostState && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr auto',
+                    gap: '8px',
+                    padding: '9px 10px',
+                    background: '#0c1118',
+                    border: '1px solid #232d3b',
+                    borderRadius: '2px',
+                  }}
+                >
+                  <div style={{ display: 'grid', gap: '5px', minWidth: 0 }}>
+                    <small className="m-muted">本机 Wi-Fi / 热点地址（点击复制）</small>
+                    {hostState.addresses.length > 0 ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                        {hostState.addresses.map(ip => {
+                          const target = `${ip}:${hostState.port || 39527}`;
+                          return (
+                            <button
+                              key={ip}
+                              type="button"
+                              className="m-secondary"
+                              style={{ minHeight: '28px', padding: '2px 8px', fontSize: '12px', fontFamily: 'var(--font-mono)', color: '#67e8f9' }}
+                              onClick={() => void copyAddr(target)}
+                            >
+                              {copiedAddr === target ? <Check size={11} /> : <Copy size={11} />}
+                              <span>{target}</span>
+                              {copiedAddr === target && <small style={{ color: '#34d399' }}>已复制</small>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <small className="m-muted">暂未检测到局域网 IPv4，请开启 Wi-Fi 或个人热点</small>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      justifyItems: 'center',
+                      alignContent: 'center',
+                      gap: '3px',
+                      padding: '6px 10px',
+                      background: 'rgba(255,230,0,0.08)',
+                      border: '1px solid rgba(255,230,0,0.38)',
+                      borderRadius: '2px',
+                    }}
+                  >
+                    <small style={{ fontSize: '10px', color: '#cbd5e1' }}>配对码</small>
+                    <strong style={{ fontSize: '18px', letterSpacing: '0.14em', fontFamily: 'var(--font-mono)', color: '#ffe600' }}>
+                      {hostState.pin || '----'}
+                    </strong>
+                    <button
+                      type="button"
+                      className="m-secondary"
+                      style={{ minHeight: '24px', padding: '1px 7px', fontSize: '10.5px' }}
+                      onClick={() => refreshHostPin()}
+                    >
+                      <RefreshCw size={10} />换码
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <p className="m-footnote" style={{ margin: 0 }}>
+                平板打方舟建议同时开启「本机实时抓包」，手机连同一 Wi-Fi 或热点填入上方地址与配对码即变横屏副屏。
+              </p>
+            </div>
+          ) : (
+            <p className="m-warning" style={{ margin: 0 }}>
+              开启本机副屏广播需安装新版 Android 客户端安装包；当前可直接切回「作为副屏」连接电脑或已装新版的平板。
+            </p>
+          )}
         </div>
       )}
     </section>

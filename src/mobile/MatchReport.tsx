@@ -2,13 +2,10 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {ArrowDownLeft, ArrowUpRight, BookOpen, FileDown, Flag, ImageDown, Plus, ScanText} from 'lucide-react';
 import {RoundSync, type RoundSyncProgress} from './RoundSync';
-import {isSecondScreenActive, MobileLanPanel, useMobileLanSync} from './MobileLanPanel';
+import {buildLanJournalImportPayload, isSecondScreenActive, MobileLanPanel, useMobileLanSync} from './MobileLanPanel';
 import {MobileSecondScreen} from './MobileSecondScreen';
 import {parseSettlementQuickText} from './settlementQuickParse';
 import type {BattleReport} from '../desktop/battleReportData';
-import {isSeatEliminatedInRound} from '../desktop/battleRoundOutcome';
-import {seatDisplayText} from '../desktop/BattleReportPanels';
-import {formatTelemetryRate, formatTelemetryTotal} from '../desktop/combatTelemetry';
 import atlas from '../desktop/enemyPortraits.json';
 import atlasUrl from '../desktop/enemyPortraits.webp';
 import catalog from './reportEnemyNames.json';
@@ -278,75 +275,28 @@ export default function MatchReport({onGuide}:{onGuide?:()=>void}){
     syncManualReportOverlayStrip(live, round, match);
   },[live,round,match]);
 
+  const standalone = PRODUCT_BRAND.mode === 'telemetry';
+  const lanSync = useMobileLanSync();
+
   const handleImportLanReport = useCallback((pcReport: BattleReport) => {
-    const roundsPayload: Record<string, Row> = {};
-    const selfSeat = pcReport.self;
-    const outTotals = new Map<number, number>();
-    const inTotals = new Map<number, number>();
-
-    for (const r of pcReport.rounds) {
-      const selfElim = selfSeat ? isSeatEliminatedInRound(pcReport, selfSeat, r.number) : false;
-      const teamLeaks = Object.values(r.leaks).reduce((a, b) => a + b, 0);
-      const myHelps = selfSeat ? (r.assists[selfSeat] ?? 0) : Object.values(r.assists).reduce((a, b) => a + b, 0);
-      const bossDamageSum = Object.values(r.bossDamage).reduce((a, b) => a + b, 0);
-      const bossOfficialSum = r.bossOfficial.reduce((a, b) => a + b.damage, 0);
-      const teamBoss = bossOfficialSum > 0 ? bossOfficialSum : bossDamageSum;
-      if (selfSeat) {
-        for (const p of r.assistPairs) {
-          if (p.killer === selfSeat && p.owner !== selfSeat) outTotals.set(p.owner, (outTotals.get(p.owner) ?? 0) + p.count);
-          if (p.owner === selfSeat && p.killer !== selfSeat) inTotals.set(p.killer, (inTotals.get(p.killer) ?? 0) + p.count);
-        }
-      }
-      const roundTeleOps = pcReport.telemetry?.rounds[r.number]?.operators.slice(0, 3) ?? [];
-      const teleSummary = roundTeleOps.length
-        ? roundTeleOps.map(o => `${o.name} ${formatTelemetryTotal(o.totalDamage)}${o.activeDps != null ? `(${formatTelemetryRate(o.activeDps)})` : ''}`).join(' · ')
-        : '';
-      const note = [selfElim ? '已淘汰' : '', teleSummary].filter(Boolean).join(' · ');
-      roundsPayload[String(r.number)] = {
-        ...(selfElim ? {} : { leaks: r.selfLeaks ?? (selfSeat ? r.leaks[selfSeat] : undefined) ?? teamLeaks }),
-        helps: myHelps,
-        ...(teamBoss > 0 ? { boss: teamBoss } : {}),
-        ...(note ? { note } : {}),
-      };
+    const raw = buildLanJournalImportPayload(pcReport, lanSync.lan?.payload?.mobileCapture?.boss);
+    if (!raw) {
+      const msg = '当前尚无实战回合可导入';
+      notify(msg);
+      return msg;
     }
-
-    if (!Object.keys(roundsPayload).length && pcReport.telemetry?.operators.length) {
-      const top = pcReport.telemetry.operators.slice(0, 4);
-      roundsPayload['1'] = {
-        leaks: 0,
-        helps: 0,
-        boss: Math.round(pcReport.telemetry.teamTotalDamage),
-        note: top.map(o => `${o.name} ${formatTelemetryTotal(o.totalDamage)}(${formatTelemetryRate(o.activeDps)})`).join(' · '),
-      };
-    }
-    if (!Object.keys(roundsPayload).length) {
-      notify('电脑端当前尚无实战回合可导入');
-      return;
-    }
-
-    const iHelped: AssistEntry[] = [...outTotals.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([s, count]) => ({ name: seatDisplayText(s, pcReport), count }));
-    const helpedMe: AssistEntry[] = [...inTotals.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([s, count]) => ({ name: seatDisplayText(s, pcReport), count }));
-
-    const raw = JSON.stringify({
-      current: pcReport.current || pcReport.rounds.at(-1)?.number || 1,
-      ended: pcReport.rounds.at(-1)?.phase === 'end',
-      iHelped,
-      helpedMe,
-      rounds: roundsPayload,
-    });
     if (journal?.importLanMatch?.(raw)) {
       select(0);
       edit(false);
       refresh();
-      notify('已同步图形战报，可一键存入相册');
-    } else {
-      notify('请在安卓安装版中使用一键导入');
+      const msg = '已同步图形战报，可一键存入相册';
+      notify(msg);
+      return msg;
     }
-  }, [journal, refresh]);
+    const msg = '请在安卓安装版中使用一键导入';
+    notify(msg);
+    return msg;
+  }, [journal, lanSync.lan?.payload?.mobileCapture?.boss, refresh]);
 
   const roundList = match ? sorted(match) : [];
   const count = roundList.length;
@@ -363,8 +313,6 @@ export default function MatchReport({onGuide}:{onGuide?:()=>void}){
   const start=()=>{if(!journal?.start()){notify('无法开始记录，请重试');return;}
     window.PRTSRound?.stop();setRound(1);select(0);edit(false);notify('已开始记录本局');refresh();};
   const save=async(kind:'image'|'document')=>{if(!match||busy)return;setBusy(true);try{notify(await exportMatch(match,kind));}catch{notify('战报导出失败，请重试');}finally{setBusy(false);}};
-  const standalone = PRODUCT_BRAND.mode === 'telemetry';
-  const lanSync = useMobileLanSync();
   const secondScreenOn = isSecondScreenActive(lanSync.lan);
   useEffect(() => {
     window.PRTSDisplay?.setSecondScreenMode(secondScreenOn);

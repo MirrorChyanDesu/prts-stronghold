@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyManualGuideRound,
+  catchUpGuideRoundOnExpand,
   decideBanSyncAction,
   normalizeBanSignature,
   readLightBattleSyncMeta,
@@ -57,6 +58,7 @@ test('resolvePacketSyncSnapshot pauses OCR auto-poll for 0-ban matches and no-Np
   // 1. In lobby (report: null) -> auto-poll active
   const lobby = resolvePacketSyncSnapshot({ status: 'listening', report: null, reportRun: 1 }, false, '');
   assert.equal(lobby.matchKey, '');
+  assert.equal(lobby.hasLivePacketMatch, false);
   assert.equal(lobby.shouldPauseAutoPoll, false);
 
   // 2. Pure pre-match 0-Ban snapshot (only mode_id, no round/activity yet) -> keeps auto-poll enabled
@@ -72,10 +74,11 @@ test('resolvePacketSyncSnapshot pauses OCR auto-poll for 0-ban matches and no-Np
   }, false, '');
   assert.equal(preMatchZeroBan.matchKey, '1:12');
   assert.equal(preMatchZeroBan.hasDownlink, true);
+  assert.equal(preMatchZeroBan.hasLivePacketMatch, false);
   assert.equal(preMatchZeroBan.liveRound, null);
   assert.equal(preMatchZeroBan.shouldPauseAutoPoll, false);
 
-  // 3. 0-Ban match starts R1 -> IMMEDIATELY pauses auto-poll
+  // 3. 0-Ban match starts R1 -> IMMEDIATELY pauses auto-poll and marks live packet match
   const r1ZeroBan = resolvePacketSyncSnapshot({
     status: 'listening',
     reportRun: 1,
@@ -87,6 +90,7 @@ test('resolvePacketSyncSnapshot pauses OCR auto-poll for 0-ban matches and no-Np
     },
   }, false, '1:12');
   assert.equal(r1ZeroBan.hasPacketBans, false);
+  assert.equal(r1ZeroBan.hasLivePacketMatch, true);
   assert.equal(r1ZeroBan.liveRound, 1);
   assert.equal(r1ZeroBan.liveRoundConfirmed, true);
   assert.equal(r1ZeroBan.shouldPauseAutoPoll, true);
@@ -174,6 +178,7 @@ test('resolvePacketSyncSnapshot pauses OCR auto-poll for 0-ban matches and no-Np
   }, true, '2:4');
   assert.equal(finishedMatch.shouldPauseAutoPoll, false);
   assert.equal(finishedMatch.hasPacketBans, false);
+  assert.equal(finishedMatch.hasLivePacketMatch, false);
   assert.equal(finishedMatch.matchKey, '');
 });
 
@@ -304,20 +309,57 @@ test('decideBanSyncAction preserves guide stage, comp, and manual bans across in
   assert.equal(nextMatchPreFrame.isNewMatch, true);
   assert.equal(nextMatchPreFrame.nextStage, 'picker');
 
-  // 黄金向量 8：Packet 活跃时手动触发 OCR 校对不踢回
-  const packetToOcrCurrent: CurrentGuideSyncState = {
+  // 黄金向量 8：开局阶段 (R1) Packet 活跃时 OCR 校对不踢回；手动 resync 也不踢回
+  const openingPacketToOcrCurrent: CurrentGuideSyncState = {
     matchSyncId: '1:1',
     matchSyncSource: 'packet',
-    banState: { bannedCovenants: ['炎'], bannedOperators: [] },
-    currentRound: 6,
+    banState: { bannedCovenants: ['炎'], bannedOperators: ['维什戴尔'] },
+    currentRound: 1,
     stage: 'detail',
   };
-  const packetToOcrAction = decideBanSyncAction(
-    { matchKey: 'ocr-2', bannedCovenants: ['维多利亚'], source: 'ocr', liveRound: null },
-    packetToOcrCurrent,
+  const openingPacketToOcrAction = decideBanSyncAction(
+    { matchKey: 'ocr-opening', bannedCovenants: ['维多利亚'], source: 'ocr', liveRound: null },
+    openingPacketToOcrCurrent,
   );
-  assert.equal(packetToOcrAction.isNewMatch, false);
-  assert.equal(packetToOcrAction.nextStage, 'detail');
+  assert.equal(openingPacketToOcrAction.isNewMatch, false);
+  assert.equal(openingPacketToOcrAction.nextStage, 'detail');
+  assert.deepEqual(openingPacketToOcrAction.nextBanState.bannedOperators, ['维什戴尔']);
+
+  const manualOcrResyncAction = decideBanSyncAction(
+    { matchKey: 'ocr-2', bannedCovenants: ['维多利亚'], source: 'ocr', liveRound: null, manualResync: true },
+    r12FinishedCurrent,
+  );
+  assert.equal(manualOcrResyncAction.isNewMatch, false);
+  assert.equal(manualOcrResyncAction.nextStage, 'detail');
+
+  // 黄金向量 9：第一局已推进至 R2+ 后，第二局在 1/3 触发 OCR（不论禁选是否碰巧相同）必须判定新局并重置
+  const nextMatchOcrDiffBans = decideBanSyncAction(
+    { matchKey: 'ocr-next-diff', bannedCovenants: ['维多利亚'], source: 'ocr', liveRound: null },
+    r12FinishedCurrent,
+  );
+  assert.equal(nextMatchOcrDiffBans.isNewMatch, true);
+  assert.equal(nextMatchOcrDiffBans.resetCompAndRound, true);
+  assert.equal(nextMatchOcrDiffBans.nextStage, 'picker');
+  assert.deepEqual(nextMatchOcrDiffBans.nextBanState.bannedOperators, []);
+
+  const nextMatchOcrSameBans = decideBanSyncAction(
+    { matchKey: 'ocr-next-same', bannedCovenants: ['炎', '精准'], source: 'ocr', liveRound: null },
+    r12FinishedCurrent,
+  );
+  assert.equal(nextMatchOcrSameBans.isNewMatch, true);
+  assert.equal(nextMatchOcrSameBans.resetCompAndRound, true);
+  assert.equal(nextMatchOcrSameBans.nextStage, 'picker');
+  assert.deepEqual(nextMatchOcrSameBans.nextBanState.bannedOperators, []);
+
+  // 黄金向量 10：第二局 0-Ban 协议同步清空上一局残余 Ban
+  const nextMatchZeroBanPacket = decideBanSyncAction(
+    { matchKey: '1:3', bannedCovenants: [], source: 'packet', liveRound: 1 },
+    r12FinishedCurrent,
+  );
+  assert.equal(nextMatchZeroBanPacket.isNewMatch, true);
+  assert.equal(nextMatchZeroBanPacket.resetCompAndRound, true);
+  assert.equal(nextMatchZeroBanPacket.nextStage, 'picker');
+  assert.deepEqual(nextMatchZeroBanPacket.nextBanState, { bannedCovenants: [], bannedOperators: [] });
 });
 
 test('guide auto-follow resumes when live round catches up to a look-ahead preview or user clicks back to live round', () => {
@@ -343,6 +385,36 @@ test('guide auto-follow resumes when live round catches up to a look-ahead previ
   const explicitLock = { currentRound: 4, autoFollowRound: false };
   const stayedLocked = reconcileLiveGuideRound(explicitLock, 4, 5);
   assert.deepEqual(stayedLocked, { currentRound: 4, autoFollowRound: false });
+});
+
+test('catchUpGuideRoundOnExpand catches up lagging round from mini-strip while preserving look-ahead previews', () => {
+  // 1. Main window lagged at R1 (autoFollow false) while mini-strip progressed live to R8 -> catch up & resume follow
+  assert.deepEqual(
+    catchUpGuideRoundOnExpand({ currentRound: 1, autoFollowRound: false }, 8),
+    { currentRound: 8, autoFollowRound: true },
+  );
+
+  // 2. Auto-follow already enabled -> sync to latest live round
+  assert.deepEqual(
+    catchUpGuideRoundOnExpand({ currentRound: 5, autoFollowRound: true }, 8),
+    { currentRound: 8, autoFollowRound: true },
+  );
+
+  // 3. User actively previewing future round R11 when live is R8 -> preserve R11 preview
+  assert.deepEqual(
+    catchUpGuideRoundOnExpand({ currentRound: 11, autoFollowRound: false }, 8),
+    { currentRound: 11, autoFollowRound: false },
+  );
+
+  // 4. Null / invalid liveRound -> keep previous state untouched
+  assert.deepEqual(
+    catchUpGuideRoundOnExpand({ currentRound: 3, autoFollowRound: false }, null),
+    { currentRound: 3, autoFollowRound: false },
+  );
+  assert.deepEqual(
+    catchUpGuideRoundOnExpand({ currentRound: 3, autoFollowRound: false }, 0),
+    { currentRound: 3, autoFollowRound: false },
+  );
 });
 
 test('hot update auto-prompt fires only on first open of the day or when a newer patch is pushed', () => {

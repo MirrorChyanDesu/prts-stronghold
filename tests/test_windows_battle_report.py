@@ -738,6 +738,13 @@ class BossCaptureTests(unittest.TestCase):
         self.assertEqual(report['players'], {1: 'Self'})
         self.assertEqual(report['battle_config']['banned_bonds'], ['sargonShip', 'arcaneShip'])
 
+    def test_partial_opening_300_with_only_banned_bonds_aligns(self):
+        from electron.prts_battle_core.wire import WireDecoder
+        partial = roster_frame(1, {}, banned_bonds=('sargonShip',), scene_round=1, truncate_scene=True)
+        decoder = WireDecoder()
+        messages = decoder.feed('down', partial)
+        self.assertEqual([message.message_id for message in messages], [300])
+
     def test_downlink_gap_recovers_via_phase_anchor_without_ack(self):
         self.down(boss_scene_frame(3, 3))
         # Simulate a dropped downlink segment followed by a buffered R6 scene without peer ACK.

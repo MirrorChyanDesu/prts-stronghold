@@ -46,6 +46,10 @@ final class CovenantDetector {
         NEAR_TWO.put("灵功", "灵巧");
         NEAR_TWO.put("远觅", "远见");
         NEAR_TWO.put("炎国", "炎");
+        NEAR_TWO.put("绝枝", "绝技"); NEAR_TWO.put("绝妓", "绝技"); NEAR_TWO.put("绝伎", "绝技");
+        NEAR_TWO.put("奇连", "奇迹"); NEAR_TWO.put("奇绩", "奇迹");
+        NEAR_TWO.put("突装", "突袭"); NEAR_TWO.put("突袋", "突袭");
+        NEAR_TWO.put("远现", "远见"); NEAR_TWO.put("独街", "独行");
     }
 
     /** 将 OCR 切出的短词容错映射到 26 项标准盟约名；不确定时返回 null。 */
@@ -74,6 +78,23 @@ final class CovenantDetector {
             }
         }
         return hits == 1 ? best : null;
+    }
+
+    static String matchNearTwo(String pair) { return pair == null ? null : NEAR_TWO.get(pair); }
+
+    static String matchGappedToken(String raw, double span, double textHeight) {
+        if (raw == null || raw.length() < 2 || raw.length() > 3 || textHeight <= 0 || span < textHeight * 2.2) return null;
+        String result = null;
+        for (String target : NAMES) {
+            if (target.length() != raw.length() + 1) continue;
+            int at = 0;
+            for (int i = 0; i < target.length() && at < raw.length(); i++) if (target.charAt(i) == raw.charAt(at)) at++;
+            if (at == raw.length()) {
+                if (result != null) return null;
+                result = target;
+            }
+        }
+        return result;
     }
 
     static final class SubLabelBox {
@@ -107,13 +128,13 @@ final class CovenantDetector {
                 int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
                 count++;
                 if (g > 110 && g - r > 55 && b - r > 35) green++;
-                if (g > 55 && Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) < 45) neutral++;
-                if (r > 110 && g > 110 && b > 110) bright++;
+                if (g > 45 && Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) < 48) neutral++;
+                if (r > 92 && g > 92 && b > 92) bright++;
             }
         }
         if (count == 0) return 0;
         if (green > count * .20) return 1;
-        if (green < count * .015 && neutral > count * .30 && bright > count * .035) return -1;
+        if (green < count * .018 && neutral > count * .26 && bright > count * .020) return -1;
         return 0;
     }
 
@@ -214,6 +235,7 @@ final class CovenantDetector {
 
         double py1 = row1Top + avgTh * 6.8;
         double py2 = row1Top + avgTh * 6.1;
+        double py3 = row1Top + avgTh * 7.35;
         double r1 = avgTh * 1.95;
         double r2 = avgTh * 1.65;
         int unified = 0;
@@ -221,6 +243,7 @@ final class CovenantDetector {
             double px = x0 + dx * k;
             int s = classifyCircle(pixels, width, height, px, py1, r1);
             if (s == 0) s = classifyCircle(pixels, width, height, px, py2, r2);
+            if (s == 0) s = classifyCircle(pixels, width, height, px, py3, r2);
             if (s == 0) return Collections.emptyMap();
             if (unified == 0) unified = s;
             else if (s != unified) return Collections.emptyMap();
@@ -233,34 +256,17 @@ final class CovenantDetector {
     }
 
     /**
-     * 判断初轮全屏 OCR 后是否需要对最左列窄条执行 2x 放大补扫：
-     * - 已收齐 26 项或极速模式已收齐 18 项（>=8 核心 + >=10 附加）时不触发；
-     * - 非极速模式仅当核心已识别 7..9 项且缺少「炎」，或附加已识别 7..15 项且缺左列边缘项
-     *   （排除单人第 1 屏恰好 core >= 9 && sub == 10，底排 6 项未滚出的情况）时才触发补扫。
+     * 已确认盟约画面且尚未收齐时放大左列。单人首屏的底排需另行探测。
      */
     static boolean shouldRunLeftStripRescue(Map<String, Integer> found, String modeHint) {
-        if (found == null || found.isEmpty() || found.size() >= NAMES.length) return false;
+        if (found == null || found.size() < 10 || found.size() >= NAMES.length) return false;
         int core = 0;
         int sub = 0;
         for (String name : found.keySet()) {
             if (CORE_NAMES.contains(name)) core++;
             else if (SUB_NAMES.contains(name)) sub++;
         }
-        if ("quick".equals(modeHint)) {
-            if (found.size() >= 18 || (core >= 8 && sub >= 10)) return false;
-            return (core >= 6 && core < 8 && !found.containsKey("炎"))
-                || (sub >= 7 && sub < 10 && (!found.containsKey("精准") || !found.containsKey("聚合")));
-        }
-        if (core >= 7 && core < 10 && !found.containsKey("炎")) {
-            return true;
-        }
-        if (core >= 9 && sub == 10) {
-            return false;
-        }
-        boolean missingLeftSub = !found.containsKey("灵巧")
-            || !found.containsKey("绝技")
-            || !found.containsKey("精准")
-            || !found.containsKey("聚合");
-        return sub >= 7 && sub < 16 && missingLeftSub;
+        if ("quick".equals(modeHint)) return found.size() < 18;
+        return !(core == 10 && sub == 10);
     }
 }

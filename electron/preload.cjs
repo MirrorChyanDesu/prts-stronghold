@@ -115,6 +115,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       getState: () => ipcRenderer.invoke('lan-sync-get'),
       setEnabled: (enabled) => ipcRenderer.invoke('lan-sync-enable', Boolean(enabled)),
       refreshPin: () => ipcRenderer.invoke('lan-sync-refresh-pin'),
+      setupUsbReverse: () => ipcRenderer.invoke('lan-sync-usb-reverse'),
       syncGuide: (guide) => ipcRenderer.invoke('lan-sync-guide', guide),
       onState: (callback) => {
         const listener = (_event, state) => callback(state);

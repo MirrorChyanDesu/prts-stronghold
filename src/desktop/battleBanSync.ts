@@ -59,10 +59,31 @@ export function reconcileLiveGuideRound(
   return prev;
 }
 
+export function catchUpGuideRoundOnExpand(
+  prev: GuideRoundFollowState,
+  liveRound: number | null,
+): GuideRoundFollowState {
+  if (liveRound === null || !Number.isFinite(liveRound) || liveRound < 1) {
+    return prev;
+  }
+  const clampedLive = Math.max(1, Math.min(15, Math.trunc(liveRound)));
+  if (prev.autoFollowRound) {
+    return { currentRound: clampedLive, autoFollowRound: true };
+  }
+  if (prev.currentRound > clampedLive) {
+    return prev;
+  }
+  if (prev.currentRound < clampedLive) {
+    return { currentRound: clampedLive, autoFollowRound: true };
+  }
+  return prev;
+}
+
 export interface PacketSyncDecision {
   matchKey: string;
   packetBans: string[];
   hasPacketBans: boolean;
+  hasLivePacketMatch: boolean;
   hasDownlink: boolean;
   liveRound: number | null;
   liveRoundConfirmed: boolean;
@@ -190,20 +211,23 @@ export function resolvePacketSyncSnapshot(
 
   const isLiveMatch = Boolean(matchKey && !matchEnded && feed.status === 'listening');
   const hasPacketBans = Boolean(isLiveMatch && packetBans.length > 0);
-  const sameMatchKeptPaused = Boolean(isLiveMatch && wasAutoPollPaused && previousMatchKey === matchKey);
-  const shouldPauseAutoPoll = Boolean(
+  const hasLivePacketMatch = Boolean(
     isLiveMatch && (
       hasPacketBans
       || (liveRound !== null && liveRound >= 1)
       || (hasDownlink && hasMatchActivity)
-      || sameMatchKeptPaused
     ),
+  );
+  const sameMatchKeptPaused = Boolean(isLiveMatch && wasAutoPollPaused && previousMatchKey === matchKey);
+  const shouldPauseAutoPoll = Boolean(
+    hasLivePacketMatch || (isLiveMatch && sameMatchKeptPaused),
   );
 
   return {
     matchKey: isLiveMatch ? matchKey : '',
     packetBans: isLiveMatch ? packetBans : [],
     hasPacketBans,
+    hasLivePacketMatch,
     hasDownlink,
     liveRound: isLiveMatch ? liveRound : null,
     liveRoundConfirmed: isLiveMatch ? liveRoundConfirmed : false,
@@ -289,7 +313,8 @@ export function decideBanSyncAction(
 
   const isPacketToOcrOverride =
     current.matchSyncSource === 'packet'
-    && incoming.source === 'ocr';
+    && incoming.source === 'ocr'
+    && current.currentRound <= 1;
 
   let isNewMatch = false;
   if (!incoming.manualResync && matchKeyChanged && !isOcrToPacketHandoff && !isPacketToOcrOverride) {
@@ -302,7 +327,7 @@ export function decideBanSyncAction(
         isNewMatch = !sameBans;
       }
     } else {
-      isNewMatch = !sameBans && current.currentRound >= 2;
+      isNewMatch = current.currentRound >= 2;
     }
   }
 
@@ -359,6 +384,7 @@ export function useBattleBanSync(
   const appliedPacketRef = useRef('');
   const appliedOcrRef = useRef('');
   const packetActiveRef = useRef(false);
+  const wasLivePacketMatchRef = useRef(false);
   const autoPollPausedRef = useRef(false);
   const lastPacketMatchKeyRef = useRef('');
   onSyncRef.current = onSync;
@@ -368,34 +394,68 @@ export function useBattleBanSync(
     const {
       matchKey,
       packetBans,
-      hasPacketBans,
+      hasLivePacketMatch,
       hasDownlink,
       liveRound,
       liveRoundConfirmed,
       shouldPauseAutoPoll,
     } = decision;
+    const prevMatchKey = lastPacketMatchKeyRef.current;
+    const matchEndedOrLeft = wasLivePacketMatchRef.current && !hasLivePacketMatch;
+    const matchKeySwitched = Boolean(prevMatchKey && matchKey && prevMatchKey !== matchKey);
+    if (matchEndedOrLeft || matchKeySwitched) {
+      appliedOcrRef.current = '';
+      if (!hasLivePacketMatch) {
+        appliedPacketRef.current = '';
+      }
+      void ocrApi?.reset().catch(() => {});
+    }
+    wasLivePacketMatchRef.current = hasLivePacketMatch;
     lastPacketMatchKeyRef.current = matchKey;
-    packetActiveRef.current = hasPacketBans;
+    packetActiveRef.current = hasLivePacketMatch;
     if (autoPollPausedRef.current !== shouldPauseAutoPoll) {
       autoPollPausedRef.current = shouldPauseAutoPoll;
       void ocrApi?.setAutoPoll(!shouldPauseAutoPoll);
     }
+    const packetConfirmsBans = hasLivePacketMatch && (hasDownlink || feed.npcapInstalled !== false);
 
-    setState(prev => ({
-      ...prev,
-      available: true,
-      status: feed.status,
-      matchKey: matchKey || (prev.syncSource === 'ocr' ? prev.matchKey : ''),
-      bannedCovenants: hasPacketBans ? packetBans : (matchKey ? [] : prev.syncSource === 'ocr' ? prev.bannedCovenants : []),
-      syncSource: hasPacketBans ? 'packet' : (matchKey ? null : prev.syncSource),
-      hasDownlink,
-      liveRound,
-      liveRoundConfirmed,
-      npcapInstalled: feed.npcapInstalled,
-      npcapInstall: feed.npcapInstall,
-    }));
+    setState(prev => {
+      const keepPreviousOcr = !matchKeySwitched && prev.syncSource === 'ocr';
+      const clearOcrFields = packetConfirmsBans || matchEndedOrLeft || matchKeySwitched;
+      return {
+        ...prev,
+        available: true,
+        status: feed.status,
+        matchKey: matchKey || (keepPreviousOcr ? prev.matchKey : ''),
+        bannedCovenants: packetConfirmsBans
+          ? packetBans
+          : matchKey
+            ? (keepPreviousOcr && !hasDownlink ? prev.bannedCovenants : [])
+            : (keepPreviousOcr ? prev.bannedCovenants : []),
+        syncSource: packetConfirmsBans
+          ? 'packet'
+          : matchKey
+            ? (keepPreviousOcr && !hasDownlink ? 'ocr' : null)
+            : (keepPreviousOcr ? 'ocr' : null),
+        hasDownlink,
+        liveRound,
+        liveRoundConfirmed,
+        npcapInstalled: feed.npcapInstalled,
+        npcapInstall: feed.npcapInstall,
+        ...(clearOcrFields
+          ? {
+              ocrStatus: 'idle' as const,
+              ocrMessage: '',
+              ocrProgress: 0,
+              ocrStageLabel: '',
+              ocrSeenCount: 0,
+              ocrComplete: false,
+            }
+          : {}),
+      };
+    });
 
-    if (hasPacketBans) {
+    if (packetConfirmsBans) {
       const signature = normalizeBanSignature(matchKey, packetBans);
       if (signature !== appliedPacketRef.current) {
         appliedPacketRef.current = signature;
@@ -476,7 +536,7 @@ export function useBattleBanSync(
   }, [acceptPacket, api, hasExternalFeed, ocrApi]);
 
   const resync = useCallback(() => {
-    if (state.matchKey && (state.bannedCovenants.length > 0 || state.syncSource === 'ocr')) {
+    if (state.matchKey && (state.bannedCovenants.length > 0 || state.syncSource === 'ocr' || state.syncSource === 'packet')) {
       onSyncRef.current({
         matchKey: state.matchKey,
         bannedCovenants: state.bannedCovenants,
@@ -491,6 +551,7 @@ export function useBattleBanSync(
     appliedPacketRef.current = '';
     appliedOcrRef.current = '';
     packetActiveRef.current = false;
+    wasLivePacketMatchRef.current = false;
     autoPollPausedRef.current = false;
     lastPacketMatchKeyRef.current = '';
     void ocrApi?.reset().catch(() => {});

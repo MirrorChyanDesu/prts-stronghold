@@ -1,5 +1,6 @@
 // 青逝痕 Tenkinoko 制作
-import { useMemo, useState } from 'react';
+import type React from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -17,7 +18,9 @@ import {
   Users,
   Wifi,
 } from 'lucide-react';
-import { META_COMPS } from '../data/strongholdData';
+import { META_COMPS, type MetaCompGuide } from '../data/strongholdData';
+import { getActiveSeasonCatalog } from '../data/seasonCatalog';
+import { buildPlazaGuidesAndMaps, loadCachedPlazaState } from '../shared/plazaSyncStore';
 import { getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
 import {
   defaultBossRound,
@@ -42,22 +45,139 @@ import './secondScreen.css';
 export type SecondScreenTab = 'overview' | 'lineup' | 'deck' | 'rounds' | 'combat';
 
 const TIER_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'] as const;
+const MOBILE_IMPORTED_COMPS_KEY = 'prts-mobile-imported-comps-v1';
+
+type MobileBossPayload = NonNullable<NonNullable<MobileLanBridgeState['payload']>['mobileCapture']>['boss'];
+
+function MobileBossPlayersCard({
+  boss,
+  showHpBar = true,
+  headerAction,
+}: {
+  boss: NonNullable<MobileBossPayload>;
+  showHpBar?: boolean;
+  headerAction?: React.ReactNode;
+}) {
+  const players = boss.players ?? [];
+  const maxDmg = Math.max(1, ...players.map(p => p.damage || 0));
+  return (
+    <section className="ms-card" aria-label="Boss 战 4 人伤害与 DPS 排行">
+      <header className="ms-card-head">
+        <span><b className="d-prts-slash">//</b>{boss.name || '首领'} · Boss 战 4 人伤害与 DPS 排行</span>
+        {headerAction ?? (
+          <small>
+            全队 {formatTelemetryTotal(boss.teamDamage)}
+            {boss.teamDps > 0 ? ` (${formatTelemetryRate(boss.teamDps)})` : ''}
+          </small>
+        )}
+      </header>
+      {showHpBar && (boss.maxHp > 0 || boss.teamDamage > 0) && (
+        <div className="ms-boss-mini-hp">
+          <div>
+            <span>
+              <Flame size={11} />
+              {boss.name || '首领'}
+              {boss.hpPct >= 0 ? ` · HP ${boss.hpPct}%` : ''}
+            </span>
+            <b>
+              全队 {formatTelemetryTotal(boss.teamDamage)}
+              {boss.teamDps > 0 ? ` (${formatTelemetryRate(boss.teamDps)})` : ''}
+            </b>
+          </div>
+          {boss.maxHp > 0 && (
+            <span className="ms-hp-bar">
+              <i style={{ width: `${Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100))}%` }} />
+            </span>
+          )}
+        </div>
+      )}
+      <div className="ms-op-bars">
+        {players.map((p, idx) => (
+          <div key={p.seat} className="ms-boss-player-row">
+            <small>#{p.rank}</small>
+            <strong data-self={p.isSelf}>{p.isSelf ? '我·' : ''}{p.name}</strong>
+            <span className="ms-bar-track">
+              <i
+                style={{
+                  width: `${Math.max(5, ((p.damage || 0) / maxDmg) * 100)}%`,
+                  background: p.isSelf ? PRTS_CHART.ochre : idx === 0 ? PRTS_CHART.sage : PRTS_CHART.blue,
+                }}
+              />
+            </span>
+            <b>{formatTelemetryTotal(p.damage || 0)}</b>
+            <em>{p.dps > 0 ? formatTelemetryRate(p.dps) : ''}</em>
+            <span className="ms-share">{(p.sharePct ?? 0).toFixed(1)}%</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function loadMobileImportedCompsFallback(): MetaCompGuide[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(MOBILE_IMPORTED_COMPS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 export function MobileSecondScreen({
   lan,
   onDisconnect,
   onImportReport,
   productMode = 'full',
+  comps,
 }: {
   lan: MobileLanBridgeState;
   onDisconnect(): void;
-  onImportReport?: (report: BattleReport) => void;
+  onImportReport?: (report: BattleReport) => string | boolean | void;
   productMode?: 'full' | 'telemetry';
+  comps?: readonly MetaCompGuide[];
 }) {
   const [tab, setTab] = useState<SecondScreenTab>('overview');
   const [combatSub, setCombatSub] = useState<'telemetry' | 'boss'>('telemetry');
   const [bossRoundPick, setBossRoundPick] = useState<number | null>(null);
   const [guideRoundOverride, setGuideRoundOverride] = useState<number | null>(null);
+  const [fallbackExtraComps, setFallbackExtraComps] = useState<MetaCompGuide[]>([]);
+  const [saveNotice, setSaveNotice] = useState('');
+  const noticeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (comps && comps.length > 0) return;
+    let alive = true;
+    const imported = loadMobileImportedCompsFallback();
+    if (imported.length > 0) {
+      setFallbackExtraComps(imported);
+    }
+    void loadCachedPlazaState()
+      .then(cached => {
+        if (!alive) return;
+        const { plazaGuides } = buildPlazaGuidesAndMaps(cached, getActiveSeasonCatalog());
+        const merged: MetaCompGuide[] = [];
+        const seen = new Set<string>();
+        for (const item of [...imported, ...plazaGuides]) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          merged.push(item);
+        }
+        if (merged.length > 0) {
+          setFallbackExtraComps(merged);
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [comps]);
+
+  useEffect(() => () => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+  }, []);
 
   const report = useMemo<BattleReport | null>(() => {
     try {
@@ -68,27 +188,42 @@ export function MobileSecondScreen({
   }, [lan.payload?.report]);
 
   const guide = lan.payload?.guide;
+  const mobileCapture = lan.payload?.mobileCapture ?? null;
+  const mobileBoss = mobileCapture?.boss ?? null;
+  const mobileBossPlayers = mobileBoss?.players ?? [];
+  const isTabletHost = lan.payload?.hostKind === 'android';
   const solo = isSoloMode(report?.mode);
   const selfSeat = report?.self ?? (solo ? 1 : 1);
-  const liveRound = report?.current || report?.rounds.at(-1)?.number || guide?.currentRound || 1;
+  const liveRound = report?.current || report?.rounds.at(-1)?.number || mobileCapture?.round || guide?.currentRound || 1;
   const selfLineup = report ? report.lineups[selfSeat] : undefined;
   const selfHp = report ? report.hp[selfSeat] : undefined;
   const bannedCovenants = report?.bannedCovenants.length
     ? report.bannedCovenants
     : (guide?.bannedCovenants ?? []);
 
+  const mergedComps = useMemo(() => {
+    const merged: MetaCompGuide[] = [];
+    const seen = new Set<string>();
+    for (const item of [...(comps ?? []), ...fallbackExtraComps, ...META_COMPS]) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+    }
+    return merged;
+  }, [comps, fallbackExtraComps]);
+
   const activeComp = useMemo(() => {
     if (guide?.selectedCompId) {
-      const exact = META_COMPS.find(c => c.id === guide.selectedCompId);
+      const exact = mergedComps.find(c => c.id === guide.selectedCompId);
       if (exact) return exact;
     }
     if (guide?.compTitle) {
-      const byTitle = META_COMPS.find(c => c.title === guide.compTitle);
+      const byTitle = mergedComps.find(c => c.title === guide.compTitle);
       if (byTitle) return byTitle;
     }
-    const ranked = rankCompsByBanState(META_COMPS, { bannedCovenants, bannedOperators: [] });
-    return ranked.find(item => item.status !== 'blocked')?.comp ?? META_COMPS[0];
-  }, [guide?.selectedCompId, guide?.compTitle, bannedCovenants]);
+    const ranked = rankCompsByBanState(mergedComps, { bannedCovenants, bannedOperators: [] });
+    return ranked.find(item => item.status !== 'blocked')?.comp ?? mergedComps[0] ?? META_COMPS[0];
+  }, [guide?.selectedCompId, guide?.compTitle, mergedComps, bannedCovenants]);
 
   const guideRound = guideRoundOverride ?? Math.max(1, Math.min(15, liveRound));
   const pace = useMemo(() => getRecommendedPaceForRound(activeComp, guideRound), [activeComp, guideRound]);
@@ -114,10 +249,15 @@ export function MobileSecondScreen({
   const maxOpDmg = Math.max(1, ...topOps.map(o => o.totalDamage));
   const bossPool = report?.telemetry?.enemyPool?.boss;
 
-  const upcomingSpawns = useMemo(
-    () => (report?.preview ?? []).filter(p => p.round === liveRound && p.kind === 'plan').slice(0, 6),
-    [report, liveRound],
-  );
+  const upcomingSpawns = useMemo(() => {
+    const planSpawns = (report?.preview ?? []).filter(p => p.round === liveRound && p.kind === 'plan').slice(0, 6);
+    if (planSpawns.length > 0) return planSpawns;
+    const capForecast = mobileCapture?.forecastEnemies ?? [];
+    if (capForecast.length > 0) {
+      return capForecast.slice(0, 6).map(e => ({ id: e.id || e.name, name: e.name, count: e.count }));
+    }
+    return [];
+  }, [report, liveRound, mobileCapture?.forecastEnemies]);
 
   const seatSummaries = useMemo(() => {
     if (!report) return [];
@@ -144,13 +284,13 @@ export function MobileSecondScreen({
       { id: 'lineup', label: '阵容攻略', icon: BookOpen },
       { id: 'deck', label: '当局牌库', icon: Layers, badge: report?.deckPool?.operators.length },
       { id: 'rounds', label: '战报兜底', icon: Activity, badge: report?.rounds.length || undefined },
-      { id: 'combat', label: '伤害/Boss', icon: Swords, badge: topOps.length || undefined },
+      { id: 'combat', label: '伤害/Boss', icon: Swords, badge: topOps.length || mobileBossPlayers.length || undefined },
     ]
     : [
       { id: 'overview', label: '态势总览', icon: LayoutGrid },
       { id: 'deck', label: '当局牌库', icon: Layers, badge: report?.deckPool?.operators.length },
       { id: 'rounds', label: '战报兜底', icon: Activity, badge: report?.rounds.length || undefined },
-      { id: 'combat', label: '伤害/Boss', icon: Swords, badge: topOps.length || undefined },
+      { id: 'combat', label: '伤害/Boss', icon: Swords, badge: topOps.length || mobileBossPlayers.length || undefined },
     ];
 
   const isReconnecting = lan.status === 'reconnecting';
@@ -207,7 +347,17 @@ export function MobileSecondScreen({
               type="button"
               className="ms-act-btn is-save"
               title="导入本局战报至手机相册导出"
-              onClick={() => onImportReport(report)}
+              onClick={() => {
+                const res = onImportReport(report);
+                const msg = typeof res === 'string'
+                  ? res
+                  : res === false
+                    ? '当前尚无实战回合可导入'
+                    : '已同步战报，可前往战报页导出相册';
+                setSaveNotice(msg);
+                if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+                noticeTimerRef.current = window.setTimeout(() => setSaveNotice(''), 2600);
+              }}
             >
               <Download size={12} />
               <span>存战报</span>
@@ -216,7 +366,7 @@ export function MobileSecondScreen({
           <button
             type="button"
             className="ms-act-btn is-exit"
-            title="断开电脑无线副屏并自动返回手机攻略界面"
+            title="断开无线副屏并自动返回手机攻略界面"
             onClick={onDisconnect}
           >
             <Unlink size={12} />
@@ -247,17 +397,17 @@ export function MobileSecondScreen({
                 )}
               </section>
 
-              {!report ? (
+              {!report && mobileBossPlayers.length === 0 ? (
                 <section className="ms-card ms-standby-card">
                   <div className="ms-standby-top">
                     <Radio size={18} className="ms-radar-icon" />
                     <div>
-                      <strong>已连接电脑副屏 · {lan.peerProduct || 'PRTS Stronghold'}</strong>
+                      <strong>已连接{isTabletHost ? '平板' : '电脑'}副屏 · {lan.peerProduct || 'PRTS Stronghold'}</strong>
                       <small>{lan.host}:{lan.port} · 等待游戏进入卫戍对局</small>
                     </div>
                   </div>
                   <p className="ms-standby-desc">
-                    进入对局后，本屏将自动同步实时回合承压、队友漏怪兜底、当局干员/装备牌池余量与抽卡概率，以及 Boss 伤害曲线。顶部标签可随时自由切换。
+                    进入对局后，本屏将自动同步实时回合承压、队友漏怪兜底、{isTabletHost ? 'Boss 战 4 人伤害与 DPS 排行' : '当局干员/装备牌池余量与抽卡概率，以及 Boss 伤害曲线'}。顶部标签可随时自由切换。
                   </p>
                   <div className="ms-standby-shortcuts">
                     {productMode === 'full' && (
@@ -309,6 +459,15 @@ export function MobileSecondScreen({
                     ))}
                   </div>
                 </section>
+              ) : mobileBoss && mobileBossPlayers.length > 0 ? (
+                <MobileBossPlayersCard
+                  boss={mobileBoss}
+                  headerAction={
+                    <button type="button" className="ms-link-btn" onClick={() => setTab('combat')}>
+                      完整明细 →
+                    </button>
+                  }
+                />
               ) : (
                 <section className="ms-card">
                   <header className="ms-card-head">
@@ -430,7 +589,7 @@ export function MobileSecondScreen({
             {/* Left: Live PC Board, Bench, Equips & Shop Shelf */}
             <section className="ms-card">
               <header className="ms-card-head">
-                <span><b className="d-prts-slash">//</b>PC 实时场内阵容与商店货架</span>
+                <span><b className="d-prts-slash">//</b>{isTabletHost ? '平板实时场内态势与激活盟约' : 'PC 实时场内阵容与商店货架'}</span>
                 <small>{report ? `${Object.keys(report.lineups).length} 席快照` : '等待开局'}</small>
               </header>
               {report && Object.keys(report.lineups).length > 0 ? (
@@ -438,6 +597,7 @@ export function MobileSecondScreen({
                   {(solo ? [1] : REPORT_SEATS).filter(s => report.lineups[s]).map(s => {
                     const info = report.lineups[s];
                     const elim = report.eliminated[s];
+                    const mobileBonds = (mobileCapture?.seats?.find(ms => ms.seat === s)?.bonds ?? []).filter(b => b.active);
                     return (
                       <article key={s} className="ms-board-card" data-self={s === report.self} data-elim={elim !== undefined}>
                         <div className="ms-board-head">
@@ -451,6 +611,16 @@ export function MobileSecondScreen({
                             {elim !== undefined && <span className="ms-tag is-dead">R{elim}阵亡</span>}
                           </div>
                         </div>
+                        {info.deployed.length === 0 && mobileBonds.length > 0 && (
+                          <div className="ms-board-row">
+                            <small>盟约</small>
+                            <div>
+                              {mobileBonds.slice(0, 8).map(b => (
+                                <span key={b.name} className="ms-tag is-ochre">{b.name}{b.count}</span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                         {info.deployed.length > 0 && (
                           <div className="ms-board-row">
                             <small>在场</small>
@@ -612,7 +782,13 @@ export function MobileSecondScreen({
               </button>
             </div>
             {combatSub === 'telemetry' ? (
-              <BattleReportTelemetry report={report ?? undefined} />
+              topOps.length === 0 && mobileBoss && mobileBossPlayers.length > 0 ? (
+                <MobileBossPlayersCard boss={mobileBoss} />
+              ) : (
+                <BattleReportTelemetry report={report ?? undefined} />
+              )
+            ) : !report?.rounds.some(r => Object.keys(r.bossDamage).length || r.bossOfficial.length) && mobileBoss && mobileBossPlayers.length > 0 ? (
+              <MobileBossPlayersCard boss={mobileBoss} showHpBar={false} />
             ) : (
               <BossDamage
                 report={report ?? undefined}
@@ -635,11 +811,17 @@ export function MobileSecondScreen({
         )}
       </main>
 
-      {isReconnecting && (
+      {(isReconnecting || saveNotice) && (
         <div className="ms-toast" role="status">
-          <ShieldAlert size={13} />
-          <span>{lan.error || '正在重连电脑端…'}</span>
-          <Wifi size={12} />
+          {isReconnecting ? (
+            <>
+              <ShieldAlert size={13} />
+              <span>{lan.error || '正在重连主端…'}</span>
+              <Wifi size={12} />
+            </>
+          ) : (
+            <span>{saveNotice}</span>
+          )}
         </div>
       )}
     </div>

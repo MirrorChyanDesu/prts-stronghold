@@ -232,6 +232,7 @@ final class BattleCaptureState {
     private static int messageCount = 0;
     private static long lastUpdateAt = 0;
     private static int matchSerial = 0;
+    private static int lastMatchSerial = 0;
 
     private static int currentRound = 0;
     private static String phase = "idle";
@@ -265,6 +266,11 @@ final class BattleCaptureState {
 
     static synchronized boolean isRunning() { return running; }
     static synchronized boolean isBansConfirmed() { return bansConfirmed; }
+    static synchronized boolean hasSeatData(int seat) {
+        return selfSeat == seat || playerNames.containsKey(seat) || hpBySeat.containsKey(seat)
+            || shopLevelBySeat.containsKey(seat) || activeBondsBySeat.containsKey(seat);
+    }
+    static synchronized String playerName(int seat) { return playerNames.getOrDefault(seat, ""); }
     static synchronized int getCurrentRound() { return currentRound; }
     static synchronized long getLogSeq() { return logSeq; }
     static synchronized List<EventLogEntry> getRecentLogs(int limit) {
@@ -310,6 +316,7 @@ final class BattleCaptureState {
     }
 
     static synchronized void resetMatch() {
+        matchSerial = 0;
         currentRound = 0;
         phase = "idle";
         selfSeat = 0;
@@ -338,7 +345,7 @@ final class BattleCaptureState {
         pushToOverlay();
     }
 
-    static synchronized void notePacket() { packetCount++; }
+    static synchronized void notePacket() { packetCount++; LanHostServer.onCaptureUpdated(); }
 
     private static RoundLeakRecord leakRecord(int round) {
         int r = Math.max(1, Math.min(15, round));
@@ -362,7 +369,7 @@ final class BattleCaptureState {
             boolean newSeed = ev.messageId == 300 && ev.stageSeed != 0 && ev.stageSeed != stageSeed;
             boolean openingReset = ev.round == 1 && currentRound > 1 && ("prep".equals(ev.phase) || "special_prep".equals(ev.phase));
             if (newSeed || openingReset) {
-                matchSerial++;
+                matchSerial = ++lastMatchSerial;
                 currentRound = 0;
                 phase = "loading";
                 selfSeat = 0;
@@ -390,7 +397,7 @@ final class BattleCaptureState {
                 appendLog("match:" + matchSerial, now, 1, "match", 0, 0, "", 0, "新对局开始 · 抓包同步已就绪");
             } else if (ev.stageSeed != 0 && stageSeed == 0) {
                 stageSeed = ev.stageSeed;
-                if (matchSerial == 0) matchSerial = 1;
+                if (matchSerial == 0) matchSerial = ++lastMatchSerial;
                 appendLog("match:" + matchSerial, now, Math.max(1, ev.round), "match", 0, 0, "", 0, "对局已连接 · 实时抓包同步中");
             }
 
@@ -415,7 +422,7 @@ final class BattleCaptureState {
                     if (cn != null && !bannedCovenants.contains(cn)) bannedCovenants.add(cn);
                 }
                 bansConfirmed = true;
-                if (matchSerial == 0) matchSerial = 1;
+                if (matchSerial == 0) matchSerial = ++lastMatchSerial;
             }
 
             if (ev.round >= 1 && ev.round <= 15) {
@@ -588,7 +595,7 @@ final class BattleCaptureState {
         }
         if (shouldPushOverlay) {
             pushToOverlay();
-        }
+        } else LanHostServer.onCaptureUpdated();
     }
 
     private static boolean updateShopLevels(StrongholdWireDecoder.Event ev) {
@@ -1110,6 +1117,7 @@ final class BattleCaptureState {
 
     private static void pushToOverlay() {
         TelemetrySnapshot snap = buildTelemetrySnapshot();
+        LanHostServer.onCaptureUpdated();
         try {
             OverlayService.updateTelemetrySnapshot(snap);
         } catch (Throwable ignored) {}

@@ -103,6 +103,7 @@ final class GuideWebView {
         view.addJavascriptInterface(new CaptureBridge(context.getApplicationContext()), "PRTSCapture");
         view.addJavascriptInterface(new RoundBridge(context.getApplicationContext()), "PRTSRound");
         view.addJavascriptInterface(new LanSyncBridge(context.getApplicationContext()), "PRTSLan");
+        view.addJavascriptInterface(new LanHostBridge(context.getApplicationContext()), "PRTSLanHost");
         view.addJavascriptInterface(new OverlayBridge(), "PRTSOverlay");
         view.addJavascriptInterface(updateBridge, "PRTSUpdate");
         view.addJavascriptInterface(new DisplayBridge(context.getApplicationContext()), "PRTSDisplay");
@@ -279,6 +280,7 @@ final class GuideWebView {
     }
 
     private static final class OverlayBridge {
+        @JavascriptInterface public int getCurrentRound() { return OverlayService.getCurrentRound(); }
         @JavascriptInterface public void updateStrip(int round, String headline, String detail) {
             OverlayService.updateStripFromBridge(round, 0, headline, "", detail);
         }
@@ -300,6 +302,15 @@ final class GuideWebView {
         @JavascriptInterface public void stopScreenShare() {
             CovenantScanService.stopActive();
         }
+    }
+
+    private static final class LanHostBridge {
+        private final Context context;
+        LanHostBridge(Context context) { this.context = context; }
+        @JavascriptInterface public String getState() { return LanHostServer.getState().toString(); }
+        @JavascriptInterface public String setEnabled(boolean enabled) { return LanHostServer.setEnabled(context, enabled); }
+        @JavascriptInterface public String refreshPin() { return LanHostServer.refreshPin(); }
+        @JavascriptInterface public void syncGuide(String guideJson) { LanHostServer.syncGuide(guideJson); }
     }
 
     private static final class DisplayBridge {

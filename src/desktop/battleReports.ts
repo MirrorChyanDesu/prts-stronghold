@@ -137,6 +137,15 @@ export interface HudOverlayBridge {
   onState(callback: (state: HudOverlayState) => void): () => void;
 }
 
+export interface LanSyncUsbReverseState {
+  adbAvailable: boolean;
+  status: 'idle' | 'ready' | 'unauthorized' | 'no-device' | 'no-adb' | 'error';
+  devices: string[];
+  unauthorized: string[];
+  loopbackTarget: string;
+  message: string;
+}
+
 export interface LanSyncState {
   enabled: boolean;
   port: number;
@@ -145,11 +154,13 @@ export interface LanSyncState {
   peerCount: number;
   lastSyncAt: number | null;
   error: string;
+  usbReverse?: LanSyncUsbReverseState;
 }
 export interface LanSyncBridge {
   getState(): Promise<LanSyncState>;
   setEnabled(enabled: boolean): Promise<LanSyncState>;
   refreshPin(): Promise<LanSyncState>;
+  setupUsbReverse?(): Promise<LanSyncState>;
   syncGuide(guide: {
     bannedCovenants?: string[];
     currentRound?: number;

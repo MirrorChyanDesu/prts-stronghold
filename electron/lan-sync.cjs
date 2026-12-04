@@ -1,7 +1,10 @@
 // 青逝痕 Tenkinoko 制作
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
 
 const DEFAULT_LAN_PORT = 39527;
 const MAX_AUTH_FAILURES = 8;
@@ -40,12 +43,51 @@ function listLanAddresses() {
     for (const entry of entries || []) {
       if (!entry || entry.internal || entry.family !== 'IPv4') continue;
       if (!isPrivateLanIp(entry.address)) continue;
-      const priority = virtualHint ? 3 : entry.address.startsWith('192.168.') ? 0 : entry.address.startsWith('10.') ? 1 : 2;
+      const priority = /rndis|usb/.test(lower) ? 0 : virtualHint ? 3 : entry.address.startsWith('192.168.') ? 0 : entry.address.startsWith('10.') ? 1 : 2;
       candidates.push({ name, address: entry.address, priority });
     }
   }
   candidates.sort((a, b) => a.priority - b.priority || a.address.localeCompare(b.address));
   return [...new Set(candidates.map(item => item.address))];
+}
+
+async function resolveAdbExecutable(options = {}) {
+  const env = options.env || process.env;
+  const isFile = options.isFile || (async candidate => (await fs.promises.stat(candidate)).isFile());
+  const candidates = [];
+  if (env.PRTS_ADB_PATH) candidates.push(env.PRTS_ADB_PATH);
+  for (const root of [env.ANDROID_SDK_ROOT, env.ANDROID_HOME, env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Android', 'Sdk')]) {
+    if (root) candidates.push(path.join(root, 'platform-tools', 'adb.exe'));
+  }
+  for (const directory of String(env.PATH || '').split(path.delimiter)) {
+    if (directory.trim()) candidates.push(path.join(directory.trim().replace(/^"|"$/g, ''), 'adb.exe'));
+  }
+  const emulatorPaths = [
+    'Program Files\\Netease\\MuMuPlayer-12.0\\shell\\adb.exe',
+    'Program Files\\Netease\\MuMuPlayerGlobal-12.0\\shell\\adb.exe',
+    'Program Files\\MuMuPlayer-12.0\\shell\\adb.exe',
+    'LDPlayer\\LDPlayer9\\adb.exe',
+    'leidian\\LDPlayer9\\adb.exe',
+  ];
+  for (const drive of ['C:', 'D:', 'E:']) {
+    for (const suffix of emulatorPaths) candidates.push(path.win32.join(drive + '\\', suffix));
+  }
+  for (const candidate of new Set(candidates)) {
+    try { if (await isFile(candidate)) return candidate; } catch { /* continue probing */ }
+  }
+  return '';
+}
+
+function parseAdbDevicesOutput(stdout) {
+  const result = { devices: [], unauthorized: [], offline: [] };
+  for (const line of String(stdout || '').split(/\r?\n/)) {
+    const match = line.trim().match(/^([^\s]+)\s+([a-zA-Z]+)$/);
+    if (!match || /^(?:emulator-\d+|(?:127\.0\.0\.1|localhost):\d+)$/i.test(match[1])) continue;
+    if (match[2] === 'device') result.devices.push(match[1]);
+    else if (match[2] === 'unauthorized') result.unauthorized.push(match[1]);
+    else if (match[2] === 'offline') result.offline.push(match[1]);
+  }
+  return result;
 }
 
 function generatePin() {
@@ -56,12 +98,14 @@ function verifyPin(expectedPin, providedPin) {
   if (typeof expectedPin !== 'string' || typeof providedPin !== 'string') return false;
   const cleanExpected = expectedPin.trim();
   const cleanProvided = providedPin.trim();
-  if (cleanExpected.length !== 4 || cleanProvided.length !== 4) return false;
+  if (!/^\d{4}$/.test(cleanExpected) || !/^\d{4}$/.test(cleanProvided)) return false;
   return crypto.timingSafeEqual(Buffer.from(cleanExpected, 'utf8'), Buffer.from(cleanProvided, 'utf8'));
 }
 
-function installLanSync({ mainWindow, ipcMain, product }) {
+function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
   let server = null;
+  let starting = null;
+  let generation = 0;
   let disposed = false;
   let seq = 1;
   const authFailures = new Map();
@@ -88,7 +132,65 @@ function installLanSync({ mainWindow, ipcMain, product }) {
     peerCount: 0,
     lastSyncAt: null,
     error: '',
+    usbReverse: { adbAvailable: false, status: 'idle', devices: [], unauthorized: [], loopbackTarget: `127.0.0.1:${DEFAULT_LAN_PORT}`, message: '尚未检测 USB 调试设备' },
   };
+  const reversedDevices = new Map();
+  let usbWork = Promise.resolve();
+  let pendingProbe;
+
+  function runAdb(adb, args) {
+    const exec = options.execFile || execFile;
+    return new Promise((resolve, reject) => exec(adb, args, { timeout: 3500, windowsHide: true }, (error, stdout) => error ? reject(error) : resolve(String(stdout || ''))));
+  }
+
+  function cleanupUsbReverse(port = state.port) {
+    pendingProbe = null;
+    usbWork = usbWork.then(async () => {
+      await Promise.all([...reversedDevices].map(([serial, adb]) =>
+        runAdb(adb, ['-s', serial, 'reverse', '--remove', `tcp:${port}`]).catch(() => {})));
+      reversedDevices.clear();
+    });
+    return usbWork;
+  }
+
+  function setupUsbReverse() {
+    if (!server || disposed) return Promise.resolve(state);
+    if (pendingProbe) return pendingProbe;
+    const host = server;
+    const probe = usbWork.then(() => probeUsbDevices(host));
+    pendingProbe = probe;
+    usbWork = probe.catch(() => {}).finally(() => { if (pendingProbe === probe) pendingProbe = null; });
+    return probe;
+  }
+
+  async function probeUsbDevices(host) {
+    const port = state.port;
+    const current = () => server === host && !disposed;
+    const adb = await resolveAdbExecutable(options.adbOptions);
+    if (!current()) return state;
+    const loopbackTarget = `127.0.0.1:${state.port}`;
+    if (!adb) return publish({ usbReverse: { adbAvailable: false, status: 'no-adb', devices: [], unauthorized: [], loopbackTarget, message: '未找到 ADB' } });
+    try {
+      const listing = parseAdbDevicesOutput(await runAdb(adb, ['devices']));
+      const newlyReversed = [];
+      let failures = 0;
+      for (const serial of listing.devices) {
+        if (!current()) break;
+        try {
+          await runAdb(adb, ['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`]);
+          reversedDevices.set(serial, adb);
+          newlyReversed.push(serial);
+        } catch { failures++; }
+      }
+      if (!current()) return state;
+      const status = newlyReversed.length ? 'ready' : failures ? 'error' : listing.unauthorized.length ? 'unauthorized' : 'no-device';
+      const message = { ready: 'USB 转发已就绪', error: 'USB 转发失败，请重新连接设备', unauthorized: '请在手机上允许 USB 调试', 'no-device': '未发现已授权 USB 设备' }[status];
+      return publish({ usbReverse: { adbAvailable: true, status, devices: newlyReversed, unauthorized: listing.unauthorized, loopbackTarget, message } });
+    } catch (error) {
+      if (!current()) return state;
+      return publish({ usbReverse: { adbAvailable: true, status: 'error', devices: [], unauthorized: [], loopbackTarget, message: error.message || 'ADB 转发失败' } });
+    }
+  }
 
   function prunePeers(now = Date.now()) {
     for (const [ip, seenAt] of activePeers.entries()) {
@@ -196,24 +298,32 @@ function installLanSync({ mainWindow, ipcMain, product }) {
   }
 
   function stopServer() {
+    generation++;
+    starting = null;
+    void cleanupUsbReverse();
     if (!server) return Promise.resolve(publish({ enabled: false, error: '' }));
     const closing = server;
     server = null;
     activePeers.clear();
     return new Promise(resolve => {
-      closing.close(() => resolve(publish({ enabled: false, peerCount: 0, error: '' })));
+      closing.close(() => resolve(server ? state : publish({ enabled: false, peerCount: 0, error: '',
+        usbReverse: { ...state.usbReverse, status: 'idle', devices: [], unauthorized: [], message: 'USB 转发已停止' } })));
     });
   }
 
   function startServer(preferredPort = DEFAULT_LAN_PORT) {
     if (disposed) return Promise.resolve(state);
     if (server) return Promise.resolve(publish({ enabled: true }));
-    return new Promise(resolve => {
+    if (starting) return starting;
+    const run = ++generation;
+    starting = new Promise(resolve => {
       const nextServer = http.createServer(handleRequest);
       nextServer.keepAliveTimeout = 2000;
       nextServer.headersTimeout = 4000;
       const tryListen = (portToTry) => {
-        nextServer.once('error', (err) => {
+        const onError = (err) => {
+          nextServer.removeListener('listening', onListen);
+          if (run !== generation) return resolve(state);
           if (err && err.code === 'EADDRINUSE' && portToTry !== 0) {
             tryListen(0);
             return;
@@ -222,16 +332,26 @@ function installLanSync({ mainWindow, ipcMain, product }) {
             enabled: false,
             error: err instanceof Error ? err.message : '无法启动局域网无线副屏端口',
           }));
-        });
-        nextServer.listen(portToTry, '0.0.0.0', () => {
+        };
+        const onListen = () => {
+          nextServer.removeListener('error', onError);
+          if (run !== generation || disposed) {
+            nextServer.close();
+            return resolve(state);
+          }
           server = nextServer;
           const addr = nextServer.address();
           const boundPort = typeof addr === 'object' && addr ? addr.port : portToTry;
-          resolve(publish({ enabled: true, port: boundPort, error: '' }));
-        });
+          resolve(publish({ enabled: true, port: boundPort, error: '',
+            usbReverse: { ...state.usbReverse, status: 'idle', loopbackTarget: `127.0.0.1:${boundPort}`, message: '正在检测 USB 设备' } }));
+          void setupUsbReverse();
+        };
+        nextServer.once('error', onError);
+        nextServer.listen(portToTry, '0.0.0.0', onListen);
       };
       tryListen(preferredPort);
-    });
+    }).finally(() => { if (run === generation) starting = null; });
+    return starting;
   }
 
   function updateBattleFeed(feed) {
@@ -301,6 +421,10 @@ function installLanSync({ mainWindow, ipcMain, product }) {
     ensureMainSender(event);
     return updateGuideState(guidePatch);
   });
+  ipcMain.handle('lan-sync-usb-reverse', async (event) => {
+    ensureMainSender(event);
+    return setupUsbReverse();
+  });
 
   return {
     getState: () => state,
@@ -308,10 +432,12 @@ function installLanSync({ mainWindow, ipcMain, product }) {
     updateGuideState,
     dispose() {
       disposed = true;
+      generation++;
       if (server) {
         try { server.close(); } catch {}
         server = null;
       }
+      void cleanupUsbReverse();
       activePeers.clear();
     },
   };
@@ -323,5 +449,7 @@ module.exports = {
   isPrivateLanIp,
   listLanAddresses,
   normalizeIpv4,
+  parseAdbDevicesOutput,
+  resolveAdbExecutable,
   verifyPin,
 };

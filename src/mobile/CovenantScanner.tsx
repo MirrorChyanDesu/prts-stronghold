@@ -66,7 +66,7 @@ export function CovenantScanner({ appliedId, scanner }: { appliedId?: string; sc
       <p className="m-highlight">{scan.message}</p>
       {!scan.complete && scan.missingCovenants.length > 0 && <details><summary>未确认的盟约</summary><p>{scan.missingCovenants.join('、')}</p></details>}
       {scan.status === 'incomplete' && scan.seenCovenants.length > 0 && <><p className="m-warning">未读全的盟约不会自动视为已确认可用。可重新识别，或先按部分条件查看候选。</p>
-        <button className="m-secondary m-wide" onClick={() => applyPartial(scan.id)}>按已识别条件查看候选</button></>}
+        <button className="m-secondary m-wide" onClick={() => applyPartial(scan.id)}>{`先应用已识别结果（受限 ${scan.bannedCovenants.length} 项 · 可下滑补扫）`}</button></>}
     </div>}
   </section>;
 }

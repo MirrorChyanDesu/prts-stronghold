@@ -15,8 +15,8 @@ interface Props {
 const STATUS_HINT: Record<string, string> = {
   web: '网页预览模式：直接点选下方盟约标签筛选本局阵容。',
   starting: '正在连接本地采集与开局画面识别服务…',
-  waiting: '等待明日方舟启动：开局「确认本局信息」阶段将自动 OCR 识别禁选，进局后再由协议核验。',
-  connecting: '游戏已启动：在「1/3 确认本局信息」界面会自动识别禁选，也可随时点下方按钮立即识别。',
+  waiting: '等待明日方舟启动：1/3 选策略前看禁选请用「OCR 识别画面」（自动/手动），选完策略进局后协议自动复核。',
+  connecting: '游戏已启动：1/3 选策略前看禁选请用「OCR 识别画面」（自动/手动），选完策略进局后协议自动复核。',
   permission: '实时协议采集需管理员权限；当前仍可使用开局画面 OCR 自动/手动识别禁选。',
   paused: '实时采集已暂停，可使用画面 OCR 识别或手动点选本局 Ban 盟约。',
   unavailable: '当前网络暂未采到对局流，可使用画面 OCR 识别或手动点选。',
@@ -25,26 +25,31 @@ const STATUS_HINT: Record<string, string> = {
 };
 
 export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, onScanClipboard }: Props) {
-  const synced = sync.bannedCovenants.length > 0 || sync.syncSource === 'ocr';
+  const noDownlinkFallback = Boolean(sync.matchKey && !sync.hasDownlink && sync.npcapInstalled === false && sync.bannedCovenants.length === 0);
+  const synced = sync.bannedCovenants.length > 0 || sync.syncSource === 'ocr' || (sync.syncSource === 'packet' && Boolean(sync.matchKey) && !noDownlinkFallback);
   const sameAsSynced = synced
     && currentBanned.length === sync.bannedCovenants.length
     && sync.bannedCovenants.every(name => currentBanned.includes(name));
   const scanning = sync.ocrStatus === 'scanning';
 
-  let message = STATUS_HINT[sync.status] ?? '进入对局开局界面后将自动读取本局 Ban 盟约，也可手动点选。';
+  let message = STATUS_HINT[sync.status] ?? '1/3 选策略前看禁选请用「OCR 识别画面」（自动/手动），选完策略进局后协议自动复核。';
   if (scanning && sync.ocrMessage) {
     message = sync.ocrMessage;
   } else if (sync.ocrStatus === 'error' && sync.ocrMessage && !synced) {
     message = sync.ocrMessage;
+  } else if (noDownlinkFallback) {
+    message = '已连上对局但未收到下行场景；可点下方「OCR 识别画面」兜底读取禁选，或安装 Npcap 获取完整协议。';
   } else if (sync.syncSource === 'packet' && sync.bannedCovenants.length > 0) {
     message = `已从实时对局协议同步 ${sync.bannedCovenants.length} 项受限盟约（${sync.bannedCovenants.join('、')}）。`;
+  } else if (sync.syncSource === 'packet' && sync.matchKey && sync.bannedCovenants.length === 0) {
+    message = '已从实时对局协议确认本局无受限盟约（0 Ban）。';
   } else if (sync.syncSource === 'ocr' && sync.ocrMessage) {
     message = sync.ocrMessage;
   } else if (sync.status === 'listening') {
     if (sync.matchKey && !sync.hasDownlink) {
       message = '已连上对局但未收到下行场景；可点下方「OCR 识别画面」兜底读取禁选，或安装 Npcap 获取完整协议。';
     } else {
-      message = '本地守护中：打开「1/3 确认本局信息」将自动 OCR 读取禁选（置顶不遮挡游戏窗口），进局后自动协议复核。';
+      message = '本地守护中：1/3 选策略前看禁选请用「OCR 识别画面」（自动/手动），选完策略进局后协议自动复核。';
     }
   }
 

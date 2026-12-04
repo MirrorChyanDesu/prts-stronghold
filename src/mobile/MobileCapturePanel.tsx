@@ -305,9 +305,9 @@ export function MobileCaptureToggle({
                 : capture?.round
                   ? `R${capture.round} · ${capture.messages} 帧`
                   : capture?.messages
-                    ? `已收 ${capture.messages} 帧 · 等待开局 300 帧`
-                    : '开局前开启自动Ban（已在1/3界面请点重扫）')
-              : '免Root · 开局前开启可自动Ban/出怪/4人漏兜'}
+                    ? `已收 ${capture.messages} 帧 · 待进局300帧（1/3选策略前请先点上方「识别盟约」）`
+                    : '待进局300帧（1/3选策略前请先点上方「识别盟约」）')
+              : '免Root · 1/3选策略前用上方「识别盟约」，进局自动复核Ban/出怪/4人漏兜'}
           </small>
         </span>
         <button

@@ -31,6 +31,14 @@ public final class CovenantDetectorTest {
         final int w = 2000, h = 899;
         final int greenRgb = (42 << 16) | (215 << 8) | 145;
         final int greyRgb = (155 << 16) | (155 << 8) | 155;
+        int[] darkBadge = new int[100 * 100];
+        Arrays.fill(darkBadge, 0x141414);
+        if (CovenantDetector.classifyCircle(darkBadge, 100, 100, 50, 50, 20) != 0)
+            throw new AssertionError("dark background");
+        fillCircle(darkBadge, 100, 100, 50, 50, 19, 0x343434);
+        fillCircle(darkBadge, 100, 100, 50, 50, 4, 0x606060);
+        if (CovenantDetector.classifyCircle(darkBadge, 100, 100, 50, 50, 20) != -1)
+            throw new AssertionError("dim grey badge");
 
         // 1. 验证 20:9 小米 14 几何条件：(top - cy) / th = 3.85..4.25，radius = 2.45 * th
         for (double ratio : new double[] { 3.85, 4.05, 4.25 }) {
@@ -126,16 +134,26 @@ public final class CovenantDetectorTest {
             throw new AssertionError("solo screen 1 missing '炎' (core=9) should trigger left rescue");
         }
 
-        // 非极速模式仅缺右列非左边缘项（如奥术）不补扫；缺左边缘（精准/聚合/灵巧/绝技）才补扫
+        // 未收齐盟约时不依赖某个固定左列词条才补扫
         Map<String, Integer> missingRightOnly = new HashMap<>(full26);
         missingRightOnly.remove("奥术");
-        if (CovenantDetector.shouldRunLeftStripRescue(missingRightOnly, "")) {
-            throw new AssertionError("missing non-left sub item '奥术' should NOT trigger left rescue");
+        if (!CovenantDetector.shouldRunLeftStripRescue(missingRightOnly, "")) {
+            throw new AssertionError("any incomplete regular scan should trigger left rescue");
         }
         Map<String, Integer> missingLeftPreci = new HashMap<>(full26);
         missingLeftPreci.remove("精准");
         if (!CovenantDetector.shouldRunLeftStripRescue(missingLeftPreci, "")) {
             throw new AssertionError("missing left-edge sub item '精准' should trigger left rescue");
+        }
+        if (!"绝技".equals(CovenantDetector.matchToken("绝枝"))
+            || !"奇迹".equals(CovenantDetector.matchToken("奇绩"))
+            || !"突袭".equals(CovenantDetector.matchToken("突装"))) {
+            throw new AssertionError("near-two glyph recovery mismatch");
+        }
+        if (!"维多利亚".equals(CovenantDetector.matchGappedToken("维利亚", 80, 20))
+            || !"乌萨斯".equals(CovenantDetector.matchGappedToken("乌斯", 60, 20))
+            || !"突袭".equals(CovenantDetector.matchNearTwo("突装"))) {
+            throw new AssertionError("gapped or embedded near-two recovery mismatch");
         }
         Map<String, Integer> noisyTiny = new HashMap<>();
         noisyTiny.put("萨尔贡", 1);

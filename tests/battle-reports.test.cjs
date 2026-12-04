@@ -43,7 +43,7 @@ const {
   looksLikeCovenantScreen,
   pickGameCaptureWindow,
 } = require('../electron/covenant-ocr.cjs');
-const { installLanSync, isPrivateLanIp, verifyPin } = require('../electron/lan-sync.cjs');
+const { installLanSync, isPrivateLanIp, verifyPin, parseAdbDevicesOutput, resolveAdbExecutable } = require('../electron/lan-sync.cjs');
 const { computeMumuDrawerBounds, computeMumuHudBounds } = require('../electron/mumu-layout.cjs');
 const {
   HUD_SCALES,
@@ -250,6 +250,11 @@ test('covenant OCR line extractor and BGRA badge classifier distinguish availabl
 });
 
 test('LAN sync restricts access to RFC1918/loopback IPs and enforces 4-digit PIN pairing', async () => {
+  assert.deepEqual(parseAdbDevicesOutput('List of devices attached\nphone-1\tdevice\nemulator-5554\tdevice\n127.0.0.1:62001\tdevice\nphone-2\tunauthorized\nphone-3\toffline\n'), {
+    devices: ['phone-1'], unauthorized: ['phone-2'], offline: ['phone-3'],
+  });
+  assert.equal(await resolveAdbExecutable({ env: { PRTS_ADB_PATH: 'mock-adb.exe', PATH: '' }, isFile: path => path === 'mock-adb.exe' }), 'mock-adb.exe');
+  assert.equal(await resolveAdbExecutable({ env: { PATH: '' }, isFile: () => false }), '');
   assert.equal(isPrivateLanIp('127.0.0.1'), true);
   assert.equal(isPrivateLanIp('::ffff:192.168.31.18'), true);
   assert.equal(isPrivateLanIp('10.0.4.12'), true);
@@ -273,7 +278,12 @@ test('LAN sync restricts access to RFC1918/loopback IPs and enforces 4-digit PIN
   const fakeIpc = {
     handle: (name, fn) => handlers.set(name, fn),
   };
-  const lan = installLanSync({ mainWindow: fakeMain, ipcMain: fakeIpc, product: loadProduct('stronghold') });
+  const lan = installLanSync({
+    mainWindow: fakeMain,
+    ipcMain: fakeIpc,
+    product: loadProduct('stronghold'),
+    options: { adbOptions: { env: { PATH: '' }, isFile: () => false } },
+  });
   const senderEvent = { sender: fakeMain.webContents, senderFrame: fakeMain.webContents.mainFrame };
   try {
     lan.updateGuideState({ bannedCovenants: ['炎', '奥术'], currentRound: 6, compTitle: '杜遥夜四本炎' });
@@ -289,9 +299,66 @@ test('LAN sync restricts access to RFC1918/loopback IPs and enforces 4-digit PIN
     assert.equal(body.ok, true);
     assert.equal(body.guide.currentRound, 6);
     assert.deepEqual(body.guide.bannedCovenants, ['炎', '奥术']);
+    const usb = await handlers.get('lan-sync-usb-reverse')(senderEvent);
+    assert.equal(usb.usbReverse.status, 'no-adb');
+    await assert.rejects(handlers.get('lan-sync-usb-reverse')({ ...senderEvent, sender: {} }), /Forbidden/);
   } finally {
     lan.dispose();
   }
+});
+
+test('ADB discovery preserves SDK, PATH and emulator priority without starting a process', async () => {
+  const env = { ANDROID_SDK_ROOT: 'sdk', ANDROID_HOME: 'home', LOCALAPPDATA: 'local', PATH: 'bin' };
+  const candidates = ['sdk/platform-tools', 'home/platform-tools', 'local/Android/Sdk/platform-tools', 'bin']
+    .map(dir => path.join(dir, 'adb.exe'));
+  candidates.push(path.win32.join('D:\\', 'LDPlayer', 'LDPlayer9', 'adb.exe'));
+  for (let i = 0; i < candidates.length; i++) {
+    assert.equal(await resolveAdbExecutable({ env, isFile: async file => candidates.slice(i).includes(file) }), candidates[i]);
+  }
+});
+
+test('USB setup forwards each authorized phone on the bound port and removes its tunnels on stop', async () => {
+  const handlers = new Map();
+  const commands = [];
+  const webContents = { mainFrame: { url: 'prts://app/' }, send() {} };
+  const sender = { sender: webContents, senderFrame: webContents.mainFrame };
+  let listing = 'alpha\tdevice\nbeta\tdevice\ngamma\tunauthorized\nlocalhost:5555\tdevice';
+  let cleanup;
+  const cleaned = new Promise(resolve => { cleanup = resolve; });
+  const lan = installLanSync({
+    mainWindow: { isDestroyed: () => false, webContents },
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+    product: loadProduct('stronghold'),
+    options: {
+      adbOptions: { env: { PRTS_ADB_PATH: 'adb' }, isFile: file => file === 'adb' },
+      execFile(file, args, options, callback) {
+        commands.push(args);
+        assert.equal(file, 'adb');
+        assert.deepEqual(options, { timeout: 3500, windowsHide: true });
+        if (args.includes('--remove') && commands.filter(cmd => cmd.includes('--remove')).length === 2) cleanup();
+        callback(null, args[0] === 'devices' ? listing : '');
+      },
+    },
+  });
+  try {
+    const start = await handlers.get('lan-sync-enable')(sender, true);
+    const tcp = `tcp:${start.port}`;
+    const setup = () => handlers.get('lan-sync-usb-reverse')(sender);
+    const { usbReverse } = await setup();
+    assert.equal(usbReverse.status, 'ready');
+    assert.deepEqual(usbReverse.devices, ['alpha', 'beta']);
+    assert.deepEqual(usbReverse.unauthorized, ['gamma']);
+    for (const serial of usbReverse.devices) assert.ok(commands.some(cmd => cmd.join(' ') === ['-s', serial, 'reverse', tcp, tcp].join(' ')));
+    await new Promise(resolve => setImmediate(resolve));
+    listing = 'gamma\tunauthorized';
+    assert.equal((await setup()).usbReverse.status, 'unauthorized');
+    await new Promise(resolve => setImmediate(resolve));
+    listing = 'emulator-5554\tdevice';
+    assert.equal((await setup()).usbReverse.status, 'no-device');
+    await handlers.get('lan-sync-enable')(sender, false);
+    await cleaned;
+    assert.deepEqual(commands.filter(cmd => cmd.includes('--remove')), ['alpha', 'beta'].map(id => ['-s', id, 'reverse', '--remove', tcp]));
+  } finally { lan.dispose(); }
 });
 
 test('parseSourceMessage validates client source and converts MuMu coordinates to DIP with fallback', () => {

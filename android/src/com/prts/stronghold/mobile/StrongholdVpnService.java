@@ -73,6 +73,7 @@ public final class StrongholdVpnService extends VpnService {
     };
 
     private static volatile StrongholdVpnService active;
+    static boolean isRunning() { return active != null; }
 
     private ParcelFileDescriptor tunFd;
     private FileInputStream tunIn;

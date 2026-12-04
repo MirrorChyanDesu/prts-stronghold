@@ -8,7 +8,7 @@ import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState } 
 import { equipmentNames, isCorrection, mentionedOperators, roundOperators, type GuideOperator } from './guideContent';
 import { OperatorDetails } from '../components/OperatorDetails';
 import { StrategyBadge } from '../components/StrategyBadge';
-import { RoundSync, type RoundSyncProgress } from './RoundSync';
+import { readBestNativeLiveRound, RoundSync, type RoundSyncProgress } from './RoundSync';
 import { DerivedText } from '../components/DerivedText';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
 import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
@@ -112,6 +112,9 @@ export function MobileGuide({
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const pickRef = useRef<HTMLDivElement>(null);
+  const mountCaughtUpRef = useRef(false);
+  const onRoundRef = useRef(onRound);
+  onRoundRef.current = onRound;
   const pace = getRecommendedPaceForRound(comp, round);
   const prevTier = round > 1 ? getRecommendedPaceForRound(comp, round - 1).recommendedTier : pace.recommendedTier;
   const phases = comp.phases?.length ? comp.phases : [];
@@ -180,6 +183,16 @@ export function MobileGuide({
   useEffect(() => { setPhaseOverride(null); }, [comp.id, round]);
   useEffect(() => { detailRef.current?.scrollTo({ top: 0 }); setOperator(null); setFullAction(false); }, [comp.id, round, tab]);
   useEffect(() => {
+    if (!mountCaughtUpRef.current) {
+      mountCaughtUpRef.current = true;
+      if (round === 1) {
+        const nativeR = readBestNativeLiveRound();
+        if (nativeR !== null && nativeR > 1 && nativeR <= 15) {
+          onRoundRef.current(nativeR);
+          return;
+        }
+      }
+    }
     if (window.PRTSOverlay?.updateStripV2) {
       window.PRTSOverlay.updateStripV2(
         round, pace.recommendedTier, prevTier, comp.title, grabHint,

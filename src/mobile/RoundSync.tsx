@@ -16,6 +16,46 @@ declare global {
 }
 
 export interface RoundSyncProgress { id: string; handled: string; synchronized: boolean; pending: number | null }
+
+export function readBestNativeLiveRound(eventDetail?: unknown): number | null {
+  if (typeof window === 'undefined') return null;
+  const candidates: number[] = [];
+  const pushValid = (raw: unknown) => {
+    const num = typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim() !== ''
+        ? Number(raw)
+        : Number.NaN;
+    if (Number.isFinite(num)) {
+      const r = Math.trunc(num);
+      if (r >= 1 && r <= 15) candidates.push(r);
+    }
+  };
+  pushValid(eventDetail);
+  try {
+    pushValid(window.PRTSOverlay?.getCurrentRound?.());
+  } catch {}
+  try {
+    const rawCap = window.PRTSCapture?.getState?.();
+    if (rawCap) {
+      const cap = JSON.parse(rawCap) as { running?: boolean; round?: number };
+      if (cap?.running && typeof cap.round === 'number' && cap.round >= 1) {
+        pushValid(cap.round);
+      }
+    }
+  } catch {}
+  try {
+    const rawRound = window.PRTSRound?.getState?.();
+    if (rawRound) {
+      const scan = JSON.parse(rawRound) as { status?: string; round?: number };
+      if (scan?.status === 'scanning' && typeof scan.round === 'number' && scan.round >= 1) {
+        pushValid(scan.round);
+      }
+    }
+  } catch {}
+  return candidates.length > 0 ? Math.max(...candidates) : null;
+}
+
 export function RoundSync({ round, progress, onRound }: { round: number; progress: RefObject<RoundSyncProgress>; onRound(round: number): void }) {
   const [scan, setScan] = useState<RoundScan | null>(null);
   const [menu, setMenu] = useState(false);
@@ -36,9 +76,32 @@ export function RoundSync({ round, progress, onRound }: { round: number; progres
         else setPreview('');
       } catch { setScan({ id: '', status: 'error', round: 0, sequence: 0, message: '回合识别暂不可用，请重新开启。' }); }
     };
-    poll(); const timer = window.setInterval(poll, 700);
-    return () => window.clearInterval(timer);
-  }, [native]);
+    const resetAndPoll = () => {
+      progress.current.synchronized = false;
+      progress.current.handled = '';
+      progress.current.pending = null;
+      updatePending(null);
+      poll();
+    };
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        resetAndPoll();
+      }
+    };
+    poll();
+    const timer = window.setInterval(poll, 700);
+    window.addEventListener('prts-overlay-expanded', resetAndPoll);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('prts-overlay-expanded', resetAndPoll);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
+  }, [native, progress]);
   useEffect(() => {
     if (!scan) return;
     if (progress.current.id !== scan.id) { progress.current = { id: scan.id, handled: '', synchronized: false, pending: null }; setPending(null); }

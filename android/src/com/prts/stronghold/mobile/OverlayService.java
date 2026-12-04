@@ -147,7 +147,10 @@ public class OverlayService extends Service {
     private static final float[] ALPHA_LEVELS = { 1.0f, 0.86f, 0.72f };
 
     // 来自前端攻略的状态
-    private static int pendingRound = 0;
+    private static volatile int pendingRound = 0;
+    static final String HOST_KEEPALIVE = "LAN_HOST_KEEPALIVE";
+    private boolean hostOnly;
+    private static volatile long lastExpandElapsedMs = 0L;
     private static int pendingTier = 0;
     private static int pendingPrevTier = 0;
     private static String pendingHeadline = "";
@@ -271,6 +274,13 @@ public class OverlayService extends Service {
     static void hideForScan() { mainHandler().post(() -> { if (active != null) { active.collapseToBall(); if (active.ball != null) active.setBallScanning(true); } }); }
     static void showAfterScan() { mainHandler().post(() -> { if (active != null && active.ball != null) active.expand(); }); }
     static boolean isExpanded() { return active != null && active.expanded; }
+    static boolean isServiceRunning() { return active != null; }
+    static void releaseHostKeepalive() {
+        mainHandler().post(() -> {
+            if (active != null && active.hostOnly && !LanHostServer.isEnabled()) active.stopSelf();
+        });
+    }
+    static int getCurrentRound() { return pendingRound; }
     static void hideForRound() { mainHandler().post(() -> { if (active != null) { active.collapseToBall(); if (active.ball != null) active.setBallScanning(false); } }); }
 
     static void notifyObservedRound(final int round) {
@@ -309,7 +319,11 @@ public class OverlayService extends Service {
         final String loadoutHint, final String fallbackAdvice, final String detail
     ) {
         mainHandler().post(() -> {
-            if (round >= 1 && round <= 15) pendingRound = round;
+            if (round >= 1 && round <= 15
+                && !(round == 1 && pendingRound > 1 && lastExpandElapsedMs > 0L
+                    && SystemClock.elapsedRealtime() - lastExpandElapsedMs < 1800L)) {
+                pendingRound = round;
+            }
             if (tier >= 1 && tier <= 6) pendingTier = tier;
             if (prevTier >= 0 && prevTier <= 6) pendingPrevTier = prevTier;
             if (headline != null) pendingHeadline = headline.trim();
@@ -405,12 +419,23 @@ public class OverlayService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && "STOP".equals(intent.getAction())) { dispose(); stopSelf(); return START_NOT_STICKY; }
+        if (intent != null && "STOP".equals(intent.getAction())) {
+            if (hostOnly) LanHostServer.setEnabled(this, false);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (intent != null && HOST_KEEPALIVE.equals(intent.getAction())) {
+            hostOnly = ball == null;
+            updateForegroundNotification();
+            if (!LanHostServer.isEnabled() && hostOnly) stopSelf();
+            return START_NOT_STICKY;
+        }
         if (intent != null && "UNLOCK_STRIP".equals(intent.getAction())) {
             if (stripMode && stripLocked) setStripLocked(false);
             return START_NOT_STICKY;
         }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY; }
+        hostOnly = false;
         updateForegroundNotification();
         if (ball == null) {
             createBall();
@@ -430,7 +455,7 @@ public class OverlayService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, OverlayService.class).setAction("STOP"), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
             .setContentTitle(getString(R.string.overlay_title))
-            .setContentText(stripMode && stripLocked ? "战术迷你条已穿透 · 点下方可解锁" : "单击展开 · 双击扫盟约 · 长按切迷你条")
+            .setContentText(hostOnly ? "局域网副屏主机运行中" : stripMode && stripLocked ? "战术迷你条已穿透 · 点下方可解锁" : "单击展开 · 双击扫盟约 · 长按切迷你条")
             .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .setContentIntent(home);
@@ -438,7 +463,7 @@ public class OverlayService extends Service {
             PendingIntent unlock = PendingIntent.getService(this, 2, new Intent(this, OverlayService.class).setAction("UNLOCK_STRIP"), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             builder.addAction(new Notification.Action.Builder(R.drawable.ic_notification, "解锁迷你条", unlock).build());
         }
-        builder.addAction(new Notification.Action.Builder(R.drawable.ic_notification, "关闭悬浮助手", stop).build());
+        builder.addAction(new Notification.Action.Builder(R.drawable.ic_notification, hostOnly ? "关闭副屏主机" : "关闭悬浮助手", stop).build());
         Notification notification = builder.build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(1, notification);
@@ -2447,6 +2472,7 @@ public class OverlayService extends Service {
 
     private void expand() {
         if (expanded) return;
+        lastExpandElapsedMs = SystemClock.elapsedRealtime();
         if (CovenantScanState.scanning()) {
             CovenantScanService.stopActive();
         }
@@ -2471,7 +2497,7 @@ public class OverlayService extends Service {
             updateForegroundNotification();
             if (web != null) {
                 web.onResume();
-                dispatchJsEvent("prts-overlay-expanded", "true");
+                dispatchJsEvent("prts-overlay-expanded", String.valueOf(pendingRound));
             }
         } catch (RuntimeException error) { fail(); }
     }
@@ -2551,6 +2577,7 @@ public class OverlayService extends Service {
     private void fail() { Toast.makeText(this, "悬浮窗已关闭，请检查悬浮窗与后台权限后重新开启", Toast.LENGTH_LONG).show(); dispose(); stopSelf(); }
 
     private void dispose() {
+        if (hostOnly) { stopForeground(STOP_FOREGROUND_REMOVE); return; }
         MainHolder.TELEMETRY_THROTTLE.reset();
         resetStripLayoutCache();
         if (CovenantScanState.permissionPending()) CovenantScanState.set("cancelled", "助手已关闭，本次识别已取消");

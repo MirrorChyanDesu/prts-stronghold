@@ -33,7 +33,14 @@ import { CovenantScanner, useCovenantScanner } from './CovenantScanner';
 import type { CovenantScan } from './covenantScan';
 import { MobileGuide } from './MobileGuide';
 import MatchReport from './MatchReport';
-import { isSecondScreenActive, MobileLanPanel, useMobileLanSync } from './MobileLanPanel';
+import {
+  buildLanJournalImportPayload,
+  isSecondScreenActive,
+  MobileLanPanel,
+  useMobileLanHost,
+  useMobileLanSync,
+} from './MobileLanPanel';
+import type { BattleReport } from '../desktop/battleReportData';
 import {
   MobileBossRankCard,
   MobileCaptureToggle,
@@ -45,7 +52,7 @@ import {
   useMobileCaptureSync,
 } from './MobileCapturePanel';
 import { MobileSecondScreen } from './MobileSecondScreen';
-import type { RoundSyncProgress } from './RoundSync';
+import { readBestNativeLiveRound, type RoundSyncProgress } from './RoundSync';
 import { StrategyBadge } from '../components/StrategyBadge';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { summarizeBlockedReasons } from '../components/guidePresentation';
@@ -74,6 +81,8 @@ import './telemetryMobile.css';
 import './mobileClosureTheme.css';
 
 const MOBILE_IMPORTED_COMPS_KEY = 'prts-mobile-imported-comps-v1';
+
+export { readBestNativeLiveRound };
 
 function loadMobileImportedComps(): MetaCompGuide[] {
   try {
@@ -276,11 +285,44 @@ export default function MobileApp() {
     dispatch({ type: 'applyCaptureSync', ...data });
   }, []);
   const lanSync = useMobileLanSync(handleLanSync);
+  const lanHost = useMobileLanHost();
   const captureSync = useMobileCaptureSync(handleCaptureSync);
   const secondScreenOn = isSecondScreenActive(lanSync.lan);
   useEffect(() => {
     window.PRTSDisplay?.setSecondScreenMode(secondScreenOn);
   }, [secondScreenOn]);
+  useEffect(() => {
+    if (!lanHost.hostState?.enabled) return;
+    const activeGuideComp = comp || available[0]?.comp || META_COMPS[0];
+    const activeGuideRound = comp ? round : (session.captureRound || 1);
+    const pace = activeGuideComp ? getRecommendedPaceForRound(activeGuideComp, activeGuideRound) : null;
+    const paceTip = pace
+      ? `推荐 ${pace.recommendedTier} 本 · ${pace.currentAction || activeGuideComp.strategistTip}`
+      : '';
+    lanHost.syncGuide({
+      bannedCovenants: session.bans.bannedCovenants,
+      currentRound: activeGuideRound,
+      selectedCompId: comp?.id || '',
+      compTitle: comp?.title || '',
+      paceTip,
+    });
+  }, [
+    lanHost.hostState?.enabled,
+    lanHost.syncGuide,
+    session.bans.bannedCovenants,
+    session.captureRound,
+    comp,
+    round,
+    available,
+  ]);
+  const handleImportLanReport = useCallback((reportData: BattleReport) => {
+    const raw = buildLanJournalImportPayload(reportData, lanSync.lan?.payload?.mobileCapture?.boss);
+    if (!raw) return '当前尚无实战回合可导入';
+    if (window.PRTSJournal?.importLanMatch?.(raw)) {
+      return '已同步图形战报，可前往「战报」页存入相册';
+    }
+    return '请在安卓安装版中使用一键导入';
+  }, [lanSync.lan?.payload?.mobileCapture?.boss]);
   const startNewMatch = () => {
     window.PRTSScan?.reset();
     resetRoundSync();
@@ -331,21 +373,58 @@ export default function MobileApp() {
     };
   }, [overlay]);
 
-  // 悬浮窗从球/条重新展开时自动关闭陈旧的大图弹窗；监听战术迷你条的 ◀ ▶ 回合步进
+  // 悬浮窗从球/条重新展开或页面恢复可见时同步实局回合与解除连续性死锁；监听战术迷你条的 ◀ ▶ 回合步进
   useEffect(() => {
-    const onExpanded = () => setImage(null);
+    const syncNativeWakeRound = (detail?: unknown) => {
+      roundSyncProgress.current.synchronized = false;
+      roundSyncProgress.current.handled = '';
+      roundSyncProgress.current.pending = null;
+      const bestRound = readBestNativeLiveRound(detail);
+      if (bestRound !== null && bestRound >= 1) {
+        dispatch({ type: 'round', round: bestRound });
+      }
+    };
+    const onExpanded = (ev: Event) => {
+      setImage(null);
+      syncNativeWakeRound((ev as CustomEvent).detail);
+    };
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        syncNativeWakeRound();
+      }
+    };
     const onStripRound = (ev: Event) => {
       const next = Number((ev as CustomEvent).detail);
-      if (Number.isFinite(next) && next >= 1 && next <= 15) {
-        window.PRTSRound?.pause();
-        dispatch({ type: 'round', round: Math.trunc(next) });
-      }
+      if (!Number.isFinite(next) || next < 1 || next > 15) return;
+      const targetRound = Math.trunc(next);
+      try {
+        const rawRound = window.PRTSRound?.getState?.();
+        if (rawRound) {
+          const scan = JSON.parse(rawRound) as { status?: string; round?: number };
+          if (scan?.status === 'scanning' && typeof scan.round === 'number' && scan.round >= 1) {
+            if (targetRound < scan.round) {
+              window.PRTSRound?.pause();
+            } else {
+              window.PRTSRound?.resume();
+            }
+          } else if (scan?.status === 'paused' && typeof scan.round === 'number' && scan.round >= 1 && targetRound >= scan.round) {
+            window.PRTSRound?.resume();
+          }
+        }
+      } catch {}
+      dispatch({ type: 'round', round: targetRound });
     };
     window.addEventListener('prts-overlay-expanded', onExpanded);
     window.addEventListener('prts-strip-round', onStripRound);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     return () => {
       window.removeEventListener('prts-overlay-expanded', onExpanded);
       window.removeEventListener('prts-strip-round', onStripRound);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, []);
 
@@ -363,6 +442,8 @@ export default function MobileApp() {
       <><MobileHotUpdateControl variant="full" overlay={true} silent /><MobileSecondScreen
         lan={lanSync.lan}
         onDisconnect={lanSync.disconnect}
+        onImportReport={handleImportLanReport}
+        comps={allComps}
         productMode={lanSync.lan.payload?.product === 'telemetry' ? 'telemetry' : 'full'}
       /></>
     );
@@ -388,7 +469,7 @@ export default function MobileApp() {
           <span className="m-menu-dot" aria-hidden="true" />
         </button>
       )}
-      {overlay && lanSync.supported && <button className={`m-icon-button m-lan-trigger${lanSync.lan?.status === 'connected' ? ' is-connected' : ''}`} aria-label="无线副屏配对" title="无线副屏配对" onClick={() => setLanModal(true)}><Wifi size={16} /></button>}
+      {overlay && (lanSync.supported || lanHost.supported) && <button className={`m-icon-button m-lan-trigger${(lanSync.lan?.status === 'connected' || lanHost.hostState?.enabled) ? ' is-connected' : ''}`} aria-label="无线副屏与投屏配对" title="无线副屏与投屏配对" onClick={() => setLanModal(true)}><Wifi size={16} /></button>}
       <button className="m-icon-button" aria-label="开始新局" title="开始新局" onClick={() => setResetPrompt(true)}><RotateCcw size={16} /></button>
       <button
         type="button"
@@ -427,6 +508,10 @@ export default function MobileApp() {
           sharedLan={lanSync.lan}
           onConnect={lanSync.connect}
           onDisconnect={lanSync.disconnect}
+          sharedHost={lanHost.hostState}
+          hostSupported={lanHost.supported}
+          onToggleHost={lanHost.setEnabled}
+          onRefreshHostPin={lanHost.refreshPin}
         />}
         <div className="m-ban-result"><div className="m-result-heading"><strong>{session.scanComplete ? '26 项已确认' : session.scanId ? `已确认 ${session.confirmedCovenants?.length || 0}/26` : '本局条件'} · {session.bans.bannedCovenants.length} 项受限</strong><button className="m-text-button" aria-expanded={correcting} onClick={() => setCorrecting(true)}>补录 / 校正</button></div>
           <div className="m-restricted-chips">{session.bans.bannedCovenants.map(name => <button key={name} onClick={() => dispatch({ type: 'ban', group: 'bannedCovenants', name })} aria-label={`将${name}改为可用`}>{name}<X size={12} /></button>)}</div>
@@ -586,6 +671,10 @@ export default function MobileApp() {
           sharedLan={lanSync.lan}
           onConnect={lanSync.connect}
           onDisconnect={lanSync.disconnect}
+          sharedHost={lanHost.hostState}
+          hostSupported={lanHost.supported}
+          onToggleHost={lanHost.setEnabled}
+          onRefreshHostPin={lanHost.refreshPin}
         />}
         <MobileGuide
           comp={comp}
@@ -775,11 +864,11 @@ export default function MobileApp() {
               <span className="m-sysmenu-item-text">工单与意见反馈</span>
               {adminOpenTickets > 0 ? <span className="m-sysmenu-badge is-alert">{adminOpenTickets} 待处理</span> : <span className="m-sysmenu-badge">截图 / 视频</span>}
             </button>
-            {lanSync.supported && (
+            {(lanSync.supported || lanHost.supported) && (
               <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setLanModal(true); }}>
                 <Wifi size={15} />
-                <span className="m-sysmenu-item-text">电脑无线副屏</span>
-                <span className="m-sysmenu-badge">{lanSync.lan?.status === 'connected' ? '已连接' : '配对'}</span>
+                <span className="m-sysmenu-item-text">无线 / USB 副屏与投屏</span>
+                <span className="m-sysmenu-badge">{lanSync.lan?.status === 'connected' ? '已连接' : lanHost.hostState?.enabled ? `广播中(${lanHost.hostState.peerCount})` : '配对'}</span>
               </button>
             )}
             {window.PRTSUpdate && (
@@ -821,7 +910,7 @@ export default function MobileApp() {
         </section>
       </div>
     )}
-    {lanModal && <div className="m-modal-backdrop" onClick={() => setLanModal(false)}><section className="m-confirm m-lan-modal" role="dialog" aria-modal="true" aria-label="无线副屏配对" onClick={e => e.stopPropagation()}><button className="m-icon-button m-close" aria-label="关闭无线副屏设置" onClick={() => setLanModal(false)}><X size={18} /></button><h2>电脑无线副屏</h2><MobileLanPanel sharedLan={lanSync.lan} onConnect={lanSync.connect} onDisconnect={lanSync.disconnect} /></section></div>}
+    {lanModal && <div className="m-modal-backdrop" onClick={() => setLanModal(false)}><section className="m-confirm m-lan-modal" role="dialog" aria-modal="true" aria-label="无线副屏配对" onClick={e => e.stopPropagation()}><button className="m-icon-button m-close" aria-label="关闭无线副屏设置" onClick={() => setLanModal(false)}><X size={18} /></button><h2>无线 / USB 副屏与平板投屏</h2><MobileLanPanel sharedLan={lanSync.lan} onConnect={lanSync.connect} onDisconnect={lanSync.disconnect} sharedHost={lanHost.hostState} hostSupported={lanHost.supported} onToggleHost={lanHost.setEnabled} onRefreshHostPin={lanHost.refreshPin} /></section></div>}
     {resetPrompt && <div className="m-modal-backdrop"><section className="m-confirm" role="dialog" aria-modal="true" aria-label="开始新局"><h2>开始新的一局？</h2><p>将清空本局 Ban、已抓干员打卡与各方案回合进度（收藏阵容会保留）。</p><div className="m-two-buttons"><button className="m-secondary" onClick={() => setResetPrompt(false)}>继续本局</button><button className="m-primary" onClick={startNewMatch}>开始新局</button></div></section></div>}
     {image && <section className="m-image-modal" role="dialog" aria-modal="true" aria-label={image.title}><header><button className="m-icon-button" aria-label="关闭原图" onClick={() => setImage(null)}><X /></button><strong>{image.title}</strong><button className="m-secondary" onClick={() => setZoom(zoom >= 250 ? 100 : zoom + 50)}>{zoom}%</button></header><div className="m-image-scroll"><img src={image.url} alt={image.title} style={{ width: `${zoom}%`, maxWidth: 'none' }} /></div><p>拖动查看长图 · 点击比例放大 · 支持双指缩放</p></section>}
     <PlazaAuthModal

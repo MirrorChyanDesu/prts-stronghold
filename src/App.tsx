@@ -38,6 +38,7 @@ import {
 } from './shared/plazaSyncStore';
 import {
   applyManualGuideRound,
+  catchUpGuideRoundOnExpand,
   decideBanSyncAction,
   reconcileLiveGuideRound,
   useBattleBanSync,
@@ -379,13 +380,15 @@ export default function App() {
     currentRound,
     stage: guideStage,
   });
-  guideSyncRef.current = {
-    matchSyncId,
-    matchSyncSource,
-    banState,
-    currentRound,
-    stage: guideStage,
-  };
+  useEffect(() => {
+    guideSyncRef.current = {
+      matchSyncId,
+      matchSyncSource,
+      banState,
+      currentRound,
+      stage: guideStage,
+    };
+  }, [matchSyncId, matchSyncSource, banState, currentRound, guideStage]);
 
   const [windowMode, setWindowMode] = useState<WindowLayoutMode>(isMumuDemo ? 'mumu-drawer' : 'wide');
   const [mumuPlacement, setMumuPlacement] = useState<'outside-right' | 'inside-right' | 'screen-right' | null>(
@@ -655,6 +658,29 @@ export default function App() {
   const [hudState, setHudState] = useState<HudOverlayState | null>(null);
   const [lanState, setLanState] = useState<LanSyncState | null>(null);
   const [lanDialogOpen, setLanDialogOpen] = useState(false);
+  const prevExpandStateRef = useRef({
+    windowMode,
+    hudOpen: Boolean(hudState?.open),
+    drawerCollapsed: Boolean(hudState?.drawerCollapsed),
+  });
+
+  useEffect(() => {
+    const prev = prevExpandStateRef.current;
+    const hudOpen = Boolean(hudState?.open);
+    const drawerCollapsed = Boolean(hudState?.drawerCollapsed);
+    const expandedToWide = prev.windowMode !== 'wide' && windowMode === 'wide';
+    const expandedFromMiniOrHud = (prev.drawerCollapsed && !drawerCollapsed) || (prev.hudOpen && !hudOpen);
+    prevExpandStateRef.current = { windowMode, hudOpen, drawerCollapsed };
+    if (expandedToWide || expandedFromMiniOrHud) {
+      const nextFollow = catchUpGuideRoundOnExpand(roundFollowRef.current, banSync.liveRound);
+      if (nextFollow.currentRound !== roundFollowRef.current.currentRound) {
+        setCurrentRound(nextFollow.currentRound);
+      }
+      if (nextFollow.autoFollowRound !== roundFollowRef.current.autoFollowRound) {
+        setAutoFollowRound(nextFollow.autoFollowRound);
+      }
+    }
+  }, [windowMode, hudState?.open, hudState?.drawerCollapsed, banSync.liveRound]);
 
   useEffect(() => {
     const hud = desktopAPI?.hud;
@@ -758,7 +784,10 @@ export default function App() {
           onScanWindow={scanWindow}
           onClearBans={clearBans}
           selectedCompId={selectedCompId}
-          onSelectCompId={setSelectedCompId}
+          onSelectCompId={id => {
+            setSelectedCompId(id);
+            setGuideStage('detail');
+          }}
           currentRound={currentRound}
           autoFollowRound={autoFollowRound}
           onToggleAutoFollow={toggleAutoFollow}
@@ -779,6 +808,8 @@ export default function App() {
           plazaSyncing={plazaSyncing}
           onRefreshPlaza={() => void refreshPlaza(true)}
           onOpenTickets={() => setTicketModalOpen(true)}
+          onOpenLanSync={desktopAPI?.lanSync ? () => setLanDialogOpen(true) : undefined}
+          lanEnabled={Boolean(lanState?.enabled)}
         />
         {lightboxImage && (
           <ImageLightboxModal
@@ -806,6 +837,14 @@ export default function App() {
           onOpenImage={handleOpenImage}
           onAdminOpenCountChange={setAdminOpenTickets}
         />
+        {desktopAPI?.lanSync && lanState && (
+          <LanSyncDialog
+            open={lanDialogOpen}
+            state={lanState}
+            api={desktopAPI.lanSync}
+            onClose={() => setLanDialogOpen(false)}
+          />
+        )}
       </>
     );
   }

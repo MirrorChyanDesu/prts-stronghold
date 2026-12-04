@@ -20,6 +20,7 @@ import {
   RotateCcw,
   ScanLine,
   ShieldAlert,
+  Smartphone,
   Sparkles,
   Stethoscope,
 } from 'lucide-react';
@@ -132,6 +133,8 @@ export interface MumuDrawerAppProps {
   plazaSyncing?: boolean;
   onRefreshPlaza?(): void;
   onOpenTickets?(): void;
+  onOpenLanSync?(): void;
+  lanEnabled?: boolean;
 }
 
 export default function MumuDrawerApp({
@@ -170,6 +173,8 @@ export default function MumuDrawerApp({
   plazaSyncing = false,
   onRefreshPlaza,
   onOpenTickets,
+  onOpenLanSync,
+  lanEnabled = false,
 }: MumuDrawerAppProps) {
   const [desktopTheme, setDesktopTheme] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setDesktopTheme), []);
@@ -705,7 +710,7 @@ export default function MumuDrawerApp({
                 </span>
                 <span className="mumu-muted">
                   {banSync.syncSource === 'packet'
-                    ? 'TCP 300帧已同步'
+                    ? (banSync.bannedCovenants.length === 0 ? '协议确认 0 Ban' : 'TCP 300帧已同步')
                     : banSync.syncSource === 'ocr'
                       ? 'OCR 已识别'
                       : banSync.status === 'listening'
@@ -727,7 +732,7 @@ export default function MumuDrawerApp({
                     {banSync.ocrStatus === 'scanning' ? '识别中…' : `识别 ${emulatorLabel} 禁选`}
                   </button>
                 )}
-                {banSync.bannedCovenants.length > 0 && (
+                {(banSync.bannedCovenants.length > 0 || banSync.syncSource === 'packet') && (
                   <button type="button" className="mumu-btn" onClick={onResyncBans}>
                     同步自动结果
                   </button>
@@ -775,7 +780,7 @@ export default function MumuDrawerApp({
                 </div>
               ) : (
                 <p className="mumu-muted">
-                  {banSync.ocrMessage || '开局 300 帧将自动读取禁选，也可点上方识别或手动勾选。'}
+                  {banSync.ocrMessage || '1/3 选策略前请点上方「识别画面」读取禁选；选完策略进局后协议将自动复核。'}
                 </p>
               )}
 
@@ -1074,6 +1079,17 @@ export default function MumuDrawerApp({
             >
               <MessageSquarePlus size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
               工单
+            </button>
+          )}
+          {onOpenLanSync && (
+            <button
+              type="button"
+              className={`mumu-foot-btn${lanEnabled ? ' is-active' : ''}`}
+              onClick={onOpenLanSync}
+              title={lanEnabled ? '无线 / USB 副屏广播运行中（点击查看配对码）' : '开启无线 / USB 战术副屏'}
+            >
+              <Smartphone size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
+              副屏
             </button>
           )}
           {window.electronAPI?.hud && (

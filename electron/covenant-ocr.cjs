@@ -1,6 +1,9 @@
 // 青逝痕 Tenkinoko 制作
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const CORE_COVENANTS = [
   '炎', '萨尔贡', '阿戈尔', '叙拉古', '卡西米尔', '维多利亚', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚',
@@ -19,33 +22,38 @@ const AUTO_POLL_MS = 2400;
 const MAX_STDOUT = 2 * 1024 * 1024;
 
 const PS_WINRT_OCR_SCRIPT = String.raw`
-$ErrorActionPreference = 'Stop'
-[Console]::InputEncoding = [System.Text.Encoding]::UTF8
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-Add-Type -AssemblyName System.Drawing
-$null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
-$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
-$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
-$null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Foundation, ContentType = WindowsRuntime]
-$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name.StartsWith('IAsyncOperation')
-})[0]
-function Await($WinRtTask, $ResultType) {
-  $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
-  $netTask = $asTask.Invoke($null, @($WinRtTask))
-  $netTask.Wait(-1) | Out-Null
-  $netTask.Result
-}
 $engine = $null
-foreach ($tag in @('zh-Hans-CN', 'zh-Hans', 'zh-CN')) {
-  $lang = New-Object Windows.Globalization.Language($tag)
-  if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported($lang)) {
-    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
-    if ($engine) { break }
+$ErrorActionPreference = 'Stop'
+$initError = ''
+try {
+  try { [Console]::InputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+  try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+  $OutputEncoding = [System.Text.Encoding]::UTF8
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  Add-Type -AssemblyName System.Drawing
+  $null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
+  $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
+  $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Foundation, ContentType = WindowsRuntime]
+  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name.StartsWith('IAsyncOperation')
+  })[0]
+  function Await($WinRtTask, $ResultType) {
+    $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+    $netTask = $asTask.Invoke($null, @($WinRtTask))
+    $netTask.Wait(-1) | Out-Null
+    $netTask.Result
   }
-}
-if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
+  foreach ($tag in @('zh-Hans-CN', 'zh-Hans', 'zh-CN')) {
+    $lang = New-Object Windows.Globalization.Language($tag)
+    if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported($lang)) {
+      $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
+      if ($engine) { break }
+    }
+  }
+  if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
+  if (-not $engine) { $initError = '系统未安装简体中文 OCR 语言组件。' }
+} catch { $initError = $_.Exception.Message }
 
 function Run-OcrOnBitmap([System.Drawing.Bitmap]$bmp, [double]$invScale, [double]$offsetX, [double]$offsetY, [double]$padLeft) {
   $ms = [System.IO.MemoryStream]::new()
@@ -92,11 +100,11 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
     $req = $line | ConvertFrom-Json
     $reqId = [string]$req.id
     if ($req.warmup) {
-      $resp = @{ id = $reqId; ready = [bool]$engine } | ConvertTo-Json -Compress
+      $resp = @{ id = $reqId; ready = [bool]$engine; error = $initError } | ConvertTo-Json -Compress
       [Console]::Out.WriteLine($resp)
       continue
     }
-    if (-not $engine) { throw '系统未安装简体中文 OCR 语言组件。' }
+    if (-not $engine) { throw "Windows OCR 组件不可用：$initError（精简版系统请安装简体中文语言包，或手动点选受限盟约）" }
     $raw = [Convert]::FromBase64String([string]$req.image)
     $inStream = [System.IO.MemoryStream]::new($raw)
     $src = [System.Drawing.Bitmap]::new($inStream)
@@ -118,7 +126,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
       $scaled.Dispose()
       $scaled = $null
 
-      # 智能跳过第二遍左列补扫：仅在第一遍文本确实缺失左边缘关键盟约字时才对最左列放大补扫
+      # 按去重后的盟约数量决定是否补扫，左列排序随对局变化。
       $sb = [System.Text.StringBuilder]::new()
       foreach ($ln in $lines) {
         foreach ($w in $ln) {
@@ -126,15 +134,14 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
         }
       }
       $firstText = $sb.ToString() -replace '\s+', ''
-      $hasYan = $firstText.Contains('炎')
-      $hasPreci = $firstText.Contains('精准')
-      $hasDoc = $firstText.Contains('聚合')
       $isQuickTitle = $firstText.Contains('极速模拟')
-      $skipLeftRescue = $hasYan -and $hasPreci -and ($hasDoc -or $isQuickTitle)
+      $recognizedCount = @('${COVENANT_NAMES.join("','")}' | Where-Object { $firstText.Contains($_) }).Count
+      $targetCount = if ($isQuickTitle) { 18 } else { 26 }
+      $skipLeftRescue = $firstText.Length -lt 6 -or $recognizedCount -ge $targetCount
 
       $extra = @()
       if (-not $skipLeftRescue) {
-        $cropW = [Math]::Min($src.Width, [Math]::Max(40, [int]($src.Width * 0.16)))
+        $cropW = [Math]::Min($src.Width, [Math]::Max(40, [int]($src.Width * 0.20)))
         $cropY = [int]($src.Height * 0.28)
         $cropH = [Math]::Max(40, [int]($src.Height * 0.68))
         if ($cropY + $cropH -gt $src.Height) { $cropH = [Math]::Max(1, $src.Height - $cropY) }
@@ -269,6 +276,8 @@ function uniqueFuzzyCovenant(token) {
     '精淮': '精准', '精难': '精准', '奇迹': '奇迹', '聚台': '聚合', '独仃': '独行',
     '不居': '不屈', '助カ': '助力', '奥木': '奥术', '坚宁': '坚守',
     '灵污': '灵巧', '灵功': '灵巧', '远觅': '远见', '炎国': '炎',
+    '绝枝': '绝技', '绝妓': '绝技', '绝伎': '绝技', '奇连': '奇迹', '奇绩': '奇迹',
+    '突装': '突袭', '突袋': '突袭', '远现': '远见', '独街': '独行',
   };
   return nearTwo[token] ?? null;
 }
@@ -427,6 +436,7 @@ function probeBottomSixSubBadges(bgra, width, height, subHits, missingSub, coreL
 
   const py1 = row1Top + avgTh * 6.8;
   const py2 = row1Top + avgTh * 6.1;
+  const py3 = row1Top + avgTh * 7.35;
   const r1 = avgTh * 1.95;
   const r2 = avgTh * 1.65;
   let unified = 0;
@@ -434,6 +444,7 @@ function probeBottomSixSubBadges(bgra, width, height, subHits, missingSub, coreL
     const px = x0 + dx * k;
     let s = classifyCircleBgra(bgra, width, height, px, py1, r1);
     if (s === 0) s = classifyCircleBgra(bgra, width, height, px, py2, r2);
+    if (s === 0) s = classifyCircleBgra(bgra, width, height, px, py3, r2);
     if (s === 0) return {};
     if (unified === 0) unified = s;
     else if (s !== unified) return {};
@@ -447,6 +458,7 @@ function probeBottomSixSubBadges(bgra, width, height, subHits, missingSub, coreL
 
 function evaluateOcrLines(lines, bgra, width, height) {
   const states = new Map();
+  const gridStates = new Map();
   const flatText = (lines || []).map(words => (words || []).map(w => w.t).join('')).join(' ');
   const compactText = flatText.replace(/\s+/g, '');
   const isQuickMode = /极速模拟/.test(compactText);
@@ -462,6 +474,10 @@ function evaluateOcrLines(lines, bgra, width, height) {
       if (state !== 0) {
         if (!states.has(name)) states.set(name, new Set());
         states.get(name).add(state);
+        if (box.top >= height * 0.20) {
+          if (!gridStates.has(name)) gridStates.set(name, new Set());
+          gridStates.get(name).add(state);
+        }
         const cx = (box.left + box.right) / 2;
         if (CORE_SET.has(name)) {
           coreLeftCx = Number.isNaN(coreLeftCx) ? cx : Math.min(coreLeftCx, cx);
@@ -470,6 +486,10 @@ function evaluateOcrLines(lines, bgra, width, height) {
         }
       }
     }
+  }
+
+  for (const [name, gridState] of gridStates) {
+    if (gridState.size === 1) states.set(name, gridState);
   }
 
   const cleanSet = new Set(COVENANT_NAMES.filter(name => states.get(name)?.size === 1));
@@ -565,8 +585,15 @@ function createWinRtOcrRunner(options = {}) {
   let activeJob = null;
   const queue = [];
   const encoded = Buffer.from(PS_WINRT_OCR_SCRIPT, 'utf16le').toString('base64');
+  const scriptDir = options.scriptDir || path.join(os.tmpdir(), 'prts-ocr');
+  const scriptPath = path.join(scriptDir, 'winrt-ocr-v2.ps1');
+  let useScriptFile = true;
+  try {
+    fs.mkdirSync(scriptDir, { recursive: true });
+    fs.writeFileSync(scriptPath, `\uFEFF${PS_WINRT_OCR_SCRIPT}`, 'utf8');
+  } catch { useScriptFile = false; }
 
-  function stop() {
+  function stop(error = new Error('OCR 进程已停止')) {
     const prev = child;
     child = undefined;
     try { prev?.kill(); } catch { /* ignore */ }
@@ -580,8 +607,19 @@ function createWinRtOcrRunner(options = {}) {
     }
     for (const job of toReject) {
       clearTimeout(job.timer);
-      job.reject(new Error('OCR 进程已停止'));
+      job.reject(error);
     }
+  }
+
+  function failWarmup() {
+    const job = activeJob;
+    const previous = child;
+    activeJob = null;
+    child = undefined;
+    clearTimeout(job.timer);
+    try { previous?.kill(); } catch {}
+    job.resolve({ ready: false });
+    pumpQueue();
   }
 
   function pumpQueue() {
@@ -599,6 +637,7 @@ function createWinRtOcrRunner(options = {}) {
     activeJob = job;
     job.timer = setTimeout(() => {
       if (activeJob !== job) return;
+      if (job.warmup) return failWarmup();
       activeJob = null;
       job.reject(new Error('本机 OCR 识别超时，请重试。'));
       stop();
@@ -612,6 +651,7 @@ function createWinRtOcrRunner(options = {}) {
       }
     } catch (err) {
       if (activeJob === job) {
+        if (job.warmup) return failWarmup();
         activeJob = null;
         clearTimeout(job.timer);
         job.reject(err instanceof Error ? err : new Error(String(err)));
@@ -622,20 +662,33 @@ function createWinRtOcrRunner(options = {}) {
 
   function ensure() {
     if (child) return child;
-    const proc = spawnFn('powershell.exe', [
-      '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded,
-    ], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const powershellPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const executable = fs.existsSync(powershellPath) ? powershellPath : 'powershell.exe';
+    const args = useScriptFile
+      ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath]
+      : ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded];
+    const proc = spawnFn(executable, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     child = proc;
     let buf = '';
+    let lastStderr = '';
     proc.stdout.setEncoding('utf8');
-    const onExit = () => { if (child === proc) stop(); };
+    const onExit = () => {
+      if (child !== proc) return;
+      if (activeJob?.warmup) return failWarmup();
+      const detail = lastStderr.toString('utf8').replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
+      stop(new Error(detail ? `OCR 进程已停止（${detail}）` : 'OCR 进程已停止'));
+    };
     proc.on('error', onExit);
     proc.on('close', onExit);
     proc.stdin.on('error', onExit);
+    if (proc.stderr) {
+      proc.stderr.setEncoding?.('utf8');
+      proc.stderr.on('data', chunk => { lastStderr = Buffer.concat([Buffer.from(lastStderr), Buffer.from(chunk)]).subarray(-2048); });
+    }
     proc.stdout.on('data', chunk => {
       if (child !== proc) return;
       buf += chunk;
-      if (buf.length > MAX_STDOUT) return stop();
+      if (buf.length > MAX_STDOUT) return activeJob?.warmup ? failWarmup() : stop();
       let nl;
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl).trim();
@@ -644,6 +697,7 @@ function createWinRtOcrRunner(options = {}) {
         let msg;
         try { msg = JSON.parse(line); } catch { continue; }
         if (!activeJob || msg.id !== activeJob.id) continue;
+        if (activeJob.warmup && (msg.error || msg.ready === false)) return failWarmup();
         const job = activeJob;
         activeJob = null;
         clearTimeout(job.timer);

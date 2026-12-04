@@ -392,7 +392,7 @@ public class CovenantScanService extends Service {
             // 保留顶部左上角模式标题（极速模拟 / 规程等级15）与屏幕底缘小字，仅裁掉右侧地图预览区域
             int cropX = 0;
             int cropY = 0;
-            int cropW = Math.max(1, Math.min(fullW, Math.round(fullW * 0.78f)));
+            int cropW = Math.max(1, Math.min(fullW, Math.round(fullW * 0.84f)));
             int cropH = Math.max(1, fullH);
             cropped = Bitmap.createBitmap(full, cropX, cropY, cropW, cropH);
             final int[] fullPixels = new int[fullW * fullH];
@@ -401,7 +401,9 @@ public class CovenantScanService extends Service {
             full = null;
 
             // 若裁剪图宽度偏小，轻度放大以保证中文小字（如单字「炎」）清晰
-            final float scale = cropW < 1400 ? Math.min(1.6f, 1400f / cropW) : 1.0f;
+            float scaleW = cropW < 1600 ? Math.min(1.75f, 1600f / cropW) : 1.0f;
+            float scaleH = cropH < 1320 ? Math.min(1.75f, 1320f / cropH) : 1.0f;
+            final float scale = Math.min(1.75f, Math.max(scaleW, scaleH));
             if (scale > 1.05f) {
                 scaledBitmap = Bitmap.createScaledBitmap(cropped, Math.round(cropW * scale), Math.round(cropH * scale), true);
                 safeRecycle(cropped);
@@ -469,7 +471,7 @@ public class CovenantScanService extends Service {
             if (finished || recognizer == null || !"covenant".equals(activeMode) || !CovenantScanState.matches(currentScanId)) {
                 return false;
             }
-            int leftW = Math.min(fullW, Math.max(40, Math.round(fullW * 0.24f)));
+            int leftW = Math.min(fullW, Math.max(40, Math.round(fullW * 0.22f)));
             int leftY = 0;
             int leftH = Math.max(1, fullH);
             stripRaw = Bitmap.createBitmap(fullPixels, leftY * fullW, fullW, leftW, leftH, Bitmap.Config.ARGB_8888);
@@ -612,6 +614,9 @@ public class CovenantScanService extends Service {
                         if (cb.bottom > b) b = cb.bottom;
                     }
                     String matched = CovenantDetector.matchToken(sb.toString());
+                    if (matched == null && cluster.size() >= 2 && cluster.size() <= 3) {
+                        matched = CovenantDetector.matchGappedToken(sb.toString(), r - l, b - t);
+                    }
                     if (matched != null && !candidate.containsKey(matched)) {
                         int state = CovenantDetector.classify(pixels, fullW, fullH, l, t, r, b);
                         if (state != 0) {
@@ -654,6 +659,22 @@ public class CovenantScanService extends Service {
                             subHits.add(new CovenantDetector.SubLabelBox(name, cx, t, b - t));
                         }
                     }
+                }
+                for (int i = 0; i + 1 < chars.size(); i++) {
+                    String near = CovenantDetector.matchNearTwo(lineStr.substring(i, i + 2));
+                    if (near == null || candidate.containsKey(near)) continue;
+                    CharBox first = chars.get(i), last = chars.get(i + 1);
+                    int top = Math.min(first.top, last.top);
+                    int bottom = Math.max(first.bottom, last.bottom);
+                    if (last.left - first.right > (bottom - top) * 1.45) continue;
+                    int state = CovenantDetector.classify(pixels, fullW, fullH, first.left, top, last.right, bottom);
+                    if (state == 0) continue;
+                    candidate.put(near, state);
+                    double cx = (first.left + last.right) / 2.0;
+                    if (CovenantDetector.CORE_NAMES.contains(near)) {
+                        coreSeen++;
+                        coreLeftCx = Double.isNaN(coreLeftCx) ? cx : Math.min(coreLeftCx, cx);
+                    } else subHits.add(new CovenantDetector.SubLabelBox(near, cx, top, bottom - top));
                 }
             }
         }

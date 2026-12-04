@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
 
 const {
@@ -10,6 +13,7 @@ const {
   classifyBadgeBgra,
   looksLikeCovenantScreen,
   evaluateOcrLines,
+  extractCovenantBoxesFromLine,
   probeBottomSixSubBadges,
   mergeCovenantScanResult,
   encodeImageForOcr,
@@ -177,6 +181,24 @@ test('evaluateOcrLines handles standard 26-covenant scan, quick-mode 18/18 auto-
   assert.equal(soloProbedRes.complete, true);
   assert.equal(soloProbedRes.seenCovenants.length, 26);
   assert.deepEqual(soloProbedRes.bannedCovenants, ['炎', '奥术', '迅捷', '灵巧', '坚守', '助力', '奇迹']);
+});
+
+test('grey-text OCR substitutions resolve to the canonical covenant', () => {
+  for (const [canonical, variants] of Object.entries({ 绝技: ['绝枝','绝妓','绝伎'], 奇迹: ['奇连','奇绩'], 突袭: ['突装','突袋'], 远见: ['远现'], 独行: ['独街'] })) {
+    for (const t of variants) assert.equal(extractCovenantBoxesFromLine([{ t, x: 10, y: 160, w: 40, h: 20 }])[0]?.name, canonical);
+  }
+});
+
+test('evaluateOcrLines prefers a conflicting covenant badge state from the grid over the header', () => {
+  const width = 500, height = 900;
+  const bgra = createDarkBgra(width, height);
+  paintBadge(bgra, width, height, 110, 44, 33, false);
+  paintBadge(bgra, width, height, 110, 444, 33, true);
+  const result = evaluateOcrLines([
+    [{ t: '炎', x: 100, y: 100, w: 20, h: 20 }],
+    [{ t: '炎', x: 100, y: 500, w: 20, h: 20 }],
+  ], bgra, width, height);
+  assert.equal(result.stateByName['炎'], -1);
 });
 
 test('installCovenantOcr accumulates solo two-screen scans, prompts to scroll, and resets cleanly on reset/new-match/rescan', async () => {
@@ -715,4 +737,45 @@ test('encodeImageForOcr prefers JPEG(92) over PNG and runner.warmup sends warmup
   const res = await wp;
   assert.equal(res.ready, true);
   runner.stop();
+});
+
+test('warmup timeout relaunches queued recognition and process stderr is included on unexpected exit', async () => {
+  const scriptDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-ocr-test-'));
+  const children = [];
+  const runner = createWinRtOcrRunner({
+    timeoutMs: 15,
+    scriptDir,
+    spawnFn: () => {
+      const proc = new EventEmitter();
+      proc.stdout = new EventEmitter(); proc.stdout.setEncoding = () => {};
+      proc.stderr = new EventEmitter(); proc.stdin = new EventEmitter();
+      proc.stdin.write = line => {
+        const request = JSON.parse(line.trim());
+        if (!request.warmup) queueMicrotask(() => proc.stdout.emit('data', JSON.stringify({ id: request.id, lines: [] }) + '\n'));
+        return true;
+      };
+      proc.kill = () => {};
+      children.push(proc);
+      return proc;
+    },
+  });
+  try {
+    const warmup = runner.warmup();
+    const recognition = runner.recognizePng(Buffer.from('image'));
+    assert.deepEqual(await warmup, { ready: false });
+    assert.deepEqual((await recognition).lines, []);
+    assert.equal(children.length, 2);
+  } finally {
+    runner.stop();
+    fs.rmSync(scriptDir, { recursive: true, force: true });
+  }
+
+  const proc = new EventEmitter();
+  proc.stdout = new EventEmitter(); proc.stdout.setEncoding = () => {};
+  proc.stderr = new EventEmitter(); proc.stdin = new EventEmitter(); proc.stdin.write = () => true; proc.kill = () => {};
+  const stderrRunner = createWinRtOcrRunner({ spawnFn: () => proc });
+  const pending = stderrRunner.recognizePng(Buffer.from('image'));
+  proc.stderr.emit('data', 'WinRT OCR initialization failed');
+  proc.emit('close');
+  await assert.rejects(pending, /OCR 进程已停止（WinRT OCR initialization failed）/);
 });

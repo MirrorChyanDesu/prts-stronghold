@@ -1,6 +1,12 @@
 package com.prts.stronghold.mobile;
 
 import java.nio.charset.StandardCharsets;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.ServerSocket;
+import java.io.InputStream;
+import java.util.Scanner;
+import org.json.JSONObject;
 
 public final class LanSyncBridgeTest {
     private static int checks;
@@ -10,7 +16,76 @@ public final class LanSyncBridgeTest {
         if (!condition) throw new AssertionError("Failed: " + label);
     }
 
-    public static void main(String[] args) {
+    private static JSONObject request(int port, String path, String pin, int status) throws Exception {
+        URL url = new URL("http://127.0.0.1:" + port + "/api/v1/" + path + "?pin=" + pin);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection(java.net.Proxy.NO_PROXY);
+        conn.setConnectTimeout(2500);
+        conn.setReadTimeout(2500);
+        try {
+            check(conn.getResponseCode() == status, path + " HTTP " + status);
+            InputStream stream = status == 200 ? conn.getInputStream() : conn.getErrorStream();
+            try (Scanner scanner = new Scanner(stream, "UTF-8")) {
+                return new JSONObject(scanner.useDelimiter("\\A").next());
+            }
+        } finally { conn.disconnect(); }
+    }
+
+    private static void checkHost() throws Exception {
+        for (String ip : LanHostServer.listLocalAddresses()) check(LanSyncBridge.isPrivateLanIpv4(ip), "private interface");
+        JSONObject started = new JSONObject(LanHostServer.setListening(true, "fixture", "Fixture"));
+        int port = started.getInt("port");
+        String pin = started.getString("pin");
+        try {
+            check(started.getBoolean("enabled") && pin.matches("[1-9][0-9]{3}"), "host started");
+            JSONObject pair = request(port, "pair", pin, 200);
+            check("fixture".equals(pair.getString("product")) && "android".equals(pair.getString("hostKind")), "pair identity");
+            JSONObject idle = request(port, "state", pin, 200);
+            check(idle.has("report") && idle.isNull("report") && idle.isNull("mobileCapture"), "idle snapshot");
+            LanHostServer.syncGuide("{\"currentRound\":8,\"compTitle\":\"demo\"}");
+            StrongholdWireDecoder.Event event = new StrongholdWireDecoder.Event("phase");
+            event.messageId = 300;
+            event.round = 8;
+            event.phase = "prep";
+            event.selfUid = 2;
+            event.players.put(2, "Seat B");
+            event.players.put(1, "Seat A");
+            event.hpBySeat.put(2, 9);
+            event.shopLevelBySeat.put(2, 4);
+            event.bannedBonds.add("yanShip");
+            BattleCaptureState.accept(event);
+            JSONObject live = request(port, "state", pin, 200);
+            JSONObject report = live.getJSONObject("report");
+            check(live.getLong("seq") > idle.getLong("seq") && live.getJSONObject("guide").getInt("currentRound") == 8, "guide and capture updates");
+            check(report.getJSONObject("capture").getInt("self") == 2 && live.getJSONObject("mobileCapture").getInt("round") == 8, "capture seat and round");
+            JSONObject config = report.getJSONObject("battle_config");
+            check("mode_multi".equals(config.getString("mode_id")) && "yanShip".equals(config.getJSONArray("banned_bonds").getString(0)), "report mode and bans");
+            check(report.getJSONObject("lineups").length() == 2, "observed seats only");
+            check("Seat B".equals(report.getJSONObject("players").getString("2"))
+                && report.getJSONObject("hp").getInt("2") == 9
+                && report.getJSONObject("lineups").getJSONObject("2").getInt("shop_level") == 4, "legacy name, HP and shop level");
+            BattleCaptureState.resetMatch();
+            check(request(port, "state", pin, 200).isNull("report"), "reset clears shared report");
+            check(LanHostServer.getState().getInt("peerCount") == 1, "paired remote");
+            for (int i = 0; i < 8; i++) request(port, "pair", "0000", i < 7 ? 401 : 429);
+            request(port, "pair", pin, 429);
+            String changed = new JSONObject(LanHostServer.refreshPin()).getString("pin");
+            check(!pin.equals(changed) && LanHostServer.getState().getInt("peerCount") == 0, "rotate and revoke");
+            request(port, "pair", pin, 401);
+            request(port, "pair", changed, 200);
+        } finally { LanHostServer.setListening(false, "", ""); }
+        check(!LanHostServer.isEnabled(), "stopped");
+        try (ServerSocket reuse = new ServerSocket(port)) { check(reuse.isBound(), "host released port"); }
+    }
+
+    public static void main(String[] args) throws Exception {
+        check(LanHostServer.isExcludedInterfaceName("tun0"), "exclude tun0");
+        check(LanHostServer.isExcludedInterfaceName("rmnet0"), "exclude rmnet0");
+        check(!LanHostServer.isExcludedInterfaceName("wlan0"), "keep wlan0");
+        check(!LanHostServer.isExcludedInterfaceName("ap0"), "keep ap0");
+        check(!LanHostServer.isExcludedInterfaceName("rndis0"), "keep rndis0");
+        check(LanHostServer.pinMatches("4829", "4829"), "constant-time PIN match");
+        check(!LanHostServer.pinMatches("4829", "4820"), "PIN mismatch");
+        check(!LanHostServer.pinMatches("4829", "48x9"), "reject non-digit PIN");
         check(LanSyncBridge.isPrivateLanIpv4("127.0.0.1"), "loopback");
         check(LanSyncBridge.isPrivateLanIpv4("192.168.1.42"), "192.168");
         check(LanSyncBridge.isPrivateLanIpv4("10.12.0.8"), "10.x");
@@ -30,6 +105,7 @@ public final class LanSyncBridgeTest {
         String body = LanSyncBridge.extractHttpBody(rawOk, rawOk.length);
         check("{\"ok\":true,\"seq\":3}".equals(body), "extract 200 JSON body");
 
+        checkHost();
         System.out.println("LanSyncBridge: " + checks + " checks passed");
     }
 }
