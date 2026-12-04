@@ -1335,3 +1335,160 @@ test('getClientIp and hashClientIp validate EdgeOne origin secret before trustin
   assert.equal(turnstilePayloads.length, 1);
   assert.equal(turnstilePayloads[0].get('remoteip'), '203.0.113.88');
 });
+
+test('Board posts: public browse, category attachment rules, votes sorting, comments, super-admin pin/reply, and shared R2 cleanup', async (t) => {
+  const { send, db, env, r2Map } = sqlitePlazaFixture({ BOARD_POST_COOLDOWN_MS: '0', BOARD_COMMENT_COOLDOWN_MS: '0' });
+  t.after(() => db.close());
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+  const author = await registerTestUser(send, db, 'board@qq.com', '留言玩家', sentEmails);
+  const guestUser = await registerTestUser(send, db, 'reader@qq.com', '热心读者', sentEmails);
+  const admin = await registerTestUser(send, db, 'qingshihen@gmail.com', '管理员', sentEmails);
+  const posts = '/v1/board/posts';
+  async function call(method, path, user, body, status = 200, error) {
+    const response = await send(path, {
+      method, headers: user ? { Authorization: 'Bearer ' + user.token } : {},
+      body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    assert.equal(response.status, status, method + ' ' + path + ': ' + JSON.stringify(result));
+    if (error) assert.equal(result.error, error);
+    return result;
+  }
+  const submit = (body, status = 201, error) => call('POST', posts, author, body, status, error);
+  const chat = { category: 'chat', title: '序列I开荒真好玩' };
+  assert.deepEqual(await call('GET', posts), { ok: true, isAdmin: false, counts: { all: 0, chat: 0, suggest: 0, bug: 0 }, total: 0, posts: [] });
+  await call('POST', posts, null, chat, 401, 'unauthorized');
+  await submit({ ...chat, title: '短' }, 400, 'invalid_title');
+  await submit({ ...chat, content: '代练' }, 400, 'invalid_content');
+  await submit({ ...chat, category: 'other' }, 400, 'invalid_category');
+  await submit({ ...chat, content: '字'.repeat(11000) }, 413, 'payload_too_large');
+  const p1 = (await submit(chat)).post;
+  assert.deepEqual(p1, {
+    id: p1.id, authorId: author.user.id, authorNickname: '留言玩家', ...chat,
+    content: '', attachments: [], clientMeta: {}, pinned: false, status: '',
+    adminReply: '', repliedBy: null, repliedAt: null, voteCount: 0, commentCount: 0,
+    viewerVoted: false, createdAt: p1.createdAt, updatedAt: p1.createdAt,
+  });
+  assert.match(p1.id, /^bp-[A-Za-z0-9_-]{12}$/);
+  assert.ok(Number.isFinite(Date.parse(p1.createdAt)));
+  env.BOARD_POST_COOLDOWN_MS = '45000';
+  await submit(chat, 429, 'post_cooldown');
+  env.BOARD_POST_COOLDOWN_MS = '0';
+
+  async function upload(bytes, contentType) {
+    const res = await send('/v1/tickets/media', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + author.token, 'Content-Type': contentType },
+      body: new Uint8Array(bytes),
+    });
+    assert.equal(res.status, 201);
+    return (await res.json()).key;
+  }
+  const key = await upload([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13], 'image/png');
+  const video = await upload([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d], 'video/mp4');
+  const attachment = { key, name: '反馈.png' };
+  const bug = { category: 'bug', title: '显示异常', content: '进度 50%_\\ 测试', clientMeta: { platform: 'win' }, attachments: [attachment] };
+  await submit({ ...chat, attachments: [attachment] }, 400, 'chat_no_attachments');
+  await submit({ ...bug, attachments: [{ key: video }] }, 400, 'invalid_attachment');
+  await submit({ ...bug, attachments: [attachment, attachment] }, 400, 'invalid_attachment');
+  await submit({ ...bug, attachments: [attachment, attachment, attachment] }, 400, 'too_many_attachments');
+  await submit({ ...bug, attachments: [{ key: 'tk-' + 'f'.repeat(64) + '.jpg' }] }, 400, 'attachment_not_found');
+  const p2 = (await submit(bug)).post;
+  assert.equal(p2.status, 'open');
+  assert.deepEqual(p2.clientMeta, bug.clientMeta);
+  assert.deepEqual(p2.attachments, [{ ...attachment, kind: 'image', contentType: 'image/png', size: 12, url: 'https://cdn.prts325.top/media/' + key }]);
+  const suggestion = (await call('POST', posts, admin, { category: 'suggest', title: '增加筛选' }, 201)).post;
+  assert.equal(suggestion.status, 'open');
+  env.MAX_DAILY_BOARD_POSTS = '2';
+  await submit(chat, 429, 'board_daily_limit');
+  const counts = { all: 3, chat: 1, bug: 1, suggest: 1 };
+  const filtered = await call('GET', posts + '?category=bug&q=' + encodeURIComponent('%_\\'));
+  assert.deepEqual(filtered.counts, counts);
+  assert.equal(filtered.total, 1);
+  assert.deepEqual(filtered.posts.map(p => p.id), [p2.id]);
+  assert.equal((await call('GET', posts + '?category=chat&q=%25')).total, 0);
+  const page = await call('GET', posts + '?category=all&sort=latest&limit=1&offset=1');
+  const latestIds = [p1, p2, suggestion].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(p => p.id);
+  assert.equal(page.total, 3);
+  assert.deepEqual(page.posts.map(p => p.id), latestIds.slice(1, 2));
+
+  const chatPath = posts + '/' + p1.id;
+  const bugPath = posts + '/' + p2.id;
+  for (const voted of [true, false, true]) {
+    assert.deepEqual(await call('POST', bugPath + '/vote', author), { ok: true, postId: p2.id, voted, voteCount: Number(voted) });
+  }
+  await call('PATCH', chatPath, author, { pinned: true }, 403, 'forbidden');
+  await call('PATCH', chatPath, admin, {}, 400, 'empty_patch');
+  await call('PATCH', chatPath, admin, { status: 'unknown' }, 400, 'invalid_status');
+  await call('PATCH', chatPath, admin, { adminReply: '字'.repeat(2001) }, 400, 'reply_too_long');
+  const pinned = (await call('PATCH', chatPath, admin, { pinned: true, status: 'wip', adminReply: '已排期开发' })).post;
+  assert.equal(pinned.pinned, true);
+  assert.equal(pinned.voteCount, 0);
+  assert.equal(pinned.status, 'wip');
+  assert.equal(pinned.adminReply, '已排期开发');
+  assert.equal(pinned.repliedBy, '管理员');
+  assert.equal(pinned.repliedAt, pinned.updatedAt);
+  const anonymous = await call('GET', posts + '?sort=votes');
+  assert.deepEqual(anonymous.posts.map(p => p.id), [p1.id, p2.id, suggestion.id]);
+  assert.ok(anonymous.posts.every(p => p.viewerVoted === false));
+  const member = await call('GET', posts + '?sort=votes', author);
+  assert.deepEqual(member.posts.map(p => p.viewerVoted), [false, true, false]);
+  assert.equal((await call('GET', posts, admin)).isAdmin, true);
+  await call('DELETE', chatPath, author, undefined, 403, 'forbidden');
+  await call('DELETE', bugPath, guestUser, undefined, 403, 'forbidden');
+
+  const commentsPath = bugPath + '/comments';
+  const reply = { content: '遇到了同样的问题' };
+  await call('POST', commentsPath, null, reply, 401, 'unauthorized');
+  await call('POST', commentsPath, author, { content: '' }, 400, 'invalid_content');
+  const first = await call('POST', commentsPath, author, reply, 201);
+  assert.equal(first.commentCount, 1);
+  assert.deepEqual(first.comment, {
+    id: first.comment.id, postId: p2.id, authorId: author.user.id, authorNickname: '留言玩家',
+    isAdmin: false, content: reply.content, createdAt: first.comment.createdAt,
+  });
+  env.BOARD_COMMENT_COOLDOWN_MS = '15000';
+  await call('POST', commentsPath, author, reply, 429, 'comment_cooldown');
+  env.BOARD_COMMENT_COOLDOWN_MS = '0';
+  env.MAX_DAILY_BOARD_COMMENTS = '1';
+  await call('POST', commentsPath, author, reply, 429, 'comment_daily_limit');
+  await call('PATCH', bugPath, admin, { status: 'closed' });
+  await call('POST', commentsPath, author, reply, 403, 'post_closed');
+  const second = await call('POST', commentsPath, admin, { content: '收到' }, 201);
+  assert.equal(second.comment.isAdmin, true);
+  assert.equal(second.commentCount, 2);
+  const ordered = [first.comment, second.comment].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  assert.deepEqual(await call('GET', commentsPath), { ok: true, postId: p2.id, comments: ordered });
+  const commentPath = '/v1/board/comments/' + first.comment.id;
+  await call('DELETE', commentPath, guestUser, undefined, 403, 'forbidden');
+  assert.deepEqual(await call('DELETE', commentPath, author), { ok: true, id: first.comment.id, postId: p2.id, commentCount: 1 });
+  assert.equal((await call('GET', posts + '?category=bug')).posts[0].commentCount, 1);
+  const cleared = (await call('PATCH', chatPath, admin, { adminReply: '' })).post;
+  assert.equal(cleared.adminReply, '');
+  assert.equal(cleared.repliedAt, null);
+  assert.equal(cleared.repliedBy, null);
+  assert.equal(cleared.status, 'wip');
+  assert.equal(cleared.pinned, true);
+  db.prepare("UPDATE users SET status = 'banned' WHERE id = ?").run(guestUser.user.id);
+  for (const [path, body] of [[posts, chat], [bugPath + '/vote', undefined], [commentsPath, reply]]) {
+    await call('POST', path, guestUser, body, 403, 'user_banned');
+  }
+
+  const ticket = (await call('POST', '/v1/tickets', author, {
+    category: 'bug', title: '私密工单', description: '同图用于公开反馈', attachments: [attachment],
+  }, 201)).ticket;
+  const mediaRow = () => db.prepare('SELECT key FROM media_objects WHERE key = ?').get(key);
+  await call('DELETE', '/v1/tickets/' + ticket.id, author);
+  assert.equal(r2Map.has(key), true);
+  assert.equal(mediaRow().key, key);
+  assert.deepEqual(await call('DELETE', bugPath, author), { ok: true, id: p2.id });
+  assert.equal(r2Map.has(key), false);
+  assert.equal(mediaRow(), undefined);
+  assert.equal(db.prepare('SELECT COUNT(*) AS cnt FROM board_votes WHERE post_id = ?').get(p2.id).cnt, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS cnt FROM board_comments WHERE post_id = ?').get(p2.id).cnt, 0);
+  await call('GET', commentsPath, null, undefined, 404, 'not_found');
+  await call('DELETE', chatPath, admin);
+});

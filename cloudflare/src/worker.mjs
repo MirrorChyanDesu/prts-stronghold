@@ -32,6 +32,16 @@ import {
   handleUpdateTicket,
   handleUploadTicketMedia,
 } from './ticketRoutes.mjs';
+import {
+  handleCreateBoardComment,
+  handleCreateBoardPost,
+  handleDeleteBoardComment,
+  handleDeleteBoardPost,
+  handleListBoardComments,
+  handleListBoardPosts,
+  handleToggleBoardVote,
+  handleUpdateBoardPost,
+} from './boardRoutes.mjs';
 
 const PRODUCTS = new Set(['stronghold', 'telemetry']);
 const PLATFORMS = new Set(['win', 'android']);
@@ -311,6 +321,25 @@ export default {
       const ticketId = ticketDetailMatch[1];
       if (method === 'PATCH') return handleUpdateTicket(request, env, ticketId);
       if (method === 'DELETE') return handleDeleteTicket(request, env, ticketId);
+    }
+
+    if (pathname === '/v1/board/posts') {
+      if (method === 'GET') return handleListBoardPosts(request, url, env);
+      if (method === 'POST') return handleCreateBoardPost(request, env);
+    }
+    const boardVote = /^\/v1\/board\/posts\/(bp-[A-Za-z0-9_-]{6,40})\/vote$/.exec(pathname);
+    if (method === 'POST' && boardVote) return handleToggleBoardVote(request, env, boardVote[1]);
+    const boardComments = /^\/v1\/board\/posts\/(bp-[A-Za-z0-9_-]{6,40})\/comments$/.exec(pathname);
+    if (boardComments) {
+      if (method === 'GET') return handleListBoardComments(request, env, boardComments[1]);
+      if (method === 'POST') return handleCreateBoardComment(request, env, boardComments[1]);
+    }
+    const boardComment = /^\/v1\/board\/comments\/(bc-[A-Za-z0-9_-]{6,40})$/.exec(pathname);
+    if (method === 'DELETE' && boardComment) return handleDeleteBoardComment(request, env, boardComment[1]);
+    const boardPost = /^\/v1\/board\/posts\/(bp-[A-Za-z0-9_-]{6,40})$/.exec(pathname);
+    if (boardPost) {
+      if (method === 'PATCH') return handleUpdateBoardPost(request, env, boardPost[1]);
+      if (method === 'DELETE') return handleDeleteBoardPost(request, env, boardPost[1]);
     }
 
     // Unified Email + Password Auth

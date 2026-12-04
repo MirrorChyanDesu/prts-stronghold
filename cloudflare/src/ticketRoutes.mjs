@@ -390,8 +390,15 @@ export async function handleDeleteTicket(request, env, ticketId) {
   for (const att of attachments) {
     const key = typeof att?.key === 'string' ? att.key : '';
     if (!TICKET_MEDIA_KEY_RE.test(key)) continue;
-    const stillUsed = await env.DB.prepare('SELECT 1 FROM tickets WHERE attachments_json LIKE ? LIMIT 1')
-      .bind(`%${key}%`).first();
+    let stillUsed = null;
+    try {
+      stillUsed = await env.DB.prepare(
+        'SELECT 1 FROM tickets WHERE attachments_json LIKE ? UNION ALL SELECT 1 FROM board_posts WHERE attachments_json LIKE ? LIMIT 1',
+      ).bind(`%${key}%`, `%${key}%`).first();
+    } catch {
+      stillUsed = await env.DB.prepare('SELECT 1 FROM tickets WHERE attachments_json LIKE ? LIMIT 1')
+        .bind(`%${key}%`).first();
+    }
     if (!stillUsed) {
       try { await env.MEDIA?.delete(key); } catch {}
       await env.DB.prepare('DELETE FROM media_objects WHERE key = ?').bind(key).run();

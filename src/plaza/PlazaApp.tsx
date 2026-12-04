@@ -11,6 +11,7 @@ import {
   Crown,
   Download,
   ExternalLink,
+  MessageSquare,
   Monitor,
   Plus,
   RefreshCw,
@@ -129,11 +130,14 @@ import closureChibiUrl from './assets/closure-chibi.webp';
 
 const loadPactEncyclopediaHub = () =>
   import('../components/PactEncyclopediaHub').then(m => ({ default: m.PactEncyclopediaHub }));
+const loadPlazaBoardView = () =>
+  import('./PlazaBoardView').then(m => ({ default: m.PlazaBoardView }));
 
 const WebLineupEditor = lazyWithRetry(() =>
   import('./WebLineupEditor').then(m => ({ default: m.WebLineupEditor })),
 );
 const PactEncyclopediaHub = lazyWithRetry(loadPactEncyclopediaHub);
+const PlazaBoardView = lazyWithRetry(loadPlazaBoardView);
 const WebCompDetailView = lazyWithRetry(() =>
   import('./WebCompDetailView').then(m => ({ default: m.WebCompDetailView })),
 );
@@ -165,12 +169,14 @@ type PlazaRoute =
   | { view: 'home' }
   | { view: 'plaza' }
   | { view: 'wiki'; tab: PactReferenceTab }
+  | { view: 'board' }
   | { view: 'comp'; compId: string }
   | { view: 'workshop'; editLineupId?: string };
 
 function parsePlazaRoute(pathname: string, search: string): PlazaRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/plaza') return { view: 'plaza' };
+  if (clean === '/board') return { view: 'board' };
   if (clean === '/wiki') {
     const rawTab = new URLSearchParams(search).get('tab') as PactReferenceTab | null;
     const tab = rawTab && WIKI_TABS.has(rawTab) ? rawTab : 'operators';
@@ -447,6 +453,12 @@ export function PlazaApp() {
     const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
     if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return;
     void loadPactEncyclopediaHub().catch(() => {});
+  }, []);
+
+  const prefetchBoardChunk = useCallback(() => {
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return;
+    void loadPlazaBoardView().catch(() => {});
   }, []);
 
   const notify = useCallback((msg: string) => {
@@ -972,6 +984,17 @@ export function PlazaApp() {
             <em className="wp-nav-idx">04</em>
             <Download size={13} />
             <span>客户端下载</span>
+          </button>
+          <button
+            type="button"
+            aria-current={route.view === 'board' ? 'page' : undefined}
+            onMouseEnter={prefetchBoardChunk}
+            onFocus={prefetchBoardChunk}
+            onClick={() => navigate('/board')}
+          >
+            <em className="wp-nav-idx">05</em>
+            <MessageSquare size={13} />
+            <span>留言板</span>
           </button>
         </nav>
 
@@ -2112,6 +2135,23 @@ export function PlazaApp() {
                     onOpenImage={(url, title) => setLightboxImage({ url, title })}
                   />
                 </div>
+              </Suspense>
+            </PlazaChunkBoundary>
+          </main>
+        )}
+
+        {/* 6. COMMUNITY BOARD & PRIVATE TICKETS (/board) */}
+        {route.view === 'board' && (
+          <main className="wp-board-wrap">
+            <PlazaChunkBoundary label="共创留言板">
+              <Suspense fallback={<div className="d-panel wp-empty">正在加载共创留言板…</div>}>
+                <PlazaBoardView
+                  plazaSession={plazaSession}
+                  activeTheme={theme}
+                  onRequireAuth={handleRequireAuth}
+                  onOpenImage={(url, title) => setLightboxImage({ url, title })}
+                  onNotify={notify}
+                />
               </Suspense>
             </PlazaChunkBoundary>
           </main>

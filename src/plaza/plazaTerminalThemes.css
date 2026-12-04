@@ -975,3 +975,163 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .we-toast {
   border: 2px solid var(--wpt-accent);
   color: var(--wpt-text);
 }
+
+/* ==================== COMMUNITY BOARD & TICKETS (/board .wb-*) ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-hero {
+  border: 2px solid var(--wpt-line);
+  background: var(--wpt-surface);
+  box-shadow: 0 12px 32px var(--wpt-shadow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-win-bar {
+  background: var(--wpt-console-bar);
+  border-bottom: 1px solid var(--wpt-accent);
+  color: #ffffff;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-win-dots i:nth-child(1) {
+  background: var(--wpt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-win-dots i:nth-child(2) {
+  background: var(--wp-yellow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-win-dots i:nth-child(3) {
+  background: var(--wpt-info);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-hero-badge {
+  border-color: var(--wpt-accent-border);
+  background: var(--wpt-accent-soft);
+  color: var(--wpt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-hero-admin-pill {
+  border-color: var(--wp-yellow);
+  background: rgba(235, 185, 53, 0.14);
+  color: var(--wp-yellow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-hero-copy h1,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-card-title,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-comment-author,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-empty strong,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-auth-gate strong {
+  color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-hero-desc,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-media-hint,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-composer-note,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-card-meta,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-comment-time,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-empty p,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-auth-gate p {
+  color: var(--wpt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-composer,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-toolbar,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-ticket-card {
+  background: var(--wpt-surface);
+  border-color: var(--wpt-line);
+  box-shadow: 0 8px 22px var(--wpt-shadow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-composer {
+  border-top: 2px solid var(--wpt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-composer.is-private {
+  border-top-color: var(--wp-yellow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-card.is-pinned {
+  border-color: var(--wpt-accent);
+  border-left: 4px solid var(--wp-yellow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-ticket-card {
+  border-left: 4px solid var(--wpt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-cat-pill,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-priv-toggle,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-tab-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-sort-pills button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-status-pill-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-vote-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-card-action-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-admin-pin-btn {
+  background: var(--wpt-surface-2);
+  border-color: var(--wpt-line);
+  color: var(--wpt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-cat-pill:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-priv-toggle:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-tab-btn:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-vote-btn:hover:not(:disabled) {
+  border-color: var(--wpt-accent);
+  color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-cat-pill.is-active {
+  background: var(--wpt-brand);
+  border-color: var(--wpt-accent);
+  color: var(--wpt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-priv-toggle.is-private {
+  background: var(--wpt-accent-soft);
+  border-color: var(--wpt-accent);
+  color: var(--wpt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-tab-btn.is-active {
+  background: var(--wp-yellow);
+  border-color: var(--wp-yellow-edge);
+  color: var(--wp-yellow-ink);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-tab-btn.is-private-tab.is-active {
+  background: var(--wpt-accent);
+  border-color: var(--wpt-accent);
+  color: var(--wpt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-sort-pills button[aria-pressed="true"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-status-pill-btn.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-card-action-btn.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-vote-btn.is-voted {
+  border-color: var(--wpt-accent);
+  background: var(--wpt-accent-soft);
+  color: var(--wpt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-vote-btn.is-voted span {
+  color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-admin-pin-btn.is-pinned {
+  border-color: var(--wp-yellow);
+  background: rgba(235, 185, 53, 0.16);
+  color: var(--wp-yellow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-input,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-textarea,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-search-box,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-att-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-comments,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-comment-item {
+  background: var(--wpt-canvas);
+  border-color: var(--wpt-line);
+  color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-search-box input {
+  color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-input:focus,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-textarea:focus {
+  border-color: var(--wpt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-card-content,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-comment-body {
+  color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-dev-reply {
+  border-color: var(--wpt-accent-border);
+  border-left: 4px solid var(--wpt-accent);
+  background: var(--wpt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-dev-reply-head strong {
+  color: var(--wpt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-dev-reply p {
+  color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-admin-badge {
+  border-color: var(--wp-yellow);
+  background: var(--wp-yellow);
+  color: var(--wp-yellow-ink);
+}

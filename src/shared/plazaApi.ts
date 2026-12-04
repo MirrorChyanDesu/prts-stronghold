@@ -1046,3 +1046,102 @@ export async function deleteFeedbackTicket(
     token,
   });
 }
+
+export type BoardCategory = 'chat' | 'suggest' | 'bug';
+export type BoardStatus = '' | 'open' | 'wip' | 'done' | 'closed';
+export type BoardSortMode = 'votes' | 'latest';
+
+export interface BoardPost {
+  id: string;
+  authorId: string;
+  authorNickname: string;
+  category: BoardCategory;
+  title: string;
+  content: string;
+  attachments: TicketAttachment[];
+  clientMeta: Record<string, string>;
+  pinned: boolean;
+  status: BoardStatus;
+  adminReply: string;
+  repliedBy: string | null;
+  repliedAt: string | null;
+  voteCount: number;
+  commentCount: number;
+  viewerVoted: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BoardCategoryCounts {
+  all: number;
+  chat: number;
+  suggest: number;
+  bug: number;
+}
+
+export interface BoardComment {
+  id: string;
+  postId: string;
+  authorId: string;
+  authorNickname: string;
+  isAdmin: boolean;
+  content: string;
+  createdAt: string;
+}
+
+export function fetchBoardPosts(options?: {
+  category?: BoardCategory | 'all';
+  sort?: BoardSortMode;
+  q?: string;
+  limit?: number;
+  offset?: number;
+  token?: string | null;
+  signal?: AbortSignal;
+}): Promise<{ ok: true; isAdmin: boolean; counts: BoardCategoryCounts; total: number; posts: BoardPost[] }> {
+  const qs = new URLSearchParams();
+  if (options?.category) qs.set('category', options.category);
+  if (options?.sort) qs.set('sort', options.sort);
+  if (options?.q) qs.set('q', options.q);
+  if (options?.limit !== undefined) qs.set('limit', String(options.limit));
+  if (options?.offset !== undefined) qs.set('offset', String(options.offset));
+  const query = qs.toString();
+  return requestJson(`/v1/board/posts${query ? '?' + query : ''}`, { token: options?.token, signal: options?.signal });
+}
+
+export function createBoardPost(token: string, payload: {
+  category: BoardCategory;
+  title: string;
+  content?: string;
+  attachments?: Array<{ key: string; name: string }>;
+  clientMeta?: Record<string, string>;
+}): Promise<{ ok: true; post: BoardPost }> {
+  return requestJson('/v1/board/posts', { method: 'POST', token, body: payload });
+}
+
+export function toggleBoardPostVote(token: string, postId: string): Promise<{ ok: true; postId: string; voted: boolean; voteCount: number }> {
+  return requestJson(`/v1/board/posts/${encodeURIComponent(postId)}/vote`, { method: 'POST', token });
+}
+
+export function fetchBoardComments(postId: string, token?: string | null): Promise<{ ok: true; postId: string; comments: BoardComment[] }> {
+  return requestJson(`/v1/board/posts/${encodeURIComponent(postId)}/comments`, { token });
+}
+
+export function createBoardComment(token: string, postId: string, content: string): Promise<{ ok: true; comment: BoardComment; commentCount: number }> {
+  return requestJson(`/v1/board/posts/${encodeURIComponent(postId)}/comments`, { method: 'POST', token, body: { content } });
+}
+
+export function deleteBoardComment(token: string, commentId: string): Promise<{ ok: true; id: string; postId: string; commentCount: number }> {
+  return requestJson(`/v1/board/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE', token });
+}
+
+export function updateBoardPostAdmin(token: string, postId: string, patch: {
+  pinned?: boolean;
+  status?: BoardStatus;
+  adminReply?: string;
+}): Promise<{ ok: true; post: BoardPost }> {
+  return requestJson(`/v1/board/posts/${encodeURIComponent(postId)}`, { method: 'PATCH', token, body: patch });
+}
+
+export function deleteBoardPost(token: string, postId: string): Promise<{ ok: true; id: string }> {
+  return requestJson(`/v1/board/posts/${encodeURIComponent(postId)}`, { method: 'DELETE', token });
+}
