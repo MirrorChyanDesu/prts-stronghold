@@ -40,6 +40,7 @@ import {
   applyManualGuideRound,
   catchUpGuideRoundOnExpand,
   decideBanSyncAction,
+  deriveBanScanDisplay,
   reconcileLiveGuideRound,
   useBattleBanSync,
   type BanSyncSource,
@@ -815,18 +816,25 @@ export default function App() {
       : banSync.status === 'listening' ? 'live'
         : ['permission', 'unavailable', 'incompatible', 'failed'].includes(banSync.status) ? 'error'
           : 'idle';
+  const listeningPreMatchPhase = banSync.status === 'listening' && banSync.liveRound === null
+    ? deriveBanScanDisplay(banSync).phase
+    : null;
   const telemetryLabel = banSync.npcapInstalled === false ? '未装 Npcap'
     : latestFeed?.restarting ? '自动重连中…'
       : banSync.status === 'listening'
         ? (banSync.liveRound !== null
           ? `记录中 · R${String(banSync.liveRound).padStart(2, '0')}`
-          : banSync.ocrStatus === 'scanning'
-            ? '自动扫描禁选中…'
-            : banSync.syncSource === 'ocr' && banSync.ocrComplete
-              ? `记录中 · 已录 ${banSync.bannedCovenants.length} 禁选`
-              : banSync.syncSource === 'ocr' && banSync.ocrSeenCount > 0
-                ? `记录中 · 已录 ${banSync.ocrSeenCount}/26`
-                : '记录中 · 待开局')
+          : listeningPreMatchPhase === 'detected'
+            ? '监测到新局…'
+            : listeningPreMatchPhase === 'scanning'
+              ? '检测 Ban 位中…'
+              : listeningPreMatchPhase === 'complete'
+                ? `Ban 位检测完毕 · ${banSync.bannedCovenants.length} 禁选`
+                : listeningPreMatchPhase === 'verified'
+                  ? `Ban 位已复核 · ${banSync.bannedCovenants.length} 禁选`
+                  : listeningPreMatchPhase === 'partial'
+                    ? `待补齐 Ban 位 · ${banSync.ocrSeenCount}/26`
+                    : '自动监测中 · 待开局')
         : banSync.status === 'connecting' ? '待进局'
           : banSync.status === 'waiting' ? '待游戏启动'
             : banSync.status === 'permission' ? '需管理员'

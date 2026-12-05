@@ -1668,7 +1668,7 @@ function buildSolo5v5CoreScreen(
   return { bgra, width, height, lines };
 }
 
-test('pollOnce emits live auto-scanning progress in stage 2 and cleanly restores prevStableState on miss, duplicate, error, or preemption', async () => {
+test('pollOnce emits two-stage auto-scanning progress (detected -> scanning) and cleanly restores prevStableState on miss, duplicate, error, or preemption', async () => {
   const soloFirst = buildSolo5v5CoreScreen(new Set(['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚']));
   const thumb1 = downsampleBgra(soloFirst.bgra, soloFirst.width, soloFirst.height, 320, 180);
   const thumb2 = Buffer.from(thumb1);
@@ -1680,6 +1680,7 @@ test('pollOnce emits live auto-scanning progress in stage 2 and cleanly restores
 
   let mode = 'miss';
   let activeThumb = thumb1;
+  let stage1Snapshots = [];
   let scanningSnapshots = [];
   let releasePreemptedOcr = null;
   const published = [];
@@ -1695,6 +1696,9 @@ test('pollOnce emits live auto-scanning progress in stage 2 and cleanly restores
     desktopCapturer: {
       getSources: async ({ thumbnailSize }) => {
         const small = thumbnailSize.width <= 480;
+        if (!small) {
+          stage1Snapshots.push({ ...getState() });
+        }
         const size = small ? thumbnailSize : { width: soloFirst.width, height: soloFirst.height };
         return [{
           id: 'window:2:0',
@@ -1729,18 +1733,30 @@ test('pollOnce emits live auto-scanning progress in stage 2 and cleanly restores
   });
 
   try {
-    // 1. From idle -> Stage 2 emits auto scanning -> miss (!validOpening) restores exact idle state
+    // 1. From idle -> emits Stage 1 ('监测到新局' @ 26%) before 1080p capture AND Stage 2 ('检测 Ban 位中…' @ 64%) before recognizePng -> miss restores exact idle state
     await ocr.pollOnce();
+    assert.equal(stage1Snapshots.length, 1);
+    assert.equal(stage1Snapshots[0].status, 'scanning');
+    assert.equal(stage1Snapshots[0].source, 'auto');
+    assert.equal(stage1Snapshots[0].progress, 26);
+    assert.equal(stage1Snapshots[0].stageLabel, '监测到新局');
+
     assert.equal(scanningSnapshots.length, 1);
     assert.equal(scanningSnapshots[0].status, 'scanning');
     assert.equal(scanningSnapshots[0].source, 'auto');
-    assert.equal(scanningSnapshots[0].progress, 38);
-    assert.equal(scanningSnapshots[0].stageLabel, '自动扫描开局画面…');
+    assert.equal(scanningSnapshots[0].progress, 64);
+    assert.equal(scanningSnapshots[0].stageLabel, '检测 Ban 位中…');
+
     assert.equal(getState().status, 'idle');
     assert.equal(getState().source, 'none');
     assert.equal(getState().progress, 0);
     assert.equal(published[0].status, 'scanning');
-    assert.equal(published[1].status, 'idle');
+    assert.equal(published[0].progress, 26);
+    assert.equal(published[0].stageLabel, '监测到新局');
+    assert.equal(published[1].status, 'scanning');
+    assert.equal(published[1].progress, 64);
+    assert.equal(published[1].stageLabel, '检测 Ban 位中…');
+    assert.equal(published[2].status, 'idle');
 
     // 2. Establish stable incomplete (10/26) state
     mode = 'solo10';
@@ -1751,13 +1767,19 @@ test('pollOnce emits live auto-scanning progress in stage 2 and cleanly restores
     assert.equal(stableIncomplete.seenCovenants.length, 10);
     assert.deepEqual(stableIncomplete.bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚']);
 
-    // 3. Duplicate frame/signature while incomplete -> emits "自动补扫中（已录 10/26）" without clearing bannedCovenants, then restores incomplete!
+    // 3. Duplicate frame/signature while incomplete -> emits two-stage "自动补扫中（已录 10/26）" (34% -> 58%) without clearing bannedCovenants, then restores incomplete!
+    stage1Snapshots = [];
     scanningSnapshots = [];
     activeThumb = thumb3;
     await ocr.pollOnce();
+    assert.equal(stage1Snapshots.length, 1);
+    assert.equal(stage1Snapshots[0].status, 'scanning');
+    assert.equal(stage1Snapshots[0].progress, 34);
+    assert.equal(stage1Snapshots[0].stageLabel, '自动补扫中（已录 10/26）');
     assert.equal(scanningSnapshots.length, 1);
     assert.equal(scanningSnapshots[0].status, 'scanning');
     assert.equal(scanningSnapshots[0].source, 'auto');
+    assert.equal(scanningSnapshots[0].progress, 58);
     assert.equal(scanningSnapshots[0].stageLabel, '自动补扫中（已录 10/26）');
     assert.deepEqual(scanningSnapshots[0].bannedCovenants, stableIncomplete.bannedCovenants);
     assert.equal(getState().status, 'incomplete');
@@ -1895,7 +1917,9 @@ test('solo 5v5 two-row opening completes single missing core (炎), accepts firs
     await ocr.pollOnce();
     assert.equal(stage2States[0].status, 'scanning');
     assert.equal(stage2States[0].source, 'auto');
-    assert.equal(stage2States[0].stageLabel, '自动扫描开局画面…');
+    assert.equal(stage2States[0].progress, 64);
+    assert.equal(stage2States[0].stageLabel, '检测 Ban 位中…');
+    assert.ok(published.some(s => s.status === 'scanning' && s.progress === 26 && s.stageLabel === '监测到新局'));
 
     const afterFirst = getState();
     assert.equal(afterFirst.status, 'incomplete');
@@ -1921,6 +1945,109 @@ test('solo 5v5 two-row opening completes single missing core (炎), accepts firs
     assert.equal(afterSecond.seenCovenants.length, 26);
     assert.deepEqual(afterSecond.bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚', '奥术', '奇迹']);
     assert.ok(published.some(s => s.status === 'scanning' && s.stageLabel === '自动补扫中（已录 10/26）'));
+  } finally {
+    ocr.dispose();
+  }
+});
+
+test('pollOnce screen-first fast path skips window enumeration on dual-monitor match and falls back to window when screens are occluded', async () => {
+  const std = buildStandardScreen(new Set(['萨尔贡', '卡西米尔', '奥术']));
+  const thumb = downsampleBgra(std.bgra, std.width, std.height, 320, 180);
+  const darkThumb = createDarkBgra(320, 180);
+  const darkFull = createDarkBgra(std.width, std.height);
+
+  let screen2HasCovenant = true;
+  const requestedTypes = [];
+  const recognizedPayloads = [];
+  const published = [];
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: (_ch, payload) => published.push({ ...payload }) };
+  const event = { sender: webContents, senderFrame: mainFrame };
+
+  const ocr = installCovenantOcr({
+    mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    isSingleDisplay: () => false,
+    desktopCapturer: {
+      getSources: async ({ types, thumbnailSize }) => {
+        requestedTypes.push(types[0]);
+        const small = thumbnailSize.width <= 480;
+        const size = small ? thumbnailSize : { width: std.width, height: std.height };
+        if (types.includes('screen')) {
+          return [
+            {
+              id: 'screen:0:0',
+              name: 'Screen 1',
+              thumbnail: {
+                isEmpty: () => false,
+                getSize: () => size,
+                toBitmap: () => (small ? darkThumb : darkFull),
+                toPNG: () => Buffer.from('screen-1-desktop'),
+              },
+            },
+            {
+              id: 'screen:1:0',
+              name: 'Screen 2',
+              thumbnail: {
+                isEmpty: () => false,
+                getSize: () => size,
+                toBitmap: () => (screen2HasCovenant ? (small ? thumb : std.bgra) : (small ? darkThumb : darkFull)),
+                toPNG: () => Buffer.from('screen-2-game'),
+              },
+            },
+          ];
+        }
+        return [
+          {
+            id: 'window:2:0',
+            name: '明日方舟',
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => size,
+              toBitmap: () => (small ? thumb : std.bgra),
+              toPNG: () => Buffer.from('window-game'),
+            },
+          },
+        ];
+      },
+    },
+    clipboard: { readImage: () => ({ isEmpty: () => true }) },
+    globalShortcut: null,
+    ocrRunner: {
+      recognizePng: async (buf) => {
+        recognizedPayloads.push(buf.toString('utf8'));
+        return { lines: std.lines };
+      },
+      stop: () => {},
+    },
+    captureSettleMs: 0,
+    autoPollMs: 60_000,
+    fastRetryMs: 0,
+  });
+
+  try {
+    // 1. Dual monitor where Screen 2 shows 1/3 covenant screen -> ONLY queries ['screen', 'screen'], NEVER enumerates ['window']!
+    await ocr.pollOnce();
+    assert.deepEqual(requestedTypes, ['screen', 'screen']);
+    assert.deepEqual(recognizedPayloads, ['screen-2-game']);
+    assert.ok(published.some(s => s.status === 'scanning' && s.progress === 26 && s.stageLabel === '监测到新局'));
+    assert.ok(published.some(s => s.status === 'scanning' && s.progress === 64 && s.stageLabel === '检测 Ban 位中…'));
+    const readyScreen = handlers.get('covenant-ocr-get')(event);
+    assert.equal(readyScreen.status, 'ready');
+    assert.deepEqual(readyScreen.bannedCovenants, ['萨尔贡', '卡西米尔', '奥术']);
+
+    // 2. Occluded screens (no screen matches looksLikeCovenantScreen) -> resets and falls back cleanly to ['window']!
+    handlers.get('covenant-ocr-reset')(event);
+    requestedTypes.length = 0;
+    recognizedPayloads.length = 0;
+    screen2HasCovenant = false;
+    await ocr.pollOnce();
+    assert.deepEqual(requestedTypes, ['screen', 'window', 'screen', 'window']);
+    assert.deepEqual(recognizedPayloads, ['window-game']);
+    const readyWindow = handlers.get('covenant-ocr-get')(event);
+    assert.equal(readyWindow.status, 'ready');
+    assert.deepEqual(readyWindow.bannedCovenants, ['萨尔贡', '卡西米尔', '奥术']);
   } finally {
     ocr.dispose();
   }

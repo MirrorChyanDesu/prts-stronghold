@@ -235,6 +235,8 @@ export function resolvePacketSyncSnapshot(
   };
 }
 
+export type OcrVisualStage = 'none' | 'detected' | 'scanning';
+
 export interface BattleBanSyncState {
   available: boolean;
   ocrAvailable: boolean;
@@ -252,8 +254,119 @@ export interface BattleBanSyncState {
   ocrStageLabel: string;
   ocrSeenCount: number;
   ocrComplete: boolean;
+  ocrVisualStage?: OcrVisualStage;
   npcapInstalled?: boolean;
   npcapInstall?: NpcapInstallState;
+}
+
+export type BanScanDisplayPhase =
+  | 'idle'
+  | 'monitoring'
+  | 'detected'
+  | 'scanning'
+  | 'partial'
+  | 'complete'
+  | 'verified'
+  | 'error';
+
+export type BanScanPillTone =
+  | 'is-monitoring'
+  | 'is-detected'
+  | 'is-scanning'
+  | 'is-partial'
+  | 'is-complete';
+
+export interface BanScanPill {
+  tone: BanScanPillTone;
+  label: string;
+  dot?: boolean;
+}
+
+export interface BanScanDisplay {
+  phase: BanScanDisplayPhase;
+  stepIndex: -1 | 0 | 1 | 2 | 3;
+  pill: BanScanPill | null;
+}
+
+export function deriveBanScanDisplay(sync: BattleBanSyncState): BanScanDisplay {
+  const noDownlinkFallback = Boolean(
+    sync.matchKey && !sync.hasDownlink && sync.npcapInstalled === false && sync.bannedCovenants.length === 0,
+  );
+  const synced = sync.bannedCovenants.length > 0
+    || sync.syncSource === 'ocr'
+    || (sync.syncSource === 'packet' && Boolean(sync.matchKey) && !noDownlinkFallback);
+  const stageLabel = sync.ocrStageLabel ?? '';
+  const isSupplement = sync.ocrSource === 'auto' && stageLabel.includes('补');
+
+  const isDetected = sync.ocrVisualStage === 'detected'
+    || (
+      sync.ocrStatus === 'scanning'
+      && sync.ocrSource === 'auto'
+      && sync.ocrProgress > 0
+      && sync.ocrProgress < 45
+      && !stageLabel.includes('补')
+    );
+  if (isDetected) {
+    return {
+      phase: 'detected',
+      stepIndex: 1,
+      pill: { tone: 'is-detected', label: '◈ 监测到新局' },
+    };
+  }
+
+  if (sync.ocrVisualStage === 'scanning' || sync.ocrStatus === 'scanning') {
+    const label = isSupplement
+      ? '⚡ 补扫 Ban 位中…'
+      : sync.ocrSource === 'auto'
+        ? '⚡ 检测 Ban 位中…'
+        : '⚡ 手动检测中…';
+    return {
+      phase: 'scanning',
+      stepIndex: 2,
+      pill: { tone: 'is-scanning', label },
+    };
+  }
+
+  if (sync.syncSource === 'packet' && Boolean(sync.matchKey) && !noDownlinkFallback) {
+    return {
+      phase: 'verified',
+      stepIndex: 3,
+      pill: { tone: 'is-complete', label: '✓ Ban 位已复核' },
+    };
+  }
+
+  if (sync.syncSource === 'ocr' && sync.ocrComplete) {
+    return {
+      phase: 'complete',
+      stepIndex: 3,
+      pill: { tone: 'is-complete', label: '✓ Ban 位检测完毕' },
+    };
+  }
+
+  if (sync.syncSource === 'ocr' && !sync.ocrComplete) {
+    return {
+      phase: 'partial',
+      stepIndex: 2,
+      pill: { tone: 'is-partial', label: `↻ 待补齐 ${sync.ocrSeenCount}/26` },
+    };
+  }
+
+  if (!synced && sync.ocrAvailable && sync.liveRound === null) {
+    return {
+      phase: 'monitoring',
+      stepIndex: 0,
+      pill: { tone: 'is-monitoring', label: '自动监测中', dot: true },
+    };
+  }
+
+  if (
+    sync.ocrStatus === 'error'
+    || ['permission', 'unavailable', 'incompatible', 'failed'].includes(sync.status)
+  ) {
+    return { phase: 'error', stepIndex: -1, pill: null };
+  }
+
+  return { phase: 'idle', stepIndex: -1, pill: null };
 }
 
 export type GuideStage = 'picker' | 'detail';
@@ -480,6 +593,7 @@ export function useBattleBanSync(
     ocrStageLabel: '',
     ocrSeenCount: 0,
     ocrComplete: false,
+    ocrVisualStage: 'none',
   });
   const onSyncRef = useRef(onSync);
   const appliedPacketRef = useRef('');
@@ -488,7 +602,22 @@ export function useBattleBanSync(
   const wasLivePacketMatchRef = useRef(false);
   const autoPollPausedRef = useRef(false);
   const lastPacketMatchKeyRef = useRef('');
+  const prevOcrStatusRef = useRef<CovenantOcrState['status']>('idle');
+  const lastChoreographedOcrIdRef = useRef('');
+  const choreographyTimer1Ref = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const choreographyTimer2Ref = useRef<ReturnType<typeof setTimeout> | null>(null);
   onSyncRef.current = onSync;
+
+  const clearChoreographyTimers = useCallback(() => {
+    if (choreographyTimer1Ref.current !== null) {
+      clearTimeout(choreographyTimer1Ref.current);
+      choreographyTimer1Ref.current = null;
+    }
+    if (choreographyTimer2Ref.current !== null) {
+      clearTimeout(choreographyTimer2Ref.current);
+      choreographyTimer2Ref.current = null;
+    }
+  }, []);
 
   const acceptPacket = useCallback((feed: ReportFeed) => {
     const decision = resolvePacketSyncSnapshot(feed, autoPollPausedRef.current, lastPacketMatchKeyRef.current);
@@ -519,10 +648,15 @@ export function useBattleBanSync(
       void ocrApi?.setAutoPoll(!shouldPauseAutoPoll);
     }
     const packetConfirmsBans = hasLivePacketMatch && (hasDownlink || feed.npcapInstalled !== false);
+    const clearOcrFields = packetConfirmsBans || matchEndedOrLeft || matchKeySwitched;
+    if (clearOcrFields) {
+      clearChoreographyTimers();
+      prevOcrStatusRef.current = 'idle';
+      lastChoreographedOcrIdRef.current = '';
+    }
 
     setState(prev => {
       const keepPreviousOcr = !matchKeySwitched && prev.syncSource === 'ocr';
-      const clearOcrFields = packetConfirmsBans || matchEndedOrLeft || matchKeySwitched;
       const nextMatchKey = matchKey || (keepPreviousOcr ? prev.matchKey : '');
       const rawNextBanned = packetConfirmsBans
         ? packetBans
@@ -543,6 +677,7 @@ export function useBattleBanSync(
         && prev.ocrStageLabel === ''
         && prev.ocrSeenCount === 0
         && prev.ocrComplete === false
+        && (prev.ocrVisualStage ?? 'none') === 'none'
       );
       if (
         prev.available === true
@@ -580,6 +715,7 @@ export function useBattleBanSync(
               ocrStageLabel: '',
               ocrSeenCount: 0,
               ocrComplete: false,
+              ocrVisualStage: 'none' as const,
             }
           : {}),
       };
@@ -592,7 +728,7 @@ export function useBattleBanSync(
         onSyncRef.current({ matchKey, bannedCovenants: packetBans, source: 'packet', liveRound });
       }
     }
-  }, [ocrApi]);
+  }, [clearChoreographyTimers, ocrApi]);
 
   useEffect(() => {
     if (!hasExternalFeed || !externalFeed) return;
@@ -607,6 +743,8 @@ export function useBattleBanSync(
     const acceptOcr = (rawOcr: CovenantOcrState) => {
       if (!mounted) return;
       const ocr = upgradeLegacySoloOcrState(rawOcr);
+      const prevOcrStatus = prevOcrStatusRef.current;
+      prevOcrStatusRef.current = ocr.status;
       const canApplyOcr = (ocr.status === 'ready' || ocr.status === 'incomplete')
         && ocr.seenCovenants.length > 0
         && (!packetActiveRef.current || ocr.source === 'manual' || ocr.source === 'clipboard');
@@ -619,12 +757,49 @@ export function useBattleBanSync(
       const nextStageLabel = ocr.stageLabel || (ocr.complete ? '已读全' : (seenCount > 0 ? `已识别 ${seenCount}/26` : ''));
       const nextOcrMessage = sanitizeDesktopOcrMessage(ocr);
       const nextOcrSource: CovenantOcrState['source'] = ocr.source ?? 'none';
+
+      // 兼容旧版 3.1.0/3.1.1 桌面底壳（后台自动识别直接跳 ready/incomplete 无 scanning 中间帧）：
+      // 数据与右侧阵容筛选 0ms 立即生效，仅视觉阶段短暂串联 监测到新局(220ms) → 检测 Ban 位中…(300ms) → 检测完毕
+      const shouldChoreograph = canApplyOcr
+        && (ocr.status === 'ready' || ocr.status === 'incomplete')
+        && ocr.source === 'auto'
+        && prevOcrStatus !== 'scanning'
+        && Boolean(ocr.id)
+        && ocr.id !== lastChoreographedOcrIdRef.current;
+
+      let nextVisualStage: OcrVisualStage | undefined;
+      if (shouldChoreograph) {
+        clearChoreographyTimers();
+        lastChoreographedOcrIdRef.current = ocr.id;
+        nextVisualStage = 'detected';
+        choreographyTimer1Ref.current = setTimeout(() => {
+          choreographyTimer1Ref.current = null;
+          if (!mounted) return;
+          setState(prev => (prev.ocrVisualStage === 'detected' ? { ...prev, ocrVisualStage: 'scanning' } : prev));
+        }, 220);
+        choreographyTimer2Ref.current = setTimeout(() => {
+          choreographyTimer2Ref.current = null;
+          if (!mounted) return;
+          setState(prev => (prev.ocrVisualStage && prev.ocrVisualStage !== 'none' ? { ...prev, ocrVisualStage: 'none' } : prev));
+        }, 520);
+      } else if (
+        prevOcrStatus === 'scanning'
+        || ocr.status === 'scanning'
+        || ocr.status === 'idle'
+        || ocr.status === 'error'
+        || ocr.source !== 'auto'
+      ) {
+        clearChoreographyTimers();
+        nextVisualStage = 'none';
+      }
+
       setState(prev => {
         const nextMatchKey = canApplyOcr ? (ocr.id || `ocr:${ocr.bannedCovenants.join(',')}`) : prev.matchKey;
         const nextBanned = canApplyOcr
           ? (sameStringList(prev.bannedCovenants, ocr.bannedCovenants) ? prev.bannedCovenants : ocr.bannedCovenants)
           : prev.bannedCovenants;
         const nextSyncSource = canApplyOcr ? ('ocr' as const) : prev.syncSource;
+        const resolvedVisualStage: OcrVisualStage = nextVisualStage ?? prev.ocrVisualStage ?? 'none';
         if (
           prev.ocrAvailable === true
           && prev.ocrStatus === ocr.status
@@ -634,6 +809,7 @@ export function useBattleBanSync(
           && prev.ocrStageLabel === nextStageLabel
           && prev.ocrSeenCount === seenCount
           && prev.ocrComplete === ocr.complete
+          && (prev.ocrVisualStage ?? 'none') === resolvedVisualStage
           && prev.matchKey === nextMatchKey
           && prev.bannedCovenants === nextBanned
           && prev.syncSource === nextSyncSource
@@ -650,6 +826,7 @@ export function useBattleBanSync(
           ocrStageLabel: nextStageLabel,
           ocrSeenCount: seenCount,
           ocrComplete: ocr.complete,
+          ocrVisualStage: resolvedVisualStage,
           ...(canApplyOcr ? {
             matchKey: nextMatchKey,
             bannedCovenants: nextBanned,
@@ -687,10 +864,11 @@ export function useBattleBanSync(
     }
     return () => {
       mounted = false;
+      clearChoreographyTimers();
       acceptOcrRef.current = null;
       for (const fn of unsubs) fn();
     };
-  }, [acceptPacket, api, hasExternalFeed, ocrApi]);
+  }, [acceptPacket, api, clearChoreographyTimers, hasExternalFeed, ocrApi]);
 
   const resync = useCallback(() => {
     if (state.matchKey && (state.bannedCovenants.length > 0 || state.syncSource === 'ocr' || state.syncSource === 'packet')) {
@@ -705,12 +883,15 @@ export function useBattleBanSync(
   }, [state.bannedCovenants, state.liveRound, state.matchKey, state.syncSource]);
 
   const reset = useCallback(() => {
+    clearChoreographyTimers();
     appliedPacketRef.current = '';
     appliedOcrRef.current = '';
     packetActiveRef.current = false;
     wasLivePacketMatchRef.current = false;
     autoPollPausedRef.current = false;
     lastPacketMatchKeyRef.current = '';
+    prevOcrStatusRef.current = 'idle';
+    lastChoreographedOcrIdRef.current = '';
     void ocrApi?.reset().catch(() => {});
     void ocrApi?.setAutoPoll(true).catch(() => {});
     setState(prev => ({
@@ -725,23 +906,28 @@ export function useBattleBanSync(
       ocrStageLabel: '',
       ocrSeenCount: 0,
       ocrComplete: false,
+      ocrVisualStage: 'none',
     }));
-  }, [ocrApi]);
+  }, [clearChoreographyTimers, ocrApi]);
 
   const scanWindow = useCallback(async () => {
     if (!ocrApi) return;
+    clearChoreographyTimers();
+    prevOcrStatusRef.current = 'scanning';
     setState(prev => ({
       ...prev,
       ocrStatus: 'scanning',
       ocrSource: 'manual',
-      ocrProgress: 12,
-      ocrStageLabel: '准备截取游戏画面',
-      ocrMessage: '正在启动本机画面识别…',
+      ocrProgress: 20,
+      ocrStageLabel: '监测画面中…',
+      ocrMessage: '正在捕获游戏画面并定位开局盟约区…',
+      ocrVisualStage: 'none',
     }));
     try {
       const next = await ocrApi.scanWindow();
       if (next) acceptOcrRef.current?.(next);
     } catch {
+      prevOcrStatusRef.current = 'error';
       setState(prev => ({
         ...prev,
         ocrStatus: 'error',
@@ -749,12 +935,15 @@ export function useBattleBanSync(
         ocrProgress: 0,
         ocrStageLabel: '识别未完成',
         ocrMessage: 'OCR 识别调用失败，请重试。',
+        ocrVisualStage: 'none',
       }));
     }
-  }, [ocrApi]);
+  }, [clearChoreographyTimers, ocrApi]);
 
   const scanClipboard = useCallback(async () => {
     if (!ocrApi) return;
+    clearChoreographyTimers();
+    prevOcrStatusRef.current = 'scanning';
     setState(prev => ({
       ...prev,
       ocrStatus: 'scanning',
@@ -762,11 +951,13 @@ export function useBattleBanSync(
       ocrProgress: 12,
       ocrStageLabel: '读取剪贴板截图',
       ocrMessage: '正在识别剪贴板截图中的盟约…',
+      ocrVisualStage: 'none',
     }));
     try {
       const next = await ocrApi.scanClipboard();
       if (next) acceptOcrRef.current?.(next);
     } catch {
+      prevOcrStatusRef.current = 'error';
       setState(prev => ({
         ...prev,
         ocrStatus: 'error',
@@ -774,9 +965,10 @@ export function useBattleBanSync(
         ocrProgress: 0,
         ocrStageLabel: '识别未完成',
         ocrMessage: '剪贴板截图识别失败，请重试。',
+        ocrVisualStage: 'none',
       }));
     }
-  }, [ocrApi]);
+  }, [clearChoreographyTimers, ocrApi]);
 
   return { sync: state, resync, reset, scanWindow, scanClipboard };
 }

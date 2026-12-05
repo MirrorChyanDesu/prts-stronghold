@@ -1,7 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import React from 'react';
 import { ClipboardPaste, Radio, RefreshCw, ScanLine } from 'lucide-react';
-import type { BattleBanSyncState } from '../desktop/battleBanSync';
+import { deriveBanScanDisplay, type BattleBanSyncState } from '../desktop/battleBanSync';
 import { NpcapSetupBanner } from '../desktop/NpcapSetupBanner';
 
 interface Props {
@@ -12,11 +12,14 @@ interface Props {
   onScanClipboard?(): void;
 }
 
+const SCAN_STEPS = ['自动监测', '监测新局', '检测Ban位', '检测完毕'] as const;
+const MONITORING_HINT = '后台自动监测中：进入「1/3 确认本局信息」自动捕获新局并检测 Ban 位，选完策略进局后协议自动复核。';
+
 const STATUS_HINT: Record<string, string> = {
   web: '网页预览模式：直接点选下方盟约标签筛选本局阵容。',
   starting: '正在连接本地采集与开局画面识别服务…',
-  waiting: '等待明日方舟启动：进入「1/3 确认本局信息」自动秒录禁选（支持单屏遮挡穿透，亦可点下方重扫），选完策略进局后协议自动复核。',
-  connecting: '游戏已启动：进入「1/3 确认本局信息」自动秒录禁选（支持单屏遮挡穿透，亦可点下方重扫），选完策略进局后协议自动复核。',
+  waiting: '等待明日方舟启动：进入「1/3 确认本局信息」自动捕获新局并检测 Ban 位，选完策略进局后协议自动复核。',
+  connecting: '游戏已启动：进入「1/3 确认本局信息」自动捕获新局并检测 Ban 位，选完策略进局后协议自动复核。',
   permission: '实时协议采集需管理员权限；当前仍可使用开局画面 OCR 自动/手动识别禁选。',
   paused: '实时采集已暂停，可使用画面 OCR 识别或手动点选本局 Ban 盟约。',
   unavailable: '当前网络暂未采到对局流，可使用画面 OCR 识别或手动点选。',
@@ -30,11 +33,16 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
   const sameAsSynced = synced
     && currentBanned.length === sync.bannedCovenants.length
     && sync.bannedCovenants.every(name => currentBanned.includes(name));
-  const scanning = sync.ocrStatus === 'scanning';
+  const { phase, stepIndex, pill: scanPill } = deriveBanScanDisplay(sync);
+  const busyScanning = phase === 'detected' || phase === 'scanning';
 
-  let message = STATUS_HINT[sync.status] ?? '进入「1/3 确认本局信息」自动秒录禁选（支持单屏遮挡穿透，亦可点下方重扫），选完策略进局后协议自动复核。';
-  if (scanning && sync.ocrMessage) {
-    message = sync.ocrMessage;
+  let message = STATUS_HINT[sync.status] ?? MONITORING_HINT;
+  if (phase === 'detected') {
+    message = '已监测到新局「1/3 确认本局信息」画面，正在拉取高清帧准备检测 Ban 位…';
+  } else if (phase === 'scanning') {
+    message = sync.ocrVisualStage === 'scanning'
+      ? '正在扫描 26 项盟约与受限灰标…'
+      : (sync.ocrMessage || '正在扫描 26 项盟约与受限灰标…');
   } else if (sync.ocrStatus === 'error' && sync.ocrMessage && !synced) {
     message = sync.ocrMessage;
   } else if (noDownlinkFallback) {
@@ -49,42 +57,51 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
     if (sync.matchKey && !sync.hasDownlink) {
       message = '已连上对局但未收到下行场景；可点下方「OCR 识别画面」兜底读取禁选，或安装 Npcap 获取完整协议。';
     } else {
-      message = '本地守护中：进入「1/3 确认本局信息」自动秒录禁选（支持单屏遮挡穿透，亦可点下方重扫），选完策略进局后协议自动复核。';
+      message = MONITORING_HINT;
     }
   }
 
-  const toneClass = sync.ocrStatus === 'error' && !synced
-    ? 'd-warning'
-    : synced
-      ? (sync.syncSource === 'ocr' && !sync.ocrComplete ? 'd-warning' : 'd-success')
-      : sync.status === 'permission' ? 'd-warning' : undefined;
+  const toneClass = busyScanning
+    ? undefined
+    : sync.ocrStatus === 'error' && !synced
+      ? 'd-warning'
+      : synced
+        ? (sync.syncSource === 'ocr' && !sync.ocrComplete ? 'd-warning' : 'd-success')
+        : sync.status === 'permission' ? 'd-warning' : undefined;
 
-  const showOcrProgress = scanning || (sync.syncSource === 'ocr' && (sync.ocrProgress > 0 || sync.ocrSeenCount > 0));
-  const progressValue = scanning
-    ? Math.max(12, Math.min(96, sync.ocrProgress || 25))
-    : (sync.ocrComplete ? 100 : Math.max(0, Math.min(96, sync.ocrProgress || Math.round((sync.ocrSeenCount / 26) * 100))));
-  const progressTone = scanning ? 'is-scanning' : (sync.ocrComplete ? 'is-complete' : 'is-partial');
-  const progressLabel = sync.ocrStageLabel
-    || (scanning
-      ? (sync.ocrSource === 'auto' ? '自动扫描开局画面…' : '正在隐藏悬浮窗并识别画面…')
-      : sync.ocrComplete ? 'OCR 已读全' : `已识别 ${sync.ocrSeenCount}/26`);
-
-  let scanPill: { tone: 'is-monitoring' | 'is-scanning' | 'is-complete' | 'is-partial'; label: string; dot?: boolean } | null = null;
-  if (scanning && sync.ocrSource === 'auto') {
-    scanPill = { tone: 'is-scanning', label: '⚡ 自动扫描中…' };
-  } else if (scanning) {
-    scanPill = { tone: 'is-scanning', label: '手动识别中…' };
-  } else if (sync.syncSource === 'packet' && Boolean(sync.matchKey) && !noDownlinkFallback) {
-    scanPill = { tone: 'is-complete', label: '✓ 协议已复核' };
-  } else if (sync.syncSource === 'ocr' && sync.ocrComplete) {
-    scanPill = {
-      tone: 'is-complete',
-      label: sync.ocrStageLabel.includes('18/18') ? '✓ 已读全 18/18' : '✓ 已读全 26/26',
-    };
-  } else if (sync.syncSource === 'ocr' && !sync.ocrComplete) {
-    scanPill = { tone: 'is-partial', label: `↻ 待补齐 ${sync.ocrSeenCount}/26` };
-  } else if (!synced && sync.ocrAvailable && sync.liveRound === null) {
-    scanPill = { tone: 'is-monitoring', label: '自动监测中', dot: true };
+  const showOcrProgress = busyScanning || (sync.syncSource === 'ocr' && (sync.ocrProgress > 0 || sync.ocrSeenCount > 0));
+  let progressValue: number;
+  let progressTone: 'is-detected' | 'is-scanning' | 'is-complete' | 'is-partial';
+  let progressLabel: string;
+  if (phase === 'detected') {
+    progressValue = sync.ocrVisualStage === 'detected' ? 28 : Math.max(24, Math.min(42, sync.ocrProgress || 28));
+    progressTone = 'is-detected';
+    progressLabel = '监测到新局 · 正在锁定开局画面…';
+  } else if (phase === 'scanning') {
+    progressValue = sync.ocrVisualStage === 'scanning'
+      ? 64
+      : (sync.ocrSource === 'auto'
+        ? Math.max(52, Math.min(94, sync.ocrProgress || 64))
+        : Math.max(18, Math.min(94, sync.ocrProgress || 20)));
+    progressTone = 'is-scanning';
+    progressLabel = sync.ocrVisualStage === 'scanning'
+      ? '检测 Ban 位中…'
+      : (sync.ocrStageLabel
+        && sync.ocrStageLabel !== '已读全 26/26'
+        && !sync.ocrStageLabel.includes('读全')
+        && !sync.ocrStageLabel.includes('完毕')
+        ? sync.ocrStageLabel
+        : '检测 Ban 位中…');
+  } else if (phase === 'complete') {
+    progressValue = 100;
+    progressTone = 'is-complete';
+    progressLabel = sync.ocrStageLabel.includes('18/18')
+      ? `Ban 位检测完毕 · 18/18（${sync.bannedCovenants.length} 项受限）`
+      : `Ban 位检测完毕 · 26/26（${sync.bannedCovenants.length} 项受限）`;
+  } else {
+    progressValue = Math.max(0, Math.min(96, sync.ocrProgress || Math.round((sync.ocrSeenCount / 26) * 100)));
+    progressTone = 'is-partial';
+    progressLabel = sync.ocrStageLabel || `已识别 ${sync.ocrSeenCount}/26`;
   }
 
   return (
@@ -101,6 +118,29 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
                 {scanPill.dot && <i className="d-scan-dot" aria-hidden="true" />}
                 {scanPill.label}
               </span>
+            </div>
+            <div className="d-scan-steps" role="list" aria-label="自动 Ban 位检测阶段">
+              {SCAN_STEPS.map((step, idx) => {
+                const isDone = idx < stepIndex || (idx === 3 && (phase === 'complete' || phase === 'verified'));
+                const isActive = idx === stepIndex;
+                const isPending = idx > stepIndex;
+                const stepClass = [
+                  'd-scan-step',
+                  isDone ? 'is-done' : '',
+                  isActive ? `is-active tone-${phase}` : '',
+                  isPending ? 'is-pending' : '',
+                ].filter(Boolean).join(' ');
+                return (
+                  <span
+                    key={step}
+                    role="listitem"
+                    aria-current={isActive ? 'step' : undefined}
+                    className={stepClass}
+                  >
+                    {step}
+                  </span>
+                );
+              })}
             </div>
             <p className={toneClass}>{message}</p>
           </>
@@ -126,18 +166,18 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
             <button
               type="button"
               className="d-button d-small"
-              disabled={scanning}
+              disabled={busyScanning}
               onClick={onScanWindow}
               title="直接截取明日方舟窗口识别「1/3 确认本局信息」禁选（快捷键 Ctrl+Shift+F8）"
             >
-              <ScanLine size={12} />{scanning ? (sync.ocrSource === 'auto' ? '自动扫描中…' : '识别中…') : 'OCR 识别画面'}
+              <ScanLine size={12} />{phase === 'detected' ? '监测到新局…' : phase === 'scanning' ? (sync.ocrSource === 'auto' ? '检测 Ban 位中…' : '识别中…') : 'OCR 识别画面'}
             </button>
           )}
           {sync.ocrAvailable && onScanClipboard && (
             <button
               type="button"
               className="d-button d-small"
-              disabled={scanning}
+              disabled={busyScanning}
               onClick={onScanClipboard}
               title="从剪贴板粘贴截图识别盟约禁选"
             >

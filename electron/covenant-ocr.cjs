@@ -1246,6 +1246,30 @@ function installCovenantOcr({
     return capturePrimaryScreen(thumbnailSize);
   }
 
+  async function captureForAutoPoll(thumbnailSize = { width: 1920, height: 1080 }) {
+    if (typeof isSingleDisplay !== 'function') {
+      return captureGameOrScreen(true, thumbnailSize);
+    }
+    // 屏优先快路径：Win11 下遍历 30+ 窗口需 1.5~3.5s，而抓屏仅 ~40ms；任一屏幕可见开局盟约画面时直接命中
+    const screens = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize,
+    });
+    for (const s of screens) {
+      if (!s?.thumbnail || s.thumbnail.isEmpty()) continue;
+      const size = s.thumbnail.getSize?.();
+      if (!size || size.width <= 0 || size.height <= 0) continue;
+      const bgra = typeof s.thumbnail.toBitmap === 'function' ? s.thumbnail.toBitmap() : null;
+      if (!bgra || isBlankOrBlackBgra(bgra, size.width, size.height)) continue;
+      if (looksLikeCovenantScreen(bgra, size.width, size.height).match) {
+        return { image: s.thumbnail, label: '当前屏幕', isWindow: false, bgra, size };
+      }
+    }
+    if (disposed) return null;
+    // 无屏幕直接命中时（如单屏被浏览器/PRTS 遮挡）回退至游戏窗口抓帧
+    return captureGameOrScreen(false, thumbnailSize);
+  }
+
   async function captureForManualWindowScan(thumbnailSize = { width: 1920, height: 1080 }) {
     const singleScreen = typeof isSingleDisplay === 'function' && Boolean(isSingleDisplay());
     if (singleScreen) {
@@ -1305,11 +1329,11 @@ function installCovenantOcr({
     const run = (async () => {
       try {
         // Stage 1：极轻量 320×180 缩略图门控，日常带宽降低 ~97%，未命中时不抓 1080p
-        const thumbCaptured = await captureGameOrScreen(true, { width: 320, height: 180 });
+        const thumbCaptured = await captureForAutoPoll({ width: 320, height: 180 });
         if (!thumbCaptured || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
-        const thumbSize = thumbCaptured.image.getSize();
+        const thumbSize = thumbCaptured.size || thumbCaptured.image.getSize();
         if (thumbSize.width < 240 || thumbSize.height < 135) return;
-        const thumbBgra = thumbCaptured.image.toBitmap();
+        const thumbBgra = thumbCaptured.bgra || thumbCaptured.image.toBitmap();
         const gate = looksLikeCovenantScreen(thumbBgra, thumbSize.width, thumbSize.height);
         if (!gate.match) {
           nonGateStreak++;
@@ -1336,30 +1360,45 @@ function installCovenantOcr({
           return;
         }
 
-        if (!state.complete) {
+        const isAutoSupplement = accumulatedStates.size > 0 && !state.complete;
+        if (!state.complete || lastAutoFingerprint === '') {
           prevStableState = { ...state };
           emittedAutoScanning = true;
           publish({
             status: 'scanning',
             source: 'auto',
-            progress: accumulatedStates.size > 0
-              ? Math.max(36, Math.min(92, Math.round((accumulatedStates.size / 26) * 100)))
-              : 38,
-            stageLabel: accumulatedStates.size > 0
+            progress: isAutoSupplement ? 34 : 26,
+            stageLabel: isAutoSupplement
               ? `自动补扫中（已录 ${accumulatedStates.size}/26）`
-              : '自动扫描开局画面…',
-            message: accumulatedStates.size > 0
+              : '监测到新局',
+            message: isAutoSupplement
               ? `检测到画面滚动，正在自动补齐剩余盟约（已录 ${accumulatedStates.size}/26）…`
-              : '已检测到开局确认画面，正在自动扫描盟约与受限状态…',
+              : '已监测到新局「1/3 确认本局信息」画面，正在拉取高清帧…',
           });
         }
 
-        // Stage 2：优先抓游戏窗口，找不到时直接抓屏，后台轮询始终保持窗口可见。
-        const captured = await captureGameOrScreen(true, { width: 1920, height: 1080 });
+        // Stage 2：屏优先快路径抓 1080p，未命中时回退游戏窗口，后台轮询始终保持窗口可见。
+        const captured = await captureForAutoPoll({ width: 1920, height: 1080 });
         if (!captured || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
-        const size = captured.image.getSize();
+        const size = captured.size || captured.image.getSize();
         if (Math.min(size.width, size.height) < 200) return;
-        const bgra = captured.image.toBitmap();
+        const bgra = captured.bgra || captured.image.toBitmap();
+
+        if (emittedAutoScanning && !disposed && autoPollEnabled && !mainWindow.isDestroyed() && seqAtStart === manualRequestSeq) {
+          publish({
+            status: 'scanning',
+            source: 'auto',
+            progress: isAutoSupplement
+              ? Math.max(58, Math.min(92, Math.round((accumulatedStates.size / 26) * 100)))
+              : 64,
+            stageLabel: isAutoSupplement
+              ? `自动补扫中（已录 ${accumulatedStates.size}/26）`
+              : '检测 Ban 位中…',
+            message: isAutoSupplement
+              ? `检测到画面滚动，正在自动补齐剩余盟约（已录 ${accumulatedStates.size}/26）…`
+              : '正在扫描 26 项盟约与受限灰标…',
+          });
+        }
 
         const ocr = await runner.recognizePng(encodeImageForOcr(captured.image));
         if (disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;

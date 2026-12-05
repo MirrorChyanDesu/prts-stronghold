@@ -5,6 +5,7 @@ import {
   applyManualGuideRound,
   catchUpGuideRoundOnExpand,
   decideBanSyncAction,
+  deriveBanScanDisplay,
   normalizeBanSignature,
   readLightBattleSyncMeta,
   reconcileLiveGuideRound,
@@ -610,4 +611,212 @@ test('upgradeLegacySoloOcrState completes 25/26 Solo 5v5 missing core covenant f
     missingCovenants: ['炎'],
   };
   assert.equal(upgradeLegacySoloOcrState(coopIncomplete), coopIncomplete);
+});
+
+test('deriveBanScanDisplay maps all 4-stage auto-ban phases, legacy visual choreography, and fallback states accurately', () => {
+  const baseState: BattleBanSyncState = {
+    available: true,
+    ocrAvailable: true,
+    status: 'listening',
+    matchKey: '',
+    bannedCovenants: [],
+    syncSource: null,
+    hasDownlink: false,
+    liveRound: null,
+    liveRoundConfirmed: false,
+    ocrStatus: 'idle',
+    ocrSource: 'none',
+    ocrMessage: '',
+    ocrProgress: 0,
+    ocrStageLabel: '',
+    ocrSeenCount: 0,
+    ocrComplete: false,
+    ocrVisualStage: 'none',
+  };
+
+  // 1. Monitoring (step 0)
+  assert.deepEqual(deriveBanScanDisplay(baseState), {
+    phase: 'monitoring',
+    stepIndex: 0,
+    pill: { tone: 'is-monitoring', label: '自动监测中', dot: true },
+  });
+
+  // 2. Detected via live native shell Stage 1 (step 1)
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    ocrStatus: 'scanning',
+    ocrSource: 'auto',
+    ocrProgress: 26,
+    ocrStageLabel: '监测到新局',
+  }), {
+    phase: 'detected',
+    stepIndex: 1,
+    pill: { tone: 'is-detected', label: '◈ 监测到新局' },
+  });
+
+  // 3. Detected via legacy-shell choreography even after data already arrived at 0ms (step 1)
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    matchKey: 'ocr-auto-1',
+    bannedCovenants: ['炎', '精准'],
+    syncSource: 'ocr',
+    ocrStatus: 'ready',
+    ocrSource: 'auto',
+    ocrProgress: 100,
+    ocrStageLabel: '已读全 26/26',
+    ocrSeenCount: 26,
+    ocrComplete: true,
+    ocrVisualStage: 'detected',
+  }), {
+    phase: 'detected',
+    stepIndex: 1,
+    pill: { tone: 'is-detected', label: '◈ 监测到新局' },
+  });
+
+  // 4. Scanning via live native shell Stage 2 (step 2)
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    ocrStatus: 'scanning',
+    ocrSource: 'auto',
+    ocrProgress: 64,
+    ocrStageLabel: '检测 Ban 位中…',
+  }), {
+    phase: 'scanning',
+    stepIndex: 2,
+    pill: { tone: 'is-scanning', label: '⚡ 检测 Ban 位中…' },
+  });
+
+  // 5. Auto-supplement scan with progress < 45 and '补' in stageLabel stays in 'scanning' (NOT 'detected')
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    ocrStatus: 'scanning',
+    ocrSource: 'auto',
+    ocrProgress: 34,
+    ocrStageLabel: '自动补扫中（已录 10/26）',
+  }), {
+    phase: 'scanning',
+    stepIndex: 2,
+    pill: { tone: 'is-scanning', label: '⚡ 补扫 Ban 位中…' },
+  });
+
+  // 6. Manual scan (step 2)
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    ocrStatus: 'scanning',
+    ocrSource: 'manual',
+    ocrProgress: 20,
+    ocrStageLabel: '监测画面中…',
+  }), {
+    phase: 'scanning',
+    stepIndex: 2,
+    pill: { tone: 'is-scanning', label: '⚡ 手动检测中…' },
+  });
+
+  // 7. Scanning via legacy-shell choreography (step 2)
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    matchKey: 'ocr-auto-1',
+    bannedCovenants: ['炎', '精准'],
+    syncSource: 'ocr',
+    ocrStatus: 'ready',
+    ocrSource: 'auto',
+    ocrProgress: 100,
+    ocrStageLabel: '已读全 26/26',
+    ocrSeenCount: 26,
+    ocrComplete: true,
+    ocrVisualStage: 'scanning',
+  }), {
+    phase: 'scanning',
+    stepIndex: 2,
+    pill: { tone: 'is-scanning', label: '⚡ 检测 Ban 位中…' },
+  });
+
+  // 8. Partial OCR result (step 2)
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    matchKey: 'ocr-auto-2',
+    bannedCovenants: ['炎'],
+    syncSource: 'ocr',
+    ocrStatus: 'incomplete',
+    ocrSource: 'auto',
+    ocrProgress: 38,
+    ocrStageLabel: '已识别 10/26',
+    ocrSeenCount: 10,
+    ocrComplete: false,
+  }), {
+    phase: 'partial',
+    stepIndex: 2,
+    pill: { tone: 'is-partial', label: '↻ 待补齐 10/26' },
+  });
+
+  // 9. Complete OCR result (step 3)
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    matchKey: 'ocr-auto-1',
+    bannedCovenants: ['炎', '精准'],
+    syncSource: 'ocr',
+    ocrStatus: 'ready',
+    ocrSource: 'auto',
+    ocrProgress: 100,
+    ocrStageLabel: '已读全 26/26',
+    ocrSeenCount: 26,
+    ocrComplete: true,
+  }), {
+    phase: 'complete',
+    stepIndex: 3,
+    pill: { tone: 'is-complete', label: '✓ Ban 位检测完毕' },
+  });
+
+  // 10. Packet verified (step 3)
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    matchKey: '1:5',
+    bannedCovenants: ['炎', '精准'],
+    syncSource: 'packet',
+    hasDownlink: true,
+    liveRound: 1,
+    liveRoundConfirmed: true,
+  }), {
+    phase: 'verified',
+    stepIndex: 3,
+    pill: { tone: 'is-complete', label: '✓ Ban 位已复核' },
+  });
+
+  // 11. No-downlink fallback without bans stays monitoring rather than verified
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    matchKey: '1:6',
+    syncSource: 'packet',
+    hasDownlink: false,
+    npcapInstalled: false,
+    bannedCovenants: [],
+  }), {
+    phase: 'monitoring',
+    stepIndex: 0,
+    pill: { tone: 'is-monitoring', label: '自动监测中', dot: true },
+  });
+
+  // 12. Pure web mode (idle, step -1) & error without OCR (error, step -1)
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    available: false,
+    ocrAvailable: false,
+    status: 'web',
+  }), {
+    phase: 'idle',
+    stepIndex: -1,
+    pill: null,
+  });
+
+  assert.deepEqual(deriveBanScanDisplay({
+    ...baseState,
+    available: true,
+    ocrAvailable: false,
+    status: 'failed',
+    ocrStatus: 'error',
+  }), {
+    phase: 'error',
+    stepIndex: -1,
+    pill: null,
+  });
 });
