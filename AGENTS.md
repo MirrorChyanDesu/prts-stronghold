@@ -18,14 +18,14 @@
 
 ## 3. 跨设备接续与上下班口令
 
-- **双机规则同步**：全部协作规则与技能统一沉淀在本仓库 `AGENTS.md` 与 `.agents/skills/`（本机全局 `GEMINI.md` 留空），随 `origin/main` 自动双向同步；里程碑或换机收工前同步覆写 [docs/HANDOFF.md](docs/HANDOFF.md) 精简快照并推送。
+- **双机规则同步**：通用协作规则与技能统一沉淀在本仓库 `AGENTS.md` 与 `.agents/skills/`，随 `origin/main` 自动双向同步（本机全局 `GEMINI.md` 仅允许存放单机专属模型/算力调度规则，无单机特例的设备保持留空）；里程碑或换机收工前同步覆写 [docs/HANDOFF.md](docs/HANDOFF.md) 精简快照并推送。
 - **快捷口令「上班」**：执行 `git fetch origin && git status --short`，工作区干净则 `git pull --ff-only origin main`（有未提交改动或并发施工先汇报不强覆盖），**拉取后重读**最新 `AGENTS.md`、`.agents/skills/`、[docs/HANDOFF.md](docs/HANDOFF.md) 与 `git log -n 10 --oneline`，输出 ≤5 行接续简报待拍板。
 - **快捷口令「下班」**：先核对后台任务与并发会话防误提交（严禁盲目 `git add -A`），有源码改动时跑完 `npm test` 与三端构建（`build:telemetry → build:plaza → build`，`dist/` 留 `stronghold`），覆写精简版 [docs/HANDOFF.md](docs/HANDOFF.md) 快照（含线上服务/热更/底壳与代码差异及下一步），推送 `origin/main` 并返回 commit hash 与 3 行摘要。
 
 ## 4. 数据、多模型分流、热更与线上同步铁律
 
 - **赛季数据与干员入库闭环**：向 `seasonCatalog`/`prtsAvatars` 新增或更新赛季数据时，须以最新解包表全量校准干员与首领 DPS 棋子映射（拦截 DIY 撞号，自选外援不绑定单一本位等级），并闭环核验四件套（`public/assets/avatars/` 本地头像 + `--include-assets`、`operatorReference.json` 技能天赋、双端卡片角标、拼音/俗称单测）；删改图片或存储结构前必先全局检索全端引用与配额上限（大图进 IndexedDB/R2，严禁以 dataURL 塞入 `localStorage`）。
-- **多模型严分流与真窗看图验收**：跨 `> 3` 文件排查必先派只读侦察摸清上下游调用链；数据脚本/后端/打包交 `Astra`、React/CSS 前端交 `Hydrogen` 按白名单串行施工（遇契约冲突或越界必 `STOP & REPORT` 停笔上报）；UI/图标优先复用仓库已有图鉴静态资产（严禁手绘替代已有图标）；凡涉及 UI 交互、Canvas 导出或长文/空状态边界，必须在 `1440×900` & `1024×700` 真窗按首次用户路径实测并**逐张看图验收**。
+- **多模型严分流与真窗看图验收**：跨 `> 3` 文件排查必先派只读侦察摸清上下游调用链；若本机 `GEMINI.md` 配置了单机子智能体模型映射则优先按本机规则调度，否则默认数据脚本/后端/打包交 `Astra`、React/CSS 前端交 `Hydrogen` 按白名单串行施工（遇契约冲突或越界必 `STOP & REPORT` 停笔上报）；UI/图标优先复用仓库已有图鉴静态资产（严禁手绘替代已有图标）；凡涉及 UI 交互、Canvas 导出或长文/空状态边界，必须在 `1440×900` & `1024×700` 真窗按首次用户路径实测并**逐张看图验收**。
 - **阿里云 OSS + Cloudflare KV 双源热更与底壳边界**：旧版底壳已退役，现行**双层 `3.x` 通道**（`3.1.0` 测试端验证通过自动推 `stronghold/win` → `3.0.0` 公开四端须用户明确放量）；**UI 热更仅替换前端渲染层 `dist/`，凡改 `electron/*.cjs` 主进程或安卓原生白名单/CSP 必重打底壳，严禁拿推 UI 热更解决底层断连**；发包严格遵循 `.agents/skills/prts-kv-hotupdate`（保留非目标通道 `uiByNative`、新 URL 避 `immutable` 缓存、带齐基线 `9c42bbf` 缺失 `--include-assets`、默认传 `--mirror-url-base` 同步阿里云杭州 OSS 优先下载并留 KV `ui.url` 兼容老壳、双源实包验 `size + sha256 + origin=kv`），推包验通后清理 `work/hot-patches/` 并更新 `docs/HANDOFF.md` 推送 `origin/main`。
 - **线上边缘、网络排障与 D1 增量同步**：现网为**腾讯云 EdgeOne 亚太主通道（`origin-*.prts325.top` 回源）+ Cloudflare（`.ggff.net` 异构保底，禁作新数据持久化 URL）**；网页 HTML 路由须配 `public, max-age=0, s-maxage=300, stale-while-revalidate=600` 命中边缘缓存（禁 `no-cache` 致回源双跳），真实 IP 仅在校验 `EO_ORIGIN_SECRET` 后采信 `EO-Connecting-IP`，云套餐须关自动续费/增值项并设日流量封顶熔断；用户断连按「本地代理残留 vs 线路重置 vs 严控省网未备案拦截（DNS 污染 `127.0.0.1` + TLS SNI `RST`）」分诊，安卓黑盒断连直接发独立零隐私诊断包（`scripts/build-android-netdiag.ps1` → `release/PRTS-NetDiag-Android.apk`）一键取证；多层重试须封顶总超时且外层 `AbortSignal` 不得掐死内层回退，非幂等 `POST` 禁超时盲重发；**直写生产 D1 同步表时 `updated_at` 必由 SQL 服务端 `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')` 生成，验收必实测带 `?since=` 的增量接口**（周期迁阵见 `.agents/skills/skland-import`）。
 
