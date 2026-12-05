@@ -795,6 +795,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         desktopCapturer,
         clipboard,
         globalShortcut,
+        getExcludedWindowHandles: () => [hudOverlay?.getMediaSourceId?.().split(':')[1]].filter(Boolean),
         isSingleDisplay: () => {
           try {
             return screen.getAllDisplays().length <= 1;

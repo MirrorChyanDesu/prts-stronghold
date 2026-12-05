@@ -794,6 +794,11 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   return {
     getState: () => state,
     getWindow: () => hudWindow,
+    getMediaSourceId: () => (
+      hudWindow && !hudWindow.isDestroyed() && typeof hudWindow.getMediaSourceId === 'function'
+        ? hudWindow.getMediaSourceId()
+        : ''
+    ),
     getScaleBounds,
     setOpen,
     setPassthrough,

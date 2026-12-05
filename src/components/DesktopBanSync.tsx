@@ -15,8 +15,8 @@ interface Props {
 const STATUS_HINT: Record<string, string> = {
   web: '网页预览模式：直接点选下方盟约标签筛选本局阵容。',
   starting: '正在连接本地采集与开局画面识别服务…',
-  waiting: '等待明日方舟启动：1/3 选策略前看禁选请用「OCR 识别画面」（自动/手动），选完策略进局后协议自动复核。',
-  connecting: '游戏已启动：1/3 选策略前看禁选请用「OCR 识别画面」（自动/手动），选完策略进局后协议自动复核。',
+  waiting: '等待明日方舟启动：进入「1/3 确认本局信息」自动秒录禁选（支持单屏遮挡穿透，亦可点下方重扫），选完策略进局后协议自动复核。',
+  connecting: '游戏已启动：进入「1/3 确认本局信息」自动秒录禁选（支持单屏遮挡穿透，亦可点下方重扫），选完策略进局后协议自动复核。',
   permission: '实时协议采集需管理员权限；当前仍可使用开局画面 OCR 自动/手动识别禁选。',
   paused: '实时采集已暂停，可使用画面 OCR 识别或手动点选本局 Ban 盟约。',
   unavailable: '当前网络暂未采到对局流，可使用画面 OCR 识别或手动点选。',
@@ -32,7 +32,7 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
     && sync.bannedCovenants.every(name => currentBanned.includes(name));
   const scanning = sync.ocrStatus === 'scanning';
 
-  let message = STATUS_HINT[sync.status] ?? '1/3 选策略前看禁选请用「OCR 识别画面」（自动/手动），选完策略进局后协议自动复核。';
+  let message = STATUS_HINT[sync.status] ?? '进入「1/3 确认本局信息」自动秒录禁选（支持单屏遮挡穿透，亦可点下方重扫），选完策略进局后协议自动复核。';
   if (scanning && sync.ocrMessage) {
     message = sync.ocrMessage;
   } else if (sync.ocrStatus === 'error' && sync.ocrMessage && !synced) {
@@ -49,7 +49,7 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
     if (sync.matchKey && !sync.hasDownlink) {
       message = '已连上对局但未收到下行场景；可点下方「OCR 识别画面」兜底读取禁选，或安装 Npcap 获取完整协议。';
     } else {
-      message = '本地守护中：1/3 选策略前看禁选请用「OCR 识别画面」（自动/手动），选完策略进局后协议自动复核。';
+      message = '本地守护中：进入「1/3 确认本局信息」自动秒录禁选（支持单屏遮挡穿透，亦可点下方重扫），选完策略进局后协议自动复核。';
     }
   }
 
