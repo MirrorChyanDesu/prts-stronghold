@@ -75,10 +75,10 @@ export function ClientDownloadDialog({
         <div className="wp-dl-notice" role="note">
           <div className="wp-dl-notice-head">
             <Info size={16} />
-            <strong>v3.0.1 底座更新与 v3.0.0 热更边界说明</strong>
+            <strong>v3.0.1 底层重构与 v3.0.0 停止后续热更说明</strong>
           </div>
           <p>
-            已安装 <code>v3.0.0</code> 的客户端打开即自动热更双栏跟打、三档护眼大字与四套主题；而<strong>安卓 VPN 防卡死防断连大退、平板无线副屏主机、悬浮窗直弹软键盘、PC 端 HUD 唤回主窗、USB 自动转发隧道与双端底层 OCR 修复</strong>仅安装 <strong>v3.0.1</strong> 新版底壳方可加载生效（覆盖安装保留全部数据，亦可从 <a href={GITHUB_RELEASE_URL} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>GitHub Releases</a> 直下）。
+            当前 <code>v3.0.0</code> 已收到的补丁为其<strong>最后一版热更新</strong>，后续所有热更与新功能将<strong>仅向 v3.0.1 及以上版本推送</strong>；同时 <strong>PC 端 HUD 自适应缩高零遮挡穿透、26/26 盟约 OCR 与 USB 隧道，以及安卓 VPN 防卡死防断连大退、平板无线副屏主机与悬浮窗首点弹键盘</strong>均须安装 <strong>v3.0.1</strong> 方可生效（覆盖安装保留全部数据，亦可从 <a href={GITHUB_RELEASE_URL} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>GitHub Releases</a> 直下）。
           </p>
         </div>
 
