@@ -628,6 +628,82 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-com
   align-content: start;
 }
 
+/* 3J. 商店抓牌描框 (.st-*) */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-inline-bar {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-inline-placeholder,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-inline-action {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-mini-chip {
+  font-size: 12px;
+  max-width: 106px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-inline-bar.is-guide .st-mini-chip {
+  max-width: 132px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-mini-cov,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-mini-more,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-mini-sync-tag {
+  font-size: 11.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-modal {
+  font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-modal-title {
+  font-size: 16.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-head-btn,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-action-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-comp-sync-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-preset-apply,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-active-empty,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-search-box input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-target-pill .st-pill-main {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-pill-tag {
+  font-size: 11.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-active-head strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-cal-card-head h3,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-slider-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-cal-primary-btn,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-check-item,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-slot-order-label {
+  font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-active-hint,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-cov-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-cov-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-tier-pills button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-grid-card .st-grid-name {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-cal-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-cal-feedback,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-shortcut-box {
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-seg-group button {
+  font-size: 12.5px;
+  padding: 4px 8px;
+}
+
 /* ==================== 4. 超大字模式 (xl · 128%) ==================== */
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-global-header .d-global-nav a {
   font-size: 14px;
@@ -1053,6 +1129,82 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-com
   grid-template-rows: none;
   grid-auto-rows: minmax(294px, auto);
   align-content: start;
+}
+
+/* 4J. 商店抓牌描框 (.st-*) */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-inline-bar {
+  font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-inline-placeholder,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-inline-action {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-mini-chip {
+  font-size: 13px;
+  max-width: 118px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-inline-bar.is-guide .st-mini-chip {
+  max-width: 146px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-mini-cov,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-mini-more,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-mini-sync-tag {
+  font-size: 12px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-modal {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-modal-title {
+  font-size: 17.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-head-btn,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-action-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-comp-sync-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-preset-apply,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-active-empty,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-search-box input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-target-pill .st-pill-main {
+  font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-pill-tag {
+  font-size: 12px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-active-head strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-cal-card-head h3,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-slider-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-cal-primary-btn,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-check-item,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-slot-order-label {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-active-hint,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-cov-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-cov-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-tier-pills button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-grid-card .st-grid-name {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-cal-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-cal-feedback,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-shortcut-box {
+  font-size: 14.5px;
+  line-height: 1.58;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-seg-group button {
+  font-size: 13px;
+  padding: 3px 6px;
 }
 
 /* ==================== 5. 窄屏桌面顶栏防折行紧凑保护（1024×700 / <=1200px） ==================== */

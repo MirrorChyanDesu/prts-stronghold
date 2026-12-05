@@ -11,7 +11,7 @@ const { installReportStore } = require('./report-store.cjs');
 const { installStorageManager, resolveBootstrapStorage } = require('./storage-manager.cjs');
 const { installCovenantOcr } = require('./covenant-ocr.cjs');
 const { installHudOverlay } = require('./hud-overlay.cjs');
-const { installGameOverlay } = require('./game-overlay.cjs');
+const { GAME_OVERLAY_PARTITION, installGameOverlay } = require('./game-overlay.cjs');
 const { installLanSync } = require('./lan-sync.cjs');
 const { computeMumuDrawerBounds, computeMumuHudBounds } = require('./mumu-layout.cjs');
 const { loadRuntimeProduct, brandingAssetPath } = require('./product-runtime.cjs');
@@ -155,7 +155,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     if (relative.startsWith('..') || path.isAbsolute(relative)) return null;
     return resolved;
   };
-  protocol.handle('prts', (request) => {
+  const handlePrtsProtocol = (request) => {
     const url = new URL(request.url);
     if (url.host !== 'app' || request.method !== 'GET') return new Response('Forbidden', { status: 403 });
     let requestedPath;
@@ -171,7 +171,13 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
       return net.fetch(pathToFileURL(fallbackFile).href);
     }
     return net.fetch(pathToFileURL(activeFile).href);
-  });
+  };
+  protocol.handle('prts', handlePrtsProtocol);
+  try {
+    session.fromPartition(GAME_OVERLAY_PARTITION)?.protocol?.handle?.('prts', handlePrtsProtocol);
+  } catch (err) {
+    logStartup('overlay-partition-protocol-failed', err);
+  }
   const layoutFile = path.join(app.getPath('userData'), 'window-layout.json');
   const defaultPin = Boolean(desktop.defaultAlwaysOnTop);
   const normalizeCloseBehavior = (value) => (value === 'minimize' || value === 'quit' ? value : 'ask');
@@ -714,6 +720,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
           latestMumuWindow = feed?.mumuWindow || null;
 
           hudOverlay?.updateBattleFeed(feed);
+          gameOverlay?.setPreferredClient?.(latestClientSource);
           lanSync?.updateBattleFeed(feed);
 
           if (product.mode === 'telemetry') {

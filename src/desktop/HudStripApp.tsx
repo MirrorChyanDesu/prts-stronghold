@@ -41,7 +41,13 @@ import {
   type HudScale,
 } from './battleReports';
 import { readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
-import { SHOP_TARGETS_STORAGE_KEY, type GameOverlayBridgeState } from './shopTargetStore';
+import {
+  mergeShopTargets,
+  readShopTargetUserState,
+  SHOP_TARGETS_CHANGE_EVENT,
+  SHOP_TARGETS_STORAGE_KEY,
+  type GameOverlayBridgeState,
+} from './shopTargetStore';
 import './desktop.css';
 import './battleReports.css';
 import './closureTheme.css';
@@ -618,13 +624,18 @@ export default function HudStripApp({
 
   useEffect(() => {
     if (previewState) return;
+    const bump = () => setStorageTick(t => t + 1);
     const onStorage = (event: StorageEvent) => {
       if (!event.key || event.key.startsWith(WISHLIST_STORAGE_PREFIX) || event.key === SHOP_TARGETS_STORAGE_KEY) {
-        setStorageTick(t => t + 1);
+        bump();
       }
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(SHOP_TARGETS_CHANGE_EVENT, bump);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(SHOP_TARGETS_CHANGE_EVENT, bump);
+    };
   }, [previewState]);
 
   const handleSelectTab = (tab: HudTab) => {
@@ -782,33 +793,73 @@ export default function HudStripApp({
 
   // 3. Intel Tab: Deck Pool tracked operators
   const matchKey = buildDeckMatchKey(parsed);
+  const hasActiveCompGuide = !isLiteBrand && Boolean(state.guide.compTitle);
   const { trackedOps, trackedSource } = useMemo<{
     trackedOps: DeckPoolOperator[];
     trackedSource: 'wishlist' | 'comp' | 'hot';
   }>(() => {
     const pool = parsed?.deckPool;
     if (!pool || pool.operators.length === 0) return { trackedOps: [], trackedSource: 'hot' };
-    const saved = previewState ? { chars: [], traps: [] } : readPersistedWishlist(matchKey, storageTick > 0);
-    if (saved.chars.length > 0) {
-      const idSet = new Set(saved.chars);
-      const matched = pool.operators.filter(o => idSet.has(o.charId));
-      if (matched.length > 0) return { trackedOps: matched.slice(0, 4), trackedSource: 'wishlist' };
-    }
     const suggested = state.guide.suggestedOperators ?? [];
-    if (suggested.length > 0) {
-      const wanted = new Set(suggested.map(normalizeOpName).filter(Boolean));
-      const matched: DeckPoolOperator[] = [];
-      const seen = new Set<string>();
-      for (const raw of suggested) {
-        const clean = normalizeOpName(raw);
-        if (!clean || !wanted.has(clean)) continue;
-        const found = pool.operators.find(o => !seen.has(o.charId) && (o.name === raw || normalizeOpName(o.name) === clean));
-        if (found) {
-          seen.add(found.charId);
-          matched.push(found);
+    if (hasActiveCompGuide) {
+      if (suggested.length > 0) {
+        const wanted = new Set(suggested.map(normalizeOpName).filter(Boolean));
+        const matched: DeckPoolOperator[] = [];
+        const seen = new Set<string>();
+        for (const raw of suggested) {
+          const clean = normalizeOpName(raw);
+          if (!clean || !wanted.has(clean)) continue;
+          const found = pool.operators.find(o => !seen.has(`${o.charId}:${o.tier}`) && (o.name === raw || normalizeOpName(o.name) === clean));
+          if (found) {
+            seen.add(`${found.charId}:${found.tier}`);
+            matched.push(found);
+          }
         }
+        if (matched.length > 0) return { trackedOps: matched.slice(0, 4), trackedSource: 'comp' };
       }
-      if (matched.length > 0) return { trackedOps: matched.slice(0, 4), trackedSource: 'comp' };
+    } else {
+      const userState = previewState ? null : readShopTargetUserState();
+      const saved = previewState ? { chars: [], traps: [] } : readPersistedWishlist(matchKey, storageTick >= 0);
+      const freestyleTargets = userState
+        ? mergeShopTargets([], userState, saved, parsed, { hasExplicitComp: false }).filter(t => t.kind === 'operator')
+        : [];
+      if (freestyleTargets.length > 0) {
+        const matched: DeckPoolOperator[] = [];
+        const seen = new Set<string>();
+        for (const target of freestyleTargets) {
+          const clean = normalizeOpName(target.name);
+          const found = pool.operators.find(o => {
+            const key = `${o.charId}:${o.tier}`;
+            if (seen.has(key)) return false;
+            return o.charId === target.id || (clean && normalizeOpName(o.name) === clean);
+          });
+          if (found) {
+            seen.add(`${found.charId}:${found.tier}`);
+            matched.push(found);
+          }
+        }
+        if (matched.length > 0) return { trackedOps: matched.slice(0, 4), trackedSource: 'wishlist' };
+      }
+      if (saved.chars.length > 0) {
+        const idSet = new Set(saved.chars);
+        const matched = pool.operators.filter(o => idSet.has(o.charId));
+        if (matched.length > 0) return { trackedOps: matched.slice(0, 4), trackedSource: 'wishlist' };
+      }
+      if (suggested.length > 0) {
+        const wanted = new Set(suggested.map(normalizeOpName).filter(Boolean));
+        const matched: DeckPoolOperator[] = [];
+        const seen = new Set<string>();
+        for (const raw of suggested) {
+          const clean = normalizeOpName(raw);
+          if (!clean || !wanted.has(clean)) continue;
+          const found = pool.operators.find(o => !seen.has(`${o.charId}:${o.tier}`) && (o.name === raw || normalizeOpName(o.name) === clean));
+          if (found) {
+            seen.add(`${found.charId}:${found.tier}`);
+            matched.push(found);
+          }
+        }
+        if (matched.length > 0) return { trackedOps: matched.slice(0, 4), trackedSource: 'comp' };
+      }
     }
     const ownDeployed = selfLineup?.deployed ?? [];
     if (ownDeployed.length > 0) {
@@ -818,9 +869,9 @@ export default function HudStripApp({
       const boardMatched: DeckPoolOperator[] = [];
       const seen = new Set<string>();
       for (const name of preferredNames) {
-        const hit = pool.operators.find(o => !seen.has(o.charId) && o.name === name);
+        const hit = pool.operators.find(o => !seen.has(`${o.charId}:${o.tier}`) && o.name === name);
         if (hit) {
-          seen.add(hit.charId);
+          seen.add(`${hit.charId}:${hit.tier}`);
           boardMatched.push(hit);
         }
       }
@@ -838,7 +889,7 @@ export default function HudStripApp({
       return b.tier - a.tier || b.takenTotal - a.takenTotal;
     });
     return { trackedOps: ranked.slice(0, 4), trackedSource: 'hot' };
-  }, [liveShopLevel, matchKey, parsed?.deckPool, previewState, selfLineup?.deployed, selfSeat, state.guide.suggestedOperators, storageTick]);
+  }, [hasActiveCompGuide, liveShopLevel, matchKey, parsed, previewState, selfLineup?.deployed, selfSeat, state.guide.suggestedOperators, storageTick]);
 
   // 4. Intel Tab: Multi-Wave Full-Width Forecast (无终局锚点常驻，近2~3波防溢出)
   const fullGuideText = !isLiteBrand && state.guide.paceTip ? state.guide.paceTip : '';
@@ -2250,7 +2301,7 @@ export default function HudStripApp({
                         const isLocked = odds.status === 'locked';
                         return (
                           <div
-                            key={op.charId}
+                            key={`${op.charId}:${op.tier}`}
                             style={{
                               display: 'flex',
                               alignItems: 'center',

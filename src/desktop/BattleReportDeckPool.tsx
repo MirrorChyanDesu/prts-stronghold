@@ -4,11 +4,15 @@ import { AlertTriangle, Crosshair, Layers, Lock, RefreshCw, Search, Sparkles, St
 import { REPORT_SEATS, type BattleReport } from './battleReportData';
 import { seatDisplayText } from './BattleReportPanels';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
+import type { DeckPoolEquip, DeckPoolOperator } from './combatTelemetry';
+import { normalizeOperatorName } from './covenantBonds';
 import { computeEquipOdds, computeOperatorOdds, computeWishlistSummary } from './deckPoolMath';
 import { EquipIcon } from './EquipIcon';
 import { formatAxisNumber, niceTicks, PRTS_CHART, PRTS_FONT_NUM, PRTS_FONT_SANS } from './prtsChartKit';
 import {
+  cleanEquipName,
   collectBoardTrackableOperators,
+  onDeckPoolBatchAddWish,
   onDeckPoolClearAllWish,
   onDeckPoolToggleWish,
   readShopTargetUserState,
@@ -27,6 +31,72 @@ export interface PersistedWishlist {
 const wishlistMemoryCache = new Map<string, PersistedWishlist>();
 const wishlistChangeListeners = new Set<() => void>();
 export const WISHLIST_STORAGE_PREFIX = 'prts:deck-wishlist:v1:';
+export const MAX_PERSISTED_WISHLIST_KEYS = 30;
+let wishlistWriteSeq = 0;
+
+function prunePersistedWishlists(keepFullKey: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const entries: Array<{ key: string; updatedAt: number; idx: number }> = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(WISHLIST_STORAGE_PREFIX)) continue;
+      let updatedAt = 0;
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { updatedAt?: unknown };
+          if (typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)) {
+            updatedAt = parsed.updatedAt;
+          }
+        }
+      } catch {
+        updatedAt = 0;
+      }
+      entries.push({ key, updatedAt, idx: i });
+    }
+    if (entries.length <= MAX_PERSISTED_WISHLIST_KEYS) return;
+    entries.sort((a, b) => a.updatedAt - b.updatedAt || a.idx - b.idx);
+    let excess = entries.length - MAX_PERSISTED_WISHLIST_KEYS;
+    for (const item of entries) {
+      if (excess <= 0) break;
+      if (item.key === keepFullKey) continue;
+      localStorage.removeItem(item.key);
+      wishlistMemoryCache.delete(item.key.slice(WISHLIST_STORAGE_PREFIX.length));
+      excess--;
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function matchSuggestedPoolOperators(
+  operators: readonly DeckPoolOperator[],
+  suggestedOperatorNames: readonly string[],
+): DeckPoolOperator[] {
+  const targetSet = new Set(
+    suggestedOperatorNames.map(n => normalizeOperatorName(n)).filter(Boolean),
+  );
+  if (targetSet.size === 0) return [];
+  return operators.filter(op => {
+    const norm = normalizeOperatorName(op.name);
+    return Boolean(norm && targetSet.has(norm));
+  });
+}
+
+export function matchSuggestedPoolEquips(
+  equips: readonly DeckPoolEquip[],
+  suggestedEquipNames: readonly string[],
+): DeckPoolEquip[] {
+  const targetSet = new Set(
+    suggestedEquipNames.map(n => cleanEquipName(n)).filter(Boolean),
+  );
+  if (targetSet.size === 0) return [];
+  return equips.filter(eq => {
+    const clean = cleanEquipName(eq.name);
+    return Boolean(clean && targetSet.has(clean));
+  });
+}
 
 export function subscribeWishlistChanges(listener: () => void): () => void {
   wishlistChangeListeners.add(listener);
@@ -100,10 +170,19 @@ export function writePersistedWishlist(matchKey: string, data: PersistedWishlist
     traps: [...data.traps],
     ...(modes ? { modes } : {}),
   };
+  wishlistMemoryCache.delete(matchKey);
   wishlistMemoryCache.set(matchKey, clean);
+  while (wishlistMemoryCache.size > MAX_PERSISTED_WISHLIST_KEYS) {
+    const oldest = wishlistMemoryCache.keys().next().value;
+    if (oldest === undefined || oldest === matchKey) break;
+    wishlistMemoryCache.delete(oldest);
+  }
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(WISHLIST_STORAGE_PREFIX + matchKey, JSON.stringify(clean));
+      const updatedAt = Math.max(Date.now(), ++wishlistWriteSeq);
+      const fullKey = WISHLIST_STORAGE_PREFIX + matchKey;
+      localStorage.setItem(fullKey, JSON.stringify({ ...clean, updatedAt }));
+      prunePersistedWishlists(fullKey);
     }
   } catch {
     // ignore storage quota errors
@@ -381,35 +460,36 @@ export function BattleReportDeckPool({
     writePersistedWishlist(matchKey, { chars: wishChars, traps: next, ...(nextModes ? { modes: nextModes } : {}) });
   };
 
+  const matchedSuggestedOps = matchSuggestedPoolOperators(pool.operators, suggestedOperatorNames);
+  const matchedSuggestedEquips = matchSuggestedPoolEquips(pool.equips, suggestedEquipNames);
+
   const importSuggestedTargets = () => {
-    const matchedOpItems = pool.operators
-      .filter(op => suggestedOperatorNames.some(n => op.name === n || n.includes(op.name)));
-    const matchedEquipItems = pool.equips
-      .filter(eq => suggestedEquipNames.some(n => eq.name === n || n.includes(eq.name)));
+    const batchItems = [
+      ...matchedSuggestedOps.map(op => ({
+        kind: 'operator' as const,
+        id: op.charId,
+        name: op.name,
+        tier: op.tier,
+      })),
+      ...matchedSuggestedEquips.map(eq => ({
+        kind: 'equip' as const,
+        id: eq.trapId,
+        name: eq.name,
+        tier: eq.tier,
+      })),
+    ];
+    if (!batchItems.length) return;
     if (scopedCompId) {
-      for (const op of matchedOpItems) {
-        onDeckPoolToggleWish('operator', op.charId, op.name, op.tier, true, {
-          compId: scopedCompId,
-          compTargetIds,
-        });
-      }
-      for (const eq of matchedEquipItems) {
-        onDeckPoolToggleWish('equip', eq.trapId, eq.name, eq.tier, true, {
-          compId: scopedCompId,
-          compTargetIds,
-        });
-      }
+      onDeckPoolBatchAddWish(batchItems, {
+        compId: scopedCompId,
+        compTargetIds,
+      });
       setStoreTick(t => t + 1);
       return;
     }
-    for (const op of matchedOpItems) {
-      onDeckPoolToggleWish('operator', op.charId, op.name, op.tier, true, { compTargetIds, matchKey });
-    }
-    for (const eq of matchedEquipItems) {
-      onDeckPoolToggleWish('equip', eq.trapId, eq.name, eq.tier, true, { compTargetIds, matchKey });
-    }
-    const matchedChars = matchedOpItems.map(op => op.charId);
-    const matchedTraps = matchedEquipItems.map(eq => eq.trapId);
+    onDeckPoolBatchAddWish(batchItems, { compTargetIds, matchKey });
+    const matchedChars = matchedSuggestedOps.map(op => op.charId);
+    const matchedTraps = matchedSuggestedEquips.map(eq => eq.trapId);
     const prevWl = readPersistedWishlist(matchKey, true);
     const nextChars = matchedChars.length ? [...new Set([...wishChars, ...matchedChars])] : wishChars;
     const nextTraps = matchedTraps.length ? [...new Set([...wishTraps, ...matchedTraps])] : wishTraps;
@@ -418,10 +498,7 @@ export function BattleReportDeckPool({
     writePersistedWishlist(matchKey, { chars: nextChars, traps: nextTraps, ...(prevWl.modes ? { modes: prevWl.modes } : {}) });
   };
 
-  const canImportSuggested = Boolean(
-    suggestedOperatorNames.some(n => pool.operators.some(op => op.name === n || n.includes(op.name)))
-    || suggestedEquipNames.some(n => pool.equips.some(eq => eq.name === n || n.includes(eq.name))),
-  );
+  const canImportSuggested = matchedSuggestedOps.length > 0 || matchedSuggestedEquips.length > 0;
 
   const ownBoardCharIds: string[] = [];
   const seenBoardIds = new Set<string>();
@@ -453,10 +530,16 @@ export function BattleReportDeckPool({
       return;
     }
     const prevWl = readPersistedWishlist(matchKey, true);
-    for (const charId of ownBoardCharIds) {
+    const batchItems = ownBoardCharIds.map(charId => {
       const op = pool.operators.find(o => o.charId === charId);
-      onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, true, { compTargetIds, matchKey });
-    }
+      return {
+        kind: 'operator' as const,
+        id: charId,
+        name: op?.name ?? charId,
+        tier: op?.tier ?? 1,
+      };
+    });
+    onDeckPoolBatchAddWish(batchItems, { compTargetIds, matchKey });
     const nextChars = [...new Set([...wishChars, ...ownBoardCharIds])];
     setWishChars(nextChars);
     writePersistedWishlist(matchKey, { chars: nextChars, traps: wishTraps, ...(prevWl.modes ? { modes: prevWl.modes } : {}) });

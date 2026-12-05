@@ -29,8 +29,8 @@ export interface ResolveVisualShopSlotsResult {
 }
 
 const THEME_VERTICAL_BOUNDS: Readonly<Record<OverlayThemeKey, readonly [top: number, bottom: number]>> = {
-  terminal: [815, 1065],
-  ursus: [815, 1068],
+  terminal: [808, 1070],
+  ursus: [808, 1070],
   closure: [808, 1070],
 };
 
@@ -101,7 +101,7 @@ export function computeShopSlotRect(
   viewportW: number,
   viewportH: number,
   uiScalePercent = 100,
-  theme: OverlayThemeKey = 'terminal',
+  theme: OverlayThemeKey = 'closure',
 ): OverlayRect {
   const safeSlot = Math.max(0, Math.min(5, Number.isFinite(visualSlot) ? Math.trunc(visualSlot) : 0));
   const safeW = Number.isFinite(viewportW) && viewportW > 0 ? viewportW : 1920;
@@ -111,7 +111,7 @@ export function computeShopSlotRect(
   const baseScale = Math.min(safeW / 1920, safeH / 1080);
   const scale = baseScale * k;
   const anchor = (k - 1) * baseScale;
-  const [top, bottom] = THEME_VERTICAL_BOUNDS[theme] ?? THEME_VERTICAL_BOUNDS.terminal;
+  const [top, bottom] = THEME_VERTICAL_BOUNDS[theme] ?? THEME_VERTICAL_BOUNDS.closure;
 
   const x = safeW - 960 * scale + (-599 + safeSlot * 220) * scale - 72 * anchor;
   const y = safeH - (1080 - top) * scale - 36 * anchor;
@@ -130,7 +130,7 @@ export function computeUpgradeBoxRect(
   viewportW: number,
   viewportH: number,
   uiScalePercent = 100,
-  theme: OverlayThemeKey = 'terminal',
+  theme: OverlayThemeKey = 'closure',
 ): OverlayRect {
   const safeTotal = Math.max(1, Math.min(6, Number.isFinite(totalSlots) ? Math.trunc(totalSlots) : 5));
   const firstVisualSlot = Math.max(0, Math.min(5, 6 - safeTotal));
@@ -144,10 +144,18 @@ export function computeUpgradeBoxRect(
   const scale = baseScale * k;
   const anchor = (k - 1) * baseScale;
 
-  const width = 150 * scale;
+  let width = 150 * scale;
   const centerX = firstCard.x - 85 * scale;
-  const x = centerX - width / 2;
-  const top = theme === 'closure' ? 817 : 805;
+  let x = centerX - width / 2;
+  const minLeft = safeW >= 640 ? 6 : Math.max(2, Math.round(6 * baseScale));
+  if (x < minLeft) {
+    const clampedX = minLeft;
+    const maxRightGap = Math.max(4, 6 * scale);
+    const clampedWidth = Math.max(40 * scale, Math.min(width, firstCard.x - maxRightGap - clampedX));
+    x = clampedX;
+    width = Math.min(clampedWidth, Math.max(0, firstCard.x - 4 - clampedX));
+  }
+  const top = 808;
   const bottom = 1070;
   const y = safeH - (1080 - top) * scale - 36 * anchor;
   const height = (bottom - top) * scale + 36 * anchor;

@@ -38,7 +38,11 @@ const {
   BattleReportDeckPool,
   buildDeckMatchKey,
   hasPersistedWishlist,
+  matchSuggestedPoolEquips,
+  matchSuggestedPoolOperators,
+  MAX_PERSISTED_WISHLIST_KEYS,
   readPersistedWishlist,
+  WISHLIST_STORAGE_PREFIX,
   writePersistedWishlist,
 } = await import('./BattleReportDeckPool');
 const {
@@ -48,7 +52,9 @@ const {
   cycleShopTargetMode,
   DEFAULT_SHOP_OVERLAY_PREFS,
   deriveCompShopTargets,
+  extractCanonicalEquipNamesFromTexts,
   mergeShopTargets,
+  onDeckPoolBatchAddWish,
   onDeckPoolClearAllWish,
   onDeckPoolToggleWish,
   readShopTargetUserState,
@@ -64,9 +70,9 @@ const {
   toggleShopTargetEntry,
   trackBoardNonGoldenOperators,
 } = await import('./shopTargetStore');
-const { resolveCompTransitionResetId } = await import('./useShopOverlayController');
+const { filterActiveCovenantsByBans, resolveCompTransitionResetId } = await import('./useShopOverlayController');
 const { GameOverlayApp, buildDemoOverlayPayload, resolveOverlayEnvelopeUiScale } = await import('./GameOverlayApp');
-const { ShopTargetInlineBar, ShopTargetModal } = await import('./ShopTargetModal');
+const { CATALOG_EQUIPS, ShopTargetInlineBar, ShopTargetModal } = await import('./ShopTargetModal');
 const { AppErrorBoundary } = await import('../components/AppErrorBoundary');
 const { MetaCompsView } = await import('../components/MetaCompsView');
 const { DesktopCompGuide } = await import('./DesktopCompGuide');
@@ -198,8 +204,9 @@ function makeLiveReport(options: {
   bannedBonds?: string[];
   deployed?: Array<{ char_id: string; name: string; tier: number; is_golden?: boolean }>;
   bench?: Array<{ char_id: string; name: string; tier: number; is_golden?: boolean }>;
-  equips?: Array<{ inst_id: number; identifier: number; trap_id: string; name: string; tier: number }>;
+  equips?: Array<{ inst_id: number; identifier: number; trap_id: string; name: string; tier: number; is_golden?: boolean }>;
   shopGoods?: Array<Record<string, unknown>>;
+  squad?: Array<Record<string, unknown>>;
   deckOperators?: Array<Record<string, unknown>>;
 } = {}): BattleReport {
   return readBattleReport({
@@ -246,11 +253,11 @@ function makeLiveReport(options: {
           trap_id: eq.trap_id,
           name: eq.name,
           tier: eq.tier,
-          is_golden: false,
+          is_golden: Boolean(eq.is_golden),
           item_type: 'EQUIP',
         })),
         shop_goods: options.shopGoods ?? [],
-        squad: [],
+        squad: options.squad ?? [],
       },
     },
     deck_pool: {
@@ -291,13 +298,13 @@ test('getShopSlotCounts handles Lv1..6 across normal and funny modes', () => {
 });
 
 test('computeShopSlotRect computes exact analytical geometry across UI 90/100 and 16:9, 16:10, 2K', () => {
-  // 1920x1080 at UI 90%: baseScale = 1, k = 1, scale = 1, anchor = 0
+  // 1920x1080 at UI 90%: baseScale = 1, k = 1, scale = 1, anchor = 0; unified [808, 1070] bounds -> y=808, h=262
   const s0_90 = computeShopSlotRect(0, 1920, 1080, 90, 'terminal');
   const s5_90 = computeShopSlotRect(5, 1920, 1080, 90, 'terminal');
   assert.equal(Math.round(s0_90.x), 361);
-  assert.equal(Math.round(s0_90.y), 815);
+  assert.equal(Math.round(s0_90.y), 808);
   assert.equal(Math.round(s0_90.width), 210);
-  assert.equal(Math.round(s0_90.height), 250);
+  assert.equal(Math.round(s0_90.height), 262);
   assert.equal(Math.round(s5_90.x - s0_90.x), 1100);
 
   // 1920x1080 at UI 100%: k = 10/9, larger width & height, shifted up/left
@@ -326,26 +333,39 @@ test('computeShopSlotRect computes exact analytical geometry across UI 90/100 an
   assert.ok(Math.abs(s3_2k.width - s3_1080.width * (4 / 3)) < 1e-6);
   assert.ok(Math.abs(s3_2k.height - s3_1080.height * (4 / 3)) < 1e-6);
 
-  // Theme vertical bounds (closure top=808, bottom=1070; ursus top=815, bottom=1068)
+  // Unified [808, 1070] vertical bounds across all themes
   const term = computeShopSlotRect(1, 1920, 1080, 90, 'terminal');
   const ursus = computeShopSlotRect(1, 1920, 1080, 90, 'ursus');
   const closure = computeShopSlotRect(1, 1920, 1080, 90, 'closure');
-  assert.equal(Math.round(ursus.height - term.height), 3);
-  assert.equal(Math.round(closure.y), 808);
-  assert.equal(Math.round(closure.height), 262);
+  assert.equal(Math.round(term.y), 808);
+  assert.equal(Math.round(term.height), 262);
+  assert.deepEqual(ursus, term);
+  assert.deepEqual(closure, term);
 });
 
-test('computeUpgradeBoxRect aligns cleanly to the left of first visible slot', () => {
+test('computeUpgradeBoxRect aligns cleanly to the left of first visible slot and clamps left edge for 6-slot UI 100%', () => {
   const up5 = computeUpgradeBoxRect(5, 1920, 1080, 90, 'terminal');
   const firstCard5 = computeShopSlotRect(1, 1920, 1080, 90, 'terminal');
   assert.equal(Math.round(up5.width), 150);
   assert.equal(Math.round(up5.x + up5.width / 2), Math.round(firstCard5.x - 85));
-  assert.equal(Math.round(up5.y), 805);
-  assert.equal(Math.round(up5.height), 265);
+  assert.equal(Math.round(up5.y), 808);
+  assert.equal(Math.round(up5.height), 262);
 
   const upClosure = computeUpgradeBoxRect(6, 1920, 1080, 90, 'closure');
-  assert.equal(Math.round(upClosure.y), 817);
-  assert.equal(Math.round(upClosure.height), 253);
+  assert.equal(Math.round(upClosure.y), 808);
+  assert.equal(Math.round(upClosure.height), 262);
+
+  // 6-slot uiScale=100% MUST never clip off left screen edge or overlap slot 0 at 1920x1080 or 1280x720
+  for (const [vw, vh] of [[1920, 1080], [1280, 720]] as const) {
+    const firstCard0_100 = computeShopSlotRect(0, vw, vh, 100, 'terminal');
+    const up6_100 = computeUpgradeBoxRect(6, vw, vh, 100, 'terminal');
+    assert.ok(up6_100.x >= 6, `${vw}x${vh}: up6_100.x (${up6_100.x}) must be >= 6`);
+    assert.ok(
+      up6_100.x + up6_100.width <= firstCard0_100.x - 4,
+      `${vw}x${vh}: up6_100 right (${up6_100.x + up6_100.width}) must be <= firstCard0.x - 4 (${firstCard0_100.x - 4})`,
+    );
+    assert.ok(up6_100.width > 0);
+  }
 });
 
 test('resolveVisualShopSlots maps real-match right-to-left shelves accurately and preserves ltr fallback & extra-slot width', () => {
@@ -1994,4 +2014,278 @@ test('MumuDrawerApp shows unlocked prompt in overview when guideStage=picker and
     ),
   );
   assert.match(drawerPickerHtml, /未锁定阵容 · 点击前往「跟打」选阵/);
+});
+
+// ============================================================================
+// 5. Deep Audit Edge Cases (Bans, Golden Subtags, DIY Pools, Exact Matching, Storage Cap)
+// ============================================================================
+
+test('P1-4: buildGameOverlayPayload blocks manually banned targeted operators and filters banned covenants from inline bar', () => {
+  resetSlotLayoutHintCache();
+  const prepReport = makeLiveReport({
+    livePhase: 'prep',
+    shopLevel: 4,
+    bannedBonds: ['yanShip', 'skillfulShip'],
+    squad: [
+      { chess_id: 'sq_1', char_id: 'char_143_ghost', name: '幽灵鲨', bonds: ['egirShip'], is_banned: true },
+    ],
+    shopGoods: [
+      { kind: 'operator', slot: 0, price: 4, frozen: false, char_id: 'char_4110_delphn', name: '风絮', tier: 4 },
+      { kind: 'operator', slot: 1, price: 2, frozen: false, char_id: 'char_237_gravel', name: '砾', tier: 2 },
+      { kind: 'operator', slot: 2, price: 1, frozen: false, char_id: 'char_143_ghost', name: '幽灵鲨', tier: 1 },
+      { kind: 'operator', slot: 3, price: 4, frozen: false, char_id: 'char_4088_hodrer', name: '仇白', tier: 4 },
+    ],
+  });
+
+  const payload = buildGameOverlayPayload({
+    report: prepReport,
+    live: true,
+    prefs: { ...DEFAULT_SHOP_OVERLAY_PREFS },
+    targets: [
+      { id: 'char_4110_delphn', kind: 'operator', name: '风絮', tier: 4, mode: 'key' }, // banned via bannedCovenants (炎 + 灵巧)
+      { id: 'char_237_gravel', kind: 'operator', name: '砾', tier: 2, mode: 'track' },  // banned via manual bannedOperators
+      { id: 'char_143_ghost', kind: 'operator', name: '幽灵鲨', tier: 1, mode: 'key' }, // banned via squad.isBanned
+      { id: 'char_4088_hodrer', kind: 'operator', name: '仇白', tier: 4, mode: 'key' }, // banned via bannedCovenants (炎 + 灵巧)
+    ],
+    covenants: ['炎', '阿戈尔'],
+    bannedCovenants: ['炎', '灵巧'],
+    bannedOperators: ['砾'],
+    productMode: 'telemetry',
+  });
+
+  assert.equal(payload.active, false);
+  assert.deepEqual(payload.shopMarkers, []);
+
+  // Inline bar covenant filter hides banned covenants while leaving unbanned ones intact
+  assert.deepEqual(filterActiveCovenantsByBans(['炎', '阿戈尔', '灵巧'], ['炎', '灵巧']), ['阿戈尔']);
+
+  // ShopTargetModal displays clear 受限 muted visual state on selected-but-banned pills and covenant chips
+  const modalHtml = withMockBrowser(() => {
+    toggleShopTargetEntry({ id: 'char_237_gravel', kind: 'operator', name: '砾', tier: 2 }, { matchKey: 'none' });
+    toggleShopTargetCovenant('炎');
+    return renderToStaticMarkup(
+      createElement(ShopTargetModal, {
+        open: true,
+        onClose: () => {},
+        bannedCovenants: ['炎'],
+        bannedOperators: ['砾'],
+        productMode: 'full',
+      }),
+    );
+  });
+  assert.match(modalHtml, /st-target-pill[^>]*data-banned="1"/);
+  assert.match(modalHtml, /st-pill-tag is-banned">受限/);
+  assert.match(modalHtml, /st-cov-ban-tag">受限/);
+});
+
+test('P1-6 & P1-7: upgraded ★ golden equip subtag, stopOnGold=false golden op subtag, and (charId, tier) DIY pool isolation', () => {
+  resetSlotLayoutHintCache();
+  const report = makeLiveReport({
+    livePhase: 'prep',
+    shopLevel: 6,
+    deployed: [
+      { char_id: 'char_4088_hodrer', name: '仇白', tier: 4, is_golden: true },
+    ],
+    equips: [
+      { inst_id: 301, identifier: 1, trap_id: 'trap_1155_acarm155', name: '终极维式重锤', tier: 6, is_golden: true },
+      { inst_id: 302, identifier: 2, trap_id: 'trap_1041_acarm041', name: '维式重锤', tier: 1, is_golden: true },
+      { inst_id: 303, identifier: 3, trap_id: 'trap_1041_acarm041', name: '维式重锤', tier: 1, is_golden: false },
+    ],
+    deckOperators: [
+      { char_id: 'char_4088_hodrer', name: '仇白', tier: 4, bonds: ['yanShip'], total_copies: 16, remaining: 10, taken_total: 6, taken_by: { 1: 3 }, in_shop_seats: [1] },
+      { char_id: 'char_diy_w', name: '维什戴尔', tier: 5, bonds: ['precisionShip'], total_copies: 8, remaining: 6, taken_total: 2, taken_by: {}, in_shop_seats: [1] },
+      { char_id: 'char_diy_w', name: '维什戴尔', tier: 6, bonds: ['precisionShip'], total_copies: 5, remaining: 2, taken_total: 3, taken_by: {}, in_shop_seats: [1] },
+    ],
+    shopGoods: [
+      { kind: 'equip', slot: 0, price: 6, frozen: false, trap_id: 'trap_1155_acarm155', name: '终极维式重锤', tier: 6 },
+      { kind: 'equip', slot: 1, price: 1, frozen: false, trap_id: 'trap_1041_acarm041', name: '维式重锤', tier: 1 },
+      { kind: 'operator', slot: 2, price: 4, frozen: false, char_id: 'char_4088_hodrer', name: '仇白', tier: 4 },
+      { kind: 'operator', slot: 3, price: 5, frozen: false, char_id: 'char_diy_w', name: '维什戴尔', tier: 5 },
+      { kind: 'operator', slot: 4, price: 6, frozen: false, char_id: 'char_diy_w', name: '维什戴尔', tier: 6 },
+    ],
+  });
+
+  const payload = buildGameOverlayPayload({
+    report,
+    live: true,
+    prefs: { ...DEFAULT_SHOP_OVERLAY_PREFS, stopOnGold: false, showSubtag: true },
+    targets: [
+      { id: 'trap_1155_acarm155', kind: 'equip', name: '终极维式重锤', tier: 6, mode: 'key' },
+      { id: 'trap_1041_acarm041', kind: 'equip', name: '维式重锤', tier: 1, mode: 'track' },
+      { id: 'char_4088_hodrer', kind: 'operator', name: '仇白', tier: 4, mode: 'key' },
+      { id: 'char_diy_w', kind: 'operator', name: '维什戴尔', tier: 5, mode: 'key' },
+    ],
+    productMode: 'full',
+  });
+
+  const bySlot = new Map(payload.shopMarkers.map(m => [m.visualSlot, m]));
+  // slot 0 -> visual 5 (终极维式重锤, 1★ golden)
+  assert.equal(bySlot.get(5)?.subtag, '已有1★');
+  // slot 1 -> visual 4 (维式重锤, 1★ golden + 1 normal)
+  assert.equal(bySlot.get(4)?.subtag, '已有1★+1');
+  // slot 2 -> visual 3 (仇白, stopOnGold=false, 1★ golden + 余10)
+  assert.equal(bySlot.get(3)?.subtag, '已有1★ · 余10');
+  // slot 3 -> visual 2 (维什戴尔 Tier 5 pool remaining = 6)
+  assert.equal(bySlot.get(2)?.subtag, '余6');
+  // slot 4 -> visual 1 (维什戴尔 Tier 6 pool remaining = 2 — NOT overwritten by Tier 5!)
+  assert.equal(bySlot.get(1)?.subtag, '余2');
+});
+
+test('P1-5: BattleReportDeckPool exact canonical matching eliminates operator & equip substring collisions and batches storage writes', () => {
+  const poolOps = [
+    { charId: 'char_4200_pramnx2', name: '圣聆初雪', tier: 5, covenants: ['谢拉格'], totalCopies: 8, takenBy: {}, takenTotal: 0, remaining: 8, inShopSeats: [] },
+    { charId: 'char_174_slbell', name: '初雪', tier: 3, covenants: ['谢拉格'], totalCopies: 18, takenBy: {}, takenTotal: 0, remaining: 18, inShopSeats: [] },
+    { charId: 'char_002_amiya', name: '阿米娅', tier: 5, covenants: ['炎'], totalCopies: 8, takenBy: {}, takenTotal: 0, remaining: 8, inShopSeats: [] },
+    { charId: 'char_225_haak', name: '阿', tier: 4, covenants: ['炎'], totalCopies: 16, takenBy: {}, takenTotal: 0, remaining: 16, inShopSeats: [] },
+    { charId: 'char_4145_blaze2', name: '烛煌', tier: 5, covenants: ['炎'], totalCopies: 8, takenBy: {}, takenTotal: 0, remaining: 8, inShopSeats: [] },
+    { charId: 'char_017_huang', name: '煌', tier: 4, covenants: ['炎'], totalCopies: 16, takenBy: {}, takenTotal: 0, remaining: 16, inShopSeats: [] },
+  ];
+  const matchedOps = matchSuggestedPoolOperators(poolOps, ['圣聆初雪', '阿米娅', '烛煌']);
+  assert.deepEqual(matchedOps.map(o => o.name), ['圣聆初雪', '阿米娅', '烛煌']);
+
+  const poolEquips = [
+    { trapId: 'trap_1155_acarm155', chessId: 'eq_1', name: '终极维式重锤', tier: 6, itemType: 'EQUIP', giveBondId: '', takenBy: {}, takenTotal: 0, inShopSeats: [] },
+    { trapId: 'trap_1041_acarm041', chessId: 'eq_2', name: '维式重锤', tier: 1, itemType: 'EQUIP', giveBondId: 'victoriaShip', takenBy: {}, takenTotal: 0, inShopSeats: [] },
+  ];
+  const extracted = extractCanonicalEquipNamesFromTexts(['核心带终极维式重锤打输出']);
+  assert.deepEqual(extracted, ['终极维式重锤']);
+  const matchedEquips = matchSuggestedPoolEquips(poolEquips, ['终极维式重锤']);
+  assert.deepEqual(matchedEquips.map(e => e.name), ['终极维式重锤']);
+
+  // Batch add triggers ONLY a single SHOP_TARGETS_CHANGE_EVENT write instead of N sequential writes
+  withMockBrowser((events) => {
+    onDeckPoolBatchAddWish(
+      [
+        { kind: 'operator', id: 'char_4200_pramnx2', name: '圣聆初雪', tier: 5 },
+        { kind: 'operator', id: 'char_002_amiya', name: '阿米娅', tier: 5 },
+        { kind: 'equip', id: 'trap_1155_acarm155', name: '终极维式重锤', tier: 6 },
+      ],
+      { compId: 'comp-batch', compTargetIds: [] },
+    );
+    assert.equal(events.filter(e => e === SHOP_TARGETS_CHANGE_EVENT).length, 1);
+    assert.deepEqual(
+      readShopTargetUserState().compOverrides?.['comp-batch']?.customEntries.map(e => e.name),
+      ['圣聆初雪', '阿米娅', '终极维式重锤'],
+    );
+  });
+});
+
+test('P1-7 & P2-6 & P2 wishlist pruning: ShopTargetModal filters 5 non-shop fusion equips, merges live DIY operators, and caps persisted wishlists at 30', () => {
+  // 1. Live DIY operator in deckPool / squad appears in ShopTargetModal operator catalog
+  const diyReport = makeLiveReport({
+    livePhase: 'prep',
+    deckOperators: [
+      { char_id: 'char_diy_kaltsit_ex', name: '凯尔希·测试外援', tier: 6, bonds: ['precisionShip'], total_copies: 5, remaining: 5, taken_total: 0, taken_by: {}, in_shop_seats: [] },
+    ],
+    squad: [
+      { chess_id: 'sq_diy', char_id: 'char_diy_w_ex', name: '维什戴尔·自选外援', bonds: ['precisionShip'], is_banned: false },
+    ],
+  });
+  const modalHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(ShopTargetModal, {
+        open: true,
+        onClose: () => {},
+        report: diyReport,
+        productMode: 'full',
+      }),
+    ),
+  );
+  assert.match(modalHtml, /凯尔希·测试外援/);
+  assert.match(modalHtml, /维什戴尔·自选外援/);
+
+  // 2. The 5 2-item synthesis-only fusion equips must not exist in ShopTargetModal's CATALOG_EQUIPS
+  const catalogEquipIds = new Set(CATALOG_EQUIPS.map(e => e.trapId));
+  const catalogEquipNames = new Set(CATALOG_EQUIPS.map(e => e.name));
+  for (const [trapId, fusionName] of [
+    ['trap_1148_acarm148', '不退者卫护系统'],
+    ['trap_1151_acarm151', '动能轰击弩'],
+    ['trap_1154_acarm154', '汲取者之镰'],
+    ['trap_1145_acarm145', '驱逐者防暴装备'],
+    ['trap_1156_acarm156', '天马之耀'],
+  ] as const) {
+    assert.equal(catalogEquipIds.has(trapId), false, `Non-shop fusion equip ${trapId} must be excluded`);
+    assert.equal(catalogEquipNames.has(fusionName), false, `Non-shop fusion equip ${fusionName} must be excluded`);
+  }
+  assert.equal(catalogEquipNames.has('终极维式重锤'), true, 'Real shop equip must remain in CATALOG_EQUIPS');
+
+  // 3. MumuDrawerApp prioritizes shopOverlay.targets in 总览 心仪牌池 & does not leak META_COMPS[0] when guideStage='picker'
+  const comp = makeSampleComp();
+  const drawerReport = makeLiveReport({
+    livePhase: 'prep',
+    shopLevel: 4,
+    deployed: [{ char_id: 'char_4110_delphn', name: '风絮', tier: 4, is_golden: false }],
+  });
+  const drawerWithTargetsHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(MumuDrawerApp, {
+        records: {
+          live: { key: 'live-1', label: '当前对局', seenAt: Date.now(), report: drawerReport },
+          history: [],
+        },
+        reportStatus: 'listening',
+        clientSource: 'mumu',
+        banState: { bannedCovenants: [], bannedOperators: [] },
+        onChangeBanState: () => {},
+        banSync: {
+          available: true,
+          ocrAvailable: false,
+          status: 'listening',
+          matchKey: '',
+          bannedCovenants: [],
+          syncSource: null,
+          hasDownlink: false,
+          liveRound: 5,
+          liveRoundConfirmed: true,
+          ocrStatus: 'idle',
+          ocrSource: 'none',
+          ocrMessage: '',
+          ocrProgress: 0,
+          ocrStageLabel: '',
+          ocrSeenCount: 0,
+          ocrComplete: false,
+        },
+        onResyncBans: () => {},
+        onClearBans: async () => {},
+        selectedCompId: comp.id,
+        onSelectCompId: () => {},
+        onExitComp: () => {},
+        currentRound: 5,
+        autoFollowRound: true,
+        onToggleAutoFollow: () => {},
+        onChangeRound: () => {},
+        hudState: null,
+        customComps: [comp],
+        guideStage: 'picker',
+        shopOverlay: {
+          enabled: true,
+          onToggleEnabled: () => {},
+          onOpenModal: () => {},
+          targets: [
+            { id: 'char_143_ghost', kind: 'operator', name: '幽灵鲨', tier: 1, mode: 'key', source: 'custom' },
+          ],
+          covenants: [],
+          shortcut: 'Alt+S',
+          safeGpu: false,
+        },
+      }),
+    ),
+  );
+  assert.match(drawerWithTargetsHtml, /心仪牌池 · 4本/);
+  assert.match(drawerWithTargetsHtml, /幽灵鲨/);
+
+  // 4. writePersistedWishlist caps stored prts:deck-wishlist:v1:* keys at MAX_PERSISTED_WISHLIST_KEYS (30)
+  withMockBrowser((_events, store) => {
+    for (let i = 1; i <= 35; i++) {
+      writePersistedWishlist(`match-${i}:std:`, { chars: [`char_${i}`], traps: [] });
+    }
+    const wlKeys = [...store.keys()].filter(k => k.startsWith(WISHLIST_STORAGE_PREFIX));
+    assert.equal(wlKeys.length, MAX_PERSISTED_WISHLIST_KEYS);
+    assert.equal(store.has(`${WISHLIST_STORAGE_PREFIX}match-1:std:`), false);
+    assert.equal(store.has(`${WISHLIST_STORAGE_PREFIX}match-5:std:`), false);
+    assert.equal(store.has(`${WISHLIST_STORAGE_PREFIX}match-6:std:`), true);
+    assert.equal(store.has(`${WISHLIST_STORAGE_PREFIX}match-35:std:`), true);
+    // Return shape stays clean (no internal updatedAt leaked)
+    assert.deepEqual(readPersistedWishlist('match-35:std:', true), { chars: ['char_35'], traps: [] });
+  });
 });

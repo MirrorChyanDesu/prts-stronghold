@@ -738,9 +738,9 @@ export default function TelemetryApp({
                     <MessageSquarePlus size={14} />
                     <span className="d-sysmenu-item-text">工单与意见反馈</span>
                     {adminOpenTickets > 0 ? (
-                      <span className="d-sysmenu-badge is-alert">{adminOpenTickets} 待处理</span>
+                      <span className="d-sysmenu-item-meta is-hot">{adminOpenTickets} 待处理</span>
                     ) : (
-                      <span className="d-sysmenu-badge">截图 / 视频</span>
+                      <span className="d-sysmenu-item-meta">截图 / 视频</span>
                     )}
                   </button>
 
@@ -756,7 +756,7 @@ export default function TelemetryApp({
                     >
                       <Crosshair size={14} />
                       <span className="d-sysmenu-item-text">商店描框与位置校准</span>
-                      <span className={`d-sysmenu-badge${shopOverlay.prefs.enabled && !shopOverlay.safeGpu ? ' is-live' : ''}`}>
+                      <span className={`d-sysmenu-item-meta${shopOverlay.prefs.enabled && !shopOverlay.safeGpu ? ' is-live' : ''}`}>
                         {shopOverlay.safeGpu ? '安全模式' : shopOverlay.prefs.enabled ? '已开启' : '已关闭'}
                       </span>
                     </button>
@@ -774,7 +774,7 @@ export default function TelemetryApp({
                     >
                       <Download size={14} />
                       <span className="d-sysmenu-item-text">版本与热更新</span>
-                      <span className={`d-sysmenu-badge${hotUpdateSummary?.hasUpdate ? ' is-alert' : ''}`}>
+                      <span className={`d-sysmenu-item-meta${hotUpdateSummary?.hasUpdate ? ' is-hot' : ''}`}>
                         {hotUpdateSummary?.label || '检查更新'}
                       </span>
                     </button>

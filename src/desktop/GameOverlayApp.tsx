@@ -1,6 +1,5 @@
 // 青逝痕 Tenkinoko 制作
 import React, { useEffect, useMemo, useState } from 'react';
-import { readDesktopTheme, subscribeDesktopTheme } from './desktopTheme';
 import {
   clampUiScalePercent,
   computeShopSlotRect,
@@ -157,11 +156,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
   const [viewport, setViewport] = useState<{ width: number; height: number }>(() =>
     resolveInitialViewport(initialViewport),
   );
-  const [overlayTheme, setOverlayTheme] = useState<OverlayThemeKey>(() => {
-    if (initialTheme) return initialTheme;
-    if (queryDemo.initialTheme) return queryDemo.initialTheme;
-    return normalizeOverlayTheme(readDesktopTheme());
-  });
+  const overlayTheme: OverlayThemeKey = initialTheme ?? queryDemo.initialTheme ?? 'closure';
 
   // Ensure completely transparent, non-scrolling document root inside Electron overlay window
   useEffect(() => {
@@ -180,25 +175,29 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
     };
   }, []);
 
-  // Track desktop theme so vertical slot offsets match terminal / ursus / closure seamlessly
-  useEffect(() => {
-    if (initialTheme || queryDemo.initialTheme) return;
-    return subscribeDesktopTheme(nextTheme => {
-      setOverlayTheme(normalizeOverlayTheme(nextTheme));
-    });
-  }, [initialTheme, queryDemo.initialTheme]);
-
-  // Track window viewport resize
+  // Track window viewport resize + documentElement ResizeObserver so hidden-to-shown transitions never retain stale geometry
   useEffect(() => {
     if (typeof window === 'undefined' || initialViewport) return;
     const syncSize = () => {
-      if (window.innerWidth > 0 && window.innerHeight > 0) {
-        setViewport({ width: window.innerWidth, height: window.innerHeight });
+      const nextW = window.innerWidth;
+      const nextH = window.innerHeight;
+      if (nextW > 0 && nextH > 0) {
+        setViewport(prev => (prev.width === nextW && prev.height === nextH ? prev : { width: nextW, height: nextH }));
       }
     };
     syncSize();
     window.addEventListener('resize', syncSize);
-    return () => window.removeEventListener('resize', syncSize);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && typeof document !== 'undefined' && document.documentElement) {
+      observer = new ResizeObserver(() => {
+        syncSize();
+      });
+      observer.observe(document.documentElement);
+    }
+    return () => {
+      window.removeEventListener('resize', syncSize);
+      observer?.disconnect();
+    };
   }, [initialViewport]);
 
   // Connect Electron gameOverlay IPC bridge when not in isolated demo mode
@@ -207,6 +206,24 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
     const bridge = getGameOverlayBridge();
     if (!bridge) return;
     let alive = true;
+
+    const syncViewportFromWindowOrFallback = (fallbackW?: number, fallbackH?: number) => {
+      if (initialViewport) return;
+      if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
+        const nextW = window.innerWidth;
+        const nextH = window.innerHeight;
+        setViewport(prev => (prev.width === nextW && prev.height === nextH ? prev : { width: nextW, height: nextH }));
+        return;
+      }
+      if (
+        typeof fallbackW === 'number'
+        && typeof fallbackH === 'number'
+        && fallbackW > 0
+        && fallbackH > 0
+      ) {
+        setViewport(prev => (prev.width === fallbackW && prev.height === fallbackH ? prev : { width: fallbackW, height: fallbackH }));
+      }
+    };
 
     const applyBridgeState = (state: GameOverlayBridgeState | null | undefined) => {
       if (!alive || !state) return;
@@ -220,16 +237,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
       if (typeof nextScale === 'number' && Number.isFinite(nextScale)) {
         setUiScale(clampUiScalePercent(nextScale));
       }
-      if (
-        !initialViewport
-        && typeof state.viewportWidth === 'number'
-        && typeof state.viewportHeight === 'number'
-        && state.viewportWidth > 0
-        && state.viewportHeight > 0
-        && (typeof window === 'undefined' || window.innerWidth <= 0)
-      ) {
-        setViewport({ width: state.viewportWidth, height: state.viewportHeight });
-      }
+      syncViewportFromWindowOrFallback(state.viewportWidth, state.viewportHeight);
     };
 
     const applyPush = (raw: GameOverlayPayloadPush | GameOverlayRenderPayload | null) => {
@@ -241,6 +249,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
       if (isDirectRenderPayload(raw)) {
         setPayload(raw);
         if (typeof raw.uiScale === 'number') setUiScale(clampUiScalePercent(raw.uiScale));
+        syncViewportFromWindowOrFallback();
         return;
       }
       const envelope = raw as GameOverlayPayloadPush;
@@ -257,6 +266,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
       if (nextScale !== null) {
         setUiScale(nextScale);
       }
+      syncViewportFromWindowOrFallback(envelope.viewportWidth, envelope.viewportHeight);
     };
 
     const offPayload = bridge.onPayload(applyPush);
@@ -271,6 +281,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
   }, [isDemo, initialViewport]);
 
   const effectiveUiScale = clampUiScalePercent(uiScale);
+  const goScale = Math.min(viewport.width / 1920, viewport.height / 1080) * (effectiveUiScale / 90);
   const totalSlots = payload?.totalSlots ?? 5;
   const activeMarkers = payload?.active ? payload.shopMarkers : [];
   const upgradeTargetLevel = payload?.active ? payload.upgradeTargetLevel : null;
@@ -300,7 +311,12 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
   );
 
   return (
-    <div className="go-root" data-theme={overlayTheme} data-demo={isDemo ? '1' : '0'}>
+    <div
+      className="go-root"
+      data-theme={overlayTheme}
+      data-demo={isDemo ? '1' : '0'}
+      style={{ '--go-scale': goScale.toFixed(4) } as React.CSSProperties}
+    >
       {/* Board layer reserved for upcoming deployment guide overlay (Item 3) */}
       <div className="go-board-layer" data-layer="board" aria-hidden="true" />
 

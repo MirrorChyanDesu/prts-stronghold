@@ -110,10 +110,19 @@ const CATALOG_OPERATORS: readonly CatalogOperatorItem[] = (() => {
   return list;
 })();
 
-const CATALOG_EQUIPS: readonly CatalogEquipItem[] = (() => {
+// 5 2-item synthesis-only fusion equips absent from stronghold_catalog.json shop_equips (never rollable in shop)
+const NON_SHOP_FUSION_EQUIP_IDS = new Set<string>([
+  'trap_1148_acarm148', // 不退者卫护系统
+  'trap_1151_acarm151', // 动能轰击弩
+  'trap_1154_acarm154', // 汲取者之镰
+  'trap_1145_acarm145', // 驱逐者防暴装备
+  'trap_1156_acarm156', // 天马之耀
+]);
+
+export const CATALOG_EQUIPS: readonly CatalogEquipItem[] = (() => {
   const byClean = new Map<string, CatalogEquipItem>();
   for (const w of PACT_WEAPONS) {
-    if (w.hideInShop || !w.trapId) continue;
+    if (w.hideInShop || !w.trapId || NON_SHOP_FUSION_EQUIP_IDS.has(w.trapId)) continue;
     const clean = w.name.replace(/★$/, '').trim();
     if (!clean) continue;
     const prev = byClean.get(clean);
@@ -300,7 +309,13 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
               </span>
             )}
             {previewTargets.map(item => (
-              <span key={`${item.kind}:${item.id}`} className="st-mini-chip" data-mode={item.mode} data-kind={item.kind}>
+              <span
+                key={`${item.kind}:${item.id}`}
+                className="st-mini-chip"
+                data-mode={item.mode}
+                data-kind={item.kind}
+                title={item.name}
+              >
                 {item.mode === 'key' ? '★' : ''}
                 {item.name}
               </span>
@@ -488,10 +503,95 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
   );
 
   const selfSeat = report ? (report.self ?? (report.deckPool?.isSingle ? 1 : null)) : null;
-  const liveShopLevel = selfSeat !== null ? (report?.lineups?.[selfSeat]?.shopLevel ?? null) : null;
+  const selfLineup = selfSeat !== null ? report?.lineups?.[selfSeat] : undefined;
+  const liveShopLevel = selfLineup?.shopLevel ?? null;
   const effectiveRound = round ?? report?.current ?? 1;
   const showCompSync = isFullMode && hasExplicitComp && Boolean(comp);
   const activeCompId = showCompSync && comp?.id ? comp.id : undefined;
+
+  const { catalogOperators, squadBannedSet, dynamicCovenantsByOp } = useMemo(() => {
+    const seenIds = new Set(CATALOG_OPERATORS.map(o => o.charId));
+    const seenNames = new Set(CATALOG_OPERATORS.map(o => normalizeOperatorName(o.name)).filter(Boolean));
+    const extras: CatalogOperatorItem[] = [];
+    const bannedInSquad = new Set<string>();
+    const dynCovMap = new Map<string, readonly string[]>();
+
+    const unitTierByChar = new Map<string, number>();
+    for (const u of [...(selfLineup?.deployed ?? []), ...(selfLineup?.bench ?? [])]) {
+      if (u.charId && u.tier >= 1 && u.tier <= 6 && !unitTierByChar.has(u.charId)) {
+        unitTierByChar.set(u.charId, u.tier);
+      }
+    }
+
+    for (const op of report?.deckPool?.operators ?? []) {
+      const norm = normalizeOperatorName(op.name);
+      if (op.covenants.length > 0) {
+        if (op.charId && !dynCovMap.has(op.charId)) dynCovMap.set(op.charId, op.covenants);
+        if (norm && !dynCovMap.has(norm)) dynCovMap.set(norm, op.covenants);
+      }
+      if (!op.charId || seenIds.has(op.charId) || (norm && seenNames.has(norm))) continue;
+      seenIds.add(op.charId);
+      if (norm) seenNames.add(norm);
+      const safeTier = Math.max(1, Math.min(6, Math.trunc(op.tier || 5)));
+      const displayName = op.name || op.charId;
+      extras.push({
+        id: op.charId,
+        charId: op.charId,
+        name: displayName,
+        tier: safeTier,
+        tierRoman: ROMAN_TIER[safeTier] ?? String(safeTier),
+        bonds: op.covenants,
+        isAssist: true,
+        isMercenary: safeTier >= 5,
+        searchIndex: buildOperatorSearchIndex(displayName, op.charId, op.covenants.join(' ')),
+      });
+    }
+
+    for (const sq of selfLineup?.squad ?? []) {
+      const norm = normalizeOperatorName(sq.name);
+      if (sq.isBanned) {
+        if (sq.charId) bannedInSquad.add(sq.charId);
+        if (norm) bannedInSquad.add(norm);
+      }
+      if (sq.covenants.length > 0) {
+        if (sq.charId && !dynCovMap.has(sq.charId)) dynCovMap.set(sq.charId, sq.covenants);
+        if (norm && !dynCovMap.has(norm)) dynCovMap.set(norm, sq.covenants);
+      }
+      if (!sq.charId || seenIds.has(sq.charId) || (norm && seenNames.has(norm))) continue;
+      seenIds.add(sq.charId);
+      if (norm) seenNames.add(norm);
+      const safeTier = Math.max(1, Math.min(6, Math.trunc(unitTierByChar.get(sq.charId) ?? 5)));
+      const displayName = sq.name || sq.charId;
+      extras.push({
+        id: sq.charId,
+        charId: sq.charId,
+        name: displayName,
+        tier: safeTier,
+        tierRoman: ROMAN_TIER[safeTier] ?? String(safeTier),
+        bonds: sq.covenants,
+        isAssist: true,
+        isMercenary: safeTier >= 5,
+        searchIndex: buildOperatorSearchIndex(displayName, sq.charId, sq.covenants.join(' ')),
+      });
+    }
+
+    if (extras.length === 0) {
+      return {
+        catalogOperators: CATALOG_OPERATORS,
+        squadBannedSet: bannedInSquad,
+        dynamicCovenantsByOp: dynCovMap,
+      };
+    }
+
+    const merged = [...CATALOG_OPERATORS, ...extras].sort(
+      (a, b) => a.tier - b.tier || Number(a.isAssist) - Number(b.isAssist) || a.name.localeCompare(b.name, 'zh-Hans-CN'),
+    );
+    return {
+      catalogOperators: merged,
+      squadBannedSet: bannedInSquad,
+      dynamicCovenantsByOp: dynCovMap,
+    };
+  }, [report?.deckPool?.operators, selfLineup?.squad, selfLineup?.deployed, selfLineup?.bench]);
 
   const compTargets = useMemo<ShopTargetEntry[]>(
     () => deriveCompShopTargets({
@@ -585,12 +685,13 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
     || hasAnyClearable;
 
   const applyPrefPatch = useCallback((patch: Partial<ShopOverlayPrefs>) => {
-    const nextLocal = writeLocalShopOverlayPrefs(patch);
-    setLocalPrefs(nextLocal);
     if (onUpdatePrefs) {
+      setLocalPrefs(prev => normalizeShopOverlayPrefs({ ...prev, ...patch }, prev));
       void onUpdatePrefs(patch);
       return;
     }
+    const nextLocal = writeLocalShopOverlayPrefs(patch);
+    setLocalPrefs(nextLocal);
     const bridge = getGameOverlayBridge();
     if (bridge) {
       void bridge.updatePrefs(patch).catch(() => {});
@@ -677,7 +778,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
 
   const filteredOperators = useMemo(() => {
     const q = query.trim();
-    return CATALOG_OPERATORS.filter(op => {
+    return catalogOperators.filter(op => {
       if (tierFilter !== 'all') {
         const matchTier = op.tier === tierFilter
           || ((tierFilter === 5 || tierFilter === 6) && op.isMercenary);
@@ -686,7 +787,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
       if (q && !matchesOperatorQuery(op.searchIndex, q, op.charId)) return false;
       return true;
     });
-  }, [tierFilter, query]);
+  }, [catalogOperators, tierFilter, query]);
 
   const filteredEquips = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -909,18 +1010,34 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                 </div>
               ) : (
                 <div className="st-pill-list">
-                  {resolvedTargets.map(entry => (
+                  {resolvedTargets.map(entry => {
+                    const normEntryName = entry.kind === 'operator' ? normalizeOperatorName(entry.name) : '';
+                    const entryCovs = entry.kind === 'operator'
+                      ? (dynamicCovenantsByOp.get(entry.id) ?? (normEntryName ? dynamicCovenantsByOp.get(normEntryName) : undefined))
+                      : undefined;
+                    const entryBanned = entry.kind === 'operator'
+                      && (
+                        squadBannedSet.has(entry.id)
+                        || Boolean(normEntryName && squadBannedSet.has(normEntryName))
+                        || isOperatorBlockedByBans(entry.id || entry.name, bannedCovSet, bannedOpSet, entryCovs)
+                      );
+                    return (
                     <span
                       key={`${entry.kind}:${entry.id}`}
                       className="st-target-pill"
                       data-mode={entry.mode}
                       data-source={entry.source}
+                      data-banned={entryBanned ? '1' : '0'}
                     >
                       <button
                         type="button"
                         className="st-pill-main"
                         onClick={() => handleCyclePill(entry)}
-                        title={`左键切换描框优先级（当前：${MODE_LABELS[entry.mode]}）`}
+                        title={
+                          entryBanned
+                            ? `${entry.name}（本局已受限禁选，描框已自动跳过；可点右侧 × 移除）`
+                            : `左键切换描框优先级（当前：${MODE_LABELS[entry.mode]}）`
+                        }
                       >
                         {entry.kind === 'operator' ? (
                           <OperatorAvatar
@@ -934,9 +1051,13 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                           <EquipIcon trapId={entry.id} name={entry.name} size={22} className="st-pill-equip" />
                         )}
                         <span className="st-pill-name">{entry.name}</span>
-                        <span className="st-pill-tag" data-mode={entry.mode}>
-                          {MODE_LABELS[entry.mode]}
-                        </span>
+                        {entryBanned ? (
+                          <span className="st-pill-tag is-banned">受限</span>
+                        ) : (
+                          <span className="st-pill-tag" data-mode={entry.mode}>
+                            {MODE_LABELS[entry.mode]}
+                          </span>
+                        )}
                         {entry.source === 'comp' && (
                           <i className="st-pill-comp-dot" title="来自当前跟打阵容" aria-label="阵容自动同步" />
                         )}
@@ -950,7 +1071,8 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                         <X size={12} />
                       </button>
                     </span>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -982,22 +1104,32 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                         >
                           {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
                           <span>{cov.name}</span>
+                          {active && banned && <span className="st-cov-ban-tag">受限</span>}
                         </button>
                       );
                     })}
-                    {!showSubCovenants && selectedSubCovenants.map(cov => (
+                    {!showSubCovenants && selectedSubCovenants.map(cov => {
+                      const banned = bannedCovSet.has(cov.name);
+                      return (
                       <button
                         key={cov.id}
                         type="button"
                         className="st-cov-chip is-sub"
                         aria-pressed={true}
-                        data-banned={bannedCovSet.has(cov.name) ? '1' : '0'}
+                        data-banned={banned ? '1' : '0'}
                         onClick={() => setUserState(toggleShopTargetCovenant(cov.name, { compId: activeCompId }))}
+                        title={
+                          banned
+                            ? `${cov.name}（本局已禁选，点击取消选中）`
+                            : `商店刷出「${cov.name}」干员时提示可抓`
+                        }
                       >
                         {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
                         <span>{cov.name}</span>
+                        {banned && <span className="st-cov-ban-tag">受限</span>}
                       </button>
-                    ))}
+                      );
+                    })}
                     <button
                       type="button"
                       className="st-cov-expand"
@@ -1043,6 +1175,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                         >
                           {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
                           <span>{cov.name}</span>
+                          {active && banned && <span className="st-cov-ban-tag">受限</span>}
                         </button>
                       );
                     })}
@@ -1120,7 +1253,10 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                         const selectedMode = activeModeByOpKey.get(item.id)
                           ?? activeModeByOpKey.get(normalizeOperatorName(item.name))
                           ?? null;
-                        const banned = isOperatorBlockedByBans(item.charId, bannedCovSet, bannedOpSet, item.bonds);
+                        const normItemName = normalizeOperatorName(item.name);
+                        const banned = squadBannedSet.has(item.charId)
+                          || Boolean(normItemName && squadBannedSet.has(normItemName))
+                          || isOperatorBlockedByBans(item.charId, bannedCovSet, bannedOpSet, item.bonds);
                         return (
                           <CatalogOperatorCard
                             key={item.id}

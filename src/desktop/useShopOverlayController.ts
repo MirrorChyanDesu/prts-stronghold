@@ -71,6 +71,15 @@ export interface ShopOverlayController {
   barState: ShopOverlayBarState;
 }
 
+export function filterActiveCovenantsByBans(
+  covenants: readonly string[],
+  bannedCovenants?: readonly string[],
+): string[] {
+  if (!covenants.length) return [];
+  const bannedSet = new Set((bannedCovenants ?? []).filter(Boolean));
+  return covenants.filter(c => Boolean(c) && !bannedSet.has(c));
+}
+
 export function resolveCompTransitionResetId(
   prev: { showCompSync: boolean; compId: string },
   next: { showCompSync: boolean; compId: string },
@@ -115,6 +124,10 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
       setBridgeState(state);
       const nextPrefs = normalizeShopOverlayPrefs(state.prefs ?? state, DEFAULT_SHOP_OVERLAY_PREFS);
       setPrefs(prev => (JSON.stringify(prev) === JSON.stringify(nextPrefs) ? prev : nextPrefs));
+      const localPrefs = readLocalShopOverlayPrefs();
+      if (localPrefs.enabled !== nextPrefs.enabled) {
+        writeLocalShopOverlayPrefs({ enabled: nextPrefs.enabled });
+      }
     };
     const off = bridge.onState(applyState);
     void bridge.getState().then(applyState).catch(() => {});
@@ -252,6 +265,11 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
     [activeCompId, effectiveUserState.compOverrides, effectiveUserState.covenants],
   );
 
+  const visibleCovenants = useMemo(
+    () => filterActiveCovenantsByBans(activeCovenants, effectiveBannedCovenants),
+    [activeCovenants, effectiveBannedCovenants],
+  );
+
   const payload = useMemo<GameOverlayRenderPayload>(
     () =>
       buildGameOverlayPayload({
@@ -357,13 +375,13 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
       onToggleEnabled: toggleEnabled,
       onOpenModal: openModal,
       targets: resolvedTargets,
-      covenants: activeCovenants,
+      covenants: visibleCovenants,
       shortcut: prefs.shortcut || DEFAULT_SHOP_OVERLAY_PREFS.shortcut,
       safeGpu,
       syncRound,
       compTargetIds,
     }),
-    [prefs.enabled, prefs.shortcut, toggleEnabled, openModal, resolvedTargets, activeCovenants, safeGpu, syncRound, compTargetIds],
+    [prefs.enabled, prefs.shortcut, toggleEnabled, openModal, resolvedTargets, visibleCovenants, safeGpu, syncRound, compTargetIds],
   );
 
   return {
@@ -374,7 +392,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
     safeGpu,
     compTargetIds,
     resolvedTargets,
-    covenants: activeCovenants,
+    covenants: visibleCovenants,
     payload,
     modalOpen,
     modalInitialView,

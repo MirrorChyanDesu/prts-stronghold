@@ -32,6 +32,7 @@ import {
   type BattleReport,
 } from '../desktop/battleReportData';
 import { BattleReportDeckPool } from '../desktop/BattleReportDeckPool';
+import { extractCanonicalEquipNamesFromTexts } from '../desktop/shopTargetStore';
 import { BossDamage, LeaderInlineBar, seatDisplayText } from '../desktop/BattleReportPanels';
 import { RoundMatrix } from '../desktop/BattleReportRounds';
 import { BattleReportTelemetry, CompactOperatorBadge } from '../desktop/BattleReportTelemetry';
@@ -232,11 +233,17 @@ export function MobileSecondScreen({
     [activeComp, pace.activePhaseName],
   );
 
+  const hasSyncedComp = productMode === 'full' && Boolean(guide?.compTitle);
   const suggestedOperatorNames = useMemo(
-    () => [...new Set(activeComp.phases.flatMap(p => [...p.fieldOperators.map(o => o.name), ...p.benchOperators.map(o => o.name)]))],
-    [activeComp],
+    () => (hasSyncedComp
+      ? [...new Set(activeComp.phases.flatMap(p => [...p.fieldOperators.map(o => o.name), ...p.benchOperators.map(o => o.name)]))]
+      : []),
+    [activeComp, hasSyncedComp],
   );
-  const suggestedEquipNames = useMemo(() => activeComp.equipmentTips, [activeComp]);
+  const suggestedEquipNames = useMemo(
+    () => (hasSyncedComp ? extractCanonicalEquipNamesFromTexts(activeComp.equipmentTips) : []),
+    [activeComp.equipmentTips, hasSyncedComp],
+  );
 
   const bossRound = bossRoundPick ?? defaultBossRound(report ?? undefined);
   const leader = report ? reportLeader(report, bossRound) : undefined;
@@ -749,7 +756,7 @@ export function MobileSecondScreen({
               report={report ?? undefined}
               suggestedOperatorNames={suggestedOperatorNames}
               suggestedEquipNames={suggestedEquipNames}
-              compTitle={guide?.compTitle || activeComp.title}
+              compTitle={hasSyncedComp ? (guide?.compTitle || activeComp.title) : ''}
             />
           </div>
         )}

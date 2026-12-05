@@ -185,7 +185,8 @@ export function getGameOverlayBridge(): GameOverlayBridge | undefined {
 
 // ---------- Static Catalog Indexes (lightweight; never imports operatorReference.json) ----------
 
-const cleanEquipName = (raw: string): string => raw.replace(/★$/g, '').replace(/[“”"'「」\s]/g, '').trim();
+export const cleanEquipName = (raw: string): string =>
+  raw.replace(/★$/g, '').replace(/[“”"'「」\s]/g, '').trim();
 
 const OP_BY_CHAR_ID = new Map<string, PactOperator>();
 const OP_BY_NORM_NAME = new Map<string, PactOperator>();
@@ -211,6 +212,32 @@ for (const weapon of PACT_WEAPONS) {
 const WEAPONS_LONGEST_FIRST: readonly { cleanName: string; weapon: PactWeapon }[] = [...WEAPON_BY_CLEAN_NAME.entries()]
   .map(([cleanName, weapon]) => ({ cleanName, weapon }))
   .sort((a, b) => b.cleanName.length - a.cleanName.length);
+
+export function extractCanonicalEquipNamesFromTexts(texts: readonly string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const rawText of texts) {
+    if (!rawText) continue;
+    const directClean = cleanEquipName(rawText);
+    const exactWeapon = directClean ? WEAPON_BY_CLEAN_NAME.get(directClean) : undefined;
+    if (exactWeapon) {
+      if (!exactWeapon.hideInShop && !seen.has(directClean)) {
+        seen.add(directClean);
+        out.push(exactWeapon.name.replace(/★$/, '').trim());
+      }
+      continue;
+    }
+    let remaining = rawText;
+    for (const { cleanName, weapon } of WEAPONS_LONGEST_FIRST) {
+      if (!remaining.includes(cleanName)) continue;
+      remaining = remaining.replaceAll(cleanName, ' '.repeat(cleanName.length));
+      if (weapon.hideInShop || seen.has(cleanName)) continue;
+      seen.add(cleanName);
+      out.push(weapon.name.replace(/★$/, '').trim());
+    }
+  }
+  return out;
+}
 
 const ROMAN_TO_TIER: Readonly<Record<string, number>> = {
   I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6,
@@ -684,6 +711,68 @@ export function onDeckPoolToggleWish(
   return writeShopTargetUserState({
     ...state,
     customEntries: nextCustom,
+    mutedIds: nextMuted,
+  });
+}
+
+export function onDeckPoolBatchAddWish(
+  items: readonly Pick<ShopTargetEntry, 'kind' | 'id' | 'name' | 'tier'>[],
+  options?: {
+    compId?: string;
+    compTargetIds?: ReadonlySet<string> | readonly string[];
+    matchKey?: string;
+  },
+): ShopTargetUserState {
+  const state = readShopTargetUserState();
+  if (!items.length) return state;
+
+  const compId = options?.compId?.trim() || '';
+  const compSet = options?.compTargetIds
+    ? (options.compTargetIds instanceof Set ? options.compTargetIds : new Set(options.compTargetIds))
+    : null;
+
+  const cleanCandidates = items
+    .map(item => ({
+      id: item.id.trim(),
+      kind: item.kind,
+      name: (item.name || item.id).trim(),
+      tier: parseTierNumber(item.tier, 1),
+    }))
+    .filter(c => Boolean(c.id || c.name));
+  if (!cleanCandidates.length) return state;
+
+  const candidateIds = new Set(cleanCandidates.map(c => c.id).filter(Boolean));
+
+  if (compId) {
+    const ov = getCompTargetOverride(state, compId);
+    const nextMuted = ov.mutedIds.filter(m => !candidateIds.has(m));
+    const nextCustom = [...ov.customEntries];
+    let customChanged = false;
+    for (const candidate of cleanCandidates) {
+      const isAlreadyCompDerived = Boolean(candidate.id && compSet?.has(candidate.id));
+      const existsInCustom = nextCustom.some(e => entryMatchesTarget(e, candidate));
+      if (!isAlreadyCompDerived && !existsInCustom) {
+        nextCustom.push({ ...candidate, mode: 'track' });
+        customChanged = true;
+      }
+    }
+    if (nextMuted.length === ov.mutedIds.length && !customChanged) {
+      return state;
+    }
+    return writeShopTargetUserState(withCompTargetOverride(state, compId, {
+      ...ov,
+      mutedIds: nextMuted,
+      customEntries: dedupeTargetEntries(nextCustom, MAX_SHOP_TARGET_ENTRIES),
+    }));
+  }
+
+  // Freestyle / Lite mode: un-mute any muted IDs in a single write (per-match wishlist handles one-match stars)
+  const nextMuted = state.mutedIds.filter(m => !candidateIds.has(m));
+  if (nextMuted.length === state.mutedIds.length) {
+    return state;
+  }
+  return writeShopTargetUserState({
+    ...state,
     mutedIds: nextMuted,
   });
 }
@@ -1957,12 +2046,10 @@ export function mergeShopTargets(
 
 // ---------- Game Overlay Render Payload Builder ----------
 
-const slotLayoutHintByMatch = new Map<string, ShopSlotLayoutHint>();
 const maxObservedSlotsByRefresh = new Map<string, number>();
 const MAX_OBSERVED_REFRESH_KEYS = 32;
 
 export function resetSlotLayoutHintCache(): void {
-  slotLayoutHintByMatch.clear();
   maxObservedSlotsByRefresh.clear();
 }
 
@@ -2018,19 +2105,13 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
     maxObservedSlotsByRefresh.set(refreshKey, effectiveTotalSlots);
   }
 
-  const prevHint = input.prevSlotLayoutHint !== undefined
-    ? input.prevSlotLayoutHint
-    : (slotLayoutHintByMatch.get(matchKey) ?? null);
-  const { items: visualGoods, nextHint } = resolveVisualShopSlots(
+  const { items: visualGoods } = resolveVisualShopSlots(
     selfShopGoods,
     slotCounts,
     goodsType,
     prefs.slotOrderMode,
-    prevHint,
+    input.prevSlotLayoutHint ?? null,
   );
-  if (input.prevSlotLayoutHint === undefined && nextHint) {
-    slotLayoutHintByMatch.set(matchKey, nextHint);
-  }
 
   // Count owned normal & golden operators on self deployed + bench
   const ownedNormalByChar = new Map<string, number>();
@@ -2049,23 +2130,39 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
     }
   }
 
-  // Count owned equips on self lineup
-  const ownedEquipByTrap = new Map<string, number>();
-  const ownedEquipByName = new Map<string, number>();
+  // Count owned normal & golden (★) equips on self lineup
+  const ownedEquipNormalByTrap = new Map<string, number>();
+  const ownedEquipNormalByName = new Map<string, number>();
+  const ownedEquipGoldenByTrap = new Map<string, number>();
+  const ownedEquipGoldenByName = new Map<string, number>();
   for (const eq of selfLineup?.equips ?? []) {
     const clean = cleanEquipName(eq.name);
-    if (eq.trapId) ownedEquipByTrap.set(eq.trapId, (ownedEquipByTrap.get(eq.trapId) ?? 0) + 1);
-    if (clean) ownedEquipByName.set(clean, (ownedEquipByName.get(clean) ?? 0) + 1);
+    const isGold = Boolean(eq.isGolden) || eq.name.trim().endsWith('★');
+    if (isGold) {
+      if (eq.trapId) ownedEquipGoldenByTrap.set(eq.trapId, (ownedEquipGoldenByTrap.get(eq.trapId) ?? 0) + 1);
+      if (clean) ownedEquipGoldenByName.set(clean, (ownedEquipGoldenByName.get(clean) ?? 0) + 1);
+    } else {
+      if (eq.trapId) ownedEquipNormalByTrap.set(eq.trapId, (ownedEquipNormalByTrap.get(eq.trapId) ?? 0) + 1);
+      if (clean) ownedEquipNormalByName.set(clean, (ownedEquipNormalByName.get(clean) ?? 0) + 1);
+    }
   }
 
-  // Pool remaining & covenant lookup for operators
+  // Pool remaining & covenant lookup for operators, keyed primarily by (charId, tier) to isolate DIY tier pools
+  const poolOpByCharTier = new Map<string, { remaining: number; covenants: string[] }>();
   const poolOpByChar = new Map<string, { remaining: number; covenants: string[] }>();
+  const poolOpByNameTier = new Map<string, { remaining: number; covenants: string[] }>();
   const poolOpByName = new Map<string, { remaining: number; covenants: string[] }>();
   for (const op of report.deckPool?.operators ?? []) {
     const info = { remaining: op.remaining, covenants: op.covenants };
-    if (op.charId) poolOpByChar.set(op.charId, info);
+    if (op.charId) {
+      poolOpByCharTier.set(`${op.charId}:${op.tier}`, info);
+      if (!poolOpByChar.has(op.charId)) poolOpByChar.set(op.charId, info);
+    }
     const norm = normalizeOperatorName(op.name);
-    if (norm) poolOpByName.set(norm, info);
+    if (norm) {
+      poolOpByNameTier.set(`${norm}:${op.tier}`, info);
+      if (!poolOpByName.has(norm)) poolOpByName.set(norm, info);
+    }
   }
 
   const squadByChar = new Map<string, { covenants: string[]; isBanned: boolean }>();
@@ -2089,10 +2186,16 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
   );
   const selectedCovenants = (input.covenants ?? []).filter(c => Boolean(c) && !bannedCovSet.has(c));
 
-  const formatSubtag = (ownedNormal: number, poolRemaining?: number): string => {
+  const formatSubtag = (ownedNormal: number, poolRemaining?: number, ownedGolden = 0): string => {
     if (!prefs.showSubtag) return '';
     const parts: string[] = [];
-    if (ownedNormal > 0) parts.push(`已有${ownedNormal}`);
+    if (ownedGolden > 0 && ownedNormal > 0) {
+      parts.push(`已有${ownedGolden}★+${ownedNormal}`);
+    } else if (ownedGolden > 0) {
+      parts.push(`已有${ownedGolden}★`);
+    } else if (ownedNormal > 0) {
+      parts.push(`已有${ownedNormal}`);
+    }
     if (poolRemaining !== undefined) parts.push(`余${poolRemaining}`);
     return parts.join(' · ');
   };
@@ -2108,9 +2211,13 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
         && ((good.trapId && t.id === good.trapId) || (cleanName && cleanEquipName(t.name) === cleanName)),
       );
       if (!target) continue;
-      const ownedEquip = Math.max(
-        good.trapId ? (ownedEquipByTrap.get(good.trapId) ?? 0) : 0,
-        cleanName ? (ownedEquipByName.get(cleanName) ?? 0) : 0,
+      const ownedEquipNormal = Math.max(
+        good.trapId ? (ownedEquipNormalByTrap.get(good.trapId) ?? 0) : 0,
+        cleanName ? (ownedEquipNormalByName.get(cleanName) ?? 0) : 0,
+      );
+      const ownedEquipGolden = Math.max(
+        good.trapId ? (ownedEquipGoldenByTrap.get(good.trapId) ?? 0) : 0,
+        cleanName ? (ownedEquipGoldenByName.get(cleanName) ?? 0) : 0,
       );
       const tier: ShopOverlayMarkerTier = target.mode === 'key' ? 'key' : 'track';
       const badge = target.mode === 'key' ? '★ 核心' : trackBadge;
@@ -2120,7 +2227,7 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
         name: good.name,
         tier,
         badge,
-        subtag: formatSubtag(ownedEquip, undefined),
+        subtag: formatSubtag(ownedEquipNormal, undefined, ownedEquipGolden),
       });
       continue;
     }
@@ -2139,7 +2246,9 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
     // Suppress operator marker when already golden and stopOnGold is enabled
     if (prefs.stopOnGold && ownedGolden >= 1) continue;
 
-    const poolInfo = (good.charId ? poolOpByChar.get(good.charId) : undefined)
+    const poolInfo = (good.charId ? poolOpByCharTier.get(`${good.charId}:${good.tier}`) : undefined)
+      ?? (normName ? poolOpByNameTier.get(`${normName}:${good.tier}`) : undefined)
+      ?? (good.charId ? poolOpByChar.get(good.charId) : undefined)
       ?? (normName ? poolOpByName.get(normName) : undefined);
     const squadInfo = (good.charId ? squadByChar.get(good.charId) : undefined)
       ?? (normName ? squadByName.get(normName) : undefined);
@@ -2150,12 +2259,17 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
         ? squadInfo.covenants
         : (catOp?.bonds ?? []);
 
+    // Guard banned operators BEFORE target matching so manually banned operators in Freestyle/Lite are never highlighted
+    const isBanned = Boolean(squadInfo?.isBanned)
+      || isOperatorBlockedByBans(good.charId || good.name, bannedCovSet, bannedOpSet, opCovenants);
+    if (isBanned) continue;
+
     const target = targets.find(t =>
       t.kind === 'operator'
       && ((good.charId && t.id === good.charId) || (normName && normalizeOperatorName(t.name) === normName)),
     );
 
-    const subtag = formatSubtag(ownedNormal, poolInfo?.remaining);
+    const subtag = formatSubtag(ownedNormal, poolInfo?.remaining, ownedGolden);
 
     if (target) {
       let tier: ShopOverlayMarkerTier;
@@ -2183,11 +2297,6 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
       });
       continue;
     }
-
-    // Non-targeted operator: skip if banned
-    const isBanned = Boolean(squadInfo?.isBanned)
-      || isOperatorBlockedByBans(good.charId || good.name, bannedCovSet, bannedOpSet, opCovenants);
-    if (isBanned) continue;
 
     // Non-targeted, non-banned, non-golden operator sharing any selected covenant
     // (autoTriple upgrades ONLY targeted or selected-covenant operators — never unrelated board cards!)

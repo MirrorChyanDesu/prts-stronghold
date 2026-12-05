@@ -72,6 +72,7 @@ import { HotUpdateControl, type HotUpdateSummary } from './desktop/HotUpdateCont
 import { useReportPersistence } from './desktop/useReportPersistence';
 import { LanSyncDialog } from './desktop/LanSyncDialog';
 import { ShopTargetModal } from './desktop/ShopTargetModal';
+import { extractCanonicalEquipNamesFromTexts } from './desktop/shopTargetStore';
 import { useShopOverlayController } from './desktop/useShopOverlayController';
 import { getActiveSeasonCatalog, subscribeSeasonCatalog } from './data/seasonCatalog';
 import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './desktop/lineupWorkshopModel';
@@ -99,6 +100,7 @@ type PrimaryDomain = 'guide' | 'workshop' | 'reports' | 'reference' | 'fun';
 type ReferenceTab = PactReferenceTab | 'transfers';
 
 const desktopAPI = window.electronAPI;
+const EMPTY_STRING_LIST: string[] = [];
 const BattleReportsView = lazy(() => import('./desktop/BattleReportsView'));
 const LineupWorkshopView = lazy(() => import('./desktop/LineupWorkshopView'));
 const PactEncyclopediaHub = lazy(() => import('./components/PactEncyclopediaHub').then(m => ({ default: m.PactEncyclopediaHub })));
@@ -814,6 +816,10 @@ export default function App() {
     ],
     [activeComp],
   );
+  const suggestedEquipNames = useMemo(
+    () => extractCanonicalEquipNamesFromTexts(activeComp.equipmentTips),
+    [activeComp.equipmentTips],
+  );
 
   const liveReportWithNames = useMemo(
     () => (records.live ? reportWithPlayerNames(records.live) : null),
@@ -860,6 +866,21 @@ export default function App() {
     shopOverlay.openModal('pick');
   }, [shopOverlay.openModal]);
 
+  const hudSuggestedOperators = useMemo(() => {
+    if (guideStage !== 'detail') return EMPTY_STRING_LIST;
+    if (hasShopOverlayUi) {
+      return [
+        ...new Set(
+          shopOverlay.resolvedTargets
+            .filter(t => t.kind === 'operator')
+            .map(t => t.name)
+            .filter(Boolean),
+        ),
+      ];
+    }
+    return suggestedOperatorNames;
+  }, [guideStage, hasShopOverlayUi, shopOverlay.resolvedTargets, suggestedOperatorNames]);
+
   useEffect(() => {
     const hasChosenComp = guideStage === 'detail';
     const pace = getRecommendedPaceForRound(activeComp, currentRound);
@@ -869,16 +890,16 @@ export default function App() {
       round: currentRound,
       compTitle: hasChosenComp ? activeComp.title : '',
       paceTip: hasChosenComp ? paceTip : '',
-      suggestedOperators: hasChosenComp ? suggestedOperatorNames : [],
+      suggestedOperators: hudSuggestedOperators,
     })?.catch(() => {});
     void desktopAPI?.lanSync?.syncGuide?.({
       bannedCovenants: banState.bannedCovenants,
       currentRound,
-      selectedCompId,
-      compTitle: activeComp.title,
-      paceTip,
+      selectedCompId: hasChosenComp ? selectedCompId : '',
+      compTitle: hasChosenComp ? activeComp.title : '',
+      paceTip: hasChosenComp ? paceTip : '',
     })?.catch(() => {});
-  }, [activeComp, banState.bannedCovenants, currentRound, guideStage, selectedCompId, suggestedOperatorNames]);
+  }, [activeComp, banState.bannedCovenants, currentRound, guideStage, hudSuggestedOperators, selectedCompId]);
 
   const battleReportsShared = useMemo(() => ({
     records,
@@ -1374,10 +1395,10 @@ export default function App() {
             <BattleReportsView
               api={desktopAPI?.battleReports ?? fallbackReportsApi}
               visible={activeDomain === 'reports'}
-              compTitle={activeComp.title}
+              compTitle={guideStage === 'detail' ? activeComp.title : ''}
               activeCompId={activeCompIdForSync}
-              suggestedOperatorNames={suggestedOperatorNames}
-              suggestedEquipNames={activeComp.equipmentTips}
+              suggestedOperatorNames={guideStage === 'detail' ? suggestedOperatorNames : EMPTY_STRING_LIST}
+              suggestedEquipNames={guideStage === 'detail' ? suggestedEquipNames : EMPTY_STRING_LIST}
               compTargetIds={hasShopOverlayUi ? shopOverlay.compTargetIds : undefined}
               resolvedTargetIds={resolvedTargetIdsForSync}
               onOpenShopTargets={hasShopOverlayUi ? handleOpenShopTargets : undefined}

@@ -77,7 +77,7 @@ import { computeOperatorOdds } from './deckPoolMath';
 import { HotUpdateControl } from './HotUpdateControl';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
 import { ShopTargetInlineBar } from './ShopTargetModal';
-import { SHOP_TARGETS_STORAGE_KEY } from './shopTargetStore';
+import { extractCanonicalEquipNamesFromTexts, SHOP_TARGETS_STORAGE_KEY } from './shopTargetStore';
 import type { ShopOverlayBarState } from './useShopOverlayController';
 import { applyDesktopTheme, getTerminalThemeMeta, nextTerminalTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import {
@@ -100,6 +100,7 @@ type ReportSubTab = 'rounds' | 'boss' | 'telemetry' | 'preview';
 
 const pctFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
+const EMPTY_STRING_LIST: string[] = [];
 
 function fmtPct(prob: number): string {
   if (prob <= 0) return '0%';
@@ -311,6 +312,10 @@ export default function MumuDrawerApp({
     ],
     [activeComp],
   );
+  const suggestedEquipNames = useMemo(
+    () => extractCanonicalEquipNamesFromTexts(activeComp.equipmentTips),
+    [activeComp.equipmentTips],
+  );
 
   const matchKey = buildDeckMatchKey(report ?? null);
   const { trackedOps, trackedSource } = useMemo<{
@@ -321,6 +326,29 @@ export default function MumuDrawerApp({
     if (!pool || pool.operators.length === 0) {
       return { trackedOps: [], trackedSource: 'hot' };
     }
+    const overlayOpTargets = (shopOverlay?.targets ?? []).filter(t => t.kind === 'operator');
+    if (overlayOpTargets.length > 0) {
+      const matched: DeckPoolOperator[] = [];
+      const seen = new Set<string>();
+      for (const target of overlayOpTargets) {
+        const clean = normalizeOpName(target.name);
+        const found = pool.operators.find(o => {
+          const key = `${o.charId}:${o.tier}`;
+          if (seen.has(key)) return false;
+          return o.charId === target.id || (clean && normalizeOpName(o.name) === clean);
+        });
+        if (found) {
+          seen.add(`${found.charId}:${found.tier}`);
+          matched.push(found);
+        }
+      }
+      if (matched.length > 0) {
+        return {
+          trackedOps: matched.slice(0, 6),
+          trackedSource: guideStage === 'detail' ? 'comp' : 'wishlist',
+        };
+      }
+    }
     const saved = readPersistedWishlist(matchKey, wishTick >= 0);
     if (saved.chars.length > 0) {
       const charSet = new Set(saved.chars);
@@ -329,7 +357,7 @@ export default function MumuDrawerApp({
         return { trackedOps: matched.slice(0, 6), trackedSource: 'wishlist' };
       }
     }
-    if (suggestedOperatorNames.length > 0) {
+    if (guideStage === 'detail' && suggestedOperatorNames.length > 0) {
       const matched: DeckPoolOperator[] = [];
       const seen = new Set<string>();
       for (const raw of suggestedOperatorNames) {
@@ -357,7 +385,7 @@ export default function MumuDrawerApp({
       })
       .slice(0, 5);
     return { trackedOps: hot, trackedSource: 'hot' };
-  }, [liveShopLevel, matchKey, report?.deckPool, selfSeat, suggestedOperatorNames, wishTick]);
+  }, [guideStage, liveShopLevel, matchKey, report?.deckPool, selfSeat, shopOverlay?.targets, suggestedOperatorNames, wishTick]);
 
   const waveWarning = useMemo(() => {
     type WaveItem = { id: string; name: string; count: number | null; boss?: true };
@@ -721,7 +749,7 @@ export default function MumuDrawerApp({
                     const isLocked = odds.status === 'locked';
                     return (
                       <div
-                        key={op.charId}
+                        key={`${op.charId}:${op.tier}`}
                         className="mumu-wish-row"
                         data-shop={inShop}
                         data-empty={isEmpty}
@@ -1073,9 +1101,9 @@ export default function MumuDrawerApp({
           <BattleReportDeckPool
             key={entryKey}
             report={report}
-            suggestedOperatorNames={suggestedOperatorNames}
-            suggestedEquipNames={activeComp.equipmentTips}
-            compTitle={activeComp.title}
+            suggestedOperatorNames={guideStage === 'detail' ? suggestedOperatorNames : EMPTY_STRING_LIST}
+            suggestedEquipNames={guideStage === 'detail' ? suggestedEquipNames : EMPTY_STRING_LIST}
+            compTitle={guideStage === 'detail' ? activeComp.title : ''}
             activeCompId={guideStage === 'detail' ? activeComp.id : undefined}
             compTargetIds={shopOverlay?.compTargetIds}
             resolvedTargetIds={guideStage === 'detail' && shopOverlay ? shopOverlay.targets.map(t => t.id) : undefined}

@@ -9,6 +9,8 @@ const {
   DEFAULT_GAME_OVERLAY_SHORTCUT,
   DEFAULT_CALIBRATION_MS,
   DEFAULT_GAME_OVERLAY_PREFS,
+  WATCHER_SCRIPT_FILENAME,
+  GAME_OVERLAY_PARTITION,
   PS_VIEWPORT_WATCHER_SCRIPT,
   normalizeOverlayShortcut,
   normalizeSlotOrderMode,
@@ -25,7 +27,12 @@ const {
 } = require('../electron/game-overlay.cjs');
 const { installCovenantOcr, CORE_COVENANTS, SUB_COVENANTS } = require('../electron/covenant-ocr.cjs');
 
-function createFakeWindowClass({ autoReady = true, mediaSourceId = 'window:88:0', simulateMixedDpiDrift = false } = {}) {
+function createFakeWindowClass({
+  autoReady = true,
+  mediaSourceId = 'window:88:0',
+  simulateCrossDpiDrift = false,
+  simulateShowDrift = false,
+} = {}) {
   const instances = [];
   class FakeOverlayWindow extends EventEmitter {
     constructor(options) {
@@ -43,6 +50,9 @@ function createFakeWindowClass({ autoReady = true, mediaSourceId = 'window:88:0'
       this.loadedUrl = '';
       this.calls = [];
       this.sent = [];
+      this.zoomFactor = options?.webPreferences?.zoomFactor ?? 1;
+      this.zoomLimits = null;
+      this._driftPending = false;
       const wc = new EventEmitter();
       wc.mainFrame = { url: 'prts://app/?game-overlay=1' };
       wc.send = (channel, payload) => {
@@ -50,6 +60,14 @@ function createFakeWindowClass({ autoReady = true, mediaSourceId = 'window:88:0'
       };
       wc.setWindowOpenHandler = (fn) => {
         this.windowOpenHandler = fn;
+      };
+      wc.setZoomFactor = (factor) => {
+        this.zoomFactor = factor;
+        this.calls.push({ method: 'setZoomFactor', args: [factor] });
+      };
+      wc.setVisualZoomLevelLimits = (min, max) => {
+        this.zoomLimits = [min, max];
+        this.calls.push({ method: 'setVisualZoomLevelLimits', args: [min, max] });
       };
       this.webContents = wc;
       instances.push(this);
@@ -62,10 +80,14 @@ function createFakeWindowClass({ autoReady = true, mediaSourceId = 'window:88:0'
       this.calls.push({ method: 'setResizable', args: [flag] });
       this.resizable = Boolean(flag);
     }
+    setContentProtection(flag) {
+      this.calls.push({ method: 'setContentProtection', args: [flag] });
+    }
     setBounds(rect, animate) {
       this.calls.push({ method: 'setBounds', args: [{ ...rect }, animate] });
-      if (simulateMixedDpiDrift && !this.resizable) {
-        // Simulate Windows Chromium setBounds drift on non-resizable windows across mixed-DPI monitors
+      if (simulateCrossDpiDrift && !this._driftPending && Math.abs(rect.x - this.bounds.x) >= 1000) {
+        // Simulate first cross-display setBounds drifting by 120x68 before second step corrects it
+        this._driftPending = true;
         this.bounds = {
           x: rect.x,
           y: rect.y,
@@ -74,6 +96,7 @@ function createFakeWindowClass({ autoReady = true, mediaSourceId = 'window:88:0'
         };
         return;
       }
+      this._driftPending = false;
       this.bounds = { ...rect };
     }
     setMenu(menu) { this.calls.push({ method: 'setMenu', args: [menu] }); }
@@ -87,6 +110,9 @@ function createFakeWindowClass({ autoReady = true, mediaSourceId = 'window:88:0'
     showInactive() {
       this.calls.push({ method: 'showInactive', args: [] });
       this.visible = true;
+      if (simulateShowDrift) {
+        this.bounds = { ...this.bounds, width: this.bounds.width - 16, height: this.bounds.height - 9 };
+      }
     }
     focus() { this.calls.push({ method: 'focus', args: [] }); }
     moveTop() { this.calls.push({ method: 'moveTop', args: [] }); }
@@ -117,12 +143,17 @@ function createFakeWindowClass({ autoReady = true, mediaSourceId = 'window:88:0'
 function createFixture({
   safeGpu = false,
   autoReady = true,
-  simulateMixedDpiDrift = false,
+  simulateCrossDpiDrift = false,
+  simulateShowDrift = false,
   shortcutAvailable = true,
   shortcutThrows = false,
   screenApi = null,
   withHudWindow = true,
+  hudVisible = false,
+  withShopCheckWatcher = false,
   readyShowFallbackMs = 50,
+  dpiSettleMs = 20,
+  prefsPersistDebounceMs = 150,
 } = {}) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-game-overlay-'));
   const appEmitter = new EventEmitter();
@@ -146,10 +177,15 @@ function createFixture({
   };
 
   const hudSent = [];
+  const hudCalls = [];
   const hudFrame = { url: 'prts://app/?hud=1' };
+  let isHudVis = Boolean(hudVisible);
   const hudWindow = withHudWindow
     ? {
         isDestroyed: () => false,
+        isVisible: () => isHudVis,
+        setVisible: (v) => { isHudVis = Boolean(v); },
+        moveTop: () => hudCalls.push({ method: 'moveTop' }),
         webContents: {
           mainFrame: hudFrame,
           send: (channel, payload) => hudSent.push({ channel, payload }),
@@ -182,16 +218,51 @@ function createFixture({
   let watcherStops = 0;
   let watcherOptions = null;
   let emitViewport = null;
+  let failWatcher = null;
+  const shopConfigWrites = [];
+  let shopSeq = 0;
+  let lastShopCfg = { checkShopUi: false, uiScale: 100, totalSlots: 5, preferredClient: 'none' };
   const createViewportWatcher = (opts) => {
     watcherStarts += 1;
     watcherOptions = opts;
     emitViewport = opts.onUpdate;
-    return {
+    failWatcher = opts.onFailed;
+    const w = {
       stop() { watcherStops += 1; },
     };
+    if (withShopCheckWatcher) {
+      w.setShopCheckConfig = ({
+        checkShopUi = false,
+        uiScale = 100,
+        totalSlots = 5,
+        preferredClient = 'none',
+        forceSeqBump = false,
+      } = {}) => {
+        const next = {
+          checkShopUi: Boolean(checkShopUi),
+          uiScale,
+          totalSlots,
+          preferredClient,
+        };
+        const changed = next.checkShopUi !== lastShopCfg.checkShopUi
+          || next.uiScale !== lastShopCfg.uiScale
+          || next.totalSlots !== lastShopCfg.totalSlots
+          || next.preferredClient !== lastShopCfg.preferredClient;
+        if (!changed && !forceSeqBump) return { changed: false, seq: shopSeq };
+        lastShopCfg = next;
+        shopSeq += 1;
+        shopConfigWrites.push({ ...next, seq: shopSeq });
+        return { changed: true, seq: shopSeq };
+      };
+    }
+    return w;
   };
 
-  const { FakeOverlayWindow, instances } = createFakeWindowClass({ autoReady, simulateMixedDpiDrift });
+  const { FakeOverlayWindow, instances } = createFakeWindowClass({
+    autoReady,
+    simulateCrossDpiDrift,
+    simulateShowDrift,
+  });
   const overlay = installGameOverlay({
     app,
     mainWindow,
@@ -205,6 +276,8 @@ function createFixture({
     createViewportWatcher,
     Window: FakeOverlayWindow,
     readyShowFallbackMs,
+    dpiSettleMs,
+    prefsPersistDebounceMs,
   });
 
   const invoke = (channel, arg, senderObj = mainWindow.webContents) => {
@@ -225,6 +298,7 @@ function createFixture({
     mainSent,
     hudWindow,
     hudSent,
+    hudCalls,
     handlers,
     registeredShortcuts,
     unregisteredShortcuts,
@@ -232,6 +306,8 @@ function createFixture({
     overlay,
     invoke,
     emitViewport: (ev) => emitViewport?.(ev),
+    triggerWatcherFailure: (info) => failWatcher?.(info),
+    shopConfigWrites,
     getWatcherStats: () => ({ starts: watcherStarts, stops: watcherStops, options: watcherOptions }),
     cleanup,
   };
@@ -307,10 +383,12 @@ test('prefs normalization clamps uiScale to 90..100, validates flags/shortcut/sl
   }
 });
 
-test('installGameOverlay persists updated prefs and reloads them on next startup', () => {
-  const f1 = createFixture();
+test('installGameOverlay debounces disk writes on rapid updatePrefs, flushes on dispose, and reloads on next startup', async () => {
+  const f1 = createFixture({ prefsPersistDebounceMs: 60 });
   const prefsPath = path.join(f1.tmpDir, 'game-overlay-prefs.json');
   try {
+    // Rapid updates update in-memory state immediately without writing synchronously every tick
+    f1.invoke('game-overlay-prefs', { uiScale: 96 });
     const updated = f1.invoke('game-overlay-prefs', {
       enabled: true,
       uiScale: 84,
@@ -332,13 +410,24 @@ test('installGameOverlay persists updated prefs and reloads them on next startup
     assert.ok(f1.unregisteredShortcuts.includes('Alt+S'));
     assert.ok(f1.registeredShortcuts.has('Alt+O'));
 
+    // Disk write is debounced (not immediately created on tick 0)
+    assert.equal(fs.existsSync(prefsPath), false);
+
+    // Wait past debounce interval -> flushed automatically to disk
+    await new Promise(resolve => setTimeout(resolve, 90));
     const savedOnDisk = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
     assert.equal(savedOnDisk.uiScale, 90);
     assert.equal(savedOnDisk.slotOrderMode, 'reverse');
     assert.equal(savedOnDisk.shortcut, 'Alt+O');
+
+    // Another update right before dispose() must flush synchronously on dispose()
+    f1.invoke('game-overlay-prefs', { uiScale: 95 });
   } finally {
     f1.overlay.dispose();
   }
+
+  const flushedOnDispose = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
+  assert.equal(flushedOnDispose.uiScale, 95);
 
   // Reload from same userData dir
   const handlers = new Map();
@@ -351,7 +440,7 @@ test('installGameOverlay persists updated prefs and reloads them on next startup
   });
   try {
     const state = reloaded.getState();
-    assert.equal(state.uiScale, 90);
+    assert.equal(state.uiScale, 95);
     assert.equal(state.autoTriple, false);
     assert.equal(state.slotOrderMode, 'reverse');
     assert.equal(state.shortcut, 'Alt+O');
@@ -490,9 +579,10 @@ test('visibility truth table, lazy BrowserWindow creation, click-through flags, 
     const win = f.instances[0];
     assert.equal(win.loadedUrl, 'prts://app/?game-overlay=1');
     assert.equal(win.options.frame, false);
+    assert.equal(win.options.thickFrame, false);
     assert.equal(win.options.transparent, true);
     assert.equal(win.options.focusable, false);
-    assert.equal(win.options.resizable, false);
+    assert.equal(win.options.resizable, true);
     assert.equal(win.options.movable, false);
     assert.equal(win.options.minimizable, false);
     assert.equal(win.options.maximizable, false);
@@ -502,10 +592,21 @@ test('visibility truth table, lazy BrowserWindow creation, click-through flags, 
     assert.equal(win.options.hasShadow, false);
     assert.equal(win.options.show, false);
     assert.equal(win.options.backgroundColor, '#00000000');
+    assert.equal(win.options.webPreferences.partition, GAME_OVERLAY_PARTITION);
+    assert.equal(win.options.webPreferences.zoomFactor, 1.0);
     assert.equal(win.options.webPreferences.contextIsolation, true);
     assert.equal(win.options.webPreferences.nodeIntegration, false);
     assert.equal(win.options.webPreferences.sandbox, true);
     assert.equal(win.options.webPreferences.backgroundThrottling, false);
+    // MUST NEVER call setContentProtection(true) or toggle setResizable
+    assert.equal(win.calls.some(c => c.method === 'setContentProtection'), false);
+    assert.equal(win.calls.some(c => c.method === 'setResizable'), false);
+    // Zoom locked to 1.0 and re-locked on zoom-changed
+    assert.equal(win.zoomFactor, 1.0);
+    assert.deepEqual(win.zoomLimits, [1, 1]);
+    win.zoomFactor = 1.5;
+    win.webContents.emit('zoom-changed');
+    assert.equal(win.zoomFactor, 1.0);
     assert.deepEqual(win.bounds, { x: 200, y: 100, width: 1600, height: 900 });
     assert.equal(win.isVisible(), true);
     assert.equal(f.overlay.getState().visible, true);
@@ -894,12 +995,16 @@ test('covenant-ocr manualScan temporarily hides and restores visible gameOverlay
   }
 });
 
-test('PS_VIEWPORT_WATCHER_SCRIPT and createWin32ViewportWatcher cover DPI awareness, client priority, occlusion, drag, and clean stdout parsing', () => {
+test('PS_VIEWPORT_WATCHER_SCRIPT and createWin32ViewportWatcher cover v2 DPI awareness, MuMu V5, occlusion, black-bar trim, 4-anchor shopUiVisible, stdin control, and stderr failure', () => {
+  assert.equal(WATCHER_SCRIPT_FILENAME, 'game-viewport-watcher-v2.ps1');
   // Script contract checks
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /SetProcessDpiAwarenessContext\(new IntPtr\(-4\)\)/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /SetProcessDpiAwareness\(2\)/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /SetProcessDPIAware/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /GetDpiForWindow/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /GetClientRect/);
-  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /ClientToScreen/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /ClientToScreen\(hwnd, ref tl\)/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /ClientToScreen\(hwnd, ref br\)/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /arknights\.exe/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /mumunxdevice\.exe/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /mumuplayer\.exe/);
@@ -907,25 +1012,43 @@ test('PS_VIEWPORT_WATCHER_SCRIPT and createWin32ViewportWatcher cover DPI awaren
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /dnplayer\.exe/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /nemudisplay/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /nemuwin/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /QWindowOwnDC/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /MuMuNxDevice/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /HasLargeVisibleChild/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /RenderWindow/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /TheRender/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /subWin/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /GW_HWNDPREV = 3/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /DWMWA_CLOAKED = 14/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /WS_EX_TRANSPARENT/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /CiceroUIWndFrame/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /MSCTFIME UI/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /TaskListThumbnailWnd/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /Shell_InputSwitchTopLevelWindow/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /ACTIVE_POLL_MS = 65/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /IDLE_POLL_MS = 450/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /DRAG_HOLD_MS = 140/);
-  // P0-1 & Self-Occlusion refinement: narrow PRTS surfaces (<=540w or <=360h) never occlude; wide PRTS reports prtsOccluded >=45% (exempted during calibrationPreview) while third-party windows still set occluded >=15%
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /ShopStripCapture : IDisposable/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /CreateDIBSection/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /SRCCOPY = 0x00CC0020/);
+  assert.doesNotMatch(PS_VIEWPORT_WATCHER_SCRIPT, /CAPTUREBLT/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /TryTrimPcBlackBars/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /public static bool EvaluateShopUi/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /ManualResetEventSlim/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /\\"shopUiVisible\\":/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /\\"shopCheckSeq\\":/);
+
+  // DPI-scaled companion bypass + bottom-zone threshold
   assert.equal(DEFAULT_CALIBRATION_MS, 8000);
   const occludedSection = PS_VIEWPORT_WATCHER_SCRIPT.slice(
     PS_VIEWPORT_WATCHER_SCRIPT.indexOf('static bool IsOccluded'),
-    PS_VIEWPORT_WATCHER_SCRIPT.indexOf('public static void Run'),
+    PS_VIEWPORT_WATCHER_SCRIPT.indexOf('public static bool IsBandPureBlack'),
   );
   assert.match(occludedSection, /bool ownProcess = \(pid == gamePid\) \|\| \(renderPid != 0 && pid == renderPid\);/);
   assert.match(occludedSection, /out bool prtsOccluded/);
-  assert.match(occludedSection, /ww <= 540 \|\| wh <= 360/);
+  assert.match(occludedSection, /ww <= \(int\)\(680 \* dpiScale\) \|\| wh <= \(int\)\(360 \* dpiScale\)/);
   assert.match(occludedSection, /clientArea \* 45L/);
+  assert.match(occludedSection, /bottomInterArea \* 100L >= bottomZoneArea \* 6L \|\| \(\(ix2 - ix1\) >= 140 && \(biy2 - biy1\) >= 80\)/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /\\"prtsOccluded\\":/);
 
   // P1-4: index.html suppresses #app-startup synchronously before first paint for ?game-overlay=1 and ?hud=1
@@ -935,10 +1058,17 @@ test('PS_VIEWPORT_WATCHER_SCRIPT and createWin32ViewportWatcher cover DPI awaren
 
   if (process.platform === 'win32') {
     const received = [];
+    const stdinLines = [];
+    let spawnOpts = null;
     let killed = 0;
     const fakeProc = new EventEmitter();
+    fakeProc.stdin = new EventEmitter();
+    fakeProc.stdin.write = (chunk) => { stdinLines.push(String(chunk)); return true; };
+    fakeProc.stdin.end = () => {};
     fakeProc.stdout = new EventEmitter();
     fakeProc.stdout.setEncoding = () => {};
+    fakeProc.stderr = new EventEmitter();
+    fakeProc.stderr.setEncoding = () => {};
     fakeProc.kill = () => { killed += 1; };
 
     const watcherDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-watcher-atomic-'));
@@ -946,16 +1076,51 @@ test('PS_VIEWPORT_WATCHER_SCRIPT and createWin32ViewportWatcher cover DPI awaren
       const watcher = createWin32ViewportWatcher({
         prtsPid: 1234,
         onUpdate: (ev) => received.push(ev),
-        spawnFn: () => fakeProc,
+        spawnFn: (_exe, _args, opts) => {
+          spawnOpts = opts;
+          return fakeProc;
+        },
         scriptDir: watcherDir,
       });
       assert.ok(watcher);
-      assert.equal(fs.existsSync(path.join(watcherDir, 'game-viewport-watcher-v1.ps1')), true);
+      assert.deepEqual(spawnOpts.stdio, ['pipe', 'pipe', 'pipe']);
+      assert.equal(fs.existsSync(path.join(watcherDir, 'game-viewport-watcher-v2.ps1')), true);
+
+      // setShopCheckConfig writes ONLY on change and catches EPIPE safely
+      const r1 = watcher.setShopCheckConfig({ checkShopUi: true, uiScale: 100, totalSlots: 5, preferredClient: 'pc' });
+      assert.equal(r1.changed, true);
+      assert.equal(r1.seq, 1);
+      assert.equal(stdinLines.length, 1);
+      assert.deepEqual(JSON.parse(stdinLines[0]), {
+        checkShopUi: true,
+        uiScale: 100,
+        totalSlots: 5,
+        preferredClient: 'pc',
+        seq: 1,
+      });
+
+      const rDup = watcher.setShopCheckConfig({ checkShopUi: true, uiScale: 100, totalSlots: 5, preferredClient: 'pc' });
+      assert.equal(rDup.changed, false);
+      assert.equal(rDup.seq, 1);
+      assert.equal(stdinLines.length, 1);
+
+      // EPIPE on stdin write must never throw
+      fakeProc.stdin.write = () => { throw new Error('EPIPE'); };
+      const rEpipe = watcher.setShopCheckConfig({ checkShopUi: true, uiScale: 95, totalSlots: 6, preferredClient: 'mumu' });
+      assert.equal(rEpipe.changed, true);
+      assert.equal(rEpipe.seq, 2);
+
+      // stderr capped at 1024 chars
+      fakeProc.stderr.emit('data', 'X'.repeat(1500));
+      assert.equal(watcher.getStderr().length, 1024);
+
       fakeProc.stdout.emit('data', 'not-json\n{"client":"pc","x":10,"y":20,');
-      fakeProc.stdout.emit('data', '"width":1920,"height":1080,"foreground":true,"occluded":false,"dragging":false}\n');
+      fakeProc.stdout.emit('data', '"width":1920,"height":1080,"foreground":true,"occluded":false,"dragging":false,"shopUiVisible":true,"shopCheckSeq":2}\n');
       assert.equal(received.length, 1);
       assert.equal(received[0].client, 'pc');
       assert.equal(received[0].width, 1920);
+      assert.equal(received[0].shopUiVisible, true);
+      assert.equal(received[0].shopCheckSeq, 2);
       watcher.stop();
       assert.equal(killed, 1);
     } finally {
@@ -964,9 +1129,9 @@ test('PS_VIEWPORT_WATCHER_SCRIPT and createWin32ViewportWatcher cover DPI awaren
   }
 });
 
-test('P1-4, P1-5, and P2-7 regressions: did-finish-load readiness, mixed-DPI bounds recovery, display-metrics-changed, isolated scriptDir, and single-exit guard', async () => {
-  // 1. P1-4: Overlay stays hidden on ready-to-show and only reveals on did-finish-load
-  const fReady = createFixture({ autoReady: false, readyShowFallbackMs: 5000 });
+test('P0-2, P1-4, P1-5, and P2-7 regressions: did-finish-load readiness re-arm, cross-DPI two-step + settle + showInactive re-verify, display events, HUD z-order, and single-exit guard', async () => {
+  // 1. P1-4: Overlay stays hidden on ready-to-show, reveals on did-finish-load, and hiding before load does NOT permanently disarm readyShowTimer
+  const fReady = createFixture({ autoReady: false, readyShowFallbackMs: 40 });
   try {
     // P2-7: installGameOverlay passes product-isolated <userData>/overlay-watcher as scriptDir
     assert.equal(fReady.getWatcherStats().options.scriptDir, path.join(fReady.tmpDir, 'overlay-watcher'));
@@ -985,8 +1150,17 @@ test('P1-4, P1-5, and P2-7 regressions: did-finish-load readiness, mixed-DPI bou
     assert.equal(win.isVisible(), false);
     assert.equal(fReady.overlay.getState().visible, false);
 
-    // did-finish-load reveals via showInactive() and pushes payload
-    win.webContents.emit('did-finish-load');
+    // Briefly hide BEFORE did-finish-load, then show again -> readyShowTimer MUST re-arm and recover!
+    fReady.emitViewport({
+      client: 'pc', x: 0, y: 0, width: 1920, height: 1080,
+      foreground: true, prtsFocused: false, occluded: true, dragging: false,
+    });
+    fReady.emitViewport({
+      client: 'pc', x: 0, y: 0, width: 1920, height: 1080,
+      foreground: true, prtsFocused: false, occluded: false, dragging: false,
+    });
+    assert.equal(win.isVisible(), false);
+    await new Promise(resolve => setTimeout(resolve, 75));
     assert.equal(win.isVisible(), true);
     assert.equal(fReady.overlay.getState().visible, true);
     assert.ok(win.sent.some(m => m.channel === 'game-overlay-payload-push'));
@@ -994,8 +1168,8 @@ test('P1-4, P1-5, and P2-7 regressions: did-finish-load readiness, mixed-DPI bou
     fReady.cleanup();
   }
 
-  // 2. P1-5: Mixed-DPI setBounds drift triggers temporary setResizable(true)->setBounds->setResizable(false),
-  //    and display-metrics-changed re-converts physicalRect -> dipRect and cleans up listener on dispose()
+  // 2. P0-2: Cross-display move applies two-step setBounds without setResizable toggling, schedules settle timer,
+  //    re-verifies bounds after showInactive(), and subscribes/cleans display-metrics-changed / display-added / display-removed
   const screenEmitter = new EventEmitter();
   let scaleFactor = 1.25;
   screenEmitter.screenToDipRect = (_win, rect) => ({
@@ -1004,9 +1178,19 @@ test('P1-4, P1-5, and P2-7 regressions: did-finish-load readiness, mixed-DPI bou
     width: Math.round(rect.width / scaleFactor),
     height: Math.round(rect.height / scaleFactor),
   });
-  const fDpi = createFixture({ screenApi: screenEmitter, simulateMixedDpiDrift: true });
+  screenEmitter.getDisplayMatching = (rect) => ({ id: rect.x >= 1500 ? 2 : 1 });
+
+  const fDpi = createFixture({
+    screenApi: screenEmitter,
+    simulateCrossDpiDrift: true,
+    simulateShowDrift: true,
+    dpiSettleMs: 25,
+    hudVisible: true,
+  });
   try {
     assert.equal(screenEmitter.listenerCount('display-metrics-changed'), 1);
+    assert.equal(screenEmitter.listenerCount('display-added'), 1);
+    assert.equal(screenEmitter.listenerCount('display-removed'), 1);
 
     fDpi.emitViewport({
       client: 'pc', x: 0, y: 0, width: 2400, height: 1350,
@@ -1014,19 +1198,40 @@ test('P1-4, P1-5, and P2-7 regressions: did-finish-load readiness, mixed-DPI bou
     });
     fDpi.invoke('game-overlay-payload', { shop: { slots: [{ slotIndex: 0 }] } });
     const win = fDpi.instances[0];
+    // Post-showInactive() re-verify corrects simulateShowDrift immediately
     assert.deepEqual(win.bounds, { x: 0, y: 0, width: 1920, height: 1080 });
+    assert.equal(win.calls.some(c => c.method === 'setResizable'), false);
+    // Visible HUD window raised above overlayWindow after showInactive/moveTop
+    assert.ok(fDpi.hudCalls.some(c => c.method === 'moveTop'));
 
-    // Move across monitors -> initial non-resizable setBounds drifts, recovery unlocks setResizable(true) -> setBounds -> setResizable(false)
+    // Move across monitors (display 1 -> display 2) -> two-step setBounds corrects cross-DPI drift with NO setResizable
+    const setBoundsBefore = win.calls.filter(c => c.method === 'setBounds').length;
     fDpi.emitViewport({
       client: 'pc', x: 2500, y: 0, width: 2400, height: 1350,
       foreground: true, prtsFocused: false, occluded: false, dragging: false,
     });
     assert.deepEqual(win.bounds, { x: 2000, y: 0, width: 1920, height: 1080 });
-    assert.equal(win.resizable, false);
-    const resizeCalls = win.calls.filter(c => c.method === 'setResizable').map(c => c.args[0]);
-    assert.deepEqual(resizeCalls.slice(-2), [true, false]);
+    assert.equal(win.calls.some(c => c.method === 'setResizable'), false);
+    assert.ok(win.calls.filter(c => c.method === 'setBounds').length >= setBoundsBefore + 2);
 
-    // Live DPI scale change from 125% -> 150% via display-metrics-changed
+    // Simulate delayed Windows DPI drift before settle timer fires -> 25ms settle timer repairs it
+    win.bounds = { x: 2000, y: 0, width: 1800, height: 1012 };
+    await new Promise(resolve => setTimeout(resolve, 45));
+    assert.deepEqual(win.bounds, { x: 2000, y: 0, width: 1920, height: 1080 });
+
+    // Skip overlayWindow.moveTop() when prtsFocused && !calibrationPreview
+    const moveTopBeforePrts = win.calls.filter(c => c.method === 'moveTop').length;
+    fDpi.emitViewport({
+      client: 'pc', x: 2500, y: 0, width: 2400, height: 1350,
+      foreground: false, prtsFocused: false, occluded: false, dragging: false,
+    });
+    fDpi.emitViewport({
+      client: 'pc', x: 2500, y: 0, width: 2400, height: 1350,
+      foreground: true, prtsFocused: true, occluded: false, dragging: false,
+    });
+    assert.equal(win.calls.filter(c => c.method === 'moveTop').length, moveTopBeforePrts);
+
+    // Live DPI scale change from 125% -> 150% via display-metrics-changed / display-added / display-removed
     fDpi.mainSent.length = 0;
     win.sent.length = 0;
     scaleFactor = 1.5;
@@ -1036,26 +1241,43 @@ test('P1-4, P1-5, and P2-7 regressions: did-finish-load readiness, mixed-DPI bou
     assert.equal(fDpi.overlay.getState().viewportHeight, 900);
     assert.ok(win.sent.some(m => m.channel === 'game-overlay-payload-push' && m.payload.viewportWidth === 1600));
     assert.ok(fDpi.mainSent.some(m => m.channel === 'game-overlay-state' && m.payload.viewportWidth === 1600));
+
+    scaleFactor = 2.0;
+    screenEmitter.emit('display-added');
+    assert.deepEqual(win.bounds, { x: 1250, y: 0, width: 1200, height: 675 });
+
+    scaleFactor = 1.25;
+    screenEmitter.emit('display-removed');
+    assert.deepEqual(win.bounds, { x: 2000, y: 0, width: 1920, height: 1080 });
   } finally {
     fDpi.cleanup();
   }
   assert.equal(screenEmitter.listenerCount('display-metrics-changed'), 0);
+  assert.equal(screenEmitter.listenerCount('display-added'), 0);
+  assert.equal(screenEmitter.listenerCount('display-removed'), 0);
 
-  // 3. P2-7: Single-exit guard prevents duplicate restart timers when both 'error' and 'close' fire on one proc
+  // 3. P2-7: Single-exit guard prevents duplicate restart timers and fires onFailed once maxRestarts exhausted
   if (process.platform === 'win32') {
     const procs = [];
+    let failedInfo = null;
     const watcherDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-watcher-guard-'));
     try {
       const watcher = createWin32ViewportWatcher({
         prtsPid: 1234,
         onUpdate: () => {},
+        onFailed: (info) => { failedInfo = info; },
         scriptDir: watcherDir,
         maxRestarts: 2,
         restartDelayMs: 25,
         spawnFn: () => {
           const proc = new EventEmitter();
+          proc.stdin = new EventEmitter();
+          proc.stdin.write = () => true;
+          proc.stdin.end = () => {};
           proc.stdout = new EventEmitter();
           proc.stdout.setEncoding = () => {};
+          proc.stderr = new EventEmitter();
+          proc.stderr.setEncoding = () => {};
           proc.kill = () => {};
           procs.push(proc);
           return proc;
@@ -1069,18 +1291,150 @@ test('P1-4, P1-5, and P2-7 regressions: did-finish-load readiness, mixed-DPI bou
       assert.equal(procs.length, 2);
 
       // Second proc can still restart once more (restartCount was 1, not 2!)
+      procs[1].stderr.emit('data', 'Add-Type compile err');
       procs[1].emit('error', new Error('spawn failed 2'));
       procs[1].emit('close', 1);
       await new Promise(resolve => setTimeout(resolve, 60));
       assert.equal(procs.length, 3);
 
-      // Third proc hits maxRestarts=2 and does NOT restart again
+      // Third proc hits maxRestarts=2, fires onFailed, and does NOT restart again
       procs[2].emit('close', 1);
       await new Promise(resolve => setTimeout(resolve, 60));
       assert.equal(procs.length, 3);
+      assert.equal(watcher.isFailed(), true);
+      assert.ok(failedInfo);
+      assert.match(failedInfo.stderr, /Add-Type compile err/);
       watcher.stop();
     } finally {
       fs.rmSync(watcherDir, { recursive: true, force: true });
     }
+  }
+});
+
+test('shopUiVisible truth table, zero-flash transition gate, setPreferredClient, and watcher-failed recovery', () => {
+  // 1. Pure computeGameOverlayShouldShow truth table for shopUiVisible
+  const baseVp = {
+    client: 'pc',
+    dipRect: { x: 0, y: 0, width: 1920, height: 1080 },
+    foreground: true,
+    prtsFocused: false,
+    occluded: false,
+    prtsOccluded: false,
+  };
+  assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: baseVp, hasVisibleContent: true }), true);
+  assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: { ...baseVp, shopUiVisible: true }, hasVisibleContent: true }), true);
+  assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: { ...baseVp, shopUiVisible: false }, hasVisibleContent: true }), false);
+  // Calibration preview bypasses shopUiVisible === false
+  assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: { ...baseVp, shopUiVisible: false }, hasVisibleContent: false, calibrationPreview: true }), true);
+
+  // 2. Zero-flash transition gate with stdin-capable watcher
+  const f = createFixture({ withShopCheckWatcher: true });
+  try {
+    // Preferred client forwarded cleanly
+    f.overlay.setPreferredClient('mumu');
+    assert.equal(f.shopConfigWrites.at(-1).preferredClient, 'mumu');
+    assert.equal(f.shopConfigWrites.at(-1).checkShopUi, false);
+
+    // Viewport arrives before round starts (no active payload)
+    f.emitViewport({
+      client: 'mumu', x: 0, y: 0, width: 1920, height: 1080,
+      foreground: true, prtsFocused: false, occluded: false, dragging: false,
+      shopUiVisible: true, shopCheckSeq: 1,
+    });
+    assert.equal(f.instances.length, 0);
+
+    // Round starts -> active payload arrives while round-start banner is still covering screen!
+    // Transition false -> true MUST hold overlay hidden (0-frame flash) until watcher confirms shopCheckSeq >= seq!
+    f.invoke('game-overlay-payload', {
+      matchKey: 'match-1',
+      active: true,
+      totalSlots: 6,
+      shopMarkers: [{ visualSlot: 5, kind: 'operator', name: '风絮', tier: 'key', badge: '★ 核心', subtag: '' }],
+    });
+    const activeCfg = f.shopConfigWrites.at(-1);
+    assert.equal(activeCfg.checkShopUi, true);
+    assert.equal(activeCfg.totalSlots, 6);
+    const gateSeq = activeCfg.seq;
+    assert.equal(f.overlay.getState().visible, false);
+    assert.equal(f.overlay.getState().shopUiVisible, false);
+
+    // Stale frame with shopCheckSeq < gateSeq & shopUiVisible: true MUST NOT flash overlay!
+    f.emitViewport({
+      client: 'mumu', x: 0, y: 0, width: 1920, height: 1080,
+      foreground: true, prtsFocused: false, occluded: false, dragging: false,
+      shopUiVisible: true, shopCheckSeq: gateSeq - 1,
+    });
+    assert.equal(f.overlay.getState().visible, false);
+
+    // Fresh watcher check for gateSeq reports banner still covering (shopUiVisible: false) -> stays hidden
+    f.emitViewport({
+      client: 'mumu', x: 0, y: 0, width: 1920, height: 1080,
+      foreground: true, prtsFocused: false, occluded: false, dragging: false,
+      shopUiVisible: false, shopCheckSeq: gateSeq,
+    });
+    assert.equal(f.overlay.getState().visible, false);
+
+    // Shop UI opens -> watcher emits shopUiVisible: true with shopCheckSeq === gateSeq -> overlay reveals cleanly!
+    f.emitViewport({
+      client: 'mumu', x: 0, y: 0, width: 1920, height: 1080,
+      foreground: true, prtsFocused: false, occluded: false, dragging: false,
+      shopUiVisible: true, shopCheckSeq: gateSeq,
+    });
+    assert.equal(f.overlay.getState().visible, true);
+    assert.equal(f.overlay.getState().shopUiVisible, true);
+    assert.equal(f.instances[0].isVisible(), true);
+
+    // Updating markers within the SAME match & active shop MUST NOT re-gate or flicker!
+    f.invoke('game-overlay-payload', {
+      matchKey: 'match-1',
+      active: true,
+      totalSlots: 6,
+      shopMarkers: [{ visualSlot: 4, kind: 'operator', name: '仇白', tier: 'track', badge: '拿牌', subtag: '' }],
+    });
+    assert.equal(f.overlay.getState().visible, true);
+    assert.equal(f.instances[0].isVisible(), true);
+
+    // User collapses shop UI -> watcher reports shopUiVisible: false -> overlay hides immediately
+    f.emitViewport({
+      client: 'mumu', x: 0, y: 0, width: 1920, height: 1080,
+      foreground: true, prtsFocused: false, occluded: false, dragging: false,
+      shopUiVisible: false, shopCheckSeq: gateSeq,
+    });
+    assert.equal(f.overlay.getState().visible, false);
+    assert.equal(f.instances[0].isVisible(), false);
+
+    // Calibration preview STILL shows even while shop UI is collapsed!
+    f.invoke('game-overlay-calibrate', 5000);
+    assert.equal(f.overlay.getState().visible, true);
+    assert.equal(f.instances[0].isVisible(), true);
+    // checkShopUi turns off during calibrationPreview
+    assert.equal(f.shopConfigWrites.at(-1).checkShopUi, false);
+    f.invoke('game-overlay-calibrate', 0);
+
+    // 3. Watcher exhaustion marks available=false, reason='watcher-failed', and toggling enabled off->on or calibration re-spawns it
+    const startsBeforeFail = f.getWatcherStats().starts;
+    f.triggerWatcherFailure({ stderr: 'PowerShell blocked by policy', restarts: 3 });
+    assert.equal(f.overlay.getState().available, false);
+    assert.equal(f.overlay.getState().reason, 'watcher-failed');
+    assert.equal(f.overlay.getState().visible, false);
+
+    // Toggle enabled off -> on re-spawns watcher
+    f.invoke('game-overlay-prefs', { enabled: false });
+    assert.equal(f.getWatcherStats().starts, startsBeforeFail);
+    f.invoke('game-overlay-prefs', { enabled: true });
+    assert.equal(f.getWatcherStats().starts, startsBeforeFail + 1);
+    assert.equal(f.overlay.getState().available, true);
+    assert.equal(f.overlay.getState().reason, '');
+
+    // Fail again and verify triggerCalibration also re-spawns watcher
+    f.triggerWatcherFailure({ stderr: 'crashed again', restarts: 3 });
+    assert.equal(f.overlay.getState().available, false);
+    assert.equal(f.overlay.getState().reason, 'watcher-failed');
+    f.invoke('game-overlay-calibrate', 3000);
+    assert.equal(f.getWatcherStats().starts, startsBeforeFail + 2);
+    assert.equal(f.overlay.getState().available, true);
+    assert.equal(f.overlay.getState().reason, '');
+  } finally {
+    f.cleanup();
   }
 });
