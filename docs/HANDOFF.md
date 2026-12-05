@@ -81,7 +81,7 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-05 18:38（修复「02 阵容工坊」外层保活容器重复叠加 `top: 52px` 导致的顶部空隙问题，完成「01 开局自动录 Ban」双层对抗终审闭环并推送测试热更 `3.1.1-p4` & `3.1.0-p16`）
+- **最后更新**：2026-12-05 18:52（将「01 开局自动禁选 4 阶段灯轨 + 单人 5v5 补全 + 回合末防闪烁 + 02 阵容工坊消除顶部 52px 空隙」合并推送至公开版 `stronghold/win` **`3.0.1-p1`**）
 - **同步基线提交**：`origin/main` 实时同步（`v3.0.1` 底壳基于 `734756a`；`electron/*.cjs` 主进程防自污染快路径、超宽屏支持与重上膛加固随下版 Windows 底壳生效，存量 `3.1.1` 已由 `3.1.1-p3` 热更生效全部前端层修复与 4 阶段灯轨）
 - **最新验证结果**：`npm test` 全绿（`tsc --noEmit` + TS 全绿 + Node `157/157` + Python `75/75`）+ 三端构建（`build:telemetry → build:plaza → build`）通过
 - **线上生产实时态**：
@@ -91,7 +91,7 @@ npm run build
   - **阿里云 OSS 国内镜像桶（热更加速主源）**：仅保留 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`（仅 `releases/*` 匿名只读）；华南 1（深圳）3 个历史旧桶（`cloudrever-hen`、`tenkinoko1`、`tenkinokocloud`）已全部清空并彻底删除。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I 共 **29 套**可见线上阵容 + 序列 0 历史 41 套。
   - **KV + OSS `stable` 热更现网（双源实包 `size + sha256 + origin=kv` 已验通）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9`（`hot-300-p9-w`）｜ `3.0.1` → `null` ｜ `3.1.0` → `3.1.0-p16`（`hot-311-p4-w`）｜ `3.1.1` → `3.1.1-p4`（`hot-311-p4-w`）
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9`（`hot-300-p9-w`）｜ `3.0.1` → `3.0.1-p1`（`hot-301-p1-w`）｜ `3.1.0` → `3.1.0-p16`（`hot-311-p4-w`）｜ `3.1.1` → `3.1.1-p4`（`hot-311-p4-w`）
     - `stronghold/android`：`3.0.0` → `3.0.0-p7`（`hot-300-p7-a`）｜ `3.0.1` → `3.0.1-p1`（`hot-301-p1-a`）｜ `3.1.0` → `3.1.0-p7`（`hot-310-p12-a`）
     - `telemetry/win`：`3.0.0` → `3.0.0-p7`（`hot-300-p8-lite-w`）｜ `3.0.1` → `null` ｜ `3.1.0` → `null`
     - `telemetry/android`：`3.0.0` → `3.0.0-p6`（`hot-300-p7-lite-a3`）｜ `3.0.1` → `null` ｜ `3.1.0` → `null`
