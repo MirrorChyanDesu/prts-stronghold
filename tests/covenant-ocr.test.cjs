@@ -1437,7 +1437,8 @@ test('fade-in miss avoids 6s deadlock, fastRetryMs auto-rescues, and leaving for
     assert.equal(ocrCalls, 2);
     assert.equal(handlers.get('covenant-ocr-get')(event).status, 'ready');
     assert.deepEqual(handlers.get('covenant-ocr-get')(event).bannedCovenants, ['炎', '精准']);
-    assert.equal(published.length, 1);
+    assert.ok(published.some(s => s.status === 'scanning' && s.source === 'auto'));
+    assert.equal(published.filter(s => s.status === 'ready').length, 1);
 
     // 3. Leave for only 2 dark ticks then return -> stays locked (no redundant OCR)
     phase = 'dark';
@@ -1458,9 +1459,10 @@ test('fade-in miss avoids 6s deadlock, fastRetryMs auto-rescues, and leaving for
     phase = 'clear';
     await ocr.pollOnce();
     assert.equal(ocrCalls, 3);
-    assert.equal(published.length, 2);
-    assert.notEqual(published[0].id, published[1].id);
-    assert.deepEqual(published[1].bannedCovenants, ['炎', '精准']);
+    const readyEvents = published.filter(s => s.status === 'ready');
+    assert.equal(readyEvents.length, 2);
+    assert.notEqual(readyEvents[0].id, readyEvents[1].id);
+    assert.deepEqual(readyEvents[1].bannedCovenants, ['炎', '精准']);
   } finally {
     ocr.dispose();
   }
@@ -1613,5 +1615,313 @@ test('multi-core grid interpolation fills 2-3 missing cores when empty slots sha
     const res4 = evaluateOcrLines(screen4.lines, screen4.bgra, screen4.width, screen4.height);
     assert.equal(res4.complete, false);
     assert.equal(res4.seenCovenants.length, 22);
+  }
+});
+
+function buildSolo5v5CoreScreen(
+  bannedSet,
+  {
+    header = '单人模拟 规程等级15',
+    subtitle = '请选择一组在本次模拟中激活的盟约，未被选择的盟约将不会出现在本次模拟中',
+    omit = [],
+    includeSubRows = false,
+  } = {},
+) {
+  const width = 1920;
+  const height = 1080;
+  const bgra = createDarkBgra(width, height);
+  const th = 20;
+  const row1 = CORE_COVENANTS.slice(0, 5);
+  const row2 = CORE_COVENANTS.slice(5, 10);
+  const lines = [[{ t: header, x: 96, y: 36, w: 260, h: 24 }]];
+  if (subtitle) {
+    lines.push([{ t: subtitle, x: 96, y: 92, w: 680, h: 22 }]);
+  }
+  const addCoreRow = (names, y) => {
+    const words = [];
+    names.forEach((name, idx) => {
+      const cx = 220 + idx * 140;
+      paintBadge(bgra, width, height, cx, y - 2.8 * th, 1.65 * th, bannedSet.has(name));
+      if (omit.includes(name)) return;
+      const w = name.length * 20;
+      words.push({ t: name, x: cx - w / 2, y, w, h: th });
+    });
+    if (words.length) lines.push(words);
+  };
+  addCoreRow(row1, 320);
+  addCoreRow(row2, 500);
+  if (includeSubRows) {
+    const addSubRow = (names, y) => {
+      const words = [];
+      names.forEach((name, idx) => {
+        const cx = 220 + idx * 124;
+        paintBadge(bgra, width, height, cx, y - 2.8 * th, 1.65 * th, bannedSet.has(name));
+        if (omit.includes(name)) return;
+        const w = name.length * 18;
+        words.push({ t: name, x: cx - w / 2, y, w, h: th });
+      });
+      if (words.length) lines.push(words);
+    };
+    addSubRow(SUB_COVENANTS.slice(0, 10), 740);
+    addSubRow(SUB_COVENANTS.slice(10), 900);
+  }
+  return { bgra, width, height, lines };
+}
+
+test('pollOnce emits live auto-scanning progress in stage 2 and cleanly restores prevStableState on miss, duplicate, error, or preemption', async () => {
+  const soloFirst = buildSolo5v5CoreScreen(new Set(['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚']));
+  const thumb1 = downsampleBgra(soloFirst.bgra, soloFirst.width, soloFirst.height, 320, 180);
+  const thumb2 = Buffer.from(thumb1);
+  paintCircle(thumb2, 320, 180, 64, 96, 6, 175, 225, 20);
+  const thumb3 = Buffer.from(thumb1);
+  paintCircle(thumb3, 320, 180, 78, 96, 6, 175, 225, 20);
+  const thumb4 = Buffer.from(thumb1);
+  paintCircle(thumb4, 320, 180, 92, 96, 6, 175, 225, 20);
+
+  let mode = 'miss';
+  let activeThumb = thumb1;
+  let scanningSnapshots = [];
+  let releasePreemptedOcr = null;
+  const published = [];
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: (_ch, payload) => published.push({ ...payload }) };
+  const event = { sender: webContents, senderFrame: mainFrame };
+  const getState = () => handlers.get('covenant-ocr-get')(event);
+
+  const ocr = installCovenantOcr({
+    mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    desktopCapturer: {
+      getSources: async ({ thumbnailSize }) => {
+        const small = thumbnailSize.width <= 480;
+        const size = small ? thumbnailSize : { width: soloFirst.width, height: soloFirst.height };
+        return [{
+          id: 'window:2:0',
+          name: '明日方舟',
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => size,
+            toBitmap: () => (small ? activeThumb : soloFirst.bgra),
+            toPNG: () => Buffer.from(mode),
+          },
+        }];
+      },
+    },
+    clipboard: { readImage: () => ({ isEmpty: () => true }) },
+    globalShortcut: null,
+    ocrRunner: {
+      recognizePng: async () => {
+        scanningSnapshots.push({ ...getState() });
+        if (mode === 'miss') return { lines: [] };
+        if (mode === 'error') throw new Error('transient ocr error');
+        if (mode === 'preempt') {
+          await new Promise(resolve => { releasePreemptedOcr = resolve; });
+          return { lines: [] };
+        }
+        return { lines: soloFirst.lines };
+      },
+      stop: () => {},
+    },
+    captureSettleMs: 0,
+    autoPollMs: 60_000,
+    fastRetryMs: 0,
+  });
+
+  try {
+    // 1. From idle -> Stage 2 emits auto scanning -> miss (!validOpening) restores exact idle state
+    await ocr.pollOnce();
+    assert.equal(scanningSnapshots.length, 1);
+    assert.equal(scanningSnapshots[0].status, 'scanning');
+    assert.equal(scanningSnapshots[0].source, 'auto');
+    assert.equal(scanningSnapshots[0].progress, 38);
+    assert.equal(scanningSnapshots[0].stageLabel, '自动扫描开局画面…');
+    assert.equal(getState().status, 'idle');
+    assert.equal(getState().source, 'none');
+    assert.equal(getState().progress, 0);
+    assert.equal(published[0].status, 'scanning');
+    assert.equal(published[1].status, 'idle');
+
+    // 2. Establish stable incomplete (10/26) state
+    mode = 'solo10';
+    activeThumb = thumb2;
+    await ocr.pollOnce();
+    const stableIncomplete = { ...getState() };
+    assert.equal(stableIncomplete.status, 'incomplete');
+    assert.equal(stableIncomplete.seenCovenants.length, 10);
+    assert.deepEqual(stableIncomplete.bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚']);
+
+    // 3. Duplicate frame/signature while incomplete -> emits "自动补扫中（已录 10/26）" without clearing bannedCovenants, then restores incomplete!
+    scanningSnapshots = [];
+    activeThumb = thumb3;
+    await ocr.pollOnce();
+    assert.equal(scanningSnapshots.length, 1);
+    assert.equal(scanningSnapshots[0].status, 'scanning');
+    assert.equal(scanningSnapshots[0].source, 'auto');
+    assert.equal(scanningSnapshots[0].stageLabel, '自动补扫中（已录 10/26）');
+    assert.deepEqual(scanningSnapshots[0].bannedCovenants, stableIncomplete.bannedCovenants);
+    assert.equal(getState().status, 'incomplete');
+    assert.equal(getState().stageLabel, stableIncomplete.stageLabel);
+    assert.equal(getState().message, stableIncomplete.message);
+    assert.deepEqual(getState().bannedCovenants, stableIncomplete.bannedCovenants);
+
+    // 4. Transient error in Stage 2 -> still restores prior incomplete state (never stuck on scanning)
+    mode = 'error';
+    activeThumb = thumb4;
+    await ocr.pollOnce();
+    assert.equal(getState().status, 'incomplete');
+    assert.deepEqual(getState().bannedCovenants, stableIncomplete.bannedCovenants);
+
+    // 5. Preempted by manualScan during Stage 2 -> pollOnce finally must NOT clobber manual scan state
+    mode = 'preempt';
+    activeThumb = thumb1;
+    const pollTask = ocr.pollOnce();
+    while (!releasePreemptedOcr) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    mode = 'solo10';
+    const manualTask = handlers.get('covenant-ocr-window')(event);
+    releasePreemptedOcr();
+    await pollTask;
+    const manualRes = await manualTask;
+    assert.equal(manualRes.status, 'incomplete');
+    assert.equal(manualRes.source, 'manual');
+    assert.equal(getState().source, 'manual');
+  } finally {
+    ocr.dispose();
+  }
+});
+
+test('solo 5v5 two-row opening completes single missing core (炎), accepts first-screen 10/26, and auto-merges scrolled sub-covenants to 26/26', async () => {
+  // 1. Direct evaluateOcrLines checks for 5v5 deduction (missing banned 炎, missing active 炎, two-row without group-choice text, and refusal on non-5v5 split)
+  const bannedFive = new Set(['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚']);
+  const firstScreenMissingBannedYan = buildSolo5v5CoreScreen(bannedFive, { omit: ['炎'] });
+  const evalBannedYan = evaluateOcrLines(
+    firstScreenMissingBannedYan.lines,
+    firstScreenMissingBannedYan.bgra,
+    firstScreenMissingBannedYan.width,
+    firstScreenMissingBannedYan.height,
+  );
+  assert.equal(evalBannedYan.isSoloMode, true);
+  assert.equal(evalBannedYan.isSoloGroupChoice, true);
+  assert.equal(evalBannedYan.headerConfirmed, true);
+  assert.equal(evalBannedYan.seenCovenants.length, 10);
+  assert.deepEqual(evalBannedYan.bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚']);
+
+  const bannedFiveWithoutYan = new Set(['萨尔贡', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚']);
+  const firstScreenMissingActiveYan = buildSolo5v5CoreScreen(bannedFiveWithoutYan, { omit: ['炎'] });
+  const evalActiveYan = evaluateOcrLines(
+    firstScreenMissingActiveYan.lines,
+    firstScreenMissingActiveYan.bgra,
+    firstScreenMissingActiveYan.width,
+    firstScreenMissingActiveYan.height,
+  );
+  assert.equal(evalActiveYan.seenCovenants.length, 10);
+  assert.ok(!evalActiveYan.bannedCovenants.includes('炎'));
+  assert.deepEqual(evalActiveYan.bannedCovenants, ['萨尔贡', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚']);
+
+  const twoRowNoSubtitle = buildSolo5v5CoreScreen(bannedFive, { subtitle: '', omit: ['炎'] });
+  const evalTwoRow = evaluateOcrLines(twoRowNoSubtitle.lines, twoRowNoSubtitle.bgra, twoRowNoSubtitle.width, twoRowNoSubtitle.height);
+  assert.equal(evalTwoRow.isSoloMode, true);
+  assert.equal(evalTwoRow.isSoloGroupChoice, false);
+  assert.equal(evalTwoRow.seenCovenants.length, 10);
+  assert.ok(evalTwoRow.bannedCovenants.includes('炎'));
+
+  const skewedSplit = buildSolo5v5CoreScreen(new Set(['炎', '谢拉格', '乌萨斯', '伊比利亚']), { omit: ['炎'] });
+  const evalSkewed = evaluateOcrLines(skewedSplit.lines, skewedSplit.bgra, skewedSplit.width, skewedSplit.height);
+  assert.equal(evalSkewed.seenCovenants.length, 9);
+  assert.ok(evalSkewed.missingCovenants.includes('炎'));
+
+  // 2. Combined screen with 5v5 missing 炎 + 15 sub-covenants (missing 坚守) -> completes 26/26 in one pass
+  const combinedBans = new Set(['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚', '坚守', '奇迹']);
+  const combined = buildSolo5v5CoreScreen(combinedBans, { omit: ['炎', '坚守'], includeSubRows: true });
+  const evalCombined = evaluateOcrLines(combined.lines, combined.bgra, combined.width, combined.height);
+  assert.equal(evalCombined.complete, true);
+  assert.equal(evalCombined.seenCovenants.length, 26);
+  assert.deepEqual(evalCombined.bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚', '坚守', '奇迹']);
+
+  // 3. End-to-end pollOnce: first screen (9 OCR'd cores missing 炎) -> 10/26 incomplete with scroll prompt -> scrolled 16 sub-covenants -> 26/26 ready with 炎 banned
+  const subScreen = buildStandardScreen(new Set(['奥术', '奇迹']), {
+    header: '附加盟约',
+    subset: SUB_COVENANTS,
+  });
+  const thumbCore = downsampleBgra(firstScreenMissingBannedYan.bgra, firstScreenMissingBannedYan.width, firstScreenMissingBannedYan.height, 320, 180);
+  const thumbSub = downsampleBgra(subScreen.bgra, subScreen.width, subScreen.height, 320, 180);
+
+  let currentPage = 'core';
+  const stage2States = [];
+  const published = [];
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: (_ch, payload) => published.push({ ...payload }) };
+  const event = { sender: webContents, senderFrame: mainFrame };
+  const getState = () => handlers.get('covenant-ocr-get')(event);
+
+  const ocr = installCovenantOcr({
+    mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    desktopCapturer: {
+      getSources: async ({ thumbnailSize }) => {
+        const small = thumbnailSize.width <= 480;
+        const scr = currentPage === 'core' ? firstScreenMissingBannedYan : subScreen;
+        const size = small ? thumbnailSize : { width: scr.width, height: scr.height };
+        return [{
+          id: 'window:2:0',
+          name: '明日方舟',
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => size,
+            toBitmap: () => (small ? (currentPage === 'core' ? thumbCore : thumbSub) : scr.bgra),
+            toPNG: () => Buffer.from(currentPage),
+          },
+        }];
+      },
+    },
+    clipboard: { readImage: () => ({ isEmpty: () => true }) },
+    globalShortcut: null,
+    ocrRunner: {
+      recognizePng: async (buf) => {
+        stage2States.push({ ...getState() });
+        return { lines: buf.toString('utf8') === 'core' ? firstScreenMissingBannedYan.lines : subScreen.lines };
+      },
+      stop: () => {},
+    },
+    captureSettleMs: 0,
+    autoPollMs: 60_000,
+    fastRetryMs: 0,
+  });
+
+  try {
+    await ocr.pollOnce();
+    assert.equal(stage2States[0].status, 'scanning');
+    assert.equal(stage2States[0].source, 'auto');
+    assert.equal(stage2States[0].stageLabel, '自动扫描开局画面…');
+
+    const afterFirst = getState();
+    assert.equal(afterFirst.status, 'incomplete');
+    assert.equal(afterFirst.complete, false);
+    assert.equal(afterFirst.seenCovenants.length, 10);
+    assert.deepEqual(afterFirst.bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚']);
+    assert.equal(
+      afterFirst.message,
+      '已自动识别核心盟约 10/26（受限 5 项），请向下滚动游戏列表自动补齐剩余附加盟约。',
+    );
+
+    currentPage = 'sub';
+    await ocr.pollOnce();
+    assert.equal(stage2States[1].status, 'scanning');
+    assert.equal(stage2States[1].source, 'auto');
+    assert.equal(stage2States[1].stageLabel, '自动补扫中（已录 10/26）');
+    assert.deepEqual(stage2States[1].bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚']);
+
+    const afterSecond = getState();
+    assert.equal(afterSecond.status, 'ready');
+    assert.equal(afterSecond.complete, true);
+    assert.equal(afterSecond.stageLabel, '已读全 26/26');
+    assert.equal(afterSecond.seenCovenants.length, 26);
+    assert.deepEqual(afterSecond.bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚', '奥术', '奇迹']);
+    assert.ok(published.some(s => s.status === 'scanning' && s.stageLabel === '自动补扫中（已录 10/26）'));
+  } finally {
+    ocr.dispose();
   }
 });

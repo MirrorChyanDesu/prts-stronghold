@@ -65,15 +65,51 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
     : (sync.ocrComplete ? 100 : Math.max(0, Math.min(96, sync.ocrProgress || Math.round((sync.ocrSeenCount / 26) * 100))));
   const progressTone = scanning ? 'is-scanning' : (sync.ocrComplete ? 'is-complete' : 'is-partial');
   const progressLabel = sync.ocrStageLabel
-    || (scanning ? '正在隐藏悬浮窗并识别画面…' : sync.ocrComplete ? 'OCR 已读全' : `已识别 ${sync.ocrSeenCount}/26`);
+    || (scanning
+      ? (sync.ocrSource === 'auto' ? '自动扫描开局画面…' : '正在隐藏悬浮窗并识别画面…')
+      : sync.ocrComplete ? 'OCR 已读全' : `已识别 ${sync.ocrSeenCount}/26`);
+
+  let scanPill: { tone: 'is-monitoring' | 'is-scanning' | 'is-complete' | 'is-partial'; label: string; dot?: boolean } | null = null;
+  if (scanning && sync.ocrSource === 'auto') {
+    scanPill = { tone: 'is-scanning', label: '⚡ 自动扫描中…' };
+  } else if (scanning) {
+    scanPill = { tone: 'is-scanning', label: '手动识别中…' };
+  } else if (sync.syncSource === 'packet' && Boolean(sync.matchKey) && !noDownlinkFallback) {
+    scanPill = { tone: 'is-complete', label: '✓ 协议已复核' };
+  } else if (sync.syncSource === 'ocr' && sync.ocrComplete) {
+    scanPill = {
+      tone: 'is-complete',
+      label: sync.ocrStageLabel.includes('18/18') ? '✓ 已读全 18/18' : '✓ 已读全 26/26',
+    };
+  } else if (sync.syncSource === 'ocr' && !sync.ocrComplete) {
+    scanPill = { tone: 'is-partial', label: `↻ 待补齐 ${sync.ocrSeenCount}/26` };
+  } else if (!synced && sync.ocrAvailable && sync.liveRound === null) {
+    scanPill = { tone: 'is-monitoring', label: '自动监测中', dot: true };
+  }
 
   return (
     <section className="d-scan" aria-label="对局盟约自动同步与OCR兜底">
       <div className="d-scan-status" aria-live="polite">
-        <p className={toneClass}>
-          <Radio size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
-          {message}
-        </p>
+        {scanPill ? (
+          <>
+            <div className="d-scan-head">
+              <span className="d-scan-title">
+                <Radio size={12} />
+                <span>开局禁选同步</span>
+              </span>
+              <span className={`d-scan-pill ${scanPill.tone}`}>
+                {scanPill.dot && <i className="d-scan-dot" aria-hidden="true" />}
+                {scanPill.label}
+              </span>
+            </div>
+            <p className={toneClass}>{message}</p>
+          </>
+        ) : (
+          <p className={toneClass}>
+            <Radio size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
+            {message}
+          </p>
+        )}
         {showOcrProgress && (
           <div className={`d-ocr-progress ${progressTone}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressValue} aria-label={progressLabel}>
             <div className="d-ocr-progress-head">
@@ -94,7 +130,7 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
               onClick={onScanWindow}
               title="直接截取明日方舟窗口识别「1/3 确认本局信息」禁选（快捷键 Ctrl+Shift+F8）"
             >
-              <ScanLine size={12} />{scanning ? '识别中…' : 'OCR 识别画面'}
+              <ScanLine size={12} />{scanning ? (sync.ocrSource === 'auto' ? '自动扫描中…' : '识别中…') : 'OCR 识别画面'}
             </button>
           )}
           {sync.ocrAvailable && onScanClipboard && (

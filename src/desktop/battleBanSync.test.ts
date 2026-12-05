@@ -10,6 +10,7 @@ import {
   reconcileLiveGuideRound,
   resolvePacketSyncSnapshot,
   sanitizeDesktopOcrMessage,
+  type BattleBanSyncState,
   type CurrentGuideSyncState,
 } from './battleBanSync';
 import { readBattleReport } from './battleReportData';
@@ -522,4 +523,34 @@ test('sanitizeDesktopOcrMessage rewrites misleading legacy scroll prompt when on
     })),
     '请向下滚动查看其余附加盟约后再次扫描',
   );
+
+  // 4. Solo first-screen 10/26 scroll guidance is preserved and BattleBanSyncState tracks ocrSource
+  const soloFirstScreenMessage = '已自动识别核心盟约 10/26（受限 5 项），请向下滚动游戏列表自动补齐剩余附加盟约。';
+  assert.equal(
+    sanitizeDesktopOcrMessage(mkOcr({
+      message: soloFirstScreenMessage,
+      seenCovenants: Array.from({ length: 10 }, (_, i) => `核心${i + 1}`),
+      missingCovenants: Array.from({ length: 16 }, (_, i) => `附加${i + 1}`),
+    })),
+    soloFirstScreenMessage,
+  );
+  const sampleSyncState: BattleBanSyncState = {
+    available: true,
+    ocrAvailable: true,
+    status: 'listening',
+    matchKey: '',
+    bannedCovenants: [],
+    syncSource: null,
+    hasDownlink: false,
+    liveRound: null,
+    liveRoundConfirmed: false,
+    ocrStatus: 'scanning',
+    ocrSource: 'auto',
+    ocrMessage: '已检测到开局确认画面，正在自动扫描盟约与受限状态…',
+    ocrProgress: 38,
+    ocrStageLabel: '自动扫描开局画面…',
+    ocrSeenCount: 0,
+    ocrComplete: false,
+  };
+  assert.equal(sampleSyncState.ocrSource, 'auto');
 });

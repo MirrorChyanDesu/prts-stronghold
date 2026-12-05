@@ -657,8 +657,9 @@ function evaluateOcrLines(lines, bgra, width, height) {
   const flatText = (lines || []).map(words => (words || []).map(w => w.t).join('')).join(' ');
   const compactText = flatText.replace(/\s+/g, '');
   const isQuickMode = /极速模拟/.test(compactText);
-  const isSoloMode = !isQuickMode && /单人模拟|规程等级/.test(compactText);
-  const headerConfirmed = /确认.?局信息|核心盟约|附加盟约|极速模拟|单人模拟|规程等级|激活的盟约/.test(compactText);
+  const isSoloGroupChoice = /请选择一组|未被选择的盟约/.test(compactText);
+  const isSoloMode = !isQuickMode && (/单人模拟|规程等级/.test(compactText) || isSoloGroupChoice);
+  const headerConfirmed = /确认.?局信息|核心盟约|附加盟约|极速模拟|单人模拟|规程等级|激活的盟约/.test(compactText) || isSoloGroupChoice;
 
   const gridHits = new Map();
   const confirmedNames = new Set();
@@ -685,13 +686,38 @@ function evaluateOcrLines(lines, bgra, width, height) {
     if (gridState.size === 1) states.set(name, gridState);
   }
 
-  const cleanSet = new Set(COVENANT_NAMES.filter(name => states.get(name)?.size === 1));
+  let cleanSet = new Set(COVENANT_NAMES.filter(name => states.get(name)?.size === 1));
   if (!isQuickMode) {
-    const hits = [...gridHits.values()].filter(hit => cleanSet.has(hit.name));
-    const missingCore = CORE_COVENANTS.filter(name => !cleanSet.has(name));
+    let hits = [...gridHits.values()].filter(hit => cleanSet.has(hit.name));
+    let coreHits = hits.filter(hit => CORE_SET.has(hit.name));
+    let missingCore = CORE_COVENANTS.filter(name => !cleanSet.has(name));
+    if ((isSoloMode || isSoloGroupChoice) && missingCore.length === 1 && coreHits.length === 9) {
+      const avgCoreTh = coreHits.reduce((sum, hit) => sum + hit.th, 0) / coreHits.length;
+      const minCoreTop = Math.min(...coreHits.map(hit => hit.top));
+      const maxCoreTop = Math.max(...coreHits.map(hit => hit.top));
+      if (isSoloGroupChoice || (maxCoreTop - minCoreTop >= avgCoreTh * 1.8)) {
+        let activeCore = 0;
+        let bannedCore = 0;
+        for (const hit of coreHits) {
+          if (states.get(hit.name)?.has(-1)) bannedCore++;
+          else activeCore++;
+        }
+        if (activeCore === 5 && bannedCore === 4) {
+          states.set(missingCore[0], new Set([-1]));
+        } else if (activeCore === 4 && bannedCore === 5) {
+          states.set(missingCore[0], new Set([1]));
+        }
+        if (states.get(missingCore[0])?.size === 1) {
+          cleanSet = new Set(COVENANT_NAMES.filter(name => states.get(name)?.size === 1));
+          hits = [...gridHits.values()].filter(hit => cleanSet.has(hit.name));
+          coreHits = hits.filter(hit => CORE_SET.has(hit.name));
+          missingCore = CORE_COVENANTS.filter(name => !cleanSet.has(name));
+        }
+      }
+    }
     const missingSub = SUB_COVENANTS.filter(name => !cleanSet.has(name));
     const inferred = inferMissingGridCovenants(bgra, width, height,
-      hits.filter(hit => CORE_SET.has(hit.name)), hits.filter(hit => SUB_SET.has(hit.name)), missingCore, missingSub);
+      coreHits, hits.filter(hit => SUB_SET.has(hit.name)), missingCore, missingSub);
     for (const [name, inferredState] of Object.entries(inferred)) {
       states.set(name, new Set([inferredState]));
     }
@@ -724,6 +750,7 @@ function evaluateOcrLines(lines, bgra, width, height) {
     headerConfirmed,
     isQuickMode,
     isSoloMode,
+    isSoloGroupChoice,
     seenCovenants,
     bannedCovenants,
     missingCovenants,
@@ -1009,6 +1036,9 @@ function encodeImageForOcr(nativeImg) {
 }
 
 function formatIncompleteOcrMessage(merged) {
+  if (merged.isSoloMode && merged.coreCount >= 8 && merged.seenCovenants.length <= 14) {
+    return `已自动识别核心盟约 ${merged.seenCovenants.length}/26（受限 ${merged.bannedCovenants.length} 项），请向下滚动游戏列表自动补齐剩余附加盟约。`;
+  }
   const missingPreview = merged.missingCovenants.slice(0, 6).join('、') + (merged.missingCovenants.length > 6 ? '…' : '');
   const count = `已识别 ${merged.seenCovenants.length}/26（受限 ${merged.bannedCovenants.length} 项`;
   if (merged.isSoloMode && merged.missingCovenants.length >= 4) {
@@ -1269,6 +1299,9 @@ function installCovenantOcr({
     if (disposed || manualBusy || pollPromise || !autoPollEnabled || mainWindow.isDestroyed()) return;
     const seqAtStart = manualRequestSeq;
     let shouldFastRetry = false;
+    let emittedAutoScanning = false;
+    let publishedFinal = false;
+    let prevStableState = null;
     const run = (async () => {
       try {
         // Stage 1：极轻量 320×180 缩略图门控，日常带宽降低 ~97%，未命中时不抓 1080p
@@ -1303,6 +1336,24 @@ function installCovenantOcr({
           return;
         }
 
+        if (!state.complete) {
+          prevStableState = { ...state };
+          emittedAutoScanning = true;
+          publish({
+            status: 'scanning',
+            source: 'auto',
+            progress: accumulatedStates.size > 0
+              ? Math.max(36, Math.min(92, Math.round((accumulatedStates.size / 26) * 100)))
+              : 38,
+            stageLabel: accumulatedStates.size > 0
+              ? `自动补扫中（已录 ${accumulatedStates.size}/26）`
+              : '自动扫描开局画面…',
+            message: accumulatedStates.size > 0
+              ? `检测到画面滚动，正在自动补齐剩余盟约（已录 ${accumulatedStates.size}/26）…`
+              : '已检测到开局确认画面，正在自动扫描盟约与受限状态…',
+          });
+        }
+
         // Stage 2：优先抓游戏窗口，找不到时直接抓屏，后台轮询始终保持窗口可见。
         const captured = await captureGameOrScreen(true, { width: 1920, height: 1080 });
         if (!captured || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
@@ -1313,8 +1364,11 @@ function installCovenantOcr({
         const ocr = await runner.recognizePng(encodeImageForOcr(captured.image));
         if (disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
         const result = evaluateOcrLines(ocr.lines, bgra, size.width, size.height);
+        const coreSeenInResult = result.seenCovenants.filter(name => CORE_SET.has(name)).length;
         const canMergePartial = accumulatedStates.size > 0 && !state.complete && result.seenCovenants.length >= 4;
-        const validOpening = result.complete || (result.headerConfirmed && result.seenCovenants.length >= 16) || canMergePartial;
+        const validOpening = result.complete
+          || (result.headerConfirmed && (result.seenCovenants.length >= 16 || ((result.isSoloMode || result.isSoloGroupChoice) && coreSeenInResult >= 8)))
+          || canMergePartial;
         if (!validOpening) {
           lastMissAt = Date.now();
           if (gate.fingerprint === lastMissFingerprint) {
@@ -1364,6 +1418,7 @@ function installCovenantOcr({
         if (signature === lastAutoAppliedSignature) return;
         lastAutoAppliedSignature = signature;
 
+        publishedFinal = true;
         publish({
           id: `ocr-auto-${Date.now()}-${++autoPublishSeq}`,
           status: merged.complete ? 'ready' : 'incomplete',
@@ -1385,6 +1440,9 @@ function installCovenantOcr({
       } catch {
         // 后台静默探测忽略瞬时失败，不影响前台体验
       } finally {
+        if (emittedAutoScanning && !publishedFinal && !disposed && seqAtStart === manualRequestSeq) {
+          publish(prevStableState);
+        }
         if (pollPromise === run) pollPromise = null;
         if (shouldFastRetry && seqAtStart === manualRequestSeq) {
           scheduleFastRetry();
@@ -1508,6 +1566,7 @@ function installCovenantOcr({
   }
 
   function reset() {
+    manualRequestSeq++;
     clearFastRetry();
     lastAutoFingerprint = '';
     autoIncompleteCount = 0;

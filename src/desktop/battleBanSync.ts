@@ -246,6 +246,7 @@ export interface BattleBanSyncState {
   liveRound: number | null;
   liveRoundConfirmed: boolean;
   ocrStatus: CovenantOcrState['status'];
+  ocrSource: CovenantOcrState['source'];
   ocrMessage: string;
   ocrProgress: number;
   ocrStageLabel: string;
@@ -411,6 +412,7 @@ export function useBattleBanSync(
     liveRound: null,
     liveRoundConfirmed: false,
     ocrStatus: 'idle',
+    ocrSource: 'none',
     ocrMessage: '',
     ocrProgress: 0,
     ocrStageLabel: '',
@@ -473,6 +475,7 @@ export function useBattleBanSync(
           : (keepPreviousOcr ? 'ocr' : null);
       const ocrMatches = !clearOcrFields || (
         prev.ocrStatus === 'idle'
+        && prev.ocrSource === 'none'
         && prev.ocrMessage === ''
         && prev.ocrProgress === 0
         && prev.ocrStageLabel === ''
@@ -509,6 +512,7 @@ export function useBattleBanSync(
         ...(clearOcrFields
           ? {
               ocrStatus: 'idle' as const,
+              ocrSource: 'none' as const,
               ocrMessage: '',
               ocrProgress: 0,
               ocrStageLabel: '',
@@ -551,6 +555,7 @@ export function useBattleBanSync(
 
       const nextStageLabel = ocr.stageLabel || (ocr.complete ? '已读全' : (seenCount > 0 ? `已识别 ${seenCount}/26` : ''));
       const nextOcrMessage = sanitizeDesktopOcrMessage(ocr);
+      const nextOcrSource: CovenantOcrState['source'] = ocr.source ?? 'none';
       setState(prev => {
         const nextMatchKey = canApplyOcr ? (ocr.id || `ocr:${ocr.bannedCovenants.join(',')}`) : prev.matchKey;
         const nextBanned = canApplyOcr
@@ -560,6 +565,7 @@ export function useBattleBanSync(
         if (
           prev.ocrAvailable === true
           && prev.ocrStatus === ocr.status
+          && prev.ocrSource === nextOcrSource
           && prev.ocrMessage === nextOcrMessage
           && prev.ocrProgress === derivedProgress
           && prev.ocrStageLabel === nextStageLabel
@@ -575,6 +581,7 @@ export function useBattleBanSync(
           ...prev,
           ocrAvailable: true,
           ocrStatus: ocr.status,
+          ocrSource: nextOcrSource,
           ocrMessage: nextOcrMessage,
           ocrProgress: derivedProgress,
           ocrStageLabel: nextStageLabel,
@@ -649,6 +656,7 @@ export function useBattleBanSync(
       bannedCovenants: [],
       syncSource: null,
       ocrStatus: 'idle',
+      ocrSource: 'none',
       ocrMessage: '',
       ocrProgress: 0,
       ocrStageLabel: '',
@@ -662,6 +670,7 @@ export function useBattleBanSync(
     setState(prev => ({
       ...prev,
       ocrStatus: 'scanning',
+      ocrSource: 'manual',
       ocrProgress: 12,
       ocrStageLabel: '准备截取游戏画面',
       ocrMessage: '正在启动本机画面识别…',
@@ -673,6 +682,7 @@ export function useBattleBanSync(
       setState(prev => ({
         ...prev,
         ocrStatus: 'error',
+        ocrSource: 'manual',
         ocrProgress: 0,
         ocrStageLabel: '识别未完成',
         ocrMessage: 'OCR 识别调用失败，请重试。',
@@ -685,6 +695,7 @@ export function useBattleBanSync(
     setState(prev => ({
       ...prev,
       ocrStatus: 'scanning',
+      ocrSource: 'clipboard',
       ocrProgress: 12,
       ocrStageLabel: '读取剪贴板截图',
       ocrMessage: '正在识别剪贴板截图中的盟约…',
@@ -696,6 +707,7 @@ export function useBattleBanSync(
       setState(prev => ({
         ...prev,
         ocrStatus: 'error',
+        ocrSource: 'clipboard',
         ocrProgress: 0,
         ocrStageLabel: '识别未完成',
         ocrMessage: '剪贴板截图识别失败，请重试。',

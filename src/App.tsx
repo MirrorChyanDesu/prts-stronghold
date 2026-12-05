@@ -818,7 +818,15 @@ export default function App() {
   const telemetryLabel = banSync.npcapInstalled === false ? '未装 Npcap'
     : latestFeed?.restarting ? '自动重连中…'
       : banSync.status === 'listening'
-        ? (banSync.liveRound !== null ? `记录中 · R${String(banSync.liveRound).padStart(2, '0')}` : '记录中 · 待开局')
+        ? (banSync.liveRound !== null
+          ? `记录中 · R${String(banSync.liveRound).padStart(2, '0')}`
+          : banSync.ocrStatus === 'scanning'
+            ? '自动扫描禁选中…'
+            : banSync.syncSource === 'ocr' && banSync.ocrComplete
+              ? `记录中 · 已录 ${banSync.bannedCovenants.length} 禁选`
+              : banSync.syncSource === 'ocr' && banSync.ocrSeenCount > 0
+                ? `记录中 · 已录 ${banSync.ocrSeenCount}/26`
+                : '记录中 · 待开局')
         : banSync.status === 'connecting' ? '待进局'
           : banSync.status === 'waiting' ? '待游戏启动'
             : banSync.status === 'permission' ? '需管理员'
