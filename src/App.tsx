@@ -1347,7 +1347,7 @@ export default function App() {
 
       {/* 2b. Domain 02: Lineup Workshop (lazy-mounted once, kept alive across tab switches) */}
       {hasOpenedWorkshop && (
-        <DomainKeepAlivePanel className="d-ref-shell" active={activeDomain === 'workshop'}>
+        <DomainKeepAlivePanel active={activeDomain === 'workshop'}>
           <Suspense fallback={activeDomain === 'workshop' && <main className="desktop-page d-muted">正在打开阵容工坊…</main>}>
             <LineupWorkshopView
               visible={activeDomain === 'workshop'}
