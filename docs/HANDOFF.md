@@ -90,12 +90,12 @@ npm run build
   - **网页广场**：`https://plaza.prts325.top`（现网 Version **`8c99a856-f22b-4295-869d-4c6eab390ce5`**，已上线 `v301-hotupdate-cutoff-v2` 公告明确 `v3.0.0` 为最后一版热更、后续热更仅推 `v3.0.1`）。
   - **阿里云 OSS 国内镜像桶（热更加速主源）**：仅保留 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`（仅 `releases/*` 匿名只读）；深圳 3 个历史旧桶已清空并删除。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I 共 **29 套**可见线上阵容 + 序列 0 历史 41 套。
-  - **KV + OSS `stable` 热更现网（双源实包 `size + sha256 + origin=kv` 已验通）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9`（`hot-300-p9-w`）｜ `3.0.1` → `3.0.1-p1`（`hot-301-p1-w`）｜ `3.1.0` → **`3.1.0-p20`**（`hot-312-p3-w`）｜ `3.1.1` → **`3.1.1-p8`**（`hot-312-p3-w`）｜ `3.1.2` → **`3.1.2-p3`**（`hot-312-p3-w`）
-    - `stronghold/android`：`3.0.0` → `3.0.0-p7`（`hot-300-p7-a`）｜ `3.0.1` → `3.0.1-p1`（`hot-301-p1-a`）｜ `3.1.0` → `3.1.0-p7`（`hot-310-p12-a`）
-    - `telemetry/win`：`3.0.0` → `3.0.0-p7`（`hot-300-p8-lite-w`）｜ `3.0.1` → `null` ｜ `3.1.0` → `null` ｜ `3.1.2` → **`3.1.2-p3`**（`hot-312-p3-lite-w`）
-    - `telemetry/android`：`3.0.0` → `3.0.0-p6`（`hot-300-p7-lite-a3`）｜ `3.0.1` → `null` ｜ `3.1.0` → `null`
-  - **本机测试底壳与公开安装包状态**：本机 `release/test-3.1.2/` 已同步刷新 `PRTS-Stronghold-Full-3.1.2-Win64.exe` 与 `PRTS-Stronghold-Lite-3.1.2-Win64.exe`；公开 GitHub Release `v3.0.1` 保持不变，**未获用户明确放量指令前一律只推 `3.1.x` 测试通道**。
+  - **KV + OSS `stable` 热更现网（早期测试壳 `3.1.0` / `3.1.1` 清单条目及旧包已全量清空，仅留 `3.1.2` 唯一测试端）**：
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9`（`hot-300-p9-w`）｜ `3.0.1` → `3.0.1-p1`（`hot-301-p1-w`）｜ `3.1.2` → **`3.1.2-p3`**（`hot-312-p3-w`）
+    - `stronghold/android`：`3.0.0` → `3.0.0-p7`（`hot-300-p7-a`）｜ `3.0.1` → `3.0.1-p1`（`hot-301-p1-a`）
+    - `telemetry/win`：`3.0.0` → `3.0.0-p7`（`hot-300-p8-lite-w`）｜ `3.1.2` → **`3.1.2-p3`**（`hot-312-p3-lite-w`）
+    - `telemetry/android`：`3.0.0` → `3.0.0-p6`（`hot-300-p7-lite-a3`）
+  - **本机测试底壳与公开安装包状态**：本机旧测试目录 `release/v3.1.0/`、`release/v3.1.1/` 已清理，仅保留 `release/test-3.1.2/`（`PRTS-Stronghold-Full-3.1.2-Win64.exe` 与 `PRTS-Stronghold-Lite-3.1.2-Win64.exe`）；公开 GitHub Release `v3.0.1` 保持不变，**未获用户明确放量指令前一律只推 `3.1.2` 测试通道**。
 - **近期核心改动（12-04 ~ 12-06）**：
   - `d10fc7a`..`734756a`：上线网页广场 `05 留言板`、全端三档护眼字号、跟打双栏阶段预告与转职卡，桌面盟约 OCR 网格补全 `26/26` 与桌面 HUD 透明区域自动穿透。
   - `0fcc878`..`7a06da4`：升级开局零按键自动录 Ban 4 阶段灯轨、根治主界面假阳性闪烁，新增穿透商店描框与深黑底大号发光亮字悬浮标。

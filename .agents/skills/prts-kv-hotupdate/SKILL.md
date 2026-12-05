@@ -2,19 +2,19 @@
 name: prts-kv-hotupdate
 description: >-
   Build, upload, merge, and verify Aliyun OSS + Cloudflare KV dual-source hot-update patches
-  for PRTS Stronghold and Stronghold Lite across active native versions (3.1.0 test -> 3.0.0 public).
-  Activate ONLY when pushing a hot-update per user instruction or authorized 3.1.0 self-test flow.
+  for PRTS Stronghold and Stronghold Lite across active native versions (3.1.2 test -> 3.0.x public).
+  Activate ONLY when pushing a hot-update per user instruction or authorized 3.1.2 self-test flow.
 ---
 
 # PRTS Cloudflare KV 热更新标准作业流程（SOP）
 
 ## 适用触发场景
-- **双层通道体系（旧版 `2.2.0` / `2.2.3` / `2.4.0` 已全部退役清空）**：
-  1. **`3.1.0`（超级管理 + 测试端）**：桌面完整版改动验证通过后，已授权自动推 `stronghold/win` `3.1.0` 测试端（补丁号从 `3.1.0-p1` 起算）；
-  2. **`3.0.0`（全四端公开最新版）**：测试端验收无误并获用户明确放量指令后，直接向 `3.0.0`（`stronghold/win`、`stronghold/android`、`telemetry/win`、`telemetry/android`）推包放量（补丁号从 `3.0.0-p1` 起算）。
+- **双层通道体系（旧版 `2.2.0` / `2.2.3` / `2.4.0` 及早期测试壳 `3.1.0` / `3.1.1` 已全部退役清空）**：
+  1. **`3.1.2`（唯一活跃测试端）**：桌面端改动验证通过后，仅向 `3.1.2`（`stronghold/win`、`telemetry/win`，补丁号 `3.1.2-p<N>`）推送测试热更，不再向已退役的 `3.1.0` / `3.1.1` 写条目；
+  2. **`3.0.0` / `3.0.1`（全四端公开版）**：测试端验收无误并获用户明确放量指令后，按用户指定公开版本范围推包放量（注意 `v3.0.0` 已公告为最后一版兼容热更，后续公开热更默认面向 `3.0.1`）。
 
 ## 执行步骤
-1. **拉取线上现网基线**：用 `curl.exe -4` 请求各目标平台 `GET /v1/manifest.json?product=<p>&platform=<pl>&channel=stable&native=<ver>`，原样保存非本次升级版本的 `uiByNative` 条目（如推 `3.1.0` 测试端时锁死 `3.0.0`；推 `3.0.0` 公开版时锁死更高或已测的 `3.1.0` 条目）。
+1. **拉取线上现网基线**：用 `curl.exe -4` 请求各目标平台 `GET /v1/manifest.json?product=<p>&platform=<pl>&channel=stable&native=<ver>`，原样保存非本次升级版本的 `uiByNative` 条目（如推 `3.1.2` 测试端时锁死 `3.0.0` / `3.0.1`；推公开版时锁死 `3.1.2` 条目）。
 2. **盘点底壳缺失增量资源**：对比 `v3.0.0` / `v3.1.0` 原生底壳构建基线提交（`9c42bbf`）至当前 `HEAD` 新增的被默认排除目录文件：
    `git -c core.quotepath=false diff --name-only --diff-filter=A 9c42bbf..HEAD -- public/assets/avatars public/assets/battlefields public/assets/strategies public/assets/bonds`
    去掉 `public/` 前缀后拼入 `--include-assets`（连续发补丁时每次都必须完整携带，防止槽位替换丢图）。
