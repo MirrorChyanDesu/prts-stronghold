@@ -371,7 +371,69 @@ function sameNpcapInstall(a: NpcapInstallState | undefined, b: NpcapInstallState
   return a.status === b.status && a.message === b.message && a.canFallbackCompat180 === b.canFallbackCompat180;
 }
 
+const CORE_COVENANT_ORDER = [
+  '炎', '萨尔贡', '阿戈尔', '叙拉古', '卡西米尔', '维多利亚', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚',
+] as const;
+const SUB_COVENANT_ORDER = [
+  '精准', '远见', '投资人', '突袭', '不屈', '调和', '协防干员', '独行', '绝技', '聚合',
+  '奥术', '迅捷', '灵巧', '坚守', '助力', '奇迹',
+] as const;
+const ALL_COVENANT_ORDER = [...CORE_COVENANT_ORDER, ...SUB_COVENANT_ORDER];
+const CORE_COVENANT_SET = new Set<string>(CORE_COVENANT_ORDER);
 const LEGACY_OCR_SCROLL_HINT = '请向下滚动查看其余附加盟约后再次扫描';
+
+/**
+ * 面向存量桌面底壳（如 3.1.0 / 3.1.1）的前端热更补强：
+ * 单人规程核心盟约为固定 5 激活 vs 5 受限（总受限 >= 8，区别于双人模式固定 4~5 项受限）。
+ * 当旧底壳已识别 25/26、仅漏单字「炎」等 1 个核心盟约时，前端直接补齐第 10 个核心盟约并升级为 26/26 已读全。
+ */
+export function upgradeLegacySoloOcrState(ocr: CovenantOcrState): CovenantOcrState {
+  if (
+    ocr.complete
+    || ocr.status !== 'incomplete'
+    || !Array.isArray(ocr.seenCovenants)
+    || ocr.seenCovenants.length !== 25
+    || !Array.isArray(ocr.missingCovenants)
+    || ocr.missingCovenants.length !== 1
+    || !Array.isArray(ocr.bannedCovenants)
+    || ocr.bannedCovenants.length < 8
+  ) {
+    return ocr;
+  }
+  const missingCore = ocr.missingCovenants[0];
+  if (!CORE_COVENANT_SET.has(missingCore)) return ocr;
+  const seenSet = new Set(ocr.seenCovenants);
+  const bannedSet = new Set(ocr.bannedCovenants);
+  let activeCoreCount = 0;
+  let bannedCoreCount = 0;
+  for (const core of CORE_COVENANT_ORDER) {
+    if (!seenSet.has(core)) continue;
+    if (bannedSet.has(core)) bannedCoreCount++;
+    else activeCoreCount++;
+  }
+  if (activeCoreCount === 5 && bannedCoreCount === 4) {
+    bannedSet.add(missingCore);
+  } else if (activeCoreCount === 4 && bannedCoreCount === 5) {
+    bannedSet.delete(missingCore);
+  } else {
+    return ocr;
+  }
+  const nextBanned = ALL_COVENANT_ORDER.filter(name => bannedSet.has(name));
+  const prefix = ocr.source === 'auto' ? '已自动识别本局' : '已识别本局';
+  const stageLabel = ocr.source === 'auto' ? '已自动读全 26/26' : '已读全 26/26';
+  return {
+    ...ocr,
+    id: `${ocr.id || 'ocr'}:solo26`,
+    status: 'ready',
+    complete: true,
+    progress: 100,
+    stageLabel,
+    bannedCovenants: nextBanned,
+    seenCovenants: [...ALL_COVENANT_ORDER],
+    missingCovenants: [],
+    message: `${prefix} ${nextBanned.length} 项受限盟约（26/26 已读全）：${nextBanned.join('、')}。`,
+  };
+}
 
 /**
  * 清洗旧版桌面底壳传来的误导性 OCR 提示：
@@ -542,8 +604,9 @@ export function useBattleBanSync(
     let mounted = true;
     let changed = false;
 
-    const acceptOcr = (ocr: CovenantOcrState) => {
+    const acceptOcr = (rawOcr: CovenantOcrState) => {
       if (!mounted) return;
+      const ocr = upgradeLegacySoloOcrState(rawOcr);
       const canApplyOcr = (ocr.status === 'ready' || ocr.status === 'incomplete')
         && ocr.seenCovenants.length > 0
         && (!packetActiveRef.current || ocr.source === 'manual' || ocr.source === 'clipboard');

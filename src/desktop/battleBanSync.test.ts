@@ -10,6 +10,7 @@ import {
   reconcileLiveGuideRound,
   resolvePacketSyncSnapshot,
   sanitizeDesktopOcrMessage,
+  upgradeLegacySoloOcrState,
   type BattleBanSyncState,
   type CurrentGuideSyncState,
 } from './battleBanSync';
@@ -553,4 +554,60 @@ test('sanitizeDesktopOcrMessage rewrites misleading legacy scroll prompt when on
     ocrComplete: false,
   };
   assert.equal(sampleSyncState.ocrSource, 'auto');
+});
+
+test('upgradeLegacySoloOcrState completes 25/26 Solo 5v5 missing core covenant for hot-updated 3.1.x shells', () => {
+  const seenWithoutYan = [
+    '萨尔贡', '阿戈尔', '叙拉古', '卡西米尔', '维多利亚', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚',
+    '精准', '远见', '投资人', '突袭', '不屈', '调和', '协防干员', '独行', '绝技', '聚合',
+    '奥术', '迅捷', '灵巧', '坚守', '助力', '奇迹',
+  ];
+
+  // 1. 5 active core + 4 banned core -> missing '炎' inferred as banned (total 10 bans, 26/26 ready)
+  const upgradedBanned = upgradeLegacySoloOcrState({
+    id: 'ocr-solo-raw',
+    status: 'incomplete',
+    source: 'auto',
+    message: '已识别 25/26（受限 9 项；未看清：炎）',
+    complete: false,
+    bannedCovenants: ['萨尔贡', '叙拉古', '乌萨斯', '伊比利亚', '远见', '聚合', '奥术', '坚守', '奇迹'],
+    seenCovenants: seenWithoutYan,
+    missingCovenants: ['炎'],
+  });
+  assert.equal(upgradedBanned.complete, true);
+  assert.equal(upgradedBanned.status, 'ready');
+  assert.equal(upgradedBanned.progress, 100);
+  assert.equal(upgradedBanned.seenCovenants.length, 26);
+  assert.deepEqual(upgradedBanned.missingCovenants, []);
+  assert.equal(upgradedBanned.bannedCovenants.includes('炎'), true);
+  assert.equal(upgradedBanned.bannedCovenants.length, 10);
+
+  // 2. 4 active core + 5 banned core -> missing '炎' inferred as active (total 10 bans unchanged, 26/26 ready)
+  const upgradedActive = upgradeLegacySoloOcrState({
+    id: 'ocr-solo-active',
+    status: 'incomplete',
+    source: 'manual',
+    message: '已识别 25/26',
+    complete: false,
+    bannedCovenants: ['萨尔贡', '叙拉古', '乌萨斯', '伊比利亚', '莱塔尼亚', '远见', '聚合', '奥术', '坚守', '奇迹'],
+    seenCovenants: seenWithoutYan,
+    missingCovenants: ['炎'],
+  });
+  assert.equal(upgradedActive.complete, true);
+  assert.equal(upgradedActive.status, 'ready');
+  assert.equal(upgradedActive.bannedCovenants.includes('炎'), false);
+  assert.equal(upgradedActive.bannedCovenants.length, 10);
+
+  // 3. Coop 4-ban incomplete state -> never falsely upgraded
+  const coopIncomplete: CovenantOcrState = {
+    id: 'ocr-coop',
+    status: 'incomplete',
+    source: 'auto',
+    message: '已识别 25/26',
+    complete: false,
+    bannedCovenants: ['萨尔贡', '叙拉古', '远见', '聚合'],
+    seenCovenants: seenWithoutYan,
+    missingCovenants: ['炎'],
+  };
+  assert.equal(upgradeLegacySoloOcrState(coopIncomplete), coopIncomplete);
 });
