@@ -224,23 +224,24 @@ html.prts-game-overlay #root {
   border-bottom-right-radius: 6px;
 }
 
-/* Centered floating callout banner above card (never covers Tier or Coin Price) */
+/* Centered floating callout capsule above card — deep obsidian backdrop + luminous neon/white text */
 .go-callout {
   position: absolute;
-  top: -34px;
+  top: -36px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 11px;
+  justify-content: center;
+  padding: 4px 13px;
   border-radius: 6px;
-  border: 2px solid rgba(5, 8, 14, 0.96);
-  font-size: 13.5px;
+  background: rgba(6, 9, 15, 0.95);
+  border: 2px solid var(--go-callout-tip, #ffe600);
+  font-size: 16px;
   font-weight: 900;
   line-height: 1.2;
-  letter-spacing: 0.015em;
+  letter-spacing: 0.05em;
   white-space: nowrap;
   pointer-events: none;
   --go-callout-tip: #ffe600;
@@ -250,15 +251,9 @@ html.prts-game-overlay #root {
   flex: none;
 }
 
-.go-callout-name {
-  flex: none;
-  padding-left: 5px;
-  border-left: 1.5px solid rgba(5, 8, 14, 0.35);
-}
-
 .go-callout-arrow {
   position: absolute;
-  bottom: -6px;
+  bottom: -7px;
   left: 50%;
   transform: translateX(-50%);
   width: 0;
@@ -266,53 +261,80 @@ html.prts-game-overlay #root {
   border-left: 6px solid transparent;
   border-right: 6px solid transparent;
   border-top: 6px solid var(--go-callout-tip, #ffe600);
-  filter: drop-shadow(0 1.5px 0 rgba(5, 8, 14, 0.96));
+  filter: drop-shadow(0 1.5px 0 rgba(4, 6, 10, 0.98));
   pointer-events: none;
 }
 
 .go-callout[data-tier="triple"] {
-  background: linear-gradient(135deg, #fff36b 0%, #ffb800 55%, #ff6a00 100%);
-  color: #080a0f;
-  --go-callout-tip: #ff9c00;
+  background: linear-gradient(180deg, rgba(153, 27, 27, 0.97) 0%, rgba(88, 16, 8, 0.97) 100%);
+  color: #ffffff;
+  --go-callout-tip: #ffe600;
+  border-color: #ffe600;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.98),
+    0 0 10px rgba(255, 230, 0, 0.65);
   box-shadow:
-    0 0 18px 2px rgba(255, 204, 0, 0.85),
-    0 4px 12px rgba(0, 0, 0, 0.65);
+    0 0 0 1.5px rgba(4, 6, 10, 0.96),
+    0 0 18px 2px rgba(255, 204, 0, 0.8),
+    0 4px 12px rgba(0, 0, 0, 0.78);
 }
 
 .go-callout[data-tier="key"] {
-  background: linear-gradient(135deg, #fff580 0%, #ffe600 100%);
-  color: #080a0f;
+  background: rgba(8, 10, 15, 0.96);
+  color: #fff04d;
   --go-callout-tip: #ffe600;
+  border-color: #ffe600;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.98),
+    0 0 10px rgba(255, 230, 0, 0.58);
   box-shadow:
-    0 0 16px 2px rgba(255, 230, 0, 0.78),
-    0 4px 12px rgba(0, 0, 0, 0.62);
+    0 0 0 1.5px rgba(4, 6, 10, 0.96),
+    0 0 16px 2px rgba(255, 230, 0, 0.72),
+    0 4px 12px rgba(0, 0, 0, 0.78);
 }
 
 .go-callout[data-tier="track"] {
-  background: linear-gradient(135deg, #5fffd2 0%, #00e599 100%);
-  color: #04140e;
-  --go-callout-tip: #00e599;
+  background: rgba(5, 14, 12, 0.96);
+  color: #5fffd2;
+  --go-callout-tip: #00f5a0;
+  border-color: #00f5a0;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.98),
+    0 0 10px rgba(0, 245, 160, 0.55);
   box-shadow:
-    0 0 16px 2px rgba(0, 245, 160, 0.72),
-    0 4px 12px rgba(0, 0, 0, 0.6);
+    0 0 0 1.5px rgba(4, 6, 10, 0.96),
+    0 0 15px 2px rgba(0, 245, 160, 0.68),
+    0 4px 12px rgba(0, 0, 0, 0.76);
 }
 
 .go-callout[data-tier="covenant"] {
-  background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
-  color: #04131d;
+  background: rgba(5, 12, 20, 0.96);
+  color: #7dd3fc;
   --go-callout-tip: #38bdf8;
+  border-color: #38bdf8;
+  font-size: 15px;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.98),
+    0 0 8px rgba(56, 189, 248, 0.5);
   box-shadow:
-    0 0 14px 2px rgba(56, 189, 248, 0.68),
-    0 4px 12px rgba(0, 0, 0, 0.58);
+    0 0 0 1.5px rgba(4, 6, 10, 0.96),
+    0 0 14px 2px rgba(56, 189, 248, 0.62),
+    0 4px 12px rgba(0, 0, 0, 0.75);
 }
 
 .go-callout[data-tier="hold"] {
-  background: linear-gradient(135deg, #e9d5ff 0%, #c084fc 100%);
-  color: #160521;
+  background: rgba(14, 7, 22, 0.96);
+  color: #f3e8ff;
   --go-callout-tip: #c084fc;
+  border-color: #c084fc;
+  font-size: 15px;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.98),
+    0 0 8px rgba(192, 132, 252, 0.5);
   box-shadow:
-    0 0 14px 2px rgba(192, 132, 252, 0.65),
-    0 4px 12px rgba(0, 0, 0, 0.58);
+    0 0 0 1.5px rgba(4, 6, 10, 0.96),
+    0 0 14px 2px rgba(192, 132, 252, 0.58),
+    0 4px 12px rgba(0, 0, 0, 0.75);
 }
 
 /* Bottom-right concise telemetry subtag (owned / pool remaining) */
@@ -350,23 +372,28 @@ html.prts-game-overlay #root {
 
 .go-upgrade-badge {
   position: absolute;
-  top: -34px;
+  top: -36px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
-  padding: 4px 11px;
+  padding: 4px 13px;
   border-radius: 6px;
-  background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
-  border: 2px solid rgba(5, 8, 14, 0.96);
-  color: #04131d;
-  font-size: 13.5px;
+  background: rgba(5, 13, 22, 0.96);
+  border: 2px solid #38bdf8;
+  color: #e0f2fe;
+  font-size: 15.5px;
   font-weight: 900;
   line-height: 1.2;
+  letter-spacing: 0.04em;
   white-space: nowrap;
   --go-callout-tip: #38bdf8;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.98),
+    0 0 10px rgba(56, 189, 248, 0.55);
   box-shadow:
-    0 0 16px 2px rgba(56, 189, 248, 0.75),
-    0 4px 12px rgba(0, 0, 0, 0.62);
+    0 0 0 1.5px rgba(4, 6, 10, 0.96),
+    0 0 16px 2px rgba(56, 189, 248, 0.72),
+    0 4px 12px rgba(0, 0, 0, 0.76);
 }
 
 /* Calibration wireframe preview */

@@ -900,18 +900,18 @@ test('buildGameOverlayPayload enforces prep gate, autoTriple, stopOnGold, hold, 
   // Equip at protocol slot 4 mapped to visualSlot 1 (equip-tail)
   assert.equal(byName.get('终极维式重锤')?.visualSlot, 1);
   assert.equal(byName.get('终极维式重锤')?.tier, 'key');
-  assert.equal(byName.get('终极维式重锤')?.badge, '★ 必拿核心');
+  assert.equal(byName.get('终极维式重锤')?.badge, '★ 核心');
 
   // 风絮: 2 normal copies + autoTriple -> triple!
   assert.equal(byName.get('风絮')?.visualSlot, 2);
   assert.equal(byName.get('风絮')?.tier, 'triple');
-  assert.equal(byName.get('风絮')?.badge, '🔥 差1精锐!');
+  assert.equal(byName.get('风絮')?.badge, '★ 差1精锐');
   assert.equal(byName.get('风絮')?.subtag, '已有2 · 余6');
 
   // 砾: 2 normal copies + mode='hold' -> hold guard!
   assert.equal(byName.get('砾')?.visualSlot, 3);
   assert.equal(byName.get('砾')?.tier, 'hold');
-  assert.equal(byName.get('砾')?.badge, '🔒 卡普勿合');
+  assert.equal(byName.get('砾')?.badge, '勿合');
   assert.equal(byName.get('砾')?.subtag, '已有2 · 余8');
 
   // 仇白: already golden + stopOnGold=true -> suppressed!
@@ -920,7 +920,7 @@ test('buildGameOverlayPayload enforces prep gate, autoTriple, stopOnGold, hold, 
   // 幽灵鲨: non-targeted, non-banned, non-golden sharing 阿戈尔 -> covenant transition!
   assert.equal(byName.get('幽灵鲨')?.visualSlot, 5);
   assert.equal(byName.get('幽灵鲨')?.tier, 'covenant');
-  assert.equal(byName.get('幽灵鲨')?.badge, '⚡ 凑·阿戈尔');
+  assert.equal(byName.get('幽灵鲨')?.badge, '凑·阿戈尔');
   assert.equal(byName.get('幽灵鲨')?.subtag, '余9');
 
   // 3. Lite mode never emits upgradeTargetLevel
@@ -982,10 +982,10 @@ test('buildGameOverlayPayload NEVER highlights unrelated non-target 2-copy opera
   assert.equal(byName.has('星源'), false, 'Non-target 2-copy 星源 must NOT be highlighted by autoTriple');
   // Targeted 2-copy 风絮 IS upgraded to triple!
   assert.equal(byName.get('风絮')?.tier, 'triple');
-  assert.equal(byName.get('风絮')?.badge, '🔥 差1精锐!');
+  assert.equal(byName.get('风絮')?.badge, '★ 差1精锐');
   // Selected-covenant 2-copy 幽灵鲨 IS upgraded to triple!
   assert.equal(byName.get('幽灵鲨')?.tier, 'triple');
-  assert.equal(byName.get('幽灵鲨')?.badge, '🔥 差1精锐!');
+  assert.equal(byName.get('幽灵鲨')?.badge, '★ 差1精锐');
 });
 
 test('comp-scoped overrides isolate comp targets from freestyle/wishlist and reset cleanly on comp enter/switch/re-select', () => {
@@ -1111,14 +1111,14 @@ test('GameOverlayApp renders board+shop layers, all 5 marker tiers, upgrade box,
   assert.match(html, /data-dragging="1"/);
   assert.match(html, /go-callout/);
   assert.match(html, /go-callout-badge/);
-  assert.match(html, /go-callout-name/);
   assert.match(html, /go-callout-arrow/);
-  assert.match(html, /🔥 差1精锐!/);
-  assert.match(html, /★ 必拿核心/);
-  assert.match(html, /🎯 阵容目标/);
-  assert.match(html, /⚡ 凑·炎/);
-  assert.match(html, /🔒 卡普勿合/);
-  assert.match(html, /升本 → 4级/);
+  assert.doesNotMatch(html, /go-callout-name/);
+  assert.match(html, /★ 差1精锐/);
+  assert.match(html, /★ 核心/);
+  assert.match(html, /拿牌/);
+  assert.match(html, /凑·炎/);
+  assert.match(html, /勿合/);
+  assert.match(html, /升 4 本/);
   // All 5 card frames + 1 upgrade box = 6 frames × 4 corners = 24 tactical L-brackets
   assert.equal((html.match(/go-corner /g) ?? []).length, 24);
   assert.match(html, /商店槽位校准预览 · UI 95%/);
@@ -1254,7 +1254,7 @@ test('buildGameOverlayPayload respects disabled/offline/empty/autoTriple=false/s
   assert.equal(res.shopMarkers.length, 1);
   assert.equal(res.shopMarkers[0].name, '风絮');
   assert.equal(res.shopMarkers[0].tier, 'track');
-  assert.equal(res.shopMarkers[0].badge, '🎯 目标抓牌');
+  assert.equal(res.shopMarkers[0].badge, '拿牌');
   assert.equal(res.shopMarkers[0].subtag, '');
 });
 

@@ -1702,7 +1702,7 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
     return parts.join(' · ');
   };
 
-  const trackBadge = input.hasExplicitComp ? '🎯 阵容目标' : '🎯 目标抓牌';
+  const trackBadge = '拿牌';
   const shopMarkers: ShopOverlayCardMarker[] = [];
 
   for (const { good, visualSlot } of visualGoods) {
@@ -1718,7 +1718,7 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
         cleanName ? (ownedEquipByName.get(cleanName) ?? 0) : 0,
       );
       const tier: ShopOverlayMarkerTier = target.mode === 'key' ? 'key' : 'track';
-      const badge = target.mode === 'key' ? '★ 必拿核心' : trackBadge;
+      const badge = target.mode === 'key' ? '★ 核心' : trackBadge;
       shopMarkers.push({
         visualSlot,
         kind: 'equip',
@@ -1767,13 +1767,13 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
       let badge: string;
       if (target.mode === 'hold' && ownedNormal >= 2) {
         tier = 'hold';
-        badge = '🔒 卡普勿合';
+        badge = '勿合';
       } else if (prefs.autoTriple && ownedNormal >= 2 && target.mode !== 'hold') {
         tier = 'triple';
-        badge = '🔥 差1精锐!';
+        badge = '★ 差1精锐';
       } else if (target.mode === 'key') {
         tier = 'key';
-        badge = '★ 必拿核心';
+        badge = '★ 核心';
       } else {
         tier = 'track';
         badge = trackBadge;
@@ -1805,7 +1805,7 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
           kind: 'operator',
           name: good.name,
           tier: isTriple ? 'triple' : 'covenant',
-          badge: isTriple ? '🔥 差1精锐!' : `⚡ 凑·${matchedCov}`,
+          badge: isTriple ? '★ 差1精锐' : `凑·${matchedCov}`,
           subtag,
         });
       }
