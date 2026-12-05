@@ -1,12 +1,19 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useId, useMemo, useState } from 'react';
-import { AlertTriangle, Layers, Lock, RefreshCw, Search, Sparkles, Star, Store } from 'lucide-react';
+import { AlertTriangle, Crosshair, Layers, Lock, RefreshCw, Search, Sparkles, Star, Store } from 'lucide-react';
 import { REPORT_SEATS, type BattleReport } from './battleReportData';
 import { seatDisplayText } from './BattleReportPanels';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
 import { computeEquipOdds, computeOperatorOdds, computeWishlistSummary } from './deckPoolMath';
 import { EquipIcon } from './EquipIcon';
 import { formatAxisNumber, niceTicks, PRTS_CHART, PRTS_FONT_NUM, PRTS_FONT_SANS } from './prtsChartKit';
+import {
+  onDeckPoolClearAllWish,
+  onDeckPoolToggleWish,
+  readShopTargetUserState,
+  seedWishlistFromShopTargets,
+  SHOP_TARGETS_STORAGE_KEY,
+} from './shopTargetStore';
 
 export interface PersistedWishlist {
   chars: string[];
@@ -20,6 +27,18 @@ export function buildDeckMatchKey(report?: BattleReport | null): string {
   return report
     ? `${report.match ?? 'live'}:${report.mode || 'std'}:${report.bannedCovenants.slice().sort().join(',')}`
     : 'none';
+}
+
+export function hasPersistedWishlist(matchKey: string): boolean {
+  if (!matchKey || matchKey === 'none') return false;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      return localStorage.getItem(WISHLIST_STORAGE_PREFIX + matchKey) !== null;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return wishlistMemoryCache.has(matchKey);
 }
 
 export function readPersistedWishlist(matchKey: string, forceFresh = false): PersistedWishlist {
@@ -56,6 +75,13 @@ export function writePersistedWishlist(matchKey: string, data: PersistedWishlist
     }
   } catch {
     // ignore storage quota errors
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new Event('prts-shop-targets-change'));
+    } catch {
+      // ignore event dispatch errors in minimal environments
+    }
   }
 }
 
@@ -107,11 +133,15 @@ export function BattleReportDeckPool({
   suggestedOperatorNames = [],
   suggestedEquipNames = [],
   compTitle = '',
+  compTargetIds,
+  onOpenShopTargets,
 }: {
   report?: BattleReport;
   suggestedOperatorNames?: string[];
   suggestedEquipNames?: string[];
   compTitle?: string;
+  compTargetIds?: readonly string[];
+  onOpenShopTargets?: () => void;
 }) {
   const pool = report?.deckPool ?? null;
   const selfSeat = report?.self ?? (pool?.isSingle ? 1 : null);
@@ -121,36 +151,71 @@ export function BattleReportDeckPool({
 
   const gridId = useId();
   const matchKey = buildDeckMatchKey(report);
+  const readEffectiveWishlist = (mk: string): PersistedWishlist => {
+    const saved = readPersistedWishlist(mk, true);
+    if (saved.chars.length > 0 || saved.traps.length > 0 || !mk || mk === 'none' || hasPersistedWishlist(mk)) {
+      return saved;
+    }
+    const custom = readShopTargetUserState().customEntries;
+    if (!custom.length) return saved;
+    return {
+      chars: [...new Set(custom.filter(e => e.kind === 'operator' && e.id).map(e => e.id))],
+      traps: [...new Set(custom.filter(e => e.kind === 'equip' && e.id).map(e => e.id))],
+    };
+  };
+
   const [manualLevel, setManualLevel] = useState<number | null>(null);
-  const [wishChars, setWishChars] = useState<string[]>(() => readPersistedWishlist(matchKey).chars);
-  const [wishTraps, setWishTraps] = useState<string[]>(() => readPersistedWishlist(matchKey).traps);
+  const [wishChars, setWishChars] = useState<string[]>(() => readEffectiveWishlist(matchKey).chars);
+  const [wishTraps, setWishTraps] = useState<string[]>(() => readEffectiveWishlist(matchKey).traps);
   const [browseTab, setBrowseTab] = useState<'operators' | 'equips'>('operators');
   const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
   const [query, setQuery] = useState('');
 
   useEffect(() => {
-    const saved = readPersistedWishlist(matchKey);
+    if (matchKey && matchKey !== 'none' && !hasPersistedWishlist(matchKey)) {
+      seedWishlistFromShopTargets(matchKey);
+    }
+    const saved = readEffectiveWishlist(matchKey);
     setWishChars(saved.chars);
     setWishTraps(saved.traps);
   }, [matchKey]);
 
-  const updateWishChars = (updater: (prev: string[]) => string[]) => {
-    setWishChars(prev => {
-      const next = updater(prev);
-      writePersistedWishlist(matchKey, { chars: next, traps: wishTraps });
-      return next;
-    });
-  };
-  const updateWishTraps = (updater: (prev: string[]) => string[]) => {
-    setWishTraps(prev => {
-      const next = updater(prev);
-      writePersistedWishlist(matchKey, { chars: wishChars, traps: next });
-      return next;
-    });
-  };
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromStorage = () => {
+      const saved = readEffectiveWishlist(matchKey);
+      setWishChars(prev => (
+        prev.length === saved.chars.length && prev.every((v, i) => v === saved.chars[i])
+          ? prev
+          : saved.chars
+      ));
+      setWishTraps(prev => (
+        prev.length === saved.traps.length && prev.every((v, i) => v === saved.traps[i])
+          ? prev
+          : saved.traps
+      ));
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (!ev.key || ev.key.startsWith(WISHLIST_STORAGE_PREFIX) || ev.key === SHOP_TARGETS_STORAGE_KEY) {
+        syncFromStorage();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('prts-shop-targets-change', syncFromStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('prts-shop-targets-change', syncFromStorage);
+    };
+  }, [matchKey]);
+
   const clearAllWish = () => {
+    const compIdSet = compTargetIds?.length ? new Set(compTargetIds) : null;
+    const clearedCompIds = compIdSet
+      ? [...wishChars, ...wishTraps].filter(id => compIdSet.has(id))
+      : undefined;
     setWishChars([]);
     setWishTraps([]);
+    onDeckPoolClearAllWish(clearedCompIds);
     writePersistedWishlist(matchKey, { chars: [], traps: [] });
   };
 
@@ -167,28 +232,58 @@ export function BattleReportDeckPool({
     return (
       <section className="d-tele-empty">
         <Layers size={20} />
-        <div>
+        <div className="d-tele-empty-body">
           <h3>等待本局牌库数据同步</h3>
           <p>
             进入卫戍协议对局并收到开局场景帧后，本页会自动同步本局全部未受限干员与装备牌池、实时扣除存活玩家的普通/进阶占卡数，并按你的当前本数与心仪目标动态计算刷新出货概率。
           </p>
+          {onOpenShopTargets && (
+            <div className="d-tele-empty-actions">
+              <button
+                type="button"
+                className="d-button d-small d-primary"
+                onClick={onOpenShopTargets}
+              >
+                <Crosshair size={13} />
+                <span>提前定好商店抓牌目标</span>
+              </button>
+            </div>
+          )}
         </div>
       </section>
     );
   }
 
-  const toggleWishChar = (charId: string) =>
-    updateWishChars(prev => (prev.includes(charId) ? prev.filter(id => id !== charId) : [...prev, charId]));
-  const toggleWishTrap = (trapId: string) =>
-    updateWishTraps(prev => (prev.includes(trapId) ? prev.filter(id => id !== trapId) : [...prev, trapId]));
+  const toggleWishChar = (charId: string) => {
+    const added = !wishChars.includes(charId);
+    const op = pool.operators.find(o => o.charId === charId);
+    const next = added ? [...wishChars, charId] : wishChars.filter(id => id !== charId);
+    setWishChars(next);
+    onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, added, { compTargetIds });
+    writePersistedWishlist(matchKey, { chars: next, traps: wishTraps });
+  };
+  const toggleWishTrap = (trapId: string) => {
+    const added = !wishTraps.includes(trapId);
+    const eq = pool.equips.find(e => e.trapId === trapId);
+    const next = added ? [...wishTraps, trapId] : wishTraps.filter(id => id !== trapId);
+    setWishTraps(next);
+    onDeckPoolToggleWish('equip', trapId, eq?.name ?? trapId, eq?.tier ?? 1, added, { compTargetIds });
+    writePersistedWishlist(matchKey, { chars: wishChars, traps: next });
+  };
 
   const importSuggestedTargets = () => {
-    const matchedChars = pool.operators
-      .filter(op => suggestedOperatorNames.some(n => op.name === n || n.includes(op.name)))
-      .map(op => op.charId);
-    const matchedTraps = pool.equips
-      .filter(eq => suggestedEquipNames.some(n => eq.name === n || n.includes(eq.name)))
-      .map(eq => eq.trapId);
+    const matchedOpItems = pool.operators
+      .filter(op => suggestedOperatorNames.some(n => op.name === n || n.includes(op.name)));
+    const matchedEquipItems = pool.equips
+      .filter(eq => suggestedEquipNames.some(n => eq.name === n || n.includes(eq.name)));
+    for (const op of matchedOpItems) {
+      onDeckPoolToggleWish('operator', op.charId, op.name, op.tier, true, { compTargetIds });
+    }
+    for (const eq of matchedEquipItems) {
+      onDeckPoolToggleWish('equip', eq.trapId, eq.name, eq.tier, true, { compTargetIds });
+    }
+    const matchedChars = matchedOpItems.map(op => op.charId);
+    const matchedTraps = matchedEquipItems.map(eq => eq.trapId);
     const nextChars = matchedChars.length ? [...new Set([...wishChars, ...matchedChars])] : wishChars;
     const nextTraps = matchedTraps.length ? [...new Set([...wishTraps, ...matchedTraps])] : wishTraps;
     setWishChars(nextChars);
@@ -215,6 +310,10 @@ export function BattleReportDeckPool({
 
   const trackOwnBoardTargets = () => {
     if (!ownBoardCharIds.length) return;
+    for (const charId of ownBoardCharIds) {
+      const op = pool.operators.find(o => o.charId === charId);
+      onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, true, { compTargetIds });
+    }
     const nextChars = [...new Set([...wishChars, ...ownBoardCharIds])];
     setWishChars(nextChars);
     writePersistedWishlist(matchKey, { chars: nextChars, traps: wishTraps });
@@ -276,6 +375,17 @@ export function BattleReportDeckPool({
           <span className="d-pool-slot-meta">
             单刷 <b>{summary.charSlots}</b> 干员 + <b>{summary.itemSlots}</b> 装备 · 可刷池 <b>{summary.availablePoolCopies}</b> 张
           </span>
+          {onOpenShopTargets && (
+            <button
+              type="button"
+              className="d-button d-small st-pool-trigger-btn"
+              onClick={onOpenShopTargets}
+              title="打开商店抓牌描框目标与位置校准"
+            >
+              <Crosshair size={12} />
+              <span>商店描框</span>
+            </button>
+          )}
           {canImportSuggested ? (
             <button
               type="button"

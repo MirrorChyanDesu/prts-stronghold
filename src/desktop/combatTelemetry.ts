@@ -88,6 +88,8 @@ export interface PieceUnit {
   tier: number;
   isGolden: boolean;
   equipIds?: number[];
+  position?: number | null;
+  posMeta?: [number, number];
 }
 
 export interface EquipUnit {
@@ -100,6 +102,7 @@ export interface EquipUnit {
   isGolden: boolean;
   itemType: string;
   giveBondId?: string;
+  position?: number | null;
 }
 
 export interface ShopGood {
@@ -107,6 +110,10 @@ export interface ShopGood {
   slot: number;
   price: number;
   frozen: boolean;
+  identifier?: number;
+  isGolden?: boolean;
+  giveBondId?: string;
+  itemType?: string;
   charId?: string;
   trapId?: string;
   chessId?: string;
@@ -118,6 +125,9 @@ export interface SeatLineup {
   seat: number;
   round: number | null;
   shopLevel: number | null;
+  refreshSeq?: number;
+  goodsType?: number;
+  specialRefresh?: number;
   skillId: string;
   strategist: string;
   pieceCount: number;
@@ -378,6 +388,18 @@ function readPieces(raw: unknown): PieceUnit[] {
           .map(v => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null))
           .filter((v): v is number => v !== null)
       : undefined;
+    const position = row.position === null
+      ? null
+      : typeof row.position === 'number' && Number.isFinite(row.position)
+        ? Math.trunc(row.position)
+        : undefined;
+    const rawPosMeta = row.pos_meta;
+    const posMeta: [number, number] | undefined = Array.isArray(rawPosMeta)
+      && rawPosMeta.length === 2
+      && typeof rawPosMeta[0] === 'number' && Number.isFinite(rawPosMeta[0])
+      && typeof rawPosMeta[1] === 'number' && Number.isFinite(rawPosMeta[1])
+      ? [Math.trunc(rawPosMeta[0]), Math.trunc(rawPosMeta[1])]
+      : undefined;
     return [{
       instId: Math.trunc(asNum(row.inst_id) ?? 0),
       ...(identifier !== undefined ? { identifier } : {}),
@@ -387,6 +409,8 @@ function readPieces(raw: unknown): PieceUnit[] {
       tier: Math.trunc(asNum(row.tier) ?? 0),
       isGolden: row.is_golden === true,
       ...(equipIds !== undefined ? { equipIds } : {}),
+      ...(position !== undefined ? { position } : {}),
+      ...(posMeta !== undefined ? { posMeta } : {}),
     }];
   });
 }
@@ -397,6 +421,11 @@ function readEquips(raw: unknown): EquipUnit[] {
     const name = asStr(row?.name);
     if (!row || !name) return [];
     const giveBondId = asStr(row.give_bond_id);
+    const position = row.position === null
+      ? null
+      : typeof row.position === 'number' && Number.isFinite(row.position)
+        ? Math.trunc(row.position)
+        : undefined;
     return [{
       instId: Math.trunc(asNum(row.inst_id) ?? 0),
       identifier: Math.trunc(asNum(row.identifier) ?? 0),
@@ -407,6 +436,7 @@ function readEquips(raw: unknown): EquipUnit[] {
       isGolden: row.is_golden === true,
       itemType: asStr(row.item_type) || 'EQUIP',
       ...(giveBondId ? { giveBondId } : {}),
+      ...(position !== undefined ? { position } : {}),
     }];
   });
 }
@@ -417,14 +447,26 @@ function readShopGoods(raw: unknown): ShopGood[] {
     const name = asStr(row?.name);
     if (!row || !name) return [];
     const kind = row.kind === 'equip' ? 'equip' : 'operator';
+    const identifierRaw = asNum(row.identifier);
+    const identifier = identifierRaw !== null && Number.isInteger(identifierRaw) ? identifierRaw : undefined;
+    const isGolden = typeof row.is_golden === 'boolean' ? row.is_golden : undefined;
+    const giveBondId = asStr(row.give_bond_id);
+    const itemType = asStr(row.item_type);
+    const charId = asStr(row.char_id);
+    const trapId = asStr(row.trap_id);
+    const chessId = asStr(row.chess_id);
     return [{
       kind,
       slot: Math.trunc(asNum(row.slot) ?? 0),
       price: Math.trunc(asNum(row.price) ?? 0),
       frozen: row.frozen === true,
-      ...(asStr(row.char_id) ? { charId: asStr(row.char_id) } : {}),
-      ...(asStr(row.trap_id) ? { trapId: asStr(row.trap_id) } : {}),
-      ...(asStr(row.chess_id) ? { chessId: asStr(row.chess_id) } : {}),
+      ...(identifier !== undefined ? { identifier } : {}),
+      ...(isGolden !== undefined ? { isGolden } : {}),
+      ...(giveBondId ? { giveBondId } : {}),
+      ...(itemType ? { itemType } : {}),
+      ...(charId ? { charId } : {}),
+      ...(trapId ? { trapId } : {}),
+      ...(chessId ? { chessId } : {}),
       name,
       tier: Math.trunc(asNum(row.tier) ?? 0),
     }];
@@ -477,10 +519,16 @@ export function readSeatLineups(raw: unknown): Record<number, SeatLineup> {
       : undefined;
     const roundNo = asNum(entry.round);
     const shopLevel = asNum(entry.shop_level);
+    const refreshSeqRaw = asNum(entry.refresh_seq);
+    const goodsTypeRaw = asNum(entry.goods_type);
+    const specialRefreshRaw = asNum(entry.special_refresh);
     result[seatId] = {
       seat: seatId,
       round: roundNo && roundNo >= 1 && roundNo <= 15 ? Math.trunc(roundNo) : null,
       shopLevel: shopLevel && shopLevel >= 1 && shopLevel <= 6 ? Math.trunc(shopLevel) : null,
+      ...(refreshSeqRaw !== null ? { refreshSeq: Math.trunc(refreshSeqRaw) } : {}),
+      ...(goodsTypeRaw !== null ? { goodsType: Math.trunc(goodsTypeRaw) } : {}),
+      ...(specialRefreshRaw !== null ? { specialRefresh: Math.trunc(specialRefreshRaw) } : {}),
       skillId: asStr(entry.skill_id),
       strategist: asStr(entry.strategist),
       pieceCount: Math.trunc(asNum(entry.piece_count) ?? 0),

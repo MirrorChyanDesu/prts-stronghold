@@ -11,6 +11,7 @@ const { installReportStore } = require('./report-store.cjs');
 const { installStorageManager, resolveBootstrapStorage } = require('./storage-manager.cjs');
 const { installCovenantOcr } = require('./covenant-ocr.cjs');
 const { installHudOverlay } = require('./hud-overlay.cjs');
+const { installGameOverlay } = require('./game-overlay.cjs');
 const { installLanSync } = require('./lan-sync.cjs');
 const { computeMumuDrawerBounds, computeMumuHudBounds } = require('./mumu-layout.cjs');
 const { loadRuntimeProduct, brandingAssetPath } = require('./product-runtime.cjs');
@@ -683,6 +684,19 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         },
       })
     : null;
+  const gameOverlay = process.platform === 'win32'
+    ? installGameOverlay({
+        app,
+        mainWindow,
+        ipcMain,
+        globalShortcut,
+        screen,
+        product,
+        safeGpu: safeGpuMode,
+        userDataDir: app.getPath('userData'),
+        getHudWindow: () => hudOverlay?.getWindow?.() || null,
+      })
+    : null;
   const lanSync = process.platform === 'win32' && product.mode === 'full'
     ? installLanSync({ mainWindow, ipcMain, product })
     : null;
@@ -795,8 +809,13 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         desktopCapturer,
         clipboard,
         globalShortcut,
-        getExcludedWindowHandles: () => [hudOverlay?.getMediaSourceId?.().split(':')[1]].filter(Boolean),
+        getExcludedWindowHandles: () => [
+          hudOverlay?.getMediaSourceId?.().split(':')[1],
+          gameOverlay?.getMediaSourceId?.().split(':')[1],
+        ].filter(Boolean),
         getExcludedDisplayIds: () => {
+          // Intentionally omit gameOverlay here: gameOverlay lives on the game monitor,
+          // and excluding the game monitor would disable dual-display whole-screen fast Ban OCR.
           const ids = [];
           try {
             if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()) {
@@ -821,6 +840,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
           }
         },
         setHudTemporarilyHidden: (hidden) => Boolean(hudOverlay?.setTemporarilyHidden?.(hidden)),
+        setGameOverlayTemporarilyHidden: (hidden) => Boolean(gameOverlay?.setTemporarilyHidden?.(hidden)),
         setMainWindowTemporarilyHidden: (hidden) => {
           if (mainWindow.isDestroyed()) return false;
           if (hidden) {
@@ -858,6 +878,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     onBeforeQuitForMigration: () => {
       isQuitting = true;
       try { battleReports?.stop?.(); } catch {}
+      try { gameOverlay?.dispose?.(); } catch {}
     },
   });
 
@@ -908,6 +929,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     }
     try { tray?.destroy(); } catch {}
     hudOverlay?.dispose();
+    gameOverlay?.dispose();
     lanSync?.dispose();
     covenantOcr?.dispose();
     battleReports?.dispose();

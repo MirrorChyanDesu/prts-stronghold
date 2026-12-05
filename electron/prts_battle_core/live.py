@@ -26,7 +26,35 @@ def self_check() -> None:
     print("PRTS_BATTLE_REPORT_READY")
 
 
+def _enable_dpi_awareness() -> None:
+    if not hasattr(ct, "windll"):
+        return
+    try:
+        set_ctx = ct.windll.user32.SetProcessDpiAwarenessContext
+        if hasattr(set_ctx, "argtypes"):
+            set_ctx.argtypes = [ct.c_void_p]
+            set_ctx.restype = ct.c_int
+        if set_ctx(ct.c_void_p(-4)):
+            return
+    except Exception:
+        pass
+    try:
+        set_aware = ct.windll.shcore.SetProcessDpiAwareness
+        if hasattr(set_aware, "argtypes"):
+            set_aware.argtypes = [ct.c_int]
+            set_aware.restype = ct.c_long
+        if set_aware(2) == 0:
+            return
+    except Exception:
+        pass
+    try:
+        ct.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
 def serve() -> None:
+    _enable_dpi_awareness()
     sys.stdout.reconfigure(encoding="utf-8")
     if not ct.windll.shell32.IsUserAnAdmin():
         print_event({"kind": "status", "status": "permission"})
@@ -101,7 +129,10 @@ def collect_reports(results, stopped: Event, status, *, inspector: PcBattleInspe
         in_stronghold = conn is not None
         mode_id = str(conn.model.battle_config.get("mode_id") or "") if conn else ""
         round_no = conn.model.current_round if conn else 0
-        phase = conn.last_phase[1] if conn and conn.last_phase else ""
+        phase = (
+            conn.last_phase[1] if conn and conn.last_phase
+            else (conn.provisional_phase[1] if conn and conn.provisional_phase else "")
+        )
         frame = inspector.poll()
         snap = telemetry_coord.accept_battle_frame(
             frame,
@@ -135,10 +166,10 @@ def collect_reports(results, stopped: Event, status, *, inspector: PcBattleInspe
         conn = analyzer.current[1]
         model = conn.model
         progress = (conn.generation, conn.closed, conn.serial, conn.player, model.current_round,
-                    conn.last_phase, len(model.rounds), model.banned_bonds,
+                    conn.last_phase, conn.provisional_phase, conn.last_state, len(model.rounds), model.banned_bonds,
                     tuple(sorted(model.defeated_boss_rounds)),
                     analyzer.report_events[311], analyzer.report_events[313],
-                    len(model.squads), len(model.seat_loadouts), last_telemetry_tick)
+                    len(model.squads), len(model.seat_loadouts), model.loadout_revision, last_telemetry_tick)
         if progress == last_progress and not telemetry_changed and (analyzer.message_count == last_count or (not force and now < next_report)):
             return
         if conn.closed and last_report is None and last_progress and last_progress[:3] == progress[:3]:
@@ -163,7 +194,11 @@ def collect_reports(results, stopped: Event, status, *, inspector: PcBattleInspe
         )
         if round_count or report["spawn_plan"] or report["battle_config"]:
             capture = report["capture"]
-            report["capture"] = {key: capture[key] for key in ("match", "round", "self", "self_basis") if key in capture}
+            report["capture"] = {
+                key: capture[key]
+                for key in ("match", "round", "phase", "state", "self", "self_basis")
+                if key in capture
+            }
             # Keep display names only in the local renderer feed; diagnostics contain counts, not names.
             encoded = json.dumps({"kind": "report", "report": report}, ensure_ascii=False, allow_nan=False)
             if encoded != last_report:

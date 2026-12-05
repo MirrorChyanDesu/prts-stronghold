@@ -22,6 +22,8 @@ import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPrev
 import { useResolvedLineupImage } from './lineupImageStore';
 import { renderLineupInfographic } from './lineupInfographic';
 import { advanceMediaElementFallback } from '../shared/prtsEndpoints';
+import { ShopTargetInlineBar } from './ShopTargetModal';
+import type { ShopOverlayBarState } from './useShopOverlayController';
 
 const OperatorDetails = lazy(() => import('../components/OperatorDetails').then(m => ({ default: m.OperatorDetails })));
 
@@ -98,9 +100,10 @@ interface Props {
   plazaSession?: PlazaSession | null;
   onRequireAuth?(hint?: string): void;
   onCommentCountChange?(compId: string, count: number): void;
+  shopOverlay?: ShopOverlayBarState;
 }
 
-export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '全局思路', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange }: Props) {
+export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '全局思路', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange, shopOverlay }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [showAllActions, setShowAllActions] = useState(false);
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
@@ -255,7 +258,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
     }
   };
 
-  return <div className="d-guide" data-testid="desktop-guide">
+  return <div className={`d-guide${shopOverlay ? ' has-shop-bar' : ''}`} data-testid="desktop-guide">
     <header className="d-guide-header d-panel">
       <button data-testid="back-to-ban-select" className="d-button" onClick={onBack}><ArrowLeft size={15} />返回</button>
       <div className="d-guide-title"><h1 title={comp.title}>{comp.title}</h1></div>
@@ -326,6 +329,22 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
         </button>
       )}
     </header>
+    {shopOverlay && (
+      <div className="d-guide-shop-strip">
+        <ShopTargetInlineBar
+          variant="guide"
+          enabled={shopOverlay.enabled}
+          onToggleEnabled={shopOverlay.onToggleEnabled}
+          onOpenModal={() => shopOverlay.onOpenModal('pick')}
+          targets={shopOverlay.targets}
+          covenants={shopOverlay.covenants}
+          hasExplicitComp={true}
+          compTitle={comp.title}
+          shortcut={shopOverlay.shortcut}
+          safeGpu={shopOverlay.safeGpu}
+        />
+      </div>
+    )}
     <div className="d-guide-grid">
         <section className="d-panel d-phase-panel" aria-label="当前阶段阵容" data-phase-name={phase.phaseName}>
           <div className="d-phase-header"><div className="d-phase-toolbar"><div className="d-phase-tabs" aria-label="阵容阶段">

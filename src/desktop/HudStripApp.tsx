@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Lock, PanelRightOpen, Skull, Unlock, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crosshair, Lock, PanelRightOpen, Skull, Unlock, X } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import {
@@ -41,6 +41,7 @@ import {
   type HudScale,
 } from './battleReports';
 import { readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
+import type { GameOverlayBridgeState } from './shopTargetStore';
 import './desktop.css';
 import './battleReports.css';
 import './closureTheme.css';
@@ -158,6 +159,8 @@ export default function HudStripApp({
         : (isLiteBrand ? '#061318' : '#0b0d11');
 
   const hudApi = previewState ? undefined : window.electronAPI?.hud;
+  const gameOverlayApi = typeof window !== 'undefined' ? window.electronAPI?.gameOverlay : undefined;
+  const [gameOverlayState, setGameOverlayState] = useState<GameOverlayBridgeState | null>(null);
   const [state, setState] = useState<HudOverlayState>(
     previewState ?? {
       open: true,
@@ -207,6 +210,25 @@ export default function HudStripApp({
   const isSafeGpu = !isPreview && Boolean(state.safeGpu);
   const isSafeGpuRef = useRef(isSafeGpu);
   isSafeGpuRef.current = isSafeGpu;
+  const isOverlaySafeGpu = Boolean(isSafeGpu || gameOverlayState?.safeGpu);
+  const shopOverlayEnabled = gameOverlayState
+    ? Boolean(gameOverlayState.prefs?.enabled ?? gameOverlayState.enabled)
+    : true;
+  const shopOverlayShortcut = gameOverlayState?.prefs?.shortcut || gameOverlayState?.shortcut || 'Alt+S';
+
+  useEffect(() => {
+    if (!gameOverlayApi) return;
+    let mounted = true;
+    const apply = (next: GameOverlayBridgeState | null | undefined) => {
+      if (mounted && next) setGameOverlayState(next);
+    };
+    const off = gameOverlayApi.onState(apply);
+    void gameOverlayApi.getState().then(apply).catch(() => {});
+    return () => {
+      mounted = false;
+      off();
+    };
+  }, [gameOverlayApi]);
 
   const hasNativeCollapse = Boolean(hudApi?.setCollapsed);
   const hasNativePassthrough = typeof hudApi?.setPassthrough === 'function';
@@ -1273,6 +1295,39 @@ export default function HudStripApp({
               onDoubleClick={(e) => e.stopPropagation()}
               style={{ display: 'inline-flex', gap: '3px', flexShrink: 0, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             >
+              {gameOverlayApi && !isOverlaySafeGpu && (
+                <button
+                  type="button"
+                  aria-pressed={shopOverlayEnabled}
+                  onClick={() => {
+                    void gameOverlayApi.updatePrefs({ enabled: !shopOverlayEnabled })
+                      .then(next => { if (next) setGameOverlayState(next); })
+                      .catch(() => {});
+                  }}
+                  title={shopOverlayEnabled
+                    ? `商店描框已开启（点击关闭，快捷键 ${shopOverlayShortcut}）`
+                    : `商店描框已关闭（点击开启，快捷键 ${shopOverlayShortcut}）`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    padding: activeScale === 'sm' ? '2px 5px' : '2px 6px',
+                    fontFamily: 'var(--font-sans)',
+                    fontSize: fs(11),
+                    fontWeight: 700,
+                    lineHeight: 1.25,
+                    color: shopOverlayEnabled ? '#6ee7b7' : '#94a3b8',
+                    border: `1px solid ${shopOverlayEnabled ? 'rgba(52, 211, 153, 0.58)' : '#334155'}`,
+                    background: shopOverlayEnabled ? 'rgba(16, 185, 129, 0.16)' : '#161c26',
+                    borderRadius: '2px',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <Crosshair size={11} />
+                  <span>{shopOverlayEnabled ? '描框' : '描框关'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleCycleScale}

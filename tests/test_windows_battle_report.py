@@ -903,7 +903,9 @@ class LiveCaptureTests(unittest.TestCase):
         self.assertEqual(first_report['rounds']['1']['self_leaks'], 0)
         self.assertEqual(second_report['rounds']['2']['self_leaks'], 5)
         self.assertEqual(second_report['capture']['round'], 0)  # No downlink scene was received.
-        self.assertEqual(set(second_report['capture']), {'match', 'round', 'self'})
+        self.assertEqual(set(second_report['capture']), {'match', 'round', 'phase', 'state', 'self'})
+        self.assertEqual(second_report['capture']['phase'], '')
+        self.assertIsNone(second_report['capture']['state'])
         self.assertIsNone(cleared)
         self.assertEqual(set(new_report['rounds']), {'1'})
         self.assertEqual(new_report['rounds']['1']['self_leaks'], 2)
@@ -1799,6 +1801,235 @@ class MumuCaptureDetectionTests(unittest.TestCase):
         self.assertEqual(t6['total_copies'], 5)
         self.assertEqual(t6['taken_by'], {'4': 3})
         self.assertEqual(t6['in_shop_seats'], [4])
+
+    def test_loadout_revision_zero_throttle_306_354_and_rich_shop_board_fields(self):
+        from electron.prts_battle_core.live import _enable_dpi_awareness
+        from electron.prts_battle_core.wire import Message, WireDecoder, decode_message
+        from electron.prts_battle_core.windows_capture import _looks_like_stronghold_segment
+
+        def build_prep_body(
+            *,
+            seat: int = 1,
+            round_no: int = 4,
+            refresh_seq: int = 1,
+            goods_type: int = 2,
+            special_refresh: int = 1,
+            goods: tuple[tuple[int, int, int, int], ...] = (),
+            pieces: tuple[tuple[int, int], ...] = (),
+            equips: tuple[tuple[int, int], ...] = (),
+            positions: tuple[tuple[int, int, int, int], ...] = (),
+        ) -> bytes:
+            body = bytearray()
+            body += struct.pack('!BhB', seat, 25, round_no)
+            body += struct.pack('!7B', 4, 0, 0, 0, goods_type, 0, special_refresh)
+            body += struct.pack('!H', len(goods))
+            for slot, price, cid, frozen in goods:
+                body += struct.pack('!BBHB', slot, price, cid, frozen)
+            body += struct.pack('!B', refresh_seq)
+            body += struct.pack('!H', len(pieces))
+            for inst, cid in pieces:
+                body += struct.pack('!iHHBBB', inst, 0, cid, 0, 0, 0)
+            body += struct.pack('!H', len(equips))
+            for inst, cid in equips:
+                body += struct.pack('!iH', inst, cid)
+            body += struct.pack('!H', 0)  # traps
+            body += struct.pack('!H', len(positions))
+            for inst, pos, b0, b1 in positions:
+                body += struct.pack('!iiBB', inst, pos, b0, b1)
+            body += struct.pack('!H', 0)  # bonds
+            body += struct.pack('!HBH', 0, 0, 0)  # sp_prepare + enemies
+            body += struct.pack('!HBH', 0, 0, 0)  # after_enemies
+            body += struct.pack('!H', 0) + wire_text('') + bytes(13)
+            return bytes(body)
+
+        prep1_body = build_prep_body(
+            round_no=4,
+            refresh_seq=1,
+            goods_type=2,
+            special_refresh=1,
+            goods=(
+                (0, 4, 4, 1),    # 黑键 (#4, frozen)
+                (1, 3, 347, 0),  # 叙拉古正装 (#347, give_bond_id=siracusaShip)
+            ),
+            pieces=((1001, 4), (1002, 2), (1003, 4)),
+            equips=((8001, 347),),
+            positions=(
+                (1001, 12, 2, 5),   # deployed
+                (1002, -1, 0, 1),   # bench with negative position
+                (8001, 7, 1, 0),    # equip position
+            ),
+        )
+        prep2_body = build_prep_body(
+            round_no=4,
+            refresh_seq=2,
+            goods_type=2,
+            special_refresh=0,
+            goods=((0, 4, 2, 0),),  # 车尔尼 (#2)
+            pieces=((1001, 4), (1002, 2)),
+            equips=((8001, 347),),
+            positions=((1001, 14, 3, 6), (1002, -1, 0, 2), (8001, 9, 1, 1)),
+        )
+        prep3_body = build_prep_body(
+            round_no=4,
+            refresh_seq=3,
+            goods_type=0,
+            special_refresh=0,
+            goods=(),
+            pieces=((1001, 4), (1002, 2), (1004, 2)),
+            equips=((8001, 347),),
+            positions=((1001, 14, 3, 6), (1002, 5, 1, 2), (1004, -1, 0, 3), (8001, 9, 1, 1)),
+        )
+
+        # 1. Wire 354 midstream alignment, defer recognition, and pos_meta decode
+        f354 = frame(354, b'\x00\x00\x00\x00\x00\x00\x01' + prep3_body)
+        self.assertTrue(_looks_like_stronghold_segment(
+            Segment(0.0, ('198.18.0.1', 50000), ('198.51.100.9', 19001), f354, 1, False, True, False, False)
+        ))
+        decoder = WireDecoder()
+        msgs = decoder.feed('down', b'\xff\xaa' + f354)
+        self.assertEqual([m.message_id for m in msgs], [354])
+        decoded_354 = decode_message(msgs[0])
+        self.assertEqual(decoded_354['kind'], 'shop_purchase_result')
+        self.assertEqual(decoded_354['shops'][0]['pos_meta'][1001], (3, 6))
+        self.assertEqual(decoded_354['shops'][0]['pos_meta'][1004], (0, 3))
+
+        # 2. MatchStats loadout_revision increments on 300/306/354 and merge_reconnect
+        decoded_306 = decode_message(Message(306, prep1_body, 'down'))
+        stats = MatchStats()
+        self.assertEqual(stats.loadout_revision, 0)
+        stats.set_shops(decoded_306['shops'])
+        self.assertEqual(stats.loadout_revision, 1)
+        stats.set_shops(decoded_354['shops'])
+        self.assertEqual(stats.loadout_revision, 2)
+        other = MatchStats()
+        other.set_shops(decoded_306['shops'])
+        stats.merge_reconnect(other)
+        self.assertEqual(stats.loadout_revision, 3)
+
+        # 3. Verify PieceUnit position/pos_meta, equip position, shop_goods enrichment, and lineup seq/flags
+        stats_rich = MatchStats()
+        stats_rich.set_shops(decoded_306['shops'])
+        snap = stats_rich.snapshot()
+        lu = snap['lineups'][1]
+        self.assertEqual(lu['refresh_seq'], 1)
+        self.assertEqual(lu['goods_type'], 2)
+        self.assertEqual(lu['special_refresh'], 1)
+        dep = lu['deployed'][0]
+        self.assertEqual(dep['inst_id'], 1001)
+        self.assertEqual(dep['position'], 12)
+        self.assertEqual(dep['pos_meta'], [2, 5])
+        bench_by_id = {u['inst_id']: u for u in lu['bench']}
+        self.assertEqual(bench_by_id[1002]['position'], -1)
+        self.assertEqual(bench_by_id[1002]['pos_meta'], [0, 1])
+        self.assertNotIn('position', bench_by_id[1003])
+        self.assertNotIn('pos_meta', bench_by_id[1003])
+        self.assertEqual(lu['equips'][0]['position'], 7)
+        op_good = lu['shop_goods'][0]
+        self.assertEqual(op_good['kind'], 'operator')
+        self.assertEqual(op_good['identifier'], 4)
+        self.assertEqual(op_good['chess_id'], 'chess_char_4_01_a')
+        self.assertEqual(op_good['is_golden'], False)
+        self.assertEqual(op_good['char_id'], 'char_4046_ebnhlz')
+        self.assertEqual(op_good['frozen'], True)
+        eq_good = lu['shop_goods'][1]
+        self.assertEqual(eq_good['kind'], 'equip')
+        self.assertEqual(eq_good['identifier'], 347)
+        self.assertEqual(eq_good['is_golden'], False)
+        self.assertEqual(eq_good['trap_id'], 'trap_1121_acarm121')
+        self.assertEqual(eq_good['chess_id'], 'chess_item_3_01_e_a')
+        self.assertEqual(eq_good['item_type'], 'EQUIP')
+        self.assertEqual(eq_good['give_bond_id'], 'siracusaShip')
+
+        # 4. Midstream 306 sets provisional_phase=(4, 'prep') without mutating last_phase; 302 clears provisional_phase and tracks raw state
+        mid_analyzer = Analyzer()
+        mid_analyzer.accept(segment(OLD, 1, syn=True), 'up')
+        mid_analyzer.accept(segment(OLD[::-1], 10, frame(306, prep1_body)), 'down')
+        mid_conn = mid_analyzer.current[1]
+        self.assertIsNone(mid_conn.last_phase)
+        self.assertEqual(mid_conn.provisional_phase, (4, 'prep'))
+        mid_snap = mid_analyzer.snapshot()
+        self.assertEqual(mid_snap['capture']['phase'], 'prep')
+        self.assertEqual(mid_snap['capture']['round'], 4)
+        self.assertIsNone(mid_snap['capture']['state'])
+        scene_sp = boss_scene_frame(4, 2)
+        mid_analyzer.accept(segment(OLD[::-1], 10 + len(frame(306, prep1_body)), scene_sp), 'down')
+        self.assertEqual(mid_conn.last_phase, (4, 'special_prep'))
+        self.assertIsNone(mid_conn.provisional_phase)
+        sp_snap = mid_analyzer.snapshot()
+        self.assertEqual(sp_snap['capture']['phase'], 'special_prep')
+        self.assertEqual(sp_snap['capture']['state'], 2)
+
+        # 4b. P1-3 regression: midstream 306 or 354 provisional_phase does NOT block replaces_partial when full 300 arrives on an older-generation connection
+        for label, mid_pkt in (('306', frame(306, prep1_body)), ('354', f354)):
+            with self.subTest(midstream_packet=label):
+                rp_analyzer = Analyzer()
+                # Connection A (gen 1) opens first, then Connection B (gen 2) receives midstream 306/354
+                rp_analyzer.accept(segment(OLD, 1, syn=True), 'up')
+                rp_analyzer.accept(segment(NEW, 1, syn=True), 'up')
+                rp_analyzer.accept(segment(NEW[::-1], 10, mid_pkt), 'down')
+                partial_conn = rp_analyzer.current[1]
+                self.assertEqual(rp_analyzer.current[0], NEW)
+                self.assertIsNone(partial_conn.last_phase)
+                self.assertEqual(partial_conn.provisional_phase, (4, 'prep'))
+                self.assertEqual(rp_analyzer.snapshot()['capture']['phase'], 'prep')
+                self.assertEqual(rp_analyzer.snapshot()['capture']['round'], 4)
+                # Older-generation Connection A now receives a full 300 -> replaces_partial MUST promote Connection A!
+                full_300 = roster_frame(2, {1: 'P1', 2: 'P2'}, scene_round=4)
+                rp_analyzer.accept(segment(OLD[::-1], 10, full_300), 'down')
+                self.assertEqual(rp_analyzer.current[0], OLD)
+                self.assertEqual(rp_analyzer.current[1].player, 2)
+                self.assertIsNone(rp_analyzer.current[1].provisional_phase)
+
+        # 5. live.collect_reports emits back-to-back 300/302/306/354 updates immediately under frozen clock (0.25s bypass)
+        f300 = roster_frame(1, {1: 'Self'}, scene_round=4)
+        f302_sp = boss_scene_frame(4, 2)
+        f306_1 = frame(306, prep1_body)
+        f306_2 = frame(306, prep2_body)
+        seq = 1
+        stream_items = []
+        for pkt in (f300, f302_sp, f306_1, f306_2, f354):
+            stream_items.append((segment(OLD[::-1], seq, pkt), 'down'))
+            seq += len(pkt)
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err), patch('electron.prts_battle_core.live.monotonic', return_value=1.0):
+            collect_reports(iter(stream_items), Event(), lambda s: self.fail(s))
+        reports = [json.loads(line)['report'] for line in out.getvalue().splitlines()]
+        # Every single shop mutation (f306_1, f306_2, f354) emitted immediately despite constant monotonic=1.0
+        self.assertEqual(len(reports), 5)
+        self.assertEqual(reports[1]['capture']['phase'], 'special_prep')
+        self.assertEqual(reports[1]['capture']['state'], 2)
+        self.assertEqual(reports[2]['lineups']['1']['refresh_seq'], 1)
+        self.assertEqual(reports[2]['lineups']['1']['deployed'][0]['position'], 12)
+        self.assertEqual(reports[2]['lineups']['1']['deployed'][0]['pos_meta'], [2, 5])
+        self.assertEqual(reports[3]['lineups']['1']['refresh_seq'], 2)
+        self.assertEqual(reports[3]['lineups']['1']['deployed'][0]['position'], 14)
+        self.assertEqual(reports[3]['lineups']['1']['shop_goods'][0]['identifier'], 2)
+        self.assertEqual(reports[4]['lineups']['1']['refresh_seq'], 3)
+        self.assertEqual(reports[4]['lineups']['1']['deployed_count'], 2)
+
+        # 6. Win32 DPI awareness helper never crashes even if APIs raise or return 0
+        class _FakeWindll:
+            def __init__(self):
+                self.calls = []
+                self.user32 = self
+                self.shcore = self
+
+            def SetProcessDpiAwarenessContext(self, ctx):
+                self.calls.append(('ctx', ctx.value))
+                return 0
+
+            def SetProcessDpiAwareness(self, mode):
+                self.calls.append(('shcore', mode))
+                raise OSError('already set')
+
+            def SetProcessDPIAware(self):
+                self.calls.append(('legacy',))
+                return 1
+
+        fake_ct = type('_FakeCt', (), {'windll': _FakeWindll(), 'c_void_p': __import__('ctypes').c_void_p, 'c_int': __import__('ctypes').c_int, 'c_long': __import__('ctypes').c_long})
+        with patch('electron.prts_battle_core.live.ct', fake_ct):
+            _enable_dpi_awareness()
+        self.assertEqual([c[0] for c in fake_ct.windll.calls], ['ctx', 'shcore', 'legacy'])
 
 
 if __name__ == '__main__':

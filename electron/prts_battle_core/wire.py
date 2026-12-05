@@ -6,7 +6,7 @@ from typing import NamedTuple
 _HEADER = struct.Struct('!II')
 _MAX_BODY = 131072
 _BOSS_HIT_RATIOS = {7: 0.2, 8: 0.5, 9: 0.8}
-_DOWN_MIN_BODY = {300: 52, 302: 33, 306: 4, 310: 2, 344: 2, 348: 10, 366: 7}
+_DOWN_MIN_BODY = {300: 52, 302: 33, 306: 4, 310: 2, 344: 2, 348: 10, 354: 11, 366: 7}
 _UP_MIN_BODY = {303: 2, 311: 10, 313: 6, 341: 7, 367: 11}
 _PHASES = {1: 'loading', 2: 'special_prep', 3: 'prep', 4: 'self', 5: 'assist', 6: 'boss', 7: 'settle', 8: 'end', 9: 'pause', 100: 'battle_wait', 101: 'boss_wait', 102: 'prep', 103: 'special_prep', 104: 'boss'}
 _STATES = (*range(10), *range(100, 105))
@@ -35,6 +35,7 @@ class WireError(ValueError):
         self.offset = offset
         self.roster = None
         self.scene_round = None
+        self.scene_state = None
 
 
 def find_downstream_phase(data: bytes, minimum_round: int = 1) -> tuple[int, int, str] | None:
@@ -253,9 +254,11 @@ def _preparation(reader: _Reader, shops=None) -> tuple:
         inst, chess_ident = reader.read('iH')
         traps[inst] = chess_ident
     positions = {}
+    pos_meta = {}
     for _ in range(reader.count()):
-        inst, position, _, _ = reader.read('iiBB')
+        inst, position, b0, b1 = reader.read('iiBB')
         positions[inst] = position
+        pos_meta[inst] = (int(b0), int(b1))
     bonds = [reader.take(7) for _ in range(reader.count())]
     _skip(reader, _PREPARATION_BEFORE_ENEMIES[(-2):])
     enemies = []
@@ -280,6 +283,7 @@ def _preparation(reader: _Reader, shops=None) -> tuple:
             equips=equips,
             traps=traps,
             positions=positions,
+            pos_meta=pos_meta,
             effects=effects,
             goods_type=goods_type,
             special_refresh=special,
@@ -444,6 +448,7 @@ def _full_state(reader: _Reader) -> dict:
     except WireError as exc:
         exc.roster = roster
         if header is not None:
+            exc.scene_state = header[0]
             exc.scene_round = header[1]
         raise
     scene.update(roster)

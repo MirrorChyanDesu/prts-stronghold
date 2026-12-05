@@ -113,6 +113,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
         return () => ipcRenderer.removeListener('hud-overlay-state', listener);
       },
     },
+    gameOverlay: {
+      getState: () => ipcRenderer.invoke('game-overlay-get'),
+      updatePrefs: (patch) => ipcRenderer.invoke('game-overlay-prefs', patch),
+      syncPayload: (payload) => ipcRenderer.invoke('game-overlay-payload', payload),
+      triggerCalibration: (durationMs) => ipcRenderer.invoke('game-overlay-calibrate', durationMs),
+      onState: (callback) => {
+        const listener = (_event, state) => callback(state);
+        ipcRenderer.on('game-overlay-state', listener);
+        return () => ipcRenderer.removeListener('game-overlay-state', listener);
+      },
+      onPayload: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('game-overlay-payload-push', listener);
+        return () => ipcRenderer.removeListener('game-overlay-payload-push', listener);
+      },
+    },
     lanSync: {
       getState: () => ipcRenderer.invoke('lan-sync-get'),
       setEnabled: (enabled) => ipcRenderer.invoke('lan-sync-enable', Boolean(enabled)),

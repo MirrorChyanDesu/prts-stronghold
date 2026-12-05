@@ -28,6 +28,8 @@ class Connection:
     boss_round: int | None = None
     local_finishes: dict = field(default_factory=dict)
     last_phase: tuple[int, str] | None = None
+    provisional_phase: tuple[int, str] | None = None
+    last_state: int | None = None
     pending_plan: tuple | None = None
     tcp_gap_details: dict[str, dict] = field(default_factory=dict)
     shop_states: dict = field(default_factory=dict)
@@ -160,6 +162,8 @@ class Analyzer:
     @staticmethod
     def _invalidate_phase(conn: Connection) -> None:
         conn.last_phase = None
+        conn.provisional_phase = None
+        conn.last_state = None
         conn.boss_round = None
         conn.model.current_round = 0
 
@@ -181,6 +185,7 @@ class Analyzer:
                     partial_event = {
                         'kind': 'phase',
                         'round': scene_round,
+                        'state': exc.scene_state,
                         'phase': 'loading' if scene_round == 0 else 'other',
                         'runtime': {},
                         'player_status': {},
@@ -226,7 +231,7 @@ class Analyzer:
     def _reset_match(conn: Connection) -> None:
         conn.model = MatchStats()
         conn.match_key = conn.serial = conn.player = conn.boss_round = None
-        conn.last_phase = conn.pending_plan = conn.shop_pending = None
+        conn.last_phase = conn.provisional_phase = conn.last_state = conn.pending_plan = conn.shop_pending = None
         conn.local_finishes.clear()
         conn.shop_states.clear()
 
@@ -378,6 +383,8 @@ class Analyzer:
             conn.pending_plan = None
         conn.match_key = fingerprint
         conn.last_phase = None
+        conn.provisional_phase = None
+        conn.last_state = None
         return True
 
     @staticmethod
@@ -470,9 +477,16 @@ class Analyzer:
                     conn.model.set_shops(event['shops'])
                 if kind == 'shop_purchase_result':
                     preparation = event.get('preparation')
-                    if conn.player is None and preparation:
-                        seat = preparation[0]
-                        if seat in range(1, 5) and seat not in conn.model.eliminated:
+                    if preparation:
+                        seat, _hp, number = preparation[:3]
+                        if (conn.last_phase is None and 1 <= seat <= 4
+                                and seat not in conn.model.eliminated
+                                and max(1, conn.model.current_round) <= number <= 15):
+                            conn.model.observe_round(number)
+                            if conn.model.current_round == 0:
+                                conn.model.current_round = number
+                            conn.provisional_phase = (number, 'prep')
+                        if conn.player is None and seat in range(1, 5) and seat not in conn.model.eliminated:
                             conn.player = seat
                     self._flush_local_finishes(conn)
                     return None
@@ -484,6 +498,8 @@ class Analyzer:
                     if seat in conn.model.eliminated:
                         return  # 准备快照没有复活标记；以服务端 runtime 的确认结果为准。
                     # Server preparation includes a round, but need not distinguish normal/special phases.
+                    if conn.last_phase is None:
+                        conn.provisional_phase = (number, 'prep')
                     conn.model.observe_round(number)
                     conn.model.current_round = number
                     conn.model.set_players({seat: ''})
@@ -546,6 +562,9 @@ class Analyzer:
                                 if conn.last_phase == (number, 'self') and phase == 'settle':
                                         conn.model.set_help_skipped(number, hp_costs)
                         conn.last_phase = (number, phase)
+                        conn.provisional_phase = None
+                        raw_state = event.get('state')
+                        conn.last_state = int(raw_state) if isinstance(raw_state, int) and not isinstance(raw_state, bool) else None
                         conn.model.set_phase(number, phase)
                     if number:
                         if phase in ('prep', 'special_prep', 'self'):
@@ -711,6 +730,11 @@ class Analyzer:
             "server": list(key[1]) if key else None,
             "self": player,
             "round": conn.model.current_round if conn else 0,
+            "phase": (
+                conn.last_phase[1] if conn and conn.last_phase
+                else (conn.provisional_phase[1] if conn and conn.provisional_phase else "")
+            ),
+            "state": conn.last_state if conn else None,
             "unknown_messages": dict(self.unknown.most_common(40)),
         }
         if conn and player is not None and conn.player is None:

@@ -805,3 +805,133 @@ test('official thresholds (炎=3, 投资人=3, 调和=1/+1 core, 独行=1), benc
   assert.equal(visibleNames.has('独行'), false);
   assert.equal(visibleNames.has('不屈'), false);
 });
+
+test('readSeatLineups parses PieceUnit position/posMeta, EquipUnit position, enriched ShopGood, and lineup refresh metadata', () => {
+  const lineups = readSeatLineups({
+    1: {
+      round: 5,
+      shop_level: 4,
+      refresh_seq: 7,
+      goods_type: 2,
+      special_refresh: 1,
+      skill_id: 'aceffect_band_22',
+      strategist: '阿米娅·众志合一',
+      piece_count: 3,
+      deployed_count: 1,
+      deployed: [
+        {
+          inst_id: 1001,
+          identifier: 4,
+          chess_id: 'chess_char_4_01_a',
+          char_id: 'char_4046_ebnhlz',
+          name: '黑键',
+          tier: 4,
+          is_golden: false,
+          equip_ids: [8001],
+          position: 12,
+          pos_meta: [2, 5],
+        },
+      ],
+      bench: [
+        {
+          inst_id: 1002,
+          identifier: 2,
+          chess_id: 'chess_char_3_01_a',
+          char_id: 'char_4047_pianst',
+          name: '车尔尼',
+          tier: 3,
+          is_golden: false,
+          position: -1,
+          pos_meta: [0, 1],
+        },
+        {
+          inst_id: 1003,
+          chess_id: 'chess_char_1_01_a',
+          char_id: 'char_1001',
+          name: '老壳干员',
+          tier: 1,
+          is_golden: false,
+        },
+      ],
+      equips: [
+        {
+          inst_id: 8001,
+          identifier: 347,
+          chess_id: 'chess_item_3_01_e_a',
+          trap_id: 'trap_1121_acarm121',
+          name: '叙拉古正装',
+          tier: 3,
+          is_golden: false,
+          item_type: 'EQUIP',
+          give_bond_id: 'siracusaShip',
+          position: 7,
+        },
+      ],
+      shop_goods: [
+        {
+          kind: 'operator',
+          slot: 0,
+          price: 4,
+          frozen: true,
+          identifier: 4,
+          chess_id: 'chess_char_4_01_a',
+          is_golden: false,
+          char_id: 'char_4046_ebnhlz',
+          name: '黑键',
+          tier: 4,
+        },
+        {
+          kind: 'equip',
+          slot: 1,
+          price: 3,
+          frozen: false,
+          identifier: 347,
+          is_golden: false,
+          trap_id: 'trap_1121_acarm121',
+          chess_id: 'chess_item_3_01_e_a',
+          name: '叙拉古正装',
+          tier: 3,
+          item_type: 'EQUIP',
+          give_bond_id: 'siracusaShip',
+        },
+      ],
+      squad: [],
+    },
+    2: {
+      round: 5,
+      shop_level: 3,
+      refresh_seq: 0,
+      goods_type: 0,
+      special_refresh: 0,
+      deployed: [],
+      bench: [],
+      equips: [],
+      shop_goods: [],
+      squad: [],
+    },
+  });
+
+  const s1 = lineups[1];
+  assert.equal(s1.refreshSeq, 7);
+  assert.equal(s1.goodsType, 2);
+  assert.equal(s1.specialRefresh, 1);
+  assert.equal(s1.deployed[0].position, 12);
+  assert.deepEqual(s1.deployed[0].posMeta, [2, 5]);
+  assert.equal(s1.bench[0].position, -1);
+  assert.deepEqual(s1.bench[0].posMeta, [0, 1]);
+  assert.equal(s1.bench[1].position, undefined);
+  assert.equal(s1.bench[1].posMeta, undefined);
+  assert.equal(s1.equips[0].position, 7);
+  assert.equal(s1.shopGoods[0].identifier, 4);
+  assert.equal(s1.shopGoods[0].chessId, 'chess_char_4_01_a');
+  assert.equal(s1.shopGoods[0].isGolden, false);
+  assert.equal(s1.shopGoods[1].identifier, 347);
+  assert.equal(s1.shopGoods[1].isGolden, false);
+  assert.equal(s1.shopGoods[1].giveBondId, 'siracusaShip');
+  assert.equal(s1.shopGoods[1].itemType, 'EQUIP');
+
+  const s2 = lineups[2];
+  assert.equal(s2.refreshSeq, 0);
+  assert.equal(s2.goodsType, 0);
+  assert.equal(s2.specialRefresh, 0);
+});

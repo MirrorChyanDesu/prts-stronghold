@@ -12,6 +12,19 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%__PRODUCT_FAVICON__" />
+    <script>
+      (function () {
+        var s = location.search || '';
+        if (/(?:^\?|&)(?:game-overlay|hud)=1(?:&|$)/.test(s)) {
+          var d = document.documentElement;
+          d.classList.add('prts-hud-transparent');
+          if (/(?:^\?|&)game-overlay=1(?:&|$)/.test(s)) {
+            d.classList.add('prts-game-overlay');
+          }
+          d.style.background = 'transparent';
+        }
+      })();
+    </script>
     <style>
       html { color-scheme: dark; background: #0b0c0e; }
       body { margin: 0; }
@@ -21,6 +34,9 @@
         background: transparent !important;
         background-color: transparent !important;
         background-image: none !important;
+      }
+      html.prts-hud-transparent #app-startup {
+        display: none !important;
       }
       #app-startup {
         position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px;

@@ -225,6 +225,12 @@
   background: var(--lite-surface);
   border-bottom: 1px solid var(--lite-line);
 }
+.lite-subbar.d-report-shell {
+  width: 100%;
+  min-height: 34px;
+  flex: none;
+  margin: 0;
+}
 .lite-subbar .d-match-select select {
   -webkit-appearance: none;
   appearance: none;

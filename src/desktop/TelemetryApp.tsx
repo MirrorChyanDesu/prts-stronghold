@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -74,6 +74,8 @@ import {
   type WindowLayoutState,
 } from './battleReports';
 import { LiteCockpitView, type LiteTab } from './LiteCockpitView';
+import { ShopTargetModal } from './ShopTargetModal';
+import { useShopOverlayController } from './useShopOverlayController';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktopTheme';
 import {
   applyFontScale,
@@ -373,6 +375,24 @@ export default function TelemetryApp({
   const opened = openedKey === records.live?.key ? records.live : records.history.find(item => item.key === openedKey);
   const entry = opened ?? records.live ?? records.history[0];
   const report = entry && reportWithPlayerNames(entry);
+  const liveReport = useMemo(
+    () => (records.live ? reportWithPlayerNames(records.live) : null),
+    [records.live],
+  );
+  const hasShopOverlayUi = Boolean(desktopAPI?.gameOverlay || previewApi);
+  const shopOverlay = useShopOverlayController({
+    liveReport,
+    isLive: status === 'listening' && Boolean(records.live?.report),
+    hasExplicitComp: false,
+    comp: null,
+    round: liveReport?.current ?? undefined,
+    workshopLineup: null,
+    bannedCovenants: liveReport?.bannedCovenants,
+    productMode: 'telemetry',
+  });
+  const handleOpenShopTargets = useCallback(() => {
+    shopOverlay.openModal('pick');
+  }, [shopOverlay.openModal]);
   const key = entry?.key ?? '';
   const replay = Boolean(entry && entry.key !== records.live?.key);
   const liveView = status === 'listening' && Boolean(records.live && entry?.key === records.live.key);
@@ -724,6 +744,24 @@ export default function TelemetryApp({
                     )}
                   </button>
 
+                  {hasShopOverlayUi && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="d-sysmenu-item"
+                      onClick={() => {
+                        setSysMenuOpen(false);
+                        shopOverlay.openModal('pick');
+                      }}
+                    >
+                      <Crosshair size={14} />
+                      <span className="d-sysmenu-item-text">商店描框与位置校准</span>
+                      <span className={`d-sysmenu-badge${shopOverlay.prefs.enabled && !shopOverlay.safeGpu ? ' is-live' : ''}`}>
+                        {shopOverlay.safeGpu ? '安全模式' : shopOverlay.prefs.enabled ? '已开启' : '已关闭'}
+                      </span>
+                    </button>
+                  )}
+
                   {desktopAPI?.hotUpdate && (
                     <button
                       type="button"
@@ -880,6 +918,7 @@ export default function TelemetryApp({
                     onResetPerspective={() => setPerspective(null)}
                     onJumpTab={setTab}
                     onOpenHud={desktopAPI?.hud ? () => void desktopAPI.hud?.setOpen(true) : undefined}
+                    shopOverlay={hasShopOverlayUi ? shopOverlay.barState : undefined}
                   />
                 </LiteTabPanel>
               )}
@@ -890,7 +929,11 @@ export default function TelemetryApp({
               )}
               {(activeTab === 'deck' || visitedTabs.has('deck')) && (
                 <LiteTabPanel active={activeTab === 'deck'}>
-                  <BattleReportDeckPool key={key} report={report} />
+                  <BattleReportDeckPool
+                    key={key}
+                    report={report}
+                    onOpenShopTargets={hasShopOverlayUi ? handleOpenShopTargets : undefined}
+                  />
                 </LiteTabPanel>
               )}
               {(activeTab === 'telemetry' || visitedTabs.has('telemetry')) && (
@@ -943,6 +986,22 @@ export default function TelemetryApp({
         onOpenImage={(url, title) => setLightboxImage({ url, title })}
         onAdminOpenCountChange={setAdminOpenTickets}
       />
+      {hasShopOverlayUi && (
+        <ShopTargetModal
+          open={shopOverlay.modalOpen}
+          onClose={shopOverlay.closeModal}
+          report={liveReport}
+          hasExplicitComp={false}
+          comp={null}
+          bannedCovenants={liveReport?.bannedCovenants}
+          prefs={shopOverlay.prefs}
+          onUpdatePrefs={shopOverlay.updatePrefs}
+          onTriggerCalibration={shopOverlay.triggerCalibration}
+          safeGpu={shopOverlay.safeGpu}
+          productMode="telemetry"
+          initialView={shopOverlay.modalInitialView}
+        />
+      )}
     </div>
   );
 }

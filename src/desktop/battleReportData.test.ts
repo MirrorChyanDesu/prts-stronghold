@@ -1594,3 +1594,262 @@ test('early v3.0.0 (9c42bbf) R1 report with no equips and only 拉普兰德 does
   assert.equal(lu.deployed[0].charId, 'char_140_whitew');
   assert.equal(lu.deployed[0].name, '拉普兰德');
 });
+
+test('readBattleReport parses livePhase/liveState with old-worker fallback and preserves shop/board fields through DIY remap', () => {
+  // 1. New worker with explicit capture.phase/state + DIY pieces/shop_goods + board position/pos_meta
+  const live = readBattleReport({
+    capture: { match: 40, round: 5, phase: 'special_prep', state: 2, self: 2 },
+    players: { 2: 'Bravo', 4: 'Delta' },
+    battle_config: { mode_id: 'mode_multi_abyss', catalog_version: 'V3_1_1' },
+    lineups: {
+      2: {
+        seat: 2,
+        round: 5,
+        shop_level: 5,
+        refresh_seq: 4,
+        goods_type: 2,
+        special_refresh: 1,
+        deployed: [
+          {
+            inst_id: 702,
+            identifier: 300,
+            chess_id: 'chess_char_5_diy1_b',
+            char_id: '',
+            name: 'chess_char_5_diy1_b',
+            tier: 5,
+            is_golden: true,
+            position: 11,
+            pos_meta: [2, 4],
+          },
+        ],
+        bench: [
+          {
+            inst_id: 703,
+            identifier: 288,
+            chess_id: 'chess_char_5_diy1_a',
+            char_id: '',
+            name: 'chess_char_5_diy1_a',
+            tier: 5,
+            is_golden: false,
+            position: -1,
+            pos_meta: [0, 3],
+          },
+        ],
+        equips: [
+          {
+            inst_id: 801,
+            identifier: 347,
+            chess_id: 'chess_item_3_01_e_a',
+            trap_id: 'trap_1121_acarm121',
+            name: '叙拉古正装',
+            tier: 3,
+            is_golden: false,
+            item_type: 'EQUIP',
+            give_bond_id: 'siracusaShip',
+            position: 6,
+          },
+        ],
+        shop_goods: [
+          {
+            kind: 'operator',
+            slot: 0,
+            price: 5,
+            frozen: true,
+            identifier: 288,
+            chess_id: 'chess_char_5_diy1_a',
+            is_golden: false,
+            char_id: '',
+            name: 'chess_char_5_diy1_a',
+            tier: 5,
+          },
+          {
+            kind: 'equip',
+            slot: 1,
+            price: 3,
+            frozen: false,
+            identifier: 347,
+            is_golden: false,
+            trap_id: 'trap_1121_acarm121',
+            chess_id: 'chess_item_3_01_e_a',
+            name: '叙拉古正装',
+            tier: 3,
+            item_type: 'EQUIP',
+            give_bond_id: 'siracusaShip',
+          },
+        ],
+        squad: [],
+      },
+      4: {
+        seat: 4,
+        squad: [
+          { chess_id: 'chess_char_5_diy1_a', char_id: 'char_1050_chen3', name: '赤刃明霄陈', bonds: [], is_banned: false },
+        ],
+      },
+    },
+    rounds: { 5: { phase: 'other' } },
+  });
+
+  assert.equal(live.livePhase, 'special_prep');
+  assert.equal(live.liveState, 2);
+  const lu2 = live.lineups[2];
+  assert.equal(lu2.refreshSeq, 4);
+  assert.equal(lu2.goodsType, 2);
+  assert.equal(lu2.specialRefresh, 1);
+  assert.equal(lu2.deployed[0].charId, 'char_1050_chen3');
+  assert.equal(lu2.deployed[0].name, '赤刃明霄陈');
+  assert.equal(lu2.deployed[0].position, 11);
+  assert.deepEqual(lu2.deployed[0].posMeta, [2, 4]);
+  assert.equal(lu2.bench[0].charId, 'char_1050_chen3');
+  assert.equal(lu2.bench[0].position, -1);
+  assert.deepEqual(lu2.bench[0].posMeta, [0, 3]);
+  assert.equal(lu2.equips[0].position, 6);
+  assert.equal(lu2.shopGoods[0].charId, 'char_1050_chen3');
+  assert.equal(lu2.shopGoods[0].name, '赤刃明霄陈');
+  assert.equal(lu2.shopGoods[0].identifier, 288);
+  assert.equal(lu2.shopGoods[0].isGolden, false);
+  assert.equal(lu2.shopGoods[1].identifier, 347);
+  assert.equal(lu2.shopGoods[1].isGolden, false);
+  assert.equal(lu2.shopGoods[1].giveBondId, 'siracusaShip');
+  assert.equal(lu2.shopGoods[1].itemType, 'EQUIP');
+  assert.equal(repairReportDiyOperators(live, { assumeCurrentSeason: true }), live);
+
+  // 2. Old worker report without capture.phase/state falls back to latest round phase and preserves fields on remap
+  const oldRemapped = readBattleReport({
+    capture: { match: 41, round: 10, self: 1 },
+    players: { 1: '旧壳' },
+    battle_config: { mode_id: 'mode_single_20' },
+    lineups: {
+      1: {
+        seat: 1,
+        round: 10,
+        shop_level: 5,
+        refresh_seq: 9,
+        goods_type: 1,
+        special_refresh: 0,
+        deployed: [
+          {
+            inst_id: 101,
+            chess_id: 'chess_char_2_21_a',
+            char_id: 'char_195_glassb',
+            name: '真理',
+            tier: 2,
+            is_golden: false,
+            position: 8,
+            pos_meta: [1, 2],
+          },
+        ],
+        bench: [],
+        equips: [
+          {
+            inst_id: 904,
+            identifier: 347,
+            chess_id: 'chess_item_1_04_e_a',
+            trap_id: 'trap_1124_acarm124',
+            name: '随身身份牌',
+            tier: 1,
+            is_golden: false,
+            item_type: 'EQUIP',
+            position: 3,
+          },
+        ],
+        shop_goods: [
+          {
+            kind: 'operator',
+            slot: 0,
+            price: 4,
+            frozen: true,
+            chess_id: 'chess_char_2_21_a',
+            char_id: 'char_195_glassb',
+            name: '真理',
+            tier: 2,
+            is_golden: false,
+          },
+          {
+            kind: 'equip',
+            slot: 1,
+            price: 3,
+            frozen: false,
+            trap_id: 'trap_1124_acarm124',
+            chess_id: 'chess_item_1_04_e_a',
+            name: '随身身份牌',
+            tier: 1,
+            is_golden: false,
+            item_type: 'EQUIP',
+          },
+        ],
+        squad: [
+          { chess_id: 'chess_char_4_25_a', char_id: 'char_291_aglina', name: '安洁莉娜', bonds: [], is_banned: false },
+        ],
+      },
+    },
+    rounds: { 9: { phase: 'settle' }, 10: { phase: 'prep' } },
+  }, { assumeCurrentSeason: true });
+
+  assert.equal(oldRemapped.livePhase, 'prep');
+  assert.equal(oldRemapped.liveState, null);
+  const oldLu = oldRemapped.lineups[1];
+  assert.equal(oldLu.refreshSeq, 9);
+  assert.equal(oldLu.goodsType, 1);
+  assert.equal(oldLu.specialRefresh, 0);
+  assert.equal(oldLu.deployed[0].name, '安洁莉娜');
+  assert.equal(oldLu.deployed[0].position, 8);
+  assert.deepEqual(oldLu.deployed[0].posMeta, [1, 2]);
+  assert.equal(oldLu.equips[0].name, '叙拉古正装');
+  assert.equal(oldLu.equips[0].position, 3);
+  assert.equal(oldLu.shopGoods[0].name, '安洁莉娜');
+  assert.equal(oldLu.shopGoods[0].isGolden, false);
+  assert.equal(oldLu.shopGoods[1].name, '叙拉古正装');
+  assert.equal(oldLu.shopGoods[1].giveBondId, 'siracusaShip');
+  assert.equal(oldLu.shopGoods[1].isGolden, false);
+  assert.equal(repairReportDiyOperators(oldRemapped, { assumeCurrentSeason: true }), oldRemapped);
+
+  // 3. P2-8 regression: unresolved old-worker DIY shopGoods must strip stale mis-shifted charId
+  const unresolvedDiyOld = readBattleReport({
+    capture: { match: 42, round: 11, self: 1 },
+    players: { 1: '旧壳DIY' },
+    battle_config: { mode_id: 'mode_single_20' },
+    lineups: {
+      1: {
+        seat: 1,
+        round: 11,
+        shop_level: 6,
+        deployed: [
+          {
+            inst_id: 101,
+            chess_id: 'chess_char_2_21_a',
+            char_id: 'char_195_glassb',
+            name: '真理',
+            tier: 2,
+            is_golden: false,
+          },
+        ],
+        bench: [],
+        equips: [],
+        shop_goods: [
+          {
+            kind: 'operator',
+            slot: 0,
+            price: 6,
+            frozen: false,
+            identifier: 301,
+            chess_id: 'chess_char_6_01_a',
+            char_id: 'char_301_cutter',
+            name: '刻刀',
+            tier: 6,
+            is_golden: false,
+          },
+        ],
+        squad: [
+          { chess_id: 'chess_char_4_25_a', char_id: 'char_291_aglina', name: '安洁莉娜', bonds: [], is_banned: false },
+        ],
+      },
+    },
+    rounds: { 11: { phase: 'prep' } },
+  }, { assumeCurrentSeason: true });
+  const diyGood = unresolvedDiyOld.lineups[1].shopGoods[0];
+  assert.equal(diyGood.chessId, 'chess_char_5_diy2_b');
+  assert.equal(diyGood.name, '自选外援（5本#2）');
+  assert.equal(diyGood.charId, undefined);
+  assert.equal('charId' in diyGood, false);
+  assert.equal(repairReportDiyOperators(unresolvedDiyOld, { assumeCurrentSeason: true }), unresolvedDiyOld);
+});

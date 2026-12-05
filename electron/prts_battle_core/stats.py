@@ -193,6 +193,7 @@ class MatchStats:
         self.squads: dict[int, list[dict]] = {}
         self.banned_units: dict[int, list[dict]] = {}
         self.seat_loadouts: dict[int, dict] = {}
+        self.loadout_revision: int = 0
 
     def expected_boss_rounds(self) -> tuple[int, ...]:
         mode_id = str(self.battle_config.get("mode_id") or "")
@@ -275,6 +276,23 @@ class MatchStats:
                         piece_equips[int(raw_inst)] = cleaned
             raw_bonds = [str(b) for b in (shop.get("raw_bonds") or ()) if isinstance(b, str) and b]
             positions = dict(shop.get("positions") or {})
+            raw_pos_meta = shop.get("pos_meta") or {}
+            pos_meta: dict[int, tuple[int, int]] = {}
+            for raw_inst, raw_pair in raw_pos_meta.items():
+                if (
+                    isinstance(raw_inst, int)
+                    and not isinstance(raw_inst, bool)
+                    and isinstance(raw_pair, (tuple, list))
+                    and len(raw_pair) == 2
+                ):
+                    b0, b1 = raw_pair
+                    if (
+                        isinstance(b0, (int, float))
+                        and not isinstance(b0, bool)
+                        and isinstance(b1, (int, float))
+                        and not isinstance(b1, bool)
+                    ):
+                        pos_meta[int(raw_inst)] = (int(b0), int(b1))
             equips = dict(shop.get("equips") or {})
             traps = dict(shop.get("traps") or {})
             goods = list(shop.get("shop") or ())
@@ -289,6 +307,9 @@ class MatchStats:
             summary = {
                 "round": int(round_no) if isinstance(round_no, int) and 1 <= round_no <= 15 else self.current_round,
                 "shop_level": int(shop.get("shop_level") or 0),
+                "refresh_seq": int(shop.get("refresh_seq") or 0),
+                "goods_type": int(shop.get("goods_type") or 0),
+                "special_refresh": int(shop.get("special_refresh") or 0),
                 "skill_id": skill_id,
                 "strategist": resolve_strategist_name(skill_id),
                 "piece_count": len(pieces),
@@ -296,6 +317,7 @@ class MatchStats:
                 "pieces": pieces,
                 "piece_equips": piece_equips,
                 "positions": positions,
+                "pos_meta": pos_meta,
                 "equips": equips,
                 "traps": traps,
                 "shop": goods,
@@ -305,6 +327,7 @@ class MatchStats:
             prev = self.seat_loadouts.get(seat)
             if prev is None or summary["round"] >= prev.get("round", 0):
                 self.seat_loadouts[seat] = summary
+                self.loadout_revision += 1
             if isinstance(round_no, int) and 1 <= round_no <= 15:
                 self.rounds.setdefault(round_no, RoundStats()).seat_loadouts[seat] = summary
 
@@ -322,6 +345,9 @@ class MatchStats:
                 self.seat_loadouts[seat] = {
                     "round": eff_round,
                     "shop_level": 0,
+                    "refresh_seq": 0,
+                    "goods_type": 0,
+                    "special_refresh": 0,
                     "skill_id": "",
                     "strategist": "",
                     "piece_count": 0,
@@ -329,16 +355,19 @@ class MatchStats:
                     "pieces": {},
                     "piece_equips": {},
                     "positions": {},
+                    "pos_meta": {},
                     "equips": {},
                     "traps": {},
                     "shop": [],
                     "raw_bonds": cleaned,
                     "chess_ids": [],
                 }
+                self.loadout_revision += 1
             elif eff_round >= prev.get("round", 0) or not prev.get("raw_bonds"):
                 prev["raw_bonds"] = cleaned
                 if eff_round > prev.get("round", 0):
                     prev["round"] = eff_round
+                self.loadout_revision += 1
 
     def _fallback_squad_slots(self, exclude_seat: int | None = None) -> list[dict]:
         merged: list[dict] = []
@@ -443,6 +472,7 @@ class MatchStats:
             current = self.seat_loadouts.get(seat)
             if current is None or loadout.get("round", 0) >= current.get("round", 0):
                 self.seat_loadouts[seat] = loadout
+                self.loadout_revision += 1
         for number, incoming in observed.rounds.items():
             row = self.rounds.setdefault(number, incoming)
             if row is incoming:
@@ -965,6 +995,7 @@ class MatchStats:
             pieces = loadout.get("pieces") or {}
             piece_equips = loadout.get("piece_equips") or {}
             positions = loadout.get("positions") or {}
+            pos_meta = loadout.get("pos_meta") or {}
             raw_equips = loadout.get("equips") or {}
             raw_traps = loadout.get("traps") or {}
             raw_shop = loadout.get("shop") or ()
@@ -997,7 +1028,13 @@ class MatchStats:
                     "equip_ids": [int(x) for x in piece_equips.get(inst_id, ())],
                 }
                 pos_val = positions.get(inst_id)
-                if isinstance(pos_val, (int, float)) and not isinstance(pos_val, bool) and pos_val >= 0:
+                has_pos = isinstance(pos_val, (int, float)) and not isinstance(pos_val, bool)
+                if has_pos:
+                    item["position"] = int(pos_val)
+                meta_val = pos_meta.get(inst_id)
+                if isinstance(meta_val, (tuple, list)) and len(meta_val) == 2:
+                    item["pos_meta"] = [int(meta_val[0]), int(meta_val[1])]
+                if has_pos and pos_val >= 0:
                     deployed.append(item)
                 else:
                     bench.append(item)
@@ -1006,7 +1043,7 @@ class MatchStats:
             for inst_id, equip_ident in (*raw_equips.items(), *raw_traps.items()):
                 tinfo = resolve_trap_identifier(equip_ident)
                 if tinfo:
-                    seat_equips.append({
+                    eq_item = {
                         "inst_id": int(inst_id),
                         "identifier": tinfo["identifier"],
                         "chess_id": tinfo["chess_id"],
@@ -1016,7 +1053,11 @@ class MatchStats:
                         "is_golden": tinfo["is_golden"],
                         "item_type": tinfo["item_type"],
                         **({"give_bond_id": tinfo["give_bond_id"]} if tinfo.get("give_bond_id") else {}),
-                    })
+                    }
+                    eq_pos = positions.get(inst_id)
+                    if isinstance(eq_pos, int) and not isinstance(eq_pos, bool):
+                        eq_item["position"] = int(eq_pos)
+                    seat_equips.append(eq_item)
 
             shop_goods = []
             for g in raw_shop:
@@ -1030,6 +1071,9 @@ class MatchStats:
                         "slot": int(g.get("slot") or 0),
                         "price": int(g.get("price") or 0),
                         "frozen": bool(g.get("frozen")),
+                        "identifier": int(cinfo["identifier"]),
+                        "chess_id": cinfo["chess_id"],
+                        "is_golden": bool(cinfo["is_golden"]),
                         "char_id": cinfo["char_id"],
                         "name": cinfo["name"],
                         "tier": cinfo["tier"],
@@ -1042,16 +1086,23 @@ class MatchStats:
                         "slot": int(g.get("slot") or 0),
                         "price": int(g.get("price") or 0),
                         "frozen": bool(g.get("frozen")),
+                        "identifier": int(tinfo["identifier"]),
+                        "is_golden": bool(tinfo["is_golden"]),
                         "trap_id": tinfo["trap_id"],
                         "chess_id": tinfo["chess_id"],
                         "name": tinfo["name"],
                         "tier": tinfo["tier"],
+                        "item_type": tinfo["item_type"],
+                        **({"give_bond_id": tinfo["give_bond_id"]} if tinfo.get("give_bond_id") else {}),
                     })
 
             active_bonds = decode_raw_bonds(loadout.get("raw_bonds"))
             lineups[seat] = {
                 "round": loadout.get("round") or None,
                 "shop_level": loadout.get("shop_level") or None,
+                "refresh_seq": int(loadout.get("refresh_seq") or 0),
+                "goods_type": int(loadout.get("goods_type") or 0),
+                "special_refresh": int(loadout.get("special_refresh") or 0),
                 "skill_id": loadout.get("skill_id") or "",
                 "strategist": loadout.get("strategist") or "",
                 "piece_count": len(deployed) + len(bench),

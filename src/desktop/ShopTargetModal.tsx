@@ -1,0 +1,1168 @@
+// 青逝痕 Tenkinoko 制作
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Plus,
+  RotateCcw,
+  Search,
+  Settings2,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react';
+import { PRODUCT_BRAND } from '../brand/productBrand';
+import { OperatorAvatar } from '../components/OperatorAvatar';
+import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
+import { buildOperatorSearchIndex, matchesOperatorQuery } from '../data/operatorSearchAlias';
+import {
+  PACT_ALL_OPERATORS,
+  PACT_COVENANTS,
+  PACT_WEAPONS,
+  ROMAN_TIER,
+} from '../data/pactEncyclopedia';
+import type { MetaCompGuide } from '../data/strongholdData';
+import type { WorkshopLineup } from '../shared/lineupSchema';
+import type { BattleReport } from './battleReportData';
+import { buildDeckMatchKey, readPersistedWishlist } from './BattleReportDeckPool';
+import type { GuideFeaturedLoadoutItem } from './compGuideTacticalBrief';
+import { normalizeOperatorName } from './covenantBonds';
+import { EquipIcon } from './EquipIcon';
+import { clampUiScalePercent, type ShopSlotOrderMode } from './shopOverlayGeometry';
+import {
+  applyShopTargetPreset,
+  clearAllShopTargets,
+  collectBoardTrackableOperators,
+  cycleShopTargetMode,
+  DEFAULT_SHOP_OVERLAY_PREFS,
+  deleteShopTargetPreset,
+  deriveCompShopTargets,
+  getGameOverlayBridge,
+  isOperatorBlockedByBans,
+  MAX_SHOP_TARGET_PRESETS,
+  mergeShopTargets,
+  normalizeShopOverlayPrefs,
+  readLocalShopOverlayPrefs,
+  readShopTargetUserState,
+  removeOrMuteShopTarget,
+  resetShopTargetOverrides,
+  saveShopTargetPreset,
+  subscribeShopTargets,
+  toggleShopTargetCovenant,
+  toggleShopTargetEntry,
+  trackBoardNonGoldenOperators,
+  writeLocalShopOverlayPrefs,
+  type ResolvedShopTargetEntry,
+  type ShopOverlayPrefs,
+  type ShopTargetEntry,
+  type ShopTargetTier,
+  type ShopTargetUserState,
+} from './shopTargetStore';
+import './shopOverlay.css';
+
+// ---------- Precomputed Lightweight Catalog Lists (no operatorReference.json) ----------
+
+interface CatalogOperatorItem {
+  id: string;
+  charId: string;
+  name: string;
+  tier: number;
+  tierRoman: string;
+  bonds: readonly string[];
+  isAssist: boolean;
+  searchIndex: string;
+}
+
+interface CatalogEquipItem {
+  id: string;
+  trapId: string;
+  name: string;
+  tier: number;
+  tierRoman: string;
+  giveBond: string;
+  searchText: string;
+}
+
+const CATALOG_OPERATORS: readonly CatalogOperatorItem[] = (() => {
+  const seen = new Set<string>();
+  const list: CatalogOperatorItem[] = [];
+  for (const op of PACT_ALL_OPERATORS) {
+    if (op.isHidden || !op.charId || seen.has(op.charId)) continue;
+    seen.add(op.charId);
+    list.push({
+      id: op.charId,
+      charId: op.charId,
+      name: op.name,
+      tier: op.tier,
+      tierRoman: ROMAN_TIER[op.tier] ?? String(op.tier),
+      bonds: op.bonds,
+      isAssist: Boolean(op.isAssist),
+      searchIndex: buildOperatorSearchIndex(op.name, op.charId, op.bonds.join(' ')),
+    });
+  }
+  list.sort((a, b) => a.tier - b.tier || Number(a.isAssist) - Number(b.isAssist) || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+  return list;
+})();
+
+const CATALOG_EQUIPS: readonly CatalogEquipItem[] = (() => {
+  const byClean = new Map<string, CatalogEquipItem>();
+  for (const w of PACT_WEAPONS) {
+    if (w.hideInShop || !w.trapId) continue;
+    const clean = w.name.replace(/★$/, '').trim();
+    if (!clean) continue;
+    const prev = byClean.get(clean);
+    if (prev && !w.name.endsWith('★')) continue;
+    byClean.set(clean, {
+      id: w.trapId,
+      trapId: w.trapId,
+      name: clean,
+      tier: w.tier,
+      tierRoman: ROMAN_TIER[w.tier] ?? String(w.tier),
+      giveBond: w.giveBond || '',
+      searchText: `${clean} ${w.giveBond || ''}`.toLowerCase(),
+    });
+  }
+  return [...byClean.values()].sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+})();
+
+const CORE_COVENANTS = PACT_COVENANTS.filter(c => c.kind === 'core');
+const SUB_COVENANTS = PACT_COVENANTS.filter(c => c.kind === 'sub');
+
+const MODE_LABELS: Readonly<Record<ShopTargetTier, string>> = {
+  key: '★关键',
+  track: '追踪',
+  hold: '卡普',
+};
+
+const SLOT_ORDER_OPTIONS: readonly { value: ShopSlotOrderMode; label: string }[] = [
+  { value: 'auto', label: '自动' },
+  { value: 'ltr', label: '标准' },
+  { value: 'rtl', label: '反向' },
+];
+
+// ---------- Memoized Catalog Cards ----------
+
+interface OpCardProps {
+  item: CatalogOperatorItem;
+  selectedMode: ShopTargetTier | null;
+  banned: boolean;
+  onSelect: (item: CatalogOperatorItem) => void;
+}
+
+const CatalogOperatorCard = React.memo<OpCardProps>(({ item, selectedMode, banned, onSelect }) => (
+  <button
+    type="button"
+    className="st-grid-card"
+    data-selected={selectedMode ? '1' : '0'}
+    data-mode={selectedMode ?? ''}
+    data-banned={banned ? '1' : '0'}
+    onClick={() => onSelect(item)}
+    title={`${item.name}（${item.tier}阶 · ${item.bonds.join('/') || '协防'}）${banned ? ' · 本局受限' : ''}`}
+  >
+    <div className="st-grid-thumb">
+      <OperatorAvatar
+        name={item.name}
+        tier={item.tierRoman}
+        size="sm"
+        showName={false}
+        showTier={true}
+        className="st-op-avatar"
+      />
+      {selectedMode && (
+        <span className="st-grid-check" data-mode={selectedMode} aria-hidden="true">
+          <Check size={11} strokeWidth={3} />
+        </span>
+      )}
+      {banned && <span className="st-grid-banned">受限</span>}
+    </div>
+    <span className="st-grid-name">{item.name}</span>
+  </button>
+));
+
+interface EquipCardProps {
+  item: CatalogEquipItem;
+  selectedMode: ShopTargetTier | null;
+  onSelect: (item: CatalogEquipItem) => void;
+}
+
+const CatalogEquipCard = React.memo<EquipCardProps>(({ item, selectedMode, onSelect }) => (
+  <button
+    type="button"
+    className="st-grid-card is-equip"
+    data-selected={selectedMode ? '1' : '0'}
+    data-mode={selectedMode ?? ''}
+    onClick={() => onSelect(item)}
+    title={`${item.name}（${item.tier}阶装备${item.giveBond ? ` · ${item.giveBond}` : ''}）`}
+  >
+    <div className="st-grid-thumb is-equip">
+      <EquipIcon trapId={item.trapId} name={item.name} size={42} className="st-equip-icon" />
+      <span className={`st-equip-tier t-${item.tier}`}>{item.tierRoman}</span>
+      {selectedMode && (
+        <span className="st-grid-check" data-mode={selectedMode} aria-hidden="true">
+          <Check size={11} strokeWidth={3} />
+        </span>
+      )}
+    </div>
+    <span className="st-grid-name">{item.name}</span>
+  </button>
+));
+
+// ---------- Inline Compact Bar (for MetaCompsView / DesktopCompGuide / LiteCockpitView) ----------
+
+export interface ShopTargetInlineBarProps {
+  variant: 'picker' | 'guide' | 'lite';
+  enabled: boolean;
+  onToggleEnabled: (next: boolean) => void;
+  onOpenModal: () => void;
+  targets: readonly ResolvedShopTargetEntry[];
+  covenants: readonly string[];
+  hasExplicitComp?: boolean;
+  compTitle?: string;
+  shortcut?: string;
+  safeGpu?: boolean;
+  className?: string;
+}
+
+export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
+  variant,
+  enabled,
+  onToggleEnabled,
+  onOpenModal,
+  targets,
+  covenants,
+  hasExplicitComp = false,
+  compTitle = '',
+  shortcut = 'Alt+S',
+  safeGpu = false,
+  className = '',
+}) => {
+  const previewMax = variant === 'guide' ? 3 : 4;
+  const previewTargets = targets.slice(0, previewMax);
+  const overflowCount = Math.max(0, targets.length - previewTargets.length);
+
+  return (
+    <div
+      className={`st-inline-bar is-${variant} ${className}`.trim()}
+      data-enabled={enabled && !safeGpu ? '1' : '0'}
+      data-safe-gpu={safeGpu ? '1' : '0'}
+    >
+      <div className="st-inline-left">
+        <span className="st-inline-title">
+          <Crosshair size={13} />
+          <span>商店描框</span>
+        </span>
+        <button
+          type="button"
+          className="st-toggle-pill is-compact"
+          aria-pressed={enabled && !safeGpu}
+          disabled={safeGpu}
+          onClick={() => onToggleEnabled(!enabled)}
+          title={safeGpu ? '安全图形模式下不可用透明覆层' : `切换商店描框（快捷键 ${shortcut}）`}
+        >
+          <i className="st-toggle-dot" aria-hidden="true" />
+          <span>{safeGpu ? '安全模式' : enabled ? '已开' : '已关'}</span>
+        </button>
+      </div>
+
+      <div className="st-inline-summary">
+        {safeGpu ? (
+          <span className="st-inline-placeholder">安全图形模式已停用覆层</span>
+        ) : targets.length === 0 && covenants.length === 0 ? (
+          <span className="st-inline-placeholder">
+            {variant === 'guide' && hasExplicitComp && compTitle
+              ? `已跟打「${compTitle}」`
+              : '选定目标牌，商店自动描框'}
+          </span>
+        ) : (
+          <div className="st-inline-chips">
+            {previewTargets.map(item => (
+              <span key={`${item.kind}:${item.id}`} className="st-mini-chip" data-mode={item.mode}>
+                {item.mode === 'key' ? '★' : ''}
+                {item.name}
+              </span>
+            ))}
+            {overflowCount > 0 && <span className="st-mini-more">+{overflowCount}</span>}
+            {covenants.length > 0 && (
+              <span className="st-mini-cov">+{covenants.length}盟约</span>
+            )}
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        className="st-inline-action"
+        onClick={onOpenModal}
+      >
+        {targets.length > 0 || covenants.length > 0 ? '改目标' : '定目标'}
+      </button>
+    </div>
+  );
+};
+
+// ---------- Main One-Screen Centered Modal ----------
+
+export interface ShopTargetModalProps {
+  open: boolean;
+  onClose: () => void;
+  report?: BattleReport | null;
+  matchKey?: string;
+  hasExplicitComp?: boolean;
+  comp?: MetaCompGuide | null;
+  round?: number;
+  workshopLineup?: WorkshopLineup | null;
+  featuredLoadouts?: readonly GuideFeaturedLoadoutItem[];
+  bannedCovenants?: readonly string[];
+  bannedOperators?: readonly string[];
+  prefs?: ShopOverlayPrefs;
+  onUpdatePrefs?: (patch: Partial<ShopOverlayPrefs>) => void | Promise<unknown>;
+  onTriggerCalibration?: (durationMs?: number) => void | Promise<unknown>;
+  safeGpu?: boolean;
+  productMode?: 'full' | 'telemetry';
+  initialView?: 'pick' | 'calibrate';
+}
+
+export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
+  open,
+  onClose,
+  report = null,
+  matchKey: matchKeyProp,
+  hasExplicitComp = false,
+  comp = null,
+  round,
+  workshopLineup = null,
+  featuredLoadouts,
+  bannedCovenants: bannedCovenantsProp,
+  bannedOperators: bannedOperatorsProp,
+  prefs: prefsProp,
+  onUpdatePrefs,
+  onTriggerCalibration,
+  safeGpu = false,
+  productMode,
+  initialView = 'pick',
+}) => {
+  const effectiveMode = productMode ?? PRODUCT_BRAND.mode;
+  const isFullMode = effectiveMode === 'full';
+  const matchKey = matchKeyProp ?? buildDeckMatchKey(report);
+
+  const [view, setView] = useState<'pick' | 'calibrate'>(initialView);
+  const [userState, setUserState] = useState<ShopTargetUserState>(() => readShopTargetUserState());
+  const [localPrefs, setLocalPrefs] = useState<ShopOverlayPrefs>(() => readLocalShopOverlayPrefs());
+  const [wishTick, setWishTick] = useState(0);
+
+  const [catalogTab, setCatalogTab] = useState<'operator' | 'equip'>('operator');
+  const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
+  const [query, setQuery] = useState('');
+  const [showSubCovenants, setShowSubCovenants] = useState(false);
+
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [presetName, setPresetName] = useState('');
+  const [calFeedback, setCalFeedback] = useState(false);
+  const calTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const presetInputRef = useRef<HTMLInputElement>(null);
+
+  const effectivePrefs = useMemo(
+    () => normalizeShopOverlayPrefs(prefsProp ?? localPrefs, DEFAULT_SHOP_OVERLAY_PREFS),
+    [prefsProp, localPrefs],
+  );
+
+  // Reset subview cleanly when reopened
+  useEffect(() => {
+    if (open) {
+      setView(initialView);
+      setSavingPreset(false);
+      setPresetName('');
+    }
+  }, [open, initialView]);
+
+  // Sync user targets & wishlist changes across components/tabs
+  useEffect(() => {
+    if (!open) return;
+    setUserState(readShopTargetUserState());
+    setWishTick(t => t + 1);
+    return subscribeShopTargets(() => {
+      setUserState(readShopTargetUserState());
+      setLocalPrefs(readLocalShopOverlayPrefs());
+      setWishTick(t => t + 1);
+    });
+  }, [open, matchKey]);
+
+  // Sync IPC prefs on open when uncontrolled
+  useEffect(() => {
+    if (!open || prefsProp) return;
+    const bridge = getGameOverlayBridge();
+    if (!bridge) return;
+    let alive = true;
+    void bridge.getState().then(state => {
+      if (!alive || !state) return;
+      const next = normalizeShopOverlayPrefs(state.prefs ?? state, DEFAULT_SHOP_OVERLAY_PREFS);
+      setLocalPrefs(next);
+    }).catch(() => {});
+    const off = bridge.onState(state => {
+      if (!alive || !state) return;
+      const next = normalizeShopOverlayPrefs(state.prefs ?? state, DEFAULT_SHOP_OVERLAY_PREFS);
+      setLocalPrefs(next);
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [open, prefsProp]);
+
+  // Close on Escape (unless preset inline input handles Esc first)
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (savingPreset) {
+        e.preventDefault();
+        setSavingPreset(false);
+        setPresetName('');
+        return;
+      }
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose, savingPreset]);
+
+  useEffect(() => {
+    if (savingPreset) {
+      presetInputRef.current?.focus();
+    }
+  }, [savingPreset]);
+
+  useEffect(() => {
+    return () => {
+      if (calTimerRef.current) clearTimeout(calTimerRef.current);
+    };
+  }, []);
+
+  const effectiveBannedCovenants = useMemo(() => {
+    const merged = new Set<string>([
+      ...(report?.bannedCovenants ?? []),
+      ...(bannedCovenantsProp ?? []),
+    ].filter(Boolean));
+    return [...merged];
+  }, [report?.bannedCovenants, bannedCovenantsProp]);
+
+  const effectiveBannedOperators = useMemo(
+    () => (bannedOperatorsProp ?? []).filter(Boolean),
+    [bannedOperatorsProp],
+  );
+
+  const bannedCovSet = useMemo(() => new Set(effectiveBannedCovenants), [effectiveBannedCovenants]);
+  const bannedOpSet = useMemo(
+    () => new Set(effectiveBannedOperators.flatMap(n => [n, normalizeOperatorName(n)]).filter(Boolean)),
+    [effectiveBannedOperators],
+  );
+
+  const effectiveRound = round ?? report?.current ?? 1;
+  const showCompSync = isFullMode && hasExplicitComp && Boolean(comp);
+
+  const compTargets = useMemo<ShopTargetEntry[]>(
+    () => deriveCompShopTargets({
+      comp,
+      hasExplicitComp: showCompSync,
+      round: effectiveRound,
+      bannedCovenants: effectiveBannedCovenants,
+      bannedOperators: effectiveBannedOperators,
+      workshopLineup,
+      featuredLoadouts,
+      productMode: effectiveMode,
+    }),
+    [
+      comp,
+      showCompSync,
+      effectiveRound,
+      effectiveBannedCovenants,
+      effectiveBannedOperators,
+      workshopLineup,
+      featuredLoadouts,
+      effectiveMode,
+    ],
+  );
+
+  const compTargetIdSet = useMemo(() => new Set(compTargets.map(t => t.id)), [compTargets]);
+
+  const wishlist = useMemo(
+    () => (matchKey && matchKey !== 'none' ? readPersistedWishlist(matchKey, true) : null),
+    [matchKey, wishTick],
+  );
+
+  const resolvedTargets = useMemo(
+    () => mergeShopTargets(compTargets, userState, wishlist, report),
+    [compTargets, userState, wishlist, report],
+  );
+
+  const activeModeByOpKey = useMemo(() => {
+    const map = new Map<string, ShopTargetTier>();
+    for (const t of resolvedTargets) {
+      if (t.kind !== 'operator') continue;
+      map.set(t.id, t.mode);
+      const norm = normalizeOperatorName(t.name);
+      if (norm) map.set(norm, t.mode);
+    }
+    return map;
+  }, [resolvedTargets]);
+
+  const activeModeByEquipKey = useMemo(() => {
+    const map = new Map<string, ShopTargetTier>();
+    for (const t of resolvedTargets) {
+      if (t.kind !== 'equip') continue;
+      map.set(t.id, t.mode);
+      map.set(t.name.replace(/★$/, '').trim(), t.mode);
+    }
+    return map;
+  }, [resolvedTargets]);
+
+  const boardNonGoldCount = useMemo(
+    () => collectBoardTrackableOperators(report, { nonGoldenOnly: true }).length,
+    [report],
+  );
+  const boardAnyCount = useMemo(
+    () => collectBoardTrackableOperators(report, { nonGoldenOnly: false }).length,
+    [report],
+  );
+
+  const hasOverrides = userState.mutedIds.length > 0 || userState.customEntries.length > 0;
+  const wishlistCount = (wishlist?.chars.length ?? 0) + (wishlist?.traps.length ?? 0);
+  const hasAnyClearable = userState.customEntries.length > 0 || userState.covenants.length > 0 || wishlistCount > 0;
+  const canSavePreset = userState.presets.length < MAX_SHOP_TARGET_PRESETS
+    && (resolvedTargets.length > 0 || userState.covenants.length > 0);
+  const hasQuickRowContent = showCompSync
+    || boardAnyCount > 0
+    || userState.presets.length > 0
+    || canSavePreset
+    || hasAnyClearable;
+
+  const applyPrefPatch = useCallback((patch: Partial<ShopOverlayPrefs>) => {
+    const nextLocal = writeLocalShopOverlayPrefs(patch);
+    setLocalPrefs(nextLocal);
+    if (onUpdatePrefs) {
+      void onUpdatePrefs(patch);
+      return;
+    }
+    const bridge = getGameOverlayBridge();
+    if (bridge) {
+      void bridge.updatePrefs(patch).catch(() => {});
+    }
+  }, [onUpdatePrefs]);
+
+  const handleTriggerCalibration = useCallback(() => {
+    if (!effectivePrefs.enabled) {
+      applyPrefPatch({ enabled: true });
+    }
+    if (onTriggerCalibration) {
+      void onTriggerCalibration(8000);
+    } else {
+      void getGameOverlayBridge()?.triggerCalibration(8000).catch(() => {});
+    }
+    setCalFeedback(true);
+    if (calTimerRef.current) clearTimeout(calTimerRef.current);
+    calTimerRef.current = setTimeout(() => {
+      calTimerRef.current = null;
+      setCalFeedback(false);
+    }, 8000);
+  }, [effectivePrefs.enabled, applyPrefPatch, onTriggerCalibration]);
+
+  const handleToggleOperator = useCallback((item: CatalogOperatorItem) => {
+    const isCurrentlyActive = activeModeByOpKey.has(item.id) || activeModeByOpKey.has(normalizeOperatorName(item.name));
+    const next = toggleShopTargetEntry(
+      { id: item.id, kind: 'operator', name: item.name, tier: item.tier },
+      { matchKey, compDerivedIds: compTargetIdSet, isCurrentlyActive },
+    );
+    setUserState(next);
+  }, [activeModeByOpKey, matchKey, compTargetIdSet]);
+
+  const handleToggleEquip = useCallback((item: CatalogEquipItem) => {
+    const isCurrentlyActive = activeModeByEquipKey.has(item.id) || activeModeByEquipKey.has(item.name);
+    const next = toggleShopTargetEntry(
+      { id: item.id, kind: 'equip', name: item.name, tier: item.tier },
+      { matchKey, compDerivedIds: compTargetIdSet, isCurrentlyActive },
+    );
+    setUserState(next);
+  }, [activeModeByEquipKey, matchKey, compTargetIdSet]);
+
+  const handleCyclePill = useCallback((entry: ResolvedShopTargetEntry) => {
+    setUserState(cycleShopTargetMode(entry, { matchKey }));
+  }, [matchKey]);
+
+  const handleRemovePill = useCallback((entry: ResolvedShopTargetEntry) => {
+    setUserState(removeOrMuteShopTarget(entry, {
+      matchKey,
+      isCompDerived: entry.source === 'comp' || compTargetIdSet.has(entry.id),
+    }));
+  }, [matchKey, compTargetIdSet]);
+
+  const handleSavePreset = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = presetName.trim();
+    if (!trimmed) return;
+    const next = saveShopTargetPreset(trimmed, resolvedTargets, userState.covenants);
+    setUserState(next);
+    setPresetName('');
+    setSavingPreset(false);
+  };
+
+  const filteredOperators = useMemo(() => {
+    const q = query.trim();
+    return CATALOG_OPERATORS.filter(op => {
+      if (tierFilter !== 'all' && op.tier !== tierFilter) return false;
+      if (q && !matchesOperatorQuery(op.searchIndex, q, op.charId)) return false;
+      return true;
+    });
+  }, [tierFilter, query]);
+
+  const filteredEquips = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return CATALOG_EQUIPS.filter(eq => {
+      if (tierFilter !== 'all' && eq.tier !== tierFilter) return false;
+      if (q && !eq.searchText.includes(q)) return false;
+      return true;
+    });
+  }, [tierFilter, query]);
+
+  const selectedSubCovenants = useMemo(
+    () => SUB_COVENANTS.filter(c => userState.covenants.includes(c.name)),
+    [userState.covenants],
+  );
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="st-modal-backdrop"
+      role="presentation"
+      onClick={e => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="st-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="商店抓牌描框"
+        data-product-mode={effectiveMode}
+      >
+        {/* Header */}
+        <header className="st-modal-head">
+          <div className="st-modal-head-left">
+            <h2 className="st-modal-title">
+              <Crosshair size={16} />
+              <span>商店抓牌描框</span>
+            </h2>
+            <button
+              type="button"
+              className="st-toggle-pill"
+              aria-pressed={effectivePrefs.enabled && !safeGpu}
+              disabled={safeGpu}
+              onClick={() => applyPrefPatch({ enabled: !effectivePrefs.enabled })}
+              title={safeGpu ? '安全图形模式已停用透明覆层' : `局内按 ${effectivePrefs.shortcut} 也可一键开关`}
+            >
+              <i className="st-toggle-dot" aria-hidden="true" />
+              <span>{safeGpu ? '安全模式停用' : effectivePrefs.enabled ? '已开启' : '已关闭'}</span>
+            </button>
+          </div>
+
+          <div className="st-modal-head-right">
+            <button
+              type="button"
+              className="st-head-btn"
+              onClick={() => setView(v => (v === 'pick' ? 'calibrate' : 'pick'))}
+            >
+              {view === 'pick' ? (
+                <>
+                  <Settings2 size={14} />
+                  <span>位置微调</span>
+                </>
+              ) : (
+                <>
+                  <ArrowLeft size={14} />
+                  <span>返回选牌</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              className="st-close-btn"
+              aria-label="关闭"
+              onClick={onClose}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </header>
+
+        {view === 'pick' ? (
+          <div className="st-modal-body">
+            {/* Row 1: Quick Actions */}
+            {hasQuickRowContent && (
+            <div className="st-quick-row">
+              {showCompSync && comp ? (
+                <>
+                  <span className="st-comp-sync-badge">
+                    已自动同步「{comp.title}」本阶段目标
+                  </span>
+                  {hasOverrides && (
+                    <button
+                      type="button"
+                      className="st-action-chip"
+                      onClick={() => setUserState(resetShopTargetOverrides(matchKey))}
+                    >
+                      <RotateCcw size={12} />
+                      <span>恢复默认</span>
+                    </button>
+                  )}
+                  {boardNonGoldCount > 0 && (
+                    <button
+                      type="button"
+                      className="st-action-chip is-accent"
+                      onClick={() => setUserState(trackBoardNonGoldenOperators(report, { matchKey, nonGoldenOnly: true }))}
+                    >
+                      <Zap size={12} />
+                      <span>盯场上未精锐 ({boardNonGoldCount})</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  {boardAnyCount > 0 && (
+                    <button
+                      type="button"
+                      className="st-action-chip is-accent"
+                      onClick={() => setUserState(trackBoardNonGoldenOperators(report, { matchKey }))}
+                    >
+                      <Zap size={12} />
+                      <span>一键盯我场上干员 ({boardAnyCount})</span>
+                    </button>
+                  )}
+
+                  {userState.presets.map(preset => (
+                    <span key={preset.id} className="st-preset-pill">
+                      <button
+                        type="button"
+                        className="st-preset-apply"
+                        onClick={() => setUserState(applyShopTargetPreset(preset.id, matchKey))}
+                        title={`一键套用方案「${preset.name}」（${preset.entries.length}目标${preset.covenants.length ? ` · ${preset.covenants.length}盟约` : ''}）`}
+                      >
+                        {preset.name}
+                      </button>
+                      <button
+                        type="button"
+                        className="st-preset-del"
+                        aria-label={`删除方案 ${preset.name}`}
+                        onClick={() => setUserState(deleteShopTargetPreset(preset.id))}
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+
+                  {canSavePreset && (
+                    savingPreset ? (
+                      <form className="st-preset-form" onSubmit={handleSavePreset}>
+                        <input
+                          ref={presetInputRef}
+                          type="text"
+                          value={presetName}
+                          maxLength={20}
+                          onChange={e => setPresetName(e.target.value)}
+                          placeholder="方案名称…"
+                          aria-label="常用方案名称"
+                        />
+                        <button type="submit" className="st-action-chip is-accent" disabled={!presetName.trim()}>
+                          保存
+                        </button>
+                        <button
+                          type="button"
+                          className="st-action-chip"
+                          onClick={() => {
+                            setSavingPreset(false);
+                            setPresetName('');
+                          }}
+                        >
+                          取消
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        className="st-action-chip"
+                        onClick={() => setSavingPreset(true)}
+                      >
+                        <Plus size={12} />
+                        <span>存为常用</span>
+                      </button>
+                    )
+                  )}
+
+                  {hasAnyClearable && (
+                    <button
+                      type="button"
+                      className="st-action-chip is-danger"
+                      onClick={() => setUserState(clearAllShopTargets(matchKey))}
+                    >
+                      <Trash2 size={12} />
+                      <span>清空</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+            )}
+
+            {/* Row 2: Active Targets + Covenant Filter */}
+            <div className="st-active-panel">
+              <div className="st-active-head">
+                <strong>已盯目标 ({resolvedTargets.length})</strong>
+                <span className="st-active-hint">
+                  点胶囊切换：追踪(青) → ★关键(金) → 卡普(防三连)
+                </span>
+              </div>
+
+              {resolvedTargets.length === 0 ? (
+                <div className="st-active-empty">
+                  点击下方干员或装备即可加入目标，进游戏休整期商店会自动高亮描框。
+                </div>
+              ) : (
+                <div className="st-pill-list">
+                  {resolvedTargets.map(entry => (
+                    <span
+                      key={`${entry.kind}:${entry.id}`}
+                      className="st-target-pill"
+                      data-mode={entry.mode}
+                      data-source={entry.source}
+                    >
+                      <button
+                        type="button"
+                        className="st-pill-main"
+                        onClick={() => handleCyclePill(entry)}
+                        title={`左键切换描框优先级（当前：${MODE_LABELS[entry.mode]}）`}
+                      >
+                        {entry.kind === 'operator' ? (
+                          <OperatorAvatar
+                            name={entry.name}
+                            size="sm"
+                            showName={false}
+                            showTier={false}
+                            className="st-pill-avatar"
+                          />
+                        ) : (
+                          <EquipIcon trapId={entry.id} name={entry.name} size={22} className="st-pill-equip" />
+                        )}
+                        <span className="st-pill-name">{entry.name}</span>
+                        <span className="st-pill-tag" data-mode={entry.mode}>
+                          {MODE_LABELS[entry.mode]}
+                        </span>
+                        {entry.source === 'comp' && (
+                          <i className="st-pill-comp-dot" title="来自当前跟打阵容" aria-label="阵容自动同步" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="st-pill-remove"
+                        aria-label={`移除 ${entry.name}`}
+                        onClick={() => handleRemovePill(entry)}
+                      >
+                        <X size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Covenant transition chips */}
+              <div className="st-cov-section">
+                <div className="st-cov-row">
+                  <span className="st-cov-label">过渡可抓盟约</span>
+                  <div className="st-cov-chips">
+                    {CORE_COVENANTS.map(cov => {
+                      const active = userState.covenants.includes(cov.name);
+                      const banned = bannedCovSet.has(cov.name);
+                      return (
+                        <button
+                          key={cov.id}
+                          type="button"
+                          className="st-cov-chip"
+                          aria-pressed={active}
+                          data-banned={banned ? '1' : '0'}
+                          onClick={() => setUserState(toggleShopTargetCovenant(cov.name))}
+                          title={banned ? `${cov.name}（本局受限）` : `商店刷出「${cov.name}」干员时提示可抓`}
+                        >
+                          {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
+                          <span>{cov.name}</span>
+                        </button>
+                      );
+                    })}
+                    {!showSubCovenants && selectedSubCovenants.map(cov => (
+                      <button
+                        key={cov.id}
+                        type="button"
+                        className="st-cov-chip is-sub"
+                        aria-pressed={true}
+                        data-banned={bannedCovSet.has(cov.name) ? '1' : '0'}
+                        onClick={() => setUserState(toggleShopTargetCovenant(cov.name))}
+                      >
+                        {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
+                        <span>{cov.name}</span>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="st-cov-expand"
+                      onClick={() => setShowSubCovenants(v => !v)}
+                    >
+                      {showSubCovenants ? (
+                        <>
+                          <span>收起附加盟约</span>
+                          <ChevronUp size={12} />
+                        </>
+                      ) : (
+                        <>
+                          <span>附加盟约</span>
+                          <ChevronDown size={12} />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {showSubCovenants && (
+                  <div className="st-cov-sub-row">
+                    {SUB_COVENANTS.map(cov => {
+                      const active = userState.covenants.includes(cov.name);
+                      const banned = bannedCovSet.has(cov.name);
+                      return (
+                        <button
+                          key={cov.id}
+                          type="button"
+                          className="st-cov-chip is-sub"
+                          aria-pressed={active}
+                          data-banned={banned ? '1' : '0'}
+                          onClick={() => setUserState(toggleShopTargetCovenant(cov.name))}
+                        >
+                          {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
+                          <span>{cov.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Row 3: Catalog Grid */}
+            <div className="st-catalog-panel">
+              <div className="st-catalog-toolbar">
+                <div className="st-seg-group" role="group" aria-label="目标类型">
+                  <button
+                    type="button"
+                    aria-pressed={catalogTab === 'operator'}
+                    onClick={() => setCatalogTab('operator')}
+                  >
+                    干员
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={catalogTab === 'equip'}
+                    onClick={() => setCatalogTab('equip')}
+                  >
+                    装备
+                  </button>
+                </div>
+
+                <label className="st-search-box">
+                  <Search size={13} />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                    placeholder={catalogTab === 'operator' ? '搜干员 / 拼音首字母 / 俗称…' : '搜装备名称 / 盟约…'}
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      className="st-search-clear"
+                      aria-label="清空搜索"
+                      onClick={() => setQuery('')}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </label>
+
+                <div className="st-tier-pills" role="group" aria-label="按等阶筛选">
+                  <button
+                    type="button"
+                    aria-pressed={tierFilter === 'all'}
+                    onClick={() => setTierFilter('all')}
+                  >
+                    全部
+                  </button>
+                  {[1, 2, 3, 4, 5, 6].map(tier => (
+                    <button
+                      key={tier}
+                      type="button"
+                      aria-pressed={tierFilter === tier}
+                      onClick={() => setTierFilter(tier)}
+                    >
+                      {tier}阶
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="st-catalog-scroll">
+                {catalogTab === 'operator' ? (
+                  filteredOperators.length > 0 ? (
+                    <div className="st-catalog-grid">
+                      {filteredOperators.map(item => {
+                        const selectedMode = activeModeByOpKey.get(item.id)
+                          ?? activeModeByOpKey.get(normalizeOperatorName(item.name))
+                          ?? null;
+                        const banned = isOperatorBlockedByBans(item.charId, bannedCovSet, bannedOpSet, item.bonds);
+                        return (
+                          <CatalogOperatorCard
+                            key={item.id}
+                            item={item}
+                            selectedMode={selectedMode}
+                            banned={banned}
+                            onSelect={handleToggleOperator}
+                          />
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="st-grid-empty">未找到匹配的干员</div>
+                  )
+                ) : filteredEquips.length > 0 ? (
+                  <div className="st-catalog-grid">
+                    {filteredEquips.map(item => {
+                      const selectedMode = activeModeByEquipKey.get(item.id)
+                        ?? activeModeByEquipKey.get(item.name)
+                        ?? null;
+                      return (
+                        <CatalogEquipCard
+                          key={item.id}
+                          item={item}
+                          selectedMode={selectedMode}
+                          onSelect={handleToggleEquip}
+                        />
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="st-grid-empty">未找到匹配的装备</div>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* Calibration Subview */
+          <div className="st-cal-body">
+            <section className="st-cal-card">
+              <header className="st-cal-card-head">
+                <h3>商店框位置与界面缩放</h3>
+                <span className="st-cal-scale-val">{Math.round(effectivePrefs.uiScale)}%</span>
+              </header>
+              <p className="st-cal-desc">
+                如果游戏内设置了异形屏 UI 缩放，拖动下方滑块与游戏设置保持一致即可精准贴合卡槽。
+              </p>
+
+              <div className="st-slider-row">
+                <span className="st-slider-label">游戏内界面缩放</span>
+                <span className="st-slider-bound">90%</span>
+                <input
+                  type="range"
+                  min={90}
+                  max={100}
+                  step={1}
+                  value={clampUiScalePercent(effectivePrefs.uiScale)}
+                  aria-label="游戏内界面缩放"
+                  onChange={e => applyPrefPatch({ uiScale: Number(e.target.value) })}
+                />
+                <span className="st-slider-bound">100%</span>
+              </div>
+
+              <div className="st-cal-actions">
+                <button
+                  type="button"
+                  className="st-cal-primary-btn"
+                  disabled={safeGpu}
+                  onClick={handleTriggerCalibration}
+                >
+                  <Crosshair size={14} />
+                  <span>{calFeedback ? '校准框已显示（8秒后自动隐藏）' : '在游戏窗口显示校准框 (8秒)'}</span>
+                </button>
+                <div className="st-shortcut-box">
+                  <span>局内一键开关</span>
+                  <kbd>{effectivePrefs.shortcut || 'Alt+S'}</kbd>
+                </div>
+              </div>
+            </section>
+
+            <section className="st-cal-card">
+              <header className="st-cal-card-head">
+                <h3>描框规则与槽位排列</h3>
+              </header>
+
+              <div className="st-check-list">
+                <label className="st-check-item">
+                  <input
+                    type="checkbox"
+                    checked={effectivePrefs.autoTriple}
+                    onChange={e => applyPrefPatch({ autoTriple: e.target.checked })}
+                  />
+                  <span>场上已有 2 张同名普通卡自动升格金框「差1精锐」</span>
+                </label>
+
+                <label className="st-check-item">
+                  <input
+                    type="checkbox"
+                    checked={effectivePrefs.showSubtag}
+                    onChange={e => applyPrefPatch({ showSubtag: e.target.checked })}
+                  />
+                  <span>显示右下角持有数与牌池余量</span>
+                </label>
+
+                {isFullMode && (
+                  <label className="st-check-item">
+                    <input
+                      type="checkbox"
+                      checked={effectivePrefs.suggestUpgrade}
+                      onChange={e => applyPrefPatch({ suggestUpgrade: e.target.checked })}
+                    />
+                    <span>跟打阵容建议升本提示</span>
+                  </label>
+                )}
+              </div>
+
+              <div className="st-slot-order-row">
+                <span className="st-slot-order-label">卡槽排列</span>
+                <div className="st-seg-group" role="group" aria-label="卡槽排列方式">
+                  {SLOT_ORDER_OPTIONS.map(opt => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={effectivePrefs.slotOrderMode === opt.value}
+                      onClick={() => applyPrefPatch({ slotOrderMode: opt.value })}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};
+
+export default ShopTargetModal;

@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, ChevronDown, Download, MessageSquareWarning, PanelRight, Pin, Settings2, Smartphone, Unlock, User } from 'lucide-react';
+import { AppWindow, ChevronDown, Crosshair, Download, MessageSquareWarning, PanelRight, Pin, Settings2, Smartphone, Unlock, User } from 'lucide-react';
 import { PRODUCT_BRAND } from './brand/productBrand';
 import {
   META_COMPS,
@@ -52,6 +52,7 @@ import {
   emulatorShortLabel,
   isEmulatorClientSource,
   readHudAutoPassthrough,
+  reportWithPlayerNames,
   subscribeHudAutoPassthrough,
   updateLiveReport,
   writeHudAutoPassthrough,
@@ -70,6 +71,8 @@ import { demoReport, type DemoScene } from './desktop/demo/battleReportFixture';
 import { HotUpdateControl, type HotUpdateSummary } from './desktop/HotUpdateControl';
 import { useReportPersistence } from './desktop/useReportPersistence';
 import { LanSyncDialog } from './desktop/LanSyncDialog';
+import { ShopTargetModal } from './desktop/ShopTargetModal';
+import { useShopOverlayController } from './desktop/useShopOverlayController';
 import { getActiveSeasonCatalog, subscribeSeasonCatalog } from './data/seasonCatalog';
 import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './desktop/lineupWorkshopModel';
 import { deleteSavedWorkshopLineup, importSavedWorkshopLineup, loadSavedWorkshopLineups, upsertSavedWorkshopLineup } from './desktop/lineupWorkshopStorage';
@@ -135,6 +138,9 @@ const mumuDemoParam = typeof window !== 'undefined'
   ? new URLSearchParams(window.location.search).get('mumu-demo')
   : null;
 const isMumuDemo = mumuDemoParam !== null;
+const isShopDemo = import.meta.env.DEV
+  && typeof window !== 'undefined'
+  && new URLSearchParams(window.location.search).get('shop-demo') === '1';
 const mumuDemoScene: DemoScene = (
   mumuDemoParam === 'coop_boss'
   || mumuDemoParam === 'quick_r9'
@@ -774,15 +780,42 @@ export default function App() {
     [activeComp],
   );
 
+  const liveReportWithNames = useMemo(
+    () => (records.live ? reportWithPlayerNames(records.live) : null),
+    [records.live],
+  );
+
+  const activeWorkshopLineup = useMemo(
+    () => savedWorkshopLineups.find(l => l.id === activeComp.id || `workshop-${l.id}` === activeComp.id) ?? null,
+    [savedWorkshopLineups, activeComp.id],
+  );
+
+  const hasShopOverlayUi = Boolean(desktopAPI?.gameOverlay || isMumuDemo || isShopDemo);
+  const shopOverlay = useShopOverlayController({
+    liveReport: liveReportWithNames,
+    isLive: reportStatus === 'listening' && Boolean(records.live?.report),
+    hasExplicitComp: guideStage === 'detail',
+    comp: activeComp,
+    round: currentRound,
+    workshopLineup: activeWorkshopLineup,
+    bannedCovenants: banState.bannedCovenants,
+    bannedOperators: banState.bannedOperators,
+    productMode: 'full',
+  });
+  const handleOpenShopTargets = useCallback(() => {
+    shopOverlay.openModal('pick');
+  }, [shopOverlay.openModal]);
+
   useEffect(() => {
+    const hasChosenComp = guideStage === 'detail';
     const pace = getRecommendedPaceForRound(activeComp, currentRound);
     const fullAction = (pace.currentAction || activeComp.strategistTip).replace(/^【推导】\s*/, '');
     const paceTip = `推荐 ${pace.recommendedTier} 本 · ${fullAction}`;
     void desktopAPI?.hud?.syncGuide?.({
       round: currentRound,
-      compTitle: activeComp.title,
-      paceTip,
-      suggestedOperators: suggestedOperatorNames,
+      compTitle: hasChosenComp ? activeComp.title : '',
+      paceTip: hasChosenComp ? paceTip : '',
+      suggestedOperators: hasChosenComp ? suggestedOperatorNames : [],
     })?.catch(() => {});
     void desktopAPI?.lanSync?.syncGuide?.({
       bannedCovenants: banState.bannedCovenants,
@@ -791,7 +824,7 @@ export default function App() {
       compTitle: activeComp.title,
       paceTip,
     })?.catch(() => {});
-  }, [activeComp, banState.bannedCovenants, currentRound, selectedCompId, suggestedOperatorNames]);
+  }, [activeComp, banState.bannedCovenants, currentRound, guideStage, selectedCompId, suggestedOperatorNames]);
 
   const battleReportsShared = useMemo(() => ({
     records,
@@ -845,9 +878,9 @@ export default function App() {
                       : banSync.status === 'unavailable' ? '环境受限'
                         : banSync.status === 'paused' ? '已暂停' : '等待开局');
 
-  if (windowMode === 'mumu-drawer') {
-    return (
-      <>
+  return (
+    <>
+      {windowMode === 'mumu-drawer' ? (
         <Suspense fallback={<div className="mumu-drawer desktop-app d-muted" style={{ padding: 16 }}>正在加载战术抽屉…</div>}>
           <MumuDrawerApp
             records={records}
@@ -893,48 +926,12 @@ export default function App() {
             onOpenTickets={() => setTicketModalOpen(true)}
             onOpenLanSync={desktopAPI?.lanSync ? () => setLanDialogOpen(true) : undefined}
             lanEnabled={Boolean(lanState?.enabled)}
+            guideStage={guideStage}
+            shopOverlay={hasShopOverlayUi ? shopOverlay.barState : undefined}
           />
         </Suspense>
-        {lightboxImage && (
-          <ImageLightboxModal
-            initialUrl={lightboxImage.url}
-            initialTitle={lightboxImage.title}
-            onClose={() => setLightboxImage(null)}
-          />
-        )}
-        <PlazaAuthModal
-          open={authModalState.open}
-          session={plazaSession}
-          hint={authModalState.hint}
-          onSessionChange={next => {
-            setPlazaSession(next);
-            void refreshPlaza(true, next?.token ?? null);
-          }}
-          onClose={() => setAuthModalState({ open: false })}
-        />
-        <FeedbackTicketModal
-          open={ticketModalOpen}
-          session={plazaSession}
-          activeTheme={desktopTheme}
-          onClose={() => setTicketModalOpen(false)}
-          onRequireAuth={openAuthModal}
-          onOpenImage={handleOpenImage}
-          onAdminOpenCountChange={setAdminOpenTickets}
-        />
-        {desktopAPI?.lanSync && lanState && (
-          <LanSyncDialog
-            open={lanDialogOpen}
-            state={lanState}
-            api={desktopAPI.lanSync}
-            onClose={() => setLanDialogOpen(false)}
-          />
-        )}
-      </>
-    );
-  }
-
-  return (
-    <div className="desktop-app relative w-screen h-screen overflow-hidden select-none">
+      ) : (
+        <div className="desktop-app relative w-screen h-screen overflow-hidden select-none">
       {/* 1. Unified PRTS × Endfield 3-Domain Top Header */}
       <header className="d-global-header">
         <a
@@ -1209,6 +1206,24 @@ export default function App() {
                     )}
                   </button>
 
+                  {hasShopOverlayUi && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="d-sysmenu-item"
+                      onClick={() => {
+                        setSysMenuOpen(false);
+                        shopOverlay.openModal('pick');
+                      }}
+                    >
+                      <Crosshair size={14} />
+                      <span className="d-sysmenu-item-text">商店描框与位置校准</span>
+                      <span className={`d-sysmenu-item-meta${shopOverlay.prefs.enabled && !shopOverlay.safeGpu ? ' is-live' : ''}`}>
+                        {shopOverlay.safeGpu ? '安全模式' : shopOverlay.prefs.enabled ? '已开启' : '已关闭'}
+                      </span>
+                    </button>
+                  )}
+
                   {desktopAPI?.lanSync && (
                     <button
                       type="button"
@@ -1294,6 +1309,7 @@ export default function App() {
         onImportShareLineup={handleImportShareLineup}
         onDeleteLocalLineup={handleDeleteLocalLineup}
         onDeleteOnlineComp={handleDeleteOnlineComp}
+        shopOverlay={hasShopOverlayUi ? shopOverlay.barState : undefined}
       />
 
       {/* 3. Domain 03: Live Battle Reports (lazy-mounted once, kept alive across tab switches) */}
@@ -1306,6 +1322,8 @@ export default function App() {
               compTitle={activeComp.title}
               suggestedOperatorNames={suggestedOperatorNames}
               suggestedEquipNames={activeComp.equipmentTips}
+              compTargetIds={hasShopOverlayUi ? shopOverlay.compTargetIds : undefined}
+              onOpenShopTargets={hasShopOverlayUi ? handleOpenShopTargets : undefined}
               shared={battleReportsShared}
             />
           </Suspense>
@@ -1365,8 +1383,10 @@ export default function App() {
           </Suspense>
         </DomainKeepAlivePanel>
       )}
+        </div>
+      )}
 
-      {/* 5. High-Resolution Original Image Lightbox Modal */}
+      {/* 5. Shared Modals (active across both wide and mumu-drawer window modes) */}
       {lightboxImage && (
         <ImageLightboxModal
           initialUrl={lightboxImage.url}
@@ -1401,6 +1421,25 @@ export default function App() {
           onClose={() => setLanDialogOpen(false)}
         />
       )}
-    </div>
+      {hasShopOverlayUi && (
+        <ShopTargetModal
+          open={shopOverlay.modalOpen}
+          onClose={shopOverlay.closeModal}
+          report={liveReportWithNames}
+          hasExplicitComp={guideStage === 'detail'}
+          comp={activeComp}
+          round={currentRound}
+          workshopLineup={activeWorkshopLineup}
+          bannedCovenants={banState.bannedCovenants}
+          bannedOperators={banState.bannedOperators}
+          prefs={shopOverlay.prefs}
+          onUpdatePrefs={shopOverlay.updatePrefs}
+          onTriggerCalibration={shopOverlay.triggerCalibration}
+          safeGpu={shopOverlay.safeGpu}
+          productMode="full"
+          initialView={shopOverlay.modalInitialView}
+        />
+      )}
+    </>
   );
 }

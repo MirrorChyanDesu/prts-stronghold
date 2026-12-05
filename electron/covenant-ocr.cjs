@@ -1074,6 +1074,7 @@ function installCovenantOcr({
   globalShortcut,
   ocrRunner,
   setHudTemporarilyHidden,
+  setGameOverlayTemporarilyHidden,
   setMainWindowTemporarilyHidden,
   isSingleDisplay,
   getExcludedWindowHandles,
@@ -1181,15 +1182,19 @@ function installCovenantOcr({
 
   async function withOverlaysHidden(hideMainWindow, action) {
     let hidHud = false;
+    let hidGameOverlay = false;
     let hidMain = false;
     try {
       if (typeof setHudTemporarilyHidden === 'function') {
         hidHud = Boolean(await setHudTemporarilyHidden(true));
       }
+      if (typeof setGameOverlayTemporarilyHidden === 'function') {
+        hidGameOverlay = Boolean(await setGameOverlayTemporarilyHidden(true));
+      }
       if (hideMainWindow && typeof setMainWindowTemporarilyHidden === 'function') {
         hidMain = Boolean(await setMainWindowTemporarilyHidden(true));
       }
-      if ((hidHud || hidMain) && captureSettleMs > 0) {
+      if ((hidHud || hidGameOverlay || hidMain) && captureSettleMs > 0) {
         await new Promise(resolve => setTimeout(resolve, captureSettleMs));
       }
       return await action();
@@ -1199,6 +1204,13 @@ function installCovenantOcr({
           await setMainWindowTemporarilyHidden(false);
         } catch {
           // ignore mainWindow restore errors
+        }
+      }
+      if (hidGameOverlay && typeof setGameOverlayTemporarilyHidden === 'function') {
+        try {
+          await setGameOverlayTemporarilyHidden(false);
+        } catch {
+          // ignore game overlay restore errors
         }
       }
       if (hidHud && typeof setHudTemporarilyHidden === 'function') {

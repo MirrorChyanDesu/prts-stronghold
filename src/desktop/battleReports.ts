@@ -1,5 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { mergeBossRound, repairReportDiyOperators, REPORT_SEATS, type BattleReport, type BattleRound } from './battleReportData';
+import type { GameOverlayBridge } from './shopTargetStore';
 
 export type ReportStatus = 'starting' | 'waiting' | 'connecting' | 'listening' | 'permission' | 'paused' | 'unavailable' | 'incompatible' | 'failed';
 export type ClientSource = 'none' | 'pc' | 'mumu' | 'ldplayer';
@@ -396,6 +397,7 @@ declare global {
       storage?: StorageBridge;
       covenantOcr?: CovenantOcrBridge;
       hud?: HudOverlayBridge;
+      gameOverlay?: GameOverlayBridge;
       lanSync?: LanSyncBridge;
     };
   }

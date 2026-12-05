@@ -62,6 +62,8 @@ function BattleReportsViewInner({
   suggestedOperatorNames = [],
   suggestedEquipNames = [],
   compTitle = '',
+  compTargetIds,
+  onOpenShopTargets,
   shared,
 }: {
   api: BattleReportsBridge;
@@ -70,6 +72,8 @@ function BattleReportsViewInner({
   suggestedOperatorNames?: string[];
   suggestedEquipNames?: string[];
   compTitle?: string;
+  compTargetIds?: readonly string[];
+  onOpenShopTargets?: () => void;
   shared?: {
     records: ReportRecords;
     setRecords: React.Dispatch<React.SetStateAction<ReportRecords>>;
@@ -301,6 +305,8 @@ function BattleReportsViewInner({
               suggestedOperatorNames={suggestedOperatorNames}
               suggestedEquipNames={suggestedEquipNames}
               compTitle={compTitle}
+              compTargetIds={compTargetIds}
+              onOpenShopTargets={onOpenShopTargets}
             />
           </ReportTabPanel>
         )}

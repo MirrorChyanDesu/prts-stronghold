@@ -135,6 +135,8 @@ export interface BattleRound {
 export interface BattleReport {
   match: number | null;
   current: number | null;
+  livePhase?: string;
+  liveState?: number | null;
   self: number | null;
   selfBySettlement: boolean;
   selfManual: boolean;
@@ -355,7 +357,13 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
   const stageName = text(config?.stage_name);
   const catalogVersion = text(config?.catalog_version);
   const self = seat(capture?.self);
-  return repairReportDiyOperators({ match: number(capture?.match), current: round(capture?.round), self, mode,
+  const livePhase = text(capture?.phase) || result.at(-1)?.phase || '';
+  const liveStateRaw = capture?.state;
+  const liveState = typeof liveStateRaw === 'number' && Number.isInteger(liveStateRaw) && liveStateRaw >= 0
+    ? liveStateRaw
+    : null;
+  return repairReportDiyOperators({ match: number(capture?.match), current: round(capture?.round),
+    livePhase, liveState, self, mode,
     selfBySettlement: self !== null && capture?.self_basis === 'help',
     selfManual: false,
     difficulty: modeName || (single ? `单人规程 Lv.${single[1]}` : stageName || (Object.hasOwn(modes, mode) ? modes[mode] : '')),
@@ -555,8 +563,17 @@ export function detectWorkerCatalogOrigin(report: BattleReport): WorkerCatalogOr
     }
 
     for (const g of lu.shopGoods) {
-      if (g.kind !== 'operator') continue;
-      const origin = classifyOperatorCatalogOrigin(g.charId ?? '', g.chessId ?? '', g.tier);
+      if (g.kind === 'equip') {
+        if (g.identifier !== undefined && g.identifier > 0) {
+          const trap = CHESS_CATALOG.traps[String(g.identifier)];
+          if (trap) {
+            if (g.trapId && g.trapId !== trap[0]) return 'old_worker';
+            if (g.trapId === trap[0]) hasV311Signal = true;
+          }
+        }
+        continue;
+      }
+      const origin = classifyOperatorCatalogOrigin(g.charId ?? '', g.chessId ?? '', g.tier, g.identifier);
       if (origin === 'old_worker') return 'old_worker';
       if (origin === 'v311_worker') hasV311Signal = true;
     }
@@ -677,7 +694,18 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
       };
       const deployed = lu.deployed.map(repairPiece);
       const bench = lu.bench.map(repairPiece);
-      if (luChanged) lineups[s] = { ...lu, deployed, bench };
+      const shopGoods = lu.shopGoods.map((g): ShopGood => {
+        if (g.kind !== 'operator') return g;
+        if (g.charId && !isPlaceholderOperatorName(g.name)) return g;
+        const base = extractUnresolvedDiyBase(g.chessId || g.charId || '', g.name, g.identifier);
+        if (!base) return g;
+        const resolved = lookup(s, base);
+        if (!resolved) return g;
+        luChanged = true;
+        changed = true;
+        return { ...g, charId: resolved.charId, name: resolved.name };
+      });
+      if (luChanged) lineups[s] = { ...lu, deployed, bench, shopGoods };
     }
 
     const repairLegacyTelemetrySnap = (snap: CombatTelemetrySnapshot): CombatTelemetrySnapshot => {
@@ -827,46 +855,128 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
           };
         })
       : lu.equips;
-    const shopGoods = needsOldWorkerRemap && lu.shopGoods.length
+    const shopGoods = lu.shopGoods.length
       ? lu.shopGoods.map((g): ShopGood => {
-          if (g.kind === 'equip') {
-            if (!g.chessId) return g;
-            const oldId = CHESS_CATALOG.v31OldTrapIdentByChessId[g.chessId];
-            if (oldId === undefined) return g;
-            const trap = CHESS_CATALOG.traps[String(oldId)];
-            if (!trap) return g;
-            const [vTrapId, vName] = trap;
-            const meta = CHESS_CATALOG.trapMeta[String(oldId)];
-            const vChessId = meta ? meta[0] : g.chessId;
-            const vTier = meta ? meta[1] : g.tier;
-            if (g.trapId !== vTrapId || g.chessId !== vChessId || g.name !== vName || g.tier !== vTier) {
-              luChanged = true;
-              changed = true;
-              return { ...g, trapId: vTrapId, chessId: vChessId, name: vName, tier: vTier };
+          if (!needsOldWorkerRemap) {
+            if (g.kind !== 'operator') return g;
+            if (g.identifier !== undefined) {
+              const entry = CHESS_CATALOG.chess[String(g.identifier)];
+              if (entry && !entry[1]) {
+                const [vChessId] = entry;
+                const resolved = lookup(s, stripChessGrade(vChessId).toLowerCase());
+                if (resolved && (g.charId !== resolved.charId || g.name !== resolved.name)) {
+                  luChanged = true;
+                  changed = true;
+                  return { ...g, charId: resolved.charId, name: resolved.name };
+                }
+              }
+            }
+            if (!g.charId || isPlaceholderOperatorName(g.name)) {
+              const base = extractUnresolvedDiyBase(g.chessId || g.charId || '', g.name);
+              if (base) {
+                const resolved = lookup(s, base);
+                if (resolved && (g.charId !== resolved.charId || g.name !== resolved.name)) {
+                  luChanged = true;
+                  changed = true;
+                  return { ...g, charId: resolved.charId, name: resolved.name };
+                }
+              }
             }
             return g;
           }
-          if (g.kind !== 'operator' || !g.chessId) return g;
-          const oldId = CHESS_CATALOG.v31OldIdentByChessId[g.chessId];
-          if (oldId === undefined) return g;
-          const entry = CHESS_CATALOG.chess[String(oldId)];
+          if (g.kind === 'equip') {
+            const rawId = g.identifier !== undefined
+              ? g.identifier
+              : (g.chessId ? CHESS_CATALOG.v31OldTrapIdentByChessId[g.chessId] : undefined);
+            if (rawId === undefined) return g;
+            const trap = CHESS_CATALOG.traps[String(rawId)];
+            if (!trap) return g;
+            const [vTrapId, vName] = trap;
+            const meta = CHESS_CATALOG.trapMeta[String(rawId)];
+            const vChessId = meta ? meta[0] : g.chessId;
+            const vTier = meta ? meta[1] : g.tier;
+            const vGolden = meta ? meta[2] : g.isGolden;
+            const vItemType = meta ? meta[3] : g.itemType;
+            const vGiveBondId = meta ? meta[4] : (g.giveBondId ?? '');
+            const nextGolden = g.isGolden !== undefined ? vGolden : undefined;
+            const nextItemType = g.itemType !== undefined ? vItemType : undefined;
+            const nextGiveBondId = g.giveBondId !== undefined || vGiveBondId ? vGiveBondId : undefined;
+            if (
+              g.trapId !== vTrapId
+              || g.chessId !== vChessId
+              || g.name !== vName
+              || g.tier !== vTier
+              || (nextGolden !== undefined && g.isGolden !== nextGolden)
+              || (nextItemType !== undefined && g.itemType !== nextItemType)
+              || (nextGiveBondId !== undefined && (g.giveBondId ?? '') !== nextGiveBondId)
+            ) {
+              luChanged = true;
+              changed = true;
+              const { giveBondId: _prevGiveBond, ...gBase } = g;
+              return {
+                ...gBase,
+                trapId: vTrapId,
+                chessId: vChessId,
+                name: vName,
+                tier: vTier,
+                ...(nextGolden !== undefined ? { isGolden: nextGolden } : {}),
+                ...(nextItemType !== undefined ? { itemType: nextItemType } : {}),
+                ...(nextGiveBondId ? { giveBondId: nextGiveBondId } : {}),
+              };
+            }
+            return g;
+          }
+          if (g.kind !== 'operator') return g;
+          const rawId = g.identifier !== undefined
+            ? g.identifier
+            : (g.chessId ? CHESS_CATALOG.v31OldIdentByChessId[g.chessId] : undefined);
+          if (rawId === undefined) return g;
+          const entry = CHESS_CATALOG.chess[String(rawId)];
           if (!entry) return g;
-          const [vChessId, vCharId, vName, vTier] = entry;
+          const [vChessId, vCharId, vName, vTier, vGolden] = entry;
+          const nextGolden = g.isGolden !== undefined ? vGolden : undefined;
           if (!vCharId) {
             const resolved = lookup(s, stripChessGrade(vChessId).toLowerCase());
             const nextName = resolved ? resolved.name : (formatDiyPlaceholder(vChessId) || g.name);
-            const nextCharId = resolved ? resolved.charId : g.charId;
-            if (g.chessId !== vChessId || g.name !== nextName || g.tier !== vTier || g.charId !== nextCharId) {
+            const nextCharId = resolved ? resolved.charId : undefined;
+            if (
+              g.chessId !== vChessId
+              || g.name !== nextName
+              || g.tier !== vTier
+              || g.charId !== nextCharId
+              || (nextGolden !== undefined && g.isGolden !== nextGolden)
+            ) {
               luChanged = true;
               changed = true;
-              return { ...g, chessId: vChessId, ...(nextCharId ? { charId: nextCharId } : {}), name: nextName, tier: vTier };
+              const { charId: _stale, ...gBase } = g;
+              return {
+                ...gBase,
+                chessId: vChessId,
+                ...(nextCharId ? { charId: nextCharId } : {}),
+                name: nextName,
+                tier: vTier,
+                ...(nextGolden !== undefined ? { isGolden: nextGolden } : {}),
+              };
             }
             return g;
           }
-          if (g.chessId !== vChessId || g.charId !== vCharId || g.name !== vName || g.tier !== vTier) {
+          if (
+            g.chessId !== vChessId
+            || g.charId !== vCharId
+            || g.name !== vName
+            || g.tier !== vTier
+            || (nextGolden !== undefined && g.isGolden !== nextGolden)
+          ) {
             luChanged = true;
             changed = true;
-            return { ...g, chessId: vChessId, charId: vCharId, name: vName, tier: vTier };
+            return {
+              ...g,
+              chessId: vChessId,
+              charId: vCharId,
+              name: vName,
+              tier: vTier,
+              ...(nextGolden !== undefined ? { isGolden: nextGolden } : {}),
+            };
           }
           return g;
         })

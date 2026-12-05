@@ -76,6 +76,8 @@ import { isSoloMode, type DeckPoolOperator } from './combatTelemetry';
 import { computeOperatorOdds } from './deckPoolMath';
 import { HotUpdateControl } from './HotUpdateControl';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
+import { ShopTargetInlineBar } from './ShopTargetModal';
+import type { ShopOverlayBarState } from './useShopOverlayController';
 import { applyDesktopTheme, getTerminalThemeMeta, nextTerminalTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import {
   applyFontScale,
@@ -149,6 +151,8 @@ export interface MumuDrawerAppProps {
   onOpenTickets?(): void;
   onOpenLanSync?(): void;
   lanEnabled?: boolean;
+  guideStage?: 'picker' | 'detail';
+  shopOverlay?: ShopOverlayBarState;
 }
 
 export default function MumuDrawerApp({
@@ -189,6 +193,8 @@ export default function MumuDrawerApp({
   onOpenTickets,
   onOpenLanSync,
   lanEnabled = false,
+  guideStage = 'picker',
+  shopOverlay,
 }: MumuDrawerAppProps) {
   const [desktopTheme, setDesktopTheme] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setDesktopTheme), []);
@@ -232,13 +238,18 @@ export default function MumuDrawerApp({
   }, [records.live?.key]);
 
   useEffect(() => {
+    const bump = () => setWishTick(t => t + 1);
     const onStorage = (ev: StorageEvent) => {
       if (!ev.key || ev.key.startsWith(WISHLIST_STORAGE_PREFIX)) {
-        setWishTick(t => t + 1);
+        bump();
       }
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('prts-shop-targets-change', bump);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('prts-shop-targets-change', bump);
+    };
   }, []);
 
   useEffect(() => {
@@ -627,6 +638,22 @@ export default function MumuDrawerApp({
                 <DerivedText text={paceActionText} />
               </p>
             </button>
+
+            {shopOverlay && (
+              <ShopTargetInlineBar
+                variant={guideStage === 'detail' ? 'guide' : 'picker'}
+                enabled={shopOverlay.enabled}
+                onToggleEnabled={shopOverlay.onToggleEnabled}
+                onOpenModal={() => shopOverlay.onOpenModal('pick')}
+                targets={shopOverlay.targets}
+                covenants={shopOverlay.covenants}
+                hasExplicitComp={guideStage === 'detail'}
+                compTitle={guideStage === 'detail' ? activeComp.title : ''}
+                shortcut={shopOverlay.shortcut}
+                safeGpu={shopOverlay.safeGpu}
+                className="mumu-shop-bar"
+              />
+            )}
 
             {/* 四席态势 2×2（统一无「稳」双轨 兜/漏 + 实时已激活盟约 + 累计/单轮切换） */}
             {!report ? (
@@ -1022,6 +1049,7 @@ export default function MumuDrawerApp({
             suggestedOperatorNames={suggestedOperatorNames}
             suggestedEquipNames={activeComp.equipmentTips}
             compTitle={activeComp.title}
+            onOpenShopTargets={shopOverlay ? () => shopOverlay.onOpenModal('pick') : undefined}
           />
         )}
 

@@ -23,6 +23,7 @@ import {
 } from './battleReportData';
 import {
   buildDeckMatchKey,
+  hasPersistedWishlist,
   readPersistedWishlist,
   WISHLIST_STORAGE_PREFIX,
   writePersistedWishlist,
@@ -44,6 +45,13 @@ import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
 import { EquipIcon } from './EquipIcon';
 import { PRTS_CHART } from './prtsChartKit';
 import type { ReportRecord, ReportSeat, ReportStatus } from './battleReports';
+import { ShopTargetInlineBar } from './ShopTargetModal';
+import {
+  onDeckPoolToggleWish,
+  readShopTargetUserState,
+  SHOP_TARGETS_STORAGE_KEY,
+} from './shopTargetStore';
+import type { ShopOverlayBarState } from './useShopOverlayController';
 
 export type LiteTab = 'cockpit' | 'rounds' | 'deck' | 'telemetry' | 'boss' | 'preview';
 
@@ -99,6 +107,7 @@ export function LiteCockpitView({
   onResetPerspective,
   onJumpTab,
   onOpenHud,
+  shopOverlay,
 }: {
   report?: BattleReport;
   seat: number | null;
@@ -111,15 +120,21 @@ export function LiteCockpitView({
   onResetPerspective?(): void;
   onJumpTab(tab: LiteTab): void;
   onOpenHud?(): void;
+  shopOverlay?: ShopOverlayBarState;
 }) {
   const [wishTick, setWishTick] = useState(0);
 
   useEffect(() => {
+    const bump = () => setWishTick(t => t + 1);
     const onStorage = (ev: StorageEvent) => {
-      if (!ev.key || ev.key.startsWith(WISHLIST_STORAGE_PREFIX)) setWishTick(t => t + 1);
+      if (!ev.key || ev.key.startsWith(WISHLIST_STORAGE_PREFIX) || ev.key === SHOP_TARGETS_STORAGE_KEY) bump();
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('prts-shop-targets-change', bump);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('prts-shop-targets-change', bump);
+    };
   }, []);
 
   const matchKey = buildDeckMatchKey(report ?? null);
@@ -162,9 +177,23 @@ export function LiteCockpitView({
       return { ops: [], equips: [], source: 'hot' };
     }
     const saved = readPersistedWishlist(matchKey, wishTick >= 0);
-    if (saved.chars.length > 0 || saved.traps.length > 0) {
-      const charSet = new Set(saved.chars);
-      const trapSet = new Set(saved.traps);
+    let wishChars = saved.chars;
+    let wishTraps = saved.traps;
+    if (
+      wishChars.length === 0
+      && wishTraps.length === 0
+      && matchKey !== 'none'
+      && !hasPersistedWishlist(matchKey)
+    ) {
+      const custom = readShopTargetUserState().customEntries;
+      if (custom.length > 0) {
+        wishChars = [...new Set(custom.filter(e => e.kind === 'operator' && e.id).map(e => e.id))];
+        wishTraps = [...new Set(custom.filter(e => e.kind === 'equip' && e.id).map(e => e.id))];
+      }
+    }
+    if (wishChars.length > 0 || wishTraps.length > 0) {
+      const charSet = new Set(wishChars);
+      const trapSet = new Set(wishTraps);
       const ops = pool.operators.filter(o => charSet.has(o.charId)).slice(0, 6);
       const equips = pool.equips.filter(e => trapSet.has(e.trapId)).slice(0, 3);
       if (ops.length > 0 || equips.length > 0) return { ops, equips, source: 'wishlist' };
@@ -260,6 +289,10 @@ export function LiteCockpitView({
       : report.deckPool.operators.filter(op => own.some(u => u.name === op.name)).map(op => op.charId);
     if (fallbackIds.length === 0) return;
     const prev = readPersistedWishlist(matchKey, true);
+    for (const charId of fallbackIds) {
+      const op = report.deckPool.operators.find(o => o.charId === charId);
+      onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, true);
+    }
     const nextChars = [...new Set([...prev.chars, ...fallbackIds])];
     writePersistedWishlist(matchKey, { chars: nextChars, traps: prev.traps });
     setWishTick(t => t + 1);
@@ -272,42 +305,64 @@ export function LiteCockpitView({
     const gameOk = status === 'listening' || status === 'connecting';
     return (
       <section className="lite-standby" aria-label="等待对局">
-        <div className="lite-card lite-standby-status">
-          <header className="lite-card-head">
-            <span><b className="lite-slash">//</b>运行环境</span>
-            <small>{status === 'listening' ? '就绪' : '待机'}</small>
-          </header>
-          <div className="lite-checks">
-            <div className="lite-check-row" data-state={adminOk ? 'ok' : 'error'}>
-              <ShieldCheck size={15} />
-              <div>
-                <strong>管理员权限</strong>
-                <span>{adminOk ? '已获取' : '请以管理员身份重新打开'}</span>
+        <div className="lite-standby-col">
+          <div className="lite-card lite-standby-status">
+            <header className="lite-card-head">
+              <span><b className="lite-slash">//</b>运行环境</span>
+              <small>{status === 'listening' ? '就绪' : '待机'}</small>
+            </header>
+            <div className="lite-checks">
+              <div className="lite-check-row" data-state={adminOk ? 'ok' : 'error'}>
+                <ShieldCheck size={15} />
+                <div>
+                  <strong>管理员权限</strong>
+                  <span>{adminOk ? '已获取' : '请以管理员身份重新打开'}</span>
+                </div>
+                <em>{adminOk ? '正常' : '未获取'}</em>
               </div>
-              <em>{adminOk ? '正常' : '未获取'}</em>
-            </div>
-            <div className="lite-check-row" data-state={npcapOk ? 'ok' : 'warn'}>
-              <Radio size={15} />
-              <div>
-                <strong>Npcap 驱动</strong>
-                <span>{npcapOk ? '已安装，可正常读取对局数据' : '未检测到，点上方按钮一键安装'}</span>
+              <div className="lite-check-row" data-state={npcapOk ? 'ok' : 'warn'}>
+                <Radio size={15} />
+                <div>
+                  <strong>Npcap 驱动</strong>
+                  <span>{npcapOk ? '已安装，可正常读取对局数据' : '未检测到，点上方按钮一键安装'}</span>
+                </div>
+                <em>{npcapOk ? '正常' : '未安装'}</em>
               </div>
-              <em>{npcapOk ? '正常' : '未安装'}</em>
-            </div>
-            <div className="lite-check-row" data-state={gameOk ? 'ok' : 'pending'}>
-              <Activity size={15} />
-              <div>
-                <strong>游戏连接</strong>
-                <span>{status === 'connecting' ? '已检测到游戏，进入卫戍协议后自动开始记录' : '打开电脑版明日方舟，进入卫戍协议即可自动记录'}</span>
+              <div className="lite-check-row" data-state={gameOk ? 'ok' : 'pending'}>
+                <Activity size={15} />
+                <div>
+                  <strong>游戏连接</strong>
+                  <span>{status === 'connecting' ? '已检测到游戏，进入卫戍协议后自动开始记录' : '打开电脑版明日方舟，进入卫戍协议即可自动记录'}</span>
+                </div>
+                <em>{gameOk ? '已连接' : '等待中'}</em>
               </div>
-              <em>{gameOk ? '已连接' : '等待中'}</em>
             </div>
+            {onOpenHud && (
+              <div className="lite-standby-actions">
+                <button type="button" className="d-button d-small" onClick={onOpenHud}>
+                  <AppWindow size={13} />打开悬浮窗
+                </button>
+              </div>
+            )}
           </div>
-          {onOpenHud && (
-            <div className="lite-standby-actions">
-              <button type="button" className="d-button d-small" onClick={onOpenHud}>
-                <AppWindow size={13} />打开悬浮窗
-              </button>
+
+          {shopOverlay && (
+            <div className="lite-card lite-standby-shop">
+              <header className="lite-card-head">
+                <span><b className="lite-slash">//</b>商店抓牌描框</span>
+                <small>赛前预设目标</small>
+              </header>
+              <ShopTargetInlineBar
+                variant="lite"
+                enabled={shopOverlay.enabled}
+                onToggleEnabled={shopOverlay.onToggleEnabled}
+                onOpenModal={() => shopOverlay.onOpenModal('pick')}
+                targets={shopOverlay.targets}
+                covenants={shopOverlay.covenants}
+                hasExplicitComp={false}
+                shortcut={shopOverlay.shortcut}
+                safeGpu={shopOverlay.safeGpu}
+              />
             </div>
           )}
         </div>
@@ -466,6 +521,20 @@ export function LiteCockpitView({
                 </button>
               </div>
             </header>
+            {shopOverlay && (
+              <ShopTargetInlineBar
+                variant="lite"
+                enabled={shopOverlay.enabled}
+                onToggleEnabled={shopOverlay.onToggleEnabled}
+                onOpenModal={() => shopOverlay.onOpenModal('pick')}
+                targets={shopOverlay.targets}
+                covenants={shopOverlay.covenants}
+                hasExplicitComp={false}
+                shortcut={shopOverlay.shortcut}
+                safeGpu={shopOverlay.safeGpu}
+                className="lite-cockpit-shop-bar"
+              />
+            )}
             {report.deckPool && (trackedDeck.ops.length > 0 || trackedDeck.equips.length > 0) ? (
               <div className="lite-pool-rows">
                 {trackedDeck.ops.map(op => {

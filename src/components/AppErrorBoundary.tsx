@@ -5,6 +5,7 @@ import { PRODUCT_BRAND } from '../brand/productBrand';
 interface Props {
   children: React.ReactNode;
   compact?: boolean;
+  silentOnError?: boolean;
 }
 
 interface State {
@@ -48,7 +49,7 @@ export class AppErrorBoundary extends React.Component<Props, State> {
   componentDidCatch(error: Error) {
     console.error('[PRTS Fault Guard] Caught render error:', error);
     // 首次瞬态渲染异常自动尝试无感自愈一次
-    if (!this.state.autoRetried) {
+    if (!this.state.autoRetried && typeof window !== 'undefined') {
       this.retryTimer = window.setTimeout(() => {
         this.setState({ error: null, autoRetried: true });
       }, 180);
@@ -80,6 +81,7 @@ export class AppErrorBoundary extends React.Component<Props, State> {
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
+    if (this.props.silentOnError) return null;
 
     const isLite = PRODUCT_BRAND.mode === 'telemetry';
     const brandAccent = isLite ? '#22d3ee' : '#ffe600';

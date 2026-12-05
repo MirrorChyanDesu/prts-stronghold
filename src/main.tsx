@@ -13,8 +13,13 @@ declare const __PRODUCT_MODE__: 'full' | 'telemetry';
 
 const searchParams = new URLSearchParams(window.location.search);
 const isHud = searchParams.get('hud') === '1';
-if (isHud) {
+const isGameOverlay = searchParams.get('game-overlay') === '1';
+if (isHud || isGameOverlay) {
   document.documentElement.classList.add('prts-hud-transparent');
+  if (isGameOverlay) {
+    document.documentElement.classList.add('prts-game-overlay');
+    document.getElementById('app-startup')?.remove();
+  }
   document.documentElement.style.background = 'transparent';
   document.body.classList.remove('bg-[#0B0E14]');
   document.body.style.background = 'transparent';
@@ -27,7 +32,7 @@ const root = createRoot(document.getElementById('root')!);
 
 const desktopUpdates = window.electronAPI?.hotUpdate;
 const mobileUpdates = window.PRTSUpdate;
-if (desktopUpdates || mobileUpdates) {
+if (!isGameOverlay && (desktopUpdates || mobileUpdates)) {
   void import('./data/seasonCatalog').then(({connectSeasonCatalog, applyRuntimeSeasonPatch}) => {
     if (desktopUpdates) {
       const disconnect = connectSeasonCatalog(desktopUpdates);
@@ -45,11 +50,25 @@ if (desktopUpdates || mobileUpdates) {
   });
 }
 
-function mountWithGuard(element: React.ReactNode, compact = false) {
-  root.render(<AppErrorBoundary compact={compact}>{element}</AppErrorBoundary>);
+function mountWithGuard(
+  element: React.ReactNode,
+  options?: boolean | { compact?: boolean; silentOnError?: boolean },
+) {
+  const compact = typeof options === 'boolean' ? options : Boolean(options?.compact);
+  const silentOnError = typeof options === 'object' && Boolean(options?.silentOnError);
+  root.render(
+    <AppErrorBoundary compact={compact} silentOnError={silentOnError}>
+      {element}
+    </AppErrorBoundary>,
+  );
 }
 
 function mountLoadFailure(err: unknown) {
+  if (isGameOverlay) {
+    console.error('[PRTS GameOverlay] Failed to load overlay module:', err);
+    root.render(null);
+    return;
+  }
   const msg = err instanceof Error ? err.message : '前端模块加载失败';
   const isLite = typeof __PRODUCT_MODE__ !== 'undefined' && __PRODUCT_MODE__ === 'telemetry';
   const accent = isLite ? '#22d3ee' : '#ffe600';
@@ -69,7 +88,11 @@ function mountLoadFailure(err: unknown) {
   );
 }
 
-if (isHud) {
+if (isGameOverlay) {
+  void import('./desktop/GameOverlayApp')
+    .then(({ default: GameOverlayApp }) => mountWithGuard(<GameOverlayApp />, { silentOnError: true }))
+    .catch(mountLoadFailure);
+} else if (isHud) {
   const hudDemoKey = import.meta.env.DEV ? searchParams.get('hud-demo') : null;
   const hudScaleParam = import.meta.env.DEV ? searchParams.get('hud-scale') : null;
   const hudCollapsedParam = import.meta.env.DEV ? searchParams.get('hud-collapsed') === '1' : false;
