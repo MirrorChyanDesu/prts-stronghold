@@ -47,6 +47,7 @@ import { PRTS_CHART } from './prtsChartKit';
 import type { ReportRecord, ReportSeat, ReportStatus } from './battleReports';
 import { ShopTargetInlineBar } from './ShopTargetModal';
 import {
+  collectBoardTrackableOperators,
   onDeckPoolToggleWish,
   readShopTargetUserState,
   SHOP_TARGETS_STORAGE_KEY,
@@ -166,7 +167,12 @@ export function LiteCockpitView({
     return { curRound: liveRound, curSpawns, nextRound, nextSpawns };
   }, [report, liveRound]);
 
-  // 3. Tracked Deck Pool operators & equips (Persisted Wishlist > Own Deployed > Hot Contested)
+  const boardNonGold = useMemo(
+    () => collectBoardTrackableOperators(report, { nonGoldenOnly: true }),
+    [report],
+  );
+
+  // 3. Tracked Deck Pool operators & equips (Persisted Wishlist > Own Non-Golden Board/Bench > Hot Contested)
   const trackedDeck = useMemo<{
     ops: DeckPoolOperator[];
     equips: DeckPoolEquip[];
@@ -198,18 +204,13 @@ export function LiteCockpitView({
       const equips = pool.equips.filter(e => trapSet.has(e.trapId)).slice(0, 3);
       if (ops.length > 0 || equips.length > 0) return { ops, equips, source: 'wishlist' };
     }
-    // Auto-track own board operators for veteran players (non-golden highest tier first)
-    const ownLineup = selfSeat !== null ? report?.lineups[selfSeat] : undefined;
-    if (ownLineup && ownLineup.deployed.length > 0) {
-      const boardNames = ownLineup.deployed
-        .filter(u => !u.isGolden)
-        .sort((a, b) => b.tier - a.tier)
-        .map(u => u.name);
-      const fallbackNames = boardNames.length > 0 ? boardNames : ownLineup.deployed.map(u => u.name);
+    // Auto-track own non-golden deployed + bench operators (highest tier first; never falls back to golden units)
+    if (boardNonGold.length > 0) {
+      const sortedBoard = [...boardNonGold].sort((a, b) => b.tier - a.tier);
       const matched: DeckPoolOperator[] = [];
       const seen = new Set<string>();
-      for (const name of fallbackNames) {
-        const hit = pool.operators.find(o => !seen.has(o.charId) && o.name === name);
+      for (const entry of sortedBoard) {
+        const hit = pool.operators.find(o => !seen.has(o.charId) && (o.charId === entry.id || o.name === entry.name));
         if (hit) {
           seen.add(hit.charId);
           matched.push(hit);
@@ -229,7 +230,7 @@ export function LiteCockpitView({
       })
       .slice(0, 5);
     return { ops: hot, equips: [], source: 'hot' };
-  }, [liveShopLevel, matchKey, report, selfSeat, wishTick]);
+  }, [boardNonGold, liveShopLevel, matchKey, report, selfSeat, wishTick]);
 
   // 4. Live Boss cut-through or Top DPS operators
   const bossRoundNo = useMemo(() => {
@@ -279,22 +280,25 @@ export function LiteCockpitView({
   );
 
   const trackOwnBoard = () => {
-    if (!report?.deckPool || selfSeat === null) return;
-    const own = report.lineups[selfSeat]?.deployed ?? [];
-    const ids = report.deckPool.operators
-      .filter(op => own.some(u => !u.isGolden && u.name === op.name))
-      .map(op => op.charId);
-    const fallbackIds = ids.length > 0
-      ? ids
-      : report.deckPool.operators.filter(op => own.some(u => u.name === op.name)).map(op => op.charId);
-    if (fallbackIds.length === 0) return;
-    const prev = readPersistedWishlist(matchKey, true);
-    for (const charId of fallbackIds) {
-      const op = report.deckPool.operators.find(o => o.charId === charId);
-      onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, true);
+    if (!report?.deckPool || !boardNonGold.length) return;
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const entry of boardNonGold) {
+      const matched = report.deckPool.operators.find(o => o.charId === entry.id || o.name === entry.name);
+      const id = matched?.charId ?? entry.id;
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
     }
-    const nextChars = [...new Set([...prev.chars, ...fallbackIds])];
-    writePersistedWishlist(matchKey, { chars: nextChars, traps: prev.traps });
+    if (ids.length === 0) return;
+    const prev = readPersistedWishlist(matchKey, true);
+    for (const charId of ids) {
+      const op = report.deckPool.operators.find(o => o.charId === charId);
+      onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, true, { matchKey });
+    }
+    const nextChars = [...new Set([...prev.chars, ...ids])];
+    writePersistedWishlist(matchKey, { chars: nextChars, traps: prev.traps, ...(prev.modes ? { modes: prev.modes } : {}) });
     setWishTick(t => t + 1);
   };
 
@@ -411,6 +415,22 @@ export function LiteCockpitView({
         title={solo ? '单兵态势' : '四席实时态势'}
       />
 
+      {/* Row 1.5: Above-the-fold Shop Target Overlay Bar (visible immediately on both Wide & Narrow Rail) */}
+      {shopOverlay && (
+        <ShopTargetInlineBar
+          variant="lite"
+          enabled={shopOverlay.enabled}
+          onToggleEnabled={shopOverlay.onToggleEnabled}
+          onOpenModal={() => shopOverlay.onOpenModal('pick')}
+          targets={shopOverlay.targets}
+          covenants={shopOverlay.covenants}
+          hasExplicitComp={false}
+          shortcut={shopOverlay.shortcut}
+          safeGpu={shopOverlay.safeGpu}
+          className="lite-cockpit-shop-bar"
+        />
+      )}
+
       {/* Row 2: Dual-Column Cockpit (auto-collapses to 1-col in Rail mode) */}
       <div className="lite-cockpit-grid">
         {/* Left Column: Spawn Radar + Recent Rounds */}
@@ -511,8 +531,8 @@ export function LiteCockpitView({
                 <small className="lite-head-pill">{liveShopLevel}本</small>
               </span>
               <div className="lite-head-actions">
-                {trackedDeck.source !== 'wishlist' && selfSeat !== null && (report.lineups[selfSeat]?.deployed.length ?? 0) > 0 && (
-                  <button type="button" className="lite-chip-btn" onClick={trackOwnBoard} title="把当前场上干员加入心仪追踪">
+                {trackedDeck.source !== 'wishlist' && boardNonGold.length > 0 && (
+                  <button type="button" className="lite-chip-btn" onClick={trackOwnBoard} title="把当前场上及整备区未精锐干员加入心仪追踪">
                     <Sparkles size={11} />盯住场上
                   </button>
                 )}
@@ -521,20 +541,6 @@ export function LiteCockpitView({
                 </button>
               </div>
             </header>
-            {shopOverlay && (
-              <ShopTargetInlineBar
-                variant="lite"
-                enabled={shopOverlay.enabled}
-                onToggleEnabled={shopOverlay.onToggleEnabled}
-                onOpenModal={() => shopOverlay.onOpenModal('pick')}
-                targets={shopOverlay.targets}
-                covenants={shopOverlay.covenants}
-                hasExplicitComp={false}
-                shortcut={shopOverlay.shortcut}
-                safeGpu={shopOverlay.safeGpu}
-                className="lite-cockpit-shop-bar"
-              />
-            )}
             {report.deckPool && (trackedDeck.ops.length > 0 || trackedDeck.equips.length > 0) ? (
               <div className="lite-pool-rows">
                 {trackedDeck.ops.map(op => {

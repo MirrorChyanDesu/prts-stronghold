@@ -10,6 +10,7 @@ import type { WorkshopLineup } from '../shared/lineupSchema';
 import { readBattleReport, type BattleReport } from './battleReportData';
 import type { ShopGood } from './combatTelemetry';
 import {
+  computeEffectiveTotalSlots,
   computeShopSlotRect,
   computeUpgradeBoxRect,
   getShopSlotCounts,
@@ -71,6 +72,7 @@ const { MetaCompsView } = await import('../components/MetaCompsView');
 const { DesktopCompGuide } = await import('./DesktopCompGuide');
 const { LiteCockpitView } = await import('./LiteCockpitView');
 const { default: HudStripApp } = await import('./HudStripApp');
+const { default: MumuDrawerApp } = await import('./MumuDrawerApp');
 
 // ---------- Test Helpers ----------
 
@@ -346,272 +348,153 @@ test('computeUpgradeBoxRect aligns cleanly to the left of first visible slot', (
   assert.equal(Math.round(upClosure.height), 253);
 });
 
-test('resolveVisualShopSlots handles equip-tail, equip-head, pre-aligned, and sparse post-purchase shelves', () => {
-  const slots5 = getShopSlotCounts('mode_multi_hard', 3); // item:1, char:4, total:5 (firstVisual=1, firstChar=2)
-  const slots4 = getShopSlotCounts('mode_multi_hard', 1); // item:1, char:3, total:4 (firstVisual=2, firstChar=3)
+test('resolveVisualShopSlots maps real-match right-to-left shelves accurately and preserves ltr fallback & extra-slot width', () => {
+  const slots6 = getShopSlotCounts('mode_multi_hard', 4); // total: 6
+  const slots5 = getShopSlotCounts('mode_multi_hard', 3); // total: 5
+  const slots4 = getShopSlotCounts('mode_multi_hard', 1); // total: 4
 
-  // 1. equip-tail (ops 0..3, equip 4 on 5-slot shop)
-  const tailGoods = [
-    makeGood({ kind: 'operator', slot: 0, name: 'A' }),
-    makeGood({ kind: 'operator', slot: 1, name: 'B' }),
-    makeGood({ kind: 'operator', slot: 2, name: 'C' }),
-    makeGood({ kind: 'operator', slot: 3, name: 'D' }),
-    makeGood({ kind: 'equip', slot: 4, name: 'E' }),
-  ];
-  const tailRes = resolveVisualShopSlots(tailGoods, slots5, 0, 'auto', null);
-  assert.equal(tailRes.nextHint, 'equip-tail');
-  assert.deepEqual(
-    tailRes.items.map(i => [i.good.name, i.visualSlot]),
-    [['E', 1], ['A', 2], ['B', 3], ['C', 4], ['D', 5]],
-  );
-
-  // Sparse shelf after buying equip & slots 1, 3 using prevHint='equip-tail'
-  const sparseTail = resolveVisualShopSlots(
+  // 1. Real Match 1 (LEVEL IV, 6 slots, slot 5 bought/NO INFO omitted):
+  // 乌啾@0 -> visual 5, 真理@1 -> 4, 铸铁@2 -> 3, 折桠@3 -> 2, 灵巧涡轮手套@4 -> 1
+  const match1Res = resolveVisualShopSlots(
     [
-      makeGood({ kind: 'operator', slot: 0, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 2, name: 'C' }),
+      makeGood({ kind: 'operator', slot: 0, name: '乌啾' }),
+      makeGood({ kind: 'operator', slot: 1, name: '真理' }),
+      makeGood({ kind: 'operator', slot: 2, name: '铸铁' }),
+      makeGood({ kind: 'operator', slot: 3, name: '折桠' }),
+      makeGood({ kind: 'equip', slot: 4, name: '灵巧涡轮手套' }),
     ],
-    slots5,
+    slots6,
     0,
     'auto',
-    tailRes.nextHint,
+    null,
   );
-  assert.equal(sparseTail.nextHint, 'equip-tail');
-  assert.deepEqual(sparseTail.items.map(i => [i.good.name, i.visualSlot]), [['A', 2], ['C', 4]]);
-
-  // 2. equip-head (equip 0, ops 1..4 on 5-slot shop)
-  const headGoods = [
-    makeGood({ kind: 'equip', slot: 0, name: 'E' }),
-    makeGood({ kind: 'operator', slot: 1, name: 'A' }),
-    makeGood({ kind: 'operator', slot: 2, name: 'B' }),
-    makeGood({ kind: 'operator', slot: 3, name: 'C' }),
-    makeGood({ kind: 'operator', slot: 4, name: 'D' }),
-  ];
-  const headRes = resolveVisualShopSlots(headGoods, slots5, 0, 'auto', null);
-  assert.equal(headRes.nextHint, 'equip-head');
+  assert.equal(match1Res.nextHint, null);
   assert.deepEqual(
-    headRes.items.map(i => [i.good.name, i.visualSlot]),
-    [['E', 1], ['A', 2], ['B', 3], ['C', 4], ['D', 5]],
+    match1Res.items.map(i => [i.good.name, i.visualSlot]),
+    [['灵巧涡轮手套', 1], ['折桠', 2], ['铸铁', 3], ['真理', 4], ['乌啾', 5]],
   );
 
-  // Sparse equip-head without prevHint when op at slot === charSlots (4) remains
-  const inferredHead = resolveVisualShopSlots(
+  // 2. Real Match 2 (R2 LEVEL II, 5 slots, slot 4 bought/NO INFO omitted):
+  // 烈夏@0 -> 5, 杰克@1 -> 4, 陨星@2 -> 3, 虹彩活血饮料@3 -> 2
+  const match2Res = resolveVisualShopSlots(
     [
-      makeGood({ kind: 'operator', slot: 1, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 4, name: 'D' }),
+      makeGood({ kind: 'operator', slot: 0, name: '烈夏' }),
+      makeGood({ kind: 'operator', slot: 1, name: '杰克' }),
+      makeGood({ kind: 'operator', slot: 2, name: '陨星' }),
+      makeGood({ kind: 'equip', slot: 3, name: '虹彩活血饮料' }),
     ],
     slots5,
     0,
     'auto',
     null,
   );
-  assert.equal(inferredHead.nextHint, 'equip-head');
-  assert.deepEqual(inferredHead.items.map(i => [i.good.name, i.visualSlot]), [['A', 2], ['D', 5]]);
-
-  // 3. pre-aligned (4-slot shop: equip 2, ops 3..5)
-  const preGoods = [
-    makeGood({ kind: 'equip', slot: 2, name: 'E' }),
-    makeGood({ kind: 'operator', slot: 3, name: 'A' }),
-    makeGood({ kind: 'operator', slot: 4, name: 'B' }),
-    makeGood({ kind: 'operator', slot: 5, name: 'C' }),
-  ];
-  const preRes = resolveVisualShopSlots(preGoods, slots4, 0, 'auto', null);
-  assert.equal(preRes.nextHint, 'pre-aligned');
   assert.deepEqual(
-    preRes.items.map(i => [i.good.name, i.visualSlot]),
-    [['E', 2], ['A', 3], ['B', 4], ['C', 5]],
+    match2Res.items.map(i => [i.good.name, i.visualSlot]),
+    [['虹彩活血饮料', 2], ['陨星', 3], ['杰克', 4], ['烈夏', 5]],
   );
 
-  // Sparse pre-aligned after buying equip@2 and op@5
-  const sparsePre = resolveVisualShopSlots(
+  // 3. Real Match 3 (R5 LEVEL III, 5 slots full):
+  // 忍冬@0 -> 5, 星源@1 -> 4, 霜叶@2 -> 3, 耶拉@3 -> 2, 迅捷作战粮@4 -> 1
+  const match3Res = resolveVisualShopSlots(
     [
-      makeGood({ kind: 'operator', slot: 3, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 4, name: 'B' }),
+      makeGood({ kind: 'operator', slot: 0, name: '忍冬' }),
+      makeGood({ kind: 'operator', slot: 1, name: '星源' }),
+      makeGood({ kind: 'operator', slot: 2, name: '霜叶' }),
+      makeGood({ kind: 'operator', slot: 3, name: '耶拉' }),
+      makeGood({ kind: 'equip', slot: 4, name: '迅捷作战粮' }),
     ],
-    slots4,
+    slots5,
     0,
     'auto',
-    preRes.nextHint,
+    null,
   );
-  assert.deepEqual(sparsePre.items.map(i => [i.good.name, i.visualSlot]), [['A', 3], ['B', 4]]);
+  assert.deepEqual(
+    match3Res.items.map(i => [i.good.name, i.visualSlot]),
+    [['迅捷作战粮', 1], ['耶拉', 2], ['霜叶', 3], ['星源', 4], ['忍冬', 5]],
+  );
 
-  // 4. Explicit rtl mode
-  const rtlRes = resolveVisualShopSlots(
-    [makeGood({ kind: 'operator', slot: 0, name: 'A' }), makeGood({ kind: 'operator', slot: 4, name: 'E' })],
+  // 4. Explicit rtl matches auto identically; sparse shelf after buying cards stays anchored
+  const rtlSparse = resolveVisualShopSlots(
+    [makeGood({ kind: 'operator', slot: 0, name: 'A' }), makeGood({ kind: 'equip', slot: 4, name: 'E' })],
     slots5,
     0,
     'rtl',
     null,
   );
-  assert.deepEqual(rtlRes.items.map(i => [i.good.name, i.visualSlot]), [['E', 1], ['A', 5]]);
+  assert.deepEqual(rtlSparse.items.map(i => [i.good.name, i.visualSlot]), [['E', 1], ['A', 5]]);
 
-  // 5. P0-2 Case A: Lv1 (totalSlots=4) sparse [op@3, op@4] with prevHint=null MUST resolve as pre-aligned (3, 4), NEVER colliding on slot 5
-  const lv1SparsePre = resolveVisualShopSlots(
-    [
-      makeGood({ kind: 'operator', slot: 3, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 4, name: 'B' }),
-    ],
-    slots4,
-    0,
-    'auto',
-    null,
-  );
-  assert.equal(lv1SparsePre.nextHint, 'pre-aligned');
-  assert.deepEqual(lv1SparsePre.items.map(i => [i.good.name, i.visualSlot]), [['A', 3], ['B', 4]]);
-
-  // 6. P0-2 Case B: Lv1/Lv2 buying rightmost pre-aligned slots in auto / ltr / rtl / goodsType=1 must NOT jump
-  // 6a. auto (Lv2 pre-aligned [equip@1, op@2..5] -> buy equip@1 & op@5 -> [op@2, op@3, op@4] stays at 2, 3, 4)
-  const lv2PreFull = resolveVisualShopSlots(
-    [
-      makeGood({ kind: 'equip', slot: 1, name: 'E' }),
-      makeGood({ kind: 'operator', slot: 2, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 3, name: 'B' }),
-      makeGood({ kind: 'operator', slot: 4, name: 'C' }),
-      makeGood({ kind: 'operator', slot: 5, name: 'D' }),
-    ],
-    slots5,
-    0,
-    'auto',
-    null,
-  );
-  assert.equal(lv2PreFull.nextHint, 'pre-aligned');
-  const lv2PreBought = resolveVisualShopSlots(
-    [
-      makeGood({ kind: 'operator', slot: 2, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 3, name: 'B' }),
-      makeGood({ kind: 'operator', slot: 4, name: 'C' }),
-    ],
-    slots5,
-    0,
-    'auto',
-    lv2PreFull.nextHint,
-  );
-  assert.equal(lv2PreBought.nextHint, 'pre-aligned');
-  assert.deepEqual(lv2PreBought.items.map(i => [i.good.name, i.visualSlot]), [['A', 2], ['B', 3], ['C', 4]]);
-
-  // 6b. ltr (Lv1 pre-aligned [2,3,4,5] -> buy 4 & 5 -> [2, 3] stays at 2, 3 instead of jumping to 4, 5)
-  const ltrPreFull = resolveVisualShopSlots(
-    [
-      makeGood({ kind: 'equip', slot: 2, name: 'E' }),
-      makeGood({ kind: 'operator', slot: 3, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 4, name: 'B' }),
-      makeGood({ kind: 'operator', slot: 5, name: 'C' }),
-    ],
-    slots4,
-    0,
-    'ltr',
-    null,
-  );
-  assert.equal(ltrPreFull.nextHint, 'pre-aligned');
-  assert.deepEqual(ltrPreFull.items.map(i => [i.good.name, i.visualSlot]), [['E', 2], ['A', 3], ['B', 4], ['C', 5]]);
-  const ltrPreBought = resolveVisualShopSlots(
-    [
-      makeGood({ kind: 'equip', slot: 2, name: 'E' }),
-      makeGood({ kind: 'operator', slot: 3, name: 'A' }),
-    ],
-    slots4,
-    0,
-    'ltr',
-    ltrPreFull.nextHint,
-  );
-  assert.equal(ltrPreBought.nextHint, 'pre-aligned');
-  assert.deepEqual(ltrPreBought.items.map(i => [i.good.name, i.visualSlot]), [['E', 2], ['A', 3]]);
-
-  // 6c. rtl (Lv1 pre-aligned [2,3,4,5] -> buy 4 & 5 -> [2, 3] stays at 5, 4 instead of jumping to 3, 2)
-  const rtlPreFull = resolveVisualShopSlots(
-    [
-      makeGood({ kind: 'equip', slot: 2, name: 'E' }),
-      makeGood({ kind: 'operator', slot: 3, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 4, name: 'B' }),
-      makeGood({ kind: 'operator', slot: 5, name: 'C' }),
-    ],
-    slots4,
-    0,
-    'rtl',
-    null,
-  );
-  assert.equal(rtlPreFull.nextHint, 'pre-aligned');
-  assert.deepEqual(rtlPreFull.items.map(i => [i.good.name, i.visualSlot]), [['C', 2], ['B', 3], ['A', 4], ['E', 5]]);
-  const rtlPreBought = resolveVisualShopSlots(
-    [
-      makeGood({ kind: 'equip', slot: 2, name: 'E' }),
-      makeGood({ kind: 'operator', slot: 3, name: 'A' }),
-    ],
-    slots4,
-    0,
-    'rtl',
-    rtlPreFull.nextHint,
-  );
-  assert.equal(rtlPreBought.nextHint, 'pre-aligned');
-  assert.deepEqual(rtlPreBought.items.map(i => [i.good.name, i.visualSlot]), [['A', 4], ['E', 5]]);
-
-  // 6d. goodsType=1 (Lv1 pre-aligned [2,3,4,5] -> buy 4 & 5 -> [2, 3] stays at 2, 3)
-  const specialPreFull = resolveVisualShopSlots(
-    [
-      makeGood({ kind: 'operator', slot: 2, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 3, name: 'B' }),
-      makeGood({ kind: 'operator', slot: 4, name: 'C' }),
-      makeGood({ kind: 'operator', slot: 5, name: 'D' }),
-    ],
-    slots4,
-    1,
-    'auto',
-    null,
-  );
-  assert.equal(specialPreFull.nextHint, 'pre-aligned');
-  const specialPreBought = resolveVisualShopSlots(
-    [
-      makeGood({ kind: 'operator', slot: 2, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 3, name: 'B' }),
-    ],
-    slots4,
-    1,
-    'auto',
-    specialPreFull.nextHint,
-  );
-  assert.equal(specialPreBought.nextHint, 'pre-aligned');
-  assert.deepEqual(specialPreBought.items.map(i => [i.good.name, i.visualSlot]), [['A', 2], ['B', 3]]);
-
-  // 7. P0-2 Case C: 6-card shelf when shopLevel=1 fallback (slotCounts total=4, char=3) must expand cleanly without collision
-  const bonus6Tail = resolveVisualShopSlots(
-    [
-      makeGood({ kind: 'operator', slot: 0, name: 'A' }),
-      makeGood({ kind: 'operator', slot: 1, name: 'B' }),
-      makeGood({ kind: 'operator', slot: 2, name: 'C' }),
-      makeGood({ kind: 'operator', slot: 3, name: 'D' }),
-      makeGood({ kind: 'operator', slot: 4, name: 'F' }),
-      makeGood({ kind: 'equip', slot: 5, name: 'E' }),
-    ],
-    slots4,
-    0,
-    'auto',
-    null,
-  );
-  assert.equal(bonus6Tail.nextHint, 'equip-tail');
-  assert.deepEqual(
-    bonus6Tail.items.map(i => [i.good.name, i.visualSlot]),
-    [['E', 0], ['A', 1], ['B', 2], ['C', 3], ['D', 4], ['F', 5]],
-  );
-
-  const bonus6Head = resolveVisualShopSlots(
+  // 5. Manual ltr compatibility fallback maps 0..N-1 left-to-right starting at effectiveFirstVisual
+  const ltrFallback = resolveVisualShopSlots(
     [
       makeGood({ kind: 'equip', slot: 0, name: 'E' }),
       makeGood({ kind: 'operator', slot: 1, name: 'A' }),
       makeGood({ kind: 'operator', slot: 2, name: 'B' }),
       makeGood({ kind: 'operator', slot: 3, name: 'C' }),
-      makeGood({ kind: 'operator', slot: 4, name: 'D' }),
-      makeGood({ kind: 'operator', slot: 5, name: 'F' }),
     ],
     slots4,
     0,
-    'auto',
+    'ltr',
     null,
   );
-  assert.equal(bonus6Head.nextHint, 'equip-head');
   assert.deepEqual(
-    bonus6Head.items.map(i => [i.good.name, i.visualSlot]),
-    [['E', 0], ['A', 1], ['B', 2], ['C', 3], ['D', 4], ['F', 5]],
+    ltrFallback.items.map(i => [i.good.name, i.visualSlot]),
+    [['E', 2], ['A', 3], ['B', 4], ['C', 5]],
   );
+
+  // 6. Extra-slot shelf (Lv3 normally 5 slots, expanded to 6 via slot 5):
+  // computeEffectiveTotalSlots expands to 6 and buildGameOverlayPayload remembers 6 after slot 5 is bought mid-refresh!
+  const bonus6Goods = [
+    makeGood({ kind: 'operator', slot: 0, name: 'A' }),
+    makeGood({ kind: 'operator', slot: 1, name: 'B' }),
+    makeGood({ kind: 'operator', slot: 2, name: 'C' }),
+    makeGood({ kind: 'operator', slot: 3, name: 'D' }),
+    makeGood({ kind: 'operator', slot: 4, name: 'F' }),
+    makeGood({ kind: 'equip', slot: 5, name: 'E' }),
+  ];
+  assert.equal(computeEffectiveTotalSlots(bonus6Goods, slots5, 0), 6);
+
+  resetSlotLayoutHintCache();
+  const baseRefreshReport = makeLiveReport({
+    livePhase: 'prep',
+    shopLevel: 3,
+    shopGoods: [
+      { kind: 'operator', slot: 0, price: 4, frozen: false, char_id: 'char_4110_delphn', name: '风絮', tier: 4 },
+      { kind: 'operator', slot: 1, price: 2, frozen: false, char_id: 'char_237_gravel', name: '砾', tier: 2 },
+      { kind: 'operator', slot: 2, price: 4, frozen: false, char_id: 'char_4088_hodrer', name: '仇白', tier: 4 },
+      { kind: 'operator', slot: 3, price: 1, frozen: false, char_id: 'char_143_ghost', name: '幽灵鲨', tier: 1 },
+      { kind: 'operator', slot: 4, price: 1, frozen: false, char_id: 'char_4080_lin', name: '林', tier: 5 },
+      { kind: 'equip', slot: 5, price: 6, frozen: false, trap_id: 'trap_1155_acarm155', name: '终极维式重锤', tier: 6 },
+    ],
+  });
+  const firstPayload = buildGameOverlayPayload({
+    report: baseRefreshReport,
+    live: true,
+    prefs: { ...DEFAULT_SHOP_OVERLAY_PREFS },
+    targets: [{ id: 'char_4110_delphn', kind: 'operator', name: '风絮', tier: 4, mode: 'key' }],
+    productMode: 'full',
+  });
+  assert.equal(firstPayload.totalSlots, 6);
+
+  // Now slot 5 is bought mid-refresh (only slots 0..4 remain) -> totalSlots MUST remain 6 so LEVEL box doesn't overlap slot 0
+  const afterBuySlot5Report = makeLiveReport({
+    livePhase: 'prep',
+    shopLevel: 3,
+    shopGoods: [
+      { kind: 'operator', slot: 0, price: 4, frozen: false, char_id: 'char_4110_delphn', name: '风絮', tier: 4 },
+      { kind: 'operator', slot: 1, price: 2, frozen: false, char_id: 'char_237_gravel', name: '砾', tier: 2 },
+      { kind: 'operator', slot: 2, price: 4, frozen: false, char_id: 'char_4088_hodrer', name: '仇白', tier: 4 },
+      { kind: 'operator', slot: 3, price: 1, frozen: false, char_id: 'char_143_ghost', name: '幽灵鲨', tier: 1 },
+      { kind: 'operator', slot: 4, price: 1, frozen: false, char_id: 'char_4080_lin', name: '林', tier: 5 },
+    ],
+  });
+  const afterBuyPayload = buildGameOverlayPayload({
+    report: afterBuySlot5Report,
+    live: true,
+    prefs: { ...DEFAULT_SHOP_OVERLAY_PREFS },
+    targets: [{ id: 'char_4110_delphn', kind: 'operator', name: '风絮', tier: 4, mode: 'key' }],
+    productMode: 'full',
+  });
+  assert.equal(afterBuyPayload.totalSlots, 6);
 });
 
 // ============================================================================
@@ -664,12 +547,13 @@ test('deriveCompShopTargets derives key/track/hold ops, lookahead cores, bans, a
     updatedAt: '2026-01-01T00:00:00Z',
   };
 
-  // Round 2: active phase is 前期 (1~4回合); 仇白 is in phase 2 (lookahead critical/主C -> key)
+  // Round 3 (2本 -> lookaheadMaxTier=4): active phase is 前期 (1~4回合); 仇白 (T4) is in phase 2 (lookahead critical/主C -> key)
   // Ban 折桠 via bannedCovenants ['乌萨斯', '不屈'] and ban 拜松 via bannedOperators
   const targets = deriveCompShopTargets({
     comp,
     hasExplicitComp: true,
-    round: 2,
+    round: 3,
+    liveShopLevel: 2,
     workshopLineup,
     bannedCovenants: ['乌萨斯', '不屈'],
     bannedOperators: ['拜松'],
@@ -678,17 +562,150 @@ test('deriveCompShopTargets derives key/track/hold ops, lookahead cores, bans, a
 
   const byName = new Map(targets.map(t => [t.name, t]));
   assert.equal(byName.get('风絮')?.mode, 'key');
-  assert.equal(byName.get('仇白')?.mode, 'key'); // later-phase lookahead core!
-  assert.equal(byName.get('砾')?.mode, 'hold'); // WorkshopUnit.elite === 1!
+  assert.equal(byName.get('仇白')?.mode, 'key'); // later-phase lookahead core (T4 <= 4)!
+  assert.equal(byName.get('砾')?.mode, 'hold'); // WorkshopUnit.elite === 1 & 卡普挂件!
   assert.equal(byName.has('拜松'), false); // excluded via bannedOperators
   assert.equal(byName.has('折桠'), false); // excluded via completely blocked covenants (乌萨斯 + 不屈)
 
-  // Longest-name-first equip matching: 终极维式重锤 must NOT also trigger 维式重锤!
-  assert.equal(byName.get('终极维式重锤')?.mode, 'key');
+  // At 2本 (lookaheadMaxTier=4), Tier 6 终极维式重锤 from comp-wide equipmentTips is deferred, while T3/T2 equips are active
+  assert.equal(byName.has('终极维式重锤'), false);
   assert.equal(byName.has('维式重锤'), false);
   assert.equal(byName.get('精准狙击镜')?.mode, 'key');
   assert.equal(byName.get('萨尔贡浓茶')?.mode, 'track');
   assert.ok(targets.filter(t => t.kind === 'equip').length <= 4);
+
+  // At Phase 2 / Round 5 (4本 -> lookaheadMaxTier=6), longest-name-first equip matching pulls 终极维式重锤 without 维式重锤
+  const phase2Targets = deriveCompShopTargets({
+    comp,
+    hasExplicitComp: true,
+    round: 5,
+    liveShopLevel: 4,
+    productMode: 'full',
+  });
+  const byNameP2 = new Map(phase2Targets.map(t => [t.name, t]));
+  assert.equal(byNameP2.get('终极维式重锤')?.mode, 'key');
+  assert.equal(byNameP2.has('维式重锤'), false);
+});
+
+test('deriveCompShopTargets stage-scopes 3-phase comps (速五乌萨斯 style), respects 卡普通 notes without workshopLineup, and orders current-field first', () => {
+  const ursusComp: MetaCompGuide = makeSampleComp({
+    id: 'plaza-ursus-fast5',
+    title: '速五乌萨斯 · 塔露拉冻河核心',
+    coverOps: ['塔露拉', '冻河', '怒潮凛冬', '乌啾'],
+    banPolicy: { criticalOperators: ['塔露拉', '冻河'], coreCovenants: ['乌萨斯'], strictCoreOnly: true },
+    equipmentTips: ['后期塔露拉转职变形同构体，终局带终极维式重锤。', '终局 · 冻河：虹彩活血饮料'],
+    phases: [
+      {
+        phaseName: '前期过渡',
+        rounds: '1~3回合',
+        shopTier: '二本',
+        covenantTarget: '3乌萨斯',
+        fieldOperators: [
+          { name: '折桠', tier: 'I', role: '核心' },
+          { name: '真理', tier: 'II', role: '核心' },
+          { name: '烈夏', tier: 'I', role: '上阵' },
+          { name: '深靛', tier: 'I', role: '上阵', note: '2技能 · 卡普通' },
+        ],
+        benchOperators: [{ name: '铸铁', tier: 'II', note: '过渡' }],
+        keyActions: ['前期保血，不要买虹彩活血饮料'],
+      },
+      {
+        phaseName: '中期速四',
+        rounds: '4~7回合',
+        shopTier: '四本',
+        covenantTarget: '5乌萨斯',
+        fieldOperators: [
+          { name: '折桠', tier: 'I', role: '上阵' },
+          { name: '真理', tier: 'II', role: '上阵' },
+          { name: '乌啾', tier: 'III', role: '核心' },
+          { name: '仇白', tier: 'IV', role: '主C' },
+        ],
+        benchOperators: [],
+        keyActions: [],
+      },
+      {
+        phaseName: '终局大成',
+        rounds: '8~15回合',
+        shopTier: '六本',
+        covenantTarget: '7乌萨斯',
+        fieldOperators: [
+          { name: '塔露拉', tier: 'VI', role: '主C' },
+          { name: '冻河', tier: 'V', role: '核心' },
+          { name: '怒潮凛冬', tier: 'V', role: '核心' },
+          { name: '魔王', tier: 'VI', role: '核心' },
+          { name: '乌啾', tier: 'III', role: '上阵' },
+        ],
+        benchOperators: [],
+        keyActions: [],
+      },
+    ],
+    roundPace: [
+      { round: 1, tier: 1, action: '1本稳血' },
+      { round: 2, tier: 2, action: '2本找过渡' },
+      { round: 4, tier: 4, action: '速4本' },
+      { round: 8, tier: 6, action: '6本找塔露拉' },
+    ],
+  });
+
+  // Round 2 at 2本 (NO workshopLineup passed!) -> lookaheadMaxTier = 4
+  const r2Targets = deriveCompShopTargets({
+    comp: ursusComp,
+    hasExplicitComp: true,
+    round: 2,
+    liveShopLevel: 2,
+    productMode: 'full',
+  });
+  const r2Names = r2Targets.map(t => t.name);
+  const r2ByName = new Map(r2Targets.map(t => [t.name, t]));
+
+  // Current-phase field ops MUST appear FIRST (key -> track/hold) before lookahead ops
+  assert.deepEqual(r2Names.slice(0, 4), ['折桠', '真理', '烈夏', '深靛']);
+  // 深靛 has '卡普通' in note -> mode === 'hold' EVEN WITHOUT workshopLineup!
+  assert.equal(r2ByName.get('深靛')?.mode, 'hold');
+  // Phase-2 T3 乌啾 & T4 仇白 are kept as lookahead cores
+  assert.equal(r2ByName.get('乌啾')?.mode, 'key');
+  assert.equal(r2ByName.get('仇白')?.mode, 'key');
+  // Phase-3 T5/T6 endgame units & T6 变形同构体 MUST be excluded at R2 2本
+  for (const blocked of ['塔露拉', '冻河', '怒潮凛冬', '魔王', '变形同构体', '终极维式重锤']) {
+    assert.equal(r2ByName.has(blocked), false, `${blocked} must NOT appear at R2 2本`);
+  }
+
+  // Verify holding 2 normal 深靛 in shop produces '勿合' (NEVER '★ 差1精锐')
+  const holdPayload = buildGameOverlayPayload({
+    report: makeLiveReport({
+      livePhase: 'prep',
+      shopLevel: 2,
+      deployed: [
+        { char_id: 'char_469_indigo', name: '深靛', tier: 1, is_golden: false },
+        { char_id: 'char_469_indigo', name: '深靛', tier: 1, is_golden: false },
+      ],
+      shopGoods: [
+        { kind: 'operator', slot: 0, price: 1, frozen: false, char_id: 'char_469_indigo', name: '深靛', tier: 1 },
+      ],
+    }),
+    live: true,
+    prefs: { ...DEFAULT_SHOP_OVERLAY_PREFS, autoTriple: true },
+    targets: r2Targets,
+    hasExplicitComp: true,
+    comp: ursusComp,
+    round: 2,
+    productMode: 'full',
+  });
+  assert.equal(holdPayload.shopMarkers[0]?.tier, 'hold');
+  assert.equal(holdPayload.shopMarkers[0]?.badge, '勿合');
+
+  // Once at Phase 2 / Round 5 (4本 -> lookaheadMaxTier = 6), Phase-3 cores & 变形同构体 unlock!
+  const r5Targets = deriveCompShopTargets({
+    comp: ursusComp,
+    hasExplicitComp: true,
+    round: 5,
+    liveShopLevel: 4,
+    productMode: 'full',
+  });
+  const r5Names = new Set(r5Targets.map(t => t.name));
+  for (const endgame of ['塔露拉', '冻河', '怒潮凛冬', '魔王', '变形同构体']) {
+    assert.equal(r5Names.has(endgame), true, `${endgame} should unlock at Phase 2 / 4本`);
+  }
 });
 
 test('deriveCompShopTargets drops sold Phase-1 transition units at Phase 2, caps equips <= 4, and excludes hideInShop weapons', () => {
@@ -821,10 +838,58 @@ test('shopTargetStore syncs localStorage, custom events, presets, mute overrides
     assert.deepEqual(readShopTargetUserState().covenants, ['炎']);
     assert.ok(readShopTargetUserState().customEntries.length >= 2);
 
-    // Track non-golden board operators only picks 风絮 (skips golden 砾)
+    // Track non-golden board operators in live Freestyle writes to per-match wishlist ONLY (zero leak into permanent customEntries!)
     clearAllShopTargets(matchKey);
     const tracked = trackBoardNonGoldenOperators(report, { matchKey, nonGoldenOnly: true });
-    assert.deepEqual(tracked.customEntries.map(e => e.name), ['风絮']);
+    assert.deepEqual(tracked.customEntries, []);
+    assert.deepEqual(readPersistedWishlist(matchKey, true).chars, ['char_4110_delphn']);
+
+    // Cycling a wishlist-only operator updates wishlist.modes WITHOUT promoting into permanent customEntries
+    const wishEntry: ShopTargetEntry = { id: 'char_4110_delphn', kind: 'operator', name: '风絮', tier: 4, mode: 'track' };
+    cycleShopTargetMode(wishEntry, { matchKey });
+    assert.deepEqual(readShopTargetUserState().customEntries, []);
+    assert.equal(readPersistedWishlist(matchKey, true).modes?.char_4110_delphn, 'key');
+    const mergedWishKey = mergeShopTargets([], readShopTargetUserState(), readPersistedWishlist(matchKey, true), report);
+    assert.equal(mergedWishKey.find(m => m.id === 'char_4110_delphn')?.mode, 'key');
+
+    // Removing a wishlist-only operator removes it from wishlist & modes cleanly
+    removeOrMuteShopTarget(wishEntry, { matchKey });
+    assert.deepEqual(readPersistedWishlist(matchKey, true), { chars: [], traps: [] });
+
+    // Match #2 starts with zero cross-match contamination from Match #1's board tracking
+    const match2Key = '9002:mode_multi_hard:';
+    const mergedMatch2 = mergeShopTargets([], readShopTargetUserState(), readPersistedWishlist(match2Key, true), report);
+    assert.deepEqual(mergedMatch2, []);
+
+    // Comp mode trackBoardNonGoldenOperators preserves existing key & hold without downgrading to track
+    const compReport = makeLiveReport({
+      deployed: [
+        { char_id: 'char_4110_delphn', name: '风絮', tier: 4, is_golden: false },
+        { char_id: 'char_237_gravel', name: '砾', tier: 2, is_golden: false },
+      ],
+      bench: [
+        { char_id: 'char_143_ghost', name: '幽灵鲨', tier: 1, is_golden: false },
+      ],
+    });
+    const compBase: ShopTargetEntry[] = [
+      { id: 'char_4110_delphn', kind: 'operator', name: '风絮', tier: 4, mode: 'key' },
+      { id: 'char_237_gravel', kind: 'operator', name: '砾', tier: 2, mode: 'hold' },
+    ];
+    const afterCompTrack = trackBoardNonGoldenOperators(compReport, {
+      matchKey,
+      nonGoldenOnly: true,
+      compId: 'comp-preserve',
+      existingCompEntries: compBase,
+    });
+    // Only extra transitional unit 幽灵鲨 added to compOverrides; 风絮 & 砾 keep key/hold!
+    assert.deepEqual(afterCompTrack.compOverrides?.['comp-preserve']?.customEntries.map(e => e.name), ['幽灵鲨']);
+    const mergedCompPreserved = mergeShopTargets(compBase, afterCompTrack, null, compReport, {
+      hasExplicitComp: true,
+      compId: 'comp-preserve',
+    });
+    assert.equal(mergedCompPreserved.find(m => m.name === '风絮')?.mode, 'key');
+    assert.equal(mergedCompPreserved.find(m => m.name === '砾')?.mode, 'hold');
+    assert.equal(mergedCompPreserved.find(m => m.name === '幽灵鲨')?.mode, 'track');
   });
 });
 
@@ -897,19 +962,20 @@ test('buildGameOverlayPayload enforces prep gate, autoTriple, stopOnGold, hold, 
   assert.equal(payload.upgradeTargetLevel, 4);
 
   const byName = new Map(payload.shopMarkers.map(m => [m.name, m]));
-  // Equip at protocol slot 4 mapped to visualSlot 1 (equip-tail)
+  // Standard right-to-left mapping (visualSlot = 5 - slot):
+  // slot 4 (终极维式重锤) -> visual 1, slot 0 (风絮) -> 5, slot 1 (砾) -> 4, slot 2 (仇白) -> 3, slot 3 (幽灵鲨) -> 2
   assert.equal(byName.get('终极维式重锤')?.visualSlot, 1);
   assert.equal(byName.get('终极维式重锤')?.tier, 'key');
   assert.equal(byName.get('终极维式重锤')?.badge, '★ 核心');
 
   // 风絮: 2 normal copies + autoTriple -> triple!
-  assert.equal(byName.get('风絮')?.visualSlot, 2);
+  assert.equal(byName.get('风絮')?.visualSlot, 5);
   assert.equal(byName.get('风絮')?.tier, 'triple');
   assert.equal(byName.get('风絮')?.badge, '★ 差1精锐');
   assert.equal(byName.get('风絮')?.subtag, '已有2 · 余6');
 
   // 砾: 2 normal copies + mode='hold' -> hold guard!
-  assert.equal(byName.get('砾')?.visualSlot, 3);
+  assert.equal(byName.get('砾')?.visualSlot, 4);
   assert.equal(byName.get('砾')?.tier, 'hold');
   assert.equal(byName.get('砾')?.badge, '勿合');
   assert.equal(byName.get('砾')?.subtag, '已有2 · 余8');
@@ -918,10 +984,22 @@ test('buildGameOverlayPayload enforces prep gate, autoTriple, stopOnGold, hold, 
   assert.equal(byName.has('仇白'), false);
 
   // 幽灵鲨: non-targeted, non-banned, non-golden sharing 阿戈尔 -> covenant transition!
-  assert.equal(byName.get('幽灵鲨')?.visualSlot, 5);
+  assert.equal(byName.get('幽灵鲨')?.visualSlot, 2);
   assert.equal(byName.get('幽灵鲨')?.tier, 'covenant');
   assert.equal(byName.get('幽灵鲨')?.badge, '凑·阿戈尔');
   assert.equal(byName.get('幽灵鲨')?.subtag, '余9');
+
+  // 2b. special_prep phase MUST ALSO activate overlay (e.g. bonus/event prep phases)
+  const specialPrepReport = makeLiveReport({ livePhase: 'special_prep', shopLevel: 3, shopGoods });
+  const specialPrepPayload = buildGameOverlayPayload({
+    report: specialPrepReport,
+    live: true,
+    prefs: { ...DEFAULT_SHOP_OVERLAY_PREFS },
+    targets,
+    productMode: 'full',
+  });
+  assert.equal(specialPrepPayload.active, true);
+  assert.ok(specialPrepPayload.shopMarkers.length > 0);
 
   // 3. Lite mode never emits upgradeTargetLevel
   const litePayload = buildGameOverlayPayload({
@@ -1122,14 +1200,14 @@ test('GameOverlayApp renders board+shop layers, all 5 marker tiers, upgrade box,
   // All 5 card frames + 1 upgrade box = 6 frames × 4 corners = 24 tactical L-brackets
   assert.equal((html.match(/go-corner /g) ?? []).length, 24);
   assert.match(html, /商店槽位校准预览 · UI 95%/);
-  // Visual QA #1: Active 5-slot demo payload renders calibration slots 1..5 (NO 槽0) and omits duplicate LEVEL box when upgradeTargetLevel is active
-  assert.doesNotMatch(html, /槽0/);
+  // 1-based calibration slot labels: active 5-slot demo payload renders 卡槽 1..5 (NO 卡槽 0 / 槽0) and omits duplicate LEVEL box when upgradeTargetLevel is active
+  assert.doesNotMatch(html, /卡槽 0|槽0/);
   for (let slot = 1; slot <= 5; slot++) {
-    assert.match(html, new RegExp(`槽${slot}`));
+    assert.match(html, new RegExp(`卡槽 ${slot}`));
   }
   assert.doesNotMatch(html, />LEVEL</);
 
-  // Active 5-slot payload WITHOUT upgradeTargetLevel renders 槽1..槽5 + non-overlapping LEVEL box
+  // Active 5-slot payload WITHOUT upgradeTargetLevel renders 卡槽 1..5 + non-overlapping LEVEL box
   const activeNoUpgradeHtml = renderToStaticMarkup(
     createElement(GameOverlayApp, {
       initialPayload: { ...buildDemoOverlayPayload(95), upgradeTargetLevel: null },
@@ -1137,13 +1215,13 @@ test('GameOverlayApp renders board+shop layers, all 5 marker tiers, upgrade box,
       initialViewport: { width: 1440, height: 900 },
     }),
   );
-  assert.doesNotMatch(activeNoUpgradeHtml, /槽0/);
+  assert.doesNotMatch(activeNoUpgradeHtml, /卡槽 0|槽0/);
   for (let slot = 1; slot <= 5; slot++) {
-    assert.match(activeNoUpgradeHtml, new RegExp(`槽${slot}`));
+    assert.match(activeNoUpgradeHtml, new RegExp(`卡槽 ${slot}`));
   }
   assert.match(activeNoUpgradeHtml, />LEVEL</);
 
-  // Standby / inactive calibration renders all 6 slots (槽0..槽5) + LEVEL box aligned to left of 槽0 (no overlap)
+  // Standby / inactive calibration renders all 6 slots (卡槽 1..6) + LEVEL box aligned to left of slot 0 (no overlap)
   const standbyCalHtml = renderToStaticMarkup(
     createElement(GameOverlayApp, {
       initialPayload: null,
@@ -1151,8 +1229,9 @@ test('GameOverlayApp renders board+shop layers, all 5 marker tiers, upgrade box,
       initialViewport: { width: 1920, height: 1080 },
     }),
   );
-  for (let slot = 0; slot <= 5; slot++) {
-    assert.match(standbyCalHtml, new RegExp(`槽${slot}`));
+  assert.doesNotMatch(standbyCalHtml, /卡槽 0|槽0/);
+  for (let slot = 1; slot <= 6; slot++) {
+    assert.match(standbyCalHtml, new RegExp(`卡槽 ${slot}`));
   }
   assert.match(standbyCalHtml, />LEVEL</);
   const slot0Rect = computeShopSlotRect(0, 1920, 1080, 100, 'terminal');
@@ -1313,7 +1392,11 @@ test('ShopTargetModal renders cleanly in Full and Lite modes without native sele
   );
   assert.match(fullCalHtml, /在游戏窗口显示校准框 \(8秒\)/);
   assert.match(fullCalHtml, /Alt\+S/);
+  assert.match(fullCalHtml, /已精锐干员自动停标/);
   assert.match(fullCalHtml, /跟打阵容建议升本提示/);
+  assert.match(fullCalHtml, /自动 \(标准右起\)/);
+  assert.match(fullCalHtml, /右起 \(标准\)/);
+  assert.match(fullCalHtml, /左起 \(兼容备用\)/);
 
   const liteCalHtml = withMockBrowser(() =>
     renderToStaticMarkup(
@@ -1326,7 +1409,23 @@ test('ShopTargetModal renders cleanly in Full and Lite modes without native sele
     ),
   );
   assert.match(liteCalHtml, /在游戏窗口显示校准框 \(8秒\)/);
+  assert.match(liteCalHtml, /已精锐干员自动停标/);
   assert.doesNotMatch(liteCalHtml, /跟打阵容建议升本提示/);
+
+  // Banned covenants & banned unselected operators are disabled in ShopTargetModal
+  const bannedModalHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(ShopTargetModal, {
+        open: true,
+        onClose: () => {},
+        bannedCovenants: ['炎'],
+        bannedOperators: ['风絮'],
+        productMode: 'full',
+      }),
+    ),
+  );
+  assert.match(bannedModalHtml, /本局已禁选该盟约/);
+  assert.match(bannedModalHtml, /本局已受限禁选/);
 });
 
 test('ShopTargetInlineBar renders across picker, guide, drawer, and lite variants with expanded guide preview', () => {
@@ -1355,7 +1454,8 @@ test('ShopTargetInlineBar renders across picker, guide, drawer, and lite variant
     assert.match(html, new RegExp(`is-${variant}`));
     assert.match(html, /商店描框/);
     assert.match(html, /旅骨/);
-    assert.match(html, /\+1盟约/);
+    assert.match(html, /凑·炎/);
+    assert.doesNotMatch(html, /\+1盟约/);
     assert.match(html, /改目标/);
     if (variant === 'guide') {
       assert.match(html, /跟随本阶/);
@@ -1367,6 +1467,22 @@ test('ShopTargetInlineBar renders across picker, guide, drawer, and lite variant
       assert.match(html, /\+2/);
     }
   }
+
+  // Live syncRound renders '跟随实局 R2' and multi-covenants render '凑·炎/乌萨斯+1'
+  const liveSyncBarHtml = renderToStaticMarkup(
+    createElement(ShopTargetInlineBar, {
+      variant: 'guide',
+      enabled: true,
+      onToggleEnabled: () => {},
+      onOpenModal: () => {},
+      targets: [],
+      covenants: ['炎', '乌萨斯', '坚守'],
+      hasExplicitComp: true,
+      syncRound: 2,
+    }),
+  );
+  assert.match(liveSyncBarHtml, /跟随实局 R2/);
+  assert.match(liveSyncBarHtml, /凑·炎\/乌萨斯\+1/);
 
   // Closed modal renders empty; safeGpu inline bar disables toggle
   assert.equal(
@@ -1773,5 +1889,109 @@ test('P1-6 bidirectional wishlist sync: DeckPool toggle/clear syncs shopTargetSt
     );
     assert.equal(seedWishlistFromShopTargets(matchKey), null);
     assert.deepEqual(readPersistedWishlist(matchKey, true), { chars: [], traps: [] });
+
+    // 5. Comp-scoped DeckPool toggle/clear updates compOverrides[compId] ONLY and NEVER mutates/wipes Freestyle customEntries
+    const freestyleBefore = readShopTargetUserState().customEntries.map(e => e.id);
+    assert.deepEqual(freestyleBefore, ['char_143_ghost']);
+
+    // Star extra op 林 in Comp A -> writes to compOverrides['comp-a'].customEntries, NOT Freestyle
+    onDeckPoolToggleWish('operator', 'char_4080_lin', '林', 5, true, { compId: 'comp-a', compTargetIds: ['char_4110_delphn'] });
+    assert.deepEqual(readShopTargetUserState().customEntries.map(e => e.id), ['char_143_ghost']);
+    assert.deepEqual(readShopTargetUserState().compOverrides?.['comp-a']?.customEntries.map(e => e.id), ['char_4080_lin']);
+
+    // Unstar comp-derived op 风絮 in Comp A -> adds to compOverrides['comp-a'].mutedIds, NOT Freestyle mutedIds
+    onDeckPoolToggleWish('operator', 'char_4110_delphn', '风絮', 4, false, { compId: 'comp-a', compTargetIds: ['char_4110_delphn'] });
+    assert.deepEqual(readShopTargetUserState().mutedIds, []);
+    assert.deepEqual(readShopTargetUserState().compOverrides?.['comp-a']?.mutedIds, ['char_4110_delphn']);
+
+    // Clear all in Comp A -> clears compOverrides['comp-a'].customEntries & mutes comp targets, NEVER wipes Freestyle customEntries!
+    onDeckPoolClearAllWish({ compId: 'comp-a', compTargetIds: ['char_4110_delphn', 'char_4088_hodrer'] });
+    assert.deepEqual(readShopTargetUserState().customEntries.map(e => e.id), ['char_143_ghost']);
+    assert.deepEqual(readShopTargetUserState().compOverrides?.['comp-a']?.customEntries, []);
+    assert.deepEqual(readShopTargetUserState().compOverrides?.['comp-a']?.mutedIds, ['char_4110_delphn', 'char_4088_hodrer']);
   });
+});
+
+test('MumuDrawerApp shows unlocked prompt in overview when guideStage=picker and LiteCockpitView places ShopTargetInlineBar above the fold', () => {
+  const comp = makeSampleComp();
+  const report = makeLiveReport({ livePhase: 'prep' });
+  const shopOverlay = {
+    enabled: true,
+    onToggleEnabled: () => {},
+    onOpenModal: () => {},
+    targets: [
+      { id: 'char_4110_delphn', kind: 'operator' as const, name: '风絮', tier: 4, mode: 'key' as const, source: 'comp' as const },
+    ],
+    covenants: ['炎'],
+    shortcut: 'Alt+S',
+    safeGpu: false,
+    syncRound: 2,
+    compTargetIds: ['char_4110_delphn'],
+  };
+
+  // LiteCockpitView renders ShopTargetInlineBar BEFORE lite-cockpit-grid (immediately below SeatTelemetryStrip)
+  const liteHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(LiteCockpitView, {
+        report,
+        seat: 1,
+        live: true,
+        status: 'listening',
+        npcapInstalled: true,
+        history: [],
+        onSelectRecord: () => {},
+        onSelectSeat: () => {},
+        onJumpTab: () => {},
+        shopOverlay,
+      }),
+    ),
+  );
+  const shopBarIdx = liteHtml.indexOf('lite-cockpit-shop-bar');
+  const gridIdx = liteHtml.indexOf('lite-cockpit-grid');
+  assert.ok(shopBarIdx > 0 && gridIdx > shopBarIdx, 'ShopTargetInlineBar must appear above lite-cockpit-grid');
+
+  // MumuDrawerApp with guideStage='picker' does NOT falsely claim a comp is locked in overview
+  const drawerPickerHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(MumuDrawerApp, {
+        records: { history: [] },
+        reportStatus: 'listening',
+        clientSource: 'mumu',
+        banState: { bannedCovenants: [], bannedOperators: [] },
+        onChangeBanState: () => {},
+        banSync: {
+          available: true,
+          ocrAvailable: false,
+          status: 'listening',
+          matchKey: '',
+          bannedCovenants: [],
+          syncSource: null,
+          hasDownlink: false,
+          liveRound: null,
+          liveRoundConfirmed: false,
+          ocrStatus: 'idle',
+          ocrSource: 'none',
+          ocrMessage: '',
+          ocrProgress: 0,
+          ocrStageLabel: '',
+          ocrSeenCount: 0,
+          ocrComplete: false,
+        },
+        onResyncBans: () => {},
+        onClearBans: async () => {},
+        selectedCompId: comp.id,
+        onSelectCompId: () => {},
+        onExitComp: () => {},
+        currentRound: 2,
+        autoFollowRound: true,
+        onToggleAutoFollow: () => {},
+        onChangeRound: () => {},
+        hudState: null,
+        customComps: [comp],
+        guideStage: 'picker',
+        shopOverlay,
+      }),
+    ),
+  );
+  assert.match(drawerPickerHtml, /未锁定阵容 · 点击前往「跟打」选阵/);
 });

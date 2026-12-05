@@ -525,7 +525,8 @@ public static class PrtsGameViewportWatcher {
     return null;
   }
 
-  static bool IsOccluded(IntPtr topGameHwnd, uint gamePid, uint renderPid, RECT clientRect) {
+  static bool IsOccluded(IntPtr topGameHwnd, uint gamePid, uint renderPid, uint prtsPid, RECT clientRect, out bool prtsOccluded) {
+    prtsOccluded = false;
     int cw = clientRect.Right - clientRect.Left;
     int ch = clientRect.Bottom - clientRect.Top;
     if (cw <= 0 || ch <= 0) return false;
@@ -558,6 +559,25 @@ public static class PrtsGameViewportWatcher {
               if (GetVisibleFrameRect(cur, out wr)) {
                 int ww = wr.Right - wr.Left;
                 int wh = wr.Bottom - wr.Top;
+                if (prtsPid != 0 && pid == prtsPid) {
+                  // Narrow PRTS companion surfaces (MuMu Drawer 416px, Lite Rail 460px, HUD Strip 540x260) never occlude the game
+                  if (ww <= 540 || wh <= 360) {
+                    cur = GetWindow(cur, GW_HWNDPREV);
+                    continue;
+                  }
+                  int pix1 = Math.Max(wr.Left, clientRect.Left);
+                  int piy1 = Math.Max(wr.Top, clientRect.Top);
+                  int pix2 = Math.Min(wr.Right, clientRect.Right);
+                  int piy2 = Math.Min(wr.Bottom, clientRect.Bottom);
+                  if (pix2 > pix1 && piy2 > piy1) {
+                    long pInterArea = (long)(pix2 - pix1) * (long)(piy2 - piy1);
+                    if (pInterArea * 100L >= clientArea * 45L) {
+                      prtsOccluded = true;
+                    }
+                  }
+                  cur = GetWindow(cur, GW_HWNDPREV);
+                  continue;
+                }
                 if (ww >= 32 && wh >= 32) {
                   int ix1 = Math.Max(wr.Left, clientRect.Left);
                   int iy1 = Math.Max(wr.Top, clientRect.Top);
@@ -593,7 +613,7 @@ public static class PrtsGameViewportWatcher {
     bool hasEmitted = false;
     string lastClient = "";
     int lastX = 0, lastY = 0, lastW = 0, lastH = 0;
-    bool lastFg = false, lastPrtsFg = false, lastOcc = false, lastDrag = false;
+    bool lastFg = false, lastPrtsFg = false, lastOcc = false, lastPrtsOcc = false, lastDrag = false;
 
     while (true) {
       long nowMs = sw.ElapsedMilliseconds;
@@ -618,6 +638,7 @@ public static class PrtsGameViewportWatcher {
       bool foreground = false;
       bool prtsFocused = false;
       bool occluded = false;
+      bool prtsOccluded = false;
       bool dragging = false;
 
       IntPtr fg = GetForegroundWindow();
@@ -649,7 +670,7 @@ public static class PrtsGameViewportWatcher {
             || (current.RenderPid != 0 && fgPid == current.RenderPid)
           );
           foreground = gameFocused || prtsFocused;
-          occluded = IsOccluded(current.TopHwnd, current.GamePid, current.RenderPid, cr);
+          occluded = IsOccluded(current.TopHwnd, current.GamePid, current.RenderPid, prtsPid, cr, out prtsOccluded);
 
           bool lbtnDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
           if (lbtnDown && gameFocused) {
@@ -673,6 +694,7 @@ public static class PrtsGameViewportWatcher {
         || foreground != lastFg
         || prtsFocused != lastPrtsFg
         || occluded != lastOcc
+        || prtsOccluded != lastPrtsOcc
         || dragging != lastDrag;
 
       if (changed) {
@@ -685,15 +707,17 @@ public static class PrtsGameViewportWatcher {
         lastFg = foreground;
         lastPrtsFg = prtsFocused;
         lastOcc = occluded;
+        lastPrtsOcc = prtsOccluded;
         lastDrag = dragging;
         try {
           Console.Out.WriteLine(string.Format(
             CultureInfo.InvariantCulture,
-            "{{\"client\":\"{0}\",\"x\":{1},\"y\":{2},\"width\":{3},\"height\":{4},\"foreground\":{5},\"prtsFocused\":{6},\"occluded\":{7},\"dragging\":{8}}}",
+            "{{\"client\":\"{0}\",\"x\":{1},\"y\":{2},\"width\":{3},\"height\":{4},\"foreground\":{5},\"prtsFocused\":{6},\"occluded\":{7},\"prtsOccluded\":{8},\"dragging\":{9}}}",
             client, x, y, width, height,
             foreground ? "true" : "false",
             prtsFocused ? "true" : "false",
             occluded ? "true" : "false",
+            prtsOccluded ? "true" : "false",
             dragging ? "true" : "false"
           ));
           Console.Out.Flush();
@@ -868,10 +892,13 @@ function computeGameOverlayShouldShow({
   hasVisibleContent = false,
   calibrationPreview = false,
 } = {}) {
-  if (disposed || safeGpu || tempHidden || !enabled) return false;
+  if (disposed || safeGpu || tempHidden) return false;
+  const enabledOk = Boolean(enabled) || Boolean(calibrationPreview);
+  if (!enabledOk) return false;
   if (!viewport || viewport.client === 'none' || !viewport.dipRect) return false;
   if (viewport.dipRect.width < 160 || viewport.dipRect.height < 90) return false;
   if (viewport.occluded) return false;
+  if (viewport.prtsOccluded && !calibrationPreview) return false;
   const focusedOk = Boolean(viewport.foreground) || Boolean(calibrationPreview && viewport.prtsFocused);
   if (!focusedOk) return false;
   if (!hasVisibleContent && !calibrationPreview) return false;
@@ -1126,6 +1153,7 @@ function installGameOverlay({
       foreground: Boolean(currentViewport?.foreground),
       prtsFocused: Boolean(currentViewport?.prtsFocused),
       occluded: Boolean(currentViewport?.occluded),
+      prtsOccluded: Boolean(currentViewport?.prtsOccluded),
       clientSource: currentViewport ? currentViewport.client : 'none',
       viewportWidth: currentViewport ? currentViewport.dipRect.width : 0,
       viewportHeight: currentViewport ? currentViewport.dipRect.height : 0,
@@ -1150,6 +1178,7 @@ function installGameOverlay({
             foreground: Boolean(currentViewport.foreground),
             prtsFocused: Boolean(currentViewport.prtsFocused),
             occluded: Boolean(currentViewport.occluded),
+            prtsOccluded: Boolean(currentViewport.prtsOccluded),
             dragging: Boolean(currentViewport.dragging),
           }
         : null,
@@ -1545,6 +1574,7 @@ function installGameOverlay({
           foreground: Boolean(raw.foreground),
           prtsFocused: Boolean(raw.prtsFocused),
           occluded: Boolean(raw.occluded),
+          prtsOccluded: Boolean(raw.prtsOccluded),
           dragging: Boolean(raw.dragging),
         };
       }
@@ -1563,6 +1593,7 @@ function installGameOverlay({
       || Boolean(prevViewport?.foreground) !== Boolean(nextViewport?.foreground)
       || Boolean(prevViewport?.prtsFocused) !== Boolean(nextViewport?.prtsFocused)
       || Boolean(prevViewport?.occluded) !== Boolean(nextViewport?.occluded)
+      || Boolean(prevViewport?.prtsOccluded) !== Boolean(nextViewport?.prtsOccluded)
       || Boolean(prevViewport?.dragging) !== Boolean(nextViewport?.dragging);
 
     currentViewport = nextViewport;

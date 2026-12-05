@@ -77,6 +77,7 @@ import { computeOperatorOdds } from './deckPoolMath';
 import { HotUpdateControl } from './HotUpdateControl';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
 import { ShopTargetInlineBar } from './ShopTargetModal';
+import { SHOP_TARGETS_STORAGE_KEY } from './shopTargetStore';
 import type { ShopOverlayBarState } from './useShopOverlayController';
 import { applyDesktopTheme, getTerminalThemeMeta, nextTerminalTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import {
@@ -131,6 +132,7 @@ export interface MumuDrawerAppProps {
   onClearBans(): Promise<void>;
   selectedCompId: string;
   onSelectCompId(id: string): void;
+  onExitComp?(): void;
   currentRound: number;
   autoFollowRound: boolean;
   onToggleAutoFollow(): void;
@@ -173,6 +175,7 @@ export default function MumuDrawerApp({
   onClearBans,
   selectedCompId,
   onSelectCompId,
+  onExitComp,
   currentRound,
   autoFollowRound,
   onToggleAutoFollow,
@@ -240,7 +243,7 @@ export default function MumuDrawerApp({
   useEffect(() => {
     const bump = () => setWishTick(t => t + 1);
     const onStorage = (ev: StorageEvent) => {
-      if (!ev.key || ev.key.startsWith(WISHLIST_STORAGE_PREFIX)) {
+      if (!ev.key || ev.key.startsWith(WISHLIST_STORAGE_PREFIX) || ev.key === SHOP_TARGETS_STORAGE_KEY) {
         bump();
       }
     };
@@ -632,7 +635,9 @@ export default function MumuDrawerApp({
                 <span className="mumu-pace-badge">
                   R{currentRound} · 推荐 {pace.recommendedTier} 本
                 </span>
-                <span className="mumu-pace-comp">{activeComp.title}</span>
+                <span className="mumu-pace-comp">
+                  {guideStage === 'detail' ? activeComp.title : '未锁定阵容 · 点击前往「跟打」选阵'}
+                </span>
               </div>
               <p className="mumu-pace-text">
                 <DerivedText text={paceActionText} />
@@ -649,6 +654,7 @@ export default function MumuDrawerApp({
                 covenants={shopOverlay.covenants}
                 hasExplicitComp={guideStage === 'detail'}
                 compTitle={guideStage === 'detail' ? activeComp.title : ''}
+                syncRound={shopOverlay.syncRound}
                 shortcut={shopOverlay.shortcut}
                 safeGpu={shopOverlay.safeGpu}
                 className="mumu-shop-bar"
@@ -818,6 +824,23 @@ export default function MumuDrawerApp({
 
         {activeTab === 'guide' && (
           <>
+            {shopOverlay && (
+              <ShopTargetInlineBar
+                variant="drawer"
+                enabled={shopOverlay.enabled}
+                onToggleEnabled={shopOverlay.onToggleEnabled}
+                onOpenModal={() => shopOverlay.onOpenModal('pick')}
+                targets={shopOverlay.targets}
+                covenants={shopOverlay.covenants}
+                hasExplicitComp={guideStage === 'detail'}
+                compTitle={guideStage === 'detail' ? activeComp.title : ''}
+                syncRound={shopOverlay.syncRound}
+                shortcut={shopOverlay.shortcut}
+                safeGpu={shopOverlay.safeGpu}
+                className="mumu-shop-bar"
+              />
+            )}
+
             {/* 禁选同步状态 */}
             <section className="mumu-card" aria-label="禁选同步">
               <header className="mumu-card-head">
@@ -932,9 +955,13 @@ export default function MumuDrawerApp({
               <select
                 aria-label="选择跟打阵容"
                 className="mumu-select"
-                value={activeComp.id}
-                onChange={e => onSelectCompId(e.target.value)}
+                value={guideStage === 'detail' ? activeComp.id : ''}
+                onChange={e => {
+                  if (!e.target.value) onExitComp?.();
+                  else onSelectCompId(e.target.value);
+                }}
               >
+                <option value="">— 未锁定阵容（点此选择跟打阵容） —</option>
                 {evaluations.map(ev => (
                   <option key={ev.comp.id} value={ev.comp.id}>
                     {ev.comp.title} · {ev.score}分
@@ -1049,6 +1076,9 @@ export default function MumuDrawerApp({
             suggestedOperatorNames={suggestedOperatorNames}
             suggestedEquipNames={activeComp.equipmentTips}
             compTitle={activeComp.title}
+            activeCompId={guideStage === 'detail' ? activeComp.id : undefined}
+            compTargetIds={shopOverlay?.compTargetIds}
+            resolvedTargetIds={guideStage === 'detail' && shopOverlay ? shopOverlay.targets.map(t => t.id) : undefined}
             onOpenShopTargets={shopOverlay ? () => shopOverlay.onOpenModal('pick') : undefined}
           />
         )}

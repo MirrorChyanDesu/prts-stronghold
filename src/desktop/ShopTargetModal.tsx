@@ -55,6 +55,7 @@ import {
   toggleShopTargetEntry,
   trackBoardNonGoldenOperators,
   writeLocalShopOverlayPrefs,
+  type GameOverlayBridgeState,
   type ResolvedShopTargetEntry,
   type ShopOverlayPrefs,
   type ShopTargetEntry,
@@ -73,6 +74,7 @@ interface CatalogOperatorItem {
   tierRoman: string;
   bonds: readonly string[];
   isAssist: boolean;
+  isMercenary: boolean;
   searchIndex: string;
 }
 
@@ -100,6 +102,7 @@ const CATALOG_OPERATORS: readonly CatalogOperatorItem[] = (() => {
       tierRoman: ROMAN_TIER[op.tier] ?? String(op.tier),
       bonds: op.bonds,
       isAssist: Boolean(op.isAssist),
+      isMercenary: op.triggerKind === '自选外援',
       searchIndex: buildOperatorSearchIndex(op.name, op.charId, op.bonds.join(' ')),
     });
   }
@@ -114,7 +117,7 @@ const CATALOG_EQUIPS: readonly CatalogEquipItem[] = (() => {
     const clean = w.name.replace(/★$/, '').trim();
     if (!clean) continue;
     const prev = byClean.get(clean);
-    if (prev && !w.name.endsWith('★')) continue;
+    if (prev && w.name.endsWith('★')) continue;
     byClean.set(clean, {
       id: w.trapId,
       trapId: w.trapId,
@@ -138,9 +141,9 @@ const MODE_LABELS: Readonly<Record<ShopTargetTier, string>> = {
 };
 
 const SLOT_ORDER_OPTIONS: readonly { value: ShopSlotOrderMode; label: string }[] = [
-  { value: 'auto', label: '自动' },
-  { value: 'ltr', label: '标准' },
-  { value: 'rtl', label: '反向' },
+  { value: 'auto', label: '自动 (标准右起)' },
+  { value: 'rtl', label: '右起 (标准)' },
+  { value: 'ltr', label: '左起 (兼容备用)' },
 ];
 
 // ---------- Memoized Catalog Cards ----------
@@ -152,35 +155,43 @@ interface OpCardProps {
   onSelect: (item: CatalogOperatorItem) => void;
 }
 
-const CatalogOperatorCard = React.memo<OpCardProps>(({ item, selectedMode, banned, onSelect }) => (
-  <button
-    type="button"
-    className="st-grid-card"
-    data-selected={selectedMode ? '1' : '0'}
-    data-mode={selectedMode ?? ''}
-    data-banned={banned ? '1' : '0'}
-    onClick={() => onSelect(item)}
-    title={`${item.name}（${item.tier}阶 · ${item.bonds.join('/') || '协防'}）${banned ? ' · 本局受限' : ''}`}
-  >
-    <div className="st-grid-thumb">
-      <OperatorAvatar
-        name={item.name}
-        tier={item.tierRoman}
-        size="sm"
-        showName={false}
-        showTier={true}
-        className="st-op-avatar"
-      />
-      {selectedMode && (
-        <span className="st-grid-check" data-mode={selectedMode} aria-hidden="true">
-          <Check size={11} strokeWidth={3} />
-        </span>
-      )}
-      {banned && <span className="st-grid-banned">受限</span>}
-    </div>
-    <span className="st-grid-name">{item.name}</span>
-  </button>
-));
+const CatalogOperatorCard = React.memo<OpCardProps>(({ item, selectedMode, banned, onSelect }) => {
+  const isDisabled = banned && !selectedMode;
+  return (
+    <button
+      type="button"
+      className="st-grid-card"
+      data-selected={selectedMode ? '1' : '0'}
+      data-mode={selectedMode ?? ''}
+      data-banned={banned ? '1' : '0'}
+      disabled={isDisabled}
+      onClick={() => onSelect(item)}
+      title={
+        isDisabled
+          ? '本局已受限禁选'
+          : `${item.name}（${item.tier}阶 · ${item.bonds.join('/') || '协防'}）${banned ? ' · 本局已受限禁选（点击移除）' : ''}`
+      }
+    >
+      <div className="st-grid-thumb">
+        <OperatorAvatar
+          name={item.name}
+          tier={item.tierRoman}
+          size="sm"
+          showName={false}
+          showTier={true}
+          className="st-op-avatar"
+        />
+        {selectedMode && (
+          <span className="st-grid-check" data-mode={selectedMode} aria-hidden="true">
+            <Check size={11} strokeWidth={3} />
+          </span>
+        )}
+        {banned && <span className="st-grid-banned">受限</span>}
+      </div>
+      <span className="st-grid-name">{item.name}</span>
+    </button>
+  );
+});
 
 interface EquipCardProps {
   item: CatalogEquipItem;
@@ -221,6 +232,7 @@ export interface ShopTargetInlineBarProps {
   covenants: readonly string[];
   hasExplicitComp?: boolean;
   compTitle?: string;
+  syncRound?: number | null;
   shortcut?: string;
   safeGpu?: boolean;
   className?: string;
@@ -235,6 +247,7 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
   covenants,
   hasExplicitComp = false,
   compTitle = '',
+  syncRound = null,
   shortcut = 'Alt+S',
   safeGpu = false,
   className = '',
@@ -242,6 +255,9 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
   const previewMax = variant === 'guide' ? 10 : variant === 'lite' ? 4 : 3;
   const previewTargets = targets.slice(0, previewMax);
   const overflowCount = Math.max(0, targets.length - previewTargets.length);
+  const covSummary = covenants.length > 0
+    ? `凑·${covenants.slice(0, 2).join('/')}${covenants.length > 2 ? `+${covenants.length - 2}` : ''}`
+    : '';
 
   return (
     <div
@@ -279,7 +295,9 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
         ) : (
           <div className="st-inline-chips">
             {hasExplicitComp && (
-              <span className="st-mini-sync-tag">跟随本阶</span>
+              <span className="st-mini-sync-tag">
+                {syncRound && syncRound >= 1 ? `跟随实局 R${syncRound}` : '跟随本阶'}
+              </span>
             )}
             {previewTargets.map(item => (
               <span key={`${item.kind}:${item.id}`} className="st-mini-chip" data-mode={item.mode} data-kind={item.kind}>
@@ -289,7 +307,12 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
             ))}
             {overflowCount > 0 && <span className="st-mini-more">+{overflowCount}</span>}
             {covenants.length > 0 && (
-              <span className="st-mini-cov">+{covenants.length}盟约</span>
+              <span
+                className="st-mini-cov"
+                title={`过渡可抓盟约：${covenants.join('、')}`}
+              >
+                {covSummary}
+              </span>
             )}
           </div>
         )}
@@ -363,7 +386,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
 
   const [savingPreset, setSavingPreset] = useState(false);
   const [presetName, setPresetName] = useState('');
-  const [calFeedback, setCalFeedback] = useState(false);
+  const [calFeedback, setCalFeedback] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
   const calTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const presetInputRef = useRef<HTMLInputElement>(null);
 
@@ -464,6 +487,8 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
     [effectiveBannedOperators],
   );
 
+  const selfSeat = report ? (report.self ?? (report.deckPool?.isSingle ? 1 : null)) : null;
+  const liveShopLevel = selfSeat !== null ? (report?.lineups?.[selfSeat]?.shopLevel ?? null) : null;
   const effectiveRound = round ?? report?.current ?? 1;
   const showCompSync = isFullMode && hasExplicitComp && Boolean(comp);
   const activeCompId = showCompSync && comp?.id ? comp.id : undefined;
@@ -473,6 +498,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
       comp,
       hasExplicitComp: showCompSync,
       round: effectiveRound,
+      liveShopLevel,
       bannedCovenants: effectiveBannedCovenants,
       bannedOperators: effectiveBannedOperators,
       workshopLineup,
@@ -483,6 +509,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
       comp,
       showCompSync,
       effectiveRound,
+      liveShopLevel,
       effectiveBannedCovenants,
       effectiveBannedOperators,
       workshopLineup,
@@ -538,10 +565,6 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
     () => collectBoardTrackableOperators(report, { nonGoldenOnly: true }).length,
     [report],
   );
-  const boardAnyCount = useMemo(
-    () => collectBoardTrackableOperators(report, { nonGoldenOnly: false }).length,
-    [report],
-  );
 
   const activeCompOverride = activeCompId ? userState.compOverrides?.[activeCompId] : undefined;
   const hasOverrides = activeCompId
@@ -556,7 +579,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
   const canSavePreset = userState.presets.length < MAX_SHOP_TARGET_PRESETS
     && (resolvedTargets.length > 0 || activeCovenants.length > 0);
   const hasQuickRowContent = showCompSync
-    || boardAnyCount > 0
+    || boardNonGoldCount > 0
     || userState.presets.length > 0
     || canSavePreset
     || hasAnyClearable;
@@ -574,20 +597,41 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
     }
   }, [onUpdatePrefs]);
 
-  const handleTriggerCalibration = useCallback(() => {
+  const handleTriggerCalibration = useCallback(async () => {
     if (!effectivePrefs.enabled) {
       applyPrefPatch({ enabled: true });
     }
-    if (onTriggerCalibration) {
-      void onTriggerCalibration(8000);
-    } else {
-      void getGameOverlayBridge()?.triggerCalibration(8000).catch(() => {});
+    let state: GameOverlayBridgeState | null = null;
+    try {
+      const raw = onTriggerCalibration
+        ? await onTriggerCalibration(8000)
+        : await getGameOverlayBridge()?.triggerCalibration(8000);
+      if (raw && typeof raw === 'object' && 'visible' in raw) {
+        state = raw as GameOverlayBridgeState;
+      }
+    } catch {
+      state = null;
     }
-    setCalFeedback(true);
+    if (!state || state.clientSource === 'none') {
+      setCalFeedback({
+        tone: 'warn',
+        text: '未检测到运行中的明日方舟/模拟器窗口，请先打开游戏后再试',
+      });
+    } else if (!state.visible) {
+      setCalFeedback({
+        tone: 'warn',
+        text: '已发送校准指令，请确保游戏窗口未被其他程序遮挡',
+      });
+    } else {
+      setCalFeedback({
+        tone: 'ok',
+        text: '校准框已在游戏窗口显示（8秒后自动隐藏）',
+      });
+    }
     if (calTimerRef.current) clearTimeout(calTimerRef.current);
     calTimerRef.current = setTimeout(() => {
       calTimerRef.current = null;
-      setCalFeedback(false);
+      setCalFeedback(null);
     }, 8000);
   }, [effectivePrefs.enabled, applyPrefPatch, onTriggerCalibration]);
 
@@ -634,7 +678,11 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
   const filteredOperators = useMemo(() => {
     const q = query.trim();
     return CATALOG_OPERATORS.filter(op => {
-      if (tierFilter !== 'all' && op.tier !== tierFilter) return false;
+      if (tierFilter !== 'all') {
+        const matchTier = op.tier === tierFilter
+          || ((tierFilter === 5 || tierFilter === 6) && op.isMercenary);
+        if (!matchTier) return false;
+      }
       if (q && !matchesOperatorQuery(op.searchIndex, q, op.charId)) return false;
       return true;
     });
@@ -744,7 +792,12 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                     <button
                       type="button"
                       className="st-action-chip is-accent"
-                      onClick={() => setUserState(trackBoardNonGoldenOperators(report, { matchKey, nonGoldenOnly: true, compId: activeCompId }))}
+                      onClick={() => setUserState(trackBoardNonGoldenOperators(report, {
+                        matchKey,
+                        nonGoldenOnly: true,
+                        compId: activeCompId,
+                        existingCompEntries: compTargets,
+                      }))}
                     >
                       <Zap size={12} />
                       <span>盯场上未精锐 ({boardNonGoldCount})</span>
@@ -753,14 +806,17 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                 </>
               ) : (
                 <>
-                  {boardAnyCount > 0 && (
+                  {boardNonGoldCount > 0 && (
                     <button
                       type="button"
                       className="st-action-chip is-accent"
-                      onClick={() => setUserState(trackBoardNonGoldenOperators(report, { matchKey }))}
+                      onClick={() => setUserState(trackBoardNonGoldenOperators(report, {
+                        matchKey,
+                        nonGoldenOnly: true,
+                      }))}
                     >
                       <Zap size={12} />
-                      <span>一键盯我场上干员 ({boardAnyCount})</span>
+                      <span>盯场上未精锐 ({boardNonGoldCount})</span>
                     </button>
                   )}
 
@@ -843,7 +899,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
               <div className="st-active-head">
                 <strong>已盯目标 ({resolvedTargets.length})</strong>
                 <span className="st-active-hint">
-                  点胶囊切换：追踪(青) → ★关键(金) → 卡普(防三连)
+                  点胶囊切换：追踪(青) → ★关键(金) → 卡普(紫·防三连)
                 </span>
               </div>
 
@@ -906,6 +962,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                     {CORE_COVENANTS.map(cov => {
                       const active = activeCovenants.includes(cov.name);
                       const banned = bannedCovSet.has(cov.name);
+                      const disabled = banned && !active;
                       return (
                         <button
                           key={cov.id}
@@ -913,8 +970,15 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                           className="st-cov-chip"
                           aria-pressed={active}
                           data-banned={banned ? '1' : '0'}
+                          disabled={disabled}
                           onClick={() => setUserState(toggleShopTargetCovenant(cov.name, { compId: activeCompId }))}
-                          title={banned ? `${cov.name}（本局受限）` : `商店刷出「${cov.name}」干员时提示可抓`}
+                          title={
+                            disabled
+                              ? '本局已禁选该盟约'
+                              : banned
+                                ? `${cov.name}（本局已禁选，点击取消选中）`
+                                : `商店刷出「${cov.name}」干员时提示可抓`
+                          }
                         >
                           {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
                           <span>{cov.name}</span>
@@ -959,6 +1023,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                     {SUB_COVENANTS.map(cov => {
                       const active = activeCovenants.includes(cov.name);
                       const banned = bannedCovSet.has(cov.name);
+                      const disabled = banned && !active;
                       return (
                         <button
                           key={cov.id}
@@ -966,7 +1031,15 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                           className="st-cov-chip is-sub"
                           aria-pressed={active}
                           data-banned={banned ? '1' : '0'}
+                          disabled={disabled}
                           onClick={() => setUserState(toggleShopTargetCovenant(cov.name, { compId: activeCompId }))}
+                          title={
+                            disabled
+                              ? '本局已禁选该盟约'
+                              : banned
+                                ? `${cov.name}（本局已禁选，点击取消选中）`
+                                : `商店刷出「${cov.name}」干员时提示可抓`
+                          }
                         >
                           {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
                           <span>{cov.name}</span>
@@ -1116,16 +1189,21 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                   type="button"
                   className="st-cal-primary-btn"
                   disabled={safeGpu}
-                  onClick={handleTriggerCalibration}
+                  onClick={() => void handleTriggerCalibration()}
                 >
                   <Crosshair size={14} />
-                  <span>{calFeedback ? '校准框已显示（8秒后自动隐藏）' : '在游戏窗口显示校准框 (8秒)'}</span>
+                  <span>在游戏窗口显示校准框 (8秒)</span>
                 </button>
                 <div className="st-shortcut-box">
                   <span>局内一键开关</span>
                   <kbd>{effectivePrefs.shortcut || 'Alt+S'}</kbd>
                 </div>
               </div>
+              {calFeedback && (
+                <div className="st-cal-feedback" data-tone={calFeedback.tone} role="status">
+                  {calFeedback.text}
+                </div>
+              )}
             </section>
 
             <section className="st-cal-card">
@@ -1141,6 +1219,15 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                     onChange={e => applyPrefPatch({ autoTriple: e.target.checked })}
                   />
                   <span>目标干员场上已有 2 张普通卡时自动升格金框「差1精锐」</span>
+                </label>
+
+                <label className="st-check-item">
+                  <input
+                    type="checkbox"
+                    checked={effectivePrefs.stopOnGold}
+                    onChange={e => applyPrefPatch({ stopOnGold: e.target.checked })}
+                  />
+                  <span>已精锐干员自动停标</span>
                 </label>
 
                 <label className="st-check-item">

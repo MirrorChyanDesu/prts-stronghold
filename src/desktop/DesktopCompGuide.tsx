@@ -340,6 +340,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
           covenants={shopOverlay.covenants}
           hasExplicitComp={true}
           compTitle={comp.title}
+          syncRound={shopOverlay.syncRound}
           shortcut={shopOverlay.shortcut}
           safeGpu={shopOverlay.safeGpu}
         />

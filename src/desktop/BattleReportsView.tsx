@@ -62,7 +62,9 @@ function BattleReportsViewInner({
   suggestedOperatorNames = [],
   suggestedEquipNames = [],
   compTitle = '',
+  activeCompId,
   compTargetIds,
+  resolvedTargetIds,
   onOpenShopTargets,
   shared,
 }: {
@@ -72,7 +74,9 @@ function BattleReportsViewInner({
   suggestedOperatorNames?: string[];
   suggestedEquipNames?: string[];
   compTitle?: string;
+  activeCompId?: string;
   compTargetIds?: readonly string[];
+  resolvedTargetIds?: readonly string[];
   onOpenShopTargets?: () => void;
   shared?: {
     records: ReportRecords;
@@ -305,7 +309,9 @@ function BattleReportsViewInner({
               suggestedOperatorNames={suggestedOperatorNames}
               suggestedEquipNames={suggestedEquipNames}
               compTitle={compTitle}
+              activeCompId={activeCompId}
               compTargetIds={compTargetIds}
+              resolvedTargetIds={resolvedTargetIds}
               onOpenShopTargets={onOpenShopTargets}
             />
           </ReportTabPanel>

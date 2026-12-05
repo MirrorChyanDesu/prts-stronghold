@@ -280,6 +280,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: !safeGpuMode,
+      backgroundThrottling: false,
     },
   });
   const initialOnTop = getModeAlwaysOnTop(layoutState.mode);

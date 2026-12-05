@@ -494,6 +494,47 @@ test('decideBanSyncAction preserves guide stage, comp, and manual bans across in
   assert.equal(soloScrollSupplement.nextStage, 'detail');
   assert.deepEqual(soloScrollSupplement.nextBanState.bannedOperators, ['维什戴尔']);
   assert.deepEqual(soloScrollSupplement.nextBanState.bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚', '奥术', '奇迹']);
+
+  // 黄金向量 12：OCR→Packet 交接时即使 OCR 漏 1 个 Ban 且用户预览了后续回合 (currentRound > 2)，只要来包是开局 R1/R2 仍按同局交接绝不踢回
+  const ocrPeekedLateRoundCurrent: CurrentGuideSyncState = {
+    matchSyncId: 'ocr-auto-peek',
+    matchSyncSource: 'ocr',
+    banState: { bannedCovenants: ['炎'], bannedOperators: [] },
+    currentRound: 8,
+    stage: 'detail',
+  };
+  const ocrToPacketMissedBan = decideBanSyncAction(
+    { matchKey: '1:5', bannedCovenants: ['炎', '精准'], source: 'packet', liveRound: 1 },
+    ocrPeekedLateRoundCurrent,
+  );
+  assert.equal(ocrToPacketMissedBan.isNewMatch, false);
+  assert.equal(ocrToPacketMissedBan.resetCompAndRound, false);
+  assert.equal(ocrToPacketMissedBan.nextStage, 'detail');
+  assert.equal(ocrToPacketMissedBan.nextMatchSyncSource, 'packet');
+  assert.deepEqual(ocrToPacketMissedBan.nextBanState.bannedCovenants, ['炎', '精准']);
+
+  // 黄金向量 13：Match-1 结束后玩家提前手动选好 Match-2 阵容 (preserveCompOnNewMatchPacket=true)，Match-2 300 协议包到达时重置回合/禁选但保留已选阵容与 detail 页
+  const preselectedNextMatchCurrent: CurrentGuideSyncState = {
+    matchSyncId: '1:1',
+    matchSyncSource: 'packet',
+    banState: { bannedCovenants: ['炎', '精准'], bannedOperators: ['维什戴尔'] },
+    currentRound: 14,
+    stage: 'detail',
+    preserveCompOnNewMatchPacket: true,
+  };
+  const match2PreserveAction = decideBanSyncAction(
+    { matchKey: '1:2', bannedCovenants: ['维多利亚', '卡西米尔'], source: 'packet', liveRound: 1 },
+    preselectedNextMatchCurrent,
+  );
+  assert.equal(match2PreserveAction.isNewMatch, true);
+  assert.equal(match2PreserveAction.resetCompAndRound, true);
+  assert.equal(match2PreserveAction.preserveSelectedComp, true);
+  assert.equal(match2PreserveAction.nextStage, 'detail');
+  assert.equal(match2PreserveAction.nextMatchSyncId, '1:2');
+  assert.deepEqual(match2PreserveAction.nextBanState, {
+    bannedCovenants: ['维多利亚', '卡西米尔'],
+    bannedOperators: [],
+  });
 });
 
 test('guide auto-follow resumes when live round catches up to a look-ahead preview or user clicks back to live round', () => {

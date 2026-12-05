@@ -377,7 +377,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
         {/* Calibration wireframe preview (active shelf slots + non-overlapping LEVEL box + top-right pill) */}
         {calibrationPreview && (
           <div className="go-cal-layer" data-testid="overlay-calibration">
-            {calSlots.map(slot => {
+            {calSlots.map((slot, idx) => {
               const rect = computeShopSlotRect(
                 slot,
                 viewport.width,
@@ -397,7 +397,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                     height: `${rect.height}px`,
                   }}
                 >
-                  <span className="go-cal-tag">槽{slot}</span>
+                  <span className="go-cal-tag">卡槽 {idx + 1}</span>
                 </div>
               );
             })}

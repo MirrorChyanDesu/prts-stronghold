@@ -8,20 +8,44 @@ import { computeEquipOdds, computeOperatorOdds, computeWishlistSummary } from '.
 import { EquipIcon } from './EquipIcon';
 import { formatAxisNumber, niceTicks, PRTS_CHART, PRTS_FONT_NUM, PRTS_FONT_SANS } from './prtsChartKit';
 import {
+  collectBoardTrackableOperators,
   onDeckPoolClearAllWish,
   onDeckPoolToggleWish,
   readShopTargetUserState,
   seedWishlistFromShopTargets,
   SHOP_TARGETS_STORAGE_KEY,
+  trackBoardNonGoldenOperators,
+  type ShopTargetTier,
 } from './shopTargetStore';
 
 export interface PersistedWishlist {
   chars: string[];
   traps: string[];
+  modes?: Record<string, ShopTargetTier>;
 }
 
 const wishlistMemoryCache = new Map<string, PersistedWishlist>();
+const wishlistChangeListeners = new Set<() => void>();
 export const WISHLIST_STORAGE_PREFIX = 'prts:deck-wishlist:v1:';
+
+export function subscribeWishlistChanges(listener: () => void): () => void {
+  wishlistChangeListeners.add(listener);
+  return () => {
+    wishlistChangeListeners.delete(listener);
+  };
+}
+
+function sanitizeWishlistModes(raw: unknown): Record<string, ShopTargetTier> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const clean: Record<string, ShopTargetTier> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const id = k.trim();
+    if (id && (v === 'key' || v === 'track' || v === 'hold')) {
+      clean[id] = v;
+    }
+  }
+  return Object.keys(clean).length > 0 ? clean : undefined;
+}
 
 export function buildDeckMatchKey(report?: BattleReport | null): string {
   return report
@@ -51,9 +75,11 @@ export function readPersistedWishlist(matchKey: string, forceFresh = false): Per
       const raw = localStorage.getItem(WISHLIST_STORAGE_PREFIX + matchKey);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<PersistedWishlist>;
+        const modes = sanitizeWishlistModes(parsed.modes);
         const data: PersistedWishlist = {
           chars: Array.isArray(parsed.chars) ? parsed.chars.filter((x): x is string => typeof x === 'string') : [],
           traps: Array.isArray(parsed.traps) ? parsed.traps.filter((x): x is string => typeof x === 'string') : [],
+          ...(modes ? { modes } : {}),
         };
         wishlistMemoryCache.set(matchKey, data);
         return data;
@@ -68,10 +94,16 @@ export function readPersistedWishlist(matchKey: string, forceFresh = false): Per
 }
 
 export function writePersistedWishlist(matchKey: string, data: PersistedWishlist): void {
-  wishlistMemoryCache.set(matchKey, data);
+  const modes = sanitizeWishlistModes(data.modes);
+  const clean: PersistedWishlist = {
+    chars: [...data.chars],
+    traps: [...data.traps],
+    ...(modes ? { modes } : {}),
+  };
+  wishlistMemoryCache.set(matchKey, clean);
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(WISHLIST_STORAGE_PREFIX + matchKey, JSON.stringify(data));
+      localStorage.setItem(WISHLIST_STORAGE_PREFIX + matchKey, JSON.stringify(clean));
     }
   } catch {
     // ignore storage quota errors
@@ -81,6 +113,14 @@ export function writePersistedWishlist(matchKey: string, data: PersistedWishlist
       window.dispatchEvent(new Event('prts-shop-targets-change'));
     } catch {
       // ignore event dispatch errors in minimal environments
+    }
+  } else {
+    for (const listener of wishlistChangeListeners) {
+      try {
+        listener();
+      } catch {
+        // ignore listener errors
+      }
     }
   }
 }
@@ -133,14 +173,18 @@ export function BattleReportDeckPool({
   suggestedOperatorNames = [],
   suggestedEquipNames = [],
   compTitle = '',
+  activeCompId,
   compTargetIds,
+  resolvedTargetIds,
   onOpenShopTargets,
 }: {
   report?: BattleReport;
   suggestedOperatorNames?: string[];
   suggestedEquipNames?: string[];
   compTitle?: string;
+  activeCompId?: string;
   compTargetIds?: readonly string[];
+  resolvedTargetIds?: readonly string[];
   onOpenShopTargets?: () => void;
 }) {
   const pool = report?.deckPool ?? null;
@@ -151,6 +195,7 @@ export function BattleReportDeckPool({
 
   const gridId = useId();
   const matchKey = buildDeckMatchKey(report);
+  const scopedCompId = activeCompId?.trim() || '';
   const readEffectiveWishlist = (mk: string): PersistedWishlist => {
     const saved = readPersistedWishlist(mk, true);
     if (saved.chars.length > 0 || saved.traps.length > 0 || !mk || mk === 'none' || hasPersistedWishlist(mk)) {
@@ -167,22 +212,24 @@ export function BattleReportDeckPool({
   const [manualLevel, setManualLevel] = useState<number | null>(null);
   const [wishChars, setWishChars] = useState<string[]>(() => readEffectiveWishlist(matchKey).chars);
   const [wishTraps, setWishTraps] = useState<string[]>(() => readEffectiveWishlist(matchKey).traps);
+  const [storeTick, setStoreTick] = useState(0);
   const [browseTab, setBrowseTab] = useState<'operators' | 'equips'>('operators');
   const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
   const [query, setQuery] = useState('');
 
   useEffect(() => {
-    if (matchKey && matchKey !== 'none' && !hasPersistedWishlist(matchKey)) {
+    if (!scopedCompId && matchKey && matchKey !== 'none' && !hasPersistedWishlist(matchKey)) {
       seedWishlistFromShopTargets(matchKey);
     }
     const saved = readEffectiveWishlist(matchKey);
     setWishChars(saved.chars);
     setWishTraps(saved.traps);
-  }, [matchKey]);
+  }, [matchKey, scopedCompId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromStorage = () => {
+      setStoreTick(t => t + 1);
       const saved = readEffectiveWishlist(matchKey);
       setWishChars(prev => (
         prev.length === saved.chars.length && prev.every((v, i) => v === saved.chars[i])
@@ -208,7 +255,45 @@ export function BattleReportDeckPool({
     };
   }, [matchKey]);
 
+  const activeCompTargetIdSet = useMemo(() => {
+    if (!scopedCompId) return null;
+    if (resolvedTargetIds) return new Set(resolvedTargetIds);
+    const state = readShopTargetUserState();
+    const ov = state.compOverrides?.[scopedCompId];
+    const muted = new Set(ov?.mutedIds ?? []);
+    const ids = new Set<string>();
+    for (const id of compTargetIds ?? []) {
+      if (id && !muted.has(id)) ids.add(id);
+    }
+    for (const entry of ov?.customEntries ?? []) {
+      if (entry.id) ids.add(entry.id);
+    }
+    return ids;
+  }, [scopedCompId, resolvedTargetIds, compTargetIds, storeTick]);
+
+  const shopLevel = manualLevel ?? liveShopLevel;
+  const effectiveWishChars = useMemo(() => {
+    if (!scopedCompId || !activeCompTargetIdSet) return wishChars;
+    if (!pool) return [...activeCompTargetIdSet];
+    return pool.operators.filter(o => activeCompTargetIdSet.has(o.charId)).map(o => o.charId);
+  }, [scopedCompId, activeCompTargetIdSet, wishChars, pool]);
+
+  const effectiveWishTraps = useMemo(() => {
+    if (!scopedCompId || !activeCompTargetIdSet) return wishTraps;
+    if (!pool) return [];
+    return pool.equips.filter(e => activeCompTargetIdSet.has(e.trapId)).map(e => e.trapId);
+  }, [scopedCompId, activeCompTargetIdSet, wishTraps, pool]);
+
+  const wishCharSet = useMemo(() => new Set(effectiveWishChars), [effectiveWishChars]);
+  const wishTrapSet = useMemo(() => new Set(effectiveWishTraps), [effectiveWishTraps]);
+
   const clearAllWish = () => {
+    if (scopedCompId) {
+      const targetIdsToMute = compTargetIds?.length ? compTargetIds : [...effectiveWishChars, ...effectiveWishTraps];
+      onDeckPoolClearAllWish({ compId: scopedCompId, compTargetIds: targetIdsToMute });
+      setStoreTick(t => t + 1);
+      return;
+    }
     const compIdSet = compTargetIds?.length ? new Set(compTargetIds) : null;
     const clearedCompIds = compIdSet
       ? [...wishChars, ...wishTraps].filter(id => compIdSet.has(id))
@@ -219,13 +304,14 @@ export function BattleReportDeckPool({
     writePersistedWishlist(matchKey, { chars: [], traps: [] });
   };
 
-  const shopLevel = manualLevel ?? liveShopLevel;
-  const wishCharSet = useMemo(() => new Set(wishChars), [wishChars]);
-  const wishTrapSet = useMemo(() => new Set(wishTraps), [wishTraps]);
-
   const summary = useMemo(
     () => (pool ? computeWishlistSummary(pool, shopLevel, wishCharSet, wishTrapSet) : null),
     [pool, shopLevel, wishCharSet, wishTrapSet],
+  );
+
+  const boardTrackable = useMemo(
+    () => collectBoardTrackableOperators(report, { nonGoldenOnly: true }),
+    [report],
   );
 
   if (!report || !pool || !summary) {
@@ -255,20 +341,44 @@ export function BattleReportDeckPool({
   }
 
   const toggleWishChar = (charId: string) => {
-    const added = !wishChars.includes(charId);
     const op = pool.operators.find(o => o.charId === charId);
+    if (scopedCompId) {
+      const added = !wishCharSet.has(charId);
+      onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, added, {
+        compId: scopedCompId,
+        compTargetIds,
+      });
+      setStoreTick(t => t + 1);
+      return;
+    }
+    const added = !wishChars.includes(charId);
+    const prevWl = readPersistedWishlist(matchKey, true);
     const next = added ? [...wishChars, charId] : wishChars.filter(id => id !== charId);
+    const nextModes = prevWl.modes ? { ...prevWl.modes } : undefined;
+    if (!added && nextModes) delete nextModes[charId];
     setWishChars(next);
-    onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, added, { compTargetIds });
-    writePersistedWishlist(matchKey, { chars: next, traps: wishTraps });
+    onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, added, { compTargetIds, matchKey });
+    writePersistedWishlist(matchKey, { chars: next, traps: wishTraps, ...(nextModes ? { modes: nextModes } : {}) });
   };
   const toggleWishTrap = (trapId: string) => {
-    const added = !wishTraps.includes(trapId);
     const eq = pool.equips.find(e => e.trapId === trapId);
+    if (scopedCompId) {
+      const added = !wishTrapSet.has(trapId);
+      onDeckPoolToggleWish('equip', trapId, eq?.name ?? trapId, eq?.tier ?? 1, added, {
+        compId: scopedCompId,
+        compTargetIds,
+      });
+      setStoreTick(t => t + 1);
+      return;
+    }
+    const added = !wishTraps.includes(trapId);
+    const prevWl = readPersistedWishlist(matchKey, true);
     const next = added ? [...wishTraps, trapId] : wishTraps.filter(id => id !== trapId);
+    const nextModes = prevWl.modes ? { ...prevWl.modes } : undefined;
+    if (!added && nextModes) delete nextModes[trapId];
     setWishTraps(next);
-    onDeckPoolToggleWish('equip', trapId, eq?.name ?? trapId, eq?.tier ?? 1, added, { compTargetIds });
-    writePersistedWishlist(matchKey, { chars: wishChars, traps: next });
+    onDeckPoolToggleWish('equip', trapId, eq?.name ?? trapId, eq?.tier ?? 1, added, { compTargetIds, matchKey });
+    writePersistedWishlist(matchKey, { chars: wishChars, traps: next, ...(nextModes ? { modes: nextModes } : {}) });
   };
 
   const importSuggestedTargets = () => {
@@ -276,19 +386,36 @@ export function BattleReportDeckPool({
       .filter(op => suggestedOperatorNames.some(n => op.name === n || n.includes(op.name)));
     const matchedEquipItems = pool.equips
       .filter(eq => suggestedEquipNames.some(n => eq.name === n || n.includes(eq.name)));
+    if (scopedCompId) {
+      for (const op of matchedOpItems) {
+        onDeckPoolToggleWish('operator', op.charId, op.name, op.tier, true, {
+          compId: scopedCompId,
+          compTargetIds,
+        });
+      }
+      for (const eq of matchedEquipItems) {
+        onDeckPoolToggleWish('equip', eq.trapId, eq.name, eq.tier, true, {
+          compId: scopedCompId,
+          compTargetIds,
+        });
+      }
+      setStoreTick(t => t + 1);
+      return;
+    }
     for (const op of matchedOpItems) {
-      onDeckPoolToggleWish('operator', op.charId, op.name, op.tier, true, { compTargetIds });
+      onDeckPoolToggleWish('operator', op.charId, op.name, op.tier, true, { compTargetIds, matchKey });
     }
     for (const eq of matchedEquipItems) {
-      onDeckPoolToggleWish('equip', eq.trapId, eq.name, eq.tier, true, { compTargetIds });
+      onDeckPoolToggleWish('equip', eq.trapId, eq.name, eq.tier, true, { compTargetIds, matchKey });
     }
     const matchedChars = matchedOpItems.map(op => op.charId);
     const matchedTraps = matchedEquipItems.map(eq => eq.trapId);
+    const prevWl = readPersistedWishlist(matchKey, true);
     const nextChars = matchedChars.length ? [...new Set([...wishChars, ...matchedChars])] : wishChars;
     const nextTraps = matchedTraps.length ? [...new Set([...wishTraps, ...matchedTraps])] : wishTraps;
     setWishChars(nextChars);
     setWishTraps(nextTraps);
-    writePersistedWishlist(matchKey, { chars: nextChars, traps: nextTraps });
+    writePersistedWishlist(matchKey, { chars: nextChars, traps: nextTraps, ...(prevWl.modes ? { modes: prevWl.modes } : {}) });
   };
 
   const canImportSuggested = Boolean(
@@ -296,27 +423,43 @@ export function BattleReportDeckPool({
     || suggestedEquipNames.some(n => pool.equips.some(eq => eq.name === n || n.includes(eq.name))),
   );
 
-  const ownDeployed = (selfSeat !== null ? report.lineups[selfSeat]?.deployed : undefined) ?? [];
-  const nonGoldBoardIds = ownDeployed.length
-    ? pool.operators
-        .filter(op => ownDeployed.some(u => !u.isGolden && u.name === op.name))
-        .map(op => op.charId)
-    : [];
-  const ownBoardCharIds = nonGoldBoardIds.length > 0
-    ? nonGoldBoardIds
-    : ownDeployed.length
-      ? pool.operators.filter(op => ownDeployed.some(u => u.name === op.name)).map(op => op.charId)
-      : [];
+  const ownBoardCharIds: string[] = [];
+  const seenBoardIds = new Set<string>();
+  for (const entry of boardTrackable) {
+    const matched = pool.operators.find(op => op.charId === entry.id || op.name === entry.name);
+    if (matched && !seenBoardIds.has(matched.charId)) {
+      seenBoardIds.add(matched.charId);
+      ownBoardCharIds.push(matched.charId);
+    }
+  }
 
   const trackOwnBoardTargets = () => {
     if (!ownBoardCharIds.length) return;
+    if (scopedCompId) {
+      const existingCompStubs = (compTargetIds ?? []).map(id => ({
+        id,
+        kind: (id.startsWith('trap_') ? 'equip' : 'operator') as 'operator' | 'equip',
+        name: id,
+        tier: 1,
+        mode: 'track' as const,
+      }));
+      trackBoardNonGoldenOperators(report, {
+        matchKey,
+        nonGoldenOnly: true,
+        compId: scopedCompId,
+        existingCompEntries: existingCompStubs,
+      });
+      setStoreTick(t => t + 1);
+      return;
+    }
+    const prevWl = readPersistedWishlist(matchKey, true);
     for (const charId of ownBoardCharIds) {
       const op = pool.operators.find(o => o.charId === charId);
-      onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, true, { compTargetIds });
+      onDeckPoolToggleWish('operator', charId, op?.name ?? charId, op?.tier ?? 1, true, { compTargetIds, matchKey });
     }
     const nextChars = [...new Set([...wishChars, ...ownBoardCharIds])];
     setWishChars(nextChars);
-    writePersistedWishlist(matchKey, { chars: nextChars, traps: wishTraps });
+    writePersistedWishlist(matchKey, { chars: nextChars, traps: wishTraps, ...(prevWl.modes ? { modes: prevWl.modes } : {}) });
   };
 
   const kw = query.trim().toLowerCase();
@@ -405,13 +548,13 @@ export function BattleReportDeckPool({
               <Sparkles size={12} />追踪我场上干员 ({ownBoardCharIds.length})
             </button>
           ) : null}
-          {(wishChars.length > 0 || wishTraps.length > 0) && (
+          {(effectiveWishChars.length > 0 || effectiveWishTraps.length > 0) && (
             <button
               type="button"
               className="d-button d-small"
               onClick={clearAllWish}
             >
-              清空心仪 ({wishChars.length + wishTraps.length})
+              清空心仪 ({effectiveWishChars.length + effectiveWishTraps.length})
             </button>
           )}
         </div>
@@ -425,7 +568,7 @@ export function BattleReportDeckPool({
             <small>按剩余牌池无放回抽样实时估算</small>
           </header>
 
-          {wishChars.length === 0 && wishTraps.length === 0 ? (
+          {effectiveWishChars.length === 0 && effectiveWishTraps.length === 0 ? (
             <div className="d-pool-empty-wish">
               <Star size={16} />
               <span>点击下方牌池中的任意干员或装备收藏为<strong>「心仪目标」</strong>，实时计算单刷概率、期望花费资金与升本收益对比。</span>
@@ -450,7 +593,7 @@ export function BattleReportDeckPool({
                   <small>心仪池内余量</small>
                   <b>{summary.wishlistOperatorRemaining} 张</b>
                 </div>
-                {wishTraps.length > 0 && (
+                {effectiveWishTraps.length > 0 && (
                   <div>
                     <small>心仪装备单刷</small>
                     <b className="is-cyan">{fmtPct(summary.anyWishEquipPerRoll)}</b>

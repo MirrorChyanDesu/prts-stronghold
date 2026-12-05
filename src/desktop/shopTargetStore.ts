@@ -8,6 +8,7 @@ import {
   buildDeckMatchKey,
   hasPersistedWishlist,
   readPersistedWishlist,
+  subscribeWishlistChanges,
   WISHLIST_STORAGE_PREFIX,
   writePersistedWishlist,
   type PersistedWishlist,
@@ -19,6 +20,7 @@ import {
 import { normalizeOperatorName } from './covenantBonds';
 import {
   clampUiScalePercent,
+  computeEffectiveTotalSlots,
   getShopSlotCounts,
   normalizeSlotOrderMode,
   resolveVisualShopSlots,
@@ -103,6 +105,7 @@ export interface GameOverlayViewportState {
   foreground: boolean;
   prtsFocused: boolean;
   occluded: boolean;
+  prtsOccluded?: boolean;
   dragging: boolean;
 }
 
@@ -126,6 +129,7 @@ export interface GameOverlayBridgeState {
   foreground?: boolean;
   prtsFocused?: boolean;
   occluded?: boolean;
+  prtsOccluded?: boolean;
   clientSource?: 'pc' | 'mumu' | 'ldplayer' | 'none';
   viewportWidth?: number;
   viewportHeight?: number;
@@ -439,7 +443,9 @@ export function writeLocalShopOverlayPrefs(patch: Partial<ShopOverlayPrefs>): Sh
 }
 
 export function subscribeShopTargets(onChange: () => void): () => void {
-  if (typeof window === 'undefined') return () => {};
+  if (typeof window === 'undefined') {
+    return subscribeWishlistChanges(onChange);
+  }
   const onStorage = (ev: StorageEvent) => {
     if (
       !ev.key
@@ -465,6 +471,7 @@ export interface WishlistSyncOptions {
   addEntries?: readonly Pick<ShopTargetEntry, 'id' | 'kind'>[];
   removeEntry?: Pick<ShopTargetEntry, 'id' | 'kind'>;
   replaceWithEntries?: readonly Pick<ShopTargetEntry, 'id' | 'kind'>[];
+  setMode?: { id: string; kind: 'operator' | 'equip'; mode: ShopTargetTier };
   clearAll?: boolean;
 }
 
@@ -477,7 +484,6 @@ export function syncWishlistWithShopTargets(
   if (options.clearAll) {
     const empty: PersistedWishlist = { chars: [], traps: [] };
     writePersistedWishlist(matchKey, empty);
-    dispatchShopTargetsChanged();
     return empty;
   }
 
@@ -490,13 +496,13 @@ export function syncWishlistWithShopTargets(
     )];
     const next: PersistedWishlist = { chars, traps };
     writePersistedWishlist(matchKey, next);
-    dispatchShopTargetsChanged();
     return next;
   }
 
   const current = readPersistedWishlist(matchKey, true);
   let chars = [...current.chars];
   let traps = [...current.traps];
+  const modes: Record<string, ShopTargetTier> = { ...(current.modes ?? {}) };
   let changed = false;
 
   const toAdd = [
@@ -517,25 +523,57 @@ export function syncWishlistWithShopTargets(
   }
 
   if (options.removeEntry?.id) {
+    const remId = options.removeEntry.id;
     if (options.removeEntry.kind === 'operator') {
-      const filtered = chars.filter(id => id !== options.removeEntry!.id);
+      const filtered = chars.filter(id => id !== remId);
       if (filtered.length !== chars.length) {
         chars = filtered;
         changed = true;
       }
     } else {
-      const filtered = traps.filter(id => id !== options.removeEntry!.id);
+      const filtered = traps.filter(id => id !== remId);
       if (filtered.length !== traps.length) {
         traps = filtered;
         changed = true;
       }
     }
+    if (Object.hasOwn(modes, remId)) {
+      delete modes[remId];
+      changed = true;
+    }
   }
 
-  const next: PersistedWishlist = { chars, traps };
+  if (options.setMode?.id) {
+    const { id, kind, mode } = options.setMode;
+    if (kind === 'operator') {
+      if (!chars.includes(id)) {
+        chars.push(id);
+        changed = true;
+      }
+    } else if (!traps.includes(id)) {
+      traps.push(id);
+      changed = true;
+    }
+    const cleanMode = kind === 'equip' && mode === 'hold' ? 'track' : mode;
+    if (cleanMode === 'track') {
+      if (Object.hasOwn(modes, id)) {
+        delete modes[id];
+        changed = true;
+      }
+    } else if (modes[id] !== cleanMode) {
+      modes[id] = cleanMode;
+      changed = true;
+    }
+  }
+
+  const hasModes = Object.keys(modes).length > 0;
+  const next: PersistedWishlist = {
+    chars,
+    traps,
+    ...(hasModes ? { modes } : {}),
+  };
   if (changed) {
     writePersistedWishlist(matchKey, next);
-    dispatchShopTargetsChanged();
   }
   return next;
 }
@@ -566,13 +604,68 @@ export function onDeckPoolToggleWish(
   name: string,
   tier: number,
   added: boolean,
-  options?: { compTargetIds?: ReadonlySet<string> | readonly string[] },
+  optionsOrCompId?: string | {
+    compId?: string;
+    compTargetIds?: ReadonlySet<string> | readonly string[];
+    matchKey?: string;
+  },
 ): ShopTargetUserState {
   const cleanId = id.trim();
   const cleanName = (name || cleanId).trim();
   const state = readShopTargetUserState();
   if (!cleanId && !cleanName) return state;
 
+  const opts = typeof optionsOrCompId === 'string'
+    ? { compId: optionsOrCompId }
+    : (optionsOrCompId ?? {});
+  const compId = opts.compId?.trim() || '';
+  const compSet = opts.compTargetIds
+    ? (opts.compTargetIds instanceof Set ? opts.compTargetIds : new Set(opts.compTargetIds))
+    : null;
+  const candidate = {
+    id: cleanId,
+    kind,
+    name: cleanName,
+    tier: parseTierNumber(tier, 1),
+  };
+
+  if (compId) {
+    const ov = getCompTargetOverride(state, compId);
+    if (added) {
+      const nextMuted = ov.mutedIds.filter(m => m !== cleanId);
+      const isAlreadyCompDerived = Boolean(cleanId && compSet?.has(cleanId));
+      const existsInCustom = ov.customEntries.some(e => entryMatchesTarget(e, candidate));
+      let nextCustom = ov.customEntries;
+      if (!isAlreadyCompDerived && !existsInCustom) {
+        nextCustom = dedupeTargetEntries([
+          ...ov.customEntries,
+          { ...candidate, mode: 'track' },
+        ]);
+      }
+      if (nextMuted.length === ov.mutedIds.length && nextCustom === ov.customEntries) {
+        return state;
+      }
+      return writeShopTargetUserState(withCompTargetOverride(state, compId, {
+        ...ov,
+        mutedIds: nextMuted,
+        customEntries: nextCustom,
+      }));
+    }
+
+    const nextCustom = ov.customEntries.filter(e => !entryMatchesTarget(e, candidate));
+    const shouldMute = Boolean(cleanId && (!compSet || compSet.has(cleanId)) && !ov.mutedIds.includes(cleanId));
+    const nextMuted = shouldMute ? [...ov.mutedIds, cleanId] : ov.mutedIds;
+    if (nextCustom.length === ov.customEntries.length && nextMuted.length === ov.mutedIds.length) {
+      return state;
+    }
+    return writeShopTargetUserState(withCompTargetOverride(state, compId, {
+      ...ov,
+      customEntries: nextCustom,
+      mutedIds: nextMuted,
+    }));
+  }
+
+  // Freestyle / Lite mode: per-match wishlist holds one-match stars; never pollute permanent customEntries on add
   if (added) {
     if (!cleanId || !state.mutedIds.includes(cleanId)) return state;
     return writeShopTargetUserState({
@@ -581,16 +674,7 @@ export function onDeckPoolToggleWish(
     });
   }
 
-  const candidate = {
-    id: cleanId,
-    kind,
-    name: cleanName,
-    tier: parseTierNumber(tier, 1),
-  };
   const nextCustom = state.customEntries.filter(e => !entryMatchesTarget(e, candidate));
-  const compSet = options?.compTargetIds
-    ? (options.compTargetIds instanceof Set ? options.compTargetIds : new Set(options.compTargetIds))
-    : null;
   const shouldMute = Boolean(cleanId && compSet?.has(cleanId) && !state.mutedIds.includes(cleanId));
   const nextMuted = shouldMute ? [...state.mutedIds, cleanId] : state.mutedIds;
 
@@ -605,12 +689,62 @@ export function onDeckPoolToggleWish(
 }
 
 export function onDeckPoolClearAllWish(
-  compTargetIds?: ReadonlySet<string> | readonly string[],
+  compOrOptions?:
+    | string
+    | ReadonlySet<string>
+    | readonly string[]
+    | {
+        compId?: string;
+        compTargetIds?: ReadonlySet<string> | readonly string[];
+      },
+  currentCompEntries?: readonly Pick<ShopTargetEntry, 'id'>[] | ReadonlySet<string> | readonly string[],
 ): ShopTargetUserState {
   const state = readShopTargetUserState();
-  const extraMuted = compTargetIds
-    ? [...compTargetIds].filter(id => Boolean(id) && !state.mutedIds.includes(id))
-    : [];
+
+  const extractIds = (
+    src?: readonly Pick<ShopTargetEntry, 'id'>[] | ReadonlySet<string> | readonly string[],
+  ): string[] => {
+    if (!src) return [];
+    const list = src instanceof Set ? [...src] : [...src];
+    return list
+      .map(item => (typeof item === 'string' ? item : item?.id ?? ''))
+      .map(id => id.trim())
+      .filter(Boolean);
+  };
+
+  let compId = '';
+  let targetIds: string[] = [];
+  if (typeof compOrOptions === 'string') {
+    compId = compOrOptions.trim();
+    targetIds = extractIds(currentCompEntries);
+  } else if (
+    compOrOptions
+    && typeof compOrOptions === 'object'
+    && !(compOrOptions instanceof Set)
+    && !Array.isArray(compOrOptions)
+  ) {
+    const opts = compOrOptions as { compId?: string; compTargetIds?: ReadonlySet<string> | readonly string[] };
+    compId = opts.compId?.trim() || '';
+    targetIds = extractIds(opts.compTargetIds ?? currentCompEntries);
+  } else if (compOrOptions) {
+    targetIds = extractIds(compOrOptions as ReadonlySet<string> | readonly string[]);
+  }
+
+  if (compId) {
+    const ov = getCompTargetOverride(state, compId);
+    const extraMuted = targetIds.filter(id => !ov.mutedIds.includes(id));
+    const nextMuted = extraMuted.length > 0 ? [...ov.mutedIds, ...extraMuted] : ov.mutedIds;
+    if (ov.customEntries.length === 0 && extraMuted.length === 0) {
+      return state;
+    }
+    return writeShopTargetUserState(withCompTargetOverride(state, compId, {
+      ...ov,
+      customEntries: [],
+      mutedIds: nextMuted,
+    }));
+  }
+
+  const extraMuted = targetIds.filter(id => !state.mutedIds.includes(id));
   const nextMuted = extraMuted.length > 0 ? [...state.mutedIds, ...extraMuted] : state.mutedIds;
   if (state.customEntries.length === 0 && extraMuted.length === 0) {
     return state;
@@ -803,6 +937,19 @@ export function cycleShopTargetMode(
   }
 
   const exists = state.customEntries.some(e => entryMatchesTarget(e, entry));
+  const liveMatchKey = options?.matchKey && options.matchKey !== 'none' ? options.matchKey : null;
+  if (!exists && liveMatchKey) {
+    const wl = readPersistedWishlist(liveMatchKey, true);
+    const inWishlist = (entry.kind === 'operator' && wl.chars.includes(entry.id))
+      || (entry.kind === 'equip' && wl.traps.includes(entry.id));
+    if (inWishlist) {
+      syncWishlistWithShopTargets(liveMatchKey, {
+        setMode: { id: entry.id, kind: entry.kind, mode: nextMode },
+      });
+      return state;
+    }
+  }
+
   const nextCustom = exists
     ? state.customEntries.map(e => (entryMatchesTarget(e, entry) ? { ...e, mode: nextMode } : e))
     : dedupeTargetEntries([
@@ -848,11 +995,15 @@ export function removeOrMuteShopTarget(
   const nextMuted = options?.isCompDerived && entry.id && !state.mutedIds.includes(entry.id)
     ? [...state.mutedIds, entry.id]
     : state.mutedIds;
-  const saved = writeShopTargetUserState({
-    ...state,
-    customEntries: nextCustom,
-    mutedIds: nextMuted,
-  });
+  const userStateChanged = nextCustom.length !== state.customEntries.length
+    || nextMuted.length !== state.mutedIds.length;
+  const saved = userStateChanged
+    ? writeShopTargetUserState({
+        ...state,
+        customEntries: nextCustom,
+        mutedIds: nextMuted,
+      })
+    : state;
   syncWishlistWithShopTargets(options?.matchKey, { removeEntry: entry });
   return saved;
 }
@@ -902,8 +1053,23 @@ export function resetShopTargetOverrides(
   return saved;
 }
 
-export function clearAllShopTargets(matchKey?: string): ShopTargetUserState {
+export function clearAllShopTargets(
+  matchKey?: string,
+  options?: { compId?: string; compTargetIds?: ReadonlySet<string> | readonly string[] },
+): ShopTargetUserState {
   const state = readShopTargetUserState();
+  const compId = options?.compId?.trim() || '';
+  if (compId) {
+    const ov = getCompTargetOverride(state, compId);
+    const extraMuted = options?.compTargetIds
+      ? [...options.compTargetIds].filter(id => Boolean(id) && !ov.mutedIds.includes(id))
+      : [];
+    return writeShopTargetUserState(withCompTargetOverride(state, compId, {
+      customEntries: [],
+      mutedIds: extraMuted.length > 0 ? [...ov.mutedIds, ...extraMuted] : ov.mutedIds,
+      covenants: [],
+    }));
+  }
   const saved = writeShopTargetUserState({
     ...state,
     customEntries: [],
@@ -936,10 +1102,22 @@ export function saveShopTargetPreset(
   });
 }
 
-export function applyShopTargetPreset(presetId: string, matchKey?: string): ShopTargetUserState {
+export function applyShopTargetPreset(
+  presetId: string,
+  matchKey?: string,
+  options?: { compId?: string },
+): ShopTargetUserState {
   const state = readShopTargetUserState();
   const preset = state.presets.find(p => p.id === presetId);
   if (!preset) return state;
+  const compId = options?.compId?.trim() || '';
+  if (compId) {
+    return writeShopTargetUserState(withCompTargetOverride(state, compId, {
+      customEntries: dedupeTargetEntries(preset.entries, MAX_SHOP_TARGET_ENTRIES),
+      mutedIds: [],
+      covenants: [...preset.covenants],
+    }));
+  }
   const saved = writeShopTargetUserState({
     ...state,
     customEntries: dedupeTargetEntries(preset.entries, MAX_SHOP_TARGET_ENTRIES),
@@ -1009,10 +1187,17 @@ export function collectBoardTrackableOperators(
 
 export function trackBoardNonGoldenOperators(
   report: BattleReport | null | undefined,
-  options?: { matchKey?: string; nonGoldenOnly?: boolean; compId?: string },
+  options?: {
+    matchKey?: string;
+    nonGoldenOnly?: boolean;
+    compId?: string;
+    existingCompEntries?: readonly ShopTargetEntry[];
+  },
 ): ShopTargetUserState {
   const state = readShopTargetUserState();
-  const boardEntries = collectBoardTrackableOperators(report, { nonGoldenOnly: options?.nonGoldenOnly });
+  const boardEntries = collectBoardTrackableOperators(report, {
+    nonGoldenOnly: options?.nonGoldenOnly ?? true,
+  });
   if (!boardEntries.length) return state;
 
   const compId = options?.compId?.trim() || '';
@@ -1020,36 +1205,48 @@ export function trackBoardNonGoldenOperators(
 
   if (compId) {
     const ov = getCompTargetOverride(state, compId);
+    const existingComp = options?.existingCompEntries ?? [];
     const existingCustom = [...ov.customEntries];
     for (const item of boardEntries) {
-      if (!existingCustom.some(e => entryMatchesTarget(e, item))) {
-        existingCustom.push(item);
-      }
+      // Never overwrite existing comp-derived entries (key / hold / track) or already-customized entries
+      if (existingComp.some(e => entryMatchesTarget(e, item))) continue;
+      if (existingCustom.some(e => entryMatchesTarget(e, item))) continue;
+      existingCustom.push(item);
+    }
+    const nextMuted = ov.mutedIds.filter(id => !boardIds.has(id));
+    if (nextMuted.length === ov.mutedIds.length && existingCustom.length === ov.customEntries.length) {
+      return state;
     }
     return writeShopTargetUserState(withCompTargetOverride(state, compId, {
       ...ov,
-      mutedIds: ov.mutedIds.filter(id => !boardIds.has(id)),
+      mutedIds: nextMuted,
       customEntries: dedupeTargetEntries(existingCustom, MAX_SHOP_TARGET_ENTRIES),
     }));
   }
 
+  // Live Freestyle / Lite match: write ONLY into per-match wishlist (zero cross-match leak into permanent customEntries)
+  const liveMatchKey = options?.matchKey && options.matchKey !== 'none' ? options.matchKey : null;
+  if (liveMatchKey) {
+    const nextMuted = state.mutedIds.filter(id => !boardIds.has(id));
+    const saved = nextMuted.length !== state.mutedIds.length
+      ? writeShopTargetUserState({ ...state, mutedIds: nextMuted })
+      : state;
+    syncWishlistWithShopTargets(liveMatchKey, { addEntries: boardEntries });
+    return saved;
+  }
+
+  // Offline / no-matchKey fallback
   const existingCustom = [...state.customEntries];
-  const added: ShopTargetEntry[] = [];
   for (const item of boardEntries) {
     if (!existingCustom.some(e => entryMatchesTarget(e, item))) {
       existingCustom.push(item);
-      added.push(item);
     }
   }
-  const saved = writeShopTargetUserState({
+  return writeShopTargetUserState({
     ...state,
     mutedIds: state.mutedIds.filter(id => !boardIds.has(id)),
     customEntries: dedupeTargetEntries(existingCustom, MAX_SHOP_TARGET_ENTRIES),
   });
-  if (added.length > 0 || boardEntries.length > 0) {
-    syncWishlistWithShopTargets(options?.matchKey, { addEntries: boardEntries });
-  }
-  return saved;
 }
 
 // ---------- Lineup Auto-Derivation ----------
@@ -1157,12 +1354,16 @@ export interface DeriveCompShopTargetsInput {
   comp?: MetaCompGuide | null;
   hasExplicitComp?: boolean;
   round?: number;
+  liveShopLevel?: number | null;
   bannedCovenants?: readonly string[];
   bannedOperators?: readonly string[];
   workshopLineup?: WorkshopLineup | null;
   featuredLoadouts?: readonly GuideFeaturedLoadoutItem[];
   productMode?: 'full' | 'telemetry';
 }
+
+const COMP_HOLD_NOTE_RE = /卡普通|卡普|勿合|禁三连|不精锐/;
+const COMP_KEY_ROLE_RE = /核心|主C/;
 
 /**
  * Automatically derives shop targets for an explicitly followed comp guide.
@@ -1188,16 +1389,27 @@ export function deriveCompShopTargets(input: DeriveCompShopTargetsInput): ShopTa
     ? resolveCompPhaseForRound(comp, round)
     : { phaseIndex: 0 };
   const activePhase = comp.phases[phaseIndex];
+  const nextPhase = comp.phases[phaseIndex + 1];
   const activeWorkshopStage = findWorkshopStageForRound(workshopLineup, round, phaseIndex);
   const activeStageIdx = activeWorkshopStage && workshopLineup?.stages?.length
     ? Math.max(0, workshopLineup.stages.indexOf(activeWorkshopStage))
     : 0;
+  const nextWorkshopStage = workshopLineup?.stages?.[activeStageIdx + 1];
 
-  // Build sets of key operators & hold (elite === 1) operators across current + later phases
+  const recommendedTier = resolveCompRecommendedTier(comp, round, workshopLineup)
+    ?? (activeWorkshopStage?.recommendedLevel ? parseTierNumber(activeWorkshopStage.recommendedLevel, 1) : 1);
+  const effectiveLiveShopLevel = typeof input.liveShopLevel === 'number' && Number.isFinite(input.liveShopLevel)
+    ? Math.max(1, Math.min(6, Math.trunc(input.liveShopLevel)))
+    : 0;
+  const lookaheadMaxTier = Math.min(6, Math.max(recommendedTier, effectiveLiveShopLevel) + 2);
+
+  // Build sets of explicit core, key, hold (elite === 1 / 卡普通), and stage-scoped operators
+  const explicitCoreNormNames = new Set<string>();
   const keyNormNames = new Set<string>();
   const holdNormNames = new Set<string>();
   const earlierPhaseOps = new Set<string>();
-  const currentAndFuturePhaseOps = new Set<string>();
+  const currentPhaseOps = new Set<string>();
+  const nextPhaseOps = new Set<string>();
   const registerName = (target: Set<string>, raw?: string) => {
     if (!raw) return;
     const norm = normalizeOperatorName(raw);
@@ -1218,24 +1430,85 @@ export function deriveCompShopTargets(input: DeriveCompShopTargetsInput): ShopTa
 
   for (let i = 0; i < comp.phases.length; i++) {
     const phase = comp.phases[i];
-    const bucket = i < phaseIndex ? earlierPhaseOps : currentAndFuturePhaseOps;
+    const bucket = i < phaseIndex
+      ? earlierPhaseOps
+      : i === phaseIndex
+        ? currentPhaseOps
+        : i === phaseIndex + 1
+          ? nextPhaseOps
+          : null;
+    if (!bucket) continue;
     for (const op of phase.fieldOperators) registerName(bucket, op.name);
     for (const op of phase.benchOperators) registerName(bucket, op.name);
   }
   if (workshopLineup?.stages?.length) {
     for (let i = 0; i < workshopLineup.stages.length; i++) {
-      const bucket = i < activeStageIdx ? earlierPhaseOps : currentAndFuturePhaseOps;
+      const bucket = i < activeStageIdx
+        ? earlierPhaseOps
+        : i === activeStageIdx
+          ? currentPhaseOps
+          : i === activeStageIdx + 1
+            ? nextPhaseOps
+            : null;
+      if (!bucket) continue;
       for (const unit of workshopLineup.stages[i].units) registerName(bucket, unit.opId);
     }
   }
 
+  const isFinalPhase = comp.phases.length === 0 || phaseIndex === comp.phases.length - 1;
   const shouldIncludeKeyRef = (raw?: string): boolean => {
     if (!raw) return false;
     if (comp.phases.length === 0) return true;
-    if (hasNameInSet(currentAndFuturePhaseOps, raw)) return true;
-    if (hasNameInSet(earlierPhaseOps, raw)) return false;
+    if (hasNameInSet(currentPhaseOps, raw) || hasNameInSet(nextPhaseOps, raw)) return true;
+    if (isFinalPhase && !hasNameInSet(earlierPhaseOps, raw)) return true;
     return false;
   };
+
+  // Explicit cores from current + immediate next phase only
+  if (activePhase) {
+    for (const op of activePhase.fieldOperators) {
+      if (COMP_KEY_ROLE_RE.test(op.role || '')) {
+        registerName(explicitCoreNormNames, op.name);
+        registerName(keyNormNames, op.name);
+      }
+      if (COMP_HOLD_NOTE_RE.test(`${op.role ?? ''} ${op.note ?? ''}`)) {
+        registerName(holdNormNames, op.name);
+      }
+    }
+    for (const op of activePhase.benchOperators) {
+      if (COMP_HOLD_NOTE_RE.test(op.note ?? '')) {
+        registerName(holdNormNames, op.name);
+      }
+    }
+  }
+  if (nextPhase) {
+    for (const op of nextPhase.fieldOperators) {
+      if (COMP_KEY_ROLE_RE.test(op.role || '')) {
+        registerName(explicitCoreNormNames, op.name);
+        registerName(keyNormNames, op.name);
+      }
+    }
+  }
+
+  if (activeWorkshopStage) {
+    for (const unit of activeWorkshopStage.units) {
+      if (unit.isCore) {
+        registerName(explicitCoreNormNames, unit.opId);
+        registerName(keyNormNames, unit.opId);
+      }
+      if (unit.elite === 1 || COMP_HOLD_NOTE_RE.test(unit.note ?? '')) {
+        registerName(holdNormNames, unit.opId);
+      }
+    }
+  }
+  if (nextWorkshopStage) {
+    for (const unit of nextWorkshopStage.units) {
+      if (unit.isCore) {
+        registerName(explicitCoreNormNames, unit.opId);
+        registerName(keyNormNames, unit.opId);
+      }
+    }
+  }
 
   for (const name of comp.coverOps ?? []) {
     if (shouldIncludeKeyRef(name)) registerName(keyNormNames, name);
@@ -1244,33 +1517,20 @@ export function deriveCompShopTargets(input: DeriveCompShopTargetsInput): ShopTa
     if (shouldIncludeKeyRef(name)) registerName(keyNormNames, name);
   }
 
-  for (let i = phaseIndex; i < comp.phases.length; i++) {
-    const phase = comp.phases[i];
-    for (const op of phase.fieldOperators) {
-      if (/核心|主C/.test(op.role || '')) {
-        registerName(keyNormNames, op.name);
-      }
-    }
-  }
-
-  const inspectWorkshopUnit = (unit: WorkshopUnit, includeHold: boolean) => {
-    if (unit.isCore) registerName(keyNormNames, unit.opId);
-    if (includeHold && unit.elite === 1) registerName(holdNormNames, unit.opId);
+  type OpScope = 'current-field' | 'next-lookahead' | 'current-bench';
+  const scopeRank: Readonly<Record<OpScope, number>> = {
+    'current-field': 0,
+    'next-lookahead': 1,
+    'current-bench': 2,
   };
+  const operatorEntries = new Map<string, { entry: ShopTargetEntry; scope: OpScope }>();
 
-  if (workshopLineup?.stages?.length) {
-    for (let i = activeStageIdx; i < workshopLineup.stages.length; i++) {
-      const stage = workshopLineup.stages[i];
-      const isCurrentStage = stage === activeWorkshopStage;
-      for (const unit of stage.units) {
-        inspectWorkshopUnit(unit, isCurrentStage);
-      }
-    }
-  }
-
-  const operatorEntries = new Map<string, ShopTargetEntry>();
-
-  const addOperator = (rawName: string, rawTier: string | number | undefined, preferredMode: ShopTargetTier) => {
+  const addOperator = (
+    rawName: string,
+    rawTier: string | number | undefined,
+    preferredMode: ShopTargetTier,
+    scope: OpScope,
+  ) => {
     if (!rawName || !rawName.trim()) return;
     if (isOperatorBlockedByBans(rawName, bannedCovSet, bannedOpSet)) return;
     const cat = resolveCatalogOperator(rawName);
@@ -1280,62 +1540,158 @@ export function deriveCompShopTargets(input: DeriveCompShopTargetsInput): ShopTa
     const canonicalName = cat?.name || rawName.trim();
     const tier = parseTierNumber(cat?.tier ?? rawTier, 1);
 
-    const isKey = keyNormNames.has(id) || (norm ? keyNormNames.has(norm) : false) || preferredMode === 'key';
-    const isHold = holdNormNames.has(id) || (norm ? holdNormNames.has(norm) : false) || preferredMode === 'hold';
-    const mode: ShopTargetTier = isKey ? 'key' : isHold ? 'hold' : 'track';
+    // Current-phase field operators are always included; bench & next-phase lookahead respect lookaheadMaxTier
+    if (scope !== 'current-field' && tier > lookaheadMaxTier) return;
+
+    const isExplicitCore = explicitCoreNormNames.has(id) || (norm ? explicitCoreNormNames.has(norm) : false);
+    const isHold = (holdNormNames.has(id) || (norm ? holdNormNames.has(norm) : false) || preferredMode === 'hold')
+      && !isExplicitCore;
+    const isKey = !isHold && (keyNormNames.has(id) || (norm ? keyNormNames.has(norm) : false) || preferredMode === 'key');
+    const mode: ShopTargetTier = isHold ? 'hold' : isKey ? 'key' : 'track';
 
     const existing = operatorEntries.get(id);
     if (!existing) {
-      operatorEntries.set(id, { id, kind: 'operator', name: canonicalName, tier, mode });
-    } else if (existing.mode !== 'key' && mode === 'key') {
-      operatorEntries.set(id, { ...existing, mode: 'key' });
-    } else if (existing.mode === 'track' && mode === 'hold') {
-      operatorEntries.set(id, { ...existing, mode: 'hold' });
+      operatorEntries.set(id, {
+        entry: { id, kind: 'operator', name: canonicalName, tier, mode },
+        scope,
+      });
+      return;
     }
+
+    const nextScope: OpScope = scopeRank[scope] < scopeRank[existing.scope] ? scope : existing.scope;
+    let nextMode = existing.entry.mode;
+    if (isHold && !isExplicitCore) {
+      nextMode = 'hold';
+    } else if (nextMode !== 'key' && mode === 'key') {
+      nextMode = 'key';
+    } else if (nextMode === 'track' && mode === 'hold') {
+      nextMode = 'hold';
+    }
+    operatorEntries.set(id, {
+      entry: { ...existing.entry, mode: nextMode },
+      scope: nextScope,
+    });
   };
 
-  // Current phase field & bench operators
+  // 1. Current phase field operators (always included regardless of tier)
   if (activePhase) {
     for (const op of activePhase.fieldOperators) {
-      const roleKey = /核心|主C/.test(op.role || '');
-      addOperator(op.name, op.tier, roleKey ? 'key' : 'track');
-    }
-    for (const op of activePhase.benchOperators) {
-      addOperator(op.name, op.tier, 'track');
+      const roleKey = COMP_KEY_ROLE_RE.test(op.role || '');
+      const noteHold = !roleKey && COMP_HOLD_NOTE_RE.test(`${op.role ?? ''} ${op.note ?? ''}`);
+      addOperator(op.name, op.tier, roleKey ? 'key' : noteHold ? 'hold' : 'track', 'current-field');
     }
   }
 
-  // Current workshop stage units (in case workshopLineup holds extra units or elite === 1 metadata)
+  // Current workshop stage units (always included regardless of tier; carries elite === 1 metadata)
   if (activeWorkshopStage) {
     for (const unit of activeWorkshopStage.units) {
-      const mode: ShopTargetTier = unit.isCore ? 'key' : unit.elite === 1 ? 'hold' : 'track';
-      addOperator(unit.opId, unit.tier, mode);
+      const unitHold = !unit.isCore && (unit.elite === 1 || COMP_HOLD_NOTE_RE.test(unit.note ?? ''));
+      const mode: ShopTargetTier = unit.isCore ? 'key' : unitHold ? 'hold' : 'track';
+      addOperator(unit.opId, unit.tier, mode, 'current-field');
     }
   }
 
-  // Lookahead core operators in later phases & current/later coverOps / criticalOperators
-  for (let i = phaseIndex + 1; i < comp.phases.length; i++) {
-    for (const op of comp.phases[i].fieldOperators) {
-      if (/核心|主C/.test(op.role || '')) {
-        addOperator(op.name, op.tier, 'key');
+  // 2. Immediate next-phase (phaseIndex + 1 / activeStageIdx + 1) lookahead core operators (tier <= lookaheadMaxTier)
+  if (nextPhase) {
+    for (const op of nextPhase.fieldOperators) {
+      if (COMP_KEY_ROLE_RE.test(op.role || '')) {
+        addOperator(op.name, op.tier, 'key', 'next-lookahead');
+      }
+    }
+  }
+  if (nextWorkshopStage) {
+    for (const unit of nextWorkshopStage.units) {
+      if (unit.isCore) {
+        addOperator(unit.opId, unit.tier, 'key', 'next-lookahead');
       }
     }
   }
   for (const name of comp.coverOps ?? []) {
-    if (shouldIncludeKeyRef(name)) addOperator(name, undefined, 'key');
+    if (shouldIncludeKeyRef(name)) addOperator(name, undefined, 'key', 'next-lookahead');
   }
   for (const name of comp.banPolicy?.criticalOperators ?? []) {
-    if (shouldIncludeKeyRef(name)) addOperator(name, undefined, 'key');
+    if (shouldIncludeKeyRef(name)) addOperator(name, undefined, 'key', 'next-lookahead');
   }
-  if (workshopLineup?.stages?.length) {
-    for (let i = activeStageIdx + 1; i < workshopLineup.stages.length; i++) {
-      for (const unit of workshopLineup.stages[i].units) {
-        if (unit.isCore) addOperator(unit.opId, unit.tier, 'key');
+
+  // 3. Current phase bench operators (tier <= lookaheadMaxTier)
+  if (activePhase) {
+    for (const op of activePhase.benchOperators) {
+      const noteHold = COMP_HOLD_NOTE_RE.test(op.note ?? '');
+      addOperator(op.name, op.tier, noteHold ? 'hold' : 'track', 'current-bench');
+    }
+  }
+
+  // Equipment derivation: stage-explicit equips always allowed; non-stage comp-level equips gated by lookaheadMaxTier
+  const extractLongestWeaponHits = (text: string): { weapon: PactWeapon; cleanName: string; pos: number }[] => {
+    let remainingText = text;
+    if (!remainingText) return [];
+    const textHits: { weapon: PactWeapon; cleanName: string; pos: number }[] = [];
+    for (const { cleanName, weapon } of WEAPONS_LONGEST_FIRST) {
+      const pos = remainingText.indexOf(cleanName);
+      if (pos < 0) continue;
+      // Consume longest keyword first to prevent substring false positives (e.g. 终极维式重锤 vs 维式重锤)
+      remainingText = remainingText.replaceAll(cleanName, ' '.repeat(cleanName.length));
+      if (weapon.hideInShop) continue;
+      textHits.push({ weapon, cleanName, pos });
+    }
+    textHits.sort((a, b) => a.pos - b.pos);
+    return textHits;
+  };
+
+  const weaponKeyOf = (weapon: PactWeapon): string => weapon.trapId || cleanEquipName(weapon.name);
+
+  // Stage-scoped operator notes & gearNote (never scans loose prose in activePhase.keyActions)
+  const stageNotesCorpus = [
+    ...(activePhase?.fieldOperators.map(o => o.note ?? '') ?? []),
+    ...(activePhase?.benchOperators.map(o => o.note ?? '') ?? []),
+    activeWorkshopStage?.gearNote ?? '',
+  ].filter(Boolean).join('\n');
+
+  const currentStageEquipKeys = new Set<string>();
+  if (activeWorkshopStage) {
+    for (const unit of activeWorkshopStage.units) {
+      for (const eqName of unit.equips) {
+        const w = resolveCatalogWeapon(eqName);
+        if (w && !w.hideInShop) currentStageEquipKeys.add(weaponKeyOf(w));
+      }
+    }
+  }
+  if (stageNotesCorpus) {
+    for (const hit of extractLongestWeaponHits(stageNotesCorpus)) {
+      currentStageEquipKeys.add(weaponKeyOf(hit.weapon));
+    }
+  }
+
+  // Identify equips that belong ONLY to other workshop stages (not activeStage and not summary.gear)
+  const otherStageOnlyEquipKeys = new Set<string>();
+  if (workshopLineup?.stages && workshopLineup.stages.length > 1) {
+    const summaryGearKeys = new Set(
+      extractLongestWeaponHits(workshopLineup.summary?.gear ?? '').map(h => weaponKeyOf(h.weapon)),
+    );
+    for (let i = 0; i < workshopLineup.stages.length; i++) {
+      if (i === activeStageIdx) continue;
+      const st = workshopLineup.stages[i];
+      for (const unit of st.units) {
+        for (const eqName of unit.equips) {
+          const w = resolveCatalogWeapon(eqName);
+          if (!w || w.hideInShop) continue;
+          const k = weaponKeyOf(w);
+          if (!currentStageEquipKeys.has(k) && !summaryGearKeys.has(k)) {
+            otherStageOnlyEquipKeys.add(k);
+          }
+        }
+      }
+      if (st.gearNote) {
+        for (const hit of extractLongestWeaponHits(st.gearNote)) {
+          const k = weaponKeyOf(hit.weapon);
+          if (!currentStageEquipKeys.has(k) && !summaryGearKeys.has(k)) {
+            otherStageOnlyEquipKeys.add(k);
+          }
+        }
       }
     }
   }
 
-  // Equipment derivation: stage-scoped featuredLoadouts + active stage notes/units, capped at max 4 non-hideInShop items
   const resolvedFeaturedLoadouts: readonly GuideFeaturedLoadoutItem[] = featuredLoadouts !== undefined
     ? featuredLoadouts
     : (comp.phases.length > 0
@@ -1360,39 +1716,43 @@ export function deriveCompShopTargets(input: DeriveCompShopTargetsInput): ShopTa
 
   const matchedEquips: { weapon: PactWeapon; priority: number; order: number }[] = [];
   const seenEquipIds = new Set<string>();
-  const pushEquip = (trapIdOrName: string, priority: number, order: number) => {
+  const pushEquip = (trapIdOrName: string, priority: number, order: number, stageExplicit: boolean) => {
     const weapon = resolveCatalogWeapon(trapIdOrName);
     if (!weapon || weapon.hideInShop) return;
-    const key = weapon.trapId || cleanEquipName(weapon.name);
+    const key = weaponKeyOf(weapon);
     if (!key || seenEquipIds.has(key)) return;
+    if (!stageExplicit) {
+      if (parseTierNumber(weapon.tier, 1) > lookaheadMaxTier) return;
+      if (otherStageOnlyEquipKeys.has(key)) return;
+    }
     seenEquipIds.add(key);
     matchedEquips.push({ weapon, priority, order });
   };
 
-  const extractLongestWeaponHits = (text: string): { weapon: PactWeapon; cleanName: string; pos: number }[] => {
-    let remainingText = text;
-    if (!remainingText) return [];
-    const textHits: { weapon: PactWeapon; cleanName: string; pos: number }[] = [];
-    for (const { cleanName, weapon } of WEAPONS_LONGEST_FIRST) {
-      const pos = remainingText.indexOf(cleanName);
-      if (pos < 0) continue;
-      // Consume longest keyword first to prevent substring false positives (e.g. 终极维式重锤 vs 维式重锤)
-      remainingText = remainingText.replaceAll(cleanName, ' '.repeat(cleanName.length));
-      if (weapon.hideInShop) continue;
-      textHits.push({ weapon, cleanName, pos });
-    }
-    textHits.sort((a, b) => a.pos - b.pos);
-    return textHits;
-  };
-
-  const scanTextForEquips = (text: string, priority: number, limit?: number) => {
+  const scanTextForEquips = (text: string, priority: number, stageExplicit: boolean, limit?: number) => {
     const textHits = extractLongestWeaponHits(text);
     const cappedHits = limit !== undefined ? textHits.slice(0, limit) : textHits;
     for (let i = 0; i < cappedHits.length; i++) {
-      pushEquip(cappedHits[i].weapon.trapId || cappedHits[i].weapon.name, priority, i);
+      pushEquip(cappedHits[i].weapon.trapId || cappedHits[i].weapon.name, priority, i, stageExplicit);
     }
   };
 
+  // 1. Explicit current workshop stage unit equips (highest priority, always allowed)
+  if (activeWorkshopStage) {
+    let idx = 0;
+    for (const unit of activeWorkshopStage.units) {
+      for (const eqName of unit.equips) {
+        pushEquip(eqName, unit.isCore ? 0 : 1, idx++, true);
+      }
+    }
+  }
+
+  // 2. Explicit current-phase operator notes & activeWorkshopStage.gearNote
+  if (stageNotesCorpus) {
+    scanTextForEquips(stageNotesCorpus, 1, true);
+  }
+
+  // 3. Stage-bound or tier-eligible comp-level featuredLoadouts
   if (resolvedFeaturedLoadouts.length > 0) {
     const isAutoBrief = featuredLoadouts === undefined;
     const compTextForValidation = isAutoBrief
@@ -1408,16 +1768,19 @@ export function deriveCompShopTargets(input: DeriveCompShopTargetsInput): ShopTa
       : '';
     const longestCompHits = isAutoBrief ? extractLongestWeaponHits(compTextForValidation) : [];
     const longestCompPosByClean = new Map(longestCompHits.map(h => [h.cleanName, h.pos]));
+    const morphWeapon = resolveCatalogWeapon('变形同构体');
+    const morphStageExplicit = Boolean(
+      stageNotesCorpus.includes('变形同构体')
+      || (morphWeapon && currentStageEquipKeys.has(weaponKeyOf(morphWeapon))),
+    );
 
     let idx = 0;
     const selectedLoadouts = resolvedFeaturedLoadouts.filter((item, i) => item.stageBound || i < 3);
-    // Include any 4th auto-brief loadout only if an earlier transfer was rejected as a false substring match
     const candidateLoadouts = isAutoBrief ? resolvedFeaturedLoadouts : selectedLoadouts;
     let acceptedCompLevel = 0;
 
     for (const item of candidateLoadouts) {
       if (!item.stageBound && acceptedCompLevel >= 3 && !isAutoBrief) continue;
-      const priority = item.stageBound ? 0 : 1;
       if (item.kind === 'transfer') {
         const cleanBase = cleanEquipName(item.baseEquipName);
         const explicitTransfer = !isAutoBrief
@@ -1426,11 +1789,24 @@ export function deriveCompShopTargets(input: DeriveCompShopTargetsInput): ShopTa
           || compTextForValidation.includes('变形同构体')
           || compTextForValidation.includes('转职');
 
+        const baseWeapon = resolveCatalogWeapon(item.baseTrapId || item.baseEquipName);
+        const baseStageExplicit = Boolean(
+          item.stageBound && (
+            !activeWorkshopStage
+            || (baseWeapon && currentStageEquipKeys.has(weaponKeyOf(baseWeapon)))
+            || (cleanBase && stageNotesCorpus.includes(cleanBase))
+            || stageNotesCorpus.includes(`${item.targetCovenant}转`)
+            || stageNotesCorpus.includes(`转${item.targetCovenant}`)
+          ),
+        );
+        const priority = baseStageExplicit ? 0 : 2;
+
         if (isAutoBrief && !explicitTransfer && cleanBase && !longestCompPosByClean.has(cleanBase)) {
           // Reject false substring match (e.g. 维式重锤 inside 终极维式重锤) and prefer the true superstring weapon
           const superHit = longestCompHits.find(h => h.cleanName.includes(cleanBase) && h.cleanName !== cleanBase);
           if (superHit) {
-            pushEquip(superHit.weapon.trapId || superHit.weapon.name, priority, superHit.pos);
+            const superExplicit = currentStageEquipKeys.has(weaponKeyOf(superHit.weapon));
+            pushEquip(superHit.weapon.trapId || superHit.weapon.name, superExplicit ? 0 : 2, superHit.pos, superExplicit);
             if (!item.stageBound) acceptedCompLevel++;
           }
           continue;
@@ -1438,46 +1814,35 @@ export function deriveCompShopTargets(input: DeriveCompShopTargetsInput): ShopTa
         const order = isAutoBrief && cleanBase && longestCompPosByClean.has(cleanBase)
           ? longestCompPosByClean.get(cleanBase)!
           : idx++;
-        pushEquip(item.baseTrapId || item.baseEquipName, priority, order);
+        pushEquip(item.baseTrapId || item.baseEquipName, priority, order, baseStageExplicit);
         if (explicitTransfer) {
-          pushEquip('变形同构体', priority, order + 0.5);
+          pushEquip('变形同构体', morphStageExplicit ? 0 : 2, order + 0.5, morphStageExplicit);
         }
         if (!item.stageBound) acceptedCompLevel++;
       } else {
         const cleanName = cleanEquipName(item.name);
         if (!item.stageBound && acceptedCompLevel >= 3) continue;
+        const eqWeapon = resolveCatalogWeapon(item.trapId || item.name);
+        const eqStageExplicit = Boolean(
+          item.stageBound && (
+            !activeWorkshopStage
+            || (eqWeapon && currentStageEquipKeys.has(weaponKeyOf(eqWeapon)))
+            || (cleanName && stageNotesCorpus.includes(cleanName))
+          ),
+        );
+        const priority = eqStageExplicit ? 0 : 2;
         const order = isAutoBrief && cleanName && longestCompPosByClean.has(cleanName)
           ? longestCompPosByClean.get(cleanName)!
           : idx++;
-        pushEquip(item.trapId || item.name, priority, order);
+        pushEquip(item.trapId || item.name, priority, order, eqStageExplicit);
         if (!item.stageBound) acceptedCompLevel++;
       }
     }
   }
 
-  // Workshop stage unit equips
-  if (activeWorkshopStage) {
-    let idx = 0;
-    for (const unit of activeWorkshopStage.units) {
-      for (const eqName of unit.equips) {
-        pushEquip(eqName, unit.isCore ? 1 : 2, idx++);
-      }
-    }
-  }
-
-  // Stage-scoped operator notes & gearNote (never scans full multi-phase equipmentTips wall unless fallback needed)
-  const stageNotesCorpus = [
-    ...(activePhase?.fieldOperators.map(o => o.note ?? '') ?? []),
-    ...(activePhase?.benchOperators.map(o => o.note ?? '') ?? []),
-    activeWorkshopStage?.gearNote ?? '',
-  ].filter(Boolean).join('\n');
-  if (stageNotesCorpus) {
-    scanTextForEquips(stageNotesCorpus, 2);
-  }
-
-  // Fallback: only if featuredLoadouts + active stage notes yielded 0 equips, pick at most top 2 from equipmentTips
+  // 4. Fallback: only if stage equips + featuredLoadouts yielded 0 equips, pick at most top 2 tier-eligible from equipmentTips
   if (matchedEquips.length === 0 && comp.equipmentTips?.length) {
-    scanTextForEquips(comp.equipmentTips.filter(Boolean).join('\n'), 2, 2);
+    scanTextForEquips(comp.equipmentTips.filter(Boolean).join('\n'), 2, false, 2);
   }
 
   matchedEquips.sort((a, b) => a.priority - b.priority || a.order - b.order);
@@ -1490,12 +1855,22 @@ export function deriveCompShopTargets(input: DeriveCompShopTargetsInput): ShopTa
     mode: idx < 2 ? 'key' : 'track',
   }));
 
-  // Order: key operators -> key equips -> track/hold operators -> track equips
-  const opsList = [...operatorEntries.values()];
+  // Strict priority order:
+  // 1. Current-phase field key ops -> 2. Current-phase field track/hold ops ->
+  // 3. Current-stage key equips -> 4. Next-phase lookahead key ops ->
+  // 5. Current-phase bench ops & remaining track equips
+  const opRecords = [...operatorEntries.values()];
+  const currentFieldKeyOps = opRecords.filter(r => r.scope === 'current-field' && r.entry.mode === 'key').map(r => r.entry);
+  const currentFieldOtherOps = opRecords.filter(r => r.scope === 'current-field' && r.entry.mode !== 'key').map(r => r.entry);
+  const nextLookaheadKeyOps = opRecords.filter(r => r.scope === 'next-lookahead').map(r => r.entry);
+  const currentBenchOps = opRecords.filter(r => r.scope === 'current-bench').map(r => r.entry);
+
   const ordered: ShopTargetEntry[] = [
-    ...opsList.filter(e => e.mode === 'key'),
+    ...currentFieldKeyOps,
+    ...currentFieldOtherOps,
     ...equipEntries.filter(e => e.mode === 'key'),
-    ...opsList.filter(e => e.mode !== 'key'),
+    ...nextLookaheadKeyOps,
+    ...currentBenchOps,
     ...equipEntries.filter(e => e.mode !== 'key'),
   ];
 
@@ -1557,7 +1932,8 @@ export function mergeShopTargets(
       if (result.some(e => e.kind === 'operator' && normalizeOperatorName(e.name) === normalizeOperatorName(name))) {
         continue;
       }
-      result.push({ id: charId, kind: 'operator', name, tier, mode: 'track', source: 'wishlist' });
+      const mode = normalizeTargetTier(wishlist.modes?.[charId]);
+      result.push({ id: charId, kind: 'operator', name, tier, mode, source: 'wishlist' });
     }
 
     for (const trapId of wishlist.traps) {
@@ -1570,7 +1946,9 @@ export function mergeShopTargets(
       if (result.some(e => e.kind === 'equip' && cleanEquipName(e.name) === cleanEquipName(name))) {
         continue;
       }
-      result.push({ id: trapId, kind: 'equip', name, tier, mode: 'track', source: 'wishlist' });
+      const rawMode = normalizeTargetTier(wishlist.modes?.[trapId]);
+      const mode: ShopTargetTier = rawMode === 'hold' ? 'track' : rawMode;
+      result.push({ id: trapId, kind: 'equip', name, tier, mode, source: 'wishlist' });
     }
   }
 
@@ -1580,9 +1958,12 @@ export function mergeShopTargets(
 // ---------- Game Overlay Render Payload Builder ----------
 
 const slotLayoutHintByMatch = new Map<string, ShopSlotLayoutHint>();
+const maxObservedSlotsByRefresh = new Map<string, number>();
+const MAX_OBSERVED_REFRESH_KEYS = 32;
 
 export function resetSlotLayoutHintCache(): void {
   slotLayoutHintByMatch.clear();
+  maxObservedSlotsByRefresh.clear();
 }
 
 export interface BuildGameOverlayPayloadInput {
@@ -1610,17 +1991,31 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
   const selfShopGoods = selfLineup?.shopGoods ?? [];
   const liveShopLevel = selfLineup?.shopLevel ?? 1;
   const slotCounts = getShopSlotCounts(report?.mode, liveShopLevel);
+  const liveRound = report?.current ?? selfLineup?.round ?? 1;
+  const goodsType = selfLineup?.goodsType ?? 0;
+  const refreshKey = `${matchKey}|${liveRound}|${liveShopLevel}|${selfLineup?.refreshSeq ?? 0}|${goodsType}`;
+  const prevObserved = maxObservedSlotsByRefresh.get(refreshKey) ?? 0;
+  const effectiveTotalSlots = computeEffectiveTotalSlots(selfShopGoods, slotCounts, prevObserved);
 
-  // Strictly inactive unless enabled + live + prep phase + non-empty shop shelf
-  if (!prefs.enabled || !live || !report || report.livePhase !== 'prep' || selfShopGoods.length === 0) {
+  // Strictly inactive unless enabled + live + prep/special_prep phase + non-empty shop shelf
+  const isPrepPhase = report?.livePhase === 'prep' || report?.livePhase === 'special_prep';
+  if (!prefs.enabled || !live || !report || !isPrepPhase || selfShopGoods.length === 0) {
     return {
       matchKey,
       active: false,
       shopMarkers: [],
       upgradeTargetLevel: null,
-      totalSlots: slotCounts.totalSlots,
+      totalSlots: effectiveTotalSlots,
       uiScale,
     };
+  }
+
+  if (effectiveTotalSlots > prevObserved) {
+    if (!maxObservedSlotsByRefresh.has(refreshKey) && maxObservedSlotsByRefresh.size >= MAX_OBSERVED_REFRESH_KEYS) {
+      const oldestKey = maxObservedSlotsByRefresh.keys().next().value;
+      if (oldestKey !== undefined) maxObservedSlotsByRefresh.delete(oldestKey);
+    }
+    maxObservedSlotsByRefresh.set(refreshKey, effectiveTotalSlots);
   }
 
   const prevHint = input.prevSlotLayoutHint !== undefined
@@ -1629,7 +2024,7 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
   const { items: visualGoods, nextHint } = resolveVisualShopSlots(
     selfShopGoods,
     slotCounts,
-    selfLineup?.goodsType ?? 0,
+    goodsType,
     prefs.slotOrderMode,
     prevHint,
   );
@@ -1828,7 +2223,7 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
     active: shopMarkers.length > 0 || upgradeTargetLevel !== null,
     shopMarkers,
     upgradeTargetLevel,
-    totalSlots: slotCounts.totalSlots,
+    totalSlots: effectiveTotalSlots,
     uiScale,
   };
 }

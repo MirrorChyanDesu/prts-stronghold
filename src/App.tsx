@@ -419,6 +419,11 @@ export default function App() {
   const [guideStage, setGuideStage] = useState<GuideStage>('picker');
   const [matchSyncId, setMatchSyncId] = useState('');
   const [matchSyncSource, setMatchSyncSource] = useState<BanSyncSource | null>(null);
+  const manualCompPreselectedRef = useRef(false);
+  const banSyncStateRef = useRef<{ syncSource: 'packet' | 'ocr' | null; liveRound: number | null }>({
+    syncSource: null,
+    liveRound: null,
+  });
   const guideSyncRef = useRef<CurrentGuideSyncState>({
     matchSyncId,
     matchSyncSource,
@@ -554,7 +559,13 @@ export default function App() {
   }, []);
 
   const { sync: banSync, resync: resyncBans, reset: resetBanSync, scanWindow, scanClipboard } = useBattleBanSync(value => {
-    const action = decideBanSyncAction(value, guideSyncRef.current);
+    const action = decideBanSyncAction(value, {
+      ...guideSyncRef.current,
+      preserveCompOnNewMatchPacket: manualCompPreselectedRef.current,
+    });
+    if (action.isNewMatch && value.source === 'packet') {
+      manualCompPreselectedRef.current = false;
+    }
     const nextRound = action.resetCompAndRound ? (value.liveRound ?? 1) : guideSyncRef.current.currentRound;
     guideSyncRef.current = {
       matchSyncId: action.nextMatchSyncId,
@@ -567,12 +578,32 @@ export default function App() {
     setMatchSyncId(action.nextMatchSyncId);
     setMatchSyncSource(action.nextMatchSyncSource);
     if (action.resetCompAndRound) {
-      setSelectedCompId(META_COMPS[0].id);
+      if (!action.preserveSelectedComp) {
+        setSelectedCompId(META_COMPS[0].id);
+      }
       setCurrentRound(nextRound);
       setAutoFollowRound(true);
       setGuideStage(action.nextStage);
     }
   }, desktopAPI?.battleReports || isMumuDemo ? { externalFeed: latestFeed } : undefined);
+  banSyncStateRef.current = { syncSource: banSync.syncSource, liveRound: banSync.liveRound };
+
+  const handleSelectCompId = useCallback((id: string) => {
+    setSelectedCompId(id);
+    const liveSync = banSyncStateRef.current;
+    const isPreselectingBeforeNextPacket =
+      liveSync.syncSource !== 'packet'
+      || liveSync.liveRound === null
+      || (liveSync.liveRound >= 2 && guideSyncRef.current.stage === 'picker');
+    manualCompPreselectedRef.current = isPreselectingBeforeNextPacket;
+  }, []);
+
+  const handleGuideStageChange = useCallback((nextStage: GuideStage) => {
+    if (nextStage === 'picker') {
+      manualCompPreselectedRef.current = false;
+    }
+    setGuideStage(nextStage);
+  }, []);
 
   const tacticalRadio = useTacticalRadio({
     report: records.live?.report ?? null,
@@ -587,6 +618,9 @@ export default function App() {
     const prevLive = prevLiveRoundRef.current;
     const nextLive = banSync.liveRound;
     prevLiveRoundRef.current = nextLive;
+    if (prevLive !== null && nextLive !== null && nextLive > prevLive) {
+      manualCompPreselectedRef.current = false;
+    }
     const nextState = reconcileLiveGuideRound(roundFollowRef.current, prevLive, nextLive);
     if (nextState.currentRound !== roundFollowRef.current.currentRound) {
       setCurrentRound(nextState.currentRound);
@@ -612,6 +646,7 @@ export default function App() {
 
   const clearBans = useCallback(async () => {
     resetBanSync();
+    manualCompPreselectedRef.current = false;
     prevLiveRoundRef.current = null;
     const emptyBanState: BanPickState = { bannedCovenants: [], bannedOperators: [] };
     guideSyncRef.current = {
@@ -658,10 +693,10 @@ export default function App() {
   }, []);
 
   const handleGoToGuideFromWorkshop = useCallback((compId: string) => {
-    setSelectedCompId(compId);
+    handleSelectCompId(compId);
     setGuideStage('detail');
     startTransition(() => setActiveDomain('guide'));
-  }, []);
+  }, [handleSelectCompId]);
 
   const customComps = useMemo(
     () => savedWorkshopLineups.map(l => workshopLineupToMetaCompGuide(l, seasonCatalog)),
@@ -786,22 +821,41 @@ export default function App() {
   );
 
   const activeWorkshopLineup = useMemo(
-    () => savedWorkshopLineups.find(l => l.id === activeComp.id || `workshop-${l.id}` === activeComp.id) ?? null,
-    [savedWorkshopLineups, activeComp.id],
+    () =>
+      savedWorkshopLineups.find(
+        l => l.id === activeComp.id || `workshop-${l.id}` === activeComp.id || l.cloudCompId === activeComp.id,
+      )
+      ?? plazaCache.itemsById[activeComp.id]?.lineup
+      ?? null,
+    [savedWorkshopLineups, plazaCache.itemsById, activeComp.id],
   );
+
+  const isLiveMatch = reportStatus === 'listening' && Boolean(records.live?.report);
+  const rawLiveRound = liveReportWithNames?.current
+    ?? banSync.liveRound
+    ?? liveReportWithNames?.rounds.at(-1)?.number
+    ?? null;
+  const liveMatchRound = isLiveMatch && rawLiveRound !== null && rawLiveRound >= 1 ? rawLiveRound : null;
+  const overlayEffectiveRound = liveMatchRound ?? currentRound;
 
   const hasShopOverlayUi = Boolean(desktopAPI?.gameOverlay || isMumuDemo || isShopDemo);
   const shopOverlay = useShopOverlayController({
     liveReport: liveReportWithNames,
-    isLive: reportStatus === 'listening' && Boolean(records.live?.report),
+    isLive: isLiveMatch,
     hasExplicitComp: guideStage === 'detail',
     comp: activeComp,
-    round: currentRound,
+    round: overlayEffectiveRound,
+    liveRound: liveMatchRound,
     workshopLineup: activeWorkshopLineup,
     bannedCovenants: banState.bannedCovenants,
     bannedOperators: banState.bannedOperators,
     productMode: 'full',
   });
+  const activeCompIdForSync = guideStage === 'detail' ? activeComp.id : undefined;
+  const resolvedTargetIdsForSync = useMemo(
+    () => (hasShopOverlayUi && guideStage === 'detail' ? shopOverlay.resolvedTargets.map(t => t.id) : undefined),
+    [hasShopOverlayUi, guideStage, shopOverlay.resolvedTargets],
+  );
   const handleOpenShopTargets = useCallback(() => {
     shopOverlay.openModal('pick');
   }, [shopOverlay.openModal]);
@@ -901,9 +955,10 @@ export default function App() {
             onClearBans={clearBans}
             selectedCompId={selectedCompId}
             onSelectCompId={id => {
-              setSelectedCompId(id);
+              handleSelectCompId(id);
               setGuideStage('detail');
             }}
+            onExitComp={() => handleGuideStageChange('picker')}
             currentRound={currentRound}
             autoFollowRound={autoFollowRound}
             onToggleAutoFollow={toggleAutoFollow}
@@ -1270,7 +1325,7 @@ export default function App() {
       <MetaCompsView
         visible={activeDomain === 'guide'}
         stage={guideStage}
-        onStageChange={setGuideStage}
+        onStageChange={handleGuideStageChange}
         banState={banState}
         onChangeBanState={setBanState}
         banSync={banSync}
@@ -1279,7 +1334,7 @@ export default function App() {
         onScanClipboard={scanClipboard}
         onClearBans={clearBans}
         selectedCompId={selectedCompId}
-        onSelectCompId={setSelectedCompId}
+        onSelectCompId={handleSelectCompId}
         currentRound={currentRound}
         liveRound={banSync.liveRound}
         liveReport={records.live?.report ?? null}
@@ -1320,9 +1375,11 @@ export default function App() {
               api={desktopAPI?.battleReports ?? fallbackReportsApi}
               visible={activeDomain === 'reports'}
               compTitle={activeComp.title}
+              activeCompId={activeCompIdForSync}
               suggestedOperatorNames={suggestedOperatorNames}
               suggestedEquipNames={activeComp.equipmentTips}
               compTargetIds={hasShopOverlayUi ? shopOverlay.compTargetIds : undefined}
+              resolvedTargetIds={resolvedTargetIdsForSync}
               onOpenShopTargets={hasShopOverlayUi ? handleOpenShopTargets : undefined}
               shared={battleReportsShared}
             />
@@ -1428,7 +1485,7 @@ export default function App() {
           report={liveReportWithNames}
           hasExplicitComp={guideStage === 'detail'}
           comp={activeComp}
-          round={currentRound}
+          round={overlayEffectiveRound}
           workshopLineup={activeWorkshopLineup}
           bannedCovenants={banState.bannedCovenants}
           bannedOperators={banState.bannedOperators}

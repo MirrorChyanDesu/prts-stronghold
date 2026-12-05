@@ -34,6 +34,8 @@ export interface ShopOverlayBarState {
   covenants: readonly string[];
   shortcut: string;
   safeGpu: boolean;
+  syncRound?: number | null;
+  compTargetIds?: readonly string[];
 }
 
 export interface UseShopOverlayControllerOptions {
@@ -42,6 +44,7 @@ export interface UseShopOverlayControllerOptions {
   hasExplicitComp: boolean;
   comp?: MetaCompGuide | null;
   round?: number;
+  liveRound?: number | null;
   workshopLineup?: WorkshopLineup | null;
   featuredLoadouts?: readonly GuideFeaturedLoadoutItem[];
   bannedCovenants?: readonly string[];
@@ -85,6 +88,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
     hasExplicitComp,
     comp = null,
     round,
+    liveRound,
     workshopLineup = null,
     featuredLoadouts,
     bannedCovenants,
@@ -145,7 +149,16 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
   );
 
   const matchKey = useMemo(() => buildDeckMatchKey(liveReport), [liveReport]);
-  const effectiveRound = round ?? liveReport?.current ?? 1;
+  const selfSeat = liveReport ? (liveReport.self ?? (liveReport.deckPool?.isSingle ? 1 : null)) : null;
+  const liveShopLevel = selfSeat !== null ? (liveReport?.lineups?.[selfSeat]?.shopLevel ?? null) : null;
+  const syncRound = isLive
+    ? (liveRound && liveRound >= 1
+      ? liveRound
+      : liveReport?.current && liveReport.current >= 1
+        ? liveReport.current
+        : null)
+    : null;
+  const effectiveRound = round ?? syncRound ?? liveReport?.current ?? 1;
   const showCompSync = effectiveMode === 'full' && hasExplicitComp && Boolean(comp);
   const activeCompId = showCompSync && comp?.id ? comp.id : undefined;
 
@@ -189,6 +202,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
         comp,
         hasExplicitComp: showCompSync,
         round: effectiveRound,
+        liveShopLevel,
         bannedCovenants: effectiveBannedCovenants,
         bannedOperators: effectiveBannedOperators,
         workshopLineup,
@@ -199,6 +213,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
       comp,
       showCompSync,
       effectiveRound,
+      liveShopLevel,
       effectiveBannedCovenants,
       effectiveBannedOperators,
       workshopLineup,
@@ -209,13 +224,13 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
 
   const compTargetIds = useMemo(() => compTargets.map(t => t.id), [compTargets]);
 
-  // Auto-seed per-match DeckPool wishlist once from standby customEntries when match begins
+  // Auto-seed per-match DeckPool wishlist once from standby customEntries when match begins (Freestyle/Lite only)
   useEffect(() => {
-    if (!matchKey || matchKey === 'none') return;
+    if (hasExplicitComp || showCompSync || !matchKey || matchKey === 'none') return;
     if (seedWishlistFromShopTargets(matchKey, effectiveUserState)) {
       setWishTick(t => t + 1);
     }
-  }, [matchKey, effectiveUserState]);
+  }, [hasExplicitComp, showCompSync, matchKey, effectiveUserState]);
 
   const wishlist = useMemo(
     () => (matchKey && matchKey !== 'none' ? readPersistedWishlist(matchKey, true) : null),
@@ -345,8 +360,10 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
       covenants: activeCovenants,
       shortcut: prefs.shortcut || DEFAULT_SHOP_OVERLAY_PREFS.shortcut,
       safeGpu,
+      syncRound,
+      compTargetIds,
     }),
-    [prefs.enabled, prefs.shortcut, toggleEnabled, openModal, resolvedTargets, activeCovenants, safeGpu],
+    [prefs.enabled, prefs.shortcut, toggleEnabled, openModal, resolvedTargets, activeCovenants, safeGpu, syncRound, compTargetIds],
   );
 
   return {

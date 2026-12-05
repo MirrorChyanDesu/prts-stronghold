@@ -161,14 +161,36 @@ function clampVisualSlot(slot: number): number {
 }
 
 /**
+ * Computes the effective shelf slot count (up to 6) accounting for extra-slot effects
+ * and preserving the peak count seen within the current refresh even after buying slot 5.
+ */
+export function computeEffectiveTotalSlots(
+  shopGoods: readonly ShopGood[],
+  slotCounts: ShopSlotCounts,
+  prevObservedSlots = 0,
+): number {
+  const baseTotal = Math.max(1, Math.min(6, Math.trunc(slotCounts.totalSlots)));
+  const prevTotal = Number.isFinite(prevObservedSlots) ? Math.trunc(prevObservedSlots) : 0;
+  let maxObservedSlotPlusOne = 0;
+  for (const good of shopGoods) {
+    const s = Math.trunc(Number.isFinite(good.slot) ? good.slot : 0);
+    if (s >= 0 && s < 6 && s + 1 > maxObservedSlotPlusOne) {
+      maxObservedSlotPlusOne = s + 1;
+    }
+  }
+  return Math.min(6, Math.max(baseTotal, prevTotal, shopGoods.length, maxObservedSlotPlusOne));
+}
+
+/**
  * Maps protocol ShopGood.slot indices onto right-aligned visual slots 0..5.
- * Auto mode detects equip-tail, equip-head, and pre-aligned protocol layouts,
- * and remembers the layout hint after the equip card is purchased mid-turn.
+ * In Arknights' AutoChessShopView, wire.py good.slot is ALWAYS right-to-left:
+ * slot 0 -> visualSlot 5 (rightmost), slot 1 -> 4, ..., slot 5 -> 0 (leftmost).
+ * 'ltr' mode is preserved solely as a manual compatibility fallback in calibration settings.
  */
 export function resolveVisualShopSlots(
   shopGoods: readonly ShopGood[],
   slotCounts: ShopSlotCounts,
-  goodsType = 0,
+  _goodsType = 0,
   slotOrderMode: ShopSlotOrderMode = 'auto',
   prevHint: ShopSlotLayoutHint = null,
 ): ResolveVisualShopSlotsResult {
@@ -176,146 +198,29 @@ export function resolveVisualShopSlots(
     return { items: [], nextHint: prevHint };
   }
 
-  const totalSlots = Math.max(1, Math.min(6, Math.trunc(slotCounts.totalSlots)));
-  const charSlots = Math.max(0, Math.min(totalSlots, Math.trunc(slotCounts.charSlots)));
   const mode = normalizeSlotOrderMode(slotOrderMode);
 
-  const equips = shopGoods.filter(g => g.kind === 'equip');
-  const operators = shopGoods.filter(g => g.kind === 'operator');
-
-  const slots = shopGoods.map(g => Math.trunc(Number.isFinite(g.slot) ? g.slot : 0));
-  const minSlot = Math.min(...slots);
-  const maxSlot = Math.max(...slots);
-
-  const effectiveTotalSlots = Math.min(
-    6,
-    Math.max(
-      totalSlots,
-      shopGoods.length,
-      minSlot === 0 && maxSlot < 6 ? maxSlot + 1 : totalSlots,
-    ),
-  );
-  const effectiveCharSlots = Math.min(
-    5,
-    Math.max(
-      charSlots,
-      equips.length <= 1 ? operators.length : charSlots,
-    ),
-  );
-  const effectiveFirstVisual = Math.max(0, Math.min(5, 6 - effectiveTotalSlots));
-  const effectiveFirstCharVisual = Math.max(0, Math.min(5, 6 - effectiveCharSlots));
-
-  const detectedPreAligned = effectiveTotalSlots < 6
-    && minSlot >= effectiveFirstVisual
-    && maxSlot >= effectiveTotalSlots;
-  const stickyPreAligned = detectedPreAligned
-    || (prevHint === 'pre-aligned' && effectiveTotalSlots < 6 && minSlot >= effectiveFirstVisual);
-
   if (mode === 'ltr') {
-    const nextHint: ShopSlotLayoutHint = stickyPreAligned ? 'pre-aligned' : prevHint;
+    const effectiveTotalSlots = computeEffectiveTotalSlots(shopGoods, slotCounts);
+    const effectiveFirstVisual = Math.max(0, Math.min(5, 6 - effectiveTotalSlots));
+    const slots = shopGoods.map(g => Math.trunc(Number.isFinite(g.slot) ? g.slot : 0));
+    const maxSlot = Math.max(...slots);
     const items = shopGoods.map(good => {
-      const s = Math.trunc(good.slot);
-      const visualSlot = stickyPreAligned
-        ? clampVisualSlot(s)
-        : maxSlot < effectiveTotalSlots
-          ? clampVisualSlot(effectiveFirstVisual + s)
-          : clampVisualSlot(s);
-      return { good, visualSlot };
-    });
-    items.sort((a, b) => a.visualSlot - b.visualSlot);
-    return { items, nextHint };
-  }
-
-  if (mode === 'rtl') {
-    const nextHint: ShopSlotLayoutHint = stickyPreAligned ? 'pre-aligned' : prevHint;
-    const items = shopGoods.map(good => {
-      const s = Math.trunc(good.slot);
-      const visualSlot = stickyPreAligned
-        ? clampVisualSlot(effectiveFirstVisual + (5 - s))
-        : maxSlot < effectiveTotalSlots
-          ? clampVisualSlot(5 - s)
-          : clampVisualSlot(effectiveFirstVisual + (5 - s));
-      return { good, visualSlot };
-    });
-    items.sort((a, b) => a.visualSlot - b.visualSlot);
-    return { items, nextHint };
-  }
-
-  // Auto mode
-  if (goodsType !== 0) {
-    const nextHint: ShopSlotLayoutHint = stickyPreAligned ? 'pre-aligned' : prevHint;
-    const items = shopGoods.map(good => {
-      const s = Math.trunc(good.slot);
-      const visualSlot = stickyPreAligned
-        ? clampVisualSlot(s)
-        : s < effectiveTotalSlots && maxSlot < effectiveTotalSlots
-          ? clampVisualSlot(effectiveFirstVisual + s)
-          : clampVisualSlot(s);
-      return { good, visualSlot };
-    });
-    items.sort((a, b) => a.visualSlot - b.visualSlot);
-    return { items, nextHint };
-  }
-
-  let activeHint: ShopSlotLayoutHint = null;
-
-  // 1. Pre-aligned (visual slots already right-aligned within effectiveFirstVisual..5 on <6 slot shops)
-  if (
-    effectiveTotalSlots < 6
-    && minSlot >= effectiveFirstVisual
-    && (
-      (
-        maxSlot >= effectiveTotalSlots
-        && !(equips.length === 1 && Math.trunc(equips[0].slot) >= effectiveCharSlots && operators.some(op => Math.trunc(op.slot) < effectiveFirstVisual))
-      )
-      || (equips.length === 1 && Math.trunc(equips[0].slot) === effectiveFirstVisual)
-    )
-  ) {
-    activeHint = 'pre-aligned';
-  }
-  // 2. Equip-tail: 1 equip placed at slot >= effectiveCharSlots while operators occupy 0..effectiveCharSlots-1
-  else if (equips.length === 1 && Math.trunc(equips[0].slot) >= effectiveCharSlots) {
-    activeHint = 'equip-tail';
-  }
-  // 3. Equip-head: 1 equip at slot 0, or operator at slot === effectiveCharSlots when maxSlot < effectiveTotalSlots or 6-slot shop
-  else if (
-    (equips.length === 1 && Math.trunc(equips[0].slot) === 0)
-    || (
-      equips.length === 0
-      && prevHint !== 'pre-aligned'
-      && operators.some(op => Math.trunc(op.slot) === effectiveCharSlots)
-      && (maxSlot < effectiveTotalSlots || effectiveTotalSlots === 6)
-    )
-  ) {
-    activeHint = 'equip-head';
-  }
-  // 4. Equip already bought (no equip in shelf): reuse prevHint if compatible
-  else if (equips.length === 0 && prevHint && (prevHint !== 'pre-aligned' || minSlot >= effectiveFirstVisual)) {
-    activeHint = prevHint;
-  }
-
-  const nextHint: ShopSlotLayoutHint = activeHint ?? prevHint;
-
-  const items = shopGoods.map(good => {
-    const s = Math.trunc(good.slot);
-    let visualSlot: number;
-    if (activeHint === 'pre-aligned') {
-      visualSlot = clampVisualSlot(s);
-    } else if (activeHint === 'equip-tail') {
-      visualSlot = good.kind === 'equip'
-        ? clampVisualSlot(effectiveFirstVisual)
-        : clampVisualSlot(effectiveFirstCharVisual + s);
-    } else if (activeHint === 'equip-head') {
-      visualSlot = clampVisualSlot(effectiveFirstVisual + s);
-    } else {
-      // Clean default when no equip and no prevHint
-      visualSlot = maxSlot < effectiveTotalSlots && s < effectiveTotalSlots
+      const s = Math.trunc(Number.isFinite(good.slot) ? good.slot : 0);
+      const visualSlot = maxSlot < effectiveTotalSlots
         ? clampVisualSlot(effectiveFirstVisual + s)
         : clampVisualSlot(s);
-    }
-    return { good, visualSlot };
-  });
+      return { good, visualSlot };
+    });
+    items.sort((a, b) => a.visualSlot - b.visualSlot);
+    return { items, nextHint: null };
+  }
 
+  // Standard protocol mapping ('auto' and 'rtl'): slot 0 = rightmost visualSlot 5, descending leftward
+  const items = shopGoods.map(good => {
+    const s = Math.trunc(Number.isFinite(good.slot) ? good.slot : 0);
+    return { good, visualSlot: clampVisualSlot(5 - s) };
+  });
   items.sort((a, b) => a.visualSlot - b.visualSlot);
-  return { items, nextHint };
+  return { items, nextHint: null };
 }

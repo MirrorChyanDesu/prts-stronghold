@@ -41,7 +41,7 @@ import {
   type HudScale,
 } from './battleReports';
 import { readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
-import type { GameOverlayBridgeState } from './shopTargetStore';
+import { SHOP_TARGETS_STORAGE_KEY, type GameOverlayBridgeState } from './shopTargetStore';
 import './desktop.css';
 import './battleReports.css';
 import './closureTheme.css';
@@ -619,7 +619,7 @@ export default function HudStripApp({
   useEffect(() => {
     if (previewState) return;
     const onStorage = (event: StorageEvent) => {
-      if (!event.key || event.key.startsWith(WISHLIST_STORAGE_PREFIX)) {
+      if (!event.key || event.key.startsWith(WISHLIST_STORAGE_PREFIX) || event.key === SHOP_TARGETS_STORAGE_KEY) {
         setStorageTick(t => t + 1);
       }
     };

@@ -388,6 +388,7 @@ export interface CurrentGuideSyncState {
   banState: BanPickState;
   currentRound: number;
   stage: GuideStage;
+  preserveCompOnNewMatchPacket?: boolean;
 }
 
 export interface BanSyncAction {
@@ -397,6 +398,7 @@ export interface BanSyncAction {
   nextMatchSyncSource: BanSyncSource | null;
   nextStage: GuideStage;
   resetCompAndRound: boolean;
+  preserveSelectedComp?: boolean;
 }
 
 export function normalizeBanSignature(matchKey: string, bannedCovenants: readonly string[]): string {
@@ -425,7 +427,7 @@ export function decideBanSyncAction(
   const isOcrToPacketHandoff =
     current.matchSyncSource === 'ocr'
     && incoming.source === 'packet'
-    && (sameBans || current.currentRound <= 2);
+    && (sameBans || current.currentRound <= 2 || incoming.liveRound === null || incoming.liveRound <= 2);
 
   const isPacketToOcrOverride =
     current.matchSyncSource === 'packet'
@@ -449,13 +451,19 @@ export function decideBanSyncAction(
   }
 
   if (isNewMatch) {
+    const preserveSelectedComp = Boolean(
+      incoming.source === 'packet'
+      && current.preserveCompOnNewMatchPacket
+      && current.stage === 'detail',
+    );
     return {
       isNewMatch: true,
       nextBanState: { bannedCovenants: normalizedIncomingBans, bannedOperators: [] },
       nextMatchSyncId: incoming.matchKey,
       nextMatchSyncSource: incoming.source,
-      nextStage: 'picker',
+      nextStage: preserveSelectedComp ? 'detail' : 'picker',
       resetCompAndRound: true,
+      ...(preserveSelectedComp ? { preserveSelectedComp: true } : {}),
     };
   }
 

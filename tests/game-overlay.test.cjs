@@ -445,13 +445,17 @@ test('visibility truth table, lazy BrowserWindow creation, click-through flags, 
   });
   try {
     // Pure truth-table checks
-    const validVp = { client: 'pc', dipRect: { x: 0, y: 0, width: 1920, height: 1080 }, foreground: true, prtsFocused: false, occluded: false };
+    const validVp = { client: 'pc', dipRect: { x: 0, y: 0, width: 1920, height: 1080 }, foreground: true, prtsFocused: false, occluded: false, prtsOccluded: false };
     assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: validVp, hasVisibleContent: false, calibrationPreview: false }), false);
     assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: validVp, hasVisibleContent: true, calibrationPreview: false }), true);
     assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: { ...validVp, occluded: true }, hasVisibleContent: true }), false);
+    assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: { ...validVp, occluded: true }, hasVisibleContent: true, calibrationPreview: true }), false);
+    assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: { ...validVp, prtsOccluded: true }, hasVisibleContent: true, calibrationPreview: false }), false);
+    assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: { ...validVp, prtsOccluded: true, foreground: false, prtsFocused: true }, hasVisibleContent: false, calibrationPreview: true }), true);
     assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: { ...validVp, foreground: false }, hasVisibleContent: true }), false);
     assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: { ...validVp, foreground: false, prtsFocused: true }, calibrationPreview: true }), true);
-    assert.equal(computeGameOverlayShouldShow({ enabled: false, viewport: validVp, hasVisibleContent: true, calibrationPreview: true }), false);
+    assert.equal(computeGameOverlayShouldShow({ enabled: false, viewport: validVp, hasVisibleContent: true, calibrationPreview: false }), false);
+    assert.equal(computeGameOverlayShouldShow({ enabled: false, viewport: validVp, hasVisibleContent: false, calibrationPreview: true }), true);
     assert.equal(computeGameOverlayShouldShow({ enabled: true, viewport: null, hasVisibleContent: true, calibrationPreview: true }), false);
 
     // Payload visibility detection
@@ -912,14 +916,17 @@ test('PS_VIEWPORT_WATCHER_SCRIPT and createWin32ViewportWatcher cover DPI awaren
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /ACTIVE_POLL_MS = 65/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /IDLE_POLL_MS = 450/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /DRAG_HOLD_MS = 140/);
-  // P0-1: IsOccluded must NOT exempt prtsPid so PRTS mainWindow covering the game hides overlay on single monitor
+  // P0-1 & Self-Occlusion refinement: narrow PRTS surfaces (<=540w or <=360h) never occlude; wide PRTS reports prtsOccluded >=45% (exempted during calibrationPreview) while third-party windows still set occluded >=15%
   assert.equal(DEFAULT_CALIBRATION_MS, 8000);
   const occludedSection = PS_VIEWPORT_WATCHER_SCRIPT.slice(
     PS_VIEWPORT_WATCHER_SCRIPT.indexOf('static bool IsOccluded'),
     PS_VIEWPORT_WATCHER_SCRIPT.indexOf('public static void Run'),
   );
   assert.match(occludedSection, /bool ownProcess = \(pid == gamePid\) \|\| \(renderPid != 0 && pid == renderPid\);/);
-  assert.doesNotMatch(occludedSection, /prtsPid/);
+  assert.match(occludedSection, /out bool prtsOccluded/);
+  assert.match(occludedSection, /ww <= 540 \|\| wh <= 360/);
+  assert.match(occludedSection, /clientArea \* 45L/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /\\"prtsOccluded\\":/);
 
   // P1-4: index.html suppresses #app-startup synchronously before first paint for ?game-overlay=1 and ?hud=1
   const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
