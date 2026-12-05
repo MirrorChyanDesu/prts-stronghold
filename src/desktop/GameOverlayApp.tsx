@@ -33,7 +33,7 @@ export function buildDemoOverlayPayload(uiScale = 100): GameOverlayRenderPayload
       kind: 'equip',
       name: '终极维式重锤',
       tier: 'key',
-      badge: '★ 关键',
+      badge: '★ 必拿核心',
       subtag: '',
     },
     {
@@ -41,7 +41,7 @@ export function buildDemoOverlayPayload(uiScale = 100): GameOverlayRenderPayload
       kind: 'operator',
       name: '风絮',
       tier: 'triple',
-      badge: '★ 差1精锐!',
+      badge: '🔥 差1精锐!',
       subtag: '已有2 · 余6',
     },
     {
@@ -49,7 +49,7 @@ export function buildDemoOverlayPayload(uiScale = 100): GameOverlayRenderPayload
       kind: 'operator',
       name: '仇白',
       tier: 'track',
-      badge: '★ 追踪',
+      badge: '🎯 阵容目标',
       subtag: '已有1 · 余10',
     },
     {
@@ -57,7 +57,7 @@ export function buildDemoOverlayPayload(uiScale = 100): GameOverlayRenderPayload
       kind: 'operator',
       name: '余',
       tier: 'covenant',
-      badge: '可抓·炎',
+      badge: '⚡ 凑·炎',
       subtag: '余9',
     },
     {
@@ -65,7 +65,7 @@ export function buildDemoOverlayPayload(uiScale = 100): GameOverlayRenderPayload
       kind: 'operator',
       name: '砾',
       tier: 'hold',
-      badge: '卡普·勿合',
+      badge: '🔒 卡普勿合',
       subtag: '已有2 · 余8',
     },
   ];
@@ -320,7 +320,6 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
             effectiveUiScale,
             overlayTheme,
           );
-          const showBrackets = marker.tier === 'triple' || marker.tier === 'key' || marker.tier === 'track';
           return (
             <div
               key={`${marker.visualSlot}:${marker.kind}:${marker.name}`}
@@ -335,17 +334,15 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                 height: `${rect.height}px`,
               }}
             >
-              {showBrackets && (
-                <>
-                  <i className="go-corner is-tl" aria-hidden="true" />
-                  <i className="go-corner is-tr" aria-hidden="true" />
-                  <i className="go-corner is-bl" aria-hidden="true" />
-                  <i className="go-corner is-br" aria-hidden="true" />
-                </>
-              )}
-              <span className="go-badge" data-tier={marker.tier}>
-                {marker.badge}
-              </span>
+              <i className="go-corner is-tl" aria-hidden="true" />
+              <i className="go-corner is-tr" aria-hidden="true" />
+              <i className="go-corner is-bl" aria-hidden="true" />
+              <i className="go-corner is-br" aria-hidden="true" />
+              <div className="go-callout" data-tier={marker.tier}>
+                <span className="go-callout-badge">{marker.badge}</span>
+                <span className="go-callout-name">{marker.name}</span>
+                <i className="go-callout-arrow" aria-hidden="true" />
+              </div>
               {marker.subtag && (
                 <span className="go-subtag">
                   {marker.subtag}
@@ -373,6 +370,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
             <i className="go-corner is-br" aria-hidden="true" />
             <span className="go-upgrade-badge">
               升本 → {upgradeTargetLevel}级
+              <i className="go-callout-arrow" aria-hidden="true" />
             </span>
           </div>
         )}

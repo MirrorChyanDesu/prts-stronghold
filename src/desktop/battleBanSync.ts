@@ -650,6 +650,18 @@ export function reducePacketIntoBanSyncState(
   };
 }
 
+/**
+ * 拦截旧版 3.1.x 底壳在 OCR 确认 `validOpening` 之前发出的瞬时 auto scanning 探测事件，
+ * 避免游戏主界面 Live2D 等非盟约画面反复闪烁「监测到新局 → 检测 Ban 位中…」。
+ * 手动/剪贴板扫描以及已确认部分 1/3 画面的滚动补扫（含「补」或未完结且已录 >0 项）正常放行。
+ */
+export function isUnverifiedAutoScanningState(ocr: CovenantOcrState): boolean {
+  if (ocr.status !== 'scanning' || ocr.source !== 'auto') return false;
+  if ((ocr.stageLabel ?? '').includes('补')) return false;
+  const seenCount = Array.isArray(ocr.seenCovenants) ? ocr.seenCovenants.length : 0;
+  return seenCount === 0 || Boolean(ocr.complete);
+}
+
 export function useBattleBanSync(
   onSync: (payload: BanSyncPayload) => void,
   options?: { externalFeed?: ReportFeed | null },
@@ -784,6 +796,9 @@ export function useBattleBanSync(
     const acceptOcr = (rawOcr: CovenantOcrState, opts?: { fromHydrate?: boolean }) => {
       if (!mounted) return;
       const ocr = upgradeLegacySoloOcrState(rawOcr);
+      if (isUnverifiedAutoScanningState(ocr)) {
+        return;
+      }
       const prevOcrStatus = prevOcrStatusRef.current;
       prevOcrStatusRef.current = ocr.status;
       const canApplyOcr = (ocr.status === 'ready' || ocr.status === 'incomplete')

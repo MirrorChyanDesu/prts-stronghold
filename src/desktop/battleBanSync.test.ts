@@ -6,6 +6,7 @@ import {
   catchUpGuideRoundOnExpand,
   decideBanSyncAction,
   deriveBanScanDisplay,
+  isUnverifiedAutoScanningState,
   normalizeBanSignature,
   readLightBattleSyncMeta,
   reconcileLiveGuideRound,
@@ -982,4 +983,55 @@ test('deriveBanScanDisplay maps all 4-stage auto-ban phases, legacy visual chore
     stepIndex: -1,
     pill: null,
   });
+});
+
+test('isUnverifiedAutoScanningState suppresses transient pre-OCR auto probes while preserving manual scans and scroll-supplements', () => {
+  const mk = (overrides: Partial<CovenantOcrState>): CovenantOcrState => ({
+    id: '',
+    status: 'scanning',
+    source: 'auto',
+    message: '',
+    progress: 26,
+    stageLabel: '监测到新局',
+    complete: false,
+    bannedCovenants: [],
+    seenCovenants: [],
+    missingCovenants: [],
+    shortcutAvailable: true,
+    ...overrides,
+  });
+
+  // Unverified pre-OCR auto probes (26% detected / 64% scanning) with empty seenCovenants -> suppressed!
+  assert.equal(isUnverifiedAutoScanningState(mk({ progress: 26, stageLabel: '监测到新局', seenCovenants: [] })), true);
+  assert.equal(isUnverifiedAutoScanningState(mk({ progress: 64, stageLabel: '检测 Ban 位中…', seenCovenants: [] })), true);
+  // Post-match-1 re-armed probe on legacy 3.1.x shell (complete still true from Match 1) -> also suppressed!
+  assert.equal(isUnverifiedAutoScanningState(mk({
+    progress: 26,
+    stageLabel: '监测到新局',
+    complete: true,
+    seenCovenants: Array.from({ length: 26 }, (_, i) => `cov-${i}`),
+  })), true);
+
+  // Manual & clipboard scanning -> NEVER suppressed
+  assert.equal(isUnverifiedAutoScanningState(mk({ source: 'manual', stageLabel: '正在截取游戏画面…', seenCovenants: [] })), false);
+  assert.equal(isUnverifiedAutoScanningState(mk({ source: 'clipboard', stageLabel: '读取剪贴板截图', seenCovenants: [] })), false);
+
+  // Auto scroll-supplement after partial 1/3 confirmation -> NEVER suppressed
+  assert.equal(isUnverifiedAutoScanningState(mk({
+    source: 'auto',
+    progress: 34,
+    stageLabel: '自动补扫中（已录 16/26）',
+    seenCovenants: [],
+  })), false);
+  assert.equal(isUnverifiedAutoScanningState(mk({
+    source: 'auto',
+    progress: 62,
+    stageLabel: '自动补扫中（已录 16/26）',
+    seenCovenants: Array.from({ length: 16 }, (_, i) => `cov-${i}`),
+  })), false);
+
+  // Final / non-scanning states -> NEVER suppressed
+  assert.equal(isUnverifiedAutoScanningState(mk({ status: 'ready', seenCovenants: ['炎'] })), false);
+  assert.equal(isUnverifiedAutoScanningState(mk({ status: 'incomplete', seenCovenants: ['炎'] })), false);
+  assert.equal(isUnverifiedAutoScanningState(mk({ status: 'idle', source: 'none' })), false);
 });

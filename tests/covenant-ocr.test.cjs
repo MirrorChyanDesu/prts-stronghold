@@ -1416,7 +1416,8 @@ test('fade-in miss avoids 6s deadlock, fastRetryMs auto-rescues, and leaving for
     ocrRunner: {
       recognizePng: async (buf) => {
         ocrCalls++;
-        if (buf.toString('utf8') === 'fade') return { lines: [] };
+        // Real mid-fade into 1/3 screen: header visible, badges not yet readable -> triggers fastRetry without miss cooldown
+        if (buf.toString('utf8') === 'fade') return { lines: std.lines.slice(0, 1) };
         return { lines: std.lines };
       },
       stop: () => {},
@@ -1426,10 +1427,11 @@ test('fade-in miss avoids 6s deadlock, fastRetryMs auto-rescues, and leaving for
     fastRetryMs: 0,
   });
   try {
-    // 1. Fade-in frame misses (!validOpening)
+    // 1. Fade-in frame misses (!validOpening) silently without emitting premature auto scanning
     await ocr.pollOnce();
     assert.equal(ocrCalls, 1);
     assert.equal(handlers.get('covenant-ocr-get')(event).status, 'idle');
+    assert.equal(published.filter(s => s.status === 'scanning').length, 0);
 
     // 2. Immediately next frame clears -> NO 6s freeze, recognized at once!
     phase = 'clear';
@@ -1437,7 +1439,7 @@ test('fade-in miss avoids 6s deadlock, fastRetryMs auto-rescues, and leaving for
     assert.equal(ocrCalls, 2);
     assert.equal(handlers.get('covenant-ocr-get')(event).status, 'ready');
     assert.deepEqual(handlers.get('covenant-ocr-get')(event).bannedCovenants, ['炎', '精准']);
-    assert.ok(published.some(s => s.status === 'scanning' && s.source === 'auto'));
+    assert.equal(published.filter(s => s.status === 'scanning').length, 0);
     assert.equal(published.filter(s => s.status === 'ready').length, 1);
 
     // 3. Leave for only 2 dark ticks then return -> stays locked (no redundant OCR)
@@ -1497,7 +1499,7 @@ test('fade-in miss avoids 6s deadlock, fastRetryMs auto-rescues, and leaving for
         fastCalls++;
         if (buf.toString('utf8') === 'fade') {
           fastPhase = 'clear';
-          return { lines: [] };
+          return { lines: std.lines.slice(0, 1) };
         }
         return { lines: std.lines };
       },
@@ -1523,7 +1525,7 @@ test('fade-in miss avoids 6s deadlock, fastRetryMs auto-rescues, and leaving for
     fastOcr.dispose();
   }
 
-  // Part C: Static non-opening green screen locks after 2nd miss via fastRetryMs and stops repeating OCR
+  // Part C: Static non-opening green screen (0 covenants, no header) locks IMMEDIATELY on 1st miss with NO wasted fastRetry
   let staticCalls = 0;
   const staticHandlers = new Map();
   const staticOcr = installCovenantOcr({
@@ -1558,13 +1560,10 @@ test('fade-in miss avoids 6s deadlock, fastRetryMs auto-rescues, and leaving for
   });
   try {
     await staticOcr.pollOnce();
-    const deadline = Date.now() + 1000;
-    while (staticCalls < 2 && Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 15));
-    }
-    assert.equal(staticCalls, 2);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(staticCalls, 1);
     await staticOcr.pollOnce();
-    assert.equal(staticCalls, 2);
+    assert.equal(staticCalls, 1);
   } finally {
     staticOcr.dispose();
   }
@@ -1733,32 +1732,19 @@ test('pollOnce emits two-stage auto-scanning progress (detected -> scanning) and
   });
 
   try {
-    // 1. From idle -> emits Stage 1 ('监测到新局' @ 26%) before 1080p capture AND Stage 2 ('检测 Ban 位中…' @ 64%) before recognizePng -> miss restores exact idle state
+    // 1. From idle -> stays completely SILENT before OCR confirms validOpening (NEVER flashes scanning on miss!)
     await ocr.pollOnce();
     assert.equal(stage1Snapshots.length, 1);
-    assert.equal(stage1Snapshots[0].status, 'scanning');
-    assert.equal(stage1Snapshots[0].source, 'auto');
-    assert.equal(stage1Snapshots[0].progress, 26);
-    assert.equal(stage1Snapshots[0].stageLabel, '监测到新局');
-
+    assert.equal(stage1Snapshots[0].status, 'idle');
     assert.equal(scanningSnapshots.length, 1);
-    assert.equal(scanningSnapshots[0].status, 'scanning');
-    assert.equal(scanningSnapshots[0].source, 'auto');
-    assert.equal(scanningSnapshots[0].progress, 64);
-    assert.equal(scanningSnapshots[0].stageLabel, '检测 Ban 位中…');
-
+    assert.equal(scanningSnapshots[0].status, 'idle');
     assert.equal(getState().status, 'idle');
     assert.equal(getState().source, 'none');
     assert.equal(getState().progress, 0);
-    assert.equal(published[0].status, 'scanning');
-    assert.equal(published[0].progress, 26);
-    assert.equal(published[0].stageLabel, '监测到新局');
-    assert.equal(published[1].status, 'scanning');
-    assert.equal(published[1].progress, 64);
-    assert.equal(published[1].stageLabel, '检测 Ban 位中…');
-    assert.equal(published[2].status, 'idle');
+    assert.equal(published.length, 0);
 
-    // 2. Establish stable incomplete (10/26) state
+    // 2. Reset clears miss cooldown, then establish stable incomplete (10/26) state
+    handlers.get('covenant-ocr-reset')(event);
     mode = 'solo10';
     activeThumb = thumb2;
     await ocr.pollOnce();
@@ -1915,11 +1901,9 @@ test('solo 5v5 two-row opening completes single missing core (炎), accepts firs
 
   try {
     await ocr.pollOnce();
-    assert.equal(stage2States[0].status, 'scanning');
-    assert.equal(stage2States[0].source, 'auto');
-    assert.equal(stage2States[0].progress, 64);
-    assert.equal(stage2States[0].stageLabel, '检测 Ban 位中…');
-    assert.ok(published.some(s => s.status === 'scanning' && s.progress === 26 && s.stageLabel === '监测到新局'));
+    // Initial probe stays silent before validOpening is confirmed by OCR (frontend handles 4-stage visual choreography)
+    assert.equal(stage2States[0].status, 'idle');
+    assert.equal(published.filter(s => s.status === 'scanning').length, 0);
 
     const afterFirst = getState();
     assert.equal(afterFirst.status, 'incomplete');
@@ -2031,8 +2015,7 @@ test('pollOnce screen-first fast path skips window enumeration on dual-monitor m
     await ocr.pollOnce();
     assert.deepEqual(requestedTypes, ['screen', 'screen']);
     assert.deepEqual(recognizedPayloads, ['screen-2-game']);
-    assert.ok(published.some(s => s.status === 'scanning' && s.progress === 26 && s.stageLabel === '监测到新局'));
-    assert.ok(published.some(s => s.status === 'scanning' && s.progress === 64 && s.stageLabel === '检测 Ban 位中…'));
+    assert.equal(published.filter(s => s.status === 'scanning').length, 0);
     const readyScreen = handlers.get('covenant-ocr-get')(event);
     assert.equal(readyScreen.status, 'ready');
     assert.deepEqual(readyScreen.bannedCovenants, ['萨尔贡', '卡西米尔', '奥术']);
@@ -2174,13 +2157,10 @@ test('single-display auto-poll avoids self-OCR on PRTS screen, and multi-display
       fastRetryMs: 15,
     });
     try {
-      // First poll misses on Screen 2 (PRTS display '10' is never touched!) and fastRetry runs 2nd miss -> Screen 2 gets locked per-source
+      // First poll misses on Screen 2 (0 covenants, no header -> PRTS display '10' is never touched!) -> locks & cools down immediately with NO wasted fastRetry
       await ocr.pollOnce();
-      const deadline = Date.now() + 1000;
-      while (recognized.length < 2 && Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, 15));
-      }
-      assert.deepEqual(recognized, ['static-green-web', 'static-green-web']);
+      await new Promise(resolve => setTimeout(resolve, 60));
+      assert.deepEqual(recognized, ['static-green-web']);
       assert.equal(handlers.get('covenant-ocr-get')(event).status, 'idle');
 
       // Game opens 1/3 on Screen 3 -> Screen 2 does NOT shadow Screen 3!
@@ -2388,11 +2368,11 @@ test('rearmedAfterLeave cleanly replaces Match 1 complete state with Match 2 Sol
     await ocr.pollOnce();
     assert.equal(getState().complete, true);
 
-    // 3. Enter Match 2 Solo 10/26 with IDENTICAL 5 core bans (conflictsBefore === 0!) -> publishes 10/26 incomplete cleanly!
+    // 3. Enter Match 2 Solo 10/26 with IDENTICAL 5 core bans (conflictsBefore === 0!) -> silent pre-OCR probe, publishes 10/26 incomplete cleanly!
     published.length = 0;
     scene = 'm2-core';
     await ocr.pollOnce();
-    assert.ok(published.some(s => s.status === 'scanning' && s.stageLabel === '监测到新局'));
+    assert.equal(published.filter(s => s.status === 'scanning').length, 0);
     const afterM2Core = getState();
     assert.equal(afterM2Core.status, 'incomplete');
     assert.equal(afterM2Core.complete, false);
@@ -2557,6 +2537,145 @@ test('Solo sub-grid inference handles scrolled sub-only screens & split 2-row co
     assert.equal(finalState.bannedCovenants.includes('炎'), false, 'active 炎 must not be falsely banned on fade-in first frame');
     assert.equal(finalState.bannedCovenants.includes('乌萨斯'), true);
     assert.equal(finalState.bannedCovenants.includes('精准'), true);
+  } finally {
+    ocr.dispose();
+  }
+});
+
+test('Main Menu Live2D false-positive gate rejects bright/warm lobbies and silent pollOnce enforces cooldown on animated dark non-covenant screens', async () => {
+  // 1. Simulated Arknights Main Lobby (emeraldRatio ~ 0.04, darkRatio ~ 0.35, brightRatio ~ 0.22) MUST be rejected by looksLikeCovenantScreen
+  const lobbyW = 320;
+  const lobbyH = 180;
+  const lobbyBgra = Buffer.alloc(lobbyW * lobbyH * 4, 0);
+  for (let y = 0; y < lobbyH; y++) {
+    for (let x = 0; x < lobbyW; x++) {
+      const off = (y * lobbyW + x) * 4;
+      const frac = x / lobbyW;
+      if (frac < 0.045) {
+        // ~4% cyan/emerald UI highlights
+        lobbyBgra[off] = 180; lobbyBgra[off + 1] = 200; lobbyBgra[off + 2] = 40; lobbyBgra[off + 3] = 255;
+      } else if (frac < 0.40) {
+        // ~35% dark UI panels
+        lobbyBgra[off] = 30; lobbyBgra[off + 1] = 28; lobbyBgra[off + 2] = 24; lobbyBgra[off + 3] = 255;
+      } else if (frac < 0.63) {
+        // ~23% bright lobby art/text (Terminal / Squads / 73 SANITY)
+        lobbyBgra[off] = 232; lobbyBgra[off + 1] = 236; lobbyBgra[off + 2] = 240; lobbyBgra[off + 3] = 255;
+      } else {
+        // Midtone background
+        lobbyBgra[off] = 110; lobbyBgra[off + 1] = 112; lobbyBgra[off + 2] = 115; lobbyBgra[off + 3] = 255;
+      }
+    }
+  }
+  assert.equal(looksLikeCovenantScreen(lobbyBgra, lobbyW, lobbyH).match, false, 'Main lobby with brightRatio ~ 0.22 and darkRatio ~ 0.35 must be rejected');
+
+  // 2. Warm-tinted screen (warmRatio > 0.10) must also be rejected
+  const warmBgra = createDarkBgra(lobbyW, lobbyH);
+  for (let y = 0; y < lobbyH; y++) {
+    for (let x = 0; x < lobbyW; x++) {
+      const off = (y * lobbyW + x) * 4;
+      const frac = x / lobbyW;
+      if (frac < 0.04) {
+        warmBgra[off] = 180; warmBgra[off + 1] = 200; warmBgra[off + 2] = 35;
+      } else if (frac < 0.22) {
+        warmBgra[off] = 40; warmBgra[off + 1] = 80; warmBgra[off + 2] = 195;
+      }
+    }
+  }
+  assert.equal(looksLikeCovenantScreen(warmBgra, lobbyW, lobbyH).match, false, 'Warm-tinted screen must be rejected');
+
+  // 3. Even if a dark non-covenant screen (darkRatio ~ 0.70, brightRatio ~ 0.02, 0 covenants in OCR)
+  // passes Stage 1 and animates (changing fingerprint every tick), pollOnce NEVER publishes scanning,
+  // enforces 2800ms sourceMissCooldownUntil across changing fingerprints, and does NOT trigger fastRetry!
+  const makeAnimatedDarkFrame = (shiftPx) => {
+    const buf = createDarkBgra(320, 180);
+    for (let y = 0; y < 180; y++) {
+      for (let x = 0; x < 320; x++) {
+        const off = (y * 320 + x) * 4;
+        if (x >= 20 + shiftPx && x < 36 + shiftPx && y >= 40 && y < 140) {
+          // ~2-3% emerald strip shifting every tick (simulated Live2D drift)
+          buf[off] = 175; buf[off + 1] = 205; buf[off + 2] = 25;
+        } else if (x >= 200 && x < 260 && y >= 40 && y < 140) {
+          // Midtone gray area (~22% non-dark, leaving ~75% dark, ~0% bright)
+          buf[off] = 100; buf[off + 1] = 100; buf[off + 2] = 100;
+        }
+      }
+    }
+    return buf;
+  };
+  const frameA = makeAnimatedDarkFrame(0);
+  const frameB = makeAnimatedDarkFrame(6);
+  const frameC = makeAnimatedDarkFrame(12);
+  const gateA = looksLikeCovenantScreen(frameA, 320, 180);
+  const gateB = looksLikeCovenantScreen(frameB, 320, 180);
+  assert.equal(gateA.match, true);
+  assert.equal(gateB.match, true);
+  assert.notEqual(gateA.fingerprint, gateB.fingerprint);
+
+  let tick = 0;
+  let ocrCalls = 0;
+  const published = [];
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: (_ch, payload) => published.push({ ...payload }) };
+  const event = { sender: webContents, senderFrame: mainFrame };
+
+  const ocr = installCovenantOcr({
+    mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    desktopCapturer: {
+      getSources: async ({ thumbnailSize }) => {
+        const small = thumbnailSize.width <= 480;
+        const frames = [frameA, frameB, frameC];
+        const f = frames[Math.min(tick, frames.length - 1)];
+        return [{
+          id: 'window:2:0',
+          name: '明日方舟',
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => (small ? { width: 320, height: 180 } : { width: 1920, height: 1080 }),
+            toBitmap: () => (small ? f : createDarkBgra(1920, 1080)),
+            toPNG: () => Buffer.from(`anim-${tick}`),
+          },
+        }];
+      },
+    },
+    ocrRunner: {
+      recognizePng: async () => {
+        ocrCalls++;
+        return { lines: [] };
+      },
+      stop: () => {},
+    },
+    captureSettleMs: 0,
+    autoPollMs: 60_000,
+    fastRetryMs: 15,
+    missCooldownMs: 2800,
+  });
+
+  try {
+    tick = 0;
+    await ocr.pollOnce();
+    await new Promise(resolve => setTimeout(resolve, 60));
+    // First miss ran OCR once, did NOT schedule fastRetry, and NEVER emitted scanning!
+    assert.equal(ocrCalls, 1);
+    assert.equal(published.filter(s => s.status === 'scanning').length, 0);
+    assert.equal(handlers.get('covenant-ocr-get')(event).status, 'idle');
+
+    // Subsequent ticks with DIFFERENT fingerprints within 2800ms cooldown MUST skip OCR completely!
+    tick = 1;
+    await ocr.pollOnce();
+    tick = 2;
+    await ocr.pollOnce();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(ocrCalls, 1);
+    assert.equal(published.length, 0);
+
+    // Explicit reset clears cooldown so next poll runs cleanly
+    handlers.get('covenant-ocr-reset')(event);
+    tick = 2;
+    await ocr.pollOnce();
+    assert.equal(ocrCalls, 2);
+    assert.equal(published.filter(s => s.status === 'scanning').length, 0);
   } finally {
     ocr.dispose();
   }

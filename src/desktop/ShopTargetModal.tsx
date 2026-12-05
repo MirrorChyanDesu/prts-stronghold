@@ -213,7 +213,7 @@ const CatalogEquipCard = React.memo<EquipCardProps>(({ item, selectedMode, onSel
 // ---------- Inline Compact Bar (for MetaCompsView / DesktopCompGuide / LiteCockpitView) ----------
 
 export interface ShopTargetInlineBarProps {
-  variant: 'picker' | 'guide' | 'lite';
+  variant: 'picker' | 'guide' | 'lite' | 'drawer';
   enabled: boolean;
   onToggleEnabled: (next: boolean) => void;
   onOpenModal: () => void;
@@ -239,7 +239,7 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
   safeGpu = false,
   className = '',
 }) => {
-  const previewMax = variant === 'guide' ? 3 : 4;
+  const previewMax = variant === 'guide' ? 10 : variant === 'lite' ? 4 : 3;
   const previewTargets = targets.slice(0, previewMax);
   const overflowCount = Math.max(0, targets.length - previewTargets.length);
 
@@ -278,8 +278,11 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
           </span>
         ) : (
           <div className="st-inline-chips">
+            {hasExplicitComp && (
+              <span className="st-mini-sync-tag">跟随本阶</span>
+            )}
             {previewTargets.map(item => (
-              <span key={`${item.kind}:${item.id}`} className="st-mini-chip" data-mode={item.mode}>
+              <span key={`${item.kind}:${item.id}`} className="st-mini-chip" data-mode={item.mode} data-kind={item.kind}>
                 {item.mode === 'key' ? '★' : ''}
                 {item.name}
               </span>
@@ -463,6 +466,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
 
   const effectiveRound = round ?? report?.current ?? 1;
   const showCompSync = isFullMode && hasExplicitComp && Boolean(comp);
+  const activeCompId = showCompSync && comp?.id ? comp.id : undefined;
 
   const compTargets = useMemo<ShopTargetEntry[]>(
     () => deriveCompShopTargets({
@@ -495,8 +499,18 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
   );
 
   const resolvedTargets = useMemo(
-    () => mergeShopTargets(compTargets, userState, wishlist, report),
-    [compTargets, userState, wishlist, report],
+    () => mergeShopTargets(compTargets, userState, wishlist, report, {
+      hasExplicitComp: showCompSync,
+      compId: activeCompId,
+    }),
+    [compTargets, userState, wishlist, report, showCompSync, activeCompId],
+  );
+
+  const activeCovenants = useMemo(
+    () => (activeCompId
+      ? (userState.compOverrides?.[activeCompId]?.covenants ?? [])
+      : userState.covenants),
+    [activeCompId, userState.compOverrides, userState.covenants],
   );
 
   const activeModeByOpKey = useMemo(() => {
@@ -529,11 +543,18 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
     [report],
   );
 
-  const hasOverrides = userState.mutedIds.length > 0 || userState.customEntries.length > 0;
+  const activeCompOverride = activeCompId ? userState.compOverrides?.[activeCompId] : undefined;
+  const hasOverrides = activeCompId
+    ? Boolean(
+        (activeCompOverride?.mutedIds.length ?? 0) > 0
+        || (activeCompOverride?.customEntries.length ?? 0) > 0
+        || (activeCompOverride?.covenants.length ?? 0) > 0,
+      )
+    : (userState.mutedIds.length > 0 || userState.customEntries.length > 0);
   const wishlistCount = (wishlist?.chars.length ?? 0) + (wishlist?.traps.length ?? 0);
   const hasAnyClearable = userState.customEntries.length > 0 || userState.covenants.length > 0 || wishlistCount > 0;
   const canSavePreset = userState.presets.length < MAX_SHOP_TARGET_PRESETS
-    && (resolvedTargets.length > 0 || userState.covenants.length > 0);
+    && (resolvedTargets.length > 0 || activeCovenants.length > 0);
   const hasQuickRowContent = showCompSync
     || boardAnyCount > 0
     || userState.presets.length > 0
@@ -574,36 +595,37 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
     const isCurrentlyActive = activeModeByOpKey.has(item.id) || activeModeByOpKey.has(normalizeOperatorName(item.name));
     const next = toggleShopTargetEntry(
       { id: item.id, kind: 'operator', name: item.name, tier: item.tier },
-      { matchKey, compDerivedIds: compTargetIdSet, isCurrentlyActive },
+      { matchKey, compDerivedIds: compTargetIdSet, isCurrentlyActive, compId: activeCompId },
     );
     setUserState(next);
-  }, [activeModeByOpKey, matchKey, compTargetIdSet]);
+  }, [activeModeByOpKey, matchKey, compTargetIdSet, activeCompId]);
 
   const handleToggleEquip = useCallback((item: CatalogEquipItem) => {
     const isCurrentlyActive = activeModeByEquipKey.has(item.id) || activeModeByEquipKey.has(item.name);
     const next = toggleShopTargetEntry(
       { id: item.id, kind: 'equip', name: item.name, tier: item.tier },
-      { matchKey, compDerivedIds: compTargetIdSet, isCurrentlyActive },
+      { matchKey, compDerivedIds: compTargetIdSet, isCurrentlyActive, compId: activeCompId },
     );
     setUserState(next);
-  }, [activeModeByEquipKey, matchKey, compTargetIdSet]);
+  }, [activeModeByEquipKey, matchKey, compTargetIdSet, activeCompId]);
 
   const handleCyclePill = useCallback((entry: ResolvedShopTargetEntry) => {
-    setUserState(cycleShopTargetMode(entry, { matchKey }));
-  }, [matchKey]);
+    setUserState(cycleShopTargetMode(entry, { matchKey, compId: activeCompId }));
+  }, [matchKey, activeCompId]);
 
   const handleRemovePill = useCallback((entry: ResolvedShopTargetEntry) => {
     setUserState(removeOrMuteShopTarget(entry, {
       matchKey,
       isCompDerived: entry.source === 'comp' || compTargetIdSet.has(entry.id),
+      compId: activeCompId,
     }));
-  }, [matchKey, compTargetIdSet]);
+  }, [matchKey, compTargetIdSet, activeCompId]);
 
   const handleSavePreset = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = presetName.trim();
     if (!trimmed) return;
-    const next = saveShopTargetPreset(trimmed, resolvedTargets, userState.covenants);
+    const next = saveShopTargetPreset(trimmed, resolvedTargets, activeCovenants);
     setUserState(next);
     setPresetName('');
     setSavingPreset(false);
@@ -628,8 +650,8 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
   }, [tierFilter, query]);
 
   const selectedSubCovenants = useMemo(
-    () => SUB_COVENANTS.filter(c => userState.covenants.includes(c.name)),
-    [userState.covenants],
+    () => SUB_COVENANTS.filter(c => activeCovenants.includes(c.name)),
+    [activeCovenants],
   );
 
   if (!open) return null;
@@ -712,7 +734,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                     <button
                       type="button"
                       className="st-action-chip"
-                      onClick={() => setUserState(resetShopTargetOverrides(matchKey))}
+                      onClick={() => setUserState(resetShopTargetOverrides(matchKey, { compId: activeCompId }))}
                     >
                       <RotateCcw size={12} />
                       <span>恢复默认</span>
@@ -722,7 +744,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                     <button
                       type="button"
                       className="st-action-chip is-accent"
-                      onClick={() => setUserState(trackBoardNonGoldenOperators(report, { matchKey, nonGoldenOnly: true }))}
+                      onClick={() => setUserState(trackBoardNonGoldenOperators(report, { matchKey, nonGoldenOnly: true, compId: activeCompId }))}
                     >
                       <Zap size={12} />
                       <span>盯场上未精锐 ({boardNonGoldCount})</span>
@@ -882,7 +904,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                   <span className="st-cov-label">过渡可抓盟约</span>
                   <div className="st-cov-chips">
                     {CORE_COVENANTS.map(cov => {
-                      const active = userState.covenants.includes(cov.name);
+                      const active = activeCovenants.includes(cov.name);
                       const banned = bannedCovSet.has(cov.name);
                       return (
                         <button
@@ -891,7 +913,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                           className="st-cov-chip"
                           aria-pressed={active}
                           data-banned={banned ? '1' : '0'}
-                          onClick={() => setUserState(toggleShopTargetCovenant(cov.name))}
+                          onClick={() => setUserState(toggleShopTargetCovenant(cov.name, { compId: activeCompId }))}
                           title={banned ? `${cov.name}（本局受限）` : `商店刷出「${cov.name}」干员时提示可抓`}
                         >
                           {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
@@ -906,7 +928,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                         className="st-cov-chip is-sub"
                         aria-pressed={true}
                         data-banned={bannedCovSet.has(cov.name) ? '1' : '0'}
-                        onClick={() => setUserState(toggleShopTargetCovenant(cov.name))}
+                        onClick={() => setUserState(toggleShopTargetCovenant(cov.name, { compId: activeCompId }))}
                       >
                         {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
                         <span>{cov.name}</span>
@@ -935,7 +957,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                 {showSubCovenants && (
                   <div className="st-cov-sub-row">
                     {SUB_COVENANTS.map(cov => {
-                      const active = userState.covenants.includes(cov.name);
+                      const active = activeCovenants.includes(cov.name);
                       const banned = bannedCovSet.has(cov.name);
                       return (
                         <button
@@ -944,7 +966,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                           className="st-cov-chip is-sub"
                           aria-pressed={active}
                           data-banned={banned ? '1' : '0'}
-                          onClick={() => setUserState(toggleShopTargetCovenant(cov.name))}
+                          onClick={() => setUserState(toggleShopTargetCovenant(cov.name, { compId: activeCompId }))}
                         >
                           {isFullMode && <CovenantEmblemSvg name={cov.name} size={13} />}
                           <span>{cov.name}</span>
@@ -1118,7 +1140,7 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
                     checked={effectivePrefs.autoTriple}
                     onChange={e => applyPrefPatch({ autoTriple: e.target.checked })}
                   />
-                  <span>场上已有 2 张同名普通卡自动升格金框「差1精锐」</span>
+                  <span>目标干员场上已有 2 张普通卡时自动升格金框「差1精锐」</span>
                 </label>
 
                 <label className="st-check-item">

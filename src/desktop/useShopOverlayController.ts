@@ -15,6 +15,7 @@ import {
   normalizeShopOverlayPrefs,
   readLocalShopOverlayPrefs,
   readShopTargetUserState,
+  resetCompTargetOverrides,
   seedWishlistFromShopTargets,
   subscribeShopTargets,
   writeLocalShopOverlayPrefs,
@@ -65,6 +66,16 @@ export interface ShopOverlayController {
   updatePrefs: (patch: Partial<ShopOverlayPrefs>) => Promise<GameOverlayBridgeState | null>;
   triggerCalibration: (durationMs?: number) => Promise<GameOverlayBridgeState | null>;
   barState: ShopOverlayBarState;
+}
+
+export function resolveCompTransitionResetId(
+  prev: { showCompSync: boolean; compId: string },
+  next: { showCompSync: boolean; compId: string },
+): string | null {
+  if (!next.showCompSync || !next.compId) return null;
+  if (!prev.showCompSync) return next.compId;
+  if (prev.compId && prev.compId !== next.compId) return next.compId;
+  return null;
 }
 
 export function useShopOverlayController(options: UseShopOverlayControllerOptions): ShopOverlayController {
@@ -136,6 +147,41 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
   const matchKey = useMemo(() => buildDeckMatchKey(liveReport), [liveReport]);
   const effectiveRound = round ?? liveReport?.current ?? 1;
   const showCompSync = effectiveMode === 'full' && hasExplicitComp && Boolean(comp);
+  const activeCompId = showCompSync && comp?.id ? comp.id : undefined;
+
+  // Automatically reset comp-scoped overrides whenever the user enters a comp (including cancel & re-select)
+  // or switches directly to another comp, keeping freestyle customEntries untouched.
+  const prevCompSyncRef = useRef<{ showCompSync: boolean; compId: string }>({
+    showCompSync,
+    compId: activeCompId ?? '',
+  });
+  const pendingCompResetId = resolveCompTransitionResetId(
+    prevCompSyncRef.current,
+    { showCompSync, compId: activeCompId ?? '' },
+  );
+  const effectiveUserState = useMemo(() => {
+    if (!pendingCompResetId || !userState.compOverrides?.[pendingCompResetId]) {
+      return userState;
+    }
+    const nextOverrides = { ...userState.compOverrides };
+    delete nextOverrides[pendingCompResetId];
+    return {
+      ...userState,
+      compOverrides: Object.keys(nextOverrides).length > 0 ? nextOverrides : undefined,
+    };
+  }, [pendingCompResetId, userState]);
+
+  useEffect(() => {
+    const next = { showCompSync, compId: activeCompId ?? '' };
+    const resetId = resolveCompTransitionResetId(prevCompSyncRef.current, next);
+    prevCompSyncRef.current = next;
+    if (resetId) {
+      const current = readShopTargetUserState();
+      if (current.compOverrides?.[resetId]) {
+        setUserState(resetCompTargetOverrides(resetId));
+      }
+    }
+  }, [showCompSync, activeCompId]);
 
   const compTargets = useMemo(
     () =>
@@ -166,10 +212,10 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
   // Auto-seed per-match DeckPool wishlist once from standby customEntries when match begins
   useEffect(() => {
     if (!matchKey || matchKey === 'none') return;
-    if (seedWishlistFromShopTargets(matchKey, userState)) {
+    if (seedWishlistFromShopTargets(matchKey, effectiveUserState)) {
       setWishTick(t => t + 1);
     }
-  }, [matchKey, userState]);
+  }, [matchKey, effectiveUserState]);
 
   const wishlist = useMemo(
     () => (matchKey && matchKey !== 'none' ? readPersistedWishlist(matchKey, true) : null),
@@ -177,8 +223,18 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
   );
 
   const resolvedTargets = useMemo(
-    () => mergeShopTargets(compTargets, userState, wishlist, liveReport),
-    [compTargets, userState, wishlist, liveReport],
+    () => mergeShopTargets(compTargets, effectiveUserState, wishlist, liveReport, {
+      hasExplicitComp: showCompSync,
+      compId: activeCompId,
+    }),
+    [compTargets, effectiveUserState, wishlist, liveReport, showCompSync, activeCompId],
+  );
+
+  const activeCovenants = useMemo(
+    () => (activeCompId
+      ? (effectiveUserState.compOverrides?.[activeCompId]?.covenants ?? [])
+      : effectiveUserState.covenants),
+    [activeCompId, effectiveUserState.compOverrides, effectiveUserState.covenants],
   );
 
   const payload = useMemo<GameOverlayRenderPayload>(
@@ -188,7 +244,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
         live: isLive,
         prefs,
         targets: resolvedTargets,
-        covenants: userState.covenants,
+        covenants: activeCovenants,
         hasExplicitComp: showCompSync,
         comp,
         round: effectiveRound,
@@ -202,7 +258,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
       isLive,
       prefs,
       resolvedTargets,
-      userState.covenants,
+      activeCovenants,
       showCompSync,
       comp,
       effectiveRound,
@@ -286,11 +342,11 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
       onToggleEnabled: toggleEnabled,
       onOpenModal: openModal,
       targets: resolvedTargets,
-      covenants: userState.covenants,
+      covenants: activeCovenants,
       shortcut: prefs.shortcut || DEFAULT_SHOP_OVERLAY_PREFS.shortcut,
       safeGpu,
     }),
-    [prefs.enabled, prefs.shortcut, toggleEnabled, openModal, resolvedTargets, userState.covenants, safeGpu],
+    [prefs.enabled, prefs.shortcut, toggleEnabled, openModal, resolvedTargets, activeCovenants, safeGpu],
   );
 
   return {
@@ -301,7 +357,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
     safeGpu,
     compTargetIds,
     resolvedTargets,
-    covenants: userState.covenants,
+    covenants: activeCovenants,
     payload,
     modalOpen,
     modalInitialView,

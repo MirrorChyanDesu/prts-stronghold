@@ -279,6 +279,8 @@ function looksLikeCovenantScreen(bgra, width, height) {
   let total = 0;
   let emerald = 0;
   let dark = 0;
+  let bright = 0;
+  let warm = 0;
   let hash = 2166136261;
   const stepX = Math.max(2, Math.floor(width / 96));
   const stepY = Math.max(2, Math.floor(height / 54));
@@ -295,14 +297,23 @@ function looksLikeCovenantScreen(bgra, width, height) {
       total++;
       if ((g > 110 && g - r > 55 && b - r > 35) || (g > 88 && g - r > 40 && b - r > 22)) emerald++;
       if (r < 56 && g < 64 && b < 68) dark++;
+      if (Math.max(r, g, b) > 212) bright++;
+      if (r > 155 && (r - g) > 45) warm++;
       hash = Math.imul(hash ^ ((r >> 3) << 10 | (g >> 3) << 5 | (b >> 3)), 16777619) >>> 0;
     }
   }
   if (!total) return { match: false, fingerprint: '' };
   const emeraldRatio = emerald / total;
   const darkRatio = dark / total;
+  const brightRatio = bright / total;
+  const warmRatio = warm / total;
   return {
-    match: emeraldRatio >= 0.004 && emeraldRatio <= 0.42 && darkRatio >= 0.28 && darkRatio <= 0.995,
+    match: emeraldRatio >= 0.004
+      && emeraldRatio <= 0.42
+      && darkRatio >= 0.46
+      && darkRatio <= 0.995
+      && brightRatio <= 0.12
+      && warmRatio <= 0.10,
     fingerprint: `${width}x${height}:${hash.toString(16)}`,
   };
 }
@@ -1083,6 +1094,7 @@ function installCovenantOcr({
   windowCaptureRetryMs = captureSettleMs > 0 ? 40 : 0,
   autoPollMs = AUTO_POLL_MS,
   fastRetryMs = autoPollMs <= 5000 ? Math.min(350, Math.max(120, Math.floor(autoPollMs * 0.4))) : 0,
+  missCooldownMs = 2800,
   warmupMs = ocrRunner ? 0 : 1500,
 }) {
   const runner = ocrRunner || createWinRtOcrRunner();
@@ -1094,6 +1106,7 @@ function installCovenantOcr({
   let autoPollEnabled = true;
   const lastAutoFingerprintBySource = new Map();
   const missStateBySource = new Map();
+  const sourceMissCooldownUntil = new Map();
   let autoIncompleteCount = 0;
   let lastIncompleteFingerprint = '';
   let lastAutoAppliedSignature = '';
@@ -1111,6 +1124,7 @@ function installCovenantOcr({
   function clearSourceFingerprints() {
     lastAutoFingerprintBySource.clear();
     missStateBySource.clear();
+    sourceMissCooldownUntil.clear();
   }
 
   function collectExcludedDisplayIds() {
@@ -1326,7 +1340,7 @@ function installCovenantOcr({
 
   async function captureForAutoPoll(
     thumbnailSize = { width: 1920, height: 1080 },
-    { preferredSourceKey = '', isFastRetry = false } = {},
+    { preferredSourceKey = '', isFastRetry = false, isAutoSupplement = false } = {},
   ) {
     const excludedDisplayIds = collectExcludedDisplayIds();
     if (typeof isSingleDisplay !== 'function' || Boolean(isSingleDisplay())) {
@@ -1360,6 +1374,12 @@ function installCovenantOcr({
       const gate = looksLikeCovenantScreen(bgra, size.width, size.height);
       if (!gate.match) continue;
       if (!preferredSourceKey || sourceKey !== preferredSourceKey) {
+        if (!isFastRetry && !isAutoSupplement) {
+          const cooldownUntil = sourceMissCooldownUntil.get(sourceKey) || 0;
+          if (Date.now() < cooldownUntil) {
+            continue;
+          }
+        }
         if (isSourceFingerprintSuppressed(sourceKey, gate.fingerprint, isFastRetry)) {
           const miss = missStateBySource.get(sourceKey);
           const isKnownMiss = Boolean(
@@ -1454,8 +1474,9 @@ function installCovenantOcr({
     let prevStableState = null;
     const run = (async () => {
       try {
+        const isAutoSupplement = !rearmedAfterLeave && accumulatedStates.size > 0 && !state.complete;
         // Stage 1：极轻量 320×180 缩略图门控，日常带宽降低 ~97%，未命中时不抓 1080p
-        const thumbCaptured = await captureForAutoPoll({ width: 320, height: 180 }, { isFastRetry });
+        const thumbCaptured = await captureForAutoPoll({ width: 320, height: 180 }, { isFastRetry, isAutoSupplement });
         if (disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
         if (!thumbCaptured) {
           handleNonGateTick();
@@ -1475,31 +1496,34 @@ function installCovenantOcr({
         }
         nonGateStreak = 0;
         const sourceKey = thumbCaptured.sourceKey || (thumbCaptured.isWindow ? 'window' : 'screen');
+        if (!isFastRetry && !isAutoSupplement) {
+          const cooldownUntil = sourceMissCooldownUntil.get(sourceKey) || 0;
+          if (Date.now() < cooldownUntil) {
+            return;
+          }
+        }
         if (isSourceFingerprintSuppressed(sourceKey, gate.fingerprint, isFastRetry)) {
           return;
         }
 
-        const isAutoSupplement = !rearmedAfterLeave && accumulatedStates.size > 0 && !state.complete;
-        if (!state.complete || rearmedAfterLeave || lastAutoFingerprintBySource.size === 0) {
+        // 仅在已确认处于部分「1/3」画面且正在滚动补扫时发送 scanning 进度；
+        // 未经 OCR 验证的新局探测保持完全静默，确认 validOpening 后由前端串联四段视觉过渡，杜绝主界面误触发闪烁。
+        if (isAutoSupplement) {
           prevStableState = { ...state };
           emittedAutoScanning = true;
           publish({
             status: 'scanning',
             source: 'auto',
-            progress: isAutoSupplement ? 34 : 26,
-            stageLabel: isAutoSupplement
-              ? `自动补扫中（已录 ${accumulatedStates.size}/26）`
-              : '监测到新局',
-            message: isAutoSupplement
-              ? `检测到画面滚动，正在自动补齐剩余盟约（已录 ${accumulatedStates.size}/26）…`
-              : '已监测到新局「1/3 确认本局信息」画面，正在拉取高清帧…',
+            progress: 34,
+            stageLabel: `自动补扫中（已录 ${accumulatedStates.size}/26）`,
+            message: `检测到画面滚动，正在自动补齐剩余盟约（已录 ${accumulatedStates.size}/26）…`,
           });
         }
 
         // Stage 2：屏优先快路径抓 1080p（优先锁定 Stage 1 命中的屏幕），未命中时回退游戏窗口，后台轮询始终保持窗口可见。
         const captured = await captureForAutoPoll(
           { width: 1920, height: 1080 },
-          { preferredSourceKey: sourceKey, isFastRetry },
+          { preferredSourceKey: sourceKey, isFastRetry, isAutoSupplement },
         );
         if (!captured || captured.suppressed || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
         const size = captured.size || captured.image.getSize();
@@ -1510,15 +1534,9 @@ function installCovenantOcr({
           publish({
             status: 'scanning',
             source: 'auto',
-            progress: isAutoSupplement
-              ? Math.max(58, Math.min(92, Math.round((accumulatedStates.size / 26) * 100)))
-              : 64,
-            stageLabel: isAutoSupplement
-              ? `自动补扫中（已录 ${accumulatedStates.size}/26）`
-              : '检测 Ban 位中…',
-            message: isAutoSupplement
-              ? `检测到画面滚动，正在自动补齐剩余盟约（已录 ${accumulatedStates.size}/26）…`
-              : '正在扫描 26 项盟约与受限灰标…',
+            progress: Math.max(58, Math.min(92, Math.round((accumulatedStates.size / 26) * 100))),
+            stageLabel: `自动补扫中（已录 ${accumulatedStates.size}/26）`,
+            message: `检测到画面滚动，正在自动补齐剩余盟约（已录 ${accumulatedStates.size}/26）…`,
           });
         }
 
@@ -1561,8 +1579,15 @@ function installCovenantOcr({
         }
 
         if (!validOpening) {
-          const prevMiss = missStateBySource.get(sourceKey);
           const now = Date.now();
+          if (!result.headerConfirmed && result.seenCovenants.length < 4) {
+            // 非盟约界面（如主菜单 Live2D / 深色过渡页）：立即冷却并锁定指纹，禁止触发 fastRetry
+            sourceMissCooldownUntil.set(sourceKey, now + missCooldownMs);
+            lastAutoFingerprintBySource.set(sourceKey, gate.fingerprint);
+            missStateBySource.set(sourceKey, { fingerprint: gate.fingerprint, count: 2, lastAt: now });
+            return;
+          }
+          const prevMiss = missStateBySource.get(sourceKey);
           if (prevMiss && prevMiss.fingerprint === gate.fingerprint) {
             const nextCount = prevMiss.count + 1;
             missStateBySource.set(sourceKey, { fingerprint: gate.fingerprint, count: nextCount, lastAt: now });
@@ -1576,6 +1601,7 @@ function installCovenantOcr({
           return;
         }
         missStateBySource.delete(sourceKey);
+        sourceMissCooldownUntil.delete(sourceKey);
 
         let conflictsBefore = 0;
         for (const [name, val] of Object.entries(result.stateByName || {})) {
@@ -1750,6 +1776,7 @@ function installCovenantOcr({
       nonGateStreak = 0;
     } else {
       clearFastRetry();
+      sourceMissCooldownUntil.clear();
     }
     return state;
   }

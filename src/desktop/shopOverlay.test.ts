@@ -5,6 +5,7 @@ import test from 'node:test';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { MetaCompGuide } from '../data/strongholdData';
+import { PACT_WEAPONS } from '../data/pactEncyclopedia';
 import type { WorkshopLineup } from '../shared/lineupSchema';
 import { readBattleReport, type BattleReport } from './battleReportData';
 import type { ShopGood } from './combatTelemetry';
@@ -51,6 +52,8 @@ const {
   onDeckPoolToggleWish,
   readShopTargetUserState,
   removeOrMuteShopTarget,
+  resetCompTargetOverrides,
+  resetShopTargetOverrides,
   resetSlotLayoutHintCache,
   saveShopTargetPreset,
   seedWishlistFromShopTargets,
@@ -60,6 +63,7 @@ const {
   toggleShopTargetEntry,
   trackBoardNonGoldenOperators,
 } = await import('./shopTargetStore');
+const { resolveCompTransitionResetId } = await import('./useShopOverlayController');
 const { GameOverlayApp, buildDemoOverlayPayload, resolveOverlayEnvelopeUiScale } = await import('./GameOverlayApp');
 const { ShopTargetInlineBar, ShopTargetModal } = await import('./ShopTargetModal');
 const { AppErrorBoundary } = await import('../components/AppErrorBoundary');
@@ -683,8 +687,75 @@ test('deriveCompShopTargets derives key/track/hold ops, lookahead cores, bans, a
   assert.equal(byName.get('终极维式重锤')?.mode, 'key');
   assert.equal(byName.has('维式重锤'), false);
   assert.equal(byName.get('精准狙击镜')?.mode, 'key');
-  assert.equal(byName.get('炎国短刀')?.mode, 'track');
   assert.equal(byName.get('萨尔贡浓茶')?.mode, 'track');
+  assert.ok(targets.filter(t => t.kind === 'equip').length <= 4);
+});
+
+test('deriveCompShopTargets drops sold Phase-1 transition units at Phase 2, caps equips <= 4, and excludes hideInShop weapons', () => {
+  const comp = makeSampleComp({
+    coverOps: ['拜松', '仇白'], // 拜松 ONLY appears in Phase 1; 仇白 appears in Phase 2
+    banPolicy: { criticalOperators: ['拜松', '仇白'], coreCovenants: ['炎'], strictCoreOnly: true },
+    equipmentTips: [
+      '备选装备：终极维式重锤、精准狙击镜、炎国短刀、萨尔贡浓茶、动能轰击弩、谢拉格不融冰、不屈弹射器。',
+    ],
+    phases: [
+      {
+        phaseName: '前期过渡',
+        rounds: '1~4回合',
+        shopTier: '二本',
+        covenantTarget: '3炎',
+        fieldOperators: [
+          { name: '拜松', tier: 'II', role: '前期过渡' },
+          { name: '风絮', tier: 'II', role: '核心输出' },
+        ],
+        benchOperators: [],
+        keyActions: [],
+      },
+      {
+        phaseName: '中期成型',
+        rounds: '5~10回合',
+        shopTier: '四本',
+        covenantTarget: '3炎',
+        fieldOperators: [
+          { name: '风絮', tier: 'II', role: '核心', note: '带炎国短刀' },
+          { name: '仇白', tier: 'IV', role: '主C', note: '带动能轰击弩' },
+        ],
+        benchOperators: [],
+        keyActions: [],
+      },
+    ],
+  });
+
+  // At Round 6 (Phase 2): Phase-1-only 拜松 must NOT be re-added even though listed in coverOps/criticalOperators
+  const phase2Targets = deriveCompShopTargets({
+    comp,
+    hasExplicitComp: true,
+    round: 6,
+    productMode: 'full',
+  });
+  const opNames = phase2Targets.filter(t => t.kind === 'operator').map(t => t.name);
+  const equips = phase2Targets.filter(t => t.kind === 'equip');
+  assert.equal(opNames.includes('拜松'), false, 'Phase-1-only transition unit must not be re-added at Phase 2');
+  assert.equal(opNames.includes('仇白'), true);
+  assert.equal(opNames.includes('风絮'), true);
+  assert.ok(equips.length > 0 && equips.length <= 4, `derived equips must be capped <= 4, got ${equips.length}`);
+
+  // hideInShop weapons are strictly excluded from both featuredLoadouts and text scan
+  const sampleWeapon = PACT_WEAPONS.find(w => w.name.replace(/★$/, '').trim() === '终极维式重锤')!;
+  const prevHide = sampleWeapon.hideInShop;
+  sampleWeapon.hideInShop = true;
+  try {
+    const filtered = deriveCompShopTargets({
+      comp,
+      hasExplicitComp: true,
+      round: 6,
+      productMode: 'full',
+    });
+    assert.equal(filtered.some(t => t.name === '终极维式重锤'), false, 'hideInShop weapon must never be derived');
+    assert.equal(filtered.some(t => t.name === '维式重锤'), false, 'hidden weapon name must still consume text to prevent substring match');
+  } finally {
+    sampleWeapon.hideInShop = prevHide;
+  }
 });
 
 test('shopTargetStore syncs localStorage, custom events, presets, mute overrides, and deck wishlist', () => {
@@ -829,18 +900,18 @@ test('buildGameOverlayPayload enforces prep gate, autoTriple, stopOnGold, hold, 
   // Equip at protocol slot 4 mapped to visualSlot 1 (equip-tail)
   assert.equal(byName.get('终极维式重锤')?.visualSlot, 1);
   assert.equal(byName.get('终极维式重锤')?.tier, 'key');
-  assert.equal(byName.get('终极维式重锤')?.badge, '★ 关键');
+  assert.equal(byName.get('终极维式重锤')?.badge, '★ 必拿核心');
 
   // 风絮: 2 normal copies + autoTriple -> triple!
   assert.equal(byName.get('风絮')?.visualSlot, 2);
   assert.equal(byName.get('风絮')?.tier, 'triple');
-  assert.equal(byName.get('风絮')?.badge, '★ 差1精锐!');
+  assert.equal(byName.get('风絮')?.badge, '🔥 差1精锐!');
   assert.equal(byName.get('风絮')?.subtag, '已有2 · 余6');
 
   // 砾: 2 normal copies + mode='hold' -> hold guard!
   assert.equal(byName.get('砾')?.visualSlot, 3);
   assert.equal(byName.get('砾')?.tier, 'hold');
-  assert.equal(byName.get('砾')?.badge, '卡普·勿合');
+  assert.equal(byName.get('砾')?.badge, '🔒 卡普勿合');
   assert.equal(byName.get('砾')?.subtag, '已有2 · 余8');
 
   // 仇白: already golden + stopOnGold=true -> suppressed!
@@ -849,7 +920,7 @@ test('buildGameOverlayPayload enforces prep gate, autoTriple, stopOnGold, hold, 
   // 幽灵鲨: non-targeted, non-banned, non-golden sharing 阿戈尔 -> covenant transition!
   assert.equal(byName.get('幽灵鲨')?.visualSlot, 5);
   assert.equal(byName.get('幽灵鲨')?.tier, 'covenant');
-  assert.equal(byName.get('幽灵鲨')?.badge, '可抓·阿戈尔');
+  assert.equal(byName.get('幽灵鲨')?.badge, '⚡ 凑·阿戈尔');
   assert.equal(byName.get('幽灵鲨')?.subtag, '余9');
 
   // 3. Lite mode never emits upgradeTargetLevel
@@ -865,6 +936,159 @@ test('buildGameOverlayPayload enforces prep gate, autoTriple, stopOnGold, hold, 
     productMode: 'telemetry',
   });
   assert.equal(litePayload.upgradeTargetLevel, null);
+});
+
+test('buildGameOverlayPayload NEVER highlights unrelated non-target 2-copy operators (星源) via autoTriple while upgrading targeted/covenant pairs', () => {
+  resetSlotLayoutHintCache();
+  const prepReport = makeLiveReport({
+    livePhase: 'prep',
+    shopLevel: 3,
+    deployed: [
+      { char_id: 'char_4046_ebnhlz', name: '星源', tier: 2, is_golden: false },
+      { char_id: 'char_4110_delphn', name: '风絮', tier: 4, is_golden: false },
+      { char_id: 'char_143_ghost', name: '幽灵鲨', tier: 1, is_golden: false },
+    ],
+    bench: [
+      { char_id: 'char_4046_ebnhlz', name: '星源', tier: 2, is_golden: false },
+      { char_id: 'char_4110_delphn', name: '风絮', tier: 4, is_golden: false },
+      { char_id: 'char_143_ghost', name: '幽灵鲨', tier: 1, is_golden: false },
+    ],
+    shopGoods: [
+      { kind: 'operator', slot: 0, price: 2, frozen: false, char_id: 'char_4046_ebnhlz', name: '星源', tier: 2 },
+      { kind: 'operator', slot: 1, price: 4, frozen: false, char_id: 'char_4110_delphn', name: '风絮', tier: 4 },
+      { kind: 'operator', slot: 2, price: 1, frozen: false, char_id: 'char_143_ghost', name: '幽灵鲨', tier: 1 },
+    ],
+    deckOperators: [
+      { char_id: 'char_4046_ebnhlz', name: '星源', tier: 2, bonds: ['columbiaShip'], total_copies: 14, remaining: 10, taken_total: 4, taken_by: { 1: 2 }, in_shop_seats: [1] },
+      { char_id: 'char_4110_delphn', name: '风絮', tier: 4, bonds: ['yanShip', 'skillfulShip'], total_copies: 16, remaining: 6, taken_total: 10, taken_by: { 1: 2 }, in_shop_seats: [1] },
+      { char_id: 'char_143_ghost', name: '幽灵鲨', tier: 1, bonds: ['egirShip', 'indomShip'], total_copies: 12, remaining: 9, taken_total: 3, taken_by: { 1: 2 }, in_shop_seats: [1] },
+    ],
+  });
+
+  const payload = buildGameOverlayPayload({
+    report: prepReport,
+    live: true,
+    prefs: { ...DEFAULT_SHOP_OVERLAY_PREFS, autoTriple: true },
+    targets: [
+      { id: 'char_4110_delphn', kind: 'operator', name: '风絮', tier: 4, mode: 'track' },
+    ],
+    covenants: ['阿戈尔'],
+    hasExplicitComp: true,
+    productMode: 'full',
+  });
+
+  const byName = new Map(payload.shopMarkers.map(m => [m.name, m]));
+  // Unrelated 2-copy transitional operator 星源 MUST NEVER be boxed!
+  assert.equal(byName.has('星源'), false, 'Non-target 2-copy 星源 must NOT be highlighted by autoTriple');
+  // Targeted 2-copy 风絮 IS upgraded to triple!
+  assert.equal(byName.get('风絮')?.tier, 'triple');
+  assert.equal(byName.get('风絮')?.badge, '🔥 差1精锐!');
+  // Selected-covenant 2-copy 幽灵鲨 IS upgraded to triple!
+  assert.equal(byName.get('幽灵鲨')?.tier, 'triple');
+  assert.equal(byName.get('幽灵鲨')?.badge, '🔥 差1精锐!');
+});
+
+test('comp-scoped overrides isolate comp targets from freestyle/wishlist and reset cleanly on comp enter/switch/re-select', () => {
+  withMockBrowser(() => {
+    const report = makeLiveReport({ livePhase: 'prep' });
+    const matchKey = buildDeckMatchKey(report);
+
+    // 1. Freestyle setup in picker: custom op 幽灵鲨 + covenant 阿戈尔 + DeckPool wishlist equip
+    toggleShopTargetEntry(
+      { id: 'char_143_ghost', kind: 'operator', name: '幽灵鲨', tier: 1 },
+      { matchKey },
+    );
+    toggleShopTargetCovenant('阿戈尔');
+    writePersistedWishlist(matchKey, { chars: ['char_143_ghost'], traps: ['trap_1155_acarm155'] });
+
+    const compAEntries: ShopTargetEntry[] = [
+      { id: 'char_4110_delphn', kind: 'operator', name: '风絮', tier: 4, mode: 'key' },
+      { id: 'char_4088_hodrer', kind: 'operator', name: '仇白', tier: 4, mode: 'track' },
+    ];
+    const compBEntries: ShopTargetEntry[] = [
+      { id: 'char_237_gravel', kind: 'operator', name: '砾', tier: 2, mode: 'key' },
+    ];
+
+    // 2. Entering Comp A merges ONLY Comp A's targets (ZERO freestyle 幽灵鲨 or DeckPool wishlist leakage!)
+    const mergedAInitial = mergeShopTargets(
+      compAEntries,
+      readShopTargetUserState(),
+      readPersistedWishlist(matchKey, true),
+      report,
+      { hasExplicitComp: true, compId: 'comp-a' },
+    );
+    assert.deepEqual(mergedAInitial.map(e => e.name), ['风絮', '仇白']);
+
+    // 3. Editing inside Comp A writes ONLY to compOverrides['comp-a'] and NEVER pollutes freestyle/wishlist
+    const compAIds = new Set(compAEntries.map(e => e.id));
+    toggleShopTargetEntry(
+      { id: 'char_4080_lin', kind: 'operator', name: '林', tier: 5 },
+      { matchKey, compDerivedIds: compAIds, compId: 'comp-a' },
+    );
+    removeOrMuteShopTarget(compAEntries[1], { matchKey, isCompDerived: true, compId: 'comp-a' });
+    toggleShopTargetCovenant('炎', { compId: 'comp-a' });
+
+    const stateAfterA = readShopTargetUserState();
+    assert.deepEqual(stateAfterA.customEntries.map(e => e.name), ['幽灵鲨']);
+    assert.deepEqual(stateAfterA.covenants, ['阿戈尔']);
+    assert.deepEqual(readPersistedWishlist(matchKey, true), { chars: ['char_143_ghost'], traps: ['trap_1155_acarm155'] });
+    assert.deepEqual(stateAfterA.compOverrides?.['comp-a']?.customEntries.map(e => e.name), ['林']);
+    assert.deepEqual(stateAfterA.compOverrides?.['comp-a']?.mutedIds, ['char_4088_hodrer']);
+    assert.deepEqual(stateAfterA.compOverrides?.['comp-a']?.covenants, ['炎']);
+
+    const mergedAEdited = mergeShopTargets(
+      compAEntries,
+      stateAfterA,
+      readPersistedWishlist(matchKey, true),
+      report,
+      { hasExplicitComp: true, compId: 'comp-a' },
+    );
+    assert.deepEqual(mergedAEdited.map(e => e.name), ['风絮', '林']);
+
+    // 4. Switching to Comp B sees clean Comp B (isolated from Comp A & freestyle)
+    const mergedB = mergeShopTargets(
+      compBEntries,
+      stateAfterA,
+      readPersistedWishlist(matchKey, true),
+      report,
+      { hasExplicitComp: true, compId: 'comp-b' },
+    );
+    assert.deepEqual(mergedB.map(e => e.name), ['砾']);
+
+    // 5. Returning to picker (hasExplicitComp: false) preserves freestyle customEntries + wishlist!
+    const mergedFreestyle = mergeShopTargets(
+      [],
+      stateAfterA,
+      readPersistedWishlist(matchKey, true),
+      report,
+      { hasExplicitComp: false },
+    );
+    assert.deepEqual(mergedFreestyle.map(e => e.name), ['幽灵鲨', '终极维式重锤']);
+
+    // 6. Transition reset helper triggers on picker->detail, compA->compB, and cancel->re-select, NOT on staying in compA
+    assert.equal(resolveCompTransitionResetId({ showCompSync: false, compId: 'comp-a' }, { showCompSync: true, compId: 'comp-a' }), 'comp-a');
+    assert.equal(resolveCompTransitionResetId({ showCompSync: true, compId: 'comp-a' }, { showCompSync: true, compId: 'comp-a' }), null);
+    assert.equal(resolveCompTransitionResetId({ showCompSync: true, compId: 'comp-a' }, { showCompSync: true, compId: 'comp-b' }), 'comp-b');
+    assert.equal(resolveCompTransitionResetId({ showCompSync: true, compId: 'comp-a' }, { showCompSync: false, compId: 'comp-a' }), null);
+
+    // 7. resetCompTargetOverrides('comp-a') / resetShopTargetOverrides(matchKey, { compId: 'comp-a' }) clears Comp A ONLY
+    resetShopTargetOverrides(matchKey, { compId: 'comp-a' });
+    const afterReset = readShopTargetUserState();
+    assert.equal(afterReset.compOverrides?.['comp-a'], undefined);
+    assert.deepEqual(afterReset.customEntries.map(e => e.name), ['幽灵鲨']);
+    assert.deepEqual(afterReset.covenants, ['阿戈尔']);
+    assert.deepEqual(readPersistedWishlist(matchKey, true), { chars: ['char_143_ghost'], traps: ['trap_1155_acarm155'] });
+    const mergedAClean = mergeShopTargets(
+      compAEntries,
+      afterReset,
+      readPersistedWishlist(matchKey, true),
+      report,
+      { hasExplicitComp: true, compId: 'comp-a' },
+    );
+    assert.deepEqual(mergedAClean.map(e => e.name), ['风絮', '仇白']);
+    // Idempotent when already empty
+    assert.deepEqual(resetCompTargetOverrides('comp-a').customEntries.map(e => e.name), ['幽灵鲨']);
+  });
 });
 
 // ============================================================================
@@ -885,12 +1109,18 @@ test('GameOverlayApp renders board+shop layers, all 5 marker tiers, upgrade box,
   assert.match(html, /data-layer="board"/);
   assert.match(html, /data-layer="shop"/);
   assert.match(html, /data-dragging="1"/);
-  assert.match(html, /★ 差1精锐!/);
-  assert.match(html, /★ 关键/);
-  assert.match(html, /★ 追踪/);
-  assert.match(html, /可抓·炎/);
-  assert.match(html, /卡普·勿合/);
+  assert.match(html, /go-callout/);
+  assert.match(html, /go-callout-badge/);
+  assert.match(html, /go-callout-name/);
+  assert.match(html, /go-callout-arrow/);
+  assert.match(html, /🔥 差1精锐!/);
+  assert.match(html, /★ 必拿核心/);
+  assert.match(html, /🎯 阵容目标/);
+  assert.match(html, /⚡ 凑·炎/);
+  assert.match(html, /🔒 卡普勿合/);
   assert.match(html, /升本 → 4级/);
+  // All 5 card frames + 1 upgrade box = 6 frames × 4 corners = 24 tactical L-brackets
+  assert.equal((html.match(/go-corner /g) ?? []).length, 24);
   assert.match(html, /商店槽位校准预览 · UI 95%/);
   // Visual QA #1: Active 5-slot demo payload renders calibration slots 1..5 (NO 槽0) and omits duplicate LEVEL box when upgradeTargetLevel is active
   assert.doesNotMatch(html, /槽0/);
@@ -1024,7 +1254,7 @@ test('buildGameOverlayPayload respects disabled/offline/empty/autoTriple=false/s
   assert.equal(res.shopMarkers.length, 1);
   assert.equal(res.shopMarkers[0].name, '风絮');
   assert.equal(res.shopMarkers[0].tier, 'track');
-  assert.equal(res.shopMarkers[0].badge, '★ 追踪');
+  assert.equal(res.shopMarkers[0].badge, '🎯 目标抓牌');
   assert.equal(res.shopMarkers[0].subtag, '');
 });
 
@@ -1099,13 +1329,17 @@ test('ShopTargetModal renders cleanly in Full and Lite modes without native sele
   assert.doesNotMatch(liteCalHtml, /跟打阵容建议升本提示/);
 });
 
-test('ShopTargetInlineBar renders across picker, guide, and lite variants', () => {
+test('ShopTargetInlineBar renders across picker, guide, drawer, and lite variants with expanded guide preview', () => {
   const sampleTargets = [
-    { id: 'char_4110_delphn', kind: 'operator' as const, name: '风絮', tier: 4, mode: 'key' as const, source: 'comp' as const },
-    { id: 'char_4088_hodrer', kind: 'operator' as const, name: '仇白', tier: 4, mode: 'track' as const, source: 'custom' as const },
+    { id: 'op-1', kind: 'operator' as const, name: '旅骨', tier: 4, mode: 'key' as const, source: 'comp' as const },
+    { id: 'op-2', kind: 'operator' as const, name: '海沫', tier: 3, mode: 'key' as const, source: 'comp' as const },
+    { id: 'op-3', kind: 'operator' as const, name: '蓝毒', tier: 2, mode: 'key' as const, source: 'comp' as const },
+    { id: 'op-4', kind: 'operator' as const, name: '瑰盐', tier: 2, mode: 'key' as const, source: 'comp' as const },
+    { id: 'op-5', kind: 'operator' as const, name: '华法琳', tier: 3, mode: 'track' as const, source: 'comp' as const },
+    { id: 'eq-1', kind: 'equip' as const, name: '伊比利亚骨刺刀', tier: 3, mode: 'key' as const, source: 'comp' as const },
   ];
 
-  for (const variant of ['picker', 'guide', 'lite'] as const) {
+  for (const variant of ['picker', 'guide', 'drawer', 'lite'] as const) {
     const html = renderToStaticMarkup(
       createElement(ShopTargetInlineBar, {
         variant,
@@ -1115,14 +1349,23 @@ test('ShopTargetInlineBar renders across picker, guide, and lite variants', () =
         targets: sampleTargets,
         covenants: ['炎'],
         hasExplicitComp: variant === 'guide',
-        compTitle: '炎国重锤测试阵',
+        compTitle: '伊比利亚测试阵',
       }),
     );
     assert.match(html, new RegExp(`is-${variant}`));
     assert.match(html, /商店描框/);
-    assert.match(html, /风絮/);
+    assert.match(html, /旅骨/);
     assert.match(html, /\+1盟约/);
     assert.match(html, /改目标/);
+    if (variant === 'guide') {
+      assert.match(html, /跟随本阶/);
+      assert.match(html, /伊比利亚骨刺刀/);
+      assert.doesNotMatch(html, /st-mini-more/);
+    } else if (variant === 'picker' || variant === 'drawer') {
+      assert.match(html, /\+3/);
+    } else {
+      assert.match(html, /\+2/);
+    }
   }
 
   // Closed modal renders empty; safeGpu inline bar disables toggle

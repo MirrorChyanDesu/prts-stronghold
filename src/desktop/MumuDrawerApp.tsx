@@ -641,7 +641,7 @@ export default function MumuDrawerApp({
 
             {shopOverlay && (
               <ShopTargetInlineBar
-                variant={guideStage === 'detail' ? 'guide' : 'picker'}
+                variant="drawer"
                 enabled={shopOverlay.enabled}
                 onToggleEnabled={shopOverlay.onToggleEnabled}
                 onOpenModal={() => shopOverlay.onOpenModal('pick')}
