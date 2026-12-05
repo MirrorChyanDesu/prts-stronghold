@@ -676,6 +676,29 @@ test('worker supervisor auto-restarts on startup timeout and crash, then recover
     assert.equal(healthy.autoRestartCount, 0);
     assert.equal(healthy.restarting, false);
     assert.equal(healthy.failureReason, '');
+
+    // 5. Active worker emits a live report, then crashes -> auto-restart MUST clear stale report to null
+    children[3].stdout.write(JSON.stringify({
+      kind: 'report',
+      report: {
+        capture: { match: 7, round: 5 },
+        rounds: { 5: { phase: 'prep' } },
+        players: { 1: 'P1' },
+      },
+    }) + '\n');
+    await waitFor(() => published.at(-1)?.report?.capture?.match === 7);
+    assert.equal(published.at(-1).report.capture.round, 5);
+
+    const beforeCrashLen = published.length;
+    children[3].emit('close', 1);
+    await waitFor(() => children.length >= 5);
+    const restartEntries = published.slice(beforeCrashLen).filter(s => s.restarting === true && s.status === 'starting');
+    assert.ok(restartEntries.length >= 1, 'should publish restarting state on crash');
+    assert.equal(restartEntries.at(-1).report, null, 'auto-restart start(true) must clear stale state.report to null');
+
+    children[4].stdout.write(JSON.stringify({ kind: 'status', status: 'listening' }) + '\n');
+    await waitFor(() => published.at(-1)?.status === 'listening' && published.at(-1)?.restarting === false);
+    assert.equal(published.at(-1).report, null, 'restarted worker in lobby must stay at report: null');
   } finally {
     br.dispose();
   }

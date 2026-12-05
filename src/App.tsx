@@ -816,32 +816,34 @@ export default function App() {
       : banSync.status === 'listening' ? 'live'
         : ['permission', 'unavailable', 'incompatible', 'failed'].includes(banSync.status) ? 'error'
           : 'idle';
-  const listeningPreMatchPhase = banSync.status === 'listening' && banSync.liveRound === null
+  const preMatchPhase = banSync.liveRound === null
+    && ['listening', 'connecting', 'waiting', 'permission'].includes(banSync.status)
     ? deriveBanScanDisplay(banSync).phase
     : null;
+  const preMatchOcrLabel = preMatchPhase === 'detected'
+    ? '监测到新局…'
+    : preMatchPhase === 'scanning'
+      ? '检测 Ban 位中…'
+      : preMatchPhase === 'complete'
+        ? `Ban 位检测完毕 · ${banSync.bannedCovenants.length} 禁选`
+        : preMatchPhase === 'verified'
+          ? `Ban 位已复核 · ${banSync.bannedCovenants.length} 禁选`
+          : preMatchPhase === 'partial'
+            ? `待补齐 Ban 位 · ${banSync.ocrSeenCount}/26`
+            : null;
   const telemetryLabel = banSync.npcapInstalled === false ? '未装 Npcap'
     : latestFeed?.restarting ? '自动重连中…'
-      : banSync.status === 'listening'
-        ? (banSync.liveRound !== null
-          ? `记录中 · R${String(banSync.liveRound).padStart(2, '0')}`
-          : listeningPreMatchPhase === 'detected'
-            ? '监测到新局…'
-            : listeningPreMatchPhase === 'scanning'
-              ? '检测 Ban 位中…'
-              : listeningPreMatchPhase === 'complete'
-                ? `Ban 位检测完毕 · ${banSync.bannedCovenants.length} 禁选`
-                : listeningPreMatchPhase === 'verified'
-                  ? `Ban 位已复核 · ${banSync.bannedCovenants.length} 禁选`
-                  : listeningPreMatchPhase === 'partial'
-                    ? `待补齐 Ban 位 · ${banSync.ocrSeenCount}/26`
-                    : '自动监测中 · 待开局')
-        : banSync.status === 'connecting' ? '待进局'
-          : banSync.status === 'waiting' ? '待游戏启动'
-            : banSync.status === 'permission' ? '需管理员'
-              : banSync.status === 'failed' ? '采集中断 · 点此恢复'
-                : banSync.status === 'incompatible' ? '待适配新版'
-                  : banSync.status === 'unavailable' ? '环境受限'
-                    : banSync.status === 'paused' ? '已暂停' : '等待开局';
+      : banSync.status === 'listening' && banSync.liveRound !== null
+        ? `记录中 · R${String(banSync.liveRound).padStart(2, '0')}`
+        : preMatchOcrLabel
+          ?? (banSync.status === 'listening' ? '自动监测中 · 待开局'
+            : banSync.status === 'connecting' ? '自动监测中 · 待进局'
+              : banSync.status === 'waiting' ? '待游戏启动'
+                : banSync.status === 'permission' ? '需管理员'
+                  : banSync.status === 'failed' ? '采集中断 · 点此恢复'
+                    : banSync.status === 'incompatible' ? '待适配新版'
+                      : banSync.status === 'unavailable' ? '环境受限'
+                        : banSync.status === 'paused' ? '已暂停' : '等待开局');
 
   if (windowMode === 'mumu-drawer') {
     return (

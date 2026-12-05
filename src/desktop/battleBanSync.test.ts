@@ -9,6 +9,7 @@ import {
   normalizeBanSignature,
   readLightBattleSyncMeta,
   reconcileLiveGuideRound,
+  reducePacketIntoBanSyncState,
   resolvePacketSyncSnapshot,
   sanitizeDesktopOcrMessage,
   upgradeLegacySoloOcrState,
@@ -169,7 +170,24 @@ test('resolvePacketSyncSnapshot pauses OCR auto-poll for 0-ban matches and no-Np
   assert.equal(nextMatchPre.matchKey, '2:4');
   assert.equal(nextMatchPre.shouldPauseAutoPoll, false);
 
-  // 8. Finished match (last round phase = settle / end) MUST resume OCR auto-poll for next match's BP screen
+  // 8a. Per-round combat settle (phase = 'settle') is emitted after EVERY round R1..R14 -> MUST stay live & keep auto-poll paused!
+  const midMatchSettle = resolvePacketSyncSnapshot({
+    status: 'listening',
+    reportRun: 2,
+    report: {
+      capture: { match: 4, round: 7 },
+      battle_config: { mode_id: 'mode_multi_abyss', banned_bonds: ['yanShip'] },
+      players: { 1: 'A' },
+      rounds: { 7: { phase: 'settle' } },
+    },
+  }, true, '2:4');
+  assert.equal(midMatchSettle.hasLivePacketMatch, true);
+  assert.equal(midMatchSettle.shouldPauseAutoPoll, true);
+  assert.equal(midMatchSettle.hasPacketBans, true);
+  assert.equal(midMatchSettle.matchKey, '2:4');
+  assert.equal(midMatchSettle.liveRound, 7);
+
+  // 8b. Finished match (last round phase = 'end') MUST resume OCR auto-poll for next match's BP screen
   const finishedMatch = resolvePacketSyncSnapshot({
     status: 'listening',
     reportRun: 2,
@@ -177,13 +195,80 @@ test('resolvePacketSyncSnapshot pauses OCR auto-poll for 0-ban matches and no-Np
       capture: { match: 4, round: 14 },
       battle_config: { mode_id: 'mode_multi_abyss', banned_bonds: ['yanShip'] },
       players: { 1: 'A' },
-      rounds: { 14: { phase: 'settle' } },
+      rounds: { 14: { phase: 'end' } },
     },
   }, true, '2:4');
   assert.equal(finishedMatch.shouldPauseAutoPoll, false);
   assert.equal(finishedMatch.hasPacketBans, false);
   assert.equal(finishedMatch.hasLivePacketMatch, false);
   assert.equal(finishedMatch.matchKey, '');
+});
+
+test('reducePacketIntoBanSyncState clears OCR syncSource cleanly when a No-Npcap match ends (never partial 0/26)', () => {
+  const preMatchOcr: BattleBanSyncState = {
+    available: true,
+    ocrAvailable: true,
+    status: 'listening',
+    matchKey: 'ocr-auto-1',
+    bannedCovenants: ['炎', '精准'],
+    syncSource: 'ocr',
+    hasDownlink: false,
+    liveRound: null,
+    liveRoundConfirmed: false,
+    ocrStatus: 'ready',
+    ocrSource: 'auto',
+    ocrMessage: '已自动识别',
+    ocrProgress: 100,
+    ocrStageLabel: '已读全 26/26',
+    ocrSeenCount: 26,
+    ocrComplete: true,
+    ocrVisualStage: 'none',
+    npcapInstalled: false,
+  };
+
+  // 1. No-Npcap uplink-only match starts -> keeps OCR bans while liveRound advances
+  const liveFeed = {
+    status: 'listening' as const,
+    reportRun: 1,
+    npcapInstalled: false,
+    report: {
+      capture: { match: 2, round: 0 },
+      players: {},
+      rounds: { 1: { self_leaks: 0 } },
+    },
+  };
+  const liveDecision = resolvePacketSyncSnapshot(liveFeed, false, '');
+  const duringMatch = reducePacketIntoBanSyncState(preMatchOcr, liveFeed, liveDecision, {
+    matchEndedOrLeft: false,
+    matchKeySwitched: false,
+    packetConfirmsBans: false,
+    clearOcrFields: false,
+  });
+  assert.equal(duringMatch.syncSource, 'ocr');
+  assert.deepEqual(duringMatch.bannedCovenants, ['炎', '精准']);
+  assert.equal(duringMatch.liveRound, 2);
+  assert.equal(duringMatch.ocrComplete, true);
+
+  // 2. No-Npcap match ends (report: null, matchEndedOrLeft = true) -> syncSource clears to null -> monitoring (never partial 0/26)
+  const endedFeed = {
+    status: 'listening' as const,
+    reportRun: 1,
+    npcapInstalled: false,
+    report: null,
+  };
+  const endedDecision = resolvePacketSyncSnapshot(endedFeed, true, liveDecision.matchKey);
+  const afterEnd = reducePacketIntoBanSyncState(duringMatch, endedFeed, endedDecision, {
+    matchEndedOrLeft: true,
+    matchKeySwitched: false,
+    packetConfirmsBans: false,
+    clearOcrFields: true,
+  });
+  assert.equal(afterEnd.syncSource, null);
+  assert.equal(afterEnd.matchKey, '');
+  assert.deepEqual(afterEnd.bannedCovenants, []);
+  assert.equal(afterEnd.ocrSeenCount, 0);
+  assert.equal(afterEnd.ocrComplete, false);
+  assert.equal(deriveBanScanDisplay(afterEnd).phase, 'monitoring');
 });
 
 test('normalizeBanSignature sorts and deduplicates banned covenants', () => {
@@ -364,6 +449,50 @@ test('decideBanSyncAction preserves guide stage, comp, and manual bans across in
   assert.equal(nextMatchZeroBanPacket.resetCompAndRound, true);
   assert.equal(nextMatchZeroBanPacket.nextStage, 'picker');
   assert.deepEqual(nextMatchZeroBanPacket.nextBanState, { bannedCovenants: [], bannedOperators: [] });
+
+  // 黄金向量 11：R1 局中退回大厅后开新局（auto OCR 换 Ban）必须重置回 picker 并清空手选禁干员；
+  // 而单人模式 10/26 → 26/26 滚动补扫（ocrIsSupplement: true）保留当前阵容详情与手选禁干员
+  const backOutAfterPacketR1 = decideBanSyncAction(
+    { matchKey: 'ocr-auto-m2', bannedCovenants: ['维多利亚', '卡西米尔'], source: 'ocr', ocrSource: 'auto', liveRound: null },
+    openingPacketToOcrCurrent,
+  );
+  assert.equal(backOutAfterPacketR1.isNewMatch, true);
+  assert.equal(backOutAfterPacketR1.resetCompAndRound, true);
+  assert.equal(backOutAfterPacketR1.nextStage, 'picker');
+  assert.deepEqual(backOutAfterPacketR1.nextBanState.bannedOperators, []);
+
+  const openingOcrDetailCurrent: CurrentGuideSyncState = {
+    matchSyncId: 'ocr-auto-m1',
+    matchSyncSource: 'ocr',
+    banState: { bannedCovenants: ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚'], bannedOperators: ['维什戴尔'] },
+    currentRound: 1,
+    stage: 'detail',
+  };
+  const backOutAfterOcrR1 = decideBanSyncAction(
+    { matchKey: 'ocr-auto-m2', bannedCovenants: ['萨尔贡', '维多利亚'], source: 'ocr', ocrSource: 'auto', ocrIsSupplement: false, liveRound: null },
+    openingOcrDetailCurrent,
+  );
+  assert.equal(backOutAfterOcrR1.isNewMatch, true);
+  assert.equal(backOutAfterOcrR1.resetCompAndRound, true);
+  assert.equal(backOutAfterOcrR1.nextStage, 'picker');
+  assert.deepEqual(backOutAfterOcrR1.nextBanState.bannedOperators, []);
+
+  const soloScrollSupplement = decideBanSyncAction(
+    {
+      matchKey: 'ocr-auto-m1-part2',
+      bannedCovenants: ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚', '奥术', '奇迹'],
+      source: 'ocr',
+      ocrSource: 'auto',
+      ocrIsSupplement: true,
+      liveRound: null,
+    },
+    openingOcrDetailCurrent,
+  );
+  assert.equal(soloScrollSupplement.isNewMatch, false);
+  assert.equal(soloScrollSupplement.resetCompAndRound, false);
+  assert.equal(soloScrollSupplement.nextStage, 'detail');
+  assert.deepEqual(soloScrollSupplement.nextBanState.bannedOperators, ['维什戴尔']);
+  assert.deepEqual(soloScrollSupplement.nextBanState.bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚', '奥术', '奇迹']);
 });
 
 test('guide auto-follow resumes when live round catches up to a look-ahead preview or user clicks back to live round', () => {
@@ -599,7 +728,41 @@ test('upgradeLegacySoloOcrState completes 25/26 Solo 5v5 missing core covenant f
   assert.equal(upgradedActive.bannedCovenants.includes('炎'), false);
   assert.equal(upgradedActive.bannedCovenants.length, 10);
 
-  // 3. Coop 4-ban incomplete state -> never falsely upgraded
+  // 3. Low-level Solo Regulation Lv.1 (4 banned cores seen, 0 sub bans, missing '炎') -> upgraded to 5 bans, 26/26 ready
+  const soloLv1BannedYan = upgradeLegacySoloOcrState({
+    id: 'ocr-solo-lv1',
+    status: 'incomplete',
+    source: 'auto',
+    message: '已识别 25/26（受限 4 项；未看清：炎）',
+    complete: false,
+    bannedCovenants: ['萨尔贡', '叙拉古', '乌萨斯', '伊比利亚'],
+    seenCovenants: seenWithoutYan,
+    missingCovenants: ['炎'],
+  });
+  assert.equal(soloLv1BannedYan.complete, true);
+  assert.equal(soloLv1BannedYan.status, 'ready');
+  assert.equal(soloLv1BannedYan.progress, 100);
+  assert.equal(soloLv1BannedYan.seenCovenants.length, 26);
+  assert.deepEqual(soloLv1BannedYan.missingCovenants, []);
+  assert.equal(soloLv1BannedYan.bannedCovenants.includes('炎'), true);
+  assert.equal(soloLv1BannedYan.bannedCovenants.length, 5);
+
+  const soloLv1ActiveYan = upgradeLegacySoloOcrState({
+    id: 'ocr-solo-lv1-active',
+    status: 'incomplete',
+    source: 'auto',
+    message: '已识别 25/26（受限 5 项；未看清：炎）',
+    complete: false,
+    bannedCovenants: ['萨尔贡', '叙拉古', '乌萨斯', '伊比利亚', '莱塔尼亚'],
+    seenCovenants: seenWithoutYan,
+    missingCovenants: ['炎'],
+  });
+  assert.equal(soloLv1ActiveYan.complete, true);
+  assert.equal(soloLv1ActiveYan.status, 'ready');
+  assert.equal(soloLv1ActiveYan.bannedCovenants.includes('炎'), false);
+  assert.equal(soloLv1ActiveYan.bannedCovenants.length, 5);
+
+  // 4. Coop 4-ban incomplete state -> never falsely upgraded
   const coopIncomplete: CovenantOcrState = {
     id: 'ocr-coop',
     status: 'incomplete',

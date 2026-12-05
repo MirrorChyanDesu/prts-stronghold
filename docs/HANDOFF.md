@@ -81,9 +81,9 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-05 17:41（升级开局禁选 4 阶段状态灯轨 `自动监测 → 监测新局 → 检测Ban位 → 检测完毕` 与双屏屏优先快路径，同步推送测试热更 `3.1.1-p2` & `3.1.0-p14`）
-- **同步基线提交**：`origin/main` 实时同步（`v3.0.1` 底壳基于 `734756a`；`electron/covenant-ocr.cjs` 双屏快路径与主进程两段式实时广播随下版 Windows 底壳生效，存量 `3.1.1` 已由 `3.1.1-p2` 热更生效 4 阶段状态轨）
-- **最新验证结果**：`npm test` 全绿（`tsc --noEmit` + TS 全绿 + Node `152/152` + Python `75/75`）+ 三端构建（`build:telemetry → build:plaza → build`）通过
+- **最后更新**：2026-12-05 18:22（完成「01 开局无遮挡自动录 Ban」双层对抗终审闭环：修复每回合 `settle` 误清空闪烁、单屏自污染/副屏互遮挡、21:9/32:9 带鱼屏高度下限、二局重上膛与低难单人规程补全，推送测试热更 `3.1.1-p3` & `3.1.0-p15`）
+- **同步基线提交**：`origin/main` 实时同步（`v3.0.1` 底壳基于 `734756a`；`electron/*.cjs` 主进程防自污染快路径、超宽屏支持与重上膛加固随下版 Windows 底壳生效，存量 `3.1.1` 已由 `3.1.1-p3` 热更生效全部前端层修复与 4 阶段灯轨）
+- **最新验证结果**：`npm test` 全绿（`tsc --noEmit` + TS 全绿 + Node `157/157` + Python `75/75`）+ 三端构建（`build:telemetry → build:plaza → build`）通过
 - **线上生产实时态**：
   - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 有效期至 `2027-01-03` · 自动续费已关 · **5 GB/天 全站流量封顶策略**），Cloudflare DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`。
   - **后端 API & 异构保底源站**：`prts-stronghold-api`（现网 Version `61b18e03-0df1-4cd1-a0fd-3eb6b2b3b39a`）。
@@ -91,7 +91,7 @@ npm run build
   - **阿里云 OSS 国内镜像桶（热更加速主源）**：仅保留 `prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`（仅 `releases/*` 匿名只读）；华南 1（深圳）3 个历史旧桶（`cloudrever-hen`、`tenkinoko1`、`tenkinokocloud`）已全部清空并彻底删除。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I 共 **29 套**可见线上阵容 + 序列 0 历史 41 套。
   - **KV + OSS `stable` 热更现网（双源实包 `size + sha256 + origin=kv` 已验通）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9`（`hot-300-p9-w`）｜ `3.0.1` → `null` ｜ `3.1.0` → `3.1.0-p14`（`hot-311-p2-w`）｜ `3.1.1` → `3.1.1-p2`（`hot-311-p2-w`）
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9`（`hot-300-p9-w`）｜ `3.0.1` → `null` ｜ `3.1.0` → `3.1.0-p15`（`hot-311-p3-w`）｜ `3.1.1` → `3.1.1-p3`（`hot-311-p3-w`）
     - `stronghold/android`：`3.0.0` → `3.0.0-p7`（`hot-300-p7-a`）｜ `3.0.1` → `3.0.1-p1`（`hot-301-p1-a`）｜ `3.1.0` → `3.1.0-p7`（`hot-310-p12-a`）
     - `telemetry/win`：`3.0.0` → `3.0.0-p7`（`hot-300-p8-lite-w`）｜ `3.0.1` → `null` ｜ `3.1.0` → `null`
     - `telemetry/android`：`3.0.0` → `3.0.0-p6`（`hot-300-p7-lite-a3`）｜ `3.0.1` → `null` ｜ `3.1.0` → `null`

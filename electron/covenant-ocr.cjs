@@ -275,7 +275,7 @@ function isBlankOrBlackBgra(bgra, width, height) {
 }
 
 function looksLikeCovenantScreen(bgra, width, height) {
-  if (!bgra || width < 240 || height < 135 || bgra.length < width * height * 4) return { match: false, fingerprint: '' };
+  if (!bgra || width < 240 || height < 80 || bgra.length < width * height * 4) return { match: false, fingerprint: '' };
   let total = 0;
   let emerald = 0;
   let dark = 0;
@@ -529,25 +529,42 @@ function probeBottomSixSubBadges(bgra, width, height, subHits, missingSub, coreL
 
 function inferMissingGridCovenants(bgra, width, height, coreHits, subHits, missingCore, missingSub) {
   const inferred = {};
-  const inferCore = missingCore.length >= 1
+  const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const byX = (a, b) => a.cx - b.cx;
+  const coreRow = [...coreHits].sort(byX);
+  const coreAvgTh = coreRow.length ? mean(coreRow.map(hit => hit.th)) : 0;
+  const isSplitCoreLayout = coreRow.length >= 2
+    && (Math.max(...coreRow.map(hit => hit.top)) - Math.min(...coreRow.map(hit => hit.top))) >= coreAvgTh * 1.8;
+  const inferCore = !isSplitCoreLayout
+    && missingCore.length >= 1
     && missingCore.length <= 3
     && coreHits.length >= 7
     && coreHits.length + missingCore.length === 10;
   const inferSub = missingSub.length >= 1 && missingSub.length <= 6 && subHits.length >= 10;
   if (!inferCore && !inferSub) return inferred;
 
-  const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
-  const byX = (a, b) => a.cx - b.cx;
-  const coreRow = [...coreHits].sort(byX);
-  const minSubTop = Math.min(...subHits.map(hit => hit.top));
+  const minSubTop = subHits.length ? Math.min(...subHits.map(hit => hit.top)) : Infinity;
   const inFirstSubRow = hit => Math.abs(hit.top - minSubTop) <= Math.max(12, hit.th * 1.4);
   const subRow0 = subHits.filter(inFirstSubRow).sort(byX);
-  const anchors = [...coreRow, ...subRow0];
-  if (anchors.length < 10) return inferred;
+  const subRow1 = subHits.filter(hit => !inFirstSubRow(hit)).sort(byX);
+  const usableCoreRow = isSplitCoreLayout ? [] : coreRow;
+  const anchors = [...usableCoreRow, ...subRow0, ...subRow1];
+  const subOnlyValid = usableCoreRow.length === 0
+    && subRow0.length >= 8
+    && (subRow0.length + subRow1.length) >= 13;
+  if (anchors.length < 10 || (usableCoreRow.length === 0 && !subOnlyValid)) return inferred;
   const avgTh = mean(anchors.map(hit => hit.th));
-  const rows = [coreRow, subRow0].filter(row => row.length);
+  const subRow1SingleRow = subRow1.length >= 2
+    && (Math.max(...subRow1.map(hit => hit.top)) - Math.min(...subRow1.map(hit => hit.top))) <= Math.max(12, avgTh * 1.4);
+  const gapRows = [
+    usableCoreRow,
+    subRow0,
+    ...(subRow1SingleRow ? [subRow1] : []),
+  ].filter(row => row.length);
+  const allRows = [usableCoreRow, subRow0, subRow1].filter(row => row.length);
+  if (!gapRows.length || !allRows.length) return inferred;
   const gaps = [];
-  for (const row of rows) {
+  for (const row of gapRows) {
     for (let i = 1; i < row.length; i++) {
       const gap = row[i].cx - row[i - 1].cx;
       if (gap >= avgTh * 3.0 && gap <= avgTh * 10.5) gaps.push(gap);
@@ -558,14 +575,15 @@ function inferMissingGridCovenants(bgra, width, height, coreHits, subHits, missi
   const dx = mean(gaps.filter(gap => gap <= minGap * 1.45));
   if (dx < avgTh * 3.0 || dx > width * 0.25) return inferred;
   const span = row => row[row.length - 1].cx - row[0].cx;
-  const widest = rows.reduce((best, row) => span(row) > span(best) ? row : best);
-  const minLeft = Math.min(...rows.map(row => row[0].cx));
+  const widest = allRows.reduce((best, row) => span(row) > span(best) ? row : best);
+  const minLeft = Math.min(...allRows.map(row => row[0].cx));
   const baseX0 = widest[0].cx - Math.round((widest[0].cx - minLeft) / dx) * dx;
   const origins = [];
   for (const hit of anchors) {
     const col = Math.round((hit.cx - baseX0) / dx);
     if (col >= 0 && col <= 9) origins.push(hit.cx - col * dx);
   }
+  if (!origins.length) return inferred;
   const x0 = mean(origins);
 
   function occupiedColumns(row, count) {
@@ -618,7 +636,6 @@ function inferMissingGridCovenants(bgra, width, height, coreHits, subHits, missi
   }
 
   if (!inferSub) return inferred;
-  const subRow1 = subHits.filter(hit => !inFirstSubRow(hit));
   const occupied0 = occupiedColumns(subRow0, 10);
   const occupied1 = occupiedColumns(subRow1, 6);
   if (!occupied0 || !occupied1) return inferred;
@@ -651,7 +668,8 @@ function inferMissingGridCovenants(bgra, width, height, coreHits, subHits, missi
   return inferred;
 }
 
-function evaluateOcrLines(lines, bgra, width, height) {
+function evaluateOcrLines(lines, bgra, width, height, options = {}) {
+  const { allowPartialQuickComplete = true } = options;
   const states = new Map();
   const gridStates = new Map();
   const flatText = (lines || []).map(words => (words || []).map(w => w.t).join('')).join(' ');
@@ -727,7 +745,8 @@ function evaluateOcrLines(lines, bgra, width, height) {
   const seenCoreCount = CORE_COVENANTS.filter(name => seenCovenants.includes(name)).length;
   const seenSubCount = SUB_COVENANTS.filter(name => seenCovenants.includes(name)).length;
   const quickAutoComplete = isQuickMode && (
-    (seenCovenants.length >= 16 && seenCovenants.length <= 18)
+    seenCovenants.length === 18
+    || (allowPartialQuickComplete && seenCovenants.length >= 16 && seenCovenants.length <= 18)
     || (seenCoreCount >= 8 && seenSubCount >= 10 && seenCovenants.length >= 18)
   );
   if (quickAutoComplete) {
@@ -1058,6 +1077,7 @@ function installCovenantOcr({
   setMainWindowTemporarilyHidden,
   isSingleDisplay,
   getExcludedWindowHandles,
+  getExcludedDisplayIds,
   captureSettleMs = 80,
   windowCaptureRetryMs = captureSettleMs > 0 ? 40 : 0,
   autoPollMs = AUTO_POLL_MS,
@@ -1071,14 +1091,13 @@ function installCovenantOcr({
   let manualRequestSeq = 0;
   let autoPublishSeq = 0;
   let autoPollEnabled = true;
-  let lastAutoFingerprint = '';
+  const lastAutoFingerprintBySource = new Map();
+  const missStateBySource = new Map();
   let autoIncompleteCount = 0;
   let lastIncompleteFingerprint = '';
   let lastAutoAppliedSignature = '';
-  let lastMissFingerprint = '';
-  let missCountForFingerprint = 0;
-  let lastMissAt = 0;
   let nonGateStreak = 0;
+  let rearmedAfterLeave = false;
   const accumulatedStates = new Map();
   let pollTimer;
   let warmupTimer;
@@ -1087,6 +1106,39 @@ function installCovenantOcr({
   const sameMissCooldownMs = fastRetryMs > 0
     ? Math.floor(fastRetryMs * 0.5)
     : Math.min(1000, Math.floor(autoPollMs * 0.5));
+
+  function clearSourceFingerprints() {
+    lastAutoFingerprintBySource.clear();
+    missStateBySource.clear();
+  }
+
+  function collectExcludedDisplayIds() {
+    const ids = new Set();
+    if (typeof getExcludedDisplayIds !== 'function') return ids;
+    try {
+      const raw = getExcludedDisplayIds();
+      const items = raw instanceof Set || Array.isArray(raw) ? raw : [];
+      for (const item of items) {
+        if (item === null || item === undefined) continue;
+        const text = String(item).trim();
+        if (text) ids.add(text);
+      }
+    } catch {
+      // ignore display id lookup errors
+    }
+    return ids;
+  }
+
+  function isSourceFingerprintSuppressed(sourceKey, fingerprint, isFastRetry) {
+    if (lastAutoFingerprintBySource.get(sourceKey) === fingerprint) return true;
+    if (!isFastRetry) {
+      const miss = missStateBySource.get(sourceKey);
+      if (miss && miss.fingerprint === fingerprint && miss.lastAt > 0 && Date.now() - miss.lastAt < sameMissCooldownMs) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   function clearFastRetry() {
     if (fastRetryTimer) {
@@ -1199,7 +1251,12 @@ function installCovenantOcr({
     }
     return {
       matchedCount: candidates.length,
-      picked: { image: picked.win.thumbnail, label: picked.win.name, isWindow: true },
+      picked: {
+        image: picked.win.thumbnail,
+        label: picked.win.name,
+        isWindow: true,
+        sourceKey: picked.win.id || picked.win.name || 'window',
+      },
     };
   }
 
@@ -1221,7 +1278,16 @@ function installCovenantOcr({
     if (candidates.length > 1) {
       selected = candidates.find(item => item.bgra && looksLikeCovenantScreen(item.bgra, item.size.width, item.size.height).match) || selected;
     }
-    return selected ? { image: selected.source.thumbnail, label: '当前屏幕', isWindow: false } : null;
+    if (!selected) return null;
+    const displayId = selected.source.display_id !== undefined && selected.source.display_id !== null
+      ? String(selected.source.display_id).trim()
+      : '';
+    return {
+      image: selected.source.thumbnail,
+      label: '当前屏幕',
+      isWindow: false,
+      sourceKey: selected.source.id || (displayId ? `display:${displayId}` : 'screen:primary'),
+    };
   }
 
   async function captureGameOrScreen(allowScreenFallback, thumbnailSize = { width: 1920, height: 1080 }) {
@@ -1246,27 +1312,60 @@ function installCovenantOcr({
     return capturePrimaryScreen(thumbnailSize);
   }
 
-  async function captureForAutoPoll(thumbnailSize = { width: 1920, height: 1080 }) {
-    if (typeof isSingleDisplay !== 'function') {
-      return captureGameOrScreen(true, thumbnailSize);
+  async function captureForAutoPoll(
+    thumbnailSize = { width: 1920, height: 1080 },
+    { preferredSourceKey = '', isFastRetry = false } = {},
+  ) {
+    const excludedDisplayIds = collectExcludedDisplayIds();
+    if (typeof isSingleDisplay !== 'function' || Boolean(isSingleDisplay())) {
+      // 单屏或未提供多屏探针：直接抓取游戏窗口，仅在无游戏窗口且无 PRTS 可见屏幕时才回退抓屏，彻底避免自识别污染
+      return captureGameOrScreen(excludedDisplayIds.size === 0, thumbnailSize);
     }
-    // 屏优先快路径：Win11 下遍历 30+ 窗口需 1.5~3.5s，而抓屏仅 ~40ms；任一屏幕可见开局盟约画面时直接命中
+    // 多屏快路径：Win11 下遍历 30+ 窗口需 1.5~3.5s，而抓屏仅 ~40ms；排除 PRTS 所在屏并逐屏扫描避免前屏遮蔽后屏
     const screens = await desktopCapturer.getSources({
       types: ['screen'],
       thumbnailSize,
     });
-    for (const s of screens) {
+    const candidates = [];
+    for (let i = 0; i < screens.length; i++) {
+      const s = screens[i];
+      if (!s) continue;
+      const displayId = s.display_id !== undefined && s.display_id !== null ? String(s.display_id).trim() : '';
+      if (displayId && excludedDisplayIds.has(displayId)) continue;
+      const sourceKey = s.id || (displayId ? `display:${displayId}` : `screen:${i}`);
+      candidates.push({ s, sourceKey });
+    }
+    if (preferredSourceKey) {
+      candidates.sort((a, b) => Number(b.sourceKey === preferredSourceKey) - Number(a.sourceKey === preferredSourceKey));
+    }
+    let validSuppressed = null;
+    for (const { s, sourceKey } of candidates) {
       if (!s?.thumbnail || s.thumbnail.isEmpty()) continue;
       const size = s.thumbnail.getSize?.();
-      if (!size || size.width <= 0 || size.height <= 0) continue;
+      if (!size || size.width < 240 || size.height < 80) continue;
       const bgra = typeof s.thumbnail.toBitmap === 'function' ? s.thumbnail.toBitmap() : null;
       if (!bgra || isBlankOrBlackBgra(bgra, size.width, size.height)) continue;
-      if (looksLikeCovenantScreen(bgra, size.width, size.height).match) {
-        return { image: s.thumbnail, label: '当前屏幕', isWindow: false, bgra, size };
+      const gate = looksLikeCovenantScreen(bgra, size.width, size.height);
+      if (!gate.match) continue;
+      if (!preferredSourceKey || sourceKey !== preferredSourceKey) {
+        if (isSourceFingerprintSuppressed(sourceKey, gate.fingerprint, isFastRetry)) {
+          const miss = missStateBySource.get(sourceKey);
+          const isKnownMiss = Boolean(
+            miss
+            && miss.fingerprint === gate.fingerprint
+            && (miss.count >= 2 || (!isFastRetry && miss.lastAt > 0 && Date.now() - miss.lastAt < sameMissCooldownMs)),
+          );
+          if (!isKnownMiss && !validSuppressed) {
+            validSuppressed = { image: s.thumbnail, label: '当前屏幕', isWindow: false, sourceKey, bgra, size, gate, suppressed: true };
+          }
+          continue;
+        }
       }
+      return { image: s.thumbnail, label: '当前屏幕', isWindow: false, sourceKey, bgra, size, gate };
     }
+    if (validSuppressed) return validSuppressed;
     if (disposed) return null;
-    // 无屏幕直接命中时（如单屏被浏览器/PRTS 遮挡）回退至游戏窗口抓帧
+    // 无屏幕直接命中时回退至游戏窗口抓帧
     return captureGameOrScreen(false, thumbnailSize);
   }
 
@@ -1319,6 +1418,21 @@ function installCovenantOcr({
     return evaluateOcrLines(ocr.lines, bgra, size.width, size.height);
   }
 
+  function handleNonGateTick() {
+    nonGateStreak++;
+    if (state.complete && nonGateStreak >= 3) {
+      rearmedAfterLeave = true;
+      clearSourceFingerprints();
+      lastAutoAppliedSignature = '';
+    } else if (!state.complete && accumulatedStates.size > 0 && nonGateStreak >= 8) {
+      clearSourceFingerprints();
+      lastAutoAppliedSignature = '';
+      autoIncompleteCount = 0;
+      lastIncompleteFingerprint = '';
+      accumulatedStates.clear();
+    }
+  }
+
   async function pollOnce(isFastRetry = false) {
     if (disposed || manualBusy || pollPromise || !autoPollEnabled || mainWindow.isDestroyed()) return;
     const seqAtStart = manualRequestSeq;
@@ -1329,39 +1443,32 @@ function installCovenantOcr({
     const run = (async () => {
       try {
         // Stage 1：极轻量 320×180 缩略图门控，日常带宽降低 ~97%，未命中时不抓 1080p
-        const thumbCaptured = await captureForAutoPoll({ width: 320, height: 180 });
-        if (!thumbCaptured || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
+        const thumbCaptured = await captureForAutoPoll({ width: 320, height: 180 }, { isFastRetry });
+        if (disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
+        if (!thumbCaptured) {
+          handleNonGateTick();
+          return;
+        }
+        if (thumbCaptured.suppressed) {
+          nonGateStreak = 0;
+          return;
+        }
         const thumbSize = thumbCaptured.size || thumbCaptured.image.getSize();
-        if (thumbSize.width < 240 || thumbSize.height < 135) return;
+        if (thumbSize.width < 240 || thumbSize.height < 80) return;
         const thumbBgra = thumbCaptured.bgra || thumbCaptured.image.toBitmap();
-        const gate = looksLikeCovenantScreen(thumbBgra, thumbSize.width, thumbSize.height);
+        const gate = thumbCaptured.gate || looksLikeCovenantScreen(thumbBgra, thumbSize.width, thumbSize.height);
         if (!gate.match) {
-          nonGateStreak++;
-          if (state.complete && nonGateStreak >= 3) {
-            lastAutoFingerprint = '';
-            lastAutoAppliedSignature = '';
-          } else if (!state.complete && accumulatedStates.size > 0 && nonGateStreak >= 8) {
-            lastAutoFingerprint = '';
-            lastAutoAppliedSignature = '';
-            autoIncompleteCount = 0;
-            lastIncompleteFingerprint = '';
-            accumulatedStates.clear();
-          }
+          handleNonGateTick();
           return;
         }
         nonGateStreak = 0;
-        if (gate.fingerprint === lastAutoFingerprint) return;
-        if (
-          !isFastRetry
-          && gate.fingerprint === lastMissFingerprint
-          && lastMissAt > 0
-          && Date.now() - lastMissAt < sameMissCooldownMs
-        ) {
+        const sourceKey = thumbCaptured.sourceKey || (thumbCaptured.isWindow ? 'window' : 'screen');
+        if (isSourceFingerprintSuppressed(sourceKey, gate.fingerprint, isFastRetry)) {
           return;
         }
 
-        const isAutoSupplement = accumulatedStates.size > 0 && !state.complete;
-        if (!state.complete || lastAutoFingerprint === '') {
+        const isAutoSupplement = !rearmedAfterLeave && accumulatedStates.size > 0 && !state.complete;
+        if (!state.complete || rearmedAfterLeave || lastAutoFingerprintBySource.size === 0) {
           prevStableState = { ...state };
           emittedAutoScanning = true;
           publish({
@@ -1377,9 +1484,12 @@ function installCovenantOcr({
           });
         }
 
-        // Stage 2：屏优先快路径抓 1080p，未命中时回退游戏窗口，后台轮询始终保持窗口可见。
-        const captured = await captureForAutoPoll({ width: 1920, height: 1080 });
-        if (!captured || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
+        // Stage 2：屏优先快路径抓 1080p（优先锁定 Stage 1 命中的屏幕），未命中时回退游戏窗口，后台轮询始终保持窗口可见。
+        const captured = await captureForAutoPoll(
+          { width: 1920, height: 1080 },
+          { preferredSourceKey: sourceKey, isFastRetry },
+        );
+        if (!captured || captured.suppressed || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
         const size = captured.size || captured.image.getSize();
         if (Math.min(size.width, size.height) < 200) return;
         const bgra = captured.bgra || captured.image.toBitmap();
@@ -1400,56 +1510,85 @@ function installCovenantOcr({
           });
         }
 
+        const evalOpts = { allowPartialQuickComplete: isFastRetry || autoIncompleteCount >= 1 };
+        const checkOpening = (res) => {
+          const coreSeenInRes = res.seenCovenants.filter(name => CORE_SET.has(name)).length;
+          const mergePartial = !rearmedAfterLeave && accumulatedStates.size > 0 && !state.complete && res.seenCovenants.length >= 4;
+          return {
+            canMergePartial: mergePartial,
+            validOpening: res.complete
+              || (res.headerConfirmed && (res.seenCovenants.length >= 16 || ((res.isSoloMode || res.isSoloGroupChoice) && coreSeenInRes >= 8)))
+              || mergePartial,
+          };
+        };
+
         const ocr = await runner.recognizePng(encodeImageForOcr(captured.image));
         if (disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
-        const result = evaluateOcrLines(ocr.lines, bgra, size.width, size.height);
-        const coreSeenInResult = result.seenCovenants.filter(name => CORE_SET.has(name)).length;
-        const canMergePartial = accumulatedStates.size > 0 && !state.complete && result.seenCovenants.length >= 4;
-        const validOpening = result.complete
-          || (result.headerConfirmed && (result.seenCovenants.length >= 16 || ((result.isSoloMode || result.isSoloGroupChoice) && coreSeenInResult >= 8)))
-          || canMergePartial;
+        let result = evaluateOcrLines(ocr.lines, bgra, size.width, size.height, evalOpts);
+        let { canMergePartial, validOpening } = checkOpening(result);
+
+        // 若整屏抓帧未通过开局门控（例如右侧窗口化游戏被 0..80% 裁剪截断），立即回退抓取游戏窗口补救一次
+        if (!validOpening && !captured.isWindow) {
+          const winFallback = await captureGameOrScreen(false, { width: 1920, height: 1080 });
+          if (disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
+          if (winFallback) {
+            const winSize = winFallback.size || winFallback.image.getSize();
+            if (Math.min(winSize.width, winSize.height) >= 200) {
+              const winBgra = winFallback.bgra || winFallback.image.toBitmap();
+              const winOcr = await runner.recognizePng(encodeImageForOcr(winFallback.image));
+              if (disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
+              const winResult = evaluateOcrLines(winOcr.lines, winBgra, winSize.width, winSize.height, evalOpts);
+              const winCheck = checkOpening(winResult);
+              if (winCheck.validOpening) {
+                result = winResult;
+                canMergePartial = winCheck.canMergePartial;
+                validOpening = true;
+              }
+            }
+          }
+        }
+
         if (!validOpening) {
-          lastMissAt = Date.now();
-          if (gate.fingerprint === lastMissFingerprint) {
-            missCountForFingerprint++;
-            if (missCountForFingerprint >= 2) {
-              lastAutoFingerprint = gate.fingerprint;
+          const prevMiss = missStateBySource.get(sourceKey);
+          const now = Date.now();
+          if (prevMiss && prevMiss.fingerprint === gate.fingerprint) {
+            const nextCount = prevMiss.count + 1;
+            missStateBySource.set(sourceKey, { fingerprint: gate.fingerprint, count: nextCount, lastAt: now });
+            if (nextCount >= 2) {
+              lastAutoFingerprintBySource.set(sourceKey, gate.fingerprint);
             }
           } else {
-            lastMissFingerprint = gate.fingerprint;
-            missCountForFingerprint = 1;
+            missStateBySource.set(sourceKey, { fingerprint: gate.fingerprint, count: 1, lastAt: now });
             shouldFastRetry = true;
           }
           return;
         }
-        lastMissFingerprint = '';
-        missCountForFingerprint = 0;
-        lastMissAt = 0;
+        missStateBySource.delete(sourceKey);
 
         let conflictsBefore = 0;
         for (const [name, val] of Object.entries(result.stateByName || {})) {
           const prev = accumulatedStates.get(name);
           if (prev !== undefined && prev !== val) conflictsBefore++;
         }
-        if (state.complete && !result.complete && conflictsBefore === 0) {
-          lastAutoFingerprint = gate.fingerprint;
+        if (state.complete && !rearmedAfterLeave && !result.complete && conflictsBefore === 0) {
+          lastAutoFingerprintBySource.set(sourceKey, gate.fingerprint);
           autoIncompleteCount = 0;
           lastIncompleteFingerprint = '';
           return;
         }
 
         const merged = mergeCovenantScanResult(accumulatedStates, result, {
-          forceReset: state.complete && (result.complete || conflictsBefore > 0),
+          forceReset: rearmedAfterLeave || (state.complete && (result.complete || conflictsBefore > 0)),
         });
         if (merged.complete) {
-          lastAutoFingerprint = gate.fingerprint;
+          lastAutoFingerprintBySource.set(sourceKey, gate.fingerprint);
           autoIncompleteCount = 0;
           lastIncompleteFingerprint = '';
         } else {
           autoIncompleteCount = gate.fingerprint === lastIncompleteFingerprint ? autoIncompleteCount + 1 : 1;
           lastIncompleteFingerprint = gate.fingerprint;
           if (autoIncompleteCount === 1) shouldFastRetry = true;
-          if (autoIncompleteCount >= 2) lastAutoFingerprint = gate.fingerprint;
+          if (autoIncompleteCount >= 2) lastAutoFingerprintBySource.set(sourceKey, gate.fingerprint);
         }
         if (!result.complete && canMergePartial && merged.added === 0 && conflictsBefore === 0) return;
 
@@ -1458,6 +1597,7 @@ function installCovenantOcr({
         lastAutoAppliedSignature = signature;
 
         publishedFinal = true;
+        rearmedAfterLeave = false;
         publish({
           id: `ocr-auto-${Date.now()}-${++autoPublishSeq}`,
           status: merged.complete ? 'ready' : 'incomplete',
@@ -1496,14 +1636,12 @@ function installCovenantOcr({
     if (disposed) return state;
     if (manualBusy) return state;
     manualBusy = true;
-    manualRequestSeq++;
+    const seqAtStart = ++manualRequestSeq;
+    rearmedAfterLeave = false;
     clearFastRetry();
-    lastAutoFingerprint = '';
+    clearSourceFingerprints();
     autoIncompleteCount = 0;
     lastIncompleteFingerprint = '';
-    lastMissFingerprint = '';
-    missCountForFingerprint = 0;
-    lastMissAt = 0;
     nonGateStreak = 0;
     const id = randomUUID();
     const singleScreen = mode !== 'clipboard' && typeof isSingleDisplay === 'function' && Boolean(isSingleDisplay());
@@ -1523,7 +1661,7 @@ function installCovenantOcr({
       // 若后台自动轮询恰好在跑，已通过 manualRequestSeq 通知其放弃写入，等当前轻量步骤退出后立即接管，绝不丢弃用户点击
       if (pollPromise) {
         await pollPromise.catch(() => {});
-        if (disposed) return state;
+        if (disposed || seqAtStart !== manualRequestSeq) return state;
       }
       let image;
       if (mode === 'clipboard') {
@@ -1533,6 +1671,7 @@ function installCovenantOcr({
         }
       } else {
         const captured = await captureForManualWindowScan({ width: 1920, height: 1080 });
+        if (disposed || seqAtStart !== manualRequestSeq) return state;
         if (!captured) throw new Error('未找到明日方舟窗口或可用屏幕画面。');
         image = captured.image;
       }
@@ -1544,6 +1683,7 @@ function installCovenantOcr({
         message: '正在识别画面中的盟约文字与灰态受限标记…',
       });
       const result = await recognizeNativeImage(image);
+      if (disposed || seqAtStart !== manualRequestSeq) return state;
       if (result.seenCovenants.length === 0) {
         throw new Error('未在画面中识别到盟约总览，请确认游戏处于「1/3 确认本局信息」界面且未被遮挡。');
       }
@@ -1575,6 +1715,7 @@ function installCovenantOcr({
           : formatIncompleteOcrMessage(merged),
       });
     } catch (err) {
+      if (disposed || seqAtStart !== manualRequestSeq) return state;
       return publish({
         id,
         status: 'error',
@@ -1591,12 +1732,9 @@ function installCovenantOcr({
   function setAutoPoll(enabled) {
     autoPollEnabled = Boolean(enabled);
     if (autoPollEnabled) {
-      lastAutoFingerprint = '';
+      clearSourceFingerprints();
       autoIncompleteCount = 0;
       lastIncompleteFingerprint = '';
-      lastMissFingerprint = '';
-      missCountForFingerprint = 0;
-      lastMissAt = 0;
       nonGateStreak = 0;
     } else {
       clearFastRetry();
@@ -1606,14 +1744,12 @@ function installCovenantOcr({
 
   function reset() {
     manualRequestSeq++;
+    rearmedAfterLeave = false;
     clearFastRetry();
-    lastAutoFingerprint = '';
+    clearSourceFingerprints();
     autoIncompleteCount = 0;
     lastIncompleteFingerprint = '';
     lastAutoAppliedSignature = '';
-    lastMissFingerprint = '';
-    missCountForFingerprint = 0;
-    lastMissAt = 0;
     nonGateStreak = 0;
     accumulatedStates.clear();
     return publish({

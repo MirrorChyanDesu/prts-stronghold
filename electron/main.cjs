@@ -796,6 +796,23 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         clipboard,
         globalShortcut,
         getExcludedWindowHandles: () => [hudOverlay?.getMediaSourceId?.().split(':')[1]].filter(Boolean),
+        getExcludedDisplayIds: () => {
+          const ids = [];
+          try {
+            if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()) {
+              const d = screen.getDisplayMatching(mainWindow.getBounds());
+              if (d?.id !== undefined) ids.push(String(d.id));
+            }
+            const hudWin = hudOverlay?.getWindow?.();
+            if (hudWin && !hudWin.isDestroyed() && hudWin.isVisible() && !hudWin.isMinimized?.()) {
+              const hd = screen.getDisplayMatching(hudWin.getBounds());
+              if (hd?.id !== undefined) ids.push(String(hd.id));
+            }
+          } catch {
+            // ignore display lookup errors
+          }
+          return ids;
+        },
         isSingleDisplay: () => {
           try {
             return screen.getAllDisplays().length <= 1;

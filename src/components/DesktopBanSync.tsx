@@ -35,6 +35,7 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
     && sync.bannedCovenants.every(name => currentBanned.includes(name));
   const { phase, stepIndex, pill: scanPill } = deriveBanScanDisplay(sync);
   const busyScanning = phase === 'detected' || phase === 'scanning';
+  const busyManual = sync.ocrStatus === 'scanning' && sync.ocrSource !== 'auto';
 
   let message = STATUS_HINT[sync.status] ?? MONITORING_HINT;
   if (phase === 'detected') {
@@ -166,7 +167,7 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
             <button
               type="button"
               className="d-button d-small"
-              disabled={busyScanning}
+              disabled={busyManual}
               onClick={onScanWindow}
               title="直接截取明日方舟窗口识别「1/3 确认本局信息」禁选（快捷键 Ctrl+Shift+F8）"
             >
@@ -177,7 +178,7 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
             <button
               type="button"
               className="d-button d-small"
-              disabled={busyScanning}
+              disabled={busyManual}
               onClick={onScanClipboard}
               title="从剪贴板粘贴截图识别盟约禁选"
             >

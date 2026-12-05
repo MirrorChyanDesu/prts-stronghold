@@ -42,7 +42,7 @@ import {
   rankCompsByBanState,
   type BanPickState,
 } from '../utils/tacticalLogic';
-import type { BattleBanSyncState } from './battleBanSync';
+import { deriveBanScanDisplay, type BattleBanSyncState } from './battleBanSync';
 import {
   defaultBossRound,
   REPORT_ROUNDS,
@@ -425,6 +425,53 @@ export default function MumuDrawerApp({
     await hudApi.setOpen(!hudState?.open);
   };
 
+  const scanDisplay = deriveBanScanDisplay(banSync);
+  const scanPhase = scanDisplay.phase;
+  const busyManualScan = banSync.ocrStatus === 'scanning' && banSync.ocrSource !== 'auto';
+  const busyAnyScan = scanPhase === 'detected' || scanPhase === 'scanning';
+  const noDownlinkFallback = Boolean(
+    banSync.matchKey && !banSync.hasDownlink && banSync.npcapInstalled === false && banSync.bannedCovenants.length === 0,
+  );
+  const hasSyncedResult = banSync.bannedCovenants.length > 0
+    || banSync.syncSource === 'ocr'
+    || (banSync.syncSource === 'packet' && Boolean(banSync.matchKey) && !noDownlinkFallback);
+  const sameAsSynced = hasSyncedResult
+    && banState.bannedCovenants.length === banSync.bannedCovenants.length
+    && banSync.bannedCovenants.every(name => banState.bannedCovenants.includes(name));
+  const showDrawerProgress = busyAnyScan || (banSync.syncSource === 'ocr' && (banSync.ocrProgress > 0 || banSync.ocrSeenCount > 0));
+  let drawerProgressTone: 'is-detected' | 'is-scanning' | 'is-complete' | 'is-partial';
+  let drawerProgressValue: number;
+  let drawerProgressLabel: string;
+  if (scanPhase === 'detected') {
+    drawerProgressTone = 'is-detected';
+    drawerProgressValue = banSync.ocrVisualStage === 'detected' ? 28 : Math.max(24, Math.min(42, banSync.ocrProgress || 28));
+    drawerProgressLabel = '监测到新局 · 正在锁定开局画面…';
+  } else if (scanPhase === 'scanning') {
+    drawerProgressTone = 'is-scanning';
+    drawerProgressValue = banSync.ocrVisualStage === 'scanning'
+      ? 64
+      : (banSync.ocrSource === 'auto'
+        ? Math.max(52, Math.min(94, banSync.ocrProgress || 64))
+        : Math.max(12, Math.min(96, banSync.ocrProgress || 25)));
+    drawerProgressLabel = banSync.ocrVisualStage === 'scanning'
+      ? '检测 Ban 位中…'
+      : (banSync.ocrStageLabel
+        && !banSync.ocrStageLabel.includes('读全')
+        && !banSync.ocrStageLabel.includes('完毕')
+        ? banSync.ocrStageLabel
+        : (banSync.ocrSource === 'auto' ? '检测 Ban 位中…' : '暂时隐藏悬浮窗并识别…'));
+  } else if (scanPhase === 'complete') {
+    drawerProgressTone = 'is-complete';
+    drawerProgressValue = 100;
+    drawerProgressLabel = banSync.ocrStageLabel.includes('18/18')
+      ? `Ban 位检测完毕 · 18/18（${banSync.bannedCovenants.length} 项受限）`
+      : `Ban 位检测完毕 · 26/26（${banSync.bannedCovenants.length} 项受限）`;
+  } else {
+    drawerProgressTone = 'is-partial';
+    drawerProgressValue = Math.max(0, Math.min(96, banSync.ocrProgress || Math.round((banSync.ocrSeenCount / 26) * 100)));
+    drawerProgressLabel = banSync.ocrStageLabel || `已识别 ${banSync.ocrSeenCount}/26`;
+  }
+
   return (
     <div className="mumu-drawer desktop-app" data-placement={placement || 'screen-right'}>
       {/* 1. 38px Top Bar */}
@@ -752,13 +799,7 @@ export default function MumuDrawerApp({
                   禁选同步
                 </span>
                 <span className="mumu-muted">
-                  {banSync.syncSource === 'packet'
-                    ? (banSync.bannedCovenants.length === 0 ? '协议确认 0 Ban' : 'TCP 300帧已同步')
-                    : banSync.syncSource === 'ocr'
-                      ? 'OCR 已识别'
-                      : banSync.status === 'listening'
-                        ? '监听对局中'
-                        : '待同步'}
+                  {scanDisplay.pill?.label ?? (banSync.status === 'listening' ? '监听对局中' : '待同步')}
                 </span>
               </header>
 
@@ -767,15 +808,19 @@ export default function MumuDrawerApp({
                   <button
                     type="button"
                     className="mumu-btn is-primary"
-                    disabled={!banSync.ocrAvailable || banSync.ocrStatus === 'scanning'}
+                    disabled={!banSync.ocrAvailable || busyManualScan}
                     onClick={() => void onScanWindow()}
                     title={`截取 ${emulatorLabel} 游戏窗口识别开局受限盟约`}
                   >
                     <ScanLine size={12} />
-                    {banSync.ocrStatus === 'scanning' ? '识别中…' : `识别 ${emulatorLabel} 禁选`}
+                    {scanPhase === 'detected'
+                      ? '监测到新局…'
+                      : scanPhase === 'scanning'
+                        ? (banSync.ocrSource === 'auto' ? '检测 Ban 位中…' : '识别中…')
+                        : `识别 ${emulatorLabel} 禁选`}
                   </button>
                 )}
-                {(banSync.bannedCovenants.length > 0 || banSync.syncSource === 'packet') && (
+                {hasSyncedResult && !sameAsSynced && (
                   <button type="button" className="mumu-btn" onClick={onResyncBans}>
                     同步自动结果
                   </button>
@@ -787,20 +832,21 @@ export default function MumuDrawerApp({
                 )}
               </div>
 
-              {(banSync.ocrStatus === 'scanning' || (banSync.syncSource === 'ocr' && banSync.ocrSeenCount > 0)) && (
+              {showDrawerProgress && (
                 <div
-                  className={`d-ocr-progress ${banSync.ocrStatus === 'scanning' ? 'is-scanning' : (banSync.ocrComplete ? 'is-complete' : 'is-partial')}`}
+                  className={`d-ocr-progress ${drawerProgressTone}`}
                   role="progressbar"
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-valuenow={banSync.ocrStatus === 'scanning' ? Math.max(12, Math.min(96, banSync.ocrProgress || 25)) : (banSync.ocrComplete ? 100 : banSync.ocrProgress)}
+                  aria-valuenow={drawerProgressValue}
+                  aria-label={drawerProgressLabel}
                 >
                   <div className="d-ocr-progress-head">
-                    <span>{banSync.ocrStageLabel || (banSync.ocrStatus === 'scanning' ? '暂时隐藏悬浮窗并识别…' : `已识别 ${banSync.ocrSeenCount}/26`)}</span>
-                    <b>{banSync.ocrStatus === 'scanning' ? Math.max(12, Math.min(96, banSync.ocrProgress || 25)) : (banSync.ocrComplete ? 100 : banSync.ocrProgress)}%</b>
+                    <span>{drawerProgressLabel}</span>
+                    <b>{drawerProgressValue}%</b>
                   </div>
                   <div className="d-ocr-progress-track">
-                    <i className="d-ocr-progress-fill" style={{ width: `${banSync.ocrStatus === 'scanning' ? Math.max(12, Math.min(96, banSync.ocrProgress || 25)) : (banSync.ocrComplete ? 100 : banSync.ocrProgress)}%` }} />
+                    <i className="d-ocr-progress-fill" style={{ width: `${drawerProgressValue}%` }} />
                   </div>
                 </div>
               )}
@@ -823,7 +869,7 @@ export default function MumuDrawerApp({
                 </div>
               ) : (
                 <p className="mumu-muted">
-                  {banSync.ocrMessage || '1/3 选策略前请点上方「识别画面」读取禁选；选完策略进局后协议将自动复核。'}
+                  {banSync.ocrMessage || '后台自动监测中：进入「1/3 确认本局信息」自动检测 Ban 位，亦可点上方手动识别。'}
                 </p>
               )}
 

@@ -2052,3 +2052,512 @@ test('pollOnce screen-first fast path skips window enumeration on dual-monitor m
     ocr.dispose();
   }
 });
+
+test('single-display auto-poll avoids self-OCR on PRTS screen, and multi-display skips excluded/static-miss screens without shadowing plus window fallback', async () => {
+  const std = buildStandardScreen(new Set(['萨尔贡', '卡西米尔', '奇迹']));
+  const thumb = downsampleBgra(std.bgra, std.width, std.height, 320, 180);
+  const staticGreenThumb = Buffer.from(thumb);
+  paintCircle(staticGreenThumb, 320, 180, 90, 90, 8, 175, 225, 20);
+  const mainFrame = { url: 'prts://app/' };
+
+  // Part A: Single-display with PRTS visible (excludedDisplayIds non-empty) NEVER runs screen capture on auto-poll when no game window exists
+  {
+    const requestedTypes = [];
+    let ocrCalls = 0;
+    const handlers = new Map();
+    const webContents = { mainFrame, send: () => {} };
+    const ocr = installCovenantOcr({
+      mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+      ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+      isSingleDisplay: () => true,
+      getExcludedDisplayIds: () => ['100'],
+      desktopCapturer: {
+        getSources: async ({ types, thumbnailSize }) => {
+          requestedTypes.push(types[0]);
+          if (types.includes('window')) return [];
+          const small = thumbnailSize.width <= 480;
+          return [{
+            id: 'screen:0:0',
+            display_id: '100',
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => (small ? thumbnailSize : { width: std.width, height: std.height }),
+              toBitmap: () => (small ? thumb : std.bgra),
+              toPNG: () => Buffer.from('prts-self-screen'),
+            },
+          }];
+        },
+      },
+      ocrRunner: {
+        recognizePng: async () => { ocrCalls++; return { lines: std.lines }; },
+        stop: () => {},
+      },
+      captureSettleMs: 0,
+      autoPollMs: 60_000,
+      fastRetryMs: 0,
+    });
+    try {
+      await ocr.pollOnce();
+      assert.deepEqual(requestedTypes, ['window']);
+      assert.equal(ocrCalls, 0);
+    } finally {
+      ocr.dispose();
+    }
+  }
+
+  // Part B: Multi-display skips PRTS display (display_id: '10'), locks static green Screen 2 after 2 misses, and STILL scans Screen 3 without shadowing!
+  {
+    let showGameOnScreen3 = false;
+    const recognized = [];
+    const requestedTypes = [];
+    const handlers = new Map();
+    const webContents = { mainFrame, send: () => {} };
+    const event = { sender: webContents, senderFrame: mainFrame };
+    const darkThumb = createDarkBgra(320, 180);
+    const darkFull = createDarkBgra(std.width, std.height);
+    const ocr = installCovenantOcr({
+      mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+      ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+      isSingleDisplay: () => false,
+      getExcludedDisplayIds: () => ['10'],
+      desktopCapturer: {
+        getSources: async ({ types, thumbnailSize }) => {
+          requestedTypes.push(types[0]);
+          if (types.includes('window')) return [];
+          const small = thumbnailSize.width <= 480;
+          const size = small ? thumbnailSize : { width: std.width, height: std.height };
+          return [
+            {
+              id: 'screen:0:0',
+              display_id: '10',
+              thumbnail: {
+                isEmpty: () => false,
+                getSize: () => size,
+                toBitmap: () => (small ? thumb : std.bgra),
+                toPNG: () => Buffer.from('prts-display'),
+              },
+            },
+            {
+              id: 'screen:1:0',
+              display_id: '20',
+              thumbnail: {
+                isEmpty: () => false,
+                getSize: () => size,
+                toBitmap: () => (small ? staticGreenThumb : std.bgra),
+                toPNG: () => Buffer.from('static-green-web'),
+              },
+            },
+            {
+              id: 'screen:2:0',
+              display_id: '30',
+              thumbnail: {
+                isEmpty: () => false,
+                getSize: () => size,
+                toBitmap: () => (showGameOnScreen3 ? (small ? thumb : std.bgra) : (small ? darkThumb : darkFull)),
+                toPNG: () => Buffer.from('screen-3-game'),
+              },
+            },
+          ];
+        },
+      },
+      ocrRunner: {
+        recognizePng: async (buf) => {
+          const tag = buf.toString('utf8');
+          recognized.push(tag);
+          if (tag === 'screen-3-game') return { lines: std.lines };
+          return { lines: [] };
+        },
+        stop: () => {},
+      },
+      captureSettleMs: 0,
+      autoPollMs: 60_000,
+      fastRetryMs: 15,
+    });
+    try {
+      // First poll misses on Screen 2 (PRTS display '10' is never touched!) and fastRetry runs 2nd miss -> Screen 2 gets locked per-source
+      await ocr.pollOnce();
+      const deadline = Date.now() + 1000;
+      while (recognized.length < 2 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 15));
+      }
+      assert.deepEqual(recognized, ['static-green-web', 'static-green-web']);
+      assert.equal(handlers.get('covenant-ocr-get')(event).status, 'idle');
+
+      // Game opens 1/3 on Screen 3 -> Screen 2 does NOT shadow Screen 3!
+      showGameOnScreen3 = true;
+      requestedTypes.length = 0;
+      await ocr.pollOnce();
+      assert.deepEqual(requestedTypes, ['screen', 'screen']);
+      assert.equal(recognized.at(-1), 'screen-3-game');
+      assert.equal(handlers.get('covenant-ocr-get')(event).status, 'ready');
+      assert.deepEqual(handlers.get('covenant-ocr-get')(event).bannedCovenants, ['萨尔贡', '卡西米尔', '奇迹']);
+
+      // Unchanged Screen 3 stays suppressed on next poll with ZERO window enumeration and ZERO extra OCR
+      requestedTypes.length = 0;
+      const beforeCalls = recognized.length;
+      await ocr.pollOnce();
+      assert.deepEqual(requestedTypes, ['screen']);
+      assert.equal(recognized.length, beforeCalls);
+    } finally {
+      ocr.dispose();
+    }
+  }
+
+  // Part C: Windowed game on right side of Monitor 2 clips on Screen Stage 2 -> immediate window fallback rescues 26/26!
+  {
+    const recognized = [];
+    const handlers = new Map();
+    const webContents = { mainFrame, send: () => {} };
+    const event = { sender: webContents, senderFrame: mainFrame };
+    const ocr = installCovenantOcr({
+      mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+      ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+      isSingleDisplay: () => false,
+      getExcludedDisplayIds: () => ['10'],
+      desktopCapturer: {
+        getSources: async ({ types, thumbnailSize }) => {
+          const small = thumbnailSize.width <= 480;
+          const size = small ? thumbnailSize : { width: std.width, height: std.height };
+          if (types.includes('screen')) {
+            return [{
+              id: 'screen:1:0',
+              display_id: '20',
+              thumbnail: {
+                isEmpty: () => false,
+                getSize: () => size,
+                toBitmap: () => (small ? thumb : std.bgra),
+                toPNG: () => Buffer.from('clipped-screen'),
+              },
+            }];
+          }
+          return [{
+            id: 'window:9:0',
+            name: '明日方舟',
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => size,
+              toBitmap: () => (small ? thumb : std.bgra),
+              toPNG: () => Buffer.from('unclipped-window'),
+            },
+          }];
+        },
+      },
+      ocrRunner: {
+        recognizePng: async (buf) => {
+          const tag = buf.toString('utf8');
+          recognized.push(tag);
+          if (tag === 'clipped-screen') return { lines: [] };
+          return { lines: std.lines };
+        },
+        stop: () => {},
+      },
+      captureSettleMs: 0,
+      autoPollMs: 60_000,
+      fastRetryMs: 0,
+    });
+    try {
+      await ocr.pollOnce();
+      assert.deepEqual(recognized, ['clipped-screen', 'unclipped-window']);
+      const st = handlers.get('covenant-ocr-get')(event);
+      assert.equal(st.status, 'ready');
+      assert.deepEqual(st.bannedCovenants, ['萨尔贡', '卡西米尔', '奇迹']);
+    } finally {
+      ocr.dispose();
+    }
+  }
+});
+
+test('21:9 (320x134) and 32:9 (320x90) ultrawide thumbnails pass looksLikeCovenantScreen and complete pollOnce', async () => {
+  const std = buildStandardScreen(new Set(['炎', '奥术']));
+  const thumb21x9 = downsampleBgra(std.bgra, std.width, std.height, 320, 134);
+  const thumb32x9 = downsampleBgra(std.bgra, std.width, std.height, 320, 90);
+  const tooShort = downsampleBgra(std.bgra, std.width, std.height, 320, 79);
+
+  assert.equal(looksLikeCovenantScreen(thumb21x9, 320, 134).match, true);
+  assert.equal(looksLikeCovenantScreen(thumb32x9, 320, 90).match, true);
+  assert.equal(looksLikeCovenantScreen(tooShort, 320, 79).match, false);
+
+  const mainFrame = { url: 'prts://app/' };
+  for (const [label, tw, th, tBgra] of [
+    ['21:9', 320, 134, thumb21x9],
+    ['32:9', 320, 90, thumb32x9],
+  ]) {
+    const handlers = new Map();
+    const webContents = { mainFrame, send: () => {} };
+    const event = { sender: webContents, senderFrame: mainFrame };
+    const ocr = installCovenantOcr({
+      mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+      ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+      desktopCapturer: {
+        getSources: async ({ thumbnailSize }) => {
+          const small = thumbnailSize.width <= 480;
+          return [{
+            id: 'window:2:0',
+            name: '明日方舟',
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => (small ? { width: tw, height: th } : { width: std.width, height: std.height }),
+              toBitmap: () => (small ? tBgra : std.bgra),
+              toPNG: () => Buffer.from(label),
+            },
+          }];
+        },
+      },
+      ocrRunner: { recognizePng: async () => ({ lines: std.lines }), stop: () => {} },
+      captureSettleMs: 0,
+      autoPollMs: 60_000,
+      fastRetryMs: 0,
+    });
+    try {
+      await ocr.pollOnce();
+      const st = handlers.get('covenant-ocr-get')(event);
+      assert.equal(st.status, 'ready', `${label} should complete pollOnce`);
+      assert.deepEqual(st.bannedCovenants, ['炎', '奥术']);
+    } finally {
+      ocr.dispose();
+    }
+  }
+});
+
+test('rearmedAfterLeave cleanly replaces Match 1 complete state with Match 2 Solo 10/26 (identical 5 core bans) and merges sub scroll to 26/26', async () => {
+  const coreBans = ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚'];
+  const match1 = buildStandardScreen(new Set([...coreBans, '奥术', '奇迹']), { header: '单人模拟 规程等级15' });
+  const match2Core = buildSolo5v5CoreScreen(new Set(coreBans));
+  const match2Sub = buildStandardScreen(new Set(['精准', '调和']), {
+    header: '附加盟约',
+    subset: SUB_COVENANTS,
+  });
+  const thumbM1 = downsampleBgra(match1.bgra, match1.width, match1.height, 320, 180);
+  const thumbDark = createDarkBgra(320, 180);
+  const thumbM2Core = downsampleBgra(match2Core.bgra, match2Core.width, match2Core.height, 320, 180);
+  const thumbM2Sub = downsampleBgra(match2Sub.bgra, match2Sub.width, match2Sub.height, 320, 180);
+
+  let scene = 'm1';
+  const published = [];
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: (_ch, payload) => published.push({ ...payload }) };
+  const event = { sender: webContents, senderFrame: mainFrame };
+  const getState = () => handlers.get('covenant-ocr-get')(event);
+
+  const ocr = installCovenantOcr({
+    mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    desktopCapturer: {
+      getSources: async ({ thumbnailSize }) => {
+        const small = thumbnailSize.width <= 480;
+        const scr = scene === 'm1' ? match1 : scene === 'm2-core' ? match2Core : match2Sub;
+        const tBgra = scene === 'm1' ? thumbM1 : scene === 'dark' ? thumbDark : scene === 'm2-core' ? thumbM2Core : thumbM2Sub;
+        const size = small ? thumbnailSize : { width: scr.width, height: scr.height };
+        return [{
+          id: 'window:2:0',
+          name: '明日方舟',
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => size,
+            toBitmap: () => (small ? tBgra : (scene === 'dark' ? createDarkBgra(size.width, size.height) : scr.bgra)),
+            toPNG: () => Buffer.from(scene),
+          },
+        }];
+      },
+    },
+    ocrRunner: {
+      recognizePng: async (buf) => {
+        const tag = buf.toString('utf8');
+        if (tag === 'm1') return { lines: match1.lines };
+        if (tag === 'm2-core') return { lines: match2Core.lines };
+        return { lines: match2Sub.lines };
+      },
+      stop: () => {},
+    },
+    captureSettleMs: 0,
+    autoPollMs: 60_000,
+    fastRetryMs: 0,
+  });
+
+  try {
+    // 1. Match 1 completes 26/26
+    await ocr.pollOnce();
+    assert.equal(getState().status, 'ready');
+    assert.deepEqual(getState().bannedCovenants, [...coreBans, '奥术', '奇迹']);
+
+    // 2. Back out to lobby for 3 non-gate ticks -> re-arms without clearing visible Match 1 UI prematurely
+    scene = 'dark';
+    await ocr.pollOnce();
+    await ocr.pollOnce();
+    await ocr.pollOnce();
+    assert.equal(getState().complete, true);
+
+    // 3. Enter Match 2 Solo 10/26 with IDENTICAL 5 core bans (conflictsBefore === 0!) -> publishes 10/26 incomplete cleanly!
+    published.length = 0;
+    scene = 'm2-core';
+    await ocr.pollOnce();
+    assert.ok(published.some(s => s.status === 'scanning' && s.stageLabel === '监测到新局'));
+    const afterM2Core = getState();
+    assert.equal(afterM2Core.status, 'incomplete');
+    assert.equal(afterM2Core.complete, false);
+    assert.equal(afterM2Core.seenCovenants.length, 10);
+    assert.deepEqual(afterM2Core.bannedCovenants, coreBans);
+
+    // 4. Scroll to 16 sub covenants -> completes Match 2 at 26/26 with NEW sub bans!
+    scene = 'm2-sub';
+    await ocr.pollOnce();
+    const afterM2Sub = getState();
+    assert.equal(afterM2Sub.status, 'ready');
+    assert.equal(afterM2Sub.complete, true);
+    assert.equal(afterM2Sub.seenCovenants.length, 26);
+    assert.deepEqual(afterM2Sub.bannedCovenants, [...coreBans, '精准', '调和']);
+  } finally {
+    ocr.dispose();
+  }
+});
+
+test('manualScan discards stale resolved or rejected OCR results when reset() runs mid-scan', async () => {
+  const std = buildStandardScreen(new Set(['炎', '精准']));
+  const mainFrame = { url: 'prts://app/' };
+  for (const mode of ['resolve', 'reject']) {
+    let releaseOcr = null;
+    const handlers = new Map();
+    const webContents = { mainFrame, send: () => {} };
+    const event = { sender: webContents, senderFrame: mainFrame };
+    const ocr = installCovenantOcr({
+      mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+      ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+      desktopCapturer: {
+        getSources: async () => [{
+          id: 'window:2:0',
+          name: '明日方舟',
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => ({ width: std.width, height: std.height }),
+            toBitmap: () => std.bgra,
+            toPNG: () => Buffer.from('manual-mid-reset'),
+          },
+        }],
+      },
+      ocrRunner: {
+        recognizePng: () => new Promise((resolve, reject) => {
+          releaseOcr = () => {
+            if (mode === 'resolve') resolve({ lines: std.lines });
+            else reject(new Error('late ocr boom'));
+          };
+        }),
+        stop: () => {},
+      },
+      captureSettleMs: 0,
+      autoPollMs: 60_000,
+      fastRetryMs: 0,
+    });
+    try {
+      const scanPromise = handlers.get('covenant-ocr-window')(event);
+      while (!releaseOcr) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const cleared = handlers.get('covenant-ocr-reset')(event);
+      assert.equal(cleared.status, 'idle');
+
+      releaseOcr();
+      const returned = await scanPromise;
+      assert.equal(returned.status, 'idle');
+      assert.deepEqual(returned.seenCovenants, []);
+      assert.equal(handlers.get('covenant-ocr-get')(event).status, 'idle');
+      assert.deepEqual(handlers.get('covenant-ocr-get')(event).bannedCovenants, []);
+    } finally {
+      ocr.dispose();
+    }
+  }
+});
+
+test('Solo sub-grid inference handles scrolled sub-only screens & split 2-row cores, and quick-mode 17/18 retries before marking banned', async () => {
+  // 1a. Scrolled Solo sub-only screen (coreHits empty, 9 in subRow0 + 6 in subRow1, missing '精准' in subRow0) -> infers all 16 sub covenants!
+  const scrolledSub = buildStandardScreen(new Set(['精准', '奇迹']), {
+    header: '附加盟约',
+    subset: SUB_COVENANTS,
+  });
+  // Drop '精准' text from subRow0 while leaving its painted grey badge intact
+  scrolledSub.lines[1] = scrolledSub.lines[1].filter(w => w.t !== '精准');
+  const scrolledRes = evaluateOcrLines(scrolledSub.lines, scrolledSub.bgra, scrolledSub.width, scrolledSub.height);
+  assert.equal(scrolledRes.seenCovenants.length, 16);
+  assert.deepEqual(scrolledRes.bannedCovenants, ['精准', '奇迹']);
+
+  // 1b. Combined Solo 2-row cores (dx=140) + 15 sub covenants (dx=124, missing '精准' in subRow0) -> split cores excluded from dx/x0, infers 26/26!
+  const combinedSoloSubMiss = buildSolo5v5CoreScreen(
+    new Set(['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚', '精准', '奇迹']),
+    { omit: ['精准'], includeSubRows: true },
+  );
+  const combinedSoloRes = evaluateOcrLines(
+    combinedSoloSubMiss.lines,
+    combinedSoloSubMiss.bgra,
+    combinedSoloSubMiss.width,
+    combinedSoloSubMiss.height,
+  );
+  assert.equal(combinedSoloRes.complete, true);
+  assert.equal(combinedSoloRes.seenCovenants.length, 26);
+  assert.deepEqual(combinedSoloRes.bannedCovenants, ['炎', '谢拉格', '乌萨斯', '伊比利亚', '莱塔尼亚', '精准', '奇迹']);
+
+  // 2. Quick-mode 17/18 with allowPartialQuickComplete: false stays incomplete instead of mis-banning the faded 18th covenant
+  const quickPool = [...CORE_COVENANTS.slice(0, 8), ...SUB_COVENANTS.slice(0, 10)];
+  const quickBans = new Set(['乌萨斯', '精准']);
+  const quickFull = buildStandardScreen(quickBans, { header: '极速模拟 1/3 确认本局信息', subset: quickPool });
+  const quickFade17Lines = quickFull.lines.map(words => words.filter(w => w.t !== '炎'));
+  const evalStrict17 = evaluateOcrLines(quickFade17Lines, quickFull.bgra, quickFull.width, quickFull.height, { allowPartialQuickComplete: false });
+  assert.equal(evalStrict17.complete, false);
+  assert.equal(evalStrict17.seenCovenants.length, 17);
+  assert.equal(evalStrict17.bannedCovenants.includes('炎'), false);
+
+  // End-to-end pollOnce: Frame 1 reads 17/18 (missing active '炎') -> fastRetry rescues Frame 2 (18/18) -> '炎' stays ACTIVE!
+  const thumb = downsampleBgra(quickFull.bgra, quickFull.width, quickFull.height, 320, 180);
+  let quickCalls = 0;
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: () => {} };
+  const event = { sender: webContents, senderFrame: mainFrame };
+  const ocr = installCovenantOcr({
+    mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    desktopCapturer: {
+      getSources: async ({ thumbnailSize }) => {
+        const small = thumbnailSize.width <= 480;
+        const size = small ? thumbnailSize : { width: quickFull.width, height: quickFull.height };
+        return [{
+          id: 'window:2:0',
+          name: '明日方舟',
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => size,
+            toBitmap: () => (small ? thumb : quickFull.bgra),
+            toPNG: () => Buffer.from('quick-frame'),
+          },
+        }];
+      },
+    },
+    ocrRunner: {
+      recognizePng: async () => {
+        quickCalls++;
+        return { lines: quickCalls === 1 ? quickFade17Lines : quickFull.lines };
+      },
+      stop: () => {},
+    },
+    captureSettleMs: 0,
+    autoPollMs: 60_000,
+    fastRetryMs: 15,
+  });
+  try {
+    await ocr.pollOnce();
+    assert.equal(quickCalls, 1);
+    assert.equal(handlers.get('covenant-ocr-get')(event).complete, false);
+    const deadline = Date.now() + 1000;
+    while (!handlers.get('covenant-ocr-get')(event).complete && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 15));
+    }
+    const finalState = handlers.get('covenant-ocr-get')(event);
+    assert.equal(quickCalls, 2);
+    assert.equal(finalState.status, 'ready');
+    assert.equal(finalState.complete, true);
+    assert.equal(finalState.bannedCovenants.includes('炎'), false, 'active 炎 must not be falsely banned on fade-in first frame');
+    assert.equal(finalState.bannedCovenants.includes('乌萨斯'), true);
+    assert.equal(finalState.bannedCovenants.includes('精准'), true);
+  } finally {
+    ocr.dispose();
+  }
+});

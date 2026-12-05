@@ -407,7 +407,7 @@ function installBattleReports({
       restarting: isAutoRetry,
       autoRestartCount,
       failureReason: isAutoRetry ? state.failureReason : '',
-      report: isAutoRetry ? state.report : null,
+      report: null,
       reportRun: childRun,
       clientSource: 'none',
       mumuWindow: null,
