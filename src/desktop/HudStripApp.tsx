@@ -16,7 +16,7 @@ import { buildDeckMatchKey, readPersistedWishlist, WISHLIST_STORAGE_PREFIX } fro
 import { seatDisplayText } from './BattleReportPanels';
 import { EnemyAvatar } from './BattleReportSpawns';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
-import { formatTelemetryRate, formatTelemetryTotal, isSoloMode, type DeckPoolOperator } from './combatTelemetry';
+import { formatTelemetryRate, formatTelemetryTotal, isNonOperatorEnvRow, isSoloMode, type DeckPoolOperator } from './combatTelemetry';
 import { maxRoundForMode } from './battleBanSync';
 import { formatCovenantsTooltip, normalizeOperatorName } from './covenantBonds';
 import { computeOperatorOdds } from './deckPoolMath';
@@ -97,7 +97,7 @@ function normalizeHudState(
     open: raw?.open ?? true,
     locked: Boolean(raw?.locked),
     scale: raw?.scale ?? fallbackScale ?? 'md',
-    shortcut: raw?.shortcut || 'Ctrl+Shift+F10',
+    shortcut: raw?.shortcut || '',
     shortcutAvailable: raw?.shortcutAvailable ?? false,
     status: raw?.status || 'starting',
     report: raw?.report ?? null,
@@ -112,6 +112,7 @@ function normalizeHudState(
 
 interface HudOpRow {
   key: string;
+  charId?: string;
   name: string;
   owner?: string;
   isSelf?: boolean;
@@ -205,6 +206,7 @@ export default function HudStripApp({
   const [leakSelectedRound, setLeakSelectedRound] = useState<number>(1);
   const [dpsSub, setDpsSub] = useState<HudDpsSub>('team');
   const [showAllWaves, setShowAllWaves] = useState(false);
+  const [paceTipExpanded, setPaceTipExpanded] = useState(false);
   const [expandedBondSeat, setExpandedBondSeat] = useState<number | null>(null);
   const [storageTick, setStorageTick] = useState(0);
   const [localCollapsed, setLocalCollapsed] = useState<boolean>(() =>
@@ -223,7 +225,6 @@ export default function HudStripApp({
   const confirmedAutoLockOnMainRef = useRef(false);
   const lastSentContentHeightRef = useRef(0);
   const hoverTimerRef = useRef<number | null>(null);
-  const altPeekTimerRef = useRef<number | null>(null);
   const autoSwitchedBossRoundRef = useRef(0);
 
   const isPreview = Boolean(previewState);
@@ -234,7 +235,6 @@ export default function HudStripApp({
   const shopOverlayEnabled = gameOverlayState
     ? Boolean(gameOverlayState.prefs?.enabled ?? gameOverlayState.enabled)
     : true;
-  const shopOverlayShortcut = gameOverlayState?.prefs?.shortcut || gameOverlayState?.shortcut || 'Alt+S';
 
   useEffect(() => {
     if (!gameOverlayApi) return;
@@ -259,7 +259,6 @@ export default function HudStripApp({
   const isUiLocked = previewState
     ? Boolean(state.locked)
     : Boolean(manualLocked || (!hasNativePassthrough && state.locked && !autoPassthrough && inFlightAutoLockCountRef.current === 0));
-  const collapseShortcutLabel = state.collapseShortcut || 'Alt+Z';
 
   const isCurrentPointInsidePanel = (pt: { x: number; y: number } | null): boolean => {
     if (!pt) return false;
@@ -348,7 +347,6 @@ export default function HudStripApp({
 
   useEffect(() => () => {
     if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
-    if (altPeekTimerRef.current !== null) window.clearTimeout(altPeekTimerRef.current);
   }, []);
 
   useEffect(() => {
@@ -388,77 +386,35 @@ export default function HudStripApp({
     }
   }, [previewState]);
 
-  // 渲染进程键盘回退：在浏览器预览、焦点在 HUD 或旧原生壳中均支持 Alt+Z / F8 折叠与按住 ~ / Alt 临时窥视
+  // 停用旧版 PC 自定义全局快捷键与按键窥视（兼容 3.1.2 / 3.0.1 现存原生壳，挂载时主动注销）
   useEffect(() => {
-    const clearAltTimer = () => {
-      if (altPeekTimerRef.current !== null) {
-        window.clearTimeout(altPeekTimerRef.current);
-        altPeekTimerRef.current = null;
-      }
-    };
-    const releasePeek = () => {
-      clearAltTimer();
-      setLocalPeeking(prev => {
-        if (prev && hudApi?.setPeeking) void hudApi.setPeeking(false);
-        return false;
-      });
-    };
+    if (previewState || !hudApi) return;
+    void hudApi.setCollapseShortcut?.('');
+    void hudApi.setPeekKey?.('off');
+  }, [hudApi, previewState]);
+
+  // 盟约展开弹层支持 Esc 与外部点击关闭
+  useEffect(() => {
+    if (expandedBondSeat === null) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      const isAltZ = event.altKey && !event.ctrlKey && !event.metaKey && (event.code === 'KeyZ' || event.key.toLowerCase() === 'z');
-      const isF8 = !event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'F8';
-      if (isAltZ || isF8) {
-        clearAltTimer();
-        if (!hasNativeCollapse || !state.collapseShortcutAvailable) {
-          event.preventDefault();
-          setCollapsedState(!isCollapsed);
-        }
-        return;
-      }
-      if (!isCollapsed || state.peekKey === 'off') return;
-      const allowTilde = !state.peekKey || state.peekKey === 'both' || state.peekKey === 'tilde';
-      const allowAlt = !state.peekKey || state.peekKey === 'both' || state.peekKey === 'alt';
-      if (allowTilde && (event.code === 'Backquote' || event.key === '`' || event.key === '~') && !event.ctrlKey && !event.metaKey) {
-        if (!event.repeat) {
-          setLocalPeeking(true);
-          if (hudApi?.setPeeking) void hudApi.setPeeking(true);
-        }
-        return;
-      }
-      if (allowAlt && event.key === 'Alt' && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-        if (!event.repeat && altPeekTimerRef.current === null) {
-          altPeekTimerRef.current = window.setTimeout(() => {
-            altPeekTimerRef.current = null;
-            setLocalPeeking(true);
-            if (hudApi?.setPeeking) void hudApi.setPeeking(true);
-          }, 160);
-        }
-        return;
-      }
-      if (event.altKey) {
-        clearAltTimer();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setExpandedBondSeat(null);
       }
     };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.code === 'Backquote' || event.key === '`' || event.key === '~' || event.key === 'Alt') {
-        releasePeek();
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('[data-bond-popover="true"]')) {
+        setExpandedBondSeat(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    if (!hasNativeCollapse) {
-      window.addEventListener('blur', releasePeek);
-    }
+    window.addEventListener('pointerdown', onPointerDown, true);
     return () => {
-      clearAltTimer();
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      if (!hasNativeCollapse) {
-        window.removeEventListener('blur', releasePeek);
-      }
+      window.removeEventListener('pointerdown', onPointerDown, true);
     };
-  }, [hasNativeCollapse, hudApi, isCollapsed, state.collapseShortcutAvailable, state.peekKey]);
+  }, [expandedBondSeat]);
 
   useEffect(() => {
     if (previewState) {
@@ -714,11 +670,12 @@ export default function HudStripApp({
     const isProtocolOnly = !roundTele || roundTele.coverage === 'protocol';
     if (!isProtocolOnly && roundTele && roundTele.operators.length > 0) {
       const rows: HudOpRow[] = [];
-      const valid = roundTele.operators.filter(o => o.totalDamage > 0);
+      const valid = roundTele.operators.filter(o => o.totalDamage > 0 && !isNonOperatorEnvRow(o.charId, o.name));
       const total = valid.reduce((s, o) => s + o.totalDamage, 0);
       for (const op of valid) {
         rows.push({
           key: `${op.seat ?? 0}:${op.charId}`,
+          charId: op.charId,
           name: op.name,
           owner: !soloMode && op.seat && parsed ? seatDisplayText(op.seat, parsed) : undefined,
           isSelf: op.seat !== null && op.seat === selfSeat,
@@ -775,8 +732,8 @@ export default function HudStripApp({
   );
 
   // Auto-switch to DPS once per Boss round (never overrides user's subsequent clicks!)
-  // During combat before 4-seat settlement, default to fair apples-to-apples `ops` (Top-3 single operators)
-  // so own all-operator uplink is not misread against teammates' single Top-3 operator.
+  // In 4-player mode, prefer `team` (4人战况) whenever >=2 rooms/seats have live damage or server totals arrived.
+  const activeBossSeatCount = bossTeamData.rows.filter(r => r.damage > 0).length;
   useEffect(() => {
     if (previewState) return;
     const activeBossActive = Boolean(
@@ -786,11 +743,15 @@ export default function HudStripApp({
     if (activeBossActive && autoSwitchedBossRoundRef.current !== roundNo) {
       autoSwitchedBossRoundRef.current = roundNo;
       setActiveTab('dps');
-      setDpsSub(!soloMode && bossTeamData.hasServerTotals && bossTeamData.teamTotal > 0 ? 'team' : (opRows.length > 0 ? 'ops' : 'team'));
+      setDpsSub(
+        !soloMode && (activeBossSeatCount >= 2 || (bossTeamData.hasServerTotals && bossTeamData.teamTotal > 0))
+          ? 'team'
+          : (opRows.length > 0 ? 'ops' : 'team'),
+      );
     } else if (!activeBossActive && autoSwitchedBossRoundRef.current !== 0 && roundNo < primaryBossRound) {
       autoSwitchedBossRoundRef.current = 0;
     }
-  }, [activeRound, bossPool, bossRounds, bossTeamData.hasServerTotals, bossTeamData.teamTotal, opRows.length, parsed, previewState, primaryBossRound, roundNo, soloMode]);
+  }, [activeBossSeatCount, activeRound, bossPool, bossRounds, bossTeamData.hasServerTotals, bossTeamData.teamTotal, opRows.length, parsed, previewState, primaryBossRound, roundNo, soloMode]);
 
   // Keep leakSelectedRound synced to latest round when viewing cumulative
   useEffect(() => {
@@ -799,12 +760,18 @@ export default function HudStripApp({
     }
   }, [leakCumulative, roundNo]);
 
-  // 锁定鼠标穿透时自动收起全波次展开态，防止锁定状态下卡在长滚轮视图
+  // 锁定鼠标穿透时自动收起全波次展开态与节奏提示展开态，防止锁定状态下卡在长视图
   useEffect(() => {
-    if (isUiLocked && showAllWaves) {
-      setShowAllWaves(false);
+    if (isUiLocked) {
+      if (showAllWaves) setShowAllWaves(false);
+      if (paceTipExpanded) setPaceTipExpanded(false);
+      if (expandedBondSeat !== null) setExpandedBondSeat(null);
     }
-  }, [isUiLocked, showAllWaves]);
+  }, [expandedBondSeat, isUiLocked, paceTipExpanded, showAllWaves]);
+
+  useEffect(() => {
+    setPaceTipExpanded(false);
+  }, [state.guide.paceTip]);
 
   // 3. Intel Tab: Deck Pool tracked operators
   const matchKey = buildDeckMatchKey(parsed);
@@ -1026,6 +993,7 @@ export default function HudStripApp({
   const emptyAlertCount = parsed?.deckPool ? trackedOps.filter(o => o.remaining === 0).length : 0;
   const isManualGuidePreview = Boolean(state.guide.round && state.guide.round !== roundNo);
   const shortcutBlocked = state.shortcutAvailable === false;
+  const lockDisabled = Boolean(!state.canFocusMain && !hasNativePassthrough && shortcutBlocked);
 
   const maxSelectableRound = Math.max(1, Math.min(15, parsed?.current || parsed?.rounds.at(-1)?.number || roundNo || 15));
   const stepLeakRound = (delta: number) => {
@@ -1161,7 +1129,7 @@ export default function HudStripApp({
             data-hud-fold-btn="true"
             aria-expanded="false"
             aria-label="展开悬浮窗"
-            title={isUiLocked ? `已穿透 · 按 ${collapseShortcutLabel} 展开或按住 ~ / Alt 临时窥视` : `展开完整面板（${collapseShortcutLabel} / 双击 / 按住 ~ 或 Alt 窥视）`}
+            title={isUiLocked ? '已穿透 · 回主窗解锁' : '展开完整面板（或双击迷你条）'}
             onClick={(e) => {
               e.stopPropagation();
               handleToggleCollapsed();
@@ -1191,7 +1159,7 @@ export default function HudStripApp({
             {isUiLocked ? (
               <span
                 className="d-hud-mini-locked-badge"
-                title={`按 ${state.shortcut} 或在主窗口解锁鼠标穿透`}
+                title="回主窗口或贴边抽屉点「解锁穿透」恢复"
                 style={{
                   fontSize: fs(10.5),
                   fontWeight: 700,
@@ -1204,7 +1172,7 @@ export default function HudStripApp({
                   lineHeight: 1.4,
                 }}
               >
-                已穿透 · {state.shortcut}
+                已穿透 · 回主窗解锁
               </span>
             ) : (
               <button
@@ -1262,7 +1230,7 @@ export default function HudStripApp({
             data-hud-fold-btn="true"
             aria-expanded="true"
             aria-label="折叠为迷你条"
-            title={isPeeking ? '临时窥视中 · 松开按键自动缩回迷你条' : `折叠为单行迷你条（${collapseShortcutLabel} / 双击标题栏）`}
+            title="折叠为单行迷你条（或双击标题栏）"
             onClick={(e) => {
               e.stopPropagation();
               handleToggleCollapsed();
@@ -1353,8 +1321,11 @@ export default function HudStripApp({
           )}
 
           {isUiLocked ? (
-            <span style={{ color: themeAccent, fontSize: fs(11), fontFamily: 'var(--font-sans)', flexShrink: 0, whiteSpace: 'nowrap' }}>
-              穿透 · {state.shortcut}
+            <span
+              title="回主窗口或贴边抽屉点「解锁穿透」恢复"
+              style={{ color: themeAccent, fontSize: fs(11), fontFamily: 'var(--font-sans)', flexShrink: 0, whiteSpace: 'nowrap' }}
+            >
+              已穿透
             </span>
           ) : (
             <div
@@ -1371,8 +1342,8 @@ export default function HudStripApp({
                       .catch(() => {});
                   }}
                   title={shopOverlayEnabled
-                    ? `商店描框已开启（点击关闭，快捷键 ${shopOverlayShortcut}）`
-                    : `商店描框已关闭（点击开启，快捷键 ${shopOverlayShortcut}）`}
+                    ? '商店描框已开启（点击关闭）'
+                    : '商店描框已关闭（点击开启）'}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1451,15 +1422,11 @@ export default function HudStripApp({
               })()}
               <button
                 type="button"
-                disabled={shortcutBlocked}
+                disabled={lockDisabled}
                 onClick={() => {
-                  if (!shortcutBlocked) handleRequestManualLock();
+                  if (!lockDisabled) handleRequestManualLock();
                 }}
-                title={
-                  shortcutBlocked
-                    ? `全局解锁热键 ${state.shortcut} 已被其他软件占用，已禁用穿透以防锁死`
-                    : `锁定鼠标穿透（${state.shortcut} 随时解锁）`
-                }
+                title="锁定鼠标穿透（回主窗口或贴边抽屉点「解锁穿透」恢复）"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -1473,8 +1440,8 @@ export default function HudStripApp({
                   border: `1px solid ${isLiteBrand ? 'rgba(34,211,238,0.45)' : 'rgba(255,230,0,0.45)'}`,
                   background: isLiteBrand ? 'rgba(34,211,238,0.10)' : 'rgba(255,230,0,0.10)',
                   borderRadius: '2px',
-                  cursor: shortcutBlocked ? 'not-allowed' : 'pointer',
-                  opacity: shortcutBlocked ? 0.45 : 1,
+                  cursor: lockDisabled ? 'not-allowed' : 'pointer',
+                  opacity: lockDisabled ? 0.45 : 1,
                 }}
               >
                 <Lock size={11} />穿透
@@ -1665,17 +1632,32 @@ export default function HudStripApp({
                       : bossTeamData.hpPct !== null
                         ? `BOSS HP ${bossTeamData.hpPct}% · 余 ${formatTelemetryTotal(bossTeamData.bossHp ?? 0)}`
                         : bossTeamData.bossMaxHp !== null
-                          ? `BOSS 总血 ${formatTelemetryTotal(bossTeamData.bossMaxHp)}${bossTeamData.observedPct > 0 ? ` · 观${bossTeamData.observedPct}%` : ''}`
+                          ? `BOSS 总血 ${formatTelemetryTotal(bossTeamData.bossMaxHp)}${bossTeamData.observedPct > 0 ? ` · 已打${bossTeamData.observedPct}%` : ''}`
                           : 'BOSS 伤害统计'}
                   </span>
                   <span style={{ position: 'relative', color: '#fef08a', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {bossTeamData.hasServerTotals && bossTeamData.teamTotal > 0
-                      ? `全队 ${formatTelemetryTotal(bossTeamData.teamTotal)}${bossTeamData.teamDps ? ` · ${formatTelemetryRate(bossTeamData.teamDps)}` : ''}${fmtMmSs(bossElapsedSec) ? ` · ${fmtMmSs(bossElapsedSec)}` : ''}`
-                      : bossTeamData.selfUplinkTotal > 0
-                        ? `我方全队 ${formatTelemetryTotal(bossTeamData.selfUplinkTotal)}${fmtMmSs(bossElapsedSec) ? ` · ${fmtMmSs(bossElapsedSec)}` : ''}`
-                        : opRows.length > 0
-                          ? `前${opRows.length}单卡 ${formatTelemetryTotal(opRows.reduce((s, o) => s + o.damage, 0))}`
-                          : '等待伤害'}
+                    {(() => {
+                      const elapsedSuffix = fmtMmSs(bossElapsedSec) ? ` · ${fmtMmSs(bossElapsedSec)}` : '';
+                      if (bossTeamData.hasServerTotals && bossTeamData.teamTotal > 0) {
+                        return `${soloMode ? '总伤' : '4人总伤'} ${formatTelemetryTotal(bossTeamData.teamTotal)}${bossTeamData.teamDps ? ` · ${formatTelemetryRate(bossTeamData.teamDps)}` : ''}${elapsedSuffix}`;
+                      }
+                      if (!soloMode && bossTeamData.teamTotal > 0) {
+                        if (bossTeamData.selfUplinkTotal > 0 && bossTeamData.teamTotal > bossTeamData.selfUplinkTotal) {
+                          return `4人已计 ${formatTelemetryTotal(bossTeamData.teamTotal)}（我 ${formatTelemetryTotal(bossTeamData.selfUplinkTotal)}）${elapsedSuffix}`;
+                        }
+                        if (bossTeamData.selfUplinkTotal > 0) {
+                          return `本家 ${formatTelemetryTotal(bossTeamData.selfUplinkTotal)}${elapsedSuffix}`;
+                        }
+                        return `4人已计 ${formatTelemetryTotal(bossTeamData.teamTotal)}${elapsedSuffix}`;
+                      }
+                      if (soloMode && bossTeamData.selfUplinkTotal > 0) {
+                        return `总伤 ${formatTelemetryTotal(bossTeamData.selfUplinkTotal)}${elapsedSuffix}`;
+                      }
+                      if (opRows.length > 0) {
+                        return `单卡 ${formatTelemetryTotal(opRows.reduce((s, o) => s + o.damage, 0))}`;
+                      }
+                      return '等待伤害';
+                    })()}
                   </span>
                 </div>
 
@@ -1692,8 +1674,8 @@ export default function HudStripApp({
                     }}
                   >
                     {([
-                      ['team', bossTeamData.hasServerTotals ? '4人榜' : '4人参考'],
-                      ['ops', bossTeamData.hasServerTotals ? '干员DPS' : `前${Math.max(3, displayedOpRows.length)}单卡`],
+                      ['team', bossTeamData.hasServerTotals ? '4人结算' : '4人战况'],
+                      ['ops', '单卡榜'],
                     ] as const).map(([id, label]) => (
                       <button
                         key={id}
@@ -1765,7 +1747,7 @@ export default function HudStripApp({
                           </strong>
                           {!bossTeamData.hasServerTotals && row.sourceKind !== 'none' && (
                             <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(10.5), color: row.sourceKind === 'uplink' && row.isSelf ? '#fef08a' : row.sourceKind === 'milestone' ? '#7dd3fc' : '#94a3b8', padding: '0 4px', borderRadius: '2px', border: '1px solid rgba(148,163,184,0.35)', background: 'rgba(15,23,42,0.55)', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                              {row.sourceKind === 'uplink' ? (row.isSelf ? '全队' : '上报') : row.sourceKind === 'top3' ? '单卡' : '达标'}
+                              {row.sourceKind === 'uplink' ? (row.isSelf ? '本家' : '实时') : row.sourceKind === 'top3' ? '前3单卡' : '达标'}
                             </span>
                           )}
                           <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: row.damage > 0 ? '#ffffff' : '#64748b', minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -1819,7 +1801,7 @@ export default function HudStripApp({
                           #{i + 1}
                         </span>
                         <span style={{ position: 'relative', display: 'inline-flex' }}>
-                          <CompactOperatorBadge name={op.name} size={avatarOpSize} />
+                          <CompactOperatorBadge name={op.name} charId={op.charId} size={avatarOpSize} />
                         </span>
                         <strong style={{ position: 'relative', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 700, color: '#ffffff' }}>
                           {op.name}
@@ -2105,6 +2087,7 @@ export default function HudStripApp({
                               ) : (
                                 <button
                                   type="button"
+                                  data-bond-popover="true"
                                   title={allBondsTitle}
                                   onClick={() => setExpandedBondSeat(prev => (prev === card.seat ? null : card.seat))}
                                   style={{
@@ -2133,6 +2116,7 @@ export default function HudStripApp({
                         {bondsExpanded && (
                           <div
                             role="dialog"
+                            data-bond-popover="true"
                             aria-label={`${card.label} 全部盟约`}
                             onClick={() => setExpandedBondSeat(null)}
                             style={{
@@ -2230,6 +2214,7 @@ export default function HudStripApp({
                       {leakData.enemies.slice(0, maxEnemies).map(e => (
                         <span
                           key={e.id}
+                          title={`${e.name} ×${e.count}`}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -2246,7 +2231,7 @@ export default function HudStripApp({
                           }}
                         >
                           <EnemyAvatar id={e.id} size={avatarEnemySize} />
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span title={e.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {e.name.length > 5 ? e.name.slice(0, 5) : e.name}
                           </span>
                           <b style={{ fontFamily: 'var(--font-mono)', color: '#fca5a5', fontSize: fs(11), flexShrink: 0 }}>×{e.count}</b>
@@ -2268,21 +2253,44 @@ export default function HudStripApp({
             <>
               {fullGuideText && (
                 <div
+                  role={!isUiLocked ? 'button' : undefined}
+                  tabIndex={!isUiLocked ? 0 : undefined}
+                  aria-expanded={!isUiLocked ? paceTipExpanded : undefined}
+                  onClick={() => {
+                    if (!isUiLocked) setPaceTipExpanded(v => !v);
+                  }}
+                  onKeyDown={(e) => {
+                    if (!isUiLocked && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      setPaceTipExpanded(v => !v);
+                    }
+                  }}
                   style={{
                     flex: 'none',
                     padding: activeScale === 'sm' ? '3px 8px' : '4px 8px',
                     borderBottom: '1px solid rgba(45, 54, 68, 0.55)',
-                    background: 'rgba(255, 230, 0, 0.05)',
+                    background: paceTipExpanded ? 'rgba(255, 230, 0, 0.09)' : 'rgba(255, 230, 0, 0.05)',
                     fontFamily: 'var(--font-sans)',
                     fontSize: fs(11.5),
                     lineHeight: activeScale === 'sm' ? 1.32 : 1.38,
                     color: '#e2e8f0',
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
+                    cursor: isUiLocked ? 'default' : 'pointer',
+                    ...(paceTipExpanded
+                      ? {}
+                      : {
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden',
+                        }),
                   }}
-                  title={isManualGuidePreview ? `[R${String(state.guide.round).padStart(2, '0')} 手动预览] ${fullGuideText}` : fullGuideText}
+                  title={
+                    isManualGuidePreview
+                      ? `[R${String(state.guide.round).padStart(2, '0')} 手动预览] ${fullGuideText}`
+                      : isUiLocked
+                        ? fullGuideText
+                        : `${fullGuideText}（点击${paceTipExpanded ? '收起' : '展开全文'}）`
+                  }
                 >
                   {isManualGuidePreview && (
                     <span style={{ color: brandAccent, fontWeight: 800, marginRight: '5px' }}>
@@ -2331,7 +2339,7 @@ export default function HudStripApp({
                               fontVariantNumeric: 'tabular-nums',
                             }}
                           >
-                            <CompactOperatorBadge name={op.name} size={avatarOpSize} />
+                            <CompactOperatorBadge name={op.name} charId={op.charId} size={avatarOpSize} />
                             <span style={{ color: isEmpty ? '#f5b4b0' : '#e4eaf3', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>
                               {op.name}
                             </span>

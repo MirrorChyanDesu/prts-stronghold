@@ -685,8 +685,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-gr
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-cal-desc,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-cal-feedback,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-shortcut-box {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .st-cal-feedback {
   font-size: 13.5px;
   line-height: 1.55;
 }
@@ -1180,8 +1179,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-gr
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-cal-desc,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-cal-feedback,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-shortcut-box {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-cal-feedback {
   font-size: 14.5px;
   line-height: 1.58;
 }

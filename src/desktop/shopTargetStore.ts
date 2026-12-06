@@ -177,7 +177,7 @@ export const DEFAULT_SHOP_OVERLAY_PREFS: Readonly<ShopOverlayPrefs> = Object.fre
   showSubtag: true,
   suggestUpgrade: true,
   slotOrderMode: 'auto',
-  shortcut: 'Alt+S',
+  shortcut: '',
 });
 
 export function getGameOverlayBridge(): GameOverlayBridge | undefined {
@@ -395,9 +395,10 @@ export function normalizeShopOverlayPrefs(
   fallback: ShopOverlayPrefs = DEFAULT_SHOP_OVERLAY_PREFS,
 ): ShopOverlayPrefs {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const shortcut = typeof src.shortcut === 'string' && src.shortcut.trim()
+  const rawShortcut = typeof src.shortcut === 'string'
     ? src.shortcut.trim().slice(0, 48)
     : fallback.shortcut;
+  const shortcut = rawShortcut === 'Alt+S' ? '' : rawShortcut;
   return {
     enabled: typeof src.enabled === 'boolean' ? src.enabled : fallback.enabled,
     uiScale: clampUiScalePercent(typeof src.uiScale === 'number' ? src.uiScale : fallback.uiScale),

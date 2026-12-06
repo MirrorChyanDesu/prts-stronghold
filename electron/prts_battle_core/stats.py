@@ -389,7 +389,7 @@ class MatchStats:
         if player not in range(1, 5) or (source is not None and source not in (0, 1, 2, 3)):
             return ("", "")
         if attacker < 0:
-            return ("__env__", "灼燃/策略效果")
+            return ("__env__", "非单卡/同步伤害")
         slots = self.squads.get(player) or ()
         fallback_slots = self._fallback_squad_slots(player)
         squad_chars = tuple(s["char_id"] for s in slots if s.get("char_id"))

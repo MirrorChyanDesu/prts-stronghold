@@ -534,6 +534,9 @@ class CombatMeter:
         }
 
 
+_NON_OPERATOR_ENV_NAMES = frozenset({"灼燃/策略效果", "非单卡/同步伤害"})
+
+
 def _normalize_protocol_hit(hit: Mapping, *, is_official: bool) -> tuple[int, str, str, float] | None:
     seat = int(hit.get("player") or 0)
     dmg = float(hit.get("damage") or 0.0)
@@ -541,23 +544,29 @@ def _normalize_protocol_hit(hit: Mapping, *, is_official: bool) -> tuple[int, st
         return None
     ident = hit.get("identifier") if is_official else hit.get("attacker")
     raw_cid = str(hit.get("char_id") or "").strip()
+    explicit_name = str(hit.get("operator_name") or "").strip()
+    # Exclude attacker=-1 / __env__ (local non-operator burn/strategy damage and remote
+    # sub-room whole-team synced Boss HP deductions) from single-operator rankings.
+    if (
+        raw_cid == "__env__"
+        or (isinstance(ident, int) and ident < 0)
+        or explicit_name in _NON_OPERATOR_ENV_NAMES
+    ):
+        return None
     if raw_cid:
         char_id = raw_cid
-    elif not is_official and isinstance(ident, int) and ident < 0:
-        char_id = "__env__"
     else:
         char_id = f"slot_{ident if ident is not None else 0}"
-    default_label = "灼燃/策略效果" if char_id == "__env__" else f"干员 #{ident}"
-    if not hit.get("operator_name") and not raw_cid and is_official and isinstance(ident, int):
+    default_label = f"干员 #{ident}"
+    if not explicit_name and not raw_cid and is_official and isinstance(ident, int):
         chess_entry = CHESS_BY_IDENTIFIER.get(ident)
         if chess_entry is not None:
             diy_label = format_diy_placeholder(str(chess_entry.get("chess_id") or ""))
             if diy_label:
                 default_label = diy_label
-    explicit_name = str(hit.get("operator_name") or "").strip()
     if explicit_name:
         name = explicit_name
-    elif raw_cid and raw_cid != "__env__" and not raw_cid.startswith("slot_"):
+    elif raw_cid and not raw_cid.startswith("slot_"):
         resolved = resolve_operator_name(raw_cid)
         name = resolved if resolved and resolved != raw_cid else default_label
     else:
@@ -614,7 +623,10 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
             latest_boss_hp = float(row["boss_hp"])
             latest_boss_round = round_no
             srv = row.get("boss_damage") or row.get("boss_settlement") or row.get("boss_totals") or {}
-            latest_boss_server_total = float(sum(v for v in srv.values() if isinstance(v, (int, float)) and v > 0)) if isinstance(srv, Mapping) else 0.0
+            srv_sum = float(sum(v for v in srv.values() if isinstance(v, (int, float)) and v > 0)) if isinstance(srv, Mapping) else 0.0
+            uplink_map = row.get("boss_uplink") or {}
+            uplink_sum = float(sum(v for v in uplink_map.values() if isinstance(v, (int, float)) and v > 0)) if isinstance(uplink_map, Mapping) else 0.0
+            latest_boss_server_total = max(srv_sum, uplink_sum)
 
         # Build per-round timeline points (t, dps, total)
         round_tl: list[dict] = []
@@ -769,7 +781,9 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
                 r_defeated = round_no in defeated_rounds
                 r_srv = row.get("boss_damage") or row.get("boss_settlement") or row.get("boss_totals") or {}
                 r_srv_total = float(sum(v for v in r_srv.values() if isinstance(v, (int, float)) and v > 0)) if isinstance(r_srv, Mapping) else 0.0
-                r_eff = max(r_total, r_srv_total)
+                r_uplink = row.get("boss_uplink") or {}
+                r_uplink_total = float(sum(v for v in r_uplink.values() if isinstance(v, (int, float)) and v > 0)) if isinstance(r_uplink, Mapping) else 0.0
+                r_eff = max(r_total, r_srv_total, r_uplink_total)
                 r_remain = 0.0 if r_defeated else max(0.0, r_boss_hp - r_eff)
                 r_pool = {
                     "active_count": 0 if r_defeated or r_remain <= 0 else 1,

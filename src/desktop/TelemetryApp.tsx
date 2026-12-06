@@ -36,11 +36,13 @@ import {
 } from '../shared/plazaApi';
 import {
   defaultBossRound,
+  isHiddenBossRound,
   readBattleReport,
+  reportLeader,
   reportProgress,
   type PreviewRoundFilter,
 } from './battleReportData';
-import { BossDamage } from './BattleReportPanels';
+import { BossDamage, DarkSelectMenu, LeaderInlineBar } from './BattleReportPanels';
 import { RoundMatrix } from './BattleReportRounds';
 import { SpawnPreview } from './BattleReportSpawns';
 import { BattleReportTelemetry } from './BattleReportTelemetry';
@@ -77,6 +79,7 @@ import { LiteCockpitView, type LiteTab } from './LiteCockpitView';
 import { ShopTargetModal } from './ShopTargetModal';
 import { useShopOverlayController } from './useShopOverlayController';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktopTheme';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import {
   applyFontScale,
   applyFontScaleKeyboardEvent,
@@ -211,6 +214,7 @@ export default function TelemetryApp({
     return () => { alive = false; };
   }, [plazaSession?.token, plazaSession?.user?.isAdmin]);
 
+  useEscapeLayer(sysMenuOpen, ESCAPE_PRIORITY.POPOVER, () => setSysMenuOpen(false));
   useEffect(() => {
     if (!sysMenuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
@@ -218,14 +222,9 @@ export default function TelemetryApp({
         setSysMenuOpen(false);
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSysMenuOpen(false);
-    };
     document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
     };
   }, [sysMenuOpen]);
   const [windowMode, setWindowMode] = useState<'wide' | 'rail'>(previewRail ? 'rail' : 'wide');
@@ -254,6 +253,7 @@ export default function TelemetryApp({
   const [previewFilter, setPreviewFilter] = useState<{ key: string; round: PreviewRoundFilter } | null>(null);
   const [exported, setExported] = useState<ReportSummary | null>(null);
   const [bansExpanded, setBansExpanded] = useState(false);
+  useEscapeLayer(bansExpanded, ESCAPE_PRIORITY.POPOVER, () => setBansExpanded(false));
   const prevLiveKeyRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -403,6 +403,16 @@ export default function TelemetryApp({
   const seat = perspective?.key === key ? perspective.seat : report?.self ?? null;
   const previewRound = previewFilter?.key === key ? previewFilter.round : replay ? 'all' : 'follow';
   const bossNumber = bossFilter?.key === key ? bossFilter.round : defaultBossRound(report);
+  const bossLeader = activeTab === 'boss' && report ? reportLeader(report, bossNumber) : null;
+  const hiddenBossLeader = isHiddenBossRound(report, bossNumber);
+  const bossEncounterReference = bossLeader ? (
+    <LeaderInlineBar
+      encounter={bossLeader}
+      round={bossNumber}
+      hidden={hiddenBossLeader}
+      liveHp={report?.rounds.find(r => r.number === bossNumber)?.bossHp}
+    />
+  ) : null;
   const liveRound = report?.current || report?.rounds.at(-1)?.number || null;
 
   useEffect(() => {
@@ -598,8 +608,8 @@ export default function TelemetryApp({
           {desktopAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough && (
             <button
               type="button"
-              className="lite-tool-btn is-highlight"
-              title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
+              className="lite-tool-btn is-highlight lite-unlock-hud-btn"
+              title="悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透"
               onClick={() => {
                 writeHudAutoPassthrough(false);
                 void desktopAPI.hud?.setLocked(false);
@@ -788,21 +798,25 @@ export default function TelemetryApp({
 
       {/* Row 2: 34px Compact Context Strip (History + Ban Covenants + 4-Seat Roster) */}
       <div className="lite-subbar d-report-shell">
-        <label className="d-match-select">
-          <select
-            aria-label="选择对局"
-            value={entry && entry.key !== records.live?.key ? entry.key : ''}
-            onChange={e => openRecord(e.target.value || null)}
-          >
-            <option value="">{records.live?.label ?? '实时战报'}（当前）</option>
-            {records.history.map(item => (
-              <option key={item.key} value={item.key}>
-                {item.label} · {dateTime.format(item.seenAt)}{item.report.difficulty ? ` · ${item.report.difficulty}` : ''}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={13} />
-        </label>
+        <DarkSelectMenu
+          className="d-match-select"
+          compact
+          ariaLabel="选择对局"
+          value={entry && entry.key !== records.live?.key ? entry.key : ''}
+          options={[
+            {
+              value: '',
+              label: `${records.live?.label ?? '实时战报'}（当前）`,
+              sublabel: records.live ? (records.live.report.difficulty || '进行中') : SHORT_STATUS[status],
+            },
+            ...records.history.map(item => ({
+              value: item.key,
+              label: item.label,
+              sublabel: [dateTime.format(item.seenAt), item.report.difficulty].filter(Boolean).join(' · '),
+            })),
+          ]}
+          onChange={next => openRecord(next || null)}
+        />
 
         <ReportStorageButton storage={reportStorage} history={records.history} onSelect={k => openRecord(k)} compact />
 
@@ -943,7 +957,7 @@ export default function TelemetryApp({
               )}
               {(activeTab === 'boss' || visitedTabs.has('boss')) && (
                 <LiteTabPanel active={activeTab === 'boss'}>
-                  <BossDamage report={report} seat={seat} number={bossNumber} onRound={selectBossRound} reference={null} onPreview={showPreview} />
+                  <BossDamage report={report} seat={seat} number={bossNumber} onRound={selectBossRound} reference={bossEncounterReference} onPreview={showPreview} />
                 </LiteTabPanel>
               )}
               {(activeTab === 'preview' || visitedTabs.has('preview')) && (

@@ -1294,7 +1294,7 @@ export default function App() {
                 writeHudAutoPassthrough(false);
                 void desktopAPI.hud?.setLocked(false);
               }}
-              title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
+              title="悬浮窗当前已开启鼠标穿透，点击立即恢复可点状态"
               className="d-button d-small d-unlock-hud-btn"
             >
               <Unlock size={12} />

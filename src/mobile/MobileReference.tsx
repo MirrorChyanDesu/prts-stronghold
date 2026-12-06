@@ -64,7 +64,7 @@ import { EquipIcon } from '../desktop/EquipIcon';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
-import { type BanPickState } from '../utils/tacticalLogic';
+import { normalizeBanOperatorName, type BanPickState } from '../utils/tacticalLogic';
 import { MobileDpsEstimator } from './MobileDpsEstimator';
 
 type MobileRefTab = 'operators' | 'covenants' | 'weapons' | 'strategies' | 'bosses' | 'tools';
@@ -345,6 +345,7 @@ const OpSquarePortrait = React.memo(function OpSquarePortrait({
 const MobileOperatorCard = React.memo(function MobileOperatorCard({
   op,
   elite,
+  isBannedOp = false,
   bannedSet,
   selectedBondSet,
   onSetElite,
@@ -353,6 +354,7 @@ const MobileOperatorCard = React.memo(function MobileOperatorCard({
 }: {
   op: PactOperator;
   elite: boolean;
+  isBannedOp?: boolean;
   bannedSet: ReadonlySet<string>;
   selectedBondSet: ReadonlySet<string>;
   onSetElite: (id: string, elite: boolean) => void;
@@ -365,8 +367,9 @@ const MobileOperatorCard = React.memo(function MobileOperatorCard({
 
   return (
     <article
-      className={`m-ref-op-card ${!isAssist && elite ? 'is-elite' : ''} ${isAssist ? 'is-assist' : ''}`}
+      className={`m-ref-op-card ${!isAssist && elite ? 'is-elite' : ''} ${isAssist ? 'is-assist' : ''} ${isBannedOp ? 'is-banned-op' : ''}`}
       data-assist={isAssist ? 'true' : undefined}
+      data-banned={isBannedOp ? 'true' : undefined}
       onClick={() => onOpenDetail(op)}
     >
       <div className="m-ref-op-avatar-box">
@@ -383,6 +386,7 @@ const MobileOperatorCard = React.memo(function MobileOperatorCard({
         <div className="m-ref-op-top">
           <div className="m-ref-op-name-row">
             <strong className="m-ref-op-name">{op.name}</strong>
+            {isBannedOp && <span className="m-ref-mini-chip is-danger">已禁</span>}
             {isAssist && <span className="m-ref-assist-badge">外援</span>}
             <span className={`m-ref-trigger-pill ${triggerToneClass(op.triggerKind)}`}>
               <Sparkles size={10} />
@@ -727,6 +731,11 @@ export const MobileReference = React.memo(function MobileReference({
 }) {
   const bannedCovenants = useMemo(() => bans?.bannedCovenants ?? [], [bans?.bannedCovenants]);
   const bannedSet = useMemo(() => new Set(bannedCovenants), [bannedCovenants]);
+  const bannedOperators = useMemo(() => bans?.bannedOperators ?? [], [bans?.bannedOperators]);
+  const bannedOpNormSet = useMemo(
+    () => new Set(bannedOperators.map(normalizeBanOperatorName).filter(Boolean)),
+    [bannedOperators],
+  );
 
   const [activeTab, setActiveTab] = useState<MobileRefTab>('operators');
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<MobileRefTab>>(
@@ -859,32 +868,33 @@ export const MobileReference = React.memo(function MobileReference({
 
   const selectedBondSet = useMemo(() => new Set(selectedBonds), [selectedBonds]);
 
-  const filteredOperators = useMemo(
-    () =>
-      filterPactOperators(PACT_ALL_OPERATORS, {
-        selectedBonds,
-        matchMode: bondMatchMode,
-        pool: poolFilter,
-        query: deferredQuery,
-        triggerKind: triggerFilter,
-        tier: tierFilter,
-        excludeBanned: excludeBannedOps,
-        bannedCovenants,
-        onlyCompNames: null,
-        sortBy,
-      }),
-    [
+  const filteredOperators = useMemo(() => {
+    const base = filterPactOperators(PACT_ALL_OPERATORS, {
       selectedBonds,
-      bondMatchMode,
-      poolFilter,
-      deferredQuery,
-      triggerFilter,
-      tierFilter,
-      excludeBannedOps,
+      matchMode: bondMatchMode,
+      pool: poolFilter,
+      query: deferredQuery,
+      triggerKind: triggerFilter,
+      tier: tierFilter,
+      excludeBanned: excludeBannedOps,
       bannedCovenants,
+      onlyCompNames: null,
       sortBy,
-    ],
-  );
+    });
+    if (!excludeBannedOps || bannedOpNormSet.size === 0) return base;
+    return base.filter((op) => !bannedOpNormSet.has(normalizeBanOperatorName(op.name)));
+  }, [
+    selectedBonds,
+    bondMatchMode,
+    poolFilter,
+    deferredQuery,
+    triggerFilter,
+    tierFilter,
+    excludeBannedOps,
+    bannedCovenants,
+    bannedOpNormSet,
+    sortBy,
+  ]);
 
   useEffect(() => {
     setOpLimit(28);
@@ -1332,13 +1342,20 @@ export const MobileReference = React.memo(function MobileReference({
                 <span className="m-ref-assist-hint">V/VI 阶编队位 · 按自身势力计入盟约</span>
               )}
 
-              {bannedCovenants.length > 0 && (
+              {(bannedCovenants.length > 0 || bannedOperators.length > 0) && (
                 <button
                   type="button"
                   className={`m-ref-ban-toggle ${excludeBannedOps ? 'is-active' : ''}`}
+                  aria-pressed={excludeBannedOps}
                   onClick={() => setExcludeBannedOps((v) => !v)}
                 >
-                  排除本局受限 ({bannedCovenants.length})
+                  排除本局已禁 (
+                  {bannedCovenants.length > 0 && bannedOperators.length > 0
+                    ? `${bannedCovenants.length}盟/${bannedOperators.length}干`
+                    : bannedCovenants.length > 0
+                      ? `${bannedCovenants.length}盟`
+                      : `${bannedOperators.length}干`}
+                  )
                 </button>
               )}
             </div>
@@ -1364,6 +1381,7 @@ export const MobileReference = React.memo(function MobileReference({
                       key={op.id}
                       op={op}
                       elite={isOpElite(op.id)}
+                      isBannedOp={bannedOpNormSet.has(normalizeBanOperatorName(op.name))}
                       bannedSet={bannedSet}
                       selectedBondSet={selectedBondSet}
                       onSetElite={setOpElite}
@@ -1381,6 +1399,7 @@ export const MobileReference = React.memo(function MobileReference({
                   key={op.id}
                   op={op}
                   elite={isOpElite(op.id)}
+                  isBannedOp={bannedOpNormSet.has(normalizeBanOperatorName(op.name))}
                   bannedSet={bannedSet}
                   selectedBondSet={selectedBondSet}
                   onSetElite={setOpElite}

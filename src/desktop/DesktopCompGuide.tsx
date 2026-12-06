@@ -553,7 +553,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
           hasExplicitComp={true}
           compTitle={comp.title}
           syncRound={shopOverlay.syncRound}
-          shortcut={shopOverlay.shortcut}
+          shortcut=""
           safeGpu={shopOverlay.safeGpu}
         />
       </div>

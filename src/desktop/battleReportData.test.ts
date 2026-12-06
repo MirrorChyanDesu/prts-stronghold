@@ -627,8 +627,15 @@ test('round matrix shows match strip, missing round gaps, inferred skipped-assis
   assert.match(html, /未记录.*R4/);
   assert.match(html, /d-round-gap.*R4.*未采到本回合结算/);
   assert.match(html, /未进协防 · 本路净漏/);
-  const bossHtml = renderToStaticMarkup(createElement(BossDamage, {
+  const bossPreHtml = renderToStaticMarkup(createElement(BossDamage, {
     report: data, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
+  }));
+  assert.match(bossPreHtml, /当前对局进行至 R9/);
+  assert.doesNotMatch(bossPreHtml, /Npcap/);
+
+  const r14Data = report(1, 0, { 14: { phase: 'boss' } }, 4);
+  const bossHtml = renderToStaticMarkup(createElement(BossDamage, {
+    report: r14Data, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
   }));
   assert.match(bossHtml, /Npcap/);
 });
@@ -855,7 +862,7 @@ test('BossDamage displays Npcap downlink hint when only uplink boss damage is pr
     report: uplinkOnlyReport, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
   }));
   assert.match(uplinkHtml, /d-report-npcap-hint/);
-  assert.match(uplinkHtml, /当前未检测到 Npcap 下行（仅本端上报口径）/);
+  assert.match(uplinkHtml, /暂未收到房间结算数据（仅实时统计）/);
 
   const normalReport = readBattleReport({
     capture: { match: 9, round: 14, self: 1 },
@@ -871,7 +878,7 @@ test('BossDamage displays Npcap downlink hint when only uplink boss damage is pr
   const normalHtml = renderToStaticMarkup(createElement(BossDamage, {
     report: normalReport, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
   }));
-  assert.doesNotMatch(normalHtml, /当前未检测到 Npcap 下行（仅本端上报口径）/);
+  assert.doesNotMatch(normalHtml, /暂未收到房间结算数据（仅实时统计）/);
 });
 
 test('mergeLoadedHistory deduplicates persisted records and prevents cross-session live key collision', async () => {
@@ -2002,9 +2009,12 @@ test('readBattleReport preserves attacker=-1 env damage in boss_uplink_rows and 
   const html = renderToStaticMarkup(createElement(BossDamage, {
     report: parsed, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
   }));
-  assert.match(html, /灼燃\/策略效果/, 'attacker=-1 env damage must render in operator rankings');
-  assert.match(html, /44\.8万/, '44.8万 burn/strategist damage must be visible');
-  assert.match(html, /454\.8万/, 'seat total must never be smaller than merged operator sum');
+  const opPanelHtml = html.split('<details')[0].split('参战干员首领输出排行')[1] ?? '';
+  assert.doesNotMatch(opPanelHtml, /灼燃\/策略效果/, 'attacker=-1 env/sync damage must not pollute single-operator rankings');
+  assert.match(html, /场地\/策略伤害/, 'self attacker=-1 row is labeled accurately in raw breakdown table');
+  assert.match(html, /分场同步总伤/, 'non-self attacker=-1 row is labeled accurately in raw breakdown table');
+  assert.match(html, /448,000|44\.8万/, '44.8万 burn/strategist damage must remain visible in raw breakdown');
+  assert.match(html, /454\.8万/, 'seat total must never be smaller than merged operator sum + local env damage');
   assert.match(html, /异侧首领房仅可见服务端单卡前3快照；隐藏关转场不发R14总伤结算，其余输出计入未归因/);
   assert.match(html, /同屏首领房本地实测上行伤害/);
 });

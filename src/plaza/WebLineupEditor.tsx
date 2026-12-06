@@ -136,6 +136,7 @@ const ELITE_OPTIONS: readonly { value: WorkshopUnitElite; label: string }[] = [
 ];
 
 export interface WebLineupEditorProps {
+  visible?: boolean;
   savedLineups: WorkshopLineup[];
   onSavedLineupsChange(lineups: WorkshopLineup[]): void;
   onGoToComp(compId: string): void;
@@ -249,6 +250,7 @@ function normalizeForSave(lineup: WorkshopLineup, stageId: string, catalog: Seas
 }
 
 export function WebLineupEditor({
+  visible = true,
   savedLineups,
   onSavedLineupsChange,
   onGoToComp,
@@ -323,7 +325,21 @@ export function WebLineupEditor({
   } | null>(null);
   const mapDragCleanupRef = useRef<(() => void) | null>(null);
   const suppressNextMapClickRef = useRef(false);
-  const lastEditNonceRef = useRef<number | null>(null);
+  const lastEditKeyRef = useRef<string | null>(null);
+  const latestLineupRef = useRef(lineup);
+  latestLineupRef.current = lineup;
+  const draftTimerRef = useRef<number | null>(null);
+  const hasPendingDraftRef = useRef(false);
+
+  const flushDraftNow = useCallback(() => {
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    if (!hasPendingDraftRef.current) return;
+    hasPendingDraftRef.current = false;
+    saveWorkshopDraft(latestLineupRef.current);
+  }, []);
 
   const notify = useCallback((msg: string, tone: 'ok' | 'warn' | 'err' = 'ok') => {
     setToast({ msg, tone });
@@ -331,8 +347,10 @@ export function WebLineupEditor({
   }, []);
 
   useEffect(() => {
-    if (!editRequest || lastEditNonceRef.current === editRequest.nonce) return;
-    lastEditNonceRef.current = editRequest.nonce;
+    if (!editRequest) return;
+    const reqKey = `${editRequest.nonce}:${editRequest.lineupId ?? ''}:${editRequest.useDefaultTemplate ? '1' : '0'}`;
+    if (lastEditKeyRef.current === reqKey) return;
+    lastEditKeyRef.current = reqKey;
     if (editRequest.useDefaultTemplate) {
       const tpl = META_COMPS.find(c => c.id === DEFAULT_WORKSHOP_TEMPLATE_ID) ?? META_COMPS[0];
       if (tpl) {
@@ -359,11 +377,43 @@ export function WebLineupEditor({
   }, [catalog, editRequest, notify, savedLineups]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      saveWorkshopDraft(lineup);
+    hasPendingDraftRef.current = true;
+    if (draftTimerRef.current !== null) window.clearTimeout(draftTimerRef.current);
+    draftTimerRef.current = window.setTimeout(() => {
+      draftTimerRef.current = null;
+      hasPendingDraftRef.current = false;
+      saveWorkshopDraft(latestLineupRef.current);
     }, 600);
-    return () => window.clearTimeout(timer);
+    return () => {
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+      }
+    };
   }, [lineup]);
+
+  useEffect(() => {
+    if (!visible) {
+      flushDraftNow();
+      setModal(null);
+    }
+  }, [flushDraftNow, visible]);
+
+  useEffect(() => {
+    const onFlush = () => flushDraftNow();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushDraftNow();
+    };
+    window.addEventListener('beforeunload', onFlush);
+    window.addEventListener('pagehide', onFlush);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', onFlush);
+      window.removeEventListener('pagehide', onFlush);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      flushDraftNow();
+    };
+  }, [flushDraftNow]);
 
   useEffect(() => {
     if (!highlightTarget) return;
@@ -425,6 +475,14 @@ export function WebLineupEditor({
     [catalog, lineup],
   );
 
+  const terminalAlliances = useMemo(() => {
+    const targetStage =
+      [...lineup.stages].reverse().find(s => s.units.length > 0)
+      ?? activeStage
+      ?? lineup.stages.at(-1);
+    return targetStage ? computeLineupAlliances(lineup, targetStage.id, catalog) : lineup.alliances;
+  }, [activeStage, catalog, lineup]);
+
   const allLineupOps = useMemo(() => {
     const set = new Set<string>();
     for (const st of lineup.stages) {
@@ -434,7 +492,45 @@ export function WebLineupEditor({
     return [...set];
   }, [lineup.prepZone, lineup.stages]);
 
-  const effectiveBan = useMemo(() => resolveEffectiveBanPolicy(lineup), [lineup]);
+  const effectiveBan = useMemo(
+    () => resolveEffectiveBanPolicy({ ...lineup, alliances: terminalAlliances }),
+    [lineup, terminalAlliances],
+  );
+
+  const updateBanPolicy = useCallback(
+    (patch: Partial<ReturnType<typeof resolveEffectiveBanPolicy>>) => {
+      applyEdit(prev => {
+        const targetStage =
+          [...prev.stages].reverse().find(s => s.units.length > 0)
+          ?? prev.stages.at(-1);
+        const syncedAlliances = targetStage
+          ? computeLineupAlliances(prev, targetStage.id, catalog)
+          : prev.alliances;
+        const base = resolveEffectiveBanPolicy({ ...prev, alliances: syncedAlliances });
+        return { ...prev, banPolicy: { ...base, ...patch } };
+      });
+    },
+    [applyEdit, catalog],
+  );
+
+  const handleToggleAllianceRequired = useCallback(
+    (name: string, currentRequired: boolean) => {
+      applyEdit(prev => {
+        const next = toggleAllianceRequired(prev, name, currentRequired);
+        const toggled = next.allianceRequirements?.[name];
+        if (toggled !== undefined && toggled === currentRequired) {
+          const desired = !currentRequired;
+          return {
+            ...next,
+            allianceRequirements: { ...next.allianceRequirements, [name]: desired },
+            alliances: next.alliances.map(a => (a.name === name ? { ...a, required: desired } : a)),
+          };
+        }
+        return next;
+      });
+    },
+    [applyEdit],
+  );
   const isFreshEmpty = !lineup.title.trim() && allLineupOps.length === 0;
   const hasAdvancedBasicConfig = Boolean(lineup.strategistNote.trim()) || Boolean(lineup.banPolicy);
   const hasGuideSummaryData = Boolean(
@@ -1188,7 +1284,7 @@ export function WebLineupEditor({
                   type="button"
                   className={`we-cov-pill${al.required ? ' is-req' : ''}`}
                   title="全阶段干员去重盟约（点击切换是否为本阵容刚需）"
-                  onClick={() => applyEdit(prev => toggleAllianceRequired(prev, al.name, al.required))}
+                  onClick={() => handleToggleAllianceRequired(al.name, al.required)}
                 >
                   <CovenantEmblemSvg name={al.name} size={12} />
                   <span>{al.count}{al.name}</span>
@@ -1275,7 +1371,7 @@ export function WebLineupEditor({
                 onClick={() => setAdvancedBasicOpen(v => !v)}
               >
                 {advancedBasicOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                <span>展开选填：局外避坑短备注 &amp; 防 Ban 核心必留干员</span>
+                <span>展开选填：局外避坑短备注 &amp; 防 Ban 核心配置（仅计核心盟约 / 必留干员）</span>
                 {hasAdvancedBasicConfig && <span className="we-filled-pill">已配置</span>}
               </button>
 
@@ -1297,42 +1393,109 @@ export function WebLineupEditor({
                     />
                   </label>
 
-                  {allLineupOps.length > 0 ? (
-                    <div className="we-ban-policy">
-                      <div className="we-ban-policy-head">
-                        <strong>防 Ban 核心必留干员（未 Ban 即 100% 可玩）</strong>
-                        <span className="d-muted">默认已按 ★ 核心标记自动推导，需要更精细判分时可在此微调</span>
-                      </div>
-                      <div className="we-ban-op-chips">
-                        {allLineupOps.map(opName => {
-                          const selected = effectiveBan.criticalOperators.includes(opName);
-                          return (
-                            <button
-                              key={opName}
-                              type="button"
-                              className={`we-ban-op-chip${selected ? ' is-core' : ''}`}
-                              aria-pressed={selected}
-                              onClick={() => applyEdit(prev => {
-                                const base = resolveEffectiveBanPolicy(prev);
-                                const nextOps = base.criticalOperators.includes(opName)
-                                  ? base.criticalOperators.filter(n => n !== opName)
-                                  : [...base.criticalOperators, opName];
-                                return { ...prev, banPolicy: { ...base, criticalOperators: nextOps } };
-                              })}
-                            >
-                              <OperatorAvatar name={opName} size="sm" showName={false} showTier={false} />
-                              <span>{opName}</span>
-                              {selected && <Check size={11} />}
-                            </button>
-                          );
-                        })}
+                  <div className="we-ban-policy">
+                    <div className="we-ban-policy-head">
+                      <strong>防 Ban 核心配置（未 Ban 即 100% 可玩）</strong>
+                      <div className="we-ban-policy-head-actions">
+                        <span className="d-muted">默认已按 ★ 核心标记与刚需盟约自动推导</span>
+                        {lineup.banPolicy && (
+                          <button
+                            type="button"
+                            className="d-text-button"
+                            onClick={() => applyEdit(prev => ({ ...prev, banPolicy: undefined }))}
+                          >
+                            恢复默认
+                          </button>
+                        )}
                       </div>
                     </div>
-                  ) : (
-                    <p className="d-muted" style={{ margin: 0, fontSize: 12 }}>
-                      在下方加入干员并标 ★ 核心后，会自动同步为防 Ban 必留干员，无需重复勾选。
-                    </p>
-                  )}
+
+                    <label
+                      className="we-ban-policy-toggle"
+                      title="开启后，卡片与防 Ban 评分仅按核心盟约与必留干员判定；关闭后全部激活盟约均展示并参与扣分"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={effectiveBan.strictCoreOnly}
+                        onChange={e => updateBanPolicy({ strictCoreOnly: e.target.checked })}
+                      />
+                      <span>仅按核心条件判 Ban（仅计核心盟约；关则全部盟约展示并参与扣分）</span>
+                    </label>
+
+                    {allLineupOps.length > 0 ? (
+                      <>
+                        <div className="we-ban-sub-group">
+                          <span className="we-ban-sub-label">必留干员（联动其核心盟约）</span>
+                          <div className="we-ban-op-chips">
+                            {allLineupOps.map(opName => {
+                              const selected = effectiveBan.criticalOperators.includes(opName);
+                              return (
+                                <button
+                                  key={opName}
+                                  type="button"
+                                  className={`we-ban-op-chip${selected ? ' is-core' : ''}`}
+                                  aria-pressed={selected}
+                                  onClick={() =>
+                                    updateBanPolicy({
+                                      criticalOperators: selected
+                                        ? effectiveBan.criticalOperators.filter(n => n !== opName)
+                                        : [...effectiveBan.criticalOperators, opName],
+                                    })
+                                  }
+                                >
+                                  <OperatorAvatar name={opName} size="sm" showName={false} showTier={false} />
+                                  <span>{opName}</span>
+                                  {selected && <Check size={11} />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="we-ban-sub-group">
+                          <span className="we-ban-sub-label">核心与卡片盟约（最多 5 项）</span>
+                          <div className="we-ban-cov-chips">
+                            {terminalAlliances.length > 0 ? terminalAlliances.map(al => {
+                              const active = effectiveBan.coreCovenants.includes(al.name);
+                              return (
+                                <button
+                                  key={al.name}
+                                  type="button"
+                                  className={`we-ban-cov-chip${active ? ' is-core' : ''}`}
+                                  aria-pressed={active}
+                                  onClick={() => {
+                                    if (active) {
+                                      updateBanPolicy({
+                                        coreCovenants: effectiveBan.coreCovenants.filter(n => n !== al.name),
+                                      });
+                                      return;
+                                    }
+                                    if (effectiveBan.coreCovenants.length >= 5) {
+                                      notify('核心与卡片盟约最多勾选 5 项', 'warn');
+                                      return;
+                                    }
+                                    updateBanPolicy({
+                                      coreCovenants: [...effectiveBan.coreCovenants, al.name],
+                                    });
+                                  }}
+                                >
+                                  <CovenantEmblemSvg name={al.name} size={12} />
+                                  <span>{al.count}{al.name}{al.required ? '·刚需' : ''}</span>
+                                  {active && <Check size={11} />}
+                                </button>
+                              );
+                            }) : (
+                              <span className="d-muted" style={{ fontSize: 12 }}>先加入干员生成阶段盟约</span>
+                            )}
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="d-muted" style={{ margin: 0, fontSize: 12 }}>
+                        在下方加入干员并标 ★ 核心后，会自动同步为防 Ban 必留干员与核心盟约，无需重复勾选。
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -2305,7 +2468,7 @@ export function WebLineupEditor({
                       key={al.name}
                       type="button"
                       className={`we-cov-pill${al.required ? ' is-req' : ''}`}
-                      onClick={() => applyEdit(prev => toggleAllianceRequired({ ...prev, alliances: stageAlliances }, al.name))}
+                      onClick={() => handleToggleAllianceRequired(al.name, al.required)}
                     >
                       <CovenantEmblemSvg name={al.name} size={13} />
                       <span>{al.count} {al.name}</span>

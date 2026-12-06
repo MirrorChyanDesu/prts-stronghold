@@ -1,8 +1,8 @@
 // 青逝痕 Tenkinoko 制作
 import React, { useEffect, useRef, useState } from 'react';
-import { Activity, BarChart3, ChevronDown, FileDown, Layers, ListTree, Radio, RotateCcw, Swords } from 'lucide-react';
+import { Activity, BarChart3, Crosshair, FileDown, Layers, ListTree, Radio, RotateCcw, ShieldCheck, Swords } from 'lucide-react';
 import { defaultBossRound, isHiddenBossRound, readBattleReport, reportLeader, reportProgress, type PreviewRoundFilter } from './battleReportData';
-import { BossDamage, LeaderInlineBar } from './BattleReportPanels';
+import { BossDamage, DarkSelectMenu, LeaderInlineBar } from './BattleReportPanels';
 import { RoundMatrix } from './BattleReportRounds';
 import { SpawnPreview } from './BattleReportSpawns';
 import { BattleReportTelemetry } from './BattleReportTelemetry';
@@ -232,12 +232,24 @@ function BattleReportsViewInner({
   >
     <section className="d-report-shell" aria-label="本地战报">
       <header className="d-report-context">
-        <label className="d-match-select"><select aria-label="选择对局" value={entry && entry.key !== records.live?.key ? entry.key : ''}
-          onChange={e => openRecord(e.target.value || null)}>
-          <option value="">{records.live?.label ?? '实时战报'}（当前）</option>
-          {records.history.map(item => <option key={item.key} value={item.key}>{item.label} · {dateTime.format(item.seenAt)}
-            {item.report.difficulty && ` · ${item.report.difficulty}`}</option>)}
-        </select><ChevronDown size={14} /></label>
+        <DarkSelectMenu
+          className="d-match-select"
+          ariaLabel="选择对局"
+          value={entry && entry.key !== records.live?.key ? entry.key : ''}
+          options={[
+            {
+              value: '',
+              label: `${records.live?.label ?? '实时战报'}（当前）`,
+              sublabel: records.live ? (records.live.report.difficulty || '进行中') : shortStatus[status],
+            },
+            ...records.history.map(item => ({
+              value: item.key,
+              label: item.label,
+              sublabel: [dateTime.format(item.seenAt), item.report.difficulty].filter(Boolean).join(' · '),
+            })),
+          ]}
+          onChange={next => openRecord(next || null)}
+        />
         <ReportStorageButton storage={storage} history={records.history} onSelect={k => openRecord(k)} />
         <span className="d-export-trigger" title={canExport ? undefined : exportReason} tabIndex={canExport ? undefined : 0}
           aria-label={canExport ? undefined : exportReason}>
@@ -289,16 +301,73 @@ function BattleReportsViewInner({
       <div ref={reportBodyRef} className="d-report-body" onScroll={saveCurrentScroll}>
         {(activeTab === 'rounds' || visitedTabs.has('rounds')) && (
           <ReportTabPanel active={activeTab === 'rounds'}>
-            {report && !soloStage && (
-              <SeatTelemetryStrip
-                report={report}
-                focusSeat={seat}
-                onSelectSeat={s => setPerspective({ key, seat: s })}
-                onResetPerspective={() => setPerspective(null)}
-                title="四席实时态势"
-              />
+            {report ? (
+              <>
+                {!soloStage && (
+                  <SeatTelemetryStrip
+                    report={report}
+                    focusSeat={seat}
+                    onSelectSeat={s => setPerspective({ key, seat: s })}
+                    onResetPerspective={() => setPerspective(null)}
+                    title="四席实时态势"
+                  />
+                )}
+                <RoundMatrix key={key} report={report} seat={seat} live={liveView} onPreview={() => showPreview('all')} />
+              </>
+            ) : (
+              <section className="d-report-standby" aria-label="等待对局信号">
+                <header className="d-report-standby-head">
+                  <span className="d-report-standby-title">
+                    <b className="d-prts-slash">//</b>
+                    <Radio size={14} />
+                    <span>实时战报已待命 · {shortStatus[status]}</span>
+                  </span>
+                  <small>{STATUS[status]}</small>
+                </header>
+                <div className="d-report-standby-grid">
+                  <div className="d-report-standby-item" data-state={status === 'permission' || status === 'failed' || status === 'unavailable' ? 'error' : status === 'listening' || status === 'connecting' ? 'ok' : 'pending'}>
+                    <Activity size={15} />
+                    <div>
+                      <strong>1. 进局自动开记</strong>
+                      <p>
+                        {status === 'connecting' || status === 'listening'
+                          ? '已检测到游戏连接，进入卫戍协议对局后自动同步四席漏兜、出怪预告与 Boss 伤害。'
+                          : '保持本工具开启并启动电脑版明日方舟（或受支持模拟器），进入卫戍协议即可自动记录，无需手动按键。'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="d-report-standby-item" data-state={npcapInstalled === false ? 'warn' : 'ok'}>
+                    <ShieldCheck size={15} />
+                    <div>
+                      <strong>2. 采集通道状态</strong>
+                      <p>
+                        {npcapInstalled === false
+                          ? '未检测到 Npcap 驱动，建议点击上方引导一键安装以同步完整队友昵称、牌库与 Boss 结算。'
+                          : '纯网络抓包零注入安全模式已就绪，自动解析当局共享牌池余量、盟约状态与全队伤害数据。'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="d-report-standby-item" data-state="ok">
+                    <Layers size={15} />
+                    <div>
+                      <strong>3. 赛前准备与复盘</strong>
+                      <p>
+                        {records.history.length > 0
+                          ? `已自动归档 ${records.history.length} 场历史对局，随时可在左上角下拉菜单回看或导出战报长图。`
+                          : '打完一局会自动归档至本地历史记录，可在左上角随时切换回放或导出离线战报图。'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                {onOpenShopTargets && (
+                  <div className="d-report-standby-actions">
+                    <button type="button" className="d-button d-small d-primary" onClick={onOpenShopTargets}>
+                      <Crosshair size={13} />提前定好商店抓牌目标
+                    </button>
+                  </div>
+                )}
+              </section>
             )}
-            <RoundMatrix key={key} report={report} seat={seat} live={liveView} onPreview={() => showPreview('all')} />
           </ReportTabPanel>
         )}
         {(activeTab === 'deck' || visitedTabs.has('deck')) && (

@@ -262,7 +262,6 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
   hasExplicitComp = false,
   compTitle = '',
   syncRound = null,
-  shortcut = 'Alt+S',
   safeGpu = false,
   className = '',
 }) => {
@@ -291,7 +290,7 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
           aria-pressed={enabled && !safeGpu}
           disabled={safeGpu}
           onClick={() => onToggleEnabled(!enabled)}
-          title={safeGpu ? '安全图形模式下不可用透明覆层' : `切换商店描框（快捷键 ${shortcut}）`}
+          title={safeGpu ? '安全图形模式下不可用透明覆层' : '点击开关游戏内商店描框'}
         >
           <i className="st-toggle-dot" aria-hidden="true" />
           <span>{safeGpu ? '安全模式' : enabled ? '已开' : '已关'}</span>
@@ -849,7 +848,7 @@ const ShopTargetModalOpen: React.FC<ShopTargetModalProps> = ({
               aria-pressed={effectivePrefs.enabled && !safeGpu}
               disabled={safeGpu}
               onClick={() => applyPrefPatch({ enabled: !effectivePrefs.enabled })}
-              title={safeGpu ? '安全图形模式已停用透明覆层' : `局内按 ${effectivePrefs.shortcut} 也可一键开关`}
+              title={safeGpu ? '安全图形模式已停用透明覆层' : '点击开关游戏内商店描框'}
             >
               <i className="st-toggle-dot" aria-hidden="true" />
               <span>{safeGpu ? '安全模式停用' : effectivePrefs.enabled ? '已开启' : '已关闭'}</span>
@@ -1346,10 +1345,6 @@ const ShopTargetModalOpen: React.FC<ShopTargetModalProps> = ({
                   <Crosshair size={14} />
                   <span>在游戏窗口显示校准框 (8秒)</span>
                 </button>
-                <div className="st-shortcut-box">
-                  <span>局内一键开关</span>
-                  <kbd>{effectivePrefs.shortcut || 'Alt+S'}</kbd>
-                </div>
               </div>
               {calFeedback && (
                 <div className="st-cal-feedback" data-tone={calFeedback.tone} role="status">

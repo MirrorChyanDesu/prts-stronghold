@@ -1809,25 +1809,6 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   color: #fde68a;
 }
 
-.st-shortcut-box {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--st-muted);
-}
-
-.st-shortcut-box kbd {
-  padding: 3px 8px;
-  border-radius: 5px;
-  border: 1px solid var(--st-line);
-  background: var(--st-elevated);
-  color: var(--st-ink);
-  font-family: var(--font-mono, monospace);
-  font-size: 12px;
-  font-weight: 800;
-}
-
 .st-check-list {
   display: flex;
   flex-direction: column;

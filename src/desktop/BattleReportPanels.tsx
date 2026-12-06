@@ -1,7 +1,8 @@
 // 青逝痕 Tenkinoko 制作
-import type { ReactNode } from 'react';
-import { Flame, Skull, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Check, ChevronDown, Flame, Skull, Trophy } from 'lucide-react';
 import type { BossEncounter } from '../data/bossEncounterData';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { REPORT_SEATS, hasBossDamage, isHiddenBossRound, reportBossRounds, type BattleReport, type BattleRound } from './battleReportData';
 import { EnemyAvatar } from './BattleReportSpawns';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
@@ -25,6 +26,93 @@ export function reportPhase(data?: BattleRound) {
   if (data && data.phase !== 'assist' && (data.selfLeaks !== null || data.leaksStatus === 'observed')) return '本路已结算';
   if (data && Object.hasOwn(PHASES, data.phase)) return PHASES[data.phase];
   return '—';
+}
+
+export interface DarkSelectOption {
+  value: string;
+  label: string;
+  sublabel?: string;
+}
+
+export function DarkSelectMenu({
+  ariaLabel,
+  value,
+  options,
+  onChange,
+  className = '',
+  compact = false,
+}: {
+  ariaLabel: string;
+  value: string;
+  options: readonly DarkSelectOption[];
+  onChange: (value: string) => void;
+  className?: string;
+  compact?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const activeOption = options.find(opt => opt.value === value) ?? options[0];
+
+  useEscapeLayer(open, ESCAPE_PRIORITY.POPOVER, () => setOpen(false));
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent | PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={wrapRef}
+      className={`d-dark-select${compact ? ' is-compact' : ''}${open ? ' is-open' : ''} ${className}`.trim()}
+    >
+      <button
+        type="button"
+        className="d-dark-select-trigger"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title={activeOption ? [activeOption.label, activeOption.sublabel].filter(Boolean).join(' · ') : ariaLabel}
+        onClick={() => setOpen(v => !v)}
+      >
+        <span className="d-dark-select-value">{activeOption?.label ?? '—'}</span>
+        <ChevronDown size={compact ? 13 : 14} className="d-dark-select-chev" aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="d-dark-select-menu" role="listbox" aria-label={ariaLabel}>
+          {options.map(opt => {
+            const selected = opt.value === value;
+            return (
+              <button
+                key={opt.value || '__current__'}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={`d-dark-select-option${selected ? ' is-selected' : ''}`}
+                onClick={() => {
+                  setOpen(false);
+                  if (opt.value !== value) onChange(opt.value);
+                }}
+              >
+                <span className="d-dark-select-opt-main">
+                  <strong>{opt.label}</strong>
+                  {opt.sublabel && <small>{opt.sublabel}</small>}
+                </span>
+                {selected && <Check size={13} className="d-dark-select-check" aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function seatDisplayText(seat: number, report?: BattleReport) {
@@ -254,10 +342,15 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
   // Aggregate per-seat damage (prefer server bossDamage, else max(official Top-3 sum, uplink sum, merged operator sum, 366 milestone floor))
   const baseSeatDamages = seats.map(s => {
     const serverDmg = data?.bossDamage[s];
+    const seatUplinkRows = (data?.bossUplinkRows ?? []).filter(h => h.seat === s && h.damage > 0);
     const officialSum = (data?.bossOfficial ?? []).filter(h => h.seat === s).reduce((acc, h) => acc + h.damage, 0);
-    const uplinkRowsSum = (data?.bossUplinkRows ?? []).filter(h => h.seat === s).reduce((acc, h) => acc + h.damage, 0);
+    const uplinkRowsSum = seatUplinkRows.reduce((acc, h) => acc + h.damage, 0);
+    const hasPositiveUplink = seatUplinkRows.some(h => h.identifier >= 0 && h.charId !== '__env__');
+    const envUplinkSum = seatUplinkRows
+      .filter(h => h.identifier < 0 || h.charId === '__env__')
+      .reduce((acc, h) => acc + h.damage, 0);
     const uplinkSum = Math.max(data?.bossUplink[s] ?? 0, uplinkRowsSum);
-    const seatMergedOpSum = mergedOpSumBySeat[s] ?? 0;
+    const seatMergedOpSum = (mergedOpSumBySeat[s] ?? 0) + (hasPositiveUplink ? envUplinkSum : 0);
     const observedBest = Math.max(officialSum, uplinkSum, seatMergedOpSum);
     const rawPct = data?.bossPercent[s];
     const rawMilestoneFloor = serverDmg === undefined && rawPct !== undefined && rawPct > 0 && bossMaxHp && bossMaxHp > 0
@@ -446,7 +539,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                       ? (data.bossOfficial.length ? '已同步实时伤害与官方榜单' : '实时伤害快照')
                       : data.bossOfficial.length
                         ? (hasLiveBossDamage ? '已同步实时伤害与官方榜单' : '已收到榜单，未取得服务器伤害结算（战斗中仅广播单干员 Top 3，4 人总伤在结算后同步）')
-                        : hasBreakdown ? '本端上报口径' : '等待伤害入表'}
+                        : hasBreakdown ? '实时统计' : '等待伤害入表'}
                 {data.bossRoundInferred ? ' · 回合按最近确认进度关联，等待场景校正' : ''}
               </span>
             </div>
@@ -484,7 +577,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
 
           {uplinkOnlyNoDownlink && (
             <div className="d-report-npcap-hint" role="note">
-              当前未检测到 Npcap 下行（仅本端上报口径），队友昵称/头像与部分队友首领伤害可能缺失。建议安装 Npcap 后以管理员身份重启应用，将自动切换驱动通道获取完整首领战报。
+              暂未收到房间结算数据（仅实时统计），队友昵称/头像与部分队友首领伤害可能缺失。建议安装 Npcap 后以管理员身份重启应用，将自动切换驱动通道获取完整首领战报。
             </div>
           )}
 
@@ -686,7 +779,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                     return (
                       <div key={op.key} className="d-boss-op-row" data-top={idx === 0}>
                         <span className="d-tele-rank">#{String(idx + 1).padStart(2, '0')}</span>
-                        <CompactOperatorBadge name={op.name} size={24} />
+                        <CompactOperatorBadge name={op.name} charId={op.charId} size={24} />
                         <span className="d-boss-op-name">
                           <strong>{op.name}</strong>
                           {!solo && (
@@ -743,13 +836,36 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
       </>
     )}
 
-    {!recorded && <div className="d-report-empty"><span>{data?.bossEnded ? `R${number} Boss 战斗阶段已结束，但未采到伤害。`
-      : data?.phase === 'boss' ? `已采到 R${number} Boss 开战阶段，尚未采到伤害。`
-        : `未采到 R${number} 的 Boss 战阶段或伤害。`}</span>
-      {report && !report.current && <span className="d-report-npcap-hint">当前仅收到客户端上行结算、未取得服务端下行场景（Windows 内置通道可能受防火墙拦截）。建议安装 Npcap 后以管理员身份重启应用，将自动切换驱动通道获取完整 Boss 伤害与队友昵称。</span>}
-      <span>请按 Ctrl+Shift+F9 查看采集诊断，核对 Boss 结算是否入表。</span>
-      <RoundPreviewLink report={report} number={number} open={onPreview} />
-    </div>}
+    {!recorded && (() => {
+      const latestObservedRound = Math.max(report?.current ?? 0, report?.rounds.at(-1)?.number ?? 0);
+      const firstBossRound = bossRoundList[0] ?? 14;
+      const reachedBossRound = Boolean(
+        data?.bossEnded
+        || data?.phase === 'boss'
+        || latestObservedRound >= firstBossRound,
+      );
+      return (
+        <div className="d-report-empty">
+          <span>
+            {data?.bossEnded
+              ? `R${number} Boss 战斗阶段已结束，但未采到伤害。`
+              : data?.phase === 'boss'
+                ? `已采到 R${number} Boss 开战阶段，尚未采到伤害。`
+                : !reachedBossRound
+                  ? (latestObservedRound > 0
+                      ? `当前对局进行至 R${latestObservedRound}，到达 R${number} 首领战后将自动记录实时伤害与结算。`
+                      : `进入卫戍协议并到达 R${number} 首领战后，将自动记录实时伤害与结算。`)
+                  : `尚未记录到 R${number} 的 Boss 战伤害。`}
+          </span>
+          {report && !report.current && reachedBossRound && (
+            <span className="d-report-npcap-hint">
+              暂未收到房间结算数据（仅获取到实时统计，Windows 内置通道可能受防火墙拦截）。建议安装 Npcap 后以管理员身份重启应用，将自动切换驱动通道获取完整首领伤害与队友昵称。
+            </span>
+          )}
+          <RoundPreviewLink report={report} number={number} open={onPreview} />
+        </div>
+      );
+    })()}
 
     {data && hasBreakdown && (
       <details className="d-round-fold">
@@ -758,17 +874,37 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
           <thead><tr>{['来源', '座位', '参战干员 / 编号', '类型', '伤害'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>
             {seats.filter(seat => data.bossUplink[seat] !== undefined).map(seat => <tr key={`sum-${seat}`}>
-              <th scope="row">本端上报合计</th><td>{seatName(seat, report, perspective)}</td><td>—</td><td>—</td><td>{formatReportNumber(data.bossUplink[seat])}</td>
+              <th scope="row">实时统计合计</th><td>{seatName(seat, report, perspective)}</td><td>—</td><td>—</td><td>{formatReportNumber(data.bossUplink[seat])}</td>
             </tr>)}
-            {[...data.bossOfficial, ...data.bossUplinkRows].map((hit, i) => <tr key={i}>
-              <th scope="row">{i < data.bossOfficial.length ? '官方榜单' : '本端上报'}</th>
-              <td>{seatName(hit.seat, report, perspective)}</td>
-              <td>{hit.operatorName ? (() => {
-                const clean = normalizeOperatorName(hit.operatorName) || hit.operatorName;
-                return <span className="d-boss-op"><CompactOperatorBadge name={clean} size={20} /><span>{clean}</span>{hit.identifier >= 0 ? <small className="d-muted">#{hit.identifier}</small> : <small className="d-muted">环境</small>}</span>;
-              })() : hit.identifier}</td>
-              <td>{hit.source === null ? '—' : bossSourceLabels[hit.source] ?? '未知'}</td><td>{formatReportNumber(hit.damage)}</td>
-            </tr>)}
+            {[...data.bossOfficial, ...data.bossUplinkRows].map((hit, i) => {
+              const isEnv = hit.identifier < 0 || hit.charId === '__env__';
+              const isSelfHit = hit.seat === (report?.self ?? perspective);
+              return (
+                <tr key={i}>
+                  <th scope="row">{i < data.bossOfficial.length ? '官方榜单' : '实时统计'}</th>
+                  <td>{seatName(hit.seat, report, perspective)}</td>
+                  <td>
+                    {isEnv ? (
+                      <span className="d-boss-op">
+                        <span>{isSelfHit ? '场地/策略伤害' : '分场同步总伤'}</span>
+                        <small className="d-muted">{isSelfHit ? '环境' : '同步'}</small>
+                      </span>
+                    ) : hit.operatorName || hit.charId ? (() => {
+                      const clean = normalizeOperatorName(hit.operatorName || '') || hit.operatorName || hit.charId || `#${hit.identifier}`;
+                      return (
+                        <span className="d-boss-op">
+                          <CompactOperatorBadge name={clean} charId={hit.charId} size={20} />
+                          <span>{clean}</span>
+                          <small className="d-muted">#{hit.identifier}</small>
+                        </span>
+                      );
+                    })() : hit.identifier}
+                  </td>
+                  <td>{hit.source === null ? '—' : bossSourceLabels[hit.source] ?? '未知'}</td>
+                  <td>{formatReportNumber(hit.damage)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table></div>
       </details>

@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUp,
@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Skull,
+  SlidersHorizontal,
   Sparkles,
   Swords,
   Upload,
@@ -121,6 +122,7 @@ import {
   readAnnouncementDismissed,
   writeAnnouncementDismissed,
 } from './PlazaAnnouncement';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { lazyWithRetry, PlazaChunkBoundary } from './lazyWithRetry';
 import closureChibiUrl from './assets/closure-chibi.webp';
 
@@ -271,6 +273,51 @@ const SOURCE_FILTER_ITEMS: readonly { id: CompSourceTag; label: string }[] = [
 ];
 
 const ALL_26_COVENANTS = [...ALL_CORE_COVENANT_NAMES, ...ALL_SUB_COVENANT_NAMES];
+const PLAZA_BATCH_SIZE = 24;
+
+function stripMarkdownBold(text: string): string {
+  if (!text || !text.includes('**')) return text;
+  return text.replace(/\*\*([^*\n]+?)\*\*/g, '$1').replace(/\*\*/g, '');
+}
+
+function cleanCompCardText(comp: MetaCompGuide): MetaCompGuide {
+  const titleClean = stripMarkdownBold(comp.title);
+  const subtitleClean = stripMarkdownBold(comp.subtitle);
+  const highlightClean = stripMarkdownBold(comp.coreHighlight);
+  const stratTipClean = stripMarkdownBold(comp.strategistTip);
+  const tipsDirty = comp.equipmentTips.some(t => t.includes('**'));
+  const phasesDirty = comp.phases.some(p => p.keyActions.some(a => a.includes('**')));
+  const paceDirty = comp.roundPace.some(r => r.action.includes('**'));
+  if (
+    titleClean === comp.title
+    && subtitleClean === comp.subtitle
+    && highlightClean === comp.coreHighlight
+    && stratTipClean === comp.strategistTip
+    && !tipsDirty
+    && !phasesDirty
+    && !paceDirty
+  ) {
+    return comp;
+  }
+  return {
+    ...comp,
+    title: titleClean,
+    subtitle: subtitleClean,
+    coreHighlight: highlightClean,
+    strategistTip: stratTipClean,
+    equipmentTips: tipsDirty ? comp.equipmentTips.map(stripMarkdownBold) : comp.equipmentTips,
+    phases: phasesDirty
+      ? comp.phases.map(p => (
+        p.keyActions.some(a => a.includes('**'))
+          ? { ...p, keyActions: p.keyActions.map(stripMarkdownBold) }
+          : p
+      ))
+      : comp.phases,
+    roundPace: paceDirty
+      ? comp.roundPace.map(r => (r.action.includes('**') ? { ...r, action: stripMarkdownBold(r.action) } : r))
+      : comp.roundPace,
+  };
+}
 
 export function PlazaApp() {
   const isDesktopViewport = useIsDesktopViewport(960);
@@ -291,11 +338,28 @@ export function PlazaApp() {
   const [route, setRoute] = useState<PlazaRoute>(() =>
     parsePlazaRoute(window.location.pathname, window.location.search),
   );
+  const [visitedViews, setVisitedViews] = useState<ReadonlySet<PlazaRoute['view']>>(
+    () => new Set([route.view]),
+  );
+  const [wikiTab, setWikiTab] = useState<PactReferenceTab>(() =>
+    route.view === 'wiki' ? route.tab : 'operators',
+  );
   const [transitionActive, setTransitionActive] = useState(false);
   const [showBackTop, setShowBackTop] = useState(false);
   const progressRef = useRef<HTMLDivElement>(null);
   const transitionTimerRef = useRef<number | null>(null);
   const pendingScrollTargetRef = useRef<string | null>(null);
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const plazaScrollYRef = useRef(0);
+  const restorePlazaScrollRef = useRef(false);
+
+  useEffect(() => {
+    setVisitedViews(prev => (prev.has(route.view) ? prev : new Set([...prev, route.view])));
+    if (route.view === 'wiki') {
+      setWikiTab(route.tab);
+    }
+  }, [route]);
 
   const [seasonCatalog, setSeasonCatalog] = useState<SeasonCatalog | null>(null);
   const [workshopModelMod, setWorkshopModelMod] = useState<typeof import('../desktop/lineupWorkshopModel') | null>(null);
@@ -366,6 +430,9 @@ export function PlazaApp() {
   const [sortMode, setSortMode] = useState<CompSortMode>('likes');
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [visibleCompCount, setVisibleCompCount] = useState(PLAZA_BATCH_SIZE);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
   // Detail & Wiki state
   const [currentRound, setCurrentRound] = useState(1);
@@ -414,6 +481,8 @@ export function PlazaApp() {
     }
   }, [theme]);
 
+  useEscapeLayer(themeMenuOpen, ESCAPE_PRIORITY.POPOVER, () => setThemeMenuOpen(false));
+
   useEffect(() => {
     if (!themeMenuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
@@ -421,14 +490,9 @@ export function PlazaApp() {
         setThemeMenuOpen(false);
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setThemeMenuOpen(false);
-    };
     document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
     };
   }, [themeMenuOpen]);
 
@@ -454,6 +518,9 @@ export function PlazaApp() {
       const ratio = scrollable <= 0 ? 0 : Math.min(1, Math.max(0, window.scrollY / scrollable));
       if (progressRef.current) {
         progressRef.current.style.transform = `scaleX(${ratio})`;
+      }
+      if (routeRef.current.view === 'plaza' && !restorePlazaScrollRef.current) {
+        plazaScrollYRef.current = window.scrollY;
       }
       setShowBackTop(window.scrollY > 360);
     };
@@ -566,18 +633,57 @@ export function PlazaApp() {
     }, 320);
   }, [motionEnabled]);
 
-  const navigate = useCallback((nextPath: string, options?: { scrollToId?: string }) => {
+  const navigate = useCallback((
+    nextPath: string,
+    options?: { scrollToId?: string; restoreScroll?: boolean; resetScroll?: boolean },
+  ) => {
+    const prevView = routeRef.current.view;
+    if (prevView === 'plaza') {
+      plazaScrollYRef.current = window.scrollY;
+    }
     window.history.pushState({}, '', nextPath);
     const url = new URL(nextPath, window.location.origin);
-    setRoute(parsePlazaRoute(url.pathname, url.search));
-    triggerTransitionRule();
-    if (options?.scrollToId) {
+    const nextRoute = parsePlazaRoute(url.pathname, url.search);
+    routeRef.current = nextRoute;
+    if (nextRoute.view === 'plaza') {
+      pendingScrollTargetRef.current = null;
+      if (options?.resetScroll || prevView === 'plaza') {
+        plazaScrollYRef.current = 0;
+        restorePlazaScrollRef.current = false;
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      } else if (options?.restoreScroll || prevView === 'comp') {
+        restorePlazaScrollRef.current = true;
+      } else {
+        restorePlazaScrollRef.current = false;
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      }
+    } else if (options?.scrollToId) {
       pendingScrollTargetRef.current = options.scrollToId;
+      restorePlazaScrollRef.current = false;
     } else {
       pendingScrollTargetRef.current = null;
+      restorePlazaScrollRef.current = false;
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
+    setRoute(nextRoute);
+    triggerTransitionRule();
   }, [triggerTransitionRule]);
+
+  useLayoutEffect(() => {
+    if (route.view !== 'plaza' || !restorePlazaScrollRef.current) return;
+    const targetY = plazaScrollYRef.current;
+    window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+    const rafId = window.requestAnimationFrame(() => {
+      if (routeRef.current.view === 'plaza' && Math.abs(window.scrollY - targetY) > 2) {
+        window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+      }
+      restorePlazaScrollRef.current = false;
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      restorePlazaScrollRef.current = false;
+    };
+  }, [route.view]);
 
   useEffect(() => {
     if (!pendingScrollTargetRef.current || route.view !== 'home') return;
@@ -590,7 +696,18 @@ export function PlazaApp() {
 
   useEffect(() => {
     const onPop = () => {
-      setRoute(parsePlazaRoute(window.location.pathname, window.location.search));
+      const prevView = routeRef.current.view;
+      if (prevView === 'plaza') {
+        plazaScrollYRef.current = window.scrollY;
+      }
+      const nextRoute = parsePlazaRoute(window.location.pathname, window.location.search);
+      routeRef.current = nextRoute;
+      if (nextRoute.view === 'plaza' && prevView === 'comp') {
+        restorePlazaScrollRef.current = true;
+      } else if (nextRoute.view !== 'plaza') {
+        restorePlazaScrollRef.current = false;
+      }
+      setRoute(nextRoute);
       triggerTransitionRule();
     };
     window.addEventListener('popstate', onPop);
@@ -709,10 +826,10 @@ export function PlazaApp() {
   );
 
   const allComps = useMemo(() => {
-    const base = [...localGuides, ...plazaGuides, ...enrichedBuiltins];
+    const base = [...localGuides, ...plazaGuides, ...enrichedBuiltins].map(cleanCompCardText);
     if (directLoadedComp && workshopModelMod && seasonCatalog && !base.some(c => c.id === directLoadedComp.id)) {
       const converted = workshopModelMod.workshopLineupToMetaCompGuide(directLoadedComp.lineup, seasonCatalog);
-      return [{
+      return [cleanCompCardText({
         ...converted,
         id: directLoadedComp.id,
         cloudCompId: directLoadedComp.id,
@@ -722,7 +839,7 @@ export function PlazaApp() {
         commentCount: directLoadedComp.commentCount,
         favoriteCount: directLoadedComp.favoriteCount,
         updatedAt: directLoadedComp.updatedAt,
-      }, ...base];
+      }), ...base];
     }
     return base;
   }, [directLoadedComp, enrichedBuiltins, localGuides, plazaGuides, seasonCatalog, workshopModelMod]);
@@ -750,6 +867,14 @@ export function PlazaApp() {
   const likedSet = useMemo(() => new Set(plazaCache.likedIds), [plazaCache.likedIds]);
 
   const totalBanCount = banState.bannedCovenants.length + banState.bannedOperators.length;
+  const prevBanCountRef = useRef(totalBanCount);
+  useEffect(() => {
+    const prev = prevBanCountRef.current;
+    prevBanCountRef.current = totalBanCount;
+    if (prev === 0 && totalBanCount > 0) {
+      setSortMode('fit');
+    }
+  }, [totalBanCount]);
   const classifiedBannedOps = useMemo(
     () => classifyBannedOperators(banState.bannedOperators, banState.bannedCovenants),
     [banState.bannedOperators, banState.bannedCovenants],
@@ -844,14 +969,13 @@ export function PlazaApp() {
       sequence,
       difficulty,
       sourceFilter,
-      sortMode: totalBanCount > 0 && sortMode === 'likes' ? 'fit' : sortMode,
+      sortMode,
       searchQuery: deferredSearchQuery,
       favoriteIds: mergedFavorites,
     });
     if (!coreCovFilter) return base;
     return base.filter(ev => ev.comp.covenants.some(c => c.includes(coreCovFilter)));
   }, [
-    totalBanCount,
     coreCovFilter,
     deferredSearchQuery,
     difficulty,
@@ -861,6 +985,46 @@ export function PlazaApp() {
     sortMode,
     sourceFilter,
   ]);
+
+  useEffect(() => {
+    setVisibleCompCount(PLAZA_BATCH_SIZE);
+  }, [banState, coreCovFilter, deferredSearchQuery, difficulty, sequence, sortMode, sourceFilter]);
+
+  const visibleFiltered = useMemo(
+    () => filtered.slice(0, visibleCompCount),
+    [filtered, visibleCompCount],
+  );
+  const hasMoreComps = visibleCompCount < filtered.length;
+
+  useEffect(() => {
+    if (route.view !== 'plaza' || !hasMoreComps) return;
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          setVisibleCompCount(prev => Math.min(filtered.length, prev + PLAZA_BATCH_SIZE));
+        }
+      },
+      { rootMargin: '320px 0px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [filtered.length, hasMoreComps, route.view]);
+
+  const mobileFilterSummary = useMemo(() => {
+    const seqLabel = sequence === 'seq1' ? '序列I' : '序列0';
+    const srcLabel = sourceFilter.tags[0] === 'local'
+      ? '本地'
+      : sourceFilter.tags[0] === 'favorite'
+        ? '收藏'
+        : '线上';
+    const diffLabel = difficulty === '全部' ? '' : `·${difficulty.slice(0, 2)}`;
+    return `${seqLabel}·${srcLabel}${diffLabel}`;
+  }, [difficulty, sequence, sourceFilter.tags]);
+  const mobileSecondaryFilterActive = sequence !== CURRENT_SEQUENCE_ID
+    || sourceFilter.tags[0] !== 'online'
+    || difficulty !== '全部';
 
   const homeQuickPicks = useMemo(() => homeSeqEvaluations.slice(0, 3), [homeSeqEvaluations]);
 
@@ -1099,7 +1263,7 @@ export function PlazaApp() {
       setCoreCovFilter('');
       setSearchQuery(name);
     }
-    navigate('/plaza');
+    navigate('/plaza', { resetScroll: true });
   }, [navigate]);
 
   const activeComp = route.view === 'comp'
@@ -1165,12 +1329,15 @@ export function PlazaApp() {
           </button>
           <button
             type="button"
+            className="wp-nav-desktop-only"
             aria-current={route.view === 'workshop' ? 'page' : undefined}
+            title={!isDesktopViewport ? '在线配阵工坊仅支持桌面端浏览器' : undefined}
             onClick={() => navigate('/workshop')}
           >
             <em className="wp-nav-idx">02</em>
             <Wrench size={13} />
             <span>在线配阵</span>
+            <em className="wp-nav-pc-tag" aria-hidden="true">PC</em>
           </button>
           <button
             type="button"
@@ -1339,10 +1506,10 @@ export function PlazaApp() {
 
       {toast && <div className="wp-toast" role="status">{toast}</div>}
 
-      <div key={route.view} className="wp-view-stage">
-        {/* 1. HOME LANDING PAGE */}
-        {route.view === 'home' && (
-          <main className="wp-home">
+      <div className="wp-view-stage">
+        {/* 1. HOME LANDING PAGE (Keep-Alive) */}
+        {visitedViews.has('home') && (
+          <main className="wp-home" hidden={route.view !== 'home'}>
             <section className="wp-landing-hero">
               {heroBgUrl && <div className="wp-hero-bg" style={{ backgroundImage: `url(${heroBgUrl})` }} aria-hidden="true" />}
               <div className="wp-hero-scrim" aria-hidden="true" />
@@ -1575,7 +1742,7 @@ export function PlazaApp() {
                             className="d-text-button"
                             onClick={() => {
                               setSequence(activeHomeSequence);
-                              navigate('/plaza');
+                              navigate('/plaza', { resetScroll: true });
                             }}
                           >
                             完整排序 →
@@ -1721,7 +1888,7 @@ export function PlazaApp() {
                       className="d-button d-small"
                       onClick={() => {
                         setSequence(activeHomeSequence);
-                        navigate('/plaza');
+                        navigate('/plaza', { resetScroll: true });
                       }}
                     >
                       全部 {allComps.length} 套阵容 <ArrowRight size={12} />
@@ -1861,9 +2028,9 @@ export function PlazaApp() {
           </main>
         )}
 
-        {/* 2. PLAZA BROWSE PAGE */}
-        {route.view === 'plaza' && (
-          <main className="wp-main">
+        {/* 2. PLAZA BROWSE PAGE (Keep-Alive) */}
+        {visitedViews.has('plaza') && (
+          <main className="wp-main" hidden={route.view !== 'plaza'}>
             <section className="wp-plaza-banner">
               {heroBgUrl && <div className="wp-plaza-banner-bg" style={{ backgroundImage: `url(${heroBgUrl})` }} aria-hidden="true" />}
               <div className="wp-plaza-banner-inner">
@@ -2050,7 +2217,7 @@ export function PlazaApp() {
             )}
 
             {/* Filters & Search Toolbar */}
-            <section className="wp-toolbar d-panel">
+            <section className={`wp-toolbar d-panel${mobileFiltersOpen ? ' is-filters-open' : ''}`}>
               <div className="wp-filter-row">
                 <div className="wp-filter-left">
                   {/* Sequence I / Sequence 0 Switcher */}
@@ -2127,6 +2294,19 @@ export function PlazaApp() {
                   )}
                 </label>
 
+                <button
+                  type="button"
+                  className={`d-button d-small wp-mobile-filter-btn${mobileFiltersOpen ? ' is-open' : ''}${mobileSecondaryFilterActive ? ' is-active' : ''}`}
+                  aria-expanded={mobileFiltersOpen}
+                  aria-label="展开或收起版本、来源与难度筛选"
+                  onClick={() => setMobileFiltersOpen(v => !v)}
+                >
+                  <SlidersHorizontal size={13} />
+                  <span>筛选</span>
+                  <em className="wp-mobile-filter-badge">{mobileFilterSummary}</em>
+                  <ChevronDown size={12} className={mobileFiltersOpen ? 'is-open' : undefined} />
+                </button>
+
                 <div className="wp-sort-pills" role="group" aria-label="排序方式">
                   {SORT_OPTIONS.map(opt => (
                     <button
@@ -2142,8 +2322,9 @@ export function PlazaApp() {
 
                 <button
                   type="button"
-                  className="d-button d-small"
+                  className="d-button d-small wp-refresh-btn"
                   disabled={syncing}
+                  aria-label={syncing ? '正在同步阵容' : '刷新阵容广场'}
                   onClick={() => void refreshPlaza(false)}
                 >
                   <RefreshCw size={12} className={syncing ? 'p-spin' : undefined} />
@@ -2167,7 +2348,7 @@ export function PlazaApp() {
                   </button>
                 </div>
               )}
-              {filtered.map((ev, index) => (
+              {visibleFiltered.map((ev, index) => (
                 <WebCompCard
                   key={ev.comp.id}
                   evaluation={ev}
@@ -2182,6 +2363,17 @@ export function PlazaApp() {
                   onSelect={handleSelectComp}
                 />
               ))}
+              {hasMoreComps && (
+                <div ref={loadMoreSentinelRef} className="wp-load-more-wrap">
+                  <button
+                    type="button"
+                    className="d-button wp-load-more-btn"
+                    onClick={() => setVisibleCompCount(prev => Math.min(filtered.length, prev + PLAZA_BATCH_SIZE))}
+                  >
+                    <span>加载更多阵容（已显示 {visibleFiltered.length} / {filtered.length} 套）</span>
+                  </button>
+                </div>
+              )}
               {!filtered.length && (
                 sequence === 'seq1' ? (
                   sourceFilter.tags[0] === 'online' && syncError ? (
@@ -2357,7 +2549,7 @@ export function PlazaApp() {
                     catalog={seasonCatalog}
                     round={currentRound}
                     onRound={setCurrentRound}
-                    onBack={() => navigate('/plaza')}
+                    onBack={() => navigate('/plaza', { restoreScroll: true })}
                     onOpenImage={(url, title) => setLightboxImage({ url, title })}
                     customMapPositions={allMapPositions[activeComp.id]}
                     onCopyShareCode={() => void handleCopyShareCode(activeComp)}
@@ -2382,9 +2574,9 @@ export function PlazaApp() {
           </main>
         )}
 
-        {/* 4. WEB-NATIVE SPLIT LINEUP BUILDER (/workshop) */}
-        {route.view === 'workshop' && (
-          <main className="wp-workshop-wrap">
+        {/* 4. WEB-NATIVE SPLIT LINEUP BUILDER (/workshop, Keep-Alive) */}
+        {visitedViews.has('workshop') && (
+          <main className="wp-workshop-wrap" hidden={route.view !== 'workshop'}>
             {!isDesktopViewport ? (
               <div className="d-panel wp-desktop-only-gate">
                 <Monitor size={34} />
@@ -2401,6 +2593,7 @@ export function PlazaApp() {
               <PlazaChunkBoundary label="在线配阵工坊">
                 <Suspense fallback={<div className="d-panel wp-empty">正在加载可视化配阵工坊…</div>}>
                   <WebLineupEditor
+                    visible={route.view === 'workshop'}
                     savedLineups={savedLocalLineups}
                     onSavedLineupsChange={setSavedLocalLineups}
                     onGoToComp={handleSelectComp}
@@ -2434,14 +2627,15 @@ export function PlazaApp() {
           </main>
         )}
 
-        {/* 5. WEB ENCYCLOPEDIA (/wiki) */}
-        {route.view === 'wiki' && (
-          <main className="wp-wiki-wrap">
+        {/* 5. WEB ENCYCLOPEDIA (/wiki, Keep-Alive) */}
+        {visitedViews.has('wiki') && (
+          <main className="wp-wiki-wrap" hidden={route.view !== 'wiki'}>
             <PlazaChunkBoundary label="卫戍协议全资料图鉴">
               <Suspense fallback={<div className="d-panel wp-empty">正在加载卫戍协议全资料图鉴…</div>}>
                 <div className="wp-wiki-frame">
                   <PactEncyclopediaHub
-                    activeTab={route.tab}
+                    visible={route.view === 'wiki'}
+                    activeTab={wikiTab}
                     onChangeTab={tab => navigate(`/wiki?tab=${encodeURIComponent(tab)}`)}
                     selectedCompId=""
                     onSelectCompId={handleSelectComp}

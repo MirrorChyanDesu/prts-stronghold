@@ -17,6 +17,7 @@ import {
   MessageSquareWarning,
   Palette,
   RotateCcw,
+  Search,
   ShieldBan,
   SlidersHorizontal,
   Star,
@@ -26,7 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
-import { matchesOperatorQuery } from '../data/operatorSearchAlias';
+import { buildOperatorSearchIndex, matchesOperatorQuery } from '../data/operatorSearchAlias';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 import {
   classifyBannedOperators,
@@ -95,6 +96,7 @@ import { importLineupFromShareInput } from '../shared/lineupShareCode';
 import { workshopLineupToMetaCompGuide } from '../desktop/lineupWorkshopModel';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from '../desktop/desktopTheme';
 import { applyFontScale, FONT_SCALES, readFontScale, subscribeFontScale, type FontScaleId } from '../shared/fontScale';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import './mobile.css';
 import { MobileHotUpdateControl, type MobileHotUpdateSummary } from './MobileHotUpdateControl';
 import './telemetryMobile.css';
@@ -104,9 +106,48 @@ import './mobileTerminalThemes.css';
 const MOBILE_IMPORTED_COMPS_KEY = 'prts-mobile-imported-comps-v1';
 
 type MobileStep = 'ban' | 'plans' | 'guide' | 'report' | 'library';
+type PlanPoolTab = 's1' | 's0' | 'local';
 const EMPTY_OWNED_MAP: Record<string, OperatorOwnership> = {};
+const opSearchIndexCache = new Map<string, string>();
 function canonicalOpName(rawName: string): string {
   return resolveOperatorAvatars(rawName)[0]?.cleanName || rawName;
+}
+function getCachedOpSearchIndex(name: string): string {
+  let idx = opSearchIndexCache.get(name);
+  if (idx === undefined) {
+    idx = buildOperatorSearchIndex(name, '');
+    opSearchIndexCache.set(name, idx);
+  }
+  return idx;
+}
+function buildCompSearchIndex(comp: MetaCompGuide): string {
+  const parts: string[] = [
+    comp.title,
+    comp.subtitle || '',
+    comp.strategist || '',
+    comp.difficulty || '',
+    comp.authorNickname || '',
+    ...(comp.covenants || []),
+  ];
+  const seenOps = new Set<string>();
+  for (const phase of comp.phases || []) {
+    for (const op of [...(phase.fieldOperators || []), ...(phase.benchOperators || [])]) {
+      const resolved = resolveOperatorAvatars(op.name);
+      if (resolved.length > 0) {
+        for (const item of resolved) {
+          const clean = item.cleanName || op.name;
+          if (!seenOps.has(clean)) {
+            seenOps.add(clean);
+            parts.push(getCachedOpSearchIndex(clean));
+          }
+        }
+      } else if (!seenOps.has(op.name)) {
+        seenOps.add(op.name);
+        parts.push(getCachedOpSearchIndex(op.name));
+      }
+    }
+  }
+  return parts.filter(Boolean).join(' ').toLowerCase();
 }
 
 export { readBestNativeLiveRound };
@@ -134,9 +175,14 @@ export default function MobileApp() {
   const [opBanExpanded, setOpBanExpanded] = useState(false);
   const [opPickerOpen, setOpPickerOpen] = useState(false);
   const [opPickerScope, setOpPickerScope] = useState<'banned' | 'secondary' | 'all'>('all');
+  const [opPickerLimit, setOpPickerLimit] = useState(36);
   const [difficulty, setDifficulty] = useState('全部');
-  const [seasonFilter, setSeasonFilter] = useState<'v1' | 'v0'>('v1');
-  const [sourceFilter, setSourceFilter] = useState<'online' | 'local'>('online');
+  const [planPool, setPlanPool] = useState<PlanPoolTab>('s1');
+  const [planQuery, setPlanQuery] = useState('');
+  const planSearchInputRef = useRef<HTMLInputElement>(null);
+  const correctionContentRef = useRef<HTMLDivElement>(null);
+  const opPickerSectionRef = useRef<HTMLElement>(null);
+  const scrollToOpPickerRef = useRef(false);
   const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setThemeId), []);
   const handleSelectTheme = (next: DesktopThemeId) => setThemeId(applyDesktopTheme(next));
@@ -322,23 +368,67 @@ export default function MobileApp() {
     [comp, session.ownedOperators],
   );
   const favSet = useMemo(() => new Set(favorites), [favorites]);
+  const compSearchIndexById = useMemo(
+    () => new Map(allComps.map(item => [item.id, buildCompSearchIndex(item)])),
+    [allComps],
+  );
+  const matchesPlanSearch = useCallback((compId: string, query: string) => {
+    const trimmed = query.trim();
+    if (!trimmed) return true;
+    const indexText = compSearchIndexById.get(compId) ?? '';
+    return matchesOperatorQuery(indexText, trimmed);
+  }, [compSearchIndexById]);
   const ranked = useMemo(() => rankCompsByBanState(allComps, session.bans), [allComps, session.bans]);
   const available = useMemo(() => {
     const viable = ranked.filter(item => item.status !== 'blocked');
     return [...viable].sort((a, b) => Number(favSet.has(b.comp.id)) - Number(favSet.has(a.comp.id)));
   }, [ranked, favSet]);
-  const filtered = useMemo(() => available.filter(item => {
-    const isSeq1 = item.comp.seasonId === seasonCatalog.seasonId;
-    if (seasonFilter === 'v1' && !isSeq1) return false;
-    if (seasonFilter === 'v0' && isSeq1) return false;
-    const isOnline = item.comp.sourceKind === 'plaza';
-    if (sourceFilter === 'online' && !isOnline) return false;
-    if (sourceFilter === 'local' && isOnline) return false;
-    if (difficulty === '全部') return true;
-    if (difficulty === '已收藏') return favSet.has(item.comp.id);
-    return item.comp.difficulty === difficulty;
-  }), [available, seasonCatalog.seasonId, seasonFilter, sourceFilter, difficulty, favSet]);
-  const blocked = useMemo(() => ranked.filter(item => item.status === 'blocked'), [ranked]);
+  const s1Pool = useMemo(
+    () => available.filter(item => item.comp.seasonId === seasonCatalog.seasonId && item.comp.sourceKind !== 'custom'),
+    [available, seasonCatalog.seasonId],
+  );
+  const s0Pool = useMemo(
+    () => available.filter(item => item.comp.seasonId !== seasonCatalog.seasonId && item.comp.sourceKind !== 'custom'),
+    [available, seasonCatalog.seasonId],
+  );
+  const localPool = useMemo(
+    () => available.filter(item => item.comp.sourceKind === 'custom'),
+    [available],
+  );
+  const banPreviewPool = useMemo(() => {
+    const activeS1 = available.filter(item => item.comp.seasonId === seasonCatalog.seasonId);
+    if (activeS1.length > 0) return activeS1;
+    return s0Pool.length > 0 ? s0Pool : available;
+  }, [available, seasonCatalog.seasonId, s0Pool]);
+  const activePlanPool = planPool === 's1' ? s1Pool : planPool === 's0' ? s0Pool : localPool;
+  const filtered = useMemo(() => activePlanPool.filter(item => {
+    if (difficulty === '已收藏' && !favSet.has(item.comp.id)) return false;
+    if (difficulty !== '全部' && difficulty !== '已收藏' && item.comp.difficulty !== difficulty) return false;
+    if (planQuery.trim() && !matchesPlanSearch(item.comp.id, planQuery)) return false;
+    return true;
+  }), [activePlanPool, difficulty, favSet, planQuery, matchesPlanSearch]);
+  const otherPoolSearchHits = useMemo(() => {
+    const q = planQuery.trim();
+    if (!q || filtered.length > 0) return [];
+    const pools: Array<{ id: PlanPoolTab; label: string; count: number }> = [
+      { id: 's1', label: '序列I 推荐', count: s1Pool.filter(item => matchesPlanSearch(item.comp.id, q)).length },
+      { id: 's0', label: '序列0 历史', count: s0Pool.filter(item => matchesPlanSearch(item.comp.id, q)).length },
+      { id: 'local', label: '我的本地', count: localPool.filter(item => matchesPlanSearch(item.comp.id, q)).length },
+    ];
+    return pools.filter(p => p.id !== planPool && p.count > 0);
+  }, [planQuery, filtered.length, planPool, s1Pool, s0Pool, localPool, matchesPlanSearch]);
+  const blocked = useMemo(() => ranked.filter(item => {
+    if (item.status !== 'blocked') return false;
+    if (planPool === 'local') {
+      if (item.comp.sourceKind !== 'custom') return false;
+    } else if (planPool === 's1') {
+      if (item.comp.seasonId !== seasonCatalog.seasonId || item.comp.sourceKind === 'custom') return false;
+    } else {
+      if (item.comp.seasonId === seasonCatalog.seasonId || item.comp.sourceKind === 'custom') return false;
+    }
+    if (planQuery.trim() && !matchesPlanSearch(item.comp.id, planQuery)) return false;
+    return true;
+  }), [ranked, planPool, seasonCatalog.seasonId, planQuery, matchesPlanSearch]);
   const banCount = session.bans.bannedCovenants.length + session.bans.bannedOperators.length;
   const classifiedBannedOps = useMemo(
     () => classifyBannedOperators(session.bans.bannedOperators, session.bans.bannedCovenants),
@@ -361,9 +451,37 @@ export default function MobileApp() {
       return true;
     });
   }, [operatorQuery, opPickerScope, bannedOpNormSet]);
+  const visiblePickerOperators = useMemo(
+    () => (opPickerLimit < filteredPickerOperators.length ? filteredPickerOperators.slice(0, opPickerLimit) : filteredPickerOperators),
+    [filteredPickerOperators, opPickerLimit],
+  );
+  useEffect(() => {
+    setOpPickerLimit(36);
+  }, [operatorQuery, opPickerScope, opPickerOpen]);
+  useEffect(() => {
+    if (!correcting || !opPickerOpen || !scrollToOpPickerRef.current) return;
+    scrollToOpPickerRef.current = false;
+    const raf = requestAnimationFrame(() => {
+      const section = opPickerSectionRef.current;
+      const container = correctionContentRef.current;
+      if (section && container) {
+        const delta = section.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        container.scrollTop = Math.max(0, container.scrollTop + delta - 8);
+      } else {
+        section?.scrollIntoView?.({ block: 'start' });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [correcting, opPickerOpen]);
   useEffect(() => {
     if (session.bans.bannedOperators.length === 0) setOpBanExpanded(false);
   }, [session.bans.bannedOperators.length]);
+  useEscapeLayer(Boolean(image), ESCAPE_PRIORITY.LIGHTBOX, () => setImage(null));
+  useEscapeLayer(sysMenuOpen, ESCAPE_PRIORITY.MODAL, () => setSysMenuOpen(false));
+  useEscapeLayer(shareModalOpen, ESCAPE_PRIORITY.MODAL, () => setShareModalOpen(false));
+  useEscapeLayer(lanModal, ESCAPE_PRIORITY.MODAL, () => setLanModal(false));
+  useEscapeLayer(help, ESCAPE_PRIORITY.MODAL, () => setHelp(false));
+  useEscapeLayer(resetPrompt, ESCAPE_PRIORITY.DIALOG, () => setResetPrompt(false));
   const toggleFavorite = useCallback((id: string) => setFavorites(prev => toggleFavoriteId(prev, id)), []);
   const manualRound = useCallback((value: number) => {
     window.PRTSRound?.pause();
@@ -808,7 +926,7 @@ export default function MobileApp() {
           onToggleHost={lanHost.setEnabled}
           onRefreshHostPin={lanHost.refreshPin}
         />}
-        <div className="m-ban-result"><div className="m-result-heading"><strong>{session.scanComplete ? '26 项已确认' : session.scanId ? `已确认 ${session.confirmedCovenants?.length || 0}/26` : '本局条件'} · {session.bans.bannedCovenants.length} 盟约{session.bans.bannedOperators.length > 0 ? ` · ${session.bans.bannedOperators.length} 干员` : ''}</strong><button className="m-text-button" aria-expanded={correcting} onClick={() => setCorrecting(true)}>补录 / 校正</button></div>
+        <div className="m-ban-result"><div className="m-result-heading"><strong>{session.scanComplete ? '26 项已确认' : session.scanId ? `已确认 ${session.confirmedCovenants?.length || 0}/26` : '本局条件'} · {session.bans.bannedCovenants.length} 盟约{session.bans.bannedOperators.length > 0 ? ` · ${session.bans.bannedOperators.length} 干员` : ''}</strong><button className="m-text-button" aria-expanded={correcting} onClick={() => { scrollToOpPickerRef.current = false; setCorrecting(true); }}>补录 / 校正</button></div>
           <div className="m-restricted-chips">{session.bans.bannedCovenants.map(name => <button key={name} onClick={() => dispatch({ type: 'ban', group: 'bannedCovenants', name })} aria-label={`将${name}改为可用`}>{name}<X size={12} /></button>)}</div>
           {session.bans.bannedOperators.length > 0 && (
             <div className="m-op-ban-fold">
@@ -830,6 +948,7 @@ export default function MobileApp() {
                   type="button"
                   className="m-text-button m-op-ban-edit"
                   onClick={() => {
+                    scrollToOpPickerRef.current = true;
                     setOpPickerScope('banned');
                     setOpPickerOpen(true);
                     setCorrecting(true);
@@ -858,6 +977,7 @@ export default function MobileApp() {
                       type="button"
                       className="m-op-ban-implied"
                       onClick={() => {
+                        scrollToOpPickerRef.current = true;
                         setOpPickerScope('banned');
                         setOpPickerOpen(true);
                         setCorrecting(true);
@@ -872,13 +992,13 @@ export default function MobileApp() {
           )}
         </div>
         {session.scanComplete === false && <p className="m-warning">仍有 {26 - (session.confirmedCovenants?.length || 0)} 项未确认，以下仅为候选，请补录或重新识别。</p>}
-        <dialog className="m-correction-dialog" ref={element => { if (!element) return; if (correcting && !element.open) element.showModal(); else if (!correcting && element.open) element.close(); }} onClose={() => setCorrecting(false)} aria-label="核对盟约与干员">
+        <dialog className="m-correction-dialog" ref={element => { if (!element) return; if (correcting && !element.open) element.showModal(); else if (!correcting && element.open) element.close(); }} onClose={() => setCorrecting(false)} onClick={e => { if (e.target === e.currentTarget) setCorrecting(false); }} aria-label="核对盟约与干员">
         <header><strong>核对盟约与干员 · {banCount} 项受限</strong><button className="m-icon-button" aria-label="关闭校正" onClick={() => setCorrecting(false)}><X size={16} /></button></header>
-        <div className="m-correction-content">
+        <div className="m-correction-content" ref={correctionContentRef}>
         <div className="m-ban-sections"><section className="m-card"><h2>核心盟约 <small>10</small></h2>{banButtons(ALL_CORE_COVENANT_NAMES, 'bannedCovenants')}</section>
         <section className="m-card"><h2>附加盟约 <small>16</small></h2>{banButtons(ALL_SUB_COVENANT_NAMES, 'bannedCovenants')}<p className="m-footnote">附加盟约被 Ban 时仍需核对存活干员与转职，推荐会保留可调整的方案。</p></section>
         </div>
-        <section className="m-card m-op-picker-card">
+        <section className="m-card m-op-picker-card" ref={opPickerSectionRef}>
           <button
             type="button"
             className="m-op-picker-summary"
@@ -903,26 +1023,57 @@ export default function MobileApp() {
                   全部 ({VISIBLE_BAN_OPERATORS.length})
                 </button>
               </div>
-              <div className="m-op-picker-grid">
-                {filteredPickerOperators.length > 0 ? filteredPickerOperators.map(op => {
-                  const isBanned = bannedOpNormSet.has(normalizeBanOperatorName(op.name));
-                  return (
-                    <button
-                      key={op.charId || op.name}
-                      type="button"
-                      aria-pressed={isBanned}
-                      className={`m-op-picker-btn${isBanned ? ' is-banned' : ''}`}
-                      onClick={() => dispatch({ type: 'ban', group: 'bannedOperators', name: op.name })}
-                    >
-                      <OperatorAvatar name={op.name} size="sm" showName={false} showTier={false} />
-                      <span className="m-op-picker-meta">
-                        <strong>{op.name}</strong>
-                        <small>{op.tier > 0 ? `${op.tier}阶 · ` : ''}{op.bonds.slice(0, 2).join('/') || '外援'}</small>
-                      </span>
-                      <span className="m-ban-mark">{isBanned ? '已禁' : '可用'}</span>
-                    </button>
-                  );
-                }) : (
+              <div
+                className="m-op-picker-grid"
+                onScroll={e => {
+                  if (visiblePickerOperators.length >= filteredPickerOperators.length) return;
+                  const el = e.currentTarget;
+                  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
+                    setOpPickerLimit(n => Math.min(filteredPickerOperators.length, n + 36));
+                  }
+                }}
+              >
+                {visiblePickerOperators.length > 0 ? (
+                  <>
+                    {visiblePickerOperators.map(op => {
+                      const isBanned = bannedOpNormSet.has(normalizeBanOperatorName(op.name));
+                      return (
+                        <button
+                          key={op.charId || op.name}
+                          type="button"
+                          aria-pressed={isBanned}
+                          className={`m-op-picker-btn${isBanned ? ' is-banned' : ''}`}
+                          onClick={() => dispatch({ type: 'ban', group: 'bannedOperators', name: op.name })}
+                        >
+                          <OperatorAvatar name={op.name} size="sm" showName={false} showTier={false} />
+                          <span className="m-op-picker-meta">
+                            <strong>{op.name}</strong>
+                            <small>{op.tier > 0 ? `${op.tier}阶 · ` : ''}{op.bonds.slice(0, 2).join('/') || '外援'}</small>
+                          </span>
+                          <span className="m-ban-mark">{isBanned ? '已禁' : '可用'}</span>
+                        </button>
+                      );
+                    })}
+                    {visiblePickerOperators.length < filteredPickerOperators.length && (
+                      <div className="m-op-picker-more">
+                        <button
+                          type="button"
+                          className="m-secondary"
+                          onClick={() => setOpPickerLimit(n => Math.min(filteredPickerOperators.length, n + 36))}
+                        >
+                          加载更多（{visiblePickerOperators.length}/{filteredPickerOperators.length}）
+                        </button>
+                        <button
+                          type="button"
+                          className="m-secondary"
+                          onClick={() => setOpPickerLimit(filteredPickerOperators.length)}
+                        >
+                          展开全部
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
                   <p className="m-muted m-op-picker-empty">
                     {opPickerScope === 'banned' ? '当前尚未禁用任何干员，可切到「纯附加」或「全部」勾选。' : '未找到匹配的干员。'}
                   </p>
@@ -934,7 +1085,7 @@ export default function MobileApp() {
         {banCount > 0 && <button className="m-text-button" onClick={() => { window.PRTSScan?.reset(); dispatch({ type: 'clearBans' }); }}>清空 Ban 选择</button>}
         </div></dialog>
         </section><section className="m-recommendations" aria-label="本局推荐方案">
-        <div className="m-quick-plans">{available.slice(0, 2).map(({ comp: item, statusLabel, blockedReasons }, index) => {
+        <div className="m-quick-plans">{banPreviewPool.slice(0, 2).map(({ comp: item, statusLabel, blockedReasons }, index) => {
           const isFav = favSet.has(item.id);
           return <div key={item.id} className={`m-quick-plan-row ${index === 0 ? 'is-first' : ''}${isFav ? ' is-fav' : ''}`}>
             <button className="m-quick-plan" onClick={() => dispatch({ type: 'choose', id: item.id })}>
@@ -947,22 +1098,78 @@ export default function MobileApp() {
             </button>
           </div>;
         })}</div>
-        {available.length === 0 && <p className="m-notice">当前条件没有可用方案，可校正条件或查看全部方案中的受限说明。</p>}
-        <button className="m-text-button m-wide" onClick={() => dispatch({ type: 'step', step: 'plans' })}>查看全部方案 · {available.length} 套候选 <ArrowRight size={16} /></button>
+        {banPreviewPool.length === 0 && <p className="m-notice">当前条件没有可用方案，可校正条件或查看全部方案中的受限说明。</p>}
+        <button
+          className="m-text-button m-wide"
+          onClick={() => {
+            if (s1Pool.length === 0 && s0Pool.length > 0 && planPool === 's1') setPlanPool('s0');
+            dispatch({ type: 'step', step: 'plans' });
+          }}
+        >
+          查看全部方案 · {banPreviewPool.length} 套候选 <ArrowRight size={16} />
+        </button>
         </section></div>
         </div>
       )}
 
       {visitedSteps.has('plans') && (
         <div className="m-step-panel" hidden={session.step !== 'plans'}>
+        <div className="m-plans-search-bar">
+          <Search size={14} className="m-plans-search-icon" aria-hidden="true" />
+          <input
+            ref={planSearchInputRef}
+            type="search"
+            className="m-plans-search-input"
+            aria-label="搜索阵容方案"
+            placeholder="搜阵容名 / 干员（支持拼音外号）/ 盟约"
+            value={planQuery}
+            onChange={e => setPlanQuery(e.target.value)}
+          />
+          {planQuery && (
+            <button
+              type="button"
+              className="m-plans-search-clear"
+              aria-label="清空搜索"
+              onMouseDown={e => e.preventDefault()}
+              onPointerDown={e => e.preventDefault()}
+              onClick={() => {
+                setPlanQuery('');
+                planSearchInputRef.current?.focus();
+              }}
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
         <div className="m-plans-source-row">
-          <div className="m-season-seg" role="group" aria-label="阵容版本序列">
-            <button type="button" className={seasonFilter === 'v1' ? 'is-active' : ''} onClick={() => setSeasonFilter('v1')}>序列 I</button>
-            <button type="button" className={seasonFilter === 'v0' ? 'is-active' : ''} onClick={() => setSeasonFilter('v0')}>序列 0</button>
-          </div>
-          <div className="m-season-seg" role="group" aria-label="阵容来源">
-            <button type="button" className={sourceFilter === 'online' ? 'is-active' : ''} onClick={() => setSourceFilter('online')}>线上</button>
-            <button type="button" className={sourceFilter === 'local' ? 'is-active' : ''} onClick={() => setSourceFilter('local')}>本地</button>
+          <div className="m-season-seg m-plan-pool-seg" role="tablist" aria-label="阵容来源与序列">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={planPool === 's1'}
+              className={planPool === 's1' ? 'is-active' : ''}
+              onClick={() => setPlanPool('s1')}
+            >
+              序列I 推荐 ({s1Pool.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={planPool === 's0'}
+              className={planPool === 's0' ? 'is-active' : ''}
+              onClick={() => setPlanPool('s0')}
+            >
+              序列0 历史 ({s0Pool.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={planPool === 'local'}
+              className={planPool === 'local' ? 'is-active' : ''}
+              onClick={() => setPlanPool('local')}
+            >
+              我的本地 ({localPool.length})
+            </button>
           </div>
           <button
             type="button"
@@ -989,7 +1196,7 @@ export default function MobileApp() {
           </div>
         </div>
         {session.scanComplete === false && <p className="m-warning">本次盟约尚未读全，以下为候选方案。</p>}
-        {plazaSyncError && sourceFilter === 'online' && filtered.length > 0 && (
+        {plazaSyncError && planPool === 's1' && filtered.length > 0 && (
           <div className="m-warning" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <span>线上刷新失败：{plazaSyncError}</span>
             <button type="button" className="m-text-button" disabled={plazaSyncing} onClick={() => void refreshPlaza(false)}>
@@ -998,7 +1205,37 @@ export default function MobileApp() {
           </div>
         )}
         {filtered.length === 0 && (
-          sourceFilter === 'online' && plazaSyncError ? (
+          planQuery.trim() ? (
+            <div className="m-card">
+              <h2>未找到匹配「{planQuery.trim()}」的阵容</h2>
+              <p>可清空搜索词、放宽难度筛选，或在其它版本池中查找。</p>
+              <div className="m-two-buttons" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="m-secondary" onClick={() => { setPlanQuery(''); setDifficulty('全部'); }}>
+                  清空搜索与筛选
+                </button>
+                {otherPoolSearchHits.map(hit => (
+                  <button
+                    key={hit.id}
+                    type="button"
+                    className="m-primary"
+                    onClick={() => { setPlanPool(hit.id); setDifficulty('全部'); }}
+                  >
+                    在「{hit.label}」查看 ({hit.count})
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : planPool === 's1' && plazaSyncing ? (
+            <div className="m-card">
+              <h2>正在同步序列 I 推荐阵容…</h2>
+              <p>首次同步需要几秒钟，也可先查看经典 序列 0 历史公式。</p>
+              <div className="m-two-buttons" style={{ marginTop: 8 }}>
+                <button type="button" className="m-secondary" onClick={() => { setPlanPool('s0'); setDifficulty('全部'); }}>
+                  查看序列0 历史 ({s0Pool.length})
+                </button>
+              </div>
+            </div>
+          ) : planPool === 's1' && plazaSyncError ? (
             <div className="m-card" role="alert">
               <h2>无法连接社区广场</h2>
               <p>{plazaSyncError}</p>
@@ -1006,24 +1243,43 @@ export default function MobileApp() {
                 <button type="button" className="m-primary" disabled={plazaSyncing} onClick={() => void refreshPlaza(false)}>
                   {plazaSyncing ? '正在重连…' : '重试同步'}
                 </button>
-                <button type="button" className="m-secondary" onClick={() => { setSeasonFilter('v0'); setSourceFilter('local'); setDifficulty('全部'); }}>
-                  查看序列 0 公式
+                <button type="button" className="m-secondary" onClick={() => { setPlanPool('s0'); setDifficulty('全部'); }}>
+                  查看序列0 历史 ({s0Pool.length})
+                </button>
+              </div>
+            </div>
+          ) : planPool === 'local' ? (
+            <div className="m-card">
+              <h2>{difficulty === '已收藏' ? '本地暂无已收藏阵容' : '还没有导入本地阵容'}</h2>
+              <p>点击右上角「分享码」粘贴 PRTS# 超短码或离线长码，导入后即可在「我的本地」随时跟打。</p>
+              <div className="m-two-buttons" style={{ marginTop: 8 }}>
+                <button type="button" className="m-primary" onClick={() => { setShareError(''); setShareModalOpen(true); }}>
+                  导入分享码
+                </button>
+                <button type="button" className="m-secondary" onClick={() => { setPlanPool(s1Pool.length > 0 ? 's1' : 's0'); setDifficulty('全部'); }}>
+                  {s1Pool.length > 0 ? `查看序列I 推荐 (${s1Pool.length})` : `查看序列0 历史 (${s0Pool.length})`}
                 </button>
               </div>
             </div>
           ) : (
-          <div className="m-card">
-            <h2>{difficulty === '已收藏' ? '还没有可用的收藏阵容' : sourceFilter === 'online' ? '当前筛选暂无线上下发阵容' : '当前版本本地暂无阵容'}</h2>
-            <p>{difficulty === '已收藏' ? '点击任意方案右上角星标即可收藏并置顶。' : '可切换「序列 0 / 本地」查看经典 40 套官方公式，或直接导入分享码。'}</p>
-            <div className="m-two-buttons" style={{ marginTop: 8 }}>
-              <button type="button" className="m-secondary" onClick={() => { setSeasonFilter('v0'); setSourceFilter('local'); setDifficulty('全部'); }}>
-                查看序列 0 公式
-              </button>
-              <button type="button" className="m-primary" onClick={() => { setShareError(''); setShareModalOpen(true); }}>
-                导入分享码
-              </button>
+            <div className="m-card">
+              <h2>{difficulty === '已收藏' ? '当前版本池没有已收藏阵容' : planPool === 's1' ? '当前筛选暂无序列 I 推荐阵容' : '当前筛选暂无可用历史阵容'}</h2>
+              <p>{difficulty === '已收藏' ? '点击任意方案右上角星标即可收藏并置顶。' : '可切换版本池、放宽难度筛选或导入分享码。'}</p>
+              <div className="m-two-buttons" style={{ marginTop: 8 }}>
+                {difficulty !== '全部' ? (
+                  <button type="button" className="m-secondary" onClick={() => setDifficulty('全部')}>
+                    显示全部难度
+                  </button>
+                ) : (
+                  <button type="button" className="m-secondary" onClick={() => { setPlanPool(planPool === 's1' ? 's0' : 's1'); setDifficulty('全部'); }}>
+                    {planPool === 's1' ? `查看序列0 历史 (${s0Pool.length})` : `查看序列I 推荐 (${s1Pool.length})`}
+                  </button>
+                )}
+                <button type="button" className="m-primary" onClick={() => { setShareError(''); setShareModalOpen(true); }}>
+                  导入分享码
+                </button>
+              </div>
             </div>
-          </div>
           )
         )}
         <div className="m-plan-grid m-plan-grid-compact">{filtered.map(({ comp: item, score, statusLabel, blockedReasons, pivotAdvice }, index) => {
@@ -1051,7 +1307,7 @@ export default function MobileApp() {
               </button>
             </div>
             <div className="m-plan-subrow">
-              <StrategyBadge text={item.strategist} />
+              <StrategyBadge text={item.strategist} compact />
               <span className="m-plan-diff">{item.difficulty}</span>
               <div className="m-tags m-tags-compact">{item.covenants.map(cov => <span key={cov}>{cov}</span>)}</div>
             </div>
@@ -1076,35 +1332,24 @@ export default function MobileApp() {
               </button>
             </div>
           ) : (
-            <>
-              {!overlay && <MobileLanPanel
-                sharedLan={lanSync.lan}
-                onConnect={lanSync.connect}
-                onDisconnect={lanSync.disconnect}
-                sharedHost={lanHost.hostState}
-                hostSupported={lanHost.supported}
-                onToggleHost={lanHost.setEnabled}
-                onRefreshHostPin={lanHost.refreshPin}
-              />}
-              <Suspense fallback={<div style={{ padding: 16 }}>正在载入攻略界面…</div>}>
-                <MobileGuide
-                  comp={comp}
-                  round={round}
-                  bans={session.bans}
-                  ownedMap={ownedMapForComp}
-                  liveCapture={captureSync.capture}
-                  roundSyncProgress={roundSyncProgress}
-                  roundSync={roundSync}
-                  onRound={handleGuideRound}
-                  onToggleOwned={handleToggleOwned}
-                  onClearOwned={handleClearOwned}
-                  onBack={handleGuideBack}
-                  onOpenImage={openImage}
-                  plazaSession={plazaSession}
-                  onRequireAuth={handleRequireAuth}
-                />
-              </Suspense>
-            </>
+            <Suspense fallback={<div style={{ padding: 16 }}>正在载入攻略界面…</div>}>
+              <MobileGuide
+                comp={comp}
+                round={round}
+                bans={session.bans}
+                ownedMap={ownedMapForComp}
+                liveCapture={captureSync.capture}
+                roundSyncProgress={roundSyncProgress}
+                roundSync={roundSync}
+                onRound={handleGuideRound}
+                onToggleOwned={handleToggleOwned}
+                onClearOwned={handleClearOwned}
+                onBack={handleGuideBack}
+                onOpenImage={openImage}
+                plazaSession={plazaSession}
+                onRequireAuth={handleRequireAuth}
+              />
+            </Suspense>
           )}
         </div>
       )}
@@ -1224,9 +1469,14 @@ export default function MobileApp() {
                 </div>
               </section>
             )}
-            <Suspense fallback={<div style={{ padding: 16 }}>正在载入战报…</div>}>
-              <MatchReport sharedLanSync={lanSync} hasActiveComp={Boolean(comp)} />
-            </Suspense>
+            <details className="m-legacy-manual-report">
+              <summary>手动记牌战报（旧版备用）</summary>
+              <div className="m-legacy-manual-report-body">
+                <Suspense fallback={<div style={{ padding: 16 }}>正在载入战报…</div>}>
+                  <MatchReport sharedLanSync={lanSync} hasActiveComp={Boolean(comp)} />
+                </Suspense>
+              </div>
+            </details>
           </div>
         );
       })()}
@@ -1249,7 +1499,7 @@ export default function MobileApp() {
         aria-current={session.step === step ? 'page' : undefined}
         onClick={() => {
           if (step === 'guide' && !session.compId) {
-            const fallbackId = filtered[0]?.comp.id || available[0]?.comp.id || ranked[0]?.comp.id;
+            const fallbackId = filtered[0]?.comp.id || banPreviewPool[0]?.comp.id || available[0]?.comp.id || ranked[0]?.comp.id;
             if (fallbackId) {
               dispatch({ type: 'choose', id: fallbackId });
               return;

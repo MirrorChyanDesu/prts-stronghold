@@ -119,15 +119,34 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
     if (visible && !hasOpened) setHasOpened(true);
   }, [hasOpened, visible]);
   const [activeTab, setActiveTab] = useState<FunToolTab>('radio');
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<FunToolTab>>(() => new Set<FunToolTab>(['radio']));
   const [pickerSlot, setPickerSlot] = useState<RadioSlotId | null>(null);
   const [dragOverSlot, setDragOverSlot] = useState<RadioSlotId | null>(null);
   const [busyUpload, setBusyUpload] = useState(false);
+  const [confirmRestoreAll, setConfirmRestoreAll] = useState(false);
   const pickerUploadInputRef = useRef<HTMLInputElement | null>(null);
-
-  if (!hasOpened && !visible) return null;
 
   const { config } = radio;
   const anyCustomized = RADIO_SLOTS.some(s => isSlotCustomized(s.id, config.slots[s.id])) || config.customTracks.length > 0;
+
+  useEffect(() => {
+    if (!confirmRestoreAll) return;
+    const timer = window.setTimeout(() => setConfirmRestoreAll(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmRestoreAll]);
+
+  useEffect(() => {
+    if (!anyCustomized || !visible || activeTab !== 'radio') {
+      setConfirmRestoreAll(false);
+    }
+  }, [activeTab, anyCustomized, visible]);
+
+  const switchTab = (next: FunToolTab) => {
+    setVisitedTabs(prev => (prev.has(next) ? prev : new Set([...prev, next])));
+    setActiveTab(next);
+  };
+
+  if (!hasOpened && !visible) return null;
 
   const handleFilePick = async (slotId: RadioSlotId, file: File | undefined | null) => {
     if (!file) return;
@@ -144,13 +163,13 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
 
   return (
     <div className="d-ref-shell d-fun-shell" hidden={!visible}>
-      <div className="d-ref-subnav" role="tablist" aria-label="趣味工具列表">
-        <div className="d-ref-tabs">
+      <div className="d-ref-subnav">
+        <div className="d-fun-tabs" role="tablist" aria-label="趣味工具列表">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'radio'}
-            onClick={() => setActiveTab('radio')}
+            onClick={() => switchTab('radio')}
           >
             <Radio size={14} />
             <span>战术电台 · 动态 BGM</span>
@@ -159,7 +178,7 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
             type="button"
             role="tab"
             aria-selected={activeTab === 'storage'}
-            onClick={() => setActiveTab('storage')}
+            onClick={() => switchTab('storage')}
           >
             <HardDrive size={14} />
             <span>存储迁移 · C 盘清理</span>
@@ -167,8 +186,15 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
         </div>
       </div>
 
-      {activeTab === 'radio' && (
-        <div className="d-ref-body d-fun-scroll">
+      {visitedTabs.has('radio') && (
+        <div className="d-ref-body d-fun-scroll" hidden={activeTab !== 'radio'}>
+          <p className="d-radio-tip" role="note">
+            <VolumeX size={14} className="d-radio-tip-ico" aria-hidden="true" />
+            <span>
+              <strong>提示：</strong>使用前请先在明日方舟设置中将游戏内置 BGM 音量调至 0%，避免双音轨叠音。
+            </span>
+          </p>
+
           {/* Compact Master Bar */}
           <section className={`d-panel d-radio-console${config.enabled ? ' is-armed' : ''}`} aria-label="战术电台总控">
             <div className="d-radio-console-left">
@@ -202,7 +228,7 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
                 </div>
 
                 <RadioNowPlaying
-                  visible={visible}
+                  visible={visible && activeTab === 'radio'}
                   isPlaying={radio.isPlaying}
                   enabled={config.enabled}
                   activeTrackLabel={radio.activeTrackLabel}
@@ -241,15 +267,39 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
               </button>
 
               {anyCustomized && (
-                <button
-                  type="button"
-                  className="d-button d-small"
-                  onClick={() => void radio.restoreAllDefaults()}
-                  title="清空全部本地曲库并还原四个槽位默认配置"
-                >
-                  <RotateCcw size={12} />
-                  <span>全部还原</span>
-                </button>
+                confirmRestoreAll ? (
+                  <span className="d-radio-confirm-group" role="group" aria-label="确认全部还原">
+                    <button
+                      type="button"
+                      className="d-button d-small d-radio-confirm-danger"
+                      onClick={() => {
+                        setConfirmRestoreAll(false);
+                        void radio.restoreAllDefaults();
+                      }}
+                      title="再次点击将清空全部本地上传歌曲并恢复四个槽位默认配置"
+                    >
+                      <RotateCcw size={12} />
+                      <span>确认清空全部？</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="d-button d-small"
+                      onClick={() => setConfirmRestoreAll(false)}
+                    >
+                      取消
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="d-button d-small"
+                    onClick={() => setConfirmRestoreAll(true)}
+                    title="清空全部本地曲库并还原四个槽位默认配置"
+                  >
+                    <RotateCcw size={12} />
+                    <span>全部还原</span>
+                  </button>
+                )
               )}
             </div>
           </section>
@@ -359,7 +409,7 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
           </section>
 
           <p className="d-radio-foot-note">
-            纯外置协议联动播放器，不修改任何游戏文件 · 建议在游戏设置中将【音乐音量】调为 0（保留语音与音效）· 也支持直接将 MP3/WAV/OGG/FLAC 拖入任意槽位
+            纯外置协议联动播放器，不修改任何游戏文件 · 支持直接将 MP3/WAV/OGG/FLAC 拖入任意槽位
           </p>
 
           {/* Clean BGM Track Picker Modal */}
@@ -511,8 +561,8 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
         </div>
       )}
 
-      {activeTab === 'storage' && (
-        <div className="d-ref-body d-fun-scroll">
+      {visitedTabs.has('storage') && (
+        <div className="d-ref-body d-fun-scroll" hidden={activeTab !== 'storage'}>
           <StorageManagerPanel active={visible && activeTab === 'storage'} />
         </div>
       )}

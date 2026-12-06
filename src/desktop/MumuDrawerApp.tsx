@@ -67,7 +67,7 @@ import {
 } from './deckWishlistStorage';
 import { isCombatRound, summarizeBattleReport, type ReportSummary } from './battleReportExport';
 import { BattleReportExportDialog } from './BattleReportExportDialog';
-import { BossDamage } from './BattleReportPanels';
+import { BossDamage, seatDisplayText } from './BattleReportPanels';
 import { RoundMatrix } from './BattleReportRounds';
 import { EnemyAvatar, SpawnPreview } from './BattleReportSpawns';
 import { BattleReportTelemetry, CompactOperatorBadge } from './BattleReportTelemetry';
@@ -234,8 +234,16 @@ export default function MumuDrawerApp({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [visible]);
-  const [activeTab, setActiveTab] = useState<DrawerTab>('overview');
-  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<DrawerTab>>(() => new Set<DrawerTab>(['overview']));
+  const initialLiveMatch = Boolean(records.live?.report && records.live.report.rounds.length > 0);
+  const [activeTab, setActiveTab] = useState<DrawerTab>(() => (initialLiveMatch ? 'overview' : 'guide'));
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<DrawerTab>>(
+    () => new Set<DrawerTab>([initialLiveMatch ? 'overview' : 'guide']),
+  );
+  const activeTabRef = useRef<DrawerTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const autoSwitchedMatchKeyRef = useRef<string | null>(
+    initialLiveMatch && records.live?.key ? records.live.key : null,
+  );
   const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('rounds');
   const [visitedReportSubTabs, setVisitedReportSubTabs] = useState<ReadonlySet<ReportSubTab>>(() => new Set<ReportSubTab>(['rounds']));
   const bodyRef = useRef<HTMLElement>(null);
@@ -257,13 +265,38 @@ export default function MumuDrawerApp({
   const switchReportSubTab = useCallback((nextSub: ReportSubTab) => {
     setVisitedReportSubTabs(prev => (prev.has(nextSub) ? prev : new Set([...prev, nextSub])));
     setReportSubTab(nextSub);
+    tabScrollRef.current.report = 0;
+    if (activeTabRef.current === 'report' && bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
+    }
   }, []);
+
+  const liveRecordKey = records.live?.key ?? null;
+  const liveRecordHasRounds = Boolean(records.live?.report && records.live.report.rounds.length > 0);
+  useEffect(() => {
+    if (!liveRecordKey || !liveRecordHasRounds) return;
+    if (autoSwitchedMatchKeyRef.current === liveRecordKey) return;
+    autoSwitchedMatchKeyRef.current = liveRecordKey;
+    if (activeTabRef.current === 'overview') return;
+    if (bodyRef.current) {
+      tabScrollRef.current[activeTabRef.current] = bodyRef.current.scrollTop;
+    }
+    setVisitedTabs(prev => (prev.has('overview') ? prev : new Set([...prev, 'overview'])));
+    setActiveTab('overview');
+  }, [liveRecordHasRounds, liveRecordKey]);
 
   useEffect(() => {
     if (bodyRef.current) {
       bodyRef.current.scrollTop = tabScrollRef.current[activeTab] ?? 0;
     }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTabRef.current === 'report' && bodyRef.current) {
+      tabScrollRef.current.report = 0;
+      bodyRef.current.scrollTop = 0;
+    }
+  }, [reportSubTab]);
 
   const [openedKey, setOpenedKey] = useState<string | null>(null);
   const [perspective, setPerspective] = useState<{ key: string; seat: ReportSeat } | null>(null);
@@ -358,10 +391,11 @@ export default function MumuDrawerApp({
   const selfSeat = report?.self ?? (solo ? 1 : null);
   const seat = perspective?.key === entryKey ? perspective.seat : report?.self ?? null;
   const liveRound = report?.current || report?.rounds.at(-1)?.number || null;
-  const liveShopLevel = (seat !== null ? report?.lineups[seat]?.shopLevel : undefined)
+  const resolvedShopLevel = (seat !== null ? report?.lineups[seat]?.shopLevel : undefined)
     ?? (selfSeat !== null ? report?.lineups[selfSeat]?.shopLevel : undefined)
     ?? Object.values(report?.lineups ?? {}).find(l => l.shopLevel)?.shopLevel
-    ?? 1;
+    ?? null;
+  const liveShopLevel = resolvedShopLevel ?? 1;
 
   const allComps = useMemo(() => {
     const merged: MetaCompGuide[] = [];
@@ -552,9 +586,14 @@ export default function MumuDrawerApp({
 
   const isEmulator = isEmulatorClientSource(clientSource);
   const emulatorLabel = emulatorShortLabel(clientSource);
-  const topRoundLabel = report
-    ? `R${liveRound ?? currentRound} · ${liveShopLevel}本`
+  const hasActiveReport = Boolean(report && (report.rounds.length > 0 || resolvedShopLevel !== null));
+  const topRoundLabel = hasActiveReport
+    ? `R${liveRound ?? currentRound}${resolvedShopLevel !== null ? ` · ${resolvedShopLevel}本` : ''}`
     : `${emulatorLabel} 待进局`;
+  const deckShopSuffix = report && resolvedShopLevel !== null ? ` · ${resolvedShopLevel}本` : '';
+  const showRestartCapture = Boolean(reportStatus === 'failed' && reportsApi?.restart);
+  const showUnlockHud = Boolean(window.electronAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough);
+  const hasFooterUrgentAction = showRestartCapture || showUnlockHud;
 
   const footerTone = npcapInstalled === false || restarting || reportStatus === 'failed' || reportStatus === 'permission'
     ? 'warn'
@@ -698,7 +737,7 @@ export default function MumuDrawerApp({
 
         <div className="mumu-top-actions">
           <HotUpdateControl variant="compact" suppressCloseDialog />
-          {window.electronAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough && (
+          {showUnlockHud && (
             <button
               type="button"
               className="mumu-top-btn is-yellow"
@@ -706,7 +745,7 @@ export default function MumuDrawerApp({
                 writeHudAutoPassthrough(false);
                 void window.electronAPI?.hud?.setLocked(false);
               }}
-              title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
+              title="悬浮窗当前已开启鼠标穿透，点击立即恢复可点状态"
             >
               <Unlock size={11} />
               <span>解锁穿透</span>
@@ -869,7 +908,7 @@ export default function MumuDrawerApp({
                 hasExplicitComp={guideStage === 'detail'}
                 compTitle={guideStage === 'detail' ? activeComp.title : ''}
                 syncRound={shopOverlay.syncRound}
-                shortcut={shopOverlay.shortcut}
+                shortcut=""
                 safeGpu={shopOverlay.safeGpu}
                 className="mumu-shop-bar"
               />
@@ -908,10 +947,10 @@ export default function MumuDrawerApp({
                 <span className="mumu-card-title">
                   <b className="mumu-slash">//</b>
                   {trackedSource === 'wishlist'
-                    ? `心仪牌池 · ${liveShopLevel}本`
+                    ? `心仪牌池${deckShopSuffix}`
                     : trackedSource === 'comp'
-                      ? `阵容核心追踪 · ${liveShopLevel}本`
-                      : `牌池实时追踪 · ${liveShopLevel}本`}
+                      ? `阵容核心追踪${deckShopSuffix}`
+                      : `牌池实时追踪${deckShopSuffix}`}
                 </span>
                 <button
                   type="button"
@@ -1190,13 +1229,13 @@ export default function MumuDrawerApp({
                             )}
                           </label>
                           <div className="mumu-op-ban-tabs" role="tablist">
-                            <button type="button" aria-pressed={opBanScope === 'banned'} onClick={() => setOpBanScope('banned')}>
+                            <button type="button" role="tab" aria-selected={opBanScope === 'banned'} aria-pressed={opBanScope === 'banned'} onClick={() => setOpBanScope('banned')}>
                               已禁({classifiedBannedOps.all.length})
                             </button>
-                            <button type="button" aria-pressed={opBanScope === 'pure'} onClick={() => setOpBanScope('pure')}>
+                            <button type="button" role="tab" aria-selected={opBanScope === 'pure'} aria-pressed={opBanScope === 'pure'} onClick={() => setOpBanScope('pure')}>
                               纯附加
                             </button>
-                            <button type="button" aria-pressed={opBanScope === 'all'} onClick={() => setOpBanScope('all')}>
+                            <button type="button" role="tab" aria-selected={opBanScope === 'all'} aria-pressed={opBanScope === 'all'} onClick={() => setOpBanScope('all')}>
                               全部
                             </button>
                           </div>
@@ -1350,7 +1389,7 @@ export default function MumuDrawerApp({
                     hasExplicitComp={false}
                     compTitle=""
                     syncRound={shopOverlay.syncRound}
-                    shortcut={shopOverlay.shortcut}
+                    shortcut=""
                     safeGpu={shopOverlay.safeGpu}
                     className="mumu-shop-bar"
                   />
@@ -1454,7 +1493,7 @@ export default function MumuDrawerApp({
                       hasExplicitComp={true}
                       compTitle={activeComp.title}
                       syncRound={shopOverlay.syncRound}
-                      shortcut={shopOverlay.shortcut}
+                      shortcut=""
                       safeGpu={shopOverlay.safeGpu}
                       className="mumu-shop-bar"
                     />
@@ -1622,7 +1661,7 @@ export default function MumuDrawerApp({
                     if (onShowDiagnostics) onShowDiagnostics();
                     else void reportsApi?.showDiagnostics();
                   }}
-                  title="打开战报采集诊断 (Ctrl+Shift+F9)"
+                  title="打开战报采集诊断"
                 >
                   <Stethoscope size={11} />
                   <span>诊断</span>
@@ -1683,6 +1722,21 @@ export default function MumuDrawerApp({
               </div>
             )}
 
+            {report && !solo && seat !== null && seat !== report.self && (
+              <div className="mumu-perspective-bar" role="status">
+                <span>
+                  当前查看：<strong>{seatDisplayText(seat, report)}</strong> 视角
+                </span>
+                <button
+                  type="button"
+                  className="mumu-mini-ctrl is-active"
+                  onClick={() => setPerspective(null)}
+                >
+                  回我视角
+                </button>
+              </div>
+            )}
+
             <div className="d-report-shell">
               {visitedReportSubTabs.has('rounds') && (
                 <div className="mumu-subtab-panel" hidden={reportSubTab !== 'rounds'}>
@@ -1737,11 +1791,11 @@ export default function MumuDrawerApp({
           <span>{footerText}</span>
         </span>
         <div className="mumu-foot-actions">
-          {reportStatus === 'failed' && reportsApi?.restart && (
+          {showRestartCapture && (
             <button
               type="button"
               className="mumu-foot-btn is-active"
-              onClick={() => void reportsApi.restart?.()}
+              onClick={() => void reportsApi?.restart?.()}
               title={failureReason || '一键重启本地战报采集进程'}
             >
               重启采集
@@ -1802,7 +1856,7 @@ export default function MumuDrawerApp({
               悬浮窗
             </button>
           )}
-          {window.electronAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough && (
+          {showUnlockHud && (
             <button
               type="button"
               className="mumu-foot-btn is-active"
@@ -1810,13 +1864,13 @@ export default function MumuDrawerApp({
                 writeHudAutoPassthrough(false);
                 void window.electronAPI?.hud?.setLocked(false);
               }}
-              title={`悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透（热键：${hudState.shortcut}）`}
+              title="悬浮窗当前已开启鼠标穿透，点击立即恢复可点状态"
             >
               <Unlock size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
               解锁穿透
             </button>
           )}
-          {onExpandWide && (
+          {onExpandWide && !hasFooterUrgentAction && (
             <button
               type="button"
               className="mumu-foot-btn"

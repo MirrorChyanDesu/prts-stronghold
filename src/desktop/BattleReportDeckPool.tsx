@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useId, useMemo, useState } from 'react';
 import { AlertTriangle, Crosshair, Layers, Lock, RefreshCw, Search, Sparkles, Star, Store } from 'lucide-react';
+import { buildOperatorSearchIndex, matchesOperatorQuery } from '../data/operatorSearchAlias';
 import { REPORT_SEATS, type BattleReport } from './battleReportData';
 import { seatDisplayText } from './BattleReportPanels';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
@@ -261,6 +262,14 @@ export function BattleReportDeckPool({
     [report],
   );
 
+  const operatorSearchByKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const op of pool?.operators ?? []) {
+      map.set(`${op.charId}:${op.tier}`, buildOperatorSearchIndex(op.name, op.charId, op.covenants.join(' ')));
+    }
+    return map;
+  }, [pool?.operators]);
+
   if (!report || !pool || !summary) {
     return (
       <section className="d-tele-empty">
@@ -412,10 +421,11 @@ export function BattleReportDeckPool({
     writePersistedWishlist(matchKey, { chars: nextChars, traps: wishTraps, ...(prevWl.modes ? { modes: prevWl.modes } : {}) });
   };
 
-  const kw = query.trim().toLowerCase();
+  const qRaw = query.trim();
+  const kw = qRaw.toLowerCase();
   const filteredOperators = pool.operators.filter(op =>
     (tierFilter === 'all' || op.tier === tierFilter)
-    && (!kw || op.name.toLowerCase().includes(kw) || op.covenants.some(c => c.toLowerCase().includes(kw))),
+    && (!qRaw || matchesOperatorQuery(operatorSearchByKey.get(`${op.charId}:${op.tier}`) ?? op.name.toLowerCase(), qRaw, op.charId)),
   );
   const filteredEquips = pool.equips.filter(eq =>
     (tierFilter === 'all' || eq.tier === tierFilter)
@@ -690,7 +700,7 @@ export function BattleReportDeckPool({
               const isWished = (g.charId && wishCharSet.has(g.charId)) || (g.trapId && wishTrapSet.has(g.trapId));
               return (
                 <span key={`${g.slot}-${g.name}`} className={`d-shelf-chip${isWished ? ' is-wished' : ''}`}>
-                  {g.kind === 'operator' ? <CompactOperatorBadge name={g.name} size={18} /> : <EquipIcon trapId={g.trapId} name={g.name} size={18} />}
+                  {g.kind === 'operator' ? <CompactOperatorBadge name={g.name} charId={g.charId} size={18} /> : <EquipIcon trapId={g.trapId} name={g.name} size={18} />}
                   <b>{g.name}</b>
                   <small>{g.price}金{g.frozen ? ' · 冻' : ''}</small>
                 </span>
@@ -725,7 +735,7 @@ export function BattleReportDeckPool({
               return (
                 <article key={`${op.charId}:${op.tier}`} className="d-wish-card" data-status={item.status}>
                   <div className="d-wish-top">
-                    <CompactOperatorBadge name={op.name} size={28} />
+                    <CompactOperatorBadge name={op.name} charId={op.charId} size={28} />
                     <div className="d-wish-ident">
                       <strong>
                         <span className="d-op-name-clip" title={op.name}>{op.name}</span>
@@ -862,7 +872,7 @@ export function BattleReportDeckPool({
               type="search"
               value={query}
               onChange={e => setQuery(e.target.value)}
-              placeholder={browseTab === 'operators' ? '搜干员 / 盟约…' : '搜装备名称…'}
+              placeholder={browseTab === 'operators' ? '搜干员 / 拼音 / 俗称 / 盟约…' : '搜装备名称…'}
             />
           </label>
         </div>
@@ -883,7 +893,7 @@ export function BattleReportDeckPool({
                   onClick={() => toggleWishChar(op.charId)}
                   title={`${op.name}（${TIER_ROMAN[op.tier]}阶）· 剩余 ${op.remaining}/${op.totalCopies} 张 · 单刷 ${fmtPct(odds.perRollProb)} · 点击收藏为心仪目标`}
                 >
-                  <CompactOperatorBadge name={op.name} size={26} />
+                  <CompactOperatorBadge name={op.name} charId={op.charId} size={26} />
                   <div className="d-pool-card-info">
                     <div className="d-pool-card-top">
                       <strong>{op.name}</strong>

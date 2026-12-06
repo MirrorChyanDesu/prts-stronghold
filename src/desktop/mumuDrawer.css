@@ -1195,6 +1195,26 @@
     padding: 0 5px;
     font-size: 10px;
   }
+
+  .mumu-footer {
+    padding: 0 5px;
+    gap: 4px;
+  }
+
+  .mumu-foot-status {
+    min-width: 0;
+    flex: 1 1 auto;
+    font-size: 10.5px;
+  }
+
+  .mumu-foot-actions {
+    gap: 3px;
+  }
+
+  .mumu-foot-btn {
+    padding: 2px 4px;
+    font-size: 10px;
+  }
 }
 
 /* ==================== MuMu Drawer Compact Banned-Operator UI ==================== */
@@ -1322,7 +1342,7 @@
   font-weight: 700;
   cursor: pointer;
 }
-.mumu-op-ban-tabs button[aria-selected="true"] {
+.mumu-op-ban-tabs button:is([aria-selected="true"], [aria-pressed="true"]) {
   border-color: var(--mumu-yellow, #ffe600);
   background: rgba(255, 230, 0, 0.14);
   color: var(--mumu-yellow, #ffe600);
@@ -1388,7 +1408,7 @@ html[data-theme="closure"] .mumu-op-ban-panel {
   border-color: #3b49b8;
   background: rgba(13, 16, 48, 0.92);
 }
-html[data-theme="closure"] .mumu-op-ban-tabs button[aria-selected="true"] {
+html[data-theme="closure"] .mumu-op-ban-tabs button:is([aria-selected="true"], [aria-pressed="true"]) {
   border-color: #1cf2ff;
   background: rgba(28, 242, 255, 0.16);
   color: #1cf2ff;
@@ -1857,6 +1877,40 @@ html[data-theme="closure"] .mumu-rec-card {
   background: rgba(16, 20, 56, 0.88);
   border-color: rgba(73, 96, 255, 0.45);
 }
+/* Compact Perspective Indicator in Report Sub-View */
+.mumu-perspective-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 230, 0, 0.42);
+  border-left: 3px solid var(--mumu-yellow);
+  border-radius: 2px;
+  background: rgba(255, 230, 0, 0.08);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  min-width: 0;
+}
+.mumu-perspective-bar > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mumu-perspective-bar strong {
+  color: var(--mumu-yellow);
+  font-weight: 750;
+}
+html[data-theme="closure"] .mumu-perspective-bar {
+  border-color: rgba(28, 242, 255, 0.55);
+  border-left-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.1);
+}
+html[data-theme="closure"] .mumu-perspective-bar strong {
+  color: #1cf2ff;
+}
+
 html[data-theme="closure"] .mumu-rec-card:hover {
   border-color: #1cf2ff;
 }

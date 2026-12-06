@@ -54,6 +54,7 @@ const {
   deriveCompShopTargets,
   extractCanonicalEquipNamesFromTexts,
   mergeShopTargets,
+  normalizeShopOverlayPrefs,
   onDeckPoolBatchAddWish,
   onDeckPoolClearAllWish,
   onDeckPoolToggleWish,
@@ -79,6 +80,8 @@ const { DesktopCompGuide } = await import('./DesktopCompGuide');
 const { LiteCockpitView } = await import('./LiteCockpitView');
 const { default: HudStripApp } = await import('./HudStripApp');
 const { default: MumuDrawerApp } = await import('./MumuDrawerApp');
+const { default: BattleReportsView } = await import('./BattleReportsView');
+const { buildOperatorSearchIndex, matchesOperatorQuery } = await import('../data/operatorSearchAlias');
 
 // ---------- Test Helpers ----------
 
@@ -1411,7 +1414,7 @@ test('ShopTargetModal renders cleanly in Full and Lite modes without native sele
     ),
   );
   assert.match(fullCalHtml, /在游戏窗口显示校准框 \(8秒\)/);
-  assert.match(fullCalHtml, /Alt\+S/);
+  assert.doesNotMatch(fullCalHtml, /Alt\+S|st-shortcut-box|局内一键开关/);
   assert.match(fullCalHtml, /已精锐干员自动停标/);
   assert.match(fullCalHtml, /跟打阵容建议升本提示/);
   assert.match(fullCalHtml, /自动 \(标准右起\)/);
@@ -1815,23 +1818,42 @@ test('HudStripApp shows compact shop overlay toggle pill when gameOverlay bridge
   const withBridgeHtml = withMockBrowser(() => {
     (globalThis.window as unknown as Record<string, unknown>).electronAPI = {
       gameOverlay: {
-        getState: async () => ({ available: true, safeGpu: false, enabled: true, shortcut: 'Alt+S' }),
-        updatePrefs: async () => ({ available: true, safeGpu: false, enabled: false, shortcut: 'Alt+S' }),
-        syncPayload: async () => ({ available: true, safeGpu: false, enabled: true, shortcut: 'Alt+S' }),
-        triggerCalibration: async () => ({ available: true, safeGpu: false, enabled: true, shortcut: 'Alt+S' }),
+        getState: async () => ({ available: true, safeGpu: false, enabled: true, shortcut: '' }),
+        updatePrefs: async () => ({ available: true, safeGpu: false, enabled: false, shortcut: '' }),
+        syncPayload: async () => ({ available: true, safeGpu: false, enabled: true, shortcut: '' }),
+        triggerCalibration: async () => ({ available: true, safeGpu: false, enabled: true, shortcut: '' }),
         onState: () => () => {},
         onPayload: () => () => {},
       },
     };
     return renderToStaticMarkup(createElement(HudStripApp, { previewState }));
   });
-  assert.match(withBridgeHtml, /商店描框已开启/);
+  assert.match(withBridgeHtml, /商店描框已开启（点击关闭）/);
   assert.match(withBridgeHtml, />描框</);
+  assert.doesNotMatch(withBridgeHtml, /Alt\+S|Alt\+Z|Ctrl\+Shift\+F10|窥视/);
+
+  const lockedCollapsedHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(HudStripApp, {
+        previewState: { ...previewState, locked: true, collapsed: true },
+      }),
+    ),
+  );
+  assert.match(lockedCollapsedHtml, /已穿透 · 回主窗解锁/);
+  assert.doesNotMatch(lockedCollapsedHtml, /Alt\+Z|Ctrl\+Shift\+F10|窥视/);
 
   const withoutBridgeHtml = withMockBrowser(() =>
     renderToStaticMarkup(createElement(HudStripApp, { previewState })),
   );
   assert.doesNotMatch(withoutBridgeHtml, /商店描框已开启/);
+
+  // PC shortcut removal: default shortcut is empty, legacy 'Alt+S' normalizes to '', and ShopTargetModal calibration hides shortcut box
+  assert.equal(DEFAULT_SHOP_OVERLAY_PREFS.shortcut, '');
+  assert.equal(normalizeShopOverlayPrefs({ shortcut: 'Alt+S' }).shortcut, '');
+  const calHtml = withMockBrowser(() =>
+    renderToStaticMarkup(createElement(ShopTargetModal, { open: true, onClose: () => {}, initialView: 'calibrate' })),
+  );
+  assert.doesNotMatch(calHtml, /st-shortcut-box|Alt\+S|局内一键开关/);
 });
 
 test('P1-6 bidirectional wishlist sync: DeckPool toggle/clear syncs shopTargetStore and standby customEntries seed match start cleanly', () => {
@@ -1974,7 +1996,7 @@ test('MumuDrawerApp shows unlocked prompt in overview when guideStage=picker and
   const drawerPickerHtml = withMockBrowser(() =>
     renderToStaticMarkup(
       createElement(MumuDrawerApp, {
-        records: { history: [] },
+        records: { live: { key: 'live-picker-check', report, label: '本局', seenAt: Date.now() }, history: [] },
         reportStatus: 'listening',
         clientSource: 'mumu',
         banState: { bannedCovenants: [], bannedOperators: [] },
@@ -2290,4 +2312,69 @@ test('P1-7 & P2-6 & P2 wishlist pruning: ShopTargetModal filters 5 non-shop fusi
     // Return shape stays clean (no internal updatedAt leaked)
     assert.deepEqual(readPersistedWishlist('match-35:std:', true), { chars: ['char_35'], traps: [] });
   });
+});
+
+test('BattleReportsView standby guide, DarkSelectMenu without native <select>, and DeckPool pinyin/slang search', () => {
+  // 1. Pinyin / slang operator alias matching used in BattleReportDeckPool
+  assert.equal(matchesOperatorQuery(buildOperatorSearchIndex('维什戴尔', 'char_1035_wisdel'), 'ew'), true);
+  assert.equal(matchesOperatorQuery(buildOperatorSearchIndex('玛恩纳', 'char_4064_mlynar'), '叔叔'), true);
+  assert.equal(matchesOperatorQuery(buildOperatorSearchIndex('纯烬艾雅法拉', 'char_1016_agoat2'), '奶羊'), true);
+  assert.equal(matchesOperatorQuery(buildOperatorSearchIndex('玛恩纳', 'char_4064_mlynar'), 'men'), true);
+  assert.equal(matchesOperatorQuery(buildOperatorSearchIndex('风絮', 'char_4110_delphn'), '奶羊'), false);
+
+  // 2. BattleReportsView renders 3-point pre-match standby guide when no report is active,
+  //    and renders DarkSelectMenu without native <select> when history exists
+  const dummyApi = {
+    getState: async () => ({ status: 'waiting' as const, report: null, reportRun: 0 }),
+    showDiagnostics: async () => {},
+    setEnabled: async () => ({ status: 'waiting' as const, report: null, reportRun: 0 }),
+    onState: () => () => {},
+  };
+  const report = makeLiveReport({ livePhase: 'prep' });
+  const standbyHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(BattleReportsView, {
+        api: dummyApi,
+        visible: true,
+        shared: {
+          status: 'waiting',
+          records: { history: [] },
+          setRecords: () => {},
+        },
+      }),
+    ),
+  );
+  assert.match(standbyHtml, /d-report-standby/);
+  assert.match(standbyHtml, /1\. 进局自动开记/);
+  assert.match(standbyHtml, /2\. 采集通道状态/);
+  assert.match(standbyHtml, /3\. 赛前准备与复盘/);
+  assert.doesNotMatch(standbyHtml, /<select[\s>]/);
+
+  const historyHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(BattleReportsView, {
+        api: dummyApi,
+        visible: true,
+        shared: {
+          status: 'waiting',
+          records: {
+            history: [{ key: 'h1', report, label: '历史对局 1', seenAt: Date.now() - 120_000 }],
+          },
+          setRecords: () => {},
+        },
+      }),
+    ),
+  );
+  assert.match(historyHtml, /d-dark-select/);
+  assert.doesNotMatch(historyHtml, /<select[\s>]/);
+
+  // 3. BattleReportDeckPool search placeholder advertises pinyin/slang support
+  const deckHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(BattleReportDeckPool, {
+        report,
+      }),
+    ),
+  );
+  assert.match(deckHtml, /拼音首字母|俗称/);
 });

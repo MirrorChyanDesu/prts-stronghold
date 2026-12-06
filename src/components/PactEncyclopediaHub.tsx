@@ -1070,7 +1070,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     ],
   );
 
-  // Progressive rendering capped at 48 initial cards; reset to 48 when hidden to avoid idle DOM bloat
+  // Progressive rendering capped at initial batch; preserve loaded opLimit across parent hidden keep-alive
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 768,
   );
@@ -1087,20 +1087,17 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  const opFilterSig = `${selectedBonds.join(',')}|${bondMatchMode}|${poolFilter}|${deferredQuery}|${triggerFilter}|${tierFilter}|${excludeBannedOps ? 1 : 0}|${sortBy}`;
+  const prevOpFilterSigRef = useRef(opFilterSig);
   useEffect(() => {
+    if (prevOpFilterSigRef.current === opFilterSig) return;
+    prevOpFilterSigRef.current = opFilterSig;
     setOpLimit(initialOpBatch);
-  }, [initialOpBatch, selectedBonds, bondMatchMode, poolFilter, deferredQuery, triggerFilter, tierFilter, excludeBannedOps, sortBy]);
+  }, [initialOpBatch, opFilterSig]);
 
-  useEffect(() => {
-    if (!visible) {
-      setOpLimit(initialOpBatch);
-    }
-  }, [initialOpBatch, visible]);
-
-  const effectiveOpLimit = visible ? opLimit : Math.min(opLimit, initialOpBatch);
   const visibleOperators = useMemo(
-    () => (effectiveOpLimit < filteredOperators.length ? filteredOperators.slice(0, effectiveOpLimit) : filteredOperators),
-    [filteredOperators, effectiveOpLimit],
+    () => (opLimit < filteredOperators.length ? filteredOperators.slice(0, opLimit) : filteredOperators),
+    [filteredOperators, opLimit],
   );
   const hasMoreOps = visibleOperators.length < filteredOperators.length;
 
@@ -1251,6 +1248,81 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     () => filterPactEnemies(PACT_ENEMIES, { query: deferredQuery, scope: enemyScope, sortBy: enemySort }),
     [deferredQuery, enemyScope, enemySort],
   );
+
+  const trimmedQuery = deferredQuery.trim();
+  const searchMatchCounts = useMemo(
+    () => [
+      { id: 'operators' as const, label: '干员', count: filteredOperators.length },
+      { id: 'covenants' as const, label: '盟约', count: filteredCovenants.length },
+      { id: 'weapons' as const, label: '武器', count: filteredWeapons.length },
+      { id: 'strategies' as const, label: '策略', count: filteredStrategies.length },
+      { id: 'bosses' as const, label: 'Boss', count: filteredBosses.length },
+      { id: 'enemies' as const, label: '敌人', count: filteredEnemies.length },
+    ],
+    [
+      filteredOperators.length,
+      filteredCovenants.length,
+      filteredWeapons.length,
+      filteredStrategies.length,
+      filteredBosses.length,
+      filteredEnemies.length,
+    ],
+  );
+
+  const renderEmptyCategoryState = (tabId: PactReferenceTab, categoryLabel: string, fallbackText: string) => {
+    if (!trimmedQuery) {
+      return <div className="pe-empty">{fallbackText}</div>;
+    }
+    const otherMatches = searchMatchCounts.filter((item) => item.id !== tabId && item.count > 0);
+    return (
+      <div
+        role="status"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 10,
+          padding: '22px 16px',
+          marginTop: 8,
+          border: '1px solid rgba(255, 230, 0, 0.38)',
+          borderLeft: '3px solid #ffe600',
+          borderRadius: 2,
+          background: 'rgba(255, 230, 0, 0.06)',
+          color: '#e2e8f0',
+          fontSize: 13,
+          textAlign: 'center',
+        }}
+      >
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <Search size={14} style={{ color: '#ffe600', flexShrink: 0 }} aria-hidden="true" />
+          <span>
+            当前筛选「<strong style={{ color: '#ffe600' }}>{trimmedQuery}</strong>」在此分类（{categoryLabel}）无结果
+          </span>
+        </div>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <button
+            type="button"
+            className="pe-action-btn is-active"
+            onClick={() => setQuery('')}
+          >
+            <X size={12} />
+            <span>清空搜索查看全部</span>
+          </button>
+          {otherMatches.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className="pe-action-btn"
+              onClick={() => switchSubTab(m.id)}
+            >
+              <span>查看{m.label} ({m.count})</span>
+              <ChevronRight size={12} />
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   const toggleBond = useCallback(
     (bondName: string) => {
@@ -1696,9 +1768,11 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
               </div>
 
               {filteredOperators.length === 0 ? (
-                <div className="pe-empty">
-                  未找到符合条件的干员。可尝试切换「任一」匹配、放宽筛选条件或清空搜索关键词。
-                </div>
+                renderEmptyCategoryState(
+                  'operators',
+                  '干员',
+                  '未找到符合条件的干员。可尝试切换「任一」匹配、放宽筛选条件或清空搜索关键词。',
+                )
               ) : viewMode === 'list' ? (
                 <div className="pe-table-wrap">
                   <table className="pe-table is-ops">
@@ -1885,7 +1959,9 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
               </div>
             </div>
 
-            {covScope === 'all' ? (
+            {filteredCovenants.length === 0 ? (
+              renderEmptyCategoryState('covenants', '盟约', '未找到符合条件的盟约。')
+            ) : covScope === 'all' ? (
               <>
                 {filteredCoreCovenants.length > 0 && (
                   <section className="pe-tier-section">
@@ -2035,7 +2111,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
             </div>
 
             {filteredWeapons.length === 0 ? (
-              <div className="pe-empty">未找到符合条件的武器或装备。</div>
+              renderEmptyCategoryState('weapons', '武器', '未找到符合条件的武器或装备。')
             ) : (
               groupedWeaponsByTier.map((group) => (
                 <section key={group.tier} className="pe-tier-section">
@@ -2128,15 +2204,19 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
               </div>
             </div>
 
-            <div className="pe-strat-grid">
-              {filteredStrategies.map((s) => (
-                <StrategyCard
-                  key={s.id}
-                  s={s}
-                  onOpenCovenantByName={openCovenantOpsByName}
-                />
-              ))}
-            </div>
+            {filteredStrategies.length === 0 ? (
+              renderEmptyCategoryState('strategies', '策略', '未找到符合条件的策略家或开局策略。')
+            ) : (
+              <div className="pe-strat-grid">
+                {filteredStrategies.map((s) => (
+                  <StrategyCard
+                    key={s.id}
+                    s={s}
+                    onOpenCovenantByName={openCovenantOpsByName}
+                  />
+                ))}
+              </div>
+            )}
           </main>
         </KeepAlivePanel>
       )}
@@ -2193,16 +2273,20 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
               </div>
             </div>
 
-            <div className="pe-boss-grid">
-              {filteredBosses.map((b) => (
-                <BossCard
-                  key={b.bossId}
-                  b={b}
-                  bossDiff={bossDiff}
-                  onSelectBoss={setDetailBoss}
-                />
-              ))}
-            </div>
+            {filteredBosses.length === 0 ? (
+              renderEmptyCategoryState('bosses', 'Boss', '未找到符合条件的首领档案。')
+            ) : (
+              <div className="pe-boss-grid">
+                {filteredBosses.map((b) => (
+                  <BossCard
+                    key={b.bossId}
+                    b={b}
+                    bossDiff={bossDiff}
+                    onSelectBoss={setDetailBoss}
+                  />
+                ))}
+              </div>
+            )}
           </main>
         </KeepAlivePanel>
       )}
@@ -2269,60 +2353,66 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
               </div>
             </div>
 
-            <div className="pe-table-wrap">
-              <table className="pe-table">
-                <thead>
-                  <tr>
-                    <th>敌方单位</th>
-                    <th>机制标签</th>
-                    <th>基础生命</th>
-                    <th>攻击</th>
-                    <th>防御</th>
-                    <th>法抗</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredEnemies.slice(0, enemyLimit).map((e) => (
-                    <tr key={e.id}>
-                      <td>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                          <EnemyPortraitBadge id={e.id} size={32} />
-                          <div>
-                            <div style={{ fontWeight: 700, color: e.isBoss ? '#ff8e88' : '#f8fafc' }}>{e.name}</div>
-                            <div style={{ fontSize: 10, color: '#64748b' }}>{e.id}</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        {e.isBoss && (
-                          <span className="pe-boss-tag-normal" style={{ marginRight: 4 }}>
-                            首领
-                          </span>
-                        )}
-                        {e.specialType && <span className="pe-skill-chip">{e.specialType}</span>}
-                      </td>
-                      <td className="pe-num" style={{ fontWeight: 800, color: '#f8fafc' }}>
-                        {formatWan(e.hp)}
-                      </td>
-                      <td className="pe-num">{e.atk.toLocaleString('zh-CN')}</td>
-                      <td className="pe-num" style={{ color: '#fbbf24', fontWeight: 700 }}>{e.def.toLocaleString('zh-CN')}</td>
-                      <td className="pe-num" style={{ color: '#7cf3ff', fontWeight: 700 }}>{e.res}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {filteredEnemies.length === 0 ? (
+              renderEmptyCategoryState('enemies', '敌人', '未找到符合条件的敌方单位。')
+            ) : (
+              <>
+                <div className="pe-table-wrap">
+                  <table className="pe-table">
+                    <thead>
+                      <tr>
+                        <th>敌方单位</th>
+                        <th>机制标签</th>
+                        <th>基础生命</th>
+                        <th>攻击</th>
+                        <th>防御</th>
+                        <th>法抗</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredEnemies.slice(0, enemyLimit).map((e) => (
+                        <tr key={e.id}>
+                          <td>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                              <EnemyPortraitBadge id={e.id} size={32} />
+                              <div>
+                                <div style={{ fontWeight: 700, color: e.isBoss ? '#ff8e88' : '#f8fafc' }}>{e.name}</div>
+                                <div style={{ fontSize: 10, color: '#64748b' }}>{e.id}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            {e.isBoss && (
+                              <span className="pe-boss-tag-normal" style={{ marginRight: 4 }}>
+                                首领
+                              </span>
+                            )}
+                            {e.specialType && <span className="pe-skill-chip">{e.specialType}</span>}
+                          </td>
+                          <td className="pe-num" style={{ fontWeight: 800, color: '#f8fafc' }}>
+                            {formatWan(e.hp)}
+                          </td>
+                          <td className="pe-num">{e.atk.toLocaleString('zh-CN')}</td>
+                          <td className="pe-num" style={{ color: '#fbbf24', fontWeight: 700 }}>{e.def.toLocaleString('zh-CN')}</td>
+                          <td className="pe-num" style={{ color: '#7cf3ff', fontWeight: 700 }}>{e.res}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
-            {filteredEnemies.length > enemyLimit && (
-              <div style={{ textAlign: 'center', marginTop: 12 }}>
-                <button
-                  type="button"
-                  className="pe-action-btn"
-                  onClick={() => setEnemyLimit((n) => n + 80)}
-                >
-                  加载更多（当前 {enemyLimit} / {filteredEnemies.length}）
-                </button>
-              </div>
+                {filteredEnemies.length > enemyLimit && (
+                  <div style={{ textAlign: 'center', marginTop: 12 }}>
+                    <button
+                      type="button"
+                      className="pe-action-btn"
+                      onClick={() => setEnemyLimit((n) => n + 80)}
+                    >
+                      加载更多（当前 {enemyLimit} / {filteredEnemies.length}）
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </main>
         </KeepAlivePanel>

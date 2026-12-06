@@ -394,7 +394,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
             targets={props.shopOverlay.targets}
             covenants={props.shopOverlay.covenants}
             hasExplicitComp={false}
-            shortcut={props.shopOverlay.shortcut}
+            shortcut=""
             safeGpu={props.shopOverlay.safeGpu}
           />
         )}

@@ -178,7 +178,7 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
                 className="d-scan-mini-btn"
                 disabled={busyManual}
                 onClick={onScanWindow}
-                title="直接截取明日方舟窗口识别「1/3 确认本局信息」禁选（快捷键 Ctrl+Shift+F8）"
+                title="直接截取明日方舟窗口识别「1/3 确认本局信息」禁选"
               >
                 <ScanLine size={11} />
                 <span>{phase === 'detected' ? '监测到新局…' : phase === 'scanning' ? (sync.ocrSource === 'auto' ? '识别中…' : '扫描中…') : '识别当前画面'}</span>

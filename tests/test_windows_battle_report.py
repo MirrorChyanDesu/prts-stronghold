@@ -241,7 +241,7 @@ class MatchStatsTests(unittest.TestCase):
         snap = stats.snapshot()
         r14_rows = {(r['player'], r['attacker'], r['source']): r for r in snap['rounds'][14]['boss_uplink_rows']}
         self.assertEqual(r14_rows[(2, -1, 3)]['char_id'], '__env__')
-        self.assertEqual(r14_rows[(2, -1, 3)]['operator_name'], '灼燃/策略效果')
+        self.assertEqual(r14_rows[(2, -1, 3)]['operator_name'], '非单卡/同步伤害')
         self.assertEqual(r14_rows[(2, 801, 2)]['operator_name'], '维式重锤')
         self.assertTrue(r14_rows[(2, 801, 2)]['char_id'])
         self.assertEqual(r14_rows[(3, 313, 2)]['operator_name'], '维式重锤')
@@ -1562,7 +1562,8 @@ class CombatMeterAndInspectorTests(unittest.TestCase):
                         {'player': 2, 'attacker': 201, 'source': 0, 'damage': 2_100_000, 'char_id': 'char_1050_chen3', 'operator_name': '赤刃明霄陈'},
                         {'player': 2, 'attacker': 201, 'source': 1, 'damage': 1_400_000, 'char_id': 'char_1050_chen3', 'operator_name': '赤刃明霄陈'},
                         {'player': 3, 'attacker': 301, 'source': 1, 'damage': 2_900_000, 'char_id': 'char_4133_logos', 'operator_name': '逻各斯'},
-                        {'player': 3, 'attacker': -1, 'source': 3, 'damage': 450_000, 'char_id': '__env__', 'operator_name': '灼燃/策略效果'},
+                        {'player': 3, 'attacker': -1, 'source': 3, 'damage': 450_000, 'char_id': '__env__', 'operator_name': '非单卡/同步伤害'},
+                        {'player': 2, 'attacker': -1, 'source': 3, 'damage': 1_992_000, 'char_id': '__env__', 'operator_name': '灼燃/策略效果'},
                     ],
                 },
             },
@@ -1571,15 +1572,15 @@ class CombatMeterAndInspectorTests(unittest.TestCase):
         self.assertIsNotNone(tele)
         r14 = tele['rounds']['14']
         by_seat_cid = {(op['seat'], op['char_id']): op for op in r14['operators']}
-        self.assertEqual(len(by_seat_cid), 5)
+        self.assertEqual(len(by_seat_cid), 4)
         self.assertEqual(by_seat_cid[(4, 'char_1050_chen3')]['total_damage'], 7_600_000.0)
         self.assertEqual(by_seat_cid[(1, 'char_1035_wisdel')]['total_damage'], 4_500_000.0)
         self.assertEqual(by_seat_cid[(2, 'char_1050_chen3')]['total_damage'], 3_500_000.0)
         self.assertEqual(by_seat_cid[(3, 'char_4133_logos')]['total_damage'], 2_900_000.0)
-        self.assertEqual(by_seat_cid[(3, '__env__')]['total_damage'], 450_000.0)
-        self.assertEqual(by_seat_cid[(3, '__env__')]['name'], '灼燃/策略效果')
-        self.assertEqual(r14['team_total_damage'], 18_950_000.0)
-        self.assertEqual(tele['team_total_damage'], 18_950_000.0)
+        self.assertNotIn((3, '__env__'), by_seat_cid)
+        self.assertNotIn((2, '__env__'), by_seat_cid)
+        self.assertEqual(r14['team_total_damage'], 18_500_000.0)
+        self.assertEqual(tele['team_total_damage'], 18_500_000.0)
 
 
 class MumuCaptureDetectionTests(unittest.TestCase):

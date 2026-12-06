@@ -549,7 +549,7 @@ export function LiteCockpitView({
                   const depleted = op.remaining <= 0;
                   return (
                     <div key={op.charId} className="lite-pool-row" data-empty={depleted} data-shop={inShop}>
-                      <CompactOperatorBadge name={op.name} size={24} />
+                      <CompactOperatorBadge name={op.name} charId={op.charId} size={24} />
                       <span className="lite-pool-name">
                         <strong>{op.name}</strong>
                         <small>{TIER_ROMAN[op.tier] || op.tier}阶</small>
@@ -642,7 +642,7 @@ export function LiteCockpitView({
                 {bossData.topOps.map((op, i) => (
                   <div key={op.key} className="lite-dps-row">
                     <span className="lite-dps-rank">{i + 1}</span>
-                    <CompactOperatorBadge name={op.name} size={22} />
+                    <CompactOperatorBadge name={op.name} charId={op.charId} size={22} />
                     <span className="lite-dps-name">{op.name}</span>
                     <div className="lite-dps-track">
                       <div
@@ -670,7 +670,7 @@ export function LiteCockpitView({
                   {topDpsOps.map((op, i) => (
                     <div key={`${op.seat ?? 0}:${op.charId}`} className="lite-dps-row">
                       <span className="lite-dps-rank">{i + 1}</span>
-                      <CompactOperatorBadge name={op.name} size={22} />
+                      <CompactOperatorBadge name={op.name} charId={op.charId} size={22} />
                       <span className="lite-dps-name">{op.name}</span>
                       <div className="lite-dps-track">
                         <div style={{ width: `${Math.max(4, (op.totalDamage / maxDpsDmg) * 100)}%` }} />

@@ -250,14 +250,21 @@ function readSummon(raw: unknown): SummonTelemetry | null {
   };
 }
 
+export function isNonOperatorEnvRow(charId?: string | null, name?: string | null): boolean {
+  const cid = (charId ?? '').trim();
+  const nm = (name ?? '').trim();
+  return cid === '__env__' || nm === '灼燃/策略效果' || nm === '非单卡/同步伤害';
+}
+
 function readOperator(raw: unknown): OperatorTelemetry | null {
   const row = asObj(raw);
   if (!row) return null;
   const charId = asStr(row.char_id);
-  if (!charId) return null;
+  const name = asStr(row.name) || charId;
+  if (!charId || isNonOperatorEnvRow(charId, name)) return null;
   return {
     charId,
-    name: asStr(row.name) || charId,
+    name,
     seat: asSeat(row.seat),
     onField: row.on_field === true,
     totalDamage: asNum(row.total_damage) ?? 0,

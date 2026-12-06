@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, AlertTriangle, ListTree, Radio, ShieldAlert, Square, Swords } from 'lucide-react';
+import { PRODUCT_BRAND } from '../brand/productBrand';
 import { isOverlayRuntime } from './RoundSync';
 import enemyPortraitsJson from '../desktop/enemyPortraits.json';
 import enemyPortraitsUrl from '../desktop/enemyPortraits.webp';
@@ -336,33 +337,47 @@ export function MobileCaptureToggle({
   onStart,
   onStop,
   onRestart,
+  variant,
 }: {
   capture: MobileCaptureState | null;
   supported: boolean;
   onStart(): void;
   onStop(): void;
   onRestart?(): void;
+  variant?: 'full' | 'telemetry';
 }) {
   if (!supported) return null;
   const running = Boolean(capture?.running);
   const pending = capture?.status === 'permission';
+  const isTelemetry = variant
+    ? variant === 'telemetry'
+    : (PRODUCT_BRAND.id === 'telemetry' || PRODUCT_BRAND.mode === 'telemetry');
+  const statusSubtitle = running
+    ? (isTelemetry
+      ? (capture?.bansConfirmed
+        ? `✓ 已同步对局 · ${capture.round ? `R${capture.round}` : '待开打'}`
+        : capture?.round
+          ? `R${capture.round} · ${capture.messages} 帧`
+          : capture?.messages
+            ? `已收 ${capture.messages} 帧 · 等待进局同步 · 进入对局自动采集实时血量、漏怪协防与首领伤害`
+            : '等待进局同步 · 进入对局自动采集实时血量、漏怪协防与首领伤害')
+      : (capture?.bansConfirmed
+        ? `✓ 已自动Ban选(${capture.bannedCovenants.length}) · ${capture.round ? `R${capture.round}` : '待开打'}`
+        : capture?.round
+          ? `R${capture.round} · ${capture.messages} 帧`
+          : capture?.messages
+            ? `已收 ${capture.messages} 帧 · 等待进局同步（1/3选策略前请先点上方「识别盟约」）`
+            : '等待进局同步（1/3选策略前请先点上方「识别盟约」）'))
+    : (isTelemetry
+      ? '免Root · 进入对局自动采集实时血量、漏怪协防与首领伤害 · 建议进局前开启（对局中途开启会触发一次游戏短重连）'
+      : '免Root · 1/3选策略前用上方「识别盟约」，进局自动复核Ban/出怪/4人漏兜 · 建议进局前开启（对局中途开启会触发一次游戏短重连）');
   return (
     <section className={`m-capture-bar${running ? ' is-running' : ''}`}>
       <div className="m-capture-row">
         <span className="m-capture-title">
           <Radio size={13} />
           <strong>{running ? '本机抓包运行中' : '本机实时抓包'}</strong>
-          <small>
-            {running
-              ? (capture?.bansConfirmed
-                ? `✓ 已自动Ban选(${capture.bannedCovenants.length}) · ${capture.round ? `R${capture.round}` : '待开打'}`
-                : capture?.round
-                  ? `R${capture.round} · ${capture.messages} 帧`
-                  : capture?.messages
-                    ? `已收 ${capture.messages} 帧 · 待进局300帧（1/3选策略前请先点上方「识别盟约」）`
-                    : '待进局300帧（1/3选策略前请先点上方「识别盟约」）')
-              : '免Root · 1/3选策略前用上方「识别盟约」，进局自动复核Ban/出怪/4人漏兜 · 建议进局前开启（对局中途开启会触发一次游戏短重连）'}
-          </small>
+          <small>{statusSubtitle}</small>
         </span>
         <button
           type="button"

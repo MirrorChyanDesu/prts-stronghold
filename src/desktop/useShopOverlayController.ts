@@ -31,7 +31,7 @@ export interface ShopOverlayBarState {
   onOpenModal: (view?: 'pick' | 'calibrate') => void;
   targets: readonly ResolvedShopTargetEntry[];
   covenants: readonly string[];
-  shortcut: string;
+  shortcut?: string;
   safeGpu: boolean;
   syncRound?: number | null;
   compTargetIds?: readonly string[];
@@ -137,18 +137,25 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
   const [modalOpen, setModalOpen] = useState(false);
   const [modalInitialView, setModalInitialView] = useState<'pick' | 'calibrate'>('pick');
 
+  const clearedLegacyShortcutRef = useRef(false);
+
   // Subscribe to Electron gameOverlay IPC state when available
   useEffect(() => {
     if (!bridge) return;
     let alive = true;
     const applyState = (state: GameOverlayBridgeState | null | undefined) => {
       if (!alive || !state) return;
+      const rawShortcut = (state.prefs?.shortcut ?? state.shortcut ?? '').trim();
+      if (rawShortcut === 'Alt+S' && !clearedLegacyShortcutRef.current) {
+        clearedLegacyShortcutRef.current = true;
+        void bridge.updatePrefs({ shortcut: '' }).catch(() => {});
+      }
       setBridgeState(prev => (isSameOverlayBridgeUiState(prev, state) ? prev : state));
       const nextPrefs = normalizeShopOverlayPrefs(state.prefs ?? state, DEFAULT_SHOP_OVERLAY_PREFS);
       setPrefs(prev => (JSON.stringify(prev) === JSON.stringify(nextPrefs) ? prev : nextPrefs));
       const localPrefs = readLocalShopOverlayPrefs();
-      if (localPrefs.enabled !== nextPrefs.enabled) {
-        writeLocalShopOverlayPrefs({ enabled: nextPrefs.enabled });
+      if (localPrefs.enabled !== nextPrefs.enabled || localPrefs.shortcut !== nextPrefs.shortcut) {
+        writeLocalShopOverlayPrefs({ enabled: nextPrefs.enabled, shortcut: nextPrefs.shortcut });
       }
     };
     const off = bridge.onState(applyState);
@@ -400,7 +407,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
       onOpenModal: openModal,
       targets: resolvedTargets,
       covenants: visibleCovenants,
-      shortcut: prefs.shortcut || DEFAULT_SHOP_OVERLAY_PREFS.shortcut,
+      shortcut: prefs.shortcut ?? '',
       safeGpu,
       syncRound,
       compTargetIds,

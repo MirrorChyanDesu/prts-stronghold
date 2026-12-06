@@ -29,6 +29,7 @@ import {
 } from '../shared/plazaApi';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from '../desktop/desktopTheme';
 import { applyFontScale, FONT_SCALES, readFontScale, subscribeFontScale, type FontScaleId } from '../shared/fontScale';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import type { BattleReport } from '../desktop/battleReportData';
 import {
   buildLanJournalImportPayload,
@@ -111,6 +112,8 @@ export default function TelemetryMobileApp() {
   }, [tab]);
 
   useOverlayInputFocus(overlay);
+  useEscapeLayer(sysMenuOpen, ESCAPE_PRIORITY.MODAL, () => setSysMenuOpen(false));
+  useEscapeLayer(lanModal, ESCAPE_PRIORITY.MODAL, () => setLanModal(false));
 
   const secondScreenOn = isSecondScreenActive(lanSync.lan);
   useEffect(() => {
@@ -282,6 +285,18 @@ export default function TelemetryMobileApp() {
           <span className="mlite-brand-name">{PRODUCT_BRAND.shortName}</span>
         </div>
         <div className="mlite-topbar-actions">
+          {lanSync.supported && (
+            <button
+              type="button"
+              className={`mlite-top-btn is-lan${lanSync.lan?.status === 'connected' ? ' is-connected' : ''}`}
+              aria-label="无线 / USB 副屏与投屏"
+              title="无线 / USB 副屏与投屏"
+              onClick={() => setLanModal(true)}
+            >
+              <Wifi size={12} />
+              <span>{lanSync.lan?.status === 'connected' ? '已连' : '副屏'}</span>
+            </button>
+          )}
           {hotUpdateSummary?.hasUpdate && (
             <button
               type="button"
@@ -330,6 +345,7 @@ export default function TelemetryMobileApp() {
               onStart={start}
               onStop={stop}
               onRestart={restart}
+              variant="telemetry"
             />
 
             {/* 1. Scope Switch + High-Contrast Color Stat Pills */}
@@ -416,13 +432,16 @@ export default function TelemetryMobileApp() {
           onScroll={e => { tabScrollRef.current.waves = e.currentTarget.scrollTop; }}
         >
           <div className="mlite-body">
-            <MobileCaptureToggle
-              capture={capture}
-              supported={supported}
-              onStart={start}
-              onStop={stop}
-              onRestart={restart}
-            />
+            {!capture?.running && (
+              <MobileCaptureToggle
+                capture={capture}
+                supported={supported}
+                onStart={start}
+                onStop={stop}
+                onRestart={restart}
+                variant="telemetry"
+              />
+            )}
             <section className="mlite-panel" aria-label="全波次出怪总览">
               <div className="mlite-panel-head">
                 <span>// 全波次出怪总览（当前 R{String(curRound).padStart(2, '0')}）</span>
@@ -479,7 +498,7 @@ export default function TelemetryMobileApp() {
           onScroll={e => { tabScrollRef.current.report = e.currentTarget.scrollTop; }}
         >
           <div className="mlite-body">
-            {rounds.length > 0 && (
+            {rounds.length > 0 ? (
               <section className="mlite-panel" aria-label="本局回合漏兜矩阵">
                 <div className="mlite-panel-head">
                   <span>// 本局 R01–R{String(curRound).padStart(2, '0')} 回合汇总</span>
@@ -527,10 +546,19 @@ export default function TelemetryMobileApp() {
                   </table>
                 </div>
               </section>
+            ) : (
+              <section className="mlite-panel">
+                <div className="mlite-empty">开启「实况」页本机抓包进入对局后，此处自动生成 R01–R15 回合漏兜汇总矩阵</div>
+              </section>
             )}
-            <Suspense fallback={<div style={{ padding: 16 }}>正在载入战报…</div>}>
-              <MatchReport sharedLanSync={lanSync} hasActiveComp={false} />
-            </Suspense>
+            <details className="mlite-legacy-manual-report">
+              <summary>手动记牌战报（旧版备用）</summary>
+              <div className="mlite-legacy-manual-report-body">
+                <Suspense fallback={<div style={{ padding: 16 }}>正在载入战报…</div>}>
+                  <MatchReport sharedLanSync={lanSync} hasActiveComp={false} />
+                </Suspense>
+              </div>
+            </details>
           </div>
         </section>
       )}

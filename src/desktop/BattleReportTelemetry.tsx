@@ -2,8 +2,9 @@
 import { useId, useState } from 'react';
 import { Activity, ChevronDown, ChevronRight, Cpu, Flame, HeartPulse, Shield, Skull, Sparkles, Swords, Users } from 'lucide-react';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
+import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 import { defaultBossRound, REPORT_SEATS, type BattleReport } from './battleReportData';
-import { seatDisplayText, seatName } from './BattleReportPanels';
+import { DarkSelectMenu, seatDisplayText, seatName } from './BattleReportPanels';
 import { EquipIcon } from './EquipIcon';
 import {
   CALIBER_LABELS,
@@ -25,12 +26,22 @@ const pctFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const secFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const DONUT_PALETTE = PRTS_CHART.series;
 
-export function CompactOperatorBadge({ name, size = 28 }: { name: string; size?: number }) {
-  const resolved = resolveOperatorAvatars(name)[0];
+export function CompactOperatorBadge({ name, charId, size = 28 }: { name: string; charId?: string; size?: number }) {
+  const primaryResolved = resolveOperatorAvatars(name)[0];
+  let resolved = primaryResolved;
+  if (!resolved?.avatarUrl && charId && charId !== '__env__') {
+    const canonicalName = getActiveSeasonCatalog().charIdToOperator[charId];
+    if (canonicalName) {
+      const byCharId = resolveOperatorAvatars(canonicalName)[0];
+      if (byCharId?.avatarUrl || byCharId?.remoteAvatarUrl) {
+        resolved = byCharId;
+      }
+    }
+  }
   const candidates = [resolved?.avatarUrl, resolved?.remoteAvatarUrl].filter(
     (u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx,
   );
-  const key = `${name}|${candidates.join('|')}`;
+  const key = `${name}|${charId ?? ''}|${candidates.join('|')}`;
   const [fallbackState, setFallbackState] = useState<{ key: string; idx: number }>({ key, idx: 0 });
   const activeIdx = fallbackState.key === key ? fallbackState.idx : 0;
   const activeSrc = candidates[activeIdx] ?? null;
@@ -438,7 +449,7 @@ export function SeatLineupsStrip({ report, lineups, solo }: {
                   <div className="d-tele-squad-chips">
                     {info.deployed.map(unit => (
                       <span key={unit.instId} className={`d-tele-op-pill${unit.isGolden ? ' is-gold' : ''}`} title={unit.isGolden ? `${unit.name}（进阶金卡）` : unit.name}>
-                        <CompactOperatorBadge name={unit.name} size={18} />
+                        <CompactOperatorBadge name={unit.name} charId={unit.charId} size={18} />
                         <span>{unit.name}</span>
                         {unit.isGolden && <b className="d-gold-star">★</b>}
                       </span>
@@ -453,7 +464,7 @@ export function SeatLineupsStrip({ report, lineups, solo }: {
                   <div className="d-tele-squad-chips">
                     {info.bench.map(unit => (
                       <span key={unit.instId} className={`d-tele-op-pill is-bench${unit.isGolden ? ' is-gold' : ''}`}>
-                        <CompactOperatorBadge name={unit.name} size={16} />
+                        <CompactOperatorBadge name={unit.name} charId={unit.charId} size={16} />
                         <span>{unit.name}</span>
                         {unit.isGolden && <b className="d-gold-star">★</b>}
                       </span>
@@ -608,16 +619,16 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
 
           <div className="d-tele-controls">
             {roundNumbers.length > 1 && (
-              <select
-                aria-label="切换回合伤害记录"
-                value={selectedRound}
-                onChange={e => setSelectedRound(e.target.value === 'live' ? 'live' : Number(e.target.value))}
-              >
-                <option value="live">全部累计</option>
-                {roundNumbers.map(r => (
-                  <option key={r} value={r}>R{r} 首领快照</option>
-                ))}
-              </select>
+              <DarkSelectMenu
+                ariaLabel="切换回合伤害记录"
+                compact
+                value={selectedRound === 'live' ? 'live' : String(selectedRound)}
+                options={[
+                  { value: 'live', label: '全部累计' },
+                  ...roundNumbers.map(r => ({ value: String(r), label: `R${r} 首领快照` })),
+                ]}
+                onChange={next => setSelectedRound(next === 'live' ? 'live' : Number(next))}
+              />
             )}
             {!solo && multiSeats.length > 1 && (
               <div className="d-tele-seg-btns" role="group" aria-label="席位筛选">
@@ -765,7 +776,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
                     onClick={() => setExpandedKey(expanded ? null : rowKey)}
                   >
                     <span className="d-tele-rank">#{String(index + 1).padStart(2, '0')}</span>
-                    <CompactOperatorBadge name={op.name} size={30} />
+                    <CompactOperatorBadge name={op.name} charId={op.charId} size={30} />
                     <span className="d-tele-ident">
                       <strong>
                         <span className="d-op-name-clip" title={op.name}>{op.name}</span>

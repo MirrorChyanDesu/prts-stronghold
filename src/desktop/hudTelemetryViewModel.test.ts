@@ -589,3 +589,102 @@ test('resolveHudLegacySyncLockTransition handles all 5 branches for 3.0.0 legacy
     { action: 'keep', manualLocked: true, autoPassthrough: false },
   );
 });
+
+test('buildHudBossTeamData preserves 100% of attacker=-1 remote sub-room & local env damage in 4-seat totals and resolves bossName fallback', () => {
+  const parsed = {
+    match: 42,
+    current: 14,
+    self: 1,
+    selfBySettlement: false,
+    selfManual: false,
+    mode: 'mode_multi_abyss',
+    difficulty: '终极模拟',
+    boss: '',
+    hiddenBoss: '',
+    bossRounds: [14, 15],
+    bannedCovenants: [],
+    bannedOperators: [],
+    bannedCharIds: [],
+    defeatedBossRounds: [],
+    names: { 1: '席位一', 2: '席位二', 3: '席位三', 4: '席位四' },
+    hp: {},
+    eliminated: {},
+    rounds: [],
+    preview: [
+      { round: 14, action: 0, kind: 'plan' as const, id: 'enemy_9013_acstmk', name: '假想敌：胄', count: 1, boss: true as const },
+    ],
+    lineups: {},
+    deckPool: null,
+    telemetry: null,
+  };
+  const bossRound = {
+    number: 14,
+    phase: 'boss',
+    leaks: {},
+    leaksStatus: 'unknown',
+    leakMinimums: {},
+    uncoveredLeaks: {},
+    uncoveredStatus: 'unknown',
+    unassignedSelfLeaks: null,
+    selfLeaks: null,
+    selfLeakEnemies: null,
+    skippedCosts: {},
+    assists: {},
+    assistsStatus: 'unknown',
+    assistsPartial: false,
+    assistPairs: [],
+    assistEnemies: [],
+    uncoveredEnemies: [],
+    unattributedAssists: 0,
+    hpCosts: {},
+    allPlayersLeaked: false,
+    bossDamage: {},
+    bossPercent: {},
+    bossUplink: { 1: 1237000, 3: 1992000, 4: 610000 },
+    bossUplinkRows: [
+      { seat: 1, identifier: 501, source: 1, damage: 1100000, charId: 'char_4046_ebnhlz', operatorName: '黑键' },
+      { seat: 1, identifier: -1, source: 3, damage: 137000, charId: '__env__', operatorName: '非单卡/同步伤害' },
+      { seat: 3, identifier: -1, source: 3, damage: 1992000, charId: '__env__', operatorName: '非单卡/同步伤害' },
+      { seat: 4, identifier: -1, source: 3, damage: 610000, charId: '__env__', operatorName: '非单卡/同步伤害' },
+    ],
+    bossOfficial: [
+      { seat: 1, identifier: 4, source: 1, damage: 1100000, charId: 'char_4046_ebnhlz', operatorName: '黑键' },
+    ],
+    bossStatus: 'unknown',
+    bossRoundInferred: false,
+    bossEnded: false,
+    bossHp: 10000000,
+    bossPlanId: '',
+    bossGroups: true,
+    waveConfirmed: [],
+    rows: [],
+  };
+
+  const opRows = mergeProtocolBossOperatorRows({
+    officialHits: bossRound.bossOfficial,
+    uplinkHits: bossRound.bossUplinkRows,
+    bossHp: bossRound.bossHp,
+    normalizeName: raw => raw,
+    resolveOwner: seat => `${seat}号`,
+    selfSeat: 1,
+  });
+  assert.deepEqual(opRows.map(r => [r.name, r.damage]), [['黑键', 1100000]]);
+
+  const team = buildHudBossTeamData({
+    parsed,
+    bossRound,
+    bossPool: { enemyId: '', name: '本局首领', hp: 10000000, maxHp: 10000000 },
+    bossLeader: null,
+    bossElapsedSec: 40,
+    soloMode: false,
+    selfSeat: 1,
+  });
+  assert.equal(team.bossName, '假想敌：胄', 'placeholder 本局首领 must fall through to preview boss name');
+  assert.equal(team.bossEnemyId, 'enemy_9013_acstmk');
+  assert.equal(team.selfUplinkTotal, 1237000);
+  assert.equal(team.teamTotal, 1237000 + 1992000 + 610000);
+  assert.equal(team.rows.find(r => r.seat === 3)?.damage, 1992000);
+  assert.equal(team.rows.find(r => r.seat === 4)?.damage, 610000);
+  assert.equal(team.rows.find(r => r.seat === 1)?.damage, 1237000);
+  assert.equal(team.observedPct, 38);
+});

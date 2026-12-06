@@ -150,8 +150,16 @@ export function buildHudBossTeamData({
       if (h.damage > 0) officialSum[h.seat] = (officialSum[h.seat] ?? 0) + h.damage;
     }
     const uplinkSum: Record<number, number> = {};
+    const envUplinkSum: Record<number, number> = {};
+    const positiveUplinkCount: Record<number, number> = {};
     for (const h of bossRound.bossUplinkRows) {
-      if (h.damage > 0) uplinkSum[h.seat] = (uplinkSum[h.seat] ?? 0) + h.damage;
+      if (h.damage <= 0) continue;
+      uplinkSum[h.seat] = (uplinkSum[h.seat] ?? 0) + h.damage;
+      if (h.identifier < 0 || h.charId === '__env__') {
+        envUplinkSum[h.seat] = (envUplinkSum[h.seat] ?? 0) + h.damage;
+      } else {
+        positiveUplinkCount[h.seat] = (positiveUplinkCount[h.seat] ?? 0) + 1;
+      }
     }
     const mergedOpRows = mergeProtocolBossOperatorRows({
       officialHits: bossRound.bossOfficial,
@@ -169,7 +177,7 @@ export function buildHudBossTeamData({
       const serverDmg = bossRound.bossDamage[s] ?? 0;
       const up = Math.max(bossRound.bossUplink[s] ?? 0, uplinkSum[s] ?? 0);
       const off = officialSum[s] ?? 0;
-      const seatMerged = mergedOpSum[s] ?? 0;
+      const seatMerged = (mergedOpSum[s] ?? 0) + ((positiveUplinkCount[s] ?? 0) > 0 ? (envUplinkSum[s] ?? 0) : 0);
       const observedBest = Math.max(off, up, seatMerged);
       if (s === selfSeat && up > 0) selfUplinkTotal = up;
       if (hasServerTotals && serverDmg > 0) {
@@ -266,8 +274,16 @@ export function buildHudBossTeamData({
       : bossMaxHp !== null && bossMaxHp > 0
         ? Math.max(4, 100 - observedPct)
         : null;
-  const bossEnemyId = bossPool?.enemyId || bossLeader?.id || '';
-  const bossName = bossPool?.name || bossLeader?.name || '终局首领';
+  const previewBoss = parsed?.preview.find(p => p.boss && (!bossRound || p.round === bossRound.number))
+    ?? parsed?.preview.find(p => p.boss);
+  const bossEnemyId = bossPool?.enemyId || bossLeader?.id || previewBoss?.id || '';
+  const poolBossName = bossPool?.name && bossPool.name !== '本局首领' && bossPool.name !== '首领单位'
+    ? bossPool.name
+    : '';
+  const parsedBossName = typeof parsed?.boss === 'string' && parsed.boss && !/^(?:enemy_|boss_)/i.test(parsed.boss)
+    ? parsed.boss
+    : '';
+  const bossName = poolBossName || bossLeader?.name || parsedBossName || previewBoss?.name || '本局首领';
   return {
     rows,
     teamTotal,
@@ -842,7 +858,15 @@ export function mergeProtocolBossOperatorRows(params: {
     damage: number;
   }> = [];
 
-  const sortedOfficial = [...officialHits].filter(h => h.damage > 0).sort((a, b) => b.damage - a.damage);
+  const isEnvHit = (h: RawOfficialOpHit) =>
+    h.identifier < 0
+    || h.charId === '__env__'
+    || h.operatorName === '灼燃/策略效果'
+    || h.operatorName === '非单卡/同步伤害';
+
+  const sortedOfficial = [...officialHits]
+    .filter(h => h.damage > 0 && !isEnvHit(h))
+    .sort((a, b) => b.damage - a.damage);
   sortedOfficial.forEach((h, idx) => {
     const rawName = h.operatorName || `干员 #${h.identifier}`;
     const name = normalizeName(rawName) || rawName;
@@ -856,32 +880,29 @@ export function mergeProtocolBossOperatorRows(params: {
     });
   });
 
-  // 按棋盘实例粒度聚合上行伤害（h.identifier 为 instId；officialHits.identifier 为 chessId 模板编号，严禁跨命名空间判等；-1 为无攻击实例的灼燃/策略效果）
+  // 按棋盘实例粒度聚合上行伤害（h.identifier 为 instId；officialHits.identifier 为 chessId 模板编号，严禁跨命名空间判等）。
+  // attacker < 0 / __env__ 既可能是本地场地策略伤，也可能是异侧分场队友整队同步扣血，绝不进入单卡排行（仍计入 4 人总伤）。
   const officialCount = merged.length;
   const isSlotPlaceholder = (s: string) => /^干员\s*#/.test(s);
   const isUnresolvedPlaceholder = (s: string) =>
     isSlotPlaceholder(s) || /^自选外援（\d+本#\d+）$/.test(s) || /^chess_char_\d+_diy\d+/i.test(s);
-  const uplinkAgg = new Map<string, { seat: number; identifier: number; charId: string; name: string; damage: number; isEnv: boolean }>();
+  const uplinkAgg = new Map<string, { seat: number; identifier: number; charId: string; name: string; damage: number }>();
   for (const h of uplinkHits) {
-    if (h.damage <= 0) continue;
-    const isEnv = h.identifier < 0 || h.charId === '__env__';
-    const rawName = h.operatorName || (isEnv ? '灼燃/策略效果' : `干员 #${h.identifier}`);
-    const name = isEnv ? rawName : (normalizeName(rawName) || rawName);
-    const charId = h.charId || (isEnv ? '__env__' : '');
-    const aggKey = isEnv
-      ? `${h.seat}:env`
-      : h.identifier > 0
-        ? `${h.seat}:inst:${h.identifier}`
-        : `${h.seat}:char:${charId || name}`;
+    if (h.damage <= 0 || isEnvHit(h)) continue;
+    const rawName = h.operatorName || `干员 #${h.identifier}`;
+    const name = normalizeName(rawName) || rawName;
+    const charId = h.charId || '';
+    const aggKey = h.identifier > 0
+      ? `${h.seat}:inst:${h.identifier}`
+      : `${h.seat}:char:${charId || name}`;
     const prev = uplinkAgg.get(aggKey);
     if (!prev) {
       uplinkAgg.set(aggKey, {
         seat: h.seat,
-        identifier: isEnv ? -1 : h.identifier,
+        identifier: h.identifier,
         charId,
         name,
         damage: h.damage,
-        isEnv,
       });
     } else {
       prev.damage += h.damage;
@@ -901,8 +922,6 @@ export function mergeProtocolBossOperatorRows(params: {
     const dupIdx = merged.findIndex((m, idx) => {
       if (idx >= officialCount || consumedOfficialIdx.has(idx)) return false;
       if (m.seat !== up.seat) return false;
-      const mIsEnv = m.identifier < 0 || m.charId === '__env__';
-      if (up.isEnv || mIsEnv) return up.isEnv && mIsEnv;
       if (up.charId && m.charId) return m.charId === up.charId;
       return !isSlotPlaceholder(m.name) && !isSlotPlaceholder(up.name) && stripQuoteChars(m.name) === stripQuoteChars(up.name);
     });
@@ -915,23 +934,22 @@ export function mergeProtocolBossOperatorRows(params: {
     }
   }
 
-  // Pass 2: 仅对缺少 charId 且为未解析占位名的非环境上行行做兜底去重，避免同席位双计且绝不误并具名不同干员
-  const officialNonEnvCountBySeat = new Map<number, number>();
+  // Pass 2: 仅对缺少 charId 且为未解析占位名的上行行做兜底去重，避免同席位双计且绝不误并具名不同干员
+  const officialCountBySeat = new Map<number, number>();
   for (let idx = 0; idx < officialCount; idx++) {
     const m = merged[idx];
-    if (m.identifier < 0 || m.charId === '__env__') continue;
-    officialNonEnvCountBySeat.set(m.seat, (officialNonEnvCountBySeat.get(m.seat) ?? 0) + 1);
+    officialCountBySeat.set(m.seat, (officialCountBySeat.get(m.seat) ?? 0) + 1);
   }
   for (let uIdx = 0; uIdx < sortedUplink.length; uIdx++) {
     if (matchedUplinkIdx.has(uIdx)) continue;
     const [aggKey, up] = sortedUplink[uIdx];
     let dupIdx = -1;
-    if (!up.isEnv && !up.charId && isUnresolvedPlaceholder(up.name)) {
+    if (!up.charId && isUnresolvedPlaceholder(up.name)) {
       const unconsumedOnSeat: number[] = [];
       for (let idx = 0; idx < officialCount; idx++) {
         if (consumedOfficialIdx.has(idx)) continue;
         const m = merged[idx];
-        if (m.seat !== up.seat || m.identifier < 0 || m.charId === '__env__') continue;
+        if (m.seat !== up.seat) continue;
         unconsumedOnSeat.push(idx);
       }
       if (unconsumedOnSeat.length > 0) {
@@ -941,7 +959,7 @@ export function mergeProtocolBossOperatorRows(params: {
         if (closeMatch !== undefined) {
           dupIdx = closeMatch;
         } else if (
-          officialNonEnvCountBySeat.get(up.seat) === 1
+          officialCountBySeat.get(up.seat) === 1
           && unconsumedOnSeat.length === 1
           && up.damage >= merged[unconsumedOnSeat[0]].damage * 0.5
         ) {

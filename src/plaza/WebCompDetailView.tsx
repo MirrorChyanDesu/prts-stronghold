@@ -1,10 +1,12 @@
 // 青逝痕 Tenkinoko 制作
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Copy,
   Download,
   Heart,
@@ -14,17 +16,20 @@ import {
   Sparkles,
   Star,
   Wrench,
+  X,
 } from 'lucide-react';
 import type { MetaCompGuide } from '../data/strongholdData';
 import { resolveCompSequence, type SeasonCatalog } from '../data/seasonCatalog';
 import {
   evaluateCompUnderBans,
   getRecommendedPaceForRound,
+  normalizeBanOperatorName,
   type BanPickState,
 } from '../utils/tacticalLogic';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { equipmentNames, isCorrection, mentionedOperators, type GuideOperator } from '../mobile/guideContent';
-import { loadoutSummary } from '../components/guidePresentation';
+import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
+import { ESCAPE_PRIORITY, hasBlockingEscapeLayer, useEscapeLayer } from '../shared/escapeStack';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { OperatorDetails } from '../components/OperatorDetails';
 import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
@@ -65,6 +70,11 @@ function EquipmentText({ text }: { text: string }) {
 function normalizeOpKey(name: string): string {
   const resolved = resolveOperatorAvatars(name);
   return resolved[0]?.cleanName || name.replace(/["“”'‘’「」『』]/g, '').trim();
+}
+
+function stripMarkdownBold(text: string): string {
+  if (!text || !text.includes('**')) return text;
+  return text.replace(/\*\*([^*\n]+?)\*\*/g, '$1').replace(/\*\*/g, '');
 }
 
 export interface WebCompDetailViewProps {
@@ -113,16 +123,39 @@ export function WebCompDetailView({
   const [stageMode, setStageMode] = useState<'overview' | 'focus'>('overview');
   const [focusStageIdx, setFocusStageIdx] = useState(0);
   const [operatorDialog, setOperatorDialog] = useState<GuideOperator | null>(null);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [generatedInfo, setGeneratedInfo] = useState<RenderedInfographicResult | null>(null);
   const [genBusy, setGenBusy] = useState(false);
   const [genError, setGenError] = useState('');
 
   const pace = getRecommendedPaceForRound(comp, round);
   const autoStageIdx = Math.max(0, comp.phases.findIndex(p => p.phaseName === pace.activePhaseName));
-  const evaluation = evaluateCompUnderBans(comp, bans);
+  const evaluation = useMemo(() => evaluateCompUnderBans(comp, bans), [bans, comp]);
   const configuredMaps = useMemo(() => getConfiguredWorkshopMaps(customMapPositions, catalog), [catalog, customMapPositions]);
   const resolvedStoredImage = useResolvedLineupImage(comp.imageUrl);
   const effectiveInfographicUrl = resolvedStoredImage || generatedInfo?.previewDataUrl || '';
+
+  const bannedOpNormSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const op of bans.bannedOperators) {
+      const n1 = normalizeBanOperatorName(op);
+      if (n1) set.add(n1);
+      const n2 = normalizeOpKey(op);
+      if (n2) set.add(n2);
+    }
+    return set;
+  }, [bans.bannedOperators]);
+
+  const isGuideOpBanned = useCallback((rawName: string): boolean => {
+    if (bannedOpNormSet.size === 0) return false;
+    const parts = rawName.split(/[/／]/).map(s => s.trim()).filter(Boolean);
+    if (parts.length === 0) return false;
+    return parts.every(part => {
+      const k1 = normalizeBanOperatorName(part);
+      const k2 = normalizeOpKey(part);
+      return (Boolean(k1) && bannedOpNormSet.has(k1)) || (Boolean(k2) && bannedOpNormSet.has(k2));
+    });
+  }, [bannedOpNormSet]);
 
   const unitTiers = useMemo(() => {
     const map = new Map<string, string>();
@@ -166,6 +199,39 @@ export function WebCompDetailView({
 
   const focusedOps = mentionedOperators(pace.currentAction || comp.strategistTip);
 
+  const hasActiveBans = bans.bannedCovenants.length > 0 || bans.bannedOperators.length > 0;
+  const hasBannedOpInComp = useMemo(
+    () =>
+      bannedOpNormSet.size > 0
+      && comp.phases.some(
+        p => p.fieldOperators.some(op => isGuideOpBanned(op.name))
+          || p.benchOperators.some(op => isGuideOpBanned(op.name)),
+      ),
+    [bannedOpNormSet.size, comp.phases, isGuideOpBanned],
+  );
+  const hasBannedCovInComp = useMemo(
+    () => parsedCovs.some(cov => bans.bannedCovenants.some(name => cov.raw.includes(name))),
+    [bans.bannedCovenants, parsedCovs],
+  );
+  const showBanAlert = evaluation.blockedReasons.length > 0 || (
+    hasActiveBans && (
+      evaluation.status !== 'optimal'
+      || evaluation.score < 100
+      || hasBannedOpInComp
+      || hasBannedCovInComp
+      || evaluation.pivotAdvice.startsWith('按需副盟约')
+      || evaluation.pivotAdvice.startsWith('先切「本局禁用干员」')
+    )
+  );
+  const banSummaryText = summarizeBlockedReasons(
+    evaluation.blockedReasons,
+    hasBannedOpInComp || hasBannedCovInComp
+      ? '本局禁选命中了该阵容部分组件，请留意下方的替换策略。'
+      : '核心组件未受直接影响，但仍请核对对策建议。',
+  );
+  const fullBlockedReasonsText = evaluation.blockedReasons.join('；');
+  const currentRoundActionText = stripMarkdownBold(pace.currentAction || comp.strategistTip || pace.activePhaseName);
+
   const isLocalOnly = comp.sourceKind === 'custom' && !comp.cloudCompId;
   const seq = resolveCompSequence(comp.seasonId);
 
@@ -173,9 +239,41 @@ export function WebCompDetailView({
     setStageMode('overview');
     setFocusStageIdx(0);
     setOperatorDialog(null);
+    setMobileSheetOpen(false);
     setGeneratedInfo(null);
     setGenError('');
   }, [comp.id]);
+
+  // Unified Escape / Mouse4 dismissal stack (sheet closes before detail exits back to plaza)
+  useEscapeLayer(mobileSheetOpen, ESCAPE_PRIORITY.POPOVER, () => setMobileSheetOpen(false));
+  useEscapeLayer(true, ESCAPE_PRIORITY.GUIDE, onBack, { allowMouseBack: true });
+
+  // Keyboard ArrowLeft / ArrowRight round stepping (ignoring form inputs & open dialogs)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target
+        && (
+          target.tagName === 'INPUT'
+          || target.tagName === 'TEXTAREA'
+          || target.tagName === 'SELECT'
+          || target.isContentEditable
+        )
+      ) {
+        return;
+      }
+      if (operatorDialog || hasBlockingEscapeLayer(ESCAPE_PRIORITY.POPOVER)) return;
+      e.preventDefault();
+      if (e.key === 'ArrowLeft' && round > 1) onRound(round - 1);
+      else if (e.key === 'ArrowRight' && round < 15) onRound(round + 1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onRound, operatorDialog, round]);
 
   useEffect(() => {
     if (isLocalOnly) return;
@@ -215,7 +313,7 @@ export function WebCompDetailView({
     <div className="wd-root">
       {/* Top Action Bar */}
       <div className="wd-topbar">
-        <button type="button" className="d-button d-small" onClick={onBack}>
+        <button type="button" className="d-button d-small" title="返回阵容广场 (Esc / 鼠标侧键)" onClick={onBack}>
           <ArrowLeft size={14} />
           <span>返回阵容广场</span>
         </button>
@@ -264,6 +362,32 @@ export function WebCompDetailView({
         </div>
       </div>
 
+      {/* Ban Impact Alert (Top of Detail View) */}
+      {showBanAlert && (
+        <section
+          className={`wd-ban-alert is-${evaluation.status}`}
+          role="alert"
+          aria-label="本局禁选影响评估"
+        >
+          <ShieldAlert size={17} className="wd-ban-alert-icon" aria-hidden="true" />
+          <div className="wd-ban-alert-body">
+            <div className="wd-ban-alert-head">
+              <strong>本局禁选影响 · {evaluation.statusLabel}</strong>
+              <span className="wd-ban-alert-summary">{banSummaryText}</span>
+            </div>
+            {fullBlockedReasonsText && fullBlockedReasonsText !== banSummaryText && (
+              <p className="wd-ban-alert-detail">{fullBlockedReasonsText}</p>
+            )}
+            {evaluation.pivotAdvice && (
+              <p className="wd-ban-pivot">
+                <strong>对策建议：</strong>
+                <span>{stripMarkdownBold(evaluation.pivotAdvice)}</span>
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Hero Header */}
       <header className="wd-hero">
         {leadOpName && (
@@ -289,10 +413,10 @@ export function WebCompDetailView({
             <StrategyBadge text={comp.strategist} detailed={false} />
           </div>
 
-          <h1 className="wd-title" title={comp.title}>{comp.title}</h1>
-          <p className="wd-subtitle">{comp.subtitle}</p>
+          <h1 className="wd-title" title={comp.title}>{stripMarkdownBold(comp.title)}</h1>
+          <p className="wd-subtitle">{stripMarkdownBold(comp.subtitle)}</p>
           {comp.strategistTip && comp.strategistTip !== comp.subtitle && (
-            <p className="wd-strat-tip">策略家与定位提示：{comp.strategistTip}</p>
+            <p className="wd-strat-tip">策略家与定位提示：{stripMarkdownBold(comp.strategistTip)}</p>
           )}
 
           <div className="wd-hero-covs">
@@ -312,16 +436,6 @@ export function WebCompDetailView({
               );
             })}
           </div>
-
-          {evaluation.blockedReasons.length > 0 && (
-            <div className="wd-ban-alert" role="alert">
-              <ShieldAlert size={16} />
-              <div>
-                <strong>本局禁选冲突提示（{evaluation.statusLabel}）：</strong>
-                <span>{evaluation.blockedReasons.join('；')}</span>
-              </div>
-            </div>
-          )}
         </div>
       </header>
 
@@ -431,6 +545,7 @@ export function WebCompDetailView({
                               className="wd-op-card"
                               eager={opIdx < 8}
                               focused={focusedOps.some(name => op.name.includes(name))}
+                              isBanned={isGuideOpBanned(op.name)}
                               onClick={() => setOperatorDialog(op)}
                             />
                           </div>
@@ -442,24 +557,29 @@ export function WebCompDetailView({
                       <div className="wd-bench-row">
                         <strong>整备区 / 挂件：</strong>
                         <div className="wd-bench-items">
-                          {phase.benchOperators.map((op, bIdx) => (
-                            <button
-                              key={`${op.name}-${bIdx}`}
-                              type="button"
-                              className="wd-bench-chip"
-                              onClick={() => setOperatorDialog({ ...op, role: '整备区' })}
-                            >
-                              <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} />
-                              <span>{op.name}</span>
-                            </button>
-                          ))}
+                          {phase.benchOperators.map((op, bIdx) => {
+                            const benchBanned = isGuideOpBanned(op.name);
+                            return (
+                              <button
+                                key={`${op.name}-${bIdx}`}
+                                type="button"
+                                className={`wd-bench-chip${benchBanned ? ' is-banned' : ''}`}
+                                title={benchBanned ? `${op.name}（本局已禁用）` : op.name}
+                                onClick={() => setOperatorDialog({ ...op, role: '整备区' })}
+                              >
+                                <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} />
+                                <span>{op.name}</span>
+                                {benchBanned && <em className="wd-bench-banned-tag">已禁</em>}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
 
                     {phase.keyActions.length > 0 && (
                       <ul className="wd-actions-list">
-                        {phase.keyActions.map((line, lIdx) => <li key={lIdx}>{line}</li>)}
+                        {phase.keyActions.map((line, lIdx) => <li key={lIdx}>{stripMarkdownBold(line)}</li>)}
                       </ul>
                     )}
                   </article>
@@ -494,16 +614,16 @@ export function WebCompDetailView({
 
             <div className="wd-loadout-box">
               <strong>核心思路总结：</strong>
-              <p><EquipmentText text={loadoutSummary(comp)} /></p>
+              <p><EquipmentText text={stripMarkdownBold(loadoutSummary(comp))} /></p>
               {comp.coreHighlight && comp.coreHighlight !== loadoutSummary(comp) && (
-                <p className="wd-core-highlight">{comp.coreHighlight}</p>
+                <p className="wd-core-highlight">{stripMarkdownBold(comp.coreHighlight)}</p>
               )}
             </div>
 
             {comp.equipmentTips.length > 0 && (
               <ul className="wd-actions-list">
                 {comp.equipmentTips.map((tip, idx) => (
-                  <li key={idx}><EquipmentText text={tip} /></li>
+                  <li key={idx}><EquipmentText text={stripMarkdownBold(tip)} /></li>
                 ))}
               </ul>
             )}
@@ -593,6 +713,7 @@ export function WebCompDetailView({
                     disabled={round <= 1}
                     onClick={() => onRound(Math.max(1, round - 1))}
                     aria-label="上一回合"
+                    title="上一回合 (←)"
                   >
                     <ChevronLeft size={14} />
                   </button>
@@ -601,6 +722,7 @@ export function WebCompDetailView({
                     className="d-button d-small d-primary"
                     disabled={round >= 15}
                     onClick={() => onRound(Math.min(15, round + 1))}
+                    title="下一回合 (→)"
                   >
                     <span>下一回合</span>
                     <ChevronRight size={14} />
@@ -611,7 +733,7 @@ export function WebCompDetailView({
 
             <div className="wd-cmd-instruction">
               <small>R{round} · {pace.activePhaseName || '运营指令'}</small>
-              <p><DerivedText text={pace.currentAction || comp.strategistTip} /></p>
+              <p><DerivedText text={currentRoundActionText} /></p>
             </div>
 
             <div className="wd-pace-list" aria-label="R1到R15完整回合轴">
@@ -628,7 +750,9 @@ export function WebCompDetailView({
                   >
                     <span className="wd-pace-r">R{r}</span>
                     <span className="wd-pace-lv">{rPace.recommendedTier}本</span>
-                    <span className="wd-pace-text">{rPace.currentAction || rPace.activePhaseName}</span>
+                    <span className="wd-pace-text">
+                      <DerivedText text={stripMarkdownBold(rPace.currentAction || rPace.activePhaseName)} />
+                    </span>
                   </button>
                 );
               })}
@@ -670,6 +794,152 @@ export function WebCompDetailView({
           />
         )}
       </section>
+
+      {/* Mobile (<= 960px) Fixed Bottom Tactical Round Bar & Expandable Sheet */}
+      {mobileSheetOpen && (
+        <div
+          className="wd-mobile-sheet-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileSheetOpen(false)}
+        />
+      )}
+
+      {mobileSheetOpen && (
+        <section
+          className="wd-mobile-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="逐回合跟打指挥台与完整回合轴"
+        >
+          <div className="wd-mobile-sheet-head">
+            <div className="wd-mobile-sheet-title">
+              <strong>R{String(round).padStart(2, '0')}/15</strong>
+              <span className="wd-mobile-bar-tier">推荐 {pace.recommendedTier} 本</span>
+              {pace.activePhaseName && <small>{pace.activePhaseName}</small>}
+            </div>
+            <div className="wd-mobile-sheet-controls">
+              <button
+                type="button"
+                className="wd-mobile-bar-step"
+                disabled={round <= 1}
+                aria-label="上一回合"
+                onClick={() => onRound(Math.max(1, round - 1))}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                className="wd-mobile-bar-step is-next"
+                disabled={round >= 15}
+                aria-label="下一回合"
+                onClick={() => onRound(Math.min(15, round + 1))}
+              >
+                <ChevronRight size={15} />
+              </button>
+              <button
+                type="button"
+                className="wd-mobile-sheet-close"
+                aria-label="收起回合指挥台"
+                onClick={() => setMobileSheetOpen(false)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+
+          <div className="wd-mobile-sheet-body">
+            <div className="wd-cmd-instruction">
+              <small>R{round} · {pace.activePhaseName || '当前回合指令'}</small>
+              <p><DerivedText text={currentRoundActionText} /></p>
+            </div>
+
+            {(comp.strategistTip || showBanAlert) && (
+              <div className="wd-mobile-sheet-notes">
+                {showBanAlert && evaluation.pivotAdvice && (
+                  <p className="wd-mobile-sheet-pivot">
+                    <strong>禁选对策：</strong>
+                    <span>{stripMarkdownBold(evaluation.pivotAdvice)}</span>
+                  </p>
+                )}
+                {comp.strategistTip && (
+                  <p>
+                    <strong>策略家（{comp.strategist || '任意'}）：</strong>
+                    <span>{stripMarkdownBold(comp.strategistTip)}</span>
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="wd-mobile-sheet-pace" aria-label="R1到R15完整回合轴">
+              {Array.from({ length: 15 }, (_, i) => i + 1).map(r => {
+                const rPace = getRecommendedPaceForRound(comp, r);
+                const isCur = r === round;
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    className={`wd-pace-row${isCur ? ' is-active' : ''}`}
+                    aria-pressed={isCur}
+                    onClick={() => onRound(r)}
+                  >
+                    <span className="wd-pace-r">R{r}</span>
+                    <span className="wd-pace-lv">{rPace.recommendedTier}本</span>
+                    <span className="wd-pace-text">
+                      <DerivedText text={stripMarkdownBold(rPace.currentAction || rPace.activePhaseName)} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <div className="wd-mobile-bar" role="region" aria-label="逐回合快捷跟打条">
+        <div className="wd-mobile-bar-top">
+          <button
+            type="button"
+            className="wd-mobile-bar-trigger"
+            aria-expanded={mobileSheetOpen}
+            onClick={() => setMobileSheetOpen(v => !v)}
+          >
+            <strong className="wd-mobile-bar-round">R{String(round).padStart(2, '0')}<span>/15</span></strong>
+            <span className="wd-mobile-bar-tier">推荐 {pace.recommendedTier} 本</span>
+            <span className="wd-mobile-bar-expand">
+              <span>{mobileSheetOpen ? '收起' : '回合轴'}</span>
+              {mobileSheetOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+            </span>
+          </button>
+          <div className="wd-mobile-bar-steps">
+            <button
+              type="button"
+              className="wd-mobile-bar-step"
+              disabled={round <= 1}
+              aria-label="上一回合"
+              onClick={() => onRound(Math.max(1, round - 1))}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              className="wd-mobile-bar-step is-next"
+              disabled={round >= 15}
+              aria-label="下一回合"
+              onClick={() => onRound(Math.min(15, round + 1))}
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="wd-mobile-bar-summary"
+          onClick={() => setMobileSheetOpen(true)}
+          title="点击展开完整回合轴与运营说明"
+        >
+          <DerivedText text={currentRoundActionText} />
+        </button>
+      </div>
 
       {operatorDialog && (
         <DesktopDialog title={`${operatorDialog.name} · 干员与盟约详情`} onClose={() => setOperatorDialog(null)}>

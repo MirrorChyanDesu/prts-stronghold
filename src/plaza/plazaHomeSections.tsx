@@ -62,6 +62,7 @@ export function PlazaBootOverlay({ motionEnabled }: { motionEnabled: boolean }) 
   );
   const [phase, setPhase] = useState<'idle' | 'armed' | 'opening'>('idle');
   const skippedRef = useRef(false);
+  const triggerSkipRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!active || typeof document === 'undefined') return;
@@ -101,6 +102,7 @@ export function PlazaBootOverlay({ motionEnabled }: { motionEnabled: boolean }) 
       setPhase('opening');
       skipTimer = window.setTimeout(finish, 240);
     };
+    triggerSkipRef.current = triggerSkip;
 
     armTimer = window.setTimeout(() => setPhase('armed'), 40);
     openTimer = window.setTimeout(() => {
@@ -109,16 +111,21 @@ export function PlazaBootOverlay({ motionEnabled }: { motionEnabled: boolean }) 
     }, 860);
     doneTimer = window.setTimeout(finish, 1340);
 
-    const onKeyOrWheel = () => triggerSkip();
-    window.addEventListener('keydown', onKeyOrWheel, { passive: true });
-    window.addEventListener('wheel', onKeyOrWheel, { passive: true });
-    window.addEventListener('click', onKeyOrWheel, { passive: true });
+    const onSkipEvent = () => triggerSkip();
+    window.addEventListener('keydown', onSkipEvent, { passive: true });
+    window.addEventListener('wheel', onSkipEvent, { passive: true });
+    window.addEventListener('pointerdown', onSkipEvent, { passive: true });
+    window.addEventListener('touchstart', onSkipEvent, { passive: true });
+    window.addEventListener('click', onSkipEvent, { passive: true });
 
     return () => {
+      triggerSkipRef.current = null;
       cleanupTimers();
-      window.removeEventListener('keydown', onKeyOrWheel);
-      window.removeEventListener('wheel', onKeyOrWheel);
-      window.removeEventListener('click', onKeyOrWheel);
+      window.removeEventListener('keydown', onSkipEvent);
+      window.removeEventListener('wheel', onSkipEvent);
+      window.removeEventListener('pointerdown', onSkipEvent);
+      window.removeEventListener('touchstart', onSkipEvent);
+      window.removeEventListener('click', onSkipEvent);
     };
   }, [active, motionEnabled]);
 
@@ -131,6 +138,8 @@ export function PlazaBootOverlay({ motionEnabled }: { motionEnabled: boolean }) 
       role="dialog"
       aria-modal="true"
       aria-label="PRTS Stronghold 启动自检"
+      onPointerDown={() => triggerSkipRef.current?.()}
+      onTouchStart={() => triggerSkipRef.current?.()}
     >
       <div className="wp-boot-shutter is-top">
         <div className="wp-boot-ruler" />
@@ -797,7 +806,7 @@ export function PlazaFeaturesShowcase({
                       </div>
                     </div>
                     <span className="wp-ch4-tag"><Monitor size={13} /> 置顶穿透浮窗</span>
-                    <small>快捷键置顶穿透，三档缩放不遮挡</small>
+                    <small>智能镂空自动穿透，三档缩放不遮挡</small>
                   </article>
                   <article className="wp-ch4-card">
                     <div className="wp-device-mockup is-mumu" aria-hidden="true">

@@ -8,7 +8,8 @@ import { defaultBossRound, readBattleReport, reportBossRounds, reportLeader } fr
 import { renderBattleReportHtml } from './battleReportDocument';
 import { summarizeBattleReport } from './battleReportExport';
 import { isSeatEliminatedInRound, roundOutcome } from './battleRoundOutcome';
-import { SeatLineupsStrip } from './BattleReportTelemetry';
+import { BattleReportTelemetry, CompactOperatorBadge, SeatLineupsStrip } from './BattleReportTelemetry';
+import { BossDamage } from './BattleReportPanels';
 import { SeatTelemetryStrip } from './SeatTelemetryStrip';
 import {
   formatTelemetryRate,
@@ -936,21 +937,23 @@ test('readSeatLineups parses PieceUnit position/posMeta, EquipUnit position, enr
   assert.equal(s2.specialRefresh, 0);
 });
 
-test('mergeProtocolBossOperatorRows isolates env (-1) per seat and deduplicates unresolved placeholders without merging distinct ops', () => {
+test('mergeProtocolBossOperatorRows and readCombatTelemetry exclude attacker=-1 / __env__ while buildHudBossTeamData preserves 100% of 4-seat totals', () => {
   const rows = mergeProtocolBossOperatorRows({
     officialHits: [
       { seat: 2, identifier: 226, charId: 'char_4055_bgsnow', operatorName: '鸿雪', damage: 4100000 },
       { seat: 3, identifier: 298, charId: 'char_1050_chen3', operatorName: '赤刃明霄陈', damage: 5000000 },
     ],
     uplinkHits: [
-      // Seat 2 has two attacker=-1 chunks that aggregate into one seat-2 env row, plus real 鸿雪
+      // Seat 2 (local): real 鸿雪 + local attacker=-1 burn/strategy chunk
       { seat: 2, identifier: 501, charId: 'char_4055_bgsnow', operatorName: '鸿雪', damage: 4100000 },
       { seat: 2, identifier: -1, charId: '__env__', operatorName: '灼燃/策略效果', damage: 300000 },
       { seat: 2, identifier: -1, damage: 148000 },
-      // Seat 3 has unresolved placeholder (#712) matching sole official card, a distinct named op without charId, and its own env row
+      // Seat 3: unresolved placeholder (#712) matching sole official card, distinct named op, plus remote synced attacker=-1 total
       { seat: 3, identifier: 712, operatorName: '干员 #712', damage: 5050000 },
       { seat: 3, identifier: 713, operatorName: '玛恩纳', damage: 900000 },
-      { seat: 3, identifier: -1, charId: '__env__', operatorName: '灼燃/策略效果', damage: 220000 },
+      { seat: 3, identifier: -1, charId: '__env__', operatorName: '非单卡/同步伤害', damage: 1992000 },
+      // Seat 4 (remote sub-room): whole-team synced Boss HP deduction via attacker=-1
+      { seat: 4, identifier: -1, charId: '__env__', operatorName: '灼燃/策略效果', damage: 610000 },
     ],
     bossHp: 15000000,
     normalizeName: raw => raw.replace(/[“”"]/g, ''),
@@ -958,20 +961,122 @@ test('mergeProtocolBossOperatorRows isolates env (-1) per seat and deduplicates 
     selfSeat: 2,
   });
 
-  const seat2Env = rows.find(r => r.seat === 2 && r.charId === '__env__');
-  const seat3Env = rows.find(r => r.seat === 3 && r.charId === '__env__');
-  assert.ok(seat2Env && seat3Env, 'env damage must stay separate per seat');
-  assert.equal(seat2Env.damage, 448000);
-  assert.equal(seat2Env.name, '灼燃/策略效果');
-  assert.equal(seat3Env.damage, 220000);
-
+  // Single-operator list must NEVER contain __env__ / identifier < 0 / 灼燃/策略效果 / 非单卡/同步伤害
+  assert.equal(rows.some(r => r.identifier < 0 || r.charId === '__env__' || r.name === '灼燃/策略效果' || r.name === '非单卡/同步伤害'), false);
   const seat3Ops = rows.filter(r => r.seat === 3);
   assert.deepEqual(
     seat3Ops.map(r => [r.name, r.damage]),
     [
       ['赤刃明霄陈', 5050000],
       ['玛恩纳', 900000],
-      ['灼燃/策略效果', 220000],
     ],
   );
+
+  // readCombatTelemetry must also strip __env__ / env-named pseudo-operators
+  const tele = readCombatTelemetry({
+    scope: 'coop_boss',
+    coverage: 'protocol',
+    operators: [
+      { char_id: '__env__', name: '灼燃/策略效果', seat: 4, total_damage: 1992000, share_ratio: 0.6 },
+      { char_id: 'slot_neg', name: '非单卡/同步伤害', seat: 3, total_damage: 610000, share_ratio: 0.2 },
+      { char_id: 'char_4055_bgsnow', name: '鸿雪', seat: 2, total_damage: 4100000, share_ratio: 0.2 },
+    ],
+  });
+  assert.ok(tele);
+  assert.deepEqual(tele.operators.map(o => o.charId), ['char_4055_bgsnow']);
+});
+
+test('CompactOperatorBadge falls back to season catalog avatar via charId and BossDamage polishes env/wording/pre-boss states', () => {
+  // 1. CompactOperatorBadge resolves avatar via charId when display name alone is unrecognized
+  const badgeHtml = renderToStaticMarkup(
+    createElement(CompactOperatorBadge, {
+      name: '未译名测试干员',
+      charId: 'char_4055_bgsnow',
+      size: 20,
+    }),
+  );
+  assert.match(badgeHtml, /<img\b/);
+  assert.match(badgeHtml, /avatars\//);
+
+  // __env__ never attempts to render a bogus operator avatar
+  const envBadgeHtml = renderToStaticMarkup(
+    createElement(CompactOperatorBadge, {
+      name: '场地/策略伤害',
+      charId: '__env__',
+      size: 20,
+    }),
+  );
+  assert.doesNotMatch(envBadgeHtml, /<img\b/);
+
+  // 2. BossDamage hides missing-downlink warning before Boss rounds and avoids Ctrl+Shift+F9 / protocol jargon
+  const preBossReport = readBattleReport({
+    match: 901,
+    battle_config: { mode_id: 'mode_multi_hard' },
+    self_player: 2,
+    capture: { has_downlink: false },
+    players: { 1: { name: 'P1' }, 2: { name: 'P2' }, 3: { name: 'P3' }, 4: { name: 'P4' } },
+    rounds: {
+      '3': { duration_s: 30, seats: { 1: { leaked: 0 }, 2: { leaked: 0 }, 3: { leaked: 0 }, 4: { leaked: 0 } } },
+    },
+    spawn_plan: [],
+  });
+  const preBossHtml = renderToStaticMarkup(
+    createElement(BossDamage, {
+      report: preBossReport,
+      seat: 2,
+      number: 7,
+      onRound: () => {},
+      reference: null,
+      onPreview: () => {},
+    }),
+  );
+  assert.doesNotMatch(preBossHtml, /未检测到 Npcap 下行|Ctrl\+Shift\+F9|未取得服务端下行场景|本端上报口径/);
+
+  // 3. BossDamage labels self vs remote attacker=-1 distinctly in raw breakdown while keeping 100% 4-seat totals
+  const bossReport = readBattleReport({
+    match: 902,
+    battle_config: { mode_id: 'mode_multi_hard' },
+    self_player: 2,
+    capture: { has_downlink: false },
+    players: { 1: { name: 'P1' }, 2: { name: 'P2' }, 3: { name: 'P3' }, 4: { name: 'P4' } },
+    rounds: {
+      '7': {
+        duration_s: 45,
+        boss_hp: 5000000,
+        boss_uplink: { 2: 1237000, 3: 1992000, 4: 610000 },
+        boss_uplink_rows: [
+          { player: 2, attacker: 501, char_id: 'char_4055_bgsnow', operator_name: '鸿雪', damage: 1000000 },
+          { player: 2, attacker: -1, char_id: '__env__', operator_name: '非单卡/同步伤害', damage: 237000 },
+          { player: 3, attacker: -1, char_id: '__env__', operator_name: '非单卡/同步伤害', damage: 1992000 },
+          { player: 4, attacker: -1, char_id: '__env__', operator_name: '灼燃/策略效果', damage: 610000 },
+        ],
+        seats: { 1: { leaked: 0 }, 2: { leaked: 0 }, 3: { leaked: 0 }, 4: { leaked: 0 } },
+      },
+    },
+    spawn_plan: [],
+  });
+  const bossHtml = renderToStaticMarkup(
+    createElement(BossDamage, {
+      report: bossReport,
+      seat: 2,
+      number: 7,
+      onRound: () => {},
+      reference: null,
+      onPreview: () => {},
+    }),
+  );
+  assert.match(bossHtml, /实时统计/);
+  assert.match(bossHtml, /暂未收到房间结算数据/);
+  assert.match(bossHtml, /场地\/策略伤害/);
+  assert.match(bossHtml, /分场同步总伤/);
+  assert.match(bossHtml, /199\.2万/);
+  assert.match(bossHtml, /123\.7万/);
+  assert.doesNotMatch(bossHtml, /Ctrl\+Shift\+F9|未取得服务端下行场景|本端上报口径/);
+
+  // 4. BattleReportTelemetry uses DarkSelectMenu with zero native <select>
+  const soloReport = readBattleReport(demoReport('solo_dps'));
+  const teleHtml = renderToStaticMarkup(
+    createElement(BattleReportTelemetry, { report: soloReport }),
+  );
+  assert.doesNotMatch(teleHtml, /<select[\s>]/);
 });

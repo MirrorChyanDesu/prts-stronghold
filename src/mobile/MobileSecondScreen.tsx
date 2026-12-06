@@ -25,10 +25,14 @@ import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 import { buildPlazaGuidesAndMaps, loadCachedPlazaState } from '../shared/plazaSyncStore';
 import {
   classifyBannedOperators,
+  evaluateCompUnderBans,
   getRecommendedPaceForRound,
   normalizeBanOperatorName,
   rankCompsByBanState,
 } from '../utils/tacticalLogic';
+import { DerivedText } from '../components/DerivedText';
+import { summarizeBlockedReasons } from '../components/guidePresentation';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import {
   defaultBossRound,
   isHiddenBossRound,
@@ -170,8 +174,10 @@ export function MobileSecondScreen({
   const [guideRoundOverride, setGuideRoundOverride] = useState<number | null>(null);
   const [fallbackExtraComps, setFallbackExtraComps] = useState<MetaCompGuide[]>([]);
   const [banOpsSheetOpen, setBanOpsSheetOpen] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
   const noticeTimerRef = useRef<number | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (comps && comps.length > 0) return;
@@ -203,7 +209,11 @@ export function MobileSecondScreen({
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
     }
+    if (exitTimerRef.current !== null) {
+      window.clearTimeout(exitTimerRef.current);
+    }
   }, []);
+  useEscapeLayer(banOpsSheetOpen, ESCAPE_PRIORITY.MODAL, () => setBanOpsSheetOpen(false));
 
   const report = useMemo<BattleReport | null>(() => {
     try {
@@ -255,6 +265,7 @@ export function MobileSecondScreen({
     return merged;
   }, [comps, fallbackExtraComps]);
 
+  const hostCompLocked = Boolean(guide?.selectedCompId || guide?.compTitle);
   const activeComp = useMemo(() => {
     if (guide?.selectedCompId) {
       const exact = mergedComps.find(c => c.id === guide.selectedCompId);
@@ -267,6 +278,20 @@ export function MobileSecondScreen({
     const ranked = rankCompsByBanState(mergedComps, { bannedCovenants, bannedOperators });
     return ranked.find(item => item.status !== 'blocked')?.comp ?? mergedComps[0] ?? META_COMPS[0];
   }, [guide?.selectedCompId, guide?.compTitle, mergedComps, bannedCovenants, bannedOperators]);
+
+  const compEvaluation = useMemo(
+    () => evaluateCompUnderBans(activeComp, { bannedCovenants, bannedOperators }),
+    [activeComp, bannedCovenants, bannedOperators],
+  );
+
+  const prevLiveRoundRef = useRef<number>(liveRound);
+  useEffect(() => {
+    const prev = prevLiveRoundRef.current;
+    prevLiveRoundRef.current = liveRound;
+    if (guideRoundOverride !== null && liveRound !== prev && (liveRound >= guideRoundOverride || liveRound < prev)) {
+      setGuideRoundOverride(null);
+    }
+  }, [liveRound, guideRoundOverride]);
 
   const guideRound = guideRoundOverride ?? Math.max(1, Math.min(15, liveRound));
   const pace = useMemo(() => getRecommendedPaceForRound(activeComp, guideRound), [activeComp, guideRound]);
@@ -392,7 +417,16 @@ export function MobileSecondScreen({
                 type="button"
                 className="ms-tab"
                 aria-pressed={tab === item.id}
-                onClick={() => setTab(item.id)}
+                onClick={() => {
+                  setTab(item.id);
+                  if (confirmExit) {
+                    setConfirmExit(false);
+                    if (exitTimerRef.current !== null) {
+                      window.clearTimeout(exitTimerRef.current);
+                      exitTimerRef.current = null;
+                    }
+                  }
+                }}
               >
                 <Icon size={13} />
                 <span>{item.label}</span>
@@ -404,53 +438,87 @@ export function MobileSecondScreen({
 
         <div className="ms-actions">
           {onImportReport && report && (
-            <button
-              type="button"
-              className="ms-act-btn is-save"
-              title="导入本局战报至手机相册导出"
-              onClick={() => {
-                const res = onImportReport(report);
-                const msg = typeof res === 'string'
-                  ? res
-                  : res === false
-                    ? '当前尚无实战回合可导入'
-                    : '已同步战报，可前往战报页导出相册';
-                setSaveNotice(msg);
-                if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
-                noticeTimerRef.current = window.setTimeout(() => setSaveNotice(''), 2600);
-              }}
-            >
-              <Download size={12} />
-              <span>存战报</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="ms-act-btn is-save"
+                title="导入本局战报至手机相册导出"
+                onClick={() => {
+                  if (confirmExit) {
+                    setConfirmExit(false);
+                    if (exitTimerRef.current !== null) {
+                      window.clearTimeout(exitTimerRef.current);
+                      exitTimerRef.current = null;
+                    }
+                  }
+                  const res = onImportReport(report);
+                  const msg = typeof res === 'string'
+                    ? res
+                    : res === false
+                      ? '当前尚无实战回合可导入'
+                      : '已同步战报，可前往战报页导出相册';
+                  setSaveNotice(msg);
+                  if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+                  noticeTimerRef.current = window.setTimeout(() => setSaveNotice(''), 2600);
+                }}
+              >
+                <Download size={12} />
+                <span>存战报</span>
+              </button>
+              <span className="ms-actions-divider" aria-hidden="true" />
+            </>
           )}
           <button
             type="button"
-            className="ms-act-btn is-exit"
-            title="断开无线副屏并自动返回手机攻略界面"
-            onClick={onDisconnect}
+            className={`ms-act-btn is-exit${confirmExit ? ' is-confirming' : ''}`}
+            title={confirmExit ? '再次点击确认断开无线副屏' : '断开无线副屏并自动返回手机攻略界面'}
+            aria-label={confirmExit ? '再次点击确认断开无线副屏' : '断开无线副屏'}
+            onClick={() => {
+              if (confirmExit) {
+                if (exitTimerRef.current !== null) {
+                  window.clearTimeout(exitTimerRef.current);
+                  exitTimerRef.current = null;
+                }
+                setConfirmExit(false);
+                onDisconnect();
+                return;
+              }
+              setConfirmExit(true);
+              if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+              exitTimerRef.current = window.setTimeout(() => {
+                setConfirmExit(false);
+                exitTimerRef.current = null;
+              }, 3500);
+            }}
           >
             <Unlink size={12} />
-            <span>断开</span>
+            <span>{confirmExit ? '再点断开' : '断开'}</span>
           </button>
         </div>
       </header>
 
       {/* Main Horizontal Viewport Body */}
       <main className="ms-body">
-        {tab === 'overview' && (
+        <div className="ms-tab-pane" hidden={tab !== 'overview'}>
           <div className="ms-overview-grid">
             {/* Left Column: Current Tactical Guide + Live Combat / Standby Radar */}
             <div className="ms-col">
               <section className="ms-card is-accent">
                 <header className="ms-card-head">
                   <span><b className="d-prts-slash">//</b>R{String(liveRound).padStart(2, '0')} 当前战术节奏</span>
-                  <small>{guide?.compTitle || activeComp.title}</small>
+                  <span className="ms-head-right">
+                    {!hostCompLocked && productMode === 'full' && (
+                      <span className="ms-fallback-tag">默认首推（主机未锁阵）</span>
+                    )}
+                    <small>{guide?.compTitle || activeComp.title}</small>
+                  </span>
                 </header>
                 <p className="ms-pace-copy">
-                  {(guide?.paceTip || `推荐 ${pace.recommendedTier} 本 · ${pace.currentAction || activeComp.strategistTip}`)
-                    .replace(/(?:【推导】|\[推导\]|（推导）|\(推导\))\s*/g, '')
-                    .trim()}
+                  {guide?.paceTip ? (
+                    <DerivedText text={guide.paceTip} />
+                  ) : (
+                    <>推荐 {pace.recommendedTier} 本 · <DerivedText text={pace.currentAction || activeComp.strategistTip} /></>
+                  )}
                 </p>
                 {(bannedCovenants.length > 0 || bannedOperators.length > 0) && (
                   <div className="ms-ban-strip">
@@ -469,6 +537,15 @@ export function MobileSecondScreen({
                         </span>
                       </button>
                     )}
+                  </div>
+                )}
+                {productMode === 'full' && compEvaluation.blockedReasons.length > 0 && (
+                  <div className="ms-ban-warn" role="alert">
+                    <div className="ms-ban-warn-head">
+                      <ShieldAlert size={13} />
+                      <strong>{summarizeBlockedReasons(compEvaluation.blockedReasons, compEvaluation.statusLabel)}</strong>
+                    </div>
+                    {compEvaluation.pivotAdvice && <p>{compEvaluation.pivotAdvice}</p>}
                   </div>
                 )}
               </section>
@@ -640,7 +717,12 @@ export function MobileSecondScreen({
                 <section className="ms-card">
                   <header className="ms-card-head">
                     <span><b className="d-prts-slash">//</b>当前核心阵容预览 · {activeComp.title}</span>
-                    <small>{activeComp.strategist}</small>
+                    <span className="ms-head-right">
+                      {!hostCompLocked && productMode === 'full' && (
+                        <span className="ms-fallback-tag">默认首推（主机未锁阵）</span>
+                      )}
+                      <small>{activeComp.strategist}</small>
+                    </span>
                   </header>
                   <div className="ms-core-ops">
                     {(activePhase?.fieldOperators ?? []).map((op, idx) => {
@@ -661,9 +743,10 @@ export function MobileSecondScreen({
               )}
             </div>
           </div>
-        )}
+        </div>
 
-        {tab === 'lineup' && (
+        {productMode === 'full' && (
+        <div className="ms-tab-pane" hidden={tab !== 'lineup'}>
           <div className="ms-lineup-grid">
             {/* Left: Live PC Board, Bench, Equips & Shop Shelf */}
             <section className="ms-card">
@@ -771,8 +854,20 @@ export function MobileSecondScreen({
             <section className="ms-card">
               <header className="ms-card-head">
                 <span><b className="d-prts-slash">//</b>{activeComp.title} · 阶段指引</span>
-                <small>{activeComp.strategist}</small>
+                <span className="ms-head-right">
+                  {!hostCompLocked && <span className="ms-fallback-tag">默认首推（主机未锁阵）</span>}
+                  <small>{activeComp.strategist}</small>
+                </span>
               </header>
+              {compEvaluation.blockedReasons.length > 0 && (
+                <div className="ms-ban-warn" role="alert">
+                  <div className="ms-ban-warn-head">
+                    <ShieldAlert size={13} />
+                    <strong>{summarizeBlockedReasons(compEvaluation.blockedReasons, compEvaluation.statusLabel)}</strong>
+                  </div>
+                  {compEvaluation.pivotAdvice && <p>{compEvaluation.pivotAdvice}</p>}
+                </div>
+              )}
               <div className="ms-round-strip" role="group" aria-label="快速浏览回合攻略">
                 {Array.from({ length: 15 }, (_, i) => i + 1).map(n => (
                   <button
@@ -789,9 +884,20 @@ export function MobileSecondScreen({
               <div className="ms-guide-box">
                 <div className="ms-guide-phase">
                   <b>R{guideRound} · 推荐 {pace.recommendedTier} 本</b>
-                  <small>{pace.activePhaseName}</small>
+                  <span className="ms-guide-phase-right">
+                    {guideRoundOverride !== null && (
+                      <button
+                        type="button"
+                        className="ms-link-btn"
+                        onClick={() => setGuideRoundOverride(null)}
+                      >
+                        回实时 R{liveRound}
+                      </button>
+                    )}
+                    <small>{pace.activePhaseName}</small>
+                  </span>
                 </div>
-                <p>{pace.currentAction || activeComp.strategistTip}</p>
+                <p><DerivedText text={pace.currentAction || activeComp.strategistTip} /></p>
               </div>
               <div className="ms-core-ops">
                 {(activePhase?.fieldOperators ?? []).map((op, i) => {
@@ -821,9 +927,10 @@ export function MobileSecondScreen({
               )}
             </section>
           </div>
+        </div>
         )}
 
-        {tab === 'deck' && (
+        <div className="ms-tab-pane" hidden={tab !== 'deck'}>
           <div className="d-report-shell ms-embed-shell">
             <BattleReportDeckPool
               report={report ?? undefined}
@@ -832,9 +939,9 @@ export function MobileSecondScreen({
               compTitle={hasSyncedComp ? (guide?.compTitle || activeComp.title) : ''}
             />
           </div>
-        )}
+        </div>
 
-        {tab === 'rounds' && (
+        <div className="ms-tab-pane" hidden={tab !== 'rounds'}>
           <div className="d-report-shell ms-embed-shell">
             <RoundMatrix
               report={report ?? undefined}
@@ -843,9 +950,9 @@ export function MobileSecondScreen({
               onPreview={() => setTab('overview')}
             />
           </div>
-        )}
+        </div>
 
-        {tab === 'combat' && (
+        <div className="ms-tab-pane" hidden={tab !== 'combat'}>
           <div className="d-report-shell ms-embed-shell">
             <div className="ms-sub-switch">
               <button
@@ -889,7 +996,7 @@ export function MobileSecondScreen({
               />
             )}
           </div>
-        )}
+        </div>
       </main>
 
       {banOpsSheetOpen && bannedOperators.length > 0 && (

@@ -4,7 +4,8 @@ import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Expand, Rotat
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import type { CompPhase, MetaCompGuide } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
-import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState } from '../utils/tacticalLogic';
+import { evaluateCompUnderBans, getRecommendedPaceForRound, normalizeBanOperatorName, type BanPickState } from '../utils/tacticalLogic';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { equipmentNames, isCorrection, mentionedOperators, roundOperators, type GuideOperator } from './guideContent';
 import { StrategyBadge } from '../components/StrategyBadge';
 import { RoundSync, type RoundScannerController, type RoundSyncProgress } from './RoundSync';
@@ -44,7 +45,9 @@ function OwnershipBadge({ name, state, onToggle }: { name: string; state: Operat
       title={label}
       onClick={() => onToggle(name)}
     >
-      {state === 'elite' ? <Star size={10} fill="currentColor" /> : state === 'owned' ? <Check size={11} /> : <span>+</span>}
+      <span className="m-card-check-badge" aria-hidden="true">
+        {state === 'elite' ? <Star size={10} fill="currentColor" /> : state === 'owned' ? <Check size={11} /> : <span>+</span>}
+      </span>
     </button>
   );
 }
@@ -53,12 +56,14 @@ function PhaseInfo({
   phase,
   compId,
   ownedMap,
+  isOpBanned,
   onToggleOwned,
   onOperator,
 }: {
   phase: CompPhase;
   compId: string;
   ownedMap: Record<string, OperatorOwnership>;
+  isOpBanned(rawName: string): boolean;
   onToggleOwned(name: string): void;
   onOperator(op: GuideOperator): void;
 }) {
@@ -66,12 +71,19 @@ function PhaseInfo({
     <div className="m-operators">{phase.fieldOperators.map((op, i) => {
       const clean = canonicalOpName(op.name);
       const state = ownedMap[clean];
+      const banned = isOpBanned(op.name);
       return <div key={`${op.name}-${i}`} className="m-op-slot" data-owned={state || undefined}>
-        <TacticalOperatorCard className="m-avatar-button" operator={op} compId={compId} eager={i < 8} onClick={() => onOperator(op)} />
+        <TacticalOperatorCard className="m-avatar-button" operator={op} compId={compId} isBanned={banned} eager={i < 8} onClick={() => onOperator(op)} />
         <OwnershipBadge name={clean} state={state} onToggle={onToggleOwned} />
       </div>;
     })}</div>
-    {phase.benchOperators.length > 0 && <><h3>整备区</h3><div className="m-bench-avatars">{phase.benchOperators.map((op, i) => <button key={`${op.name}-${i}`} aria-label={`查看${op.name}详情`} onClick={() => onOperator({ ...op, role: '整备区' })}><OperatorAvatar name={op.name} tier={op.tier} size="sm" /></button>)}</div></>}
+    {phase.benchOperators.length > 0 && <><h3>整备区</h3><div className="m-bench-avatars">{phase.benchOperators.map((op, i) => {
+      const banned = isOpBanned(op.name);
+      return <button key={`${op.name}-${i}`} className={banned ? 'is-banned' : undefined} aria-label={banned ? `查看${op.name}详情（本局已禁用）` : `查看${op.name}详情`} onClick={() => onOperator({ ...op, role: '整备区' })}>
+        <OperatorAvatar name={op.name} tier={op.tier} size="sm" />
+        {banned && <span className="m-bench-ban-dot" aria-label="本局已禁用">禁</span>}
+      </button>;
+    })}</div></>}
     <details className="m-phase-plan"><summary>{phase.rounds} · 阶段目标与操作</summary><p>{phase.shopTier}</p><p className="m-highlight">{phase.covenantTarget}</p><ul>{phase.keyActions.map((line, i) => <li key={i}>{line}</li>)}</ul></details>
   </>;
 }
@@ -123,6 +135,24 @@ export const MobileGuide = memo(function MobileGuide({
   const phaseIndex = Math.min(Math.max(0, phaseOverride ?? automaticPhaseIndex), Math.max(0, phases.length - 1));
   const phase = phases[phaseIndex];
   const evaluation = evaluateCompUnderBans(comp, bans);
+  const bannedOpNormSet = useMemo(
+    () => new Set((bans.bannedOperators ?? []).map(normalizeBanOperatorName).filter(Boolean)),
+    [bans.bannedOperators],
+  );
+  const isGuideOpBanned = (rawName: string): boolean => {
+    if (bannedOpNormSet.size === 0) return false;
+    const parts = rawName.split('/').map(s => s.trim()).filter(Boolean);
+    return parts.length > 0 && parts.every(part => {
+      const direct = normalizeBanOperatorName(part);
+      const canon = normalizeBanOperatorName(canonicalOpName(part));
+      return (Boolean(direct) && bannedOpNormSet.has(direct)) || (Boolean(canon) && bannedOpNormSet.has(canon));
+    });
+  };
+  useEscapeLayer(quickPick, ESCAPE_PRIORITY.POPOVER, () => setQuickPick(false));
+  useEscapeLayer(Boolean(operator || fullAction), ESCAPE_PRIORITY.MODAL, () => {
+    setOperator(null);
+    setFullAction(false);
+  });
   const activePhase = phases[automaticPhaseIndex] || phases[0];
   const action = pace.currentAction || comp.strategistTip || '按当前经济与来牌节奏稳步过渡。';
   const relevant = activePhase ? roundOperators(comp, activePhase, action) : [];
@@ -187,7 +217,7 @@ export const MobileGuide = memo(function MobileGuide({
   };
   useEffect(() => { if (tab === '全程') detailRef.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'center' }); }, [tab, round]);
   const totalOwnedInComp = Object.keys(ownedMap).length;
-  return <div className="m-guide-page" data-hud-view={hudView}>
+  return <div className="m-guide-page" data-hud-view={hudView} data-tab={tab}>
     <header className="m-workbar m-guide-workbar">
       <button className="m-icon-button" aria-label="返回选择方案" title="返回选择方案" onClick={onBack}><ArrowLeft size={15} /></button>
       <strong title={comp.title}>{comp.title}</strong>
@@ -230,12 +260,36 @@ export const MobileGuide = memo(function MobileGuide({
         </div>
       </div>
       <div className="hazard-stripe" aria-hidden="true" />
+      <div className="m-turn-ops-pills" aria-label={named.length ? '本回合相关干员速览' : '当前阶段关键干员'}>
+        <span className="m-turn-ops-pills-label">{named.length ? '本回合重点' : '阶段重点'}</span>
+        {operators.map((op, index) => {
+          const clean = canonicalOpName(op.name);
+          const state = ownedMap[clean];
+          const banned = isGuideOpBanned(op.name);
+          return (
+            <button
+              key={`pill-${op.name}-${index}`}
+              type="button"
+              className={`m-turn-op-pill${banned ? ' is-banned' : ''}${state ? ` is-${state}` : ''}`}
+              aria-label={banned ? `查看${op.name}详情（本局已禁用）` : `查看${op.name}详情`}
+              onClick={() => setOperator(op)}
+            >
+              <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} eager />
+              <span>{clean}</span>
+              {banned && <em className="m-turn-pill-ban">禁</em>}
+              {!banned && state === 'elite' && <Star size={10} fill="currentColor" className="m-turn-pill-state" />}
+              {!banned && state === 'owned' && <Check size={10} className="m-turn-pill-state" />}
+            </button>
+          );
+        })}
+      </div>
       <div className="m-turn-operators" aria-label={named.length ? '本回合相关干员' : '当前阶段干员'}>
         {operators.map((op, index) => {
           const clean = canonicalOpName(op.name);
           const state = ownedMap[clean];
+          const banned = isGuideOpBanned(op.name);
           return <div key={`${op.name}-${index}`} className="m-op-slot" data-owned={state || undefined}>
-            <TacticalOperatorCard compId={comp.id} operator={op} className="m-turn-operator" eager onClick={() => setOperator(op)} />
+            <TacticalOperatorCard compId={comp.id} operator={op} className="m-turn-operator" isBanned={banned} eager onClick={() => setOperator(op)} />
             <OwnershipBadge name={clean} state={state} onToggle={onToggleOwned} />
           </div>;
         })}
@@ -245,7 +299,7 @@ export const MobileGuide = memo(function MobileGuide({
       <div className="m-hud-detail-tabs">{(hudView === 'loadout' ? ['装备', '思路'] as const : ['阵容', '全程', '总览'] as const).map(label => <button key={label} aria-pressed={tab === label} onClick={() => selectTab(label)}>{label}</button>)}</div>
       <div className="m-guide-info-scroll" ref={detailRef}>
         {evaluation.blockedReasons.length > 0 && <details className="m-notice"><summary>{summarizeBlockedReasons(evaluation.blockedReasons, evaluation.statusLabel)}</summary><ul>{evaluation.blockedReasons.map(line => <li key={line}>{line}</li>)}</ul><p>{evaluation.pivotAdvice}</p></details>}
-        {tab === '阵容' && phase && <section className="m-card m-formation"><div className="m-phase-heading"><h2>{phaseOverride === null ? '阶段阵容' : '预览阶段'} · {phase.fieldOperators.length} 人</h2>{phaseOverride !== null && <button type="button" className="m-action-pill" onClick={() => setPhaseOverride(null)}>回到 R{round}</button>}</div><div className="m-phase-pills" role="group" aria-label="选择阵容阶段">{comp.phases.map((item, index) => <button key={index} type="button" aria-pressed={phaseIndex === index} onClick={() => previewPhase(index)}>{item.phaseName} · {item.rounds}</button>)}</div><PhaseInfo phase={phase} compId={comp.id} ownedMap={ownedMap} onToggleOwned={onToggleOwned} onOperator={setOperator} /></section>}
+        {tab === '阵容' && phase && <section className="m-card m-formation"><div className="m-phase-heading"><h2>{phaseOverride === null ? '阶段阵容' : '预览阶段'} · {phase.fieldOperators.length} 人</h2>{phaseOverride !== null && <button type="button" className="m-action-pill" onClick={() => setPhaseOverride(null)}>回到 R{round}</button>}</div><div className="m-phase-pills" role="group" aria-label="选择阵容阶段">{comp.phases.map((item, index) => <button key={index} type="button" aria-pressed={phaseIndex === index} onClick={() => previewPhase(index)}>{item.phaseName} · {item.rounds}</button>)}</div><PhaseInfo phase={phase} compId={comp.id} ownedMap={ownedMap} isOpBanned={isGuideOpBanned} onToggleOwned={onToggleOwned} onOperator={setOperator} /></section>}
         {tab === '总览' && <section className="m-card m-overview"><h2>阶段路线</h2><nav aria-label="查看阶段编队">{comp.phases.map((item, index) => <button key={item.phaseName} aria-current={index === automaticPhaseIndex ? 'step' : undefined} onClick={() => { previewPhase(index); setTab('阵容'); }}>
           <small>{index + 1} · {item.rounds}</small><strong>{item.phaseName}</strong>{index === automaticPhaseIndex && <span>当前阶段</span>}
         </button>)}</nav><StrategyBadge text={comp.strategist} /></section>}
@@ -257,7 +311,7 @@ export const MobileGuide = memo(function MobileGuide({
           </article>;
         })}</div></section>}
         {tab === '思路' && <section className="m-card"><StrategyBadge text={comp.strategist} detailed /><p>{comp.strategistTip}</p><p>{comp.coreHighlight}</p><p>{comp.subtitle}</p><p className="m-loadout-summary"><strong>核心出装</strong><EquipmentText text={loadoutSummary(comp)} /></p><div className="m-tags">{comp.covenants.map(cov => <span key={cov}>{cov}</span>)}</div></section>}
-        {tab === '全程' && <section className="m-card"><h2>完整回合表</h2><ol className="m-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button aria-current={item.round === round ? 'step' : undefined} onClick={() => { manualRound(item.round); setTab('阵容'); }}><strong>R{item.round} · {item.tier} 本</strong><span><DerivedText text={item.action} /></span></button></li>)}</ol><h2>完整阶段操作</h2>{comp.phases.map((item, i) => <details key={i} className="m-subdetail"><summary>{item.phaseName} · {item.rounds}</summary><PhaseInfo phase={item} compId={comp.id} ownedMap={ownedMap} onToggleOwned={onToggleOwned} onOperator={setOperator} /></details>)}</section>}
+        {tab === '全程' && <section className="m-card"><h2>完整回合表</h2><ol className="m-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button aria-current={item.round === round ? 'step' : undefined} onClick={() => { manualRound(item.round); setTab('阵容'); }}><strong>R{item.round} · {item.tier} 本</strong><span><DerivedText text={item.action} /></span></button></li>)}</ol><h2>完整阶段操作</h2>{comp.phases.map((item, i) => <details key={i} className="m-subdetail"><summary>{item.phaseName} · {item.rounds}</summary><PhaseInfo phase={item} compId={comp.id} ownedMap={ownedMap} isOpBanned={isGuideOpBanned} onToggleOwned={onToggleOwned} onOperator={setOperator} /></details>)}</section>}
         {tab === '评论' && (
           <section className="m-card">
             <CompCommentsPanel
