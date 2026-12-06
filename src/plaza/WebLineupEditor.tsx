@@ -2183,6 +2183,7 @@ export function WebLineupEditor({
               type="button"
               role="tab"
               aria-selected={dockTab === 'operators'}
+              title={`干员库 (${catalog.operators.filter(o => !o.retired).length})`}
               onClick={() => setDockTab('operators')}
             >
               <Users size={14} />
@@ -2192,6 +2193,7 @@ export function WebLineupEditor({
               type="button"
               role="tab"
               aria-selected={dockTab === 'equips'}
+              title={`装备库 (${catalog.equips.length})`}
               onClick={() => setDockTab('equips')}
             >
               <Swords size={14} />
@@ -2201,6 +2203,7 @@ export function WebLineupEditor({
               type="button"
               role="tab"
               aria-selected={dockTab === 'preview'}
+              title="卡片预览"
               onClick={() => setDockTab('preview')}
             >
               <Eye size={14} />
@@ -2215,6 +2218,7 @@ export function WebLineupEditor({
                 <button
                   type="button"
                   aria-pressed={opPickerTarget === 'stage'}
+                  title={`上阵：${activeStage?.name ?? '当前阶段'} (${activeStage?.units.length ?? 0})`}
                   onClick={() => setOpPickerTarget('stage')}
                 >
                   上阵：{activeStage?.name ?? '当前阶段'} ({activeStage?.units.length ?? 0})
@@ -2222,6 +2226,7 @@ export function WebLineupEditor({
                 <button
                   type="button"
                   aria-pressed={opPickerTarget === 'prep'}
+                  title={`整备区留牌 (${lineup.prepZone.length})`}
                   onClick={() => setOpPickerTarget('prep')}
                 >
                   整备区留牌 ({lineup.prepZone.length})
@@ -2229,7 +2234,7 @@ export function WebLineupEditor({
               </div>
 
               <div className="we-dock-filters">
-                <div className="we-seg-group is-full">
+                <div className="we-seg-group is-full we-dock-tier-bar">
                   {(['全部', ...romanTiers, '外援'] as const).map((label, i) => {
                     const val: number | 'assist' | undefined = i === 0 ? undefined : label === '外援' ? 'assist' : i;
                     return (
@@ -2330,7 +2335,7 @@ export function WebLineupEditor({
                     type="search"
                     value={opQuery}
                     onChange={e => setOpQuery(e.target.value)}
-                    placeholder="搜干员名 / 拼音 / 盟约（点击直接上阵或移出）…"
+                    placeholder="搜干员名 / 拼音 / 盟约…"
                   />
                   {opQuery && (
                     <button type="button" className="d-text-button" onClick={() => setOpQuery('')}>

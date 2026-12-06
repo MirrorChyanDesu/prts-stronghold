@@ -181,9 +181,19 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-tactical-brief .d-key-act
   color: var(--tt-text, var(--text-primary, #dce6f2));
 }
 
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-round-action {
+  max-height: 156px;
+}
+
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-round-action p {
   font-size: 14.5px;
   line-height: 1.58;
+}
+
+@media (max-height: 760px) {
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-round-action {
+    max-height: 132px;
+  }
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-equipment-list p,
@@ -607,7 +617,49 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite
 
 /* 3I. B 类防截断保护（lg） */
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-round-action {
-  max-height: 155px;
+  max-height: 170px;
+}
+
+@media (max-height: 760px) {
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-round-action {
+    max-height: 144px;
+  }
+}
+
+/* 3K. 趣味工具 / 战术电台 05 (lg) */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-fun-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-tip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-now,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-card-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-switch,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-phase-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-vol,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-bgm-picker-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-bgm-empty {
+  font-size: 14px;
+  line-height: 1.52;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-power,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-track-meta strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-bgm-item-text strong {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-card-title h3 {
+  font-size: 17.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-slot-code,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-live-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-preview-tag,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-track-choose,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-track-meta small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-time,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-foot-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-bgm-item-text small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-bgm-def-tag {
+  font-size: 13px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-guide .d-timeline-row {
@@ -1101,7 +1153,79 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite
 
 /* 4I. B 类防截断保护（xl） */
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action {
-  max-height: 185px;
+  max-height: 184px;
+}
+
+@media (max-width: 1120px), (max-height: 760px) {
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action {
+    max-height: 140px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action p {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tactical-brief .d-key-actions,
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-strategy-summary {
+    font-size: 15px;
+    line-height: 1.52;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-field-ops {
+    grid-auto-rows: minmax(76px, auto);
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-field-ops .ak-operator-card {
+    min-height: 76px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tactical-brief {
+    gap: 8px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-card {
+    padding: 7px 9px;
+    gap: 5px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-idea-module {
+    padding: 6px 8px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-idea-module p {
+    -webkit-line-clamp: 2;
+    line-height: 1.52;
+    padding-bottom: 1px;
+  }
+}
+
+/* 4K. 趣味工具 / 战术电台 05 (xl) */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-fun-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-tip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-now,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-card-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-switch,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-phase-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-vol,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-bgm-picker-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-bgm-empty {
+  font-size: 15.5px;
+  line-height: 1.56;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-power,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-track-meta strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-bgm-item-text strong {
+  font-size: 16.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-card-title h3 {
+  font-size: 19px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-slot-code,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-live-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-preview-tag,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-track-choose,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-track-meta small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-time,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-foot-note,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-bgm-item-text small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-bgm-def-tag {
+  font-size: 14px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-guide .d-timeline-row {

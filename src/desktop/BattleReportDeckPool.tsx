@@ -135,8 +135,31 @@ export function BattleReportDeckPool({
   resolvedTargetIds?: readonly string[];
   onOpenShopTargets?: () => void;
 }) {
-  const themeId = useDesktopTheme();
-  const chart = getThemeChartPalette(themeId);
+  const desktopThemeId = useDesktopTheme();
+  const [domThemeId, setDomThemeId] = useState<string>(() => (
+    typeof document !== 'undefined' && document.documentElement.dataset.theme
+      ? document.documentElement.dataset.theme
+      : desktopThemeId
+  ));
+  useEffect(() => {
+    setDomThemeId(
+      typeof document !== 'undefined' && document.documentElement.dataset.theme
+        ? document.documentElement.dataset.theme
+        : desktopThemeId,
+    );
+  }, [desktopThemeId]);
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const sync = () => {
+      const next = document.documentElement.dataset.theme;
+      if (next) setDomThemeId(next);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+  const chart = getThemeChartPalette(domThemeId);
   const pool = report?.deckPool ?? null;
   const selfSeat = report?.self ?? (pool?.isSingle ? 1 : null);
   const liveShopLevel = (selfSeat !== null ? report?.lineups[selfSeat]?.shopLevel : null)

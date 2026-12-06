@@ -1089,10 +1089,21 @@
 }
 
 .mumu-drawer .d-round-grid {
-  grid-template-columns: 2.6em 4.6em minmax(4.4em, 0.85fr) minmax(0, 1.15fr) 12px;
+  grid-template-columns: minmax(3.7em, 44px) 4.4em minmax(4.2em, 0.85fr) minmax(0, 1.15fr) 12px;
   gap: 4px;
   padding: 6px 5px;
   font-size: 11px;
+}
+
+.mumu-drawer .d-round-number {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.mumu-drawer .d-round-row[data-current="true"] .d-round-number::after {
+  flex-shrink: 0;
 }
 
 .mumu-drawer .d-round-cols > span {

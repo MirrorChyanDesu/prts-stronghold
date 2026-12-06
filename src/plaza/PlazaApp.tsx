@@ -1254,6 +1254,13 @@ export function PlazaApp() {
     navigate('/workshop');
   }, [navigate]);
 
+  const closeImportDialog = useCallback(() => {
+    setImportOpen(false);
+    setShareText('');
+    setShareError('');
+    setShareDuplicateId(null);
+  }, []);
+
   const handleImportShareSubmit = async () => {
     const rawInput = shareText.trim();
     if (!rawInput || shareBusy) return;
@@ -1296,9 +1303,7 @@ export function PlazaApp() {
         return;
       }
       setSavedLocalLineups(loadSavedWorkshopLineups());
-      setImportOpen(false);
-      setShareText('');
-      setShareDuplicateId(null);
+      closeImportDialog();
       setSequence(resolveCompSequence(res.lineup.seasonId));
       setSourceFilter(LOCAL_SOURCE_FILTER);
       navigate(`/comp/${encodeURIComponent(targetId)}`);
@@ -1608,9 +1613,15 @@ export function PlazaApp() {
                       <span>进入阵容广场</span>
                       <ArrowRight size={15} />
                     </button>
-                    <button type="button" className="wp-cta-secondary" onClick={() => navigate('/workshop')}>
+                    <button
+                      type="button"
+                      className="wp-cta-secondary wp-cta-desktop-only"
+                      title={!isDesktopViewport ? '在线配阵工坊仅支持桌面端浏览器' : undefined}
+                      onClick={() => navigate('/workshop')}
+                    >
                       <Wrench size={15} />
                       <span>在线配阵</span>
+                      <em className="wp-cta-pc-tag" aria-hidden="true">PC</em>
                     </button>
                     <button type="button" className="wp-cta-ghost" onClick={() => setDownloadOpen(true)}>
                       <Download size={15} />
@@ -2881,7 +2892,7 @@ export function PlazaApp() {
       )}
 
       {importOpen && (
-        <DesktopDialog title="导入分享码 / 阵容数据" onClose={() => { setImportOpen(false); setShareDuplicateId(null); }}>
+        <DesktopDialog title="导入分享码 / 阵容数据" onClose={closeImportDialog}>
           <p className="d-muted" style={{ margin: '0 0 8px' }}>
             粘贴群聊中的 13 字「PRTS#...」短分享码、离线分享码或导出数据，即可一键保存至本地阵容库并开始逐回合跟打。
           </p>
@@ -2901,7 +2912,7 @@ export function PlazaApp() {
             </p>
           )}
           <div className="d-inline" style={{ marginTop: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-            <button type="button" className="d-button" onClick={() => { setImportOpen(false); setShareDuplicateId(null); }}>
+            <button type="button" className="d-button" onClick={closeImportDialog}>
               取消
             </button>
             {shareDuplicateId && (
@@ -2910,10 +2921,7 @@ export function PlazaApp() {
                 className="d-button d-primary"
                 onClick={() => {
                   const target = shareDuplicateId;
-                  setImportOpen(false);
-                  setShareText('');
-                  setShareError('');
-                  setShareDuplicateId(null);
+                  closeImportDialog();
                   navigate(`/comp/${encodeURIComponent(target)}`);
                 }}
               >

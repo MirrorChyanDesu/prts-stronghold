@@ -65,6 +65,7 @@ import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
 import { normalizeBanOperatorName, type BanPickState } from '../utils/tacticalLogic';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { MobileDpsEstimator } from './MobileDpsEstimator';
 
 type MobileRefTab = 'operators' | 'covenants' | 'weapons' | 'strategies' | 'bosses' | 'tools';
@@ -822,6 +823,11 @@ export const MobileReference = React.memo(function MobileReference({
   const [detailOperator, setDetailOperator] = useState<PactOperator | null>(null);
   const [detailSkillIdx, setDetailSkillIdx] = useState(0);
   const [detailBoss, setDetailBoss] = useState<PactBoss | null>(null);
+
+  useEscapeLayer(Boolean(bondDrawerTarget), ESCAPE_PRIORITY.MODAL, () => setBondDrawerTarget(null));
+  useEscapeLayer(Boolean(covenantModal), ESCAPE_PRIORITY.MODAL, () => setCovenantModal(null));
+  useEscapeLayer(Boolean(detailBoss), ESCAPE_PRIORITY.MODAL, () => setDetailBoss(null));
+  useEscapeLayer(Boolean(detailOperator), ESCAPE_PRIORITY.MODAL + 10, () => setDetailOperator(null));
 
   useEffect(() => {
     if (abilities) return;

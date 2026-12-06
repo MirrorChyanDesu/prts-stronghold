@@ -33,6 +33,8 @@ html[data-theme="protocol"] {
   --tt-accent-fg: #081312;
   --tt-accent-soft: rgba(29, 226, 176, 0.14);
   --tt-accent-border: rgba(29, 226, 176, 0.48);
+  --tt-workshop-accent: #1de2b0;
+  --tt-workshop-accent-fg: #081312;
   --tt-cta: #ebb935;
   --tt-cta-hover: #f7ca4d;
   --tt-cta-fg: #081312;
@@ -89,6 +91,8 @@ html[data-theme="ursus"] {
   --tt-accent-fg: #180f0a;
   --tt-accent-soft: rgba(242, 155, 36, 0.15);
   --tt-accent-border: rgba(242, 155, 36, 0.5);
+  --tt-workshop-accent: #f59e0b;
+  --tt-workshop-accent-fg: #180f0a;
   --tt-cta: #f29b24;
   --tt-cta-hover: #ffba49;
   --tt-cta-fg: #180f0a;
@@ -471,8 +475,8 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .w-shell {
   --w-surface: var(--tt-surface);
   --w-elevated: var(--tt-elevated);
   --w-card: var(--tt-surface-2);
-  --w-yellow: var(--tt-cta);
-  --w-yellow-fg: var(--tt-cta-fg);
+  --w-yellow: var(--tt-workshop-accent);
+  --w-yellow-fg: var(--tt-workshop-accent-fg);
   --w-cyan: var(--tt-accent);
   --w-red: var(--tt-danger);
   --w-line: var(--tt-line);
@@ -487,7 +491,8 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .w-topbar,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .w-panel,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .w-drawer,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .w-stage-card,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .w-round-box {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-round-box,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-popover {
   background: var(--tt-surface);
   border-color: var(--tt-line);
 }
@@ -497,23 +502,26 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .w-topbar-primary {
 html:is([data-theme="protocol"], [data-theme="ursus"]) .w-topbar-secondary {
   background: var(--tt-topbar);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn-tool {
   background: var(--tt-elevated);
   border-color: var(--tt-line);
   color: var(--tt-text);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn:hover:not(:disabled) {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn:hover:not(:disabled),
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn-tool:hover:not(:disabled) {
   border-color: var(--tt-accent);
   background: var(--tt-surface-2);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn-primary {
-  background: var(--tt-cta);
-  border-color: var(--tt-cta);
-  color: var(--tt-cta-fg);
+  background: var(--tt-workshop-accent);
+  border-color: var(--tt-workshop-accent);
+  color: var(--tt-workshop-accent-fg);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn-primary:hover:not(:disabled) {
-  background: var(--tt-cta-hover);
-  border-color: var(--tt-cta-hover);
+  background: color-mix(in srgb, var(--tt-workshop-accent) 84%, #ffffff);
+  border-color: color-mix(in srgb, var(--tt-workshop-accent) 84%, #ffffff);
+  color: var(--tt-workshop-accent-fg);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .w-btn-cyan {
   border-color: var(--tt-accent-border);
@@ -985,11 +993,92 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .d-ref-subnav {
   background: var(--tt-topbar);
   border-bottom-color: var(--tt-line);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-console,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-card,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-track-btn {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-console {
   background: var(--tt-surface);
+  border-top-color: var(--tt-line);
+  border-right-color: var(--tt-line);
+  border-bottom-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-console.is-armed {
+  border-top-color: var(--tt-accent-border);
+  border-right-color: var(--tt-accent-border);
+  border-bottom-color: var(--tt-accent-border);
+  border-left-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-card {
+  background: var(--tt-surface);
+  border-left-color: var(--tt-line);
+  border-right-color: var(--tt-line);
+  border-bottom-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-card.is-accent-yellow {
+  border-top-color: var(--tt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-card.is-accent-cyan {
+  border-top-color: #00e5ff;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-card.is-accent-red {
+  border-top-color: #ff4d4f;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-card.is-accent-slate {
+  border-top-color: #64748b;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-track-btn {
+  background: var(--tt-elevated);
   border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-vol {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-bgm-item {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-bgm-item.is-selected {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-drawer-head,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-modal-foot {
+  background: var(--tt-topbar);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-drawer-block,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-modal-formula,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-modal-tier-group {
+  background: var(--tt-surface-2);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-drawer-subcard,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-grade-box,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-skill-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-drawer-bond-card {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-drawer-block h4,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-modal-title,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-drawer-title,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-drawer-accent-num,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-drawer-bond-cnt.is-selected,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-skill-lvl-tag {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-grade-box.is-elite {
+  background: var(--tt-accent-soft);
+  border-color: var(--tt-accent-border);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-grade-box-label.is-elite {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-drawer-bond-card.is-selected {
+  background: var(--tt-accent-soft);
+  border-color: var(--tt-accent);
   color: var(--tt-text);
 }
 

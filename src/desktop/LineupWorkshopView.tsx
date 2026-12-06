@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import React, { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -42,7 +42,7 @@ import {
 } from '../data/seasonCatalog';
 import { META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { getPrimaryOperatorAvatar } from '../data/prtsAvatars';
-import { evaluateCompUnderBans, type BanPickState } from '../utils/tacticalLogic';
+import { evaluateCompUnderBans, matchCovenantsByQuery, matchesCovenantQuery, type BanPickState } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { PlanACovenantPills, PlanAPortrait } from '../components/PlanACardParts';
 import { summarizeBlockedReasons } from '../components/guidePresentation';
@@ -317,8 +317,57 @@ function downloadJsonFile(filename: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
+const WORKSHOP_DERIVED_PREFIX_RE = /^\s*(?:【推导】|\[推导\]|（推导）|\(推导\))\s*/;
+const WORKSHOP_STAGE_LINE_DERIVED_RE = /(?:^|\n)\s*(?:【推导】|\[推导\]|（推导）|\(推导\))\s*/g;
+
+function sanitizeWorkshopDerivedRounds(input: WorkshopLineup): WorkshopLineup {
+  const cloned = structuredClone(input);
+  const stages = cloned.stages.map(stage => ({
+    ...stage,
+    stageNote: stage.stageNote.replace(WORKSHOP_STAGE_LINE_DERIVED_RE, m => (m.startsWith('\n') ? '\n' : '')),
+  }));
+  const derivedFallback = recomputeDerivedRounds({ ...cloned, stages });
+  const rounds = derivedFallback.rounds.map(r => {
+    const orig = cloned.rounds.find(item => item.round === r.round);
+    if (orig && WORKSHOP_DERIVED_PREFIX_RE.test(orig.instruction)) {
+      const stripped = orig.instruction.replace(WORKSHOP_DERIVED_PREFIX_RE, '').trim();
+      return {
+        ...r,
+        level: orig.level || r.level,
+        instruction: stripped || r.instruction,
+        isManual: false,
+      };
+    }
+    return r;
+  });
+  return { ...derivedFallback, rounds };
+}
+
+function copyTextFallback(text: string): boolean {
+  if (typeof document === 'undefined') return false;
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '-9999px';
+  textarea.style.left = '-9999px';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  } finally {
+    textarea.remove();
+  }
+  return ok;
+}
+
 function stripStraightQuotes(raw: string): string {
-  return raw.replace(/"+/g, '').trim();
+  return raw.replace(/\\?["']+/g, '').trim();
 }
 
 function stripCardOpQuotes(raw: string): string {
@@ -452,7 +501,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   const initialState = useMemo(() => {
     if (defaultLineup) {
       return {
-        lineup: recomputeDerivedRounds(defaultLineup),
+        lineup: sanitizeWorkshopDerivedRounds(defaultLineup),
         draftStatus: 'idle' as const,
         draftTime: '',
       };
@@ -460,7 +509,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
     const draft = loadWorkshopDraft();
     if (draft) {
       return {
-        lineup: recomputeDerivedRounds(draft.lineup),
+        lineup: sanitizeWorkshopDerivedRounds(draft.lineup),
         draftStatus: 'saved' as const,
         draftTime: formatHHMM(draft.savedAt),
       };
@@ -471,6 +520,8 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
       draftTime: '',
     };
   }, [defaultLineup]);
+
+  const shellRef = useRef<HTMLElement>(null);
 
   const [lineup, setLineup] = useState<WorkshopLineup>(initialState.lineup);
   const [draftStatus, setDraftStatus] = useState<'idle' | 'dirty' | 'saved' | 'error'>(initialState.draftStatus);
@@ -770,7 +821,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   }, []);
 
   const loadLineupIntoEditor = useCallback((next: WorkshopLineup, toastMessage?: string) => {
-    const normalized = recomputeDerivedRounds(structuredClone(next));
+    const normalized = sanitizeWorkshopDerivedRounds(next);
     dirtyRef.current = true;
     setDraftStatus('dirty');
     setHasUnsavedEdits(false);
@@ -898,16 +949,36 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
     [catalog.operators],
   );
 
+  const filterWorkshopOpsWithCovenantPinyin = useCallback(
+    (query: string, tierFilter: OperatorTierFilter, coreCov: string, subCov: string) => {
+      const base = filterCatalogOperators(catalog, {
+        query,
+        tier: typeof tierFilter === 'number' ? tierFilter : undefined,
+        pool: tierFilter === 'assist' ? 'assist' : 'all',
+        coreCovenant: coreCov || undefined,
+        subCovenant: subCov || undefined,
+      });
+      const matchedCovs = matchCovenantsByQuery(query);
+      if (matchedCovs.length === 0) return base;
+      const baseSet = new Set(base.map(op => op.name));
+      const allInFilter = filterCatalogOperators(catalog, {
+        query: '',
+        tier: typeof tierFilter === 'number' ? tierFilter : undefined,
+        pool: tierFilter === 'assist' ? 'assist' : 'all',
+        coreCovenant: coreCov || undefined,
+        subCovenant: subCov || undefined,
+      });
+      const extra = allInFilter.filter(op =>
+        !baseSet.has(op.name) && op.covenants.some(c => matchedCovs.includes(c)),
+      );
+      return extra.length > 0 ? [...base, ...extra] : base;
+    },
+    [catalog],
+  );
+
   const filteredOperators = useMemo(
-    () =>
-      filterCatalogOperators(catalog, {
-        query: deferredOpQuery,
-        tier: typeof opTierFilter === 'number' ? opTierFilter : undefined,
-        pool: opTierFilter === 'assist' ? 'assist' : 'all',
-        coreCovenant: opCoreCov || undefined,
-        subCovenant: opSubCov || undefined,
-      }),
-    [catalog, deferredOpQuery, opTierFilter, opCoreCov, opSubCov],
+    () => filterWorkshopOpsWithCovenantPinyin(deferredOpQuery, opTierFilter, opCoreCov, opSubCov),
+    [deferredOpQuery, filterWorkshopOpsWithCovenantPinyin, opCoreCov, opSubCov, opTierFilter],
   );
 
   // Cap initial Workshop operator pool to 48 cards and shed excess nodes when hidden
@@ -936,7 +1007,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
         if (!q) return true;
         return (
           eq.name.toLowerCase().includes(q)
-          || (eq.covenant?.toLowerCase().includes(q) ?? false)
+          || (eq.covenant ? matchesCovenantQuery(eq.covenant, q) : false)
           || eq.normalDesc.toLowerCase().includes(q)
         );
       });
@@ -950,15 +1021,8 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   );
 
   const modalFilteredOperators = useMemo(
-    () =>
-      filterCatalogOperators(catalog, {
-        query: modalOpQuery,
-        tier: typeof modalOpTierFilter === 'number' ? modalOpTierFilter : undefined,
-        pool: modalOpTierFilter === 'assist' ? 'assist' : 'all',
-        coreCovenant: modalOpCoreCov || undefined,
-        subCovenant: modalOpSubCov || undefined,
-      }),
-    [catalog, modalOpQuery, modalOpTierFilter, modalOpCoreCov, modalOpSubCov],
+    () => filterWorkshopOpsWithCovenantPinyin(modalOpQuery, modalOpTierFilter, modalOpCoreCov, modalOpSubCov),
+    [filterWorkshopOpsWithCovenantPinyin, modalOpCoreCov, modalOpQuery, modalOpSubCov, modalOpTierFilter],
   );
 
   useEffect(() => {
@@ -1046,7 +1110,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
       || comp.title.toLowerCase().includes(q)
       || comp.subtitle.toLowerCase().includes(q)
       || comp.strategist.toLowerCase().includes(q)
-      || comp.covenants.some(c => c.toLowerCase().includes(q))
+      || comp.covenants.some(c => matchesCovenantQuery(c, q))
     );
   }, [templateDiffFilter, templateQuery]);
 
@@ -1406,26 +1470,45 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   }, [buildCurrentNormalizedLineup, showToast]);
 
   const handleCopyShareCode = useCallback(async () => {
+    let generated: { code: string; mode: 'short' | 'offline'; message: string };
     try {
       const normalized = buildCurrentNormalizedLineup();
-      const { code, mode, message } = await createPreferredShareCode(normalized);
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(message);
-        showToast(
-          mode === 'short'
-            ? `已复制短分享码 ${code}`
-            : '当前离线，已回退复制 PRTS1 分享码',
-          mode === 'short' ? 'info' : 'warn',
-        );
-      } else {
-        setImportText(message);
-        setImportError('');
-        setDialog('importJson');
-        showToast(`已生成分享码 ${code}，请在弹窗内手动复制`, 'warn');
-      }
+      generated = await createPreferredShareCode(normalized);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '分享码生成失败', 'error');
+      const msg = err instanceof Error && /[\u4e00-\u9fff]/.test(err.message)
+        ? err.message
+        : '分享码生成失败，请检查阵容信息后重试';
+      showToast(msg, 'error');
+      return;
     }
+
+    const { code, mode, message } = generated;
+    let copied = false;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(message);
+        copied = true;
+      } catch {
+        copied = copyTextFallback(message);
+      }
+    } else {
+      copied = copyTextFallback(message);
+    }
+
+    if (copied) {
+      showToast(
+        mode === 'short'
+          ? `已复制短分享码 ${code}`
+          : '当前离线，已回退复制 PRTS1 分享码',
+        mode === 'short' ? 'info' : 'warn',
+      );
+      return;
+    }
+
+    setImportText(message);
+    setImportError('');
+    setDialog('importJson');
+    showToast(`窗口未聚焦或剪贴板受限，已在弹窗中展开分享码 ${code}，请手动复制`, 'warn');
   }, [buildCurrentNormalizedLineup, showToast]);
 
   const persistReferenceImageToLineup = useCallback(async (url: string, source: 'auto' | 'custom') => {
@@ -1588,9 +1671,14 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
 
   const handleImportSubmit = useCallback(async () => {
     try {
-      const parsed = isShareCodeInput(importText)
-        ? await importLineupFromShareInput(importText, catalog.maps.map(m => m.id))
-        : parseImportedWorkshopLineupJson(importText);
+      const raw = importText.trim();
+      const looksLikeShareCode = isShareCodeInput(raw) || /(?:^|[\s：:])PRTS(?:1-|#)/i.test(raw);
+      if (looksLikeShareCode && !isShareCodeInput(raw)) {
+        throw new Error('分享码格式无效或已损坏，请重新复制完整的 PRTS# 短码或 PRTS1- 离线码');
+      }
+      const parsed = looksLikeShareCode
+        ? await importLineupFromShareInput(raw, catalog.maps.map(m => m.id))
+        : parseImportedWorkshopLineupJson(raw);
       const existing = findDuplicateSavedWorkshopLineup(parsed);
       if (existing) {
         loadLineupIntoEditor(existing, '该分享码阵容已在本地库中，已直接载入（未重复导入）');
@@ -1915,8 +2003,25 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
     [lineup.stages],
   );
 
+  // Ensure all Workshop <dialog> modals expose explicit ARIA modal attributes for a11y tooling
+  useLayoutEffect(() => {
+    const root = shellRef.current;
+    if (!root) return;
+    root.querySelectorAll('dialog.desktop-dialog').forEach(el => {
+      if (!el.hasAttribute('role')) el.setAttribute('role', 'dialog');
+      if (!el.hasAttribute('aria-modal')) el.setAttribute('aria-modal', 'true');
+    });
+  }, [dialog, pendingEditSwitch, zoomImage]);
+
+  useEffect(() => {
+    if (visible) return;
+    setJsonMenuOpen(false);
+    setStratMenuOpen(false);
+    setContextMenu(null);
+  }, [visible]);
+
   return (
-    <section className="w-shell" aria-label="阵容工坊" hidden={!visible} data-testid="lineup-workshop">
+    <section ref={shellRef} className="w-shell" aria-label="阵容工坊" hidden={!visible} data-testid="lineup-workshop">
       {/* 1. Top Global Toolbar */}
       <header className="w-topbar">
         <div className="w-topbar-primary">
@@ -4020,7 +4125,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                     </div>
                   </div>
                   <small>官方排版与节奏示范 · 套用后默认创建为序列 I</small>
-                  <small>{defaultTemplateComp.strategist || '通用策略'} · {defaultTemplateComp.phases.length} 阶段</small>
+                  <small>{stripStraightQuotes(defaultTemplateComp.strategist || '通用策略')} · {defaultTemplateComp.phases.length} 阶段</small>
                 </button>
               </div>
             )}

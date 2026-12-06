@@ -208,15 +208,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
   font-size: 11px;
 }
 .mlite-seat-name {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  flex: 1 1 0%;
   font-weight: 700;
   color: #f1f5f9;
+  min-width: 0;
+  overflow: hidden;
+}
+.mlite-seat-name-text {
+  display: block;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -355,11 +363,19 @@
 .mlite-boss-panel .mlite-panel-head,
 .mlite-full-brand .mlite-boss-panel .mlite-panel-head {
   color: #fca5a5;
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+.mlite-boss-title {
+  min-width: 0;
 }
 .mlite-boss-total {
   color: #fde047;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 .mlite-boss-rows {
   display: flex;
@@ -781,6 +797,90 @@
   border-radius: 6px;
   background: #0e1520;
   color: #edf4f5;
+}
+:where(.mlite-root .m-lan-modal) .m-card.m-lan-card {
+  border-left: 3px solid var(--m-lan-accent, #22d3ee);
+}
+:where(.mlite-root .m-lan-modal) .m-card.m-lan-card.is-active {
+  border-left-color: var(--m-lan-active, #3fa67a);
+}
+:where(.mlite-root .m-lan-modal) .m-lan-role-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  background: #0c1219;
+  border: 1px solid #243242;
+  border-radius: 4px;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-role-tab {
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: transparent;
+  color: #94a3b8;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-role-tab[aria-selected="true"] {
+  background: rgba(34, 211, 238, 0.16);
+  color: #67e8f9;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-usb-btn {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  border-radius: 999px;
+  white-space: nowrap;
+  border-color: rgba(34, 211, 238, 0.45);
+  color: #67e8f9;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #0d141c;
+  border: 1px solid #263445;
+  border-left: 3px solid #64748b;
+  border-radius: 2px;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-status.is-active {
+  border-left-color: #34d399;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-box {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding: 9px 10px;
+  background: #0c1118;
+  border: 1px solid #232d3b;
+  border-radius: 2px;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-pin-box {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  padding: 6px 10px;
+  background: rgba(34, 211, 238, 0.08);
+  border: 1px solid rgba(34, 211, 238, 0.38);
+  border-radius: 2px;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-pin-code {
+  font-size: 18px;
+  letter-spacing: 0.14em;
+  font-family: var(--font-mono);
+  color: #22d3ee;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-ip-btn {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: #67e8f9;
 }
 :where(.mlite-root .m-lan-modal) .m-text-button {
   display: inline-flex;

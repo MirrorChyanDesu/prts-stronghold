@@ -43,6 +43,98 @@ const COVENANT_ENUM_PART = '(?:精准|坚守|灵巧|奥术|迅捷|不屈|远见|
 const TITLE_NEG_PREFIX_RE = new RegExp(`(?:全?ban|被?禁|无视|不怕|不靠|不吃|缺)(?:${COVENANT_ENUM_PART}[、/+和与]?){0,3}$`, 'i');
 const TITLE_NEG_SUFFIX_RE = new RegExp(`^(?:[、/+和与]?${COVENANT_ENUM_PART}){0,3}(?:全?ban|被?禁|受限|禁选)`, 'i');
 
+export const COVENANT_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  // 10 个核心盟约
+  炎: ['yan', 'yanguo', 'yg', '炎国'],
+  萨尔贡: ['saergong', 'seg', 'srg'],
+  维多利亚: ['weiduoliya', 'wdly', 'wdl'],
+  谢拉格: ['xielage', 'xlg'],
+  阿戈尔: ['ageer', 'age', 'agr'],
+  叙拉古: ['xulagu', 'xlg'],
+  卡西米尔: ['kaximier', 'kxme', 'kxm'],
+  乌萨斯: ['wusasi', 'wss'],
+  伊比利亚: ['yibiliya', 'ybly', 'ybl'],
+  莱塔尼亚: ['laitaniya', 'ltny', 'ltn'],
+  // 16 个附加盟约
+  投资人: ['touziren', 'tzr', 'tz', '投资'],
+  远见: ['yuanjian', 'yj'],
+  调和: ['tiaohe', 'th'],
+  精准: ['jingzhun', 'jz'],
+  坚守: ['jianshou', 'js'],
+  突袭: ['tuxi', 'tx'],
+  奇迹: ['qiji', 'qj'],
+  不屈: ['buqu', 'bq'],
+  迅捷: ['xunjie', 'xj'],
+  助力: ['zhuli', 'zl'],
+  灵巧: ['lingqiao', 'lq'],
+  协防干员: ['xiefangganyuan', 'xfgy', 'xiefang', 'xf', '协防'],
+  独行: ['duxing', 'dx'],
+  绝技: ['jueji', 'jj'],
+  聚合: ['juhe', 'jh'],
+  奥术: ['aoshu', 'as'],
+};
+
+function extractCovenantNamesFromText(text: string): string[] {
+  if (!text) return [];
+  const direct = Object.hasOwn(COVENANT_SEARCH_ALIASES, text) ? [text] : [];
+  if (direct.length > 0) return direct;
+  const matched: string[] = [];
+  for (const cov of ALL_KNOWN_COVENANTS) {
+    if (text.includes(cov) || (cov === '协防干员' && text.includes('协防'))) {
+      matched.push(cov);
+    }
+  }
+  return matched;
+}
+
+export function getCovenantSearchTokens(covenantNameOrText: string): string {
+  const names = extractCovenantNamesFromText(covenantNameOrText);
+  if (names.length === 0) return covenantNameOrText.toLowerCase();
+  const tokens: string[] = [];
+  for (const name of names) {
+    tokens.push(name);
+    const aliases = COVENANT_SEARCH_ALIASES[name];
+    if (aliases) tokens.push(...aliases);
+  }
+  return tokens.join(' ').toLowerCase();
+}
+
+function aliasMatchesToken(aliases: readonly string[], token: string): boolean {
+  if (!token) return false;
+  return aliases.some(alias => alias === token || (token.length >= 2 && alias.startsWith(token)));
+}
+
+export function matchesCovenantQuery(
+  covenantNameOrText: string,
+  rawQuery: string,
+  extraText = '',
+): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const hay = `${covenantNameOrText} ${extraText}`.toLowerCase();
+  const names = extractCovenantNamesFromText(covenantNameOrText);
+  const aliasLists = names.map(name => COVENANT_SEARCH_ALIASES[name] ?? []);
+  return q.split(/\s+/).every(token => {
+    if (hay.includes(token)) return true;
+    return aliasLists.some(aliases => aliasMatchesToken(aliases, token));
+  });
+}
+
+export function matchCovenantsByQuery(rawQuery: string): string[] {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return [];
+  const tokens = q.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+  const results: string[] = [];
+  for (const cov of ALL_KNOWN_COVENANTS) {
+    const aliases = COVENANT_SEARCH_ALIASES[cov] ?? [];
+    const covLower = cov.toLowerCase();
+    const matched = tokens.every(tok => covLower.includes(tok) || aliasMatchesToken(aliases, tok));
+    if (matched) results.push(cov);
+  }
+  return results;
+}
+
 export function normalizeBanOperatorName(raw: string): string {
   return raw ? raw.replace(QUOTE_STRIP_RE, '').trim() : '';
 }
@@ -87,7 +179,11 @@ export const VISIBLE_BAN_OPERATORS: readonly BannableOperatorEntry[] = (() => {
       secondaryBonds,
       isPureSecondary: coreBonds.length === 0,
       isMultiCore: coreBonds.length > 1,
-      searchIndex: buildOperatorSearchIndex(rawOp.name, charId, bonds.join(' ')),
+      searchIndex: buildOperatorSearchIndex(
+        rawOp.name,
+        charId,
+        bonds.map(b => getCovenantSearchTokens(b)).join(' '),
+      ),
     });
   }
   list.sort((a, b) => (a.tier || 99) - (b.tier || 99) || a.name.localeCompare(b.name, 'zh-Hans-CN'));

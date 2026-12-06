@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Ban,
@@ -50,6 +50,7 @@ import { BattleReportTelemetry, CompactOperatorBadge } from '../desktop/BattleRe
 import { EquipIcon } from '../desktop/EquipIcon';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode } from '../desktop/combatTelemetry';
 import { PRTS_CHART } from '../desktop/prtsChartKit';
+import { PRODUCT_BRAND } from '../brand/productBrand';
 import type { MobileLanBridgeState } from './MobileLanPanel';
 import '../desktop/battleReports.css';
 import './secondScreen.css';
@@ -176,8 +177,16 @@ export function MobileSecondScreen({
   const [banOpsSheetOpen, setBanOpsSheetOpen] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
+  const mainScrollRef = useRef<HTMLElement>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const exitTimerRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const el = mainScrollRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    el.scrollLeft = 0;
+  }, [tab, combatSub]);
 
   useEffect(() => {
     if (productMode !== 'full' || (comps && comps.length > 0)) return;
@@ -383,6 +392,11 @@ export function MobileSecondScreen({
       { id: 'combat', label: '伤害·Boss', icon: Swords, badge: topOps.length || mobileBossPlayers.length || undefined },
     ];
 
+  const isTelemetryBrand = productMode === 'telemetry' || PRODUCT_BRAND.mode === 'telemetry';
+  const brandChipLabel = isTelemetryBrand ? 'LITE' : PRODUCT_BRAND.shortName;
+  const brandTitle = isTelemetryBrand
+    ? (PRODUCT_BRAND.mode === 'telemetry' ? PRODUCT_BRAND.name : '卫戍战报仪 · Stronghold Telemetry')
+    : PRODUCT_BRAND.name;
   const isReconnecting = lan.status === 'reconnecting';
   const reportEnded = Boolean(lan.payload?.reportEnded);
   const statusText = isReconnecting
@@ -394,11 +408,11 @@ export function MobileSecondScreen({
         : `LIVE · R${String(liveRound).padStart(2, '0')}`;
 
   return (
-    <div className="ms-root" data-reconnecting={isReconnecting}>
+    <div className="ms-root" data-reconnecting={isReconnecting} data-product={isTelemetryBrand ? 'telemetry' : 'full'}>
       {/* Fixed Compact Landscape Top Tactical Bar (40px) */}
-      <header className="ms-topbar">
+      <header className="ms-topbar" data-tab-count={tabs.length}>
         <div className="ms-brand">
-          <span className="ms-chip">PRTS</span>
+          <span className="ms-chip" title={brandTitle}>{brandChipLabel}</span>
           <span className="ms-live-pill" data-tone={isReconnecting ? 'warn' : report && !reportEnded ? 'live' : 'idle'}>
             <i />
             {statusText}
@@ -514,7 +528,7 @@ export function MobileSecondScreen({
       </header>
 
       {/* Main Horizontal Viewport Body */}
-      <main className="ms-body">
+      <main className="ms-body" ref={mainScrollRef}>
         <div className="ms-tab-pane" hidden={tab !== 'overview'}>
           <div className="ms-overview-grid">
             {/* Left Column: Current Tactical Guide (full) or Live Telemetry Summary (telemetry) + Live Combat / Standby Radar */}
@@ -646,7 +660,7 @@ export function MobileSecondScreen({
                     <Radio size={18} className="ms-radar-icon" />
                     <div>
                       <strong>
-                        已连接{isTabletHost ? '平板' : '电脑'}副屏 · {lan.peerProduct || (productMode === 'telemetry' ? 'Stronghold Telemetry' : 'PRTS Stronghold')}
+                        已连接{isTabletHost ? '平板' : '电脑'}副屏 · {lan.peerProduct || brandTitle}
                       </strong>
                       <small>{lan.host}:{lan.port} · 等待游戏进入卫戍对局</small>
                     </div>

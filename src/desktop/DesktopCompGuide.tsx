@@ -3,7 +3,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Search, Share2, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, TRANSFER_ITEM_RECIPES, type MetaCompGuide, type TransferItemRecipe } from '../data/strongholdData';
 import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonCatalog';
-import { evaluateCompUnderBans, getRecommendedPaceForRound, normalizeBanOperatorName, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
+import { evaluateCompUnderBans, getRecommendedPaceForRound, matchesCovenantQuery, normalizeBanOperatorName, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { equipmentNames, isCorrection, mentionedOperators, type GuideOperator } from '../mobile/guideContent';
 import { StrategyBadge } from '../components/StrategyBadge';
@@ -32,8 +32,43 @@ const sessionGeneratedInfographicCache = new Map<string, string>();
 const EQUIPMENT_SPLIT_RE = new RegExp(`(${equipmentNames.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g');
 const EQUIPMENT_NAME_SET = new Set<string>(equipmentNames);
 
+function cleanMd(value: string): string {
+  return value
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
+    .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+    .replace(/__([^_\n]+?)__/g, '$1')
+    .replace(/`([^`\n]+?)`/g, '$1')
+    .replace(/~~([^~\n]+?)~~/g, '$1')
+    .replace(/\*\*|__|`/g, '')
+    .trim();
+}
+
+function copyTextFallback(text: string): boolean {
+  if (typeof document === 'undefined') return false;
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '-9999px';
+  textarea.style.left = '-9999px';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  } finally {
+    textarea.remove();
+  }
+  return ok;
+}
+
 function EquipmentText({ text }: { text: string }) {
-  return <>{text.split(EQUIPMENT_SPLIT_RE).map((part, index) => EQUIPMENT_NAME_SET.has(part) ? <mark key={index}>{part}</mark> : part)}</>;
+  const cleaned = cleanMd(text);
+  return <>{cleaned.split(EQUIPMENT_SPLIT_RE).map((part, index) => EQUIPMENT_NAME_SET.has(part) ? <mark key={index}>{part}</mark> : part)}</>;
 }
 
 function parsePhaseRoundBounds(roundsText: string): { start: number; end: number } | null {
@@ -226,6 +261,18 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
     }
   }, [comp.id, defaultTab, hasCustomMaps]);
   useEffect(() => {
+    if (active) return;
+    setDialog(null);
+    setOperator(null);
+    setSwitcherOpen(false);
+    setSwitcherQuery('');
+    setConfirmUnpublish(false);
+    if (confirmUnpublishTimerRef.current !== null) {
+      window.clearTimeout(confirmUnpublishTimerRef.current);
+      confirmUnpublishTimerRef.current = null;
+    }
+  }, [active]);
+  useEffect(() => {
     setShowAllActions(false);
   }, [comp.id, phaseIndex]);
   useEffect(() => () => {
@@ -338,7 +385,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
         if (!kw) return true;
         return (
           ev.comp.title.toLowerCase().includes(kw)
-          || ev.comp.covenants.some(c => c.toLowerCase().includes(kw))
+          || ev.comp.covenants.some(c => matchesCovenantQuery(c, kw))
           || ev.comp.phases.some(p => p.fieldOperators.some(op => op.name.toLowerCase().includes(kw)))
         );
       })
@@ -346,9 +393,8 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
   }, [comp.seasonId, evaluations, switcherQuery]);
 
   const close = useCallback(() => { setDialog(null); setOperator(null); }, []);
-  const firstSentence = (value: string) => value.split(/[。；]/)[0];
-  const cleanMd = (value: string) => value.replace(/\*\*([^*]+)\*\*/g, '$1');
-  const action = pace.currentAction || comp.strategistTip;
+  const firstSentence = (value: string) => cleanMd(value).split(/[。；]/)[0];
+  const action = cleanMd(pace.currentAction || comp.strategistTip);
   const focused = useMemo(
     () => (phaseOverride === null ? mentionedOperators(action) : []),
     [action, phaseOverride],
@@ -364,10 +410,20 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
     try {
       const lineup = metaCompGuideToWorkshopLineup(comp);
       const { mode, message } = await createPreferredShareCode(lineup);
-      if (!navigator.clipboard?.writeText) {
+      let copied = false;
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(message);
+          copied = true;
+        } catch {
+          copied = copyTextFallback(message);
+        }
+      } else {
+        copied = copyTextFallback(message);
+      }
+      if (!copied) {
         throw new Error('Clipboard unavailable');
       }
-      await navigator.clipboard.writeText(message);
       setShareFeedback(mode === 'short' ? 'short' : 'offline');
     } catch {
       setShareFeedback('error');
@@ -605,7 +661,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                   <>
                     <ul className="d-key-actions">
                       {visibleActionBullets.map((line, index) => (
-                        <li key={index}><DerivedText text={line} /></li>
+                        <li key={index}><DerivedText text={cleanMd(line)} /></li>
                       ))}
                     </ul>
                     {brief.allActionBullets.length > 2 && (
@@ -778,7 +834,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                 ) : brief.equipmentBullets.length > 0 ? (
                   <ul className="d-key-actions d-brief-equip-bullets">
                     {brief.equipmentBullets.slice(0, 2).map((tip, index) => (
-                      <li key={index} title={tip}>
+                      <li key={index} title={cleanMd(tip)}>
                         <span className="d-brief-clamp-2"><EquipmentText text={tip} /></span>
                       </li>
                     ))}
@@ -799,7 +855,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                     <strong>避坑</strong>
                     <ul>
                       {brief.prepWarnings.slice(0, 2).map((w, index) => (
-                        <li key={index} title={w}><EquipmentText text={w} /></li>
+                        <li key={index} title={cleanMd(w)}><EquipmentText text={w} /></li>
                       ))}
                     </ul>
                   </div>
@@ -842,10 +898,10 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
               {hasBanConflict && (
                 <div
                   className={`d-fit d-fit-${evaluation.status} d-fit-inline`}
-                  title={evaluation.blockedReasons.join('；') || evaluation.pivotAdvice}
+                  title={cleanMd(evaluation.blockedReasons.join('；') || evaluation.pivotAdvice)}
                 >
                   <strong>{evaluation.statusLabel}</strong>
-                  <span>{summarizeBlockedReasons(evaluation.blockedReasons, evaluation.pivotAdvice || '本局存在禁选冲突')}</span>
+                  <span>{cleanMd(summarizeBlockedReasons(evaluation.blockedReasons, cleanMd(evaluation.pivotAdvice || '本局存在禁选冲突')))}</span>
                 </div>
               )}
               <div className="d-idea-toolbar">
@@ -902,7 +958,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
           )}
           {tab === '全回合轴' && (
             <div className="d-guide-tab-content">
-              <ol className="d-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span><DerivedText text={item.action} /></span></button></li>)}</ol>
+              <ol className="d-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span><DerivedText text={cleanMd(item.action)} /></span></button></li>)}</ol>
             </div>
           )}
         </section>

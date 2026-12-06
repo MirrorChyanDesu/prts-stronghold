@@ -282,8 +282,10 @@ function resolveHudThemeTokens(themeId: DesktopThemeId, isLiteBrand: boolean): H
 }
 
 function hudBarFill(hex: string, trackBg: string): string {
-  return `linear-gradient(90deg, color-mix(in srgb, ${hex} 52%, ${trackBg}), color-mix(in srgb, ${hex} 78%, ${trackBg}))`;
+  return `linear-gradient(90deg, color-mix(in srgb, ${hex} 22%, ${trackBg}), color-mix(in srgb, ${hex} 34%, ${trackBg}))`;
 }
+
+const HUD_BAR_TEXT_SHADOW = '0 1px 2px rgba(0, 0, 0, 0.92), 0 0 3px rgba(0, 0, 0, 0.68)';
 
 const hudPctFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 function fmtHudPct(prob: number): string {
@@ -1763,8 +1765,8 @@ export default function HudStripApp({
                         position: 'absolute',
                         inset: 0,
                         width: `${bossTeamData.hpPct}%`,
-                        background: `linear-gradient(90deg, color-mix(in srgb, ${hudTheme.danger} 85%, #000000), ${hudTheme.warn})`,
-                        opacity: 0.72,
+                        background: `linear-gradient(90deg, color-mix(in srgb, ${hudTheme.danger} 78%, #000000), color-mix(in srgb, ${hudTheme.warn} 72%, #000000))`,
+                        opacity: 0.52,
                       }}
                     />
                   ) : !bossTeamData.defeated && bossTeamData.estRemainPct !== null && bossTeamData.estRemainPct > 0 ? (
@@ -1773,12 +1775,12 @@ export default function HudStripApp({
                         position: 'absolute',
                         inset: 0,
                         width: `${bossTeamData.estRemainPct}%`,
-                        background: `linear-gradient(90deg, color-mix(in srgb, ${hudTheme.danger} 72%, transparent), color-mix(in srgb, ${hudTheme.warn} 48%, transparent))`,
+                        background: `linear-gradient(90deg, color-mix(in srgb, ${hudTheme.danger} 58%, transparent), color-mix(in srgb, ${hudTheme.warn} 38%, transparent))`,
                         transition: 'width 0.35s ease',
                       }}
                     />
                   ) : null}
-                  <span style={{ position: 'relative', color: bossTeamData.defeated ? chart.sage : '#ffffff', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                  <span style={{ position: 'relative', color: bossTeamData.defeated ? chart.sage : '#f8fafc', fontWeight: 700, whiteSpace: 'nowrap', textShadow: HUD_BAR_TEXT_SHADOW }}>
                     {bossTeamData.defeated
                       ? 'BOSS 已击破 · 0%'
                       : bossTeamData.hpPct !== null
@@ -1787,7 +1789,7 @@ export default function HudStripApp({
                           ? `BOSS 总血 ${formatTelemetryTotal(bossTeamData.bossMaxHp)}${bossTeamData.observedPct > 0 ? ` · 已打${bossTeamData.observedPct}%` : ''}`
                           : 'BOSS 伤害统计'}
                   </span>
-                  <span style={{ position: 'relative', color: chart.ochreBright, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <span style={{ position: 'relative', color: '#e0f2fe', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textShadow: HUD_BAR_TEXT_SHADOW }}>
                     {(() => {
                       const elapsedSuffix = fmtMmSs(bossElapsedSec) ? ` · ${fmtMmSs(bossElapsedSec)}` : '';
                       if (bossTeamData.hasServerTotals && bossTeamData.teamTotal > 0) {
@@ -1880,33 +1882,44 @@ export default function HudStripApp({
                           }}
                         >
                           {pct > 0 && (
-                            <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct}%`, background: barBg, borderRight: `2px solid ${seatHex}` }} />
+                            <div
+                              style={{
+                                position: 'absolute',
+                                left: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: `${pct}%`,
+                                background: barBg,
+                                borderRight: `2px solid ${seatHex}`,
+                                boxShadow: `inset 0 -2px 0 color-mix(in srgb, ${seatHex} 72%, transparent)`,
+                              }}
+                            />
                           )}
-                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: row.rank === 1 ? chart.ochreBright : row.isSelf ? brandAccent : hudTheme.textMuted, minWidth: '22px' }}>
+                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: row.rank === 1 || row.isSelf ? '#f8fafc' : '#cbd5e1', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '22px' }}>
                             #{row.rank}
                           </span>
                           {row.isSelf && (
-                            <small style={{ position: 'relative', padding: '1px 4px', fontFamily: 'var(--font-sans)', fontSize: fs(11), lineHeight: 1.15, fontWeight: 800, background: brandAccent, color: brandFg, borderRadius: '2px' }}>
+                            <small style={{ position: 'relative', padding: '1px 4px', fontFamily: 'var(--font-sans)', fontSize: fs(11), lineHeight: 1.15, fontWeight: 800, background: brandAccent, color: brandFg, borderRadius: '2px', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.48)' }}>
                               我
                             </small>
                           )}
-                          <strong style={{ position: 'relative', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: row.isSelf ? 700 : 600, color: '#ffffff' }}>
+                          <strong style={{ position: 'relative', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: row.isSelf ? 700 : 600, color: '#f8fafc', textShadow: HUD_BAR_TEXT_SHADOW }}>
                             {row.label}
                           </strong>
                           {!bossTeamData.hasServerTotals && row.sourceKind !== 'none' && (
-                            <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(10.5), color: row.sourceKind === 'uplink' && row.isSelf ? chart.ochreBright : row.sourceKind === 'milestone' ? hudTheme.secondary : hudTheme.textMuted, padding: '0 4px', borderRadius: '2px', border: `1px solid ${hudTheme.cardBorder}`, background: `color-mix(in srgb, ${hudTheme.trackBg} 72%, transparent)`, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                            <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(10.5), color: row.sourceKind === 'uplink' && row.isSelf ? '#f8fafc' : row.sourceKind === 'milestone' ? '#bae6fd' : '#e2e8f0', textShadow: HUD_BAR_TEXT_SHADOW, padding: '0 4px', borderRadius: '2px', border: `1px solid ${hudTheme.cardBorder}`, background: 'rgba(6, 10, 16, 0.78)', whiteSpace: 'nowrap', flexShrink: 0 }}>
                               {row.sourceKind === 'uplink' ? (row.isSelf ? '本家' : '实时') : row.sourceKind === 'top3' ? '前3单卡' : '达标'}
                             </span>
                           )}
-                          <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: row.damage > 0 ? '#ffffff' : hudTheme.textMuted, minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: row.damage > 0 ? '#f8fafc' : hudTheme.textMuted, textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                             {row.damage > 0 ? `${row.sourceKind === 'milestone' ? '≥' : ''}${formatTelemetryTotal(row.damage)}` : (bossTeamData.hasServerTotals ? '0' : '待结算')}
                           </b>
                           {row.dps !== null && (
-                            <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), color: row.isSelf ? chart.ochreBright : hudTheme.textSec, minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), fontWeight: row.isSelf ? 700 : 600, color: row.isSelf ? '#bae6fd' : '#e2e8f0', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                               {formatTelemetryRate(row.dps)}
                             </span>
                           )}
-                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: hudTheme.text, minWidth: '48px', textAlign: 'right' }}>
+                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: '#f8fafc', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '48px', textAlign: 'right' }}>
                             {bossTeamData.hasServerTotals
                               ? `${row.sharePct.toFixed(1)}%`
                               : row.bossHpPct !== null
@@ -1945,25 +1958,36 @@ export default function HudStripApp({
                           fontVariantNumeric: 'tabular-nums',
                         }}
                       >
-                        <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct}%`, background: barBg, borderRight: `2px solid ${barHex}` }} />
-                        <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: i === 0 ? chart.ochreBright : hudTheme.textSec, minWidth: '22px' }}>
+                        <div
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: `${pct}%`,
+                            background: barBg,
+                            borderRight: `2px solid ${barHex}`,
+                            boxShadow: `inset 0 -2px 0 color-mix(in srgb, ${barHex} 72%, transparent)`,
+                          }}
+                        />
+                        <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: i === 0 ? '#f8fafc' : '#cbd5e1', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '22px' }}>
                           #{i + 1}
                         </span>
                         <span style={{ position: 'relative', display: 'inline-flex' }}>
                           <CompactOperatorBadge name={op.name} charId={op.charId} size={avatarOpSize} />
                         </span>
-                        <strong style={{ position: 'relative', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 700, color: '#ffffff' }}>
+                        <strong style={{ position: 'relative', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 700, color: '#f8fafc', textShadow: HUD_BAR_TEXT_SHADOW }}>
                           {op.name}
                           {op.owner && (
-                            <span style={{ marginLeft: '5px', fontSize: fs(10.5), fontWeight: 500, color: op.isSelf ? chart.ochreBright : hudTheme.textSec }}>
+                            <span style={{ marginLeft: '5px', fontSize: fs(10.5), fontWeight: op.isSelf ? 650 : 500, color: op.isSelf ? '#bae6fd' : '#e2e8f0', textShadow: HUD_BAR_TEXT_SHADOW }}>
                               · {op.owner}
                             </span>
                           )}
                         </strong>
-                        <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: '#ffffff', minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: '#f8fafc', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                           {formatTelemetryTotal(op.damage)}
                         </b>
-                        <span style={{ position: 'relative', fontFamily: op.dps !== null ? 'var(--font-sans)' : 'var(--font-mono)', fontSize: fs(11.5), color: i === 0 ? chart.ochreBright : hudTheme.textSec, minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <span style={{ position: 'relative', fontFamily: op.dps !== null ? 'var(--font-sans)' : 'var(--font-mono)', fontSize: fs(11.5), fontWeight: i === 0 ? 700 : 600, color: i === 0 ? '#bae6fd' : '#e2e8f0', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                           {op.dps !== null
                             ? formatTelemetryRate(op.dps)
                             : op.bossHpPct !== null && op.bossHpPct !== undefined
@@ -1971,7 +1995,7 @@ export default function HudStripApp({
                               : `${(op.share * 100).toFixed(1)}%`}
                         </span>
                         {op.dps !== null && (
-                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: hudTheme.text, minWidth: '42px', textAlign: 'right' }}>
+                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: '#f8fafc', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '42px', textAlign: 'right' }}>
                             {(op.share * 100).toFixed(1)}%
                           </span>
                         )}

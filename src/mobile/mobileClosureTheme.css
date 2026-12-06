@@ -874,9 +874,84 @@ html[data-theme="closure"] .m-sysmenu-item {
   border-color: #3647b8;
   color: #eef3ff;
 }
+html[data-theme="closure"] .m-sysmenu-row-label {
+  color: #dce6ff;
+}
+html[data-theme="closure"] .m-sysmenu-account-meta small {
+  color: #a6b7eb;
+}
+html[data-theme="closure"] .m-sysmenu-theme-seg {
+  background: #0a0c28;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-sysmenu-theme-seg button {
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .m-sysmenu-badge {
+  background: rgba(54, 71, 184, 0.3);
+  color: #cddaff;
+}
+html[data-theme="closure"] .m-sysmenu-badge.is-alert {
+  background: rgba(255, 46, 147, 0.2);
+  color: #ff94ca;
+  border-color: rgba(255, 46, 147, 0.58);
+}
 html[data-theme="closure"] .m-sysmenu-avatar {
   background: rgba(28, 242, 255, 0.15);
   border-color: rgba(28, 242, 255, 0.45);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-card.m-lan-card,
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-card.m-lan-card {
+  background: #10143f;
+  border-color: #3647b8;
+  border-left: 3px solid #1cf2ff;
+}
+html[data-theme="closure"] .m-card.m-lan-card.is-active,
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-card.m-lan-card.is-active {
+  border-left-color: #ff2e93;
+}
+html[data-theme="closure"] .m-lan-role-tabs,
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-lan-role-tabs {
+  background: #0a0c28;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-lan-role-tab,
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-lan-role-tab {
+  color: #a6b7eb;
+}
+html[data-theme="closure"] .m-lan-role-tab[aria-selected="true"],
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-lan-role-tab[aria-selected="true"] {
+  background: rgba(35, 53, 240, 0.44);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-lan-role-tab.is-host[aria-selected="true"],
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-lan-role-tab.is-host[aria-selected="true"] {
+  background: rgba(255, 46, 147, 0.24);
+  color: #ff8bc4;
+}
+html[data-theme="closure"] .m-lan-usb-btn,
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-lan-usb-btn,
+html[data-theme="closure"] .m-lan-ip-btn,
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-lan-ip-btn {
+  background: #14194a;
+  border-color: rgba(28, 242, 255, 0.52);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .m-lan-host-status,
+html[data-theme="closure"] .m-lan-host-box,
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-lan-host-status,
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-lan-host-box {
+  background: #0b0e2e;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .m-lan-pin-box,
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-lan-pin-box {
+  background: rgba(35, 53, 240, 0.24);
+  border-color: rgba(28, 242, 255, 0.5);
+}
+html[data-theme="closure"] .m-lan-pin-code,
+html[data-theme="closure"] .mlite-root .m-lan-modal .m-lan-pin-code {
   color: #1cf2ff;
 }
 html[data-theme="closure"] .m-season-seg {
@@ -923,6 +998,7 @@ html[data-theme="closure"] .ms-chip {
   color: #ffffff;
 }
 html[data-theme="closure"] .ms-tab[aria-selected="true"],
+html[data-theme="closure"] .ms-tab[aria-pressed="true"],
 html[data-theme="closure"] .ms-tab.is-active {
   background: rgba(35, 53, 240, 0.36);
   border-color: #1cf2ff;
@@ -932,6 +1008,26 @@ html[data-theme="closure"] .ms-card,
 html[data-theme="closure"] .ms-panel {
   background: linear-gradient(180deg, rgba(19, 23, 64, 0.94), rgba(12, 15, 44, 0.96));
   border-color: #3647b8;
+}
+html[data-theme="closure"] .ms-card.is-accent {
+  border-left-color: #1cf2ff;
+}
+html[data-theme="closure"] .ms-seat-item,
+html[data-theme="closure"] .ms-board-card {
+  background: #0d1238;
+  border-color: #3242aa;
+}
+html[data-theme="closure"] .ms-seat-item[data-self="true"],
+html[data-theme="closure"] .ms-board-card[data-self="true"] {
+  border-left-color: #1cf2ff;
+}
+html[data-theme="closure"] .ms-sub-switch {
+  background: #0b0f32;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .ms-sub-switch button[aria-pressed="true"] {
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.48), rgba(124, 58, 237, 0.36));
+  color: #1cf2ff;
 }
 
 /* ==================== ANDROID LITE CAPTURE BAR BASE & CLOSURE ==================== */
@@ -1083,6 +1179,119 @@ html[data-theme="closure"] .mlite-bottom-nav button.is-active {
   color: #1cf2ff;
   border-top-color: #1cf2ff;
   background: rgba(35, 53, 240, 0.34);
+}
+html[data-theme="closure"] .mlite-seat-card.is-self,
+html[data-theme="closure"] .mlite-full-brand .mlite-seat-card.is-self {
+  background: rgba(28, 242, 255, 0.1);
+  border-color: #1cf2ff;
+}
+html[data-theme="closure"] .mlite-me-tag,
+html[data-theme="closure"] .mlite-full-brand .mlite-me-tag {
+  background: #1cf2ff;
+  color: #080b26;
+}
+html[data-theme="closure"] .mlite-full-brand .mlite-seg button.is-active {
+  background: #1cf2ff;
+  color: #080b26;
+}
+html[data-theme="closure"] .mlite-stepper button,
+html[data-theme="closure"] .mlite-full-brand .mlite-stepper button {
+  background: #14194a;
+  border-color: #3b49b8;
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .mlite-panel-head,
+html[data-theme="closure"] .mlite-full-brand .mlite-panel-head {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .mlite-leak-panel .mlite-panel-head,
+html[data-theme="closure"] .mlite-full-brand .mlite-leak-panel .mlite-panel-head {
+  color: #fdba74;
+}
+html[data-theme="closure"] .mlite-boss-panel .mlite-panel-head,
+html[data-theme="closure"] .mlite-full-brand .mlite-boss-panel .mlite-panel-head {
+  color: #ff8bc4;
+}
+html[data-theme="closure"] .mlite-tier-badge,
+html[data-theme="closure"] .mlite-bond-chip.is-active,
+html[data-theme="closure"] .mlite-bond-more,
+html[data-theme="closure"] .mlite-link-btn,
+html[data-theme="closure"] .mlite-full-brand .mlite-link-btn {
+  background: rgba(35, 53, 240, 0.28);
+  border-color: rgba(28, 242, 255, 0.52);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .mlite-bond-chip,
+html[data-theme="closure"] .mlite-enemy-chip,
+html[data-theme="closure"] .mlite-pill {
+  background: #101540;
+  border-color: #3647b8;
+  color: #dce6ff;
+}
+html[data-theme="closure"] .mlite-track {
+  background: #080a22;
+  border-color: #2f3da8;
+}
+html[data-theme="closure"] .mlite-wave-row {
+  background: #101540;
+  border-left-color: #3b49b8;
+}
+html[data-theme="closure"] .mlite-wave-row.is-next1,
+html[data-theme="closure"] .mlite-full-brand .mlite-wave-row.is-next1 {
+  background: rgba(28, 242, 255, 0.1);
+  border-left-color: #1cf2ff;
+}
+html[data-theme="closure"] .mlite-wave-row.is-next1 .mlite-wave-badge,
+html[data-theme="closure"] .mlite-full-brand .mlite-wave-row.is-next1 .mlite-wave-badge {
+  background: #1cf2ff;
+  color: #080b26;
+}
+html[data-theme="closure"] .mlite-wave-row.is-next2 {
+  background: rgba(124, 58, 237, 0.16);
+  border-left-color: #b975ff;
+}
+html[data-theme="closure"] .mlite-wave-row.is-next2 .mlite-wave-badge {
+  background: #2b1d68;
+  color: #e9d5ff;
+}
+html[data-theme="closure"] .mlite-matrix-table th {
+  background: #121746;
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .mlite-matrix-table th,
+html[data-theme="closure"] .mlite-matrix-table td {
+  border-bottom-color: #2b3894;
+}
+html[data-theme="closure"] .mlite-legacy-manual-report {
+  background: linear-gradient(180deg, rgba(19, 23, 64, 0.94), rgba(12, 15, 44, 0.96));
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .mlite-legacy-manual-report > summary {
+  color: #c7d4ff;
+}
+html[data-theme="closure"] .mlite-legacy-manual-report > summary::after {
+  color: #1cf2ff;
+}
+/* Brighten MatchReport round notes & auxiliary copy on Closure deep cobalt surfaces */
+html[data-theme="closure"] .match-report .mr-sub {
+  color: #d8e4ff;
+}
+html[data-theme="closure"] .match-report .mr-sub b {
+  color: #ffd83d;
+}
+html[data-theme="closure"] .match-report .mr-mini-bar small,
+html[data-theme="closure"] .match-report .mr-kpis small,
+html[data-theme="closure"] .match-report .mr-spawn-fold,
+html[data-theme="closure"] .match-report p {
+  color: #b8c8f5;
+}
+html[data-theme="closure"] .match-report .mr-round-row {
+  border-top-color: #2f3da8;
+}
+html[data-theme="closure"] .match-report .mr-kpis > div,
+html[data-theme="closure"] .match-report .mr-assist-card {
+  background: rgba(16, 20, 58, 0.92);
+  border-color: #3647b8;
 }
 
 /* ==================== MOBILE REFERENCE & DPS CLOSURE THEME ==================== */

@@ -623,9 +623,9 @@ export function MobileSeatCards({
             className={`mlite-seat-card${s.isSelf ? ' is-self' : ''}${clampedEscaped > 0 ? ' is-escaped' : ''}`}
           >
             <div className="mlite-seat-top">
-              <span className="mlite-seat-name">
+              <span className="mlite-seat-name" title={s.name}>
                 {s.isSelf && <b className="mlite-me-tag">我</b>}
-                {s.name}
+                <span className="mlite-seat-name-text">{s.name}</span>
               </span>
               <span className="mlite-hp-tier">
                 <b style={{ color: s.hp >= 0 && s.hp <= 5 ? '#ff7875' : '#34d399' }}>
@@ -800,10 +800,10 @@ export function MobileBossRankCard({
   return (
     <section className={`mlite-panel mlite-boss-panel${brand === 'full' ? ' is-full-brand' : ''}`} aria-label="首领实时战况">
       <div className="mlite-panel-head">
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+        <span className="mlite-boss-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
           <Swords size={12} />
           <MobileEnemyIcon id={boss.enemyId} size={16} className={iconClassName} />
-          {boss.name || '首领'} · {(boss.hpPct ?? -1) >= 0 ? `HP ${boss.hpPct}%` : '首领战'}
+          <span>{boss.name || '首领'} · {(boss.hpPct ?? -1) >= 0 ? `HP ${boss.hpPct}%` : '首领战'}</span>
         </span>
         <span className="mlite-boss-total">
           全队 {fmtTelemetryWan(boss.teamDamage ?? 0)} ({fmtTelemetryWan(boss.teamDps ?? 0)}/s)

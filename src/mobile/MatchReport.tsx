@@ -148,7 +148,7 @@ async function renderGraphicalMatchPng(
   const iHelped = match.iHelped ?? [];
   const helpedMe = match.helpedMe ?? [];
   const width = 800;
-  const calcAssistHeight = (items: AssistEntry[]) => (items.length ? 36 + items.length * 26 : 0);
+  const calcAssistHeight = (items: AssistEntry[]) => (items.length ? 46 + items.length * 26 : 0);
   const roundsHeight = roundEntries.reduce(
     (sum, [, r]) => sum + 24 + (r.note || r.boss ? 20 : 0) + 18,
     0,
@@ -226,7 +226,7 @@ async function renderGraphicalMatchPng(
       ctx.fillStyle = '#f8fafc';
       ctx.fillText(`${plus ? '+' : ''}${item.count}`, 700, y);
     }
-    y += 24;
+    y += 34;
   };
 
   drawAssistBlock('↗ 我给谁兜', iHelped, '#00e5ff', true);
@@ -276,7 +276,7 @@ async function renderGraphicalMatchPng(
     if (r.note || r.boss) {
       y += 20;
       ctx.font = '12.5px "MiSans", "MiSans VF", sans-serif';
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = '#b8c7db';
       const sub = [r.boss ? `首领 ${compactNum(r.boss)}` : '', r.note || ''].filter(Boolean).join(' · ');
       ctx.fillText(sub.slice(0, 56), 92, y);
     }

@@ -2361,3 +2361,136 @@ test('BattleReportsView standby guide, DarkSelectMenu without native <select>, a
   );
   assert.match(deckHtml, /拼音首字母|俗称/);
 });
+
+test('R2-Fix-1: unified CN axis units, ursus 4-seat contrast, telemetry donut total parity, Boss 90% defeat bar, ellipsis owner span, HUD DPS contrast & CSS tokens', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { formatAxisNumber, THEME_CHART_PALETTES, resolveSeatChartColor } = await import('./prtsChartKit');
+  const { BattleReportTelemetry } = await import('./BattleReportTelemetry');
+  const { BossDamage } = await import('./BattleReportPanels');
+
+  // 1. Unified CN axis units: no 50万 + 1M mixing
+  assert.equal(formatAxisNumber(500_000), '50万');
+  assert.equal(formatAxisNumber(1_000_000), '100万');
+  assert.equal(formatAxisNumber(50_000_000), '5000万');
+  assert.equal(formatAxisNumber(100_000_000), '1亿');
+  assert.equal(formatAxisNumber(150_000_000), '1.5亿');
+  assert.doesNotMatch(formatAxisNumber(1_000_000), /M/);
+
+  // 2. Ursus 4-seat hue separation (all 5 colors distinct across all self seats)
+  const ursus = THEME_CHART_PALETTES.ursus;
+  assert.equal(new Set([ursus.selfSeat, ...ursus.peerSeats]).size, 5);
+  assert.notEqual(resolveSeatChartColor(ursus, 1, false), resolveSeatChartColor(ursus, 4, false));
+
+  // 3. Telemetry CompositionDonut matches top KPI & header total (1.5亿) with 未细分 slice when channels sum to 1.4亿
+  const teleReport = readBattleReport({
+    capture: { match: 9100, round: 14, self: 1, phase: 'boss', state: 1 },
+    battle_config: { mode_id: 'mode_multi_hard' },
+    players: { 1: '青逝痕' },
+    rounds: { 14: { phase: 'boss' } },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'protocol_wire',
+      coverage: 'full',
+      logic_seconds: 100,
+      team_total_damage: 150_000_000,
+      team_total_healing: 0,
+      operators: [
+        {
+          char_id: 'char_4046_ebnhlz', name: '黑键', seat: 1, on_field: true,
+          total_damage: 150_000_000, summon_damage: 0,
+          physical: 20_000_000, arts: 100_000_000, elemental: 15_000_000, true: 5_000_000,
+          healing: 0, active_dps: 1_500_000, pulse_dps: null, span_dps: 1_500_000,
+          active_seconds: 100, presence_seconds: 100, hits: 40, share_ratio: 1, children: [],
+        },
+      ],
+      rounds: {},
+    },
+  });
+  const teleHtml = withMockBrowser(() => renderToStaticMarkup(createElement(BattleReportTelemetry, { report: teleReport })));
+  assert.match(teleHtml, /未细分/);
+  assert.doesNotMatch(teleHtml, />1\.4亿</);
+  assert.ok((teleHtml.match(/1\.5亿/g)?.length ?? 0) >= 3, 'KPI, donut center, and table header must all report 1.5亿');
+
+  // 4. BossDamage: defeated Boss with 1.62亿 / 1.8亿 (90%) normalizes bar to 100%, labels 已记录 90% · 已击破, and wraps long owner in .d-boss-op-owner
+  const longName = '超长二十四字符昵称测试_Alpha_Beta_Gamma_123456';
+  const bossReport = readBattleReport({
+    capture: { match: 9101, round: 14, self: 1, phase: 'end', state: 1 },
+    battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
+    players: { 1: longName, 2: '二号队员', 3: '三号队员', 4: '四号队员' },
+    defeated_boss_rounds: [14],
+    rounds: {
+      14: {
+        phase: 'end',
+        boss_ended: true,
+        boss_hp: 180_000_000,
+        boss_status: 'settlement',
+        boss_damage: { 1: 81_000_000, 2: 40_500_000, 3: 24_300_000, 4: 16_200_000 },
+        boss_official: [{ player: 1, identifier: 101, char_id: 'char_4046_ebnhlz', operator_name: '黑键', damage: 81_000_000 }],
+      },
+    },
+  });
+  const bossHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(BossDamage, {
+        report: bossReport,
+        number: 14,
+        onRound: () => {},
+        reference: null,
+        onPreview: () => {},
+      }),
+    ),
+  );
+  assert.match(bossHtml, /已记录 90% · 已击破/);
+  assert.doesNotMatch(bossHtml, /100% · 已击破/);
+  assert.match(bossHtml, /width:50%/);
+  assert.match(bossHtml, /class="d-boss-op-owner"/);
+
+  // 5. HudStripApp DPS bars render dark text-shadow and never paint bright yellow #FFF04D on top of yellow bar
+  const hudHtml = withMockBrowser(() =>
+    renderToStaticMarkup(
+      createElement(HudStripApp, {
+        initialPage: 'dps',
+        previewState: {
+          open: true,
+          locked: false,
+          scale: 'md',
+          shortcut: '',
+          shortcutAvailable: false,
+          status: 'listening',
+          guide: { round: 14, compTitle: '', paceTip: '', suggestedOperators: [] },
+          report: {
+            capture: { match: 9102, round: 14, self: 1, phase: 'boss', state: 1 },
+            battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
+            players: { 1: '青逝痕', 2: '队友二' },
+            rounds: {
+              14: {
+                phase: 'boss',
+                boss_hp: 10_000_000,
+                boss_status: 'settlement',
+                boss_damage: { 1: 6_000_000, 2: 3_000_000 },
+                boss_official: [{ player: 1, identifier: 101, char_id: 'char_4046_ebnhlz', operator_name: '黑键', damage: 5_000_000 }],
+              },
+            },
+          },
+        },
+      }),
+    ),
+  );
+  assert.match(hudHtml, /text-shadow:0 1px 2px rgba\(0, 0, 0, 0\.92\)/);
+  assert.doesNotMatch(hudHtml, /#FFF04D/i);
+
+  // 6. CSS structural invariants for Telemetry Lite topbar, DeckPool 4-theme tokens & Shop overlay bottom glow
+  const liteCss = readFileSync(new URL('./telemetryLite.css', import.meta.url), 'utf8');
+  assert.match(liteCss, /@container lite \(max-width: 1240px\)/);
+  assert.match(liteCss, /@container lite \(max-width: 1100px\)/);
+  assert.match(liteCss, /data-font-scale="xl"/);
+
+  const reportCss = readFileSync(new URL('./battleReports.css', import.meta.url), 'utf8');
+  assert.match(reportCss, /:root\s*\{[^}]*--covered:/s);
+  assert.match(reportCss, /:root\s*\{[^}]*--breached:/s);
+  assert.match(reportCss, /html\[data-theme="ursus"\][^}]*--rp-slash:#ff9f1c/s);
+
+  const shopCss = readFileSync(new URL('./shopOverlay.css', import.meta.url), 'utf8');
+  assert.match(shopCss, /0 -1\.5px 4px 0 var\(--go-triple-glow\)/);
+  assert.doesNotMatch(shopCss, /0 0 14px 1\.5px var\(--go-triple-halo\)/);
+});

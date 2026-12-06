@@ -1202,7 +1202,11 @@ export function PlazaBoardView({
                 </span>
               )}
             </div>
-            <h1>罗德岛卫戍工程部 · 留言反馈黑板</h1>
+            <h1>
+              <span className="wb-hero-title-seg">罗德岛卫戍工程部</span>
+              <span className="wb-hero-title-sep" aria-hidden="true"> · </span>
+              <span className="wb-hero-title-seg">留言反馈黑板</span>
+            </h1>
             <p className="wb-hero-desc">
               畅聊卫戍心得、给优化建议点「附议 +1」、或查看已知 Bug 修复进度；切换「仅站长可见」将直达站长私密工单箱。
             </p>
@@ -1268,12 +1272,12 @@ export function PlazaBoardView({
             }}
             placeholder={
               isPrivate
-                ? '工单标题：简要概括遇到的问题或建议（2~80 字）'
+                ? '私密工单：简述问题或建议'
                 : composerCategory === 'chat'
-                  ? '留言标题：聊点卫戍心得或对局趣事（2~80 字）'
+                  ? '标题：聊点卫戍心得或对局趣事'
                   : composerCategory === 'suggest'
-                    ? '建议标题：一句话说明希望新增或优化的功能（2~80 字）'
-                    : '问题标题：简要描述遇到的 Bug 或异常表现（2~80 字）'
+                    ? '标题：希望新增或优化的功能'
+                    : '标题：简述遇到的 Bug 或异常'
             }
           />
 

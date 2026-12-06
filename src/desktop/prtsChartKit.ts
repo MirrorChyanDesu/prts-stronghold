@@ -120,8 +120,8 @@ export const THEME_CHART_PALETTES: Record<TerminalThemeId, ThemeChartPalette> = 
     labelMuted: '#C9B09C',
     labelStrong: '#FFF4E8',
     selfSeat: '#FFD13B',
-    peerSeats: ['#FF6B35', '#2DD4BF', '#FB7185', '#F59E0B'],
-    series: ['#FF9F1C', '#FF5A36', '#2DD4BF', '#FFD13B', '#FB7185', '#A78BFA'],
+    peerSeats: ['#EF4444', '#38BDF8', '#22C55E', '#C084FC'],
+    series: ['#FF9F1C', '#EF4444', '#38BDF8', '#22C55E', '#C084FC', '#FFD13B'],
   },
   closure: {
     id: 'closure',
@@ -205,12 +205,13 @@ export function niceTicks(maxValue: number, segments = 4): { top: number; ticks:
 }
 
 /**
- * Compact axis label formatter (e.g. 0, 20k, 40k or 2万, 4万).
+ * Compact axis label formatter using unified Chinese magnitude units for >= 1万
+ * (e.g. 0, 1.5k, 2万, 50万, 100万, 5000万, 1.5亿 — never mixing 万 with English M).
  */
 export function formatAxisNumber(n: number): string {
   if (!Number.isFinite(n) || Math.abs(n) < 1e-9) return '0';
   const abs = Math.abs(n);
-  if (abs >= 1_000_000) return `${Number((n / 1_000_000).toFixed(1))}M`;
+  if (abs >= 100_000_000) return `${Number((n / 100_000_000).toFixed(2))}亿`;
   if (abs >= 10_000) return `${Number((n / 10_000).toFixed(1))}万`;
   if (abs >= 1_000) return `${Number((n / 1_000).toFixed(1))}k`;
   return String(Math.round(n));

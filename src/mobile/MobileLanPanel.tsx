@@ -423,6 +423,7 @@ export function MobileLanPanel({
   hostSupported,
   onToggleHost,
   onRefreshHostPin,
+  defaultExpanded = false,
 }: {
   onSyncGuide?: (data: { bannedCovenants: string[]; round: number; selectedCompId?: string }) => void;
   onImportReport?: (report: BattleReport) => void;
@@ -433,6 +434,7 @@ export function MobileLanPanel({
   hostSupported?: boolean;
   onToggleHost?: (enabled: boolean) => MobileLanHostState | null | void;
   onRefreshHostPin?: () => MobileLanHostState | null | void;
+  defaultExpanded?: boolean;
 }) {
   const internal = useMobileLanSync(sharedLan === undefined ? onSyncGuide : undefined, sharedLan === undefined);
   const internalHost = useMobileLanHost(sharedHost === undefined);
@@ -446,7 +448,7 @@ export function MobileLanPanel({
 
   const [hostInput, setHostInput] = useState('');
   const [pinInput, setPinInput] = useState('');
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [panelMode, setPanelMode] = useState<'client' | 'host'>(() => (hostState?.enabled && !lan?.active ? 'host' : 'client'));
   const [copiedAddr, setCopiedAddr] = useState('');
 
@@ -505,7 +507,7 @@ export function MobileLanPanel({
       : (expanded ? '收起' : '连接 / 投屏');
 
   return (
-    <section className="m-card" style={{ borderLeft: `3px solid ${connected || hostActive ? '#3fa67a' : '#d8bf4b'}` }}>
+    <section className={`m-card m-lan-card${connected || hostActive ? ' is-active' : ''}`}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
         <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13.5px' }}>
           <Wifi size={15} />
@@ -570,31 +572,14 @@ export function MobileLanPanel({
           <div
             role="tablist"
             aria-label="无线副屏角色切换"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: '4px',
-              padding: '3px',
-              background: '#0c1219',
-              border: '1px solid #243242',
-              borderRadius: '4px',
-            }}
+            className="m-lan-role-tabs"
           >
             <button
               type="button"
               role="tab"
               aria-selected={panelMode === 'client'}
+              className="m-lan-role-tab is-client"
               onClick={() => setPanelMode('client')}
-              style={{
-                minHeight: '30px',
-                padding: '4px 6px',
-                border: 0,
-                borderRadius: '2px',
-                fontSize: '11.5px',
-                fontWeight: 700,
-                background: panelMode === 'client' ? 'rgba(0, 229, 255, 0.16)' : 'transparent',
-                color: panelMode === 'client' ? '#67e8f9' : '#94a3b8',
-              }}
             >
               作为副屏（连电脑/平板）
             </button>
@@ -602,17 +587,8 @@ export function MobileLanPanel({
               type="button"
               role="tab"
               aria-selected={panelMode === 'host'}
+              className="m-lan-role-tab is-host"
               onClick={() => setPanelMode('host')}
-              style={{
-                minHeight: '30px',
-                padding: '4px 6px',
-                border: 0,
-                borderRadius: '2px',
-                fontSize: '11.5px',
-                fontWeight: 700,
-                background: panelMode === 'host' ? 'rgba(255, 230, 0, 0.16)' : 'transparent',
-                color: panelMode === 'host' ? '#ffe600' : '#94a3b8',
-              }}
             >
               作为主机（本平板投副屏）
             </button>
@@ -634,16 +610,7 @@ export function MobileLanPanel({
                 />
                 <button
                   type="button"
-                  className="m-secondary"
-                  style={{
-                    minHeight: '36px',
-                    padding: '4px 10px',
-                    fontSize: '11.5px',
-                    borderRadius: '999px',
-                    whiteSpace: 'nowrap',
-                    borderColor: 'rgba(0, 229, 255, 0.45)',
-                    color: '#67e8f9',
-                  }}
+                  className="m-secondary m-lan-usb-btn"
                   onClick={() => setHostInput('127.0.0.1:39527')}
                 >
                   <Usb size={13} />填入 USB 直连 (127.0.0.1:39527)
@@ -678,19 +645,7 @@ export function MobileLanPanel({
             </>
           ) : hasHostBridge ? (
             <div style={{ display: 'grid', gap: '8px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                  padding: '8px 10px',
-                  background: '#0d141c',
-                  border: '1px solid #263445',
-                  borderLeft: `3px solid ${hostActive ? '#34d399' : '#64748b'}`,
-                  borderRadius: '2px',
-                }}
-              >
+              <div className={`m-lan-host-status${hostActive ? ' is-active' : ''}`}>
                 <div style={{ display: 'grid', gap: '2px' }}>
                   <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12.5px' }}>
                     <Radio size={13} color={hostActive ? '#34d399' : '#94a3b8'} />
@@ -713,17 +668,7 @@ export function MobileLanPanel({
               {hostState?.error && <p className="m-warning" style={{ margin: 0 }}>{hostState.error}</p>}
 
               {hostState && (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr auto',
-                    gap: '8px',
-                    padding: '9px 10px',
-                    background: '#0c1118',
-                    border: '1px solid #232d3b',
-                    borderRadius: '2px',
-                  }}
-                >
+                <div className="m-lan-host-box">
                   <div style={{ display: 'grid', gap: '5px', minWidth: 0 }}>
                     <small className="m-muted">本机 Wi-Fi / 热点地址（点击复制）</small>
                     {hostState.addresses.length > 0 ? (
@@ -734,8 +679,7 @@ export function MobileLanPanel({
                             <button
                               key={ip}
                               type="button"
-                              className="m-secondary"
-                              style={{ minHeight: '28px', padding: '2px 8px', fontSize: '12px', fontFamily: 'var(--font-mono)', color: '#67e8f9' }}
+                              className="m-secondary m-lan-ip-btn"
                               onClick={() => void copyAddr(target)}
                             >
                               {copiedAddr === target ? <Check size={11} /> : <Copy size={11} />}
@@ -750,20 +694,9 @@ export function MobileLanPanel({
                     )}
                   </div>
 
-                  <div
-                    style={{
-                      display: 'grid',
-                      justifyItems: 'center',
-                      alignContent: 'center',
-                      gap: '3px',
-                      padding: '6px 10px',
-                      background: 'rgba(255,230,0,0.08)',
-                      border: '1px solid rgba(255,230,0,0.38)',
-                      borderRadius: '2px',
-                    }}
-                  >
-                    <small style={{ fontSize: '10px', color: '#cbd5e1' }}>配对码</small>
-                    <strong style={{ fontSize: '18px', letterSpacing: '0.14em', fontFamily: 'var(--font-mono)', color: '#ffe600' }}>
+                  <div className="m-lan-pin-box">
+                    <small style={{ fontSize: '10px', color: 'var(--text-secondary, #cbd5e1)' }}>配对码</small>
+                    <strong className="m-lan-pin-code">
                       {hostState.pin || '----'}
                     </strong>
                     <button

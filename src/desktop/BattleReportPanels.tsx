@@ -250,7 +250,7 @@ function BossSeatColumnSvg({
   const scale = niceTicks(maxVal, 4);
   const w = 440;
   const h = 148;
-  const padL = 44;
+  const padL = 50;
   const padR = 14;
   const padT = 18;
   const padB = 26;
@@ -313,8 +313,31 @@ export function isBossUplinkOnlyMissingDownlink(
 export function BossDamage({ report, seat: perspective = report?.self, number, onRound, reference, onPreview }: {
   report?: BattleReport; seat?: number | null; number: number; onRound(round: number): void; reference: ReactNode; onPreview(round: number): void;
 }) {
-  const themeId = useDesktopTheme();
-  const chart = getThemeChartPalette(themeId);
+  const desktopThemeId = useDesktopTheme();
+  const [domThemeId, setDomThemeId] = useState<string>(() => (
+    typeof document !== 'undefined' && document.documentElement.dataset.theme
+      ? document.documentElement.dataset.theme
+      : desktopThemeId
+  ));
+  useEffect(() => {
+    setDomThemeId(
+      typeof document !== 'undefined' && document.documentElement.dataset.theme
+        ? document.documentElement.dataset.theme
+        : desktopThemeId,
+    );
+  }, [desktopThemeId]);
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const sync = () => {
+      const next = document.documentElement.dataset.theme;
+      if (next) setDomThemeId(next);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+  const chart = getThemeChartPalette(domThemeId);
   const bossRoundList = reportBossRounds(report);
   const data = report?.rounds.find(row => row.number === number);
   const solo = isSoloMode(report?.mode);
@@ -469,11 +492,12 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
     ),
   );
 
-  // Segmented Boss HP Bar slices (proportional to Boss Max HP, scaled down cleanly if overkill)
+  // Segmented Boss HP Bar slices (proportional to Boss Max HP; normalized cleanly across 100% on overkill or defeated server settlement so no empty black gap remains)
   const rawSegTotalPct = bossMaxHp && bossMaxHp > 0
     ? seatDamages.reduce((sum, r) => sum + (r.effectiveDamage > 0 ? (r.effectiveDamage / bossMaxHp) * 100 : 0), 0)
     : 0;
-  const segScale = rawSegTotalPct > 100 ? 100 / rawSegTotalPct : 1;
+  const normalizeDefeatedServer = Boolean(defeated && hasServerTotals && rawSegTotalPct > 0);
+  const segScale = rawSegTotalPct > 100 || normalizeDefeatedServer ? 100 / rawSegTotalPct : 1;
   const hpSegments = bossMaxHp && bossMaxHp > 0
     ? seatDamages
         .filter(r => r.effectiveDamage > 0)
@@ -484,7 +508,9 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
         })
     : [];
   const attributedWidthPct = Math.min(100, hpSegments.reduce((s, seg) => s + seg.widthPct, 0));
-  const unattributedWidthPct = unattributedHp > 0 ? Math.max(0, 100 - attributedWidthPct) : 0;
+  const unattributedWidthPct = unattributedHp > 0
+    ? Math.max(0, 100 - attributedWidthPct)
+    : (defeated && attributedWidthPct < 99.9 ? Math.max(0, 100 - attributedWidthPct) : 0);
   const usedWidthPct = defeated ? 100 : attributedWidthPct;
   const remainPct = defeated ? 0 : Math.max(0, 100 - usedWidthPct);
 
@@ -597,20 +623,27 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                 <small><b className="d-prts-slash">//</b>首领削血分布（按席位归因）</small>
                 <b>
                   {defeated
-                    ? '100% · 已击破'
+                    ? (bossDamagePct >= 99.5
+                        ? '100% · 已击破'
+                        : `已记录 ${leaderDigits.format(bossDamagePct)}% · 已击破`)
                     : `已削血 ${leaderDigits.format(bossDamagePct)}% · 剩余 ${leaderDigits.format(remainPct)}%`}
                 </b>
               </div>
               <div className="d-boss-seg-track" role="img" aria-label={`首领削血 ${leaderDigits.format(bossDamagePct)}%`}>
                 {hpSegments.map(seg => {
                   const ink = contrastInkForHex(seg.color);
-                  const pctText = `${leaderDigits.format(seg.truePct)}%`;
+                  const normalizedForDefeat = normalizeDefeatedServer && rawSegTotalPct < 99.5;
+                  const displayPct = normalizedForDefeat ? seg.widthPct : seg.truePct;
+                  const pctText = `${leaderDigits.format(displayPct)}%`;
+                  const segTitle = normalizedForDefeat
+                    ? `${seg.label}: ${formatTelemetryTotal(seg.effectiveDamage)}（占已记录 ${leaderDigits.format(seg.widthPct)}% · 削血 ${leaderDigits.format(seg.truePct)}%）`
+                    : `${seg.label}: ${seg.residualKind === 'exact' ? '≈' : seg.sourceKind === 'milestone' ? '≥' : ''}${formatTelemetryTotal(seg.effectiveDamage)}（削血 ${leaderDigits.format(seg.truePct)}%）`;
                   return (
                     <span
                       key={seg.seat}
                       className="d-boss-seg-fill"
                       style={{ width: `${seg.widthPct}%`, background: seg.color }}
-                      title={`${seg.label}: ${seg.residualKind === 'exact' ? '≈' : seg.sourceKind === 'milestone' ? '≥' : ''}${formatTelemetryTotal(seg.effectiveDamage)}（削血 ${pctText}）`}
+                      title={segTitle}
                     >
                       {seg.widthPct >= 10 ? (
                         <em className="d-boss-seg-label" style={{ color: ink }}>
@@ -629,7 +662,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                   <span
                     className="d-boss-seg-remain"
                     style={{ width: `${unattributedWidthPct}%` }}
-                    title={`首领已击破，未归因余血 ${formatTelemetryTotal(unattributedHp)}（含未入前3席位与其余席位非前3干员伤害）`}
+                    title={`首领已击破，未归因余血 ${formatTelemetryTotal(unattributedHp > 0 ? unattributedHp : Math.max(0, (bossMaxHp ?? 0) - teamTotalDamage))}（含未入前3席位与其余席位非前3干员伤害）`}
                   >
                     {unattributedWidthPct >= 10 ? (
                       <em>未归因 {leaderDigits.format(unattributedWidthPct)}%</em>
@@ -811,13 +844,16 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                         <span className="d-tele-rank">#{String(idx + 1).padStart(2, '0')}</span>
                         <CompactOperatorBadge name={op.name} charId={op.charId} size={24} />
                         <span className="d-boss-op-name">
-                          <strong>{op.name}</strong>
-                          {!solo && (
-                            <small>
-                              <em className="d-seat-dot" style={{ background: barColor }} />
-                              {seatDisplayText(op.seat, report)}
-                            </small>
-                          )}
+                          <strong title={op.name}>{op.name}</strong>
+                          {!solo && (() => {
+                            const ownerLabel = seatDisplayText(op.seat, report);
+                            return (
+                              <small title={ownerLabel}>
+                                <em className="d-seat-dot" style={{ background: barColor }} />
+                                <span className="d-boss-op-owner">{ownerLabel}</span>
+                              </small>
+                            );
+                          })()}
                         </span>
                         <span className="d-boss-grid-track" aria-hidden="true">
                           {opScale.ticks.slice(1, -1).map(t => (

@@ -68,7 +68,7 @@ function PhaseInfo({
   onOperator(op: GuideOperator): void;
 }) {
   return <>
-    <div className="m-operators">{phase.fieldOperators.map((op, i) => {
+    <div className="m-operators" data-card-grid="4col">{phase.fieldOperators.map((op, i) => {
       const clean = canonicalOpName(op.name);
       const state = ownedMap[clean];
       const banned = isOpBanned(op.name);
@@ -283,7 +283,7 @@ export const MobileGuide = memo(function MobileGuide({
           );
         })}
       </div>
-      <div className="m-turn-operators" aria-label={named.length ? '本回合相关干员' : '当前阶段干员'}>
+      <div className="m-turn-operators" data-card-grid="4col" aria-label={named.length ? '本回合相关干员' : '当前阶段干员'}>
         {operators.map((op, index) => {
           const clean = canonicalOpName(op.name);
           const state = ownedMap[clean];

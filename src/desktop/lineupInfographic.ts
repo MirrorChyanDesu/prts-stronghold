@@ -153,8 +153,19 @@ export function stripInternalPrefixes(text: string): string {
   return text.replace(INTERNAL_PREFIX_RE, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+export function normalizeDisplayPunctuation(text: string): string {
+  return text
+    .replace(/[！!。．?？,，、；;]+([；;])/g, '$1')
+    .replace(/([；;])[！!。．?？,，、；;]+/g, '$1')
+    .replace(/[，,、]+([。！？!?])/g, '$1')
+    .replace(/([。！？!?])[，,、]+/g, '$1')
+    .replace(/([。，、；：])\1+/g, '$1')
+    .replace(/！{2,}/g, '！')
+    .replace(/？{2,}/g, '？');
+}
+
 function cleanDisplayText(text: string): string {
-  return cleanMd(stripInternalPrefixes(text));
+  return normalizeDisplayPunctuation(cleanMd(stripInternalPrefixes(text)));
 }
 
 export function extractPrepWarning(
@@ -202,8 +213,8 @@ export function extractPrepWarning(
       }
     }
   }
-  const unique = [...new Set(candidates)];
-  return unique.slice(0, 3).join('；');
+  const unique = [...new Set(candidates.map(item => item.replace(/[。；;！!？?，,、]+$/g, '').trim()).filter(Boolean))];
+  return normalizeDisplayPunctuation(unique.slice(0, 3).join('；'));
 }
 
 export function computeStageDiffs(stages: readonly WorkshopStage[]): StageDiffInfo[] {
@@ -297,7 +308,7 @@ export function buildCompactPaceMilestones(rounds: readonly WorkshopRound[]): Co
 
     const actions: string[] = [];
     for (const r of group) {
-      const cleaned = cleanDisplayText(r.instruction);
+      const cleaned = cleanDisplayText(r.instruction).replace(/[。；;！!？?，,、]+$/g, '').trim();
       if (cleaned && !actions.some(a => a === cleaned || (cleaned.length >= 6 && a.includes(cleaned)))) {
         actions.push(cleaned);
       }
@@ -306,7 +317,7 @@ export function buildCompactPaceMilestones(rounds: readonly WorkshopRound[]): Co
       roundLabel,
       levelLabel,
       isLevelUp,
-      action: actions.slice(0, 2).join('；') || `保持 ${first.level} 本按节奏发育`,
+      action: normalizeDisplayPunctuation(actions.slice(0, 2).join('；')) || `保持 ${first.level} 本按节奏发育`,
     };
   });
 }
@@ -466,7 +477,7 @@ function buildUnitCardSubText(
     }
   }
 
-  return parts.join(' · ') || covLine || '常规配装';
+  return parts.join(' · ') || (covLine ? '' : '常规配装');
 }
 
 function formatCoreGearSummary(
@@ -478,6 +489,18 @@ function formatCoreGearSummary(
   const stageNames = stages.map(s => s.name.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
   const stageOpNames = new Set(stages.flatMap(s => s.units.map(u => u.opId)));
   const coreOpNames = new Set(stages.flatMap(s => s.units.filter(u => u.isCore).map(u => u.opId)));
+  const normKey = (s: string) => s.replace(/[\s，,。；;：:！!？?、·\-—()（）【】[\]]+/g, '').toLowerCase();
+  const stageGearNotesNorm = stages
+    .map(s => cleanDisplayText(s.gearNote))
+    .filter(Boolean)
+    .flatMap(note => [note, ...note.split(/\n+/)])
+    .map(normKey)
+    .filter(k => k.length >= 4);
+  const isDupOfStageGearNote = (line: string): boolean => {
+    const k = normKey(line);
+    if (k.length < 4) return false;
+    return stageGearNotesNorm.some(sn => sn === k || (k.length >= 6 && sn.includes(k)));
+  };
   const cardEquipByOp = new Map<string, Set<string>>();
   for (const s of stages) {
     for (const u of s.units) {
@@ -505,12 +528,17 @@ function formatCoreGearSummary(
   };
 
   const globalLines: string[] = [];
-  const seenGlobal = new Set<string>();
+  const seenGlobalNorm = new Set<string>();
   const opGearMap = new Map<string, string[]>();
+  let skippedStageDupCount = 0;
 
   for (const rawLine of cleanedRaw.split('\n')) {
     const line = stripStagePrefix(rawLine);
     if (!line) continue;
+    if (isDupOfStageGearNote(line)) {
+      skippedStageDupCount += 1;
+      continue;
+    }
     const opMatch = /^([^：:\n]{1,12})[：:]\s*(.+)$/.exec(line);
     if (opMatch) {
       const opName = opMatch[1].trim();
@@ -530,10 +558,11 @@ function formatCoreGearSummary(
         continue;
       }
     }
-    if (!seenGlobal.has(line)) {
-      seenGlobal.add(line);
-      globalLines.push(line);
-    }
+    const lineNorm = normKey(line);
+    if (!lineNorm || seenGlobalNorm.has(lineNorm)) continue;
+    if (lineNorm.length >= 8 && [...seenGlobalNorm].some(existing => existing.includes(lineNorm))) continue;
+    seenGlobalNorm.add(lineNorm);
+    globalLines.push(line);
   }
 
   const opEntries = [...opGearMap.entries()].sort((a, b) => {
@@ -551,8 +580,8 @@ function formatCoreGearSummary(
       && items.length > 0
       && items.every(item => cardEquips.has(item)),
     );
-    // 若上方干员卡已完整列出且已有全局出装思路，则仅保留核心干员聚合行，剔除冗余逐人倾倒
-    if (isExactCardDup && globalLines.length > 0 && !coreOpNames.has(opName)) {
+    // 若上方干员卡已完整列出且已有全局出装思路或阶段装备要点，则仅保留核心干员聚合行，剔除冗余逐人倾倒
+    if (isExactCardDup && (globalLines.length > 0 || skippedStageDupCount > 0) && !coreOpNames.has(opName)) {
       continue;
     }
     filteredOpLines.push(`${opName}：${items.join('、')}`);
@@ -560,9 +589,22 @@ function formatCoreGearSummary(
 
   const merged = [
     ...globalLines,
-    ...(filteredOpLines.length > 0 ? filteredOpLines.slice(0, globalLines.length > 0 ? 5 : 8) : []),
+    ...(filteredOpLines.length > 0 ? filteredOpLines.slice(0, globalLines.length > 0 ? 4 : 6) : []),
   ];
-  return merged.join('\n') || '优先合成主 C 核心输出装与关键转职装备。';
+  if (merged.length > 0) {
+    return normalizeDisplayPunctuation(merged.join('\n'));
+  }
+  if (skippedStageDupCount > 0) {
+    const coreCardLines = [...cardEquipByOp.entries()]
+      .filter(([op, eqs]) => coreOpNames.has(op) && eqs.size > 0)
+      .slice(0, 4)
+      .map(([op, eqs]) => `${op}：${[...eqs].join('、')}`);
+    if (coreCardLines.length > 0) {
+      return normalizeDisplayPunctuation(`核心配装详见各阶段要点，重点成型如下：\n${coreCardLines.join('\n')}`);
+    }
+    return '各阶段详细装备分配已列于上方「装备要点」与干员卡片，按实际来装优先供给核心输出。';
+  }
+  return '优先合成主 C 核心输出装与关键转职装备。';
 }
 
 function drawRoundedRect(
@@ -1047,11 +1089,24 @@ async function paintInfographicCanvas(
       const subText = buildUnitCardSubText(u, covLine);
       mctx.font = `13px ${FONT_FAMILY}`;
       const subMaxW = cardW - (isDense5Col ? 18 : 24 + avSize);
-      const subLines = wrapTextAll(mctx, subText, Math.max(100, subMaxW));
+      const subLines = subText ? wrapTextAll(mctx, subText, Math.max(100, subMaxW)) : [];
       const extraH = nameLayout.extraNameH;
+      const multiLinePad = subLines.length >= 2 ? 6 : 0;
+      const denseSubStartY = Math.max(avSize + 26, (covLine ? 68 : 52) + extraH);
+      const normalSubStartY = (covLine ? 68 : 51) + extraH;
       const baseH = isDense5Col
-        ? 74 + extraH + subLines.length * 18 + 12
-        : Math.max(88, 52 + extraH + subLines.length * 18 + (covLine && !subText.includes(covLine) ? 20 : 0) + 10);
+        ? Math.max(
+            88,
+            subLines.length > 0
+              ? denseSubStartY + (subLines.length - 1) * 18 + 16 + multiLinePad
+              : 62 + extraH + (covLine ? 16 : 0) + 12,
+          )
+        : Math.max(
+            88,
+            subLines.length > 0
+              ? normalSubStartY + (subLines.length - 1) * 18 + 16 + multiLinePad
+              : 54 + extraH + (covLine ? 18 : 0) + 12,
+          );
       return { unit: u, isAdded, nameLayout, subLines, covLine, cardH: baseH };
     });
 
@@ -1349,12 +1404,15 @@ async function paintInfographicCanvas(
     let rowY = cursorY + 52;
     const startX = PADDING_X + 18;
     if (rows.length === 0) {
+      const hasPriorUnits = stageLayouts.slice(0, stageIndex).some(l => l.stage.units.length > 0);
       ctx.font = `13.5px ${FONT_FAMILY}`;
       ctx.fillStyle = '#94a3b8';
       ctx.fillText(
         stageIndex === 0
           ? '本阶段暂未配置固定干员，可按发牌灵活抓低费守线卡过渡'
-          : '本阶段暂无独立上阵变动，沿用前一阶段配置平稳发育',
+          : !hasPriorUnits
+            ? '本阶段暂未配置固定干员，可按发牌灵活抓战力卡补位过渡'
+            : '本阶段暂无独立上阵变动，沿用前一阶段配置平稳发育',
         startX,
         rowY + 18,
       );
@@ -1437,28 +1495,22 @@ async function paintInfographicCanvas(
         });
 
         const extraH = nameLayout.extraNameH;
-        if (isDense5Col) {
-          if (spec.covLine) {
-            ctx.font = `12px ${FONT_FAMILY}`;
-            ctx.fillStyle = '#93c5fd';
-            ctx.fillText(spec.covLine, tx, rowY + 49 + extraH);
-          }
+        // 统一所有列数下的干员卡纵向信息次序：名称 → 盟约（上）→ 技能/装备与备注（下）
+        if (spec.covLine) {
+          ctx.font = `12px ${FONT_FAMILY}`;
+          ctx.fillStyle = '#93c5fd';
+          ctx.fillText(spec.covLine, tx, rowY + 49 + extraH);
+        }
+        if (spec.subLines.length > 0) {
           ctx.font = `13px ${FONT_FAMILY}`;
+          const subX = isDense5Col ? cx + 10 : tx;
+          const subStartY = isDense5Col
+            ? rowY + Math.max(avSize + 26, (spec.covLine ? 68 : 52) + extraH)
+            : rowY + (spec.covLine ? 68 : 51) + extraH;
           spec.subLines.forEach((line, li) => {
             ctx.fillStyle = '#e2e8f0';
-            ctx.fillText(line, cx + 10, rowY + avSize + 26 + extraH + li * 18);
+            ctx.fillText(line, subX, subStartY + li * 18);
           });
-        } else {
-          ctx.font = `13px ${FONT_FAMILY}`;
-          spec.subLines.forEach((line, li) => {
-            ctx.fillStyle = '#d8dee9';
-            ctx.fillText(line, tx, rowY + 51 + extraH + li * 18);
-          });
-          if (spec.covLine && !spec.subLines.join('').includes(spec.covLine)) {
-            ctx.font = `12px ${FONT_FAMILY}`;
-            ctx.fillStyle = '#94a3b8';
-            ctx.fillText(spec.covLine, tx, rowY + 51 + extraH + spec.subLines.length * 18 + 2);
-          }
         }
       });
       rowY += row.rowH + 10;

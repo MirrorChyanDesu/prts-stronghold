@@ -128,7 +128,7 @@ html.prts-game-overlay #root {
   opacity: 0.24;
 }
 
-/* Card highlight frames — crisp theme-aware neon frame + dark armor outline, bounded glow to prevent cross-slot bleed */
+/* Card highlight frames — crisp theme-aware neon frame + dark armor outline, inset-weighted glow & upward-biased <=4px outer bloom to prevent bottom-edge viewport clipping at 1280x720 */
 .go-card-frame {
   position: absolute;
   box-sizing: border-box;
@@ -137,21 +137,22 @@ html.prts-game-overlay #root {
   --go-accent: var(--go-track-accent);
   border: 3.5px solid var(--go-accent);
   box-shadow:
-    0 0 0 2px rgba(5, 8, 14, 0.96),
+    0 0 0 1.5px rgba(5, 8, 14, 0.96),
     inset 0 0 0 1.5px rgba(5, 8, 14, 0.86),
-    inset 0 0 14px color-mix(in srgb, var(--go-accent) 24%, transparent),
-    0 0 8px 1px var(--go-track-glow);
+    inset 0 0 16px color-mix(in srgb, var(--go-accent) 30%, transparent),
+    0 -1.5px 4px 0 var(--go-track-glow);
 }
 
 .go-card-frame[data-tier="triple"] {
   --go-accent: var(--go-triple-accent);
   border: 3.5px solid var(--go-triple-accent);
   box-shadow:
-    0 0 0 2px rgba(5, 8, 14, 0.96),
+    0 0 0 1.5px rgba(5, 8, 14, 0.96),
     inset 0 0 0 1.5px rgba(5, 8, 14, 0.88),
-    inset 0 0 18px color-mix(in srgb, var(--go-triple-accent) 34%, transparent),
-    0 0 8px 1px var(--go-triple-glow),
-    0 0 12px 1px var(--go-triple-halo);
+    inset 0 0 20px color-mix(in srgb, var(--go-triple-accent) 40%, transparent),
+    inset 0 0 6px color-mix(in srgb, var(--go-triple-accent) 42%, transparent),
+    0 -1.5px 4px 0 var(--go-triple-glow),
+    0 -2px 4px 0 var(--go-triple-halo);
   animation: go-triple-pulse 1.25s ease-in-out infinite;
 }
 
@@ -173,10 +174,10 @@ html.prts-game-overlay #root {
   --go-accent: var(--go-key-accent);
   border: 3.5px solid var(--go-key-accent);
   box-shadow:
-    0 0 0 2px rgba(5, 8, 14, 0.96),
+    0 0 0 1.5px rgba(5, 8, 14, 0.96),
     inset 0 0 0 1.5px rgba(5, 8, 14, 0.86),
-    inset 0 0 16px color-mix(in srgb, var(--go-key-accent) 28%, transparent),
-    0 0 8px 1px var(--go-key-glow);
+    inset 0 0 18px color-mix(in srgb, var(--go-key-accent) 34%, transparent),
+    0 -1.5px 4px 0 var(--go-key-glow);
   animation: go-key-breathe 1.8s ease-in-out infinite;
 }
 
@@ -184,65 +185,66 @@ html.prts-game-overlay #root {
   --go-accent: var(--go-track-accent);
   border: 3.5px solid var(--go-track-accent);
   box-shadow:
-    0 0 0 2px rgba(5, 8, 14, 0.96),
+    0 0 0 1.5px rgba(5, 8, 14, 0.96),
     inset 0 0 0 1.5px rgba(5, 8, 14, 0.86),
-    inset 0 0 14px color-mix(in srgb, var(--go-track-accent) 24%, transparent),
-    0 0 8px 1px var(--go-track-glow);
+    inset 0 0 16px color-mix(in srgb, var(--go-track-accent) 30%, transparent),
+    0 -1.5px 4px 0 var(--go-track-glow);
 }
 
 .go-card-frame[data-tier="covenant"] {
   --go-accent: var(--go-covenant-accent);
   border: 3px solid var(--go-covenant-accent);
   box-shadow:
-    0 0 0 2px rgba(5, 8, 14, 0.96),
+    0 0 0 1.5px rgba(5, 8, 14, 0.96),
     inset 0 0 0 1.5px rgba(5, 8, 14, 0.86),
-    inset 0 0 12px color-mix(in srgb, var(--go-covenant-accent) 20%, transparent),
-    0 0 8px 1px var(--go-covenant-glow);
+    inset 0 0 14px color-mix(in srgb, var(--go-covenant-accent) 26%, transparent),
+    0 -1.5px 3.5px 0 var(--go-covenant-glow);
 }
 
 .go-card-frame[data-tier="hold"] {
   --go-accent: var(--go-hold-accent);
   border: 3px dashed var(--go-hold-accent);
   box-shadow:
-    0 0 0 2px rgba(5, 8, 14, 0.96),
+    0 0 0 1.5px rgba(5, 8, 14, 0.96),
     inset 0 0 0 1.5px rgba(5, 8, 14, 0.86),
-    inset 0 0 12px color-mix(in srgb, var(--go-hold-accent) 20%, transparent),
-    0 0 8px 1px var(--go-hold-glow);
+    inset 0 0 14px color-mix(in srgb, var(--go-hold-accent) 26%, transparent),
+    0 -1.5px 3.5px 0 var(--go-hold-glow);
 }
 
 @keyframes go-triple-pulse {
   0%, 100% {
     box-shadow:
-      0 0 0 2px rgba(5, 8, 14, 0.96),
+      0 0 0 1.5px rgba(5, 8, 14, 0.96),
       inset 0 0 0 1.5px rgba(5, 8, 14, 0.88),
-      inset 0 0 16px color-mix(in srgb, var(--go-triple-accent) 30%, transparent),
-      0 0 7px 1px var(--go-triple-glow),
-      0 0 10px 0 rgba(0, 0, 0, 0.35);
+      inset 0 0 18px color-mix(in srgb, var(--go-triple-accent) 34%, transparent),
+      inset 0 0 6px color-mix(in srgb, var(--go-triple-accent) 36%, transparent),
+      0 -1.5px 3.5px 0 var(--go-triple-glow);
   }
   50% {
     box-shadow:
-      0 0 0 2px rgba(5, 8, 14, 0.98),
+      0 0 0 1.5px rgba(5, 8, 14, 0.98),
       inset 0 0 0 1.5px rgba(5, 8, 14, 0.88),
-      inset 0 0 24px color-mix(in srgb, var(--go-triple-accent) 48%, transparent),
-      0 0 10px 1.5px var(--go-triple-glow),
-      0 0 14px 1.5px var(--go-triple-halo);
+      inset 0 0 26px color-mix(in srgb, var(--go-triple-accent) 52%, transparent),
+      inset 0 0 8px color-mix(in srgb, var(--go-triple-accent) 48%, transparent),
+      0 -1.5px 4px 0 var(--go-triple-glow),
+      0 -2px 4px 0 var(--go-triple-halo);
   }
 }
 
 @keyframes go-key-breathe {
   0%, 100% {
     box-shadow:
-      0 0 0 2px rgba(5, 8, 14, 0.96),
+      0 0 0 1.5px rgba(5, 8, 14, 0.96),
       inset 0 0 0 1.5px rgba(5, 8, 14, 0.86),
-      inset 0 0 14px color-mix(in srgb, var(--go-key-accent) 24%, transparent),
-      0 0 7px 1px var(--go-key-glow);
+      inset 0 0 16px color-mix(in srgb, var(--go-key-accent) 28%, transparent),
+      0 -1.5px 3.5px 0 var(--go-key-glow);
   }
   50% {
     box-shadow:
-      0 0 0 2px rgba(5, 8, 14, 0.98),
+      0 0 0 1.5px rgba(5, 8, 14, 0.98),
       inset 0 0 0 1.5px rgba(5, 8, 14, 0.86),
-      inset 0 0 20px color-mix(in srgb, var(--go-key-accent) 38%, transparent),
-      0 0 11px 1.5px var(--go-key-glow);
+      inset 0 0 24px color-mix(in srgb, var(--go-key-accent) 44%, transparent),
+      0 -1.5px 4px 0 var(--go-key-glow);
   }
 }
 
@@ -264,7 +266,7 @@ html.prts-game-overlay #root {
   border-color: var(--go-accent);
   border-style: solid;
   border-width: 0;
-  filter: drop-shadow(0 0 2px rgba(5, 8, 14, 0.98)) drop-shadow(0 0 6px var(--go-accent));
+  filter: drop-shadow(0 0 1.5px rgba(5, 8, 14, 0.96)) drop-shadow(0 -1px 3px var(--go-accent));
 }
 
 .go-corner.is-tl {
@@ -284,7 +286,7 @@ html.prts-game-overlay #root {
 }
 
 .go-corner.is-bl {
-  bottom: clamp(-4.5px, calc(-4px * var(--go-scale, 1)), -3px);
+  bottom: clamp(-3px, calc(-2.5px * var(--go-scale, 1)), -2px);
   left: clamp(-4.5px, calc(-4px * var(--go-scale, 1)), -3px);
   border-bottom-width: clamp(3.2px, calc(4.5px * var(--go-scale, 1)), 5px);
   border-left-width: clamp(3.2px, calc(4.5px * var(--go-scale, 1)), 5px);
@@ -292,7 +294,7 @@ html.prts-game-overlay #root {
 }
 
 .go-corner.is-br {
-  bottom: clamp(-4.5px, calc(-4px * var(--go-scale, 1)), -3px);
+  bottom: clamp(-3px, calc(-2.5px * var(--go-scale, 1)), -2px);
   right: clamp(-4.5px, calc(-4px * var(--go-scale, 1)), -3px);
   border-bottom-width: clamp(3.2px, calc(4.5px * var(--go-scale, 1)), 5px);
   border-right-width: clamp(3.2px, calc(4.5px * var(--go-scale, 1)), 5px);

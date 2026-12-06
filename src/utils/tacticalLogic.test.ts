@@ -5,17 +5,21 @@ import { existsSync } from 'node:fs';
 import { COMMUNITY_COMPS } from '../data/communityComps';
 import {
   ALL_BANNABLE_OPERATOR_NAMES,
+  COVENANT_SEARCH_ALIASES,
   classifyBannedOperators,
   directionToRadians,
   evaluateCompUnderBans,
   extractConciseEffectBadges,
   filterCovenantGuides,
+  getCovenantSearchTokens,
   getRecommendedPaceForRound,
   getStageRiskSummary,
   IMAGE3_DEFAULT_BAN_STATE,
   isCovenantRecommendedForComp,
   isInsideBossDangerZone,
   isOperatorUnavailableInMatch,
+  matchCovenantsByQuery,
+  matchesCovenantQuery,
   normalizeBanOperatorName,
   rankCompsByBanState,
   VISIBLE_BAN_OPERATORS,
@@ -1010,4 +1014,57 @@ test('harmony-boosted 3-stack workshop comps trigger isHarmonyCollapse when 调�
   const genuineEval = evaluateCompUnderBans(genuineThreeCoreComp, { bannedCovenants: ['调和'], bannedOperators: [] });
   assert.equal(genuineEval.status, 'optimal');
   assert.ok(!genuineEval.blockedReasons.some(r => r.includes('多组2人核心盟约无法激活')));
+});
+
+test('all 26 covenants support full pinyin and pinyin initials search', () => {
+  const all26 = [...ALL_CORE_COVENANT_NAMES, ...ALL_SUB_COVENANT_NAMES];
+  assert.equal(all26.length, 26);
+
+  for (const cov of all26) {
+    assert.ok(
+      Object.hasOwn(COVENANT_SEARCH_ALIASES, cov) && COVENANT_SEARCH_ALIASES[cov].length >= 2,
+      `missing pinyin aliases for covenant: ${cov}`,
+    );
+    assert.ok(matchesCovenantQuery(cov, cov), `chinese exact match failed for ${cov}`);
+    for (const alias of COVENANT_SEARCH_ALIASES[cov]) {
+      assert.ok(
+        matchesCovenantQuery(cov, alias),
+        `alias "${alias}" did not match covenant "${cov}"`,
+      );
+      assert.ok(
+        matchCovenantsByQuery(alias).includes(cov),
+        `matchCovenantsByQuery("${alias}") did not include "${cov}"`,
+      );
+    }
+    const tokens = getCovenantSearchTokens(cov);
+    assert.ok(tokens.includes(cov));
+  }
+
+  // Explicit blind-test high-frequency queries
+  assert.deepEqual(matchCovenantsByQuery('kxm'), ['卡西米尔']);
+  assert.deepEqual(matchCovenantsByQuery('KXME'), ['卡西米尔']);
+  assert.deepEqual(matchCovenantsByQuery('kaximier'), ['卡西米尔']);
+  assert.ok(matchCovenantsByQuery('xlg').includes('谢拉格'));
+  assert.ok(matchCovenantsByQuery('xlg').includes('叙拉古'));
+  assert.deepEqual(matchCovenantsByQuery('wss'), ['乌萨斯']);
+  assert.deepEqual(matchCovenantsByQuery('ltny'), ['莱塔尼亚']);
+  assert.deepEqual(matchCovenantsByQuery('srg'), ['萨尔贡']);
+  assert.deepEqual(matchCovenantsByQuery('seg'), ['萨尔贡']);
+  assert.deepEqual(matchCovenantsByQuery('wdly'), ['维多利亚']);
+  assert.deepEqual(matchCovenantsByQuery('ybly'), ['伊比利亚']);
+  assert.deepEqual(matchCovenantsByQuery('age'), ['阿戈尔']);
+  assert.deepEqual(matchCovenantsByQuery('yan'), ['炎']);
+  assert.deepEqual(matchCovenantsByQuery('jz'), ['精准']);
+  assert.deepEqual(matchCovenantsByQuery('as'), ['奥术']);
+  assert.deepEqual(matchCovenantsByQuery('xfgy'), ['协防干员']);
+  assert.deepEqual(matchCovenantsByQuery('tzr'), ['投资人']);
+
+  // Formatted comp covenant label (e.g. "3卡西米尔（刚需）") matches pinyin initials too
+  assert.ok(matchesCovenantQuery('3卡西米尔（刚需）', 'kxm'));
+  assert.ok(!matchesCovenantQuery('3乌萨斯（刚需）', 'kxm'));
+
+  // VISIBLE_BAN_OPERATORS searchIndex includes covenant pinyin tokens
+  const nearl = VISIBLE_BAN_OPERATORS.find(op => op.bonds.includes('卡西米尔'));
+  assert.ok(nearl, 'expected at least one Kazimierz operator in VISIBLE_BAN_OPERATORS');
+  assert.ok(nearl!.searchIndex.includes('kxm') && nearl!.searchIndex.includes('kaximier'));
 });

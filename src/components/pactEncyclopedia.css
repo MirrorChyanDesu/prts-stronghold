@@ -1509,12 +1509,19 @@
 
 .pe-modal-op-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
   gap: 8px;
 }
 
 .pe-modal-op-grid.is-wide {
-  grid-template-columns: repeat(auto-fill, minmax(166px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+}
+
+.pe-modal-op-name-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
 }
 
 .pe-modal-op-tile {
@@ -1747,6 +1754,242 @@
   font-size: 13px;
 }
 
+.pe-empty-search-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 22px 16px;
+  margin-top: 8px;
+  border: 1px solid rgba(255, 230, 0, 0.38);
+  border-left: 3px solid #ffe600;
+  border-radius: 2px;
+  background: rgba(255, 230, 0, 0.06);
+  color: #e2e8f0;
+  font-size: 13px;
+  text-align: center;
+}
+
+.pe-empty-search-head,
+.pe-empty-search-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.pe-empty-search-ico,
+.pe-empty-search-kw {
+  color: #ffe600;
+  flex-shrink: 0;
+}
+
+.pe-modal-title {
+  font-size: 17px;
+  color: #ffe600;
+}
+
+.pe-drawer-title {
+  font-size: 15px;
+  color: #ffe600;
+}
+
+.pe-drawer-accent-num {
+  color: #ffe600;
+}
+
+.pe-drawer-bond-cnt {
+  font-size: 11px;
+  color: #8b95a5;
+}
+
+.pe-drawer-bond-cnt.is-selected {
+  color: #ffe600;
+}
+
+.pe-drawer-subcard {
+  padding: 7px 9px;
+  background: #13171f;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 2px;
+  font-size: 12px;
+}
+
+.pe-grade-box {
+  padding: 8px 10px;
+  background: #13171f;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+}
+
+.pe-grade-box.is-elite {
+  background: rgba(255, 230, 0, 0.06);
+  border-color: rgba(255, 230, 0, 0.34);
+}
+
+.pe-grade-box-label {
+  font-size: 10.5px;
+  color: #94a3b8;
+  margin-bottom: 5px;
+  font-weight: 700;
+}
+
+.pe-grade-box-label.is-elite {
+  color: #ffe600;
+}
+
+.pe-skill-card {
+  padding: 8px 10px;
+  background: #13171f;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 2px;
+}
+
+.pe-skill-card.is-default {
+  background: rgba(0, 229, 255, 0.06);
+  border-color: rgba(0, 229, 255, 0.42);
+}
+
+.pe-skill-lvl-tag {
+  color: #ffe600;
+  margin-right: 6px;
+}
+
+.pe-enemy-stage-sub {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  line-height: 1.3;
+}
+
+.pe-enemy-stage-sub.is-hidden-boss {
+  color: #c4b5fd;
+}
+
+/* 桌面端透传，移动端折叠次级筛选栏 */
+.pe-toolbar-primary,
+.pe-toolbar-secondary {
+  display: contents;
+}
+
+.pe-mobile-filter-toggle,
+.pe-mobile-ban-toggle {
+  display: none;
+}
+
+.pe-filter-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--tt-accent, #ffe600);
+  color: var(--tt-accent-fg, #0b0d11);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.pe-caret {
+  transition: transform 0.16s ease;
+}
+
+.pe-caret.is-open {
+  transform: rotate(180deg);
+}
+
+/* Closure 主题抽屉/弹窗内部去纯黑补丁与霓虹高光（桌面 & 网页 /wiki 通用） */
+html[data-theme="closure"] .pe-drawer,
+html[data-theme="closure"] .pe-modal {
+  background: linear-gradient(180deg, #131845 0%, #0d1234 100%);
+  border-color: #4960ff;
+}
+
+html[data-theme="closure"] .pe-drawer-head,
+html[data-theme="closure"] .pe-modal-head,
+html[data-theme="closure"] .pe-modal-foot {
+  background: #0e1336;
+  border-color: #2b3ef0;
+}
+
+html[data-theme="closure"] .pe-drawer-block,
+html[data-theme="closure"] .pe-modal-formula,
+html[data-theme="closure"] .pe-modal-tier-group {
+  background: #10163b;
+  border-color: rgba(92, 114, 255, 0.34);
+}
+
+html[data-theme="closure"] .pe-drawer-subcard,
+html[data-theme="closure"] .pe-grade-box,
+html[data-theme="closure"] .pe-skill-card,
+html[data-theme="closure"] .pe-drawer-bond-card,
+html[data-theme="closure"] .pe-modal-op-tile {
+  background: #161e4c;
+  border-color: rgba(92, 114, 255, 0.38);
+}
+
+html[data-theme="closure"] .pe-drawer-bond-card:hover,
+html[data-theme="closure"] .pe-modal-op-tile:hover {
+  background: #1e2864;
+  border-color: #1cf2ff;
+}
+
+html[data-theme="closure"] .pe-drawer-bond-card.is-selected {
+  background: rgba(28, 242, 255, 0.16);
+  border-color: #1cf2ff;
+  color: #e0fcff;
+}
+
+html[data-theme="closure"] .pe-grade-box.is-elite {
+  background: rgba(255, 46, 147, 0.12);
+  border-color: rgba(255, 46, 147, 0.52);
+}
+
+html[data-theme="closure"] .pe-grade-box-label.is-elite {
+  color: #ff7ec4;
+}
+
+html[data-theme="closure"] .pe-skill-card.is-default {
+  background: rgba(28, 242, 255, 0.11);
+  border-color: rgba(28, 242, 255, 0.52);
+}
+
+html[data-theme="closure"] .pe-drawer-block h4,
+html[data-theme="closure"] .pe-modal-title,
+html[data-theme="closure"] .pe-drawer-title,
+html[data-theme="closure"] .pe-drawer-accent-num,
+html[data-theme="closure"] .pe-drawer-bond-cnt.is-selected,
+html[data-theme="closure"] .pe-skill-lvl-tag {
+  color: #1cf2ff;
+}
+
+html[data-theme="closure"] .pe-close-btn {
+  background: #161e4c;
+  border-color: #4960ff;
+  color: #eef3ff;
+}
+
+html[data-theme="closure"] .pe-close-btn:hover {
+  border-color: #1cf2ff;
+  color: #1cf2ff;
+}
+
+html[data-theme="closure"] .pe-empty-search-box {
+  background: #10163b;
+  border-color: rgba(28, 242, 255, 0.42);
+  border-left-color: #1cf2ff;
+}
+
+html[data-theme="closure"] .pe-empty-search-ico,
+html[data-theme="closure"] .pe-empty-search-kw {
+  color: #1cf2ff;
+}
+
 /* 1024×700 窄屏兼容 */
 @media (max-width: 1120px) {
   .pe-sidebar {
@@ -1779,6 +2022,53 @@
 
 /* 手机窄屏抽屉/弹窗安全间距与可滑动敌方表格适配 */
 @media (max-width: 640px) {
+  .pe-header {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .pe-ops-toolbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .pe-toolbar-primary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+  }
+  .pe-toolbar-primary .pe-stat-headline {
+    margin-right: auto;
+  }
+  .pe-mobile-filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .pe-mobile-ban-toggle {
+    display: inline-flex;
+  }
+  .pe-toolbar-secondary {
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed rgba(148, 163, 184, 0.24);
+  }
+  .pe-ops-toolbar.is-mobile-expanded .pe-toolbar-secondary {
+    display: flex;
+  }
+  .pe-ops-toolbar .pe-toolbar-left,
+  .pe-ops-toolbar .pe-toolbar-right {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   .pe-drawer {
     width: min(440px, 92vw);
   }

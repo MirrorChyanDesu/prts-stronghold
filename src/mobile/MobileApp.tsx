@@ -1684,7 +1684,26 @@ export default function MobileApp() {
         </section>
       </div>
     )}
-    {lanModal && <div className="m-modal-backdrop" onClick={() => setLanModal(false)}><section className="m-confirm m-lan-modal" role="dialog" aria-modal="true" aria-label="无线副屏配对" onClick={e => e.stopPropagation()}><button className="m-icon-button m-close" aria-label="关闭无线副屏设置" onClick={() => setLanModal(false)}><X size={18} /></button><h2>无线 / USB 副屏与平板投屏</h2><MobileLanPanel sharedLan={lanSync.lan} onConnect={lanSync.connect} onDisconnect={lanSync.disconnect} sharedHost={lanHost.hostState} hostSupported={lanHost.supported} onToggleHost={lanHost.setEnabled} onRefreshHostPin={lanHost.refreshPin} /></section></div>}
+    {lanModal && (
+      <div className="m-modal-backdrop" onClick={() => setLanModal(false)}>
+        <section className="m-confirm m-lan-modal" role="dialog" aria-modal="true" aria-label="无线副屏配对" onClick={e => e.stopPropagation()}>
+          <div className="m-lan-modal-head">
+            <h2>无线 / USB 副屏与平板投屏</h2>
+            <button type="button" className="m-icon-button m-close" aria-label="关闭无线副屏设置" onClick={() => setLanModal(false)}><X size={18} /></button>
+          </div>
+          <MobileLanPanel
+            defaultExpanded
+            sharedLan={lanSync.lan}
+            onConnect={lanSync.connect}
+            onDisconnect={lanSync.disconnect}
+            sharedHost={lanHost.hostState}
+            hostSupported={lanHost.supported}
+            onToggleHost={lanHost.setEnabled}
+            onRefreshHostPin={lanHost.refreshPin}
+          />
+        </section>
+      </div>
+    )}
     {resetPrompt && <div className="m-modal-backdrop"><section className="m-confirm" role="dialog" aria-modal="true" aria-label="开始新局"><h2>开始新的一局？</h2><p>将清空本局 Ban、已抓干员打卡与各方案回合进度（收藏阵容会保留）。</p><div className="m-two-buttons"><button className="m-secondary" onClick={() => setResetPrompt(false)}>继续本局</button><button className="m-primary" onClick={startNewMatch}>开始新局</button></div></section></div>}
     {image && <section className="m-image-modal" role="dialog" aria-modal="true" aria-label={image.title}><header><button className="m-icon-button" aria-label="关闭原图" onClick={() => setImage(null)}><X /></button><strong>{image.title}</strong><button className="m-secondary" onClick={() => setZoom(zoom >= 250 ? 100 : zoom + 50)}>{zoom}%</button></header><div className="m-image-scroll"><img src={image.url} alt={image.title} style={{ width: `${zoom}%`, maxWidth: 'none' }} /></div><p>拖动查看长图 · 点击比例放大 · 支持双指缩放</p></section>}
     <PlazaAuthModal

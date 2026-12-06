@@ -564,43 +564,209 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-top-btn.is-alert {
   background: var(--mtt-accent-soft);
   color: var(--mtt-accent);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-seat-card.is-self {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-seat-card.is-self,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-seat-card.is-self {
   background: var(--mtt-accent-soft);
   border-color: var(--mtt-accent);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-me-tag {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-me-tag,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-me-tag,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-seg button.is-active {
   background: var(--mtt-accent);
   color: var(--mtt-accent-fg);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-stepper button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-stepper button {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-accent);
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-panel-head,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-panel-head,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-matrix-table th.is-self-col,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-matrix-table th.is-self-col,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-boss-name.is-self,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-boss-name.is-self,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-boss-panel.is-full-brand .mlite-boss-name.is-self,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-legacy-manual-report > summary::after {
   color: var(--mtt-accent);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-leak-panel .mlite-panel-head {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-leak-panel .mlite-panel-head,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-leak-panel .mlite-panel-head {
   color: #fdba74;
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-boss-panel .mlite-panel-head {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-boss-panel .mlite-panel-head,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-boss-panel .mlite-panel-head {
   color: #fca5a5;
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-link-btn {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-link-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-link-btn {
   border-color: var(--mtt-accent-border);
   background: var(--mtt-accent-soft);
   color: var(--mtt-accent);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-wave-row.is-next1 {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-tier-badge,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-bond-chip.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-bond-more {
+  border-color: var(--mtt-accent-border);
+  background: var(--mtt-accent-soft);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-bond-chip,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-enemy-chip,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-pill {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-track {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-wave-row {
+  background: var(--mtt-elevated);
+  border-left-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-wave-badge {
+  background: var(--mtt-surface);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-wave-row.is-next1,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-wave-row.is-next1 {
   background: var(--mtt-accent-soft);
   border-left-color: var(--mtt-accent);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-wave-row.is-next1 .mlite-wave-badge {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-wave-row.is-next1 .mlite-wave-badge,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-full-brand .mlite-wave-row.is-next1 .mlite-wave-badge {
   background: var(--mtt-accent);
   color: var(--mtt-accent-fg);
+}
+html[data-theme="protocol"] .mlite-wave-row.is-next2 {
+  background: rgba(235, 185, 53, 0.1);
+  border-left-color: #ebb935;
+}
+html[data-theme="protocol"] .mlite-wave-row.is-next2 .mlite-wave-badge {
+  background: #233c38;
+  color: #ebb935;
+}
+/* Purify Ursus warm rust-brown / crimson-gold on stepper, covenant badges, "预 R10" & tables */
+html[data-theme="ursus"] .mlite-stepper button,
+html[data-theme="ursus"] .mlite-full-brand .mlite-stepper button {
+  background: #271e1a;
+  border-color: #54392e;
+  color: #f29b24;
+}
+html[data-theme="ursus"] .mlite-tier-badge {
+  background: rgba(242, 155, 36, 0.16);
+  border-color: rgba(242, 155, 36, 0.52);
+  color: #f6bd60;
+}
+html[data-theme="ursus"] .mlite-bond-chip {
+  background: #221814;
+  border-color: #4d352b;
+  color: #d8c2ae;
+}
+html[data-theme="ursus"] .mlite-bond-chip.is-active {
+  background: rgba(242, 155, 36, 0.16);
+  border-color: rgba(242, 155, 36, 0.56);
+  color: #f9c76b;
+}
+html[data-theme="ursus"] .mlite-bond-more {
+  background: rgba(204, 65, 37, 0.2);
+  border-color: rgba(242, 155, 36, 0.55);
+  color: #f29b24;
+}
+html[data-theme="ursus"] .mlite-wave-row.is-next2 {
+  background: rgba(204, 65, 37, 0.16);
+  border-left-color: #cc4125;
+}
+html[data-theme="ursus"] .mlite-wave-row.is-next2 .mlite-wave-badge {
+  background: #4a2318;
+  color: #f6bd60;
+}
+html[data-theme="ursus"] .mlite-wave-row.is-cur {
+  background: rgba(242, 155, 36, 0.16);
+  border-left-color: #f29b24;
+}
+html[data-theme="ursus"] .mlite-wave-row.is-cur .mlite-wave-badge {
+  background: #f29b24;
+  color: #180f0a;
+}
+html[data-theme="ursus"] .m-plan-diff {
+  background: rgba(204, 65, 37, 0.18);
+  border-color: #5a382c;
+  color: #f6bd60;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-matrix-table th {
+  background: var(--mtt-elevated);
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-matrix-table th,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-matrix-table td {
+  border-bottom-color: var(--mtt-line-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-op-ban-fold,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-op-picker-btn {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-op-ban-tabs button[aria-selected="true"] {
+  border-color: var(--mtt-accent);
+  background: var(--mtt-accent-soft);
+  color: var(--mtt-accent);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-legacy-manual-report {
   background: var(--mtt-card-bg);
   border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-card.m-lan-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-card.m-lan-card {
+  background: var(--mtt-surface);
+  border-color: var(--mtt-line);
+  border-left: 3px solid var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-card.m-lan-card.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-card.m-lan-card.is-active {
+  border-left-color: #34d399;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-role-tabs,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-lan-role-tabs {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-role-tab,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-lan-role-tab {
+  color: var(--mtt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-role-tab[aria-selected="true"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-lan-role-tab[aria-selected="true"] {
+  background: var(--mtt-accent-soft);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-usb-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-lan-usb-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-ip-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-lan-ip-btn {
+  background: var(--mtt-elevated);
+  border-color: var(--mtt-accent-border);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-host-status,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-host-box,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-lan-host-status,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-lan-host-box {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-pin-box,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-lan-pin-box {
+  background: var(--mtt-accent-soft);
+  border-color: var(--mtt-accent-border);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-pin-code,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-root .m-lan-modal .m-lan-pin-code {
+  color: var(--mtt-accent);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-modal .m-input {
   background: var(--mtt-canvas);
@@ -873,6 +1039,25 @@ html[data-theme="endfield"] .mlite-legacy-manual-report {
   background: #131519;
   border-color: #2b303a;
 }
+html[data-theme="endfield"] .mlite-bond-chip,
+html[data-theme="endfield"] .mlite-enemy-chip,
+html[data-theme="endfield"] .mlite-pill,
+html[data-theme="endfield"] .mlite-wave-row {
+  background: #171a20;
+  border-color: #2e3440;
+}
+html[data-theme="endfield"] .mlite-track {
+  background: #0b0c0e;
+  border-color: #252a34;
+}
+html[data-theme="endfield"] .mlite-matrix-table th {
+  background: #171a20;
+  color: #9ca3af;
+}
+html[data-theme="endfield"] .mlite-matrix-table th,
+html[data-theme="endfield"] .mlite-matrix-table td {
+  border-bottom-color: #252a34;
+}
 html[data-theme="endfield"] .mlite-panel-head {
   color: #ffe600;
 }
@@ -940,15 +1125,111 @@ html[data-theme="endfield"] .mlite-boss-name.is-self,
 html[data-theme="endfield"] .mlite-legacy-manual-report > summary::after {
   color: #ffe600;
 }
+html[data-theme="endfield"] .m-sysmenu-card,
+html[data-theme="endfield"] .m-confirm,
+html[data-theme="endfield"] .m-update-dialog {
+  background: #111317;
+  border-color: #2c313b;
+  color: #f3f4f6;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.78);
+}
+html[data-theme="endfield"] .m-sysmenu-head h2 {
+  color: #f3f4f6;
+}
+html[data-theme="endfield"] .m-sysmenu-account,
+html[data-theme="endfield"] .m-sysmenu-theme-row,
+html[data-theme="endfield"] .m-sysmenu-item {
+  background: #171a20;
+  border-color: #2d333f;
+  color: #f3f4f6;
+}
+html[data-theme="endfield"] .m-sysmenu-row-label {
+  color: #d1d5db;
+}
+html[data-theme="endfield"] .m-sysmenu-account-meta small {
+  color: #9ca3af;
+}
+html[data-theme="endfield"] .m-sysmenu-avatar {
+  background: rgba(255, 230, 0, 0.14);
+  border-color: rgba(255, 230, 0, 0.45);
+  color: #ffe600;
+}
+html[data-theme="endfield"] .m-sysmenu-theme-seg,
+html[data-theme="endfield"] .m-sysmenu-font-seg,
+html[data-theme="endfield"] .m-season-seg {
+  background: #0b0c0e;
+  border-color: #2b303a;
+}
+html[data-theme="endfield"] .m-sysmenu-theme-seg button,
+html[data-theme="endfield"] .m-sysmenu-font-seg button,
+html[data-theme="endfield"] .m-season-seg button {
+  color: #9ca3af;
+}
+html[data-theme="endfield"] .m-sysmenu-badge {
+  background: rgba(255, 255, 255, 0.08);
+  color: #d1d5db;
+}
+html[data-theme="endfield"] .m-share-btn {
+  border-color: rgba(255, 230, 0, 0.48);
+  background: rgba(255, 230, 0, 0.12);
+  color: #ffe600;
+}
 html[data-theme="endfield"] .m-confirm.m-lan-modal {
-  background: #131519;
+  background: #111317;
   border-color: rgba(255, 230, 0, 0.42);
   color: #f3f4f6;
 }
-html[data-theme="endfield"] .m-lan-modal .m-card {
+html[data-theme="endfield"] .m-lan-modal .m-card,
+html[data-theme="endfield"] .m-card.m-lan-card {
   background: #171a20;
   border-color: #2e3440;
   color: #f3f4f6;
+}
+html[data-theme="endfield"] .m-card.m-lan-card,
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-card.m-lan-card {
+  border-left: 3px solid #ffe600;
+}
+html[data-theme="endfield"] .m-card.m-lan-card.is-active,
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-card.m-lan-card.is-active {
+  border-left-color: #34d399;
+}
+html[data-theme="endfield"] .m-lan-role-tabs,
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-lan-role-tabs {
+  background: #0b0c0e;
+  border-color: #2b303a;
+}
+html[data-theme="endfield"] .m-lan-role-tab,
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-lan-role-tab {
+  color: #9ca3af;
+}
+html[data-theme="endfield"] .m-lan-role-tab[aria-selected="true"],
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-lan-role-tab[aria-selected="true"] {
+  background: rgba(255, 230, 0, 0.16);
+  color: #ffe600;
+}
+html[data-theme="endfield"] .m-lan-usb-btn,
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-lan-usb-btn,
+html[data-theme="endfield"] .m-lan-ip-btn,
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-lan-ip-btn {
+  background: #1c2028;
+  border-color: rgba(255, 230, 0, 0.45);
+  color: #ffe600;
+}
+html[data-theme="endfield"] .m-lan-host-status,
+html[data-theme="endfield"] .m-lan-host-box,
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-lan-host-status,
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-lan-host-box {
+  background: #0d0f13;
+  border-color: #2e3440;
+}
+html[data-theme="endfield"] .m-lan-pin-box,
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-lan-pin-box {
+  background: rgba(255, 230, 0, 0.08);
+  border-color: rgba(255, 230, 0, 0.4);
+}
+html[data-theme="endfield"] .m-lan-pin-code,
+html[data-theme="endfield"] .mlite-root .m-lan-modal .m-lan-pin-code {
+  color: #ffe600;
 }
 html[data-theme="endfield"] .m-lan-modal .m-input {
   background: #0b0c0e;

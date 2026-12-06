@@ -870,9 +870,15 @@ export function PlazaFeaturesShowcase({
                     <Upload size={14} />
                     <span>一键粘贴分享码</span>
                   </button>
-                  <button type="button" className="wp-cyan-btn" onClick={() => onNavigate('/workshop')}>
+                  <button
+                    type="button"
+                    className="wp-cyan-btn wp-cta-desktop-only"
+                    title="在线配阵工坊仅支持桌面端浏览器"
+                    onClick={() => onNavigate('/workshop')}
+                  >
                     <Wrench size={14} />
                     <span>进入在线配阵</span>
+                    <em className="wp-cta-pc-tag" aria-hidden="true">PC</em>
                   </button>
                 </div>
               </div>
@@ -1023,7 +1029,7 @@ export function PlazaDownloadSection({ onCopied }: { onCopied?(msg: string): voi
     <section id="download" className="wp-download-sec wp-reveal" aria-label="客户端与群文件下载">
       <div className="wp-dl-baseline">
         <span className="wp-dl-baseline-dot" aria-hidden="true" />
-        <strong>客户端 v2.2.0 正式版 · 应用内自动热更新 · 当前数据：序列 I</strong>
+        <strong>客户端 v3.0.1 正式版 · 应用内自动热更新 · 当前数据：序列 I</strong>
       </div>
 
       <div className="wp-dl-channels is-home">

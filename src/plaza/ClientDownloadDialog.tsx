@@ -70,8 +70,14 @@ export function ClientDownloadDialog({
   };
 
   return (
-    <DesktopDialog title="获取 PRTS Stronghold 客户端" onClose={onClose}>
+    <DesktopDialog
+      title="获取 PRTS Stronghold 客户端"
+      onClose={onClose}
+      dialogClassName="wp-flex-dialog wp-dl-dialog-shell"
+      contentClassName="wp-dl-dialog-content"
+    >
       <div className="wp-dl-modal">
+        <div className="wp-dl-scroll">
         <div className="wp-dl-notice" role="note">
           <div className="wp-dl-notice-head">
             <Info size={16} />
@@ -164,7 +170,7 @@ export function ClientDownloadDialog({
             <ul>
               <li><Check size={13} />极简纯战报 + 牌库抽卡概率监测</li>
               <li><Check size={13} />置顶穿透微缩 HUD 与 MuMu 极简窄条贴边</li>
-              <li><Check size={13} />独立签名发布，剥离攻略与副屏，专注轻量化战报</li>
+              <li><Check size={13} />独立签名发布，剥离攻略与禁选识别，保留全量实时战报与无线副屏</li>
             </ul>
           </article>
 
@@ -182,6 +188,7 @@ export function ClientDownloadDialog({
               <li><Check size={13} />全端互通 <code>PRTS#</code> 13 字云端短码</li>
             </ul>
           </article>
+        </div>
         </div>
 
         <div className="wp-dl-actions">

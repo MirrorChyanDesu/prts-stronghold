@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Activity, ChevronDown, ChevronRight, Cpu, Flame, HeartPulse, Shield, Skull, Sparkles, Swords, Users } from 'lucide-react';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
@@ -88,7 +88,7 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
     const { top: yTop, ticks } = niceTicks(maxDmg, 3);
     const width = 560;
     const height = 164;
-    const padL = 44;
+    const padL = 50;
     const padR = 14;
     const padT = 18;
     const padB = 26;
@@ -156,7 +156,7 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
 
   const width = 580;
   const height = 176;
-  const padL = 46;
+  const padL = 50;
   const padR = 16;
   const padT = 22;
   const padB = 26;
@@ -229,8 +229,8 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
         {avgY !== null && avgDps !== null && (
           <g>
             <line x1={padL} y1={avgY} x2={width - padR} y2={avgY} stroke={chart.ochre} strokeWidth="1.2" strokeDasharray="5 4" opacity="0.9" />
-            <rect x={width - padR - 86} y={avgY - 15} width="84" height="13" rx="1.5" fill={chart.badgeBg} stroke={chart.ochre} strokeOpacity="0.55" strokeWidth="0.8" />
-            <text x={width - padR - 44} y={avgY - 5.5} textAnchor="middle" fill={chart.ochreBright} fontSize="9.2" fontWeight="600" fontFamily={PRTS_FONT_NUM}>
+            <rect x={width - padR - 94} y={avgY - 15} width="92" height="13" rx="1.5" fill={chart.badgeBg} stroke={chart.ochre} strokeOpacity="0.55" strokeWidth="0.8" />
+            <text x={width - padR - 48} y={avgY - 5.5} textAnchor="middle" fill={chart.ochreBright} fontSize="9.2" fontWeight="600" fontFamily={PRTS_FONT_NUM}>
               均值 {formatAxisNumber(avgDps)}/s
             </text>
           </g>
@@ -287,10 +287,11 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
   );
 }
 
-function CompositionDonut({ operators, totalDamage, metric, chart }: {
+function CompositionDonut({ operators, totalDamage, metric, midstream = false, chart }: {
   operators: OperatorTelemetry[];
   totalDamage: number;
   metric: TelemetryMetricMode;
+  midstream?: boolean;
   chart: ThemeChartPalette;
 }) {
   if (totalDamage <= 0 || !operators.length) return null;
@@ -306,6 +307,11 @@ function CompositionDonut({ operators, totalDamage, metric, chart }: {
     if (arts > 0) slices.push({ label: '法术', value: arts, color: chart.blue });
     if (elem > 0) slices.push({ label: '元素', value: elem, color: chart.ochre });
     if (trueD > 0) slices.push({ label: '真实', value: trueD, color: chart.crimson });
+    const chanSum = phys + arts + elem + trueD;
+    const uncategorized = totalDamage - chanSum;
+    if (uncategorized > 0 && uncategorized >= Math.max(1, totalDamage * 0.005)) {
+      slices.push({ label: '未细分', value: uncategorized, color: chart.slate });
+    }
   } else {
     const top = operators.slice(0, 5);
     top.forEach((op, idx) => {
@@ -355,7 +361,7 @@ function CompositionDonut({ operators, totalDamage, metric, chart }: {
             );
           })}
           <text x={cx} y={cy - 2} textAnchor="middle" fill={chart.labelStrong} fontSize="12" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
-            {formatTelemetryTotal(sum)}
+            {formatTelemetryTotal(totalDamage, midstream)}
           </text>
           <text x={cx} y={cy + 12} textAnchor="middle" fill={chart.labelMuted} fontSize="8.5" fontFamily={PRTS_FONT_SANS}>
             {metric === 'healing' ? '累计治疗' : '累计输出'}
@@ -418,17 +424,22 @@ function SegmentedEnergyBar({ op, maxValue, metric, rank = 0, chart }: {
       </div>
     );
   }
-  const scale = Math.min(100, (total / maxValue) * 100) / chanSum;
+  const uncategorized = total - chanSum;
+  const hasUncategorized = uncategorized >= Math.max(1, total * 0.01);
+  const denom = hasUncategorized ? total : chanSum;
+  const scale = Math.min(100, (total / maxValue) * 100) / denom;
   const physW = op.physical * scale;
   const artsW = op.arts * scale;
   const elemW = op.elemental * scale;
   const trueW = op.trueDamage * scale;
+  const restW = hasUncategorized ? uncategorized * scale : 0;
   return (
     <div className="d-tele-bar-track" aria-hidden="true">
       {physW > 0 && <span className="d-tele-seg is-phys" style={{ width: `${physW}%`, background: '#E2E8F0' }} title={`物理 ${formatTelemetryTotal(op.physical)}`} />}
       {artsW > 0 && <span className="d-tele-seg is-arts" style={{ width: `${artsW}%`, background: chart.blue }} title={`法术 ${formatTelemetryTotal(op.arts)}`} />}
       {elemW > 0 && <span className="d-tele-seg is-elem" style={{ width: `${elemW}%`, background: chart.ochre }} title={`元素 ${formatTelemetryTotal(op.elemental)}`} />}
       {trueW > 0 && <span className="d-tele-seg is-true" style={{ width: `${trueW}%`, background: chart.crimson }} title={`真实 ${formatTelemetryTotal(op.trueDamage)}`} />}
+      {restW > 0 && <span className="d-tele-seg" style={{ width: `${restW}%`, background: chart.slate }} title={`未细分 ${formatTelemetryTotal(uncategorized)}`} />}
     </div>
   );
 }
@@ -529,8 +540,31 @@ export function SeatLineupsStrip({ report, lineups, solo }: {
 }
 
 export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
-  const themeId = useDesktopTheme();
-  const chart = getThemeChartPalette(themeId);
+  const desktopThemeId = useDesktopTheme();
+  const [domThemeId, setDomThemeId] = useState<string>(() => (
+    typeof document !== 'undefined' && document.documentElement.dataset.theme
+      ? document.documentElement.dataset.theme
+      : desktopThemeId
+  ));
+  useEffect(() => {
+    setDomThemeId(
+      typeof document !== 'undefined' && document.documentElement.dataset.theme
+        ? document.documentElement.dataset.theme
+        : desktopThemeId,
+    );
+  }, [desktopThemeId]);
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const sync = () => {
+      const next = document.documentElement.dataset.theme;
+      if (next) setDomThemeId(next);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+  const chart = getThemeChartPalette(domThemeId);
   const [caliber, setCaliber] = useState<TelemetryCaliber>('active');
   const [metric, setMetric] = useState<TelemetryMetricMode>('damage');
   const [selectedRound, setSelectedRound] = useState<number | 'live'>('live');
@@ -731,7 +765,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
       {visibleOps.length > 0 && (
         <div className="d-tele-charts-grid">
           <DpsAreaChart timeline={timeline} operators={visibleOps} avgDps={avgDps} chart={chart} />
-          <CompositionDonut operators={visibleOps} totalDamage={totalMetricSum} metric={metric} chart={chart} />
+          <CompositionDonut operators={visibleOps} totalDamage={totalMetricSum} metric={metric} midstream={midstream} chart={chart} />
         </div>
       )}
 

@@ -692,6 +692,7 @@ export default function TelemetryMobileApp() {
               <button type="button" className="mlite-top-btn" aria-label="关闭无线副屏设置" onClick={() => setLanModal(false)}><X size={14} /></button>
             </div>
             <MobileLanPanel
+              defaultExpanded
               sharedLan={lanSync.lan}
               onConnect={lanSync.connect}
               onDisconnect={lanSync.disconnect}

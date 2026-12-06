@@ -11,6 +11,7 @@ import React, {
 import { createPortal } from 'react-dom';
 import {
   BookOpen,
+  ChevronDown,
   ChevronRight,
   Crown,
   Filter,
@@ -72,6 +73,7 @@ import { OperatorAvatar } from './OperatorAvatar';
 import { CovenantEmblemSvg } from './StrongholdSvgIcons';
 import { Tactical2DMapView } from './Tactical2DMapView';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
+import { matchCovenantsByQuery, matchesCovenantQuery } from '../utils/tacticalLogic';
 import './pactEncyclopedia.css';
 
 type OperatorAbilityMap = typeof import('./referenceData').operatorAbilities;
@@ -164,6 +166,10 @@ const ENCOUNTER_BY_ENEMY_ID = new Map<string, (typeof BOSS_ENCOUNTERS)[number]>(
   BOSS_ENCOUNTERS.map((enc) => [enc.id, enc]),
 );
 
+const BOSS_BY_ENEMY_ID = new Map<string, PactBoss>(
+  PACT_BOSSES.map((b) => [b.enemyId, b]),
+);
+
 const WEAPON_COUNT_BY_BOND = (() => {
   const map = new Map<string, number>();
   for (const w of PACT_WEAPONS) {
@@ -180,7 +186,7 @@ const STRAT_COUNT_BY_BOND = (() => {
   return map;
 })();
 
-type MergedPactEnemy = PactEnemy & { variantCount: number };
+type MergedPactEnemy = PactEnemy & { variantCount: number; variantIds: string[]; stageSubtitle?: string };
 
 function mergeDuplicatePactEnemies(enemies: readonly PactEnemy[]): MergedPactEnemy[] {
   const map = new Map<string, MergedPactEnemy>();
@@ -189,11 +195,49 @@ function mergeDuplicatePactEnemies(enemies: readonly PactEnemy[]): MergedPactEne
     const existing = map.get(key);
     if (existing) {
       existing.variantCount += 1;
+      existing.variantIds.push(e.id);
     } else {
-      map.set(key, { ...e, variantCount: 1 });
+      map.set(key, { ...e, variantCount: 1, variantIds: [e.id] });
     }
   }
-  return [...map.values()];
+  const merged = [...map.values()];
+  // 为同名但不同面板/阶段的条目（如两行「假想敌：胄」「假想敌：械」及高/低阶常规怪）补充阶段/回合副标
+  const byName = new Map<string, MergedPactEnemy[]>();
+  for (const item of merged) {
+    const bucket = byName.get(item.name) ?? [];
+    bucket.push(item);
+    byName.set(item.name, bucket);
+  }
+  for (const item of merged) {
+    const siblings = byName.get(item.name) ?? [item];
+    const bosses = item.variantIds
+      .map((id) => BOSS_BY_ENEMY_ID.get(id))
+      .filter((b): b is PactBoss => Boolean(b));
+    if (bosses.length > 0) {
+      const hasNormal = bosses.some((b) => !b.isHidden);
+      const hasHidden = bosses.some((b) => b.isHidden);
+      if (hasNormal && hasHidden) {
+        item.stageSubtitle = 'R14 常规 / R15 隐秘首领';
+      } else if (hasHidden) {
+        item.stageSubtitle = 'R15 隐秘首领 · 二阶段/强化';
+      } else if (siblings.length > 1) {
+        item.stageSubtitle = 'R14 常规首领 · 初遇形态';
+      } else {
+        item.stageSubtitle = 'R14 常规首领';
+      }
+      continue;
+    }
+    if (siblings.length > 1) {
+      const sorted = [...siblings].sort((a, b) => b.hp - a.hp || b.atk - a.atk);
+      const rank = sorted.indexOf(item);
+      if (siblings.length === 2) {
+        item.stageSubtitle = rank === 0 ? '后期高阶阶段' : '前期阶段';
+      } else {
+        item.stageSubtitle = `阶段变体 ${rank + 1}`;
+      }
+    }
+  }
+  return merged;
 }
 
 const MERGED_ALL_ENEMIES = mergeDuplicatePactEnemies(PACT_ENEMIES);
@@ -945,6 +989,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window === 'undefined' ? true : window.innerWidth >= 900,
   );
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [selectedBonds, setSelectedBonds] = useState<string[]>([]);
   const [bondMatchMode, setBondMatchMode] = useState<BondMatchMode>('single');
   const [poolFilter, setPoolFilter] = useState<OperatorPoolScope>('all');
@@ -998,6 +1043,22 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const [enemyScope, setEnemyScope] = useState<string>('all');
   const [enemySort, setEnemySort] = useState<'hp' | 'atk' | 'def' | 'res'>('hp');
   const [enemyLimit, setEnemyLimit] = useState(60);
+
+  // 切换图鉴子页签或整页隐藏时自动收起已打开的抽屉/居中弹窗，杜绝跨页遮挡残留
+  useEffect(() => {
+    setDetailOperator(null);
+    setDetailBoss(null);
+    setBondDrawerTarget(null);
+    setCovenantModal(null);
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (visible) return;
+    setDetailOperator(null);
+    setDetailBoss(null);
+    setBondDrawerTarget(null);
+    setCovenantModal(null);
+  }, [visible]);
 
   // Unified Escape stack for Encyclopedia overlays (so higher-priority Lightbox / Auth modals dismiss first)
   const hasEncyclopediaOverlay = Boolean(detailOperator || detailBoss || bondDrawerTarget || covenantModal);
@@ -1064,32 +1125,49 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     setSelectedBonds((prev) => coerceBondsForMatchMode(prev, nextMode));
   }, []);
 
-  const filteredOperators = useMemo(
-    () =>
-      filterPactOperators(PACT_ALL_OPERATORS, {
-        selectedBonds,
-        matchMode: bondMatchMode,
-        pool: poolFilter,
-        query: deferredQuery,
-        triggerKind: triggerFilter,
-        tier: tierFilter,
-        excludeBanned: excludeBannedOps,
-        bannedCovenants,
-        onlyCompNames: null,
-        sortBy,
-      }),
-    [
+  const filteredOperators = useMemo(() => {
+    const base = filterPactOperators(PACT_ALL_OPERATORS, {
       selectedBonds,
-      bondMatchMode,
-      poolFilter,
-      deferredQuery,
-      triggerFilter,
-      tierFilter,
-      excludeBannedOps,
+      matchMode: bondMatchMode,
+      pool: poolFilter,
+      query: deferredQuery,
+      triggerKind: triggerFilter,
+      tier: tierFilter,
+      excludeBanned: excludeBannedOps,
       bannedCovenants,
+      onlyCompNames: null,
       sortBy,
-    ],
-  );
+    });
+    const matchedCovs = matchCovenantsByQuery(deferredQuery);
+    if (matchedCovs.length === 0) return base;
+    const baseIds = new Set(base.map((op) => op.id));
+    const covMatchedSet = new Set(matchedCovs);
+    const allMatchingOtherFilters = filterPactOperators(PACT_ALL_OPERATORS, {
+      selectedBonds,
+      matchMode: bondMatchMode,
+      pool: poolFilter,
+      query: '',
+      triggerKind: triggerFilter,
+      tier: tierFilter,
+      excludeBanned: excludeBannedOps,
+      bannedCovenants,
+      onlyCompNames: null,
+      sortBy,
+    });
+    return allMatchingOtherFilters.filter(
+      (op) => baseIds.has(op.id) || op.bonds.some((b) => covMatchedSet.has(b)),
+    );
+  }, [
+    selectedBonds,
+    bondMatchMode,
+    poolFilter,
+    deferredQuery,
+    triggerFilter,
+    tierFilter,
+    excludeBannedOps,
+    bannedCovenants,
+    sortBy,
+  ]);
 
   // Progressive rendering capped at initial batch; preserve loaded opLimit across parent hidden keep-alive
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
@@ -1205,10 +1283,10 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   }, [visibleOperators, filteredOperators, sortBy]);
 
   const filteredCovenants = useMemo(() => {
-    const q = deferredQuery.trim().toLowerCase();
+    const q = deferredQuery.trim();
     return PACT_COVENANTS.filter((c) => {
       if (covScope !== 'all' && c.kind !== covScope) return false;
-      if (q && !`${c.name} ${c.formula} ${c.officialDesc}`.toLowerCase().includes(q)) return false;
+      if (q && !matchesCovenantQuery(c.name, q, `${c.formula} ${c.officialDesc}`)) return false;
       return true;
     });
   }, [covScope, deferredQuery]);
@@ -1222,19 +1300,31 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     [filteredCovenants],
   );
 
-  const filteredWeapons = useMemo(
-    () =>
-      filterPactWeapons(PACT_WEAPONS, {
-        query: deferredQuery,
-        scope: weaponScope,
-        tier: weaponTier,
-        bond: weaponBond,
-        recipeNames: RECIPE_NAME_SET,
-        excludeBanned: excludeBannedWeapons,
-        bannedCovenants,
-      }),
-    [deferredQuery, weaponScope, weaponTier, weaponBond, excludeBannedWeapons, bannedCovenants],
-  );
+  const filteredWeapons = useMemo(() => {
+    const base = filterPactWeapons(PACT_WEAPONS, {
+      query: deferredQuery,
+      scope: weaponScope,
+      tier: weaponTier,
+      bond: weaponBond,
+      recipeNames: RECIPE_NAME_SET,
+      excludeBanned: excludeBannedWeapons,
+      bannedCovenants,
+    });
+    const matchedCovs = matchCovenantsByQuery(deferredQuery);
+    if (matchedCovs.length === 0) return base;
+    const baseIds = new Set(base.map((w) => w.id));
+    const covSet = new Set(matchedCovs);
+    const allInScope = filterPactWeapons(PACT_WEAPONS, {
+      query: '',
+      scope: weaponScope,
+      tier: weaponTier,
+      bond: weaponBond,
+      recipeNames: RECIPE_NAME_SET,
+      excludeBanned: excludeBannedWeapons,
+      bannedCovenants,
+    });
+    return allInScope.filter((w) => baseIds.has(w.id) || (w.giveBond && covSet.has(w.giveBond)));
+  }, [deferredQuery, weaponScope, weaponTier, weaponBond, excludeBannedWeapons, bannedCovenants]);
 
   const groupedWeaponsByTier = useMemo(() => {
     const groups: { tier: number; items: typeof filteredWeapons }[] = [];
@@ -1252,6 +1342,18 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
       bond: stratBond,
     });
     const allowedIds = new Set(base.map((s) => s.id));
+    const matchedCovs = matchCovenantsByQuery(deferredQuery);
+    if (matchedCovs.length > 0) {
+      const covSet = new Set(matchedCovs);
+      const allInScope = filterPactStrategies(PACT_STRATEGIES, {
+        query: '',
+        scope: stratScope === 'bond' ? 'bond' : 'all',
+        bond: stratBond,
+      });
+      for (const s of allInScope) {
+        if (s.relateBonds.some((b) => covSet.has(b))) allowedIds.add(s.id);
+      }
+    }
     return PARSED_STRATEGIES.filter((s) => {
       if (!allowedIds.has(s.id)) return false;
       if (stratScope === 'passive' && s.parsed.actionKind !== 'passive') return false;
@@ -1319,31 +1421,14 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     }
     const otherMatches = searchMatchCounts.filter((item) => item.id !== tabId && item.count > 0);
     return (
-      <div
-        role="status"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 10,
-          padding: '22px 16px',
-          marginTop: 8,
-          border: '1px solid rgba(255, 230, 0, 0.38)',
-          borderLeft: '3px solid #ffe600',
-          borderRadius: 2,
-          background: 'rgba(255, 230, 0, 0.06)',
-          color: '#e2e8f0',
-          fontSize: 13,
-          textAlign: 'center',
-        }}
-      >
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <Search size={14} style={{ color: '#ffe600', flexShrink: 0 }} aria-hidden="true" />
+      <div className="pe-empty-search-box" role="status">
+        <div className="pe-empty-search-head">
+          <Search size={14} className="pe-empty-search-ico" aria-hidden="true" />
           <span>
-            当前筛选「<strong style={{ color: '#ffe600' }}>{trimmedQuery}</strong>」在此分类（{categoryLabel}）无结果
+            当前筛选「<strong className="pe-empty-search-kw">{trimmedQuery}</strong>」在此分类（{categoryLabel}）无结果
           </span>
         </div>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+        <div className="pe-empty-search-actions">
           <button
             type="button"
             className="pe-action-btn is-active"
@@ -1510,14 +1595,16 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={
                   activeTab === 'operators'
-                    ? '搜索干员 / 拼音 / 黑话(ff0·ew) / 盟约'
-                    : activeTab === 'weapons'
-                      ? '搜索武器 / 转职 / 效果…'
-                      : activeTab === 'strategies'
-                        ? '搜索策略家 / 称号 / 效果…'
-                        : activeTab === 'enemies'
-                          ? '搜索敌怪名称…'
-                          : '搜索资料…'
+                    ? '搜索干员 / 拼音 / 黑话(ff0·ew) / 盟约(kxm)'
+                    : activeTab === 'covenants'
+                      ? '搜索盟约（中文 / 拼音首字母如 kxm、xlg）…'
+                      : activeTab === 'weapons'
+                        ? '搜索武器 / 转职(kxm) / 效果…'
+                        : activeTab === 'strategies'
+                          ? '搜索策略家 / 称号 / 盟约 / 效果…'
+                          : activeTab === 'enemies'
+                            ? '搜索敌怪名称…'
+                            : '搜索资料…'
                 }
                 aria-label="全局检索战术资料"
               />
@@ -1674,8 +1761,18 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
             )}
 
             <main className="pe-main">
-              <div className="pe-toolbar">
-                <div className="pe-toolbar-left">
+              {(() => {
+                const activeMobileFilterCount =
+                  (poolFilter !== 'all' ? 1 : 0)
+                  + (triggerFilter !== '全部' ? 1 : 0)
+                  + (tierFilter !== 'all' ? 1 : 0)
+                  + (excludeBannedOps ? 1 : 0)
+                  + (viewMode !== 'large' ? 1 : 0)
+                  + (sortBy !== 'tier' ? 1 : 0)
+                  + (globalElite ? 1 : 0);
+                return (
+              <div className={`pe-toolbar pe-ops-toolbar${mobileFiltersOpen ? ' is-mobile-expanded' : ''}`}>
+                <div className="pe-toolbar-primary">
                   <button
                     type="button"
                     className="pe-action-btn"
@@ -1683,7 +1780,8 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     title={sidebarOpen ? '收起左侧盟约筛选' : '展开左侧盟约筛选'}
                   >
                     {sidebarOpen ? <PanelLeftClose size={13} /> : <PanelLeftOpen size={13} />}
-                    <span>{sidebarOpen ? '收起筛选' : '展开筛选'}</span>
+                    <span>{sidebarOpen ? '收起筛选' : '盟约筛选'}</span>
+                    {selectedBonds.length > 0 && <span className="pe-filter-badge">{selectedBonds.length}</span>}
                   </button>
 
                   <span className="pe-stat-headline">
@@ -1691,6 +1789,21 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     <span>名干员</span>
                   </span>
 
+                  <button
+                    type="button"
+                    className={`pe-action-btn pe-mobile-filter-toggle${mobileFiltersOpen || activeMobileFilterCount > 0 ? ' is-active' : ''}`}
+                    aria-expanded={mobileFiltersOpen}
+                    onClick={() => setMobileFiltersOpen((v) => !v)}
+                  >
+                    <Filter size={12} />
+                    <span>筛选条件</span>
+                    {activeMobileFilterCount > 0 && <span className="pe-filter-badge">{activeMobileFilterCount}</span>}
+                    <ChevronDown size={13} className={mobileFiltersOpen ? 'pe-caret is-open' : 'pe-caret'} />
+                  </button>
+                </div>
+
+                <div className="pe-toolbar-secondary">
+                <div className="pe-toolbar-left">
                   <div className="pe-pill-group" role="group" aria-label="按干员来源筛选">
                     <button
                       type="button"
@@ -1756,6 +1869,15 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 </div>
 
                 <div className="pe-toolbar-right">
+                  {bannedCovenants.length > 0 && (
+                    <button
+                      type="button"
+                      className={`pe-action-btn pe-mobile-ban-toggle${excludeBannedOps ? ' is-active' : ''}`}
+                      onClick={() => setExcludeBannedOps((v) => !v)}
+                    >
+                      <span>排除已禁 ({bannedCovenants.length})</span>
+                    </button>
+                  )}
                   {viewMode === 'large' && poolFilter !== 'assist' && (
                     <div className="pe-pill-group" role="group" aria-label="全部切换普通或精锐">
                       <button
@@ -1811,7 +1933,10 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                     </button>
                   </div>
                 </div>
+                </div>
               </div>
+                );
+              })()}
 
               {filteredOperators.length === 0 ? (
                 renderEmptyCategoryState(
@@ -2429,6 +2554,11 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                                 <EnemyPortraitBadge id={e.id} size={32} />
                                 <div className="pe-enemy-name-cell">
                                   <span style={{ fontWeight: 700, color: e.isBoss ? '#ff8e88' : '#f8fafc' }}>{e.name}</span>
+                                  {e.stageSubtitle && (
+                                    <span className={`pe-enemy-stage-sub${e.stageSubtitle.includes('R15') ? ' is-hidden-boss' : ''}`}>
+                                      {e.stageSubtitle}
+                                    </span>
+                                  )}
                                   {e.variantCount > 1 && (
                                     <span className="pe-variant-chip" title={`已合并 ${e.variantCount} 个同面板分阶段条目`}>
                                       ×{e.variantCount} 形态
@@ -2503,7 +2633,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
             <div className="pe-modal-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
                 <CovenantEmblemSvg name={covenantModal.name} size={26} />
-                <strong style={{ fontSize: 17, color: '#ffe600' }}>{covenantModal.name}</strong>
+                <strong className="pe-modal-title">{covenantModal.name}</strong>
                 <span className="pe-skill-chip">
                   {covenantModal.kind === 'core' ? '核心盟约' : '附加盟约'} · {covenantModal.activeCount}人激活
                 </span>
@@ -2626,11 +2756,11 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                               </span>
                             </div>
                             <div className="pe-modal-op-info">
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                              <div className="pe-modal-op-name-row">
                                 <span className="pe-modal-op-name">{op.name}</span>
-                                <span className="pe-assist-badge">外援</span>
                               </div>
                               <div className="pe-modal-op-sub">
+                                <span className="pe-assist-badge">外援</span>
                                 <span>{op.elevation === 'high' ? '高台位' : op.elevation === 'both' ? '全地形' : '地面位'}</span>
                               </div>
                             </div>
@@ -2676,7 +2806,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
           <div className="pe-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="pe-drawer-head">
               <div>
-                <strong style={{ fontSize: 15, color: '#ffe600' }}>
+                <strong className="pe-drawer-title">
                   {bondDrawerTarget === 'weapons' ? '按转职盟约筛选武器' : '按关联盟约筛选策略'}
                 </strong>
                 <div style={{ fontSize: 11, color: '#8b95a5', marginTop: 2 }}>
@@ -2701,7 +2831,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 style={{ width: '100%' }}
               >
                 <span>显示全部盟约</span>
-                <span className="pe-num" style={{ color: '#ffe600' }}>ALL</span>
+                <span className="pe-num pe-drawer-accent-num">ALL</span>
               </button>
 
               <div className="pe-drawer-block">
@@ -2721,7 +2851,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                           <CovenantEmblemSvg name={c.name} size={18} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
                         </span>
-                        <span className="pe-num" style={{ fontSize: 11, color: selected ? '#ffe600' : '#8b95a5' }}>
+                        <span className={`pe-num pe-drawer-bond-cnt${selected ? ' is-selected' : ''}`}>
                           {cnt}
                         </span>
                       </button>
@@ -2747,7 +2877,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                           <CovenantEmblemSvg name={c.name} size={18} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
                         </span>
-                        <span className="pe-num" style={{ fontSize: 11, color: selected ? '#ffe600' : '#8b95a5' }}>
+                        <span className={`pe-num pe-drawer-bond-cnt${selected ? ' is-selected' : ''}`}>
                           {cnt}
                         </span>
                       </button>
@@ -2847,13 +2977,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                             {wave.attendants.map(([aName, cat, solo, pair, stats]) => (
                               <div
                                 key={`${rd}-${aName}-${cat}`}
-                                style={{
-                                  padding: '7px 9px',
-                                  background: '#13171f',
-                                  border: '1px solid rgba(255,255,255,0.07)',
-                                  borderRadius: 2,
-                                  fontSize: 12,
-                                }}
+                                className="pe-drawer-subcard"
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                                   <div>
@@ -2985,14 +3109,14 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 <div className="pe-drawer-block">
                   <h4>卫戍协议专属效果（普通 / 精锐变化对比）</h4>
                   <div className="pe-grade-compare-grid">
-                    <div style={{ padding: '8px 10px', background: '#13171f', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 2 }}>
-                      <div style={{ fontSize: 10.5, color: '#94a3b8', marginBottom: 5, fontWeight: 700 }}>普通形态</div>
+                    <div className="pe-grade-box">
+                      <div className="pe-grade-box-label">普通形态</div>
                       <div className="pe-detail-desc is-normal">
                         <RichEffectText text={detailOperator.normalDesc} />
                       </div>
                     </div>
-                    <div style={{ padding: '8px 10px', background: 'rgba(255,230,0,0.06)', border: '1px solid rgba(255,230,0,0.34)', borderRadius: 2 }}>
-                      <div style={{ fontSize: 10.5, color: '#ffe600', marginBottom: 5, fontWeight: 700 }}>精锐形态（三连金卡）</div>
+                    <div className="pe-grade-box is-elite">
+                      <div className="pe-grade-box-label is-elite">精锐形态（三连金卡）</div>
                       <div className="pe-detail-desc is-elite">
                         <RichEffectText text={detailOperator.eliteDesc} baselineText={detailOperator.normalDesc} />
                       </div>
@@ -3056,12 +3180,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                           return (
                             <div
                               key={sk.name}
-                              style={{
-                                padding: '8px 10px',
-                                background: isDefault ? 'rgba(0,229,255,0.06)' : '#13171f',
-                                border: `1px solid ${isDefault ? 'rgba(0,229,255,0.42)' : 'rgba(255,255,255,0.07)'}`,
-                                borderRadius: 2,
-                              }}
+                              className={`pe-skill-card${isDefault ? ' is-default' : ''}`}
                             >
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 4 }}>
                                 <div>
@@ -3074,7 +3193,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                               </div>
                               {topLvl && (
                                 <div className="pe-skill-desc">
-                                  <span style={{ color: '#ffe600', marginRight: 6 }}>[{topLvl[0]}]</span>
+                                  <span className="pe-skill-lvl-tag">[{topLvl[0]}]</span>
                                   <RichEffectText text={topLvl[1]} />
                                   <span className="pe-skill-cost">
                                     （初始 {topLvl[2]} / 消耗 {topLvl[3]} / 持续 {topLvl[4]}）

@@ -298,7 +298,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
             title="选择新目录后将自动退出、复制校验、切换路径并重启（更新不丢失）"
           >
             <FolderCog size={13} />
-            <span>{busy === 'choose' ? '选择目录…' : busy === 'migrate' ? '迁移中…' : '更换目录并自动迁移…'}</span>
+            <span>{busy === 'choose' ? '选择目录…' : busy === 'migrate' ? '迁移中…' : '更换目录并自动迁移'}</span>
           </button>
           <button
             type="button"

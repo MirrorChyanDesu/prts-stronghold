@@ -124,6 +124,7 @@
 .lite-nav::-webkit-scrollbar { display: none; }
 
 .lite-nav button {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -904,38 +905,70 @@
   text-overflow: ellipsis;
 }
 
-/* 6. Responsive Compact Desktop (1024px) & 460px Rail Companion Mode via Container Query */
-@container lite (max-width: 1200px) {
+/* 6. Responsive Compact Desktop (1240px / 1100px / 1024px) & 460px Rail Companion Mode via Container Query */
+@container lite (max-width: 1240px) {
   .lite-topbar { gap: 6px; padding: 0 10px; }
   .lite-brand { gap: 5px; }
+  .lite-brand-chip { padding: 2px 5px; font-size: 10.5px; }
   .lite-brand-name { font-size: 12.5px; }
-  .lite-status-pill { padding: 0 6px; gap: 4px; font-size: 10.5px; }
+  .lite-status-pill { padding: 0 6px; gap: 4px; font-size: 10.5px; max-width: 120px; }
+  .lite-status-pill > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .lite-nav { gap: 1px; }
   .lite-nav button { padding: 0 7px; gap: 4px; font-size: 12px; }
   .lite-nav i { padding: 1px 3px; font-size: 9.5px; }
   .lite-tools { gap: 4px; }
   .lite-tool-btn { padding: 0 6px; gap: 3px; font-size: 11px; }
   .lite-tool-btn.d-pin-icon-btn { width: 26px; padding: 0; }
-  .lite-tool-btn.d-sysmenu-trigger { max-width: 96px; }
-  .lite-tool-btn.d-sysmenu-trigger .d-sysmenu-trigger-label { max-width: 56px; }
+  .lite-tool-btn.d-sysmenu-trigger { max-width: 92px; }
+  .lite-tool-btn.d-sysmenu-trigger .d-sysmenu-trigger-label { max-width: 52px; }
+
+  /* Under lg/xl font scales at <= 1240px, fold secondary utility labels early so all 6 nav tabs stay unclipped */
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .lite-tools > .lite-tool-btn:not(.lite-unlock-hud-btn):not(.d-hotupdate-alert-btn):not([title*="导出"]) {
+    min-width: 26px;
+    padding: 0 5px;
+    justify-content: center;
+  }
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .lite-tools > .lite-tool-btn:not(.lite-unlock-hud-btn):not(.d-hotupdate-alert-btn):not([title*="导出"]) > span:not(.d-ticket-badge) {
+    display: none;
+  }
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .lite-status-pill { max-width: 108px; }
 }
 
-@container lite (max-width: 1080px) {
+@container lite (max-width: 1100px) {
   .lite-topbar { gap: 5px; padding: 0 8px; }
   .lite-brand { gap: 4px; }
   .lite-brand-chip { padding: 2px 5px; font-size: 10px; }
   .lite-brand-name { font-size: 12px; }
-  .lite-status-pill { height: 22px; padding: 0 5px; gap: 3px; font-size: 10px; }
+  .lite-status-pill { height: 22px; padding: 0 6px; gap: 3px; font-size: 10.5px; max-width: 108px; }
   .lite-nav { flex: 0 1 auto; gap: 1px; }
-  .lite-nav button { padding: 0 6px; gap: 3px; font-size: 11.5px; }
+  .lite-nav button { padding: 0 6.5px; gap: 3.5px; font-size: 12px; }
   .lite-nav button svg { width: 12px; height: 12px; flex-shrink: 0; }
-  .lite-nav i { padding: 1px 3px; font-size: 9px; }
+  .lite-nav i { padding: 1px 3px; font-size: 9.5px; }
   .lite-tools { gap: 3px; }
-  .lite-tool-btn { height: 24px; padding: 0 5px; gap: 3px; font-size: 11px; }
+  .lite-tool-btn { height: 24px; padding: 0 6px; gap: 3px; font-size: 11px; }
   .lite-tool-btn svg { width: 12px; height: 12px; flex-shrink: 0; }
-  .lite-tool-btn.d-pin-icon-btn { width: 24px; padding: 0; }
-  .lite-tool-btn.d-sysmenu-trigger { max-width: 84px; }
-  .lite-tool-btn.d-sysmenu-trigger .d-sysmenu-trigger-label { max-width: 44px; }
+  /* Fold secondary right-side buttons (吸附 / 侧边栏 / 收起至HUD / 悬浮窗 / 工单) to compact icons + title tooltips so 6 nav tabs never clip at 1024px */
+  .lite-tools > .lite-tool-btn:not(.lite-unlock-hud-btn):not(.d-hotupdate-alert-btn):not([title*="导出"]) {
+    min-width: 26px;
+    padding: 0 5px;
+    justify-content: center;
+  }
+  .lite-tools > .lite-tool-btn:not(.lite-unlock-hud-btn):not(.d-hotupdate-alert-btn):not([title*="导出"]) > span:not(.d-ticket-badge) {
+    display: none;
+  }
+  .lite-tool-btn.d-pin-icon-btn { width: 24px; min-width: 24px; padding: 0; }
+  .lite-tool-btn.d-ticket-top-btn .d-ticket-badge {
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    font-size: 9px;
+  }
+  .lite-tool-btn.d-sysmenu-trigger { max-width: 78px; }
+  .lite-tool-btn.d-sysmenu-trigger .d-sysmenu-trigger-label { max-width: 42px; }
+
+  html[data-font-scale="xl"] .lite-nav button svg { display: none; }
+  html[data-font-scale="xl"] .lite-nav button { padding: 0 6px; font-size: 12px; }
+  html[data-font-scale="xl"] .lite-brand-name { font-size: 11.5px; }
 }
 
 @container lite (max-width: 920px) {

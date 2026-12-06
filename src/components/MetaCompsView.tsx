@@ -26,6 +26,7 @@ import {
   type BanPickState,
   classifyBannedOperators,
   getRecommendedPaceForRound,
+  matchCovenantsByQuery,
   normalizeBanOperatorName,
   rankCompsByBanState,
   VISIBLE_BAN_OPERATORS,
@@ -102,6 +103,17 @@ const SOURCE_MENU_OPTIONS: readonly { id: 'all' | CompSourceTag; label: string }
   { id: 'local', label: '仅本地自建' },
 ];
 
+function stripMarkdown(raw: string): string {
+  return raw
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
+    .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+    .replace(/__([^_\n]+?)__/g, '$1')
+    .replace(/`([^`\n]+?)`/g, '$1')
+    .replace(/~~([^~\n]+?)~~/g, '$1')
+    .replace(/\*\*|__|`/g, '')
+    .trim();
+}
+
 function shallowPropsEqual<T extends object>(prev: T, next: T): boolean {
   const prevKeys = Object.keys(prev) as Array<keyof T>;
   const nextKeys = Object.keys(next) as Array<keyof T>;
@@ -170,6 +182,13 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
     }
   }, [props.visible, stage]);
   useEffect(() => {
+    if (!props.visible || stage !== 'picker') {
+      setDialog(null);
+      setMoreToolsOpen(false);
+      setConfirmDeleteId(null);
+    }
+  }, [props.visible, stage]);
+  useEffect(() => {
     if (!confirmDeleteId) return;
     const timer = window.setTimeout(() => setConfirmDeleteId(null), 3200);
     return () => window.clearTimeout(timer);
@@ -227,17 +246,32 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
     return map;
   }, [allComps]);
   const evaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
-  const filtered = useMemo(
-    () => filterAndSortEvaluations(evaluations, {
+  const filtered = useMemo(() => {
+    const base = filterAndSortEvaluations(evaluations, {
       sequence,
       difficulty,
       sourceFilter,
       sortMode,
       searchQuery: deferredSearchQuery,
       favoriteIds: favoriteSet,
-    }),
-    [difficulty, evaluations, favoriteSet, deferredSearchQuery, sequence, sortMode, sourceFilter],
-  );
+    });
+    const matchedCovs = matchCovenantsByQuery(deferredSearchQuery);
+    if (matchedCovs.length === 0) return base;
+    const baseIds = new Set(base.map(ev => ev.comp.id));
+    const allInScope = filterAndSortEvaluations(evaluations, {
+      sequence,
+      difficulty,
+      sourceFilter,
+      sortMode,
+      searchQuery: '',
+      favoriteIds: favoriteSet,
+    });
+    return allInScope.filter(ev => {
+      if (baseIds.has(ev.comp.id)) return true;
+      const covs = [...ev.comp.covenants, ...(ev.comp.cardCovenants ?? [])];
+      return covs.some(label => matchedCovs.some(cov => label.includes(cov) || (cov === '协防干员' && label.includes('协防'))));
+    });
+  }, [difficulty, evaluations, favoriteSet, deferredSearchQuery, sequence, sortMode, sourceFilter]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / 6));
   const currentPage = Math.min(page, pageCount - 1);
   const activeComp = useMemo(
@@ -338,9 +372,14 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
     setShareDuplicate(false);
     try {
       const catalog = getActiveSeasonCatalog();
-      const parsed = isShareCodeInput(shareText)
-        ? await importLineupFromShareInput(shareText, catalog.maps.map(m => m.id))
-        : parseImportedWorkshopLineupJson(shareText);
+      const raw = shareText.trim();
+      const looksLikeShareCode = isShareCodeInput(raw) || /(?:^|[\s：:])PRTS(?:1-|#)/i.test(raw);
+      if (looksLikeShareCode && !isShareCodeInput(raw)) {
+        throw new Error('分享码格式无效或已损坏，请重新复制完整的 PRTS# 短码或 PRTS1- 离线码');
+      }
+      const parsed = looksLikeShareCode
+        ? await importLineupFromShareInput(raw, catalog.maps.map(m => m.id))
+        : parseImportedWorkshopLineupJson(raw);
       const result = props.onImportShareLineup?.(parsed);
       const ok = result === undefined ? true : typeof result === 'boolean' ? result : result.ok;
       if (!ok) {
@@ -837,7 +876,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
             </div>
             <div className="d-preview-ops">{previewOps.map((op, i) => <OperatorAvatar key={`${op.name}-${i}`} name={op.name} tier={op.tier} size="sm" />)}</div>
             <div className="d-tags">{cardCovenants.map(cov => <span key={cov} className={banState.bannedCovenants.some(name => cov.includes(name)) ? 'is-hit' : ''}>{cov}</span>)}</div>
-            <div className={`d-fit d-fit-${ev.status}`}><strong>{ev.status === 'optimal' ? <Check size={14} /> : <Ban size={14} />}{ev.statusLabel}</strong><span title={ev.blockedReasons.join('；') || comp.subtitle}>{summarizeBlockedReasons(ev.blockedReasons, comp.subtitle)}</span></div>
+            <div className={`d-fit d-fit-${ev.status}`}><strong>{ev.status === 'optimal' ? <Check size={14} /> : <Ban size={14} />}{ev.statusLabel}</strong><span title={stripMarkdown(ev.blockedReasons.join('；') || comp.subtitle)}>{stripMarkdown(summarizeBlockedReasons(ev.blockedReasons, stripMarkdown(comp.subtitle)))}</span></div>
             <span className="d-card-enter">
               <span>{ev.blockedReasons.length ? '查看方案与替代组件' : '进入逐回合跟打'}</span>
               <span className="d-card-stats">

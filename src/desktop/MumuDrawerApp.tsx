@@ -47,6 +47,7 @@ import { matchesOperatorQuery } from '../data/operatorSearchAlias';
 import {
   classifyBannedOperators,
   getRecommendedPaceForRound,
+  matchesCovenantQuery,
   normalizeBanOperatorName,
   rankCompsByBanState,
   VISIBLE_BAN_OPERATORS,
@@ -286,13 +287,8 @@ export default function MumuDrawerApp({
   useEffect(() => {
     if (!liveRecordKey || !liveRecordHasRounds) return;
     if (autoSwitchedMatchKeyRef.current === liveRecordKey) return;
+    // 记录新局 key，不再强制切回 overview 打断用户正在浏览的 战报(report) / 攻略(guide) / 牌库(deck)
     autoSwitchedMatchKeyRef.current = liveRecordKey;
-    if (activeTabRef.current === 'overview') return;
-    if (bodyRef.current) {
-      tabScrollRef.current[activeTabRef.current] = bodyRef.current.scrollTop;
-    }
-    setVisitedTabs(prev => (prev.has('overview') ? prev : new Set([...prev, 'overview'])));
-    setActiveTab('overview');
   }, [liveRecordHasRounds, liveRecordKey]);
 
   useEffect(() => {
@@ -440,7 +436,7 @@ export default function MumuDrawerApp({
     if (!kw) return evaluations;
     return evaluations.filter(ev =>
       ev.comp.title.toLowerCase().includes(kw)
-      || ev.comp.covenants.some(c => c.toLowerCase().includes(kw))
+      || ev.comp.covenants.some(c => matchesCovenantQuery(c, kw))
       || ev.comp.phases.some(p => p.fieldOperators.some(op => op.name.toLowerCase().includes(kw))),
     );
   }, [compSearchQuery, evaluations]);

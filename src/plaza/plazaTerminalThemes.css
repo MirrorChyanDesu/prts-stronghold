@@ -188,6 +188,9 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-nav button {
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-nav-idx {
   color: var(--wpt-info);
 }
+html[data-theme="ursus"] .wp-nav-idx {
+  color: var(--wpt-accent);
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-nav button:hover {
   color: var(--wpt-text);
   background: var(--wpt-accent-soft);
@@ -200,6 +203,9 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-nav button[aria-curre
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-nav button[aria-current="page"] .wp-nav-idx {
   color: var(--wp-yellow);
+}
+html[data-theme="ursus"] .wp-nav button[aria-current="page"] .wp-nav-idx {
+  color: var(--wp-yellow-hover);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-header-tools .d-button {
   background: var(--wpt-surface-2);
@@ -233,6 +239,14 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-theme-opt-text small 
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-motion-btn.is-on {
   border-color: var(--wpt-info) !important;
   color: var(--wpt-info) !important;
+}
+html[data-theme="ursus"] .wp-motion-btn.is-on {
+  border-color: var(--wpt-accent) !important;
+  color: var(--wpt-accent) !important;
+}
+html[data-theme="ursus"] .wp-motion-btn.is-on .wp-motion-dot {
+  background: var(--wpt-accent);
+  box-shadow: 0 0 8px rgba(242, 155, 36, 0.72);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-download-btn {
   border-color: var(--wp-yellow) !important;
@@ -963,6 +977,11 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-notice-tip {
   border-left-color: var(--wpt-accent);
   background: var(--wpt-accent-soft);
   color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-notice-dialog-actions,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-dl-actions {
+  background: var(--wpt-surface-2);
+  border-top-color: var(--wpt-line);
 }
 
 html:is([data-theme="protocol"], [data-theme="ursus"]) .desktop-dialog,
