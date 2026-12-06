@@ -86,7 +86,7 @@ npm run build
 - **最新验证结果**：`npm test` 全绿（`tsc --noEmit` + TS `301/301` + Node `176/176` + Python `83/83`）+ 三端构建（`build:telemetry → build:plaza → build`）通过 + `1440×900` / `1024×700` / `416×700` 真窗看图验收通过
 - **线上生产实时态**：
   - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 有效期至 `2027-01-03` · 自动续费已关 · **5 GB/天 全站流量封顶策略**），Cloudflare DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`。
-  - **后端 API & 网页广场**：`prts-stronghold-api`（Version `61b18e03-0df1-4cd1-a0fd-3eb6b2b3b39a`）；`https://plaza.prts325.top`（Version `8c99a856-f22b-4295-869d-4c6eab390ce5`，网页端待用户实局测稳后按需同步部署 `dist-plaza` 以更新网页在线配阵 `调和 +1`）。
+  - **后端 API & 网页广场**：`prts-stronghold-api`（Version `61b18e03-0df1-4cd1-a0fd-3eb6b2b3b39a`）；`https://plaza.prts325.top`（现网 Version **`454b6ead-d34b-456a-ad6e-6599736ff30d`**，已同步上线 V2.1 阵容适配评分引擎与在线配阵 `调和 +1` 核心盟约结算）。
   - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`（仅 `releases/*` 匿名只读）；旧测试补丁 `hot-312-p1..p7` 已全部从 KV 与 OSS 清空。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I 共 **57 套**可见线上阵容（50 官方 + 7 社区）+ 序列 0 历史 40 套。
   - **KV + OSS `stable` 热更现网（仅保留 `3.1.2` 唯一活跃测试端，双源实包 `size + sha256 + origin=kv` 已验通）**：
@@ -100,6 +100,6 @@ npm run build
   - `95975fb`：消除主进程 `desktopCapturer` 轮询阻塞与同步 I/O，落地全视图 `hidden` 保活、`Esc`/`Mouse4` 回退栈、新手三态禁选栏、MuMu 跟打翻转布局与长青底壳 `<activeUiDir>/catalog/` 解耦。
   - 最新（本次提交）：修复首领战下行 TCP 缺口恢复误冻 `op=20`/`366` 榜单、上行单段 `<30万` 硬上限误截高爆发、重连丢 `boss_uplink` 及前端过滤 `attacker=-1` 灼燃/策略伤害差值；补齐工坊 `调和` 使在场核心盟约人数 `+1` 与 `独行===1` 规则；将顶栏导航改为纯按钮消除可露希尔滚动条与 `prts://` 链接预览。
 - **未完成项 / 代码与线上差异 / 下次接续第一步**：
-  1. **实局验收长青版 `3.1.2` 测试端（`release/test-3.1.2/*.exe` + `3.1.2-p8`）**：覆盖安装最新 `release/test-3.1.2/` 底壳以使新版 Python 首领伤害解析生效（前端工坊与顶栏修复已同步在 `3.1.2-p8` 热更中）；如需同步把网页端在线配阵 `调和 +1` 推上 `plaza.prts325.top`，待用户指示即发。
+  1. **实局验收长青版 `3.1.2` 测试端（`release/test-3.1.2/*.exe` + `3.1.2-p8`）**：覆盖安装最新 `release/test-3.1.2/` 底壳以使新版 Python 首领伤害解析生效（前端工坊与顶栏修复已同步在 `3.1.2-p8` 热更中，公网网页广场 `plaza.prts325.top` 已同步至最新）。
   2. **人工网盘与阿里云消欠费**：按需上传安装包至夸克网盘及内测群；顺手结清阿里云历史 `¥ -0.01` 欠费。
   3. **ICP 备案既定路线（路径 B）与续费提醒**：待 `2027-01-30` 转入国内完成 `prts325.top` ICP 备案；EdgeOne 个人版 `2027-01-03` 到期前续费；`self-retrospective` 当前 `iteration_count = 4`。
