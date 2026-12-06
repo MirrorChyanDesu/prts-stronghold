@@ -197,18 +197,26 @@ function mapAllianceEntries(
   members: Map<string, Set<string>>,
   lineup: Pick<WorkshopLineup, 'alliances' | 'allianceRequirements'>,
   catalog: SeasonCatalog,
+  harmonyBoost: boolean | ReadonlySet<string> = true,
 ): WorkshopAlliance[] {
+  const hasStageHarmony = harmonyBoost === true && (members.get('调和')?.size ?? 0) >= 1;
   return Array.from(members, ([name, ops]) => {
     const core = catalog.coreCovenants.includes(name);
+    const boosted = core && ops.size >= 1 && (
+      harmonyBoost === true
+        ? hasStageHarmony
+        : harmonyBoost !== false && harmonyBoost.has(name)
+    );
+    const count = boosted ? ops.size + 1 : ops.size;
     const old = lineup.alliances.find(a => a.name === name);
     const previousOverride = old && old.required !== (core && old.count >= 3) ? old.required : undefined;
     const override = Object.hasOwn(lineup.allianceRequirements ?? {}, name) ? lineup.allianceRequirements![name] : previousOverride;
-    return {name, count: ops.size, required: override ?? (core && ops.size >= 3)};
+    return {name, count, required: override ?? (core && count >= 3)};
   });
 }
 export function computeLineupAlliances(lineup: WorkshopLineup, activeStageId: string, catalog = getActiveSeasonCatalog()): WorkshopAlliance[] {
   const { members } = collectStageAllianceMembers(lineup, activeStageId, catalog);
-  return mapAllianceEntries(members, lineup, catalog);
+  return mapAllianceEntries(members, lineup, catalog, true);
 }
 export function computeAllStagesAlliances(
   lineup: Pick<WorkshopLineup, 'stages' | 'prepZone' | 'alliances' | 'allianceRequirements'>,
@@ -216,7 +224,19 @@ export function computeAllStagesAlliances(
 ): WorkshopAlliance[] {
   const allUnits = lineup.stages.flatMap(s => s.units);
   const { members } = collectUnitsAllianceMembers(allUnits, lineup.prepZone, catalog);
-  return mapAllianceEntries(members, lineup, catalog).sort((a, b) =>
+  const boostedCores = new Set<string>();
+  for (const stage of lineup.stages) {
+    if (stage.units.length === 0) continue;
+    const stageMembers = collectUnitsAllianceMembers(stage.units, lineup.prepZone, catalog).members;
+    if ((stageMembers.get('调和')?.size ?? 0) >= 1) {
+      for (const [bond, ops] of stageMembers) {
+        if (ops.size >= 1 && catalog.coreCovenants.includes(bond)) {
+          boostedCores.add(bond);
+        }
+      }
+    }
+  }
+  return mapAllianceEntries(members, lineup, catalog, boostedCores).sort((a, b) =>
     Number(b.required) - Number(a.required)
     || b.count - a.count
     || Number(catalog.coreCovenants.includes(b.name)) - Number(catalog.coreCovenants.includes(a.name)),
@@ -238,6 +258,7 @@ export function isActivatedAlliance(
   alliance: Pick<WorkshopAlliance, 'name' | 'count'>,
   catalog = getActiveSeasonCatalog(),
 ): boolean {
+  if (alliance.name === '独行') return alliance.count === 1;
   const threshold = catalog.covenantThresholds[alliance.name] ?? 2;
   return alliance.count >= threshold;
 }

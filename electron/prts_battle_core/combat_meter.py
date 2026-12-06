@@ -534,6 +534,47 @@ class CombatMeter:
         }
 
 
+def _normalize_protocol_hit(hit: Mapping, *, is_official: bool) -> tuple[int, str, str, float] | None:
+    seat = int(hit.get("player") or 0)
+    dmg = float(hit.get("damage") or 0.0)
+    if dmg <= 0 or seat not in range(1, 5):
+        return None
+    ident = hit.get("identifier") if is_official else hit.get("attacker")
+    raw_cid = str(hit.get("char_id") or "").strip()
+    if raw_cid:
+        char_id = raw_cid
+    elif not is_official and isinstance(ident, int) and ident < 0:
+        char_id = "__env__"
+    else:
+        char_id = f"slot_{ident if ident is not None else 0}"
+    default_label = "灼燃/策略效果" if char_id == "__env__" else f"干员 #{ident}"
+    if not hit.get("operator_name") and not raw_cid and is_official and isinstance(ident, int):
+        chess_entry = CHESS_BY_IDENTIFIER.get(ident)
+        if chess_entry is not None:
+            diy_label = format_diy_placeholder(str(chess_entry.get("chess_id") or ""))
+            if diy_label:
+                default_label = diy_label
+    explicit_name = str(hit.get("operator_name") or "").strip()
+    if explicit_name:
+        name = explicit_name
+    elif raw_cid and raw_cid != "__env__" and not raw_cid.startswith("slot_"):
+        resolved = resolve_operator_name(raw_cid)
+        name = resolved if resolved and resolved != raw_cid else default_label
+    else:
+        name = default_label
+    return seat, char_id, name, dmg
+
+
+def _is_matchable_operator_name(char_id: str, name: str) -> bool:
+    return bool(
+        name
+        and char_id != "__env__"
+        and not char_id.startswith("slot_")
+        and not name.startswith("干员 #")
+        and not name.startswith("自选外援")
+    )
+
+
 def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
     """Derive clean protocol-only operator & lineup telemetry when memory inspector is idle."""
     rounds = match_snapshot.get("rounds") or {}
@@ -588,28 +629,94 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
         if round_tl:
             latest_timeline = round_tl
 
-        # Prefer official ranked rows per (seat, identifier) when present; otherwise use uplink hits
+        # Merge official ranked rows (op=20) with uplink hits (341 op=3) per round without
+        # dropping seats absent from boss_official or double-counting operators present in both.
         round_ops: dict[tuple[int, str], dict] = {}
         official_rows = list(row.get("boss_official") or ())
         uplink_rows = list(row.get("boss_uplink_rows") or ())
-        source_rows = official_rows if official_rows else uplink_rows
-        is_official = bool(official_rows)
 
-        for hit in source_rows:
-            ident = hit.get("identifier") if is_official else hit.get("attacker")
-            char_id = hit.get("char_id") or f"slot_{ident or 0}"
-            seat = int(hit.get("player") or 0)
-            dmg = float(hit.get("damage") or 0.0)
-            if dmg <= 0 or seat not in range(1, 5):
+        official_agg: dict[tuple[int, str], dict] = {}
+        for hit in official_rows:
+            norm = _normalize_protocol_hit(hit, is_official=True)
+            if norm is None:
                 continue
-            default_label = f"干员 #{ident}"
-            if not hit.get("operator_name") and not hit.get("char_id") and is_official and isinstance(ident, int):
-                chess_entry = CHESS_BY_IDENTIFIER.get(ident)
-                if chess_entry is not None:
-                    diy_label = format_diy_placeholder(str(chess_entry.get("chess_id") or ""))
-                    if diy_label:
-                        default_label = diy_label
-            name = hit.get("operator_name") or resolve_operator_name(char_id, default_label)
+            seat, char_id, name, dmg = norm
+            bucket = official_agg.get((seat, char_id))
+            if bucket is None:
+                official_agg[(seat, char_id)] = {
+                    "seat": seat,
+                    "char_id": char_id,
+                    "name": name,
+                    "damage": round(dmg, 1),
+                    "hits": 1,
+                }
+            else:
+                bucket["damage"] = round(bucket["damage"] + dmg, 1)
+                bucket["hits"] += 1
+
+        uplink_agg: dict[tuple[int, str], dict] = {}
+        for hit in uplink_rows:
+            norm = _normalize_protocol_hit(hit, is_official=False)
+            if norm is None:
+                continue
+            seat, char_id, name, dmg = norm
+            bucket = uplink_agg.get((seat, char_id))
+            if bucket is None:
+                uplink_agg[(seat, char_id)] = {
+                    "seat": seat,
+                    "char_id": char_id,
+                    "name": name,
+                    "damage": round(dmg, 1),
+                    "hits": 1,
+                }
+            else:
+                bucket["damage"] = round(bucket["damage"] + dmg, 1)
+                bucket["hits"] += 1
+
+        official_by_seat_name: dict[tuple[int, str], list[tuple[int, str]]] = {}
+        for okey, obucket in official_agg.items():
+            oseat, ocid = okey
+            oname = obucket["name"]
+            if _is_matchable_operator_name(ocid, oname):
+                official_by_seat_name.setdefault((oseat, oname), []).append(okey)
+
+        merged_by_key: dict[tuple[int, str], dict] = {
+            okey: dict(obucket) for okey, obucket in official_agg.items()
+        }
+        matched_official_keys: set[tuple[int, str]] = set()
+        for ukey, ubucket in uplink_agg.items():
+            useat, ucid = ukey
+            uname = ubucket["name"]
+            match_key: tuple[int, str] | None = None
+            if not ucid.startswith("slot_") and ukey in merged_by_key and ukey not in matched_official_keys:
+                match_key = ukey
+            elif _is_matchable_operator_name(ucid, uname):
+                candidates = [
+                    k for k in official_by_seat_name.get((useat, uname), ())
+                    if k not in matched_official_keys
+                ]
+                if candidates:
+                    match_key = candidates[0]
+            if match_key is not None:
+                matched_official_keys.add(match_key)
+                target = merged_by_key[match_key]
+                target["damage"] = max(target["damage"], ubucket["damage"])
+                target["hits"] = max(target["hits"], ubucket["hits"])
+            else:
+                out_key = ukey
+                out_item = dict(ubucket)
+                if out_key in merged_by_key:
+                    out_cid = f"uplink_{ucid}"
+                    out_key = (useat, out_cid)
+                    out_item["char_id"] = out_cid
+                merged_by_key[out_key] = out_item
+
+        for item in merged_by_key.values():
+            seat = item["seat"]
+            char_id = item["char_id"]
+            name = item["name"]
+            dmg = item["damage"]
+            hits_count = item["hits"]
             for target_map in (operator_totals, round_ops):
                 entry = target_map.setdefault(
                     (seat, char_id),
@@ -643,14 +750,14 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
                     },
                 )
                 entry["total_damage"] = round(entry["total_damage"] + dmg, 1)
-                entry["hits"] = (entry["hits"] or 0) + 1
+                entry["hits"] = (entry["hits"] or 0) + hits_count
                 if dur_sec and dur_sec > 0:
                     est_dps = round(entry["total_damage"] / dur_sec, 1)
                     entry["active_dps"] = est_dps
                     entry["span_dps"] = est_dps
 
         if round_ops:
-            r_list = sorted(round_ops.values(), key=lambda r: (-r["total_damage"], r["char_id"]))
+            r_list = sorted(round_ops.values(), key=lambda r: (-r["total_damage"], r["char_id"], r["seat"]))
             r_total = round(sum(r["total_damage"] for r in r_list), 1)
             if round_no == latest_boss_round:
                 latest_boss_round_dmg = r_total
@@ -695,7 +802,7 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
     if not operator_totals and not lineups:
         return None
 
-    operators = sorted(operator_totals.values(), key=lambda r: (-r["total_damage"], r["char_id"]))
+    operators = sorted(operator_totals.values(), key=lambda r: (-r["total_damage"], r["char_id"], r["seat"]))
     total_dmg = round(sum(r["total_damage"] for r in operators), 1)
     for r in operators:
         r["share_ratio"] = round(r["total_damage"] / total_dmg, 4) if total_dmg > 0 else 0.0

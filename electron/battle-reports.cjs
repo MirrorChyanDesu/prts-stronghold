@@ -253,6 +253,21 @@ function installBattleReports({
     pendingCoalescedReport = null;
   }
 
+  function flushTelemetryCoalesce() {
+    if (telemetryCoalesceTimer) {
+      clearTimeout(telemetryCoalesceTimer);
+      telemetryCoalesceTimer = null;
+    }
+    if (!pendingCoalescedReport) return false;
+    const item = pendingCoalescedReport;
+    pendingCoalescedReport = null;
+    if (disposed) return false;
+    lastReportStructuralSig = item.sig;
+    lastReportPublishedAt = Date.now();
+    publish({ report: item.report, reportRun: item.reportRun });
+    return true;
+  }
+
   function resolveHotCatalogDir() {
     if (typeof getActiveUiDir !== 'function') return null;
     try {
@@ -292,12 +307,7 @@ function installBattleReports({
       const waitMs = Math.max(1, coalesceWindow - elapsed);
       telemetryCoalesceTimer = setTimeout(() => {
         telemetryCoalesceTimer = null;
-        if (disposed || !pendingCoalescedReport) return;
-        const item = pendingCoalescedReport;
-        pendingCoalescedReport = null;
-        lastReportStructuralSig = item.sig;
-        lastReportPublishedAt = Date.now();
-        publish({ report: item.report, reportRun: item.reportRun });
+        flushTelemetryCoalesce();
       }, waitMs);
       telemetryCoalesceTimer.unref?.();
     }
@@ -337,6 +347,7 @@ function installBattleReports({
     clearTimeout(startupTimer);
     clearTimeout(restartTimer);
     clearTimeout(healthyTimer);
+    flushTelemetryCoalesce();
     clearTelemetryCoalesce();
     lastReportStructuralSig = '';
     lastReportPublishedAt = 0;
@@ -479,7 +490,13 @@ function installBattleReports({
     };
 
     child.on('error', (err) => fail(err));
-    child.on('close', () => fail('closed'));
+    child.on('exit', () => {
+      if (worker === child) flushTelemetryCoalesce();
+    });
+    child.on('close', () => {
+      if (worker === child) flushTelemetryCoalesce();
+      fail('closed');
+    });
     child.stdin.on('error', () => fail('stdin'));
     child.stderr.on('error', () => fail('stderr'));
     createInterface({ input: child.stderr }).on('line', line => {

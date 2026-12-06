@@ -926,3 +926,88 @@ test('V2.1 precision fixes: hidden exemption, Pre->300 parity, L3 prose guard, L
   // When ALL secondary bonds are banned, operator is already confirmed dead -> omit heads-up
   assert.ok(!iberiaPre.pivotAdvice.includes('先切「本局禁用干员」'), iberiaPre.pivotAdvice);
 });
+
+test('harmony-boosted 3-stack workshop comps trigger isHarmonyCollapse when 调和 is banned', () => {
+  const boostedHarmonyComp: MetaCompGuide = {
+    id: 'workshop-harmony-boosted',
+    title: '魔王锏薇薇安娜调和双核',
+    subtitle: '调和补齐双3核',
+    difficulty: '进阶公式',
+    strategist: '阿米娅',
+    strategistTip: '',
+    sourceKind: 'custom',
+    covenants: ['3卡西米尔（刚需）', '3莱塔尼亚（刚需）', '1调和'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['卡西米尔', '莱塔尼亚'], criticalOperators: ['锏'] },
+    imageUrl: '',
+    coreHighlight: '',
+    equipmentTips: ['3·9-15回合 · 锏：变形同构体、维式重锤'],
+    phases: [{
+      phaseName: '3·9-15回合',
+      rounds: '9~15回合',
+      shopTier: '6本',
+      covenantTarget: '3卡西米尔 / 3莱塔尼亚 / 1调和',
+      fieldOperators: [
+        { name: '魔王', tier: 'VI', role: '上阵' },
+        { name: '锏', tier: 'VI', role: '核心' },
+        { name: '薇薇安娜', tier: 'V', role: '上阵' },
+      ],
+      benchOperators: [],
+      keyActions: [],
+    }],
+    roundPace: [{ round: 1, tier: 1, action: '' }],
+  };
+
+  const bannedHarmony = evaluateCompUnderBans(boostedHarmonyComp, { bannedCovenants: ['调和'], bannedOperators: [] });
+  assert.equal(bannedHarmony.status, 'blocked');
+  assert.ok(bannedHarmony.score <= 45, `expected <= 45, got ${bannedHarmony.score}`);
+  assert.ok(
+    bannedHarmony.blockedReasons.some(r => r.includes('关键词条【调和】被禁，多组2人核心盟约无法激活')),
+    bannedHarmony.blockedReasons.join('; '),
+  );
+
+  // Also counts 变形同构体 + transfer emblem toward raw count === 2 (e.g. 风笛 + 锏[维式重锤] = 2 raw 维多利亚 -> 3维多利亚)
+  const emblemBoostedComp: MetaCompGuide = {
+    ...boostedHarmonyComp,
+    id: 'workshop-harmony-emblem-boosted',
+    covenants: ['3维多利亚（刚需）', '3卡西米尔（刚需）', '1调和'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['维多利亚', '卡西米尔'], criticalOperators: ['锏'] },
+    phases: [{
+      ...boostedHarmonyComp.phases[0],
+      fieldOperators: [
+        { name: '魔王', tier: 'VI', role: '上阵' },
+        { name: '锏', tier: 'VI', role: '核心' },
+        { name: '砾', tier: 'II', role: '上阵' },
+        { name: '风笛', tier: 'V', role: '上阵' },
+      ],
+    }],
+  };
+  const emblemBanned = evaluateCompUnderBans(emblemBoostedComp, { bannedCovenants: ['调和'], bannedOperators: [] });
+  assert.equal(emblemBanned.status, 'blocked');
+  assert.ok(
+    emblemBanned.blockedReasons.some(r => r.includes('关键词条【调和】被禁，多组2人核心盟约无法激活')),
+    emblemBanned.blockedReasons.join('; '),
+  );
+
+  // Comp whose terminal board already has 3 genuine members per core must NOT falsely trigger harmony collapse
+  const genuineThreeCoreComp: MetaCompGuide = {
+    ...boostedHarmonyComp,
+    id: 'workshop-genuine-three-core',
+    covenants: ['3炎（刚需）', '3维多利亚（刚需）', '1调和'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['炎', '维多利亚'], criticalOperators: ['仇白'] },
+    equipmentTips: [],
+    phases: [{
+      ...boostedHarmonyComp.phases[0],
+      fieldOperators: [
+        { name: '仇白', tier: 'IV', role: '核心' },
+        { name: '风絮', tier: 'III', role: '上阵' },
+        { name: '余', tier: 'IV', role: '上阵' },
+        { name: '涤火杰西卡', tier: 'IV', role: '上阵' },
+        { name: '水灯心', tier: 'III', role: '上阵' },
+        { name: '风笛', tier: 'V', role: '上阵' },
+      ],
+    }],
+  };
+  const genuineEval = evaluateCompUnderBans(genuineThreeCoreComp, { bannedCovenants: ['调和'], bannedOperators: [] });
+  assert.equal(genuineEval.status, 'optimal');
+  assert.ok(!genuineEval.blockedReasons.some(r => r.includes('多组2人核心盟约无法激活')));
+});

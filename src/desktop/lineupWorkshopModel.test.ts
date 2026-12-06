@@ -1630,3 +1630,59 @@ test('unactivated assist-only required covenants are hidden while regular requir
     ['卡西米尔', '不屈'],
   );
 });
+
+test('调和 boosts every present core covenant by +1 in workshop stages and 独行 activates strictly at count === 1', () => {
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  const [earlyStage, , finalStage] = lineup.stages;
+  // Early transitional stage without 调和 has 折桠 (乌萨斯)
+  lineup = w.addUnitToStage(lineup, earlyStage.id, '折桠', catalog).lineup;
+  // Final stage has exact 魔王 + 锏 (变形同构体 + 维式重锤) + 薇薇安娜 combo
+  lineup = w.addUnitToStage(lineup, finalStage.id, '魔王', catalog).lineup;
+  lineup = w.addUnitToStage(lineup, finalStage.id, '锏', catalog).lineup;
+  lineup = w.addUnitToStage(lineup, finalStage.id, '薇薇安娜', catalog).lineup;
+  lineup = w.toggleEquipOnUnit(lineup, finalStage.id, '锏', w.SHAPESHIFTER_EQUIP_NAME, catalog);
+  lineup = w.toggleEquipOnUnit(lineup, finalStage.id, '锏', '维式重锤', catalog);
+
+  const stageMap = Object.fromEntries(
+    w.computeLineupAlliances(lineup, finalStage.id, catalog).map(a => [a.name, { count: a.count, required: a.required }]),
+  );
+  assert.deepEqual(stageMap, {
+    调和: { count: 1, required: false },
+    卡西米尔: { count: 3, required: true },
+    谢拉格: { count: 2, required: false },
+    莱塔尼亚: { count: 3, required: true },
+    维多利亚: { count: 2, required: false },
+    奥术: { count: 1, required: false },
+  });
+
+  // Explicit override remains sticky across subsequent edits
+  lineup = w.toggleAllianceRequired(lineup, '卡西米尔');
+  assert.equal(lineup.alliances.find(a => a.name === '卡西米尔')?.required, false);
+  lineup = w.toggleAllianceRequired(lineup, '卡西米尔');
+  assert.equal(lineup.alliances.find(a => a.name === '卡西米尔')?.required, true);
+
+  // computeAllStagesAlliances applies harmony boost to cores co-occurring with 调和, not isolated early-stage 乌萨斯
+  const allMap = Object.fromEntries(w.computeAllStagesAlliances(lineup, catalog).map(a => [a.name, a.count]));
+  assert.equal(allMap['卡西米尔'], 3);
+  assert.equal(allMap['莱塔尼亚'], 3);
+  assert.equal(allMap['谢拉格'], 2);
+  assert.equal(allMap['维多利亚'], 2);
+  assert.equal(allMap['调和'], 1);
+  assert.equal(allMap['奥术'], 1);
+  assert.equal(allMap['乌萨斯'], 1);
+
+  const guide = w.workshopLineupToMetaCompGuide(lineup, catalog);
+  assert.deepEqual(guide.covenants, ['1调和', '3卡西米尔（刚需）', '3莱塔尼亚（刚需）']);
+
+  // 独行 activates strictly when count === 1 (count === 2 is inactive)
+  assert.equal(w.isActivatedAlliance({ name: '独行', count: 0 }, catalog), false);
+  assert.equal(w.isActivatedAlliance({ name: '独行', count: 1 }, catalog), true);
+  assert.equal(w.isActivatedAlliance({ name: '独行', count: 2 }, catalog), false);
+  assert.deepEqual(
+    w.filterDisplayAlliances(
+      [{ name: '独行', count: 2, required: false }, { name: '调和', count: 1, required: false }],
+      catalog,
+    ).map(a => a.name),
+    ['调和'],
+  );
+});

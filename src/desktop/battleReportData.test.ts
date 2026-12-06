@@ -1936,3 +1936,75 @@ test('readBattleReport extracts bannedOperators with self-squad fallback, multip
   state = updateLiveReport(state, nextMatch, 1, 120);
   assert.deepEqual(state.live?.report.bannedOperators, ['蕾缪安']);
 });
+
+test('readBattleReport preserves attacker=-1 env damage in boss_uplink_rows and keeps seat totals >= merged operator sum', async () => {
+  const { buildHudBossTeamData } = await import('./hudTelemetryViewModel');
+  const parsed = readBattleReport({
+    capture: { match: 88, round: 14, self: 2 },
+    players: { 1: '队友甲', 2: '本机乙', 3: '同屏丙', 4: '队友丁' },
+    battle_config: { mode_id: 'mode_multi_abyss', catalog_version: 'V3_1_1' },
+    defeated_boss_rounds: [14],
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 18000000,
+        boss_status: 'unknown',
+        boss_official: [
+          { player: 1, identifier: 266, char_id: 'char_4193_lemuen', operator_name: '蕾缪安', damage: 3100000 },
+          { player: 2, identifier: 226, char_id: 'char_4055_bgsnow', operator_name: '鸿雪', damage: 4100000 },
+          { player: 3, identifier: 218, char_id: 'char_618_acrbot', operator_name: '“暴躁铁皮”', damage: 2900000 },
+          // Official hits with negative identifier must still be ignored
+          { player: 4, identifier: -1, damage: 999999 },
+        ],
+        boss_uplink: { 2: 4480000, 3: 3200000 },
+        boss_uplink_rows: [
+          // Self seat (2): 403.2万 operator + 44.8万 attacker=-1 (burn / strategist damage) = 448万
+          { player: 2, attacker: 501, source: 1, damage: 4032000, char_id: 'char_4055_bgsnow', operator_name: '鸿雪' },
+          { player: 2, attacker: -1, source: 3, damage: 448000 },
+          // Same-room seat (3): unresolved placeholder matching sole official card + distinct op + env damage
+          { player: 3, attacker: 712, source: 1, damage: 2900000 },
+          { player: 3, attacker: 713, source: 1, damage: 200000, char_id: 'char_237_gravel', operator_name: '砾' },
+          { player: 3, attacker: -1, source: 3, damage: 100000 },
+        ],
+      },
+    },
+  }, { assumeCurrentSeason: true });
+
+  const r14 = parsed.rounds.find(r => r.number === 14)!;
+  assert.equal(r14.bossOfficial.length, 3, 'official hits with identifier < 0 must remain rejected');
+  const seat2Env = r14.bossUplinkRows.find(h => h.seat === 2 && h.identifier === -1);
+  assert.ok(seat2Env, 'attacker=-1 uplink row must be preserved');
+  assert.equal(seat2Env.charId, '__env__');
+  assert.equal(seat2Env.operatorName, '灼燃/策略效果');
+  assert.equal(seat2Env.damage, 448000);
+  // Idempotent under repairReportDiyOperators
+  assert.equal(repairReportDiyOperators(parsed, { assumeCurrentSeason: true }), parsed);
+
+  // Seat 2 merged operator sum is 410万 (official 鸿雪) + 44.8万 (灼燃/策略效果) = 454.8万 > raw uplink 448万
+  // Both HUD and BossDamage must lift seat 2 to >= merged operator sum (454.8万)
+  const hud = buildHudBossTeamData({
+    parsed,
+    bossRound: r14,
+    bossPool: null,
+    bossLeader: null,
+    bossElapsedSec: 60,
+    soloMode: false,
+    selfSeat: 2,
+  });
+  const seat2Hud = hud.rows.find(r => r.seat === 2)!;
+  const seat3Hud = hud.rows.find(r => r.seat === 3)!;
+  assert.equal(seat2Hud.damage, 4548000);
+  assert.equal(seat2Hud.sourceKind, 'uplink');
+  assert.equal(seat3Hud.damage, 3200000, 'unresolved placeholder #712 must merge with sole official card instead of double-counting');
+  assert.equal(seat3Hud.sourceKind, 'uplink');
+
+  const html = renderToStaticMarkup(createElement(BossDamage, {
+    report: parsed, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
+  }));
+  assert.match(html, /灼燃\/策略效果/, 'attacker=-1 env damage must render in operator rankings');
+  assert.match(html, /44\.8万/, '44.8万 burn/strategist damage must be visible');
+  assert.match(html, /454\.8万/, 'seat total must never be smaller than merged operator sum');
+  assert.match(html, /异侧首领房仅可见服务端单卡前3快照；隐藏关转场不发R14总伤结算，其余输出计入未归因/);
+  assert.match(html, /同屏首领房本地实测上行伤害/);
+});

@@ -1176,83 +1176,65 @@ export default function App() {
       <div className="desktop-app relative w-screen h-screen overflow-hidden select-none" hidden={windowMode === 'mumu-drawer'}>
       {/* 1. Unified PRTS × Endfield 3-Domain Top Header */}
       <header className="d-global-header">
-        <a
-          href="#guide"
-          onClick={(e) => {
-            e.preventDefault();
-            switchDomain('guide');
-          }}
+        <button
+          type="button"
+          onClick={() => switchDomain('guide')}
           className="d-wordmark font-display"
         >
           <span className="d-brand-chip">{PRODUCT_BRAND.shortName}</span>
           <span>卫戍协议战术终端</span>
-        </a>
+        </button>
 
         <nav aria-label="主导航" className="d-global-nav">
-          <a
-            href="#guide"
+          <button
+            type="button"
             aria-current={pendingDomain === 'guide' ? 'page' : undefined}
-            onClick={(e) => {
-              e.preventDefault();
-              switchDomain('guide');
-            }}
+            onClick={() => switchDomain('guide')}
           >
             <span className="d-nav-code">01</span>战术跟打
-          </a>
-          <a
-            href="#workshop"
+          </button>
+          <button
+            type="button"
             aria-current={pendingDomain === 'workshop' ? 'page' : undefined}
             onMouseEnter={() => prewarmDomainChunk('workshop')}
             onPointerDown={() => prewarmDomainChunk('workshop')}
-            onClick={(e) => {
-              e.preventDefault();
-              switchDomain('workshop');
-            }}
+            onClick={() => switchDomain('workshop')}
             title="阵容工坊：双视图创作、禁选适配预览与全地图站位配置"
           >
             <span className="d-nav-code">02</span>阵容工坊
-          </a>
+          </button>
           {(desktopAPI?.battleReports || isMumuDemo) && (
-            <a
-              href="#reports"
+            <button
+              type="button"
               aria-current={pendingDomain === 'reports' ? 'page' : undefined}
               onMouseEnter={() => prewarmDomainChunk('reports')}
               onPointerDown={() => prewarmDomainChunk('reports')}
-              onClick={(e) => {
-                e.preventDefault();
-                switchDomain('reports');
-              }}
+              onClick={() => switchDomain('reports')}
             >
               <span className="d-nav-code">03</span>实时战报
-            </a>
+            </button>
           )}
-          <a
-            href="#reference"
+          <button
+            type="button"
             aria-current={pendingDomain === 'reference' ? 'page' : undefined}
             onMouseEnter={() => prewarmDomainChunk('reference')}
             onPointerDown={() => prewarmDomainChunk('reference')}
-            onClick={(e) => {
-              e.preventDefault();
-              switchDomain('reference');
-            }}
+            onClick={() => switchDomain('reference')}
           >
             <span className="d-nav-code">{desktopAPI?.battleReports || isMumuDemo ? '04' : '03'}</span>战术资料
-          </a>
-          <a
-            href="#fun"
+          </button>
+          <button
+            type="button"
             aria-current={pendingDomain === 'fun' ? 'page' : undefined}
             className={tacticalRadio.isPlaying ? 'is-radio-live' : undefined}
             onMouseEnter={() => prewarmDomainChunk('fun')}
             onPointerDown={() => prewarmDomainChunk('fun')}
-            onClick={(e) => {
-              e.preventDefault();
-              switchDomain('fun');
-            }}
+            onClick={() => switchDomain('fun')}
             title={tacticalRadio.isPlaying ? `战术电台播放中：${tacticalRadio.activeTrackLabel}` : '趣味工具栏（战术电台 / 动态 BGM 等小工具）'}
           >
             <span className="d-nav-code">{desktopAPI?.battleReports || isMumuDemo ? '05' : '04'}</span>趣味工具
             {tacticalRadio.isPlaying && <span className="d-nav-live-dot" aria-hidden="true" />}
-          </a>
+          </button>
         </nav>
 
         <div className="d-header-tools">

@@ -23,6 +23,7 @@ from .operator_catalog import (
 from .wave_power import EnemyInstance, _enemy, _power, player_for_escapes, resolve_enemy_id, wave_report
 from .wire import EscapedEnemy, SpawnGroup, SpawnPreview
 BOSS_ROUNDS = (14, 15)
+MAX_UPLINK_HIT_DAMAGE = 20_000_000
 HelpKill = tuple[int, bool, int] | tuple[int, bool, int, int] | tuple[int, bool, int, int, str]
 StepAction = tuple[int, tuple[int, ...]]
 
@@ -376,23 +377,52 @@ class MatchStats:
             merged.extend(self.squads.get(s) or ())
         return merged
 
-    def resolve_boss_attacker(self, player: int, attacker: int, source: int | None = None, *, official: bool = False) -> tuple[str, str]:
-        if player not in range(1, 5) or attacker < 0 or (source is not None and source not in (0, 1)):
+    def resolve_boss_attacker(
+        self,
+        player: int,
+        attacker: int,
+        source: int | None = None,
+        *,
+        official: bool = False,
+        round_number: int | None = None,
+    ) -> tuple[str, str]:
+        if player not in range(1, 5) or (source is not None and source not in (0, 1, 2, 3)):
             return ("", "")
+        if attacker < 0:
+            return ("__env__", "灼燃/策略效果")
         slots = self.squads.get(player) or ()
         fallback_slots = self._fallback_squad_slots(player)
         squad_chars = tuple(s["char_id"] for s in slots if s.get("char_id"))
-        pieces = (self.seat_loadouts.get(player) or {}).get("pieces") or {}
-        mapped_ident = None if official else pieces.get(attacker)
-        if mapped_ident is None and not official:
+        mapped_ident = None
+        if not official:
+            loadout_chain: list[dict] = []
+            if round_number is not None:
+                for rno in sorted((r for r in self.rounds if r <= round_number), reverse=True):
+                    r_loadout = self.rounds[rno].seat_loadouts.get(player)
+                    if r_loadout:
+                        loadout_chain.append(r_loadout)
+            cur_loadout = self.seat_loadouts.get(player)
+            if cur_loadout:
+                loadout_chain.append(cur_loadout)
             for rno in sorted(self.rounds, reverse=True):
-                r_pieces = (self.rounds[rno].seat_loadouts.get(player) or {}).get("pieces") or {}
-                if attacker in r_pieces:
-                    mapped_ident = r_pieces[attacker]
+                if round_number is not None and rno <= round_number:
+                    continue
+                r_loadout = self.rounds[rno].seat_loadouts.get(player)
+                if r_loadout:
+                    loadout_chain.append(r_loadout)
+            lookup_keys = ("traps", "equips", "pieces") if source == 2 else ("pieces", "traps", "equips")
+            for loadout in loadout_chain:
+                for map_key in lookup_keys:
+                    mapping = loadout.get(map_key) or {}
+                    if attacker in mapping:
+                        mapped_ident = mapping[attacker]
+                        break
+                if mapped_ident is not None:
                     break
         # 1. Exact chess/trap identifier lookup:
         #    - For official rank rows (op=20), `attacker` IS the chess identifier (0..311) or trap/equip (312..427).
-        #    - For uplink hit rows (341 op=3), `attacker` is a board instance ID that maps via `pieces`.
+        #    - For uplink hit rows (341 op=3), `attacker` is a board instance ID that maps via `pieces`/`traps`/`equips`
+        #      (or, for `source == 2`, may directly be a trap identifier in TRAP_BY_IDENTIFIER).
         if official:
             info = resolve_chess_identifier(attacker, slots, fallback_slots)
             if info is not None:
@@ -410,6 +440,10 @@ class MatchStats:
                     return (info["char_id"], info["name"])
                 return ("", "")
             tinfo = resolve_trap_identifier(mapped_ident)
+            if tinfo is not None:
+                return (tinfo["trap_id"] or tinfo["chess_id"], tinfo["name"])
+        elif source == 2:
+            tinfo = resolve_trap_identifier(attacker)
             if tinfo is not None:
                 return (tinfo["trap_id"] or tinfo["chess_id"], tinfo["name"])
         # 2. Numeric char_id fallback (only when identifier is NOT a known chess/trap slot)
@@ -490,24 +524,54 @@ class MatchStats:
                     row.skipped_hp_costs[player] = max(row.skipped_hp_costs.get(player, 0), cost)
             for stored, extra in ((row.local_leaks, incoming.local_leaks), (row.local_escaped, incoming.local_escaped),
                                   (row.owners, incoming.owners), (row.help_kills, incoming.help_kills),
-                                  (row.boss_ratios, incoming.boss_ratios),
                                   (row.prep_extras, incoming.prep_extras), (row.player_effects, incoming.player_effects),
-                (row.seat_loadouts, incoming.seat_loadouts)):
+                                  (row.seat_loadouts, incoming.seat_loadouts)):
                 for key, value in extra.items():
                     stored.setdefault(key, value)
+            for uid, ratio in incoming.boss_ratios.items():
+                row.boss_ratios[uid] = max(row.boss_ratios.get(uid, 0.0), ratio)
             for player, cost in incoming.hp_costs.items():
                 row.hp_costs[player] = max(row.hp_costs.get(player, 0), cost)
             for stored, extra in ((row.boss_totals, incoming.boss_totals), (row.boss_settlement, incoming.boss_settlement)):
                 for uid, damage in extra.items():
-                    if uid not in stored or (damage > 0 and stored[uid] == 0):
+                    if uid not in stored or damage > stored[uid]:
                         stored[uid] = damage
             row.boss_ended = row.boss_ended or incoming.boss_ended
             if incoming.boss_round_basis == "confirmed" or not row.boss_round_basis:
                 row.boss_round_basis = incoming.boss_round_basis
             if row.boss_hp is None:
                 row.boss_hp = incoming.boss_hp
-            if not row.boss_official:
-                row.boss_official, row.boss_rank_sequence = incoming.boss_official, incoming.boss_rank_sequence
+            if incoming.boss_official:
+                incoming_official_sum = sum(int(r.get("damage") or 0) for r in incoming.boss_official)
+                row_official_sum = sum(int(r.get("damage") or 0) for r in row.boss_official)
+                if (
+                    not row.boss_official
+                    or incoming.boss_rank_sequence > row.boss_rank_sequence
+                    or incoming_official_sum > row_official_sum
+                ):
+                    row.boss_official = [dict(r) for r in incoming.boss_official]
+                    row.boss_rank_sequence = incoming.boss_rank_sequence
+            if incoming.boss_uplink or incoming.boss_uplink_seen:
+                if not row.boss_uplink and not row.boss_uplink_seen:
+                    row.boss_uplink = Counter(incoming.boss_uplink)
+                    row.boss_uplink_seen = set(incoming.boss_uplink_seen)
+                elif incoming.boss_uplink_seen:
+                    for seen_key in incoming.boss_uplink_seen - row.boss_uplink_seen:
+                        row.boss_uplink_seen.add(seen_key)
+                        _seq, _uid, hits = seen_key
+                        for _, (damage, attacker, source, player) in hits:
+                            if 0 < damage < MAX_UPLINK_HIT_DAMAGE and 1 <= player <= 4:
+                                row.boss_uplink[player, attacker, source] += damage
+                                self.set_players({player: ''})
+                elif incoming.boss_uplink:
+                    for ukey, dmg in incoming.boss_uplink.items():
+                        row.boss_uplink[ukey] = max(row.boss_uplink.get(ukey, 0), dmg)
+            if row.boss_started_at is None and incoming.boss_started_at is not None:
+                row.boss_started_at = incoming.boss_started_at
+            if incoming.boss_last_at is not None and (row.boss_last_at is None or incoming.boss_last_at > row.boss_last_at):
+                row.boss_last_at = incoming.boss_last_at
+            if len(incoming.boss_timeline) > len(row.boss_timeline):
+                row.boss_timeline = list(incoming.boss_timeline)
             if row.phase == 'other' or (row.phase in ('prep', 'special_prep')
                                         and incoming.phase in ('self', 'assist', 'boss', 'settle', 'end')) or (
                     row.phase == 'boss' and incoming.boss_ended and incoming.phase in ('settle', 'end')):
@@ -733,7 +797,7 @@ class MatchStats:
                     data.boss_uplink_seen.add(key)
                     recorded = False
                     for _, (damage, attacker, source, player) in hits:
-                        if 0 < damage < 300000 and 1 <= player <= 4:
+                        if 0 < damage < MAX_UPLINK_HIT_DAMAGE and 1 <= player <= 4:
                             data.boss_uplink[player, attacker, source] += damage
                             self.set_players({player: ''})
                             recorded = True
@@ -957,7 +1021,7 @@ class MatchStats:
                         **dict(row),
                         **(
                             {"char_id": cid, "operator_name": op_name}
-                            if (cid_pair := self.resolve_boss_attacker(row["player"], row["identifier"], official=True))[0]
+                            if (cid_pair := self.resolve_boss_attacker(row["player"], row["identifier"], official=True, round_number=round_number))[0]
                             and (cid := cid_pair[0]) and (op_name := cid_pair[1])
                             else {}
                         ),
@@ -973,7 +1037,7 @@ class MatchStats:
                         "damage": damage,
                         **(
                             {"char_id": cid, "operator_name": op_name}
-                            if (cid_pair := self.resolve_boss_attacker(player, attacker, source))[0]
+                            if (cid_pair := self.resolve_boss_attacker(player, attacker, source, round_number=round_number))[0]
                             and (cid := cid_pair[0]) and (op_name := cid_pair[1])
                             else {}
                         ),

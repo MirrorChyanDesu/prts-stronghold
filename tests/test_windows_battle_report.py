@@ -162,6 +162,96 @@ class MatchStatsTests(unittest.TestCase):
         confirmed.merge_reconnect(stale)
         self.assertEqual(confirmed.snapshot()['rounds'][14]['boss_round_basis'], 'confirmed')
 
+    def test_merge_reconnect_upgrades_boss_official_ratios_and_replays_uplink_without_double_count(self):
+        primary = MatchStats()
+        primary.set_players({1: 'Alpha', 2: 'Bravo', 3: 'Charlie', 4: 'Delta'})
+        primary.set_phase(14, 'boss')
+        primary.set_boss_ratio(14, 1, 0.2)
+        primary.add_step(14, 1, ((20, (1, 4, 1_000_000)),), uplink=False)
+        primary.add_step(14, 1, ((3, (500_000, 10, 1, 2)),), uplink=True, uid=2)
+        primary.add_step(14, 2, ((3, (600_000, 10, 1, 2)),), uplink=True, uid=2)
+
+        reconnected = MatchStats()
+        reconnected.set_players({1: 'Alpha', 2: 'Bravo', 3: 'Charlie', 4: 'Delta'})
+        reconnected.set_phase(14, 'boss')
+        reconnected.set_boss_ratio(14, 1, 0.5)
+        reconnected.set_boss_ratio(14, 2, 0.2)
+        reconnected.add_step(14, 3, ((20, (1, 4, 2_800_000, 4, 266, 4_100_000)),), uplink=False)
+        # Replays seq=2 (duplicate) + adds new seq=3 & seq=4
+        reconnected.add_step(14, 2, ((3, (600_000, 10, 1, 2)),), uplink=True, uid=2)
+        reconnected.add_step(14, 3, ((3, (900_000, 10, 1, 2)),), uplink=True, uid=2)
+        reconnected.add_step(14, 4, ((3, (750_000, 20, 0, 3)),), uplink=True, uid=3)
+
+        primary.merge_reconnect(reconnected)
+        snap = primary.snapshot()['rounds'][14]
+        self.assertEqual(snap['boss_ratios'], {1: 0.5, 2: 0.2})
+        self.assertEqual([(r['player'], r['damage']) for r in snap['boss_official']], [(1, 2_800_000), (4, 4_100_000)])
+        self.assertEqual(snap['boss_uplink'], {2: 2_000_000, 3: 750_000})
+
+        # Merging a stale reconnect must NOT downgrade ratios/official or double-count uplink
+        stale = MatchStats()
+        stale.set_phase(14, 'boss')
+        stale.set_boss_ratio(14, 1, 0.2)
+        stale.add_step(14, 1, ((20, (1, 4, 500_000)),), uplink=False)
+        stale.add_step(14, 3, ((3, (900_000, 10, 1, 2)),), uplink=True, uid=2)
+        primary.merge_reconnect(stale)
+        snap_after_stale = primary.snapshot()['rounds'][14]
+        self.assertEqual(snap_after_stale['boss_ratios'], {1: 0.5, 2: 0.2})
+        self.assertEqual([(r['player'], r['damage']) for r in snap_after_stale['boss_official']], [(1, 2_800_000), (4, 4_100_000)])
+        self.assertEqual(snap_after_stale['boss_uplink'], {2: 2_000_000, 3: 750_000})
+
+        # Reconnect with reset sequence number (seq=1) but higher total damage upgrades boss_official
+        higher_reset = MatchStats()
+        higher_reset.set_phase(14, 'boss')
+        higher_reset.add_step(14, 1, ((20, (1, 4, 4_000_000, 4, 266, 5_000_000)),), uplink=False)
+        primary.merge_reconnect(higher_reset)
+        snap_higher = primary.snapshot()['rounds'][14]
+        self.assertEqual([(r['player'], r['damage']) for r in snap_higher['boss_official']], [(1, 4_000_000), (4, 5_000_000)])
+
+        # Merging into a round with empty boss_uplink copies incoming uplink and seen keys cleanly
+        empty_uplink = MatchStats()
+        empty_uplink.set_phase(14, 'boss')
+        empty_uplink.merge_reconnect(reconnected)
+        empty_uplink.merge_reconnect(reconnected)
+        self.assertEqual(empty_uplink.snapshot()['rounds'][14]['boss_uplink'], {2: 1_500_000, 3: 750_000})
+
+    def test_resolve_boss_attacker_env_trap_and_round_scoped_loadout(self):
+        stats = MatchStats()
+        stats.set_players({1: 'Alpha', 2: 'Bravo', 3: 'Charlie'})
+        # R14 board: seat 2 inst 501 is 黑键 (#4), trap inst 801 is 维式重锤 (#313)
+        stats.set_shops([
+            {'seat': 2, 'round': 14, 'shop_level': 6, 'pieces': {501: 4}, 'traps': {801: 313}, 'positions': {501: 1}},
+        ])
+        # R15 board overwrites seat 2 inst 501 with 车尔尼 (#2)
+        stats.set_shops([
+            {'seat': 2, 'round': 15, 'shop_level': 6, 'pieces': {501: 2}, 'traps': {}, 'positions': {501: 1}},
+        ])
+        stats.set_phase(14, 'boss')
+        stats.add_step(14, 1, (
+            (3, (180_000, -1, 3, 2)),
+            (3, (420_000, 801, 2, 2)),
+            (3, (310_000, 313, 2, 3)),
+            (3, (950_000, 501, 1, 2)),
+        ), uplink=True, uid=2)
+        stats.set_phase(15, 'boss')
+        stats.add_step(15, 1, (
+            (3, (640_000, 501, 1, 2)),
+        ), uplink=True, uid=2)
+
+        snap = stats.snapshot()
+        r14_rows = {(r['player'], r['attacker'], r['source']): r for r in snap['rounds'][14]['boss_uplink_rows']}
+        self.assertEqual(r14_rows[(2, -1, 3)]['char_id'], '__env__')
+        self.assertEqual(r14_rows[(2, -1, 3)]['operator_name'], '灼燃/策略效果')
+        self.assertEqual(r14_rows[(2, 801, 2)]['operator_name'], '维式重锤')
+        self.assertTrue(r14_rows[(2, 801, 2)]['char_id'])
+        self.assertEqual(r14_rows[(3, 313, 2)]['operator_name'], '维式重锤')
+        self.assertEqual(r14_rows[(2, 501, 1)]['char_id'], 'char_4046_ebnhlz')
+        self.assertEqual(r14_rows[(2, 501, 1)]['operator_name'], '黑键')
+
+        r15_rows = {(r['player'], r['attacker'], r['source']): r for r in snap['rounds'][15]['boss_uplink_rows']}
+        self.assertEqual(r15_rows[(2, 501, 1)]['char_id'], 'char_4047_pianst')
+        self.assertEqual(r15_rows[(2, 501, 1)]['operator_name'], '车尔尼')
+
 class AnalyzerTests(unittest.TestCase):
     def setUp(self):
         self.analyzer = Analyzer()
@@ -845,6 +935,104 @@ class BossCaptureTests(unittest.TestCase):
         self.assertEqual(bonds[0]['count'], 6)
         self.assertTrue(bonds[0]['active'])
 
+    def test_uplink_high_burst_hit_preserved_and_corrupt_int32_spike_rejected(self):
+        self.down(boss_scene_frame(14, 6, hp=13_890_000))
+        burst = (
+            uplink_boss_hit_frame(850_000, seat=4, attacker=42, source=1, seq=1)
+            + uplink_boss_hit_frame(4_500_000, seat=4, attacker=42, source=1, seq=2)
+            + uplink_boss_hit_frame(20_000_000, seat=4, attacker=42, source=1, seq=3)
+            + uplink_boss_hit_frame(2_147_483_647, seat=4, attacker=42, source=1, seq=4)
+        )
+        self.analyzer.accept(segment(OLD, 2, burst), 'up')
+        row = self.analyzer.snapshot()['rounds'][14]
+        self.assertEqual(row['boss_uplink'], {4: 5_350_000})
+        self.assertEqual(row['boss_uplink_rows'], [{'player': 4, 'attacker': 42, 'source': 1, 'damage': 5_350_000}])
+
+        # Uplink-only inference after R13 accepts >300k burst and rejects >=20M corrupt spike
+        inferred_analyzer = Analyzer()
+        inferred_analyzer.accept(segment(OLD, 1, syn=True), 'up')
+        up_seq = 2
+        spike_only = settle_frame(13, 0) + uplink_boss_hit_frame(25_000_000, seat=2, attacker=11, source=1, seq=1)
+        inferred_analyzer.accept(segment(OLD, up_seq, spike_only), 'up')
+        up_seq += len(spike_only)
+        self.assertNotIn(14, inferred_analyzer.snapshot()['rounds'])
+        valid_burst = uplink_boss_hit_frame(1_250_000, seat=2, attacker=11, source=1, seq=2)
+        inferred_analyzer.accept(segment(OLD, up_seq, valid_burst), 'up')
+        self.assertEqual(inferred_analyzer.snapshot()['rounds'][14]['boss_uplink'], {2: 1_250_000})
+
+    def test_downlink_gap_mid_boss_preserves_official_ratio_runtime_and_infers_r15(self):
+        # 1. Mid-R14 Boss downlink TCP gap invalidates last_phase; subsequent op=20, 366, and non-zero 310 must still update R14
+        self.down(boss_scene_frame(14, 6, hp=13_890_000, totals={1: 100_000}))
+        non_boss_step = frame(348, struct.pack('!iiHBHiii', 1, 0, 1, 5, 3, 1, 2, 3))
+        after_gap = (
+            non_boss_step
+            + boss_rank_frame(2_400_000, seq=2)
+            + boss_ratio_frame(seat=1, tier=8)
+            + frame(310, runtime_body({1: 2_600_000}))
+        )
+        gap_end = self.seq + 40 + len(after_gap)
+        self.analyzer.accept(Segment(1.0, *OLD[::-1], after_gap, self.seq + 40, False, True, False, False), 'down')
+        self.analyzer.accept(Segment(1.0, *OLD, b'', 2, False, True, False, False, ack_sequence=gap_end), 'up')
+        self.analyzer.resume_acknowledged_gaps(2.0)
+
+        conn = self.analyzer.connections[OLD]
+        self.assertIsNone(conn.last_phase)
+        snap = self.analyzer.snapshot()
+        r14 = snap['rounds'][14]
+        self.assertEqual(r14['boss_official'][0]['damage'], 2_400_000)
+        self.assertEqual(r14['boss_damage'], {1: 2_600_000})
+        self.assertEqual(r14['boss_round_basis'], 'confirmed')
+        self.assertEqual(self.analyzer.boss_events['unassigned'], 0)
+        self.assertGreaterEqual(self.analyzer.boss_events['inferred'], 3)
+
+        # 2. R15 (second_boss) mid-Boss gap keeps routing op=20 / 366 / 341 to R15 without touching R14
+        r15_analyzer = Analyzer()
+        r15_analyzer.accept(segment(OLD, 1, syn=True), 'up')
+        dseq = 100
+        for pkt in (
+            boss_scene_frame(14, 6, hp=13_890_000, totals={1: 5_000_000}),
+            boss_scene_frame(14, 8, records=(14,), hp=13_890_000, totals={1: 13_890_000}),
+            boss_scene_frame(15, 6, hp=42_680_000),
+        ):
+            r15_analyzer.accept(segment(OLD[::-1], dseq, pkt), 'down')
+            dseq += len(pkt)
+        r15_after_gap = boss_rank_frame(3_200_000, seq=1) + boss_ratio_frame(seat=2, tier=7)
+        r15_gap_end = dseq + 32 + len(r15_after_gap)
+        r15_analyzer.accept(Segment(1.0, *OLD[::-1], r15_after_gap, dseq + 32, False, True, False, False), 'down')
+        r15_analyzer.accept(Segment(1.0, *OLD, b'', 2, False, True, False, False, ack_sequence=r15_gap_end), 'up')
+        r15_analyzer.resume_acknowledged_gaps(2.0)
+        r15_analyzer.accept(segment(OLD, 2, uplink_boss_hit_frame(900_000, seat=3, attacker=77, source=1, seq=1)), 'up')
+
+        r15_snap = r15_analyzer.snapshot()['rounds']
+        self.assertEqual(r15_snap[14]['boss_damage'], {1: 13_890_000})
+        self.assertEqual(r15_snap[14]['boss_official'], [])
+        self.assertEqual(r15_snap[15]['boss_official'][0]['damage'], 3_200_000)
+        self.assertEqual(r15_snap[15]['boss_ratios'], {2: 0.2})
+        self.assertEqual(r15_snap[15]['boss_uplink'], {3: 900_000})
+        self.assertEqual(r15_snap[15]['boss_round_basis'], 'confirmed')
+
+        # 3. Gap right after R15 prep (missing R15 boss 302) infers R15 for op=20, 366, and 341
+        r15_prep_analyzer = Analyzer()
+        r15_prep_analyzer.accept(segment(OLD, 1, syn=True), 'up')
+        pseq = 100
+        for pkt in (
+            boss_scene_frame(14, 6, hp=13_890_000),
+            boss_scene_frame(15, 3, records=(14,), totals={1: 13_890_000}),
+        ):
+            r15_prep_analyzer.accept(segment(OLD[::-1], pseq, pkt), 'down')
+            pseq += len(pkt)
+        prep_gap_pkt = boss_rank_frame(1_500_000, seq=1) + boss_ratio_frame(seat=1, tier=7)
+        prep_gap_end = pseq + 32 + len(prep_gap_pkt)
+        r15_prep_analyzer.accept(Segment(1.0, *OLD[::-1], prep_gap_pkt, pseq + 32, False, True, False, False), 'down')
+        r15_prep_analyzer.accept(Segment(1.0, *OLD, b'', 2, False, True, False, False, ack_sequence=prep_gap_end), 'up')
+        r15_prep_analyzer.resume_acknowledged_gaps(2.0)
+        r15_prep_analyzer.accept(segment(OLD, 2, uplink_boss_hit_frame(700_000, seat=2, attacker=55, source=1, seq=1)), 'up')
+        prep_rows = r15_prep_analyzer.snapshot()['rounds']
+        self.assertEqual(prep_rows[15]['boss_official'][0]['damage'], 1_500_000)
+        self.assertEqual(prep_rows[15]['boss_ratios'], {1: 0.2})
+        self.assertEqual(prep_rows[15]['boss_uplink'], {2: 700_000})
+        self.assertEqual(prep_rows[15]['boss_round_basis'], 'inferred')
+
 
 class LiveCaptureTests(unittest.TestCase):
     def test_worker_reports_top_unknown_message_ids_without_payload_data(self):
@@ -1351,6 +1539,47 @@ class CombatMeterAndInspectorTests(unittest.TestCase):
         dep_names = [u['name'] for u in snap['lineups'][2]['deployed']]
         self.assertIn('赤刃明霄陈', dep_names)
         self.assertEqual(snap['lineups'][2]['shop_goods'][0]['name'], '赤刃明霄陈')
+
+    def test_protocol_telemetry_merges_official_and_uplink_without_dropping_seats_or_double_counting(self):
+        from electron.prts_battle_core.combat_meter import build_protocol_telemetry
+
+        snap = {
+            'battle_config': {'mode_id': 'mode_multi_abyss', 'boss_id': 'boss_r14', 'hidden_boss_id': 'boss_r15'},
+            'boss_rounds': [14, 15],
+            'defeated_boss_rounds': [],
+            'rounds': {
+                14: {
+                    'phase': 'boss',
+                    'boss_hp': 13_890_000,
+                    'boss_official': [
+                        {'player': 1, 'identifier': 266, 'damage': 4_500_000, 'char_id': 'char_1035_wisdel', 'operator_name': '维什戴尔'},
+                        {'player': 4, 'identifier': 300, 'damage': 6_200_000, 'char_id': 'char_1050_chen3', 'operator_name': '赤刃明霄陈'},
+                        {'player': 4, 'identifier': 288, 'damage': 800_000, 'char_id': 'char_1050_chen3', 'operator_name': '赤刃明霄陈'},
+                    ],
+                    'boss_uplink_rows': [
+                        {'player': 1, 'attacker': 101, 'source': 1, 'damage': 4_100_000, 'char_id': 'char_1035_wisdel', 'operator_name': '维什戴尔'},
+                        {'player': 4, 'attacker': 401, 'source': 1, 'damage': 7_600_000, 'char_id': 'char_1050_chen3', 'operator_name': '赤刃明霄陈'},
+                        {'player': 2, 'attacker': 201, 'source': 0, 'damage': 2_100_000, 'char_id': 'char_1050_chen3', 'operator_name': '赤刃明霄陈'},
+                        {'player': 2, 'attacker': 201, 'source': 1, 'damage': 1_400_000, 'char_id': 'char_1050_chen3', 'operator_name': '赤刃明霄陈'},
+                        {'player': 3, 'attacker': 301, 'source': 1, 'damage': 2_900_000, 'char_id': 'char_4133_logos', 'operator_name': '逻各斯'},
+                        {'player': 3, 'attacker': -1, 'source': 3, 'damage': 450_000, 'char_id': '__env__', 'operator_name': '灼燃/策略效果'},
+                    ],
+                },
+            },
+        }
+        tele = build_protocol_telemetry(snap)
+        self.assertIsNotNone(tele)
+        r14 = tele['rounds']['14']
+        by_seat_cid = {(op['seat'], op['char_id']): op for op in r14['operators']}
+        self.assertEqual(len(by_seat_cid), 5)
+        self.assertEqual(by_seat_cid[(4, 'char_1050_chen3')]['total_damage'], 7_600_000.0)
+        self.assertEqual(by_seat_cid[(1, 'char_1035_wisdel')]['total_damage'], 4_500_000.0)
+        self.assertEqual(by_seat_cid[(2, 'char_1050_chen3')]['total_damage'], 3_500_000.0)
+        self.assertEqual(by_seat_cid[(3, 'char_4133_logos')]['total_damage'], 2_900_000.0)
+        self.assertEqual(by_seat_cid[(3, '__env__')]['total_damage'], 450_000.0)
+        self.assertEqual(by_seat_cid[(3, '__env__')]['name'], '灼燃/策略效果')
+        self.assertEqual(r14['team_total_damage'], 18_950_000.0)
+        self.assertEqual(tele['team_total_damage'], 18_950_000.0)
 
 
 class MumuCaptureDetectionTests(unittest.TestCase):

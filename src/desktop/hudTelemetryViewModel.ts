@@ -11,7 +11,7 @@ import {
 import type { LaneMetric } from './battleRoundOutcome';
 import type { HudScale } from './battleReports';
 import type { EnemyPoolTelemetry } from './combatTelemetry';
-import { visibleSeatCovenants, type SeatCovenantStatus } from './covenantBonds';
+import { normalizeOperatorName, visibleSeatCovenants, type SeatCovenantStatus } from './covenantBonds';
 
 type LaneQuality = NonNullable<LaneMetric>['quality'];
 
@@ -153,20 +153,35 @@ export function buildHudBossTeamData({
     for (const h of bossRound.bossUplinkRows) {
       if (h.damage > 0) uplinkSum[h.seat] = (uplinkSum[h.seat] ?? 0) + h.damage;
     }
+    const mergedOpRows = mergeProtocolBossOperatorRows({
+      officialHits: bossRound.bossOfficial,
+      uplinkHits: bossRound.bossUplinkRows,
+      bossHp: bossRound.bossHp,
+      normalizeName: raw => normalizeOperatorName(raw) || raw,
+      resolveOwner: () => undefined,
+      selfSeat,
+    });
+    const mergedOpSum: Record<number, number> = {};
+    for (const op of mergedOpRows) {
+      if (op.damage > 0) mergedOpSum[op.seat] = (mergedOpSum[op.seat] ?? 0) + op.damage;
+    }
     for (const s of seats) {
       const serverDmg = bossRound.bossDamage[s] ?? 0;
       const up = Math.max(bossRound.bossUplink[s] ?? 0, uplinkSum[s] ?? 0);
       const off = officialSum[s] ?? 0;
+      const seatMerged = mergedOpSum[s] ?? 0;
+      const observedBest = Math.max(off, up, seatMerged);
       if (s === selfSeat && up > 0) selfUplinkTotal = up;
       if (hasServerTotals && serverDmg > 0) {
         dmgBySeat[s] = serverDmg;
         sourceBySeat[s] = 'server';
-      } else if (up > 0 && up >= off) {
-        dmgBySeat[s] = up;
-        sourceBySeat[s] = 'uplink';
-      } else if (off > 0) {
-        dmgBySeat[s] = off;
-        sourceBySeat[s] = 'top3';
+      } else if (observedBest > 0) {
+        dmgBySeat[s] = observedBest;
+        sourceBySeat[s] = (up > 0 && (up >= off || seatMerged > off))
+          ? 'uplink'
+          : off > 0
+            ? 'top3'
+            : 'uplink';
       } else {
         sourceBySeat[s] = 'none';
       }
@@ -841,43 +856,99 @@ export function mergeProtocolBossOperatorRows(params: {
     });
   });
 
-  // 按棋盘实例粒度聚合上行伤害（h.identifier 为 instId；officialHits.identifier 为 chessId 模板编号，严禁跨命名空间判等）
+  // 按棋盘实例粒度聚合上行伤害（h.identifier 为 instId；officialHits.identifier 为 chessId 模板编号，严禁跨命名空间判等；-1 为无攻击实例的灼燃/策略效果）
   const officialCount = merged.length;
-  const isPlaceholderName = (s: string) => /^干员\s*#/.test(s);
-  const uplinkAgg = new Map<string, { seat: number; identifier: number; charId: string; name: string; damage: number }>();
+  const isSlotPlaceholder = (s: string) => /^干员\s*#/.test(s);
+  const isUnresolvedPlaceholder = (s: string) =>
+    isSlotPlaceholder(s) || /^自选外援（\d+本#\d+）$/.test(s) || /^chess_char_\d+_diy\d+/i.test(s);
+  const uplinkAgg = new Map<string, { seat: number; identifier: number; charId: string; name: string; damage: number; isEnv: boolean }>();
   for (const h of uplinkHits) {
     if (h.damage <= 0) continue;
-    const rawName = h.operatorName || `干员 #${h.identifier}`;
-    const name = normalizeName(rawName) || rawName;
-    const aggKey = h.identifier > 0
-      ? `${h.seat}:inst:${h.identifier}`
-      : `${h.seat}:char:${h.charId || name}`;
+    const isEnv = h.identifier < 0 || h.charId === '__env__';
+    const rawName = h.operatorName || (isEnv ? '灼燃/策略效果' : `干员 #${h.identifier}`);
+    const name = isEnv ? rawName : (normalizeName(rawName) || rawName);
+    const charId = h.charId || (isEnv ? '__env__' : '');
+    const aggKey = isEnv
+      ? `${h.seat}:env`
+      : h.identifier > 0
+        ? `${h.seat}:inst:${h.identifier}`
+        : `${h.seat}:char:${charId || name}`;
     const prev = uplinkAgg.get(aggKey);
     if (!prev) {
       uplinkAgg.set(aggKey, {
         seat: h.seat,
-        identifier: h.identifier,
-        charId: h.charId || '',
+        identifier: isEnv ? -1 : h.identifier,
+        charId,
         name,
         damage: h.damage,
+        isEnv,
       });
     } else {
       prev.damage += h.damage;
-      if (!prev.charId && h.charId) prev.charId = h.charId;
-      if (isPlaceholderName(prev.name) && !isPlaceholderName(name)) prev.name = name;
+      if (!prev.charId && charId) prev.charId = charId;
+      if (isSlotPlaceholder(prev.name) && !isSlotPlaceholder(name)) prev.name = name;
     }
   }
 
   const stripQuoteChars = (s: string) => s.replace(/[“”"]/g, '');
   const sortedUplink = [...uplinkAgg.entries()].sort((a, b) => b[1].damage - a[1].damage);
   const consumedOfficialIdx = new Set<number>();
-  for (const [aggKey, up] of sortedUplink) {
+  const matchedUplinkIdx = new Set<number>();
+
+  // Pass 1: 精确按 charId 或非占位名称对齐官方前 3，防止未解析占位行抢占已具名干员的槽位
+  for (let uIdx = 0; uIdx < sortedUplink.length; uIdx++) {
+    const [, up] = sortedUplink[uIdx];
     const dupIdx = merged.findIndex((m, idx) => {
       if (idx >= officialCount || consumedOfficialIdx.has(idx)) return false;
       if (m.seat !== up.seat) return false;
+      const mIsEnv = m.identifier < 0 || m.charId === '__env__';
+      if (up.isEnv || mIsEnv) return up.isEnv && mIsEnv;
       if (up.charId && m.charId) return m.charId === up.charId;
-      return !isPlaceholderName(m.name) && !isPlaceholderName(up.name) && stripQuoteChars(m.name) === stripQuoteChars(up.name);
+      return !isSlotPlaceholder(m.name) && !isSlotPlaceholder(up.name) && stripQuoteChars(m.name) === stripQuoteChars(up.name);
     });
+    if (dupIdx >= 0) {
+      consumedOfficialIdx.add(dupIdx);
+      matchedUplinkIdx.add(uIdx);
+      if (up.damage > merged[dupIdx].damage) {
+        merged[dupIdx].damage = up.damage;
+      }
+    }
+  }
+
+  // Pass 2: 仅对缺少 charId 且为未解析占位名的非环境上行行做兜底去重，避免同席位双计且绝不误并具名不同干员
+  const officialNonEnvCountBySeat = new Map<number, number>();
+  for (let idx = 0; idx < officialCount; idx++) {
+    const m = merged[idx];
+    if (m.identifier < 0 || m.charId === '__env__') continue;
+    officialNonEnvCountBySeat.set(m.seat, (officialNonEnvCountBySeat.get(m.seat) ?? 0) + 1);
+  }
+  for (let uIdx = 0; uIdx < sortedUplink.length; uIdx++) {
+    if (matchedUplinkIdx.has(uIdx)) continue;
+    const [aggKey, up] = sortedUplink[uIdx];
+    let dupIdx = -1;
+    if (!up.isEnv && !up.charId && isUnresolvedPlaceholder(up.name)) {
+      const unconsumedOnSeat: number[] = [];
+      for (let idx = 0; idx < officialCount; idx++) {
+        if (consumedOfficialIdx.has(idx)) continue;
+        const m = merged[idx];
+        if (m.seat !== up.seat || m.identifier < 0 || m.charId === '__env__') continue;
+        unconsumedOnSeat.push(idx);
+      }
+      if (unconsumedOnSeat.length > 0) {
+        const closeMatch = unconsumedOnSeat.find(idx =>
+          Math.abs(up.damage - merged[idx].damage) <= Math.max(1000, merged[idx].damage * 0.05),
+        );
+        if (closeMatch !== undefined) {
+          dupIdx = closeMatch;
+        } else if (
+          officialNonEnvCountBySeat.get(up.seat) === 1
+          && unconsumedOnSeat.length === 1
+          && up.damage >= merged[unconsumedOnSeat[0]].damage * 0.5
+        ) {
+          dupIdx = unconsumedOnSeat[0];
+        }
+      }
+    }
     if (dupIdx >= 0) {
       consumedOfficialIdx.add(dupIdx);
       if (up.damage > merged[dupIdx].damage) {

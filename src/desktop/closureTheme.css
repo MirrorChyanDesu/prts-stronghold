@@ -40,7 +40,7 @@
 }
 
 /* ==================== MATURE 3-ZONE TOPBAR & UNIFIED SYSTEM MENU ==================== */
-.d-global-nav a {
+.d-global-nav :is(a, button) {
   flex-shrink: 0;
 }
 .d-pin-icon-btn {
@@ -430,23 +430,23 @@ html[data-theme="closure"] .d-wordmark strong {
 html[data-theme="closure"] .d-wordmark small {
   color: #b6c4f0;
 }
-html[data-theme="closure"] .d-global-nav a {
+html[data-theme="closure"] .d-global-nav :is(a, button) {
   color: #c8d4fc;
 }
-html[data-theme="closure"] .d-global-nav a .d-nav-code {
+html[data-theme="closure"] .d-global-nav :is(a, button) .d-nav-code {
   color: #1cf2ff;
 }
-html[data-theme="closure"] .d-global-nav a:hover {
+html[data-theme="closure"] .d-global-nav :is(a, button):hover {
   color: #ffffff;
   background: rgba(59, 82, 255, 0.22);
 }
-html[data-theme="closure"] .d-global-nav a[aria-current="page"] {
+html[data-theme="closure"] .d-global-nav :is(a, button)[aria-current="page"] {
   background: #2335f0;
   color: #ffffff;
   border-color: #1cf2ff;
   box-shadow: 2px 2px 0 #ff2e93;
 }
-html[data-theme="closure"] .d-global-nav a[aria-current="page"] .d-nav-code {
+html[data-theme="closure"] .d-global-nav :is(a, button)[aria-current="page"] .d-nav-code {
   color: #ffd83d;
 }
 

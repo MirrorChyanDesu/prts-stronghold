@@ -1138,8 +1138,48 @@ export function evaluateCompUnderBans(
   const penalizedHardCoreSet = new Set<string>();
   const penalizedSubSet = new Set<string>();
   const absorbedHardSubSet = new Set<string>();
+  const terminalPhase = resolveEffectiveTerminalPhase(comp, isWorkshopOrPlaza);
+  const terminalOpEquipPairs = terminalPhase
+    ? [...terminalPhase.fieldOperators, ...terminalPhase.benchOperators].map(op => ({
+        op,
+        info: extractTerminalOperatorEquips(terminalPhase.phaseName, op, comp.equipmentTips, isWorkshopOrPlaza),
+      }))
+    : [];
+  const hasHarmonyEntry = parsedEntries.some(e => e.name === '调和' && e.count >= 1);
+  const terminalRawCoreCounts = new Map<string, number>();
+  if (hasHarmonyEntry && terminalPhase && terminalPhase.fieldOperators.length > 0) {
+    const rawCoreMembers = new Map<string, Set<string>>();
+    const addRawCore = (core: string, opKey: string) => {
+      let set = rawCoreMembers.get(core);
+      if (!set) {
+        set = new Set<string>();
+        rawCoreMembers.set(core, set);
+      }
+      set.add(opKey);
+    };
+    for (let i = 0; i < terminalPhase.fieldOperators.length; i++) {
+      const { op, info } = terminalOpEquipPairs[i];
+      const opKey = normalizeBanOperatorName(op.name) || op.name;
+      if (!opKey) continue;
+      const opProfile = getOperatorBondProfile(op.name);
+      for (const core of opProfile?.coreBonds ?? []) {
+        addRawCore(core, opKey);
+      }
+      if (info.hasShapeshifter) {
+        for (const { giveBond } of info.boundEquips) {
+          if (CORE_COVENANT_SET.has(giveBond)) addRawCore(giveBond, opKey);
+        }
+      }
+    }
+    for (const [core, ops] of rawCoreMembers) {
+      terminalRawCoreCounts.set(core, ops.size);
+    }
+  }
   const coreCount2Count = parsedEntries.filter(
-    entry => CORE_COVENANT_SET.has(entry.name) && entry.count === 2,
+    entry => CORE_COVENANT_SET.has(entry.name) && (
+      entry.count === 2
+      || (entry.count === 3 && hasHarmonyEntry && terminalRawCoreCounts.get(entry.name) === 2)
+    ),
   ).length;
   const isHarmonyCollapse = coreCount2Count >= 2;
   const isPureSecondaryComp =
@@ -1294,17 +1334,9 @@ export function evaluateCompUnderBans(
     }
 
     // L3 — Bound Shop Emblem (变形同构体 + giveBond) & Standalone Bound Equip Removal
-    const terminalPhase = resolveEffectiveTerminalPhase(comp, isWorkshopOrPlaza);
     const terminalEquipInfoByOp = new Map<string, OperatorTerminalEquipInfo>();
     if (terminalPhase) {
-      const allTerminalOps: Array<{ name: string; note?: string }> = [
-        ...terminalPhase.fieldOperators,
-        ...terminalPhase.benchOperators,
-      ];
-      const opEquipPairs = allTerminalOps.map(op => ({
-        op,
-        info: extractTerminalOperatorEquips(terminalPhase.phaseName, op, comp.equipmentTips, isWorkshopOrPlaza),
-      }));
+      const opEquipPairs = terminalOpEquipPairs;
       const penalizedEmblemBonds = new Set<string>();
       const penalizedStandaloneBonds = new Set<string>();
 

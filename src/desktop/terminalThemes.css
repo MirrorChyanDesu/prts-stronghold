@@ -166,25 +166,25 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .d-wordmark strong {
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-wordmark small {
   color: var(--tt-text-sec);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav :is(a, button) {
   color: var(--tt-text-sec);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a .d-nav-code {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav :is(a, button) .d-nav-code {
   color: var(--tt-info);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a:hover {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav :is(a, button):hover {
   color: var(--tt-text);
   background: var(--tt-accent-soft);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a[aria-current="page"],
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a[aria-current] {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav :is(a, button)[aria-current="page"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav :is(a, button)[aria-current] {
   background: var(--tt-brand);
   color: var(--tt-brand-fg);
   border-color: var(--tt-accent);
   box-shadow: 0 2px 0 var(--tt-accent);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a[aria-current="page"] .d-nav-code,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav a[aria-current] .d-nav-code {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav :is(a, button)[aria-current="page"] .d-nav-code,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-global-nav :is(a, button)[aria-current] .d-nav-code {
   color: var(--tt-cta);
 }
 

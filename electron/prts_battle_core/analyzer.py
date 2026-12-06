@@ -6,7 +6,7 @@ The Windows capture adapter, UI, shop upload, and report persistence are separat
 from collections import Counter
 from dataclasses import dataclass, field
 from itertools import count
-from .stats import BOSS_ROUNDS, MatchStats
+from .stats import BOSS_ROUNDS, MAX_UPLINK_HIT_DAMAGE, MatchStats
 from .tcp import TcpStream
 from .wire import WireDecoder, WireError, decode_message, find_downstream_phase
 
@@ -29,6 +29,7 @@ class Connection:
     local_finishes: dict = field(default_factory=dict)
     last_phase: tuple[int, str] | None = None
     provisional_phase: tuple[int, str] | None = None
+    phase_broken: bool = False
     last_state: int | None = None
     pending_plan: tuple | None = None
     tcp_gap_details: dict[str, dict] = field(default_factory=dict)
@@ -160,12 +161,14 @@ class Analyzer:
                 self._consume(conn, key, direction, data, recovered=True)
 
     @staticmethod
-    def _invalidate_phase(conn: Connection) -> None:
+    def _invalidate_phase(conn: Connection, *, broken: bool = False) -> None:
         conn.last_phase = None
         conn.provisional_phase = None
         conn.last_state = None
         conn.boss_round = None
         conn.model.current_round = 0
+        if broken:
+            conn.phase_broken = True
 
     def _consume(self, conn, key, direction, data, *, recovered=False):
         if not data:
@@ -212,7 +215,7 @@ class Analyzer:
                 previous = self.parse_error_details.pop(error_key, None)
                 self.parse_error_details[error_key] = {'count': previous['count'] + 1 if previous else 1, 'direction': direction, 'message_id': msg.message_id, 'body_length': len(msg.body), 'offset': exc.offset, 'reason': str(exc)}
                 if msg.message_id in [300, 302]:
-                    self._invalidate_phase(conn)
+                    self._invalidate_phase(conn, broken=True)
                 if msg.message_id in [300, 302, 306, 354]:
                     conn.shop_pending = None
                     conn.shop_states.clear()
@@ -232,6 +235,7 @@ class Analyzer:
         conn.model = MatchStats()
         conn.match_key = conn.serial = conn.player = conn.boss_round = None
         conn.last_phase = conn.provisional_phase = conn.last_state = conn.pending_plan = conn.shop_pending = None
+        conn.phase_broken = False
         conn.local_finishes.clear()
         conn.shop_states.clear()
 
@@ -384,6 +388,7 @@ class Analyzer:
         conn.match_key = fingerprint
         conn.last_phase = None
         conn.provisional_phase = None
+        conn.phase_broken = False
         conn.last_state = None
         return True
 
@@ -401,12 +406,52 @@ class Analyzer:
             return number
         return None
 
+    @staticmethod
+    def _infer_boss_round_without_phase(conn: Connection) -> int | None:
+        expected = conn.model.expected_boss_rounds()
+        first_boss = expected[0] if expected else 14
+        second_boss = expected[1] if len(expected) >= 2 else None
+        rounds = conn.model.rounds
+        latest_round = max(rounds, default=0)
+
+        if second_boss is not None:
+            second_row = rounds.get(second_boss)
+            if (
+                second_row is not None
+                and not second_row.boss_ended
+                and second_boss not in conn.model.defeated_boss_rounds
+                and (
+                    second_row.phase == 'boss'
+                    or (latest_round == second_boss and second_row.phase not in ('settle', 'end'))
+                )
+            ):
+                return second_boss
+
+        first_row = rounds.get(first_boss)
+        if (
+            not (first_row is not None and (first_row.boss_ended or first_row.phase in ('settle', 'end')))
+            and first_boss not in conn.model.defeated_boss_rounds
+            and latest_round in (first_boss - 1, first_boss)
+            and not any(
+                r > first_boss and row.phase in ('prep', 'special_prep', 'self', 'assist', 'boss', 'settle', 'end')
+                for r, row in rounds.items()
+            )
+        ):
+            return first_boss
+
+        return None
+
     @classmethod
-    def _boss_data_context(cls, conn: Connection) -> tuple[int | None, bool]:
+    def _boss_data_context(cls, conn: Connection, *, allow_gap_infer: bool = False) -> tuple[int | None, bool]:
         confirmed = cls._boss_context(conn, allow_terminal=True)
         if confirmed is not None:
             return confirmed, False
         if conn.last_phase is None:
+            if not allow_gap_infer or conn.phase_broken:
+                return None, False
+            inferred_round = cls._infer_boss_round_without_phase(conn)
+            if inferred_round is not None:
+                return inferred_round, True
             return None, False
         number, _phase = conn.last_phase
         expected = conn.model.expected_boss_rounds()
@@ -425,18 +470,16 @@ class Analyzer:
         if conn.last_phase is not None:
             return None, False
         has_hit = any(
-            op == 3 and len(params) == 4 and 0 < params[0] < 300000 and 1 <= params[3] <= 4
+            op == 3 and len(params) == 4 and 0 < params[0] < MAX_UPLINK_HIT_DAMAGE and 1 <= params[3] <= 4
             for _, actions in steps
             for op, params in actions
         )
         if not has_hit:
             return None, False
-        expected = conn.model.expected_boss_rounds()
-        first_boss = expected[0] if expected else 14
-        latest_round = max(conn.model.rounds, default=0)
-        if latest_round in (first_boss - 1, first_boss):
-            conn.model.observe_round(first_boss)
-            return first_boss, True
+        inferred_round = cls._infer_boss_round_without_phase(conn)
+        if inferred_round is not None:
+            conn.model.observe_round(inferred_round)
+            return inferred_round, True
         return None, False
 
     def _apply(self, conn, event):
@@ -544,7 +587,7 @@ class Analyzer:
                     if not number and event['phase'] in ('loading', 'end'):
                         if event['phase'] == 'end' and conn.boss_round is not None:
                             conn.model.finish_boss_round(conn.boss_round)
-                        self._invalidate_phase(conn)
+                        self._invalidate_phase(conn, broken=(event['phase'] == 'end'))
                     if number:
                         terminal = phase in ('settle', 'end')
                         # An end scene may be the first Boss event we see. Its runtime
@@ -563,6 +606,7 @@ class Analyzer:
                                         conn.model.set_help_skipped(number, hp_costs)
                         conn.last_phase = (number, phase)
                         conn.provisional_phase = None
+                        conn.phase_broken = False
                         raw_state = event.get('state')
                         conn.last_state = int(raw_state) if isinstance(raw_state, int) and not isinstance(raw_state, bool) else None
                         conn.model.set_phase(number, phase)
@@ -611,7 +655,7 @@ class Analyzer:
                         has_damage = any(damage > 0 for damage in event['runtime'].values())
                         if kind == 'runtime' and has_damage:
                             self.boss_events['runtime'] += 1
-                        boss_round, inferred = (self._boss_data_context(conn) if kind == 'runtime'
+                        boss_round, inferred = (self._boss_data_context(conn, allow_gap_infer=has_damage) if kind == 'runtime'
                                                 else (self._boss_context(conn), False))
                         if boss_round is None and kind == 'runtime' and has_damage and conn.last_phase is not None:
                             last_round, last_phase_name = conn.last_phase
@@ -630,7 +674,7 @@ class Analyzer:
                                 self.boss_events['inferred'] += 1
                 if kind == 'boss_ratio':
                     self.boss_events['ratio'] += 1
-                    boss_round, inferred = self._boss_data_context(conn)
+                    boss_round, inferred = self._boss_data_context(conn, allow_gap_infer=True)
                     if boss_round is not None:
                         model.set_boss_ratio(boss_round, event['uid'], event['ratio'], inferred=inferred)
                         if inferred:
@@ -643,11 +687,11 @@ class Analyzer:
                     if uplink and conn.player is None and event.get('uid') in range(1, 5):
                         if not model.eliminated or active_round <= min(model.eliminated.values()):
                             conn.player = event['uid']
-                    boss_round, inferred = (self._boss_uplink_context(conn, event['steps'])
-                                            if uplink else self._boss_data_context(conn))
-                    # Official Boss results can be tied to the nearest confirmed Boss round.
                     rank = not uplink and any(op == 20 and params and len(params) % 3 == 0
                                               for _, actions in event['steps'] for op, params in actions)
+                    boss_round, inferred = (self._boss_uplink_context(conn, event['steps'])
+                                            if uplink else self._boss_data_context(conn, allow_gap_infer=rank))
+                    # Official Boss results can be tied to the nearest confirmed Boss round.
                     if rank:
                         self.boss_events['rank'] += 1
                         if boss_round is None:
@@ -657,6 +701,8 @@ class Analyzer:
                     if boss_round is not None:
                         if uplink and inferred:
                             self.boss_events['inferred'] += 1
+                        if rank and inferred:
+                            model.observe_round(boss_round)
                         for seq, actions in event['steps']:
                             model.add_step(boss_round, seq, actions, uplink=uplink, uid=event.get('uid'), inferred=inferred)
                 if kind == 'help_kill':

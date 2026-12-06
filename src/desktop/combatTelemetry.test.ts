@@ -27,7 +27,7 @@ import {
   hypergeometricAtLeastOne,
 } from './deckPoolMath';
 import { computeSeatCovenants, shortCovenantName, visibleSeatCovenants } from './covenantBonds';
-import { HUD_SCALE_SPECS, buildHudBossTeamData, buildHudLeakData } from './hudTelemetryViewModel';
+import { HUD_SCALE_SPECS, buildHudBossTeamData, buildHudLeakData, mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
 import { buildSmoothSplinePath, formatAxisNumber, niceTicks } from './prtsChartKit';
 import { resolveEquipIconIndex } from './EquipIcon';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
@@ -934,4 +934,44 @@ test('readSeatLineups parses PieceUnit position/posMeta, EquipUnit position, enr
   assert.equal(s2.refreshSeq, 0);
   assert.equal(s2.goodsType, 0);
   assert.equal(s2.specialRefresh, 0);
+});
+
+test('mergeProtocolBossOperatorRows isolates env (-1) per seat and deduplicates unresolved placeholders without merging distinct ops', () => {
+  const rows = mergeProtocolBossOperatorRows({
+    officialHits: [
+      { seat: 2, identifier: 226, charId: 'char_4055_bgsnow', operatorName: '鸿雪', damage: 4100000 },
+      { seat: 3, identifier: 298, charId: 'char_1050_chen3', operatorName: '赤刃明霄陈', damage: 5000000 },
+    ],
+    uplinkHits: [
+      // Seat 2 has two attacker=-1 chunks that aggregate into one seat-2 env row, plus real 鸿雪
+      { seat: 2, identifier: 501, charId: 'char_4055_bgsnow', operatorName: '鸿雪', damage: 4100000 },
+      { seat: 2, identifier: -1, charId: '__env__', operatorName: '灼燃/策略效果', damage: 300000 },
+      { seat: 2, identifier: -1, damage: 148000 },
+      // Seat 3 has unresolved placeholder (#712) matching sole official card, a distinct named op without charId, and its own env row
+      { seat: 3, identifier: 712, operatorName: '干员 #712', damage: 5050000 },
+      { seat: 3, identifier: 713, operatorName: '玛恩纳', damage: 900000 },
+      { seat: 3, identifier: -1, charId: '__env__', operatorName: '灼燃/策略效果', damage: 220000 },
+    ],
+    bossHp: 15000000,
+    normalizeName: raw => raw.replace(/[“”"]/g, ''),
+    resolveOwner: seat => `${seat}号`,
+    selfSeat: 2,
+  });
+
+  const seat2Env = rows.find(r => r.seat === 2 && r.charId === '__env__');
+  const seat3Env = rows.find(r => r.seat === 3 && r.charId === '__env__');
+  assert.ok(seat2Env && seat3Env, 'env damage must stay separate per seat');
+  assert.equal(seat2Env.damage, 448000);
+  assert.equal(seat2Env.name, '灼燃/策略效果');
+  assert.equal(seat3Env.damage, 220000);
+
+  const seat3Ops = rows.filter(r => r.seat === 3);
+  assert.deepEqual(
+    seat3Ops.map(r => [r.name, r.damage]),
+    [
+      ['赤刃明霄陈', 5050000],
+      ['玛恩纳', 900000],
+      ['灼燃/策略效果', 220000],
+    ],
+  );
 });

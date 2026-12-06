@@ -192,11 +192,15 @@ function bossHits(value: unknown, official: boolean): BossHit[] {
   return array(value).flatMap(value => {
     const row = object(value);
     const player = seat(row?.player);
-    const identifier = number(row?.[official ? 'identifier' : 'attacker']);
+    const rawIdentifier = row?.[official ? 'identifier' : 'attacker'];
+    const identifier = official
+      ? number(rawIdentifier)
+      : (typeof rawIdentifier === 'number' && Number.isFinite(rawIdentifier) && rawIdentifier >= -1 ? rawIdentifier : null);
     const damage = number(row?.damage);
     if (player === null || identifier === null || damage === null) return [];
-    const charId = text(row?.char_id);
-    const operatorName = text(row?.operator_name);
+    const isEnv = !official && identifier === -1;
+    const charId = text(row?.char_id) || (isEnv ? '__env__' : '');
+    const operatorName = text(row?.operator_name) || (isEnv ? '灼燃/策略效果' : '');
     return [{
       seat: player,
       identifier,
@@ -724,6 +728,13 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
     if (!shared.size) return changed ? { ...report, lineups } : report;
 
     const repairLegacyHit = (hit: BossHit): BossHit => {
+      if (hit.identifier < 0) {
+        if (!hit.charId || !hit.operatorName) {
+          changed = true;
+          return { ...hit, charId: hit.charId || '__env__', operatorName: hit.operatorName || '灼燃/策略效果' };
+        }
+        return hit;
+      }
       if (!isPlaceholderOperatorName(hit.operatorName ?? '')) return hit;
       const base = extractUnresolvedDiyBase(hit.charId ?? '', hit.operatorName ?? '', hit.identifier);
       if (!base) return hit;
@@ -1080,6 +1091,7 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
   };
 
   const calibrateOfficialHitV311 = (hit: BossHit): BossHit => {
+    if (hit.identifier < 0) return hit;
     const entry = CHESS_CATALOG.chess[String(hit.identifier)];
     if (entry) {
       const [vChessId, vCharId, vName] = entry;
@@ -1133,6 +1145,14 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
       return next;
     });
     const bossUplinkRows = r.bossUplinkRows.map(h => {
+      if (h.identifier < 0) {
+        if (!h.charId || !h.operatorName) {
+          rowChanged = true;
+          changed = true;
+          return { ...h, charId: h.charId || '__env__', operatorName: h.operatorName || '灼燃/策略效果' };
+        }
+        return h;
+      }
       const unit = pieceBySeatInst.get(`${h.seat}:${h.identifier}`);
       if (!unit) return h;
       const shouldUpdate = unit.charId

@@ -235,12 +235,30 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
     ),
   );
 
-  // Aggregate per-seat damage (prefer server bossDamage, else max(official Top-3 sum, uplink sum, 366 milestone floor))
+  // Aggregate operator contributions uniformly with HUD via mergeProtocolBossOperatorRows before seat totals
+  const opBars = data
+    ? mergeProtocolBossOperatorRows({
+        officialHits: data.bossOfficial,
+        uplinkHits: data.bossUplinkRows,
+        bossHp: bossMaxHp,
+        normalizeName: raw => normalizeOperatorName(raw) || raw,
+        resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
+        selfSeat: report?.self ?? null,
+      })
+    : [];
+  const mergedOpSumBySeat: Record<number, number> = {};
+  for (const op of opBars) {
+    if (op.damage > 0) mergedOpSumBySeat[op.seat] = (mergedOpSumBySeat[op.seat] ?? 0) + op.damage;
+  }
+
+  // Aggregate per-seat damage (prefer server bossDamage, else max(official Top-3 sum, uplink sum, merged operator sum, 366 milestone floor))
   const baseSeatDamages = seats.map(s => {
     const serverDmg = data?.bossDamage[s];
     const officialSum = (data?.bossOfficial ?? []).filter(h => h.seat === s).reduce((acc, h) => acc + h.damage, 0);
-    const uplinkSum = data?.bossUplink[s] ?? (data?.bossUplinkRows ?? []).filter(h => h.seat === s).reduce((acc, h) => acc + h.damage, 0);
-    const observedBest = Math.max(officialSum, uplinkSum);
+    const uplinkRowsSum = (data?.bossUplinkRows ?? []).filter(h => h.seat === s).reduce((acc, h) => acc + h.damage, 0);
+    const uplinkSum = Math.max(data?.bossUplink[s] ?? 0, uplinkRowsSum);
+    const seatMergedOpSum = mergedOpSumBySeat[s] ?? 0;
+    const observedBest = Math.max(officialSum, uplinkSum, seatMergedOpSum);
     const rawPct = data?.bossPercent[s];
     const rawMilestoneFloor = serverDmg === undefined && rawPct !== undefined && rawPct > 0 && bossMaxHp && bossMaxHp > 0
       ? Math.round((bossMaxHp * rawPct) / 100)
@@ -262,11 +280,13 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
       ? 'server'
       : useMilestone
         ? 'milestone'
-        : (uplinkSum > 0 && uplinkSum >= officialSum)
+        : (uplinkSum > 0 && (uplinkSum >= officialSum || seatMergedOpSum > officialSum))
           ? 'uplink'
           : officialSum > 0
             ? 'top3'
-            : 'none';
+            : seatMergedOpSum > 0
+              ? 'uplink'
+              : 'none';
     // Avoid mixing stale boss_ratio (366) with newer official rank sum when server settlement hasn't arrived
     const hpPct = serverDmg !== undefined && rawPct !== undefined
       ? rawPct
@@ -333,17 +353,6 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
   const bossDamagePct = bossMaxHp && bossMaxHp > 0 ? Math.min(100, (teamTotalDamage / bossMaxHp) * 100) : null;
   const bossRemainHp = bossMaxHp !== null ? (defeated ? 0 : Math.max(0, bossMaxHp - teamTotalDamage)) : null;
 
-  // Aggregate operator contributions uniformly with HUD via mergeProtocolBossOperatorRows
-  const opBars = data
-    ? mergeProtocolBossOperatorRows({
-        officialHits: data.bossOfficial,
-        uplinkHits: data.bossUplinkRows,
-        bossHp: bossMaxHp,
-        normalizeName: raw => normalizeOperatorName(raw) || raw,
-        resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
-        selfSeat: report?.self ?? null,
-      })
-    : [];
   const opTotal = opBars.reduce((acc, item) => acc + item.damage, 0);
   const shareDenom = teamTotalDamage > 0 ? Math.max(teamTotalDamage, opTotal) : opTotal;
   const opMax = Math.max(1, ...opBars.map(item => item.damage));
@@ -572,28 +581,28 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                     const partialTag = !hasServerTotals && row.damage !== null
                       ? (row.sourceKind === 'uplink' ? (row.isSelf ? '全队' : '上报') : row.sourceKind === 'top3' ? '单卡' : null)
                       : null;
+                    const seatSourceTitle =
+                      row.residualKind === 'exact' && row.residualValue !== null
+                        ? `首领已击破，其余席位均为全队口径，按剩余血量推算约为 ${formatTelemetryTotal(row.residualValue)}`
+                        : row.residualKind === 'cap' && row.residualValue !== null
+                          ? `首领已击破，未归因余血 ${formatTelemetryTotal(row.residualValue)} 同时包含该席位与其他席位未入前3的干员，故其伤害上限为 ≤${formatTelemetryTotal(row.residualValue)}`
+                          : row.milestonePct !== null
+                            ? `已触发服务端 ${row.milestonePct}% 削血达标信号${row.milestoneFloor ? `（下限 ≥ ${formatTelemetryTotal(row.milestoneFloor)}）` : ''}，精确总伤待首领结算同步`
+                            : row.sourceKind === 'uplink'
+                              ? (row.isSelf
+                                ? '同屏首领房本地实测上行伤害（含本机全部干员及灼燃/策略效果；异侧队友未收到全员结算前仅显示单卡前3）'
+                                : '同屏首领房本地实测上行伤害（同屏队友观测合计；最终以服务端全员结算为准）')
+                              : row.sourceKind === 'top3'
+                                ? '异侧首领房仅可见服务端单卡前3快照；隐藏关转场不发R14总伤结算，其余输出计入未归因'
+                                : missingBecauseTop3Only
+                                  ? '异侧首领房仅可见服务端单卡前3快照，该席位暂未进入前3且未收到全员总伤结算包'
+                                  : undefined;
                     return (
                       <div
                         key={row.seat}
                         className="d-boss-contrib-item"
                         data-self={row.isSelf}
-                        title={
-                          row.residualKind === 'exact' && row.residualValue !== null
-                            ? `首领已击破，其余席位均为全队口径，按剩余血量推算约为 ${formatTelemetryTotal(row.residualValue)}`
-                            : row.residualKind === 'cap' && row.residualValue !== null
-                              ? `首领已击破，未归因余血 ${formatTelemetryTotal(row.residualValue)} 同时包含该席位与其他席位未入前3的干员，故其伤害上限为 ≤${formatTelemetryTotal(row.residualValue)}`
-                              : row.milestonePct !== null
-                                ? `已触发服务端 ${row.milestonePct}% 削血达标信号${row.milestoneFloor ? `（下限 ≥ ${formatTelemetryTotal(row.milestoneFloor)}）` : ''}，精确总伤待首领结算同步`
-                                : row.sourceKind === 'uplink'
-                                  ? (row.isSelf
-                                    ? '本机全干员上行合计（队友尚未收到全员结算前仅显示前 3 单干员，不可直接按占比横比）'
-                                    : '本端观测到的该席位上行伤害（可能与服务端结算存在偏差，以结算为准）')
-                                  : row.sourceKind === 'top3'
-                                    ? '当前仅为该席位进入官方 Top 3 的单干员伤害，未包含该席位其余干员'
-                                    : missingBecauseTop3Only
-                                      ? '战斗中服务端仅实时广播单干员 Top 3，该席位暂未进入前 3 且未收到全员总伤结算包'
-                                      : undefined
-                        }
+                        title={seatSourceTitle}
                       >
                         <i style={{ background: row.color }} />
                         <span className="d-boss-contrib-name">{seatName(row.seat, report, perspective)}</span>
@@ -608,7 +617,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                                   ? `≤${formatTelemetryTotal(row.residualValue)}`
                                   : '—'}
                         </b>
-                        <small>
+                        <small title={seatSourceTitle}>
                           {teamShare !== null
                             ? `队 ${leaderDigits.format(teamShare)}%`
                             : row.residualKind === 'exact' && row.hpPct !== null
@@ -756,7 +765,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
               <td>{seatName(hit.seat, report, perspective)}</td>
               <td>{hit.operatorName ? (() => {
                 const clean = normalizeOperatorName(hit.operatorName) || hit.operatorName;
-                return <span className="d-boss-op"><CompactOperatorBadge name={clean} size={20} /><span>{clean}</span><small className="d-muted">#{hit.identifier}</small></span>;
+                return <span className="d-boss-op"><CompactOperatorBadge name={clean} size={20} /><span>{clean}</span>{hit.identifier >= 0 ? <small className="d-muted">#{hit.identifier}</small> : <small className="d-muted">环境</small>}</span>;
               })() : hit.identifier}</td>
               <td>{hit.source === null ? '—' : bossSourceLabels[hit.source] ?? '未知'}</td><td>{formatReportNumber(hit.damage)}</td>
             </tr>)}
