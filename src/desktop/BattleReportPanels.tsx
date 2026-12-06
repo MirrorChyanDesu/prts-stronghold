@@ -9,7 +9,17 @@ import { CompactOperatorBadge } from './BattleReportTelemetry';
 import { formatTelemetryTotal, isSoloMode } from './combatTelemetry';
 import { normalizeOperatorName } from './covenantBonds';
 import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
-import { formatAxisNumber, niceTicks, PRTS_CHART, PRTS_FONT_NUM, PRTS_FONT_SANS } from './prtsChartKit';
+import { useDesktopTheme } from './desktopTheme';
+import {
+  contrastInkForHex,
+  formatAxisNumber,
+  getThemeChartPalette,
+  niceTicks,
+  PRTS_FONT_NUM,
+  PRTS_FONT_SANS,
+  resolveSeatChartColor,
+  type ThemeChartPalette,
+} from './prtsChartKit';
 
 const PHASES: Record<string, string> = {
   loading: '载入', special_prep: '特殊准备', prep: '准备', self: '防守', assist: '协防', boss: 'Boss 战',
@@ -127,7 +137,7 @@ export function seatName(seat: number, report?: BattleReport, selfOverride = rep
   const isSelf = actualSelf === seat;
   const fallback = `${seat}号`;
   const title = id ? `${id}（${fallback}${isSelf ? ' · 我' : ''}）` : `${fallback}${isSelf ? ' · 我' : ''}`;
-  return <span className={`d-report-seat d-report-seat-${seat}`} title={title}>
+  return <span className={`d-report-seat d-report-seat-${seat}`} data-self={isSelf || undefined} title={title}>
     {id ? <span className="d-report-seat-name">{id}</span> : <bdi>{fallback}</bdi>}{isSelf && <small>我</small>}
   </span>;
 }
@@ -167,12 +177,6 @@ function RoundPreviewLink({ report, number, open }: { report?: BattleReport; num
 }
 
 const bossSourceLabels: Record<number, string> = { 0: '未知', 1: '干员', 2: '法术／陷阱', 3: '无攻击实例' };
-const PEER_PALETTE = ['#3698CC', '#498A9E', '#3FA67A', '#7C85B8'] as const;
-
-function bossSeatColor(seat: number, isSelf: boolean): string {
-  if (isSelf) return PRTS_CHART.ochre;
-  return PEER_PALETTE[(seat - 1) % PEER_PALETTE.length];
-}
 
 interface BossDonutSlice {
   key: string;
@@ -185,10 +189,12 @@ function BossContributionDonut({
   slices,
   centerValue,
   centerSub,
+  chart,
 }: {
   slices: BossDonutSlice[];
   centerValue: string;
   centerSub: string;
+  chart: ThemeChartPalette;
 }) {
   const total = slices.reduce((s, d) => s + d.value, 0);
   const r = 42;
@@ -198,8 +204,8 @@ function BossContributionDonut({
   return (
     <svg viewBox="0 0 120 120" className="d-boss-donut-svg" role="img" aria-label={`${centerSub} ${centerValue}`}>
       {/* Outer precision dashed reticle */}
-      <circle cx="60" cy="60" r="53" fill="none" stroke="#1f2735" strokeWidth="1" strokeDasharray="2 5" />
-      <circle cx="60" cy="60" r={r} fill="none" stroke="#181f2a" strokeWidth="11" />
+      <circle cx="60" cy="60" r="53" fill="none" stroke={chart.ringReticle} strokeWidth="1" strokeDasharray="2 5" />
+      <circle cx="60" cy="60" r={r} fill="none" stroke={chart.ringTrack} strokeWidth="11" />
       {total > 0 && slices.map(slice => {
         const ratio = slice.value / total;
         const dash = Math.max(0, ratio * circ - (slices.length > 1 ? 1.5 : 0));
@@ -223,10 +229,10 @@ function BossContributionDonut({
           </circle>
         );
       })}
-      <text x="60" y="57" textAnchor="middle" fill={PRTS_CHART.labelStrong} fontSize="15.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+      <text x="60" y="57" textAnchor="middle" fill={chart.labelStrong} fontSize="15.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
         {centerValue}
       </text>
-      <text x="60" y="71" textAnchor="middle" fill={PRTS_CHART.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_SANS}>
+      <text x="60" y="71" textAnchor="middle" fill={chart.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_SANS}>
         {centerSub}
       </text>
     </svg>
@@ -235,8 +241,10 @@ function BossContributionDonut({
 
 function BossSeatColumnSvg({
   rows,
+  chart,
 }: {
   rows: Array<{ seat: number; label: string; damage: number; color: string; eliminated: boolean }>;
+  chart: ThemeChartPalette;
 }) {
   const maxVal = Math.max(1, ...rows.map(r => r.damage));
   const scale = niceTicks(maxVal, 4);
@@ -257,8 +265,8 @@ function BossSeatColumnSvg({
         const y = padT + plotH - (t / scale.top) * plotH;
         return (
           <g key={t}>
-            <line x1={padL} y1={y} x2={w - padR} y2={y} stroke={t === 0 ? PRTS_CHART.axisLine : PRTS_CHART.gridLine} strokeWidth="1" strokeDasharray={t === 0 ? undefined : '2 3'} />
-            <text x={padL - 6} y={y + 3.5} textAnchor="end" fill={PRTS_CHART.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_NUM}>
+            <line x1={padL} y1={y} x2={w - padR} y2={y} stroke={t === 0 ? chart.axisLine : chart.gridLine} strokeWidth="1" strokeDasharray={t === 0 ? undefined : '2 3'} />
+            <text x={padL - 6} y={y + 3.5} textAnchor="end" fill={chart.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_NUM}>
               {formatAxisNumber(t)}
             </text>
           </g>
@@ -272,13 +280,13 @@ function BossSeatColumnSvg({
           <g key={row.seat} opacity={row.eliminated && row.damage <= 0 ? 0.45 : 1}>
             {bh > 0 && (
               <>
-                <rect x={cx - barW / 2} y={y} width={barW} height={bh} fill={row.color} rx="1" />
-                <text x={cx} y={y - 4} textAnchor="middle" fill={PRTS_CHART.labelStrong} fontSize="10" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+                <rect x={cx - barW / 2} y={y} width={barW} height={bh} fill={row.color} rx="1.5" />
+                <text x={cx} y={y - 4} textAnchor="middle" fill={chart.labelStrong} fontSize="10" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
                   {formatTelemetryTotal(row.damage)}
                 </text>
               </>
             )}
-            <text x={cx} y={h - 9} textAnchor="middle" fill={PRTS_CHART.labelMuted} fontSize="10" fontFamily={PRTS_FONT_SANS}>
+            <text x={cx} y={h - 9} textAnchor="middle" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_SANS}>
               {row.label.length > 7 ? `${row.label.slice(0, 6)}…` : row.label}
             </text>
           </g>
@@ -305,6 +313,8 @@ export function isBossUplinkOnlyMissingDownlink(
 export function BossDamage({ report, seat: perspective = report?.self, number, onRound, reference, onPreview }: {
   report?: BattleReport; seat?: number | null; number: number; onRound(round: number): void; reference: ReactNode; onPreview(round: number): void;
 }) {
+  const themeId = useDesktopTheme();
+  const chart = getThemeChartPalette(themeId);
   const bossRoundList = reportBossRounds(report);
   const data = report?.rounds.find(row => row.number === number);
   const solo = isSoloMode(report?.mode);
@@ -390,7 +400,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
     return {
       seat: s,
       isSelf,
-      color: bossSeatColor(s, isSelf),
+      color: resolveSeatChartColor(chart, s, isSelf),
       label: seatDisplayText(s, report),
       damage,
       effectiveDamage,
@@ -486,10 +496,10 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
           key: op.key,
           label: op.name,
           value: op.damage,
-          color: PRTS_CHART.series[i % PRTS_CHART.series.length],
+          color: chart.series[i % chart.series.length],
         }));
         const rest = opBars.slice(4).reduce((s, o) => s + o.damage, 0);
-        if (rest > 0) top.push({ key: 'rest', label: `其余 ${opBars.length - 4} 人`, value: rest, color: '#475569' });
+        if (rest > 0) top.push({ key: 'rest', label: `其余 ${opBars.length - 4} 人`, value: rest, color: chart.slate });
         return top;
       })()
     : seatDamages
@@ -600,7 +610,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                     title={`${seg.label}: ${seg.residualKind === 'exact' ? '≈' : seg.sourceKind === 'milestone' ? '≥' : ''}${formatTelemetryTotal(seg.effectiveDamage)}（削血 ${leaderDigits.format(seg.truePct)}%）`}
                   >
                     {seg.widthPct >= 14 && (
-                      <em>{seg.label} {leaderDigits.format(seg.truePct)}%</em>
+                      <em style={{ color: contrastInkForHex(seg.color) }}>{seg.label} {leaderDigits.format(seg.truePct)}%</em>
                     )}
                   </span>
                 ))}
@@ -638,6 +648,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
             <div className="d-boss-donut-wrap">
               <BossContributionDonut
                 slices={donutSlices}
+                chart={chart}
                 centerValue={
                   !useSoloOpDonut && teamTotalDamage > 0
                     ? formatTelemetryTotal(teamTotalDamage)
@@ -774,8 +785,8 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                     const pct = shareDenom > 0 ? (op.damage / shareDenom) * 100 : 0;
                     const barW = Math.max(2.5, (op.damage / opScale.top) * 100);
                     const barColor = solo
-                      ? PRTS_CHART.series[idx % PRTS_CHART.series.length]
-                      : (seatColorBySeat.get(op.seat) ?? (idx === 0 ? PRTS_CHART.ochre : PRTS_CHART.blue));
+                      ? chart.series[idx % chart.series.length]
+                      : (seatColorBySeat.get(op.seat) ?? (idx === 0 ? chart.ochre : chart.blue));
                     return (
                       <div key={op.key} className="d-boss-op-row" data-top={idx === 0}>
                         <span className="d-tele-rank">#{String(idx + 1).padStart(2, '0')}</span>
@@ -793,7 +804,13 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                           {opScale.ticks.slice(1, -1).map(t => (
                             <s key={t} className="d-grid-vtick" style={{ left: `${(t / opScale.top) * 100}%` }} />
                           ))}
-                          <i className="d-boss-op-fill" style={{ width: `${barW}%`, background: barColor }} />
+                          <i
+                            className="d-boss-op-fill"
+                            style={{
+                              width: `${barW}%`,
+                              background: `linear-gradient(90deg, color-mix(in srgb, ${barColor} 74%, transparent), ${barColor})`,
+                            }}
+                          />
                         </span>
                         <span className="d-boss-op-val">
                           <b>{formatTelemetryTotal(op.damage)}</b>
@@ -821,6 +838,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                   <small>合计 {formatTelemetryTotal(teamTotalDamage)}</small>
                 </header>
                 <BossSeatColumnSvg
+                  chart={chart}
                   rows={seatDamages.map(r => ({
                     seat: r.seat,
                     label: r.label,

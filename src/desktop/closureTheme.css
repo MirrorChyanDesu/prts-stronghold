@@ -647,13 +647,62 @@ html[data-theme="closure"] .w-view-tab.is-active {
 
 /* ==================== DOMAIN 03: BATTLE REPORTS, PC LITE & MUMU DRAWER ==================== */
 html[data-theme="closure"] .desktop-page.d-report-page,
-html[data-theme="closure"] .d-report-shell {
+html[data-theme="closure"] .d-report-shell,
+html[data-theme="closure"] .battle-reports-root {
   background: transparent;
   --bg-canvas: #080a20;
-  --bg-panel: #111334;
-  --border-hairline: #3b49b8;
+  --bg-panel: #11153d;
+  --border-hairline: #394bc0;
+  --d-muted: #9eb0ec;
   --report-active: #ffd83d;
   --report-round: #1cf2ff;
+  --clean: #00f5a0;
+  --assisting: #ffd83d;
+  --covered: #1cf2ff;
+  --partial: #ff9f1c;
+  --breached: #ff2e93;
+  --rp-card-inner: #0c1032;
+  --rp-card-hover: #171f59;
+  --rp-card-border: #2c3da8;
+  --rp-track-bg: #070a22;
+  --rp-accent-1: #ffd83d;
+  --rp-accent-2: #1cf2ff;
+  --rp-accent-3: #ff2e93;
+  --rp-seat-1: #1cf2ff;
+  --rp-seat-2: #ff2e93;
+  --rp-seat-3: #00f5a0;
+  --rp-seat-4: #b975ff;
+  --rp-seat-self: #ffd83d;
+}
+html[data-theme="closure"] .d-boss-hero {
+  border-color: #3f53d6;
+  border-top: 2px solid #1cf2ff;
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.28) 0%, rgba(17, 21, 61, 0.96) 55%, rgba(255, 46, 147, 0.14) 100%);
+  box-shadow: 0 6px 20px rgba(8, 10, 32, 0.52), inset 0 1px 0 rgba(28, 242, 255, 0.25);
+}
+html[data-theme="closure"] .d-boss-panel,
+html[data-theme="closure"] .d-chart-card {
+  border-color: #3647b8;
+  background: linear-gradient(180deg, rgba(28, 36, 104, 0.72) 0%, rgba(15, 19, 54, 0.96) 72px);
+  box-shadow: 2px 2px 0 rgba(35, 53, 240, 0.42);
+}
+html[data-theme="closure"] .d-report-leader {
+  background: linear-gradient(90deg, rgba(35, 53, 240, 0.28) 0%, rgba(17, 21, 61, 0.94) 55%);
+  border-color: #394bc0;
+  border-left: 3px solid #ffd83d;
+}
+html[data-theme="closure"] .d-tele-toolbar,
+html[data-theme="closure"] .d-pool-toolbar {
+  border-color: #394bc0;
+  border-top: 2px solid #ff2e93;
+  background: linear-gradient(90deg, rgba(35, 53, 240, 0.30) 0%, rgba(17, 21, 61, 0.95) 55%, rgba(255, 46, 147, 0.14) 100%);
+}
+html[data-theme="closure"] .desktop-dialog:has(.d-export-dialog) {
+  --exp-bg: #080a20;
+  --exp-head: #0e1238;
+  --exp-line: #3b4ec8;
+  --exp-accent: #1cf2ff;
+  box-shadow: 6px 6px 0 rgba(35, 53, 240, 0.58), 0 24px 64px rgba(0, 0, 0, 0.76);
 }
 html[data-theme="closure"] .lite-app {
   --lite-canvas: #080a20;

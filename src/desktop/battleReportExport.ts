@@ -218,21 +218,28 @@ export function summarizeBattleReport(
   const hasPartial = [gross, helps, net, ...players.flatMap(p => [p.leaks, p.helps, p.boss]),
     ...bosses.flatMap(b => [b.total, ...b.seats.map(s => s.damage)])].some(m => Boolean(m?.quality));
   const midstream = report.telemetry?.coverage === 'midstream';
-  const telemetryOperators = (report.telemetry?.operators ?? []).slice(0, 16).map(op => ({
-    name: op.name,
-    seat: op.seat,
-    totalText: formatTelemetryTotal(op.totalDamage, midstream),
-    shareText: `${ratio.format(op.shareRatio * 100)}%`,
-    sharePercent: Math.min(100, op.shareRatio * 100),
-    activeDpsText: formatTelemetryRate(op.activeDps),
-    channelsText: [
-      op.physical > 0 ? `物 ${formatTelemetryTotal(op.physical)}` : '',
-      op.arts > 0 ? `法 ${formatTelemetryTotal(op.arts)}` : '',
-      op.elemental > 0 ? `元 ${formatTelemetryTotal(op.elemental)}` : '',
-      op.trueDamage > 0 ? `真 ${formatTelemetryTotal(op.trueDamage)}` : '',
-      op.healing > 0 ? `疗 ${formatTelemetryTotal(op.healing)}` : '',
-    ].filter(Boolean).join(' · ') || '—',
-  }));
+  const allTeleOps = report.telemetry?.operators ?? [];
+  const teleTotalSum = allTeleOps.reduce((sum, item) => sum + item.totalDamage, 0);
+  const telemetryOperators = allTeleOps.slice(0, 16).map(op => {
+    const effectiveShare = op.shareRatio > 0
+      ? op.shareRatio
+      : (teleTotalSum > 0 ? op.totalDamage / teleTotalSum : 0);
+    return {
+      name: op.name,
+      seat: op.seat,
+      totalText: formatTelemetryTotal(op.totalDamage, midstream),
+      shareText: `${ratio.format(effectiveShare * 100)}%`,
+      sharePercent: Math.min(100, effectiveShare * 100),
+      activeDpsText: formatTelemetryRate(op.activeDps),
+      channelsText: [
+        op.physical > 0 ? `物 ${formatTelemetryTotal(op.physical)}` : '',
+        op.arts > 0 ? `法 ${formatTelemetryTotal(op.arts)}` : '',
+        op.elemental > 0 ? `元 ${formatTelemetryTotal(op.elemental)}` : '',
+        op.trueDamage > 0 ? `真 ${formatTelemetryTotal(op.trueDamage)}` : '',
+        op.healing > 0 ? `疗 ${formatTelemetryTotal(op.healing)}` : '',
+      ].filter(Boolean).join(' · ') || '—',
+    };
+  });
   const soloStage = isSoloStageMode(report.mode);
   const solo = isSoloMode(report.mode);
   const title = soloStage

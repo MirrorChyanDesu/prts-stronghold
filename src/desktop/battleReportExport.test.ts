@@ -7,6 +7,7 @@ import { readBattleReport } from './battleReportData';
 import { renderBattleReportHtml } from './battleReportDocument';
 import { exportCount, summarizeBattleReport } from './battleReportExport';
 import { computeExportScales, sanitizeSvgXml } from './battleReportImage';
+import { getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
 import { demoReport } from './demo/battleReportFixture';
 
 const date = new Date(2026, 10, 23, 15, 42);
@@ -261,7 +262,7 @@ test('exported document embeds inline operator avatar sprite strip, segmented Bo
   assert.match(html, /各回合漏怪与协防态势/);
   assert.doesNotMatch(html, /<script\b|<link\b|\bsrc=|https?:\/\//i);
   assert.doesNotMatch(html, /font-family=""/);
-  assert.match(html, /font-family="&quot;Bahnschrift&quot;/);
+  assert.match(html, /font-family="&quot;MiSans&quot;/);
 });
 
 test('sanitizeSvgXml strips illegal XML 1.0 control characters while keeping valid whitespace and text', () => {
@@ -323,4 +324,20 @@ test('Boss export merges official Top-3 with local uplink rows without collapsin
   assert.equal(r.bosses[0].seats[1].source, '本端上报');
   assert.equal(exportCount(r.bosses[0].seats[3].damage), '860,000');
   assert.equal(r.bosses[0].seats[3].source, '榜单明细');
+});
+
+test('renderBattleReportHtml synchronizes theme attributes, vivid SVG chart palettes, and non-colliding 4-seat colors', () => {
+  const r = summary(demoReport('coop_boss'), false);
+  for (const themeId of ['endfield', 'protocol', 'ursus', 'closure'] as const) {
+    const palette = getThemeChartPalette(themeId);
+    const out = renderBattleReportHtml(r, css, STRONGHOLD_REPORT_BRAND, undefined, themeId);
+    assert.match(out, new RegExp(`<html lang="zh-CN" data-theme="${themeId}">`));
+    assert.ok(out.includes(palette.ringTrack), `expected ${themeId} ringTrack ${palette.ringTrack}`);
+    assert.ok(out.includes('MiSans'), `expected MiSans font in ${themeId}`);
+
+    for (const selfSeat of [1, 2, 3, 4]) {
+      const seatColors = [1, 2, 3, 4].map(s => resolveSeatChartColor(palette, s, s === selfSeat));
+      assert.equal(new Set(seatColors).size, 4, `expected 4 distinct seat colors for ${themeId} self=${selfSeat}`);
+    }
+  }
 });

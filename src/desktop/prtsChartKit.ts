@@ -1,36 +1,183 @@
 // 青逝痕 Tenkinoko 制作
 /**
- * Restrained PRTS x Endfield ("// 简报") industrial BI chart palette & SVG geometry helpers.
- * Avoids neon gradients; favors matte steel blue, tactical ochre, alert crimson, clean axes,
- * nice ticks, and overshoot-free monotone cubic splines.
+ * Theme-synchronized PRTS Stronghold chart palettes & SVG geometry helpers.
+ * Provides vivid, high-contrast palettes tailored to all 4 terminal themes
+ * (default Endfield, protocol Rhodes Mint, ursus Molten Amber, closure Cyber Neon).
  */
+import type { TerminalThemeId } from '../shared/terminalThemes';
 
-export const PRTS_FONT_NUM = '"Bahnschrift", "DIN Alternate", "Source Han Sans CN", sans-serif';
-export const PRTS_FONT_SANS = '"Source Han Sans CN", "Bahnschrift", sans-serif';
+export const PRTS_FONT_NUM = '"MiSans", "MiSans VF", sans-serif';
+export const PRTS_FONT_SANS = '"MiSans", "MiSans VF", sans-serif';
 
-export const PRTS_CHART = {
-  // Primary restrained Endfield "// 简报" palette
-  blue: '#3698CC',
-  blueFill: '#2B83B4',
-  blueSoft: 'rgba(54, 152, 204, 0.24)',
-  ochre: '#D8BF4B',
-  ochreBright: '#EBD65C',
-  ochreSoft: 'rgba(216, 191, 75, 0.26)',
-  ochreMuted: '#7F7338',
-  crimson: '#D64840',
-  crimsonSoft: 'rgba(214, 72, 64, 0.20)',
-  sage: '#3FA67A',
-  slate: '#5F6E82',
-  slateLight: '#8E9CAF',
-  gridLine: '#232A35',
-  gridSubtle: '#1A2029',
-  axisLine: '#384352',
-  plotBg: '#0E1218',
-  labelMuted: '#8894A6',
-  labelStrong: '#E6ECF4',
-  // Harmonious restrained 6-step categorical palette (for donut & multi-operator splits)
-  series: ['#D8BF4B', '#3698CC', '#2A678C', '#7C8FA6', '#4E5B6B', '#9A8C4F'] as const,
-} as const;
+export interface ThemeChartPalette {
+  id: TerminalThemeId;
+  blue: string;
+  blueFill: string;
+  blueSoft: string;
+  ochre: string;
+  ochreBright: string;
+  ochreSoft: string;
+  ochreMuted: string;
+  crimson: string;
+  crimsonBright: string;
+  crimsonSoft: string;
+  sage: string;
+  slate: string;
+  slateLight: string;
+  gridLine: string;
+  gridSubtle: string;
+  axisLine: string;
+  plotBg: string;
+  ringTrack: string;
+  ringReticle: string;
+  badgeBg: string;
+  labelMuted: string;
+  labelStrong: string;
+  selfSeat: string;
+  peerSeats: readonly [string, string, string, string];
+  series: readonly [string, string, string, string, string, string];
+}
+
+export const THEME_CHART_PALETTES: Record<TerminalThemeId, ThemeChartPalette> = {
+  endfield: {
+    id: 'endfield',
+    blue: '#00E5FF',
+    blueFill: '#00B8D9',
+    blueSoft: 'rgba(0, 229, 255, 0.22)',
+    ochre: '#FFE600',
+    ochreBright: '#FFF04D',
+    ochreSoft: 'rgba(255, 230, 0, 0.24)',
+    ochreMuted: '#9E8E18',
+    crimson: '#FF4D4F',
+    crimsonBright: '#FF8585',
+    crimsonSoft: 'rgba(255, 77, 79, 0.20)',
+    sage: '#10E896',
+    slate: '#64748B',
+    slateLight: '#94A3B8',
+    gridLine: '#1F2938',
+    gridSubtle: '#131A24',
+    axisLine: '#36465D',
+    plotBg: '#0B0F16',
+    ringTrack: '#18202D',
+    ringReticle: '#283548',
+    badgeBg: '#141B26',
+    labelMuted: '#94A3B8',
+    labelStrong: '#F1F5F9',
+    selfSeat: '#FFE600',
+    peerSeats: ['#00E5FF', '#10E896', '#FF6B4A', '#A855F7'],
+    series: ['#FFE600', '#00E5FF', '#10E896', '#FF6B4A', '#A855F7', '#38BDF8'],
+  },
+  protocol: {
+    id: 'protocol',
+    blue: '#1DE2B0',
+    blueFill: '#0EA582',
+    blueSoft: 'rgba(29, 226, 176, 0.22)',
+    ochre: '#FFD43B',
+    ochreBright: '#FFE066',
+    ochreSoft: 'rgba(255, 212, 59, 0.24)',
+    ochreMuted: '#997F24',
+    crimson: '#FF5C5C',
+    crimsonBright: '#FF8787',
+    crimsonSoft: 'rgba(255, 92, 92, 0.20)',
+    sage: '#34D399',
+    slate: '#49736D',
+    slateLight: '#8EB8B0',
+    gridLine: '#1B373E',
+    gridSubtle: '#0F2126',
+    axisLine: '#2C5760',
+    plotBg: '#081316',
+    ringTrack: '#13292E',
+    ringReticle: '#244950',
+    badgeBg: '#102328',
+    labelMuted: '#91BDB4',
+    labelStrong: '#EAFAF5',
+    selfSeat: '#FFD43B',
+    peerSeats: ['#1DE2B0', '#38BDF8', '#FB7185', '#A78BFA'],
+    series: ['#1DE2B0', '#FFD43B', '#38BDF8', '#FB7185', '#A78BFA', '#34D399'],
+  },
+  ursus: {
+    id: 'ursus',
+    blue: '#2DD4BF',
+    blueFill: '#14B8A6',
+    blueSoft: 'rgba(45, 212, 191, 0.22)',
+    ochre: '#FF9F1C',
+    ochreBright: '#FFBE55',
+    ochreSoft: 'rgba(255, 159, 28, 0.24)',
+    ochreMuted: '#9E6214',
+    crimson: '#FF5A36',
+    crimsonBright: '#FF8A70',
+    crimsonSoft: 'rgba(255, 90, 54, 0.22)',
+    sage: '#2DD4BF',
+    slate: '#785B4A',
+    slateLight: '#C9B09C',
+    gridLine: '#38261F',
+    gridSubtle: '#1E1511',
+    axisLine: '#593C31',
+    plotBg: '#120D0B',
+    ringTrack: '#261B16',
+    ringReticle: '#4D352B',
+    badgeBg: '#221814',
+    labelMuted: '#C9B09C',
+    labelStrong: '#FFF4E8',
+    selfSeat: '#FFD13B',
+    peerSeats: ['#FF6B35', '#2DD4BF', '#FB7185', '#F59E0B'],
+    series: ['#FF9F1C', '#FF5A36', '#2DD4BF', '#FFD13B', '#FB7185', '#A78BFA'],
+  },
+  closure: {
+    id: 'closure',
+    blue: '#1CF2FF',
+    blueFill: '#2335F0',
+    blueSoft: 'rgba(28, 242, 255, 0.22)',
+    ochre: '#FFD83D',
+    ochreBright: '#FFE770',
+    ochreSoft: 'rgba(255, 216, 61, 0.24)',
+    ochreMuted: '#9E8222',
+    crimson: '#FF2E93',
+    crimsonBright: '#FF75B5',
+    crimsonSoft: 'rgba(255, 46, 147, 0.22)',
+    sage: '#00F5A0',
+    slate: '#5B6EE1',
+    slateLight: '#9AAAE8',
+    gridLine: '#1F2A70',
+    gridSubtle: '#121847',
+    axisLine: '#3B4DC4',
+    plotBg: '#090C28',
+    ringTrack: '#161D52',
+    ringReticle: '#2D3CA6',
+    badgeBg: '#121746',
+    labelMuted: '#9AAAE8',
+    labelStrong: '#F4F7FF',
+    selfSeat: '#FFD83D',
+    peerSeats: ['#1CF2FF', '#FF2E93', '#00F5A0', '#A855F7'],
+    series: ['#FF2E93', '#1CF2FF', '#FFD83D', '#00F5A0', '#A855F7', '#5C7CFA'],
+  },
+};
+
+export const PRTS_CHART: ThemeChartPalette = THEME_CHART_PALETTES.endfield;
+
+export function getThemeChartPalette(theme?: TerminalThemeId | string | null): ThemeChartPalette {
+  if (theme === 'protocol' || theme === 'ursus' || theme === 'closure' || theme === 'endfield') {
+    return THEME_CHART_PALETTES[theme];
+  }
+  return THEME_CHART_PALETTES.endfield;
+}
+
+export function resolveSeatChartColor(palette: ThemeChartPalette, seat: number, isSelf = false): string {
+  if (isSelf) return palette.selfSeat;
+  const idx = ((Math.max(1, Math.trunc(seat)) - 1) % palette.peerSeats.length);
+  return palette.peerSeats[idx] ?? palette.blue;
+}
+
+export function contrastInkForHex(hex: string): string {
+  const clean = hex.trim().replace(/^#/, '');
+  if (clean.length !== 6) return '#080B14';
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return '#080B14';
+  const yiq = r * 0.299 + g * 0.587 + b * 0.114;
+  return yiq >= 156 ? '#080B14' : '#FFFFFF';
+}
 
 export interface ChartPoint {
   x: number;

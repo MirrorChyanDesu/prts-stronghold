@@ -528,30 +528,97 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .w-view-tab.is-active {
 }
 
 /* ==================== DOMAIN 03: BATTLE REPORTS, PC LITE & MUMU DRAWER ==================== */
-html:is([data-theme="protocol"], [data-theme="ursus"]) .battle-reports-root,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .desktop-page.d-report-page,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-shell {
+html[data-theme="protocol"] .battle-reports-root,
+html[data-theme="protocol"] .desktop-page.d-report-page,
+html[data-theme="protocol"] .d-report-shell {
   background: transparent;
-  --bg-canvas: var(--tt-canvas);
-  --bg-panel: var(--tt-surface);
-  --border-hairline: var(--tt-line);
-  --d-muted: var(--tt-text-sec);
-  --report-active: var(--tt-cta);
-  --report-round: var(--tt-accent);
+  --bg-canvas: #091214;
+  --bg-panel: #0f1e22;
+  --border-hairline: #24474d;
+  --d-muted: #95c2ba;
+  --report-active: #ffd43b;
+  --report-round: #1de2b0;
+  --clean: #34d399;
+  --assisting: #ffd43b;
+  --covered: #38bdf8;
+  --partial: #fb923c;
+  --breached: #ff5c5c;
+  --rp-card-inner: #0a1619;
+  --rp-card-hover: #142b30;
+  --rp-card-border: #1e3f45;
+  --rp-track-bg: #060f11;
+  --rp-accent-1: #1de2b0;
+  --rp-accent-2: #38bdf8;
+  --rp-accent-3: #ffd43b;
+  --rp-seat-1: #1de2b0;
+  --rp-seat-2: #38bdf8;
+  --rp-seat-3: #fb7185;
+  --rp-seat-4: #a78bfa;
+  --rp-seat-self: #ffd43b;
+}
+html[data-theme="ursus"] .battle-reports-root,
+html[data-theme="ursus"] .desktop-page.d-report-page,
+html[data-theme="ursus"] .d-report-shell {
+  background: transparent;
+  --bg-canvas: #130f0d;
+  --bg-panel: #1e1613;
+  --border-hairline: #54392e;
+  --d-muted: #cfb9a5;
+  --report-active: #ffd13b;
+  --report-round: #ff9f1c;
+  --clean: #2dd4bf;
+  --assisting: #ff9f1c;
+  --covered: #2dd4bf;
+  --partial: #fb923c;
+  --breached: #ff5a36;
+  --rp-card-inner: #16100d;
+  --rp-card-hover: #281c17;
+  --rp-card-border: #462f26;
+  --rp-track-bg: #0f0a08;
+  --rp-accent-1: #ff9f1c;
+  --rp-accent-2: #2dd4bf;
+  --rp-accent-3: #ff5a36;
+  --rp-seat-1: #ff6b35;
+  --rp-seat-2: #2dd4bf;
+  --rp-seat-3: #fb7185;
+  --rp-seat-4: #f59e0b;
+  --rp-seat-self: #ffd13b;
+}
+html[data-theme="protocol"] .desktop-dialog:has(.d-export-dialog) {
+  --exp-bg: #081113;
+  --exp-head: #0e1d21;
+  --exp-line: #24474d;
+  --exp-accent: #1de2b0;
+}
+html[data-theme="ursus"] .desktop-dialog:has(.d-export-dialog) {
+  --exp-bg: #120d0b;
+  --exp-head: #1d1512;
+  --exp-line: #54392e;
+  --exp-accent: #ff9f1c;
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-context,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-tabs,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-leader,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-unified-seats,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pool-card,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-round-cols,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-match-strip,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-kpi-strip,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-assist-card,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-boss-hero,
-html:is([data-theme="protocol"], [data-theme="ursus"]) .d-boss-panel {
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-match-strip {
   background-color: var(--tt-surface);
   border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-leader {
+  background: linear-gradient(90deg, var(--tt-accent-soft) 0%, var(--tt-surface) 58%);
+  border-color: var(--tt-line);
+  border-left: 3px solid var(--report-active);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-boss-hero {
+  border-color: var(--tt-line);
+  border-top: 2px solid var(--rp-accent-1);
+  background: linear-gradient(135deg, var(--tt-accent-soft) 0%, var(--tt-surface) 56%, var(--tt-cta-soft) 100%);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-boss-panel,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-chart-card {
+  border-color: var(--tt-line);
+  background: var(--tt-card-bg);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-round-row {
   border-bottom-color: var(--tt-line-soft);

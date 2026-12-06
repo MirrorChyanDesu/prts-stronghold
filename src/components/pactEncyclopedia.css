@@ -96,7 +96,7 @@
 }
 
 .pe-tab-count {
-  font-family: var(--font-mono, 'Bahnschrift', monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-size: 10px;
   font-weight: 700;
   opacity: 0.78;
@@ -155,7 +155,7 @@
 .pe-search-kbd {
   position: absolute;
   right: 7px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-size: 10px;
   color: #6b7687;
   padding: 1px 5px;
@@ -223,7 +223,7 @@
 }
 
 .pe-rt-num {
-  font-family: var(--font-mono, 'Bahnschrift', monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-weight: 800;
   color: #fde047;
   padding: 0 1px;
@@ -231,7 +231,7 @@
 
 .pe-rt-num-diff {
   display: inline-block;
-  font-family: var(--font-mono, 'Bahnschrift', monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-weight: 800;
   color: #0b0c0e;
   background: #ffe600;
@@ -374,7 +374,7 @@
 }
 
 .pe-bond-cnt {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-size: 10.5px;
   color: #7c8798;
   flex-shrink: 0;
@@ -472,7 +472,7 @@
 }
 
 .pe-stat-num {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-size: 18px;
   font-weight: 800;
   color: #ffe600;
@@ -593,7 +593,7 @@
 }
 
 .pe-tier-title {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-size: 13.5px;
   font-weight: 800;
   color: var(--tier-color, #ffe600);
@@ -700,7 +700,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-size: 10px;
   font-weight: 800;
   color: #0b0c0e;
@@ -810,7 +810,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-size: 11px;
   font-weight: 800;
   padding: 1px 6px;
@@ -1031,7 +1031,7 @@
 }
 
 .pe-num {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1308,7 +1308,7 @@
 }
 
 .pe-boss-stat-val {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono, "MiSans", sans-serif);
   font-size: 13.5px;
   font-weight: 800;
   color: #f8fafc;

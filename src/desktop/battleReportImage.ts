@@ -36,6 +36,90 @@ export function computeExportScales(width: number, height: number): number[] {
   return deduped.length ? deduped : [1];
 }
 
+function unicodeRangeIntersects(unicodeRange: string, codePoints: ReadonlySet<number>): boolean {
+  for (const token of unicodeRange.split(',')) {
+    const cleaned = token.trim().replace(/^U\+/i, '');
+    if (!cleaned) continue;
+    if (cleaned.includes('?')) {
+      const lo = Number.parseInt(cleaned.replace(/\?/g, '0'), 16);
+      const hi = Number.parseInt(cleaned.replace(/\?/g, 'f'), 16);
+      if (!Number.isNaN(lo) && !Number.isNaN(hi)) {
+        for (const cp of codePoints) {
+          if (cp >= lo && cp <= hi) return true;
+        }
+      }
+      continue;
+    }
+    const [startHex, endHex] = cleaned.split('-');
+    const lo = Number.parseInt(startHex, 16);
+    const hi = endHex ? Number.parseInt(endHex, 16) : lo;
+    if (!Number.isNaN(lo) && !Number.isNaN(hi)) {
+      for (const cp of codePoints) {
+        if (cp >= lo && cp <= hi) return true;
+      }
+    }
+  }
+  return false;
+}
+
+const fontSliceDataUrlCache = new Map<string, string>();
+
+export async function inlineUsedFontSlicesInCss(cssText: string, usedText: string): Promise<string> {
+  if (!cssText.includes('/assets/fonts/misans/') || typeof fetch !== 'function') return cssText;
+  const codePoints = new Set<number>();
+  for (const ch of usedText) {
+    const cp = ch.codePointAt(0);
+    if (cp !== undefined) codePoints.add(cp);
+  }
+  if (!codePoints.size) return cssText;
+
+  const faceRe = /@font-face\s*\{[^}]*\}/g;
+  const matches = Array.from(cssText.matchAll(faceRe));
+  if (!matches.length) return cssText;
+
+  const replacements = await Promise.all(
+    matches.map(async m => {
+      const block = m[0];
+      const urlMatch = block.match(/url\(["']?([^"')]*\/assets\/fonts\/misans\/[^"')]+\.woff2)["']?\)/);
+      if (!urlMatch) return block;
+      const rangeMatch = block.match(/unicode-range:\s*([^;\}]+)/i);
+      if (rangeMatch && !unicodeRangeIntersects(rangeMatch[1], codePoints)) {
+        return '';
+      }
+      const rawUrl = urlMatch[1];
+      let dataUrl = fontSliceDataUrlCache.get(rawUrl);
+      if (!dataUrl) {
+        try {
+          const resolved = typeof window !== 'undefined' ? new URL(rawUrl, window.location.href).href : rawUrl;
+          const resp = await fetch(resolved);
+          if (!resp.ok) return block;
+          const buf = new Uint8Array(await resp.arrayBuffer());
+          const chunks: string[] = [];
+          const step = 0x8000;
+          for (let i = 0; i < buf.length; i += step) {
+            chunks.push(String.fromCharCode(...buf.subarray(i, i + step)));
+          }
+          dataUrl = `data:font/woff2;base64,${btoa(chunks.join(''))}`;
+          fontSliceDataUrlCache.set(rawUrl, dataUrl);
+        } catch {
+          return block;
+        }
+      }
+      return block.replace(urlMatch[0], `url("${dataUrl}")`);
+    }),
+  );
+
+  let cursor = 0;
+  let out = '';
+  for (let i = 0; i < matches.length; i++) {
+    const idx = matches[i].index ?? 0;
+    out += cssText.slice(cursor, idx) + replacements[i];
+    cursor = idx + matches[i][0].length;
+  }
+  out += cssText.slice(cursor);
+  return out;
+}
+
 function extractDocumentCss(doc: Document): string {
   const parts: string[] = [];
   try {
@@ -133,7 +217,8 @@ export async function renderBattleReportPng(html: string): Promise<Blob> {
     svg.setAttribute('viewBox', `0 0 ${reportWidth} ${height}`);
     svg.setAttribute('preserveAspectRatio', 'none');
     const style = svg.appendChild(document.createElementNS(ns, 'style'));
-    style.textContent = extractDocumentCss(doc);
+    const rawCss = extractDocumentCss(doc);
+    style.textContent = await inlineUsedFontSlicesInCss(rawCss, main.textContent ?? '');
     const content = svg.appendChild(document.createElementNS(ns, 'foreignObject'));
     content.setAttribute('width', String(reportWidth));
     content.setAttribute('height', String(height));

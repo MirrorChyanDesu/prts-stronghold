@@ -248,7 +248,7 @@ npm run clean:work
 </tr>
 <tr>
 <td width="120"><img src=".github/readme/chip-thanks.png" alt="资料来源" width="112"></td>
-<td>干员与盟约资料参考 <a href="https://prts.wiki/"><b>PRTS Wiki</b></a>；敌人头像与数据参考 <a href="https://closure.wiki/zh-cn/stronghold-protocol/3"><b>可露希尔 Wiki</b></a>；领袖属性与路线参考 <a href="https://wakingseasons.github.io/garrison-tool/"><b>WakingSeasons 卫戍工具</b></a>（均仅作图鉴参照，不作为本局结算数据）；官方与社区精选阵容参考森空岛与社区攻略（出处见对应数据与广场署名）；内置思源黑体遵循 <a href="public/assets/fonts/SourceHanSans-LICENSE.txt"><b>SIL OFL 1.1</b></a> 许可。</td>
+<td>干员与盟约资料参考 <a href="https://prts.wiki/"><b>PRTS Wiki</b></a>；敌人头像与数据参考 <a href="https://closure.wiki/zh-cn/stronghold-protocol/3"><b>可露希尔 Wiki</b></a>；领袖属性与路线参考 <a href="https://wakingseasons.github.io/garrison-tool/"><b>WakingSeasons 卫戍工具</b></a>（均仅作图鉴参照，不作为本局结算数据）；官方与社区精选阵容参考森空岛与社区攻略（出处见对应数据与广场署名）；内置小米 MiSans 字体遵循 <a href="public/assets/fonts/misans/MiSans-LICENSE.txt"><b>MiSans 字体知识产权许可协议 / Apache-2.0</b></a>。</td>
 </tr>
 <tr>
 <td><img src=".github/readme/chip-community.png" alt="社区交流" width="112"></td>

@@ -9,7 +9,8 @@ import type { DeckPoolEquip, DeckPoolOperator } from './combatTelemetry';
 import { normalizeOperatorName } from './covenantBonds';
 import { computeEquipOdds, computeOperatorOdds, computeWishlistSummary } from './deckPoolMath';
 import { EquipIcon } from './EquipIcon';
-import { formatAxisNumber, niceTicks, PRTS_CHART, PRTS_FONT_NUM, PRTS_FONT_SANS } from './prtsChartKit';
+import { useDesktopTheme } from './desktopTheme';
+import { formatAxisNumber, getThemeChartPalette, niceTicks, PRTS_FONT_NUM, PRTS_FONT_SANS, type ThemeChartPalette } from './prtsChartKit';
 import {
   buildDeckMatchKey,
   hasPersistedWishlist,
@@ -82,16 +83,16 @@ function fmtPct(prob: number): string {
   return `${pctFmt.format(prob * 100)}%`;
 }
 
-function ProbGauge({ prob, label, sub }: { prob: number; label: string; sub: string }) {
+function ProbGauge({ prob, label, sub, chart }: { prob: number; label: string; sub: string; chart: ThemeChartPalette }) {
   const r = 32;
   const circ = 2 * Math.PI * r;
   const fill = Math.max(0, Math.min(1, prob)) * circ;
-  const color = prob >= 0.4 ? PRTS_CHART.blue : prob >= 0.15 ? PRTS_CHART.ochre : prob > 0 ? PRTS_CHART.slateLight : PRTS_CHART.crimson;
+  const color = prob >= 0.4 ? chart.blue : prob >= 0.15 ? chart.ochre : prob > 0 ? chart.slateLight : chart.crimson;
   return (
     <div className="d-pool-gauge">
       <svg viewBox="0 0 84 84" className="d-pool-gauge-svg" role="img" aria-label={`${label} ${fmtPct(prob)}`}>
-        <circle cx="42" cy="42" r={r + 5} fill="none" stroke="#1d2430" strokeWidth="1" strokeDasharray="2 5" />
-        <circle cx="42" cy="42" r={r} fill="none" stroke="#1b222d" strokeWidth="6.5" />
+        <circle cx="42" cy="42" r={r + 5} fill="none" stroke={chart.ringReticle} strokeWidth="1" strokeDasharray="2 5" />
+        <circle cx="42" cy="42" r={r} fill="none" stroke={chart.ringTrack} strokeWidth="6.5" />
         <circle
           cx="42"
           cy="42"
@@ -103,10 +104,10 @@ function ProbGauge({ prob, label, sub }: { prob: number; label: string; sub: str
           strokeLinecap="butt"
           transform="rotate(-90 42 42)"
         />
-        <text x="42" y="40.5" textAnchor="middle" fill={PRTS_CHART.labelStrong} fontSize="13.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+        <text x="42" y="40.5" textAnchor="middle" fill={chart.labelStrong} fontSize="13.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
           {fmtPct(prob)}
         </text>
-        <text x="42" y="53" textAnchor="middle" fill={PRTS_CHART.labelMuted} fontSize="8.5" fontFamily={PRTS_FONT_SANS}>
+        <text x="42" y="53" textAnchor="middle" fill={chart.labelMuted} fontSize="8.5" fontFamily={PRTS_FONT_SANS}>
           {sub}
         </text>
       </svg>
@@ -134,6 +135,8 @@ export function BattleReportDeckPool({
   resolvedTargetIds?: readonly string[];
   onOpenShopTargets?: () => void;
 }) {
+  const themeId = useDesktopTheme();
+  const chart = getThemeChartPalette(themeId);
   const pool = report?.deckPool ?? null;
   const selfSeat = report?.self ?? (pool?.isSingle ? 1 : null);
   const liveShopLevel = (selfSeat !== null ? report?.lineups[selfSeat]?.shopLevel : null)
@@ -535,7 +538,7 @@ export function BattleReportDeckPool({
             </div>
           ) : (
             <div className="d-pool-prob-body">
-              <ProbGauge prob={summary.anyWishOperatorPerRoll} label="任一心仪干员" sub="单次刷新" />
+              <ProbGauge prob={summary.anyWishOperatorPerRoll} label="任一心仪干员" sub="单次刷新" chart={chart} />
               <div className="d-pool-prob-metrics">
                 <div>
                   <small>5 次刷新出货率</small>
@@ -603,8 +606,8 @@ export function BattleReportDeckPool({
           <header className="d-chart-head">
             <span><b className="d-prts-slash">//</b>各阶牌池余量与消耗</span>
             <div className="d-round-trend-legend">
-              <span><i className="is-rem" />池中余量</span>
-              <span><i className="is-taken" />已抽消耗</span>
+              <span><i className="is-rem" style={{ background: chart.blue }} />池中余量</span>
+              <span><i className="is-taken" style={{ background: chart.ochre }} />已抽消耗</span>
             </div>
           </header>
           {(() => {
@@ -624,10 +627,10 @@ export function BattleReportDeckPool({
               <svg className="d-prts-svg d-tier-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="各阶干员池余量与消耗堆叠柱状图">
                 <defs>
                   <pattern id={`tier-grid-${gridId}`} width="20" height="20" patternUnits="userSpaceOnUse">
-                    <path d="M 20 0 L 0 0 0 20" fill="none" stroke={PRTS_CHART.gridSubtle} strokeWidth="1" />
+                    <path d="M 20 0 L 0 0 0 20" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
                   </pattern>
                 </defs>
-                <rect x={padL} y={padT} width={innerW} height={innerH} fill={PRTS_CHART.plotBg} />
+                <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
                 <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#tier-grid-${gridId})`} />
                 {ticks.map((tick, idx) => {
                   const y = baseY - (tick / yTop) * innerH;
@@ -638,11 +641,11 @@ export function BattleReportDeckPool({
                         y1={y}
                         x2={w - padR}
                         y2={y}
-                        stroke={idx === 0 ? PRTS_CHART.axisLine : PRTS_CHART.gridLine}
+                        stroke={idx === 0 ? chart.axisLine : chart.gridLine}
                         strokeWidth={idx === 0 ? 1.2 : 1}
                         strokeDasharray={idx === 0 ? undefined : '3 3'}
                       />
-                      <text x={padL - 5} y={y + 3.5} textAnchor="end" fill={PRTS_CHART.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_NUM}>
+                      <text x={padL - 5} y={y + 3.5} textAnchor="end" fill={chart.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_NUM}>
                         {formatAxisNumber(tick)}
                       </text>
                     </g>
@@ -668,18 +671,18 @@ export function BattleReportDeckPool({
                       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTierFilter(prev => (prev === ts.tier ? 'all' : ts.tier)); } }}
                     >
                       <title>{`${TIER_ROMAN[ts.tier]} 阶（${ts.tier}本）· ${ts.operatorKinds} 名干员 · 剩余 ${ts.remainingCopies}/${ts.totalCopies} 张（已抽 ${ts.takenCopies}）`}</title>
-                      <rect x={x0 + 3} y={padT} width={colW - 6} height={innerH} fill={active ? 'rgba(216,191,75,0.1)' : 'transparent'} />
-                      {active && <rect x={x0 + 3} y={padT} width={colW - 6} height="2" fill={PRTS_CHART.ochreBright} />}
+                      <rect x={x0 + 3} y={padT} width={colW - 6} height={innerH} fill={active ? chart.ochreSoft : 'transparent'} />
+                      {active && <rect x={x0 + 3} y={padT} width={colW - 6} height="2" fill={chart.ochreBright} />}
                       {remH > 0 && (
-                        <rect x={cx - barW / 2} y={baseY - remH} width={barW} height={remH} fill={PRTS_CHART.blue} />
+                        <rect x={cx - barW / 2} y={baseY - remH} width={barW} height={remH} fill={chart.blue} />
                       )}
                       {takenH > 0 && (
-                        <rect x={cx - barW / 2} y={baseY - totalH - (remH > 0 ? 1 : 0)} width={barW} height={takenH} fill={PRTS_CHART.ochre} />
+                        <rect x={cx - barW / 2} y={baseY - totalH - (remH > 0 ? 1 : 0)} width={barW} height={takenH} fill={chart.ochre} />
                       )}
-                      <text x={cx} y={baseY - totalH - 5} textAnchor="middle" fill={PRTS_CHART.labelStrong} fontSize="9.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+                      <text x={cx} y={baseY - totalH - 5} textAnchor="middle" fill={chart.labelStrong} fontSize="9.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
                         {ts.remainingCopies}/{ts.totalCopies}
                       </text>
-                      <text x={cx} y={h - 6} textAnchor="middle" fill={active ? PRTS_CHART.ochreBright : PRTS_CHART.labelMuted} fontSize="10" fontFamily={PRTS_FONT_NUM}>
+                      <text x={cx} y={h - 6} textAnchor="middle" fill={active ? chart.ochreBright : chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_NUM}>
                         {unlocked ? `${TIER_ROMAN[ts.tier]}本` : `🔒${TIER_ROMAN[ts.tier]}`}
                       </text>
                     </g>

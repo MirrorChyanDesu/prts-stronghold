@@ -8,7 +8,8 @@ import { seatDisplayText, seatName } from './BattleReportPanels';
 import { batchName, EnemyLabel, SpawnRounds } from './BattleReportSpawns';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode } from './combatTelemetry';
-import { formatAxisNumber, niceTicks, PRTS_CHART, PRTS_FONT_NUM } from './prtsChartKit';
+import { useDesktopTheme } from './desktopTheme';
+import { formatAxisNumber, getThemeChartPalette, niceTicks, PRTS_FONT_NUM } from './prtsChartKit';
 
 const icons = { clean: ShieldCheck, assisting: Clock3, covered: CheckCheck, partial: ShieldAlert, breached: ShieldOff, unknown: CircleHelp };
 function OutcomeLabel({ tone, label, note }: ReturnType<typeof roundOutcome>) {
@@ -49,6 +50,8 @@ function RoundTrendBarChart({
   onSelect(round: number): void;
 }) {
   const gridId = useId();
+  const themeId = useDesktopTheme();
+  const chart = getThemeChartPalette(themeId);
   if (rows.length < 2) return null;
   const points = rows.map(row => {
     const leak = laneLeaks(row, report, seat)?.value ?? 0;
@@ -80,17 +83,17 @@ function RoundTrendBarChart({
       <header className="d-round-trend-head">
         <span><b className="d-prts-slash">//</b>各回合承压趋势</span>
         <div className="d-round-trend-legend">
-          <span><i className="is-leak" />本路漏怪</span>
-          {!solo && <span><i className="is-help" />我方兜底</span>}
+          <span><i className="is-leak" style={{ background: chart.crimson }} />本路漏怪</span>
+          {!solo && <span><i className="is-help" style={{ background: chart.blue }} />我方兜底</span>}
         </div>
       </header>
       <svg className="d-prts-svg d-trend-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="各回合漏怪与兜底柱状图">
         <defs>
           <pattern id={`trend-grid-${gridId}`} width="20" height="20" patternUnits="userSpaceOnUse">
-            <path d="M 20 0 L 0 0 0 20" fill="none" stroke={PRTS_CHART.gridSubtle} strokeWidth="1" />
+            <path d="M 20 0 L 0 0 0 20" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
           </pattern>
         </defs>
-        <rect x={padL} y={padT} width={innerW} height={innerH} fill={PRTS_CHART.plotBg} />
+        <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
         <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#trend-grid-${gridId})`} />
 
         {ticks.map((tick, idx) => {
@@ -102,11 +105,11 @@ function RoundTrendBarChart({
                 y1={y}
                 x2={width - padR}
                 y2={y}
-                stroke={idx === 0 ? PRTS_CHART.axisLine : PRTS_CHART.gridLine}
+                stroke={idx === 0 ? chart.axisLine : chart.gridLine}
                 strokeWidth={idx === 0 ? 1.2 : 1}
                 strokeDasharray={idx === 0 ? undefined : '3 3'}
               />
-              <text x={padL - 6} y={y + 3.5} textAnchor="end" fill={PRTS_CHART.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_NUM}>
+              <text x={padL - 6} y={y + 3.5} textAnchor="end" fill={chart.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_NUM}>
                 {formatAxisNumber(tick)}
               </text>
             </g>
@@ -137,26 +140,26 @@ function RoundTrendBarChart({
                 y={padT}
                 width={bandW}
                 height={innerH}
-                fill={active ? 'rgba(54, 152, 204, 0.14)' : 'transparent'}
+                fill={active ? chart.blueSoft : 'transparent'}
               />
-              {active && <rect x={cx - bandW / 2} y={padT} width={bandW} height="2" fill={PRTS_CHART.ochreBright} />}
+              {active && <rect x={cx - bandW / 2} y={padT} width={bandW} height="2" fill={chart.ochreBright} />}
 
               {pt.elim ? (
-                <line x1={cx - 5} y1={baseY - 4} x2={cx + 5} y2={baseY - 4} stroke={PRTS_CHART.slate} strokeWidth="2" />
+                <line x1={cx - 5} y1={baseY - 4} x2={cx + 5} y2={baseY - 4} stroke={chart.slate} strokeWidth="2" />
               ) : (
                 <>
                   {leakH > 0 && (
                     <>
-                      <rect x={leakX} y={baseY - leakH} width={barW} height={leakH} fill={PRTS_CHART.crimson} />
-                      <text x={leakX + barW / 2} y={baseY - leakH - 2.5} textAnchor="middle" fill="#E88B85" fontSize="9" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+                      <rect x={leakX} y={baseY - leakH} width={barW} height={leakH} fill={chart.crimson} rx="1" />
+                      <text x={leakX + barW / 2} y={baseY - leakH - 2.5} textAnchor="middle" fill={chart.crimsonBright} fontSize="9" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
                         {pt.leak}
                       </text>
                     </>
                   )}
                   {!solo && helpH > 0 && (
                     <>
-                      <rect x={helpX} y={baseY - helpH} width={barW} height={helpH} fill={PRTS_CHART.blue} />
-                      <text x={helpX + barW / 2} y={baseY - helpH - 2.5} textAnchor="middle" fill="#8CCAE8" fontSize="9" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+                      <rect x={helpX} y={baseY - helpH} width={barW} height={helpH} fill={chart.blue} rx="1" />
+                      <text x={helpX + barW / 2} y={baseY - helpH - 2.5} textAnchor="middle" fill={chart.blue} fontSize="9" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
                         +{pt.help}
                       </text>
                     </>
@@ -167,7 +170,7 @@ function RoundTrendBarChart({
                 x={cx}
                 y={height - 4}
                 textAnchor="middle"
-                fill={active ? PRTS_CHART.ochreBright : PRTS_CHART.labelMuted}
+                fill={active ? chart.ochreBright : chart.labelMuted}
                 fontSize="9.5"
                 fontWeight={active ? '700' : '500'}
                 fontFamily={PRTS_FONT_NUM}

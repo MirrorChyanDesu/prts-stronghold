@@ -77,7 +77,7 @@ const LOGICAL_WIDTH = 1240;
 const EXPORT_PIXEL_RATIO = 2;
 const PADDING_X = 40;
 const CONTENT_WIDTH = LOGICAL_WIDTH - PADDING_X * 2;
-const FONT_FAMILY = '"Noto Sans SC", "Source Han Sans CN", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif';
+const FONT_FAMILY = '"MiSans", "MiSans VF", -apple-system, BlinkMacSystemFont, sans-serif';
 const STORAGE_MAX_WIDTH = 1600;
 const STORAGE_TARGET_BYTES = 650_000;
 
@@ -731,6 +731,17 @@ async function paintInfographicCanvas(
 ): Promise<HTMLCanvasElement> {
   const catalog = getActiveSeasonCatalog();
   const data = extractInfographicSections(lineup, options, catalog);
+  if (typeof document !== 'undefined' && document.fonts?.load) {
+    const sample = JSON.stringify(data);
+    try {
+      await Promise.all([
+        document.fonts.load('400 15px "MiSans"', sample),
+        document.fonts.load('700 16px "MiSans"', sample),
+      ]);
+    } catch {
+      // Fall back to already-registered fonts if a slice fails to load.
+    }
+  }
 
   const mCanvas = document.createElement('canvas');
   mCanvas.width = LOGICAL_WIDTH;

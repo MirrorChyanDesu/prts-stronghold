@@ -100,11 +100,7 @@ function plazaPagesPlugin(): Plugin {
           buildSlimTacticalDataSource(),
         );
       }
-      // 1. Strip the 7.53 MB local CJK font from public web build (browsers use crisp native CJK fonts)
-      if (normalized.endsWith('/src/index.css')) {
-        return code.replace(/@font-face\s*\{[\s\S]*?SourceHanSansCN-VF\.woff2[\s\S]*?\}/g, '/* web portal uses native system CJK fonts */');
-      }
-      // 2. Replace 555 KB PNG equip sprite with 80% smaller WebP sprite in plaza CSS bundle
+      // 1. Replace 555 KB PNG equip sprite with 80% smaller WebP sprite in plaza CSS bundle
       if (normalized.endsWith('/src/desktop/lineupWorkshop.css') || normalized.endsWith('/src/desktop/desktop.css')) {
         if (code.includes('equipPortraits.png')) {
           return code.replace(/equipPortraits\.png/g, '../plaza/assets/equipPortraits.webp');
@@ -139,8 +135,8 @@ function plazaPagesPlugin(): Plugin {
         'utf8',
       );
 
-      // Strip desktop-only heavy audio/BGM & 7.53 MB local fonts from public web bundle
-      const allowedPublicDirs = new Set(['avatars', 'bonds', 'strategies', 'battlefields', 'aistudio']);
+      // Strip desktop-only heavy audio/BGM while keeping lazy-loaded MiSans unicode-range slices
+      const allowedPublicDirs = new Set(['avatars', 'bonds', 'strategies', 'battlefields', 'aistudio', 'fonts']);
       const assetsDir = path.join(outDir, 'assets');
       if (fs.existsSync(assetsDir)) {
         for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {

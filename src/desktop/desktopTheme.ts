@@ -1,5 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 
+import { useEffect, useState } from 'react';
 import {
   DEFAULT_TERMINAL_THEME,
   getTerminalThemeMeta,
@@ -91,4 +92,13 @@ export function subscribeDesktopTheme(callback: (theme: DesktopThemeId) => void)
     window.removeEventListener(THEME_CHANGE_EVENT, onCustom);
     window.removeEventListener('storage', onStorage);
   };
+}
+
+export function useDesktopTheme(): DesktopThemeId {
+  const [theme, setTheme] = useState<DesktopThemeId>(() => readDesktopTheme());
+  useEffect(() => {
+    setTheme(readDesktopTheme());
+    return subscribeDesktopTheme(setTheme);
+  }, []);
+  return theme;
 }

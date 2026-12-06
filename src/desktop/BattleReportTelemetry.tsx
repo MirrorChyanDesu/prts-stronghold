@@ -20,11 +20,19 @@ import {
   type TelemetryMetricMode,
   type TimelinePoint,
 } from './combatTelemetry';
-import { buildSmoothSplinePath, formatAxisNumber, niceTicks, PRTS_CHART, PRTS_FONT_NUM, PRTS_FONT_SANS } from './prtsChartKit';
+import { useDesktopTheme } from './desktopTheme';
+import {
+  buildSmoothSplinePath,
+  formatAxisNumber,
+  getThemeChartPalette,
+  niceTicks,
+  PRTS_FONT_NUM,
+  PRTS_FONT_SANS,
+  type ThemeChartPalette,
+} from './prtsChartKit';
 
 const pctFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const secFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
-const DONUT_PALETTE = PRTS_CHART.series;
 
 export function CompactOperatorBadge({ name, charId, size = 28 }: { name: string; charId?: string; size?: number }) {
   const primaryResolved = resolveOperatorAvatars(name)[0];
@@ -62,10 +70,11 @@ export function CompactOperatorBadge({ name, charId, size = 28 }: { name: string
   );
 }
 
-function DpsAreaChart({ timeline, operators, avgDps }: {
+function DpsAreaChart({ timeline, operators, avgDps, chart }: {
   timeline: TimelinePoint[];
   operators: OperatorTelemetry[];
   avgDps: number | null;
+  chart: ThemeChartPalette;
 }) {
   const uid = useId();
   const gradId = `prts-dps-area-${uid}`;
@@ -95,13 +104,28 @@ function DpsAreaChart({ timeline, operators, avgDps }: {
           <small>Top {top.length}</small>
         </header>
         <svg className="d-prts-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="干员输出柱状对比图">
-          <rect x={padL} y={padT} width={innerW} height={innerH} fill={PRTS_CHART.plotBg} />
+          <defs>
+            <pattern id={gridId} width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M 24 0 L 0 0 0 24" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
+            </pattern>
+            {top.map((_, i) => {
+              const c = chart.series[i % chart.series.length];
+              return (
+                <linearGradient key={i} id={`${gradId}-bar-${i}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={c} stopOpacity="0.98" />
+                  <stop offset="100%" stopColor={c} stopOpacity="0.62" />
+                </linearGradient>
+              );
+            })}
+          </defs>
+          <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
+          <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#${gridId})`} />
           {ticks.map((tick, idx) => {
             const y = padT + innerH - (tick / yTop) * innerH;
             return (
               <g key={tick}>
-                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke={idx === 0 ? PRTS_CHART.axisLine : PRTS_CHART.gridLine} strokeDasharray={idx === 0 ? undefined : '3 3'} />
-                <text x={padL - 6} y={y + 3.5} textAnchor="end" fill={PRTS_CHART.labelMuted} fontSize="10" fontFamily={PRTS_FONT_NUM}>
+                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke={idx === 0 ? chart.axisLine : chart.gridLine} strokeDasharray={idx === 0 ? undefined : '3 3'} />
+                <text x={padL - 6} y={y + 3.5} textAnchor="end" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_NUM}>
                   {formatAxisNumber(tick)}
                 </text>
               </g>
@@ -111,14 +135,16 @@ function DpsAreaChart({ timeline, operators, avgDps }: {
             const cx = padL + slotW * (i + 0.5);
             const h = Math.max(2, (op.totalDamage / yTop) * innerH);
             const y = padT + innerH - h;
+            const c = chart.series[i % chart.series.length];
             return (
               <g key={`${op.seat ?? 0}:${op.charId}`}>
-                <rect x={cx - barW / 2} y={y} width={barW} height={h} fill={i === 0 ? PRTS_CHART.ochre : PRTS_CHART.blue} />
-                <text x={cx} y={y - 4} textAnchor="middle" fill={PRTS_CHART.labelStrong} fontSize="9.5" fontWeight="600" fontFamily={PRTS_FONT_NUM}>
+                <rect x={cx - barW / 2} y={y} width={barW} height={h} fill={`url(#${gradId}-bar-${i})`} rx="1.5" />
+                <rect x={cx - barW / 2} y={y} width={barW} height={Math.min(2.5, h)} fill={c} />
+                <text x={cx} y={y - 4} textAnchor="middle" fill={chart.labelStrong} fontSize="9.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
                   {formatAxisNumber(op.totalDamage)}
                 </text>
-                <text x={cx} y={height - 8} textAnchor="middle" fill={PRTS_CHART.labelMuted} fontSize="10" fontFamily={PRTS_FONT_SANS}>
-                  {op.name.slice(0, 4)}
+                <text x={cx} y={height - 8} textAnchor="middle" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_SANS}>
+                  {op.name.slice(0, 5)}
                 </text>
               </g>
             );
@@ -158,27 +184,25 @@ function DpsAreaChart({ timeline, operators, avgDps }: {
       <header className="d-chart-head">
         <span><b className="d-prts-slash">//</b>实时 DPS 走势</span>
         <div className="d-round-trend-legend">
-          <span><i style={{ background: PRTS_CHART.blue }} />瞬时 DPS</span>
-          {avgY !== null && <span><i style={{ background: PRTS_CHART.ochre }} />全程均值</span>}
+          <span><i style={{ background: chart.blue }} />瞬时 DPS</span>
+          {avgY !== null && <span><i style={{ background: chart.ochre }} />全程均值</span>}
           <small>峰值 {formatTelemetryRate(peakPt.dps)} @ {secFmt.format(peakPt.t)}s</small>
         </div>
       </header>
       <svg className="d-prts-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="实时秒伤趋势曲线图">
         <defs>
           <pattern id={gridId} width="24" height="24" patternUnits="userSpaceOnUse">
-            <path d="M 24 0 L 0 0 0 24" fill="none" stroke={PRTS_CHART.gridSubtle} strokeWidth="1" />
+            <path d="M 24 0 L 0 0 0 24" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
           </pattern>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={PRTS_CHART.blueFill} stopOpacity="0.42" />
-            <stop offset="100%" stopColor={PRTS_CHART.blueFill} stopOpacity="0.04" />
+            <stop offset="0%" stopColor={chart.blue} stopOpacity="0.40" />
+            <stop offset="100%" stopColor={chart.blueFill} stopOpacity="0.04" />
           </linearGradient>
         </defs>
 
-        {/* Endfield matte plot area with micro-grid */}
-        <rect x={padL} y={padT} width={innerW} height={innerH} fill={PRTS_CHART.plotBg} />
+        <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
         <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#${gridId})`} />
 
-        {/* Horizontal dashed BI gridlines & Y-axis ticks */}
         {ticks.map((tick, idx) => {
           const y = toY(tick);
           return (
@@ -188,33 +212,30 @@ function DpsAreaChart({ timeline, operators, avgDps }: {
                 y1={y}
                 x2={width - padR}
                 y2={y}
-                stroke={idx === 0 ? PRTS_CHART.axisLine : PRTS_CHART.gridLine}
+                stroke={idx === 0 ? chart.axisLine : chart.gridLine}
                 strokeWidth={idx === 0 ? 1.2 : 1}
                 strokeDasharray={idx === 0 ? undefined : '3 3'}
               />
-              <text x={padL - 7} y={y + 3.5} textAnchor="end" fill={PRTS_CHART.labelMuted} fontSize="10" fontFamily={PRTS_FONT_NUM}>
+              <text x={padL - 7} y={y + 3.5} textAnchor="end" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_NUM}>
                 {formatAxisNumber(tick)}
               </text>
             </g>
           );
         })}
 
-        {/* Smooth BI area & stroke */}
         <path d={smoothArea} fill={`url(#${gradId})`} />
-        <path d={smoothLine} fill="none" stroke={PRTS_CHART.blue} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d={smoothLine} fill="none" stroke={chart.blue} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
 
-        {/* Average DPS horizontal reference line (Endfield Ochre) */}
         {avgY !== null && avgDps !== null && (
           <g>
-            <line x1={padL} y1={avgY} x2={width - padR} y2={avgY} stroke={PRTS_CHART.ochre} strokeWidth="1.2" strokeDasharray="5 4" opacity="0.88" />
-            <rect x={width - padR - 86} y={avgY - 15} width="84" height="13" rx="1" fill="#161b23" stroke="rgba(216,191,75,0.45)" strokeWidth="0.8" />
-            <text x={width - padR - 44} y={avgY - 5.5} textAnchor="middle" fill={PRTS_CHART.ochreBright} fontSize="9.2" fontWeight="600" fontFamily={PRTS_FONT_NUM}>
+            <line x1={padL} y1={avgY} x2={width - padR} y2={avgY} stroke={chart.ochre} strokeWidth="1.2" strokeDasharray="5 4" opacity="0.9" />
+            <rect x={width - padR - 86} y={avgY - 15} width="84" height="13" rx="1.5" fill={chart.badgeBg} stroke={chart.ochre} strokeOpacity="0.55" strokeWidth="0.8" />
+            <text x={width - padR - 44} y={avgY - 5.5} textAnchor="middle" fill={chart.ochreBright} fontSize="9.2" fontWeight="600" fontFamily={PRTS_FONT_NUM}>
               均值 {formatAxisNumber(avgDps)}/s
             </text>
           </g>
         )}
 
-        {/* Ringed BI data point markers */}
         {pts.map((pt, idx) => {
           const isPeak = timeline[idx] === peakPt;
           return (
@@ -223,20 +244,19 @@ function DpsAreaChart({ timeline, operators, avgDps }: {
               cx={pt.x}
               cy={pt.y}
               r={isPeak ? 4 : 2.6}
-              fill={PRTS_CHART.plotBg}
-              stroke={isPeak ? PRTS_CHART.ochreBright : PRTS_CHART.blue}
+              fill={chart.plotBg}
+              stroke={isPeak ? chart.ochreBright : chart.blue}
               strokeWidth={isPeak ? 2 : 1.5}
             />
           );
         })}
 
-        {/* Direct Peak Value Callout */}
-        <line x1={peakX} y1={peakY + 4} x2={peakX} y2={baseY} stroke={PRTS_CHART.ochre} strokeWidth="1" strokeDasharray="2 3" opacity="0.45" />
+        <line x1={peakX} y1={peakY + 4} x2={peakX} y2={baseY} stroke={chart.ochre} strokeWidth="1" strokeDasharray="2 3" opacity="0.5" />
         <text
           x={Math.min(width - padR - 26, Math.max(padL + 26, peakX))}
           y={Math.max(13, peakY - 7)}
           textAnchor="middle"
-          fill={PRTS_CHART.ochreBright}
+          fill={chart.ochreBright}
           fontSize="10"
           fontWeight="700"
           fontFamily={PRTS_FONT_NUM}
@@ -244,17 +264,16 @@ function DpsAreaChart({ timeline, operators, avgDps }: {
           {formatAxisNumber(peakPt.dps)}/s
         </text>
 
-        {/* X-axis ticks */}
         {xTicks.map(f => {
           const x = padL + innerW * f;
           return (
             <g key={`t-${f}`}>
-              <line x1={x} y1={baseY} x2={x} y2={baseY + 4} stroke={PRTS_CHART.axisLine} />
+              <line x1={x} y1={baseY} x2={x} y2={baseY + 4} stroke={chart.axisLine} />
               <text
                 x={x}
                 y={height - 6}
                 textAnchor={f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}
-                fill={PRTS_CHART.labelMuted}
+                fill={chart.labelMuted}
                 fontSize="10"
                 fontFamily={PRTS_FONT_NUM}
               >
@@ -268,10 +287,11 @@ function DpsAreaChart({ timeline, operators, avgDps }: {
   );
 }
 
-function CompositionDonut({ operators, totalDamage, metric }: {
+function CompositionDonut({ operators, totalDamage, metric, chart }: {
   operators: OperatorTelemetry[];
   totalDamage: number;
   metric: TelemetryMetricMode;
+  chart: ThemeChartPalette;
 }) {
   if (totalDamage <= 0 || !operators.length) return null;
   const hasChannels = metric === 'damage' && operators.some(o => o.physical > 0 || o.arts > 0 || o.trueDamage > 0 || o.elemental > 0);
@@ -282,18 +302,18 @@ function CompositionDonut({ operators, totalDamage, metric }: {
     const arts = operators.reduce((s, o) => s + o.arts, 0);
     const elem = operators.reduce((s, o) => s + o.elemental, 0);
     const trueD = operators.reduce((s, o) => s + o.trueDamage, 0);
-    if (phys > 0) slices.push({ label: '物理', value: phys, color: '#C5CFD9' });
-    if (arts > 0) slices.push({ label: '法术', value: arts, color: PRTS_CHART.blue });
-    if (elem > 0) slices.push({ label: '元素', value: elem, color: PRTS_CHART.ochre });
-    if (trueD > 0) slices.push({ label: '真实', value: trueD, color: PRTS_CHART.crimson });
+    if (phys > 0) slices.push({ label: '物理', value: phys, color: '#E2E8F0' });
+    if (arts > 0) slices.push({ label: '法术', value: arts, color: chart.blue });
+    if (elem > 0) slices.push({ label: '元素', value: elem, color: chart.ochre });
+    if (trueD > 0) slices.push({ label: '真实', value: trueD, color: chart.crimson });
   } else {
     const top = operators.slice(0, 5);
     top.forEach((op, idx) => {
       const val = metric === 'healing' ? op.healing : op.totalDamage;
-      if (val > 0) slices.push({ label: op.name, value: val, color: DONUT_PALETTE[idx % DONUT_PALETTE.length] });
+      if (val > 0) slices.push({ label: op.name, value: val, color: chart.series[idx % chart.series.length] });
     });
     const rest = operators.slice(5).reduce((s, o) => s + (metric === 'healing' ? o.healing : o.totalDamage), 0);
-    if (rest > 0) slices.push({ label: '其余干员', value: rest, color: PRTS_CHART.slate });
+    if (rest > 0) slices.push({ label: '其余干员', value: rest, color: chart.slate });
   }
 
   const sum = slices.reduce((s, x) => s + x.value, 0);
@@ -313,7 +333,7 @@ function CompositionDonut({ operators, totalDamage, metric }: {
       </header>
       <div className="d-donut-body">
         <svg viewBox="0 0 104 104" className="d-donut-svg" role="img" aria-label="构成环形图">
-          <circle cx={cx} cy={cy} r={r} fill="none" stroke="#1b212b" strokeWidth="9" />
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke={chart.ringTrack} strokeWidth="9" />
           {slices.map(sl => {
             const frac = sl.value / sum;
             const len = frac * circ;
@@ -334,10 +354,10 @@ function CompositionDonut({ operators, totalDamage, metric }: {
               />
             );
           })}
-          <text x={cx} y={cy - 2} textAnchor="middle" fill={PRTS_CHART.labelStrong} fontSize="12" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+          <text x={cx} y={cy - 2} textAnchor="middle" fill={chart.labelStrong} fontSize="12" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
             {formatTelemetryTotal(sum)}
           </text>
-          <text x={cx} y={cy + 12} textAnchor="middle" fill={PRTS_CHART.labelMuted} fontSize="8.5" fontFamily={PRTS_FONT_SANS}>
+          <text x={cx} y={cy + 12} textAnchor="middle" fill={chart.labelMuted} fontSize="8.5" fontFamily={PRTS_FONT_SANS}>
             {metric === 'healing' ? '累计治疗' : '累计输出'}
           </text>
         </svg>
@@ -361,17 +381,18 @@ function CompositionDonut({ operators, totalDamage, metric }: {
   );
 }
 
-function SegmentedEnergyBar({ op, maxValue, metric, rank = 1 }: {
+function SegmentedEnergyBar({ op, maxValue, metric, rank = 0, chart }: {
   op: OperatorTelemetry;
   maxValue: number;
   metric: TelemetryMetricMode;
   rank?: number;
+  chart: ThemeChartPalette;
 }) {
   if (metric === 'healing') {
     const width = maxValue > 0 ? Math.min(100, (op.healing / maxValue) * 100) : 0;
     return (
       <div className="d-tele-bar-track" aria-hidden="true">
-        <span className="d-tele-seg is-heal" style={{ width: `${width}%` }} />
+        <span className="d-tele-seg is-heal" style={{ width: `${width}%`, background: chart.sage }} />
       </div>
     );
   }
@@ -382,9 +403,18 @@ function SegmentedEnergyBar({ op, maxValue, metric, rank = 1 }: {
   const chanSum = op.physical + op.arts + op.elemental + op.trueDamage;
   if (chanSum <= 0) {
     const width = Math.min(100, (total / maxValue) * 100);
+    const barColor = chart.series[rank % chart.series.length];
     return (
       <div className="d-tele-bar-track" aria-hidden="true">
-        <span className={`d-tele-seg ${rank === 0 ? 'is-lead' : 'is-arts'}`} style={{ width: `${width}%` }} title={`协议总伤 ${formatTelemetryTotal(total)}`} />
+        <span
+          className="d-tele-seg"
+          style={{
+            width: `${width}%`,
+            background: `linear-gradient(90deg, color-mix(in srgb, ${barColor} 74%, transparent), ${barColor})`,
+            borderRight: '2px solid rgba(255, 255, 255, 0.48)',
+          }}
+          title={`协议总伤 ${formatTelemetryTotal(total)}`}
+        />
       </div>
     );
   }
@@ -395,10 +425,10 @@ function SegmentedEnergyBar({ op, maxValue, metric, rank = 1 }: {
   const trueW = op.trueDamage * scale;
   return (
     <div className="d-tele-bar-track" aria-hidden="true">
-      {physW > 0 && <span className="d-tele-seg is-phys" style={{ width: `${physW}%` }} title={`物理 ${formatTelemetryTotal(op.physical)}`} />}
-      {artsW > 0 && <span className="d-tele-seg is-arts" style={{ width: `${artsW}%` }} title={`法术 ${formatTelemetryTotal(op.arts)}`} />}
-      {elemW > 0 && <span className="d-tele-seg is-elem" style={{ width: `${elemW}%` }} title={`元素 ${formatTelemetryTotal(op.elemental)}`} />}
-      {trueW > 0 && <span className="d-tele-seg is-true" style={{ width: `${trueW}%` }} title={`真实 ${formatTelemetryTotal(op.trueDamage)}`} />}
+      {physW > 0 && <span className="d-tele-seg is-phys" style={{ width: `${physW}%`, background: '#E2E8F0' }} title={`物理 ${formatTelemetryTotal(op.physical)}`} />}
+      {artsW > 0 && <span className="d-tele-seg is-arts" style={{ width: `${artsW}%`, background: chart.blue }} title={`法术 ${formatTelemetryTotal(op.arts)}`} />}
+      {elemW > 0 && <span className="d-tele-seg is-elem" style={{ width: `${elemW}%`, background: chart.ochre }} title={`元素 ${formatTelemetryTotal(op.elemental)}`} />}
+      {trueW > 0 && <span className="d-tele-seg is-true" style={{ width: `${trueW}%`, background: chart.crimson }} title={`真实 ${formatTelemetryTotal(op.trueDamage)}`} />}
     </div>
   );
 }
@@ -499,6 +529,8 @@ export function SeatLineupsStrip({ report, lineups, solo }: {
 }
 
 export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
+  const themeId = useDesktopTheme();
+  const chart = getThemeChartPalette(themeId);
   const [caliber, setCaliber] = useState<TelemetryCaliber>('active');
   const [metric, setMetric] = useState<TelemetryMetricMode>('damage');
   const [selectedRound, setSelectedRound] = useState<number | 'live'>('live');
@@ -698,8 +730,8 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
       {/* Dual Visual Charts: Trend Area SVG + Composition Donut SVG */}
       {visibleOps.length > 0 && (
         <div className="d-tele-charts-grid">
-          <DpsAreaChart timeline={timeline} operators={visibleOps} avgDps={avgDps} />
-          <CompositionDonut operators={visibleOps} totalDamage={totalMetricSum} metric={metric} />
+          <DpsAreaChart timeline={timeline} operators={visibleOps} avgDps={avgDps} chart={chart} />
+          <CompositionDonut operators={visibleOps} totalDamage={totalMetricSum} metric={metric} chart={chart} />
         </div>
       )}
 
@@ -787,7 +819,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
                         {summonPct > 0 ? `召唤物 ${summonPct}%` : op.hits ? `有效记录 ${op.hits} 次` : '参战干员'}
                       </small>
                     </span>
-                    <SegmentedEnergyBar op={op} maxValue={maxPrimary} metric={metric} rank={index} />
+                    <SegmentedEnergyBar op={op} maxValue={maxPrimary} metric={metric} rank={index} chart={chart} />
                     <span className="d-tele-total">
                       <b>{formatTelemetryTotal(primaryVal, midstream)}</b>
                       <small>{pctFmt.format(share)}%</small>
