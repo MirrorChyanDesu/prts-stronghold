@@ -780,10 +780,10 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
             <span>干员输出排行 · 合计 <strong>{formatTelemetryTotal(totalMetricSum, midstream)}</strong></span>
             {metric === 'damage' && activeSnap.coverage !== 'protocol' && (
               <div className="d-tele-channel-key">
-                <span><i className="is-phys" />物理</span>
-                <span><i className="is-arts" />法术</span>
-                <span><i className="is-elem" />元素</span>
-                <span><i className="is-true" />真实</span>
+                <span><i className="is-phys" style={{ background: '#E2E8F0' }} />物理</span>
+                <span><i className="is-arts" style={{ background: chart.blue }} />法术</span>
+                <span><i className="is-elem" style={{ background: chart.ochre }} />元素</span>
+                <span><i className="is-true" style={{ background: chart.crimson }} />真实</span>
               </div>
             )}
           </div>
@@ -835,13 +835,13 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
                     <div className="d-tele-drawer">
                       <div className="d-tele-drawer-grid">
                         <div><span>累计输出</span><b>{formatTelemetryTotal(op.totalDamage, midstream)}</b></div>
-                        <div><span>全队占比</span><b className="c-elem">{pctFmt.format(share)}%</b></div>
-                        <div><span>估算/激战秒伤</span><b className="c-arts">{formatTelemetryRate(op.activeDps)}</b></div>
+                        <div><span>全队占比</span><b className="c-elem" style={{ color: chart.ochre }}>{pctFmt.format(share)}%</b></div>
+                        <div><span>估算/激战秒伤</span><b className="c-arts" style={{ color: chart.blue }}>{formatTelemetryRate(op.activeDps)}</b></div>
                         {op.physical > 0 && <div><span>物理伤害</span><b>{formatTelemetryTotal(op.physical, midstream)}</b></div>}
-                        {op.arts > 0 && <div><span>法术伤害</span><b className="c-arts">{formatTelemetryTotal(op.arts, midstream)}</b></div>}
-                        {op.elemental > 0 && <div><span>元素伤害</span><b className="c-elem">{formatTelemetryTotal(op.elemental, midstream)}</b></div>}
-                        {op.trueDamage > 0 && <div><span>真实伤害</span><b className="c-true">{formatTelemetryTotal(op.trueDamage, midstream)}</b></div>}
-                        {op.healing > 0 && <div><span>直接治疗</span><b className="c-heal">{formatTelemetryTotal(op.healing, midstream)}</b></div>}
+                        {op.arts > 0 && <div><span>法术伤害</span><b className="c-arts" style={{ color: chart.blue }}>{formatTelemetryTotal(op.arts, midstream)}</b></div>}
+                        {op.elemental > 0 && <div><span>元素伤害</span><b className="c-elem" style={{ color: chart.ochre }}>{formatTelemetryTotal(op.elemental, midstream)}</b></div>}
+                        {op.trueDamage > 0 && <div><span>真实伤害</span><b className="c-true" style={{ color: chart.crimson }}>{formatTelemetryTotal(op.trueDamage, midstream)}</b></div>}
+                        {op.healing > 0 && <div><span>直接治疗</span><b className="c-heal" style={{ color: chart.sage }}>{formatTelemetryTotal(op.healing, midstream)}</b></div>}
                         {op.pulseDps !== null && <div><span>5s 脉冲</span><b>{formatTelemetryRate(op.pulseDps)}</b></div>}
                         {op.spanDps !== null && <div><span>在场均伤</span><b>{formatTelemetryRate(op.spanDps)}</b></div>}
                         {op.activeSeconds !== null && (

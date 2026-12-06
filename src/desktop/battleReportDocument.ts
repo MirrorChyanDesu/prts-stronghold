@@ -98,7 +98,7 @@ function roundPressureChartSvg(rounds: Round[], chart: ThemeChartPalette) {
     return `${bg}${lBar}${hBar}<text x="${cx.toFixed(1)}" y="${h - 6}" text-anchor="middle" fill="${chart.labelMuted}" font-size="9.5" font-family="${html(PRTS_FONT_NUM)}">R${p.round}</text>`;
   }).join('');
 
-  return `<div class="chart-card"><div class="chart-head"><span><b class="prts-slash">//</b>各回合漏怪与协防态势</span><div class="chart-legend"><span><i class="swatch-leak"></i>全队漏怪</span><span><i class="swatch-help"></i>全队协防</span></div></div><svg viewBox="0 0 ${w} ${h}" class="prts-svg" role="img" aria-label="各回合漏怪与协防柱状图">${plotBgRect}${grids}${cols}</svg></div>`;
+  return `<div class="chart-card"><div class="chart-head"><span><b class="prts-slash">//</b>各回合漏怪与协防态势</span><div class="chart-legend"><span><i class="swatch-leak" style="background:${chart.crimson}"></i>全队漏怪</span><span><i class="swatch-help" style="background:${chart.blue}"></i>全队协防</span></div></div><svg viewBox="0 0 ${w} ${h}" class="prts-svg" role="img" aria-label="各回合漏怪与协防柱状图">${plotBgRect}${grids}${cols}</svg></div>`;
 }
 
 function playerTable(r: ReportSummary, opSlots: Map<string, number>, opCount: number) {
@@ -108,8 +108,11 @@ function playerTable(r: ReportSummary, opSlots: Map<string, number>, opCount: nu
 <thead><tr><th scope="col">席位与阵容</th><th scope="col">累计漏怪</th><th scope="col">累计协防</th><th scope="col">零漏占比</th>${showBoss ? '<th scope="col">Boss 输出</th>' : ''}</tr></thead>
 <tbody>${rows.map(p => {
     const metaParts = [p.shopLevel ? `${p.shopLevel}本` : '', p.strategist].filter(Boolean);
-    const lineupHtml = p.deployed?.length
-      ? `<div class="player-lineup">${p.deployed.map(u => operatorIconHtml(u.name, opSlots, opCount, 'is-sm', u.isGolden)).join('')}</div>`
+    const deployedShown = p.deployed?.length ?? 0;
+    const deployedTotal = Math.max(deployedShown, p.deployedTotal ?? 0);
+    const overflowCount = Math.max(0, deployedTotal - deployedShown);
+    const lineupHtml = deployedShown
+      ? `<div class="player-lineup">${p.deployed.map(u => operatorIconHtml(u.name, opSlots, opCount, 'is-sm', u.isGolden)).join('')}${overflowCount > 0 ? `<span class="op-overflow" title="另有 ${overflowCount} 名在场干员（共 ${deployedTotal} 人）">+${overflowCount}</span>` : ''}</div>`
       : '';
     const ratioBar = p.cleanPct !== null
       ? `<span class="mini-bar" aria-hidden="true"><i style="width:${Math.min(100, p.cleanPct).toFixed(1)}%"></i></span>`
@@ -184,10 +187,21 @@ function bossSection(
         const label = seatNames.get(s.seat) || `${s.seat}号`;
         const segColor = seatPalette(s.seat, selfSeat, chart);
         const ink = contrastInkForHex(segColor);
-        return `<span class="seg-fill" style="width:${wPct.toFixed(2)}%;background:${segColor}">${wPct >= 15 ? `<em style="color:${ink}">${html(label)} ${pctFmt.format(truePct)}%</em>` : ''}</span>`;
+        const pctText = `${pctFmt.format(truePct)}%`;
+        const inner = wPct >= 10
+          ? `<em style="color:${ink}"><span class="seg-name">${html(label)}</span><b class="seg-pct">${pctText}</b></em>`
+          : wPct >= 4.5
+            ? `<em class="is-compact" style="color:${ink}"><b class="seg-pct">${pctText}</b></em>`
+            : '';
+        return `<span class="seg-fill" style="width:${wPct.toFixed(2)}%;background:${segColor}" title="${html(label)} ${pctText}">${inner}</span>`;
       }).join('');
       const remPct = w.defeated ? 0 : Math.max(0, 100 - Math.min(100, rawPctSum * scale));
-      hpBarHtml = `<div class="boss-hp-wrap"><div class="boss-hp-head"><span>首领削血分布</span><b>${w.defeated ? '100% · 已击破' : `已削血 ${pctFmt.format(hpDepletedPct)}% · 首领血量 ${formatTelemetryTotal(bossHp)}`}</b></div><div class="seg-track">${segsHtml}${remPct > 0 ? `<span class="seg-rem" style="width:${remPct.toFixed(2)}%">${remPct >= 15 ? `<em>剩余 ${pctFmt.format(remPct)}%</em>` : ''}</span>` : ''}</div><div class="seg-ruler"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div></div>`;
+      const remInner = remPct >= 10
+        ? `<em>剩余 ${pctFmt.format(remPct)}%</em>`
+        : remPct >= 4.5
+          ? `<em>${pctFmt.format(remPct)}%</em>`
+          : '';
+      hpBarHtml = `<div class="boss-hp-wrap"><div class="boss-hp-head"><span>首领削血分布</span><b>${w.defeated ? '100% · 已击破' : `已削血 ${pctFmt.format(hpDepletedPct)}% · 首领血量 ${formatTelemetryTotal(bossHp)}`}</b></div><div class="seg-track">${segsHtml}${remPct > 0 ? `<span class="seg-rem" style="width:${remPct.toFixed(2)}%">${remInner}</span>` : ''}</div><div class="seg-ruler"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div></div>`;
     }
 
     // Donut slices (solo with operators -> operator donut; coop -> seat donut)
@@ -235,11 +249,12 @@ function telemetrySection(
   chart: ThemeChartPalette,
 ) {
   if (!r.telemetryOperators?.length) return '';
+  const selfSeat = r.players.find(p => p.self)?.seat ?? null;
   const showChannels = r.telemetryOperators.some(op => op.channelsText && op.channelsText !== '—');
   return `<section>${sectionHead(sectionNumber, '干员伤害统计明细', '按局内实际交战帧计算秒伤，自动排除暂停与倍速影响')}<table class="tele-table" aria-label="干员伤害统计明细">
 <thead><tr><th scope="col">干员</th>${showChannels ? '<th scope="col" class="tele-chan">属性构成</th>' : ''}<th scope="col">输出占比</th><th scope="col">激战秒伤</th><th scope="col">累计输出</th></tr></thead>
-<tbody>${r.telemetryOperators.map((op, i) => {
-    const barColor = chart.series[i % chart.series.length];
+<tbody>${r.telemetryOperators.map(op => {
+    const barColor = op.seat ? resolveSeatChartColor(chart, op.seat, selfSeat === op.seat) : chart.series[0];
     return `<tr><th scope="row"><div class="tele-op-cell">${operatorIconHtml(op.name, opSlots, opCount, 'is-md')}<span>${html(op.name)}${!r.solo && op.seat ? ` <small class="ratio-base">${op.seat}号</small>` : ''}</span></div></th>${showChannels ? `<td class="tele-chan">${html(op.channelsText)}</td>` : ''}<td><div class="tele-share-cell"><span class="mini-bar" aria-hidden="true"><i style="width:${Math.min(100, op.sharePercent).toFixed(1)}%;background:${barColor}"></i></span><span>${html(op.shareText)}</span></div></td><td>${html(op.activeDpsText)}</td><td><strong>${html(op.totalText)}</strong></td></tr>`;
   }).join('')}</tbody></table></section>`;
 }
@@ -290,7 +305,7 @@ export function renderBattleReportHtml(
   brand: ReportBrand = REPORT_BRAND,
   portraits?: ExportPortraitStrip,
   themeId: TerminalThemeId = 'endfield',
-  allowDataFonts = false,
+  allowDataFonts = true,
 ) {
   const chart = getThemeChartPalette(themeId);
   const kpis = [

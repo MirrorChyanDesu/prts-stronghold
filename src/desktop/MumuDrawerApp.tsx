@@ -130,6 +130,16 @@ function normalizeOpName(raw: string): string {
   return raw.replace(/["“”'‘’「」『』]/g, '').trim();
 }
 
+function cleanOpLabel(raw: string): string {
+  return raw.replace(/["“”'‘’「」『』]/g, '').trim();
+}
+
+function formatCompactFitBadge(ev: { status: 'optimal' | 'viable' | 'blocked'; score: number }): string {
+  if (ev.status === 'optimal') return `适配 ${ev.score}分`;
+  if (ev.status === 'viable') return `${ev.score}分·可调`;
+  return `${ev.score}分·受限`;
+}
+
 export interface MumuDrawerAppProps {
   visible?: boolean;
   records: ReportRecords;
@@ -981,7 +991,7 @@ export default function MumuDrawerApp({
                       >
                         <CompactOperatorBadge name={op.name} size={22} />
                         <span className="mumu-wish-ident">
-                          <strong>{op.name}</strong>
+                          <strong>{cleanOpLabel(op.name)}</strong>
                           {inShop && <span className="mumu-shop-tag">在售</span>}
                         </span>
                         <span className="mumu-wish-rem">
@@ -1251,7 +1261,7 @@ export default function MumuDrawerApp({
                                 aria-pressed={active}
                                 onClick={() => toggleBanOperator(name)}
                               >
-                                <span>{name}</span>
+                                <span>{cleanOpLabel(name)}</span>
                                 {active && <X size={9} />}
                               </button>
                             );
@@ -1357,8 +1367,8 @@ export default function MumuDrawerApp({
                           <div className="mumu-rec-card-top">
                             <span className="mumu-rec-rank">#{idx + 1}</span>
                             <strong className="mumu-rec-title">{c.title}</strong>
-                            <span className={`mumu-fit-pill is-${ev.status}`}>
-                              {ev.statusLabel} · {ev.score}
+                            <span className={`mumu-fit-pill is-${ev.status}`} title={ev.statusLabel}>
+                              {formatCompactFitBadge(ev)}
                             </span>
                           </div>
                           <div className="mumu-rec-card-bottom">
@@ -1366,7 +1376,7 @@ export default function MumuDrawerApp({
                               {previewOps.map(opName => (
                                 <span key={opName} className="mumu-rec-op-chip">
                                   <CompactOperatorBadge name={opName} size={18} />
-                                  <span>{opName}</span>
+                                  <span>{cleanOpLabel(opName)}</span>
                                 </span>
                               ))}
                             </span>
@@ -1401,8 +1411,8 @@ export default function MumuDrawerApp({
                   <div className="mumu-locked-head">
                     <div className="mumu-locked-title-col">
                       <strong className="mumu-locked-title" title={activeComp.title}>{activeComp.title}</strong>
-                      <span className={`mumu-fit-pill is-${activeEval.status}`}>
-                        {activeEval.statusLabel} · {activeEval.score}分
+                      <span className={`mumu-fit-pill is-${activeEval.status}`} title={activeEval.statusLabel}>
+                        {formatCompactFitBadge(activeEval)}
                       </span>
                     </div>
                     <div className="mumu-locked-actions" ref={compSwitcherRef}>
@@ -1566,7 +1576,7 @@ export default function MumuDrawerApp({
                           className={`mumu-op-box${focusedOps.some(n => op.name.includes(n)) ? ' is-focused' : ''}${isBanned ? ' is-banned' : ''}`}
                           title={`${op.note || op.role}${isBanned ? '（本局已禁用）' : ''}`}
                         >
-                          <OperatorAvatar name={op.name} tier={op.tier} size="sm" eager />
+                          <OperatorAvatar name={cleanOpLabel(op.name)} tier={op.tier} size="sm" eager />
                           {isBanned && <span className="mumu-op-ban-tag">禁</span>}
                           {op.note && <span className="mumu-op-note">{op.note}</span>}
                         </div>
@@ -1578,7 +1588,7 @@ export default function MumuDrawerApp({
                     <div className="mumu-bench-row">
                       <span className="mumu-muted" style={{ flex: 'none' }}>整备：</span>
                       {activePhase.benchOperators.map((op, idx) => (
-                        <OperatorAvatar key={`${op.name}-${idx}`} name={op.name} tier={op.tier} size="sm" showTier={false} />
+                        <OperatorAvatar key={`${op.name}-${idx}`} name={cleanOpLabel(op.name)} tier={op.tier} size="sm" showTier={false} />
                       ))}
                     </div>
                   )}

@@ -193,9 +193,11 @@ export function summarizeBattleReport(
     const confirmed = activeLanes.filter(lane => lane.leaks && !lane.leaks.quality);
     const clean = confirmed.filter(lane => lane.leaks!.value === 0).length;
     const lineup = report.lineups[seat];
-    const deployed = [...(lineup?.deployed ?? [])]
-      .sort((a, b) => Number(b.isGolden) - Number(a.isGolden) || b.tier - a.tier)
-      .slice(0, 6)
+    const allDeployed = [...(lineup?.deployed ?? [])]
+      .sort((a, b) => Number(b.isGolden) - Number(a.isGolden) || b.tier - a.tier);
+    const deployedTotal = Math.max(allDeployed.length, lineup?.deployedCount ?? 0);
+    const deployed = allDeployed
+      .slice(0, 8)
       .map(u => ({ name: u.name, isGolden: u.isGolden }));
     return { seat, name: report.names[seat] || '未记录昵称', self: seat === report.self,
       eliminatedRound: elimRound,
@@ -203,6 +205,7 @@ export function summarizeBattleReport(
       shopLevel: lineup?.shopLevel ?? null,
       strategist: lineup?.strategist || '',
       deployed,
+      deployedTotal,
       leaks: sumMetrics(activeLanes.map(lane => lane.leaks)),
       helps: sumMetrics(activeLanes.map(lane => lane.helps)), boss: sumMetrics(bosses.map(boss => boss.seats[i].damage)),
       cleanPct: confirmed.length ? (clean / confirmed.length) * 100 : null,

@@ -596,6 +596,16 @@ html[data-theme="ursus"] .desktop-dialog:has(.d-export-dialog) {
   --exp-line: #54392e;
   --exp-accent: #ff9f1c;
 }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-unified-seats {
+  --u-surface: var(--tt-surface);
+  --u-card: var(--tt-canvas);
+  --u-card-hover: var(--tt-elevated);
+  --u-track: var(--tt-topbar);
+  --u-line: var(--tt-line);
+  --u-line-soft: var(--tt-line-soft);
+  --u-text: var(--tt-text);
+  --u-muted: var(--tt-text-sec);
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-context,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-report-tabs,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-unified-seats,
@@ -1024,13 +1034,31 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-closepref-bt
 }
 
 /* ==================== DESKTOP HUD FLOATING STRIP (.d-hud-* / .hud-*) ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-panel {
+  border-color: var(--tt-accent-border);
+  box-shadow: 0 8px 26px var(--tt-shadow);
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-bar[data-tone="intel"],
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-bar[data-tone="idle"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-bar[data-tone="leak-safe"],
 html:is([data-theme="protocol"], [data-theme="ursus"]) .hud-bar,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .hud-shell {
   border-color: var(--tt-accent-border);
   background: var(--tt-hud-intel-bg);
   color: var(--tt-text);
+  box-shadow:
+    inset 0 1px 0 var(--tt-accent-border),
+    inset 0 -1px 0 var(--tt-line),
+    0 1px 4px var(--tt-shadow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-bar[data-tone="leak-alert"] {
+  border-color: var(--tt-cta);
+  background: var(--tt-hud-boss-bg);
+  color: var(--tt-text);
+  box-shadow:
+    inset 0 1px 0 var(--tt-cta-soft),
+    inset 0 -1px 0 var(--tt-danger-soft),
+    0 1px 4px var(--tt-shadow);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-bar[data-tone="boss"] {
   border-color: var(--tt-danger);
@@ -1039,6 +1067,13 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-bar[data-tone
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-seg[data-tone="brand"] .d-hud-mini-val {
   color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-seg[data-tone="cyan"] .d-hud-mini-val {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-action-btn.is-pass-on {
+  color: var(--tt-accent);
+  background: var(--tt-accent-soft);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-action-btn:hover {
   border-color: var(--tt-accent);

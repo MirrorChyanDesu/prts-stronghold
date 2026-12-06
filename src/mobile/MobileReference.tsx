@@ -195,6 +195,29 @@ function resolveAbility(abilities: OperatorAbilityMap | null, name: string) {
   return abilities[name] || abilities[name.replace(/[“”"'‘’]/g, '')] || null;
 }
 
+function syncRefScrollFade(el: HTMLElement | null) {
+  if (!el) return;
+  const maxScroll = el.scrollWidth - el.clientWidth;
+  if (maxScroll <= 2) {
+    el.removeAttribute('data-fade-left');
+    el.removeAttribute('data-fade-right');
+    return;
+  }
+  if (el.scrollLeft > 4) el.setAttribute('data-fade-left', 'true');
+  else el.removeAttribute('data-fade-left');
+  if (el.scrollLeft < maxScroll - 4) el.setAttribute('data-fade-right', 'true');
+  else el.removeAttribute('data-fade-right');
+}
+
+function revealRefActiveItem(el: HTMLElement | null) {
+  if (!el) return;
+  if (el.scrollWidth > el.clientWidth + 2) {
+    const active = el.querySelector<HTMLElement>('[aria-selected="true"], [aria-pressed="true"], .is-active');
+    active?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }
+  syncRefScrollFade(el);
+}
+
 const KeepAlivePanel = React.memo(
   function KeepAlivePanel({
     active,
@@ -744,6 +767,8 @@ export const MobileReference = React.memo(function MobileReference({
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const hubRootRef = useRef<HTMLDivElement>(null);
+  const tabStripRef = useRef<HTMLElement>(null);
 
   // Lazy-load operatorAbilities without static dependency in first-screen modules
   const [abilities, setAbilities] = useState<OperatorAbilityMap | null>(() => cachedAbilities);
@@ -815,6 +840,27 @@ export const MobileReference = React.memo(function MobileReference({
     if (!detailOperator) return;
     setDetailSkillIdx(Math.max(0, (detailOperator.skillIndex || 1) - 1));
   }, [detailOperator]);
+
+  useEffect(() => {
+    const syncAll = (revealActive: boolean) => {
+      if (revealActive) revealRefActiveItem(tabStripRef.current);
+      else syncRefScrollFade(tabStripRef.current);
+      const root = hubRootRef.current;
+      if (!root) return;
+      root.querySelectorAll<HTMLElement>('.m-ref-scroll-pills').forEach((strip) => {
+        if (strip.offsetParent === null) return;
+        if (revealActive) revealRefActiveItem(strip);
+        else syncRefScrollFade(strip);
+      });
+    };
+    const raf = requestAnimationFrame(() => syncAll(true));
+    const onResize = () => syncAll(false);
+    window.addEventListener('resize', onResize);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [activeTab, poolFilter, tierFilter, triggerFilter, weaponScope, weaponTier, bossDiff, toolsSubView, enemyScope, mapId]);
 
   const switchTab = useCallback((nextTab: MobileRefTab) => {
     setActiveTab(nextTab);
@@ -1111,7 +1157,7 @@ export const MobileReference = React.memo(function MobileReference({
               : '搜敌方名称 / 特性标签…';
 
   return (
-    <div className="m-reference m-ref-hub">
+    <div ref={hubRootRef} className="m-reference m-ref-hub">
       {/* 吸顶搜索与 6 大主分类导航 */}
       <div className="m-ref-sticky-head">
         <div className="m-ref-search-bar">
@@ -1142,7 +1188,13 @@ export const MobileReference = React.memo(function MobileReference({
           )}
         </div>
 
-        <nav className="m-ref-tab-strip" role="tablist" aria-label="随行战术图鉴分类">
+        <nav
+          ref={tabStripRef}
+          className="m-ref-tab-strip m-scroll-fade"
+          role="tablist"
+          aria-label="随行战术图鉴分类"
+          onScroll={(e) => syncRefScrollFade(e.currentTarget)}
+        >
           {PRIMARY_TABS.map(({ id, label, count, Icon }) => (
             <button
               key={id}
@@ -1303,8 +1355,8 @@ export const MobileReference = React.memo(function MobileReference({
               </div>
             )}
 
-            {/* 第三行：等阶 + 机制 + 实局受限排除 */}
-            <div className="m-ref-scroll-pills">
+            {/* 第三行：等阶 + 实局受限排除，机制独立成行防小屏硬切 */}
+            <div className="m-ref-scroll-pills m-scroll-fade" onScroll={(e) => syncRefScrollFade(e.currentTarget)}>
               <div className="m-ref-seg is-compact" role="group" aria-label="按等阶筛选">
                 <button
                   type="button"
@@ -1325,23 +1377,6 @@ export const MobileReference = React.memo(function MobileReference({
                 ))}
               </div>
 
-              {poolFilter !== 'assist' ? (
-                <div className="m-ref-seg is-compact" role="group" aria-label="按机制筛选">
-                  {['全部', '持续叠加', '单次叠加', '作战能力', '整备能力'].map((kind) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      className={triggerFilter === kind ? 'is-active is-cyan' : ''}
-                      onClick={() => startTransition(() => setTriggerFilter(kind))}
-                    >
-                      {kind}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <span className="m-ref-assist-hint">V/VI 阶编队位 · 按自身势力计入盟约</span>
-              )}
-
               {(bannedCovenants.length > 0 || bannedOperators.length > 0) && (
                 <button
                   type="button"
@@ -1357,6 +1392,25 @@ export const MobileReference = React.memo(function MobileReference({
                       : `${bannedOperators.length}干`}
                   )
                 </button>
+              )}
+            </div>
+
+            <div className="m-ref-scroll-pills m-scroll-fade" onScroll={(e) => syncRefScrollFade(e.currentTarget)}>
+              {poolFilter !== 'assist' ? (
+                <div className="m-ref-seg is-compact" role="group" aria-label="按机制筛选">
+                  {['全部', '持续叠加', '单次叠加', '作战能力', '整备能力'].map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      className={triggerFilter === kind ? 'is-active is-cyan' : ''}
+                      onClick={() => startTransition(() => setTriggerFilter(kind))}
+                    >
+                      {kind}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="m-ref-assist-hint">V/VI 阶编队位 · 按自身势力计入盟约</span>
               )}
             </div>
           </div>
@@ -1507,7 +1561,7 @@ export const MobileReference = React.memo(function MobileReference({
       {visitedTabs.has('weapons') && (
         <KeepAlivePanel active={activeTab === 'weapons'}>
           <div className="m-ref-controls">
-            <div className="m-ref-scroll-pills">
+            <div className="m-ref-scroll-pills m-scroll-fade" onScroll={(e) => syncRefScrollFade(e.currentTarget)}>
               <div className="m-ref-seg">
                 {(
                   [
@@ -1573,7 +1627,7 @@ export const MobileReference = React.memo(function MobileReference({
               </div>
             </div>
 
-            <div className="m-ref-scroll-pills">
+            <div className="m-ref-scroll-pills m-scroll-fade" onScroll={(e) => syncRefScrollFade(e.currentTarget)}>
               <div className="m-ref-seg is-compact">
                 <button
                   type="button"
@@ -1707,7 +1761,7 @@ export const MobileReference = React.memo(function MobileReference({
       {visitedTabs.has('bosses') && (
         <KeepAlivePanel active={activeTab === 'bosses'}>
           <div className="m-ref-controls">
-            <div className="m-ref-scroll-pills">
+            <div className="m-ref-scroll-pills m-scroll-fade" onScroll={(e) => syncRefScrollFade(e.currentTarget)}>
               <div className="m-ref-seg is-compact">
                 {BOSS_DIFF_LABELS.map(([id, label]) => (
                   <button
@@ -1765,7 +1819,7 @@ export const MobileReference = React.memo(function MobileReference({
       {visitedTabs.has('tools') && (
         <KeepAlivePanel active={activeTab === 'tools'}>
           <div className="m-ref-controls">
-            <div className="m-ref-scroll-pills">
+            <div className="m-ref-scroll-pills m-scroll-fade" onScroll={(e) => syncRefScrollFade(e.currentTarget)}>
               <div className="m-ref-seg">
                 {(
                   [
@@ -1789,7 +1843,7 @@ export const MobileReference = React.memo(function MobileReference({
 
           <div hidden={toolsSubView !== 'enemies'}>
             <div className="m-ref-controls" style={{ paddingTop: 0 }}>
-              <div className="m-ref-scroll-pills">
+              <div className="m-ref-scroll-pills m-scroll-fade" onScroll={(e) => syncRefScrollFade(e.currentTarget)}>
                 <div className="m-ref-seg is-compact">
                   <button
                     type="button"
@@ -1887,7 +1941,7 @@ export const MobileReference = React.memo(function MobileReference({
 
           <div hidden={toolsSubView !== 'tactical'}>
             <div className="m-ref-controls" style={{ paddingTop: 0 }}>
-              <div className="m-ref-scroll-pills">
+              <div className="m-ref-scroll-pills m-scroll-fade" onScroll={(e) => syncRefScrollFade(e.currentTarget)}>
                 <div className="m-ref-seg">
                   {TACTICAL_MAPS.map((m) => (
                     <button

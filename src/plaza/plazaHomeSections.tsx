@@ -245,7 +245,7 @@ const DEMO_SEATS: readonly DemoSeatRow[] = [
     leaks: 1,
     bossPct: 26,
     bonds: [
-      { name: '拉特兰', label: '6拉特兰', tone: 'gold' },
+      { name: '莱塔尼亚', label: '6莱塔尼亚', tone: 'gold' },
       { name: '精准', label: '4精准', tone: 'cyan' },
     ],
   },

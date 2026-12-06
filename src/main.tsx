@@ -74,7 +74,7 @@ function mountLoadFailure(err: unknown) {
   const accent = isLite ? '#22d3ee' : '#ffe600';
   const fg = isLite ? '#061318' : '#0b0d11';
   root.render(
-    <div style={{ padding: 20, background: '#090c11', color: '#f1f5f9', minHeight: '100dvh', fontFamily: 'system-ui, sans-serif' }}>
+    <div style={{ padding: 20, background: '#090c11', color: '#f1f5f9', minHeight: '100dvh', fontFamily: 'var(--font-sans, "MiSans", "MiSans VF", sans-serif)' }}>
       <strong style={{ color: accent }}>组件加载异常（游戏运行不受影响）</strong>
       <p style={{ fontSize: 12, color: '#94a3b8', margin: '8px 0 12px' }}>{msg}</p>
       <button

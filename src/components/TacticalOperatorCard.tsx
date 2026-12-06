@@ -194,6 +194,7 @@ export const TacticalOperatorCard = React.memo(function TacticalOperatorCard({
       data-has-portrait={portrait.isSingle ? 'true' : undefined}
       data-assist={catalogEntry?.isAssist ? 'true' : undefined}
       data-banned={isBanned ? 'true' : undefined}
+      data-core-role={role && /核心|主C/i.test(role) ? 'true' : undefined}
       aria-label={isBanned ? `查看${name}详情（本局已禁用）` : `查看${name}详情`}
       title={`${note ? `${name}：${note.replace(NEWLINE_JOIN_RE, ' · ')}` : name}${isBanned ? '（本局已禁用）' : ''}`}
       onClick={handleClick}

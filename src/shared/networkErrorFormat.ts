@@ -34,25 +34,25 @@ export function formatPlazaNetworkError(rawDetail?: string | null): string {
   const category = classifyNetworkError(raw);
 
   if (category === 'refused') {
-    return `无法连接社区服务器：连接被拒绝（常见原因：代理/加速器关闭后系统代理未关闭，或网络拦截）。请关闭系统代理后重试（${raw}）`;
+    return '无法连接社区服务器：连接被拒绝（常见原因：代理/加速器关闭后系统代理未关闭，或网络拦截）。请关闭系统代理后重试';
   }
   if (category === 'timeout') {
-    return `无法连接社区服务器：连接超时，当前网络波动较大或直连节点受阻，请稍后重试（${raw}）`;
+    return '无法连接社区服务器：连接超时，当前网络波动较大或直连节点受阻，请稍后重试';
   }
   if (category === 'reset') {
-    return `无法连接社区服务器：连接被中途重置（可能存在网络拦截或链路波动），请稍后重试（${raw}）`;
+    return '无法连接社区服务器：连接被中途重置（可能存在网络拦截或链路波动），请稍后重试';
   }
   if (category === 'dns') {
-    return `无法连接社区服务器：域名解析失败，请检查网络连接或 DNS 设置后重试（${raw}）`;
+    return '无法连接社区服务器：域名解析失败，请检查网络连接或 DNS 设置后重试';
   }
   if (category === 'offline') {
-    return `无法连接社区服务器：当前网络未连接或刚发生切换，请检查网络后重试（${raw}）`;
+    return '无法连接社区服务器：当前网络未连接或刚发生切换，请检查网络后重试';
   }
   if (category === 'tls') {
-    return `无法连接社区服务器：安全连接校验失败，请检查系统时间或网络代理设置（${raw}）`;
+    return '无法连接社区服务器：安全连接校验失败，请检查系统时间或网络代理设置';
   }
-  if (!raw || GENERIC_FETCH_MESSAGE.test(raw)) {
+  if (!raw || GENERIC_FETCH_MESSAGE.test(raw) || !/[\u4e00-\u9fff]/.test(raw)) {
     return '无法连接社区服务器，请检查网络连接、确认未残留系统代理后重试';
   }
-  return `无法连接社区服务器，请检查网络或稍后重试（${raw}）`;
+  return `无法连接社区服务器：${raw}`;
 }

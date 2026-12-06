@@ -270,3 +270,21 @@ test('bannedStageOperators 汇总当前阶段在场/整备/核心禁用干员并
   assert.equal(briefMany.bannedStageOperators.length, 6);
   assert.equal(briefMany.bannedStageOperatorsSummary, '禁选干员：空弦、砾、“暴躁铁皮”、灵知等6人');
 });
+
+test('prepWarnings 从多句长段落中精准抽取核心避坑/错题本警示句，避免被前导升本句挤出视野', () => {
+  const comp = guide([
+    phase({
+      keyActions: [
+        '前期3回合直接升三本稳血，4回合继续贪利息搜核心干员。【错题本】切忌把不屈弹射器交给工具人，否则后期主C缺输出直接翻车！',
+        '五本稳血过渡；千万别提前卖掉整备区奇迹干员。',
+        '前期优先拿低费守线，【避坑】不要在三本空刷搜五费卡',
+      ],
+    }),
+  ]);
+  const brief = buildCompGuideTacticalBrief(input(comp, 0));
+  assert.deepEqual(brief.prepWarnings, [
+    '【错题本】切忌把不屈弹射器交给工具人，否则后期主C缺输出直接翻车！',
+    '千万别提前卖掉整备区奇迹干员。',
+    '【避坑】不要在三本空刷搜五费卡',
+  ]);
+});

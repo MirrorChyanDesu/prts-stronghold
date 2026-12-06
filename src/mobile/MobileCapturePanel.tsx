@@ -222,19 +222,25 @@ export function useMobileCaptureSync(
   onAutoSync?: (data: { matchSerial: number; bansConfirmed: boolean; bannedCovenants: string[]; round: number }) => void,
 ) {
   const bridge = typeof window !== 'undefined' ? window.PRTSCapture : undefined;
-  const initialParsed = (() => {
-    if (!bridge) return { raw: '', state: null as MobileCaptureState | null };
-    try {
-      const raw = bridge.getState() || '';
-      return { raw, state: raw ? (JSON.parse(raw) as MobileCaptureState) : null };
-    } catch {
-      return { raw: '', state: null as MobileCaptureState | null };
+  const initialParsedRef = useRef<{ raw: string; state: MobileCaptureState | null } | null>(null);
+  if (initialParsedRef.current === null) {
+    if (!bridge) {
+      initialParsedRef.current = { raw: '', state: null };
+    } else {
+      try {
+        const raw = bridge.getState() || '';
+        initialParsedRef.current = { raw, state: raw ? (JSON.parse(raw) as MobileCaptureState) : null };
+      } catch {
+        initialParsedRef.current = { raw: '', state: null };
+      }
     }
-  })();
+  }
+  const initialParsed = initialParsedRef.current;
   const [capture, setCapture] = useState<MobileCaptureState | null>(initialParsed.state);
   const [docHidden, setDocHidden] = useState(() => typeof document !== 'undefined' && Boolean(document.hidden));
   const lastSyncKey = useRef('');
   const lastStateFingerprint = useRef(initialParsed.raw);
+  const lastParsedStateRef = useRef<MobileCaptureState | null>(initialParsed.state);
   const lastBusinessSigRef = useRef(initialParsed.state ? buildCaptureBusinessSignature(initialParsed.state) : '');
   const lastCountersRef = useRef({
     packets: initialParsed.state?.packets ?? -1,
@@ -245,14 +251,34 @@ export function useMobileCaptureSync(
   const isCapturing = Boolean(capture?.running) || capture?.status === 'permission';
   const pollIntervalMs = overlayRuntime && docHidden && !isCapturing ? 1400 : 350;
 
+  const emitAutoSyncIfNeeded = useCallback((next: MobileCaptureState | null) => {
+    if (!onAutoSync || !next || !next.running) return;
+    if (!(next.bansConfirmed || (next.bannedCovenants?.length ?? 0) > 0 || next.round > 0)) return;
+    const key = `${next.matchSerial}|${next.bansConfirmed ? 1 : 0}|${next.round}|${(next.bannedCovenants || []).join(',')}`;
+    if (key !== lastSyncKey.current) {
+      lastSyncKey.current = key;
+      onAutoSync({
+        matchSerial: next.matchSerial || 1,
+        bansConfirmed: Boolean(next.bansConfirmed),
+        bannedCovenants: next.bannedCovenants || [],
+        round: next.round || 0,
+      });
+    }
+  }, [onAutoSync]);
+
   const poll = useCallback((force = false) => {
     if (!bridge) return;
     if (!force && !overlayRuntime && typeof document !== 'undefined' && document.hidden) return;
     try {
       const raw = bridge.getState();
-      if (!force && raw === lastStateFingerprint.current) return;
+      if (!force && raw === lastStateFingerprint.current) {
+        emitAutoSyncIfNeeded(lastParsedStateRef.current);
+        return;
+      }
       lastStateFingerprint.current = raw;
       const next = JSON.parse(raw) as MobileCaptureState;
+      lastParsedStateRef.current = next;
+      emitAutoSyncIfNeeded(next);
       const businessSig = buildCaptureBusinessSignature(next);
       const businessChanged = businessSig !== lastBusinessSigRef.current;
       const now = Date.now();
@@ -266,26 +292,14 @@ export function useMobileCaptureSync(
       lastCountersRef.current = { packets: next.packets, messages: next.messages };
       lastCounterFlushRef.current = now;
       setCapture(next);
-
-      if (onAutoSync && next.running && (next.bansConfirmed || next.bannedCovenants?.length > 0 || next.round > 0)) {
-        const key = `${next.matchSerial}|${next.bansConfirmed ? 1 : 0}|${next.round}|${(next.bannedCovenants || []).join(',')}`;
-        if (key !== lastSyncKey.current) {
-          lastSyncKey.current = key;
-          onAutoSync({
-            matchSerial: next.matchSerial || 1,
-            bansConfirmed: Boolean(next.bansConfirmed),
-            bannedCovenants: next.bannedCovenants || [],
-            round: next.round || 0,
-          });
-        }
-      }
     } catch {
       // ignore parse errors
     }
-  }, [bridge, onAutoSync, overlayRuntime]);
+  }, [bridge, emitAutoSyncIfNeeded, overlayRuntime]);
 
   useEffect(() => {
     if (!bridge) return;
+    emitAutoSyncIfNeeded(lastParsedStateRef.current);
     poll(false);
     const timer = window.setInterval(() => poll(false), pollIntervalMs);
     const onVisible = () => {
@@ -307,7 +321,7 @@ export function useMobileCaptureSync(
         document.removeEventListener('visibilitychange', onVisible);
       }
     };
-  }, [bridge, poll, pollIntervalMs]);
+  }, [bridge, emitAutoSyncIfNeeded, poll, pollIntervalMs]);
 
   const start = useCallback(() => {
     if (!bridge) return;
@@ -592,14 +606,21 @@ export function MobileSeatCards({
   return (
     <section className="mlite-seat-grid" aria-label="4人实时兜漏与盟约态势">
       {seats.map(s => {
-        const aPct = (s.assisted / maxMetric) * 100;
-        const cPct = (s.covered / maxMetric) * 100;
-        const ePct = (s.escaped / maxMetric) * 100;
+        const safeMax = Math.max(1, maxMetric);
+        const safeAssisted = Math.max(0, s.assisted || 0);
+        const safeLeaked = Math.max(0, s.leaked || 0);
+        const clampedEscaped = safeLeaked > 0 ? Math.min(safeLeaked, Math.max(0, s.escaped || 0)) : 0;
+        const clampedCovered = safeLeaked > 0
+          ? Math.min(Math.max(0, safeLeaked - clampedEscaped), Math.min(safeLeaked, Math.max(0, s.covered || 0)))
+          : 0;
+        const aPct = Math.min(100, (safeAssisted / safeMax) * 100);
+        const cPct = safeLeaked > 0 ? Math.min(100, (clampedCovered / safeMax) * 100) : 0;
+        const ePct = safeLeaked > 0 ? Math.min(Math.max(0, 100 - cPct), (clampedEscaped / safeMax) * 100) : 0;
         const bonds = visibleMobileBonds(s.bonds, 4);
         return (
           <div
             key={s.seat}
-            className={`mlite-seat-card${s.isSelf ? ' is-self' : ''}${s.escaped > 0 ? ' is-escaped' : ''}`}
+            className={`mlite-seat-card${s.isSelf ? ' is-self' : ''}${clampedEscaped > 0 ? ' is-escaped' : ''}`}
           >
             <div className="mlite-seat-top">
               <span className="mlite-seat-name">
@@ -648,20 +669,20 @@ export function MobileSeatCards({
             </div>
 
             <div className="mlite-track-row">
-              <span style={{ color: s.escaped > 0 ? '#ff6b6b' : s.leaked > 0 ? '#fbbf24' : '#64748b' }}>漏</span>
+              <span style={{ color: clampedEscaped > 0 ? '#ff6b6b' : safeLeaked > 0 ? '#fbbf24' : '#64748b' }}>漏</span>
               <div className="mlite-track">
                 {cPct > 0 && <span style={{ width: `${cPct}%`, background: '#fb923c' }} />}
                 {ePct > 0 && <span style={{ width: `${ePct}%`, background: '#ff4d4f' }} />}
               </div>
               <span className="mlite-track-num">
-                {s.leaked === 0 ? (
+                {safeLeaked === 0 ? (
                   <span style={{ color: '#475569' }}>0</span>
-                ) : s.escaped === 0 ? (
-                  <span style={{ color: '#fbbf24' }}>{s.leaked}</span>
+                ) : clampedEscaped === 0 ? (
+                  <span style={{ color: '#fbbf24' }}>{safeLeaked}</span>
                 ) : (
                   <>
-                    <span style={{ color: '#fbbf24' }}>{s.leaked}</span>
-                    <span style={{ color: '#ff8080', marginLeft: 2 }}>逃{s.escaped}</span>
+                    <span style={{ color: '#fbbf24' }}>{safeLeaked}</span>
+                    <span style={{ color: '#ff8080', marginLeft: 2 }}>逃{clampedEscaped}</span>
                   </>
                 )}
               </span>
@@ -775,10 +796,9 @@ export function MobileBossRankCard({
   iconClassName?: string;
 }) {
   if (!boss || (!Number.isFinite(boss.teamDamage) && !Number.isFinite(boss.hp)) || ((boss.teamDamage ?? 0) <= 0 && (boss.hp ?? -1) < 0)) return null;
-  const selfNameColor = brand === 'full' ? '#ffe600' : '#67e8f9';
   const players = Array.isArray(boss.players) ? boss.players : [];
   return (
-    <section className="mlite-panel mlite-boss-panel" aria-label="首领实时战况">
+    <section className={`mlite-panel mlite-boss-panel${brand === 'full' ? ' is-full-brand' : ''}`} aria-label="首领实时战况">
       <div className="mlite-panel-head">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
           <Swords size={12} />
@@ -793,7 +813,7 @@ export function MobileBossRankCard({
         {players.map(p => (
           <div key={p.seat} className="mlite-boss-row">
             <b style={{ color: p.rank === 1 ? '#fde047' : '#94a3b8', minWidth: 20 }}>#{p.rank}</b>
-            <span className="mlite-boss-name" style={{ color: p.isSelf ? selfNameColor : '#e2e8f0' }}>
+            <span className={`mlite-boss-name${p.isSelf ? ' is-self' : ''}`}>
               {p.isSelf ? '我·' : ''}{p.name}
             </span>
             <b style={{ color: '#ffffff' }}>{fmtTelemetryWan(p.damage ?? 0)}</b>

@@ -32,7 +32,7 @@ import {
   resolveHudChosenWaveRound,
   resolveHudLegacySyncLockTransition,
 } from './hudTelemetryViewModel';
-import { PRTS_CHART } from './prtsChartKit';
+import { contrastInkForHex, getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
 import {
   emulatorShortLabel,
   isEmulatorClientSource,
@@ -112,6 +112,7 @@ function normalizeHudState(
 
 interface HudOpRow {
   key: string;
+  seat?: number;
   charId?: string;
   name: string;
   owner?: string;
@@ -120,6 +121,168 @@ interface HudOpRow {
   dps: number | null;
   share: number;
   bossHpPct?: number | null;
+}
+
+interface HudThemeTokens {
+  surfaceLocked: string;
+  surfaceSolid: string;
+  bossLocked: string;
+  bossSolid: string;
+  leakAlertLocked: string;
+  leakAlertSolid: string;
+  headerBg: string;
+  headerBorder: string;
+  cardBg: string;
+  cardBorder: string;
+  trackBg: string;
+  trackBorder: string;
+  controlBg: string;
+  controlBorder: string;
+  capsuleBg: string;
+  capsuleBorder: string;
+  text: string;
+  textSec: string;
+  textMuted: string;
+  accent: string;
+  accentFg: string;
+  secondary: string;
+  secondaryFg: string;
+  warn: string;
+  warnFg: string;
+  danger: string;
+  safeBg: string;
+}
+
+function resolveHudThemeTokens(themeId: DesktopThemeId, isLiteBrand: boolean): HudThemeTokens {
+  const chart = getThemeChartPalette(themeId);
+  if (themeId === 'protocol') {
+    return {
+      surfaceLocked: 'rgba(9, 20, 23, 0.86)',
+      surfaceSolid: 'rgba(11, 24, 27, 0.96)',
+      bossLocked: 'rgba(28, 13, 17, 0.86)',
+      bossSolid: 'rgba(24, 14, 18, 0.96)',
+      leakAlertLocked: 'rgba(25, 19, 12, 0.86)',
+      leakAlertSolid: 'rgba(22, 18, 13, 0.96)',
+      headerBg: 'rgba(14, 30, 34, 0.96)',
+      headerBorder: 'rgba(36, 71, 77, 0.88)',
+      cardBg: '#102227',
+      cardBorder: '#24474d',
+      trackBg: '#081316',
+      trackBorder: '#1b373e',
+      controlBg: '#142a30',
+      controlBorder: '#274f56',
+      capsuleBg: '#091518',
+      capsuleBorder: '#24474d',
+      text: '#eafaf5',
+      textSec: '#bde4dc',
+      textMuted: '#88b3aa',
+      accent: '#1de2b0',
+      accentFg: '#061512',
+      secondary: '#38bdf8',
+      secondaryFg: '#061318',
+      warn: '#fb923c',
+      warnFg: '#140c06',
+      danger: chart.crimson,
+      safeBg: '#091214',
+    };
+  }
+  if (themeId === 'ursus') {
+    return {
+      surfaceLocked: 'rgba(22, 16, 13, 0.87)',
+      surfaceSolid: 'rgba(26, 19, 15, 0.96)',
+      bossLocked: 'rgba(38, 15, 11, 0.88)',
+      bossSolid: 'rgba(34, 14, 11, 0.96)',
+      leakAlertLocked: 'rgba(36, 20, 11, 0.88)',
+      leakAlertSolid: 'rgba(32, 18, 11, 0.96)',
+      headerBg: 'rgba(34, 24, 19, 0.96)',
+      headerBorder: 'rgba(84, 57, 46, 0.90)',
+      cardBg: '#231915',
+      cardBorder: '#52372c',
+      trackBg: '#130e0b',
+      trackBorder: '#3c2820',
+      controlBg: '#2b1e19',
+      controlBorder: '#5b3d31',
+      capsuleBg: '#16100d',
+      capsuleBorder: '#4f352a',
+      text: '#fff4e8',
+      textSec: '#e6d2c1',
+      textMuted: '#b59a86',
+      accent: '#f29b24',
+      accentFg: '#180f0a',
+      secondary: '#2dd4bf',
+      secondaryFg: '#081a18',
+      warn: '#ff9f1c',
+      warnFg: '#180f0a',
+      danger: chart.crimson,
+      safeBg: '#130f0d',
+    };
+  }
+  if (themeId === 'closure') {
+    const accent = isLiteBrand ? '#1cf2ff' : '#ffd83d';
+    return {
+      surfaceLocked: 'rgba(11, 14, 42, 0.86)',
+      surfaceSolid: 'rgba(14, 17, 50, 0.96)',
+      bossLocked: 'rgba(36, 11, 34, 0.88)',
+      bossSolid: 'rgba(30, 11, 34, 0.96)',
+      leakAlertLocked: 'rgba(30, 14, 38, 0.87)',
+      leakAlertSolid: 'rgba(26, 14, 38, 0.96)',
+      headerBg: 'rgba(17, 22, 62, 0.96)',
+      headerBorder: 'rgba(57, 75, 192, 0.90)',
+      cardBg: '#14194a',
+      cardBorder: '#394bc0',
+      trackBg: '#090c28',
+      trackBorder: '#273594',
+      controlBg: '#1a205c',
+      controlBorder: '#4559d6',
+      capsuleBg: '#0a0d2a',
+      capsuleBorder: '#394bc0',
+      text: '#f2f6ff',
+      textSec: '#cdd8fc',
+      textMuted: '#92a5e8',
+      accent,
+      accentFg: '#080a20',
+      secondary: '#1cf2ff',
+      secondaryFg: '#080a20',
+      warn: '#ff9f1c',
+      warnFg: '#120c05',
+      danger: chart.crimson,
+      safeBg: '#080a20',
+    };
+  }
+  const accent = isLiteBrand ? '#22d3ee' : '#ffe600';
+  return {
+    surfaceLocked: 'rgba(11, 14, 20, 0.84)',
+    surfaceSolid: 'rgba(12, 16, 23, 0.96)',
+    bossLocked: 'rgba(24, 10, 13, 0.84)',
+    bossSolid: 'rgba(20, 10, 14, 0.96)',
+    leakAlertLocked: 'rgba(24, 15, 8, 0.84)',
+    leakAlertSolid: 'rgba(22, 14, 9, 0.96)',
+    headerBg: 'rgba(15, 20, 29, 0.94)',
+    headerBorder: 'rgba(45, 54, 68, 0.82)',
+    cardBg: '#131a24',
+    cardBorder: '#263142',
+    trackBg: '#0b0f16',
+    trackBorder: '#1f2a3a',
+    controlBg: '#161c26',
+    controlBorder: '#334155',
+    capsuleBg: '#0c1017',
+    capsuleBorder: '#2a3444',
+    text: '#f1f5f9',
+    textSec: '#cbd5e1',
+    textMuted: '#94a3b8',
+    accent,
+    accentFg: isLiteBrand ? '#061318' : '#0b0d11',
+    secondary: isLiteBrand ? '#22d3ee' : '#00e5ff',
+    secondaryFg: '#061318',
+    warn: '#ff7a00',
+    warnFg: '#0b0d11',
+    danger: chart.crimson,
+    safeBg: '#0b0e14',
+  };
+}
+
+function hudBarFill(hex: string, trackBg: string): string {
+  return `linear-gradient(90deg, color-mix(in srgb, ${hex} 52%, ${trackBg}), color-mix(in srgb, ${hex} 78%, ${trackBg}))`;
 }
 
 const hudPctFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
@@ -173,20 +336,10 @@ export default function HudStripApp({
 }) {
   const isLiteBrand = PRODUCT_BRAND.mode === 'telemetry';
   const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
-  const brandAccent = themeId === 'protocol'
-    ? '#1de2b0'
-    : themeId === 'ursus'
-      ? '#f29b24'
-      : themeId === 'closure'
-        ? (isLiteBrand ? '#1cf2ff' : '#ffd83d')
-        : (isLiteBrand ? '#22d3ee' : '#ffe600');
-  const brandFg = themeId === 'protocol'
-    ? '#061512'
-    : themeId === 'ursus'
-      ? '#180f0a'
-      : themeId === 'closure'
-        ? '#080a20'
-        : (isLiteBrand ? '#061318' : '#0b0d11');
+  const chart = useMemo(() => getThemeChartPalette(themeId), [themeId]);
+  const hudTheme = useMemo(() => resolveHudThemeTokens(themeId, isLiteBrand), [themeId, isLiteBrand]);
+  const brandAccent = hudTheme.accent;
+  const brandFg = hudTheme.accentFg;
 
   const hudApi = previewState ? undefined : window.electronAPI?.hud;
   const gameOverlayApi = typeof window !== 'undefined' ? window.electronAPI?.gameOverlay : undefined;
@@ -354,11 +507,12 @@ export default function HudStripApp({
     if (isPreview) {
       return () => unsubTheme();
     }
+    document.documentElement.dataset.theme = themeId;
     if (isSafeGpu) {
       document.documentElement.classList.remove('prts-hud-transparent');
       document.documentElement.classList.add('prts-hud-safe-gpu');
-      document.documentElement.style.background = '#0b0e14';
-      document.body.style.background = '#0b0e14';
+      document.documentElement.style.background = hudTheme.safeBg;
+      document.body.style.background = hudTheme.safeBg;
       return () => {
         unsubTheme();
         document.documentElement.classList.remove('prts-hud-safe-gpu');
@@ -377,7 +531,7 @@ export default function HudStripApp({
       document.documentElement.style.background = '';
       document.body.style.background = '';
     };
-  }, [isPreview, isSafeGpu]);
+  }, [hudTheme.safeBg, isPreview, isSafeGpu, themeId]);
 
   useEffect(() => {
     if (previewState) {
@@ -675,6 +829,7 @@ export default function HudStripApp({
       for (const op of valid) {
         rows.push({
           key: `${op.seat ?? 0}:${op.charId}`,
+          seat: op.seat ?? undefined,
           charId: op.charId,
           name: op.name,
           owner: !soloMode && op.seat && parsed ? seatDisplayText(op.seat, parsed) : undefined,
@@ -956,34 +1111,31 @@ export default function HudStripApp({
   }, [activeRound]);
 
   // Effective tab & DPS sub-mode
-  const effectiveTab: HudTab = (activeTab === 'leak' && soloMode)
+  const effectiveTab: HudTab = !parsed
     ? 'intel'
-    : (activeTab === 'dps' && !isBossContext)
+    : (activeTab === 'leak' && soloMode)
       ? 'intel'
-      : activeTab;
+      : (activeTab === 'dps' && !isBossContext)
+        ? 'intel'
+        : activeTab;
   const effectiveDpsSub: HudDpsSub = (dpsSub === 'team' && (soloMode || bossTeamData.teamTotal === 0) && opRows.length > 0)
     ? 'ops'
     : (dpsSub === 'ops' && opRows.length === 0 && bossTeamData.teamTotal > 0)
       ? 'team'
       : dpsSub;
 
-  // Brand-aligned theme (Full: #ffe600 Industrial Yellow, Lite: #22d3ee Electric Cyan)
+  // Theme-synchronized accents & panel backgrounds across all 4 desktop themes
   const themeAccent = effectiveTab === 'dps'
-    ? '#ff4d4f'
+    ? hudTheme.danger
     : effectiveTab === 'leak'
-      ? (!leakCumulative || leakData.totalEscaped > 0 ? '#ff7a00' : (isLiteBrand ? '#22d3ee' : '#00e5ff'))
+      ? (!leakCumulative || leakData.totalEscaped > 0 ? hudTheme.warn : hudTheme.secondary)
       : brandAccent;
-  const baseThemeBg = themeId === 'protocol'
-    ? (isUiLocked ? 'rgba(9, 20, 23, 0.85)' : 'rgba(11, 24, 27, 0.96)')
-    : themeId === 'ursus'
-      ? (isUiLocked ? 'rgba(22, 16, 13, 0.86)' : 'rgba(26, 19, 15, 0.96)')
-      : themeId === 'closure'
-        ? (isUiLocked ? 'rgba(11, 14, 42, 0.85)' : 'rgba(14, 17, 50, 0.96)')
-        : (isUiLocked ? 'rgba(11, 14, 20, 0.84)' : 'rgba(12, 16, 23, 0.96)');
+  const themeAccentFg = contrastInkForHex(themeAccent);
+  const baseThemeBg = isUiLocked ? hudTheme.surfaceLocked : hudTheme.surfaceSolid;
   const shellBg = effectiveTab === 'dps'
-    ? (isUiLocked ? 'rgba(24, 10, 13, 0.84)' : 'rgba(20, 10, 14, 0.96)')
+    ? (isUiLocked ? hudTheme.bossLocked : hudTheme.bossSolid)
     : effectiveTab === 'leak' && (!leakCumulative || leakData.totalEscaped > 0)
-      ? (isUiLocked ? 'rgba(24, 15, 8, 0.84)' : 'rgba(22, 14, 9, 0.96)')
+      ? (isUiLocked ? hudTheme.leakAlertLocked : hudTheme.leakAlertSolid)
       : baseThemeBg;
 
   const maxOpDisplay = activeScale === 'sm' ? 5 : 6;
@@ -1006,20 +1158,15 @@ export default function HudStripApp({
     setLeakSelectedRound(prev => Math.max(1, Math.min(maxSelectableRound, prev + delta)));
   };
 
-  const badgeLabel = effectiveTab === 'dps'
-    ? `R${String(bossRound?.number ?? roundNo).padStart(2, '0')}·BOSS`
-    : effectiveTab === 'leak'
-      ? (leakCumulative ? `R1-${String(roundNo).padStart(2, '0')}` : `R${String(leakSelectedRound).padStart(2, '0')}`)
-      : parsed?.mode === 'mode_solo_stage'
-        ? 'SOLO'
-        : `R${String(roundNo).padStart(2, '0')}${liveShopLevel ? `·${liveShopLevel}本` : ''}`;
-
-  const peerBarPalettes = [
-    'linear-gradient(90deg, rgba(14, 92, 112, 0.85), rgba(8, 145, 178, 0.72))',
-    'linear-gradient(90deg, rgba(76, 29, 149, 0.85), rgba(124, 58, 237, 0.72))',
-    'linear-gradient(90deg, rgba(30, 58, 95, 0.85), rgba(37, 99, 235, 0.72))',
-    'linear-gradient(90deg, rgba(39, 50, 68, 0.85), rgba(71, 85, 105, 0.72))',
-  ];
+  const badgeLabel = !parsed
+    ? '待机'
+    : effectiveTab === 'dps'
+      ? `R${String(bossRound?.number ?? roundNo).padStart(2, '0')}·BOSS`
+      : effectiveTab === 'leak'
+        ? (leakCumulative ? `R1-${String(roundNo).padStart(2, '0')}` : `R${String(leakSelectedRound).padStart(2, '0')}`)
+        : parsed.mode === 'mode_solo_stage'
+          ? 'SOLO'
+          : `R${String(roundNo).padStart(2, '0')}${liveShopLevel ? `·${liveShopLevel}本` : ''}`;
 
   const isAsciiBadge = /^[A-Z0-9·-]+$/.test(badgeLabel);
   const handleCycleScale = () => {
@@ -1096,13 +1243,14 @@ export default function HudStripApp({
 
   return (
     <div
+      data-theme={themeId}
       style={{
         width: previewState ? `${scaleSpec.width}px` : '100vw',
         height: previewState ? `${effectivelyCollapsed ? HUD_COLLAPSED_WINDOW_HEIGHT : scaleSpec.height}px` : (isSafeGpu ? '100vh' : 'auto'),
         maxHeight: previewState ? undefined : `${effectivelyCollapsed ? HUD_COLLAPSED_WINDOW_HEIGHT : scaleSpec.height}px`,
         boxSizing: 'border-box',
         padding: '3px 4px',
-        background: isSafeGpu ? '#0b0e14' : 'transparent',
+        background: isSafeGpu ? hudTheme.safeBg : 'transparent',
         userSelect: 'none',
         overflow: 'hidden',
         fontFamily: 'var(--font-sans)',
@@ -1166,8 +1314,8 @@ export default function HudStripApp({
                   color: themeAccent,
                   padding: '0 6px',
                   borderRadius: '2px',
-                  border: `1px solid ${isLiteBrand ? 'rgba(34,211,238,0.42)' : 'rgba(255,230,0,0.42)'}`,
-                  background: isLiteBrand ? 'rgba(34,211,238,0.12)' : 'rgba(255,230,0,0.10)',
+                  border: `1px solid color-mix(in srgb, ${brandAccent} 45%, transparent)`,
+                  background: `color-mix(in srgb, ${brandAccent} 12%, transparent)`,
                   whiteSpace: 'nowrap',
                   lineHeight: 1.4,
                 }}
@@ -1193,16 +1341,19 @@ export default function HudStripApp({
       ) : (
       <section
         ref={(el) => { panelRef.current = el; }}
+        className="d-hud-panel"
+        data-theme={themeId}
+        data-tab={effectiveTab}
         style={{
           height: isSafeGpu ? '100%' : 'auto',
           maxHeight: isSafeGpu ? '100%' : `${scaleSpec.height - 6}px`,
           display: 'flex',
           flexDirection: 'column',
           background: shellBg,
-          border: `1px solid ${isUiLocked ? `${themeAccent}66` : `${themeAccent}88`}`,
+          border: `1px solid ${isUiLocked ? `${themeAccent}66` : `${themeAccent}99`}`,
           borderLeft: `3px solid ${themeAccent}`,
           borderRadius: '2px',
-          color: '#f1f5f9',
+          color: hudTheme.text,
           overflow: 'hidden',
         }}
       >
@@ -1218,7 +1369,8 @@ export default function HudStripApp({
             alignItems: 'center',
             gap: '5px',
             padding: '0 8px 0 6px',
-            borderBottom: '1px solid rgba(45, 54, 68, 0.78)',
+            background: hudTheme.headerBg,
+            borderBottom: `1px solid ${hudTheme.headerBorder}`,
             WebkitAppRegion: isUiLocked ? 'no-drag' : 'drag',
             fontFamily: 'var(--font-sans)',
             fontSize: fs(12),
@@ -1244,7 +1396,7 @@ export default function HudStripApp({
             style={{
               padding: '1px 6px',
               background: themeAccent,
-              color: effectiveTab === 'dps' ? '#ffffff' : brandFg,
+              color: themeAccentFg,
               fontFamily: isAsciiBadge ? 'var(--font-mono)' : 'var(--font-sans)',
               fontWeight: 800,
               fontSize: fs(11.5),
@@ -1256,14 +1408,14 @@ export default function HudStripApp({
             {badgeLabel}
           </span>
 
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#cbd5e1', fontFamily: 'var(--font-sans)', fontSize: fs(12), fontWeight: 600 }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: hudTheme.textSec, fontFamily: 'var(--font-sans)', fontSize: fs(12), fontWeight: 600 }}>
             {effectiveTab === 'dps'
               ? bossTeamData.bossName
               : [state.guide.compTitle, parsed?.difficulty].filter(Boolean).join(' · ') || `${PRODUCT_BRAND.shortName} 战术悬浮条`}
           </span>
 
           {isPeeking && (
-            <span style={{ color: '#fde047', fontSize: fs(10.5), fontWeight: 700, padding: '1px 5px', border: '1px solid rgba(253,224,71,0.45)', borderRadius: '2px', background: 'rgba(253,224,71,0.12)', flexShrink: 0, whiteSpace: 'nowrap' }}>
+            <span style={{ color: chart.ochreBright, fontSize: fs(10.5), fontWeight: 700, padding: '1px 5px', border: `1px solid color-mix(in srgb, ${chart.ochre} 45%, transparent)`, borderRadius: '2px', background: `color-mix(in srgb, ${chart.ochre} 12%, transparent)`, flexShrink: 0, whiteSpace: 'nowrap' }}>
               窥视
             </span>
           )}
@@ -1277,8 +1429,8 @@ export default function HudStripApp({
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                background: '#0c1017',
-                border: '1px solid #2a3444',
+                background: hudTheme.capsuleBg,
+                border: `1px solid ${hudTheme.capsuleBorder}`,
                 borderRadius: '2px',
                 padding: '1px',
                 gap: '1px',
@@ -1288,8 +1440,8 @@ export default function HudStripApp({
             >
               {([
                 ['intel', '情报', brandAccent, brandFg],
-                ...(!soloMode ? [['leak', currentRoundLeakCount > 0 ? `漏兜·${currentRoundLeakCount}` : '漏兜', currentRoundLeakCount > 0 ? '#ff7a00' : (isLiteBrand ? '#22d3ee' : '#00e5ff'), '#0b0d11'] as const] : []),
-                ...(isBossContext ? [['dps', 'DPS', '#ff4d4f', '#ffffff'] as const] : []),
+                ...(!soloMode ? [['leak', currentRoundLeakCount > 0 ? `漏兜·${currentRoundLeakCount}` : '漏兜', currentRoundLeakCount > 0 ? hudTheme.warn : hudTheme.secondary, currentRoundLeakCount > 0 ? hudTheme.warnFg : hudTheme.secondaryFg] as const] : []),
+                ...(isBossContext ? [['dps', 'DPS', hudTheme.danger, contrastInkForHex(hudTheme.danger)] as const] : []),
               ] as ReadonlyArray<readonly [HudTab, string, string, string]>).map(([id, label, activeBg, activeFg]) => {
                 const active = effectiveTab === id;
                 const isAsciiTab = id === 'dps';
@@ -1309,7 +1461,7 @@ export default function HudStripApp({
                       borderRadius: '1px',
                       cursor: 'pointer',
                       lineHeight: 1.25,
-                      color: active ? activeFg : '#94a3b8',
+                      color: active ? activeFg : hudTheme.textMuted,
                       background: active ? activeBg : 'transparent',
                     }}
                   >
@@ -1353,9 +1505,9 @@ export default function HudStripApp({
                     fontSize: fs(11),
                     fontWeight: 700,
                     lineHeight: 1.25,
-                    color: shopOverlayEnabled ? '#6ee7b7' : '#94a3b8',
-                    border: `1px solid ${shopOverlayEnabled ? 'rgba(52, 211, 153, 0.58)' : '#334155'}`,
-                    background: shopOverlayEnabled ? 'rgba(16, 185, 129, 0.16)' : '#161c26',
+                    color: shopOverlayEnabled ? chart.sage : hudTheme.textMuted,
+                    border: `1px solid ${shopOverlayEnabled ? `color-mix(in srgb, ${chart.sage} 58%, transparent)` : hudTheme.controlBorder}`,
+                    background: shopOverlayEnabled ? `color-mix(in srgb, ${chart.sage} 16%, transparent)` : hudTheme.controlBg,
                     borderRadius: '2px',
                     cursor: 'pointer',
                     whiteSpace: 'nowrap',
@@ -1378,9 +1530,9 @@ export default function HudStripApp({
                   fontSize: fs(11),
                   fontWeight: 700,
                   lineHeight: 1.25,
-                  color: '#cbd5e1',
-                  border: '1px solid #334155',
-                  background: '#161c26',
+                  color: hudTheme.textSec,
+                  border: `1px solid ${hudTheme.controlBorder}`,
+                  background: hudTheme.controlBg,
                   borderRadius: '2px',
                   cursor: 'pointer',
                 }}
@@ -1408,9 +1560,9 @@ export default function HudStripApp({
                       fontSize: fs(11.5),
                       fontWeight: 600,
                       lineHeight: 1.25,
-                      color: '#22d3ee',
-                      border: '1px solid rgba(34,211,238,0.5)',
-                      background: 'rgba(34,211,238,0.12)',
+                      color: hudTheme.secondary,
+                      border: `1px solid color-mix(in srgb, ${hudTheme.secondary} 52%, transparent)`,
+                      background: `color-mix(in srgb, ${hudTheme.secondary} 14%, transparent)`,
                       borderRadius: '2px',
                       cursor: 'pointer',
                     }}
@@ -1437,8 +1589,8 @@ export default function HudStripApp({
                   fontWeight: 600,
                   lineHeight: 1.25,
                   color: brandAccent,
-                  border: `1px solid ${isLiteBrand ? 'rgba(34,211,238,0.45)' : 'rgba(255,230,0,0.45)'}`,
-                  background: isLiteBrand ? 'rgba(34,211,238,0.10)' : 'rgba(255,230,0,0.10)',
+                  border: `1px solid color-mix(in srgb, ${brandAccent} 48%, transparent)`,
+                  background: `color-mix(in srgb, ${brandAccent} 12%, transparent)`,
                   borderRadius: '2px',
                   cursor: lockDisabled ? 'not-allowed' : 'pointer',
                   opacity: lockDisabled ? 0.45 : 1,
@@ -1455,9 +1607,9 @@ export default function HudStripApp({
                   alignItems: 'center',
                   justifyContent: 'center',
                   padding: '2px 5px',
-                  color: '#94a3b8',
-                  border: '1px solid #2d3644',
-                  background: '#161c26',
+                  color: hudTheme.textMuted,
+                  border: `1px solid ${hudTheme.controlBorder}`,
+                  background: hudTheme.controlBg,
                   borderRadius: '2px',
                   cursor: 'pointer',
                 }}
@@ -1501,9 +1653,9 @@ export default function HudStripApp({
                       style={{
                         padding: '1px 6px',
                         borderRadius: '2px',
-                        background: 'rgba(255, 230, 0, 0.16)',
-                        border: '1px solid rgba(255, 230, 0, 0.45)',
-                        color: '#ffe600',
+                        background: `color-mix(in srgb, ${brandAccent} 16%, transparent)`,
+                        border: `1px solid color-mix(in srgb, ${brandAccent} 48%, transparent)`,
+                        color: brandAccent,
                         fontFamily: 'var(--font-mono)',
                         fontSize: fs(11),
                         fontWeight: 800,
@@ -1515,7 +1667,7 @@ export default function HudStripApp({
                     <strong
                       style={{
                         fontSize: fs(12.5),
-                        color: '#f8fafc',
+                        color: hudTheme.text,
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
@@ -1532,7 +1684,7 @@ export default function HudStripApp({
                         margin: 0,
                         fontSize: fs(12),
                         lineHeight: 1.42,
-                        color: '#e2e8f0',
+                        color: hudTheme.textSec,
                         display: '-webkit-box',
                         WebkitLineClamp: 3,
                         WebkitBoxOrient: 'vertical',
@@ -1555,10 +1707,10 @@ export default function HudStripApp({
                             gap: '4px',
                             padding: '2px 6px 2px 3px',
                             borderRadius: '2px',
-                            background: '#131a24',
-                            border: '1px solid #263142',
+                            background: hudTheme.cardBg,
+                            border: `1px solid ${hudTheme.cardBorder}`,
                             fontSize: fs(11),
-                            color: '#cbd5e1',
+                            color: hudTheme.textSec,
                           }}
                         >
                           <CompactOperatorBadge name={opName} size={avatarOpSize} />
@@ -1569,13 +1721,13 @@ export default function HudStripApp({
                   )}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#64748b', fontSize: fs(11), borderTop: '1px solid rgba(45,54,68,0.45)', paddingTop: '4px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: hudTheme.textMuted, fontSize: fs(11), borderTop: `1px solid ${hudTheme.headerBorder}`, paddingTop: '4px' }}>
                   <Unlock size={11} />
                   <span>等待对局实时信号…（进局自动同步牌池、出怪与 4 人漏兜）</span>
                 </div>
               </div>
             ) : (
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', color: '#94a3b8', fontFamily: 'var(--font-sans)', fontSize: fs(12), gap: '6px' }}>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', color: hudTheme.textMuted, fontFamily: 'var(--font-sans)', fontSize: fs(12), gap: '6px' }}>
                 <Unlock size={13} />
                 等待对局实时信号 · 自动同步牌池、双波出怪、4 人漏兜盟约与 Boss DPS
               </div>
@@ -1591,8 +1743,8 @@ export default function HudStripApp({
                     minWidth: 0,
                     position: 'relative',
                     height: `${Math.round(22 * scaleSpec.ratio)}px`,
-                    background: '#1d0b10',
-                    border: '1px solid rgba(255, 77, 79, 0.55)',
+                    background: `color-mix(in srgb, ${hudTheme.danger} 14%, ${hudTheme.trackBg})`,
+                    border: `1px solid color-mix(in srgb, ${hudTheme.danger} 55%, transparent)`,
                     borderRadius: '2px',
                     overflow: 'hidden',
                     display: 'flex',
@@ -1611,7 +1763,7 @@ export default function HudStripApp({
                         position: 'absolute',
                         inset: 0,
                         width: `${bossTeamData.hpPct}%`,
-                        background: 'linear-gradient(90deg, #b91c1c, #f97316)',
+                        background: `linear-gradient(90deg, color-mix(in srgb, ${hudTheme.danger} 85%, #000000), ${hudTheme.warn})`,
                         opacity: 0.72,
                       }}
                     />
@@ -1621,12 +1773,12 @@ export default function HudStripApp({
                         position: 'absolute',
                         inset: 0,
                         width: `${bossTeamData.estRemainPct}%`,
-                        background: 'linear-gradient(90deg, rgba(185, 28, 28, 0.72), rgba(234, 88, 12, 0.48))',
+                        background: `linear-gradient(90deg, color-mix(in srgb, ${hudTheme.danger} 72%, transparent), color-mix(in srgb, ${hudTheme.warn} 48%, transparent))`,
                         transition: 'width 0.35s ease',
                       }}
                     />
                   ) : null}
-                  <span style={{ position: 'relative', color: bossTeamData.defeated ? '#4ade80' : '#ffffff', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                  <span style={{ position: 'relative', color: bossTeamData.defeated ? chart.sage : '#ffffff', fontWeight: 700, whiteSpace: 'nowrap' }}>
                     {bossTeamData.defeated
                       ? 'BOSS 已击破 · 0%'
                       : bossTeamData.hpPct !== null
@@ -1635,7 +1787,7 @@ export default function HudStripApp({
                           ? `BOSS 总血 ${formatTelemetryTotal(bossTeamData.bossMaxHp)}${bossTeamData.observedPct > 0 ? ` · 已打${bossTeamData.observedPct}%` : ''}`
                           : 'BOSS 伤害统计'}
                   </span>
-                  <span style={{ position: 'relative', color: '#fef08a', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <span style={{ position: 'relative', color: chart.ochreBright, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {(() => {
                       const elapsedSuffix = fmtMmSs(bossElapsedSec) ? ` · ${fmtMmSs(bossElapsedSec)}` : '';
                       if (bossTeamData.hasServerTotals && bossTeamData.teamTotal > 0) {
@@ -1665,8 +1817,8 @@ export default function HudStripApp({
                   <div
                     style={{
                       display: 'inline-flex',
-                      background: '#0c1017',
-                      border: '1px solid #442329',
+                      background: hudTheme.capsuleBg,
+                      border: `1px solid color-mix(in srgb, ${hudTheme.danger} 45%, ${hudTheme.capsuleBorder})`,
                       borderRadius: '2px',
                       padding: '1px',
                       gap: '1px',
@@ -1690,8 +1842,8 @@ export default function HudStripApp({
                           border: 'none',
                           borderRadius: '1px',
                           cursor: 'pointer',
-                          color: effectiveDpsSub === id ? '#ffffff' : '#fca5a5',
-                          background: effectiveDpsSub === id ? '#dc2626' : 'transparent',
+                          color: effectiveDpsSub === id ? contrastInkForHex(hudTheme.danger) : chart.crimsonBright,
+                          background: effectiveDpsSub === id ? hudTheme.danger : 'transparent',
                         }}
                       >
                         {label}
@@ -1704,23 +1856,19 @@ export default function HudStripApp({
               {effectiveDpsSub === 'team' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   {(() => {
-                    let peerIdx = 0;
                     const rowH = Math.round(30 * scaleSpec.ratio);
                     return bossTeamData.rows.map(row => {
                       const pct = row.damage > 0 ? Math.max(4, (row.damage / maxTeamDamage) * 100) : 0;
-                      const barBg = row.isSelf
-                        ? (isLiteBrand
-                          ? 'linear-gradient(90deg, rgba(14, 116, 144, 0.88), rgba(34, 211, 238, 0.72))'
-                          : 'linear-gradient(90deg, rgba(138, 115, 8, 0.88), rgba(212, 177, 6, 0.78))')
-                        : peerBarPalettes[Math.min(peerIdx++, peerBarPalettes.length - 1)];
+                      const seatHex = resolveSeatChartColor(chart, row.seat, row.isSelf);
+                      const barBg = hudBarFill(seatHex, hudTheme.trackBg);
                       return (
                         <div
                           key={row.seat}
                           style={{
                             position: 'relative',
                             height: `${rowH}px`,
-                            background: '#11161f',
-                            border: `1px solid ${row.isSelf ? `${brandAccent}99` : '#232d3d'}`,
+                            background: hudTheme.cardBg,
+                            border: `1px solid ${row.isSelf ? `${brandAccent}aa` : hudTheme.cardBorder}`,
                             borderRadius: '2px',
                             overflow: 'hidden',
                             display: 'flex',
@@ -1732,9 +1880,9 @@ export default function HudStripApp({
                           }}
                         >
                           {pct > 0 && (
-                            <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct}%`, background: barBg }} />
+                            <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct}%`, background: barBg, borderRight: `2px solid ${seatHex}` }} />
                           )}
-                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: row.rank === 1 ? '#ffe600' : row.isSelf ? brandAccent : '#94a3b8', minWidth: '22px' }}>
+                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: row.rank === 1 ? chart.ochreBright : row.isSelf ? brandAccent : hudTheme.textMuted, minWidth: '22px' }}>
                             #{row.rank}
                           </span>
                           {row.isSelf && (
@@ -1746,19 +1894,19 @@ export default function HudStripApp({
                             {row.label}
                           </strong>
                           {!bossTeamData.hasServerTotals && row.sourceKind !== 'none' && (
-                            <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(10.5), color: row.sourceKind === 'uplink' && row.isSelf ? '#fef08a' : row.sourceKind === 'milestone' ? '#7dd3fc' : '#94a3b8', padding: '0 4px', borderRadius: '2px', border: '1px solid rgba(148,163,184,0.35)', background: 'rgba(15,23,42,0.55)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                            <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(10.5), color: row.sourceKind === 'uplink' && row.isSelf ? chart.ochreBright : row.sourceKind === 'milestone' ? hudTheme.secondary : hudTheme.textMuted, padding: '0 4px', borderRadius: '2px', border: `1px solid ${hudTheme.cardBorder}`, background: `color-mix(in srgb, ${hudTheme.trackBg} 72%, transparent)`, whiteSpace: 'nowrap', flexShrink: 0 }}>
                               {row.sourceKind === 'uplink' ? (row.isSelf ? '本家' : '实时') : row.sourceKind === 'top3' ? '前3单卡' : '达标'}
                             </span>
                           )}
-                          <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: row.damage > 0 ? '#ffffff' : '#64748b', minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: row.damage > 0 ? '#ffffff' : hudTheme.textMuted, minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                             {row.damage > 0 ? `${row.sourceKind === 'milestone' ? '≥' : ''}${formatTelemetryTotal(row.damage)}` : (bossTeamData.hasServerTotals ? '0' : '待结算')}
                           </b>
                           {row.dps !== null && (
-                            <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), color: row.isSelf ? '#fef08a' : '#bae6fd', minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), color: row.isSelf ? chart.ochreBright : hudTheme.textSec, minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                               {formatTelemetryRate(row.dps)}
                             </span>
                           )}
-                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: '#e2e8f0', minWidth: '48px', textAlign: 'right' }}>
+                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: hudTheme.text, minWidth: '48px', textAlign: 'right' }}>
                             {bossTeamData.hasServerTotals
                               ? `${row.sharePct.toFixed(1)}%`
                               : row.bossHpPct !== null
@@ -1775,17 +1923,18 @@ export default function HudStripApp({
                   {displayedOpRows.map((op, i) => {
                     const pct = Math.max(4, (op.damage / maxOpDamage) * 100);
                     const rowH = Math.round((displayedOpRows.length >= 5 ? 26 : 29) * scaleSpec.ratio);
-                    const barBg = i === 0
-                      ? 'linear-gradient(90deg, rgba(138, 115, 8, 0.88), rgba(212, 177, 6, 0.78))'
-                      : peerBarPalettes[Math.min(i - 1, peerBarPalettes.length - 1)];
+                    const barHex = !soloMode && op.seat !== undefined
+                      ? resolveSeatChartColor(chart, op.seat, Boolean(op.isSelf))
+                      : chart.series[i % chart.series.length];
+                    const barBg = hudBarFill(barHex, hudTheme.trackBg);
                     return (
                       <div
                         key={op.key}
                         style={{
                           position: 'relative',
                           height: `${rowH}px`,
-                          background: '#11161f',
-                          border: `1px solid ${i === 0 ? 'rgba(255, 230, 0, 0.58)' : '#232d3d'}`,
+                          background: hudTheme.cardBg,
+                          border: `1px solid ${i === 0 ? `color-mix(in srgb, ${barHex} 68%, transparent)` : hudTheme.cardBorder}`,
                           borderRadius: '2px',
                           overflow: 'hidden',
                           display: 'flex',
@@ -1796,8 +1945,8 @@ export default function HudStripApp({
                           fontVariantNumeric: 'tabular-nums',
                         }}
                       >
-                        <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct}%`, background: barBg }} />
-                        <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: i === 0 ? '#ffe600' : '#94a3b8', minWidth: '22px' }}>
+                        <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct}%`, background: barBg, borderRight: `2px solid ${barHex}` }} />
+                        <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: i === 0 ? chart.ochreBright : hudTheme.textSec, minWidth: '22px' }}>
                           #{i + 1}
                         </span>
                         <span style={{ position: 'relative', display: 'inline-flex' }}>
@@ -1806,7 +1955,7 @@ export default function HudStripApp({
                         <strong style={{ position: 'relative', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 700, color: '#ffffff' }}>
                           {op.name}
                           {op.owner && (
-                            <span style={{ marginLeft: '5px', fontSize: fs(10.5), fontWeight: 500, color: op.isSelf ? '#fef08a' : '#94a3b8' }}>
+                            <span style={{ marginLeft: '5px', fontSize: fs(10.5), fontWeight: 500, color: op.isSelf ? chart.ochreBright : hudTheme.textSec }}>
                               · {op.owner}
                             </span>
                           )}
@@ -1814,7 +1963,7 @@ export default function HudStripApp({
                         <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: '#ffffff', minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                           {formatTelemetryTotal(op.damage)}
                         </b>
-                        <span style={{ position: 'relative', fontFamily: op.dps !== null ? 'var(--font-sans)' : 'var(--font-mono)', fontSize: fs(11.5), color: i === 0 ? '#fef08a' : '#bae6fd', minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <span style={{ position: 'relative', fontFamily: op.dps !== null ? 'var(--font-sans)' : 'var(--font-mono)', fontSize: fs(11.5), color: i === 0 ? chart.ochreBright : hudTheme.textSec, minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                           {op.dps !== null
                             ? formatTelemetryRate(op.dps)
                             : op.bossHpPct !== null && op.bossHpPct !== undefined
@@ -1822,7 +1971,7 @@ export default function HudStripApp({
                               : `${(op.share * 100).toFixed(1)}%`}
                         </span>
                         {op.dps !== null && (
-                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: '#e2e8f0', minWidth: '42px', textAlign: 'right' }}>
+                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: hudTheme.text, minWidth: '42px', textAlign: 'right' }}>
                             {(op.share * 100).toFixed(1)}%
                           </span>
                         )}
@@ -1841,8 +1990,8 @@ export default function HudStripApp({
                 <div
                   style={{
                     display: 'inline-flex',
-                    background: '#0c1017',
-                    border: '1px solid #2a3444',
+                    background: hudTheme.capsuleBg,
+                    border: `1px solid ${hudTheme.capsuleBorder}`,
                     borderRadius: '2px',
                     padding: '1px',
                     gap: '1px',
@@ -1861,8 +2010,8 @@ export default function HudStripApp({
                       border: 'none',
                       borderRadius: '1px',
                       cursor: isUiLocked ? 'default' : 'pointer',
-                      background: leakCumulative ? (isLiteBrand ? '#22d3ee' : '#00e5ff') : 'transparent',
-                      color: leakCumulative ? '#0b0d11' : '#94a3b8',
+                      background: leakCumulative ? hudTheme.secondary : 'transparent',
+                      color: leakCumulative ? hudTheme.secondaryFg : hudTheme.textMuted,
                     }}
                   >
                     累计
@@ -1880,8 +2029,8 @@ export default function HudStripApp({
                       border: 'none',
                       borderRadius: '1px',
                       cursor: isUiLocked ? 'default' : 'pointer',
-                      background: !leakCumulative ? '#ff7a00' : 'transparent',
-                      color: !leakCumulative ? '#0b0d11' : '#94a3b8',
+                      background: !leakCumulative ? hudTheme.warn : 'transparent',
+                      color: !leakCumulative ? hudTheme.warnFg : hudTheme.textMuted,
                     }}
                   >
                     单回合
@@ -1894,18 +2043,18 @@ export default function HudStripApp({
                       type="button"
                       onClick={() => stepLeakRound(-1)}
                       title="上一回合"
-                      style={{ display: 'inline-grid', placeItems: 'center', width: '18px', height: '18px', padding: 0, background: '#161c26', border: '1px solid #2a3444', color: brandAccent, borderRadius: '2px', cursor: 'pointer' }}
+                      style={{ display: 'inline-grid', placeItems: 'center', width: '18px', height: '18px', padding: 0, background: hudTheme.controlBg, border: `1px solid ${hudTheme.controlBorder}`, color: brandAccent, borderRadius: '2px', cursor: 'pointer' }}
                     >
                       <ChevronLeft size={12} />
                     </button>
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 700, color: '#e2e8f0', minWidth: '40px', textAlign: 'center', lineHeight: 1.2 }}>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 700, color: hudTheme.text, minWidth: '40px', textAlign: 'center', lineHeight: 1.2 }}>
                       {leakCumulative ? `R1-${roundNo}` : `R${String(leakSelectedRound).padStart(2, '0')}`}
                     </span>
                     <button
                       type="button"
                       onClick={() => stepLeakRound(1)}
                       title="下一回合"
-                      style={{ display: 'inline-grid', placeItems: 'center', width: '18px', height: '18px', padding: 0, background: '#161c26', border: '1px solid #2a3444', color: brandAccent, borderRadius: '2px', cursor: 'pointer' }}
+                      style={{ display: 'inline-grid', placeItems: 'center', width: '18px', height: '18px', padding: 0, background: hudTheme.controlBg, border: `1px solid ${hudTheme.controlBorder}`, color: brandAccent, borderRadius: '2px', cursor: 'pointer' }}
                     >
                       <ChevronRight size={12} />
                     </button>
@@ -1917,9 +2066,9 @@ export default function HudStripApp({
                     style={{
                       padding: '0 6px',
                       borderRadius: '2px',
-                      background: leakData.totalLeaks > 0 ? 'rgba(245, 158, 11, 0.20)' : '#141b26',
-                      border: `1px solid ${leakData.totalLeaks > 0 ? 'rgba(245, 158, 11, 0.80)' : '#273447'}`,
-                      color: leakData.totalLeaks > 0 ? '#fbbf24' : '#64748b',
+                      background: leakData.totalLeaks > 0 ? `color-mix(in srgb, ${chart.ochre} 20%, transparent)` : hudTheme.cardBg,
+                      border: `1px solid ${leakData.totalLeaks > 0 ? `color-mix(in srgb, ${chart.ochre} 78%, transparent)` : hudTheme.cardBorder}`,
+                      color: leakData.totalLeaks > 0 ? chart.ochreBright : hudTheme.textMuted,
                     }}
                   >
                     漏 {leakData.totalLeaks}
@@ -1928,9 +2077,9 @@ export default function HudStripApp({
                     style={{
                       padding: '0 6px',
                       borderRadius: '2px',
-                      background: leakData.totalAssisted > 0 ? 'rgba(0, 229, 255, 0.18)' : '#141b26',
-                      border: `1px solid ${leakData.totalAssisted > 0 ? 'rgba(0, 229, 255, 0.80)' : '#273447'}`,
-                      color: leakData.totalAssisted > 0 ? '#67e8f9' : '#64748b',
+                      background: leakData.totalAssisted > 0 ? `color-mix(in srgb, ${chart.blue} 18%, transparent)` : hudTheme.cardBg,
+                      border: `1px solid ${leakData.totalAssisted > 0 ? `color-mix(in srgb, ${chart.blue} 78%, transparent)` : hudTheme.cardBorder}`,
+                      color: leakData.totalAssisted > 0 ? chart.blue : hudTheme.textMuted,
                     }}
                   >
                     兜 {leakData.totalAssisted}
@@ -1939,9 +2088,9 @@ export default function HudStripApp({
                     style={{
                       padding: '0 6px',
                       borderRadius: '2px',
-                      background: leakData.totalEscaped > 0 ? 'rgba(255, 77, 79, 0.25)' : '#141b26',
-                      border: `1px solid ${leakData.totalEscaped > 0 ? 'rgba(255, 77, 79, 0.90)' : '#273447'}`,
-                      color: leakData.totalEscaped > 0 ? '#ff8080' : '#64748b',
+                      background: leakData.totalEscaped > 0 ? `color-mix(in srgb, ${chart.crimson} 24%, transparent)` : hudTheme.cardBg,
+                      border: `1px solid ${leakData.totalEscaped > 0 ? `color-mix(in srgb, ${chart.crimson} 85%, transparent)` : hudTheme.cardBorder}`,
+                      color: leakData.totalEscaped > 0 ? chart.crimsonBright : hudTheme.textMuted,
                     }}
                   >
                     {leakData.totalEscaped > 0 ? `逃 ${leakData.totalEscaped}` : '零逃'}
@@ -1975,13 +2124,13 @@ export default function HudStripApp({
                           padding: leakCompactSm ? '2px 6px' : '3px 6px',
                           lineHeight: leakCompactSm ? 1.18 : 1.25,
                           background: card.eliminated
-                            ? 'rgba(18, 22, 30, 0.55)'
+                            ? `color-mix(in srgb, ${hudTheme.cardBg} 58%, transparent)`
                             : card.isSelf
-                              ? (isLiteBrand ? 'rgba(34, 211, 238, 0.09)' : 'rgba(255, 230, 0, 0.09)')
+                              ? `color-mix(in srgb, ${brandAccent} 10%, ${hudTheme.cardBg})`
                               : card.escaped > 0
-                                ? 'rgba(255, 77, 79, 0.11)'
-                                : '#131a24',
-                          border: `1px solid ${card.isSelf ? `${brandAccent}88` : card.escaped > 0 ? 'rgba(255, 77, 79, 0.5)' : '#263142'}`,
+                                ? `color-mix(in srgb, ${chart.crimson} 12%, ${hudTheme.cardBg})`
+                                : hudTheme.cardBg,
+                          border: `1px solid ${card.isSelf ? `${brandAccent}99` : card.escaped > 0 ? `color-mix(in srgb, ${chart.crimson} 55%, transparent)` : hudTheme.cardBorder}`,
                           borderRadius: '2px',
                           opacity: card.eliminated ? 0.58 : 1,
                           fontFamily: 'var(--font-sans)',
@@ -1995,22 +2144,22 @@ export default function HudStripApp({
                                 我
                               </small>
                             )}
-                            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: card.isSelf ? 700 : 600, color: card.isSelf ? (isLiteBrand ? '#a5f3fc' : '#fff8b0') : '#e2e8f0' }}>
+                            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: card.isSelf ? 700 : 600, color: card.isSelf ? brandAccent : hudTheme.text }}>
                               {card.label}
                             </span>
                           </div>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0, fontFamily: 'var(--font-sans)', fontSize: fs(11.5) }}>
                             {card.eliminated ? (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', color: '#f87171', fontWeight: 700, fontSize: fs(11) }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', color: chart.crimsonBright, fontWeight: 700, fontSize: fs(11) }}>
                                 <Skull size={11} />R{card.elimRound}出局
                               </span>
                             ) : (
                               <>
-                                <b style={{ fontFamily: 'var(--font-mono)', fontSize: fs(11.5), color: (card.hp ?? 99) <= 5 ? '#ff7875' : (card.hp ?? 0) >= 15 ? '#34d399' : '#cbd5e1' }}>
+                                <b style={{ fontFamily: 'var(--font-mono)', fontSize: fs(11.5), color: (card.hp ?? 99) <= 5 ? chart.crimsonBright : (card.hp ?? 0) >= 15 ? chart.sage : hudTheme.textSec }}>
                                   ♥{card.hp ?? '—'}
                                 </b>
                                 {card.shopLevel && (
-                                  <span style={{ padding: '0 4px', borderRadius: '2px', background: 'rgba(56,189,248,0.14)', border: '1px solid rgba(56,189,248,0.4)', color: '#7dd3fc', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: fs(11), lineHeight: 1.2 }}>
+                                  <span style={{ padding: '0 4px', borderRadius: '2px', background: `color-mix(in srgb, ${hudTheme.secondary} 14%, transparent)`, border: `1px solid color-mix(in srgb, ${hudTheme.secondary} 45%, transparent)`, color: hudTheme.secondary, fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: fs(11), lineHeight: 1.2 }}>
                                     {card.shopLevel}本
                                   </span>
                                 )}
@@ -2043,20 +2192,20 @@ export default function HudStripApp({
                                     whiteSpace: 'nowrap',
                                     flexShrink: 0,
                                     background: isMax
-                                      ? 'linear-gradient(90deg, rgba(245, 158, 11, 0.30), rgba(250, 204, 21, 0.22))'
+                                      ? `linear-gradient(90deg, color-mix(in srgb, ${chart.ochre} 32%, transparent), color-mix(in srgb, ${brandAccent} 22%, transparent))`
                                       : isHigh
-                                        ? 'rgba(250, 204, 21, 0.18)'
+                                        ? `color-mix(in srgb, ${chart.ochre} 18%, transparent)`
                                         : b.active
-                                          ? 'rgba(34, 211, 238, 0.15)'
-                                          : 'rgba(148, 163, 184, 0.12)',
+                                          ? `color-mix(in srgb, ${hudTheme.secondary} 16%, transparent)`
+                                          : `color-mix(in srgb, ${hudTheme.textMuted} 16%, transparent)`,
                                     border: `1px solid ${isMax
-                                      ? 'rgba(251, 191, 36, 0.92)'
+                                      ? chart.ochre
                                       : isHigh
-                                        ? 'rgba(250, 204, 21, 0.68)'
+                                        ? `color-mix(in srgb, ${chart.ochre} 72%, transparent)`
                                         : b.active
-                                          ? 'rgba(34, 211, 238, 0.45)'
-                                          : 'rgba(148, 163, 184, 0.28)'}`,
-                                    color: isMax ? '#fff08a' : isHigh ? '#fde047' : b.active ? '#67e8f9' : '#94a3b8',
+                                          ? `color-mix(in srgb, ${hudTheme.secondary} 48%, transparent)`
+                                          : `color-mix(in srgb, ${hudTheme.textMuted} 34%, transparent)`}`,
+                                    color: isMax ? chart.ochreBright : isHigh ? chart.ochre : b.active ? hudTheme.secondary : hudTheme.textSec,
                                   }}
                                 >
                                   {b.shortName}{b.count}
@@ -2075,9 +2224,9 @@ export default function HudStripApp({
                                     borderRadius: '2px',
                                     whiteSpace: 'nowrap',
                                     flexShrink: 0,
-                                    color: '#7dd3fc',
-                                    background: 'rgba(56, 189, 248, 0.14)',
-                                    border: '1px solid rgba(56, 189, 248, 0.45)',
+                                    color: hudTheme.secondary,
+                                    background: `color-mix(in srgb, ${hudTheme.secondary} 14%, transparent)`,
+                                    border: `1px solid color-mix(in srgb, ${hudTheme.secondary} 45%, transparent)`,
                                     fontFamily: 'var(--font-mono)',
                                     fontVariantNumeric: 'tabular-nums',
                                   }}
@@ -2099,9 +2248,9 @@ export default function HudStripApp({
                                     whiteSpace: 'nowrap',
                                     flexShrink: 0,
                                     cursor: 'pointer',
-                                    color: bondsExpanded ? '#061318' : '#7dd3fc',
-                                    background: bondsExpanded ? '#38bdf8' : 'rgba(56, 189, 248, 0.16)',
-                                    border: '1px solid rgba(56, 189, 248, 0.55)',
+                                    color: bondsExpanded ? contrastInkForHex(hudTheme.secondary) : hudTheme.secondary,
+                                    background: bondsExpanded ? hudTheme.secondary : `color-mix(in srgb, ${hudTheme.secondary} 16%, transparent)`,
+                                    border: `1px solid color-mix(in srgb, ${hudTheme.secondary} 55%, transparent)`,
                                     fontFamily: 'var(--font-mono)',
                                     fontVariantNumeric: 'tabular-nums',
                                   }}
@@ -2126,8 +2275,8 @@ export default function HudStripApp({
                               right: '4px',
                               zIndex: 20,
                               padding: '4px 6px',
-                              background: '#0b1018',
-                              border: '1px solid rgba(250, 204, 21, 0.65)',
+                              background: hudTheme.surfaceSolid,
+                              border: `1px solid color-mix(in srgb, ${chart.ochre} 68%, transparent)`,
                               borderRadius: '2px',
                               boxShadow: '0 4px 12px rgba(0, 0, 0, 0.72)',
                               display: 'flex',
@@ -2148,12 +2297,12 @@ export default function HudStripApp({
                                   whiteSpace: 'nowrap',
                                   fontVariantNumeric: 'tabular-nums',
                                   background: b.tierTone === 'max'
-                                    ? 'rgba(245, 158, 11, 0.28)'
+                                    ? `color-mix(in srgb, ${chart.ochre} 28%, transparent)`
                                     : b.tierTone === 'high'
-                                      ? 'rgba(250, 204, 21, 0.16)'
-                                      : 'rgba(34, 211, 238, 0.14)',
-                                  border: `1px solid ${b.tierTone === 'max' || b.tierTone === 'high' ? 'rgba(250, 204, 21, 0.65)' : 'rgba(34, 211, 238, 0.42)'}`,
-                                  color: b.tierTone === 'max' ? '#fff08a' : b.tierTone === 'high' ? '#fde047' : '#67e8f9',
+                                      ? `color-mix(in srgb, ${chart.ochre} 16%, transparent)`
+                                      : `color-mix(in srgb, ${hudTheme.secondary} 14%, transparent)`,
+                                  border: `1px solid ${b.tierTone === 'max' || b.tierTone === 'high' ? `color-mix(in srgb, ${chart.ochre} 68%, transparent)` : `color-mix(in srgb, ${hudTheme.secondary} 45%, transparent)`}`,
+                                  color: b.tierTone === 'max' ? chart.ochreBright : b.tierTone === 'high' ? chart.ochre : hudTheme.secondary,
                                 }}
                               >
                                 {b.name}{b.count}
@@ -2165,30 +2314,30 @@ export default function HudStripApp({
                         {!card.eliminated && (
                           <>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), lineHeight: 1.2, fontWeight: 700 }}>
-                              <span style={{ color: card.assisted > 0 ? '#00e5ff' : '#64748b', flexShrink: 0 }}>兜</span>
-                              <div style={{ flex: 1, height: '5px', background: '#0b0f16', border: '1px solid #1f2a3a', borderRadius: '2px', overflow: 'hidden', display: 'flex' }}>
-                                {assistPct > 0 && <span style={{ width: `${assistPct}%`, background: '#00e5ff' }} />}
+                              <span style={{ color: card.assisted > 0 ? chart.blue : hudTheme.textMuted, flexShrink: 0 }}>兜</span>
+                              <div style={{ flex: 1, height: '5px', background: hudTheme.trackBg, border: `1px solid ${hudTheme.trackBorder}`, borderRadius: '2px', overflow: 'hidden', display: 'flex' }}>
+                                {assistPct > 0 && <span style={{ width: `${assistPct}%`, background: chart.blue }} />}
                               </div>
-                              <span style={{ fontFamily: 'var(--font-mono)', color: card.assisted > 0 ? '#67e8f9' : '#475569', flexShrink: 0, minWidth: '22px', textAlign: 'right' }}>
+                              <span style={{ fontFamily: 'var(--font-mono)', color: card.assisted > 0 ? chart.blue : hudTheme.textMuted, flexShrink: 0, minWidth: '22px', textAlign: 'right' }}>
                                 {card.assisted > 0 ? `+${card.assisted}` : '0'}
                               </span>
                             </div>
 
                             <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), lineHeight: 1.2, fontWeight: 700 }}>
-                              <span style={{ color: card.escaped > 0 ? '#ff6b6b' : card.leaked > 0 ? '#fbbf24' : '#64748b', flexShrink: 0 }}>漏</span>
-                              <div style={{ flex: 1, height: '5px', background: '#0b0f16', border: '1px solid #1f2a3a', borderRadius: '2px', overflow: 'hidden', display: 'flex' }}>
-                                {coveredPct > 0 && <span style={{ width: `${coveredPct}%`, background: '#fb923c' }} />}
-                                {escapedPct > 0 && <span style={{ width: `${escapedPct}%`, background: '#ff4d4f' }} />}
+                              <span style={{ color: card.escaped > 0 ? chart.crimsonBright : card.leaked > 0 ? chart.ochreBright : hudTheme.textMuted, flexShrink: 0 }}>漏</span>
+                              <div style={{ flex: 1, height: '5px', background: hudTheme.trackBg, border: `1px solid ${hudTheme.trackBorder}`, borderRadius: '2px', overflow: 'hidden', display: 'flex' }}>
+                                {coveredPct > 0 && <span style={{ width: `${coveredPct}%`, background: hudTheme.warn }} />}
+                                {escapedPct > 0 && <span style={{ width: `${escapedPct}%`, background: chart.crimson }} />}
                               </div>
                               <span style={{ fontFamily: 'var(--font-sans)', flexShrink: 0, minWidth: '22px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                 {card.leaked === 0 ? (
-                                  <span style={{ color: '#475569' }}>0</span>
+                                  <span style={{ color: hudTheme.textMuted }}>0</span>
                                 ) : card.escaped === 0 ? (
-                                  <span style={{ color: '#fbbf24' }}>{leakDisplay}</span>
+                                  <span style={{ color: chart.ochreBright }}>{leakDisplay}</span>
                                 ) : (
                                   <>
-                                    <span style={{ color: '#fbbf24' }}>{leakDisplay}</span>
-                                    <span style={{ color: '#ff6b6b', marginLeft: '3px' }}>逃{card.escaped}</span>
+                                    <span style={{ color: chart.ochreBright }}>{leakDisplay}</span>
+                                    <span style={{ color: chart.crimsonBright, marginLeft: '3px' }}>逃{card.escaped}</span>
                                   </>
                                 )}
                               </span>
@@ -2268,12 +2417,12 @@ export default function HudStripApp({
                   style={{
                     flex: 'none',
                     padding: activeScale === 'sm' ? '3px 8px' : '4px 8px',
-                    borderBottom: '1px solid rgba(45, 54, 68, 0.55)',
-                    background: paceTipExpanded ? 'rgba(255, 230, 0, 0.09)' : 'rgba(255, 230, 0, 0.05)',
+                    borderBottom: `1px solid ${hudTheme.headerBorder}`,
+                    background: paceTipExpanded ? `color-mix(in srgb, ${brandAccent} 12%, transparent)` : `color-mix(in srgb, ${brandAccent} 6%, transparent)`,
                     fontFamily: 'var(--font-sans)',
                     fontSize: fs(11.5),
                     lineHeight: activeScale === 'sm' ? 1.32 : 1.38,
-                    color: '#e2e8f0',
+                    color: hudTheme.text,
                     cursor: isUiLocked ? 'default' : 'pointer',
                     ...(paceTipExpanded
                       ? {}
@@ -2304,15 +2453,15 @@ export default function HudStripApp({
               <div style={{ flex: '1 0 auto', padding: activeScale === 'sm' ? '4px 8px' : '5px 8px', display: 'flex', flexDirection: 'column', gap: activeScale === 'sm' ? '4px' : '6px' }}>
                 {parsed.deckPool && trackedOps.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), color: '#7d8a9c' }}>
-                      <span style={{ color: PRTS_CHART.blue, fontWeight: 700 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), color: hudTheme.textMuted }}>
+                      <span style={{ color: chart.blue, fontWeight: 700 }}>
                         {trackedSource === 'wishlist'
                           ? `// 心仪牌池 · ${liveShopLevel}本`
                           : trackedSource === 'comp'
                             ? `// 核心牌池 · ${liveShopLevel}本`
                             : `// 热门牌池 · ${liveShopLevel}本`}
                       </span>
-                      <span style={{ fontFamily: 'var(--font-sans)', color: emptyAlertCount > 0 ? '#e88b85' : '#6f7d90' }}>
+                      <span style={{ fontFamily: 'var(--font-sans)', color: emptyAlertCount > 0 ? chart.crimsonBright : hudTheme.textMuted }}>
                         {emptyAlertCount > 0 ? `池空告警 ${emptyAlertCount}` : `单刷 ${parsed.deckPool.shopSlots[liveShopLevel]?.char ?? 4} 格`}
                       </span>
                     </div>
@@ -2330,9 +2479,9 @@ export default function HudStripApp({
                               alignItems: 'center',
                               gap: '5px',
                               padding: activeScale === 'sm' ? '3px 6px 3px 4px' : '3.5px 6px 3.5px 4px',
-                              background: isEmpty ? 'rgba(214, 72, 64, 0.10)' : inSelfShop ? 'rgba(216, 191, 75, 0.10)' : '#141922',
-                              border: `1px solid ${isEmpty ? 'rgba(214, 72, 64, 0.50)' : inSelfShop ? 'rgba(216, 191, 75, 0.45)' : '#232c3b'}`,
-                              borderLeft: isEmpty ? `2px solid ${PRTS_CHART.crimson}` : inSelfShop ? `2px solid ${PRTS_CHART.ochre}` : '2px solid #2d384b',
+                              background: isEmpty ? `color-mix(in srgb, ${chart.crimson} 12%, ${hudTheme.cardBg})` : inSelfShop ? `color-mix(in srgb, ${chart.ochre} 12%, ${hudTheme.cardBg})` : hudTheme.cardBg,
+                              border: `1px solid ${isEmpty ? `color-mix(in srgb, ${chart.crimson} 54%, transparent)` : inSelfShop ? `color-mix(in srgb, ${chart.ochre} 50%, transparent)` : hudTheme.cardBorder}`,
+                              borderLeft: isEmpty ? `2px solid ${chart.crimson}` : inSelfShop ? `2px solid ${chart.ochre}` : `2px solid ${hudTheme.controlBorder}`,
                               borderRadius: '2px',
                               minWidth: 0,
                               fontFamily: 'var(--font-sans)',
@@ -2340,28 +2489,28 @@ export default function HudStripApp({
                             }}
                           >
                             <CompactOperatorBadge name={op.name} charId={op.charId} size={avatarOpSize} />
-                            <span style={{ color: isEmpty ? '#f5b4b0' : '#e4eaf3', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>
+                            <span style={{ color: isEmpty ? chart.crimsonBright : hudTheme.text, fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>
                               {op.name}
                             </span>
                             {inSelfShop ? (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0, fontFamily: 'var(--font-sans)', fontSize: fs(11.5) }}>
-                                <b style={{ color: PRTS_CHART.ochreBright }}>在售</b>
-                                <small style={{ fontSize: fs(11.5), color: '#8f9db0' }}>剩{op.remaining}</small>
+                                <b style={{ color: chart.ochreBright }}>在售</b>
+                                <small style={{ fontSize: fs(11.5), color: hudTheme.textMuted }}>剩{op.remaining}</small>
                               </span>
                             ) : isEmpty ? (
-                              <span style={{ flexShrink: 0, color: '#f08680', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), fontWeight: 700 }}>
+                              <span style={{ flexShrink: 0, color: chart.crimsonBright, fontFamily: 'var(--font-sans)', fontSize: fs(11.5), fontWeight: 700 }}>
                                 池空 0/{op.totalCopies}
                               </span>
                             ) : isLocked ? (
-                              <span style={{ flexShrink: 0, color: '#7c8a9c', fontFamily: 'var(--font-sans)', fontSize: fs(11.5) }}>
+                              <span style={{ flexShrink: 0, color: hudTheme.textMuted, fontFamily: 'var(--font-sans)', fontSize: fs(11.5) }}>
                                 {odds.tripleDiscoverProb !== null
                                   ? `三连${fmtHudPct(odds.tripleDiscoverProb)}`
                                   : `${op.tier}本 剩${op.remaining}`}
                               </span>
                             ) : (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0, fontFamily: 'var(--font-sans)', fontSize: fs(11.5) }}>
-                                <small style={{ fontSize: fs(11.5), color: '#8a98ab' }}>剩{op.remaining}</small>
-                                <b style={{ fontFamily: 'var(--font-mono)', fontSize: fs(12), color: odds.perRollProb >= 0.25 ? PRTS_CHART.ochreBright : PRTS_CHART.blue }}>
+                                <small style={{ fontSize: fs(11.5), color: hudTheme.textMuted }}>剩{op.remaining}</small>
+                                <b style={{ fontFamily: 'var(--font-mono)', fontSize: fs(12), color: odds.perRollProb >= 0.25 ? chart.ochreBright : chart.blue }}>
                                   {fmtHudPct(odds.perRollProb)}
                                 </b>
                               </span>
@@ -2375,8 +2524,8 @@ export default function HudStripApp({
 
                 {waveDisplayRows.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), color: '#7d8a9c' }}>
-                      <span style={{ color: '#22d3ee', fontWeight: 700 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), color: hudTheme.textMuted }}>
+                      <span style={{ color: hudTheme.secondary, fontWeight: 700 }}>
                         {showAllWaves
                           ? `// 全波次出怪 · ${allWaveRounds.length} 波`
                           : `// 近期出怪 · ${waveDisplayRows.map(w => `R${w.round}`).join(' · ')}`}
@@ -2393,9 +2542,9 @@ export default function HudStripApp({
                               fontWeight: 700,
                               borderRadius: '2px',
                               cursor: 'pointer',
-                              border: '1px solid rgba(34, 211, 238, 0.55)',
-                              background: showAllWaves ? '#22d3ee' : 'rgba(34, 211, 238, 0.12)',
-                              color: showAllWaves ? '#061318' : '#22d3ee',
+                              border: `1px solid color-mix(in srgb, ${hudTheme.secondary} 55%, transparent)`,
+                              background: showAllWaves ? hudTheme.secondary : `color-mix(in srgb, ${hudTheme.secondary} 14%, transparent)`,
+                              color: showAllWaves ? hudTheme.secondaryFg : hudTheme.secondary,
                             }}
                           >
                             {showAllWaves ? '收起' : `完整(${allWaveRounds.length})`}
@@ -2419,8 +2568,8 @@ export default function HudStripApp({
                                 alignItems: 'flex-start',
                                 gap: '5px',
                                 padding: '3px 5px',
-                                background: isCur ? 'rgba(255,230,0,0.08)' : isNext ? 'rgba(0,229,255,0.08)' : isBossWave ? 'rgba(255,77,79,0.1)' : '#101620',
-                                borderLeft: `2px solid ${isBossWave ? '#ff4d4f' : isCur ? brandAccent : isNext ? '#00e5ff' : '#2a3547'}`,
+                                background: isCur ? `color-mix(in srgb, ${brandAccent} 10%, ${hudTheme.cardBg})` : isNext ? `color-mix(in srgb, ${hudTheme.secondary} 10%, ${hudTheme.cardBg})` : isBossWave ? `color-mix(in srgb, ${chart.crimson} 12%, ${hudTheme.cardBg})` : hudTheme.cardBg,
+                                borderLeft: `2px solid ${isBossWave ? chart.crimson : isCur ? brandAccent : isNext ? hudTheme.secondary : hudTheme.cardBorder}`,
                                 opacity: isPast ? 0.55 : 1,
                               }}
                             >
@@ -2434,8 +2583,8 @@ export default function HudStripApp({
                                   fontFamily: 'var(--font-mono)',
                                   fontSize: fs(11),
                                   fontWeight: 800,
-                                  background: isBossWave ? '#ff4d4f' : isCur ? brandAccent : isNext ? '#00e5ff' : '#1e293b',
-                                  color: (isCur || isNext) && !isBossWave ? brandFg : '#ffffff',
+                                  background: isBossWave ? chart.crimson : isCur ? brandAccent : isNext ? hudTheme.secondary : hudTheme.controlBg,
+                                  color: isBossWave ? contrastInkForHex(chart.crimson) : isCur ? brandFg : isNext ? hudTheme.secondaryFg : hudTheme.textSec,
                                 }}
                               >
                                 R{String(w.round).padStart(2, '0')}
@@ -2449,18 +2598,18 @@ export default function HudStripApp({
                                       alignItems: 'center',
                                       gap: '3px',
                                       padding: '1px 5px 1px 2px',
-                                      background: '#131822',
-                                      border: `1px solid ${sp.boss ? 'rgba(255,77,79,0.55)' : '#242e3e'}`,
+                                      background: hudTheme.trackBg,
+                                      border: `1px solid ${sp.boss ? `color-mix(in srgb, ${chart.crimson} 58%, transparent)` : hudTheme.cardBorder}`,
                                       borderRadius: '2px',
                                       fontFamily: 'var(--font-sans)',
                                       fontSize: fs(11.5),
-                                      color: '#e2e8f0',
+                                      color: hudTheme.text,
                                     }}
                                   >
                                     <EnemyAvatar id={sp.id} size={avatarEnemySize} />
                                     <span>{sp.name}</span>
                                     {sp.count !== null && (
-                                      <b style={{ fontFamily: 'var(--font-mono)', color: sp.boss ? '#fca5a5' : brandAccent, fontSize: fs(11) }}>
+                                      <b style={{ fontFamily: 'var(--font-mono)', color: sp.boss ? chart.crimsonBright : brandAccent, fontSize: fs(11) }}>
                                         ×{sp.count}
                                       </b>
                                     )}
@@ -2486,11 +2635,11 @@ export default function HudStripApp({
                                 gap: '5px',
                                 padding: '3px 5px',
                                 background: w.isBossWave
-                                  ? 'rgba(255,77,79,0.10)'
+                                  ? `color-mix(in srgb, ${chart.crimson} 12%, ${hudTheme.cardBg})`
                                   : idx === 0
-                                    ? 'rgba(34,211,238,0.08)'
-                                    : '#101620',
-                                border: `1px solid ${w.isBossWave ? 'rgba(255,77,79,0.45)' : idx === 0 ? 'rgba(34,211,238,0.40)' : '#232e3f'}`,
+                                    ? `color-mix(in srgb, ${hudTheme.secondary} 10%, ${hudTheme.cardBg})`
+                                    : hudTheme.cardBg,
+                                border: `1px solid ${w.isBossWave ? `color-mix(in srgb, ${chart.crimson} 48%, transparent)` : idx === 0 ? `color-mix(in srgb, ${hudTheme.secondary} 45%, transparent)` : hudTheme.cardBorder}`,
                                 borderRadius: '2px',
                                 minWidth: 0,
                                 overflow: 'hidden',
@@ -2506,8 +2655,8 @@ export default function HudStripApp({
                                   fontFamily: 'var(--font-sans)',
                                   fontSize: fs(10.5),
                                   fontWeight: 800,
-                                  background: w.isBossWave ? '#ff4d4f' : idx === 0 ? '#22d3ee' : '#1e3a5f',
-                                  color: w.isBossWave ? '#ffffff' : idx === 0 ? '#061318' : '#93c5fd',
+                                  background: w.isBossWave ? chart.crimson : idx === 0 ? hudTheme.secondary : hudTheme.controlBg,
+                                  color: w.isBossWave ? contrastInkForHex(chart.crimson) : idx === 0 ? hudTheme.secondaryFg : hudTheme.textSec,
                                   whiteSpace: 'nowrap',
                                   marginTop: w.wrapAll ? '1px' : 0,
                                 }}
@@ -2536,12 +2685,12 @@ export default function HudStripApp({
                                       minWidth: 0,
                                       flexShrink: w.wrapAll ? 0 : 1,
                                       padding: '1px 5px 1px 2px',
-                                      background: sp.boss ? 'rgba(127, 29, 29, 0.42)' : '#131822',
-                                      border: `1px solid ${sp.boss ? 'rgba(252,165,165,0.62)' : '#242e3e'}`,
+                                      background: sp.boss ? `color-mix(in srgb, ${chart.crimson} 26%, ${hudTheme.trackBg})` : hudTheme.trackBg,
+                                      border: `1px solid ${sp.boss ? `color-mix(in srgb, ${chart.crimson} 65%, transparent)` : hudTheme.cardBorder}`,
                                       borderRadius: '2px',
                                       fontFamily: 'var(--font-sans)',
                                       fontSize: fs(11.5),
-                                      color: sp.boss ? '#ffe4e6' : '#e2e8f0',
+                                      color: sp.boss ? '#ffe4e6' : hudTheme.text,
                                       fontWeight: sp.boss ? 700 : 500,
                                       whiteSpace: 'nowrap',
                                       overflow: 'hidden',
@@ -2554,14 +2703,14 @@ export default function HudStripApp({
                                       {sp.name}
                                     </span>
                                     {sp.count !== null && (
-                                      <b style={{ fontFamily: 'var(--font-mono)', color: sp.boss ? '#fca5a5' : brandAccent, fontSize: fs(11), flexShrink: 0 }}>
+                                      <b style={{ fontFamily: 'var(--font-mono)', color: sp.boss ? chart.crimsonBright : brandAccent, fontSize: fs(11), flexShrink: 0 }}>
                                         ×{sp.count}
                                       </b>
                                     )}
                                   </span>
                                 ))}
                                 {hiddenWaves > 0 && (
-                                  <span style={{ fontSize: fs(11), color: '#94a3b8', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+                                  <span style={{ fontSize: fs(11), color: hudTheme.textMuted, fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
                                     +{hiddenWaves}
                                   </span>
                                 )}
@@ -2575,7 +2724,7 @@ export default function HudStripApp({
                 )}
 
                 {!parsed.deckPool && waveDisplayRows.length === 0 && (
-                  <span style={{ color: '#6b7888', fontFamily: 'var(--font-sans)', fontSize: fs(12) }}>
+                  <span style={{ color: hudTheme.textMuted, fontFamily: 'var(--font-sans)', fontSize: fs(12) }}>
                     等待牌池与出怪预告同步 · 可随时切「漏兜」查 4 人数据，Boss 战自动切 MMO DPS 榜
                   </span>
                 )}

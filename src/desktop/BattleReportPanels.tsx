@@ -138,7 +138,7 @@ export function seatName(seat: number, report?: BattleReport, selfOverride = rep
   const fallback = `${seat}号`;
   const title = id ? `${id}（${fallback}${isSelf ? ' · 我' : ''}）` : `${fallback}${isSelf ? ' · 我' : ''}`;
   return <span className={`d-report-seat d-report-seat-${seat}`} data-self={isSelf || undefined} title={title}>
-    {id ? <span className="d-report-seat-name">{id}</span> : <bdi>{fallback}</bdi>}{isSelf && <small>我</small>}
+    {id ? <span className="d-report-seat-name" title={title}>{id}</span> : <bdi>{fallback}</bdi>}{isSelf && <small>我</small>}
   </span>;
 }
 
@@ -602,30 +602,49 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                 </b>
               </div>
               <div className="d-boss-seg-track" role="img" aria-label={`首领削血 ${leaderDigits.format(bossDamagePct)}%`}>
-                {hpSegments.map(seg => (
-                  <span
-                    key={seg.seat}
-                    className="d-boss-seg-fill"
-                    style={{ width: `${seg.widthPct}%`, background: seg.color }}
-                    title={`${seg.label}: ${seg.residualKind === 'exact' ? '≈' : seg.sourceKind === 'milestone' ? '≥' : ''}${formatTelemetryTotal(seg.effectiveDamage)}（削血 ${leaderDigits.format(seg.truePct)}%）`}
-                  >
-                    {seg.widthPct >= 14 && (
-                      <em style={{ color: contrastInkForHex(seg.color) }}>{seg.label} {leaderDigits.format(seg.truePct)}%</em>
-                    )}
-                  </span>
-                ))}
+                {hpSegments.map(seg => {
+                  const ink = contrastInkForHex(seg.color);
+                  const pctText = `${leaderDigits.format(seg.truePct)}%`;
+                  return (
+                    <span
+                      key={seg.seat}
+                      className="d-boss-seg-fill"
+                      style={{ width: `${seg.widthPct}%`, background: seg.color }}
+                      title={`${seg.label}: ${seg.residualKind === 'exact' ? '≈' : seg.sourceKind === 'milestone' ? '≥' : ''}${formatTelemetryTotal(seg.effectiveDamage)}（削血 ${pctText}）`}
+                    >
+                      {seg.widthPct >= 10 ? (
+                        <em className="d-boss-seg-label" style={{ color: ink }}>
+                          <span className="d-boss-seg-name">{seg.label}</span>
+                          <b className="d-boss-seg-pct">{pctText}</b>
+                        </em>
+                      ) : seg.widthPct >= 4.5 ? (
+                        <em className="d-boss-seg-label is-compact" style={{ color: ink }}>
+                          <b className="d-boss-seg-pct">{pctText}</b>
+                        </em>
+                      ) : null}
+                    </span>
+                  );
+                })}
                 {unattributedWidthPct > 0 && (
                   <span
                     className="d-boss-seg-remain"
                     style={{ width: `${unattributedWidthPct}%` }}
                     title={`首领已击破，未归因余血 ${formatTelemetryTotal(unattributedHp)}（含未入前3席位与其余席位非前3干员伤害）`}
                   >
-                    {unattributedWidthPct >= 11 && <em>未归因 {leaderDigits.format(unattributedWidthPct)}%</em>}
+                    {unattributedWidthPct >= 10 ? (
+                      <em>未归因 {leaderDigits.format(unattributedWidthPct)}%</em>
+                    ) : unattributedWidthPct >= 4.5 ? (
+                      <em>{leaderDigits.format(unattributedWidthPct)}%</em>
+                    ) : null}
                   </span>
                 )}
                 {remainPct > 0 && (
                   <span className="d-boss-seg-remain" style={{ width: `${remainPct}%` }}>
-                    {remainPct >= 14 && <em>剩余 {leaderDigits.format(remainPct)}%</em>}
+                    {remainPct >= 10 ? (
+                      <em>剩余 {leaderDigits.format(remainPct)}%</em>
+                    ) : remainPct >= 4.5 ? (
+                      <em>{leaderDigits.format(remainPct)}%</em>
+                    ) : null}
                   </span>
                 )}
               </div>

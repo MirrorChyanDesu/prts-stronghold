@@ -43,7 +43,8 @@ import { computeEquipOdds, computeOperatorOdds } from './deckPoolMath';
 import { normalizeOperatorName } from './covenantBonds';
 import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
 import { EquipIcon } from './EquipIcon';
-import { PRTS_CHART } from './prtsChartKit';
+import { useDesktopTheme } from './desktopTheme';
+import { getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
 import type { ReportRecord, ReportSeat, ReportStatus } from './battleReports';
 import { ShopTargetInlineBar } from './ShopTargetModal';
 import {
@@ -123,6 +124,8 @@ export function LiteCockpitView({
   onOpenHud?(): void;
   shopOverlay?: ShopOverlayBarState;
 }) {
+  const themeId = useDesktopTheme();
+  const chart = getThemeChartPalette(themeId);
   const [wishTick, setWishTick] = useState(0);
 
   useEffect(() => {
@@ -622,7 +625,7 @@ export function LiteCockpitView({
                           key={item.seat}
                           style={{
                             width: `${Math.max(2, pct)}%`,
-                            background: isSelf ? PRTS_CHART.ochre : PRTS_CHART.series[(item.seat - 1) % PRTS_CHART.series.length],
+                            background: resolveSeatChartColor(chart, item.seat, isSelf),
                           }}
                           title={`${seatDisplayText(item.seat, report)} ${formatTelemetryTotal(item.dmg)} (${pct.toFixed(1)}%)`}
                         />
@@ -630,31 +633,41 @@ export function LiteCockpitView({
                     })}
                   </div>
                   <div className="lite-boss-legend">
-                    {bossData.seatDmg.map(item => (
-                      <span key={item.seat} data-self={item.seat === report.self}>
-                        {seatDisplayText(item.seat, report)} <b>{formatTelemetryTotal(item.dmg)}</b>
-                      </span>
-                    ))}
+                    {bossData.seatDmg.map(item => {
+                      const isSelf = item.seat === report.self;
+                      const seatColor = resolveSeatChartColor(chart, item.seat, isSelf);
+                      return (
+                        <span key={item.seat} data-self={isSelf}>
+                          <i className="lite-boss-dot" style={{ background: seatColor }} aria-hidden="true" />
+                          {seatDisplayText(item.seat, report)} <b>{formatTelemetryTotal(item.dmg)}</b>
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               )}
               <div className="lite-dps-list">
-                {bossData.topOps.map((op, i) => (
-                  <div key={op.key} className="lite-dps-row">
-                    <span className="lite-dps-rank">{i + 1}</span>
-                    <CompactOperatorBadge name={op.name} charId={op.charId} size={22} />
-                    <span className="lite-dps-name">{op.name}</span>
-                    <div className="lite-dps-track">
-                      <div
-                        style={{
-                          width: `${Math.max(4, (op.damage / maxBossOpDmg) * 100)}%`,
-                          background: op.seat === report.self ? PRTS_CHART.ochre : PRTS_CHART.blue,
-                        }}
-                      />
+                {bossData.topOps.map((op, i) => {
+                  const opColor = solo
+                    ? chart.series[i % chart.series.length]
+                    : resolveSeatChartColor(chart, op.seat, op.seat === report.self);
+                  return (
+                    <div key={op.key} className="lite-dps-row">
+                      <span className="lite-dps-rank">{i + 1}</span>
+                      <CompactOperatorBadge name={op.name} charId={op.charId} size={22} />
+                      <span className="lite-dps-name">{op.name}</span>
+                      <div className="lite-dps-track">
+                        <div
+                          style={{
+                            width: `${Math.max(4, (op.damage / maxBossOpDmg) * 100)}%`,
+                            background: opColor,
+                          }}
+                        />
+                      </div>
+                      <b className="lite-dps-val">{formatTelemetryTotal(op.damage)}</b>
                     </div>
-                    <b className="lite-dps-val">{formatTelemetryTotal(op.damage)}</b>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           ) : (
@@ -667,22 +680,27 @@ export function LiteCockpitView({
               </header>
               {topDpsOps.length > 0 ? (
                 <div className="lite-dps-list">
-                  {topDpsOps.map((op, i) => (
-                    <div key={`${op.seat ?? 0}:${op.charId}`} className="lite-dps-row">
-                      <span className="lite-dps-rank">{i + 1}</span>
-                      <CompactOperatorBadge name={op.name} charId={op.charId} size={22} />
-                      <span className="lite-dps-name">{op.name}</span>
-                      <div className="lite-dps-track">
-                        <div style={{ width: `${Math.max(4, (op.totalDamage / maxDpsDmg) * 100)}%` }} />
+                  {topDpsOps.map((op, i) => {
+                    const barColor = !solo && op.seat
+                      ? resolveSeatChartColor(chart, op.seat, op.seat === report.self)
+                      : chart.series[i % chart.series.length];
+                    return (
+                      <div key={`${op.seat ?? 0}:${op.charId}`} className="lite-dps-row">
+                        <span className="lite-dps-rank">{i + 1}</span>
+                        <CompactOperatorBadge name={op.name} charId={op.charId} size={22} />
+                        <span className="lite-dps-name">{op.name}</span>
+                        <div className="lite-dps-track">
+                          <div style={{ width: `${Math.max(4, (op.totalDamage / maxDpsDmg) * 100)}%`, background: barColor }} />
+                        </div>
+                        <span className="lite-dps-nums">
+                          <b>{formatTelemetryTotal(op.totalDamage)}</b>
+                          {(op.activeDps ?? op.spanDps) !== null && (
+                            <small>{formatTelemetryRate(op.activeDps ?? op.spanDps)}</small>
+                          )}
+                        </span>
                       </div>
-                      <span className="lite-dps-nums">
-                        <b>{formatTelemetryTotal(op.totalDamage)}</b>
-                        {(op.activeDps ?? op.spanDps) !== null && (
-                          <small>{formatTelemetryRate(op.activeDps ?? op.spanDps)}</small>
-                        )}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="lite-empty-inline">开战后自动统计干员伤害与秒伤，Boss 战自动切为 Boss 伤害排行。</div>

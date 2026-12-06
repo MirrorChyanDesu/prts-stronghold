@@ -124,7 +124,8 @@ test('plazaApi surfaces diagnostic message when both direct IPC and fallback hos
     (err: unknown) => err instanceof PlazaApiError
       && err.status === 0
       && err.code === 'network_error'
-      && /连接被中途重置.*ECONNRESET/.test(err.message),
+      && /连接被中途重置/.test(err.message)
+      && !/socket hang up/i.test(err.message),
   );
 });
 
@@ -148,7 +149,8 @@ test('plazaApi keeps legacy app.prts.local shell on ggff.net and promotes prts32
 });
 
 test('formatPlazaNetworkError categorizes reset, timeout, refused, dns, and generic errors cleanly', () => {
-  assert.match(formatPlazaNetworkError('ECONNRESET: socket hang up'), /连接被中途重置.*ECONNRESET/);
+  assert.match(formatPlazaNetworkError('ECONNRESET: socket hang up'), /连接被中途重置/);
+  assert.doesNotMatch(formatPlazaNetworkError('ECONNRESET: socket hang up'), /ECONNRESET|socket hang up/);
   assert.match(formatPlazaNetworkError('The operation was aborted due to timeout'), /连接超时/);
   assert.match(formatPlazaNetworkError('net::ERR_CONNECTION_REFUSED'), /连接被拒绝.*系统代理/);
   assert.match(formatPlazaNetworkError('ENOTFOUND api.arknightsprts.ggff.net'), /域名解析失败/);

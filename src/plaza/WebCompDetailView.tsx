@@ -51,7 +51,7 @@ import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from '../deskto
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from '../desktop/WorkshopMapPreview';
 import { prefetchCompComments, type PlazaSession } from '../shared/plazaApi';
 import { advanceMediaElementFallback } from '../shared/prtsEndpoints';
-import { extractCompFeaturedEquips, extractCovenantDisplayName } from './WebCompCard';
+import { extractCompFeaturedEquips, extractCovenantDisplayName, isOfficialPlazaComp } from './WebCompCard';
 
 function EquipmentText({ text }: { text: string }) {
   const pattern = new RegExp(
@@ -75,6 +75,195 @@ function normalizeOpKey(name: string): string {
 function stripMarkdownBold(text: string): string {
   if (!text || !text.includes('**')) return text;
   return text.replace(/\*\*([^*\n]+?)\*\*/g, '$1').replace(/\*\*/g, '');
+}
+
+const GENERIC_LOADOUT_FALLBACK = '按当前输出、生存与回转缺口补装备。';
+const CN_TIER_NUM = ['', '一', '二', '三', '四', '五', '六'];
+
+interface RoundTimelineRow {
+  round: number;
+  tier: number;
+  displayText: string;
+  fullText: string;
+}
+
+function splitDerivedPrefix(text: string): { derived: boolean; body: string } {
+  const m = /^【推导】\s*/.exec(text);
+  return m ? { derived: true, body: text.slice(m[0].length).trim() } : { derived: false, body: text.trim() };
+}
+
+function stripLeadingRoundOrPhase(body: string, round: number, phaseName: string): string {
+  let out = body.trim();
+  const roundPrefixRe = new RegExp(`^(?:R0?${round}|第?${round}回合)(?:\\s*[：:·\\-—|｜]\\s*|\\s+)`, 'i');
+  const m1 = roundPrefixRe.exec(out);
+  if (m1 && out.length - m1[0].length >= 4) {
+    out = out.slice(m1[0].length).trim();
+  }
+  if (phaseName && phaseName.length >= 2) {
+    const escapedPhase = phaseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const phaseRe = new RegExp(`^${escapedPhase}(?:\\s*[：:·\\-—|｜]\\s*|\\s+)`);
+    const m2 = phaseRe.exec(out);
+    if (m2 && out.length - m2[0].length >= 4) {
+      out = out.slice(m2[0].length).trim();
+    }
+  }
+  return out;
+}
+
+function stripSharedClausePrefix(text: string, peers: readonly string[]): string {
+  if (!text || peers.length === 0) return text;
+  let bestCut = 0;
+  for (const peer of peers) {
+    if (!peer || peer === text) continue;
+    let common = 0;
+    const limit = Math.min(text.length, peer.length);
+    while (common < limit && text[common] === peer[common]) common++;
+    if (common < 3) continue;
+    const slice = text.slice(0, common);
+    const strongDelim = /^(.{2,}?[：:·|｜]\s*)/.exec(slice);
+    const softDelim = common >= 5 ? /^(.{4,}?[；;。，,\s]+)/.exec(slice) : null;
+    const cut = Math.max(strongDelim?.[1].length ?? 0, softDelim?.[1].length ?? 0);
+    if (cut > bestCut && text.length - cut >= 4) {
+      bestCut = cut;
+    }
+  }
+  return bestCut > 0 ? text.slice(bestCut).trim() : text;
+}
+
+function extractRoundSpecificClause(clauses: readonly string[], round: number): string | null {
+  const exactRe = new RegExp(`(?:^|[^\\d~～\\-])(?:R0?${round}|第?${round}回合)(?!\\d|[~～\\-]\\d)`, 'i');
+  const rangeStartRe = new RegExp(`(?:^|[^\\d])(?:R0?${round}|${round})[~～\\-]\\d`, 'i');
+  for (const clause of clauses) {
+    if (exactRe.test(clause)) return clause;
+  }
+  for (const clause of clauses) {
+    if (rangeStartRe.test(clause)) return clause;
+  }
+  return null;
+}
+
+function mentionsOtherRound(text: string, round: number): boolean {
+  const matches = text.matchAll(/(?:R0?(\d{1,2})|第?(\d{1,2})回合)/gi);
+  for (const m of matches) {
+    const num = Number(m[1] || m[2]);
+    if (num >= 1 && num <= 15 && num !== round) return true;
+  }
+  return false;
+}
+
+function buildRoundTimelineRows(comp: MetaCompGuide): RoundTimelineRow[] {
+  const rawEntries = Array.from({ length: 15 }, (_, idx) => {
+    const round = idx + 1;
+    const rPace = getRecommendedPaceForRound(comp, round);
+    const fullText = stripMarkdownBold(rPace.currentAction || rPace.activePhaseName || '').trim();
+    const { derived, body } = splitDerivedPrefix(fullText);
+    const cleaned = stripLeadingRoundOrPhase(body || rPace.activePhaseName || '', round, rPace.activePhaseName);
+    return {
+      round,
+      tier: rPace.recommendedTier,
+      phaseName: rPace.activePhaseName,
+      fullText,
+      derived,
+      cleaned,
+    };
+  });
+
+  const phaseByName = new Map(comp.phases.map(p => [p.phaseName, p]));
+  const phaseGroups = new Map<string, typeof rawEntries>();
+  for (const entry of rawEntries) {
+    const list = phaseGroups.get(entry.phaseName) ?? [];
+    list.push(entry);
+    phaseGroups.set(entry.phaseName, list);
+  }
+
+  const usedSummaryByPhase = new Map<string, Set<string>>();
+
+  return rawEntries.map((entry, idx) => {
+    const group = phaseGroups.get(entry.phaseName) ?? [entry];
+    const distinctInGroup = [...new Set(group.map(g => g.cleaned).filter(Boolean))];
+    const prev = idx > 0 ? rawEntries[idx - 1] : null;
+    const isTierUp = prev !== null && entry.tier > prev.tier;
+    const phase = phaseByName.get(entry.phaseName);
+    let summary = entry.cleaned;
+
+    if (distinctInGroup.length > 1) {
+      summary = stripSharedClausePrefix(summary, distinctInGroup);
+      summary = stripLeadingRoundOrPhase(summary, entry.round, entry.phaseName);
+    } else if (group.length > 1) {
+      const rawClauses: string[] = [];
+      for (const line of phase?.keyActions ?? []) {
+        const cleanLine = stripMarkdownBold(line).replace(/^【推导】\s*/, '').trim();
+        if (!cleanLine) continue;
+        for (const seg of cleanLine.split(/[。；;\n]+/)) {
+          const t = seg.trim();
+          if (t) rawClauses.push(t);
+          for (const sub of t.split(/[，,]+/)) {
+            const st = sub.trim();
+            if (st && st !== t) rawClauses.push(st);
+          }
+        }
+      }
+      for (const seg of entry.cleaned.split(/[。；;\n]+/)) {
+        const t = seg.trim();
+        if (t && !rawClauses.includes(t)) rawClauses.push(t);
+      }
+
+      const used = usedSummaryByPhase.get(entry.phaseName) ?? new Set<string>();
+      usedSummaryByPhase.set(entry.phaseName, used);
+
+      const roundClause = extractRoundSpecificClause(rawClauses, entry.round);
+      const isFirstInGroup = group[0].round === entry.round;
+
+      if (roundClause && (!isFirstInGroup || roundClause.length < entry.cleaned.length)) {
+        summary = stripLeadingRoundOrPhase(roundClause, entry.round, entry.phaseName);
+      } else if (isFirstInGroup) {
+        summary = entry.cleaned.split(/[。；;\n]/)[0]?.trim() || entry.cleaned;
+      } else if (isTierUp) {
+        const tierPat = new RegExp(`(?:升|上|拉|进|到|点)?(?:${entry.tier}|${CN_TIER_NUM[entry.tier] ?? ''})本`);
+        const tierClause = rawClauses.find(c => tierPat.test(c) && !used.has(c) && !mentionsOtherRound(c, entry.round));
+        if (tierClause) {
+          summary = tierClause;
+        } else {
+          const extraLine = (phase?.keyActions ?? [])
+            .map(l => stripMarkdownBold(l).replace(/^【推导】\s*/, '').trim())
+            .find(l => l && l !== entry.cleaned && !used.has(l) && !mentionsOtherRound(l, entry.round));
+          summary = extraLine
+            ? `升${entry.tier}本 · ${extraLine}`
+            : `升${entry.tier}本 · ${phase?.covenantTarget || entry.phaseName || summary}`;
+        }
+      } else {
+        const extraAction = (phase?.keyActions ?? [])
+          .map(l => stripMarkdownBold(l).replace(/^【推导】\s*/, '').trim())
+          .find(l => l && l !== entry.cleaned && !used.has(l) && !mentionsOtherRound(l, entry.round));
+        if (extraAction) {
+          summary = extraAction;
+        } else {
+          const extraClause = entry.cleaned
+            .split(/[。；;，,]+/)
+            .map(s => s.trim())
+            .find(s => s.length >= 4 && !used.has(s) && !mentionsOtherRound(s, entry.round));
+          if (extraClause && extraClause !== entry.cleaned) {
+            summary = extraClause;
+          } else if (group[group.length - 1].round === entry.round && phase?.covenantTarget && !used.has(`阶段目标：${phase.covenantTarget}`)) {
+            summary = `阶段目标：${phase.covenantTarget}`;
+          } else {
+            summary = `延续「${entry.phaseName || `${entry.tier}本`}」运营节奏`;
+          }
+        }
+      }
+      used.add(summary);
+      const leadPiece = summary.split(/[，,]+/)[0]?.trim();
+      if (leadPiece) used.add(leadPiece);
+    }
+
+    const displayText = entry.derived ? `【推导】${summary}` : summary;
+    return {
+      round: entry.round,
+      tier: entry.tier,
+      displayText,
+      fullText: entry.fullText || summary,
+    };
+  });
 }
 
 export interface WebCompDetailViewProps {
@@ -231,8 +420,15 @@ export function WebCompDetailView({
   );
   const fullBlockedReasonsText = evaluation.blockedReasons.join('；');
   const currentRoundActionText = stripMarkdownBold(pace.currentAction || comp.strategistTip || pace.activePhaseName);
+  const timelineRows = useMemo(() => buildRoundTimelineRows(comp), [comp]);
+  const rawLoadout = stripMarkdownBold(loadoutSummary(comp)).trim();
+  const cleanHighlight = stripMarkdownBold(comp.coreHighlight || '').trim();
+  const hasSubstantialGuideBody = Boolean(cleanHighlight) || comp.equipmentTips.some(t => t.trim().length > 0);
+  const showLoadoutLine = Boolean(rawLoadout) && !(rawLoadout === GENERIC_LOADOUT_FALLBACK && hasSubstantialGuideBody);
+  const showHighlightLine = Boolean(cleanHighlight) && (!showLoadoutLine || cleanHighlight !== rawLoadout);
 
   const isLocalOnly = comp.sourceKind === 'custom' && !comp.cloudCompId;
+  const isOfficialPlaza = comp.sourceKind === 'plaza' && isOfficialPlazaComp(comp);
   const seq = resolveCompSequence(comp.seasonId);
 
   useEffect(() => {
@@ -408,7 +604,11 @@ export function WebCompDetailView({
               {comp.difficulty}
             </span>
             <span className="wd-author-tag">
-              {comp.authorNickname ? `作者：@${comp.authorNickname}` : 'PRTS 官方精选公式'}
+              {isOfficialPlaza
+                ? 'PRTS 官方精选'
+                : comp.authorNickname
+                  ? `作者：@${comp.authorNickname}`
+                  : 'PRTS 官方精选公式'}
             </span>
             <StrategyBadge text={comp.strategist} detailed={false} />
           </div>
@@ -612,13 +812,19 @@ export function WebCompDetailView({
               </div>
             )}
 
-            <div className="wd-loadout-box">
-              <strong>核心思路总结：</strong>
-              <p><EquipmentText text={stripMarkdownBold(loadoutSummary(comp))} /></p>
-              {comp.coreHighlight && comp.coreHighlight !== loadoutSummary(comp) && (
-                <p className="wd-core-highlight">{stripMarkdownBold(comp.coreHighlight)}</p>
-              )}
-            </div>
+            {(showLoadoutLine || showHighlightLine) && (
+              <div className="wd-loadout-box">
+                <strong>核心思路总结：</strong>
+                {showLoadoutLine && (
+                  <p><EquipmentText text={rawLoadout} /></p>
+                )}
+                {showHighlightLine && (
+                  <p className={showLoadoutLine ? 'wd-core-highlight' : undefined}>
+                    <EquipmentText text={cleanHighlight} />
+                  </p>
+                )}
+              </div>
+            )}
 
             {comp.equipmentTips.length > 0 && (
               <ul className="wd-actions-list">
@@ -737,21 +943,21 @@ export function WebCompDetailView({
             </div>
 
             <div className="wd-pace-list" aria-label="R1到R15完整回合轴">
-              {Array.from({ length: 15 }, (_, i) => i + 1).map(r => {
-                const rPace = getRecommendedPaceForRound(comp, r);
-                const isCur = r === round;
+              {timelineRows.map(row => {
+                const isCur = row.round === round;
                 return (
                   <button
-                    key={r}
+                    key={row.round}
                     type="button"
                     className={`wd-pace-row${isCur ? ' is-active' : ''}`}
                     aria-pressed={isCur}
-                    onClick={() => onRound(r)}
+                    title={row.fullText}
+                    onClick={() => onRound(row.round)}
                   >
-                    <span className="wd-pace-r">R{r}</span>
-                    <span className="wd-pace-lv">{rPace.recommendedTier}本</span>
+                    <span className="wd-pace-r">R{row.round}</span>
+                    <span className="wd-pace-lv">{row.tier}本</span>
                     <span className="wd-pace-text">
-                      <DerivedText text={stripMarkdownBold(rPace.currentAction || rPace.activePhaseName)} />
+                      <DerivedText text={row.displayText} />
                     </span>
                   </button>
                 );
@@ -871,21 +1077,21 @@ export function WebCompDetailView({
             )}
 
             <div className="wd-mobile-sheet-pace" aria-label="R1到R15完整回合轴">
-              {Array.from({ length: 15 }, (_, i) => i + 1).map(r => {
-                const rPace = getRecommendedPaceForRound(comp, r);
-                const isCur = r === round;
+              {timelineRows.map(row => {
+                const isCur = row.round === round;
                 return (
                   <button
-                    key={r}
+                    key={row.round}
                     type="button"
                     className={`wd-pace-row${isCur ? ' is-active' : ''}`}
                     aria-pressed={isCur}
-                    onClick={() => onRound(r)}
+                    title={row.fullText}
+                    onClick={() => onRound(row.round)}
                   >
-                    <span className="wd-pace-r">R{r}</span>
-                    <span className="wd-pace-lv">{rPace.recommendedTier}本</span>
+                    <span className="wd-pace-r">R{row.round}</span>
+                    <span className="wd-pace-lv">{row.tier}本</span>
                     <span className="wd-pace-text">
-                      <DerivedText text={stripMarkdownBold(rPace.currentAction || rPace.activePhaseName)} />
+                      <DerivedText text={row.displayText} />
                     </span>
                   </button>
                 );

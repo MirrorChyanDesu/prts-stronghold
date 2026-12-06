@@ -323,10 +323,15 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-afdian-card {
   box-shadow: 0 10px 28px var(--wpt-shadow);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-afdian-card:hover {
-  border-color: var(--wpt-accent);
+  border-top-color: var(--wpt-accent);
+  border-right-color: var(--wpt-accent);
+  border-bottom-color: var(--wpt-accent);
+  border-left-color: var(--wpt-accent);
+  box-shadow: 0 14px 32px var(--wpt-shadow);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-afdian-bg-fx {
   background-image: var(--wpt-grid-bg);
+  background-size: var(--wpt-grid-size);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-afdian-badge {
   border-color: var(--wpt-accent-border);
@@ -346,6 +351,14 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-afdian-cta {
   border-color: var(--wp-yellow);
   background: var(--wp-yellow);
   color: var(--wp-yellow-ink);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-afdian-card:hover .wp-afdian-cta {
+  border-color: var(--wp-yellow-hover);
+  background: var(--wp-yellow-hover);
+  color: var(--wp-yellow-ink);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"])[data-motion="on"] .wp-afdian-card:hover .wp-afdian-mascot {
+  filter: drop-shadow(0 12px 20px var(--wpt-shadow));
 }
 
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-quick-finder.wp-hero-console {
@@ -566,6 +579,15 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) :is(
   background: var(--wpt-canvas);
   border-color: var(--wpt-line);
 }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-ch1-card.is-optimal { border-top-color: #34d399; }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-ch1-card.is-degraded { border-top-color: #fbbf24; }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-ch1-card.is-blocked { border-top-color: #f87171; }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-matrix-col.is-gold { border-top: 2px solid var(--wp-yellow); }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-matrix-col.is-cyan { border-top: 2px solid var(--wpt-accent); }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-matrix-col.is-emerald { border-top: 2px solid #34d399; }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-matrix-col.is-slate { border-top: 2px solid var(--wpt-info); }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-dl-channel-card.is-quark { border-top: 2px solid var(--wp-yellow); }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-dl-channel-card.is-qq { border-top: 2px solid var(--wpt-accent); }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-wiki-entry:hover {
   border-color: var(--wpt-accent);
 }
@@ -709,6 +731,11 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wc-foot {
   background: var(--wpt-canvas);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wc-enter {
+  color: var(--wp-yellow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wc-source.is-official {
+  border-color: var(--wp-yellow);
+  background: rgba(235, 185, 53, 0.16);
   color: var(--wp-yellow);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-stage-block.is-current-round,
@@ -897,7 +924,14 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-notice-badge {
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-notice-text {
   color: var(--wpt-text);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-notice-btn.is-detail,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-notice-lead:hover .wp-notice-text {
+  color: var(--wpt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-notice-btn.is-detail {
+  background: var(--wpt-surface-2);
+  border-color: var(--wpt-accent-border);
+  color: var(--wpt-text);
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-notice-close {
   background: var(--wpt-surface-2);
   border-color: var(--wpt-line);
@@ -948,6 +982,21 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-dl-platform {
   background: var(--wpt-canvas);
   border-color: var(--wpt-line);
   color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-shell .desktop-dialog .w-textarea,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-share-textarea {
+  background: var(--wpt-canvas);
+  border-color: var(--wpt-line);
+  color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-shell .desktop-dialog .w-textarea::placeholder,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-share-textarea::placeholder {
+  color: var(--wpt-text-muted);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-shell .desktop-dialog .w-textarea:focus,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-share-textarea:focus {
+  border-color: var(--wpt-accent);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45), 0 0 0 2px var(--wpt-accent-soft);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .p-auth-tabs button[aria-selected="true"] {
   border-color: var(--wpt-accent);
@@ -1134,4 +1183,133 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wb-admin-badge {
   border-color: var(--wp-yellow);
   background: var(--wp-yellow);
   color: var(--wp-yellow-ink);
+}
+
+/* ==================== ENDFIELD (工业黑金) THEME PARITY ==================== */
+html[data-theme="endfield"] .wp-afdian-card {
+  border: 1px solid #35373c;
+  border-left: 4px solid #ffe600;
+  background:
+    radial-gradient(circle at 86% 22%, rgba(255, 230, 0, 0.14), transparent 56%),
+    radial-gradient(circle at 12% 88%, rgba(255, 250, 0, 0.06), transparent 54%),
+    linear-gradient(135deg, #121316 0%, #191b20 100%);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.52);
+}
+
+html[data-theme="endfield"] .wp-afdian-card:hover {
+  border-top-color: rgba(255, 230, 0, 0.72);
+  border-right-color: rgba(255, 230, 0, 0.72);
+  border-bottom-color: rgba(255, 230, 0, 0.72);
+  border-left-color: #fffa00;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.6), 0 0 22px rgba(255, 230, 0, 0.14);
+}
+
+html[data-theme="endfield"] .wp-afdian-bg-fx {
+  background-image:
+    linear-gradient(to right, rgba(255, 230, 0, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 230, 0, 0.065) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+html[data-theme="endfield"] .wp-afdian-badge {
+  border-color: rgba(255, 230, 0, 0.52);
+  background: rgba(255, 230, 0, 0.12);
+  color: #fff59d;
+}
+
+html[data-theme="endfield"] .wp-afdian-badge svg {
+  color: #ffe600;
+}
+
+html[data-theme="endfield"] .wp-afdian-title {
+  color: #f8fafc;
+}
+
+html[data-theme="endfield"] .wp-afdian-desc {
+  color: #b8c2ce;
+}
+
+html[data-theme="endfield"] .wp-afdian-cta {
+  border-color: #ffe600;
+  background: #ffe600;
+  color: #141518;
+}
+
+html[data-theme="endfield"] .wp-afdian-card:hover .wp-afdian-cta {
+  border-color: #fffa00;
+  background: #fffa00;
+  color: #0b0c0e;
+  box-shadow: 0 6px 18px rgba(255, 230, 0, 0.28);
+}
+
+html[data-theme="endfield"][data-motion="on"] .wp-afdian-card:hover .wp-afdian-mascot {
+  filter: drop-shadow(0 12px 20px rgba(255, 230, 0, 0.26));
+}
+
+html[data-theme="endfield"] .wp-quick-finder.wp-hero-console {
+  position: relative;
+  padding-top: 46px;
+  border: 1px solid #3c3f46;
+  border-top: 2px solid #ffe600;
+  background: rgba(18, 19, 22, 0.95);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.56);
+}
+
+html[data-theme="endfield"] .wp-quick-finder.wp-hero-console::before {
+  content: "ENDFIELD // 工业黑金战术终端";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 30px;
+  padding: 0 64px 0 12px;
+  display: flex;
+  align-items: center;
+  background: linear-gradient(90deg, #17181c 0%, #24262d 66%, #181a1f 100%);
+  border-bottom: 1px solid rgba(255, 230, 0, 0.62);
+  color: #ffe600;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  box-sizing: border-box;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-theme="endfield"] .wp-quick-finder.wp-hero-console::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 9px;
+  height: 9px;
+  background: #ffe600;
+  box-shadow: -15px 0 0 #18d1ff, -30px 0 0 #6b7280;
+  pointer-events: none;
+}
+
+@media (max-width: 720px) {
+  html[data-theme="endfield"] .wp-quick-finder.wp-hero-console {
+    padding: 42px 12px 12px;
+  }
+}
+
+html[data-theme="endfield"] .wp-shell .desktop-dialog .w-textarea,
+html[data-theme="endfield"] .wp-share-textarea {
+  background: #0b0c0e;
+  border-color: #3f424a;
+  color: #f3f4f6;
+}
+
+html[data-theme="endfield"] .wp-shell .desktop-dialog .w-textarea::placeholder,
+html[data-theme="endfield"] .wp-share-textarea::placeholder {
+  color: #8b95a5;
+}
+
+html[data-theme="endfield"] .wp-shell .desktop-dialog .w-textarea:focus,
+html[data-theme="endfield"] .wp-share-textarea:focus {
+  border-color: #ffe600;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45), 0 0 0 2px rgba(255, 230, 0, 0.24);
 }

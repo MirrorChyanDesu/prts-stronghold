@@ -453,8 +453,8 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                     }}
                   >
                     <span className="d-comp-switcher-item-title">{ev.comp.title}</span>
-                    <span className={`d-comp-switcher-score is-${ev.status}`}>
-                      {ev.statusLabel} · {ev.score}
+                    <span className={`d-comp-switcher-score is-${ev.status}`} title={ev.statusLabel}>
+                      {ev.statusLabel.includes(String(ev.score)) ? ev.statusLabel : `${ev.statusLabel} · ${ev.score}分`}
                     </span>
                   </button>
                 );

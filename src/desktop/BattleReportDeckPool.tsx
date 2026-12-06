@@ -875,7 +875,7 @@ export function BattleReportDeckPool({
               type="search"
               value={query}
               onChange={e => setQuery(e.target.value)}
-              placeholder={browseTab === 'operators' ? '搜干员 / 拼音 / 俗称 / 盟约…' : '搜装备名称…'}
+              placeholder={browseTab === 'operators' ? '搜干员/拼音/俗称/盟约' : '搜装备名称'}
             />
           </label>
         </div>

@@ -317,6 +317,14 @@ function downloadJsonFile(filename: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
+function stripStraightQuotes(raw: string): string {
+  return raw.replace(/"+/g, '').trim();
+}
+
+function stripCardOpQuotes(raw: string): string {
+  return raw.replace(/["“”'‘’]+/g, '').trim();
+}
+
 const WorkshopPoolOperatorCard = React.memo(function WorkshopPoolOperatorCard({
   op,
   coreCovenants,
@@ -357,7 +365,7 @@ const WorkshopPoolOperatorCard = React.memo(function WorkshopPoolOperatorCard({
       <div className="w-pool-card-meta">
         <div className="w-pool-card-name">
           <span className="w-tier-tag" data-tier={op.tier}>{op.tierRoman}</span>
-          <span className="w-pool-op-name">{op.name}</span>
+          <span className="w-pool-op-name">{stripCardOpQuotes(op.name)}</span>
         </div>
         <PlanACovenantPills
           covenants={op.covenants}
@@ -2628,7 +2636,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
 
                       <div className="w-unit-card-bottom">
                         <div className="w-unit-card-info">
-                          <strong title={unit.opId}>{unit.opId}</strong>
+                          <strong title={stripCardOpQuotes(unit.opId)}>{stripCardOpQuotes(unit.opId)}</strong>
                           {opEntry?.covenants.length ? (
                             <PlanACovenantPills
                               covenants={opEntry.covenants}
@@ -2658,8 +2666,8 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                       </div>
 
                       {unit.note && (
-                        <div className="w-unit-note" title={unit.note}>
-                          {unit.note}
+                        <div className="w-unit-note" title={stripStraightQuotes(unit.note)}>
+                          {stripStraightQuotes(unit.note)}
                         </div>
                       )}
                     </div>
@@ -3918,11 +3926,11 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                 {savedLineups.map(item => (
                   <div key={item.id} className="w-template-card">
                     <div className="w-template-card-head">
-                      <strong>{item.title || '未命名阵容'}</strong>
+                      <strong>{stripStraightQuotes(item.title || '未命名阵容')}</strong>
                       <span className="w-custom-badge">{item.category}</span>
                     </div>
                     <small>
-                      {item.strategist || '无指定策略家'} · {item.stages.length} 阶段 · 更新于 {formatHHMM(item.updatedAt) || '近期'}
+                      {stripStraightQuotes(item.strategist || '无指定策略家')} · {item.stages.length} 阶段 · 更新于 {formatHHMM(item.updatedAt) || '近期'}
                     </small>
                     <div className="w-modal-actions" style={{ marginTop: 4 }}>
                       <button
@@ -4020,7 +4028,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
             <div className="w-template-section">
               <div className="w-template-section-head">
                 <span>序列 I 最新社区阵容 ({seq1PlazaComps.length})</span>
-                <small>仅展示 V3_1_1 最新版本阵容</small>
+                <small>仅展示序列 I 当前赛季阵容</small>
               </div>
               <div ref={officialTemplatesListDragRef} className="w-template-list w-scroll w-drag-scroll">
                 {seq1PlazaComps.length === 0 ? (
@@ -4046,11 +4054,11 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                       }}
                     >
                       <div className="w-template-card-head">
-                        <strong>{comp.title}</strong>
+                        <strong>{stripStraightQuotes(comp.title)}</strong>
                         <span className="w-mode-badge is-derived">{comp.difficulty}</span>
                       </div>
-                      <small>{comp.covenants.join(' · ')}</small>
-                      <small>{comp.strategist || '通用策略'} · {comp.phases.length} 阶段</small>
+                      <small>{comp.covenants.map(stripStraightQuotes).join(' · ')}</small>
+                      <small>{stripStraightQuotes(comp.strategist || '通用策略')} · {comp.phases.length} 阶段</small>
                     </button>
                   ))
                 )}
@@ -4820,7 +4828,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                     <div className="w-pool-card-meta">
                       <div className="w-pool-card-name">
                         <span className="w-tier-tag" data-tier={op.tier}>{op.tierRoman}</span>
-                        <span className="w-pool-op-name">{op.name}</span>
+                        <span className="w-pool-op-name">{stripCardOpQuotes(op.name)}</span>
                       </div>
                       <PlanACovenantPills
                         covenants={op.covenants}

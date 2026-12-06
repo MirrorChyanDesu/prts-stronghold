@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Heart, Skull } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { REPORT_SEATS, roundMetrics, type BattleReport } from './battleReportData';
@@ -7,6 +7,8 @@ import { seatDisplayText } from './BattleReportPanels';
 import type { ReportSeat } from './battleReports';
 import { isSoloMode } from './combatTelemetry';
 import { formatCovenantsTooltip, visibleSeatCovenants } from './covenantBonds';
+import { useDesktopTheme } from './desktopTheme';
+import { contrastInkForHex, getThemeChartPalette } from './prtsChartKit';
 
 export interface SeatTelemetryStripProps {
   report: BattleReport;
@@ -103,6 +105,27 @@ export function SeatTelemetryStrip({
   };
 
   const isLiteBrand = PRODUCT_BRAND.mode === 'telemetry';
+  const themeId = useDesktopTheme();
+  const chart = getThemeChartPalette(themeId);
+  const accentColor = themeId === 'protocol'
+    ? '#1de2b0'
+    : themeId === 'ursus'
+      ? '#f29b24'
+      : themeId === 'closure'
+        ? (isLiteBrand ? '#1cf2ff' : '#ffd83d')
+        : (isLiteBrand ? '#22d3ee' : '#ffe600');
+  const accentFg = contrastInkForHex(accentColor);
+  const assistColor = chart.blue;
+  const assistFg = contrastInkForHex(assistColor);
+  const stripStyle = {
+    ['--u-accent' as string]: accentColor,
+    ['--u-accent-fg' as string]: accentFg,
+    ['--u-assist' as string]: assistColor,
+    ['--u-assist-fg' as string]: assistFg,
+    ['--u-warn' as string]: chart.ochre,
+    ['--u-danger' as string]: chart.crimson,
+    ['--u-safe' as string]: chart.sage,
+  } as CSSProperties;
 
   return (
     <section
@@ -110,6 +133,8 @@ export function SeatTelemetryStrip({
       data-layout={solo ? 'solo' : layout}
       data-compact={compact}
       data-brand={isLiteBrand ? 'lite' : 'full'}
+      data-theme={themeId}
+      style={stripStyle}
       aria-label={solo ? '单兵实时态势' : '四席实时态势'}
     >
       {showScopeBar && (

@@ -122,6 +122,33 @@ test('version display labels format builtin and hot patches consistently', () =>
   assert.equal(formatTriggerVersionLabel('2.4.0-p35', '2.4.0', 'stable'), 'v2.4.0·P35');
 });
 
+test('version display labels safely guard missing or undefined nativeVersion/uiVersion without emitting vundefined', () => {
+  assert.equal(formatTriggerVersionLabel(undefined, undefined, 'builtin'), '');
+  assert.equal(formatTriggerVersionLabel('', '', 'builtin'), '');
+  assert.equal(formatTriggerVersionLabel(null, null, 'stable'), '');
+  assert.equal(formatTriggerVersionLabel('   ', '   ', 'builtin'), '');
+  assert.equal(formatTriggerVersionLabel('3.1.2-p4', undefined, 'stable'), 'v3.1.2·P4');
+  assert.equal(formatTriggerVersionLabel('3.1.2-p4', '', 'stable'), 'v3.1.2·P4');
+  assert.equal(formatTriggerVersionLabel('3.1.2', undefined, 'builtin'), 'v3.1.2');
+  assert.equal(formatTriggerVersionLabel(undefined, '3.1.2', 'builtin'), 'v3.1.2');
+  assert.equal(formatTriggerVersionLabel('custom-hotfix', undefined, 'stable'), 'vcustom-hotfix');
+
+  assert.equal(formatUiVersionLabel(undefined, undefined, 'builtin'), '');
+  assert.equal(formatUiVersionLabel('', '', 'stable'), '');
+  assert.equal(formatUiVersionLabel('3.1.2-p4', undefined, 'stable'), 'v3.1.2 · 补丁 P4');
+  assert.equal(formatUiVersionLabel(undefined, '3.1.2', 'builtin'), 'v3.1.2');
+
+  for (const out of [
+    formatTriggerVersionLabel(undefined, undefined, 'builtin'),
+    formatTriggerVersionLabel('3.1.2-p4', undefined, 'stable'),
+    formatUiVersionLabel(undefined, undefined, 'builtin'),
+    formatUiVersionLabel('3.1.2-p4', undefined, 'stable'),
+  ]) {
+    assert.doesNotMatch(out, /undefined|null/i);
+    assert.notEqual(out, 'v');
+  }
+});
+
 test('MobileHotUpdateControl enables overlay dialog with is-overlay class unless silent is true', () => {
   withMockMobileUpdateBrowser({ search: '?overlay=1' }, () => {
     const overlayHtml = renderToStaticMarkup(

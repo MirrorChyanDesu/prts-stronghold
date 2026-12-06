@@ -36,6 +36,10 @@ test('tacticalRadio exposes 4 built-in clips and valid defaults for BP and Prep 
   assert.equal(isSlotCustomized('bp', defaultSlotConfig('bp')), false);
   assert.equal(isSlotCustomized('bp', { ...defaultSlotConfig('bp'), presetId: 'clip2' }), true);
   assert.equal(isSlotCustomized('prep', { ...defaultSlotConfig('prep'), source: 'custom', customName: 'my.mp3' }), true);
+
+  for (const slot of RADIO_SLOTS) {
+    assert.doesNotMatch(slot.triggerDesc, /300\s*载入帧|special_prep|\b(?:prep|boss|self|assist)\b/i);
+  }
 });
 
 test('restoreRadioConfig sanitizes corrupt JSON and preserves valid custom slot metadata', () => {

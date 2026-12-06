@@ -512,8 +512,11 @@ export default function TelemetryMobileApp() {
                       <tr>
                         <th style={{ textAlign: 'left' }}>回合</th>
                         {(capture?.seats ?? []).map(s => (
-                          <th key={s.seat} style={{ color: s.isSelf ? '#22d3ee' : undefined }}>
-                            {s.isSelf ? '我·' : ''}{s.name.slice(0, 5)}
+                          <th key={s.seat} className={s.isSelf ? 'is-self-col' : undefined} title={s.name}>
+                            <span className="mlite-matrix-seat-head">
+                              {s.isSelf && <em className="mlite-matrix-me">我·</em>}
+                              <span className="mlite-matrix-seat-name">{s.name}</span>
+                            </span>
                           </th>
                         ))}
                       </tr>
@@ -529,7 +532,7 @@ export default function TelemetryMobileApp() {
                               {cell.assisted === 0 && cell.leaked === 0 ? (
                                 <span style={{ color: '#475569' }}>0</span>
                               ) : (
-                                <span style={{ display: 'inline-flex', gap: 4, justifyContent: 'center' }}>
+                                <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '2px 4px', justifyContent: 'center' }}>
                                   {cell.assisted > 0 && <b style={{ color: '#67e8f9' }}>兜+{cell.assisted}</b>}
                                   {cell.leaked > 0 && (
                                     <b style={{ color: cell.escaped > 0 ? '#ff8080' : '#fbbf24' }}>
@@ -555,7 +558,7 @@ export default function TelemetryMobileApp() {
               <summary>手动记牌战报（旧版备用）</summary>
               <div className="mlite-legacy-manual-report-body">
                 <Suspense fallback={<div style={{ padding: 16 }}>正在载入战报…</div>}>
-                  <MatchReport sharedLanSync={lanSync} hasActiveComp={false} />
+                  <MatchReport sharedLanSync={lanSync} hasActiveComp={false} embedded />
                 </Suspense>
               </div>
             </details>

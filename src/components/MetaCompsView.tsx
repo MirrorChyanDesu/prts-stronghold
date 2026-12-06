@@ -375,6 +375,10 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
     () => (props.plazaComps ?? []).filter(comp => resolveCompSequence(comp.seasonId) === 'seq1').length,
     [props.plazaComps],
   );
+  const cachedCount = useMemo(
+    () => (props.plazaComps ?? []).filter(comp => resolveCompSequence(comp.seasonId) === sequence).length,
+    [props.plazaComps, sequence],
+  );
 
   return <main className="desktop-page" hidden={!props.visible}>
     <div className="d-picker" data-testid="desktop-picker" hidden={stage !== 'picker'}>
@@ -705,7 +709,11 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
           </div>
           {props.plazaSyncError && onlyOnlineSelected && filtered.length > 0 && (
             <div className="d-plaza-sync-alert" role="alert">
-              <span>线上刷新失败（当前展示本地缓存）：{props.plazaSyncError}</span>
+              <span>
+                {cachedCount > 0
+                  ? `线上刷新失败（当前展示本地缓存）：${props.plazaSyncError}`
+                  : `线上刷新失败：${props.plazaSyncError}`}
+              </span>
               {props.onRefreshPlaza && (
                 <button type="button" className="d-button d-small" disabled={props.plazaSyncing} onClick={props.onRefreshPlaza}>
                   <RefreshCw size={11} className={props.plazaSyncing ? 'p-spin' : undefined} />

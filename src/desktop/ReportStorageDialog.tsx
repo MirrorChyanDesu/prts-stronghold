@@ -12,14 +12,20 @@ export function ReportStorageButton({
   history,
   onSelect,
   compact = false,
+  hasLive = false,
 }: {
   storage: ReportStorageController;
   history: ReportRecord[];
   onSelect?(key: string): void;
   compact?: boolean;
+  hasLive?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const count = storage.config?.count ?? history.length;
+  const archivedCount = history.length;
+  const unarchivedLiveCount = Math.max(
+    hasLive ? 1 : 0,
+    (storage.config?.count ?? 0) - archivedCount,
+  );
 
   return (
     <>
@@ -31,7 +37,7 @@ export function ReportStorageButton({
       >
         <FolderCog size={13} />
         <span>战报目录</span>
-        {count > 0 && <em className="d-storage-count">{count}</em>}
+        {archivedCount > 0 && <em className="d-storage-count">{archivedCount}</em>}
       </button>
 
       {open && (
@@ -98,10 +104,19 @@ export function ReportStorageButton({
 
             <div className="d-storage-list-wrap">
               <div className="d-storage-list-head">
-                <span>已归档本地战报（{history.length} 局）</span>
+                <span>已归档本地战报（{archivedCount} 局）</span>
+                {unarchivedLiveCount > 0 && (
+                  <small className="d-storage-live-note">
+                    另有 {unarchivedLiveCount} 局进行中对局已实时防丢落盘，结束后自动归入列表
+                  </small>
+                )}
               </div>
-              {history.length === 0 ? (
-                <div className="d-storage-empty">暂无已归档历史战报，完成对局或切换新局后会自动保存在此。</div>
+              {archivedCount === 0 ? (
+                <div className="d-storage-empty">
+                  {unarchivedLiveCount > 0
+                    ? '当前进行中的对局已实时防丢保存至本地目录；待对局结束或开启新局后，将自动归档显示在此列表。'
+                    : '暂无已归档历史战报，完成对局或切换新局后会自动保存在此。'}
+                </div>
               ) : (
                 <ul className="d-storage-list">
                   {history.map(item => (

@@ -181,7 +181,7 @@ test('the document keeps text literal, all links, enemy ranks and deterministic 
   assert.doesNotMatch(html, /<b title="昵称">|另有队友间兜底/);
   assert.match(html, /class="enemy boss"><span>鼠王<\/span><b>×1/);
   assert.match(html, /class="enemy elite"><span>重装防御者<\/span><b>×3/);
-  assert.match(html, /content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"/);
+  assert.match(html, /content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"/);
   assert.match(html, /@media print/);
   assert.doesNotMatch(html, /<script\b|<link\b|\bsrc=|https?:\/\//i);
   for (const link of r.rounds[8].links) assert.ok(html.includes(link));
@@ -339,5 +339,101 @@ test('renderBattleReportHtml synchronizes theme attributes, vivid SVG chart pale
       const seatColors = [1, 2, 3, 4].map(s => resolveSeatChartColor(palette, s, s === selfSeat));
       assert.equal(new Set(seatColors).size, 4, `expected 4 distinct seat colors for ${themeId} self=${selfSeat}`);
     }
+  }
+});
+
+test('export retains 10-operator deployedTotal (+N badge), splits Boss HP labels, aligns Section 03 seat colors, and syncs protocol swatches', () => {
+  const base = demoReport('coop_boss') as Record<string, any>;
+  const raw = {
+    ...base,
+    players: {
+      1: '二十四字符超级无敌战术指挥官一号玩家测试',
+      2: '二十四字符超级无敌战术指挥官二号玩家测试',
+      3: '三号队员',
+      4: '四号队员',
+    },
+    rounds: {
+      ...base.rounds,
+      14: {
+        ...base.rounds[14],
+        boss_hp: 10_000_000,
+        boss_damage: { 1: 4_500_000, 2: 1_550_000, 3: 650_000, 4: 200_000 },
+        boss_status: 'settlement',
+      },
+    },
+    lineups: {
+      1: {
+        round: 14,
+        shop_level: 6,
+        deployed_count: 10,
+        deployed: Array.from({ length: 10 }, (_, idx) => ({
+          inst_id: idx + 1,
+          char_id: `char_test_${idx}`,
+          name: `测试干员${idx + 1}`,
+          tier: 4,
+          is_golden: idx < 2,
+        })),
+        bench: [],
+        equips: [],
+        shop_goods: [],
+        squad: [],
+      },
+    },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'protocol_wire',
+      coverage: 'protocol',
+      logic_seconds: 120,
+      team_total_damage: 6_000_000,
+      team_total_healing: 100_000,
+      operators: [
+        { char_id: 'char_4046_ebnhlz', name: '黑键', seat: 1, on_field: true, total_damage: 3_000_000, summon_damage: 0, physical: 0, arts: 3_000_000, true: 0, elemental: 0, healing: 0, active_dps: 25_000, pulse_dps: null, span_dps: 25_000, active_seconds: 120, presence_seconds: 120, hits: 10, share_ratio: 0.5, children: [] },
+        { char_id: 'char_4064_mlynar', name: '玛恩纳', seat: 2, on_field: true, total_damage: 2_000_000, summon_damage: 0, physical: 2_000_000, arts: 0, true: 0, elemental: 0, healing: 0, active_dps: 16_667, pulse_dps: null, span_dps: 16_667, active_seconds: 120, presence_seconds: 120, hits: 10, share_ratio: 0.333, children: [] },
+        { char_id: 'char_180_amgoat', name: '艾雅法拉', seat: 3, on_field: true, total_damage: 1_000_000, summon_damage: 0, physical: 0, arts: 1_000_000, true: 0, elemental: 0, healing: 0, active_dps: 8_333, pulse_dps: null, span_dps: 8_333, active_seconds: 120, presence_seconds: 120, hits: 10, share_ratio: 0.167, children: [] },
+      ],
+      rounds: {},
+    },
+  };
+
+  const r = summary(raw, false);
+  // 10-operator lineup preserves full deployedTotal and displays 8 avatars + +2 badge
+  assert.equal(r.players[0].deployedTotal, 10);
+  assert.equal(r.players[0].deployed.length, 8);
+
+  const protocolPalette = getThemeChartPalette('protocol');
+  const html = renderBattleReportHtml(
+    r,
+    `${css}\n@font-face{font-family:"MiSans";src:url("data:font/woff2;base64,d09GMg==") format("woff2");}`,
+    STRONGHOLD_REPORT_BRAND,
+    undefined,
+    'protocol',
+    true,
+  );
+
+  // Offline HTML allows data: fonts and embeds woff2 slice with zero external links
+  assert.match(html, /font-src data:/);
+  assert.match(html, /data:font\/woff2;base64,d09GMg==/);
+  assert.doesNotMatch(html, /<script\b|<link\b|\bsrc=|https?:\/\//i);
+
+  // +2 overflow badge for 10 deployed operators
+  assert.match(html, /<span class="op-overflow" title="另有 2 名在场干员（共 10 人）">\+2<\/span>/);
+
+  // Boss HP bar: 15.5% (>=10%) splits name & pct; 6.5% (4.5%..10%) shows compact pct; 2.0% (<4.5%) omits text
+  assert.match(html, /<span class="seg-name">二十四字符超级无敌战术指挥官二号玩家测试<\/span><b class="seg-pct">15\.5%<\/b>/);
+  assert.match(html, /<em class="is-compact" style="color:[^"]+"><b class="seg-pct">6\.5%<\/b><\/em>/);
+  assert.doesNotMatch(html, />2\.0%<\/b>/);
+
+  // Protocol swatch-help / swatch-leak strictly match SVG chart.blue / chart.crimson
+  assert.ok(html.includes(`<i class="swatch-leak" style="background:${protocolPalette.crimson}"></i>`));
+  assert.ok(html.includes(`<i class="swatch-help" style="background:${protocolPalette.blue}"></i>`));
+
+  // Section 03 telemetry bars use resolveSeatChartColor matching Section 02
+  const selfSeat = r.players.find(p => p.self)?.seat ?? null;
+  for (const seat of [1, 2, 3]) {
+    const expectedColor = resolveSeatChartColor(protocolPalette, seat, selfSeat === seat);
+    assert.ok(
+      html.includes(`background:${expectedColor}`),
+      `expected Section 03 operator bar for seat ${seat} to use ${expectedColor}`,
+    );
   }
 });

@@ -148,8 +148,13 @@ async function renderGraphicalMatchPng(
   const iHelped = match.iHelped ?? [];
   const helpedMe = match.helpedMe ?? [];
   const width = 800;
-  const assistRowsCount = (iHelped.length ? iHelped.length + 1 : 0) + (helpedMe.length ? helpedMe.length + 1 : 0);
-  const estHeight = 170 + assistRowsCount * 34 + roundEntries.length * 64 + 60;
+  const calcAssistHeight = (items: AssistEntry[]) => (items.length ? 36 + items.length * 26 : 0);
+  const roundsHeight = roundEntries.reduce(
+    (sum, [, r]) => sum + 24 + (r.note || r.boss ? 20 : 0) + 18,
+    0,
+  );
+  const contentBottomY = 148 + calcAssistHeight(iHelped) + calcAssistHeight(helpedMe) + roundsHeight;
+  const estHeight = contentBottomY + 34;
   const scale = Math.min(1, 14000 / Math.max(400, estHeight));
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(width * scale);
@@ -161,6 +166,7 @@ async function renderGraphicalMatchPng(
   if (typeof document !== 'undefined' && document.fonts?.load) {
     try {
       await Promise.all([
+        document.fonts.load('400 12px "MiSans"', JSON.stringify(match)),
         document.fonts.load('400 15px "MiSans"', JSON.stringify(match)),
         document.fonts.load('700 22px "MiSans"', JSON.stringify(match)),
       ]);
@@ -277,9 +283,9 @@ async function renderGraphicalMatchPng(
     y += 18;
   }
 
-  ctx.font = '12px sans-serif';
+  ctx.font = '12px "MiSans", "MiSans VF", sans-serif';
   ctx.fillStyle = '#64748b';
-  ctx.fillText(`${REPORT_BRAND.footer} · ${date(match.started)}`, 28, estHeight - 16);
+  ctx.fillText(`${REPORT_BRAND.footer} · ${date(match.started)}`, 28, y + 18);
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob(b => (b ? resolve(b) : reject(Error('图片编码失败'))), 'image/png'),
   );
@@ -303,10 +309,12 @@ export default function MatchReport({
   onGuide,
   sharedLanSync,
   hasActiveComp,
+  embedded = false,
 }: {
   onGuide?: () => void;
   sharedLanSync?: ReturnType<typeof useMobileLanSync>;
   hasActiveComp?: boolean;
+  embedded?: boolean;
 }){
   const journal=window.PRTSJournal;
   const [snap,setSnap]=useState<Snapshot>({});
@@ -408,13 +416,18 @@ export default function MatchReport({
   const activeMatchLabel = active?.ended ? '最近对局' : '当前对局';
   const selectedMatchLabel = selected === 0 ? activeMatchLabel : date(selected);
 
-  return <main className="match-report"><header>{standalone ? <img src={`${import.meta.env.BASE_URL}${PRODUCT_BRAND.faviconFile}`} width="28" height="28" alt=""/> : <strong>{REPORT_BRAND.name}</strong>}<h1>{REPORT_BRAND.mobileHeaderTitle}</h1>{onGuide && <button onClick={onGuide}><BookOpen size={16}/>游戏攻略</button>}</header>
-    <MobileLanPanel
-      sharedLan={lanSync.lan}
-      onConnect={lanSync.connect}
-      onDisconnect={lanSync.disconnect}
-      onImportReport={handleImportLanReport}
-    />
+  return <main className={`match-report${embedded ? ' is-embedded' : ''}`}>
+    {!embedded && (
+      <>
+        <header>{standalone ? <img src={`${import.meta.env.BASE_URL}${PRODUCT_BRAND.faviconFile}`} width="28" height="28" alt=""/> : <strong>{REPORT_BRAND.name}</strong>}<h1>{REPORT_BRAND.mobileHeaderTitle}</h1>{onGuide && <button onClick={onGuide}><BookOpen size={16}/>游戏攻略</button>}</header>
+        <MobileLanPanel
+          sharedLan={lanSync.lan}
+          onConnect={lanSync.connect}
+          onDisconnect={lanSync.disconnect}
+          onImportReport={handleImportLanReport}
+        />
+      </>
+    )}
     <section>
       <div className="mr-bar"><h2>{live?'本局态势':'历史战报'}</h2>
         {active && (historyList.length > 0 ? (

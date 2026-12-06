@@ -19,7 +19,7 @@ interface UpdateBridge {
   check(): void;
   downloadUi(): void;
   applyRestart(): void;
-  confirmHealthy(): void;
+  confirmHealthy?(): void;
   rollback(): void;
   openNativeUpdate(): void;
 }
@@ -92,7 +92,7 @@ export function MobileHotUpdateControl({
 
   useEffect(() => {
     if (!bridge) return;
-    bridge.confirmHealthy();
+    bridge.confirmHealthy?.();
     if (silent) return;
     sync();
     let lastCheckAt = 0;

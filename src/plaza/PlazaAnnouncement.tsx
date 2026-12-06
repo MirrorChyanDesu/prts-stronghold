@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { Compass, Download, Megaphone, Sparkles, Wrench, X } from 'lucide-react';
+import { ChevronRight, Compass, Download, Megaphone, Sparkles, Wrench, X } from 'lucide-react';
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import closureChibiUrl from './assets/closure-chibi.webp';
 
@@ -39,20 +39,32 @@ export function PlazaAnnouncementBar({
   return (
     <section className="wp-notice-bar" role="region" aria-label="站点公告">
       <div className="wp-notice-bar-inner">
-        <div className="wp-notice-lead">
+        <button
+          type="button"
+          className="wp-notice-lead"
+          onClick={onOpenDetail}
+          aria-label="查看完整版本公告"
+        >
           <span className="wp-notice-dot" aria-hidden="true" />
           <span className="wp-notice-badge">
             <Megaphone size={12} aria-hidden="true" />
             <span>版本通告</span>
           </span>
-          <button type="button" className="wp-notice-text" onClick={onOpenDetail}>
+          <span className="wp-notice-text">
             v3.0.1 正式发布｜当前 v3.0.0 补丁为最后一版热更新，后续热更仅向 v3.0.1 推送 · 含 HUD 缩高零遮挡穿透、26/26 盟约 OCR 与安卓 VPN/平板副屏重构
-          </button>
-        </div>
+          </span>
+        </button>
 
         <div className="wp-notice-actions">
-          <button type="button" className="wp-notice-btn is-detail" onClick={onOpenDetail}>
-            <span>查看完整公告</span>
+          <button
+            type="button"
+            className="wp-notice-btn is-detail"
+            onClick={onOpenDetail}
+            aria-label="查看完整公告"
+          >
+            <span className="wp-notice-detail-full">查看完整公告</span>
+            <span className="wp-notice-detail-short">详情</span>
+            <ChevronRight size={12} className="wp-notice-detail-chev" aria-hidden="true" />
           </button>
           {isDesktopViewport && (
             <button type="button" className="wp-notice-btn is-primary" onClick={onOpenWorkshop}>

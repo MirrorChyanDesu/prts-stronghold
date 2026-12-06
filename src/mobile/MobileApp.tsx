@@ -105,6 +105,29 @@ import './mobileTerminalThemes.css';
 
 const MOBILE_IMPORTED_COMPS_KEY = 'prts-mobile-imported-comps-v1';
 
+function syncHorizontalScrollFade(el: HTMLElement | null) {
+  if (!el) return;
+  const maxScroll = el.scrollWidth - el.clientWidth;
+  if (maxScroll <= 2) {
+    el.removeAttribute('data-fade-left');
+    el.removeAttribute('data-fade-right');
+    return;
+  }
+  if (el.scrollLeft > 4) el.setAttribute('data-fade-left', 'true');
+  else el.removeAttribute('data-fade-left');
+  if (el.scrollLeft < maxScroll - 4) el.setAttribute('data-fade-right', 'true');
+  else el.removeAttribute('data-fade-right');
+}
+
+function revealActiveHorizontalItem(el: HTMLElement | null) {
+  if (!el) return;
+  if (el.scrollWidth > el.clientWidth + 2) {
+    const active = el.querySelector<HTMLElement>('[aria-selected="true"], [aria-pressed="true"], .is-active');
+    active?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }
+  syncHorizontalScrollFade(el);
+}
+
 type MobileStep = 'ban' | 'plans' | 'guide' | 'report' | 'library';
 type PlanPoolTab = 's1' | 's0' | 'local';
 const EMPTY_OWNED_MAP: Record<string, OperatorOwnership> = {};
@@ -180,6 +203,8 @@ export default function MobileApp() {
   const [planPool, setPlanPool] = useState<PlanPoolTab>('s1');
   const [planQuery, setPlanQuery] = useState('');
   const planSearchInputRef = useRef<HTMLInputElement>(null);
+  const planPoolSegRef = useRef<HTMLDivElement>(null);
+  const difficultyChipsRef = useRef<HTMLDivElement>(null);
   const correctionContentRef = useRef<HTMLDivElement>(null);
   const opPickerSectionRef = useRef<HTMLElement>(null);
   const scrollToOpPickerRef = useRef(false);
@@ -473,6 +498,23 @@ export default function MobileApp() {
     });
     return () => cancelAnimationFrame(raf);
   }, [correcting, opPickerOpen]);
+  useEffect(() => {
+    if (session.step !== 'plans') return;
+    const raf = requestAnimationFrame(() => {
+      revealActiveHorizontalItem(planPoolSegRef.current);
+      revealActiveHorizontalItem(difficultyChipsRef.current);
+    });
+    const onResize = () => {
+      syncHorizontalScrollFade(planPoolSegRef.current);
+      syncHorizontalScrollFade(difficultyChipsRef.current);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [session.step, planPool, difficulty, s1Pool.length, s0Pool.length, localPool.length]);
+
   useEffect(() => {
     if (session.bans.bannedOperators.length === 0) setOpBanExpanded(false);
   }, [session.bans.bannedOperators.length]);
@@ -1142,7 +1184,13 @@ export default function MobileApp() {
           )}
         </div>
         <div className="m-plans-source-row">
-          <div className="m-season-seg m-plan-pool-seg" role="tablist" aria-label="阵容来源与序列">
+          <div
+            ref={planPoolSegRef}
+            className="m-season-seg m-plan-pool-seg m-scroll-fade"
+            role="tablist"
+            aria-label="阵容来源与序列"
+            onScroll={e => syncHorizontalScrollFade(e.currentTarget)}
+          >
             <button
               type="button"
               role="tab"
@@ -1183,7 +1231,12 @@ export default function MobileApp() {
         <div className="m-plans-compact-bar">
           <button className="m-compact-back" onClick={() => dispatch({ type: 'step', step: 'ban' })}><ArrowLeft size={13} /> 校正({banCount}禁)</button>
           <span className="m-compact-count">可用 {filtered.length} 套</span>
-          <div className="m-chips m-chips-compact" aria-label="阵容难度">
+          <div
+            ref={difficultyChipsRef}
+            className="m-chips m-chips-compact m-scroll-fade"
+            aria-label="阵容难度"
+            onScroll={e => syncHorizontalScrollFade(e.currentTarget)}
+          >
             {([
               ['全部', '全部'],
               ['已收藏', favorites.length > 0 ? `★${favorites.length}` : '★收藏'],
@@ -1209,7 +1262,7 @@ export default function MobileApp() {
             <div className="m-card">
               <h2>未找到匹配「{planQuery.trim()}」的阵容</h2>
               <p>可清空搜索词、放宽难度筛选，或在其它版本池中查找。</p>
-              <div className="m-two-buttons" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+              <div className="m-empty-actions">
                 <button type="button" className="m-secondary" onClick={() => { setPlanQuery(''); setDifficulty('全部'); }}>
                   清空搜索与筛选
                 </button>
@@ -1229,7 +1282,7 @@ export default function MobileApp() {
             <div className="m-card">
               <h2>正在同步序列 I 推荐阵容…</h2>
               <p>首次同步需要几秒钟，也可先查看经典 序列 0 历史公式。</p>
-              <div className="m-two-buttons" style={{ marginTop: 8 }}>
+              <div className="m-empty-actions">
                 <button type="button" className="m-secondary" onClick={() => { setPlanPool('s0'); setDifficulty('全部'); }}>
                   查看序列0 历史 ({s0Pool.length})
                 </button>
@@ -1239,7 +1292,7 @@ export default function MobileApp() {
             <div className="m-card" role="alert">
               <h2>无法连接社区广场</h2>
               <p>{plazaSyncError}</p>
-              <div className="m-two-buttons" style={{ marginTop: 8 }}>
+              <div className="m-empty-actions">
                 <button type="button" className="m-primary" disabled={plazaSyncing} onClick={() => void refreshPlaza(false)}>
                   {plazaSyncing ? '正在重连…' : '重试同步'}
                 </button>
@@ -1252,7 +1305,7 @@ export default function MobileApp() {
             <div className="m-card">
               <h2>{difficulty === '已收藏' ? '本地暂无已收藏阵容' : '还没有导入本地阵容'}</h2>
               <p>点击右上角「分享码」粘贴 PRTS# 超短码或离线长码，导入后即可在「我的本地」随时跟打。</p>
-              <div className="m-two-buttons" style={{ marginTop: 8 }}>
+              <div className="m-empty-actions">
                 <button type="button" className="m-primary" onClick={() => { setShareError(''); setShareModalOpen(true); }}>
                   导入分享码
                 </button>
@@ -1265,7 +1318,7 @@ export default function MobileApp() {
             <div className="m-card">
               <h2>{difficulty === '已收藏' ? '当前版本池没有已收藏阵容' : planPool === 's1' ? '当前筛选暂无序列 I 推荐阵容' : '当前筛选暂无可用历史阵容'}</h2>
               <p>{difficulty === '已收藏' ? '点击任意方案右上角星标即可收藏并置顶。' : '可切换版本池、放宽难度筛选或导入分享码。'}</p>
-              <div className="m-two-buttons" style={{ marginTop: 8 }}>
+              <div className="m-empty-actions">
                 {difficulty !== '全部' ? (
                   <button type="button" className="m-secondary" onClick={() => setDifficulty('全部')}>
                     显示全部难度
@@ -1442,7 +1495,12 @@ export default function MobileApp() {
                       <tr>
                         <th style={{ textAlign: 'left' }}>回合</th>
                         {baseSeats.map(s => (
-                          <th key={s.seat} style={{ color: s.isSelf ? '#ffe600' : undefined }}>{s.isSelf ? '我·' : ''}{s.name.slice(0, 5)}</th>
+                          <th key={s.seat} className={s.isSelf ? 'is-self-col' : undefined} title={s.name}>
+                            <span className="mlite-matrix-seat-head">
+                              {s.isSelf && <em className="mlite-matrix-me">我·</em>}
+                              <span className="mlite-matrix-seat-name">{s.name}</span>
+                            </span>
+                          </th>
                         ))}
                       </tr>
                     </thead>
@@ -1455,7 +1513,7 @@ export default function MobileApp() {
                               {cell.assisted === 0 && cell.leaked === 0 ? (
                                 <span style={{ color: '#475569' }}>0</span>
                               ) : (
-                                <span style={{ display: 'inline-flex', gap: 4, justifyContent: 'center' }}>
+                                <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '2px 4px', justifyContent: 'center' }}>
                                   {cell.assisted > 0 && <b style={{ color: '#67e8f9' }}>兜+{cell.assisted}</b>}
                                   {cell.leaked > 0 && <b style={{ color: cell.escaped > 0 ? '#ff8080' : '#fbbf24' }}>漏{cell.leaked}{cell.escaped > 0 ? `(逃${cell.escaped})` : ''}</b>}
                                 </span>
@@ -1473,7 +1531,7 @@ export default function MobileApp() {
               <summary>手动记牌战报（旧版备用）</summary>
               <div className="m-legacy-manual-report-body">
                 <Suspense fallback={<div style={{ padding: 16 }}>正在载入战报…</div>}>
-                  <MatchReport sharedLanSync={lanSync} hasActiveComp={Boolean(comp)} />
+                  <MatchReport sharedLanSync={lanSync} hasActiveComp={Boolean(comp)} embedded />
                 </Suspense>
               </div>
             </details>

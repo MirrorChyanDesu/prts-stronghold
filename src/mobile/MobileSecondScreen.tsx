@@ -180,7 +180,7 @@ export function MobileSecondScreen({
   const exitTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (comps && comps.length > 0) return;
+    if (productMode !== 'full' || (comps && comps.length > 0)) return;
     let alive = true;
     const imported = loadMobileImportedCompsFallback();
     if (imported.length > 0) {
@@ -249,6 +249,12 @@ export function MobileSecondScreen({
     () => new Set(bannedOperators.map(normalizeBanOperatorName).filter(Boolean)),
     [bannedOperators],
   );
+
+  useEffect(() => {
+    if (productMode === 'telemetry' && tab === 'lineup') {
+      setTab('overview');
+    }
+  }, [productMode, tab]);
 
   useEffect(() => {
     if (bannedOperators.length === 0) setBanOpsSheetOpen(false);
@@ -352,19 +358,29 @@ export function MobileSecondScreen({
     });
   }, [report, solo]);
 
+  const teamTotals = useMemo(() => {
+    let leaks = 0;
+    let assists = 0;
+    for (const s of seatSummaries) {
+      leaks += s.leaks;
+      assists += s.assists;
+    }
+    return { leaks, assists };
+  }, [seatSummaries]);
+
   const tabs: { id: SecondScreenTab; label: string; icon: typeof LayoutGrid; badge?: string | number }[] = productMode === 'full'
     ? [
       { id: 'overview', label: '态势总览', icon: LayoutGrid },
       { id: 'lineup', label: '阵容攻略', icon: BookOpen },
       { id: 'deck', label: '当局牌库', icon: Layers, badge: report?.deckPool?.operators.length },
       { id: 'rounds', label: '战报兜底', icon: Activity, badge: report?.rounds.length || undefined },
-      { id: 'combat', label: '伤害/Boss', icon: Swords, badge: topOps.length || mobileBossPlayers.length || undefined },
+      { id: 'combat', label: '伤害·Boss', icon: Swords, badge: topOps.length || mobileBossPlayers.length || undefined },
     ]
     : [
       { id: 'overview', label: '态势总览', icon: LayoutGrid },
       { id: 'deck', label: '当局牌库', icon: Layers, badge: report?.deckPool?.operators.length },
       { id: 'rounds', label: '战报兜底', icon: Activity, badge: report?.rounds.length || undefined },
-      { id: 'combat', label: '伤害/Boss', icon: Swords, badge: topOps.length || mobileBossPlayers.length || undefined },
+      { id: 'combat', label: '伤害·Boss', icon: Swords, badge: topOps.length || mobileBossPlayers.length || undefined },
     ];
 
   const isReconnecting = lan.status === 'reconnecting';
@@ -387,7 +403,7 @@ export function MobileSecondScreen({
             <i />
             {statusText}
           </span>
-          {report?.difficulty && <span className="ms-meta-tag">{report.difficulty}</span>}
+          {report?.difficulty && <span className="ms-meta-tag is-diff">{report.difficulty}</span>}
           {selfLineup?.shopLevel && <span className="ms-meta-tag is-ochre">{selfLineup.shopLevel}本</span>}
           {selfHp !== undefined && (
             <span className="ms-meta-tag" data-low={selfHp <= 5}>
@@ -403,7 +419,7 @@ export function MobileSecondScreen({
               onClick={() => setBanOpsSheetOpen(v => !v)}
             >
               <Ban size={10} />
-              <span>禁干员 {bannedOperators.length}</span>
+              <span>禁<span className="ms-ban-ops-word">干员</span> {bannedOperators.length}</span>
             </button>
           )}
         </div>
@@ -501,61 +517,137 @@ export function MobileSecondScreen({
       <main className="ms-body">
         <div className="ms-tab-pane" hidden={tab !== 'overview'}>
           <div className="ms-overview-grid">
-            {/* Left Column: Current Tactical Guide + Live Combat / Standby Radar */}
+            {/* Left Column: Current Tactical Guide (full) or Live Telemetry Summary (telemetry) + Live Combat / Standby Radar */}
             <div className="ms-col">
-              <section className="ms-card is-accent">
-                <header className="ms-card-head">
-                  <span><b className="d-prts-slash">//</b>R{String(liveRound).padStart(2, '0')} 当前战术节奏</span>
-                  <span className="ms-head-right">
-                    {!hostCompLocked && productMode === 'full' && (
-                      <span className="ms-fallback-tag">默认首推（主机未锁阵）</span>
+              {productMode === 'full' ? (
+                <section className="ms-card is-accent">
+                  <header className="ms-card-head">
+                    <span><b className="d-prts-slash">//</b>R{String(liveRound).padStart(2, '0')} 当前战术节奏</span>
+                    <span className="ms-head-right">
+                      {!hostCompLocked && (
+                        <span className="ms-fallback-tag">默认首推（主机未锁阵）</span>
+                      )}
+                      <small>{guide?.compTitle || activeComp.title}</small>
+                    </span>
+                  </header>
+                  <p className="ms-pace-copy">
+                    {guide?.paceTip ? (
+                      <DerivedText text={guide.paceTip} />
+                    ) : (
+                      <>推荐 {pace.recommendedTier} 本 · <DerivedText text={pace.currentAction || activeComp.strategistTip} /></>
                     )}
-                    <small>{guide?.compTitle || activeComp.title}</small>
-                  </span>
-                </header>
-                <p className="ms-pace-copy">
-                  {guide?.paceTip ? (
-                    <DerivedText text={guide.paceTip} />
-                  ) : (
-                    <>推荐 {pace.recommendedTier} 本 · <DerivedText text={pace.currentAction || activeComp.strategistTip} /></>
-                  )}
-                </p>
-                {(bannedCovenants.length > 0 || bannedOperators.length > 0) && (
-                  <div className="ms-ban-strip">
-                    {bannedCovenants.length > 0 && <small>受限盟约</small>}
-                    {bannedCovenants.map(name => <span key={name}>{name}</span>)}
-                    {bannedOperators.length > 0 && (
-                      <button
-                        type="button"
-                        className="ms-ban-ops-chip"
-                        onClick={() => setBanOpsSheetOpen(true)}
-                      >
-                        <Ban size={10} />
-                        <span>
-                          禁干员 {bannedOperators.length} 人
-                          {classifiedBannedOps.independent.length > 0 ? ` · 独立 ${classifiedBannedOps.independent.length}` : ''}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                )}
-                {productMode === 'full' && compEvaluation.blockedReasons.length > 0 && (
-                  <div className="ms-ban-warn" role="alert">
-                    <div className="ms-ban-warn-head">
-                      <ShieldAlert size={13} />
-                      <strong>{summarizeBlockedReasons(compEvaluation.blockedReasons, compEvaluation.statusLabel)}</strong>
+                  </p>
+                  {(bannedCovenants.length > 0 || bannedOperators.length > 0) && (
+                    <div className="ms-ban-strip">
+                      {bannedCovenants.length > 0 && <small>受限盟约</small>}
+                      {bannedCovenants.map(name => <span key={name}>{name}</span>)}
+                      {bannedOperators.length > 0 && (
+                        <button
+                          type="button"
+                          className="ms-ban-ops-chip"
+                          onClick={() => setBanOpsSheetOpen(true)}
+                        >
+                          <Ban size={10} />
+                          <span>
+                            禁干员 {bannedOperators.length} 人
+                            {classifiedBannedOps.independent.length > 0 ? ` · 独立 ${classifiedBannedOps.independent.length}` : ''}
+                          </span>
+                        </button>
+                      )}
                     </div>
-                    {compEvaluation.pivotAdvice && <p>{compEvaluation.pivotAdvice}</p>}
-                  </div>
-                )}
-              </section>
+                  )}
+                  {compEvaluation.blockedReasons.length > 0 && (
+                    <div className="ms-ban-warn" role="alert">
+                      <div className="ms-ban-warn-head">
+                        <ShieldAlert size={13} />
+                        <strong>{summarizeBlockedReasons(compEvaluation.blockedReasons, compEvaluation.statusLabel)}</strong>
+                      </div>
+                      {compEvaluation.pivotAdvice && <p>{compEvaluation.pivotAdvice}</p>}
+                    </div>
+                  )}
+                </section>
+              ) : (
+                <section className="ms-card is-accent" aria-label="战报与出怪实时态势">
+                  <header className="ms-card-head">
+                    <span><b className="d-prts-slash">//</b>R{String(liveRound).padStart(2, '0')} 战报与出怪实时态势</span>
+                    <small>
+                      {report
+                        ? `${report.rounds.length} 回合 · ${solo ? '单人' : '四人'}${report.difficulty ? ` · ${report.difficulty}` : ''}`
+                        : '待开局同步'}
+                    </small>
+                  </header>
+                  {report ? (
+                    <>
+                      <div className="ms-tele-overview-kpis">
+                        <div>
+                          <small>我方本数</small>
+                          <b className="is-tier">{selfLineup?.shopLevel ? `${selfLineup.shopLevel}本` : '—'}</b>
+                        </div>
+                        <div>
+                          <small>当前生命</small>
+                          <b className={selfHp !== undefined && selfHp <= 5 ? 'is-loss' : 'is-hp'}>
+                            {selfHp !== undefined ? selfHp : '—'}
+                          </b>
+                        </div>
+                        <div>
+                          <small>{solo ? '累计漏怪' : '全队漏怪'}</small>
+                          <b className={teamTotals.leaks > 0 ? 'is-loss' : 'is-clean'}>{teamTotals.leaks}</b>
+                        </div>
+                        {!solo && (
+                          <div>
+                            <small>全队兜底</small>
+                            <b className="is-help">+{teamTotals.assists}</b>
+                          </div>
+                        )}
+                      </div>
+                      {upcomingSpawns.length > 0 && (topOps.length > 0 || mobileBossPlayers.length > 0) && (
+                        <div className="ms-tele-overview-spawns">
+                          <small>R{liveRound} 本波预告</small>
+                          <div className="ms-spawn-chips">
+                            {upcomingSpawns.map((sp, i) => (
+                              <span key={`${sp.id}-${i}`}>
+                                {sp.name}<b>×{sp.count ?? '?'}</b>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="ms-pace-copy">
+                      纯净版实时战报副屏已就绪，进入卫戍对局后自动同步四席血量、漏怪兜底、本波出怪与首领伤害。
+                    </p>
+                  )}
+                  {(bannedCovenants.length > 0 || bannedOperators.length > 0) && (
+                    <div className="ms-ban-strip">
+                      {bannedCovenants.length > 0 && <small>本局受限盟约</small>}
+                      {bannedCovenants.map(name => <span key={name}>{name}</span>)}
+                      {bannedOperators.length > 0 && (
+                        <button
+                          type="button"
+                          className="ms-ban-ops-chip"
+                          onClick={() => setBanOpsSheetOpen(true)}
+                        >
+                          <Ban size={10} />
+                          <span>
+                            禁干员 {bannedOperators.length} 人
+                            {classifiedBannedOps.independent.length > 0 ? ` · 独立 ${classifiedBannedOps.independent.length}` : ''}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
 
               {!report && mobileBossPlayers.length === 0 ? (
                 <section className="ms-card ms-standby-card">
                   <div className="ms-standby-top">
                     <Radio size={18} className="ms-radar-icon" />
                     <div>
-                      <strong>已连接{isTabletHost ? '平板' : '电脑'}副屏 · {lan.peerProduct || 'PRTS Stronghold'}</strong>
+                      <strong>
+                        已连接{isTabletHost ? '平板' : '电脑'}副屏 · {lan.peerProduct || (productMode === 'telemetry' ? 'Stronghold Telemetry' : 'PRTS Stronghold')}
+                      </strong>
                       <small>{lan.host}:{lan.port} · 等待游戏进入卫戍对局</small>
                     </div>
                   </div>
@@ -638,7 +730,11 @@ export function MobileSecondScreen({
                       ))}
                     </div>
                   ) : (
-                    <p className="ms-muted">本波出怪预告暂未到达，可切换至「当局牌库」查抽卡概率或「阵容攻略」核对站位。</p>
+                    <p className="ms-muted">
+                      {productMode === 'full'
+                        ? '本波出怪预告暂未到达，可切换至「当局牌库」查抽卡概率或「阵容攻略」核对站位。'
+                        : '本波出怪预告暂未到达，可切换至「当局牌库」查抽卡概率或「战报兜底」核对逐波明细。'}
+                    </p>
                   )}
                 </section>
               )}
@@ -660,8 +756,8 @@ export function MobileSecondScreen({
                         return (
                           <div key={seat} className="ms-seat-item" data-self={isSelf} data-elim={eliminated}>
                             <div className="ms-seat-top">
-                              <span className="ms-seat-name">
-                                {seatDisplayText(seat, report)}
+                              <span className="ms-seat-name" title={seatDisplayText(seat, report)}>
+                                <span className="ms-seat-name-text">{seatDisplayText(seat, report)}</span>
                                 {isSelf && <em>我</em>}
                               </span>
                               <div className="ms-seat-nums">
@@ -713,12 +809,12 @@ export function MobileSecondScreen({
                     </section>
                   )}
                 </>
-              ) : (
+              ) : productMode === 'full' ? (
                 <section className="ms-card">
                   <header className="ms-card-head">
                     <span><b className="d-prts-slash">//</b>当前核心阵容预览 · {activeComp.title}</span>
                     <span className="ms-head-right">
-                      {!hostCompLocked && productMode === 'full' && (
+                      {!hostCompLocked && (
                         <span className="ms-fallback-tag">默认首推（主机未锁阵）</span>
                       )}
                       <small>{activeComp.strategist}</small>
@@ -739,6 +835,24 @@ export function MobileSecondScreen({
                     })}
                   </div>
                   <p className="ms-muted" style={{ marginTop: '6px' }}>{activeComp.coreHighlight}</p>
+                </section>
+              ) : (
+                <section className="ms-card" aria-label="实时战报监测模块">
+                  <header className="ms-card-head">
+                    <span><b className="d-prts-slash">//</b>实时战报监测待命</span>
+                    <small>纯净战报模式</small>
+                  </header>
+                  <p className="ms-muted">
+                    进入对局后将自动展开四席实时血量、本数、漏怪与协防兜底记录、当局共享牌池概率及首领伤害剖析。
+                  </p>
+                  <div className="ms-standby-shortcuts">
+                    <button type="button" className="ms-quick-btn" onClick={() => setTab('rounds')}>
+                      <Activity size={13} />战报兜底矩阵
+                    </button>
+                    <button type="button" className="ms-quick-btn" onClick={() => setTab('combat')}>
+                      <Swords size={13} />伤害与首领剖析
+                    </button>
+                  </div>
                 </section>
               )}
             </div>
@@ -763,8 +877,8 @@ export function MobileSecondScreen({
                     return (
                       <article key={s} className="ms-board-card" data-self={s === report.self} data-elim={elim !== undefined}>
                         <div className="ms-board-head">
-                          <strong>
-                            {seatDisplayText(s, report)}
+                          <strong title={seatDisplayText(s, report)}>
+                            <span className="ms-seat-name-text">{seatDisplayText(s, report)}</span>
                             {s === report.self && <em>我</em>}
                           </strong>
                           <div>

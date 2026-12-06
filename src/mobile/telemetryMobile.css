@@ -377,9 +377,17 @@
 .mlite-boss-name {
   flex: 1;
   min-width: 0;
+  color: #e2e8f0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.mlite-boss-name.is-self {
+  color: #67e8f9;
+}
+.mlite-boss-panel.is-full-brand .mlite-boss-name.is-self,
+.mlite-full-brand .mlite-boss-name.is-self {
+  color: #ffe600;
 }
 .mlite-boss-share {
   color: #94a3b8;
@@ -494,6 +502,7 @@
 
 .mlite-matrix-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -504,11 +513,41 @@
 .mlite-matrix-table td {
   padding: 5px 4px;
   border-bottom: 1px solid #1a2434;
+  min-width: 0;
+}
+.mlite-matrix-table th:first-child,
+.mlite-matrix-table td:first-child {
+  width: 40px;
 }
 .mlite-matrix-table th {
   background: #111926;
   color: #94a3b8;
   font-weight: 700;
+}
+.mlite-matrix-table th.is-self-col {
+  color: #22d3ee;
+}
+.mlite-full-brand .mlite-matrix-table th.is-self-col {
+  color: #ffe600;
+}
+.mlite-matrix-seat-head {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.mlite-matrix-me {
+  font-style: normal;
+  flex: none;
+}
+.mlite-matrix-seat-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mlite-empty {
@@ -708,6 +747,139 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Telemetry Lite LAN / Second-Screen Pairing Modal (.m-lan-modal + MobileLanPanel controls) */
+.mlite-root .m-lan-modal {
+  box-sizing: border-box;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 6px;
+}
+.mlite-root .m-lan-modal *,
+.mlite-root .m-lan-modal *::before,
+.mlite-root .m-lan-modal *::after {
+  box-sizing: border-box;
+}
+.mlite-root .m-lan-modal button,
+.mlite-root .m-lan-modal input {
+  font: inherit;
+}
+.mlite-root .m-lan-modal button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.mlite-root .m-lan-modal button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+:where(.mlite-root .m-lan-modal) .m-card {
+  margin: 0;
+  padding: 11px 12px;
+  border: 1px solid #283649;
+  border-radius: 6px;
+  background: #0e1520;
+  color: #edf4f5;
+}
+:where(.mlite-root .m-lan-modal) .m-text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: #22d3ee;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+:where(.mlite-root .m-lan-modal) .m-muted {
+  color: #94a3b8;
+  font-size: 11.5px;
+}
+:where(.mlite-root .m-lan-modal) .m-footnote {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #94a3b8;
+  overflow-wrap: anywhere;
+}
+:where(.mlite-root .m-lan-modal) .m-footnote code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.14);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #e2e8f0;
+}
+:where(.mlite-root .m-lan-modal) .m-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid #304258;
+  border-radius: 5px;
+  background: #090f18;
+  color: #f1f5f9;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 120ms ease;
+}
+:where(.mlite-root .m-lan-modal) .m-input::placeholder {
+  color: #64748b;
+}
+:where(.mlite-root .m-lan-modal) .m-input:focus {
+  border-color: #22d3ee;
+}
+:where(.mlite-root .m-lan-modal) .m-warning {
+  padding: 7px 10px;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  border-left: 3px solid #ef4444;
+  border-radius: 4px;
+  background: rgba(127, 29, 29, 0.28);
+  color: #fecaca;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+:where(.mlite-root .m-lan-modal) .m-primary,
+:where(.mlite-root .m-lan-modal) .m-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+}
+:where(.mlite-root .m-lan-modal) .m-primary {
+  border: 1px solid #22d3ee;
+  background: #22d3ee;
+  color: #061318;
+  font-weight: 800;
+}
+:where(.mlite-root .m-lan-modal) .m-secondary {
+  border: 1px solid #33465e;
+  background: #152130;
+  color: #e2e8f0;
+}
+:where(.mlite-root .m-lan-modal) .m-two-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+:where(.mlite-root .m-lan-modal) .m-two-buttons > button {
+  flex: 1 1 130px;
+}
+:where(.mlite-root .m-lan-modal) .m-wide {
+  width: 100%;
 }
 
 /* Folded legacy manual MatchReport + tactile :active feedback */

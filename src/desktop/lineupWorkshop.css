@@ -3765,12 +3765,14 @@
   gap: 2px;
 }
 
-/* Toast Notification */
+/* Toast Notification — bottom-right floating capsule so top form inputs are never covered */
 .w-toast {
   position: fixed;
-  top: 64px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: auto;
+  left: auto;
+  right: 18px;
+  bottom: 18px;
+  transform: none;
   z-index: 70;
   pointer-events: none;
   display: inline-flex;
@@ -3778,13 +3780,13 @@
   gap: 7px;
   padding: 7px 14px;
   border: 1px solid var(--w-yellow);
-  border-radius: 2px;
-  background: #131519f2;
+  border-radius: 3px;
+  background: rgba(19, 21, 25, 0.95);
   color: var(--w-text);
   font-size: 12px;
   font-weight: 700;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.72);
-  max-width: min(560px, 90vw);
+  max-width: min(460px, calc(100vw - 36px));
 }
 
 .w-toast.is-warn {

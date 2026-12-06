@@ -82,7 +82,30 @@ const STORAGE_MAX_WIDTH = 1600;
 const STORAGE_TARGET_BYTES = 650_000;
 
 const INTERNAL_PREFIX_RE = /(?:【推导】|\[推导\]|（推导）|\(推导\))\s*/g;
-const PREP_WARNING_RE = /(?:模组|技能|局外|开局前|进图前|带\s*[123一二三]\s*技能|卸模组|下掉模组|换\s*[123一二三]\s*技能)/;
+const PREP_WARNING_RE = /(?:切忌|千万别|千万不|严禁|错题本|翻车|禁给|不要把|不要给|别急着|避坑|纠错|卸模组|下掉模组|拆模组|开局前|进图前|局外(?:带|切|换|卸)|卡普通)/;
+const STAGE_PREFIX_RE = /^(?:\d+\s*[·.、]\s*\d+\s*[-~～至]\s*\d+\s*回合[^：:·\n]{0,28}\s*[·：:]\s*|(?:阶段\s*\d+|第\s*\d+\s*阶段)\s*[·：:]\s*)/;
+const NO_LINE_START_RE = /^[」』）】》〉〕〗｝\])）,，.。;；:：!！?？、…·—～~%‰°℃]$/;
+const NO_LINE_END_RE = /^[「『（【《〈〔〖｛\[(“‘]$/;
+const WRAP_TOKEN_RE = /[A-Za-z0-9]+(?:[._'%+\-/:][A-Za-z0-9]+)*%?|./gu;
+
+export function cleanMd(text: string): string {
+  return text
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+    .replace(/__([^_\n]+?)__/g, '$1')
+    .replace(/`([^`\n]+?)`/g, '$1')
+    .replace(/~~([^~\n]+?)~~/g, '$1')
+    .replace(/\*\*|__|`/g, '')
+    .trim();
+}
+
+function formatLocalDateYmd(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 const DEFAULT_BOARD_QUAD: BoardQuad = [
   [225, 134],
@@ -130,6 +153,10 @@ export function stripInternalPrefixes(text: string): string {
   return text.replace(INTERNAL_PREFIX_RE, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+function cleanDisplayText(text: string): string {
+  return cleanMd(stripInternalPrefixes(text));
+}
+
 export function extractPrepWarning(
   lineup: Pick<WorkshopLineup, 'stages' | 'summary' | 'strategistNote'>
 ): string {
@@ -148,12 +175,17 @@ export function extractPrepWarning(
       if (details) candidates.push(`${u.opId}：${details}`);
     }
   }
-  const collect = (raw?: string) => {
+  const collect = (raw?: string, opPrefix?: string) => {
     if (!raw) return;
-    const cleaned = stripInternalPrefixes(raw);
-    for (const part of cleaned.split(/[\n。；!！]+/)) {
-      const sentence = part.replace(/^[•·\-*\d.、\s]+/, '').trim();
-      if (sentence && sentence.length <= 56 && PREP_WARNING_RE.test(sentence)) {
+    const cleaned = cleanDisplayText(raw);
+    for (const part of cleaned.split(/[\n。；;!！]+/)) {
+      // 严禁剥离行首数字，仅剥离行首项目符号，避免把「2技能」砍成「技能」
+      const sentence = part.replace(/^[•·\-*\s]+/, '').trim();
+      if (!sentence || sentence.length < 4 || sentence.length > 64) continue;
+      if (!PREP_WARNING_RE.test(sentence)) continue;
+      if (opPrefix && !sentence.includes(opPrefix)) {
+        candidates.push(`${opPrefix}：${sentence}`);
+      } else {
         candidates.push(sentence);
       }
     }
@@ -163,9 +195,11 @@ export function extractPrepWarning(
   collect(lineup.strategistNote);
   collect(lineup.stages[0]?.gearNote);
   collect(lineup.summary.gear);
-  for (const u of lineup.stages[0]?.units ?? []) {
-    if (u.note && PREP_WARNING_RE.test(u.note)) {
-      collect(`${u.opId}：${u.note}`);
+  for (const stage of lineup.stages) {
+    for (const u of stage.units) {
+      if (u.note && PREP_WARNING_RE.test(u.note)) {
+        collect(u.note, u.opId);
+      }
     }
   }
   const unique = [...new Set(candidates)];
@@ -263,7 +297,7 @@ export function buildCompactPaceMilestones(rounds: readonly WorkshopRound[]): Co
 
     const actions: string[] = [];
     for (const r of group) {
-      const cleaned = stripInternalPrefixes(r.instruction);
+      const cleaned = cleanDisplayText(r.instruction);
       if (cleaned && !actions.some(a => a === cleaned || (cleaned.length >= 6 && a.includes(cleaned)))) {
         actions.push(cleaned);
       }
@@ -277,25 +311,258 @@ export function buildCompactPaceMilestones(rounds: readonly WorkshopRound[]): Co
   });
 }
 
-function wrapTextAll(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const normalized = stripInternalPrefixes(text).replace(/\r/g, '');
+function splitLongTokenByWidth(
+  ctx: Pick<CanvasRenderingContext2D, 'measureText'>,
+  token: string,
+  maxWidth: number,
+): string[] {
+  const chars = [...token];
+  const chunks: string[] = [];
+  let buf = '';
+  for (const ch of chars) {
+    if (buf && ctx.measureText(buf + ch).width > maxWidth) {
+      chunks.push(buf);
+      buf = ch;
+    } else {
+      buf += ch;
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
+export function wrapTextAll(
+  ctx: Pick<CanvasRenderingContext2D, 'measureText'>,
+  text: string,
+  maxWidth: number,
+): string[] {
+  const normalized = cleanDisplayText(text).replace(/\r/g, '');
   const paragraphs = normalized.split('\n').map(s => s.trim()).filter(Boolean);
   if (paragraphs.length === 0) return [];
   const lines: string[] = [];
+
   for (const para of paragraphs) {
-    let current = '';
-    for (const ch of para) {
-      const test = current + ch;
-      if (ctx.measureText(test).width > maxWidth && current) {
-        lines.push(current);
-        current = ch;
+    const rawTokens = para.match(WRAP_TOKEN_RE) ?? [...para];
+    const tokens: string[] = [];
+    for (const tok of rawTokens) {
+      if (tok.length > 1 && ctx.measureText(tok).width > maxWidth) {
+        tokens.push(...splitLongTokenByWidth(ctx, tok, maxWidth));
       } else {
+        tokens.push(tok);
+      }
+    }
+
+    let lineTokens: string[] = [];
+    let current = '';
+
+    for (const tok of tokens) {
+      if (!current && tok === ' ') continue;
+      const test = current + tok;
+      if (ctx.measureText(test).width > maxWidth && current) {
+        if (NO_LINE_START_RE.test(tok)) {
+          // 避头点处理：右引号/右括号/标点（含连续多个如 ）！/」；）不孤立出现在行首，连同前一个正文词元一并带到下行
+          let cut = lineTokens.length;
+          while (cut > 0 && NO_LINE_START_RE.test(lineTokens[cut - 1])) {
+            cut -= 1;
+          }
+          if (cut > 1) {
+            cut -= 1; // 带上紧邻标点前的 1 个正文词元
+            while (cut > 1 && NO_LINE_END_RE.test(lineTokens[cut - 1])) {
+              cut -= 1; // 避免把孤立左括号/左引号留在上一行行尾
+            }
+            const carriedTokens = lineTokens.slice(cut);
+            const prevTokens = lineTokens.slice(0, cut);
+            const prevLine = prevTokens.join('').trimEnd();
+            const nextRun = carriedTokens.join('') + tok;
+            if (prevLine && ctx.measureText(nextRun).width <= maxWidth) {
+              lines.push(prevLine);
+              lineTokens = [...carriedTokens, tok];
+              current = nextRun;
+              continue;
+            }
+          }
+          // 极端情况：无法借字时宁可附在本行尾，也绝不让右括号/标点孤立占行首
+          lineTokens.push(tok);
+          current = lineTokens.join('');
+          continue;
+        }
+
+        // 避尾点处理：行尾孤立左括号/左引号随下个词元一并换行
+        if (lineTokens.length > 1 && NO_LINE_END_RE.test(lineTokens[lineTokens.length - 1])) {
+          const carriedOpen = lineTokens.pop()!;
+          const prevLine = lineTokens.join('').trimEnd();
+          if (prevLine && ctx.measureText(carriedOpen + tok).width <= maxWidth) {
+            lines.push(prevLine);
+            lineTokens = [carriedOpen, tok];
+            current = carriedOpen + tok;
+            continue;
+          }
+          lineTokens.push(carriedOpen);
+        }
+
+        lines.push(current.trimEnd());
+        if (tok === ' ') {
+          lineTokens = [];
+          current = '';
+        } else {
+          lineTokens = [tok];
+          current = tok;
+        }
+      } else {
+        lineTokens.push(tok);
         current = test;
       }
     }
-    if (current) lines.push(current);
+    if (current.trim()) lines.push(current.trimEnd());
   }
   return lines;
+}
+
+function buildUnitCardSubText(
+  u: WorkshopStage['units'][number],
+  covLine: string,
+): string {
+  const skillText = u.skill ? `${u.skill}技能` : '';
+  const modText = formatUnitModuleLabel(u.module);
+  const eliteText = formatUnitEliteLabel(u.elite);
+  const existingTags = new Set([skillText, modText, eliteText].filter(Boolean));
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  const pushUnique = (raw: string) => {
+    const t = raw.trim();
+    if (!t) return;
+    const norm = t.replace(/\s+/g, '');
+    if (seen.has(norm)) return;
+    seen.add(norm);
+    parts.push(t);
+  };
+
+  if (skillText) pushUnique(skillText);
+  if (modText) pushUnique(modText);
+  if (eliteText) pushUnique(eliteText);
+
+  if (u.equips.length > 0) {
+    const eqStr = u.equips.map(e => cleanDisplayText(e)).filter(Boolean).join('、');
+    if (eqStr) pushUnique(eqStr);
+  } else if (u.note) {
+    const cleanedNote = cleanDisplayText(u.note);
+    const rawSegs = cleanedNote.split(/[\n·|｜]+/).map(s => s.trim()).filter(Boolean);
+    for (const seg of rawSegs) {
+      let s = seg;
+      if (skillText) {
+        s = s
+          .replace(new RegExp(`^(?:带\\s*)?${u.skill}\\s*技能(?:\\s*[，,、/·]\\s*|$)`), '')
+          .replace(new RegExp(`(?:^|[\\s，,、/·]+)(?:带\\s*)?${u.skill}\\s*技能(?=$|[\\s，,、/·]+)`, 'g'), ' ')
+          .trim();
+      }
+      const onlySkillMatch = /^(?:带\s*)?([123])\s*技能$/.exec(s);
+      if (onlySkillMatch) {
+        const canonical = `${onlySkillMatch[1]}技能`;
+        if (seen.has(canonical)) continue;
+        s = canonical;
+      }
+      if (!s || existingTags.has(s)) continue;
+      pushUnique(s);
+    }
+  }
+
+  return parts.join(' · ') || covLine || '常规配装';
+}
+
+function formatCoreGearSummary(
+  rawGear: string,
+  stages: readonly WorkshopStage[],
+  catalog: SeasonCatalog,
+): string {
+  const cleanedRaw = cleanDisplayText(rawGear);
+  const stageNames = stages.map(s => s.name.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  const stageOpNames = new Set(stages.flatMap(s => s.units.map(u => u.opId)));
+  const coreOpNames = new Set(stages.flatMap(s => s.units.filter(u => u.isCore).map(u => u.opId)));
+  const cardEquipByOp = new Map<string, Set<string>>();
+  for (const s of stages) {
+    for (const u of s.units) {
+      const set = cardEquipByOp.get(u.opId) ?? new Set<string>();
+      for (const eq of u.equips) {
+        const cleanEq = cleanDisplayText(eq);
+        if (cleanEq) set.add(cleanEq);
+      }
+      cardEquipByOp.set(u.opId, set);
+    }
+  }
+
+  const stripStagePrefix = (line: string): string => {
+    let out = line.trim();
+    for (const sName of stageNames) {
+      if (out.startsWith(sName)) {
+        const rest = out.slice(sName.length).replace(/^\s*[·：:]\s*/, '').trim();
+        if (rest && rest !== out) {
+          out = rest;
+          break;
+        }
+      }
+    }
+    return out.replace(STAGE_PREFIX_RE, '').trim();
+  };
+
+  const globalLines: string[] = [];
+  const seenGlobal = new Set<string>();
+  const opGearMap = new Map<string, string[]>();
+
+  for (const rawLine of cleanedRaw.split('\n')) {
+    const line = stripStagePrefix(rawLine);
+    if (!line) continue;
+    const opMatch = /^([^：:\n]{1,12})[：:]\s*(.+)$/.exec(line);
+    if (opMatch) {
+      const opName = opMatch[1].trim();
+      const desc = opMatch[2].trim();
+      const isKnownOp = stageOpNames.has(opName) || catalog.operatorByName.has(opName);
+      if (isKnownOp && desc) {
+        const bucket = opGearMap.get(opName) ?? [];
+        const items = desc.split(/[、，,·/]+/).map(x => x.trim()).filter(Boolean);
+        if (items.length > 1 && items.every(x => x.length <= 14)) {
+          for (const item of items) {
+            if (!bucket.includes(item)) bucket.push(item);
+          }
+        } else if (!bucket.includes(desc)) {
+          bucket.push(desc);
+        }
+        opGearMap.set(opName, bucket);
+        continue;
+      }
+    }
+    if (!seenGlobal.has(line)) {
+      seenGlobal.add(line);
+      globalLines.push(line);
+    }
+  }
+
+  const opEntries = [...opGearMap.entries()].sort((a, b) => {
+    const aCore = coreOpNames.has(a[0]) ? 1 : 0;
+    const bCore = coreOpNames.has(b[0]) ? 1 : 0;
+    return bCore - aCore;
+  });
+
+  const filteredOpLines: string[] = [];
+  for (const [opName, items] of opEntries) {
+    const cardEquips = cardEquipByOp.get(opName);
+    const isExactCardDup = Boolean(
+      cardEquips
+      && cardEquips.size > 0
+      && items.length > 0
+      && items.every(item => cardEquips.has(item)),
+    );
+    // 若上方干员卡已完整列出且已有全局出装思路，则仅保留核心干员聚合行，剔除冗余逐人倾倒
+    if (isExactCardDup && globalLines.length > 0 && !coreOpNames.has(opName)) {
+      continue;
+    }
+    filteredOpLines.push(`${opName}：${items.join('、')}`);
+  }
+
+  const merged = [
+    ...globalLines,
+    ...(filteredOpLines.length > 0 ? filteredOpLines.slice(0, globalLines.length > 0 ? 5 : 8) : []),
+  ];
+  return merged.join('\n') || '优先合成主 C 核心输出装与关键转职装备。';
 }
 
 function drawRoundedRect(
@@ -517,11 +784,11 @@ export function extractInfographicSections(
     : undefined) ?? configuredMaps[0] ?? null;
 
   return {
-    title: stripInternalPrefixes(derived.title) || '未命名战术阵容',
+    title: cleanDisplayText(derived.title) || '未命名战术阵容',
     category: derived.category,
-    strategist: stripInternalPrefixes(derived.strategist) || '任意策略家',
-    strategistNote: stripInternalPrefixes(derived.strategistNote),
-    warningText,
+    strategist: cleanDisplayText(derived.strategist) || '任意策略家',
+    strategistNote: cleanDisplayText(derived.strategistNote),
+    warningText: cleanDisplayText(warningText),
     coreAlliances,
     criticalOperators: banPolicy.criticalOperators.map(opId => ({
       opId,
@@ -529,26 +796,26 @@ export function extractInfographicSections(
     })),
     stages: derived.stages.map((stage, idx) => ({
       ...stage,
-      stageNote: stripInternalPrefixes(stage.stageNote),
-      gearNote: stripInternalPrefixes(stage.gearNote),
+      stageNote: cleanDisplayText(stage.stageNote),
+      gearNote: cleanDisplayText(stage.gearNote),
       addedOps: stageDiffs[idx].added,
       removedOps: stageDiffs[idx].removed,
       units: stage.units.map(u => ({
         ...u,
-        note: stripInternalPrefixes(u.note),
+        note: cleanDisplayText(u.note),
       })),
     })),
     prepZone: derived.prepZone,
-    build: stripInternalPrefixes(derived.summary.build) || '围绕核心干员与刚需盟约展开，按经济与血量灵活升本。',
-    tempo: stripInternalPrefixes(derived.summary.tempo) || '前期保血搜对子，关键节点稳定升本补齐阵容。',
-    gear: stripInternalPrefixes(derived.summary.gear) || '优先合成主 C 核心输出装与关键转职装备。',
+    build: cleanDisplayText(derived.summary.build) || '围绕核心干员与刚需盟约展开，按经济与血量灵活升本。',
+    tempo: cleanDisplayText(derived.summary.tempo) || '前期保血搜对子，关键节点稳定升本补齐阵容。',
+    gear: formatCoreGearSummary(derived.summary.gear, derived.stages, catalog),
     matchedEquips: matchCoreEquipments(derived, catalog),
     mapEntry: activeMapEntry,
     paceMode: options.paceMode ?? ('compact' as const),
     milestones: buildCompactPaceMilestones(derived.rounds),
     rounds: derived.rounds.map(r => ({
       ...r,
-      instruction: stripInternalPrefixes(r.instruction) || '按节奏稳步发育',
+      instruction: cleanDisplayText(r.instruction) || '按节奏稳步发育',
     })),
   };
 }
@@ -777,11 +1044,7 @@ async function paintInfographicCanvas(
       const isAdded = stage.addedOps.has(u.opId);
       const nameLayout = computeUnitCardNameLayout(mctx, u.opId, cardW, avSize, u.isCore, isAdded);
       const covLine = (catalog.operatorByName.get(u.opId)?.covenants ?? []).slice(0, 2).join(' · ');
-      const skillText = u.skill ? `${u.skill}技能` : '';
-      const modText = formatUnitModuleLabel(u.module);
-      const eliteText = formatUnitEliteLabel(u.elite);
-      const eqText = u.equips.length ? u.equips.join('、') : u.note.replace(/\n+/g, ' · ');
-      const subText = [skillText, modText, eliteText, eqText].filter(Boolean).join(' · ') || covLine || '常规配装';
+      const subText = buildUnitCardSubText(u, covLine);
       mctx.font = `13px ${FONT_FAMILY}`;
       const subMaxW = cardW - (isDense5Col ? 18 : 24 + avSize);
       const subLines = wrapTextAll(mctx, subText, Math.max(100, subMaxW));
@@ -920,7 +1183,8 @@ async function paintInfographicCanvas(
   ctx.fillStyle = '#facc15';
   ctx.fillText('PRTS STRONGHOLD // 卫戍协议一图流攻略', PADDING_X + 22, cursorY + 28);
 
-  const dateText = `更新 ${new Date().toISOString().slice(0, 10)}`;
+  const localDate = formatLocalDateYmd();
+  const dateText = `更新 ${localDate}`;
   ctx.font = `12.5px ${FONT_FAMILY}`;
   ctx.fillStyle = '#94a3b8';
   ctx.fillText(dateText, PADDING_X + CONTENT_WIDTH - ctx.measureText(dateText).width - 20, cursorY + 28);
@@ -1055,7 +1319,8 @@ async function paintInfographicCanvas(
   cursorY += topStripH + 14;
 
   // Stages
-  for (const layout of stageLayouts) {
+  for (let stageIndex = 0; stageIndex < stageLayouts.length; stageIndex++) {
+    const layout = stageLayouts[stageIndex];
     const { stage, cols, cardGap, cardW, isDense5Col, avSize, rows, noteLines, headerRemovedText, showPrepInsideEarly, height } = layout;
     drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, height, 8, '#131823', '#273142', 1);
     drawRoundedRect(ctx, PADDING_X, cursorY, CONTENT_WIDTH, 42, 8, '#1a2232');
@@ -1086,7 +1351,13 @@ async function paintInfographicCanvas(
     if (rows.length === 0) {
       ctx.font = `13.5px ${FONT_FAMILY}`;
       ctx.fillStyle = '#94a3b8';
-      ctx.fillText('本阶段暂无独立上阵变动，沿用前一阶段配置平稳发育', startX, rowY + 18);
+      ctx.fillText(
+        stageIndex === 0
+          ? '本阶段暂未配置固定干员，可按发牌灵活抓低费守线卡过渡'
+          : '本阶段暂无独立上阵变动，沿用前一阶段配置平稳发育',
+        startX,
+        rowY + 18,
+      );
       rowY += 32;
     }
     for (const row of rows) {
@@ -1467,7 +1738,7 @@ async function paintInfographicCanvas(
   // Clean Community Footer
   ctx.font = `600 13px ${FONT_FAMILY}`;
   ctx.fillStyle = '#94a3b8';
-  ctx.fillText(`PRTS Stronghold · 卫戍协议战术终端 // 一图流攻略    更新：${new Date().toISOString().slice(0, 10)}`, PADDING_X, cursorY + 18);
+  ctx.fillText(cleanDisplayText(`PRTS Stronghold · 卫戍协议战术终端 // 一图流攻略    更新：${localDate}`), PADDING_X, cursorY + 18);
 
   return canvas;
 }

@@ -325,6 +325,8 @@ export function PlazaApp() {
   const [theme, setTheme] = useState<TerminalThemeId>(readInitialTheme);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const themePickerRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const [navFade, setNavFade] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
   const [fontScale, setFontScale] = useState<FontScaleId>(() => readFontScale());
   useEffect(() => subscribeFontScale(setFontScale), []);
   useEffect(() => {
@@ -360,6 +362,47 @@ export function PlazaApp() {
       setWikiTab(route.tab);
     }
   }, [route]);
+
+  const syncNavFade = useCallback(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const overflow = el.scrollWidth - el.clientWidth > 2;
+    const left = overflow && el.scrollLeft > 2;
+    const right = overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setNavFade(prev => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    syncNavFade();
+    const onScroll = () => syncNavFade();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(onScroll);
+      ro.observe(el);
+    }
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      ro?.disconnect();
+    };
+  }, [syncNavFade, fontScale]);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const rafId = window.requestAnimationFrame(() => {
+      if (nav.scrollWidth > nav.clientWidth + 2) {
+        const activeBtn = nav.querySelector<HTMLElement>('button[aria-current="page"]');
+        activeBtn?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: motionEnabled ? 'smooth' : 'auto' });
+      }
+      syncNavFade();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [route.view, fontScale, motionEnabled, syncNavFade]);
 
   const [seasonCatalog, setSeasonCatalog] = useState<SeasonCatalog | null>(null);
   const [workshopModelMod, setWorkshopModelMod] = useState<typeof import('../desktop/lineupWorkshopModel') | null>(null);
@@ -1212,20 +1255,33 @@ export function PlazaApp() {
   }, [navigate]);
 
   const handleImportShareSubmit = async () => {
-    if (!shareText.trim() || shareBusy) return;
+    const rawInput = shareText.trim();
+    if (!rawInput || shareBusy) return;
+    const invalidShareMsg = '无法识别该分享码：请粘贴完整的 PRTS# 短码、PRTS1- 离线分享码或导出的阵容 JSON 数据';
     setShareBusy(true);
     setShareError('');
     setShareDuplicateId(null);
     try {
       let parsed: WorkshopLineup;
-      if (isShareCodeInputLite(shareText)) {
+      if (isShareCodeInputLite(rawInput)) {
         const [{ catalog }, shareMod] = await Promise.all([
           ensureCatalogAndWorkshop(),
           loadLineupShareCodeModule(),
         ]);
-        parsed = await shareMod.importLineupFromShareInput(shareText, catalog.maps.map(m => m.id));
+        parsed = await shareMod.importLineupFromShareInput(rawInput, catalog.maps.map(m => m.id));
       } else {
-        parsed = parseImportedWorkshopLineupJson(shareText);
+        let jsonObj: unknown = null;
+        if (rawInput.startsWith('{')) {
+          try {
+            jsonObj = JSON.parse(rawInput);
+          } catch {
+            jsonObj = null;
+          }
+        }
+        if (!jsonObj || typeof jsonObj !== 'object' || Array.isArray(jsonObj)) {
+          throw new Error(invalidShareMsg);
+        }
+        parsed = parseImportedWorkshopLineupJson(rawInput);
       }
       const res = importSavedWorkshopLineup(parsed);
       if (!res.ok) {
@@ -1248,7 +1304,8 @@ export function PlazaApp() {
       navigate(`/comp/${encodeURIComponent(targetId)}`);
       notify(`已导入阵容「${res.lineup.title || '未命名阵容'}」`);
     } catch (err) {
-      setShareError(err instanceof Error ? err.message : '分享码解析失败');
+      const msg = err instanceof Error ? err.message : '';
+      setShareError(!msg || /JSON\s*格式/i.test(msg) ? invalidShareMsg : msg);
     } finally {
       setShareBusy(false);
     }
@@ -1310,7 +1367,13 @@ export function PlazaApp() {
           </span>
         </button>
 
-        <nav className="wp-nav" aria-label="网页广场导航">
+        <nav
+          ref={navRef}
+          className="wp-nav"
+          aria-label="网页广场导航"
+          data-fade-left={navFade.left ? 'true' : undefined}
+          data-fade-right={navFade.right ? 'true' : undefined}
+        >
           <button
             type="button"
             aria-current={route.view === 'home' ? 'page' : undefined}
@@ -1362,7 +1425,8 @@ export function PlazaApp() {
           >
             <em className="wp-nav-idx">04</em>
             <Download size={13} />
-            <span>客户端下载</span>
+            <span className="wp-label-full">客户端下载</span>
+            <span className="wp-label-short">下载</span>
           </button>
           <button
             type="button"
@@ -1391,7 +1455,8 @@ export function PlazaApp() {
                   onClick={() => setThemeMenuOpen(v => !v)}
                 >
                   <span className={`wp-theme-swatch ${activeThemeMeta.swatchClass}`} aria-hidden="true" />
-                  <span>{activeThemeMeta.label}</span>
+                  <span className="wp-label-full">{activeThemeMeta.label}</span>
+                  <span className="wp-label-short">{activeThemeMeta.shortLabel}</span>
                   {fontScale !== 'std' && <em className="wp-font-pill">{getFontScaleMeta(fontScale).shortLabel}</em>}
                   <ChevronDown size={11} className={`wp-theme-chev${themeMenuOpen ? ' is-open' : ''}`} aria-hidden="true" />
                 </button>
@@ -1456,7 +1521,8 @@ export function PlazaApp() {
             onClick={toggleMotion}
           >
             <span className="wp-motion-dot" aria-hidden="true" />
-            <span>{motionEnabled ? '动效 开' : '动效 关'}</span>
+            <span className="wp-label-full">{motionEnabled ? '动效 开' : '动效 关'}</span>
+            <span className="wp-label-short">动效</span>
           </button>
           <button
             type="button"
@@ -1466,7 +1532,7 @@ export function PlazaApp() {
             onClick={() => { setShareError(''); setShareDuplicateId(null); setImportOpen(true); }}
           >
             <Upload size={13} />
-            <span>分享码</span>
+            <span className="wp-share-label">分享码</span>
           </button>
           <button
             type="button"
@@ -1476,7 +1542,8 @@ export function PlazaApp() {
             onClick={() => setDownloadOpen(true)}
           >
             <Download size={13} />
-            <span>下载 / QQ群</span>
+            <span className="wp-label-full">下载 / QQ群</span>
+            <span className="wp-label-short">下载</span>
           </button>
           <button
             type="button"
@@ -1486,7 +1553,14 @@ export function PlazaApp() {
             onClick={() => setAuthModal({ open: true })}
           >
             <User size={13} />
-            <span>{plazaSession ? plazaSession.user.nickname : '登录 / 注册'}</span>
+            {plazaSession ? (
+              <span className="wp-account-name">{plazaSession.user.nickname}</span>
+            ) : (
+              <>
+                <span className="wp-label-full">登录 / 注册</span>
+                <span className="wp-label-short">登录</span>
+              </>
+            )}
           </button>
         </div>
       </header>
@@ -1603,7 +1677,10 @@ export function PlazaApp() {
                         <span>爱发电 · 公益资助</span>
                       </span>
                       <strong className="wp-afdian-title">为 PRTS 公益站充电</strong>
-                      <p className="wp-afdian-desc">赞助服务器与工具维护，用爱发电持续更新</p>
+                      <p className="wp-afdian-desc">
+                        <span>赞助服务器与工具维护，</span>
+                        <span className="wp-afdian-desc-tail">用爱发电持续更新</span>
+                      </p>
                       <span className="wp-afdian-cta">
                         <span>前往爱发电</span>
                         <ExternalLink size={13} />
@@ -2809,9 +2886,8 @@ export function PlazaApp() {
             粘贴群聊中的 13 字「PRTS#...」短分享码、离线分享码或导出数据，即可一键保存至本地阵容库并开始逐回合跟打。
           </p>
           <textarea
-            className="w-textarea"
+            className="w-textarea wp-share-textarea"
             rows={6}
-            style={{ width: '100%', boxSizing: 'border-box' }}
             value={shareText}
             onChange={e => { setShareText(e.target.value); setShareError(''); setShareDuplicateId(null); }}
             placeholder="粘贴【PRTS阵容 · ...】PRTS#XXXXXXXX、离线码或导出数据"

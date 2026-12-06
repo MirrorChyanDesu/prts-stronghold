@@ -18,6 +18,19 @@ const DIFF_TONE: Record<string, string> = {
   '高难上限': 'is-hard',
 };
 
+const OFFICIAL_AUTHOR_RE = /^(?:官方|PRTS\s*官方.*|森空岛官方.*)$/i;
+
+export function isOfficialPlazaComp(
+  comp: Pick<MetaCompGuide, 'id' | 'sourceKind' | 'authorId' | 'authorNickname'>,
+): boolean {
+  if (comp.sourceKind === 'builtin') return false;
+  if (comp.id.startsWith('plaza-skland-') || comp.id.startsWith('plaza-official-')) return true;
+  const nick = (comp.authorNickname || '').trim();
+  if (!nick) return false;
+  if (!comp.authorId && OFFICIAL_AUTHOR_RE.test(nick)) return true;
+  return /^(?:官方|PRTS\s*官方(?:精选|预设)?|森空岛官方)$/i.test(nick);
+}
+
 export function extractCovenantDisplayName(raw: string): { count: string; name: string; qual: string; isCore: boolean; isRequired: boolean } {
   const m = /^(\d+)?\s*([^（(]+?)(?:[（(]([^）)]+)[）)])?$/.exec(raw.trim());
   const count = m?.[1] ?? '';
@@ -92,6 +105,10 @@ export const WebCompCard: React.FC<WebCompCardProps> = React.memo(({
 
   const comp = evaluation.comp;
   const kind = resolveCompSourceKind(comp);
+  const isOfficialPlaza = kind === 'plaza' && isOfficialPlazaComp(comp);
+  const showAuthorNickname = Boolean(comp.authorNickname?.trim())
+    && !isOfficialPlaza
+    && !(kind === 'builtin' && OFFICIAL_AUTHOR_RE.test(comp.authorNickname!.trim()));
   const seq = resolveCompSequence(comp.seasonId);
   const mainPhaseName = getRecommendedPaceForRound(comp, 15).activePhaseName;
   const mainPhase = comp.phases.find(p => p.phaseName === mainPhaseName) ?? comp.phases[0];
@@ -105,6 +122,13 @@ export const WebCompCard: React.FC<WebCompCardProps> = React.memo(({
   const featuredEquips = extractCompFeaturedEquips(comp, catalog.equips, 3);
   const hasActiveBans = banState.bannedCovenants.length > 0 || banState.bannedOperators.length > 0;
   const diffCls = DIFF_TONE[comp.difficulty] ?? 'is-mid';
+  const cleanSubtitle = (comp.subtitle || '').trim();
+  const fallbackHighlight = !comp.coreHighlight?.trim()
+    ? (mainPhase?.keyActions
+        .map(line => line.replace(/^【推导】\s*/, '').trim())
+        .find(line => line.length > 0 && line !== cleanSubtitle) ?? '')
+    : '';
+  const hookHighlight = comp.coreHighlight?.trim() || fallbackHighlight;
 
   return (
     <article
@@ -142,10 +166,11 @@ export const WebCompCard: React.FC<WebCompCardProps> = React.memo(({
           {rankIndex !== undefined && <span className="wc-rank">#{rankIndex + 1}</span>}
           <span className={`wc-seq is-${seq}`}>{seq === 'seq1' ? '序列 I' : '序列 0'}</span>
           <span className={`wc-diff ${diffCls}`}>{comp.difficulty}</span>
-          {kind === 'plaza' && <span className="wc-source is-plaza">玩家共创</span>}
+          {kind === 'plaza' && isOfficialPlaza && <span className="wc-source is-official">官方精选</span>}
+          {kind === 'plaza' && !isOfficialPlaza && <span className="wc-source is-plaza">玩家共创</span>}
           {kind === 'custom' && <span className="wc-source is-local">本地草稿</span>}
           {kind === 'builtin' && <span className="wc-source is-builtin">官方公式</span>}
-          {comp.authorNickname && <span className="wc-author">@{comp.authorNickname}</span>}
+          {showAuthorNickname && <span className="wc-author">@{comp.authorNickname}</span>}
           <span className="wc-kicker-actions">
             {kind === 'custom' && onDeleteLocal && !previewMode && (
               <button
@@ -237,9 +262,9 @@ export const WebCompCard: React.FC<WebCompCardProps> = React.memo(({
         </div>
       ) : (
         <div className="wc-hook">
-          <div className="wc-hook-sub">{comp.subtitle || '点击查看完整多阶段过渡与跟打节奏'}</div>
-          {comp.coreHighlight && (
-            <p className="wc-hook-highlight">{comp.coreHighlight}</p>
+          <div className="wc-hook-sub">{cleanSubtitle || '点击查看完整多阶段过渡与跟打节奏'}</div>
+          {hookHighlight && (
+            <p className="wc-hook-highlight">{hookHighlight}</p>
           )}
         </div>
       )}

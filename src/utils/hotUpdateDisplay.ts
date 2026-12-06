@@ -12,15 +12,44 @@ export function formatHotPatchLabel(version?: string | null): string {
   return version ? `v${version}` : '';
 }
 
-export function formatUiVersionLabel(uiVersion: string, nativeVersion: string, activeKind: HotUpdateState['activeKind']): string {
-  if (activeKind === 'builtin') return `v${nativeVersion}`;
-  const suffix = parseHotPatchSuffix(uiVersion);
-  return suffix ? `v${nativeVersion} · 补丁 ${suffix}` : `v${uiVersion}`;
+function normalizeVersionToken(version?: string | null): string {
+  if (typeof version !== 'string') return '';
+  return version.trim().replace(/^v/i, '');
 }
 
-export function formatTriggerVersionLabel(uiVersion: string, nativeVersion: string, activeKind: HotUpdateState['activeKind']): string {
-  const suffix = activeKind !== 'builtin' && parseHotPatchSuffix(uiVersion);
-  return suffix ? `v${nativeVersion}·${suffix}` : `v${nativeVersion}`;
+function baseVersionFromHotPatch(version?: string | null): string {
+  const clean = normalizeVersionToken(version);
+  const match = clean.match(/^(\d+\.\d+\.\d+)-p\d+$/);
+  return match ? match[1] : clean;
+}
+
+export function formatUiVersionLabel(
+  uiVersion?: string | null,
+  nativeVersion?: string | null,
+  activeKind?: HotUpdateState['activeKind'],
+): string {
+  const cleanUi = normalizeVersionToken(uiVersion);
+  const cleanNative = normalizeVersionToken(nativeVersion);
+  const base = cleanNative || baseVersionFromHotPatch(cleanUi);
+  if (activeKind === 'builtin') return base ? `v${base}` : '';
+  const suffix = parseHotPatchSuffix(cleanUi);
+  if (suffix) return base ? `v${base} · 补丁 ${suffix}` : `补丁 ${suffix}`;
+  return cleanUi ? `v${cleanUi}` : (base ? `v${base}` : '');
+}
+
+export function formatTriggerVersionLabel(
+  uiVersion?: string | null,
+  nativeVersion?: string | null,
+  activeKind?: HotUpdateState['activeKind'],
+): string {
+  const cleanUi = normalizeVersionToken(uiVersion);
+  const cleanNative = normalizeVersionToken(nativeVersion);
+  const suffix = activeKind !== 'builtin' ? parseHotPatchSuffix(cleanUi) : null;
+  const base = cleanNative || baseVersionFromHotPatch(cleanUi);
+  if (base && suffix) return `v${base}·${suffix}`;
+  if (base) return `v${base}`;
+  if (suffix) return suffix;
+  return '';
 }
 
 export function parseHotUpdateChangelog(notes?: string | null): string[] {

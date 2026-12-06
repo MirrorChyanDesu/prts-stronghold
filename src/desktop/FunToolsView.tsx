@@ -396,7 +396,7 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
                         type="button"
                         className="d-button d-radio-play-btn"
                         onClick={() => void radio.restoreSlotDefault(meta.id)}
-                        title={`还原默认（${meta.defaultPreset.toUpperCase()}）`}
+                        title={`还原默认（${getPresetMeta(meta.defaultPreset).title}）`}
                         aria-label={`还原 ${meta.title} 默认配置`}
                       >
                         <RotateCcw size={13} />
@@ -409,7 +409,7 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
           </section>
 
           <p className="d-radio-foot-note">
-            纯外置协议联动播放器，不修改任何游戏文件 · 支持直接将 MP3/WAV/OGG/FLAC 拖入任意槽位
+            外置对局阶段联动播放器，不修改任何游戏文件 · 支持直接将 MP3 / WAV / OGG / FLAC 拖入任意槽位
           </p>
 
           {/* Clean BGM Track Picker Modal */}

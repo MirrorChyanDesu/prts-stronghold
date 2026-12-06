@@ -1,5 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { useEffect, useMemo, useState } from 'react';
+import { useDesktopTheme } from './desktopTheme';
 import {
   clampUiScalePercent,
   computeShopSlotRect,
@@ -81,7 +82,7 @@ function readDemoQueryOptions(): {
   isDemo: boolean;
   initialCal: boolean;
   initialScale: number | null;
-  initialTheme: OverlayThemeKey | null;
+  initialTheme: string | null;
 } {
   if (typeof window === 'undefined' || !window.location?.search) {
     return { isDemo: false, initialCal: false, initialScale: null, initialTheme: null };
@@ -93,8 +94,10 @@ function readDemoQueryOptions(): {
     const rawScale = params.get('overlay-scale');
     const parsedScale = rawScale !== null && rawScale !== '' ? Number(rawScale) : Number.NaN;
     const initialScale = Number.isFinite(parsedScale) ? clampUiScalePercent(parsedScale) : null;
-    const rawTheme = params.get('overlay-theme');
-    const initialTheme = rawTheme ? normalizeOverlayTheme(rawTheme) : null;
+    const rawTheme = params.get('overlay-theme')?.trim().toLowerCase() ?? '';
+    const initialTheme = rawTheme
+      ? (['endfield', 'protocol', 'ursus', 'closure', 'terminal'].includes(rawTheme) ? rawTheme : normalizeOverlayTheme(rawTheme))
+      : null;
     return { isDemo, initialCal, initialScale, initialTheme };
   } catch {
     return { isDemo: false, initialCal: false, initialScale: null, initialTheme: null };
@@ -155,7 +158,9 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
   const [viewport, setViewport] = useState<{ width: number; height: number }>(() =>
     resolveInitialViewport(initialViewport),
   );
-  const overlayTheme: OverlayThemeKey = initialTheme ?? queryDemo.initialTheme ?? 'closure';
+  const desktopTheme = useDesktopTheme();
+  const displayTheme = initialTheme ?? queryDemo.initialTheme ?? desktopTheme;
+  const overlayTheme: OverlayThemeKey = normalizeOverlayTheme(displayTheme);
 
   // Ensure completely transparent, non-scrolling document root inside Electron overlay window
   useEffect(() => {
@@ -294,7 +299,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
   return (
     <div
       className="go-root"
-      data-theme={overlayTheme}
+      data-theme={displayTheme}
       data-demo={isDemo ? '1' : '0'}
       style={{ '--go-scale': goScale.toFixed(4) } as React.CSSProperties}
     >

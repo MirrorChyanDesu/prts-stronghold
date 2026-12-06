@@ -124,7 +124,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  width: 240px;
+  width: clamp(270px, 26vw, 330px);
   max-width: 100%;
 }
 
@@ -479,6 +479,13 @@
   line-height: 1;
 }
 
+.pe-stat-title-label {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #eef1f5;
+  letter-spacing: 0.02em;
+}
+
 .pe-pill-group {
   display: inline-flex;
   align-items: center;
@@ -764,17 +771,27 @@
 
 .pe-op-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 22px;
 }
 
 .pe-op-name-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   min-width: 0;
+  overflow: hidden;
+}
+
+.pe-op-tags-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 22px;
 }
 
 .pe-op-name {
@@ -834,12 +851,15 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
+  height: 20px;
+  padding: 0 7px;
   font-size: 11px;
   font-weight: 700;
   border-radius: 2px;
   border: 1px solid transparent;
-  line-height: 1.3;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pe-trigger-pill.is-stack-loop {
@@ -913,14 +933,17 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
+  height: 20px;
+  padding: 0 7px;
   font-size: 11px;
   font-weight: 700;
+  line-height: 1;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 2px;
   color: #e2e8f0;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .pe-op-bond-chip:hover {
@@ -990,6 +1013,44 @@
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 2px;
   background: #10141b;
+}
+
+.pe-enemy-table-shell {
+  position: relative;
+}
+
+.pe-mobile-scroll-hint {
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #7cf3ff;
+}
+
+.pe-enemy-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pe-variant-chip {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 2px;
+  color: #94a3b8;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  white-space: nowrap;
+}
+
+.pe-table.is-enemies td.pe-num,
+.pe-enemy-hp-cell {
+  white-space: nowrap;
 }
 
 .pe-table {
@@ -1291,11 +1352,12 @@
 
 .pe-boss-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 0.85fr);
   gap: 6px;
 }
 
 .pe-boss-stat {
+  min-width: 0;
   padding: 6px 8px;
   background: #0d1016;
   border: 1px solid rgba(255, 255, 255, 0.06);
@@ -1305,6 +1367,7 @@
 .pe-boss-stat-label {
   font-size: 10px;
   color: #7c8798;
+  white-space: nowrap;
 }
 
 .pe-boss-stat-val {
@@ -1312,32 +1375,60 @@
   font-size: 13.5px;
   font-weight: 800;
   color: #f8fafc;
+  white-space: nowrap;
 }
 
-/* 右侧滑出侧边抽屉（统一用于：图文盟约筛选抽屉 / 干员详情 / Boss 详情） */
+.pe-boss-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pe-grade-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* 右侧滑出侧边抽屉（Portal 至 body，z-index 1200+ 彻底脱离父容器层叠限制） */
 .pe-drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 95;
-  background: rgba(5, 7, 10, 0.62);
+  z-index: 1200;
+  background: rgba(5, 7, 10, 0.68);
   display: flex;
   justify-content: flex-end;
 }
 
 .pe-drawer-backdrop.is-top {
-  z-index: 105;
+  z-index: 1210;
 }
 
 /* 盟约对应干员居中弹窗 */
 .pe-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 90;
-  background: rgba(5, 7, 10, 0.68);
+  z-index: 1200;
+  background: rgba(5, 7, 10, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
+}
+
+.pe-close-btn {
+  min-height: 30px;
+  padding: 0 11px;
+  flex-shrink: 0;
+  background: #1a2130;
+  border-color: rgba(255, 230, 0, 0.42);
+  color: #f8fafc;
+}
+
+.pe-close-btn:hover {
+  background: #242e42;
+  border-color: #ffe600;
+  color: #ffe600;
 }
 
 .pe-modal {
@@ -1383,10 +1474,26 @@
   gap: 14px;
 }
 
+.pe-modal-groups-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+  align-items: start;
+}
+
 .pe-modal-tier-group {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 9px 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 2px;
+  min-width: 0;
+}
+
+.pe-modal-tier-group.is-wide {
+  grid-column: 1 / -1;
 }
 
 .pe-modal-tier-label {
@@ -1402,8 +1509,12 @@
 
 .pe-modal-op-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
   gap: 8px;
+}
+
+.pe-modal-op-grid.is-wide {
+  grid-template-columns: repeat(auto-fill, minmax(166px, 1fr));
 }
 
 .pe-modal-op-tile {
@@ -1650,7 +1761,7 @@
     font-size: 10px;
   }
   .pe-search-wrap {
-    width: 210px;
+    width: min(290px, 100%);
   }
   .pe-comp-select {
     max-width: 145px;
@@ -1663,5 +1774,71 @@
   }
   .pe-strat-grid {
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  }
+}
+
+/* 手机窄屏抽屉/弹窗安全间距与可滑动敌方表格适配 */
+@media (max-width: 640px) {
+  .pe-drawer {
+    width: min(440px, 92vw);
+  }
+  .pe-drawer.is-wide {
+    width: min(560px, 92vw);
+  }
+  .pe-drawer-head {
+    align-items: flex-start;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 14px 12px;
+  }
+  .pe-modal-backdrop {
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 10px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .pe-modal {
+    width: min(760px, 96vw);
+    max-height: min(88dvh, 760px);
+  }
+  .pe-modal-head {
+    align-items: flex-start;
+    padding: 12px 14px;
+  }
+  .pe-close-btn {
+    min-height: 36px;
+    min-width: 72px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+  .pe-modal-groups-grid {
+    grid-template-columns: 1fr;
+  }
+  .pe-modal-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (max-width: 560px) {
+  .pe-grade-compare-grid {
+    grid-template-columns: 1fr;
+  }
+  .pe-boss-diff-grid {
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  }
+  .pe-mobile-scroll-hint {
+    display: flex;
+  }
+  .pe-table-wrap.is-enemies {
+    -webkit-overflow-scrolling: touch;
+  }
+  .pe-enemy-table-shell::after {
+    content: "";
+    position: absolute;
+    top: 24px;
+    right: 0;
+    bottom: 0;
+    width: 24px;
+    pointer-events: none;
+    background: linear-gradient(90deg, rgba(16, 20, 27, 0), rgba(16, 20, 27, 0.92));
+  }
+  .pe-table.is-enemies .pe-enemy-hp-cell {
+    white-space: nowrap;
   }
 }

@@ -342,13 +342,18 @@ export function buildHudLeakData({
       if (lk?.quality) qualitiesMap[s].push(lk.quality);
       const pairCovered = r.assistPairs.reduce((sum, pair) => sum + (pair.owner === s ? pair.count : 0), 0);
       const rawEsc = r.uncoveredLeaks[s];
-      const effLeak = Math.max(l, pairCovered + (rawEsc ?? 0));
+      // 与主站 SeatTelemetryStrip 严格同源：以 roundMetrics 本路真实漏怪数为准，
+      // 严禁用多路 assistPairs 配对和二次抬高单回合漏怪数。
+      const effLeak = l;
       const esc = r.allPlayersLeaked && rawEsc === undefined
         ? effLeak
         : Math.min(effLeak, rawEsc ?? 0);
+      const maxCov = Math.max(0, effLeak - esc);
       const cov = r.allPlayersLeaked && rawEsc === undefined
         ? 0
-        : (pairCovered > 0 ? pairCovered : (r.uncoveredStatus ? Math.max(0, effLeak - esc) : 0));
+        : r.uncoveredStatus && r.uncoveredStatus !== 'unknown'
+          ? maxCov
+          : Math.min(maxCov, pairCovered);
       leakedMap[s] += effLeak;
       assistedMap[s] += a;
       coveredMap[s] += cov;

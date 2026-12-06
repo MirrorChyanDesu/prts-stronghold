@@ -818,7 +818,7 @@ export default function TelemetryApp({
           onChange={next => openRecord(next || null)}
         />
 
-        <ReportStorageButton storage={reportStorage} history={records.history} onSelect={k => openRecord(k)} compact />
+        <ReportStorageButton storage={reportStorage} history={records.history} hasLive={Boolean(records.live)} onSelect={k => openRecord(k)} compact />
 
         {report?.difficulty && <span className="lite-diff-badge">{report.difficulty}</span>}
 

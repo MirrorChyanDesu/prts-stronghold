@@ -495,6 +495,7 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-chip {
   color: var(--mtt-accent-fg);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-tab[aria-selected="true"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-tab[aria-pressed="true"],
 html:is([data-theme="protocol"], [data-theme="ursus"]) .ms-tab.is-active {
   background: var(--mtt-accent-soft);
   border-color: var(--mtt-accent);
@@ -556,6 +557,67 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-bottom-nav button.
   color: var(--mtt-accent);
   border-top-color: var(--mtt-accent);
   background: var(--mtt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-top-btn.is-lan.is-connected,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-top-btn.is-alert {
+  border-color: var(--mtt-accent-border);
+  background: var(--mtt-accent-soft);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-seat-card.is-self {
+  background: var(--mtt-accent-soft);
+  border-color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-me-tag {
+  background: var(--mtt-accent);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-stepper button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-panel-head,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-matrix-table th.is-self-col,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-boss-name.is-self,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-legacy-manual-report > summary::after {
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-leak-panel .mlite-panel-head {
+  color: #fdba74;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-boss-panel .mlite-panel-head {
+  color: #fca5a5;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-link-btn {
+  border-color: var(--mtt-accent-border);
+  background: var(--mtt-accent-soft);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-wave-row.is-next1 {
+  background: var(--mtt-accent-soft);
+  border-left-color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-wave-row.is-next1 .mlite-wave-badge {
+  background: var(--mtt-accent);
+  color: var(--mtt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-legacy-manual-report {
+  background: var(--mtt-card-bg);
+  border-color: var(--mtt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-modal .m-input {
+  background: var(--mtt-canvas);
+  border-color: var(--mtt-line);
+  color: var(--mtt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-modal .m-input:focus {
+  border-color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-modal .m-warning {
+  background: var(--mtt-danger-soft);
+  border-color: var(--mtt-danger);
+  color: #ffd4cc;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-modal .m-footnote,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-lan-modal .m-muted {
+  color: var(--mtt-text-sec);
 }
 
 /* ==================== MOBILE REFERENCE (.m-reference & .m-ref-*) ==================== */
@@ -709,4 +771,217 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .m-dps-modal-item[aria-pr
   background: var(--mtt-brand);
   border-color: var(--mtt-accent);
   color: var(--mtt-cta);
+}
+
+/* ==================== CLOSURE LAN MODAL INPUT / WARNING POLISH ==================== */
+html[data-theme="closure"] .m-lan-modal .m-input {
+  background: #0a0c28;
+  border-color: #3b49b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .m-lan-modal .m-input:focus {
+  border-color: #1cf2ff;
+}
+html[data-theme="closure"] .m-lan-modal .m-warning {
+  background: rgba(88, 18, 56, 0.72);
+  border-color: #ff2e93;
+  color: #ffd1e8;
+}
+html[data-theme="closure"] .m-lan-modal .m-footnote,
+html[data-theme="closure"] .m-lan-modal .m-muted {
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .mlite-matrix-table th.is-self-col,
+html[data-theme="closure"] .mlite-boss-name.is-self {
+  color: #1cf2ff;
+}
+
+/* ==================== ENDFIELD (工业黑金) ANDROID FULL & LITE OVERRIDES ==================== */
+html[data-theme="endfield"] .m-plan.is-selected,
+html[data-theme="endfield"] .m-plan-compact.is-selected {
+  border-color: #ffe600;
+  box-shadow: inset 2px 0 0 #ffe600;
+}
+html[data-theme="endfield"] .m-update-lite {
+  --update-accent: #ffe600;
+}
+html[data-theme="endfield"] .mlite-root {
+  background: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px) 0 0 / 20px 20px, #0b0c0e;
+  color: #f3f4f6;
+}
+html[data-theme="endfield"] .mlite-topbar {
+  background: #131519;
+  border-bottom: 1px solid #2b303a;
+}
+html[data-theme="endfield"] .mlite-brand-chip {
+  background: #ffe600;
+  color: #0b0c0e;
+}
+html[data-theme="endfield"] .mlite-top-btn {
+  background: #1a1d23;
+  border-color: #313744;
+  color: #e5e7eb;
+}
+html[data-theme="endfield"] .mlite-top-btn.is-lan.is-connected,
+html[data-theme="endfield"] .mlite-top-btn.is-alert {
+  border-color: rgba(255, 230, 0, 0.72);
+  background: rgba(255, 230, 0, 0.14);
+  color: #ffe600;
+}
+html[data-theme="endfield"] .mlite-root .m-capture-bar {
+  background: #131519;
+  border-color: #2d333f;
+  border-left: 3px solid #ffe600;
+}
+html[data-theme="endfield"] .mlite-root .m-capture-bar.is-running {
+  border-color: rgba(255, 230, 0, 0.72);
+  background: linear-gradient(90deg, rgba(255, 230, 0, 0.11), #131519 60%);
+}
+html[data-theme="endfield"] .mlite-root .m-capture-title {
+  color: #ffe600;
+}
+html[data-theme="endfield"] .mlite-root .m-capture-bar .m-capture-start {
+  border-color: #ffe600;
+  background: #ffe600;
+  color: #0b0c0e;
+}
+html[data-theme="endfield"] .mlite-root .m-capture-bar .m-secondary {
+  border-color: #464e5e;
+  background: #1c2028;
+  color: #f3f4f6;
+}
+html[data-theme="endfield"] .mlite-seg {
+  background: #101216;
+  border-color: #2e3440;
+}
+html[data-theme="endfield"] .mlite-seg button.is-active {
+  background: #ffe600;
+  color: #0b0c0e;
+}
+html[data-theme="endfield"] .mlite-seg button.is-active-round {
+  background: #ff9500;
+  color: #0b0c0e;
+}
+html[data-theme="endfield"] .mlite-stepper button {
+  background: #1a1d23;
+  border-color: #323846;
+  color: #ffe600;
+}
+html[data-theme="endfield"] .mlite-panel,
+html[data-theme="endfield"] .mlite-seat-card,
+html[data-theme="endfield"] .mlite-legacy-manual-report {
+  background: #131519;
+  border-color: #2b303a;
+}
+html[data-theme="endfield"] .mlite-panel-head {
+  color: #ffe600;
+}
+html[data-theme="endfield"] .mlite-leak-panel .mlite-panel-head {
+  color: #fdba74;
+}
+html[data-theme="endfield"] .mlite-boss-panel .mlite-panel-head {
+  color: #fca5a5;
+}
+html[data-theme="endfield"] .mlite-seat-card.is-self {
+  background: rgba(255, 230, 0, 0.08);
+  border-color: rgba(255, 230, 0, 0.65);
+}
+html[data-theme="endfield"] .mlite-me-tag {
+  background: #ffe600;
+  color: #0b0c0e;
+}
+html[data-theme="endfield"] .mlite-tier-badge {
+  background: rgba(255, 230, 0, 0.14);
+  border-color: rgba(255, 230, 0, 0.42);
+  color: #fde68a;
+}
+html[data-theme="endfield"] .mlite-bond-chip.is-active {
+  border-color: rgba(255, 230, 0, 0.5);
+  background: rgba(255, 230, 0, 0.12);
+  color: #fde68a;
+}
+html[data-theme="endfield"] .mlite-bond-more {
+  border-color: rgba(255, 230, 0, 0.48);
+  background: rgba(255, 230, 0, 0.12);
+  color: #ffe600;
+}
+html[data-theme="endfield"] .mlite-link-btn {
+  border-color: rgba(255, 230, 0, 0.52);
+  background: rgba(255, 230, 0, 0.12);
+  color: #ffe600;
+}
+html[data-theme="endfield"] .mlite-wave-row.is-next1 {
+  background: rgba(255, 230, 0, 0.1);
+  border-left-color: #ffe600;
+}
+html[data-theme="endfield"] .mlite-wave-row.is-next1 .mlite-wave-badge {
+  background: #ffe600;
+  color: #0b0c0e;
+}
+html[data-theme="endfield"] .mlite-wave-row.is-next2 {
+  background: rgba(255, 149, 0, 0.08);
+  border-left-color: #ff9500;
+}
+html[data-theme="endfield"] .mlite-wave-row.is-next2 .mlite-wave-badge {
+  background: #352710;
+  color: #fdba74;
+}
+html[data-theme="endfield"] .mlite-bottom-nav {
+  background: #101216;
+  border-top: 1px solid #2b303a;
+}
+html[data-theme="endfield"] .mlite-bottom-nav button.is-active {
+  color: #ffe600;
+  border-top-color: #ffe600;
+  background: rgba(255, 230, 0, 0.1);
+}
+html[data-theme="endfield"] .mlite-matrix-table th.is-self-col,
+html[data-theme="endfield"] .mlite-boss-name.is-self,
+html[data-theme="endfield"] .mlite-legacy-manual-report > summary::after {
+  color: #ffe600;
+}
+html[data-theme="endfield"] .m-confirm.m-lan-modal {
+  background: #131519;
+  border-color: rgba(255, 230, 0, 0.42);
+  color: #f3f4f6;
+}
+html[data-theme="endfield"] .m-lan-modal .m-card {
+  background: #171a20;
+  border-color: #2e3440;
+  color: #f3f4f6;
+}
+html[data-theme="endfield"] .m-lan-modal .m-input {
+  background: #0b0c0e;
+  border-color: #363d4a;
+  color: #f3f4f6;
+}
+html[data-theme="endfield"] .m-lan-modal .m-input:focus {
+  border-color: #ffe600;
+}
+html[data-theme="endfield"] .m-lan-modal .m-primary {
+  background: #ffe600;
+  border-color: #ffe600;
+  color: #0b0c0e;
+}
+html[data-theme="endfield"] .m-lan-modal .m-secondary {
+  background: #1e222a;
+  border-color: #3a4250;
+  color: #e5e7eb;
+}
+html[data-theme="endfield"] .m-lan-modal .m-text-button {
+  color: #ffe600;
+}
+html[data-theme="endfield"] .m-lan-modal .m-footnote,
+html[data-theme="endfield"] .m-lan-modal .m-muted {
+  color: #9ca3af;
+}
+
+/* ==================== HIGH-CONTRAST DISABLED COVENANT SCAN CTA ==================== */
+html[data-theme] .m-scan-toolbar :is(.m-primary, .m-secondary):disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(148, 163, 184, 0.44);
+  color: #cbd5e1;
+  box-shadow: none;
 }

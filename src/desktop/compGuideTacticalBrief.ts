@@ -86,6 +86,39 @@ export interface CompGuideTacticalBrief {
 export type StaticCompGuideTacticalBrief = Omit<CompGuideTacticalBrief, 'transitionCard'>;
 
 const STAGE_TIP_PREFIX_RE = /^\s*(?:阶段\s*([1-9])|第\s*([1-9])\s*阶段|([1-9])\s*·\s*(?:\d+\s*[-~～至]\s*\d+\s*回合|R\d+|前|中|后|终|过渡|成型|启动|决战))/i;
+const PREP_WARNING_ANY_RE = /【错题本】|错题本|卸模组|下掉模组|拆模组|进图前|带[123]技能|切[123]技能|卡普通|切忌|千万别|千万不|千万|避坑|否则|严禁|翻车|禁给|不要把|不要给|别急着/;
+const PREP_WARNING_CORE_RE = /【错题本】|错题本|切忌|千万|避坑|否则|严禁|翻车|禁给|不要把|不要给|别急着|纠错/;
+const WARNING_MARKER_RE = /【(?:错题本|避坑|纠错)】/;
+
+function extractFocusedWarning(rawLine: string): string | null {
+  const line = rawLine.trim();
+  if (!line) return null;
+  if (!isCorrection(line) && !PREP_WARNING_ANY_RE.test(line)) return null;
+
+  const sentences = line
+    .split(/(?<=[。！？!；;\n])\s*|\n+/)
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  let chosen = line;
+  if (sentences.length > 1) {
+    let idx = sentences.findIndex(s => PREP_WARNING_CORE_RE.test(s));
+    if (idx < 0) {
+      idx = sentences.findIndex(s => isCorrection(s) || PREP_WARNING_ANY_RE.test(s));
+    }
+    if (idx >= 0) {
+      chosen = /^否则/.test(sentences[idx]) && idx > 0
+        ? `${sentences[idx - 1]}${sentences[idx]}`
+        : sentences[idx];
+    }
+  }
+
+  const markerIdx = chosen.search(WARNING_MARKER_RE);
+  if (markerIdx > 0) {
+    chosen = chosen.slice(markerIdx).trim();
+  }
+  return chosen || null;
+}
 
 export interface BuildCompGuideBriefInput {
   comp: MetaCompGuide;
@@ -331,8 +364,11 @@ export function buildStaticCompGuideTacticalBrief(
   const phase = comp.phases[safeIdx];
   const actions = stageActions(comp, phase);
   const { bannedStageOperators, bannedStageOperatorsSummary } = stageBannedOperators(comp, phase, bans);
-  const prepWarnings = uniqueLines([comp.strategistTip, ...comp.equipmentTips, ...phase.keyActions])
-    .filter(line => isCorrection(line) || /卸模组|下掉模组|拆模组|进图前|带[123]技能|切[123]技能|卡普通|切忌|千万别/.test(line)).slice(0, 3);
+  const prepWarnings = uniqueLines(
+    [comp.strategistTip, ...comp.equipmentTips, ...phase.keyActions]
+      .map(extractFocusedWarning)
+      .filter((w): w is string => Boolean(w)),
+  ).slice(0, 3);
   const tips = comp.equipmentTips.map(t => t.trim()).filter(Boolean);
   const nonWarningTips = tips.filter(t => !prepWarnings.includes(t));
   const stageScopedTips = nonWarningTips.filter(t => {

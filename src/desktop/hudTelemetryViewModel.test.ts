@@ -688,3 +688,129 @@ test('buildHudBossTeamData preserves 100% of attacker=-1 remote sub-room & local
   assert.equal(team.rows.find(r => r.seat === 1)?.damage, 1237000);
   assert.equal(team.observedPct, 38);
 });
+
+test('buildHudLeakData stays 100% consistent with main window totals (46 leak / 32 assist / 14 escape) without multi-lane assistPair inflation', () => {
+  const mkRound = (
+    number: number,
+    leaks: Record<number, number>,
+    assists: Record<number, number>,
+    uncoveredLeaks: Record<number, number>,
+    assistPairs: Array<{ killer: number; owner: number; count: number }>,
+  ) => ({
+    number,
+    phase: 'settle',
+    leaks,
+    leaksStatus: 'reported',
+    leakMinimums: {},
+    uncoveredLeaks,
+    uncoveredStatus: 'reported',
+    unassignedSelfLeaks: null,
+    selfLeaks: leaks[1] ?? 0,
+    selfLeakEnemies: null,
+    skippedCosts: {},
+    assists,
+    assistsStatus: 'reported',
+    assistsPartial: false,
+    assistPairs,
+    assistEnemies: [],
+    uncoveredEnemies: [],
+    unattributedAssists: 0,
+    hpCosts: {},
+    allPlayersLeaked: false,
+    bossDamage: {},
+    bossPercent: {},
+    bossUplink: {},
+    bossUplinkRows: [],
+    bossOfficial: [],
+    bossStatus: 'unknown',
+    bossRoundInferred: false,
+    bossEnded: false,
+    bossHp: null,
+    bossPlanId: '',
+    bossGroups: false,
+    waveConfirmed: [],
+    rows: [],
+  });
+
+  // Main window totals: leaks = 21 + 25 = 46, assists = 14 + 18 = 32, escaped = 6 + 8 = 14.
+  // Round 5 deliberately carries multi-lane assistPairs totaling 16 for owner 2 while real leaks[2] is 15,
+  // and Round 6 carries assistPairs totaling 9 for owner 3 while real leaks[3] is 8 (+1 each = +2 historical inflation bug).
+  const parsed = {
+    match: 99,
+    current: 6,
+    self: 1,
+    selfBySettlement: true,
+    selfManual: false,
+    mode: 'mode_multi_abyss',
+    difficulty: '终极模拟',
+    boss: '',
+    hiddenBoss: '',
+    bossRounds: [14, 15],
+    bannedCovenants: [],
+    bannedOperators: [],
+    bannedCharIds: [],
+    defeatedBossRounds: [],
+    names: { 1: '席位一', 2: '席位二', 3: '席位三', 4: '席位四' },
+    hp: { 1: 20, 2: 14, 3: 12, 4: 18 },
+    eliminated: {},
+    rounds: [
+      mkRound(
+        5,
+        { 1: 0, 2: 15, 3: 6, 4: 0 },
+        { 1: 10, 2: 0, 3: 0, 4: 4 },
+        { 1: 0, 2: 4, 3: 2, 4: 0 },
+        [
+          { killer: 1, owner: 2, count: 10 },
+          { killer: 4, owner: 2, count: 2 },
+          { killer: 2, owner: 2, count: 1 }, // self-cleanup overlap would inflate pairCovered + rawEsc = 17 > 15
+          { killer: 4, owner: 3, count: 4 },
+        ],
+      ),
+      mkRound(
+        6,
+        { 1: 4, 2: 5, 3: 8, 4: 8 },
+        { 1: 8, 2: 4, 3: 0, 4: 6 },
+        { 1: 0, 2: 2, 3: 3, 4: 3 },
+        [
+          { killer: 1, owner: 3, count: 6 }, // pairCovered 6 + rawEsc 3 = 9 > real leak 8
+          { killer: 2, owner: 1, count: 4 },
+          { killer: 4, owner: 2, count: 3 },
+          { killer: 1, owner: 4, count: 5 },
+        ],
+      ),
+    ],
+    preview: [],
+    lineups: {},
+    deckPool: null,
+    telemetry: null,
+  };
+
+  const cum = buildHudLeakData({
+    parsed,
+    leakCumulative: true,
+    leakSelectedRound: 6,
+    soloMode: false,
+    selfSeat: 1,
+  });
+
+  assert.equal(cum.totalLeaks, 46, 'HUD cumulative leaks must equal main window 46 (never inflated to 48)');
+  assert.equal(cum.totalAssisted, 32, 'HUD cumulative assists must equal main window 32');
+  assert.equal(cum.totalEscaped, 14, 'HUD cumulative escapes must equal main window 14');
+  for (const card of cum.cards) {
+    assert.equal(card.covered + card.escaped, card.leaked, `seat ${card.seat} covered + escaped must equal leaked`);
+  }
+
+  const r5 = buildHudLeakData({
+    parsed,
+    leakCumulative: false,
+    leakSelectedRound: 5,
+    soloMode: false,
+    selfSeat: 1,
+  });
+  assert.equal(r5.totalLeaks, 21);
+  assert.equal(r5.totalAssisted, 14);
+  assert.equal(r5.totalEscaped, 6);
+  assert.equal(r5.cards.find(c => c.seat === 2)?.leaked, 15);
+  assert.equal(r5.cards.find(c => c.seat === 2)?.covered, 11);
+  assert.equal(r5.cards.find(c => c.seat === 2)?.escaped, 4);
+});
