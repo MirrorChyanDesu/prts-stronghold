@@ -81,8 +81,8 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-06 20:07（修复首领战下行缺口榜单冻结、高爆发单段截断与灼燃无实例伤害漏算，补齐阵容工坊「调和」使核心盟约人数 +1 结算与顶栏去滚动条/`prts://` 预览；重打 `release/test-3.1.2/*.exe` 并推送 **`3.1.2-p8`** 双源热更，公开版 `3.0.x` 未动）
-- **同步基线提交**：`origin/main` 实时同步（公开版 `v3.0.1` 底壳仍基于 `734756a` + `3.0.1-p1`；测试版长青底壳 `release/test-3.1.2/` 已含最新防卡顿主进程、首领战缺口恢复/2000万单段上限/重连合并 Python Worker 及 `<activeUiDir>/catalog/` 热更覆盖接口）
+- **最后更新**：2026-12-06 21:39（向公开版 `stronghold/win` 与 `stronghold/android` 双端推送 **`3.0.1-p2`** 双源热更，同步 V2.1 评分引擎、界面保活秒切、新手人机交互与工坊 `调和 +1` 结算，热更说明严格仅描述 `3.0.1` 实际生效项）
+- **同步基线提交**：`origin/main` 实时同步（公开版 `v3.0.1` 底壳仍基于 `734756a` + **`3.0.1-p2`** 热更；测试版长青底壳 `release/test-3.1.2/` 已含最新防卡顿主进程、首领战缺口恢复/2000万单段上限/重连合并 Python Worker 及 `<activeUiDir>/catalog/` 热更覆盖接口，配合 `3.1.2-p8` 运行）
 - **最新验证结果**：`npm test` 全绿（`tsc --noEmit` + TS `301/301` + Node `176/176` + Python `83/83`）+ 三端构建（`build:telemetry → build:plaza → build`）通过 + `1440×900` / `1024×700` / `416×700` 真窗看图验收通过
 - **线上生产实时态**：
   - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 有效期至 `2027-01-03` · 自动续费已关 · **5 GB/天 全站流量封顶策略**），Cloudflare DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`。
@@ -90,8 +90,8 @@ npm run build
   - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`（仅 `releases/*` 匿名只读）；旧测试补丁 `hot-312-p1..p7` 已全部从 KV 与 OSS 清空。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I 共 **57 套**可见线上阵容（50 官方 + 7 社区）+ 序列 0 历史 40 套。
   - **KV + OSS `stable` 热更现网（仅保留 `3.1.2` 唯一活跃测试端，双源实包 `size + sha256 + origin=kv` 已验通）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9`（`hot-300-p9-w`）｜ `3.0.1` → `3.0.1-p1`（`hot-301-p1-w`）｜ `3.1.2` → **`3.1.2-p8`**（`hot-312-p8-w`）
-    - `stronghold/android`：`3.0.0` → `3.0.0-p7`（`hot-300-p7-a`）｜ `3.0.1` → `3.0.1-p1`（`hot-301-p1-a`）
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9`（`hot-300-p9-w`）｜ `3.0.1` → **`3.0.1-p2`**（`hot-301-p2-w`）｜ `3.1.2` → `3.1.2-p8`（`hot-312-p8-w`）
+    - `stronghold/android`：`3.0.0` → `3.0.0-p7`（`hot-300-p7-a`）｜ `3.0.1` → **`3.0.1-p2`**（`hot-301-p2-a`）
     - `telemetry/win`：`3.0.0` → `3.0.0-p7`（`hot-300-p8-lite-w`）｜ `3.1.2` → **`3.1.2-p8`**（`hot-312-p8-lite-w`）
     - `telemetry/android`：`3.0.0` → `3.0.0-p6`（`hot-300-p7-lite-a3`）
   - **本机长青测试底壳（`release/test-3.1.2/`）**：`PRTS-Stronghold-Full-3.1.2-Win64.exe`（SHA-256 `1374e054...`）与 `PRTS-Stronghold-Lite-3.1.2-Win64.exe`（SHA-256 `e3ccc1af...`），未获用户明确放量指令前不触碰公开版 `3.0.x`。
