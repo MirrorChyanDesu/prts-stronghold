@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Share2, Sparkles, Star, Trash2 } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, TRANSFER_ITEM_RECIPES, type MetaCompGuide, type TransferItemRecipe } from '../data/strongholdData';
-import { evaluateCompUnderBans, getRecommendedPaceForRound, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
+import { evaluateCompUnderBans, getRecommendedPaceForRound, normalizeBanOperatorName, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { equipmentNames, isCorrection, mentionedOperators, type GuideOperator } from '../mobile/guideContent';
 import { StrategyBadge } from '../components/StrategyBadge';
@@ -156,6 +156,15 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
   const activeRefTab: 'map' | 'image' = hasBothRefModes ? refTab : hasCustomMaps ? 'map' : 'image';
   const isRefEmpty = !hasCustomMaps && !hasInfographicImage;
   const bannedStageChips = brief.covenantChips.filter(chip => chip.isBanned);
+  const bannedOpNormSet = useMemo(
+    () => new Set(bans.bannedOperators.map(normalizeBanOperatorName).filter(Boolean)),
+    [bans.bannedOperators],
+  );
+  const isGuideOpBanned = (rawName: string): boolean => {
+    if (bannedOpNormSet.size === 0) return false;
+    const parts = rawName.split('/').map(s => normalizeBanOperatorName(s)).filter(Boolean);
+    return parts.length > 0 && parts.every(p => bannedOpNormSet.has(p));
+  };
   const visibleActionBullets = showAllActions ? brief.allActionBullets : brief.allActionBullets.slice(0, 2);
   const shownLoadouts = brief.featuredLoadouts.slice(0, 2);
   const extraLoadoutsCount = Math.max(0, brief.featuredLoadouts.length - 2);
@@ -351,12 +360,15 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
           <div className="d-phase-header"><div className="d-phase-toolbar"><div className="d-phase-tabs" aria-label="阵容阶段">
             {comp.phases.map((item, index) => <button key={item.phaseName} aria-pressed={phaseIndex === index} title={item.phaseName} onClick={() => setPhaseOverride(index === automaticIndex ? null : index)}>{index + 1} · {item.rounds}</button>)}
           </div><section className="d-bench" aria-label="整备区"><strong>整备区</strong><div className="d-bench-ops">
-            {phase.benchOperators.map((op, index) => <button key={`${op.name}-${index}`} aria-label={`查看${op.name}详情`} onClick={() => setOperator({ ...op, role: '整备区' })}><OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} /></button>)}
+            {phase.benchOperators.map((op, index) => {
+              const banned = isGuideOpBanned(op.name);
+              return <button key={`${op.name}-${index}`} className={banned ? 'is-banned' : undefined} aria-label={banned ? `查看${op.name}详情（本局已禁用）` : `查看${op.name}详情`} title={banned ? `${op.name}（本局已禁用）` : op.name} onClick={() => setOperator({ ...op, role: '整备区' })}><OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />{banned && <span className="d-bench-ban-dot" aria-hidden="true">禁</span>}</button>;
+            })}
           </div>{!phase.benchOperators.length && <span className="d-muted">无需固定挂件 · 留对子</span>}</section></div></div>
           <div className="d-phase-body" key={`${comp.id}-${phaseIndex}`}>
             <div className="d-section-head d-phase-name"><h3>{phase.phaseName} <small>上场 {phase.fieldOperators.length} 人</small></h3>{phaseOverride !== null ? <button className="d-text-button" onClick={() => setPhaseOverride(null)}>返回 R{round} 对应阶段</button> : <span className="d-muted">{phase.shopTier}</span>}</div>
             <div className="d-field-ops">{phase.fieldOperators.map((op, index) => <TacticalOperatorCard key={`${op.name}-${index}`} compId={comp.id} operator={op}
-              className="d-deploy-card" focused={focused.some(name => op.name.includes(name))} onClick={() => setOperator(op)} />)}</div>
+              className="d-deploy-card" focused={focused.some(name => op.name.includes(name))} isBanned={isGuideOpBanned(op.name)} onClick={() => setOperator(op)} />)}</div>
             <div className="d-tactical-brief">
               <section className="d-brief-card d-brief-ops-card">
                 <div className="d-section-head d-brief-card-head">
@@ -368,6 +380,14 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
                         title={`本局已禁选：${bannedStageChips.map(c => c.name).join('、')}`}
                       >
                         禁选：{bannedStageChips.map(c => c.name).join('/')}
+                      </span>
+                    )}
+                    {brief.bannedStageOperatorsSummary && (
+                      <span
+                        className="d-brief-banned-tag is-op-ban"
+                        title={`本局禁用关联干员：${brief.bannedStageOperators.join('、')}`}
+                      >
+                        {brief.bannedStageOperatorsSummary}
                       </span>
                     )}
                     {phase.covenantTarget && (

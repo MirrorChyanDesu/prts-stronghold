@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import {
   ALL_CORE_COVENANT_NAMES,
+  BAN_SENSITIVE_OPERATORS,
   CovenantGuide,
   DirectionType,
   MetaCompGuide,
@@ -8,47 +9,211 @@ import {
 } from '../data/strongholdData';
 import { ASSIST_OPERATORS } from '../data/assistOperators';
 import { PACT_OPERATORS } from '../data/pactEncyclopedia';
+import { buildOperatorSearchIndex } from '../data/operatorSearchAlias';
 import { AEGIR_HUNTERS_ID, AEGIR_PITH_ID, isAegirGuide } from '../data/aegirErosion';
 
-const QUOTE_STRIP_RE = /["'“”‘’]/g;
+const QUOTE_STRIP_RE = /["'“”‘’「」]/g;
 const CORE_COVENANT_SET = new Set<string>(ALL_CORE_COVENANT_NAMES);
+const HIDDEN_PACT_OPERATOR_NAMES = new Set<string>(['盟约·辅助干员', '暴躁铁皮']);
 
-const OPERATOR_BONDS_BY_NAME: ReadonlyMap<string, readonly string[]> = (() => {
-  const map = new Map<string, string[]>();
+export function normalizeBanOperatorName(raw: string): string {
+  return raw ? raw.replace(QUOTE_STRIP_RE, '').trim() : '';
+}
+
+export interface BannableOperatorEntry {
+  name: string;
+  charId: string;
+  tier: number;
+  bonds: readonly string[];
+  coreBonds: readonly string[];
+  secondaryBonds: readonly string[];
+  isPureSecondary: boolean;
+  isMultiCore: boolean;
+  searchIndex: string;
+}
+
+export const VISIBLE_BAN_OPERATORS: readonly BannableOperatorEntry[] = (() => {
+  const list: BannableOperatorEntry[] = [];
+  const seen = new Set<string>();
+  for (const op of PACT_OPERATORS) {
+    const rawOp = op as {
+      name: string;
+      bonds: readonly string[];
+      charId?: string;
+      tier?: number;
+      isHidden?: boolean;
+    };
+    const key = normalizeBanOperatorName(rawOp.name);
+    if (!key || rawOp.isHidden || HIDDEN_PACT_OPERATOR_NAMES.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    const bonds = [...new Set(rawOp.bonds.filter(Boolean))];
+    const coreBonds = bonds.filter(b => CORE_COVENANT_SET.has(b));
+    const secondaryBonds = bonds.filter(b => !CORE_COVENANT_SET.has(b));
+    const charId = typeof rawOp.charId === 'string' ? rawOp.charId : '';
+    const tier = typeof rawOp.tier === 'number' && Number.isFinite(rawOp.tier) ? rawOp.tier : 0;
+    list.push({
+      name: rawOp.name,
+      charId,
+      tier,
+      bonds,
+      coreBonds,
+      secondaryBonds,
+      isPureSecondary: coreBonds.length === 0,
+      isMultiCore: coreBonds.length > 1,
+      searchIndex: buildOperatorSearchIndex(rawOp.name, charId, bonds.join(' ')),
+    });
+  }
+  list.sort((a, b) => (a.tier || 99) - (b.tier || 99) || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+  return list;
+})();
+
+export const ALL_BANNABLE_OPERATOR_NAMES: ReadonlySet<string> = (() => {
+  const set = new Set<string>();
+  const add = (raw: string) => {
+    const trimmed = raw.trim();
+    const clean = normalizeBanOperatorName(trimmed);
+    if (trimmed) set.add(trimmed);
+    if (clean) set.add(clean);
+  };
+  for (const op of VISIBLE_BAN_OPERATORS) add(op.name);
+  for (const op of BAN_SENSITIVE_OPERATORS) add(op.name);
+  return set;
+})();
+
+interface OperatorBondProfile {
+  bonds: readonly string[];
+  coreBonds: readonly string[];
+  secondaryBonds: readonly string[];
+}
+
+const OPERATOR_BOND_PROFILE_BY_NAME: ReadonlyMap<string, OperatorBondProfile> = (() => {
+  const map = new Map<string, OperatorBondProfile>();
   const register = (rawName: string, bonds: readonly string[]) => {
-    const clean = rawName.replace(QUOTE_STRIP_RE, '').trim();
-    const next = [...new Set(bonds.filter(Boolean))];
-    if (rawName) map.set(rawName, next);
-    if (clean) map.set(clean, next);
+    const clean = normalizeBanOperatorName(rawName);
+    const unique = [...new Set(bonds.filter(Boolean))];
+    const profile: OperatorBondProfile = {
+      bonds: unique,
+      coreBonds: unique.filter(b => CORE_COVENANT_SET.has(b)),
+      secondaryBonds: unique.filter(b => !CORE_COVENANT_SET.has(b)),
+    };
+    if (rawName) map.set(rawName, profile);
+    if (clean) map.set(clean, profile);
   };
   for (const op of PACT_OPERATORS) register(op.name, op.bonds);
   for (const [name, , , covenant] of ASSIST_OPERATORS) {
-    const clean = name.replace(QUOTE_STRIP_RE, '').trim();
-    const existing = map.get(name) ?? map.get(clean) ?? [];
+    const clean = normalizeBanOperatorName(name);
+    const existing = map.get(name)?.bonds ?? map.get(clean)?.bonds ?? [];
     register(name, [...existing, covenant]);
   }
   return map;
 })();
+
+const CORE_COVENANT_VISIBLE_OPS: ReadonlyMap<string, readonly string[]> = (() => {
+  const map = new Map<string, string[]>();
+  for (const core of ALL_CORE_COVENANT_NAMES) map.set(core, []);
+  for (const op of VISIBLE_BAN_OPERATORS) {
+    for (const core of op.coreBonds) {
+      map.get(core)?.push(normalizeBanOperatorName(op.name));
+    }
+  }
+  return map;
+})();
+
+export interface ClassifiedBannedOperators {
+  all: string[];
+  independent: string[];
+  implied: string[];
+  impliedByCovenant: Record<string, string[]>;
+}
+
+/**
+ * Classifies banned operators into:
+ * - `independent`: pure-secondary operators (no core covenant), multi-core operators,
+ *   or operators whose core covenant is NOT currently in `bannedCovenants` (high signal).
+ * - `implied`: single-core operators whose sole core covenant IS already in `bannedCovenants`.
+ */
+export function classifyBannedOperators(
+  bannedOperators: readonly string[],
+  bannedCovenants: readonly string[],
+): ClassifiedBannedOperators {
+  const bannedCovSet = new Set(bannedCovenants);
+  const independent: string[] = [];
+  const implied: string[] = [];
+  const impliedByCovenant: Record<string, string[]> = {};
+  const seen = new Set<string>();
+
+  for (const raw of bannedOperators) {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) continue;
+    const key = normalizeBanOperatorName(trimmed) || trimmed;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const profile = OPERATOR_BOND_PROFILE_BY_NAME.get(trimmed) ?? OPERATOR_BOND_PROFILE_BY_NAME.get(key);
+    if (profile && profile.coreBonds.length === 1 && bannedCovSet.has(profile.coreBonds[0])) {
+      const core = profile.coreBonds[0];
+      implied.push(trimmed);
+      if (!impliedByCovenant[core]) impliedByCovenant[core] = [];
+      impliedByCovenant[core].push(trimmed);
+    } else {
+      independent.push(trimmed);
+    }
+  }
+
+  return {
+    all: [...independent, ...implied],
+    independent,
+    implied,
+    impliedByCovenant,
+  };
+}
+
+function getOperatorBondProfile(opName: string): OperatorBondProfile | undefined {
+  return OPERATOR_BOND_PROFILE_BY_NAME.get(opName)
+    ?? OPERATOR_BOND_PROFILE_BY_NAME.get(normalizeBanOperatorName(opName));
+}
+
+function isOpBannedInSet(opName: string, bannedOpSet: ReadonlySet<string>): boolean {
+  if (bannedOpSet.has(opName)) return true;
+  const clean = normalizeBanOperatorName(opName);
+  return Boolean(clean && bannedOpSet.has(clean));
+}
+
+function isOpImpliedByPenalizedCore(
+  opName: string,
+  bannedCovSet: ReadonlySet<string>,
+  penalizedHardCoreSet: ReadonlySet<string>,
+): boolean {
+  const profile = getOperatorBondProfile(opName);
+  if (!profile || profile.coreBonds.length === 0) return false;
+  const allCoresBanned = profile.coreBonds.every(c => bannedCovSet.has(c) || penalizedHardCoreSet.has(c));
+  if (!allCoresBanned) return false;
+  return profile.coreBonds.some(c => penalizedHardCoreSet.has(c));
+}
 
 function getCriticalOperatorBanImpact(
   opName: string,
   bannedCovSet: ReadonlySet<string>,
   bannedOpSet: ReadonlySet<string>,
   hardRequiredSet: ReadonlySet<string>,
+  penalizedHardCoreSet: ReadonlySet<string>,
   checkOwningCovenants: boolean
 ): { unavailable: boolean; deduct: number; reason?: string } {
-  if (bannedOpSet.has(opName)) {
+  if (isOpBannedInSet(opName, bannedOpSet)) {
+    if (isOpImpliedByPenalizedCore(opName, bannedCovSet, penalizedHardCoreSet)) {
+      return { unavailable: true, deduct: 0 };
+    }
     return { unavailable: true, deduct: 55, reason: `绝对核心【${opName}】被禁` };
   }
   if (!checkOwningCovenants) return { unavailable: false, deduct: 0 };
-  const clean = opName.replace(QUOTE_STRIP_RE, '').trim();
-  const bonds = OPERATOR_BONDS_BY_NAME.get(opName) ?? OPERATOR_BONDS_BY_NAME.get(clean) ?? [];
+  const profile = getOperatorBondProfile(opName);
+  const bonds = profile?.bonds ?? [];
   if (bonds.length === 0) return { unavailable: false, deduct: 0 };
-  const coreBonds = bonds.filter(b => CORE_COVENANT_SET.has(b));
+  const coreBonds = profile?.coreBonds ?? [];
   if (coreBonds.length > 0) {
     const bannedCore = coreBonds.find(b => bannedCovSet.has(b));
     if (bannedCore) {
-      const alreadyCounted = hardRequiredSet.has(bannedCore);
+      const alreadyCounted = hardRequiredSet.has(bannedCore) || penalizedHardCoreSet.has(bannedCore);
       return {
         unavailable: true,
         deduct: alreadyCounted ? 0 : 55,
@@ -650,7 +815,18 @@ export function evaluateCompUnderBans(
     };
   }
   const bannedCovSet = new Set(banState.bannedCovenants);
-  const bannedOpSet = new Set(banState.bannedOperators);
+  const bannedOpSet = new Set<string>();
+  const bannedOpNormSet = new Set<string>();
+  for (const rawOp of banState.bannedOperators) {
+    const trimmed = typeof rawOp === 'string' ? rawOp.trim() : '';
+    if (!trimmed) continue;
+    bannedOpSet.add(trimmed);
+    const clean = normalizeBanOperatorName(trimmed);
+    if (clean) {
+      bannedOpSet.add(clean);
+      bannedOpNormSet.add(clean);
+    }
+  }
 
   let score = profile?.setupCheck ? 80 : 100;
   const blockedReasons: string[] = [];
@@ -680,14 +856,35 @@ export function evaluateCompUnderBans(
 
   if (profile) {
     const hardRequiredSet = new Set(profile.hardRequiredCovenants);
+    const penalizedHardCoreSet = new Set<string>();
+    const penalizedHardSubSet = new Set<string>();
+    const absorbedHardSubSet = new Set<string>();
+
     for (const hardCov of profile.hardRequiredCovenants) {
+      const isMainFaction = CORE_COVENANT_SET.has(hardCov);
       if (bannedCovSet.has(hardCov)) {
-        const isMainFaction = ALL_CORE_COVENANT_NAMES.some((name) => name === hardCov);
         score -= isMainFaction ? 55 : 25;
-        coreUnavailable ||= isMainFaction;
+        if (isMainFaction) {
+          coreUnavailable = true;
+          penalizedHardCoreSet.add(hardCov);
+        } else {
+          penalizedHardSubSet.add(hardCov);
+        }
         blockedReasons.push(isMainFaction
           ? `主阵营【${hardCov}】被禁`
           : `关键附加盟约【${hardCov}】受限，核对存活干员与转职`);
+      } else if (isMainFaction && bannedOpNormSet.size >= 3) {
+        // 即使 bannedCovenants 为空（如 [♟] 先扫或特殊词条），若该核心阵营存活干员已不足 3 人，仍判定主阵营不可用
+        const poolOps = CORE_COVENANT_VISIBLE_OPS.get(hardCov) ?? [];
+        const surviving = poolOps.filter(op => !bannedOpNormSet.has(op)).length;
+        if (poolOps.length >= 3 && surviving < 3) {
+          score -= 55;
+          coreUnavailable = true;
+          penalizedHardCoreSet.add(hardCov);
+          blockedReasons.push(`主阵营【${hardCov}】存活干员不足（仅剩${surviving}人）`);
+        } else {
+          safeHighlights.push(`${hardCov}可用`);
+        }
       } else {
         safeHighlights.push(`${hardCov}可用`);
       }
@@ -703,7 +900,14 @@ export function evaluateCompUnderBans(
     }
 
     for (const critOp of profile.criticalOperators) {
-      const impact = getCriticalOperatorBanImpact(critOp, bannedCovSet, bannedOpSet, hardRequiredSet, Boolean(comp.banPolicy || comp.id.startsWith('workshop-')));
+      const impact = getCriticalOperatorBanImpact(
+        critOp,
+        bannedCovSet,
+        bannedOpSet,
+        hardRequiredSet,
+        penalizedHardCoreSet,
+        Boolean(comp.banPolicy || comp.id.startsWith('workshop-')),
+      );
       if (impact.unavailable) {
         score -= impact.deduct;
         coreUnavailable = true;
@@ -712,10 +916,21 @@ export function evaluateCompUnderBans(
     }
 
     for (const impOp of profile.importantOperators) {
-      if (bannedOpSet.has(impOp)) {
-        score -= 18;
-        blockedReasons.push(`关键卡【${impOp}】被禁`);
+      if (!isOpBannedInSet(impOp, bannedOpSet)) continue;
+      if (isOpImpliedByPenalizedCore(impOp, bannedCovSet, penalizedHardCoreSet)) {
+        continue;
       }
+      const opProfile = getOperatorBondProfile(impOp);
+      const overlappingHardSub = opProfile?.secondaryBonds.find(
+        sub => penalizedHardSubSet.has(sub) && !absorbedHardSubSet.has(sub),
+      );
+      if (overlappingHardSub) {
+        // 关键附加盟约已扣 -25，单名可替代重要干员取 max(25, 18) = 25 避免叠加误杀为不可玩
+        absorbedHardSubSet.add(overlappingHardSub);
+      } else {
+        score -= 18;
+      }
+      blockedReasons.push(`关键卡【${impOp}】被禁`);
     }
   }
 

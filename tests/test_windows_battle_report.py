@@ -2031,6 +2031,116 @@ class MumuCaptureDetectionTests(unittest.TestCase):
             _enable_dpi_awareness()
         self.assertEqual([c[0] for c in fake_ct.windll.calls], ['ctx', 'shcore', 'legacy'])
 
+    def test_banned_operators_export_full_and_partial_300_dedup_diy_and_seat_isolation(self):
+        # 1. Full 300 & partial/truncated opening 300: resolve _a/_b pairs, preserve order, skip DIY empty char_id
+        for label, truncate in (('full_300', False), ('partial_opening_300', True)):
+            with self.subTest(case=label):
+                analyzer = Analyzer()
+                analyzer.accept(segment(OLD, 1, syn=True), 'up')
+                pkt = roster_frame(
+                    1,
+                    {1: 'Self', 2: 'Ally'},
+                    banned_bonds=('yanShip', 'sargonShip'),
+                    banned_units={
+                        1: [
+                            ('yanShip', (254, 255, 42, 43, 288)),   # 夕(_a/_b), 黍(_a/_b), DIY placeholder
+                            ('sargonShip', (238, 239, 254)),        # 至简(_a/_b), duplicate 夕 in another bond
+                        ],
+                        2: [
+                            ('yanShip', (254,)),
+                        ],
+                    },
+                    scene_round=0,
+                    truncate_scene=truncate,
+                )
+                analyzer.accept(segment(OLD[::-1], 10, pkt), 'down')
+                snap = analyzer.snapshot()
+                bc = snap['battle_config']
+                self.assertEqual(snap['capture']['match'], 1)
+                self.assertEqual(bc['banned_bonds'], ['yanShip', 'sargonShip'])
+                self.assertEqual(bc['banned_operators'], ['夕', '黍', '至简'])
+                self.assertEqual(bc['banned_char_ids'], ['char_2015_dusk', 'char_2025_shu', 'char_4054_malist'])
+                self.assertEqual(bc['banned_operators_by_bond'], {
+                    'yanShip': ['夕', '黍'],
+                    'sargonShip': ['至简', '夕'],
+                })
+
+        # 2. Multiplayer self_seat isolation: Seat 2's banned personal DIY squad slot MUST NOT pollute Seat 1
+        stats = MatchStats()
+        stats.set_roster_squads(
+            {
+                1: [
+                    {'chess_id': 'chess_char_6_17_a', 'char_id': 'char_2015_dusk', 'bonds': ('yanShip',), 'is_banned': True},
+                    {'chess_id': 'chess_char_5_diy1_a', 'char_id': 'char_4133_logos', 'bonds': ('arcaneShip',), 'is_banned': False},
+                ],
+                2: [
+                    {'chess_id': 'chess_char_5_diy1_a', 'char_id': 'char_1035_wisdel', 'bonds': ('swiftShip',), 'is_banned': True},
+                ],
+            },
+            {
+                1: [{'bond_id': 'yanShip', 'chess_identifiers': [254, 255, 288]}],
+                2: [{'bond_id': 'yanShip', 'chess_identifiers': [254, 255, 288]}],
+            },
+        )
+        snap_seat1 = stats.snapshot(self_seat=1)
+        self.assertEqual(snap_seat1['battle_config']['banned_operators'], ['夕'])
+        self.assertEqual(snap_seat1['battle_config']['banned_char_ids'], ['char_2015_dusk'])
+        self.assertNotIn('维什戴尔', snap_seat1['battle_config']['banned_operators'])
+
+        # Seat 2 sees its own banned DIY slot in addition to global banned_units
+        snap_seat2 = stats.snapshot(self_seat=2)
+        self.assertEqual(snap_seat2['battle_config']['banned_operators'], ['夕', '维什戴尔'])
+        self.assertEqual(snap_seat2['battle_config']['banned_char_ids'], ['char_2015_dusk', 'char_1035_wisdel'])
+
+        # self_seat=None in multiplayer (len(squads) > 1) does NOT pull any seat's personal DIY squad slot
+        snap_none_multi = stats.snapshot()
+        self.assertEqual(snap_none_multi['battle_config']['banned_operators'], ['夕'])
+
+        # self_seat=None in solo (len(squads) == 1) falls back cleanly to that sole seat's squad
+        solo_stats = MatchStats()
+        solo_stats.set_roster_squads({
+            1: [
+                {'chess_id': 'chess_char_5_diy1_a', 'char_id': 'char_4116_blkkgt', 'bonds': ('kjeragShip',), 'is_banned': True},
+                {'chess_id': 'chess_char_5_diy2_a', 'char_id': 'char_4133_logos', 'bonds': ('arcaneShip',), 'is_banned': False},
+            ],
+        })
+        solo_snap = solo_stats.snapshot()
+        self.assertEqual(solo_snap['battle_config']['banned_operators'], ['锏'])
+        self.assertEqual(solo_snap['battle_config']['banned_char_ids'], ['char_4116_blkkgt'])
+        self.assertNotIn('banned_operators_by_bond', solo_snap['battle_config'])
+
+        # 3. Opening 300 with banned_bonds == () and empty mode_id, ONLY banned_units non-empty -> valid serial + immediate live emit
+        body = b''.join(wire_text(v) for v in ('', 'synthetic', '', ''))
+        body += struct.pack('!iBH', 99, 1, 0)  # banned_bonds = ()
+        body += struct.pack('!H', 1)
+        body += struct.pack('!HbHH', 0, 1, 0, 0) + wire_text('SoloDoctor') + bytes(20)
+        body += struct.pack('!H', 1) + wire_text('yanShip') + struct.pack('!H2h', 2, 254, 42)
+        body += struct.pack('!bBBq', 0, 1, 0, 0) + b'\x00'  # truncated opening 300
+        only_banned_units_300 = frame(300, body)
+
+        a = Analyzer()
+        a.accept(segment(OLD[::-1], 1, only_banned_units_300), 'down')
+        self.assertIsNotNone(a.current)
+        self.assertEqual(a.current[1].serial, 1)
+        self.assertEqual(a.snapshot()['battle_config']['banned_operators'], ['夕', '黍'])
+        self.assertIn('catalog_version', a.snapshot()['battle_config'])
+
+        # Verify live.collect_reports emits immediately mid-stream under frozen clock (without waiting for idle or EOF force)
+        out, err = io.StringIO(), io.StringIO()
+        mid_stream_lines = []
+
+        def _stream():
+            yield (segment(OLD[::-1], 1, only_banned_units_300), 'down')
+            mid_stream_lines.extend(out.getvalue().splitlines())
+
+        with redirect_stdout(out), redirect_stderr(err), patch('electron.prts_battle_core.live.monotonic', return_value=1.0):
+            collect_reports(_stream(), Event(), lambda s: self.fail(s))
+        self.assertEqual(len(mid_stream_lines), 1)
+        reports = [json.loads(line)['report'] for line in out.getvalue().splitlines()]
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]['battle_config']['banned_operators'], ['夕', '黍'])
+        self.assertEqual(reports[0]['battle_config']['banned_operators_by_bond'], {'yanShip': ['夕', '黍']})
+
 
 if __name__ == '__main__':
     unittest.main()

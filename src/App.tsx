@@ -89,7 +89,7 @@ import {
   subscribeFontScale,
   type FontScaleId,
 } from './shared/fontScale';
-import { BanPickState, getRecommendedPaceForRound } from './utils/tacticalLogic';
+import { BanPickState, getRecommendedPaceForRound, normalizeBanOperatorName } from './utils/tacticalLogic';
 import './desktop/desktop.css';
 import './desktop/mumuDrawer.css';
 import './desktop/lineupWorkshop.css';
@@ -418,6 +418,67 @@ export default function App() {
   const [currentRound, setCurrentRound] = useState<number>(1);
   const [autoFollowRound, setAutoFollowRound] = useState<boolean>(true);
   const [banState, setBanState] = useState<BanPickState>({ bannedCovenants: [], bannedOperators: [] });
+  const manualBanDiffRef = useRef<{
+    addedOperators: Map<string, string>;
+    removedOperators: Set<string>;
+    addedCovenants: Set<string>;
+    removedCovenants: Set<string>;
+  }>({
+    addedOperators: new Map(),
+    removedOperators: new Set(),
+    addedCovenants: new Set(),
+    removedCovenants: new Set(),
+  });
+  const clearManualBanDiff = useCallback(() => {
+    manualBanDiffRef.current.addedOperators.clear();
+    manualBanDiffRef.current.removedOperators.clear();
+    manualBanDiffRef.current.addedCovenants.clear();
+    manualBanDiffRef.current.removedCovenants.clear();
+  }, []);
+  const handleManualBanStateChange = useCallback<React.Dispatch<React.SetStateAction<BanPickState>>>(updater => {
+    setBanState(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      const diff = manualBanDiffRef.current;
+      const prevCovSet = new Set(prev.bannedCovenants);
+      const nextCovSet = new Set(next.bannedCovenants);
+      for (const c of nextCovSet) {
+        if (!prevCovSet.has(c)) {
+          diff.addedCovenants.add(c);
+          diff.removedCovenants.delete(c);
+        }
+      }
+      for (const c of prevCovSet) {
+        if (!nextCovSet.has(c)) {
+          diff.removedCovenants.add(c);
+          diff.addedCovenants.delete(c);
+        }
+      }
+      const prevOpMap = new Map<string, string>();
+      for (const op of prev.bannedOperators) {
+        const k = normalizeBanOperatorName(op) || op;
+        if (k) prevOpMap.set(k, op);
+      }
+      const nextOpMap = new Map<string, string>();
+      for (const op of next.bannedOperators) {
+        const k = normalizeBanOperatorName(op) || op;
+        if (k) nextOpMap.set(k, op);
+      }
+      for (const [k, raw] of nextOpMap) {
+        if (!prevOpMap.has(k)) {
+          diff.addedOperators.set(k, raw);
+          diff.removedOperators.delete(k);
+        }
+      }
+      for (const k of prevOpMap.keys()) {
+        if (!nextOpMap.has(k)) {
+          diff.removedOperators.add(k);
+          diff.addedOperators.delete(k);
+        }
+      }
+      guideSyncRef.current = { ...guideSyncRef.current, banState: next };
+      return next;
+    });
+  }, []);
   const [guideStage, setGuideStage] = useState<GuideStage>('picker');
   const [matchSyncId, setMatchSyncId] = useState('');
   const [matchSyncSource, setMatchSyncSource] = useState<BanSyncSource | null>(null);
@@ -561,10 +622,18 @@ export default function App() {
   }, []);
 
   const { sync: banSync, resync: resyncBans, reset: resetBanSync, scanWindow, scanClipboard } = useBattleBanSync(value => {
+    const diff = manualBanDiffRef.current;
     const action = decideBanSyncAction(value, {
       ...guideSyncRef.current,
       preserveCompOnNewMatchPacket: manualCompPreselectedRef.current,
+      manualAddedOperators: [...diff.addedOperators.values()],
+      manualRemovedOperators: [...diff.removedOperators],
+      manualAddedCovenants: [...diff.addedCovenants],
+      manualRemovedCovenants: [...diff.removedCovenants],
     });
+    if (action.isNewMatch || value.manualResync) {
+      clearManualBanDiff();
+    }
     if (action.isNewMatch && value.source === 'packet') {
       manualCompPreselectedRef.current = false;
     }
@@ -648,6 +717,7 @@ export default function App() {
 
   const clearBans = useCallback(async () => {
     resetBanSync();
+    clearManualBanDiff();
     manualCompPreselectedRef.current = false;
     prevLiveRoundRef.current = null;
     const emptyBanState: BanPickState = { bannedCovenants: [], bannedOperators: [] };
@@ -665,7 +735,7 @@ export default function App() {
     setSelectedCompId(META_COMPS[0].id);
     setCurrentRound(1);
     setAutoFollowRound(true);
-  }, [resetBanSync]);
+  }, [clearManualBanDiff, resetBanSync]);
 
   const openReference = useCallback((tab: ReferenceTab) => {
     setHasOpenedReference(true);
@@ -894,12 +964,13 @@ export default function App() {
     })?.catch(() => {});
     void desktopAPI?.lanSync?.syncGuide?.({
       bannedCovenants: banState.bannedCovenants,
+      bannedOperators: banState.bannedOperators,
       currentRound,
       selectedCompId: hasChosenComp ? selectedCompId : '',
       compTitle: hasChosenComp ? activeComp.title : '',
       paceTip: hasChosenComp ? paceTip : '',
     })?.catch(() => {});
-  }, [activeComp, banState.bannedCovenants, currentRound, guideStage, hudSuggestedOperators, selectedCompId]);
+  }, [activeComp, banState.bannedCovenants, banState.bannedOperators, currentRound, guideStage, hudSuggestedOperators, selectedCompId]);
 
   const battleReportsShared = useMemo(() => ({
     records,
@@ -937,7 +1008,9 @@ export default function App() {
         : preMatchPhase === 'verified'
           ? `Ban 位已复核 · ${banSync.bannedCovenants.length} 禁选`
           : preMatchPhase === 'partial'
-            ? `待补齐 Ban 位 · ${banSync.ocrSeenCount}/26`
+            ? (banSync.ocrSeenCount === 0 && (banSync.ocrBannedOperatorCount ?? 0) > 0
+              ? `已识 ${banSync.ocrBannedOperatorCount} 禁选干员`
+              : `待补齐 Ban 位 · ${banSync.ocrSeenCount}/26`)
             : null;
   const telemetryLabel = banSync.npcapInstalled === false ? '未装 Npcap'
     : latestFeed?.restarting ? '自动重连中…'
@@ -969,7 +1042,7 @@ export default function App() {
             npcapInstall={npcapInstall}
             reportsApi={desktopAPI?.battleReports}
             banState={banState}
-            onChangeBanState={setBanState}
+            onChangeBanState={handleManualBanStateChange}
             banSync={banSync}
             onResyncBans={resyncBans}
             onScanWindow={scanWindow}
@@ -1348,7 +1421,7 @@ export default function App() {
         stage={guideStage}
         onStageChange={handleGuideStageChange}
         banState={banState}
-        onChangeBanState={setBanState}
+        onChangeBanState={handleManualBanStateChange}
         banSync={banSync}
         onResyncBans={resyncBans}
         onScanWindow={scanWindow}

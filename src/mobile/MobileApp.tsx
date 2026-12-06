@@ -25,10 +25,17 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, BAN_SENSITIVE_OPERATORS, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
-import { buildOperatorSearchIndex, matchesOperatorQuery } from '../data/operatorSearchAlias';
+import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
+import { matchesOperatorQuery } from '../data/operatorSearchAlias';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
-import { evaluateCompUnderBans, getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
+import {
+  classifyBannedOperators,
+  evaluateCompUnderBans,
+  getRecommendedPaceForRound,
+  normalizeBanOperatorName,
+  rankCompsByBanState,
+  VISIBLE_BAN_OPERATORS,
+} from '../utils/tacticalLogic';
 import { MOBILE_FAVORITES_KEY, MOBILE_SESSION_KEY, mobileReducer, restoreFavorites, restoreSession, toggleFavoriteId, type OperatorOwnership } from './mobileSession';
 import { CovenantScanner, useCovenantScanner } from './CovenantScanner';
 import type { CovenantScan } from './covenantScan';
@@ -42,7 +49,7 @@ import {
   useMobileLanSync,
   useOverlayInputFocus,
 } from './MobileLanPanel';
-import type { BattleReport } from '../desktop/battleReportData';
+import { readBattleReport, type BattleReport } from '../desktop/battleReportData';
 import {
   MobileBossRankCard,
   MobileCaptureToggle,
@@ -124,6 +131,9 @@ export default function MobileApp() {
   });
   const [storageError, setStorageError] = useState(false);
   const [operatorQuery, setOperatorQuery] = useState('');
+  const [opBanExpanded, setOpBanExpanded] = useState(false);
+  const [opPickerOpen, setOpPickerOpen] = useState(false);
+  const [opPickerScope, setOpPickerScope] = useState<'banned' | 'secondary' | 'all'>('all');
   const [difficulty, setDifficulty] = useState('全部');
   const [seasonFilter, setSeasonFilter] = useState<'v1' | 'v0'>('v1');
   const [sourceFilter, setSourceFilter] = useState<'online' | 'local'>('online');
@@ -330,6 +340,30 @@ export default function MobileApp() {
   }), [available, seasonCatalog.seasonId, seasonFilter, sourceFilter, difficulty, favSet]);
   const blocked = useMemo(() => ranked.filter(item => item.status === 'blocked'), [ranked]);
   const banCount = session.bans.bannedCovenants.length + session.bans.bannedOperators.length;
+  const classifiedBannedOps = useMemo(
+    () => classifyBannedOperators(session.bans.bannedOperators, session.bans.bannedCovenants),
+    [session.bans.bannedOperators, session.bans.bannedCovenants],
+  );
+  const bannedOpNormSet = useMemo(
+    () => new Set(session.bans.bannedOperators.map(normalizeBanOperatorName).filter(Boolean)),
+    [session.bans.bannedOperators],
+  );
+  const pureSecondaryOpCount = useMemo(
+    () => VISIBLE_BAN_OPERATORS.filter(op => op.isPureSecondary).length,
+    [],
+  );
+  const filteredPickerOperators = useMemo(() => {
+    const q = operatorQuery.trim();
+    return VISIBLE_BAN_OPERATORS.filter(op => {
+      if (opPickerScope === 'banned' && !bannedOpNormSet.has(normalizeBanOperatorName(op.name))) return false;
+      if (opPickerScope === 'secondary' && !op.isPureSecondary) return false;
+      if (q && !matchesOperatorQuery(op.searchIndex, q)) return false;
+      return true;
+    });
+  }, [operatorQuery, opPickerScope, bannedOpNormSet]);
+  useEffect(() => {
+    if (session.bans.bannedOperators.length === 0) setOpBanExpanded(false);
+  }, [session.bans.bannedOperators.length]);
   const toggleFavorite = useCallback((id: string) => setFavorites(prev => toggleFavoriteId(prev, id)), []);
   const manualRound = useCallback((value: number) => {
     window.PRTSRound?.pause();
@@ -460,15 +494,78 @@ export default function MobileApp() {
       window.PRTSOverlay?.updateStrip?.(stripPayload.round, stripPayload.title, stripPayload.action);
     }
   }, [overlay, stripPayload]);
-  const handleLanSync = useCallback((data: { bannedCovenants: string[]; round: number; selectedCompId?: string }) => {
+  const handleLanSync = useCallback((data: {
+    bannedCovenants: string[];
+    bannedOperators?: string[];
+    round: number;
+    selectedCompId?: string;
+  }) => {
     dispatch({ type: 'applyLanSync', ...data });
   }, []);
-  const handleCaptureSync = useCallback((data: { matchSerial: number; bansConfirmed: boolean; bannedCovenants: string[]; round: number }) => {
+  const handleCaptureSync = useCallback((data: {
+    matchSerial: number;
+    bansConfirmed: boolean;
+    bannedCovenants: string[];
+    bannedOperators?: string[];
+    round: number;
+  }) => {
     dispatch({ type: 'applyCaptureSync', ...data });
   }, []);
   const lanSync = useMobileLanSync(handleLanSync);
   const lanHost = useMobileLanHost();
   const captureSync = useMobileCaptureSync(handleCaptureSync);
+  const lastLanOpsSeqRef = useRef<number>(0);
+  useEffect(() => {
+    const payload = lanSync.lan?.status === 'connected' ? lanSync.lan.payload : null;
+    if (!payload || payload.seq === lastLanOpsSeqRef.current) return;
+    lastLanOpsSeqRef.current = payload.seq;
+    let reportBans: string[] = [];
+    let reportOps: string[] = [];
+    let reportRound = 0;
+    try {
+      if (payload.report) {
+        const parsed = readBattleReport(payload.report, { assumeCurrentSeason: true });
+        reportBans = parsed.bannedCovenants;
+        reportOps = parsed.bannedOperators;
+        reportRound = parsed.current || parsed.rounds.at(-1)?.number || 0;
+      }
+    } catch {}
+    const guideOpsRaw = (payload.guide as { bannedOperators?: unknown } | undefined)?.bannedOperators;
+    const guideOps = Array.isArray(guideOpsRaw)
+      ? guideOpsRaw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 160)
+      : [];
+    const bannedOperators = reportOps.length > 0 ? reportOps : guideOps;
+    if (bannedOperators.length === 0) return;
+    const bannedCovenants = reportBans.length > 0 ? reportBans : (payload.guide?.bannedCovenants ?? []);
+    const syncRound = reportRound || payload.guide?.currentRound || 1;
+    dispatch({
+      type: 'applyLanSync',
+      bannedCovenants,
+      bannedOperators,
+      round: syncRound,
+      selectedCompId: payload.guide?.selectedCompId,
+    });
+  }, [lanSync.lan]);
+  const lastCaptureOpsSigRef = useRef<string>('');
+  useEffect(() => {
+    const cap = captureSync.capture;
+    if (!cap) return;
+    const rawOps = (cap as { bannedOperators?: unknown }).bannedOperators;
+    if (!Array.isArray(rawOps)) return;
+    const ops = rawOps.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 160);
+    if (ops.length === 0) return;
+    const sig = `${cap.matchSerial}|${ops.join(',')}`;
+    if (sig === lastCaptureOpsSigRef.current) return;
+    lastCaptureOpsSigRef.current = sig;
+    dispatch({
+      type: 'applyCaptureSync',
+      matchSerial: cap.matchSerial || 1,
+      bansConfirmed: Boolean(cap.bansConfirmed),
+      bannedCovenants: cap.bannedCovenants ?? [],
+      bannedOperators: ops,
+      round: cap.round || 0,
+    });
+  }, [captureSync.capture]);
   const secondScreenOn = isSecondScreenActive(lanSync.lan);
   useEffect(() => {
     window.PRTSDisplay?.setSecondScreenMode?.(secondScreenOn);
@@ -711,8 +808,68 @@ export default function MobileApp() {
           onToggleHost={lanHost.setEnabled}
           onRefreshHostPin={lanHost.refreshPin}
         />}
-        <div className="m-ban-result"><div className="m-result-heading"><strong>{session.scanComplete ? '26 项已确认' : session.scanId ? `已确认 ${session.confirmedCovenants?.length || 0}/26` : '本局条件'} · {session.bans.bannedCovenants.length} 项受限</strong><button className="m-text-button" aria-expanded={correcting} onClick={() => setCorrecting(true)}>补录 / 校正</button></div>
+        <div className="m-ban-result"><div className="m-result-heading"><strong>{session.scanComplete ? '26 项已确认' : session.scanId ? `已确认 ${session.confirmedCovenants?.length || 0}/26` : '本局条件'} · {session.bans.bannedCovenants.length} 盟约{session.bans.bannedOperators.length > 0 ? ` · ${session.bans.bannedOperators.length} 干员` : ''}</strong><button className="m-text-button" aria-expanded={correcting} onClick={() => setCorrecting(true)}>补录 / 校正</button></div>
           <div className="m-restricted-chips">{session.bans.bannedCovenants.map(name => <button key={name} onClick={() => dispatch({ type: 'ban', group: 'bannedCovenants', name })} aria-label={`将${name}改为可用`}>{name}<X size={12} /></button>)}</div>
+          {session.bans.bannedOperators.length > 0 && (
+            <div className="m-op-ban-fold">
+              <div className="m-op-ban-bar">
+                <button
+                  type="button"
+                  className="m-op-ban-toggle"
+                  aria-expanded={opBanExpanded}
+                  onClick={() => setOpBanExpanded(v => !v)}
+                >
+                  <ChevronDown size={14} className={opBanExpanded ? 'is-open' : undefined} />
+                  <span>禁用干员</span>
+                  <strong>{session.bans.bannedOperators.length} 人</strong>
+                  {classifiedBannedOps.independent.length > 0 && (
+                    <em>独立 {classifiedBannedOps.independent.length}</em>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="m-text-button m-op-ban-edit"
+                  onClick={() => {
+                    setOpPickerScope('banned');
+                    setOpPickerOpen(true);
+                    setCorrecting(true);
+                  }}
+                >
+                  管理
+                </button>
+              </div>
+              {opBanExpanded && (
+                <div className="m-op-ban-inline">
+                  {classifiedBannedOps.independent.map(name => (
+                    <button
+                      key={name}
+                      type="button"
+                      className="m-op-ban-chip"
+                      aria-label={`移除禁用干员 ${name}`}
+                      onClick={() => dispatch({ type: 'ban', group: 'bannedOperators', name })}
+                    >
+                      <OperatorAvatar name={name} size="sm" showName={false} showTier={false} />
+                      <span>{name}</span>
+                      <X size={11} />
+                    </button>
+                  ))}
+                  {classifiedBannedOps.implied.length > 0 && (
+                    <button
+                      type="button"
+                      className="m-op-ban-implied"
+                      onClick={() => {
+                        setOpPickerScope('banned');
+                        setOpPickerOpen(true);
+                        setCorrecting(true);
+                      }}
+                    >
+                      + 其余 {classifiedBannedOps.implied.length} 名核心盟约连带干员
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
         {session.scanComplete === false && <p className="m-warning">仍有 {26 - (session.confirmedCovenants?.length || 0)} 项未确认，以下仅为候选，请补录或重新识别。</p>}
         <dialog className="m-correction-dialog" ref={element => { if (!element) return; if (correcting && !element.open) element.showModal(); else if (!correcting && element.open) element.close(); }} onClose={() => setCorrecting(false)} aria-label="核对盟约与干员">
@@ -721,16 +878,59 @@ export default function MobileApp() {
         <div className="m-ban-sections"><section className="m-card"><h2>核心盟约 <small>10</small></h2>{banButtons(ALL_CORE_COVENANT_NAMES, 'bannedCovenants')}</section>
         <section className="m-card"><h2>附加盟约 <small>16</small></h2>{banButtons(ALL_SUB_COVENANT_NAMES, 'bannedCovenants')}<p className="m-footnote">附加盟约被 Ban 时仍需核对存活干员与转职，推荐会保留可调整的方案。</p></section>
         </div>
-        <details className="m-card"><summary>核心干员 <span>{session.bans.bannedOperators.length} 项已禁</span><ChevronDown size={16} /></summary>
-          <input className="m-input" aria-label="搜索核心干员" placeholder="搜索干员 / 拼音 / 黑话" value={operatorQuery} onChange={e => setOperatorQuery(e.target.value)} />
-          {banButtons(
-            (operatorQuery.trim()
-              ? BAN_SENSITIVE_OPERATORS.filter(op => matchesOperatorQuery(buildOperatorSearchIndex(op.name, ''), operatorQuery))
-              : BAN_SENSITIVE_OPERATORS
-            ).map(op => op.name),
-            'bannedOperators'
+        <section className="m-card m-op-picker-card">
+          <button
+            type="button"
+            className="m-op-picker-summary"
+            aria-expanded={opPickerOpen}
+            onClick={() => setOpPickerOpen(v => !v)}
+          >
+            <strong>禁用干员（全 {VISIBLE_BAN_OPERATORS.length} 名）</strong>
+            <span>{session.bans.bannedOperators.length} 项已禁</span>
+            <ChevronDown size={16} className={opPickerOpen ? 'is-open' : undefined} />
+          </button>
+          {opPickerOpen && (
+            <>
+              <input className="m-input" aria-label="搜索禁用干员" placeholder="搜索干员 / 拼音 / 黑话 / 盟约" value={operatorQuery} onChange={e => setOperatorQuery(e.target.value)} />
+              <div className="m-op-ban-tabs" role="tablist" aria-label="禁用干员范围">
+                <button type="button" role="tab" aria-selected={opPickerScope === 'banned'} onClick={() => setOpPickerScope('banned')}>
+                  已禁 ({session.bans.bannedOperators.length})
+                </button>
+                <button type="button" role="tab" aria-selected={opPickerScope === 'secondary'} onClick={() => setOpPickerScope('secondary')}>
+                  纯附加 ({pureSecondaryOpCount})
+                </button>
+                <button type="button" role="tab" aria-selected={opPickerScope === 'all'} onClick={() => setOpPickerScope('all')}>
+                  全部 ({VISIBLE_BAN_OPERATORS.length})
+                </button>
+              </div>
+              <div className="m-op-picker-grid">
+                {filteredPickerOperators.length > 0 ? filteredPickerOperators.map(op => {
+                  const isBanned = bannedOpNormSet.has(normalizeBanOperatorName(op.name));
+                  return (
+                    <button
+                      key={op.charId || op.name}
+                      type="button"
+                      aria-pressed={isBanned}
+                      className={`m-op-picker-btn${isBanned ? ' is-banned' : ''}`}
+                      onClick={() => dispatch({ type: 'ban', group: 'bannedOperators', name: op.name })}
+                    >
+                      <OperatorAvatar name={op.name} size="sm" showName={false} showTier={false} />
+                      <span className="m-op-picker-meta">
+                        <strong>{op.name}</strong>
+                        <small>{op.tier > 0 ? `${op.tier}阶 · ` : ''}{op.bonds.slice(0, 2).join('/') || '外援'}</small>
+                      </span>
+                      <span className="m-ban-mark">{isBanned ? '已禁' : '可用'}</span>
+                    </button>
+                  );
+                }) : (
+                  <p className="m-muted m-op-picker-empty">
+                    {opPickerScope === 'banned' ? '当前尚未禁用任何干员，可切到「纯附加」或「全部」勾选。' : '未找到匹配的干员。'}
+                  </p>
+                )}
+              </div>
+            </>
           )}
-        </details>
+        </section>
         {banCount > 0 && <button className="m-text-button" onClick={() => { window.PRTSScan?.reset(); dispatch({ type: 'clearBans' }); }}>清空 Ban 选择</button>}
         </div></dialog>
         </section><section className="m-recommendations" aria-label="本局推荐方案">

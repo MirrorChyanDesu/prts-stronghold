@@ -382,3 +382,67 @@ test('isOverlayRuntime 严格依赖 ?overlay=1，不受 MainActivity 注入的 w
     else (globalThis as Record<string, unknown>).window = prevWindow;
   }
 });
+
+test('移动端支持全量 142 名干员禁选、持久化恢复、LAN/抓包同步与开新局清空', () => {
+  let session = emptySession();
+  for (const name of ['灰喉', '卡达', '镜匠', '空弦', '蕾缪安', '暴躁铁皮', '赤刃明霄陈']) {
+    session = mobileReducer(session, { type: 'ban', group: 'bannedOperators', name });
+  }
+  assert.deepEqual(session.bans.bannedOperators, ['灰喉', '卡达', '镜匠', '空弦', '蕾缪安', '暴躁铁皮', '赤刃明霄陈']);
+
+  // Quote-wrapped toggle removes normalized equivalent cleanly
+  session = mobileReducer(session, { type: 'ban', group: 'bannedOperators', name: '“暴躁铁皮”' });
+  assert.equal(session.bans.bannedOperators.includes('暴躁铁皮'), false);
+
+  // Persistence preserves non-BAN_SENSITIVE visible operators and strips unknown names
+  const restored = restoreSession(JSON.stringify({
+    ...session,
+    bans: {
+      ...session.bans,
+      bannedOperators: [...session.bans.bannedOperators, '不存在干员', '“空弦”'],
+    },
+  }));
+  assert.deepEqual(restored.bans.bannedOperators, ['灰喉', '卡达', '镜匠', '空弦', '蕾缪安', '赤刃明霄陈']);
+
+  // LAN sync updates bannedOperators even when only operators are pushed
+  const lanSynced = mobileReducer(emptySession(), {
+    type: 'applyLanSync',
+    bannedCovenants: ['炎'],
+    bannedOperators: ['灰喉', '空弦', '不存在干员'],
+    round: 2,
+  });
+  assert.deepEqual(lanSynced.bans.bannedOperators, ['灰喉', '空弦']);
+
+  // Capture sync preserves manual ops when omitted, adopts explicit ops, and clears on new matchSerial
+  let capSession = mobileReducer(lanSynced, {
+    type: 'applyCaptureSync',
+    matchSerial: 1,
+    bansConfirmed: true,
+    bannedCovenants: ['炎'],
+    round: 3,
+  });
+  assert.deepEqual(capSession.bans.bannedOperators, ['灰喉', '空弦']);
+
+  capSession = mobileReducer(capSession, {
+    type: 'applyCaptureSync',
+    matchSerial: 1,
+    bansConfirmed: true,
+    bannedCovenants: ['炎'],
+    bannedOperators: ['镜匠', '华法琳'],
+    round: 4,
+  });
+  assert.deepEqual(capSession.bans.bannedOperators, ['镜匠', '华法琳']);
+
+  const capNewMatch = mobileReducer(capSession, {
+    type: 'applyCaptureSync',
+    matchSerial: 2,
+    bansConfirmed: true,
+    bannedCovenants: ['维多利亚'],
+    bannedOperators: ['蕾缪安'],
+    round: 1,
+  });
+  assert.deepEqual(capNewMatch.bans.bannedOperators, ['蕾缪安']);
+
+  assert.deepEqual(mobileReducer(capNewMatch, { type: 'clearBans' }).bans.bannedOperators, []);
+  assert.deepEqual(mobileReducer(capNewMatch, { type: 'newMatch' }).bans.bannedOperators, []);
+});

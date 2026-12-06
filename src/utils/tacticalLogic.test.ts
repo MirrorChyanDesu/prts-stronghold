@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { COMMUNITY_COMPS } from '../data/communityComps';
 import {
+  ALL_BANNABLE_OPERATOR_NAMES,
+  classifyBannedOperators,
   directionToRadians,
   evaluateCompUnderBans,
   extractConciseEffectBadges,
@@ -13,7 +15,9 @@ import {
   IMAGE3_DEFAULT_BAN_STATE,
   isCovenantRecommendedForComp,
   isInsideBossDangerZone,
+  normalizeBanOperatorName,
   rankCompsByBanState,
+  VISIBLE_BAN_OPERATORS,
 } from './tacticalLogic';
 import {
   ALL_CORE_COVENANT_NAMES,
@@ -404,4 +408,71 @@ test('New source branches preserve survival and optional terminal conditions', (
   assert.deepEqual([2,4,8,10,15].map(round => getRecommendedPaceForRound(iberia, round).recommendedTier), [2,3,3,4,4]);
   assert.equal(getRecommendedPaceForRound(iberia,15).activePhaseName, iberia.phases[2].phaseName);
   assert(snow.equipmentTips.some(tip => tip.includes('雪猎2技能')));
+});
+
+test('142 visible operators catalog, classification, de-duplicated 50-op ban scoring, and pool survival', () => {
+  assert.equal(VISIBLE_BAN_OPERATORS.length, 142);
+  assert.equal(VISIBLE_BAN_OPERATORS.filter(op => op.isPureSecondary).length, 49);
+  assert.ok(ALL_BANNABLE_OPERATOR_NAMES.has('暴躁铁皮'));
+  assert.ok(ALL_BANNABLE_OPERATOR_NAMES.has('赤刃明霄陈'));
+  assert.equal(normalizeBanOperatorName('“暴躁铁皮”'), '暴躁铁皮');
+
+  const yanOps = VISIBLE_BAN_OPERATORS.filter(op => op.coreBonds.includes('炎')).map(op => op.name);
+  assert.equal(yanOps.length, 10);
+
+  // Classify implied vs independent operators
+  const classified = classifyBannedOperators([...yanOps, '空弦', '华法琳', '卡涅利安'], ['炎']);
+  assert.ok(classified.independent.includes('空弦'));
+  assert.ok(classified.independent.includes('华法琳'));
+  assert.ok(classified.independent.includes('卡涅利安'), 'multi-core operator whose other core is unbanned stays independent');
+  assert.ok(classified.implied.includes('风絮'));
+  assert.ok(!classified.independent.includes('风絮'));
+  assert.ok(classified.impliedByCovenant['炎']?.includes('风絮'));
+
+  // Realistic 50-op match ban: 5 core covenants + 5 sub covenants + all Yan ops + 空弦 + 华法琳
+  const realisticMatchBans = {
+    bannedCovenants: ['炎', '叙拉古', '卡西米尔', '乌萨斯', '维多利亚', '精准', '聚合', '灵巧', '坚垒', '奥术'],
+    bannedOperators: [...yanOps, '空弦', '华法琳'],
+  };
+
+  // 1. Zero duplicate Yan core operator spam on yan-bison-shop-four
+  const yanBison = META_COMPS.find(c => c.id === 'yan-bison-shop-four')!;
+  const yanEval = evaluateCompUnderBans(yanBison, realisticMatchBans);
+  assert.equal(yanEval.status, 'blocked');
+  assert.ok(yanEval.blockedReasons.some(r => r.includes('主阵营【炎】被禁')));
+  assert.ok(!yanEval.blockedReasons.some(r => r.includes('风絮') || r.includes('仇白') || r.includes('余')));
+
+  // 2. Pure-secondary critical operator 空弦 immediately blocks kjerag-permafrost-3 & iberia-low-tier-multibone
+  const permafrost = META_COMPS.find(c => c.id === 'kjerag-permafrost-3')!;
+  const permafrostEval = evaluateCompUnderBans(permafrost, realisticMatchBans);
+  assert.equal(permafrostEval.status, 'blocked');
+  assert.ok(permafrostEval.blockedReasons.some(r => r.includes('绝对核心【空弦】被禁')));
+
+  const multibone = META_COMPS.find(c => c.id === 'iberia-low-tier-multibone');
+  if (multibone) {
+    const multiboneEval = evaluateCompUnderBans(multibone, realisticMatchBans);
+    assert.equal(multiboneEval.status, 'blocked');
+  }
+
+  // 3. Replaceable importantOperator 空弦 in kjerag-snowhunter-precision-swift is NOT over-penalized into blocked
+  const snowhunter = META_COMPS.find(c => c.id === 'kjerag-snowhunter-precision-swift')!;
+  const snowEval = evaluateCompUnderBans(snowhunter, {
+    bannedCovenants: ['精准', '聚合'],
+    bannedOperators: ['空弦'],
+  });
+  assert.equal(snowEval.score, 65);
+  assert.equal(snowEval.status, 'viable');
+  assert.ok(snowEval.blockedReasons.some(r => r.includes('关键卡【空弦】被禁')));
+
+  // 4. Operator-only ban (bannedCovenants = []) with >=8 Yan ops banned triggers core pool survival check (< 3 surviving)
+  const opOnlyYanEval = evaluateCompUnderBans(yanBison, {
+    bannedCovenants: [],
+    bannedOperators: yanOps.slice(0, 8),
+  });
+  assert.equal(opOnlyYanEval.status, 'blocked');
+  assert.ok(opOnlyYanEval.blockedReasons.some(r => r.includes('主阵营【炎】存活干员不足')));
+
+  // 5. Quote-wrapped operator name matches unquoted critical operator
+  const scopes = META_COMPS.find(c => c.id === 'eunectes-two-tier-scopes')!;
+  assert.equal(evaluateCompUnderBans(scopes, { bannedCovenants: [], bannedOperators: ['“暴躁铁皮”'] }).status, 'blocked');
 });

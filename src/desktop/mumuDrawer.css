@@ -1196,3 +1196,200 @@
     font-size: 10px;
   }
 }
+
+/* ==================== MuMu Drawer Compact Banned-Operator UI ==================== */
+.mumu-op-ban-wrap {
+  margin-top: 6px;
+  min-width: 0;
+}
+.mumu-op-ban-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 1px solid var(--mumu-line);
+  border-radius: 2px;
+  background: rgba(248, 113, 113, 0.08);
+  min-width: 0;
+}
+.mumu-op-ban-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fca5a5;
+}
+.mumu-op-ind-badge {
+  font-style: normal;
+  padding: 0 5px;
+  border-radius: 2px;
+  border: 1px solid rgba(248, 113, 113, 0.48);
+  background: rgba(248, 113, 113, 0.16);
+  color: #fecaca;
+  font-size: 10px;
+  font-weight: 700;
+  flex: none;
+}
+.mumu-op-ban-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--mumu-line);
+  border-radius: 2px;
+  background: var(--mumu-card, #11161f);
+  color: var(--mumu-cyan, #40d9c1);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mumu-op-ban-toggle svg.is-open {
+  transform: rotate(180deg);
+}
+.mumu-op-ban-toggle:hover {
+  border-color: var(--mumu-yellow, #ffe600);
+  color: var(--mumu-yellow, #ffe600);
+}
+.mumu-op-ban-panel {
+  margin-top: 5px;
+  padding: 6px;
+  border: 1px solid var(--mumu-line);
+  border-radius: 2px;
+  background: var(--mumu-bg-soft, #0c1017);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.mumu-op-ban-panel.is-inside-fold {
+  margin-top: 6px;
+}
+.mumu-op-ban-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.mumu-op-ban-search {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border: 1px solid var(--mumu-line);
+  border-radius: 2px;
+  background: #0a0e14;
+  color: var(--mumu-muted);
+}
+.mumu-op-ban-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--mumu-text);
+  font-size: 11px;
+}
+.mumu-op-ban-search button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 1px;
+  display: inline-flex;
+  cursor: pointer;
+}
+.mumu-op-ban-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mumu-op-ban-tabs button {
+  padding: 2px 6px;
+  border: 1px solid var(--mumu-line);
+  border-radius: 2px;
+  background: #101722;
+  color: var(--mumu-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mumu-op-ban-tabs button[aria-selected="true"] {
+  border-color: var(--mumu-yellow, #ffe600);
+  background: rgba(255, 230, 0, 0.14);
+  color: var(--mumu-yellow, #ffe600);
+}
+.mumu-op-ban-scroll {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 132px;
+  overflow-y: auto;
+  align-content: flex-start;
+  padding-right: 2px;
+}
+.mumu-op-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 3px;
+  border: 1px solid var(--mumu-line);
+  border-radius: 2px;
+  background: #111822;
+  color: var(--mumu-text);
+  font-size: 10.5px;
+  font-weight: 600;
+  max-width: 100%;
+  cursor: pointer;
+}
+.mumu-op-chip .w-12 {
+  width: 16px !important;
+  height: 16px !important;
+  border-radius: 2px;
+}
+.mumu-op-chip.is-banned {
+  border-color: rgba(248, 113, 113, 0.72);
+  background: rgba(248, 113, 113, 0.18);
+  color: #fecaca;
+}
+.mumu-op-box {
+  position: relative;
+}
+.mumu-op-box.is-banned {
+  border-color: rgba(248, 113, 113, 0.75);
+  background: rgba(127, 29, 29, 0.22);
+}
+.mumu-op-box.is-banned img {
+  filter: grayscale(0.55) saturate(0.75);
+}
+.mumu-op-ban-tag {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 0 4px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 110, 102, 0.9);
+  background: #b91c1c;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 13px;
+}
+html[data-theme="closure"] .mumu-op-ban-bar,
+html[data-theme="closure"] .mumu-op-ban-panel {
+  border-color: #3b49b8;
+  background: rgba(13, 16, 48, 0.92);
+}
+html[data-theme="closure"] .mumu-op-ban-tabs button[aria-selected="true"] {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.16);
+  color: #1cf2ff;
+}

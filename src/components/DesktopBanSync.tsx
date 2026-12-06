@@ -3,10 +3,12 @@ import React from 'react';
 import { ClipboardPaste, Radio, RefreshCw, ScanLine } from 'lucide-react';
 import { deriveBanScanDisplay, type BattleBanSyncState } from '../desktop/battleBanSync';
 import { NpcapSetupBanner } from '../desktop/NpcapSetupBanner';
+import { normalizeBanOperatorName } from '../utils/tacticalLogic';
 
 interface Props {
   sync: BattleBanSyncState;
   currentBanned: string[];
+  currentBannedOperators?: string[];
   onResync(): void;
   onScanWindow?(): void;
   onScanClipboard?(): void;
@@ -27,12 +29,23 @@ const STATUS_HINT: Record<string, string> = {
   failed: '本地战报服务未启动，仍可使用画面 OCR 识别或直接在下方手动点选。',
 };
 
-export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, onScanClipboard }: Props) {
-  const noDownlinkFallback = Boolean(sync.matchKey && !sync.hasDownlink && sync.npcapInstalled === false && sync.bannedCovenants.length === 0);
-  const synced = sync.bannedCovenants.length > 0 || sync.syncSource === 'ocr' || (sync.syncSource === 'packet' && Boolean(sync.matchKey) && !noDownlinkFallback);
-  const sameAsSynced = synced
-    && currentBanned.length === sync.bannedCovenants.length
+export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, onResync, onScanWindow, onScanClipboard }: Props) {
+  const syncedOps = sync.bannedOperators ?? [];
+  const syncedOpCount = syncedOps.length || (sync.ocrBannedOperatorCount ?? 0);
+  const noDownlinkFallback = Boolean(sync.matchKey && !sync.hasDownlink && sync.npcapInstalled === false && sync.bannedCovenants.length === 0 && syncedOpCount === 0);
+  const synced = sync.bannedCovenants.length > 0 || syncedOpCount > 0 || sync.syncSource === 'ocr' || (sync.syncSource === 'packet' && Boolean(sync.matchKey) && !noDownlinkFallback);
+  const sameCovAsSynced = currentBanned.length === sync.bannedCovenants.length
     && sync.bannedCovenants.every(name => currentBanned.includes(name));
+  const sameOpsAsSynced = !currentBannedOperators || syncedOps.length === 0
+    ? true
+    : (
+        currentBannedOperators.length === syncedOps.length
+        && syncedOps.every(op => {
+          const norm = normalizeBanOperatorName(op);
+          return currentBannedOperators.some(cur => normalizeBanOperatorName(cur) === norm);
+        })
+      );
+  const sameAsSynced = synced && sameCovAsSynced && sameOpsAsSynced;
   const { phase, stepIndex, pill: scanPill } = deriveBanScanDisplay(sync);
   const busyScanning = phase === 'detected' || phase === 'scanning';
   const busyManual = sync.ocrStatus === 'scanning' && sync.ocrSource !== 'auto';
@@ -49,9 +62,11 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
   } else if (noDownlinkFallback) {
     message = '已连上对局但未收到下行场景；可点下方「OCR 识别画面」兜底读取禁选，或安装 Npcap 获取完整协议。';
   } else if (sync.syncSource === 'packet' && sync.bannedCovenants.length > 0) {
-    message = `已从实时对局协议同步 ${sync.bannedCovenants.length} 项受限盟约（${sync.bannedCovenants.join('、')}）。`;
+    message = `已从实时对局协议同步 ${sync.bannedCovenants.length} 项受限盟约（${sync.bannedCovenants.join('、')}）${syncedOpCount > 0 ? `，禁选干员 ${syncedOpCount} 人` : ''}。`;
   } else if (sync.syncSource === 'packet' && sync.matchKey && sync.bannedCovenants.length === 0) {
-    message = '已从实时对局协议确认本局无受限盟约（0 Ban）。';
+    message = syncedOpCount > 0
+      ? `已从实时对局协议同步 0 项受限盟约，禁选干员 ${syncedOpCount} 人。`
+      : '已从实时对局协议确认本局无受限盟约（0 Ban）。';
   } else if (sync.syncSource === 'ocr' && sync.ocrMessage) {
     message = sync.ocrMessage;
   } else if (sync.status === 'listening') {
@@ -115,9 +130,16 @@ export function DesktopBanSync({ sync, currentBanned, onResync, onScanWindow, on
                 <Radio size={12} />
                 <span>开局禁选同步</span>
               </span>
-              <span className={`d-scan-pill ${scanPill.tone}`}>
-                {scanPill.dot && <i className="d-scan-dot" aria-hidden="true" />}
-                {scanPill.label}
+              <span className="d-scan-badges">
+                {syncedOpCount > 0 && (
+                  <span className="d-scan-op-badge" title={`本局已同步禁用干员 ${syncedOpCount} 人`}>
+                    禁选干员 {syncedOpCount} 人
+                  </span>
+                )}
+                <span className={`d-scan-pill ${scanPill.tone}`}>
+                  {scanPill.dot && <i className="d-scan-dot" aria-hidden="true" />}
+                  {scanPill.label}
+                </span>
               </span>
             </div>
             <div className="d-scan-steps" role="list" aria-label="自动 Ban 位检测阶段">

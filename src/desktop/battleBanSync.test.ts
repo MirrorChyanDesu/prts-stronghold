@@ -6,6 +6,7 @@ import {
   catchUpGuideRoundOnExpand,
   decideBanSyncAction,
   deriveBanScanDisplay,
+  evaluateOcrSyncTransition,
   isUnverifiedAutoScanningState,
   normalizeBanSignature,
   readLightBattleSyncMeta,
@@ -56,6 +57,7 @@ test('readLightBattleSyncMeta matches readBattleReport metadata across valid and
     latestRoundSettled: true,
     mode: '',
     bannedCovenants: [],
+    bannedOperators: [],
     hasMatchActivity: true,
   });
 });
@@ -1075,4 +1077,204 @@ test('isUnverifiedAutoScanningState suppresses transient pre-OCR auto probes whi
   assert.equal(isUnverifiedAutoScanningState(mk({ status: 'ready', seenCovenants: ['炎'] })), false);
   assert.equal(isUnverifiedAutoScanningState(mk({ status: 'incomplete', seenCovenants: ['炎'] })), false);
   assert.equal(isUnverifiedAutoScanningState(mk({ status: 'idle', source: 'none' })), false);
+  assert.equal(isUnverifiedAutoScanningState(mk({ scanMode: 'banned_operators', bannedOperators: ['空弦'] })), false);
+});
+
+test('bannedOperators sync state machine: [♟]-first, [⊞]->[♟] same-session scroll, 300 handoff, uplink fallback, and Match 2 reset', () => {
+  // 1. Light meta + signature + packet snapshot with operator-only bans
+  const opOnlyRaw = {
+    capture: { match: 21, round: 1, self: 1 },
+    battle_config: { mode_id: 'mode_multi_hard', banned_bonds: [], banned_operators: ['空弦', '华法琳'] },
+    players: { 1: '我' },
+    rounds: { 1: { phase: 'prep' } },
+  };
+  const light = readLightBattleSyncMeta(opOnlyRaw);
+  assert.deepEqual(light?.bannedOperators, ['空弦', '华法琳']);
+  const snap = resolvePacketSyncSnapshot({ status: 'listening', reportRun: 1, report: opOnlyRaw }, false, '');
+  assert.equal(snap.hasPacketBans, true);
+  assert.deepEqual(snap.packetBannedOperators, ['空弦', '华法琳']);
+  assert.notEqual(
+    normalizeBanSignature('1:21', [], ['空弦']),
+    normalizeBanSignature('1:21', [], ['空弦', '华法琳']),
+  );
+  assert.equal(
+    normalizeBanSignature('1:21', ['炎'], ['华法琳', '空弦']),
+    normalizeBanSignature('1:21', ['炎'], ['空弦', '华法琳']),
+  );
+
+  // 2. Scanning [♟] banned_operators FIRST (seenCovenants = []) immediately syncs & displays operator count
+  const mem = {
+    prevSyncSource: null as 'packet' | 'ocr' | null,
+    prevOcrComplete: false,
+    prevOcrSessionId: '',
+    prevBannedCovenants: [] as string[],
+    prevBannedOperators: [] as string[],
+    packetActive: false,
+  };
+  const opFirstOcr: CovenantOcrState = {
+    id: 'ocr-1',
+    sessionId: 'ocr-session-1',
+    scanMode: 'banned_operators',
+    status: 'incomplete',
+    source: 'auto',
+    message: '已识 2 名禁选干员',
+    progress: 50,
+    stageLabel: '已识禁选干员',
+    complete: false,
+    bannedCovenants: [],
+    seenCovenants: [],
+    missingCovenants: [],
+    bannedOperators: ['空弦', '华法琳'],
+    shortcutAvailable: true,
+  };
+  const t1 = evaluateOcrSyncTransition(opFirstOcr, mem);
+  assert.equal(t1.canApplyOcr, true);
+  assert.equal(t1.ocrIsSupplement, false);
+  assert.deepEqual(t1.effectiveBannedOperators, ['空弦', '华法琳']);
+  const opFirstDisplay = deriveBanScanDisplay({
+    available: true,
+    ocrAvailable: true,
+    status: 'listening',
+    matchKey: 'ocr-1',
+    bannedCovenants: [],
+    bannedOperators: ['空弦', '华法琳'],
+    syncSource: 'ocr',
+    hasDownlink: false,
+    liveRound: null,
+    liveRoundConfirmed: false,
+    ocrStatus: 'incomplete',
+    ocrSource: 'auto',
+    ocrMessage: '',
+    ocrProgress: 50,
+    ocrStageLabel: '',
+    ocrSeenCount: 0,
+    ocrBannedOperatorCount: 2,
+    ocrComplete: false,
+    ocrVisualStage: 'none',
+    npcapInstalled: true,
+  });
+  assert.equal(opFirstDisplay.phase, 'partial');
+  assert.deepEqual(opFirstDisplay.pill, { tone: 'is-partial', label: '↻ 已识 2 禁选干员' });
+
+  // 3. [⊞] complete (26/26) -> [♟] scroll accumulation in same ocr-session-2 preserves covenants & comp without resetting
+  const mem2 = {
+    prevSyncSource: 'ocr' as const,
+    prevOcrComplete: true,
+    prevOcrSessionId: 'ocr-session-2',
+    prevBannedCovenants: ['炎', '精准'],
+    prevBannedOperators: ['空弦'],
+    packetActive: false,
+  };
+  const tabSwitchScroll: CovenantOcrState = {
+    id: 'ocr-2b',
+    sessionId: 'ocr-session-2',
+    scanMode: 'banned_operators',
+    status: 'ready',
+    source: 'auto',
+    message: '',
+    progress: 100,
+    stageLabel: '',
+    complete: true,
+    bannedCovenants: [],
+    seenCovenants: [],
+    missingCovenants: [],
+    bannedOperators: ['华法琳', '空弦'],
+    shortcutAvailable: true,
+  };
+  const t2 = evaluateOcrSyncTransition(tabSwitchScroll, mem2);
+  assert.equal(t2.canApplyOcr, true);
+  assert.equal(t2.ocrIsSupplement, true);
+  assert.deepEqual(t2.effectiveBannedCovenants, ['炎', '精准']);
+  assert.deepEqual(t2.effectiveBannedOperators, ['空弦', '华法琳']);
+
+  const detailInOcr: CurrentGuideSyncState = {
+    matchSyncId: 'ocr-2a',
+    matchSyncSource: 'ocr',
+    banState: { bannedCovenants: ['炎', '精准'], bannedOperators: ['空弦', '维什戴尔'] },
+    manualAddedOperators: ['维什戴尔'],
+    manualRemovedOperators: [],
+    currentRound: 1,
+    stage: 'detail',
+  };
+  const supplementDecision = decideBanSyncAction(
+    {
+      matchKey: 'ocr-2b',
+      bannedCovenants: t2.effectiveBannedCovenants,
+      bannedOperators: t2.effectiveBannedOperators,
+      source: 'ocr',
+      ocrSource: 'auto',
+      ocrIsSupplement: t2.ocrIsSupplement,
+      ocrSessionId: 'ocr-session-2',
+      liveRound: null,
+    },
+    detailInOcr,
+  );
+  assert.equal(supplementDecision.isNewMatch, false);
+  assert.equal(supplementDecision.resetCompAndRound, false);
+  assert.equal(supplementDecision.nextStage, 'detail');
+  assert.deepEqual(supplementDecision.nextBanState.bannedCovenants, ['炎', '精准']);
+  assert.deepEqual(supplementDecision.nextBanState.bannedOperators, ['空弦', '维什戴尔', '华法琳']);
+
+  // 4. OCR -> 300 packet ground-truth handoff: adopts packet bannedOperators + keeps manual diff, never kicks out
+  const handoffDecision = decideBanSyncAction(
+    {
+      matchKey: '1:50',
+      bannedCovenants: ['炎', '精准'],
+      bannedOperators: ['空弦', '华法琳', '锏'],
+      source: 'packet',
+      liveRound: 1,
+    },
+    {
+      ...detailInOcr,
+      banState: supplementDecision.nextBanState,
+      manualAddedOperators: ['维什戴尔'],
+      manualRemovedOperators: ['华法琳'],
+    },
+  );
+  assert.equal(handoffDecision.isNewMatch, false);
+  assert.equal(handoffDecision.nextStage, 'detail');
+  assert.deepEqual(handoffDecision.nextBanState.bannedOperators, ['空弦', '锏', '维什戴尔']);
+
+  // 5. Uplink-only / no-Npcap handoff (packet bannedOperators = []) preserves pre-match OCR bannedOperators
+  const uplinkHandoff = decideBanSyncAction(
+    {
+      matchKey: '1:51',
+      bannedCovenants: ['炎', '精准'],
+      bannedOperators: [],
+      source: 'packet',
+      liveRound: 1,
+    },
+    {
+      ...detailInOcr,
+      banState: { bannedCovenants: ['炎', '精准'], bannedOperators: ['空弦', '华法琳'] },
+    },
+  );
+  assert.equal(uplinkHandoff.isNewMatch, false);
+  assert.deepEqual(uplinkHandoff.nextBanState.bannedOperators, ['空弦', '华法琳']);
+
+  // 6. Match 1 (R9) -> Match 2 (R1) resets Match 1 manual & synced operators and adopts Match 2 operators
+  const match2Decision = decideBanSyncAction(
+    {
+      matchKey: '1:52',
+      bannedCovenants: ['萨尔贡'],
+      bannedOperators: ['蕾缪安'],
+      source: 'packet',
+      liveRound: 1,
+    },
+    {
+      matchSyncId: '1:50',
+      matchSyncSource: 'packet',
+      banState: { bannedCovenants: ['炎', '精准'], bannedOperators: ['空弦', '维什戴尔'] },
+      manualAddedOperators: ['维什戴尔'],
+      currentRound: 9,
+      stage: 'detail',
+    },
+  );
+  assert.equal(match2Decision.isNewMatch, true);
+  assert.equal(match2Decision.resetCompAndRound, true);
+  assert.equal(match2Decision.nextStage, 'picker');
+  assert.deepEqual(match2Decision.nextBanState, {
+    bannedCovenants: ['萨尔贡'],
+    bannedOperators: ['蕾缪安'],
+  });
 });

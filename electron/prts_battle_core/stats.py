@@ -755,7 +755,65 @@ class MatchStats:
                         data.boss_round_basis = "inferred" if inferred and data.boss_round_basis != "confirmed" else "confirmed"
                         self._note_boss_progress(data)
                         self.set_players(dict.fromkeys(params[::3], ''))
-    def snapshot(self) -> dict:
+    def _resolve_banned_operators(self, self_seat: int | None = None) -> tuple[list[str], list[str], dict[str, list[str]]]:
+        seen_char_ids: set[str] = set()
+        banned_operators: list[str] = []
+        banned_char_ids: list[str] = []
+        banned_operators_by_bond: dict[str, list[str]] = {}
+
+        if self.banned_units:
+            if self_seat in range(1, 5) and self_seat in self.banned_units and self.banned_units[self_seat]:
+                seat_keys = [self_seat]
+            else:
+                seat_keys = sorted(self.banned_units.keys())
+            for seat in seat_keys:
+                for item in self.banned_units.get(seat) or ():
+                    bond_id = str(item.get("bond_id") or "").strip()
+                    for ident in item.get("chess_identifiers") or ():
+                        if not isinstance(ident, int) or isinstance(ident, bool):
+                            continue
+                        entry = CHESS_BY_IDENTIFIER.get(ident)
+                        if not entry:
+                            continue
+                        char_id = str(entry.get("char_id") or "").strip()
+                        if not char_id:
+                            continue
+                        name = resolve_operator_name(char_id)
+                        if not name:
+                            continue
+                        if char_id not in seen_char_ids:
+                            seen_char_ids.add(char_id)
+                            banned_char_ids.append(char_id)
+                            banned_operators.append(name)
+                        if bond_id:
+                            bucket = banned_operators_by_bond.setdefault(bond_id, [])
+                            if name not in bucket:
+                                bucket.append(name)
+
+        squad_slots = None
+        if self_seat in range(1, 5) and self_seat in self.squads:
+            squad_slots = self.squads[self_seat]
+        elif self_seat is None and len(self.squads) == 1:
+            squad_slots = next(iter(self.squads.values()))
+
+        if squad_slots:
+            for slot in squad_slots:
+                if not slot.get("is_banned"):
+                    continue
+                char_id = str(slot.get("char_id") or "").strip()
+                if not char_id:
+                    continue
+                name = resolve_operator_name(char_id)
+                if not name:
+                    continue
+                if char_id not in seen_char_ids:
+                    seen_char_ids.add(char_id)
+                    banned_char_ids.append(char_id)
+                    banned_operators.append(name)
+
+        return banned_operators, banned_char_ids, banned_operators_by_bond
+
+    def snapshot(self, self_seat: int | None = None) -> dict:
         players = dict(sorted(self.players.items()))
         rounds = {}
         for round_number, data in sorted(self.rounds.items()):
@@ -987,6 +1045,13 @@ class MatchStats:
             battle_config["max_round"] = int(mode_info["max_round"])
         if self.banned_bonds:
             battle_config["banned_bonds"] = list(self.banned_bonds)
+        banned_operators, banned_char_ids, banned_operators_by_bond = self._resolve_banned_operators(self_seat=self_seat)
+        if banned_operators:
+            battle_config["banned_operators"] = banned_operators
+        if banned_char_ids:
+            battle_config["banned_char_ids"] = banned_char_ids
+        if banned_operators_by_bond:
+            battle_config["banned_operators_by_bond"] = banned_operators_by_bond
         lineups = {}
         for seat in sorted(set(self.squads) | set(self.seat_loadouts)):
             loadout = self.seat_loadouts.get(seat) or {}
@@ -1126,7 +1191,7 @@ class MatchStats:
 
         boss_rounds = sorted(self.expected_boss_rounds())
         deck_pool = self._build_deck_pool(lineups, mode_id)
-        if battle_config or rounds or plan or lineups or self.banned_bonds:
+        if battle_config or rounds or plan or lineups or self.banned_bonds or self.banned_units:
             battle_config["catalog_version"] = CATALOG_VERSION
         return {
             "players": players,

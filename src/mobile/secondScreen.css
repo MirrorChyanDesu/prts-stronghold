@@ -720,5 +720,141 @@
   .ms-lineup-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ms-meta-tag:not(.is-ochre) { display: none; }
+  .ms-meta-tag:not(.is-ochre):not(.is-ban-ops) { display: none; }
+}
+
+/* ==================== Second-Screen Banned-Operator Trigger & Sheet ==================== */
+.ms-meta-tag.is-ban-ops {
+  border-color: rgba(248, 113, 113, 0.62);
+  background: rgba(214, 72, 64, 0.16);
+  color: #fda4af;
+  cursor: pointer;
+}
+.ms-meta-tag.is-ban-ops:hover {
+  border-color: #f87171;
+  background: rgba(214, 72, 64, 0.26);
+}
+.ms-ban-ops-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  background: rgba(214, 72, 64, 0.18);
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.ms-core-op-chip.is-banned {
+  border-color: rgba(248, 113, 113, 0.65);
+  background: rgba(127, 29, 29, 0.24);
+}
+.ms-core-op-chip.is-banned strong {
+  color: #fca5a5;
+}
+.ms-ban-ops-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(4, 7, 13, 0.72);
+}
+.ms-ban-ops-sheet {
+  width: min(560px, 100%);
+  max-height: 82vh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  border-radius: 4px;
+  background: #10151e;
+  color: #e2e8f0;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+.ms-ban-ops-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-bottom: 1px solid #242d3a;
+  background: #141b26;
+}
+.ms-ban-ops-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #fca5a5;
+}
+.ms-ban-ops-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid #2b3646;
+  border-radius: 2px;
+  background: #121822;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.ms-ban-ops-body {
+  padding: 10px 11px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ms-ban-ops-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ms-ban-ops-section > small {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+.ms-ban-ops-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ms-ban-ops-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ms-ban-ops-group > em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+.ms-ban-ops-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ms-ban-op-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 3px;
+  border: 1px solid #2b3545;
+  border-radius: 3px;
+  background: #151c27;
+  color: #dce4ee;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.ms-ban-op-pill.is-independent {
+  border-color: rgba(248, 113, 113, 0.58);
+  background: rgba(214, 72, 64, 0.16);
+  color: #fecaca;
 }

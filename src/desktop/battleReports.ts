@@ -89,6 +89,11 @@ export interface CovenantOcrState {
   seenCovenants: string[];
   missingCovenants: string[];
   shortcutAvailable?: boolean;
+  sessionId?: string;
+  scanMode?: 'covenant_overview' | 'banned_operators' | 'none';
+  bannedOperators?: string[];
+  bannedOperatorsByCovenant?: Record<string, string[]>;
+  bannedSectionsSeen?: string[];
 }
 export interface CovenantOcrBridge {
   getState(): Promise<CovenantOcrState>;
@@ -206,6 +211,7 @@ export interface LanSyncBridge {
   setupUsbReverse?(): Promise<LanSyncState>;
   syncGuide(guide: {
     bannedCovenants?: string[];
+    bannedOperators?: string[];
     currentRound?: number;
     selectedCompId?: string;
     compTitle?: string;
@@ -568,6 +574,18 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
     bannedCovenants = previous.bannedCovenants;
     changed = true;
   }
+  const mergeUniqueStrings = (prev: string[], next: string[]): string[] => {
+    if (!prev.length) return next;
+    if (!next.length) return prev;
+    const nextSet = new Set(next);
+    if (prev.every(item => nextSet.has(item))) return next;
+    const prevSet = new Set(prev);
+    return [...prev, ...next.filter(item => !prevSet.has(item))];
+  };
+  const bannedOperators = mergeUniqueStrings(previous.bannedOperators ?? [], incoming.bannedOperators ?? []);
+  if (bannedOperators !== incoming.bannedOperators) changed = true;
+  const bannedCharIds = mergeUniqueStrings(previous.bannedCharIds ?? [], incoming.bannedCharIds ?? []);
+  if (bannedCharIds !== incoming.bannedCharIds) changed = true;
   const defeatedSet = new Set([...previous.defeatedBossRounds, ...incoming.defeatedBossRounds]);
   const defeatedBossRounds = defeatedSet.size > incoming.defeatedBossRounds.length
     ? [...defeatedSet].sort((a, b) => a - b)
@@ -600,6 +618,8 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
     eliminated,
     bossRounds,
     bannedCovenants,
+    bannedOperators,
+    bannedCharIds,
     defeatedBossRounds,
     lineups,
     deckPool,

@@ -126,6 +126,7 @@ test('无阶段时保留终局建议与策士提示', () => {
     transitionCard: { kind: 'endgame', pivotAdvice: '转型建议', benchFlexOps: [], livePoolWatch: [], bossRoundTip: '策士提示' },
     featuredLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
     prepWarnings: [], matchedTransferRecipeIds: [],
+    bannedStageOperators: [], bannedStageOperatorsSummary: '',
   });
 });
 
@@ -244,4 +245,28 @@ test('featuredLoadouts 跨类型按 stageBound 优先排序，并区分重复公
     '前期留经济不空刷商店，优先保血量连胜。',
     '1·1-4回合：观察全队路线后再决定转职归属。',
   ]);
+});
+
+test('bannedStageOperators 汇总当前阶段在场/整备/核心禁用干员并在超过 4 人时截断摘要', () => {
+  const comp = guide([
+    phase({
+      fieldOperators: [op('空弦', 'IV'), op('砾', 'II'), op('“暴躁铁皮”', 'II'), op('灵知', 'V')],
+      benchOperators: [{ name: '华法琳', tier: 'III', note: '' }],
+    }),
+  ], {
+    coverOps: ['耶拉'],
+    banPolicy: { criticalOperators: ['雪猎'] },
+  });
+
+  const reqSmall = input(comp, 0);
+  reqSmall.bans.bannedOperators.push('空弦', '暴躁铁皮', '华法琳');
+  const briefSmall = buildCompGuideTacticalBrief(reqSmall);
+  assert.deepEqual(briefSmall.bannedStageOperators, ['空弦', '“暴躁铁皮”', '华法琳']);
+  assert.equal(briefSmall.bannedStageOperatorsSummary, '禁选干员：空弦、“暴躁铁皮”、华法琳');
+
+  const reqMany = input(comp, 0);
+  reqMany.bans.bannedOperators.push('空弦', '砾', '暴躁铁皮', '灵知', '华法琳', '雪猎');
+  const briefMany = buildCompGuideTacticalBrief(reqMany);
+  assert.equal(briefMany.bannedStageOperators.length, 6);
+  assert.equal(briefMany.bannedStageOperatorsSummary, '禁选干员：空弦、砾、“暴躁铁皮”、灵知等6人');
 });

@@ -12,7 +12,11 @@ const {
   PS_WINRT_OCR_SCRIPT,
   classifyBadgeBgra,
   isBlankOrBlackBgra,
+  detectGameViewport,
   looksLikeCovenantScreen,
+  classifyCardTierBgra,
+  solveSectionBuckets,
+  evaluateBannedOperatorsScreen,
   evaluateOcrLines,
   extractCovenantBoxesFromLine,
   probeBottomSixSubBadges,
@@ -27,6 +31,8 @@ const {
   installCovenantOcr,
 } = require('../electron/covenant-ocr.cjs');
 const { installHudOverlay } = require('../electron/hud-overlay.cjs');
+const { installLanSync } = require('../electron/lan-sync.cjs');
+const { decodePngRgba } = require('../scripts/build-operator-ban-index.cjs');
 
 function createDarkBgra(width, height) {
   const bgra = Buffer.alloc(width * height * 4, 0);
@@ -2678,5 +2684,587 @@ test('Main Menu Live2D false-positive gate rejects bright/warm lobbies and silen
     assert.equal(published.filter(s => s.status === 'scanning').length, 0);
   } finally {
     ocr.dispose();
+  }
+});
+
+// ---- Stage 1 本局禁用干员 Hybrid CV + OCR & Dual-Tab Session Regression Tests ----
+
+function rgbaToBgraBuf(rgba) {
+  const out = Buffer.allocUnsafe(rgba.length);
+  for (let i = 0; i < rgba.length; i += 4) {
+    out[i] = rgba[i + 2];
+    out[i + 1] = rgba[i + 1];
+    out[i + 2] = rgba[i];
+    out[i + 3] = rgba[i + 3];
+  }
+  return out;
+}
+
+function paintRect(bgra, width, height, x0, y0, w, h, b, g, r) {
+  const xs = Math.max(0, Math.floor(x0));
+  const xe = Math.min(width, Math.ceil(x0 + w));
+  const ys = Math.max(0, Math.floor(y0));
+  const ye = Math.min(height, Math.ceil(y0 + h));
+  for (let y = ys; y < ye; y++) {
+    for (let x = xs; x < xe; x++) {
+      const o = (y * width + x) * 4;
+      bgra[o] = b;
+      bgra[o + 1] = g;
+      bgra[o + 2] = r;
+      bgra[o + 3] = 255;
+    }
+  }
+}
+
+function stampBondIconOnDisc(bgra, width, height, cx, cy, r, covenantName) {
+  const banIndex = require('../electron/operator-ban-index.cjs');
+  const covId = banIndex.covenantIdByName[covenantName];
+  const stem = covId.replace(/Ship$/, '');
+  const png = decodePngRgba(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'bonds', `${stem}.png`)));
+  // Paint dark circular badge backdrop
+  paintCircle(bgra, width, height, cx, cy, r * 1.15, 52, 54, 48);
+  const span = Math.max(png.width, png.height) * (banIndex.bondScaleMult || 1.32);
+  const x0 = Math.max(0, Math.floor(cx - r));
+  const x1 = Math.min(width, Math.ceil(cx + r));
+  const y0 = Math.max(0, Math.floor(cy - r));
+  const y1 = Math.min(height, Math.ceil(cy + r));
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const dx = (x - cx) / r;
+      const dy = (y - cy) / r;
+      if (dx * dx + dy * dy > 0.94 * 0.94) continue;
+      const sx = Math.floor(png.width / 2 + (dx * 0.5) * span);
+      const sy = Math.floor(png.height / 2 + (dy * 0.5) * span);
+      if (sx < 0 || sx >= png.width || sy < 0 || sy >= png.height) continue;
+      const a = png.rgba[(sy * png.width + sx) * 4 + 3] / 255;
+      if (a <= 0.02) continue;
+      const o = (y * width + x) * 4;
+      bgra[o] = Math.round(bgra[o] * (1 - a) + 232 * a);
+      bgra[o + 1] = Math.round(bgra[o + 1] * (1 - a) + 236 * a);
+      bgra[o + 2] = Math.round(bgra[o + 2] * (1 - a) + 235 * a);
+    }
+  }
+}
+
+function paintSyntheticBannedCard(bgra, width, height, cardX, cardY, cardW, cardH, cardSpec) {
+  const tier = typeof cardSpec === 'number' ? cardSpec : cardSpec.tier;
+  const opName = typeof cardSpec === 'object' ? cardSpec.operatorName : '';
+  let avatar = null;
+  if (opName) {
+    avatar = decodePngRgba(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'avatars', `头像_${opName}.png`)));
+  }
+  const xs = Math.max(0, Math.floor(cardX));
+  const xe = Math.min(width, Math.ceil(cardX + cardW));
+  const ys = Math.max(0, Math.floor(cardY));
+  const ye = Math.min(height, Math.ceil(cardY + cardH));
+  for (let y = ys; y < ye; y++) {
+    const relY = (y - cardY) / cardH;
+    const t = Math.min(1, Math.max(0, relY / 0.45));
+    const bgR = 214 + (57 - 214) * t;
+    const bgG = 210 + (56 - 210) * t;
+    const bgB = 208 + (55 - 208) * t;
+    for (let x = xs; x < xe; x++) {
+      const o = (y * width + x) * 4;
+      if (avatar) {
+        const ax = Math.min(avatar.width - 1, Math.floor(((x - cardX) / cardW) * avatar.width));
+        const ay = Math.min(avatar.height - 1, Math.floor(((y - cardY) / cardH) * avatar.height));
+        const ao = (ay * avatar.width + ax) * 4;
+        const a = avatar.rgba[ao + 3] / 255;
+        bgra[o] = Math.round(avatar.rgba[ao + 2] * a + bgB * (1 - a));
+        bgra[o + 1] = Math.round(avatar.rgba[ao + 1] * a + bgG * (1 - a));
+        bgra[o + 2] = Math.round(avatar.rgba[ao] * a + bgR * (1 - a));
+      } else {
+        bgra[o] = Math.round(bgB);
+        bgra[o + 1] = Math.round(bgG);
+        bgra[o + 2] = Math.round(bgR);
+      }
+      bgra[o + 3] = 255;
+    }
+  }
+  // Top-right red '×' badge
+  paintRect(bgra, width, height, cardX + cardW * 0.74, cardY + cardH * 0.02, cardW * 0.24, cardH * 0.24, 42, 42, 195);
+  // Bottom-left tier hexagon (dark core + tier colored border ring)
+  const hx = cardX - cardW * 0.03;
+  const hy = cardY + cardH * 0.70;
+  const hw = cardW * 0.28;
+  const hh = cardH * 0.28;
+  const tierColors = {
+    6: [18, 128, 238],   // Orange (~30 deg)
+    5: [25, 195, 235],   // Gold (~48 deg)
+    4: [224, 188, 28],   // Cyan-blue (~191 deg)
+    3: [148, 212, 28],   // Green (~159 deg)
+    2: [226, 226, 226],  // Silver-white (S=0, V=0.89)
+    1: [102, 102, 102],  // Dim grey (S=0, V=0.40)
+  };
+  const [tb, tg, tr] = tierColors[tier] || tierColors[1];
+  paintRect(bgra, width, height, hx, hy, hw, hh, tb, tg, tr);
+  paintRect(bgra, width, height, hx + hw * 0.22, hy + hh * 0.22, hw * 0.56, hh * 0.56, 22, 22, 22);
+}
+
+function buildSyntheticBannedOperatorsScreen(
+  sections,
+  { width = 1600, height = 900, includeBottomClippedRow = false, includeHeaderOcr = true, includeLeftOcr = false } = {},
+) {
+  const bgra = createDarkBgra(width, height);
+  // Top-right COUNTDOWN cyan anchor + bottom-right 准备就绪 emerald button
+  paintRect(bgra, width, height, width * 0.88, height * 0.04, width * 0.075, height * 0.095, 220, 215, 30);
+  paintRect(bgra, width, height, width * 0.78, height * 0.86, width * 0.19, height * 0.10, 140, 210, 25);
+  // Neutral grey header bar y=[0.16..0.22], x=[0.01..0.69]
+  paintRect(bgra, width, height, width * 0.01, height * 0.16, width * 0.68, height * 0.06, 60, 60, 60);
+
+  const cardW = 0.1236 * height;
+  const cardH = 0.1289 * height;
+  const colPitch = 0.1403 * height;
+  const rowPitch = 0.1765 * height;
+  const col0X = 0.2427 * height;
+  const lines = [];
+  if (includeHeaderOcr) {
+    lines.push([{ t: '1/3 确认本局信息', x: width * 0.34, y: height * 0.03, w: 220, h: 24 }]);
+    lines.push([{ t: '本局禁用干员', x: width * 0.05, y: height * 0.175, w: 180, h: 22 }]);
+  }
+
+  let rowCursor = 0;
+  for (const sec of sections) {
+    const firstRowY = Math.round(height * 0.268 + rowCursor * rowPitch);
+    stampBondIconOnDisc(bgra, width, height, col0X - 0.1298 * height, firstRowY + 0.0498 * height, 0.0335 * height, sec.covenant);
+    if (includeLeftOcr) {
+      lines.push([{ t: sec.covenant, x: col0X - 0.155 * height, y: firstRowY + 0.11 * height, w: sec.covenant.length * 18, h: 18 }]);
+    }
+    const cards = sec.cards || [];
+    for (let i = 0; i < cards.length; i++) {
+      const rOff = Math.floor(i / 7);
+      const col = i % 7;
+      const cy = Math.round(height * 0.268 + (rowCursor + rOff) * rowPitch);
+      const cx = Math.round(col0X + col * colPitch);
+      paintSyntheticBannedCard(bgra, width, height, cx, cy, cardW, cardH, cards[i]);
+    }
+    rowCursor += Math.max(1, Math.ceil(cards.length / 7));
+  }
+
+  if (includeBottomClippedRow) {
+    // 24px scroll-clipped partial row touching bottom edge -> MUST be skipped!
+    const clipY = height - 24;
+    for (let c = 0; c < 7; c++) {
+      paintSyntheticBannedCard(bgra, width, height, Math.round(col0X + c * colPitch), clipY, cardW, cardH, 6);
+    }
+  }
+  return { bgra, width, height, lines };
+}
+
+test('operator-ban-index is lazy-loaded only when banned-operator solver runs and deterministic across all 10 core covenants', () => {
+  // 1. Fresh require of covenant-ocr.cjs MUST NOT load operator-ban-index.cjs (zero RAM for telemetry!)
+  const indexPath = require.resolve('../electron/operator-ban-index.cjs');
+  const ocrPath = require.resolve('../electron/covenant-ocr.cjs');
+  const savedIndexCache = require.cache[indexPath];
+  const savedOcrCache = require.cache[ocrPath];
+  delete require.cache[indexPath];
+  delete require.cache[ocrPath];
+  try {
+    const freshOcr = require('../electron/covenant-ocr.cjs');
+    assert.equal(Boolean(require.cache[indexPath]), false, 'requiring covenant-ocr.cjs must NOT eagerly load operator-ban-index.cjs');
+    const solved = freshOcr.solveSectionBuckets([
+      { covenant: '炎', cards: [{ tier: 6 }, { tier: 5 }, { tier: 5 }, { tier: 4 }, { tier: 4 }, { tier: 3 }, { tier: 3 }, { tier: 2 }, { tier: 1 }] },
+    ], new Map());
+    assert.equal(Boolean(require.cache[indexPath]), true, 'calling solveSectionBuckets lazily loads operator-ban-index.cjs');
+    assert.deepEqual(solved.bannedOperators, ['夕', '黍', '老鲤', '余', '仇白', '风絮', '诗怀雅', '截云', '拜松']);
+  } finally {
+    if (savedIndexCache) require.cache[indexPath] = savedIndexCache;
+    if (savedOcrCache) require.cache[ocrPath] = savedOcrCache;
+  }
+
+  // 2. Verify ALL 10 core covenants are 100% combinatorially deterministic even WITHOUT [⊞] overview!
+  const banIndex = require('../electron/operator-ban-index.cjs');
+  const coreSet = new Set(CORE_COVENANTS);
+  for (const coreCov of CORE_COVENANTS) {
+    const singleCoreOps = banIndex.operators.filter(
+      op => op.bonds.includes(coreCov) && op.bonds.filter(b => coreSet.has(b)).length === 1,
+    );
+    const allCoreOps = banIndex.operators.filter(op => op.bonds.includes(coreCov));
+    // Case A: Only single-core operators banned (multi-core survived via active sibling core)
+    const resSingle = solveSectionBuckets(
+      [{ covenant: coreCov, cards: singleCoreOps.map(op => ({ tier: op.tier })) }],
+      new Map(),
+    );
+    assert.deepEqual(
+      resSingle.bannedOperators,
+      singleCoreOps.map(op => op.name),
+      `${coreCov}: single-core operators must resolve 100% deterministically without [⊞]`,
+    );
+    // Case B: Full covenant banned (all multi-core siblings also banned)
+    const resAll = solveSectionBuckets(
+      [{ covenant: coreCov, cards: allCoreOps.map(op => ({ tier: op.tier })) }],
+      new Map(),
+    );
+    assert.deepEqual(
+      resAll.bannedOperators,
+      allCoreOps.map(op => op.name),
+      `${coreCov}: full bucket must resolve 100% deterministically`,
+    );
+  }
+
+  // 3. Secondary covenant visual template assignment (vec24 CT-L1 + CT-ZNCC) disambiguates 2-op bucket (远见 T6: 逻各斯 vs 妮芙)
+  const secScreen = buildSyntheticBannedOperatorsScreen([
+    { covenant: '远见', cards: [{ tier: 6, operatorName: '妮芙' }, { tier: 4, operatorName: '寒檀' }, { tier: 2, operatorName: '渡桥' }] },
+  ]);
+  const secRes = evaluateBannedOperatorsScreen([], secScreen.bgra, secScreen.width, secScreen.height);
+  assert.equal(secRes.isBannedOperatorsScreen, true);
+  assert.deepEqual(secRes.sectionsSeen, ['远见']);
+  assert.deepEqual(secRes.bannedOperators, ['妮芙', '寒檀', '渡桥']);
+});
+
+test('evaluateBannedOperatorsScreen skips bottom scroll-clipped rows and routes overview headers back to covenant_overview', () => {
+  const synth = buildSyntheticBannedOperatorsScreen(
+    [
+      { covenant: '炎', cards: [6, 5, 5, 4, 4, 3, 3, 2, 1] },
+      { covenant: '萨尔贡', cards: [6, 5, 5, 4, 4, 3, 2, 2, 1] },
+    ],
+    { includeBottomClippedRow: true, includeHeaderOcr: false },
+  );
+  const thumb = downsampleBgraBox(synth.bgra, synth.width, synth.height, 320, 180);
+  const gate = looksLikeCovenantScreen(thumb, 320, 180);
+  assert.equal(gate.match, true);
+  assert.equal(gate.mode, 'banned_operators');
+
+  // Pure CV (no OCR lines) recognizes both sections, all 18 cards, and strictly ignores the 24px clipped bottom row!
+  const res = evaluateBannedOperatorsScreen([], synth.bgra, synth.width, synth.height);
+  assert.equal(res.isBannedOperatorsScreen, true);
+  assert.equal(res.cardCount, 18);
+  assert.deepEqual(res.sectionsSeen, ['炎', '萨尔贡']);
+  assert.deepEqual(res.bannedOperators, [
+    '夕', '黍', '老鲤', '余', '仇白', '风絮', '诗怀雅', '截云', '拜松',
+    '真言', '佩佩', '鸿雪', '森蚺', '异客', '至简', '泡泡', '莎草', '艾丝黛尔',
+  ]);
+
+  // If WinRT OCR reports 核心盟约/附加盟约 without 本局禁用干员 -> route back to covenant_overview!
+  const routed = evaluateBannedOperatorsScreen(
+    [[{ t: '核心盟约', x: 80, y: 180, w: 80, h: 20 }, { t: '附加盟约', x: 80, y: 450, w: 80, h: 20 }]],
+    synth.bgra,
+    synth.width,
+    synth.height,
+  );
+  assert.equal(routed.isBannedOperatorsScreen, false);
+  assert.equal(routed.routeToOverview, true);
+});
+
+test('installCovenantOcr supports [⊞]<->[♟] dual-tab fusion, scroll accumulation, Match 2 rearmedAfterLeave reset, and clipboard/manual banned_operators scan', async () => {
+  const m1Overview = buildStandardScreen(new Set(['炎', '萨尔贡', '乌萨斯', '远见']), { header: '1/3 确认本局信息' });
+  const m1BanPage1 = buildSyntheticBannedOperatorsScreen([
+    { covenant: '炎', cards: [6, 5, 5, 4, 4, 3, 3, 2, 1] },
+    { covenant: '萨尔贡', cards: [6, 5, 5, 4, 4, 3, 2, 2, 1] },
+  ]);
+  const m1BanPage2 = buildSyntheticBannedOperatorsScreen([
+    { covenant: '乌萨斯', cards: [6, 5, 4, 4, 3, 3, 2, 1, 1] },
+  ]);
+  // Reverse-order test screen: [♟] with 远见 T6 (1 card -> ambiguous until [⊞] says 迅捷 active & 奥术 banned => 逻各斯!)
+  const revBanPage = buildSyntheticBannedOperatorsScreen([
+    { covenant: '远见', cards: [{ tier: 6 }, { tier: 4 }, { tier: 2 }] },
+  ]);
+  const revOverview = buildStandardScreen(new Set(['远见', '奥术']), { header: '1/3 确认本局信息' });
+  const m2Overview = buildStandardScreen(new Set(['卡西米尔', '奇迹']), { header: '1/3 确认本局信息' });
+
+  const screens = {
+    m1Overview,
+    m1BanPage1,
+    m1BanPage2,
+    revBanPage,
+    revOverview,
+    m2Overview,
+    dark: { bgra: createDarkBgra(1600, 900), width: 1600, height: 900, lines: [] },
+  };
+  const thumbs = {};
+  for (const [k, s] of Object.entries(screens)) {
+    thumbs[k] = downsampleBgraBox(s.bgra, s.width, s.height, 320, 180);
+  }
+
+  let currentKey = 'm1Overview';
+  let clipboardKey = 'm1BanPage1';
+  const published = [];
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: (_ch, payload) => published.push({ ...payload }) };
+  const event = { sender: webContents, senderFrame: mainFrame };
+  const getState = () => handlers.get('covenant-ocr-get')(event);
+
+  const makeThumbObj = (key, small) => {
+    const s = screens[key];
+    return {
+      isEmpty: () => false,
+      getSize: () => (small ? { width: 320, height: 180 } : { width: s.width, height: s.height }),
+      toBitmap: () => (small ? thumbs[key] : s.bgra),
+      toPNG: () => Buffer.from(key),
+    };
+  };
+
+  const ocr = installCovenantOcr({
+    mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    desktopCapturer: {
+      getSources: async ({ thumbnailSize }) => [{
+        id: 'window:2:0',
+        name: '明日方舟',
+        thumbnail: makeThumbObj(currentKey, thumbnailSize.width <= 480),
+      }],
+    },
+    clipboard: { readImage: () => makeThumbObj(clipboardKey, false) },
+    globalShortcut: null,
+    ocrRunner: {
+      recognizePng: async (buf) => ({ lines: screens[buf.toString('utf8')]?.lines || [] }),
+      stop: () => {},
+    },
+    captureSettleMs: 0,
+    autoPollMs: 60_000,
+    fastRetryMs: 0,
+  });
+
+  try {
+    // 1. Match 1 starts on [⊞] -> completes 26/26 with sessionId ocr-session-1
+    currentKey = 'm1Overview';
+    await ocr.pollOnce();
+    const s1 = getState();
+    assert.equal(s1.status, 'ready');
+    assert.equal(s1.complete, true);
+    assert.equal(s1.scanMode, 'covenant_overview');
+    assert.equal(s1.sessionId, 'ocr-session-1');
+    assert.deepEqual(s1.bannedOperators, []);
+
+    // 2. Player switches to [♟] 本局禁用干员 (even though state.complete && !rearmedAfterLeave!) -> MUST NOT skip!
+    currentKey = 'm1BanPage1';
+    await ocr.pollOnce();
+    const s2 = getState();
+    assert.equal(s2.status, 'ready');
+    assert.equal(s2.complete, true);
+    assert.equal(s2.scanMode, 'banned_operators');
+    assert.equal(s2.sessionId, 'ocr-session-1', 'tab switch in same 1/3 keeps sessionId identical');
+    assert.notEqual(s2.id, s1.id, 'id bumps when bannedOperators changes');
+    assert.deepEqual(s2.bannedSectionsSeen, ['炎', '萨尔贡']);
+    assert.equal(s2.bannedOperators.length, 18);
+    assert.ok(s2.bannedOperators.includes('夕') && s2.bannedOperators.includes('至简'));
+    assert.equal(s2.bannedCovenants.length, 4);
+
+    // 3. Player scrolls [♟] to 乌萨斯 -> accumulates onto same sessionId and bumps id!
+    currentKey = 'm1BanPage2';
+    await ocr.pollOnce();
+    const s3 = getState();
+    assert.equal(s3.sessionId, 'ocr-session-1');
+    assert.notEqual(s3.id, s2.id);
+    assert.deepEqual(s3.bannedSectionsSeen, ['炎', '萨尔贡', '乌萨斯']);
+    assert.equal(s3.bannedOperators.length, 27);
+    assert.ok(s3.bannedOperators.includes('塔露拉') && s3.bannedOperators.includes('折桠'));
+
+    // 4. Leave 1/3 for 3 ticks (rearmedAfterLeave) -> Match 2 [⊞] wipes Match 1 bannedOperators & increments sessionId!
+    currentKey = 'dark';
+    await ocr.pollOnce();
+    await ocr.pollOnce();
+    await ocr.pollOnce();
+    currentKey = 'm2Overview';
+    await ocr.pollOnce();
+    const s4 = getState();
+    assert.equal(s4.status, 'ready');
+    assert.equal(s4.sessionId, 'ocr-session-2');
+    assert.deepEqual(s4.bannedCovenants, ['卡西米尔', '奇迹']);
+    assert.deepEqual(s4.bannedOperators, []);
+    assert.deepEqual(s4.bannedSectionsSeen, []);
+
+    // 5. Explicit reset clears all session & banned-operator fields cleanly
+    const cleared = handlers.get('covenant-ocr-reset')(event);
+    assert.equal(cleared.status, 'idle');
+    assert.equal(cleared.sessionId, '');
+    assert.equal(cleared.scanMode, 'none');
+    assert.deepEqual(cleared.bannedOperators, []);
+    assert.deepEqual(cleared.bannedOperatorsByCovenant, {});
+    assert.deepEqual(cleared.bannedSectionsSeen, []);
+
+    // 6. Reverse flow: scan [♟] FIRST (远见 with 1 T6 card -> ambiguous before [⊞]), THEN switch to [⊞] (奥术 banned, 迅捷 active)
+    //    -> keeps SAME sessionId, completes 26/26, and re-solves cached [♟] 远见 T6 deterministically to 逻各斯!
+    currentKey = 'revBanPage';
+    await ocr.pollOnce();
+    const r1 = getState();
+    assert.equal(r1.status, 'incomplete');
+    assert.equal(r1.scanMode, 'banned_operators');
+    assert.equal(r1.sessionId, 'ocr-session-3');
+    assert.deepEqual(r1.bannedCovenants, ['远见']);
+    assert.deepEqual(r1.bannedSectionsSeen, ['远见']);
+
+    currentKey = 'revOverview';
+    await ocr.pollOnce();
+    const r2 = getState();
+    assert.equal(r2.status, 'ready');
+    assert.equal(r2.complete, true);
+    assert.equal(r2.sessionId, 'ocr-session-3', 'switching [♟] -> [⊞] preserves sessionId');
+    assert.deepEqual(r2.bannedCovenants, ['远见', '奥术']);
+    assert.deepEqual(r2.bannedSectionsSeen, ['远见']);
+    assert.deepEqual(r2.bannedOperators, ['逻各斯', '寒檀', '渡桥']);
+
+    // 7. Clipboard manual scan on [♟] works standalone after reset() AND keeps/reports all 18 ops!
+    handlers.get('covenant-ocr-reset')(event);
+    clipboardKey = 'm1BanPage1';
+    const clipRes = await handlers.get('covenant-ocr-clipboard')(event);
+    assert.equal(clipRes.status, 'incomplete');
+    assert.equal(clipRes.source, 'clipboard');
+    assert.equal(clipRes.scanMode, 'banned_operators');
+    assert.equal(clipRes.sessionId, 'ocr-session-4');
+    assert.deepEqual(clipRes.bannedCovenants, ['炎', '萨尔贡']);
+    assert.equal(clipRes.bannedOperators.length, 18);
+    assert.match(clipRes.stageLabel, /18/);
+    assert.match(clipRes.message, /本局禁用干员.*炎、萨尔贡.*18/);
+  } finally {
+    ocr.dispose();
+  }
+});
+
+test('lan-sync updateGuideState persists and sanitizes bannedOperators in /api/v1/state payload', async () => {
+  const http = require('node:http');
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const fakeMain = {
+    isDestroyed: () => false,
+    webContents: { mainFrame, send: () => {} },
+  };
+  const lan = installLanSync({
+    mainWindow: fakeMain,
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    product: { id: 'stronghold', name: 'PRTS Stronghold' },
+    options: { adbOptions: { env: {}, isFile: async () => false } },
+  });
+  try {
+    const started = await handlers.get('lan-sync-enable')({ sender: fakeMain.webContents, senderFrame: mainFrame }, true);
+    assert.equal(started.enabled, true);
+    const oversized = Array.from({ length: 180 }, (_, i) => `干员${i}`);
+    lan.updateGuideState({
+      bannedCovenants: ['炎', '萨尔贡'],
+      bannedOperators: ['夕', 42, null, '至简', ...oversized],
+    });
+    const resJson = await new Promise((resolve, reject) => {
+      http.get(`http://127.0.0.1:${started.port}/api/v1/state?pin=${started.pin}`, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => { body += chunk; });
+        res.on('end', () => resolve(JSON.parse(body)));
+      }).on('error', reject);
+    });
+    assert.equal(resJson.ok, true);
+    assert.deepEqual(resJson.guide.bannedCovenants, ['炎', '萨尔贡']);
+    assert.equal(resJson.guide.bannedOperators.length, 160);
+    assert.equal(resJson.guide.bannedOperators[0], '夕');
+    assert.equal(resJson.guide.bannedOperators[1], '至简');
+  } finally {
+    lan.dispose();
+  }
+});
+
+test('real screenshot regression: a0f1f438 achieves 18/18 exact operator match & Main Menu 1cbe391b is strictly rejected (skips when local attachments absent)', async (t) => {
+  const bannedImgPath = 'C:\\Users\\24732\\.t3\\userdata\\attachments\\566c6b5d-f0a6-4c1b-8192-b23e3c5353b2-a0f1f438-07e3-4237-aa64-87bb7b1f4174.png';
+  const mainMenuPath = 'C:\\Users\\24732\\.t3\\userdata\\attachments\\566c6b5d-f0a6-4c1b-8192-b23e3c5353b2-1cbe391b-a256-48e9-b17d-f8620ae4a87c.png';
+  if (!fs.existsSync(bannedImgPath)) {
+    t.skip('Local attachment screenshot a0f1f438 not present in CI environment');
+    return;
+  }
+
+  const expected18 = [
+    '夕', '黍', '老鲤', '余', '仇白', '风絮', '诗怀雅', '截云', '拜松',
+    '真言', '佩佩', '鸿雪', '森蚺', '异客', '至简', '泡泡', '莎草', '艾丝黛尔',
+  ];
+  const decoded = decodePngRgba(fs.readFileSync(bannedImgPath));
+  const bgra = rgbaToBgraBuf(decoded.rgba);
+  const thumb320 = downsampleBgraBox(bgra, decoded.width, decoded.height, 320, 180);
+
+  // 1. Gate matches banned_operators at both 320x180 and full resolution
+  const gate320 = looksLikeCovenantScreen(thumb320, 320, 180);
+  assert.equal(gate320.match, true);
+  assert.equal(gate320.mode, 'banned_operators');
+  const gateFull = looksLikeCovenantScreen(bgra, decoded.width, decoded.height);
+  assert.equal(gateFull.match, true);
+  assert.equal(gateFull.mode, 'banned_operators');
+
+  // 2. Pure CV AND realistic WinRT OCR (which misses single-char '炎') both yield 18/18 exact operators & skip 29px clipped row 5
+  const realisticWinRtLines = [
+    [{ t: '1/3', x: 697, y: 35, w: 60, h: 28 }, { t: '确认本局信息', x: 765, y: 35, w: 220, h: 28 }],
+    [{ t: '本局禁用干员', x: 97, y: 196, w: 220, h: 32 }],
+    [{ t: '萨尔贡', x: 82, y: 831, w: 96, h: 26 }],
+  ];
+  for (const lines of [[], realisticWinRtLines]) {
+    const res = evaluateBannedOperatorsScreen(lines, bgra, decoded.width, decoded.height);
+    assert.equal(res.isBannedOperatorsScreen, true);
+    assert.equal(res.cardCount, 18);
+    assert.deepEqual(res.sectionsSeen, ['炎', '萨尔贡']);
+    assert.deepEqual(res.bannedOperators, expected18);
+    assert.deepEqual(res.bannedOperatorsByCovenant, {
+      炎: expected18.slice(0, 9),
+      萨尔贡: expected18.slice(9),
+    });
+  }
+
+  // 3. 720p downscale, 21:9 pillarbox, and MuMu titlebar variants all yield 18/18 exact match
+  const bgra720 = downsampleBgraBox(bgra, decoded.width, decoded.height, 1280, 720);
+  assert.deepEqual(evaluateBannedOperatorsScreen([], bgra720, 1280, 720).bannedOperators, expected18);
+
+  const w21 = 1680;
+  const h21 = 720;
+  const bgra21 = Buffer.alloc(w21 * h21 * 4, 0);
+  for (let i = 3; i < bgra21.length; i += 4) bgra21[i] = 255;
+  for (let y = 0; y < h21; y++) bgra720.copy(bgra21, (y * w21 + 200) * 4, y * 1280 * 4, (y + 1) * 1280 * 4);
+  const vp21 = detectGameViewport(bgra21, w21, h21);
+  assert.equal(vp21.gx, 200);
+  assert.equal(vp21.gw, 1280);
+  assert.equal(vp21.gy, 0);
+  assert.ok(vp21.gh >= 714 && vp21.gh <= 720);
+  assert.deepEqual(evaluateBannedOperatorsScreen([], bgra21, w21, h21).bannedOperators, expected18);
+
+  const barH = 36;
+  const bgraMumu = Buffer.alloc(1280 * (720 + barH) * 4, 0);
+  paintRect(bgraMumu, 1280, 720 + barH, 0, 0, 1280, barH, 42, 40, 38);
+  bgra720.copy(bgraMumu, barH * 1280 * 4);
+  assert.deepEqual(evaluateBannedOperatorsScreen([], bgraMumu, 1280, 720 + barH).bannedOperators, expected18);
+
+  // 4. End-to-end clipboard scan through installCovenantOcr on real a0f1f438
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: () => {} };
+  const senderEvent = { sender: webContents, senderFrame: mainFrame };
+  const ocr = installCovenantOcr({
+    mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    desktopCapturer: { getSources: async () => [] },
+    clipboard: {
+      readImage: () => ({
+        isEmpty: () => false,
+        getSize: () => ({ width: decoded.width, height: decoded.height }),
+        toBitmap: () => bgra,
+        toPNG: () => Buffer.from('a0f1f438'),
+      }),
+    },
+    globalShortcut: null,
+    ocrRunner: { recognizePng: async () => ({ lines: realisticWinRtLines }), stop: () => {} },
+    captureSettleMs: 0,
+    autoPollMs: 60_000,
+    fastRetryMs: 0,
+  });
+  try {
+    const clip = await handlers.get('covenant-ocr-clipboard')(senderEvent);
+    assert.equal(clip.status, 'incomplete');
+    assert.equal(clip.scanMode, 'banned_operators');
+    assert.deepEqual(clip.bannedCovenants, ['炎', '萨尔贡']);
+    assert.deepEqual(clip.bannedSectionsSeen, ['炎', '萨尔贡']);
+    assert.deepEqual(clip.bannedOperators, expected18);
+  } finally {
+    ocr.dispose();
+  }
+
+  // 5. Main Menu 1cbe391b MUST be strictly rejected!
+  if (fs.existsSync(mainMenuPath)) {
+    const mm = decodePngRgba(fs.readFileSync(mainMenuPath));
+    const mmBgra = rgbaToBgraBuf(mm.rgba);
+    const mmThumb = downsampleBgraBox(mmBgra, mm.width, mm.height, 320, Math.max(80, Math.round((320 * mm.height) / mm.width)));
+    assert.equal(looksLikeCovenantScreen(mmThumb, 320, Math.max(80, Math.round((320 * mm.height) / mm.width))).match, false);
+    assert.equal(evaluateBannedOperatorsScreen([], mmBgra, mm.width, mm.height).isBannedOperatorsScreen, false);
+    // Also check cropped left game half of dual-monitor Main Menu screenshot
+    const halfW = Math.floor(mm.width / 2);
+    const leftHalf = Buffer.alloc(halfW * mm.height * 4);
+    for (let y = 0; y < mm.height; y++) {
+      mmBgra.copy(leftHalf, y * halfW * 4, y * mm.width * 4, y * mm.width * 4 + halfW * 4);
+    }
+    const leftThumb = downsampleBgraBox(leftHalf, halfW, mm.height, 320, 180);
+    assert.equal(looksLikeCovenantScreen(leftThumb, 320, 180).match, false);
+    assert.equal(evaluateBannedOperatorsScreen([], leftHalf, halfW, mm.height).isBannedOperatorsScreen, false);
   }
 });

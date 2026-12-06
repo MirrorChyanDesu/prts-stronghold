@@ -165,8 +165,19 @@ def collect_reports(results, stopped: Event, status, *, inspector: PcBattleInspe
             return
         conn = analyzer.current[1]
         model = conn.model
+        banned_units_sig = tuple(
+            (
+                seat,
+                tuple(
+                    (str(item.get("bond_id") or ""), tuple(item.get("chess_identifiers") or ()))
+                    for item in items
+                ),
+            )
+            for seat, items in sorted(model.banned_units.items())
+        )
         progress = (conn.generation, conn.closed, conn.serial, conn.player, model.current_round,
                     conn.last_phase, conn.provisional_phase, conn.last_state, len(model.rounds), model.banned_bonds,
+                    banned_units_sig,
                     tuple(sorted(model.defeated_boss_rounds)),
                     analyzer.report_events[311], analyzer.report_events[313],
                     len(model.squads), len(model.seat_loadouts), model.loadout_revision, last_telemetry_tick)
@@ -174,7 +185,7 @@ def collect_reports(results, stopped: Event, status, *, inspector: PcBattleInspe
             return
         if conn.closed and last_report is None and last_progress and last_progress[:3] == progress[:3]:
             return  # This closed match was already emitted and cleared.
-        if not (last_report or model.rounds or model.battle_config or model.banned_bonds or force or idle):
+        if not (last_report or model.rounds or model.battle_config or model.banned_bonds or model.banned_units or force or idle):
             # 同一批数据里的初始预告和场景合并显示；即使缺场景，空闲时也会发出预告。
             return
         last_count = analyzer.message_count

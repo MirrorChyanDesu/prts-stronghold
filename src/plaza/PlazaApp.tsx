@@ -45,7 +45,14 @@ import {
   resolveCompSequence,
   type CompSequenceId,
 } from '../data/seasonMeta';
-import { rankCompsByBanState, type BanPickState } from '../utils/tacticalLogic';
+import {
+  classifyBannedOperators,
+  normalizeBanOperatorName,
+  rankCompsByBanState,
+  VISIBLE_BAN_OPERATORS,
+  type BanPickState,
+} from '../utils/tacticalLogic';
+import { matchesOperatorQuery } from '../data/operatorSearchAlias';
 import {
   filterAndSortEvaluations,
   loadFavoriteCompIds,
@@ -345,6 +352,11 @@ export function PlazaApp() {
   // Ban & Plaza Filter state
   const [banState, setBanState] = useState<BanPickState>({ bannedCovenants: [], bannedOperators: [] });
   const [banPanelOpen, setBanPanelOpen] = useState(false);
+  const [opBanFoldOpen, setOpBanFoldOpen] = useState(false);
+  const [opBanModalOpen, setOpBanModalOpen] = useState(false);
+  const [opBanQuery, setOpBanQuery] = useState('');
+  const [opBanScope, setOpBanScope] = useState<'banned' | 'secondary' | 'all'>('all');
+  const [opBanTier, setOpBanTier] = useState<number>(0);
   const [homeShowSubBans, setHomeShowSubBans] = useState(false);
   const [homeSpotlightTab, setHomeSpotlightTab] = useState<'hot' | 'easy' | 'mid' | 'hard' | 'community'>('hot');
   const [sequence, setSequence] = useState<CompSequenceId>(CURRENT_SEQUENCE_ID);
@@ -652,13 +664,14 @@ export function PlazaApp() {
       || route.view === 'comp'
       || route.view === 'workshop'
       || route.view === 'wiki'
+      || opBanModalOpen
       || savedLocalLineups.length > 0
       || directLoadedComp !== null
       || hasCommunityCacheItems
     ) {
       void ensureCatalogAndWorkshop().catch(() => {});
     }
-  }, [directLoadedComp, ensureCatalogAndWorkshop, hasCommunityCacheItems, route.view, savedLocalLineups.length]);
+  }, [directLoadedComp, ensureCatalogAndWorkshop, hasCommunityCacheItems, opBanModalOpen, route.view, savedLocalLineups.length]);
 
   const { plazaGuides, plazaMapPositions, builtinStatsById } = useMemo(() => {
     if (plazaSyncMod && seasonCatalog) {
@@ -736,6 +749,51 @@ export function PlazaApp() {
   );
   const likedSet = useMemo(() => new Set(plazaCache.likedIds), [plazaCache.likedIds]);
 
+  const totalBanCount = banState.bannedCovenants.length + banState.bannedOperators.length;
+  const classifiedBannedOps = useMemo(
+    () => classifyBannedOperators(banState.bannedOperators, banState.bannedCovenants),
+    [banState.bannedOperators, banState.bannedCovenants],
+  );
+  const bannedOpNormSet = useMemo(
+    () => new Set(banState.bannedOperators.map(normalizeBanOperatorName).filter(Boolean)),
+    [banState.bannedOperators],
+  );
+  const plazaBanOperators = useMemo(() => {
+    const byName = seasonCatalog?.operatorByName;
+    if (!byName) return VISIBLE_BAN_OPERATORS;
+    const enriched = VISIBLE_BAN_OPERATORS.map(op => {
+      if (op.tier > 0 && op.charId) return op;
+      const meta = byName.get(op.name) ?? byName.get(normalizeBanOperatorName(op.name));
+      if (!meta) return op;
+      return {
+        ...op,
+        charId: op.charId || meta.charId || '',
+        tier: op.tier > 0 ? op.tier : meta.tier,
+      };
+    });
+    enriched.sort((a, b) => (a.tier || 99) - (b.tier || 99) || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    return enriched;
+  }, [seasonCatalog]);
+  const hasOpTierMeta = useMemo(() => plazaBanOperators.some(op => op.tier > 0), [plazaBanOperators]);
+  const pureSecondaryOpCount = useMemo(
+    () => plazaBanOperators.filter(op => op.isPureSecondary).length,
+    [plazaBanOperators],
+  );
+  const filteredModalBanOps = useMemo(() => {
+    const q = opBanQuery.trim();
+    return plazaBanOperators.filter(op => {
+      if (opBanScope === 'banned' && !bannedOpNormSet.has(normalizeBanOperatorName(op.name))) return false;
+      if (opBanScope === 'secondary' && !op.isPureSecondary) return false;
+      if (opBanTier > 0 && op.tier !== opBanTier) return false;
+      if (q && !matchesOperatorQuery(op.searchIndex, q)) return false;
+      return true;
+    });
+  }, [plazaBanOperators, opBanQuery, opBanScope, opBanTier, bannedOpNormSet]);
+
+  useEffect(() => {
+    if (banState.bannedOperators.length === 0) setOpBanFoldOpen(false);
+  }, [banState.bannedOperators.length]);
+
   const evaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
 
   const sequenceCounts = useMemo(() => {
@@ -786,14 +844,14 @@ export function PlazaApp() {
       sequence,
       difficulty,
       sourceFilter,
-      sortMode: banState.bannedCovenants.length > 0 && sortMode === 'likes' ? 'fit' : sortMode,
+      sortMode: totalBanCount > 0 && sortMode === 'likes' ? 'fit' : sortMode,
       searchQuery: deferredSearchQuery,
       favoriteIds: mergedFavorites,
     });
     if (!coreCovFilter) return base;
     return base.filter(ev => ev.comp.covenants.some(c => c.includes(coreCovFilter)));
   }, [
-    banState.bannedCovenants.length,
+    totalBanCount,
     coreCovFilter,
     deferredSearchQuery,
     difficulty,
@@ -865,6 +923,24 @@ export function PlazaApp() {
         ? prev.bannedCovenants.filter(x => x !== name)
         : [...prev.bannedCovenants, name],
     }));
+  }, []);
+
+  const handleToggleBanOperator = useCallback((name: string) => {
+    const key = normalizeBanOperatorName(name);
+    if (!key) return;
+    setBanState(prev => {
+      const exists = prev.bannedOperators.some(x => normalizeBanOperatorName(x) === key);
+      return {
+        ...prev,
+        bannedOperators: exists
+          ? prev.bannedOperators.filter(x => normalizeBanOperatorName(x) !== key)
+          : [...prev.bannedOperators, name],
+      };
+    });
+  }, []);
+
+  const handleClearBannedOperators = useCallback(() => {
+    setBanState(prev => ({ ...prev, bannedOperators: [] }));
   }, []);
 
   const handleToggleFavorite = useCallback((compId: string) => {
@@ -1416,13 +1492,13 @@ export function PlazaApp() {
                               </button>
                             ))}
                           </div>
-                          {banState.bannedCovenants.length > 0 && (
+                          {totalBanCount > 0 && (
                             <button
                               type="button"
                               className="d-text-button"
                               onClick={() => setBanState({ bannedCovenants: [], bannedOperators: [] })}
                             >
-                              清空 ({banState.bannedCovenants.length})
+                              清空 ({totalBanCount})
                             </button>
                           )}
                         </div>
@@ -1451,6 +1527,19 @@ export function PlazaApp() {
                         <button type="button" className="d-text-button" onClick={() => setHomeShowSubBans(v => !v)}>
                           {homeShowSubBans ? '收起 16 个附加盟约 ▲' : '展开 16 个附加盟约 ▼'}
                         </button>
+                        <button
+                          type="button"
+                          className={`d-text-button wp-qf-op-ban-btn${banState.bannedOperators.length > 0 ? ' is-active' : ''}`}
+                          onClick={() => {
+                            setOpBanScope(banState.bannedOperators.length > 0 ? 'banned' : 'all');
+                            setOpBanModalOpen(true);
+                          }}
+                        >
+                          <Ban size={11} />
+                          <span>
+                            禁用干员{banState.bannedOperators.length > 0 ? ` (${banState.bannedOperators.length})` : ''}
+                          </span>
+                        </button>
                       </div>
 
                       {homeShowSubBans && (
@@ -1477,7 +1566,7 @@ export function PlazaApp() {
                       <div className="wp-qf-results">
                         <div className="wp-qf-res-head">
                           <strong>
-                            {banState.bannedCovenants.length > 0
+                            {totalBanCount > 0
                               ? `${activeHomeSequence === 'seq1' ? '序列 I' : '序列 0'} 禁选下最稳推荐（Top 3）`
                               : `${activeHomeSequence === 'seq1' ? '序列 I' : '序列 0'} 首选阵容（Top 3）`}
                           </strong>
@@ -1510,13 +1599,13 @@ export function PlazaApp() {
                                       <span className={`wc-diff ${ev.comp.difficulty === '新手轮椅' ? 'is-easy' : ev.comp.difficulty === '高难上限' ? 'is-hard' : 'is-mid'}`}>
                                         {ev.comp.difficulty}
                                       </span>
-                                      {banState.bannedCovenants.length > 0 && (
+                                      {totalBanCount > 0 && (
                                         <span className={`wp-qf-fit is-${ev.status}`}>{ev.statusLabel}</span>
                                       )}
                                     </div>
                                     <strong>{ev.comp.title}</strong>
                                     <small>
-                                      {banState.bannedCovenants.length > 0
+                                      {totalBanCount > 0
                                         ? summarizeBlockedReasons(ev.blockedReasons, ev.comp.subtitle)
                                         : ev.comp.subtitle}
                                     </small>
@@ -1785,12 +1874,12 @@ export function PlazaApp() {
                 <div className="wp-hero-cta">
                   <button
                     type="button"
-                    className={`d-button d-small${banState.bannedCovenants.length > 0 ? ' is-pinned' : ''}`}
+                    className={`d-button d-small${totalBanCount > 0 ? ' is-pinned' : ''}`}
                     aria-expanded={banPanelOpen}
                     onClick={() => setBanPanelOpen(v => !v)}
                   >
                     <Ban size={13} />
-                    <span>本局 Ban 选模拟 ({banState.bannedCovenants.length})</span>
+                    <span>本局 Ban 选模拟 ({totalBanCount})</span>
                   </button>
                   {isDesktopViewport && (
                     <button type="button" className="d-button d-primary d-small" onClick={() => navigate('/workshop')}>
@@ -1835,11 +1924,11 @@ export function PlazaApp() {
             </section>
 
             {/* Ban Simulation Drawer */}
-            {(banPanelOpen || banState.bannedCovenants.length > 0) && (
+            {(banPanelOpen || totalBanCount > 0) && (
               <section className="wp-ban-bar d-panel">
                 <div className="wp-ban-bar-head">
-                  <strong style={{ fontSize: 13 }}>本局受限盟约筛选（勾选后卡片将实时计算适配评分）</strong>
-                  {banState.bannedCovenants.length > 0 && (
+                  <strong style={{ fontSize: 13 }}>本局受限条件筛选（勾选盟约或干员后实时计算适配评分）</strong>
+                  {totalBanCount > 0 && (
                     <div className="wp-active-bans">
                       {banState.bannedCovenants.map(name => (
                         <button key={name} type="button" className="wp-emblem-chip is-banned" onClick={() => handleToggleBan(name)}>
@@ -1856,6 +1945,66 @@ export function PlazaApp() {
                   <button type="button" className="d-text-button" style={{ marginLeft: 'auto' }} onClick={() => setBanPanelOpen(v => !v)}>
                     {banPanelOpen ? '收起盟约面板' : `展开全部 ${ALL_CORE_COVENANT_NAMES.length + ALL_SUB_COVENANT_NAMES.length} 盟约`}
                   </button>
+                </div>
+                <div className="wp-op-ban-fold">
+                  <div className="wp-op-ban-bar">
+                    {banState.bannedOperators.length > 0 ? (
+                      <button
+                        type="button"
+                        className="wp-op-ban-toggle"
+                        aria-expanded={opBanFoldOpen}
+                        onClick={() => setOpBanFoldOpen(v => !v)}
+                      >
+                        <ChevronDown size={13} className={opBanFoldOpen ? 'is-open' : undefined} />
+                        <span>本局禁用干员</span>
+                        <strong>{banState.bannedOperators.length} 人</strong>
+                        {classifiedBannedOps.independent.length > 0 && (
+                          <em>· 独立/附加 {classifiedBannedOps.independent.length}</em>
+                        )}
+                      </button>
+                    ) : (
+                      <span className="wp-op-ban-label">本局禁用干员 · 0 人（可搜索全部 {plazaBanOperators.length} 名干员模拟单卡被禁）</span>
+                    )}
+                    <button
+                      type="button"
+                      className="d-text-button wp-op-ban-pick"
+                      onClick={() => {
+                        setOpBanScope(banState.bannedOperators.length > 0 ? 'banned' : 'all');
+                        setOpBanModalOpen(true);
+                      }}
+                    >
+                      {banState.bannedOperators.length > 0 ? `全部 ${plazaBanOperators.length}` : '选择干员'}
+                    </button>
+                  </div>
+                  {opBanFoldOpen && banState.bannedOperators.length > 0 && (
+                    <div className="wp-op-ban-inline">
+                      {classifiedBannedOps.independent.map(name => (
+                        <button
+                          key={name}
+                          type="button"
+                          className="wp-op-ban-pill"
+                          aria-label={`移除禁用干员 ${name}`}
+                          onClick={() => handleToggleBanOperator(name)}
+                        >
+                          <OperatorAvatar name={name} size="sm" showName={false} showTier={false} />
+                          <span>{name}</span>
+                          <X size={11} />
+                        </button>
+                      ))}
+                      {classifiedBannedOps.implied.length > 0 && (
+                        <button
+                          type="button"
+                          className="wp-op-ban-implied"
+                          onClick={() => {
+                            setOpBanScope('banned');
+                            setOpBanModalOpen(true);
+                          }}
+                        >
+                          + 其余 {classifiedBannedOps.implied.length} 名核心盟约连带干员（点「全部」查看）
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {banPanelOpen && (
                   <div className="wp-ban-groups">
@@ -2355,6 +2504,110 @@ export function PlazaApp() {
         </div>
         <span>青逝痕 Tenkinoko 制作 · 仅作玩家战术交流工具，非鹰角网络官方站点</span>
       </footer>
+
+      {opBanModalOpen && (
+        <DesktopDialog
+          title={`本局禁用干员筛选（已禁 ${banState.bannedOperators.length} / ${plazaBanOperators.length}）`}
+          onClose={() => setOpBanModalOpen(false)}
+        >
+          <div className="d-ban-op-modal wp-op-ban-modal">
+            <div className="d-ban-op-modal-tools">
+              <label className="d-ban-op-search">
+                <Search size={13} />
+                <input
+                  type="search"
+                  value={opBanQuery}
+                  onChange={e => setOpBanQuery(e.target.value)}
+                  placeholder="搜索干员名、拼音、黑话或所属盟约…"
+                />
+                {opBanQuery && (
+                  <button type="button" className="d-text-button" aria-label="清除搜索" onClick={() => setOpBanQuery('')}>
+                    <X size={12} />
+                  </button>
+                )}
+              </label>
+              <div className="d-ban-op-scope-tabs" role="tablist" aria-label="禁用干员范围">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={opBanScope === 'banned'}
+                  onClick={() => setOpBanScope('banned')}
+                >
+                  已禁用 ({banState.bannedOperators.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={opBanScope === 'secondary'}
+                  onClick={() => setOpBanScope('secondary')}
+                >
+                  纯附加 ({pureSecondaryOpCount})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={opBanScope === 'all'}
+                  onClick={() => setOpBanScope('all')}
+                >
+                  全部 {plazaBanOperators.length}
+                </button>
+                {banState.bannedOperators.length > 0 && (
+                  <button type="button" className="d-text-button" onClick={handleClearBannedOperators}>
+                    清空禁用干员
+                  </button>
+                )}
+              </div>
+              {hasOpTierMeta && (
+                <div className="d-ban-op-tier-row" role="group" aria-label="按等阶筛选">
+                  {[
+                    [0, '全阶'],
+                    [1, 'I'],
+                    [2, 'II'],
+                    [3, 'III'],
+                    [4, 'IV'],
+                    [5, 'V'],
+                    [6, 'VI'],
+                  ].map(([tier, label]) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      aria-pressed={opBanTier === tier}
+                      onClick={() => setOpBanTier(tier as number)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="d-ban-operator-grid">
+              {filteredModalBanOps.length > 0 ? filteredModalBanOps.map(op => {
+                const active = bannedOpNormSet.has(normalizeBanOperatorName(op.name));
+                return (
+                  <button
+                    key={op.charId || op.name}
+                    type="button"
+                    className={`d-ban-op-card${active ? ' is-banned' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => handleToggleBanOperator(op.name)}
+                  >
+                    <OperatorAvatar name={op.name} size="sm" showName={false} showTier={false} />
+                    <span className="d-ban-op-card-meta">
+                      <strong>{op.name}</strong>
+                      <small>{op.tier > 0 ? `${op.tier}阶 · ` : ''}{op.bonds.slice(0, 2).join('/') || '外援'}</small>
+                    </span>
+                    <span className="d-ban-op-card-tag">{active ? '已禁' : '可用'}</span>
+                  </button>
+                );
+              }) : (
+                <p className="d-ban-op-empty">
+                  {opBanScope === 'banned' ? '尚未选择禁用干员，可切换至「纯附加」或「全部」搜索勾选。' : '没有符合当前筛选条件的干员。'}
+                </p>
+              )}
+            </div>
+          </div>
+        </DesktopDialog>
+      )}
 
       {importOpen && (
         <DesktopDialog title="导入分享码 / 阵容数据" onClose={() => { setImportOpen(false); setShareDuplicateId(null); }}>

@@ -1221,3 +1221,86 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .st-se
     padding: 5px 6px;
   }
 }
+
+/* ==================== 6. 禁用干员紧凑栏与 142 干员检索弹窗字号自适应 ==================== */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-op-ban-toggle,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-op-search input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-op-card-meta strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-op-ban-toggle,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-op-ban-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-op-ban-toggle,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-op-picker-meta strong {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-op-ban-count,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-op-ban-pick-btn,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-banned-op-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-implied-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-op-scope-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-op-tier-row > button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-op-tier-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-scan-op-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-op-ban-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-op-ban-toggle,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-op-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-op-ban-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-op-ban-implied,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-op-ban-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-op-ban-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-op-ban-implied {
+  font-size: 12.5px;
+  height: auto;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-op-card-meta small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .m-op-picker-meta small {
+  font-size: 11px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-op-ban-toggle,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-op-search input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-op-card-meta strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-op-ban-toggle,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-op-ban-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-op-ban-toggle,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-op-picker-meta strong {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-op-ban-count,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-op-ban-pick-btn,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-banned-op-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-implied-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-op-scope-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-op-tier-row > button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-op-tier-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-scan-op-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-op-ban-summary,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-op-ban-toggle,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-op-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-op-ban-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-op-ban-implied,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-op-ban-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-op-ban-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-op-ban-implied {
+  font-size: 13.5px;
+  height: auto;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-op-ban-summary-bar,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-op-ban-bar,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-op-ban-bar {
+  height: auto;
+  min-height: 32px;
+  flex-wrap: wrap;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-op-card-meta small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-op-picker-meta small {
+  font-size: 12px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .d-ban-op-modal .d-ban-operator-grid {
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+}

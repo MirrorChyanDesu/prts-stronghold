@@ -1,7 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import { StrategyBadge } from './StrategyBadge';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Check, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, RotateCcw, Search, Sparkles, Star, Trash2, Upload } from 'lucide-react';
+import { Ban, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, RotateCcw, Search, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 import { DesktopBanSync } from './DesktopBanSync';
 import { type BattleBanSyncState } from '../desktop/battleBanSync';
 import type { BattleReport } from '../desktop/battleReportData';
@@ -11,7 +11,9 @@ import { ShopTargetInlineBar } from '../desktop/ShopTargetModal';
 import type { ShopOverlayBarState } from '../desktop/useShopOverlayController';
 import type { WorkshopFormation, WorkshopLineup } from '../desktop/lineupWorkshopModel';
 import type { PlazaSession } from '../shared/plazaApi';
-import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, BAN_SENSITIVE_OPERATORS, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
+import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
+import { matchesOperatorQuery } from '../data/operatorSearchAlias';
+import { ROMAN_TIER } from '../data/pactEncyclopedia';
 import {
   CURRENT_SEQUENCE_ID,
   SEQUENCE_OPTIONS,
@@ -19,7 +21,14 @@ import {
   resolveCompSequence,
   type CompSequenceId,
 } from '../data/seasonCatalog';
-import { type BanPickState, getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
+import {
+  type BanPickState,
+  classifyBannedOperators,
+  getRecommendedPaceForRound,
+  normalizeBanOperatorName,
+  rankCompsByBanState,
+  VISIBLE_BAN_OPERATORS,
+} from '../utils/tacticalLogic';
 import { OperatorAvatar } from './OperatorAvatar';
 import { summarizeBlockedReasons } from './guidePresentation';
 import {
@@ -109,6 +118,10 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [page, setPage] = useState(0);
   const [dialog, setDialog] = useState<'operators' | 'help' | 'reset' | 'importShare' | null>(null);
+  const [opBanFoldOpen, setOpBanFoldOpen] = useState(false);
+  const [opModalTab, setOpModalTab] = useState<'all' | 'pure' | 'banned'>('all');
+  const [opModalTier, setOpModalTier] = useState<number | 'all'>('all');
+  const [opModalQuery, setOpModalQuery] = useState('');
   const [resetError, setResetError] = useState('');
   const [shareText, setShareText] = useState('');
   const [shareError, setShareError] = useState('');
@@ -198,9 +211,45 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
     [allComps, selectedCompId],
   );
   useEffect(() => { setPage(0); }, [sequence, difficulty, sourceFilter, sortMode, deferredSearchQuery, banState]);
-  const toggle = (key: keyof BanPickState, name: string) => onChangeBanState(previous => ({ ...previous,
-    [key]: previous[key].includes(name) ? previous[key].filter(item => item !== name) : [...previous[key], name],
-  }));
+  const toggle = (key: keyof BanPickState, name: string) => onChangeBanState(previous => {
+    if (key === 'bannedOperators') {
+      const targetNorm = normalizeBanOperatorName(name) || name;
+      const exists = previous.bannedOperators.some(item => (normalizeBanOperatorName(item) || item) === targetNorm);
+      return {
+        ...previous,
+        bannedOperators: exists
+          ? previous.bannedOperators.filter(item => (normalizeBanOperatorName(item) || item) !== targetNorm)
+          : [...previous.bannedOperators, name],
+      };
+    }
+    return {
+      ...previous,
+      [key]: previous[key].includes(name) ? previous[key].filter(item => item !== name) : [...previous[key], name],
+    };
+  });
+  const clearBannedOperators = () => onChangeBanState(previous => ({ ...previous, bannedOperators: [] }));
+  const classifiedBannedOps = useMemo(
+    () => classifyBannedOperators(banState.bannedOperators, banState.bannedCovenants),
+    [banState.bannedOperators, banState.bannedCovenants],
+  );
+  const bannedOpNormSet = useMemo(
+    () => new Set(banState.bannedOperators.map(n => normalizeBanOperatorName(n) || n)),
+    [banState.bannedOperators],
+  );
+  const pureSecondaryCount = useMemo(
+    () => VISIBLE_BAN_OPERATORS.filter(op => op.isPureSecondary).length,
+    [],
+  );
+  const filteredModalOperators = useMemo(() => {
+    const q = opModalQuery.trim();
+    return VISIBLE_BAN_OPERATORS.filter(op => {
+      if (opModalTab === 'pure' && !op.isPureSecondary) return false;
+      if (opModalTab === 'banned' && !bannedOpNormSet.has(normalizeBanOperatorName(op.name) || op.name)) return false;
+      if (opModalTier !== 'all' && op.tier !== opModalTier) return false;
+      if (q && !matchesOperatorQuery(op.searchIndex, q, op.charId)) return false;
+      return true;
+    });
+  }, [bannedOpNormSet, opModalQuery, opModalTab, opModalTier]);
   const reset = async () => {
     try { await onClearBans(); setDialog(null); setResetError(''); }
     catch { setResetError('重置未完成，请重试。'); }
@@ -257,7 +306,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
           <button className="d-icon" aria-label="禁选与筛选帮助" onClick={() => setDialog('help')}><CircleHelp size={17} /></button>
           <button className="d-button d-small" data-testid="clear-bans" onClick={() => { setResetError(''); setDialog('reset'); }}><RotateCcw size={13} />新局</button>
         </div></div>
-        <DesktopBanSync sync={banSync} currentBanned={banState.bannedCovenants} onResync={onResyncBans}
+        <DesktopBanSync sync={banSync} currentBanned={banState.bannedCovenants} currentBannedOperators={banState.bannedOperators} onResync={onResyncBans}
           onScanWindow={props.onScanWindow} onScanClipboard={props.onScanClipboard} />
         {props.shopOverlay && (
           <ShopTargetInlineBar
@@ -276,10 +325,83 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
           <div className="d-section-head"><h2>核对与校正</h2><span className="d-muted">{banState.bannedCovenants.length} 项受限</span></div>
           <h3>核心盟约 <small>10</small></h3>{chips(ALL_CORE_COVENANT_NAMES, 'core')}
           <h3>附加盟约 <small>16</small></h3>{chips(ALL_SUB_COVENANT_NAMES, 'sub')}
-          <details className="d-op-ban-fold" open={banState.bannedOperators.length > 0}>
-            <summary>手动禁用核心干员 <small>{banState.bannedOperators.length}</small></summary>
-            <div className="d-banned-operators">{banState.bannedOperators.map(name => <button key={name} onClick={() => toggle('bannedOperators', name)} title="点击移除禁用">{name} ×</button>)}<button className="d-ban-placeholder" onClick={() => setDialog('operators')}>＋ 标记本局被禁核心干员</button></div>
-          </details>
+          <div className="d-op-ban-fold" data-open={opBanFoldOpen ? 'true' : 'false'}>
+            <div className="d-op-ban-summary-bar">
+              <button
+                type="button"
+                className="d-op-ban-toggle"
+                aria-expanded={opBanFoldOpen}
+                onClick={() => setOpBanFoldOpen(v => !v)}
+              >
+                <ChevronDown size={13} className={`d-op-ban-caret${opBanFoldOpen ? ' is-open' : ''}`} />
+                <span className="d-op-ban-title">本局禁用干员</span>
+                <span className="d-op-ban-count">
+                  {classifiedBannedOps.all.length} 人
+                  {classifiedBannedOps.independent.length > 0 && classifiedBannedOps.independent.length < classifiedBannedOps.all.length && (
+                    <em> · 独立/附加 {classifiedBannedOps.independent.length}</em>
+                  )}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="d-op-ban-pick-btn"
+                onClick={() => {
+                  setOpModalTab(classifiedBannedOps.all.length > 0 ? 'banned' : 'all');
+                  setOpModalTier('all');
+                  setOpModalQuery('');
+                  setDialog('operators');
+                }}
+              >
+                {classifiedBannedOps.all.length > 0 ? '全部' : '选择'}
+              </button>
+            </div>
+            {opBanFoldOpen && (
+              <div className="d-banned-operators">
+                {classifiedBannedOps.independent.map(name => (
+                  <button
+                    key={name}
+                    type="button"
+                    className="d-banned-op-pill"
+                    onClick={() => toggle('bannedOperators', name)}
+                    title={`${name}（独立/附加禁选，点击移除）`}
+                  >
+                    <OperatorAvatar name={name} size="sm" showName={false} showTier={false} />
+                    <span>{name}</span>
+                    <X size={11} />
+                  </button>
+                ))}
+                {classifiedBannedOps.implied.length > 0 && (
+                  <button
+                    type="button"
+                    className="d-ban-implied-summary"
+                    onClick={() => {
+                      setOpModalTab('banned');
+                      setOpModalTier('all');
+                      setOpModalQuery('');
+                      setDialog('operators');
+                    }}
+                    title={`核心盟约连带禁用：${classifiedBannedOps.implied.slice(0, 12).join('、')}${classifiedBannedOps.implied.length > 12 ? '…' : ''}`}
+                  >
+                    + 其余 {classifiedBannedOps.implied.length} 名核心盟约连带干员（点「全部」查看）
+                  </button>
+                )}
+                {classifiedBannedOps.all.length === 0 && (
+                  <button
+                    type="button"
+                    className="d-ban-placeholder"
+                    onClick={() => {
+                      setOpModalTab('all');
+                      setOpModalTier('all');
+                      setOpModalQuery('');
+                      setDialog('operators');
+                    }}
+                  >
+                    ＋ 标记本局禁用干员（共 {VISIBLE_BAN_OPERATORS.length} 名）
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           <p className="d-muted d-correction-note">点标签切换受限。附加盟约受限不代表其全部干员被禁。</p>
         </section>
       </aside>
@@ -648,7 +770,86 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
       onRequireAuth={props.onRequireAuth}
       onCommentCountChange={props.onCommentCountChange}
       shopOverlay={props.shopOverlay} />}
-    {dialog === 'operators' && <DesktopDialog title="本局禁用核心干员" onClose={() => setDialog(null)}><div className="d-ban-operator-grid">{BAN_SENSITIVE_OPERATORS.map(op => <button key={op.name} data-testid={`ban-op-${op.name}`} aria-pressed={banState.bannedOperators.includes(op.name)} onClick={() => toggle('bannedOperators', op.name)}><OperatorAvatar name={op.name} size="sm" /><span>{banState.bannedOperators.includes(op.name) ? '已禁用' : '未禁用'}</span></button>)}</div></DesktopDialog>}
+    {dialog === 'operators' && (
+      <DesktopDialog title={`本局禁用干员（已禁 ${classifiedBannedOps.all.length} / ${VISIBLE_BAN_OPERATORS.length}）`} onClose={() => setDialog(null)}>
+        <div className="d-ban-op-modal">
+          <div className="d-ban-op-modal-tools">
+            <label className="d-ban-op-search">
+              <Search size={13} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="搜索干员名称、拼音或盟约"
+                value={opModalQuery}
+                onChange={e => setOpModalQuery(e.target.value)}
+                placeholder="搜干员名 / 拼音 / 俗称 / 盟约…"
+              />
+              {opModalQuery && (
+                <button type="button" className="d-ban-op-search-clear" aria-label="清空搜索" onClick={() => setOpModalQuery('')}>
+                  <X size={12} />
+                </button>
+              )}
+            </label>
+            <div className="d-tabs d-ban-op-scope-tabs" role="tablist" aria-label="禁用干员范围筛选">
+              <button type="button" role="tab" aria-pressed={opModalTab === 'banned'} onClick={() => setOpModalTab('banned')}>
+                已禁用 ({classifiedBannedOps.all.length})
+              </button>
+              <button type="button" role="tab" aria-pressed={opModalTab === 'pure'} onClick={() => setOpModalTab('pure')}>
+                纯附加 ({pureSecondaryCount})
+              </button>
+              <button type="button" role="tab" aria-pressed={opModalTab === 'all'} onClick={() => setOpModalTab('all')}>
+                全部 {VISIBLE_BAN_OPERATORS.length}
+              </button>
+            </div>
+            <div className="d-ban-op-tier-row">
+              <div className="d-tabs d-ban-op-tier-tabs" role="group" aria-label="阶级筛选">
+                <button type="button" aria-pressed={opModalTier === 'all'} onClick={() => setOpModalTier('all')}>全阶</button>
+                {[1, 2, 3, 4, 5, 6].map(t => (
+                  <button key={t} type="button" aria-pressed={opModalTier === t} onClick={() => setOpModalTier(t)}>
+                    {ROMAN_TIER[t]}
+                  </button>
+                ))}
+              </div>
+              {classifiedBannedOps.all.length > 0 && (
+                <button type="button" className="d-button d-small d-ban-op-clear-btn" onClick={clearBannedOperators}>
+                  <RotateCcw size={12} />清空禁用干员
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="d-ban-operator-grid">
+            {filteredModalOperators.map(op => {
+              const norm = normalizeBanOperatorName(op.name) || op.name;
+              const isBanned = bannedOpNormSet.has(norm);
+              return (
+                <button
+                  key={op.charId}
+                  type="button"
+                  data-testid={`ban-op-${op.name}`}
+                  aria-pressed={isBanned}
+                  className={`d-ban-op-card${op.isPureSecondary ? ' is-pure-sub' : ''}`}
+                  title={`${op.name}（${ROMAN_TIER[op.tier] ?? op.tier}阶 · ${op.bonds.join('/')}）`}
+                  onClick={() => toggle('bannedOperators', op.name)}
+                >
+                  <OperatorAvatar name={op.name} tier={ROMAN_TIER[op.tier]} size="sm" showName={false} showTier={false} />
+                  <span className="d-ban-op-card-meta">
+                    <strong>{op.name}</strong>
+                    <small>{ROMAN_TIER[op.tier]} · {op.bonds.slice(0, 2).join('/')}</small>
+                  </span>
+                  {isBanned && <span className="d-ban-op-card-tag">禁</span>}
+                </button>
+              );
+            })}
+            {filteredModalOperators.length === 0 && (
+              <p className="d-muted d-ban-op-empty">
+                {opModalTab === 'banned' && classifiedBannedOps.all.length === 0
+                  ? '本局暂无已禁用干员，切换「纯附加」或「全部 142」手动标记。'
+                  : '未找到匹配的干员，请调整关键词或筛选条件。'}
+              </p>
+            )}
+          </div>
+        </div>
+      </DesktopDialog>
+    )}
     {dialog === 'help' && <DesktopDialog title="禁选与筛选帮助" onClose={() => setDialog(null)}><p>Windows 版通过本地实时采集自动从开局场景同步本局 Ban 盟约（需安装 Npcap 并以管理员身份启动），也可随时直接点击下方标签手动勾选或修改。</p><p>所有抓包数据仅在本机内存中处理，不保存原始包、不上传网络。附加盟约受限不代表其全部干员被禁，实际被禁的核心干员可在「手动禁用干员」中补充标记。</p><p>适配分衡量构筑风险，不是胜率。攻略标注「推导」的回合由多份资料补全，请根据经济、来牌与承压调整。</p></DesktopDialog>}
     {dialog === 'reset' && <DesktopDialog title="开始新局" onClose={() => setDialog(null)}><p>清空本局盟约与干员禁用条件，并回到 R1？</p><div className="d-inline"><button className="d-button" onClick={() => setDialog(null)}>保留本局</button><button className="d-button d-primary" onClick={() => void reset()}>确认开始新局</button></div>{resetError && <p role="alert">{resetError}</p>}</DesktopDialog>}
     {dialog === 'importShare' && <DesktopDialog title="导入分享码 / 阵容 JSON" onClose={() => setDialog(null)}>

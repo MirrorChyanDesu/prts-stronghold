@@ -69,6 +69,8 @@ export type GuideFeaturedLoadoutItem =
 
 export interface CompGuideTacticalBrief {
   covenantChips: GuideStageCovenantChip[];
+  bannedStageOperators: string[];
+  bannedStageOperatorsSummary: string;
   actionBullets: string[];
   allActionBullets: string[];
   hasMoreActions: boolean;
@@ -277,6 +279,41 @@ export function filterSupplementalEquipmentTips(
   return bullets.filter(tip => !isRedundantEquipmentTip(tip, featuredLoadouts));
 }
 
+function stageBannedOperators(
+  comp: MetaCompGuide,
+  phase: Phase,
+  bans: BanPickState,
+): { bannedStageOperators: string[]; bannedStageOperatorsSummary: string } {
+  const bannedNormSet = new Set(bans.bannedOperators.map(normalizeName).filter(Boolean));
+  if (bannedNormSet.size === 0) {
+    return { bannedStageOperators: [], bannedStageOperatorsSummary: '' };
+  }
+  const candidates: string[] = [
+    ...phase.fieldOperators.map(o => o.name),
+    ...phase.benchOperators.map(o => o.name),
+    ...(comp.banPolicy?.criticalOperators ?? []),
+    ...(comp.coverOps ?? []),
+  ];
+  const matched: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of candidates) {
+    const parts = raw.split('/').map(s => s.trim()).filter(Boolean);
+    for (const part of parts) {
+      const clean = normalizeName(part);
+      if (!clean || seen.has(clean) || !bannedNormSet.has(clean)) continue;
+      seen.add(clean);
+      matched.push(part);
+    }
+  }
+  if (matched.length === 0) {
+    return { bannedStageOperators: [], bannedStageOperatorsSummary: '' };
+  }
+  const summary = matched.length <= 4
+    ? `禁选干员：${matched.join('、')}`
+    : `禁选干员：${matched.slice(0, 4).join('、')}等${matched.length}人`;
+  return { bannedStageOperators: matched, bannedStageOperatorsSummary: summary };
+}
+
 export function buildStaticCompGuideTacticalBrief(
   input: Omit<BuildCompGuideBriefInput, 'liveReport' | 'round'>,
 ): StaticCompGuideTacticalBrief {
@@ -284,7 +321,8 @@ export function buildStaticCompGuideTacticalBrief(
   const catalog = input.catalog ?? getActiveSeasonCatalog();
   if (!comp.phases.length) {
     return {
-      covenantChips: [], actionBullets: [], allActionBullets: [], hasMoreActions: false,
+      covenantChips: [], bannedStageOperators: [], bannedStageOperatorsSummary: '',
+      actionBullets: [], allActionBullets: [], hasMoreActions: false,
       featuredLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
       prepWarnings: [], matchedTransferRecipeIds: [],
     };
@@ -292,6 +330,7 @@ export function buildStaticCompGuideTacticalBrief(
   const safeIdx = Math.max(0, Math.min(comp.phases.length - 1, phaseIndex));
   const phase = comp.phases[safeIdx];
   const actions = stageActions(comp, phase);
+  const { bannedStageOperators, bannedStageOperatorsSummary } = stageBannedOperators(comp, phase, bans);
   const prepWarnings = uniqueLines([comp.strategistTip, ...comp.equipmentTips, ...phase.keyActions])
     .filter(line => isCorrection(line) || /卸模组|下掉模组|拆模组|进图前|带[123]技能|切[123]技能|卡普通|切忌|千万别/.test(line)).slice(0, 3);
   const tips = comp.equipmentTips.map(t => t.trim()).filter(Boolean);
@@ -304,7 +343,10 @@ export function buildStaticCompGuideTacticalBrief(
   const equipmentBullets = effectiveTips.length ? effectiveTips.slice(0, 5) : phase.fieldOperators.filter(o => o.note?.trim())
     .slice(0, 4).map(o => `${o.name}：${o.note!.trim().replace(/\s*\n+\s*/g, ' · ')}`);
   return {
-    covenantChips: stageCovenants(comp, safeIdx, catalog, bans), actionBullets: actions.slice(0, 3), allActionBullets: actions, hasMoreActions: actions.length > 3,
+    covenantChips: stageCovenants(comp, safeIdx, catalog, bans),
+    bannedStageOperators,
+    bannedStageOperatorsSummary,
+    actionBullets: actions.slice(0, 3), allActionBullets: actions, hasMoreActions: actions.length > 3,
     ...loadouts(comp, phase, catalog), equipmentBullets,
     totalEquipmentTipsCount: tips.length, isSynthesizedEquipmentFallback: !nonWarningTips.length, prepWarnings,
   };

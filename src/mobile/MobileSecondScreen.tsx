@@ -3,6 +3,7 @@ import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  Ban,
   BookOpen,
   Cpu,
   Download,
@@ -17,11 +18,17 @@ import {
   Unlink,
   Users,
   Wifi,
+  X,
 } from 'lucide-react';
 import { META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 import { buildPlazaGuidesAndMaps, loadCachedPlazaState } from '../shared/plazaSyncStore';
-import { getRecommendedPaceForRound, rankCompsByBanState } from '../utils/tacticalLogic';
+import {
+  classifyBannedOperators,
+  getRecommendedPaceForRound,
+  normalizeBanOperatorName,
+  rankCompsByBanState,
+} from '../utils/tacticalLogic';
 import {
   defaultBossRound,
   isHiddenBossRound,
@@ -47,6 +54,23 @@ export type SecondScreenTab = 'overview' | 'lineup' | 'deck' | 'rounds' | 'comba
 
 const TIER_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'] as const;
 const MOBILE_IMPORTED_COMPS_KEY = 'prts-mobile-imported-comps-v1';
+
+function readGuideBannedOperators(guide: unknown): string[] {
+  const raw = (guide as { bannedOperators?: unknown } | undefined)?.bannedOperators;
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    const key = normalizeBanOperatorName(trimmed);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+    if (out.length >= 160) break;
+  }
+  return out;
+}
 
 type MobileBossPayload = NonNullable<NonNullable<MobileLanBridgeState['payload']>['mobileCapture']>['boss'];
 
@@ -145,6 +169,7 @@ export function MobileSecondScreen({
   const [bossRoundPick, setBossRoundPick] = useState<number | null>(null);
   const [guideRoundOverride, setGuideRoundOverride] = useState<number | null>(null);
   const [fallbackExtraComps, setFallbackExtraComps] = useState<MetaCompGuide[]>([]);
+  const [banOpsSheetOpen, setBanOpsSheetOpen] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
   const noticeTimerRef = useRef<number | null>(null);
 
@@ -198,9 +223,26 @@ export function MobileSecondScreen({
   const liveRound = report?.current || report?.rounds.at(-1)?.number || mobileCapture?.round || guide?.currentRound || 1;
   const selfLineup = report ? report.lineups[selfSeat] : undefined;
   const selfHp = report ? report.hp[selfSeat] : undefined;
-  const bannedCovenants = report?.bannedCovenants.length
-    ? report.bannedCovenants
-    : (guide?.bannedCovenants ?? []);
+  const bannedCovenants = useMemo(
+    () => (report?.bannedCovenants.length ? report.bannedCovenants : (guide?.bannedCovenants ?? [])),
+    [report?.bannedCovenants, guide?.bannedCovenants],
+  );
+  const bannedOperators = useMemo(
+    () => (report?.bannedOperators?.length ? report.bannedOperators : readGuideBannedOperators(guide)),
+    [report?.bannedOperators, guide],
+  );
+  const classifiedBannedOps = useMemo(
+    () => classifyBannedOperators(bannedOperators, bannedCovenants),
+    [bannedOperators, bannedCovenants],
+  );
+  const bannedOpNormSet = useMemo(
+    () => new Set(bannedOperators.map(normalizeBanOperatorName).filter(Boolean)),
+    [bannedOperators],
+  );
+
+  useEffect(() => {
+    if (bannedOperators.length === 0) setBanOpsSheetOpen(false);
+  }, [bannedOperators.length]);
 
   const mergedComps = useMemo(() => {
     const merged: MetaCompGuide[] = [];
@@ -222,9 +264,9 @@ export function MobileSecondScreen({
       const byTitle = mergedComps.find(c => c.title === guide.compTitle);
       if (byTitle) return byTitle;
     }
-    const ranked = rankCompsByBanState(mergedComps, { bannedCovenants, bannedOperators: [] });
+    const ranked = rankCompsByBanState(mergedComps, { bannedCovenants, bannedOperators });
     return ranked.find(item => item.status !== 'blocked')?.comp ?? mergedComps[0] ?? META_COMPS[0];
-  }, [guide?.selectedCompId, guide?.compTitle, mergedComps, bannedCovenants]);
+  }, [guide?.selectedCompId, guide?.compTitle, mergedComps, bannedCovenants, bannedOperators]);
 
   const guideRound = guideRoundOverride ?? Math.max(1, Math.min(15, liveRound));
   const pace = useMemo(() => getRecommendedPaceForRound(activeComp, guideRound), [activeComp, guideRound]);
@@ -327,6 +369,18 @@ export function MobileSecondScreen({
               <Heart size={10} />{selfHp}
             </span>
           )}
+          {bannedOperators.length > 0 && (
+            <button
+              type="button"
+              className="ms-meta-tag is-ban-ops"
+              aria-expanded={banOpsSheetOpen}
+              title={`本局禁用干员 ${bannedOperators.length} 人（独立/附加 ${classifiedBannedOps.independent.length} 人），点击查看名单`}
+              onClick={() => setBanOpsSheetOpen(v => !v)}
+            >
+              <Ban size={10} />
+              <span>禁干员 {bannedOperators.length}</span>
+            </button>
+          )}
         </div>
 
         <nav className="ms-nav" aria-label="无线副屏模块切换">
@@ -398,10 +452,23 @@ export function MobileSecondScreen({
                     .replace(/(?:【推导】|\[推导\]|（推导）|\(推导\))\s*/g, '')
                     .trim()}
                 </p>
-                {bannedCovenants.length > 0 && (
+                {(bannedCovenants.length > 0 || bannedOperators.length > 0) && (
                   <div className="ms-ban-strip">
-                    <small>受限盟约</small>
+                    {bannedCovenants.length > 0 && <small>受限盟约</small>}
                     {bannedCovenants.map(name => <span key={name}>{name}</span>)}
+                    {bannedOperators.length > 0 && (
+                      <button
+                        type="button"
+                        className="ms-ban-ops-chip"
+                        onClick={() => setBanOpsSheetOpen(true)}
+                      >
+                        <Ban size={10} />
+                        <span>
+                          禁干员 {bannedOperators.length} 人
+                          {classifiedBannedOps.independent.length > 0 ? ` · 独立 ${classifiedBannedOps.independent.length}` : ''}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
               </section>
@@ -576,15 +643,18 @@ export function MobileSecondScreen({
                     <small>{activeComp.strategist}</small>
                   </header>
                   <div className="ms-core-ops">
-                    {(activePhase?.fieldOperators ?? []).map((op, idx) => (
-                      <div key={`${op.name}-${idx}`} className="ms-core-op-chip">
-                        <CompactOperatorBadge name={op.name} size={22} />
-                        <div>
-                          <strong>{op.name}</strong>
-                          <small>{op.tier}阶 · {op.role}</small>
+                    {(activePhase?.fieldOperators ?? []).map((op, idx) => {
+                      const isBannedOp = bannedOpNormSet.has(normalizeBanOperatorName(op.name));
+                      return (
+                        <div key={`${op.name}-${idx}`} className={`ms-core-op-chip${isBannedOp ? ' is-banned' : ''}`}>
+                          <CompactOperatorBadge name={op.name} size={22} />
+                          <div>
+                            <strong>{op.name}{isBannedOp ? ' · 禁' : ''}</strong>
+                            <small>{op.tier}阶 · {op.role}</small>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                   <p className="ms-muted" style={{ marginTop: '6px' }}>{activeComp.coreHighlight}</p>
                 </section>
@@ -724,15 +794,18 @@ export function MobileSecondScreen({
                 <p>{pace.currentAction || activeComp.strategistTip}</p>
               </div>
               <div className="ms-core-ops">
-                {(activePhase?.fieldOperators ?? []).map((op, i) => (
-                  <div key={`${op.name}-${i}`} className="ms-core-op-chip">
-                    <CompactOperatorBadge name={op.name} size={22} />
-                    <div>
-                      <strong>{op.name}</strong>
-                      <small>{op.tier}阶 · {op.role}</small>
+                {(activePhase?.fieldOperators ?? []).map((op, i) => {
+                  const isBannedOp = bannedOpNormSet.has(normalizeBanOperatorName(op.name));
+                  return (
+                    <div key={`${op.name}-${i}`} className={`ms-core-op-chip${isBannedOp ? ' is-banned' : ''}`}>
+                      <CompactOperatorBadge name={op.name} size={22} />
+                      <div>
+                        <strong>{op.name}{isBannedOp ? ' · 禁' : ''}</strong>
+                        <small>{op.tier}阶 · {op.role}</small>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
               {activeComp.equipmentTips.length > 0 && (
                 <div className="ms-board-row" style={{ marginTop: '6px' }}>
@@ -818,6 +891,72 @@ export function MobileSecondScreen({
           </div>
         )}
       </main>
+
+      {banOpsSheetOpen && bannedOperators.length > 0 && (
+        <div
+          className="ms-ban-ops-backdrop"
+          role="presentation"
+          onClick={() => setBanOpsSheetOpen(false)}
+        >
+          <section
+            className="ms-ban-ops-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="本局禁用干员名单"
+            onClick={e => e.stopPropagation()}
+          >
+            <header className="ms-ban-ops-head">
+              <strong>
+                <Ban size={13} />
+                <span>本局禁用干员 · {bannedOperators.length} 人</span>
+              </strong>
+              <button
+                type="button"
+                className="ms-ban-ops-close"
+                aria-label="关闭禁用干员名单"
+                onClick={() => setBanOpsSheetOpen(false)}
+              >
+                <X size={14} />
+              </button>
+            </header>
+            <div className="ms-ban-ops-body">
+              {classifiedBannedOps.independent.length > 0 && (
+                <div className="ms-ban-ops-section">
+                  <small>独立 / 附加禁选 ({classifiedBannedOps.independent.length})</small>
+                  <div className="ms-ban-ops-chips">
+                    {classifiedBannedOps.independent.map(name => (
+                      <span key={name} className="ms-ban-op-pill is-independent">
+                        <CompactOperatorBadge name={name} size={18} />
+                        <span>{name}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {classifiedBannedOps.implied.length > 0 && (
+                <div className="ms-ban-ops-section">
+                  <small>核心盟约连带禁用 ({classifiedBannedOps.implied.length})</small>
+                  <div className="ms-ban-ops-groups">
+                    {Object.entries(classifiedBannedOps.impliedByCovenant).map(([cov, names]) => (
+                      <div key={cov} className="ms-ban-ops-group">
+                        <em>{cov} ({names.length})</em>
+                        <div className="ms-ban-ops-chips">
+                          {names.map(name => (
+                            <span key={name} className="ms-ban-op-pill">
+                              <CompactOperatorBadge name={name} size={16} />
+                              <span>{name}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
 
       {(isReconnecting || saveNotice) && (
         <div className="ms-toast" role="status">

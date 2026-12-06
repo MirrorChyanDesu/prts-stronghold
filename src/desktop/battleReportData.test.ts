@@ -1853,3 +1853,86 @@ test('readBattleReport parses livePhase/liveState with old-worker fallback and p
   assert.equal('charId' in diyGood, false);
   assert.equal(repairReportDiyOperators(unresolvedDiyOld, { assumeCurrentSeason: true }), unresolvedDiyOld);
 });
+
+test('readBattleReport extracts bannedOperators with self-squad fallback, multiplayer isolation, and mergeSameMatch preservation', () => {
+  // 1. battle_config.banned_operators + banned_char_ids + self squad fallback (is_banned & isBanned)
+  const opening = readBattleReport({
+    capture: { match: 77, round: 1, self: 2 },
+    players: { 1: '队友甲', 2: '我' },
+    battle_config: {
+      mode_id: 'mode_multi_abyss',
+      banned_bonds: ['yanShip'],
+      banned_operators: ['空弦', '“暴躁铁皮”', '空弦'],
+      banned_char_ids: ['char_171_bldsk'], // 华法琳
+    },
+    lineups: {
+      1: {
+        seat: 1,
+        round: 1,
+        deployed: [],
+        bench: [],
+        equips: [],
+        squad: [{ char_id: 'char_4048_doroth', name: '多萝西', is_banned: true }],
+      },
+      2: {
+        seat: 2,
+        round: 1,
+        deployed: [],
+        bench: [],
+        equips: [],
+        squad: [
+          { char_id: 'char_332_archet', name: '空弦', is_banned: true },
+          { charId: 'char_4116_blkkgt', name: '锏', isBanned: true },
+          { char_id: 'char_103_angel', name: '能天使', is_banned: false },
+        ],
+      },
+    },
+    rounds: { 1: { phase: 'prep' } },
+  });
+  assert.deepEqual(opening.bannedOperators, ['空弦', '“暴躁铁皮”', '华法琳', '锏']);
+  assert.ok(!opening.bannedOperators.includes('多萝西'), 'must never pull another player seat squad in multiplayer');
+  assert.deepEqual(opening.bannedCharIds, ['char_171_bldsk', 'char_332_archet', 'char_4116_blkkgt']);
+
+  // 2. Multiplayer with self: null MUST NOT pull any squad fallback
+  const unknownSelfMulti = readBattleReport({
+    capture: { match: 78, round: 1, self: null },
+    players: { 1: '甲', 2: '乙' },
+    lineups: {
+      1: { seat: 1, round: 1, deployed: [], bench: [], equips: [], squad: [{ name: '空弦', is_banned: true }] },
+      2: { seat: 2, round: 1, deployed: [], bench: [], equips: [], squad: [{ name: '华法琳', is_banned: true }] },
+    },
+    rounds: { 1: { phase: 'prep' } },
+  });
+  assert.deepEqual(unknownSelfMulti.bannedOperators, []);
+
+  // 3. Single lineup with self: null allows sole-lineup squad fallback
+  const soleLineup = readBattleReport({
+    capture: { match: 79, round: 1, self: null },
+    players: {},
+    lineups: {
+      1: { seat: 1, round: 1, deployed: [], bench: [], equips: [], squad: [{ name: '华法琳', is_banned: true }] },
+    },
+    rounds: { 1: { phase: 'prep' } },
+  });
+  assert.deepEqual(soleLineup.bannedOperators, ['华法琳']);
+
+  // 4. mergeSameMatch preserves opening 300 bannedOperators across late partial frames and resets on new match
+  let state = updateLiveReport({ history: [] }, opening, 1, 100);
+  const lateSparse = readBattleReport({
+    capture: { match: 77, round: 5, self: 2 },
+    players: {},
+    rounds: { 5: { phase: 'prep' } },
+  });
+  state = updateLiveReport(state, lateSparse, 1, 110);
+  assert.deepEqual(state.live?.report.bannedOperators, ['空弦', '“暴躁铁皮”', '华法琳', '锏']);
+  assert.deepEqual(state.live?.report.bannedCharIds, ['char_171_bldsk', 'char_332_archet', 'char_4116_blkkgt']);
+
+  const nextMatch = readBattleReport({
+    capture: { match: 78, round: 1, self: 2 },
+    players: {},
+    battle_config: { banned_operators: ['蕾缪安'] },
+    rounds: { 1: { phase: 'prep' } },
+  });
+  state = updateLiveReport(state, nextMatch, 1, 120);
+  assert.deepEqual(state.live?.report.bannedOperators, ['蕾缪安']);
+});

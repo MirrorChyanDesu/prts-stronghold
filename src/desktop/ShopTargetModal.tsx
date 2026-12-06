@@ -491,15 +491,21 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
     return [...merged];
   }, [report?.bannedCovenants, bannedCovenantsProp]);
 
-  const effectiveBannedOperators = useMemo(
-    () => (bannedOperatorsProp ?? []).filter(Boolean),
-    [bannedOperatorsProp],
-  );
+  const effectiveBannedOperators = useMemo(() => {
+    const merged = new Set<string>([
+      ...(report?.bannedOperators ?? []),
+      ...(bannedOperatorsProp ?? []),
+    ].filter(Boolean));
+    return [...merged];
+  }, [report?.bannedOperators, bannedOperatorsProp]);
 
   const bannedCovSet = useMemo(() => new Set(effectiveBannedCovenants), [effectiveBannedCovenants]);
   const bannedOpSet = useMemo(
-    () => new Set(effectiveBannedOperators.flatMap(n => [n, normalizeOperatorName(n)]).filter(Boolean)),
-    [effectiveBannedOperators],
+    () => new Set([
+      ...effectiveBannedOperators.flatMap(n => [n, normalizeOperatorName(n)]),
+      ...(report?.bannedCharIds ?? []),
+    ].filter(Boolean)),
+    [effectiveBannedOperators, report?.bannedCharIds],
   );
 
   const selfSeat = report ? (report.self ?? (report.deckPool?.isSingle ? 1 : null)) : null;

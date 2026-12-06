@@ -121,8 +121,8 @@ export function formatOperatorCardUsage(
   return [showSkill ? skillLabel : '', shortTag].filter(Boolean).join(' · ');
 }
 
-export function TacticalOperatorCard({ operator, compId, className = '', onClick, focused = false }: {
-  operator: GuideOperator; compId: string; className?: string; onClick(): void; focused?: boolean;
+export function TacticalOperatorCard({ operator, compId, className = '', onClick, focused = false, isBanned = false }: {
+  operator: GuideOperator; compId: string; className?: string; onClick(): void; focused?: boolean; isBanned?: boolean;
 }) {
   const { name, role, note } = operator;
   const catalog = useSyncExternalStore(subscribeSeasonCatalog, getActiveSeasonCatalog, getActiveSeasonCatalog);
@@ -142,13 +142,14 @@ export function TacticalOperatorCard({ operator, compId, className = '', onClick
   const usage = formatOperatorCardUsage(note, skill, covenantPool);
   return <button
     type="button"
-    className={`ak-operator-card ${className}${focused ? ' is-focused' : ''}`}
+    className={`ak-operator-card ${className}${focused ? ' is-focused' : ''}${isBanned ? ' is-banned' : ''}`}
     data-tier={tier}
     data-long-name={name.length >= 5 || undefined}
     data-has-portrait={portrait.isSingle ? 'true' : undefined}
     data-assist={catalogEntry?.isAssist ? 'true' : undefined}
-    aria-label={`查看${name}详情`}
-    title={note ? `${name}：${note.replace(/\s*\n+\s*/g, ' · ')}` : name}
+    data-banned={isBanned ? 'true' : undefined}
+    aria-label={isBanned ? `查看${name}详情（本局已禁用）` : `查看${name}详情`}
+    title={`${note ? `${name}：${note.replace(/\s*\n+\s*/g, ' · ')}` : name}${isBanned ? '（本局已禁用）' : ''}`}
     onClick={onClick}
   >
     <div className="ak-operator-art">
@@ -167,6 +168,7 @@ export function TacticalOperatorCard({ operator, compId, className = '', onClick
       <span className="ak-operator-heading">
         {tier && <span className="ak-operator-tier-inline">{tier}</span>}
         <strong>{name}</strong>
+        {isBanned && <span className="ak-banned-badge" aria-label="本局已禁用">禁</span>}
         {catalogEntry?.isAssist === true && <span className="ak-assist-badge">外援</span>}
       </span>
       <PlanACovenantPills

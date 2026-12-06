@@ -117,6 +117,7 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
     reportEnded: false,
     guide: {
       bannedCovenants: [],
+      bannedOperators: [],
       currentRound: 1,
       selectedCompId: '',
       compTitle: '',
@@ -376,6 +377,9 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
         bannedCovenants: Array.isArray(guidePatch.bannedCovenants)
           ? guidePatch.bannedCovenants.filter(x => typeof x === 'string').slice(0, 26)
           : payload.guide.bannedCovenants,
+        bannedOperators: Array.isArray(guidePatch.bannedOperators)
+          ? guidePatch.bannedOperators.filter(x => typeof x === 'string').slice(0, 160)
+          : payload.guide.bannedOperators,
         currentRound: Number.isInteger(guidePatch.currentRound) && guidePatch.currentRound >= 1 && guidePatch.currentRound <= 15
           ? guidePatch.currentRound
           : payload.guide.currentRound,

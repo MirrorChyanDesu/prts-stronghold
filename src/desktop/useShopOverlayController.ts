@@ -156,10 +156,12 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
     return [...merged];
   }, [liveReport?.bannedCovenants, bannedCovenants]);
 
-  const effectiveBannedOperators = useMemo(
-    () => (bannedOperators ?? []).filter(Boolean),
-    [bannedOperators],
-  );
+  const effectiveBannedOperators = useMemo(() => {
+    const merged = new Set<string>(
+      [...(liveReport?.bannedOperators ?? []), ...(bannedOperators ?? [])].filter(Boolean),
+    );
+    return [...merged];
+  }, [liveReport?.bannedOperators, bannedOperators]);
 
   const matchKey = useMemo(() => buildDeckMatchKey(liveReport), [liveReport]);
   const selfSeat = liveReport ? (liveReport.self ?? (liveReport.deckPool?.isSingle ? 1 : null)) : null;

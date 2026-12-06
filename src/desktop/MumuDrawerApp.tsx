@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   AppWindow,
   Ban,
+  ChevronDown,
   ChevronRight,
   Compass,
   Crosshair,
@@ -19,11 +20,13 @@ import {
   Radio,
   RotateCcw,
   ScanLine,
+  Search,
   ShieldAlert,
   Smartphone,
   Sparkles,
   Stethoscope,
   Unlock,
+  X,
 } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { DerivedText } from '../components/DerivedText';
@@ -37,9 +40,13 @@ import {
 } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { isCorrection, mentionedOperators } from '../mobile/guideContent';
+import { matchesOperatorQuery } from '../data/operatorSearchAlias';
 import {
+  classifyBannedOperators,
   getRecommendedPaceForRound,
+  normalizeBanOperatorName,
   rankCompsByBanState,
+  VISIBLE_BAN_OPERATORS,
   type BanPickState,
 } from '../utils/tacticalLogic';
 import { deriveBanScanDisplay, type BattleBanSyncState } from './battleBanSync';
@@ -223,6 +230,9 @@ export default function MumuDrawerApp({
   const [previewFilter, setPreviewFilter] = useState<{ key: string; round: PreviewRoundFilter } | null>(null);
   const [exported, setExported] = useState<ReportSummary | null>(null);
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
+  const [opBanExpanded, setOpBanExpanded] = useState(false);
+  const [opBanScope, setOpBanScope] = useState<'banned' | 'pure' | 'all'>('banned');
+  const [opBanQuery, setOpBanQuery] = useState('');
   const [wishTick, setWishTick] = useState(0);
   const [hudAutoPassthrough, setHudAutoPassthrough] = useState(readHudAutoPassthrough);
   useEffect(() => subscribeHudAutoPassthrough(() => setHudAutoPassthrough(readHudAutoPassthrough())), []);
@@ -461,6 +471,41 @@ export default function MumuDrawerApp({
     }));
   };
 
+  const toggleBanOperator = (name: string) => {
+    const targetNorm = normalizeBanOperatorName(name) || name;
+    onChangeBanState(prev => {
+      const exists = prev.bannedOperators.some(item => (normalizeBanOperatorName(item) || item) === targetNorm);
+      return {
+        ...prev,
+        bannedOperators: exists
+          ? prev.bannedOperators.filter(item => (normalizeBanOperatorName(item) || item) !== targetNorm)
+          : [...prev.bannedOperators, name],
+      };
+    });
+  };
+
+  const classifiedBannedOps = useMemo(
+    () => classifyBannedOperators(banState.bannedOperators, banState.bannedCovenants),
+    [banState.bannedOperators, banState.bannedCovenants],
+  );
+  const bannedOpNormSet = useMemo(
+    () => new Set(banState.bannedOperators.map(n => normalizeBanOperatorName(n) || n)),
+    [banState.bannedOperators],
+  );
+  const drawerOpCandidates = useMemo(() => {
+    const q = opBanQuery.trim();
+    if (q) {
+      return VISIBLE_BAN_OPERATORS.filter(op => matchesOperatorQuery(op.searchIndex, q, op.charId)).map(op => op.name);
+    }
+    if (opBanScope === 'banned') {
+      return classifiedBannedOps.all;
+    }
+    if (opBanScope === 'pure') {
+      return VISIBLE_BAN_OPERATORS.filter(op => op.isPureSecondary).map(op => op.name);
+    }
+    return VISIBLE_BAN_OPERATORS.map(op => op.name);
+  }, [classifiedBannedOps.all, opBanQuery, opBanScope]);
+
   const toggleHudWindow = async () => {
     const hudApi = window.electronAPI?.hud;
     if (!hudApi) return;
@@ -471,15 +516,24 @@ export default function MumuDrawerApp({
   const scanPhase = scanDisplay.phase;
   const busyManualScan = banSync.ocrStatus === 'scanning' && banSync.ocrSource !== 'auto';
   const busyAnyScan = scanPhase === 'detected' || scanPhase === 'scanning';
+  const syncedOps = banSync.bannedOperators ?? [];
+  const syncedOpCount = syncedOps.length || (banSync.ocrBannedOperatorCount ?? 0);
   const noDownlinkFallback = Boolean(
-    banSync.matchKey && !banSync.hasDownlink && banSync.npcapInstalled === false && banSync.bannedCovenants.length === 0,
+    banSync.matchKey && !banSync.hasDownlink && banSync.npcapInstalled === false && banSync.bannedCovenants.length === 0 && syncedOpCount === 0,
   );
   const hasSyncedResult = banSync.bannedCovenants.length > 0
+    || syncedOpCount > 0
     || banSync.syncSource === 'ocr'
     || (banSync.syncSource === 'packet' && Boolean(banSync.matchKey) && !noDownlinkFallback);
-  const sameAsSynced = hasSyncedResult
-    && banState.bannedCovenants.length === banSync.bannedCovenants.length
+  const sameCovAsSynced = banState.bannedCovenants.length === banSync.bannedCovenants.length
     && banSync.bannedCovenants.every(name => banState.bannedCovenants.includes(name));
+  const sameOpsAsSynced = syncedOps.length === 0
+    ? true
+    : (
+        banState.bannedOperators.length === syncedOps.length
+        && syncedOps.every(op => bannedOpNormSet.has(normalizeBanOperatorName(op) || op))
+      );
+  const sameAsSynced = hasSyncedResult && sameCovAsSynced && sameOpsAsSynced;
   const showDrawerProgress = busyAnyScan || (banSync.syncSource === 'ocr' && (banSync.ocrProgress > 0 || banSync.ocrSeenCount > 0));
   let drawerProgressTone: 'is-detected' | 'is-scanning' | 'is-complete' | 'is-partial';
   let drawerProgressValue: number;
@@ -951,8 +1005,92 @@ export default function MumuDrawerApp({
                 </p>
               )}
 
+              {classifiedBannedOps.all.length > 0 && (
+                <div className="mumu-op-ban-wrap">
+                  <div className="mumu-op-ban-bar">
+                    <span className="mumu-op-ban-summary">
+                      <Ban size={11} />
+                      <span>禁用干员 {classifiedBannedOps.all.length}</span>
+                      {classifiedBannedOps.independent.length > 0 && classifiedBannedOps.independent.length < classifiedBannedOps.all.length && (
+                        <em className="mumu-op-ind-badge">独立 {classifiedBannedOps.independent.length}</em>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="mumu-op-ban-toggle"
+                      aria-expanded={opBanExpanded}
+                      onClick={() => {
+                        setOpBanExpanded(v => {
+                          const next = !v;
+                          if (next) setOpBanScope('banned');
+                          return next;
+                        });
+                      }}
+                    >
+                      <span>{opBanExpanded ? '收起' : '展开/编辑'}</span>
+                      <ChevronDown size={11} className={opBanExpanded ? 'is-open' : undefined} />
+                    </button>
+                  </div>
+                  {opBanExpanded && (
+                    <div className="mumu-op-ban-panel">
+                      <div className="mumu-op-ban-tools">
+                        <label className="mumu-op-ban-search">
+                          <Search size={11} aria-hidden="true" />
+                          <input
+                            type="search"
+                            aria-label="搜索禁用干员"
+                            value={opBanQuery}
+                            onChange={e => setOpBanQuery(e.target.value)}
+                            placeholder="搜干员 / 拼音…"
+                          />
+                          {opBanQuery && (
+                            <button type="button" aria-label="清空干员搜索" onClick={() => setOpBanQuery('')}>
+                              <X size={10} />
+                            </button>
+                          )}
+                        </label>
+                        <div className="mumu-op-ban-tabs" role="tablist">
+                          <button type="button" aria-pressed={opBanScope === 'banned'} onClick={() => setOpBanScope('banned')}>
+                            已禁({classifiedBannedOps.all.length})
+                          </button>
+                          <button type="button" aria-pressed={opBanScope === 'pure'} onClick={() => setOpBanScope('pure')}>
+                            纯附加
+                          </button>
+                          <button type="button" aria-pressed={opBanScope === 'all'} onClick={() => setOpBanScope('all')}>
+                            全部
+                          </button>
+                        </div>
+                      </div>
+                      <div className="mumu-op-ban-scroll">
+                        {drawerOpCandidates.map(name => {
+                          const active = bannedOpNormSet.has(normalizeBanOperatorName(name) || name);
+                          return (
+                            <button
+                              key={name}
+                              type="button"
+                              className={`mumu-op-chip${active ? ' is-banned' : ''}`}
+                              aria-pressed={active}
+                              onClick={() => toggleBanOperator(name)}
+                            >
+                              <span>{name}</span>
+                              {active && <X size={9} />}
+                            </button>
+                          );
+                        })}
+                        {drawerOpCandidates.length === 0 && (
+                          <span className="mumu-muted">未找到匹配干员</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <details className="mumu-ban-fold">
-                <summary>手动切换受限盟约 ({banState.bannedCovenants.length}/26)</summary>
+                <summary>
+                  手动切换受限盟约 ({banState.bannedCovenants.length}/26)
+                  {classifiedBannedOps.all.length === 0 ? ' · 干员' : ''}
+                </summary>
                 <div className="mumu-ban-toggle-grid">
                   {[...ALL_CORE_COVENANT_NAMES, ...ALL_SUB_COVENANT_NAMES].map(name => {
                     const active = banState.bannedCovenants.includes(name);
@@ -968,6 +1106,54 @@ export default function MumuDrawerApp({
                     );
                   })}
                 </div>
+                {classifiedBannedOps.all.length === 0 && (
+                  <div className="mumu-op-ban-panel is-inside-fold">
+                    <div className="mumu-op-ban-tools">
+                      <label className="mumu-op-ban-search">
+                        <Search size={11} aria-hidden="true" />
+                        <input
+                          type="search"
+                          aria-label="手动标记禁用干员"
+                          value={opBanQuery}
+                          onChange={e => setOpBanQuery(e.target.value)}
+                          placeholder="搜 142 干员手动禁选…"
+                        />
+                        {opBanQuery && (
+                          <button type="button" aria-label="清空干员搜索" onClick={() => setOpBanQuery('')}>
+                            <X size={10} />
+                          </button>
+                        )}
+                      </label>
+                      <div className="mumu-op-ban-tabs" role="tablist">
+                        <button type="button" aria-pressed={opBanScope !== 'all'} onClick={() => setOpBanScope('pure')}>
+                          纯附加
+                        </button>
+                        <button type="button" aria-pressed={opBanScope === 'all'} onClick={() => setOpBanScope('all')}>
+                          全部
+                        </button>
+                      </div>
+                    </div>
+                    <div className="mumu-op-ban-scroll">
+                      {(opBanQuery.trim()
+                        ? VISIBLE_BAN_OPERATORS.filter(op => matchesOperatorQuery(op.searchIndex, opBanQuery, op.charId))
+                        : (opBanScope === 'all' ? VISIBLE_BAN_OPERATORS : VISIBLE_BAN_OPERATORS.filter(op => op.isPureSecondary))
+                      ).map(op => {
+                        const active = bannedOpNormSet.has(normalizeBanOperatorName(op.name) || op.name);
+                        return (
+                          <button
+                            key={op.charId}
+                            type="button"
+                            className={`mumu-op-chip${active ? ' is-banned' : ''}`}
+                            aria-pressed={active}
+                            onClick={() => toggleBanOperator(op.name)}
+                          >
+                            <span>{op.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </details>
             </section>
 
@@ -1061,16 +1247,21 @@ export default function MumuDrawerApp({
               )}
 
               <div className="mumu-field-ops">
-                {activePhase.fieldOperators.map((op, idx) => (
-                  <div
-                    key={`${op.name}-${idx}`}
-                    className={`mumu-op-box${focusedOps.some(n => op.name.includes(n)) ? ' is-focused' : ''}`}
-                    title={op.note || op.role}
-                  >
-                    <OperatorAvatar name={op.name} tier={op.tier} size="sm" />
-                    {op.note && <span className="mumu-op-note">{op.note}</span>}
-                  </div>
-                ))}
+                {activePhase.fieldOperators.map((op, idx) => {
+                  const opParts = op.name.split('/').map(s => normalizeBanOperatorName(s)).filter(Boolean);
+                  const isBanned = opParts.length > 0 && opParts.every(p => bannedOpNormSet.has(p));
+                  return (
+                    <div
+                      key={`${op.name}-${idx}`}
+                      className={`mumu-op-box${focusedOps.some(n => op.name.includes(n)) ? ' is-focused' : ''}${isBanned ? ' is-banned' : ''}`}
+                      title={`${op.note || op.role}${isBanned ? '（本局已禁用）' : ''}`}
+                    >
+                      <OperatorAvatar name={op.name} tier={op.tier} size="sm" />
+                      {isBanned && <span className="mumu-op-ban-tag">禁</span>}
+                      {op.note && <span className="mumu-op-note">{op.note}</span>}
+                    </div>
+                  );
+                })}
               </div>
 
               {activePhase.benchOperators.length > 0 && (

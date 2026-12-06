@@ -267,7 +267,7 @@ class Analyzer:
         if event['kind'] == 'phase' and not self._identify_match(conn, event):
             return
         self._apply(conn, event)
-        if conn.serial is None and (conn.model.rounds or conn.model.spawn_plan or conn.model.battle_config or conn.model.banned_bonds):
+        if conn.serial is None and (conn.model.rounds or conn.model.spawn_plan or conn.model.battle_config or conn.model.banned_bonds or conn.model.banned_units):
             self.match_serial += 1
             conn.serial = self.match_serial
         if event['kind'] == 'phase' and conn.match_key is not None:
@@ -739,7 +739,7 @@ class Analyzer:
         }
         if conn and player is not None and conn.player is None:
             summary['self_basis'] = 'help'
-        match = conn.model.snapshot() if conn else {"players": {}, "rounds": {}}
+        match = conn.model.snapshot(self_seat=player) if conn else {"players": {}, "rounds": {}}
         if conn:
             for number, row in match['rounds'].items():
                 finish = conn.local_finishes.get(number)

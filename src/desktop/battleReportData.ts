@@ -14,7 +14,7 @@ import {
   type SeatLineup,
   type ShopGood,
 } from './combatTelemetry';
-import { mapBannedBondsToCovenants } from './covenantBonds';
+import { mapBannedBondsToCovenants, normalizeOperatorName } from './covenantBonds';
 
 export const REPORT_SEATS = [1, 2, 3, 4] as const;
 export const REPORT_ROUNDS = Array.from({ length: 15 }, (_, i) => i + 1);
@@ -147,6 +147,8 @@ export interface BattleReport {
   hiddenBoss: string;
   bossRounds: number[];
   bannedCovenants: string[];
+  bannedOperators: string[];
+  bannedCharIds: string[];
   defeatedBossRounds: number[];
   names: Record<number, string>;
   hp: Record<number, number>;
@@ -325,6 +327,8 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     });
   }
   const bannedCovenants = mapBannedBondsToCovenants(config?.banned_bonds);
+  const self = seat(capture?.self);
+  const { bannedOperators, bannedCharIds } = extractRawBannedOperators(root, self);
   const defeatedBossRounds = [...new Set(array(root.defeated_boss_rounds)
     .flatMap(value => {
       const r = round(value);
@@ -349,14 +353,13 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     ...observedBossRounds,
     ...defeatedBossRounds,
   ])].sort((a, b) => a - b);
-  if (!result.length && !preview.length && !mode && !bannedCovenants.length && !telemetry && !Object.keys(lineups).length && !deckPool) {
+  if (!result.length && !preview.length && !mode && !bannedCovenants.length && !bannedOperators.length && !bannedCharIds.length && !telemetry && !Object.keys(lineups).length && !deckPool) {
     throw new Error('战报里没有对局数据。');
   }
   const single = /^mode_single_(\d+)$/.exec(mode);
   const modeName = text(config?.mode_name);
   const stageName = text(config?.stage_name);
   const catalogVersion = text(config?.catalog_version);
-  const self = seat(capture?.self);
   const livePhase = text(capture?.phase) || result.at(-1)?.phase || '';
   const liveStateRaw = capture?.state;
   const liveState = typeof liveStateRaw === 'number' && Number.isInteger(liveStateRaw) && liveStateRaw >= 0
@@ -370,7 +373,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     ...(catalogVersion ? { catalogVersion } : {}),
     boss: text(config?.boss_id), hiddenBoss: text(config?.hidden_boss_id),
     bossRounds,
-    bannedCovenants, defeatedBossRounds,
+    bannedCovenants, bannedOperators, bannedCharIds, defeatedBossRounds,
     names: Object.fromEntries(REPORT_SEATS.map(id => [id, text(players[id]).trim()])),
     hp: numberTable(root.hp), eliminated: numberTable(root.eliminated), rounds: result,
     preview: preview.sort((a, b) => a.round - b.round),
@@ -443,6 +446,73 @@ function resolveOperatorNameFromCatalog(charId: string): string {
   const catalogName = getActiveSeasonCatalog().charIdToOperator[charId];
   if (catalogName) return catalogName;
   return CHESS_CATALOG.extraOperators[charId] ?? '';
+}
+
+/**
+ * Extracts banned operator names and char_ids from a raw battle snapshot:
+ * 1) `battle_config.banned_operators` + `battle_config.banned_char_ids`
+ * 2) Local player's `lineups[self].squad` (or the sole lineup when `self` is unset and only 1 seat exists)
+ *    with `is_banned === true` / `isBanned === true`. Never reads another player's squad in multiplayer.
+ */
+export function extractRawBannedOperators(
+  root: Record<string, unknown>,
+  selfSeat: number | null,
+): { bannedOperators: string[]; bannedCharIds: string[] } {
+  const config = object(root.battle_config);
+  const bannedOperators: string[] = [];
+  const seenOpKeys = new Set<string>();
+  const bannedCharIds: string[] = [];
+  const seenCharIds = new Set<string>();
+
+  const pushOpName = (rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed || isPlaceholderOperatorName(trimmed)) return;
+    const key = normalizeOperatorName(trimmed) || trimmed;
+    if (seenOpKeys.has(key)) return;
+    seenOpKeys.add(key);
+    bannedOperators.push(trimmed);
+  };
+  const pushCharId = (rawCharId: string) => {
+    const trimmed = rawCharId.trim();
+    if (!trimmed || seenCharIds.has(trimmed)) return;
+    seenCharIds.add(trimmed);
+    bannedCharIds.push(trimmed);
+  };
+
+  for (const raw of array(config?.banned_operators)) {
+    pushOpName(text(raw));
+  }
+  for (const raw of array(config?.banned_char_ids)) {
+    const cid = text(raw).trim();
+    if (!cid) continue;
+    pushCharId(cid);
+    const catalogName = resolveOperatorNameFromCatalog(cid);
+    if (catalogName) pushOpName(catalogName);
+  }
+
+  const rawLineups = object(root.lineups);
+  if (rawLineups) {
+    const lineupKeys = Object.keys(rawLineups);
+    const presentSeats = REPORT_SEATS.filter(s => object(rawLineups[s] ?? rawLineups[String(s)]) !== null);
+    const targetSeat = selfSeat !== null
+      ? selfSeat
+      : (presentSeats.length === 1 && lineupKeys.length === 1 ? presentSeats[0] : null);
+    const seatEntry = targetSeat !== null ? object(rawLineups[targetSeat] ?? rawLineups[String(targetSeat)]) : null;
+    for (const item of array(seatEntry?.squad)) {
+      const slot = object(item);
+      if (!slot) continue;
+      if (slot.is_banned !== true && slot.isBanned !== true) continue;
+      const cid = (text(slot.char_id) || text(slot.charId)).trim();
+      const rawName = text(slot.name).trim();
+      if (cid) pushCharId(cid);
+      const resolvedName = (rawName && rawName !== cid ? rawName : resolveOperatorNameFromCatalog(cid) || rawName).trim();
+      if (resolvedName && (!cid || resolvedName !== cid)) {
+        pushOpName(resolvedName);
+      }
+    }
+  }
+
+  return { bannedOperators, bannedCharIds };
 }
 
 export type DetectedReportSeason = 'V3_1_1' | 'V3_1' | 'unknown';
