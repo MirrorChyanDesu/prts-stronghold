@@ -243,29 +243,86 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     return Boolean(layoutState.wideAlwaysOnTop);
   };
 
-  const persistWindowLayout = () => {
+  const buildWindowLayoutPayload = () => {
+    const closeBehavior = normalizeCloseBehavior(layoutState.closeBehavior);
+    return product.mode === 'telemetry'
+      ? {
+          mode: layoutState.mode === 'rail' ? 'rail' : 'wide',
+          wideBounds: layoutState.wideBounds,
+          railBounds: layoutState.railBounds,
+          wideAlwaysOnTop: Boolean(layoutState.wideAlwaysOnTop),
+          railAlwaysOnTop: Boolean(layoutState.railAlwaysOnTop),
+          closeBehavior,
+        }
+      : {
+          wideAlwaysOnTop: Boolean(layoutState.wideAlwaysOnTop),
+          mumuAlwaysOnTop: Boolean(layoutState.mumuAlwaysOnTop),
+          closeBehavior,
+        };
+  };
+
+  let layoutPersistTimer = null;
+  let layoutDirty = false;
+  let layoutWriteVersion = 0;
+  let lastLayoutFlushedVersion = 0;
+  let layoutPersistChain = Promise.resolve();
+  let layoutTmpSeq = 0;
+
+  const flushWindowLayoutSync = () => {
+    if (layoutPersistTimer) {
+      clearTimeout(layoutPersistTimer);
+      layoutPersistTimer = null;
+    }
+    if (!layoutDirty && lastLayoutFlushedVersion >= layoutWriteVersion) return;
+    layoutDirty = false;
+    lastLayoutFlushedVersion = layoutWriteVersion;
     try {
       fs.mkdirSync(path.dirname(layoutFile), { recursive: true });
-      const closeBehavior = normalizeCloseBehavior(layoutState.closeBehavior);
-      const payload = product.mode === 'telemetry'
-        ? {
-            mode: layoutState.mode === 'rail' ? 'rail' : 'wide',
-            wideBounds: layoutState.wideBounds,
-            railBounds: layoutState.railBounds,
-            wideAlwaysOnTop: Boolean(layoutState.wideAlwaysOnTop),
-            railAlwaysOnTop: Boolean(layoutState.railAlwaysOnTop),
-            closeBehavior,
-          }
-        : {
-            wideAlwaysOnTop: Boolean(layoutState.wideAlwaysOnTop),
-            mumuAlwaysOnTop: Boolean(layoutState.mumuAlwaysOnTop),
-            closeBehavior,
-          };
-      fs.writeFileSync(layoutFile, JSON.stringify(payload, null, 2), 'utf8');
+      fs.writeFileSync(layoutFile, JSON.stringify(buildWindowLayoutPayload(), null, 2), 'utf8');
     } catch {
       // ignore layout write errors
     }
   };
+
+  const persistWindowLayout = () => {
+    layoutDirty = true;
+    layoutWriteVersion += 1;
+    if (layoutPersistTimer) {
+      clearTimeout(layoutPersistTimer);
+      layoutPersistTimer = null;
+    }
+    const targetVersion = layoutWriteVersion;
+    layoutPersistTimer = setTimeout(() => {
+      layoutPersistTimer = null;
+      if (!layoutDirty || targetVersion < layoutWriteVersion) return;
+      layoutDirty = false;
+      const content = JSON.stringify(buildWindowLayoutPayload(), null, 2);
+      layoutPersistChain = layoutPersistChain.then(async () => {
+        if (targetVersion < layoutWriteVersion || lastLayoutFlushedVersion >= targetVersion) return;
+        const tmpPath = `${layoutFile}.${process.pid}.${++layoutTmpSeq}.tmp`;
+        try {
+          await fs.promises.mkdir(path.dirname(layoutFile), { recursive: true });
+          await fs.promises.writeFile(tmpPath, content, 'utf8');
+          try {
+            await fs.promises.rename(tmpPath, layoutFile);
+          } catch {
+            try { await fs.promises.unlink(tmpPath); } catch {}
+            await fs.promises.writeFile(layoutFile, content, 'utf8');
+          }
+          if (targetVersion > lastLayoutFlushedVersion) {
+            lastLayoutFlushedVersion = targetVersion;
+          }
+        } catch {
+          try { await fs.promises.unlink(tmpPath); } catch {}
+        }
+      }).catch(() => {});
+    }, 250);
+    layoutPersistTimer.unref?.();
+  };
+
+  app.on('before-quit', () => {
+    flushWindowLayoutSync();
+  });
   const initialBounds = layoutState.mode === 'rail'
     ? clampBounds(layoutState.railBounds, 460, Math.min(840, screen.getPrimaryDisplay().workArea.height - 32))
     : (layoutState.wideBounds ? clampBounds(layoutState.wideBounds, desktop.width, desktop.height) : null);
@@ -295,6 +352,11 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (url !== 'prts://app/' && !url.startsWith('prts://app/#')) event.preventDefault();
+  });
+  mainWindow.on('app-command', (_event, cmd) => {
+    if (cmd === 'browser-backward' && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('app-navigate-back');
+    }
   });
 
   const isTrustedMainSender = (event) => !mainWindow.isDestroyed()
@@ -713,6 +775,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         mainWindow,
         ipcMain,
         product,
+        getActiveUiDir: () => hotUpdate?.getActiveUiDir?.() ?? null,
         onPublish: (feed) => {
           const prevSource = latestClientSource;
           const prevWin = latestMumuWindow;
@@ -817,6 +880,8 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         desktopCapturer,
         clipboard,
         globalShortcut,
+        getGameWindowState: () => gameOverlay?.getTargetWindowInfo?.() ?? null,
+        getActiveUiDir: () => hotUpdate?.getActiveUiDir?.() ?? null,
         getExcludedWindowHandles: () => [
           hudOverlay?.getMediaSourceId?.().split(':')[1],
           gameOverlay?.getMediaSourceId?.().split(':')[1],
@@ -885,6 +950,9 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     reportStore,
     onBeforeQuitForMigration: () => {
       isQuitting = true;
+      flushWindowLayoutSync();
+      try { reportStore?.flushSync?.(); } catch {}
+      try { hudOverlay?.flushPersistedPrefs?.(); } catch {}
       try { battleReports?.stop?.(); } catch {}
       try { gameOverlay?.dispose?.(); } catch {}
     },
@@ -929,6 +997,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
 
   let autoUpdateTimer;
   mainWindow.on('closed', () => {
+    flushWindowLayoutSync();
     clearTimeout(autoUpdateTimer);
     hotUpdate.dispose();
     if (readyShowTimer) {

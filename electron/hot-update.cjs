@@ -829,8 +829,15 @@ function createHotUpdateManager({
     }
   }
 
+  function getActiveUiDir() {
+    if (current.activeKind === 'builtin' || !current.uiRoot || current.uiRoot === builtinDistDir) {
+      return null;
+    }
+    return current.uiRoot;
+  }
+
   return {
-    getUiRoot: () => current.uiRoot, getPublicState, checkForUpdates, downloadAndStageUi,
+    getUiRoot: () => current.uiRoot, getActiveUiDir, getPublicState, checkForUpdates, downloadAndStageUi,
     applyAndRestart, confirmHealthy, handleRendererGone, rollbackToPrevious, rollbackToBuiltin,
     openNativeDownload, installHotUpdateIpc,
     dispose() {

@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, Images, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useResolvedLineupImage } from '../desktop/lineupImageStore';
-import { buildInfographicFilename, downloadPngBlob, exportDataUrlAsPngBlob } from '../desktop/lineupInfographic';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { advanceMediaElementFallback } from '../shared/prtsEndpoints';
 
 interface ImageLightboxModalProps {
@@ -32,14 +32,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
     setPan({ x: 0, y: 0 });
   }, [initialUrl]);
 
-  useEffect(() => {
-    if (!initialUrl) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [initialUrl, onClose]);
+  useEscapeLayer(Boolean(initialUrl), ESCAPE_PRIORITY.LIGHTBOX, onClose);
 
   if (!initialUrl) return null;
 
@@ -51,6 +44,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
 
   const handleDownload = async () => {
     if (!resolvedUrl) return;
+    const { buildInfographicFilename, downloadPngBlob, exportDataUrlAsPngBlob } = await import('../desktop/lineupInfographic');
     try {
       const blob = await exportDataUrlAsPngBlob(resolvedUrl);
       downloadPngBlob(blob, buildInfographicFilename(title));
@@ -68,7 +62,8 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="高清一图流检视器"
-      className="fixed inset-0 z-50 bg-[#070A0F]/95 flex flex-col"
+      className="fixed inset-0 z-[220] bg-[#070A0F]/95 flex flex-col"
+      style={{ zIndex: 220 }}
     >
       <div className="flex items-center justify-between px-6 py-3.5 border-b border-[#252B36] bg-[#0F131A]">
         <div className="flex items-center gap-3 min-w-0">

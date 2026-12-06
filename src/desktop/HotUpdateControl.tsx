@@ -39,6 +39,7 @@ export interface HotUpdateSummary {
 export interface HotUpdateControlProps {
   variant?: 'desktop' | 'lite' | 'compact';
   headless?: boolean;
+  suppressCloseDialog?: boolean;
   externalOpenSignal?: number;
   onSummaryChange?: (summary: HotUpdateSummary) => void;
 }
@@ -87,6 +88,7 @@ function statusLabel(status: HotUpdateState['status']): string {
 export function HotUpdateControl({
   variant = 'desktop',
   headless = false,
+  suppressCloseDialog = false,
   externalOpenSignal = 0,
   onSummaryChange,
 }: HotUpdateControlProps) {
@@ -134,13 +136,19 @@ export function HotUpdateControl({
         return;
       }
       lastAutoCheckAtRef.current = now;
-      void api.check().then(applyState).catch(() => {});
+      if (typeof api.check === 'function') {
+        void Promise.resolve(api.check()).then(applyState).catch(() => {});
+      }
     };
 
-    const unsubscribe = api.onState(applyState);
+    const unsubscribe = typeof api.onState === 'function' ? api.onState(applyState) : undefined;
     let initialTimer: number | undefined;
-    void api
-      .confirmHealthy()
+    const bootPromise = typeof api.confirmHealthy === 'function'
+      ? Promise.resolve(api.confirmHealthy())
+      : typeof api.getState === 'function'
+        ? Promise.resolve(api.getState())
+        : Promise.resolve(null);
+    void bootPromise
       .then((res) => {
         applyState(res);
         // 若距上次检查已超过 60s（含页面重载或挂机场景），2 秒后自动补检一次，保证新推补丁能自动弹出
@@ -149,7 +157,11 @@ export function HotUpdateControl({
           initialTimer = window.setTimeout(() => triggerSilentCheck(15_000), 2000);
         }
       })
-      .catch(() => api.getState().then(applyState).catch(() => {}));
+      .catch(() => {
+        if (typeof api.getState === 'function') {
+          void Promise.resolve(api.getState()).then(applyState).catch(() => {});
+        }
+      });
 
     // 运行期间每 3 分钟静默巡检一次，切回窗口时按 60 秒节流复检；仅在发现全新补丁或当日首次时自动弹窗
     const pollTimer = window.setInterval(() => triggerSilentCheck(150_000), 180_000);
@@ -172,9 +184,9 @@ export function HotUpdateControl({
   }, [api]);
 
   useEffect(() => {
-    if (!closeApi || !open) return;
+    if (!closeApi || typeof closeApi.getPref !== 'function' || !open) return;
     let cancelled = false;
-    void closeApi.getPref().then((res) => {
+    void Promise.resolve(closeApi.getPref()).then((res) => {
       if (!cancelled && res?.closeBehavior) setClosePref(res.closeBehavior);
     }).catch(() => {});
     return () => { cancelled = true; };
@@ -182,8 +194,8 @@ export function HotUpdateControl({
 
   useEffect(() => {
     if (externalOpenSignal <= lastSignalRef.current) return;
-    lastSignalRef.current = externalOpenSignal;
     if (!api || !state) return;
+    lastSignalRef.current = externalOpenSignal;
     setLocalError(null);
     setOpen(true);
     const hasUpdate = Boolean(state.status === 'ready-to-restart' || state.stagedUiVersion || state.status === 'downloading' || state.availableUi || state.nativeUpdate);
@@ -205,7 +217,7 @@ export function HotUpdateControl({
     onSummaryChange({ label, hasUpdate, isReady: ready });
   }, [onSummaryChange, state]);
 
-  if (!api || !state) return <WindowCloseDialog />;
+  if (!api || !state) return suppressCloseDialog ? null : <WindowCloseDialog />;
 
   const isReady = Boolean(state.status === 'ready-to-restart' || state.stagedUiVersion);
   const isDownloading = state.status === 'downloading';
@@ -213,7 +225,7 @@ export function HotUpdateControl({
   const hasActionableUpdate = Boolean(isReady || isDownloading || state.availableUi || state.nativeUpdate);
 
   if (variant === 'compact' && !hasActionableUpdate && !open) {
-    return <WindowCloseDialog />;
+    return suppressCloseDialog ? null : <WindowCloseDialog />;
   }
 
   const runAction = async (
@@ -554,7 +566,7 @@ export function HotUpdateControl({
         </DesktopDialog>
       )}
 
-      <WindowCloseDialog onPrefChanged={(next) => setClosePref(next)} />
+      {!suppressCloseDialog && <WindowCloseDialog onPrefChanged={(next) => setClosePref(next)} />}
     </>
   );
 }

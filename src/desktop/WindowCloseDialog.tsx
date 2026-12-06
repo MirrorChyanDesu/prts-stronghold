@@ -16,7 +16,7 @@ export function WindowCloseDialog({ onPrefChanged }: WindowCloseDialogProps) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!api) return;
+    if (!api || typeof api.onRequest !== 'function') return;
     const unsubscribe = api.onRequest(() => {
       setRemember(false);
       setBusy(false);

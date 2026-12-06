@@ -149,11 +149,11 @@ export function useReportPersistence({
     }
   }, [storeApi]);
 
-  // 2. 历史归档 / 手动改名 / 席位确认立刻落盘
+  // 2. 历史归档 / 手动改名 / 席位确认立刻落盘（仅监听 records.history，避免 4Hz live 包触发全量扫描）
   useEffect(() => {
     if (disabled) return;
     if (!storeApi) {
-      saveFallbackRecords(records);
+      saveFallbackRecords(latestRecordsRef.current);
       return;
     }
     for (const item of records.history) {
@@ -161,7 +161,7 @@ export function useReportPersistence({
         void persistSingle(item);
       }
     }
-  }, [disabled, persistSingle, records, storeApi]);
+  }, [disabled, persistSingle, records.history, storeApi]);
 
   // 3. 实时对局节流落盘（1.2s）+ 退出前兜底刷盘
   useEffect(() => {
@@ -186,7 +186,12 @@ export function useReportPersistence({
         return;
       }
       if (isPersistable(cur.live)) {
-        void storeApi.save({ ...cur.live, storageId: recordStorageId(cur.live) });
+        const id = recordStorageId(cur.live);
+        const fp = fingerprintRecord(cur.live);
+        if (savedFingerprintsRef.current.get(id) !== fp) {
+          savedFingerprintsRef.current.set(id, fp);
+          void storeApi.save({ ...cur.live, storageId: id });
+        }
       }
     };
     window.addEventListener('beforeunload', onUnload);

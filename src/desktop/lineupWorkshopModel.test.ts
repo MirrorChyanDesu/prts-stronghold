@@ -327,10 +327,18 @@ test('assist stage members contribute covenants, retain default skills and displ
   const html = renderToStaticMarkup(createElement(LineupWorkshopView, {
     visible: true, defaultLineup: lineup, defaultSelectedUnitOpId: '赤刃明霄陈', defaultDialog: 'operatorPicker',
   }));
-  const cards = html.match(/<button\b[^>]*class="w-pool-card is-operator[^>]*>[\s\S]*?<\/button>/g) ?? [];
+  const initialCards = html.match(/<button\b[^>]*class="w-pool-card is-operator[^>]*>[\s\S]*?<\/button>/g) ?? [];
   for (const modal of [false, true]) {
-    assert.equal(cards.filter(card => card.includes('is-modal-card') === modal && card.includes('w-assist-badge')).length, 67);
+    assert.equal(initialCards.filter(card => card.includes('is-modal-card') === modal).length, 48);
   }
+  const assistHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true, defaultLineup: lineup, defaultSelectedUnitOpId: '赤刃明霄陈', defaultDialog: 'operatorPicker', defaultOpTierFilter: 'assist',
+  }));
+  const assistCards = assistHtml.match(/<button\b[^>]*class="w-pool-card is-operator[^>]*>[\s\S]*?<\/button>/g) ?? [];
+  for (const modal of [false, true]) {
+    assert.equal(assistCards.filter(card => card.includes('is-modal-card') === modal && card.includes('w-assist-badge')).length, 48);
+  }
+  assert.match(assistHtml, /加载更多干员（已显示 48 \/ 67）/);
   assert.match(html, /class="w-unit-scrim"[^>]*><\/span><span class="w-assist-badge">外援<\/span>/);
   assert.match(html, /官方默认：3技能 · 赤霄·天喟/);
   assert.match(html, /共 211 名可选（含 67 名外援）/);
@@ -652,6 +660,7 @@ test('LineupWorkshopView stage meta editor renders all 1本–6本 buttons, roun
     visible: true,
     defaultStageEditorOpen: true,
     defaultLineup: lineup,
+    defaultOpTierFilter: 5,
   }));
 
   // 1. 阶段属性编辑 推荐本数 1本–6本 全部渲染，且 6本 激活高亮
@@ -734,6 +743,7 @@ test('LineupWorkshopView draggable equip pool, drag payload parser, and operator
     visible: true,
     defaultLineup: lineup,
     defaultDialog: 'operatorPicker',
+    defaultOpTierFilter: 5,
   }));
   assert.match(opPickerHtml, /添加干员 · 3·9-15回合/);
   assert.match(opPickerHtml, /class="w-picker-modal"/);

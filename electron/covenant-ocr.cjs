@@ -44,7 +44,22 @@ const UNIQUE_SINGLE_CHAR_MAP = {
 };
 const SHORTCUT = 'CommandOrControl+Shift+F8';
 const AUTO_POLL_MS = 900;
+const AUTO_POLL_BACKOFF_MS = 2200;
+const AUTO_POLL_IDLE_MS = 4500;
+const AUTO_POLL_BACKOFF_STREAK = 5;
 const MAX_STDOUT = 2 * 1024 * 1024;
+
+const DEFAULT_OCR_CV_CONFIG = Object.freeze({
+  redRatioMin: 0.035,
+  interiorNonDarkMin: 0.45,
+  znccMin: 0.72,
+  znccMarginMin: 0.07,
+  znccMediumMin: 0.56,
+  hdrBandMin: 0.48,
+  screenHdrBandMin: 0.58,
+  screenRedRatioMin: 0.0005,
+  screenRedCellsMin: 8,
+});
 
 const PS_WINRT_OCR_SCRIPT = String.raw`
 $engine = $null
@@ -431,10 +446,11 @@ function measureViewportAnchorsAndHeader(bgra, width, height, vp) {
   };
 }
 
-function looksLikeCovenantScreen(bgra, width, height) {
+function looksLikeCovenantScreen(bgra, width, height, ocrConfig = DEFAULT_OCR_CV_CONFIG) {
   if (!bgra || width < 240 || height < 80 || bgra.length < width * height * 4) {
     return { match: false, mode: 'none', fingerprint: '' };
   }
+  const cfg = ocrConfig && typeof ocrConfig === 'object' ? ocrConfig : DEFAULT_OCR_CV_CONFIG;
   const vp = detectGameViewport(bgra, width, height);
   const { gx, gy, gw, gh } = vp;
   if (gw < 200 || gh < 72) {
@@ -511,14 +527,17 @@ function looksLikeCovenantScreen(bgra, width, height) {
   const redRatio = redTot > 0 ? redPx / redTot : 0;
 
   const isSyntheticCovFixture = nonEmeraldBrightRatio <= 0.01 && warmRatio <= 0.005 && redCells === 0 && cdDarkRatio >= 0.95;
+  const screenHdrBandMin = Number.isFinite(cfg.screenHdrBandMin) ? cfg.screenHdrBandMin : DEFAULT_OCR_CV_CONFIG.screenHdrBandMin;
+  const screenRedCellsMin = Number.isFinite(cfg.screenRedCellsMin) ? cfg.screenRedCellsMin : DEFAULT_OCR_CV_CONFIG.screenRedCellsMin;
+  const screenRedRatioMin = Number.isFinite(cfg.screenRedRatioMin) ? cfg.screenRedRatioMin : DEFAULT_OCR_CV_CONFIG.screenRedRatioMin;
   const isBannedOp = emeraldRatio < 0.028
     && darkRatio >= 0.40
     && darkRatio <= 0.97
     && brightRatio <= 0.14
     && warmRatio <= 0.10
-    && hdrBand >= 0.58
-    && redCells >= 8
-    && redRatio >= 0.0005
+    && hdrBand >= screenHdrBandMin
+    && redCells >= screenRedCellsMin
+    && redRatio >= screenRedRatioMin
     && redRatio <= 0.045
     && hasGameAnchor;
   const isCovOverview = !isBannedOp
@@ -1051,65 +1070,197 @@ function mergeCovenantScanResult(accumulatedStates, nextResult, { forceReset = f
   };
 }
 
-let cachedBanIndex = null;
+let cachedBuiltinBanIndex = null;
+let cachedExternalBanIndex = { filePath: '', mtimeMs: -1, index: null };
+let cachedExternalOcrConfig = { filePath: '', mtimeMs: -1, config: null };
 
-function loadBanIndex() {
-  if (cachedBanIndex) return cachedBanIndex;
-  const raw = require('./operator-ban-index.cjs');
-  const bondGridSize = raw.bondGridSize || 24;
-  const bondDiscRadius = raw.bondDiscRadius || 0.94;
-  const half = bondGridSize / 2;
-  const r2 = bondDiscRadius * bondDiscRadius;
-  const bondDiscMask = [];
-  for (let y = 0; y < bondGridSize; y++) {
-    for (let x = 0; x < bondGridSize; x++) {
-      const dx = (x + 0.5 - half) / half;
-      const dy = (y + 0.5 - half) / half;
-      if (dx * dx + dy * dy <= r2) {
-        bondDiscMask.push(y * bondGridSize + x);
-      }
-    }
+function clampConfigNum(rawVal, min, max, fallback) {
+  if (typeof rawVal === 'boolean' || rawVal === null || rawVal === undefined || rawVal === '') {
+    return fallback;
   }
-  const bondBuf = Buffer.from(raw.bondTemplatesB64, 'base64');
-  const discLen = bondDiscMask.length;
-  const bondTemplates = raw.covenantNames.map((name, idx) => {
-    const vec = new Float32Array(discLen);
-    const base = idx * discLen;
-    let mean = 0;
-    for (let i = 0; i < discLen; i++) {
-      const v = bondBuf.readInt8(base + i);
-      vec[i] = v;
-      mean += v;
-    }
-    mean /= Math.max(1, discLen);
-    let norm = 0;
-    for (let i = 0; i < discLen; i++) {
-      vec[i] -= mean;
-      norm += vec[i] * vec[i];
-    }
-    norm = Math.sqrt(norm) || 1;
-    for (let i = 0; i < discLen; i++) vec[i] /= norm;
-    return { name, vec };
+  const n = Number(rawVal);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function normalizeOcrCvConfig(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return DEFAULT_OCR_CV_CONFIG;
+  return Object.freeze({
+    redRatioMin: clampConfigNum(raw.redRatioMin, 0.005, 0.5, DEFAULT_OCR_CV_CONFIG.redRatioMin),
+    interiorNonDarkMin: clampConfigNum(raw.interiorNonDarkMin, 0.1, 0.95, DEFAULT_OCR_CV_CONFIG.interiorNonDarkMin),
+    znccMin: clampConfigNum(raw.znccMin, 0.3, 0.98, DEFAULT_OCR_CV_CONFIG.znccMin),
+    znccMarginMin: clampConfigNum(raw.znccMarginMin, 0.0, 0.5, DEFAULT_OCR_CV_CONFIG.znccMarginMin),
+    znccMediumMin: clampConfigNum(raw.znccMediumMin, 0.2, 0.95, DEFAULT_OCR_CV_CONFIG.znccMediumMin),
+    hdrBandMin: clampConfigNum(raw.hdrBandMin, 0.1, 0.95, DEFAULT_OCR_CV_CONFIG.hdrBandMin),
+    screenHdrBandMin: clampConfigNum(raw.screenHdrBandMin, 0.1, 0.95, DEFAULT_OCR_CV_CONFIG.screenHdrBandMin),
+    screenRedRatioMin: clampConfigNum(raw.screenRedRatioMin, 0.00005, 0.1, DEFAULT_OCR_CV_CONFIG.screenRedRatioMin),
+    screenRedCellsMin: Math.round(clampConfigNum(raw.screenRedCellsMin, 1, 50, DEFAULT_OCR_CV_CONFIG.screenRedCellsMin)),
   });
+}
 
-  const cardGridSize = raw.cardGridSize || 24;
-  const topRight = raw.cardExclusions?.topRight || { minX: 0.64, maxY: 0.36 };
-  const bottomLeft = raw.cardExclusions?.bottomLeft || { maxX: 0.36, minY: 0.65 };
-  const cardActiveMask = [];
-  for (let y = 0; y < cardGridSize; y++) {
-    const ry = (y + 0.5) / cardGridSize;
-    for (let x = 0; x < cardGridSize; x++) {
-      const rx = (x + 0.5) / cardGridSize;
-      const inTopRight = rx > topRight.minX && ry < topRight.maxY;
-      const inBottomLeft = rx < bottomLeft.maxX && ry > bottomLeft.minY;
-      if (!inTopRight && !inBottomLeft) {
-        cardActiveMask.push(y * cardGridSize + x);
+function loadOcrConfig(activeUiDir) {
+  if (typeof activeUiDir === 'string' && activeUiDir.trim()) {
+    const filePath = path.join(activeUiDir, 'catalog', 'covenant-ocr-config.json');
+    try {
+      const st = fs.statSync(filePath);
+      if (st.isFile()) {
+        if (cachedExternalOcrConfig.filePath === filePath && cachedExternalOcrConfig.mtimeMs === st.mtimeMs && cachedExternalOcrConfig.config) {
+          return cachedExternalOcrConfig.config;
+        }
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const config = normalizeOcrCvConfig(parsed);
+          cachedExternalOcrConfig = { filePath, mtimeMs: st.mtimeMs, config };
+          return config;
+        }
+      }
+    } catch {
+      // fall back to built-in CV thresholds
+    }
+  }
+  return DEFAULT_OCR_CV_CONFIG;
+}
+
+function isValidBanOperatorEntry(op) {
+  return Boolean(
+    op
+    && typeof op === 'object'
+    && !Array.isArray(op)
+    && typeof op.name === 'string'
+    && op.name.trim().length > 0
+    && Number.isInteger(op.tier)
+    && op.tier >= 1
+    && op.tier <= 6
+    && Array.isArray(op.bonds)
+    && op.bonds.every(b => typeof b === 'string' && b.trim().length > 0),
+  );
+}
+
+function getBuiltinBanIndex() {
+  if (!cachedBuiltinBanIndex) {
+    cachedBuiltinBanIndex = buildBanIndexFromRaw(require('./operator-ban-index.cjs'), false);
+  }
+  return cachedBuiltinBanIndex;
+}
+
+function buildBanIndexFromRaw(raw, allowTemplateFallback) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rawCovenants = Array.isArray(raw.covenantNames)
+    ? raw.covenantNames
+    : (Array.isArray(raw.covenants) ? raw.covenants : null);
+  if (!rawCovenants || rawCovenants.length === 0) return null;
+  if (!rawCovenants.every(c => typeof c === 'string' && c.trim().length > 0)) return null;
+  if (!Array.isArray(raw.operators) || raw.operators.length === 0) return null;
+  if (!raw.operators.every(isValidBanOperatorEntry)) return null;
+
+  const hasBondTemplates = typeof raw.bondTemplatesB64 === 'string' && raw.bondTemplatesB64.length > 0;
+  const hasOperatorRgb = typeof raw.operatorRgbB64 === 'string' && raw.operatorRgbB64.length > 0;
+  const builtin = (!hasBondTemplates || !hasOperatorRgb) && allowTemplateFallback
+    ? getBuiltinBanIndex()
+    : null;
+  if ((!hasBondTemplates || !hasOperatorRgb) && !builtin) return null;
+
+  const bondGridSize = hasBondTemplates ? (Number(raw.bondGridSize) || 24) : builtin.bondGridSize;
+  const bondDiscRadius = hasBondTemplates ? (Number(raw.bondDiscRadius) || 0.94) : 0.94;
+  let bondDiscMask;
+  let bondTemplates;
+  if (hasBondTemplates) {
+    const half = bondGridSize / 2;
+    const r2 = bondDiscRadius * bondDiscRadius;
+    bondDiscMask = [];
+    for (let y = 0; y < bondGridSize; y++) {
+      for (let x = 0; x < bondGridSize; x++) {
+        const dx = (x + 0.5 - half) / half;
+        const dy = (y + 0.5 - half) / half;
+        if (dx * dx + dy * dy <= r2) {
+          bondDiscMask.push(y * bondGridSize + x);
+        }
+      }
+    }
+    const bondBuf = Buffer.from(raw.bondTemplatesB64, 'base64');
+    const discLen = bondDiscMask.length;
+    if (discLen <= 0 || bondBuf.length < rawCovenants.length * discLen) return null;
+    bondTemplates = rawCovenants.map((name, idx) => {
+      const vec = new Float32Array(discLen);
+      const base = idx * discLen;
+      let mean = 0;
+      for (let i = 0; i < discLen; i++) {
+        const v = bondBuf.readInt8(base + i);
+        vec[i] = v;
+        mean += v;
+      }
+      mean /= Math.max(1, discLen);
+      let norm = 0;
+      for (let i = 0; i < discLen; i++) {
+        vec[i] -= mean;
+        norm += vec[i] * vec[i];
+      }
+      norm = Math.sqrt(norm) || 1;
+      for (let i = 0; i < discLen; i++) vec[i] /= norm;
+      return { name, vec };
+    });
+  } else {
+    bondDiscMask = builtin.bondDiscMask;
+    const byName = new Map(builtin.bondTemplates.map(t => [t.name, t]));
+    bondTemplates = rawCovenants.map(name => byName.get(name)).filter(Boolean);
+    if (bondTemplates.length === 0) bondTemplates = builtin.bondTemplates;
+  }
+
+  let cardGridSize;
+  let cardActiveMask;
+  let cardByteLen;
+  let operatorRgb;
+  const operators = raw.operators.map((op, idx) => ({
+    name: op.name,
+    ...(typeof op.charId === 'string' ? { charId: op.charId } : {}),
+    tier: op.tier,
+    bonds: [...op.bonds],
+    idx,
+  }));
+
+  if (hasOperatorRgb) {
+    cardGridSize = Number(raw.cardGridSize) || 24;
+    const topRight = raw.cardExclusions?.topRight || { minX: 0.64, maxY: 0.36 };
+    const bottomLeft = raw.cardExclusions?.bottomLeft || { maxX: 0.36, minY: 0.65 };
+    cardActiveMask = [];
+    for (let y = 0; y < cardGridSize; y++) {
+      const ry = (y + 0.5) / cardGridSize;
+      for (let x = 0; x < cardGridSize; x++) {
+        const rx = (x + 0.5) / cardGridSize;
+        const inTopRight = rx > topRight.minX && ry < topRight.maxY;
+        const inBottomLeft = rx < bottomLeft.maxX && ry > bottomLeft.minY;
+        if (!inTopRight && !inBottomLeft) {
+          cardActiveMask.push(y * cardGridSize + x);
+        }
+      }
+    }
+    cardByteLen = cardActiveMask.length * 3;
+    const decodedRgb = Buffer.from(raw.operatorRgbB64, 'base64');
+    if (cardByteLen <= 0 || decodedRgb.length < operators.length * cardByteLen) return null;
+    operatorRgb = new Uint8Array(decodedRgb);
+  } else {
+    cardGridSize = builtin.cardGridSize;
+    cardActiveMask = builtin.cardActiveMask;
+    cardByteLen = builtin.cardByteLen;
+    operatorRgb = new Uint8Array(operators.length * cardByteLen);
+    const byCharId = new Map();
+    const byName = new Map();
+    for (const bOp of builtin.operators) {
+      if (bOp.charId) byCharId.set(bOp.charId, bOp.idx);
+      byName.set(bOp.name, bOp.idx);
+    }
+    for (let i = 0; i < operators.length; i++) {
+      const op = operators[i];
+      const matchIdx = (op.charId && byCharId.has(op.charId))
+        ? byCharId.get(op.charId)
+        : byName.get(op.name);
+      if (matchIdx !== undefined) {
+        const srcOff = matchIdx * cardByteLen;
+        operatorRgb.set(builtin.operatorRgb.subarray(srcOff, srcOff + cardByteLen), i * cardByteLen);
       }
     }
   }
 
-  const operatorRgb = new Uint8Array(Buffer.from(raw.operatorRgbB64, 'base64'));
-  const operators = raw.operators.map((op, idx) => ({ ...op, idx }));
   const bucketMap = new Map();
   for (const op of operators) {
     for (const bond of op.bonds) {
@@ -1123,20 +1274,47 @@ function loadBanIndex() {
     }
   }
 
-  cachedBanIndex = {
-    version: raw.version,
-    covenantNames: raw.covenantNames,
+  const coreSet = Array.isArray(raw.coreCovenants) && raw.coreCovenants.length > 0
+    ? new Set(raw.coreCovenants.filter(c => typeof c === 'string' && c.trim().length > 0))
+    : CORE_SET;
+
+  return {
+    version: typeof raw.version === 'string' ? raw.version : 'hot-update',
+    covenantNames: [...rawCovenants],
+    coreSet,
     bondGridSize,
     bondDiscMask,
     bondTemplates,
     cardGridSize,
     cardActiveMask,
-    cardByteLen: cardActiveMask.length * 3,
+    cardByteLen,
     operators,
     operatorRgb,
     bucketMap,
   };
-  return cachedBanIndex;
+}
+
+function loadBanIndex(activeUiDir) {
+  if (typeof activeUiDir === 'string' && activeUiDir.trim()) {
+    const filePath = path.join(activeUiDir, 'catalog', 'operator-ban-index.json');
+    try {
+      const st = fs.statSync(filePath);
+      if (st.isFile()) {
+        if (cachedExternalBanIndex.filePath === filePath && cachedExternalBanIndex.mtimeMs === st.mtimeMs && cachedExternalBanIndex.index) {
+          return cachedExternalBanIndex.index;
+        }
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        const built = buildBanIndexFromRaw(parsed, true);
+        if (built) {
+          cachedExternalBanIndex = { filePath, mtimeMs: st.mtimeMs, index: built };
+          return built;
+        }
+      }
+    } catch {
+      // fall back to built-in ban index
+    }
+  }
+  return getBuiltinBanIndex();
 }
 
 function classifyCardTierBgra(bgra, width, height, cardX, cardY, cardW, cardH) {
@@ -1453,7 +1631,8 @@ function solveBucketForCovenant(covenant, tier, cards, knownBannedSet, knownActi
   const allPool = index.bucketMap.get(`${covenant}:${tier}`) || [];
   if (!allPool.length || !cards.length) return [];
   const k = cards.length;
-  const isCoreSection = CORE_SET.has(covenant);
+  const coreSet = index.coreSet || CORE_SET;
+  const isCoreSection = coreSet.has(covenant);
 
   if (isCoreSection) {
     // Rule 1: Full bucket -> 100% deterministic
@@ -1465,7 +1644,7 @@ function solveBucketForCovenant(covenant, tier, cards, knownBannedSet, knownActi
     const confirmed = [];
     const uncertain = [];
     for (const op of allPool) {
-      const otherCores = op.bonds.filter(b => CORE_SET.has(b) && b !== covenant);
+      const otherCores = op.bonds.filter(b => coreSet.has(b) && b !== covenant);
       if (otherCores.length === 0) {
         confirmed.push(op);
       } else if (otherCores.some(c2 => knownActiveSet.has(c2))) {
@@ -1483,7 +1662,7 @@ function solveBucketForCovenant(covenant, tier, cards, knownBannedSet, knownActi
 
   // Secondary covenant section:
   // Secondary-covenant bans target pure-secondary operators (no core bond); multi-secondary ops survive if another bond is active.
-  const pureSubPool = allPool.filter(op => !op.bonds.some(b => CORE_SET.has(b)));
+  const pureSubPool = allPool.filter(op => !op.bonds.some(b => coreSet.has(b)));
   if (pureSubPool.length > 0 && k <= pureSubPool.length) {
     if (k === pureSubPool.length) return pureSubPool;
     const confirmed = [];
@@ -1510,7 +1689,7 @@ function solveBucketForCovenant(covenant, tier, cards, knownBannedSet, knownActi
   const uncertain = [];
   for (const op of allPool) {
     if (pureSubPool.includes(op)) continue;
-    const cores = op.bonds.filter(b => CORE_SET.has(b));
+    const cores = op.bonds.filter(b => coreSet.has(b));
     if (cores.some(c2 => knownActiveSet.has(c2))) continue;
     if (cores.length > 0 && cores.every(c2 => knownBannedSet.has(c2))) confirmed.push(op);
     else uncertain.push(op);
@@ -1633,8 +1812,10 @@ function measureCardSlotRedAndInterior(bgra, width, height, cardX, cardY, cardW,
   };
 }
 
-function calibrateBanGridCol0X(bgra, width, height, vp, rowBands, cardW, cardH, colPitch) {
+function calibrateBanGridCol0X(bgra, width, height, vp, rowBands, cardW, cardH, colPitch, ocrConfig = DEFAULT_OCR_CV_CONFIG) {
   const { gx, gw, gh } = vp;
+  const redRatioMin = Number.isFinite(ocrConfig?.redRatioMin) ? ocrConfig.redRatioMin : DEFAULT_OCR_CV_CONFIG.redRatioMin;
+  const interiorNonDarkMin = Number.isFinite(ocrConfig?.interiorNonDarkMin) ? ocrConfig.interiorNonDarkMin : DEFAULT_OCR_CV_CONFIG.interiorNonDarkMin;
   const defaultCol0X = gx + 0.2427 * gh;
   const minCol0X = Math.max(gx + Math.round(0.16 * gh), Math.round(defaultCol0X - 0.08 * gh));
   const maxCol0X = Math.min(gx + Math.round(gw * 0.28), Math.round(defaultCol0X + 0.08 * gh));
@@ -1668,7 +1849,7 @@ function calibrateBanGridCol0X(bgra, width, height, vp, rowBands, cardW, cardH, 
         const cx = candX0 + c * colPitch;
         if (cx + cardW >= width) break;
         const m = measureCardSlotRedAndInterior(bgra, width, height, cx, yStart, cardW, cardH);
-        if (m.redRatio >= 0.035 && m.interiorNonDark >= 0.45) {
+        if (m.redRatio >= redRatioMin && m.interiorNonDark >= interiorNonDarkMin) {
           score += 1.0 + Math.min(0.25, m.redRatio);
         }
       }
@@ -1746,8 +1927,9 @@ function evaluateBannedOperatorsScreen(lines, bgra, width, height, options = {})
   const vp = detectGameViewport(bgra, width, height);
   const { gx, gy, gw, gh } = vp;
   if (gw < 240 || gh < 120) return empty;
+  const ocrConfig = options.ocrConfig || loadOcrConfig(options.activeUiDir);
   const anchors = measureViewportAnchorsAndHeader(bgra, width, height, vp);
-  if (anchors.hdrBand < 0.48) return empty;
+  if (anchors.hdrBand < ocrConfig.hdrBandMin) return empty;
 
   const cardW = 0.1236 * gh;
   const cardH = 0.1289 * gh;
@@ -1806,8 +1988,8 @@ function evaluateBannedOperatorsScreen(lines, bgra, width, height, options = {})
   });
   if (!validRowBands.length) return empty;
 
-  const col0X = calibrateBanGridCol0X(bgra, width, height, vp, validRowBands, cardW, cardH, colPitch);
-  const index = loadBanIndex();
+  const col0X = calibrateBanGridCol0X(bgra, width, height, vp, validRowBands, cardW, cardH, colPitch, ocrConfig);
+  const index = options.index || loadBanIndex(options.activeUiDir);
 
   // Detect occupied slots per row
   const rowEntries = [];
@@ -1827,11 +2009,11 @@ function evaluateBannedOperatorsScreen(lines, bgra, width, height, options = {})
     const occupied = [];
     for (let c = 0; c < slotMetrics.length; c++) {
       const m = slotMetrics[c];
-      const directHit = m.redRatio >= 0.035 && m.interiorNonDark >= 0.45;
+      const directHit = m.redRatio >= ocrConfig.redRatioMin && m.interiorNonDark >= ocrConfig.interiorNonDarkMin;
       // Resilient fallback if mouse cursor completely occludes red badge on a middle slot while next slot is occupied
       const nextOccupied = c + 1 < slotMetrics.length
-        && slotMetrics[c + 1].redRatio >= 0.035
-        && slotMetrics[c + 1].interiorNonDark >= 0.45;
+        && slotMetrics[c + 1].redRatio >= ocrConfig.redRatioMin
+        && slotMetrics[c + 1].interiorNonDark >= ocrConfig.interiorNonDarkMin;
       const cursorOccludedHit = !directHit && nextOccupied && m.interiorNonDark >= 0.62 && m.whiteRatio >= 0.08;
       if (directHit || cursorOccludedHit) {
         occupied.push(m);
@@ -1862,8 +2044,8 @@ function evaluateBannedOperatorsScreen(lines, bgra, width, height, options = {})
       h.cy >= row.yStart + 0.03 * gh && h.cy <= row.yStart + 0.175 * gh
     ));
     const znccMargin = badge.score - badge.runnerUp;
-    const strongBadge = badge.discStd >= 14 && badge.score >= 0.72 && znccMargin >= 0.07;
-    const mediumBadge = badge.discStd >= 14 && badge.score >= 0.56;
+    const strongBadge = badge.discStd >= 14 && badge.score >= ocrConfig.znccMin && znccMargin >= ocrConfig.znccMarginMin;
+    const mediumBadge = badge.discStd >= 14 && badge.score >= ocrConfig.znccMediumMin;
 
     let resolvedCovenant = '';
     let idSource = '';
@@ -1898,7 +2080,7 @@ function evaluateBannedOperatorsScreen(lines, bgra, width, height, options = {})
 
   // Final screen identity guard
   const screenConfirmed = hasBannedOpHeader
-    || (totalCards >= 2 && bestSectionZncc >= 0.72 && anchors.hasGameAnchor);
+    || (totalCards >= 2 && bestSectionZncc >= ocrConfig.znccMin && anchors.hasGameAnchor);
   if (!screenConfirmed || sections.length === 0) return empty;
 
   // Build card observations (tier + masked 24x24 RGB descriptor) per section
@@ -2208,12 +2390,14 @@ function installCovenantOcr({
   isSingleDisplay,
   getExcludedWindowHandles,
   getExcludedDisplayIds,
+  getGameWindowState,
+  getActiveUiDir,
   captureSettleMs = 80,
   windowCaptureRetryMs = captureSettleMs > 0 ? 40 : 0,
   autoPollMs = AUTO_POLL_MS,
   fastRetryMs = autoPollMs <= 5000 ? Math.min(350, Math.max(120, Math.floor(autoPollMs * 0.4))) : 0,
   missCooldownMs = 2800,
-  warmupMs = ocrRunner ? 0 : 1500,
+  warmupMs = ocrRunner ? 0 : 8000,
 }) {
   const runner = ocrRunner || createWinRtOcrRunner();
   let disposed = false;
@@ -2229,14 +2413,63 @@ function installCovenantOcr({
   let lastIncompleteFingerprint = '';
   let lastAutoAppliedSignature = '';
   let nonGateStreak = 0;
+  let lastGameWindowIdle = false;
   let rearmedAfterLeave = false;
   let sessionSeq = 0;
   let currentSessionId = '';
   const accumulatedStates = new Map();
   const cachedBanSections = new Map();
-  let pollTimer;
-  let warmupTimer;
+  let pollTimer = null;
+  let warmupTimer = null;
   let fastRetryTimer = null;
+
+  function resolveActiveUiDir() {
+    if (typeof getActiveUiDir !== 'function') return null;
+    try {
+      const dir = getActiveUiDir();
+      return typeof dir === 'string' && dir.trim() ? dir : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function safeGetGameWindowState() {
+    if (typeof getGameWindowState !== 'function') return null;
+    try {
+      const info = getGameWindowState();
+      return info && typeof info === 'object' ? info : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function computeNextPollDelayMs() {
+    if (lastGameWindowIdle) {
+      return Math.max(autoPollMs, AUTO_POLL_IDLE_MS);
+    }
+    if (nonGateStreak >= AUTO_POLL_BACKOFF_STREAK) {
+      return Math.max(autoPollMs, AUTO_POLL_BACKOFF_MS);
+    }
+    return autoPollMs;
+  }
+
+  function clearPollTimer() {
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function scheduleNextPoll() {
+    clearPollTimer();
+    if (disposed || !autoPollEnabled) return;
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      if (disposed || !autoPollEnabled) return;
+      void pollOnce(false);
+    }, computeNextPollDelayMs());
+    pollTimer.unref?.();
+  }
 
   function ensureSession(forceNew = false) {
     if (forceNew || !currentSessionId) {
@@ -2278,7 +2511,7 @@ function installCovenantOcr({
     if (cachedBanSections.size === 0) {
       return { bannedOperators: [], bannedOperatorsByCovenant: {}, bannedSectionsSeen: [] };
     }
-    return solveSectionBuckets(cachedBanSections, accumulatedStates);
+    return solveSectionBuckets(cachedBanSections, accumulatedStates, loadBanIndex(resolveActiveUiDir()));
   }
 
   function buildAccumulatedCovenantSummary(nextResult = null) {
@@ -2546,7 +2779,7 @@ function installCovenantOcr({
 
   async function captureForAutoPoll(
     thumbnailSize = { width: 1920, height: 1080 },
-    { preferredSourceKey = '', isFastRetry = false, isAutoSupplement = false } = {},
+    { preferredSourceKey = '', isFastRetry = false, isAutoSupplement = false, winInfo } = {},
   ) {
     const excludedDisplayIds = collectExcludedDisplayIds();
     if (typeof isSingleDisplay !== 'function' || Boolean(isSingleDisplay())) {
@@ -2554,6 +2787,7 @@ function installCovenantOcr({
       return captureGameOrScreen(excludedDisplayIds.size === 0, thumbnailSize);
     }
     // 多屏快路径：Win11 下遍历 30+ 窗口需 1.5~3.5s，而抓屏仅 ~40ms；排除 PRTS 所在屏并逐屏扫描避免前屏遮蔽后屏
+    const ocrConfig = loadOcrConfig(resolveActiveUiDir());
     const screens = await desktopCapturer.getSources({
       types: ['screen'],
       thumbnailSize,
@@ -2577,7 +2811,7 @@ function installCovenantOcr({
       if (!size || size.width < 240 || size.height < 80) continue;
       const bgra = typeof s.thumbnail.toBitmap === 'function' ? s.thumbnail.toBitmap() : null;
       if (!bgra || isBlankOrBlackBgra(bgra, size.width, size.height)) continue;
-      const gate = looksLikeCovenantScreen(bgra, size.width, size.height);
+      const gate = looksLikeCovenantScreen(bgra, size.width, size.height, ocrConfig);
       if (!gate.match) continue;
       if (!preferredSourceKey || sourceKey !== preferredSourceKey) {
         if (!isFastRetry && !isAutoSupplement) {
@@ -2603,7 +2837,14 @@ function installCovenantOcr({
     }
     if (validSuppressed) return validSuppressed;
     if (disposed) return null;
-    // 无屏幕直接命中时回退至游戏窗口抓帧
+    if (typeof getGameWindowState === 'function') {
+      const info = winInfo !== undefined ? winInfo : safeGetGameWindowState();
+      if (info?.detected === true && info?.occluded === true) {
+        return captureGameOrScreen(false, thumbnailSize);
+      }
+      return null;
+    }
+    // 无屏幕直接命中时回退至游戏窗口抓帧（未注入 getGameWindowState 时的兼容回退）
     return captureGameOrScreen(false, thumbnailSize);
   }
 
@@ -2650,11 +2891,12 @@ function installCovenantOcr({
     const compactText = flatText.replace(/\s+/g, '');
     const hasBannedOpHeader = /本局禁用干员|禁用干员/.test(compactText);
     const hasOverviewHeader = /核心盟约|附加盟约/.test(compactText);
+    const activeUiDir = resolveActiveUiDir();
 
     let triedBanEval = false;
     if (hasBannedOpHeader || (gateMode === 'banned_operators' && !hasOverviewHeader)) {
       triedBanEval = true;
-      const banRes = evaluateBannedOperatorsScreen(lines, bgra, width, height, { knownStates: accumulatedStates });
+      const banRes = evaluateBannedOperatorsScreen(lines, bgra, width, height, { knownStates: accumulatedStates, activeUiDir });
       if (banRes.isBannedOperatorsScreen && !banRes.routeToOverview) {
         return { scanMode: 'banned_operators', ...banRes };
       }
@@ -2662,7 +2904,7 @@ function installCovenantOcr({
 
     const ovRes = evaluateOcrLines(lines, bgra, width, height, { allowPartialQuickComplete });
     if (!triedBanEval && ovRes.seenCovenants.length === 0 && !hasOverviewHeader) {
-      const banRes = evaluateBannedOperatorsScreen(lines, bgra, width, height, { knownStates: accumulatedStates });
+      const banRes = evaluateBannedOperatorsScreen(lines, bgra, width, height, { knownStates: accumulatedStates, activeUiDir });
       if (banRes.isBannedOperatorsScreen && banRes.sectionsSeen.length > 0) {
         return { scanMode: 'banned_operators', ...banRes };
       }
@@ -2676,7 +2918,7 @@ function installCovenantOcr({
       throw new Error('画面尺寸过小，请展开游戏窗口后重试。');
     }
     const bgra = nativeImg.toBitmap();
-    const gate = looksLikeCovenantScreen(bgra, size.width, size.height);
+    const gate = looksLikeCovenantScreen(bgra, size.width, size.height, loadOcrConfig(resolveActiveUiDir()));
     const encodedImg = encodeImageForOcr(nativeImg);
     const ocr = await runner.recognizePng(encodedImg);
     return evaluateRecognizedFrame(ocr.lines, bgra, size.width, size.height, {
@@ -2707,11 +2949,25 @@ function installCovenantOcr({
     let emittedAutoScanning = false;
     let publishedFinal = false;
     let prevStableState = null;
-    const run = (async () => {
+    let finishedSync = false;
+    let run = null;
+    run = (async () => {
       try {
+        const winInfo = safeGetGameWindowState();
+        if (winInfo && winInfo.detected === false) {
+          lastGameWindowIdle = true;
+          handleNonGateTick();
+          return;
+        }
+        lastGameWindowIdle = false;
+        if (winInfo && winInfo.minimized === true) {
+          handleNonGateTick();
+          return;
+        }
+        const ocrConfig = loadOcrConfig(resolveActiveUiDir());
         const isAutoSupplement = !rearmedAfterLeave && accumulatedStates.size > 0 && !state.complete;
         // Stage 1：极轻量 320×180 缩略图门控，日常带宽降低 ~97%，未命中时不抓 1080p
-        const thumbCaptured = await captureForAutoPoll({ width: 320, height: 180 }, { isFastRetry, isAutoSupplement });
+        const thumbCaptured = await captureForAutoPoll({ width: 320, height: 180 }, { isFastRetry, isAutoSupplement, winInfo });
         if (disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
         if (!thumbCaptured) {
           handleNonGateTick();
@@ -2724,7 +2980,7 @@ function installCovenantOcr({
         const thumbSize = thumbCaptured.size || thumbCaptured.image.getSize();
         if (thumbSize.width < 240 || thumbSize.height < 80) return;
         const thumbBgra = thumbCaptured.bgra || thumbCaptured.image.toBitmap();
-        const gate = thumbCaptured.gate || looksLikeCovenantScreen(thumbBgra, thumbSize.width, thumbSize.height);
+        const gate = thumbCaptured.gate || looksLikeCovenantScreen(thumbBgra, thumbSize.width, thumbSize.height, ocrConfig);
         if (!gate.match) {
           handleNonGateTick();
           return;
@@ -2758,7 +3014,7 @@ function installCovenantOcr({
         // Stage 2：屏优先快路径抓 1080p（优先锁定 Stage 1 命中的屏幕），未命中时回退游戏窗口，后台轮询始终保持窗口可见。
         const captured = await captureForAutoPoll(
           { width: 1920, height: 1080 },
-          { preferredSourceKey: sourceKey, isFastRetry, isAutoSupplement },
+          { preferredSourceKey: sourceKey, isFastRetry, isAutoSupplement, winInfo },
         );
         if (!captured || captured.suppressed || disposed || !autoPollEnabled || mainWindow.isDestroyed() || seqAtStart !== manualRequestSeq) return;
         const size = captured.size || captured.image.getSize();
@@ -2962,6 +3218,7 @@ function installCovenantOcr({
       } catch {
         // 后台静默探测忽略瞬时失败，不影响前台体验
       } finally {
+        finishedSync = true;
         if (emittedAutoScanning && !publishedFinal && !disposed && seqAtStart === manualRequestSeq) {
           publish(prevStableState);
         }
@@ -2969,9 +3226,14 @@ function installCovenantOcr({
         if (shouldFastRetry && seqAtStart === manualRequestSeq) {
           scheduleFastRetry();
         }
+        if (!disposed && autoPollEnabled) {
+          scheduleNextPoll();
+        }
       }
     })();
-    pollPromise = run;
+    if (!finishedSync) {
+      pollPromise = run;
+    }
     return run;
   }
 
@@ -2986,6 +3248,7 @@ function installCovenantOcr({
     autoIncompleteCount = 0;
     lastIncompleteFingerprint = '';
     nonGateStreak = 0;
+    lastGameWindowIdle = false;
     const id = randomUUID();
     const singleScreen = mode !== 'clipboard' && typeof isSingleDisplay === 'function' && Boolean(isSingleDisplay());
     publish({
@@ -3124,6 +3387,9 @@ function installCovenantOcr({
       });
     } finally {
       manualBusy = false;
+      if (!disposed && autoPollEnabled) {
+        scheduleNextPoll();
+      }
     }
   }
 
@@ -3134,7 +3400,10 @@ function installCovenantOcr({
       autoIncompleteCount = 0;
       lastIncompleteFingerprint = '';
       nonGateStreak = 0;
+      lastGameWindowIdle = false;
+      scheduleNextPoll();
     } else {
+      clearPollTimer();
       clearFastRetry();
       sourceMissCooldownUntil.clear();
     }
@@ -3150,7 +3419,11 @@ function installCovenantOcr({
     lastIncompleteFingerprint = '';
     lastAutoAppliedSignature = '';
     nonGateStreak = 0;
+    lastGameWindowIdle = false;
     clearSessionAccumulators();
+    if (!disposed && autoPollEnabled) {
+      scheduleNextPoll();
+    }
     return publish({
       id: '',
       status: 'idle',
@@ -3195,8 +3468,7 @@ function installCovenantOcr({
     }
   }
 
-  pollTimer = setInterval(() => { void pollOnce(); }, autoPollMs);
-  pollTimer.unref?.();
+  scheduleNextPoll();
   if (warmupMs > 0 && typeof runner.warmup === 'function') {
     warmupTimer = setTimeout(() => {
       if (!disposed) {
@@ -3208,10 +3480,11 @@ function installCovenantOcr({
 
   return {
     pollOnce: () => pollOnce(false),
+    getPollIntervalMs: () => computeNextPollDelayMs(),
     dispose() {
       disposed = true;
       clearFastRetry();
-      clearInterval(pollTimer);
+      clearPollTimer();
       clearTimeout(warmupTimer);
       runner.stop();
       try { globalShortcut?.unregister(SHORTCUT); } catch { /* ignore */ }
@@ -3224,7 +3497,10 @@ module.exports = {
   CORE_COVENANTS,
   SUB_COVENANTS,
   COVENANT_NAMES,
+  DEFAULT_OCR_CV_CONFIG,
   PS_WINRT_OCR_SCRIPT,
+  loadBanIndex,
+  loadOcrConfig,
   classifyCircleBgra,
   classifyBadgeBgra,
   isBlankOrBlackBgra,

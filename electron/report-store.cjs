@@ -41,11 +41,25 @@ function atomicWriteJson(filePath, data) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
   const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data), 'utf8');
+  fs.writeFileSync(tmpPath, typeof data === 'string' ? data : JSON.stringify(data), 'utf8');
   try {
     fs.renameSync(tmpPath, filePath);
   } catch (err) {
     try { fs.rmSync(tmpPath, { force: true }); } catch {}
+    throw err;
+  }
+}
+
+async function atomicWriteJsonAsync(filePath, data) {
+  const dir = path.dirname(filePath);
+  const content = typeof data === 'string' ? data : JSON.stringify(data);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  await fs.promises.writeFile(tmpPath, content, 'utf8');
+  try {
+    await fs.promises.rename(tmpPath, filePath);
+  } catch (err) {
+    try { await fs.promises.rm(tmpPath, { force: true }); } catch {}
     throw err;
   }
 }
@@ -57,31 +71,135 @@ function verifyWritableDir(dirPath) {
   fs.rmSync(probe, { force: true });
 }
 
-function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_REPORTS }) {
+function parseStoredRecordPayload(file, rawText) {
+  const parsed = JSON.parse(rawText);
+  const rec = parsed && typeof parsed === 'object' && parsed.record ? parsed.record : parsed;
+  if (!rec || typeof rec !== 'object' || !rec.report || typeof rec.report !== 'object') return null;
+  const seenAt = Number(rec.seenAt);
+  if (!Number.isFinite(seenAt) || seenAt <= 0) return null;
+  const storageId = file.replace(/\.json$/, '');
+  return {
+    key: `saved:${storageId}`,
+    storageId,
+    label: typeof rec.label === 'string' && rec.label.trim() ? rec.label : '本地战报',
+    seenAt: Math.trunc(seenAt),
+    report: rec.report,
+    ...(rec.manualNames && typeof rec.manualNames === 'object' ? { manualNames: rec.manualNames } : {}),
+    ...(typeof rec.manualSelfSeat === 'number' ? { manualSelfSeat: rec.manualSelfSeat } : {}),
+  };
+}
+
+function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_REPORTS, asyncIo = false }) {
   const configFile = path.join(userDataDir, 'report-storage.json');
+  const resolvedDefaultDir = path.resolve(defaultDir);
+
+  let customDirLoaded = false;
+  let cachedCustomDir = null;
+  let cachedRecords = null;
+  let cachedRecordsDir = '';
+  let warmCachePromise = null;
+  let cacheEpoch = 0;
+
+  // Per-file serialized async write/unlink queue + pending map for safe sync flush on quit/migration
+  const fileOpQueues = new Map();
+  const pendingFileOps = new Map();
+  let fileOpSeq = 0;
+
+  function fileKey(filePath) {
+    return path.resolve(filePath).toLowerCase();
+  }
+
+  function enqueueFileOp(filePath, opSpec) {
+    const key = fileKey(filePath);
+    const seq = ++fileOpSeq;
+    const entry = { ...opSpec, filePath, seq };
+    pendingFileOps.set(key, entry);
+    const prev = fileOpQueues.get(key) || Promise.resolve();
+    const next = prev.catch(() => {}).then(async () => {
+      // Skip stale superseded write or already synchronously flushed op
+      const latest = pendingFileOps.get(key);
+      if (!latest || latest.seq !== seq) return;
+      try {
+        if (entry.kind === 'write') {
+          await atomicWriteJsonAsync(filePath, entry.serialized);
+        } else if (entry.kind === 'delete') {
+          await fs.promises.rm(filePath, { force: true });
+        }
+      } catch {
+        // Ignore individual background I/O errors to avoid crashing main process
+      } finally {
+        const current = pendingFileOps.get(key);
+        if (current && current.seq === seq) {
+          pendingFileOps.delete(key);
+        }
+      }
+    });
+    const tracked = next.finally(() => {
+      if (fileOpQueues.get(key) === tracked) {
+        fileOpQueues.delete(key);
+      }
+    });
+    fileOpQueues.set(key, tracked);
+    return tracked;
+  }
+
+  async function flush() {
+    while (fileOpQueues.size > 0) {
+      await Promise.all([...fileOpQueues.values()]);
+    }
+  }
+
+  function flushSync() {
+    if (pendingFileOps.size === 0) return;
+    const entries = [...pendingFileOps.entries()];
+    pendingFileOps.clear();
+    for (const [, entry] of entries) {
+      try {
+        if (entry.kind === 'write') {
+          atomicWriteJson(entry.filePath, entry.serialized);
+        } else if (entry.kind === 'delete') {
+          if (fs.existsSync(entry.filePath)) {
+            fs.rmSync(entry.filePath, { force: true });
+          }
+        }
+      } catch {
+        // Ignore individual flush errors on quit
+      }
+    }
+  }
 
   function readCustomDir() {
+    if (customDirLoaded) return cachedCustomDir;
+    customDirLoaded = true;
     try {
-      if (!fs.existsSync(configFile)) return null;
+      if (!fs.existsSync(configFile)) {
+        cachedCustomDir = null;
+        return null;
+      }
       const parsed = JSON.parse(fs.readFileSync(configFile, 'utf8'));
       if (parsed && typeof parsed.customDir === 'string' && parsed.customDir.trim()) {
-        return path.resolve(parsed.customDir.trim());
+        cachedCustomDir = path.resolve(parsed.customDir.trim());
+        return cachedCustomDir;
       }
     } catch {}
+    cachedCustomDir = null;
     return null;
   }
 
   function writeCustomDir(customDir) {
+    const resolved = customDir ? path.resolve(customDir) : null;
     atomicWriteJson(configFile, {
       schemaVersion: 1,
-      customDir: customDir ? path.resolve(customDir) : null,
+      customDir: resolved,
       updatedAt: new Date().toISOString(),
     });
+    customDirLoaded = true;
+    cachedCustomDir = resolved;
   }
 
   function activeDir() {
     const custom = readCustomDir();
-    return custom || path.resolve(defaultDir);
+    return custom || resolvedDefaultDir;
   }
 
   function listReportFiles(dir) {
@@ -92,24 +210,37 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
       .map((entry) => entry.name);
   }
 
-  function getConfig() {
+  function buildConfig(dir, count) {
     const custom = readCustomDir();
-    const dir = custom || path.resolve(defaultDir);
-    let count = 0;
-    try {
-      count = listReportFiles(dir).length;
-    } catch {}
     return {
       dir,
-      defaultDir: path.resolve(defaultDir),
-      isCustom: Boolean(custom && path.resolve(custom).toLowerCase() !== path.resolve(defaultDir).toLowerCase()),
+      defaultDir: resolvedDefaultDir,
+      isCustom: Boolean(custom && path.resolve(custom).toLowerCase() !== resolvedDefaultDir.toLowerCase()),
       count,
       maxCount: maxReports,
     };
   }
 
-  function loadRecords() {
+  function getConfig() {
     const dir = activeDir();
+    if (cachedRecords !== null && cachedRecordsDir === dir) {
+      return buildConfig(dir, cachedRecords.length);
+    }
+    let count = 0;
+    try {
+      count = listReportFiles(dir).length;
+    } catch {}
+    return buildConfig(dir, count);
+  }
+
+  function invalidateCache() {
+    cacheEpoch += 1;
+    cachedRecords = null;
+    cachedRecordsDir = '';
+    warmCachePromise = null;
+  }
+
+  function loadRecordsFromDiskSync(dir) {
     try { fs.mkdirSync(dir, { recursive: true }); } catch {}
     const files = listReportFiles(dir);
     const records = [];
@@ -118,33 +249,105 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
       try {
         const stat = fs.statSync(fullPath);
         if (stat.size <= 0 || stat.size > MAX_RECORD_BYTES) continue;
-        const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
-        const rec = parsed && typeof parsed === 'object' && parsed.record ? parsed.record : parsed;
-        if (!rec || typeof rec !== 'object' || !rec.report || typeof rec.report !== 'object') continue;
-        const seenAt = Number(rec.seenAt);
-        if (!Number.isFinite(seenAt) || seenAt <= 0) continue;
-        const storageId = file.replace(/\.json$/, '');
-        records.push({
-          key: `saved:${storageId}`,
-          storageId,
-          label: typeof rec.label === 'string' && rec.label.trim() ? rec.label : '本地战报',
-          seenAt: Math.trunc(seenAt),
-          report: rec.report,
-          ...(rec.manualNames && typeof rec.manualNames === 'object' ? { manualNames: rec.manualNames } : {}),
-          ...(typeof rec.manualSelfSeat === 'number' ? { manualSelfSeat: rec.manualSelfSeat } : {}),
-        });
+        const parsed = parseStoredRecordPayload(file, fs.readFileSync(fullPath, 'utf8'));
+        if (parsed) records.push(parsed);
       } catch {
         // Ignore corrupt individual record files so one bad file never breaks history loading.
       }
     }
     records.sort((a, b) => b.seenAt - a.seenAt);
+    return records;
+  }
+
+  async function warmCacheAsync() {
+    const dir = activeDir();
+    if (cachedRecords !== null && cachedRecordsDir === dir) {
+      return cachedRecords;
+    }
+    if (warmCachePromise) return warmCachePromise;
+    const startEpoch = cacheEpoch;
+    const task = (async () => {
+      try {
+        await fs.promises.mkdir(dir, { recursive: true });
+      } catch {}
+      let entries = [];
+      try {
+        entries = await fs.promises.readdir(dir, { withFileTypes: true });
+      } catch {
+        entries = [];
+      }
+      const files = entries
+        .filter((entry) => entry.isFile() && SAFE_FILE_RE.test(entry.name))
+        .map((entry) => entry.name);
+      const loaded = [];
+      for (const file of files) {
+        const fullPath = path.join(dir, file);
+        try {
+          const stat = await fs.promises.stat(fullPath);
+          if (stat.size <= 0 || stat.size > MAX_RECORD_BYTES) continue;
+          const raw = await fs.promises.readFile(fullPath, 'utf8');
+          const parsed = parseStoredRecordPayload(file, raw);
+          if (parsed) loaded.push(parsed);
+        } catch {
+          // Ignore corrupt individual record files
+        }
+      }
+      if (startEpoch !== cacheEpoch || activeDir() !== dir) {
+        return cachedRecords || loaded;
+      }
+      // Merge with any records saved/deleted while async warmup was running
+      const byId = new Map();
+      for (const rec of loaded) {
+        const key = fileKey(path.join(dir, `${rec.storageId}.json`));
+        const pending = pendingFileOps.get(key);
+        if (pending && pending.kind === 'delete') continue;
+        byId.set(rec.storageId, rec);
+      }
+      if (cachedRecords !== null && cachedRecordsDir === dir) {
+        for (const rec of cachedRecords) {
+          byId.set(rec.storageId, rec);
+        }
+      }
+      const merged = [...byId.values()].sort((a, b) => b.seenAt - a.seenAt);
+      cachedRecords = merged;
+      cachedRecordsDir = dir;
+      return cachedRecords;
+    })().finally(() => {
+      if (warmCachePromise === task) warmCachePromise = null;
+    });
+    warmCachePromise = task;
+    return task;
+  }
+
+  function ensureCacheSync(dir) {
+    if (cachedRecords !== null && cachedRecordsDir === dir) {
+      return cachedRecords;
+    }
+    cachedRecords = loadRecordsFromDiskSync(dir);
+    cachedRecordsDir = dir;
+    return cachedRecords;
+  }
+
+  function loadRecords() {
+    const dir = activeDir();
+    const records = ensureCacheSync(dir);
     return {
-      config: { ...getConfig(), count: records.length },
+      config: buildConfig(dir, records.length),
       records: records.slice(0, maxReports),
     };
   }
 
-  function trimOldRecords(dir) {
+  async function loadRecordsAsync() {
+    const dir = activeDir();
+    const records = await warmCacheAsync();
+    const list = Array.isArray(records) ? records : [];
+    return {
+      config: buildConfig(dir, list.length),
+      records: list.slice(0, maxReports),
+    };
+  }
+
+  function trimOldRecordsSync(dir) {
     const files = listReportFiles(dir);
     if (files.length <= maxReports) return;
     const weighted = files.map((file) => {
@@ -161,6 +364,24 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     for (const victim of weighted.slice(maxReports)) {
       try { fs.rmSync(victim.fullPath, { force: true }); } catch {}
     }
+  }
+
+  function upsertInMemoryRecord(dir, storedRecord) {
+    if (cachedRecords === null || cachedRecordsDir !== dir) {
+      if (asyncIo) {
+        cachedRecords = [storedRecord];
+        cachedRecordsDir = dir;
+        void warmCacheAsync().catch(() => {});
+        return [];
+      }
+      return [];
+    }
+    const next = cachedRecords.filter((item) => item.storageId !== storedRecord.storageId);
+    next.push(storedRecord);
+    next.sort((a, b) => b.seenAt - a.seenAt);
+    const evicted = next.length > maxReports ? next.slice(maxReports) : [];
+    cachedRecords = next.slice(0, maxReports);
+    return evicted;
   }
 
   function saveRecord(record) {
@@ -182,33 +403,56 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     if (!filename) return { ok: false, error: 'invalid_storage_id' };
 
     const dir = activeDir();
+    const storedRecord = {
+      key: `saved:${storageId}`,
+      storageId,
+      label: typeof record.label === 'string' && record.label.trim() ? record.label : '本地战报',
+      seenAt: Math.trunc(Number(record.seenAt)),
+      report: record.report,
+      ...(record.manualNames && typeof record.manualNames === 'object' ? { manualNames: record.manualNames } : {}),
+      ...(typeof record.manualSelfSeat === 'number' ? { manualSelfSeat: record.manualSelfSeat } : {}),
+    };
     const payload = {
       schemaVersion: 1,
       savedAt: Date.now(),
-      record: {
-        key: `saved:${storageId}`,
-        storageId,
-        label: typeof record.label === 'string' && record.label.trim() ? record.label : '本地战报',
-        seenAt: Math.trunc(Number(record.seenAt)),
-        report: record.report,
-        ...(record.manualNames && typeof record.manualNames === 'object' ? { manualNames: record.manualNames } : {}),
-        ...(typeof record.manualSelfSeat === 'number' ? { manualSelfSeat: record.manualSelfSeat } : {}),
-      },
+      record: storedRecord,
     };
     const serialized = JSON.stringify(payload);
     if (Buffer.byteLength(serialized, 'utf8') > MAX_RECORD_BYTES) {
       return { ok: false, error: 'record_too_large' };
     }
     const targetPath = path.join(dir, filename);
-    atomicWriteJson(targetPath, payload);
-    trimOldRecords(dir);
+    const evicted = upsertInMemoryRecord(dir, storedRecord);
+
+    if (asyncIo) {
+      enqueueFileOp(targetPath, { kind: 'write', serialized });
+      for (const victim of evicted) {
+        const victimFile = filenameFromStorageId(victim.storageId);
+        if (victimFile) {
+          enqueueFileOp(path.join(dir, victimFile), { kind: 'delete' });
+        }
+      }
+      return { ok: true, storageId, config: getConfig() };
+    }
+
+    atomicWriteJson(targetPath, serialized);
+    trimOldRecordsSync(dir);
     return { ok: true, storageId, config: getConfig() };
   }
 
   function deleteRecord(keyOrId) {
     const filename = filenameFromStorageId(keyOrId);
     if (!filename) return { ok: false, config: getConfig() };
-    const fullPath = path.join(activeDir(), filename);
+    const dir = activeDir();
+    const storageId = filename.replace(/\.json$/, '');
+    if (cachedRecords !== null && cachedRecordsDir === dir) {
+      cachedRecords = cachedRecords.filter((item) => item.storageId !== storageId);
+    }
+    const fullPath = path.join(dir, filename);
+    if (asyncIo) {
+      enqueueFileOp(fullPath, { kind: 'delete' });
+      return { ok: true, config: getConfig() };
+    }
     try {
       if (fs.existsSync(fullPath)) fs.rmSync(fullPath, { force: true });
       return { ok: true, config: getConfig() };
@@ -221,6 +465,7 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     if (typeof nextDir !== 'string' || !nextDir.trim()) {
       throw new Error('请选择有效的保存目录');
     }
+    flushSync();
     const prevDir = activeDir();
     const resolvedNext = path.resolve(nextDir.trim());
     verifyWritableDir(resolvedNext);
@@ -238,38 +483,55 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
         }
       }
     }
-    const isDefault = resolvedNext.toLowerCase() === path.resolve(defaultDir).toLowerCase();
+    const isDefault = resolvedNext.toLowerCase() === resolvedDefaultDir.toLowerCase();
     writeCustomDir(isDefault ? null : resolvedNext);
+    invalidateCache();
     const loaded = loadRecords();
     return { ...loaded, migratedCount };
   }
 
   function resetDirectory() {
+    flushSync();
     writeCustomDir(null);
+    invalidateCache();
     return loadRecords();
   }
 
   return {
     getConfig,
     loadRecords,
+    loadRecordsAsync,
+    warmCacheAsync,
     saveRecord,
     deleteRecord,
+    removeRecord: deleteRecord,
     setCustomDirectory,
     resetDirectory,
     activeDir,
+    flush,
+    flushSync,
   };
 }
 
-function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, defaultDirOverride = null, isTrustedSender = null }) {
+function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, defaultDirOverride = null, isTrustedSender = null, asyncIo }) {
   const checkSender = typeof isTrustedSender === 'function' ? isTrustedSender : () => true;
+  const useAsyncIo = typeof asyncIo === 'boolean'
+    ? asyncIo
+    : Boolean(app && typeof app.on === 'function');
   const store = createReportStore({
     userDataDir: app.getPath('userData'),
     defaultDir: defaultDirOverride || resolveDefaultReportDir(app, product),
+    asyncIo: useAsyncIo,
   });
+
+  if (useAsyncIo) {
+    void store.warmCacheAsync().catch(() => {});
+    app?.on?.('before-quit', () => store.flushSync());
+  }
 
   ipcMain.handle('report-store-load', (event) => {
     if (!checkSender(event)) return null;
-    return store.loadRecords();
+    return useAsyncIo ? store.loadRecordsAsync() : store.loadRecords();
   });
   ipcMain.handle('report-store-save', (event, record) => {
     if (!checkSender(event)) return { ok: false, error: 'untrusted' };

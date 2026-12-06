@@ -70,6 +70,7 @@ import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { OperatorAvatar } from './OperatorAvatar';
 import { CovenantEmblemSvg } from './StrongholdSvgIcons';
 import { Tactical2DMapView } from './Tactical2DMapView';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import './pactEncyclopedia.css';
 
 type OperatorAbilityMap = typeof import('./referenceData').operatorAbilities;
@@ -938,7 +939,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
 
   useEffect(() => {
     if (abilities) return;
-    if (!visible && !detailOperator) return;
+    if (!detailOperator && !(visible && activeTab === 'operators')) return;
     let alive = true;
     void import('./referenceData')
       .then((mod) => {
@@ -947,7 +948,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, [abilities, detailOperator, visible]);
+  }, [abilities, activeTab, detailOperator, visible]);
 
   // Covenants tab state + Covenant Operators popup modal
   const [covScope, setCovScope] = useState<'all' | 'core' | 'sub'>('all');
@@ -977,27 +978,32 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const [enemySort, setEnemySort] = useState<'hp' | 'atk' | 'def' | 'res'>('hp');
   const [enemyLimit, setEnemyLimit] = useState(60);
 
-  // `/` shortcut focuses search bar, Esc closes topmost overlay or clears search
+  // Unified Escape stack for Encyclopedia overlays (so higher-priority Lightbox / Auth modals dismiss first)
+  const hasEncyclopediaOverlay = Boolean(detailOperator || detailBoss || bondDrawerTarget || covenantModal);
+  const dismissTopEncyclopediaOverlay = useCallback(() => {
+    if (detailOperator) {
+      setDetailOperator(null);
+      return;
+    }
+    if (detailBoss) {
+      setDetailBoss(null);
+      return;
+    }
+    if (bondDrawerTarget) {
+      setBondDrawerTarget(null);
+      return;
+    }
+    if (covenantModal) {
+      setCovenantModal(null);
+    }
+  }, [bondDrawerTarget, covenantModal, detailBoss, detailOperator]);
+  useEscapeLayer(Boolean(visible && hasEncyclopediaOverlay), ESCAPE_PRIORITY.MODAL, dismissTopEncyclopediaOverlay);
+
+  // `/` shortcut focuses search bar, Esc clears focused search bar when no overlay is open
   useEffect(() => {
     if (!visible) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (detailOperator) {
-          setDetailOperator(null);
-          return;
-        }
-        if (detailBoss) {
-          setDetailBoss(null);
-          return;
-        }
-        if (bondDrawerTarget) {
-          setBondDrawerTarget(null);
-          return;
-        }
-        if (covenantModal) {
-          setCovenantModal(null);
-          return;
-        }
+      if (e.key === 'Escape' && !hasEncyclopediaOverlay) {
         if (document.activeElement === searchInputRef.current) {
           setQuery('');
           searchInputRef.current?.blur();
@@ -1017,7 +1023,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [bondDrawerTarget, covenantModal, detailBoss, detailOperator, visible]);
+  }, [hasEncyclopediaOverlay, visible]);
 
   const bannedSet = useMemo(() => new Set(bannedCovenants), [bannedCovenants]);
   const selectedBondSet = useMemo(() => new Set(selectedBonds), [selectedBonds]);
@@ -1064,12 +1070,13 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     ],
   );
 
-  // Progressive rendering across all viewports to keep initial mount smooth (36 desktop / 28 narrow)
+  // Progressive rendering capped at 48 initial cards; reset to 48 when hidden to avoid idle DOM bloat
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 768,
   );
+  const initialOpBatch = isMobileViewport ? 28 : 48;
   const [opLimit, setOpLimit] = useState(() =>
-    typeof window !== 'undefined' && window.innerWidth < 768 ? 28 : 36,
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 28 : 48,
   );
   const opLoadMoreRef = useRef<HTMLDivElement>(null);
 
@@ -1081,21 +1088,27 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   }, []);
 
   useEffect(() => {
-    setOpLimit(isMobileViewport ? 28 : 36);
-  }, [isMobileViewport, selectedBonds, bondMatchMode, poolFilter, deferredQuery, triggerFilter, tierFilter, excludeBannedOps, sortBy]);
+    setOpLimit(initialOpBatch);
+  }, [initialOpBatch, selectedBonds, bondMatchMode, poolFilter, deferredQuery, triggerFilter, tierFilter, excludeBannedOps, sortBy]);
 
-  const effectiveOpLimit = opLimit;
+  useEffect(() => {
+    if (!visible) {
+      setOpLimit(initialOpBatch);
+    }
+  }, [initialOpBatch, visible]);
+
+  const effectiveOpLimit = visible ? opLimit : Math.min(opLimit, initialOpBatch);
   const visibleOperators = useMemo(
     () => (effectiveOpLimit < filteredOperators.length ? filteredOperators.slice(0, effectiveOpLimit) : filteredOperators),
     [filteredOperators, effectiveOpLimit],
   );
-  const hasMoreOps = viewMode === 'large' && visibleOperators.length < filteredOperators.length;
+  const hasMoreOps = visibleOperators.length < filteredOperators.length;
 
   useEffect(() => {
     if (!visible || activeTab !== 'operators' || !hasMoreOps || typeof IntersectionObserver === 'undefined') return;
     const el = opLoadMoreRef.current;
     if (!el) return;
-    const step = isMobileViewport ? 28 : 36;
+    const step = isMobileViewport ? 28 : 48;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
@@ -1109,7 +1122,8 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   }, [activeTab, filteredOperators.length, hasMoreOps, isMobileViewport, visible, visibleOperators.length]);
 
   useEffect(() => {
-    if (!visible || activeTab !== 'operators' || !hasMoreOps || typeof window === 'undefined') return;
+    const idleCap = isMobileViewport ? 56 : 96;
+    if (!visible || activeTab !== 'operators' || !hasMoreOps || opLimit >= idleCap || typeof window === 'undefined') return;
     const batch = isMobileViewport ? 28 : 48;
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
@@ -1117,16 +1131,16 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     };
     const bump = () => {
       startTransition(() => {
-        setOpLimit((n) => (n < filteredOperators.length ? Math.min(filteredOperators.length, n + batch) : n));
+        setOpLimit((n) => (n < Math.min(idleCap, filteredOperators.length) ? Math.min(idleCap, filteredOperators.length, n + batch) : n));
       });
     };
     if (typeof win.requestIdleCallback === 'function') {
       const idleId = win.requestIdleCallback(bump, { timeout: 900 });
       return () => win.cancelIdleCallback?.(idleId);
     }
-    const timer = window.setTimeout(bump, 180);
+    const timer = window.setTimeout(bump, 220);
     return () => window.clearTimeout(timer);
-  }, [activeTab, filteredOperators.length, hasMoreOps, isMobileViewport, visible, visibleOperators.length]);
+  }, [activeTab, filteredOperators.length, hasMoreOps, isMobileViewport, opLimit, visible]);
 
   const groupedOperatorsByTier = useMemo(() => {
     if (sortBy !== 'tier') return null;
@@ -1703,7 +1717,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredOperators.map((op) => {
+                      {visibleOperators.map((op) => {
                         const isAssist = Boolean(op.isAssist);
                         return (
                         <tr key={op.id} data-assist={isAssist ? 'true' : undefined}>
@@ -1828,7 +1842,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                   <button
                     type="button"
                     className="pe-action-btn"
-                    onClick={() => setOpLimit((n) => Math.min(filteredOperators.length, n + (isMobileViewport ? 28 : 36)))}
+                    onClick={() => setOpLimit((n) => Math.min(filteredOperators.length, n + (isMobileViewport ? 28 : 48)))}
                   >
                     加载更多干员（已显示 {visibleOperators.length} / {filteredOperators.length}）
                   </button>

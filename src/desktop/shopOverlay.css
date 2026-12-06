@@ -556,6 +556,19 @@ html[data-theme="closure"] .d-guide-shop-strip {
   flex-wrap: wrap;
 }
 
+.st-inline-bar.is-picker.is-calm {
+  padding: 7px 9px;
+  gap: 4px 8px;
+  background: color-mix(in srgb, var(--st-canvas) 88%, var(--st-surface));
+  border-color: color-mix(in srgb, var(--st-line) 85%, var(--st-accent));
+}
+
+.st-inline-bar.is-picker.is-calm .st-inline-placeholder {
+  font-size: 11px;
+  white-space: normal;
+  line-height: 1.4;
+}
+
 .st-inline-bar.is-guide {
   padding: 4px 8px;
   border-radius: 4px;
@@ -563,7 +576,8 @@ html[data-theme="closure"] .d-guide-shop-strip {
 }
 
 .st-inline-bar.is-guide .st-inline-chips {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
 }
 
 .st-inline-bar.is-guide .st-mini-chip {
@@ -868,6 +882,22 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.68);
   overflow: hidden;
   font-size: 13px;
+  user-select: none;
+}
+
+.st-modal input {
+  user-select: text;
+}
+
+.st-inline-action:active:not(:disabled),
+.st-toggle-pill:active:not(:disabled),
+.st-head-btn:active:not(:disabled),
+.st-action-chip:active:not(:disabled),
+.st-cov-chip:active:not(:disabled),
+.st-grid-card:active:not(:disabled),
+.st-cal-primary-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  filter: brightness(1.06);
 }
 
 .st-modal :focus-visible {

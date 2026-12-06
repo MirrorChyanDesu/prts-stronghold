@@ -27,7 +27,8 @@ import {
 import type { MetaCompGuide } from '../data/strongholdData';
 import type { WorkshopLineup } from '../shared/lineupSchema';
 import type { BattleReport } from './battleReportData';
-import { buildDeckMatchKey, readPersistedWishlist } from './BattleReportDeckPool';
+import { buildDeckMatchKey, readPersistedWishlist } from './deckWishlistStorage';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import type { GuideFeaturedLoadoutItem } from './compGuideTacticalBrief';
 import { normalizeOperatorName } from './covenantBonds';
 import { EquipIcon } from './EquipIcon';
@@ -88,7 +89,10 @@ interface CatalogEquipItem {
   searchText: string;
 }
 
-const CATALOG_OPERATORS: readonly CatalogOperatorItem[] = (() => {
+let cachedCatalogOperators: readonly CatalogOperatorItem[] | null = null;
+
+function getCatalogOperators(): readonly CatalogOperatorItem[] {
+  if (cachedCatalogOperators) return cachedCatalogOperators;
   const seen = new Set<string>();
   const list: CatalogOperatorItem[] = [];
   for (const op of PACT_ALL_OPERATORS) {
@@ -107,8 +111,9 @@ const CATALOG_OPERATORS: readonly CatalogOperatorItem[] = (() => {
     });
   }
   list.sort((a, b) => a.tier - b.tier || Number(a.isAssist) - Number(b.isAssist) || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+  cachedCatalogOperators = list;
   return list;
-})();
+}
 
 // 5 2-item synthesis-only fusion equips absent from stronghold_catalog.json shop_equips (never rollable in shop)
 const NON_SHOP_FUSION_EQUIP_IDS = new Set<string>([
@@ -261,16 +266,17 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
   safeGpu = false,
   className = '',
 }) => {
-  const previewMax = variant === 'guide' ? 10 : variant === 'lite' ? 4 : 3;
+  const previewMax = variant === 'guide' ? 6 : variant === 'lite' ? 4 : 3;
   const previewTargets = targets.slice(0, previewMax);
   const overflowCount = Math.max(0, targets.length - previewTargets.length);
   const covSummary = covenants.length > 0
     ? `凑·${covenants.slice(0, 2).join('/')}${covenants.length > 2 ? `+${covenants.length - 2}` : ''}`
     : '';
+  const isCalmPicker = variant === 'picker' && !hasExplicitComp && targets.length === 0 && covenants.length === 0;
 
   return (
     <div
-      className={`st-inline-bar is-${variant} ${className}`.trim()}
+      className={`st-inline-bar is-${variant}${isCalmPicker ? ' is-calm' : ''} ${className}`.trim()}
       data-enabled={enabled && !safeGpu ? '1' : '0'}
       data-safe-gpu={safeGpu ? '1' : '0'}
     >
@@ -296,10 +302,15 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
         {safeGpu ? (
           <span className="st-inline-placeholder">安全图形模式已停用覆层</span>
         ) : targets.length === 0 && covenants.length === 0 ? (
-          <span className="st-inline-placeholder">
+          <span
+            className="st-inline-placeholder"
+            title={variant === 'picker' && !hasExplicitComp ? '选定右侧阵容后自动在游戏商店高亮目标卡' : undefined}
+          >
             {variant === 'guide' && hasExplicitComp && compTitle
               ? `已跟打「${compTitle}」`
-              : '选定目标牌，商店自动描框'}
+              : variant === 'picker' && !hasExplicitComp
+                ? '选定右侧阵容后自动在游戏商店高亮目标卡'
+                : '选定目标牌，商店自动描框'}
           </span>
         ) : (
           <div className="st-inline-chips">
@@ -338,7 +349,7 @@ export const ShopTargetInlineBar: React.FC<ShopTargetInlineBarProps> = ({
         className="st-inline-action"
         onClick={onOpenModal}
       >
-        {targets.length > 0 || covenants.length > 0 ? '改目标' : '定目标'}
+        {targets.length > 0 || covenants.length > 0 ? '改目标' : isCalmPicker ? '设置' : '定目标'}
       </button>
     </div>
   );
@@ -366,7 +377,12 @@ export interface ShopTargetModalProps {
   initialView?: 'pick' | 'calibrate';
 }
 
-export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
+export const ShopTargetModal: React.FC<ShopTargetModalProps> = (props) => {
+  if (!props.open) return null;
+  return <ShopTargetModalOpen {...props} />;
+};
+
+const ShopTargetModalOpen: React.FC<ShopTargetModalProps> = ({
   open,
   onClose,
   report = null,
@@ -453,23 +469,16 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
     };
   }, [open, prefsProp]);
 
-  // Close on Escape (unless preset inline input handles Esc first)
-  useEffect(() => {
-    if (!open || typeof window === 'undefined') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (savingPreset) {
-        e.preventDefault();
-        setSavingPreset(false);
-        setPresetName('');
-        return;
-      }
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose, savingPreset]);
+  // Close on Escape via unified priority stack (cancels preset input first if active)
+  const handleEscapeDismiss = useCallback(() => {
+    if (savingPreset) {
+      setSavingPreset(false);
+      setPresetName('');
+      return;
+    }
+    onClose();
+  }, [onClose, savingPreset]);
+  useEscapeLayer(open, ESCAPE_PRIORITY.MODAL, handleEscapeDismiss);
 
   useEffect(() => {
     if (savingPreset) {
@@ -516,8 +525,9 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
   const activeCompId = showCompSync && comp?.id ? comp.id : undefined;
 
   const { catalogOperators, squadBannedSet, dynamicCovenantsByOp } = useMemo(() => {
-    const seenIds = new Set(CATALOG_OPERATORS.map(o => o.charId));
-    const seenNames = new Set(CATALOG_OPERATORS.map(o => normalizeOperatorName(o.name)).filter(Boolean));
+    const baseCatalogOperators = getCatalogOperators();
+    const seenIds = new Set(baseCatalogOperators.map(o => o.charId));
+    const seenNames = new Set(baseCatalogOperators.map(o => normalizeOperatorName(o.name)).filter(Boolean));
     const extras: CatalogOperatorItem[] = [];
     const bannedInSquad = new Set<string>();
     const dynCovMap = new Map<string, readonly string[]>();
@@ -583,13 +593,13 @@ export const ShopTargetModal: React.FC<ShopTargetModalProps> = ({
 
     if (extras.length === 0) {
       return {
-        catalogOperators: CATALOG_OPERATORS,
+        catalogOperators: baseCatalogOperators,
         squadBannedSet: bannedInSquad,
         dynamicCovenantsByOp: dynCovMap,
       };
     }
 
-    const merged = [...CATALOG_OPERATORS, ...extras].sort(
+    const merged = [...baseCatalogOperators, ...extras].sort(
       (a, b) => a.tier - b.tier || Number(a.isAssist) - Number(b.isAssist) || a.name.localeCompare(b.name, 'zh-Hans-CN'),
     );
     return {

@@ -2141,6 +2141,146 @@ class MumuCaptureDetectionTests(unittest.TestCase):
         self.assertEqual(reports[0]['battle_config']['banned_operators'], ['夕', '黍'])
         self.assertEqual(reports[0]['battle_config']['banned_operators_by_bond'], {'yanShip': ['夕', '黍']})
 
+    def test_hot_updatable_catalog_and_raw_banned_units(self):
+        import os
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+        from electron.prts_battle_core import operator_catalog, wave_power
+
+        self.addCleanup(operator_catalog.reload_catalog_from_dir, None)
+        base_version = operator_catalog.CATALOG_VERSION
+        base_chess_count = len(operator_catalog.CHESS_BY_IDENTIFIER)
+
+        with tempfile.TemporaryDirectory(prefix='prts-hot-cat-') as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            (tmp_path / 'stronghold_catalog.json').write_text(
+                json.dumps({
+                    'version': 'HOT_V3_9_0',
+                    'operators': {'char_9999_future': '未来干员'},
+                    'chess_by_id': {
+                        '999': {
+                            'chess_id': 'chess_char_6_999_a',
+                            'char_id': 'char_9999_future',
+                            'tier': 6,
+                            'is_golden': False,
+                            'upgrade_num': 3,
+                        },
+                    },
+                    'modes': {
+                        'mode_hot_test': {
+                            'name': '热更测试模式',
+                            'is_single': False,
+                            'max_round': 15,
+                            'boss_rounds': [14, 15],
+                        },
+                    },
+                    'shop_equips': [
+                        {
+                            'trap_id': 'trap_hot_equip',
+                            'chess_id': 'chess_item_6_hot',
+                            'name': '热更测试装备',
+                            'tier': 6,
+                            'item_type': 'EQUIP',
+                            'give_bond_id': '',
+                        },
+                    ],
+                }, ensure_ascii=False),
+                encoding='utf-8',
+            )
+            (tmp_path / 'enemy_power.json').write_text(
+                json.dumps({
+                    'enemies': {
+                        'enemy_9999_hotboss': ['热更首领', 50000, 1200, 400, 30.0, 2.0, 3],
+                    },
+                    'tokens': {},
+                }, ensure_ascii=False),
+                encoding='utf-8',
+            )
+
+            status = operator_catalog.reload_catalog_from_dir(tmp_path)
+            self.assertEqual(status, {'catalog_loaded': True, 'enemy_power_loaded': True})
+            self.assertEqual(operator_catalog.CATALOG_VERSION, 'HOT_V3_9_0')
+            self.assertIn(999, operator_catalog.CHESS_BY_IDENTIFIER)
+            self.assertIs(operator_catalog.CHESS_BY_ID, operator_catalog.CHESS_BY_IDENTIFIER)
+            self.assertIs(operator_catalog.OPERATORS, operator_catalog.OPERATOR_NAMES_BY_CHAR_ID)
+            self.assertIs(operator_catalog.MODES, operator_catalog.MODES_BY_ID)
+            self.assertEqual(operator_catalog.resolve_operator_name('char_9999_future'), '未来干员')
+            self.assertEqual(operator_catalog.resolve_mode_info('mode_hot_test')['name'], '热更测试模式')
+            self.assertEqual(operator_catalog.SHOP_EQUIPS[0]['trap_id'], 'trap_hot_equip')
+            self.assertEqual(wave_power._enemy('enemy_9999_hotboss')[0], '热更首领')
+
+            # MatchStats sees hot-reloaded catalog AND exports raw_banned_units including unknown future identifiers
+            stats = MatchStats()
+            stats.set_roster_squads(
+                {
+                    1: [{'chess_id': 'chess_char_6_999_a', 'char_id': 'char_9999_future', 'bonds': ('yanShip',), 'is_banned': False}],
+                    2: [{'chess_id': 'chess_char_6_17_a', 'char_id': 'char_2015_dusk', 'bonds': ('yanShip',), 'is_banned': False}],
+                },
+                {
+                    1: [{'bond_id': 'yanShip', 'chess_identifiers': [999, 88888]}],
+                    2: [{'bond_id': 'sargonShip', 'chess_identifiers': [100]}],
+                },
+            )
+            snap = stats.snapshot(self_seat=1)
+            bc = snap['battle_config']
+            self.assertEqual(bc['catalog_version'], 'HOT_V3_9_0')
+            self.assertEqual(bc['banned_operators'], ['未来干员'])
+            self.assertEqual(bc['banned_char_ids'], ['char_9999_future'])
+            self.assertEqual(bc['raw_banned_units'], [
+                {'bond_id': 'yanShip', 'chess_identifiers': [999, 88888]},
+            ])
+            self.assertEqual(snap['deck_pool']['equips'][0]['trap_id'], 'trap_hot_equip')
+
+            # Verify PRTS_CATALOG_DIR auto-load & --catalog-dir CLI flag in a fresh worker subprocess
+            repo_root = Path(__file__).resolve().parent.parent
+            env_probe = dict(os.environ, PRTS_CATALOG_DIR=str(tmp_path), PYTHONPATH=str(repo_root))
+            probe = subprocess.run(
+                [
+                    sys.executable,
+                    '-B',
+                    '-c',
+                    'from electron.prts_battle_core import operator_catalog as oc; print(oc.CATALOG_VERSION, 999 in oc.CHESS_BY_IDENTIFIER)',
+                ],
+                cwd=str(repo_root),
+                env=env_probe,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(probe.stdout.strip(), 'HOT_V3_9_0 True')
+
+            worker_check = subprocess.run(
+                [
+                    sys.executable,
+                    '-B',
+                    str(repo_root / 'electron' / 'battle-report-worker.py'),
+                    '--catalog-dir',
+                    str(tmp_path),
+                    '--battle-report-check',
+                ],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn('PRTS_BATTLE_REPORT_READY', worker_check.stdout)
+
+            # Corrupt JSON falls back 100% cleanly to bundled catalog & enemy_power
+            (tmp_path / 'stronghold_catalog.json').write_text('{corrupt', encoding='utf-8')
+            (tmp_path / 'enemy_power.json').write_text('not-json', encoding='utf-8')
+            fb_status = operator_catalog.reload_catalog_from_dir(tmp_path)
+            self.assertEqual(fb_status, {'catalog_loaded': False, 'enemy_power_loaded': False})
+            self.assertEqual(operator_catalog.CATALOG_VERSION, base_version)
+            self.assertEqual(len(operator_catalog.CHESS_BY_IDENTIFIER), base_chess_count)
+            self.assertNotIn(999, operator_catalog.CHESS_BY_IDENTIFIER)
+
+        # Empty banned_units omits raw_banned_units
+        clean_stats = MatchStats()
+        clean_stats.set_players({1: 'Doctor'})
+        self.assertNotIn('raw_banned_units', clean_stats.snapshot(self_seat=1)['battle_config'])
+
 
 if __name__ == '__main__':
     unittest.main()

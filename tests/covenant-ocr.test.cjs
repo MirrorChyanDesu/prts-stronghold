@@ -9,7 +9,10 @@ const {
   CORE_COVENANTS,
   SUB_COVENANTS,
   COVENANT_NAMES,
+  DEFAULT_OCR_CV_CONFIG,
   PS_WINRT_OCR_SCRIPT,
+  loadBanIndex,
+  loadOcrConfig,
   classifyBadgeBgra,
   isBlankOrBlackBgra,
   detectGameViewport,
@@ -3266,5 +3269,404 @@ test('real screenshot regression: a0f1f438 achieves 18/18 exact operator match &
     const leftThumb = downsampleBgraBox(leftHalf, halfW, mm.height, 320, 180);
     assert.equal(looksLikeCovenantScreen(leftThumb, 320, 180).match, false);
     assert.equal(evaluateBannedOperatorsScreen([], leftHalf, halfW, mm.height).isBannedOperatorsScreen, false);
+  }
+});
+
+test('covenant-ocr skips desktopCapturer on idle/minimized game window, eliminates multi-display window fallback unless occluded, and applies adaptive backoff', async () => {
+  const handlers = new Map();
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: () => {} };
+  const calls = [];
+  const darkScreen = createDarkBgra(320, 180);
+
+  let winState = { detected: false, minimized: false, occluded: false };
+  const ocr = installCovenantOcr({
+    mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+    ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+    desktopCapturer: {
+      getSources: async ({ types }) => {
+        calls.push(types[0]);
+        if (types[0] === 'screen') {
+          return [{
+            id: 'screen:1:0',
+            display_id: '2',
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => ({ width: 320, height: 180 }),
+              toBitmap: () => darkScreen,
+              toPNG: () => Buffer.from('dark'),
+            },
+          }];
+        }
+        return [{
+          id: 'window:77:0',
+          name: '明日方舟',
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => ({ width: 320, height: 180 }),
+            toBitmap: () => darkScreen,
+            toPNG: () => Buffer.from('win-dark'),
+          },
+        }];
+      },
+    },
+    clipboard: { readImage: () => ({ isEmpty: () => true }) },
+    globalShortcut: null,
+    ocrRunner: { recognizePng: async () => ({ lines: [] }), stop: () => {} },
+    isSingleDisplay: () => false,
+    getGameWindowState: () => winState,
+    captureSettleMs: 0,
+    autoPollMs: 900,
+    fastRetryMs: 0,
+  });
+
+  try {
+    assert.equal(ocr.getPollIntervalMs(), 900);
+
+    // 1. Game not running (detected: false) -> 0 desktopCapturer calls + 4500ms idle backoff
+    await ocr.pollOnce();
+    assert.equal(calls.length, 0);
+    assert.equal(ocr.getPollIntervalMs(), 4500);
+
+    // 2. Game minimized -> 0 desktopCapturer calls
+    winState = { detected: true, minimized: true, occluded: false };
+    await ocr.pollOnce();
+    assert.equal(calls.length, 0);
+    assert.equal(ocr.getPollIntervalMs(), 900);
+
+    // 3. Game visible & unoccluded on non-1/3 screen -> screen capture ONLY, NO types:['window'] fallback!
+    winState = { detected: true, minimized: false, occluded: false };
+    await ocr.pollOnce();
+    await ocr.pollOnce();
+    await ocr.pollOnce();
+    assert.deepEqual(calls, ['screen', 'screen', 'screen']);
+    // After 5 total non-gate misses (1 idle + 1 minimized + 3 dark screens), interval steps up to 2200ms
+    assert.equal(ocr.getPollIntervalMs(), 2200);
+
+    // 4. Reset immediately restores fast 900ms poll cadence
+    handlers.get('covenant-ocr-reset')({ sender: webContents, senderFrame: mainFrame });
+    assert.equal(ocr.getPollIntervalMs(), 900);
+
+    // 5. Game detected AND occluded -> permitted to fall back to types:['window']
+    calls.length = 0;
+    winState = { detected: true, minimized: false, occluded: true };
+    await ocr.pollOnce();
+    assert.deepEqual(calls, ['screen', 'window']);
+  } finally {
+    ocr.dispose();
+  }
+});
+
+test('covenant-ocr loads hot-updated operator-ban-index.json and covenant-ocr-config.json with mtimeMs caching and safe fallback', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-hot-ocr-'));
+  const catalogDir = path.join(tmpDir, 'catalog');
+  fs.mkdirSync(catalogDir, { recursive: true });
+  const indexPath = path.join(catalogDir, 'operator-ban-index.json');
+  const cfgPath = path.join(catalogDir, 'covenant-ocr-config.json');
+
+  try {
+    // 1. Compact hot-update { covenants, operators } overrides ban solver & caches by mtimeMs
+    fs.writeFileSync(indexPath, JSON.stringify({
+      version: 'HOT-V3_2_0',
+      covenants: ['炎', '萨尔贡'],
+      operators: [
+        { name: '热更测试干员A', charId: 'char_9901_hot_a', tier: 6, bonds: ['炎'] },
+        { name: '夕', charId: 'char_2015_dusk', tier: 6, bonds: ['炎', '奥术'] },
+      ],
+    }), 'utf8');
+
+    const hot1 = loadBanIndex(tmpDir);
+    assert.equal(hot1.version, 'HOT-V3_2_0');
+    assert.equal(hot1.operators.length, 2);
+    assert.equal(loadBanIndex(tmpDir), hot1, 'same path + mtimeMs should hit cache');
+
+    const solved = solveSectionBuckets(
+      [{ covenant: '炎', cards: [{ tier: 6, vec24: null }, { tier: 6, vec24: null }] }],
+      new Map([['炎', -1]]),
+      hot1,
+    );
+    assert.deepEqual(solved.bannedOperators, ['热更测试干员A', '夕']);
+
+    // 2. Updating mtimeMs reloads fresh index
+    fs.writeFileSync(indexPath, JSON.stringify({
+      version: 'HOT-V3_2_1',
+      covenants: ['炎'],
+      operators: [
+        { name: '热更测试干员B', charId: 'char_9902_hot_b', tier: 6, bonds: ['炎'] },
+      ],
+    }), 'utf8');
+    const futureTime = new Date(Date.now() + 5000);
+    fs.utimesSync(indexPath, futureTime, futureTime);
+    const hot2 = loadBanIndex(tmpDir);
+    assert.equal(hot2.version, 'HOT-V3_2_1');
+    assert.deepEqual(hot2.operators.map(o => o.name), ['热更测试干员B']);
+
+    // 3. Corrupt JSON or invalid schema falls back seamlessly to built-in index
+    fs.writeFileSync(indexPath, '{corrupt json', 'utf8');
+    const futureTime2 = new Date(Date.now() + 10000);
+    fs.utimesSync(indexPath, futureTime2, futureTime2);
+    const fallback1 = loadBanIndex(tmpDir);
+    assert.ok(fallback1.operators.length > 50);
+
+    fs.writeFileSync(indexPath, JSON.stringify({ covenants: [], operators: [] }), 'utf8');
+    const futureTime3 = new Date(Date.now() + 15000);
+    fs.utimesSync(indexPath, futureTime3, futureTime3);
+    const fallback2 = loadBanIndex(tmpDir);
+    assert.ok(fallback2.operators.length > 50);
+
+    // 4. Hot-updated covenant-ocr-config.json clamps overrides & falls back on bad JSON
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      redRatioMin: 0.05,
+      znccMin: 0.80,
+      screenRedCellsMin: 999, // clamped to 50
+      unknownField: 'ignored',
+    }), 'utf8');
+    const cfg1 = loadOcrConfig(tmpDir);
+    assert.equal(cfg1.redRatioMin, 0.05);
+    assert.equal(cfg1.znccMin, 0.80);
+    assert.equal(cfg1.screenRedCellsMin, 50);
+    assert.equal(loadOcrConfig(tmpDir), cfg1, 'same mtimeMs should hit config cache');
+
+    fs.writeFileSync(cfgPath, 'not-json', 'utf8');
+    const futureTime4 = new Date(Date.now() + 20000);
+    fs.utimesSync(cfgPath, futureTime4, futureTime4);
+    assert.deepEqual(loadOcrConfig(tmpDir), DEFAULT_OCR_CV_CONFIG);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Track 2A shell decoupling: hotUpdate.getActiveUiDir, gameOverlay.getTargetWindowInfo/detectorOverrides, battleReports coalescing+catalog-dir, reportStore asyncIo, lanSync guide.extra, and Mouse4 IPC', async () => {
+  const { createHotUpdateManager } = require('../electron/hot-update.cjs');
+  const { installGameOverlay, normalizeDetectorOverrides } = require('../electron/game-overlay.cjs');
+  const { installBattleReports } = require('../electron/battle-reports.cjs');
+  const { createReportStore } = require('../electron/report-store.cjs');
+  const { sanitizeGuideExtra } = require('../electron/lan-sync.cjs');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-track2a-'));
+  try {
+    // 1. hotUpdate.getActiveUiDir() returns null on builtin, active slot dist path when hot-update slot active
+    const builtinDist = path.join(tmpRoot, 'builtin-dist');
+    fs.mkdirSync(builtinDist, { recursive: true });
+    fs.writeFileSync(path.join(builtinDist, 'index.html'), '<html>builtin</html>', 'utf8');
+    const userDataBuiltin = path.join(tmpRoot, 'ud-builtin');
+    const huBuiltin = createHotUpdateManager({
+      product: { id: 'stronghold' },
+      userDataDir: userDataBuiltin,
+      builtinDistDir: builtinDist,
+      nativeVersion: '3.1.2',
+      publicKeyPem: 'unused',
+      relaunchApp: () => {},
+      openExternal: () => {},
+    });
+    assert.equal(huBuiltin.getActiveUiDir(), null);
+    huBuiltin.dispose();
+
+    const userDataHot = path.join(tmpRoot, 'ud-hot');
+    const slotDist = path.join(userDataHot, 'hot-update', 'slots', 'ui-3.1.3');
+    fs.mkdirSync(slotDist, { recursive: true });
+    fs.writeFileSync(path.join(slotDist, 'index.html'), '<html>hot</html>', 'utf8');
+    fs.writeFileSync(path.join(slotDist, 'product.json'), JSON.stringify({ id: 'stronghold' }), 'utf8');
+    fs.writeFileSync(
+      path.join(userDataHot, 'hot-update', 'state.json'),
+      JSON.stringify({ activeUi: { slotDir: 'ui-3.1.3', nativeVersion: '3.1.2', version: '3.1.3', status: 'stable', failures: 0 } }),
+      'utf8',
+    );
+    const huHot = createHotUpdateManager({
+      product: { id: 'stronghold' },
+      userDataDir: userDataHot,
+      builtinDistDir: builtinDist,
+      nativeVersion: '3.1.2',
+      publicKeyPem: 'unused',
+      relaunchApp: () => {},
+      openExternal: () => {},
+    });
+    assert.equal(huHot.getActiveUiDir(), slotDist);
+    huHot.dispose();
+
+    // 2. gameOverlay.getTargetWindowInfo() & sanitized detectorOverrides
+    assert.deepEqual(normalizeDetectorOverrides({ minAnchorsRequired: 9, hideConfirmTicks: 0 }), {
+      minAnchorsRequired: 4,
+      hideConfirmTicks: 1,
+    });
+    const watcherCalls = [];
+    let emitViewport = null;
+    const go = installGameOverlay({
+      app: { getPath: () => path.join(tmpRoot, 'go-ud'), on: () => {}, removeListener: () => {} },
+      mainWindow: { isDestroyed: () => false, webContents: { mainFrame: { url: 'prts://app/' }, send: () => {} } },
+      ipcMain: { handle: () => {}, removeHandler: () => {} },
+      globalShortcut: null,
+      screenApi: { screenToDipRect: (_w, r) => r, on: () => {}, removeListener: () => {} },
+      safeGpu: false,
+      createViewportWatcher: ({ onUpdate }) => {
+        emitViewport = onUpdate;
+        return {
+          setShopCheckConfig: (cfg) => { watcherCalls.push(cfg); return { changed: true, seq: watcherCalls.length }; },
+          stop: () => {},
+        };
+      },
+      prefsPersistDebounceMs: 250,
+    });
+    try {
+      assert.equal(go.getTargetWindowInfo(), null, 'null before first watcher sample');
+      emitViewport({ client: 'none', x: 0, y: 0, width: 0, height: 0, hwnd: 0, minimized: false });
+      assert.deepEqual(go.getTargetWindowInfo(), { detected: false, client: 'none', occluded: false, minimized: false });
+      emitViewport({ client: 'none', x: 0, y: 0, width: 0, height: 0, hwnd: 12345, minimized: true });
+      assert.deepEqual(go.getTargetWindowInfo(), { detected: true, client: 'none', hwnd: 12345, occluded: false, minimized: true });
+      emitViewport({ client: 'pc', x: 100, y: 50, width: 1920, height: 1080, hwnd: 54321, occluded: true, minimized: false });
+      assert.deepEqual(go.getTargetWindowInfo(), {
+        detected: true,
+        client: 'pc',
+        hwnd: 54321,
+        occluded: true,
+        minimized: false,
+        clientBounds: { x: 100, y: 50, width: 1920, height: 1080 },
+      });
+      go.updatePrefs({ detectorOverrides: { minAnchorsRequired: 4, hideConfirmTicks: 3 } });
+      assert.deepEqual(watcherCalls.at(-1).detectorOverrides, { minAnchorsRequired: 4, hideConfirmTicks: 3 });
+    } finally {
+      go.dispose();
+    }
+
+    // 3. battleReports passes --catalog-dir + PRTS_CATALOG_DIR and coalesces pure telemetry-only updates
+    const hotCatalogDir = path.join(slotDist, 'catalog');
+    fs.mkdirSync(hotCatalogDir, { recursive: true });
+    fs.writeFileSync(path.join(hotCatalogDir, 'stronghold_catalog.json'), '{"version":"HOT"}', 'utf8');
+
+    const { PassThrough } = require('node:stream');
+    const spawned = [];
+    const fakeWorker = new EventEmitter();
+    fakeWorker.stdin = Object.assign(new EventEmitter(), { destroy: () => {} });
+    fakeWorker.stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+    fakeWorker.stderr = new PassThrough();
+    fakeWorker.kill = () => {};
+
+    const publishedReports = [];
+    const brHandlers = new Map();
+    const br = installBattleReports({
+      app: { isPackaged: false, getAppPath: () => path.join(__dirname, '..'), getPath: () => tmpRoot },
+      mainWindow: {
+        isDestroyed: () => false,
+        on: () => {},
+        removeListener: () => {},
+        webContents: { mainFrame: { url: 'prts://app/' }, send: () => {}, on: () => {}, getURL: () => 'prts://app/' },
+      },
+      ipcMain: { handle: (ch, fn) => brHandlers.set(ch, fn), removeHandler: ch => brHandlers.delete(ch) },
+      product: { id: 'stronghold', desktop: { workerExe: 'PRTS-Worker.exe' } },
+      getActiveUiDir: () => slotDist,
+      telemetryCoalesceMs: 120,
+      hasNpcapFn: () => true,
+      spawnFn: (cmd, args, opts) => {
+        spawned.push({ cmd, args, opts });
+        return fakeWorker;
+      },
+      onPublish: (st) => {
+        if (st.report) publishedReports.push(st.report);
+      },
+    });
+    try {
+      br.start();
+      assert.equal(spawned.length, 1);
+      const catFlagIdx = spawned[0].args.indexOf('--catalog-dir');
+      assert.ok(catFlagIdx >= 0);
+      assert.equal(spawned[0].args[catFlagIdx + 1], hotCatalogDir);
+      assert.equal(spawned[0].opts.env.PRTS_CATALOG_DIR, hotCatalogDir);
+
+      const mkRep = (round, dmg, shopId = 'opA') => ({
+        capture: { match: 1, round, phase: 'combat' },
+        rounds: { [round]: { phase: 'combat' } },
+        battle_config: { banned_bonds: ['yanShip'], banned_operators: ['夕'] },
+        lineups: { 1: { shop_level: 3, shop_goods: [{ slot: 0, id: shopId, bought: false }] } },
+        telemetry: { tick: dmg, operators: [{ name: '夕', dmg }] },
+      });
+
+      // Report 1 publishes immediately (0ms)
+      fakeWorker.stdout.emit('data', `${JSON.stringify({ kind: 'report', report: mkRep(1, 100) })}\n`);
+      assert.equal(publishedReports.length, 1);
+
+      // Pure telemetry-only ticks within 120ms window are coalesced (not pushed immediately)
+      fakeWorker.stdout.emit('data', `${JSON.stringify({ kind: 'report', report: mkRep(1, 200) })}\n`);
+      fakeWorker.stdout.emit('data', `${JSON.stringify({ kind: 'report', report: mkRep(1, 300) })}\n`);
+      assert.equal(publishedReports.length, 1);
+
+      // Shop goods change bypasses coalescing immediately at 0ms!
+      fakeWorker.stdout.emit('data', `${JSON.stringify({ kind: 'report', report: mkRep(1, 350, 'opB') })}\n`);
+      assert.equal(publishedReports.length, 2);
+      assert.equal(publishedReports[1].telemetry.tick, 350);
+
+      // Another pure telemetry tick flushes after telemetryCoalesceMs
+      fakeWorker.stdout.emit('data', `${JSON.stringify({ kind: 'report', report: mkRep(1, 450, 'opB') })}\n`);
+      assert.equal(publishedReports.length, 2);
+      await new Promise(resolve => setTimeout(resolve, 180));
+      assert.equal(publishedReports.length, 3);
+      assert.equal(publishedReports[2].telemetry.tick, 450);
+    } finally {
+      br.dispose();
+    }
+
+    // 4. reportStore asyncIo: true caches in memory and serializes per-file async writes without racing
+    const rsUserData = path.join(tmpRoot, 'rs-ud');
+    const rsDefaultDir = path.join(tmpRoot, 'rs-reports');
+    const store = createReportStore({ userDataDir: rsUserData, defaultDir: rsDefaultDir, maxReports: 3, asyncIo: true });
+    await store.warmCacheAsync();
+    for (let i = 1; i <= 4; i++) {
+      const saved = store.saveRecord({
+        label: `Async #${i}`,
+        seenAt: 1700000000000 + i * 1000,
+        report: { match: i, rounds: [{ round: i }] },
+      });
+      assert.equal(saved.ok, true);
+    }
+    // In-memory cache already has newest 3 records synchronously
+    assert.deepEqual(store.loadRecords().records.map(r => r.report.match), [4, 3, 2]);
+    // Flush async queue and verify disk state matches exactly
+    await store.flush();
+    const verifyStore = createReportStore({ userDataDir: rsUserData, defaultDir: rsDefaultDir, maxReports: 3 });
+    assert.deepEqual(verifyStore.loadRecords().records.map(r => r.report.match), [4, 3, 2]);
+    // Async delete removes from cache and disk
+    store.removeRecord(verifyStore.loadRecords().records[0].storageId);
+    assert.deepEqual(store.loadRecords().records.map(r => r.report.match), [3, 2]);
+    await store.flush();
+    assert.deepEqual(createReportStore({ userDataDir: rsUserData, defaultDir: rsDefaultDir, maxReports: 3 }).loadRecords().records.map(r => r.report.match), [3, 2]);
+
+    // 5. lanSync guide.extra sanitization (<= 16 KB accepted, > 16 KB rejected, non-plain rejected)
+    assert.equal(sanitizeGuideExtra(['not', 'plain']).ok, false);
+    assert.equal(sanitizeGuideExtra({ big: 'x'.repeat(17 * 1024) }).ok, false);
+    const cleanExtra = sanitizeGuideExtra({ season: 'V3.2', note: 'ok', nested: { a: 1 } });
+    assert.equal(cleanExtra.ok, true);
+    assert.deepEqual(cleanExtra.value, { season: 'V3.2', note: 'ok', nested: { a: 1 } });
+
+    const lanHandlers = new Map();
+    const lanFrame = { url: 'prts://app/' };
+    const lanWebContents = { mainFrame: lanFrame, send: () => {} };
+    const lan = installLanSync({
+      mainWindow: { webContents: lanWebContents, isDestroyed: () => false },
+      ipcMain: { handle: (ch, fn) => lanHandlers.set(ch, fn), removeHandler: ch => lanHandlers.delete(ch) },
+      product: { id: 'stronghold', name: 'PRTS' },
+    });
+    try {
+      const started = await lanHandlers.get('lan-sync-enable')({ sender: lanWebContents, senderFrame: lanFrame }, true);
+      lan.updateGuideState({ extra: { layoutVersion: 2, badges: ['A'] } });
+      // Oversized extra must be ignored without wiping existing valid extra
+      lan.updateGuideState({ extra: { huge: 'z'.repeat(20 * 1024) } });
+      const res = await fetch(`http://127.0.0.1:${started.port}/api/v1/state?pin=${started.pin}`);
+      const json = await res.json();
+      assert.deepEqual(json.guide.extra, { layoutVersion: 2, badges: ['A'] });
+      // Explicit null clears extra
+      lan.updateGuideState({ extra: null });
+      const res2 = await fetch(`http://127.0.0.1:${started.port}/api/v1/state?pin=${started.pin}`);
+      const json2 = await res2.json();
+      assert.equal(json2.guide.extra, undefined);
+    } finally {
+      lan.dispose();
+    }
+
+    // 6. Native Mouse4 back IPC bridge present in main.cjs and preload.cjs
+    const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.cjs'), 'utf8');
+    const preloadSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.cjs'), 'utf8');
+    assert.match(mainSrc, /app-command[\s\S]*browser-backward[\s\S]*app-navigate-back/);
+    assert.match(preloadSrc, /onNavigateBack[\s\S]*app-navigate-back/);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

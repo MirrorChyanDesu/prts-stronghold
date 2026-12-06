@@ -4,26 +4,16 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any, Mapping
 
-_CATALOG_PATH = Path(__file__).with_name("stronghold_catalog.json")
+_BUNDLED_CATALOG_PATH = Path(__file__).with_name("stronghold_catalog.json")
+_BUNDLED_ENEMY_POWER_PATH = Path(__file__).with_name("enemy_power.json")
+_CATALOG_PATH = _BUNDLED_CATALOG_PATH
 
-
-def _load_catalog() -> dict[str, Any]:
-    try:
-        return json.loads(_CATALOG_PATH.read_text(encoding="utf-8"))
-    except OSError:
-        return {}
-
-
-_CATALOG = _load_catalog()
-CATALOG_VERSION: str = str(_CATALOG.get("version") or "V3_1_1")
-_DIY_CHESS_RE = re.compile(r"^chess_char_(\d+)_diy(\d+)(?:_[ab])?$", re.IGNORECASE)
-
-OPERATOR_NAMES_BY_CHAR_ID: dict[str, str] = {
-    **(_CATALOG.get("operators") or {}),
+_EXPLICIT_OPERATOR_ALIASES: dict[str, str] = {
     # Explicit aliases & Stronghold-specific entries guaranteed even if JSON is trimmed
     "char_4046_ebnhlz": "黑键",
     "char_4046_ebnholz": "黑键",
@@ -36,7 +26,7 @@ OPERATOR_NAMES_BY_CHAR_ID: dict[str, str] = {
     "char_2025_shu": "黍",
 }
 
-STRATEGIST_NAMES: dict[str, str] = {
+_DEFAULT_STRATEGIST_NAMES: dict[str, str] = {
     "band_kalts": "凯尔希",
     "band_logos": "逻各斯",
     "band_agoat": "艾雅法拉",
@@ -50,31 +40,229 @@ STRATEGIST_NAMES: dict[str, str] = {
     "band_closure": "可露希尔",
     "band_lin": "林",
     "band_swire": "诗怀雅",
-    **(_CATALOG.get("strategists") or {}),
 }
 
-CHESS_BY_IDENTIFIER: dict[int, dict[str, Any]] = {
-    int(k): v for k, v in (_CATALOG.get("chess_by_id") or {}).items() if str(k).isdigit()
-}
+_DEFAULT_POOL_COPIES: dict[str, int] = {"1": 12, "2": 14, "3": 18, "4": 16, "5": 8, "6": 5}
 
-CHESS_BY_CHESS_ID: dict[str, dict[str, Any]] = {
-    str(v.get("chess_id")): {"identifier": k, **v}
-    for k, v in CHESS_BY_IDENTIFIER.items()
-    if v.get("chess_id")
-}
 
-TRAP_BY_IDENTIFIER: dict[int, dict[str, Any]] = {
-    int(k): v for k, v in (_CATALOG.get("trap_by_id") or {}).items() if str(k).isdigit()
-}
+def _load_json_dict(path: Path) -> dict[str, Any] | None:
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
-SHOP_EQUIPS: tuple[dict[str, Any], ...] = tuple(_CATALOG.get("shop_equips") or ())
 
-MODES_BY_ID: dict[str, dict[str, Any]] = dict(_CATALOG.get("modes") or {})
+def _load_catalog() -> dict[str, Any]:
+    return _load_json_dict(_BUNDLED_CATALOG_PATH) or {}
 
-POOL_COPIES_BY_TIER: dict[int, int] = {
-    int(k): int(v)
-    for k, v in (_CATALOG.get("pool_copies_by_tier") or {"1": 12, "2": 14, "3": 18, "4": 16, "5": 8, "6": 5}).items()
-}
+
+def _load_bundled_enemy_power() -> dict[str, Any]:
+    return _load_json_dict(_BUNDLED_ENEMY_POWER_PATH) or {"enemies": {}, "tokens": {}}
+
+
+_CATALOG = _load_catalog()
+CATALOG_VERSION: str = str(_CATALOG.get("version") or "V3_1_1")
+_DIY_CHESS_RE = re.compile(r"^chess_char_(\d+)_diy(\d+)(?:_[ab])?$", re.IGNORECASE)
+
+OPERATOR_NAMES_BY_CHAR_ID: dict[str, str] = {}
+STRATEGIST_NAMES: dict[str, str] = {}
+CHESS_BY_IDENTIFIER: dict[int, dict[str, Any]] = {}
+CHESS_BY_CHESS_ID: dict[str, dict[str, Any]] = {}
+TRAP_BY_IDENTIFIER: dict[int, dict[str, Any]] = {}
+SHOP_EQUIPS: tuple[dict[str, Any], ...] = ()
+MODES_BY_ID: dict[str, dict[str, Any]] = {}
+POOL_COPIES_BY_TIER: dict[int, int] = {}
+ENEMY_POWER: dict[str, Any] = {}
+
+# Stable aliases pointing to the exact live dictionaries mutated in-place on hot reload
+CHESS_BY_ID = CHESS_BY_IDENTIFIER
+OPERATORS = OPERATOR_NAMES_BY_CHAR_ID
+MODES = MODES_BY_ID
+
+_ORIG_WAVE_POWER_CATALOG: Any = None
+
+
+def _is_valid_catalog_override(data: Any) -> bool:
+    if not isinstance(data, dict) or not data:
+        return False
+    dict_keys = ("operators", "strategists", "chess_by_id", "trap_by_id", "modes", "pool_copies_by_tier")
+    recognized = False
+    for key in dict_keys:
+        if key in data:
+            if not isinstance(data[key], dict):
+                return False
+            recognized = True
+    if "shop_equips" in data:
+        if not isinstance(data["shop_equips"], list) or not all(isinstance(item, dict) for item in data["shop_equips"]):
+            return False
+        recognized = True
+    if "version" in data:
+        if not isinstance(data["version"], str) or not data["version"].strip():
+            return False
+        recognized = True
+    return recognized
+
+
+def _is_valid_enemy_power_override(data: Any) -> bool:
+    if not isinstance(data, dict):
+        return False
+    enemies = data.get("enemies")
+    tokens = data.get("tokens")
+    if not isinstance(enemies, dict) or not isinstance(tokens, dict):
+        return False
+    for entry in enemies.values():
+        if not isinstance(entry, (list, tuple)) or len(entry) != 7:
+            return False
+    return True
+
+
+def _apply_catalog_data(bundled: Mapping[str, Any], override: Mapping[str, Any] | None = None) -> None:
+    global _CATALOG, CATALOG_VERSION, SHOP_EQUIPS
+    ov = override or {}
+    _CATALOG = dict(bundled)
+    if ov:
+        _CATALOG.update(ov)
+
+    version_val = ov.get("version") if isinstance(ov.get("version"), str) and ov["version"].strip() else bundled.get("version")
+    CATALOG_VERSION = str(version_val or "V3_1_1")
+
+    next_operators: dict[str, str] = {}
+    for src in (bundled.get("operators"), ov.get("operators")):
+        if isinstance(src, Mapping):
+            for k, v in src.items():
+                if isinstance(k, str) and isinstance(v, str) and v.strip():
+                    next_operators[k] = v
+    for k, v in _EXPLICIT_OPERATOR_ALIASES.items():
+        next_operators.setdefault(k, v)
+    if isinstance(ov.get("operators"), Mapping):
+        for k, v in ov["operators"].items():
+            if isinstance(k, str) and isinstance(v, str) and v.strip():
+                next_operators[k] = v
+    OPERATOR_NAMES_BY_CHAR_ID.clear()
+    OPERATOR_NAMES_BY_CHAR_ID.update(next_operators)
+
+    next_strategists: dict[str, str] = dict(_DEFAULT_STRATEGIST_NAMES)
+    for src in (bundled.get("strategists"), ov.get("strategists")):
+        if isinstance(src, Mapping):
+            for k, v in src.items():
+                if isinstance(k, str) and isinstance(v, str) and v.strip():
+                    next_strategists[k] = v
+    STRATEGIST_NAMES.clear()
+    STRATEGIST_NAMES.update(next_strategists)
+
+    next_chess: dict[int, dict[str, Any]] = {}
+    for src in (bundled.get("chess_by_id"), ov.get("chess_by_id")):
+        if isinstance(src, Mapping):
+            for k, v in src.items():
+                if str(k).isdigit() and isinstance(v, dict):
+                    next_chess[int(k)] = v
+    CHESS_BY_IDENTIFIER.clear()
+    CHESS_BY_IDENTIFIER.update(next_chess)
+
+    next_chess_by_cid: dict[str, dict[str, Any]] = {
+        str(v.get("chess_id")): {"identifier": k, **v}
+        for k, v in CHESS_BY_IDENTIFIER.items()
+        if v.get("chess_id")
+    }
+    CHESS_BY_CHESS_ID.clear()
+    CHESS_BY_CHESS_ID.update(next_chess_by_cid)
+
+    next_traps: dict[int, dict[str, Any]] = {}
+    for src in (bundled.get("trap_by_id"), ov.get("trap_by_id")):
+        if isinstance(src, Mapping):
+            for k, v in src.items():
+                if str(k).isdigit() and isinstance(v, dict):
+                    next_traps[int(k)] = v
+    TRAP_BY_IDENTIFIER.clear()
+    TRAP_BY_IDENTIFIER.update(next_traps)
+
+    ov_equips = ov.get("shop_equips")
+    if isinstance(ov_equips, list) and ov_equips:
+        SHOP_EQUIPS = tuple(item for item in ov_equips if isinstance(item, dict))
+    else:
+        SHOP_EQUIPS = tuple(item for item in (bundled.get("shop_equips") or ()) if isinstance(item, dict))
+
+    next_modes: dict[str, dict[str, Any]] = {}
+    for src in (bundled.get("modes"), ov.get("modes")):
+        if isinstance(src, Mapping):
+            for k, v in src.items():
+                if isinstance(k, str) and isinstance(v, dict):
+                    next_modes[k] = v
+    MODES_BY_ID.clear()
+    MODES_BY_ID.update(next_modes)
+
+    next_pool: dict[int, int] = {}
+    for src in (_DEFAULT_POOL_COPIES, bundled.get("pool_copies_by_tier"), ov.get("pool_copies_by_tier")):
+        if isinstance(src, Mapping):
+            for k, v in src.items():
+                if str(k).isdigit() and isinstance(v, (int, float)) and not isinstance(v, bool):
+                    next_pool[int(k)] = int(v)
+    POOL_COPIES_BY_TIER.clear()
+    POOL_COPIES_BY_TIER.update(next_pool)
+
+
+def _apply_enemy_power_data(bundled: Mapping[str, Any], override: Mapping[str, Any] | None = None, *, sync_wave_power: bool = False) -> None:
+    global _ORIG_WAVE_POWER_CATALOG
+    merged_enemies = dict(bundled.get("enemies") or {})
+    merged_tokens = dict(bundled.get("tokens") or {})
+    merged: dict[str, Any] = dict(bundled)
+    if override:
+        merged.update(override)
+        merged_enemies.update(override.get("enemies") or {})
+        merged_tokens.update(override.get("tokens") or {})
+    merged["enemies"] = merged_enemies
+    merged["tokens"] = merged_tokens
+    ENEMY_POWER.clear()
+    ENEMY_POWER.update(merged)
+
+    if sync_wave_power:
+        try:
+            from . import wave_power as _wave_power
+
+            if _ORIG_WAVE_POWER_CATALOG is None:
+                _ORIG_WAVE_POWER_CATALOG = _wave_power._catalog
+            if override:
+                _wave_power._catalog = lambda data=ENEMY_POWER: data
+            elif _ORIG_WAVE_POWER_CATALOG is not None:
+                _wave_power._catalog = _ORIG_WAVE_POWER_CATALOG
+                cache_clear = getattr(_wave_power._catalog, "cache_clear", None)
+                if callable(cache_clear):
+                    cache_clear()
+        except Exception:
+            pass
+
+
+def reload_catalog_from_dir(catalog_dir: str | Path | None) -> dict[str, bool]:
+    """Reload stronghold_catalog.json and/or enemy_power.json from a hot-update directory with bundled fallback."""
+    bundled_catalog = _load_catalog()
+    bundled_enemy_power = _load_bundled_enemy_power()
+
+    catalog_override: dict[str, Any] | None = None
+    enemy_override: dict[str, Any] | None = None
+
+    if catalog_dir is not None:
+        raw_dir = str(catalog_dir).strip()
+        if raw_dir:
+            base = Path(raw_dir)
+            if base.is_dir():
+                cand_catalog = _load_json_dict(base / "stronghold_catalog.json")
+                if cand_catalog is not None and _is_valid_catalog_override(cand_catalog):
+                    catalog_override = cand_catalog
+                cand_enemy = _load_json_dict(base / "enemy_power.json")
+                if cand_enemy is not None and _is_valid_enemy_power_override(cand_enemy):
+                    enemy_override = cand_enemy
+
+    _apply_catalog_data(bundled_catalog, catalog_override)
+    _apply_enemy_power_data(bundled_enemy_power, enemy_override, sync_wave_power=True)
+    return {
+        "catalog_loaded": catalog_override is not None,
+        "enemy_power_loaded": enemy_override is not None,
+    }
+
+
+_apply_catalog_data(_CATALOG, None)
+_apply_enemy_power_data(_load_bundled_enemy_power(), None, sync_wave_power=False)
 
 DEFAULT_SHOP_SLOTS: dict[int, dict[str, int]] = {
     1: {"char": 3, "item": 1, "upgrade_price": 5},
@@ -327,3 +515,8 @@ def resolve_char_by_numeric_id(identifier: int, squad_char_ids: tuple[str, ...] 
         cid = catalog_matches[0]
         return (cid, OPERATOR_NAMES_BY_CHAR_ID[cid])
     return ("", "")
+
+
+_ENV_CATALOG_DIR = (os.environ.get("PRTS_CATALOG_DIR") or "").strip()
+if _ENV_CATALOG_DIR:
+    reload_catalog_from_dir(_ENV_CATALOG_DIR)

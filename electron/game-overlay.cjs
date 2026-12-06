@@ -15,7 +15,7 @@ const MAX_WATCHER_STDERR_CHARS = 1024;
 const WATCHER_SCRIPT_FILENAME = 'game-viewport-watcher-v2.ps1';
 const GAME_OVERLAY_PARTITION = 'prts-game-overlay';
 const DEFAULT_DPI_SETTLE_MS = 60;
-const DEFAULT_PREFS_PERSIST_DEBOUNCE_MS = 150;
+const DEFAULT_PREFS_PERSIST_DEBOUNCE_MS = 250;
 
 const DEFAULT_GAME_OVERLAY_PREFS = Object.freeze({
   enabled: true,
@@ -85,6 +85,8 @@ public static class PrtsGameViewportWatcher {
   static volatile int _uiScale = 100;
   static volatile int _totalSlots = 5;
   static volatile string _preferredClient = "none";
+  static volatile int _minAnchorsRequired = 3;
+  static volatile int _hideConfirmTicks = 2;
   static volatile int _cfgSeq = 0;
   static volatile bool _shopResetPending = false;
   static readonly ManualResetEventSlim _wakeEvent = new ManualResetEventSlim(false);
@@ -498,6 +500,20 @@ public static class PrtsGameViewportWatcher {
             else _preferredClient = "none";
           }
 
+          int parsedMinAnchors;
+          if (TryParseJsonInt(line, "minAnchorsRequired", out parsedMinAnchors)) {
+            if (parsedMinAnchors < 3) parsedMinAnchors = 3;
+            if (parsedMinAnchors > 4) parsedMinAnchors = 4;
+            _minAnchorsRequired = parsedMinAnchors;
+          }
+
+          int parsedHideTicks;
+          if (TryParseJsonInt(line, "hideConfirmTicks", out parsedHideTicks)) {
+            if (parsedHideTicks < 1) parsedHideTicks = 1;
+            if (parsedHideTicks > 5) parsedHideTicks = 5;
+            _hideConfirmTicks = parsedHideTicks;
+          }
+
           bool resetExplicit = false;
           bool parsedReset;
           if (TryParseJsonBool(line, "resetShopUi", out parsedReset)) {
@@ -784,7 +800,9 @@ public static class PrtsGameViewportWatcher {
     return t;
   }
 
-  static TargetInfo DiscoverTarget(Dictionary<uint, string> procMap, string preferredClient) {
+  static TargetInfo DiscoverTarget(Dictionary<uint, string> procMap, string preferredClient, out bool minimizedFound, out IntPtr minimizedHwnd) {
+    minimizedFound = false;
+    minimizedHwnd = IntPtr.Zero;
     if (procMap.Count == 0) return null;
 
     IntPtr pcHwnd = IntPtr.Zero;
@@ -805,8 +823,11 @@ public static class PrtsGameViewportWatcher {
     int ldTier = -1;
     long ldArea = 0;
 
+    bool foundMinimized = false;
+    IntPtr firstMinimizedHwnd = IntPtr.Zero;
+
     EnumWindowsProc cb = delegate(IntPtr hwnd, IntPtr lp) {
-      if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || IsCloaked(hwnd)) return true;
+      if (!IsWindowVisible(hwnd) || IsCloaked(hwnd)) return true;
       uint pid;
       GetWindowThreadProcessId(hwnd, out pid);
       string exe;
@@ -815,14 +836,23 @@ public static class PrtsGameViewportWatcher {
       long exStyle = GetExStyle(hwnd);
       if ((exStyle & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT)) != 0) return true;
 
+      string title = GetWindowTitle(hwnd);
+      if (IsExcludedHubTitle(title)) return true;
+
+      if (IsIconic(hwnd)) {
+        if (!foundMinimized && (PcExes.Contains(exe) || !string.IsNullOrEmpty(title))) {
+          foundMinimized = true;
+          firstMinimizedHwnd = hwnd;
+        }
+        return true;
+      }
+
       RECT cr;
       if (!GetClientRectScreen(hwnd, out cr)) return true;
       int w = cr.Right - cr.Left;
       int h = cr.Bottom - cr.Top;
       if (w < 480 || h < 270) return true;
 
-      string title = GetWindowTitle(hwnd);
-      if (IsExcludedHubTitle(title)) return true;
       long area = (long)w * (long)h;
 
       if (PcExes.Contains(exe)) {
@@ -859,6 +889,8 @@ public static class PrtsGameViewportWatcher {
     };
 
     EnumWindows(cb, IntPtr.Zero);
+    minimizedFound = foundMinimized;
+    minimizedHwnd = firstMinimizedHwnd;
 
     if (string.Equals(preferredClient, "mumu", StringComparison.Ordinal) && mumuHwnd != IntPtr.Zero) {
       return BuildTargetInfo("mumu", mumuHwnd, mumuPid, mumuOuter, true, true);
@@ -1109,8 +1141,13 @@ public static class PrtsGameViewportWatcher {
   }
 
   public static bool EvaluateShopUi(byte[] bgra, int stripW, int stripH, int fullW, int fullH, int stripTopOffset, int configuredUiScale, int configuredTotalSlots) {
+    return EvaluateShopUi(bgra, stripW, stripH, fullW, fullH, stripTopOffset, configuredUiScale, configuredTotalSlots, 3);
+  }
+
+  public static bool EvaluateShopUi(byte[] bgra, int stripW, int stripH, int fullW, int fullH, int stripTopOffset, int configuredUiScale, int configuredTotalSlots, int minAnchorsRequired) {
     if (bgra == null || stripW <= 0 || stripH <= 0 || fullW < 320 || fullH < 180) return false;
     if (bgra.Length < stripW * stripH * 4) return false;
+    int minAnchors = Math.Max(3, Math.Min(4, minAnchorsRequired));
 
     int cfgScale = Math.Max(90, Math.Min(100, configuredUiScale));
     int[] baseScales = new int[] { cfgScale, 100, 95, 90 };
@@ -1245,7 +1282,7 @@ public static class PrtsGameViewportWatcher {
       bool cardsOk = (cardHits >= 3);
 
       int score = (coinOk ? 1 : 0) + (collapseOk ? 1 : 0) + (levelOk ? 1 : 0) + (cardsOk ? 1 : 0);
-      if (score >= 3 && (coinOk || collapseOk)) {
+      if (score >= minAnchors && (coinOk || collapseOk)) {
         return true;
       }
     }
@@ -1259,6 +1296,8 @@ public static class PrtsGameViewportWatcher {
     Stopwatch sw = Stopwatch.StartNew();
 
     TargetInfo current = null;
+    bool minimizedTarget = false;
+    IntPtr minimizedHwnd = IntPtr.Zero;
     long lastDiscoveryMs = -10000;
     long lbtnDownSinceMs = -1;
     string lastPreferredClient = _preferredClient;
@@ -1283,6 +1322,8 @@ public static class PrtsGameViewportWatcher {
     bool lastFg = false, lastPrtsFg = false, lastOcc = false, lastPrtsOcc = false, lastDrag = false;
     bool lastShopUiVisible = false;
     int lastEmittedShopSeq = -1;
+    long lastHwnd = 0;
+    bool lastMinimized = false;
 
     using (ShopStripCapture stripCapture = new ShopStripCapture())
     using (ShopStripCapture barCapture = new ShopStripCapture()) {
@@ -1293,6 +1334,8 @@ public static class PrtsGameViewportWatcher {
         int uiScale = _uiScale;
         int totalSlots = _totalSlots;
         string prefClient = _preferredClient;
+        int minAnchorsRequired = _minAnchorsRequired;
+        int hideConfirmTicks = _hideConfirmTicks;
 
         if (_shopResetPending) {
           _shopResetPending = false;
@@ -1320,7 +1363,7 @@ public static class PrtsGameViewportWatcher {
           bool prtsAlive;
           Dictionary<uint, string> procMap = SnapshotProcesses(prtsPid, out prtsAlive);
           if (prtsPid != 0 && !prtsAlive) break;
-          current = DiscoverTarget(procMap, prefClient);
+          current = DiscoverTarget(procMap, prefClient, out minimizedTarget, out minimizedHwnd);
           lastDiscoveryMs = nowMs;
         }
 
@@ -1438,16 +1481,16 @@ public static class PrtsGameViewportWatcher {
                   byte[] stripBuf;
                   if (stripCapture.Capture(cr.Left, cr.Top + stripTopOffset, stripW, stripH, out stripBuf)) {
                     gdiFailStreak = 0;
-                    bool rawVisible = EvaluateShopUi(stripBuf, stripW, stripH, width, height, stripTopOffset, uiScale, totalSlots);
+                    bool rawVisible = EvaluateShopUi(stripBuf, stripW, stripH, width, height, stripTopOffset, uiScale, totalSlots, minAnchorsRequired);
                     if (rawVisible) {
                       shopUiVisible = true;
                       shopNegStreak = 0;
                     } else if (!shopUiVisible) {
                       shopUiVisible = false;
-                      shopNegStreak = 2;
+                      shopNegStreak = hideConfirmTicks;
                     } else {
                       shopNegStreak++;
-                      if (shopNegStreak >= 2) {
+                      if (shopNegStreak >= hideConfirmTicks) {
                         shopUiVisible = false;
                       }
                     }
@@ -1492,6 +1535,9 @@ public static class PrtsGameViewportWatcher {
           }
         }
 
+        long hwndVal = current != null ? current.TopHwnd.ToInt64() : (minimizedTarget ? minimizedHwnd.ToInt64() : 0L);
+        bool minimized = (current == null && minimizedTarget);
+
         bool changed = !hasEmitted
           || !string.Equals(client, lastClient, StringComparison.Ordinal)
           || Math.Abs(x - lastX) >= 1
@@ -1504,7 +1550,9 @@ public static class PrtsGameViewportWatcher {
           || prtsOccluded != lastPrtsOcc
           || dragging != lastDrag
           || shopUiVisible != lastShopUiVisible
-          || shopCheckSeq != lastEmittedShopSeq;
+          || shopCheckSeq != lastEmittedShopSeq
+          || hwndVal != lastHwnd
+          || minimized != lastMinimized;
 
         if (changed) {
           hasEmitted = true;
@@ -1520,10 +1568,12 @@ public static class PrtsGameViewportWatcher {
           lastDrag = dragging;
           lastShopUiVisible = shopUiVisible;
           lastEmittedShopSeq = shopCheckSeq;
+          lastHwnd = hwndVal;
+          lastMinimized = minimized;
           try {
             Console.Out.WriteLine(string.Format(
               CultureInfo.InvariantCulture,
-              "{{\"client\":\"{0}\",\"x\":{1},\"y\":{2},\"width\":{3},\"height\":{4},\"foreground\":{5},\"prtsFocused\":{6},\"occluded\":{7},\"prtsOccluded\":{8},\"dragging\":{9},\"shopUiVisible\":{10},\"shopCheckSeq\":{11}}}",
+              "{{\"client\":\"{0}\",\"x\":{1},\"y\":{2},\"width\":{3},\"height\":{4},\"foreground\":{5},\"prtsFocused\":{6},\"occluded\":{7},\"prtsOccluded\":{8},\"dragging\":{9},\"shopUiVisible\":{10},\"shopCheckSeq\":{11},\"hwnd\":{12},\"minimized\":{13}}}",
               client, x, y, width, height,
               foreground ? "true" : "false",
               prtsFocused ? "true" : "false",
@@ -1531,7 +1581,9 @@ public static class PrtsGameViewportWatcher {
               prtsOccluded ? "true" : "false",
               dragging ? "true" : "false",
               shopUiVisible ? "true" : "false",
-              shopCheckSeq
+              shopCheckSeq,
+              hwndVal,
+              minimized ? "true" : "false"
             ));
             Console.Out.Flush();
           } catch {
@@ -1576,10 +1628,33 @@ function clampUiScale(value, fallback = DEFAULT_GAME_OVERLAY_PREFS.uiScale) {
   return Math.max(90, Math.min(100, Math.round(num)));
 }
 
+function normalizeDetectorOverrides(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out = {};
+  if (raw.minAnchorsRequired !== undefined && raw.minAnchorsRequired !== null && typeof raw.minAnchorsRequired !== 'boolean' && raw.minAnchorsRequired !== '') {
+    const n = Number(raw.minAnchorsRequired);
+    if (Number.isFinite(n)) {
+      out.minAnchorsRequired = Math.max(3, Math.min(4, Math.round(n)));
+    }
+  }
+  if (raw.hideConfirmTicks !== undefined && raw.hideConfirmTicks !== null && typeof raw.hideConfirmTicks !== 'boolean' && raw.hideConfirmTicks !== '') {
+    const n = Number(raw.hideConfirmTicks);
+    if (Number.isFinite(n)) {
+      out.hideConfirmTicks = Math.max(1, Math.min(5, Math.round(n)));
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function normalizeGameOverlayPrefs(raw, fallback = DEFAULT_GAME_OVERLAY_PREFS) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const base = fallback && typeof fallback === 'object' ? fallback : DEFAULT_GAME_OVERLAY_PREFS;
-  return {
+  const detectorOverrides = src.detectorOverrides === null
+    ? undefined
+    : normalizeDetectorOverrides(
+      src.detectorOverrides !== undefined ? src.detectorOverrides : base.detectorOverrides,
+    );
+  const result = {
     enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
     shortcut: normalizeOverlayShortcut(src.shortcut)
       || normalizeOverlayShortcut(base.shortcut)
@@ -1593,6 +1668,10 @@ function normalizeGameOverlayPrefs(raw, fallback = DEFAULT_GAME_OVERLAY_PREFS) {
       || normalizeSlotOrderMode(base.slotOrderMode)
       || DEFAULT_GAME_OVERLAY_PREFS.slotOrderMode,
   };
+  if (detectorOverrides) {
+    result.detectorOverrides = detectorOverrides;
+  }
+  return result;
 }
 
 function readPersistedGameOverlayPrefs(prefsPath) {
@@ -1614,6 +1693,29 @@ function writePersistedGameOverlayPrefs(prefsPath, prefs) {
     fs.writeFileSync(prefsPath, JSON.stringify(clean, null, 2), 'utf8');
     return true;
   } catch {
+    return false;
+  }
+}
+
+let asyncPrefsWriteCounter = 0;
+
+async function writePersistedGameOverlayPrefsAsync(prefsPath, prefs) {
+  if (!prefsPath) return false;
+  const clean = normalizeGameOverlayPrefs(prefs, DEFAULT_GAME_OVERLAY_PREFS);
+  const content = JSON.stringify(clean, null, 2);
+  const tmpPath = `${prefsPath}.${process.pid}.${++asyncPrefsWriteCounter}.tmp`;
+  try {
+    await fs.promises.mkdir(path.dirname(prefsPath), { recursive: true });
+    await fs.promises.writeFile(tmpPath, content, 'utf8');
+    try {
+      await fs.promises.rename(tmpPath, prefsPath);
+    } catch {
+      try { await fs.promises.unlink(tmpPath); } catch {}
+      await fs.promises.writeFile(prefsPath, content, 'utf8');
+    }
+    return true;
+  } catch {
+    try { await fs.promises.unlink(tmpPath); } catch {}
     return false;
   }
 }
@@ -1781,7 +1883,10 @@ function createWin32ViewportWatcher({
     uiScale: 100,
     totalSlots: 5,
     preferredClient: 'none',
+    minAnchorsRequired: undefined,
+    hideConfirmTicks: undefined,
   };
+  let hasSentDetectorOverrides = false;
   let cfgSeq = 0;
 
   function resolvePowershellExe() {
@@ -1792,22 +1897,21 @@ function createWin32ViewportWatcher({
 
   function writeShopConfigToProc(proc, includeReset = false) {
     if (!proc || !proc.stdin || proc.stdin.destroyed || proc.stdin.writableEnded) return false;
-    const payload = includeReset
-      ? {
-          checkShopUi: Boolean(lastShopCfg.checkShopUi),
-          uiScale: lastShopCfg.uiScale,
-          totalSlots: lastShopCfg.totalSlots,
-          preferredClient: lastShopCfg.preferredClient,
-          seq: cfgSeq,
-          resetShopUi: true,
-        }
-      : {
-          checkShopUi: Boolean(lastShopCfg.checkShopUi),
-          uiScale: lastShopCfg.uiScale,
-          totalSlots: lastShopCfg.totalSlots,
-          preferredClient: lastShopCfg.preferredClient,
-          seq: cfgSeq,
-        };
+    const payload = {
+      checkShopUi: Boolean(lastShopCfg.checkShopUi),
+      uiScale: lastShopCfg.uiScale,
+      totalSlots: lastShopCfg.totalSlots,
+      preferredClient: lastShopCfg.preferredClient,
+      seq: cfgSeq,
+    };
+    if (includeReset) {
+      payload.resetShopUi = true;
+    }
+    if (hasSentDetectorOverrides || lastShopCfg.minAnchorsRequired !== undefined || lastShopCfg.hideConfirmTicks !== undefined) {
+      hasSentDetectorOverrides = true;
+      payload.minAnchorsRequired = lastShopCfg.minAnchorsRequired ?? 3;
+      payload.hideConfirmTicks = lastShopCfg.hideConfirmTicks ?? 2;
+    }
     try {
       proc.stdin.write(`${JSON.stringify(payload)}\n`);
       return true;
@@ -1937,20 +2041,26 @@ function createWin32ViewportWatcher({
       uiScale = 100,
       totalSlots = 5,
       preferredClient = 'none',
+      detectorOverrides,
       forceSeqBump = false,
       resetShopUi = false,
     } = {}) {
+      const overrides = normalizeDetectorOverrides(detectorOverrides);
       const nextCfg = {
         checkShopUi: Boolean(checkShopUi),
         uiScale: clampUiScale(uiScale, 100),
         totalSlots: Math.max(1, Math.min(6, Number.isFinite(Number(totalSlots)) ? Math.trunc(Number(totalSlots)) : 5)),
         preferredClient: normalizeClientSource(preferredClient),
+        minAnchorsRequired: overrides?.minAnchorsRequired,
+        hideConfirmTicks: overrides?.hideConfirmTicks,
       };
       const prevCheck = lastShopCfg.checkShopUi;
       const changed = nextCfg.checkShopUi !== lastShopCfg.checkShopUi
         || nextCfg.uiScale !== lastShopCfg.uiScale
         || nextCfg.totalSlots !== lastShopCfg.totalSlots
-        || nextCfg.preferredClient !== lastShopCfg.preferredClient;
+        || nextCfg.preferredClient !== lastShopCfg.preferredClient
+        || nextCfg.minAnchorsRequired !== lastShopCfg.minAnchorsRequired
+        || nextCfg.hideConfirmTicks !== lastShopCfg.hideConfirmTicks;
 
       if (!changed && !forceSeqBump) {
         return { changed: false, seq: cfgSeq };
@@ -2042,6 +2152,9 @@ function installGameOverlay({
   let calibrationTimer = null;
   let persistPrefsTimer = null;
   let prefsDirty = false;
+  let prefsWriteVersion = 0;
+  let lastFlushedVersion = 0;
+  let persistChain = Promise.resolve();
   let calibrationPreview = false;
   let tempHidden = false;
   let disposed = false;
@@ -2051,6 +2164,9 @@ function installGameOverlay({
   let watcher = null;
   let watcherFailed = false;
   let watcherLastError = '';
+  let hasWatcherSample = false;
+  let lastRawHwnd = 0;
+  let lastRawMinimized = false;
 
   let latestPayload = null;
   let payloadUpdatedAt = 0;
@@ -2087,13 +2203,15 @@ function installGameOverlay({
       clearTimeout(persistPrefsTimer);
       persistPrefsTimer = null;
     }
-    if (!prefsDirty) return;
+    if (!prefsDirty && lastFlushedVersion >= prefsWriteVersion) return;
     prefsDirty = false;
+    lastFlushedVersion = prefsWriteVersion;
     writePersistedGameOverlayPrefs(prefsPath, prefs);
   }
 
   function schedulePersistPrefs() {
     prefsDirty = true;
+    prefsWriteVersion += 1;
     if (persistPrefsTimer) {
       clearTimeout(persistPrefsTimer);
       persistPrefsTimer = null;
@@ -2102,13 +2220,28 @@ function installGameOverlay({
       flushPersistedPrefs();
       return;
     }
+    const targetVersion = prefsWriteVersion;
     persistPrefsTimer = setTimeout(() => {
       persistPrefsTimer = null;
-      if (!prefsDirty) return;
+      if (!prefsDirty || targetVersion < prefsWriteVersion) return;
       prefsDirty = false;
-      writePersistedGameOverlayPrefs(prefsPath, prefs);
+      const snapshot = { ...prefs };
+      persistChain = persistChain.then(async () => {
+        if (disposed || targetVersion < prefsWriteVersion || lastFlushedVersion >= targetVersion) return;
+        await writePersistedGameOverlayPrefsAsync(prefsPath, snapshot);
+        if (targetVersion > lastFlushedVersion) {
+          lastFlushedVersion = targetVersion;
+        }
+      }).catch(() => {});
     }, prefsPersistDebounceMs);
     persistPrefsTimer.unref?.();
+  }
+
+  function getEffectiveDetectorOverrides() {
+    const prefOverrides = normalizeDetectorOverrides(prefs.detectorOverrides);
+    const payloadOverrides = normalizeDetectorOverrides(latestPayload?.detectorOverrides);
+    if (!prefOverrides && !payloadOverrides) return undefined;
+    return { ...(prefOverrides || {}), ...(payloadOverrides || {}) };
   }
 
   function extractPayloadTotalSlots(payload) {
@@ -2136,11 +2269,13 @@ function installGameOverlay({
     }
 
     const activating = (!prevCheckShopUi && nextCheckShopUi) || (nextCheckShopUi && forceGate);
+    const effectiveOverrides = getEffectiveDetectorOverrides();
     const result = watcher.setShopCheckConfig({
       checkShopUi: nextCheckShopUi,
       uiScale: prefs.uiScale,
       totalSlots: extractPayloadTotalSlots(latestPayload),
       preferredClient,
+      ...(effectiveOverrides ? { detectorOverrides: effectiveOverrides } : {}),
       forceSeqBump: activating,
       resetShopUi: activating || !nextCheckShopUi,
     });
@@ -2622,6 +2757,9 @@ function installGameOverlay({
         if (disposed) return;
         watcherFailed = true;
         watcherLastError = typeof stderr === 'string' ? stderr.slice(-MAX_WATCHER_STDERR_CHARS) : '';
+        hasWatcherSample = false;
+        lastRawHwnd = 0;
+        lastRawMinimized = false;
         currentViewport = null;
         reconcileWindow();
         broadcastState();
@@ -2739,6 +2877,11 @@ function installGameOverlay({
       watcherFailed = false;
       watcherLastError = '';
     }
+    hasWatcherSample = true;
+    lastRawMinimized = Boolean(raw.minimized);
+    lastRawHwnd = (typeof raw.hwnd === 'string' && raw.hwnd.trim())
+      ? raw.hwnd.trim()
+      : (Number.isFinite(Number(raw.hwnd)) && Number(raw.hwnd) > 0 ? Math.trunc(Number(raw.hwnd)) : 0);
     const prevViewport = currentViewport;
     const prevVisible = overlayVisible;
     const client = normalizeClientSource(raw.client ?? raw.clientSource);
@@ -2771,6 +2914,7 @@ function installGameOverlay({
           shopUiVisible: resolvedShopUiVisible,
           shopCheckSeq: incomingSeq,
           dragging: Boolean(raw.dragging),
+          hwnd: lastRawHwnd,
         };
       }
     }
@@ -2838,11 +2982,15 @@ function installGameOverlay({
 
   const screenEvents = ['display-metrics-changed', 'display-added', 'display-removed'];
 
+  const onBeforeQuit = () => {
+    flushPersistedPrefs();
+  };
   const onWillQuit = () => {
     flushPersistedPrefs();
     stopWatcher();
     unregisterToggleShortcut();
   };
+  app?.on?.('before-quit', onBeforeQuit);
   app?.on?.('will-quit', onWillQuit);
 
   if (!safeGpu) {
@@ -2874,8 +3022,32 @@ function installGameOverlay({
     }
   }
 
+  function getTargetWindowInfo() {
+    if (disposed || safeGpu || watcherFailed || !hasWatcherSample) {
+      return null;
+    }
+    if (currentViewport && currentViewport.client !== 'none') {
+      return {
+        detected: true,
+        client: currentViewport.client,
+        ...(currentViewport.hwnd ? { hwnd: currentViewport.hwnd } : {}),
+        occluded: Boolean(currentViewport.occluded),
+        minimized: Boolean(lastRawMinimized),
+        ...(currentViewport.dipRect ? { clientBounds: { ...currentViewport.dipRect } } : {}),
+      };
+    }
+    return {
+      detected: Boolean(lastRawMinimized),
+      client: 'none',
+      ...(lastRawHwnd ? { hwnd: lastRawHwnd } : {}),
+      occluded: false,
+      minimized: Boolean(lastRawMinimized),
+    };
+  }
+
   return {
     getState,
+    getTargetWindowInfo,
     getWindow: () => overlayWindow,
     isVisible: () => Boolean(overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()),
     getMediaSourceId: () => (
@@ -2889,6 +3061,7 @@ function installGameOverlay({
     setPreferredClient,
     handleViewportUpdate,
     setTemporarilyHidden,
+    flushPersistedPrefs,
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -2907,6 +3080,7 @@ function installGameOverlay({
           }
         } catch {}
       }
+      try { app?.removeListener?.('before-quit', onBeforeQuit); } catch {}
       try { app?.removeListener?.('will-quit', onWillQuit); } catch {}
       if (ipcMain && typeof ipcMain.removeHandler === 'function') {
         for (const channel of Object.keys(ipcHandlers)) {
@@ -2934,10 +3108,12 @@ module.exports = {
   PS_VIEWPORT_WATCHER_SCRIPT,
   normalizeOverlayShortcut,
   normalizeSlotOrderMode,
+  normalizeDetectorOverrides,
   clampUiScale,
   normalizeGameOverlayPrefs,
   readPersistedGameOverlayPrefs,
   writePersistedGameOverlayPrefs,
+  writePersistedGameOverlayPrefsAsync,
   convertPhysicalRectToDip,
   hasVisibleOverlayPayload,
   computeGameOverlayShouldShow,

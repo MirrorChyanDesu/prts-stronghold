@@ -1,7 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import { StrategyBadge } from './StrategyBadge';
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, RotateCcw, Search, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Ban, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, MoreHorizontal, RefreshCw, RotateCcw, Search, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 import { DesktopBanSync } from './DesktopBanSync';
 import { type BattleBanSyncState } from '../desktop/battleBanSync';
 import type { BattleReport } from '../desktop/battleReportData';
@@ -11,6 +11,7 @@ import { ShopTargetInlineBar } from '../desktop/ShopTargetModal';
 import type { ShopOverlayBarState } from '../desktop/useShopOverlayController';
 import type { WorkshopFormation, WorkshopLineup } from '../desktop/lineupWorkshopModel';
 import type { PlazaSession } from '../shared/plazaApi';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { matchesOperatorQuery } from '../data/operatorSearchAlias';
 import { ROMAN_TIER } from '../data/pactEncyclopedia';
@@ -89,10 +90,16 @@ interface MetaCompsViewProps {
   shopOverlay?: ShopOverlayBarState;
 }
 
-const SOURCE_TAGS: readonly { id: CompSourceTag; label: string }[] = [
-  { id: 'local', label: '本地' },
-  { id: 'online', label: '线上' },
-  { id: 'favorite', label: '☆ 收藏' },
+const SORT_OPTIONS: readonly { id: CompSortMode; label: string }[] = [
+  { id: 'fit', label: '适配优先' },
+  { id: 'likes', label: '热门点赞' },
+  { id: 'date', label: '最新发布' },
+];
+
+const SOURCE_MENU_OPTIONS: readonly { id: 'all' | CompSourceTag; label: string }[] = [
+  { id: 'all', label: '全部来源' },
+  { id: 'online', label: '仅线上广场' },
+  { id: 'local', label: '仅本地自建' },
 ];
 
 function shallowPropsEqual<T extends object>(prev: T, next: T): boolean {
@@ -110,14 +117,24 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
   const [internalStage, setInternalStage] = useState<'picker' | 'detail'>('picker');
   const stage = props.stage ?? internalStage;
   const setStage = props.onStageChange ?? setInternalStage;
+  const [hasOpenedDetail, setHasOpenedDetail] = useState(stage === 'detail');
+  useEffect(() => {
+    if (stage === 'detail') setHasOpenedDetail(true);
+  }, [stage]);
   const [sequence, setSequence] = useState<CompSequenceId>(CURRENT_SEQUENCE_ID);
   const [sourceFilter, setSourceFilter] = useState<CompSourceFilterState>({ all: false, tags: ['online'] });
+  const prevNonFavSourceRef = useRef<CompSourceFilterState>({ all: false, tags: ['online'] });
   const [difficulty, setDifficulty] = useState('全部');
   const [sortMode, setSortMode] = useState<CompSortMode>('fit');
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [page, setPage] = useState(0);
   const [dialog, setDialog] = useState<'operators' | 'help' | 'reset' | 'importShare' | null>(null);
+  const [manualCovOpen, setManualCovOpen] = useState<boolean>(
+    () => !banSync.available || banSync.ocrStatus === 'incomplete' || banSync.ocrStatus === 'error',
+  );
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
+  const moreToolsRef = useRef<HTMLDivElement>(null);
   const [opBanFoldOpen, setOpBanFoldOpen] = useState(false);
   const [opModalTab, setOpModalTab] = useState<'all' | 'pure' | 'banned'>('all');
   const [opModalTier, setOpModalTier] = useState<number | 'all'>('all');
@@ -132,6 +149,22 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
   const pickerGridRef = useRef<HTMLDivElement>(null);
   const pickerGridScrollRef = useRef(0);
   useEffect(() => {
+    if (!banSync.available || banSync.ocrStatus === 'incomplete' || banSync.ocrStatus === 'error') {
+      setManualCovOpen(true);
+    }
+  }, [banSync.available, banSync.ocrStatus]);
+  useEscapeLayer(props.visible && moreToolsOpen, ESCAPE_PRIORITY.POPOVER, () => setMoreToolsOpen(false));
+  useEffect(() => {
+    if (!moreToolsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (moreToolsRef.current && !moreToolsRef.current.contains(e.target as Node)) {
+        setMoreToolsOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, [moreToolsOpen]);
+  useEffect(() => {
     if (props.visible && stage === 'picker' && pickerGridRef.current) {
       pickerGridRef.current.scrollTop = pickerGridScrollRef.current;
     }
@@ -145,10 +178,11 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
   const favoriteList = props.favoriteCompIds ?? localFavorites;
   const favoriteSet = useMemo(() => new Set(favoriteList), [favoriteList]);
   const likedSet = useMemo(() => new Set(props.likedCompIds ?? []), [props.likedCompIds]);
-  const handleToggleFavorite = (compId: string) => {
-    if (props.onToggleFavoriteComp) props.onToggleFavoriteComp(compId);
+  const onToggleFavoriteCompProp = props.onToggleFavoriteComp;
+  const handleToggleFavorite = useCallback((compId: string) => {
+    if (onToggleFavoriteCompProp) onToggleFavoriteCompProp(compId);
     else setLocalFavorites(toggleFavoriteCompId(compId));
-  };
+  }, [onToggleFavoriteCompProp]);
 
   const allComps = useMemo(() => {
     const stats = props.builtinStatsById;
@@ -210,7 +244,50 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
     () => allComps.find(comp => comp.id === selectedCompId) || allComps[0] || META_COMPS[0],
     [allComps, selectedCompId],
   );
-  useEffect(() => { setPage(0); }, [sequence, difficulty, sourceFilter, sortMode, deferredSearchQuery, banState]);
+  const activeEvaluation = useMemo(
+    () => evaluations.find(ev => ev.comp.id === activeComp.id),
+    [activeComp.id, evaluations],
+  );
+  const banSignature = useMemo(
+    () => `${[...banState.bannedCovenants].sort().join(',')}|${[...banState.bannedOperators].sort().join(',')}`,
+    [banState.bannedCovenants, banState.bannedOperators],
+  );
+  useEffect(() => { setPage(0); }, [sequence, difficulty, sourceFilter, sortMode, deferredSearchQuery, banSignature]);
+  useEffect(() => {
+    pickerGridScrollRef.current = 0;
+    if (pickerGridRef.current) pickerGridRef.current.scrollTop = 0;
+  }, [currentPage]);
+  const handleBackToPicker = useCallback(() => setStage('picker'), [setStage]);
+  useEscapeLayer(props.visible && stage === 'detail', ESCAPE_PRIORITY.GUIDE, handleBackToPicker, { allowMouseBack: true });
+  const activeCompId = activeComp.id;
+  const activeCompCloudId = activeComp.cloudCompId || activeComp.id;
+  const handleToggleActiveFavorite = useCallback(() => handleToggleFavorite(activeCompId), [activeCompId, handleToggleFavorite]);
+  const onToggleLikeCompProp = props.onToggleLikeComp;
+  const handleToggleActiveLike = useMemo(
+    () => (onToggleLikeCompProp ? () => onToggleLikeCompProp(activeCompCloudId) : undefined),
+    [activeCompCloudId, onToggleLikeCompProp],
+  );
+  const onOpenWorkshopProp = props.onOpenWorkshop;
+  const handleEditActiveWorkshop = useMemo(
+    () => (onOpenWorkshopProp && activeCompId.startsWith('workshop-') ? () => onOpenWorkshopProp(activeCompId) : undefined),
+    [activeCompId, onOpenWorkshopProp],
+  );
+  const onDeleteOnlineCompProp = props.onDeleteOnlineComp;
+  const canDeleteActiveOnline = Boolean(
+    onDeleteOnlineCompProp
+    && props.plazaSession
+    && activeComp.sourceKind === 'plaza'
+    && (props.plazaSession.user.isAdmin || (activeComp.authorId && activeComp.authorId === props.plazaSession.user.id)),
+  );
+  const handleDeleteActiveOnline = useMemo(
+    () => (canDeleteActiveOnline && onDeleteOnlineCompProp
+      ? async () => {
+        await onDeleteOnlineCompProp(activeCompCloudId);
+        setStage('picker');
+      }
+      : undefined),
+    [activeCompCloudId, canDeleteActiveOnline, onDeleteOnlineCompProp, setStage],
+  );
   const toggle = (key: keyof BanPickState, name: string) => onChangeBanState(previous => {
     if (key === 'bannedOperators') {
       const targetNorm = normalizeBanOperatorName(name) || name;
@@ -322,9 +399,29 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
           />
         )}
         <section className="d-corrections" aria-label="核对与校正">
-          <div className="d-section-head"><h2>核对与校正</h2><span className="d-muted">{banState.bannedCovenants.length} 项受限</span></div>
-          <h3>核心盟约 <small>10</small></h3>{chips(ALL_CORE_COVENANT_NAMES, 'core')}
-          <h3>附加盟约 <small>16</small></h3>{chips(ALL_SUB_COVENANT_NAMES, 'sub')}
+          <div className="d-section-head">
+            <h2>本局受限盟约</h2>
+            <span className="d-muted">{banState.bannedCovenants.length} 项受限</span>
+          </div>
+          {banState.bannedCovenants.length > 0 ? (
+            <div className="d-active-ban-pills" aria-label="当前已受限盟约">
+              {banState.bannedCovenants.map(name => (
+                <button
+                  key={name}
+                  type="button"
+                  className="d-active-ban-pill"
+                  title={`${name}（点击移除受限标记）`}
+                  onClick={() => toggle('bannedCovenants', name)}
+                >
+                  <Ban size={10} aria-hidden="true" />
+                  <span>{name}</span>
+                  <X size={10} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="d-muted d-calm-ban-empty">当前暂无受限盟约</p>
+          )}
           <div className="d-op-ban-fold" data-open={opBanFoldOpen ? 'true' : 'false'}>
             <div className="d-op-ban-summary-bar">
               <button
@@ -402,13 +499,39 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
               </div>
             )}
           </div>
-          <p className="d-muted d-correction-note">点标签切换受限。附加盟约受限不代表其全部干员被禁。</p>
+          <button
+            type="button"
+            className={`d-manual-cov-toggle${manualCovOpen ? ' is-open' : ''}`}
+            aria-expanded={manualCovOpen}
+            onClick={() => setManualCovOpen(v => !v)}
+          >
+            <span>手动核对 / 修改盟约 (26)</span>
+            <ChevronDown size={13} className={`d-op-ban-caret${manualCovOpen ? ' is-open' : ''}`} />
+          </button>
+          <div className="d-manual-cov-body" hidden={!manualCovOpen}>
+            <h3>核心盟约 <small>10</small></h3>{chips(ALL_CORE_COVENANT_NAMES, 'core')}
+            <h3>附加盟约 <small>16</small></h3>{chips(ALL_SUB_COVENANT_NAMES, 'sub')}
+            <p className="d-muted d-correction-note">点标签切换受限。附加盟约受限不代表其全部干员被禁。</p>
+          </div>
         </section>
       </aside>
       <section className="d-pick-main d-panel" aria-label="选择本局阵容">
         <div className="d-picker-heading is-stacked">
           <div className="d-picker-top-row">
-            <h2><span className="d-step d-step-gold">2</span>选择本局阵容 <small>{filtered.length} 套</small></h2>
+            <div className="d-picker-title-wrap">
+              <h2><span className="d-step d-step-gold">2</span>选择本局阵容 <small>{filtered.length} 套</small></h2>
+              {sequence !== CURRENT_SEQUENCE_ID && (
+                <button
+                  type="button"
+                  className="d-seq-return-pill"
+                  onClick={() => setSequence(CURRENT_SEQUENCE_ID)}
+                  title="当前正在查看历史序列 0，点击切回当前版本序列 I"
+                >
+                  <span>历史序列 0</span>
+                  <em>切回序列 I</em>
+                </button>
+              )}
+            </div>
             <div className="d-picker-tools">
               <label className="d-picker-search">
                 <Search size={12} aria-hidden="true" />
@@ -419,83 +542,165 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="搜阵容/干员/盟约"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="d-picker-search-clear"
+                    aria-label="清空阵容搜索"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    <X size={11} />
+                  </button>
+                )}
               </label>
-              <select
-                className="d-picker-sort"
-                aria-label="阵容排序方式"
-                value={sortMode}
-                onChange={e => setSortMode(e.target.value as CompSortMode)}
-              >
-                <option value="fit">适配优先</option>
-                <option value="likes">点赞最多</option>
-                <option value="comments">评论最多</option>
-                <option value="date">最新日期</option>
-              </select>
-              {props.onRefreshPlaza && (
-                <button
-                  type="button"
-                  className="d-button d-small"
-                  title="从云端增量同步最新社区广场阵容与点赞评论数"
-                  disabled={props.plazaSyncing}
-                  onClick={props.onRefreshPlaza}
-                >
-                  <RefreshCw size={12} className={props.plazaSyncing ? 'p-spin' : undefined} />
-                  <span>{props.plazaSyncing ? '同步中' : '刷新广场'}</span>
-                </button>
-              )}
-              {props.onImportShareLineup && (
-                <button
-                  type="button"
-                  className="d-button d-small d-import-share-btn"
-                  onClick={() => { setShareError(''); setShareDuplicate(false); setDialog('importShare'); }}
-                >
-                  <Upload size={12} />
-                  <span>导入分享码</span>
-                </button>
-              )}
-              {props.onOpenWorkshop && (
-                <button type="button" className="w-create-btn" onClick={() => props.onOpenWorkshop?.()}>
-                  <Plus size={13} />
-                  <span>创作阵容</span>
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="d-picker-filter-row">
-            <div className="d-picker-filter-left">
-              <div className="d-tabs d-sequence-tabs" role="radiogroup" aria-label="版本序列筛选">
-                {SEQUENCE_OPTIONS.map(opt => (
+              <div className="d-tabs d-sort-tabs" role="radiogroup" aria-label="阵容排序方式">
+                {SORT_OPTIONS.map(opt => (
                   <button
                     key={opt.id}
                     type="button"
-                    aria-pressed={sequence === opt.id}
-                    title={`${opt.label}（${opt.seasonLabel}）`}
-                    onClick={() => setSequence(opt.id)}
+                    role="radio"
+                    aria-checked={sortMode === opt.id}
+                    aria-pressed={sortMode === opt.id}
+                    onClick={() => setSortMode(opt.id)}
                   >
-                    <span>{opt.label}</span>
-                    <small className="d-seq-badge">{opt.badge}</small>
+                    {opt.label}
                   </button>
                 ))}
               </div>
-              <div className="d-tabs d-source-tabs" role="radiogroup" aria-label="阵容来源筛选">
-                {SOURCE_TAGS.map(item => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={!sourceFilter.all && sourceFilter.tags.includes(item.id)}
-                    onClick={() => setSourceFilter(prev => toggleCompSourceFilter(prev, item.id))}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+              <div className="d-more-tools-wrap" ref={moreToolsRef}>
+                <button
+                  type="button"
+                  className={`d-button d-small d-more-tools-btn${moreToolsOpen ? ' is-open' : ''}`}
+                  aria-expanded={moreToolsOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setMoreToolsOpen(v => !v)}
+                  title="来源筛选、刷新广场、导入分享码与历史序列 0"
+                >
+                  <MoreHorizontal size={13} />
+                  <span>更多工具</span>
+                  <ChevronDown size={11} className={moreToolsOpen ? 'is-open' : undefined} />
+                </button>
+                {moreToolsOpen && (
+                  <div className="d-more-tools-popover" role="menu">
+                    <div className="d-more-tools-section">
+                      <span className="d-more-tools-label">阵容来源</span>
+                      <div className="d-more-tools-seg" role="group" aria-label="阵容来源筛选">
+                        {SOURCE_MENU_OPTIONS.map(opt => {
+                          const isActive = opt.id === 'all'
+                            ? sourceFilter.all
+                            : (!sourceFilter.all && sourceFilter.tags.includes(opt.id));
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={isActive}
+                              onClick={() => {
+                                if (opt.id === 'all') {
+                                  setSourceFilter({ all: true, tags: [] });
+                                } else {
+                                  setSourceFilter({ all: false, tags: [opt.id] });
+                                }
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="d-more-tools-section">
+                      <span className="d-more-tools-label">版本序列</span>
+                      <div className="d-more-tools-seg" role="radiogroup" aria-label="版本序列筛选">
+                        {SEQUENCE_OPTIONS.map(opt => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={sequence === opt.id}
+                            aria-pressed={sequence === opt.id}
+                            title={`${opt.label}（${opt.seasonLabel}）`}
+                            onClick={() => setSequence(opt.id)}
+                          >
+                            <span>{opt.label}</span>
+                            <small className="d-seq-badge">{opt.badge}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="d-more-tools-actions">
+                      {props.onRefreshPlaza && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="d-more-tools-item"
+                          disabled={props.plazaSyncing}
+                          onClick={() => {
+                            props.onRefreshPlaza?.();
+                            setMoreToolsOpen(false);
+                          }}
+                        >
+                          <RefreshCw size={12} className={props.plazaSyncing ? 'p-spin' : undefined} />
+                          <span>{props.plazaSyncing ? '同步广场中…' : '刷新社区广场'}</span>
+                        </button>
+                      )}
+                      {props.onImportShareLineup && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="d-more-tools-item"
+                          onClick={() => {
+                            setMoreToolsOpen(false);
+                            setShareError('');
+                            setShareDuplicate(false);
+                            setDialog('importShare');
+                          }}
+                        >
+                          <Upload size={12} />
+                          <span>导入分享码 / JSON</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
+          </div>
+          <div className="d-picker-filter-row">
             <div className="d-tabs" role="group" aria-label="阵容难度筛选">
               {['全部', '新手轮椅', '进阶公式', '高难上限'].map(item => (
                 <button key={item} type="button" aria-pressed={difficulty === item} onClick={() => setDifficulty(item)}>
                   {item}
                 </button>
               ))}
+            </div>
+            <div className="d-picker-filter-right">
+              {(!sourceFilter.all && sourceFilter.tags.includes('local') && !sourceFilter.tags.includes('online')) && (
+                <button
+                  type="button"
+                  className="d-filter-chip-pill"
+                  onClick={() => setSourceFilter({ all: false, tags: ['online'] })}
+                  title="当前仅看本地自建，点击切回线上"
+                >
+                  <span>仅本地</span>
+                  <X size={10} />
+                </button>
+              )}
+              <button
+                type="button"
+                className={`d-button d-small d-fav-filter-btn${!sourceFilter.all && sourceFilter.tags.includes('favorite') ? ' is-active' : ''}`}
+                aria-pressed={!sourceFilter.all && sourceFilter.tags.includes('favorite')}
+                onClick={() => setSourceFilter(prev => {
+                  const isFavActive = !prev.all && prev.tags.length === 1 && prev.tags[0] === 'favorite';
+                  if (isFavActive) {
+                    return prevNonFavSourceRef.current;
+                  }
+                  prevNonFavSourceRef.current = prev;
+                  return toggleCompSourceFilter(prev, 'favorite');
+                })}
+              >
+                <Star size={12} fill={!sourceFilter.all && sourceFilter.tags.includes('favorite') ? 'currentColor' : 'none'} />
+                <span>收藏</span>
+              </button>
             </div>
           </div>
           {props.plazaSyncError && onlyOnlineSelected && filtered.length > 0 && (
@@ -537,6 +742,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
             className={`d-comp-card ${selectedCompId === comp.id ? 'is-selected' : ''}`}
             onClick={activateCard}
             onKeyDown={e => {
+              if (e.target !== e.currentTarget) return;
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 activateCard();
@@ -747,29 +953,39 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
         </div></footer>
       </section>
     </div>
-    {stage === 'detail' && <DesktopCompGuide comp={activeComp} evaluations={evaluations} bans={banState} round={props.currentRound}
-      liveRound={props.liveRound} liveReport={props.liveReport ?? null} autoFollowRound={props.autoFollowRound} onToggleAutoFollow={props.onToggleAutoFollow}
-      onRound={props.onChangeRound} onSelectComp={onSelectCompId} onBack={() => setStage('picker')}
-      onOpenImage={props.onOpenImage} onTransfers={props.onJumpToTransfers} onCovenants={props.onJumpToPriorityCovenants}
-      customMapPositions={props.workshopMapPositions?.[activeComp.id]}
-      onEditWorkshop={props.onOpenWorkshop && activeComp.id.startsWith('workshop-') ? () => props.onOpenWorkshop!(activeComp.id) : undefined}
-      onDeleteOnline={
-        props.onDeleteOnlineComp && props.plazaSession && activeComp.sourceKind === 'plaza'
-        && (props.plazaSession.user.isAdmin || (activeComp.authorId && activeComp.authorId === props.plazaSession.user.id))
-          ? async () => {
-            await props.onDeleteOnlineComp!(activeComp.cloudCompId || activeComp.id);
-            setStage('picker');
-          }
-          : undefined
-      }
-      isFavorite={favoriteSet.has(activeComp.id)}
-      onToggleFavorite={() => handleToggleFavorite(activeComp.id)}
-      isLiked={likedSet.has(activeComp.cloudCompId || activeComp.id)}
-      onToggleLike={props.onToggleLikeComp ? () => props.onToggleLikeComp!(activeComp.cloudCompId || activeComp.id) : undefined}
-      plazaSession={props.plazaSession ?? null}
-      onRequireAuth={props.onRequireAuth}
-      onCommentCountChange={props.onCommentCountChange}
-      shopOverlay={props.shopOverlay} />}
+    {hasOpenedDetail && (
+      <div className="d-guide-keepalive" hidden={stage !== 'detail'}>
+        <DesktopCompGuide
+          active={props.visible && stage === 'detail'}
+          comp={activeComp}
+          evaluations={evaluations}
+          evaluation={activeEvaluation}
+          bans={banState}
+          round={props.currentRound}
+          liveRound={props.liveRound}
+          liveReport={props.liveReport ?? null}
+          autoFollowRound={props.autoFollowRound}
+          onToggleAutoFollow={props.onToggleAutoFollow}
+          onRound={props.onChangeRound}
+          onSelectComp={onSelectCompId}
+          onBack={handleBackToPicker}
+          onOpenImage={props.onOpenImage}
+          onTransfers={props.onJumpToTransfers}
+          onCovenants={props.onJumpToPriorityCovenants}
+          customMapPositions={props.workshopMapPositions?.[activeComp.id]}
+          onEditWorkshop={handleEditActiveWorkshop}
+          onDeleteOnline={handleDeleteActiveOnline}
+          isFavorite={favoriteSet.has(activeComp.id)}
+          onToggleFavorite={handleToggleActiveFavorite}
+          isLiked={likedSet.has(activeCompCloudId)}
+          onToggleLike={handleToggleActiveLike}
+          plazaSession={props.plazaSession ?? null}
+          onRequireAuth={props.onRequireAuth}
+          onCommentCountChange={props.onCommentCountChange}
+          shopOverlay={props.shopOverlay}
+        />
+      </div>
+    )}
     {dialog === 'operators' && (
       <DesktopDialog title={`本局禁用干员（已禁 ${classifiedBannedOps.all.length} / ${VISIBLE_BAN_OPERATORS.length}）`} onClose={() => setDialog(null)}>
         <div className="d-ban-op-modal">

@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { useSyncExternalStore } from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { getActiveSeasonCatalog, subscribeSeasonCatalog } from '../data/seasonCatalog';
 import { equipmentNames, type GuideOperator } from '../mobile/guideContent';
 import { recommendedSkill } from './guidePresentation';
@@ -22,9 +22,36 @@ const EQUIP_TAG_RE = /(?:注射器|弹射器|同构体|狙击镜|不融冰|涡�
 const ELITE_TAG_RE = /^(?:需精锐|卡普通)$/;
 const SKILL_ONLY_RE = /^(?:带\s*)?([123一二三])\s*技能$/;
 const SKILL_PREFIX_RE = /^(?:带\s*)?([123一二三])\s*技能\s+(.+)$/;
+const SKILL_MATCH_RE = /^\s*([123一二三]\s*技能)(?:\s*[·+/|,，]?\s*(.*))?$/s;
+const TIER_BEN_RE = /[1-6一二三四五六]\s*本/g;
+const TIER_JIE_RE = /(?:VI|IV|V|III|II|I|[1-6一二三四五六])\s*阶/gi;
+const FLEX_REC_RE = /灵动位推荐\d*/gi;
+const BU_TRAILING_RE = /补(?=\s|$)/g;
+const PUNCT_STRIP_RE = /[+/、,，·|（）()[\]【】：:\s-]+/g;
+const USAGE_SPLIT_RE = /[\r\n·｜|/，,；;。！!]+/;
+const WHITESPACE_RE = /\s+/g;
+const NEWLINE_JOIN_RE = /\s*\n+\s*/g;
+const COLON_RE = /[：:]/;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const GENERIC_ROLE_RE = new RegExp(GENERIC_ROLE_WORDS.map(escapeRegExp).join('|'), 'gi');
+const covenantRegexCache = new Map<string, RegExp>();
+
+function getCovenantRegex(covenantNames: readonly string[]): RegExp | null {
+  const allCovenants = [...new Set([...covenantNames, '协防'])]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  if (!allCovenants.length) return null;
+  const cacheKey = allCovenants.join('|');
+  const cached = covenantRegexCache.get(cacheKey);
+  if (cached) return cached;
+  const re = new RegExp(allCovenants.map(escapeRegExp).join('|'), 'g');
+  if (covenantRegexCache.size > 64) covenantRegexCache.clear();
+  covenantRegexCache.set(cacheKey, re);
+  return re;
 }
 
 /**
@@ -35,28 +62,24 @@ export function cleanOperatorUsage(raw: string, covenantNames: readonly string[]
   const trimmed = raw.trim();
   if (!trimmed) return '';
 
-  const skillMatch = /^\s*([123一二三]\s*技能)(?:\s*[·+/|,，]?\s*(.*))?$/s.exec(trimmed);
-  const skillPrefix = skillMatch ? skillMatch[1].replace(/\s+/g, '') : '';
+  const skillMatch = SKILL_MATCH_RE.exec(trimmed);
+  const skillPrefix = skillMatch ? skillMatch[1].replace(WHITESPACE_RE, '') : '';
   const rest = (skillMatch ? (skillMatch[2] ?? '') : trimmed).trim();
   if (!rest) return skillPrefix;
 
-  const allCovenants = [...new Set([...covenantNames, '协防'])]
-    .filter(Boolean)
-    .sort((a, b) => b.length - a.length);
-  const covPattern = allCovenants.map(escapeRegExp).join('|');
-  const rolePattern = GENERIC_ROLE_WORDS.map(escapeRegExp).join('|');
+  const covRe = getCovenantRegex(covenantNames);
 
   let residual = rest
-    .replace(/[1-6一二三四五六]\s*本/g, ' ')
-    .replace(/(?:VI|IV|V|III|II|I|[1-6一二三四五六])\s*阶/gi, ' ')
-    .replace(/灵动位推荐\d*/gi, ' ');
-  if (covPattern) {
-    residual = residual.replace(new RegExp(covPattern, 'g'), ' ');
+    .replace(TIER_BEN_RE, ' ')
+    .replace(TIER_JIE_RE, ' ')
+    .replace(FLEX_REC_RE, ' ');
+  if (covRe) {
+    residual = residual.replace(covRe, ' ');
   }
   residual = residual
-    .replace(new RegExp(rolePattern, 'gi'), ' ')
-    .replace(/补(?=\s|$)/g, ' ')
-    .replace(/[+/、,，·|（）()[\]【】：:\s-]+/g, '');
+    .replace(GENERIC_ROLE_RE, ' ')
+    .replace(BU_TRAILING_RE, ' ')
+    .replace(PUNCT_STRIP_RE, '');
 
   if (residual.length === 0) {
     return skillPrefix;
@@ -67,9 +90,9 @@ export function cleanOperatorUsage(raw: string, covenantNames: readonly string[]
 function shortTagPriority(tag: string): number {
   if (MODULE_TAG_RE.test(tag)) return 0;
   if (TRANSFER_TAG_RE.test(tag)) return 1;
-  if (!/[：:]/.test(tag) && (equipmentNames.some(eq => tag.includes(eq)) || EQUIP_TAG_RE.test(tag))) return 2;
+  if (!COLON_RE.test(tag) && (equipmentNames.some(eq => tag.includes(eq)) || EQUIP_TAG_RE.test(tag))) return 2;
   if (ELITE_TAG_RE.test(tag)) return 3;
-  if (!/[：:]/.test(tag)) return 4;
+  if (!COLON_RE.test(tag)) return 4;
   return 5;
 }
 
@@ -85,7 +108,7 @@ export function formatOperatorCardUsage(
   let skillLabel = skill ? `${skill}技能` : '';
   const candidates: string[] = [];
 
-  for (const rawPart of (note || '').split(/[\r\n·｜|/，,；;。！!]+/)) {
+  for (const rawPart of (note || '').split(USAGE_SPLIT_RE)) {
     const cleaned = cleanOperatorUsage(rawPart, covenantPool);
     if (!cleaned) continue;
 
@@ -117,13 +140,31 @@ export function formatOperatorCardUsage(
     ? bestCandidate.tag
     : '';
 
-  const showSkill = Boolean(skillLabel) && (!shortTag || !shortTag.replace(/\s+/g, '').includes(skillLabel));
+  const showSkill = Boolean(skillLabel) && (!shortTag || !shortTag.replace(WHITESPACE_RE, '').includes(skillLabel));
   return [showSkill ? skillLabel : '', shortTag].filter(Boolean).join(' · ');
 }
 
-export function TacticalOperatorCard({ operator, compId, className = '', onClick, focused = false, isBanned = false }: {
-  operator: GuideOperator; compId: string; className?: string; onClick(): void; focused?: boolean; isBanned?: boolean;
-}) {
+export interface TacticalOperatorCardProps {
+  operator: GuideOperator;
+  compId: string;
+  className?: string;
+  onClick?: () => void;
+  onSelect?: (operator: GuideOperator) => void;
+  focused?: boolean;
+  isBanned?: boolean;
+  eager?: boolean;
+}
+
+export const TacticalOperatorCard = React.memo(function TacticalOperatorCard({
+  operator,
+  compId,
+  className = '',
+  onClick,
+  onSelect,
+  focused = false,
+  isBanned = false,
+  eager = false,
+}: TacticalOperatorCardProps) {
   const { name, role, note } = operator;
   const catalog = useSyncExternalStore(subscribeSeasonCatalog, getActiveSeasonCatalog, getActiveSeasonCatalog);
   const portrait = getPrimaryPortraitCandidate(name);
@@ -140,49 +181,57 @@ export function TacticalOperatorCard({ operator, compId, className = '', onClick
   ];
   const skill = recommendedSkill(compId, name);
   const usage = formatOperatorCardUsage(note, skill, covenantPool);
-  return <button
-    type="button"
-    className={`ak-operator-card ${className}${focused ? ' is-focused' : ''}${isBanned ? ' is-banned' : ''}`}
-    data-tier={tier}
-    data-long-name={name.length >= 5 || undefined}
-    data-has-portrait={portrait.isSingle ? 'true' : undefined}
-    data-assist={catalogEntry?.isAssist ? 'true' : undefined}
-    data-banned={isBanned ? 'true' : undefined}
-    aria-label={isBanned ? `查看${name}详情（本局已禁用）` : `查看${name}详情`}
-    title={`${note ? `${name}：${note.replace(/\s*\n+\s*/g, ' · ')}` : name}${isBanned ? '（本局已禁用）' : ''}`}
-    onClick={onClick}
-  >
-    <div className="ak-operator-art">
-      {portrait.isSingle && (
-        <PlanAPortrait
-          name={name}
-          wrapperClassName="ak-operator-plan-a-portrait"
-          imgClassName="ak-operator-plan-a-img"
-          fallbackClassName="ak-operator-plan-a-fallback"
-        />
-      )}
-      <OperatorAvatar className="ak-operator-avatar" name={name} tier={tier} size="sm" showName={false} />
-      {tier && <span className="ak-operator-tier">{tier}</span>}
-    </div>
-    <span className="ak-operator-caption">
-      <span className="ak-operator-heading">
-        {tier && <span className="ak-operator-tier-inline">{tier}</span>}
-        <strong>{name}</strong>
-        {isBanned && <span className="ak-banned-badge" aria-label="本局已禁用">禁</span>}
-        {catalogEntry?.isAssist === true && <span className="ak-assist-badge">外援</span>}
-      </span>
-      <PlanACovenantPills
-        covenants={covenants}
-        coreCovenants={catalog.coreCovenants}
-        containerClassName="ak-operator-covenants"
-        pillClassName="ak-cov-pill"
-      />
-      {(role || usage) && (
-        <span className="ak-operator-meta-line">
-          {role && <small>{role}</small>}
-          {usage && <em>{usage}</em>}
+  const handleClick = () => {
+    if (onSelect) onSelect(operator);
+    else onClick?.();
+  };
+  return (
+    <button
+      type="button"
+      className={`ak-operator-card ${className}${focused ? ' is-focused' : ''}${isBanned ? ' is-banned' : ''}`}
+      data-tier={tier}
+      data-long-name={name.length >= 5 || undefined}
+      data-has-portrait={portrait.isSingle ? 'true' : undefined}
+      data-assist={catalogEntry?.isAssist ? 'true' : undefined}
+      data-banned={isBanned ? 'true' : undefined}
+      aria-label={isBanned ? `查看${name}详情（本局已禁用）` : `查看${name}详情`}
+      title={`${note ? `${name}：${note.replace(NEWLINE_JOIN_RE, ' · ')}` : name}${isBanned ? '（本局已禁用）' : ''}`}
+      onClick={handleClick}
+    >
+      <div className="ak-operator-art">
+        {portrait.isSingle ? (
+          <PlanAPortrait
+            name={name}
+            wrapperClassName="ak-operator-plan-a-portrait"
+            imgClassName="ak-operator-plan-a-img"
+            fallbackClassName="ak-operator-plan-a-fallback"
+            loading={eager ? 'eager' : 'lazy'}
+          />
+        ) : (
+          <OperatorAvatar className="ak-operator-avatar" name={name} tier={tier} size="sm" showName={false} eager={eager} />
+        )}
+        {tier && <span className="ak-operator-tier">{tier}</span>}
+      </div>
+      <span className="ak-operator-caption">
+        <span className="ak-operator-heading">
+          {tier && <span className="ak-operator-tier-inline">{tier}</span>}
+          <strong>{name}</strong>
+          {isBanned && <span className="ak-banned-badge" aria-label="本局已禁用">禁</span>}
+          {catalogEntry?.isAssist === true && <span className="ak-assist-badge">外援</span>}
         </span>
-      )}
-    </span>
-  </button>;
-}
+        <PlanACovenantPills
+          covenants={covenants}
+          coreCovenants={catalog.coreCovenants}
+          containerClassName="ak-operator-covenants"
+          pillClassName="ak-cov-pill"
+        />
+        {(role || usage) && (
+          <span className="ak-operator-meta-line">
+            {role && <small>{role}</small>}
+            {usage && <em>{usage}</em>}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+});

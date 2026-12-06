@@ -1,10 +1,11 @@
 // 青逝痕 Tenkinoko 制作
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   AppWindow,
   Ban,
+  Check,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -18,6 +19,7 @@ import {
   PanelTopClose,
   Pin,
   Radio,
+  RefreshCw,
   RotateCcw,
   ScanLine,
   Search,
@@ -38,6 +40,7 @@ import {
   META_COMPS,
   type MetaCompGuide,
 } from '../data/strongholdData';
+import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonCatalog';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { isCorrection, mentionedOperators } from '../mobile/guideContent';
 import { matchesOperatorQuery } from '../data/operatorSearchAlias';
@@ -49,13 +52,19 @@ import {
   VISIBLE_BAN_OPERATORS,
   type BanPickState,
 } from '../utils/tacticalLogic';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { deriveBanScanDisplay, type BattleBanSyncState } from './battleBanSync';
 import {
   defaultBossRound,
   REPORT_ROUNDS,
   type PreviewRoundFilter,
 } from './battleReportData';
-import { BattleReportDeckPool, buildDeckMatchKey, readPersistedWishlist, WISHLIST_STORAGE_PREFIX } from './BattleReportDeckPool';
+import { BattleReportDeckPool } from './BattleReportDeckPool';
+import {
+  buildDeckMatchKey,
+  readPersistedWishlist,
+  WISHLIST_STORAGE_PREFIX,
+} from './deckWishlistStorage';
 import { isCombatRound, summarizeBattleReport, type ReportSummary } from './battleReportExport';
 import { BattleReportExportDialog } from './BattleReportExportDialog';
 import { BossDamage } from './BattleReportPanels';
@@ -122,6 +131,7 @@ function normalizeOpName(raw: string): string {
 }
 
 export interface MumuDrawerAppProps {
+  visible?: boolean;
   records: ReportRecords;
   reportStatus: ReportStatus;
   failureReason?: string;
@@ -166,6 +176,7 @@ export interface MumuDrawerAppProps {
 }
 
 export default function MumuDrawerApp({
+  visible = true,
   records,
   reportStatus,
   failureReason,
@@ -215,21 +226,58 @@ export default function MumuDrawerApp({
   const [fontScale, setFontScale] = useState<FontScaleId>(() => readFontScale());
   useEffect(() => subscribeFontScale(setFontScale), []);
   useEffect(() => {
+    if (!visible) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const next = applyFontScaleKeyboardEvent(e);
       if (next) setFontScale(next);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [visible]);
   const [activeTab, setActiveTab] = useState<DrawerTab>('overview');
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<DrawerTab>>(() => new Set<DrawerTab>(['overview']));
   const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('rounds');
+  const [visitedReportSubTabs, setVisitedReportSubTabs] = useState<ReadonlySet<ReportSubTab>>(() => new Set<ReportSubTab>(['rounds']));
+  const bodyRef = useRef<HTMLElement>(null);
+  const tabScrollRef = useRef<Record<DrawerTab, number>>({
+    overview: 0,
+    guide: 0,
+    deck: 0,
+    report: 0,
+  });
+
+  const switchDrawerTab = useCallback((nextTab: DrawerTab) => {
+    if (bodyRef.current) {
+      tabScrollRef.current[activeTab] = bodyRef.current.scrollTop;
+    }
+    setVisitedTabs(prev => (prev.has(nextTab) ? prev : new Set([...prev, nextTab])));
+    setActiveTab(nextTab);
+  }, [activeTab]);
+
+  const switchReportSubTab = useCallback((nextSub: ReportSubTab) => {
+    setVisitedReportSubTabs(prev => (prev.has(nextSub) ? prev : new Set([...prev, nextSub])));
+    setReportSubTab(nextSub);
+  }, []);
+
+  useEffect(() => {
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = tabScrollRef.current[activeTab] ?? 0;
+    }
+  }, [activeTab]);
+
   const [openedKey, setOpenedKey] = useState<string | null>(null);
   const [perspective, setPerspective] = useState<{ key: string; seat: ReportSeat } | null>(null);
   const [bossFilter, setBossFilter] = useState<{ key: string; round: number } | null>(null);
   const [previewFilter, setPreviewFilter] = useState<{ key: string; round: PreviewRoundFilter } | null>(null);
   const [exported, setExported] = useState<ReportSummary | null>(null);
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
+  const [banPanelOpen, setBanPanelOpen] = useState(false);
+  const [compSearchQuery, setCompSearchQuery] = useState('');
+  const [compSwitcherOpen, setCompSwitcherOpen] = useState(false);
+  const [showLegacySeq0, setShowLegacySeq0] = useState(false);
+  const [historyMenuOpen, setHistoryMenuOpen] = useState(false);
+  const compSwitcherRef = useRef<HTMLDivElement>(null);
+  const historyMenuRef = useRef<HTMLDivElement>(null);
   const [opBanExpanded, setOpBanExpanded] = useState(false);
   const [opBanScope, setOpBanScope] = useState<'banned' | 'pure' | 'all'>('banned');
   const [opBanQuery, setOpBanQuery] = useState('');
@@ -237,6 +285,30 @@ export default function MumuDrawerApp({
   const [hudAutoPassthrough, setHudAutoPassthrough] = useState(readHudAutoPassthrough);
   useEffect(() => subscribeHudAutoPassthrough(() => setHudAutoPassthrough(readHudAutoPassthrough())), []);
   const prevLiveKeyRef = useRef<string | undefined>(undefined);
+
+  useEscapeLayer(
+    visible && activeTab === 'guide' && guideStage === 'detail' && Boolean(onExitComp),
+    ESCAPE_PRIORITY.GUIDE,
+    () => onExitComp?.(),
+    { allowMouseBack: true },
+  );
+  useEscapeLayer(visible && compSwitcherOpen, ESCAPE_PRIORITY.POPOVER, () => setCompSwitcherOpen(false));
+  useEscapeLayer(visible && historyMenuOpen, ESCAPE_PRIORITY.POPOVER, () => setHistoryMenuOpen(false));
+
+  useEffect(() => {
+    if (!compSwitcherOpen && !historyMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (compSwitcherOpen && compSwitcherRef.current && target && !compSwitcherRef.current.contains(target)) {
+        setCompSwitcherOpen(false);
+      }
+      if (historyMenuOpen && historyMenuRef.current && target && !historyMenuRef.current.contains(target)) {
+        setHistoryMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, [compSwitcherOpen, historyMenuOpen]);
 
   useEffect(() => {
     const prevKey = prevLiveKeyRef.current;
@@ -301,15 +373,54 @@ export default function MumuDrawerApp({
     }
     return merged;
   }, [customComps, plazaComps]);
-  const evaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
-  const activeEval = evaluations.find(ev => ev.comp.id === selectedCompId) || evaluations[0];
+
+  const drawerScopedComps = useMemo(() => {
+    if (showLegacySeq0) return allComps;
+    const seq1 = allComps.filter(c => resolveCompSequence(c.seasonId) === CURRENT_SEQUENCE_ID);
+    if (guideStage === 'detail' && selectedCompId && !seq1.some(c => c.id === selectedCompId)) {
+      const explicit = allComps.find(c => c.id === selectedCompId);
+      if (explicit) return [explicit, ...seq1];
+    }
+    return seq1;
+  }, [allComps, guideStage, selectedCompId, showLegacySeq0]);
+
+  const evaluations = useMemo(() => rankCompsByBanState(drawerScopedComps, banState), [drawerScopedComps, banState]);
+  const allEvaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
+  const activeEval = evaluations.find(ev => ev.comp.id === selectedCompId)
+    ?? allEvaluations.find(ev => ev.comp.id === selectedCompId)
+    ?? evaluations[0]
+    ?? allEvaluations[0];
   const activeComp = activeEval.comp;
+  const filteredDrawerEvals = useMemo(() => {
+    const kw = compSearchQuery.trim().toLowerCase();
+    if (!kw) return evaluations;
+    return evaluations.filter(ev =>
+      ev.comp.title.toLowerCase().includes(kw)
+      || ev.comp.covenants.some(c => c.toLowerCase().includes(kw))
+      || ev.comp.phases.some(p => p.fieldOperators.some(op => op.name.toLowerCase().includes(kw))),
+    );
+  }, [compSearchQuery, evaluations]);
   const pace = useMemo(() => getRecommendedPaceForRound(activeComp, currentRound), [activeComp, currentRound]);
   const automaticPhaseIdx = Math.max(0, activeComp.phases.findIndex(p => p.phaseName === pace.activePhaseName));
   const phaseIndex = phaseOverride ?? automaticPhaseIdx;
   const activePhase = activeComp.phases[phaseIndex] || activeComp.phases[0];
   const paceActionText = pace.currentAction || activeComp.strategistTip;
   const focusedOps = phaseOverride === null ? mentionedOperators(paceActionText) : [];
+  const handleSelectPhasePill = useCallback((idx: number, roundsText: string) => {
+    const nums = roundsText.match(/\d+/g)?.map(n => Number(n)).filter(n => Number.isFinite(n) && n >= 1 && n <= 15) ?? [];
+    if (nums.length > 0) {
+      const start = nums[0];
+      const end = nums.length >= 2 ? Math.max(start, nums[nums.length - 1]) : start;
+      if (currentRound < start || currentRound > end) {
+        onChangeRound(start);
+        const nextPace = getRecommendedPaceForRound(activeComp, start);
+        const nextAuto = Math.max(0, activeComp.phases.findIndex(p => p.phaseName === nextPace.activePhaseName));
+        setPhaseOverride(idx === nextAuto ? null : idx);
+        return;
+      }
+    }
+    setPhaseOverride(idx === automaticPhaseIdx ? null : idx);
+  }, [activeComp, automaticPhaseIdx, currentRound, onChangeRound]);
 
   const suggestedOperatorNames = useMemo(
     () => [
@@ -586,7 +697,7 @@ export default function MumuDrawerApp({
         </div>
 
         <div className="mumu-top-actions">
-          <HotUpdateControl variant="compact" />
+          <HotUpdateControl variant="compact" suppressCloseDialog />
           {window.electronAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough && (
             <button
               type="button"
@@ -666,7 +777,7 @@ export default function MumuDrawerApp({
             type="button"
             role="tab"
             aria-selected={activeTab === id}
-            onClick={() => setActiveTab(id)}
+            onClick={() => switchDrawerTab(id)}
           >
             <Icon size={12} />
             <span>{label}</span>
@@ -702,29 +813,50 @@ export default function MumuDrawerApp({
         </div>
       )}
 
-      {/* 3. Scrollable Content Area */}
-      <main className="mumu-body">
-        {activeTab === 'overview' && (
-          <>
-            {/* 本回合节奏黄条 */}
-            <button
-              type="button"
-              className="mumu-pace-banner"
-              onClick={() => setActiveTab('guide')}
-              title="点击前往「跟打」查看完整阵容与站位"
-            >
-              <div className="mumu-pace-top">
-                <span className="mumu-pace-badge">
-                  R{currentRound} · 推荐 {pace.recommendedTier} 本
-                </span>
-                <span className="mumu-pace-comp">
-                  {guideStage === 'detail' ? activeComp.title : '未锁定阵容 · 点击前往「跟打」选阵'}
-                </span>
-              </div>
-              <p className="mumu-pace-text">
-                <DerivedText text={paceActionText} />
-              </p>
-            </button>
+      {/* 3. Scrollable Content Area (4-tab lazy-mount + hidden keep-alive) */}
+      <main
+        ref={bodyRef}
+        className="mumu-body"
+        onScroll={e => {
+          tabScrollRef.current[activeTab] = e.currentTarget.scrollTop;
+        }}
+      >
+        {visitedTabs.has('overview') && (
+          <div className="mumu-tab-panel" hidden={activeTab !== 'overview'}>
+            {/* 本回合节奏黄条 / 未锁阵引导卡 */}
+            {guideStage === 'detail' ? (
+              <button
+                type="button"
+                className="mumu-pace-banner"
+                onClick={() => switchDrawerTab('guide')}
+                title="点击前往「跟打」查看完整阵容与站位"
+              >
+                <div className="mumu-pace-top">
+                  <span className="mumu-pace-badge">
+                    R{currentRound} · 推荐 {pace.recommendedTier} 本
+                  </span>
+                  <span className="mumu-pace-comp">{activeComp.title}</span>
+                </div>
+                <p className="mumu-pace-text">
+                  <DerivedText text={paceActionText} />
+                </p>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="mumu-pace-banner is-unlocked"
+                onClick={() => switchDrawerTab('guide')}
+                title="点击前往「跟打」按本局禁选挑选推荐阵容"
+              >
+                <div className="mumu-pace-top">
+                  <span className="mumu-pace-badge">未锁定跟打阵容</span>
+                  <span className="mumu-pace-cta">去挑阵容 <ChevronRight size={12} /></span>
+                </div>
+                <p className="mumu-pace-text">
+                  点此按本局禁选挑一套推荐阵容
+                </p>
+              </button>
+            )}
 
             {shopOverlay && (
               <ShopTargetInlineBar
@@ -784,7 +916,7 @@ export default function MumuDrawerApp({
                 <button
                   type="button"
                   className="mumu-link-btn"
-                  onClick={() => setActiveTab('deck')}
+                  onClick={() => switchDrawerTab('deck')}
                 >
                   牌库选卡 <ChevronRight size={11} />
                 </button>
@@ -857,8 +989,8 @@ export default function MumuDrawerApp({
                     type="button"
                     className="mumu-link-btn"
                     onClick={() => {
-                      setActiveTab('report');
-                      setReportSubTab('preview');
+                      switchReportSubTab('preview');
+                      switchDrawerTab('report');
                     }}
                   >
                     完整({waveWarning.totalWaves}) <ChevronRight size={11} />
@@ -901,67 +1033,61 @@ export default function MumuDrawerApp({
                 </div>
               )}
             </section>
-          </>
+          </div>
         )}
 
-        {activeTab === 'guide' && (
-          <>
-            {shopOverlay && (
-              <ShopTargetInlineBar
-                variant="drawer"
-                enabled={shopOverlay.enabled}
-                onToggleEnabled={shopOverlay.onToggleEnabled}
-                onOpenModal={() => shopOverlay.onOpenModal('pick')}
-                targets={shopOverlay.targets}
-                covenants={shopOverlay.covenants}
-                hasExplicitComp={guideStage === 'detail'}
-                compTitle={guideStage === 'detail' ? activeComp.title : ''}
-                syncRound={shopOverlay.syncRound}
-                shortcut={shopOverlay.shortcut}
-                safeGpu={shopOverlay.safeGpu}
-                className="mumu-shop-bar"
-              />
-            )}
-
-            {/* 禁选同步状态 */}
-            <section className="mumu-card" aria-label="禁选同步">
-              <header className="mumu-card-head">
-                <span className="mumu-card-title">
-                  <Radio size={12} color="#00e5ff" />
-                  禁选同步
+        {visitedTabs.has('guide') && (
+          <div className="mumu-tab-panel" hidden={activeTab !== 'guide'}>
+            {/* 1. Compact 1-Line Collapsible Ban Summary Bar (~36px collapsed by default) */}
+            <section className="mumu-card mumu-ban-compact-card" aria-label="禁选同步">
+              <div className="mumu-ban-compact-row">
+                <span
+                  className={`mumu-ban-compact-status${hasSyncedResult ? ' is-synced' : ''}`}
+                  title={banState.bannedCovenants.length > 0 ? `受限盟约：${banState.bannedCovenants.join('、')}` : '进入游戏 1/3 确认信息自动识别禁选'}
+                >
+                  {busyAnyScan ? (
+                    <>
+                      <Radio size={12} color="#00e5ff" />
+                      <span>{scanPhase === 'detected' ? '监测到新局…' : '检测禁选中…'}</span>
+                    </>
+                  ) : banState.bannedCovenants.length > 0 || classifiedBannedOps.all.length > 0 ? (
+                    <>
+                      <Check size={12} className="mumu-ban-ok-icon" />
+                      <span>
+                        已同步 {banState.bannedCovenants.length}受限
+                        {classifiedBannedOps.all.length > 0 ? ` · ${classifiedBannedOps.all.length}禁干员` : ''}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Check size={12} className="mumu-ban-ok-icon" />
+                      <span>自动禁选监测就绪</span>
+                    </>
+                  )}
                 </span>
-                <span className="mumu-muted">
-                  {scanDisplay.pill?.label ?? (banSync.status === 'listening' ? '监听对局中' : '待同步')}
-                </span>
-              </header>
-
-              <div className="mumu-ban-actions">
-                {onScanWindow && (
+                <div className="mumu-ban-compact-actions">
                   <button
                     type="button"
-                    className="mumu-btn is-primary"
-                    disabled={!banSync.ocrAvailable || busyManualScan}
-                    onClick={() => void onScanWindow()}
-                    title={`截取 ${emulatorLabel} 游戏窗口识别开局受限盟约`}
+                    className={`mumu-mini-ctrl${banPanelOpen ? ' is-active' : ''}`}
+                    aria-expanded={banPanelOpen}
+                    onClick={() => setBanPanelOpen(v => !v)}
                   >
-                    <ScanLine size={12} />
-                    {scanPhase === 'detected'
-                      ? '监测到新局…'
-                      : scanPhase === 'scanning'
-                        ? (banSync.ocrSource === 'auto' ? '检测 Ban 位中…' : '识别中…')
-                        : `识别 ${emulatorLabel} 禁选`}
+                    <span>{banPanelOpen ? '收起' : '展开核对'}</span>
+                    <ChevronDown size={11} className={banPanelOpen ? 'is-open' : undefined} />
                   </button>
-                )}
-                {hasSyncedResult && !sameAsSynced && (
-                  <button type="button" className="mumu-btn" onClick={onResyncBans}>
-                    同步自动结果
-                  </button>
-                )}
-                {(banState.bannedCovenants.length > 0 || banState.bannedOperators.length > 0) && (
-                  <button type="button" className="mumu-btn" onClick={() => void onClearBans()}>
-                    <RotateCcw size={11} />清空
-                  </button>
-                )}
+                  {onScanWindow && (
+                    <button
+                      type="button"
+                      className="mumu-mini-ctrl is-primary"
+                      disabled={!banSync.ocrAvailable || busyManualScan}
+                      onClick={() => void onScanWindow()}
+                      title={`截取 ${emulatorLabel} 游戏窗口识别开局受限盟约`}
+                    >
+                      <ScanLine size={11} />
+                      <span>{busyManualScan ? '识别中' : '识别'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {showDrawerProgress && (
@@ -983,114 +1109,123 @@ export default function MumuDrawerApp({
                 </div>
               )}
 
-              {banState.bannedCovenants.length > 0 ? (
-                <div className="mumu-ban-chips" aria-label="已禁盟约">
-                  {banState.bannedCovenants.map(name => (
-                    <button
-                      key={name}
-                      type="button"
-                      className="mumu-ban-chip"
-                      onClick={() => toggleBanCovenant(name)}
-                      title="点击取消禁用"
-                    >
-                      <Ban size={10} />
-                      <span>{name}</span>
-                      <span>×</span>
+              <div className="mumu-ban-expand-body" hidden={!banPanelOpen}>
+                <div className="mumu-ban-actions">
+                  {hasSyncedResult && !sameAsSynced && (
+                    <button type="button" className="mumu-btn" onClick={onResyncBans}>
+                      同步自动结果
                     </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="mumu-muted">
-                  {banSync.ocrMessage || '后台自动监测中：进入「1/3 确认本局信息」自动检测 Ban 位，亦可点上方手动识别。'}
-                </p>
-              )}
-
-              {classifiedBannedOps.all.length > 0 && (
-                <div className="mumu-op-ban-wrap">
-                  <div className="mumu-op-ban-bar">
-                    <span className="mumu-op-ban-summary">
-                      <Ban size={11} />
-                      <span>禁用干员 {classifiedBannedOps.all.length}</span>
-                      {classifiedBannedOps.independent.length > 0 && classifiedBannedOps.independent.length < classifiedBannedOps.all.length && (
-                        <em className="mumu-op-ind-badge">独立 {classifiedBannedOps.independent.length}</em>
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      className="mumu-op-ban-toggle"
-                      aria-expanded={opBanExpanded}
-                      onClick={() => {
-                        setOpBanExpanded(v => {
-                          const next = !v;
-                          if (next) setOpBanScope('banned');
-                          return next;
-                        });
-                      }}
-                    >
-                      <span>{opBanExpanded ? '收起' : '展开/编辑'}</span>
-                      <ChevronDown size={11} className={opBanExpanded ? 'is-open' : undefined} />
+                  )}
+                  {(banState.bannedCovenants.length > 0 || banState.bannedOperators.length > 0) && (
+                    <button type="button" className="mumu-btn" onClick={() => void onClearBans()}>
+                      <RotateCcw size={11} />清空
                     </button>
-                  </div>
-                  {opBanExpanded && (
-                    <div className="mumu-op-ban-panel">
-                      <div className="mumu-op-ban-tools">
-                        <label className="mumu-op-ban-search">
-                          <Search size={11} aria-hidden="true" />
-                          <input
-                            type="search"
-                            aria-label="搜索禁用干员"
-                            value={opBanQuery}
-                            onChange={e => setOpBanQuery(e.target.value)}
-                            placeholder="搜干员 / 拼音…"
-                          />
-                          {opBanQuery && (
-                            <button type="button" aria-label="清空干员搜索" onClick={() => setOpBanQuery('')}>
-                              <X size={10} />
-                            </button>
-                          )}
-                        </label>
-                        <div className="mumu-op-ban-tabs" role="tablist">
-                          <button type="button" aria-pressed={opBanScope === 'banned'} onClick={() => setOpBanScope('banned')}>
-                            已禁({classifiedBannedOps.all.length})
-                          </button>
-                          <button type="button" aria-pressed={opBanScope === 'pure'} onClick={() => setOpBanScope('pure')}>
-                            纯附加
-                          </button>
-                          <button type="button" aria-pressed={opBanScope === 'all'} onClick={() => setOpBanScope('all')}>
-                            全部
-                          </button>
-                        </div>
-                      </div>
-                      <div className="mumu-op-ban-scroll">
-                        {drawerOpCandidates.map(name => {
-                          const active = bannedOpNormSet.has(normalizeBanOperatorName(name) || name);
-                          return (
-                            <button
-                              key={name}
-                              type="button"
-                              className={`mumu-op-chip${active ? ' is-banned' : ''}`}
-                              aria-pressed={active}
-                              onClick={() => toggleBanOperator(name)}
-                            >
-                              <span>{name}</span>
-                              {active && <X size={9} />}
-                            </button>
-                          );
-                        })}
-                        {drawerOpCandidates.length === 0 && (
-                          <span className="mumu-muted">未找到匹配干员</span>
-                        )}
-                      </div>
-                    </div>
                   )}
                 </div>
-              )}
 
-              <details className="mumu-ban-fold">
-                <summary>
-                  手动切换受限盟约 ({banState.bannedCovenants.length}/26)
-                  {classifiedBannedOps.all.length === 0 ? ' · 干员' : ''}
-                </summary>
+                {banState.bannedCovenants.length > 0 ? (
+                  <div className="mumu-ban-chips" aria-label="已禁盟约">
+                    {banState.bannedCovenants.map(name => (
+                      <button
+                        key={name}
+                        type="button"
+                        className="mumu-ban-chip"
+                        onClick={() => toggleBanCovenant(name)}
+                        title="点击取消禁用"
+                      >
+                        <Ban size={10} />
+                        <span>{name}</span>
+                        <span>×</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mumu-muted">
+                    {banSync.ocrMessage || '进入「1/3 确认本局信息」自动检测 Ban 位，也可下方手动切换。'}
+                  </p>
+                )}
+
+                {classifiedBannedOps.all.length > 0 && (
+                  <div className="mumu-op-ban-wrap">
+                    <div className="mumu-op-ban-bar">
+                      <span className="mumu-op-ban-summary">
+                        <Ban size={11} />
+                        <span>禁用干员 {classifiedBannedOps.all.length}</span>
+                        {classifiedBannedOps.independent.length > 0 && classifiedBannedOps.independent.length < classifiedBannedOps.all.length && (
+                          <em className="mumu-op-ind-badge">独立 {classifiedBannedOps.independent.length}</em>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        className="mumu-op-ban-toggle"
+                        aria-expanded={opBanExpanded}
+                        onClick={() => {
+                          setOpBanExpanded(v => {
+                            const next = !v;
+                            if (next) setOpBanScope('banned');
+                            return next;
+                          });
+                        }}
+                      >
+                        <span>{opBanExpanded ? '收起' : '展开/编辑'}</span>
+                        <ChevronDown size={11} className={opBanExpanded ? 'is-open' : undefined} />
+                      </button>
+                    </div>
+                    {opBanExpanded && (
+                      <div className="mumu-op-ban-panel">
+                        <div className="mumu-op-ban-tools">
+                          <label className="mumu-op-ban-search">
+                            <Search size={11} aria-hidden="true" />
+                            <input
+                              type="search"
+                              aria-label="搜索禁用干员"
+                              value={opBanQuery}
+                              onChange={e => setOpBanQuery(e.target.value)}
+                              placeholder="搜干员 / 拼音…"
+                            />
+                            {opBanQuery && (
+                              <button type="button" aria-label="清空干员搜索" onClick={() => setOpBanQuery('')}>
+                                <X size={10} />
+                              </button>
+                            )}
+                          </label>
+                          <div className="mumu-op-ban-tabs" role="tablist">
+                            <button type="button" aria-pressed={opBanScope === 'banned'} onClick={() => setOpBanScope('banned')}>
+                              已禁({classifiedBannedOps.all.length})
+                            </button>
+                            <button type="button" aria-pressed={opBanScope === 'pure'} onClick={() => setOpBanScope('pure')}>
+                              纯附加
+                            </button>
+                            <button type="button" aria-pressed={opBanScope === 'all'} onClick={() => setOpBanScope('all')}>
+                              全部
+                            </button>
+                          </div>
+                        </div>
+                        <div className="mumu-op-ban-scroll">
+                          {drawerOpCandidates.map(name => {
+                            const active = bannedOpNormSet.has(normalizeBanOperatorName(name) || name);
+                            return (
+                              <button
+                                key={name}
+                                type="button"
+                                className={`mumu-op-chip${active ? ' is-banned' : ''}`}
+                                aria-pressed={active}
+                                onClick={() => toggleBanOperator(name)}
+                              >
+                                <span>{name}</span>
+                                {active && <X size={9} />}
+                              </button>
+                            );
+                          })}
+                          {drawerOpCandidates.length === 0 && (
+                            <span className="mumu-muted">未找到匹配干员</span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="mumu-ban-toggle-grid">
                   {[...ALL_CORE_COVENANT_NAMES, ...ALL_SUB_COVENANT_NAMES].map(name => {
                     const active = banState.bannedCovenants.includes(name);
@@ -1106,204 +1241,344 @@ export default function MumuDrawerApp({
                     );
                   })}
                 </div>
-                {classifiedBannedOps.all.length === 0 && (
-                  <div className="mumu-op-ban-panel is-inside-fold">
-                    <div className="mumu-op-ban-tools">
-                      <label className="mumu-op-ban-search">
-                        <Search size={11} aria-hidden="true" />
-                        <input
-                          type="search"
-                          aria-label="手动标记禁用干员"
-                          value={opBanQuery}
-                          onChange={e => setOpBanQuery(e.target.value)}
-                          placeholder="搜 142 干员手动禁选…"
-                        />
-                        {opBanQuery && (
-                          <button type="button" aria-label="清空干员搜索" onClick={() => setOpBanQuery('')}>
-                            <X size={10} />
-                          </button>
-                        )}
-                      </label>
-                      <div className="mumu-op-ban-tabs" role="tablist">
-                        <button type="button" aria-pressed={opBanScope !== 'all'} onClick={() => setOpBanScope('pure')}>
-                          纯附加
+              </div>
+            </section>
+
+            {/* 2. Front-and-center above the fold: Unlocked Recommended Comps OR Locked Round-by-Round Guide */}
+            {guideStage !== 'detail' ? (
+              <section className="mumu-card mumu-rec-section" aria-label="推荐本局阵容">
+                <header className="mumu-card-head">
+                  <span className="mumu-card-title">
+                    <b className="mumu-slash">//</b>
+                    {showLegacySeq0 ? '全部序列阵容' : '本局推荐阵容'}
+                    <small className="mumu-rec-count">({filteredDrawerEvals.length})</small>
+                  </span>
+                  <div className="mumu-top-actions">
+                    {onRefreshPlaza && (
+                      <button
+                        type="button"
+                        className="mumu-mini-ctrl"
+                        disabled={plazaSyncing}
+                        onClick={onRefreshPlaza}
+                        title="同步社区最新序列 I 阵容"
+                      >
+                        <RefreshCw size={10} className={plazaSyncing ? 'p-spin' : undefined} />
+                        <span>{plazaSyncing ? '同步中' : '刷新'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`mumu-mini-ctrl${showLegacySeq0 ? ' is-active' : ''}`}
+                      onClick={() => setShowLegacySeq0(v => !v)}
+                      title={showLegacySeq0 ? '仅看当前序列 I 阵容' : '包含历史序列 0 阵容'}
+                    >
+                      <span>{showLegacySeq0 ? '仅序列 I' : '历史序列 0'}</span>
+                    </button>
+                  </div>
+                </header>
+
+                <label className="mumu-comp-search">
+                  <Search size={12} aria-hidden="true" />
+                  <input
+                    type="search"
+                    aria-label="搜索推荐阵容"
+                    value={compSearchQuery}
+                    onChange={e => setCompSearchQuery(e.target.value)}
+                    placeholder="搜阵容名 / 核心干员 / 盟约…"
+                  />
+                  {compSearchQuery && (
+                    <button type="button" aria-label="清空搜索" onClick={() => setCompSearchQuery('')}>
+                      <X size={11} />
+                    </button>
+                  )}
+                </label>
+
+                {filteredDrawerEvals.length === 0 ? (
+                  <div className="mumu-rec-empty">
+                    <p className="mumu-muted">
+                      {compSearchQuery.trim()
+                        ? '未找到匹配的推荐阵容，可清空关键词重试。'
+                        : '暂未拉取到序列 I 推荐阵容，可点上方「刷新」或切换到「历史序列 0」。'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mumu-rec-list">
+                    {filteredDrawerEvals.map((ev, idx) => {
+                      const c = ev.comp;
+                      const previewOps = c.coverOps?.length
+                        ? c.coverOps.slice(0, 4)
+                        : (c.phases.at(-1)?.fieldOperators.slice(0, 4).map(o => o.name) ?? []);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className="mumu-rec-card"
+                          onClick={() => onSelectCompId(c.id)}
+                        >
+                          <div className="mumu-rec-card-top">
+                            <span className="mumu-rec-rank">#{idx + 1}</span>
+                            <strong className="mumu-rec-title">{c.title}</strong>
+                            <span className={`mumu-fit-pill is-${ev.status}`}>
+                              {ev.statusLabel} · {ev.score}
+                            </span>
+                          </div>
+                          <div className="mumu-rec-card-bottom">
+                            <span className="mumu-rec-ops">
+                              {previewOps.map(opName => (
+                                <span key={opName} className="mumu-rec-op-chip">
+                                  <CompactOperatorBadge name={opName} size={18} />
+                                  <span>{opName}</span>
+                                </span>
+                              ))}
+                            </span>
+                            <span className="mumu-rec-diff">{c.difficulty}</span>
+                          </div>
                         </button>
-                        <button type="button" aria-pressed={opBanScope === 'all'} onClick={() => setOpBanScope('all')}>
-                          全部
-                        </button>
-                      </div>
-                    </div>
-                    <div className="mumu-op-ban-scroll">
-                      {(opBanQuery.trim()
-                        ? VISIBLE_BAN_OPERATORS.filter(op => matchesOperatorQuery(op.searchIndex, opBanQuery, op.charId))
-                        : (opBanScope === 'all' ? VISIBLE_BAN_OPERATORS : VISIBLE_BAN_OPERATORS.filter(op => op.isPureSecondary))
-                      ).map(op => {
-                        const active = bannedOpNormSet.has(normalizeBanOperatorName(op.name) || op.name);
-                        return (
-                          <button
-                            key={op.charId}
-                            type="button"
-                            className={`mumu-op-chip${active ? ' is-banned' : ''}`}
-                            aria-pressed={active}
-                            onClick={() => toggleBanOperator(op.name)}
-                          >
-                            <span>{op.name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                      );
+                    })}
                   </div>
                 )}
-              </details>
-            </section>
 
-            {/* 阵容下拉选择 + 回合快捷轨 */}
-            <section className="mumu-card" aria-label="阵容与回合跟打">
-              <header className="mumu-card-head">
-                <span className="mumu-card-title">
-                  <b className="mumu-slash">//</b>跟打阵容
-                </span>
-                <span className="mumu-muted">{activeEval.statusLabel}</span>
-              </header>
-
-              <select
-                aria-label="选择跟打阵容"
-                className="mumu-select"
-                value={guideStage === 'detail' ? activeComp.id : ''}
-                onChange={e => {
-                  if (!e.target.value) onExitComp?.();
-                  else onSelectCompId(e.target.value);
-                }}
-              >
-                <option value="">— 未锁定阵容（点此选择跟打阵容） —</option>
-                {evaluations.map(ev => (
-                  <option key={ev.comp.id} value={ev.comp.id}>
-                    {ev.comp.title} · {ev.score}分
-                  </option>
-                ))}
-              </select>
-
-              {activeEval.blockedReasons.length > 0 && (
-                <p className="mumu-muted" style={{ color: activeEval.status === 'blocked' ? '#fca5a5' : '#fbbf24' }}>
-                  <ShieldAlert size={11} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
-                  {activeEval.blockedReasons[0]}
-                </p>
-              )}
-
-              <div className="mumu-card-head" style={{ marginTop: 2 }}>
-                <span className="mumu-pace-badge">R{currentRound} · 推荐 {pace.recommendedTier} 本</span>
-                <button
-                  type="button"
-                  className={`mumu-foot-btn${autoFollowRound ? ' is-active' : ''}`}
-                  onClick={onToggleAutoFollow}
-                  title={banSync.liveRound ? `实局当前 R${banSync.liveRound}` : '开启后将自动跟随战报回合'}
-                >
-                  {autoFollowRound ? (banSync.liveRound ? `自动跟随 R${banSync.liveRound}` : '自动跟随中') : '手动固定回合'}
-                </button>
-              </div>
-
-              <div className="mumu-round-grid" role="group" aria-label="快捷选择回合">
-                {REPORT_ROUNDS.map(r => (
-                  <button
-                    key={r}
-                    type="button"
-                    aria-pressed={currentRound === r}
-                    onClick={() => onChangeRound(r)}
-                  >
-                    R{r}
-                  </button>
-                ))}
-              </div>
-
-              <div className="mumu-pace-banner" style={{ cursor: 'default' }}>
-                <p className="mumu-pace-text">
-                  <DerivedText text={paceActionText} />
-                </p>
-              </div>
-            </section>
-
-            {/* 当前阶段场上/备战干员头像 & 装备/转职提示 */}
-            <section className="mumu-card" aria-label="阶段阵型与配装">
-              <header className="mumu-card-head">
-                <span className="mumu-card-title">
-                  <b className="mumu-slash">//</b>{activePhase.phaseName}
-                </span>
-                <span className="mumu-muted">{activePhase.shopTier}</span>
-              </header>
-
-              {activeComp.phases.length > 1 && (
-                <div className="mumu-phase-pills">
-                  {activeComp.phases.map((p, idx) => (
-                    <button
-                      key={p.phaseName}
-                      type="button"
-                      aria-pressed={phaseIndex === idx}
-                      onClick={() => setPhaseOverride(idx === automaticPhaseIdx ? null : idx)}
-                    >
-                      {p.rounds}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="mumu-field-ops">
-                {activePhase.fieldOperators.map((op, idx) => {
-                  const opParts = op.name.split('/').map(s => normalizeBanOperatorName(s)).filter(Boolean);
-                  const isBanned = opParts.length > 0 && opParts.every(p => bannedOpNormSet.has(p));
-                  return (
-                    <div
-                      key={`${op.name}-${idx}`}
-                      className={`mumu-op-box${focusedOps.some(n => op.name.includes(n)) ? ' is-focused' : ''}${isBanned ? ' is-banned' : ''}`}
-                      title={`${op.note || op.role}${isBanned ? '（本局已禁用）' : ''}`}
-                    >
-                      <OperatorAvatar name={op.name} tier={op.tier} size="sm" />
-                      {isBanned && <span className="mumu-op-ban-tag">禁</span>}
-                      {op.note && <span className="mumu-op-note">{op.note}</span>}
+                {shopOverlay && (
+                  <ShopTargetInlineBar
+                    variant="drawer"
+                    enabled={shopOverlay.enabled}
+                    onToggleEnabled={shopOverlay.onToggleEnabled}
+                    onOpenModal={() => shopOverlay.onOpenModal('pick')}
+                    targets={shopOverlay.targets}
+                    covenants={shopOverlay.covenants}
+                    hasExplicitComp={false}
+                    compTitle=""
+                    syncRound={shopOverlay.syncRound}
+                    shortcut={shopOverlay.shortcut}
+                    safeGpu={shopOverlay.safeGpu}
+                    className="mumu-shop-bar"
+                  />
+                )}
+              </section>
+            ) : (
+              <>
+                <section className="mumu-card" aria-label="阵容与回合跟打">
+                  <div className="mumu-locked-head">
+                    <div className="mumu-locked-title-col">
+                      <strong className="mumu-locked-title" title={activeComp.title}>{activeComp.title}</strong>
+                      <span className={`mumu-fit-pill is-${activeEval.status}`}>
+                        {activeEval.statusLabel} · {activeEval.score}分
+                      </span>
                     </div>
-                  );
-                })}
-              </div>
+                    <div className="mumu-locked-actions" ref={compSwitcherRef}>
+                      <button
+                        type="button"
+                        className={`mumu-mini-ctrl${compSwitcherOpen ? ' is-active' : ''}`}
+                        aria-expanded={compSwitcherOpen}
+                        aria-haspopup="listbox"
+                        onClick={() => {
+                          setCompSwitcherOpen(v => !v);
+                          setCompSearchQuery('');
+                        }}
+                      >
+                        <span>换阵</span>
+                        <ChevronDown size={11} className={compSwitcherOpen ? 'is-open' : undefined} />
+                      </button>
+                      {onExitComp && (
+                        <button
+                          type="button"
+                          className="mumu-mini-ctrl"
+                          onClick={() => {
+                            setCompSwitcherOpen(false);
+                            onExitComp();
+                          }}
+                          title="返回推荐阵容列表"
+                        >
+                          <span>列表</span>
+                        </button>
+                      )}
+                      {compSwitcherOpen && (
+                        <div className="mumu-switcher-popover" role="listbox" aria-label="快速切换跟打阵容">
+                          <label className="mumu-comp-search">
+                            <Search size={11} aria-hidden="true" />
+                            <input
+                              type="search"
+                              value={compSearchQuery}
+                              onChange={e => setCompSearchQuery(e.target.value)}
+                              placeholder="搜阵容 / 干员 / 盟约…"
+                            />
+                            {compSearchQuery && (
+                              <button type="button" aria-label="清空" onClick={() => setCompSearchQuery('')}>
+                                <X size={10} />
+                              </button>
+                            )}
+                          </label>
+                          <div className="mumu-switcher-list">
+                            {filteredDrawerEvals.map(ev => (
+                              <button
+                                key={ev.comp.id}
+                                type="button"
+                                role="option"
+                                aria-selected={ev.comp.id === activeComp.id}
+                                className={`mumu-switcher-opt${ev.comp.id === activeComp.id ? ' is-current' : ''}`}
+                                onClick={() => {
+                                  setCompSwitcherOpen(false);
+                                  setCompSearchQuery('');
+                                  onSelectCompId(ev.comp.id);
+                                }}
+                              >
+                                <span>{ev.comp.title}</span>
+                                <em className={`mumu-fit-pill is-${ev.status}`}>{ev.score}分</em>
+                              </button>
+                            ))}
+                            {filteredDrawerEvals.length === 0 && (
+                              <p className="mumu-muted" style={{ padding: 6, textAlign: 'center' }}>未找到匹配阵容</p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
 
-              {activePhase.benchOperators.length > 0 && (
-                <div className="mumu-bench-row">
-                  <span className="mumu-muted" style={{ flex: 'none' }}>整备：</span>
-                  {activePhase.benchOperators.map((op, idx) => (
-                    <OperatorAvatar key={`${op.name}-${idx}`} name={op.name} tier={op.tier} size="sm" showTier={false} />
-                  ))}
-                </div>
-              )}
+                  {activeEval.blockedReasons.length > 0 && (
+                    <p className="mumu-muted" style={{ color: activeEval.status === 'blocked' ? '#fca5a5' : '#fbbf24' }}>
+                      <ShieldAlert size={11} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
+                      {activeEval.blockedReasons[0]}
+                    </p>
+                  )}
 
-              <div style={{ paddingTop: 4, borderTop: '1px dashed var(--mumu-line-soft)' }}>
-                <p className="mumu-muted" style={{ color: '#ffe600', fontWeight: 650, marginBottom: 4 }}>
-                  <Sparkles size={11} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
-                  {loadoutSummary(activeComp)}
-                </p>
-                <ul className="mumu-tips-list">
-                  {activeComp.equipmentTips.filter(t => !isCorrection(t)).slice(0, 3).map((tip, i) => (
-                    <li key={i}>{tip}</li>
-                  ))}
-                </ul>
-              </div>
-            </section>
-          </>
+                  {shopOverlay && (
+                    <ShopTargetInlineBar
+                      variant="drawer"
+                      enabled={shopOverlay.enabled}
+                      onToggleEnabled={shopOverlay.onToggleEnabled}
+                      onOpenModal={() => shopOverlay.onOpenModal('pick')}
+                      targets={shopOverlay.targets}
+                      covenants={shopOverlay.covenants}
+                      hasExplicitComp={true}
+                      compTitle={activeComp.title}
+                      syncRound={shopOverlay.syncRound}
+                      shortcut={shopOverlay.shortcut}
+                      safeGpu={shopOverlay.safeGpu}
+                      className="mumu-shop-bar"
+                    />
+                  )}
+
+                  <div className="mumu-card-head" style={{ marginTop: 2 }}>
+                    <span className="mumu-pace-badge">R{currentRound} · 推荐 {pace.recommendedTier} 本</span>
+                    <button
+                      type="button"
+                      className={`mumu-foot-btn${autoFollowRound ? ' is-active' : ''}`}
+                      onClick={onToggleAutoFollow}
+                      title={banSync.liveRound ? `实局当前 R${banSync.liveRound}` : '开启后将自动跟随战报回合'}
+                    >
+                      {autoFollowRound ? (banSync.liveRound ? `自动跟随 R${banSync.liveRound}` : '自动跟随中') : '手动固定回合'}
+                    </button>
+                  </div>
+
+                  <div className="mumu-round-grid" role="group" aria-label="快捷选择回合">
+                    {REPORT_ROUNDS.map(r => (
+                      <button
+                        key={r}
+                        type="button"
+                        data-live-round={liveRound === r ? 'true' : undefined}
+                        aria-pressed={currentRound === r}
+                        onClick={() => onChangeRound(r)}
+                      >
+                        R{r}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="mumu-pace-banner" style={{ cursor: 'default' }}>
+                    <p className="mumu-pace-text">
+                      <DerivedText text={paceActionText} />
+                    </p>
+                  </div>
+                </section>
+
+                {/* 当前阶段场上/备战干员头像 & 装备/转职提示 */}
+                <section className="mumu-card" aria-label="阶段阵型与配装">
+                  <header className="mumu-card-head">
+                    <span className="mumu-card-title">
+                      <b className="mumu-slash">//</b>{activePhase.phaseName}
+                    </span>
+                    <span className="mumu-muted">{activePhase.shopTier}</span>
+                  </header>
+
+                  {activeComp.phases.length > 1 && (
+                    <div className="mumu-phase-pills">
+                      {activeComp.phases.map((p, idx) => (
+                        <button
+                          key={p.phaseName}
+                          type="button"
+                          aria-pressed={phaseIndex === idx}
+                          onClick={() => handleSelectPhasePill(idx, p.rounds)}
+                        >
+                          {p.rounds}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mumu-field-ops">
+                    {activePhase.fieldOperators.map((op, idx) => {
+                      const opParts = op.name.split('/').map(s => normalizeBanOperatorName(s)).filter(Boolean);
+                      const isBanned = opParts.length > 0 && opParts.every(p => bannedOpNormSet.has(p));
+                      return (
+                        <div
+                          key={`${op.name}-${idx}`}
+                          className={`mumu-op-box${focusedOps.some(n => op.name.includes(n)) ? ' is-focused' : ''}${isBanned ? ' is-banned' : ''}`}
+                          title={`${op.note || op.role}${isBanned ? '（本局已禁用）' : ''}`}
+                        >
+                          <OperatorAvatar name={op.name} tier={op.tier} size="sm" eager />
+                          {isBanned && <span className="mumu-op-ban-tag">禁</span>}
+                          {op.note && <span className="mumu-op-note">{op.note}</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {activePhase.benchOperators.length > 0 && (
+                    <div className="mumu-bench-row">
+                      <span className="mumu-muted" style={{ flex: 'none' }}>整备：</span>
+                      {activePhase.benchOperators.map((op, idx) => (
+                        <OperatorAvatar key={`${op.name}-${idx}`} name={op.name} tier={op.tier} size="sm" showTier={false} />
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ paddingTop: 4, borderTop: '1px dashed var(--mumu-line-soft)' }}>
+                    <p className="mumu-muted" style={{ color: '#ffe600', fontWeight: 650, marginBottom: 4 }}>
+                      <Sparkles size={11} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
+                      {loadoutSummary(activeComp)}
+                    </p>
+                    <ul className="mumu-tips-list">
+                      {activeComp.equipmentTips.filter(t => !isCorrection(t)).slice(0, 3).map((tip, i) => (
+                        <li key={i}>{tip}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </section>
+              </>
+            )}
+          </div>
         )}
 
-        {activeTab === 'deck' && (
-          <BattleReportDeckPool
-            key={entryKey}
-            report={report}
-            suggestedOperatorNames={guideStage === 'detail' ? suggestedOperatorNames : EMPTY_STRING_LIST}
-            suggestedEquipNames={guideStage === 'detail' ? suggestedEquipNames : EMPTY_STRING_LIST}
-            compTitle={guideStage === 'detail' ? activeComp.title : ''}
-            activeCompId={guideStage === 'detail' ? activeComp.id : undefined}
-            compTargetIds={shopOverlay?.compTargetIds}
-            resolvedTargetIds={guideStage === 'detail' && shopOverlay ? shopOverlay.targets.map(t => t.id) : undefined}
-            onOpenShopTargets={shopOverlay ? () => shopOverlay.onOpenModal('pick') : undefined}
-          />
+        {visitedTabs.has('deck') && (
+          <div className="mumu-tab-panel" hidden={activeTab !== 'deck'}>
+            <BattleReportDeckPool
+              key={entryKey}
+              report={report}
+              suggestedOperatorNames={guideStage === 'detail' ? suggestedOperatorNames : EMPTY_STRING_LIST}
+              suggestedEquipNames={guideStage === 'detail' ? suggestedEquipNames : EMPTY_STRING_LIST}
+              compTitle={guideStage === 'detail' ? activeComp.title : ''}
+              activeCompId={guideStage === 'detail' ? activeComp.id : undefined}
+              compTargetIds={shopOverlay?.compTargetIds}
+              resolvedTargetIds={guideStage === 'detail' && shopOverlay ? shopOverlay.targets.map(t => t.id) : undefined}
+              onOpenShopTargets={shopOverlay ? () => shopOverlay.onOpenModal('pick') : undefined}
+            />
+          </div>
         )}
 
-        {activeTab === 'report' && (
-          <>
+        {visitedTabs.has('report') && (
+          <div className="mumu-tab-panel" hidden={activeTab !== 'report'}>
             <div className="mumu-report-bar">
               <div className="mumu-seg" role="tablist" aria-label="战报子视图">
                 {([
@@ -1318,7 +1593,7 @@ export default function MumuDrawerApp({
                     role="tab"
                     aria-selected={reportSubTab === id}
                     aria-pressed={reportSubTab === id}
-                    onClick={() => setReportSubTab(id)}
+                    onClick={() => switchReportSubTab(id)}
                   >
                     {label}
                   </button>
@@ -1356,57 +1631,102 @@ export default function MumuDrawerApp({
             </div>
 
             {records.history.length > 0 && (
-              <select
-                aria-label="选择战报对局"
-                className="mumu-select"
-                value={entry && entry.key !== records.live?.key ? entry.key : ''}
-                onChange={e => setOpenedKey(e.target.value || null)}
-              >
-                <option value="">{records.live?.label ?? '实时战报'}（当前）</option>
-                {records.history.map(item => (
-                  <option key={item.key} value={item.key}>
-                    {item.label} · {dateTime.format(item.seenAt)}{item.report.difficulty ? ` · ${item.report.difficulty}` : ''}
-                  </option>
-                ))}
-              </select>
+              <div className="mumu-history-wrap" ref={historyMenuRef}>
+                <button
+                  type="button"
+                  className={`mumu-history-trigger${historyMenuOpen ? ' is-open' : ''}`}
+                  aria-label="选择战报对局"
+                  aria-expanded={historyMenuOpen}
+                  aria-haspopup="listbox"
+                  onClick={() => setHistoryMenuOpen(v => !v)}
+                >
+                  <span className="mumu-history-label">
+                    {entry && entry.key !== records.live?.key
+                      ? `${entry.label} · ${dateTime.format(entry.seenAt)}${entry.report.difficulty ? ` · ${entry.report.difficulty}` : ''}`
+                      : `${records.live?.label ?? '实时战报'}（当前）`}
+                  </span>
+                  <ChevronDown size={12} className={historyMenuOpen ? 'is-open' : undefined} />
+                </button>
+                {historyMenuOpen && (
+                  <div className="mumu-history-popover" role="listbox" aria-label="战报历史对局">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={!openedKey || openedKey === records.live?.key}
+                      className={`mumu-switcher-opt${!openedKey || openedKey === records.live?.key ? ' is-current' : ''}`}
+                      onClick={() => {
+                        setOpenedKey(null);
+                        setHistoryMenuOpen(false);
+                      }}
+                    >
+                      <span>{records.live?.label ?? '实时战报'}（当前）</span>
+                    </button>
+                    {records.history.map(item => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        role="option"
+                        aria-selected={entry?.key === item.key}
+                        className={`mumu-switcher-opt${entry?.key === item.key ? ' is-current' : ''}`}
+                        onClick={() => {
+                          setOpenedKey(item.key);
+                          setHistoryMenuOpen(false);
+                        }}
+                      >
+                        <span>
+                          {item.label} · {dateTime.format(item.seenAt)}{item.report.difficulty ? ` · ${item.report.difficulty}` : ''}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
 
             <div className="d-report-shell">
-              {reportSubTab === 'rounds' && (
-                <RoundMatrix
-                  key={entryKey}
-                  report={report}
-                  seat={seat}
-                  live={liveView}
-                  onPreview={() => setReportSubTab('preview')}
-                />
+              {visitedReportSubTabs.has('rounds') && (
+                <div className="mumu-subtab-panel" hidden={reportSubTab !== 'rounds'}>
+                  <RoundMatrix
+                    key={entryKey}
+                    report={report}
+                    seat={seat}
+                    live={liveView}
+                    onPreview={() => switchReportSubTab('preview')}
+                  />
+                </div>
               )}
-              {reportSubTab === 'boss' && (
-                <BossDamage
-                  report={report}
-                  seat={seat}
-                  number={bossNumber}
-                  onRound={round => {
-                    if (round >= 1 && round <= 15) setBossFilter({ key: entryKey, round });
-                  }}
-                  reference={null}
-                  onPreview={() => setReportSubTab('preview')}
-                />
+              {visitedReportSubTabs.has('boss') && (
+                <div className="mumu-subtab-panel" hidden={reportSubTab !== 'boss'}>
+                  <BossDamage
+                    report={report}
+                    seat={seat}
+                    number={bossNumber}
+                    onRound={round => {
+                      if (round >= 1 && round <= 15) setBossFilter({ key: entryKey, round });
+                    }}
+                    reference={null}
+                    onPreview={() => switchReportSubTab('preview')}
+                  />
+                </div>
               )}
-              {reportSubTab === 'telemetry' && (
-                <BattleReportTelemetry key={entryKey} report={report} />
+              {visitedReportSubTabs.has('telemetry') && (
+                <div className="mumu-subtab-panel" hidden={reportSubTab !== 'telemetry'}>
+                  <BattleReportTelemetry key={entryKey} report={report} />
+                </div>
               )}
-              {reportSubTab === 'preview' && (
-                <SpawnPreview
-                  key={entryKey}
-                  report={report}
-                  live={liveView}
-                  filter={previewRound}
-                  onSelect={round => setPreviewFilter({ key: entryKey, round })}
-                />
+              {visitedReportSubTabs.has('preview') && (
+                <div className="mumu-subtab-panel" hidden={reportSubTab !== 'preview'}>
+                  <SpawnPreview
+                    key={entryKey}
+                    report={report}
+                    live={liveView}
+                    filter={previewRound}
+                    onSelect={round => setPreviewFilter({ key: entryKey, round })}
+                  />
+                </div>
               )}
             </div>
-          </>
+          </div>
         )}
       </main>
 
@@ -1447,7 +1767,7 @@ export default function MumuDrawerApp({
             onClick={() => setFontScale(applyFontScale(nextFontScale(fontScale)))}
             title={`当前字号：${getFontScaleMeta(fontScale).label}（点击切换 标准 / 护眼大字 / 超大字）`}
           >
-            Aa {getFontScaleMeta(fontScale).shortLabel}
+            {fontScale === 'std' ? 'Aa' : `Aa·${getFontScaleMeta(fontScale).shortLabel}`}
           </button>
           {onOpenTickets && (
             <button
@@ -1501,8 +1821,9 @@ export default function MumuDrawerApp({
               type="button"
               className="mumu-foot-btn"
               onClick={onExpandWide}
+              title="切换回完整三栏桌面视图"
             >
-              标准视图
+              完整版
             </button>
           )}
         </div>

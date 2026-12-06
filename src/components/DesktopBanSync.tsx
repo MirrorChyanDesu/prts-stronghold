@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React from 'react';
-import { ClipboardPaste, Radio, RefreshCw, ScanLine } from 'lucide-react';
+import { CheckCircle2, ClipboardPaste, Radio, RefreshCw, ScanLine } from 'lucide-react';
 import { deriveBanScanDisplay, type BattleBanSyncState } from '../desktop/battleBanSync';
 import { NpcapSetupBanner } from '../desktop/NpcapSetupBanner';
 import { normalizeBanOperatorName } from '../utils/tacticalLogic';
@@ -14,14 +14,9 @@ interface Props {
   onScanClipboard?(): void;
 }
 
-const SCAN_STEPS = ['自动监测', '监测新局', '检测Ban位', '检测完毕'] as const;
-const MONITORING_HINT = '后台自动监测中：进入「1/3 确认本局信息」自动捕获新局并检测 Ban 位，选完策略进局后协议自动复核。';
-
 const STATUS_HINT: Record<string, string> = {
   web: '网页预览模式：直接点选下方盟约标签筛选本局阵容。',
   starting: '正在连接本地采集与开局画面识别服务…',
-  waiting: '等待明日方舟启动：进入「1/3 确认本局信息」自动捕获新局并检测 Ban 位，选完策略进局后协议自动复核。',
-  connecting: '游戏已启动：进入「1/3 确认本局信息」自动捕获新局并检测 Ban 位，选完策略进局后协议自动复核。',
   permission: '实时协议采集需管理员权限；当前仍可使用开局画面 OCR 自动/手动识别禁选。',
   paused: '实时采集已暂停，可使用画面 OCR 识别或手动点选本局 Ban 盟约。',
   unavailable: '当前网络暂未采到对局流，可使用画面 OCR 识别或手动点选。',
@@ -46,49 +41,48 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
         })
       );
   const sameAsSynced = synced && sameCovAsSynced && sameOpsAsSynced;
-  const { phase, stepIndex, pill: scanPill } = deriveBanScanDisplay(sync);
+  const { phase, pill: scanPill } = deriveBanScanDisplay(sync);
   const busyScanning = phase === 'detected' || phase === 'scanning';
   const busyManual = sync.ocrStatus === 'scanning' && sync.ocrSource !== 'auto';
+  const isPartialOcr = synced && sync.syncSource === 'ocr' && !sync.ocrComplete;
+  const isCompleteSynced = synced && !busyScanning && !isPartialOcr;
+  const isWarningStatus = ['permission', 'paused', 'unavailable', 'incompatible', 'failed'].includes(sync.status);
+  const isCalmIdle = sync.available
+    && !busyScanning
+    && !synced
+    && !noDownlinkFallback
+    && !isWarningStatus
+    && sync.ocrStatus !== 'error';
 
-  let message = STATUS_HINT[sync.status] ?? MONITORING_HINT;
+  let message = STATUS_HINT[sync.status] ?? '直接进游戏开局即可：进入「1/3 确认信息」自动识别禁选，无需手动操作';
   if (phase === 'detected') {
-    message = '已监测到新局「1/3 确认本局信息」画面，正在拉取高清帧准备检测 Ban 位…';
+    message = '已监测到新局「1/3 确认信息」，正在锁定高清画面…';
   } else if (phase === 'scanning') {
     message = sync.ocrVisualStage === 'scanning'
-      ? '正在扫描 26 项盟约与受限灰标…'
-      : (sync.ocrMessage || '正在扫描 26 项盟约与受限灰标…');
+      ? '正在自动识别 26 项盟约与禁选干员…'
+      : (sync.ocrMessage || '正在自动识别 26 项盟约与禁选干员…');
   } else if (sync.ocrStatus === 'error' && sync.ocrMessage && !synced) {
     message = sync.ocrMessage;
   } else if (noDownlinkFallback) {
-    message = '已连上对局但未收到下行场景；可点下方「OCR 识别画面」兜底读取禁选，或安装 Npcap 获取完整协议。';
-  } else if (sync.syncSource === 'packet' && sync.bannedCovenants.length > 0) {
-    message = `已从实时对局协议同步 ${sync.bannedCovenants.length} 项受限盟约（${sync.bannedCovenants.join('、')}）${syncedOpCount > 0 ? `，禁选干员 ${syncedOpCount} 人` : ''}。`;
-  } else if (sync.syncSource === 'packet' && sync.matchKey && sync.bannedCovenants.length === 0) {
-    message = syncedOpCount > 0
-      ? `已从实时对局协议同步 0 项受限盟约，禁选干员 ${syncedOpCount} 人。`
-      : '已从实时对局协议确认本局无受限盟约（0 Ban）。';
-  } else if (sync.syncSource === 'ocr' && sync.ocrMessage) {
+    message = '已连上对局但未收到下行场景；可点下方「识别当前画面」兜底读取禁选，或安装 Npcap 获取完整协议。';
+  } else if (isPartialOcr && sync.ocrMessage) {
     message = sync.ocrMessage;
-  } else if (sync.status === 'listening') {
-    if (sync.matchKey && !sync.hasDownlink) {
-      message = '已连上对局但未收到下行场景；可点下方「OCR 识别画面」兜底读取禁选，或安装 Npcap 获取完整协议。';
-    } else {
-      message = MONITORING_HINT;
-    }
   }
 
   const toneClass = busyScanning
     ? undefined
     : sync.ocrStatus === 'error' && !synced
       ? 'd-warning'
-      : synced
-        ? (sync.syncSource === 'ocr' && !sync.ocrComplete ? 'd-warning' : 'd-success')
-        : sync.status === 'permission' ? 'd-warning' : undefined;
+      : isPartialOcr || noDownlinkFallback || sync.status === 'permission'
+        ? 'd-warning'
+        : isCompleteSynced
+          ? 'd-success'
+          : undefined;
 
-  const showOcrProgress = busyScanning || (sync.syncSource === 'ocr' && (sync.ocrProgress > 0 || sync.ocrSeenCount > 0));
-  let progressValue: number;
-  let progressTone: 'is-detected' | 'is-scanning' | 'is-complete' | 'is-partial';
-  let progressLabel: string;
+  const showOcrProgress = busyScanning || (isPartialOcr && (sync.ocrProgress > 0 || sync.ocrSeenCount > 0));
+  let progressValue = 0;
+  let progressTone: 'is-detected' | 'is-scanning' | 'is-complete' | 'is-partial' = 'is-scanning';
+  let progressLabel = '检测 Ban 位中…';
   if (phase === 'detected') {
     progressValue = sync.ocrVisualStage === 'detected' ? 28 : Math.max(24, Math.min(42, sync.ocrProgress || 28));
     progressTone = 'is-detected';
@@ -108,71 +102,62 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
         && !sync.ocrStageLabel.includes('完毕')
         ? sync.ocrStageLabel
         : '检测 Ban 位中…');
-  } else if (phase === 'complete') {
-    progressValue = 100;
-    progressTone = 'is-complete';
-    progressLabel = sync.ocrStageLabel.includes('18/18')
-      ? `Ban 位检测完毕 · 18/18（${sync.bannedCovenants.length} 项受限）`
-      : `Ban 位检测完毕 · 26/26（${sync.bannedCovenants.length} 项受限）`;
   } else {
     progressValue = Math.max(0, Math.min(96, sync.ocrProgress || Math.round((sync.ocrSeenCount / 26) * 100)));
     progressTone = 'is-partial';
     progressLabel = sync.ocrStageLabel || `已识别 ${sync.ocrSeenCount}/26`;
   }
 
+  const completeSummaryText = `✓ 已自动识别本局禁选 · ${sync.bannedCovenants.length} 盟约${syncedOpCount > 0 ? ` / ${syncedOpCount} 干员` : ''}`;
+
   return (
     <section className="d-scan" aria-label="对局盟约自动同步与OCR兜底">
-      <div className="d-scan-status" aria-live="polite">
-        {scanPill ? (
+      <div className={`d-scan-status${isCalmIdle ? ' is-calm-idle' : isCompleteSynced ? ' is-complete-summary' : ''}`} aria-live="polite">
+        {isCalmIdle ? (
           <>
-            <div className="d-scan-head">
-              <span className="d-scan-title">
-                <Radio size={12} />
-                <span>开局禁选同步</span>
+            <div className="d-scan-ready-head">
+              <span className="d-scan-ready-badge">
+                <CheckCircle2 size={13} aria-hidden="true" />
+                <strong>自动识别已就绪</strong>
               </span>
-              <span className="d-scan-badges">
-                {syncedOpCount > 0 && (
-                  <span className="d-scan-op-badge" title={`本局已同步禁用干员 ${syncedOpCount} 人`}>
-                    禁选干员 {syncedOpCount} 人
-                  </span>
-                )}
+              {scanPill && (
                 <span className={`d-scan-pill ${scanPill.tone}`}>
                   {scanPill.dot && <i className="d-scan-dot" aria-hidden="true" />}
                   {scanPill.label}
                 </span>
-              </span>
+              )}
             </div>
-            <div className="d-scan-steps" role="list" aria-label="自动 Ban 位检测阶段">
-              {SCAN_STEPS.map((step, idx) => {
-                const isDone = idx < stepIndex || (idx === 3 && (phase === 'complete' || phase === 'verified'));
-                const isActive = idx === stepIndex;
-                const isPending = idx > stepIndex;
-                const stepClass = [
-                  'd-scan-step',
-                  isDone ? 'is-done' : '',
-                  isActive ? `is-active tone-${phase}` : '',
-                  isPending ? 'is-pending' : '',
-                ].filter(Boolean).join(' ');
-                return (
-                  <span
-                    key={step}
-                    role="listitem"
-                    aria-current={isActive ? 'step' : undefined}
-                    className={stepClass}
-                  >
-                    {step}
-                  </span>
-                );
-              })}
-            </div>
-            <p className={toneClass}>{message}</p>
+            <p className="d-scan-ready-guide">
+              直接进游戏开局即可：进入「1/3 确认信息」自动识别禁选，无需手动操作
+            </p>
           </>
+        ) : isCompleteSynced ? (
+          <div className="d-scan-complete-row">
+            <span className="d-scan-complete-line" title={sync.bannedCovenants.length > 0 ? `受限盟约：${sync.bannedCovenants.join('、')}` : '本局无受限盟约'}>
+              {completeSummaryText}
+            </span>
+          </div>
         ) : (
-          <p className={toneClass}>
-            <Radio size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
-            {message}
-          </p>
+          <>
+            {scanPill ? (
+              <div className="d-scan-head">
+                <span className="d-scan-title">
+                  <Radio size={12} />
+                  <span>开局禁选同步</span>
+                </span>
+                <span className={`d-scan-pill ${scanPill.tone}`}>
+                  {scanPill.dot && <i className="d-scan-dot" aria-hidden="true" />}
+                  {scanPill.label}
+                </span>
+              </div>
+            ) : null}
+            <p className={toneClass}>
+              {!scanPill && <Radio size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />}
+              {message}
+            </p>
+          </>
         )}
+
         {showOcrProgress && (
           <div className={`d-ocr-progress ${progressTone}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressValue} aria-label={progressLabel}>
             <div className="d-ocr-progress-head">
@@ -184,35 +169,41 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
             </div>
           </div>
         )}
-        <div className="d-inline" style={{ flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-          {sync.ocrAvailable && onScanWindow && (
-            <button
-              type="button"
-              className="d-button d-small"
-              disabled={busyManual}
-              onClick={onScanWindow}
-              title="直接截取明日方舟窗口识别「1/3 确认本局信息」禁选（快捷键 Ctrl+Shift+F8）"
-            >
-              <ScanLine size={12} />{phase === 'detected' ? '监测到新局…' : phase === 'scanning' ? (sync.ocrSource === 'auto' ? '检测 Ban 位中…' : '识别中…') : 'OCR 识别画面'}
-            </button>
-          )}
-          {sync.ocrAvailable && onScanClipboard && (
-            <button
-              type="button"
-              className="d-button d-small"
-              disabled={busyManual}
-              onClick={onScanClipboard}
-              title="从剪贴板粘贴截图识别盟约禁选"
-            >
-              <ClipboardPaste size={12} />粘贴截图
-            </button>
-          )}
-          {synced && !sameAsSynced && (
-            <button type="button" className="d-button d-small" onClick={onResync}>
-              <RefreshCw size={12} />恢复自动识别结果
-            </button>
-          )}
-        </div>
+
+        {(sync.ocrAvailable && (onScanWindow || onScanClipboard)) || (synced && !sameAsSynced) ? (
+          <div className="d-scan-manual-row">
+            {sync.ocrAvailable && onScanWindow && (
+              <button
+                type="button"
+                className="d-scan-mini-btn"
+                disabled={busyManual}
+                onClick={onScanWindow}
+                title="直接截取明日方舟窗口识别「1/3 确认本局信息」禁选（快捷键 Ctrl+Shift+F8）"
+              >
+                <ScanLine size={11} />
+                <span>{phase === 'detected' ? '监测到新局…' : phase === 'scanning' ? (sync.ocrSource === 'auto' ? '识别中…' : '扫描中…') : '识别当前画面'}</span>
+              </button>
+            )}
+            {sync.ocrAvailable && onScanClipboard && (
+              <button
+                type="button"
+                className="d-scan-mini-btn"
+                disabled={busyManual}
+                onClick={onScanClipboard}
+                title="从剪贴板粘贴截图识别盟约禁选"
+              >
+                <ClipboardPaste size={11} />
+                <span>粘贴截图</span>
+              </button>
+            )}
+            {synced && !sameAsSynced && (
+              <button type="button" className="d-scan-mini-btn is-accent" onClick={onResync}>
+                <RefreshCw size={11} />
+                <span>恢复自动结果</span>
+              </button>
+            )}
+          </div>
+        ) : null}
       </div>
       <NpcapSetupBanner
         api={window.electronAPI?.battleReports}

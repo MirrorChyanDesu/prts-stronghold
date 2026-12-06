@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, KeyRound, LogIn, LogOut, Mail, ShieldCheck, User, UserPlus } from 'lucide-react';
 import { DesktopDialog } from '../desktop/DesktopDialog';
+import { ESCAPE_PRIORITY } from '../shared/escapeStack';
 import {
   fetchMe,
   loginAccount,
@@ -159,7 +160,11 @@ export function PlazaAuthModal({
   };
 
   return (
-    <DesktopDialog title={session ? '社区广场账号' : '登录 / 注册 PRTS 社区账号'} onClose={onClose}>
+    <DesktopDialog
+      title={session ? '社区广场账号' : '登录 / 注册 PRTS 社区账号'}
+      escapePriority={ESCAPE_PRIORITY.AUTH_MODAL}
+      onClose={onClose}
+    >
       <div className="p-auth-modal">
         {session ? (
           <div className="p-auth-profile">

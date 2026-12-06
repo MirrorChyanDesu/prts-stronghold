@@ -33,6 +33,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('window-layout-state', listener);
       return () => ipcRenderer.removeListener('window-layout-state', listener);
     },
+    onNavigateBack: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('app-navigate-back', listener);
+      return () => ipcRenderer.removeListener('app-navigate-back', listener);
+    },
   },
   windowClose: {
     getPref: () => ipcRenderer.invoke('window-close-get-pref'),

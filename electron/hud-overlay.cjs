@@ -9,6 +9,7 @@ const { isSafeGpuMode } = require('./startup-guard.cjs');
 const HUD_SHORTCUT = 'CommandOrControl+Shift+F10';
 const HUD_COLLAPSE_SHORTCUT_DEFAULTS = ['Alt+Z', 'F8'];
 const HUD_COLLAPSED_HEIGHT = 36;
+const DEFAULT_HUD_PREFS_DEBOUNCE_MS = 250;
 
 const HUD_SCALES = {
   sm: { width: 500, height: 248 },
@@ -139,6 +140,26 @@ function writePersistedHudPrefs(prefsPath, prefs) {
   }
 }
 
+let asyncHudPrefsSeq = 0;
+
+async function writePersistedHudPrefsAsync(prefsPath, prefs) {
+  if (!prefsPath) return;
+  const content = JSON.stringify(prefs, null, 2);
+  const tmpPath = `${prefsPath}.${process.pid}.${++asyncHudPrefsSeq}.tmp`;
+  try {
+    await fs.promises.mkdir(path.dirname(prefsPath), { recursive: true });
+    await fs.promises.writeFile(tmpPath, content, 'utf8');
+    try {
+      await fs.promises.rename(tmpPath, prefsPath);
+    } catch {
+      try { await fs.promises.unlink(tmpPath); } catch {}
+      await fs.promises.writeFile(prefsPath, content, 'utf8');
+    }
+  } catch {
+    try { await fs.promises.unlink(tmpPath); } catch {}
+  }
+}
+
 function resolveHudDisplayWorkArea({ screenApi, mainWindow, initialBounds }) {
   const fallback = { x: 0, y: 0, width: 1920, height: 1080 };
   if (!screenApi) return fallback;
@@ -168,11 +189,19 @@ function resolveHudDisplayWorkArea({ screenApi, mainWindow, initialBounds }) {
   }
 }
 
-function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, onExpandDrawer, onCloseWhileCollapsed, createPeekWatcher, Window = BrowserWindow }) {
+function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, onExpandDrawer, onCloseWhileCollapsed, createPeekWatcher, Window = BrowserWindow, prefsPersistDebounceMs }) {
   let hudWindow = null;
   let userAnchorPosition = null;
   let programmedPosition = null;
   let settingBounds = false;
+  const resolvedPrefsDebounceMs = typeof prefsPersistDebounceMs === 'number'
+    ? prefsPersistDebounceMs
+    : (app && typeof app.on === 'function' ? DEFAULT_HUD_PREFS_DEBOUNCE_MS : 0);
+  let persistPrefsTimer = null;
+  let prefsDirty = false;
+  let prefsWriteVersion = 0;
+  let lastFlushedVersion = 0;
+  let persistChain = Promise.resolve();
 
   function setHudBounds(bounds) {
     programmedPosition = { x: bounds.x, y: bounds.y };
@@ -231,10 +260,50 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     },
   };
 
-  function persistPrefs(patch) {
-    Object.assign(currentPrefs, patch);
+  function flushPersistedPrefs() {
+    if (persistPrefsTimer) {
+      clearTimeout(persistPrefsTimer);
+      persistPrefsTimer = null;
+    }
+    if (!prefsDirty && lastFlushedVersion >= prefsWriteVersion) return;
+    prefsDirty = false;
+    lastFlushedVersion = prefsWriteVersion;
     writePersistedHudPrefs(prefsPath, currentPrefs);
   }
+
+  function persistPrefs(patch) {
+    Object.assign(currentPrefs, patch);
+    prefsDirty = true;
+    prefsWriteVersion += 1;
+    if (persistPrefsTimer) {
+      clearTimeout(persistPrefsTimer);
+      persistPrefsTimer = null;
+    }
+    if (resolvedPrefsDebounceMs <= 0) {
+      flushPersistedPrefs();
+      return;
+    }
+    const targetVersion = prefsWriteVersion;
+    persistPrefsTimer = setTimeout(() => {
+      persistPrefsTimer = null;
+      if (!prefsDirty || targetVersion < prefsWriteVersion) return;
+      prefsDirty = false;
+      const snapshot = { ...currentPrefs };
+      persistChain = persistChain.then(async () => {
+        if (disposed || targetVersion < prefsWriteVersion || lastFlushedVersion >= targetVersion) return;
+        await writePersistedHudPrefsAsync(prefsPath, snapshot);
+        if (targetVersion > lastFlushedVersion) {
+          lastFlushedVersion = targetVersion;
+        }
+      }).catch(() => {});
+    }, resolvedPrefsDebounceMs);
+    persistPrefsTimer.unref?.();
+  }
+
+  const onBeforeQuit = () => {
+    flushPersistedPrefs();
+  };
+  app?.on?.('before-quit', onBeforeQuit);
 
   function isEffectivelyCollapsed(targetState = state) {
     return Boolean(targetState.collapsed && !targetState.peeking);
@@ -813,8 +882,11 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     setTemporarilyHidden,
     updateBattleFeed,
     updateGuideContext,
+    flushPersistedPrefs,
     dispose() {
       disposed = true;
+      flushPersistedPrefs();
+      try { app?.removeListener?.('before-quit', onBeforeQuit); } catch {}
       clearReadyShowTimer();
       stopPeekWatcher();
       try { globalShortcut?.unregister(HUD_SHORTCUT); } catch {}

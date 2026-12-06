@@ -142,6 +142,7 @@ import {
   type PlazaSession,
 } from '../shared/plazaApi';
 import { advanceMediaElementFallback, isOfficialMediaUrl } from '../shared/prtsEndpoints';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 
 function ResolvedZoomImg({ url, alt }: { url: string; alt: string }) {
   const resolved = useResolvedLineupImage(url);
@@ -228,6 +229,7 @@ export interface LineupWorkshopViewProps {
   defaultDialog?: DialogKind;
   defaultAddTarget?: 'stage' | 'prep';
   defaultSubView?: SubView;
+  defaultOpTierFilter?: OperatorTierFilter;
 }
 
 type SubView = 'stages' | 'maps';
@@ -427,6 +429,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   defaultDialog = null,
   defaultAddTarget = 'stage',
   defaultSubView = 'stages',
+  defaultOpTierFilter = undefined,
 }: LineupWorkshopViewProps) {
   const [catalog, setCatalog] = useState<SeasonCatalog>(() => getActiveSeasonCatalog());
   useEffect(() => subscribeSeasonCatalog(() => setCatalog(getActiveSeasonCatalog())), []);
@@ -465,6 +468,13 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   const [draftStatus, setDraftStatus] = useState<'idle' | 'dirty' | 'saved' | 'error'>(initialState.draftStatus);
   const [draftTime, setDraftTime] = useState<string>(initialState.draftTime);
   const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
+  const [pendingEditSwitch, setPendingEditSwitch] = useState<{
+    nextLineup: WorkshopLineup;
+    toastMessage: string;
+    targetLabel: string;
+  } | null>(null);
+  const [opPoolLimit, setOpPoolLimit] = useState(48);
+  const [modalOpPoolLimit, setModalOpPoolLimit] = useState(48);
 
   const [subView, setSubView] = useState<SubView>(defaultSubView);
   const [activeStageId, setActiveStageId] = useState<string>(
@@ -480,14 +490,14 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   const [drawerTab, setDrawerTab] = useState<DrawerTab>(defaultDrawerTab);
 
   // Operator & equip library filters (bottom drawer + centered picker modals)
-  const [opTierFilter, setOpTierFilter] = useState<OperatorTierFilter>(undefined);
+  const [opTierFilter, setOpTierFilter] = useState<OperatorTierFilter>(defaultOpTierFilter);
   const [opCoreCov, setOpCoreCov] = useState('');
   const [opSubCov, setOpSubCov] = useState('');
   const [opQuery, setOpQuery] = useState('');
   const [equipCategoryFilter, setEquipCategoryFilter] = useState<'全部' | '转职装备' | '核心装备'>('全部');
   const [equipQuery, setEquipQuery] = useState('');
 
-  const [modalOpTierFilter, setModalOpTierFilter] = useState<OperatorTierFilter>(undefined);
+  const [modalOpTierFilter, setModalOpTierFilter] = useState<OperatorTierFilter>(defaultOpTierFilter);
   const [modalOpCoreCov, setModalOpCoreCov] = useState('');
   const [modalOpSubCov, setModalOpSubCov] = useState('');
   const [modalOpQuery, setModalOpQuery] = useState('');
@@ -543,6 +553,8 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   const [highlightTarget, setHighlightTarget] = useState<'title' | 'stages' | 'units' | 'r1' | null>(null);
 
   const dirtyRef = useRef(false);
+  const latestLineupRef = useRef<WorkshopLineup>(lineup);
+  latestLineupRef.current = lineup;
   const lastEditNonceRef = useRef<number | null>(null);
   const stratBoxRef = useRef<HTMLDivElement>(null);
   const jsonMenuRef = useRef<HTMLDivElement>(null);
@@ -684,7 +696,16 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
     return () => window.clearTimeout(timer);
   }, [highlightTarget]);
 
-  // Dismiss popovers & context menu on outside click or Escape
+  // Dismiss popovers & context menu on outside click or unified Escape priority stack
+  useEscapeLayer(
+    Boolean(visible && (stratMenuOpen || jsonMenuOpen || contextMenu)),
+    ESCAPE_PRIORITY.POPOVER,
+    () => {
+      setStratMenuOpen(false);
+      setJsonMenuOpen(false);
+      setContextMenu(null);
+    },
+  );
   useEffect(() => {
     if (!stratMenuOpen && !jsonMenuOpen && !contextMenu) return;
     const onPointerDown = (ev: MouseEvent) => {
@@ -697,22 +718,13 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
       }
       if (contextMenu) setContextMenu(null);
     };
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        setStratMenuOpen(false);
-        setJsonMenuOpen(false);
-        setContextMenu(null);
-      }
-    };
     window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
     };
   }, [contextMenu, jsonMenuOpen, stratMenuOpen]);
 
-  // Debounced draft auto-save (400ms)
+  // Debounced draft auto-save (400ms) + synchronous flush on beforeunload & unmount
   useEffect(() => {
     if (!dirtyRef.current) return;
     const timer = window.setTimeout(() => {
@@ -727,6 +739,20 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
     }, 400);
     return () => window.clearTimeout(timer);
   }, [lineup]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const flushPendingDraft = () => {
+      if (!dirtyRef.current) return;
+      saveWorkshopDraft(latestLineupRef.current);
+      dirtyRef.current = false;
+    };
+    window.addEventListener('beforeunload', flushPendingDraft);
+    return () => {
+      window.removeEventListener('beforeunload', flushPendingDraft);
+      flushPendingDraft();
+    };
+  }, []);
 
   const applyEdit = useCallback((updater: (prev: WorkshopLineup) => WorkshopLineup) => {
     dirtyRef.current = true;
@@ -752,10 +778,17 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
     if (toastMessage) showToast(toastMessage);
   }, [showToast]);
 
-  // Handle jump-to-edit requests from 01 战术跟打
+  // Handle jump-to-edit requests from 01 战术跟打 (confirm before overwriting unsaved edits)
   useEffect(() => {
     if (!editRequest || lastEditNonceRef.current === editRequest.nonce) return;
     lastEditNonceRef.current = editRequest.nonce;
+    const requestSwitch = (nextLineup: WorkshopLineup, toastMessage: string, targetLabel: string) => {
+      if (hasUnsavedEdits && nextLineup.id !== lineup.id) {
+        setPendingEditSwitch({ nextLineup, toastMessage, targetLabel });
+        return;
+      }
+      loadLineupIntoEditor(nextLineup, toastMessage);
+    };
     if (editRequest.useDefaultTemplate) {
       const tpl = META_COMPS.find(c => c.id === DEFAULT_WORKSHOP_TEMPLATE_ID) ?? META_COMPS[0];
       if (tpl) {
@@ -763,7 +796,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
           targetSeasonId: CURRENT_SEASON_ID,
           titleOverride: DEFAULT_WORKSHOP_TEMPLATE_TITLE,
         });
-        loadLineupIntoEditor(cloned, `已载入「${DEFAULT_WORKSHOP_TEMPLATE_TITLE}」（序列 I）`);
+        requestSwitch(cloned, `已载入「${DEFAULT_WORKSHOP_TEMPLATE_TITLE}」（序列 I）`, DEFAULT_WORKSHOP_TEMPLATE_TITLE);
       }
       return;
     }
@@ -772,7 +805,8 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
         item => item.id === editRequest.lineupId || toCompId(item.id) === editRequest.lineupId,
       );
       if (target) {
-        loadLineupIntoEditor(target, `已载入「${target.title || '未命名阵容'}」进行编辑`);
+        if (target.id === lineup.id) return;
+        requestSwitch(target, `已载入「${target.title || '未命名阵容'}」进行编辑`, target.title || '未命名阵容');
       } else {
         showToast('未在本地自建阵容库找到目标方案', 'warn');
       }
@@ -868,6 +902,24 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
     [catalog, deferredOpQuery, opTierFilter, opCoreCov, opSubCov],
   );
 
+  // Cap initial Workshop operator pool to 48 cards and shed excess nodes when hidden
+  useEffect(() => {
+    setOpPoolLimit(48);
+  }, [deferredOpQuery, opTierFilter, opCoreCov, opSubCov, visible]);
+
+  const visiblePoolOperators = useMemo(
+    () => (opPoolLimit < filteredOperators.length ? filteredOperators.slice(0, opPoolLimit) : filteredOperators),
+    [filteredOperators, opPoolLimit],
+  );
+
+  const handleOpPoolScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (opPoolLimit >= filteredOperators.length) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 220) {
+      setOpPoolLimit(prev => Math.min(filteredOperators.length, prev + 48));
+    }
+  }, [filteredOperators.length, opPoolLimit]);
+
   const filterEquipsList = useCallback(
     (category: '全部' | '转职装备' | '核心装备', query: string) => {
       const q = query.trim().toLowerCase();
@@ -900,6 +952,23 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
       }),
     [catalog, modalOpQuery, modalOpTierFilter, modalOpCoreCov, modalOpSubCov],
   );
+
+  useEffect(() => {
+    setModalOpPoolLimit(48);
+  }, [dialog, modalOpQuery, modalOpTierFilter, modalOpCoreCov, modalOpSubCov]);
+
+  const visibleModalOperators = useMemo(
+    () => (modalOpPoolLimit < modalFilteredOperators.length ? modalFilteredOperators.slice(0, modalOpPoolLimit) : modalFilteredOperators),
+    [modalFilteredOperators, modalOpPoolLimit],
+  );
+
+  const handleModalOpScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (modalOpPoolLimit >= modalFilteredOperators.length) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240) {
+      setModalOpPoolLimit(prev => Math.min(modalFilteredOperators.length, prev + 48));
+    }
+  }, [modalFilteredOperators.length, modalOpPoolLimit]);
 
   const modalFilteredEquips = useMemo(
     () => filterEquipsList(modalEquipCategory, modalEquipQuery),
@@ -3338,8 +3407,14 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                   )}
                 </div>
 
-                <div ref={opDrawerGridDragRef} className="w-drawer-grid w-scroll w-drag-scroll" role="list" aria-label="可选干员列表">
-                  {filteredOperators.map(op => {
+                <div
+                  ref={opDrawerGridDragRef}
+                  className="w-drawer-grid w-scroll w-drag-scroll"
+                  role="list"
+                  aria-label="可选干员列表"
+                  onScroll={handleOpPoolScroll}
+                >
+                  {visiblePoolOperators.map(op => {
                     const isInTarget = addTarget === 'prep' ? prepZoneSet.has(op.name) : stageUnitOpIds.has(op.name);
                     const isDragging = draggingPayload?.kind === 'operator' && draggingPayload.name === op.name;
                     return (
@@ -3355,6 +3430,17 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                       />
                     );
                   })}
+                  {visiblePoolOperators.length < filteredOperators.length && (
+                    <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'center', padding: '6px 0' }}>
+                      <button
+                        type="button"
+                        className="w-btn w-btn-ghost w-btn-xs"
+                        onClick={() => setOpPoolLimit(prev => Math.min(filteredOperators.length, prev + 64))}
+                      >
+                        加载更多干员（已显示 {visiblePoolOperators.length} / {filteredOperators.length}）
+                      </button>
+                    </div>
+                  )}
                   {filteredOperators.length === 0 && (
                     <div className="d-muted" style={{ gridColumn: '1 / -1', padding: 14, textAlign: 'center' }}>
                       没有匹配的干员，试试清空筛选条件
@@ -4694,8 +4780,14 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               </div>
             </div>
 
-            <div ref={opPickerGridDragRef} className="w-picker-grid is-operators w-scroll w-drag-scroll" role="list" aria-label="弹窗可选干员网格">
-              {modalFilteredOperators.map(op => {
+            <div
+              ref={opPickerGridDragRef}
+              className="w-picker-grid is-operators w-scroll w-drag-scroll"
+              role="list"
+              aria-label="弹窗可选干员网格"
+              onScroll={handleModalOpScroll}
+            >
+              {visibleModalOperators.map(op => {
                 const inStage = activeStage.units.some(u => u.opId === op.name);
                 const inPrep = lineup.prepZone.includes(op.name);
                 const isActive = modalAddTarget === 'prep' ? inPrep : inStage;
@@ -4740,6 +4832,17 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                   </button>
                 );
               })}
+              {visibleModalOperators.length < modalFilteredOperators.length && (
+                <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'center', padding: '8px 0' }}>
+                  <button
+                    type="button"
+                    className="w-btn w-btn-ghost w-btn-xs"
+                    onClick={() => setModalOpPoolLimit(prev => Math.min(modalFilteredOperators.length, prev + 64))}
+                  >
+                    加载更多干员（已显示 {visibleModalOperators.length} / {modalFilteredOperators.length}）
+                  </button>
+                </div>
+              )}
               {modalFilteredOperators.length === 0 && (
                 <div className="d-muted" style={{ gridColumn: '1 / -1', padding: 18, textAlign: 'center' }}>
                   没有匹配的干员，试试清空筛选条件
@@ -4915,6 +5018,52 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                 完成
               </button>
             </div>
+          </div>
+        </DesktopDialog>
+      )}
+      {pendingEditSwitch && (
+        <DesktopDialog
+          title="当前草稿有未保存改动"
+          onClose={() => setPendingEditSwitch(null)}
+        >
+          <p className="d-muted" style={{ margin: '0 0 12px', lineHeight: 1.6 }}>
+            你正在编辑的「<strong>{lineup.title || '未命名阵容'}</strong>」存在未保存改动。
+            载入「<strong>{pendingEditSwitch.targetLabel}</strong>」将会覆盖当前编辑区草稿，是否继续？
+          </p>
+          <div className="d-inline" style={{ justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              className="d-button"
+              onClick={() => setPendingEditSwitch(null)}
+            >
+              取消并保留当前草稿
+            </button>
+            <button
+              type="button"
+              className="d-button"
+              onClick={() => {
+                const pending = pendingEditSwitch;
+                setPendingEditSwitch(null);
+                const normalized = normalizeLineupAlliancesForGuide(recomputeDerivedRounds(lineup), activeStageId, catalog);
+                if (upsertSavedWorkshopLineup(normalized)) {
+                  syncSavedLibrary(loadSavedWorkshopLineups());
+                }
+                loadLineupIntoEditor(pending.nextLineup, `已保存原草稿，并载入「${pending.targetLabel}」`);
+              }}
+            >
+              先保存到本地再切换
+            </button>
+            <button
+              type="button"
+              className="d-button d-primary"
+              onClick={() => {
+                const pending = pendingEditSwitch;
+                setPendingEditSwitch(null);
+                loadLineupIntoEditor(pending.nextLineup, pending.toastMessage);
+              }}
+            >
+              放弃改动并切换
+            </button>
           </div>
         </DesktopDialog>
       )}

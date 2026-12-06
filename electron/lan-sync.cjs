@@ -9,6 +9,52 @@ const { execFile } = require('node:child_process');
 const DEFAULT_LAN_PORT = 39527;
 const MAX_AUTH_FAILURES = 8;
 const AUTH_WINDOW_MS = 60_000;
+const MAX_GUIDE_EXTRA_BYTES = 16 * 1024;
+const FORBIDDEN_EXTRA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function cloneSafeExtraValue(value, depth = 0) {
+  if (depth > 8) return undefined;
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (Array.isArray(value)) {
+    const arr = [];
+    for (const item of value) {
+      const cloned = cloneSafeExtraValue(item, depth + 1);
+      if (cloned !== undefined) arr.push(cloned);
+    }
+    return arr;
+  }
+  if (Object.prototype.toString.call(value) === '[object Object]') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (FORBIDDEN_EXTRA_KEYS.has(k)) continue;
+      const cloned = cloneSafeExtraValue(v, depth + 1);
+      if (cloned !== undefined) out[k] = cloned;
+    }
+    return out;
+  }
+  return undefined;
+}
+
+function sanitizeGuideExtra(raw) {
+  if (Object.prototype.toString.call(raw) !== '[object Object]') {
+    return { ok: false };
+  }
+  const cleaned = cloneSafeExtraValue(raw, 0);
+  if (!cleaned || Object.prototype.toString.call(cleaned) !== '[object Object]') {
+    return { ok: false };
+  }
+  let serialized = '';
+  try {
+    serialized = JSON.stringify(cleaned);
+  } catch {
+    return { ok: false };
+  }
+  if (!serialized || Buffer.byteLength(serialized, 'utf8') > MAX_GUIDE_EXTRA_BYTES) {
+    return { ok: false };
+  }
+  return { ok: true, value: JSON.parse(serialized) };
+}
 
 function normalizeIpv4(rawAddress) {
   if (typeof rawAddress !== 'string' || !rawAddress) return '';
@@ -371,28 +417,41 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
   function updateGuideState(guidePatch) {
     if (!guidePatch || typeof guidePatch !== 'object' || disposed) return state;
     seq += 1;
+    let nextExtra = payload.guide.extra;
+    if (guidePatch.extra === null) {
+      nextExtra = undefined;
+    } else if (guidePatch.extra !== undefined) {
+      const checked = sanitizeGuideExtra(guidePatch.extra);
+      if (checked.ok) {
+        nextExtra = checked.value;
+      }
+    }
+    const nextGuide = {
+      bannedCovenants: Array.isArray(guidePatch.bannedCovenants)
+        ? guidePatch.bannedCovenants.filter(x => typeof x === 'string').slice(0, 26)
+        : payload.guide.bannedCovenants,
+      bannedOperators: Array.isArray(guidePatch.bannedOperators)
+        ? guidePatch.bannedOperators.filter(x => typeof x === 'string').slice(0, 160)
+        : payload.guide.bannedOperators,
+      currentRound: Number.isInteger(guidePatch.currentRound) && guidePatch.currentRound >= 1 && guidePatch.currentRound <= 15
+        ? guidePatch.currentRound
+        : payload.guide.currentRound,
+      selectedCompId: typeof guidePatch.selectedCompId === 'string'
+        ? guidePatch.selectedCompId.slice(0, 80)
+        : payload.guide.selectedCompId,
+      compTitle: typeof guidePatch.compTitle === 'string'
+        ? guidePatch.compTitle.slice(0, 80)
+        : payload.guide.compTitle,
+      paceTip: typeof guidePatch.paceTip === 'string'
+        ? guidePatch.paceTip.slice(0, 600)
+        : payload.guide.paceTip,
+    };
+    if (nextExtra !== undefined) {
+      nextGuide.extra = nextExtra;
+    }
     payload = {
       ...payload,
-      guide: {
-        bannedCovenants: Array.isArray(guidePatch.bannedCovenants)
-          ? guidePatch.bannedCovenants.filter(x => typeof x === 'string').slice(0, 26)
-          : payload.guide.bannedCovenants,
-        bannedOperators: Array.isArray(guidePatch.bannedOperators)
-          ? guidePatch.bannedOperators.filter(x => typeof x === 'string').slice(0, 160)
-          : payload.guide.bannedOperators,
-        currentRound: Number.isInteger(guidePatch.currentRound) && guidePatch.currentRound >= 1 && guidePatch.currentRound <= 15
-          ? guidePatch.currentRound
-          : payload.guide.currentRound,
-        selectedCompId: typeof guidePatch.selectedCompId === 'string'
-          ? guidePatch.selectedCompId.slice(0, 80)
-          : payload.guide.selectedCompId,
-        compTitle: typeof guidePatch.compTitle === 'string'
-          ? guidePatch.compTitle.slice(0, 80)
-          : payload.guide.compTitle,
-        paceTip: typeof guidePatch.paceTip === 'string'
-          ? guidePatch.paceTip.slice(0, 600)
-          : payload.guide.paceTip,
-      },
+      guide: nextGuide,
     };
     return state;
   }
@@ -449,6 +508,8 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
 
 module.exports = {
   DEFAULT_LAN_PORT,
+  MAX_GUIDE_EXTRA_BYTES,
+  sanitizeGuideExtra,
   installLanSync,
   isPrivateLanIp,
   listLanAddresses,

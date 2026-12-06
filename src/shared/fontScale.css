@@ -461,16 +461,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-wish-ident strong,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-spawn-chip,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-muted,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-select,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-card-title {
   font-size: 13.5px;
-}
-
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-select {
-  height: auto;
-  min-height: 32px;
-  padding-top: 4px;
-  padding-bottom: 4px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-drawer .mumu-ban-chip,
@@ -964,16 +956,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-wish-ident strong,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-spawn-chip,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-muted,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-select,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-card-title {
   font-size: 14.5px;
-}
-
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-select {
-  height: auto;
-  min-height: 35px;
-  padding-top: 5px;
-  padding-bottom: 5px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-drawer .mumu-ban-chip,
@@ -1240,7 +1224,6 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-op-scope-tabs button,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-op-tier-row > button,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-ban-op-tier-tabs button,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-scan-op-badge,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-op-ban-summary,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-op-ban-toggle,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-op-chip,
@@ -1275,7 +1258,6 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-op-scope-tabs button,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-op-tier-row > button,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-ban-op-tier-tabs button,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-scan-op-badge,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-op-ban-summary,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-op-ban-toggle,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-op-chip,
@@ -1303,4 +1285,48 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .m-op-
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .d-ban-op-modal .d-ban-operator-grid {
   grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+}
+
+/* ==================== 7. Track 2B 新增控件与抽屉首屏字号自适应 ==================== */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-scan-ready-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-scan-complete-line,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comp-switcher-item,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-more-tools-item,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-rec-title,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-locked-title {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-scan-ready-guide,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-active-ban-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-calm-ban-empty,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-manual-cov-toggle,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-scan-status .d-scan-mini-btn,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-more-tools-seg button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-ban-compact-status,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-history-trigger,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mumu-switcher-opt {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-scan-ready-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-scan-complete-line,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comp-switcher-item,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-more-tools-item,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-rec-title,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-locked-title {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-scan-ready-guide,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-active-ban-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-calm-ban-empty,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-manual-cov-toggle,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-scan-status .d-scan-mini-btn,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-more-tools-seg button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-ban-compact-status,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-history-trigger,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-switcher-opt {
+  font-size: 13.5px;
+  height: auto;
 }

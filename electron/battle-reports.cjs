@@ -1,5 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createInterface } = require('node:readline');
 const { windowsWorkerLaunch } = require('./windows-runtime.cjs');
 const {
@@ -11,6 +13,7 @@ const WORKER_STATUSES = new Set(['waiting', 'connecting', 'listening', 'permissi
 const CLIENT_SOURCES = new Set(['none', 'pc', 'mumu', 'ldplayer']);
 const CLIENT_SOURCE_LABELS = { mumu: 'MuMu 模拟器', ldplayer: '雷电模拟器', pc: 'PC 原生端', none: '未检测到' };
 const MAX_REPORT = 8 * 1024 * 1024;
+const DEFAULT_TELEMETRY_COALESCE_MS = 500;
 const DIAGNOSTICS = /^PRTS_REPORT_DIAG(?: [0-9]{1,12}){8}$/;
 const DETAILS = /^PRTS_REPORT_DETAIL(?: [0-9]{1,12}){10}$/;
 const BOSS_DETAILS = /^PRTS_REPORT_BOSS(?: [0-9]{1,12}){6,7}$/;
@@ -129,6 +132,63 @@ function diagnosticsDialogTitle(product) {
   return product?.reportBrand?.diagnosticsTitle || 'PRTS · 战报诊断';
 }
 
+function buildReportStructuralSignature(report, status) {
+  if (!report || typeof report !== 'object') return `null|${status || ''}`;
+  const capture = report.capture || {};
+  const bc = report.battle_config || {};
+  const lineups = report.lineups && typeof report.lineups === 'object' ? report.lineups : {};
+  const shopParts = [];
+  for (const seat of Object.keys(lineups).sort()) {
+    const lu = lineups[seat];
+    if (!lu || typeof lu !== 'object') continue;
+    const goods = Array.isArray(lu.shop_goods) ? lu.shop_goods : [];
+    const pieces = Array.isArray(lu.pieces) ? lu.pieces : [];
+    shopParts.push([
+      seat,
+      lu.shop_level ?? '',
+      lu.refresh_seq ?? '',
+      lu.gold ?? '',
+      goods.map(g => `${g?.slot ?? ''}:${g?.identifier ?? g?.id ?? g?.name ?? ''}:${g?.bought ? 1 : 0}:${g?.locked ? 1 : 0}`).join(','),
+      pieces.length,
+    ].join(':'));
+  }
+  const topShopGoods = Array.isArray(report.shop_goods)
+    ? report.shop_goods.map(g => `${g?.slot ?? ''}:${g?.identifier ?? g?.id ?? g?.name ?? ''}:${g?.bought ? 1 : 0}`).join(',')
+    : '';
+  const rounds = report.rounds && typeof report.rounds === 'object' ? report.rounds : {};
+  const roundParts = Object.keys(rounds).sort().map(rk => {
+    const row = rounds[rk] || {};
+    return [
+      rk,
+      row.phase ?? '',
+      row.self_leaks ?? '',
+      row.assists_status ?? '',
+      row.boss_ended ? 1 : 0,
+      row.boss_status ?? '',
+      Object.keys(row.boss_damage || {}).length,
+      Object.keys(row.boss_percent || {}).length,
+      Array.isArray(row.boss_official) ? row.boss_official.length : 0,
+    ].join(':');
+  });
+  return JSON.stringify([
+    status || '',
+    capture.match ?? null,
+    capture.round ?? null,
+    capture.phase ?? null,
+    capture.self ?? null,
+    capture.ended ?? null,
+    bc.mode_id ?? null,
+    bc.banned_bonds || null,
+    bc.banned_operators || null,
+    bc.raw_banned_units || null,
+    topShopGoods,
+    shopParts,
+    roundParts,
+    report.hp || null,
+    report.eliminated || null,
+  ]);
+}
+
 function installBattleReports({
   app,
   mainWindow,
@@ -137,6 +197,8 @@ function installBattleReports({
   onPublish,
   spawnFn,
   screenApi,
+  getActiveUiDir,
+  telemetryCoalesceMs = DEFAULT_TELEMETRY_COALESCE_MS,
   hasNpcapFn = hasNpcap,
   runNpcapInstallerFn = runNpcapInstaller,
   runLocalNpcapInstallerFn = runLocalNpcapInstaller,
@@ -170,6 +232,10 @@ function installBattleReports({
   let startupTimer;
   let restartTimer;
   let healthyTimer;
+  let telemetryCoalesceTimer = null;
+  let pendingCoalescedReport = null;
+  let lastReportStructuralSig = '';
+  let lastReportPublishedAt = 0;
   let autoRestartCount = 0;
   let lastStderrErrors = [];
   let diagnostics;
@@ -178,6 +244,64 @@ function installBattleReports({
   let backend, traffic;
   let installingNpcap = false;
   let disposed = false;
+
+  function clearTelemetryCoalesce() {
+    if (telemetryCoalesceTimer) {
+      clearTimeout(telemetryCoalesceTimer);
+      telemetryCoalesceTimer = null;
+    }
+    pendingCoalescedReport = null;
+  }
+
+  function resolveHotCatalogDir() {
+    if (typeof getActiveUiDir !== 'function') return null;
+    try {
+      const uiDir = getActiveUiDir();
+      if (typeof uiDir !== 'string' || !uiDir.trim()) return null;
+      const catalogDir = path.join(uiDir, 'catalog');
+      if (
+        fs.existsSync(path.join(catalogDir, 'stronghold_catalog.json'))
+        || fs.existsSync(path.join(catalogDir, 'enemy_power.json'))
+      ) {
+        return catalogDir;
+      }
+    } catch {}
+    return null;
+  }
+
+  function emitReportUpdate(report, childRun) {
+    if (report) lastBossSummary = bossSummary(report);
+    const coalesceWindow = Number.isFinite(telemetryCoalesceMs) && telemetryCoalesceMs > 0 ? telemetryCoalesceMs : 0;
+    const nextSig = buildReportStructuralSignature(report, state.status);
+    const now = Date.now();
+    const elapsed = now - lastReportPublishedAt;
+    const structuralChanged = report === null
+      || state.report === null
+      || nextSig !== lastReportStructuralSig;
+
+    if (coalesceWindow <= 0 || structuralChanged || elapsed >= coalesceWindow) {
+      clearTelemetryCoalesce();
+      lastReportStructuralSig = nextSig;
+      lastReportPublishedAt = now;
+      publish({ report, reportRun: childRun });
+      return;
+    }
+
+    pendingCoalescedReport = { report, reportRun: childRun, sig: nextSig };
+    if (!telemetryCoalesceTimer) {
+      const waitMs = Math.max(1, coalesceWindow - elapsed);
+      telemetryCoalesceTimer = setTimeout(() => {
+        telemetryCoalesceTimer = null;
+        if (disposed || !pendingCoalescedReport) return;
+        const item = pendingCoalescedReport;
+        pendingCoalescedReport = null;
+        lastReportStructuralSig = item.sig;
+        lastReportPublishedAt = Date.now();
+        publish({ report: item.report, reportRun: item.reportRun });
+      }, waitMs);
+      telemetryCoalesceTimer.unref?.();
+    }
+  }
 
   function publish(patch) {
     state = { ...state, ...patch };
@@ -213,6 +337,9 @@ function installBattleReports({
     clearTimeout(startupTimer);
     clearTimeout(restartTimer);
     clearTimeout(healthyTimer);
+    clearTelemetryCoalesce();
+    lastReportStructuralSig = '';
+    lastReportPublishedAt = 0;
     if (previous) {
       try { previous.stdin.destroy(); } catch {}
       try { previous.kill(); } catch {}
@@ -274,11 +401,18 @@ function installBattleReports({
       autoRestartCount = 0;
     }
     const { command, args, cwd } = windowsWorkerLaunch(app, product);
+    const hotCatalogDir = resolveHotCatalogDir();
+    const spawnArgs = [...args, '--battle-report'];
+    const spawnOpts = {
+      cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+    };
+    if (hotCatalogDir) {
+      spawnArgs.push('--catalog-dir', hotCatalogDir);
+      spawnOpts.env = { ...process.env, PRTS_CATALOG_DIR: hotCatalogDir };
+    }
     let child;
     try {
-      child = spawnWorker(command, [...args, '--battle-report'], {
-        cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-      });
+      child = spawnWorker(command, spawnArgs, spawnOpts);
     } catch (spawnErr) {
       const code = spawnErr && typeof spawnErr === 'object' ? spawnErr.code : '';
       return publish({
@@ -384,18 +518,24 @@ function installBattleReports({
             }, healthyResetMs);
             if (typeof healthyTimer.unref === 'function') healthyTimer.unref();
           }
+          const flushed = pendingCoalescedReport;
+          clearTelemetryCoalesce();
+          if (flushed) {
+            lastReportStructuralSig = buildReportStructuralSignature(flushed.report, message.status);
+            lastReportPublishedAt = Date.now();
+          }
           publish({
             status: message.status,
             restarting: false,
             failureReason: '',
+            ...(flushed ? { report: flushed.report, reportRun: flushed.reportRun } : {}),
           });
         } else if (message?.kind === 'source') {
           const parsedSource = parseSourceMessage(message, screenApi);
           if (parsedSource) publish(parsedSource);
         } else if (message?.kind === 'report'
           && (message.report === null || (message.report?.rounds && message.report?.capture))) {
-          if (message.report) lastBossSummary = bossSummary(message.report);
-          publish({ report: message.report, reportRun: childRun });
+          emitReportUpdate(message.report, childRun);
         }
       }
       if (pending.length > MAX_REPORT) fail('overflow');
@@ -633,6 +773,8 @@ function installBattleReports({
 }
 
 module.exports = {
+  DEFAULT_TELEMETRY_COALESCE_MS,
+  buildReportStructuralSignature,
   installBattleReports,
   diagnosticsDialogTitle,
   latestSelfFinish,

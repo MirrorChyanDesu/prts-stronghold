@@ -8,11 +8,14 @@ import {
   buildDeckMatchKey,
   hasPersistedWishlist,
   readPersistedWishlist,
+  seedWishlistFromShopTargets,
   subscribeWishlistChanges,
   WISHLIST_STORAGE_PREFIX,
   writePersistedWishlist,
   type PersistedWishlist,
-} from './BattleReportDeckPool';
+} from './deckWishlistStorage';
+
+export { seedWishlistFromShopTargets };
 import {
   buildStaticCompGuideTacticalBrief,
   type GuideFeaturedLoadoutItem,
@@ -418,11 +421,19 @@ export function dispatchShopTargetsChanged(): void {
   }
 }
 
+let userStateCache: { storageRef: Storage | null; raw: string | null; parsed: ShopTargetUserState } | null = null;
+let localPrefsCache: { storageRef: Storage | null; raw: string | null; parsed: ShopOverlayPrefs } | null = null;
+
 export function readShopTargetUserState(): ShopTargetUserState {
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(SHOP_TARGETS_STORAGE_KEY);
-      if (raw) return normalizeShopTargetUserState(JSON.parse(raw));
+      if (userStateCache && userStateCache.storageRef === localStorage && userStateCache.raw === raw) {
+        return userStateCache.parsed;
+      }
+      const parsed = raw ? normalizeShopTargetUserState(JSON.parse(raw)) : createEmptyShopTargetUserState();
+      userStateCache = { storageRef: localStorage, raw, parsed };
+      return parsed;
     }
   } catch {
     // ignore storage errors
@@ -434,10 +445,12 @@ export function writeShopTargetUserState(next: ShopTargetUserState): ShopTargetU
   const clean = normalizeShopTargetUserState(next);
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(SHOP_TARGETS_STORAGE_KEY, JSON.stringify(clean));
+      const raw = JSON.stringify(clean);
+      localStorage.setItem(SHOP_TARGETS_STORAGE_KEY, raw);
+      userStateCache = { storageRef: localStorage, raw, parsed: clean };
     }
   } catch {
-    // ignore storage errors
+    userStateCache = null;
   }
   dispatchShopTargetsChanged();
   return clean;
@@ -447,7 +460,14 @@ export function readLocalShopOverlayPrefs(): ShopOverlayPrefs {
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(SHOP_OVERLAY_PREFS_STORAGE_KEY);
-      if (raw) return normalizeShopOverlayPrefs(JSON.parse(raw), DEFAULT_SHOP_OVERLAY_PREFS);
+      if (localPrefsCache && localPrefsCache.storageRef === localStorage && localPrefsCache.raw === raw) {
+        return localPrefsCache.parsed;
+      }
+      const parsed = raw
+        ? normalizeShopOverlayPrefs(JSON.parse(raw), DEFAULT_SHOP_OVERLAY_PREFS)
+        : { ...DEFAULT_SHOP_OVERLAY_PREFS };
+      localPrefsCache = { storageRef: localStorage, raw, parsed };
+      return parsed;
     }
   } catch {
     // ignore storage errors
@@ -460,10 +480,12 @@ export function writeLocalShopOverlayPrefs(patch: Partial<ShopOverlayPrefs>): Sh
   const next = normalizeShopOverlayPrefs({ ...current, ...patch }, current);
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(SHOP_OVERLAY_PREFS_STORAGE_KEY, JSON.stringify(next));
+      const raw = JSON.stringify(next);
+      localStorage.setItem(SHOP_OVERLAY_PREFS_STORAGE_KEY, raw);
+      localPrefsCache = { storageRef: localStorage, raw, parsed: next };
     }
   } catch {
-    // ignore storage errors
+    localPrefsCache = null;
   }
   dispatchShopTargetsChanged();
   return next;
@@ -474,6 +496,12 @@ export function subscribeShopTargets(onChange: () => void): () => void {
     return subscribeWishlistChanges(onChange);
   }
   const onStorage = (ev: StorageEvent) => {
+    if (!ev.key || ev.key === SHOP_TARGETS_STORAGE_KEY) {
+      userStateCache = null;
+    }
+    if (!ev.key || ev.key === SHOP_OVERLAY_PREFS_STORAGE_KEY) {
+      localPrefsCache = null;
+    }
     if (
       !ev.key
       || ev.key === SHOP_TARGETS_STORAGE_KEY
@@ -605,25 +633,7 @@ export function syncWishlistWithShopTargets(
   return next;
 }
 
-export function seedWishlistFromShopTargets(
-  matchKey: string | undefined | null,
-  userState?: ShopTargetUserState,
-): PersistedWishlist | null {
-  if (!matchKey || matchKey === 'none') return null;
-  if (hasPersistedWishlist(matchKey)) return null;
-  const state = userState ?? readShopTargetUserState();
-  if (!state.customEntries.length) return null;
-  const chars = [...new Set(
-    state.customEntries.filter(e => e.kind === 'operator' && e.id).map(e => e.id),
-  )];
-  const traps = [...new Set(
-    state.customEntries.filter(e => e.kind === 'equip' && e.id).map(e => e.id),
-  )];
-  if (!chars.length && !traps.length) return null;
-  const seeded: PersistedWishlist = { chars, traps };
-  writePersistedWishlist(matchKey, seeded);
-  return seeded;
-}
+// seedWishlistFromShopTargets is defined in & re-exported from ./deckWishlistStorage.ts
 
 export function onDeckPoolToggleWish(
   kind: 'operator' | 'equip',

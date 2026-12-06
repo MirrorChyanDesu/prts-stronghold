@@ -58,12 +58,25 @@ function buildSlimOperatorReferenceMetaSource(): string {
   ].join('\n');
 }
 
-function buildSlimTacticalOperatorsExpr(): string {
+function buildSlimTacticalDataSource(): string {
   const raw = JSON.parse(
     fs.readFileSync(path.resolve(ROOT_DIR, 'src/data/pactEncyclopediaData.json'), 'utf8'),
-  ) as { operators: { name: string; bonds: string[] }[] };
-  const slim = (raw.operators || []).map(op => ({ name: op.name, bonds: op.bonds }));
-  return JSON.stringify(slim);
+  ) as {
+    operators: { name: string; bonds: string[]; charId?: string; tier?: number; isHidden?: boolean }[];
+    weapons: { name: string; giveBond?: string | null }[];
+  };
+  const slimOps = (raw.operators || []).map(op => ({
+    name: op.name,
+    bonds: op.bonds,
+    ...(op.charId ? { charId: op.charId } : {}),
+    ...(typeof op.tier === 'number' ? { tier: op.tier } : {}),
+    ...(op.isHidden ? { isHidden: true } : {}),
+  }));
+  const slimWeapons = (raw.weapons || []).map(w => ({
+    name: w.name,
+    ...(w.giveBond ? { giveBond: w.giveBond } : {}),
+  }));
+  return `const PACT_OPERATORS = ${JSON.stringify(slimOps)} as const;\nconst PACT_WEAPONS = ${JSON.stringify(slimWeapons)} as const;`;
 }
 
 function plazaPagesPlugin(): Plugin {
@@ -83,8 +96,8 @@ function plazaPagesPlugin(): Plugin {
       // 0b. Strip full 211 KB pactEncyclopediaData.json / officialBattlefields.json from plaza entry card/ban helpers
       if (normalized.endsWith('/src/utils/tacticalLogic.ts')) {
         return code.replace(
-          /import\s*\{\s*PACT_OPERATORS\s*\}\s*from\s*'\.\.\/data\/pactEncyclopedia';/,
-          `const PACT_OPERATORS = ${buildSlimTacticalOperatorsExpr()} as const;`,
+          /import\s*\{\s*PACT_OPERATORS(?:\s*,\s*PACT_WEAPONS)?\s*\}\s*from\s*'\.\.\/data\/pactEncyclopedia';/,
+          buildSlimTacticalDataSource(),
         );
       }
       // 1. Strip the 7.53 MB local CJK font from public web build (browsers use crisp native CJK fonts)

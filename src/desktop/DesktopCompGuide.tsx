@@ -1,7 +1,8 @@
 // 青逝痕 Tenkinoko 制作
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Share2, Sparkles, Star, Trash2 } from 'lucide-react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Search, Share2, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, TRANSFER_ITEM_RECIPES, type MetaCompGuide, type TransferItemRecipe } from '../data/strongholdData';
+import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonCatalog';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, normalizeBanOperatorName, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { equipmentNames, isCorrection, mentionedOperators, type GuideOperator } from '../mobile/guideContent';
@@ -15,12 +16,12 @@ import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
 import { CompCommentsPanel } from '../components/CompCommentsPanel';
 import { prefetchCompComments, type PlazaSession } from '../shared/plazaApi';
 import { createPreferredShareCode } from '../shared/lineupShareCode';
+import { ESCAPE_PRIORITY, hasBlockingEscapeLayer, useEscapeLayer } from '../shared/escapeStack';
 import type { BattleReport } from './battleReportData';
 import { buildCompGuideTransitionCard, buildStaticCompGuideTacticalBrief } from './compGuideTacticalBrief';
 import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from './lineupWorkshopModel';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
 import { useResolvedLineupImage } from './lineupImageStore';
-import { renderLineupInfographic } from './lineupInfographic';
 import { advanceMediaElementFallback } from '../shared/prtsEndpoints';
 import { ShopTargetInlineBar } from './ShopTargetModal';
 import type { ShopOverlayBarState } from './useShopOverlayController';
@@ -28,10 +29,19 @@ import type { ShopOverlayBarState } from './useShopOverlayController';
 const OperatorDetails = lazy(() => import('../components/OperatorDetails').then(m => ({ default: m.OperatorDetails })));
 
 const sessionGeneratedInfographicCache = new Map<string, string>();
+const EQUIPMENT_SPLIT_RE = new RegExp(`(${equipmentNames.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g');
+const EQUIPMENT_NAME_SET = new Set<string>(equipmentNames);
 
 function EquipmentText({ text }: { text: string }) {
-  const pattern = new RegExp(`(${equipmentNames.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g');
-  return <>{text.split(pattern).map((part, index) => equipmentNames.includes(part) ? <mark key={index}>{part}</mark> : part)}</>;
+  return <>{text.split(EQUIPMENT_SPLIT_RE).map((part, index) => EQUIPMENT_NAME_SET.has(part) ? <mark key={index}>{part}</mark> : part)}</>;
+}
+
+function parsePhaseRoundBounds(roundsText: string): { start: number; end: number } | null {
+  const nums = roundsText.match(/\d+/g)?.map(n => Number(n)).filter(n => Number.isFinite(n) && n >= 1 && n <= 15) ?? [];
+  if (nums.length === 0) return null;
+  const start = nums[0];
+  const end = nums.length >= 2 ? Math.max(start, nums[nums.length - 1]) : start;
+  return { start, end };
 }
 
 function TransferRecipeModalCard({ recipe: r, matched }: { recipe: TransferItemRecipe; matched: boolean }) {
@@ -85,7 +95,8 @@ function parseHeaderCovenant(raw: string) {
 }
 
 interface Props {
-  comp: MetaCompGuide; evaluations: CompBanEvaluation[]; bans: BanPickState; round: number;
+  active?: boolean;
+  comp: MetaCompGuide; evaluations: CompBanEvaluation[]; evaluation?: CompBanEvaluation; bans: BanPickState; round: number;
   liveRound?: number | null; liveReport?: BattleReport | null; autoFollowRound?: boolean; onToggleAutoFollow?(): void;
   onRound(round: number): void; onSelectComp(id: string): void; onBack(): void;
   onOpenImage(url: string, title: string): void; onTransfers?(): void; onCovenants?: () => void;
@@ -103,13 +114,15 @@ interface Props {
   shopOverlay?: ShopOverlayBarState;
 }
 
-export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '全局思路', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange, shopOverlay }: Props) {
+export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = true, comp, evaluations, evaluation: precomputedEvaluation, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '全局思路', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange, shopOverlay }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [showAllActions, setShowAllActions] = useState(false);
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
   const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'transfers' | 'mapPositions' | null>(null);
   const [operator, setOperator] = useState<GuideOperator | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [switcherQuery, setSwitcherQuery] = useState('');
   const [tab, setTab] = useState<GuideTab>(() => resolveGuideTab(defaultTab));
   const [hasVisitedComments, setHasVisitedComments] = useState(() => resolveGuideTab(defaultTab) === '阵容评论');
   const [refTab, setRefTab] = useState<'map' | 'image'>('map');
@@ -118,12 +131,21 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
   const [infographicError, setInfographicError] = useState('');
   const [shareFeedback, setShareFeedback] = useState<'idle' | 'busy' | 'short' | 'offline' | 'error'>('idle');
   const shareTimerRef = useRef<number | null>(null);
+  const confirmUnpublishTimerRef = useRef<number | null>(null);
+  const activeCompIdRef = useRef<string>(comp.id);
+  activeCompIdRef.current = comp.id;
+  const switcherWrapRef = useRef<HTMLDivElement>(null);
+  const switcherInputRef = useRef<HTMLInputElement>(null);
+  const wheelLastStepRef = useRef(0);
   const activeRound = useRef<HTMLButtonElement>(null);
   const pace = useMemo(() => getRecommendedPaceForRound(comp, round), [comp, round]);
   const automaticIndex = Math.max(0, comp.phases.findIndex(phase => phase.phaseName === pace.activePhaseName));
   const phaseIndex = phaseOverride ?? automaticIndex;
   const phase = comp.phases[phaseIndex] || comp.phases[0];
-  const evaluation = useMemo(() => evaluateCompUnderBans(comp, bans), [comp, bans]);
+  const evaluation = useMemo(
+    () => precomputedEvaluation ?? evaluations.find(ev => ev.comp.id === comp.id) ?? evaluateCompUnderBans(comp, bans),
+    [bans, comp, evaluations, precomputedEvaluation],
+  );
   const staticBrief = useMemo(
     () => buildStaticCompGuideTacticalBrief({ comp, phaseIndex, bans, evaluation }),
     [bans, comp, evaluation, phaseIndex],
@@ -183,11 +205,19 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
     setShowAllActions(false);
     setDialog(null);
     setOperator(null);
+    setSwitcherOpen(false);
+    setSwitcherQuery('');
+    setConfirmUnpublish(false);
+    if (confirmUnpublishTimerRef.current !== null) {
+      window.clearTimeout(confirmUnpublishTimerRef.current);
+      confirmUnpublishTimerRef.current = null;
+    }
     const nextTab = resolveGuideTab(defaultTab);
     setTab(nextTab);
     setHasVisitedComments(nextTab === '阵容评论');
     setRefTab(hasCustomMaps ? 'map' : 'image');
     setGeneratedInfographic(sessionGeneratedInfographicCache.get(comp.id) ?? '');
+    setGeneratingInfographic(false);
     setInfographicError('');
     setShareFeedback('idle');
     if (shareTimerRef.current !== null) {
@@ -203,23 +233,119 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
       window.clearTimeout(shareTimerRef.current);
       shareTimerRef.current = null;
     }
+    if (confirmUnpublishTimerRef.current !== null) {
+      window.clearTimeout(confirmUnpublishTimerRef.current);
+      confirmUnpublishTimerRef.current = null;
+    }
   }, []);
   useEffect(() => {
     if (tab === '阵容评论') setHasVisitedComments(true);
   }, [tab]);
   useEffect(() => {
-    if (isLocalCommentsOnly) return;
+    if (!active || isLocalCommentsOnly) return;
     const targetId = comp.cloudCompId || comp.id;
     if (!targetId) return;
     const timer = window.setTimeout(() => {
       prefetchCompComments(targetId, plazaSession?.token);
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [comp.cloudCompId, comp.id, isLocalCommentsOnly, plazaSession?.token]);
+  }, [active, comp.cloudCompId, comp.id, isLocalCommentsOnly, plazaSession?.token]);
   useEffect(() => { setPhaseOverride(null); }, [round]);
-  useEffect(() => { if (tab === '全回合轴') activeRound.current?.scrollIntoView({ block: 'center' }); }, [tab, round, comp.id]);
-  const selectRound = (value: number) => { setPhaseOverride(null); onRound(Math.max(1, Math.min(15, value))); };
-  const close = () => { setDialog(null); setOperator(null); };
+  useEffect(() => { if (active && tab === '全回合轴') activeRound.current?.scrollIntoView({ block: 'center' }); }, [active, tab, round, comp.id]);
+
+  // Unified Escape stack: Esc closes comp switcher popover before MetaCompsView exits detail
+  useEscapeLayer(active && switcherOpen, ESCAPE_PRIORITY.POPOVER, () => setSwitcherOpen(false));
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const timer = window.setTimeout(() => switcherInputRef.current?.focus(), 20);
+    const onPointerDown = (e: MouseEvent) => {
+      if (switcherWrapRef.current && !switcherWrapRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [switcherOpen]);
+
+  const selectRound = useCallback((value: number) => {
+    setPhaseOverride(null);
+    onRound(Math.max(1, Math.min(15, value)));
+  }, [onRound]);
+
+  // Left / Right arrow keys step rounds when no input or modal is focused
+  useEffect(() => {
+    if (!active || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target
+        && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (dialog || operator || switcherOpen || hasBlockingEscapeLayer(ESCAPE_PRIORITY.POPOVER)) return;
+      e.preventDefault();
+      if (e.key === 'ArrowLeft' && round > 1) selectRound(round - 1);
+      else if (e.key === 'ArrowRight' && round < 15) selectRound(round + 1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [active, dialog, operator, round, selectRound, switcherOpen]);
+
+  const handleSelectPhaseTab = useCallback((index: number, itemRounds: string) => {
+    const bounds = parsePhaseRoundBounds(itemRounds);
+    if (bounds && (round < bounds.start || round > bounds.end)) {
+      const nextPace = getRecommendedPaceForRound(comp, bounds.start);
+      const nextAutoIdx = Math.max(0, comp.phases.findIndex(p => p.phaseName === nextPace.activePhaseName));
+      onRound(bounds.start);
+      setPhaseOverride(index === nextAutoIdx ? null : index);
+      return;
+    }
+    setPhaseOverride(index === automaticIndex ? null : index);
+  }, [automaticIndex, comp, onRound, round]);
+
+  const handleRoundPanelWheel = useCallback((e: React.WheelEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    const actionScroll = target?.closest('.d-round-action') as HTMLElement | null;
+    if (actionScroll && actionScroll.scrollHeight > actionScroll.clientHeight + 2) {
+      const scrollingDown = e.deltaY > 0;
+      const atTop = actionScroll.scrollTop <= 0;
+      const atBottom = actionScroll.scrollTop + actionScroll.clientHeight >= actionScroll.scrollHeight - 1;
+      if ((scrollingDown && !atBottom) || (!scrollingDown && !atTop)) return;
+    }
+    if (Math.abs(e.deltaY) < 4) return;
+    const now = Date.now();
+    if (now - wheelLastStepRef.current < 110) return;
+    wheelLastStepRef.current = now;
+    if (e.deltaY > 0 && round < 15) selectRound(round + 1);
+    else if (e.deltaY < 0 && round > 1) selectRound(round - 1);
+  }, [round, selectRound]);
+
+  const switcherCandidates = useMemo(() => {
+    const activeSeq = resolveCompSequence(comp.seasonId);
+    const targetSeq = activeSeq === CURRENT_SEQUENCE_ID ? CURRENT_SEQUENCE_ID : activeSeq;
+    const seqPool = evaluations.filter(ev => resolveCompSequence(ev.comp.seasonId) === targetSeq);
+    const basePool = seqPool.length > 0 ? seqPool : evaluations;
+    const kw = switcherQuery.trim().toLowerCase();
+    return basePool
+      .filter(ev => {
+        if (!kw) return true;
+        return (
+          ev.comp.title.toLowerCase().includes(kw)
+          || ev.comp.covenants.some(c => c.toLowerCase().includes(kw))
+          || ev.comp.phases.some(p => p.fieldOperators.some(op => op.name.toLowerCase().includes(kw)))
+        );
+      })
+      .sort((a, b) => b.score - a.score);
+  }, [comp.seasonId, evaluations, switcherQuery]);
+
+  const close = useCallback(() => { setDialog(null); setOperator(null); }, []);
   const firstSentence = (value: string) => value.split(/[。；]/)[0];
   const action = pace.currentAction || comp.strategistTip;
   const focused = useMemo(
@@ -253,25 +379,92 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
   };
   const handleGenerateInfographic = async () => {
     if (generatingInfographic) return;
+    const targetCompId = comp.id;
     setGeneratingInfographic(true);
     setInfographicError('');
     try {
+      const { renderLineupInfographic } = await import('./lineupInfographic');
       const rendered = await renderLineupInfographic(metaCompGuideToWorkshopLineup(comp));
-      sessionGeneratedInfographicCache.set(comp.id, rendered.previewDataUrl);
+      sessionGeneratedInfographicCache.set(targetCompId, rendered.previewDataUrl);
+      if (targetCompId !== activeCompIdRef.current) return;
       setGeneratedInfographic(rendered.previewDataUrl);
       setRefTab('image');
     } catch {
+      if (targetCompId !== activeCompIdRef.current) return;
       setInfographicError('生成一图流失败，请重试');
     } finally {
-      setGeneratingInfographic(false);
+      if (targetCompId === activeCompIdRef.current) {
+        setGeneratingInfographic(false);
+      }
     }
   };
 
   return <div className={`d-guide${shopOverlay ? ' has-shop-bar' : ''}`} data-testid="desktop-guide">
     <header className="d-guide-header d-panel">
-      <button data-testid="back-to-ban-select" className="d-button" onClick={onBack}><ArrowLeft size={15} />返回</button>
+      <button data-testid="back-to-ban-select" className="d-button" title="返回列表 (Esc / 鼠标侧键)" onClick={onBack}><ArrowLeft size={15} />返回</button>
       <div className="d-guide-title"><h1 title={comp.title}>{comp.title}</h1></div>
-      <select aria-label="快速切换当前跟打阵容" value={comp.id} onChange={e => onSelectComp(e.target.value)}><option value={comp.id}>切换阵容…</option>{evaluations.filter(ev => ev.comp.id !== comp.id).map(ev => <option key={ev.comp.id} value={ev.comp.id}>{ev.comp.title} · {ev.statusLabel}</option>)}</select>
+      <div className="d-comp-switcher-wrap" ref={switcherWrapRef}>
+        <button
+          type="button"
+          className={`d-button d-comp-switcher-btn${switcherOpen ? ' is-open' : ''}`}
+          aria-label="快速切换当前跟打阵容"
+          aria-expanded={switcherOpen}
+          aria-haspopup="listbox"
+          onClick={() => {
+            setSwitcherOpen(v => !v);
+            setSwitcherQuery('');
+          }}
+        >
+          <span>切换阵容</span>
+          <ChevronDown size={13} className={switcherOpen ? 'is-open' : undefined} />
+        </button>
+        {switcherOpen && (
+          <div className="d-comp-switcher-popover" role="listbox" aria-label="切换当前序列阵容">
+            <label className="d-comp-switcher-search">
+              <Search size={12} aria-hidden="true" />
+              <input
+                ref={switcherInputRef}
+                type="search"
+                value={switcherQuery}
+                onChange={e => setSwitcherQuery(e.target.value)}
+                placeholder="搜阵容名 / 干员 / 盟约…"
+              />
+              {switcherQuery && (
+                <button type="button" aria-label="清空搜索" onClick={() => setSwitcherQuery('')}>
+                  <X size={11} />
+                </button>
+              )}
+            </label>
+            <div className="d-comp-switcher-list">
+              {switcherCandidates.map(ev => {
+                const isCurrent = ev.comp.id === comp.id;
+                return (
+                  <button
+                    key={ev.comp.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isCurrent}
+                    className={`d-comp-switcher-item${isCurrent ? ' is-current' : ''}`}
+                    onClick={() => {
+                      setSwitcherOpen(false);
+                      setSwitcherQuery('');
+                      if (!isCurrent) onSelectComp(ev.comp.id);
+                    }}
+                  >
+                    <span className="d-comp-switcher-item-title">{ev.comp.title}</span>
+                    <span className={`d-comp-switcher-score is-${ev.status}`}>
+                      {ev.statusLabel} · {ev.score}
+                    </span>
+                  </button>
+                );
+              })}
+              {switcherCandidates.length === 0 && (
+                <p className="d-muted d-comp-switcher-empty">未找到匹配阵容</p>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
       <div className="d-tags d-header-covenants">{comp.covenants.map(cov => {
         const hit = bans.bannedCovenants.some(name => cov.includes(name));
         const { count, name, qual, isCore, isRequired } = parseHeaderCovenant(cov);
@@ -325,8 +518,18 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
             if (unpublishing) return;
             if (!confirmUnpublish) {
               setConfirmUnpublish(true);
-              window.setTimeout(() => setConfirmUnpublish(false), 3200);
+              if (confirmUnpublishTimerRef.current !== null) {
+                window.clearTimeout(confirmUnpublishTimerRef.current);
+              }
+              confirmUnpublishTimerRef.current = window.setTimeout(() => {
+                confirmUnpublishTimerRef.current = null;
+                setConfirmUnpublish(false);
+              }, 3200);
               return;
+            }
+            if (confirmUnpublishTimerRef.current !== null) {
+              window.clearTimeout(confirmUnpublishTimerRef.current);
+              confirmUnpublishTimerRef.current = null;
             }
             setConfirmUnpublish(false);
             setUnpublishing(true);
@@ -358,17 +561,17 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
     <div className="d-guide-grid">
         <section className="d-panel d-phase-panel" aria-label="当前阶段阵容" data-phase-name={phase.phaseName}>
           <div className="d-phase-header"><div className="d-phase-toolbar"><div className="d-phase-tabs" aria-label="阵容阶段">
-            {comp.phases.map((item, index) => <button key={item.phaseName} aria-pressed={phaseIndex === index} title={item.phaseName} onClick={() => setPhaseOverride(index === automaticIndex ? null : index)}>{index + 1} · {item.rounds}</button>)}
+            {comp.phases.map((item, index) => <button key={item.phaseName} aria-pressed={phaseIndex === index} title={item.phaseName} onClick={() => handleSelectPhaseTab(index, item.rounds)}>{index + 1} · {item.rounds}</button>)}
           </div><section className="d-bench" aria-label="整备区"><strong>整备区</strong><div className="d-bench-ops">
             {phase.benchOperators.map((op, index) => {
               const banned = isGuideOpBanned(op.name);
-              return <button key={`${op.name}-${index}`} className={banned ? 'is-banned' : undefined} aria-label={banned ? `查看${op.name}详情（本局已禁用）` : `查看${op.name}详情`} title={banned ? `${op.name}（本局已禁用）` : op.name} onClick={() => setOperator({ ...op, role: '整备区' })}><OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />{banned && <span className="d-bench-ban-dot" aria-hidden="true">禁</span>}</button>;
+              return <button key={`${op.name}-${index}`} className={banned ? 'is-banned' : undefined} aria-label={banned ? `查看${op.name}详情（本局已禁用）` : `查看${op.name}详情`} title={banned ? `${op.name}（本局已禁用）` : op.name} onClick={() => setOperator({ ...op, role: '整备区' })}><OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} eager />{banned && <span className="d-bench-ban-dot" aria-hidden="true">禁</span>}</button>;
             })}
           </div>{!phase.benchOperators.length && <span className="d-muted">无需固定挂件 · 留对子</span>}</section></div></div>
-          <div className="d-phase-body" key={`${comp.id}-${phaseIndex}`}>
+          <div className="d-phase-body" key={comp.id}>
             <div className="d-section-head d-phase-name"><h3>{phase.phaseName} <small>上场 {phase.fieldOperators.length} 人</small></h3>{phaseOverride !== null ? <button className="d-text-button" onClick={() => setPhaseOverride(null)}>返回 R{round} 对应阶段</button> : <span className="d-muted">{phase.shopTier}</span>}</div>
             <div className="d-field-ops">{phase.fieldOperators.map((op, index) => <TacticalOperatorCard key={`${op.name}-${index}`} compId={comp.id} operator={op}
-              className="d-deploy-card" focused={focused.some(name => op.name.includes(name))} isBanned={isGuideOpBanned(op.name)} onClick={() => setOperator(op)} />)}</div>
+              className="d-deploy-card" focused={focused.some(name => op.name.includes(name))} isBanned={isGuideOpBanned(op.name)} eager onSelect={setOperator} />)}</div>
             <div className="d-tactical-brief">
               <section className="d-brief-card d-brief-ops-card">
                 <div className="d-section-head d-brief-card-head">
@@ -605,7 +808,7 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
           </div>
         </section>
       <aside className="d-guide-right">
-        <section className="d-panel d-round-panel" aria-label="本回合指令">
+        <section className="d-panel d-round-panel" aria-label="本回合指令" onWheel={handleRoundPanelWheel}>
           <div className="d-round-head">
             <div className="chamfer-box"><small>回合 / ROUND</small><strong>{String(round).padStart(2, '0')} <span>/ 15</span></strong></div>
             <div className="d-round-badges">
@@ -627,7 +830,8 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
           <div className="hazard-stripe" aria-hidden="true" />
           <div className="d-round-action prts-reticle" data-testid="round-action"><strong>R{round} · 本回合指令</strong><p className="round-signal" key={round}><DerivedText text={action} /></p></div>
           <div className="d-inline d-round-controls">
-            <button className="d-icon" aria-label="上一回合" disabled={round <= 1} onClick={() => selectRound(round - 1)}><ChevronLeft size={16} /></button><button className="d-button d-primary d-small" disabled={round >= 15} onClick={() => selectRound(round + 1)}>下一回合<ChevronRight size={14} /></button>
+            <button className="d-icon" aria-label="上一回合" title="上一回合 (←)" disabled={round <= 1} onClick={() => selectRound(round - 1)}><ChevronLeft size={16} /></button>
+            <button className="d-button d-primary d-small" title="下一回合 (→)" disabled={round >= 15} onClick={() => selectRound(round + 1)}>下一回合<ChevronRight size={14} /></button>
           </div>
         </section>
         <section className="d-panel d-strategy-panel">
@@ -722,7 +926,23 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
         </section>
       </aside>
     </div>
-    <div className="d-round-foot"><span>回合</span><div className="d-round-track" aria-label="选择回合">{Array.from({ length: 15 }, (_, index) => index + 1).map(value => <button key={value} data-round={value} aria-pressed={round === value} onClick={() => selectRound(value)}>R{value}</button>)}</div></div>
+    <div className="d-round-foot">
+      <span>回合</span>
+      <div className="d-round-track" aria-label="选择回合">
+        {Array.from({ length: 15 }, (_, index) => index + 1).map(value => (
+          <button
+            key={value}
+            data-round={value}
+            data-live-round={liveRound === value ? 'true' : undefined}
+            aria-pressed={round === value}
+            title={liveRound === value ? `实局当前回合 R${value}` : `切换至第 ${value} 回合`}
+            onClick={() => selectRound(value)}
+          >
+            R{value}
+          </button>
+        ))}
+      </div>
+    </div>
     {(dialog || operator) && <DesktopDialog title={dialogTitle} onClose={close}>
       {operator && (
         <Suspense fallback={<div style={{ padding: 16 }}>正在加载干员详情…</div>}>
@@ -803,4 +1023,4 @@ export function DesktopCompGuide({ comp, evaluations, bans, round, liveRound, li
       {dialog === 'mapPositions' && customMapPositions && <div className="w-dialog-wide"><WorkshopMapPreview mapPositions={customMapPositions} unitTiers={unitTiers} /></div>}
     </DesktopDialog>}
   </div>;
-}
+});

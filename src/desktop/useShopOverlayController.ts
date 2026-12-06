@@ -4,7 +4,7 @@ import { PRODUCT_BRAND } from '../brand/productBrand';
 import type { MetaCompGuide } from '../data/strongholdData';
 import type { WorkshopLineup } from '../shared/lineupSchema';
 import type { BattleReport } from './battleReportData';
-import { buildDeckMatchKey, readPersistedWishlist } from './BattleReportDeckPool';
+import { buildDeckMatchKey, readPersistedWishlist, seedWishlistFromShopTargets } from './deckWishlistStorage';
 import type { GuideFeaturedLoadoutItem } from './compGuideTacticalBrief';
 import {
   buildGameOverlayPayload,
@@ -16,7 +16,6 @@ import {
   readLocalShopOverlayPrefs,
   readShopTargetUserState,
   resetCompTargetOverrides,
-  seedWishlistFromShopTargets,
   subscribeShopTargets,
   writeLocalShopOverlayPrefs,
   type GameOverlayBridgeState,
@@ -90,6 +89,29 @@ export function resolveCompTransitionResetId(
   return null;
 }
 
+function isSameOverlayBridgeUiState(
+  prev: GameOverlayBridgeState | null,
+  next: GameOverlayBridgeState | null,
+): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  return (
+    prev.available === next.available
+    && prev.reason === next.reason
+    && prev.safeGpu === next.safeGpu
+    && prev.enabled === next.enabled
+    && prev.shortcut === next.shortcut
+    && prev.shortcutAvailable === next.shortcutAvailable
+    && prev.uiScale === next.uiScale
+    && prev.autoTriple === next.autoTriple
+    && prev.stopOnGold === next.stopOnGold
+    && prev.showSubtag === next.showSubtag
+    && prev.suggestUpgrade === next.suggestUpgrade
+    && prev.slotOrderMode === next.slotOrderMode
+    && prev.calibrationPreview === next.calibrationPreview
+  );
+}
+
 export function useShopOverlayController(options: UseShopOverlayControllerOptions): ShopOverlayController {
   const {
     liveReport = null,
@@ -121,7 +143,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
     let alive = true;
     const applyState = (state: GameOverlayBridgeState | null | undefined) => {
       if (!alive || !state) return;
-      setBridgeState(state);
+      setBridgeState(prev => (isSameOverlayBridgeUiState(prev, state) ? prev : state));
       const nextPrefs = normalizeShopOverlayPrefs(state.prefs ?? state, DEFAULT_SHOP_OVERLAY_PREFS);
       setPrefs(prev => (JSON.stringify(prev) === JSON.stringify(nextPrefs) ? prev : nextPrefs));
       const localPrefs = readLocalShopOverlayPrefs();
@@ -334,7 +356,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
       try {
         const nextState = await bridge.updatePrefs(patch);
         if (nextState) {
-          setBridgeState(nextState);
+          setBridgeState(prev => (isSameOverlayBridgeUiState(prev, nextState) ? prev : nextState));
           setPrefs(normalizeShopOverlayPrefs(nextState.prefs ?? nextState, DEFAULT_SHOP_OVERLAY_PREFS));
         }
         return nextState ?? null;
@@ -351,7 +373,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
       try {
         const nextState = await bridge.triggerCalibration(durationMs);
         if (nextState) {
-          setBridgeState(nextState);
+          setBridgeState(prev => (isSameOverlayBridgeUiState(prev, nextState) ? prev : nextState));
         }
         return nextState ?? null;
       } catch {

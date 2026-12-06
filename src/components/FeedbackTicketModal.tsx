@@ -30,6 +30,7 @@ import {
   type TicketCategory,
   type TicketStatus,
 } from '../shared/plazaApi';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { advanceMediaElementFallback, resolvePreferredMediaUrl } from '../shared/prtsEndpoints';
 import './feedbackTicket.css';
 
@@ -132,14 +133,7 @@ export function FeedbackTicketModal({
     }
   }, [isAdmin, onAdminOpenCountChange, session?.token]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, open]);
+  useEscapeLayer(open, ESCAPE_PRIORITY.MODAL, onClose);
 
   useEffect(() => {
     if (!open || !session?.token) return;
@@ -617,18 +611,22 @@ export function FeedbackTicketModal({
                         {tab === 'inbox' && isAdmin && (
                           <div className="ft-admin-panel">
                             <div className="ft-admin-row">
-                              <select
-                                value={draft.status}
-                                onChange={(e) => setReplyDrafts(prev => ({
-                                  ...prev,
-                                  [tk.id]: { ...draft, status: e.target.value as TicketStatus },
-                                }))}
-                              >
-                                <option value="open">待处理</option>
-                                <option value="in_progress">处理中</option>
-                                <option value="resolved">已解决</option>
-                                <option value="closed">已关闭</option>
-                              </select>
+                              <div className="ft-admin-status-pills" role="group" aria-label="工单处理状态">
+                                {(['open', 'in_progress', 'resolved', 'closed'] as const).map(st => (
+                                  <button
+                                    key={st}
+                                    type="button"
+                                    aria-pressed={draft.status === st}
+                                    className={draft.status === st ? 'is-active' : undefined}
+                                    onClick={() => setReplyDrafts(prev => ({
+                                      ...prev,
+                                      [tk.id]: { ...draft, status: st },
+                                    }))}
+                                  >
+                                    {STATUS_META[st].label}
+                                  </button>
+                                ))}
+                              </div>
                               <input
                                 type="text"
                                 placeholder="填写给玩家的开发者回复（可选）…"

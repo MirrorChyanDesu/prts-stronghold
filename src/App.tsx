@@ -10,9 +10,7 @@ import {
 } from './data/strongholdData';
 import { MetaCompsView } from './components/MetaCompsView';
 import type { PactReferenceTab } from './components/PactEncyclopediaHub';
-import { ImageLightboxModal } from './components/ImageLightboxModal';
-import { PlazaAuthModal } from './components/PlazaAuthModal';
-import { FeedbackTicketModal } from './components/FeedbackTicketModal';
+import { ESCAPE_PRIORITY, useEscapeLayer } from './shared/escapeStack';
 import {
   deletePlazaComp,
   fetchFeedbackTickets,
@@ -106,6 +104,24 @@ const LineupWorkshopView = lazy(() => import('./desktop/LineupWorkshopView'));
 const PactEncyclopediaHub = lazy(() => import('./components/PactEncyclopediaHub').then(m => ({ default: m.PactEncyclopediaHub })));
 const FunToolsView = lazy(() => import('./desktop/FunToolsView').then(m => ({ default: m.FunToolsView })));
 const MumuDrawerApp = lazy(() => import('./desktop/MumuDrawerApp'));
+const ImageLightboxModal = lazy(() => import('./components/ImageLightboxModal').then(m => ({ default: m.ImageLightboxModal })));
+const PlazaAuthModal = lazy(() => import('./components/PlazaAuthModal').then(m => ({ default: m.PlazaAuthModal })));
+const FeedbackTicketModal = lazy(() => import('./components/FeedbackTicketModal').then(m => ({ default: m.FeedbackTicketModal })));
+
+const prewarmedDomainChunks = new Set<PrimaryDomain>();
+function prewarmDomainChunk(domain: PrimaryDomain): void {
+  if (domain === 'guide' || prewarmedDomainChunks.has(domain)) return;
+  prewarmedDomainChunks.add(domain);
+  if (domain === 'workshop') {
+    void import('./desktop/LineupWorkshopView').catch(() => { prewarmedDomainChunks.delete('workshop'); });
+  } else if (domain === 'reports') {
+    void import('./desktop/BattleReportsView').catch(() => { prewarmedDomainChunks.delete('reports'); });
+  } else if (domain === 'reference') {
+    void import('./components/PactEncyclopediaHub').catch(() => { prewarmedDomainChunks.delete('reference'); });
+  } else if (domain === 'fun') {
+    void import('./desktop/FunToolsView').catch(() => { prewarmedDomainChunks.delete('fun'); });
+  }
+}
 
 function isSameHudCoreState(prev: HudOverlayState | null, next: HudOverlayState | null): boolean {
   if (prev === next) return true;
@@ -167,6 +183,7 @@ export default function App() {
   };
 
   const [activeDomain, setActiveDomain] = useState<PrimaryDomain>('guide');
+  const [pendingDomain, setPendingDomain] = useState<PrimaryDomain>('guide');
   const [hasOpenedReference, setHasOpenedReference] = useState(false);
   const [hasOpenedWorkshop, setHasOpenedWorkshop] = useState(false);
   const [hasOpenedReports, setHasOpenedReports] = useState(false);
@@ -199,6 +216,7 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+  useEscapeLayer(sysMenuOpen, ESCAPE_PRIORITY.POPOVER, () => setSysMenuOpen(false));
   useEffect(() => {
     if (!sysMenuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
@@ -206,14 +224,9 @@ export default function App() {
         setSysMenuOpen(false);
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSysMenuOpen(false);
-    };
     window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
     };
   }, [sysMenuOpen]);
   useEffect(() => {
@@ -230,23 +243,29 @@ export default function App() {
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
   const [plazaSyncing, setPlazaSyncing] = useState(false);
   const [plazaSyncError, setPlazaSyncError] = useState<string | null>(null);
+  const plazaSyncSeqRef = useRef(0);
 
   const openAuthModal = useCallback((hint?: string) => {
     setAuthModalState({ open: true, hint });
   }, []);
 
   const refreshPlaza = useCallback(async (forceFull = false, tokenOverride?: string | null) => {
+    const seq = ++plazaSyncSeqRef.current;
     const token = tokenOverride !== undefined ? tokenOverride : plazaSession?.token;
     setPlazaSyncing(true);
     setPlazaSyncError(null);
     try {
       const next = await syncPlazaCacheIncremental({ token, forceFull });
+      if (seq !== plazaSyncSeqRef.current) return;
       setPlazaCache(next);
       setPlazaSyncError(null);
     } catch (err) {
+      if (seq !== plazaSyncSeqRef.current) return;
       setPlazaSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
     } finally {
-      setPlazaSyncing(false);
+      if (seq === plazaSyncSeqRef.current) {
+        setPlazaSyncing(false);
+      }
     }
   }, [plazaSession?.token]);
 
@@ -256,19 +275,25 @@ export default function App() {
     });
     let cancelled = false;
     void loadCachedPlazaState().then(cached => {
-      if (!cancelled) setPlazaCache(cached);
-      if (!cancelled) setPlazaSyncing(true);
+      if (cancelled) return;
+      if (plazaSyncSeqRef.current === 0) {
+        setPlazaCache(cached);
+      }
+      const seq = ++plazaSyncSeqRef.current;
+      setPlazaSyncing(true);
       void syncPlazaCacheIncremental({ token: loadStoredPlazaSession()?.token }).then(synced => {
-        if (!cancelled) {
+        if (!cancelled && seq === plazaSyncSeqRef.current) {
           setPlazaCache(synced);
           setPlazaSyncError(null);
         }
       }).catch(err => {
-        if (!cancelled) {
+        if (!cancelled && seq === plazaSyncSeqRef.current) {
           setPlazaSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
         }
       }).finally(() => {
-        if (!cancelled) setPlazaSyncing(false);
+        if (!cancelled && seq === plazaSyncSeqRef.current) {
+          setPlazaSyncing(false);
+        }
       });
     });
     const stored = loadStoredPlazaSession();
@@ -401,11 +426,15 @@ export default function App() {
   }, [handlePlazaCompDeleted, openAuthModal, plazaSession?.token]);
   const [workshopEditRequest, setWorkshopEditRequest] = useState<{ lineupId?: string; useDefaultTemplate?: boolean; nonce: number } | null>(null);
   const switchDomain = useCallback((next: PrimaryDomain) => {
-    if (next === 'reference') setHasOpenedReference(true);
-    if (next === 'workshop') setHasOpenedWorkshop(true);
-    if (next === 'reports') setHasOpenedReports(true);
-    if (next === 'fun') setHasOpenedFun(true);
-    setActiveDomain(next);
+    prewarmDomainChunk(next);
+    setPendingDomain(next);
+    startTransition(() => {
+      if (next === 'reference') setHasOpenedReference(true);
+      if (next === 'workshop') setHasOpenedWorkshop(true);
+      if (next === 'reports') setHasOpenedReports(true);
+      if (next === 'fun') setHasOpenedFun(true);
+      setActiveDomain(next);
+    });
   }, []);
   const handleOpenImage = useCallback((url: string, title: string) => {
     setLightboxImage({ url, title });
@@ -505,6 +534,10 @@ export default function App() {
   }, [matchSyncId, matchSyncSource, banState, currentRound, guideStage]);
 
   const [windowMode, setWindowMode] = useState<WindowLayoutMode>(isMumuDemo ? 'mumu-drawer' : 'wide');
+  const [hasOpenedMumuDrawer, setHasOpenedMumuDrawer] = useState<boolean>(isMumuDemo);
+  useEffect(() => {
+    if (windowMode === 'mumu-drawer') setHasOpenedMumuDrawer(true);
+  }, [windowMode]);
   const [mumuPlacement, setMumuPlacement] = useState<'outside-right' | 'inside-right' | 'screen-right' | null>(
     isMumuDemo ? 'outside-right' : null,
   );
@@ -738,8 +771,10 @@ export default function App() {
   }, [clearManualBanDiff, resetBanSync]);
 
   const openReference = useCallback((tab: ReferenceTab) => {
-    setHasOpenedReference(true);
+    prewarmDomainChunk('reference');
+    setPendingDomain('reference');
     startTransition(() => {
+      setHasOpenedReference(true);
       setReferenceTab(tab === 'transfers' ? 'weapons' : tab);
       setActiveDomain('reference');
     });
@@ -753,20 +788,29 @@ export default function App() {
   }, [refreshPlaza]);
 
   const openWorkshop = useCallback((editLineupId?: string) => {
-    setHasOpenedWorkshop(true);
+    prewarmDomainChunk('workshop');
+    setPendingDomain('workshop');
     setWorkshopEditRequest(prev => ({ lineupId: editLineupId, nonce: (prev?.nonce ?? 0) + 1 }));
-    startTransition(() => setActiveDomain('workshop'));
+    startTransition(() => {
+      setHasOpenedWorkshop(true);
+      setActiveDomain('workshop');
+    });
   }, []);
 
   const openWorkshopTemplate = useCallback(() => {
-    setHasOpenedWorkshop(true);
+    prewarmDomainChunk('workshop');
+    setPendingDomain('workshop');
     setWorkshopEditRequest(prev => ({ useDefaultTemplate: true, nonce: (prev?.nonce ?? 0) + 1 }));
-    startTransition(() => setActiveDomain('workshop'));
+    startTransition(() => {
+      setHasOpenedWorkshop(true);
+      setActiveDomain('workshop');
+    });
   }, []);
 
   const handleGoToGuideFromWorkshop = useCallback((compId: string) => {
     handleSelectCompId(compId);
     setGuideStage('detail');
+    setPendingDomain('guide');
     startTransition(() => setActiveDomain('guide'));
   }, [handleSelectCompId]);
 
@@ -858,21 +902,30 @@ export default function App() {
 
   useEffect(() => {
     if (isMumuDemo || windowMode === 'mumu-drawer') return;
-    const preheat = () => {
-      void import('./desktop/BattleReportsView').catch(() => {});
-      void import('./components/PactEncyclopediaHub').catch(() => {});
-      void import('./desktop/LineupWorkshopView').catch(() => {});
-    };
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
-    if (typeof win.requestIdleCallback === 'function') {
-      const idleId = win.requestIdleCallback(preheat, { timeout: 2500 });
-      return () => win.cancelIdleCallback?.(idleId);
-    }
-    const timerId = window.setTimeout(preheat, 1200);
-    return () => window.clearTimeout(timerId);
+    const timers: number[] = [];
+    const idleIds: number[] = [];
+    const schedule = (delayMs: number, domain: PrimaryDomain) => {
+      const t = window.setTimeout(() => {
+        if (typeof win.requestIdleCallback === 'function') {
+          idleIds.push(win.requestIdleCallback(() => prewarmDomainChunk(domain), { timeout: 1000 }));
+        } else {
+          prewarmDomainChunk(domain);
+        }
+      }, delayMs);
+      timers.push(t);
+    };
+    schedule(2200, 'workshop');
+    if (desktopAPI?.battleReports) schedule(3800, 'reports');
+    schedule(5400, 'reference');
+    schedule(6800, 'fun');
+    return () => {
+      for (const t of timers) window.clearTimeout(t);
+      for (const id of idleIds) win.cancelIdleCallback?.(id);
+    };
   }, [windowMode]);
 
   const suggestedOperatorNames = useMemo(
@@ -951,26 +1004,55 @@ export default function App() {
     return suggestedOperatorNames;
   }, [guideStage, hasShopOverlayUi, shopOverlay.resolvedTargets, suggestedOperatorNames]);
 
+  const lastHudGuideSigRef = useRef('');
+  const lastLanGuideSigRef = useRef('');
+  const hudIsOpen = Boolean(hudState?.open);
+  const lanIsEnabled = Boolean(lanState?.enabled);
+
   useEffect(() => {
+    if (!hudIsOpen) {
+      lastHudGuideSigRef.current = '';
+    }
+    if (!lanIsEnabled) {
+      lastLanGuideSigRef.current = '';
+    }
+    if (!hudIsOpen && !lanIsEnabled) return;
+
     const hasChosenComp = guideStage === 'detail';
     const pace = getRecommendedPaceForRound(activeComp, currentRound);
     const fullAction = (pace.currentAction || activeComp.strategistTip).replace(/^【推导】\s*/, '');
     const paceTip = `推荐 ${pace.recommendedTier} 本 · ${fullAction}`;
-    void desktopAPI?.hud?.syncGuide?.({
-      round: currentRound,
-      compTitle: hasChosenComp ? activeComp.title : '',
-      paceTip: hasChosenComp ? paceTip : '',
-      suggestedOperators: hudSuggestedOperators,
-    })?.catch(() => {});
-    void desktopAPI?.lanSync?.syncGuide?.({
-      bannedCovenants: banState.bannedCovenants,
-      bannedOperators: banState.bannedOperators,
-      currentRound,
-      selectedCompId: hasChosenComp ? selectedCompId : '',
-      compTitle: hasChosenComp ? activeComp.title : '',
-      paceTip: hasChosenComp ? paceTip : '',
-    })?.catch(() => {});
-  }, [activeComp, banState.bannedCovenants, banState.bannedOperators, currentRound, guideStage, hudSuggestedOperators, selectedCompId]);
+
+    if (hudIsOpen && desktopAPI?.hud?.syncGuide) {
+      const hudPayload = {
+        round: currentRound,
+        compTitle: hasChosenComp ? activeComp.title : '',
+        paceTip: hasChosenComp ? paceTip : '',
+        suggestedOperators: hudSuggestedOperators,
+      };
+      const hudSig = JSON.stringify(hudPayload);
+      if (hudSig !== lastHudGuideSigRef.current) {
+        lastHudGuideSigRef.current = hudSig;
+        void desktopAPI.hud.syncGuide(hudPayload)?.catch(() => {});
+      }
+    }
+
+    if (lanIsEnabled && desktopAPI?.lanSync?.syncGuide) {
+      const lanPayload = {
+        bannedCovenants: banState.bannedCovenants,
+        bannedOperators: banState.bannedOperators,
+        currentRound,
+        selectedCompId: hasChosenComp ? selectedCompId : '',
+        compTitle: hasChosenComp ? activeComp.title : '',
+        paceTip: hasChosenComp ? paceTip : '',
+      };
+      const lanSig = JSON.stringify(lanPayload);
+      if (lanSig !== lastLanGuideSigRef.current) {
+        lastLanGuideSigRef.current = lanSig;
+        void desktopAPI.lanSync.syncGuide(lanPayload)?.catch(() => {});
+      }
+    }
+  }, [activeComp, banState.bannedCovenants, banState.bannedOperators, currentRound, guideStage, hudIsOpen, hudSuggestedOperators, lanIsEnabled, selectedCompId]);
 
   const battleReportsShared = useMemo(() => ({
     records,
@@ -1028,59 +1110,70 @@ export default function App() {
 
   return (
     <>
-      {windowMode === 'mumu-drawer' ? (
-        <Suspense fallback={<div className="mumu-drawer desktop-app d-muted" style={{ padding: 16 }}>正在加载战术抽屉…</div>}>
-          <MumuDrawerApp
-            records={records}
-            reportStatus={reportStatus}
-            failureReason={latestFeed?.failureReason}
-            restarting={latestFeed?.restarting}
-            clientSource={clientSource}
-            mumuWindow={mumuWindow}
-            placement={mumuPlacement}
-            npcapInstalled={npcapInstalled}
-            npcapInstall={npcapInstall}
-            reportsApi={desktopAPI?.battleReports}
-            banState={banState}
-            onChangeBanState={handleManualBanStateChange}
-            banSync={banSync}
-            onResyncBans={resyncBans}
-            onScanWindow={scanWindow}
-            onClearBans={clearBans}
-            selectedCompId={selectedCompId}
-            onSelectCompId={id => {
-              handleSelectCompId(id);
-              setGuideStage('detail');
-            }}
-            onExitComp={() => handleGuideStageChange('picker')}
-            currentRound={currentRound}
-            autoFollowRound={autoFollowRound}
-            onToggleAutoFollow={toggleAutoFollow}
-            onChangeRound={handleManualRound}
-            hudState={hudState}
-            alwaysOnTop={alwaysOnTop}
-            pinPending={pinPending}
-            onToggleAlwaysOnTop={desktopAPI ? toggleAlwaysOnTop : undefined}
-            onSnapMumu={desktopAPI?.windowLayout?.snapToMumu ? () => void desktopAPI.windowLayout?.snapToMumu?.() : undefined}
-            onExpandWide={() => {
-              if (desktopAPI?.windowLayout) void desktopAPI.windowLayout.setMode('wide');
-              else setWindowMode('wide');
-            }}
-            onCollapseToHud={desktopAPI?.windowLayout?.collapseToHud ? () => void desktopAPI.windowLayout?.collapseToHud?.() : undefined}
-            customComps={customComps}
-            plazaComps={plazaGuides}
-            plazaSyncError={plazaSyncError}
-            plazaSyncing={plazaSyncing}
-            onRefreshPlaza={() => void refreshPlaza(true)}
-            onOpenTickets={() => setTicketModalOpen(true)}
-            onOpenLanSync={desktopAPI?.lanSync ? () => setLanDialogOpen(true) : undefined}
-            lanEnabled={Boolean(lanState?.enabled)}
-            guideStage={guideStage}
-            shopOverlay={hasShopOverlayUi ? shopOverlay.barState : undefined}
-          />
-        </Suspense>
-      ) : (
-        <div className="desktop-app relative w-screen h-screen overflow-hidden select-none">
+      <HotUpdateControl
+        variant="desktop"
+        headless
+        externalOpenSignal={hotUpdateSignal}
+        onSummaryChange={setHotUpdateSummary}
+      />
+
+      {hasOpenedMumuDrawer && (
+        <div className="d-mode-keepalive" hidden={windowMode !== 'mumu-drawer'}>
+          <Suspense fallback={<div className="mumu-drawer desktop-app d-muted" style={{ padding: 16 }}>正在加载战术抽屉…</div>}>
+            <MumuDrawerApp
+              visible={windowMode === 'mumu-drawer'}
+              records={records}
+              reportStatus={reportStatus}
+              failureReason={latestFeed?.failureReason}
+              restarting={latestFeed?.restarting}
+              clientSource={clientSource}
+              mumuWindow={mumuWindow}
+              placement={mumuPlacement}
+              npcapInstalled={npcapInstalled}
+              npcapInstall={npcapInstall}
+              reportsApi={desktopAPI?.battleReports}
+              banState={banState}
+              onChangeBanState={handleManualBanStateChange}
+              banSync={banSync}
+              onResyncBans={resyncBans}
+              onScanWindow={scanWindow}
+              onClearBans={clearBans}
+              selectedCompId={selectedCompId}
+              onSelectCompId={id => {
+                handleSelectCompId(id);
+                setGuideStage('detail');
+              }}
+              onExitComp={() => handleGuideStageChange('picker')}
+              currentRound={currentRound}
+              autoFollowRound={autoFollowRound}
+              onToggleAutoFollow={toggleAutoFollow}
+              onChangeRound={handleManualRound}
+              hudState={hudState}
+              alwaysOnTop={alwaysOnTop}
+              pinPending={pinPending}
+              onToggleAlwaysOnTop={desktopAPI ? toggleAlwaysOnTop : undefined}
+              onSnapMumu={desktopAPI?.windowLayout?.snapToMumu ? () => void desktopAPI.windowLayout?.snapToMumu?.() : undefined}
+              onExpandWide={() => {
+                if (desktopAPI?.windowLayout) void desktopAPI.windowLayout.setMode('wide');
+                else setWindowMode('wide');
+              }}
+              onCollapseToHud={desktopAPI?.windowLayout?.collapseToHud ? () => void desktopAPI.windowLayout?.collapseToHud?.() : undefined}
+              customComps={customComps}
+              plazaComps={plazaGuides}
+              plazaSyncError={plazaSyncError}
+              plazaSyncing={plazaSyncing}
+              onRefreshPlaza={() => void refreshPlaza(true)}
+              onOpenTickets={() => setTicketModalOpen(true)}
+              onOpenLanSync={desktopAPI?.lanSync ? () => setLanDialogOpen(true) : undefined}
+              lanEnabled={Boolean(lanState?.enabled)}
+              guideStage={guideStage}
+              shopOverlay={hasShopOverlayUi ? shopOverlay.barState : undefined}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      <div className="desktop-app relative w-screen h-screen overflow-hidden select-none" hidden={windowMode === 'mumu-drawer'}>
       {/* 1. Unified PRTS × Endfield 3-Domain Top Header */}
       <header className="d-global-header">
         <a
@@ -1098,7 +1191,7 @@ export default function App() {
         <nav aria-label="主导航" className="d-global-nav">
           <a
             href="#guide"
-            aria-current={activeDomain === 'guide' ? 'page' : undefined}
+            aria-current={pendingDomain === 'guide' ? 'page' : undefined}
             onClick={(e) => {
               e.preventDefault();
               switchDomain('guide');
@@ -1108,7 +1201,9 @@ export default function App() {
           </a>
           <a
             href="#workshop"
-            aria-current={activeDomain === 'workshop' ? 'page' : undefined}
+            aria-current={pendingDomain === 'workshop' ? 'page' : undefined}
+            onMouseEnter={() => prewarmDomainChunk('workshop')}
+            onPointerDown={() => prewarmDomainChunk('workshop')}
             onClick={(e) => {
               e.preventDefault();
               switchDomain('workshop');
@@ -1120,7 +1215,9 @@ export default function App() {
           {(desktopAPI?.battleReports || isMumuDemo) && (
             <a
               href="#reports"
-              aria-current={activeDomain === 'reports' ? 'page' : undefined}
+              aria-current={pendingDomain === 'reports' ? 'page' : undefined}
+              onMouseEnter={() => prewarmDomainChunk('reports')}
+              onPointerDown={() => prewarmDomainChunk('reports')}
               onClick={(e) => {
                 e.preventDefault();
                 switchDomain('reports');
@@ -1131,7 +1228,9 @@ export default function App() {
           )}
           <a
             href="#reference"
-            aria-current={activeDomain === 'reference' ? 'page' : undefined}
+            aria-current={pendingDomain === 'reference' ? 'page' : undefined}
+            onMouseEnter={() => prewarmDomainChunk('reference')}
+            onPointerDown={() => prewarmDomainChunk('reference')}
             onClick={(e) => {
               e.preventDefault();
               switchDomain('reference');
@@ -1141,8 +1240,10 @@ export default function App() {
           </a>
           <a
             href="#fun"
-            aria-current={activeDomain === 'fun' ? 'page' : undefined}
+            aria-current={pendingDomain === 'fun' ? 'page' : undefined}
             className={tacticalRadio.isPlaying ? 'is-radio-live' : undefined}
+            onMouseEnter={() => prewarmDomainChunk('fun')}
+            onPointerDown={() => prewarmDomainChunk('fun')}
             onClick={(e) => {
               e.preventDefault();
               switchDomain('fun');
@@ -1155,12 +1256,6 @@ export default function App() {
         </nav>
 
         <div className="d-header-tools">
-          <HotUpdateControl
-            variant="desktop"
-            headless
-            externalOpenSignal={hotUpdateSignal}
-            onSummaryChange={setHotUpdateSummary}
-          />
           {desktopAPI?.battleReports && (
             <button
               type="button"
@@ -1417,7 +1512,7 @@ export default function App() {
 
       {/* 2. Domain 01: Tactical Guide (Picker + Round-by-Round) */}
       <MetaCompsView
-        visible={activeDomain === 'guide'}
+        visible={windowMode !== 'mumu-drawer' && activeDomain === 'guide'}
         stage={guideStage}
         onStageChange={handleGuideStageChange}
         banState={banState}
@@ -1431,7 +1526,7 @@ export default function App() {
         onSelectCompId={handleSelectCompId}
         currentRound={currentRound}
         liveRound={banSync.liveRound}
-        liveReport={records.live?.report ?? null}
+        liveReport={windowMode !== 'mumu-drawer' && activeDomain === 'guide' && guideStage === 'detail' ? (records.live?.report ?? null) : null}
         autoFollowRound={autoFollowRound}
         onToggleAutoFollow={toggleAutoFollow}
         onChangeRound={handleManualRound}
@@ -1463,11 +1558,11 @@ export default function App() {
 
       {/* 3. Domain 03: Live Battle Reports (lazy-mounted once, kept alive across tab switches) */}
       {(desktopAPI?.battleReports || isMumuDemo) && hasOpenedReports && (
-        <DomainKeepAlivePanel active={activeDomain === 'reports'}>
+        <DomainKeepAlivePanel className="d-domain-shell" active={windowMode !== 'mumu-drawer' && activeDomain === 'reports'}>
           <Suspense fallback={activeDomain === 'reports' && <main className="desktop-page d-muted">正在打开战报…</main>}>
             <BattleReportsView
               api={desktopAPI?.battleReports ?? fallbackReportsApi}
-              visible={activeDomain === 'reports'}
+              visible={windowMode !== 'mumu-drawer' && activeDomain === 'reports'}
               compTitle={guideStage === 'detail' ? activeComp.title : ''}
               activeCompId={activeCompIdForSync}
               suggestedOperatorNames={guideStage === 'detail' ? suggestedOperatorNames : EMPTY_STRING_LIST}
@@ -1483,10 +1578,10 @@ export default function App() {
 
       {/* 4. Domain 04: Tactical Reference Hub (lazy-mounted once, kept alive to prevent tab-switch lag) */}
       {hasOpenedReference && (
-        <DomainKeepAlivePanel className="d-ref-shell" active={activeDomain === 'reference'}>
+        <DomainKeepAlivePanel className="d-ref-shell d-domain-shell" active={windowMode !== 'mumu-drawer' && activeDomain === 'reference'}>
           <Suspense fallback={activeDomain === 'reference' && <main className="desktop-page d-muted">正在加载战术资料…</main>}>
             <PactEncyclopediaHub
-              visible={activeDomain === 'reference'}
+              visible={windowMode !== 'mumu-drawer' && activeDomain === 'reference'}
               activeTab={referenceTab}
               onChangeTab={setReferenceTab}
               selectedCompId={selectedCompId}
@@ -1506,20 +1601,22 @@ export default function App() {
 
       {/* 4b. Domain 05: Fun Tools Hub (Tactical Radio & Future Mini-Tools) */}
       {hasOpenedFun && (
-        <Suspense fallback={activeDomain === 'fun' && <main className="desktop-page d-muted">正在加载趣味工具…</main>}>
-          <FunToolsView
-            visible={activeDomain === 'fun'}
-            radio={tacticalRadio}
-          />
-        </Suspense>
+        <DomainKeepAlivePanel className="d-domain-shell" active={windowMode !== 'mumu-drawer' && activeDomain === 'fun'}>
+          <Suspense fallback={activeDomain === 'fun' && <main className="desktop-page d-muted">正在加载趣味工具…</main>}>
+            <FunToolsView
+              visible={windowMode !== 'mumu-drawer' && activeDomain === 'fun'}
+              radio={tacticalRadio}
+            />
+          </Suspense>
+        </DomainKeepAlivePanel>
       )}
 
       {/* 2b. Domain 02: Lineup Workshop (lazy-mounted once, kept alive across tab switches) */}
       {hasOpenedWorkshop && (
-        <DomainKeepAlivePanel active={activeDomain === 'workshop'}>
+        <DomainKeepAlivePanel className="d-domain-shell" active={windowMode !== 'mumu-drawer' && activeDomain === 'workshop'}>
           <Suspense fallback={activeDomain === 'workshop' && <main className="desktop-page d-muted">正在打开阵容工坊…</main>}>
             <LineupWorkshopView
-              visible={activeDomain === 'workshop'}
+              visible={windowMode !== 'mumu-drawer' && activeDomain === 'workshop'}
               savedLineups={savedWorkshopLineups}
               onSavedLineupsChange={setSavedWorkshopLineups}
               onGoToGuide={handleGoToGuideFromWorkshop}
@@ -1534,36 +1631,45 @@ export default function App() {
           </Suspense>
         </DomainKeepAlivePanel>
       )}
-        </div>
-      )}
+      </div>
 
       {/* 5. Shared Modals (active across both wide and mumu-drawer window modes) */}
       {lightboxImage && (
-        <ImageLightboxModal
-          initialUrl={lightboxImage.url}
-          initialTitle={lightboxImage.title}
-          onClose={() => setLightboxImage(null)}
-        />
+        <Suspense fallback={null}>
+          <ImageLightboxModal
+            initialUrl={lightboxImage.url}
+            initialTitle={lightboxImage.title}
+            onClose={() => setLightboxImage(null)}
+          />
+        </Suspense>
       )}
-      <PlazaAuthModal
-        open={authModalState.open}
-        session={plazaSession}
-        hint={authModalState.hint}
-        onSessionChange={next => {
-          setPlazaSession(next);
-          void refreshPlaza(true, next?.token ?? null);
-        }}
-        onClose={() => setAuthModalState({ open: false })}
-      />
-      <FeedbackTicketModal
-        open={ticketModalOpen}
-        session={plazaSession}
-        activeTheme={desktopTheme}
-        onClose={() => setTicketModalOpen(false)}
-        onRequireAuth={openAuthModal}
-        onOpenImage={handleOpenImage}
-        onAdminOpenCountChange={setAdminOpenTickets}
-      />
+      {authModalState.open && (
+        <Suspense fallback={null}>
+          <PlazaAuthModal
+            open={authModalState.open}
+            session={plazaSession}
+            hint={authModalState.hint}
+            onSessionChange={next => {
+              setPlazaSession(next);
+              void refreshPlaza(true, next?.token ?? null);
+            }}
+            onClose={() => setAuthModalState({ open: false })}
+          />
+        </Suspense>
+      )}
+      {ticketModalOpen && (
+        <Suspense fallback={null}>
+          <FeedbackTicketModal
+            open={ticketModalOpen}
+            session={plazaSession}
+            activeTheme={desktopTheme}
+            onClose={() => setTicketModalOpen(false)}
+            onRequireAuth={openAuthModal}
+            onOpenImage={handleOpenImage}
+            onAdminOpenCountChange={setAdminOpenTickets}
+          />
+        </Suspense>
+      )}
       {desktopAPI?.lanSync && lanState && (
         <LanSyncDialog
           open={lanDialogOpen}

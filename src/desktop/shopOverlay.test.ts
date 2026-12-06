@@ -2013,7 +2013,9 @@ test('MumuDrawerApp shows unlocked prompt in overview when guideStage=picker and
       }),
     ),
   );
-  assert.match(drawerPickerHtml, /未锁定阵容 · 点击前往「跟打」选阵/);
+  assert.match(drawerPickerHtml, /未锁定跟打阵容/);
+  assert.match(drawerPickerHtml, /点此按本局禁选挑一套推荐阵容/);
+  assert.doesNotMatch(drawerPickerHtml, new RegExp(comp.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
 
 // ============================================================================

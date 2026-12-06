@@ -236,6 +236,7 @@ export interface WindowLayoutBridge {
   collapseToHud?(): Promise<WindowLayoutState>;
   setAutoMumu?(enabled: boolean): Promise<WindowLayoutState>;
   onState?(callback: (state: WindowLayoutState) => void): () => void;
+  onNavigateBack?(callback: () => void): () => void;
 }
 
 export interface HotUpdatePatchInfo {

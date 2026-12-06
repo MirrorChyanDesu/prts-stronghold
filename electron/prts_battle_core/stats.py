@@ -6,11 +6,10 @@ from math import floor
 import struct
 from time import monotonic
 from typing import Iterable, Mapping
+from . import operator_catalog as _op_catalog
 from .operator_catalog import (
-    CATALOG_VERSION,
     CHESS_BY_IDENTIFIER,
     POOL_COPIES_BY_TIER,
-    SHOP_EQUIPS,
     TRAP_BY_IDENTIFIER,
     get_shop_slots,
     resolve_char_by_numeric_id,
@@ -813,6 +812,35 @@ class MatchStats:
 
         return banned_operators, banned_char_ids, banned_operators_by_bond
 
+    def _extract_raw_banned_units(self, self_seat: int | None = None) -> list[dict]:
+        if not self.banned_units:
+            return []
+        if self_seat in range(1, 5) and self_seat in self.banned_units and self.banned_units[self_seat]:
+            seat_keys = [self_seat]
+        else:
+            seat_keys = sorted(self.banned_units.keys())
+        raw_items: list[dict] = []
+        seen: set[tuple[str, tuple[int, ...]]] = set()
+        for seat in seat_keys:
+            for item in self.banned_units.get(seat) or ():
+                bond_id = str(item.get("bond_id") or "").strip()
+                idents = [
+                    int(ident)
+                    for ident in (item.get("chess_identifiers") or ())
+                    if isinstance(ident, int) and not isinstance(ident, bool)
+                ]
+                if not idents:
+                    continue
+                dedup_key = (bond_id, tuple(idents))
+                if dedup_key in seen:
+                    continue
+                seen.add(dedup_key)
+                raw_items.append({
+                    "bond_id": bond_id,
+                    "chess_identifiers": idents,
+                })
+        return raw_items
+
     def snapshot(self, self_seat: int | None = None) -> dict:
         players = dict(sorted(self.players.items()))
         rounds = {}
@@ -1052,6 +1080,9 @@ class MatchStats:
             battle_config["banned_char_ids"] = banned_char_ids
         if banned_operators_by_bond:
             battle_config["banned_operators_by_bond"] = banned_operators_by_bond
+        raw_banned_units = self._extract_raw_banned_units(self_seat=self_seat)
+        if raw_banned_units:
+            battle_config["raw_banned_units"] = raw_banned_units
         lineups = {}
         for seat in sorted(set(self.squads) | set(self.seat_loadouts)):
             loadout = self.seat_loadouts.get(seat) or {}
@@ -1192,7 +1223,7 @@ class MatchStats:
         boss_rounds = sorted(self.expected_boss_rounds())
         deck_pool = self._build_deck_pool(lineups, mode_id)
         if battle_config or rounds or plan or lineups or self.banned_bonds or self.banned_units:
-            battle_config["catalog_version"] = CATALOG_VERSION
+            battle_config["catalog_version"] = _op_catalog.CATALOG_VERSION
         return {
             "players": players,
             "rounds": rounds,
@@ -1330,7 +1361,7 @@ class MatchStats:
                         lst.append(seat)
 
         equips_out = []
-        for eq in SHOP_EQUIPS:
+        for eq in _op_catalog.SHOP_EQUIPS:
             tid = eq["trap_id"]
             give_bond = eq.get("give_bond_id") or ""
             bond_banned = bool(give_bond and give_bond in banned_bonds)
