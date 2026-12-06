@@ -476,10 +476,31 @@ export default function TelemetryApp({
     if (round >= 1 && round <= 15) setBossFilter({ key, round });
   };
 
+  const showHotUpdateBtn = Boolean(hotUpdateSummary?.hasUpdate);
+  const showSnapBtn = Boolean(isEmulator && desktopAPI?.windowLayout?.snapToMumu);
+  const showWindowModeBtn = Boolean(desktopAPI?.windowLayout || onTogglePreviewRail);
+  const showCollapseHudBtn = Boolean(desktopAPI?.windowLayout?.collapseToHud && (isEmulator || windowMode === 'rail'));
+  const showHudToggleBtn = Boolean(desktopAPI?.hud);
+  const showUnlockHudBtn = Boolean(desktopAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough);
+  const hasMumuTools = showSnapBtn || showCollapseHudBtn || (isEmulator && showWindowModeBtn);
+  const hasDenseTools = hasMumuTools || (showHotUpdateBtn && showUnlockHudBtn);
+  const hotUpdateShortLabel = hotUpdateSummary?.isReady ? '重启生效' : '有更新';
+  const hotUpdateTitle = hotUpdateSummary?.label
+    ? `${hotUpdateSummary.label} · 点击查看并应用热更新`
+    : '查看可用热更新并应用';
+  const showingNpcapMissingBanner = Boolean(!previewApi && reportsApi?.installNpcap && npcapInstalled === false);
+  const isDuplicateNpcapError = Boolean(
+    showingNpcapMissingBanner
+    && !restarting
+    && failureReason
+    && /(?:未检测到|未安装|缺少)\s*npcap|npcap\s*(?:驱动|未安装|缺失)/i.test(failureReason),
+  );
+  const showTopErrorBar = Boolean(!previewApi && (restarting || ERROR_TEXT[status]) && !isDuplicateNpcapError);
+
   return (
-    <div className="lite-app desktop-app" data-window-mode={windowMode} data-active-tab={activeTab}>
+    <div className="lite-app desktop-app" data-window-mode={windowMode} data-active-tab={activeTab} data-dense-tools={hasDenseTools ? 'true' : undefined}>
       {/* Row 1: 40px Single-Row Master Instrument Bar */}
-      <header className="lite-topbar">
+      <header className="lite-topbar" data-dense-tools={hasDenseTools ? 'true' : undefined}>
         <div className="lite-brand">
           <span className="lite-brand-chip">LITE</span>
           <span className="lite-brand-name font-display">{PRODUCT_BRAND.shortName}</span>
@@ -522,21 +543,22 @@ export default function TelemetryApp({
             externalOpenSignal={hotUpdateOpenSignal}
             onSummaryChange={setHotUpdateSummary}
           />
-          {hotUpdateSummary?.hasUpdate && (
+          {showHotUpdateBtn && hotUpdateSummary && (
             <button
               type="button"
               className={`lite-tool-btn d-hotupdate-alert-btn${hotUpdateSummary.isReady ? ' is-ready' : ''}`}
-              title="查看可用热更新并应用"
+              title={hotUpdateTitle}
               onClick={() => setHotUpdateOpenSignal(n => n + 1)}
             >
               <Download size={12} />
-              <span>{hotUpdateSummary.label}</span>
+              <span>{hotUpdateShortLabel}</span>
             </button>
           )}
           <button
             type="button"
-            className={`lite-tool-btn${replay ? ' is-highlight' : ''}`}
+            className={`lite-tool-btn lite-secondary-tool${replay ? ' is-highlight' : ''}`}
             disabled={!canExport}
+            aria-label="导出离线战报文档"
             title={canExport ? '导出离线战报文档 (HTML/PNG)' : '尚无实战回合可导出'}
             onClick={() => {
               if (entry && report && canExport) {
@@ -548,11 +570,12 @@ export default function TelemetryApp({
             <span>导出</span>
           </button>
 
-          {isEmulator && desktopAPI?.windowLayout?.snapToMumu && (
+          {showSnapBtn && (
             <button
               type="button"
-              className={`lite-tool-btn${mumuPlacement ? ' is-active' : ''}`}
+              className={`lite-tool-btn lite-secondary-tool${mumuPlacement ? ' is-active' : ''}`}
               disabled={layoutPending}
+              aria-label={`吸附到${emulatorLabel}窗口右侧`}
               title={mumuPlacement === 'inside-right' ? `重新吸附 ${emulatorLabel} 窗口（右侧空间不足，内侧叠放）` : `吸附定位到 ${emulatorLabel} 窗口右侧`}
               onClick={() => void snapToMumu()}
             >
@@ -561,11 +584,12 @@ export default function TelemetryApp({
             </button>
           )}
 
-          {(desktopAPI?.windowLayout || onTogglePreviewRail) && (
+          {showWindowModeBtn && (
             <button
               type="button"
-              className="lite-tool-btn"
+              className="lite-tool-btn lite-secondary-tool"
               aria-pressed={windowMode === 'rail'}
+              aria-label={windowMode === 'rail' ? '切回宽屏视图' : '切到侧边栏视图'}
               disabled={layoutPending}
               title={
                 windowMode === 'rail'
@@ -581,10 +605,11 @@ export default function TelemetryApp({
             </button>
           )}
 
-          {desktopAPI?.windowLayout?.collapseToHud && (isEmulator || windowMode === 'rail') && (
+          {showCollapseHudBtn && (
             <button
               type="button"
-              className="lite-tool-btn is-active"
+              className="lite-tool-btn lite-secondary-tool is-active"
+              aria-label="收起至HUD"
               title="收起侧栏至模拟器顶部微缩悬浮条（点悬浮条「侧栏」随时展开）"
               onClick={collapseToHud}
             >
@@ -593,30 +618,33 @@ export default function TelemetryApp({
             </button>
           )}
 
-          {desktopAPI?.hud && (
+          {showHudToggleBtn && (
             <button
               type="button"
-              className="lite-tool-btn"
+              className="lite-tool-btn lite-secondary-tool"
               aria-pressed={Boolean(hudState?.open)}
+              aria-label={hudState?.open ? '关闭悬浮窗' : '打开悬浮窗'}
               title="打开置顶小窗（支持一键折叠单行迷你条）"
-              onClick={() => void desktopAPI.hud?.setOpen(!hudState?.open)}
+              onClick={() => void desktopAPI?.hud?.setOpen(!hudState?.open)}
             >
               <AppWindow size={13} />
               <span>悬浮窗</span>
             </button>
           )}
-          {desktopAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough && (
+          {showUnlockHudBtn && (
             <button
               type="button"
               className="lite-tool-btn is-highlight lite-unlock-hud-btn"
               title="悬浮窗当前处于鼠标穿透锁定状态，点击立即解锁穿透"
+              aria-label="解锁悬浮窗鼠标穿透"
               onClick={() => {
                 writeHudAutoPassthrough(false);
-                void desktopAPI.hud?.setLocked(false);
+                void desktopAPI?.hud?.setLocked(false);
               }}
             >
               <Unlock size={13} />
-              <span>解锁穿透</span>
+              <span className="lite-unlock-label-full">解锁穿透</span>
+              <span className="lite-unlock-label-short" aria-hidden="true">穿透</span>
             </button>
           )}
 
@@ -636,7 +664,8 @@ export default function TelemetryApp({
 
           <button
             type="button"
-            className={`lite-tool-btn d-ticket-top-btn${adminOpenTickets > 0 ? ' has-alert' : ''}`}
+            className={`lite-tool-btn lite-secondary-tool d-ticket-top-btn${adminOpenTickets > 0 ? ' has-alert' : ''}`}
+            aria-label="提交反馈工单"
             title="提交 Bug 反馈与功能建议（支持 Ctrl+V 贴图 / 上传短视频）"
             onClick={() => setTicketModalOpen(true)}
           >
@@ -882,7 +911,7 @@ export default function TelemetryApp({
         }}
       >
         <div className="lite-main-inner d-report-shell">
-          {!previewApi && (restarting || ERROR_TEXT[status]) && (
+          {showTopErrorBar && (
             <div className="d-warning d-report-error" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
               <span>{failureReason || ERROR_TEXT[status]}</span>
               {reportsApi && (

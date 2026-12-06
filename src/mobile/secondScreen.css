@@ -2083,6 +2083,470 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
   }
 }
 
+/* Portrait / narrow fallback viewport (<= 540px, incl. 390x844 std & xl): zero clipping for Telemetry, Boss & Rounds */
+@media (max-width: 540px) {
+  .ms-root .ms-body {
+    padding: 7px 8px 12px;
+  }
+  .ms-root .ms-tab-pane,
+  .ms-root .ms-embed-shell.d-report-shell {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow-x: hidden;
+  }
+  .ms-root .ms-embed-shell :is(
+    .d-tele-shell,
+    .d-boss-shell,
+    .d-pool-shell,
+    .d-tele-matrix,
+    .d-tele-rows,
+    .d-tele-item,
+    .d-chart-card,
+    .d-boss-hero,
+    .d-boss-panel,
+    .d-boss-op-chart-body,
+    .d-round-master,
+    .d-report-workbench,
+    .d-round-trend,
+    .d-tele-enemy-bar,
+    .d-tele-lineups,
+    .d-tele-lineup-card
+  ) {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Sub-tab switcher (干员伤害与秒伤曲线 / Boss 伤害剖析) */
+  .ms-root .ms-sub-switch {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .ms-root .ms-sub-switch button {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    padding: 5px 6px;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* BattleReportTelemetry: toolbar, 2-col KPI grid, charts, donut & 2-row operator bars */
+  .ms-root .ms-embed-shell .d-tele-toolbar {
+    padding: 7px 8px;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-tele-scope-group,
+  .ms-root .ms-embed-shell .d-tele-controls {
+    min-width: 0;
+    max-width: 100%;
+    gap: 5px 6px;
+  }
+  .ms-root .ms-embed-shell .d-tele-seg-btns {
+    max-width: 100%;
+  }
+  .ms-root .ms-embed-shell .d-tele-seg-btns button {
+    padding: 3px 7px;
+    font-size: 11px;
+  }
+  .ms-root .ms-embed-shell .d-tele-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-tele-kpi {
+    min-width: 0;
+    padding: 6px 8px;
+    overflow: hidden;
+  }
+  .ms-root .ms-embed-shell .d-tele-kpi:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ms-root .ms-embed-shell .d-tele-kpi small {
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ms-root .ms-embed-shell .d-tele-kpi strong {
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ms-root .ms-embed-shell .d-tele-charts-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .ms-root .ms-embed-shell .d-chart-card {
+    padding: 8px 9px;
+    overflow: hidden;
+  }
+  .ms-root .ms-embed-shell .d-chart-head {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    min-width: 0;
+    font-size: 11.5px;
+  }
+  .ms-root .ms-embed-shell .d-chart-head .d-round-trend-legend,
+  .ms-root .ms-embed-shell .d-round-trend-head .d-round-trend-legend {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 10.5px;
+  }
+  .ms-root .ms-embed-shell .d-round-trend-legend > * {
+    white-space: nowrap;
+  }
+  .ms-root .ms-embed-shell .d-prts-svg {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    overflow: hidden;
+  }
+  .ms-root .ms-embed-shell .d-donut-body {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    min-width: 0;
+    padding-top: 2px;
+  }
+  .ms-root .ms-embed-shell .d-donut-svg {
+    width: 92px;
+    height: 92px;
+    margin: 0 auto;
+  }
+  .ms-root .ms-embed-shell .d-donut-legend {
+    width: 100%;
+    min-width: 0;
+    gap: 5px;
+    font-size: 11px;
+  }
+  .ms-root .ms-embed-shell .d-donut-legend li {
+    grid-template-columns: 8px minmax(2.8em, 5.2em) minmax(36px, 1fr) auto;
+    gap: 6px;
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-donut-legend b {
+    min-width: 3em;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .ms-root .ms-embed-shell .d-tele-enemy-bar {
+    padding: 7px 9px;
+  }
+  .ms-root .ms-embed-shell .d-tele-enemy-meta {
+    gap: 4px 10px;
+    font-size: 11.5px;
+  }
+  .ms-root .ms-embed-shell .d-tele-legend {
+    gap: 4px 8px;
+    font-size: 11.5px;
+  }
+  .ms-root .ms-embed-shell .d-tele-row {
+    grid-template-columns: 2em 24px minmax(0, 1fr) auto auto 12px;
+    grid-template-rows: auto auto;
+    gap: 4px 5px;
+    padding: 6px 7px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .ms-root .ms-embed-shell .d-tele-row > .d-tele-rank {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 10.5px;
+  }
+  .ms-root .ms-embed-shell .d-tele-row > .d-tele-avatar {
+    grid-column: 2;
+    grid-row: 1;
+    width: 24px !important;
+    height: 24px !important;
+  }
+  .ms-root .ms-embed-shell .d-tele-row > .d-tele-ident {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-tele-row > .d-tele-total {
+    grid-column: 4;
+    grid-row: 1;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .ms-root .ms-embed-shell .d-tele-row > .d-tele-rate {
+    grid-column: 5;
+    grid-row: 1;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .ms-root .ms-embed-shell .d-tele-row > svg {
+    grid-column: 6;
+    grid-row: 1;
+    width: 12px;
+    height: 12px;
+  }
+  .ms-root .ms-embed-shell .d-tele-row > .d-tele-bar-track {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    height: 6px;
+    min-width: 0;
+    width: 100%;
+  }
+  .ms-root .ms-embed-shell .d-tele-ident strong {
+    font-size: 12px;
+  }
+  .ms-root .ms-embed-shell .d-tele-ident small {
+    font-size: 10px;
+  }
+  .ms-root .ms-embed-shell .d-tele-total b,
+  .ms-root .ms-embed-shell .d-tele-rate b {
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .ms-root .ms-embed-shell .d-tele-total small,
+  .ms-root .ms-embed-shell .d-tele-rate small {
+    font-size: 9.5px;
+    white-space: nowrap;
+  }
+  .ms-root .ms-embed-shell .d-tele-drawer {
+    padding: 8px;
+  }
+  .ms-root .ms-embed-shell .d-tele-drawer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 8px;
+  }
+
+  /* BattleReportPanels (Boss 伤害剖析): hero KPIs, stacked donut, 2-row operator bars & aligned axis */
+  .ms-root .ms-embed-shell .d-section-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .ms-root .ms-embed-shell .d-report-leader {
+    padding: 7px 9px;
+    gap: 6px 10px;
+    box-sizing: border-box;
+  }
+  .ms-root .ms-embed-shell .d-boss-hero,
+  .ms-root .ms-embed-shell .d-boss-panel {
+    padding: 8px 9px;
+    overflow: hidden;
+  }
+  .ms-root .ms-embed-shell .d-boss-hero-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
+  }
+  .ms-root .ms-embed-shell .d-boss-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+  .ms-root .ms-embed-shell .d-boss-kpi {
+    min-width: 0;
+    padding: 5px 8px;
+    overflow: hidden;
+  }
+  .ms-root .ms-embed-shell .d-boss-kpi b {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ms-root .ms-embed-shell .d-boss-charts-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-tele-subhead {
+    flex-wrap: wrap;
+    gap: 3px 8px;
+    min-width: 0;
+    font-size: 11.5px;
+  }
+  .ms-root .ms-embed-shell .d-boss-donut-wrap {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-boss-donut-svg {
+    width: 102px;
+    height: 102px;
+    margin: 0 auto;
+  }
+  .ms-root .ms-embed-shell .d-boss-contrib-list {
+    width: 100%;
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-boss-contrib-item {
+    grid-template-columns: 7px minmax(0, 1fr) auto auto;
+    gap: 6px;
+    padding: 5px 7px;
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-boss-contrib-item > small {
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-boss-op-row {
+    grid-template-columns: 2em 24px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 4px 6px;
+    padding: 6px 7px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .ms-root .ms-embed-shell .d-boss-op-row > .d-tele-rank {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 10.5px;
+  }
+  .ms-root .ms-embed-shell .d-boss-op-row > .d-tele-avatar {
+    grid-column: 2;
+    grid-row: 1;
+    width: 24px !important;
+    height: 24px !important;
+  }
+  .ms-root .ms-embed-shell .d-boss-op-row > .d-boss-op-name {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-boss-op-row > .d-boss-op-val {
+    grid-column: 4;
+    grid-row: 1;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .ms-root .ms-embed-shell .d-boss-op-row > .d-boss-grid-track {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    height: 7px;
+    min-width: 0;
+    width: 100%;
+  }
+  .ms-root .ms-embed-shell .d-boss-axis-scale {
+    grid-template-columns: 2em minmax(0, 1fr);
+    gap: 6px;
+    padding: 0 7px;
+    min-width: 0;
+  }
+  .ms-root .ms-embed-shell .d-boss-axis-scale > span:nth-child(2),
+  .ms-root .ms-embed-shell .d-boss-axis-scale > span:nth-child(3),
+  .ms-root .ms-embed-shell .d-boss-axis-scale > span:nth-child(5) {
+    display: none;
+  }
+  .ms-root .ms-embed-shell .d-boss-axis-ticks {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  /* Overview & mobile fallback ranking bars zero-clipping safeguard */
+  .ms-root .ms-op-row {
+    grid-template-columns: 1.6em 20px minmax(3em, 4.8em) minmax(24px, 1fr) auto auto;
+    gap: 5px;
+    min-width: 0;
+  }
+  .ms-root .ms-op-row em {
+    min-width: 0;
+    flex-shrink: 0;
+  }
+  .ms-root .ms-boss-player-row {
+    grid-template-columns: 1.6em minmax(3.2em, 5.6em) minmax(20px, 1fr) auto auto auto;
+    gap: 5px;
+    min-width: 0;
+  }
+  .ms-root .ms-boss-player-row .ms-share {
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  /* RoundMatrix (战报兜底): prevent R14 dot wrapping and 本路漏怪 orphan char wrap */
+  .ms-root .ms-embed-shell .d-round-trend-head {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .ms-root .ms-embed-shell .d-round-grid {
+    grid-template-columns: 3.35em 4.5em minmax(5.6em, 0.9fr) minmax(0, 1fr) 12px;
+    gap: 4px;
+    padding-inline: 5px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .ms-root .ms-embed-shell .d-round-cols > span:nth-child(1),
+  .ms-root .ms-embed-shell .d-round-cols > span:nth-child(2),
+  .ms-root .ms-embed-shell .d-round-cols > span:nth-child(3) {
+    white-space: nowrap;
+  }
+  .ms-root .ms-embed-shell .d-round-number {
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    font-size: 13.5px;
+  }
+  .ms-root .ms-embed-shell .d-round-row > b,
+  .ms-root .ms-embed-shell .d-round-row > .d-round-outcome {
+    white-space: nowrap;
+  }
+  .ms-root .ms-embed-shell .d-detail-inline {
+    padding: 8px;
+    min-width: 0;
+    overflow-x: hidden;
+  }
+
+  /* lg / xl font-scale compact protection inside <= 540px portrait second-screen */
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-tele-kpi small {
+    font-size: 11.5px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-tele-kpi strong {
+    font-size: 14.5px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-chart-head,
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-tele-subhead,
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-donut-legend,
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-boss-contrib-name {
+    font-size: 12.5px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-tele-ident strong,
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-tele-total b,
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-tele-rate b,
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-boss-op-name strong,
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-boss-op-val b {
+    font-size: 12.5px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-tele-ident small,
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-tele-total small,
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-tele-rate small {
+    font-size: 10.5px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-round-grid {
+    font-size: 12.5px;
+    grid-template-columns: 3.35em 4.45em minmax(5.7em, 0.88fr) minmax(0, 1fr) 12px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-root .ms-embed-shell.d-report-shell .d-round-number {
+    font-size: 13.5px;
+  }
+}
+
 /* ==================== Second-Screen Banned-Operator Trigger & Sheet ==================== */
 .ms-meta-tag.is-ban-ops {
   border-color: rgba(248, 113, 113, 0.62);

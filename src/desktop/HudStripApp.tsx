@@ -2480,8 +2480,10 @@ export default function HudStripApp({
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          <EnemyAvatar id={e.id} size={avatarEnemySize} />
-                          <span title={e.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'inline-flex', flexShrink: 0 }}>
+                            <EnemyAvatar id={e.id} size={avatarEnemySize} />
+                          </span>
+                          <span title={e.name} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {e.name.length > 5 ? e.name.slice(0, 5) : e.name}
                           </span>
                           <b style={{ fontFamily: 'var(--font-mono)', color: '#fca5a5', fontSize: fs(11), flexShrink: 0 }}>×{e.count}</b>
@@ -2784,7 +2786,8 @@ export default function HudStripApp({
                                       alignItems: 'center',
                                       gap: '3px',
                                       minWidth: 0,
-                                      flexShrink: w.wrapAll ? 0 : 1,
+                                      flex: w.wrapAll ? '0 0 auto' : '0 1 auto',
+                                      maxWidth: w.wrapAll ? '100%' : undefined,
                                       padding: '1px 5px 1px 2px',
                                       background: sp.boss ? `color-mix(in srgb, ${chart.crimson} 26%, ${hudTheme.trackBg})` : hudTheme.trackBg,
                                       border: `1px solid ${sp.boss ? `color-mix(in srgb, ${chart.crimson} 65%, transparent)` : hudTheme.cardBorder}`,
@@ -2800,7 +2803,7 @@ export default function HudStripApp({
                                     <span style={{ display: 'inline-flex', flexShrink: 0 }}>
                                       <EnemyAvatar id={sp.id} size={avatarEnemySize} />
                                     </span>
-                                    <span style={{ overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                       {sp.name}
                                     </span>
                                     {sp.count !== null && (
@@ -2811,7 +2814,10 @@ export default function HudStripApp({
                                   </span>
                                 ))}
                                 {hiddenWaves > 0 && (
-                                  <span style={{ fontSize: fs(11), color: hudTheme.textMuted, fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+                                  <span
+                                    title={w.enemies.slice(w.maxItems).map(e => `${e.name}${e.count !== null ? `×${e.count}` : ''}`).join('、')}
+                                    style={{ fontSize: fs(11), color: hudTheme.textMuted, fontFamily: 'var(--font-mono)', flexShrink: 0 }}
+                                  >
                                     +{hiddenWaves}
                                   </span>
                                 )}

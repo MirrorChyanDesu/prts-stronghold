@@ -600,6 +600,25 @@ html[data-theme="closure"] .d-source-tabs button[aria-pressed="true"] {
   background: #1cf2ff;
   color: #091026;
 }
+html[data-theme="closure"] .d-phase-header {
+  background: #0d1134;
+  border-bottom-color: #3444b2;
+}
+html[data-theme="closure"] .d-guide-grid .d-phase-panel {
+  background:
+    var(--protocol-dots),
+    repeating-radial-gradient(ellipse at 10% 75%, transparent 0 26px, rgba(28, 242, 255, 0.04) 27px, transparent 28px 40px),
+    linear-gradient(145deg, #141948 0 58%, rgba(28, 242, 255, 0.36) 58% calc(58% + 1.5px), #080a20 calc(58% + 1.5px));
+  border-right-color: #3444b2;
+}
+html[data-theme="closure"] .d-phase-name .d-muted {
+  background: #10153d;
+  border-color: #3b4ec8;
+  color: #c8d6ff;
+}
+html[data-theme="closure"] .d-guide .hazard-stripe {
+  background: repeating-linear-gradient(-45deg, rgba(28, 242, 255, 0.44) 0 4px, transparent 4px 8px);
+}
 /* 01 全局思路与运营详情弹窗 + 04 2D 站位图（Closure 钴蓝霓虹统一） */
 html[data-theme="closure"] .d-strategy-modal-hero {
   border-bottom-color: #2b3ef0;
@@ -784,6 +803,42 @@ html[data-theme="closure"] .w-equip-transfer-tag {
   border: 1px solid rgba(28, 242, 255, 0.46);
   color: #9af9ff;
 }
+html[data-theme="closure"] .w-ban-sim-box {
+  background: #0c1032;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .w-ban-sim-head {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .w-ban-chip {
+  border-color: rgba(28, 242, 255, 0.44);
+  background: #141c4e;
+  color: #c7f8ff;
+}
+html[data-theme="closure"] .w-ban-chip:hover {
+  border-color: #1cf2ff;
+  background: #1d2768;
+  color: #ffffff;
+}
+html[data-theme="closure"] .w-ban-chip[aria-pressed="true"] {
+  border-color: #ff2e93;
+  background: rgba(255, 46, 147, 0.22);
+  color: #ffd0e6;
+}
+html[data-theme="closure"] .w-preview-reasons {
+  background: linear-gradient(180deg, #151a48 0%, #10153c 100%);
+  border-color: #3b49b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .w-infographic-bar,
+html[data-theme="closure"] .w-infographic-controls {
+  background: #0e1338;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .w-infographic-stage {
+  background: #090c26;
+  border-color: #3647b8;
+}
 
 /* ==================== DOMAIN 03: BATTLE REPORTS, PC LITE & MUMU DRAWER ==================== */
 html[data-theme="closure"] .desktop-page.d-report-page,
@@ -834,6 +889,17 @@ html[data-theme="closure"] .d-report-leader {
   border-right-color: #394bc0;
   border-bottom-color: #394bc0;
   border-left: 3px solid #ffd83d;
+}
+html[data-theme="closure"] .d-tele-kpi.is-highlight {
+  background: linear-gradient(135deg, rgba(28, 242, 255, 0.14) 0%, rgba(20, 26, 78, 0.92) 100%);
+  border-top-color: rgba(28, 242, 255, 0.48);
+  border-right-color: rgba(28, 242, 255, 0.42);
+  border-bottom-color: rgba(28, 242, 255, 0.42);
+  border-left: 2px solid #1cf2ff;
+  box-shadow: inset 0 1px 0 rgba(28, 242, 255, 0.16);
+}
+html[data-theme="closure"] .d-tele-kpi.is-highlight strong {
+  color: #ffd83d;
 }
 /* 03 战报目录弹窗去冷蓝黑 */
 html[data-theme="closure"] .d-storage-card {
@@ -1675,6 +1741,189 @@ html[data-theme="closure"] .p-auth-head,
 html[data-theme="closure"] .ft-modal-head {
   background: rgba(11, 13, 40, 0.96);
   border-bottom: 2px solid #2b3ef0;
+}
+html[data-theme="closure"] .ft-modal-card .ft-modal-sub {
+  color: #9fb0e8;
+}
+html[data-theme="closure"] .ft-modal-card .ft-close-btn {
+  background: #161d52;
+  border-color: #4255cf;
+  color: #dbe5ff;
+}
+html[data-theme="closure"] .ft-modal-card .ft-close-btn:hover {
+  border-color: #1cf2ff;
+  background: #202a72;
+  color: #ffffff;
+}
+html[data-theme="closure"] .ft-modal-card .ft-tabs {
+  background: rgba(14, 18, 54, 0.94);
+  border-bottom-color: #3444b2;
+}
+html[data-theme="closure"] .ft-modal-card .ft-tabs button {
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .ft-modal-card .ft-tabs button:hover {
+  color: #ffffff;
+  background: rgba(59, 82, 255, 0.24);
+}
+html[data-theme="closure"] .ft-modal-card .ft-auth-gate {
+  color: #dce6ff;
+}
+html[data-theme="closure"] .ft-modal-card .ft-auth-gate p,
+html[data-theme="closure"] .ft-modal-card .ft-empty-state,
+html[data-theme="closure"] .ft-modal-card .ft-form-foot small {
+  color: #9fb0e8;
+}
+html[data-theme="closure"] .ft-modal-card .ft-field label {
+  color: #dce6ff;
+}
+html[data-theme="closure"] .ft-modal-card .ft-field input[type="text"],
+html[data-theme="closure"] .ft-modal-card .ft-field textarea,
+html[data-theme="closure"] .ft-modal-card .ft-admin-row input {
+  background: #0c1032;
+  border-color: #3647b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .ft-modal-card .ft-field input[type="text"]:focus,
+html[data-theme="closure"] .ft-modal-card .ft-field textarea:focus,
+html[data-theme="closure"] .ft-modal-card .ft-admin-row input:focus {
+  border-color: #1cf2ff;
+}
+html[data-theme="closure"] .ft-modal-card .ft-cat-btn small {
+  color: #a6b7eb;
+}
+html[data-theme="closure"] .ft-modal-card .ft-att-empty {
+  background: rgba(12, 16, 50, 0.72);
+  border-color: #3c4ec6;
+  color: #9fb0e8;
+}
+html[data-theme="closure"] .ft-modal-card .ft-att-card {
+  background: #0d1236;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .ft-modal-card .ft-att-foot {
+  border-top-color: #2c3ca3;
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .ft-modal-card .ft-form-foot {
+  border-top-color: #2c3ca3;
+}
+html[data-theme="closure"] .ft-modal-card .ft-status-filters button {
+  background: #141a4a;
+  border-color: #3647b8;
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .ft-modal-card .ft-status-filters button:hover {
+  border-color: #1cf2ff;
+  color: #ffffff;
+}
+html[data-theme="closure"] .ft-modal-card .ft-status-filters button.is-active {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.16);
+  color: #cffafe;
+}
+html[data-theme="closure"] .ft-modal-card .ft-upload-bar {
+  border-color: rgba(28, 242, 255, 0.5);
+  background: rgba(28, 242, 255, 0.12);
+  color: #bffbff;
+}
+html[data-theme="closure"] .ft-modal-card .ft-progress-fill {
+  background: #1cf2ff;
+}
+html[data-theme="closure"] .ft-modal-card .ft-reply-box {
+  border-left-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.1);
+  color: #e2f9ff;
+}
+html[data-theme="closure"] .ft-modal-card .ft-admin-panel {
+  border-top-color: #3647b8;
+}
+html[data-theme="closure"] .ft-modal-card .ft-admin-status-pills {
+  background: #0b0f2e;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .ft-modal-card .ft-admin-status-pills button {
+  color: #b6c4f0;
+}
+
+/* LAN / USB Second Screen Dialog (Closure Royal Indigo) */
+html[data-theme="closure"] .d-lan-status-card {
+  background: linear-gradient(180deg, #161d52 0%, #10153d 100%);
+  border-top-color: #3b4ec8;
+  border-right-color: #3b4ec8;
+  border-bottom-color: #3b4ec8;
+  border-left-color: #5b6ee1;
+}
+html[data-theme="closure"] .d-lan-status-card.is-live {
+  background: linear-gradient(90deg, rgba(0, 245, 160, 0.11) 0%, #141a4a 48%, #10153d 100%);
+  border-left-color: #00f5a0;
+}
+html[data-theme="closure"] .d-lan-status-title,
+html[data-theme="closure"] .d-lan-usb-title {
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-lan-pair-card {
+  background: #0c1032;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .d-lan-addr-code,
+html[data-theme="closure"] .d-lan-usb-icon,
+html[data-theme="closure"] .d-lan-step-tag.is-secondary {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-lan-pin-box {
+  border-color: rgba(28, 242, 255, 0.56);
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.34), rgba(28, 242, 255, 0.12));
+  box-shadow: 2px 2px 0 rgba(255, 46, 147, 0.52);
+}
+html[data-theme="closure"] .d-lan-pin-label {
+  color: #c8d6ff;
+}
+html[data-theme="closure"] .d-lan-pin-code {
+  color: #1cf2ff;
+  text-shadow: 0 0 10px rgba(28, 242, 255, 0.32);
+}
+html[data-theme="closure"] .d-lan-dialog .d-primary {
+  background: #1cf2ff;
+  border-color: #7df9ff;
+  color: #081026;
+  box-shadow: 2px 2px 0 #ff2e93;
+}
+html[data-theme="closure"] .d-lan-dialog .d-primary:hover:not(:disabled) {
+  background: #7df9ff;
+  border-color: #c2fdff;
+  color: #081026;
+}
+html[data-theme="closure"] .d-lan-usb-card {
+  background: #0d1236;
+  border-top-color: #3647b8;
+  border-right-color: #3647b8;
+  border-bottom-color: #3647b8;
+  border-left-color: #5b6ee1;
+}
+html[data-theme="closure"] .d-lan-usb-card[data-tone="ready"] {
+  border-left-color: #00f5a0;
+}
+html[data-theme="closure"] .d-lan-usb-card[data-tone="unauthorized"] {
+  border-left-color: #ffd83d;
+}
+html[data-theme="closure"] .d-lan-usb-card[data-tone="error"] {
+  border-left-color: #ff2e93;
+}
+html[data-theme="closure"] .d-lan-usb-steps {
+  border-top-color: rgba(92, 114, 255, 0.38);
+  color: #c7d5ff;
+}
+html[data-theme="closure"] .d-lan-step-tag.is-primary {
+  color: #ffd83d;
+}
+html[data-theme="closure"] .d-lan-inline-code {
+  background: rgba(28, 242, 255, 0.1);
+  border-color: rgba(28, 242, 255, 0.32);
+  color: #baf9ff;
+}
+html[data-theme="closure"] .d-lan-foot-icon {
+  color: #9eb0ec;
 }
 html[data-theme="closure"] .d-hotupdate-verbar {
   background: rgba(11, 14, 42, 0.92);

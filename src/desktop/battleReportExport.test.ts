@@ -2,12 +2,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { STRONGHOLD_REPORT_BRAND, TELEMETRY_REPORT_BRAND } from '../brand/productBrand';
 import { readBattleReport } from './battleReportData';
 import { renderBattleReportHtml } from './battleReportDocument';
 import { exportCount, summarizeBattleReport } from './battleReportExport';
 import { computeExportScales, sanitizeSvgXml } from './battleReportImage';
+import { buildHudLeakData } from './hudTelemetryViewModel';
 import { getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
+import { SeatTelemetryStrip } from './SeatTelemetryStrip';
 import { demoReport } from './demo/battleReportFixture';
 
 const date = new Date(2026, 10, 23, 15, 42);
@@ -640,4 +644,153 @@ test('R4A-P0-1 / P1-6a / P2-5a: export Boss operator share matches full team den
   }, false), css, STRONGHOLD_REPORT_BRAND);
   assert.match(soloClean, /<span class="quiet-note">本路零漏<\/span>/);
   assert.doesNotMatch(soloClean, /四路零漏|在场1路零漏/);
+});
+
+test('R5A-P0-4: export operator shares normalize by operator damage sum excluding stage devices and note env damage in Section 03', () => {
+  const rawWithEnv = {
+    capture: { match: 51, round: 14, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    players: { 1: '乌尔比福的安水', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 10_000_000,
+        boss_damage: { 1: 3_000_000, 2: 1_500_000, 3: 850_000, 4: 200_000 },
+        boss_status: 'settlement',
+      },
+    },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'memory_readonly',
+      coverage: 'full',
+      logic_seconds: 80,
+      team_total_damage: 5_550_000,
+      operators: [
+        // Backend share_ratio diluted by 200k stage device damage (300/555=54.1%, sum=96.4%),
+        // whereas live BattleReportTelemetry normalizes by operator sum 535万 -> 56.1% / 28% / 15.9% (sum=100%).
+        { char_id: 'char_1035_wisdel', name: '维什戴尔', seat: 1, on_field: true, total_damage: 3_000_000, summon_damage: 0, physical: 3_000_000, arts: 0, true: 0, elemental: 0, healing: 0, active_dps: 37_500, pulse_dps: null, span_dps: 37_500, active_seconds: 80, presence_seconds: 80, hits: 30, share_ratio: 3_000_000 / 5_550_000, children: [] },
+        { char_id: 'char_4133_logos', name: '逻各斯', seat: 2, on_field: true, total_damage: 1_500_000, summon_damage: 0, physical: 0, arts: 1_500_000, true: 0, elemental: 0, healing: 0, active_dps: 18_750, pulse_dps: null, span_dps: 18_750, active_seconds: 80, presence_seconds: 80, hits: 20, share_ratio: 1_500_000 / 5_550_000, children: [] },
+        { char_id: 'char_4116_blkkgt', name: '锏', seat: 3, on_field: true, total_damage: 850_000, summon_damage: 0, physical: 850_000, arts: 0, true: 0, elemental: 0, healing: 0, active_dps: 10_625, pulse_dps: null, span_dps: 10_625, active_seconds: 80, presence_seconds: 80, hits: 12, share_ratio: 850_000 / 5_550_000, children: [] },
+      ],
+      stage_devices: [
+        { unit_id: 'trap_042_originium', name: '源石祭坛', total_damage: 200_000, physical: 0, arts: 0, true: 200_000, elemental: 0, healing: 0 },
+      ],
+      rounds: {},
+    },
+  };
+
+  const r = summary(rawWithEnv, false);
+  assert.deepEqual(
+    r.telemetryOperators.map(o => [o.name, o.shareText]),
+    [
+      ['维什戴尔', '56.1%'],
+      ['逻各斯', '28%'],
+      ['锏', '15.9%'],
+    ],
+  );
+  const shareSum = r.telemetryOperators.reduce((acc, o) => acc + o.sharePercent, 0);
+  assert.ok(Math.abs(shareSum - 100) < 0.01, `operator shares must sum to 100%, got ${shareSum}`);
+  assert.equal(r.telemetryStageDeviceDamage, 200_000);
+  assert.equal(r.telemetryStageDeviceText, '20万');
+
+  const html = renderBattleReportHtml(r, css, STRONGHOLD_REPORT_BRAND);
+  assert.match(html, /另含场地\/策略伤害 20万/);
+  assert.match(html, /<span>56\.1%<\/span>/);
+  assert.doesNotMatch(html, /<span>54\.1%<\/span>/);
+
+  // Without stage device damage, Section 03 subtitle does not append env damage note
+  const noEnv = summary({
+    ...rawWithEnv,
+    telemetry: { ...rawWithEnv.telemetry, stage_devices: [] },
+  }, false);
+  assert.equal(noEnv.telemetryStageDeviceDamage, 0);
+  assert.doesNotMatch(renderBattleReportHtml(noEnv, css, STRONGHOLD_REPORT_BRAND), /另含场地\/策略伤害/);
+});
+
+test('R5A-P0-5: all-players-leaked rounds with uncovered_status=reported and empty uncovered_leaks match SeatTelemetryStrip, HUD, and export net leaks', () => {
+  const raw = {
+    capture: { match: 52, round: 7, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    players: { 1: '乌尔比福的安水', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
+    rounds: {
+      4: {
+        phase: 'settle',
+        leaks_status: 'reported',
+        leaks: { 1: 6, 2: 8, 3: 6, 4: 4 },
+        self_leaks: 6,
+        assists_status: 'reported',
+        assists_others: { 1: 0, 2: 2, 3: 2, 4: 2 },
+        assist_pairs: [{ killer: 2, owner: 3, count: 2 }, { killer: 3, owner: 2, count: 2 }, { killer: 4, owner: 2, count: 2 }],
+        uncovered_status: 'reported',
+        uncovered_leaks: { 1: 6, 2: 4, 3: 4, 4: 4 }, // 18 escaped
+      },
+      6: {
+        phase: 'settle',
+        leaks_status: 'reported',
+        leaks: { 1: 3, 2: 4, 3: 2, 4: 2 }, // 11 total leaks
+        self_leaks: 3,
+        assists_status: 'skipped',
+        all_players_leaked: true,
+        uncovered_status: 'reported',
+        uncovered_leaks: {}, // empty despite reported -> must count all 11 leaks as net escaped
+      },
+      7: {
+        phase: 'settle',
+        leaks_status: 'reported',
+        leaks: { 1: 1, 2: 2, 3: 1, 4: 1 }, // 5 total leaks (all alive leaked with assists_status=skipped, even if all_players_leaked omitted)
+        self_leaks: 1,
+        assists_status: 'skipped',
+        uncovered_status: 'reported',
+        uncovered_leaks: {},
+      },
+    },
+  };
+
+  const parsed = readBattleReport(raw);
+  const exported = summarizeBattleReport(entry, parsed, false, date);
+  assert.equal(exportCount(exported.rounds[0].net), '18');
+  assert.equal(exportCount(exported.rounds[1].net), '11');
+  assert.equal(exportCount(exported.rounds[2].net), '5');
+  assert.equal(exportCount(exported.net), '34');
+
+  const hudLeak = buildHudLeakData({
+    parsed,
+    leakCumulative: true,
+    leakSelectedRound: 7,
+    soloMode: false,
+    selfSeat: 1,
+  });
+  assert.equal(hudLeak.totalEscaped, 34);
+
+  const stripHtml = renderToStaticMarkup(createElement(SeatTelemetryStrip, { report: parsed, focusSeat: 1 }));
+  assert.match(stripHtml, /逃\s*34/);
+});
+
+test('R5A-P1-4 / P2-4 / P0-2: Boss legend drops horizontal track column for wide nicknames, self seat chip widens, and TelemetryLite protects 6 nav tabs & rail wrap', () => {
+  const r = summary({
+    capture: { self: 1 },
+    battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
+    players: { 1: '乌尔比福的安水测试十二字', 2: '常规中文玩家昵称八字', 3: '冰凌', 4: '四号队员' },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 10_000_000,
+        boss_damage: { 1: 4_500_000, 2: 2_500_000, 3: 2_000_000, 4: 1_000_000 },
+        boss_status: 'settlement',
+      },
+    },
+  }, false);
+
+  const html = renderBattleReportHtml(r, css, STRONGHOLD_REPORT_BRAND);
+  assert.doesNotMatch(html, /class="track\b/);
+  assert.match(html, /class="damage-underline"/);
+  assert.match(css, /\.damage\s*\{[^}]*grid-template-columns:minmax\(0,1fr\) auto auto/);
+
+  const reportCss = readFileSync(new URL('./battleReports.css', import.meta.url), 'utf8');
+  assert.match(reportCss, /\.d-seat-button\[data-self="true"\]\s*\{[^}]*max-width:208px/);
+
+  const liteCss = readFileSync(new URL('./telemetryLite.css', import.meta.url), 'utf8');
+  assert.match(liteCss, /\.lite-nav\s*\{[^}]*flex-shrink:\s*0;[^}]*overflow:\s*visible;/s);
+  assert.match(liteCss, /@container lite \(max-width: 1480px\)/);
+  assert.match(liteCss, /\.lite-app\[data-window-mode="rail"\]\s+\.lite-tools\s*\{[^}]*flex-wrap:\s*wrap;/s);
 });

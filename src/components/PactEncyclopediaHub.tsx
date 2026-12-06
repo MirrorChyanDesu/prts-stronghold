@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import {
   BookOpen,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Crown,
   Filter,
@@ -1067,6 +1068,58 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
   const [enemySort, setEnemySort] = useState<'hp' | 'atk' | 'def' | 'res'>('hp');
   const [enemyLimit, setEnemyLimit] = useState(60);
 
+  // 2D 站位顶部地图条横向滚动状态与箭头控制
+  const tacticalShellRef = useRef<HTMLDivElement>(null);
+  const [mapStripScroll, setMapStripScroll] = useState<{ canLeft: boolean; canRight: boolean }>({
+    canLeft: false,
+    canRight: false,
+  });
+
+  useEffect(() => {
+    if (!visible || activeTab !== 'tactical') return;
+    const shell = tacticalShellRef.current;
+    if (!shell) return;
+    const nav = shell.querySelector<HTMLElement>('.d-map-list');
+    if (!nav) return;
+
+    const updateScrollHints = () => {
+      const canLeft = nav.scrollLeft > 4;
+      const canRight = nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4;
+      setMapStripScroll((prev) => (prev.canLeft === canLeft && prev.canRight === canRight ? prev : { canLeft, canRight }));
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      if (nav.scrollWidth <= nav.clientWidth + 4) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.deltaY !== 0) {
+        e.preventDefault();
+        nav.scrollLeft += e.deltaY;
+        updateScrollHints();
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(updateScrollHints);
+    nav.addEventListener('scroll', updateScrollHints, { passive: true });
+    nav.addEventListener('wheel', handleWheel, { passive: false });
+    window.addEventListener('resize', updateScrollHints);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateScrollHints) : null;
+    observer?.observe(nav);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      nav.removeEventListener('scroll', updateScrollHints);
+      nav.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('resize', updateScrollHints);
+      observer?.disconnect();
+    };
+  }, [activeTab, visible]);
+
+  const scrollTacticalMapStrip = useCallback((dir: -1 | 1) => {
+    const nav = tacticalShellRef.current?.querySelector<HTMLElement>('.d-map-list');
+    if (!nav) return;
+    const step = Math.max(240, Math.round(nav.clientWidth * 0.55));
+    nav.scrollBy({ left: dir * step, behavior: 'smooth' });
+  }, []);
+
   // 切换图鉴子页签或整页隐藏时自动收起已打开的抽屉/居中弹窗，杜绝跨页遮挡残留
   useEffect(() => {
     setDetailOperator(null);
@@ -1618,16 +1671,16 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={
                   activeTab === 'operators'
-                    ? '搜索干员 / 拼音 / 黑话(ff0·ew) / 盟约(kxm)'
+                    ? '搜干员 / 拼音 / 黑话 / 盟约'
                     : activeTab === 'covenants'
-                      ? '搜索盟约（中文 / 拼音首字母如 kxm、xlg）…'
+                      ? '搜盟约 / 拼音首字母(kxm)…'
                       : activeTab === 'weapons'
-                        ? '搜索武器 / 转职(kxm) / 效果…'
+                        ? '搜武器 / 转职 / 效果…'
                         : activeTab === 'strategies'
-                          ? '搜索策略家 / 称号 / 盟约 / 效果…'
+                          ? '搜策略家 / 盟约 / 效果…'
                           : activeTab === 'enemies'
-                            ? '搜索敌怪名称…'
-                            : '搜索资料…'
+                            ? '搜敌怪名称…'
+                            : '搜资料…'
                 }
                 aria-label="全局检索战术资料"
               />
@@ -2631,15 +2684,44 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
       {/* 7. 辅助工具：2D 战术站位 */}
       {visitedTabs.has('tactical') && (
         <KeepAlivePanel active={activeTab === 'tactical'} className="pe-panel pe-tool-body">
-          <Tactical2DMapView
-            selectedMapId={selectedMapId}
-            onSelectMapId={onSelectMapId}
-            stageMode={stageMode}
-            onChangeStageMode={onChangeStageMode}
-            selectedPlacement={selectedPlacement}
-            onSelectPlacement={onSelectPlacement}
-            onOpenImage={onOpenImage}
-          />
+          <div
+            ref={tacticalShellRef}
+            className="pe-tactical-shell"
+            data-scroll-left={mapStripScroll.canLeft ? 'true' : undefined}
+            data-scroll-right={mapStripScroll.canRight ? 'true' : undefined}
+          >
+            <Tactical2DMapView
+              selectedMapId={selectedMapId}
+              onSelectMapId={onSelectMapId}
+              stageMode={stageMode}
+              onChangeStageMode={onChangeStageMode}
+              selectedPlacement={selectedPlacement}
+              onSelectPlacement={onSelectPlacement}
+              onOpenImage={onOpenImage}
+            />
+            {mapStripScroll.canLeft && (
+              <button
+                type="button"
+                className="pe-map-scroll-btn is-left"
+                aria-label="向左查看更多战术地图"
+                title="向左查看更多战术地图"
+                onClick={() => scrollTacticalMapStrip(-1)}
+              >
+                <ChevronLeft size={14} />
+              </button>
+            )}
+            {mapStripScroll.canRight && (
+              <button
+                type="button"
+                className="pe-map-scroll-btn is-right"
+                aria-label="向右查看更多战术地图"
+                title="向右查看更多战术地图"
+                onClick={() => scrollTacticalMapStrip(1)}
+              >
+                <ChevronRight size={14} />
+              </button>
+            )}
+          </div>
         </KeepAlivePanel>
       )}
 

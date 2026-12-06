@@ -117,11 +117,10 @@
   align-items: stretch;
   gap: 2px;
   height: 100%;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  overflow: visible;
 }
-.lite-nav::-webkit-scrollbar { display: none; }
 
 .lite-nav button {
   flex: none;
@@ -199,6 +198,9 @@
   border-color: color-mix(in srgb, var(--lite-ochre) 62%, transparent);
   background: color-mix(in srgb, var(--lite-ochre) 13%, transparent);
   color: var(--lite-ochre);
+}
+.lite-unlock-hud-btn .lite-unlock-label-short {
+  display: none;
 }
 .lite-tool-btn.d-pin-icon-btn {
   width: 28px;
@@ -905,7 +907,34 @@
   text-overflow: ellipsis;
 }
 
-/* 6. Responsive Compact Desktop (1240px / 1100px / 1024px) & 460px Rail Companion Mode via Container Query */
+/* 6. Responsive Compact Desktop (1480px / 1240px / 1100px / 1024px) & 460px Rail Companion Mode via Container Query */
+@container lite (max-width: 1480px) {
+  .lite-topbar:where([data-dense-tools="true"]) { gap: 6px; padding: 0 10px; }
+  :where(.lite-topbar[data-dense-tools="true"]) .lite-status-pill { max-width: 132px; }
+  :where(.lite-topbar[data-dense-tools="true"]) .lite-status-pill > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  :where(.lite-topbar[data-dense-tools="true"]) .lite-tools { gap: 4px; }
+  :where(.lite-topbar[data-dense-tools="true"]) .lite-tools > .lite-tool-btn.lite-secondary-tool {
+    min-width: 26px;
+    padding: 0 5px;
+    justify-content: center;
+  }
+  :where(.lite-topbar[data-dense-tools="true"]) .lite-tools > .lite-tool-btn.lite-secondary-tool > span:not(.d-ticket-badge) {
+    display: none;
+  }
+  :where(.lite-topbar[data-dense-tools="true"]) .lite-tool-btn.lite-unlock-hud-btn .lite-unlock-label-full {
+    display: none;
+  }
+  :where(.lite-topbar[data-dense-tools="true"]) .lite-tool-btn.lite-unlock-hud-btn .lite-unlock-label-short {
+    display: inline;
+  }
+  :where(.lite-topbar[data-dense-tools="true"]) .lite-tool-btn.d-ticket-top-btn .d-ticket-badge {
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    font-size: 9px;
+  }
+}
+
 @container lite (max-width: 1240px) {
   .lite-topbar { gap: 6px; padding: 0 10px; }
   .lite-brand { gap: 5px; }
@@ -923,13 +952,19 @@
   .lite-tool-btn.d-sysmenu-trigger .d-sysmenu-trigger-label { max-width: 52px; }
 
   /* Under lg/xl font scales at <= 1240px, fold secondary utility labels early so all 6 nav tabs stay unclipped */
-  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .lite-tools > .lite-tool-btn:not(.lite-unlock-hud-btn):not(.d-hotupdate-alert-btn):not([title*="导出"]) {
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .lite-tools > .lite-tool-btn.lite-secondary-tool {
     min-width: 26px;
     padding: 0 5px;
     justify-content: center;
   }
-  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .lite-tools > .lite-tool-btn:not(.lite-unlock-hud-btn):not(.d-hotupdate-alert-btn):not([title*="导出"]) > span:not(.d-ticket-badge) {
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .lite-tools > .lite-tool-btn.lite-secondary-tool > span:not(.d-ticket-badge) {
     display: none;
+  }
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .lite-tool-btn.lite-unlock-hud-btn .lite-unlock-label-full {
+    display: none;
+  }
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .lite-tool-btn.lite-unlock-hud-btn .lite-unlock-label-short {
+    display: inline;
   }
   html:is([data-font-scale="lg"], [data-font-scale="xl"]) .lite-status-pill { max-width: 108px; }
 }
@@ -940,21 +975,27 @@
   .lite-brand-chip { padding: 2px 5px; font-size: 10px; }
   .lite-brand-name { font-size: 12px; }
   .lite-status-pill { height: 22px; padding: 0 6px; gap: 3px; font-size: 10.5px; max-width: 108px; }
-  .lite-nav { flex: 0 1 auto; gap: 1px; }
+  .lite-nav { flex-shrink: 0; overflow: visible; gap: 1px; }
   .lite-nav button { padding: 0 6.5px; gap: 3.5px; font-size: 12px; }
   .lite-nav button svg { width: 12px; height: 12px; flex-shrink: 0; }
   .lite-nav i { padding: 1px 3px; font-size: 9.5px; }
   .lite-tools { gap: 3px; }
   .lite-tool-btn { height: 24px; padding: 0 6px; gap: 3px; font-size: 11px; }
   .lite-tool-btn svg { width: 12px; height: 12px; flex-shrink: 0; }
-  /* Fold secondary right-side buttons (吸附 / 侧边栏 / 收起至HUD / 悬浮窗 / 工单) to compact icons + title tooltips so 6 nav tabs never clip at 1024px */
-  .lite-tools > .lite-tool-btn:not(.lite-unlock-hud-btn):not(.d-hotupdate-alert-btn):not([title*="导出"]) {
-    min-width: 26px;
+  /* Fold secondary right-side buttons (导出 / 吸附 / 侧边栏 / 收起至HUD / 悬浮窗 / 工单) to compact icons + title tooltips so 6 nav tabs never clip at 1024px */
+  .lite-tools > .lite-tool-btn.lite-secondary-tool {
+    min-width: 24px;
     padding: 0 5px;
     justify-content: center;
   }
-  .lite-tools > .lite-tool-btn:not(.lite-unlock-hud-btn):not(.d-hotupdate-alert-btn):not([title*="导出"]) > span:not(.d-ticket-badge) {
+  .lite-tools > .lite-tool-btn.lite-secondary-tool > span:not(.d-ticket-badge) {
     display: none;
+  }
+  .lite-tool-btn.lite-unlock-hud-btn .lite-unlock-label-full {
+    display: none;
+  }
+  .lite-tool-btn.lite-unlock-hud-btn .lite-unlock-label-short {
+    display: inline;
   }
   .lite-tool-btn.d-pin-icon-btn { width: 24px; min-width: 24px; padding: 0; }
   .lite-tool-btn.d-ticket-top-btn .d-ticket-badge {
@@ -978,11 +1019,11 @@
 
 @container lite (max-width: 820px) {
   .lite-brand-name { display: none; }
-  .lite-tool-btn:not(.lite-unlock-hud-btn):not(.d-hotupdate-alert-btn) span:not(.d-ticket-badge) { display: none; }
-  .lite-tool-btn { padding: 0 7px; }
+  .lite-tool-btn.lite-secondary-tool > span:not(.d-ticket-badge) { display: none; }
+  .lite-tool-btn { padding: 0 6px; }
   .lite-tool-btn.lite-unlock-hud-btn,
-  .lite-tool-btn.d-hotupdate-alert-btn { padding: 0 7px; }
-  .lite-tool-btn.d-ticket-top-btn { padding: 0 6px; }
+  .lite-tool-btn.d-hotupdate-alert-btn { padding: 0 6px; }
+  .lite-tool-btn.d-ticket-top-btn { padding: 0 5px; }
   .lite-tool-btn.d-ticket-top-btn .d-ticket-badge {
     min-width: 13px;
     height: 13px;
@@ -993,13 +1034,85 @@
   .lite-standby { grid-template-columns: minmax(0, 1fr); }
 }
 
-.lite-app[data-window-mode="rail"] .lite-tool-btn.d-ticket-top-btn > span:not(.d-ticket-badge),
+.lite-app[data-window-mode="rail"] .lite-topbar {
+  height: auto;
+  min-height: 38px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  gap: 4px 6px;
+}
+.lite-app[data-window-mode="rail"] .lite-brand-name {
+  display: none;
+}
+.lite-app[data-window-mode="rail"] .lite-status-pill {
+  height: 22px;
+  padding: 0 6px;
+  gap: 3px;
+  font-size: 10.5px;
+  max-width: 118px;
+}
+.lite-app[data-window-mode="rail"] .lite-status-pill > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lite-app[data-window-mode="rail"] .lite-nav {
+  order: 3;
+  width: 100%;
+  height: 30px;
+  border-top: 1px solid var(--lite-line-soft);
+  justify-content: space-between;
+}
+.lite-app[data-window-mode="rail"] .lite-nav button {
+  padding: 0 5px;
+  font-size: 11.5px;
+  gap: 3px;
+}
+.lite-app[data-window-mode="rail"] .lite-nav button svg {
+  display: none;
+}
+.lite-app[data-window-mode="rail"] .lite-tools {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+}
+.lite-app[data-window-mode="rail"] .lite-tool-btn {
+  height: 24px;
+  padding: 0 5px;
+  gap: 3px;
+  font-size: 11px;
+}
+.lite-app[data-window-mode="rail"] .lite-tools > .lite-tool-btn.lite-secondary-tool,
+.lite-root.is-rail .lite-tool-btn.d-ticket-top-btn {
+  min-width: 24px;
+  padding: 0 5px;
+  justify-content: center;
+}
+.lite-app[data-window-mode="rail"] .lite-tools > .lite-tool-btn.lite-secondary-tool > span:not(.d-ticket-badge),
 .lite-root.is-rail .lite-tool-btn.d-ticket-top-btn > span:not(.d-ticket-badge) {
   display: none;
 }
-.lite-app[data-window-mode="rail"] .lite-tool-btn.d-ticket-top-btn,
-.lite-root.is-rail .lite-tool-btn.d-ticket-top-btn {
+.lite-app[data-window-mode="rail"] .lite-tool-btn.lite-unlock-hud-btn .lite-unlock-label-full {
+  display: none;
+}
+.lite-app[data-window-mode="rail"] .lite-tool-btn.lite-unlock-hud-btn .lite-unlock-label-short {
+  display: inline;
+}
+.lite-app[data-window-mode="rail"] .lite-tool-btn.d-pin-icon-btn {
+  width: 24px;
+  min-width: 24px;
+  padding: 0;
+}
+.lite-app[data-window-mode="rail"] .lite-tool-btn.d-sysmenu-trigger {
+  max-width: 82px;
   padding: 0 6px;
+}
+.lite-app[data-window-mode="rail"] .lite-tool-btn.d-sysmenu-trigger .d-sysmenu-trigger-label {
+  display: inline;
+  max-width: 44px;
 }
 
 @container lite (max-width: 620px) {
@@ -1010,6 +1123,28 @@
     padding: 4px 8px;
     gap: 4px 6px;
   }
+  .lite-tools {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 3px;
+  }
+  .lite-tool-btn {
+    height: 24px;
+    padding: 0 5px;
+    gap: 3px;
+    font-size: 11px;
+  }
+  .lite-tool-btn.d-sysmenu-trigger {
+    max-width: 82px;
+    padding: 0 6px;
+  }
+  .lite-tool-btn.d-sysmenu-trigger .d-sysmenu-trigger-label {
+    display: inline;
+    max-width: 44px;
+  }
   .lite-nav {
     order: 3;
     width: 100%;
@@ -1018,7 +1153,7 @@
     justify-content: space-between;
   }
   .lite-nav button {
-    padding: 0 6px;
+    padding: 0 5px;
     font-size: 11.5px;
     gap: 3px;
   }

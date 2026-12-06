@@ -70,13 +70,13 @@ export function LanSyncDialog({
     }
   };
 
-  const usbTone = usb?.status === 'ready'
-    ? '#34d399'
+  const usbToneState = usb?.status === 'ready'
+    ? 'ready'
     : usb?.status === 'unauthorized'
-      ? '#fbbf24'
+      ? 'unauthorized'
       : usb?.status === 'error'
-        ? '#f87171'
-        : '#64748b';
+        ? 'error'
+        : 'idle';
   const usbStatusText = !usb
     ? '当前客户端版本未内置自动 USB 隧道检测，可使用下方免调试或手动 ADB 命令直连'
     : usb.status === 'ready'
@@ -93,26 +93,14 @@ export function LanSyncDialog({
 
   return (
     <DesktopDialog open={open} title="无线战术副屏 · PC ↔ 安卓局域网 / USB 直连" onClose={onClose}>
-      <div style={{ display: 'grid', gap: '12px', fontSize: '13px', maxWidth: '520px' }}>
-        <p className="d-muted" style={{ margin: 0, lineHeight: 1.6 }}>
+      <div className="d-lan-dialog">
+        <p className="d-muted d-lan-intro">
           免 Root 将手机或平板变为 {PRODUCT_BRAND.shortName} 实体战术副屏：电脑全屏打游戏无需切窗，手机实时镜像开局 Ban、自动跟打回合、同步干员算力榜，并支持战报一键存入手机相册。数据仅在家庭/内网或 USB 隧道传输，绝不出公网。
         </p>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            padding: '10px 12px',
-            border: '1px solid #272e38',
-            borderLeft: `3px solid ${state.enabled ? '#34d399' : '#64748b'}`,
-            background: '#11151c',
-            borderRadius: '2px',
-          }}
-        >
-          <div>
-            <strong style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#f1f5f9' }}>
+        <div className={`d-lan-status-card${state.enabled ? ' is-live' : ''}`}>
+          <div className="d-lan-status-copy">
+            <strong className="d-lan-status-title">
               <Wifi size={15} />
               {state.enabled ? `局域网广播运行中（已连 ${state.peerCount} 台设备）` : '局域网广播未开启'}
             </strong>
@@ -130,27 +118,17 @@ export function LanSyncDialog({
           </button>
         </div>
 
-        {state.error && <p className="d-warning" style={{ margin: 0 }}>{state.error}</p>}
+        {state.error && <p className="d-warning d-lan-error">{state.error}</p>}
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr auto',
-            gap: '10px',
-            padding: '12px',
-            border: '1px solid #272e38',
-            background: '#0d1117',
-            borderRadius: '2px',
-          }}
-        >
-          <div style={{ display: 'grid', gap: '6px' }}>
-            <span className="d-muted" style={{ fontSize: '11.5px' }}>本机内网地址（任选其一填入手机端）</span>
+        <div className="d-lan-pair-card">
+          <div className="d-lan-addr-col">
+            <span className="d-muted d-lan-addr-label">本机内网地址（任选其一填入手机端）</span>
             {state.addresses.length > 0 ? (
               state.addresses.map(ip => {
                 const target = `${ip}:${state.port}`;
                 return (
-                  <div key={ip} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <code style={{ fontSize: '14px', fontWeight: 700, color: '#00e5ff' }}>{target}</code>
+                  <div key={ip} className="d-lan-addr-row">
+                    <code className="d-lan-addr-code">{target}</code>
                     <button
                       type="button"
                       className="d-button d-small"
@@ -167,27 +145,9 @@ export function LanSyncDialog({
             )}
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              justifyItems: 'center',
-              alignContent: 'center',
-              gap: '4px',
-              padding: '8px 14px',
-              border: '1px solid rgba(255,230,0,0.4)',
-              background: 'rgba(255,230,0,0.08)',
-              borderRadius: '2px',
-            }}
-          >
-            <span style={{ fontSize: '11px', color: '#cbd5e1' }}>4 位安全配对码</span>
-            <strong
-              style={{
-                fontSize: '22px',
-                letterSpacing: '0.18em',
-                fontFamily: 'var(--font-mono)',
-                color: '#ffe600',
-              }}
-            >
+          <div className="d-lan-pin-box">
+            <span className="d-lan-pin-label">4 位安全配对码</span>
+            <strong className="d-lan-pin-code">
               {state.pin}
             </strong>
             <button type="button" className="d-button d-small" disabled={busy} onClick={() => void refreshPin()}>
@@ -198,19 +158,12 @@ export function LanSyncDialog({
 
         <section
           aria-label="电脑无 Wi-Fi USB 数据线直连手机副屏"
-          style={{
-            display: 'grid',
-            gap: '8px',
-            padding: '10px 12px',
-            border: '1px solid #272e38',
-            borderLeft: `3px solid ${usbTone}`,
-            background: '#0d1117',
-            borderRadius: '2px',
-          }}
+          className="d-lan-usb-card"
+          data-tone={usbToneState}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-            <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: '#f1f5f9' }}>
-              <Usb size={14} color="#00e5ff" />
+          <div className="d-lan-usb-head">
+            <strong className="d-lan-usb-title">
+              <Usb size={14} className="d-lan-usb-icon" />
               电脑无 Wi-Fi · USB 数据线直连手机副屏
             </strong>
             {api.setupUsbReverse && (
@@ -226,26 +179,19 @@ export function LanSyncDialog({
             )}
           </div>
 
-          <p
-            style={{
-              margin: 0,
-              fontSize: '12px',
-              lineHeight: 1.5,
-              color: usb?.status === 'ready' ? '#6ee7b7' : usb?.status === 'unauthorized' ? '#fcd34d' : usb?.status === 'error' ? '#fca5a5' : '#94a3b8',
-            }}
-          >
+          <p className="d-lan-usb-status" data-tone={usbToneState}>
             {usbStatusText}
           </p>
 
-          <div style={{ display: 'grid', gap: '5px', paddingTop: '6px', borderTop: '1px dashed #232b36', fontSize: '11.5px', color: '#cbd5e1', lineHeight: 1.55 }}>
+          <div className="d-lan-usb-steps">
             <div>
-              <strong style={{ color: '#ffe600' }}>① 免调试：</strong>
+              <strong className="d-lan-step-tag is-primary">① 免调试：</strong>
               插线后开启手机「USB 网络共享」，直接用上方列表新出现的内网 IP。
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+            <div className="d-lan-usb-step-row">
               <span>
-                <strong style={{ color: '#00e5ff' }}>② USB 调试：</strong>
-                开启手机 USB 调试，手机副屏填 <code>{loopbackTarget}</code>
+                <strong className="d-lan-step-tag is-secondary">② USB 调试：</strong>
+                开启手机 USB 调试，手机副屏填 <code className="d-lan-inline-code">{loopbackTarget}</code>
               </span>
               <button
                 type="button"
@@ -260,10 +206,10 @@ export function LanSyncDialog({
           </div>
         </section>
 
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', fontSize: '12px', lineHeight: 1.55 }}>
-          <Smartphone size={14} style={{ flexShrink: 0, marginTop: '2px', color: '#94a3b8' }} />
+        <div className="d-lan-foot">
+          <Smartphone size={14} className="d-lan-foot-icon" />
           <span className="d-muted">
-            在手机端打开「无线副屏同步」填入 <code>{primaryHost}</code>（或 USB <code>{loopbackTarget}</code>）与配对码 <code>{state.pin}</code>
+            在手机端打开「无线副屏同步」填入 <code className="d-lan-inline-code">{primaryHost}</code>（或 USB <code className="d-lan-inline-code">{loopbackTarget}</code>）与配对码 <code className="d-lan-inline-code">{state.pin}</code>
           </span>
         </div>
       </div>

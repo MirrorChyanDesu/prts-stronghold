@@ -19,6 +19,103 @@
   position: relative;
 }
 
+.pe-tactical-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.pe-tactical-shell::before,
+.pe-tactical-shell::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  height: 54px;
+  width: 44px;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.pe-tactical-shell::before {
+  left: 16px;
+  background: linear-gradient(90deg, var(--tt-canvas, var(--bg-canvas, #0b0c0e)) 24%, transparent);
+}
+
+.pe-tactical-shell::after {
+  right: 16px;
+  background: linear-gradient(270deg, var(--tt-canvas, var(--bg-canvas, #0b0c0e)) 24%, transparent);
+}
+
+.pe-tactical-shell[data-scroll-left="true"]::before,
+.pe-tactical-shell[data-scroll-right="true"]::after {
+  opacity: 1;
+}
+
+.pe-map-scroll-btn {
+  position: absolute;
+  top: 25px;
+  z-index: 5;
+  width: 24px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--tt-accent-border, rgba(255, 230, 0, 0.52));
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--tt-surface, #131519) 92%, transparent);
+  color: var(--tt-accent, var(--accent-endfield, #ffe600));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.pe-map-scroll-btn:hover {
+  background: var(--tt-accent, var(--accent-endfield, #ffe600));
+  border-color: var(--tt-accent, var(--accent-endfield, #ffe600));
+  color: var(--tt-accent-fg, var(--accent-endfield-fg, #0b0c0e));
+}
+
+.pe-map-scroll-btn.is-left {
+  left: 18px;
+}
+
+.pe-map-scroll-btn.is-right {
+  right: 18px;
+}
+
+html[data-theme="closure"] .pe-tactical-shell::before {
+  background: linear-gradient(90deg, #080a20 24%, transparent);
+}
+html[data-theme="closure"] .pe-tactical-shell::after {
+  background: linear-gradient(270deg, #080a20 24%, transparent);
+}
+html[data-theme="closure"] .pe-map-scroll-btn {
+  background: rgba(16, 20, 58, 0.94);
+  border-color: rgba(28, 242, 255, 0.62);
+  color: #1cf2ff;
+  box-shadow: 2px 2px 0 rgba(255, 46, 147, 0.48), 0 4px 12px rgba(0, 0, 0, 0.56);
+}
+html[data-theme="closure"] .pe-map-scroll-btn:hover {
+  background: #1cf2ff;
+  border-color: #1cf2ff;
+  color: #081026;
+}
+html[data-theme="protocol"] .pe-tactical-shell::before {
+  background: linear-gradient(90deg, #091214 24%, transparent);
+}
+html[data-theme="protocol"] .pe-tactical-shell::after {
+  background: linear-gradient(270deg, #091214 24%, transparent);
+}
+html[data-theme="ursus"] .pe-tactical-shell::before {
+  background: linear-gradient(90deg, #130f0d 24%, transparent);
+}
+html[data-theme="ursus"] .pe-tactical-shell::after {
+  background: linear-gradient(270deg, #130f0d 24%, transparent);
+}
+
 .pe-panel {
   display: flex;
   flex-direction: column;
@@ -124,7 +221,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  width: clamp(270px, 26vw, 330px);
+  width: clamp(276px, 26vw, 340px);
   max-width: 100%;
 }
 
@@ -138,7 +235,7 @@
 .pe-search-input {
   width: 100%;
   height: 30px;
-  padding: 0 36px 0 28px;
+  padding: 0 42px 0 28px;
   background: #0a0c10;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 2px;
@@ -154,7 +251,7 @@
 
 .pe-search-kbd {
   position: absolute;
-  right: 7px;
+  right: 8px;
   font-family: var(--font-mono, "MiSans", sans-serif);
   font-size: 10px;
   color: #6b7687;
@@ -2371,7 +2468,7 @@ html[data-theme="ursus"] .pe-detail-link:hover {
     font-size: 10px;
   }
   .pe-search-wrap {
-    width: min(290px, 100%);
+    width: min(296px, 100%);
   }
   .pe-comp-select {
     max-width: 145px;

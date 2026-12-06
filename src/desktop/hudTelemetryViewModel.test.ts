@@ -1,8 +1,12 @@
 // 青逝痕 Tenkinoko 制作
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { formatTelemetryTotal } from './combatTelemetry';
 import {
+  HUD_WAVE_ROW_MAX_ITEMS,
   buildHudBossTeamData,
   buildHudLeakData,
   buildHudMiniSummary,
@@ -308,7 +312,7 @@ test('buildHudWavePlan enforces 2-wave guide+pool budget, 3-wave pure-telemetry 
   assert.equal(endgameR14.displayRows.length, 2);
   assert.equal(endgameR14.displayRows[0].wrapAll, false);
   assert.equal(endgameR14.displayRows[1].wrapAll, false);
-  assert.equal(endgameR14.displayRows[0].maxItems, 5);
+  assert.equal(endgameR14.displayRows[0].maxItems, 4);
   assert.equal(endgameR14.displayRows[0].enemies[0].boss, true);
 
   // 5. R15 单波残局适度展开（sm 上限 6，md/lg 上限 8），若上方跟打+4卡满载仍单行防滚轮
@@ -354,7 +358,7 @@ test('buildHudWavePlan enforces 2-wave guide+pool budget, 3-wave pure-telemetry 
   });
   assert.equal(endgameR15Cramped.isEndgameExpanded, false);
   assert.equal(endgameR15Cramped.displayRows[0].wrapAll, false);
-  assert.equal(endgameR15Cramped.displayRows[0].maxItems, 6);
+  assert.equal(endgameR15Cramped.displayRows[0].maxItems, 5);
 });
 
 test('mergeProtocolBossOperatorRows merges official Top-3 with self uplink operators up to 6+ sorted rows without duplicating top carry', () => {
@@ -1104,4 +1108,191 @@ test('R4A-P1-6b: buildHudBossTeamData marks pre-Boss eliminated seats and preser
   const seat4 = team.rows.find(r => r.seat === 4)!;
   assert.equal(seat4.eliminated, false, 'seat dying ON the Boss round participated and must not be marked pre-eliminated');
   assert.equal(seat4.damage, 2_192_000);
+});
+
+test('R5A-P0-5: buildHudLeakData counts all alive leaks as escaped on all-players-leaked & skipped-assist rounds even when uncoveredStatus=reported with empty uncoveredLeaks', () => {
+  const parsed = {
+    match: 88,
+    current: 8,
+    self: 1,
+    selfBySettlement: true,
+    selfManual: false,
+    mode: 'mode_multi_abyss',
+    difficulty: '终极模拟',
+    boss: '',
+    hiddenBoss: '',
+    bossRounds: [14, 15],
+    bannedCovenants: [],
+    bannedOperators: [],
+    bannedCharIds: [],
+    defeatedBossRounds: [],
+    names: { 1: '一号', 2: '二号', 3: '三号', 4: '四号' },
+    hp: { 1: 12, 2: 0, 3: 8, 4: 10 },
+    eliminated: { 2: 5 },
+    rounds: [
+      {
+        number: 6,
+        phase: 'settle',
+        leaks: { 1: 3, 3: 4, 4: 2 },
+        leaksStatus: 'reported',
+        leakMinimums: {},
+        uncoveredLeaks: {},
+        uncoveredStatus: 'reported',
+        unassignedSelfLeaks: null,
+        selfLeaks: 3,
+        selfLeakEnemies: null,
+        skippedCosts: {},
+        assists: { 1: 0, 3: 0, 4: 0 },
+        assistsStatus: 'skipped',
+        assistsPartial: false,
+        assistPairs: [],
+        assistEnemies: [],
+        uncoveredEnemies: [],
+        unattributedAssists: 0,
+        hpCosts: { 1: 3, 3: 4, 4: 2 },
+        allPlayersLeaked: true,
+        bossDamage: {},
+        bossPercent: {},
+        bossUplink: {},
+        bossUplinkRows: [],
+        bossOfficial: [],
+        bossStatus: 'unknown',
+        bossRoundInferred: false,
+        bossEnded: false,
+        bossHp: null,
+        bossPlanId: '',
+        bossGroups: false,
+        waveConfirmed: [],
+        rows: [],
+      },
+      {
+        number: 8,
+        phase: 'settle',
+        leaks: { 1: 2, 3: 1, 4: 3 },
+        leaksStatus: 'reported',
+        leakMinimums: {},
+        uncoveredLeaks: {},
+        uncoveredStatus: 'reported',
+        unassignedSelfLeaks: null,
+        selfLeaks: 2,
+        selfLeakEnemies: null,
+        skippedCosts: {},
+        assists: { 1: 0, 3: 0, 4: 0 },
+        assistsStatus: 'skipped',
+        assistsPartial: false,
+        assistPairs: [],
+        assistEnemies: [],
+        uncoveredEnemies: [],
+        unattributedAssists: 0,
+        hpCosts: { 1: 2, 3: 1, 4: 3 },
+        allPlayersLeaked: false, // skipped assist where all alive seats (1,3,4) leaked
+        bossDamage: {},
+        bossPercent: {},
+        bossUplink: {},
+        bossUplinkRows: [],
+        bossOfficial: [],
+        bossStatus: 'unknown',
+        bossRoundInferred: false,
+        bossEnded: false,
+        bossHp: null,
+        bossPlanId: '',
+        bossGroups: false,
+        waveConfirmed: [],
+        rows: [],
+      },
+    ],
+    preview: [],
+    lineups: {},
+    deckPool: null,
+    telemetry: null,
+  };
+
+  const leak = buildHudLeakData({
+    parsed,
+    leakCumulative: true,
+    leakSelectedRound: 8,
+    soloMode: false,
+    selfSeat: 1,
+  });
+  assert.equal(leak.totalLeaks, 15);
+  assert.equal(leak.totalEscaped, 15);
+  assert.equal(leak.cards.find(c => c.seat === 1)?.escaped, 5);
+  assert.equal(leak.cards.find(c => c.seat === 1)?.covered, 0);
+  assert.equal(leak.cards.find(c => c.seat === 3)?.escaped, 5);
+  assert.equal(leak.cards.find(c => c.seat === 4)?.escaped, 5);
+  assert.equal(leak.cards.find(c => c.seat === 2)?.escaped, 0);
+});
+
+test('R5A-P1-2: buildHudWavePlan & HudStripApp cap single-line spawn capsules by scale (sm=3, md=4, lg=5) with ellipsis protection and +N overflow', async () => {
+  assert.deepEqual(HUD_WAVE_ROW_MAX_ITEMS, { sm: 3, md: 4, lg: 5 });
+
+  const enemies = [
+    { id: 'enemy_1001_a', name: '帝国炮火先兆者', count: 6 },
+    { id: 'enemy_1002_b', name: '深池逐火精锐战士', count: 5 },
+    { id: 'enemy_1003_c', name: '萨卡兹穿刺手组长', count: 4 },
+    { id: 'enemy_1004_d', name: '假想敌：影役', count: 3 },
+    { id: 'enemy_1005_e', name: '重装防御者组长', count: 2 },
+    { id: 'enemy_1006_f', name: '高能源石虫α', count: 1 },
+  ];
+  const allWaveRounds = [
+    { round: 5, enemies },
+    { round: 6, enemies },
+    { round: 7, enemies },
+  ];
+  for (const [scale, expectedMax] of [['sm', 3], ['md', 4], ['lg', 5]] as const) {
+    const plan = buildHudWavePlan({
+      allWaveRounds,
+      chosenRound: 5,
+      roundNo: 5,
+      scale,
+      hasGuideBanner: false,
+      trackedOpCount: 0,
+    });
+    assert.equal(plan.displayRows[0].maxItems, expectedMax);
+  }
+
+  const cssStub = `export async function load(url, context, nextLoad) {
+    if (url.split('?')[0].endsWith('.css')) return { format: 'module', shortCircuit: true, source: 'export default {};' };
+    return nextLoad(url, context);
+  }`;
+  register(`data:text/javascript;base64,${Buffer.from(cssStub).toString('base64')}`, import.meta.url);
+  const { default: HudStripApp } = await import('./HudStripApp');
+  const previewState = {
+    open: true,
+    locked: false,
+    scale: 'sm' as const,
+    shortcut: '',
+    shortcutAvailable: false,
+    status: 'listening' as const,
+    guide: { round: 5, compTitle: '', paceTip: '', suggestedOperators: [] },
+    report: {
+      capture: { match: 1, round: 5, self: 1 },
+      battle_config: { mode_id: 'mode_multi_hard' },
+      players: { 1: '一号', 2: '二号', 3: '三号', 4: '四号' },
+      rounds: { 5: { phase: 'prep' } },
+      spawn_plan: [5, 6, 7].flatMap(round => enemies.map((e, idx) => ({
+        round,
+        action: idx,
+        enemy_id: e.id,
+        name: e.name,
+        count: e.count,
+      }))),
+    },
+  };
+
+  const smHtml = renderToStaticMarkup(createElement(HudStripApp, { previewState, initialPage: 'intel', previewScale: 'sm' }));
+  assert.match(smHtml, />\+3<\/span>/);
+  assert.match(smHtml, /min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap[^>]*>帝国炮火先兆者<\/span>/);
+  assert.match(smHtml, /flex-shrink:0[^>]*>×6<\/b>/);
+  assert.doesNotMatch(smHtml, />假想敌：影役<\/span>/);
+
+  const mdHtml = renderToStaticMarkup(createElement(HudStripApp, { previewState: { ...previewState, scale: 'md' }, initialPage: 'intel', previewScale: 'md' }));
+  assert.match(mdHtml, />\+2<\/span>/);
+  assert.match(mdHtml, />假想敌：影役<\/span>/);
+  assert.doesNotMatch(mdHtml, />重装防御者组长<\/span>/);
+
+  const lgHtml = renderToStaticMarkup(createElement(HudStripApp, { previewState: { ...previewState, scale: 'lg' }, initialPage: 'intel', previewScale: 'lg' }));
+  assert.match(lgHtml, />\+1<\/span>/);
+  assert.match(lgHtml, />重装防御者组长<\/span>/);
+  assert.doesNotMatch(lgHtml, />高能源石虫α<\/span>/);
 });

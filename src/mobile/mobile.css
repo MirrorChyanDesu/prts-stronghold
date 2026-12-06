@@ -560,19 +560,49 @@
 .m-lan-modal-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .m-lan-modal-head h2 { margin:0; padding-right:0; flex:1 1 auto; min-width:0; font-size:15px; line-height:1.35; }
 .m-lan-modal-head .m-close { float:none; position:static; flex:none; }
-.m-lan-modal .m-card { margin:6px 0 0; }
+.m-lan-modal .m-card { margin:6px 0 0; padding:11px 12px; }
 .m-card.m-lan-card { border-left:3px solid var(--accent-endfield, #ffe600); }
 .m-card.m-lan-card.is-active { border-left-color:#3fa67a; }
 .m-lan-role-tabs { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px; padding:3px; background:var(--bg-canvas, #0b0c0e); border:1px solid var(--m-line, #2c3542); border-radius:4px; }
 .m-lan-role-tab { min-width:0; min-height:32px; padding:4px 6px; border:0; border-radius:2px; font-size:clamp(10.5px, 3vw, 11.5px); font-weight:700; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:transparent; color:var(--m-muted, #94a3b8); }
+.mobile-app .m-lan-role-tab { font-size:clamp(11px, 3.1vw, 12px); font-weight:700; line-height:1.2; }
 .m-lan-role-tab[aria-selected="true"] { background:rgba(255, 230, 0, 0.16); color:var(--accent-endfield, #ffe600); }
 .m-lan-usb-btn { min-height:36px; padding:4px 10px; font-size:11.5px; border-radius:999px; white-space:nowrap; border-color:var(--accent-prts, #38bdf8); color:var(--accent-prts, #67e8f9); }
+.mobile-app .m-lan-usb-btn { font-size:11.5px; line-height:1.25; }
 .m-lan-host-status { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; background:var(--bg-canvas, #0b0c0e); border:1px solid var(--m-line, #2c3542); border-left:3px solid #64748b; border-radius:2px; }
 .m-lan-host-status.is-active { border-left-color:#34d399; }
-.m-lan-host-box { display:grid; grid-template-columns:1fr auto; gap:8px; padding:9px 10px; background:var(--bg-canvas, #0b0c0e); border:1px solid var(--m-line, #2c3542); border-radius:2px; }
-.m-lan-pin-box { display:grid; justify-items:center; align-content:center; gap:3px; padding:6px 10px; background:rgba(255, 230, 0, 0.08); border:1px solid rgba(255, 230, 0, 0.38); border-radius:2px; }
-.m-lan-pin-code { font-size:18px; letter-spacing:0.14em; font-family:var(--font-mono); color:var(--accent-endfield, #ffe600); }
-.m-lan-ip-btn { min-height:28px; padding:2px 8px; font-size:12px; font-family:var(--font-mono); color:var(--accent-prts, #67e8f9); }
+.m-lan-host-status-meta { display:grid; gap:2px; min-width:0; flex:1 1 auto; }
+.m-lan-host-status-title { display:inline-flex; align-items:center; gap:5px; min-width:0; font-size:12.5px; line-height:1.3; }
+.m-lan-host-status-title > span { min-width:0; overflow-wrap:anywhere; }
+.mobile-app .m-lan-host-toggle-btn { min-height:34px; padding:4px 11px; font-size:12px; line-height:1.2; white-space:nowrap; flex-shrink:0; }
+.m-lan-host-box { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; padding:9px 10px; background:var(--bg-canvas, #0b0c0e); border:1px solid var(--m-line, #2c3542); border-radius:2px; min-width:0; }
+.m-lan-host-addr-col { display:grid; gap:6px; min-width:0; }
+.m-lan-ip-list { display:flex; flex-wrap:wrap; gap:5px; min-width:0; }
+.m-lan-pin-box { display:grid; justify-items:center; align-content:center; gap:4px; padding:6px 10px; background:rgba(255, 230, 0, 0.08); border:1px solid rgba(255, 230, 0, 0.38); border-radius:2px; min-width:0; }
+.m-lan-pin-meta { display:grid; justify-items:center; gap:2px; min-width:0; }
+.m-lan-pin-label { font-size:11px; line-height:1.2; color:var(--text-secondary, #cbd5e1); white-space:nowrap; }
+.m-lan-pin-code { font-size:18px; line-height:1.15; letter-spacing:0.14em; font-family:var(--font-mono); color:var(--accent-endfield, #ffe600); white-space:nowrap; }
+.mobile-app .m-lan-pin-refresh { min-height:26px; padding:2px 8px; gap:4px; font-size:11px; line-height:1.2; white-space:nowrap; flex-shrink:0; }
+.m-lan-ip-btn { min-height:30px; padding:3px 9px; font-size:12.5px; font-family:var(--font-mono); color:var(--accent-prts, #67e8f9); max-width:100%; }
+.mobile-app .m-lan-ip-btn { font-family:var(--font-mono); font-size:12.5px; line-height:1.25; gap:6px; max-width:100%; min-width:0; }
+.m-lan-ip-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.m-lan-ip-copied { margin-left:auto; flex-shrink:0; font-family:var(--font-sans); font-size:11px; font-weight:700; color:#34d399; white-space:nowrap; }
+.m-lan-host-box.is-modal-stack { grid-template-columns:minmax(0, 1fr); gap:10px; }
+.m-lan-host-box.is-modal-stack .m-lan-ip-list { flex-direction:column; gap:6px; }
+.mobile-app .m-lan-host-box.is-modal-stack .m-lan-ip-btn { width:100%; min-height:36px; padding:6px 10px; justify-content:flex-start; font-size:clamp(13px, 3.8vw, 15px); white-space:nowrap; overflow:hidden; }
+.m-lan-host-box.is-modal-stack .m-lan-pin-box { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; padding:8px 11px; }
+.m-lan-host-box.is-modal-stack .m-lan-pin-meta { display:inline-flex; align-items:baseline; gap:8px; }
+.m-lan-host-box.is-modal-stack .m-lan-pin-code { font-size:19px; letter-spacing:0.16em; }
+.mobile-app .m-lan-host-box.is-modal-stack .m-lan-pin-refresh { min-height:30px; padding:3px 10px; font-size:11.5px; }
+@media (max-width: 480px) {
+  .m-lan-host-box { grid-template-columns:minmax(0, 1fr); gap:10px; }
+  .m-lan-host-box .m-lan-ip-list { flex-direction:column; gap:6px; }
+  .mobile-app .m-lan-host-box .m-lan-ip-btn { width:100%; min-height:36px; padding:6px 10px; justify-content:flex-start; font-size:clamp(13px, 3.8vw, 15px); white-space:nowrap; overflow:hidden; }
+  .m-lan-host-box .m-lan-pin-box { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; padding:8px 11px; }
+  .m-lan-host-box .m-lan-pin-meta { display:inline-flex; align-items:baseline; gap:8px; }
+  .m-lan-host-box .m-lan-pin-code { font-size:19px; letter-spacing:0.16em; }
+  .mobile-app .m-lan-host-box .m-lan-pin-refresh { min-height:30px; padding:3px 10px; font-size:11.5px; }
+}
 
 .m-quick-plan-row { display:flex; align-items:stretch; border:1px solid #2b5158; background:#102428; border-radius:2px; overflow:hidden; }
 .m-quick-plan-row.is-first { border-color:var(--accent-prts); }
@@ -1688,9 +1718,23 @@ html[data-theme="closure"] .m-op-ban-tabs button[aria-selected="true"] {
     padding: 1px 5px;
     font-size: 10px;
   }
-  .m-lan-role-tab {
-    padding: 4px 4px;
-    font-size: 10.5px;
+  .m-modal-backdrop {
+    padding: 10px;
+  }
+  .m-confirm.m-lan-modal {
+    padding: 12px;
+  }
+  .m-lan-modal .m-card {
+    padding: 10px;
+  }
+  .mobile-app .m-lan-role-tab {
+    padding: 4px 3px;
+    font-size: 11px;
+    letter-spacing: -0.015em;
+  }
+  .mobile-app .m-lan-host-toggle-btn {
+    padding: 4px 9px;
+    font-size: 11.5px;
   }
 }
 

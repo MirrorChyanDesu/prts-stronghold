@@ -24,6 +24,12 @@ export const HUD_SCALE_SPECS: Record<HudScale, { label: string; width: number; h
   lg: { label: '大', width: 660, height: 316, ratio: 1.12 },
 };
 
+export const HUD_WAVE_ROW_MAX_ITEMS: Readonly<Record<HudScale, number>> = {
+  sm: 3,
+  md: 4,
+  lg: 5,
+};
+
 export type HudMiniTone = 'boss' | 'leak-alert' | 'leak-safe' | 'intel' | 'idle';
 
 export interface HudMiniSummarySegment {
@@ -353,6 +359,15 @@ export function buildHudLeakData({
   const rawEnemies: EnemyOutcome[] = [];
 
   for (const r of targetRounds) {
+    const aliveSeats = seats.filter(id => {
+      const el = parsed.eliminated[id];
+      return el === undefined || r.number <= el;
+    });
+    const isAllLeakedSkipped = r.allPlayersLeaked || (
+      r.assistsStatus === 'skipped'
+      && aliveSeats.length > 0
+      && aliveSeats.every(id => (roundMetrics(r, id, parsed.self)[0]?.value ?? 0) > 0)
+    );
     for (const s of seats) {
       const elim = parsed.eliminated[s];
       if (elim !== undefined && r.number > elim) continue;
@@ -362,14 +377,14 @@ export function buildHudLeakData({
       if (lk?.quality) qualitiesMap[s].push(lk.quality);
       const pairCovered = r.assistPairs.reduce((sum, pair) => sum + (pair.owner === s ? pair.count : 0), 0);
       const rawEsc = r.uncoveredLeaks[s];
-      // 与主站 SeatTelemetryStrip 严格同源：以 roundMetrics 本路真实漏怪数为准，
+      // 与主站 SeatTelemetryStrip 及导出汇总严格同源：以 roundMetrics 本路真实漏怪数为准，
       // 严禁用多路 assistPairs 配对和二次抬高单回合漏怪数。
       const effLeak = l;
-      const esc = r.allPlayersLeaked && rawEsc === undefined
+      const esc = isAllLeakedSkipped && rawEsc === undefined
         ? effLeak
         : Math.min(effLeak, rawEsc ?? 0);
       const maxCov = Math.max(0, effLeak - esc);
-      const cov = r.allPlayersLeaked && rawEsc === undefined
+      const cov = isAllLeakedSkipped && rawEsc === undefined
         ? 0
         : r.uncoveredStatus && r.uncoveredStatus !== 'unknown'
           ? maxCov
@@ -872,7 +887,7 @@ export function buildHudWavePlan(params: {
   const upcoming = enrichedWaves.filter(w => w.round >= chosenRound);
   const activeUpcoming = upcoming.length > 0 ? upcoming : enrichedWaves.slice(-2);
 
-  const rowMaxItems = scale === 'sm' ? 4 : scale === 'lg' ? 6 : 5;
+  const rowMaxItems = HUD_WAVE_ROW_MAX_ITEMS[scale] ?? HUD_WAVE_ROW_MAX_ITEMS.md;
 
   // 残局态（仅剩 ≤ 2 波）：仅当单波且上方有留白时允许适度折行（最多约 2 行），其余单行防滚轮
   if (activeUpcoming.length <= 2) {

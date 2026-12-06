@@ -134,18 +134,17 @@ thead th { background:var(--panel-inner); color:var(--muted); font-size:12px; fo
 .seg-rem em { font:600 10px var(--mono); font-style:normal; color:var(--muted); white-space:nowrap; }
 .seg-ruler { display:flex; justify-content:space-between; font:500 9.5px var(--mono); color:var(--muted); opacity:.82; }
 .boss-body { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; align-items:start; }
-.boss-wave.has-ops .boss-body { grid-template-columns:minmax(290px,1fr) minmax(0,1.35fr); }
-.boss-seat-panel { display:flex; align-items:center; gap:12px; padding:8px 10px; background:var(--panel-inner); border:1px solid var(--line); border-radius:2px; }
-.boss-donut { width:92px; height:92px; flex:none; }
-.boss-seat-list { flex:1; min-width:0; display:grid; gap:4px; }
-.damage { display:grid; grid-template-columns:minmax(5.2em,9.6em) minmax(44px,1fr) 3.6em minmax(4.8em,auto); align-items:center; gap:7px; padding:2px 0; }
+.boss-wave.has-ops .boss-body { grid-template-columns:minmax(340px,1.08fr) minmax(0,1.27fr); }
+.boss-seat-panel { display:flex; align-items:center; gap:10px; padding:8px 10px; background:var(--panel-inner); border:1px solid var(--line); border-radius:2px; }
+.boss-donut { width:86px; height:86px; flex:none; }
+.boss-seat-list { flex:1; min-width:0; display:grid; gap:5px; }
+.damage { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:3px 8px; padding:2px 0; }
 .damage-seat { display:flex; align-items:center; gap:5px; min-width:0; }
 .damage-seat-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .seat-dot { width:7px; height:7px; flex:none; border-radius:1px; background:var(--seat); }
 .share,.damage strong { text-align:right; font-family:var(--mono); white-space:nowrap; }
-.track { display:block; height:6px; background:var(--surface-hi); border-radius:1px; overflow:hidden; }
-.track i { display:block; height:100%; background:var(--seat); }
-.track.missing { height:0; background:none; border-bottom:1px dashed var(--line); }
+.damage-underline { grid-column:1/-1; display:block; height:2px; background:var(--surface-hi); border-radius:1px; overflow:hidden; }
+.damage-underline i { display:block; height:100%; background:var(--seat); opacity:.85; }
 .damage.is-elim { opacity:.58; }
 .damage.is-elim .seat-dot { background:var(--line-hi); }
 .damage.is-elim .damage-seat-name { color:var(--muted); text-decoration:line-through; }

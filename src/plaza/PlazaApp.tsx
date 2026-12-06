@@ -23,6 +23,7 @@ import {
   Upload,
   User,
   Users,
+  WifiOff,
   Wrench,
   X,
   Zap,
@@ -274,6 +275,10 @@ const SOURCE_FILTER_ITEMS: readonly { id: CompSourceTag; label: string }[] = [
 
 const ALL_26_COVENANTS = [...ALL_CORE_COVENANT_NAMES, ...ALL_SUB_COVENANT_NAMES];
 const PLAZA_BATCH_SIZE = 24;
+const WEB_THEME_SUBTITLE_COPY: Partial<Record<TerminalThemeId, string>> = {
+  ursus: '卫戍模拟中的乌萨斯工人团体，全员都是大嗓门。',
+  closure: '管理卫戍协议模拟系统的罗德岛大开发者。',
+};
 
 function stripMarkdownBold(text: string): string {
   if (!text || !text.includes('**')) return text;
@@ -488,6 +493,7 @@ export function PlazaApp() {
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncAlertDismissed, setSyncAlertDismissed] = useState(false);
   const [savedLocalLineups, setSavedLocalLineups] = useState<WorkshopLineup[]>(() => loadSavedWorkshopLineups());
   const [localFavorites, setLocalFavorites] = useState<string[]>(() => loadFavoriteCompIds());
 
@@ -807,15 +813,16 @@ export function PlazaApp() {
   const refreshPlaza = useCallback(async (forceFull = false, tokenOverride?: string | null) => {
     const token = tokenOverride !== undefined ? tokenOverride : plazaSession?.token;
     setSyncing(true);
-    setSyncError(null);
     try {
       const syncMod = plazaSyncMod ?? await loadPlazaSyncStoreModule();
       setPlazaSyncMod(prev => prev ?? syncMod);
       const next = await syncMod.syncPlazaCacheIncremental({ token, forceFull });
       setPlazaCache(next);
       setSyncError(null);
+      setSyncAlertDismissed(false);
     } catch (err) {
       setSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
+      setSyncAlertDismissed(false);
     } finally {
       setSyncing(false);
     }
@@ -833,10 +840,12 @@ export function PlazaApp() {
           if (!cancelled) {
             setPlazaCache(synced);
             setSyncError(null);
+            setSyncAlertDismissed(false);
           }
         }).catch(err => {
           if (!cancelled) {
             setSyncError(err instanceof Error && err.message ? err.message : '无法连接社区服务器，请检查网络或稍后重试');
+            setSyncAlertDismissed(false);
           }
         }).finally(() => {
           if (!cancelled) setSyncing(false);
@@ -1571,7 +1580,7 @@ export function PlazaApp() {
                           <span className={`wp-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
                           <span className="wp-theme-opt-text">
                             <strong>{t.fullTitle}</strong>
-                            <small>{t.subtitle}</small>
+                            <small>{WEB_THEME_SUBTITLE_COPY[t.id] ?? t.subtitle}</small>
                           </span>
                           {active && <Check size={13} className="wp-theme-opt-check" aria-hidden="true" />}
                         </button>
@@ -2308,7 +2317,9 @@ export function PlazaApp() {
                         )}
                       </button>
                     ) : (
-                      <span className="wp-op-ban-label">本局禁用干员 · 0 人（可搜索全部 {plazaBanOperators.length} 名干员模拟单卡被禁）</span>
+                      <span className="wp-op-ban-label">
+                        本局禁用干员 · 0 人（{plazaBanOperators.length} 名可禁常规干员，不含 2 名免禁特殊单位）
+                      </span>
                     )}
                     <button
                       type="button"
@@ -2512,18 +2523,32 @@ export function PlazaApp() {
             </section>
 
             <section className="wp-grid" aria-label="阵容广场列表">
-              {syncError && sourceFilter.tags[0] === 'online' && filtered.length > 0 && (
-                <div className="wp-sync-alert" role="alert">
-                  <span>线上同步失败（当前显示缓存内容）：{syncError}</span>
-                  <button
-                    type="button"
-                    className="d-button d-small"
-                    disabled={syncing}
-                    onClick={() => void refreshPlaza(false)}
-                  >
-                    <RefreshCw size={12} className={syncing ? 'p-spin' : undefined} />
-                    <span>{syncing ? '重试中' : '重试'}</span>
-                  </button>
+              {syncError && !syncAlertDismissed && (filtered.length > 0 || (sourceFilter.all ? 'all' : sourceFilter.tags[0]) !== 'online') && (
+                <div className="wp-sync-alert" role="status" aria-live="polite">
+                  <div className="wp-sync-alert-copy" title={syncError}>
+                    <WifiOff size={14} className="wp-sync-alert-icon" aria-hidden="true" />
+                    <span>当前网络离线或同步暂不可用，正在展示内置阵容快照</span>
+                  </div>
+                  <div className="wp-sync-alert-actions">
+                    <button
+                      type="button"
+                      className="d-button d-small wp-sync-retry-btn"
+                      disabled={syncing}
+                      onClick={() => void refreshPlaza(false)}
+                    >
+                      <RefreshCw size={12} className={syncing ? 'p-spin' : undefined} />
+                      <span>{syncing ? '重试中…' : '重试同步'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="wp-sync-close-btn"
+                      aria-label="关闭离线提示"
+                      title="关闭提示"
+                      onClick={() => setSyncAlertDismissed(true)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
                 </div>
               )}
               {visibleFiltered.map((ev, index) => (
@@ -2945,6 +2970,9 @@ export function PlazaApp() {
           onClose={() => setOpBanModalOpen(false)}
         >
           <div className="d-ban-op-modal wp-op-ban-modal">
+            <p className="wp-op-ban-note">
+              当前收录 {plazaBanOperators.length} 名可禁常规干员（不含 2 名免禁特殊单位），支持按名称、拼音、俗称或所属盟约筛选。
+            </p>
             <div className="d-ban-op-modal-tools">
               <label className="d-ban-op-search">
                 <Search size={13} />

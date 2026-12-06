@@ -267,7 +267,10 @@ function bossSection(
         return `<div class="damage is-elim" data-seat="${s.seat}" data-elim="true"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="damage-elim-status">R${s.eliminatedRound}阵亡 · 未参战</span></div>`;
       }
       const dmgDisplay = formatBossDamageMetric(s.damage, s.lowerBound);
-      return `<div class="damage" data-seat="${s.seat}"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" style="background:${color}" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="track${s.share === null ? ' missing' : ''}" aria-hidden="true">${s.share === null ? '' : `<i style="width:${Math.min(100, s.share).toFixed(1)}%;background:${color}"></i>`}</span><span class="share">${html(s.shareText)}</span><strong>${html(dmgDisplay)}</strong></div>`;
+      const underlineHtml = s.share === null
+        ? ''
+        : `<span class="damage-underline" aria-hidden="true"><i style="width:${Math.min(100, s.share).toFixed(1)}%;background:${color}"></i></span>`;
+      return `<div class="damage" data-seat="${s.seat}"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" style="background:${color}" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="share">${html(s.shareText)}</span><strong>${html(dmgDisplay)}</strong>${underlineHtml}</div>`;
     }).join('');
 
     return `<article class="boss-wave${ops.length ? ' has-ops' : ''}"><header><h3><span class="wave-no">R${w.number}</span>${html(w.name)}${w.defeated ? '<small class="win-mark">已击破</small>' : ''}</h3><span>全队总伤 <strong>${html(formatBossDamageMetric(w.total))}</strong></span></header>
@@ -287,7 +290,11 @@ function telemetrySection(
   if (!r.telemetryOperators?.length) return '';
   const selfSeat = r.players.find(p => p.self)?.seat ?? null;
   const showChannels = r.telemetryOperators.some(op => op.channelsText && op.channelsText !== '—');
-  return `<section>${sectionHead(sectionNumber, '干员伤害统计明细', '按局内实际交战帧计算秒伤，自动排除暂停与倍速影响')}<table class="tele-table" aria-label="干员伤害统计明细">
+  const baseNote = '按局内实际交战帧计算秒伤，自动排除暂停与倍速影响';
+  const note = r.telemetryStageDeviceDamage > 0 && r.telemetryStageDeviceText
+    ? `${baseNote} · 另含场地/策略伤害 ${r.telemetryStageDeviceText}`
+    : baseNote;
+  return `<section>${sectionHead(sectionNumber, '干员伤害统计明细', note)}<table class="tele-table" aria-label="干员伤害统计明细">
 <thead><tr><th scope="col">干员</th>${showChannels ? '<th scope="col" class="tele-chan">属性构成</th>' : ''}<th scope="col">输出占比</th><th scope="col">激战秒伤</th><th scope="col">累计输出</th></tr></thead>
 <tbody>${r.telemetryOperators.map(op => {
     const barColor = op.seat ? resolveSeatChartColor(chart, op.seat, selfSeat === op.seat) : chart.series[0];

@@ -482,6 +482,67 @@ html[data-theme="protocol"] .d-comments-badge {
   border-color: var(--tt-accent-border);
   color: var(--tt-accent);
 }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-phase-header {
+  background: var(--tt-topbar);
+  border-bottom-color: var(--tt-line);
+}
+html[data-theme="protocol"] .d-guide-grid .d-phase-panel {
+  background:
+    var(--protocol-dots),
+    repeating-radial-gradient(ellipse at 10% 75%, transparent 0 26px, rgba(29, 226, 176, 0.04) 27px, transparent 28px 40px),
+    linear-gradient(145deg, #112327 0 58%, rgba(29, 226, 176, 0.38) 58% calc(58% + 1.5px), var(--tt-canvas) calc(58% + 1.5px));
+  border-right-color: var(--tt-line);
+}
+html[data-theme="ursus"] .d-guide-grid .d-phase-panel {
+  background:
+    var(--protocol-dots),
+    repeating-radial-gradient(ellipse at 10% 75%, transparent 0 26px, rgba(242, 155, 36, 0.04) 27px, transparent 28px 40px),
+    linear-gradient(145deg, #211815 0 58%, rgba(242, 155, 36, 0.34) 58% calc(58% + 1.5px), var(--tt-canvas) calc(58% + 1.5px));
+  border-right-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-phase-name .d-muted {
+  background: var(--tt-surface);
+  border-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html[data-theme="protocol"] .d-round-head > .chamfer-box {
+  background: var(--tt-accent);
+}
+html[data-theme="protocol"] .d-round-head > .chamfer-box :is(small, strong, strong span) {
+  color: var(--tt-accent-fg);
+}
+html[data-theme="protocol"] .d-guide .hazard-stripe {
+  background: repeating-linear-gradient(-45deg, rgba(29, 226, 176, 0.46) 0 4px, transparent 4px 8px);
+}
+html[data-theme="ursus"] .d-guide .hazard-stripe {
+  background: repeating-linear-gradient(-45deg, rgba(242, 155, 36, 0.42) 0 4px, transparent 4px 8px);
+}
+html[data-theme="protocol"] .d-guide .d-button.d-primary,
+html[data-theme="protocol"] .d-guide .d-round-controls .d-primary {
+  background: var(--tt-accent);
+  border-color: var(--tt-accent);
+  color: var(--tt-accent-fg);
+}
+html[data-theme="protocol"] .d-guide .d-button.d-primary:hover:not(:disabled),
+html[data-theme="protocol"] .d-guide .d-round-controls .d-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tt-accent) 84%, #ffffff);
+  border-color: color-mix(in srgb, var(--tt-accent) 84%, #ffffff);
+  color: var(--tt-accent-fg);
+}
+html[data-theme="protocol"] .d-field-ops .d-deploy-card:hover,
+html[data-theme="protocol"] .d-field-ops .d-deploy-card:focus-visible,
+html[data-theme="protocol"] .d-field-ops .d-deploy-card.is-focused {
+  border-color: var(--tt-accent);
+}
+html[data-theme="protocol"] .d-field-ops .d-deploy-card.is-focused {
+  box-shadow: 0 0 0 1px rgba(29, 226, 176, 0.45), inset 0 0 18px rgba(29, 226, 176, 0.14);
+}
+html[data-theme="protocol"] .d-comments-panel {
+  border-left-color: var(--tt-accent);
+}
+html[data-theme="protocol"] .d-comments-input:focus {
+  border-color: var(--tt-accent);
+}
 /* 01 全局思路与运营详情弹窗 + 04 2D 站位图表面统一 */
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-strategy-modal-hero {
   border-bottom-color: var(--tt-line);
@@ -630,6 +691,50 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .w-view-tab.is-active {
   background: var(--tt-brand);
   border-color: var(--tt-accent);
   color: var(--tt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-ban-sim-box {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-ban-sim-head {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-ban-chip {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-elevated);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-ban-chip:hover {
+  border-color: var(--tt-accent);
+  background: var(--tt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-ban-chip[aria-pressed="true"] {
+  border-color: var(--tt-danger);
+  background: var(--tt-danger-soft);
+  color: #ffd4cc;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-preview-reasons {
+  background: var(--tt-surface-2);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-infographic-bar,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-infographic-controls {
+  background: var(--tt-surface-2);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-infographic-stage {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-template-card {
+  background: var(--tt-surface-2);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .w-template-card:hover {
+  background: var(--tt-elevated);
+  border-color: var(--tt-accent);
 }
 
 /* ==================== DOMAIN 03: BATTLE REPORTS, PC LITE & MUMU DRAWER ==================== */
@@ -1322,6 +1427,194 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .p-auth-head,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-head {
   background: var(--tt-topbar);
   border-bottom: 1px solid var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-modal-sub {
+  color: var(--tt-text-muted);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-close-btn {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-close-btn:hover {
+  border-color: var(--tt-accent);
+  background: var(--tt-surface-2);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-tabs {
+  background: var(--tt-surface-2);
+  border-bottom-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-tabs button {
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-tabs button:hover {
+  color: var(--tt-text);
+  background: var(--tt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-auth-gate {
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-auth-gate strong {
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-auth-gate p,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-empty-state,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-form-foot small {
+  color: var(--tt-text-muted);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-field label {
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-field input[type="text"],
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-field textarea,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-admin-row input {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-field input[type="text"]:focus,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-field textarea:focus,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-admin-row input:focus {
+  border-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-cat-btn small {
+  color: var(--tt-text-muted);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-att-empty {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+  color: var(--tt-text-muted);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-att-card {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-att-foot {
+  border-top-color: var(--tt-line-soft);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-form-foot {
+  border-top-color: var(--tt-line-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-status-filters button {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-status-filters button:hover {
+  border-color: var(--tt-accent);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-status-filters button.is-active {
+  border-color: var(--tt-accent);
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-upload-bar {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-accent-soft);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-progress-fill {
+  background: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-reply-box {
+  border-left-color: var(--tt-accent);
+  background: var(--tt-accent-soft);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-admin-panel {
+  border-top-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-admin-status-pills {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .ft-modal-card .ft-admin-status-pills button {
+  color: var(--tt-text-sec);
+}
+
+/* LAN / USB Second Screen Dialog (Protocol Teal-Emerald & Ursus Warm Amber) */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-status-card {
+  background: var(--tt-elevated);
+  border-top-color: var(--tt-line);
+  border-right-color: var(--tt-line);
+  border-bottom-color: var(--tt-line);
+  border-left-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-status-card.is-live {
+  background: linear-gradient(90deg, var(--tt-accent-soft) 0%, var(--tt-elevated) 55%);
+  border-left-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-status-title,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-usb-title {
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-pair-card {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-addr-code,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-usb-icon {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-pin-box {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-pin-label {
+  color: var(--tt-text-sec);
+}
+html[data-theme="protocol"] .d-lan-pin-code {
+  color: #1de2b0;
+}
+html[data-theme="ursus"] .d-lan-pin-code {
+  color: #ffba49;
+}
+html[data-theme="protocol"] .d-lan-dialog .d-primary {
+  background: var(--tt-accent);
+  border-color: var(--tt-accent);
+  color: var(--tt-accent-fg);
+}
+html[data-theme="protocol"] .d-lan-dialog .d-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tt-accent) 84%, #ffffff);
+  border-color: color-mix(in srgb, var(--tt-accent) 84%, #ffffff);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-usb-card {
+  background: var(--tt-canvas);
+  border-top-color: var(--tt-line);
+  border-right-color: var(--tt-line);
+  border-bottom-color: var(--tt-line);
+  border-left-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-usb-card[data-tone="ready"] {
+  border-left-color: #34d399;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-usb-card[data-tone="unauthorized"] {
+  border-left-color: #fbbf24;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-usb-card[data-tone="error"] {
+  border-left-color: var(--tt-danger);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-usb-steps {
+  border-top-color: var(--tt-line-soft);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-step-tag.is-primary {
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-step-tag.is-secondary {
+  color: var(--tt-info);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-inline-code {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-foot-icon {
+  color: var(--tt-text-muted);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-verbar,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-size,

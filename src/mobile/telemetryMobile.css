@@ -57,13 +57,75 @@
   padding: 0 8px;
   gap: 6px;
 }
+.mlite-root .mlite-brand {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mlite-root .mlite-brand-chip {
+  flex: none;
+}
+.mlite-root .mlite-brand-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .mlite-root .mlite-topbar-actions {
   gap: 5px;
+  flex: 0 0 auto;
+}
+.mlite-root .mlite-update-label-short {
+  display: none;
+}
+.mlite-root .mlite-top-btn.is-hot-update .m-menu-dot {
+  display: none;
 }
 .mlite-root .mlite-top-btn.is-lan.is-connected {
   border-color: rgba(34, 211, 238, 0.72);
   background: rgba(34, 211, 238, 0.16);
   color: #67e8f9;
+}
+@media (max-width: 440px) {
+  .mlite-root .mlite-topbar {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .mlite-root .mlite-brand {
+    gap: 4px;
+  }
+  .mlite-root .mlite-brand-chip {
+    padding: 1px 4px;
+    font-size: 9px;
+    letter-spacing: 0.04em;
+  }
+  .mlite-root .mlite-brand-name {
+    font-size: 12px;
+    letter-spacing: 0;
+  }
+  .mlite-root .mlite-topbar-actions {
+    gap: 3px;
+  }
+  .mlite-root .mlite-top-btn {
+    padding: 0 5px;
+    gap: 2.5px;
+    font-size: 10.5px;
+  }
+  .mlite-root .mlite-top-btn svg {
+    width: 11px;
+    height: 11px;
+    flex-shrink: 0;
+  }
+  .mlite-root .mlite-update-label-full {
+    display: none;
+  }
+  .mlite-root .mlite-update-label-short {
+    display: inline;
+  }
+  .mlite-root .mlite-top-btn.is-hot-update .m-menu-dot {
+    display: block;
+    top: 2px;
+    right: 2px;
+    width: 5px;
+    height: 5px;
+  }
 }
 .mlite-root .m-capture-bar {
   padding: 6px 9px;
@@ -810,8 +872,7 @@
 .mlite-root .m-lan-modal *::after {
   box-sizing: border-box;
 }
-.mlite-root .m-lan-modal button,
-.mlite-root .m-lan-modal input {
+:where(.mlite-root .m-lan-modal button, .mlite-root .m-lan-modal input) {
   font: inherit;
 }
 .mlite-root .m-lan-modal button {
@@ -851,7 +912,7 @@
   padding: 4px 6px;
   border: 0;
   border-radius: 2px;
-  font-size: clamp(10.5px, 3vw, 11.5px);
+  font-size: clamp(11px, 3.1vw, 12px);
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
@@ -860,20 +921,40 @@
   background: transparent;
   color: #94a3b8;
 }
-@media (max-width: 380px) {
-  :where(.mlite-root .m-lan-modal) .m-lan-role-tab {
-    padding: 4px 4px;
-    font-size: 10.5px;
-  }
-}
 :where(.mlite-root .m-lan-modal) .m-lan-role-tab[aria-selected="true"] {
   background: rgba(34, 211, 238, 0.16);
   color: #67e8f9;
 }
-:where(.mlite-root .m-lan-modal) .m-lan-usb-btn {
+:where(.mlite-root .m-lan-modal) .m-primary,
+:where(.mlite-root .m-lan-modal) .m-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+}
+:where(.mlite-root .m-lan-modal) .m-primary {
+  border: 1px solid #22d3ee;
+  background: #22d3ee;
+  color: #061318;
+  font-weight: 800;
+}
+:where(.mlite-root .m-lan-modal) .m-secondary {
+  border: 1px solid #33465e;
+  background: #152130;
+  color: #e2e8f0;
+}
+:where(.mlite-root .m-lan-modal) button.m-lan-usb-btn {
   min-height: 36px;
   padding: 4px 10px;
   font-size: 11.5px;
+  line-height: 1.25;
   border-radius: 999px;
   white-space: nowrap;
   border-color: rgba(34, 211, 238, 0.45);
@@ -893,37 +974,218 @@
 :where(.mlite-root .m-lan-modal) .m-lan-host-status.is-active {
   border-left-color: #34d399;
 }
+:where(.mlite-root .m-lan-modal) .m-lan-host-status-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-status-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-status-title > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:where(.mlite-root .m-lan-modal) button.m-lan-host-toggle-btn {
+  min-height: 34px;
+  padding: 4px 11px;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 :where(.mlite-root .m-lan-modal) .m-lan-host-box {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   padding: 9px 10px;
   background: #0c1118;
   border: 1px solid #232d3b;
   border-radius: 2px;
+  min-width: 0;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-addr-col {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-ip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
 }
 :where(.mlite-root .m-lan-modal) .m-lan-pin-box {
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 3px;
+  gap: 4px;
   padding: 6px 10px;
   background: rgba(34, 211, 238, 0.08);
   border: 1px solid rgba(34, 211, 238, 0.38);
   border-radius: 2px;
+  min-width: 0;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-pin-meta {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-pin-label {
+  font-size: 11px;
+  line-height: 1.2;
+  color: #cbd5e1;
+  white-space: nowrap;
 }
 :where(.mlite-root .m-lan-modal) .m-lan-pin-code {
   font-size: 18px;
+  line-height: 1.15;
   letter-spacing: 0.14em;
   font-family: var(--font-mono);
   color: #22d3ee;
+  white-space: nowrap;
 }
-:where(.mlite-root .m-lan-modal) .m-lan-ip-btn {
-  min-height: 28px;
+:where(.mlite-root .m-lan-modal) button.m-lan-pin-refresh {
+  min-height: 26px;
   padding: 2px 8px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+:where(.mlite-root .m-lan-modal) button.m-lan-ip-btn {
+  min-height: 30px;
+  padding: 3px 9px;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.25;
   font-family: var(--font-mono);
   color: #67e8f9;
+  max-width: 100%;
+  min-width: 0;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-ip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-ip-copied {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  color: #34d399;
+  white-space: nowrap;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-box.is-modal-stack {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-box.is-modal-stack .m-lan-ip-list {
+  flex-direction: column;
+  gap: 6px;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-box.is-modal-stack button.m-lan-ip-btn {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  justify-content: flex-start;
+  font-size: clamp(13px, 3.8vw, 15px);
+  white-space: nowrap;
+  overflow: hidden;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-box.is-modal-stack .m-lan-pin-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 11px;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-box.is-modal-stack .m-lan-pin-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-box.is-modal-stack .m-lan-pin-code {
+  font-size: 19px;
+  letter-spacing: 0.16em;
+}
+:where(.mlite-root .m-lan-modal) .m-lan-host-box.is-modal-stack button.m-lan-pin-refresh {
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+}
+@media (max-width: 480px) {
+  :where(.mlite-root .m-lan-modal) .m-lan-host-box {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  :where(.mlite-root .m-lan-modal) .m-lan-host-box .m-lan-ip-list {
+    flex-direction: column;
+    gap: 6px;
+  }
+  :where(.mlite-root .m-lan-modal) .m-lan-host-box button.m-lan-ip-btn {
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 10px;
+    justify-content: flex-start;
+    font-size: clamp(13px, 3.8vw, 15px);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  :where(.mlite-root .m-lan-modal) .m-lan-host-box .m-lan-pin-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 11px;
+  }
+  :where(.mlite-root .m-lan-modal) .m-lan-host-box .m-lan-pin-meta {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  :where(.mlite-root .m-lan-modal) .m-lan-host-box .m-lan-pin-code {
+    font-size: 19px;
+    letter-spacing: 0.16em;
+  }
+  :where(.mlite-root .m-lan-modal) .m-lan-host-box button.m-lan-pin-refresh {
+    min-height: 30px;
+    padding: 3px 10px;
+    font-size: 11.5px;
+  }
+}
+@media (max-width: 400px) {
+  .mlite-root .m-modal-backdrop {
+    padding: 10px;
+  }
+  .mlite-root .m-confirm.m-lan-modal {
+    padding: 12px;
+  }
+  :where(.mlite-root .m-lan-modal) .m-card {
+    padding: 10px;
+  }
+  :where(.mlite-root .m-lan-modal) .m-lan-role-tab {
+    padding: 4px 3px;
+    font-size: 11px;
+    letter-spacing: -0.015em;
+  }
+  :where(.mlite-root .m-lan-modal) button.m-lan-host-toggle-btn {
+    padding: 4px 9px;
+    font-size: 11.5px;
+  }
 }
 :where(.mlite-root .m-lan-modal) .m-text-button {
   display: inline-flex;
@@ -986,31 +1248,6 @@
   font-size: 11.5px;
   line-height: 1.45;
   overflow-wrap: anywhere;
-}
-:where(.mlite-root .m-lan-modal) .m-primary,
-:where(.mlite-root .m-lan-modal) .m-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 38px;
-  padding: 7px 12px;
-  border-radius: 5px;
-  font-size: 12.5px;
-  font-weight: 700;
-  line-height: 1.3;
-  text-align: center;
-}
-:where(.mlite-root .m-lan-modal) .m-primary {
-  border: 1px solid #22d3ee;
-  background: #22d3ee;
-  color: #061318;
-  font-weight: 800;
-}
-:where(.mlite-root .m-lan-modal) .m-secondary {
-  border: 1px solid #33465e;
-  background: #152130;
-  color: #e2e8f0;
 }
 :where(.mlite-root .m-lan-modal) .m-two-buttons {
   display: flex;

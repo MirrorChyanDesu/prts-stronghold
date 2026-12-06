@@ -48,6 +48,26 @@ export function SeatTelemetryStrip({
       ? report.rounds
       : report.rounds.filter(r => r.number === effectiveRound);
 
+    const allLeakedRounds = new Set<number>();
+    for (const r of targetRounds) {
+      if (r.allPlayersLeaked) {
+        allLeakedRounds.add(r.number);
+        continue;
+      }
+      if (r.assistsStatus === 'skipped') {
+        const aliveSeats = seats.filter(id => {
+          const el = report.eliminated[id];
+          return el === undefined || r.number <= el;
+        });
+        if (
+          aliveSeats.length > 0
+          && aliveSeats.every(id => (roundMetrics(r, id, report.self)[0]?.value ?? 0) > 0)
+        ) {
+          allLeakedRounds.add(r.number);
+        }
+      }
+    }
+
     const list = seats.map(s => {
       const lineup = report.lineups[s];
       const hp = report.hp[s];
@@ -59,7 +79,7 @@ export function SeatTelemetryStrip({
         if (elim !== undefined && r.number > elim) continue;
         const [lk, as] = roundMetrics(r, s, report.self);
         const rLeak = lk?.value ?? 0;
-        const rEsc = r.allPlayersLeaked && r.uncoveredLeaks[s] === undefined
+        const rEsc = allLeakedRounds.has(r.number) && r.uncoveredLeaks[s] === undefined
           ? rLeak
           : Math.min(rLeak, r.uncoveredLeaks[s] ?? 0);
         leaks += rLeak;

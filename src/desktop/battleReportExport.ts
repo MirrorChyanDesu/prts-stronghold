@@ -100,7 +100,12 @@ function describeRound(row: BattleRound, report: BattleReport, live: boolean) {
   const disputedClean = outcome.tone === 'clean' && (gross?.value ?? 0) > 0;
   const tone = disputedClean ? 'unknown' : outcome.tone;
   const remaining = sum(Object.values(row.uncoveredLeaks));
-  const net: LaneMetric = row.uncoveredStatus === 'reported' ? exact(remaining) : tone === 'clean' ? exact(0)
+  const hasUncoveredBreakdown = Object.keys(row.uncoveredLeaks).length > 0;
+  const skippedAllLeakedNoBreakdown = (row.allPlayersLeaked || (row.assistsStatus === 'skipped' && tone === 'breached'))
+    && !hasUncoveredBreakdown;
+  const net: LaneMetric = skippedAllLeakedNoBreakdown
+    ? (gross?.quality === 'partial' ? { ...gross, quality: 'minimum' } : gross)
+    : row.uncoveredStatus === 'reported' ? exact(remaining) : tone === 'clean' ? exact(0)
     : skippedInferred ? { value: row.selfLeaks!, quality: 'minimum' }
     : row.assistsStatus === 'skipped' || tone === 'breached' ? gross?.quality === 'partial' ? { ...gross, quality: 'minimum' } : gross
     : remaining > 0 ? { value: remaining, quality: 'minimum' } : undefined;
@@ -332,11 +337,17 @@ export function summarizeBattleReport(
   const midstream = report.telemetry?.coverage === 'midstream';
   const allTeleOps = [...(report.telemetry?.operators ?? [])]
     .sort((a, b) => b.totalDamage - a.totalDamage || b.healing - a.healing);
-  const teleTotalSum = allTeleOps.reduce((sum, item) => sum + item.totalDamage, 0);
+  // 与实时「伤害统计」面板严格统一口径：干员输出占比统一以全量干员总伤害之和为分母，不含场地/策略装置伤害。
+  const allOperatorDamageSum = allTeleOps.reduce((acc, item) => acc + Math.max(0, item.totalDamage), 0);
+  const telemetryStageDeviceDamage = (report.telemetry?.stageDevices ?? [])
+    .reduce((acc, dev) => acc + Math.max(0, dev.totalDamage), 0);
+  const telemetryStageDeviceText = telemetryStageDeviceDamage > 0
+    ? formatTelemetryTotal(telemetryStageDeviceDamage, midstream)
+    : '';
   const telemetryOperators = allTeleOps.slice(0, 16).map(op => {
-    const effectiveShare = op.shareRatio > 0
-      ? op.shareRatio
-      : (teleTotalSum > 0 ? op.totalDamage / teleTotalSum : 0);
+    const effectiveShare = allOperatorDamageSum > 0
+      ? op.totalDamage / allOperatorDamageSum
+      : 0;
     return {
       name: op.name,
       seat: op.seat,
@@ -361,7 +372,7 @@ export function summarizeBattleReport(
     : '卫戍协议 · 局内详情战报';
   return { title, name: entry.label, difficulty: report.difficulty || '', start: localTime(new Date(entry.seenAt)), exported: localTime(at),
     filename: `${brand.exportPrefix}_${safeName}_${year}${month}${day}-${hour}${minute}`, rounds, bosses, hasPartial,
-    solo, soloStage, telemetryOperators,
+    solo, soloStage, telemetryOperators, telemetryStageDeviceDamage, telemetryStageDeviceText,
     players: players.map(p => ({ ...p, top: most > 0 && p.helps?.value === most ? (allHelpsKnown ? '协防最多' : '已记录协防最多') : '' })),
     clean: rounds.filter(row => row.tone === 'clean').length, gross, helps, net };
 }

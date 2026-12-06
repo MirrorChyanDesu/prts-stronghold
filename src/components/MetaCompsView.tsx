@@ -14,7 +14,7 @@ import type { PlazaSession } from '../shared/plazaApi';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { matchesOperatorQuery } from '../data/operatorSearchAlias';
-import { ROMAN_TIER } from '../data/pactEncyclopedia';
+import { PACT_OPERATORS, ROMAN_TIER } from '../data/pactEncyclopedia';
 import {
   CURRENT_SEQUENCE_ID,
   SEQUENCE_OPTIONS,
@@ -351,6 +351,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
     () => VISIBLE_BAN_OPERATORS.filter(op => op.isPureSecondary).length,
     [],
   );
+  const exemptBanOpCount = Math.max(0, PACT_OPERATORS.length - VISIBLE_BAN_OPERATORS.length);
   const filteredModalOperators = useMemo(() => {
     const q = opModalQuery.trim();
     return VISIBLE_BAN_OPERATORS.filter(op => {
@@ -361,6 +362,22 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
       return true;
     });
   }, [bannedOpNormSet, opModalQuery, opModalTab, opModalTier]);
+  const fallbackModalOperators = useMemo(() => {
+    const q = opModalQuery.trim();
+    if (!q || opModalTab === 'all' || filteredModalOperators.length > 0) {
+      return { ops: [] as typeof VISIBLE_BAN_OPERATORS, crossTier: false };
+    }
+    const sameTier = VISIBLE_BAN_OPERATORS.filter(op => {
+      if (opModalTier !== 'all' && op.tier !== opModalTier) return false;
+      return matchesOperatorQuery(op.searchIndex, q, op.charId);
+    });
+    if (sameTier.length > 0) return { ops: sameTier, crossTier: false };
+    if (opModalTier !== 'all') {
+      const anyTier = VISIBLE_BAN_OPERATORS.filter(op => matchesOperatorQuery(op.searchIndex, q, op.charId));
+      if (anyTier.length > 0) return { ops: anyTier, crossTier: true };
+    }
+    return { ops: [] as typeof VISIBLE_BAN_OPERATORS, crossTier: false };
+  }, [filteredModalOperators.length, opModalQuery, opModalTab, opModalTier]);
   const reset = async () => {
     try { await onClearBans(); setDialog(null); setResetError(''); }
     catch { setResetError('重置未完成，请重试。'); }
@@ -486,7 +503,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                 type="button"
                 className="d-op-ban-pick-btn"
                 onClick={() => {
-                  setOpModalTab(classifiedBannedOps.all.length > 0 ? 'banned' : 'all');
+                  setOpModalTab('all');
                   setOpModalTier('all');
                   setOpModalQuery('');
                   setDialog('operators');
@@ -522,7 +539,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                     }}
                     title={`核心盟约连带禁用：${classifiedBannedOps.implied.slice(0, 12).join('、')}${classifiedBannedOps.implied.length > 12 ? '…' : ''}`}
                   >
-                    + 其余 {classifiedBannedOps.implied.length} 名核心盟约连带干员（点「全部」查看）
+                    + 其余 {classifiedBannedOps.implied.length} 名核心盟约连带干员（点击查看已禁用）
                   </button>
                 )}
                 {classifiedBannedOps.all.length === 0 && (
@@ -1036,6 +1053,11 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
     {dialog === 'operators' && (
       <DesktopDialog title={`本局禁用干员（已禁 ${classifiedBannedOps.all.length} / ${VISIBLE_BAN_OPERATORS.length}）`} onClose={() => setDialog(null)}>
         <div className="d-ban-op-modal">
+          <p className="d-muted d-ban-op-modal-note">
+            可单卡禁选常规干员 {VISIBLE_BAN_OPERATORS.length} 名
+            {exemptBanOpCount > 0 ? `（不含 ${exemptBanOpCount} 名免禁特殊单位）` : ''}
+            ；点选干员卡片即可切换本局禁用状态。
+          </p>
           <div className="d-ban-op-modal-tools">
             <label className="d-ban-op-search">
               <Search size={13} aria-hidden="true" />
@@ -1080,7 +1102,24 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
             </div>
           </div>
           <div className="d-ban-operator-grid">
-            {filteredModalOperators.map(op => {
+            {filteredModalOperators.length === 0 && fallbackModalOperators.ops.length > 0 && (
+              <div className="d-ban-op-fallback-bar" role="status">
+                <span>
+                  「{opModalTab === 'banned' ? '已禁用' : '纯附加'}」中未命中「{opModalQuery.trim()}」，已自动展示全池匹配（{fallbackModalOperators.ops.length} 名）
+                </span>
+                <button
+                  type="button"
+                  className="d-button d-small"
+                  onClick={() => {
+                    setOpModalTab('all');
+                    if (fallbackModalOperators.crossTier) setOpModalTier('all');
+                  }}
+                >
+                  切至「全部 {VISIBLE_BAN_OPERATORS.length}」
+                </button>
+              </div>
+            )}
+            {(filteredModalOperators.length > 0 ? filteredModalOperators : fallbackModalOperators.ops).map(op => {
               const norm = normalizeBanOperatorName(op.name) || op.name;
               const isBanned = bannedOpNormSet.has(norm);
               return (
@@ -1102,10 +1141,10 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                 </button>
               );
             })}
-            {filteredModalOperators.length === 0 && (
+            {filteredModalOperators.length === 0 && fallbackModalOperators.ops.length === 0 && (
               <p className="d-muted d-ban-op-empty">
                 {opModalTab === 'banned' && classifiedBannedOps.all.length === 0
-                  ? '本局暂无已禁用干员，切换「纯附加」或「全部 142」手动标记。'
+                  ? `本局暂无已禁用干员，切换「纯附加」或「全部 ${VISIBLE_BAN_OPERATORS.length}」手动标记。`
                   : '未找到匹配的干员，请调整关键词或筛选条件。'}
               </p>
             )}

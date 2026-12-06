@@ -274,19 +274,19 @@
   position: relative;
   display: flex;
   align-items: center;
-  flex: 0 1 230px;
-  min-width: 145px;
+  flex: 0 1 248px;
+  min-width: 196px;
 }
 
 .w-title-wrap .w-title-input {
   width: 100%;
   font-weight: 700;
-  padding-right: 22px;
+  padding-right: 26px;
 }
 
 .w-req-dot {
   position: absolute;
-  right: 7px;
+  right: 9px;
   color: var(--w-red);
   font-weight: 800;
   pointer-events: none;
@@ -1779,16 +1779,39 @@
   max-width: 92vw;
 }
 
+.desktop-dialog:has(.w-infographic-modal) {
+  height: min(88vh, 840px);
+  max-height: min(88vh, 840px);
+  overflow: hidden;
+}
+
+.desktop-dialog:has(.w-infographic-modal) > header {
+  flex-shrink: 0;
+}
+
+.desktop-dialog:has(.w-infographic-modal) .d-dialog-content {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 10px 14px;
+}
+
 .w-infographic-modal {
   width: 100%;
   max-width: 100%;
-  max-height: 82vh;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: min(88vh, 840px);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  overflow: hidden;
 }
 
 .w-infographic-bar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1832,6 +1855,7 @@
 }
 
 .w-infographic-error {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1845,13 +1869,14 @@
 }
 
 .w-infographic-controls {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 14px;
   padding: 6px 10px;
   border: 1px solid var(--w-line);
-  background: #0d1118;
+  background: var(--w-bg, #0d1118);
   border-radius: 2px;
   font-size: 11.5px;
 }
@@ -1869,27 +1894,28 @@
 }
 
 .w-infographic-stage {
-  flex: 1 1 auto;
-  min-height: 280px;
-  max-height: 58vh;
+  flex: 1 1 0;
+  min-height: 140px;
+  max-height: none;
   overflow: auto;
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--w-line);
-  background: #0a0c10;
+  background: var(--w-bg, #0a0c10);
   border-radius: 2px;
 }
 
 .w-infographic-stage img {
   max-width: 100%;
   height: auto;
-  border: 1px solid #2a3342;
+  border: 1px solid var(--w-line, #2a3342);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
 }
 
 .w-infographic-actions {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3904,8 +3930,8 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  background: #0b0c0e;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--w-bg, #0b0c0e);
+  border: 1px solid var(--w-line, rgba(255, 255, 255, 0.14));
   border-radius: 2px;
 }
 
@@ -3916,7 +3942,7 @@
   gap: 8px;
   font-size: 12px;
   font-weight: 700;
-  color: #00e5ff;
+  color: var(--w-cyan, #00e5ff);
 }
 
 .w-ban-sim-chips {
@@ -3952,8 +3978,8 @@
 
 .w-preview-reasons {
   padding: 8px 10px;
-  background: #131519;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--w-card, #131519);
+  border: 1px solid var(--w-line, rgba(255, 255, 255, 0.12));
   border-radius: 2px;
   font-size: 12px;
 }
@@ -4391,8 +4417,8 @@
   }
 
   .w-title-wrap {
-    flex: 1 1 200px;
-    min-width: 168px;
+    flex: 1 1 224px;
+    min-width: 196px;
   }
 
   .w-topbar-primary .w-seg-btn {

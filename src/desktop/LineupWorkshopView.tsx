@@ -2094,7 +2094,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               value={lineup.title}
               maxLength={28}
               onChange={e => applyEdit(prev => ({ ...prev, title: e.target.value }))}
-              placeholder="输入阵容名称（28 字内，如：不屈阿戈尔 · 乌尔比安）"
+              placeholder="输入阵容名称（28字内，必填）"
               aria-label="阵容标题（必填）"
               required
             />

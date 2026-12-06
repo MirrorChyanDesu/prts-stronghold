@@ -300,11 +300,15 @@ export default function TelemetryMobileApp() {
           {hotUpdateSummary?.hasUpdate && (
             <button
               type="button"
-              className="mlite-top-btn is-alert"
+              className="mlite-top-btn is-alert is-hot-update"
+              title={hotUpdateSummary.label}
+              aria-label={hotUpdateSummary.label}
               onClick={() => setHotUpdateOpenSignal(n => n + 1)}
             >
               <Download size={12} />
-              <span>{hotUpdateSummary.label}</span>
+              <span className="mlite-update-label-full">{hotUpdateSummary.label}</span>
+              <span className="mlite-update-label-short">{hotUpdateSummary.isReady ? '重启' : '更新'}</span>
+              <span className="m-menu-dot" aria-hidden="true" />
             </button>
           )}
           <button

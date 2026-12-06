@@ -670,10 +670,10 @@ export function MobileLanPanel({
           ) : hasHostBridge ? (
             <div style={{ display: 'grid', gap: '8px' }}>
               <div className={`m-lan-host-status${hostActive ? ' is-active' : ''}`}>
-                <div style={{ display: 'grid', gap: '2px' }}>
-                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12.5px' }}>
-                    <Radio size={13} color={hostActive ? '#34d399' : '#94a3b8'} />
-                    {hostActive ? `广播运行中 · 已连 ${hostState?.peerCount ?? 0} 台设备` : '本机副屏广播未开启'}
+                <div className="m-lan-host-status-meta">
+                  <strong className="m-lan-host-status-title">
+                    <Radio size={13} color={hostActive ? '#34d399' : '#94a3b8'} style={{ flexShrink: 0 }} />
+                    <span>{hostActive ? `广播运行中 · 已连 ${hostState?.peerCount ?? 0} 台` : '本机副屏广播未开启'}</span>
                   </strong>
                   <small className="m-muted">
                     {hostActive ? '手机填写下方地址与配对码即可投屏' : '开启后本机将作为局域网战术主机'}
@@ -681,8 +681,7 @@ export function MobileLanPanel({
                 </div>
                 <button
                   type="button"
-                  className={hostActive ? 'm-secondary' : 'm-primary'}
-                  style={{ minHeight: '34px', padding: '4px 12px', fontSize: '12px' }}
+                  className={`${hostActive ? 'm-secondary' : 'm-primary'} m-lan-host-toggle-btn`}
                   onClick={() => toggleHost(!hostActive)}
                 >
                   {hostActive ? '停止广播' : '开启广播'}
@@ -692,11 +691,11 @@ export function MobileLanPanel({
               {hostState?.error && <p className="m-warning" style={{ margin: 0 }}>{hostState.error}</p>}
 
               {hostState && (
-                <div className="m-lan-host-box">
-                  <div style={{ display: 'grid', gap: '5px', minWidth: 0 }}>
+                <div className={`m-lan-host-box${defaultExpanded ? ' is-modal-stack' : ''}`}>
+                  <div className="m-lan-host-addr-col">
                     <small className="m-muted">本机 Wi-Fi / 热点地址（点击复制）</small>
                     {hostState.addresses.length > 0 ? (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                      <div className="m-lan-ip-list">
                         {hostState.addresses.map(ip => {
                           const target = `${ip}:${hostState.port || 39527}`;
                           return (
@@ -704,11 +703,12 @@ export function MobileLanPanel({
                               key={ip}
                               type="button"
                               className="m-secondary m-lan-ip-btn"
+                              title={`点击复制 ${target}`}
                               onClick={() => void copyAddr(target)}
                             >
-                              {copiedAddr === target ? <Check size={11} /> : <Copy size={11} />}
-                              <span>{target}</span>
-                              {copiedAddr === target && <small style={{ color: '#34d399' }}>已复制</small>}
+                              {copiedAddr === target ? <Check size={12} style={{ flexShrink: 0 }} /> : <Copy size={12} style={{ flexShrink: 0 }} />}
+                              <span className="m-lan-ip-text">{target}</span>
+                              {copiedAddr === target && <small className="m-lan-ip-copied">已复制</small>}
                             </button>
                           );
                         })}
@@ -719,17 +719,18 @@ export function MobileLanPanel({
                   </div>
 
                   <div className="m-lan-pin-box">
-                    <small style={{ fontSize: '10px', color: 'var(--text-secondary, #cbd5e1)' }}>配对码</small>
-                    <strong className="m-lan-pin-code">
-                      {hostState.pin || '----'}
-                    </strong>
+                    <div className="m-lan-pin-meta">
+                      <small className="m-lan-pin-label">配对码</small>
+                      <strong className="m-lan-pin-code">
+                        {hostState.pin || '----'}
+                      </strong>
+                    </div>
                     <button
                       type="button"
-                      className="m-secondary"
-                      style={{ minHeight: '24px', padding: '1px 7px', fontSize: '10.5px' }}
+                      className="m-secondary m-lan-pin-refresh"
                       onClick={() => refreshHostPin()}
                     >
-                      <RefreshCw size={10} />换码
+                      <RefreshCw size={11} style={{ flexShrink: 0 }} />换码
                     </button>
                   </div>
                 </div>
