@@ -771,6 +771,184 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .p-comment-counter,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .p-comments-auth-hint {
   color: var(--wpt-text-sec);
 }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-stage-index {
+  color: var(--wp-yellow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-stage-title-group h3 {
+  color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-stage-rounds,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-stage-tier {
+  background: var(--wpt-surface-2);
+  color: var(--wpt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-stage-now {
+  background: var(--wpt-accent-soft);
+  color: var(--wpt-accent);
+  border: 1px solid var(--wpt-accent-border);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-stage-cov {
+  color: var(--wpt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-bench-row {
+  background: var(--wpt-surface);
+  border-color: var(--wpt-line);
+  color: var(--wpt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-badge-core {
+  background: var(--wp-yellow);
+  color: var(--wp-yellow-ink);
+  border-color: var(--wpt-canvas);
+}
+
+/* Detail & Card Covenant Pills (Protocol teal-gold / Ursus warm amber-jade) */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-cov-badge,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wc-cov-pill {
+  background: var(--wpt-canvas);
+  border-color: var(--wpt-line);
+  color: var(--wpt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-cov-badge em {
+  color: var(--wp-yellow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-cov-badge small {
+  color: var(--wpt-text-muted);
+}
+html[data-theme="protocol"] .wd-cov-badge.is-core,
+html[data-theme="protocol"] .wc-cov-pill.is-core {
+  background: rgba(235, 185, 53, 0.12);
+  border-color: rgba(235, 185, 53, 0.48);
+  color: #fae094;
+}
+html[data-theme="protocol"] .wd-cov-badge.is-sub,
+html[data-theme="protocol"] .wc-cov-pill.is-sub {
+  background: rgba(29, 226, 176, 0.11);
+  border-color: rgba(29, 226, 176, 0.44);
+  color: #9af6e0;
+}
+html[data-theme="ursus"] .wd-cov-badge.is-core,
+html[data-theme="ursus"] .wc-cov-pill.is-core {
+  background: rgba(242, 155, 36, 0.14);
+  border-color: rgba(242, 155, 36, 0.52);
+  color: #ffd58c;
+}
+html[data-theme="ursus"] .wd-cov-badge.is-sub,
+html[data-theme="ursus"] .wc-cov-pill.is-sub {
+  background: rgba(56, 132, 136, 0.18);
+  border-color: rgba(126, 196, 188, 0.46);
+  color: #c5e8e3;
+}
+
+/* /comp/:id Stage Operator Horizontal Cards (.wd-op-card) */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-ops-grid.d-field-ops .wd-op-card {
+  background: var(--wpt-surface);
+  border-color: var(--wpt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-ops-grid.d-field-ops .wd-op-card:is(:hover, :focus-visible, .is-focused) {
+  border-color: var(--wpt-accent);
+  box-shadow: 0 0 0 1px var(--wpt-accent-border), 0 6px 16px var(--wpt-shadow);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-art {
+  background: var(--wpt-surface);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-plan-a-fallback {
+  background: radial-gradient(circle at 38% 38%, color-mix(in srgb, var(--operator-tier) 24%, var(--wpt-surface-2)), var(--wpt-surface) 82%);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-tier-inline {
+  background: var(--wpt-canvas);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-caption strong {
+  color: var(--wpt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-caption small {
+  background: var(--wpt-canvas);
+  color: var(--wpt-text);
+  border-color: var(--wpt-line);
+}
+html[data-theme="protocol"] .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-art::after {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(9, 18, 20, 0.08) 0%,
+      rgba(9, 18, 20, 0.24) 22%,
+      rgba(12, 24, 27, 0.8) 38%,
+      rgba(15, 28, 31, 0.96) 50%,
+      rgba(15, 28, 31, 0.99) 62%,
+      #0f1c1f 100%
+    ),
+    linear-gradient(180deg, rgba(9, 18, 20, 0.34) 0%, transparent 28%, rgba(9, 18, 20, 0.34) 100%);
+}
+html[data-theme="ursus"] .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-art::after {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(19, 15, 13, 0.08) 0%,
+      rgba(19, 15, 13, 0.24) 22%,
+      rgba(24, 18, 15, 0.8) 38%,
+      rgba(28, 22, 19, 0.96) 50%,
+      rgba(28, 22, 19, 0.99) 62%,
+      #1c1613 100%
+    ),
+    linear-gradient(180deg, rgba(19, 15, 13, 0.36) 0%, transparent 28%, rgba(19, 15, 13, 0.34) 100%);
+}
+@media (max-width: 720px) {
+  html[data-theme="protocol"] .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-art::after {
+    background:
+      linear-gradient(
+        90deg,
+        rgba(9, 18, 20, 0.08) 0%,
+        rgba(9, 18, 20, 0.28) 18%,
+        rgba(12, 24, 27, 0.84) 34%,
+        rgba(15, 28, 31, 0.97) 46%,
+        #0f1c1f 62%,
+        #0f1c1f 100%
+      ),
+      linear-gradient(180deg, rgba(9, 18, 20, 0.34) 0%, transparent 28%, rgba(9, 18, 20, 0.34) 100%);
+  }
+  html[data-theme="ursus"] .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-art::after {
+    background:
+      linear-gradient(
+        90deg,
+        rgba(19, 15, 13, 0.08) 0%,
+        rgba(19, 15, 13, 0.28) 18%,
+        rgba(24, 18, 15, 0.84) 34%,
+        rgba(28, 22, 19, 0.97) 46%,
+        #1c1613 62%,
+        #1c1613 100%
+      ),
+      linear-gradient(180deg, rgba(19, 15, 13, 0.36) 0%, transparent 28%, rgba(19, 15, 13, 0.34) 100%);
+  }
+}
+html[data-theme="protocol"] .wd-ops-grid.d-field-ops .wd-op-card .ak-cov-pill.is-core {
+  background: rgba(24, 28, 18, 0.92);
+  color: #f7ca4d;
+  border-color: rgba(235, 185, 53, 0.56);
+}
+html[data-theme="protocol"] .wd-ops-grid.d-field-ops .wd-op-card .ak-cov-pill.is-sub {
+  background: rgba(8, 26, 28, 0.94);
+  color: #5ff2c9;
+  border-color: rgba(29, 226, 176, 0.54);
+}
+html[data-theme="protocol"] .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-caption em {
+  background: rgba(9, 18, 20, 0.92);
+  border-color: rgba(235, 185, 53, 0.44);
+  color: #f9d876;
+}
+html[data-theme="ursus"] .wd-ops-grid.d-field-ops .wd-op-card .ak-cov-pill.is-core {
+  background: rgba(34, 21, 12, 0.94);
+  color: #ffc76b;
+  border-color: rgba(242, 155, 36, 0.58);
+}
+html[data-theme="ursus"] .wd-ops-grid.d-field-ops .wd-op-card .ak-cov-pill.is-sub {
+  background: rgba(22, 26, 24, 0.94);
+  color: #9ad8d1;
+  border-color: rgba(126, 196, 188, 0.52);
+}
+html[data-theme="ursus"] .wd-ops-grid.d-field-ops .wd-op-card .ak-operator-caption em {
+  background: rgba(24, 16, 12, 0.94);
+  border-color: rgba(242, 155, 36, 0.48);
+  color: #ffcf7d;
+}
 
 /* ==================== ONLINE WORKSHOP (.we-*) ==================== */
 html:is([data-theme="protocol"], [data-theme="ursus"]) :is(
@@ -1016,6 +1194,9 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-shell .desktop-dialog
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-share-textarea:focus {
   border-color: var(--wpt-accent);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45), 0 0 0 2px var(--wpt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-share-export-hint {
+  color: var(--wpt-accent);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .p-auth-tabs button[aria-selected="true"] {
   border-color: var(--wpt-accent);

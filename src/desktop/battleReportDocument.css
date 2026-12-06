@@ -83,14 +83,14 @@ thead th { background:var(--panel-inner); color:var(--muted); font-size:12px; fo
 .players tr[data-elim="true"] { opacity:.62; }
 .players thead span,.ratio-base { display:inline-block; white-space:nowrap; }
 .ratio-base { color:var(--muted); font-weight:400; font-size:12px; }
-.identity { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-.identity bdi { min-width:0; font-weight:650; }
+.identity { display:flex; align-items:center; gap:6px; flex-wrap:nowrap; min-width:0; }
+.identity bdi { min-width:0; flex:0 1 auto; max-width:100%; font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .identity-sub { display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-top:5px; }
 .identity-meta { font-size:11px; color:var(--muted); font-weight:500; }
 .player-lineup { display:inline-flex; align-items:center; flex-wrap:wrap; gap:3px; }
 .op-overflow { display:inline-grid; place-items:center; min-width:20px; height:20px; padding:0 4px; border-radius:2px; border:1px solid var(--line-hi); background:var(--panel-inner); color:var(--muted); font:700 10.5px/1 var(--mono); }
-.seat-index { flex:none; padding:0 5px; border-bottom:2px solid var(--seat); background:var(--panel-inner); color:var(--text); font:700 12px/1.5 var(--mono); border-radius:1px; }
-.self-mark,.top-mark,.elim-mark,.win-mark { flex:none; white-space:nowrap; font:650 10.5px/16px var(--sans); padding:0 5px; border-radius:2px; }
+.seat-index { flex:none; flex-shrink:0; white-space:nowrap; padding:0 5px; border-bottom:2px solid var(--seat); background:var(--panel-inner); color:var(--text); font:700 12px/1.5 var(--mono); border-radius:1px; }
+.self-mark,.top-mark,.elim-mark,.win-mark { flex:none; flex-shrink:0; white-space:nowrap; font:650 10.5px/16px var(--sans); padding:0 5px; border-radius:2px; }
 .self-mark { color:var(--stamp-ink); background:var(--yellow); }
 .top-mark { color:var(--blue); border:1px solid color-mix(in srgb, var(--blue) 50%, transparent); background:color-mix(in srgb, var(--blue) 12%, transparent); line-height:14px; }
 .elim-mark { color:var(--red); border:1px solid color-mix(in srgb, var(--red) 50%, transparent); background:color-mix(in srgb, var(--red) 14%, transparent); line-height:14px; }
@@ -138,10 +138,11 @@ thead th { background:var(--panel-inner); color:var(--muted); font-size:12px; fo
 .boss-seat-panel { display:flex; align-items:center; gap:12px; padding:8px 10px; background:var(--panel-inner); border:1px solid var(--line); border-radius:2px; }
 .boss-donut { width:92px; height:92px; flex:none; }
 .boss-seat-list { flex:1; min-width:0; display:grid; gap:4px; }
-.damage { display:grid; grid-template-columns:3.2em minmax(0,1fr) 4em minmax(4.6em,auto); align-items:center; gap:7px; padding:2px 0; }
-.damage-seat { display:flex; align-items:center; gap:5px; }
+.damage { display:grid; grid-template-columns:minmax(5.2em,9.6em) minmax(44px,1fr) 3.6em minmax(4.8em,auto); align-items:center; gap:7px; padding:2px 0; }
+.damage-seat { display:flex; align-items:center; gap:5px; min-width:0; }
+.damage-seat-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .seat-dot { width:7px; height:7px; flex:none; border-radius:1px; background:var(--seat); }
-.share,.damage strong { text-align:right; font-family:var(--mono); }
+.share,.damage strong { text-align:right; font-family:var(--mono); white-space:nowrap; }
 .track { display:block; height:6px; background:var(--surface-hi); border-radius:1px; overflow:hidden; }
 .track i { display:block; height:100%; background:var(--seat); }
 .track.missing { height:0; background:none; border-bottom:1px dashed var(--line); }

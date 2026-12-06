@@ -1,7 +1,7 @@
 import { buildOperatorSearchIndex, matchesOperatorQuery } from '../data/operatorSearchAlias';
 import type { MetaCompGuide } from '../data/strongholdData';
 import { resolveCompSequence, type CompSequenceId } from '../data/seasonMeta';
-import type { CompBanEvaluation } from '../utils/tacticalLogic';
+import { matchesCovenantQuery, type CompBanEvaluation } from '../utils/tacticalLogic';
 
 const FAVORITES_KEY = 'stronghold.comp.favorites.v1';
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -83,8 +83,10 @@ function matchesSearchQuery(comp: MetaCompGuide, query: string): boolean {
   if (comp.title.toLowerCase().includes(q)) return true;
   if (comp.subtitle.toLowerCase().includes(q)) return true;
   if (comp.strategist.toLowerCase().includes(q)) return true;
-  if (comp.covenants.some(c => c.toLowerCase().includes(q))) return true;
-  if (comp.cardCovenants?.some(c => c.toLowerCase().includes(q))) return true;
+  if (comp.covenants.some(c => c.toLowerCase().includes(q) || matchesCovenantQuery(c, q))) return true;
+  if (comp.cardCovenants?.some(c => c.toLowerCase().includes(q) || matchesCovenantQuery(c, q))) return true;
+  const combinedCovenants = [...comp.covenants, ...(comp.cardCovenants ?? [])].join(' ');
+  if (combinedCovenants && matchesCovenantQuery(combinedCovenants, q)) return true;
   if (comp.coverOps?.some(op => matchesOperatorQuery(getOperatorSearchIndex(op), q))) return true;
   for (const phase of comp.phases) {
     if (phase.fieldOperators.some(op => matchesOperatorQuery(getOperatorSearchIndex(op.name), q))) return true;

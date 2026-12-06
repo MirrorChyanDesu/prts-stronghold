@@ -1484,10 +1484,16 @@ export default function MobileApp() {
             )}
             <MobileBossRankCard boss={boss} brand="full" iconClassName="m-enemy-icon" />
             {dispSeats.length > 0 && capRounds.length > 0 && (
-              <section className="mlite-panel" aria-label="本局回合漏兜矩阵">
-                <div className="mlite-panel-head">
-                  <span>// 本局 R01–R{String(capRound).padStart(2, '0')} 回合漏兜矩阵</span>
-                  <span style={{ color: '#94a3b8', fontWeight: 600 }}>漏{cap?.leak?.cumLeaks ?? 0} · 兜{cap?.leak?.cumAssisted ?? 0} · 逃{cap?.leak?.cumEscaped ?? 0}</span>
+              <section className="mlite-panel mlite-matrix-panel" aria-label="本局回合漏兜矩阵">
+                <div className="mlite-panel-head mlite-matrix-head">
+                  <span className="mlite-matrix-title">// R01–R{String(capRound).padStart(2, '0')} 回合漏兜矩阵</span>
+                  <span className="mlite-matrix-summary">
+                    <span className="mlite-matrix-stat">漏{cap?.leak?.cumLeaks ?? 0}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="mlite-matrix-stat">兜{cap?.leak?.cumAssisted ?? 0}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="mlite-matrix-stat">逃{cap?.leak?.cumEscaped ?? 0}</span>
+                  </span>
                 </div>
                 <div style={{ overflowX: 'auto' }}>
                   <table className="mlite-matrix-table">

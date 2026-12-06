@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -10,6 +11,7 @@ import { summarizeBattleReport } from './battleReportExport';
 import { isSeatEliminatedInRound, roundOutcome } from './battleRoundOutcome';
 import { BattleReportTelemetry, CompactOperatorBadge, SeatLineupsStrip } from './BattleReportTelemetry';
 import { BossDamage } from './BattleReportPanels';
+import { NpcapSetupBanner } from './NpcapSetupBanner';
 import { SeatTelemetryStrip } from './SeatTelemetryStrip';
 import {
   formatTelemetryRate,
@@ -81,7 +83,13 @@ test('midstream coverage uses >= lower-bound prefix and seat lineups parse banne
   assert.ok(tele);
   assert.equal(tele.coverage, 'midstream');
   assert.equal(tele.retainedRound, 5);
-  assert.equal(formatTelemetryTotal(85000, true), '≥85,000');
+  assert.equal(formatTelemetryTotal(85000, true), '≥8.5万');
+  assert.equal(formatTelemetryTotal(10000), '1万');
+  assert.equal(formatTelemetryTotal(9999), '9,999');
+  assert.equal(formatTelemetryRate(85000), '8.5万/s');
+  assert.equal(formatTelemetryRate(84000), '8.4万/s');
+  assert.equal(formatTelemetryRate(212000), '21.2万/s');
+  assert.equal(formatTelemetryRate(5420), '5,420 /s');
   assert.equal(formatTelemetryRate(null), '—');
 
   const lineups = readSeatLineups({
@@ -1079,4 +1087,137 @@ test('CompactOperatorBadge falls back to season catalog avatar via charId and Bo
     createElement(BattleReportTelemetry, { report: soloReport }),
   );
   assert.doesNotMatch(teleHtml, /<select[\s>]/);
+});
+
+test('R3-Fix-1: LiteCockpit Boss lowerBound, BossContributionDonut spacing, long-name filter bar, Npcap done copy, and HUD leak contrast/bars', async () => {
+  const cssStub = `export async function load(url, context, nextLoad) {
+    if (url.split('?')[0].endsWith('.css')) return { format: 'module', shortCircuit: true, source: 'export default {};' };
+    return nextLoad(url, context);
+  }`;
+  register(`data:text/javascript;base64,${Buffer.from(cssStub).toString('base64')}`, import.meta.url);
+  const { LiteCockpitView } = await import('./LiteCockpitView');
+  const { default: HudStripApp } = await import('./HudStripApp');
+
+  // 1. R3A-P0-1: LiteCockpitView completes missing/zero seat bossDamage from bossOfficial & bossPercent*bossHp
+  const cockpitReport = readBattleReport({
+    capture: { match: 701, round: 14, self: 1 },
+    battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
+    players: { 1: '乌尔比福的安水', 2: '二号队员', 3: '冰凌', 4: '四号队员' },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 20_225_000,
+        boss_damage: { 1: 8_588_000, 2: 5_000_000, 3: 0, 4: 4_060_000 },
+        boss_percent: { 1: 42, 2: 25, 3: 12, 4: 20 },
+        boss_official: [
+          { player: 1, identifier: 101, operator_name: '维什戴尔', damage: 6_120_000 },
+          { player: 3, identifier: 102, operator_name: '锏', damage: 1_430_000 },
+        ],
+      },
+    },
+  });
+  const cockpitHtml = renderToStaticMarkup(
+    createElement(LiteCockpitView, {
+      report: cockpitReport,
+      seat: 1,
+      live: true,
+      status: 'listening',
+      history: [],
+      onSelectRecord: () => {},
+      onSelectSeat: () => {},
+      onJumpTab: () => {},
+    }),
+  );
+  assert.match(cockpitHtml, /冰凌\s*<b>≥242\.7万<\/b>/);
+  assert.doesNotMatch(cockpitHtml, /冰凌\s*<b>0<\/b>/);
+  assert.match(cockpitHtml, /锏/);
+  assert.match(cockpitHtml, /143万/);
+
+  // 2. R3A-P1-2: BossContributionDonut expands radius (r=47, stroke-width=9) and scales fontSize for 2,007.5万
+  const donutHtml = renderToStaticMarkup(
+    createElement(BossDamage, {
+      report: cockpitReport,
+      seat: 1,
+      number: 14,
+      onRound: () => {},
+      reference: null,
+      onPreview: () => {},
+    }),
+  );
+  assert.match(donutHtml, /class="d-boss-donut-svg"[^>]*>.*?r="47"[^>]*stroke-width="9"/);
+  assert.match(donutHtml, /font-size="11\.5"[^>]*>2,007\.5万<\/text>/);
+
+  // 3. R3A-P1-10: BattleReportTelemetry prevents vertical wrapping of 全队 with 35+ char nicknames
+  const longNameReport = readBattleReport({
+    capture: { match: 702, round: 14, self: 1 },
+    battle_config: { mode_id: 'mode_multi_hard' },
+    players: {
+      1: '三十八个字符超级无敌战术指挥官一号玩家极限长度测试专用名称验证',
+      2: '三十八个字符超级无敌战术指挥官二号玩家极限长度测试专用名称验证',
+    },
+    rounds: { 14: { phase: 'boss' } },
+    telemetry: {
+      scope: 'coop_boss',
+      coverage: 'protocol',
+      logic_seconds: 60,
+      operators: [
+        { char_id: 'char_a', name: '维什戴尔', seat: 1, on_field: true, total_damage: 2_000_000, active_dps: 85_000, share_ratio: 0.6 },
+        { char_id: 'char_b', name: '黑键', seat: 2, on_field: true, total_damage: 1_300_000, active_dps: 21_667, share_ratio: 0.4 },
+      ],
+      rounds: {},
+    },
+  });
+  const longFilterHtml = renderToStaticMarkup(
+    createElement(BattleReportTelemetry, { report: longNameReport }),
+  );
+  assert.match(longFilterHtml, /aria-pressed="true"[^>]*style="white-space:nowrap;flex-shrink:0"[^>]*>全队<\/button>/);
+  assert.match(longFilterHtml, /max-width:148px;overflow:hidden;text-overflow:ellipsis/);
+  assert.match(longFilterHtml, /8\.5万\/s/);
+
+  // 4. R3A-P2-3: NpcapSetupBanner in installed ready state without message renders concise ready copy only
+  const mockApi = {
+    getState: async () => ({ status: 'listening' as const, report: null, reportRun: 1 }),
+    showDiagnostics: async () => {},
+    setEnabled: async () => ({ status: 'listening' as const, report: null, reportRun: 1 }),
+    installNpcap: async () => ({ status: 'listening' as const, report: null, reportRun: 1 }),
+    openNpcapPage: async () => true,
+    installNpcapLocal: async () => ({ status: 'listening' as const, report: null, reportRun: 1 }),
+    recheckNpcap: async () => ({ status: 'listening' as const, report: null, reportRun: 1 }),
+    onState: () => () => {},
+  };
+  const readyBannerHtml = renderToStaticMarkup(
+    createElement(NpcapSetupBanner, {
+      api: mockApi,
+      npcapInstalled: true,
+      installState: { status: 'installed' },
+    }),
+  );
+  assert.match(readyBannerHtml, /Npcap 驱动通道已就绪/);
+  assert.match(readyBannerHtml, /完整网络采集通道已就绪/);
+  assert.doesNotMatch(readyBannerHtml, /浏览器下 1\.80|本地安装包|默认安装高兼容版/);
+
+  // 5. R3A-P1-9 & P2-7: HudStripApp leak alert badge uses dark ink (#0b0d11) on #ff7a00 in endfield theme and DPS rows omit full-height border-right
+  const leakPreview = buildHudDemoPreview('leak_r8', 'md');
+  assert.ok(leakPreview);
+  const prevDoc = globalThis.document;
+  try {
+    (globalThis as Record<string, unknown>).document = { documentElement: { dataset: { theme: 'endfield' } } };
+    const hudLeakHtml = renderToStaticMarkup(
+      createElement(HudStripApp, { previewState: leakPreview.previewState, initialPage: 'leak', previewScale: 'md' }),
+    );
+    assert.match(hudLeakHtml, /background:#ff7a00;color:#0b0d11[^>]*>R1-08<\/span>/i);
+
+    const bossPreview = buildHudDemoPreview('boss_r14', 'md');
+    assert.ok(bossPreview);
+    const hudBossHtml = renderToStaticMarkup(
+      createElement(HudStripApp, { previewState: bossPreview.previewState, initialPage: 'dps', previewScale: 'md' }),
+    );
+    assert.doesNotMatch(hudBossHtml, /border-right:2px solid/i);
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as Record<string, unknown>).document;
+    } else {
+      (globalThis as Record<string, unknown>).document = prevDoc;
+    }
+  }
 });

@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { formatTelemetryTotal } from './combatTelemetry';
 import {
   buildHudBossTeamData,
   buildHudLeakData,
@@ -15,6 +16,10 @@ import {
 
 test('formatHudCnNumber formats 10M+ and 10K+ values cleanly matching HUD compact style', () => {
   assert.equal(formatHudCnNumber(16_200_000), '1,620万');
+  assert.equal(formatHudCnNumber(20_075_000), '2,007.5万');
+  assert.equal(formatHudCnNumber(20_075_000), formatTelemetryTotal(20_075_000));
+  assert.equal(formatHudCnNumber(125_000_000), '1.3亿');
+  assert.equal(formatHudCnNumber(125_000_000), formatTelemetryTotal(125_000_000));
   assert.equal(formatHudCnNumber(7_043_000), '704.3万');
   assert.equal(formatHudCnNumber(120_000), '12万');
   assert.equal(formatHudCnNumber(8_540), '8,540');
@@ -95,6 +100,35 @@ test('buildHudMiniSummary covers Boss, Leak, Intel, and Idle stages with priorit
     boss.segments.map(s => `${s.prefix ?? ''}${s.prefix ? ' ' : ''}${s.value}${s.suffix ? ` ${s.suffix}` : ''}`),
     ['BOSS 1,620万', '总伤害 704.3万', '00:38', '#1 乌尔比福的安水 (43.1%)'],
   );
+
+  // 2b. High-total Boss stage (> 10M) keeps 1-decimal precision matching expanded HUD (2,007.5万, not 2,008万)
+  const boss20m = buildHudMiniSummary({
+    hasReport: true,
+    effectiveTab: 'dps',
+    isBossContext: true,
+    soloMode: false,
+    isLiteBrand: false,
+    roundNo: 14,
+    liveShopLevel: 6,
+    selfSeat: 1,
+    bossRoundNo: 14,
+    bossElapsedSec: 45,
+    bossTeamData: {
+      ...emptyBoss,
+      bossHp: 0,
+      bossMaxHp: 20_225_000,
+      defeated: true,
+      teamTotal: 20_075_000,
+      rows: [
+        { rank: 1, seat: 1, label: '乌尔比福的安水', isSelf: true, damage: 8_588_000, dps: 190_844, sharePct: 42.8, bossHpPct: 42.5, sourceKind: 'server' },
+      ],
+    },
+    leakData: emptyLeak,
+    leakCumulative: true,
+    leakSelectedRound: 14,
+    trackedOps: [],
+  });
+  assert.equal(boss20m.segments.find(s => s.key === 'total')?.value, '2,007.5万');
 
   // 3. Intel stage with empty-pool alert and next wave
   const intel = buildHudMiniSummary({

@@ -329,6 +329,8 @@ function CompositionDonut({ operators, totalDamage, metric, midstream = false, c
   const cx = 52;
   const cy = 52;
   const circ = 2 * Math.PI * r;
+  const centerLabel = formatTelemetryTotal(totalDamage, midstream);
+  const centerFontSize = centerLabel.length <= 5 ? 12.5 : centerLabel.length <= 7 ? 11 : centerLabel.length <= 8 ? 10 : 9;
   let acc = 0;
 
   return (
@@ -360,8 +362,8 @@ function CompositionDonut({ operators, totalDamage, metric, midstream = false, c
               />
             );
           })}
-          <text x={cx} y={cy - 2} textAnchor="middle" fill={chart.labelStrong} fontSize="12" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
-            {formatTelemetryTotal(totalDamage, midstream)}
+          <text x={cx} y={cy - 2} textAnchor="middle" fill={chart.labelStrong} fontSize={centerFontSize} fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+            {centerLabel}
           </text>
           <text x={cx} y={cy + 12} textAnchor="middle" fill={chart.labelMuted} fontSize="8.5" fontFamily={PRTS_FONT_SANS}>
             {metric === 'healing' ? '累计治疗' : '累计输出'}
@@ -697,22 +699,52 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
               />
             )}
             {!solo && multiSeats.length > 1 && (
-              <div className="d-tele-seg-btns" role="group" aria-label="席位筛选">
-                <button type="button" aria-pressed={seatFilter === 'all'} onClick={() => setSeatFilter('all')}>全队</button>
-                {multiSeats.map(s => (
-                  <button key={s} type="button" aria-pressed={seatFilter === s} onClick={() => setSeatFilter(s)}>
-                    {seatDisplayText(s, report)}
-                  </button>
-                ))}
+              <div
+                className="d-tele-seg-btns"
+                role="group"
+                aria-label="席位筛选"
+                style={{ maxWidth: '100%', flexWrap: 'nowrap', overflowX: 'auto' }}
+              >
+                <button
+                  type="button"
+                  aria-pressed={seatFilter === 'all'}
+                  onClick={() => setSeatFilter('all')}
+                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                >
+                  全队
+                </button>
+                {multiSeats.map(s => {
+                  const seatText = seatDisplayText(s, report);
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      aria-pressed={seatFilter === s}
+                      title={seatText}
+                      onClick={() => setSeatFilter(s)}
+                      style={{
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                        maxWidth: '148px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                        {seatText}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
             {activeSnap.coverage !== 'protocol' && (
               <>
                 <div className="d-tele-seg-btns" role="group" aria-label="统计维度">
-                  <button type="button" aria-pressed={metric === 'damage'} onClick={() => setMetric('damage')}>
+                  <button type="button" aria-pressed={metric === 'damage'} onClick={() => setMetric('damage')} style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                     <Swords size={12} />输出
                   </button>
-                  <button type="button" aria-pressed={metric === 'healing'} onClick={() => setMetric('healing')}>
+                  <button type="button" aria-pressed={metric === 'healing'} onClick={() => setMetric('healing')} style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                     <HeartPulse size={12} />治疗
                   </button>
                 </div>
@@ -724,6 +756,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
                       aria-pressed={caliber === key}
                       title={CALIBER_LABELS[key].tip}
                       onClick={() => setCaliber(key)}
+                      style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                     >
                       {CALIBER_LABELS[key].short}
                     </button>

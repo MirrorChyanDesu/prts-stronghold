@@ -1310,6 +1310,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  height: 100%;
   padding: 13px;
   background: #13171f;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -1323,7 +1324,9 @@
 
 .pe-boss-card:hover {
   background: #171c26;
-  border-color: rgba(255, 230, 0, 0.45);
+  border-top-color: rgba(255, 230, 0, 0.45);
+  border-right-color: rgba(255, 230, 0, 0.45);
+  border-bottom-color: rgba(255, 230, 0, 0.45);
 }
 
 .pe-boss-card.is-hidden {
@@ -1354,6 +1357,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 0.85fr);
   gap: 6px;
+  margin-top: auto;
 }
 
 .pe-boss-stat {
@@ -1362,6 +1366,16 @@
   background: #0d1016;
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 2px;
+}
+
+.pe-boss-stat.is-active-diff {
+  border-color: #00e5ff;
+}
+
+.pe-boss-stat-val.is-pending {
+  color: #8b95a5;
+  font-size: 11.5px;
+  font-weight: 700;
 }
 
 .pe-boss-stat-label {
@@ -1990,6 +2004,221 @@ html[data-theme="closure"] .pe-empty-search-kw {
   color: #1cf2ff;
 }
 
+html[data-theme="closure"] .pe-strat-subnote {
+  background: #0e1336;
+  border-left-color: #1cf2ff;
+  color: #b6c4f0;
+}
+
+html[data-theme="closure"] .pe-boss-stat.is-active-diff {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.1);
+}
+
+html[data-theme="closure"] .pe-modal-foot .pe-action-btn.is-active {
+  background: #2335f0;
+  border-color: #1cf2ff;
+  color: #ffffff;
+}
+
+/* Protocol（卫戍终端）主题统一：桌面 04 & 网页 /wiki 通用（收敛筛选栏至卫戍翠绿、去冷蓝黑补丁） */
+html[data-theme="protocol"] .pe-shell .pe-pill-btn.is-active,
+html[data-theme="protocol"] .pe-shell .pe-pill-btn.is-cyan.is-active,
+html[data-theme="protocol"] .pe-shell .pe-pill-btn.is-assist.is-active,
+html[data-theme="protocol"] .pe-shell .pe-mode-btn.is-active {
+  background: var(--tt-accent, #1de2b0);
+  color: var(--tt-accent-fg, #081312);
+}
+
+html[data-theme="protocol"] .pe-shell .pe-stat-num {
+  color: var(--tt-accent, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-drawer,
+html[data-theme="protocol"] .pe-modal {
+  background: linear-gradient(180deg, var(--tt-surface, #0f1c1f) 0%, var(--tt-canvas, #091214) 100%);
+  border-color: var(--tt-border-active, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-drawer-head,
+html[data-theme="protocol"] .pe-modal-head,
+html[data-theme="protocol"] .pe-modal-foot {
+  background: var(--tt-topbar, #0b1619);
+  border-color: var(--tt-line, #244348);
+}
+
+html[data-theme="protocol"] .pe-drawer-block,
+html[data-theme="protocol"] .pe-modal-formula,
+html[data-theme="protocol"] .pe-modal-tier-group {
+  background: var(--tt-surface-2, #122226);
+  border-color: var(--tt-line, #244348);
+}
+
+html[data-theme="protocol"] .pe-drawer-subcard,
+html[data-theme="protocol"] .pe-grade-box,
+html[data-theme="protocol"] .pe-skill-card,
+html[data-theme="protocol"] .pe-drawer-bond-card,
+html[data-theme="protocol"] .pe-modal-op-tile,
+html[data-theme="protocol"] .pe-boss-stat,
+html[data-theme="protocol"] .pe-cov-sec,
+html[data-theme="protocol"] .pe-strat-subnote,
+html[data-theme="protocol"] .pe-weapon-recipe {
+  background: var(--tt-elevated, #15272b);
+  border-color: var(--tt-line, #244348);
+}
+
+html[data-theme="protocol"] .pe-strat-subnote {
+  border-left-color: var(--tt-accent, #1de2b0);
+  color: var(--tt-text-sec, #a4cbc3);
+}
+
+html[data-theme="protocol"] .pe-boss-stat.is-active-diff,
+html[data-theme="protocol"] .pe-drawer-bond-card.is-selected,
+html[data-theme="protocol"] .pe-skill-card.is-default,
+html[data-theme="protocol"] .pe-grade-box.is-elite {
+  background: var(--tt-accent-soft, rgba(29, 226, 176, 0.14));
+  border-color: var(--tt-accent, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-drawer-bond-card:hover,
+html[data-theme="protocol"] .pe-modal-op-tile:hover {
+  background: var(--tt-surface-2, #122226);
+  border-color: var(--tt-accent, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-drawer-block h4,
+html[data-theme="protocol"] .pe-modal-title,
+html[data-theme="protocol"] .pe-drawer-title,
+html[data-theme="protocol"] .pe-drawer-accent-num,
+html[data-theme="protocol"] .pe-drawer-bond-cnt.is-selected,
+html[data-theme="protocol"] .pe-grade-box-label.is-elite,
+html[data-theme="protocol"] .pe-skill-lvl-tag,
+html[data-theme="protocol"] .pe-empty-search-ico,
+html[data-theme="protocol"] .pe-empty-search-kw {
+  color: var(--tt-accent, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-modal-foot .pe-action-btn.is-active {
+  background: var(--tt-brand, #0e6b58);
+  border-color: var(--tt-accent, #1de2b0);
+  color: var(--tt-brand-fg, #eafaf5);
+}
+
+html[data-theme="protocol"] .pe-close-btn {
+  background: var(--tt-elevated, #15272b);
+  border-color: var(--tt-line, #244348);
+  color: var(--tt-text, #eafaf5);
+}
+
+html[data-theme="protocol"] .pe-close-btn:hover {
+  border-color: var(--tt-accent, #1de2b0);
+  color: var(--tt-accent, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-empty-search-box {
+  background: var(--tt-surface-2, #122226);
+  border-color: var(--tt-accent-border, rgba(29, 226, 176, 0.48));
+  border-left-color: var(--tt-accent, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-table-wrap {
+  background: var(--tt-surface, #0f1c1f);
+  border-color: var(--tt-line, #244348);
+}
+
+/* Ursus（乌萨斯齐心团）主题统一：桌面 04 & 网页 /wiki 通用（琥珀暖碳表面、去冷蓝黑补丁） */
+html[data-theme="ursus"] .pe-drawer,
+html[data-theme="ursus"] .pe-modal {
+  background: linear-gradient(180deg, var(--tt-surface, #1c1613) 0%, var(--tt-canvas, #130f0d) 100%);
+  border-color: var(--tt-border-active, #f29b24);
+}
+
+html[data-theme="ursus"] .pe-drawer-head,
+html[data-theme="ursus"] .pe-modal-head,
+html[data-theme="ursus"] .pe-modal-foot {
+  background: var(--tt-topbar, #18120f);
+  border-color: var(--tt-line, #4d352b);
+}
+
+html[data-theme="ursus"] .pe-drawer-block,
+html[data-theme="ursus"] .pe-modal-formula,
+html[data-theme="ursus"] .pe-modal-tier-group {
+  background: var(--tt-surface-2, #221a17);
+  border-color: var(--tt-line, #4d352b);
+}
+
+html[data-theme="ursus"] .pe-drawer-subcard,
+html[data-theme="ursus"] .pe-grade-box,
+html[data-theme="ursus"] .pe-skill-card,
+html[data-theme="ursus"] .pe-drawer-bond-card,
+html[data-theme="ursus"] .pe-modal-op-tile,
+html[data-theme="ursus"] .pe-boss-stat,
+html[data-theme="ursus"] .pe-cov-sec,
+html[data-theme="ursus"] .pe-strat-subnote,
+html[data-theme="ursus"] .pe-weapon-recipe {
+  background: var(--tt-elevated, #271e1a);
+  border-color: var(--tt-line, #4d352b);
+}
+
+html[data-theme="ursus"] .pe-strat-subnote {
+  border-left-color: var(--tt-accent, #f29b24);
+  color: var(--tt-text-sec, #cfb9a5);
+}
+
+html[data-theme="ursus"] .pe-boss-stat.is-active-diff,
+html[data-theme="ursus"] .pe-drawer-bond-card.is-selected,
+html[data-theme="ursus"] .pe-skill-card.is-default,
+html[data-theme="ursus"] .pe-grade-box.is-elite {
+  background: var(--tt-accent-soft, rgba(242, 155, 36, 0.15));
+  border-color: var(--tt-accent, #f29b24);
+}
+
+html[data-theme="ursus"] .pe-drawer-bond-card:hover,
+html[data-theme="ursus"] .pe-modal-op-tile:hover {
+  background: var(--tt-surface-2, #221a17);
+  border-color: var(--tt-accent, #f29b24);
+}
+
+html[data-theme="ursus"] .pe-drawer-block h4,
+html[data-theme="ursus"] .pe-modal-title,
+html[data-theme="ursus"] .pe-drawer-title,
+html[data-theme="ursus"] .pe-drawer-accent-num,
+html[data-theme="ursus"] .pe-drawer-bond-cnt.is-selected,
+html[data-theme="ursus"] .pe-grade-box-label.is-elite,
+html[data-theme="ursus"] .pe-skill-lvl-tag,
+html[data-theme="ursus"] .pe-empty-search-ico,
+html[data-theme="ursus"] .pe-empty-search-kw {
+  color: var(--tt-accent, #f29b24);
+}
+
+html[data-theme="ursus"] .pe-modal-foot .pe-action-btn.is-active {
+  background: var(--tt-brand, #9e311b);
+  border-color: var(--tt-accent, #f29b24);
+  color: var(--tt-brand-fg, #fff4e8);
+}
+
+html[data-theme="ursus"] .pe-close-btn {
+  background: var(--tt-elevated, #271e1a);
+  border-color: var(--tt-line, #4d352b);
+  color: var(--tt-text, #f7efe6);
+}
+
+html[data-theme="ursus"] .pe-close-btn:hover {
+  border-color: var(--tt-accent, #f29b24);
+  color: var(--tt-accent, #f29b24);
+}
+
+html[data-theme="ursus"] .pe-empty-search-box {
+  background: var(--tt-surface-2, #221a17);
+  border-color: var(--tt-accent-border, rgba(242, 155, 36, 0.5));
+  border-left-color: var(--tt-accent, #f29b24);
+}
+
+html[data-theme="ursus"] .pe-table-wrap {
+  background: var(--tt-surface, #1c1613);
+  border-color: var(--tt-line, #4d352b);
+}
+
 /* 1024×700 窄屏兼容 */
 @media (max-width: 1120px) {
   .pe-sidebar {
@@ -2127,6 +2356,15 @@ html[data-theme="closure"] .pe-empty-search-kw {
     width: 24px;
     pointer-events: none;
     background: linear-gradient(90deg, rgba(16, 20, 27, 0), rgba(16, 20, 27, 0.92));
+  }
+  html[data-theme="protocol"] .pe-enemy-table-shell::after {
+    background: linear-gradient(90deg, rgba(15, 28, 31, 0), rgba(15, 28, 31, 0.94));
+  }
+  html[data-theme="ursus"] .pe-enemy-table-shell::after {
+    background: linear-gradient(90deg, rgba(28, 22, 19, 0), rgba(28, 22, 19, 0.94));
+  }
+  html[data-theme="closure"] .pe-enemy-table-shell::after {
+    background: linear-gradient(90deg, rgba(13, 16, 46, 0), rgba(13, 16, 46, 0.95));
   }
   .pe-table.is-enemies .pe-enemy-hp-cell {
     white-space: nowrap;

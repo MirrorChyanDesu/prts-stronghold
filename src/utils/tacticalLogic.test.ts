@@ -1,7 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { COMMUNITY_COMPS } from '../data/communityComps';
 import {
   ALL_BANNABLE_OPERATOR_NAMES,
@@ -37,6 +37,15 @@ import {
   BAN_SENSITIVE_OPERATORS,
 } from '../data/strongholdData';
 import { PRTS_OPERATOR_TIERS, resolveOperatorAvatars } from '../data/prtsAvatars';
+import { DEFAULT_SOURCE_FILTER, filterAndSortEvaluations } from '../desktop/compFavorites';
+import {
+  cleanMd,
+  extractPrepWarning,
+  normalizeDisplayPunctuation,
+  wrapTextAll,
+} from '../desktop/lineupInfographic';
+import { createDefaultWorkshopLineup, addUnitToStage, updateStageMeta, updateStageUnit } from '../desktop/lineupWorkshopModel';
+import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 
 test('directionToRadians maps Arknights arrows to exact yaw angles', () => {
   assert.deepEqual(directionToRadians('→'), { primaryYaw: 0, secondaryYaw: null });
@@ -1047,6 +1056,8 @@ test('all 26 covenants support full pinyin and pinyin initials search', () => {
   assert.ok(matchCovenantsByQuery('xlg').includes('谢拉格'));
   assert.ok(matchCovenantsByQuery('xlg').includes('叙拉古'));
   assert.deepEqual(matchCovenantsByQuery('wss'), ['乌萨斯']);
+  assert.deepEqual(matchCovenantsByQuery('uss'), ['乌萨斯']);
+  assert.deepEqual(matchCovenantsByQuery('ursus'), ['乌萨斯']);
   assert.deepEqual(matchCovenantsByQuery('ltny'), ['莱塔尼亚']);
   assert.deepEqual(matchCovenantsByQuery('srg'), ['萨尔贡']);
   assert.deepEqual(matchCovenantsByQuery('seg'), ['萨尔贡']);
@@ -1061,10 +1072,101 @@ test('all 26 covenants support full pinyin and pinyin initials search', () => {
 
   // Formatted comp covenant label (e.g. "3卡西米尔（刚需）") matches pinyin initials too
   assert.ok(matchesCovenantQuery('3卡西米尔（刚需）', 'kxm'));
+  assert.ok(matchesCovenantQuery('3乌萨斯（刚需）', 'uss'));
+  assert.ok(matchesCovenantQuery('3萨尔贡（刚需）', 'seg'));
   assert.ok(!matchesCovenantQuery('3乌萨斯（刚需）', 'kxm'));
+
+  // Shared plaza & desktop comp filter matches covenant pinyin initials & aliases
+  const allEvals = rankCompsByBanState(META_COMPS, { bannedCovenants: [], bannedOperators: [] });
+  const runSearch = (query: string) =>
+    filterAndSortEvaluations(allEvals, {
+      sequence: 'all',
+      difficulty: '全部',
+      sourceFilter: DEFAULT_SOURCE_FILTER,
+      sortMode: 'fit',
+      searchQuery: query,
+      favoriteIds: new Set(),
+    });
+  const expectCovMatch = (query: string, expectedCov: string) => {
+    const expectedIds = META_COMPS
+      .filter(c => [...c.covenants, ...(c.cardCovenants ?? [])].some(tag => tag.includes(expectedCov)))
+      .map(c => c.id);
+    assert.ok(expectedIds.length > 0, `expected built-in comps for ${expectedCov}`);
+    const matchedIds = new Set(runSearch(query).map(ev => ev.comp.id));
+    for (const id of expectedIds) {
+      assert.ok(matchedIds.has(id), `plaza search "${query}" missed ${expectedCov} comp ${id}`);
+    }
+  };
+  expectCovMatch('kxm', '卡西米尔');
+  expectCovMatch('kxme', '卡西米尔');
+  expectCovMatch('wdly', '维多利亚');
+  expectCovMatch('xlg', '谢拉格');
+  expectCovMatch('xlg', '叙拉古');
+  expectCovMatch('uss', '乌萨斯');
+  expectCovMatch('wss', '乌萨斯');
+  expectCovMatch('seg', '萨尔贡');
+  expectCovMatch('srg', '萨尔贡');
 
   // VISIBLE_BAN_OPERATORS searchIndex includes covenant pinyin tokens
   const nearl = VISIBLE_BAN_OPERATORS.find(op => op.bonds.includes('卡西米尔'));
   assert.ok(nearl, 'expected at least one Kazimierz operator in VISIBLE_BAN_OPERATORS');
   assert.ok(nearl!.searchIndex.includes('kxm') && nearl!.searchIndex.includes('kaximier'));
+});
+
+test('infographic cleanMd, extractPrepWarning dedup, and wrapTextAll kinsoku & orphan balancing', () => {
+  // 1. FireShot fallback stripping + zero FireShot in whitelisted data files
+  assert.equal(cleanMd('来源：《测试攻略》（FireShot 009/050，同帖抓取）。'), '来源：《测试攻略》。');
+  assert.equal(cleanMd('来源：FireShot 017《卡西米尔玩法推荐》'), '来源：《卡西米尔玩法推荐》');
+  assert.equal(cleanMd('补充纠偏（FireShot 012）：不屈卡西'), '补充纠偏：不屈卡西');
+  assert.equal(
+    readFileSync(new URL('../data/communityComps.ts', import.meta.url), 'utf8').includes('FireShot'),
+    false,
+    'communityComps.ts must not contain FireShot strings',
+  );
+  assert.equal(
+    readFileSync(new URL('../data/strongholdData.ts', import.meta.url), 'utf8').includes('FireShot'),
+    false,
+    'strongholdData.ts must not contain FireShot strings',
+  );
+  for (const comp of META_COMPS) {
+    for (const tip of comp.equipmentTips) {
+      assert.equal(cleanMd(tip).includes('FireShot'), false, `${comp.id}: cleanMd missed FireShot`);
+    }
+  }
+
+  // 2. extractPrepWarning collapses repeated operator warnings across stageNote / summary / unit.note
+  const catalog = getActiveSeasonCatalog();
+  let l = createDefaultWorkshopLineup(catalog);
+  const s1Id = l.stages[0].id;
+  l = addUnitToStage(l, s1Id, '砾', catalog).lineup;
+  l = updateStageMeta(l, s1Id, { stageNote: '砾进图前记得下掉模组并带1技能，刷得更快' });
+  l = updateStageUnit(l, s1Id, '砾', {
+    skill: 1,
+    note: '下掉模组，带1技能，绑定注射器+弹射器',
+  }, catalog);
+  l = { ...l, summary: { ...l.summary, build: '砾卸模组、带1技能；其余人正常过渡。' } };
+  const warn = extractPrepWarning(l);
+  assert.equal(warn.split('；').filter(seg => seg.includes('砾')).length, 1, `unexpected duplicate warning: ${warn}`);
+  assert.ok(warn.includes('绑定注射器+弹射器'), `expected richest warning kept, got: ${warn}`);
+
+  // 3. normalizeDisplayPunctuation & wrapTextAll: no leading commas, no single CJK char orphan lines
+  assert.equal(normalizeDisplayPunctuation('下掉模组 ，绑定注射器+弹射器'), '下掉模组，绑定注射器+弹射器');
+  const mockCtx = {
+    measureText(text: string) {
+      let w = 0;
+      for (const ch of text) w += ch <= '\u00ff' ? 8 : 14;
+      return { width: w };
+    },
+  } as unknown as Pick<CanvasRenderingContext2D, 'measureText'>;
+  // Width fits 10 CJK chars (140px); 11-char CJK string would leave 1 orphan char「器」without balancing
+  const balanced = wrapTextAll(mockCtx, '下掉模组绑定注射弹射器', 140);
+  assert.equal(balanced.length, 2);
+  assert.equal(balanced.join(''), '下掉模组绑定注射弹射器');
+  assert.ok(balanced[1].length >= 2, `expected >= 2 chars on last line, got: ${JSON.stringify(balanced)}`);
+
+  // Stray comma after space never lands at start of line
+  const noLeadingComma = wrapTextAll(mockCtx, '下掉模组 ，绑定注射器+弹射器', 100);
+  for (const line of noLeadingComma) {
+    assert.ok(!/^[，,。；;：:！!？?、）】》」』]/.test(line), `leading punctuation on line: ${JSON.stringify(noLeadingComma)}`);
+  }
 });

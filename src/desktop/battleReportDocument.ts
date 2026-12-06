@@ -31,6 +31,17 @@ function leakValue(metric: ReportSummary['net']) {
   return metric && metric.value > 0 && metric.quality !== 'estimated' ? `<span class="loss">${value}</span>` : value;
 }
 
+function formatBossDamageMetric(metric: ReportSummary['bosses'][number]['total'], lowerBound = false): string {
+  if (!metric) return '—';
+  const text = formatTelemetryTotal(metric.value);
+  const prefix = (lowerBound || metric.quality === 'minimum') && metric.value > 0
+    ? '≥'
+    : metric.quality === 'estimated' && metric.value > 0
+      ? '≈'
+      : '';
+  return `${prefix}${text}`;
+}
+
 function sectionHead(n: number, title: string, note = '') {
   return `<header class="section-head"><h2><span class="section-no" aria-hidden="true">0${n}</span><span class="prts-slash" aria-hidden="true">//</span>${title}</h2>${note ? `<p>${html(note)}</p>` : ''}</header>`;
 }
@@ -117,8 +128,8 @@ function playerTable(r: ReportSummary, opSlots: Map<string, number>, opCount: nu
     const ratioBar = p.cleanPct !== null
       ? `<span class="mini-bar" aria-hidden="true"><i style="width:${Math.min(100, p.cleanPct).toFixed(1)}%"></i></span>`
       : '';
-    return `<tr data-seat="${p.seat}"${p.self ? ' data-self="true"' : ''}${p.eliminatedRound !== undefined ? ' data-elim="true"' : ''}><th scope="row"><div class="identity"><span class="seat-index">${p.seat}号</span><bdi>${html(p.name)}</bdi>${p.self ? '<small class="self-mark">我</small>' : ''}${p.eliminatedRound !== undefined ? `<small class="elim-mark">R${p.eliminatedRound}阵亡</small>` : ''}${p.top ? `<small class="top-mark">${html(p.top)}</small>` : ''}</div>${metaParts.length || lineupHtml ? `<div class="identity-sub">${lineupHtml}${metaParts.length ? `<span class="identity-meta">${html(metaParts.join(' · '))}</span>` : ''}</div>` : ''}</th>
-<td>${leakValue(p.leaks)}</td><td>${exportCount(p.helps)}</td><td><div class="ratio-cell"><span>${html(p.cleanRatio).replace(/（\d+\/\d+）$/, '<wbr><span class="ratio-base">$&</span>')}</span>${ratioBar}</div></td>${showBoss ? `<td>${exportCount(p.boss)}</td>` : ''}</tr>`;
+    return `<tr data-seat="${p.seat}"${p.self ? ' data-self="true"' : ''}${p.eliminatedRound !== undefined ? ' data-elim="true"' : ''}><th scope="row"><div class="identity"><span class="seat-index">${p.seat}号</span><bdi title="${html(p.name)}">${html(p.name)}</bdi>${p.self ? '<small class="self-mark">我</small>' : ''}${p.eliminatedRound !== undefined ? `<small class="elim-mark">R${p.eliminatedRound}阵亡</small>` : ''}${p.top ? `<small class="top-mark">${html(p.top)}</small>` : ''}</div>${metaParts.length || lineupHtml ? `<div class="identity-sub">${lineupHtml}${metaParts.length ? `<span class="identity-meta">${html(metaParts.join(' · '))}</span>` : ''}</div>` : ''}</th>
+<td>${leakValue(p.leaks)}</td><td>${exportCount(p.helps)}</td><td><div class="ratio-cell"><span>${html(p.cleanRatio).replace(/（\d+\/\d+）$/, '<wbr><span class="ratio-base">$&</span>')}</span>${ratioBar}</div></td>${showBoss ? `<td>${html(formatBossDamageMetric(p.boss, p.bossLowerBound))}</td>` : ''}</tr>`;
   }).join('')}</tbody></table>`;
 }
 
@@ -129,17 +140,20 @@ function bossDonutSvg(
   chart: ThemeChartPalette,
 ) {
   const total = slices.reduce((s, d) => s + d.value, 0);
-  const r = 34;
+  const r = 37;
+  const strokeWidth = 7.5;
   const circ = 2 * Math.PI * r;
+  const valLen = centerVal.length;
+  const valFontSize = valLen <= 5 ? 12.5 : valLen <= 7 ? 10.5 : valLen <= 8 ? 9.2 : 8.5;
   let offset = 0;
   const arcs = total > 0 ? slices.map(slice => {
     const ratio = slice.value / total;
     const dash = Math.max(0, ratio * circ - (slices.length > 1 ? 1.4 : 0));
     const cur = offset;
     offset += ratio * circ;
-    return `<circle cx="48" cy="48" r="${r}" fill="none" stroke="${slice.color}" stroke-width="9" stroke-dasharray="${dash.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-cur).toFixed(2)}" transform="rotate(-90 48 48)" />`;
+    return `<circle cx="48" cy="48" r="${r}" fill="none" stroke="${slice.color}" stroke-width="${strokeWidth}" stroke-dasharray="${dash.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-cur).toFixed(2)}" transform="rotate(-90 48 48)" />`;
   }).join('') : '';
-  return `<svg viewBox="0 0 96 96" class="boss-donut" role="img" aria-label="${html(centerSub)} ${html(centerVal)}"><circle cx="48" cy="48" r="43" fill="none" stroke="${chart.ringReticle}" stroke-width="1" stroke-dasharray="2 4" /><circle cx="48" cy="48" r="${r}" fill="none" stroke="${chart.ringTrack}" stroke-width="9" />${arcs}<text x="48" y="46" text-anchor="middle" fill="${chart.labelStrong}" font-size="12.5" font-weight="700" font-family="${html(PRTS_FONT_NUM)}">${html(centerVal)}</text><text x="48" y="58" text-anchor="middle" fill="${chart.labelMuted}" font-size="8.5" font-family="${html(PRTS_FONT_SANS)}">${html(centerSub)}</text></svg>`;
+  return `<svg viewBox="0 0 96 96" class="boss-donut" role="img" aria-label="${html(centerSub)} ${html(centerVal)}"><circle cx="48" cy="48" r="44" fill="none" stroke="${chart.ringReticle}" stroke-width="1" stroke-dasharray="2 4" /><circle cx="48" cy="48" r="${r}" fill="none" stroke="${chart.ringTrack}" stroke-width="${strokeWidth}" />${arcs}<text x="48" y="46" text-anchor="middle" fill="${chart.labelStrong}" font-size="${valFontSize}" font-weight="700" font-family="${html(PRTS_FONT_NUM)}">${html(centerVal)}</text><text x="48" y="58" text-anchor="middle" fill="${chart.labelMuted}" font-size="8.5" font-family="${html(PRTS_FONT_SANS)}">${html(centerSub)}</text></svg>`;
 }
 
 function bossSection(
@@ -184,7 +198,8 @@ function bossSection(
       const segsHtml = rawSegs.map(s => {
         const truePct = ((s.damage?.value ?? 0) / bossHp) * 100;
         const wPct = truePct * scale;
-        const label = seatNames.get(s.seat) || `${s.seat}号`;
+        const rawName = seatNames.get(s.seat)?.trim() || '';
+        const label = rawName && rawName !== '未记录昵称' ? rawName : `${s.seat}号`;
         const segColor = seatPalette(s.seat, selfSeat, chart);
         const ink = contrastInkForHex(segColor);
         const pctText = `${pctFmt.format(truePct)}%`;
@@ -231,10 +246,15 @@ function bossSection(
     const visibleSeats = r.solo ? w.seats.slice(0, 1) : w.seats;
     const seatRowsHtml = visibleSeats.map(s => {
       const color = seatPalette(s.seat, selfSeat, chart);
-      return `<div class="damage" data-seat="${s.seat}"><span class="damage-seat"><i class="seat-dot" style="background:${color}" aria-hidden="true"></i>${s.seat}号</span><span class="track${s.share === null ? ' missing' : ''}" aria-hidden="true">${s.share === null ? '' : `<i style="width:${Math.min(100, s.share)}%;background:${color}"></i>`}</span><span class="share">${html(s.shareText)}</span><strong>${exportCount(s.damage)}</strong></div>`;
+      const rawSeatName = seatNames.get(s.seat)?.trim() || '';
+      const seatLabel = rawSeatName && rawSeatName !== '未记录昵称'
+        ? `${s.seat}号 · ${rawSeatName}`
+        : `${s.seat}号`;
+      const dmgDisplay = formatBossDamageMetric(s.damage, s.lowerBound);
+      return `<div class="damage" data-seat="${s.seat}"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" style="background:${color}" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="track${s.share === null ? ' missing' : ''}" aria-hidden="true">${s.share === null ? '' : `<i style="width:${Math.min(100, s.share).toFixed(1)}%;background:${color}"></i>`}</span><span class="share">${html(s.shareText)}</span><strong>${html(dmgDisplay)}</strong></div>`;
     }).join('');
 
-    return `<article class="boss-wave${ops.length ? ' has-ops' : ''}"><header><h3><span class="wave-no">R${w.number}</span>${html(w.name)}${w.defeated ? '<small class="win-mark">已击破</small>' : ''}</h3><span>全队总伤 <strong>${exportCount(w.total)}</strong></span></header>
+    return `<article class="boss-wave${ops.length ? ' has-ops' : ''}"><header><h3><span class="wave-no">R${w.number}</span>${html(w.name)}${w.defeated ? '<small class="win-mark">已击破</small>' : ''}</h3><span>全队总伤 <strong>${html(formatBossDamageMetric(w.total))}</strong></span></header>
 ${hpBarHtml}
 <div class="boss-body"><div class="boss-seat-panel">${donutSlices.length > 0 ? bossDonutSvg(donutSlices, centerVal, centerSub, chart) : ''}<div class="boss-seat-list">${seatRowsHtml}</div></div>${opsHtml}</div>
 ${notes.map(n => `<p class="wave-note">${html(n)}</p>`).join('')}</article>`;

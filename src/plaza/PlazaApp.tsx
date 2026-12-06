@@ -319,6 +319,46 @@ function cleanCompCardText(comp: MetaCompGuide): MetaCompGuide {
   };
 }
 
+async function copyShareTextWithFallback(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to legacy textarea + execCommand('copy')
+    }
+  }
+  if (typeof document === 'undefined' || !document.body) return false;
+  const host = (document.activeElement?.closest('dialog[open]') as HTMLElement | null) ?? document.body;
+  const prevActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.top = '-9999px';
+  ta.style.left = '-9999px';
+  ta.style.opacity = '0';
+  ta.style.pointerEvents = 'none';
+  host.appendChild(ta);
+  let copied = false;
+  try {
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    copied = document.execCommand('copy');
+  } catch {
+    copied = false;
+  } finally {
+    ta.remove();
+    try {
+      prevActive?.focus({ preventScroll: true });
+    } catch {
+      // ignore focus restore errors
+    }
+  }
+  return copied;
+}
+
 export function PlazaApp() {
   const isDesktopViewport = useIsDesktopViewport(960);
   const [motionEnabled, setMotionEnabled] = useState<boolean>(readInitialMotionEnabled);
@@ -490,6 +530,13 @@ export function PlazaApp() {
   const [shareError, setShareError] = useState('');
   const [shareDuplicateId, setShareDuplicateId] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
+  const [shareExportModal, setShareExportModal] = useState<{
+    code: string;
+    mode: 'short' | 'offline';
+    message: string;
+  } | null>(null);
+  const [shareExportHint, setShareExportHint] = useState('');
+  const shareExportTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [toast, setToast] = useState('');
   const [workshopEditReq, setWorkshopEditReq] = useState<{
     lineupId?: string;
@@ -1189,23 +1236,58 @@ export function PlazaApp() {
     }).catch(() => {});
   }, [plazaSession?.token, plazaSyncMod]);
 
+  const closeShareExportModal = useCallback(() => {
+    setShareExportModal(null);
+    setShareExportHint('');
+  }, []);
+
+  const handleSelectAllShareExport = useCallback(() => {
+    const el = shareExportTextareaRef.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.select();
+    el.setSelectionRange(0, el.value.length);
+    setShareExportHint('已全选分享码，请按 Ctrl+C（Mac 按 ⌘+C）或长按复制');
+  }, []);
+
+  useEffect(() => {
+    if (!shareExportModal) return;
+    const selectAll = () => {
+      const el = shareExportTextareaRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      el.select();
+      el.setSelectionRange(0, el.value.length);
+    };
+    selectAll();
+    const raf = window.requestAnimationFrame(selectAll);
+    return () => window.cancelAnimationFrame(raf);
+  }, [shareExportModal]);
+
   const handleCopyShareCode = useCallback(async (comp: MetaCompGuide) => {
+    let shareResult: { code: string; mode: 'short' | 'offline'; message: string };
     try {
       const [{ catalog, workshopModel }, shareMod] = await Promise.all([
         ensureCatalogAndWorkshop(),
         loadLineupShareCodeModule(),
       ]);
       const lineup = workshopModel.metaCompGuideToWorkshopLineup(comp, catalog);
-      const { code, mode, message } = await shareMod.createPreferredShareCode(lineup);
-      await navigator.clipboard.writeText(message);
+      shareResult = await shareMod.createPreferredShareCode(lineup);
+    } catch {
+      notify('生成分享码失败，请稍后重试');
+      return;
+    }
+    const copied = await copyShareTextWithFallback(shareResult.message);
+    if (copied) {
       notify(
-        mode === 'short'
-          ? `已复制 13 字短分享码 ${code}，可直接发群聊或导入客户端`
+        shareResult.mode === 'short'
+          ? `已复制 13 字短分享码 ${shareResult.code}，可直接发群聊或导入客户端`
           : '已复制 PRTS1 离线分享码，可直接导入客户端',
       );
-    } catch {
-      notify('复制分享码失败，请检查浏览器剪贴板权限');
+      return;
     }
+    setShareExportHint('');
+    setShareExportModal(shareResult);
   }, [ensureCatalogAndWorkshop, notify]);
 
   const handlePrefetchComp = useCallback((comp: MetaCompGuide) => {
@@ -1462,7 +1544,12 @@ export function PlazaApp() {
                   <span className={`wp-theme-swatch ${activeThemeMeta.swatchClass}`} aria-hidden="true" />
                   <span className="wp-label-full">{activeThemeMeta.label}</span>
                   <span className="wp-label-short">{activeThemeMeta.shortLabel}</span>
-                  {fontScale !== 'std' && <em className="wp-font-pill">{getFontScaleMeta(fontScale).shortLabel}</em>}
+                  {fontScale !== 'std' && (
+                    <em className="wp-font-pill">
+                      <span className="wp-font-pill-full">{getFontScaleMeta(fontScale).shortLabel}</span>
+                      <span className="wp-font-pill-mini">{fontScale === 'xl' ? '·超' : '·大'}</span>
+                    </em>
+                  )}
                   <ChevronDown size={11} className={`wp-theme-chev${themeMenuOpen ? ' is-open' : ''}`} aria-hidden="true" />
                 </button>
                 {themeMenuOpen && (
@@ -2935,6 +3022,40 @@ export function PlazaApp() {
               onClick={() => void handleImportShareSubmit()}
             >
               {shareBusy ? '解析中…' : '导入并查看'}
+            </button>
+          </div>
+        </DesktopDialog>
+      )}
+
+      {shareExportModal && (
+        <DesktopDialog title="复制分享码" onClose={closeShareExportModal}>
+          <p className="d-muted" style={{ margin: '0 0 8px' }}>
+            {shareExportModal.mode === 'short'
+              ? `当前环境限制自动写入剪贴板，已生成 13 字短分享码（${shareExportModal.code}）。请直接按 Ctrl+C（Mac 按 ⌘+C）或长按下方内容复制：`
+              : '当前环境限制自动写入剪贴板，已生成 PRTS1 离线分享码。请直接按 Ctrl+C（Mac 按 ⌘+C）或长按下方内容复制：'}
+          </p>
+          <textarea
+            ref={shareExportTextareaRef}
+            className="w-textarea wp-share-textarea"
+            rows={5}
+            readOnly
+            autoFocus
+            aria-label="导出的阵容分享码"
+            value={shareExportModal.message}
+            onFocus={e => e.currentTarget.select()}
+            onClick={e => e.currentTarget.select()}
+          />
+          {shareExportHint && (
+            <p role="status" className="wp-share-export-hint">
+              {shareExportHint}
+            </p>
+          )}
+          <div className="d-inline" style={{ marginTop: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <button type="button" className="d-button d-primary" onClick={handleSelectAllShareExport}>
+              一键全选
+            </button>
+            <button type="button" className="d-button" onClick={closeShareExportModal}>
+              关闭
             </button>
           </div>
         </DesktopDialog>

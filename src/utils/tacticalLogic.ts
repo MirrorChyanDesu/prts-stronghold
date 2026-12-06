@@ -52,7 +52,7 @@ export const COVENANT_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>
   阿戈尔: ['ageer', 'age', 'agr'],
   叙拉古: ['xulagu', 'xlg'],
   卡西米尔: ['kaximier', 'kxme', 'kxm'],
-  乌萨斯: ['wusasi', 'wss'],
+  乌萨斯: ['wusasi', 'wss', 'uss', 'ursus'],
   伊比利亚: ['yibiliya', 'ybly', 'ybl'],
   莱塔尼亚: ['laitaniya', 'ltny', 'ltn'],
   // 16 个附加盟约

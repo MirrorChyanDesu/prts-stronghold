@@ -478,6 +478,10 @@ html.prts-booting body {
   color: #ffffff !important;
 }
 
+.wp-font-pill-mini {
+  display: none;
+}
+
 .wp-theme-chev {
   opacity: 0.72;
   transition: transform 0.16s var(--wp-ease);
@@ -4846,14 +4850,15 @@ html[data-motion="off"] .wp-afdian-card:hover .wp-afdian-mascot {
   }
   .we-dock-covs {
     gap: 3px;
-    max-height: 54px;
+    max-height: 76px;
     overflow-y: auto;
     align-content: flex-start;
   }
   .we-dock-cov-btn {
-    padding: 2px 5px;
+    padding: 2px 4px;
     font-size: 10.5px;
-    gap: 2.5px;
+    line-height: 1.35;
+    gap: 2px;
   }
   .we-dock-filters .wp-search-box {
     padding: 4px 8px;
@@ -5076,6 +5081,13 @@ html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock .we-d
     text-overflow: clip;
     line-height: 1.2;
   }
+  .wd-ops-grid.d-field-ops .ak-operator-caption em {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    text-align: right;
+    line-height: 1.3;
+  }
   .wp-wiki-frame { height: auto; min-height: 520px; }
 }
 
@@ -5233,7 +5245,15 @@ html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock .we-d
   .wp-header-tools { gap: 3px; }
   .wp-header-tools .d-button { padding: 3px 5px; font-size: 10.5px; gap: 2.5px; }
   .wp-header-tools .wp-theme-swatch { width: 8px; height: 8px; }
-  .wp-font-pill { display: none; }
+  .wp-theme-btn .wp-font-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 2.5px;
+    font-size: 9.5px;
+    line-height: 1.25;
+  }
+  .wp-theme-btn .wp-font-pill-full { display: none; }
+  .wp-theme-btn .wp-font-pill-mini { display: inline; }
   .wp-nav { gap: 2px; }
   .wp-nav button { padding: 3px 5px; font-size: 11px; gap: 2px; }
   .wp-nav-pc-tag { padding: 0 2px; font-size: 8px; line-height: 1.25; }
@@ -5241,6 +5261,7 @@ html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock .we-d
 
 @media (max-width: 368px) {
   .wp-header-tools .d-button { padding: 3px 4px; font-size: 10px; gap: 2px; }
+  .wp-theme-btn .wp-font-pill { padding: 0 2px; font-size: 9px; }
   .wp-nav button { padding: 3px 4.5px; font-size: 10.5px; }
 }
 
@@ -6719,8 +6740,13 @@ html[data-theme="closure"] .wp-notice-close:hover {
   gap: 14px;
 }
 
+.wp-notice-dialog-scroll > * {
+  flex-shrink: 0;
+}
+
 .wp-notice-hero {
   position: relative;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6776,6 +6802,7 @@ html[data-theme="closure"] .wp-notice-close:hover {
 }
 
 .wp-notice-letter {
+  flex-shrink: 0;
   padding: 15px 17px;
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -6794,6 +6821,7 @@ html[data-theme="closure"] .wp-notice-close:hover {
 }
 
 .wp-notice-tip {
+  flex-shrink: 0;
   padding: 10px 14px;
   border-radius: 3px;
   border: 1px solid rgba(24, 209, 255, 0.32);
@@ -7321,6 +7349,17 @@ html[data-motion="off"] .wp-notice-dot {
   outline: none;
   border-color: var(--wp-yellow);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45), 0 0 0 2px rgba(255, 250, 0, 0.26);
+}
+
+.wp-share-textarea[readonly] {
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+.wp-share-export-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #34d399;
 }
 
 /* Closure theme overrides for Workshop Simplification */

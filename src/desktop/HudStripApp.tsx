@@ -1127,16 +1127,21 @@ export default function HudStripApp({
       : dpsSub;
 
   // Theme-synchronized accents & panel backgrounds across all 4 desktop themes
+  const isLeakAlert = effectiveTab === 'leak' && (!leakCumulative || leakData.totalEscaped > 0);
   const themeAccent = effectiveTab === 'dps'
     ? hudTheme.danger
     : effectiveTab === 'leak'
-      ? (!leakCumulative || leakData.totalEscaped > 0 ? hudTheme.warn : hudTheme.secondary)
+      ? (isLeakAlert ? hudTheme.warn : hudTheme.secondary)
       : brandAccent;
-  const themeAccentFg = contrastInkForHex(themeAccent);
+  const themeAccentFg = effectiveTab === 'dps'
+    ? contrastInkForHex(hudTheme.danger)
+    : effectiveTab === 'leak'
+      ? (isLeakAlert ? hudTheme.warnFg : hudTheme.secondaryFg)
+      : brandFg;
   const baseThemeBg = isUiLocked ? hudTheme.surfaceLocked : hudTheme.surfaceSolid;
   const shellBg = effectiveTab === 'dps'
     ? (isUiLocked ? hudTheme.bossLocked : hudTheme.bossSolid)
-    : effectiveTab === 'leak' && (!leakCumulative || leakData.totalEscaped > 0)
+    : isLeakAlert
       ? (isUiLocked ? hudTheme.leakAlertLocked : hudTheme.leakAlertSolid)
       : baseThemeBg;
 
@@ -1890,10 +1895,22 @@ export default function HudStripApp({
                                 bottom: 0,
                                 width: `${pct}%`,
                                 background: barBg,
-                                borderRight: `2px solid ${seatHex}`,
-                                boxShadow: `inset 0 -2px 0 color-mix(in srgb, ${seatHex} 72%, transparent)`,
+                                boxShadow: `inset 0 -2px 0 color-mix(in srgb, ${seatHex} 88%, transparent)`,
+                                pointerEvents: 'none',
                               }}
-                            />
+                            >
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  position: 'absolute',
+                                  right: 0,
+                                  bottom: 0,
+                                  width: '2px',
+                                  height: '4px',
+                                  background: seatHex,
+                                }}
+                              />
+                            </div>
                           )}
                           <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: row.rank === 1 || row.isSelf ? '#f8fafc' : '#cbd5e1', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '22px' }}>
                             #{row.rank}
@@ -1966,10 +1983,22 @@ export default function HudStripApp({
                             bottom: 0,
                             width: `${pct}%`,
                             background: barBg,
-                            borderRight: `2px solid ${barHex}`,
-                            boxShadow: `inset 0 -2px 0 color-mix(in srgb, ${barHex} 72%, transparent)`,
+                            boxShadow: `inset 0 -2px 0 color-mix(in srgb, ${barHex} 88%, transparent)`,
+                            pointerEvents: 'none',
                           }}
-                        />
+                        >
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              position: 'absolute',
+                              right: 0,
+                              bottom: 0,
+                              width: '2px',
+                              height: '4px',
+                              background: barHex,
+                            }}
+                          />
+                        </div>
                         <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: i === 0 ? '#f8fafc' : '#cbd5e1', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '22px' }}>
                           #{i + 1}
                         </span>

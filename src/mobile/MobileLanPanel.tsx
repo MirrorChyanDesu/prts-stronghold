@@ -506,25 +506,39 @@ export function MobileLanPanel({
       ? (expanded ? '收起主机' : '主机详情')
       : (expanded ? '收起' : '连接 / 投屏');
 
+  const showHeader = !defaultExpanded;
+  const isExpanded = defaultExpanded || expanded || lan?.status === 'error' || lan?.status === 'connecting' || lan?.status === 'reconnecting';
+  const hasTopConnectedBlock = connected && (topOps.length > 0 || mobileBossPlayers.length > 0 || Boolean(liveReport && onImportReport));
+
   return (
-    <section className={`m-card m-lan-card${connected || hostActive ? ' is-active' : ''}`}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-        <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13.5px' }}>
-          <Wifi size={15} />
-          {headerTitle}
-        </strong>
-        <button
-          type="button"
-          className="m-text-button"
-          style={{ minHeight: '30px', padding: '2px 0' }}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {toggleLabel}
-        </button>
-      </div>
+    <section className={`m-card m-lan-card${connected || hostActive ? ' is-active' : ''}${defaultExpanded ? ' is-headless' : ''}`}>
+      {showHeader && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13.5px' }}>
+            <Wifi size={15} />
+            {headerTitle}
+          </strong>
+          <button
+            type="button"
+            className="m-text-button"
+            style={{ minHeight: '30px', padding: '2px 0' }}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {toggleLabel}
+          </button>
+        </div>
+      )}
 
       {connected && topOps.length > 0 && (
-        <div style={{ display: 'grid', gap: '4px', marginTop: '8px', paddingTop: '6px', borderTop: '1px solid #26313d' }}>
+        <div
+          style={{
+            display: 'grid',
+            gap: '4px',
+            marginTop: showHeader ? '8px' : 0,
+            paddingTop: showHeader ? '6px' : 0,
+            borderTop: showHeader ? '1px solid #26313d' : undefined,
+          }}
+        >
           <small className="m-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
             <Cpu size={12} />PC 实时伤害排行（秒伤）
           </small>
@@ -541,7 +555,15 @@ export function MobileLanPanel({
       )}
 
       {connected && topOps.length === 0 && mobileBossPlayers.length > 0 && (
-        <div style={{ display: 'grid', gap: '4px', marginTop: '8px', paddingTop: '6px', borderTop: '1px solid #26313d' }}>
+        <div
+          style={{
+            display: 'grid',
+            gap: '4px',
+            marginTop: showHeader ? '8px' : 0,
+            paddingTop: showHeader ? '6px' : 0,
+            borderTop: showHeader ? '1px solid #26313d' : undefined,
+          }}
+        >
           <small className="m-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
             <Swords size={12} />{mobileBoss?.name || 'Boss'} · 4人伤害排行
           </small>
@@ -560,15 +582,15 @@ export function MobileLanPanel({
         <button
           type="button"
           className="m-primary m-wide"
-          style={{ marginTop: '8px' }}
+          style={{ marginTop: showHeader || topOps.length > 0 || mobileBossPlayers.length > 0 ? '8px' : 0 }}
           onClick={() => onImportReport(liveReport!)}
         >
           <Download size={15} />同步{isTabletHost ? '主端' : '电脑端'}战报至本机并可存相册
         </button>
       )}
 
-      {(expanded || lan?.status === 'error' || lan?.status === 'connecting' || lan?.status === 'reconnecting') && (
-        <div style={{ display: 'grid', gap: '8px', marginTop: '8px' }}>
+      {isExpanded && (
+        <div style={{ display: 'grid', gap: '8px', marginTop: showHeader || hasTopConnectedBlock ? '8px' : 0 }}>
           <div
             role="tablist"
             aria-label="无线副屏角色切换"
@@ -579,18 +601,20 @@ export function MobileLanPanel({
               role="tab"
               aria-selected={panelMode === 'client'}
               className="m-lan-role-tab is-client"
+              title="作为副屏连接电脑或平板主机"
               onClick={() => setPanelMode('client')}
             >
-              作为副屏（连电脑/平板）
+              作为副屏 · 连电脑
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={panelMode === 'host'}
               className="m-lan-role-tab is-host"
+              title="作为主机将本机战况投屏至副屏设备"
               onClick={() => setPanelMode('host')}
             >
-              作为主机（本平板投副屏）
+              作为主机 · 投副屏
             </button>
           </div>
 

@@ -97,6 +97,8 @@ export function cleanMd(text: string): string {
     .replace(/`([^`\n]+?)`/g, '$1')
     .replace(/~~([^~\n]+?)~~/g, '$1')
     .replace(/\*\*|__|`/g, '')
+    .replace(/[（(][^（）()]*\bFireShot\b[^（）()]*[）)]/gi, '')
+    .replace(/\bFireShot\s*[\d/、,\s-]*(?:[（(][^（）()]*[）)])?\s*/gi, '')
     .trim();
 }
 
@@ -155,6 +157,8 @@ export function stripInternalPrefixes(text: string): string {
 
 export function normalizeDisplayPunctuation(text: string): string {
   return text
+    .replace(/\s+([，,。；;：:！!？?、）】》」』])/g, '$1')
+    .replace(/([（【《「『])\s+/g, '$1')
     .replace(/[！!。．?？,，、；;]+([；;])/g, '$1')
     .replace(/([；;])[！!。．?？,，、；;]+/g, '$1')
     .replace(/[，,、]+([。！？!?])/g, '$1')
@@ -168,10 +172,60 @@ function cleanDisplayText(text: string): string {
   return normalizeDisplayPunctuation(cleanMd(stripInternalPrefixes(text)));
 }
 
+interface PrepWarningCandidate {
+  text: string;
+  isStructured: boolean;
+  opName: string;
+  topics: Set<string>;
+}
+
+function detectPrepWarningTopics(text: string): Set<string> {
+  const topics = new Set<string>();
+  if (/(?:卸模组|下掉模组|拆模组|不带模组|带[XYZΔ]模)/i.test(text)) topics.add('module');
+  if (/(?:卡普通|不要精锐|不精锐|精锐)/.test(text)) topics.add('elite');
+  if (/(?:带\s*[123]\s*技能|[123]\s*技能)/.test(text)) topics.add('skill');
+  if (/(?:绑定|别给|禁给|不要给|装备|注射器|红针|弹射器|重锤|对讲机|手套|狙击镜|短刀|不融冰|呼吸器)/.test(text)) {
+    topics.add('equip');
+  }
+  return topics;
+}
+
+function detectPrepWarningOperator(text: string, sortedOpNames: readonly string[]): string {
+  const prefixMatch = /^([^\s：:，,、]{1,10})\s*[：:]/.exec(text);
+  if (prefixMatch && sortedOpNames.includes(prefixMatch[1])) {
+    return prefixMatch[1];
+  }
+  for (const name of sortedOpNames) {
+    if (text.includes(name)) return name;
+  }
+  return '';
+}
+
+function normalizeWarningKey(text: string): string {
+  return text
+    .replace(/下掉模组|拆模组/g, '卸模组')
+    .replace(/[\s，,。；;：:！!？?、·\-—()（）【】[\]]+/g, '')
+    .toLowerCase();
+}
+
 export function extractPrepWarning(
   lineup: Pick<WorkshopLineup, 'stages' | 'summary' | 'strategistNote'>
 ): string {
-  const candidates: string[] = [];
+  const opNames = [...new Set(lineup.stages.flatMap(s => s.units.map(u => u.opId)).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  const candidates: PrepWarningCandidate[] = [];
+  const pushCandidate = (rawText: string, isStructured: boolean, explicitOp = '') => {
+    const text = rawText.replace(/[。；;！!？?，,、]+$/g, '').trim();
+    if (!text) return;
+    const opName = explicitOp || detectPrepWarningOperator(text, opNames);
+    candidates.push({
+      text,
+      isStructured,
+      opName,
+      topics: detectPrepWarningTopics(text),
+    });
+  };
+
   const seenUnitKeys = new Set<string>();
   for (const stage of lineup.stages) {
     for (const u of stage.units) {
@@ -183,7 +237,7 @@ export function extractPrepWarning(
       seenUnitKeys.add(key);
       const skillText = u.skill ? `带${u.skill}技能` : '';
       const details = [modLabel, eliteLabel, skillText].filter(Boolean).join('、');
-      if (details) candidates.push(`${u.opId}：${details}`);
+      if (details) pushCandidate(`${u.opId}：${details}`, true, u.opId);
     }
   }
   const collect = (raw?: string, opPrefix?: string) => {
@@ -195,9 +249,9 @@ export function extractPrepWarning(
       if (!sentence || sentence.length < 4 || sentence.length > 64) continue;
       if (!PREP_WARNING_RE.test(sentence)) continue;
       if (opPrefix && !sentence.includes(opPrefix)) {
-        candidates.push(`${opPrefix}：${sentence}`);
+        pushCandidate(`${opPrefix}：${sentence}`, false, opPrefix);
       } else {
-        candidates.push(sentence);
+        pushCandidate(sentence, false, opPrefix || '');
       }
     }
   };
@@ -213,8 +267,39 @@ export function extractPrepWarning(
       }
     }
   }
-  const unique = [...new Set(candidates.map(item => item.replace(/[。；;！!？?，,、]+$/g, '').trim()).filter(Boolean))];
-  return normalizeDisplayPunctuation(unique.slice(0, 3).join('；'));
+
+  // Semantic deduplication: collapse repeated notes targeting the same operator & prep topic,
+  // keeping the single most informative entry per (operator, topic-group).
+  const deduped: PrepWarningCandidate[] = [];
+  const scoreCandidate = (c: PrepWarningCandidate) =>
+    c.topics.size * 100 + (c.isStructured ? 25 : 0) + Math.min(c.text.length, 48);
+
+  for (const cand of candidates) {
+    const candKey = normalizeWarningKey(cand.text);
+    const dupIdx = deduped.findIndex(existing => {
+      const exKey = normalizeWarningKey(existing.text);
+      if (exKey === candKey) return true;
+      if (cand.opName && existing.opName === cand.opName) {
+        if (cand.topics.size > 0 && existing.topics.size > 0) {
+          for (const t of cand.topics) {
+            if (existing.topics.has(t)) return true;
+          }
+        }
+        if (exKey.includes(candKey) || candKey.includes(exKey)) return true;
+      }
+      if (!cand.opName && !existing.opName) {
+        if (exKey.includes(candKey) || candKey.includes(exKey)) return true;
+      }
+      return false;
+    });
+    if (dupIdx === -1) {
+      deduped.push(cand);
+    } else if (scoreCandidate(cand) > scoreCandidate(deduped[dupIdx])) {
+      deduped[dupIdx] = cand;
+    }
+  }
+
+  return normalizeDisplayPunctuation(deduped.slice(0, 3).map(c => c.text).join('；'));
 }
 
 export function computeStageDiffs(stages: readonly WorkshopStage[]): StageDiffInfo[] {
@@ -352,7 +437,9 @@ export function wrapTextAll(
   if (paragraphs.length === 0) return [];
   const lines: string[] = [];
 
-  for (const para of paragraphs) {
+  for (const rawPara of paragraphs) {
+    const para = rawPara.replace(/^[，,、；;：:。！？!?]+/, '').trim();
+    if (!para) continue;
     const rawTokens = para.match(WRAP_TOKEN_RE) ?? [...para];
     const tokens: string[] = [];
     for (const tok of rawTokens) {
@@ -363,11 +450,18 @@ export function wrapTextAll(
       }
     }
 
+    const paraLines: string[] = [];
     let lineTokens: string[] = [];
     let current = '';
 
     for (const tok of tokens) {
       if (!current && tok === ' ') continue;
+      if (!current && NO_LINE_START_RE.test(tok)) {
+        if (paraLines.length > 0) {
+          paraLines[paraLines.length - 1] += tok;
+        }
+        continue;
+      }
       const test = current + tok;
       if (ctx.measureText(test).width > maxWidth && current) {
         if (NO_LINE_START_RE.test(tok)) {
@@ -386,7 +480,7 @@ export function wrapTextAll(
             const prevLine = prevTokens.join('').trimEnd();
             const nextRun = carriedTokens.join('') + tok;
             if (prevLine && ctx.measureText(nextRun).width <= maxWidth) {
-              lines.push(prevLine);
+              paraLines.push(prevLine);
               lineTokens = [...carriedTokens, tok];
               current = nextRun;
               continue;
@@ -403,7 +497,7 @@ export function wrapTextAll(
           const carriedOpen = lineTokens.pop()!;
           const prevLine = lineTokens.join('').trimEnd();
           if (prevLine && ctx.measureText(carriedOpen + tok).width <= maxWidth) {
-            lines.push(prevLine);
+            paraLines.push(prevLine);
             lineTokens = [carriedOpen, tok];
             current = carriedOpen + tok;
             continue;
@@ -411,7 +505,7 @@ export function wrapTextAll(
           lineTokens.push(carriedOpen);
         }
 
-        lines.push(current.trimEnd());
+        paraLines.push(current.trimEnd());
         if (tok === ' ') {
           lineTokens = [];
           current = '';
@@ -424,7 +518,41 @@ export function wrapTextAll(
         current = test;
       }
     }
-    if (current.trim()) lines.push(current.trimEnd());
+    if (current.trim()) paraLines.push(current.trimEnd());
+
+    // 尾行单字孤儿均衡：若最后一行剥离尾部标点后仅剩单个汉字（如「器」「唤」），从上一行末尾顺移 1 个正文词元凑齐至少 2 字
+    if (paraLines.length >= 2) {
+      const last = paraLines[paraLines.length - 1];
+      const lastCore = last.replace(/[」』）】》〉〕〗｝\])）,，.。;；:：!！?？、…·—～~%‰°℃]+$/g, '');
+      if (/^[\u4e00-\u9fff]$/.test(lastCore)) {
+        const prev = paraLines[paraLines.length - 2];
+        const prevTokens = prev.match(WRAP_TOKEN_RE) ?? [...prev];
+        if (prevTokens.length >= 4) {
+          let cut = prevTokens.length - 1;
+          while (cut > 2 && NO_LINE_START_RE.test(prevTokens[cut])) {
+            cut -= 1;
+          }
+          while (cut > 2 && NO_LINE_END_RE.test(prevTokens[cut - 1])) {
+            cut -= 1;
+          }
+          const moved = prevTokens.slice(cut).join('');
+          const nextPrev = prevTokens.slice(0, cut).join('').trimEnd();
+          const nextLast = moved + last;
+          if (
+            nextPrev.length >= 2 &&
+            nextLast.length >= 2 &&
+            !NO_LINE_START_RE.test(nextLast[0]) &&
+            !NO_LINE_END_RE.test(nextPrev[nextPrev.length - 1]) &&
+            ctx.measureText(nextLast).width <= maxWidth
+          ) {
+            paraLines[paraLines.length - 2] = nextPrev;
+            paraLines[paraLines.length - 1] = nextLast;
+          }
+        }
+      }
+    }
+
+    lines.push(...paraLines);
   }
   return lines;
 }
@@ -463,7 +591,10 @@ function buildUnitCardSubText(
       if (skillText) {
         s = s
           .replace(new RegExp(`^(?:带\\s*)?${u.skill}\\s*技能(?:\\s*[，,、/·]\\s*|$)`), '')
-          .replace(new RegExp(`(?:^|[\\s，,、/·]+)(?:带\\s*)?${u.skill}\\s*技能(?=$|[\\s，,、/·]+)`, 'g'), ' ')
+          .replace(new RegExp(`([，,、/·])\\s*(?:带\\s*)?${u.skill}\\s*技能(?=[，,、/·]|\\s|$)`, 'g'), '')
+          .replace(new RegExp(`(?:^|\\s+)(?:带\\s*)?${u.skill}\\s*技能(?=\\s|$)`, 'g'), '')
+          .replace(/^[，,、/·\s]+|[，,、/·\s]+$/g, '')
+          .replace(/\s+([，,。；;：:！!？?、])/g, '$1')
           .trim();
       }
       const onlySkillMatch = /^(?:带\s*)?([123])\s*技能$/.exec(s);

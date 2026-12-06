@@ -662,14 +662,15 @@ export function formatTelemetryTotal(value: number | null | undefined, midstream
   if (value == null) return '—';
   const prefix = midstream && value > 0 ? '≥' : '';
   if (value >= 100_000_000) return `${prefix}${decFmt.format(value / 100_000_000)}亿`;
-  if (value >= 100_000) return `${prefix}${decFmt.format(value / 10_000)}万`;
+  if (value >= 10_000) return `${prefix}${decFmt.format(value / 10_000)}万`;
   return `${prefix}${fullFmt.format(Math.round(value))}`;
 }
 
 export function formatTelemetryRate(value: number | null | undefined): string {
   if (value == null) return '—';
   if (value <= 0) return '0 /s';
-  if (value >= 100_000) return `${decFmt.format(value / 10_000)}万/s`;
+  if (value >= 100_000_000) return `${decFmt.format(value / 100_000_000)}亿/s`;
+  if (value >= 10_000) return `${decFmt.format(value / 10_000)}万/s`;
   return `${fullFmt.format(Math.round(value))} /s`;
 }
 

@@ -726,7 +726,12 @@ export function WebCompDetailView({
                       {phase.fieldOperators.map((op, opIdx) => {
                         const key = normalizeOpKey(op.name);
                         const isNew = prevStageOps !== null && !prevStageOps.has(key);
-                        const isCoreCarry = coreOpKeys.has(key);
+                        const trimmedRole = op.role?.trim() ?? '';
+                        const isCoreRole = trimmedRole === '核心';
+                        const isCoreCarry = coreOpKeys.has(key) || isCoreRole;
+                        const displayOp = isCoreCarry && (isCoreRole || trimmedRole === '上阵')
+                          ? { ...op, role: '' }
+                          : op;
                         return (
                           <div
                             key={`${op.name}-${opIdx}`}
@@ -741,7 +746,7 @@ export function WebCompDetailView({
                             )}
                             <TacticalOperatorCard
                               compId={comp.id}
-                              operator={op}
+                              operator={displayOp}
                               className="wd-op-card"
                               eager={opIdx < 8}
                               focused={focusedOps.some(name => op.name.includes(name))}

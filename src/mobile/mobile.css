@@ -563,8 +563,8 @@
 .m-lan-modal .m-card { margin:6px 0 0; }
 .m-card.m-lan-card { border-left:3px solid var(--accent-endfield, #ffe600); }
 .m-card.m-lan-card.is-active { border-left-color:#3fa67a; }
-.m-lan-role-tabs { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:3px; background:var(--bg-canvas, #0b0c0e); border:1px solid var(--m-line, #2c3542); border-radius:4px; }
-.m-lan-role-tab { min-height:30px; padding:4px 6px; border:0; border-radius:2px; font-size:11.5px; font-weight:700; background:transparent; color:var(--m-muted, #94a3b8); }
+.m-lan-role-tabs { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px; padding:3px; background:var(--bg-canvas, #0b0c0e); border:1px solid var(--m-line, #2c3542); border-radius:4px; }
+.m-lan-role-tab { min-width:0; min-height:32px; padding:4px 6px; border:0; border-radius:2px; font-size:clamp(10.5px, 3vw, 11.5px); font-weight:700; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:transparent; color:var(--m-muted, #94a3b8); }
 .m-lan-role-tab[aria-selected="true"] { background:rgba(255, 230, 0, 0.16); color:var(--accent-endfield, #ffe600); }
 .m-lan-usb-btn { min-height:36px; padding:4px 10px; font-size:11.5px; border-radius:999px; white-space:nowrap; border-color:var(--accent-prts, #38bdf8); color:var(--accent-prts, #67e8f9); }
 .m-lan-host-status { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; background:var(--bg-canvas, #0b0c0e); border:1px solid var(--m-line, #2c3542); border-left:3px solid #64748b; border-radius:2px; }
@@ -599,14 +599,14 @@ html[data-theme] .mobile-app .m-op-slot .m-card-check { top:0; right:0; width:32
 html[data-theme="closure"] .m-card-check.is-elite .m-card-check-badge { background:#ff2e93; border-color:#ff2e93; color:#ffffff; }
 
 .m-tactical-strip-bar { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:3px 0 5px; }
-.m-missing-bar { flex:1; display:flex; align-items:center; gap:5px; min-width:0; padding:3px 6px; background:#12171f; border:1px solid var(--m-line); font-size:11px; }
-.m-missing-count { flex:none; color:var(--text-secondary); white-space:nowrap; }
+.m-missing-bar { flex:1; display:flex; align-items:flex-start; gap:5px; width:100%; min-width:0; max-width:100%; padding:3px 6px; background:#12171f; border:1px solid var(--m-line); font-size:11px; }
+.m-missing-count { flex:none; display:inline-flex; align-items:center; gap:3px; min-height:30px; color:var(--text-secondary); white-space:nowrap; }
 .m-missing-count b { color:var(--accent-endfield); font-family:var(--font-mono); }
-.m-missing-chips { display:flex; align-items:center; gap:4px; overflow-x:auto; scrollbar-width:none; flex:1; min-width:0; }
-.m-missing-chips::-webkit-scrollbar { display:none; }
-.m-missing-chip { flex:none; min-height:30px; padding:3px 8px; border:1px solid #2e4c56; background:#102229; color:#a5f3fc; font-size:11px; white-space:nowrap; }
-.m-missing-more { flex:none; font-size:10.5px; color:var(--text-secondary); }
-.m-missing-done { flex:1; font-size:10.5px; color:var(--accent-prts); font-weight:700; }
+.m-missing-chips { display:flex; flex-wrap:wrap; align-items:center; gap:4px; overflow:visible; flex:1 1 0%; min-width:0; }
+.m-missing-chip { flex:0 1 auto; display:inline-flex; align-items:center; min-width:0; max-width:min(100%, 128px); min-height:30px; padding:3px 7px; border:1px solid #2e4c56; background:#102229; color:#a5f3fc; font-size:11px; white-space:nowrap; }
+.m-missing-chip-text { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.m-missing-more { flex:none; flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; min-height:24px; padding:1px 6px; border:1px solid var(--m-line); border-radius:2px; background:rgba(148, 163, 184, 0.12); font-family:var(--font-mono); font-size:10.5px; font-weight:700; line-height:1.2; color:var(--text-secondary); white-space:nowrap; }
+.m-missing-done { flex:1; display:inline-flex; align-items:center; min-height:30px; font-size:10.5px; color:var(--accent-prts); font-weight:700; }
 .m-owned-reset { flex:none; width:30px; height:30px; padding:0; display:grid; place-items:center; border:1px solid var(--m-line); background:#181e28; color:var(--text-secondary); }
 
 .m-capture-bar { margin:4px 0 6px; padding:6px 8px; background:#101720; border:1px solid #263544; border-left:3px solid var(--accent-prts); }
@@ -1674,5 +1674,17 @@ html[data-theme="closure"] .m-op-ban-tabs button[aria-selected="true"] {
   .m-guide-page .ak-operator-caption :is(small, em) {
     font-size: 8px;
     letter-spacing: -0.03em;
+  }
+  .m-missing-bar {
+    gap: 4px;
+    padding: 3px 5px;
+  }
+  .m-missing-chip {
+    padding: 3px 6px;
+    max-width: min(100%, 116px);
+  }
+  .m-lan-role-tab {
+    padding: 4px 4px;
+    font-size: 10.5px;
   }
 }

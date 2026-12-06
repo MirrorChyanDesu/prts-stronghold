@@ -176,6 +176,8 @@ export const MobileGuide = memo(function MobileGuide({
 
   const ownedCount = phaseTargets.filter(name => Boolean(ownedMap[name])).length;
   const missingPhaseOps = phaseTargets.filter(name => !ownedMap[name]);
+  const visibleMissingOps = missingPhaseOps.slice(0, 4);
+  const hiddenMissingOps = missingPhaseOps.slice(4);
 
   const selectTab = (value: (typeof guideTabs)[number]) => {
     setTab(value);
@@ -242,12 +244,20 @@ export const MobileGuide = memo(function MobileGuide({
           <span className="m-missing-count">核心 <b>{ownedCount}/{phaseTargets.length}</b></span>
           {missingPhaseOps.length > 0 ? (
             <div className="m-missing-chips">
-              {missingPhaseOps.slice(0, 4).map(name => (
+              {visibleMissingOps.map(name => (
                 <button key={name} type="button" className="m-missing-chip" title={`点击打卡 ${name} 已到手`} onClick={() => onToggleOwned(name)}>
-                  缺 {name}
+                  <span className="m-missing-chip-text">缺 {name}</span>
                 </button>
               ))}
-              {missingPhaseOps.length > 4 && <span className="m-missing-more">+{missingPhaseOps.length - 4}</span>}
+              {hiddenMissingOps.length > 0 && (
+                <span
+                  className="m-missing-more"
+                  title={`其余缺卡：${hiddenMissingOps.join('、')}`}
+                  aria-label={`其余 ${hiddenMissingOps.length} 名未抓核心干员`}
+                >
+                  +{hiddenMissingOps.length}
+                </span>
+              )}
             </div>
           ) : (
             <span className="m-missing-done">本阶段齐牌</span>

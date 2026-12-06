@@ -202,6 +202,7 @@ export type DialogKind =
   | 'savedLibrary'
   | 'officialTemplates'
   | 'importJson'
+  | 'copyShare'
   | 'previewCard'
   | 'previewGuide'
   | 'validationErrors'
@@ -575,6 +576,8 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   const [templateDiffFilter, setTemplateDiffFilter] = useState<'全部' | WorkshopDifficulty>('全部');
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState('');
+  const [copyShareText, setCopyShareText] = useState('');
+  const [copyShareMode, setCopyShareMode] = useState<'short' | 'offline'>('offline');
   const [dialog, setDialog] = useState<DialogKind>(defaultDialog);
   const [validationIssues, setValidationIssues] = useState<WorkshopValidationIssue[]>([]);
   const [lastSavedId, setLastSavedId] = useState<string>('');
@@ -624,6 +627,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
   const modalEquipSearchRef = useRef<HTMLInputElement>(null);
   const r1InputRef = useRef<HTMLInputElement>(null);
   const importFileInputRef = useRef<HTMLInputElement>(null);
+  const copyShareTextareaRef = useRef<HTMLTextAreaElement>(null);
   const dropLeaveTimerRef = useRef<number | null>(null);
   const mapDragSessionRef = useRef<{
     opId: string;
@@ -733,6 +737,16 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
     }
     if (dialog === 'equipPicker') {
       const timer = window.setTimeout(() => modalEquipSearchRef.current?.focus(), 30);
+      return () => window.clearTimeout(timer);
+    }
+    if (dialog === 'copyShare') {
+      const timer = window.setTimeout(() => {
+        const el = copyShareTextareaRef.current;
+        if (!el) return;
+        el.focus();
+        el.select();
+        el.setSelectionRange(0, el.value.length);
+      }, 30);
       return () => window.clearTimeout(timer);
     }
   }, [dialog]);
@@ -1505,11 +1519,37 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
       return;
     }
 
-    setImportText(message);
-    setImportError('');
-    setDialog('importJson');
-    showToast(`窗口未聚焦或剪贴板受限，已在弹窗中展开分享码 ${code}，请手动复制`, 'warn');
+    setCopyShareText(message);
+    setCopyShareMode(mode);
+    setDialog('copyShare');
+    showToast('剪贴板写入受限，已展开分享码供全选复制', 'warn');
   }, [buildCurrentNormalizedLineup, showToast]);
+
+  const handleSelectAndCopyShareText = useCallback(async () => {
+    const el = copyShareTextareaRef.current;
+    if (el) {
+      el.focus();
+      el.select();
+      el.setSelectionRange(0, el.value.length);
+    }
+    if (!copyShareText) return;
+    let copied = false;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(copyShareText);
+        copied = true;
+      } catch {
+        copied = copyTextFallback(copyShareText);
+      }
+    } else {
+      copied = copyTextFallback(copyShareText);
+    }
+    if (copied) {
+      showToast('已复制分享码到剪贴板', 'info');
+    } else {
+      showToast('已全选分享码，请按 Ctrl+C 手动复制', 'warn');
+    }
+  }, [copyShareText, showToast]);
 
   const persistReferenceImageToLineup = useCallback(async (url: string, source: 'auto' | 'custom') => {
     const storedUrl = await storeLineupImage(url);
@@ -2019,6 +2059,20 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
     setStratMenuOpen(false);
     setContextMenu(null);
   }, [visible]);
+
+  const toastHost: 'outer' | 'picker' | Exclude<DialogKind, null | 'operatorPicker' | 'equipPicker'> =
+    (dialog === 'operatorPicker' && Boolean(activeStage)) || (dialog === 'equipPicker' && Boolean(selectedUnit && activeStage))
+      ? 'picker'
+      : dialog && dialog !== 'operatorPicker' && dialog !== 'equipPicker'
+        ? dialog
+        : 'outer';
+
+  const floatingToastNode = toast ? (
+    <div key={toast.id} className={`w-toast is-${toast.tone}`} role="status">
+      {toast.tone === 'warn' || toast.tone === 'error' ? <AlertTriangle size={14} /> : <Check size={14} />}
+      <span>{toast.message}</span>
+    </div>
+  ) : null;
 
   return (
     <section ref={shellRef} className="w-shell" aria-label="阵容工坊" hidden={!visible} data-testid="lineup-workshop">
@@ -4006,13 +4060,8 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
         </div>
       )}
 
-      {/* Lightweight Toast */}
-      {toast && (
-        <div key={toast.id} className={`w-toast is-${toast.tone}`} role="status">
-          {toast.tone === 'warn' || toast.tone === 'error' ? <AlertTriangle size={14} /> : <Check size={14} />}
-          <span>{toast.message}</span>
-        </div>
-      )}
+      {/* Lightweight Toast — render at most one toast across outer canvas & open modals */}
+      {toastHost === 'outer' && floatingToastNode}
 
       {/* Modals */}
       {dialog === 'savedLibrary' && (
@@ -4061,6 +4110,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               </div>
             )}
           </div>
+          {toastHost === 'savedLibrary' && floatingToastNode}
         </DesktopDialog>
       )}
 
@@ -4170,6 +4220,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               </div>
             </div>
           </div>
+          {toastHost === 'officialTemplates' && floatingToastNode}
         </DesktopDialog>
       )}
 
@@ -4227,6 +4278,48 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               </button>
             </div>
           </div>
+          {toastHost === 'importJson' && floatingToastNode}
+        </DesktopDialog>
+      )}
+
+      {dialog === 'copyShare' && (
+        <DesktopDialog
+          key="copyShare"
+          title="复制阵容分享码"
+          onClose={() => setDialog(null)}
+        >
+          <div className="w-modal-stack">
+            <p className="w-copy-share-hint">
+              {copyShareMode === 'short'
+                ? '剪贴板写入受限，已自动全选下方短分享码，可点击「全选并复制」或直接按 Ctrl+C 复制。'
+                : '当前离线或剪贴板写入受限，已自动全选下方 PRTS1 分享码，可点击「全选并复制」或直接按 Ctrl+C 复制。'}
+            </p>
+            <textarea
+              ref={copyShareTextareaRef}
+              className="w-textarea w-copy-share-textarea"
+              rows={9}
+              readOnly
+              value={copyShareText}
+              onFocus={e => e.currentTarget.select()}
+              onClick={e => e.currentTarget.select()}
+              aria-label="阵容分享码只读文本"
+            />
+            <div className="w-modal-actions">
+              <button
+                type="button"
+                className="w-btn w-btn-primary"
+                disabled={!copyShareText}
+                onClick={() => void handleSelectAndCopyShareText()}
+              >
+                <Copy size={13} />
+                <span>全选并复制</span>
+              </button>
+              <button type="button" className="w-btn" onClick={() => setDialog(null)}>
+                关闭
+              </button>
+            </div>
+          </div>
+          {toastHost === 'copyShare' && floatingToastNode}
         </DesktopDialog>
       )}
 
@@ -4384,6 +4477,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               </div>
             </div>
           </div>
+          {toastHost === 'previewCard' && floatingToastNode}
         </DesktopDialog>
       )}
 
@@ -4404,6 +4498,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               />
             </Suspense>
           </div>
+          {toastHost === 'previewGuide' && floatingToastNode}
         </DesktopDialog>
       )}
 
@@ -4463,6 +4558,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               </div>
             ))}
           </div>
+          {toastHost === 'validationErrors' && floatingToastNode}
         </DesktopDialog>
       )}
 
@@ -4517,6 +4613,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               </button>
             </div>
           </div>
+          {toastHost === 'saveSuccess' && floatingToastNode}
         </DesktopDialog>
       )}
 
@@ -4745,6 +4842,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               </div>
             </div>
           </div>
+          {toastHost === 'infographic' && floatingToastNode}
         </DesktopDialog>
       )}
 

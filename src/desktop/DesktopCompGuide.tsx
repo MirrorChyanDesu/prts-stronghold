@@ -359,7 +359,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
 
   const handleRoundPanelWheel = useCallback((e: React.WheelEvent<HTMLElement>) => {
     const target = e.target as HTMLElement | null;
-    const actionScroll = target?.closest('.d-round-action') as HTMLElement | null;
+    const actionScroll = (target?.closest('.d-round-action-scroll') ?? target?.closest('.d-round-action')) as HTMLElement | null;
     if (actionScroll && actionScroll.scrollHeight > actionScroll.clientHeight + 2) {
       const scrollingDown = e.deltaY > 0;
       const atTop = actionScroll.scrollTop <= 0;
@@ -885,7 +885,12 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
             </div>
           </div>
           <div className="hazard-stripe" aria-hidden="true" />
-          <div className="d-round-action prts-reticle" data-testid="round-action"><strong>R{round} · 本回合指令</strong><p className="round-signal" key={round}><DerivedText text={action} /></p></div>
+          <div className="d-round-action prts-reticle" data-testid="round-action">
+            <div className="d-round-action-scroll">
+              <strong>R{round} · 本回合指令</strong>
+              <p className="round-signal" key={round}><DerivedText text={action} /></p>
+            </div>
+          </div>
           <div className="d-inline d-round-controls">
             <button className="d-icon" aria-label="上一回合" title="上一回合 (←)" disabled={round <= 1} onClick={() => selectRound(round - 1)}><ChevronLeft size={16} /></button>
             <button className="d-button d-primary d-small" title="下一回合 (→)" disabled={round >= 15} onClick={() => selectRound(round + 1)}>下一回合<ChevronRight size={14} /></button>

@@ -253,18 +253,76 @@ export function LiteCockpitView({
     const row = report.rounds.find(r => r.number === bossRoundNo);
     if (!row) return null;
     const seats = solo ? ([1] as const) : REPORT_SEATS;
-    const seatDmg = seats
-      .map(s => ({ seat: s, dmg: row.bossDamage[s] ?? row.bossUplink[s] ?? 0, pct: row.bossPercent[s] ?? 0 }))
-      .filter(item => item.dmg > 0 || item.pct > 0);
-    const totalDmg = seatDmg.reduce((s, item) => s + item.dmg, 0);
-    const topOps = mergeProtocolBossOperatorRows({
+    const mergedOps = mergeProtocolBossOperatorRows({
       officialHits: row.bossOfficial,
       uplinkHits: row.bossUplinkRows,
       bossHp: row.bossHp && row.bossHp > 0 ? row.bossHp : null,
       normalizeName: raw => normalizeOperatorName(raw) || raw,
       resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
       selfSeat: report.self,
-    }).slice(0, 5);
+    });
+    const mergedOpSumBySeat: Record<number, number> = {};
+    for (const op of mergedOps) {
+      if (op.damage > 0) mergedOpSumBySeat[op.seat] = (mergedOpSumBySeat[op.seat] ?? 0) + op.damage;
+    }
+    const prelimSeats = seats.map(s => {
+      const rawServer = row.bossDamage[s];
+      const serverDmg = rawServer !== undefined && rawServer > 0 ? rawServer : 0;
+      const seatUplinkRows = row.bossUplinkRows.filter(h => h.seat === s && h.damage > 0);
+      const uplinkRowsSum = seatUplinkRows.reduce((acc, h) => acc + h.damage, 0);
+      const hasPositiveUplink = seatUplinkRows.some(h => h.identifier >= 0 && h.charId !== '__env__');
+      const envUplinkSum = seatUplinkRows
+        .filter(h => h.identifier < 0 || h.charId === '__env__')
+        .reduce((acc, h) => acc + h.damage, 0);
+      const uplinkSum = Math.max(row.bossUplink[s] ?? 0, uplinkRowsSum);
+      const officialSum = row.bossOfficial
+        .filter(h => h.seat === s && h.damage > 0)
+        .reduce((acc, h) => acc + h.damage, 0);
+      const seatMergedOpSum = (mergedOpSumBySeat[s] ?? 0) + (hasPositiveUplink ? envUplinkSum : 0);
+      const observedBest = Math.max(officialSum, uplinkSum, seatMergedOpSum);
+      const pct = row.bossPercent[s] ?? 0;
+      return { seat: s, serverDmg, uplinkSum, officialSum, observedBest, pct };
+    });
+    const teleRoundBossHp = report.telemetry?.rounds[bossRoundNo]?.enemyPool?.boss?.maxHp;
+    const teleRootBossHp = report.telemetry?.enemyPool?.boss?.maxHp;
+    let estBossHp = (row.bossHp && row.bossHp > 0 ? row.bossHp : null)
+      ?? (teleRoundBossHp && teleRoundBossHp > 0 ? teleRoundBossHp : null)
+      ?? (teleRootBossHp && teleRootBossHp > 0 ? teleRootBossHp : null);
+    if (!estBossHp) {
+      for (const item of prelimSeats) {
+        if (item.serverDmg > 0 && item.pct > 0) {
+          estBossHp = Math.round((item.serverDmg * 100) / item.pct);
+          break;
+        }
+      }
+    }
+    if (!estBossHp) {
+      for (const item of prelimSeats) {
+        if (item.observedBest > 0 && item.pct > 0) {
+          estBossHp = Math.round((item.observedBest * 100) / item.pct);
+          break;
+        }
+      }
+    }
+    const seatDmg = prelimSeats
+      .map(item => {
+        if (item.serverDmg > 0) {
+          return { seat: item.seat, dmg: item.serverDmg, pct: item.pct, lowerBound: false };
+        }
+        const milestoneFloor = item.pct > 0 && estBossHp && estBossHp > 0
+          ? Math.round((estBossHp * item.pct) / 100)
+          : 0;
+        const dmg = Math.max(item.observedBest, milestoneFloor);
+        const lowerBound = dmg > 0 && (
+          milestoneFloor > item.observedBest
+          || item.uplinkSum <= 0
+          || item.officialSum > item.uplinkSum
+        );
+        return { seat: item.seat, dmg, pct: item.pct, lowerBound };
+      })
+      .filter(item => item.dmg > 0 || item.pct > 0);
+    const totalDmg = seatDmg.reduce((s, item) => s + item.dmg, 0);
+    const topOps = mergedOps.slice(0, 5);
     return { roundNo: bossRoundNo, seatDmg, totalDmg, bossHp: row.bossHp, topOps };
   }, [bossRoundNo, report, solo]);
 
@@ -620,6 +678,9 @@ export function LiteCockpitView({
                     {bossData.seatDmg.map(item => {
                       const pct = bossData.totalDmg > 0 ? (item.dmg / bossData.totalDmg) * 100 : item.pct;
                       const isSelf = item.seat === report.self;
+                      const dmgText = item.dmg > 0
+                        ? `${item.lowerBound ? '≥' : ''}${formatTelemetryTotal(item.dmg)}`
+                        : (item.pct > 0 ? `≥${pctFmt.format(item.pct)}%` : '0');
                       return (
                         <div
                           key={item.seat}
@@ -627,7 +688,7 @@ export function LiteCockpitView({
                             width: `${Math.max(2, pct)}%`,
                             background: resolveSeatChartColor(chart, item.seat, isSelf),
                           }}
-                          title={`${seatDisplayText(item.seat, report)} ${formatTelemetryTotal(item.dmg)} (${pct.toFixed(1)}%)`}
+                          title={`${seatDisplayText(item.seat, report)} ${dmgText} (${pct.toFixed(1)}%)`}
                         />
                       );
                     })}
@@ -636,10 +697,13 @@ export function LiteCockpitView({
                     {bossData.seatDmg.map(item => {
                       const isSelf = item.seat === report.self;
                       const seatColor = resolveSeatChartColor(chart, item.seat, isSelf);
+                      const dmgText = item.dmg > 0
+                        ? `${item.lowerBound ? '≥' : ''}${formatTelemetryTotal(item.dmg)}`
+                        : (item.pct > 0 ? `≥${pctFmt.format(item.pct)}%` : '0');
                       return (
                         <span key={item.seat} data-self={isSelf}>
                           <i className="lite-boss-dot" style={{ background: seatColor }} aria-hidden="true" />
-                          {seatDisplayText(item.seat, report)} <b>{formatTelemetryTotal(item.dmg)}</b>
+                          {seatDisplayText(item.seat, report)} <b>{dmgText}</b>
                         </span>
                       );
                     })}

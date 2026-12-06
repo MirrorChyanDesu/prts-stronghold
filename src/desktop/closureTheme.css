@@ -586,17 +586,73 @@ html[data-theme="closure"] .d-card-author {
   color: #aaf8ff;
 }
 html[data-theme="closure"] .d-sequence-tabs,
-html[data-theme="closure"] .d-source-tabs {
+html[data-theme="closure"] .d-source-tabs,
+html[data-theme="closure"] .d-tabs {
   background: rgba(10, 12, 36, 0.92);
   border-color: #3647b8;
 }
-html[data-theme="closure"] .d-sequence-tabs button[aria-pressed="true"] {
-  background: #ffd83d;
-  color: #10112a;
+html[data-theme="closure"] .d-sequence-tabs button[aria-pressed="true"],
+html[data-theme="closure"] .d-tabs button[aria-pressed="true"] {
+  background: #1cf2ff;
+  color: #091026;
 }
 html[data-theme="closure"] .d-source-tabs button[aria-pressed="true"] {
   background: #1cf2ff;
   color: #091026;
+}
+/* 01 全局思路与运营详情弹窗 + 04 2D 站位图（Closure 钴蓝霓虹统一） */
+html[data-theme="closure"] .d-strategy-modal-hero {
+  border-bottom-color: #2b3ef0;
+}
+html[data-theme="closure"] .d-strategy-cov-chip {
+  color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.14);
+  border-color: rgba(28, 242, 255, 0.48);
+}
+html[data-theme="closure"] .d-strategy-modal-card {
+  background: linear-gradient(180deg, #141946 0%, #0e1336 100%);
+  border-left-color: #3647b8;
+  border-right-color: #3647b8;
+  border-bottom-color: #3647b8;
+}
+html[data-theme="closure"] .d-strategy-modal-card p {
+  color: #e2eaff;
+}
+html[data-theme="closure"] .d-strategy-phase-item {
+  background: rgba(10, 13, 38, 0.86);
+  border-color: rgba(92, 114, 255, 0.28);
+}
+html[data-theme="closure"] .d-strategy-phase-item span {
+  color: #a8b7e8;
+}
+html[data-theme="closure"] .d-map-list button {
+  background: #10153d;
+  border-color: #3647b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-map-list button:hover {
+  background: #172058;
+  border-color: #4960ff;
+}
+html[data-theme="closure"] .d-map-list button[aria-pressed="true"] {
+  border-color: #1cf2ff;
+  background: rgba(35, 53, 240, 0.34);
+  box-shadow: 2px 2px 0 rgba(255, 46, 147, 0.45);
+}
+html[data-theme="closure"] .d-map-list small {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-board-grid {
+  background: #0a0d28;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .d-board-cell.is-selected {
+  outline-color: #1cf2ff;
+}
+html[data-theme="closure"] .d-board-legend,
+html[data-theme="closure"] .d-board-footer,
+html[data-theme="closure"] .d-map-note {
+  color: #9fb0e8;
 }
 html[data-theme="closure"] .d-pill {
   background: rgba(20, 24, 68, 0.85);
@@ -713,6 +769,9 @@ html[data-theme="closure"] .w-template-card.is-default {
   border-left: 3px solid #1cf2ff;
   background: linear-gradient(135deg, rgba(28, 242, 255, 0.12), rgba(20, 25, 68, 0.96));
 }
+html[data-theme="closure"] .w-drawer-hint {
+  color: #9eb4ff;
+}
 
 /* ==================== DOMAIN 03: BATTLE REPORTS, PC LITE & MUMU DRAWER ==================== */
 html[data-theme="closure"] .desktop-page.d-report-page,
@@ -744,7 +803,9 @@ html[data-theme="closure"] .battle-reports-root {
   --rp-seat-self: #ffd83d;
 }
 html[data-theme="closure"] .d-boss-hero {
-  border-color: #3f53d6;
+  border-left-color: #3f53d6;
+  border-right-color: #3f53d6;
+  border-bottom-color: #3f53d6;
   border-top: 2px solid #1cf2ff;
   background: linear-gradient(135deg, rgba(35, 53, 240, 0.28) 0%, rgba(17, 21, 61, 0.96) 55%, rgba(255, 46, 147, 0.14) 100%);
   box-shadow: 0 6px 20px rgba(8, 10, 32, 0.52), inset 0 1px 0 rgba(28, 242, 255, 0.25);
@@ -757,8 +818,35 @@ html[data-theme="closure"] .d-chart-card {
 }
 html[data-theme="closure"] .d-report-leader {
   background: linear-gradient(90deg, rgba(35, 53, 240, 0.28) 0%, rgba(17, 21, 61, 0.94) 55%);
-  border-color: #394bc0;
+  border-top-color: #394bc0;
+  border-right-color: #394bc0;
+  border-bottom-color: #394bc0;
   border-left: 3px solid #ffd83d;
+}
+/* 03 战报目录弹窗去冷蓝黑 */
+html[data-theme="closure"] .d-storage-card {
+  background: #10163b;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .d-storage-path,
+html[data-theme="closure"] .d-storage-empty {
+  background: #0b0f2c;
+  border-color: #2f3fa8;
+}
+html[data-theme="closure"] .d-storage-row {
+  background: #141c4a;
+  border-color: #3242aa;
+}
+html[data-theme="closure"] .d-storage-open:hover {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-storage-desc,
+html[data-theme="closure"] .d-storage-empty,
+html[data-theme="closure"] .d-storage-list-head {
+  color: #a8b7e8;
+}
+html[data-theme="closure"] .d-storage-live-note {
+  color: #1cf2ff;
 }
 html[data-theme="closure"] .d-tele-toolbar,
 html[data-theme="closure"] .d-pool-toolbar {
@@ -1097,20 +1185,31 @@ html[data-theme="closure"] .pe-tier-title {
 }
 
 html[data-theme="closure"] .pe-op-card,
-html[data-theme="closure"] .pe-cov-card,
-html[data-theme="closure"] .pe-weapon-card,
-html[data-theme="closure"] .pe-strat-card,
-html[data-theme="closure"] .pe-boss-card {
+html[data-theme="closure"] .pe-strat-card {
   background: linear-gradient(180deg, #141842, #0d102e);
   border-color: #3647b8;
   box-shadow: 2px 2px 0 rgba(35, 53, 240, 0.38);
 }
+html[data-theme="closure"] .pe-cov-card,
+html[data-theme="closure"] .pe-weapon-card,
+html[data-theme="closure"] .pe-boss-card {
+  background: linear-gradient(180deg, #141842, #0d102e);
+  border-top-color: #3647b8;
+  border-right-color: #3647b8;
+  border-bottom-color: #3647b8;
+  box-shadow: 2px 2px 0 rgba(35, 53, 240, 0.38);
+}
 html[data-theme="closure"] .pe-op-card:hover,
+html[data-theme="closure"] .pe-strat-card:hover {
+  border-color: #1cf2ff;
+  box-shadow: 3px 3px 0 rgba(255, 46, 147, 0.5);
+}
 html[data-theme="closure"] .pe-cov-card:hover,
 html[data-theme="closure"] .pe-weapon-card:hover,
-html[data-theme="closure"] .pe-strat-card:hover,
 html[data-theme="closure"] .pe-boss-card:hover {
-  border-color: #1cf2ff;
+  border-top-color: #1cf2ff;
+  border-right-color: #1cf2ff;
+  border-bottom-color: #1cf2ff;
   box-shadow: 3px 3px 0 rgba(255, 46, 147, 0.5);
 }
 html[data-theme="closure"] .pe-op-card.is-comp-core {
@@ -1330,10 +1429,66 @@ html[data-theme="closure"] .d-bgm-item.is-selected {
   border-color: #1cf2ff;
   background: rgba(28, 242, 255, 0.12);
 }
+html[data-theme="closure"] .d-bgm-check {
+  border-color: #4960ff;
+}
+html[data-theme="closure"] .d-bgm-item.is-selected .d-bgm-check {
+  background: #1cf2ff;
+  border-color: #1cf2ff;
+  color: #081026;
+}
+html[data-theme="closure"] .d-bgm-picker-label,
+html[data-theme="closure"] .d-bgm-item-text small {
+  color: #a8b7e8;
+}
+html[data-theme="closure"] .d-bgm-def-tag {
+  background: rgba(28, 242, 255, 0.14);
+  border-color: rgba(28, 242, 255, 0.45);
+  color: #9bf9ff;
+}
 html[data-theme="closure"] .d-bgm-empty {
   background: #10163b;
   border-color: #3647b8;
   color: #b6c4f0;
+}
+/* 05 存储路径迁移卡片与勾选框（Closure 钴蓝霓虹统一） */
+html[data-theme="closure"] .d-storage-mgr-card {
+  background: linear-gradient(180deg, #141946 0%, #0e1336 100%);
+  border-left-color: #3647b8;
+  border-right-color: #3647b8;
+  border-bottom-color: #3647b8;
+}
+html[data-theme="closure"] .d-storage-mgr-summary,
+html[data-theme="closure"] .d-storage-mgr-confirm-head code,
+html[data-theme="closure"] .d-storage-mgr-empty code {
+  background: #0a0e2c;
+  border-color: #2f3fa8;
+}
+html[data-theme="closure"] .d-storage-mgr-row {
+  background: #141c4a;
+  border-color: #3242aa;
+}
+html[data-theme="closure"] .d-storage-mgr-confirm {
+  border-color: rgba(28, 242, 255, 0.48);
+  background: rgba(28, 242, 255, 0.08);
+}
+html[data-theme="closure"] .d-storage-mgr-confirm-head {
+  color: #aaf8ff;
+}
+html[data-theme="closure"] .d-storage-mgr-check input,
+html[data-theme="closure"] .d-storage-mgr-row input {
+  accent-color: #1cf2ff;
+}
+html[data-theme="closure"] .d-storage-mgr-row-size {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-storage-mgr-inline-stats,
+html[data-theme="closure"] .d-storage-mgr-row-name code,
+html[data-theme="closure"] .d-storage-mgr-check {
+  color: #a8b7e8;
+}
+html[data-theme="closure"] .d-storage-mgr-uninstall-box {
+  border-top-color: #2f3fa8;
 }
 
 /* ==================== DIALOGS & MODALS ==================== */

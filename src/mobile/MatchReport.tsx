@@ -107,6 +107,31 @@ function SpawnEditor({initial}:{initial:Spawn[]}){
 
 const esc = (s:string)=>s.replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]!));
 
+export function fitCanvasText(
+  ctx: Pick<CanvasRenderingContext2D, 'measureText'>,
+  text: string,
+  maxWidth: number,
+): string {
+  const clean = text.replace(/[\r\n]+/g, ' ').trim();
+  if (!clean || !Number.isFinite(maxWidth) || maxWidth <= 0) return '';
+  if (ctx.measureText(clean).width <= maxWidth) return clean;
+  const ellipsis = '…';
+  if (ctx.measureText(ellipsis).width > maxWidth) return '';
+  const chars = Array.from(clean);
+  let lo = 0;
+  let hi = chars.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = `${chars.slice(0, mid).join('').trimEnd()}${ellipsis}`;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return `${chars.slice(0, lo).join('').trimEnd()}${ellipsis}`;
+}
+
 async function exportMatch(match:Match, kind:'image'|'document'){
   const roundEntries = sorted(match);
   const totalLeaks = roundEntries.reduce((s, [, r]) => s + (r.leaks ?? 0), 0);
@@ -217,7 +242,7 @@ async function renderGraphicalMatchPng(
       y += 26;
       ctx.font = '15px "MiSans", "MiSans VF", sans-serif';
       ctx.fillStyle = '#e2e8f0';
-      ctx.fillText(item.name.slice(0, 10), 28, y);
+      ctx.fillText(fitCanvasText(ctx, item.name, 155), 28, y);
       ctx.fillStyle = '#141922';
       ctx.fillRect(195, y - 13, 490, 12);
       ctx.fillStyle = color;
@@ -278,14 +303,14 @@ async function renderGraphicalMatchPng(
       ctx.font = '12.5px "MiSans", "MiSans VF", sans-serif';
       ctx.fillStyle = '#b8c7db';
       const sub = [r.boss ? `首领 ${compactNum(r.boss)}` : '', r.note || ''].filter(Boolean).join(' · ');
-      ctx.fillText(sub.slice(0, 56), 92, y);
+      ctx.fillText(fitCanvasText(ctx, sub, width - 28 - 92), 92, y);
     }
     y += 18;
   }
 
   ctx.font = '12px "MiSans", "MiSans VF", sans-serif';
   ctx.fillStyle = '#64748b';
-  ctx.fillText(`${REPORT_BRAND.footer} · ${date(match.started)}`, 28, y + 18);
+  ctx.fillText(fitCanvasText(ctx, `${REPORT_BRAND.footer} · ${date(match.started)}`, width - 56), 28, y + 18);
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob(b => (b ? resolve(b) : reject(Error('图片编码失败'))), 'image/png'),
   );

@@ -182,7 +182,11 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-tactical-brief .d-key-act
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-round-action {
-  max-height: 156px;
+  max-height: none;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-round-action-scroll {
+  max-height: 164px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-round-action p {
@@ -192,7 +196,10 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-round-action p {
 
 @media (max-height: 760px) {
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-round-action {
-    max-height: 132px;
+    max-height: none;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-round-action-scroll {
+    max-height: 152px;
   }
 }
 
@@ -617,12 +624,19 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite
 
 /* 3I. B 类防截断保护（lg） */
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-round-action {
-  max-height: 170px;
+  max-height: none;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-round-action-scroll {
+  max-height: 184px;
 }
 
 @media (max-height: 760px) {
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-round-action {
-    max-height: 144px;
+    max-height: none;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-round-action-scroll {
+    max-height: 168px;
   }
 }
 
@@ -663,7 +677,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-bgm
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-guide .d-timeline-row {
-  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-columns: minmax(98px, max-content) minmax(0, 1fr);
+  column-gap: 12px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comp-grid {
@@ -879,6 +894,14 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-rou
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .w-title-wrap .w-title-input {
   padding-right: 24px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .w-drawer-search svg {
+  left: 11px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .w-drawer-search .w-input {
+  padding-left: 36px;
 }
 
 /* 4D. 实时战报 03、PC 纯净版 LiteCockpitView 与统一四席态势条 */
@@ -1153,12 +1176,21 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite
 
 /* 4I. B 类防截断保护（xl） */
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action {
-  max-height: 184px;
+  max-height: none;
+  padding: 12px 14px 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action-scroll {
+  max-height: 204px;
 }
 
 @media (max-width: 1120px), (max-height: 760px) {
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action {
-    max-height: 140px;
+    max-height: none;
+    padding: 12px 14px 15px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action-scroll {
+    max-height: 184px;
   }
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-round-action p {
     font-size: 16px;
@@ -1229,7 +1261,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-bgm
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-guide .d-timeline-row {
-  grid-template-columns: 84px minmax(0, 1fr);
+  grid-template-columns: minmax(104px, max-content) minmax(0, 1fr);
+  column-gap: 14px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comp-grid {
@@ -1451,4 +1484,197 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mumu-switcher-opt {
   font-size: 13.5px;
   height: auto;
+}
+
+/* ==================== 8. 网页版首页（Landing Hero / 速查卡 / 亮点频道 / 矩阵 / 下载区，含 360×780 窄屏适配） ==================== */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-landing-title span {
+  font-size: clamp(30px, 4vw, 46px);
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-landing-title em {
+  font-size: clamp(16px, 2vw, 21px);
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-section-head h2,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-plaza-banner-inner h1 {
+  font-size: 22px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-plate-heading {
+  font-size: 20.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-afdian-title {
+  font-size: 19.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-qf-head h2,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-dl-channel-head strong {
+  font-size: 18px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-plaza-banner-inner p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-empty-seq1 p {
+  font-size: 15px;
+  line-height: 1.72;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-afdian-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-qf-item-main strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-ch-btn-top strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-wiki-entry strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-matrix-head strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-dl-channel-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-dl-notice-head,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-dl-notice p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-dl-platform-head strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-console-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-search-box input {
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-hero-kicker,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-hero-vis-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-qf-item-main small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-emblem-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-stat-kicker,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-stat-sub,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-section-meta,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-ch-btn small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-ch1-card strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-ch2-overlay strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-ch4-card small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-ch5-box span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-wiki-entry small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-matrix-text strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-dl-platform ul,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-dl-baseline {
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-ch-code,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-ch2-overlay small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-ch5-box small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-matrix-head small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-matrix-text span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-dl-channel-tag,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .wp-dl-platform-head small {
+  font-size: 12px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-landing-title span {
+  font-size: clamp(32px, 4.4vw, 50px);
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-landing-title em {
+  font-size: clamp(17.5px, 2.2vw, 23px);
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-section-head h2,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-plaza-banner-inner h1 {
+  font-size: 24px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-plate-heading {
+  font-size: 22.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-afdian-title {
+  font-size: 21px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-qf-head h2,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-dl-channel-head strong {
+  font-size: 19.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-plaza-banner-inner p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-empty-seq1 p {
+  font-size: 16.5px;
+  line-height: 1.72;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-afdian-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-qf-item-main strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-ch-btn-top strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-wiki-entry strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-matrix-head strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-dl-channel-desc,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-dl-notice-head,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-dl-notice p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-dl-platform-head strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-console-tabs button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-search-box input {
+  font-size: 15.5px;
+  line-height: 1.62;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-hero-kicker,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-hero-vis-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-qf-item-main small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-emblem-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-stat-kicker,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-stat-sub,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-section-meta,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-ch-btn small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-ch1-card strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-ch2-overlay strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-ch4-card small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-ch5-box span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-wiki-entry small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-matrix-text strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-dl-platform ul,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-dl-baseline {
+  font-size: 14px;
+  line-height: 1.58;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-ch-code,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-ch2-overlay small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-ch5-box small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-matrix-head small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-matrix-text span,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-dl-channel-tag,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-dl-platform-head small {
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) :is(
+    .wp-landing-title span,
+    .wp-landing-title em,
+    .wp-hero-kicker,
+    .wp-afdian-title,
+    .wp-afdian-desc,
+    .wp-qf-head h2,
+    .wp-section-head h2,
+    .wp-plate-heading,
+    .wp-ch-btn-top strong,
+    .wp-ch-btn small,
+    .wp-dl-channel-head strong,
+    .wp-dl-channel-desc,
+    .wp-dl-qq-plate strong
+  ) {
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-afdian-card {
+    padding: 15px 104px 15px 14px;
+    overflow: hidden;
+  }
+
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-afdian-mascot {
+    height: 124px;
+    right: 4px;
+  }
+
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu):is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-dl-qq-plate strong {
+    font-size: 18px;
+    letter-spacing: 0.04em;
+  }
 }

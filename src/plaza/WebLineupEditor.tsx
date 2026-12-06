@@ -249,6 +249,46 @@ function normalizeForSave(lineup: WorkshopLineup, stageId: string, catalog: Seas
   };
 }
 
+async function copyShareTextWithFallback(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to legacy textarea + execCommand('copy')
+    }
+  }
+  if (typeof document === 'undefined' || !document.body) return false;
+  const host = (document.activeElement?.closest('dialog[open]') as HTMLElement | null) ?? document.body;
+  const prevActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.top = '-9999px';
+  ta.style.left = '-9999px';
+  ta.style.opacity = '0';
+  ta.style.pointerEvents = 'none';
+  host.appendChild(ta);
+  let copied = false;
+  try {
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    copied = document.execCommand('copy');
+  } catch {
+    copied = false;
+  } finally {
+    ta.remove();
+    try {
+      prevActive?.focus({ preventScroll: true });
+    } catch {
+      // ignore focus restore errors
+    }
+  }
+  return copied;
+}
+
 export function WebLineupEditor({
   visible = true,
   savedLineups,
@@ -290,8 +330,15 @@ export function WebLineupEditor({
 
   // Filters & Modals
   const [modal, setModal] = useState<
-    null | 'templates' | 'saved' | 'import' | 'strategies' | 'infographic' | 'errors'
+    null | 'templates' | 'saved' | 'import' | 'share-export' | 'strategies' | 'infographic' | 'errors'
   >(null);
+  const [shareExportData, setShareExportData] = useState<{
+    code: string;
+    mode: 'short' | 'offline';
+    message: string;
+  } | null>(null);
+  const [shareExportHint, setShareExportHint] = useState('');
+  const shareExportTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [opTierFilter, setOpTierFilter] = useState<number | 'assist' | undefined>(undefined);
   const [opCoreCov, setOpCoreCov] = useState('');
   const [opSubCov, setOpSubCov] = useState('');
@@ -684,6 +731,35 @@ export function WebLineupEditor({
     notify('已保存到本机草稿库');
   };
 
+  const closeShareExportModal = useCallback(() => {
+    setModal(null);
+    setShareExportData(null);
+    setShareExportHint('');
+  }, []);
+
+  const handleSelectAllShareExport = useCallback(() => {
+    const el = shareExportTextareaRef.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.select();
+    el.setSelectionRange(0, el.value.length);
+    setShareExportHint('已全选分享码，请按 Ctrl+C（Mac 按 ⌘+C）或长按复制');
+  }, []);
+
+  useEffect(() => {
+    if (modal !== 'share-export' || !shareExportData) return;
+    const selectAll = () => {
+      const el = shareExportTextareaRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      el.select();
+      el.setSelectionRange(0, el.value.length);
+    };
+    selectAll();
+    const raf = window.requestAnimationFrame(selectAll);
+    return () => window.cancelAnimationFrame(raf);
+  }, [modal, shareExportData]);
+
   const handleCopyShare = async () => {
     const normalized = normalizeForSave(lineup, activeStage?.id ?? '', catalog);
     const res = validateWorkshopLineup(normalized);
@@ -692,17 +768,25 @@ export function WebLineupEditor({
       setModal('errors');
       return;
     }
+    let shareResult: { code: string; mode: 'short' | 'offline'; message: string };
     try {
-      const { code, mode, message } = await createPreferredShareCode(normalized);
-      await navigator.clipboard.writeText(message);
+      shareResult = await createPreferredShareCode(normalized);
+    } catch {
+      notify('生成分享码失败，请稍后重试', 'err');
+      return;
+    }
+    const copied = await copyShareTextWithFallback(shareResult.message);
+    if (copied) {
       notify(
-        mode === 'short'
-          ? `已复制 13 字短分享码 ${code}，可发群聊或导入客户端`
+        shareResult.mode === 'short'
+          ? `已复制 13 字短分享码 ${shareResult.code}，可发群聊或导入客户端`
           : '已复制 PRTS1 离线分享码，可发群聊或导入客户端',
       );
-    } catch {
-      notify('复制分享码失败，请检查剪贴板权限', 'err');
+      return;
     }
+    setShareExportHint('');
+    setShareExportData(shareResult);
+    setModal('share-export');
   };
 
   const handleRenderInfographic = async () => {
@@ -2732,6 +2816,41 @@ export function WebLineupEditor({
           <div className="d-inline" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
             <button type="button" className="d-button" onClick={() => setModal(null)}>取消</button>
             <button type="button" className="d-button d-primary" onClick={() => void handleImportSubmit()}>载入编辑</button>
+          </div>
+        </DesktopDialog>
+      )}
+
+      {/* Read-only Copy Share Code Fallback Modal */}
+      {modal === 'share-export' && shareExportData && (
+        <DesktopDialog title="复制分享码" onClose={closeShareExportModal}>
+          <p className="d-muted" style={{ margin: '0 0 8px' }}>
+            {shareExportData.mode === 'short'
+              ? `当前环境限制自动写入剪贴板，已生成 13 字短分享码（${shareExportData.code}）。请直接按 Ctrl+C（Mac 按 ⌘+C）或长按下方内容复制：`
+              : '当前环境限制自动写入剪贴板，已生成 PRTS1 离线分享码。请直接按 Ctrl+C（Mac 按 ⌘+C）或长按下方内容复制：'}
+          </p>
+          <textarea
+            ref={shareExportTextareaRef}
+            className="w-textarea wp-share-textarea"
+            rows={5}
+            readOnly
+            autoFocus
+            aria-label="导出的阵容分享码"
+            value={shareExportData.message}
+            onFocus={e => e.currentTarget.select()}
+            onClick={e => e.currentTarget.select()}
+          />
+          {shareExportHint && (
+            <p role="status" className="wp-share-export-hint">
+              {shareExportHint}
+            </p>
+          )}
+          <div className="d-inline" style={{ marginTop: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <button type="button" className="d-button d-primary" onClick={handleSelectAllShareExport}>
+              一键全选
+            </button>
+            <button type="button" className="d-button" onClick={closeShareExportModal}>
+              关闭
+            </button>
           </div>
         </DesktopDialog>
       )}

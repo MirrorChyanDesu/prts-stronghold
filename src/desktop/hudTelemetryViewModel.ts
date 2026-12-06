@@ -43,8 +43,9 @@ export interface HudMiniSummary {
 
 export function formatHudCnNumber(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0';
-  if (value >= 10_000_000) {
-    return `${Math.round(value / 10_000).toLocaleString('en-US')}万`;
+  if (value >= 100_000_000) {
+    const yi = Math.round((value / 100_000_000) * 10) / 10;
+    return `${yi.toLocaleString('en-US', { maximumFractionDigits: 1 })}亿`;
   }
   if (value >= 10_000) {
     const wan = Math.round((value / 10_000) * 10) / 10;

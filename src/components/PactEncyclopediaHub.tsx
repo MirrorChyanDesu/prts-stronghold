@@ -848,6 +848,7 @@ const BossCard = React.memo(function BossCard({
     ENCOUNTER_BY_ENEMY_ID.get(b.enemyId) ||
     ENCOUNTER_BY_ENEMY_ID.get(b.enemyId.replace(/_2$/, ''));
   const wave = b.isHidden ? (enc?.rounds[15] || enc?.rounds[14]) : enc?.rounds[14];
+  const hasModeHp = b.hpByMode[bossDiff] > 0;
   const modeHp = b.hpByMode[bossDiff] || wave?.stats[0] || b.baseStats?.hp || 0;
   const atk = wave ? Math.round(wave.stats[1]) : b.baseStats?.atk ?? null;
   const def = wave ? Math.round(wave.stats[2]) : b.baseStats?.def ?? null;
@@ -878,7 +879,9 @@ const BossCard = React.memo(function BossCard({
           <div style={{ fontSize: 11.5, color: '#8b95a5', marginTop: 3 }}>
             {wave && wave.attendants.length > 0
               ? `随行：${wave.attendants.map(([aName]) => aName).slice(0, 3).join(' / ')}`
-              : '点击查看全难度血量与首领档案'}
+              : hasModeHp
+                ? '点击查看全难度血量与首领档案'
+                : '隐藏档案 · 多难度血量待实测收录（以下为基础面板）'}
           </div>
         </div>
         <ChevronRight size={15} style={{ color: '#64748b', flexShrink: 0 }} />
@@ -886,9 +889,9 @@ const BossCard = React.memo(function BossCard({
 
       <div className="pe-boss-stats">
         <div className="pe-boss-stat">
-          <div className="pe-boss-stat-label">当前血量</div>
-          <div className="pe-boss-stat-val" style={{ color: '#ff6b63' }}>
-            {formatWan(modeHp)}
+          <div className="pe-boss-stat-label">{hasModeHp ? '当前血量' : '基础血量'}</div>
+          <div className={`pe-boss-stat-val${modeHp > 0 ? '' : ' is-pending'}`} style={modeHp > 0 ? { color: '#ff6b63' } : undefined}>
+            {modeHp > 0 ? formatWan(modeHp) : '待收录'}
           </div>
         </div>
         <div className="pe-boss-stat">
@@ -2930,18 +2933,23 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
               <div className="pe-drawer-block">
                 <h4>全难度血量档位对比</h4>
                 <div className="pe-boss-diff-grid">
-                  {BOSS_DIFF_LABELS.map(([key, label]) => (
-                    <div
-                      key={key}
-                      className="pe-boss-stat"
-                      style={bossDiff === key ? { borderColor: '#00e5ff' } : undefined}
-                    >
-                      <div className="pe-boss-stat-label">{label}</div>
-                      <div className="pe-boss-stat-val" style={{ color: '#ff6b63', fontSize: 12.5 }}>
-                        {formatWan(detailBoss.hpByMode[key])}
+                  {BOSS_DIFF_LABELS.map(([key, label]) => {
+                    const diffHp = detailBoss.hpByMode[key];
+                    return (
+                      <div
+                        key={key}
+                        className={`pe-boss-stat${bossDiff === key ? ' is-active-diff' : ''}`}
+                      >
+                        <div className="pe-boss-stat-label">{label}</div>
+                        <div
+                          className={`pe-boss-stat-val${diffHp > 0 ? '' : ' is-pending'}`}
+                          style={diffHp > 0 ? { color: '#ff6b63', fontSize: 12.5 } : undefined}
+                        >
+                          {diffHp > 0 ? formatWan(diffHp) : '待收录'}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 

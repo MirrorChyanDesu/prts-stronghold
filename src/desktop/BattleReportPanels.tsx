@@ -197,15 +197,18 @@ function BossContributionDonut({
   chart: ThemeChartPalette;
 }) {
   const total = slices.reduce((s, d) => s + d.value, 0);
-  const r = 42;
+  const r = 47;
+  const strokeWidth = 9;
   const circ = 2 * Math.PI * r;
+  const valueLen = centerValue.length;
+  const centerFontSize = valueLen <= 5 ? 15 : valueLen <= 7 ? 13 : valueLen <= 8 ? 11.5 : 10.5;
   let offset = 0;
 
   return (
     <svg viewBox="0 0 120 120" className="d-boss-donut-svg" role="img" aria-label={`${centerSub} ${centerValue}`}>
       {/* Outer precision dashed reticle */}
-      <circle cx="60" cy="60" r="53" fill="none" stroke={chart.ringReticle} strokeWidth="1" strokeDasharray="2 5" />
-      <circle cx="60" cy="60" r={r} fill="none" stroke={chart.ringTrack} strokeWidth="11" />
+      <circle cx="60" cy="60" r="56" fill="none" stroke={chart.ringReticle} strokeWidth="1" strokeDasharray="2 5" />
+      <circle cx="60" cy="60" r={r} fill="none" stroke={chart.ringTrack} strokeWidth={strokeWidth} />
       {total > 0 && slices.map(slice => {
         const ratio = slice.value / total;
         const dash = Math.max(0, ratio * circ - (slices.length > 1 ? 1.5 : 0));
@@ -219,7 +222,7 @@ function BossContributionDonut({
             r={r}
             fill="none"
             stroke={slice.color}
-            strokeWidth="11"
+            strokeWidth={strokeWidth}
             strokeDasharray={`${dash} ${circ}`}
             strokeDashoffset={-curOffset}
             strokeLinecap="butt"
@@ -229,7 +232,7 @@ function BossContributionDonut({
           </circle>
         );
       })}
-      <text x="60" y="57" textAnchor="middle" fill={chart.labelStrong} fontSize="15.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+      <text x="60" y="57" textAnchor="middle" fill={chart.labelStrong} fontSize={centerFontSize} fontWeight="700" fontFamily={PRTS_FONT_NUM}>
         {centerValue}
       </text>
       <text x="60" y="71" textAnchor="middle" fill={chart.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_SANS}>
@@ -374,7 +377,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
 
   // Aggregate per-seat damage (prefer server bossDamage, else max(official Top-3 sum, uplink sum, merged operator sum, 366 milestone floor))
   const baseSeatDamages = seats.map(s => {
-    const serverDmg = data?.bossDamage[s];
+    const rawServerDmg = data?.bossDamage[s];
     const seatUplinkRows = (data?.bossUplinkRows ?? []).filter(h => h.seat === s && h.damage > 0);
     const officialSum = (data?.bossOfficial ?? []).filter(h => h.seat === s).reduce((acc, h) => acc + h.damage, 0);
     const uplinkRowsSum = seatUplinkRows.reduce((acc, h) => acc + h.damage, 0);
@@ -386,9 +389,13 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
     const seatMergedOpSum = (mergedOpSumBySeat[s] ?? 0) + (hasPositiveUplink ? envUplinkSum : 0);
     const observedBest = Math.max(officialSum, uplinkSum, seatMergedOpSum);
     const rawPct = data?.bossPercent[s];
-    const rawMilestoneFloor = serverDmg === undefined && rawPct !== undefined && rawPct > 0 && bossMaxHp && bossMaxHp > 0
+    const candidateMilestoneFloor = rawPct !== undefined && rawPct > 0 && bossMaxHp && bossMaxHp > 0
       ? Math.round((bossMaxHp * rawPct) / 100)
       : null;
+    const serverDmg = rawServerDmg !== undefined && (rawServerDmg > 0 || (observedBest <= 0 && (candidateMilestoneFloor ?? 0) <= 0))
+      ? rawServerDmg
+      : undefined;
+    const rawMilestoneFloor = serverDmg === undefined ? candidateMilestoneFloor : null;
     const useMilestone = rawMilestoneFloor !== null && rawMilestoneFloor > observedBest;
     const milestonePct = useMilestone ? rawPct! : null;
     const milestoneFloor = useMilestone ? rawMilestoneFloor : null;
@@ -762,9 +769,9 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                       >
                         <i style={{ background: row.color }} />
                         <span className="d-boss-contrib-name">{seatName(row.seat, report, perspective)}</span>
-                        <b>
+                        <b title={row.damage !== null && row.damage >= 10_000 ? `${row.sourceKind === 'server' ? '精确伤害' : '已观测下限'} ${formatReportNumber(row.damage)}` : undefined}>
                           {row.damage !== null
-                            ? formatTelemetryTotal(row.damage)
+                            ? `${row.sourceKind === 'top3' || (hasServerTotals && row.sourceKind !== 'server') ? '≥' : ''}${formatTelemetryTotal(row.damage)}`
                             : row.milestoneFloor !== null
                               ? `≥${formatTelemetryTotal(row.milestoneFloor)}`
                               : row.residualKind === 'exact' && row.residualValue !== null

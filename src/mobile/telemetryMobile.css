@@ -342,12 +342,38 @@
 }
 .mlite-panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 3px 8px;
   font-size: 11px;
   font-weight: 800;
   color: #67e8f9;
+}
+.mlite-panel-head > span:last-child:not(:only-child) {
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.mlite-matrix-title {
+  white-space: nowrap;
+  min-width: 0;
+}
+.mlite-matrix-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #94a3b8;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.mlite-matrix-stat {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .mlite-leak-panel {
   background: rgba(255, 77, 79, 0.08);
@@ -419,6 +445,9 @@
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 2px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-left: auto;
   cursor: pointer;
 }
 
@@ -773,6 +802,9 @@
   overscroll-behavior: contain;
   gap: 6px;
 }
+.mlite-root .m-lan-modal .mr-modal-head {
+  margin-bottom: 0;
+}
 .mlite-root .m-lan-modal *,
 .mlite-root .m-lan-modal *::before,
 .mlite-root .m-lan-modal *::after {
@@ -806,7 +838,7 @@
 }
 :where(.mlite-root .m-lan-modal) .m-lan-role-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   background: #0c1219;
@@ -814,14 +846,25 @@
   border-radius: 4px;
 }
 :where(.mlite-root .m-lan-modal) .m-lan-role-tab {
-  min-height: 30px;
+  min-width: 0;
+  min-height: 32px;
   padding: 4px 6px;
   border: 0;
   border-radius: 2px;
-  font-size: 11.5px;
+  font-size: clamp(10.5px, 3vw, 11.5px);
   font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: transparent;
   color: #94a3b8;
+}
+@media (max-width: 380px) {
+  :where(.mlite-root .m-lan-modal) .m-lan-role-tab {
+    padding: 4px 4px;
+    font-size: 10.5px;
+  }
 }
 :where(.mlite-root .m-lan-modal) .m-lan-role-tab[aria-selected="true"] {
   background: rgba(34, 211, 238, 0.16);

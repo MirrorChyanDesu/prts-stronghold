@@ -110,10 +110,13 @@ test('Boss shares use team damage, not boss HP, and never double count independe
   assert.deepEqual(r.bosses[0].seats.map(s => s.shareText), ['45%', '25%', '20%', '10%']);
   assert.equal(r.bosses[0].inferred, true);
   assert.equal(exportCount(r.bosses[1].total), '500');
-  assert.equal(r.bosses[1].seats[1].share, null);
+  assert.equal(r.bosses[1].seats[1].share, 100);
+  assert.equal(r.bosses[1].seats[1].shareText, '100%');
+  assert.equal(r.bosses[1].seats[1].lowerBound, true);
   assert.equal(exportCount(r.players[1].boss), '3,000');
   assert.equal(r.hasPartial, true);
   assert.equal(exportCount(r.bosses[1].seats[3].damage), '—');
+  assert.equal(r.bosses[1].seats[3].share, null);
 });
 
 test('a ratio-only Boss record remains visible without inventing damage or a share of team damage', () => {
@@ -165,8 +168,9 @@ test('Boss provenance is grouped without converting estimates or HP percentages 
   assert.match(mixed, /服务器结算：1、2号 · 榜单明细：3号 · 本端上报：4号/);
   assert.match(mixed, /占 Boss 血量：1号 9%/);
   assert.match(mixed, /回合归属待校正/);
-  for (const n of ['5,100', '4,500', '0', '500', '100']) assert.ok(mixed.includes(`<strong>${n}</strong>`));
-  assert.equal(mixed.match(/class="share">—/g)?.length, 4);
+  for (const n of ['5,100', '4,500', '0', '≥500', '100']) assert.ok(mixed.includes(`<strong>${n}</strong>`), `expected <strong>${n}</strong>`);
+  assert.equal(mixed.match(/class="share">—/g)?.length ?? 0, 0);
+  for (const pct of ['88.2%', '0%', '9.8%', '2%']) assert.ok(mixed.includes(`<span class="share">${pct}</span>`), `expected share ${pct}`);
 });
 
 test('the document keeps text literal, all links, enemy ranks and deterministic product-branded filenames', () => {
@@ -436,4 +440,77 @@ test('export retains 10-operator deployedTotal (+N badge), splits Boss HP labels
       `expected Section 03 operator bar for seat ${seat} to use ${expectedColor}`,
     );
   }
+});
+
+test('R3-Fix-1: partial boss_damage fills missing seat lowerBound with player nicknames, unified 万 units, sorted Section 03, and single-line CSS', () => {
+  const r = summary({
+    capture: { self: 1 },
+    players: {
+      1: '乌尔比福的安水',
+      2: '三十六字符超级无敌战术指挥官二号玩家终极测试昵称超长截断验收',
+      3: '冰凌',
+      4: '四号队员',
+    },
+    battle_config: { boss_id: 'boss_1' },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 20_225_000,
+        boss_damage: { 1: 8_588_000, 2: 5_000_000, 4: 4_060_000 },
+        boss_percent: { 1: 42, 2: 25, 3: 12, 4: 20 },
+        boss_official: [
+          { player: 1, identifier: 101, operator_name: '维什戴尔', damage: 6_120_000 },
+          { player: 3, identifier: 102, operator_name: '锏', damage: 1_430_000 },
+        ],
+      },
+    },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'protocol_wire',
+      coverage: 'protocol',
+      logic_seconds: 100,
+      team_total_damage: 8_350_000,
+      operators: [
+        { char_id: 'char_low', name: '夜莺', seat: 4, on_field: true, total_damage: 800_000, summon_damage: 0, physical: 0, arts: 800_000, true: 0, elemental: 0, healing: 0, active_dps: 8_000, pulse_dps: null, span_dps: 8_000, active_seconds: 100, presence_seconds: 100, hits: 5, share_ratio: 0.096, children: [] },
+        { char_id: 'char_top', name: '维什戴尔', seat: 1, on_field: true, total_damage: 6_120_000, summon_damage: 0, physical: 6_120_000, arts: 0, true: 0, elemental: 0, healing: 0, active_dps: 84_000, pulse_dps: null, span_dps: 61_200, active_seconds: 73, presence_seconds: 100, hits: 20, share_ratio: 0.733, children: [] },
+        { char_id: 'char_mid', name: '锏', seat: 3, on_field: true, total_damage: 1_430_000, summon_damage: 0, physical: 1_430_000, arts: 0, true: 0, elemental: 0, healing: 0, active_dps: 14_300, pulse_dps: null, span_dps: 14_300, active_seconds: 100, presence_seconds: 100, hits: 10, share_ratio: 0.171, children: [] },
+      ],
+      rounds: {},
+    },
+  }, false);
+
+  // P1-3: Seat 3 missing boss_damage is completed via max(bossOfficial 143万, bossPercent*bossHp 242.7万) with lowerBound: true
+  const boss = r.bosses[0];
+  assert.equal(boss.seats[2].damage?.value, 2_427_000);
+  assert.equal(boss.seats[2].lowerBound, true);
+  assert.equal(boss.total?.value, 20_075_000);
+  // All 4 seats have non-null shares when team total > 0
+  assert.equal(boss.seats.every(s => s.share !== null && s.share > 0), true);
+
+  // P1-4: Section 03 telemetryOperators sorted strictly descending by totalDamage
+  assert.deepEqual(r.telemetryOperators.map(o => o.name), ['维什戴尔', '锏', '夜莺']);
+  assert.equal(r.telemetryOperators[0].activeDpsText, '8.4万/s');
+  assert.equal(r.telemetryOperators[1].activeDpsText, '1.4万/s');
+
+  const html = renderBattleReportHtml(r, css, STRONGHOLD_REPORT_BRAND);
+  // P1-3 & P1-5: Unified 万 units in Section 02 header & seat legend + real nicknames + zero missing tracks
+  assert.match(html, /全队总伤 <strong>2,007\.5万<\/strong>/);
+  assert.match(html, /1号 · 乌尔比福的安水/);
+  assert.match(html, /3号 · 冰凌/);
+  assert.match(html, /<strong>858\.8万<\/strong>/);
+  assert.match(html, /<strong>≥242\.7万<\/strong>/);
+  assert.doesNotMatch(html, /class="track missing"/);
+  assert.doesNotMatch(html, /class="share">—/);
+  assert.match(html, /<td>8\.4万\/s<\/td>/);
+
+  // Section 03 HTML order: 维什戴尔 appears before 锏 and 夜莺
+  const teleStart = html.indexOf('干员伤害统计明细');
+  const teleHtml = html.slice(teleStart);
+  assert.ok(teleHtml.indexOf('维什戴尔') < teleHtml.indexOf('锏'));
+  assert.ok(teleHtml.indexOf('锏') < teleHtml.indexOf('夜莺'));
+
+  // P2-5: CSS single-line ellipsis on .identity bdi & .damage-seat-name
+  assert.match(css, /\.identity\s*\{[^}]*flex-wrap:nowrap/);
+  assert.match(css, /\.identity bdi\s*\{[^}]*text-overflow:ellipsis/);
+  assert.match(css, /\.damage-seat-name\s*\{[^}]*text-overflow:ellipsis/);
 });
