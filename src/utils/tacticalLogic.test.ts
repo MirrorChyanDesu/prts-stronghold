@@ -15,6 +15,7 @@ import {
   IMAGE3_DEFAULT_BAN_STATE,
   isCovenantRecommendedForComp,
   isInsideBossDangerZone,
+  isOperatorUnavailableInMatch,
   normalizeBanOperatorName,
   rankCompsByBanState,
   VISIBLE_BAN_OPERATORS,
@@ -25,6 +26,7 @@ import {
   COVENANT_GUIDES,
   COVENANT_SHORT_DESCRIPTIONS,
   META_COMPS,
+  type MetaCompGuide,
   SUB_COVENANT_GUIDES,
   TACTICAL_MAPS,
   TRANSFER_ITEM_RECIPES,
@@ -203,7 +205,7 @@ test('Every route covers R1 through R15 with explicit conditional advice', () =>
 });
 
 test('Every scored operator can be marked, and all stages fit the eight deployment slots', () => {
-  const available = new Set<string>(BAN_SENSITIVE_OPERATORS.map(op => op.name));
+  const available = ALL_BANNABLE_OPERATOR_NAMES;
   for (const comp of META_COMPS) {
     assert(comp.phases.every(p => p.fieldOperators.length <= 8), comp.id);
     for (const phase of comp.phases) {
@@ -312,7 +314,10 @@ test('Mechanist control and the no-precision/no-arcane pivots are ranked by thei
   }
   const { comp } = find('kjerag-mechanist-greyy');
   assert.equal(evaluateCompUnderBans(comp, { ...bans, bannedCovenants: ['谢拉格'] }).status, 'blocked');
-  assert.equal(evaluateCompUnderBans(comp, { ...bans, bannedCovenants: [...bans.bannedCovenants, '灵巧'] }).status, 'viable');
+  // 仅禁奥术+灵巧时，承曦格雷伊（精准/灵巧）仍靠精准存活 -> viable
+  assert.equal(evaluateCompUnderBans(comp, { ...bans, bannedCovenants: ['奥术', '灵巧'] }).status, 'viable');
+  // 同时禁精准+灵巧时，承曦格雷伊确定不在商店池 -> 与 300 协议一致判定 blocked
+  assert.equal(evaluateCompUnderBans(comp, { ...bans, bannedCovenants: [...bans.bannedCovenants, '灵巧'] }).status, 'blocked');
   assert.equal(evaluateCompUnderBans(comp, { ...bans, bannedOperators: ['承曦格雷伊'] }).status, 'blocked');
   assert.equal(evaluateCompUnderBans(comp, { ...bans, bannedOperators: ['空弦', '灵知', '圣聆初雪'] }).score, 100);
   const archetto = find('kjerag-permafrost-3').comp;
@@ -475,4 +480,449 @@ test('142 visible operators catalog, classification, de-duplicated 50-op ban sco
   // 5. Quote-wrapped operator name matches unquoted critical operator
   const scopes = META_COMPS.find(c => c.id === 'eunectes-two-tier-scopes')!;
   assert.equal(evaluateCompUnderBans(scopes, { bannedCovenants: [], bannedOperators: ['“暴躁铁皮”'] }).status, 'blocked');
+});
+
+function makePlazaComp(overrides: Partial<MetaCompGuide>): MetaCompGuide {
+  return {
+    id: 'plaza-v2-test',
+    title: '测试广场阵',
+    subtitle: '测试节奏',
+    difficulty: '进阶公式',
+    strategist: '任意策略家',
+    strategistTip: '',
+    covenants: [],
+    imageUrl: '',
+    sourceKind: 'plaza',
+    coreHighlight: '',
+    equipmentTips: [],
+    phases: [
+      {
+        phaseName: '3·9-15回合',
+        rounds: '9~15回合',
+        shopTier: '五本',
+        covenantTarget: '',
+        fieldOperators: [],
+        benchOperators: [],
+        keyActions: [],
+      },
+    ],
+    roundPace: Array.from({ length: 15 }, (_, i) => ({ round: i + 1, tier: Math.min(6, Math.ceil((i + 1) / 3)), action: '' })),
+    ...overrides,
+  };
+}
+
+test('V2 multi-core .every() availability and legacy V3.0 operator index', () => {
+  // 1. Multi-core .every(): 复奏[莱塔尼亚/叙拉古], 烛煌[炎/维多利亚], 锏[卡西米尔/谢拉格/莱塔尼亚]
+  assert.equal(isOperatorUnavailableInMatch('复奏', new Set(['叙拉古']), new Set()), false);
+  assert.equal(isOperatorUnavailableInMatch('复奏', new Set(['莱塔尼亚']), new Set()), false);
+  assert.equal(isOperatorUnavailableInMatch('复奏', new Set(['莱塔尼亚', '叙拉古']), new Set()), true);
+
+  assert.equal(isOperatorUnavailableInMatch('烛煌', new Set(['炎']), new Set()), false);
+  assert.equal(isOperatorUnavailableInMatch('烛煌', new Set(['维多利亚']), new Set()), false);
+  assert.equal(isOperatorUnavailableInMatch('烛煌', new Set(['炎', '维多利亚']), new Set()), true);
+
+  assert.equal(isOperatorUnavailableInMatch('锏', new Set(['卡西米尔', '谢拉格']), new Set()), false);
+  assert.equal(isOperatorUnavailableInMatch('锏', new Set(['卡西米尔', '谢拉格', '莱塔尼亚']), new Set()), true);
+
+  // 2. Pure-secondary, strategy-passive hidden units, & legacy V3.0 operators (矩, 乌有, “暴躁铁皮”, 盟约·辅助干员)
+  assert.equal(isOperatorUnavailableInMatch('空弦', new Set(['精准']), new Set()), false);
+  assert.equal(isOperatorUnavailableInMatch('空弦', new Set(['精准', '远见']), new Set()), true);
+  assert.equal(isOperatorUnavailableInMatch('渡桥', new Set(['远见']), new Set()), true);
+  assert.equal(isOperatorUnavailableInMatch('“暴躁铁皮”', new Set(['协防干员']), new Set()), false);
+  assert.equal(isOperatorUnavailableInMatch('“暴躁铁皮”', new Set(['协防干员']), new Set(['暴躁铁皮'])), true);
+  assert.equal(isOperatorUnavailableInMatch('盟约·辅助干员', new Set(['调和']), new Set()), false);
+  assert.equal(isOperatorUnavailableInMatch('盟约·辅助干员', new Set(['调和']), new Set(['盟约·辅助干员'])), true);
+  assert.equal(isOperatorUnavailableInMatch('矩', new Set(['叙拉古']), new Set()), true);
+  assert.equal(isOperatorUnavailableInMatch('矩', new Set(['奇迹']), new Set()), false);
+  assert.equal(isOperatorUnavailableInMatch('乌有', new Set(['炎']), new Set()), true);
+  assert.equal(isOperatorUnavailableInMatch('乌有', new Set(['投资人']), new Set()), false);
+
+  // 3. Comp evaluation with multi-core criticalOperators
+  const fuzouComp = makePlazaComp({
+    id: 'plaza-chiave-fuzou',
+    title: '贾维Ban叙复奏莱塔',
+    strategist: '贾维',
+    covenants: ['3莱塔尼亚（刚需）'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['莱塔尼亚'], criticalOperators: ['复奏'] },
+    phases: [{
+      phaseName: '成型', rounds: '9~15回合', shopTier: '五本', covenantTarget: '3莱塔尼亚',
+      fieldOperators: [{ name: '复奏', tier: 'II', role: '核心' }, { name: '黑键', tier: 'IV', role: '上阵' }, { name: '艾雅法拉', tier: 'IV', role: '上阵' }],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  // Only 叙拉古 banned: 复奏 survives via 莱塔尼亚 AND satisfies Ban叙 rule -> 100!
+  const siracusaOnly = evaluateCompUnderBans(fuzouComp, { bannedCovenants: ['叙拉古'], bannedOperators: [] });
+  assert.equal(siracusaOnly.score, 100);
+  assert.equal(siracusaOnly.status, 'optimal');
+  // Without 叙拉古 banned: Plaza Chiara Ban叙 penalty (-20)
+  const noSiracusaBan = evaluateCompUnderBans(fuzouComp, { bannedCovenants: [], bannedOperators: [] });
+  assert.equal(noSiracusaBan.score, 80);
+  assert.ok(noSiracusaBan.blockedReasons.some(r => r.includes('禁叙拉古')));
+
+  const blazeComp = makePlazaComp({
+    id: 'plaza-victoria-blaze',
+    title: '维多利亚烛煌主C',
+    covenants: ['3维多利亚（刚需）'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['维多利亚'], criticalOperators: ['烛煌'] },
+    phases: [{
+      phaseName: '成型', rounds: '9~15回合', shopTier: '五本', covenantTarget: '3维多利亚',
+      fieldOperators: [{ name: '烛煌', tier: 'VI', role: '核心' }, { name: '涤火杰西卡', tier: 'IV', role: '上阵' }, { name: '白铁', tier: 'IV', role: '上阵' }],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  assert.equal(evaluateCompUnderBans(blazeComp, { bannedCovenants: ['炎'], bannedOperators: [] }).score, 100);
+  const bothBanned = evaluateCompUnderBans(blazeComp, { bannedCovenants: ['炎', '维多利亚'], bannedOperators: [] });
+  assert.equal(bothBanned.status, 'blocked');
+  assert.ok(bothBanned.score <= 45);
+});
+
+test('V2 truncated [刚需] recovery, empty criticalOperators carry protection, and anti-ban title guard', () => {
+  // 1. Truncated 2协防干员（刚需） dropped past the 4-item coreCovenants cap -> no longer 100分
+  const collabKjerag = makePlazaComp({
+    id: 'plaza-kjerag-collab',
+    title: '变形集群协防谢',
+    covenants: ['3谢拉格（刚需）', '3精准（刚需）', '3坚守（刚需）', '2灵巧（刚需）', '2协防干员（刚需）'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['谢拉格', '精准', '坚守', '灵巧'], criticalOperators: [] },
+    phases: [{
+      phaseName: '终盘', rounds: '9~15回合', shopTier: '五本', covenantTarget: '3谢拉格 / 2协防干员',
+      fieldOperators: [
+        { name: '雪猎', tier: 'II', role: '上阵' },
+        { name: '角峰', tier: 'I', role: '上阵' },
+        { name: '初雪', tier: 'III', role: '上阵' },
+        { name: '塞雷娅', tier: 'V', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  const collabBanned = evaluateCompUnderBans(collabKjerag, { bannedCovenants: ['协防干员'], bannedOperators: [] });
+  assert.equal(collabBanned.score, 70);
+  assert.equal(collabBanned.status, 'viable');
+  assert.ok(collabBanned.blockedReasons.some(r => r.includes('刚需词条【协防干员】受限')));
+
+  // 2. criticalOperators: [] plaza comp losing title covenants & equipped main carries
+  const victoriaComp = makePlazaComp({
+    id: 'plaza-victoria-prec-bastion',
+    title: '大变维多利亚：精准坚守',
+    covenants: ['3维多利亚（刚需）', '2精准', '2坚守'],
+    coverOps: ['涤火杰西卡', '空弦'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['维多利亚'], criticalOperators: [] },
+    equipmentTips: ['终盘 · 涤火杰西卡：维式重锤、坚守盾牌', '终盘 · 空弦：精准狙击镜、吸血镰刀'],
+    phases: [{
+      phaseName: '终盘', rounds: '9~15回合', shopTier: '五本', covenantTarget: '3维多利亚 / 2精准 / 2坚守',
+      fieldOperators: [
+        { name: '涤火杰西卡', tier: 'IV', role: '上阵', note: '维式重锤、坚守盾牌' },
+        { name: '空弦', tier: 'III', role: '上阵', note: '精准狙击镜、吸血镰刀' },
+        { name: '白铁', tier: 'IV', role: '上阵' },
+        { name: '水灯心', tier: 'III', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  const titleCovBanned = evaluateCompUnderBans(victoriaComp, { bannedCovenants: ['精准', '坚守'], bannedOperators: [] });
+  assert.equal(titleCovBanned.score, 64);
+  assert.ok(titleCovBanned.blockedReasons.some(r => r.includes('体系词条【精准】受限')));
+  assert.ok(titleCovBanned.blockedReasons.some(r => r.includes('体系词条【坚守】受限')));
+
+  // 维逻双终端 with criticalOperators: [] losing both main carries -> blocked!
+  const wiLogosComp = makePlazaComp({
+    id: 'plaza-wi-logos',
+    title: '维逻双终端',
+    covenants: ['3维多利亚（刚需）', '2远见'],
+    coverOps: ['维什戴尔', '逻各斯'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['维多利亚'], criticalOperators: [] },
+    phases: [{
+      phaseName: '终盘', rounds: '9~15回合', shopTier: '六本', covenantTarget: '3维多利亚 / 2远见',
+      fieldOperators: [
+        { name: '维什戴尔', tier: 'VI', role: '上阵', note: '精准狙击镜、红色注射器' },
+        { name: '逻各斯', tier: 'VI', role: '上阵', note: '奥术法阵、天马之翼' },
+        { name: '涤火杰西卡', tier: 'IV', role: '上阵' },
+        { name: '白铁', tier: 'IV', role: '上阵' },
+        { name: '水灯心', tier: 'III', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  const oneCarryDead = evaluateCompUnderBans(wiLogosComp, { bannedCovenants: [], bannedOperators: ['逻各斯'] });
+  assert.equal(oneCarryDead.score, 62);
+  assert.ok(oneCarryDead.blockedReasons.some(r => r.includes('终盘主力【逻各斯】被禁')));
+  const bothCarriesDead = evaluateCompUnderBans(wiLogosComp, { bannedCovenants: [], bannedOperators: ['维什戴尔', '逻各斯'] });
+  assert.equal(bothCarriesDead.status, 'blocked');
+  assert.ok(bothCarriesDead.score <= 45);
+
+  // 3. Anti-ban titles (精灵奥全Ban逆风保底 & 精准奥术全Ban逆风保底) must NOT penalize negated covenants
+  for (const title of ['精灵奥全Ban逆风保底', '精准奥术全Ban逆风保底']) {
+    const antiBanComp = makePlazaComp({
+      id: `plaza-antiban-${title}`,
+      title,
+      covenants: ['3维多利亚（刚需）', '2精准', '2灵巧', '2奥术'],
+      banPolicy: { strictCoreOnly: true, coreCovenants: ['维多利亚'], criticalOperators: [] },
+      phases: [{
+        phaseName: '终盘', rounds: '9~15回合', shopTier: '五本', covenantTarget: '3维多利亚',
+        fieldOperators: [
+          { name: '涤火杰西卡', tier: 'IV', role: '核心' },
+          { name: '白铁', tier: 'IV', role: '上阵' },
+          { name: '水灯心', tier: 'III', role: '上阵' },
+        ],
+        benchOperators: [], keyActions: [],
+      }],
+    });
+    const res = evaluateCompUnderBans(antiBanComp, { bannedCovenants: ['精准', '灵巧', '奥术'], bannedOperators: [] });
+    assert.equal(res.score, 100, title);
+    assert.equal(res.status, 'optimal', title);
+  }
+});
+
+test('V2 emblem transfer removal, 调和 collapse, headcount deadlock, majority wipe, and strictCoreOnly preservation', () => {
+  // 1. 变形同构体 + banned give_bond emblem (乌萨斯呼吸器 -28; 不屈弹射器 -15 when 不屈 already in L2)
+  const emblemComp = makePlazaComp({
+    id: 'plaza-emblem-test',
+    title: '转职测试阵',
+    covenants: ['3卡西米尔（刚需）', '3不屈'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['卡西米尔'], criticalOperators: ['砾'] },
+    equipmentTips: ['终盘 · 玛恩纳：变形同构体、乌萨斯呼吸器、不屈弹射器'],
+    phases: [{
+      phaseName: '终盘', rounds: '9~15回合', shopTier: '五本', covenantTarget: '3卡西米尔 / 3不屈',
+      fieldOperators: [
+        { name: '砾', tier: 'II', role: '核心' },
+        { name: '玛恩纳', tier: 'IV', role: '上阵', note: '变形同构体、乌萨斯呼吸器、不屈弹射器' },
+        { name: '瑕光', tier: 'III', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  const ursusEmblemBan = evaluateCompUnderBans(emblemComp, { bannedCovenants: ['乌萨斯'], bannedOperators: [] });
+  assert.equal(ursusEmblemBan.score, 72);
+  assert.ok(ursusEmblemBan.blockedReasons.some(r => r.includes('转职底材【乌萨斯呼吸器】随【乌萨斯】被禁移除')));
+
+  const unyieldingEmblemBan = evaluateCompUnderBans(emblemComp, { bannedCovenants: ['不屈'], bannedOperators: [] });
+  // L2-③: 3不屈 (-18), L3: 不屈弹射器 already in L2 (-15) -> 100 - 18 - 15 = 67
+  assert.equal(unyieldingEmblemBan.score, 67);
+  assert.ok(unyieldingEmblemBan.blockedReasons.some(r => r.includes('转职底材【不屈弹射器】移除')));
+
+  // 2. 调和 collapse on multi-2-core comp (四姓家奴锏神: 2维多利亚 / 2莱塔尼亚 / 2卡西米尔 + 1调和)
+  const harmonyComp = makePlazaComp({
+    id: 'plaza-four-factions-degen',
+    title: '四姓家奴锏神',
+    covenants: ['2维多利亚', '2莱塔尼亚', '2卡西米尔', '1调和'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['维多利亚', '莱塔尼亚', '卡西米尔'], criticalOperators: ['锏'] },
+    phases: [{
+      phaseName: '终盘', rounds: '9~15回合', shopTier: '六本', covenantTarget: '2维多利亚 / 2莱塔尼亚 / 2卡西米尔 / 1调和',
+      fieldOperators: [
+        { name: '锏', tier: 'VI', role: '核心' },
+        { name: '涤火杰西卡', tier: 'IV', role: '上阵' },
+        { name: '黑键', tier: 'IV', role: '上阵' },
+        { name: '玛恩纳', tier: 'IV', role: '上阵' },
+        { name: '魔王', tier: 'VI', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  const harmonyBanned = evaluateCompUnderBans(harmonyComp, { bannedCovenants: ['调和'], bannedOperators: [] });
+  assert.equal(harmonyBanned.status, 'blocked');
+  assert.ok(harmonyBanned.score <= 45);
+  assert.ok(harmonyBanned.blockedReasons.some(r => r.includes('关键词条【调和】被禁')));
+
+  // 3. Mathematical headcount deadlock: 5远见 when >= 5 远见 ops are banned (9 shop ops, 0 emblems, 0 assists)
+  const foresight5Comp = makePlazaComp({
+    id: 'plaza-5-foresight',
+    title: '五远见大招流',
+    covenants: ['5远见（刚需）'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['远见'], criticalOperators: [] },
+    phases: [{
+      phaseName: '终盘', rounds: '9~15回合', shopTier: '六本', covenantTarget: '5远见',
+      fieldOperators: [
+        { name: '空弦', tier: 'III', role: '上阵' },
+        { name: '寒檀', tier: 'IV', role: '上阵' },
+        { name: '逻各斯', tier: 'VI', role: '上阵' },
+        { name: '妮芙', tier: 'VI', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  // Ban 4 core factions that own 远见 ops (卡西米尔/维多利亚/莱塔尼亚/炎 -> 4 ops) + 渡桥 (1 op) = 5 dead, max 4 surviving < 5!
+  const deadlock = evaluateCompUnderBans(foresight5Comp, {
+    bannedCovenants: ['卡西米尔', '维多利亚', '莱塔尼亚', '炎'],
+    bannedOperators: ['渡桥'],
+  });
+  assert.equal(deadlock.status, 'blocked');
+  assert.ok(deadlock.score <= 45);
+  assert.ok(deadlock.blockedReasons.some(r => r.includes('【5远见】存活人数不足（上限4人）')));
+
+  // 4. Majority terminal board wipe: 六卡西 (kazimierz-fartooth-6) with 4+ terminal ops banned -> <= 40 blocked
+  const sixKazimierz = META_COMPS.find(c => c.id === 'kazimierz-fartooth-6')!;
+  const wiped = evaluateCompUnderBans(sixKazimierz, {
+    bannedCovenants: [],
+    bannedOperators: ['玛恩纳', '远牙', '焰尾', '薇薇安娜'],
+  });
+  assert.equal(wiped.status, 'blocked');
+  assert.ok(wiped.score <= 40);
+  assert.ok(wiped.blockedReasons.some(r => r.includes('关键卡【玛恩纳】被禁')));
+  assert.ok(wiped.blockedReasons.some(r => r.includes('关键卡【远牙】被禁')));
+  assert.ok(wiped.blockedReasons.some(r => r.includes('终盘阵容折损 2 人')));
+
+  // 5. strictCoreOnly: true preservation when only unrelated minor 2-piece splashes (2奇迹, 2助力) are banned
+  const splashComp = makePlazaComp({
+    id: 'plaza-strict-splash',
+    title: '炎国风絮正统',
+    covenants: ['3炎（刚需）', '2奇迹', '2助力'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['炎'], criticalOperators: ['风絮'] },
+    phases: [{
+      phaseName: '终盘', rounds: '9~15回合', shopTier: '五本', covenantTarget: '3炎 / 2奇迹 / 2助力',
+      fieldOperators: [
+        { name: '风絮', tier: 'III', role: '核心' },
+        { name: '仇白', tier: 'IV', role: '上阵' },
+        { name: '余', tier: 'IV', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  const splashBanned = evaluateCompUnderBans(splashComp, { bannedCovenants: ['奇迹', '助力'], bannedOperators: [] });
+  assert.equal(splashBanned.score, 100);
+  assert.equal(splashBanned.status, 'optimal');
+  assert.match(splashBanned.pivotAdvice, /奇迹/);
+});
+
+test('V2.1 precision fixes: hidden exemption, Pre->300 parity, L3 prose guard, L5 sub demotion, flex 1调和, namesake carries, partial-secondary heads-up', () => {
+  // P0-1: Strategy-passive hidden units (“暴躁铁皮”, 盟约·辅助干员) are NOT killed by 协防干员 / 调和 bans
+  const bigUglyPlaza = makePlazaComp({
+    id: 'plaza-big-ugly-hidden',
+    title: '森蚺神装大丑',
+    strategist: '森蚺',
+    covenants: ['3维多利亚（刚需）'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['维多利亚'], criticalOperators: ['“暴躁铁皮”'] },
+    phases: [{
+      phaseName: '终盘', rounds: '10~15回合', shopTier: '六本', covenantTarget: '3维多利亚',
+      fieldOperators: [
+        { name: '“暴躁铁皮”', tier: 'V', role: '核心' },
+        { name: '涤火杰西卡', tier: 'IV', role: '上阵' },
+        { name: '白铁', tier: 'IV', role: '上阵' },
+        { name: '水灯心', tier: 'III', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  const collabBan = evaluateCompUnderBans(bigUglyPlaza, { bannedCovenants: ['协防干员'], bannedOperators: [] });
+  assert.equal(collabBan.score, 100);
+  assert.equal(collabBan.status, 'optimal');
+  const explicitIronHideBan = evaluateCompUnderBans(bigUglyPlaza, { bannedCovenants: [], bannedOperators: ['暴躁铁皮'] });
+  assert.equal(explicitIronHideBan.status, 'blocked');
+
+  // P0-2: Builtin Pre-match [⊞]-only matches In-match 300 deterministic bans identically
+  const iberiaChen = META_COMPS.find(c => c.id === 'iberia-chen-swift-survival')!;
+  const iberiaPre = evaluateCompUnderBans(iberiaChen, { bannedCovenants: ['精准', '奥术'], bannedOperators: [] });
+  const iberia300 = evaluateCompUnderBans(iberiaChen, { bannedCovenants: ['精准', '奥术'], bannedOperators: ['霍尔海雅', '灰喉'] });
+  assert.equal(iberiaPre.status, 'blocked');
+  assert.equal(iberiaPre.score, iberia300.score);
+  assert.equal(iberiaPre.status, iberia300.status);
+
+  const minorLogos = META_COMPS.find(c => c.id === 'minor-pact-dynasty-logos')!;
+  const logosPre = evaluateCompUnderBans(minorLogos, { bannedCovenants: ['远见'], bannedOperators: [] });
+  const logos300 = evaluateCompUnderBans(minorLogos, { bannedCovenants: ['远见'], bannedOperators: ['渡桥', '寒檀'] });
+  assert.equal(logosPre.score, logos300.score);
+  assert.equal(logosPre.status, logos300.status);
+
+  // P1-3: Structured explicit equips on workshop/plaza do NOT scan prose op.note for optional/trait equips
+  const proseTrapComp = makePlazaComp({
+    id: 'plaza-prose-trap',
+    title: '大帝不屈六卡测试',
+    covenants: ['6卡西米尔（刚需）'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['卡西米尔'], criticalOperators: ['玛恩纳'] },
+    equipmentTips: ['终盘 · 玛恩纳：精准狙击镜、卡西米尔竞技旗', '终盘 · 缪尔赛思：奥术法阵'],
+    phases: [{
+      phaseName: '终盘', rounds: '10~15回合', shopTier: '六本', covenantTarget: '6卡西米尔',
+      fieldOperators: [
+        { name: '玛恩纳', tier: 'IV', role: '核心', note: '必精锐主C：打蜘蛛Boss可换装灵巧手套+同构体走定点挥砍分支' },
+        { name: '缪尔赛思', tier: 'VI', role: '上阵', note: '每轮吃铃兰御守之力免费量产变形同构体' },
+        { name: '砾', tier: 'II', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  const proseTrapEval = evaluateCompUnderBans(proseTrapComp, { bannedCovenants: ['精准', '奥术', '灵巧'], bannedOperators: [] });
+  assert.ok(!proseTrapEval.blockedReasons.some(r => r.includes('转职底材')), proseTrapEval.blockedReasons.join(' | '));
+  assert.ok(!proseTrapEval.blockedReasons.some(r => r.includes('灵巧涡轮手套')), proseTrapEval.blockedReasons.join(' | '));
+  assert.ok(proseTrapEval.blockedReasons.some(r => r.includes('专属装备【精准狙击镜】')));
+  assert.ok(proseTrapEval.blockedReasons.some(r => r.includes('专属装备【奥术法阵】')));
+
+  // P1-4a: Non-critical pure-secondary carry overlapping penalizedSubSet demotes to -8 instead of -22
+  const victoriaDemote = makePlazaComp({
+    id: 'plaza-victoria-demote',
+    title: '森蚺灵巧维多利亚测试',
+    covenants: ['6维多利亚（刚需）', '3坚守（刚需）'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['维多利亚', '坚守'], criticalOperators: ['涤火杰西卡', '白铁'] },
+    equipmentTips: ['终盘 · 水灯心：坚守盾牌、变形同构体'],
+    phases: [{
+      phaseName: '终盘', rounds: '10~15回合', shopTier: '六本', covenantTarget: '6维多利亚 / 3坚守',
+      fieldOperators: [
+        { name: '涤火杰西卡', tier: 'IV', role: '核心' },
+        { name: '白铁', tier: 'IV', role: '核心' },
+        { name: '塞雷娅', tier: 'V', role: '核心' },
+        { name: '水灯心', tier: 'III', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  // 坚守 (-25) + 坚守盾牌 (-15) + 塞雷娅 demoted to deadRegular (-8) = 52 (viable, NOT double-crushed to 38 blocked!)
+  const demoteEval = evaluateCompUnderBans(victoriaDemote, { bannedCovenants: ['坚守', '聚合'], bannedOperators: ['塞雷娅'] });
+  assert.equal(demoteEval.score, 52);
+  assert.equal(demoteEval.status, 'viable');
+  assert.ok(!demoteEval.blockedReasons.some(r => r.includes('终盘主力【塞雷娅】')));
+
+  // P1-4b: Flex 1调和 (coreCount2Count === 0) does NOT dock -18; coreCount2Count === 1 docks -18; >= 2 blocks (-45)
+  const flexHarmony = makePlazaComp({
+    id: 'plaza-flex-harmony',
+    title: '四炎灵巧走地流',
+    covenants: ['4炎（刚需）', '1调和'],
+    banPolicy: { strictCoreOnly: true, coreCovenants: ['炎'], criticalOperators: ['仇白'] },
+    phases: [{
+      phaseName: '终盘', rounds: '10~15回合', shopTier: '六本', covenantTarget: '4炎 / 1调和',
+      fieldOperators: [
+        { name: '仇白', tier: 'IV', role: '核心' },
+        { name: '风絮', tier: 'III', role: '上阵' },
+        { name: '余', tier: 'IV', role: '上阵' },
+      ],
+      benchOperators: [], keyActions: [],
+    }],
+  });
+  const flexHarmonyEval = evaluateCompUnderBans(flexHarmony, { bannedCovenants: ['调和'], bannedOperators: [] });
+  assert.equal(flexHarmonyEval.score, 100);
+  assert.ok(!flexHarmonyEval.blockedReasons.some(r => r.includes('副引擎【1调和】')));
+
+  const singleCore2Harmony = makePlazaComp({
+    ...flexHarmony,
+    id: 'plaza-one-core2-harmony',
+    covenants: ['2炎（刚需）', '1调和'],
+  });
+  const singleCore2Eval = evaluateCompUnderBans(singleCore2Harmony, { bannedCovenants: ['调和'], bannedOperators: [] });
+  assert.equal(singleCore2Eval.score, 82);
+  assert.ok(singleCore2Eval.blockedReasons.some(r => r.includes('副引擎【1调和】受限')));
+
+  // P1-5: Namesake headline carries drop builtin comps to 81 (viable, NOT optimal / 100)
+  for (const [compId, opName] of [
+    ['kazimierz-fartooth-6', '玛恩纳'],
+    ['kazimierz-fartooth-6', '远牙'],
+    ['ursus-gravel-machine', '玛恩纳'],
+    ['sargon-pozy-pepe-swift', '佩佩'],
+    ['sargon-pozy-pepe-swift', '鸿雪'],
+    ['kjerag-reprise-fast-four', '雪猎'],
+    ['minor-pact-dynasty-logos', '逻各斯'],
+    ['ursus-arcane-talulah', '塔露拉'],
+  ] as const) {
+    const c = META_COMPS.find(item => item.id === compId)!;
+    const ev = evaluateCompUnderBans(c, { bannedCovenants: [], bannedOperators: [opName] });
+    assert.equal(ev.score, 81, `${compId} banning ${opName}`);
+    assert.equal(ev.status, 'viable', `${compId} banning ${opName}`);
+  }
+
+  // P2-8: Pre-match [⊞]-only partial-secondary heads-up in pivotAdvice
+  const partialHeadsUp = evaluateCompUnderBans(iberiaChen, { bannedCovenants: ['精准'], bannedOperators: [] });
+  assert.ok(
+    partialHeadsUp.pivotAdvice.startsWith('先切「本局禁用干员」确认【霍尔海雅】未被禁；'),
+    partialHeadsUp.pivotAdvice,
+  );
+  // Once in-match bannedOperators is non-empty, omit pre-match heads-up
+  const afterPacket = evaluateCompUnderBans(iberiaChen, { bannedCovenants: ['精准'], bannedOperators: ['灰喉'] });
+  assert.ok(!afterPacket.pivotAdvice.includes('先切「本局禁用干员」'), afterPacket.pivotAdvice);
+  // When ALL secondary bonds are banned, operator is already confirmed dead -> omit heads-up
+  assert.ok(!iberiaPre.pivotAdvice.includes('先切「本局禁用干员」'), iberiaPre.pivotAdvice);
 });

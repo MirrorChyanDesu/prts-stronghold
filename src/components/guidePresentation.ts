@@ -31,26 +31,94 @@ export function recommendedSkill(compId: string | undefined, name: string): numb
 
 export function summarizeBlockedReasons(reasons: string[], fallback: string) {
   if (!reasons.length) return fallback;
-  const groups = [
+  const groups: Array<{ pattern: RegExp; label: string; format?: (match: RegExpMatchArray) => string }> = [
+    { pattern: /^主阵营【([^】]+)】被禁，渡桥仅保留另一条出口/, label: '分支受限' },
     { pattern: /^主阵营【([^】]+)】被禁/, label: '阵营被禁' },
-    { pattern: /^绝对核心【([^】]+)】被禁/, label: '核心被禁' },
+    { pattern: /^主阵营【([^】]+)】存活干员不足/, label: '阵营不可用' },
+    { pattern: /^绝对核心【([^】]+)】/, label: '核心被禁' },
+    { pattern: /^终盘主力【([^】]+)】被禁/, label: '主力被禁' },
     { pattern: /^关键卡【([^】]+)】被禁/, label: '关键干员被禁' },
-    { pattern: /^关键附加盟约【([^】]+)】受限/, label: '关键受限' },
-    { pattern: /^辅助词条【([^】]+)】受限/, label: '受限需替换' },
+    { pattern: /^(?:关键附加盟约|关键核心词条|刚需词条|关键词条)【([^】]+)】(?:受限|被禁)/, label: '关键受限' },
+    { pattern: /^转职底材【([^】]+)】/, label: '转职移除' },
+    { pattern: /^专属装备【([^】]+)】/, label: '装备移除' },
+    { pattern: /^【([^】]+)】存活人数不足/, label: '人数不足' },
+    {
+      pattern: /^尚未满足禁(?:([^特]+)特化卡池|([^的]+)的特殊卡池)/,
+      label: '特化未满',
+      format: match => `未禁${match[1] ?? match[2] ?? ''}`,
+    },
+    {
+      pattern: /^终盘阵容折损 (\d+) 人/,
+      label: '终盘折损',
+      format: match => `${match[1]}人`,
+    },
+    { pattern: /^(?:副引擎|高阶词条|体系词条|辅助词条)【([^】]+)】受限/, label: '受限需替换' },
   ];
-  const summaries = groups.flatMap(({ pattern, label }) => {
-    const names = reasons.flatMap(reason => { const match = reason.match(pattern); return match ? [match[1]] : []; });
-    return names.length ? [{ text: `${label}：${names.map(name => `【${name}】`).join('')}`, count: names.length }] : [];
+
+  const groupedNames = groups.map(() => [] as string[]);
+  const other: string[] = [];
+  for (const reason of reasons) {
+    let matched = false;
+    for (let i = 0; i < groups.length; i++) {
+      const match = reason.match(groups[i].pattern);
+      if (match) {
+        const name = groups[i].format ? groups[i].format!(match) : match[1];
+        groupedNames[i].push(name);
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) other.push(reason);
+  }
+
+  const summaries = groups.flatMap(({ label }, i) => {
+    const names = groupedNames[i];
+    if (!names.length) return [];
+    return [{
+      label,
+      names,
+      count: names.length,
+      text: `${label}：${names.map(name => `【${name}】`).join('')}`,
+    }];
   });
-  const other = reasons.filter(reason => !groups.some(group => group.pattern.test(reason)));
+
   const all = [...summaries.map(item => item.text), ...other].join('；');
   if (all.length <= 48) return all;
+
+  const formatGroup = (item: { label: string; names: string[] }, maxNames: number) => {
+    const shownNames = item.names.slice(0, maxNames).map(name => `【${name}】`).join('');
+    const suffix = item.names.length > maxNames ? `等${item.names.length}项` : '';
+    return `${item.label}：${shownNames}${suffix}`;
+  };
+
+  const cappedAll = [...summaries.map(item => formatGroup(item, 2)), ...other].join('；');
+  if (cappedAll.length <= 48) return cappedAll;
+
   // 多重禁用先呈现主阵营/核心，其他限制仍可在卡片提示与方案详情完整查看。
-  const primary = summaries.slice(0, 2);
-  const shown = primary.reduce((count, item) => count + item.count, 0);
-  return primary.length
-    ? `${primary.map(item => item.text).join('；')}${shown < reasons.length ? `；另 ${reasons.length - shown} 项限制，点击查看` : ''}`
-    : `${reasons.length} 项特殊构筑条件未满足，点击查看`;
+  if (!summaries.length) {
+    return `${reasons.length} 项特殊构筑条件未满足，点击查看`;
+  }
+
+  const buildPrimary = (groupCount: number, maxNames: number, shortSuffix = false) => {
+    const primary = summaries.slice(0, groupCount);
+    const shown = primary.reduce((count, item) => count + item.count, 0);
+    const head = primary.map(item => formatGroup(item, maxNames)).join('；');
+    if (shown >= reasons.length) return head;
+    const remain = reasons.length - shown;
+    return `${head}${shortSuffix ? `；另${remain}项，点击查看` : `；另 ${remain} 项限制，点击查看`}`;
+  };
+
+  const candidates = [
+    buildPrimary(2, 2, false),
+    buildPrimary(2, 1, false),
+    buildPrimary(1, 2, false),
+    buildPrimary(1, 1, false),
+    buildPrimary(1, 1, true),
+  ];
+  for (const candidate of candidates) {
+    if (candidate.length <= 48) return candidate;
+  }
+  return `${reasons.length} 项构筑限制，点击查看`;
 }
 
 export function loadoutSummary(comp: MetaCompGuide) {

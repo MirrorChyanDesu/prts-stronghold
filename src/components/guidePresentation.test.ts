@@ -44,6 +44,97 @@ test('Ban summaries group support restrictions without disguising unavailable co
   assert.equal(result, '阵营被禁：【炎】；核心被禁：【风絮】；关键受限：【灵巧】；受限需替换：【投资人】；需要特殊卡池');
   assert.equal(summarizeBlockedReasons(['主阵营【炎】被禁', '绝对核心【风絮】被禁', '额外构筑条件需要逐项核对，不把未满足的特殊卡池当作可以保证核心的来源'], ''), '阵营被禁：【炎】；核心被禁：【风絮】；另 1 项限制，点击查看');
   assert.equal(summarizeBlockedReasons([], '原有节奏'), '原有节奏');
+
+  // V2 6-layer reason groupings never fall through to generic fallback text
+  assert.equal(summarizeBlockedReasons(['主阵营【炎】存活干员不足（仅剩2人）'], ''), '阵营不可用：【炎】');
+  assert.equal(summarizeBlockedReasons(['终盘主力【涤火杰西卡】被禁', '终盘主力【逻各斯】被禁'], ''), '主力被禁：【涤火杰西卡】【逻各斯】');
+  assert.equal(
+    summarizeBlockedReasons([
+      '关键核心词条【精准】受限，核心羁绊与专属装失效（核对存活干员与转职）',
+      '刚需词条【协防干员】受限，核心机制与羁绊受阻',
+      '关键词条【调和】被禁，多组2人核心盟约无法激活',
+    ], ''),
+    '关键受限：【精准】【协防干员】【调和】',
+  );
+  assert.equal(
+    summarizeBlockedReasons(['转职底材【乌萨斯呼吸器】随【乌萨斯】被禁移除', '专属装备【精准狙击镜】随【精准】被禁移除'], ''),
+    '转职移除：【乌萨斯呼吸器】；装备移除：【精准狙击镜】',
+  );
+  assert.equal(
+    summarizeBlockedReasons(['【5远见】存活人数不足（上限4人）'], ''),
+    '人数不足：【5远见】',
+  );
+  assert.equal(
+    summarizeBlockedReasons(['高阶词条【4精准】受限', '副引擎【3灵巧】受限', '体系词条【坚守】受限'], ''),
+    '受限需替换：【4精准】【3灵巧】【坚守】',
+  );
+  const fourV2 = summarizeBlockedReasons([
+    '终盘主力【维什戴尔】被禁',
+    '转职底材【乌萨斯呼吸器】随【乌萨斯】被禁移除',
+    '副引擎【3灵巧】受限',
+    '【5远见】存活人数不足（上限4人）',
+  ], '');
+  assert.equal(fourV2, '主力被禁：【维什戴尔】；转职移除：【乌萨斯呼吸器】；人数不足：【5远见】；受限需替换：【3灵巧】');
+
+  const longV2 = summarizeBlockedReasons([
+    '终盘主力【维什戴尔】被禁',
+    '转职底材【乌萨斯呼吸器】随【乌萨斯】被禁移除',
+    '专属装备【精准狙击镜】随【精准】被禁移除',
+    '副引擎【3灵巧】受限',
+    '【5远见】存活人数不足（上限4人）',
+  ], '');
+  assert.ok(!longV2.includes('项特殊构筑条件未满足'), longV2);
+  assert.match(longV2, /^主力被禁：【维什戴尔】；转职移除：【乌萨斯呼吸器】；另 3 项限制，点击查看$/);
+
+  // P2-6 & P2-7: Papyrus branch-limited label, special pool & terminal loss priority, and guaranteed <= 48 chars
+  const papyrusSingle = summarizeBlockedReasons(
+    ['主阵营【萨尔贡】被禁，渡桥仅保留另一条出口', '转线：四本开牌后再选莱塔尼亚或萨尔贡'],
+    '',
+  );
+  assert.equal(papyrusSingle, '分支受限：【萨尔贡】；转线：四本开牌后再选莱塔尼亚或萨尔贡');
+  assert.ok(!papyrusSingle.includes('阵营被禁'), papyrusSingle);
+
+  assert.equal(
+    summarizeBlockedReasons([
+      '尚未满足禁叙拉古特化卡池，复奏刷新率下降',
+      '辅助词条【灵巧】受限，检查替代组件',
+    ], ''),
+    '特化未满：【未禁叙拉古】；受限需替换：【灵巧】',
+  );
+  assert.equal(
+    summarizeBlockedReasons([
+      '尚未满足禁叙保莱的特殊卡池，不能预期贾维被动稳定给复奏；按普通精奥莱准备备选',
+      '终盘阵容折损 3 人（焰尾、薇薇安娜、史尔特尔）',
+    ], ''),
+    '特化未满：【未禁叙保莱】；终盘折损：【3人】',
+  );
+
+  // Extreme multi-item / long-name reasons MUST stay <= 48 chars
+  const extremeLong = summarizeBlockedReasons([
+    '绝对核心【空弦】被禁',
+    '绝对核心【阿米娅】被禁',
+    '绝对核心【霍尔海雅】被禁',
+    '绝对核心【逻各斯】被禁',
+    '绝对核心【Mon3tr】被禁',
+    '关键附加盟约【精准】受限，核对存活干员与转职',
+    '关键附加盟约【奥术】受限，核对存活干员与转职',
+    '关键附加盟约【灵巧】受限，核对存活干员与转职',
+    '关键附加盟约【远见】受限，核对存活干员与转职',
+    '转职底材【乌萨斯呼吸器】随【乌萨斯】被禁移除',
+    '终盘阵容折损 4 人（焰尾、薇薇安娜、史尔特尔等）',
+  ], '');
+  assert.ok(extremeLong.length <= 48, `Expected <= 48 chars, got ${extremeLong.length}: ${extremeLong}`);
+  assert.match(extremeLong, /核心被禁：【空弦】.*等5项/);
+
+  const longEnglishPair = summarizeBlockedReasons([
+    '绝对核心【霍尔海雅】被禁',
+    '终盘主力【鸿雪】被禁',
+    '终盘主力【Miss.Christine】被禁',
+    '副引擎【3灵巧】受限',
+    '专属装备【精准狙击镜】随【精准】被禁移除',
+    '终盘阵容折损 2 人（白铁、水灯心）',
+  ], '');
+  assert.ok(longEnglishPair.length <= 48, `Expected <= 48 chars, got ${longEnglishPair.length}: ${longEnglishPair}`);
 });
 
 test('Loadout summaries use the selected route and keep conditional equipment qualifiers', () => {

@@ -1296,8 +1296,15 @@ test('banPolicy, compact cardCovenants, coverOps, critical operator faction link
   assert.equal(subBanned.score, 100);
   assert.equal(subBanned.status, 'optimal');
   assert.match(subBanned.pivotAdvice, /灵巧/);
-  // Pure sub-covenant critical operator (“暴躁铁皮” -> 协防干员) blocks comp when 协防干员 is banned
-  const neutralCritBlocked = evaluateCompUnderBans(comp, { bannedCovenants: ['协防干员'], bannedOperators: [] });
+  // Strategy-passive hidden unit (“暴躁铁皮”) is NEVER killed by banning 协防干员 unless 协防干员 itself is required
+  const ironHideSurvives = evaluateCompUnderBans(comp, { bannedCovenants: ['协防干员'], bannedOperators: [] });
+  assert.equal(ironHideSurvives.status, 'optimal');
+  assert.equal(ironHideSurvives.score, 100);
+  // Real shop pure-secondary critical operator (渡桥 -> 远见) DOES block comp when 远见 is banned
+  let shopPureSubLineup = w.addUnitToStage(l, stageId, '渡桥').lineup;
+  shopPureSubLineup = w.updateStageUnit(shopPureSubLineup, stageId, '渡桥', { isCore: true });
+  const shopPureSubComp = w.workshopLineupToMetaCompGuide(shopPureSubLineup, catalog);
+  const neutralCritBlocked = evaluateCompUnderBans(shopPureSubComp, { bannedCovenants: ['远见'], bannedOperators: [] });
   assert.equal(neutralCritBlocked.status, 'blocked');
   assert.ok(neutralCritBlocked.score < 50);
 
