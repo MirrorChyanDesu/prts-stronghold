@@ -982,7 +982,7 @@ test('buildGameOverlayPayload enforces prep gate, autoTriple, stopOnGold, hold, 
 
   assert.equal(payload.active, true);
   assert.equal(payload.totalSlots, 5);
-  assert.equal(payload.upgradeTargetLevel, 4);
+  assert.equal(payload.upgradeTargetLevel, null);
 
   const byName = new Map(payload.shopMarkers.map(m => [m.name, m]));
   // Standard right-to-left mapping (visualSlot = 5 - slot):
@@ -1219,32 +1219,18 @@ test('GameOverlayApp renders board+shop layers, all 5 marker tiers, upgrade box,
   assert.match(html, /拿牌/);
   assert.match(html, /凑·炎/);
   assert.match(html, /勿合/);
-  assert.match(html, /升 4 本/);
-  // All 5 card frames + 1 upgrade box = 6 frames × 4 corners = 24 tactical L-brackets
-  assert.equal((html.match(/go-corner /g) ?? []).length, 24);
+  assert.doesNotMatch(html, /go-upgrade-frame|升 \d+ 本/);
+  // All 5 card frames = 5 frames × 4 corners = 20 tactical L-brackets (upgrade frame removed)
+  assert.equal((html.match(/go-corner /g) ?? []).length, 20);
   assert.match(html, /商店槽位校准预览 · UI 95%/);
-  // 1-based calibration slot labels: active 5-slot demo payload renders 卡槽 1..5 (NO 卡槽 0 / 槽0) and omits duplicate LEVEL box when upgradeTargetLevel is active
+  // 1-based calibration slot labels: active 5-slot demo payload renders 卡槽 1..5 (NO 卡槽 0 / 槽0, NO LEVEL box)
   assert.doesNotMatch(html, /卡槽 0|槽0/);
   for (let slot = 1; slot <= 5; slot++) {
     assert.match(html, new RegExp(`卡槽 ${slot}`));
   }
   assert.doesNotMatch(html, />LEVEL</);
 
-  // Active 5-slot payload WITHOUT upgradeTargetLevel renders 卡槽 1..5 + non-overlapping LEVEL box
-  const activeNoUpgradeHtml = renderToStaticMarkup(
-    createElement(GameOverlayApp, {
-      initialPayload: { ...buildDemoOverlayPayload(95), upgradeTargetLevel: null },
-      initialCalibrationPreview: true,
-      initialViewport: { width: 1440, height: 900 },
-    }),
-  );
-  assert.doesNotMatch(activeNoUpgradeHtml, /卡槽 0|槽0/);
-  for (let slot = 1; slot <= 5; slot++) {
-    assert.match(activeNoUpgradeHtml, new RegExp(`卡槽 ${slot}`));
-  }
-  assert.match(activeNoUpgradeHtml, />LEVEL</);
-
-  // Standby / inactive calibration renders all 6 slots (卡槽 1..6) + LEVEL box aligned to left of slot 0 (no overlap)
+  // Standby / inactive calibration renders all 6 slots (卡槽 1..6) without any LEVEL upgrade box
   const standbyCalHtml = renderToStaticMarkup(
     createElement(GameOverlayApp, {
       initialPayload: null,
@@ -1256,10 +1242,7 @@ test('GameOverlayApp renders board+shop layers, all 5 marker tiers, upgrade box,
   for (let slot = 1; slot <= 6; slot++) {
     assert.match(standbyCalHtml, new RegExp(`卡槽 ${slot}`));
   }
-  assert.match(standbyCalHtml, />LEVEL</);
-  const slot0Rect = computeShopSlotRect(0, 1920, 1080, 100, 'terminal');
-  const level6Rect = computeUpgradeBoxRect(6, 1920, 1080, 100, 'terminal');
-  assert.ok(level6Rect.x + level6Rect.width <= slot0Rect.x);
+  assert.doesNotMatch(standbyCalHtml, />LEVEL</);
 
   // P2-9: live prefs.uiScale MUST take priority over stale payload.uiScale so slider dragging updates in 0ms
   assert.equal(
@@ -1416,7 +1399,7 @@ test('ShopTargetModal renders cleanly in Full and Lite modes without native sele
   assert.match(fullCalHtml, /在游戏窗口显示校准框 \(8秒\)/);
   assert.doesNotMatch(fullCalHtml, /Alt\+S|st-shortcut-box|局内一键开关/);
   assert.match(fullCalHtml, /已精锐干员自动停标/);
-  assert.match(fullCalHtml, /跟打阵容建议升本提示/);
+  assert.doesNotMatch(fullCalHtml, /跟打阵容建议升本提示/);
   assert.match(fullCalHtml, /自动 \(标准右起\)/);
   assert.match(fullCalHtml, /右起 \(标准\)/);
   assert.match(fullCalHtml, /左起 \(兼容备用\)/);

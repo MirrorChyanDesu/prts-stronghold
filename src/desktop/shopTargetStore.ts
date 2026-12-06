@@ -2327,20 +2327,12 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
     }
   }
 
-  // Upgrade suggestion (Full mode + explicit comp + suggestUpgrade enabled + recommendedTier > liveShopLevel)
-  const productMode = input.productMode ?? PRODUCT_BRAND.mode;
-  let upgradeTargetLevel: number | null = null;
-  if (productMode === 'full' && prefs.suggestUpgrade && input.hasExplicitComp && input.comp) {
-    const effectiveRound = input.round ?? report.current ?? selfLineup?.round ?? 1;
-    const recommendedTier = resolveCompRecommendedTier(input.comp, effectiveRound, input.workshopLineup);
-    if (recommendedTier !== null && recommendedTier > liveShopLevel) {
-      upgradeTargetLevel = recommendedTier;
-    }
-  }
+  // 升本框已按实战反馈永久移除，仅当存在目标商品描框时激活覆层
+  const upgradeTargetLevel: number | null = null;
 
   return {
     matchKey,
-    active: shopMarkers.length > 0 || upgradeTargetLevel !== null,
+    active: shopMarkers.length > 0,
     shopMarkers,
     upgradeTargetLevel,
     totalSlots: effectiveTotalSlots,

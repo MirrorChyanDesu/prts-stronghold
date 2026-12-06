@@ -347,12 +347,13 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
 
   const close = useCallback(() => { setDialog(null); setOperator(null); }, []);
   const firstSentence = (value: string) => value.split(/[。；]/)[0];
+  const cleanMd = (value: string) => value.replace(/\*\*([^*]+)\*\*/g, '$1');
   const action = pace.currentAction || comp.strategistTip;
   const focused = useMemo(
     () => (phaseOverride === null ? mentionedOperators(action) : []),
     [action, phaseOverride],
   );
-  const dialogTitle = operator?.name || ({ strategy: '完整打法与适用条件', equipment: '核心装备与技能', transfers: '盟约转职合成速查', mapPositions: '站位预览' }[dialog || 'strategy']);
+  const dialogTitle = operator?.name || ({ strategy: '全局思路与运营详情', equipment: '核心装备与技能', transfers: '盟约转职合成速查', mapPositions: '站位预览' }[dialog || 'strategy']);
   const handleCopyShareCode = async () => {
     if (shareFeedback === 'busy') return;
     setShareFeedback('busy');
@@ -837,7 +838,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
         <section className="d-panel d-strategy-panel">
           <div className="d-guide-tabs" aria-label="战术资料">{guideTabs.map(label => <button key={label} className="ak-skew-tag" aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}</div>
           {tab === '全局思路' && (
-            <div className="d-guide-tab-content">
+            <div className="d-guide-tab-content d-idea-tab-content">
               {hasBanConflict && (
                 <div
                   className={`d-fit d-fit-${evaluation.status} d-fit-inline`}
@@ -847,11 +848,45 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                   <span>{summarizeBlockedReasons(evaluation.blockedReasons, evaluation.pivotAdvice || '本局存在禁选冲突')}</span>
                 </div>
               )}
-              <div className="d-strategy-summary">
-                <p title={comp.coreHighlight}><strong>构筑</strong>{firstSentence(comp.coreHighlight)}</p>
-                <p title={comp.subtitle}><strong>节奏</strong>{comp.subtitle}</p>
+              <div className="d-idea-toolbar">
+                <span className="d-idea-toolbar-label">模块化速览</span>
+                <button
+                  type="button"
+                  className="d-button d-small d-idea-expand-btn"
+                  onClick={() => setDialog('strategy')}
+                >
+                  <Maximize2 size={12} />
+                  展开完整详情
+                </button>
               </div>
-              <button className="d-strategy-open" aria-label="查看策略详情" onClick={() => setDialog('strategy')}><StrategyBadge text={comp.strategist} /><ChevronRight size={14} /></button>
+              <div className="d-strategy-summary d-idea-modules">
+                <button
+                  type="button"
+                  className="d-idea-module"
+                  onClick={() => setDialog('strategy')}
+                >
+                  <span className="d-idea-module-head">
+                    <strong>核心构筑</strong>
+                    <small>点开看全文 <ChevronRight size={11} /></small>
+                  </span>
+                  <p>{cleanMd(comp.coreHighlight)}</p>
+                </button>
+                <button
+                  type="button"
+                  className="d-idea-module is-pace"
+                  onClick={() => setDialog('strategy')}
+                >
+                  <span className="d-idea-module-head">
+                    <strong>运营节奏</strong>
+                    <small>点开看全文 <ChevronRight size={11} /></small>
+                  </span>
+                  <p>{cleanMd(comp.subtitle)}</p>
+                </button>
+              </div>
+              <button type="button" className="d-strategy-open" aria-label="查看策略详情" onClick={() => setDialog('strategy')}>
+                <StrategyBadge text={comp.strategist} />
+                <span className="d-strategy-open-cta">策略详情 <ChevronRight size={14} /></span>
+              </button>
             </div>
           )}
           {(hasVisitedComments || tab === '阵容评论') && (
@@ -949,7 +984,65 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
           <OperatorDetails key={operator.name} operator={operator} equipmentTips={comp.equipmentTips} compId={comp.id} />
         </Suspense>
       )}
-      {dialog === 'strategy' && <><h3>{comp.title}</h3><p>{comp.subtitle}</p><h3>构筑与适用条件</h3><p>{comp.coreHighlight}</p><StrategyBadge text={comp.strategist} detailed /><p>{comp.strategistTip}</p></>}
+      {dialog === 'strategy' && (
+        <div className="d-strategy-modal">
+          <header className="d-strategy-modal-hero">
+            <h3>{comp.title}</h3>
+            {comp.covenants.length > 0 && (
+              <div className="d-strategy-modal-covs">
+                {comp.covenants.map(cov => (
+                  <span key={cov} className="d-strategy-cov-chip">{cov}</span>
+                ))}
+              </div>
+            )}
+          </header>
+          <div className="d-strategy-modal-grid">
+            <section className="d-strategy-modal-card">
+              <div className="d-strategy-modal-card-head">
+                <span className="d-strategy-step-no">01</span>
+                <h4>核心构筑与成型条件</h4>
+              </div>
+              <p>{cleanMd(comp.coreHighlight)}</p>
+            </section>
+            <section className="d-strategy-modal-card is-pace">
+              <div className="d-strategy-modal-card-head">
+                <span className="d-strategy-step-no">02</span>
+                <h4>全局运营与升本节奏</h4>
+              </div>
+              <p>{cleanMd(comp.subtitle)}</p>
+            </section>
+            <section className="d-strategy-modal-card is-strategist">
+              <div className="d-strategy-modal-card-head">
+                <span className="d-strategy-step-no">03</span>
+                <h4>策略家选择与实战要点</h4>
+              </div>
+              <StrategyBadge text={comp.strategist} detailed />
+              {comp.strategistTip && comp.strategistTip !== comp.subtitle && (
+                <p>{cleanMd(comp.strategistTip)}</p>
+              )}
+            </section>
+            {(comp.phases.length > 0 || evaluation.pivotAdvice) && (
+              <section className="d-strategy-modal-card is-phases">
+                <div className="d-strategy-modal-card-head">
+                  <span className="d-strategy-step-no">04</span>
+                  <h4>阶段演进与变阵预案</h4>
+                </div>
+                {evaluation.pivotAdvice && (
+                  <p className="d-strategy-pivot-tip"><strong>变阵建议：</strong>{cleanMd(evaluation.pivotAdvice)}</p>
+                )}
+                <div className="d-strategy-phase-list">
+                  {comp.phases.map((ph, idx) => (
+                    <div key={`${ph.phaseName}-${idx}`} className="d-strategy-phase-item">
+                      <strong>{ph.phaseName.includes('回合') ? ph.phaseName : `${idx + 1} · ${ph.rounds} · ${ph.phaseName}`}</strong>
+                      <span>{[ph.shopTier, ph.covenantTarget].filter(Boolean).join(' · ')}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        </div>
+      )}
       {dialog === 'equipment' && (
         <div className="d-equipment-list">
           {comp.equipmentTips.length > 0 ? comp.equipmentTips.map((tip, index) => (

@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   clampUiScalePercent,
   computeShopSlotRect,
-  computeUpgradeBoxRect,
   normalizeOverlayTheme,
   type OverlayThemeKey,
 } from './shopOverlayGeometry';
@@ -72,7 +71,7 @@ export function buildDemoOverlayPayload(uiScale = 100): GameOverlayRenderPayload
     matchKey: 'demo:mode_multi_hard:',
     active: true,
     shopMarkers: markers,
-    upgradeTargetLevel: 4,
+    upgradeTargetLevel: null,
     totalSlots: 5,
     uiScale: clampUiScalePercent(uiScale),
   };
@@ -284,30 +283,12 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
   const goScale = Math.min(viewport.width / 1920, viewport.height / 1080) * (effectiveUiScale / 90);
   const totalSlots = payload?.totalSlots ?? 5;
   const activeMarkers = payload?.active ? payload.shopMarkers : [];
-  const upgradeTargetLevel = payload?.active ? payload.upgradeTargetLevel : null;
-
-  const upgradeRect = useMemo(
-    () => (
-      upgradeTargetLevel !== null
-        ? computeUpgradeBoxRect(totalSlots, viewport.width, viewport.height, effectiveUiScale, overlayTheme)
-        : null
-    ),
-    [upgradeTargetLevel, totalSlots, viewport.width, viewport.height, effectiveUiScale, overlayTheme],
-  );
 
   const calTotalSlots = payload?.active ? totalSlots : 6;
   const calFirstSlot = Math.max(0, 6 - calTotalSlots);
   const calSlots = useMemo(
     () => Array.from({ length: 6 - calFirstSlot }, (_, i) => calFirstSlot + i),
     [calFirstSlot],
-  );
-  const calUpgradeRect = useMemo(
-    () => (
-      calibrationPreview && upgradeTargetLevel === null
-        ? computeUpgradeBoxRect(calTotalSlots, viewport.width, viewport.height, effectiveUiScale, overlayTheme)
-        : null
-    ),
-    [calibrationPreview, upgradeTargetLevel, calTotalSlots, viewport.width, viewport.height, effectiveUiScale, overlayTheme],
   );
 
   return (
@@ -367,30 +348,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
           );
         })}
 
-        {/* Upgrade LEVEL button hint */}
-        {upgradeTargetLevel !== null && upgradeRect && (
-          <div
-            className="go-upgrade-frame"
-            data-level={upgradeTargetLevel}
-            style={{
-              left: `${upgradeRect.x}px`,
-              top: `${upgradeRect.y}px`,
-              width: `${upgradeRect.width}px`,
-              height: `${upgradeRect.height}px`,
-            }}
-          >
-            <i className="go-corner is-tl" aria-hidden="true" />
-            <i className="go-corner is-tr" aria-hidden="true" />
-            <i className="go-corner is-bl" aria-hidden="true" />
-            <i className="go-corner is-br" aria-hidden="true" />
-            <span className="go-upgrade-badge">
-              升 {upgradeTargetLevel} 本
-              <i className="go-callout-arrow" aria-hidden="true" />
-            </span>
-          </div>
-        )}
-
-        {/* Calibration wireframe preview (active shelf slots + non-overlapping LEVEL box + top-right pill) */}
+        {/* Calibration wireframe preview (active shelf slots + top-right pill) */}
         {calibrationPreview && (
           <div className="go-cal-layer" data-testid="overlay-calibration">
             {calSlots.map((slot, idx) => {
@@ -417,19 +375,6 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                 </div>
               );
             })}
-            {calUpgradeRect && (
-              <div
-                className="go-cal-slot is-level"
-                style={{
-                  left: `${calUpgradeRect.x}px`,
-                  top: `${calUpgradeRect.y}px`,
-                  width: `${calUpgradeRect.width}px`,
-                  height: `${calUpgradeRect.height}px`,
-                }}
-              >
-                <span className="go-cal-tag">LEVEL</span>
-              </div>
-            )}
             <div className="go-cal-pill">
               商店槽位校准预览 · UI {Math.round(effectiveUiScale)}%
             </div>

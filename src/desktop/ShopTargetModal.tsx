@@ -1385,17 +1385,6 @@ const ShopTargetModalOpen: React.FC<ShopTargetModalProps> = ({
                   />
                   <span>显示右下角持有数与牌池余量</span>
                 </label>
-
-                {isFullMode && (
-                  <label className="st-check-item">
-                    <input
-                      type="checkbox"
-                      checked={effectivePrefs.suggestUpgrade}
-                      onChange={e => applyPrefPatch({ suggestUpgrade: e.target.checked })}
-                    />
-                    <span>跟打阵容建议升本提示</span>
-                  </label>
-                )}
               </div>
 
               <div className="st-slot-order-row">
