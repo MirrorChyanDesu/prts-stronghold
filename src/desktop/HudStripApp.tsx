@@ -87,6 +87,29 @@ function nextHudScale(current: HudScale): HudScale {
   return HUD_SCALE_CYCLE[(idx + 1) % HUD_SCALE_CYCLE.length];
 }
 
+function normalizeHudState(
+  raw: Partial<HudOverlayState> | null | undefined,
+  fallbackScale?: HudScale,
+): HudOverlayState {
+  const rawGuide = raw?.guide && typeof raw.guide === 'object' ? raw.guide : undefined;
+  return {
+    ...raw,
+    open: raw?.open ?? true,
+    locked: Boolean(raw?.locked),
+    scale: raw?.scale ?? fallbackScale ?? 'md',
+    shortcut: raw?.shortcut || 'Ctrl+Shift+F10',
+    shortcutAvailable: raw?.shortcutAvailable ?? false,
+    status: raw?.status || 'starting',
+    report: raw?.report ?? null,
+    guide: {
+      round: typeof rawGuide?.round === 'number' && Number.isFinite(rawGuide.round) ? rawGuide.round : 1,
+      compTitle: typeof rawGuide?.compTitle === 'string' ? rawGuide.compTitle : '',
+      paceTip: typeof rawGuide?.paceTip === 'string' ? rawGuide.paceTip : '',
+      suggestedOperators: Array.isArray(rawGuide?.suggestedOperators) ? rawGuide.suggestedOperators : [],
+    },
+  };
+}
+
 interface HudOpRow {
   key: string;
   name: string;
@@ -167,17 +190,8 @@ export default function HudStripApp({
   const hudApi = previewState ? undefined : window.electronAPI?.hud;
   const gameOverlayApi = typeof window !== 'undefined' ? window.electronAPI?.gameOverlay : undefined;
   const [gameOverlayState, setGameOverlayState] = useState<GameOverlayBridgeState | null>(null);
-  const [state, setState] = useState<HudOverlayState>(
-    previewState ?? {
-      open: true,
-      locked: false,
-      scale: previewScale ?? 'md',
-      shortcut: 'Ctrl+Shift+F10',
-      shortcutAvailable: false,
-      status: 'starting',
-      report: null,
-      guide: { round: 1, compTitle: '', paceTip: '', suggestedOperators: [] },
-    },
+  const [state, setState] = useState<HudOverlayState>(() =>
+    normalizeHudState(previewState, previewScale),
   );
   const [localScale, setLocalScale] = useState<HudScale>(previewScale ?? previewState?.scale ?? 'md');
   const activeScale: HudScale = previewScale ?? state.scale ?? localScale ?? 'md';
@@ -448,13 +462,14 @@ export default function HudStripApp({
 
   useEffect(() => {
     if (previewState) {
-      setState(previewState);
+      setState(normalizeHudState(previewState, previewScale));
       return;
     }
     if (!hudApi) return;
     let mounted = true;
-    const syncState = (next: HudOverlayState) => {
+    const syncState = (incoming: HudOverlayState | null | undefined) => {
       if (!mounted) return;
+      const next = normalizeHudState(incoming, previewScale);
       isSafeGpuRef.current = Boolean(next.safeGpu);
       if (next.open === false) {
         manualLockedRef.current = false;

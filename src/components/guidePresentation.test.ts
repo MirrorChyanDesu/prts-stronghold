@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -495,4 +496,12 @@ test('TacticalOperatorCard condenses multiline workshop notes to X技能 + <=10 
   assert.equal(formatOperatorCardUsage('3技能 · 铃兰重点点名对象', undefined, ['叙拉古']), '3技能');
   assert.equal(formatOperatorCardUsage('罗比菈塔可替代', undefined, ['坚守']), '罗比菈塔可替代');
   assert.deepEqual(loadoutTags({ name: '铃兰', tier: 'V', role: '核心', note: '1技能 · 需精锐\n5本谢拉格+奥术主C' }), ['1技能 · 需精锐']);
+});
+
+test('CSS contract keeps PlanAPortrait visible outside .d-field-ops while preserving full-bleed Desktop overrides', () => {
+  const indexCss = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+  const desktopCss = readFileSync(new URL('../desktop/desktop.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(indexCss, /\.ak-operator-plan-a-portrait[^{]*\{[^}]*display\s*:\s*none/);
+  assert.match(indexCss, /\.ak-operator-plan-a-portrait\s*\{[^}]*display\s*:\s*flex/);
+  assert.match(desktopCss, /\.d-field-ops\s+\.ak-operator-plan-a-img\s*\{[^}]*max-width\s*:\s*none/);
 });

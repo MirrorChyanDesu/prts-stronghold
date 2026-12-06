@@ -67,7 +67,7 @@ function PhaseInfo({
       const clean = canonicalOpName(op.name);
       const state = ownedMap[clean];
       return <div key={`${op.name}-${i}`} className="m-op-slot" data-owned={state || undefined}>
-        <TacticalOperatorCard className="m-avatar-button" operator={op} compId={compId} onClick={() => onOperator(op)} />
+        <TacticalOperatorCard className="m-avatar-button" operator={op} compId={compId} eager={i < 8} onClick={() => onOperator(op)} />
         <OwnershipBadge name={clean} state={state} onToggle={onToggleOwned} />
       </div>;
     })}</div>
@@ -235,7 +235,7 @@ export const MobileGuide = memo(function MobileGuide({
           const clean = canonicalOpName(op.name);
           const state = ownedMap[clean];
           return <div key={`${op.name}-${index}`} className="m-op-slot" data-owned={state || undefined}>
-            <TacticalOperatorCard compId={comp.id} operator={op} className="m-turn-operator" onClick={() => setOperator(op)} />
+            <TacticalOperatorCard compId={comp.id} operator={op} className="m-turn-operator" eager onClick={() => setOperator(op)} />
             <OwnershipBadge name={clean} state={state} onToggle={onToggleOwned} />
           </div>;
         })}

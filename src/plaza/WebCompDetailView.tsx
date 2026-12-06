@@ -429,6 +429,7 @@ export function WebCompDetailView({
                               compId={comp.id}
                               operator={op}
                               className="wd-op-card"
+                              eager={opIdx < 8}
                               focused={focusedOps.some(name => op.name.includes(name))}
                               onClick={() => setOperatorDialog(op)}
                             />
