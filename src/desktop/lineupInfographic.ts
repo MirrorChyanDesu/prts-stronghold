@@ -55,6 +55,7 @@ export interface MatchedEquipmentItem {
   name: string;
   iconName: string;
   iconIndex?: number;
+  trapId?: string;
 }
 
 export interface CompactPaceMilestone {
@@ -127,7 +128,7 @@ const EQUIP_ALIAS_TO_ICON: Readonly<Record<string, string>> = {
   变形同构体: '变形同构体',
   同构体: '变形同构体',
   不屈弹射器: '不屈弹射器',
-  弹射器: '便携弹射器',
+  弹射器: '不屈弹射器',
   维式重锤: '维式重锤',
   重锤: '维式重锤',
   精准狙击镜: '精准狙击镜',
@@ -330,20 +331,58 @@ export function matchCoreEquipments(
   ].join('\n');
 
   const results: MatchedEquipmentItem[] = [];
-  const seenKeys = new Set<string>();
-  const addMatch = (displayName: string, iconTargetName: string) => {
-    const trapId = equipByName.get(iconTargetName)?.trapId ?? equipByName.get(displayName)?.trapId;
-    const iconIndex = resolveEquipIconIndex(trapId, iconTargetName) ?? resolveEquipIconIndex(undefined, displayName);
-    const key = iconIndex !== undefined ? `idx:${iconIndex}:${displayName}` : `name:${displayName}`;
-    if (seenKeys.has(key)) return;
-    // Avoid adding generic alias if a more specific item with same icon is already listed
-    if (iconIndex !== undefined && results.some(r => r.iconIndex === iconIndex)) return;
-    seenKeys.add(key);
-    results.push({ name: displayName, iconName: iconTargetName, iconIndex });
+  const byEntityKey = new Map<string, MatchedEquipmentItem>();
+  const byIconIndex = new Map<number, MatchedEquipmentItem>();
+  const addMatch = (rawDisplayName: string, iconTargetName: string) => {
+    const cleanDisplay = rawDisplayName.replace(/★$/, '').trim();
+    if (!cleanDisplay) return;
+    const cleanTarget = iconTargetName.replace(/★$/, '').trim() || cleanDisplay;
+    const canonicalEquip = equipByName.get(cleanTarget) ?? equipByName.get(cleanDisplay);
+    const trapId = canonicalEquip?.trapId;
+    const resolvedIconName = canonicalEquip?.name ?? cleanTarget;
+    const iconIndex = resolveEquipIconIndex(trapId, resolvedIconName) ?? resolveEquipIconIndex(undefined, cleanDisplay);
+    // 简称（如 弹射器 / 短刀 / 重锤）直接归一化为规范装备全称；
+    // 保留惯用别称（如 红针 / 无线电对讲机），若同实体又命中规范全称则自动升级为规范全称。
+    const preferredName =
+      canonicalEquip && canonicalEquip.name.includes(cleanDisplay)
+        ? canonicalEquip.name
+        : cleanDisplay;
+    const isPreferredCanonical = Boolean(canonicalEquip && preferredName === canonicalEquip.name);
+    const entityKey = trapId
+      ? `trap:${trapId}`
+      : iconIndex !== undefined
+        ? `idx:${iconIndex}`
+        : `name:${resolvedIconName}`;
+
+    const existing = byEntityKey.get(entityKey) ?? (iconIndex !== undefined ? byIconIndex.get(iconIndex) : undefined);
+    if (existing) {
+      const existingIsCanonical = equipByName.has(existing.name);
+      if (
+        (isPreferredCanonical && !existingIsCanonical)
+        || (isPreferredCanonical === existingIsCanonical && preferredName.length > existing.name.length)
+      ) {
+        existing.name = preferredName;
+      }
+      if (!existing.trapId && trapId) existing.trapId = trapId;
+      if (existing.iconIndex === undefined && iconIndex !== undefined) existing.iconIndex = iconIndex;
+      byEntityKey.set(entityKey, existing);
+      if (iconIndex !== undefined) byIconIndex.set(iconIndex, existing);
+      return;
+    }
+
+    const item: MatchedEquipmentItem = {
+      name: preferredName,
+      iconName: resolvedIconName,
+      iconIndex,
+      ...(trapId ? { trapId } : {}),
+    };
+    byEntityKey.set(entityKey, item);
+    if (iconIndex !== undefined) byIconIndex.set(iconIndex, item);
+    results.push(item);
   };
 
   for (const eq of explicitUnitEquips) {
-    const clean = eq.trim();
+    const clean = eq.replace(/★$/, '').trim();
     if (!clean) continue;
     const mapped = EQUIP_ALIAS_TO_ICON[clean] ?? clean;
     addMatch(clean, mapped);

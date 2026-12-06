@@ -31,7 +31,8 @@ import {
 } from './deckPoolMath';
 import { computeSeatCovenants, shortCovenantName, visibleSeatCovenants } from './covenantBonds';
 import { HUD_SCALE_SPECS, buildHudBossTeamData, buildHudLeakData, mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
-import { buildSmoothSplinePath, formatAxisNumber, niceTicks } from './prtsChartKit';
+import { buildSmoothSplinePath, contrastInkForHex, formatAxisNumber, getThemeChartPalette, niceTicks } from './prtsChartKit';
+import { observeDocumentTheme, RoundMatrix } from './BattleReportRounds';
 import { resolveEquipIconIndex } from './EquipIcon';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { isSecondScreenActive } from '../mobile/MobileLanPanel';
@@ -1220,4 +1221,199 @@ test('R3-Fix-1: LiteCockpit Boss lowerBound, BossContributionDonut spacing, long
       (globalThis as Record<string, unknown>).document = prevDoc;
     }
   }
+});
+
+test('R4A-P1-3 / R4B-P1-6a / R4A-P0-2 / R4A-P1-6b / R4A-P1-5: WCAG contrast ink, trend SVG theme reactivity, HUD mini/DPS rendering, and compact xl seat-card CSS', async () => {
+  // 1. R4A-P1-3: WCAG 2.1 contrastInkForHex returns dark ink (#080B14) on ursus bright green #22C55E and white (#FFFFFF) on deep fills
+  assert.equal(contrastInkForHex('#22C55E'), '#080B14');
+  assert.equal(contrastInkForHex('#22c55e'), '#080B14');
+  assert.equal(contrastInkForHex('#FFE600'), '#080B14');
+  assert.equal(contrastInkForHex('#00E5FF'), '#080B14');
+  assert.equal(contrastInkForHex('#FFFFFF'), '#080B14');
+  assert.equal(contrastInkForHex('#1E293B'), '#FFFFFF');
+  assert.equal(contrastInkForHex('#0F172A'), '#FFFFFF');
+  assert.equal(contrastInkForHex('#1D4ED8'), '#FFFFFF');
+  assert.equal(contrastInkForHex('#7C3AED'), '#FFFFFF');
+  assert.equal(contrastInkForHex('#B91C1C'), '#FFFFFF');
+  assert.equal(contrastInkForHex('#000000'), '#FFFFFF');
+
+  // 2. R4B-P1-6a: RoundMatrix trend SVG responds dynamically to document.documentElement.dataset.theme and MutationObserver
+  const settledReport = readBattleReport(demoReport('settled'));
+  const prevDoc = globalThis.document;
+  const prevMO = globalThis.MutationObserver;
+  try {
+    for (const themeId of ['ursus', 'protocol', 'endfield', 'closure'] as const) {
+      (globalThis as Record<string, unknown>).document = {
+        documentElement: { dataset: { theme: themeId } },
+      };
+      const palette = getThemeChartPalette(themeId);
+      const htmlSelf = renderToStaticMarkup(
+        createElement(RoundMatrix, {
+          report: settledReport,
+          seat: settledReport.self,
+          live: false,
+          onPreview: () => {},
+        }),
+      );
+      const htmlSeat1 = renderToStaticMarkup(
+        createElement(RoundMatrix, {
+          report: settledReport,
+          seat: 1,
+          live: false,
+          onPreview: () => {},
+        }),
+      );
+      assert.ok(htmlSelf.includes(`fill="${palette.plotBg}"`), `RoundMatrix trend SVG should use ${themeId} plotBg ${palette.plotBg}`);
+      assert.ok(htmlSelf.includes(`fill="${palette.crimson}"`), `RoundMatrix trend SVG should use ${themeId} crimson ${palette.crimson}`);
+      assert.ok(htmlSelf.includes(`background:${palette.blue}`), `RoundMatrix trend legend should use ${themeId} blue ${palette.blue}`);
+      assert.ok(htmlSeat1.includes(`fill="${palette.blue}"`), `RoundMatrix trend SVG help bars should use ${themeId} blue ${palette.blue}`);
+      if (themeId !== 'closure') {
+        assert.equal(htmlSelf.includes('fill="#090C28"'), false, `${themeId} trend SVG must not retain closure indigo plotBg`);
+        assert.equal(htmlSelf.includes('fill="#FF2E93"'), false, `${themeId} trend SVG must not retain closure pink leak bar`);
+        assert.equal(htmlSeat1.includes('fill="#1CF2FF"'), false, `${themeId} trend SVG must not retain closure cyan help bar`);
+      }
+    }
+
+    // Verify observeDocumentTheme subscribes to data-theme via MutationObserver and updates live on attribute mutations
+    const mockObs = {
+      trigger: null as (() => void) | null,
+      disconnected: false,
+      filter: undefined as string[] | undefined,
+    };
+    const mockDataset: { theme?: string } = { theme: 'closure' };
+    (globalThis as Record<string, unknown>).document = {
+      documentElement: { dataset: mockDataset },
+    };
+    (globalThis as Record<string, unknown>).MutationObserver = class MockMutationObserver {
+      private cb: () => void;
+      constructor(cb: () => void) {
+        this.cb = cb;
+      }
+      observe(_target: unknown, opts?: { attributeFilter?: string[] }) {
+        mockObs.filter = opts?.attributeFilter;
+        mockObs.trigger = this.cb;
+      }
+      disconnect() {
+        mockObs.disconnected = true;
+      }
+    };
+    const seenThemes: string[] = [];
+    const unsubscribe = observeDocumentTheme(() => 'endfield', next => seenThemes.push(next));
+    assert.deepEqual(mockObs.filter, ['data-theme']);
+    mockDataset.theme = 'ursus';
+    mockObs.trigger?.();
+    mockDataset.theme = 'protocol';
+    mockObs.trigger?.();
+    delete mockDataset.theme;
+    mockObs.trigger?.();
+    unsubscribe();
+    assert.equal(mockObs.disconnected, true);
+    assert.deepEqual(seenThemes, ['closure', 'ursus', 'protocol', 'endfield']);
+
+    // 3. R4A-P0-2 & R4A-P1-6b: HudStripApp collapsed mini bar & expanded DPS tab rendering
+    const { default: HudStripApp } = await import('./HudStripApp');
+    (globalThis as Record<string, unknown>).document = {
+      documentElement: { dataset: { theme: 'ursus' } },
+    };
+
+    // Collapsed mini bar with live telemetry before round settlement (428万 total, 维什戴尔 186万 = 43.5%)
+    const liveTeleBossReport = {
+      capture: { match: 801, round: 14, self: 1 },
+      battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
+      players: { 1: '乌尔比福的安水', 2: '队友二号', 3: '冰凌', 4: '四号队员' },
+      rounds: { 14: { phase: 'boss' } },
+      telemetry: {
+        scope: 'coop_boss',
+        coverage: 'full',
+        logic_seconds: 32,
+        team_total_damage: 4_280_000,
+        enemy_pool: {
+          boss: { enemy_id: 'enemy_9013_acstmk', name: '假想敌：胄', hp: 15_720_000, max_hp: 20_000_000 },
+        },
+        operators: [
+          { char_id: 'char_1035_wisdel', name: '维什戴尔', seat: 1, on_field: true, total_damage: 1_860_000, active_dps: 58_125, share_ratio: 0.4346 },
+          { char_id: 'char_4046_ebnhlz', name: '黑键', seat: 1, on_field: true, total_damage: 1_420_000, active_dps: 44_375, share_ratio: 0.3318 },
+          { char_id: 'char_4064_mlynar', name: '玛恩纳', seat: 1, on_field: true, total_damage: 1_000_000, active_dps: 31_250, share_ratio: 0.2336 },
+        ],
+        rounds: {},
+      },
+    };
+    const miniHtml = renderToStaticMarkup(
+      createElement(HudStripApp, {
+        previewState: {
+          open: true,
+          locked: false,
+          collapsed: true,
+          scale: 'md',
+          shortcut: '',
+          shortcutAvailable: false,
+          status: 'listening',
+          report: liveTeleBossReport,
+          guide: { round: 14, compTitle: '', paceTip: '' },
+        },
+        initialPage: 'dps',
+        previewScale: 'md',
+      }),
+    );
+    assert.match(miniHtml, /428万/);
+    assert.match(miniHtml, /\(43\.5%\)/);
+    assert.doesNotMatch(miniHtml, /186万/);
+    assert.doesNotMatch(miniHtml, /\(0\.0%\)/);
+
+    // Expanded DPS tab with pre-Boss eliminated seat 2 (R10阵亡) and official Top-3 seat 3 (≥174.7万)
+    const elimBossReport = {
+      capture: { match: 802, round: 14, self: 1 },
+      battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
+      players: { 1: '乌尔比福的安水', 2: '阵亡二号', 3: '冰凌', 4: '四号队员' },
+      eliminated: { 2: 10 },
+      rounds: {
+        14: {
+          phase: 'boss',
+          boss_hp: 10_000_000,
+          boss_status: 'settlement',
+          boss_damage: { 1: 3_000_000, 2: 0, 4: 2_192_000 },
+          boss_official: [
+            { player: 3, identifier: 102, char_id: 'char_4116_blkkgt', operator_name: '锏', damage: 1_747_000 },
+          ],
+        },
+      },
+    };
+    const expandedDpsHtml = renderToStaticMarkup(
+      createElement(HudStripApp, {
+        previewState: {
+          open: true,
+          locked: false,
+          collapsed: false,
+          scale: 'md',
+          shortcut: '',
+          shortcutAvailable: false,
+          status: 'listening',
+          report: elimBossReport,
+          guide: { round: 14, compTitle: '', paceTip: '' },
+        },
+        initialPage: 'dps',
+        previewScale: 'md',
+      }),
+    );
+    assert.match(expandedDpsHtml, /data-eliminated="true"[^>]*>.*?阵亡二号.*?R10阵亡/);
+    assert.doesNotMatch(expandedDpsHtml, /阵亡二号.*?0\.0%/);
+    assert.match(expandedDpsHtml, /冰凌.*?≥174\.7万/);
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as Record<string, unknown>).document;
+    } else {
+      (globalThis as Record<string, unknown>).document = prevDoc;
+    }
+    if (prevMO === undefined) {
+      delete (globalThis as Record<string, unknown>).MutationObserver;
+    } else {
+      (globalThis as Record<string, unknown>).MutationObserver = prevMO;
+    }
+  }
+
+  // 4. R4A-P1-5: battleReports.css switches right-rail 4-seat cards to 2x2 grid at <=1180px and xl font scale without clipping 已淘汰 · R10
+  const reportsCss = readFileSync(new URL('./battleReports.css', import.meta.url), 'utf8');
+  assert.match(reportsCss, /html\[data-font-scale="xl"\]\s+\.d-report-seat-cards:not\(\[data-solo="true"\]\)\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(reportsCss, /@media\s*\(max-width:1180px\)\s*\{[^}]*\.d-report-seat-cards:not\(\[data-solo="true"\]\)\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(reportsCss, /\.d-seat-eliminated-body\s*\{[^}]*min-width:0[^}]*white-space:nowrap/);
 });

@@ -822,25 +822,38 @@ export default function HudStripApp({
     () => parsed?.rounds.find(r => r.number === bossRoundNo) ?? (activeRound?.phase === 'boss' ? activeRound : undefined),
     [activeRound, bossRoundNo, parsed],
   );
+  const bossTele = (bossRound ? parsed?.telemetry?.rounds[bossRound.number] : parsed?.telemetry?.rounds[bossRoundNo])
+    ?? roundTele;
+  const liveTelemetryTotal = useMemo(() => {
+    if (!bossTele) return 0;
+    const opsSum = bossTele.operators
+      .filter(o => o.totalDamage > 0 && !isNonOperatorEnvRow(o.charId, o.name))
+      .reduce((s, o) => s + o.totalDamage, 0);
+    return Math.max(bossTele.teamTotalDamage > 0 ? bossTele.teamTotalDamage : 0, opsSum);
+  }, [bossTele]);
   const opRows = useMemo<HudOpRow[]>(() => {
-    const isProtocolOnly = !roundTele || roundTele.coverage === 'protocol';
-    if (!isProtocolOnly && roundTele && roundTele.operators.length > 0) {
-      const rows: HudOpRow[] = [];
-      const valid = roundTele.operators.filter(o => o.totalDamage > 0 && !isNonOperatorEnvRow(o.charId, o.name));
-      const total = valid.reduce((s, o) => s + o.totalDamage, 0);
-      for (const op of valid) {
-        rows.push({
-          key: `${op.seat ?? 0}:${op.charId}`,
-          seat: op.seat ?? undefined,
-          charId: op.charId,
-          name: op.name,
-          owner: !soloMode && op.seat && parsed ? seatDisplayText(op.seat, parsed) : undefined,
-          isSelf: op.seat !== null && op.seat === selfSeat,
-          damage: op.totalDamage,
-          dps: op.activeDps ?? op.spanDps,
-          share: total > 0 ? op.totalDamage / total : 0,
-        });
-      }
+    const buildFromTele = (snap: typeof bossTele): HudOpRow[] => {
+      if (!snap || snap.operators.length === 0) return [];
+      const valid = [...snap.operators]
+        .filter(o => o.totalDamage > 0 && !isNonOperatorEnvRow(o.charId, o.name))
+        .sort((a, b) => b.totalDamage - a.totalDamage);
+      const opsSum = valid.reduce((s, o) => s + o.totalDamage, 0);
+      const total = Math.max(snap.teamTotalDamage > 0 ? snap.teamTotalDamage : 0, opsSum);
+      return valid.map(op => ({
+        key: `${op.seat ?? 0}:${op.charId}`,
+        seat: op.seat ?? undefined,
+        charId: op.charId,
+        name: op.name,
+        owner: !soloMode && op.seat && parsed ? seatDisplayText(op.seat, parsed) : undefined,
+        isSelf: op.seat !== null && op.seat === selfSeat,
+        damage: op.totalDamage,
+        dps: op.activeDps ?? op.spanDps,
+        share: total > 0 ? op.totalDamage / total : 0,
+      }));
+    };
+    const isProtocolOnly = !bossTele || bossTele.coverage === 'protocol';
+    if (!isProtocolOnly) {
+      const rows = buildFromTele(bossTele);
       if (rows.length > 0) return rows;
     }
     if (parsed) {
@@ -857,15 +870,14 @@ export default function HudStripApp({
         });
       }
     }
-    return [];
-  }, [activeRound, bossRound, bossRounds, parsed, roundTele, selfSeat, soloMode]);
+    return buildFromTele(bossTele);
+  }, [activeRound, bossRound, bossRounds, bossTele, parsed, selfSeat, soloMode]);
 
   // 2. Boss 4-player MMO ranking + Boss HP bar
-  const bossPool = parsed?.telemetry?.enemyPool?.boss ?? roundTele?.enemyPool?.boss ?? null;
+  const bossPool = parsed?.telemetry?.enemyPool?.boss ?? bossTele?.enemyPool?.boss ?? null;
   const bossLeader = useMemo(() => (parsed ? reportLeader(parsed, bossRound?.number ?? bossRoundNo) : null), [bossRound?.number, bossRoundNo, parsed]);
 
   const bossElapsedSec = useMemo<number | null>(() => {
-    const bossTele = (bossRound ? parsed?.telemetry?.rounds[bossRound.number] : null) ?? roundTele;
     if (bossTele?.logicSeconds && bossTele.logicSeconds > 0) return bossTele.logicSeconds;
     const tl = bossTele?.timeline;
     if (tl && tl.length >= 2) {
@@ -873,7 +885,7 @@ export default function HudStripApp({
       if (span > 0) return span;
     }
     return null;
-  }, [bossRound, parsed?.telemetry?.rounds, roundTele]);
+  }, [bossTele]);
 
   const bossTeamData = useMemo(
     () => buildHudBossTeamData({ parsed, bossRound, bossPool, bossLeader, bossElapsedSec, soloMode, selfSeat }),
@@ -1218,6 +1230,8 @@ export default function HudStripApp({
       bossElapsedSec,
       bossTeamData,
       topOp,
+      telemetry: bossTele,
+      telemetryTeamTotal: liveTelemetryTotal > 0 ? liveTelemetryTotal : null,
       leakData,
       leakCumulative,
       leakSelectedRound,
@@ -1229,6 +1243,7 @@ export default function HudStripApp({
     bossRound?.number,
     bossRoundNo,
     bossTeamData,
+    bossTele,
     effectiveTab,
     isBossContext,
     isLiteBrand,
@@ -1236,6 +1251,7 @@ export default function HudStripApp({
     leakData,
     leakSelectedRound,
     liveShopLevel,
+    liveTelemetryTotal,
     firstUpcomingWave,
     opRows,
     parsed,
@@ -1812,6 +1828,9 @@ export default function HudStripApp({
                       if (soloMode && bossTeamData.selfUplinkTotal > 0) {
                         return `总伤 ${formatTelemetryTotal(bossTeamData.selfUplinkTotal)}${elapsedSuffix}`;
                       }
+                      if (liveTelemetryTotal > 0) {
+                        return `${soloMode ? '总伤' : '实时总伤'} ${formatTelemetryTotal(liveTelemetryTotal)}${elapsedSuffix}`;
+                      }
                       if (opRows.length > 0) {
                         return `单卡 ${formatTelemetryTotal(opRows.reduce((s, o) => s + o.damage, 0))}`;
                       }
@@ -1865,23 +1884,27 @@ export default function HudStripApp({
                   {(() => {
                     const rowH = Math.round(30 * scaleSpec.ratio);
                     return bossTeamData.rows.map(row => {
-                      const pct = row.damage > 0 ? Math.max(4, (row.damage / maxTeamDamage) * 100) : 0;
+                      const isElim = Boolean(row.eliminated);
+                      const pct = !isElim && row.damage > 0 ? Math.max(4, (row.damage / maxTeamDamage) * 100) : 0;
                       const seatHex = resolveSeatChartColor(chart, row.seat, row.isSelf);
                       const barBg = hudBarFill(seatHex, hudTheme.trackBg);
+                      const isLowerBound = row.sourceKind === 'milestone' || row.sourceKind === 'top3';
                       return (
                         <div
                           key={row.seat}
+                          data-eliminated={isElim ? 'true' : undefined}
                           style={{
                             position: 'relative',
                             height: `${rowH}px`,
-                            background: hudTheme.cardBg,
-                            border: `1px solid ${row.isSelf ? `${brandAccent}aa` : hudTheme.cardBorder}`,
+                            background: isElim ? `color-mix(in srgb, ${hudTheme.cardBg} 60%, transparent)` : hudTheme.cardBg,
+                            border: `1px solid ${!isElim && row.isSelf ? `${brandAccent}aa` : hudTheme.cardBorder}`,
                             borderRadius: '2px',
                             overflow: 'hidden',
                             display: 'flex',
                             alignItems: 'center',
                             padding: '0 8px',
                             gap: '6px',
+                            opacity: isElim ? 0.58 : 1,
                             fontFamily: 'var(--font-sans)',
                             fontVariantNumeric: 'tabular-nums',
                           }}
@@ -1912,37 +1935,62 @@ export default function HudStripApp({
                               />
                             </div>
                           )}
-                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: row.rank === 1 || row.isSelf ? '#f8fafc' : '#cbd5e1', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '22px' }}>
-                            #{row.rank}
+                          <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', fontFamily: 'var(--font-mono)', fontSize: fs(11.5), fontWeight: 800, color: isElim ? hudTheme.textMuted : (row.rank === 1 || row.isSelf ? '#f8fafc' : '#cbd5e1'), textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '22px' }}>
+                            {isElim ? <Skull size={12} aria-hidden="true" /> : `#${row.rank}`}
                           </span>
                           {row.isSelf && (
                             <small style={{ position: 'relative', padding: '1px 4px', fontFamily: 'var(--font-sans)', fontSize: fs(11), lineHeight: 1.15, fontWeight: 800, background: brandAccent, color: brandFg, borderRadius: '2px', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.48)' }}>
                               我
                             </small>
                           )}
-                          <strong style={{ position: 'relative', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: row.isSelf ? 700 : 600, color: '#f8fafc', textShadow: HUD_BAR_TEXT_SHADOW }}>
+                          <strong style={{ position: 'relative', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: row.isSelf ? 700 : 600, color: isElim ? hudTheme.textMuted : '#f8fafc', textDecoration: isElim ? 'line-through' : undefined, textShadow: HUD_BAR_TEXT_SHADOW }}>
                             {row.label}
                           </strong>
-                          {!bossTeamData.hasServerTotals && row.sourceKind !== 'none' && (
-                            <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(10.5), color: row.sourceKind === 'uplink' && row.isSelf ? '#f8fafc' : row.sourceKind === 'milestone' ? '#bae6fd' : '#e2e8f0', textShadow: HUD_BAR_TEXT_SHADOW, padding: '0 4px', borderRadius: '2px', border: `1px solid ${hudTheme.cardBorder}`, background: 'rgba(6, 10, 16, 0.78)', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                              {row.sourceKind === 'uplink' ? (row.isSelf ? '本家' : '实时') : row.sourceKind === 'top3' ? '前3单卡' : '达标'}
+                          {isElim ? (
+                            <span
+                              style={{
+                                position: 'relative',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px',
+                                padding: '1px 6px',
+                                borderRadius: '2px',
+                                border: `1px dashed ${hudTheme.cardBorder}`,
+                                background: 'rgba(6, 10, 16, 0.56)',
+                                fontFamily: 'var(--font-sans)',
+                                fontSize: fs(11),
+                                fontWeight: 600,
+                                color: hudTheme.textMuted,
+                                whiteSpace: 'nowrap',
+                                flexShrink: 0,
+                              }}
+                            >
+                              R{row.elimRound}阵亡
                             </span>
+                          ) : (
+                            <>
+                              {!bossTeamData.hasServerTotals && row.sourceKind !== 'none' && (
+                                <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(10.5), color: row.sourceKind === 'uplink' && row.isSelf ? '#f8fafc' : row.sourceKind === 'milestone' ? '#bae6fd' : '#e2e8f0', textShadow: HUD_BAR_TEXT_SHADOW, padding: '0 4px', borderRadius: '2px', border: `1px solid ${hudTheme.cardBorder}`, background: 'rgba(6, 10, 16, 0.78)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                                  {row.sourceKind === 'uplink' ? (row.isSelf ? '本家' : '实时') : row.sourceKind === 'top3' ? '前3单卡' : '达标'}
+                                </span>
+                              )}
+                              <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: row.damage > 0 ? '#f8fafc' : hudTheme.textMuted, textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                {row.damage > 0 ? `${isLowerBound ? '≥' : ''}${formatTelemetryTotal(row.damage)}` : (bossTeamData.hasServerTotals ? '0' : '待结算')}
+                              </b>
+                              {row.dps !== null && (
+                                <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), fontWeight: row.isSelf ? 700 : 600, color: row.isSelf ? '#bae6fd' : '#e2e8f0', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                  {formatTelemetryRate(row.dps)}
+                                </span>
+                              )}
+                              <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: '#f8fafc', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '48px', textAlign: 'right' }}>
+                                {bossTeamData.hasServerTotals
+                                  ? `${row.sharePct.toFixed(1)}%`
+                                  : row.bossHpPct !== null
+                                    ? `血${isLowerBound ? '≥' : ''}${row.bossHpPct.toFixed(0)}%`
+                                    : '—'}
+                              </span>
+                            </>
                           )}
-                          <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: row.damage > 0 ? '#f8fafc' : hudTheme.textMuted, textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            {row.damage > 0 ? `${row.sourceKind === 'milestone' ? '≥' : ''}${formatTelemetryTotal(row.damage)}` : (bossTeamData.hasServerTotals ? '0' : '待结算')}
-                          </b>
-                          {row.dps !== null && (
-                            <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), fontWeight: row.isSelf ? 700 : 600, color: row.isSelf ? '#bae6fd' : '#e2e8f0', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                              {formatTelemetryRate(row.dps)}
-                            </span>
-                          )}
-                          <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: '#f8fafc', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '48px', textAlign: 'right' }}>
-                            {bossTeamData.hasServerTotals
-                              ? `${row.sharePct.toFixed(1)}%`
-                              : row.bossHpPct !== null
-                                ? `血${row.sourceKind === 'milestone' ? '≥' : ''}${row.bossHpPct.toFixed(0)}%`
-                                : '—'}
-                          </span>
                         </div>
                       );
                     });

@@ -1112,6 +1112,15 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-grade-btn.is-elite.is
 html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-detail-link {
   color: var(--tt-accent);
 }
+html[data-theme="protocol"] .pe-detail-link:hover {
+  color: #5ef2cc;
+}
+html[data-theme="ursus"] .pe-detail-link {
+  color: #f3a83b;
+}
+html[data-theme="ursus"] .pe-detail-link:hover {
+  color: #ffba49;
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-cov-sec,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-weapon-recipe,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .pe-boss-stat,

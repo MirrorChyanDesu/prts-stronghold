@@ -688,6 +688,13 @@ html[data-theme="closure"] select:focus {
   border-color: #1cf2ff;
   outline-color: rgba(28, 242, 255, 0.35);
 }
+html[data-theme="closure"] ::selection,
+html[data-theme="closure"] input::selection,
+html[data-theme="closure"] textarea::selection,
+html[data-theme="closure"] .w-copy-share-textarea::selection {
+  background: #1cf2ff;
+  color: #06091e;
+}
 
 /* ==================== DOMAIN 02: WORKSHOP ==================== */
 html[data-theme="closure"] .w-shell {
@@ -771,6 +778,11 @@ html[data-theme="closure"] .w-template-card.is-default {
 }
 html[data-theme="closure"] .w-drawer-hint {
   color: #9eb4ff;
+}
+html[data-theme="closure"] .w-equip-transfer-tag {
+  background: rgba(28, 242, 255, 0.16);
+  border: 1px solid rgba(28, 242, 255, 0.46);
+  color: #9af9ff;
 }
 
 /* ==================== DOMAIN 03: BATTLE REPORTS, PC LITE & MUMU DRAWER ==================== */
@@ -955,6 +967,88 @@ html[data-theme="closure"] .lite-diff-badge {
   background: rgba(255, 46, 147, 0.16);
   color: #ff9dd0;
 }
+/* 03 战报待命 3 步卡、Npcap 横幅与已淘汰席位卡片（Closure 深靛蓝统一去炭黑） */
+html[data-theme="closure"] .d-report-standby {
+  background: linear-gradient(180deg, #141a4a 0%, #10153d 100%);
+  border-top-color: #394bc0;
+  border-right-color: #394bc0;
+  border-bottom-color: #394bc0;
+  border-left-color: #1cf2ff;
+}
+html[data-theme="closure"] .d-report-standby-head {
+  border-bottom-color: rgba(73, 96, 255, 0.36);
+}
+html[data-theme="closure"] .d-report-standby-item {
+  background: #141a4a;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .d-report-standby-item strong {
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-report-standby-item p {
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .d-npcap-banner {
+  background: linear-gradient(135deg, rgba(255, 216, 61, 0.11) 0%, #141a4a 52%, #10153d 100%);
+  border-color: rgba(255, 216, 61, 0.5);
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-npcap-banner .d-npcap-copy strong {
+  color: #ffd83d;
+}
+html[data-theme="closure"] .d-npcap-banner .d-npcap-copy p {
+  color: #c8d5ff;
+}
+html[data-theme="closure"] .d-npcap-banner.is-done {
+  background: linear-gradient(135deg, rgba(28, 242, 255, 0.13) 0%, #141a4a 54%, #10153d 100%);
+  border-color: rgba(28, 242, 255, 0.52);
+}
+html[data-theme="closure"] .d-npcap-banner.is-done .d-npcap-copy strong {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-report-seat-cards > div[data-self="true"] {
+  background: linear-gradient(180deg, #1a215c 0%, #141a4a 100%);
+}
+html[data-theme="closure"] .d-report-seat-cards > div[data-eliminated="true"],
+html[data-theme="closure"] .lite-seat-tile[data-eliminated="true"],
+html[data-theme="closure"] .mumu-seat-card[data-eliminated="true"] {
+  opacity: 0.8;
+  background: repeating-linear-gradient(-45deg, #131642 0 6px, #1d205a 6px 12px);
+  border-color: #3f48a4;
+}
+html[data-theme="closure"] .d-report-seat-cards > div[data-self="true"][data-eliminated="true"] {
+  border-top-color: var(--report-active);
+}
+html[data-theme="closure"] .d-seat-eliminated-body {
+  color: #bac2f2;
+}
+html[data-theme="closure"] .d-seat-button[data-eliminated="true"] {
+  opacity: 0.76;
+  background: #131846;
+  border-color: rgba(73, 96, 255, 0.36);
+}
+html[data-theme="closure"] .d-seat-button[data-eliminated="true"] .d-report-seat-name {
+  color: #a1afe6;
+}
+html[data-theme="closure"] .d-kpi-pill,
+html[data-theme="closure"] .d-round-dps-chip,
+html[data-theme="closure"] .d-bar-val {
+  background: #141a4a;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .d-dark-select-trigger:hover,
+html[data-theme="closure"] .d-dark-select.is-open .d-dark-select-trigger {
+  background: #1a215c;
+  border-color: #1cf2ff;
+}
+html[data-theme="closure"] .d-dark-select-menu {
+  background: #10153d;
+  border-color: #4255cf;
+}
+html[data-theme="closure"] .d-dark-select-option:hover {
+  background: #1a215c;
+  border-color: #3b49b8;
+}
 html[data-theme="closure"] .mumu-drawer {
   --mumu-bg: #080a20;
   --mumu-surface: #11143a;
@@ -1102,9 +1196,26 @@ html[data-theme="closure"] .pe-bond-btn.is-selected {
   box-shadow: 2px 2px 0 #ff2e93;
 }
 html[data-theme="closure"] .pe-bond-btn.is-banned {
-  background: rgba(255, 46, 147, 0.22);
-  border-color: #ff2e93;
-  color: #ffd6eb;
+  opacity: 1;
+  background: rgba(255, 46, 147, 0.16);
+  border-color: rgba(255, 110, 174, 0.58);
+  color: #ffb8d2;
+}
+html[data-theme="closure"] .pe-bond-btn.is-banned .pe-bond-name {
+  color: #ff9cb8;
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 156, 184, 0.88);
+}
+html[data-theme="closure"] .pe-bond-btn.is-banned .pe-bond-cnt {
+  color: #f3a6c2;
+}
+html[data-theme="closure"] .pe-bond-btn.is-banned:hover {
+  background: rgba(255, 46, 147, 0.25);
+  border-color: #ff5ca8;
+  color: #ffe3ef;
+}
+html[data-theme="closure"] .pe-bond-btn.is-banned:hover .pe-bond-name {
+  color: #ffd0df;
 }
 html[data-theme="closure"] .pe-check-pill,
 html[data-theme="closure"] .pe-side-clear {
@@ -1167,13 +1278,13 @@ html[data-theme="closure"] .pe-assist-scope-note {
   color: #1cf2ff;
 }
 html[data-theme="closure"] .pe-action-btn {
-  background: #141848;
-  border-color: #3b49b8;
-  color: #dce5ff;
+  background: #1a215c;
+  border-color: #4255cf;
+  color: #e6eeff;
 }
 html[data-theme="closure"] .pe-action-btn:hover,
 html[data-theme="closure"] .pe-action-btn.is-active {
-  background: rgba(35, 53, 240, 0.36);
+  background: rgba(35, 53, 240, 0.42);
   border-color: #1cf2ff;
   color: #ffffff;
 }
@@ -1268,24 +1379,41 @@ html[data-theme="closure"] .pe-detail-link {
 html[data-theme="closure"] .pe-cov-sec,
 html[data-theme="closure"] .pe-weapon-recipe,
 html[data-theme="closure"] .pe-boss-stat {
-  background: rgba(10, 12, 36, 0.86);
-  border-color: #2f3fa8;
-}
-html[data-theme="closure"] .pe-table-wrap {
-  background: rgba(13, 16, 46, 0.92);
+  background: #141a4a;
   border-color: #3647b8;
 }
+html[data-theme="closure"] .pe-cov-sec.is-full {
+  background: color-mix(in srgb, #ffd83d 10%, #141a4a);
+  border-color: rgba(255, 216, 61, 0.36);
+}
+html[data-theme="closure"] .pe-cov-sec.is-milestone {
+  background: color-mix(in srgb, #1cf2ff 10%, #141a4a);
+  border-color: rgba(28, 242, 255, 0.38);
+}
+html[data-theme="closure"] .pe-table-wrap {
+  background: #10153d;
+  border-color: #3b49b8;
+}
+html[data-theme="closure"] .pe-table {
+  background: #10153d;
+}
 html[data-theme="closure"] .pe-table th {
-  background: rgba(19, 23, 64, 0.96);
+  background: #1a215c;
   color: #1cf2ff;
-  border-bottom-color: #2b3ef0;
+  border-bottom-color: #3b52ff;
+}
+html[data-theme="closure"] .pe-table tbody tr {
+  background: #10153d;
+}
+html[data-theme="closure"] .pe-table tbody tr:nth-child(even) {
+  background: #141a4a;
 }
 html[data-theme="closure"] .pe-table td {
-  border-bottom-color: rgba(92, 114, 255, 0.18);
+  border-bottom-color: rgba(92, 114, 255, 0.22);
   color: #eef3ff;
 }
 html[data-theme="closure"] .pe-table tbody tr:hover {
-  background: rgba(35, 53, 240, 0.22);
+  background: #1d266a;
 }
 html[data-theme="closure"] .pe-drawer,
 html[data-theme="closure"] .pe-modal {
@@ -1381,6 +1509,49 @@ html[data-theme="closure"] .d-radio-console.is-armed {
   border-right-color: rgba(28, 242, 255, 0.48);
   border-bottom-color: rgba(28, 242, 255, 0.48);
   border-left-color: #1cf2ff;
+}
+html[data-theme="closure"] .d-radio-tip {
+  background: linear-gradient(90deg, rgba(28, 242, 255, 0.14) 0%, #141a4a 55%, #10153d 100%);
+  border-top-color: rgba(28, 242, 255, 0.44);
+  border-right-color: rgba(28, 242, 255, 0.44);
+  border-bottom-color: rgba(28, 242, 255, 0.44);
+  border-left-color: #1cf2ff;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-radio-power {
+  background: linear-gradient(135deg, #1a215c 0%, #141a4a 100%);
+  border-color: #4960ff;
+  color: #eef3ff;
+  box-shadow: 2px 2px 0 rgba(35, 53, 240, 0.55);
+}
+html[data-theme="closure"] .d-radio-power:hover {
+  background: linear-gradient(135deg, #233082 0%, #1a215c 100%);
+  border-color: #1cf2ff;
+  color: #ffffff;
+  box-shadow: 2px 2px 0 #ff2e93;
+}
+html[data-theme="closure"] .d-radio-power.is-on {
+  background: #1cf2ff;
+  border-color: #7df9ff;
+  color: #081026;
+  box-shadow: 2px 2px 0 #ff2e93, 0 0 18px rgba(28, 242, 255, 0.32);
+}
+html[data-theme="closure"] .d-radio-phase-chip {
+  background: #141a4a;
+  border-color: #3b49b8;
+  color: #dce5ff;
+}
+html[data-theme="closure"] .d-radio-phase-chip .d-dot {
+  background: #7c8dd6;
+}
+html[data-theme="closure"] .d-radio-now {
+  color: #dce5ff;
+}
+html[data-theme="closure"] .d-radio-time {
+  color: #9fb0e8;
+}
+html[data-theme="closure"] .d-radio-bar {
+  background: #0c1032;
 }
 html[data-theme="closure"] .d-radio-card {
   background: linear-gradient(180deg, rgba(20, 24, 66, 0.94), rgba(13, 16, 46, 0.96));

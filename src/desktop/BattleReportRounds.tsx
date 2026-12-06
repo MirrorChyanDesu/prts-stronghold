@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, CheckCheck, ChevronDown, ChevronRight, CircleHelp, Clock3, Info, Repeat, ShieldAlert, ShieldCheck, ShieldOff, Skull } from 'lucide-react';
 import { REPORT_SEATS, confirmedCurrent, groupEnemyOutcomes, roundMetrics, visibleSpawnRows, waveOwner, type BattleReport,
   type BattleRound, type EnemyOutcome, type ReportRoundFilter } from './battleReportData';
@@ -8,7 +8,7 @@ import { seatDisplayText, seatName } from './BattleReportPanels';
 import { batchName, EnemyLabel, SpawnRounds } from './BattleReportSpawns';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode } from './combatTelemetry';
-import { useDesktopTheme } from './desktopTheme';
+import { useDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import { formatAxisNumber, getThemeChartPalette, niceTicks, PRTS_FONT_NUM } from './prtsChartKit';
 
 const icons = { clean: ShieldCheck, assisting: Clock3, covered: CheckCheck, partial: ShieldAlert, breached: ShieldOff, unknown: CircleHelp };
@@ -34,6 +34,23 @@ function EnemyResult({ enemies, metric, pending }: { enemies: EnemyOutcome[]; me
   </span>;
 }
 
+export function observeDocumentTheme(
+  fallback: () => string,
+  onChange: (theme: string) => void,
+): () => void {
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined' || !document.documentElement) {
+    return () => {};
+  }
+  const sync = () => {
+    const next = document.documentElement.dataset?.theme;
+    onChange(next || fallback());
+  };
+  sync();
+  const observer = new MutationObserver(sync);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  return () => observer.disconnect();
+}
+
 function RoundTrendBarChart({
   rows,
   report,
@@ -41,6 +58,7 @@ function RoundTrendBarChart({
   solo,
   selected,
   onSelect,
+  theme,
 }: {
   rows: BattleRound[];
   report: BattleReport;
@@ -48,10 +66,26 @@ function RoundTrendBarChart({
   solo: boolean;
   selected: ReportRoundFilter | null | undefined;
   onSelect(round: number): void;
+  theme?: DesktopThemeId | string | null;
 }) {
   const gridId = useId();
-  const themeId = useDesktopTheme();
-  const chart = getThemeChartPalette(themeId);
+  const desktopThemeId = useDesktopTheme();
+  const desktopThemeRef = useRef(desktopThemeId);
+  desktopThemeRef.current = desktopThemeId;
+  const [domThemeId, setDomThemeId] = useState<string>(() => (
+    typeof document !== 'undefined' && document.documentElement?.dataset?.theme
+      ? document.documentElement.dataset.theme
+      : desktopThemeId
+  ));
+  useEffect(() => {
+    setDomThemeId(
+      typeof document !== 'undefined' && document.documentElement?.dataset?.theme
+        ? document.documentElement.dataset.theme
+        : desktopThemeId,
+    );
+  }, [desktopThemeId]);
+  useEffect(() => observeDocumentTheme(() => desktopThemeRef.current, setDomThemeId), []);
+  const chart = getThemeChartPalette(theme ?? domThemeId);
   if (rows.length < 2) return null;
   const points = rows.map(row => {
     const leak = laneLeaks(row, report, seat)?.value ?? 0;
@@ -513,8 +547,8 @@ export function WaveDetails({ report, round, seat = report.self, live = false }:
   </section>;
 }
 
-export function RoundMatrix({ report, seat = report?.self ?? null, live = false, onPreview }: {
-  report?: BattleReport; seat?: number | null; live?: boolean; onPreview(): void;
+export function RoundMatrix({ report, seat = report?.self ?? null, live = false, onPreview, theme }: {
+  report?: BattleReport; seat?: number | null; live?: boolean; onPreview(): void; theme?: DesktopThemeId | string | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const detailId = useId();
@@ -591,6 +625,7 @@ export function RoundMatrix({ report, seat = report?.self ?? null, live = false,
           solo={solo}
           selected={selection}
           onSelect={r => choose(r)}
+          theme={theme}
         />
         {compact && selection === 'all' && detail}
         <div className="d-round-grid d-round-cols" aria-hidden="true"><span>回合</span><span>本路漏怪</span><span>{solo ? '单兵态势' : '协防结果'}</span><span>{solo ? '怪种 / 主力输出' : '怪种'}</span><span /></div>

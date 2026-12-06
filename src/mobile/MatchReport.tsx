@@ -473,9 +473,9 @@ export default function MatchReport({
         </div>
       )}
       {!match && <p>尚无对局记录</p>}
-      <div className="mr-actions">{(!active||active.ended)&&<button onClick={start}><Plus size={16}/>开始记录</button>}
-        {live&&<><RoundSync round={round} progress={progress} onRound={setRound}/><button onClick={()=>confirm(true)}><Flag size={16}/>结束本局</button></>}
-        {confirmEnd&&live&&<><button onClick={()=>{if(journal?.finish(String(active.started))){window.PRTSRound?.stop();confirm(false);edit(false);refresh(true);}else notify('结束记录失败');}}>确认结束</button><button onClick={()=>confirm(false)}>继续</button></>}
+      <div className="mr-actions">{(!active||active.ended)&&<button type="button" className="mr-ctrl-btn mr-btn-primary" onClick={start}><Plus size={16}/>开始记录</button>}
+        {live&&<><RoundSync round={round} progress={progress} onRound={setRound}/><button type="button" className="mr-ctrl-btn mr-btn-secondary" onClick={()=>confirm(true)}><Flag size={16}/>结束本局</button></>}
+        {confirmEnd&&live&&<><button type="button" className="mr-ctrl-btn mr-btn-danger" onClick={()=>{if(journal?.finish(String(active.started))){window.PRTSRound?.stop();confirm(false);edit(false);refresh(true);}else notify('结束记录失败');}}>确认结束</button><button type="button" className="mr-ctrl-btn mr-btn-secondary" onClick={()=>confirm(false)}>继续</button></>}
       </div>
       {snap.error&&<p role="alert">本机战报暂时无法读取</p>}
     </section>
@@ -509,13 +509,13 @@ export default function MatchReport({
       </section>
     )}
 
-    {match&&<section><div className="mr-bar"><h2>逐回合条形图</h2>{live&&<button onClick={()=>edit(!editing)}>{editing?'收起':'补记 / 识图'}</button>}</div>
+    {match&&<section><div className="mr-bar"><h2>逐回合条形图</h2>{live&&<button type="button" className="mr-ctrl-btn mr-btn-secondary" onClick={()=>edit(!editing)}>{editing?'收起':'补记 / 识图'}</button>}</div>
       {editing&&live&&<>
         <div className="mr-quick-ocr">
           <label>结算文字快捷提取
             <input value={quickText} onChange={e=>setQuickText(e.target.value)} placeholder="如：R14 漏2 兜5 伤害145000" />
           </label>
-          <button type="button" onClick={()=>{
+          <button type="button" className="mr-ctrl-btn mr-btn-secondary" onClick={()=>{
             const parsed = parseSettlementQuickText(quickText);
             const targetRound = parsed.round ?? round;
             if (parsed.leaks === undefined && parsed.helps === undefined && parsed.boss === undefined && !parsed.note) {
@@ -546,7 +546,7 @@ export default function MatchReport({
           edit(false);notify(`R${round} 已保存`);refresh(true);
         }}><div className="mr-round-pills" role="group" aria-label="选择回合">{Array.from({length:15},(_,i)=>i+1).map(n=><button key={n} type="button" aria-pressed={round===n} onClick={()=>setRound(n)}>R{n}</button>)}</div>
         {fields.map(k=><label key={k}>{fieldNames[k]}<input name={k} type="number" inputMode="numeric" min={0} max={1000000000} step={1} defaultValue={previous?.[k]??''} placeholder="—"/></label>)}
-        <SpawnEditor initial={previous?.spawns??[]}/><label>备注<textarea name="note" maxLength={400} defaultValue={previous?.note??''}/></label><button>保存</button></form></>}
+        <SpawnEditor initial={previous?.spawns??[]}/><label>备注<textarea name="note" maxLength={400} defaultValue={previous?.note??''}/></label><button type="submit" className="mr-ctrl-btn mr-btn-primary">保存</button></form></>}
       {count===0&&<p>等待识别回合或从电脑端同步。</p>}
       <div className="mr-rounds">
         {roundList.map(([n,r]) => {
@@ -585,7 +585,7 @@ export default function MatchReport({
         </details>
       )}
     </section>}
-    {!!count&&<footer><button disabled={busy} onClick={()=>save('image')}><ImageDown size={16}/>保存长图到相册</button><button disabled={busy} onClick={()=>save('document')}><FileDown size={16}/>导出文档</button></footer>}
+    {!!count&&<footer><button type="button" className="mr-ctrl-btn mr-btn-secondary" disabled={busy} onClick={()=>save('image')}><ImageDown size={16}/>保存长图到相册</button><button type="button" className="mr-ctrl-btn mr-btn-secondary" disabled={busy} onClick={()=>save('document')}><FileDown size={16}/>导出文档</button></footer>}
     {message&&<p role="status">{message}</p>}
     {matchPickerOpen && active && (
       <div className="m-modal-backdrop" onClick={() => setMatchPickerOpen(false)}>

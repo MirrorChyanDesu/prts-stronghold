@@ -1792,9 +1792,9 @@ export default function MumuDrawerApp({
 
       {/* 4. 28px Bottom Bar */}
       <footer className="mumu-footer">
-        <span className="mumu-foot-status" data-tone={footerTone}>
+        <span className="mumu-foot-status" data-tone={footerTone} title={footerText}>
           <span className="mumu-dot" aria-hidden="true" />
-          <span>{footerText}</span>
+          <span className="mumu-foot-status-text">{footerText}</span>
         </span>
         <div className="mumu-foot-actions">
           {showRestartCapture && (
@@ -1816,18 +1816,26 @@ export default function MumuDrawerApp({
                 onClick={handleToggleTheme}
                 title={`当前：${themeMeta.fullTitle}（点击轮换四套终端主题）`}
               >
-                <Palette size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
-                {themeMeta.shortLabel}
+                <Palette size={10} className="mumu-foot-ico" aria-hidden="true" />
+                <span>{themeMeta.shortLabel}</span>
               </button>
             );
           })()}
           <button
             type="button"
-            className={`mumu-foot-btn${fontScale !== 'std' ? ' is-active' : ''}`}
+            className={`mumu-foot-btn mumu-foot-font-btn${fontScale !== 'std' ? ' is-active' : ''}`}
             onClick={() => setFontScale(applyFontScale(nextFontScale(fontScale)))}
             title={`当前字号：${getFontScaleMeta(fontScale).label}（点击切换 标准 / 护眼大字 / 超大字）`}
           >
-            {fontScale === 'std' ? 'Aa' : `Aa·${getFontScaleMeta(fontScale).shortLabel}`}
+            {fontScale === 'std' ? (
+              'Aa'
+            ) : (
+              <>
+                <span>Aa</span>
+                <span className="mumu-foot-font-dot" aria-hidden="true">·</span>
+                <span>{getFontScaleMeta(fontScale).shortLabel}</span>
+              </>
+            )}
           </button>
           {onOpenTickets && (
             <button
@@ -1836,8 +1844,8 @@ export default function MumuDrawerApp({
               onClick={onOpenTickets}
               title="提交意见建议 / Bug 反馈工单"
             >
-              <MessageSquarePlus size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
-              工单
+              <MessageSquarePlus size={10} className="mumu-foot-ico" aria-hidden="true" />
+              <span>工单</span>
             </button>
           )}
           {onOpenLanSync && (
@@ -1847,8 +1855,8 @@ export default function MumuDrawerApp({
               onClick={onOpenLanSync}
               title={lanEnabled ? '无线 / USB 副屏广播运行中（点击查看配对码）' : '开启无线 / USB 战术副屏'}
             >
-              <Smartphone size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
-              副屏
+              <Smartphone size={10} className="mumu-foot-ico" aria-hidden="true" />
+              <span>副屏</span>
             </button>
           )}
           {window.electronAPI?.hud && (
@@ -1858,8 +1866,8 @@ export default function MumuDrawerApp({
               onClick={() => void toggleHudWindow()}
               title="开关游戏悬浮窗（支持一键折叠单行迷你条）"
             >
-              <AppWindow size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
-              悬浮窗
+              <AppWindow size={10} className="mumu-foot-ico" aria-hidden="true" />
+              <span>悬浮窗</span>
             </button>
           )}
           {showUnlockHud && (
@@ -1872,8 +1880,8 @@ export default function MumuDrawerApp({
               }}
               title="悬浮窗当前已开启鼠标穿透，点击立即恢复可点状态"
             >
-              <Unlock size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 2 }} />
-              解锁穿透
+              <Unlock size={10} className="mumu-foot-ico" aria-hidden="true" />
+              <span>解锁穿透</span>
             </button>
           )}
           {onExpandWide && !hasFooterUrgentAction && (
@@ -1883,7 +1891,7 @@ export default function MumuDrawerApp({
               onClick={onExpandWide}
               title="切换回完整三栏桌面视图"
             >
-              完整版
+              <span>完整版</span>
             </button>
           )}
         </div>

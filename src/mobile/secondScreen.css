@@ -330,6 +330,24 @@
   min-width: 0;
 }
 
+.ms-card-head > span.ms-card-title-nowrap {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ms-card-head > span.ms-card-title-nowrap + .ms-head-right {
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: none;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.ms-head-right small {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
 .ms-card-head small {
   color: #8c98aa;
   font-size: 11px;
@@ -641,6 +659,24 @@
   border-color: rgba(216, 191, 75, 0.5);
   color: #ebd65c;
 }
+.ms-seat-units-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px solid rgba(216, 191, 75, 0.5);
+  background: rgba(216, 191, 75, 0.14);
+  color: #ebd65c;
+  font: 700 10.5px/1.35 var(--font-mono);
+  border-radius: 2px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ms-seat-units-more.is-expanded {
+  opacity: 0.88;
+}
 
 .ms-tier-mini-grid {
   display: grid;
@@ -919,7 +955,8 @@ html[data-theme="endfield"] .ms-topbar {
   border-bottom-color: #2b303a;
   border-top-color: #ffe600;
 }
-html[data-theme="endfield"] .ms-chip {
+html[data-theme="endfield"] .ms-chip,
+html[data-theme="endfield"] .ms-root[data-product="telemetry"] .ms-chip {
   background: #ffe600;
   color: #0b0c0e;
 }
@@ -930,6 +967,74 @@ html[data-theme="endfield"] .ms-card {
 html[data-theme="endfield"] .ms-card.is-accent {
   border-left-color: #ffe600;
 }
+html[data-theme="endfield"] :is(
+  .ms-seat-item,
+  .ms-board-card,
+  .ms-tele-overview-kpis > div,
+  .ms-boss-mini-hp,
+  .ms-bar-track,
+  .ms-tier-mini-grid > div,
+  .ms-spawn-chips span,
+  .ms-core-op-chip,
+  .ms-round-strip button,
+  .ms-guide-box,
+  .ms-empty-box
+) {
+  background: #0f1115;
+  border-color: #282d37;
+}
+html[data-theme="endfield"] :is(.ms-seat-item, .ms-board-card)[data-self="true"] {
+  border-left-color: #ffe600;
+}
+html[data-theme="endfield"] .ms-seat-item[data-elim="true"] {
+  opacity: 0.68;
+  background: repeating-linear-gradient(-45deg, #101216, #101216 5px, #171a20 5px, #171a20 10px);
+  border-color: #2b303a;
+}
+html[data-theme="endfield"] :is(.ms-seat-name em, .ms-board-head em) {
+  background: #ffe600;
+  color: #0b0c0e;
+}
+html[data-theme="endfield"] :is(
+  .ms-live-pill,
+  .ms-meta-tag:not(.is-ban-ops):not(.is-ochre),
+  .ms-act-btn:not(.is-exit):not(.is-save),
+  .ms-quick-btn,
+  .ms-seat-units > span,
+  .ms-unit-pill,
+  .ms-equip-pill,
+  .ms-shop-pill,
+  .ms-tag
+) {
+  background: #181b21;
+  border-color: #303642;
+  color: #e5e7eb;
+}
+html[data-theme="endfield"] .ms-tab em {
+  background: rgba(255, 230, 0, 0.16);
+  color: #ffe600;
+}
+html[data-theme="endfield"] .ms-link-btn,
+html[data-theme="endfield"] .ms-act-btn.is-save,
+html[data-theme="endfield"] .ms-seat-units-more {
+  border-color: rgba(255, 230, 0, 0.5);
+  background: rgba(255, 230, 0, 0.12);
+  color: #ffe600;
+}
+html[data-theme="endfield"] .ms-tier-mini-grid b,
+html[data-theme="endfield"] .ms-radar-icon,
+html[data-theme="endfield"] .ms-op-row em,
+html[data-theme="endfield"] .ms-boss-player-row em,
+html[data-theme="endfield"] .ms-seat-nums .is-help,
+html[data-theme="endfield"] .ms-tele-overview-kpis b.is-help {
+  color: #fde047;
+}
+html[data-theme="endfield"] .ms-guide-box {
+  border-left-color: #ffe600;
+}
+html[data-theme="endfield"] .ms-round-strip button[data-live="true"] {
+  box-shadow: inset 0 -2px 0 #ffe600;
+}
 html[data-theme="endfield"] .ms-sub-switch {
   background: #111317;
   border-color: #2b303a;
@@ -937,6 +1042,21 @@ html[data-theme="endfield"] .ms-sub-switch {
 html[data-theme="endfield"] .ms-sub-switch button[aria-pressed="true"] {
   background: rgba(255, 230, 0, 0.16);
   color: #ffe600;
+}
+html[data-theme="endfield"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] {
+  opacity: 0.74;
+  background: repeating-linear-gradient(-45deg, #101216, #101216 6px, #171a20 6px, #171a20 12px);
+  border-color: #2b303a;
+}
+html[data-theme="endfield"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] :is(.d-report-seat, .d-report-seat-name) {
+  color: #9ca3af;
+}
+html[data-theme="endfield"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] .d-seat-eliminated-body {
+  color: #8b93a1;
+}
+html[data-theme="endfield"] .ms-embed-shell .d-round-row:hover,
+html[data-theme="endfield"] .ms-embed-shell .d-round-row[aria-expanded="true"] {
+  background: #191d24;
 }
 html[data-theme="endfield"] .ms-embed-shell .d-button {
   background: #1a1d23;
@@ -963,7 +1083,8 @@ html[data-theme="protocol"] .ms-topbar {
   border-bottom-color: #244348;
   border-top-color: #1de2b0;
 }
-html[data-theme="protocol"] .ms-chip {
+html[data-theme="protocol"] .ms-chip,
+html[data-theme="protocol"] .ms-root[data-product="telemetry"] .ms-chip {
   background: linear-gradient(135deg, #0e6b58 0%, #1de2b0 100%);
   color: #081312;
 }
@@ -993,13 +1114,53 @@ html[data-theme="protocol"] :is(
 html[data-theme="protocol"] :is(.ms-seat-item, .ms-board-card)[data-self="true"] {
   border-left-color: #1de2b0;
 }
+html[data-theme="protocol"] .ms-seat-item[data-elim="true"] {
+  opacity: 0.68;
+  background: repeating-linear-gradient(-45deg, #081316, #081316 5px, #0f2024 5px, #0f2024 10px);
+  border-color: #1c3a40;
+}
 html[data-theme="protocol"] :is(.ms-seat-name em, .ms-board-head em) {
   background: #1de2b0;
   color: #081312;
 }
-html[data-theme="protocol"] :is(.ms-live-pill, .ms-meta-tag, .ms-act-btn, .ms-quick-btn, .ms-seat-units > span, .ms-unit-pill, .ms-equip-pill, .ms-shop-pill, .ms-tag) {
+html[data-theme="protocol"] :is(
+  .ms-live-pill,
+  .ms-meta-tag:not(.is-ban-ops):not(.is-ochre),
+  .ms-act-btn:not(.is-exit):not(.is-save),
+  .ms-quick-btn,
+  .ms-seat-units > span,
+  .ms-unit-pill,
+  .ms-equip-pill,
+  .ms-shop-pill,
+  .ms-tag
+) {
   background: #132529;
   border-color: #244348;
+}
+html[data-theme="protocol"] .ms-tab em {
+  background: rgba(29, 226, 176, 0.18);
+  color: #1de2b0;
+}
+html[data-theme="protocol"] .ms-link-btn,
+html[data-theme="protocol"] .ms-act-btn.is-save,
+html[data-theme="protocol"] .ms-seat-units-more {
+  border-color: rgba(29, 226, 176, 0.5);
+  background: rgba(29, 226, 176, 0.14);
+  color: #1de2b0;
+}
+html[data-theme="protocol"] .ms-tier-mini-grid b,
+html[data-theme="protocol"] .ms-radar-icon,
+html[data-theme="protocol"] .ms-op-row em,
+html[data-theme="protocol"] .ms-boss-player-row em,
+html[data-theme="protocol"] .ms-seat-nums .is-help,
+html[data-theme="protocol"] .ms-tele-overview-kpis b.is-help {
+  color: #1de2b0;
+}
+html[data-theme="protocol"] .ms-guide-box {
+  border-left-color: #1de2b0;
+}
+html[data-theme="protocol"] .ms-round-strip button[data-live="true"] {
+  box-shadow: inset 0 -2px 0 #1de2b0;
 }
 html[data-theme="protocol"] .ms-tab[aria-pressed="true"],
 html[data-theme="protocol"] .ms-sub-switch button[aria-pressed="true"],
@@ -1021,7 +1182,7 @@ html[data-theme="protocol"] .ms-embed-shell.d-report-shell {
   --report-round: #1de2b0;
   --clean: #34d399;
   --assisting: #ebb935;
-  --covered: #38bdf8;
+  --covered: #1de2b0;
   --partial: #fb923c;
   --breached: #ff5c5c;
   --rp-card-inner: #0a1619;
@@ -1029,14 +1190,52 @@ html[data-theme="protocol"] .ms-embed-shell.d-report-shell {
   --rp-card-border: #1e3f45;
   --rp-track-bg: #060f11;
   --rp-accent-1: #1de2b0;
-  --rp-accent-2: #38bdf8;
+  --rp-accent-2: #34d399;
   --rp-accent-3: #ebb935;
   --rp-seat-self: #1de2b0;
 }
+html[data-theme="protocol"] .ms-embed-shell .d-report-seat-cards > div {
+  background: #0c1a1e;
+  border-color: #1e3f45;
+}
 html[data-theme="protocol"] .ms-embed-shell .d-report-seat-cards > div[data-self="true"] {
   background: #12282d;
+  border-top: 2px solid #1de2b0;
 }
-html[data-theme="protocol"] .ms-embed-shell :is(.d-kpi-pill, .d-pool-tiers, .d-pool-empty-wish, .d-pool-shelf, .d-wish-card, .d-pool-tier-pills, .d-pool-search, .d-pool-card, .d-copy-bar) {
+html[data-theme="protocol"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] {
+  opacity: 0.74;
+  background: repeating-linear-gradient(-45deg, #081316, #081316 6px, #0f2126 6px, #0f2126 12px);
+  border-color: #1e3f45;
+}
+html[data-theme="protocol"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] :is(.d-report-seat, .d-report-seat-name) {
+  color: #7ea8a0;
+}
+html[data-theme="protocol"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] .d-seat-eliminated-body {
+  color: #6d968f;
+}
+html[data-theme="protocol"] .ms-embed-shell .d-round-row:hover,
+html[data-theme="protocol"] .ms-embed-shell .d-round-row[aria-expanded="true"] {
+  background: #12282d;
+}
+html[data-theme="protocol"] .ms-embed-shell :is(
+  .d-kpi-pill,
+  .d-self-clean,
+  .d-bar-val,
+  .d-round-mini-ops small,
+  .d-round-dps-chip,
+  .d-report-enemy,
+  .d-pool-tiers,
+  .d-pool-empty-wish,
+  .d-pool-shelf,
+  .d-shelf-chip,
+  .d-wish-card,
+  .d-pool-tier-pills,
+  .d-pool-search,
+  .d-pool-card,
+  .d-copy-bar,
+  .d-micro-track,
+  .d-metric-key > div
+) {
   background: #0a1619;
   border-color: #1e3f45;
 }
@@ -1065,7 +1264,8 @@ html[data-theme="ursus"] .ms-topbar {
   border-bottom-color: #4d352b;
   border-top-color: #f29b24;
 }
-html[data-theme="ursus"] .ms-chip {
+html[data-theme="ursus"] .ms-chip,
+html[data-theme="ursus"] .ms-root[data-product="telemetry"] .ms-chip {
   background: linear-gradient(135deg, #9e311b 0%, #f29b24 100%);
   color: #180f0a;
 }
@@ -1095,14 +1295,94 @@ html[data-theme="ursus"] :is(
 html[data-theme="ursus"] :is(.ms-seat-item, .ms-board-card)[data-self="true"] {
   border-left-color: #f29b24;
 }
+html[data-theme="ursus"] .ms-seat-item[data-elim="true"] {
+  opacity: 0.7;
+  background: repeating-linear-gradient(-45deg, #17100d, #17100d 5px, #221712 5px, #221712 10px);
+  border-color: #4f352a;
+}
 html[data-theme="ursus"] :is(.ms-seat-name em, .ms-board-head em) {
   background: #f29b24;
   color: #180f0a;
 }
-html[data-theme="ursus"] :is(.ms-live-pill, .ms-meta-tag, .ms-act-btn, .ms-quick-btn, .ms-seat-units > span, .ms-unit-pill, .ms-equip-pill, .ms-shop-pill, .ms-tag) {
+html[data-theme="ursus"] :is(
+  .ms-live-pill,
+  .ms-meta-tag:not(.is-ban-ops):not(.is-ochre),
+  .ms-act-btn:not(.is-exit):not(.is-save),
+  .ms-quick-btn,
+  .ms-seat-units > span,
+  .ms-unit-pill,
+  .ms-equip-pill,
+  .ms-shop-pill,
+  .ms-tag
+) {
   background: #241a15;
   border-color: #4d352b;
   color: #f2e4d6;
+}
+html[data-theme="ursus"] .ms-meta-tag.is-ochre {
+  background: rgba(242, 155, 36, 0.14);
+  border-color: rgba(242, 155, 36, 0.52);
+  color: #f6bd60;
+}
+html[data-theme="ursus"] .ms-tab em {
+  background: rgba(242, 155, 36, 0.22);
+  color: #f6bd60;
+}
+html[data-theme="ursus"] .ms-tab[aria-pressed="true"] em {
+  background: rgba(242, 155, 36, 0.3);
+  color: #ffd07b;
+}
+html[data-theme="ursus"] .ms-link-btn,
+html[data-theme="ursus"] .ms-act-btn.is-save,
+html[data-theme="ursus"] .ms-seat-units-more {
+  border-color: rgba(242, 155, 36, 0.55);
+  background: rgba(242, 155, 36, 0.15);
+  color: #f6bd60;
+}
+html[data-theme="ursus"] .ms-actions-divider {
+  background: #54392e;
+}
+html[data-theme="ursus"] .ms-tier-mini-grid b,
+html[data-theme="ursus"] .ms-radar-icon,
+html[data-theme="ursus"] .ms-op-row em,
+html[data-theme="ursus"] .ms-boss-player-row em,
+html[data-theme="ursus"] .ms-seat-nums .is-help,
+html[data-theme="ursus"] .ms-tele-overview-kpis b.is-help,
+html[data-theme="ursus"] .ms-seat-nums .is-tier,
+html[data-theme="ursus"] .ms-tele-overview-kpis b.is-tier,
+html[data-theme="ursus"] .ms-guide-phase b,
+html[data-theme="ursus"] .ms-spawn-chips b,
+html[data-theme="ursus"] .ms-boss-player-row strong[data-self="true"] {
+  color: #f6bd60;
+}
+html[data-theme="ursus"] .ms-guide-box {
+  border-left-color: #f29b24;
+}
+html[data-theme="ursus"] .ms-round-strip button[data-live="true"] {
+  box-shadow: inset 0 -2px 0 #f29b24;
+}
+html[data-theme="ursus"] .ms-fallback-tag {
+  border-color: rgba(242, 155, 36, 0.5);
+  background: rgba(204, 65, 37, 0.22);
+  color: #ffd07b;
+}
+html[data-theme="ursus"] .ms-toast {
+  background: rgba(24, 18, 15, 0.96);
+  border-color: #f29b24;
+  color: #f6bd60;
+}
+html[data-theme="ursus"] .ms-ban-ops-sheet {
+  background: linear-gradient(180deg, #231915 0%, #140f0d 100%);
+  border-color: #6b3b2a;
+}
+html[data-theme="ursus"] .ms-ban-ops-head {
+  background: #1b1410;
+  border-bottom-color: #4d352b;
+}
+html[data-theme="ursus"] .ms-ban-ops-close,
+html[data-theme="ursus"] .ms-ban-op-pill {
+  background: #271e1a;
+  border-color: #54392e;
 }
 html[data-theme="ursus"] .ms-tab[aria-pressed="true"],
 html[data-theme="ursus"] .ms-sub-switch button[aria-pressed="true"],
@@ -1122,9 +1402,9 @@ html[data-theme="ursus"] .ms-embed-shell.d-report-shell {
   --d-muted: #cfb9a5;
   --report-active: #f29b24;
   --report-round: #f29b24;
-  --clean: #2dd4bf;
+  --clean: #4ade80;
   --assisting: #f29b24;
-  --covered: #2dd4bf;
+  --covered: #f6bd60;
   --partial: #fb923c;
   --breached: #ff5a36;
   --rp-card-inner: #16100d;
@@ -1136,12 +1416,73 @@ html[data-theme="ursus"] .ms-embed-shell.d-report-shell {
   --rp-accent-3: #ff5a36;
   --rp-seat-self: #f29b24;
 }
+html[data-theme="ursus"] .ms-embed-shell .d-report-seat-cards > div {
+  background: #1c1512;
+  border-color: #4d352b;
+}
 html[data-theme="ursus"] .ms-embed-shell .d-report-seat-cards > div[data-self="true"] {
   background: #281c17;
+  border-top: 2px solid #f29b24;
 }
-html[data-theme="ursus"] .ms-embed-shell :is(.d-kpi-pill, .d-pool-tiers, .d-pool-empty-wish, .d-pool-shelf, .d-wish-card, .d-pool-tier-pills, .d-pool-search, .d-pool-card, .d-copy-bar) {
+html[data-theme="ursus"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] {
+  opacity: 0.78;
+  background: repeating-linear-gradient(-45deg, #17100d, #17100d 6px, #231813 6px, #231813 12px);
+  border-color: #54392e;
+}
+html[data-theme="ursus"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] :is(.d-report-seat, .d-report-seat-name) {
+  color: #bfa693;
+}
+html[data-theme="ursus"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] .d-seat-eliminated-body {
+  color: #a98e7a;
+}
+html[data-theme="ursus"] .ms-embed-shell .d-assist-card.is-out {
+  border-top-color: #f29b24;
+  border-left-color: #f29b24;
+  background: linear-gradient(180deg, rgba(242, 155, 36, 0.12) 0%, #1e1613 56px);
+}
+html[data-theme="ursus"] .ms-embed-shell .d-assist-card.is-out > header > span,
+html[data-theme="ursus"] .ms-embed-shell .d-assist-card.is-out > header b {
+  color: #f6bd60;
+}
+html[data-theme="ursus"] .ms-embed-shell .d-assist-card.is-peer {
+  border-top-color: rgba(224, 106, 59, 0.72);
+  border-left-color: #e06a3b;
+  background: linear-gradient(180deg, rgba(224, 106, 59, 0.1) 0%, #1b1411 56px);
+}
+html[data-theme="ursus"] .ms-embed-shell .d-assist-card.is-peer > header > span,
+html[data-theme="ursus"] .ms-embed-shell .d-assist-card.is-peer > header b,
+html[data-theme="ursus"] .ms-embed-shell .d-bar-pair > svg {
+  color: #f3b58d;
+}
+html[data-theme="ursus"] .ms-embed-shell .d-round-row:hover,
+html[data-theme="ursus"] .ms-embed-shell .d-round-row[aria-expanded="true"] {
+  background: #281c17;
+}
+html[data-theme="ursus"] .ms-embed-shell :is(
+  .d-kpi-pill,
+  .d-self-clean,
+  .d-bar-val,
+  .d-round-mini-ops small,
+  .d-round-dps-chip,
+  .d-report-enemy,
+  .d-pool-tiers,
+  .d-pool-empty-wish,
+  .d-pool-shelf,
+  .d-shelf-chip,
+  .d-wish-card,
+  .d-pool-tier-pills,
+  .d-pool-search,
+  .d-pool-card,
+  .d-copy-bar,
+  .d-micro-track,
+  .d-metric-key > div
+) {
   background: #16100d;
   border-color: #462f26;
+}
+html[data-theme="ursus"] .ms-embed-shell .d-kpi-pill.is-out {
+  border-color: rgba(242, 155, 36, 0.45);
+  background: rgba(242, 155, 36, 0.1);
 }
 html[data-theme="ursus"] .ms-embed-shell .d-button {
   background: #271e1a;
@@ -1170,17 +1511,37 @@ html[data-theme="closure"] .ms-topbar {
   border-bottom-color: #2b3ef0;
   border-top-color: #1cf2ff;
 }
-html[data-theme="closure"] .ms-chip {
+html[data-theme="closure"] .ms-chip,
+html[data-theme="closure"] .ms-root[data-product="telemetry"] .ms-chip {
   background: linear-gradient(135deg, #2335f0 0%, #7c3aed 52%, #ff2e93 100%);
   color: #ffffff;
 }
 html[data-theme="closure"] .ms-live-pill,
-html[data-theme="closure"] .ms-meta-tag,
-html[data-theme="closure"] .ms-act-btn,
+html[data-theme="closure"] .ms-meta-tag:not(.is-ban-ops):not(.is-ochre),
+html[data-theme="closure"] .ms-act-btn:not(.is-exit):not(.is-save),
 html[data-theme="closure"] .ms-quick-btn {
   background: #111644;
   border-color: #3647b8;
   color: #dce6ff;
+}
+html[data-theme="closure"] .ms-tab em {
+  background: rgba(28, 242, 255, 0.18);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .ms-link-btn,
+html[data-theme="closure"] .ms-seat-units-more {
+  border-color: rgba(28, 242, 255, 0.54);
+  background: rgba(35, 53, 240, 0.32);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .ms-tier-mini-grid b,
+html[data-theme="closure"] .ms-radar-icon,
+html[data-theme="closure"] .ms-op-row em,
+html[data-theme="closure"] .ms-boss-player-row em {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .ms-round-strip button[data-live="true"] {
+  box-shadow: inset 0 -2px 0 #1cf2ff;
 }
 html[data-theme="closure"] .ms-meta-tag.is-ochre {
   border-color: rgba(28, 242, 255, 0.52);
@@ -1345,8 +1706,15 @@ html[data-theme="closure"] .ms-embed-shell .d-report-seat-cards > div[data-self=
   background: #141a4f;
 }
 html[data-theme="closure"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] {
+  opacity: 0.74;
   background: repeating-linear-gradient(-45deg, #0b0f30, #0b0f30 6px, #121846 6px, #121846 12px);
   border-color: #2c3a94;
+}
+html[data-theme="closure"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] :is(.d-report-seat, .d-report-seat-name) {
+  color: #95a5dc;
+}
+html[data-theme="closure"] .ms-embed-shell .d-report-seat-cards > div[data-eliminated="true"] .d-seat-eliminated-body {
+  color: #8494cc;
 }
 html[data-theme="closure"] .ms-embed-shell :is(
   .d-kpi-pill,
@@ -1703,6 +2071,16 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
     flex-wrap: wrap;
     max-width: 100%;
   }
+  .ms-card-head > span.ms-card-title-nowrap + .ms-head-right {
+    flex-wrap: nowrap;
+    max-width: none;
+  }
+  .ms-card-head > span.ms-card-title-nowrap + .ms-head-right .ms-fallback-tag {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 /* ==================== Second-Screen Banned-Operator Trigger & Sheet ==================== */
@@ -1846,6 +2224,7 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
   .ms-act-btn,
   .ms-link-btn,
   .ms-quick-btn,
+  .ms-seat-units-more,
   .ms-round-strip button,
   .ms-sub-switch button,
   .ms-meta-tag.is-ban-ops,

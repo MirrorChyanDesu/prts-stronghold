@@ -49,7 +49,8 @@ import { RoundMatrix } from '../desktop/BattleReportRounds';
 import { BattleReportTelemetry, CompactOperatorBadge } from '../desktop/BattleReportTelemetry';
 import { EquipIcon } from '../desktop/EquipIcon';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode } from '../desktop/combatTelemetry';
-import { PRTS_CHART } from '../desktop/prtsChartKit';
+import { useDesktopTheme } from '../desktop/desktopTheme';
+import { getThemeChartPalette, PRTS_CHART } from '../desktop/prtsChartKit';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import type { MobileLanBridgeState } from './MobileLanPanel';
 import '../desktop/battleReports.css';
@@ -59,6 +60,7 @@ export type SecondScreenTab = 'overview' | 'lineup' | 'deck' | 'rounds' | 'comba
 
 const TIER_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'] as const;
 const MOBILE_IMPORTED_COMPS_KEY = 'prts-mobile-imported-comps-v1';
+const SEAT_UNIT_COLLAPSE_LIMIT = 8;
 
 function readGuideBannedOperators(guide: unknown): string[] {
   const raw = (guide as { bannedOperators?: unknown } | undefined)?.bannedOperators;
@@ -88,6 +90,9 @@ function MobileBossPlayersCard({
   showHpBar?: boolean;
   headerAction?: React.ReactNode;
 }) {
+  const themeId = useDesktopTheme();
+  const chart = getThemeChartPalette(themeId);
+  const secondaryBarColor = themeId === 'ursus' ? '#e06a3b' : chart.blue;
   const players = boss.players ?? [];
   const maxDmg = Math.max(1, ...players.map(p => p.damage || 0));
   return (
@@ -130,7 +135,7 @@ function MobileBossPlayersCard({
               <i
                 style={{
                   width: `${Math.max(5, ((p.damage || 0) / maxDmg) * 100)}%`,
-                  background: p.isSelf ? PRTS_CHART.ochre : idx === 0 ? PRTS_CHART.sage : PRTS_CHART.blue,
+                  background: p.isSelf ? chart.ochre : idx === 0 ? (themeId === 'ursus' ? '#d97706' : chart.sage) : secondaryBarColor,
                 }}
               />
             </span>
@@ -169,12 +174,16 @@ export function MobileSecondScreen({
   productMode?: 'full' | 'telemetry';
   comps?: readonly MetaCompGuide[];
 }) {
+  const themeId = useDesktopTheme();
+  const chart = getThemeChartPalette(themeId);
+  const opBarSecondary = themeId === 'ursus' ? '#e06a3b' : chart.blue || PRTS_CHART.blue;
   const [tab, setTab] = useState<SecondScreenTab>('overview');
   const [combatSub, setCombatSub] = useState<'telemetry' | 'boss'>('telemetry');
   const [bossRoundPick, setBossRoundPick] = useState<number | null>(null);
   const [guideRoundOverride, setGuideRoundOverride] = useState<number | null>(null);
   const [fallbackExtraComps, setFallbackExtraComps] = useState<MetaCompGuide[]>([]);
   const [banOpsSheetOpen, setBanOpsSheetOpen] = useState(false);
+  const [expandedSeats, setExpandedSeats] = useState<Record<number, boolean>>({});
   const [confirmExit, setConfirmExit] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
   const mainScrollRef = useRef<HTMLElement>(null);
@@ -536,12 +545,12 @@ export function MobileSecondScreen({
               {productMode === 'full' ? (
                 <section className="ms-card is-accent">
                   <header className="ms-card-head">
-                    <span><b className="d-prts-slash">//</b>R{String(liveRound).padStart(2, '0')} 当前战术节奏</span>
+                    <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>R{String(liveRound).padStart(2, '0')} 当前战术节奏</span>
                     <span className="ms-head-right">
                       {!hostCompLocked && (
                         <span className="ms-fallback-tag">默认首推（主机未锁阵）</span>
                       )}
-                      <small>{guide?.compTitle || activeComp.title}</small>
+                      <small title={guide?.compTitle || activeComp.title}>{guide?.compTitle || activeComp.title}</small>
                     </span>
                   </header>
                   <p className="ms-pace-copy">
@@ -583,7 +592,7 @@ export function MobileSecondScreen({
               ) : (
                 <section className="ms-card is-accent" aria-label="战报与出怪实时态势">
                   <header className="ms-card-head">
-                    <span><b className="d-prts-slash">//</b>R{String(liveRound).padStart(2, '0')} 战报与出怪实时态势</span>
+                    <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>R{String(liveRound).padStart(2, '0')} 战报与出怪实时态势</span>
                     <small>
                       {report
                         ? `${report.rounds.length} 回合 · ${solo ? '单人' : '四人'}${report.difficulty ? ` · ${report.difficulty}` : ''}`
@@ -682,7 +691,7 @@ export function MobileSecondScreen({
               ) : topOps.length > 0 ? (
                 <section className="ms-card">
                   <header className="ms-card-head">
-                    <span><b className="d-prts-slash">//</b>实时伤害排行</span>
+                    <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>实时伤害排行</span>
                     <button type="button" className="ms-link-btn" onClick={() => setTab('combat')}>
                       完整曲线 →
                     </button>
@@ -708,7 +717,7 @@ export function MobileSecondScreen({
                           <i
                             style={{
                               width: `${Math.max(5, (op.totalDamage / maxOpDmg) * 100)}%`,
-                              background: idx === 0 ? PRTS_CHART.ochre : PRTS_CHART.blue,
+                              background: idx === 0 ? chart.ochre : opBarSecondary,
                             }}
                           />
                         </span>
@@ -730,7 +739,7 @@ export function MobileSecondScreen({
               ) : (
                 <section className="ms-card">
                   <header className="ms-card-head">
-                    <span><b className="d-prts-slash">//</b>R{liveRound} 本波出怪预告</span>
+                    <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>R{liveRound} 本波出怪预告</span>
                     <button type="button" className="ms-link-btn" onClick={() => setTab('rounds')}>
                       战报明细 →
                     </button>
@@ -760,13 +769,23 @@ export function MobileSecondScreen({
                 <>
                   <section className="ms-card">
                     <header className="ms-card-head">
-                      <span><b className="d-prts-slash">//</b>{solo ? '单兵实时态势' : '四席实时态势'}</span>
+                      <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>{solo ? '单兵实时态势' : '四席实时态势'}</span>
                       <small>{report.rounds.length} 回合已录</small>
                     </header>
                     <div className="ms-seat-list">
                       {seatSummaries.map(({ seat, elim, hp, lineup, leaks, assists }) => {
                         const isSelf = seat === report.self;
                         const eliminated = elim !== undefined;
+                        const deployed = lineup?.deployed ?? [];
+                        const isExpanded = Boolean(expandedSeats[seat]);
+                        const hasOverflow = deployed.length > SEAT_UNIT_COLLAPSE_LIMIT;
+                        const visibleUnits = hasOverflow && !isExpanded
+                          ? deployed.slice(0, SEAT_UNIT_COLLAPSE_LIMIT)
+                          : deployed;
+                        const overflowUnits = hasOverflow ? deployed.slice(SEAT_UNIT_COLLAPSE_LIMIT) : [];
+                        const overflowNames = overflowUnits
+                          .map(u => `${u.name}${u.isGolden ? '★' : ''}`)
+                          .join('、');
                         return (
                           <div key={seat} className="ms-seat-item" data-self={isSelf} data-elim={eliminated}>
                             <div className="ms-seat-top">
@@ -785,14 +804,26 @@ export function MobileSecondScreen({
                                 {!solo && <small className="is-help">兜 +{assists}</small>}
                               </div>
                             </div>
-                            {lineup && lineup.deployed.length > 0 && (
+                            {deployed.length > 0 && (
                               <div className="ms-seat-units">
-                                {lineup.deployed.slice(0, 8).map(u => (
+                                {visibleUnits.map(u => (
                                   <span key={u.instId} className={u.isGolden ? 'is-gold' : ''}>
                                     <CompactOperatorBadge name={u.name} size={16} />
                                     {u.name}{u.isGolden ? '★' : ''}
                                   </span>
                                 ))}
+                                {hasOverflow && (
+                                  <button
+                                    type="button"
+                                    className={`ms-seat-units-more${isExpanded ? ' is-expanded' : ''}`}
+                                    aria-expanded={isExpanded}
+                                    title={isExpanded ? '收起至前 8 名在场干员' : `其余 ${overflowUnits.length} 名在场干员：${overflowNames}（点击展开全部）`}
+                                    aria-label={isExpanded ? '收起在场干员' : `展开查看其余 ${overflowUnits.length} 名在场干员：${overflowNames}`}
+                                    onClick={() => setExpandedSeats(prev => ({ ...prev, [seat]: !prev[seat] }))}
+                                  >
+                                    {isExpanded ? '收起' : `+${overflowUnits.length}`}
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>
@@ -804,7 +835,7 @@ export function MobileSecondScreen({
                   {report.deckPool && (
                     <section className="ms-card ms-pool-glance">
                       <header className="ms-card-head">
-                        <span><b className="d-prts-slash">//</b>当局牌池速览</span>
+                        <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>当局牌池速览</span>
                         <button type="button" className="ms-link-btn" onClick={() => setTab('deck')}>
                           概率计算器 →
                         </button>
@@ -908,6 +939,14 @@ export function MobileSecondScreen({
                               {mobileBonds.slice(0, 8).map(b => (
                                 <span key={b.name} className="ms-tag is-ochre">{b.name}{b.count}</span>
                               ))}
+                              {mobileBonds.length > 8 && (
+                                <span
+                                  className="ms-seat-units-more"
+                                  title={`其余激活盟约：${mobileBonds.slice(8).map(b => `${b.name}${b.count}`).join('、')}`}
+                                >
+                                  +{mobileBonds.length - 8}
+                                </span>
+                              )}
                             </div>
                           </div>
                         )}

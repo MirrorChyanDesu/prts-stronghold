@@ -176,8 +176,8 @@ export const MobileGuide = memo(function MobileGuide({
 
   const ownedCount = phaseTargets.filter(name => Boolean(ownedMap[name])).length;
   const missingPhaseOps = phaseTargets.filter(name => !ownedMap[name]);
-  const visibleMissingOps = missingPhaseOps.slice(0, 4);
-  const hiddenMissingOps = missingPhaseOps.slice(4);
+  const visibleMissingOps = missingPhaseOps.slice(0, 3);
+  const hiddenMissingOps = missingPhaseOps.slice(3);
 
   const selectTab = (value: (typeof guideTabs)[number]) => {
     setTab(value);

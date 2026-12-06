@@ -3179,7 +3179,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                           <span className={`w-mode-badge ${r.isManual ? 'is-manual' : 'is-derived'}`}>
                             {r.isManual ? '手动' : '推导'}
                           </span>
-                          {r.isManual && (
+                          {r.isManual ? (
                             <button
                               type="button"
                               className="w-round-reset"
@@ -3191,6 +3191,8 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                             >
                               <RotateCcw size={11} />
                             </button>
+                          ) : (
+                            <span className="w-round-reset-spacer" aria-hidden="true" />
                           )}
                         </div>
                       </div>

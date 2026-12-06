@@ -1070,3 +1070,351 @@
   filter: brightness(0.9);
   transition: transform 70ms ease, filter 70ms ease;
 }
+
+/* ==================== OperatorDetails 4-Theme Semantic Styling (Lite Parity) ==================== */
+.mlite-root .operator-reference,
+html[data-theme] .operator-reference {
+  --opref-text: #f3f4f6;
+  --opref-muted: #9ca3af;
+  --opref-heading: #ffe600;
+  --opref-surface: #171a20;
+  --opref-border: #2e3440;
+  --opref-summary: #f3f4f6;
+  --opref-btn-bg: #1a1d23;
+  --opref-btn-border: #353b46;
+  --opref-btn-color: #d1d5db;
+  --opref-btn-active-bg: rgba(255, 230, 0, 0.16);
+  --opref-btn-active-border: #ffe600;
+  --opref-btn-active-color: #ffe600;
+  --opref-btn-elite-bg: #ffe600;
+  --opref-btn-elite-border: #ffe600;
+  --opref-btn-elite-color: #0b0c0e;
+  --opref-trait-bg: rgba(255, 230, 0, 0.08);
+  --opref-trait-border: rgba(255, 230, 0, 0.36);
+  --opref-trait-accent: #ffe600;
+  --opref-tag-color: #ffe600;
+  --opref-tag-bg: rgba(255, 230, 0, 0.14);
+  --opref-tag-border: rgba(255, 230, 0, 0.42);
+  --opref-skill-border: #2b303a;
+  --opref-badge-bg: rgba(255, 230, 0, 0.2);
+  --opref-badge-color: #ffe600;
+  color: var(--opref-text);
+}
+html[data-theme="closure"] .operator-reference {
+  --opref-text: #eef3ff;
+  --opref-muted: #a6b7eb;
+  --opref-heading: #1cf2ff;
+  --opref-surface: #10143f;
+  --opref-border: #3647b8;
+  --opref-summary: #eef3ff;
+  --opref-btn-bg: #14194a;
+  --opref-btn-border: #3b49b8;
+  --opref-btn-color: #c7d4ff;
+  --opref-btn-active-bg: rgba(35, 53, 240, 0.42);
+  --opref-btn-active-border: #1cf2ff;
+  --opref-btn-active-color: #1cf2ff;
+  --opref-btn-elite-bg: linear-gradient(135deg, rgba(35, 53, 240, 0.45), rgba(255, 46, 147, 0.34));
+  --opref-btn-elite-border: #ff2e93;
+  --opref-btn-elite-color: #ffffff;
+  --opref-trait-bg: rgba(28, 242, 255, 0.09);
+  --opref-trait-border: rgba(28, 242, 255, 0.4);
+  --opref-trait-accent: #1cf2ff;
+  --opref-tag-color: #1cf2ff;
+  --opref-tag-bg: rgba(28, 242, 255, 0.14);
+  --opref-tag-border: rgba(28, 242, 255, 0.45);
+  --opref-skill-border: #2c3aa0;
+  --opref-badge-bg: rgba(255, 46, 147, 0.24);
+  --opref-badge-color: #ffd83d;
+}
+html[data-theme="ursus"] .operator-reference {
+  --opref-text: #f7efe6;
+  --opref-muted: #cfb9a5;
+  --opref-heading: #f29b24;
+  --opref-surface: #1d1613;
+  --opref-border: #4d352b;
+  --opref-summary: #f7efe6;
+  --opref-btn-bg: #271e1a;
+  --opref-btn-border: #54392e;
+  --opref-btn-color: #e6d4c3;
+  --opref-btn-active-bg: rgba(242, 155, 36, 0.2);
+  --opref-btn-active-border: #f29b24;
+  --opref-btn-active-color: #ffd07b;
+  --opref-btn-elite-bg: linear-gradient(135deg, rgba(158, 49, 27, 0.62), rgba(242, 155, 36, 0.3));
+  --opref-btn-elite-border: #f29b24;
+  --opref-btn-elite-color: #fff4e8;
+  --opref-trait-bg: rgba(242, 155, 36, 0.1);
+  --opref-trait-border: rgba(242, 155, 36, 0.44);
+  --opref-trait-accent: #f29b24;
+  --opref-tag-color: #f6bd60;
+  --opref-tag-bg: rgba(242, 155, 36, 0.16);
+  --opref-tag-border: rgba(242, 155, 36, 0.48);
+  --opref-skill-border: #462f26;
+  --opref-badge-bg: rgba(242, 155, 36, 0.22);
+  --opref-badge-color: #ffd07b;
+}
+html[data-theme="protocol"] .operator-reference {
+  --opref-text: #eafaf5;
+  --opref-muted: #92beb6;
+  --opref-heading: #1de2b0;
+  --opref-surface: #0f1e22;
+  --opref-border: #244348;
+  --opref-summary: #eafaf5;
+  --opref-btn-bg: #132529;
+  --opref-btn-border: #24474d;
+  --opref-btn-color: #bfe4dc;
+  --opref-btn-active-bg: rgba(29, 226, 176, 0.18);
+  --opref-btn-active-border: #1de2b0;
+  --opref-btn-active-color: #1de2b0;
+  --opref-btn-elite-bg: rgba(235, 185, 53, 0.2);
+  --opref-btn-elite-border: #ebb935;
+  --opref-btn-elite-color: #ffd966;
+  --opref-trait-bg: rgba(29, 226, 176, 0.1);
+  --opref-trait-border: rgba(29, 226, 176, 0.42);
+  --opref-trait-accent: #1de2b0;
+  --opref-tag-color: #1de2b0;
+  --opref-tag-bg: rgba(29, 226, 176, 0.14);
+  --opref-tag-border: rgba(29, 226, 176, 0.44);
+  --opref-skill-border: #1e3f45;
+  --opref-badge-bg: rgba(235, 185, 53, 0.2);
+  --opref-badge-color: #ebb935;
+}
+html[data-theme="endfield"] .operator-reference {
+  --opref-text: #f3f4f6;
+  --opref-muted: #9ca3af;
+  --opref-heading: #ffe600;
+  --opref-surface: #171a20;
+  --opref-border: #2e3440;
+  --opref-summary: #f3f4f6;
+  --opref-btn-bg: #1a1d23;
+  --opref-btn-border: #353b46;
+  --opref-btn-color: #d1d5db;
+  --opref-btn-active-bg: rgba(255, 230, 0, 0.16);
+  --opref-btn-active-border: #ffe600;
+  --opref-btn-active-color: #ffe600;
+  --opref-btn-elite-bg: #ffe600;
+  --opref-btn-elite-border: #ffe600;
+  --opref-btn-elite-color: #0b0c0e;
+  --opref-trait-bg: rgba(255, 230, 0, 0.08);
+  --opref-trait-border: rgba(255, 230, 0, 0.36);
+  --opref-trait-accent: #ffe600;
+  --opref-tag-color: #ffe600;
+  --opref-tag-bg: rgba(255, 230, 0, 0.14);
+  --opref-tag-border: rgba(255, 230, 0, 0.42);
+  --opref-skill-border: #2b303a;
+  --opref-badge-bg: rgba(255, 230, 0, 0.2);
+  --opref-badge-color: #ffe600;
+}
+html[data-theme] .operator-reference .reference-section-title,
+.mlite-root .operator-reference .reference-section-title {
+  color: var(--opref-heading);
+}
+html[data-theme] .operator-reference :is(small, .reference-caption),
+.mlite-root .operator-reference :is(small, .reference-caption) {
+  color: var(--opref-muted);
+}
+html[data-theme] .operator-reference .reference-switch .reference-switch-btn,
+.mlite-root .operator-reference .reference-switch .reference-switch-btn {
+  background: var(--opref-btn-bg);
+  border: 1px solid var(--opref-btn-border);
+  color: var(--opref-btn-color);
+  font-weight: 700;
+}
+html[data-theme] .operator-reference .reference-switch .reference-switch-btn[aria-pressed="true"],
+.mlite-root .operator-reference .reference-switch .reference-switch-btn[aria-pressed="true"] {
+  background: var(--opref-btn-active-bg);
+  border-color: var(--opref-btn-active-border);
+  color: var(--opref-btn-active-color);
+}
+html[data-theme] .operator-reference .reference-switch .reference-switch-btn.is-elite[aria-pressed="true"],
+.mlite-root .operator-reference .reference-switch .reference-switch-btn.is-elite[aria-pressed="true"] {
+  background: var(--opref-btn-elite-bg);
+  border-color: var(--opref-btn-elite-border);
+  color: var(--opref-btn-elite-color);
+}
+html[data-theme] .operator-reference details.reference-fold,
+.mlite-root .operator-reference details.reference-fold {
+  background: var(--opref-surface);
+  border: 1px solid var(--opref-border);
+  color: var(--opref-text);
+}
+html[data-theme] .operator-reference summary.reference-fold-summary,
+.mlite-root .operator-reference summary.reference-fold-summary {
+  color: var(--opref-summary);
+  min-height: 32px;
+}
+html[data-theme] .operator-reference .reference-trait,
+.mlite-root .operator-reference .reference-trait {
+  background: var(--opref-trait-bg);
+  border: 1px solid var(--opref-trait-border);
+  border-left: 3px solid var(--opref-trait-accent);
+  color: var(--opref-text);
+}
+html[data-theme="closure"] .operator-reference .reference-trait.is-elite {
+  background: rgba(255, 46, 147, 0.12);
+  border-color: rgba(255, 46, 147, 0.45);
+  border-left-color: #ff2e93;
+}
+html[data-theme] .operator-reference .reference-skill,
+.mlite-root .operator-reference .reference-skill {
+  border-bottom-color: var(--opref-skill-border);
+}
+html[data-theme] .operator-reference .reference-skill-badge.ak-skew-tag,
+.mlite-root .operator-reference .reference-skill-badge.ak-skew-tag {
+  --tag-bg: var(--opref-badge-bg);
+  color: var(--opref-badge-color);
+  background: none;
+  border: 0;
+}
+
+/* ==================== MatchReport 4-Theme Surface & Secondary Controls Parity ==================== */
+html[data-theme] .match-report {
+  --mr-btn-bg: #1a1d23;
+  --mr-btn-border: #323846;
+  --mr-btn-color: #f3f4f6;
+  --mr-surface: #131519;
+  --mr-input-bg: #0b0c0e;
+  --mr-line: #2b303a;
+  --mr-line-soft: #22262f;
+  --mr-track-bg: #0b0c0e;
+  --mr-muted: #9ca3af;
+  --mr-sub: #cbd5e1;
+  --mr-accent: #ffe600;
+  --mr-active-bg: rgba(255, 230, 0, 0.16);
+  --mr-active-border: #ffe600;
+  --mr-active-color: #ffe600;
+  --mr-modal-bg: #111317;
+  --mr-modal-border: #2c313b;
+  --mr-rno: #ffe600;
+}
+html[data-theme="closure"] .match-report {
+  --mr-btn-bg: #14194a;
+  --mr-btn-border: #3b49b8;
+  --mr-btn-color: #e4ecff;
+  --mr-surface: rgba(16, 20, 58, 0.92);
+  --mr-input-bg: #0c1032;
+  --mr-line: #3647b8;
+  --mr-line-soft: #2f3da8;
+  --mr-track-bg: #080a22;
+  --mr-muted: #b8c8f5;
+  --mr-sub: #d8e4ff;
+  --mr-accent: #1cf2ff;
+  --mr-active-bg: rgba(35, 53, 240, 0.36);
+  --mr-active-border: #1cf2ff;
+  --mr-active-color: #1cf2ff;
+  --mr-modal-bg: linear-gradient(180deg, #13163e 0%, #0b0d29 100%);
+  --mr-modal-border: #4960ff;
+  --mr-rno: #1cf2ff;
+}
+html[data-theme="ursus"] .match-report {
+  --mr-btn-bg: #271e1a;
+  --mr-btn-border: #54392e;
+  --mr-btn-color: #f7efe6;
+  --mr-surface: #1c1613;
+  --mr-input-bg: #130f0d;
+  --mr-line: #4d352b;
+  --mr-line-soft: #38261e;
+  --mr-track-bg: #0f0a08;
+  --mr-muted: #cfb9a5;
+  --mr-sub: #ebd9c7;
+  --mr-accent: #f29b24;
+  --mr-active-bg: rgba(242, 155, 36, 0.18);
+  --mr-active-border: #f29b24;
+  --mr-active-color: #f29b24;
+  --mr-modal-bg: linear-gradient(180deg, #1c1613 0%, #130f0d 100%);
+  --mr-modal-border: #54392e;
+  --mr-rno: #f29b24;
+}
+html[data-theme="protocol"] .match-report {
+  --mr-btn-bg: #15272b;
+  --mr-btn-border: #244348;
+  --mr-btn-color: #eafaf5;
+  --mr-surface: #0f1c1f;
+  --mr-input-bg: #091214;
+  --mr-line: #244348;
+  --mr-line-soft: #1a3236;
+  --mr-track-bg: #060f11;
+  --mr-muted: #a4cbc3;
+  --mr-sub: #c9eae2;
+  --mr-accent: #1de2b0;
+  --mr-active-bg: rgba(29, 226, 176, 0.16);
+  --mr-active-border: #1de2b0;
+  --mr-active-color: #1de2b0;
+  --mr-modal-bg: linear-gradient(180deg, #0f1c1f 0%, #091214 100%);
+  --mr-modal-border: #24474d;
+  --mr-rno: #1de2b0;
+}
+html[data-theme="endfield"] .match-report {
+  --mr-btn-bg: #1a1d23;
+  --mr-btn-border: #323846;
+  --mr-btn-color: #f3f4f6;
+  --mr-surface: #131519;
+  --mr-input-bg: #0b0c0e;
+  --mr-line: #2b303a;
+  --mr-line-soft: #22262f;
+  --mr-track-bg: #0b0c0e;
+  --mr-muted: #9ca3af;
+  --mr-sub: #cbd5e1;
+  --mr-accent: #ffe600;
+  --mr-active-bg: rgba(255, 230, 0, 0.16);
+  --mr-active-border: #ffe600;
+  --mr-active-color: #ffe600;
+  --mr-modal-bg: #111317;
+  --mr-modal-border: #2c313b;
+  --mr-rno: #ffe600;
+}
+html[data-theme] .match-report:not(.is-embedded) {
+  background: var(--bg-canvas, #0b0c0e);
+  color: var(--mr-btn-color);
+}
+html[data-theme] .match-report :is(.mr-ctrl-btn, .mr-picker-trigger, button:not(.m-auto-round), select) {
+  background: var(--mr-btn-bg);
+  border-color: var(--mr-btn-border);
+  color: var(--mr-btn-color);
+}
+html[data-theme] .match-report :is(input, textarea) {
+  background: var(--mr-input-bg);
+  border-color: var(--mr-btn-border);
+  color: var(--mr-btn-color);
+}
+html[data-theme] .match-report .m-auto-round {
+  background: var(--mr-btn-bg);
+  border-color: var(--mr-btn-border);
+  color: var(--mr-accent);
+}
+html[data-theme] .match-report .mr-ctrl-btn.mr-btn-danger {
+  border-color: rgba(248, 113, 113, 0.62);
+  background: rgba(185, 28, 28, 0.24);
+  color: #fecaca;
+}
+html[data-theme] .match-report :is(.mr-round-pills button, .mr-enemy-pill, .mr-modal-opt)[aria-pressed="true"] {
+  border-color: var(--mr-active-border);
+  background: var(--mr-active-bg);
+  color: var(--mr-active-color);
+}
+html[data-theme] .match-report :is(.mr-kpis > div, .mr-assist-card, .mr-quick-ocr, .mr-spawn, .mr-enemy-selected, .mr-spawn-chip) {
+  background: var(--mr-surface);
+  border-color: var(--mr-line);
+}
+html[data-theme] .match-report .mr-track {
+  background: var(--mr-track-bg);
+  border-color: var(--mr-line-soft);
+}
+html[data-theme] .match-report .mr-round-row,
+html[data-theme] .match-report .mr-spawn-fold,
+html[data-theme] .match-report footer {
+  border-top-color: var(--mr-line-soft);
+}
+html[data-theme] .match-report .mr-rno {
+  color: var(--mr-rno);
+}
+html[data-theme] .match-report :is(.mr-kpis small, .mr-mini-bar small, .mr-quick-ocr label, .mr-spawn-fold, p) {
+  color: var(--mr-muted);
+}
+html[data-theme] .match-report .mr-sub {
+  color: var(--mr-sub);
+}
+html[data-theme] .match-report .m-confirm {
+  background: var(--mr-modal-bg);
+  border-color: var(--mr-modal-border);
+  color: var(--mr-btn-color);
+}

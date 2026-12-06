@@ -73,7 +73,18 @@ function describeRound(row: BattleRound, report: BattleReport, live: boolean) {
       helps: helps ?? (pairs ? { value: pairs, quality: 'minimum' as const }
         : (outcome.tone === 'clean' && !unassigned.count) || row.assistsStatus === 'skipped' ? exact(0) : undefined) };
   });
-  let gross = sumMetrics(lanes.map(lane => lane.leaks));
+  const solo = isSoloMode(report.mode);
+  const aliveSeats = solo
+    ? 1
+    : REPORT_SEATS.filter(seat => {
+        const elimRound = report.eliminated[seat];
+        return elimRound === undefined || elimRound >= row.number;
+      }).length;
+  const activeLanesForSum = lanes.filter(lane => {
+    const elimRound = report.eliminated[lane.seat];
+    return elimRound === undefined || elimRound >= row.number || Boolean(lane.leaks) || Boolean(lane.helps);
+  });
+  let gross = sumMetrics(activeLanesForSum.map(lane => lane.leaks));
   if (unassigned.count) {
     const waveMinimum = unassigned.count + sum(lanes.map(lane => lane.waveCount));
     if (!gross || waveMinimum > gross.value) gross = { value: waveMinimum, quality: 'minimum' };
@@ -113,10 +124,10 @@ function describeRound(row: BattleRound, report: BattleReport, live: boolean) {
   if (unassigned.count) enemies.push({ label: '波次漏怪（席位未确认）', kinds: enemyList(unassigned.kinds, unassigned.count) });
   if (report.self === null && row.selfLeaks)
     enemies.push({ label: '本机漏怪（席位未确认）', kinds: enemyList(laneKinds(row, report, null), row.selfLeaks) });
-  return { number: row.number, tone,
+  return { number: row.number, tone, aliveSeats,
     label: disputedClean ? '队伍战况待确认' : skippedInferred ? '未进协防 · 本路净漏'
       : outcome.tone === 'unknown' ? outcome.label : outcomeLabels[outcome.tone],
-    lanes, gross, net, helps: sumMetrics(lanes.map(lane => lane.helps)), links, enemies: enemies.filter(group => group.kinds.length) };
+    lanes, gross, net, helps: sumMetrics(activeLanesForSum.map(lane => lane.helps)), links, enemies: enemies.filter(group => group.kinds.length) };
 }
 
 function describeBoss(row: BattleRound, report: BattleReport) {
@@ -160,6 +171,9 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     }
   }
   const seats = REPORT_SEATS.map(seat => {
+    const elimRound = report.eliminated[seat];
+    const eliminatedBeforeBoss = elimRound !== undefined && number > elimRound;
+    const eliminatedRound = eliminatedBeforeBoss ? elimRound : undefined;
     const server = row.bossDamage[seat];
     // 榜单、上报和服务器数据可能是同一笔伤害，不跨来源相加。
     const official = row.bossOfficial.filter(hit => hit.seat === seat && hit.damage > 0);
@@ -179,12 +193,22 @@ function describeBoss(row: BattleRound, report: BattleReport) {
       ? Math.round((estBossHp * pct) / 100)
       : 0;
     const fallbackBest = Math.max(observedBest, milestoneFloor);
+    if (eliminatedBeforeBoss && !(server !== undefined && server > 0) && fallbackBest <= 0) {
+      return {
+        seat,
+        damage: undefined,
+        lowerBound: false,
+        source: '未参战',
+        eliminatedRound,
+      };
+    }
     if (server !== undefined && (server > 0 || fallbackBest <= 0)) {
       return {
         seat,
         damage: exact(server),
         lowerBound: false,
         source: row.bossStatus === 'settlement' ? '服务器结算' : '服务器记录',
+        eliminatedRound,
       };
     }
     if (milestoneFloor > observedBest && milestoneFloor > 0) {
@@ -193,6 +217,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         damage: { value: milestoneFloor, quality: 'partial' as const },
         lowerBound: true,
         source: '血量占比下限',
+        eliminatedRound,
       };
     }
     if (observedBest > 0 || local !== undefined) {
@@ -202,6 +227,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         damage: { value: observedBest, quality: 'partial' as const },
         lowerBound: fromOfficial || (local === undefined && observedBest > 0),
         source: fromOfficial ? '榜单明细' : '本端上报',
+        eliminatedRound,
       };
     }
     return {
@@ -209,11 +235,18 @@ function describeBoss(row: BattleRound, report: BattleReport) {
       damage: undefined,
       lowerBound: false,
       source: pct !== undefined ? '仅血量比例' : '未记录',
+      eliminatedRound,
     };
   });
-  const total = sumMetrics(seats.map(s => s.damage));
+  const activeSeatDamages = seats
+    .filter(s => !(s.eliminatedRound !== undefined && !s.damage))
+    .map(s => s.damage);
+  const total = sumMetrics(activeSeatDamages);
+  const knownTotalDamage = total?.value ?? 0;
+  const officialSum = opList.reduce((acc, op) => acc + op.damage, 0);
+  const opShareDenom = knownTotalDamage > 0 ? Math.max(knownTotalDamage, officialSum) : officialSum;
   const operators = opList.slice(0, 8).map(op => {
-    const share = op.share * 100;
+    const share = opShareDenom > 0 ? (op.damage / opShareDenom) * 100 : 0;
     return {
       name: op.name,
       seat: op.seat,
@@ -231,10 +264,11 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     seats: seats.map(s => {
       // 采集字段 bossPercent 的分母是 Boss 血量，不是四人总伤。
       // 只要全队已知总伤 > 0，就正常渲染各席位占比条与百分比，不再因单席缺失而退化为全灭横线。
+      const eliminatedNonParticipant = s.eliminatedRound !== undefined && !s.damage;
       const share = s.damage
         ? (hasKnownTotal ? (s.damage.value / total!.value) * 100 : (total && !total.quality ? 0 : null))
         : null;
-      const percent = row.bossPercent[s.seat];
+      const percent = eliminatedNonParticipant ? undefined : row.bossPercent[s.seat];
       return { ...s, share, shareText: share === null ? '—' : `${ratio.format(share)}%`,
         hpShare: percent === undefined ? null : `${digits.format(percent)}%` };
     }) };
@@ -269,6 +303,9 @@ export function summarizeBattleReport(
     const deployed = allDeployed
       .slice(0, 8)
       .map(u => ({ name: u.name, isGolden: u.isGolden }));
+    const activeBossSeats = bosses.filter(
+      boss => boss.seats[i].eliminatedRound === undefined || boss.seats[i].damage !== undefined,
+    );
     return { seat, name: report.names[seat] || '未记录昵称', self: seat === report.self,
       eliminatedRound: elimRound,
       hp: report.hp[seat] ?? null,
@@ -278,8 +315,8 @@ export function summarizeBattleReport(
       deployedTotal,
       leaks: sumMetrics(activeLanes.map(lane => lane.leaks)),
       helps: sumMetrics(activeLanes.map(lane => lane.helps)),
-      boss: sumMetrics(bosses.map(boss => boss.seats[i].damage)),
-      bossLowerBound: bosses.some(boss => boss.seats[i].lowerBound),
+      boss: sumMetrics(activeBossSeats.map(boss => boss.seats[i].damage)),
+      bossLowerBound: activeBossSeats.some(boss => boss.seats[i].lowerBound),
       cleanPct: confirmed.length ? (clean / confirmed.length) * 100 : null,
       cleanRatio: confirmed.length ? `${ratio.format(clean / confirmed.length * 100)}%（${clean}/${confirmed.length}）` : '—' };
   });

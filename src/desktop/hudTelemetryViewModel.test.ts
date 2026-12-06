@@ -848,3 +848,260 @@ test('buildHudLeakData stays 100% consistent with main window totals (46 leak / 
   assert.equal(r5.cards.find(c => c.seat === 2)?.covered, 11);
   assert.equal(r5.cards.find(c => c.seat === 2)?.escaped, 4);
 });
+
+test('R4A-P0-2: buildHudMiniSummary uses live telemetry team total when bossTeamData.teamTotal is 0 and never fakes topOp.damage or (0.0%)', () => {
+  const zeroBossTeam = {
+    ...buildHudBossTeamData({
+      parsed: null,
+      bossRound: undefined,
+      bossPool: { enemyId: 'enemy_9013_acstmk', name: '假想敌：胄', hp: 15_720_000, maxHp: 20_000_000 },
+      bossLeader: null,
+      bossElapsedSec: 32,
+      soloMode: false,
+      selfSeat: 1,
+    }),
+    bossHp: 15_720_000,
+    bossMaxHp: 20_000_000,
+    rows: [
+      { rank: 1, seat: 1, label: '乌尔比福的安水', isSelf: true, damage: 0, dps: null, sharePct: 0, bossHpPct: null, sourceKind: 'none' as const },
+      { rank: 2, seat: 2, label: '队友二号', isSelf: false, damage: 0, dps: null, sharePct: 0, bossHpPct: null, sourceKind: 'none' as const },
+      { rank: 3, seat: 3, label: '冰凌', isSelf: false, damage: 0, dps: null, sharePct: 0, bossHpPct: null, sourceKind: 'none' as const },
+      { rank: 4, seat: 4, label: '四号队员', isSelf: false, damage: 0, dps: null, sharePct: 0, bossHpPct: null, sourceKind: 'none' as const },
+    ],
+  };
+  const emptyLeak = buildHudLeakData({
+    parsed: null,
+    leakCumulative: true,
+    leakSelectedRound: 14,
+    soloMode: false,
+    selfSeat: 1,
+  });
+
+  // 1. Live telemetry arrives before round settlement (team_total_damage = 428万, topOp = 186万 -> share = 43.5%)
+  const mkOp = (charId: string, name: string, seat: number | null, totalDamage: number) => ({
+    charId, name, seat, onField: true, totalDamage, summonDamage: 0,
+    physical: totalDamage, arts: 0, trueDamage: 0, elemental: 0, healing: 0,
+    activeDps: null, pulseDps: null, spanDps: null, activeHps: null, pulseHps: null, spanHps: null,
+    activeSeconds: null, presenceSeconds: null, shieldGuarded: null, overkillTrimmed: null,
+    skillDamage: null, mitigationRatio: null, hits: null, shareRatio: 0, children: [],
+  });
+  const liveSingleSeat = buildHudMiniSummary({
+    hasReport: true,
+    effectiveTab: 'dps',
+    isBossContext: true,
+    soloMode: false,
+    isLiteBrand: false,
+    roundNo: 14,
+    liveShopLevel: 6,
+    selfSeat: 1,
+    bossRoundNo: 14,
+    bossElapsedSec: 32,
+    bossTeamData: zeroBossTeam,
+    topOp: { name: '维什戴尔', damage: 1_860_000, share: 0 },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'memory_readonly',
+      coverage: 'full',
+      inspectorStatus: 'running',
+      retainedRound: null,
+      stageId: '',
+      stageName: '',
+      logicSeconds: 32,
+      teamTotalDamage: 4_280_000,
+      teamTotalHealing: null,
+      operators: [
+        mkOp('char_1035_wisdel', '维什戴尔', 1, 1_860_000),
+        mkOp('char_4046_ebnhlz', '黑键', 1, 1_420_000),
+        mkOp('char_4064_mlynar', '玛恩纳', 1, 1_000_000),
+      ],
+      stageDevices: [],
+      enemyPool: { activeCount: 1, defeatedCount: 0, respawnResets: 0, liveHp: 15_720_000, liveMaxHp: 20_000_000, boss: { enemyId: 'enemy_9013_acstmk', name: '假想敌：胄', hp: 15_720_000, maxHp: 20_000_000 } },
+      timeline: [],
+      rounds: {},
+    },
+    leakData: emptyLeak,
+    leakCumulative: true,
+    leakSelectedRound: 14,
+    trackedOps: [],
+  });
+  assert.equal(liveSingleSeat.segments.find(s => s.key === 'total')?.value, '428万');
+  assert.equal(liveSingleSeat.segments.find(s => s.key === 'self')?.value, '#1 维什戴尔');
+  assert.equal(liveSingleSeat.segments.find(s => s.key === 'self')?.suffix, '(43.5%)');
+
+  // 2. Multi-seat live telemetry with teamTotalDamage = 0 falls back to sum of operators (428万) and ranks seats
+  const liveMultiSeat = buildHudMiniSummary({
+    hasReport: true,
+    effectiveTab: 'dps',
+    isBossContext: true,
+    soloMode: false,
+    isLiteBrand: false,
+    roundNo: 14,
+    liveShopLevel: 6,
+    selfSeat: 1,
+    bossRoundNo: 14,
+    bossElapsedSec: 32,
+    bossTeamData: zeroBossTeam,
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'memory_readonly',
+      coverage: 'full',
+      inspectorStatus: 'running',
+      retainedRound: null,
+      stageId: '',
+      stageName: '',
+      logicSeconds: 32,
+      teamTotalDamage: 0,
+      teamTotalHealing: null,
+      operators: [
+        mkOp('char_1035_wisdel', '维什戴尔', 1, 1_860_000),
+        mkOp('char_4046_ebnhlz', '黑键', 2, 1_420_000),
+        mkOp('char_4064_mlynar', '玛恩纳', 3, 1_000_000),
+      ],
+      stageDevices: [],
+      enemyPool: null,
+      timeline: [],
+      rounds: {},
+    },
+    leakData: emptyLeak,
+    leakCumulative: true,
+    leakSelectedRound: 14,
+    trackedOps: [],
+  });
+  assert.equal(liveMultiSeat.segments.find(s => s.key === 'total')?.value, '428万');
+  assert.equal(liveMultiSeat.segments.find(s => s.key === 'self')?.value, '#1 乌尔比福的安水');
+  assert.equal(liveMultiSeat.segments.find(s => s.key === 'self')?.suffix, '(43.5%)');
+
+  // 3. Unknown team total denominator: NEVER falls back to topOp.damage and NEVER emits contradictory (0.0%)
+  const unknownDenom = buildHudMiniSummary({
+    hasReport: true,
+    effectiveTab: 'dps',
+    isBossContext: true,
+    soloMode: false,
+    isLiteBrand: false,
+    roundNo: 14,
+    liveShopLevel: 6,
+    selfSeat: 1,
+    bossRoundNo: 14,
+    bossElapsedSec: null,
+    bossTeamData: zeroBossTeam,
+    topOp: { name: '维什戴尔', damage: 1_860_000, share: 0 },
+    leakData: emptyLeak,
+    leakCumulative: true,
+    leakSelectedRound: 14,
+    trackedOps: [],
+  });
+  assert.equal(unknownDenom.segments.find(s => s.key === 'total')?.value, '0');
+  assert.equal(unknownDenom.segments.find(s => s.key === 'self')?.value, '#1 维什戴尔');
+  assert.equal(unknownDenom.segments.find(s => s.key === 'self')?.suffix, undefined);
+
+  // 4. Waiting zero state before any damage omits (0.0%)
+  const waitingZero = buildHudMiniSummary({
+    hasReport: true,
+    effectiveTab: 'dps',
+    isBossContext: true,
+    soloMode: false,
+    isLiteBrand: false,
+    roundNo: 14,
+    liveShopLevel: 6,
+    selfSeat: 1,
+    bossRoundNo: 14,
+    bossElapsedSec: null,
+    bossTeamData: zeroBossTeam,
+    leakData: emptyLeak,
+    leakCumulative: true,
+    leakSelectedRound: 14,
+    trackedOps: [],
+  });
+  assert.equal(waitingZero.segments.find(s => s.key === 'self')?.suffix, undefined);
+});
+
+test('R4A-P1-6b: buildHudBossTeamData marks pre-Boss eliminated seats and preserves top3 sourceKind for >= lower-bound prefix', () => {
+  const parsed = {
+    match: 77,
+    current: 14,
+    self: 1,
+    selfBySettlement: true,
+    selfManual: false,
+    mode: 'mode_multi_hard',
+    difficulty: '终极模拟',
+    boss: '',
+    hiddenBoss: '',
+    bossRounds: [14, 15],
+    bannedCovenants: [],
+    bannedOperators: [],
+    bannedCharIds: [],
+    defeatedBossRounds: [],
+    names: { 1: '乌尔比福的安水', 2: '阵亡二号', 3: '冰凌', 4: '四号队员' },
+    hp: { 1: 15, 2: 0, 3: 10, 4: 0 },
+    eliminated: { 2: 10, 4: 14 }, // Seat 2 died before R14; Seat 4 died ON R14 (participated!)
+    rounds: [],
+    preview: [],
+    lineups: {},
+    deckPool: null,
+    telemetry: null,
+  };
+  const bossRound = {
+    number: 14,
+    phase: 'boss',
+    leaks: {},
+    leaksStatus: 'unknown',
+    leakMinimums: {},
+    uncoveredLeaks: {},
+    uncoveredStatus: 'unknown',
+    unassignedSelfLeaks: null,
+    selfLeaks: null,
+    selfLeakEnemies: null,
+    skippedCosts: {},
+    assists: {},
+    assistsStatus: 'unknown',
+    assistsPartial: false,
+    assistPairs: [],
+    assistEnemies: [],
+    uncoveredEnemies: [],
+    unattributedAssists: 0,
+    hpCosts: {},
+    allPlayersLeaked: false,
+    bossDamage: { 1: 3_000_000, 2: 0, 4: 2_192_000 },
+    bossPercent: { 1: 30, 2: 0, 3: 17, 4: 22 },
+    bossUplink: {},
+    bossUplinkRows: [],
+    bossOfficial: [
+      { seat: 3, identifier: 102, source: 1, damage: 1_747_000, charId: 'char_4116_blkkgt', operatorName: '锏' },
+    ],
+    bossStatus: 'settlement',
+    bossRoundInferred: false,
+    bossEnded: true,
+    bossHp: 10_000_000,
+    bossPlanId: '',
+    bossGroups: true,
+    waveConfirmed: [],
+    rows: [],
+  };
+
+  const team = buildHudBossTeamData({
+    parsed,
+    bossRound,
+    bossPool: null,
+    bossLeader: null,
+    bossElapsedSec: 50,
+    soloMode: false,
+    selfSeat: 1,
+  });
+
+  const seat2 = team.rows.find(r => r.seat === 2)!;
+  assert.equal(seat2.eliminated, true);
+  assert.equal(seat2.elimRound, 10);
+  assert.equal(seat2.damage, 0);
+  assert.equal(seat2.sharePct, 0);
+  assert.equal(seat2.sourceKind, 'none');
+  assert.equal(team.rows.at(-1)?.seat, 2, 'eliminated seat should sort after participating seats');
+
+  const seat3 = team.rows.find(r => r.seat === 3)!;
+  assert.equal(seat3.eliminated, false);
+  assert.equal(seat3.sourceKind, 'top3');
+  assert.equal(seat3.damage, 1_747_000);
+
+  const seat4 = team.rows.find(r => r.seat === 4)!;
+  assert.equal(seat4.eliminated, false, 'seat dying ON the Boss round participated and must not be marked pre-eliminated');
+  assert.equal(seat4.damage, 2_192_000);
+});

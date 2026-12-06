@@ -417,7 +417,9 @@ html[data-theme="closure"] :is(.d-report-shell, .d-pool-shell) {
 .d-report-seat-cards .d-report-seat small { flex:none; white-space:nowrap; }
 .d-report-seat-cards > div[data-viewing="true"] { border-color:rgba(34,211,238,.55); }
 .d-report-seat-cards > div[data-eliminated="true"] { opacity:.6; background:repeating-linear-gradient(-45deg,#101318,#101318 6px,#151921 6px,#151921 12px); border-color:#262d38; }
-.d-seat-eliminated-body { display:flex; align-items:center; gap:5px; padding:6px 0 2px; color:#94a3b8; font-size:11.5px; }
+.d-seat-eliminated-body { display:flex; align-items:center; gap:5px; min-width:0; padding:5px 2px 2px; color:#94a3b8; font-size:11.5px; white-space:nowrap; }
+.d-seat-eliminated-body > svg { flex:none; }
+.d-seat-eliminated-body > span { min-width:0; white-space:nowrap; }
 .d-round-row[data-eliminated="true"] { opacity:.72; }
 
 /* Round Trend SVG Grouped Column Chart (Theme-Synchronized) */
@@ -655,7 +657,11 @@ html[data-theme="ursus"] .d-pool-shell .d-pool-card:hover {
 }
 html[data-theme="ursus"] .d-pool-shell .d-tele-subhead { color:var(--rp-text); }
 .d-report-seat small { margin-left:3px; }
-.d-seat-eliminated-body { white-space:nowrap; }
+html[data-font-scale="xl"] .d-report-seat-cards:not([data-solo="true"]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+html[data-font-scale="xl"] .d-report-seat-cards > div { padding:7px 9px; }
+@media (max-width:1180px) {
+  .d-report-seat-cards:not([data-solo="true"]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
 .d-hud-scroll { overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; scrollbar-color:#334155 transparent; }
 .d-hud-scroll::-webkit-scrollbar { width:4px; }
 .d-hud-scroll::-webkit-scrollbar-track { background:transparent; }
@@ -667,6 +673,7 @@ html[data-theme="ursus"] .d-pool-shell .d-tele-subhead { color:var(--rp-text); }
   .d-dark-select.d-match-select { flex:0 1 150px; min-width:112px; max-width:176px; }
   .d-report-context .d-export-button { padding:4px 7px; font-size:12px; }
   .d-seat-button { max-width:108px; padding:2px 6px; gap:4px; }
+  .d-report-seat-cards:not([data-solo="true"]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @container report (max-width:960px) {
   .d-roster-edit > span { display:none; }
@@ -686,7 +693,7 @@ html[data-theme="ursus"] .d-pool-shell .d-tele-subhead { color:var(--rp-text); }
   .d-report-context { flex-wrap:wrap; }.d-report-progress { display:none; }
   .d-report-roster { gap:0; }.d-seat-button { padding-inline:4px; }
   .d-report-tabs { gap:12px; }.d-round-grid { gap:4px; padding-inline:5px; grid-template-columns:2.4em 3.8em minmax(5.2em,.85fr) minmax(0,1.15fr) 12px; }
-  .d-report-seat-cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .d-report-seat-cards:not([data-solo="true"]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .d-assist-dual[data-both="true"] { grid-template-columns:minmax(0,1fr); }
   .d-spawn-controls { gap:5px 8px; }.d-detail-inline { padding:8px; }
 }

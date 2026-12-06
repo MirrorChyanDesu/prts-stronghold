@@ -1686,3 +1686,74 @@ test('调和 boosts every present core covenant by +1 in workshop stages and 独
     ['调和'],
   );
 });
+
+test('matchCoreEquipments deduplicates short aliases and canonical equipment names by trapId', () => {
+  // 1. 文本同时出现简称「弹射器」与全称「不屈弹射器」（以及「短刀」/「炎国短刀」、「重锤」/「维式重锤」）时仅保留 1 枚规范名称芯片
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  const s1Id = lineup.stages[0].id;
+  lineup = w.addUnitToStage(lineup, s1Id, '砾', catalog).lineup;
+  lineup = w.updateStageUnit(lineup, s1Id, '砾', {
+    equips: ['弹射器', '不屈弹射器★', '对讲机'],
+    note: '前期先挂弹射器与短刀，后期换炎国短刀',
+  }, catalog);
+  lineup = w.updateStageMeta(lineup, s1Id, {
+    gearNote: '优先合不屈弹射器，补维式重锤和简易通讯机',
+  });
+  lineup = {
+    ...lineup,
+    summary: {
+      ...lineup.summary,
+      gear: '核心出装：弹射器 + 不屈弹射器 + 重锤 + 维式重锤 + 短刀 + 炎国短刀 + 对讲机 + 简易通讯机',
+    },
+  };
+
+  const matched = matchCoreEquipments(lineup, catalog);
+  const names = matched.map(item => item.name);
+  const catapultItems = matched.filter(item => item.name.includes('弹射器'));
+  assert.equal(catapultItems.length, 1);
+  assert.equal(catapultItems[0].name, '不屈弹射器');
+  assert.equal(catapultItems[0].trapId, 'trap_1056_acarm056');
+
+  const bladeItems = matched.filter(item => item.name.includes('短刀'));
+  assert.equal(bladeItems.length, 1);
+  assert.equal(bladeItems[0].name, '炎国短刀');
+  assert.equal(bladeItems[0].trapId, 'trap_1040_acarm040');
+
+  const hammerItems = matched.filter(item => item.name.includes('重锤'));
+  assert.equal(hammerItems.length, 1);
+  assert.equal(hammerItems[0].name, '维式重锤');
+  assert.equal(hammerItems[0].trapId, 'trap_1041_acarm041');
+
+  const radioItems = matched.filter(item => item.name.includes('对讲机') || item.name.includes('简易通讯机'));
+  assert.equal(radioItems.length, 1);
+  assert.equal(radioItems[0].name, '简易通讯机');
+  assert.equal(radioItems[0].trapId, 'trap_1114_acarm114');
+
+  assert.ok(!names.includes('弹射器'));
+  assert.ok(!names.includes('短刀'));
+  assert.ok(!names.includes('重锤'));
+  assert.ok(!names.includes('对讲机'));
+
+  // 2. 仅出现简称「弹射器」时也归一化为规范全称「不屈弹射器」
+  let shortOnly = w.createDefaultWorkshopLineup(catalog);
+  shortOnly = {
+    ...shortOnly,
+    summary: {
+      ...shortOnly.summary,
+      gear: '前期优先找弹射器和狙击镜',
+    },
+  };
+  const shortMatched = matchCoreEquipments(shortOnly, catalog);
+  assert.deepEqual(shortMatched.map(item => item.name), ['不屈弹射器', '精准狙击镜']);
+});
+
+test('workshop round rows render equal-width reset spacer on derived rows', () => {
+  let lineup = w.createDefaultWorkshopLineup(catalog);
+  lineup = w.updateWorkshopRound(lineup, 1, { instruction: '手动开局指令' });
+  const workshopHtml = renderToStaticMarkup(createElement(LineupWorkshopView, {
+    visible: true,
+    defaultLineup: lineup,
+  }));
+  assert.equal((workshopHtml.match(/class="w-round-reset"/g) ?? []).length, 1);
+  assert.equal((workshopHtml.match(/class="w-round-reset-spacer"/g) ?? []).length, 14);
+});

@@ -514,3 +514,130 @@ test('R3-Fix-1: partial boss_damage fills missing seat lowerBound with player ni
   assert.match(css, /\.identity bdi\s*\{[^}]*text-overflow:ellipsis/);
   assert.match(css, /\.damage-seat-name\s*\{[^}]*text-overflow:ellipsis/);
 });
+
+test('R4A-P0-1 / P1-6a / P2-5a: export Boss operator share matches full team denominator, marks eliminated Boss seats, and adapts clean-round aliveSeats', () => {
+  const r = summary({
+    capture: { self: 1 },
+    battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
+    players: { 1: '乌尔比福的安水', 2: '阵亡二号', 3: '冰凌', 4: '四号队员' },
+    eliminated: { 2: 10, 4: 12 },
+    rounds: {
+      9: {
+        phase: 'settle',
+        leaks_status: 'reported',
+        leaks: { 1: 0, 2: 0, 3: 0, 4: 0 },
+        self_leaks: 0,
+        assists_status: 'skipped',
+      },
+      10: {
+        phase: 'settle',
+        leaks_status: 'reported',
+        leaks: { 1: 0, 2: 3, 3: 0, 4: 0 },
+        self_leaks: 0,
+        assists_status: 'skipped',
+        uncovered_status: 'reported',
+        uncovered_leaks: { 2: 3 },
+      },
+      11: {
+        phase: 'settle',
+        leaks_status: 'reported',
+        leaks: { 1: 0, 3: 0, 4: 0 },
+        self_leaks: 0,
+        assists_status: 'skipped',
+      },
+      13: {
+        phase: 'settle',
+        leaks_status: 'reported',
+        leaks: { 1: 0, 3: 0 },
+        self_leaks: 0,
+        assists_status: 'skipped',
+      },
+      14: {
+        phase: 'boss',
+        boss_hp: 10_000_000,
+        // Known team total = 6,939,000 (693.9万), while official Top-5 sum = 6,027,000 (602.7万).
+        // Seat 2 (died R10) even reports server 0 and must still be treated as 未参战.
+        boss_damage: { 1: 3_000_000, 2: 0 },
+        boss_uplink: { 1: 3_000_000 },
+        boss_official: [
+          { player: 1, identifier: 101, operator_name: '维什戴尔', damage: 2_380_000 },
+          { player: 3, identifier: 102, operator_name: '锏', damage: 1_747_000 },
+          { player: 1, identifier: 103, operator_name: '黑键', damage: 1_900_000 },
+        ],
+        // Seat 4 died R12 (< 14) -> also 未参战; add seat 1 = 5,192,000 to verify 693.9万 total vs 602.7万 officialSum
+      },
+    },
+  }, false);
+
+  // Override test case with exact 693.9万 team total (seat 1 = 300万, seat 3 = 174.7万 official, seat 4 alive = 219.2万) & seat 2 dead at R10
+  const bossCase = summary({
+    capture: { self: 1 },
+    battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
+    players: { 1: '乌尔比福的安水', 2: '阵亡二号', 3: '冰凌', 4: '四号队员' },
+    eliminated: { 2: 10 },
+    rounds: {
+      9: { phase: 'settle', leaks_status: 'reported', leaks: { 1: 0, 2: 0, 3: 0, 4: 0 }, self_leaks: 0, assists_status: 'skipped' },
+      11: { phase: 'settle', leaks_status: 'reported', leaks: { 1: 0, 3: 0, 4: 0 }, self_leaks: 0, assists_status: 'skipped' },
+      14: {
+        phase: 'boss',
+        boss_hp: 10_000_000,
+        boss_damage: { 1: 3_000_000, 2: 0, 4: 2_192_000 },
+        boss_official: [
+          { player: 1, identifier: 101, operator_name: '维什戴尔', damage: 2_380_000 },
+          { player: 4, identifier: 103, operator_name: '黑键', damage: 1_900_000 },
+          { player: 3, identifier: 102, operator_name: '锏', damage: 1_747_000 },
+        ],
+      },
+    },
+  }, false);
+
+  // R4A-P0-1: team total = 6,939,000 > officialSum = 6,027,000 -> 锏 (174.7万) share is 25.2% (NOT 29%)
+  const boss = bossCase.bosses[0];
+  assert.equal(boss.total?.value, 6_939_000);
+  const seat3 = boss.seats[2];
+  assert.equal(seat3.shareText, '25.2%');
+  assert.equal(seat3.lowerBound, true);
+  const degenbrecher = boss.operators.find(op => op.name === '锏')!;
+  assert.ok(degenbrecher);
+  assert.equal(degenbrecher.shareText, '25.2%');
+  for (const op of boss.operators) {
+    const ownerSeat = boss.seats.find(s => s.seat === op.seat)!;
+    assert.ok(ownerSeat.share !== null && op.share <= ownerSeat.share + 1e-6, `operator ${op.name} share ${op.share} must not exceed seat ${op.seat} share ${ownerSeat.share}`);
+  }
+
+  // R4A-P1-6a: seat 2 eliminated at R10 (< 14) is marked eliminatedRound=10 & 未参战, never listed under 未记录
+  const seat2 = boss.seats[1];
+  assert.equal(seat2.eliminatedRound, 10);
+  assert.equal(seat2.damage, undefined);
+  assert.equal(seat2.source, '未参战');
+
+  const html = renderBattleReportHtml(bossCase, css, STRONGHOLD_REPORT_BRAND);
+  assert.match(html, /class="damage is-elim"[^>]*data-seat="2"[^>]*data-elim="true"/);
+  assert.match(html, /R10阵亡 · 未参战/);
+  assert.match(html, /未参战：2号\(R10阵亡\)/);
+  assert.doesNotMatch(html, /未记录：[^<]*2号/);
+  assert.doesNotMatch(html, /<small>29%<\/small>/);
+
+  // R4A-P2-5a: R9 has 4 alive -> 四路零漏; R11 has 3 alive -> 在场3路零漏; R13 in `r` has 2 alive -> 在场2路零漏
+  assert.equal(bossCase.rounds.find(row => row.number === 9)?.aliveSeats, 4);
+  assert.equal(bossCase.rounds.find(row => row.number === 11)?.aliveSeats, 3);
+  assert.match(html, /R9<\/th><td colspan="3"><span class="outcome clean">全队无漏<\/span><span class="quiet-note">四路零漏，未触发协防<\/span>/);
+  assert.match(html, /R11<\/th><td colspan="3"><span class="outcome clean">全队无漏<\/span><span class="quiet-note">在场3路零漏，未触发协防<\/span>/);
+
+  const htmlTwoDead = renderBattleReportHtml(r, css, STRONGHOLD_REPORT_BRAND);
+  assert.equal(r.rounds.find(row => row.number === 13)?.aliveSeats, 2);
+  assert.match(htmlTwoDead, /R13<\/th><td colspan="3"><span class="outcome clean">全队无漏<\/span><span class="quiet-note">在场2路零漏，未触发协防<\/span>/);
+  assert.match(htmlTwoDead, /未参战：2号\(R10阵亡\)、4号\(R12阵亡\)/);
+
+  // Solo mode clean round never prints 四路零漏 or 在场1路零漏
+  const soloClean = renderBattleReportHtml(summary({
+    capture: { self: 1 },
+    battle_config: { mode_id: 'mode_single_hard' },
+    players: { 1: '单人玩家' },
+    rounds: {
+      3: { phase: 'settle', leaks_status: 'reported', leaks: { 1: 0 }, self_leaks: 0 },
+    },
+  }, false), css, STRONGHOLD_REPORT_BRAND);
+  assert.match(soloClean, /<span class="quiet-note">本路零漏<\/span>/);
+  assert.doesNotMatch(soloClean, /四路零漏|在场1路零漏/);
+});

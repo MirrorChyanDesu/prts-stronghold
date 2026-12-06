@@ -395,6 +395,10 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
   const close = useCallback(() => { setDialog(null); setOperator(null); }, []);
   const firstSentence = (value: string) => cleanMd(value).split(/[。；]/)[0];
   const action = cleanMd(pace.currentAction || comp.strategistTip);
+  const titleText = comp.title.trim();
+  const coreHighlightText = cleanMd(comp.coreHighlight);
+  const subtitleText = cleanMd(comp.subtitle);
+  const strategistText = comp.strategist.trim();
   const focused = useMemo(
     () => (phaseOverride === null ? mentionedOperators(action) : []),
     [action, phaseOverride],
@@ -459,7 +463,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
   return <div className={`d-guide${shopOverlay ? ' has-shop-bar' : ''}`} data-testid="desktop-guide">
     <header className="d-guide-header d-panel">
       <button data-testid="back-to-ban-select" className="d-button" title="返回列表 (Esc / 鼠标侧键)" onClick={onBack}><ArrowLeft size={15} />返回</button>
-      <div className="d-guide-title"><h1 title={comp.title}>{comp.title}</h1></div>
+      <div className="d-guide-title"><h1 title={titleText || '未命名草稿'} className={titleText ? undefined : 'd-guide-placeholder'}>{titleText || '未命名草稿'}</h1></div>
       <div className="d-comp-switcher-wrap" ref={switcherWrapRef}>
         <button
           type="button"
@@ -627,8 +631,10 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
           </div>{!phase.benchOperators.length && <span className="d-muted">无需固定挂件 · 留对子</span>}</section></div></div>
           <div className="d-phase-body" key={comp.id}>
             <div className="d-section-head d-phase-name"><h3>{phase.phaseName} <small>上场 {phase.fieldOperators.length} 人</small></h3>{phaseOverride !== null ? <button className="d-text-button" onClick={() => setPhaseOverride(null)}>返回 R{round} 对应阶段</button> : <span className="d-muted">{phase.shopTier}</span>}</div>
-            <div className="d-field-ops">{phase.fieldOperators.map((op, index) => <TacticalOperatorCard key={`${op.name}-${index}`} compId={comp.id} operator={op}
-              className="d-deploy-card" focused={focused.some(name => op.name.includes(name))} isBanned={isGuideOpBanned(op.name)} eager onSelect={setOperator} />)}</div>
+            <div className="d-field-ops">{phase.fieldOperators.length > 0
+              ? phase.fieldOperators.map((op, index) => <TacticalOperatorCard key={`${op.name}-${index}`} compId={comp.id} operator={op}
+                  className="d-deploy-card" focused={focused.some(name => op.name.includes(name))} isBanned={isGuideOpBanned(op.name)} eager onSelect={setOperator} />)
+              : <div className="d-field-ops-empty">暂未配置本阶段上阵干员</div>}</div>
             <div className="d-tactical-brief">
               <section className="d-brief-card d-brief-ops-card">
                 <div className="d-section-head d-brief-card-head">
@@ -888,7 +894,11 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
           <div className="d-round-action prts-reticle" data-testid="round-action">
             <div className="d-round-action-scroll">
               <strong>R{round} · 本回合指令</strong>
-              <p className="round-signal" key={round}><DerivedText text={action} /></p>
+              {action ? (
+                <p className="round-signal" key={round}><DerivedText text={action} /></p>
+              ) : (
+                <p className="round-signal is-placeholder" key={round}>暂未填写本回合指令</p>
+              )}
             </div>
           </div>
           <div className="d-inline d-round-controls">
@@ -930,7 +940,9 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                     <strong>核心构筑</strong>
                     <small>点开看全文 <ChevronRight size={11} /></small>
                   </span>
-                  <p>{cleanMd(comp.coreHighlight)}</p>
+                  <p className={coreHighlightText ? undefined : 'd-guide-placeholder'}>
+                    {coreHighlightText || '暂未填写核心构筑'}
+                  </p>
                 </button>
                 <button
                   type="button"
@@ -941,11 +953,17 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                     <strong>运营节奏</strong>
                     <small>点开看全文 <ChevronRight size={11} /></small>
                   </span>
-                  <p>{cleanMd(comp.subtitle)}</p>
+                  <p className={subtitleText ? undefined : 'd-guide-placeholder'}>
+                    {subtitleText || '暂未填写运营节奏'}
+                  </p>
                 </button>
               </div>
               <button type="button" className="d-strategy-open" aria-label="查看策略详情" onClick={() => setDialog('strategy')}>
-                <StrategyBadge text={comp.strategist} />
+                {strategistText ? (
+                  <StrategyBadge text={strategistText} />
+                ) : (
+                  <span className="d-guide-placeholder d-strategy-empty-label">未指定策略家</span>
+                )}
                 <span className="d-strategy-open-cta">策略详情 <ChevronRight size={14} /></span>
               </button>
             </div>
@@ -963,7 +981,10 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
           )}
           {tab === '全回合轴' && (
             <div className="d-guide-tab-content">
-              <ol className="d-timeline">{comp.roundPace.map(item => <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span><DerivedText text={cleanMd(item.action)} /></span></button></li>)}</ol>
+              <ol className="d-timeline">{comp.roundPace.map(item => {
+                const stepAction = cleanMd(item.action);
+                return <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span>{stepAction ? <DerivedText text={stepAction} /> : <em className="d-guide-placeholder">暂未填写指令</em>}</span></button></li>;
+              })}</ol>
             </div>
           )}
         </section>
@@ -1048,7 +1069,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
       {dialog === 'strategy' && (
         <div className="d-strategy-modal">
           <header className="d-strategy-modal-hero">
-            <h3>{comp.title}</h3>
+            <h3>{titleText || '未命名草稿'}</h3>
             {comp.covenants.length > 0 && (
               <div className="d-strategy-modal-covs">
                 {comp.covenants.map(cov => (
@@ -1063,21 +1084,29 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                 <span className="d-strategy-step-no">01</span>
                 <h4>核心构筑与成型条件</h4>
               </div>
-              <p>{cleanMd(comp.coreHighlight)}</p>
+              <p className={coreHighlightText ? undefined : 'd-guide-placeholder'}>
+                {coreHighlightText || '暂未填写核心构筑与成型条件'}
+              </p>
             </section>
             <section className="d-strategy-modal-card is-pace">
               <div className="d-strategy-modal-card-head">
                 <span className="d-strategy-step-no">02</span>
                 <h4>全局运营与升本节奏</h4>
               </div>
-              <p>{cleanMd(comp.subtitle)}</p>
+              <p className={subtitleText ? undefined : 'd-guide-placeholder'}>
+                {subtitleText || '暂未填写全局运营与升本节奏'}
+              </p>
             </section>
             <section className="d-strategy-modal-card is-strategist">
               <div className="d-strategy-modal-card-head">
                 <span className="d-strategy-step-no">03</span>
                 <h4>策略家选择与实战要点</h4>
               </div>
-              <StrategyBadge text={comp.strategist} detailed />
+              {strategistText ? (
+                <StrategyBadge text={strategistText} detailed />
+              ) : (
+                <p className="d-guide-placeholder">未指定策略家（按对局策略灵活选择）</p>
+              )}
               {comp.strategistTip && comp.strategistTip !== comp.subtitle && (
                 <p>{cleanMd(comp.strategistTip)}</p>
               )}

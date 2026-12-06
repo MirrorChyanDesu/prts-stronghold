@@ -10,7 +10,7 @@ import {
 } from './battleReportData';
 import type { LaneMetric } from './battleRoundOutcome';
 import type { HudScale } from './battleReports';
-import type { EnemyPoolTelemetry } from './combatTelemetry';
+import { isNonOperatorEnvRow, type CombatTelemetrySnapshot, type EnemyPoolTelemetry } from './combatTelemetry';
 import { normalizeOperatorName, visibleSeatCovenants, type SeatCovenantStatus } from './covenantBonds';
 
 type LaneQuality = NonNullable<LaneMetric>['quality'];
@@ -86,6 +86,8 @@ export interface BossTeamRow {
   sharePct: number;
   bossHpPct: number | null;
   sourceKind: 'server' | 'uplink' | 'top3' | 'milestone' | 'none';
+  eliminated?: boolean;
+  elimRound?: number;
 }
 
 function seatLabel(seat: number, report?: BattleReport | null): string {
@@ -133,6 +135,11 @@ export function buildHudBossTeamData({
   selfSeat: number | null;
 }) {
   const seats = soloMode ? ([1] as const) : REPORT_SEATS;
+  const effectiveBossRound = bossRound?.number ?? (parsed?.current && parsed.current > 0 ? parsed.current : null);
+  const elimRoundFor = (seat: number): number | undefined => {
+    const elim = parsed?.eliminated[seat];
+    return elim !== undefined && effectiveBossRound !== null && effectiveBossRound > elim ? elim : undefined;
+  };
   const hasServerTotals = Boolean(
     bossRound && (
       bossRound.bossStatus === 'settlement'
@@ -215,6 +222,7 @@ export function buildHudBossTeamData({
     if (estMaxHp && estMaxHp > 0) {
       for (const s of seats) {
         if (sourceBySeat[s] === 'server') continue;
+        if (elimRoundFor(s) !== undefined && (dmgBySeat[s] ?? 0) <= 0) continue;
         const pct = bossRound.bossPercent[s] ?? 0;
         if (pct > 0) {
           const est = Math.round((estMaxHp * pct) / 100);
@@ -230,15 +238,24 @@ export function buildHudBossTeamData({
     ?? (bossPool?.maxHp && bossPool.maxHp > 0 ? bossPool.maxHp : null)
     ?? (bossPool?.hp !== undefined && bossPool.hp !== null ? Math.max(bossPool.hp, 0) : null);
   const teamTotal = seats.reduce((sum, s) => sum + (dmgBySeat[s] ?? 0), 0);
-  const ranked = [...seats].sort((a, b) => (dmgBySeat[b] ?? 0) - (dmgBySeat[a] ?? 0) || a - b);
+  const isDeadSeat = (s: number) => elimRoundFor(s) !== undefined && (dmgBySeat[s] ?? 0) <= 0;
+  const ranked = [...seats].sort((a, b) =>
+    Number(isDeadSeat(a)) - Number(isDeadSeat(b))
+    || (dmgBySeat[b] ?? 0) - (dmgBySeat[a] ?? 0)
+    || a - b,
+  );
   const rows: BossTeamRow[] = ranked.map((seat, idx) => {
     const damage = dmgBySeat[seat] ?? 0;
-    const pctFallback = bossRound?.bossPercent[seat];
-    const sharePct = teamTotal > 0 ? (damage * 100) / teamTotal : (pctFallback ?? 0);
-    const bossHpPct = bossMaxHp && bossMaxHp > 0 && damage > 0
-      ? Math.min(100, (damage * 100) / bossMaxHp)
-      : (pctFallback ?? null);
-    const dps = damage > 0 && bossElapsedSec && bossElapsedSec > 0 ? damage / bossElapsedSec : null;
+    const elimRound = elimRoundFor(seat);
+    const eliminated = elimRound !== undefined && damage <= 0;
+    const pctFallback = eliminated ? undefined : bossRound?.bossPercent[seat];
+    const sharePct = eliminated ? 0 : (teamTotal > 0 ? (damage * 100) / teamTotal : (pctFallback ?? 0));
+    const bossHpPct = eliminated
+      ? null
+      : bossMaxHp && bossMaxHp > 0 && damage > 0
+        ? Math.min(100, (damage * 100) / bossMaxHp)
+        : (pctFallback ?? null);
+    const dps = !eliminated && damage > 0 && bossElapsedSec && bossElapsedSec > 0 ? damage / bossElapsedSec : null;
     return {
       rank: idx + 1,
       seat,
@@ -248,7 +265,9 @@ export function buildHudBossTeamData({
       dps,
       sharePct,
       bossHpPct,
-      sourceKind: sourceBySeat[seat] ?? 'none',
+      sourceKind: eliminated ? 'none' : (sourceBySeat[seat] ?? 'none'),
+      eliminated,
+      elimRound,
     };
   });
   const teamDps = teamTotal > 0 && bossElapsedSec && bossElapsedSec > 0 ? teamTotal / bossElapsedSec : null;
@@ -427,6 +446,8 @@ export function buildHudMiniSummary({
   bossElapsedSec,
   bossTeamData,
   topOp,
+  telemetry,
+  telemetryTeamTotal,
   leakData,
   leakCumulative,
   leakSelectedRound,
@@ -447,6 +468,8 @@ export function buildHudMiniSummary({
   bossElapsedSec: number | null;
   bossTeamData: ReturnType<typeof buildHudBossTeamData>;
   topOp?: { name: string; damage: number; share: number } | null;
+  telemetry?: CombatTelemetrySnapshot | null;
+  telemetryTeamTotal?: number | null;
   leakData: ReturnType<typeof buildHudLeakData>;
   leakCumulative: boolean;
   leakSelectedRound: number;
@@ -480,7 +503,23 @@ export function buildHudMiniSummary({
       });
     }
 
-    const totalDmg = bossTeamData.teamTotal > 0 ? bossTeamData.teamTotal : (topOp?.damage ?? 0);
+    const teleOps = (telemetry?.operators ?? [])
+      .filter(o => o.totalDamage > 0 && !isNonOperatorEnvRow(o.charId, o.name))
+      .sort((a, b) => b.totalDamage - a.totalDamage);
+    const teleOpsSum = teleOps.reduce((sum, o) => sum + o.totalDamage, 0);
+    const explicitTeleTotal = telemetryTeamTotal !== undefined && telemetryTeamTotal !== null
+      && Number.isFinite(telemetryTeamTotal) && telemetryTeamTotal > 0
+      ? telemetryTeamTotal
+      : 0;
+    const snapTeleTotal = telemetry && Number.isFinite(telemetry.teamTotalDamage) && telemetry.teamTotalDamage > 0
+      ? telemetry.teamTotalDamage
+      : 0;
+    const liveTelemetryTotal = Math.max(explicitTeleTotal, snapTeleTotal, teleOpsSum);
+
+    // 优先读取回合 Boss 团队总伤，其次实时遥测团队总伤；严禁回退拿单干员 topOp.damage 冒充全队总伤。
+    const totalDmg = bossTeamData.teamTotal > 0
+      ? bossTeamData.teamTotal
+      : liveTelemetryTotal;
     segments.push({
       key: 'total',
       prefix: soloMode ? '输出' : '总伤害',
@@ -495,27 +534,84 @@ export function buildHudMiniSummary({
       tone: 'white',
     });
 
-    if (soloMode && topOp && topOp.damage > 0) {
+    const formatShareSuffix = (pct: number): string | undefined => {
+      if (!Number.isFinite(pct) || pct <= 0) return undefined;
+      const formatted = pct.toFixed(1);
+      return formatted === '0.0' ? undefined : `(${formatted}%)`;
+    };
+    const resolvedTopOp = topOp && topOp.damage > 0
+      ? topOp
+      : teleOps[0]
+        ? { name: teleOps[0].name, damage: teleOps[0].totalDamage, share: teleOps[0].shareRatio }
+        : null;
+
+    if (soloMode && resolvedTopOp) {
+      const pctVal = totalDmg > 0 ? (resolvedTopOp.damage * 100) / totalDmg : 0;
       segments.push({
         key: 'self',
-        value: `#1 ${topOp.name}`,
-        suffix: `(${(topOp.share * 100).toFixed(1)}%)`,
+        value: `#1 ${resolvedTopOp.name}`,
+        suffix: formatShareSuffix(pctVal),
         tone: 'gold',
         shrink: true,
       });
     } else {
-      const selfRow = bossTeamData.rows.find(r => r.isSelf && (r.damage > 0 || r.sharePct > 0))
-        ?? bossTeamData.rows.find(r => r.damage > 0 || r.sharePct > 0)
-        ?? bossTeamData.rows[0];
-      if (selfRow) {
-        const pctVal = Number.isFinite(selfRow.sharePct) ? selfRow.sharePct : 0;
+      const activeSeatRow = bossTeamData.rows.find(r => !r.eliminated && r.isSelf && (r.damage > 0 || r.sharePct > 0))
+        ?? bossTeamData.rows.find(r => !r.eliminated && (r.damage > 0 || r.sharePct > 0));
+      if (activeSeatRow) {
+        let pctVal = Number.isFinite(activeSeatRow.sharePct) ? activeSeatRow.sharePct : 0;
+        if (pctVal <= 0 && activeSeatRow.damage > 0 && totalDmg > 0) {
+          pctVal = (activeSeatRow.damage * 100) / totalDmg;
+        }
         segments.push({
           key: 'self',
-          value: `#${selfRow.rank} ${selfRow.label}`,
-          suffix: `(${pctVal.toFixed(1)}%)`,
+          value: `#${activeSeatRow.rank} ${activeSeatRow.label}`,
+          suffix: formatShareSuffix(pctVal),
           tone: 'gold',
           shrink: true,
         });
+      } else {
+        const teleSeatDamage = new Map<number, number>();
+        for (const op of teleOps) {
+          if (op.seat !== null) {
+            teleSeatDamage.set(op.seat, (teleSeatDamage.get(op.seat) ?? 0) + op.totalDamage);
+          }
+        }
+        if (!soloMode && teleSeatDamage.size >= 2 && liveTelemetryTotal > 0) {
+          const rankedSeats = [...teleSeatDamage.entries()]
+            .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+            .map(([seat, damage], idx) => ({ seat, damage, rank: idx + 1 }));
+          const chosen = (selfSeat !== null ? rankedSeats.find(s => s.seat === selfSeat) : undefined) ?? rankedSeats[0];
+          const label = bossTeamData.rows.find(r => r.seat === chosen.seat)?.label ?? `${chosen.seat}号`;
+          const pctVal = (chosen.damage * 100) / liveTelemetryTotal;
+          segments.push({
+            key: 'self',
+            value: `#${chosen.rank} ${label}`,
+            suffix: formatShareSuffix(pctVal),
+            tone: 'gold',
+            shrink: true,
+          });
+        } else if (resolvedTopOp) {
+          const pctVal = liveTelemetryTotal > 0 ? (resolvedTopOp.damage * 100) / liveTelemetryTotal : 0;
+          segments.push({
+            key: 'self',
+            value: `#1 ${resolvedTopOp.name}`,
+            suffix: formatShareSuffix(pctVal),
+            tone: 'gold',
+            shrink: true,
+          });
+        } else {
+          const fallbackRow = bossTeamData.rows.find(r => !r.eliminated && r.isSelf)
+            ?? bossTeamData.rows.find(r => !r.eliminated)
+            ?? bossTeamData.rows[0];
+          if (fallbackRow) {
+            segments.push({
+              key: 'self',
+              value: `#${fallbackRow.rank} ${fallbackRow.label}`,
+              tone: 'gold',
+              shrink: true,
+            });
+          }
+        }
       }
     }
 

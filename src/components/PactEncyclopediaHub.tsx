@@ -993,6 +993,26 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
     typeof window === 'undefined' ? true : window.innerWidth >= 900,
   );
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  // 视口由宽屏动态缩窄跨入 <= 640px 时自动折叠左侧盟约筛选栏
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 640px)');
+    const handleNarrowChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        setSidebarOpen(false);
+      }
+    };
+    if (mq.matches) {
+      setSidebarOpen(false);
+    }
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', handleNarrowChange);
+      return () => mq.removeEventListener('change', handleNarrowChange);
+    }
+    mq.addListener(handleNarrowChange);
+    return () => mq.removeListener(handleNarrowChange);
+  }, []);
   const [selectedBonds, setSelectedBonds] = useState<string[]>([]);
   const [bondMatchMode, setBondMatchMode] = useState<BondMatchMode>('single');
   const [poolFilter, setPoolFilter] = useState<OperatorPoolScope>('all');

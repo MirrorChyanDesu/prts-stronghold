@@ -1252,15 +1252,18 @@ export function PlazaApp() {
 
   useEffect(() => {
     if (!shareExportModal) return;
-    const selectAll = () => {
+    const syncAndSelectAll = () => {
       const el = shareExportTextareaRef.current;
       if (!el) return;
+      el.style.height = 'auto';
+      const nextHeight = Math.min(Math.max(el.scrollHeight + 4, 136), 280);
+      el.style.height = `${nextHeight}px`;
       el.focus({ preventScroll: true });
       el.select();
       el.setSelectionRange(0, el.value.length);
     };
-    selectAll();
-    const raf = window.requestAnimationFrame(selectAll);
+    syncAndSelectAll();
+    const raf = window.requestAnimationFrame(syncAndSelectAll);
     return () => window.cancelAnimationFrame(raf);
   }, [shareExportModal]);
 
@@ -2549,9 +2552,33 @@ export function PlazaApp() {
                   </button>
                 </div>
               )}
-              {!filtered.length && (
-                sequence === 'seq1' ? (
-                  sourceFilter.tags[0] === 'online' && syncError ? (
+              {!filtered.length && (() => {
+                const activeSourceTag = sourceFilter.all ? 'all' : sourceFilter.tags[0];
+                const currentChannelPoolCount = activeSourceTag === 'online'
+                  ? plazaSourceCounts.online
+                  : activeSourceTag === 'local'
+                    ? plazaSourceCounts.local
+                    : activeSourceTag === 'favorite'
+                      ? plazaSourceCounts.favorite
+                      : plazaSourceCounts.all;
+                const channelLabel = activeSourceTag === 'online'
+                  ? '线上共创'
+                  : activeSourceTag === 'local'
+                    ? '本地与内置'
+                    : activeSourceTag === 'favorite'
+                      ? '我的收藏'
+                      : '全部通道';
+                const hasNarrowFilters = Boolean(
+                  searchQuery.trim() || deferredSearchQuery.trim() || coreCovFilter || difficulty !== '全部',
+                );
+                const clearNarrowFilters = () => {
+                  setCoreCovFilter('');
+                  setDifficulty('全部');
+                  setSearchQuery('');
+                };
+
+                if (activeSourceTag === 'online' && syncError) {
+                  return sequence === 'seq1' ? (
                     <div className="d-panel wp-empty wp-empty-seq1 is-error" role="alert">
                       <strong>无法连接社区广场，暂未拉取到序列 I 线上阵容</strong>
                       <p>{syncError}</p>
@@ -2587,64 +2614,6 @@ export function PlazaApp() {
                       </div>
                     </div>
                   ) : (
-                  <div className="d-panel wp-empty wp-empty-seq1">
-                    <strong>
-                      {sourceFilter.tags[0] === 'online'
-                        ? '序列 I 线上社区暂无匹配阵容'
-                        : sourceFilter.tags[0] === 'favorite'
-                          ? '序列 I 尚未收藏任何阵容'
-                          : '当前「序列 I」本地暂无该版本阵容'}
-                    </strong>
-                    <p>
-                      旧版 {sequenceCounts.seq0} 套官方公式与经典阵容已归档至「序列 0」；你可以切回序列 0 或线上共创查阅，也可基于官方「默认模板」直接创作序列 I 新版阵容。
-                    </p>
-                    <div className="d-inline" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
-                      {sourceFilter.tags[0] !== 'online' && plazaSourceCounts.online > 0 && (
-                        <button
-                          type="button"
-                          className="d-button d-primary d-small"
-                          onClick={() => setSourceFilter(INITIAL_PLAZA_SOURCE_FILTER)}
-                        >
-                          查看序列 I 线上共创 ({plazaSourceCounts.online} 套)
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="d-button d-small"
-                        onClick={() => {
-                          setSequence('seq0');
-                          setSourceFilter(LOCAL_SOURCE_FILTER);
-                        }}
-                      >
-                        查看序列 0 历史经典阵容 ({sequenceCounts.seq0} 套)
-                      </button>
-                      {isDesktopViewport && (
-                        <button
-                          type="button"
-                          className="d-button d-primary d-small"
-                          onClick={handleOpenWorkshopWithDefaultTemplate}
-                        >
-                          <Sparkles size={13} />套用官方默认模板创作序列 I 阵容
-                        </button>
-                      )}
-                      {(coreCovFilter || difficulty !== '全部' || searchQuery) && (
-                        <button
-                          type="button"
-                          className="d-button d-small"
-                          onClick={() => {
-                            setCoreCovFilter('');
-                            setDifficulty('全部');
-                            setSearchQuery('');
-                          }}
-                        >
-                          重置筛选词
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  )
-                ) : (
-                  sourceFilter.tags[0] === 'online' && syncError ? (
                     <div className="d-panel wp-empty is-error" role="alert">
                       <strong>无法连接社区广场</strong>
                       <p>{syncError}</p>
@@ -2667,11 +2636,116 @@ export function PlazaApp() {
                         </button>
                       </div>
                     </div>
-                  ) : (
+                  );
+                }
+
+                if (currentChannelPoolCount > 0) {
+                  return (
+                    <div className="d-panel wp-empty wp-empty-seq1">
+                      <strong>
+                        {`${sequence === 'seq1' ? '序列 I' : '序列 0'} · ${channelLabel}未找到匹配阵容`}
+                      </strong>
+                      <p>
+                        当前通道共有 {currentChannelPoolCount} 套阵容，未命中当前搜索词或筛选条件；可清空搜索词、重置难度或放宽盟约筛选重试。
+                      </p>
+                      <div className="d-inline" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+                        <button
+                          type="button"
+                          className="d-button d-primary d-small"
+                          onClick={clearNarrowFilters}
+                        >
+                          清空筛选
+                        </button>
+                        {sequence === 'seq1' && sequenceCounts.seq0 > 0 && (
+                          <button
+                            type="button"
+                            className="d-button d-small"
+                            onClick={() => {
+                              setSequence('seq0');
+                              setSourceFilter(LOCAL_SOURCE_FILTER);
+                            }}
+                          >
+                            查看序列 0 历史经典阵容 ({sequenceCounts.seq0} 套)
+                          </button>
+                        )}
+                        {isDesktopViewport && (
+                          <button type="button" className="d-button d-small" onClick={() => navigate('/workshop')}>
+                            <Plus size={13} />去在线配阵创作新阵容
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (sequence === 'seq1') {
+                  return (
+                    <div className="d-panel wp-empty wp-empty-seq1">
+                      <strong>
+                        {activeSourceTag === 'online'
+                          ? '序列 I 线上社区暂无已收录阵容'
+                          : activeSourceTag === 'favorite'
+                            ? '序列 I 尚未收藏任何阵容'
+                            : '当前「序列 I」本地暂无该版本阵容'}
+                      </strong>
+                      <p>
+                        {activeSourceTag === 'online'
+                          ? `旧版 ${sequenceCounts.seq0} 套官方公式与经典阵容已归档至「序列 0」；你可以切回「序列 0」查阅经典阵容，或基于官方「默认模板」直接创作序列 I 新版阵容。`
+                          : activeSourceTag === 'favorite'
+                            ? '在阵容卡片或详情页点击「☆ 收藏」即可归档常用路线；你也可以先切回「线上共创」或「序列 0」浏览推荐阵容。'
+                            : `旧版 ${sequenceCounts.seq0} 套官方公式与经典阵容已归档至「序列 0」；你可以切回「线上共创」或「序列 0」查阅，也可基于官方「默认模板」直接创作序列 I 新版阵容。`}
+                      </p>
+                      <div className="d-inline" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+                        {activeSourceTag !== 'online' && plazaSourceCounts.online > 0 && (
+                          <button
+                            type="button"
+                            className="d-button d-primary d-small"
+                            onClick={() => setSourceFilter(INITIAL_PLAZA_SOURCE_FILTER)}
+                          >
+                            查看序列 I 线上共创 ({plazaSourceCounts.online} 套)
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="d-button d-small"
+                          onClick={() => {
+                            setSequence('seq0');
+                            setSourceFilter(LOCAL_SOURCE_FILTER);
+                          }}
+                        >
+                          查看序列 0 历史经典阵容 ({sequenceCounts.seq0} 套)
+                        </button>
+                        {isDesktopViewport && (
+                          <button
+                            type="button"
+                            className="d-button d-primary d-small"
+                            onClick={handleOpenWorkshopWithDefaultTemplate}
+                          >
+                            <Sparkles size={13} />套用官方默认模板创作序列 I 阵容
+                          </button>
+                        )}
+                        {hasNarrowFilters && (
+                          <button type="button" className="d-button d-small" onClick={clearNarrowFilters}>
+                            清空筛选
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
                   <div className="d-panel wp-empty">
-                    <p>当前筛选条件下暂无匹配阵容。</p>
-                    <div className="d-inline">
-                      {sourceFilter.tags[0] !== 'local' && (
+                    <strong>
+                      {activeSourceTag === 'favorite' ? '序列 0 尚未收藏任何阵容' : `序列 0 · ${channelLabel}暂无阵容`}
+                    </strong>
+                    <p>
+                      {activeSourceTag === 'favorite'
+                        ? `可切回「本地与内置」浏览并收藏 ${plazaSourceCounts.local} 套序列 0 历史经典阵容。`
+                        : `可切回「本地与内置」查阅 ${plazaSourceCounts.local} 套序列 0 官方公式与经典阵容。`}
+                    </p>
+                    <div className="d-inline" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+                      {activeSourceTag !== 'local' && (
                         <button
                           type="button"
                           className="d-button d-primary d-small"
@@ -2680,17 +2754,9 @@ export function PlazaApp() {
                           切回序列 0 本地与内置 ({plazaSourceCounts.local} 套)
                         </button>
                       )}
-                      {(coreCovFilter || difficulty !== '全部' || searchQuery) && (
-                        <button
-                          type="button"
-                          className="d-button d-small"
-                          onClick={() => {
-                            setCoreCovFilter('');
-                            setDifficulty('全部');
-                            setSearchQuery('');
-                          }}
-                        >
-                          重置筛选词
+                      {hasNarrowFilters && (
+                        <button type="button" className="d-button d-small" onClick={clearNarrowFilters}>
+                          清空筛选
                         </button>
                       )}
                       {isDesktopViewport && (
@@ -2700,9 +2766,8 @@ export function PlazaApp() {
                       )}
                     </div>
                   </div>
-                  )
-                )
-              )}
+                );
+              })()}
             </section>
           </main>
         )}
@@ -3036,8 +3101,8 @@ export function PlazaApp() {
           </p>
           <textarea
             ref={shareExportTextareaRef}
-            className="w-textarea wp-share-textarea"
-            rows={5}
+            className="w-textarea wp-share-textarea wp-share-textarea-readonly"
+            rows={6}
             readOnly
             autoFocus
             aria-label="导出的阵容分享码"

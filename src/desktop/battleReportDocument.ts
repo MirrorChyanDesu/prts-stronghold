@@ -166,20 +166,33 @@ function bossSection(
   if (!waves.length) return '';
   const selfSeat = r.players.find(p => p.self)?.seat ?? null;
   const seatNames = new Map<number, string>(r.players.map(p => [p.seat, p.name]));
-  const sources = new Set(waves.flatMap(w => w.seats.map(s => s.source)));
-  const note = `数据口径：${sources.size === 1 ? [...sources][0] : '分席位记录'}`;
+  const scopedSeats = (w: ReportSummary['bosses'][number]) => (r.solo ? w.seats.slice(0, 1) : w.seats);
+  const isDeadBossSeat = (s: ReportSummary['bosses'][number]['seats'][number]) =>
+    s.eliminatedRound !== undefined && !s.damage;
+  const sources = new Set(waves.flatMap(w => scopedSeats(w).filter(s => !isDeadBossSeat(s)).map(s => s.source)));
+  const note = `数据口径：${sources.size === 1 ? [...sources][0] : sources.size > 1 ? '分席位记录' : '未记录'}`;
   return `<section>${sectionHead(2, 'Boss 伤害剖析', note)}<div class="boss-grid">${waves.map(w => {
     const notes: string[] = [];
+    const waveSeats = scopedSeats(w);
+    const activeSeats = waveSeats.filter(s => !isDeadBossSeat(s));
+    const deadSeats = waveSeats.filter(isDeadBossSeat);
+    const deadNote = deadSeats.length
+      ? `未参战：${deadSeats.map(s => `${s.seat}号(R${s.eliminatedRound}阵亡)`).join('、')}`
+      : '';
     if (sources.size > 1) {
       const bySource = new Map<string, number[]>();
-      for (const s of w.seats) {
+      for (const s of activeSeats) {
         const seats = bySource.get(s.source) ?? [];
         seats.push(s.seat);
         bySource.set(s.source, seats);
       }
-      notes.push([...bySource].map(([source, seats]) => bySource.size === 1 ? source : `${source}：${seats.join('、')}号`).join(' · '));
+      const provenance = [...bySource].map(([source, seats]) => bySource.size === 1 && !deadNote ? source : `${source}：${seats.join('、')}号`);
+      if (deadNote) provenance.push(deadNote);
+      if (provenance.length) notes.push(provenance.join(' · '));
+    } else if (deadNote) {
+      notes.push(deadNote);
     }
-    const hp = w.seats.flatMap(s => s.hpShare === null ? [] : [`${s.seat}号 ${s.hpShare}`]);
+    const hp = waveSeats.flatMap(s => s.hpShare === null || isDeadBossSeat(s) ? [] : [`${s.seat}号 ${s.hpShare}`]);
     if (hp.length) notes.push(`占 Boss 血量：${hp.join(' · ')}`);
     if (w.inferred) notes.push('回合归属待校正');
 
@@ -243,13 +256,16 @@ function bossSection(
         }).join('')}</div>`
       : '';
 
-    const visibleSeats = r.solo ? w.seats.slice(0, 1) : w.seats;
+    const visibleSeats = waveSeats;
     const seatRowsHtml = visibleSeats.map(s => {
       const color = seatPalette(s.seat, selfSeat, chart);
       const rawSeatName = seatNames.get(s.seat)?.trim() || '';
       const seatLabel = rawSeatName && rawSeatName !== '未记录昵称'
         ? `${s.seat}号 · ${rawSeatName}`
         : `${s.seat}号`;
+      if (isDeadBossSeat(s)) {
+        return `<div class="damage is-elim" data-seat="${s.seat}" data-elim="true"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="damage-elim-status">R${s.eliminatedRound}阵亡 · 未参战</span></div>`;
+      }
       const dmgDisplay = formatBossDamageMetric(s.damage, s.lowerBound);
       return `<div class="damage" data-seat="${s.seat}"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" style="background:${color}" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="track${s.share === null ? ' missing' : ''}" aria-hidden="true">${s.share === null ? '' : `<i style="width:${Math.min(100, s.share).toFixed(1)}%;background:${color}"></i>`}</span><span class="share">${html(s.shareText)}</span><strong>${html(dmgDisplay)}</strong></div>`;
     }).join('');
@@ -309,10 +325,16 @@ function enemyGroups(row: Round, iconSlots: Map<string, number>, iconCount: numb
   }).join('');
 }
 
-function roundRow(row: Round, iconSlots: Map<string, number>, iconCount: number) {
+function roundRow(row: Round, iconSlots: Map<string, number>, iconCount: number, solo = false) {
   const number = `<th scope="row" class="round">R${row.number}</th>`;
-  if (row.tone === 'clean' && !row.links.length && !row.enemies.length)
-    return `<tr class="quiet">${number}<td colspan="3"><span class="outcome clean">${html(row.label)}</span><span class="quiet-note">四路零漏，未触发协防</span></td></tr>`;
+  if (row.tone === 'clean' && !row.links.length && !row.enemies.length) {
+    const quietNote = solo
+      ? '本路零漏'
+      : row.aliveSeats > 0 && row.aliveSeats < 4
+        ? `在场${row.aliveSeats}路零漏，未触发协防`
+        : '四路零漏，未触发协防';
+    return `<tr class="quiet">${number}<td colspan="3"><span class="outcome clean">${html(row.label)}</span><span class="quiet-note">${quietNote}</span></td></tr>`;
+  }
   const lanes = laneEvents(row), enemies = enemyGroups(row, iconSlots, iconCount);
   const links = row.links.length ? `<ul>${row.links.map(link => `<li>${html(link)}</li>`).join('')}</ul>` : '';
   return `<tr>${number}<td class="situation"><b class="outcome ${row.tone}">${html(row.label)}</b>${lanes ? `<div class="lanes">${lanes}</div>` : ''}</td>
@@ -359,7 +381,7 @@ export function renderBattleReportHtml(
     : `<section>${sectionHead(1, r.solo ? '单兵战绩总览' : '四人战绩总览')}${playerTable(r, opSlots, opCount)}${pressureSvg}<p class="legend">${legend}</p></section>
 ${bossHtml}
 ${teleHtml}<section>${sectionHead(nextSection, '逐回合实战与协防明细')}<table class="rounds" aria-label="逐回合实战与协防明细"><colgroup><col class="c-round"><col class="c-lanes"><col class="c-links"><col></colgroup>
-<thead><tr><th scope="col">回合</th><th scope="col">战况与席位</th><th scope="col">全部协防链路</th><th scope="col">怪种明细</th></tr></thead><tbody>${r.rounds.map(row => roundRow(row, iconSlots, iconCount)).join('')}</tbody></table></section>`;
+<thead><tr><th scope="col">回合</th><th scope="col">战况与席位</th><th scope="col">全部协防链路</th><th scope="col">怪种明细</th></tr></thead><tbody>${r.rounds.map(row => roundRow(row, iconSlots, iconCount, r.solo)).join('')}</tbody></table></section>`;
   const csp = allowDataFonts
     ? "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
     : "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";

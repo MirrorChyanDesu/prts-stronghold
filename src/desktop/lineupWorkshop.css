@@ -226,7 +226,7 @@
 
 .w-textarea {
   padding: 7px 9px;
-  resize: vertical;
+  resize: none;
   line-height: 1.5;
   width: 100%;
 }
@@ -1467,6 +1467,12 @@
   color: var(--w-muted);
 }
 
+.w-brief-card .w-textarea {
+  resize: none;
+  padding: 6px 8px;
+  line-height: 1.48;
+}
+
 /* Right side panel: Rounds + Strategy Summary */
 .w-side-panel {
   display: flex;
@@ -1568,6 +1574,7 @@
 .w-round-status {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 3px;
 }
 
@@ -1591,14 +1598,27 @@
   border: 1px solid color-mix(in srgb, var(--w-yellow, var(--tt-workshop-accent, #ffe600)) 50%, transparent);
 }
 
+.w-round-reset,
+.w-round-reset-spacer {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .w-round-reset {
-  padding: 2px 4px;
+  padding: 0;
   border: 1px solid var(--w-line);
   border-radius: 2px;
   background: var(--w-elevated);
   color: var(--w-cyan);
-  display: inline-flex;
-  align-items: center;
+}
+
+.w-round-reset-spacer {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .w-round-reset:hover {
@@ -4462,6 +4482,17 @@
 
   html[data-font-scale="xl"] .w-round-row {
     grid-template-columns: 32px 54px minmax(128px, 1fr) auto;
+  }
+
+  html[data-font-scale="xl"] .w-brief-card {
+    padding: 7px 8px;
+    gap: 4px;
+  }
+
+  html[data-font-scale="xl"] .w-brief-card .w-textarea {
+    padding: 6px 8px;
+    line-height: 1.44;
+    min-height: 66px;
   }
 
   .w-canvas {

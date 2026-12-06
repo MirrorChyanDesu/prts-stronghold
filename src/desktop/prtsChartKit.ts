@@ -168,15 +168,34 @@ export function resolveSeatChartColor(palette: ThemeChartPalette, seat: number, 
   return palette.peerSeats[idx] ?? palette.blue;
 }
 
+const DARK_INK_HEX = '#080B14';
+const LIGHT_INK_HEX = '#FFFFFF';
+// WCAG 2.1 relative luminance for #080B14 (r=8, g=11, b=20)
+const DARK_INK_LUMINANCE = 0.2126 * (8 / 255 / 12.92)
+  + 0.7152 * (11 / 255 / 12.92)
+  + 0.0722 * (((20 / 255 + 0.055) / 1.055) ** 2.4);
+
+function srgbChannelToLinear(channel8: number): number {
+  const s = channel8 / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+}
+
 export function contrastInkForHex(hex: string): string {
-  const clean = hex.trim().replace(/^#/, '');
-  if (clean.length !== 6) return '#080B14';
+  const raw = hex.trim().replace(/^#/, '');
+  const clean = raw.length === 3
+    ? `${raw[0]}${raw[0]}${raw[1]}${raw[1]}${raw[2]}${raw[2]}`
+    : raw;
+  if (clean.length !== 6) return DARK_INK_HEX;
   const r = Number.parseInt(clean.slice(0, 2), 16);
   const g = Number.parseInt(clean.slice(2, 4), 16);
   const b = Number.parseInt(clean.slice(4, 6), 16);
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return '#080B14';
-  const yiq = r * 0.299 + g * 0.587 + b * 0.114;
-  return yiq >= 156 ? '#080B14' : '#FFFFFF';
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return DARK_INK_HEX;
+  const lum = 0.2126 * srgbChannelToLinear(r)
+    + 0.7152 * srgbChannelToLinear(g)
+    + 0.0722 * srgbChannelToLinear(b);
+  const darkContrast = (Math.max(lum, DARK_INK_LUMINANCE) + 0.05) / (Math.min(lum, DARK_INK_LUMINANCE) + 0.05);
+  const lightContrast = (1 + 0.05) / (lum + 0.05);
+  return darkContrast >= lightContrast ? DARK_INK_HEX : LIGHT_INK_HEX;
 }
 
 export interface ChartPoint {

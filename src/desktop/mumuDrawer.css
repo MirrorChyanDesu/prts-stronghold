@@ -959,10 +959,22 @@
   align-items: center;
   gap: 4px;
   color: var(--mumu-muted);
-  min-width: 58px;
+  flex: 1 1 auto;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.mumu-foot-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mumu-foot-ico {
+  flex: none;
 }
 
 .mumu-foot-status[data-tone="live"] {
@@ -1213,9 +1225,9 @@
 
   .mumu-footer {
     height: auto;
-    min-height: 30px;
-    padding: 3px 8px;
-    gap: 5px;
+    min-height: 28px;
+    padding: 3px 6px;
+    gap: 4px;
   }
 
   .mumu-foot-status {
@@ -1225,28 +1237,40 @@
   }
 
   .mumu-foot-actions {
-    gap: 4px;
+    gap: 3px;
     flex-shrink: 0;
   }
 
-  .mumu-foot-btn {
-    padding: 2px 5px;
+  .mumu-footer .mumu-foot-btn {
+    padding: 2px 4px;
+    gap: 2px;
     font-size: 10px;
   }
 }
 
 @media (max-width: 440px) {
-  html[data-font-scale="xl"] .mumu-footer {
-    padding: 4px 10px 4px 8px;
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .mumu-footer {
+    padding: 3px 6px;
     gap: 4px;
   }
 
-  html[data-font-scale="xl"] .mumu-foot-btn {
-    padding: 2px 5px;
-    font-size: 11px;
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .mumu-foot-actions {
+    gap: 2px;
   }
 
-  html[data-font-scale="xl"] .mumu-foot-status {
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .mumu-footer .mumu-foot-btn {
+    padding: 2px 4px;
+    gap: 0;
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .mumu-footer .mumu-foot-ico,
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .mumu-footer .mumu-foot-font-dot {
+    display: none;
+  }
+
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .mumu-foot-status {
     font-size: 11px;
   }
 }

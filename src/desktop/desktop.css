@@ -260,6 +260,21 @@
 .d-strategy-open:hover { border-color:color-mix(in srgb, var(--tt-accent, var(--accent-endfield)) 60%, transparent); }
 .d-strategy-open-cta { display:inline-flex; align-items:center; gap:3px; font-size:11.5px; font-weight:700; color:var(--tt-muted, #94a3b8); white-space:nowrap; }
 .d-strategy-open:hover .d-strategy-open-cta { color:var(--tt-accent, var(--accent-endfield)); }
+.d-guide-placeholder,
+.d-round-action p.is-placeholder { color:var(--tt-text-muted, var(--text-muted, #8b9bb4)); font-style:normal; font-weight:500; opacity:0.86; }
+.d-strategy-empty-label { font-size:12px; }
+.d-field-ops-empty {
+  grid-column:1 / -1;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:84px;
+  padding:14px;
+  border:1px dashed color-mix(in srgb, var(--tt-border, var(--border-hairline, #334155)) 82%, transparent);
+  border-radius:3px;
+  color:var(--tt-text-muted, var(--text-muted, #8b9bb4));
+  font-size:12.5px;
+}
 .d-strategy-modal { display:flex; flex-direction:column; gap:12px; min-width:min(680px, 84vw); max-width:740px; }
 .d-strategy-modal-hero { display:flex; flex-direction:column; gap:7px; padding-bottom:10px; border-bottom:1px solid rgba(148,163,184,0.2); }
 .d-strategy-modal-hero h3 { margin:0; font-size:16px; font-weight:800; color:#f8fafc; }
@@ -2934,6 +2949,30 @@ html[data-font-scale="xl"] .d-guide-right .d-reference-image { height:190px; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.d-card-meta-row .strategy-heading > span:last-child:empty::before {
+  content: '未指定策略家';
+  color: var(--tt-text-muted, var(--text-muted, #8494a8));
+  font-weight: 500;
+  opacity: 0.78;
+}
+.d-comp-card .d-fit > span:empty {
+  display: none;
+}
+.d-comp-card:has(.d-fit > span:empty) {
+  gap: 6px;
+}
+.d-comp-card:has(.d-fit > span:empty) .d-preview-ops {
+  margin-top: auto;
+  padding: 6px 0 2px;
+}
+.d-comp-card:has(.d-fit > span:empty) .d-tags {
+  margin-bottom: auto;
+}
+.d-comp-card:has(.d-fit > span:empty) > .d-fit {
+  margin-top: 2px;
+  padding-top: 7px;
+  padding-bottom: 7px;
 }
 .d-card-author {
   max-width: 112px;

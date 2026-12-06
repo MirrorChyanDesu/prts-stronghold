@@ -79,6 +79,249 @@ function stripMarkdownBold(text: string): string {
 
 const GENERIC_LOADOUT_FALLBACK = '按当前输出、生存与回转缺口补装备。';
 const CN_TIER_NUM = ['', '一', '二', '三', '四', '五', '六'];
+const CN_COUNT_PATTERNS: Record<number, string> = {
+  2: '(?:双|两|二|2)',
+  3: '(?:三|3)',
+  4: '(?:四|4)',
+  5: '(?:五|5)',
+  6: '(?:六|6)',
+};
+
+function normalizeTipTextKey(text: string): string {
+  return text
+    .replace(/\s+/g, '')
+    .replace(/[：:]/g, ':')
+    .replace(/[；;]/g, ';')
+    .replace(/[，,]/g, ',')
+    .replace(/[。．.]+$/g, '')
+    .toLowerCase();
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function countOccurrences(haystack: string, needle: string): number {
+  if (!haystack || !needle) return 0;
+  let count = 0;
+  let pos = 0;
+  while (true) {
+    const idx = haystack.indexOf(needle, pos);
+    if (idx < 0) break;
+    count++;
+    pos = idx + needle.length;
+  }
+  return count;
+}
+
+function segmentMentionsOp(segment: string, opName: string, opKey: string): boolean {
+  if (!segment) return false;
+  if (segment.includes(opName)) return true;
+  if (opKey && segment.includes(opKey)) return true;
+  const mentioned = mentionedOperators(segment);
+  return mentioned.some(name => name === opName || (Boolean(opKey) && normalizeOpKey(name) === opKey));
+}
+
+function segmentCoversEquips(segment: string, equipCounts: Map<string, number>): boolean {
+  const cleanSeg = segment.replace(/[【】[\]（）()「」『』\s]/g, '');
+  for (const [eq, needed] of equipCounts) {
+    const cleanEq = eq.replace(/[【】[\]（）()「」『』\s]/g, '');
+    if (!cleanEq) continue;
+    const hits = countOccurrences(cleanSeg, cleanEq);
+    if (hits >= needed) continue;
+    if (needed > 1 && hits >= 1) {
+      const cntPat = CN_COUNT_PATTERNS[needed] ?? String(needed);
+      const escEq = escapeRegExp(cleanEq);
+      const multiRe = new RegExp(`(?:${cntPat}[件把个张套]?${escEq}|${escEq}[×xX\\*]${needed})`);
+      if (multiRe.test(cleanSeg)) continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+function extractOperatorSegments(summaryBody: string, knownOps: readonly { name: string; key: string }[]): Map<string, string> {
+  const result = new Map<string, string>();
+  const majorClauses = summaryBody.split(/[；;。\n]+/).map(s => s.trim()).filter(Boolean);
+  for (const clause of majorClauses) {
+    const matchedInClause = knownOps.filter(op => segmentMentionsOp(clause, op.name, op.key));
+    if (matchedInClause.length <= 1) {
+      for (const op of matchedInClause) {
+        const prev = result.get(op.key) ?? '';
+        result.set(op.key, prev ? `${prev}；${clause}` : clause);
+      }
+      continue;
+    }
+    const subClauses = clause.split(/[，,、]+/).map(s => s.trim()).filter(Boolean);
+    let activeOpKey = '';
+    for (const sub of subClauses) {
+      const matchedInSub = knownOps.filter(op => segmentMentionsOp(sub, op.name, op.key));
+      if (matchedInSub.length === 1) {
+        activeOpKey = matchedInSub[0].key;
+        const prev = result.get(activeOpKey) ?? '';
+        result.set(activeOpKey, prev ? `${prev}、${sub}` : sub);
+      } else if (matchedInSub.length > 1) {
+        activeOpKey = '';
+        for (const op of matchedInSub) {
+          const prev = result.get(op.key) ?? '';
+          result.set(op.key, prev ? `${prev}、${sub}` : sub);
+        }
+      } else if (activeOpKey) {
+        const prev = result.get(activeOpKey) ?? '';
+        result.set(activeOpKey, prev ? `${prev}、${sub}` : sub);
+      }
+    }
+  }
+  return result;
+}
+
+function deduplicateEquipmentTips(
+  rawTips: readonly string[],
+  phaseNames: readonly string[],
+  knownStageOpNames: readonly string[],
+  alreadyShownSummaries: readonly string[],
+): string[] {
+  const cleanedLines: string[] = [];
+  const seenExact = new Set<string>(
+    alreadyShownSummaries.map(s => normalizeTipTextKey(s)).filter(Boolean),
+  );
+  for (const raw of rawTips) {
+    const line = stripMarkdownBold(raw).trim();
+    if (!line) continue;
+    const key = normalizeTipTextKey(line);
+    if (seenExact.has(key)) continue;
+    seenExact.add(key);
+    cleanedLines.push(line);
+  }
+
+  const sortedPhaseNames = [...new Set(phaseNames.map(p => p.trim()).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+
+  interface ParsedTip {
+    line: string;
+    kind: 'per-op' | 'stage-summary' | 'general';
+    stage?: string;
+    opName?: string;
+    opKey?: string;
+    equipCounts?: Map<string, number>;
+    summaryBody?: string;
+  }
+
+  const parsed: ParsedTip[] = cleanedLines.map(line => {
+    for (const phase of sortedPhaseNames) {
+      const perOpRe = new RegExp(`^${escapeRegExp(phase)}\\s*·\\s*([^：:]+?)\\s*[：:]\\s*(.+)$`);
+      const mPerOp = perOpRe.exec(line);
+      if (mPerOp) {
+        const opName = mPerOp[1].trim();
+        const equipsStr = mPerOp[2].trim();
+        if (opName && equipsStr && !/[；;。]/.test(opName) && !/[；;。：:]/.test(equipsStr)) {
+          const equipCounts = new Map<string, number>();
+          for (const tok of equipsStr.split(/[、,，+＋/／]+/).map(s => s.trim()).filter(Boolean)) {
+            equipCounts.set(tok, (equipCounts.get(tok) ?? 0) + 1);
+          }
+          if (equipCounts.size > 0) {
+            return {
+              line,
+              kind: 'per-op',
+              stage: phase,
+              opName,
+              opKey: normalizeOpKey(opName) || opName,
+              equipCounts,
+            };
+          }
+        }
+      }
+      const summaryRe = new RegExp(`^(?:【${escapeRegExp(phase)}】|\\[${escapeRegExp(phase)}\\]|${escapeRegExp(phase)})\\s*[：:]\\s*(.+)$`);
+      const mSummary = summaryRe.exec(line);
+      if (mSummary) {
+        return {
+          line,
+          kind: 'stage-summary',
+          stage: phase,
+          summaryBody: mSummary[1].trim(),
+        };
+      }
+    }
+
+    const fallbackPerOp = /^(.+?)\s+·\s+([^：:]+?)\s*[：:]\s*(.+)$/.exec(line);
+    if (fallbackPerOp) {
+      const stage = fallbackPerOp[1].trim();
+      const opName = fallbackPerOp[2].trim();
+      const equipsStr = fallbackPerOp[3].trim();
+      if (stage && opName && equipsStr && !/[；;。]/.test(opName) && !/[；;。：:]/.test(equipsStr)) {
+        const equipCounts = new Map<string, number>();
+        for (const tok of equipsStr.split(/[、,，+＋/／]+/).map(s => s.trim()).filter(Boolean)) {
+          equipCounts.set(tok, (equipCounts.get(tok) ?? 0) + 1);
+        }
+        if (equipCounts.size > 0) {
+          return {
+            line,
+            kind: 'per-op',
+            stage,
+            opName,
+            opKey: normalizeOpKey(opName) || opName,
+            equipCounts,
+          };
+        }
+      }
+    }
+
+    return { line, kind: 'general', summaryBody: line };
+  });
+
+  const stageSummaryBodies = new Map<string, string[]>();
+  const generalSummaryBodies: string[] = [];
+  const perOpDistinctEquipByOp = new Map<string, Set<string>>();
+  const knownOpsMap = new Map<string, { name: string; key: string }>();
+
+  for (const name of knownStageOpNames) {
+    const clean = name.trim();
+    if (!clean) continue;
+    const key = normalizeOpKey(clean) || clean;
+    if (!knownOpsMap.has(key)) knownOpsMap.set(key, { name: clean, key });
+  }
+  for (const item of parsed) {
+    if (item.kind === 'per-op' && item.opName && item.opKey && item.equipCounts) {
+      if (!knownOpsMap.has(item.opKey)) knownOpsMap.set(item.opKey, { name: item.opName, key: item.opKey });
+      const sig = [...item.equipCounts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `${k}*${v}`).join('|');
+      const set = perOpDistinctEquipByOp.get(item.opKey) ?? new Set<string>();
+      set.add(sig);
+      perOpDistinctEquipByOp.set(item.opKey, set);
+    } else if (item.kind === 'stage-summary' && item.stage && item.summaryBody) {
+      const list = stageSummaryBodies.get(item.stage) ?? [];
+      list.push(item.summaryBody);
+      stageSummaryBodies.set(item.stage, list);
+    } else if (item.kind === 'general' && item.summaryBody) {
+      generalSummaryBodies.push(item.summaryBody);
+    }
+  }
+
+  const knownOps = [...knownOpsMap.values()];
+  const stageOpSegments = new Map<string, Map<string, string>>();
+  for (const [stage, bodies] of stageSummaryBodies) {
+    stageOpSegments.set(stage, extractOperatorSegments(bodies.join('；'), knownOps));
+  }
+  const generalOpSegments = generalSummaryBodies.length > 0
+    ? extractOperatorSegments(generalSummaryBodies.join('；'), knownOps)
+    : new Map<string, string>();
+
+  return parsed
+    .filter(item => {
+      if (item.kind !== 'per-op' || !item.stage || !item.opKey || !item.equipCounts) return true;
+      const sameStageSeg = stageOpSegments.get(item.stage)?.get(item.opKey);
+      if (sameStageSeg && segmentCoversEquips(sameStageSeg, item.equipCounts)) {
+        return false;
+      }
+      if ((perOpDistinctEquipByOp.get(item.opKey)?.size ?? 0) <= 1) {
+        const generalSeg = generalOpSegments.get(item.opKey);
+        if (generalSeg && segmentCoversEquips(generalSeg, item.equipCounts)) {
+          return false;
+        }
+      }
+      return true;
+    })
+    .map(item => item.line);
+}
 
 interface RoundTimelineRow {
   round: number;
@@ -426,6 +669,18 @@ export function WebCompDetailView({
   const hasSubstantialGuideBody = Boolean(cleanHighlight) || comp.equipmentTips.some(t => t.trim().length > 0);
   const showLoadoutLine = Boolean(rawLoadout) && !(rawLoadout === GENERIC_LOADOUT_FALLBACK && hasSubstantialGuideBody);
   const showHighlightLine = Boolean(cleanHighlight) && (!showLoadoutLine || cleanHighlight !== rawLoadout);
+  const dedupedEquipmentTips = useMemo(() => {
+    const phaseNames = comp.phases.map(p => p.phaseName);
+    const stageOpNames = comp.phases.flatMap(p => [
+      ...p.fieldOperators.map(op => op.name),
+      ...p.benchOperators.map(op => op.name),
+    ]);
+    const shownHeaders = [
+      ...(showLoadoutLine ? [rawLoadout] : []),
+      ...(showHighlightLine ? [cleanHighlight] : []),
+    ];
+    return deduplicateEquipmentTips(comp.equipmentTips, phaseNames, stageOpNames, shownHeaders);
+  }, [cleanHighlight, comp.equipmentTips, comp.phases, rawLoadout, showHighlightLine, showLoadoutLine]);
 
   const isLocalOnly = comp.sourceKind === 'custom' && !comp.cloudCompId;
   const isOfficialPlaza = comp.sourceKind === 'plaza' && isOfficialPlazaComp(comp);
@@ -831,10 +1086,10 @@ export function WebCompDetailView({
               </div>
             )}
 
-            {comp.equipmentTips.length > 0 && (
+            {dedupedEquipmentTips.length > 0 && (
               <ul className="wd-actions-list">
-                {comp.equipmentTips.map((tip, idx) => (
-                  <li key={idx}><EquipmentText text={stripMarkdownBold(tip)} /></li>
+                {dedupedEquipmentTips.map((tip, idx) => (
+                  <li key={idx}><EquipmentText text={tip} /></li>
                 ))}
               </ul>
             )}
@@ -850,7 +1105,7 @@ export function WebCompDetailView({
                 {generatedInfo && (
                   <button
                     type="button"
-                    className="d-button d-small"
+                    className="d-button d-small d-primary"
                     onClick={() => downloadPngBlob(generatedInfo.pngBlob, buildInfographicFilename(comp.title))}
                   >
                     <Download size={13} />
@@ -859,7 +1114,7 @@ export function WebCompDetailView({
                 )}
                 <button
                   type="button"
-                  className="d-button d-small d-primary"
+                  className={effectiveInfographicUrl ? 'd-button d-small wd-infographic-regen-btn' : 'd-button d-small d-primary'}
                   disabled={genBusy}
                   onClick={() => void handleGenerateInfographic()}
                 >

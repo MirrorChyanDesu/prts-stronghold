@@ -748,15 +748,18 @@ export function WebLineupEditor({
 
   useEffect(() => {
     if (modal !== 'share-export' || !shareExportData) return;
-    const selectAll = () => {
+    const syncAndSelectAll = () => {
       const el = shareExportTextareaRef.current;
       if (!el) return;
+      el.style.height = 'auto';
+      const nextHeight = Math.min(Math.max(el.scrollHeight + 4, 136), 280);
+      el.style.height = `${nextHeight}px`;
       el.focus({ preventScroll: true });
       el.select();
       el.setSelectionRange(0, el.value.length);
     };
-    selectAll();
-    const raf = window.requestAnimationFrame(selectAll);
+    syncAndSelectAll();
+    const raf = window.requestAnimationFrame(syncAndSelectAll);
     return () => window.cancelAnimationFrame(raf);
   }, [modal, shareExportData]);
 
@@ -2830,8 +2833,8 @@ export function WebLineupEditor({
           </p>
           <textarea
             ref={shareExportTextareaRef}
-            className="w-textarea wp-share-textarea"
-            rows={5}
+            className="w-textarea wp-share-textarea wp-share-textarea-readonly"
+            rows={6}
             readOnly
             autoFocus
             aria-label="导出的阵容分享码"
