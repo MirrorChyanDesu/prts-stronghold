@@ -28,7 +28,7 @@ description: >-
    - 将新签名条目与第 1 步锁定的其余版本条目合并后 `PUT /v1/admin/manifest`（仅写入 `uiByNative`，顶层 `ui`、`native`、`data` 均置 `null` 避免跨底壳串版）。
    - **一键熔断应急预案**：遇阿里云 OSS 异常刷流可在控制台开启 Bucket「阻止公共访问」（返回 HTTP `403`），客户端自动熔断并无缝回退 `ui.url` 完成热更。
 5. **端到端闭环校验与复位**：
-   - 轮询请求 `3.1.2` / `3.0.1` / `3.0.0` 线上 manifest（先带时间戳验源站落库，**再额外请求一次客户端同款无 `_t` / 无 `channel` 地址 `GET /v1/manifest.json?product=<p>&platform=<pl>&native=<ver>` 确认 EdgeOne `max-age=60` 边缘缓存已刷新为新补丁号后再通知用户点检查更新**），断言目标通道与保留通道的 `version`、`min/maxNativeVersion`、`sha256`、`signature`、`mirrorUrls` 及 `native === null`；
+   - 轮询请求 `3.1.2` / `3.0.1` / `3.0.0` 线上 manifest（先带时间戳验源站落库，**再必须使用 `curl.exe --noproxy "*" -4` 直连国内 EdgeOne 节点请求客户端同款无 `_t` / 无 `channel` 地址 `GET /v1/manifest.json?product=<p>&platform=<pl>&native=<ver>`，禁止只经本机代理验海外 POP，确认直连 `EO-Cache-Status` 已刷新为新补丁号后再通知用户点检查更新**），断言目标通道与保留通道的 `version`、`min/maxNativeVersion`、`sha256`、`signature`、`mirrorUrls` 及 `native === null`；
    - 实包下载新 `ui.url`（带 `-D` 响应头），断言字节长度、`sha256` 完全一致且 `x-prts-asset-origin: kv`，并核验 OSS 返回 `ok: true` 与 `acceptRanges: bytes`；
    - 若期间构建过 `telemetry`，末尾必须执行 `npm run build` 使 `dist/` 停留在 `stronghold`，清理 `work/hot-patches/` 临时包，并同步更新 `docs/HANDOFF.md` 推送 `origin/main`。
 
