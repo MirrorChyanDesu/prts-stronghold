@@ -36,7 +36,7 @@
     "splashTitle": "卫戍协议战术终端 · PRTS Stronghold",
     "splashAccent": "#FFE600",
     "builtinMinUiByNative": {
-      "3.1.2": "3.1.2-p19"
+      "3.1.2": "3.1.2-p24"
     }
   },
   "android": {
