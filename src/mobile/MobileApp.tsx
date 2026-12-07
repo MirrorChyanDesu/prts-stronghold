@@ -1282,18 +1282,10 @@ export default function MobileApp() {
                 <button
                   type="button"
                   className={`m-ov-tool-btn${hudPrefs.widePanel ? ' is-active' : ''}`}
-                  title="切换窄窗 47% / 宽窗 74%"
+                  title="切换侧边抽屉宽度（窄窗 / 宽窗）"
                   onClick={handleToggleWidePanel}
                 >
-                  {hudPrefs.widePanel ? '⤡ 窄窗 74%' : '⤢ 宽窗 47%'}
-                </button>
-                <button
-                  type="button"
-                  className="m-ov-tool-btn"
-                  title="切换右缘 6dp 隐形滑条 / 经典 48dp 悬浮球"
-                  onClick={handleToggleLegacyBall}
-                >
-                  {hudPrefs.legacyBall ? '48dp球' : '右缘6dp'}
+                  {hudPrefs.widePanel ? '窄窗' : '宽窗'}
                 </button>
                 <button
                   type="button"
@@ -1303,29 +1295,13 @@ export default function MobileApp() {
                 >
                   {hudPrefs.alphaPct}%
                 </button>
-                <button
-                  type="button"
-                  className="m-ov-tool-btn"
-                  title="切换顶边丝带停靠位（顶中 / 顶右 / 顶左）"
-                  onClick={handleCycleDock}
-                >
-                  {HUD_DOCK_LABELS[hudPrefs.dock]}
-                </button>
               </>
             )}
             <button
               type="button"
-              className="m-ov-tool-btn"
-              title={`当前主题：${getTerminalThemeMeta(themeId).label}，点击切换四套终端主题`}
-              onClick={() => handleSelectTheme(nextTerminalTheme(themeId))}
-            >
-              主题
-            </button>
-            <button
-              type="button"
               className="m-ov-tool-btn m-ov-tool-icon"
-              aria-label="打开终端菜单（字号、账号、副屏与热更新）"
-              title="字号与更多设置"
+              aria-label="打开终端菜单（主题、字号、丝带停靠与悬浮入口设置）"
+              title="主题、字号、丝带停靠与更多设置"
               onClick={() => setSysMenuOpen(true)}
             >
               <SlidersHorizontal size={12} />
@@ -1337,7 +1313,7 @@ export default function MobileApp() {
                 title="收起侧边抽屉回到顶边丝带"
                 onClick={handleCollapseDrawer}
               >
-                × 收起
+                收起
               </button>
             )}
           </div>
@@ -1481,7 +1457,7 @@ export default function MobileApp() {
               <p className="m-muted">点左上角金色「选择本局阵容 ⇄ 换阵」或下方快捷推荐即可进入全流程跟打，也可切「漏兜·DPS」看 4 席实况。</p>
               <div className="m-ov-empty-actions">
                 <button type="button" className="m-ov-picker-ocr" onClick={handleOverlayScanCovenants}>
-                  <Camera size={12} /> 📷 扫盟约识别本局
+                  <Camera size={12} /> 扫盟约识别本局
                 </button>
                 <button type="button" className="m-ov-inline-cta" onClick={() => setOvPickerOpen(true)}>
                   打开换阵搜索
@@ -2283,6 +2259,15 @@ export default function MobileApp() {
                   </button>
                   <button type="button" aria-pressed={hudPrefs.leftStyle === 'frosted'} onClick={() => handleSelectLeftStyle('frosted')}>
                     磨砂卡片
+                  </button>
+                </div>
+                <div className="m-ov-comp-ctrl-group">
+                  <span>呼出方式</span>
+                  <button type="button" aria-pressed={!hudPrefs.legacyBall} onClick={() => { if (hudPrefs.legacyBall) handleToggleLegacyBall(); }}>
+                    右缘贴边滑条
+                  </button>
+                  <button type="button" aria-pressed={hudPrefs.legacyBall} onClick={() => { if (!hudPrefs.legacyBall) handleToggleLegacyBall(); }}>
+                    经典悬浮球
                   </button>
                 </div>
               </div>

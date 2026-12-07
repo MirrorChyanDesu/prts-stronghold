@@ -539,7 +539,7 @@ test('HUD 2.0 悬浮抽屉按 ?overlay=1 严格隔离、3.1.2 能力位门控与
     enterStrip: () => {},
   };
 
-  // 2. ?mobile=1&overlay=1 + 3.1.2 bridge -> 展示金色换阵胶囊、5 页签与 3.1.2 原生按钮
+  // 2. ?mobile=1&overlay=1 + 3.1.2 bridge -> 展示战术换阵顶栏、5 页签与精简 3.1.2 原生按钮（零开发术语）
   const v2Html = withEnv('?mobile=1&overlay=1', fullV2Bridge, null, () => renderToStaticMarkup(createElement(MobileApp)));
   assert.match(v2Html, /is-overlay-hud-v2/);
   assert.match(v2Html, /⇄ 换阵/);
@@ -548,19 +548,17 @@ test('HUD 2.0 悬浮抽屉按 ?overlay=1 严格隔离、3.1.2 能力位门控与
   assert.match(v2Html, /出装/);
   assert.match(v2Html, /站位·全程/);
   assert.match(v2Html, /漏兜·DPS/);
-  assert.match(v2Html, /⤢ 宽窗 47%/);
-  assert.match(v2Html, /右缘6dp/);
+  assert.match(v2Html, />宽窗</);
   assert.match(v2Html, /100%/);
-  assert.match(v2Html, /顶中/);
-  assert.match(v2Html, /× 收起/);
+  assert.match(v2Html, />收起</);
+  assert.doesNotMatch(v2Html, /右缘6dp/);
 
   // 3. ?mobile=1&overlay=1 + 3.0.1 旧壳 bridge -> 保留换阵与 5 页签，自动隐藏 3.1.2 专属按钮
   const legacyHtml = withEnv('?mobile=1&overlay=1', legacy301Bridge, null, () => renderToStaticMarkup(createElement(MobileApp)));
   assert.match(legacyHtml, /⇄ 换阵/);
   assert.match(legacyHtml, /本回合跟打/);
-  assert.match(legacyHtml, /× 收起/);
-  assert.doesNotMatch(legacyHtml, /⤢ 宽窗 47%/);
-  assert.doesNotMatch(legacyHtml, /右缘6dp/);
+  assert.match(legacyHtml, />收起</);
+  assert.doesNotMatch(legacyHtml, />宽窗</);
 
   // 4. 非悬浮窗主 App (?mobile=1) 即使注入 3.1.2 PRTSOverlay，也严禁渲染悬浮抽屉壳
   const mainAppHtml = withEnv('?mobile=1', fullV2Bridge, null, () => renderToStaticMarkup(createElement(MobileApp)));
