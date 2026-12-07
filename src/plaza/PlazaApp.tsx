@@ -59,8 +59,8 @@ import {
   filterAndSortEvaluations,
   loadFavoriteCompIds,
   resolveCompSourceKind,
+  saveFavoriteCompIds,
   toggleCompSourceFilter,
-  toggleFavoriteCompId,
   type CompSortMode,
   type CompSourceFilterState,
   type CompSourceTag,
@@ -91,6 +91,13 @@ import {
   type PlazaSession,
 } from '../shared/plazaApi';
 import type { PlazaCacheState } from '../shared/plazaSyncStore';
+import {
+  applyOptimisticFavoriteCache,
+  reconcileSyncedCacheWithFavoriteGuards,
+  restoreFavoriteCacheSnapshot,
+  setLocalFavoriteInList,
+  type FavoriteMutationGuard,
+} from './plazaFavoriteSync';
 import {
   LiveTelemetryHudPreview,
   PlazaBootOverlay,
@@ -142,6 +149,14 @@ const EMPTY_PLAZA_CACHE: PlazaCacheState = {
   likedIds: [],
   favoritedIds: [],
 };
+
+type VotePlazaCompWithActive = (
+  token: string,
+  compId: string,
+  kind: 'upvote' | 'favorite' | 'report',
+  desiredActive?: boolean,
+) => ReturnType<typeof votePlazaComp>;
+const callVotePlazaComp = votePlazaComp as VotePlazaCompWithActive;
 
 const HOME_FALLBACK_CATALOG = {
   seasonId: HOME_CATALOG_SUMMARY.seasonId,
@@ -491,11 +506,24 @@ export function PlazaApp() {
   const [noticeDismissed, setNoticeDismissed] = useState<boolean>(readAnnouncementDismissed);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
+  const plazaCacheRef = useRef<PlazaCacheState>(plazaCache);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncAlertDismissed, setSyncAlertDismissed] = useState(false);
   const [savedLocalLineups, setSavedLocalLineups] = useState<WorkshopLineup[]>(() => loadSavedWorkshopLineups());
   const [localFavorites, setLocalFavorites] = useState<string[]>(() => loadFavoriteCompIds());
+  const localFavoritesRef = useRef<string[]>(localFavorites);
+  const favoriteSeqRef = useRef(0);
+  const favoriteGuardRef = useRef<Map<string, FavoriteMutationGuard>>(new Map());
+  const favoriteChainRef = useRef<Map<string, Promise<void>>>(new Map());
+
+  useEffect(() => {
+    plazaCacheRef.current = plazaCache;
+  }, [plazaCache]);
+
+  useEffect(() => {
+    localFavoritesRef.current = localFavorites;
+  }, [localFavorites]);
 
   // Home Hero & Pulse State
   const [heroConsoleTab, setHeroConsoleTab] = useState<'ban' | 'telemetry'>('ban');
@@ -810,14 +838,32 @@ export function PlazaApp() {
     return () => window.removeEventListener('popstate', onPop);
   }, [triggerTransitionRule]);
 
+  const applySyncedPlazaCache = useCallback((
+    synced: PlazaCacheState,
+    syncMod: typeof import('../shared/plazaSyncStore'),
+    syncStartedAt: number,
+  ) => {
+    const { cache, patched } = reconcileSyncedCacheWithFavoriteGuards(
+      synced,
+      favoriteGuardRef.current,
+      syncStartedAt,
+    );
+    plazaCacheRef.current = cache;
+    setPlazaCache(cache);
+    if (patched) {
+      void syncMod.saveCachedPlazaState(cache);
+    }
+  }, []);
+
   const refreshPlaza = useCallback(async (forceFull = false, tokenOverride?: string | null) => {
     const token = tokenOverride !== undefined ? tokenOverride : plazaSession?.token;
     setSyncing(true);
     try {
       const syncMod = plazaSyncMod ?? await loadPlazaSyncStoreModule();
       setPlazaSyncMod(prev => prev ?? syncMod);
+      const syncStartedAt = Date.now();
       const next = await syncMod.syncPlazaCacheIncremental({ token, forceFull });
-      setPlazaCache(next);
+      applySyncedPlazaCache(next, syncMod, syncStartedAt);
       setSyncError(null);
       setSyncAlertDismissed(false);
     } catch (err) {
@@ -826,19 +872,21 @@ export function PlazaApp() {
     } finally {
       setSyncing(false);
     }
-  }, [plazaSession?.token, plazaSyncMod]);
+  }, [applySyncedPlazaCache, plazaSession?.token, plazaSyncMod]);
 
   useEffect(() => {
     let cancelled = false;
     void loadPlazaSyncStoreModule().then(syncMod => {
       if (cancelled) return;
       setPlazaSyncMod(() => syncMod);
+      const cacheLoadStartedAt = Date.now();
       void syncMod.loadCachedPlazaState().then(cached => {
-        if (!cancelled) setPlazaCache(cached);
+        if (!cancelled) applySyncedPlazaCache(cached, syncMod, cacheLoadStartedAt);
         if (!cancelled) setSyncing(true);
+        const syncStartedAt = Date.now();
         void syncMod.syncPlazaCacheIncremental({ token: loadStoredPlazaSession()?.token }).then(synced => {
           if (!cancelled) {
-            setPlazaCache(synced);
+            applySyncedPlazaCache(synced, syncMod, syncStartedAt);
             setSyncError(null);
             setSyncAlertDismissed(false);
           }
@@ -1207,22 +1255,126 @@ export function PlazaApp() {
   }, []);
 
   const handleToggleFavorite = useCallback((compId: string) => {
-    setLocalFavorites(toggleFavoriteCompId(compId));
-    if (!plazaSession?.token || compId.startsWith('workshop-')) return;
-    void votePlazaComp(plazaSession.token, compId, 'favorite').then(async res => {
-      const syncMod = plazaSyncMod ?? await loadPlazaSyncStoreModule();
-      setPlazaCache(prev => {
-        const next = syncMod.applyLocalPlazaVotePatch(prev, compId, {
-          kind: 'favorite',
-          active: res.active,
+    const prevLocal = localFavoritesRef.current;
+    const prevCache = plazaCacheRef.current;
+    const prevLocalHas = prevLocal.includes(compId);
+    const token = plazaSession?.token;
+    const prevCloudHas = Boolean(token && prevCache.favoritedIds.includes(compId));
+    const desiredActive = !(prevLocalHas || prevCloudHas);
+    const prevFavoriteCount = prevCache.itemsById[compId]?.favoriteCount;
+
+    const nextLocal = saveFavoriteCompIds(setLocalFavoriteInList(prevLocal, compId, desiredActive));
+    localFavoritesRef.current = nextLocal;
+    setLocalFavorites(nextLocal);
+
+    if (!token || compId.startsWith('workshop-')) return;
+
+    const optimisticCache = applyOptimisticFavoriteCache(prevCache, compId, desiredActive);
+    plazaCacheRef.current = optimisticCache;
+    setPlazaCache(prev => {
+      const next = applyOptimisticFavoriteCache(prev, compId, desiredActive);
+      plazaCacheRef.current = next;
+      return next;
+    });
+
+    const reqSeq = ++favoriteSeqRef.current;
+    if (prevCloudHas === desiredActive) {
+      favoriteGuardRef.current.set(compId, {
+        desired: desiredActive,
+        seq: reqSeq,
+        inFlight: false,
+        mutatedAt: Date.now(),
+        favoriteCount: prevFavoriteCount,
+      });
+      return;
+    }
+
+    const optimisticFavoriteCount = optimisticCache.itemsById[compId]?.favoriteCount;
+    favoriteGuardRef.current.set(compId, {
+      desired: desiredActive,
+      seq: reqSeq,
+      inFlight: true,
+      mutatedAt: Date.now(),
+      favoriteCount: optimisticFavoriteCount,
+    });
+
+    const prevChain = favoriteChainRef.current.get(compId) ?? Promise.resolve();
+    const nextChain = prevChain.catch(() => {}).then(async () => {
+      if (favoriteGuardRef.current.get(compId)?.seq !== reqSeq) return;
+      try {
+        const res = await callVotePlazaComp(token, compId, 'favorite', desiredActive);
+        const syncMod = plazaSyncMod ?? await loadPlazaSyncStoreModule();
+        setPlazaSyncMod(prev => prev ?? syncMod);
+        if (favoriteGuardRef.current.get(compId)?.seq !== reqSeq) return;
+
+        const syncedLocal = saveFavoriteCompIds(
+          setLocalFavoriteInList(localFavoritesRef.current, compId, res.active),
+        );
+        localFavoritesRef.current = syncedLocal;
+        setLocalFavorites(syncedLocal);
+
+        setPlazaCache(prev => {
+          const next = syncMod.applyLocalPlazaVotePatch(prev, compId, {
+            kind: 'favorite',
+            active: res.active,
+            likeCount: res.likeCount,
+            favoriteCount: res.favoriteCount,
+          });
+          plazaCacheRef.current = next;
+          void syncMod.saveCachedPlazaState(next);
+          return next;
+        });
+        setDirectLoadedComp(prev =>
+          prev && prev.id === compId
+            ? { ...prev, likeCount: res.likeCount, favoriteCount: res.favoriteCount }
+            : prev,
+        );
+        favoriteGuardRef.current.set(compId, {
+          desired: res.active,
+          seq: reqSeq,
+          inFlight: false,
+          mutatedAt: Date.now(),
           likeCount: res.likeCount,
           favoriteCount: res.favoriteCount,
         });
-        void syncMod.saveCachedPlazaState(next);
-        return next;
-      });
-    }).catch(() => {});
-  }, [plazaSession?.token, plazaSyncMod]);
+      } catch (err) {
+        if (favoriteGuardRef.current.get(compId)?.seq !== reqSeq) return;
+        favoriteGuardRef.current.delete(compId);
+
+        const rolledBackLocal = saveFavoriteCompIds(
+          setLocalFavoriteInList(localFavoritesRef.current, compId, prevLocalHas),
+        );
+        localFavoritesRef.current = rolledBackLocal;
+        setLocalFavorites(rolledBackLocal);
+
+        const syncMod = plazaSyncMod ?? await loadPlazaSyncStoreModule().catch(() => null);
+        if (syncMod) {
+          setPlazaSyncMod(prev => prev ?? syncMod);
+        }
+        setPlazaCache(prev => {
+          const restored = restoreFavoriteCacheSnapshot(prev, compId, prevCloudHas, prevFavoriteCount);
+          plazaCacheRef.current = restored;
+          if (syncMod) {
+            void syncMod.saveCachedPlazaState(restored);
+          }
+          return restored;
+        });
+
+        if (err instanceof PlazaApiError && err.status === 401) {
+          saveStoredPlazaSession(null);
+          setPlazaSession(null);
+          notify('登录状态已过期，请重新登录后同步收藏');
+        } else {
+          notify(err instanceof Error && err.message ? `收藏同步失败：${err.message}` : '收藏操作失败，请检查网络后重试');
+        }
+      }
+    }).finally(() => {
+      if (favoriteChainRef.current.get(compId) === nextChain) {
+        favoriteChainRef.current.delete(compId);
+      }
+    });
+    favoriteChainRef.current.set(compId, nextChain);
+  }, [notify, plazaSession?.token, plazaSyncMod]);
 
   const handleToggleLike = useCallback((compId: string) => {
     if (!plazaSession?.token) {
@@ -1230,8 +1382,10 @@ export function PlazaApp() {
       return;
     }
     if (compId.startsWith('workshop-')) return;
-    void votePlazaComp(plazaSession.token, compId, 'upvote').then(async res => {
+    const desiredActive = !plazaCacheRef.current.likedIds.includes(compId);
+    void callVotePlazaComp(plazaSession.token, compId, 'upvote', desiredActive).then(async res => {
       const syncMod = plazaSyncMod ?? await loadPlazaSyncStoreModule();
+      setPlazaSyncMod(prev => prev ?? syncMod);
       setPlazaCache(prev => {
         const next = syncMod.applyLocalPlazaVotePatch(prev, compId, {
           kind: 'upvote',
@@ -1239,11 +1393,25 @@ export function PlazaApp() {
           likeCount: res.likeCount,
           favoriteCount: res.favoriteCount,
         });
+        plazaCacheRef.current = next;
         void syncMod.saveCachedPlazaState(next);
         return next;
       });
-    }).catch(() => {});
-  }, [plazaSession?.token, plazaSyncMod]);
+      setDirectLoadedComp(prev =>
+        prev && prev.id === compId
+          ? { ...prev, likeCount: res.likeCount, favoriteCount: res.favoriteCount }
+          : prev,
+      );
+    }).catch(err => {
+      if (err instanceof PlazaApiError && err.status === 401) {
+        saveStoredPlazaSession(null);
+        setPlazaSession(null);
+        notify('登录状态已过期，请重新登录后再点赞');
+      } else {
+        notify(err instanceof Error && err.message ? `点赞失败：${err.message}` : '点赞操作失败，请检查网络后重试');
+      }
+    });
+  }, [notify, plazaSession?.token, plazaSyncMod]);
 
   const closeShareExportModal = useCallback(() => {
     setShareExportModal(null);
@@ -3203,6 +3371,8 @@ export function PlazaApp() {
             session={plazaSession}
             hint={authModal.hint}
             onSessionChange={next => {
+              favoriteGuardRef.current.clear();
+              favoriteChainRef.current.clear();
               setPlazaSession(next);
               void refreshPlaza(true, next?.token ?? null);
             }}

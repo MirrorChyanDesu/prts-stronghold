@@ -620,6 +620,53 @@ test('R2 media upload validates magic bytes, deduplicates by sha256, serves immu
   assert.equal(r2Map.size, 0);
 });
 
+test('Comp votes accept idempotent target states, preserve legacy toggles, and keep reports active', async (t) => {
+  const { send, db } = sqlitePlazaFixture();
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    sentEmails.push({ text: new URLSearchParams(init.body).get('TextBody') });
+    return Response.json({ EnvId: 'ok' });
+  });
+  const voter = await registerTestUser(send, db, 'vote@qq.com', '投票玩家', sentEmails);
+  const headers = { Authorization: `Bearer ${voter.token}` };
+  const created = await send('/v1/comps', {
+    method: 'POST', headers, body: JSON.stringify({ lineup: makeValidLineup() }),
+  });
+  assert.equal(created.status, 201);
+  const compId = (await created.json()).item.id;
+  const vote = (body) => send(`/v1/comps/${compId}/vote`, {
+    method: 'POST', headers, body: JSON.stringify(body),
+  });
+
+  for (const [kind, countField] of [['favorite', 'favoriteCount'], ['upvote', 'likeCount']]) {
+    // Start with no cloud vote, then retry both setting and clearing a vote.
+    for (const active of [false, false, true, true, false, false]) {
+      const response = await vote({ kind, active });
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.equal(result.active, active);
+      assert.equal(result[countField], Number(active));
+    }
+    for (const expectedActive of [true, false]) {
+      const response = await vote({ kind });
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.equal(result.active, expectedActive);
+      assert.equal(result[countField], Number(expectedActive));
+    }
+  }
+  for (const active of ['true', 1, null]) {
+    const response = await vote({ kind: 'favorite', active });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, 'invalid_vote_active');
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await vote({ kind: 'report', active: false });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).active, true);
+  }
+});
+
 test('Comps plaza enforces shared schema validation, incremental sync, votes/reports, and 30-min comment cooldown + sorting + soft/hard delete', async (t) => {
   const { send, db } = sqlitePlazaFixture();
   const sentEmails = [];

@@ -1233,6 +1233,10 @@ export async function handleVoteComp(request, env, compId, ctx = null) {
   if (!['upvote', 'favorite', 'report'].includes(kind)) {
     return json({ error: 'invalid_vote_kind', message: '无效的操作类型' }, 400);
   }
+  if (parsed.data?.active !== undefined && typeof parsed.data.active !== 'boolean') {
+    return json({ error: 'invalid_vote_active', message: '无效的目标状态参数' }, 400);
+  }
+  const desiredActive = typeof parsed.data?.active === 'boolean' ? parsed.data.active : null;
 
   const comp = await env.DB.prepare(`SELECT id, season_id, status FROM comps WHERE id = ?`).bind(compId).first();
   if (!comp || comp.status !== 'visible') {
@@ -1243,6 +1247,12 @@ export async function handleVoteComp(request, env, compId, ctx = null) {
     if (kind === 'report') {
       await env.DB.prepare('INSERT OR IGNORE INTO comp_votes (comp_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
         .bind(compId, user.id, 'report', nowIso()).run();
+    } else if (desiredActive === true) {
+      await env.DB.prepare('INSERT OR IGNORE INTO comp_votes (comp_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
+        .bind(compId, user.id, kind, nowIso()).run();
+    } else if (desiredActive === false) {
+      await env.DB.prepare('DELETE FROM comp_votes WHERE comp_id = ? AND voter_id = ? AND kind = ?')
+        .bind(compId, user.id, kind).run();
     } else {
       const ins = await env.DB.prepare('INSERT OR IGNORE INTO comp_votes (comp_id, voter_id, kind, created_at) VALUES (?, ?, ?, ?)')
         .bind(compId, user.id, kind, nowIso()).run();
