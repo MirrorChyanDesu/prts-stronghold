@@ -1443,6 +1443,9 @@ export default function HudStripApp({
 
   // ==================== PC HUD 2.0 (v9 Final · 3.1.2 Native Shell) ====================
   const [ribbonExpanded, setRibbonExpanded] = useState<boolean>(initialExpanded);
+  const [ribbonCardMounted, setRibbonCardMounted] = useState<boolean>(initialExpanded);
+  const [ribbonClosing, setRibbonClosing] = useState<boolean>(false);
+  const closeAnimTimerRef = useRef<number | null>(null);
   const [targetCatalogKind, setTargetCatalogKind] = useState<'operator' | 'equip'>('operator');
   const [targetTierFilter, setTargetTierFilter] = useState<number>(0);
   const [targetSearch, setTargetSearch] = useState<string>('');
@@ -1849,13 +1852,45 @@ export default function HudStripApp({
     }
   }, [hudApi, isGhostDrag, isRibbonV2, isSafeGpu, previewState]);
 
+  const setRibbonExpandedAnimated = (next: boolean) => {
+    if (closeAnimTimerRef.current !== null) {
+      window.clearTimeout(closeAnimTimerRef.current);
+      closeAnimTimerRef.current = null;
+    }
+    if (next) {
+      setRibbonClosing(false);
+      setRibbonCardMounted(true);
+      setRibbonExpanded(true);
+      return;
+    }
+    setRibbonExpanded(false);
+    if (previewState || typeof window === 'undefined') {
+      setRibbonClosing(false);
+      setRibbonCardMounted(false);
+      return;
+    }
+    setRibbonClosing(true);
+    closeAnimTimerRef.current = window.setTimeout(() => {
+      closeAnimTimerRef.current = null;
+      setRibbonClosing(false);
+      setRibbonCardMounted(false);
+    }, 155);
+  };
+
+  useEffect(() => () => {
+    if (closeAnimTimerRef.current !== null) {
+      window.clearTimeout(closeAnimTimerRef.current);
+      closeAnimTimerRef.current = null;
+    }
+  }, []);
+
   // Esc collapses expanded card in HUD 2.0
   useEffect(() => {
     if (!isRibbonV2 || !ribbonExpanded) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        setRibbonExpanded(false);
+        setRibbonExpandedAnimated(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1864,7 +1899,7 @@ export default function HudStripApp({
     };
   }, [isRibbonV2, ribbonExpanded]);
 
-  // HUD 2.0 tight window sizing (window strictly hugs visible HUD shell, so cursor clicks & drags immediately on pixel 1;
+  // HUD 2.0 unified-width tight window sizing (identical width collapsed & expanded so buttons never shift;
   // click-through is enabled ONLY during in-game operator ghost-drag or explicit manual lock)
   useEffect(() => {
     if (!isRibbonV2 || previewState || isSafeGpu || !hudApi || !state.open) return;
@@ -1873,15 +1908,13 @@ export default function HudStripApp({
     const syncRibbonBoundsAndHit = () => {
       const sRect = shellRef.current?.getBoundingClientRect() ?? ribbonRef.current?.getBoundingClientRect();
       if (hasNativeContentHeight && sRect && sRect.height > 0) {
-        let targetH = Math.max(28, Math.ceil(sRect.height + 2));
-        let targetW = Math.max(320, Math.ceil(sRect.width + 2));
-        if (ribbonExpanded) {
-          const minExpandedW = isLiteBrand ? 560 : 660;
-          targetW = Math.max(targetW, minExpandedW);
+        const unifiedW = isLiteBrand ? 540 : 640;
+        let targetH = Math.max(30, Math.ceil(sRect.height + 2));
+        if (ribbonCardMounted) {
           targetH = Math.max(targetH, 120);
         }
-        const clampedW = Math.max(320, Math.min(760, targetW));
-        const clampedH = Math.max(28, Math.min(496, targetH));
+        const clampedW = Math.max(320, Math.min(760, unifiedW));
+        const clampedH = Math.max(30, Math.min(496, targetH));
         const key = `${clampedW}x${clampedH}`;
         if (key !== lastRibbonSizeKeyRef.current) {
           lastRibbonSizeKeyRef.current = key;
@@ -1921,6 +1954,7 @@ export default function HudStripApp({
     isRibbonV2,
     isSafeGpu,
     previewState,
+    ribbonCardMounted,
     ribbonExpanded,
     ribbonTab,
     state.open,
@@ -2668,7 +2702,7 @@ export default function HudStripApp({
                   userPinnedTabInBossRef.current = false;
                   setRibbonTab('telem');
                   setTelemSubView('dps');
-                  setRibbonExpanded(true);
+                  setRibbonExpandedAnimated(true);
                 }}
               >
                 {bossTeamData.bossEnemyId && <EnemyAvatar id={bossTeamData.bossEnemyId} size={16} />}
@@ -2713,7 +2747,7 @@ export default function HudStripApp({
                 {activeRibbonComp ? activeRibbonComp.title : '未锁阵 · 主窗选阵'}
               </span>
             ) : (
-              ribbonExpanded && <span className="d-hud-v2-lite-head">卫戍战报仪 · 实时战术遥测终端</span>
+              <span className="d-hud-v2-lite-head">卫戍战报仪 · 实时战术遥测终端</span>
             )}
 
             {!isLiteBrand && !ribbonExpanded && !isLiveBossRibbon && isLiveCombatLeakRibbon && (
@@ -2725,7 +2759,7 @@ export default function HudStripApp({
                 onClick={() => {
                   setRibbonTab('telem');
                   setTelemSubView('leak');
-                  setRibbonExpanded(true);
+                  setRibbonExpandedAnimated(true);
                 }}
               >
                 {leakData.totalLeaks > 0
@@ -2787,7 +2821,7 @@ export default function HudStripApp({
                   setRibbonTab('telem');
                   setTelemSubView('dps');
                 }
-                setRibbonExpanded(v => !v);
+                setRibbonExpandedAnimated(!ribbonExpanded);
               }}
             >
               {ribbonExpanded ? '收起 ▴' : (isLiveBossRibbon ? '首领战况 ▾' : isLiteBrand ? '战报/详情 ▾' : '阵容/详情 ▾')}
@@ -2806,11 +2840,11 @@ export default function HudStripApp({
             )}
           </div>
 
-          {/* Flush Full-Width PRTS Tactical Body */}
-          {ribbonExpanded && (
+          {/* Flush Full-Width PRTS Tactical Body with Mechanical Shutter Fold/Unfold Motion */}
+          {ribbonCardMounted && (
             <section
               ref={cardRef}
-              className={`d-hud-v2-card${isGhostDrag ? ' is-ghost-drag' : ''}`}
+              className={`d-hud-v2-card${ribbonClosing ? ' is-closing' : ' is-opening'}${isGhostDrag ? ' is-ghost-drag' : ''}`}
               data-testid="hud-v2-card"
               data-dock={dock}
             >
@@ -2898,7 +2932,7 @@ export default function HudStripApp({
               </div>
 
               {/* Full-Width PRTS Tactical Tab Body */}
-              <div className="d-hud-v2-body">
+              <div key={effectiveTabV2} className="d-hud-v2-body">
                 {effectiveTabV2 === 'intel' && isLiteBrand && (
                   <>
                     {renderTrackedDeckBox() ?? (

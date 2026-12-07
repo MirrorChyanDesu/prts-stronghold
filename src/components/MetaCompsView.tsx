@@ -272,8 +272,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
       return covs.some(label => matchedCovs.some(cov => label.includes(cov) || (cov === '协防干员' && label.includes('协防'))));
     });
   }, [difficulty, evaluations, favoriteSet, deferredSearchQuery, sequence, sortMode, sourceFilter]);
-  const COMP_PAGE_SIZE = 9;
-  const pageCount = Math.max(1, Math.ceil(filtered.length / COMP_PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / 6));
   const currentPage = Math.min(page, pageCount - 1);
   const activeComp = useMemo(
     () => (selectedCompId ? allComps.find(comp => comp.id === selectedCompId) : undefined)
@@ -833,7 +832,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
           onScroll={(e) => {
             if (stage === 'picker') pickerGridScrollRef.current = e.currentTarget.scrollTop;
           }}
-        >{filtered.slice(currentPage * COMP_PAGE_SIZE, currentPage * COMP_PAGE_SIZE + COMP_PAGE_SIZE).map((ev, index) => {
+        >{filtered.slice(currentPage * 6, currentPage * 6 + 6).map((ev, index) => {
           const comp = ev.comp;
           const meta = cardMetaByCompId.get(comp.id);
           const sourceKind = meta?.sourceKind ?? resolveCompSourceKind(comp);
@@ -862,7 +861,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
             }}
           >
             <div className="d-card-kicker">
-              <span className="d-card-rank-pill">TOP {currentPage * COMP_PAGE_SIZE + index + 1} · {comp.difficulty}</span>
+              <span className="d-card-rank-pill">TOP {currentPage * 6 + index + 1} · {comp.difficulty}</span>
               {resolveCompSequence(comp.seasonId) === 'seq0' && (
                 <em className="w-seq-pill is-seq0" style={{ fontStyle: 'normal' }} title="历史序列 0 归档公式（上个版本留存，部分干员与装备已在当前赛季调整）">序列 0 · 历史</em>
               )}
