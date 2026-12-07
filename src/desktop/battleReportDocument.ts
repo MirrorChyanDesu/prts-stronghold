@@ -60,7 +60,7 @@ function operatorIconHtml(
     return `<i class="${cls}" style="background-position:${pos}% 0" title="${html(name)}${golden ? '★' : ''}" aria-hidden="true"></i>`;
   }
   const clean = name.replace(/["“”'‘’「」『』]/g, '').trim();
-  const mono = clean.slice(0, 1) || '?';
+  const mono = Array.from(clean)[0] || '?';
   return `<i class="${cls} is-fallback" title="${html(name)}${golden ? '★' : ''}" aria-hidden="true">${html(mono)}</i>`;
 }
 

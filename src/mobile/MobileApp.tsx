@@ -1124,13 +1124,14 @@ export default function MobileApp() {
   const renderOverlayTelemBody = () => {
     const cap = captureSync.capture;
     const capRound = Math.max(1, Math.min(15, cap?.round || round || 1));
-    const capRounds = cap?.rounds ?? [];
+    const capRounds = Array.isArray(cap?.rounds) ? cap.rounds : [];
     const effRound = reportCum ? 0 : Math.max(1, Math.min(capRound, reportRound));
-    const baseSeats = cap?.seats ?? [];
+    const baseSeats = Array.isArray(cap?.seats) ? cap.seats : [];
     const dispSeats = reportCum || baseSeats.length === 0
       ? baseSeats
       : baseSeats.map(s => {
-          const cell = capRounds.find(r => r.round === effRound)?.seats.find(c => c.seat === s.seat);
+          const roundRec = capRounds.find(r => r.round === effRound);
+          const cell = (Array.isArray(roundRec?.seats) ? roundRec.seats : []).find(c => c.seat === s.seat);
           return {
             ...s,
             leaked: cell?.leaked ?? 0,
@@ -1898,13 +1899,14 @@ export default function MobileApp() {
           {(() => {
         const cap = captureSync.capture;
         const capRound = Math.max(1, Math.min(15, cap?.round || round || 1));
-        const capRounds = cap?.rounds ?? [];
+        const capRounds = Array.isArray(cap?.rounds) ? cap.rounds : [];
         const effRound = reportCum ? 0 : Math.max(1, Math.min(capRound, reportRound));
-        const baseSeats = cap?.seats ?? [];
+        const baseSeats = Array.isArray(cap?.seats) ? cap.seats : [];
         const dispSeats = reportCum || baseSeats.length === 0
           ? baseSeats
           : baseSeats.map(s => {
-              const cell = capRounds.find(r => r.round === effRound)?.seats.find(c => c.seat === s.seat);
+              const roundRec = capRounds.find(r => r.round === effRound);
+              const cell = (Array.isArray(roundRec?.seats) ? roundRec.seats : []).find(c => c.seat === s.seat);
               return {
                 ...s,
                 leaked: cell?.leaked ?? 0,
@@ -2001,7 +2003,7 @@ export default function MobileApp() {
                         <tr key={r.round}>
                           <td style={{ textAlign: 'left', fontWeight: 800, color: r.totalEscaped > 0 ? '#ff8080' : '#cbd5e1' }}>R{String(r.round).padStart(2, '0')}</td>
                           {baseSeats.map(s => {
-                            const cell = r.seats.find(x => x.seat === s.seat);
+                            const cell = (Array.isArray(r?.seats) ? r.seats : []).find(x => x.seat === s.seat);
                             if (!cell) {
                               return (
                                 <td key={s.seat} className="is-elim-cell" title="该回合已淘汰或缺席">

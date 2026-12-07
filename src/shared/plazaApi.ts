@@ -126,14 +126,42 @@ export function loadStoredPlazaSession(): PlazaSession | null {
     if (typeof localStorage === 'undefined') return null;
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PlazaSession>;
-    if (!parsed?.token || !parsed.user?.id || !parsed.user?.nickname) return null;
-    if (parsed.expiresAt && Date.parse(parsed.expiresAt) <= Date.now()) {
+    const parsed = JSON.parse(raw) as Partial<PlazaSession> | null;
+    if (
+      !parsed
+      || typeof parsed !== 'object'
+      || typeof parsed.token !== 'string'
+      || !parsed.token.trim()
+      || !parsed.user
+      || typeof parsed.user !== 'object'
+      || typeof parsed.user.id !== 'string'
+      || !parsed.user.id.trim()
+      || typeof parsed.user.nickname !== 'string'
+      || !parsed.user.nickname.trim()
+    ) {
       localStorage.removeItem(AUTH_STORAGE_KEY);
       return null;
     }
-    return parsed as PlazaSession;
+    if (typeof parsed.expiresAt === 'string' && Date.parse(parsed.expiresAt) <= Date.now()) {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      return null;
+    }
+    return {
+      token: parsed.token,
+      expiresAt: typeof parsed.expiresAt === 'string' ? parsed.expiresAt : '',
+      user: {
+        ...parsed.user,
+        id: parsed.user.id,
+        nickname: parsed.user.nickname,
+        email: typeof parsed.user.email === 'string' ? parsed.user.email : '',
+      },
+    };
   } catch {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // ignore storage cleanup errors
+    }
     return null;
   }
 }
@@ -156,10 +184,28 @@ function parseJsonObjectSafe(rawText: string): {
 } {
   try {
     const parsed = JSON.parse(rawText);
-    return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
   } catch {
     return {};
   }
+}
+
+function parseJsonObjectStrict(rawText: string): Record<string, unknown> {
+  const trimmed = typeof rawText === 'string' ? rawText.trim() : '';
+  if (!trimmed) {
+    throw new PlazaApiError('服务返回空响应，请稍后重试', 502, 'INVALID_JSON_PAYLOAD');
+  }
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // fall through to throw PlazaApiError below
+  }
+  throw new PlazaApiError('服务返回数据格式异常（可能被网络拦截），请稍后重试', 502, 'INVALID_JSON_PAYLOAD');
 }
 
 interface ElectronPlazaNetResponse {
@@ -393,16 +439,17 @@ async function requestJson<T>(
           attemptTimeoutMs,
           options.signal,
         );
+        if (resp.ok) {
+          const data = parseJsonObjectStrict(resp.text);
+          if (!options.baseUrl && !ENV_PLAZA_API_BASE) preferredApiBase = base;
+          if (electronNet) preferElectronDirect = false;
+          return data as T;
+        }
         const data = parseJsonObjectSafe(resp.text) as {
           error?: string;
           message?: string;
           retryAfterSeconds?: number;
         };
-        if (resp.ok) {
-          if (!options.baseUrl && !ENV_PLAZA_API_BASE) preferredApiBase = base;
-          if (electronNet) preferElectronDirect = false;
-          return data as T;
-        }
         if (hasAnotherBase && method === 'GET' && resp.status >= 502 && resp.status <= 504) {
           lastNetworkDetail = `HTTP ${resp.status}`;
           skippedGatewayBases.add(base);
@@ -432,12 +479,13 @@ async function requestJson<T>(
       }, options.signal);
       throwIfCallerAborted(options.signal);
       if (direct.status > 0) {
-        const data = parseJsonObjectSafe(direct.bodyText || '');
         if (direct.ok) {
+          const data = parseJsonObjectStrict(direct.bodyText || '');
           if (!options.baseUrl && !ENV_PLAZA_API_BASE) preferredApiBase = base;
           preferElectronDirect = true;
           return data as T;
         }
+        const data = parseJsonObjectSafe(direct.bodyText || '');
         if (hasAnotherBase && method === 'GET' && direct.status >= 502 && direct.status <= 504) {
           lastNetworkDetail = `HTTP ${direct.status}`;
           skippedGatewayBases.add(base);
@@ -504,6 +552,32 @@ export async function sendEmailCode(
   });
 }
 
+function validateAuthSessionPayload(data: Partial<{ token?: unknown; expiresAt?: unknown; user?: Partial<PlazaUser> }> | null | undefined): PlazaSession {
+  if (
+    !data
+    || typeof data.token !== 'string'
+    || !data.token.trim()
+    || !data.user
+    || typeof data.user !== 'object'
+    || typeof data.user.id !== 'string'
+    || !data.user.id.trim()
+    || typeof data.user.nickname !== 'string'
+    || !data.user.nickname.trim()
+  ) {
+    throw new PlazaApiError('登录响应异常，请稍后重试', 502, 'INVALID_AUTH_PAYLOAD');
+  }
+  return {
+    token: data.token,
+    expiresAt: typeof data.expiresAt === 'string' ? data.expiresAt : '',
+    user: {
+      ...(data.user as PlazaUser),
+      id: data.user.id,
+      nickname: data.user.nickname,
+      email: typeof data.user.email === 'string' ? data.user.email : '',
+    },
+  };
+}
+
 export async function registerAccount(input: {
   email: string;
   code: string;
@@ -514,7 +588,7 @@ export async function registerAccount(input: {
     method: 'POST',
     body: input,
   });
-  const session: PlazaSession = { token: data.token, expiresAt: data.expiresAt, user: data.user };
+  const session = validateAuthSessionPayload(data);
   saveStoredPlazaSession(session);
   return session;
 }
@@ -524,7 +598,7 @@ export async function loginAccount(input: { email: string; password: string }): 
     method: 'POST',
     body: input,
   });
-  const session: PlazaSession = { token: data.token, expiresAt: data.expiresAt, user: data.user };
+  const session = validateAuthSessionPayload(data);
   saveStoredPlazaSession(session);
   return session;
 }
@@ -574,10 +648,18 @@ export async function syncPlazaComps(
   if (options.since) qs.set('since', options.since);
   if (options.season) qs.set('season', options.season);
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
-  return requestJson<PlazaSyncResponse>(`/v1/comps/sync${suffix}`, {
+  const data = await requestJson<PlazaSyncResponse>(`/v1/comps/sync${suffix}`, {
     token: options.token,
     signal: options.signal,
   });
+  if (!data || !Array.isArray(data.items)) {
+    throw new PlazaApiError('阵容同步数据格式异常，请稍后重试', 502, 'INVALID_SYNC_PAYLOAD');
+  }
+  return {
+    ...data,
+    items: data.items,
+    deletedIds: Array.isArray(data.deletedIds) ? data.deletedIds : [],
+  };
 }
 
 export async function fetchPlazaCompDetail(
@@ -1030,11 +1112,15 @@ export async function createFeedbackTicket(
     clientMeta?: Record<string, string>;
   },
 ): Promise<{ ok: true; ticket: FeedbackTicket }> {
-  return requestJson('/v1/tickets', {
+  const data = await requestJson<{ ok: true; ticket?: FeedbackTicket }>('/v1/tickets', {
     method: 'POST',
     token,
     body: payload,
   });
+  if (!data?.ticket || typeof data.ticket.id !== 'string' || !data.ticket.id) {
+    throw new PlazaApiError('工单提交响应异常，请稍后重试', 502, 'INVALID_TICKET_PAYLOAD');
+  }
+  return { ok: true, ticket: data.ticket };
 }
 
 export async function fetchFeedbackTickets(
@@ -1046,7 +1132,20 @@ export async function fetchFeedbackTickets(
   if (options?.status) qs.set('status', options.status);
   if (options?.category) qs.set('category', options.category);
   const query = qs.toString();
-  return requestJson(`/v1/tickets${query ? `?${query}` : ''}`, { token });
+  const data = await requestJson<{ ok: true; isAdmin?: boolean; scope?: 'mine' | 'all'; openCount?: number; tickets?: FeedbackTicket[] }>(
+    `/v1/tickets${query ? `?${query}` : ''}`,
+    { token },
+  );
+  if (!data || !Array.isArray(data.tickets)) {
+    throw new PlazaApiError('工单列表响应异常，请稍后重试', 502, 'INVALID_TICKETS_PAYLOAD');
+  }
+  return {
+    ok: true,
+    isAdmin: Boolean(data.isAdmin),
+    scope: data.scope === 'all' ? 'all' : 'mine',
+    openCount: typeof data.openCount === 'number' && Number.isFinite(data.openCount) ? data.openCount : 0,
+    tickets: data.tickets,
+  };
 }
 
 export async function updateFeedbackTicket(
@@ -1113,7 +1212,7 @@ export interface BoardComment {
   createdAt: string;
 }
 
-export function fetchBoardPosts(options?: {
+export async function fetchBoardPosts(options?: {
   category?: BoardCategory | 'all';
   sort?: BoardSortMode;
   q?: string;
@@ -1129,7 +1228,29 @@ export function fetchBoardPosts(options?: {
   if (options?.limit !== undefined) qs.set('limit', String(options.limit));
   if (options?.offset !== undefined) qs.set('offset', String(options.offset));
   const query = qs.toString();
-  return requestJson(`/v1/board/posts${query ? '?' + query : ''}`, { token: options?.token, signal: options?.signal });
+  const data = await requestJson<{
+    ok: true;
+    isAdmin?: boolean;
+    counts?: Partial<BoardCategoryCounts>;
+    total?: number;
+    posts?: BoardPost[];
+  }>(`/v1/board/posts${query ? '?' + query : ''}`, { token: options?.token, signal: options?.signal });
+  if (!data || !Array.isArray(data.posts)) {
+    throw new PlazaApiError('留言列表响应异常，请稍后重试', 502, 'INVALID_BOARD_PAYLOAD');
+  }
+  const counts: BoardCategoryCounts = {
+    all: typeof data.counts?.all === 'number' && Number.isFinite(data.counts.all) ? data.counts.all : data.posts.length,
+    chat: typeof data.counts?.chat === 'number' && Number.isFinite(data.counts.chat) ? data.counts.chat : 0,
+    suggest: typeof data.counts?.suggest === 'number' && Number.isFinite(data.counts.suggest) ? data.counts.suggest : 0,
+    bug: typeof data.counts?.bug === 'number' && Number.isFinite(data.counts.bug) ? data.counts.bug : 0,
+  };
+  return {
+    ok: true,
+    isAdmin: Boolean(data.isAdmin),
+    counts,
+    total: typeof data.total === 'number' && Number.isFinite(data.total) ? data.total : data.posts.length,
+    posts: data.posts,
+  };
 }
 
 export function createBoardPost(token: string, payload: {

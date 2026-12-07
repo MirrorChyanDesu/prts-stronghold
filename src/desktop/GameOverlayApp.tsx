@@ -381,10 +381,11 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
             data-dragging={isDragging ? '1' : '0'}
           >
             {(() => {
+              const finiteNonNeg = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
               const visibleCompanionRows = companions.rows.slice(0, 4);
               const maxLeakBarTotal = Math.max(
                 1,
-                ...visibleCompanionRows.map(r => Math.max(0, r.roundAssisted ?? r.assisted) + Math.max(0, r.roundLeaked ?? r.leaked)),
+                ...visibleCompanionRows.map(r => finiteNonNeg(r.roundAssisted ?? r.assisted) + finiteNonNeg(r.roundLeaked ?? r.leaked)),
               );
               return visibleCompanionRows.map((row, slotIdx) => {
               const geom = computeCompanionSlotGeometry(
@@ -404,18 +405,21 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
               const winStreak = row.ko ? 0 : Math.max(0, Math.trunc(row.winStreak ?? 0));
               const streakTier = row.ko ? 0 : resolveWinStreakTier(winStreak);
 
-              const intentBonds = row.intentBonds ?? [];
-              const leadBond = row.bonds[0] ?? intentBonds[0] ?? null;
-              const currentRoundLeaked = Math.max(0, row.roundLeaked ?? row.leaked);
-              const currentRoundAssisted = Math.max(0, row.roundAssisted ?? row.assisted);
+              const safeLeaked = finiteNonNeg(row.leaked);
+              const safeAssisted = finiteNonNeg(row.assisted);
+              const intentBonds = Array.isArray(row.intentBonds) ? row.intentBonds : [];
+              const safeBonds = Array.isArray(row.bonds) ? row.bonds : [];
+              const leadBond = safeBonds[0] ?? intentBonds[0] ?? null;
+              const currentRoundLeaked = finiteNonNeg(row.roundLeaked ?? row.leaked);
+              const currentRoundAssisted = finiteNonNeg(row.roundAssisted ?? row.assisted);
               const isLeakAlert = companions.view === 'leak' && currentRoundLeaked > 0 && currentRoundLeaked > currentRoundAssisted;
 
               let stripContent: React.ReactNode;
               if (companions.view === 'bonds') {
-                const deployedCount = row.deployedCount ?? 0;
-                const benchCount = row.benchCount ?? 0;
-                const goldenCount = row.goldenCount ?? 0;
-                const hasBondsRow = row.bonds.length > 0 || intentBonds.length > 0;
+                const deployedCount = finiteNonNeg(row.deployedCount);
+                const benchCount = finiteNonNeg(row.benchCount);
+                const goldenCount = finiteNonNeg(row.goldenCount);
+                const hasBondsRow = safeBonds.length > 0 || intentBonds.length > 0;
                 const hasTopLeftMeta = Boolean(
                   row.ko
                   || row.strategist
@@ -423,7 +427,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                   || benchCount > 0
                   || !hasBondsRow,
                 );
-                const hasTopPills = row.leaked > 0 || row.assisted > 0;
+                const hasTopPills = safeLeaked > 0 || safeAssisted > 0;
                 const showTopLine = hasTopLeftMeta || hasTopPills;
 
                 stripContent = (
@@ -457,11 +461,11 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                         </span>
                         {hasTopPills && (
                           <span className="go-cbar-pills">
-                            {row.leaked > 0 && (
-                              <span className="go-cbar-pill is-leak">漏-{row.leaked}</span>
+                            {safeLeaked > 0 && (
+                              <span className="go-cbar-pill is-leak">漏-{safeLeaked}</span>
                             )}
-                            {row.assisted > 0 && (
-                              <span className="go-cbar-pill is-assist">兜+{row.assisted}</span>
+                            {safeAssisted > 0 && (
+                              <span className="go-cbar-pill is-assist">兜+{safeAssisted}</span>
                             )}
                           </span>
                         )}
@@ -469,7 +473,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                     )}
                     {hasBondsRow && (
                       <div className="go-cbar-bonds">
-                        {row.bonds.map(bond => (
+                        {safeBonds.map(bond => (
                           <span
                             key={`${row.seat}-act-${bond.name}`}
                             className={`go-cbar-bond-chip${bond.clash ? ' is-clash' : ''}`}
@@ -576,21 +580,26 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                   </>
                 );
               } else {
-                const sharePct = Math.round(row.sharePct);
-                const fillPct = Math.min(100, Math.max(row.damage > 0 ? 6 : 0, row.sharePct * 2.1));
-                const anyTeamBossDmg = companions.rows.some(r => r.damage > 0);
-                const isBelowThreshold = !row.ko && row.damage <= 0 && (row.bossBelowThreshold ?? anyTeamBossDmg);
-                const isAwaitingBoss = !row.ko && row.damage <= 0 && !isBelowThreshold;
-                const dpsLabel = row.ko && row.damage <= 0
+                const safeDamage = finiteNonNeg(row.damage);
+                const safeShareRaw = Number.isFinite(row.sharePct) ? Math.max(0, Math.min(100, row.sharePct)) : 0;
+                const sharePct = Math.round(safeShareRaw);
+                const fillPct = Math.min(100, Math.max(safeDamage > 0 ? 6 : 0, safeShareRaw * 2.1));
+                const anyTeamBossDmg = companions.rows.some(r => finiteNonNeg(r.damage) > 0);
+                const isBelowThreshold = !row.ko && safeDamage <= 0 && (row.bossBelowThreshold ?? anyTeamBossDmg);
+                const isAwaitingBoss = !row.ko && safeDamage <= 0 && !isBelowThreshold;
+                const safeDamageText = typeof row.damageText === 'string' && row.damageText.trim() && !/NaN|Infinity|undefined/i.test(row.damageText)
+                  ? row.damageText
+                  : (safeDamage >= 10000 ? `${(safeDamage / 10000).toFixed(1)}万` : `${Math.round(safeDamage)}`);
+                const dpsLabel = row.ko && safeDamage <= 0
                   ? '已淘汰'
                   : isBelowThreshold
                     ? HUD_BOSS_BELOW_THRESHOLD_TEXT
                     : isAwaitingBoss
                       ? '待首领交战'
                       : row.ko
-                        ? `淘汰 · ${row.damageText} (${sharePct}%)`
-                        : `${row.damageText} · ${sharePct}%`;
-                const dpsMuted = (row.ko && row.damage <= 0) || isBelowThreshold || isAwaitingBoss;
+                        ? `淘汰 · ${safeDamageText} (${sharePct}%)`
+                        : `${safeDamageText} · ${sharePct}%`;
+                const dpsMuted = (row.ko && safeDamage <= 0) || isBelowThreshold || isAwaitingBoss;
                 stripContent = (
                   <>
                     <div className="go-cbar-top is-wide">

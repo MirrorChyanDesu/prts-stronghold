@@ -212,5 +212,8 @@ test('formatHotUpdateError maps network and integrity failures to actionable hin
   assert.match(formatHotUpdateError('net::ERR_CONNECTION_RESET') ?? '', /重置.*ERR_CONNECTION_RESET/);
   assert.match(formatHotUpdateError('net::ERR_NAME_NOT_RESOLVED') ?? '', /域名解析失败.*net::ERR_NAME_NOT_RESOLVED/);
   assert.match(formatHotUpdateError('Hot update size or SHA-256 mismatch') ?? '', /校验未通过.*SHA-256 mismatch/);
+  assert.match(formatHotUpdateError('HTTP 500') ?? '', /更新服务器暂时异常.*HTTP 500/);
+  assert.match(formatHotUpdateError('HTTP 429') ?? '', /过于频繁.*HTTP 429/);
+  assert.match(formatHotUpdateError('HTTP 404') ?? '', /更新请求异常.*HTTP 404/);
   assert.equal(formatHotUpdateError('custom unhandled error'), 'custom unhandled error');
 });

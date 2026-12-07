@@ -19,7 +19,16 @@ function clearCorruptedLocalState() {
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && (k.startsWith('prts_') || k.startsWith('prts:'))) {
+      if (
+        k
+        && (
+          k.startsWith('prts_')
+          || k.startsWith('prts:')
+          || k.startsWith('prts-')
+          || k.startsWith('stronghold.')
+          || k.startsWith('stronghold_')
+        )
+      ) {
         keysToRemove.push(k);
       }
     }

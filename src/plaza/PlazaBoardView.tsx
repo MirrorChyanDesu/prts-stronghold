@@ -647,13 +647,14 @@ export const PlazaBoardView = React.memo(function PlazaBoardView({
       signal: controller.signal,
     }).then(res => {
       if (controller.signal.aborted || postsEpochRef.current !== epoch) return;
-      setCounts(res.counts);
-      setTotal(res.total);
-      setPosts(res.posts);
-      setServerIsAdmin(Boolean(plazaSession?.token && res.isAdmin));
+      const safePosts = Array.isArray(res?.posts) ? res.posts : [];
+      if (res?.counts) setCounts(res.counts);
+      setTotal(typeof res?.total === 'number' && Number.isFinite(res.total) ? res.total : safePosts.length);
+      setPosts(safePosts);
+      setServerIsAdmin(Boolean(plazaSession?.token && res?.isAdmin));
       setAdminReplyDrafts(prev => {
         const next = { ...prev };
-        for (const p of res.posts) {
+        for (const p of safePosts) {
           if (next[p.id] === undefined) {
             next[p.id] = p.adminReply || '';
           }
@@ -1115,12 +1116,13 @@ export const PlazaBoardView = React.memo(function PlazaBoardView({
         token: plazaSession?.token,
       });
       if (postsEpochRef.current !== epoch) return;
-      setTotal(res.total);
-      setCounts(res.counts);
+      const safePosts = Array.isArray(res?.posts) ? res.posts : [];
+      setTotal(typeof res?.total === 'number' && Number.isFinite(res.total) ? res.total : safePosts.length);
+      if (res?.counts) setCounts(res.counts);
       setPosts(prev => {
         const seen = new Set(prev.map(p => p.id));
         const merged = [...prev];
-        for (const item of res.posts) {
+        for (const item of safePosts) {
           if (!seen.has(item.id)) merged.push(item);
         }
         return merged;

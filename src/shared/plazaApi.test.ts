@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createBoardPost,
+  createFeedbackTicket,
   fetchBoardComments,
+  fetchBoardPosts,
+  fetchFeedbackTickets,
   fetchMe,
+  loadStoredPlazaSession,
   loginAccount,
   PlazaApiError,
   resetPreferredPlazaApiBaseForTests,
@@ -453,4 +457,61 @@ test('fetchMe rejects missing user payload and fetchBoardComments normalizes nul
   assert.deepEqual(res.comments, []);
   assert.equal(res.total, 0);
   assert.equal(res.hasMore, false);
+});
+
+test('plazaApi rejects HTTP 200 non-JSON/empty-object payloads on login, sync, tickets, and board posts', async (t) => {
+  resetPreferredPlazaApiBaseForTests();
+  const originalFetch = globalThis.fetch;
+  const originalStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalStorage === undefined) delete (globalThis as { localStorage?: Storage }).localStorage;
+    else (globalThis as { localStorage?: Storage }).localStorage = originalStorage;
+    resetPreferredPlazaApiBaseForTests();
+  });
+
+  // 1. Corrupt stored auth session (non-string nickname) must be rejected & cleared
+  store.set('stronghold.plaza.auth.v1', JSON.stringify({
+    token: 'tok_corrupt',
+    user: { id: 'u1', nickname: 12345 },
+  }));
+  assert.equal(loadStoredPlazaSession(), null);
+  assert.equal(store.has('stronghold.plaza.auth.v1'), false);
+
+  // 2. HTTP 200 invalid JSON (e.g. captive portal HTML) rejects cleanly
+  globalThis.fetch = (async () => new Response('<html>captive portal</html>', { status: 200 })) as typeof fetch;
+  await assert.rejects(
+    () => syncPlazaComps(),
+    (err: unknown) => err instanceof PlazaApiError && err.status === 502 && err.code === 'INVALID_JSON_PAYLOAD',
+  );
+
+  // 3. HTTP 200 empty object {} rejects on login, sync, tickets, createTicket, boardPosts
+  globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
+  await assert.rejects(
+    () => loginAccount({ email: 'a@b.c', password: 'pw' }),
+    (err: unknown) => err instanceof PlazaApiError && err.status === 502 && err.code === 'INVALID_AUTH_PAYLOAD',
+  );
+  assert.equal(store.has('stronghold.plaza.auth.v1'), false);
+  await assert.rejects(
+    () => syncPlazaComps(),
+    (err: unknown) => err instanceof PlazaApiError && err.status === 502 && err.code === 'INVALID_SYNC_PAYLOAD',
+  );
+  await assert.rejects(
+    () => fetchFeedbackTickets('tok_1'),
+    (err: unknown) => err instanceof PlazaApiError && err.status === 502 && err.code === 'INVALID_TICKETS_PAYLOAD',
+  );
+  await assert.rejects(
+    () => createFeedbackTicket('tok_1', { category: 'bug', title: 'test', description: 'details', attachments: [] }),
+    (err: unknown) => err instanceof PlazaApiError && err.status === 502 && err.code === 'INVALID_TICKET_PAYLOAD',
+  );
+  await assert.rejects(
+    () => fetchBoardPosts(),
+    (err: unknown) => err instanceof PlazaApiError && err.status === 502 && err.code === 'INVALID_BOARD_PAYLOAD',
+  );
 });

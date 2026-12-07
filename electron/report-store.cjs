@@ -546,6 +546,8 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
           const src = path.join(prevDir, file);
           const dst = path.join(resolvedNext, file);
           try {
+            const st = await fs.promises.stat(src);
+            if (!st.isFile() || st.size <= 0 || st.size > MAX_RECORD_BYTES) return 0;
             await fs.promises.copyFile(src, dst, fs.constants.COPYFILE_EXCL);
             return 1;
           } catch {

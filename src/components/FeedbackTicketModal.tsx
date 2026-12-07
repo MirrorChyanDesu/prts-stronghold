@@ -115,11 +115,12 @@ export function FeedbackTicketModal({
         scope: targetTab === 'inbox' && isAdmin ? 'all' : 'mine',
         status: filterStatus,
       });
-      setTickets(res.tickets);
-      if (res.isAdmin) onAdminOpenCountChange?.(res.openCount);
+      const safeTickets = Array.isArray(res?.tickets) ? res.tickets : [];
+      setTickets(safeTickets);
+      if (res?.isAdmin) onAdminOpenCountChange?.(typeof res.openCount === 'number' ? res.openCount : 0);
       setReplyDrafts(prev => {
         const next = { ...prev };
-        for (const tk of res.tickets) {
+        for (const tk of safeTickets) {
           if (!next[tk.id]) {
             next[tk.id] = { status: tk.status, reply: tk.adminReply || '' };
           }
@@ -234,6 +235,9 @@ export function FeedbackTicketModal({
         attachments: attachments.map(a => ({ key: a.key, name: a.name })),
         clientMeta,
       });
+      if (!res?.ticket?.id) {
+        throw new Error('工单提交响应异常，请稍后重试');
+      }
       setTitle('');
       setDescription('');
       setAttachments([]);

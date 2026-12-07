@@ -185,8 +185,8 @@ export default function TelemetryMobileApp() {
   }, [plazaSession?.token, plazaSession?.user?.isAdmin]);
 
   const curRound = Math.max(1, Math.min(15, capture?.round || 1));
-  const rounds = useMemo(() => capture?.rounds ?? [], [capture?.rounds]);
-  const allWaves: MobileCaptureWave[] = useMemo(() => capture?.allWaves ?? [], [capture?.allWaves]);
+  const rounds = useMemo(() => (Array.isArray(capture?.rounds) ? capture.rounds : []), [capture?.rounds]);
+  const allWaves: MobileCaptureWave[] = useMemo(() => (Array.isArray(capture?.allWaves) ? capture.allWaves : []), [capture?.allWaves]);
   const nextTwoWaves: MobileCaptureWave[] = useMemo(
     () => resolveMobileNextTwoWaves(capture, curRound),
     [capture, curRound],
@@ -196,11 +196,12 @@ export default function TelemetryMobileApp() {
 
   // Build active 4-player display rows (cumulative OR selected single round)
   const displaySeats: MobileCaptureSeat[] = useMemo(() => {
-    const baseSeats = capture?.seats ?? [];
+    const baseSeats = Array.isArray(capture?.seats) ? capture.seats : [];
     if (cumulative || baseSeats.length === 0) return baseSeats;
     const roundRec = rounds.find(r => r.round === effectiveRound);
+    const roundSeats = Array.isArray(roundRec?.seats) ? roundRec.seats : [];
     return baseSeats.map(s => {
-      const cell = roundRec?.seats.find(c => c.seat === s.seat);
+      const cell = roundSeats.find(c => c.seat === s.seat);
       return {
         ...s,
         leaked: cell?.leaked ?? 0,
@@ -515,7 +516,7 @@ export default function TelemetryMobileApp() {
                     <thead>
                       <tr>
                         <th style={{ textAlign: 'left' }}>回合</th>
-                        {(capture?.seats ?? []).map(s => (
+                        {(Array.isArray(capture?.seats) ? capture.seats : []).map(s => (
                           <th key={s.seat} className={s.isSelf ? 'is-self-col' : undefined} title={s.name}>
                             <span className="mlite-matrix-seat-head">
                               {s.isSelf && <em className="mlite-matrix-me">我·</em>}
@@ -531,8 +532,8 @@ export default function TelemetryMobileApp() {
                           <td style={{ textAlign: 'left', fontWeight: 800, color: r.totalEscaped > 0 ? '#ff8080' : '#cbd5e1' }}>
                             R{String(r.round).padStart(2, '0')}
                           </td>
-                          {(capture?.seats ?? []).map(s => {
-                            const cell = r.seats.find(x => x.seat === s.seat);
+                          {(Array.isArray(capture?.seats) ? capture.seats : []).map(s => {
+                            const cell = (Array.isArray(r?.seats) ? r.seats : []).find(x => x.seat === s.seat);
                             if (!cell) {
                               return (
                                 <td key={s.seat} className="is-elim-cell" title="该回合已淘汰或缺席">

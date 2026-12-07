@@ -456,6 +456,18 @@
 }
 .mlite-boss-title {
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.mlite-boss-title svg,
+.mlite-boss-title img {
+  flex-shrink: 0;
+}
+.mlite-boss-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mlite-boss-total {
   color: #fde047;

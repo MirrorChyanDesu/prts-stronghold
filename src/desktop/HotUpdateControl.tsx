@@ -109,8 +109,11 @@ export function HotUpdateControl({
   useEffect(() => {
     if (!api) return;
     let mounted = true;
+    const isValidHotUpdateState = (val: unknown): val is HotUpdateState => (
+      Boolean(val && typeof val === 'object' && typeof (val as HotUpdateState).status === 'string' && 'uiVersion' in (val as HotUpdateState))
+    );
     const applyState = (next: HotUpdateState | null | undefined) => {
-      if (!mounted || !next) return;
+      if (!mounted || !isValidHotUpdateState(next)) return;
       latestStateRef.current = next;
       if (next.availableUi) {
         lastPatchRef.current = next.availableUi;
@@ -200,7 +203,15 @@ export function HotUpdateControl({
     setOpen(true);
     const hasUpdate = Boolean(state.status === 'ready-to-restart' || state.stagedUiVersion || state.status === 'downloading' || state.availableUi || state.nativeUpdate);
     if (!hasUpdate && state.status !== 'checking' && state.status !== 'downloading' && state.status !== 'error') {
-      void api.check().then(res => { if (res) setState(res); }).catch(() => {});
+      void api.check().then(res => {
+        if (res && typeof res === 'object' && typeof res.status === 'string' && 'uiVersion' in res) {
+          setState(res);
+        } else {
+          setLocalError('更新服务返回异常，请稍后重试');
+        }
+      }).catch((err) => {
+        setLocalError(err instanceof Error && err.message ? err.message : '检查更新失败，请稍后重试');
+      });
     }
   }, [api, externalOpenSignal, state]);
 
@@ -237,11 +248,13 @@ export function HotUpdateControl({
     setLocalError(null);
     try {
       const result = await fn();
-      if (result && typeof result === 'object' && 'uiVersion' in result) {
+      if (result && typeof result === 'object' && typeof result.status === 'string' && 'uiVersion' in result) {
         if (result.availableUi) {
           lastPatchRef.current = result.availableUi;
         }
         setState(result);
+      } else if (action === 'check' || action === 'download' || action === 'rollback') {
+        setLocalError('更新服务返回异常，请稍后重试');
       }
     } catch (err) {
       setLocalError(err instanceof Error && err.message ? err.message : '更新操作失败，请稍后重试');

@@ -1535,11 +1535,11 @@ export default function App() {
               <div className="d-sysmenu-popover" role="menu">
                 <div className="d-sysmenu-account">
                   <div className="d-sysmenu-avatar" aria-hidden="true">
-                    {plazaSession ? plazaSession.user.nickname.slice(0, 1).toUpperCase() : <User size={14} />}
+                    {plazaSession ? (Array.from(String(plazaSession.user?.nickname || '?'))[0] || '?').toUpperCase() : <User size={14} />}
                   </div>
                   <div className="d-sysmenu-account-meta">
-                    <strong>{plazaSession ? plazaSession.user.nickname : '未登录社区账号'}</strong>
-                    <small>{plazaSession ? plazaSession.user.email : '登录后可发阵、评论与提交工单'}</small>
+                    <strong>{plazaSession ? String(plazaSession.user?.nickname || '已登录用户') : '未登录社区账号'}</strong>
+                    <small>{plazaSession ? String(plazaSession.user?.email || '') : '登录后可发阵、评论与提交工单'}</small>
                   </div>
                   <button
                     type="button"

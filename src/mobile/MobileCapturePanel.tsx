@@ -801,10 +801,14 @@ export function MobileBossRankCard({
   return (
     <section className={`mlite-panel mlite-boss-panel${brand === 'full' ? ' is-full-brand' : ''}`} aria-label="首领实时战况">
       <div className="mlite-panel-head">
-        <span className="mlite-boss-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+        <span
+          className="mlite-boss-title"
+          title={`${boss.name || '首领'} · ${(boss.hpPct ?? -1) >= 0 ? `HP ${boss.hpPct}%` : '首领战'}`}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+        >
           <Swords size={12} />
           <MobileEnemyIcon id={boss.enemyId} size={16} className={iconClassName} />
-          <span>{boss.name || '首领'} · {(boss.hpPct ?? -1) >= 0 ? `HP ${boss.hpPct}%` : '首领战'}</span>
+          <span className="mlite-boss-title-text">{boss.name || '首领'} · {(boss.hpPct ?? -1) >= 0 ? `HP ${boss.hpPct}%` : '首领战'}</span>
         </span>
         <span className="mlite-boss-total">
           全队 {fmtTelemetryWan(boss.teamDamage ?? 0)} ({fmtTelemetryWan(boss.teamDps ?? 0)}/s)

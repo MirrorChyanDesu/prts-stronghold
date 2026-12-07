@@ -172,6 +172,8 @@ export default function WebCompanionApp() {
   const inFlightRef = useRef(false);
   const hasConnectedRef = useRef(false);
   const latestPayloadRef = useRef<MobileLanPayload | null>(null);
+  const latestSeqRef = useRef<number | null>(null);
+  const latestAtRef = useRef<number | null>(null);
   const followHostThemeRef = useRef(followHostTheme);
   followHostThemeRef.current = followHostTheme;
 
@@ -327,6 +329,8 @@ export default function WebCompanionApp() {
     setActivePin('');
     hasConnectedRef.current = false;
     latestPayloadRef.current = null;
+    latestSeqRef.current = null;
+    latestAtRef.current = null;
     setAppearanceOpen(false);
     setLan(prev => ({
       ...prev,
@@ -380,11 +384,13 @@ export default function WebCompanionApp() {
         window.clearTimeout(timeout);
         if (disposed) return;
 
-        if (res.status === 401) {
+        if (res.status === 401 || res.status === 403) {
           safeSessionSet(PIN_SESSION_KEY, '');
           clearPinFromUrl();
           hasConnectedRef.current = false;
           latestPayloadRef.current = null;
+          latestSeqRef.current = null;
+          latestAtRef.current = null;
           setPinInput('');
           setActivePin('');
           setActive(false);
@@ -392,13 +398,17 @@ export default function WebCompanionApp() {
             ...prev,
             active: false,
             status: 'error',
-            error: '4 位配对码不正确或电脑端已换码，请重新扫码或输入最新配对码',
+            error: res.status === 403
+              ? '访问被拒绝或配对码已失效，请重新扫码或输入最新配对码'
+              : '4 位配对码不正确或电脑端已换码，请重新扫码或输入最新配对码',
             payload: null,
           }));
           return;
         }
 
         if (res.status === 429) {
+          latestSeqRef.current = null;
+          latestAtRef.current = null;
           setActivePin('');
           setActive(false);
           setLan(prev => ({
@@ -416,10 +426,32 @@ export default function WebCompanionApp() {
 
         const data = (await res.json()) as MobileLanPayload & { ok?: boolean };
         if (disposed) return;
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+          throw new Error('INVALID_COMPANION_PAYLOAD');
+        }
+
+        const incomingSeq = typeof data.seq === 'number' && Number.isFinite(data.seq) ? data.seq : null;
+        const incomingAt = typeof data.at === 'number' && Number.isFinite(data.at) ? data.at : null;
+        if (
+          incomingSeq !== null
+          && latestSeqRef.current !== null
+          && incomingSeq < latestSeqRef.current
+        ) {
+          // Only allow seq reset if host genuinely restarted with a significantly newer timestamp (>5s)
+          const isHostRestart = incomingAt !== null
+            && latestAtRef.current !== null
+            && incomingAt > latestAtRef.current + 5000;
+          if (!isHostRestart) {
+            scheduleNext(document.hidden ? 3500 : 1000);
+            return;
+          }
+        }
 
         initialFailures = 0;
         hasConnectedRef.current = true;
         latestPayloadRef.current = data;
+        if (incomingSeq !== null) latestSeqRef.current = incomingSeq;
+        if (incomingAt !== null) latestAtRef.current = incomingAt;
         syncPinToUrlAndSession(activePin);
 
         if (followHostThemeRef.current) {
