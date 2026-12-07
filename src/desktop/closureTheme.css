@@ -1670,8 +1670,26 @@ html[data-theme="closure"] .d-bgm-check {
   border-color: #4960ff;
 }
 html[data-theme="closure"] .d-bgm-item.is-selected .d-bgm-check {
-  background: #1cf2ff;
+  background: transparent;
   border-color: #1cf2ff;
+}
+html[data-theme="closure"] .d-bgm-item.is-selected .d-bgm-check::after {
+  background: #1cf2ff;
+}
+html[data-theme="closure"] .d-bgm-sel-tag {
+  background: rgba(28, 242, 255, 0.16);
+  border-color: #1cf2ff;
+  color: #9bf9ff;
+}
+html[data-theme="closure"] .d-fun-shell .d-button.d-primary {
+  background: #1cf2ff;
+  border-color: #7df9ff;
+  color: #081026;
+  box-shadow: 2px 2px 0 #ff2e93;
+}
+html[data-theme="closure"] .d-fun-shell .d-button.d-primary:hover:not(:disabled) {
+  background: #6cf6ff;
+  border-color: #b5fbff;
   color: #081026;
 }
 html[data-theme="closure"] .d-bgm-picker-label,
@@ -1686,6 +1704,119 @@ html[data-theme="closure"] .d-bgm-def-tag {
 html[data-theme="closure"] .d-bgm-empty {
   background: #10163b;
   border-color: #3647b8;
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .d-radio-source-chip {
+  border-color: rgba(28, 242, 255, 0.58);
+  background: rgba(28, 242, 255, 0.14);
+  color: #7df9ff;
+}
+html[data-theme="closure"] .d-radio-source-chip[data-source="event"] {
+  border-color: rgba(255, 46, 147, 0.62);
+  background: rgba(255, 46, 147, 0.16);
+  color: #ff8dc4;
+}
+html[data-theme="closure"] .d-radio-duck-chip {
+  border-color: rgba(255, 216, 61, 0.62);
+  background: rgba(255, 216, 61, 0.15);
+  color: #ffe87a;
+}
+html[data-theme="closure"] .d-radio-subtabs button {
+  background: rgba(16, 22, 59, 0.92);
+  border-color: #3647b8;
+  color: #b6c4f0;
+}
+html[data-theme="closure"] .d-radio-subtabs button:hover {
+  border-color: #1cf2ff;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-radio-subtabs button[aria-selected="true"] {
+  border-color: #1cf2ff;
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.36), rgba(28, 242, 255, 0.14));
+  color: #ffffff;
+  box-shadow: 2px 2px 0 rgba(255, 46, 147, 0.65);
+}
+html[data-theme="closure"] .d-radio-subtab-pill {
+  background: #0c1032;
+  border-color: #3b49b8;
+  color: #a8b7e8;
+}
+html[data-theme="closure"] .d-radio-subtab-pill.is-on {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.18);
+  color: #7df9ff;
+}
+html[data-theme="closure"] .d-radio-track-btn.is-empty {
+  background: rgba(11, 15, 42, 0.85);
+  border-color: #3b49b8;
+}
+html[data-theme="closure"] .d-radio-op-bar,
+html[data-theme="closure"] .d-radio-op-empty,
+html[data-theme="closure"] .d-radio-op-card {
+  background: linear-gradient(180deg, rgba(20, 24, 66, 0.94), rgba(13, 16, 46, 0.96));
+  border-color: #3647b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-radio-op-card {
+  border-top-color: #1cf2ff;
+}
+html[data-theme="closure"] .d-radio-op-master {
+  background: linear-gradient(135deg, #1a215c 0%, #141a4a 100%);
+  border-color: #4960ff;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-radio-op-master:hover {
+  border-color: #1cf2ff;
+  color: #ffffff;
+}
+html[data-theme="closure"] .d-radio-op-master.is-on {
+  background: #1cf2ff;
+  border-color: #7df9ff;
+  color: #081026;
+  box-shadow: 2px 2px 0 #ff2e93;
+}
+html[data-theme="closure"] .d-radio-hold-seg,
+html[data-theme="closure"] .d-radio-op-search {
+  background: #0c1032;
+  border-color: #3647b8;
+}
+html[data-theme="closure"] .d-radio-hold-seg button[aria-pressed="true"],
+html[data-theme="closure"] .d-radio-op-tiers button[aria-pressed="true"] {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.16);
+  color: #7df9ff;
+}
+html[data-theme="closure"] .d-radio-op-slot,
+html[data-theme="closure"] .d-radio-op-tiers button,
+html[data-theme="closure"] .d-radio-op-pick-card {
+  background: rgba(16, 22, 59, 0.92);
+  border-color: #3647b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-radio-op-track-btn {
+  background: #0d1236;
+  border-color: #3647b8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-radio-op-track-btn:hover,
+html[data-theme="closure"] .d-radio-op-pick-card:hover {
+  border-color: #1cf2ff;
+}
+html[data-theme="closure"] .d-radio-op-pick-card.is-added {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.14);
+}
+html[data-theme="closure"] .d-radio-op-pick-card.is-added .d-radio-op-pick-badge {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.2);
+  color: #7df9ff;
+}
+html[data-theme="closure"] .d-radio-op-meta,
+html[data-theme="closure"] .d-radio-op-slot-hint,
+html[data-theme="closure"] .d-radio-op-empty-text p,
+html[data-theme="closure"] .d-radio-hold-label,
+html[data-theme="closure"] .d-radio-op-pick-meta small,
+html[data-theme="closure"] .d-radio-op-track-text small {
   color: #b6c4f0;
 }
 /* 05 存储路径迁移卡片与勾选框（Closure 钴蓝霓虹统一） */

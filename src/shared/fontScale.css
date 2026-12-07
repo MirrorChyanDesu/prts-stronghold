@@ -667,13 +667,57 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-rad
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-slot-code,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-live-badge,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-preview-tag,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-source-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-duck-chip,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-track-choose,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-track-meta small,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-time,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-foot-note,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-bgm-item-text small,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-bgm-def-tag {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-bgm-def-tag,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-hold-seg button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-meta,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-tiers button {
   font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-name-row h3 {
+  font-size: 17px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-empty-text strong {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-subtab-title,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-master {
+  font-size: 14.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-slot-title,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-search input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-pick-meta strong {
+  font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-hold-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-add-btn,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-empty-text p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-track-text strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-pick-empty {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-subtab-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-slot-hint {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-track-text small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-pick-meta small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-radio-op-pick-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-bgm-sel-tag {
+  font-size: 12px;
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-guide .d-timeline-row {
@@ -1251,13 +1295,64 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-rad
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-slot-code,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-live-badge,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-preview-tag,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-source-chip,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-duck-chip,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-track-choose,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-track-meta small,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-time,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-foot-note,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-bgm-item-text small,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-bgm-def-tag {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-bgm-def-tag,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-hold-seg button,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-meta,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-tiers button {
   font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-name-row h3 {
+  font-size: 18.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-empty-text strong {
+  font-size: 16.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-subtab-title,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-master {
+  font-size: 16px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-search input,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-pick-meta strong {
+  font-size: 15.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-slot-title,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-empty-text p,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-track-text strong,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-pick-empty {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-hold-label,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-add-btn {
+  font-size: 14.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-subtab-pill,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-slot-hint {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-track-text small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-pick-meta small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-pick-badge,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-bgm-sel-tag {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-radio-op-pick-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-guide .d-timeline-row {

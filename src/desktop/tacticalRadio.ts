@@ -1,11 +1,16 @@
 // 青逝痕 Tenkinoko 制作
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BattleBanSyncState } from './battleBanSync';
-import type { BattleReport } from './battleReportData';
+import { REPORT_SEATS, type BattleReport, type BattleRound } from './battleReportData';
+import { normalizeOperatorName } from './covenantBonds';
+import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
 
 export type RadioPresetId = 'clip1' | 'clip2' | 'clip3' | 'clip4';
 export type RadioSlotId = 'bp' | 'prep' | 'boss' | 'combat';
 export type RadioLivePhase = 'idle' | RadioSlotId;
+export type RadioEventSlotId = 'selfKo' | 'allyKo';
+export type OperatorRadioSlotKind = 'bossTop1' | 'golden' | 'deployed';
+export type BossTop1HoldSec = 6 | 10 | 15;
 
 export interface RadioPresetMeta {
   id: RadioPresetId;
@@ -25,6 +30,21 @@ export interface RadioSlotMeta {
   defaultPreset: RadioPresetId;
 }
 
+export interface RadioEventSlotMeta {
+  id: RadioEventSlotId;
+  code: string;
+  title: string;
+  triggerDesc: string;
+  accent: 'red' | 'yellow';
+}
+
+export interface OperatorRadioSlotMeta {
+  id: OperatorRadioSlotKind;
+  code: string;
+  title: string;
+  hint: string;
+}
+
 export interface CustomTrackMeta {
   id: string;
   name: string;
@@ -41,16 +61,41 @@ export interface RadioSlotConfig {
   customSize?: number;
 }
 
+export interface RadioOptionalSlotConfig {
+  enabled: boolean;
+  source: 'none' | 'custom' | 'preset';
+  presetId?: RadioPresetId;
+  customTrackId?: string;
+  customName?: string;
+  customSize?: number;
+}
+
+export interface OperatorRadioEntry {
+  charId: string;
+  name: string;
+  slots: Record<OperatorRadioSlotKind, RadioOptionalSlotConfig>;
+}
+
 export interface TacticalRadioConfig {
   enabled: boolean;
   volume: number; // 0..1
   crossfadeMs: number;
   slots: Record<RadioSlotId, RadioSlotConfig>;
+  eventSlots: Record<RadioEventSlotId, RadioOptionalSlotConfig>;
+  operatorBgmEnabled: boolean;
+  bossTop1HoldSec: BossTop1HoldSec;
+  operatorEntries: OperatorRadioEntry[];
   customTracks: CustomTrackMeta[];
 }
 
 export const RADIO_STORAGE_KEY = 'prts:tactical-radio:v1';
 export const RADIO_MAX_UPLOAD_BYTES = 40 * 1024 * 1024; // 40 MiB safety limit
+export const BOSS_TOP1_HOLD_OPTIONS: readonly BossTop1HoldSec[] = [6, 10, 15] as const;
+export const BOSS_TOP1_LOCK_MS = 20_000;
+export const OPERATOR_SLOT_LOCK_MS = 15_000;
+export const ALLY_KO_DUCK_FACTOR = 0.25;
+export const ALLY_KO_MAX_MS = 12_000;
+export const ALLY_KO_RESTORE_MS = 300;
 
 export const RADIO_PRESETS: readonly RadioPresetMeta[] = [
   { id: 'clip1', shortLabel: 'Clip 1', title: 'BP 交锋 I', tag: 'S赛 BP 燃曲 · 2:00', assetPath: 'assets/bgm/clip1.mp3' },
@@ -98,6 +143,44 @@ export const RADIO_SLOTS: readonly RadioSlotMeta[] = [
   },
 ] as const;
 
+export const RADIO_EVENT_SLOTS: readonly RadioEventSlotMeta[] = [
+  {
+    id: 'selfKo',
+    code: 'EVENT E1',
+    title: '本方阵亡退场曲',
+    triggerDesc: '本方博士生命值清零淘汰瞬间最高优切入（单次播放完停，默认置空不启用）',
+    accent: 'red',
+  },
+  {
+    id: 'allyKo',
+    code: 'EVENT E2',
+    title: '他席淘汰提示音',
+    triggerDesc: '其他博士生命清零时触发短音效，主 BGM 自动压至 25% 播完恢复（默认置空）',
+    accent: 'yellow',
+  },
+] as const;
+
+export const OPERATOR_SLOT_METAS: readonly OperatorRadioSlotMeta[] = [
+  {
+    id: 'bossTop1',
+    code: '①',
+    title: 'Boss 榜一',
+    hint: '首领战本方稳居第 1 达阈值时接管',
+  },
+  {
+    id: 'golden',
+    code: '②',
+    title: '升精锐',
+    hint: '合成二星精锐金卡时触发',
+  },
+  {
+    id: 'deployed',
+    code: '③',
+    title: '上阵',
+    hint: '部署在棋盘上阵区时播放',
+  },
+] as const;
+
 const PRESET_SET = new Set<string>(RADIO_PRESETS.map(p => p.id));
 
 export function isPresetId(value: unknown): value is RadioPresetId {
@@ -112,6 +195,18 @@ export function getSlotMeta(id: RadioSlotId): RadioSlotMeta {
   return RADIO_SLOTS.find(s => s.id === id) ?? RADIO_SLOTS[0];
 }
 
+export function getEventSlotMeta(id: RadioEventSlotId): RadioEventSlotMeta {
+  return RADIO_EVENT_SLOTS.find(s => s.id === id) ?? RADIO_EVENT_SLOTS[0];
+}
+
+export function getOperatorSlotMeta(id: OperatorRadioSlotKind): OperatorRadioSlotMeta {
+  return OPERATOR_SLOT_METAS.find(s => s.id === id) ?? OPERATOR_SLOT_METAS[0];
+}
+
+export function sanitizeBossTop1HoldSec(value: unknown): BossTop1HoldSec {
+  return value === 6 || value === 10 || value === 15 ? value : 10;
+}
+
 export function defaultSlotConfig(slotId: RadioSlotId): RadioSlotConfig {
   const meta = getSlotMeta(slotId);
   return {
@@ -119,6 +214,40 @@ export function defaultSlotConfig(slotId: RadioSlotId): RadioSlotConfig {
     source: 'preset',
     presetId: meta.defaultPreset,
   };
+}
+
+export function defaultOptionalSlotConfig(): RadioOptionalSlotConfig {
+  return {
+    enabled: false,
+    source: 'none',
+  };
+}
+
+export function createOperatorRadioEntry(charId: string, name: string): OperatorRadioEntry {
+  return {
+    charId: charId.trim().slice(0, 64),
+    name: name.trim().slice(0, 64),
+    slots: {
+      bossTop1: defaultOptionalSlotConfig(),
+      golden: defaultOptionalSlotConfig(),
+      deployed: defaultOptionalSlotConfig(),
+    },
+  };
+}
+
+export function isOptionalSlotValid(slot: RadioOptionalSlotConfig | undefined | null): boolean {
+  if (!slot || slot.source === 'none') return false;
+  if (slot.source === 'preset') return Boolean(slot.presetId && isPresetId(slot.presetId));
+  if (slot.source === 'custom') return Boolean(slot.customName && slot.customName.trim());
+  return false;
+}
+
+export function isOptionalSlotPlayable(slot: RadioOptionalSlotConfig | undefined | null): boolean {
+  return Boolean(slot?.enabled && isOptionalSlotValid(slot));
+}
+
+export function isOptionalSlotCustomized(slot: RadioOptionalSlotConfig): boolean {
+  return slot.enabled || slot.source !== 'none' || Boolean(slot.customName) || Boolean(slot.presetId);
 }
 
 export function defaultRadioConfig(): TacticalRadioConfig {
@@ -132,8 +261,55 @@ export function defaultRadioConfig(): TacticalRadioConfig {
       boss: defaultSlotConfig('boss'),
       combat: defaultSlotConfig('combat'),
     },
+    eventSlots: {
+      selfKo: defaultOptionalSlotConfig(),
+      allyKo: defaultOptionalSlotConfig(),
+    },
+    operatorBgmEnabled: false,
+    bossTop1HoldSec: 10,
+    operatorEntries: [],
     customTracks: [],
   };
+}
+
+function sanitizeOptionalSlot(
+  raw: unknown,
+  customTracks: readonly CustomTrackMeta[],
+  trackIdSet: ReadonlySet<string>,
+): RadioOptionalSlotConfig {
+  if (!raw || typeof raw !== 'object') return defaultOptionalSlotConfig();
+  const entry = raw as Record<string, unknown>;
+  if (entry.source === 'preset') {
+    if (!isPresetId(entry.presetId)) return defaultOptionalSlotConfig();
+    return {
+      enabled: typeof entry.enabled === 'boolean' ? entry.enabled : false,
+      source: 'preset',
+      presetId: entry.presetId,
+    };
+  }
+  if (entry.source === 'custom') {
+    const customTrackId = typeof entry.customTrackId === 'string' && trackIdSet.has(entry.customTrackId)
+      ? entry.customTrackId
+      : undefined;
+    const linkedTrack = customTrackId ? customTracks.find(t => t.id === customTrackId) : undefined;
+    const customName = linkedTrack?.name
+      ?? (typeof entry.customName === 'string' && entry.customName.trim()
+        ? entry.customName.trim().slice(0, 120)
+        : undefined);
+    if (!customName) return defaultOptionalSlotConfig();
+    const customSize = linkedTrack?.size
+      ?? (typeof entry.customSize === 'number' && Number.isSafeInteger(entry.customSize) && entry.customSize > 0
+        ? entry.customSize
+        : undefined);
+    return {
+      enabled: typeof entry.enabled === 'boolean' ? entry.enabled : false,
+      source: 'custom',
+      ...(customTrackId ? { customTrackId } : {}),
+      customName,
+      ...(customSize ? { customSize } : {}),
+    };
+  }
+  return defaultOptionalSlotConfig();
 }
 
 export function restoreRadioConfig(raw: string | null): TacticalRadioConfig {
@@ -191,7 +367,55 @@ export function restoreRadioConfig(raw: string | null): TacticalRadioConfig {
         ...(customSize ? { customSize } : {}),
       };
     }
-    return { enabled, volume, crossfadeMs, slots, customTracks };
+
+    const rawEventSlots = parsed.eventSlots && typeof parsed.eventSlots === 'object'
+      ? parsed.eventSlots as Record<string, unknown>
+      : {};
+    const eventSlots: Record<RadioEventSlotId, RadioOptionalSlotConfig> = {
+      selfKo: sanitizeOptionalSlot(rawEventSlots.selfKo, customTracks, trackIdSet),
+      allyKo: sanitizeOptionalSlot(rawEventSlots.allyKo, customTracks, trackIdSet),
+    };
+
+    const operatorBgmEnabled = typeof parsed.operatorBgmEnabled === 'boolean' ? parsed.operatorBgmEnabled : false;
+    const bossTop1HoldSec = sanitizeBossTop1HoldSec(parsed.bossTop1HoldSec);
+
+    const operatorEntries: OperatorRadioEntry[] = [];
+    const seenOpKeys = new Set<string>();
+    if (Array.isArray(parsed.operatorEntries)) {
+      for (const item of parsed.operatorEntries) {
+        if (!item || typeof item !== 'object') continue;
+        const rawEntry = item as Record<string, unknown>;
+        const charId = typeof rawEntry.charId === 'string' ? rawEntry.charId.trim().slice(0, 64) : '';
+        const name = typeof rawEntry.name === 'string' ? rawEntry.name.trim().slice(0, 64) : '';
+        const dedupeKey = charId || normalizeOperatorName(name);
+        if (!dedupeKey || !name || seenOpKeys.has(dedupeKey)) continue;
+        seenOpKeys.add(dedupeKey);
+        const rawOpSlots = rawEntry.slots && typeof rawEntry.slots === 'object'
+          ? rawEntry.slots as Record<string, unknown>
+          : {};
+        operatorEntries.push({
+          charId,
+          name,
+          slots: {
+            bossTop1: sanitizeOptionalSlot(rawOpSlots.bossTop1, customTracks, trackIdSet),
+            golden: sanitizeOptionalSlot(rawOpSlots.golden, customTracks, trackIdSet),
+            deployed: sanitizeOptionalSlot(rawOpSlots.deployed, customTracks, trackIdSet),
+          },
+        });
+      }
+    }
+
+    return {
+      enabled,
+      volume,
+      crossfadeMs,
+      slots,
+      eventSlots,
+      operatorBgmEnabled,
+      bossTop1HoldSec,
+      operatorEntries,
+      customTracks,
+    };
   } catch {
     return base;
   }
@@ -205,19 +429,96 @@ export function isSlotCustomized(slotId: RadioSlotId, cfg: RadioSlotConfig): boo
     || Boolean(cfg.customName);
 }
 
+export function isRadioConfigCustomized(config: TacticalRadioConfig): boolean {
+  return RADIO_SLOTS.some(s => isSlotCustomized(s.id, config.slots[s.id]))
+    || RADIO_EVENT_SLOTS.some(s => isOptionalSlotCustomized(config.eventSlots[s.id]))
+    || config.operatorBgmEnabled
+    || config.bossTop1HoldSec !== 10
+    || config.operatorEntries.length > 0
+    || config.customTracks.length > 0;
+}
+
+export function removeCustomTrackFromConfig(
+  prev: TacticalRadioConfig,
+  trackId: string,
+): TacticalRadioConfig {
+  const nextSlots = { ...prev.slots };
+  for (const meta of RADIO_SLOTS) {
+    const s = nextSlots[meta.id];
+    if (s.source === 'custom' && s.customTrackId === trackId) {
+      nextSlots[meta.id] = {
+        ...s,
+        source: 'preset',
+        presetId: meta.defaultPreset,
+        customTrackId: undefined,
+        customName: undefined,
+        customSize: undefined,
+      };
+    }
+  }
+  const nextEventSlots: Record<RadioEventSlotId, RadioOptionalSlotConfig> = {
+    selfKo: prev.eventSlots.selfKo.source === 'custom' && prev.eventSlots.selfKo.customTrackId === trackId
+      ? defaultOptionalSlotConfig()
+      : prev.eventSlots.selfKo,
+    allyKo: prev.eventSlots.allyKo.source === 'custom' && prev.eventSlots.allyKo.customTrackId === trackId
+      ? defaultOptionalSlotConfig()
+      : prev.eventSlots.allyKo,
+  };
+  const nextOperatorEntries = prev.operatorEntries.map(entry => {
+    const bossTop1 = entry.slots.bossTop1.source === 'custom' && entry.slots.bossTop1.customTrackId === trackId
+      ? defaultOptionalSlotConfig()
+      : entry.slots.bossTop1;
+    const golden = entry.slots.golden.source === 'custom' && entry.slots.golden.customTrackId === trackId
+      ? defaultOptionalSlotConfig()
+      : entry.slots.golden;
+    const deployed = entry.slots.deployed.source === 'custom' && entry.slots.deployed.customTrackId === trackId
+      ? defaultOptionalSlotConfig()
+      : entry.slots.deployed;
+    if (
+      bossTop1 === entry.slots.bossTop1
+      && golden === entry.slots.golden
+      && deployed === entry.slots.deployed
+    ) {
+      return entry;
+    }
+    return {
+      ...entry,
+      slots: { bossTop1, golden, deployed },
+    };
+  });
+  return {
+    ...prev,
+    customTracks: prev.customTracks.filter(t => t.id !== trackId),
+    slots: nextSlots,
+    eventSlots: nextEventSlots,
+    operatorEntries: nextOperatorEntries,
+  };
+}
+
+function getActiveRound(report: BattleReport | null): BattleRound | undefined {
+  if (!report) return undefined;
+  const activeNumber = report.current ?? report.rounds.at(-1)?.number ?? null;
+  return activeNumber !== null
+    ? report.rounds.find(r => r.number === activeNumber)
+    : report.rounds.at(-1);
+}
+
+function isReportMatchEnded(report: BattleReport | null): boolean {
+  if (!report) return false;
+  const activeRound = getActiveRound(report);
+  return activeRound?.phase === 'end' || report.livePhase === 'end';
+}
+
 export function resolveRadioPhase(input: {
   report: BattleReport | null;
   banSync: Pick<BattleBanSyncState, 'ocrStatus' | 'syncSource' | 'ocrSeenCount' | 'liveRound'>;
 }): RadioLivePhase {
   const { report, banSync } = input;
   if (report) {
-    const activeNumber = report.current ?? report.rounds.at(-1)?.number ?? null;
-    const activeRound = activeNumber !== null
-      ? report.rounds.find(r => r.number === activeNumber)
-      : report.rounds.at(-1);
+    const activeRound = getActiveRound(report);
     const phase = activeRound?.phase ?? '';
 
-    if (phase === 'end') return 'idle';
+    if (phase === 'end' || report.livePhase === 'end') return 'idle';
     if (
       phase === 'boss'
       && activeRound
@@ -262,6 +563,761 @@ export function phaseDisplayLabel(phase: RadioLivePhase): string {
     case 'combat': return '本路 / 协防战斗';
     default: return '待开局 / 空闲';
   }
+}
+
+// ===== Pure Telemetry Extraction & Priority Arbitration Engine =====
+
+export function operatorEntryKey(entry: Pick<OperatorRadioEntry, 'charId' | 'name'>): string {
+  return entry.charId.trim() || normalizeOperatorName(entry.name);
+}
+
+export function matchesOperatorUnit(
+  entry: Pick<OperatorRadioEntry, 'charId' | 'name'>,
+  unit: { charId?: string | null; name?: string | null },
+): boolean {
+  const eCharId = entry.charId?.trim();
+  const uCharId = unit.charId?.trim();
+  if (eCharId && uCharId && eCharId === uCharId) return true;
+  const eName = normalizeOperatorName(entry.name);
+  const uName = normalizeOperatorName(unit.name);
+  return Boolean(eName && uName && eName === uName);
+}
+
+export function isSeatEliminated(
+  report: BattleReport | null | undefined,
+  seat: number | null | undefined,
+): boolean {
+  if (!report || seat === null || seat === undefined) return false;
+  return Boolean(report.eliminated[seat] !== undefined || report.hp[seat] === 0);
+}
+
+export function resolveSelfBossTop1Candidate(
+  report: BattleReport | null,
+  entries: readonly OperatorRadioEntry[],
+): OperatorRadioEntry | null {
+  if (!report || report.self === null || entries.length === 0 || isReportMatchEnded(report)) {
+    return null;
+  }
+  const activeRound = getActiveRound(report);
+  if (
+    !activeRound
+    || activeRound.phase !== 'boss'
+    || activeRound.bossEnded
+    || report.defeatedBossRounds.includes(activeRound.number)
+  ) {
+    return null;
+  }
+
+  const selfSeat = report.self;
+  const mergedRows = mergeProtocolBossOperatorRows({
+    officialHits: activeRound.bossOfficial,
+    uplinkHits: activeRound.bossUplinkRows,
+    bossHp: activeRound.bossHp,
+    normalizeName: raw => normalizeOperatorName(raw) || raw,
+    resolveOwner: seat => report.names[seat]?.trim() || undefined,
+    selfSeat,
+  });
+
+  const topRow = mergedRows[0];
+  if (!topRow || !topRow.isSelf || topRow.damage <= 0) return null;
+
+  // Split-room false-positive gate for multiplayer lobbies
+  const activeSeats = new Set<number>();
+  for (const s of REPORT_SEATS) {
+    if (report.names[s]?.trim()) activeSeats.add(s);
+    if (report.hp[s] !== undefined) activeSeats.add(s);
+    if (report.eliminated[s] !== undefined) activeSeats.add(s);
+    if (report.lineups[s] !== undefined) activeSeats.add(s);
+    if ((activeRound.bossDamage[s] ?? 0) > 0) activeSeats.add(s);
+  }
+  for (const h of activeRound.bossOfficial) {
+    if (h.damage > 0) activeSeats.add(h.seat);
+  }
+  for (const h of activeRound.bossUplinkRows) {
+    if (h.damage > 0) activeSeats.add(h.seat);
+  }
+
+  const isSingleMode = report.mode === 'single_15'
+    || report.mode === 'single_20'
+    || report.mode === 'mode_solo_stage'
+    || report.mode.startsWith('mode_single_')
+    || report.mode === 'mode_training_2';
+  const isMultiplayer = !isSingleMode && activeSeats.size > 1;
+
+  const positiveOfficial = activeRound.bossOfficial.filter(h => h.damage > 0);
+  if (isMultiplayer && positiveOfficial.length > 0) {
+    let maxOfficialDmg = 0;
+    const officialSumBySeat = new Map<number, number>();
+    for (const h of positiveOfficial) {
+      if (h.damage > maxOfficialDmg) maxOfficialDmg = h.damage;
+      officialSumBySeat.set(h.seat, (officialSumBySeat.get(h.seat) ?? 0) + h.damage);
+    }
+    const officialTopIsSelf = positiveOfficial.some(
+      h => h.seat === selfSeat && h.damage === maxOfficialDmg,
+    );
+    if (!officialTopIsSelf) {
+      let maxOtherSeatDmg = 0;
+      for (const s of REPORT_SEATS) {
+        if (s === selfSeat) continue;
+        const knownSeatDmg = Math.max(activeRound.bossDamage[s] ?? 0, officialSumBySeat.get(s) ?? 0);
+        if (knownSeatDmg > maxOtherSeatDmg) maxOtherSeatDmg = knownSeatDmg;
+      }
+      if (topRow.damage < maxOtherSeatDmg) {
+        return null;
+      }
+    }
+  }
+
+  return entries.find(entry =>
+    isOptionalSlotPlayable(entry.slots.bossTop1)
+    && matchesOperatorUnit(entry, { charId: topRow.charId, name: topRow.name }),
+  ) ?? null;
+}
+
+export type RadioTrackSourceSpec =
+  | { kind: 'preset'; presetId: RadioPresetId }
+  | { kind: 'custom'; storageKey: string; fallbackPreset?: RadioPresetId };
+
+export interface RadioPreviewTarget {
+  kind: 'slot' | 'preset' | 'custom' | 'event' | 'operator';
+  id: string;
+  charId?: string;
+  slotKind?: OperatorRadioSlotKind;
+}
+
+export interface ActiveRadioPlayback {
+  key: string;
+  label: string;
+  once: boolean;
+  sourceKind: 'preview' | 'slot' | 'event' | 'operator';
+  slotId?: RadioSlotId;
+  eventSlotId?: RadioEventSlotId;
+  operatorCharId?: string;
+  operatorName?: string;
+  operatorSlotKind?: OperatorRadioSlotKind;
+  sourceBadge: string;
+  resolve: RadioTrackSourceSpec;
+}
+
+export interface TacticalRadioRuntimeState {
+  matchKey: string | null;
+  initializedMatchKey: string | null;
+  handledElimSeats: number[];
+  knownAliveOtherSeats: number[];
+  selfKoCompletedMatchKey: string | null;
+  bossCandidateCharId: string | null;
+  bossCandidateSinceMs: number | null;
+  bossLockedCharId: string | null;
+  bossLockUntilMs: number | null;
+  goldenSeenAt: Record<string, number>;
+  deployedSeenAt: Record<string, number>;
+  opLockKind: 'golden' | 'deployed' | null;
+  opLockCharId: string | null;
+  opLockUntilMs: number | null;
+}
+
+export function createRadioRuntimeState(): TacticalRadioRuntimeState {
+  return {
+    matchKey: null,
+    initializedMatchKey: null,
+    handledElimSeats: [],
+    knownAliveOtherSeats: [],
+    selfKoCompletedMatchKey: null,
+    bossCandidateCharId: null,
+    bossCandidateSinceMs: null,
+    bossLockedCharId: null,
+    bossLockUntilMs: null,
+    goldenSeenAt: {},
+    deployedSeenAt: {},
+    opLockKind: null,
+    opLockCharId: null,
+    opLockUntilMs: null,
+  };
+}
+
+export function markSelfKoCompleted(
+  state: TacticalRadioRuntimeState,
+  matchKey: string | null,
+): TacticalRadioRuntimeState {
+  if (!matchKey) return state;
+  return {
+    ...state,
+    selfKoCompletedMatchKey: matchKey,
+  };
+}
+
+export interface RadioArbitrationInput {
+  report: BattleReport | null;
+  banSync: Pick<BattleBanSyncState, 'ocrStatus' | 'syncSource' | 'ocrSeenCount' | 'liveRound'>;
+  config: TacticalRadioConfig;
+  nowMs: number;
+  previewTarget?: RadioPreviewTarget | null;
+  customRev?: number;
+}
+
+export interface RadioArbitrationResult {
+  nextState: TacticalRadioRuntimeState;
+  livePhase: RadioLivePhase;
+  playback: ActiveRadioPlayback | null;
+  allyKoTriggered: boolean;
+  allyKoSeats: number[];
+  nextOpLockExpiryMs: number | null;
+}
+
+function buildPhaseSlotPlayback(
+  slotId: RadioSlotId,
+  slot: RadioSlotConfig,
+  customRev: number,
+  isPreview: boolean,
+): ActiveRadioPlayback {
+  if (slot.source === 'custom' && slot.customName) {
+    const storageKey = slot.customTrackId ? `track:${slot.customTrackId}` : slotId;
+    return {
+      key: `custom:${storageKey}:${slot.customName}:${customRev}`,
+      label: slot.customName,
+      once: false,
+      sourceKind: isPreview ? 'preview' : 'slot',
+      slotId,
+      sourceBadge: '',
+      resolve: { kind: 'custom', storageKey, fallbackPreset: slot.presetId },
+    };
+  }
+  const meta = getPresetMeta(slot.presetId);
+  return {
+    key: `preset:${meta.id}`,
+    label: `${meta.shortLabel} · ${meta.title}`,
+    once: false,
+    sourceKind: isPreview ? 'preview' : 'slot',
+    slotId,
+    sourceBadge: '',
+    resolve: { kind: 'preset', presetId: meta.id },
+  };
+}
+
+function buildOptionalSlotPlayback(
+  slot: RadioOptionalSlotConfig,
+  customRev: number,
+  meta: {
+    once: boolean;
+    keySuffix?: string;
+    sourceKind: ActiveRadioPlayback['sourceKind'];
+    eventSlotId?: RadioEventSlotId;
+    operatorCharId?: string;
+    operatorName?: string;
+    operatorSlotKind?: OperatorRadioSlotKind;
+    sourceBadge: string;
+  },
+): ActiveRadioPlayback | null {
+  if (!isOptionalSlotValid(slot)) return null;
+  const suffix = meta.keySuffix ? `:${meta.keySuffix}` : '';
+  if (slot.source === 'custom' && slot.customName) {
+    const storageKey = slot.customTrackId ? `track:${slot.customTrackId}` : `opt:${slot.customName}`;
+    return {
+      key: `custom:${storageKey}:${slot.customName}:${customRev}${suffix}`,
+      label: slot.customName,
+      once: meta.once,
+      sourceKind: meta.sourceKind,
+      ...(meta.eventSlotId ? { eventSlotId: meta.eventSlotId } : {}),
+      ...(meta.operatorCharId ? { operatorCharId: meta.operatorCharId } : {}),
+      ...(meta.operatorName ? { operatorName: meta.operatorName } : {}),
+      ...(meta.operatorSlotKind ? { operatorSlotKind: meta.operatorSlotKind } : {}),
+      sourceBadge: meta.sourceBadge,
+      resolve: { kind: 'custom', storageKey },
+    };
+  }
+  if (slot.source === 'preset' && slot.presetId && isPresetId(slot.presetId)) {
+    const presetMeta = getPresetMeta(slot.presetId);
+    return {
+      key: `preset:${presetMeta.id}${suffix}`,
+      label: `${presetMeta.shortLabel} · ${presetMeta.title}`,
+      once: meta.once,
+      sourceKind: meta.sourceKind,
+      ...(meta.eventSlotId ? { eventSlotId: meta.eventSlotId } : {}),
+      ...(meta.operatorCharId ? { operatorCharId: meta.operatorCharId } : {}),
+      ...(meta.operatorName ? { operatorName: meta.operatorName } : {}),
+      ...(meta.operatorSlotKind ? { operatorSlotKind: meta.operatorSlotKind } : {}),
+      sourceBadge: meta.sourceBadge,
+      resolve: { kind: 'preset', presetId: presetMeta.id },
+    };
+  }
+  return null;
+}
+
+function pickBestOperatorForSlot(
+  entries: readonly OperatorRadioEntry[],
+  seenAtMap: Readonly<Record<string, number>>,
+  slotKind: 'golden' | 'deployed',
+): OperatorRadioEntry | null {
+  let bestEntry: OperatorRadioEntry | null = null;
+  let bestTime = -Infinity;
+  let bestIndex = Infinity;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!isOptionalSlotPlayable(entry.slots[slotKind])) continue;
+    const key = operatorEntryKey(entry);
+    const seenAt = seenAtMap[key];
+    if (seenAt === undefined) continue;
+    if (seenAt > bestTime || (seenAt === bestTime && i < bestIndex)) {
+      bestEntry = entry;
+      bestTime = seenAt;
+      bestIndex = i;
+    }
+  }
+  return bestEntry;
+}
+
+function resolvePreviewPlayback(
+  previewTarget: RadioPreviewTarget | null | undefined,
+  config: TacticalRadioConfig,
+  customRev: number,
+): ActiveRadioPlayback | null {
+  if (!previewTarget) return null;
+  if (previewTarget.kind === 'preset' && isPresetId(previewTarget.id)) {
+    const meta = getPresetMeta(previewTarget.id);
+    return {
+      key: `preset:${meta.id}`,
+      label: `${meta.shortLabel} · ${meta.title}`,
+      once: false,
+      sourceKind: 'preview',
+      sourceBadge: '',
+      resolve: { kind: 'preset', presetId: meta.id },
+    };
+  }
+  if (previewTarget.kind === 'custom') {
+    const item = config.customTracks.find(t => t.id === previewTarget.id);
+    if (!item) return null;
+    return {
+      key: `custom-lib:${item.id}:${customRev}`,
+      label: item.name,
+      once: false,
+      sourceKind: 'preview',
+      sourceBadge: '',
+      resolve: { kind: 'custom', storageKey: `track:${item.id}`, fallbackPreset: 'clip1' },
+    };
+  }
+  if (previewTarget.kind === 'slot') {
+    const slotId = previewTarget.id as RadioSlotId;
+    const slot = config.slots[slotId];
+    if (!slot) return null;
+    return buildPhaseSlotPlayback(slotId, slot, customRev, true);
+  }
+  if (previewTarget.kind === 'event') {
+    const eventSlotId = previewTarget.id as RadioEventSlotId;
+    const slot = config.eventSlots[eventSlotId];
+    if (!slot) return null;
+    return buildOptionalSlotPlayback(slot, customRev, {
+      once: true,
+      keySuffix: `preview-event:${eventSlotId}`,
+      sourceKind: 'preview',
+      eventSlotId,
+      sourceBadge: eventSlotId === 'selfKo' ? '试听 · 本方退场 E1' : '试听 · 他席淘汰 E2',
+    });
+  }
+  if (previewTarget.kind === 'operator' && previewTarget.charId && previewTarget.slotKind) {
+    const entry = config.operatorEntries.find(e => e.charId === previewTarget.charId);
+    if (!entry) return null;
+    const slot = entry.slots[previewTarget.slotKind];
+    const slotMeta = getOperatorSlotMeta(previewTarget.slotKind);
+    return buildOptionalSlotPlayback(slot, customRev, {
+      once: false,
+      sourceKind: 'preview',
+      operatorCharId: entry.charId,
+      operatorName: entry.name,
+      operatorSlotKind: previewTarget.slotKind,
+      sourceBadge: `试听 · ${entry.name} (${slotMeta.title})`,
+    });
+  }
+  return null;
+}
+
+export function advanceRadioRuntimeState(
+  prev: TacticalRadioRuntimeState,
+  input: RadioArbitrationInput,
+): RadioArbitrationResult {
+  const { report, banSync, config, nowMs, previewTarget = null, customRev = 0 } = input;
+  const livePhase = resolveRadioPhase({ report, banSync });
+  const matchKey = report ? `${report.match ?? 0}:${report.mode ?? ''}` : null;
+
+  let nextState: TacticalRadioRuntimeState;
+  if (matchKey === null) {
+    nextState = createRadioRuntimeState();
+  } else if (matchKey !== prev.matchKey) {
+    nextState = {
+      ...createRadioRuntimeState(),
+      matchKey,
+    };
+  } else {
+    nextState = {
+      ...prev,
+      handledElimSeats: [...prev.handledElimSeats],
+      knownAliveOtherSeats: [...prev.knownAliveOtherSeats],
+      goldenSeenAt: { ...prev.goldenSeenAt },
+      deployedSeenAt: { ...prev.deployedSeenAt },
+    };
+  }
+
+  // 1. Elimination tracking (E1 selfKo & E2 allyKo) with first-frame end-state protection
+  let allyKoTriggered = false;
+  const allyKoSeats: number[] = [];
+  if (report && matchKey !== null) {
+    const matchEnded = isReportMatchEnded(report);
+    const isFirstFrame = nextState.initializedMatchKey !== matchKey;
+    const handledSet = new Set(nextState.handledElimSeats);
+    const aliveOthersSet = new Set(nextState.knownAliveOtherSeats);
+
+    const seatPresentInReport = (seat: number) =>
+      Boolean(report.names[seat]?.trim())
+      || report.hp[seat] !== undefined
+      || report.lineups[seat] !== undefined;
+
+    if (isFirstFrame) {
+      nextState.initializedMatchKey = matchKey;
+      if (matchEnded) {
+        for (const s of REPORT_SEATS) {
+          if (isSeatEliminated(report, s)) handledSet.add(s);
+        }
+        nextState.selfKoCompletedMatchKey = matchKey;
+      } else {
+        for (const s of REPORT_SEATS) {
+          if (s === report.self) continue;
+          if (isSeatEliminated(report, s)) {
+            handledSet.add(s);
+          } else if (seatPresentInReport(s)) {
+            aliveOthersSet.add(s);
+          }
+        }
+      }
+    } else {
+      for (const s of REPORT_SEATS) {
+        if (s === report.self) continue;
+        if (isSeatEliminated(report, s)) {
+          if (aliveOthersSet.has(s) && !handledSet.has(s)) {
+            handledSet.add(s);
+            allyKoSeats.push(s);
+          } else if (!handledSet.has(s)) {
+            handledSet.add(s);
+          }
+        } else if (seatPresentInReport(s)) {
+          aliveOthersSet.add(s);
+        }
+      }
+      if (
+        allyKoSeats.length > 0
+        && config.enabled
+        && !previewTarget
+        && isOptionalSlotPlayable(config.eventSlots.allyKo)
+      ) {
+        allyKoTriggered = true;
+      }
+    }
+
+    nextState.handledElimSeats = [...handledSet];
+    nextState.knownAliveOtherSeats = [...aliveOthersSet];
+  }
+
+  // 2. Track golden & deployed first-seen timestamps within current match
+  if (report && report.self !== null) {
+    const selfLineup = report.lineups[report.self];
+    const deployedUnits = selfLineup?.deployed ?? [];
+    const allOwnedUnits = [...deployedUnits, ...(selfLineup?.bench ?? [])];
+    const nextGoldenSeenAt: Record<string, number> = {};
+    const nextDeployedSeenAt: Record<string, number> = {};
+
+    for (const entry of config.operatorEntries) {
+      const key = operatorEntryKey(entry);
+      if (allOwnedUnits.some(u => u.isGolden === true && matchesOperatorUnit(entry, u))) {
+        nextGoldenSeenAt[key] = nextState.goldenSeenAt[key] ?? nowMs;
+      }
+      if (deployedUnits.some(u => matchesOperatorUnit(entry, u))) {
+        nextDeployedSeenAt[key] = nextState.deployedSeenAt[key] ?? nowMs;
+      }
+    }
+    nextState.goldenSeenAt = nextGoldenSeenAt;
+    nextState.deployedSeenAt = nextDeployedSeenAt;
+  } else {
+    nextState.goldenSeenAt = {};
+    nextState.deployedSeenAt = {};
+  }
+
+  // 3. Boss Top-1 debounce (6/10/15s) & 20s dwell lock
+  let activeBossEntry: OperatorRadioEntry | null = null;
+  if (livePhase === 'boss' && report) {
+    const candidate = resolveSelfBossTop1Candidate(report, config.operatorEntries);
+    const candidateKey = candidate ? operatorEntryKey(candidate) : null;
+    if (candidateKey) {
+      if (nextState.bossCandidateCharId !== candidateKey || nextState.bossCandidateSinceMs === null) {
+        nextState.bossCandidateCharId = candidateKey;
+        nextState.bossCandidateSinceMs = nowMs;
+      }
+    } else {
+      nextState.bossCandidateCharId = null;
+      nextState.bossCandidateSinceMs = null;
+    }
+
+    if (config.enabled && config.operatorBgmEnabled) {
+      const lockedEntry = nextState.bossLockedCharId
+        ? config.operatorEntries.find(
+          e => operatorEntryKey(e) === nextState.bossLockedCharId && isOptionalSlotPlayable(e.slots.bossTop1),
+        ) ?? null
+        : null;
+      const lockActive = Boolean(lockedEntry && nextState.bossLockUntilMs !== null && nowMs < nextState.bossLockUntilMs);
+      const holdMs = config.bossTop1HoldSec * 1000;
+      const candidateQualified = Boolean(
+        candidate
+        && nextState.bossCandidateSinceMs !== null
+        && nowMs - nextState.bossCandidateSinceMs >= holdMs,
+      );
+
+      if (lockActive && lockedEntry) {
+        activeBossEntry = lockedEntry;
+      } else if (candidateQualified && candidate && candidateKey) {
+        if (nextState.bossLockedCharId !== candidateKey || nextState.bossLockUntilMs === null) {
+          nextState.bossLockedCharId = candidateKey;
+          nextState.bossLockUntilMs = nowMs + BOSS_TOP1_LOCK_MS;
+        }
+        activeBossEntry = candidate;
+      } else {
+        nextState.bossLockedCharId = null;
+        nextState.bossLockUntilMs = null;
+      }
+    } else {
+      nextState.bossLockedCharId = null;
+      nextState.bossLockUntilMs = null;
+    }
+  } else {
+    nextState.bossCandidateCharId = null;
+    nextState.bossCandidateSinceMs = null;
+    nextState.bossLockedCharId = null;
+    nextState.bossLockUntilMs = null;
+  }
+
+  // 4. Non-boss golden / deployed selection & 15s dwell lock
+  let activeOpEntry: OperatorRadioEntry | null = null;
+  let activeOpKind: 'golden' | 'deployed' | null = null;
+  let nextOpLockExpiryMs: number | null = null;
+
+  if ((livePhase === 'prep' || livePhase === 'combat') && config.enabled && config.operatorBgmEnabled) {
+    const bestGolden = pickBestOperatorForSlot(config.operatorEntries, nextState.goldenSeenAt, 'golden');
+    const bestDeployed = pickBestOperatorForSlot(config.operatorEntries, nextState.deployedSeenAt, 'deployed');
+
+    const opLockValidTime = nextState.opLockUntilMs !== null && nowMs < nextState.opLockUntilMs;
+    const lockedOpEntry = nextState.opLockKind && nextState.opLockCharId
+      ? config.operatorEntries.find(e => {
+        const key = operatorEntryKey(e);
+        if (key !== nextState.opLockCharId) return false;
+        if (!isOptionalSlotPlayable(e.slots[nextState.opLockKind!])) return false;
+        return nextState.opLockKind === 'golden'
+          ? nextState.goldenSeenAt[key] !== undefined
+          : nextState.deployedSeenAt[key] !== undefined;
+      }) ?? null
+      : null;
+
+    if (bestGolden) {
+      if (opLockValidTime && nextState.opLockKind === 'golden' && lockedOpEntry) {
+        activeOpEntry = lockedOpEntry;
+        activeOpKind = 'golden';
+        if (operatorEntryKey(bestGolden) !== nextState.opLockCharId) {
+          nextOpLockExpiryMs = nextState.opLockUntilMs;
+        }
+      } else {
+        const bestKey = operatorEntryKey(bestGolden);
+        if (nextState.opLockKind !== 'golden' || nextState.opLockCharId !== bestKey) {
+          nextState.opLockKind = 'golden';
+          nextState.opLockCharId = bestKey;
+          nextState.opLockUntilMs = nowMs + OPERATOR_SLOT_LOCK_MS;
+        }
+        activeOpEntry = bestGolden;
+        activeOpKind = 'golden';
+      }
+    } else if (bestDeployed) {
+      if (opLockValidTime && nextState.opLockKind === 'deployed' && lockedOpEntry) {
+        activeOpEntry = lockedOpEntry;
+        activeOpKind = 'deployed';
+        if (operatorEntryKey(bestDeployed) !== nextState.opLockCharId) {
+          nextOpLockExpiryMs = nextState.opLockUntilMs;
+        }
+      } else {
+        const bestKey = operatorEntryKey(bestDeployed);
+        if (nextState.opLockKind !== 'deployed' || nextState.opLockCharId !== bestKey) {
+          nextState.opLockKind = 'deployed';
+          nextState.opLockCharId = bestKey;
+          nextState.opLockUntilMs = nowMs + OPERATOR_SLOT_LOCK_MS;
+        }
+        activeOpEntry = bestDeployed;
+        activeOpKind = 'deployed';
+      }
+    } else {
+      nextState.opLockKind = null;
+      nextState.opLockCharId = null;
+      nextState.opLockUntilMs = null;
+    }
+  } else {
+    nextState.opLockKind = null;
+    nextState.opLockCharId = null;
+    nextState.opLockUntilMs = null;
+  }
+
+  // 5. Resolve final mutually-exclusive main playback track
+  const previewPlayback = resolvePreviewPlayback(previewTarget, config, customRev);
+  if (previewPlayback) {
+    return {
+      nextState,
+      livePhase,
+      playback: previewPlayback,
+      allyKoTriggered: false,
+      allyKoSeats: [],
+      nextOpLockExpiryMs,
+    };
+  }
+
+  if (!config.enabled) {
+    return {
+      nextState,
+      livePhase,
+      playback: null,
+      allyKoTriggered: false,
+      allyKoSeats: [],
+      nextOpLockExpiryMs: null,
+    };
+  }
+
+  // Priority 1: E1 selfKo (one-shot, highest live priority; stops quietly once completed in this match)
+  if (
+    report
+    && matchKey !== null
+    && report.self !== null
+    && isSeatEliminated(report, report.self)
+    && isOptionalSlotPlayable(config.eventSlots.selfKo)
+  ) {
+    if (nextState.selfKoCompletedMatchKey === matchKey) {
+      return {
+        nextState,
+        livePhase,
+        playback: null,
+        allyKoTriggered,
+        allyKoSeats,
+        nextOpLockExpiryMs: null,
+      };
+    }
+    const selfKoPlayback = buildOptionalSlotPlayback(config.eventSlots.selfKo, customRev, {
+      once: true,
+      keySuffix: `selfKo:${matchKey}`,
+      sourceKind: 'event',
+      eventSlotId: 'selfKo',
+      sourceBadge: '本方退场 · E1',
+    });
+    if (selfKoPlayback) {
+      return {
+        nextState,
+        livePhase,
+        playback: selfKoPlayback,
+        allyKoTriggered,
+        allyKoSeats,
+        nextOpLockExpiryMs: null,
+      };
+    }
+  }
+
+  // Priority 2: [boss && operatorBgmEnabled] Operator bossTop1
+  if (livePhase === 'boss' && config.operatorBgmEnabled && activeBossEntry) {
+    const bossOpPlayback = buildOptionalSlotPlayback(activeBossEntry.slots.bossTop1, customRev, {
+      once: false,
+      sourceKind: 'operator',
+      operatorCharId: activeBossEntry.charId,
+      operatorName: activeBossEntry.name,
+      operatorSlotKind: 'bossTop1',
+      sourceBadge: `处决曲 · ${activeBossEntry.name} (Boss 榜一)`,
+    });
+    if (bossOpPlayback) {
+      return {
+        nextState,
+        livePhase,
+        playback: bossOpPlayback,
+        allyKoTriggered,
+        allyKoSeats,
+        nextOpLockExpiryMs: null,
+      };
+    }
+  }
+
+  // Priority 3: [boss] SLOT 03 boss base track
+  if (livePhase === 'boss') {
+    const playback = config.slots.boss.enabled
+      ? buildPhaseSlotPlayback('boss', config.slots.boss, customRev, false)
+      : null;
+    return {
+      nextState,
+      livePhase,
+      playback,
+      allyKoTriggered,
+      allyKoSeats,
+      nextOpLockExpiryMs: null,
+    };
+  }
+
+  // Priority 4 & 5: [prep | combat && operatorBgmEnabled] Operator golden > deployed
+  if ((livePhase === 'prep' || livePhase === 'combat') && config.operatorBgmEnabled && activeOpEntry && activeOpKind) {
+    const opPlayback = buildOptionalSlotPlayback(activeOpEntry.slots[activeOpKind], customRev, {
+      once: false,
+      sourceKind: 'operator',
+      operatorCharId: activeOpEntry.charId,
+      operatorName: activeOpEntry.name,
+      operatorSlotKind: activeOpKind,
+      sourceBadge: activeOpKind === 'golden'
+        ? `升精锐 · ${activeOpEntry.name}`
+        : `上阵 · ${activeOpEntry.name}`,
+    });
+    if (opPlayback) {
+      return {
+        nextState,
+        livePhase,
+        playback: opPlayback,
+        allyKoTriggered,
+        allyKoSeats,
+        nextOpLockExpiryMs,
+      };
+    }
+  }
+
+  // Priority 6: Regular phase base track (bp / prep / combat)
+  if (livePhase !== 'idle' && config.slots[livePhase]?.enabled) {
+    return {
+      nextState,
+      livePhase,
+      playback: buildPhaseSlotPlayback(livePhase, config.slots[livePhase], customRev, false),
+      allyKoTriggered,
+      allyKoSeats,
+      nextOpLockExpiryMs,
+    };
+  }
+
+  return {
+    nextState,
+    livePhase,
+    playback: null,
+    allyKoTriggered,
+    allyKoSeats,
+    nextOpLockExpiryMs,
+  };
+}
+
+function isSameArbitrationView(a: RadioArbitrationResult, b: RadioArbitrationResult): boolean {
+  if (a.livePhase !== b.livePhase) return false;
+  if (a.nextOpLockExpiryMs !== b.nextOpLockExpiryMs) return false;
+  const pa = a.playback;
+  const pb = b.playback;
+  if (!pa && !pb) return true;
+  if (!pa || !pb) return false;
+  return pa.key === pb.key
+    && pa.label === pb.label
+    && pa.once === pb.once
+    && pa.sourceKind === pb.sourceKind
+    && pa.slotId === pb.slotId
+    && pa.eventSlotId === pb.eventSlotId
+    && pa.operatorCharId === pb.operatorCharId
+    && pa.operatorName === pb.operatorName
+    && pa.operatorSlotKind === pb.operatorSlotKind
+    && pa.sourceBadge === pb.sourceBadge;
 }
 
 // ===== IndexedDB Custom Audio Blob Store =====
@@ -337,19 +1393,18 @@ function buildPresetUrl(assetPath: string): string {
   return `${normalizedBase}${assetPath.replace(/^\/+/, '')}`;
 }
 
-export interface RadioPreviewTarget {
-  kind: 'slot' | 'preset' | 'custom';
-  id: string;
-}
-
 export interface TacticalRadioController {
   config: TacticalRadioConfig;
   livePhase: RadioLivePhase;
   previewSlot: RadioSlotId | null;
   previewTarget: RadioPreviewTarget | null;
   activeSlot: RadioSlotId | null;
+  activeEventSlot: RadioEventSlotId | null;
+  activeOperatorPlayback: { charId: string; name: string; slotKind: OperatorRadioSlotKind } | null;
+  activeSourceBadge: string;
   activeTrackLabel: string;
   isPlaying: boolean;
+  isDucking: boolean;
   error: string;
   getPlaybackClock(): { currentTime: number; duration: number };
   setEnabled(enabled: boolean): void;
@@ -365,6 +1420,25 @@ export interface TacticalRadioController {
   togglePreview(slotId: RadioSlotId): void;
   togglePreviewTrack(kind: 'preset' | 'custom', id: string): void;
   stopPreview(): void;
+  // Event slots (E1 selfKo / E2 allyKo)
+  setEventSlotEnabled(eventSlotId: RadioEventSlotId, enabled: boolean): void;
+  selectEventPreset(eventSlotId: RadioEventSlotId, presetId: RadioPresetId): void;
+  selectEventCustomTrack(eventSlotId: RadioEventSlotId, trackId: string): void;
+  uploadEventCustomTrack(eventSlotId: RadioEventSlotId, file: File): Promise<boolean>;
+  clearEventSlot(eventSlotId: RadioEventSlotId): void;
+  togglePreviewEvent(eventSlotId: RadioEventSlotId): void;
+  // Operator exclusive tracks (02 tab)
+  setOperatorBgmEnabled(enabled: boolean): void;
+  setBossTop1HoldSec(sec: BossTop1HoldSec): void;
+  addOperatorEntry(charId: string, name: string): void;
+  removeOperatorEntry(charId: string): void;
+  moveOperatorEntry(charId: string, direction: 'up' | 'down'): void;
+  setOperatorSlotEnabled(charId: string, slotKind: OperatorRadioSlotKind, enabled: boolean): void;
+  selectOperatorPreset(charId: string, slotKind: OperatorRadioSlotKind, presetId: RadioPresetId): void;
+  selectOperatorCustomTrack(charId: string, slotKind: OperatorRadioSlotKind, trackId: string): void;
+  uploadOperatorCustomTrack(charId: string, slotKind: OperatorRadioSlotKind, file: File): Promise<boolean>;
+  clearOperatorSlot(charId: string, slotKind: OperatorRadioSlotKind): void;
+  togglePreviewOperator(charId: string, slotKind: OperatorRadioSlotKind): void;
 }
 
 export function useTacticalRadio({
@@ -384,6 +1458,7 @@ export function useTacticalRadio({
   const [previewTarget, setPreviewTarget] = useState<RadioPreviewTarget | null>(null);
   const previewSlot: RadioSlotId | null = previewTarget?.kind === 'slot' ? (previewTarget.id as RadioSlotId) : null;
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isDucking, setIsDucking] = useState(false);
   const [error, setError] = useState('');
   const [customRev, setCustomRev] = useState(0);
 
@@ -400,69 +1475,34 @@ export function useTacticalRadio({
     [report, banSync.liveRound, banSync.ocrSeenCount, banSync.ocrStatus, banSync.syncSource],
   );
 
-  const activeSlot: RadioSlotId | null = useMemo(() => {
-    if (previewTarget?.kind === 'slot') return previewTarget.id as RadioSlotId;
-    if (previewTarget) return null;
-    if (!config.enabled || livePhase === 'idle') return null;
-    return config.slots[livePhase]?.enabled ? livePhase : null;
-  }, [config.enabled, config.slots, livePhase, previewTarget]);
-
-  const activeSelection = useMemo<{
-    key: string;
-    label: string;
-    resolve: { kind: 'preset'; presetId: RadioPresetId } | { kind: 'custom'; storageKey: string; fallbackPreset: RadioPresetId };
-  } | null>(() => {
-    if (previewTarget?.kind === 'preset' && isPresetId(previewTarget.id)) {
-      const meta = getPresetMeta(previewTarget.id);
-      return {
-        key: `preset:${meta.id}`,
-        label: `${meta.shortLabel} · ${meta.title}`,
-        resolve: { kind: 'preset', presetId: meta.id },
-      };
-    }
-    if (previewTarget?.kind === 'custom') {
-      const item = config.customTracks.find(t => t.id === previewTarget.id);
-      if (item) {
-        return {
-          key: `custom-lib:${item.id}:${customRev}`,
-          label: item.name,
-          resolve: { kind: 'custom', storageKey: `track:${item.id}`, fallbackPreset: 'clip1' },
-        };
-      }
-    }
-    if (!activeSlot) return null;
-    const slot = config.slots[activeSlot];
-    if (slot.source === 'custom' && slot.customName) {
-      const storageKey = slot.customTrackId ? `track:${slot.customTrackId}` : activeSlot;
-      return {
-        key: `custom:${storageKey}:${slot.customName}:${customRev}`,
-        label: slot.customName,
-        resolve: { kind: 'custom', storageKey, fallbackPreset: slot.presetId },
-      };
-    }
-    const meta = getPresetMeta(slot.presetId);
-    return {
-      key: `preset:${meta.id}`,
-      label: `${meta.shortLabel} · ${meta.title}`,
-      resolve: { kind: 'preset', presetId: meta.id },
-    };
-  }, [activeSlot, config.customTracks, config.slots, customRev, previewTarget]);
-
-  const activeTrackKey = activeSelection?.key ?? '';
-  const activeTrackLabel = activeSelection?.label ?? '';
-
   // Cache blob URLs for presets & custom tracks so prts://app/ fetch works reliably without stream privilege
   const presetBlobUrlsRef = useRef<Map<RadioPresetId, string>>(new Map());
   const customBlobUrlsRef = useRef<Map<string, string>>(new Map());
   const deckARef = useRef<HTMLAudioElement | null>(null);
   const deckBRef = useRef<HTMLAudioElement | null>(null);
+  const stingerAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeDeckRef = useRef<'A' | 'B'>('A');
   const currentKeyRef = useRef<string>('');
   const fadeTimerRef = useRef<number | null>(null);
+  const duckRampTimerRef = useRef<number | null>(null);
+  const duckMaxTimeoutRef = useRef<number | null>(null);
+  const duckMultiplierRef = useRef<number>(1);
   const volumeRef = useRef(config.volume);
   const crossfadeRef = useRef(config.crossfadeMs);
   volumeRef.current = config.volume;
   crossfadeRef.current = config.crossfadeMs;
+
+  const runtimeStateRef = useRef<TacticalRadioRuntimeState>(createRadioRuntimeState());
+  const [arbitration, setArbitration] = useState<RadioArbitrationResult>(() =>
+    advanceRadioRuntimeState(createRadioRuntimeState(), {
+      report,
+      banSync,
+      config,
+      nowMs: Date.now(),
+      previewTarget: null,
+      customRev: 0,
+    }),
+  );
 
   const ensureDecks = useCallback(() => {
     if (!deckARef.current) {
@@ -480,6 +1520,16 @@ export function useTacticalRadio({
     return { a: deckARef.current, b: deckBRef.current };
   }, []);
 
+  const ensureStingerDeck = useCallback(() => {
+    if (!stingerAudioRef.current) {
+      const s = new Audio();
+      s.loop = false;
+      s.preload = 'auto';
+      stingerAudioRef.current = s;
+    }
+    return stingerAudioRef.current;
+  }, []);
+
   const cancelFade = useCallback(() => {
     if (fadeTimerRef.current !== null) {
       window.clearInterval(fadeTimerRef.current);
@@ -487,9 +1537,54 @@ export function useTacticalRadio({
     }
   }, []);
 
-  const resolveTrackBlobUrl = useCallback(async (
-    spec: { kind: 'preset'; presetId: RadioPresetId } | { kind: 'custom'; storageKey: string; fallbackPreset: RadioPresetId },
-  ): Promise<string> => {
+  const cancelDuckTimers = useCallback(() => {
+    if (duckRampTimerRef.current !== null) {
+      window.clearInterval(duckRampTimerRef.current);
+      duckRampTimerRef.current = null;
+    }
+    if (duckMaxTimeoutRef.current !== null) {
+      window.clearTimeout(duckMaxTimeoutRef.current);
+      duckMaxTimeoutRef.current = null;
+    }
+  }, []);
+
+  const applyEffectiveMainVolume = useCallback(() => {
+    const activeDeck = activeDeckRef.current === 'A' ? deckARef.current : deckBRef.current;
+    if (activeDeck && !activeDeck.paused && fadeTimerRef.current === null) {
+      activeDeck.volume = Math.max(0, Math.min(1, volumeRef.current * duckMultiplierRef.current));
+    }
+  }, []);
+
+  const rampDuckMultiplier = useCallback((targetFactor: number, durationMs: number, onComplete?: () => void) => {
+    if (duckRampTimerRef.current !== null) {
+      window.clearInterval(duckRampTimerRef.current);
+      duckRampTimerRef.current = null;
+    }
+    const startFactor = duckMultiplierRef.current;
+    if (durationMs <= 30 || Math.abs(targetFactor - startFactor) < 0.005) {
+      duckMultiplierRef.current = targetFactor;
+      applyEffectiveMainVolume();
+      onComplete?.();
+      return;
+    }
+    const startAt = Date.now();
+    const step = () => {
+      const t = Math.min(1, (Date.now() - startAt) / durationMs);
+      duckMultiplierRef.current = startFactor + (targetFactor - startFactor) * t;
+      applyEffectiveMainVolume();
+      if (t >= 1) {
+        if (duckRampTimerRef.current !== null) {
+          window.clearInterval(duckRampTimerRef.current);
+          duckRampTimerRef.current = null;
+        }
+        onComplete?.();
+      }
+    };
+    step();
+    duckRampTimerRef.current = window.setInterval(step, 50);
+  }, [applyEffectiveMainVolume]);
+
+  const resolveTrackBlobUrl = useCallback(async (spec: RadioTrackSourceSpec): Promise<string> => {
     if (spec.kind === 'custom') {
       const cached = customBlobUrlsRef.current.get(spec.storageKey);
       if (cached) return cached;
@@ -501,10 +1596,13 @@ export function useTacticalRadio({
           return url;
         }
       } catch {
-        // fall back to preset if custom blob is missing
+        // fall through to fallback preset or throw
+      }
+      if (!spec.fallbackPreset) {
+        throw new Error('本地自定义音频文件缺失，请重新上传');
       }
     }
-    const presetId = spec.kind === 'preset' ? spec.presetId : spec.fallbackPreset;
+    const presetId = spec.kind === 'preset' ? spec.presetId : spec.fallbackPreset!;
     const cachedPreset = presetBlobUrlsRef.current.get(presetId);
     if (cachedPreset) return cachedPreset;
     const meta = getPresetMeta(presetId);
@@ -516,13 +1614,170 @@ export function useTacticalRadio({
     return url;
   }, []);
 
-  // Sync live volume slider directly to active deck when not mid-crossfade
-  useEffect(() => {
-    const activeDeck = activeDeckRef.current === 'A' ? deckARef.current : deckBRef.current;
-    if (activeDeck && !activeDeck.paused && fadeTimerRef.current === null) {
-      activeDeck.volume = Math.max(0, Math.min(1, config.volume));
+  const stopStingerAndRestore = useCallback((smooth: boolean) => {
+    if (duckMaxTimeoutRef.current !== null) {
+      window.clearTimeout(duckMaxTimeoutRef.current);
+      duckMaxTimeoutRef.current = null;
     }
-  }, [config.volume]);
+    const stinger = stingerAudioRef.current;
+    if (stinger) {
+      stinger.onended = null;
+      stinger.onerror = null;
+      if (!stinger.paused) stinger.pause();
+      stinger.currentTime = 0;
+    }
+    if (smooth) {
+      rampDuckMultiplier(1, ALLY_KO_RESTORE_MS, () => setIsDucking(false));
+    } else {
+      cancelDuckTimers();
+      duckMultiplierRef.current = 1;
+      applyEffectiveMainVolume();
+      setIsDucking(false);
+    }
+  }, [applyEffectiveMainVolume, cancelDuckTimers, rampDuckMultiplier]);
+
+  const triggerAllyKoStinger = useCallback(async (slot: RadioOptionalSlotConfig) => {
+    if (!isOptionalSlotPlayable(slot)) return;
+    const spec: RadioTrackSourceSpec | null = slot.source === 'custom' && slot.customName
+      ? {
+        kind: 'custom',
+        storageKey: slot.customTrackId ? `track:${slot.customTrackId}` : `opt:${slot.customName}`,
+      }
+      : slot.source === 'preset' && slot.presetId && isPresetId(slot.presetId)
+        ? { kind: 'preset', presetId: slot.presetId }
+        : null;
+    if (!spec) return;
+
+    let url: string;
+    try {
+      url = await resolveTrackBlobUrl(spec);
+    } catch {
+      return;
+    }
+
+    const stinger = ensureStingerDeck();
+    if (duckMaxTimeoutRef.current !== null) {
+      window.clearTimeout(duckMaxTimeoutRef.current);
+      duckMaxTimeoutRef.current = null;
+    }
+
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (duckMaxTimeoutRef.current !== null) {
+        window.clearTimeout(duckMaxTimeoutRef.current);
+        duckMaxTimeoutRef.current = null;
+      }
+      stinger.onended = null;
+      stinger.onerror = null;
+      rampDuckMultiplier(1, ALLY_KO_RESTORE_MS, () => setIsDucking(false));
+    };
+
+    setIsDucking(true);
+    rampDuckMultiplier(ALLY_KO_DUCK_FACTOR, 120);
+
+    stinger.onended = finish;
+    stinger.onerror = finish;
+    stinger.loop = false;
+    stinger.src = url;
+    stinger.currentTime = 0;
+    stinger.volume = Math.max(0, Math.min(1, volumeRef.current));
+
+    duckMaxTimeoutRef.current = window.setTimeout(() => {
+      if (!stinger.paused) stinger.pause();
+      finish();
+    }, ALLY_KO_MAX_MS);
+
+    try {
+      await stinger.play();
+    } catch {
+      finish();
+    }
+  }, [ensureStingerDeck, rampDuckMultiplier, resolveTrackBlobUrl]);
+
+  const latestInputsRef = useRef({ report, banSync, config, previewTarget, customRev });
+  latestInputsRef.current = { report, banSync, config, previewTarget, customRev };
+
+  const evaluateArbitration = useCallback((nowMs: number) => {
+    const inputs = latestInputsRef.current;
+    const res = advanceRadioRuntimeState(runtimeStateRef.current, {
+      ...inputs,
+      nowMs,
+    });
+    runtimeStateRef.current = res.nextState;
+    setArbitration(prev => (isSameArbitrationView(prev, res) ? prev : res));
+    if (res.allyKoTriggered) {
+      void triggerAllyKoStinger(inputs.config.eventSlots.allyKo);
+    }
+  }, [triggerAllyKoStinger]);
+
+  useEffect(() => {
+    evaluateArbitration(Date.now());
+  }, [
+    report,
+    banSync.liveRound,
+    banSync.ocrSeenCount,
+    banSync.ocrStatus,
+    banSync.syncSource,
+    config,
+    previewTarget,
+    customRev,
+    evaluateArbitration,
+  ]);
+
+  // 500ms bossTop1 hold-duration / dwell-lock ticker ONLY during active Boss phase when operator BGM is enabled
+  useEffect(() => {
+    if (!config.enabled || !config.operatorBgmEnabled || livePhase !== 'boss') return;
+    const id = window.setInterval(() => {
+      evaluateArbitration(Date.now());
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [config.enabled, config.operatorBgmEnabled, livePhase, evaluateArbitration]);
+
+  // Single-shot timer when a newer golden/deployed challenger waits for the 15s dwell lock to expire
+  useEffect(() => {
+    const expiry = arbitration.nextOpLockExpiryMs;
+    if (!expiry || !config.enabled || !config.operatorBgmEnabled) return;
+    const delay = Math.max(50, expiry - Date.now() + 40);
+    const id = window.setTimeout(() => {
+      evaluateArbitration(Date.now());
+    }, delay);
+    return () => window.clearTimeout(id);
+  }, [arbitration.nextOpLockExpiryMs, config.enabled, config.operatorBgmEnabled, evaluateArbitration]);
+
+  // Stop stinger immediately if master radio is turned off
+  useEffect(() => {
+    if (!config.enabled && isDucking) {
+      stopStingerAndRestore(false);
+    }
+  }, [config.enabled, isDucking, stopStingerAndRestore]);
+
+  const activeSelection = arbitration.playback;
+  const activeSlot: RadioSlotId | null = activeSelection?.slotId ?? null;
+  const activeEventSlot: RadioEventSlotId | null = activeSelection?.eventSlotId ?? null;
+  const activeOperatorPlayback = useMemo(
+    () => (activeSelection?.operatorCharId && activeSelection.operatorSlotKind
+      ? {
+        charId: activeSelection.operatorCharId,
+        name: activeSelection.operatorName ?? '',
+        slotKind: activeSelection.operatorSlotKind,
+      }
+      : null),
+    [activeSelection?.operatorCharId, activeSelection?.operatorName, activeSelection?.operatorSlotKind],
+  );
+  const activeSourceBadge = activeSelection?.sourceBadge ?? '';
+  const activeTrackKey = activeSelection?.key ?? '';
+  const activeTrackLabel = activeSelection?.label ?? '';
+
+  // Sync live volume slider directly to active deck (with ducking factor) and stinger deck
+  useEffect(() => {
+    applyEffectiveMainVolume();
+    const stinger = stingerAudioRef.current;
+    if (stinger && !stinger.paused) {
+      stinger.volume = Math.max(0, Math.min(1, config.volume));
+    }
+  }, [config.volume, applyEffectiveMainVolume]);
 
   // Crossfade playback controller
   useEffect(() => {
@@ -531,17 +1786,17 @@ export function useTacticalRadio({
 
     const startCrossfade = (incoming: HTMLAudioElement | null, outgoing: HTMLAudioElement | null) => {
       cancelFade();
-      const targetVol = Math.max(0, Math.min(1, volumeRef.current));
       const ms = crossfadeRef.current;
       const outStartVol = outgoing && !outgoing.paused ? outgoing.volume : 0;
 
       if (ms <= 40) {
         if (outgoing) {
+          outgoing.onended = null;
           outgoing.pause();
           outgoing.volume = 0;
         }
         if (incoming) {
-          incoming.volume = targetVol;
+          incoming.volume = Math.max(0, Math.min(1, volumeRef.current * duckMultiplierRef.current));
         } else {
           setIsPlaying(false);
         }
@@ -552,6 +1807,7 @@ export function useTacticalRadio({
       const startAt = Date.now();
       const step = () => {
         const t = Math.min(1, (Date.now() - startAt) / ms);
+        const targetVol = Math.max(0, Math.min(1, volumeRef.current * duckMultiplierRef.current));
         if (outgoing && !outgoing.paused) {
           outgoing.volume = Math.max(0, outStartVol * (1 - t));
         }
@@ -561,6 +1817,7 @@ export function useTacticalRadio({
         if (t >= 1) {
           cancelFade();
           if (outgoing) {
+            outgoing.onended = null;
             outgoing.pause();
             outgoing.currentTime = 0;
             outgoing.volume = 0;
@@ -578,6 +1835,7 @@ export function useTacticalRadio({
       if (currentKeyRef.current) {
         currentKeyRef.current = '';
         const outgoing = activeDeckRef.current === 'A' ? a : b;
+        outgoing.onended = null;
         startCrossfade(null, outgoing);
       }
       return () => { cancelled = true; };
@@ -591,22 +1849,50 @@ export function useTacticalRadio({
     const outgoing = activeDeckRef.current === 'A' ? a : b;
     const nextDeckName = activeDeckRef.current === 'A' ? 'B' : 'A';
     const incoming = nextDeckName === 'A' ? a : b;
+    const isOneShot = activeSelection.once;
+    const isSelfKoLive = activeSelection.sourceKind === 'event' && activeSelection.eventSlotId === 'selfKo';
+    const isEventPreview = activeSelection.sourceKind === 'preview' && Boolean(activeSelection.eventSlotId);
+    const activeMatchKeySnapshot = runtimeStateRef.current.matchKey;
+
     const stopAfterFailure = (message: string) => {
       if (cancelled) return;
       cancelFade();
+      outgoing.onended = null;
       outgoing.pause();
       outgoing.volume = 0;
+      incoming.onended = null;
       incoming.pause();
       incoming.volume = 0;
       currentKeyRef.current = '';
       setIsPlaying(false);
       setError(message);
     };
+
     void resolveTrackBlobUrl(activeSelection.resolve).then(async (url) => {
       if (cancelled) return;
+      outgoing.onended = null;
+      incoming.onended = null;
+      incoming.loop = !isOneShot;
       incoming.src = url;
       incoming.currentTime = 0;
       incoming.volume = 0;
+
+      if (isOneShot) {
+        incoming.onended = () => {
+          incoming.onended = null;
+          if (currentKeyRef.current === activeTrackKey) {
+            currentKeyRef.current = '';
+          }
+          setIsPlaying(false);
+          if (isSelfKoLive && activeMatchKeySnapshot) {
+            runtimeStateRef.current = markSelfKoCompleted(runtimeStateRef.current, activeMatchKeySnapshot);
+            evaluateArbitration(Date.now());
+          } else if (isEventPreview) {
+            setPreviewTarget(prev => (prev?.kind === 'event' ? null : prev));
+          }
+        };
+      }
+
       try {
         await incoming.play();
       } catch (playErr) {
@@ -614,6 +1900,7 @@ export function useTacticalRadio({
         return;
       }
       if (cancelled) {
+        incoming.onended = null;
         incoming.pause();
         return;
       }
@@ -628,7 +1915,7 @@ export function useTacticalRadio({
     return () => {
       cancelled = true;
     };
-  }, [activeSelection, activeTrackKey, cancelFade, ensureDecks, resolveTrackBlobUrl]);
+  }, [activeSelection, activeTrackKey, cancelFade, ensureDecks, evaluateArbitration, resolveTrackBlobUrl]);
 
   // Ref-backed playback clock read on demand by FunToolsView only when visible (zero root App re-renders!)
   const getPlaybackClock = useCallback(() => {
@@ -644,14 +1931,53 @@ export function useTacticalRadio({
   useEffect(() => {
     return () => {
       cancelFade();
-      deckARef.current?.pause();
-      deckBRef.current?.pause();
+      cancelDuckTimers();
+      if (deckARef.current) {
+        deckARef.current.onended = null;
+        deckARef.current.pause();
+      }
+      if (deckBRef.current) {
+        deckBRef.current.onended = null;
+        deckBRef.current.pause();
+      }
+      if (stingerAudioRef.current) {
+        stingerAudioRef.current.onended = null;
+        stingerAudioRef.current.onerror = null;
+        stingerAudioRef.current.pause();
+      }
       for (const u of presetBlobUrlsRef.current.values()) URL.revokeObjectURL(u);
       for (const u of customBlobUrlsRef.current.values()) URL.revokeObjectURL(u);
       presetBlobUrlsRef.current.clear();
       customBlobUrlsRef.current.clear();
     };
-  }, [cancelFade]);
+  }, [cancelFade, cancelDuckTimers]);
+
+  // Shared local file validation & IndexedDB upload helper
+  const storeUploadedFile = useCallback(async (file: File): Promise<CustomTrackMeta | null> => {
+    setError('');
+    if (!file) return null;
+    if (file.size <= 0 || file.size > RADIO_MAX_UPLOAD_BYTES) {
+      setError(`音频文件体积需在 40 MB 以内（当前 ${(file.size / (1024 * 1024)).toFixed(1)} MB）`);
+      return null;
+    }
+    const isAudioMime = file.type.startsWith('audio/');
+    const isAudioExt = /\.(mp3|wav|ogg|flac|m4a|aac|webm)$/i.test(file.name);
+    if (!isAudioMime && !isAudioExt) {
+      setError('仅支持音频文件（MP3 / WAV / OGG / FLAC / M4A）');
+      return null;
+    }
+    try {
+      const trackId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const storageKey = `track:${trackId}`;
+      await putCustomTrackBlob(storageKey, file);
+      customBlobUrlsRef.current.set(storageKey, URL.createObjectURL(file));
+      const cleanName = file.name.slice(0, 120);
+      return { id: trackId, name: cleanName, size: file.size, addedAt: Date.now() };
+    } catch (err) {
+      setError(err instanceof Error ? `保存本地音频失败：${err.message}` : '保存本地音频失败');
+      return null;
+    }
+  }, []);
 
   const setEnabled = useCallback((enabled: boolean) => {
     setError('');
@@ -717,47 +2043,26 @@ export function useTacticalRadio({
   }, []);
 
   const uploadCustomTrack = useCallback(async (slotId: RadioSlotId, file: File): Promise<boolean> => {
-    setError('');
-    if (!file) return false;
-    if (file.size <= 0 || file.size > RADIO_MAX_UPLOAD_BYTES) {
-      setError(`音频文件体积需在 40 MB 以内（当前 ${(file.size / (1024 * 1024)).toFixed(1)} MB）`);
-      return false;
-    }
-    const isAudioMime = file.type.startsWith('audio/');
-    const isAudioExt = /\.(mp3|wav|ogg|flac|m4a|aac|webm)$/i.test(file.name);
-    if (!isAudioMime && !isAudioExt) {
-      setError('仅支持音频文件（MP3 / WAV / OGG / FLAC / M4A）');
-      return false;
-    }
-    try {
-      const trackId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-      const storageKey = `track:${trackId}`;
-      await putCustomTrackBlob(storageKey, file);
-      customBlobUrlsRef.current.set(storageKey, URL.createObjectURL(file));
-      const cleanName = file.name.slice(0, 120);
-      const trackMeta: CustomTrackMeta = { id: trackId, name: cleanName, size: file.size, addedAt: Date.now() };
-      setConfig(prev => ({
-        ...prev,
-        customTracks: [trackMeta, ...prev.customTracks],
-        slots: {
-          ...prev.slots,
-          [slotId]: {
-            ...prev.slots[slotId],
-            enabled: true,
-            source: 'custom',
-            customTrackId: trackId,
-            customName: cleanName,
-            customSize: file.size,
-          },
+    const trackMeta = await storeUploadedFile(file);
+    if (!trackMeta) return false;
+    setConfig(prev => ({
+      ...prev,
+      customTracks: [trackMeta, ...prev.customTracks],
+      slots: {
+        ...prev.slots,
+        [slotId]: {
+          ...prev.slots[slotId],
+          enabled: true,
+          source: 'custom',
+          customTrackId: trackMeta.id,
+          customName: trackMeta.name,
+          customSize: trackMeta.size,
         },
-      }));
-      setCustomRev(r => r + 1);
-      return true;
-    } catch (err) {
-      setError(err instanceof Error ? `保存本地音频失败：${err.message}` : '保存本地音频失败');
-      return false;
-    }
-  }, []);
+      },
+    }));
+    setCustomRev(r => r + 1);
+    return true;
+  }, [storeUploadedFile]);
 
   const deleteCustomTrack = useCallback(async (trackId: string) => {
     setError('');
@@ -772,28 +2077,20 @@ export function useTacticalRadio({
       URL.revokeObjectURL(prevUrl);
       customBlobUrlsRef.current.delete(storageKey);
     }
-    setPreviewTarget(prev => (prev?.kind === 'custom' && prev.id === trackId ? null : prev));
-    setConfig(prev => {
-      const nextSlots = { ...prev.slots };
-      for (const meta of RADIO_SLOTS) {
-        const s = nextSlots[meta.id];
-        if (s.source === 'custom' && s.customTrackId === trackId) {
-          nextSlots[meta.id] = {
-            ...s,
-            source: 'preset',
-            presetId: meta.defaultPreset,
-            customTrackId: undefined,
-            customName: undefined,
-            customSize: undefined,
-          };
-        }
+    const nextSnapshot = removeCustomTrackFromConfig(latestInputsRef.current.config, trackId);
+    setPreviewTarget(curr => {
+      if (!curr) return null;
+      if (curr.kind === 'custom' && curr.id === trackId) return null;
+      if (curr.kind === 'event' && !isOptionalSlotValid(nextSnapshot.eventSlots[curr.id as RadioEventSlotId])) {
+        return null;
       }
-      return {
-        ...prev,
-        customTracks: prev.customTracks.filter(t => t.id !== trackId),
-        slots: nextSlots,
-      };
+      if (curr.kind === 'operator' && curr.charId && curr.slotKind) {
+        const op = nextSnapshot.operatorEntries.find(e => e.charId === curr.charId);
+        if (!op || !isOptionalSlotValid(op.slots[curr.slotKind])) return null;
+      }
+      return curr;
     });
+    setConfig(prev => removeCustomTrackFromConfig(prev, trackId));
     setCustomRev(r => r + 1);
   }, []);
 
@@ -822,6 +2119,7 @@ export function useTacticalRadio({
   const restoreAllDefaults = useCallback(async () => {
     setError('');
     setPreviewTarget(null);
+    stopStingerAndRestore(false);
     try {
       await clearAllCustomTrackBlobs();
     } catch {
@@ -834,7 +2132,7 @@ export function useTacticalRadio({
       enabled: prev.enabled,
     }));
     setCustomRev(r => r + 1);
-  }, []);
+  }, [stopStingerAndRestore]);
 
   const togglePreview = useCallback((slotId: RadioSlotId) => {
     setError('');
@@ -850,14 +2148,284 @@ export function useTacticalRadio({
     setPreviewTarget(null);
   }, []);
 
+  // ===== Event slots (E1 / E2) mutators =====
+  const setEventSlotEnabled = useCallback((eventSlotId: RadioEventSlotId, enabled: boolean) => {
+    setConfig(prev => {
+      const slot = prev.eventSlots[eventSlotId];
+      if (enabled && !isOptionalSlotValid(slot)) return prev;
+      return {
+        ...prev,
+        eventSlots: {
+          ...prev.eventSlots,
+          [eventSlotId]: { ...slot, enabled },
+        },
+      };
+    });
+  }, []);
+
+  const selectEventPreset = useCallback((eventSlotId: RadioEventSlotId, presetId: RadioPresetId) => {
+    setError('');
+    setConfig(prev => ({
+      ...prev,
+      eventSlots: {
+        ...prev.eventSlots,
+        [eventSlotId]: {
+          enabled: true,
+          source: 'preset',
+          presetId,
+        },
+      },
+    }));
+  }, []);
+
+  const selectEventCustomTrack = useCallback((eventSlotId: RadioEventSlotId, trackId: string) => {
+    setError('');
+    setConfig(prev => {
+      const found = prev.customTracks.find(t => t.id === trackId);
+      if (!found) return prev;
+      return {
+        ...prev,
+        eventSlots: {
+          ...prev.eventSlots,
+          [eventSlotId]: {
+            enabled: true,
+            source: 'custom',
+            customTrackId: found.id,
+            customName: found.name,
+            customSize: found.size,
+          },
+        },
+      };
+    });
+  }, []);
+
+  const uploadEventCustomTrack = useCallback(async (eventSlotId: RadioEventSlotId, file: File): Promise<boolean> => {
+    const trackMeta = await storeUploadedFile(file);
+    if (!trackMeta) return false;
+    setConfig(prev => ({
+      ...prev,
+      customTracks: [trackMeta, ...prev.customTracks],
+      eventSlots: {
+        ...prev.eventSlots,
+        [eventSlotId]: {
+          enabled: true,
+          source: 'custom',
+          customTrackId: trackMeta.id,
+          customName: trackMeta.name,
+          customSize: trackMeta.size,
+        },
+      },
+    }));
+    setCustomRev(r => r + 1);
+    return true;
+  }, [storeUploadedFile]);
+
+  const clearEventSlot = useCallback((eventSlotId: RadioEventSlotId) => {
+    setError('');
+    setPreviewTarget(prev => (prev?.kind === 'event' && prev.id === eventSlotId ? null : prev));
+    setConfig(prev => ({
+      ...prev,
+      eventSlots: {
+        ...prev.eventSlots,
+        [eventSlotId]: defaultOptionalSlotConfig(),
+      },
+    }));
+  }, []);
+
+  const togglePreviewEvent = useCallback((eventSlotId: RadioEventSlotId) => {
+    setError('');
+    setPreviewTarget(prev => (prev?.kind === 'event' && prev.id === eventSlotId ? null : { kind: 'event', id: eventSlotId }));
+  }, []);
+
+  // ===== Operator BGM (02 tab) mutators =====
+  const setOperatorBgmEnabled = useCallback((operatorBgmEnabled: boolean) => {
+    setError('');
+    setConfig(prev => ({ ...prev, operatorBgmEnabled }));
+  }, []);
+
+  const setBossTop1HoldSec = useCallback((sec: BossTop1HoldSec) => {
+    setConfig(prev => ({ ...prev, bossTop1HoldSec: sanitizeBossTop1HoldSec(sec) }));
+  }, []);
+
+  const addOperatorEntry = useCallback((charId: string, name: string) => {
+    const cleanCharId = charId.trim().slice(0, 64);
+    const cleanName = name.trim().slice(0, 64);
+    if (!cleanName) return;
+    setConfig(prev => {
+      const targetKey = cleanCharId || normalizeOperatorName(cleanName);
+      if (prev.operatorEntries.some(e => operatorEntryKey(e) === targetKey)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        operatorEntries: [...prev.operatorEntries, createOperatorRadioEntry(cleanCharId, cleanName)],
+      };
+    });
+  }, []);
+
+  const removeOperatorEntry = useCallback((charId: string) => {
+    setPreviewTarget(prev => (prev?.kind === 'operator' && prev.charId === charId ? null : prev));
+    setConfig(prev => ({
+      ...prev,
+      operatorEntries: prev.operatorEntries.filter(e => e.charId !== charId),
+    }));
+  }, []);
+
+  const moveOperatorEntry = useCallback((charId: string, direction: 'up' | 'down') => {
+    setConfig(prev => {
+      const idx = prev.operatorEntries.findIndex(e => e.charId === charId);
+      if (idx < 0) return prev;
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= prev.operatorEntries.length) return prev;
+      const next = [...prev.operatorEntries];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      return { ...prev, operatorEntries: next };
+    });
+  }, []);
+
+  const setOperatorSlotEnabled = useCallback((charId: string, slotKind: OperatorRadioSlotKind, enabled: boolean) => {
+    setConfig(prev => ({
+      ...prev,
+      operatorEntries: prev.operatorEntries.map(entry => {
+        if (entry.charId !== charId) return entry;
+        const slot = entry.slots[slotKind];
+        if (enabled && !isOptionalSlotValid(slot)) return entry;
+        return {
+          ...entry,
+          slots: {
+            ...entry.slots,
+            [slotKind]: { ...slot, enabled },
+          },
+        };
+      }),
+    }));
+  }, []);
+
+  const selectOperatorPreset = useCallback((charId: string, slotKind: OperatorRadioSlotKind, presetId: RadioPresetId) => {
+    setError('');
+    setConfig(prev => ({
+      ...prev,
+      operatorEntries: prev.operatorEntries.map(entry => (
+        entry.charId !== charId
+          ? entry
+          : {
+            ...entry,
+            slots: {
+              ...entry.slots,
+              [slotKind]: {
+                enabled: true,
+                source: 'preset',
+                presetId,
+              },
+            },
+          }
+      )),
+    }));
+  }, []);
+
+  const selectOperatorCustomTrack = useCallback((charId: string, slotKind: OperatorRadioSlotKind, trackId: string) => {
+    setError('');
+    setConfig(prev => {
+      const found = prev.customTracks.find(t => t.id === trackId);
+      if (!found) return prev;
+      return {
+        ...prev,
+        operatorEntries: prev.operatorEntries.map(entry => (
+          entry.charId !== charId
+            ? entry
+            : {
+              ...entry,
+              slots: {
+                ...entry.slots,
+                [slotKind]: {
+                  enabled: true,
+                  source: 'custom',
+                  customTrackId: found.id,
+                  customName: found.name,
+                  customSize: found.size,
+                },
+              },
+            }
+        )),
+      };
+    });
+  }, []);
+
+  const uploadOperatorCustomTrack = useCallback(async (
+    charId: string,
+    slotKind: OperatorRadioSlotKind,
+    file: File,
+  ): Promise<boolean> => {
+    const trackMeta = await storeUploadedFile(file);
+    if (!trackMeta) return false;
+    setConfig(prev => ({
+      ...prev,
+      customTracks: [trackMeta, ...prev.customTracks],
+      operatorEntries: prev.operatorEntries.map(entry => (
+        entry.charId !== charId
+          ? entry
+          : {
+            ...entry,
+            slots: {
+              ...entry.slots,
+              [slotKind]: {
+                enabled: true,
+                source: 'custom',
+                customTrackId: trackMeta.id,
+                customName: trackMeta.name,
+                customSize: trackMeta.size,
+              },
+            },
+          }
+      )),
+    }));
+    setCustomRev(r => r + 1);
+    return true;
+  }, [storeUploadedFile]);
+
+  const clearOperatorSlot = useCallback((charId: string, slotKind: OperatorRadioSlotKind) => {
+    setError('');
+    const targetId = `${charId}:${slotKind}`;
+    setPreviewTarget(prev => (prev?.kind === 'operator' && prev.id === targetId ? null : prev));
+    setConfig(prev => ({
+      ...prev,
+      operatorEntries: prev.operatorEntries.map(entry => (
+        entry.charId !== charId
+          ? entry
+          : {
+            ...entry,
+            slots: {
+              ...entry.slots,
+              [slotKind]: defaultOptionalSlotConfig(),
+            },
+          }
+      )),
+    }));
+  }, []);
+
+  const togglePreviewOperator = useCallback((charId: string, slotKind: OperatorRadioSlotKind) => {
+    setError('');
+    const id = `${charId}:${slotKind}`;
+    setPreviewTarget(prev => (
+      prev?.kind === 'operator' && prev.id === id
+        ? null
+        : { kind: 'operator', id, charId, slotKind }
+    ));
+  }, []);
+
   return useMemo(() => ({
     config,
     livePhase,
     previewSlot,
     previewTarget,
     activeSlot,
+    activeEventSlot,
+    activeOperatorPlayback,
+    activeSourceBadge,
     activeTrackLabel,
     isPlaying,
+    isDucking,
     error,
     getPlaybackClock,
     setEnabled,
@@ -873,14 +2441,35 @@ export function useTacticalRadio({
     togglePreview,
     togglePreviewTrack,
     stopPreview,
+    setEventSlotEnabled,
+    selectEventPreset,
+    selectEventCustomTrack,
+    uploadEventCustomTrack,
+    clearEventSlot,
+    togglePreviewEvent,
+    setOperatorBgmEnabled,
+    setBossTop1HoldSec,
+    addOperatorEntry,
+    removeOperatorEntry,
+    moveOperatorEntry,
+    setOperatorSlotEnabled,
+    selectOperatorPreset,
+    selectOperatorCustomTrack,
+    uploadOperatorCustomTrack,
+    clearOperatorSlot,
+    togglePreviewOperator,
   }), [
     config,
     livePhase,
     previewSlot,
     previewTarget,
     activeSlot,
+    activeEventSlot,
+    activeOperatorPlayback,
+    activeSourceBadge,
     activeTrackLabel,
     isPlaying,
+    isDucking,
     error,
     getPlaybackClock,
     setEnabled,
@@ -896,5 +2485,22 @@ export function useTacticalRadio({
     togglePreview,
     togglePreviewTrack,
     stopPreview,
+    setEventSlotEnabled,
+    selectEventPreset,
+    selectEventCustomTrack,
+    uploadEventCustomTrack,
+    clearEventSlot,
+    togglePreviewEvent,
+    setOperatorBgmEnabled,
+    setBossTop1HoldSec,
+    addOperatorEntry,
+    removeOperatorEntry,
+    moveOperatorEntry,
+    setOperatorSlotEnabled,
+    selectOperatorPreset,
+    selectOperatorCustomTrack,
+    uploadOperatorCustomTrack,
+    clearOperatorSlot,
+    togglePreviewOperator,
   ]);
 }

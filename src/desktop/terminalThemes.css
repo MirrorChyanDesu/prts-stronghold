@@ -1324,6 +1324,24 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .d-bgm-item.is-selected {
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-bgm-check {
   border-color: var(--tt-line);
 }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-bgm-item.is-selected .d-bgm-check {
+  background: transparent;
+  border-color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-bgm-item.is-selected .d-bgm-check::after {
+  background: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-fun-shell .d-button.d-primary {
+  background: var(--tt-accent);
+  border-color: var(--tt-accent);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-fun-shell .d-button.d-primary:hover:not(:disabled) {
+  background: var(--tt-accent-hi, var(--tt-accent));
+  border-color: var(--tt-accent-hi, var(--tt-accent));
+  color: var(--tt-accent-fg);
+  filter: brightness(1.06);
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-bgm-item-text strong {
   color: var(--tt-text);
 }
@@ -1340,6 +1358,47 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .d-bgm-empty {
   background: var(--tt-canvas);
   border-color: var(--tt-line);
   color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-subtabs button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-bar,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-empty,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-card {
+  background: var(--tt-surface);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-subtabs button[aria-selected="true"] {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-accent-soft);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-card {
+  border-top-color: var(--tt-accent-border);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-slot,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-master,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-tiers button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-pick-card {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-master.is-on {
+  background: var(--tt-accent);
+  border-color: var(--tt-accent);
+  color: var(--tt-accent-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-hold-seg,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-track-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-op-search {
+  background: var(--tt-canvas);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-radio-duck-chip {
+  border-color: var(--tt-cta);
+  background: var(--tt-cta-soft);
+  color: var(--tt-cta);
 }
 /* 05 存储路径迁移卡片去冷蓝黑 */
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-storage-mgr-card {
