@@ -157,7 +157,7 @@ final class GuideWebView {
         private volatile java.io.File documentSlot;
         UpdateBridge(HotUpdateManager manager, Context context) { this.manager = manager; this.context = context; }
         @JavascriptInterface public String getState() { return manager.getStateJson(); }
-        @JavascriptInterface public void check() { manager.checkForUpdates(); }
+        @JavascriptInterface public void check() { manager.checkForUpdates(true); }
         @JavascriptInterface public void downloadUi() { manager.downloadAndStageUi(); }
         @JavascriptInterface public void applyRestart() { manager.applyPendingAndReload(); }
         @JavascriptInterface public void confirmHealthy() { manager.confirmHealthy(documentSlot); }

@@ -9,7 +9,7 @@ description: >-
 # PRTS 阿里云 OSS + Cloudflare KV 双源热更新 SOP
 
 ## 适用触发场景
-- **集中发布总闸收口（`05｜发布总闸 & 集中推送` 独占执行）**：日常 `01`/`02` 完成代码改动并通过单测入 `main` 后**严禁自行推热更**，统一向 `05｜发布总闸 & 集中推送` 投递待推单；仅在用户在 `05` 明确拍板指令下合并打包推送（开推前必核 `git status --short`，若主目录有其他专线未提交编辑，必须使用临时 `git worktree` 基于目标干净 `HEAD` 隔离构建，发完清理 worktree）。
+- **集中发布总闸与测试通道分工**：公开端（`3.0.1`）发版由 **`05｜发布总闸 & 集中推送` 独占执行**——日常 `01`/`02` 完成代码改动并通过单测入 `main` 后**严禁自行推公开热更**，统一向 `05` 投递待推单并在用户明确拍板后合并推送（开推前必核 `git status --short`，若主目录有其他专线未提交编辑，必须使用临时 `git worktree` 基于目标干净 `HEAD` 隔离构建，发完清理 worktree）；**但当用户本机已打开 `3.1.2` 测试底壳验收纯 `src/` 渲染层改动（零 `electron/*.cjs` / 原生层修改）时，优先直接走 `3.1.2` 测试通道热更（~30s 闭环）替代反复重编百兆 EXE**。
 - **双层通道体系（旧版 `2.2.0` / `2.2.3` / `2.4.0` 及早期测试壳 `3.1.0` / `3.1.1` 已全部退役清空）**：
   1. **`3.1.2`（唯一活跃测试端）**：桌面端改动验证通过后，仅向 `3.1.2`（`stronghold/win`、`telemetry/win`，补丁号 `3.1.2-p<N>`）推送测试热更，不再向已退役的 `3.1.0` / `3.1.1` 写条目；
   2. **`3.0.1` / `3.0.0`（公开版）**：测试端验收无误并获用户明确放量指令后，按用户指定公开版本范围推包放量（`v3.0.0` 已公告停更锁定末版补丁，后续公开热更默认仅推 `3.0.1`）。
@@ -28,7 +28,7 @@ description: >-
    - 将新签名条目与第 1 步锁定的其余版本条目合并后 `PUT /v1/admin/manifest`（仅写入 `uiByNative`，顶层 `ui`、`native`、`data` 均置 `null` 避免跨底壳串版）。
    - **一键熔断应急预案**：遇阿里云 OSS 异常刷流可在控制台开启 Bucket「阻止公共访问」（返回 HTTP `403`），客户端自动熔断并无缝回退 `ui.url` 完成热更。
 5. **端到端闭环校验与复位**：
-   - 轮询请求 `3.1.2` / `3.0.1` / `3.0.0` 线上 manifest（带时间戳防 2~3 秒边缘缓存延迟，最多重试 6~8 次），断言目标通道与保留通道的 `version`、`min/maxNativeVersion`、`sha256`、`signature`、`mirrorUrls` 及 `native === null`；
+   - 轮询请求 `3.1.2` / `3.0.1` / `3.0.0` 线上 manifest（先带时间戳验源站落库，**再额外请求一次客户端同款无 `_t` / 无 `channel` 地址 `GET /v1/manifest.json?product=<p>&platform=<pl>&native=<ver>` 确认 EdgeOne `max-age=60` 边缘缓存已刷新为新补丁号后再通知用户点检查更新**），断言目标通道与保留通道的 `version`、`min/maxNativeVersion`、`sha256`、`signature`、`mirrorUrls` 及 `native === null`；
    - 实包下载新 `ui.url`（带 `-D` 响应头），断言字节长度、`sha256` 完全一致且 `x-prts-asset-origin: kv`，并核验 OSS 返回 `ok: true` 与 `acceptRanges: bytes`；
    - 若期间构建过 `telemetry`，末尾必须执行 `npm run build` 使 `dist/` 停留在 `stronghold`，清理 `work/hot-patches/` 临时包，并同步更新 `docs/HANDOFF.md` 推送 `origin/main`。
 
@@ -37,4 +37,4 @@ description: >-
 - [ ] 是否原样保留了其余活跃通道的现网 `uiByNative` 条目，且顶层 `ui` 保持为 `null`？
 - [ ] 目标 URL 是否为全新路径，且 `--include-assets` 已用 `--diff-filter=AM` 带齐全部 7 个默认排除目录自 `9c42bbf` 以来的增量文件（含 `assets/fonts`）？
 - [ ] 面向公开端发包时，`notes` 是否严格未透露任何未发布测试底壳或未生效原生功能？
-- [ ] OSS `mirrorUrls` 与 KV `ui.url`（`x-prts-asset-origin: kv`）双源实包 SHA-256 校验是否均通过，且本地临时包已清理？
+- [ ] 客户端同款无参 manifest URL 边缘缓存、OSS `mirrorUrls` 与 KV `ui.url`（`x-prts-asset-origin: kv`）双源实包 SHA-256 校验是否均通过，且本地临时包已清理？

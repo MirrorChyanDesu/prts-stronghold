@@ -695,12 +695,13 @@ function createHotUpdateManager({
     return inFlight;
   }
 
-  function checkForUpdates() {
+  function checkForUpdates({ manual = false } = {}) {
     return run('checking', async () => {
       const url = new URL(process.env.PRTS_HOT_UPDATE_MANIFEST_URL || manifestUrl);
       url.searchParams.set('product', product.id);
       url.searchParams.set('platform', process.platform === 'win32' ? 'win' : process.platform);
       url.searchParams.set('native', nativeVersion);
+      if (manual) url.searchParams.set('_t', String(Date.now()));
       const manifest = JSON.parse((await getBytes(url, 1024 * 1024, 10_000, undefined, {
         stallTimeoutMs: 0,
         maxRangeResumes: 0,
@@ -853,7 +854,7 @@ function createHotUpdateManager({
   function installHotUpdateIpc(ipcMain, isTrustedMainSender) {
     const handlers = {
       'hot-update-get': getPublicState,
-      'hot-update-check': checkForUpdates,
+      'hot-update-check': () => checkForUpdates({ manual: true }),
       'hot-update-download-ui': downloadAndStageUi,
       'hot-update-apply-restart': applyAndRestart,
       'hot-update-confirm-healthy': confirmHealthy,

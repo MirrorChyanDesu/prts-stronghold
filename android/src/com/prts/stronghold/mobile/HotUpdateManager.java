@@ -320,10 +320,12 @@ final class HotUpdateManager {
             finally { synchronized (this) { busy = false; } }
         }, "hot-update").start();
     }
-    void checkForUpdates() { start("checking", this::check); }
+    void checkForUpdates() { checkForUpdates(false); }
+    void checkForUpdates(boolean manual) { start("checking", ticket -> check(ticket, manual)); }
 
-    private void check(int ticket) throws Exception {
-        String url = manifest + "?product=" + URLEncoder.encode(product, "UTF-8") + "&platform=android&native=" + URLEncoder.encode(nativeVersion, "UTF-8");
+    private void check(int ticket, boolean manual) throws Exception {
+        String url = manifest + "?product=" + URLEncoder.encode(product, "UTF-8") + "&platform=android&native=" + URLEncoder.encode(nativeVersion, "UTF-8")
+            + (manual ? "&_t=" + System.currentTimeMillis() : "");
         JSONObject m = json(fetch.get(url, 1024 * 1024, null));
         if (m.optInt("schemaVersion") != 1 || !product.equals(m.opt("product")) || !"android".equals(m.opt("platform")))
             throw new IOException("更新清单与当前产品不匹配");
