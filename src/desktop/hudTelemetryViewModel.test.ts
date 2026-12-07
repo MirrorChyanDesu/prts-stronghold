@@ -1548,15 +1548,25 @@ test('HUD 2.0: GameOverlayApp renders left 4-teammate companion bars and hides s
   assert.doesNotMatch(combatHtml, /1席|2席/);
   assert.doesNotMatch(combatHtml, /class="go-card-frame"/);
 
-  // Leak & DPS companion modes
+  // Leak & DPS companion modes: combined assist + leak on one dual-segment proportional bar
+  const dualLeakRows = [
+    { ...companions.rows[0], seat: 1, leaked: 17, assisted: 23 },
+    { ...companions.rows[1], seat: 2, leaked: 35, assisted: 8 },
+    { ...companions.rows[1], seat: 3, label: '队友三', leaked: 23, assisted: 0 },
+    { ...companions.rows[0], seat: 4, label: '我方', isSelf: true, leaked: 1, assisted: 25 },
+  ];
   const leakHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
-    initialCompanions: { ...companions, view: 'leak', style: 'frosted' },
+    initialCompanions: { ...companions, view: 'leak', style: 'frosted', rows: dualLeakRows },
     initialShopUiVisible: false,
   }));
   assert.match(leakHtml, /data-bar-style="frosted"/);
   assert.match(leakHtml, /is-leak-alert/);
-  assert.match(leakHtml, /漏 -2/);
-  assert.match(leakHtml, /兜 \+2/);
+  assert.match(leakHtml, /go-cbar-meter is-dual/);
+  assert.match(leakHtml, /兜\+23[\s\S]*?漏-17/);
+  assert.match(leakHtml, /兜\+8[\s\S]*?漏-35/);
+  assert.match(leakHtml, /兜0[\s\S]*?漏-23/);
+  assert.match(leakHtml, /兜\+25[\s\S]*?漏-1/);
+  assert.match(leakHtml, /data-testid="overlay-leak-bar-1"[\s\S]*?data-seg="assist"[\s\S]*?data-seg="leak"/);
   assert.doesNotMatch(leakHtml, /1席|2席/);
 
   const dpsHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
@@ -1694,11 +1704,7 @@ test('HUD 2.0: HudStripApp renders draggable ribbon, ON/OFF [左标], and stream
     initialRibbonTab: 'round',
   }));
   assert.match(roundHtml, /data-testid="hud-v2-card"/);
-  assert.match(roundHtml, />本回合跟打</);
-  assert.match(roundHtml, />出装</);
-  assert.match(roundHtml, />出怪预告</);
-  assert.match(roundHtml, />描框预选</);
-  assert.match(roundHtml, />漏兜·DPS</);
+  assert.match(roundHtml, />本回合跟打<[\s\S]*?>出装<[\s\S]*?>出怪预告<[\s\S]*?>漏兜·DPS<[\s\S]*?>描框预选</);
   assert.doesNotMatch(roundHtml, /完整阵容/);
   assert.doesNotMatch(roundHtml, /站位·全程/);
   assert.doesNotMatch(roundHtml, /优先搜牌与主力进度/);
@@ -1787,4 +1793,61 @@ test('HUD 2.0: HudStripApp renders draggable ribbon, ON/OFF [左标], and stream
   }));
   assert.match(bossAutoExpandedHtml, /aria-selected="true"[^>]*>漏兜·DPS</);
   assert.match(bossAutoExpandedHtml, /伤害未能达到触发要求/);
+
+  // Combat stage collapsed top-ribbon leak/cover pill displays ONLY self seat totals (never 4-seat team sum)
+  const combatSelfLeakState = {
+    ...previewState,
+    report: {
+      match: 89,
+      current: 5,
+      live_phase: 'combat',
+      capture: { self: 4 },
+      mode: 'mode_multi_abyss',
+      players: { 1: '队友1', 2: '队友2', 3: '队友3', 4: '我方' },
+      hp: { 1: 18, 2: 19, 3: 16, 4: 20 },
+      rounds: {
+        5: {
+          phase: 'combat',
+          leaks: { 1: 17, 2: 35, 3: 23, 4: 1 },
+          assists_others: { 1: 23, 2: 8, 3: 0, 4: 25 },
+          waves: [],
+        },
+      },
+    },
+    guide: {
+      ...previewState.guide,
+      round: 5,
+    },
+  } as unknown as Parameters<typeof HudStripApp>[0]['previewState'];
+
+  const combatFoldedHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: combatSelfLeakState,
+    ribbonV2: true,
+    initialExpanded: false,
+  }));
+  assert.match(combatFoldedHtml, /data-testid="hud-v2-combat-ticker"[^>]*>⚠ 我漏-1 · 兜\+25</);
+  assert.doesNotMatch(combatFoldedHtml, /漏-76|兜\+56/);
+
+  const combatSelfSteadyState = {
+    ...combatSelfLeakState,
+    report: {
+      ...(combatSelfLeakState as unknown as { report: Record<string, unknown> }).report,
+      rounds: {
+        5: {
+          phase: 'combat',
+          leaks: { 1: 10, 2: 8, 3: 6, 4: 0 },
+          assists_others: { 1: 2, 2: 1, 3: 0, 4: 12 },
+          waves: [],
+        },
+      },
+    },
+  } as unknown as Parameters<typeof HudStripApp>[0]['previewState'];
+
+  const combatSteadyHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: combatSelfSteadyState,
+    ribbonV2: true,
+    initialExpanded: false,
+  }));
+  assert.match(combatSteadyHtml, /data-testid="hud-v2-combat-ticker"[^>]*>我兜\+12 稳守</);
+  assert.doesNotMatch(combatSteadyHtml, /d-hud-v2-combat-chip is-alert/);
 });

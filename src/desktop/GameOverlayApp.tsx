@@ -379,7 +379,13 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
             data-view={companions.view}
             data-dragging={isDragging ? '1' : '0'}
           >
-            {companions.rows.slice(0, 4).map((row, slotIdx) => {
+            {(() => {
+              const visibleCompanionRows = companions.rows.slice(0, 4);
+              const maxLeakBarTotal = Math.max(
+                1,
+                ...visibleCompanionRows.map(r => Math.max(0, r.assisted) + Math.max(0, r.leaked)),
+              );
+              return visibleCompanionRows.map((row, slotIdx) => {
               const geom = computeCompanionSlotGeometry(
                 slotIdx,
                 viewport.width,
@@ -397,7 +403,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
 
               const intentBonds = row.intentBonds ?? [];
               const leadBond = row.bonds[0] ?? intentBonds[0] ?? null;
-              const isLeakAlert = companions.view === 'leak' && row.leaked > 0;
+              const isLeakAlert = companions.view === 'leak' && row.leaked > 0 && row.leaked > row.assisted;
 
               let stripContent: React.ReactNode;
               if (companions.view === 'bonds') {
@@ -485,24 +491,17 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                   </>
                 );
               } else if (companions.view === 'leak') {
-                const isAlert = row.leaked > 0;
-                const pct = isAlert
-                  ? Math.min(100, Math.max(18, row.leaked * 22))
-                  : row.assisted > 0
-                    ? Math.min(100, Math.max(14, row.assisted * 18))
-                    : row.ko
-                      ? 0
-                      : 14;
-                const leakLabel = row.ko
-                  ? (isAlert ? `已淘汰 · 漏-${row.leaked}` : row.assisted > 0 ? `已淘汰 · 兜+${row.assisted}` : '已淘汰')
-                  : (isAlert ? `漏 -${row.leaked}` : row.assisted > 0 ? `兜 +${row.assisted}` : '零漏稳守');
-                const leakValClass = isAlert
-                  ? 'go-cbar-val is-leak'
-                  : row.assisted > 0
-                    ? 'go-cbar-val is-assist'
-                    : row.ko
-                      ? 'go-cbar-val is-ko'
-                      : 'go-cbar-val is-steady';
+                const assisted = Math.max(0, row.assisted);
+                const leaked = Math.max(0, row.leaked);
+                const totalActivity = assisted + leaked;
+                let assistPct = assisted > 0 ? Math.max(4, (assisted / maxLeakBarTotal) * 100) : 0;
+                let leakPct = leaked > 0 ? Math.max(4, (leaked / maxLeakBarTotal) * 100) : 0;
+                const sumPct = assistPct + leakPct;
+                if (sumPct > 100) {
+                  const scale = 100 / sumPct;
+                  assistPct *= scale;
+                  leakPct *= scale;
+                }
                 stripContent = (
                   <>
                     <div className="go-cbar-top is-wide">
@@ -521,16 +520,51 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                           <span className="go-cbar-strat">{row.strategist || (row.isSelf ? '我方' : '防线')}</span>
                         )}
                       </span>
-                      <span className={leakValClass}>{leakLabel}</span>
+                      {row.ko ? (
+                        <span className="go-cbar-vals">
+                          <span className="go-cbar-val is-ko">已淘汰</span>
+                          {assisted > 0 && <span className="go-cbar-val is-assist">兜+{assisted}</span>}
+                          {leaked > 0 && <span className="go-cbar-val is-leak">漏-{leaked}</span>}
+                        </span>
+                      ) : totalActivity === 0 ? (
+                        <span className="go-cbar-val is-steady">零漏稳守</span>
+                      ) : (
+                        <span className="go-cbar-vals">
+                          <span className={`go-cbar-val is-assist${assisted === 0 ? ' is-zero' : ''}`}>
+                            {assisted > 0 ? `兜+${assisted}` : '兜0'}
+                          </span>
+                          <span className="go-cbar-val-sep" aria-hidden="true">·</span>
+                          <span className={`go-cbar-val is-leak${leaked === 0 ? ' is-zero' : ''}`}>
+                            {leaked > 0 ? `漏-${leaked}` : '漏0'}
+                          </span>
+                        </span>
+                      )}
                     </div>
-                    <div className="go-cbar-meter">
-                      <div
-                        className="go-cbar-fill"
-                        style={{
-                          width: `${pct}%`,
-                          background: isAlert ? 'var(--go-comp-danger)' : 'var(--go-comp-ok)',
-                        }}
-                      />
+                    <div className="go-cbar-meter is-dual" data-testid={`overlay-leak-bar-${row.seat}`}>
+                      {totalActivity > 0 ? (
+                        <>
+                          {assistPct > 0 && (
+                            <div
+                              className="go-cbar-fill is-assist"
+                              data-seg="assist"
+                              style={{ width: `${assistPct.toFixed(1)}%` }}
+                            />
+                          )}
+                          {leakPct > 0 && (
+                            <div
+                              className="go-cbar-fill is-leak"
+                              data-seg="leak"
+                              style={{ width: `${leakPct.toFixed(1)}%` }}
+                            />
+                          )}
+                        </>
+                      ) : !row.ko ? (
+                        <div
+                          className="go-cbar-fill is-assist"
+                          data-seg="steady"
+                          style={{ width: '14%' }}
+                        />
+                      ) : null}
                     </div>
                   </>
                 );
@@ -617,7 +651,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
 
                   {/* 2. Top-Aligned Upper-45% Streaming Companion Strip (leaves lower 55% native ●●○ / PERFECT! clear) */}
                   <div
-                    className={`go-comp-row${isLeakAlert ? ' is-leak-alert' : ''}${row.ko ? ' is-ko' : ''}`}
+                    className={`go-comp-row${companions.view === 'leak' ? ' is-leak-view' : ''}${isLeakAlert ? ' is-leak-alert' : ''}${row.ko ? ' is-ko' : ''}`}
                     data-seat={row.seat}
                     data-self={row.isSelf ? '1' : '0'}
                     style={{
@@ -630,7 +664,8 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                   </div>
                 </React.Fragment>
               );
-            })}
+              });
+            })()}
           </div>
         )}
       </div>

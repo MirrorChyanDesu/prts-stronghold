@@ -905,19 +905,26 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
           hudOverlay?.getMediaSourceId?.().split(':')[1],
           gameOverlay?.getMediaSourceId?.().split(':')[1],
         ].filter(Boolean),
+        getGameDisplayId: () => {
+          try {
+            const info = gameOverlay?.getTargetWindowInfo?.();
+            if (info?.clientBounds) {
+              const gd = screen.getDisplayMatching(info.clientBounds);
+              if (gd?.id !== undefined) return String(gd.id);
+            }
+          } catch {
+            // ignore display lookup errors
+          }
+          return '';
+        },
         getExcludedDisplayIds: () => {
-          // Intentionally omit gameOverlay here: gameOverlay lives on the game monitor,
-          // and excluding the game monitor would disable dual-display whole-screen fast Ban OCR.
+          // Intentionally omit both gameOverlay and hudOverlay here: both live on the game monitor,
+          // and excluding the game monitor disables dual-display whole-screen fast Ban OCR.
           const ids = [];
           try {
             if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()) {
               const d = screen.getDisplayMatching(mainWindow.getBounds());
               if (d?.id !== undefined) ids.push(String(d.id));
-            }
-            const hudWin = hudOverlay?.getWindow?.();
-            if (hudWin && !hudWin.isDestroyed() && hudWin.isVisible() && !hudWin.isMinimized?.()) {
-              const hd = screen.getDisplayMatching(hudWin.getBounds());
-              if (hd?.id !== undefined) ids.push(String(hd.id));
             }
           } catch {
             // ignore display lookup errors

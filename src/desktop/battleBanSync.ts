@@ -1110,6 +1110,13 @@ export function useBattleBanSync(
       const nextOcrMessage = sanitizeDesktopOcrMessage(ocr);
       const nextOcrSource: CovenantOcrState['source'] = ocr.source ?? 'none';
 
+      const isRedundantIdenticalAuto = ocr.source === 'auto'
+        && prevSyncSourceRef.current === 'ocr'
+        && (prevOcrStatus === 'ready' || prevOcrStatus === 'incomplete')
+        && prevOcrCompleteRef.current === nextOcrComplete
+        && sameStringList(prevBannedRef.current, effectiveBannedCovenants)
+        && sameStringList(prevBannedOpsRef.current, effectiveBannedOperators);
+
       if (canApplyOcr) {
         prevSyncSourceRef.current = 'ocr';
         prevOcrCompleteRef.current = nextOcrComplete;
@@ -1125,6 +1132,7 @@ export function useBattleBanSync(
       // 数据与右侧阵容筛选 0ms 立即生效，仅视觉阶段短暂串联 监测到新局(220ms) → 检测 Ban 位中…(300ms) → 检测完毕
       const shouldChoreograph = !opts?.fromHydrate
         && canApplyOcr
+        && !isRedundantIdenticalAuto
         && (ocr.status === 'ready' || ocr.status === 'incomplete')
         && ocr.source === 'auto'
         && prevOcrStatus !== 'scanning'

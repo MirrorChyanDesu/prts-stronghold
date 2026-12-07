@@ -379,6 +379,10 @@ html.prts-game-overlay #root {
   border-left-color: var(--go-comp-accent) !important;
 }
 
+.go-comp-row.is-leak-view {
+  min-width: clamp(144px, calc(180px * var(--go-scale, 1)), 212px);
+}
+
 .go-comp-row.is-leak-alert {
   border-left-color: #ff4d6d !important;
   background: linear-gradient(90deg, rgba(88, 16, 32, 0.92) 0%, rgba(44, 10, 20, 0.68) 60%, rgba(44, 10, 20, 0.10) 100%) !important;
@@ -515,6 +519,20 @@ html.prts-game-overlay #root {
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.88));
 }
 
+.go-cbar-vals {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.go-cbar-val-sep {
+  color: var(--go-comp-muted);
+  font-weight: 700;
+  opacity: 0.72;
+}
+
 .go-cbar-val {
   flex: none;
   font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
@@ -527,6 +545,11 @@ html.prts-game-overlay #root {
 
 .go-cbar-val.is-assist {
   color: var(--go-comp-assist-text);
+}
+
+.go-cbar-val.is-zero {
+  opacity: 0.52;
+  font-weight: 700;
 }
 
 .go-cbar-val.is-steady {
@@ -568,10 +591,29 @@ html.prts-game-overlay #root {
   overflow: hidden;
 }
 
+.go-cbar-meter.is-dual {
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+}
+
 .go-cbar-fill {
   height: 100%;
   border-radius: 2px;
   transition: width 220ms ease;
+}
+
+.go-cbar-meter.is-dual .go-cbar-fill {
+  flex: 0 0 auto;
+  border-radius: 1px;
+}
+
+.go-cbar-fill.is-assist {
+  background: var(--go-comp-ok);
+}
+
+.go-cbar-fill.is-leak {
+  background: var(--go-comp-danger);
 }
 
 /* Card highlight frames — crisp theme-aware neon frame + dark armor outline, inset-weighted glow & upward-biased <=4px outer bloom to prevent bottom-edge viewport clipping at 1280x720 */

@@ -637,15 +637,19 @@ test('automatic fallback selects the second display and retries an unchanged par
     assert.equal(manual.status, 'incomplete');
     assert.equal(manual.message, get().message);
     assert.match(manual.message, /未看清/);
+    assert.equal(calls, 3);
+    // Unchanged frame immediately after manual window scan records baseline & avoids duplicate auto-scan
     await ocr.pollOnce();
-    assert.equal(calls, 4);
+    assert.equal(calls, 3);
+    // Once frame pixels change (e.g. user scrolls or overlay settles), auto-poll immediately supplements to 26/26
+    paintCircle(thumb, 320, 180, 110, 96, 10, 165, 220, 28);
     useFullText = true;
     await ocr.pollOnce();
-    assert.equal(calls, 5);
+    assert.equal(calls, 4);
     assert.equal(get().status, 'ready');
     assert.deepEqual(get().bannedCovenants, ['坚守']);
     await ocr.pollOnce();
-    assert.equal(calls, 5);
+    assert.equal(calls, 4);
   } finally {
     ocr.dispose();
   }
@@ -3666,7 +3670,179 @@ test('Track 2A shell decoupling: hotUpdate.getActiveUiDir, gameOverlay.getTarget
     const preloadSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.cjs'), 'utf8');
     assert.match(mainSrc, /app-command[\s\S]*browser-backward[\s\S]*app-navigate-back/);
     assert.match(preloadSrc, /onNavigateBack[\s\S]*app-navigate-back/);
+    // 7. main.cjs does NOT exclude hudOverlay display from Ban OCR (HUD 2.0 docks on game monitor)
+    assert.match(mainSrc, /getGameDisplayId:\s*\(\)\s*=>/);
+    const excludedBlock = mainSrc.match(/getExcludedDisplayIds:\s*\(\)\s*=>\s*\{[\s\S]*?return ids;\s*\}/);
+    assert.ok(excludedBlock, 'getExcludedDisplayIds block exists');
+    const excludedCodeOnly = excludedBlock[0].replace(/\/\/[^\n]*/g, '');
+    assert.doesNotMatch(excludedCodeOnly, /hudOverlay|hudWin/);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('covenant-ocr falls back to window when game display is excluded on dual-monitor and suppresses redundant post-manual auto-scan until frame changes', async () => {
+  const std = buildStandardScreen(new Set(['炎', '聚合']));
+  const thumbA = downsampleBgra(std.bgra, std.width, std.height, 320, 180);
+  const thumbB = Buffer.from(thumbA);
+  // Distinct pixel block inside sampled main grid to simulate scroll / frame change
+  paintCircle(thumbB, 320, 180, 110, 96, 12, 165, 220, 28);
+
+  // Part A: Dual-monitor where gameDisplayId is excluded (e.g. mainWindow on same monitor as game)
+  // and winInfo.occluded === false MUST still fall back to window capture and auto-detect!
+  {
+    const handlers = new Map();
+    const sent = [];
+    const mainFrame = { url: 'prts://app/' };
+    const webContents = { mainFrame, send: (ch, payload) => sent.push({ ch, payload }) };
+    const calls = [];
+    const ocr = installCovenantOcr({
+      mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+      ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+      isSingleDisplay: () => false,
+      getExcludedDisplayIds: () => ['10'],
+      getGameDisplayId: () => '10',
+      getGameWindowState: () => ({ detected: true, minimized: false, occluded: false }),
+      desktopCapturer: {
+        getSources: async ({ types, thumbnailSize }) => {
+          calls.push(types[0]);
+          const small = thumbnailSize.width <= 480;
+          if (types[0] === 'screen') {
+            return [
+              {
+                id: 'screen:0:0',
+                display_id: '10',
+                thumbnail: {
+                  isEmpty: () => false,
+                  getSize: () => (small ? thumbnailSize : { width: std.width, height: std.height }),
+                  toBitmap: () => (small ? thumbA : std.bgra),
+                  toPNG: () => Buffer.from('game-screen'),
+                },
+              },
+              {
+                id: 'screen:1:0',
+                display_id: '20',
+                thumbnail: {
+                  isEmpty: () => false,
+                  getSize: () => ({ width: 320, height: 180 }),
+                  toBitmap: () => createDarkBgra(320, 180),
+                  toPNG: () => Buffer.from('other-screen'),
+                },
+              },
+            ];
+          }
+          return [{
+            id: 'window:77:0',
+            name: '明日方舟',
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => (small ? thumbnailSize : { width: std.width, height: std.height }),
+              toBitmap: () => (small ? thumbA : std.bgra),
+              toPNG: () => Buffer.from('game-window'),
+            },
+          }];
+        },
+      },
+      ocrRunner: {
+        recognizePng: async () => ({ lines: std.lines }),
+        stop: () => {},
+      },
+      captureSettleMs: 0,
+      autoPollMs: 60_000,
+      fastRetryMs: 0,
+    });
+    try {
+      await ocr.pollOnce();
+      assert.ok(calls.includes('window'), 'should fall back to game window when gameDisplayId is excluded');
+      const finalState = sent.filter(e => e.ch === 'covenant-ocr-state').at(-1)?.payload;
+      assert.equal(finalState?.status, 'ready');
+      assert.equal(finalState?.source, 'auto');
+      assert.deepEqual(finalState?.bannedCovenants, ['炎', '聚合']);
+    } finally {
+      ocr.dispose();
+    }
+  }
+
+  // Part B: Manual window scan (incomplete 20/26) does NOT trigger a redundant auto-supplement scan
+  // on the unchanged screen, and DOES immediately auto-supplement once the frame changes (scrolls)
+  {
+    const partialLines = std.lines.map(words => words.filter(w => !['精准', '奥术', '远见', '奇迹', '聚合', '不屈'].includes(w.t)));
+    let useScrolledFrame = false;
+    let ocrCalls = 0;
+    const handlers = new Map();
+    const sent = [];
+    const mainFrame = { url: 'prts://app/' };
+    const webContents = { mainFrame, send: (ch, payload) => sent.push({ ch, payload }) };
+    const event = { sender: webContents, senderFrame: mainFrame };
+    const ocr = installCovenantOcr({
+      mainWindow: { webContents, isDestroyed: () => false, getMediaSourceId: () => 'window:1:0' },
+      ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) },
+      isSingleDisplay: () => false,
+      getExcludedDisplayIds: () => ['20'],
+      getGameDisplayId: () => '10',
+      getGameWindowState: () => ({ detected: true, minimized: false, occluded: false }),
+      desktopCapturer: {
+        getSources: async ({ types, thumbnailSize }) => {
+          const small = thumbnailSize.width <= 480;
+          if (types[0] === 'screen') {
+            return [{
+              id: 'screen:0:0',
+              display_id: '10',
+              thumbnail: {
+                isEmpty: () => false,
+                getSize: () => (small ? thumbnailSize : { width: std.width, height: std.height }),
+                toBitmap: () => (small ? (useScrolledFrame ? thumbB : thumbA) : std.bgra),
+                toPNG: () => Buffer.from(useScrolledFrame ? 'scrolled' : 'initial'),
+              },
+            }];
+          }
+          return [{
+            id: 'window:77:0',
+            name: '明日方舟',
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => ({ width: std.width, height: std.height }),
+              toBitmap: () => std.bgra,
+              toPNG: () => Buffer.from('manual-win'),
+            },
+          }];
+        },
+      },
+      ocrRunner: {
+        recognizePng: async () => {
+          ocrCalls++;
+          return { lines: useScrolledFrame ? std.lines : partialLines };
+        },
+        stop: () => {},
+      },
+      captureSettleMs: 0,
+      autoPollMs: 60_000,
+      fastRetryMs: 0,
+    });
+    try {
+      // 1. User clicks manual scan -> gets 20/26 incomplete
+      const manualRes = await handlers.get('covenant-ocr-window')(event);
+      assert.equal(manualRes.status, 'incomplete');
+      assert.equal(manualRes.seenCovenants.length, 20);
+      assert.equal(ocrCalls, 1);
+
+      // 2. Next two auto-polls on the EXACT same un-scrolled screen -> 0 extra OCR calls & 0 auto scanning flashes!
+      const sentBeforePoll = sent.length;
+      await ocr.pollOnce();
+      await ocr.pollOnce();
+      assert.equal(ocrCalls, 1, 'unchanged screen after manual scan must not trigger redundant OCR');
+      assert.equal(sent.length, sentBeforePoll, 'must not flash 自动补扫中 on unchanged screen');
+
+      // 3. User scrolls down (frame fingerprint changes) -> auto-poll immediately supplements to 26/26 complete!
+      useScrolledFrame = true;
+      await ocr.pollOnce();
+      assert.equal(ocrCalls, 2);
+      const afterScroll = sent.filter(e => e.ch === 'covenant-ocr-state').at(-1)?.payload;
+      assert.equal(afterScroll?.status, 'ready');
+      assert.equal(afterScroll?.source, 'auto');
+      assert.equal(afterScroll?.seenCovenants?.length, 26);
+    } finally {
+      ocr.dispose();
+    }
   }
 });

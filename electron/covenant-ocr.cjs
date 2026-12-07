@@ -2390,6 +2390,7 @@ function installCovenantOcr({
   isSingleDisplay,
   getExcludedWindowHandles,
   getExcludedDisplayIds,
+  getGameDisplayId,
   getGameWindowState,
   getActiveUiDir,
   captureSettleMs = 80,
@@ -2415,6 +2416,7 @@ function installCovenantOcr({
   let nonGateStreak = 0;
   let lastGameWindowIdle = false;
   let rearmedAfterLeave = false;
+  let pendingManualBaseline = null;
   let sessionSeq = 0;
   let currentSessionId = '';
   const accumulatedStates = new Map();
@@ -2782,6 +2784,16 @@ function installCovenantOcr({
     { preferredSourceKey = '', isFastRetry = false, isAutoSupplement = false, winInfo } = {},
   ) {
     const excludedDisplayIds = collectExcludedDisplayIds();
+    let gameDisplayId = '';
+    if (typeof getGameDisplayId === 'function') {
+      try {
+        const raw = getGameDisplayId();
+        if (raw !== null && raw !== undefined) gameDisplayId = String(raw).trim();
+      } catch {
+        // ignore display id lookup errors
+      }
+    }
+    const gameDisplayExcluded = Boolean(gameDisplayId && excludedDisplayIds.has(gameDisplayId));
     if (typeof isSingleDisplay !== 'function' || Boolean(isSingleDisplay())) {
       // 单屏或未提供多屏探针：直接抓取游戏窗口，仅在无游戏窗口且无 PRTS 可见屏幕时才回退抓屏，彻底避免自识别污染
       return captureGameOrScreen(excludedDisplayIds.size === 0, thumbnailSize);
@@ -2839,7 +2851,9 @@ function installCovenantOcr({
     if (disposed) return null;
     if (typeof getGameWindowState === 'function') {
       const info = winInfo !== undefined ? winInfo : safeGetGameWindowState();
-      if (info?.detected === true && info?.occluded === true) {
+      // 仅当游戏窗口被遮挡、所有屏幕均被排除，或游戏所在屏被主窗口排除时，才回退抓取游戏窗口；
+      // 否则游戏所在屏已进入上方 candidates 整屏快扫，无需耗时遍历全系统窗口。
+      if (info?.detected === true && (info?.occluded === true || candidates.length === 0 || gameDisplayExcluded)) {
         return captureGameOrScreen(false, thumbnailSize);
       }
       return null;
@@ -2929,6 +2943,9 @@ function installCovenantOcr({
 
   function handleNonGateTick() {
     nonGateStreak++;
+    if (nonGateStreak >= 2) {
+      pendingManualBaseline = null;
+    }
     if (state.complete && nonGateStreak >= 3) {
       rearmedAfterLeave = true;
       clearSourceFingerprints();
@@ -2987,6 +3004,16 @@ function installCovenantOcr({
         }
         nonGateStreak = 0;
         const sourceKey = thumbCaptured.sourceKey || (thumbCaptured.isWindow ? 'window' : 'screen');
+        if (pendingManualBaseline) {
+          const baseline = pendingManualBaseline;
+          pendingManualBaseline = null;
+          if (Date.now() <= baseline.expiresAt && gate.mode === baseline.mode) {
+            // 手动识别刚完成且仍处于同一识别模式画面：将当前自动轮询源帧指纹记为基线，
+            // 避免 900ms 后对同一静止画面重复触发一次自动扫描/补扫；滚动或切页后指纹变化会立即自动接管。
+            lastAutoFingerprintBySource.set(sourceKey, gate.fingerprint);
+            return;
+          }
+        }
         if (!isFastRetry && !isAutoSupplement) {
           const cooldownUntil = sourceMissCooldownUntil.get(sourceKey) || 0;
           if (Date.now() < cooldownUntil) {
@@ -3243,6 +3270,7 @@ function installCovenantOcr({
     manualBusy = true;
     const seqAtStart = ++manualRequestSeq;
     rearmedAfterLeave = false;
+    pendingManualBaseline = null;
     clearFastRetry();
     clearSourceFingerprints();
     autoIncompleteCount = 0;
@@ -3314,6 +3342,9 @@ function installCovenantOcr({
         const banSummary = buildSessionBanSummary();
         const merged = buildAccumulatedCovenantSummary(result);
         lastAutoAppliedSignature = buildAppliedSignature(merged, banSummary);
+        if (mode !== 'clipboard') {
+          pendingManualBaseline = { mode: 'banned_operators', complete: merged.complete, expiresAt: Date.now() + 8000 };
+        }
         const { stageLabel, message } = formatBannedOperatorsStageAndMessage(merged, banSummary);
         return publish({
           id,
@@ -3352,6 +3383,9 @@ function installCovenantOcr({
       const sessionId = ensureSession(merged.resetTriggered);
       const banSummary = buildSessionBanSummary();
       lastAutoAppliedSignature = buildAppliedSignature(merged, banSummary);
+      if (mode !== 'clipboard') {
+        pendingManualBaseline = { mode: 'covenant_overview', complete: merged.complete, expiresAt: Date.now() + 8000 };
+      }
       return publish({
         id,
         sessionId,
@@ -3403,6 +3437,7 @@ function installCovenantOcr({
       lastGameWindowIdle = false;
       scheduleNextPoll();
     } else {
+      pendingManualBaseline = null;
       clearPollTimer();
       clearFastRetry();
       sourceMissCooldownUntil.clear();
@@ -3413,6 +3448,7 @@ function installCovenantOcr({
   function reset() {
     manualRequestSeq++;
     rearmedAfterLeave = false;
+    pendingManualBaseline = null;
     clearFastRetry();
     clearSourceFingerprints();
     autoIncompleteCount = 0;

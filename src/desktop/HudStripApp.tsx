@@ -85,7 +85,7 @@ import './closureTheme.css';
 import './terminalThemes.css';
 
 export type HudNormalPage = 'intel' | 'peers' | 'leak' | 'dps';
-export type HudRibbonTab = 'round' | 'equip' | 'waves' | 'targets' | 'telem' | 'intel';
+export type HudRibbonTab = 'round' | 'equip' | 'waves' | 'telem' | 'targets' | 'intel';
 type HudTab = 'intel' | 'leak' | 'dps';
 type HudDpsSub = 'team' | 'ops';
 
@@ -2012,6 +2012,7 @@ export default function HudStripApp({
     const effectiveTabV2: HudRibbonTab = isLiteBrand
       ? (ribbonTab === 'telem' ? 'telem' : 'intel')
       : (ribbonTab === 'intel' ? 'round' : ribbonTab);
+    const selfLeakCard = leakData.cards.find(c => c.isSelf) ?? null;
 
     const renderEquipIconWithTier = (opts: {
       trapId?: string;
@@ -2734,7 +2735,7 @@ export default function HudStripApp({
                 ) : (
                   <span className="d-hud-v2-boss-await">
                     待开战 · 接敌自动切DPS
-                    {!soloMode && leakData.totalLeaks > 0 ? ` · 累漏${leakData.totalLeaks}` : ''}
+                    {!soloMode && selfLeakCard && selfLeakCard.leaked > 0 ? ` · 我漏${selfLeakCard.leaked}` : ''}
                   </span>
                 )}
               </button>
@@ -2753,20 +2754,22 @@ export default function HudStripApp({
             {!isLiteBrand && !ribbonExpanded && !isLiveBossRibbon && isLiveCombatLeakRibbon && (
               <button
                 type="button"
-                className={`d-hud-v2-combat-chip${leakData.totalLeaks > 0 ? ' is-alert' : ''}`}
+                className={`d-hud-v2-combat-chip${selfLeakCard && selfLeakCard.leaked > 0 ? ' is-alert' : ''}`}
                 data-testid="hud-v2-combat-ticker"
-                title="交战实时漏兜状态，点击查看四席详情"
+                title="我方实时漏兜状态，点击查看四席详情"
                 onClick={() => {
                   setRibbonTab('telem');
                   setTelemSubView('leak');
                   setRibbonExpandedAnimated(true);
                 }}
               >
-                {leakData.totalLeaks > 0
-                  ? `⚠ 漏-${leakData.totalLeaks}${leakData.totalAssisted > 0 ? ` · 兜+${leakData.totalAssisted}` : ''}`
-                  : leakData.totalAssisted > 0
-                    ? `兜+${leakData.totalAssisted} 稳守`
-                    : '交战稳守'}
+                {!selfLeakCard
+                  ? '交战同步中'
+                  : selfLeakCard.leaked > 0
+                    ? `⚠ 我漏-${selfLeakCard.leaked}${selfLeakCard.assisted > 0 ? ` · 兜+${selfLeakCard.assisted}` : ''}`
+                    : selfLeakCard.assisted > 0
+                      ? `我兜+${selfLeakCard.assisted} 稳守`
+                      : '我方稳守'}
               </button>
             )}
 
@@ -2877,8 +2880,8 @@ export default function HudStripApp({
                       ['round', '本回合跟打'],
                       ['equip', '出装'],
                       ['waves', '出怪预告'],
-                      ['targets', '描框预选'],
                       ['telem', '漏兜·DPS'],
+                      ['targets', '描框预选'],
                     ] as const).map(([key, label]) => (
                       <button
                         key={key}
