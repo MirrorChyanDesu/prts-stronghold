@@ -1,5 +1,11 @@
 package com.prts.stronghold.mobile;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+
 public final class OverlayRoundContinuityTest {
     private static void check(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
@@ -69,6 +75,143 @@ public final class OverlayRoundContinuityTest {
         check("干员B7".equals(OverlayService.getPendingGrabHintForTests()), "grabHint updated to R7");
         check("R7 新阵升五本".equals(OverlayService.getPendingDetailForTests()), "detail updated to R7");
 
-        System.out.println("OverlayRoundContinuity: 28 checks passed");
+        // ===== HUD 2.0 状态归一化与展示标签 =====
+        check("center".equals(OverlayService.normalizeHudDock(null)), "dock null -> center");
+        check("center".equals(OverlayService.normalizeHudDock("invalid")), "dock invalid -> center");
+        check("right".equals(OverlayService.normalizeHudDock(" RIGHT ")), "dock right normalized");
+        check("left".equals(OverlayService.normalizeHudDock("left")), "dock left normalized");
+
+        check("auto".equals(OverlayService.normalizeLeftCompanionMode(null)), "leftMode null -> auto");
+        check("auto".equals(OverlayService.normalizeLeftCompanionMode("unknown")), "leftMode unknown -> auto");
+        check("bonds".equals(OverlayService.normalizeLeftCompanionMode("bonds")), "leftMode bonds");
+        check("leak".equals(OverlayService.normalizeLeftCompanionMode("LEAK")), "leftMode leak");
+        check("dps".equals(OverlayService.normalizeLeftCompanionMode("dps")), "leftMode dps");
+        check("off".equals(OverlayService.normalizeLeftCompanionMode("off")), "leftMode off");
+
+        check("minimal".equals(OverlayService.normalizeLeftCompanionStyle(null)), "style null -> minimal");
+        check("minimal".equals(OverlayService.normalizeLeftCompanionStyle("other")), "style invalid -> minimal");
+        check("frosted".equals(OverlayService.normalizeLeftCompanionStyle("FROSTED")), "style frosted");
+
+        check("closure".equals(OverlayService.normalizeHudTheme(null)), "theme null -> closure");
+        check("protocol".equals(OverlayService.normalizeHudTheme("protocol")), "theme protocol");
+        check("ursus".equals(OverlayService.normalizeHudTheme("URSUS")), "theme ursus");
+        check("endfield".equals(OverlayService.normalizeHudTheme("endfield")), "theme endfield");
+        check("closure".equals(OverlayService.normalizeHudTheme("nope")), "theme invalid -> closure");
+
+        check("左标:自动 ▾".equals(OverlayService.leftModeButtonLabel("auto")), "label auto");
+        check("左标:盟约 ▾".equals(OverlayService.leftModeButtonLabel("bonds")), "label bonds");
+        check("左标:漏兜 ▾".equals(OverlayService.leftModeButtonLabel("leak")), "label leak");
+        check("左标:DPS ▾".equals(OverlayService.leftModeButtonLabel("dps")), "label dps");
+        check("左标:已关 ▾".equals(OverlayService.leftModeButtonLabel("off")), "label off");
+
+        check(OverlayService.alphaPctForIndex(0) == 100, "alpha index 0 -> 100");
+        check(OverlayService.alphaPctForIndex(1) == 86, "alpha index 1 -> 86");
+        check(OverlayService.alphaPctForIndex(2) == 72, "alpha index 2 -> 72");
+        check(OverlayService.alphaPctForIndex(9) == 100, "alpha out-of-range -> 100");
+
+        // ===== HUD 2.0 阶段自动视图推导（auto -> bonds / leak / dps / off）=====
+        check("off".equals(OverlayService.resolveEffectiveLeftCompanionView("off", "prep", 8, true, false)),
+            "off hides companion even with multi-seat telemetry");
+        check("off".equals(OverlayService.resolveEffectiveLeftCompanionView("auto", "prep", 8, false, false)),
+            "solo / no multi-seat hides companion in auto");
+        check("off".equals(OverlayService.resolveEffectiveLeftCompanionView("bonds", "prep", 8, false, false)),
+            "solo / no multi-seat hides companion even when locked");
+        check("bonds".equals(OverlayService.resolveEffectiveLeftCompanionView("auto", "prep", 8, true, false)),
+            "auto + prep -> bonds");
+        check("bonds".equals(OverlayService.resolveEffectiveLeftCompanionView("auto", "special_prep", 1, true, false)),
+            "auto + special_prep -> bonds");
+        check("leak".equals(OverlayService.resolveEffectiveLeftCompanionView("auto", "battle", 8, true, false)),
+            "auto + battle -> leak");
+        check("leak".equals(OverlayService.resolveEffectiveLeftCompanionView("auto", "assist", 8, true, false)),
+            "auto + assist -> leak");
+        check("dps".equals(OverlayService.resolveEffectiveLeftCompanionView("auto", "boss", 14, true, true)),
+            "auto + boss -> dps");
+        check("dps".equals(OverlayService.resolveEffectiveLeftCompanionView("auto", "prep", 15, true, false)),
+            "auto + R15 -> dps");
+        check("leak".equals(OverlayService.resolveEffectiveLeftCompanionView("leak", "prep", 8, true, false)),
+            "locked leak overrides prep phase");
+        check("dps".equals(OverlayService.resolveEffectiveLeftCompanionView("dps", "prep", 5, true, false)),
+            "locked dps overrides prep phase");
+        check("bonds".equals(OverlayService.resolveEffectiveLeftCompanionView("bonds", "boss", 15, true, true)),
+            "locked bonds overrides boss phase");
+
+        // ===== HUD 2.0 席位排序（默认原席位序 vs 血量降序 + 淘汰沉底）=====
+        List<BattleCaptureState.BondStatus> yanAndSwift = Arrays.asList(
+            new BattleCaptureState.BondStatus("炎", 6, 3, true),
+            new BattleCaptureState.BondStatus("迅捷", 2, 2, true)
+        );
+        List<BattleCaptureState.BondStatus> yanClash = Arrays.asList(
+            new BattleCaptureState.BondStatus("炎", 4, 3, true),
+            new BattleCaptureState.BondStatus("迅捷", 4, 2, true)
+        );
+        List<BattleCaptureState.BondStatus> ursusKo = Collections.singletonList(
+            new BattleCaptureState.BondStatus("乌萨斯", 3, 3, true)
+        );
+        BattleCaptureState.SeatLeakRow seat4 = new BattleCaptureState.SeatLeakRow(4, "四席", false, 28, 5, 2, 1, 1, 1, yanClash);
+        BattleCaptureState.SeatLeakRow seat2 = new BattleCaptureState.SeatLeakRow(2, "二席", false, 42, 4, 0, 3, 0, 0, ursusKo);
+        BattleCaptureState.SeatLeakRow seat3Ko = new BattleCaptureState.SeatLeakRow(3, "三席", false, 0, 3, 4, 0, 2, 2, ursusKo);
+        BattleCaptureState.SeatLeakRow seat1 = new BattleCaptureState.SeatLeakRow(1, "一席", true, 42, 4, 0, 5, 0, 0, yanAndSwift);
+        List<BattleCaptureState.SeatLeakRow> unsorted = new ArrayList<>(Arrays.asList(seat4, seat2, seat3Ko, seat1));
+
+        List<BattleCaptureState.SeatLeakRow> bySeat = OverlayService.sortCompanionSeatsToMatchNativeHud(unsorted, false);
+        check(bySeat.size() == 4
+            && bySeat.get(0).seat == 1 && bySeat.get(1).seat == 2 && bySeat.get(2).seat == 3 && bySeat.get(3).seat == 4,
+            "default sort preserves fixed 1..4 seat order");
+        check(unsorted.get(0).seat == 4, "sort does not mutate caller list");
+
+        List<BattleCaptureState.SeatLeakRow> byHpSinkKo = OverlayService.sortCompanionSeatsToMatchNativeHud(unsorted, true);
+        check(byHpSinkKo.size() == 4
+            && byHpSinkKo.get(0).seat == 1 && byHpSinkKo.get(1).seat == 2
+            && byHpSinkKo.get(2).seat == 4 && byHpSinkKo.get(3).seat == 3,
+            "koSinkSort orders alive by HP desc, breaks ties by seat asc, and sinks KO seat 3 to bottom");
+        check(OverlayService.sortCompanionSeatsToMatchNativeHud(null, false).isEmpty(), "null seat list safe");
+
+        // ===== 核心盟约撞车检测（仅统计存活席位中的核心盟约，附加盟约不报撞）=====
+        Set<String> clashes = OverlayService.detectClashingCoreCovenants(bySeat);
+        check(clashes.contains("炎"), "two alive seats activating 炎 triggers core clash");
+        check(!clashes.contains("乌萨斯"), "one alive + one KO seat activating 乌萨斯 does not trigger clash");
+        check(!clashes.contains("迅捷"), "sub-covenant 迅捷 does not trigger core clash");
+
+        // ===== 多席位联机判定 & 中文伤害单位 =====
+        BattleCaptureState.SeatLeakRow empty2 = new BattleCaptureState.SeatLeakRow(2, "2P", false, -1, 0, 0, 0, 0, 0, Collections.<BattleCaptureState.BondStatus>emptyList());
+        BattleCaptureState.SeatLeakRow empty3 = new BattleCaptureState.SeatLeakRow(3, "3P", false, -1, 0, 0, 0, 0, 0, Collections.<BattleCaptureState.BondStatus>emptyList());
+        BattleCaptureState.SeatLeakRow empty4 = new BattleCaptureState.SeatLeakRow(4, "4P", false, -1, 0, 0, 0, 0, 0, Collections.<BattleCaptureState.BondStatus>emptyList());
+        BattleCaptureState.LeakSnapshot soloLeak = new BattleCaptureState.LeakSnapshot(
+            0, 0, 0, 0, Arrays.asList(seat1, empty2, empty3, empty4), Collections.<BattleCaptureState.EnemyCount>emptyList());
+        BattleCaptureState.BossSnapshot emptyBoss = new BattleCaptureState.BossSnapshot(
+            "", "终局首领", -1, 0, -1, 0, 0, 1, Collections.<BattleCaptureState.BossPlayerRow>emptyList());
+        BattleCaptureState.TelemetrySnapshot soloSnap = new BattleCaptureState.TelemetrySnapshot(
+            true, 8, "prep", 1, 42, 6, 8,
+            Collections.<BattleCaptureState.EnemyCount>emptyList(),
+            Collections.<BattleCaptureState.RoundWave>emptyList(),
+            Collections.<BattleCaptureState.RoundWave>emptyList(),
+            false, soloLeak, soloLeak, emptyBoss, Collections.<BattleCaptureState.EventLogEntry>emptyList());
+        check(!OverlayService.hasMultiSeatTelemetry(null), "null telemetry is not multi-seat");
+        check(!OverlayService.hasMultiSeatTelemetry(soloSnap), "solo mode with placeholder seats is not multi-seat");
+
+        BattleCaptureState.LeakSnapshot coopLeak = new BattleCaptureState.LeakSnapshot(
+            0, 6, 9, 3, bySeat, Collections.<BattleCaptureState.EnemyCount>emptyList());
+        BattleCaptureState.TelemetrySnapshot coopSnap = new BattleCaptureState.TelemetrySnapshot(
+            true, 8, "prep", 1, 42, 6, 8,
+            Collections.<BattleCaptureState.EnemyCount>emptyList(),
+            Collections.<BattleCaptureState.RoundWave>emptyList(),
+            Collections.<BattleCaptureState.RoundWave>emptyList(),
+            false, coopLeak, coopLeak, emptyBoss, Collections.<BattleCaptureState.EventLogEntry>emptyList());
+        check(OverlayService.hasMultiSeatTelemetry(coopSnap), "coop telemetry with >=2 populated seats detected");
+
+        BattleCaptureState.TelemetrySnapshot stoppedCoopSnap = new BattleCaptureState.TelemetrySnapshot(
+            false, 8, "prep", 1, 42, 6, 8,
+            Collections.<BattleCaptureState.EnemyCount>emptyList(),
+            Collections.<BattleCaptureState.RoundWave>emptyList(),
+            Collections.<BattleCaptureState.RoundWave>emptyList(),
+            false, coopLeak, coopLeak, emptyBoss, Collections.<BattleCaptureState.EventLogEntry>emptyList());
+        check(!OverlayService.hasMultiSeatTelemetry(stoppedCoopSnap), "vpnRunning=false disables multi-seat companion");
+
+        check("0".equals(OverlayService.formatCompanionDamageCn(0)), "fmt 0");
+        check("9800".equals(OverlayService.formatCompanionDamageCn(9800)), "fmt < 1w");
+        check("196.4万".equals(OverlayService.formatCompanionDamageCn(1964000)), "fmt wan");
+        check("1.25亿".equals(OverlayService.formatCompanionDamageCn(125000000)), "fmt yi");
+
+        System.out.println("OverlayRoundContinuity: 72 checks passed");
     }
 }

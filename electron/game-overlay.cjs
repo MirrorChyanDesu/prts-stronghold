@@ -952,7 +952,7 @@ public static class PrtsGameViewportWatcher {
                 int wh = wr.Bottom - wr.Top;
                 if (prtsPid != 0 && pid == prtsPid) {
                   double dpiScale = GetWindowDpiScale(cur);
-                  if (ww <= (int)(680 * dpiScale) || wh <= (int)(360 * dpiScale)) {
+                  if (ww <= (int)(780 * dpiScale) || wh <= (int)(540 * dpiScale)) {
                     cur = GetWindow(cur, GW_HWNDPREV);
                     continue;
                   }
@@ -1791,7 +1791,7 @@ function hasVisibleSection(section) {
   return false;
 }
 
-function hasVisibleOverlayPayload(payload) {
+function hasVisibleShopPayload(payload) {
   if (!payload || typeof payload !== 'object') return false;
   if (typeof payload.hasVisibleContent === 'boolean') return payload.hasVisibleContent;
   if (typeof payload.visible === 'boolean') return payload.visible;
@@ -1802,6 +1802,17 @@ function hasVisibleOverlayPayload(payload) {
   return false;
 }
 
+function hasVisibleCompanionPayload(companions) {
+  if (!companions || typeof companions !== 'object') return false;
+  if (companions.visible !== true) return false;
+  if (companions.view === 'off') return false;
+  return Array.isArray(companions.rows) && companions.rows.length > 0;
+}
+
+function hasVisibleOverlayPayload(payload) {
+  return hasVisibleShopPayload(payload) || hasVisibleCompanionPayload(payload?.companions);
+}
+
 function computeGameOverlayShouldShow({
   disposed = false,
   safeGpu = false,
@@ -1809,20 +1820,22 @@ function computeGameOverlayShouldShow({
   enabled = false,
   viewport = null,
   hasVisibleContent = false,
+  hasShopContent,
+  hasCompanionContent = false,
   calibrationPreview = false,
 } = {}) {
   if (disposed || safeGpu || tempHidden) return false;
-  const enabledOk = Boolean(enabled) || Boolean(calibrationPreview);
-  if (!enabledOk) return false;
   if (!viewport || viewport.client === 'none' || !viewport.dipRect) return false;
   if (viewport.dipRect.width < 160 || viewport.dipRect.height < 90) return false;
   if (viewport.occluded) return false;
   if (viewport.prtsOccluded && !calibrationPreview) return false;
-  if (!calibrationPreview && viewport.shopUiVisible === false) return false;
   const focusedOk = Boolean(viewport.foreground) || Boolean(calibrationPreview && viewport.prtsFocused);
   if (!focusedOk) return false;
-  if (!hasVisibleContent && !calibrationPreview) return false;
-  return true;
+  if (calibrationPreview) return true;
+  const resolvedShopContent = typeof hasShopContent === 'boolean' ? hasShopContent : Boolean(hasVisibleContent);
+  const showShop = Boolean(enabled) && resolvedShopContent && viewport.shopUiVisible !== false;
+  const showCompanions = Boolean(hasCompanionContent);
+  return showShop || showCompanions;
 }
 
 function isTrustedOverlayUrl(url) {
@@ -2169,7 +2182,11 @@ function installGameOverlay({
   let lastRawMinimized = false;
 
   let latestPayload = null;
+  let latestCompanions = null;
+  let lastCompanionsJson = '';
   let payloadUpdatedAt = 0;
+  let hasShopContent = false;
+  let hasCompanionContent = false;
   let hasVisibleContent = false;
   let currentViewport = null;
   let preferredClient = 'none';
@@ -2254,7 +2271,7 @@ function installGameOverlay({
   }
 
   function computeCheckShopUi() {
-    return Boolean(!disposed && !safeGpu && !tempHidden && prefs.enabled && hasVisibleContent && !calibrationPreview);
+    return Boolean(!disposed && !safeGpu && !tempHidden && prefs.enabled && hasShopContent && !calibrationPreview);
   }
 
   function syncWatcherShopConfig({ forceGate = false } = {}) {
@@ -2304,6 +2321,8 @@ function installGameOverlay({
       prefs: { ...prefs },
       visible: Boolean(overlayVisible),
       hasVisibleContent: Boolean(hasVisibleContent),
+      hasShopContent: Boolean(hasShopContent),
+      hasCompanionContent: Boolean(hasCompanionContent),
       calibrationPreview: Boolean(calibrationPreview),
       dragging: Boolean(currentViewport?.dragging),
       foreground: Boolean(currentViewport?.foreground),
@@ -2323,6 +2342,7 @@ function installGameOverlay({
   function buildPayloadPush() {
     return {
       payload: latestPayload,
+      companions: latestCompanions,
       viewport: currentViewport
         ? {
             clientSource: currentViewport.client,
@@ -2639,6 +2659,8 @@ function installGameOverlay({
       enabled: prefs.enabled,
       viewport: currentViewport,
       hasVisibleContent,
+      hasShopContent,
+      hasCompanionContent,
       calibrationPreview,
     });
 
@@ -2798,8 +2820,20 @@ function installGameOverlay({
   function syncPayload(payload) {
     if (disposed) return getState();
     latestPayload = payload && typeof payload === 'object' ? payload : null;
+    if (latestPayload && Object.prototype.hasOwnProperty.call(latestPayload, 'companions')) {
+      latestCompanions = latestPayload.companions && typeof latestPayload.companions === 'object'
+        ? latestPayload.companions
+        : null;
+      try {
+        lastCompanionsJson = latestCompanions ? JSON.stringify(latestCompanions) : '';
+      } catch {
+        lastCompanionsJson = '';
+      }
+    }
     payloadUpdatedAt = Date.now();
-    hasVisibleContent = hasVisibleOverlayPayload(latestPayload);
+    hasShopContent = hasVisibleShopPayload(latestPayload);
+    hasCompanionContent = hasVisibleCompanionPayload(latestCompanions);
+    hasVisibleContent = hasShopContent || hasCompanionContent;
     const nextMatchKey = latestPayload && typeof latestPayload.matchKey === 'string'
       ? latestPayload.matchKey
       : '';
@@ -2807,6 +2841,33 @@ function installGameOverlay({
     if (nextMatchKey) lastMatchKey = nextMatchKey;
     const prevVisible = overlayVisible;
     syncWatcherShopConfig({ forceGate: matchChanged });
+    reconcileWindow();
+    pushPayloadToOverlay();
+    if (prevVisible !== overlayVisible) {
+      broadcastState();
+    }
+    return getState();
+  }
+
+  function syncCompanions(companions) {
+    if (disposed) return getState();
+    const nextCompanions = companions && typeof companions === 'object' ? companions : null;
+    let nextJson = '';
+    try {
+      nextJson = nextCompanions ? JSON.stringify(nextCompanions) : '';
+    } catch {
+      nextJson = '';
+    }
+    const changed = nextJson !== lastCompanionsJson || Boolean(nextCompanions) !== Boolean(latestCompanions);
+    latestCompanions = nextCompanions;
+    lastCompanionsJson = nextJson;
+    hasCompanionContent = hasVisibleCompanionPayload(latestCompanions);
+    hasVisibleContent = hasShopContent || hasCompanionContent;
+    if (!changed) {
+      return getState();
+    }
+    payloadUpdatedAt = Date.now();
+    const prevVisible = overlayVisible;
     reconcileWindow();
     pushPayloadToOverlay();
     if (prevVisible !== overlayVisible) {
@@ -3010,6 +3071,7 @@ function installGameOverlay({
     },
     'game-overlay-prefs': (_event, patch) => updatePrefs(patch),
     'game-overlay-payload': (_event, payload) => syncPayload(payload),
+    'game-overlay-companions': (_event, companions) => syncCompanions(companions),
     'game-overlay-calibrate': (_event, durationMs) => triggerCalibration(durationMs),
   };
 
@@ -3057,6 +3119,7 @@ function installGameOverlay({
     ),
     updatePrefs,
     syncPayload,
+    syncCompanions,
     triggerCalibration,
     setPreferredClient,
     handleViewportUpdate,
@@ -3115,6 +3178,8 @@ module.exports = {
   writePersistedGameOverlayPrefs,
   writePersistedGameOverlayPrefsAsync,
   convertPhysicalRectToDip,
+  hasVisibleShopPayload,
+  hasVisibleCompanionPayload,
   hasVisibleOverlayPayload,
   computeGameOverlayShouldShow,
   isTrustedOverlayUrl,

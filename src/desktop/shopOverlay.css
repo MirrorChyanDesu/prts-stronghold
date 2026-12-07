@@ -37,6 +37,17 @@ html.prts-game-overlay #root {
   --go-hold-text: #f3e8ff;
   --go-cal-accent: #22d3ee;
   --go-cal-ink: #cffafe;
+  --go-comp-glass: rgba(11, 14, 20, 0.85);
+  --go-comp-line: rgba(51, 65, 85, 0.65);
+  --go-comp-accent: #ffe600;
+  --go-comp-sec: #00e5ff;
+  --go-comp-text: #f1f5f9;
+  --go-comp-text-sec: #cbd5e1;
+  --go-comp-muted: #94a3b8;
+  --go-comp-danger: #ff3b30;
+  --go-comp-ok: #22c55e;
+  --go-comp-leak-text: #fda4af;
+  --go-comp-assist-text: #6ee7b7;
   position: fixed;
   inset: 0;
   width: 100vw;
@@ -66,6 +77,15 @@ html.prts-game-overlay #root {
   --go-covenant-text: #8cd8ff;
   --go-cal-accent: #1de2b0;
   --go-cal-ink: #eafaf5;
+  --go-comp-glass: rgba(9, 20, 23, 0.85);
+  --go-comp-line: rgba(36, 71, 77, 0.68);
+  --go-comp-accent: #1de2b0;
+  --go-comp-sec: #38bdf8;
+  --go-comp-text: #eafaf5;
+  --go-comp-text-sec: #bde4dc;
+  --go-comp-muted: #88b3aa;
+  --go-comp-danger: #ff5c5c;
+  --go-comp-ok: #34d399;
 }
 
 .go-root[data-theme="ursus"] {
@@ -85,6 +105,15 @@ html.prts-game-overlay #root {
   --go-covenant-text: #ffd0ad;
   --go-cal-accent: #f29b24;
   --go-cal-ink: #fff4e8;
+  --go-comp-glass: rgba(22, 16, 13, 0.86);
+  --go-comp-line: rgba(82, 55, 44, 0.7);
+  --go-comp-accent: #f29b24;
+  --go-comp-sec: #2dd4bf;
+  --go-comp-text: #fff4e8;
+  --go-comp-text-sec: #e6d2c1;
+  --go-comp-muted: #b59a86;
+  --go-comp-danger: #ff5a36;
+  --go-comp-ok: #34d399;
 }
 
 .go-root[data-theme="closure"] {
@@ -106,6 +135,15 @@ html.prts-game-overlay #root {
   --go-hold-glow: rgba(185, 117, 255, 0.44);
   --go-cal-accent: #1cf2ff;
   --go-cal-ink: #eef3ff;
+  --go-comp-glass: rgba(11, 14, 42, 0.85);
+  --go-comp-line: rgba(57, 75, 192, 0.62);
+  --go-comp-accent: #ffd83d;
+  --go-comp-sec: #1cf2ff;
+  --go-comp-text: #f2f6ff;
+  --go-comp-text-sec: #cdd8fc;
+  --go-comp-muted: #92a5e8;
+  --go-comp-danger: #ff4d6d;
+  --go-comp-ok: #2ee59d;
 }
 
 .go-board-layer,
@@ -126,6 +164,187 @@ html.prts-game-overlay #root {
 
 .go-shop-layer[data-dragging="1"] {
   opacity: 0.24;
+}
+
+/* Left 4-Teammate Phase-Aware Companion Bars (x: 7.0% ~ 18.5%, y: 22% ~ 63%, 100% click-through) */
+.go-left-companions {
+  position: absolute;
+  left: 7.0%;
+  width: clamp(128px, 11.5%, 212px);
+  top: 22%;
+  height: 41%;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 140ms ease;
+}
+
+.go-left-companions[data-dragging="1"] {
+  opacity: 0.28;
+}
+
+.go-comp-row {
+  height: 22.5%;
+  min-height: 36px;
+  padding: clamp(3px, calc(4px * var(--go-scale, 1)), 6px) clamp(6px, calc(8px * var(--go-scale, 1)), 10px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(2px, calc(3px * var(--go-scale, 1)), 4px);
+  color: var(--go-comp-text);
+  transition: background 180ms ease, border-color 180ms ease, opacity 180ms ease;
+}
+
+.go-left-companions[data-bar-style="frosted"] .go-comp-row {
+  border-radius: 6px;
+  background: var(--go-comp-glass);
+  border: 1px solid var(--go-comp-line);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(5px);
+}
+
+.go-left-companions[data-bar-style="minimal"] .go-comp-row {
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(7, 12, 20, 0.86) 0%, rgba(7, 12, 20, 0.74) 64%, rgba(7, 12, 20, 0.56) 100%);
+  border-left: 2.5px solid var(--go-comp-sec);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96), 0 0 4px rgba(0, 0, 0, 0.88);
+}
+
+.go-comp-row.is-leak-alert {
+  border-color: rgba(255, 77, 109, 0.78) !important;
+  background: linear-gradient(90deg, rgba(88, 16, 32, 0.88) 0%, rgba(44, 10, 20, 0.72) 100%) !important;
+}
+
+.go-comp-row.is-ko {
+  opacity: 0.72;
+}
+
+.go-cbar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: clamp(9.5px, calc(11.5px * var(--go-scale, 1)), 13px);
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.go-cbar-seat-tag {
+  font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
+  font-weight: 800;
+  color: var(--go-comp-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.go-cbar-level-pill {
+  flex: none;
+  padding: 0.5px 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--go-comp-accent) 18%, rgba(8, 12, 20, 0.75));
+  border: 1px solid color-mix(in srgb, var(--go-comp-accent) 52%, transparent);
+  color: var(--go-comp-accent);
+  font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
+  font-size: clamp(8.5px, calc(10px * var(--go-scale, 1)), 11.5px);
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.go-cbar-bonds {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.go-cbar-bond-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  padding: 1px 4.5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: clamp(8.5px, calc(10px * var(--go-scale, 1)), 11.5px);
+  font-weight: 700;
+  color: var(--go-comp-text-sec);
+  white-space: nowrap;
+}
+
+.go-cbar-bond-chip.is-clash {
+  background: rgba(251, 146, 60, 0.24);
+  border-color: rgba(251, 146, 60, 0.62);
+  color: #fdba74;
+}
+
+.go-cbar-bond-chip img {
+  width: clamp(11px, calc(13px * var(--go-scale, 1)), 15px);
+  height: clamp(11px, calc(13px * var(--go-scale, 1)), 15px);
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+}
+
+.go-cbar-empty {
+  font-size: clamp(8.5px, calc(10px * var(--go-scale, 1)), 11px);
+  color: var(--go-comp-muted);
+  white-space: nowrap;
+}
+
+.go-cbar-val {
+  flex: none;
+  font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
+  font-weight: 800;
+}
+
+.go-cbar-val.is-leak {
+  color: var(--go-comp-leak-text);
+}
+
+.go-cbar-val.is-assist {
+  color: var(--go-comp-assist-text);
+}
+
+.go-cbar-val.is-steady {
+  color: var(--go-comp-text-sec);
+  font-weight: 700;
+}
+
+.go-cbar-val.is-ko,
+.go-cbar-dps.is-ko {
+  color: #cbd5e1;
+  font-weight: 700;
+}
+
+.go-cbar-dps {
+  flex: none;
+  font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
+  font-weight: 800;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96), 0 0 4px rgba(0, 0, 0, 0.88);
+}
+
+.go-cbar-meter {
+  position: relative;
+  height: clamp(4.5px, calc(6px * var(--go-scale, 1)), 7px);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.go-cbar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 220ms ease;
 }
 
 /* Card highlight frames — crisp theme-aware neon frame + dark armor outline, inset-weighted glow & upward-biased <=4px outer bloom to prevent bottom-edge viewport clipping at 1280x720 */

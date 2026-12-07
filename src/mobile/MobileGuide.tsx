@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Expand, RotateCcw, Star, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Expand, Info, Radio, RotateCcw, Star, X } from 'lucide-react';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import type { CompPhase, MetaCompGuide } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
@@ -12,14 +12,22 @@ import { RoundSync, type RoundScannerController, type RoundSyncProgress } from '
 import { DerivedText } from '../components/DerivedText';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
 import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
-import { MobileLiveWaveStrip, type MobileCaptureState } from './MobileCapturePanel';
+import {
+  MobileLiveWaveStrip,
+  MobileNextWavesPanel,
+  resolveMobileNextTwoWaves,
+  type MobileCaptureState,
+} from './MobileCapturePanel';
 import type { OperatorOwnership } from './mobileSession';
 import { useResolvedLineupImage } from '../desktop/lineupImageStore';
-import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonCatalog';
+import { CURRENT_SEQUENCE_ID, getActiveSeasonCatalog, resolveCompSequence, type SeasonCatalog } from '../data/seasonCatalog';
 import { metaCompGuideToWorkshopLineup } from '../desktop/lineupWorkshopModel';
 import { renderLineupInfographic } from '../desktop/lineupInfographic';
 import { CompCommentsPanel } from '../components/CompCommentsPanel';
 import type { PlazaSession } from '../shared/plazaApi';
+import { CovenantEmblemSvg, TransferEquipmentSvg } from '../components/StrongholdSvgIcons';
+import { EquipIcon } from '../desktop/EquipIcon';
+import { buildStaticCompGuideTacticalBrief } from '../desktop/compGuideTacticalBrief';
 
 const OperatorDetails = lazy(() =>
   import('../components/OperatorDetails').then(m => ({ default: m.OperatorDetails })),
@@ -89,6 +97,22 @@ function PhaseInfo({
   </>;
 }
 
+export type OverlayGuideTab = 'round' | 'roster' | 'equip' | 'board';
+
+const HIGH_GROUND_ROLE_RE = /高台|狙击|术师|医疗|辅助|奶|远|法/;
+
+function inferOperatorElevation(
+  op: { name: string; role?: string },
+  catalog: SeasonCatalog,
+): 'high' | 'ground' {
+  const clean = canonicalOpName(op.name);
+  const entry = catalog.operatorByName.get(clean) || catalog.operatorByName.get(op.name.trim());
+  if (entry?.elevation === 'high') return 'high';
+  if (entry?.elevation === 'ground') return 'ground';
+  if (op.role && HIGH_GROUND_ROLE_RE.test(op.role)) return 'high';
+  return 'ground';
+}
+
 const guideTabs = ['阵容', '装备', '思路', '全程', '总览', '评论'] as const;
 
 export const MobileGuide = memo(function MobileGuide({
@@ -106,6 +130,11 @@ export const MobileGuide = memo(function MobileGuide({
   onOpenImage,
   plazaSession,
   onRequireAuth,
+  overlayMode = false,
+  overlayTab = 'round',
+  seasonCatalog,
+  onStartCapture,
+  captureSupported = false,
 }: {
   comp: MetaCompGuide;
   round: number;
@@ -121,6 +150,11 @@ export const MobileGuide = memo(function MobileGuide({
   onOpenImage(url: string, title: string): void;
   plazaSession?: PlazaSession | null;
   onRequireAuth?: (hint?: string) => void;
+  overlayMode?: boolean;
+  overlayTab?: OverlayGuideTab;
+  seasonCatalog?: SeasonCatalog;
+  onStartCapture?: () => void;
+  captureSupported?: boolean;
 }) {
   const [tab, setTab] = useState<(typeof guideTabs)[number]>('阵容');
   const [hudView, setHudView] = useState<'round' | 'formation' | 'loadout'>('round');
@@ -224,6 +258,464 @@ export const MobileGuide = memo(function MobileGuide({
   };
   useEffect(() => { if (tab === '全程') detailRef.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'center' }); }, [tab, round]);
   const totalOwnedInComp = Object.keys(ownedMap).length;
+  const activeCatalog = useMemo(() => seasonCatalog ?? getActiveSeasonCatalog(), [seasonCatalog]);
+  const tacticalBrief = useMemo(
+    () => (overlayMode
+      ? buildStaticCompGuideTacticalBrief({ comp, phaseIndex, bans, evaluation, catalog: activeCatalog })
+      : null),
+    [overlayMode, comp, phaseIndex, bans, evaluation, activeCatalog],
+  );
+  const nextTwoWaves = useMemo(
+    () => (overlayMode ? resolveMobileNextTwoWaves(liveCapture, round) : []),
+    [overlayMode, liveCapture, round],
+  );
+
+  if (overlayMode) {
+    const roundFocusOps = operators.length > 0 ? operators : (activePhase?.fieldOperators || []).slice(0, 6);
+    const boardOps = phase?.fieldOperators || [];
+    const highGroundOps = boardOps.filter(op => inferOperatorElevation(op, activeCatalog) === 'high');
+    const groundOps = boardOps.filter(op => inferOperatorElevation(op, activeCatalog) !== 'high');
+    const covenantDisplayChips = tacticalBrief && tacticalBrief.covenantChips.length > 0
+      ? tacticalBrief.covenantChips
+      : comp.covenants.map(name => ({
+          name,
+          count: 0,
+          threshold: 0,
+          active: true,
+          isCore: false,
+          isBanned: bans.bannedCovenants.includes(name),
+        }));
+
+    const renderOverlayOpCard = (
+      op: { name: string; tier: string; role?: string; note?: string },
+      idx: number,
+      keyPrefix: string,
+    ) => {
+      const clean = canonicalOpName(op.name);
+      const state = ownedMap[clean];
+      const banned = isGuideOpBanned(op.name);
+      const checkSym = state === 'elite' ? '★' : state === 'owned' ? '✓' : '+';
+      const checkLabel = state === 'elite'
+        ? `${clean} 已精锐，点击重置`
+        : state === 'owned'
+          ? `${clean} 已到手，点击标记精锐`
+          : `点击打卡 ${clean} 已到手`;
+      return (
+        <div
+          key={`${keyPrefix}-${op.name}-${idx}`}
+          className={`m-ov-op-card${banned ? ' is-banned' : ''}`}
+          data-state={state || 'none'}
+        >
+          <button
+            type="button"
+            className="m-ov-op-hit"
+            aria-label={checkLabel}
+            title={checkLabel}
+            onClick={() => onToggleOwned(clean)}
+          >
+            <div className="m-ov-op-art">
+              <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} eager={idx < 8} />
+              <span className="m-ov-op-check" aria-hidden="true">{checkSym}</span>
+              {op.tier && <span className="m-ov-op-tier">{op.tier}</span>}
+              {banned && <span className="m-ov-op-ban">禁</span>}
+            </div>
+            <span className="m-ov-op-name">{clean}</span>
+          </button>
+          <button
+            type="button"
+            className="m-ov-op-info"
+            aria-label={`查看 ${clean} 技能与特质详情`}
+            title="干员详情"
+            onClick={() => setOperator({ name: op.name, tier: op.tier, role: op.role || '阵容干员', note: op.note })}
+          >
+            <Info size={10} />
+          </button>
+        </div>
+      );
+    };
+
+    return (
+      <div className="m-ov-guide-root" data-ov-tab={overlayTab}>
+        {overlayTab === 'round' && (
+          <>
+            <div className="m-ov-round-bar">
+              <div className="m-ov-round-stepper">
+                <button type="button" className="m-ov-step-btn" aria-label="上一回合" disabled={round <= 1} onClick={() => manualRound(round - 1)}>
+                  <ChevronLeft size={13} />
+                </button>
+                <div className="m-round-select" ref={pickRef}>
+                  <button
+                    type="button"
+                    className="m-ov-round-pill"
+                    aria-label={`选择回合，当前 R${round}`}
+                    aria-expanded={quickPick}
+                    onClick={() => setQuickPick(open => !open)}
+                  >
+                    R{String(round).padStart(2, '0')}/15 <ChevronDown size={11} />
+                  </button>
+                  {quickPick && (
+                    <div className="m-round-menu" role="group" aria-label="回合快选">
+                      {Array.from({ length: 15 }, (_, i) => i + 1).map(value => (
+                        <button key={value} type="button" aria-pressed={round === value} onClick={() => manualRound(value)}>R{value}</button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <button type="button" className="m-ov-step-btn" aria-label="下一回合" disabled={round >= 15} onClick={() => manualRound(round + 1)}>
+                  <ChevronRight size={13} />
+                </button>
+              </div>
+              <span className="m-ov-tier-pill">参考 {pace.recommendedTier} 本</span>
+              <RoundSync round={round} progress={roundSyncProgress} onRound={onRound} sync={roundSync} />
+              <button type="button" className="m-ov-expand-btn" aria-label="放大本回合完整指令" title="放大指令" onClick={() => setFullAction(true)}>
+                <Expand size={12} />
+              </button>
+            </div>
+
+            <div className="m-ov-pace-banner">
+              <b>R{String(round).padStart(2, '0')} 节奏要点：</b>
+              <DerivedText text={action} />
+            </div>
+
+            {evaluation.blockedReasons.length > 0 && (
+              <details className="m-notice m-ov-notice">
+                <summary>{summarizeBlockedReasons(evaluation.blockedReasons, evaluation.statusLabel)}</summary>
+                <ul>{evaluation.blockedReasons.map(line => <li key={line}>{line}</li>)}</ul>
+                <p>{evaluation.pivotAdvice}</p>
+              </details>
+            )}
+
+            <div className="m-ov-sec-head">
+              <span>{named.length ? '本回合重点搜牌' : '当前阶段重点拿牌'}（点击打卡 +/✓/★）</span>
+              <span className="m-ov-sec-right">
+                <b className="m-ov-progress-num">核心 {ownedCount}/{phaseTargets.length}</b>
+                {totalOwnedInComp > 0 && (
+                  <button type="button" className="m-ov-mini-reset" aria-label="清空已抓打卡" title="清空已抓打卡" onClick={onClearOwned}>
+                    <RotateCcw size={10} />
+                  </button>
+                )}
+              </span>
+            </div>
+
+            <div className="m-ov-op-grid" aria-label="本回合重点搜牌">
+              {roundFocusOps.map((op, idx) => renderOverlayOpCard(op, idx, 'ov-round'))}
+            </div>
+
+            <div className="m-ov-sec-head">
+              <span>近两波敌情预警</span>
+              {liveCapture?.running && nextTwoWaves.length > 0 && (
+                <span>{nextTwoWaves.map(w => `R${String(w.round).padStart(2, '0')}`).join(' · ')}</span>
+              )}
+            </div>
+
+            {liveCapture?.running && nextTwoWaves.length > 0 ? (
+              <>
+                <MobileNextWavesPanel
+                  waves={nextTwoWaves}
+                  totalWavesCount={liveCapture.allWaves?.length ?? 0}
+                  waveIconSize={14}
+                  iconClassName="m-enemy-icon"
+                />
+                {liveCapture.leak && (liveCapture.leak.totalLeaks > 0 || liveCapture.leak.assistKills > 0) && (
+                  <MobileLiveWaveStrip capture={liveCapture} />
+                )}
+              </>
+            ) : liveCapture?.running ? (
+              <MobileLiveWaveStrip capture={liveCapture} />
+            ) : (
+              <div className="m-ov-wave-hint">
+                <span>开启本机实时抓包后，自动推送近两波出怪实机图标与 4 席实时漏兜预警。</span>
+                {captureSupported && onStartCapture && (
+                  <button type="button" className="m-ov-inline-cta" onClick={onStartCapture}>
+                    <Radio size={11} /> 开启抓包
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {overlayTab === 'roster' && (
+          <>
+            {covenantDisplayChips.length > 0 && (
+              <div className="m-ov-bonds-row" aria-label="成型盟约">
+                {covenantDisplayChips.map(chip => (
+                  <span
+                    key={chip.name}
+                    className={`m-ov-bond-chip${chip.isCore ? ' is-core' : ''}${chip.isBanned ? ' is-banned' : ''}`}
+                  >
+                    <CovenantEmblemSvg name={chip.name} size={13} />
+                    <span>{chip.name}{chip.count > 0 ? ` ${chip.count}` : ''}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {comp.phases.length > 1 && (
+              <div className="m-ov-phase-pills" role="group" aria-label="选择阵容阶段">
+                {comp.phases.map((item, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    aria-pressed={phaseIndex === idx}
+                    onClick={() => previewPhase(idx)}
+                  >
+                    {item.phaseName} · {item.rounds}
+                  </button>
+                ))}
+                {phaseOverride !== null && (
+                  <button type="button" className="m-ov-back-round" onClick={() => setPhaseOverride(null)}>
+                    回 R{round}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="m-ov-sec-head">
+              <span>核心干员 ({ownedCount}/{phaseTargets.length})</span>
+              <span className={missingPhaseOps.length > 0 ? 'm-ov-missing-txt' : 'm-ov-done-txt'}>
+                {missingPhaseOps.length > 0
+                  ? `缺 ${visibleMissingOps.join(' / ')}${hiddenMissingOps.length > 0 ? ` +${hiddenMissingOps.length}` : ''}`
+                  : '✓ 核心已齐！'}
+              </span>
+            </div>
+
+            {phase && (
+              <div className="m-ov-op-grid" aria-label="核心干员网格">
+                {phase.fieldOperators.map((op, idx) => renderOverlayOpCard(op, idx, 'ov-core'))}
+              </div>
+            )}
+
+            {phase && phase.benchOperators.length > 0 && (
+              <>
+                <div className="m-ov-sec-head">
+                  <span>整备区 / 过渡留牌</span>
+                  <span>{phase.benchOperators.length} 人</span>
+                </div>
+                <div className="m-ov-op-grid" aria-label="过渡与整备干员网格">
+                  {phase.benchOperators.map((op, idx) => renderOverlayOpCard({ ...op, role: '整备区' }, idx, 'ov-bench'))}
+                </div>
+              </>
+            )}
+
+            {phase && (
+              <details className="m-ov-fold">
+                <summary>{phase.rounds} · 阶段运营与目标</summary>
+                <p>{phase.shopTier}</p>
+                {phase.covenantTarget && <p className="m-highlight">{phase.covenantTarget}</p>}
+                <ul>{phase.keyActions.map((line, i) => <li key={i}><DerivedText text={line} /></li>)}</ul>
+              </details>
+            )}
+
+            <div className="m-ov-footer-actions">
+              <StrategyBadge text={comp.strategist} compact />
+              <button type="button" className="m-ov-inline-cta" disabled={generatingInfographic} onClick={() => void openMobileInfographic()}>
+                {generatingInfographic ? '生成一图流中…' : resolvedCompImage ? '查看一图流' : '生成一图流'}
+              </button>
+            </div>
+          </>
+        )}
+
+        {overlayTab === 'equip' && (
+          <>
+            <div className="m-ov-pace-banner">
+              <b>核心出装：</b>
+              <EquipmentText text={loadoutSummary(comp)} />
+            </div>
+
+            {tacticalBrief && tacticalBrief.featuredLoadouts.length > 0 && (
+              <>
+                <div className="m-ov-sec-head">
+                  <span>核心推荐装备与转职合成</span>
+                  <span>实机装备图鉴</span>
+                </div>
+                <div className="m-ov-loadout-list">
+                  {tacticalBrief.featuredLoadouts.map(item => (
+                    item.kind === 'transfer' ? (
+                      <div key={item.id} className="m-ov-loadout-row is-transfer">
+                        <div className="m-ov-formula">
+                          <TransferEquipmentSvg itemKey="变形同构体" tier="VI" size={22} />
+                          <span className="m-ov-formula-op">+</span>
+                          {item.baseTrapId
+                            ? <EquipIcon trapId={item.baseTrapId} name={item.baseEquipName} size={22} />
+                            : <TransferEquipmentSvg itemKey={item.baseEquipName} tier={item.equipTier as 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI'} size={22} />}
+                          <span className="m-ov-formula-op">→</span>
+                          <span className="m-ov-formula-cov">
+                            <CovenantEmblemSvg name={item.targetCovenant} size={13} />
+                            <b>{item.targetCovenant}转</b>
+                          </span>
+                        </div>
+                        <div className="m-ov-loadout-meta">
+                          <span>给 {item.recipients.slice(0, 2).join('/')}</span>
+                          {item.freeSources.length > 0 && <small>{item.freeSources[0]}白送</small>}
+                        </div>
+                      </div>
+                    ) : (
+                      <div key={item.trapId || item.name} className="m-ov-loadout-row">
+                        <div className="m-ov-loadout-op">
+                          {item.holderOp && (
+                            <OperatorAvatar name={item.holderOp} size="sm" showName={false} showTier={false} />
+                          )}
+                          <div className="m-ov-loadout-op-text">
+                            <strong>{item.holderOp || item.category || '核心装配'}</strong>
+                            <small>{item.summary}</small>
+                          </div>
+                        </div>
+                        <div className="m-ov-loadout-eq">
+                          <EquipIcon trapId={item.trapId} name={item.name} size={24} />
+                          <span>{item.name}</span>
+                          <em>{item.tier}阶</em>
+                        </div>
+                      </div>
+                    )
+                  ))}
+                </div>
+              </>
+            )}
+
+            {comp.equipmentTips.length > 0 && (
+              <>
+                <div className="m-ov-sec-head">
+                  <span>详细出装与技能说明</span>
+                  <span>{comp.equipmentTips.length} 条</span>
+                </div>
+                <div className="m-ov-equip-tips">
+                  {comp.equipmentTips.map((tip, idx) => {
+                    const tipOps = mentionedOperators(tip);
+                    return (
+                      <article key={idx} className={`m-ov-equip-tip${isCorrection(tip) ? ' is-warn' : ''}`}>
+                        {tipOps.length > 0 && (
+                          <div className="m-ov-equip-tip-ops">
+                            {tipOps.slice(0, 2).map(name => (
+                              <button key={name} type="button" onClick={() => setOperator({ name, tier: '', role: '配装干员' })}>
+                                <OperatorAvatar name={name} size="sm" showName={false} showTier={false} />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <p><EquipmentText text={tip} /></p>
+                      </article>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {overlayTab === 'board' && (
+          <>
+            <div className="m-ov-sec-head">
+              <span>推荐高台 / 地面站位分布</span>
+              <span className="m-ov-sec-accent">蓝底=高台 · 灰底=地面</span>
+            </div>
+
+            <div className="m-ov-board-zones">
+              <div className="m-ov-board-zone is-high">
+                <div className="m-ov-zone-label">高台远程位 ({highGroundOps.length})</div>
+                <div className="m-ov-zone-cells">
+                  {highGroundOps.length > 0 ? highGroundOps.map((op, idx) => {
+                    const clean = canonicalOpName(op.name);
+                    return (
+                      <button
+                        key={`hg-${op.name}-${idx}`}
+                        type="button"
+                        className="m-ov-board-cell is-high"
+                        onClick={() => setOperator(op)}
+                      >
+                        <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />
+                        <span className="m-ov-board-cell-meta">
+                          <strong>{clean}</strong>
+                          <small>{op.role || '高台'}</small>
+                        </span>
+                      </button>
+                    );
+                  }) : <span className="m-ov-zone-empty">本阶段无固定高台位</span>}
+                </div>
+              </div>
+
+              <div className="m-ov-board-zone is-ground">
+                <div className="m-ov-zone-label">地面近战 / 阻挡位 ({groundOps.length})</div>
+                <div className="m-ov-zone-cells">
+                  {groundOps.length > 0 ? groundOps.map((op, idx) => {
+                    const clean = canonicalOpName(op.name);
+                    return (
+                      <button
+                        key={`gd-${op.name}-${idx}`}
+                        type="button"
+                        className="m-ov-board-cell is-ground"
+                        onClick={() => setOperator(op)}
+                      >
+                        <OperatorAvatar name={op.name} tier={op.tier} size="sm" showName={false} showTier={false} />
+                        <span className="m-ov-board-cell-meta">
+                          <strong>{clean}</strong>
+                          <small>{op.role || '地面'}</small>
+                        </span>
+                      </button>
+                    );
+                  }) : <span className="m-ov-zone-empty">本阶段无固定地面位</span>}
+                </div>
+              </div>
+            </div>
+
+            {(comp.strategistTip || comp.coreHighlight) && (
+              <div className="m-ov-pace-banner is-sec">
+                <b>全局思路：</b>
+                <DerivedText text={comp.strategistTip || comp.coreHighlight} />
+              </div>
+            )}
+
+            <div className="m-ov-sec-head">
+              <span>R01~R15 全程节奏轴（点击切回合）</span>
+              <span>当前 R{String(round).padStart(2, '0')}</span>
+            </div>
+            <ol className="m-ov-timeline">
+              {comp.roundPace.map(item => (
+                <li key={item.round} className={item.round === round ? 'is-now' : undefined}>
+                  <button
+                    type="button"
+                    aria-current={item.round === round ? 'step' : undefined}
+                    onClick={() => manualRound(item.round)}
+                  >
+                    <span className="m-ov-tl-r">R{String(item.round).padStart(2, '0')}·{item.tier}本</span>
+                    <span className="m-ov-tl-txt"><DerivedText text={item.action} /></span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+
+        {(operator || fullAction) && (
+          <div className="m-modal-backdrop" onClick={() => { setOperator(null); setFullAction(false); }}>
+            <section
+              className="m-confirm m-operator-detail"
+              role="dialog"
+              aria-modal="true"
+              aria-label={operator?.name || '本回合完整指令'}
+              onClick={e => e.stopPropagation()}
+            >
+              <button className="m-icon-button m-close" aria-label="关闭详情" onClick={() => { setOperator(null); setFullAction(false); }}>
+                <X size={18} />
+              </button>
+              {operator ? (
+                <Suspense fallback={<div style={{ padding: 16 }}>正在加载干员详情…</div>}>
+                  <OperatorDetails key={operator.name} operator={operator} equipmentTips={comp.equipmentTips} compId={comp.id} />
+                </Suspense>
+              ) : (
+                <>
+                  <h2>R{round} · 参考 {pace.recommendedTier} 本</h2>
+                  <p><DerivedText text={action} /></p>
+                  <p className="m-muted">{pace.activePhaseName} · 按经济、来牌与承压调整。</p>
+                </>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return <div className="m-guide-page" data-hud-view={hudView} data-tab={tab}>
     <header className="m-workbar m-guide-workbar">
       <button className="m-icon-button" aria-label="返回选择方案" title="返回选择方案" onClick={onBack}><ArrowLeft size={15} /></button>

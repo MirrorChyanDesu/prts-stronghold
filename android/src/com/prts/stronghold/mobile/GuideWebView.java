@@ -104,7 +104,7 @@ final class GuideWebView {
         view.addJavascriptInterface(new RoundBridge(context.getApplicationContext()), "PRTSRound");
         view.addJavascriptInterface(new LanSyncBridge(context.getApplicationContext()), "PRTSLan");
         view.addJavascriptInterface(new LanHostBridge(context.getApplicationContext()), "PRTSLanHost");
-        view.addJavascriptInterface(new OverlayBridge(), "PRTSOverlay");
+        view.addJavascriptInterface(new OverlayBridge(context.getApplicationContext()), "PRTSOverlay");
         view.addJavascriptInterface(updateBridge, "PRTSUpdate");
         view.addJavascriptInterface(new DisplayBridge(context.getApplicationContext()), "PRTSDisplay");
         view.setWebChromeClient(new WebChromeClient() {
@@ -298,6 +298,8 @@ final class GuideWebView {
     }
 
     private static final class OverlayBridge {
+        private final Context appContext;
+        OverlayBridge(Context appContext) { this.appContext = appContext; }
         @JavascriptInterface public int getCurrentRound() { return OverlayService.getCurrentRound(); }
         @JavascriptInterface public void updateStrip(int round, String headline, String detail) {
             OverlayService.updateStripFromBridge(round, 0, headline, "", detail);
@@ -319,6 +321,33 @@ final class GuideWebView {
         }
         @JavascriptInterface public void stopScreenShare() {
             CovenantScanService.stopActive();
+        }
+        @JavascriptInterface public String getHudPrefsJson() {
+            return OverlayService.getHudPrefsJson(appContext);
+        }
+        @JavascriptInterface public void setRibbonDock(String dock) {
+            OverlayService.setRibbonDockFromBridge(appContext, dock);
+        }
+        @JavascriptInterface public void setLeftCompanionMode(String mode) {
+            OverlayService.setLeftCompanionModeFromBridge(appContext, mode);
+        }
+        @JavascriptInterface public void setLeftCompanionStyle(String style) {
+            OverlayService.setLeftCompanionStyleFromBridge(appContext, style);
+        }
+        @JavascriptInterface public void setHudTheme(String theme) {
+            OverlayService.setHudThemeFromBridge(appContext, theme);
+        }
+        @JavascriptInterface public boolean toggleWidePanel() {
+            return OverlayService.toggleWidePanelFromBridge(appContext);
+        }
+        @JavascriptInterface public int cyclePanelAlpha() {
+            return OverlayService.cyclePanelAlphaFromBridge(appContext);
+        }
+        @JavascriptInterface public boolean toggleLegacyBall() {
+            return OverlayService.toggleLegacyBallFromBridge(appContext);
+        }
+        @JavascriptInterface public void collapseDrawer() {
+            OverlayService.collapseDrawerFromBridge();
         }
     }
 

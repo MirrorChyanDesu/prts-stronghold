@@ -9,6 +9,10 @@ const { isSafeGpuMode } = require('./startup-guard.cjs');
 const HUD_SHORTCUT = 'CommandOrControl+Shift+F10';
 const HUD_COLLAPSE_SHORTCUT_DEFAULTS = ['Alt+Z', 'F8'];
 const HUD_COLLAPSED_HEIGHT = 36;
+const HUD_RIBBON_MIN_WIDTH = 320;
+const HUD_RIBBON_MAX_WIDTH = 760;
+const HUD_RIBBON_MIN_HEIGHT = 26;
+const HUD_RIBBON_MAX_HEIGHT = 500;
 const DEFAULT_HUD_PREFS_DEBOUNCE_MS = 250;
 
 const HUD_SCALES = {
@@ -19,6 +23,25 @@ const HUD_SCALES = {
 
 function normalizeHudScale(scale) {
   return scale === 'sm' || scale === 'md' || scale === 'lg' ? scale : null;
+}
+
+function normalizeHudDock(value) {
+  return value === 'center' || value === 'right' || value === 'left' ? value : null;
+}
+
+function normalizeHudLeftMode(value) {
+  return value === 'auto' || value === 'bonds' || value === 'leak' || value === 'dps' || value === 'off' ? value : null;
+}
+
+function normalizeHudLeftStyle(value) {
+  return value === 'minimal' || value === 'frosted' ? value : null;
+}
+
+function normalizeHudAlphaIndex(value) {
+  if (value === 0 || value === 1 || value === 2) return value;
+  const n = Number(value);
+  if (Number.isInteger(n) && (n === 0 || n === 1 || n === 2)) return n;
+  return null;
 }
 
 function normalizePeekKey(value) {
@@ -45,8 +68,8 @@ function getHudDimensions(scale, collapsed = false) {
 function clampHudBoundsToWorkArea(bounds, workArea) {
   const waX = Number(workArea?.x) || 0;
   const waY = Number(workArea?.y) || 0;
-  const waW = Math.max(360, Number(workArea?.width) || 1280);
-  const waH = Math.max(36, Number(workArea?.height) || 720);
+  const waW = Math.max(HUD_RIBBON_MIN_WIDTH, Number(workArea?.width) || 1280);
+  const waH = Math.max(HUD_RIBBON_MIN_HEIGHT, Number(workArea?.height) || 720);
   const width = Math.min(bounds.width, waW);
   const height = Math.min(bounds.height, waH);
   const x = Math.max(waX, Math.min(waX + waW - width, bounds.x));
@@ -62,6 +85,24 @@ function computeAnchoredHudBounds(prevBounds, targetSize, workArea) {
     height: Math.round(targetSize.height),
   };
   return clampHudBoundsToWorkArea(raw, workArea);
+}
+
+function computeDockedHudBounds(dock, targetSize, workArea) {
+  const waX = Number(workArea?.x) || 0;
+  const waY = Number(workArea?.y) || 0;
+  const waW = Math.max(HUD_RIBBON_MIN_WIDTH, Number(workArea?.width) || 1280);
+  const width = Math.min(Math.round(targetSize.width), waW);
+  const height = Math.round(targetSize.height);
+  const resolvedDock = normalizeHudDock(dock) || 'center';
+  let rawX;
+  if (resolvedDock === 'right') {
+    rawX = waX + waW - width - 24;
+  } else if (resolvedDock === 'left') {
+    rawX = waX + 20;
+  } else {
+    rawX = waX + Math.round((waW - width) / 2);
+  }
+  return clampHudBoundsToWorkArea({ x: rawX, y: waY, width, height }, workArea);
 }
 
 function createWin32PeekWatcher(peekKey, onPeekChange) {
@@ -160,7 +201,7 @@ async function writePersistedHudPrefsAsync(prefsPath, prefs) {
   }
 }
 
-function resolveHudDisplayWorkArea({ screenApi, mainWindow, initialBounds }) {
+function resolveHudDisplayWorkArea({ screenApi, mainWindow, initialBounds, gameBounds }) {
   const fallback = { x: 0, y: 0, width: 1920, height: 1080 };
   if (!screenApi) return fallback;
   try {
@@ -177,6 +218,21 @@ function resolveHudDisplayWorkArea({ screenApi, mainWindow, initialBounds }) {
       };
       return screenApi.getDisplayMatching(target)?.workArea || screenApi.getPrimaryDisplay()?.workArea || fallback;
     }
+    if (
+      gameBounds
+      && Number.isFinite(gameBounds.x)
+      && Number.isFinite(gameBounds.y)
+      && gameBounds.width > 0
+      && gameBounds.height > 0
+    ) {
+      const target = {
+        x: Math.round(gameBounds.x),
+        y: Math.round(gameBounds.y),
+        width: Math.max(1, Math.round(gameBounds.width)),
+        height: Math.max(1, Math.round(gameBounds.height)),
+      };
+      return screenApi.getDisplayMatching(target)?.workArea || screenApi.getPrimaryDisplay()?.workArea || fallback;
+    }
     if (mainWindow && typeof mainWindow.isDestroyed === 'function' && !mainWindow.isDestroyed() && typeof mainWindow.getBounds === 'function') {
       const mainBounds = mainWindow.getBounds();
       if (mainBounds && Number.isFinite(mainBounds.x) && Number.isFinite(mainBounds.y) && mainBounds.width > 0 && mainBounds.height > 0) {
@@ -189,7 +245,8 @@ function resolveHudDisplayWorkArea({ screenApi, mainWindow, initialBounds }) {
   }
 }
 
-function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, onExpandDrawer, onCloseWhileCollapsed, createPeekWatcher, Window = BrowserWindow, prefsPersistDebounceMs }) {
+function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, onExpandDrawer, onCloseWhileCollapsed, onCompanionPrefsChange, onAction, getGameBounds, createPeekWatcher, Window = BrowserWindow, screenApi, prefsPersistDebounceMs }) {
+  const resolvedScreen = screenApi || screen;
   let hudWindow = null;
   let userAnchorPosition = null;
   let programmedPosition = null;
@@ -223,7 +280,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   const currentPrefs = readPersistedHudPrefs(prefsPath);
   const primaryWorkArea = (() => {
     try {
-      return screen.getPrimaryDisplay()?.workArea || { x: 0, y: 0, width: 1920, height: 1080 };
+      return resolvedScreen.getPrimaryDisplay()?.workArea || { x: 0, y: 0, width: 1920, height: 1080 };
     } catch {
       return { x: 0, y: 0, width: 1920, height: 1080 };
     }
@@ -232,6 +289,10 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   const initialCollapsed = Boolean(currentPrefs.collapsed);
   const initialCollapseShortcut = normalizeCollapseShortcut(currentPrefs.collapseShortcut) || HUD_COLLAPSE_SHORTCUT_DEFAULTS[0];
   const initialPeekKey = normalizePeekKey(currentPrefs.peekKey) || 'both';
+  const initialDock = normalizeHudDock(currentPrefs.dock) || 'center';
+  const initialLeftMode = normalizeHudLeftMode(currentPrefs.leftMode) || 'auto';
+  const initialLeftStyle = normalizeHudLeftStyle(currentPrefs.leftStyle) || 'minimal';
+  const initialAlphaIndex = normalizeHudAlphaIndex(currentPrefs.alphaIndex) ?? 0;
   const peekFactory = typeof createPeekWatcher === 'function' ? createPeekWatcher : createWin32PeekWatcher;
   const resolveSafeGpu = () => isSafeGpuMode({ argv: process.argv, commandLine: app?.commandLine });
 
@@ -241,6 +302,10 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     collapsed: initialCollapsed,
     peeking: false,
     scale: initialScale,
+    dock: initialDock,
+    leftMode: initialLeftMode,
+    leftStyle: initialLeftStyle,
+    alphaIndex: initialAlphaIndex,
     shortcut: 'Ctrl+Shift+F10',
     shortcutAvailable: false,
     collapseShortcut: initialCollapseShortcut,
@@ -254,9 +319,12 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     report: null,
     guide: {
       round: 1,
+      selectedCompId: '',
       compTitle: '',
       paceTip: '',
       suggestedOperators: [],
+      bannedCovenants: [],
+      bannedOperators: [],
     },
   };
 
@@ -337,12 +405,29 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     });
   }
 
+  function resolveTargetGameBounds() {
+    if (typeof getGameBounds !== 'function') return null;
+    try {
+      const rect = getGameBounds();
+      if (rect && Number.isFinite(rect.x) && Number.isFinite(rect.y) && rect.width > 0 && rect.height > 0) {
+        return rect;
+      }
+    } catch {
+      // ignore bounds query errors
+    }
+    return null;
+  }
+
   function applyAnchoredSize() {
     if (!hudWindow || hudWindow.isDestroyed()) return;
     const target = getEffectiveHudDimensions();
     const prev = hudWindow.getBounds();
-    const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: prev });
-    const nextBounds = computeAnchoredHudBounds({ ...prev, ...userAnchorPosition }, target, workArea);
+    const workArea = userAnchorPosition
+      ? resolveHudDisplayWorkArea({ screenApi: resolvedScreen, mainWindow, initialBounds: prev })
+      : resolveHudDisplayWorkArea({ screenApi: resolvedScreen, mainWindow, gameBounds: resolveTargetGameBounds(), initialBounds: null });
+    const nextBounds = userAnchorPosition
+      ? computeAnchoredHudBounds({ ...prev, ...userAnchorPosition }, target, workArea)
+      : computeDockedHudBounds(state.dock, target, workArea);
     if (
       nextBounds.x !== prev.x
       || nextBounds.y !== prev.y
@@ -379,6 +464,8 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   let appliedLocked = null;
   let autoPassthrough = false;
   let dynamicContentHeight = null;
+  let dynamicContentWidth = null;
+  let dynamicRibbonSizing = false;
 
   function syncWindowLockFlags() {
     if (!hudWindow || hudWindow.isDestroyed()) return;
@@ -410,7 +497,15 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   function getEffectiveHudDimensions() {
     const collapsed = isEffectivelyCollapsed();
     const base = getHudDimensions(state.scale, collapsed);
-    if (collapsed || state.safeGpu || !Number.isFinite(dynamicContentHeight) || dynamicContentHeight <= 0) {
+    if (state.safeGpu) return base;
+    if (dynamicRibbonSizing && Number.isFinite(dynamicContentHeight) && dynamicContentHeight > 0) {
+      const w = Number.isFinite(dynamicContentWidth) && dynamicContentWidth > 0
+        ? Math.max(HUD_RIBBON_MIN_WIDTH, Math.min(HUD_RIBBON_MAX_WIDTH, Math.ceil(dynamicContentWidth)))
+        : base.width;
+      const h = Math.max(HUD_RIBBON_MIN_HEIGHT, Math.min(HUD_RIBBON_MAX_HEIGHT, Math.ceil(dynamicContentHeight)));
+      return { width: w, height: h };
+    }
+    if (collapsed || !Number.isFinite(dynamicContentHeight) || dynamicContentHeight <= 0) {
       return base;
     }
     const clampedH = Math.max(HUD_COLLAPSED_HEIGHT, Math.min(base.height, Math.ceil(dynamicContentHeight)));
@@ -419,6 +514,34 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
 
   function setContentHeight(rawHeight) {
     if (disposed) return { ok: false, height: null };
+    if (rawHeight && typeof rawHeight === 'object') {
+      const hVal = rawHeight.height;
+      const wVal = rawHeight.width;
+      if (hVal === null || hVal === undefined) {
+        dynamicContentHeight = null;
+        dynamicContentWidth = null;
+        dynamicRibbonSizing = false;
+      } else {
+        const numH = Number(hVal);
+        if (!Number.isFinite(numH) || numH <= 0) {
+          return { ok: false, height: dynamicContentHeight, width: dynamicContentWidth };
+        }
+        dynamicRibbonSizing = true;
+        dynamicContentHeight = Math.max(HUD_RIBBON_MIN_HEIGHT, Math.min(HUD_RIBBON_MAX_HEIGHT, Math.ceil(numH)));
+        if (wVal === null) {
+          dynamicContentWidth = null;
+        } else if (wVal !== undefined) {
+          const numW = Number(wVal);
+          if (Number.isFinite(numW) && numW > 0) {
+            dynamicContentWidth = Math.max(HUD_RIBBON_MIN_WIDTH, Math.min(HUD_RIBBON_MAX_WIDTH, Math.ceil(numW)));
+          }
+        }
+      }
+      applyAnchoredSize();
+      return { ok: true, height: dynamicContentHeight, width: dynamicContentWidth };
+    }
+    dynamicRibbonSizing = false;
+    dynamicContentWidth = null;
     if (rawHeight === null || rawHeight === undefined) {
       dynamicContentHeight = null;
     } else {
@@ -447,7 +570,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     if (disposed || tempHidden || !hudWindow || hudWindow.isDestroyed() || !state.open) return;
     try {
       const current = hudWindow.getBounds();
-      const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: current });
+      const workArea = resolveHudDisplayWorkArea({ screenApi: resolvedScreen, mainWindow, initialBounds: current });
       const clamped = clampHudBoundsToWorkArea(current, workArea);
       if (clamped.x !== current.x || clamped.y !== current.y || clamped.width !== current.width || clamped.height !== current.height) {
         setHudBounds(clamped);
@@ -471,18 +594,23 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
 
   function ensureHudWindow(initialBounds) {
     if (hudWindow && !hudWindow.isDestroyed()) return hudWindow;
-    const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds });
+    const hasExplicitPos = Boolean(
+      initialBounds
+      && Number.isFinite(initialBounds.x)
+      && Number.isFinite(initialBounds.y),
+    );
+    const workArea = resolveHudDisplayWorkArea({
+      screenApi: resolvedScreen,
+      mainWindow,
+      initialBounds: hasExplicitPos ? initialBounds : null,
+      gameBounds: hasExplicitPos ? null : resolveTargetGameBounds(),
+    });
     const preset = getScaleBounds();
-    // 严格克制悬浮窗体积，绝不遮挡核心棋盘；超出内容在主体区统一平滑向下滚动
     const width = Number.isFinite(initialBounds?.width) && initialBounds.width > 0 ? Math.round(initialBounds.width) : preset.width;
     const height = Number.isFinite(initialBounds?.height) && initialBounds.height > 0 ? Math.round(initialBounds.height) : preset.height;
-    const rawX = Number.isFinite(initialBounds?.x)
-      ? Math.round(initialBounds.x)
-      : Math.max(workArea.x + 12, workArea.x + Math.round((workArea.width - width) / 2));
-    const rawY = Number.isFinite(initialBounds?.y)
-      ? Math.round(initialBounds.y)
-      : workArea.y + 16;
-    const clampedInitial = clampHudBoundsToWorkArea({ x: rawX, y: rawY, width, height }, workArea);
+    const clampedInitial = hasExplicitPos
+      ? clampHudBoundsToWorkArea({ x: Math.round(initialBounds.x), y: Math.round(initialBounds.y), width, height }, workArea)
+      : computeDockedHudBounds(state.dock, { width, height }, workArea);
     const safeGpu = resolveSafeGpu();
     if (state.safeGpu !== safeGpu) {
       state = { ...state, safeGpu };
@@ -494,10 +622,10 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       y: clampedInitial.y,
       width: clampedInitial.width,
       height: clampedInitial.height,
-      minWidth: 460,
-      minHeight: 30,
-      maxWidth: 720,
-      maxHeight: 360,
+      minWidth: HUD_RIBBON_MIN_WIDTH,
+      minHeight: HUD_RIBBON_MIN_HEIGHT,
+      maxWidth: HUD_RIBBON_MAX_WIDTH,
+      maxHeight: 520,
       frame: false,
       transparent: !safeGpu,
       resizable: false,
@@ -516,7 +644,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
         sandbox: !safeGpu,
       },
     });
-    userAnchorPosition = { x: rawX, y: rawY };
+    userAnchorPosition = hasExplicitPos ? { x: Math.round(initialBounds.x), y: Math.round(initialBounds.y) } : null;
     programmedPosition = clampedInitial;
     hudWindow.on('moved', () => {
       if (settingBounds || !hudWindow || hudWindow.isDestroyed()) return;
@@ -570,6 +698,8 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       hudWindow = null;
       autoPassthrough = false;
       dynamicContentHeight = null;
+      dynamicContentWidth = null;
+      dynamicRibbonSizing = false;
       appliedLocked = null;
       if (!disposed) {
         state = { ...state, open: false, locked: false, peeking: false, drawerCollapsed: false };
@@ -615,6 +745,8 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     }
     autoPassthrough = false;
     dynamicContentHeight = null;
+    dynamicContentWidth = null;
+    dynamicRibbonSizing = false;
     appliedLocked = null;
     state = { ...state, open: false, locked: false, peeking: false, drawerCollapsed: false };
     if (wasDrawerCollapsed) onCloseWhileCollapsed?.();
@@ -646,7 +778,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       } else if (!state.safeGpu && Number.isFinite(dynamicContentHeight) && dynamicContentHeight > 0) {
         height = getEffectiveHudDimensions().height;
       }
-      const workArea = resolveHudDisplayWorkArea({ screenApi: screen, mainWindow, initialBounds: bounds });
+      const workArea = resolveHudDisplayWorkArea({ screenApi: resolvedScreen, mainWindow, initialBounds: bounds });
       const clamped = clampHudBoundsToWorkArea({ x: Math.round(bounds.x), y: Math.round(bounds.y), width, height }, workArea);
       userAnchorPosition = { x: Math.round(bounds.x), y: Math.round(bounds.y) };
       setHudBounds(clamped);
@@ -732,11 +864,101 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     if (disposed) return state;
     const normalized = normalizeHudScale(nextScale);
     if (!normalized) return state;
-    if (normalized !== state.scale) dynamicContentHeight = null;
+    if (normalized !== state.scale) {
+      dynamicContentHeight = null;
+      dynamicContentWidth = null;
+      dynamicRibbonSizing = false;
+    }
     state = { ...state, scale: normalized };
     persistPrefs({ scale: normalized });
     applyAnchoredSize();
     return broadcast();
+  }
+
+  function setDock(nextDock) {
+    if (disposed) return state;
+    const normalized = normalizeHudDock(nextDock);
+    if (!normalized) return state;
+    userAnchorPosition = null;
+    state = { ...state, dock: normalized };
+    persistPrefs({ dock: normalized });
+    applyAnchoredSize();
+    return broadcast();
+  }
+
+  function setCompanionPrefs(patch) {
+    if (disposed || !patch || typeof patch !== 'object') return state;
+    const persistPatch = {};
+    const statePatch = {};
+    if (patch.leftMode !== undefined) {
+      const normalizedMode = normalizeHudLeftMode(patch.leftMode);
+      if (normalizedMode) {
+        statePatch.leftMode = normalizedMode;
+        persistPatch.leftMode = normalizedMode;
+      }
+    }
+    if (patch.leftStyle !== undefined) {
+      const normalizedStyle = normalizeHudLeftStyle(patch.leftStyle);
+      if (normalizedStyle) {
+        statePatch.leftStyle = normalizedStyle;
+        persistPatch.leftStyle = normalizedStyle;
+      }
+    }
+    if (patch.alphaIndex !== undefined) {
+      const normalizedAlpha = normalizeHudAlphaIndex(patch.alphaIndex);
+      if (normalizedAlpha !== null) {
+        statePatch.alphaIndex = normalizedAlpha;
+        persistPatch.alphaIndex = normalizedAlpha;
+      }
+    }
+    if (Object.keys(statePatch).length === 0) return state;
+    state = { ...state, ...statePatch };
+    persistPrefs(persistPatch);
+    if (typeof onCompanionPrefsChange === 'function') {
+      try {
+        onCompanionPrefsChange({
+          leftMode: state.leftMode,
+          leftStyle: state.leftStyle,
+          alphaIndex: state.alphaIndex,
+        });
+      } catch {
+        // ignore listener error
+      }
+    }
+    return broadcast();
+  }
+
+  function dispatchAction(rawAction) {
+    if (disposed || !rawAction || typeof rawAction !== 'object' || typeof rawAction.type !== 'string') {
+      return { ok: false };
+    }
+    let clean = null;
+    if (rawAction.type === 'select-comp') {
+      clean = {
+        type: 'select-comp',
+        compId: typeof rawAction.compId === 'string' ? rawAction.compId.trim().slice(0, 120) : '',
+      };
+    } else if (rawAction.type === 'set-round') {
+      const r = Math.trunc(Number(rawAction.round));
+      if (!Number.isFinite(r) || r < 1 || r > 15) return { ok: false };
+      clean = { type: 'set-round', round: r };
+    } else if (rawAction.type === 'scan-covenant') {
+      clean = { type: 'scan-covenant' };
+    } else if (rawAction.type === 'toggle-shop-frame') {
+      clean = {
+        type: 'toggle-shop-frame',
+        ...(typeof rawAction.enabled === 'boolean' ? { enabled: rawAction.enabled } : {}),
+      };
+    } else {
+      return { ok: false };
+    }
+    if (typeof onAction === 'function') {
+      try { onAction(clean); } catch {}
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try { mainWindow.webContents.send('hud-overlay-action', clean); } catch {}
+    }
+    return { ok: true };
   }
 
   function setTemporarilyHidden(flag) {
@@ -783,6 +1005,9 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     const round = Number.isInteger(guidePatch.round) && guidePatch.round >= 1 && guidePatch.round <= 15
       ? guidePatch.round
       : state.guide.round;
+    const selectedCompId = typeof guidePatch.selectedCompId === 'string'
+      ? guidePatch.selectedCompId.trim().slice(0, 120)
+      : state.guide.selectedCompId;
     const compTitle = typeof guidePatch.compTitle === 'string' ? guidePatch.compTitle.slice(0, 120) : state.guide.compTitle;
     const paceTip = typeof guidePatch.paceTip === 'string' ? guidePatch.paceTip.slice(0, 800) : state.guide.paceTip;
     const suggestedOperators = Array.isArray(guidePatch.suggestedOperators)
@@ -792,7 +1017,24 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
           .filter(Boolean)
           .slice(0, 16)
       : state.guide.suggestedOperators;
-    state = { ...state, guide: { round, compTitle, paceTip, suggestedOperators } };
+    const bannedCovenants = Array.isArray(guidePatch.bannedCovenants)
+      ? guidePatch.bannedCovenants
+          .filter(x => typeof x === 'string')
+          .map(x => x.trim().slice(0, 32))
+          .filter(Boolean)
+          .slice(0, 32)
+      : state.guide.bannedCovenants;
+    const bannedOperators = Array.isArray(guidePatch.bannedOperators)
+      ? guidePatch.bannedOperators
+          .filter(x => typeof x === 'string')
+          .map(x => x.trim().slice(0, 32))
+          .filter(Boolean)
+          .slice(0, 64)
+      : state.guide.bannedOperators;
+    state = {
+      ...state,
+      guide: { round, selectedCompId, compTitle, paceTip, suggestedOperators, bannedCovenants, bannedOperators },
+    };
     if (state.open) broadcast();
     return state;
   }
@@ -850,6 +1092,18 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     if (!isTrustedSender(event)) throw new Error('Forbidden');
     return setScale(scalePatch);
   });
+  ipcMain.handle('hud-overlay-dock', (event, dock) => {
+    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    return setDock(dock);
+  });
+  ipcMain.handle('hud-overlay-companion-prefs', (event, patch) => {
+    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    return setCompanionPrefs(patch);
+  });
+  ipcMain.handle('hud-overlay-action', (event, action) => {
+    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    return dispatchAction(action);
+  });
   ipcMain.handle('hud-overlay-guide', (event, guidePatch) => {
     if (!isTrustedSender(event)) throw new Error('Forbidden');
     return updateGuideContext(guidePatch);
@@ -873,6 +1127,9 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     setPassthrough,
     setContentHeight,
     setScale,
+    setDock,
+    setCompanionPrefs,
+    dispatchAction,
     setCollapsed,
     setPeeking,
     setCollapseShortcut,
@@ -905,14 +1162,23 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
 module.exports = {
   HUD_SCALES,
   HUD_COLLAPSED_HEIGHT,
+  HUD_RIBBON_MIN_WIDTH,
+  HUD_RIBBON_MAX_WIDTH,
+  HUD_RIBBON_MIN_HEIGHT,
+  HUD_RIBBON_MAX_HEIGHT,
   HUD_COLLAPSE_SHORTCUT_DEFAULTS,
   normalizeHudScale,
+  normalizeHudDock,
+  normalizeHudLeftMode,
+  normalizeHudLeftStyle,
+  normalizeHudAlphaIndex,
   normalizePeekKey,
   normalizeCollapseShortcut,
   defaultHudScaleForWorkArea,
   getHudDimensions,
   clampHudBoundsToWorkArea,
   computeAnchoredHudBounds,
+  computeDockedHudBounds,
   resolveHudDisplayWorkArea,
   installHudOverlay,
 };

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -61,7 +62,7 @@ import {
   resolveMobileNextTwoWaves,
   useMobileCaptureSync,
 } from './MobileCapturePanel';
-import { parseOverlayExpandEvent, readBestNativeLiveRound, useRoundScannerSync, type RoundSyncProgress } from './RoundSync';
+import { isOverlayRuntime, parseOverlayExpandEvent, readBestNativeLiveRound, useRoundScannerSync, type RoundSyncProgress } from './RoundSync';
 import { StrategyBadge } from '../components/StrategyBadge';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
@@ -94,7 +95,7 @@ import {
 } from '../shared/plazaSyncStore';
 import { importLineupFromShareInput } from '../shared/lineupShareCode';
 import { workshopLineupToMetaCompGuide } from '../desktop/lineupWorkshopModel';
-import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from '../desktop/desktopTheme';
+import { applyDesktopTheme, getTerminalThemeMeta, nextTerminalTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from '../desktop/desktopTheme';
 import { applyFontScale, FONT_SCALES, readFontScale, subscribeFontScale, type FontScaleId } from '../shared/fontScale';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import './mobile.css';
@@ -130,6 +131,119 @@ function revealActiveHorizontalItem(el: HTMLElement | null) {
 
 type MobileStep = 'ban' | 'plans' | 'guide' | 'report' | 'library';
 type PlanPoolTab = 's1' | 's0' | 'local';
+type OverlayDrawerTab = 'round' | 'roster' | 'equip' | 'board' | 'telem';
+type HudDock = 'center' | 'right' | 'left';
+type HudLeftMode = 'auto' | 'bonds' | 'leak' | 'dps' | 'off';
+type HudLeftStyle = 'minimal' | 'frosted';
+
+interface HudV2Prefs {
+  dock: HudDock;
+  leftMode: HudLeftMode;
+  leftStyle: HudLeftStyle;
+  widePanel: boolean;
+  alphaIndex: number;
+  alphaPct: number;
+  legacyBall: boolean;
+  theme: DesktopThemeId;
+}
+
+interface PrtsOverlayHudV2Bridge {
+  getCurrentRound?(): number;
+  updateStrip?(round: number, headline: string, detail: string): void;
+  updateStripFull?(round: number, tier: number, headline: string, grabHint: string, detail: string): void;
+  updateStripV2?(
+    round: number, tier: number, prevTier: number, headline: string, grabHint: string,
+    progressText: string, banWarning: string, loadoutHint: string, fallbackAdvice: string, detail: string,
+  ): void;
+  enterStrip?(locked: boolean): void;
+  setFocusable?(focusable: boolean): void;
+  stopScreenShare?(): void;
+  getHudPrefsJson?(): string;
+  setRibbonDock?(dock: HudDock): void;
+  setLeftCompanionMode?(mode: HudLeftMode): void;
+  setLeftCompanionStyle?(style: HudLeftStyle): void;
+  setHudTheme?(theme: DesktopThemeId): void;
+  toggleWidePanel?(): boolean;
+  cyclePanelAlpha?(): number;
+  toggleLegacyBall?(): boolean;
+  collapseDrawer?(): void;
+}
+
+function getOverlayBridge(): PrtsOverlayHudV2Bridge | undefined {
+  return typeof window !== 'undefined'
+    ? (window.PRTSOverlay as PrtsOverlayHudV2Bridge | undefined)
+    : undefined;
+}
+
+const HUD_DOCK_ORDER: readonly HudDock[] = ['center', 'right', 'left'];
+const HUD_DOCK_LABELS: Record<HudDock, string> = { center: '顶中', right: '顶右', left: '顶左' };
+const HUD_LEFT_MODE_OPTIONS: ReadonlyArray<{ id: HudLeftMode; label: string }> = [
+  { id: 'auto', label: '自动' },
+  { id: 'bonds', label: '盟约' },
+  { id: 'leak', label: '漏兜' },
+  { id: 'dps', label: 'DPS' },
+  { id: 'off', label: '关' },
+];
+const OVERLAY_TABS: ReadonlyArray<{ id: OverlayDrawerTab; label: string }> = [
+  { id: 'round', label: '本回合跟打' },
+  { id: 'roster', label: '完整阵容' },
+  { id: 'equip', label: '出装' },
+  { id: 'board', label: '站位·全程' },
+  { id: 'telem', label: '漏兜·DPS' },
+];
+
+export function parseHudPrefsJson(raw: unknown, fallbackTheme: DesktopThemeId = 'closure'): HudV2Prefs {
+  const defaults: HudV2Prefs = {
+    dock: 'center',
+    leftMode: 'auto',
+    leftStyle: 'minimal',
+    widePanel: false,
+    alphaIndex: 0,
+    alphaPct: 100,
+    legacyBall: false,
+    theme: fallbackTheme,
+  };
+  let obj: Record<string, unknown> | null = null;
+  if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      return defaults;
+    }
+  } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    obj = raw as Record<string, unknown>;
+  }
+  if (!obj) return defaults;
+  const dock: HudDock = obj.dock === 'right' || obj.dock === 'left' || obj.dock === 'center' ? obj.dock : defaults.dock;
+  const leftMode: HudLeftMode =
+    obj.leftMode === 'auto' || obj.leftMode === 'bonds' || obj.leftMode === 'leak' || obj.leftMode === 'dps' || obj.leftMode === 'off'
+      ? obj.leftMode
+      : defaults.leftMode;
+  const leftStyle: HudLeftStyle = obj.leftStyle === 'frosted' || obj.leftStyle === 'minimal' ? obj.leftStyle : defaults.leftStyle;
+  const alphaIndex = typeof obj.alphaIndex === 'number' && Number.isFinite(obj.alphaIndex)
+    ? Math.max(0, Math.min(2, Math.trunc(obj.alphaIndex)))
+    : defaults.alphaIndex;
+  const alphaPct = typeof obj.alphaPct === 'number' && Number.isFinite(obj.alphaPct)
+    ? Math.trunc(obj.alphaPct)
+    : (alphaIndex === 1 ? 86 : alphaIndex === 2 ? 72 : 100);
+  const theme: DesktopThemeId =
+    obj.theme === 'closure' || obj.theme === 'protocol' || obj.theme === 'ursus' || obj.theme === 'endfield'
+      ? obj.theme
+      : defaults.theme;
+  return {
+    dock,
+    leftMode,
+    leftStyle,
+    widePanel: Boolean(obj.widePanel),
+    alphaIndex,
+    alphaPct,
+    legacyBall: Boolean(obj.legacyBall),
+    theme,
+  };
+}
 const EMPTY_OWNED_MAP: Record<string, OperatorOwnership> = {};
 const opSearchIndexCache = new Map<string, string>();
 function canonicalOpName(rawName: string): string {
@@ -210,7 +324,46 @@ export default function MobileApp() {
   const scrollToOpPickerRef = useRef(false);
   const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setThemeId), []);
-  const handleSelectTheme = (next: DesktopThemeId) => setThemeId(applyDesktopTheme(next));
+  const overlay = isOverlayRuntime();
+  const overlayBridge = getOverlayBridge();
+  const hasNativeHudV2 = Boolean(overlay && overlayBridge && typeof overlayBridge.getHudPrefsJson === 'function');
+  const [hudPrefs, setHudPrefs] = useState<HudV2Prefs>(() => {
+    const initialTheme = readDesktopTheme();
+    if (!overlay || !overlayBridge?.getHudPrefsJson) {
+      return parseHudPrefsJson(null, initialTheme);
+    }
+    try {
+      return parseHudPrefsJson(overlayBridge.getHudPrefsJson(), initialTheme);
+    } catch {
+      return parseHudPrefsJson(null, initialTheme);
+    }
+  });
+  const [ovTab, setOvTab] = useState<OverlayDrawerTab>('round');
+  const [ovPickerOpen, setOvPickerOpen] = useState(false);
+  const [ovPickerPool, setOvPickerPool] = useState<PlanPoolTab>('s1');
+  const [ovPickerQuery, setOvPickerQuery] = useState('');
+  const ovSearchInputRef = useRef<HTMLInputElement>(null);
+  const handleSelectTheme = useCallback((next: DesktopThemeId) => {
+    const applied = applyDesktopTheme(next);
+    setThemeId(applied);
+    if (overlay) {
+      getOverlayBridge()?.setHudTheme?.(applied);
+      setHudPrefs(prev => ({ ...prev, theme: applied }));
+    }
+  }, [overlay]);
+  useEffect(() => {
+    if (!overlay) return;
+    getOverlayBridge()?.setHudTheme?.(themeId);
+  }, [overlay, themeId]);
+  useEffect(() => {
+    if (!overlay || typeof window === 'undefined') return;
+    const onHudPrefsChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      setHudPrefs(prev => parseHudPrefsJson(detail, prev.theme));
+    };
+    window.addEventListener('prts-hud-prefs-changed', onHudPrefsChanged);
+    return () => window.removeEventListener('prts-hud-prefs-changed', onHudPrefsChanged);
+  }, [overlay]);
   const [fontScale, setFontScale] = useState<FontScaleId>(() => readFontScale());
   useEffect(() => subscribeFontScale(setFontScale), []);
   const [plazaSession, setPlazaSession] = useState<PlazaSession | null>(() => loadStoredPlazaSession());
@@ -271,7 +424,6 @@ export default function MobileApp() {
       if (timerId !== null) window.clearTimeout(timerId);
     };
   }, []);
-  const overlay = new URLSearchParams(window.location.search).get('overlay') === '1';
   const scrollRef = useRef<HTMLElement>(null);
   const scrollPositionsRef = useRef<Partial<Record<MobileStep, number>>>({});
   const prevStepRef = useRef<MobileStep>(session.step);
@@ -441,6 +593,12 @@ export default function MobileApp() {
     ];
     return pools.filter(p => p.id !== planPool && p.count > 0);
   }, [planQuery, filtered.length, planPool, s1Pool, s0Pool, localPool, matchesPlanSearch]);
+  const ovPickerSourcePool = ovPickerPool === 's1' ? s1Pool : ovPickerPool === 's0' ? s0Pool : localPool;
+  const ovFilteredComps = useMemo(() => {
+    const q = ovPickerQuery.trim();
+    if (!q) return ovPickerSourcePool;
+    return ovPickerSourcePool.filter(item => matchesPlanSearch(item.comp.id, q));
+  }, [ovPickerSourcePool, ovPickerQuery, matchesPlanSearch]);
   const blocked = useMemo(() => ranked.filter(item => {
     if (item.status !== 'blocked') return false;
     if (planPool === 'local') {
@@ -517,6 +675,7 @@ export default function MobileApp() {
   useEffect(() => {
     if (session.bans.bannedOperators.length === 0) setOpBanExpanded(false);
   }, [session.bans.bannedOperators.length]);
+  useEscapeLayer(ovPickerOpen, ESCAPE_PRIORITY.POPOVER, () => setOvPickerOpen(false));
   useEscapeLayer(Boolean(image), ESCAPE_PRIORITY.LIGHTBOX, () => setImage(null));
   useEscapeLayer(sysMenuOpen, ESCAPE_PRIORITY.MODAL, () => setSysMenuOpen(false));
   useEscapeLayer(shareModalOpen, ESCAPE_PRIORITY.MODAL, () => setShareModalOpen(false));
@@ -551,11 +710,15 @@ export default function MobileApp() {
       setResetPrompt(false);
       setHelp(false);
       setImage(null);
+      if (overlay) {
+        setOvPickerPool('s1');
+        setOvPickerOpen(true);
+      }
     }
     dispatch({ type: 'applyScan', scan });
     setCorrecting(false);
-  }, [resetRoundSync]);
-  const scanner = useCovenantScanner(session.scanId, applyScan, session.step === 'ban');
+  }, [overlay, resetRoundSync]);
+  const scanner = useCovenantScanner(session.scanId, applyScan, overlay ? ovPickerOpen : session.step === 'ban');
   const roundSync = useRoundScannerSync(round, roundSyncProgress, handleRoundSync, Boolean(comp), comp?.id ?? null);
   useEffect(() => {
     if (bootRoundCaughtUpRef.current || !comp) return;
@@ -900,7 +1063,197 @@ export default function MobileApp() {
       </>
     );
   }
-  return <div className={`mobile-app ${overlay ? 'is-overlay' : ''}${guiding ? ' is-guiding' : ''}`}>
+  const handleToggleWidePanel = () => {
+    const bridge = getOverlayBridge();
+    if (!bridge?.toggleWidePanel) return;
+    const next = Boolean(bridge.toggleWidePanel());
+    setHudPrefs(prev => ({ ...prev, widePanel: next }));
+  };
+  const handleCycleAlpha = () => {
+    const bridge = getOverlayBridge();
+    if (!bridge?.cyclePanelAlpha) return;
+    const pct = bridge.cyclePanelAlpha();
+    if (typeof pct === 'number' && Number.isFinite(pct)) {
+      setHudPrefs(prev => ({ ...prev, alphaPct: pct, alphaIndex: pct <= 75 ? 2 : pct <= 90 ? 1 : 0 }));
+    }
+  };
+  const handleToggleLegacyBall = () => {
+    const bridge = getOverlayBridge();
+    if (!bridge?.toggleLegacyBall) return;
+    const next = Boolean(bridge.toggleLegacyBall());
+    setHudPrefs(prev => ({ ...prev, legacyBall: next }));
+  };
+  const handleCycleDock = () => {
+    const bridge = getOverlayBridge();
+    if (!bridge?.setRibbonDock) return;
+    const idx = HUD_DOCK_ORDER.indexOf(hudPrefs.dock);
+    const next = HUD_DOCK_ORDER[(idx + 1) % HUD_DOCK_ORDER.length];
+    bridge.setRibbonDock(next);
+    setHudPrefs(prev => ({ ...prev, dock: next }));
+  };
+  const handleSelectLeftMode = (mode: HudLeftMode) => {
+    getOverlayBridge()?.setLeftCompanionMode?.(mode);
+    setHudPrefs(prev => ({ ...prev, leftMode: mode }));
+  };
+  const handleSelectLeftStyle = (style: HudLeftStyle) => {
+    getOverlayBridge()?.setLeftCompanionStyle?.(style);
+    setHudPrefs(prev => ({ ...prev, leftStyle: style }));
+  };
+  const handleCollapseDrawer = () => {
+    setOvPickerOpen(false);
+    const bridge = getOverlayBridge();
+    if (bridge?.collapseDrawer) bridge.collapseDrawer();
+    else bridge?.enterStrip?.(false);
+  };
+  const handleOverlayPickComp = (id: string) => {
+    dispatch({ type: 'choose', id });
+    setOvPickerOpen(false);
+    setOvPickerQuery('');
+    if (ovTab === 'telem') setOvTab('round');
+  };
+  const handleOverlayScanCovenants = () => {
+    setOvPickerOpen(false);
+    if (typeof window !== 'undefined' && window.PRTSScan?.start) {
+      window.PRTSScan.start();
+      return;
+    }
+    scrollToOpPickerRef.current = false;
+    setCorrecting(true);
+  };
+
+  const renderOverlayTelemBody = () => {
+    const cap = captureSync.capture;
+    const capRound = Math.max(1, Math.min(15, cap?.round || round || 1));
+    const capRounds = cap?.rounds ?? [];
+    const effRound = reportCum ? 0 : Math.max(1, Math.min(capRound, reportRound));
+    const baseSeats = cap?.seats ?? [];
+    const dispSeats = reportCum || baseSeats.length === 0
+      ? baseSeats
+      : baseSeats.map(s => {
+          const cell = capRounds.find(r => r.round === effRound)?.seats.find(c => c.seat === s.seat);
+          return {
+            ...s,
+            leaked: cell?.leaked ?? 0,
+            assisted: cell?.assisted ?? 0,
+            covered: cell?.covered ?? 0,
+            escaped: cell?.escaped ?? 0,
+          };
+        });
+    const maxM = Math.max(1, ...dispSeats.map(s => Math.max(s.leaked, s.assisted)));
+    const curRec = capRounds.find(r => r.round === effRound);
+    const totLeak = reportCum ? (cap?.leak?.cumLeaks ?? cap?.leak?.totalLeaks ?? 0) : (curRec?.totalLeaks ?? 0);
+    const totAssist = reportCum ? (cap?.leak?.cumAssisted ?? cap?.leak?.assistKills ?? 0) : (curRec?.totalAssisted ?? 0);
+    const totEsc = reportCum ? (cap?.leak?.cumEscaped ?? cap?.leak?.uncoveredLeaks ?? 0) : (curRec?.totalEscaped ?? 0);
+    const leakEnemies = resolveMobileLeakEnemies(cap, reportCum, effRound, capRound);
+    const nextTwoWaves = resolveMobileNextTwoWaves(cap, capRound);
+    const boss = cap?.boss;
+    const hasBossMetrics = Boolean(boss && ((boss.teamDamage ?? 0) > 0 || (boss.hp ?? -1) >= 0));
+
+    return (
+      <div className="m-ov-telem mlite-full-brand">
+        <MobileCaptureToggle
+          capture={cap}
+          supported={captureSync.supported}
+          onStart={captureSync.start}
+          onStop={captureSync.stop}
+          onRestart={captureSync.restart}
+        />
+        {hasNativeHudV2 && (
+          <div className="m-ov-companion-ctrl" aria-label="左侧 4 队友伴生条控制">
+            <div className="m-ov-comp-ctrl-group">
+              <span>左标</span>
+              {HUD_LEFT_MODE_OPTIONS.map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={hudPrefs.leftMode === opt.id}
+                  onClick={() => handleSelectLeftMode(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="m-ov-comp-ctrl-group">
+              <span>风格</span>
+              <button
+                type="button"
+                aria-pressed={hudPrefs.leftStyle === 'minimal'}
+                onClick={() => handleSelectLeftStyle('minimal')}
+              >
+                极简半透
+              </button>
+              <button
+                type="button"
+                aria-pressed={hudPrefs.leftStyle === 'frosted'}
+                onClick={() => handleSelectLeftStyle('frosted')}
+              >
+                磨砂卡片
+              </button>
+            </div>
+          </div>
+        )}
+        {dispSeats.length > 0 ? (
+          <>
+            <div className="mlite-scope-bar">
+              <div className="mlite-scope-left">
+                <div className="mlite-seg" role="group" aria-label="漏兜统计范围">
+                  <button type="button" className={reportCum ? 'is-active' : ''} onClick={() => setReportCum(true)}>累计</button>
+                  <button type="button" className={!reportCum ? 'is-active-round' : ''} onClick={() => { setReportCum(false); setReportRound(capRound); }}>单回合</button>
+                </div>
+                <div className="mlite-stepper">
+                  <button type="button" aria-label="上一回合" onClick={() => { if (reportCum) { setReportCum(false); setReportRound(capRound); } else setReportRound(p => Math.max(1, p - 1)); }}><ChevronLeft size={12} /></button>
+                  <span>{reportCum ? `R1-${String(capRound).padStart(2, '0')}` : `R${String(effRound).padStart(2, '0')}`}</span>
+                  <button type="button" aria-label="下一回合" onClick={() => { if (reportCum) { setReportCum(false); setReportRound(capRound); } else setReportRound(p => Math.min(capRound, p + 1)); }}><ChevronRight size={12} /></button>
+                </div>
+              </div>
+              <div className="mlite-top-pills">
+                <span className={`mlite-pill${totLeak > 0 ? ' is-leak' : ''}`}>漏 {totLeak}</span>
+                <span className={`mlite-pill${totAssist > 0 ? ' is-assist' : ''}`}>兜 {totAssist}</span>
+                <span className={`mlite-pill${totEsc > 0 ? ' is-escape' : ''}`}>{totEsc > 0 ? `逃 ${totEsc}` : '零逃'}</span>
+              </div>
+            </div>
+            <MobileSeatCards seats={dispSeats} maxMetric={maxM} />
+            <MobileLeakEnemiesPanel
+              enemies={leakEnemies}
+              cumulative={reportCum}
+              effectiveRound={effRound}
+              iconClassName="m-enemy-icon"
+            />
+            {nextTwoWaves.length > 0 && (
+              <MobileNextWavesPanel
+                waves={nextTwoWaves}
+                totalWavesCount={cap?.allWaves?.length ?? 0}
+                waveIconSize={14}
+                iconClassName="m-enemy-icon"
+              />
+            )}
+            <MobileBossRankCard boss={boss} brand="full" iconClassName="m-enemy-icon" />
+            {!hasBossMetrics && (
+              <p className="m-ov-telem-note">进入 R14+ 首领战后自动展示 4 人实时 DPS 占比排行。</p>
+            )}
+          </>
+        ) : (
+          <div className="m-ov-empty-card">
+            <h3>{cap?.running ? '本机抓包运行中 · 等待进入联机对局' : '开启本机抓包查看 4 席实时漏兜与首领 DPS'}</h3>
+            <p className="m-muted">
+              {captureSync.supported
+                ? '无需 Root，开启上方本机抓包后将自动同步 26 项禁选、4 队友本数与激活盟约、实时漏怪协防条及 R14+ 首领 4 人伤害排行。'
+                : '实时抓包仅在 Android 客户端悬浮窗中可用。'}
+            </p>
+            {captureSync.supported && !cap?.running && (
+              <button type="button" className="m-primary m-wide" onClick={captureSync.start}>
+                <Activity size={14} /> 开启本机实时抓包
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const canCollapseDrawer = Boolean(overlayBridge && (typeof overlayBridge.collapseDrawer === 'function' || typeof overlayBridge.enterStrip === 'function'));
+
+  return <div className={`mobile-app ${overlay ? 'is-overlay is-overlay-hud-v2' : ''}${!overlay && guiding ? ' is-guiding' : ''}`}>
     <MobileHotUpdateControl
       variant="full"
       overlay={overlay}
@@ -908,6 +1261,251 @@ export default function MobileApp() {
       externalOpenSignal={hotUpdateOpenSignal}
       onSummaryChange={setHotUpdateSummary}
     />
+    {overlay ? (
+      <>
+        <header className="m-ov-topbar">
+          <button
+            type="button"
+            className={`m-ov-comp-capsule${ovPickerOpen ? ' is-open' : ''}`}
+            aria-expanded={ovPickerOpen}
+            aria-label="切换或搜索本局阵容"
+            title={comp ? `${comp.title} · 点击换阵或扫盟约` : '点击选择本局序列 I 阵容'}
+            onClick={() => setOvPickerOpen(v => !v)}
+          >
+            <span className="m-ov-comp-title">{comp ? comp.title : '选择本局阵容'}</span>
+            <span className="m-ov-comp-swap">⇄ 换阵</span>
+          </button>
+
+          <div className="m-ov-tools">
+            {hasNativeHudV2 && (
+              <>
+                <button
+                  type="button"
+                  className={`m-ov-tool-btn${hudPrefs.widePanel ? ' is-active' : ''}`}
+                  title="切换窄窗 47% / 宽窗 74%"
+                  onClick={handleToggleWidePanel}
+                >
+                  {hudPrefs.widePanel ? '⤡ 窄窗 74%' : '⤢ 宽窗 47%'}
+                </button>
+                <button
+                  type="button"
+                  className="m-ov-tool-btn"
+                  title="切换右缘 6dp 隐形滑条 / 经典 48dp 悬浮球"
+                  onClick={handleToggleLegacyBall}
+                >
+                  {hudPrefs.legacyBall ? '48dp球' : '右缘6dp'}
+                </button>
+                <button
+                  type="button"
+                  className="m-ov-tool-btn"
+                  title="循环切换抽屉透明度（100% / 86% / 72%）"
+                  onClick={handleCycleAlpha}
+                >
+                  {hudPrefs.alphaPct}%
+                </button>
+                <button
+                  type="button"
+                  className="m-ov-tool-btn"
+                  title="切换顶边丝带停靠位（顶中 / 顶右 / 顶左）"
+                  onClick={handleCycleDock}
+                >
+                  {HUD_DOCK_LABELS[hudPrefs.dock]}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="m-ov-tool-btn"
+              title={`当前主题：${getTerminalThemeMeta(themeId).label}，点击切换四套终端主题`}
+              onClick={() => handleSelectTheme(nextTerminalTheme(themeId))}
+            >
+              主题
+            </button>
+            <button
+              type="button"
+              className="m-ov-tool-btn m-ov-tool-icon"
+              aria-label="打开终端菜单（字号、账号、副屏与热更新）"
+              title="字号与更多设置"
+              onClick={() => setSysMenuOpen(true)}
+            >
+              <SlidersHorizontal size={12} />
+            </button>
+            {canCollapseDrawer && (
+              <button
+                type="button"
+                className="m-ov-tool-btn is-close"
+                title="收起侧边抽屉回到顶边丝带"
+                onClick={handleCollapseDrawer}
+              >
+                × 收起
+              </button>
+            )}
+          </div>
+        </header>
+
+        {ovPickerOpen && (
+          <section className="m-ov-picker-sheet" aria-label="内联换阵面板">
+            <div className="m-ov-picker-search-row">
+              <div className="m-ov-picker-input-wrap">
+                <Search size={12} className="m-ov-picker-search-icon" aria-hidden="true" />
+                <input
+                  ref={ovSearchInputRef}
+                  type="search"
+                  className="m-ov-picker-input"
+                  aria-label="搜索序列 I 阵容或干员名"
+                  placeholder="搜序列 I 阵容 / 干员名（支持拼音外号）…"
+                  value={ovPickerQuery}
+                  onChange={e => setOvPickerQuery(e.target.value)}
+                />
+                {ovPickerQuery && (
+                  <button
+                    type="button"
+                    className="m-ov-picker-clear"
+                    aria-label="清空换阵搜索"
+                    onMouseDown={e => e.preventDefault()}
+                    onPointerDown={e => e.preventDefault()}
+                    onClick={() => { setOvPickerQuery(''); ovSearchInputRef.current?.focus(); }}
+                  >
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                className="m-ov-picker-ocr"
+                onClick={handleOverlayScanCovenants}
+              >
+                <Camera size={12} /> 扫盟约
+              </button>
+            </div>
+            <div className="m-ov-picker-bar">
+              <div className="m-ov-picker-pools" role="tablist" aria-label="换阵序列池">
+                <button type="button" role="tab" aria-selected={ovPickerPool === 's1'} onClick={() => setOvPickerPool('s1')}>
+                  序列I ({s1Pool.length})
+                </button>
+                <button type="button" role="tab" aria-selected={ovPickerPool === 'local'} onClick={() => setOvPickerPool('local')}>
+                  本地 ({localPool.length})
+                </button>
+                <button type="button" role="tab" aria-selected={ovPickerPool === 's0'} onClick={() => setOvPickerPool('s0')}>
+                  序列0 ({s0Pool.length})
+                </button>
+              </div>
+              <div className="m-ov-picker-quick-actions">
+                <button type="button" className="m-ov-picker-chip" onClick={() => { scrollToOpPickerRef.current = false; setCorrecting(true); }}>
+                  禁选({banCount})
+                </button>
+                <button type="button" className="m-ov-picker-chip" onClick={() => { setShareError(''); setShareModalOpen(true); }}>
+                  分享码
+                </button>
+              </div>
+            </div>
+            <div className="m-ov-picker-list">
+              {ovFilteredComps.length > 0 ? ovFilteredComps.slice(0, 30).map(({ comp: item, score, statusLabel, blockedReasons }) => {
+                const isCur = item.id === session.compId;
+                const isFav = favSet.has(item.id);
+                const mainOps = item.phases[item.phases.length - 1]?.fieldOperators?.slice(0, 4).map(o => canonicalOpName(o.name)).join('/') || '';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`m-ov-picker-item${isCur ? ' is-cur' : ''}`}
+                    onClick={() => handleOverlayPickComp(item.id)}
+                  >
+                    <div className="m-ov-picker-item-main">
+                      <strong>{isFav ? '★ ' : ''}{item.title}</strong>
+                      <small>{item.difficulty} · {score}分{blockedReasons.length > 0 ? ` · ${summarizeBlockedReasons(blockedReasons, statusLabel)}` : ''}{mainOps ? ` · ${mainOps}` : ''}</small>
+                    </div>
+                    <span className="m-ov-picker-item-action">{isCur ? '当前' : '切换'}</span>
+                  </button>
+                );
+              }) : (
+                <div className="m-ov-picker-empty">
+                  {ovPickerQuery.trim()
+                    ? `未找到匹配「${ovPickerQuery.trim()}」的阵容，可切换上方序列池查找。`
+                    : ovPickerPool === 'local'
+                      ? '暂无本地导入阵容，可点右上「分享码」导入。'
+                      : '当前序列暂无可用推荐阵容，可点「禁选」核对受限项。'}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        <nav className="m-ov-tabs" role="tablist" aria-label="悬浮抽屉五页签">
+          {OVERLAY_TABS.map(tabItem => (
+            <button
+              key={tabItem.id}
+              type="button"
+              role="tab"
+              aria-selected={ovTab === tabItem.id}
+              className={`m-ov-tab${ovTab === tabItem.id ? ' is-active' : ''}`}
+              onClick={() => setOvTab(tabItem.id)}
+            >
+              {tabItem.label}
+            </button>
+          ))}
+        </nav>
+
+        {storageError && <p role="alert" className="m-warning">本机未能保存进度，关闭前请记下当前回合。</p>}
+
+        <main className="m-ov-body">
+          {ovTab === 'telem' ? (
+            renderOverlayTelemBody()
+          ) : comp ? (
+            <Suspense fallback={<div style={{ padding: 14 }}>正在载入攻略…</div>}>
+              <MobileGuide
+                overlayMode
+                overlayTab={ovTab}
+                comp={comp}
+                round={round}
+                bans={session.bans}
+                ownedMap={ownedMapForComp}
+                liveCapture={captureSync.capture}
+                seasonCatalog={seasonCatalog}
+                roundSyncProgress={roundSyncProgress}
+                roundSync={roundSync}
+                onRound={handleGuideRound}
+                onToggleOwned={handleToggleOwned}
+                onClearOwned={handleClearOwned}
+                onBack={() => setOvPickerOpen(true)}
+                onOpenImage={openImage}
+                onStartCapture={captureSync.start}
+                captureSupported={captureSync.supported}
+                plazaSession={plazaSession}
+                onRequireAuth={handleRequireAuth}
+              />
+            </Suspense>
+          ) : (
+            <div className="m-ov-empty-card">
+              <h3>尚未选择本局跟打阵容</h3>
+              <p className="m-muted">点左上角金色「选择本局阵容 ⇄ 换阵」或下方快捷推荐即可进入全流程跟打，也可切「漏兜·DPS」看 4 席实况。</p>
+              <div className="m-ov-empty-actions">
+                <button type="button" className="m-ov-picker-ocr" onClick={handleOverlayScanCovenants}>
+                  <Camera size={12} /> 📷 扫盟约识别本局
+                </button>
+                <button type="button" className="m-ov-inline-cta" onClick={() => setOvPickerOpen(true)}>
+                  打开换阵搜索
+                </button>
+              </div>
+              {banPreviewPool.length > 0 && (
+                <div className="m-ov-picker-list" style={{ maxHeight: 'none' }}>
+                  {banPreviewPool.slice(0, 4).map(({ comp: item, score }) => (
+                    <button key={item.id} type="button" className="m-ov-picker-item" onClick={() => handleOverlayPickComp(item.id)}>
+                      <div className="m-ov-picker-item-main">
+                        <strong>{item.title}</strong>
+                        <small>{item.difficulty} · {score}分 · {item.covenants.slice(0, 3).join(' / ')}</small>
+                      </div>
+                      <span className="m-ov-picker-item-action">跟打</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </main>
+      </>
+    ) : (
+      <>
     <header className="m-workbar" hidden={guiding}><strong>{session.step === 'ban' ? '识别与推荐' : session.step === 'plans' ? '选择方案' : session.step === 'report' ? '局内战报与导出' : '随行资料库'}</strong>
       {hotUpdateSummary?.hasUpdate && (
         <button
@@ -1033,98 +1631,6 @@ export default function MobileApp() {
           )}
         </div>
         {session.scanComplete === false && <p className="m-warning">仍有 {26 - (session.confirmedCovenants?.length || 0)} 项未确认，以下仅为候选，请补录或重新识别。</p>}
-        <dialog className="m-correction-dialog" ref={element => { if (!element) return; if (correcting && !element.open) element.showModal(); else if (!correcting && element.open) element.close(); }} onClose={() => setCorrecting(false)} onClick={e => { if (e.target === e.currentTarget) setCorrecting(false); }} aria-label="核对盟约与干员">
-        <header><strong>核对盟约与干员 · {banCount} 项受限</strong><button className="m-icon-button" aria-label="关闭校正" onClick={() => setCorrecting(false)}><X size={16} /></button></header>
-        <div className="m-correction-content" ref={correctionContentRef}>
-        <div className="m-ban-sections"><section className="m-card"><h2>核心盟约 <small>10</small></h2>{banButtons(ALL_CORE_COVENANT_NAMES, 'bannedCovenants')}</section>
-        <section className="m-card"><h2>附加盟约 <small>16</small></h2>{banButtons(ALL_SUB_COVENANT_NAMES, 'bannedCovenants')}<p className="m-footnote">附加盟约被 Ban 时仍需核对存活干员与转职，推荐会保留可调整的方案。</p></section>
-        </div>
-        <section className="m-card m-op-picker-card" ref={opPickerSectionRef}>
-          <button
-            type="button"
-            className="m-op-picker-summary"
-            aria-expanded={opPickerOpen}
-            onClick={() => setOpPickerOpen(v => !v)}
-          >
-            <strong>禁用干员（全 {VISIBLE_BAN_OPERATORS.length} 名）</strong>
-            <span>{session.bans.bannedOperators.length} 项已禁</span>
-            <ChevronDown size={16} className={opPickerOpen ? 'is-open' : undefined} />
-          </button>
-          {opPickerOpen && (
-            <>
-              <input className="m-input" aria-label="搜索禁用干员" placeholder="搜索干员 / 拼音 / 黑话 / 盟约" value={operatorQuery} onChange={e => setOperatorQuery(e.target.value)} />
-              <div className="m-op-ban-tabs" role="tablist" aria-label="禁用干员范围">
-                <button type="button" role="tab" aria-selected={opPickerScope === 'banned'} onClick={() => setOpPickerScope('banned')}>
-                  已禁 ({session.bans.bannedOperators.length})
-                </button>
-                <button type="button" role="tab" aria-selected={opPickerScope === 'secondary'} onClick={() => setOpPickerScope('secondary')}>
-                  纯附加 ({pureSecondaryOpCount})
-                </button>
-                <button type="button" role="tab" aria-selected={opPickerScope === 'all'} onClick={() => setOpPickerScope('all')}>
-                  全部 ({VISIBLE_BAN_OPERATORS.length})
-                </button>
-              </div>
-              <div
-                className="m-op-picker-grid"
-                onScroll={e => {
-                  if (visiblePickerOperators.length >= filteredPickerOperators.length) return;
-                  const el = e.currentTarget;
-                  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
-                    setOpPickerLimit(n => Math.min(filteredPickerOperators.length, n + 36));
-                  }
-                }}
-              >
-                {visiblePickerOperators.length > 0 ? (
-                  <>
-                    {visiblePickerOperators.map(op => {
-                      const isBanned = bannedOpNormSet.has(normalizeBanOperatorName(op.name));
-                      return (
-                        <button
-                          key={op.charId || op.name}
-                          type="button"
-                          aria-pressed={isBanned}
-                          className={`m-op-picker-btn${isBanned ? ' is-banned' : ''}`}
-                          onClick={() => dispatch({ type: 'ban', group: 'bannedOperators', name: op.name })}
-                        >
-                          <OperatorAvatar name={op.name} size="sm" showName={false} showTier={false} />
-                          <span className="m-op-picker-meta">
-                            <strong>{op.name}</strong>
-                            <small>{op.tier > 0 ? `${op.tier}阶 · ` : ''}{op.bonds.slice(0, 2).join('/') || '外援'}</small>
-                          </span>
-                          <span className="m-ban-mark">{isBanned ? '已禁' : '可用'}</span>
-                        </button>
-                      );
-                    })}
-                    {visiblePickerOperators.length < filteredPickerOperators.length && (
-                      <div className="m-op-picker-more">
-                        <button
-                          type="button"
-                          className="m-secondary"
-                          onClick={() => setOpPickerLimit(n => Math.min(filteredPickerOperators.length, n + 36))}
-                        >
-                          加载更多（{visiblePickerOperators.length}/{filteredPickerOperators.length}）
-                        </button>
-                        <button
-                          type="button"
-                          className="m-secondary"
-                          onClick={() => setOpPickerLimit(filteredPickerOperators.length)}
-                        >
-                          展开全部
-                        </button>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <p className="m-muted m-op-picker-empty">
-                    {opPickerScope === 'banned' ? '当前尚未禁用任何干员，可切到「纯附加」或「全部」勾选。' : '未找到匹配的干员。'}
-                  </p>
-                )}
-              </div>
-            </>
-          )}
-        </section>
-        {banCount > 0 && <button className="m-text-button" onClick={() => { window.PRTSScan?.reset(); dispatch({ type: 'clearBans' }); }}>清空 Ban 选择</button>}
-        </div></dialog>
         </section><section className="m-recommendations" aria-label="本局推荐方案">
         <div className="m-quick-plans">{banPreviewPool.slice(0, 2).map(({ comp: item, statusLabel, blockedReasons }, index) => {
           const isFav = favSet.has(item.id);
@@ -1591,6 +2097,102 @@ export default function MobileApp() {
         <Icon size={19} /><span>{title}</span>
       </button>
     ))}</nav>
+      </>
+    )}
+    <dialog className="m-correction-dialog" ref={element => { if (!element) return; if (correcting && !element.open) element.showModal(); else if (!correcting && element.open) element.close(); }} onClose={() => setCorrecting(false)} onClick={e => { if (e.target === e.currentTarget) setCorrecting(false); }} aria-label="核对盟约与干员">
+      <header><strong>核对盟约与干员 · {banCount} 项受限</strong><button className="m-icon-button" aria-label="关闭校正" onClick={() => setCorrecting(false)}><X size={16} /></button></header>
+      <div className="m-correction-content" ref={correctionContentRef}>
+        <div className="m-ban-sections">
+          <section className="m-card"><h2>核心盟约 <small>10</small></h2>{banButtons(ALL_CORE_COVENANT_NAMES, 'bannedCovenants')}</section>
+          <section className="m-card"><h2>附加盟约 <small>16</small></h2>{banButtons(ALL_SUB_COVENANT_NAMES, 'bannedCovenants')}<p className="m-footnote">附加盟约被 Ban 时仍需核对存活干员与转职，推荐会保留可调整的方案。</p></section>
+        </div>
+        <section className="m-card m-op-picker-card" ref={opPickerSectionRef}>
+          <button
+            type="button"
+            className="m-op-picker-summary"
+            aria-expanded={opPickerOpen}
+            onClick={() => setOpPickerOpen(v => !v)}
+          >
+            <strong>禁用干员（全 {VISIBLE_BAN_OPERATORS.length} 名）</strong>
+            <span>{session.bans.bannedOperators.length} 项已禁</span>
+            <ChevronDown size={16} className={opPickerOpen ? 'is-open' : undefined} />
+          </button>
+          {opPickerOpen && (
+            <>
+              <input className="m-input" aria-label="搜索禁用干员" placeholder="搜索干员 / 拼音 / 黑话 / 盟约" value={operatorQuery} onChange={e => setOperatorQuery(e.target.value)} />
+              <div className="m-op-ban-tabs" role="tablist" aria-label="禁用干员范围">
+                <button type="button" role="tab" aria-selected={opPickerScope === 'banned'} onClick={() => setOpPickerScope('banned')}>
+                  已禁 ({session.bans.bannedOperators.length})
+                </button>
+                <button type="button" role="tab" aria-selected={opPickerScope === 'secondary'} onClick={() => setOpPickerScope('secondary')}>
+                  纯附加 ({pureSecondaryOpCount})
+                </button>
+                <button type="button" role="tab" aria-selected={opPickerScope === 'all'} onClick={() => setOpPickerScope('all')}>
+                  全部 ({VISIBLE_BAN_OPERATORS.length})
+                </button>
+              </div>
+              <div
+                className="m-op-picker-grid"
+                onScroll={e => {
+                  if (visiblePickerOperators.length >= filteredPickerOperators.length) return;
+                  const el = e.currentTarget;
+                  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
+                    setOpPickerLimit(n => Math.min(filteredPickerOperators.length, n + 36));
+                  }
+                }}
+              >
+                {visiblePickerOperators.length > 0 ? (
+                  <>
+                    {visiblePickerOperators.map(op => {
+                      const isBanned = bannedOpNormSet.has(normalizeBanOperatorName(op.name));
+                      return (
+                        <button
+                          key={op.charId || op.name}
+                          type="button"
+                          aria-pressed={isBanned}
+                          className={`m-op-picker-btn${isBanned ? ' is-banned' : ''}`}
+                          onClick={() => dispatch({ type: 'ban', group: 'bannedOperators', name: op.name })}
+                        >
+                          <OperatorAvatar name={op.name} size="sm" showName={false} showTier={false} />
+                          <span className="m-op-picker-meta">
+                            <strong>{op.name}</strong>
+                            <small>{op.tier > 0 ? `${op.tier}阶 · ` : ''}{op.bonds.slice(0, 2).join('/') || '外援'}</small>
+                          </span>
+                          <span className="m-ban-mark">{isBanned ? '已禁' : '可用'}</span>
+                        </button>
+                      );
+                    })}
+                    {visiblePickerOperators.length < filteredPickerOperators.length && (
+                      <div className="m-op-picker-more">
+                        <button
+                          type="button"
+                          className="m-secondary"
+                          onClick={() => setOpPickerLimit(n => Math.min(filteredPickerOperators.length, n + 36))}
+                        >
+                          加载更多（{visiblePickerOperators.length}/{filteredPickerOperators.length}）
+                        </button>
+                        <button
+                          type="button"
+                          className="m-secondary"
+                          onClick={() => setOpPickerLimit(filteredPickerOperators.length)}
+                        >
+                          展开全部
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="m-muted m-op-picker-empty">
+                    {opPickerScope === 'banned' ? '当前尚未禁用任何干员，可切到「纯附加」或「全部」勾选。' : '未找到匹配的干员。'}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+        {banCount > 0 && <button className="m-text-button" onClick={() => { window.PRTSScan?.reset(); dispatch({ type: 'clearBans' }); }}>清空 Ban 选择</button>}
+      </div>
+    </dialog>
     {help && <div className="m-modal-backdrop" onClick={() => setHelp(false)}><section className="m-confirm" role="dialog" aria-modal="true" aria-label="使用帮助" onClick={e => e.stopPropagation()}><button className="m-icon-button m-close" aria-label="关闭帮助" onClick={() => setHelp(false)}><X size={18} /></button><h2>识别 → 选方案 → 跟进</h2><p><b>本机实时抓包（免 Root）</b>：开启后仅旁路解析明日方舟对局 TCP 帧，自动同步本局 Ban、回合、<b>下回合出怪种类</b>与<b>实时漏怪/协防兜底数</b>（与系统梯子/加速器互斥，不点开启则保持纯离线模式）。</p><p><b>悬浮球快捷手势</b>：单击展开侧栏、双击一键扫盟约、长按切换顶部战术迷你条；迷你条支持 2~3 行完整显示不截断，点正文可一键折叠，右上角可随时切「兜底」查看应急止损。</p><p><b>核心打卡与分享码</b>：点击干员角标打卡（<b>✓ 已到手 / ★ 已精锐</b>）同步缺卡清单；支持一键导入 <b>PRTS#</b> 超短分享码直达跟打；常用阵容可点星标收藏置顶。</p></section></div>}
     {sysMenuOpen && (
       <div className="m-modal-backdrop" onClick={() => setSysMenuOpen(false)}>
@@ -1654,6 +2256,38 @@ export default function MobileApp() {
               })}
             </div>
           </div>
+          {overlay && hasNativeHudV2 && (
+            <div className="m-sysmenu-theme-row">
+              <span className="m-sysmenu-row-label"><SlidersHorizontal size={14} /><span>悬浮伴生条与丝带</span></span>
+              <div className="m-ov-sysmenu-hud-grid">
+                <div className="m-ov-comp-ctrl-group">
+                  <span>停靠</span>
+                  {HUD_DOCK_ORDER.map(d => (
+                    <button
+                      key={d}
+                      type="button"
+                      aria-pressed={hudPrefs.dock === d}
+                      onClick={() => {
+                        getOverlayBridge()?.setRibbonDock?.(d);
+                        setHudPrefs(prev => ({ ...prev, dock: d }));
+                      }}
+                    >
+                      {HUD_DOCK_LABELS[d]}
+                    </button>
+                  ))}
+                </div>
+                <div className="m-ov-comp-ctrl-group">
+                  <span>伴生风</span>
+                  <button type="button" aria-pressed={hudPrefs.leftStyle === 'minimal'} onClick={() => handleSelectLeftStyle('minimal')}>
+                    极简半透
+                  </button>
+                  <button type="button" aria-pressed={hudPrefs.leftStyle === 'frosted'} onClick={() => handleSelectLeftStyle('frosted')}>
+                    磨砂卡片
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           <div className="m-sysmenu-list">
             <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setTicketModalOpen(true); }}>
               <MessageSquarePlus size={15} />
@@ -1672,6 +2306,13 @@ export default function MobileApp() {
                 <Download size={15} />
                 <span className="m-sysmenu-item-text">版本与热更新</span>
                 <span className={`m-sysmenu-badge${hotUpdateSummary?.hasUpdate ? ' is-alert' : ''}`}>{hotUpdateSummary?.label || '检查更新'}</span>
+              </button>
+            )}
+            {overlay && (
+              <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setResetPrompt(true); }}>
+                <RotateCcw size={15} />
+                <span className="m-sysmenu-item-text">开始新局</span>
+                <span className="m-sysmenu-badge">清空本局</span>
               </button>
             )}
             <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setHelp(true); }}>

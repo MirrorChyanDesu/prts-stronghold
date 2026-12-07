@@ -110,6 +110,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       setCollapseShortcut: (shortcut) => ipcRenderer.invoke('hud-overlay-collapse-shortcut', shortcut),
       setPeekKey: (peekKey) => ipcRenderer.invoke('hud-overlay-peek-key', peekKey),
       setScale: (scale) => ipcRenderer.invoke('hud-overlay-scale', scale),
+      setDock: (dock) => ipcRenderer.invoke('hud-overlay-dock', dock),
+      setCompanionPrefs: (patch) => ipcRenderer.invoke('hud-overlay-companion-prefs', patch),
+      dispatchAction: (action) => ipcRenderer.invoke('hud-overlay-action', action),
       expandDrawer: () => ipcRenderer.invoke('hud-overlay-expand-drawer'),
       syncGuide: (guide) => ipcRenderer.invoke('hud-overlay-guide', guide),
       onState: (callback) => {
@@ -117,11 +120,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.on('hud-overlay-state', listener);
         return () => ipcRenderer.removeListener('hud-overlay-state', listener);
       },
+      onAction: (callback) => {
+        const listener = (_event, action) => callback(action);
+        ipcRenderer.on('hud-overlay-action', listener);
+        return () => ipcRenderer.removeListener('hud-overlay-action', listener);
+      },
     },
     gameOverlay: {
       getState: () => ipcRenderer.invoke('game-overlay-get'),
       updatePrefs: (patch) => ipcRenderer.invoke('game-overlay-prefs', patch),
       syncPayload: (payload) => ipcRenderer.invoke('game-overlay-payload', payload),
+      syncCompanions: (companions) => ipcRenderer.invoke('game-overlay-companions', companions),
       triggerCalibration: (durationMs) => ipcRenderer.invoke('game-overlay-calibrate', durationMs),
       onState: (callback) => {
         const listener = (_event, state) => callback(state);

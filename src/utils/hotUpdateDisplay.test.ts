@@ -172,7 +172,7 @@ test('MobileHotUpdateControl enables overlay dialog with is-overlay class unless
   });
 });
 
-test('MobileApp mounts MobileHotUpdateControl outside hidden m-workbar in guiding overlay mode and TelemetryMobileApp keeps overlay dialog', () => {
+test('MobileApp mounts MobileHotUpdateControl outside topbar in guiding overlay mode and TelemetryMobileApp keeps overlay dialog', () => {
   const guidingSession = JSON.stringify({
     step: 'guide',
     compId: META_COMPS[0]?.id ?? null,
@@ -183,14 +183,14 @@ test('MobileApp mounts MobileHotUpdateControl outside hidden m-workbar in guidin
     { search: '?overlay=1', sessionJson: guidingSession },
     () => renderToStaticMarkup(createElement(MobileApp)),
   );
-  assert.match(fullHtml, /class="mobile-app is-overlay is-guiding"/);
+  assert.match(fullHtml, /class="mobile-app is-overlay is-overlay-hud-v2"/);
   assert.match(fullHtml, /<dialog class="m-update-dialog is-overlay"/);
-  const workbarMatch = fullHtml.match(/<header class="m-workbar"[^>]*>[\s\S]*?<\/header>/);
-  assert.ok(workbarMatch, 'expected m-workbar header in MobileApp markup');
-  assert.doesNotMatch(workbarMatch[0], /m-update-dialog/);
+  const topbarMatch = fullHtml.match(/<header class="m-ov-topbar"[^>]*>[\s\S]*?<\/header>/);
+  assert.ok(topbarMatch, 'expected m-ov-topbar header in MobileApp overlay markup');
+  assert.doesNotMatch(topbarMatch[0], /m-update-dialog/);
   assert.ok(
-    fullHtml.indexOf('m-update-dialog is-overlay') < fullHtml.indexOf('<header class="m-workbar"'),
-    'expected MobileHotUpdateControl dialog to mount directly under .mobile-app before m-workbar',
+    fullHtml.indexOf('m-update-dialog is-overlay') < fullHtml.indexOf('<header class="m-ov-topbar"'),
+    'expected MobileHotUpdateControl dialog to mount directly under .mobile-app before m-ov-topbar',
   );
 
   const liteHtml = withMockMobileUpdateBrowser(

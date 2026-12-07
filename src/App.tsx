@@ -75,6 +75,7 @@ import { getLanSyncMenuPresentation, LanSyncDialog } from './desktop/LanSyncDial
 import { buildSlimCompSnapshot } from './mobile/webCompanionModel';
 import { ShopTargetModal } from './desktop/ShopTargetModal';
 import { extractCanonicalEquipNamesFromTexts } from './desktop/shopTargetStore';
+import { buildHudCompanionOverlayData } from './desktop/hudTelemetryViewModel';
 import { useShopOverlayController } from './desktop/useShopOverlayController';
 import { getActiveSeasonCatalog, subscribeSeasonCatalog } from './data/seasonCatalog';
 import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './desktop/lineupWorkshopModel';
@@ -134,6 +135,10 @@ function isSameHudCoreState(prev: HudOverlayState | null, next: HudOverlayState 
     prev.open === next.open
     && prev.locked === next.locked
     && prev.scale === next.scale
+    && prev.dock === next.dock
+    && prev.leftMode === next.leftMode
+    && prev.leftStyle === next.leftStyle
+    && prev.alphaIndex === next.alphaIndex
     && prev.collapsed === next.collapsed
     && prev.drawerCollapsed === next.drawerCollapsed
     && prev.shortcutAvailable === next.shortcutAvailable
@@ -990,6 +995,32 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const hud = desktopAPI?.hud;
+    if (!hud?.onAction) return;
+    return hud.onAction((action) => {
+      if (!action || typeof action !== 'object') return;
+      if (action.type === 'select-comp') {
+        const compId = typeof action.compId === 'string' ? action.compId.trim() : '';
+        if (compId) {
+          handleSelectCompId(compId);
+          setGuideStage('detail');
+        } else {
+          setSelectedCompId('');
+          setGuideStage('picker');
+        }
+        return;
+      }
+      if (action.type === 'set-round' && typeof action.round === 'number' && Number.isFinite(action.round)) {
+        handleManualRound(Math.max(1, Math.min(15, Math.trunc(action.round))));
+        return;
+      }
+      if (action.type === 'scan-covenant') {
+        void scanWindow();
+      }
+    });
+  }, [handleManualRound, handleSelectCompId, scanWindow]);
+
+  useEffect(() => {
     if (isMumuDemo || windowMode === 'mumu-drawer') return;
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
@@ -1119,6 +1150,9 @@ export default function App() {
         compTitle: hasChosenComp ? activeComp.title : '',
         paceTip: hasChosenComp ? paceTip : '',
         suggestedOperators: hudSuggestedOperators,
+        selectedCompId: hasChosenComp ? activeComp.id : '',
+        bannedCovenants: banState.bannedCovenants,
+        bannedOperators: banState.bannedOperators,
       };
       const hudSig = JSON.stringify(hudPayload);
       if (hudSig !== lastHudGuideSigRef.current) {
@@ -1147,6 +1181,22 @@ export default function App() {
       }
     }
   }, [activeComp, banState.bannedCovenants, banState.bannedOperators, currentRound, desktopTheme, guideStage, hudIsOpen, hudSuggestedOperators, lanIsEnabled, selectedCompId]);
+
+  const lastCompanionSigRef = useRef('');
+  useEffect(() => {
+    const syncCompanions = desktopAPI?.gameOverlay?.syncCompanions;
+    if (!syncCompanions) return;
+    const payload = buildHudCompanionOverlayData({
+      parsed: isLiveMatch ? liveReportWithNames : null,
+      mode: hudState?.leftMode ?? 'auto',
+      style: hudState?.leftStyle ?? 'minimal',
+      themeId: desktopTheme,
+    });
+    const sig = JSON.stringify(payload);
+    if (sig === lastCompanionSigRef.current) return;
+    lastCompanionSigRef.current = sig;
+    void syncCompanions(payload)?.catch(() => {});
+  }, [desktopTheme, hudState?.leftMode, hudState?.leftStyle, isLiveMatch, liveReportWithNames]);
 
   const battleReportsShared = useMemo(() => ({
     records,

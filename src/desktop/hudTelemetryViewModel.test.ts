@@ -1,21 +1,29 @@
 // 青逝痕 Tenkinoko 制作
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { register } from 'node:module';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { formatTelemetryTotal } from './combatTelemetry';
+import { BOND_ID_TO_COVENANT } from './covenantBonds';
+import { META_COMPS } from '../data/strongholdData';
+import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonMeta';
 import {
   HUD_WAVE_ROW_MAX_ITEMS,
   buildHudBossTeamData,
+  buildHudCompanionOverlayData,
   buildHudLeakData,
   buildHudMiniSummary,
   buildHudWavePlan,
   formatHudCnNumber,
   isHudPointInsideRect,
   mergeProtocolBossOperatorRows,
+  resolveCovenantBondSlug,
   resolveHudChosenWaveRound,
   resolveHudLegacySyncLockTransition,
+  sortCompanionSeatsToMatchNativeHud,
 } from './hudTelemetryViewModel';
 
 test('formatHudCnNumber formats 10M+ and 10K+ values cleanly matching HUD compact style', () => {
@@ -1295,4 +1303,340 @@ test('R5A-P1-2: buildHudWavePlan & HudStripApp cap single-line spawn capsules by
   assert.match(lgHtml, />\+1<\/span>/);
   assert.match(lgHtml, />重装防御者组长<\/span>/);
   assert.doesNotMatch(lgHtml, />高能源石虫α<\/span>/);
+});
+
+test('HUD 2.0: sortCompanionSeatsToMatchNativeHud supports fixed seat order and hp_ko_sink order', () => {
+  const input = [
+    { seat: 3, hp: 0, ko: true },
+    { seat: 1, hp: 18, ko: false },
+    { seat: 4, hp: 28, ko: false },
+    { seat: 2, hp: 18, ko: false },
+  ];
+
+  assert.deepEqual(
+    sortCompanionSeatsToMatchNativeHud(input, 'seat').map(r => r.seat),
+    [1, 2, 3, 4],
+  );
+  assert.deepEqual(
+    sortCompanionSeatsToMatchNativeHud(input, 'hp_ko_sink').map(r => r.seat),
+    [4, 1, 2, 3],
+  );
+  // Original array must not be mutated
+  assert.deepEqual(input.map(r => r.seat), [3, 1, 4, 2]);
+});
+
+test('HUD 2.0: resolveCovenantBondSlug maps every official covenant to a real public/assets/bonds/*.png icon', () => {
+  const bondAssetDir = join(process.cwd(), 'public', 'assets', 'bonds');
+  for (const [bondId, covName] of Object.entries(BOND_ID_TO_COVENANT)) {
+    const slugFromName = resolveCovenantBondSlug(covName);
+    const slugFromId = resolveCovenantBondSlug(bondId);
+    assert.ok(slugFromName, `expected slug for covenant "${covName}"`);
+    assert.equal(slugFromId, slugFromName, `bondId "${bondId}" and covenant "${covName}" must resolve identically`);
+    assert.equal(
+      existsSync(join(bondAssetDir, `${slugFromName}.png`)),
+      true,
+      `missing real bond asset public/assets/bonds/${slugFromName}.png for "${covName}"`,
+    );
+  }
+  assert.equal(resolveCovenantBondSlug('3炎'), 'yan');
+  assert.equal(resolveCovenantBondSlug('6卡西米尔'), 'kazimierz');
+  assert.equal(resolveCovenantBondSlug('拉特兰'), 'laterano');
+  assert.equal(resolveCovenantBondSlug('不存在的盟约'), null);
+});
+
+test('HUD 2.0: buildHudCompanionOverlayData switches views by phase, detects core clashes, and hides in solo/off/null', () => {
+  const makeBaseParsed = (overrides: Record<string, unknown> = {}) => ({
+    match: 2026,
+    current: 8,
+    self: 1,
+    selfBySettlement: true,
+    selfManual: false,
+    mode: 'mode_multi_hard',
+    difficulty: '终极模拟',
+    boss: '',
+    hiddenBoss: '',
+    bossRounds: [14, 15],
+    bannedCovenants: [],
+    bannedOperators: [],
+    bannedCharIds: [],
+    defeatedBossRounds: [],
+    names: { 1: '我方', 2: '队友二', 3: '已淘汰三', 4: '队友四' },
+    hp: { 1: 30, 2: 22, 3: 0, 4: 25 },
+    eliminated: { 3: 6 },
+    rounds: [
+      {
+        number: 8,
+        phase: 'prep',
+        leaks: { 1: 0, 2: 2, 3: 4, 4: 0 },
+        leaksStatus: 'reported',
+        leakMinimums: {},
+        uncoveredLeaks: { 2: 1 },
+        uncoveredStatus: 'reported',
+        unassignedSelfLeaks: null,
+        selfLeaks: 0,
+        selfLeakEnemies: null,
+        skippedCosts: {},
+        assists: { 1: 3, 2: 0, 3: 0, 4: 1 },
+        assistsStatus: 'reported',
+        assistsPartial: false,
+        assistPairs: [],
+        assistEnemies: [],
+        uncoveredEnemies: [],
+        unattributedAssists: 0,
+        hpCosts: {},
+        allPlayersLeaked: false,
+        bossDamage: {},
+        bossPercent: {},
+        bossUplink: {},
+        bossUplinkRows: [],
+        bossOfficial: [],
+        bossStatus: 'unknown',
+        bossRoundInferred: false,
+        bossEnded: false,
+        bossHp: null,
+        bossPlanId: '',
+        bossGroups: false,
+        waveConfirmed: [],
+        rows: [],
+      },
+    ],
+    preview: [],
+    lineups: {
+      1: {
+        seat: 1, shopLevel: 4, squad: [], deployed: [], bench: [],
+        activeBonds: [
+          { bondId: 'yanShip', stacks: 4, active: true },
+          { bondId: 'kazimierzShip', stacks: 2, active: true },
+        ],
+      },
+      2: {
+        seat: 2, shopLevel: 5, squad: [], deployed: [], bench: [],
+        activeBonds: [
+          { bondId: 'egirShip', stacks: 4, active: true },
+          { bondId: 'swiftShip', stacks: 2, active: true },
+        ],
+      },
+      3: {
+        seat: 3, shopLevel: 3, squad: [], deployed: [], bench: [],
+        activeBonds: [
+          { bondId: 'egirShip', stacks: 3, active: true }, // KO seat must NOT trigger core clash on seat 2!
+        ],
+      },
+      4: {
+        seat: 4, shopLevel: 5, squad: [], deployed: [], bench: [],
+        activeBonds: [
+          { bondId: 'yanShip', stacks: 4, active: true },
+          { bondId: 'sargonShip', stacks: 2, active: true },
+        ],
+      },
+    },
+    deckPool: null,
+    telemetry: null,
+    ...overrides,
+  });
+
+  // 1. Null / Off / Solo all auto-hide
+  assert.equal(buildHudCompanionOverlayData({ parsed: null }).visible, false);
+  assert.equal(buildHudCompanionOverlayData({ parsed: makeBaseParsed() as never, mode: 'off' }).visible, false);
+  assert.equal(
+    buildHudCompanionOverlayData({ parsed: makeBaseParsed({ mode: 'mode_solo_stage' }) as never }).visible,
+    false,
+  );
+
+  // 2. Prep phase (auto -> bonds) detects alive core clash on 炎 (seats 1 & 4), ignores KO seat 3 on 阿戈尔
+  const prep = buildHudCompanionOverlayData({
+    parsed: makeBaseParsed() as never,
+    mode: 'auto',
+    style: 'minimal',
+    themeId: 'closure',
+  });
+  assert.equal(prep.visible, true);
+  assert.equal(prep.view, 'bonds');
+  assert.equal(prep.style, 'minimal');
+  assert.equal(prep.themeId, 'closure');
+  assert.deepEqual(prep.rows.map(r => r.seat), [1, 2, 3, 4]);
+  assert.equal(prep.rows[0].bonds.find(b => b.slug === 'yan')?.clash, true);
+  assert.equal(prep.rows[3].bonds.find(b => b.slug === 'yan')?.clash, true);
+  assert.equal(prep.rows[1].bonds.find(b => b.slug === 'egir')?.clash, false, 'KO seat 3 must not cause clash on alive seat 2');
+  assert.equal(prep.rows[2].ko, true);
+
+  // 3. Combat / settle phase (auto -> leak)
+  const combatParsed = makeBaseParsed({
+    rounds: [{ ...(makeBaseParsed().rounds[0]), phase: 'combat' }],
+  });
+  const combat = buildHudCompanionOverlayData({ parsed: combatParsed as never, mode: 'auto' });
+  assert.equal(combat.visible, true);
+  assert.equal(combat.view, 'leak');
+  assert.equal(combat.rows.find(r => r.seat === 2)?.leaked, 2);
+  assert.equal(combat.rows.find(r => r.seat === 1)?.assisted, 3);
+
+  // 4. R14+ Boss phase (auto -> dps) formats identical Chinese numbers
+  const bossParsed = makeBaseParsed({
+    current: 14,
+    rounds: [
+      {
+        ...(makeBaseParsed().rounds[0]),
+        number: 14,
+        phase: 'boss',
+        bossDamage: { 1: 2_380_000, 2: 1_450_000, 3: 0, 4: 960_000 },
+        bossGroups: true,
+      },
+    ],
+  });
+  const boss = buildHudCompanionOverlayData({ parsed: bossParsed as never, mode: 'auto' });
+  assert.equal(boss.visible, true);
+  assert.equal(boss.view, 'dps');
+  assert.equal(boss.rows.find(r => r.seat === 1)?.damageText, formatHudCnNumber(2_380_000));
+  assert.equal(boss.rows.find(r => r.seat === 2)?.damageText, '145万');
+
+  // 5. Locked mode overrides phase auto-detection
+  const lockedDpsInPrep = buildHudCompanionOverlayData({
+    parsed: makeBaseParsed() as never,
+    mode: 'dps',
+    style: 'frosted',
+  });
+  assert.equal(lockedDpsInPrep.view, 'dps');
+  assert.equal(lockedDpsInPrep.style, 'frosted');
+});
+
+test('HUD 2.0: GameOverlayApp renders left 4-teammate companion bars and hides shop frames independently when shopUiVisible=false', async () => {
+  const { GameOverlayApp, buildDemoOverlayPayload } = await import('./GameOverlayApp');
+  const companions = {
+    visible: true,
+    view: 'bonds' as const,
+    mode: 'auto' as const,
+    style: 'minimal' as const,
+    themeId: 'closure' as const,
+    sortMode: 'seat' as const,
+    round: 8,
+    rows: [
+      {
+        seat: 1, label: '我方', isSelf: true, hp: 30, ko: false, shopLevel: 4,
+        bonds: [{ name: '炎', shortName: '炎', count: 4, slug: 'yan', clash: true }],
+        leaked: 0, assisted: 2, covered: 0, escaped: 0,
+        damage: 2_380_000, damageText: '238万', sharePct: 49, dps: null, color: '#FFD83D',
+      },
+      {
+        seat: 2, label: '队友二', isSelf: false, hp: 20, ko: false, shopLevel: 5,
+        bonds: [{ name: '阿戈尔', shortName: '阿戈尔', count: 4, slug: 'egir', clash: false }],
+        leaked: 2, assisted: 0, covered: 1, escaped: 1,
+        damage: 1_200_000, damageText: '120万', sharePct: 25, dps: null, color: '#1CF2FF',
+      },
+    ],
+  };
+
+  // Shop closed (combat/boss): shop card frames MUST NOT render, while left companion bars stay visible
+  const combatHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialPayload: buildDemoOverlayPayload(100),
+    initialCompanions: companions,
+    initialShopUiVisible: false,
+    initialShopEnabled: true,
+    initialDragging: true,
+  }));
+  assert.match(combatHtml, /data-testid="overlay-left-companions"/);
+  assert.match(combatHtml, /data-bar-style="minimal"/);
+  assert.match(combatHtml, /data-dragging="1"/);
+  assert.match(combatHtml, /\/assets\/bonds\/yan\.png/);
+  assert.match(combatHtml, /炎4撞/);
+  assert.doesNotMatch(combatHtml, /class="go-card-frame"/);
+
+  // Leak & DPS companion modes
+  const leakHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: { ...companions, view: 'leak', style: 'frosted' },
+    initialShopUiVisible: false,
+  }));
+  assert.match(leakHtml, /data-bar-style="frosted"/);
+  assert.match(leakHtml, /is-leak-alert/);
+  assert.match(leakHtml, /漏 -2/);
+  assert.match(leakHtml, /兜 \+2/);
+
+  const dpsHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: { ...companions, view: 'dps' },
+    initialShopUiVisible: false,
+  }));
+  assert.match(dpsHtml, /238万 · 49%/);
+  assert.match(dpsHtml, /1席 ★/);
+
+  // KO seat in leak/dps views renders explicit 已淘汰 instead of misleading 零漏稳守
+  const koRows = companions.rows.map((r, idx) => (idx === companions.rows.length - 1 ? { ...r, ko: true, leaked: 0, assisted: 0, damage: 0, sharePct: 0 } : r));
+  const koLeakHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: { ...companions, view: 'leak', rows: koRows },
+    initialShopUiVisible: false,
+  }));
+  assert.match(koLeakHtml, />已淘汰</);
+
+  const koDpsHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: { ...companions, view: 'dps', rows: koRows },
+    initialShopUiVisible: false,
+  }));
+  assert.match(koDpsHtml, />已淘汰</);
+
+  // resolveCovenantBondSlug strips parenthetical tags like "3炎 (刚需)" & "6维多利亚（核心）"
+  assert.equal(resolveCovenantBondSlug('3炎 (刚需)'), 'yan');
+  assert.equal(resolveCovenantBondSlug('6维多利亚（刚需）'), 'victoria');
+  assert.equal(resolveCovenantBondSlug('2协防干员 (过渡)'), 'empty');
+});
+
+test('HUD 2.0: HudStripApp renders top edge ribbon, [左标 ▾], and expanded 5-tab tactical card with real assets', async () => {
+  const { default: HudStripApp } = await import('./HudStripApp');
+  const demoComp = META_COMPS.find(c => resolveCompSequence(c.seasonId) === CURRENT_SEQUENCE_ID) ?? META_COMPS[0];
+  assert.ok(demoComp, 'should have at least one comp fixture');
+
+  const previewState = {
+    open: true,
+    locked: false,
+    scale: 'md' as const,
+    dock: 'center' as const,
+    leftMode: 'auto' as const,
+    leftStyle: 'minimal' as const,
+    alphaIndex: 0,
+    shortcut: '',
+    shortcutAvailable: false,
+    status: 'listening' as const,
+    guide: {
+      round: 8,
+      selectedCompId: demoComp.id,
+      compTitle: demoComp.title,
+      paceTip: '【推导】推荐 4 本 · 稳步搜核心牌',
+      suggestedOperators: [],
+    },
+    report: null,
+  };
+
+  // Folded ribbon
+  const foldedHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState,
+    ribbonV2: true,
+    initialExpanded: false,
+  }));
+  assert.match(foldedHtml, /data-hud-version="v2"/);
+  assert.match(foldedHtml, /data-testid="hud-v2-ribbon"/);
+  assert.match(foldedHtml, /左标:自动 ▾/);
+  assert.match(foldedHtml, /阵容\/详情 ▾/);
+  assert.doesNotMatch(foldedHtml, /data-testid="hud-v2-card"/);
+
+  // Expanded tactical card (round tab: strips 【推导】, shows golden 换阵 & 5 tabs)
+  const roundHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState,
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'round',
+  }));
+  assert.match(roundHtml, /data-testid="hud-v2-card"/);
+  assert.match(roundHtml, /⇄ 换阵/);
+  assert.match(roundHtml, />本回合跟打</);
+  assert.match(roundHtml, />完整阵容</);
+  assert.match(roundHtml, />出装</);
+  assert.match(roundHtml, />站位·全程</);
+  assert.match(roundHtml, />漏兜·DPS</);
+  assert.doesNotMatch(roundHtml, /【推导】/);
+
+  // Roster tab renders real /assets/bonds/<slug>.png icons
+  const rosterHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState,
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'roster',
+  }));
+  assert.match(rosterHtml, /\/assets\/bonds\/[a-z]+\.png/);
 });

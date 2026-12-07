@@ -1,8 +1,13 @@
 // 青逝痕 Tenkinoko 制作
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Crosshair, Lock, PanelRightOpen, Skull, Unlock, X } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Crosshair, Lock, PanelRightOpen, Skull, Unlock, X } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
-import { resolveOperatorAvatars } from '../data/prtsAvatars';
+import { META_COMPS, type MetaCompGuide } from '../data/strongholdData';
+import { getPrimaryOperatorAvatar, PRTS_OPERATOR_TIERS, resolveOperatorAvatars } from '../data/prtsAvatars';
+import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonMeta';
+import { getActiveSeasonCatalog, subscribeSeasonCatalog } from '../data/seasonCatalog';
+import { buildPlazaGuidesAndMaps, EMPTY_PLAZA_CACHE, loadCachedPlazaState, type PlazaCacheState } from '../shared/plazaSyncStore';
+import { evaluateCompUnderBans, getRecommendedPaceForRound } from '../utils/tacticalLogic';
 import {
   REPORT_SEATS,
   defaultBossRound,
@@ -16,6 +21,10 @@ import { buildDeckMatchKey, readPersistedWishlist, WISHLIST_STORAGE_PREFIX } fro
 import { seatDisplayText } from './BattleReportPanels';
 import { EnemyAvatar } from './BattleReportSpawns';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
+import { buildStaticCompGuideTacticalBrief } from './compGuideTacticalBrief';
+import { EquipIcon } from './EquipIcon';
+import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './lineupWorkshopModel';
+import { loadSavedWorkshopLineups } from './lineupWorkshopStorage';
 import { formatTelemetryRate, formatTelemetryTotal, isNonOperatorEnvRow, isSoloMode, type DeckPoolOperator } from './combatTelemetry';
 import { maxRoundForMode } from './battleBanSync';
 import { formatCovenantsTooltip, normalizeOperatorName } from './covenantBonds';
@@ -24,13 +33,19 @@ import {
   HUD_COLLAPSED_WINDOW_HEIGHT,
   HUD_SCALE_SPECS,
   buildHudBossTeamData,
+  buildHudCompanionOverlayData,
   buildHudLeakData,
   buildHudMiniSummary,
   buildHudWavePlan,
+  formatHudCnNumber,
   isHudPointInsideRect,
   mergeProtocolBossOperatorRows,
+  resolveCovenantBondSlug,
   resolveHudChosenWaveRound,
   resolveHudLegacySyncLockTransition,
+  type HudDockPosition,
+  type HudLeftCompanionMode,
+  type HudLeftCompanionStyle,
 } from './hudTelemetryViewModel';
 import { contrastInkForHex, getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
 import {
@@ -40,13 +55,18 @@ import {
   type HudOverlayState,
   type HudScale,
 } from './battleReports';
-import { readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
+import { applyDesktopTheme, nextTerminalTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import {
+  deriveCompShopTargets,
+  extractCanonicalEquipNamesFromTexts,
   mergeShopTargets,
   readShopTargetUserState,
+  removeOrMuteShopTarget,
   SHOP_TARGETS_CHANGE_EVENT,
   SHOP_TARGETS_STORAGE_KEY,
+  toggleShopTargetEntry,
   type GameOverlayBridgeState,
+  type ShopTargetEntry,
 } from './shopTargetStore';
 import './desktop.css';
 import './battleReports.css';
@@ -54,11 +74,78 @@ import './closureTheme.css';
 import './terminalThemes.css';
 
 export type HudNormalPage = 'intel' | 'peers' | 'leak' | 'dps';
+export type HudRibbonTab = 'round' | 'roster' | 'equip' | 'board' | 'telem' | 'intel';
 type HudTab = 'intel' | 'leak' | 'dps';
 type HudDpsSub = 'team' | 'ops';
+type HudOpCheckState = 'none' | 'owned' | 'elite';
 
 const HUD_PAGE_STORAGE_KEY = 'prts:hud-normal-page:v2';
 const HUD_COLLAPSED_STORAGE_KEY = 'prts:hud-collapsed:v1';
+const HUD_V2_OP_CHECKS_STORAGE_KEY = 'prts:hud-v2-op-checks:v1';
+
+const HUD_V2_LEFT_MODE_LABELS: Record<HudLeftCompanionMode, string> = {
+  auto: '左标:自动 ▾',
+  bonds: '左标:盟约 ▾',
+  leak: '左标:漏兜 ▾',
+  dps: '左标:DPS ▾',
+  off: '左标:已关 ▾',
+};
+
+const HUD_V2_LEFT_MODE_OPTIONS: ReadonlyArray<{
+  key: HudLeftCompanionMode;
+  title: string;
+  desc: string;
+}> = [
+  { key: 'auto', title: '自动跟随', desc: '随阶段切换' },
+  { key: 'bonds', title: '锁定盟约', desc: '本数+盟约' },
+  { key: 'leak', title: '锁定漏兜', desc: '漏怪+兜底' },
+  { key: 'dps', title: '锁定 DPS', desc: '首领伤害条' },
+  { key: 'off', title: '关闭左标', desc: '隐藏伴生条' },
+];
+
+const HUD_V2_DOCK_CYCLE: readonly HudDockPosition[] = ['center', 'right', 'left'];
+const HUD_V2_DOCK_LABELS: Record<HudDockPosition, string> = {
+  center: '顶中',
+  right: '顶右',
+  left: '顶左',
+};
+const HUD_V2_ALPHA_STEPS = [1, 0.86, 0.72] as const;
+const ROMAN_TIER_TO_NUM: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
+
+function stripDerivedPrefix(raw: string): string {
+  return String(raw || '').replace(/【推导】\s*/g, '').trim();
+}
+
+function readSavedOpChecks(): Record<string, HudOpCheckState> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(HUD_V2_OP_CHECKS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, HudOpCheckState> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (v === 'none' || v === 'owned' || v === 'elite') out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function parseTierBadge(rawTier?: string, name?: string): { num: number; label: string } {
+  const fromName = name ? PRTS_OPERATOR_TIERS[normalizeOpName(name)] : undefined;
+  const token = String(rawTier || fromName || '').trim().toUpperCase();
+  if (token in ROMAN_TIER_TO_NUM) {
+    const num = ROMAN_TIER_TO_NUM[token];
+    return { num, label: `${num}阶` };
+  }
+  const n = Number.parseInt(token.replace(/[^0-9]/g, ''), 10);
+  if (Number.isFinite(n) && n >= 1 && n <= 6) {
+    return { num: n, label: `${n}阶` };
+  }
+  return { num: 3, label: '' };
+}
 
 function readSavedHudCollapsed(): boolean {
   try {
@@ -97,6 +184,14 @@ function normalizeHudState(
     open: raw?.open ?? true,
     locked: Boolean(raw?.locked),
     scale: raw?.scale ?? fallbackScale ?? 'md',
+    dock: raw?.dock === 'right' || raw?.dock === 'left' || raw?.dock === 'center' ? raw.dock : undefined,
+    leftMode: raw?.leftMode === 'auto' || raw?.leftMode === 'bonds' || raw?.leftMode === 'leak' || raw?.leftMode === 'dps' || raw?.leftMode === 'off'
+      ? raw.leftMode
+      : undefined,
+    leftStyle: raw?.leftStyle === 'minimal' || raw?.leftStyle === 'frosted' ? raw.leftStyle : undefined,
+    alphaIndex: typeof raw?.alphaIndex === 'number' && Number.isFinite(raw.alphaIndex)
+      ? Math.max(0, Math.min(2, Math.trunc(raw.alphaIndex)))
+      : undefined,
     shortcut: raw?.shortcut || '',
     shortcutAvailable: raw?.shortcutAvailable ?? false,
     status: raw?.status || 'starting',
@@ -106,6 +201,9 @@ function normalizeHudState(
       compTitle: typeof rawGuide?.compTitle === 'string' ? rawGuide.compTitle : '',
       paceTip: typeof rawGuide?.paceTip === 'string' ? rawGuide.paceTip : '',
       suggestedOperators: Array.isArray(rawGuide?.suggestedOperators) ? rawGuide.suggestedOperators : [],
+      selectedCompId: typeof rawGuide?.selectedCompId === 'string' ? rawGuide.selectedCompId : undefined,
+      bannedCovenants: Array.isArray(rawGuide?.bannedCovenants) ? rawGuide.bannedCovenants : undefined,
+      bannedOperators: Array.isArray(rawGuide?.bannedOperators) ? rawGuide.bannedOperators : undefined,
     },
   };
 }
@@ -331,10 +429,16 @@ export default function HudStripApp({
   previewState,
   initialPage = 'intel',
   previewScale,
+  ribbonV2,
+  initialExpanded = false,
+  initialRibbonTab,
 }: {
   previewState?: HudOverlayState;
   initialPage?: HudNormalPage;
   previewScale?: HudScale;
+  ribbonV2?: boolean;
+  initialExpanded?: boolean;
+  initialRibbonTab?: HudRibbonTab;
 }) {
   const isLiteBrand = PRODUCT_BRAND.mode === 'telemetry';
   const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
@@ -344,6 +448,14 @@ export default function HudStripApp({
   const brandFg = hudTheme.accentFg;
 
   const hudApi = previewState ? undefined : window.electronAPI?.hud;
+  const hasRibbonV2Native = typeof hudApi?.setDock === 'function';
+  const isRibbonV2 = Boolean(
+    ribbonV2
+    || previewState?.dock !== undefined
+    || previewState?.leftMode !== undefined
+    || (!previewState && hasRibbonV2Native)
+    || (!previewState && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('hud-v2') === '1'),
+  );
   const gameOverlayApi = typeof window !== 'undefined' ? window.electronAPI?.gameOverlay : undefined;
   const [gameOverlayState, setGameOverlayState] = useState<GameOverlayBridgeState | null>(null);
   const [state, setState] = useState<HudOverlayState>(() =>
@@ -683,6 +795,7 @@ export default function HudStripApp({
 
   // 全模式自动透明穿透与动态窗口高度同步（兼容 3.0.0 旧底壳与 3.0.1 原生底壳）
   useEffect(() => {
+    if (isRibbonV2) return;
     if (previewState || isSafeGpu || !hudApi || !state.open) {
       if (!previewState && isSafeGpu) {
         writeHudAutoPassthrough(false);
@@ -1263,6 +1376,1353 @@ export default function HudStripApp({
   ]);
   const avatarOpSize = Math.round(18 * scaleSpec.ratio);
   const avatarEnemySize = Math.round(15 * scaleSpec.ratio);
+
+  // ==================== PC HUD 2.0 (v9 Final · 3.1.2 Native Shell) ====================
+  const [ribbonExpanded, setRibbonExpanded] = useState<boolean>(initialExpanded);
+  const [leftMenuOpen, setLeftMenuOpen] = useState<boolean>(false);
+  const [pickerOpen, setPickerOpen] = useState<boolean>(false);
+  const [pickerQuery, setPickerQuery] = useState<string>('');
+  const [ribbonTab, setRibbonTab] = useState<HudRibbonTab>(() =>
+    initialRibbonTab ?? (isLiteBrand ? 'intel' : 'round'),
+  );
+  const [localDock, setLocalDock] = useState<HudDockPosition>(() => state.dock ?? 'center');
+  const [localLeftMode, setLocalLeftMode] = useState<HudLeftCompanionMode>(() => state.leftMode ?? 'auto');
+  const [localLeftStyle, setLocalLeftStyle] = useState<HudLeftCompanionStyle>(() => state.leftStyle ?? 'minimal');
+  const [localAlphaIndex, setLocalAlphaIndex] = useState<number>(() => state.alphaIndex ?? 0);
+  const [manualRibbonRound, setManualRibbonRound] = useState<number | null>(null);
+  const [localSelectedCompId, setLocalSelectedCompId] = useState<string>(() => state.guide.selectedCompId ?? '');
+  const [opChecks, setOpChecks] = useState<Record<string, HudOpCheckState>>(() => (
+    previewState ? {} : readSavedOpChecks()
+  ));
+  const [seasonCatalog, setSeasonCatalog] = useState(() => getActiveSeasonCatalog());
+  const [savedWorkshopLineups, setSavedWorkshopLineups] = useState<WorkshopLineup[]>(() => (
+    !isLiteBrand && isRibbonV2 ? loadSavedWorkshopLineups() : []
+  ));
+  const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
+
+  const ribbonRef = useRef<HTMLDivElement | null>(null);
+  const leftPopoverRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const lastRibbonSizeKeyRef = useRef('');
+  const lastRibbonCompanionSigRef = useRef('');
+
+  const dock: HudDockPosition = state.dock ?? localDock;
+  const leftMode: HudLeftCompanionMode = state.leftMode ?? localLeftMode;
+  const leftStyle: HudLeftCompanionStyle = state.leftStyle ?? localLeftStyle;
+  const alphaIndex: number = typeof state.alphaIndex === 'number' ? state.alphaIndex : localAlphaIndex;
+  const isGhostDrag = Boolean(gameOverlayState?.dragging);
+
+  useEffect(() => {
+    if (state.dock) setLocalDock(state.dock);
+    if (state.leftMode) setLocalLeftMode(state.leftMode);
+    if (state.leftStyle) setLocalLeftStyle(state.leftStyle);
+    if (typeof state.alphaIndex === 'number') setLocalAlphaIndex(state.alphaIndex);
+  }, [state.alphaIndex, state.dock, state.leftMode, state.leftStyle]);
+
+  useEffect(() => {
+    if (typeof state.guide.selectedCompId === 'string') {
+      setLocalSelectedCompId(state.guide.selectedCompId);
+    }
+  }, [state.guide.selectedCompId]);
+
+  useEffect(() => {
+    setManualRibbonRound(null);
+  }, [parsed?.current, state.guide.round]);
+
+  useEffect(() => {
+    if (!isRibbonV2 || isLiteBrand) return;
+    const unsub = subscribeSeasonCatalog(() => setSeasonCatalog(getActiveSeasonCatalog()));
+    setSavedWorkshopLineups(loadSavedWorkshopLineups());
+    let alive = true;
+    void loadCachedPlazaState().then((cached) => {
+      if (alive && cached) setPlazaCache(cached);
+    }).catch(() => {});
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, [isLiteBrand, isRibbonV2]);
+
+  const { seq1Comps, workshopByCompId } = useMemo(() => {
+    if (!isRibbonV2 || isLiteBrand) {
+      return { seq1Comps: [] as MetaCompGuide[], workshopByCompId: new Map<string, WorkshopLineup>() };
+    }
+    const wsMap = new Map<string, WorkshopLineup>();
+    const customGuides: MetaCompGuide[] = [];
+    for (const lineup of savedWorkshopLineups) {
+      const g = workshopLineupToMetaCompGuide(lineup, seasonCatalog);
+      if (resolveCompSequence(g.seasonId) !== CURRENT_SEQUENCE_ID) continue;
+      customGuides.push(g);
+      wsMap.set(g.id, lineup);
+      if (lineup.id) wsMap.set(lineup.id, lineup);
+      if (lineup.cloudCompId) wsMap.set(lineup.cloudCompId, lineup);
+    }
+    const builtinGuides = META_COMPS.filter(c => resolveCompSequence(c.seasonId) === CURRENT_SEQUENCE_ID);
+    const { plazaGuides } = buildPlazaGuidesAndMaps(plazaCache, seasonCatalog);
+    const activePlazaGuides = plazaGuides.filter(c => resolveCompSequence(c.seasonId) === CURRENT_SEQUENCE_ID);
+    for (const item of Object.values(plazaCache.itemsById)) {
+      if (item?.id && item.lineup) wsMap.set(item.id, item.lineup);
+    }
+    const merged: MetaCompGuide[] = [];
+    const seen = new Set<string>();
+    for (const comp of [...customGuides, ...builtinGuides, ...activePlazaGuides]) {
+      if (!comp.id || seen.has(comp.id)) continue;
+      seen.add(comp.id);
+      merged.push(comp);
+    }
+    return { seq1Comps: merged, workshopByCompId: wsMap };
+  }, [isLiteBrand, isRibbonV2, plazaCache, savedWorkshopLineups, seasonCatalog]);
+
+  const activeRibbonComp = useMemo<MetaCompGuide | null>(() => {
+    if (isLiteBrand) return null;
+    if (localSelectedCompId) {
+      const exactSeq1 = seq1Comps.find(c => c.id === localSelectedCompId);
+      if (exactSeq1) return exactSeq1;
+      const exactLegacy = META_COMPS.find(c => c.id === localSelectedCompId);
+      if (exactLegacy) return exactLegacy;
+    }
+    if (state.guide.compTitle) {
+      const byTitleSeq1 = seq1Comps.find(c => c.title === state.guide.compTitle);
+      if (byTitleSeq1) return byTitleSeq1;
+      const byTitleLegacy = META_COMPS.find(c => c.title === state.guide.compTitle);
+      if (byTitleLegacy) return byTitleLegacy;
+    }
+    return null;
+  }, [isLiteBrand, localSelectedCompId, seq1Comps, state.guide.compTitle]);
+
+  const activeRibbonWorkshop = useMemo<WorkshopLineup | null>(
+    () => (activeRibbonComp ? (workshopByCompId.get(activeRibbonComp.id) ?? null) : null),
+    [activeRibbonComp, workshopByCompId],
+  );
+
+  const effectiveRibbonRound = Math.max(1, Math.min(15, manualRibbonRound ?? roundNo));
+  const isRibbonBossRound = effectiveRibbonRound >= 14 || activeRound?.phase === 'boss' || bossRoundSet.has(effectiveRibbonRound);
+
+  const activeCompPace = useMemo(
+    () => (activeRibbonComp ? getRecommendedPaceForRound(activeRibbonComp, effectiveRibbonRound) : null),
+    [activeRibbonComp, effectiveRibbonRound],
+  );
+
+  const activeCompPhaseIndex = useMemo(() => {
+    if (!activeRibbonComp || activeRibbonComp.phases.length === 0) return 0;
+    const matched = activeCompPace?.activePhaseName
+      ? activeRibbonComp.phases.findIndex(p => p.phaseName === activeCompPace.activePhaseName)
+      : -1;
+    return matched >= 0 ? matched : 0;
+  }, [activeCompPace?.activePhaseName, activeRibbonComp]);
+
+  const activeCompPhase = activeRibbonComp?.phases[activeCompPhaseIndex] ?? activeRibbonComp?.phases[0] ?? null;
+
+  const ribbonBans = useMemo(
+    () => ({
+      bannedCovenants: state.guide.bannedCovenants ?? [],
+      bannedOperators: state.guide.bannedOperators ?? [],
+    }),
+    [state.guide.bannedCovenants, state.guide.bannedOperators],
+  );
+
+  const activeCompBrief = useMemo(
+    () => (activeRibbonComp
+      ? buildStaticCompGuideTacticalBrief({
+          comp: activeRibbonComp,
+          phaseIndex: activeCompPhaseIndex,
+          bans: ribbonBans,
+          evaluation: evaluateCompUnderBans(activeRibbonComp, ribbonBans),
+          catalog: seasonCatalog,
+        })
+      : null),
+    [activeCompPhaseIndex, activeRibbonComp, ribbonBans, seasonCatalog],
+  );
+
+  const { coreCompOps, transCompOps, roundPickOps } = useMemo(() => {
+    type RibbonOpItem = { name: string; tier: string; role?: string; note?: string; isCore: boolean };
+    if (!activeRibbonComp) {
+      return { coreCompOps: [] as RibbonOpItem[], transCompOps: [] as RibbonOpItem[], roundPickOps: [] as RibbonOpItem[] };
+    }
+    const finalPhase = activeRibbonComp.phases[activeRibbonComp.phases.length - 1] ?? activeCompPhase;
+    const curPhase = activeCompPhase ?? finalPhase;
+    const seenCore = new Set<string>();
+    const core: RibbonOpItem[] = [];
+    for (const op of finalPhase?.fieldOperators ?? []) {
+      const clean = normalizeOpName(op.name);
+      if (!clean || seenCore.has(clean)) continue;
+      seenCore.add(clean);
+      core.push({ name: clean, tier: op.tier, role: op.role, note: op.note, isCore: true });
+    }
+    for (const rawName of activeRibbonComp.coverOps ?? []) {
+      const clean = normalizeOpName(rawName);
+      if (!clean || seenCore.has(clean)) continue;
+      seenCore.add(clean);
+      core.push({ name: clean, tier: PRTS_OPERATOR_TIERS[clean] ?? '', isCore: true });
+    }
+    const seenTrans = new Set<string>(seenCore);
+    const trans: RibbonOpItem[] = [];
+    for (const phase of activeRibbonComp.phases) {
+      for (const op of [...phase.fieldOperators, ...phase.benchOperators]) {
+        const clean = normalizeOpName(op.name);
+        if (!clean || seenTrans.has(clean)) continue;
+        seenTrans.add(clean);
+        trans.push({ name: clean, tier: op.tier, note: op.note, isCore: false });
+      }
+    }
+    const seenPick = new Set<string>();
+    const picks: RibbonOpItem[] = [];
+    for (const op of curPhase?.fieldOperators ?? []) {
+      const clean = normalizeOpName(op.name);
+      if (!clean || seenPick.has(clean)) continue;
+      seenPick.add(clean);
+      picks.push({ name: clean, tier: op.tier, role: op.role, note: op.note, isCore: seenCore.has(clean) });
+    }
+    for (const op of curPhase?.benchOperators ?? []) {
+      const clean = normalizeOpName(op.name);
+      if (!clean || seenPick.has(clean)) continue;
+      seenPick.add(clean);
+      picks.push({ name: clean, tier: op.tier, note: op.note, isCore: seenCore.has(clean) });
+    }
+    return {
+      coreCompOps: core,
+      transCompOps: trans.slice(0, 10),
+      roundPickOps: picks.length > 0 ? picks : core,
+    };
+  }, [activeCompPhase, activeRibbonComp]);
+
+  const compDerivedTargetMap = useMemo(() => {
+    const map = new Map<string, ShopTargetEntry>();
+    if (!activeRibbonComp) return map;
+    const derived = deriveCompShopTargets({
+      comp: activeRibbonComp,
+      round: effectiveRibbonRound,
+      workshopLineup: activeRibbonWorkshop,
+      bannedCovenants: ribbonBans.bannedCovenants,
+      bannedOperators: ribbonBans.bannedOperators,
+    });
+    for (const entry of derived) {
+      if (entry.kind !== 'operator') continue;
+      const clean = normalizeOpName(entry.name);
+      if (clean && !map.has(clean)) map.set(clean, entry);
+    }
+    return map;
+  }, [activeRibbonComp, activeRibbonWorkshop, effectiveRibbonRound, ribbonBans]);
+
+  const compDerivedIdSet = useMemo(
+    () => new Set([...compDerivedTargetMap.values()].map(e => e.id)),
+    [compDerivedTargetMap],
+  );
+
+  const liveOwnedStateByOp = useMemo(() => {
+    const map = new Map<string, HudOpCheckState>();
+    for (const unit of [...(selfLineup?.deployed ?? []), ...(selfLineup?.bench ?? [])]) {
+      const clean = normalizeOpName(unit.name);
+      if (!clean) continue;
+      const prev = map.get(clean);
+      if (unit.isGolden) {
+        map.set(clean, 'elite');
+      } else if (prev !== 'elite') {
+        map.set(clean, 'owned');
+      }
+    }
+    return map;
+  }, [selfLineup?.bench, selfLineup?.deployed]);
+
+  const getRibbonOpCheckState = (opName: string): HudOpCheckState => {
+    const clean = normalizeOpName(opName);
+    const key = `${activeRibbonComp?.id || 'global'}:${clean}`;
+    return opChecks[key] ?? liveOwnedStateByOp.get(clean) ?? 'none';
+  };
+
+  const handleCycleRibbonOpCheck = (opName: string, tierHint?: string, isCore = true) => {
+    const clean = normalizeOpName(opName);
+    if (!clean) return;
+    const key = `${activeRibbonComp?.id || 'global'}:${clean}`;
+    const cur = getRibbonOpCheckState(clean);
+    const next: HudOpCheckState = cur === 'none' ? 'owned' : cur === 'owned' ? 'elite' : 'none';
+    setOpChecks((prev) => {
+      const updated = { ...prev, [key]: next };
+      if (!previewState) {
+        try {
+          localStorage.setItem(HUD_V2_OP_CHECKS_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // ignore storage errors
+        }
+      }
+      return updated;
+    });
+    if (!previewState) {
+      const derived = compDerivedTargetMap.get(clean);
+      const catalogOp = seasonCatalog.operatorByName.get(clean);
+      const tierInfo = parseTierBadge(tierHint, clean);
+      const candidate: ShopTargetEntry = derived ?? {
+        id: catalogOp?.charId || `op:${clean}`,
+        kind: 'operator',
+        name: clean,
+        tier: catalogOp?.tier ?? tierInfo.num,
+        mode: isCore ? 'key' : 'track',
+      };
+      if (next === 'elite') {
+        removeOrMuteShopTarget(candidate, {
+          matchKey,
+          isCompDerived: compDerivedIdSet.has(candidate.id),
+          compId: activeRibbonComp?.id,
+        });
+      } else {
+        toggleShopTargetEntry(candidate, {
+          matchKey,
+          compDerivedIds: compDerivedIdSet,
+          isCurrentlyActive: false,
+          compId: activeRibbonComp?.id,
+        });
+      }
+      setStorageTick(t => t + 1);
+    }
+  };
+
+  // Ghost drag: close left popover and force passthrough immediately when dragging operator
+  useEffect(() => {
+    if (!isRibbonV2) return;
+    if (isGhostDrag && leftMenuOpen) {
+      setLeftMenuOpen(false);
+    }
+    if (!previewState && !isSafeGpu && hudApi?.setPassthrough && isGhostDrag) {
+      void hudApi.setPassthrough(true);
+    }
+  }, [hudApi, isGhostDrag, isRibbonV2, isSafeGpu, leftMenuOpen, previewState]);
+
+  // Esc closes popover or expanded card in HUD 2.0
+  useEffect(() => {
+    if (!isRibbonV2 || (!leftMenuOpen && !ribbonExpanded)) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (leftMenuOpen) {
+          setLeftMenuOpen(false);
+        } else if (pickerOpen) {
+          setPickerOpen(false);
+        } else if (ribbonExpanded) {
+          setRibbonExpanded(false);
+        }
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!leftMenuOpen) return;
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.d-hud-v2-pop-anchor')) {
+        setLeftMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [isRibbonV2, leftMenuOpen, pickerOpen, ribbonExpanded]);
+
+  // HUD 2.0 dynamic window height/width sync + hit-tested passthrough
+  useEffect(() => {
+    if (!isRibbonV2 || previewState || isSafeGpu || !hudApi || !state.open) return;
+    lastRibbonSizeKeyRef.current = '';
+
+    const isInsideInteractive = (pt: { x: number; y: number } | null): boolean => {
+      if (!pt || isGhostDrag) return false;
+      if (isHudPointInsideRect(pt.x, pt.y, ribbonRef.current?.getBoundingClientRect(), 2)) return true;
+      if (leftMenuOpen && isHudPointInsideRect(pt.x, pt.y, leftPopoverRef.current?.getBoundingClientRect(), 2)) return true;
+      if (ribbonExpanded && isHudPointInsideRect(pt.x, pt.y, cardRef.current?.getBoundingClientRect(), 2)) return true;
+      return false;
+    };
+
+    const syncRibbonBoundsAndHit = () => {
+      const rRect = ribbonRef.current?.getBoundingClientRect();
+      const pRect = leftMenuOpen ? leftPopoverRef.current?.getBoundingClientRect() : null;
+      const cRect = ribbonExpanded ? cardRef.current?.getBoundingClientRect() : null;
+      if (hasNativeContentHeight && rRect && rRect.height > 0) {
+        let targetH = Math.max(32, Math.ceil(rRect.height + 6));
+        let targetW = Math.max(340, Math.ceil(rRect.width + 16));
+        if (leftMenuOpen) {
+          targetH = Math.max(targetH, Math.ceil(Math.max(rRect.bottom, pRect?.bottom ?? 202) + 12), 204);
+          targetW = Math.max(targetW, Math.ceil(Math.max(rRect.width, pRect?.width ?? 180) + 20), 360);
+        }
+        if (ribbonExpanded) {
+          targetH = Math.max(targetH, Math.ceil(Math.max(rRect.bottom, cRect?.bottom ?? 438) + 10), 420);
+          targetW = Math.max(targetW, Math.ceil(Math.max(rRect.width, cRect?.width ?? 396) + 20), 416);
+        }
+        const clampedW = Math.max(320, Math.min(760, targetW));
+        const clampedH = Math.max(28, Math.min(490, targetH));
+        const key = `${clampedW}x${clampedH}`;
+        if (key !== lastRibbonSizeKeyRef.current) {
+          lastRibbonSizeKeyRef.current = key;
+          void hudApi.setContentHeight!({ height: clampedH, width: clampedW, ribbon: true });
+        }
+      }
+      if (!manualLockedRef.current && hasNativePassthrough) {
+        const pass = isGhostDrag || !isInsideInteractive(lastMouseClientRef.current);
+        engageAutoPassthrough(pass);
+      }
+    };
+
+    syncRibbonBoundsAndHit();
+    const rafId = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame(() => syncRibbonBoundsAndHit())
+      : 0;
+
+    const onMouseMove = (event: MouseEvent) => {
+      lastMouseClientRef.current = { x: event.clientX, y: event.clientY };
+      if (manualLockedRef.current) return;
+      engageAutoPassthrough(isGhostDrag || !isInsideInteractive(lastMouseClientRef.current));
+    };
+
+    const onMouseLeave = () => {
+      if (manualLockedRef.current) return;
+      lastMouseClientRef.current = null;
+      engageAutoPassthrough(true);
+    };
+
+    window.addEventListener('mousemove', onMouseMove, true);
+    document.addEventListener('mouseleave', onMouseLeave);
+
+    const ro = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => syncRibbonBoundsAndHit())
+      : null;
+    if (ro) {
+      if (ribbonRef.current) ro.observe(ribbonRef.current);
+      if (cardRef.current) ro.observe(cardRef.current);
+      if (leftPopoverRef.current) ro.observe(leftPopoverRef.current);
+    }
+
+    return () => {
+      if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+      window.removeEventListener('mousemove', onMouseMove, true);
+      document.removeEventListener('mouseleave', onMouseLeave);
+      ro?.disconnect();
+    };
+  }, [
+    dock,
+    hasNativeContentHeight,
+    hasNativePassthrough,
+    hudApi,
+    isGhostDrag,
+    isRibbonV2,
+    isSafeGpu,
+    leftMenuOpen,
+    pickerOpen,
+    previewState,
+    ribbonExpanded,
+    ribbonTab,
+    state.open,
+  ]);
+
+  // Sync left 4-teammate companion bars directly from HUD 2.0 (keeps Lite & live pref switches instant)
+  useEffect(() => {
+    if (!isRibbonV2 || previewState || !gameOverlayApi?.syncCompanions) return;
+    const companionPayload = buildHudCompanionOverlayData({
+      parsed,
+      mode: leftMode,
+      style: leftStyle,
+      themeId,
+    });
+    const sig = JSON.stringify(companionPayload);
+    if (sig === lastRibbonCompanionSigRef.current) return;
+    lastRibbonCompanionSigRef.current = sig;
+    void gameOverlayApi.syncCompanions(companionPayload)?.catch(() => {});
+  }, [gameOverlayApi, isRibbonV2, leftMode, leftStyle, parsed, previewState, themeId]);
+
+  const handleSelectDock = (nextDock: HudDockPosition) => {
+    setLocalDock(nextDock);
+    void hudApi?.setDock?.(nextDock);
+  };
+
+  const handleSelectLeftMode = (nextMode: HudLeftCompanionMode) => {
+    setLocalLeftMode(nextMode);
+    setLeftMenuOpen(false);
+    void hudApi?.setCompanionPrefs?.({ leftMode: nextMode });
+  };
+
+  const handleToggleLeftStyle = () => {
+    const nextStyle: HudLeftCompanionStyle = leftStyle === 'minimal' ? 'frosted' : 'minimal';
+    setLocalLeftStyle(nextStyle);
+    void hudApi?.setCompanionPrefs?.({ leftStyle: nextStyle });
+  };
+
+  const handleCycleAlpha = () => {
+    const nextIdx = (alphaIndex + 1) % HUD_V2_ALPHA_STEPS.length;
+    setLocalAlphaIndex(nextIdx);
+    void hudApi?.setCompanionPrefs?.({ alphaIndex: nextIdx });
+  };
+
+  const handleStepRibbonRound = (delta: number) => {
+    const nextRound = Math.max(1, Math.min(15, effectiveRibbonRound + delta));
+    setManualRibbonRound(nextRound);
+    void hudApi?.dispatchAction?.({ type: 'set-round', round: nextRound });
+  };
+
+  const handleJumpRibbonRound = (targetRound: number) => {
+    const nextRound = Math.max(1, Math.min(15, targetRound));
+    setManualRibbonRound(nextRound);
+    void hudApi?.dispatchAction?.({ type: 'set-round', round: nextRound });
+  };
+
+  const handlePickRibbonComp = (comp: MetaCompGuide) => {
+    setLocalSelectedCompId(comp.id);
+    setPickerOpen(false);
+    setPickerQuery('');
+    void hudApi?.dispatchAction?.({ type: 'select-comp', compId: comp.id });
+  };
+
+  const ribbonOpChips = useMemo(() => {
+    if (isLiteBrand) return [];
+    const fromRound = roundPickOps.slice(0, 3).map(o => o.name);
+    if (fromRound.length > 0) return fromRound;
+    const fromGuide = (state.guide.suggestedOperators ?? []).map(normalizeOpName).filter(Boolean).slice(0, 3);
+    if (fromGuide.length > 0) return fromGuide;
+    return trackedOps.slice(0, 3).map(o => o.name);
+  }, [isLiteBrand, roundPickOps, state.guide.suggestedOperators, trackedOps]);
+
+  const filteredPickerComps = useMemo(() => {
+    if (!pickerOpen) return [];
+    const q = pickerQuery.trim().toLowerCase();
+    if (!q) return seq1Comps.slice(0, 40);
+    return seq1Comps.filter(c => {
+      if (c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q)) return true;
+      if (c.covenants.some(cv => cv.toLowerCase().includes(q))) return true;
+      return c.phases.some(p =>
+        p.fieldOperators.some(o => o.name.toLowerCase().includes(q))
+        || p.benchOperators.some(o => o.name.toLowerCase().includes(q)),
+      );
+    }).slice(0, 40);
+  }, [pickerOpen, pickerQuery, seq1Comps]);
+
+  const ribbonBoardCells = useMemo(() => {
+    if (!activeRibbonComp) return [] as Array<{ key: string; op: string | null; high: boolean; pos: string }>;
+    const highOps: string[] = [];
+    const groundOps: string[] = [];
+    const seen = new Set<string>();
+    const addOp = (rawName: string) => {
+      const clean = normalizeOpName(rawName);
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      const entry = seasonCatalog.operatorByName.get(clean);
+      if (entry?.elevation === 'high') highOps.push(clean);
+      else groundOps.push(clean);
+    };
+    const firstForm = activeRibbonWorkshop
+      ? Object.values(activeRibbonWorkshop.mapPositions ?? {}).flat()[0]
+      : null;
+    if (firstForm && firstForm.placements.length > 0) {
+      for (const pl of [...firstForm.placements].sort((a, b) => a.order - b.order)) {
+        addOp(pl.opId);
+      }
+    }
+    const finalPhase = activeRibbonComp.phases[activeRibbonComp.phases.length - 1] ?? activeCompPhase;
+    for (const op of finalPhase?.fieldOperators ?? []) addOp(op.name);
+    for (const op of finalPhase?.benchOperators ?? []) addOp(op.name);
+
+    return [
+      ...Array.from({ length: 4 }, (_, i) => ({
+        key: `H${i + 1}`,
+        op: highOps[i] ?? null,
+        high: true,
+        pos: `高台 ${i + 1}`,
+      })),
+      ...Array.from({ length: 4 }, (_, i) => ({
+        key: `G${i + 1}`,
+        op: groundOps[i] ?? null,
+        high: false,
+        pos: `地面 ${i + 1}`,
+      })),
+    ];
+  }, [activeCompPhase, activeRibbonComp, activeRibbonWorkshop, seasonCatalog]);
+
+  const ribbonRoundTimeline = useMemo(() => {
+    if (!activeRibbonComp) return [] as Array<{ round: number; text: string }>;
+    if (activeRibbonComp.roundPace.length > 0) {
+      const compact: Array<{ round: number; text: string }> = [];
+      let prevAction = '';
+      for (const step of activeRibbonComp.roundPace) {
+        const clean = stripDerivedPrefix(step.action);
+        if (!clean || clean === prevAction) continue;
+        prevAction = clean;
+        compact.push({ round: step.round, text: `${step.tier}本 · ${clean}` });
+      }
+      if (compact.length > 0) return compact.slice(0, 8);
+    }
+    return activeRibbonComp.phases.map((p, idx) => ({
+      round: idx === 0 ? 1 : idx === 1 ? 6 : idx === 2 ? 10 : 14,
+      text: `${p.phaseName} (${p.shopTier})：${stripDerivedPrefix(p.keyActions[0] || p.covenantTarget)}`,
+    }));
+  }, [activeRibbonComp]);
+
+  const ribbonEquipItems = useMemo(() => {
+    if (!activeRibbonComp) return [] as Array<{ key: string; opName: string; eqName: string; trapId?: string; tip: string }>;
+    const out: Array<{ key: string; opName: string; eqName: string; trapId?: string; tip: string }> = [];
+    const seen = new Set<string>();
+    for (const item of activeCompBrief?.featuredLoadouts ?? []) {
+      if (item.kind === 'equip') {
+        const k = `eq:${item.name}:${item.holderOp || ''}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({
+          key: k,
+          opName: item.holderOp ? normalizeOpName(item.holderOp) : '',
+          eqName: item.name,
+          trapId: item.trapId,
+          tip: stripDerivedPrefix(item.summary || `${item.covenant || item.category}`),
+        });
+      } else {
+        const k = `tr:${item.id}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({
+          key: k,
+          opName: item.recipients[0] ? normalizeOpName(item.recipients[0]) : '',
+          eqName: `${item.baseEquipName}→${item.targetCovenant}`,
+          trapId: item.baseTrapId,
+          tip: item.freeSources.length > 0 ? `免费源：${item.freeSources.slice(0, 2).join('/')}` : '转职合成',
+        });
+      }
+    }
+    if (out.length === 0) {
+      const names = extractCanonicalEquipNamesFromTexts(activeRibbonComp.equipmentTips);
+      for (const eqName of names.slice(0, 6)) {
+        out.push({
+          key: `fb:${eqName}`,
+          opName: coreCompOps[0]?.name ?? '',
+          eqName,
+          tip: '阵容核心推荐装备',
+        });
+      }
+    }
+    return out.slice(0, 8);
+  }, [activeCompBrief?.featuredLoadouts, activeRibbonComp, coreCompOps]);
+
+  if (isRibbonV2) {
+    const ribbonLevelNum = parsed ? liveShopLevel : (activeCompPace?.recommendedTier ?? (effectiveRibbonRound >= 13 ? 6 : effectiveRibbonRound >= 10 ? 5 : 4));
+    const ribbonRoundLabel = isRibbonBossRound
+      ? `R${String(effectiveRibbonRound).padStart(2, '0')}·BOSS`
+      : `R${String(effectiveRibbonRound).padStart(2, '0')}·${ribbonLevelNum}本`;
+    const coreOwnedCount = coreCompOps.filter(o => getRibbonOpCheckState(o.name) !== 'none').length;
+    const missingCoreNames = coreCompOps
+      .filter(o => getRibbonOpCheckState(o.name) === 'none')
+      .map(o => o.name);
+    const effectiveTabV2: HudRibbonTab = isLiteBrand
+      ? (ribbonTab === 'telem' ? 'telem' : 'intel')
+      : (ribbonTab === 'intel' ? 'round' : ribbonTab);
+
+    const renderOpSquareCard = (op: { name: string; tier: string; isCore: boolean }) => {
+      const checkState = getRibbonOpCheckState(op.name);
+      const checkSym = checkState === 'elite' ? '★' : checkState === 'owned' ? '✓' : '+';
+      const avatar = getPrimaryOperatorAvatar(op.name);
+      const tierInfo = parseTierBadge(op.tier, op.name);
+      return (
+        <button
+          key={`hud2-op-${op.name}`}
+          type="button"
+          className="d-hud-v2-op-card"
+          data-state={checkState}
+          onClick={() => handleCycleRibbonOpCheck(op.name, op.tier, op.isCore)}
+          title={`${op.name}：点击打卡 未拿(+) → 已拿(✓) → 精锐(★)，联动商店描框`}
+        >
+          <div className="d-hud-v2-op-imgwrap">
+            {avatar ? (
+              <img src={avatar} alt={op.name} loading="lazy" decoding="async" />
+            ) : (
+              <span style={{ fontSize: '10px', fontWeight: 800 }}>{op.name.slice(0, 2)}</span>
+            )}
+            <span className="d-hud-v2-op-check">{checkSym}</span>
+            {tierInfo.label && <span className="d-hud-v2-op-tier">{tierInfo.label}</span>}
+          </div>
+          <span className="d-hud-v2-op-name">{op.name}</span>
+        </button>
+      );
+    };
+
+    const renderTelemSection = () => {
+      const bossBySeat = new Map(bossTeamData.rows.map(r => [r.seat, r]));
+      const seatsToRender = leakData.cards.length > 0
+        ? leakData.cards.map(r => r.seat)
+        : bossTeamData.rows.map(r => r.seat);
+      const leakBySeat = new Map(leakData.cards.map(r => [r.seat, r]));
+      return (
+        <>
+          <div className="d-hud-v2-sec-head">
+            <span>{soloMode ? '单人战况 & 首领 DPS' : '四席漏兜 & 首领 DPS（同源口径）'}</span>
+            <button
+              type="button"
+              className="d-hud-v2-tool-btn"
+              onClick={() => setLeakCumulative(v => !v)}
+            >
+              {leakCumulative ? '口径:累计' : `口径:R${String(leakSelectedRound).padStart(2, '0')}`}
+            </button>
+          </div>
+          {seatsToRender.length > 0 ? (
+            seatsToRender.map((seat) => {
+              const lk = leakBySeat.get(seat);
+              const bs = bossBySeat.get(seat);
+              const isSelf = seat === selfSeat;
+              const seatColor = resolveSeatChartColor(chart, seat, isSelf);
+              const isKo = Boolean(
+                bs?.eliminated
+                || (parsed && (parsed.eliminated[seat] !== undefined || (parsed.hp[seat] !== undefined && parsed.hp[seat] <= 0))),
+              );
+              const dmg = bs?.damage ?? 0;
+              const hasTeamBossDps = bossTeamData.teamTotal > 0;
+              const sharePct = bs && hasTeamBossDps ? Math.round(bs.sharePct) : 0;
+              const barPct = hasTeamBossDps
+                ? (dmg > 0 ? Math.min(100, Math.max(6, sharePct * 2.1)) : 0)
+                : lk && lk.leaked > 0
+                  ? Math.min(100, lk.leaked * 22)
+                  : lk && lk.assisted > 0
+                    ? Math.min(100, Math.max(14, lk.assisted * 18))
+                    : 0;
+              const displayName = parsed ? seatDisplayText(seat, parsed) : `${seat}席`;
+              return (
+                <div key={`v2-telem-${seat}`} className={`d-hud-v2-telem-row${isKo ? ' is-ko' : ''}`}>
+                  <div className="d-hud-v2-telem-top">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
+                      <span>{seat}席{isSelf ? ' ★' : ''} · {displayName}</span>
+                      {isKo && (
+                        <span style={{ flex: 'none', fontSize: '9px', padding: '0 4px', borderRadius: '3px', background: 'rgba(148, 163, 184, 0.2)', color: 'var(--hud2-muted)' }}>
+                          已淘汰
+                        </span>
+                      )}
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      {lk && (!isKo || lk.leaked > 0 || lk.assisted > 0) && (
+                        <span style={{ color: lk.leaked > 0 ? '#fda4af' : lk.assisted > 0 ? '#6ee7b7' : 'var(--hud2-muted)' }}>
+                          {lk.leaked > 0 ? `漏-${lk.leaked}` : lk.assisted > 0 ? `兜+${lk.assisted}` : '稳守'}
+                        </span>
+                      )}
+                      {hasTeamBossDps && (
+                        <span style={{ fontFamily: 'var(--font-mono)', color: dmg > 0 ? seatColor : 'var(--hud2-muted)' }}>
+                          {dmg > 0 ? `${formatHudCnNumber(dmg)} (${sharePct}%)` : '0 (0%)'}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="d-hud-v2-meter">
+                    <div
+                      className="d-hud-v2-fill"
+                      style={{
+                        width: `${barPct}%`,
+                        background: hasTeamBossDps ? seatColor : (lk && lk.leaked > 0 ? 'var(--hud2-danger)' : 'var(--hud2-ok)'),
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <div className="d-hud-v2-empty">等待实时战报接入 · 开局后自动同步 4 席漏兜与首领 DPS</div>
+          )}
+          {opRows.length > 0 && (
+            <>
+              <div className="d-hud-v2-sec-head" style={{ marginTop: '2px' }}>
+                <span>首领干员输出排行（前 6）</span>
+                <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--hud2-accent)' }}>
+                  总伤 {formatTelemetryTotal(liveTelemetryTotal || bossTeamData.teamTotal)}
+                </span>
+              </div>
+              {opRows.slice(0, 6).map((op) => (
+                <div key={`v2-opdps-${op.key}`} className="d-hud-v2-telem-row">
+                  <div className="d-hud-v2-telem-top">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
+                      <CompactOperatorBadge charId={op.charId} name={op.name} />
+                      {op.owner && <span style={{ fontSize: '9px', color: 'var(--hud2-muted)' }}>{op.owner}</span>}
+                    </span>
+                    <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--hud2-accent)' }}>
+                      {formatTelemetryTotal(op.damage)}
+                      {op.dps ? ` · ${formatTelemetryRate(op.dps)}` : ''}
+                    </span>
+                  </div>
+                  <div className="d-hud-v2-meter">
+                    <div
+                      className="d-hud-v2-fill"
+                      style={{
+                        width: `${Math.min(100, Math.max(6, (op.damage / maxOpDamage) * 100))}%`,
+                        background: op.seat ? resolveSeatChartColor(chart, op.seat, Boolean(op.isSelf)) : 'var(--hud2-accent)',
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
+        </>
+      );
+    };
+
+    const renderWaveForecast = () => {
+      if (waveDisplayRows.length === 0) return null;
+      return (
+        <>
+          <div className="d-hud-v2-sec-head" style={{ marginTop: '2px' }}>
+            <span>下两波敌情预警</span>
+            <span>{spawnIsNext ? `下波 R${String(spawnRound).padStart(2, '0')}` : `本波 R${String(spawnRound).padStart(2, '0')}`}</span>
+          </div>
+          <div className="d-hud-v2-wave-list">
+            {waveDisplayRows.slice(0, 2).map((w) => (
+              <div key={w.key} className="d-hud-v2-wave-row">
+                <span className={`d-hud-v2-wave-badge${w.isBossWave ? ' is-boss' : ''}`}>{w.badgeText}</span>
+                <div className="d-hud-v2-wave-enemies">
+                  {w.enemies.slice(0, 4).map((sp) => (
+                    <span key={`${w.key}-${sp.id}-${sp.name}`} className="d-hud-v2-enemy-chip">
+                      <EnemyAvatar id={sp.id} size={14} />
+                      <span>{sp.name}</span>
+                      {sp.count !== null && <b style={{ color: 'var(--hud2-accent)' }}>×{sp.count}</b>}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      );
+    };
+
+    return (
+      <div
+        className="d-hud-v2-root"
+        data-hud-version="v2"
+        data-theme={themeId}
+        data-brand={isLiteBrand ? 'lite' : 'full'}
+        data-dock={dock}
+      >
+        {/* Layer 1: Ultra-Thin Top Edge Ribbon (28px, flush top, zero hover auto-expand) */}
+        <div
+          ref={ribbonRef}
+          className={`d-hud-v2-ribbon${isGhostDrag ? ' is-ghost-drag' : ''}`}
+          data-testid="hud-v2-ribbon"
+          data-dock={dock}
+        >
+          <span className="d-hud-v2-brand">{isLiteBrand ? 'LITE' : 'PRTS'}</span>
+          <span className="d-hud-v2-round-step">
+            {!isLiteBrand && (
+              <button
+                type="button"
+                className="d-hud-v2-mini-arrow"
+                aria-label="上一回合"
+                onClick={() => handleStepRibbonRound(-1)}
+              >
+                ◀
+              </button>
+            )}
+            <span>{ribbonRoundLabel}</span>
+            {!isLiteBrand && (
+              <button
+                type="button"
+                className="d-hud-v2-mini-arrow"
+                aria-label="下一回合"
+                onClick={() => handleStepRibbonRound(1)}
+              >
+                ▶
+              </button>
+            )}
+          </span>
+
+          {!isLiteBrand && (
+            <button
+              type="button"
+              className={`d-hud-v2-comp-name${activeRibbonComp ? '' : ' is-unpicked'}`}
+              title={activeRibbonComp ? `${activeRibbonComp.title}（点击换阵）` : '尚未锁定阵容，点击选择序列 I 阵容'}
+              onClick={() => {
+                setLeftMenuOpen(false);
+                setRibbonExpanded(true);
+                setPickerOpen(true);
+              }}
+            >
+              {activeRibbonComp ? activeRibbonComp.title : '未锁阵·点右选阵'}
+            </button>
+          )}
+
+          {!isLiteBrand && ribbonOpChips.length > 0 && (
+            <span className="d-hud-v2-op-chips">
+              {ribbonOpChips.map((opName, idx) => {
+                const avatar = getPrimaryOperatorAvatar(opName);
+                return (
+                  <span
+                    key={`rib-op-${opName}`}
+                    className={`d-hud-v2-op-chip${idx === 0 ? ' is-key' : ''}`}
+                    title={`本回合优先拿牌：${opName}`}
+                  >
+                    {avatar && <img src={avatar} alt="" />}
+                    <span>{opName}</span>
+                  </span>
+                );
+              })}
+            </span>
+          )}
+
+          {/* Anchored [左标:... ▾] 5-Option Popover */}
+          <span className="d-hud-v2-pop-anchor">
+            <button
+              type="button"
+              className={`d-hud-v2-btn${leftMode !== 'off' ? ' is-on' : ''}${leftMenuOpen ? ' is-menu-open' : ''}`}
+              data-testid="hud-v2-left-mode-btn"
+              aria-expanded={leftMenuOpen}
+              onClick={() => setLeftMenuOpen(v => !v)}
+            >
+              {HUD_V2_LEFT_MODE_LABELS[leftMode]}
+            </button>
+            {leftMenuOpen && (
+              <div
+                ref={leftPopoverRef}
+                className="d-hud-v2-left-popover"
+                data-testid="hud-v2-left-mode-popover"
+                role="menu"
+              >
+                {HUD_V2_LEFT_MODE_OPTIONS.map((opt) => {
+                  const isCur = opt.key === leftMode;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isCur}
+                      className={`d-hud-v2-lmp-opt${isCur ? ' is-cur' : ''}`}
+                      onClick={() => handleSelectLeftMode(opt.key)}
+                    >
+                      <span>{isCur ? '● ' : ''}{opt.title}</span>
+                      <span className="d-hud-v2-lmp-sub">{opt.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </span>
+
+          {gameOverlayApi && !isOverlaySafeGpu && (
+            <button
+              type="button"
+              className={`d-hud-v2-btn${shopOverlayEnabled ? ' is-on' : ''}`}
+              title={shopOverlayEnabled ? '商店描框已开启（点击关闭）' : '商店描框已关闭（点击开启）'}
+              onClick={() => void gameOverlayApi.updatePrefs({ enabled: !shopOverlayEnabled })}
+            >
+              {shopOverlayEnabled ? '⊕描框' : '描框关'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`d-hud-v2-expand-btn${ribbonExpanded ? ' is-open' : ''}`}
+            data-testid="hud-v2-expand-btn"
+            aria-expanded={ribbonExpanded}
+            onClick={() => {
+              setLeftMenuOpen(false);
+              setRibbonExpanded(v => !v);
+            }}
+          >
+            {ribbonExpanded ? '收起面板 ▴' : (isLiteBrand ? '战报/详情 ▾' : '阵容/详情 ▾')}
+          </button>
+
+          {!previewState && hudApi && (
+            <button
+              type="button"
+              className="d-hud-v2-close-btn"
+              title="关闭顶边悬浮丝带"
+              aria-label="关闭悬浮窗"
+              onClick={() => void hudApi.setOpen(false)}
+            >
+              <X size={11} />
+            </button>
+          )}
+        </div>
+
+        {/* Layer 3: ~396px Expanded Tactical Card */}
+        {ribbonExpanded && (
+          <section
+            ref={cardRef}
+            className={`d-hud-v2-card${isGhostDrag ? ' is-ghost-drag' : ''}`}
+            data-testid="hud-v2-card"
+            data-dock={dock}
+            style={{ opacity: HUD_V2_ALPHA_STEPS[alphaIndex] ?? 1 }}
+          >
+            <div className="d-hud-v2-card-topbar">
+              {!isLiteBrand ? (
+                <button
+                  type="button"
+                  className="d-hud-v2-comp-switch"
+                  data-testid="hud-v2-comp-switch"
+                  onClick={() => setPickerOpen(v => !v)}
+                  title="点击搜索或切换序列 I 阵容"
+                >
+                  <span className="d-hud-v2-comp-switch-title">
+                    {activeRibbonComp ? activeRibbonComp.title : '选择序列 I 阵容'}
+                  </span>
+                  <span>⇄ 换阵</span>
+                </button>
+              ) : (
+                <span className="d-hud-v2-lite-head">卫戍战报仪 · 实时态势</span>
+              )}
+
+              <div className="d-hud-v2-tools">
+                <button
+                  type="button"
+                  className="d-hud-v2-tool-btn"
+                  title="切换顶边丝带停靠位置（顶中 / 顶右 / 顶左）"
+                  onClick={() => {
+                    const nextIdx = (HUD_V2_DOCK_CYCLE.indexOf(dock) + 1) % HUD_V2_DOCK_CYCLE.length;
+                    handleSelectDock(HUD_V2_DOCK_CYCLE[nextIdx]);
+                  }}
+                >
+                  {HUD_V2_DOCK_LABELS[dock]}
+                </button>
+                <button
+                  type="button"
+                  className={`d-hud-v2-tool-btn${leftStyle === 'frosted' ? ' is-active' : ''}`}
+                  title="切换左侧 4 队友伴生条样式（极简半透 / 磨砂卡片）"
+                  onClick={handleToggleLeftStyle}
+                >
+                  {leftStyle === 'frosted' ? '磨砂' : '半透'}
+                </button>
+                <button
+                  type="button"
+                  className="d-hud-v2-tool-btn"
+                  title="切换展开卡不透明度（100% / 86% / 72%）"
+                  onClick={handleCycleAlpha}
+                >
+                  {Math.round((HUD_V2_ALPHA_STEPS[alphaIndex] ?? 1) * 100)}%
+                </button>
+                <button
+                  type="button"
+                  className="d-hud-v2-tool-btn"
+                  title="切换四套终端主题"
+                  onClick={() => {
+                    const next = nextTerminalTheme(themeId);
+                    setThemeId(next);
+                    if (!previewState) applyDesktopTheme(next);
+                  }}
+                >
+                  主题
+                </button>
+                {hudApi?.expandDrawer && (
+                  <button
+                    type="button"
+                    className="d-hud-v2-tool-btn"
+                    title="切回主窗查看完整攻略与战报"
+                    onClick={() => void hudApi.expandDrawer!()}
+                  >
+                    主窗
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="d-hud-v2-tool-btn"
+                  onClick={() => setRibbonExpanded(false)}
+                >
+                  ▴ 收起
+                </button>
+              </div>
+            </div>
+
+            {/* Inline Comp Switcher Sheet (Full Mode Only) */}
+            {!isLiteBrand && pickerOpen && (
+              <div className="d-hud-v2-picker" data-testid="hud-v2-comp-picker">
+                <div className="d-hud-v2-picker-row">
+                  <input
+                    type="text"
+                    className="d-hud-v2-picker-input"
+                    value={pickerQuery}
+                    onChange={(e) => setPickerQuery(e.target.value)}
+                    placeholder="搜索序列 I 阵容 / 盟约 / 核心干员…"
+                  />
+                  <button
+                    type="button"
+                    className="d-hud-v2-picker-ocr"
+                    onClick={() => void hudApi?.dispatchAction?.({ type: 'scan-covenant' })}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <Camera size={11} /> 扫盟约
+                  </button>
+                </div>
+                {(ribbonBans.bannedCovenants.length > 0 || ribbonBans.bannedOperators.length > 0) && (
+                  <div className="d-hud-v2-picker-bans">
+                    <span>已禁：</span>
+                    {ribbonBans.bannedCovenants.slice(0, 4).map(c => <span key={`bc-${c}`}>{c}</span>)}
+                    {ribbonBans.bannedOperators.slice(0, 3).map(o => <span key={`bo-${o}`}>{o}</span>)}
+                  </div>
+                )}
+                <div className="d-hud-v2-picker-list">
+                  {filteredPickerComps.map((comp) => {
+                    const isCur = activeRibbonComp?.id === comp.id;
+                    const finalOps = comp.phases[comp.phases.length - 1]?.fieldOperators.slice(0, 4).map(o => o.name).join('/') || '';
+                    return (
+                      <button
+                        key={comp.id}
+                        type="button"
+                        className={`d-hud-v2-picker-item${isCur ? ' is-cur' : ''}`}
+                        onClick={() => handlePickRibbonComp(comp)}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div className="d-hud-v2-picker-title">{comp.title}</div>
+                          <div className="d-hud-v2-picker-meta">
+                            {comp.strategist} · {comp.covenants.slice(0, 2).join('/')}
+                            {finalOps ? ` · ${finalOps}` : ''}
+                          </div>
+                        </div>
+                        <span className="d-hud-v2-picker-badge">{isCur ? '当前' : '切换'}</span>
+                      </button>
+                    );
+                  })}
+                  {filteredPickerComps.length === 0 && (
+                    <div className="d-hud-v2-empty">未匹配到序列 I 阵容，请更换关键词</div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Direct Tabs */}
+            <div className={`d-hud-v2-tabs${isLiteBrand ? ' is-lite' : ''}`} role="tablist">
+              {isLiteBrand ? (
+                <>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveTabV2 === 'intel'}
+                    className={`d-hud-v2-tab${effectiveTabV2 === 'intel' ? ' is-active' : ''}`}
+                    onClick={() => setRibbonTab('intel')}
+                  >
+                    牌池·出怪
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveTabV2 === 'telem'}
+                    className={`d-hud-v2-tab${effectiveTabV2 === 'telem' ? ' is-active' : ''}`}
+                    onClick={() => setRibbonTab('telem')}
+                  >
+                    漏兜·DPS
+                  </button>
+                </>
+              ) : (
+                ([
+                  ['round', '本回合跟打'],
+                  ['roster', '完整阵容'],
+                  ['equip', '出装'],
+                  ['board', '站位·全程'],
+                  ['telem', '漏兜·DPS'],
+                ] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveTabV2 === key}
+                    className={`d-hud-v2-tab${effectiveTabV2 === key ? ' is-active' : ''}`}
+                    onClick={() => setRibbonTab(key)}
+                  >
+                    {label}
+                  </button>
+                ))
+              )}
+            </div>
+
+            {/* Tab Content Body */}
+            <div className="d-hud-v2-body">
+              {effectiveTabV2 === 'intel' && isLiteBrand && (
+                <>
+                  {trackedOps.length > 0 ? (
+                    <>
+                      <div className="d-hud-v2-sec-head">
+                        <span>牌池追踪干员（{liveShopLevel}本）</span>
+                        <span>实时余量 / 单刷概率</span>
+                      </div>
+                      {trackedOps.map((op) => {
+                        const odds = parsed?.deckPool ? computeOperatorOdds(parsed.deckPool, op, liveShopLevel) : null;
+                        return (
+                          <div key={`lite-op-${op.charId}-${op.tier}`} className="d-hud-v2-telem-row">
+                            <div className="d-hud-v2-telem-top">
+                              <CompactOperatorBadge charId={op.charId} name={op.name} />
+                              <span style={{ fontFamily: 'var(--font-mono)', color: op.remaining === 0 ? 'var(--hud2-danger)' : 'var(--hud2-accent)' }}>
+                                余 {op.remaining}/{op.totalCopies}
+                                {odds && odds.perRollProb > 0 ? ` · ${fmtHudPct(odds.perRollProb)}` : ''}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    <div className="d-hud-v2-empty">
+                      {waveDisplayRows.length > 0 ? '等待对局牌池余量快照接入…' : '等待对局牌池与出怪预告接入…'}
+                    </div>
+                  )}
+                  {renderWaveForecast()}
+                </>
+              )}
+
+              {effectiveTabV2 === 'round' && !isLiteBrand && (
+                activeRibbonComp ? (
+                  <>
+                    <div className="d-hud-v2-pace">
+                      <b>R{String(effectiveRibbonRound).padStart(2, '0')} 节奏要点：</b>
+                      {stripDerivedPrefix(
+                        activeCompPace?.currentAction
+                        || state.guide.paceTip
+                        || activeRibbonComp.strategistTip
+                        || '按当前商店等级稳步搜核心牌',
+                      )}
+                    </div>
+                    <div className="d-hud-v2-sec-head">
+                      <span>本回合重点搜牌（点头像打卡联动商店描框）</span>
+                      <span style={{ color: 'var(--hud2-accent)' }}>
+                        核心进度 {coreOwnedCount}/{coreCompOps.length}
+                      </span>
+                    </div>
+                    <div className="d-hud-v2-op-grid">
+                      {roundPickOps.slice(0, 8).map(renderOpSquareCard)}
+                    </div>
+                    {renderWaveForecast()}
+                    {waveDisplayRows.length === 0 && activeCompPhase?.keyActions[0] && (
+                      <div className="d-hud-v2-pace is-sec">
+                        <b>阶段动作：</b>{stripDerivedPrefix(activeCompPhase.keyActions[0])}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div className="d-hud-v2-empty">
+                      尚未锁定序列 I 阵容
+                      <div style={{ marginTop: '6px' }}>
+                        <button type="button" className="d-hud-v2-comp-switch" onClick={() => setPickerOpen(true)}>
+                          打开选阵面板 ⇄
+                        </button>
+                      </div>
+                    </div>
+                    {renderWaveForecast()}
+                  </>
+                )
+              )}
+
+              {effectiveTabV2 === 'roster' && !isLiteBrand && (
+                activeRibbonComp ? (
+                  <>
+                    <div className="d-hud-v2-bond-row">
+                      {activeRibbonComp.covenants.map((cov) => {
+                        const slug = resolveCovenantBondSlug(cov);
+                        return (
+                          <span key={`cov-${cov}`} className="d-hud-v2-bond-pill">
+                            {slug && <img src={`/assets/bonds/${slug}.png`} alt="" />}
+                            <span>{cov}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <div className="d-hud-v2-sec-head">
+                      <span>核心干员 ({coreOwnedCount}/{coreCompOps.length})</span>
+                      <span style={{ color: missingCoreNames.length > 0 ? 'var(--hud2-warn)' : 'var(--hud2-ok)' }}>
+                        {missingCoreNames.length > 0 ? `缺 ${missingCoreNames.slice(0, 3).join(' / ')}` : '核心已齐！'}
+                      </span>
+                    </div>
+                    <div className="d-hud-v2-op-grid">
+                      {coreCompOps.map(renderOpSquareCard)}
+                    </div>
+                    {transCompOps.length > 0 && (
+                      <>
+                        <div className="d-hud-v2-sec-head">
+                          <span>过渡与留牌干员</span>
+                          <span>勿盲合精锐</span>
+                        </div>
+                        <div className="d-hud-v2-op-grid">
+                          {transCompOps.map(renderOpSquareCard)}
+                        </div>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <div className="d-hud-v2-empty">请先点击左上角「换阵」锁定一套序列 I 阵容</div>
+                )
+              )}
+
+              {effectiveTabV2 === 'equip' && !isLiteBrand && (
+                activeRibbonComp ? (
+                  <>
+                    <div className="d-hud-v2-sec-head">
+                      <span>核心干员出装优先级（真实装备图鉴）</span>
+                      <span>按优先级降序</span>
+                    </div>
+                    {ribbonEquipItems.length > 0 ? (
+                      ribbonEquipItems.map((item) => {
+                        const opAvatar = item.opName ? getPrimaryOperatorAvatar(item.opName) : null;
+                        return (
+                          <div key={item.key} className="d-hud-v2-loadout">
+                            <div className="d-hud-v2-loadout-left">
+                              {opAvatar && <img src={opAvatar} alt="" />}
+                              <div style={{ minWidth: 0 }}>
+                                <div className="d-hud-v2-loadout-title">{item.opName || '推荐装备'}</div>
+                                <div className="d-hud-v2-loadout-sub">{item.tip}</div>
+                              </div>
+                            </div>
+                            <div className="d-hud-v2-loadout-eq">
+                              <EquipIcon trapId={item.trapId} name={item.eqName} size={24} />
+                              <span>{item.eqName}</span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div className="d-hud-v2-empty">该阵容暂未配置具体装备建议</div>
+                    )}
+                    {(activeCompBrief?.equipmentBullets ?? []).slice(0, 2).map((tip, idx) => (
+                      <div key={`eq-tip-${idx}`} className="d-hud-v2-pace is-sec">
+                        {stripDerivedPrefix(tip)}
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  <div className="d-hud-v2-empty">请先锁定阵容以查看核心装备推荐</div>
+                )
+              )}
+
+              {effectiveTabV2 === 'board' && !isLiteBrand && (
+                activeRibbonComp ? (
+                  <>
+                    <div className="d-hud-v2-sec-head">
+                      <span>推荐高台 / 地面落位示意</span>
+                      <span style={{ color: 'var(--hud2-sec)' }}>蓝底=高台</span>
+                    </div>
+                    <div className="d-hud-v2-board-grid">
+                      {ribbonBoardCells.map((cell) => {
+                        const avatar = cell.op ? getPrimaryOperatorAvatar(cell.op) : null;
+                        return (
+                          <div key={cell.key} className={`d-hud-v2-board-cell${cell.high ? ' is-high' : ''}`}>
+                            {cell.op ? (
+                              <>
+                                {avatar && <img src={avatar} alt="" />}
+                                <span>{cell.op.slice(0, 3)}</span>
+                              </>
+                            ) : (
+                              <span style={{ color: 'var(--hud2-muted)' }}>{cell.pos}</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="d-hud-v2-sec-head">
+                      <span>R01~R15 全程节奏轴（点击切回合预演）</span>
+                    </div>
+                    <div className="d-hud-v2-timeline">
+                      {ribbonRoundTimeline.map((row) => (
+                        <button
+                          key={`tl-${row.round}`}
+                          type="button"
+                          className={`d-hud-v2-tl-row${effectiveRibbonRound === row.round ? ' is-now' : ''}`}
+                          onClick={() => handleJumpRibbonRound(row.round)}
+                        >
+                          <span className="d-hud-v2-tl-r">R{String(row.round).padStart(2, '0')}</span>
+                          <span>{row.text}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="d-hud-v2-empty">请先锁定阵容以查看站位与全程节奏轴</div>
+                )
+              )}
+
+              {effectiveTabV2 === 'telem' && renderTelemSection()}
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

@@ -716,6 +716,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     }
   });
 
+  let gameOverlay = null;
   hudOverlay = process.platform === 'win32'
     ? installHudOverlay({
         app,
@@ -723,6 +724,14 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         ipcMain,
         globalShortcut,
         product,
+        getGameBounds: () => gameOverlay?.getTargetWindowInfo?.()?.clientBounds || latestMumuWindow || null,
+        onAction: (action) => {
+          if (action?.type === 'toggle-shop-frame' && gameOverlay) {
+            const current = gameOverlay.getState();
+            const nextEnabled = typeof action.enabled === 'boolean' ? action.enabled : !current.enabled;
+            gameOverlay.updatePrefs({ enabled: nextEnabled });
+          }
+        },
         onCloseWhileCollapsed: () => {
           drawerCollapsed = false;
           hudOpenedByCollapse = false;
@@ -753,7 +762,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         },
       })
     : null;
-  const gameOverlay = process.platform === 'win32'
+  gameOverlay = process.platform === 'win32'
     ? installGameOverlay({
         app,
         mainWindow,
@@ -791,6 +800,9 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
 
           hudOverlay?.updateBattleFeed(feed);
           gameOverlay?.setPreferredClient?.(latestClientSource);
+          if (!feed?.report) {
+            gameOverlay?.syncCompanions?.(null);
+          }
           lanSync?.updateBattleFeed(feed);
 
           if (product.mode === 'telemetry') {

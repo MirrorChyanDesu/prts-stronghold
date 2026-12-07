@@ -19,12 +19,15 @@ const {
   readPersistedGameOverlayPrefs,
   writePersistedGameOverlayPrefs,
   convertPhysicalRectToDip,
+  hasVisibleShopPayload,
+  hasVisibleCompanionPayload,
   hasVisibleOverlayPayload,
   computeGameOverlayShouldShow,
   isTrustedOverlayUrl,
   createWin32ViewportWatcher,
   installGameOverlay,
 } = require('../electron/game-overlay.cjs');
+const { installHudOverlay } = require('../electron/hud-overlay.cjs');
 const { installCovenantOcr, CORE_COVENANTS, SUB_COVENANTS } = require('../electron/covenant-ocr.cjs');
 
 function createFakeWindowClass({
@@ -1046,7 +1049,7 @@ test('PS_VIEWPORT_WATCHER_SCRIPT and createWin32ViewportWatcher cover v2 DPI awa
   );
   assert.match(occludedSection, /bool ownProcess = \(pid == gamePid\) \|\| \(renderPid != 0 && pid == renderPid\);/);
   assert.match(occludedSection, /out bool prtsOccluded/);
-  assert.match(occludedSection, /ww <= \(int\)\(680 \* dpiScale\) \|\| wh <= \(int\)\(360 \* dpiScale\)/);
+  assert.match(occludedSection, /ww <= \(int\)\(780 \* dpiScale\) \|\| wh <= \(int\)\(540 \* dpiScale\)/);
   assert.match(occludedSection, /clientArea \* 45L/);
   assert.match(occludedSection, /bottomInterArea \* 100L >= bottomZoneArea \* 6L \|\| \(\(ix2 - ix1\) >= 140 && \(biy2 - biy1\) >= 80\)/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /\\"prtsOccluded\\":/);
@@ -1436,5 +1439,240 @@ test('shopUiVisible truth table, zero-flash transition gate, setPreferredClient,
     assert.equal(f.overlay.getState().reason, '');
   } finally {
     f.cleanup();
+  }
+});
+
+test('HUD 2.0: left 4-teammate companions keep overlay visible when shopUiVisible=false or shop disabled, and survive shop payload updates', () => {
+  const validVp = {
+    client: 'pc',
+    dipRect: { x: 0, y: 0, width: 1920, height: 1080 },
+    foreground: true,
+    prtsFocused: false,
+    occluded: false,
+    prtsOccluded: false,
+    shopUiVisible: false,
+  };
+  assert.equal(hasVisibleCompanionPayload(null), false);
+  assert.equal(hasVisibleCompanionPayload({ visible: false, view: 'off', rows: [] }), false);
+  assert.equal(hasVisibleCompanionPayload({ visible: true, view: 'bonds', rows: [{ seat: 1 }] }), true);
+  assert.equal(hasVisibleShopPayload({ active: false, shopMarkers: [] }), false);
+
+  // Shop hidden/disabled, but companions visible -> overlay MUST show
+  assert.equal(computeGameOverlayShouldShow({
+    enabled: true,
+    viewport: validVp,
+    hasShopContent: true,
+    hasCompanionContent: true,
+  }), true);
+  assert.equal(computeGameOverlayShouldShow({
+    enabled: false,
+    viewport: validVp,
+    hasShopContent: false,
+    hasCompanionContent: true,
+  }), true);
+  // Still blocked by occlusion or background focus
+  assert.equal(computeGameOverlayShouldShow({
+    enabled: false,
+    viewport: { ...validVp, occluded: true },
+    hasShopContent: false,
+    hasCompanionContent: true,
+  }), false);
+  assert.equal(computeGameOverlayShouldShow({
+    enabled: false,
+    viewport: { ...validVp, foreground: false },
+    hasShopContent: false,
+    hasCompanionContent: true,
+  }), false);
+
+  const f = createFixture({ withShopCheckWatcher: true });
+  try {
+    f.emitViewport({
+      client: 'pc', x: 0, y: 0, width: 1920, height: 1080,
+      foreground: true, prtsFocused: false, occluded: false, dragging: false,
+      shopUiVisible: false, shopCheckSeq: 1,
+    });
+    const companions = {
+      visible: true,
+      view: 'leak',
+      mode: 'auto',
+      style: 'minimal',
+      themeId: 'closure',
+      sortMode: 'seat',
+      round: 8,
+      rows: [{ seat: 1, leaked: 0, assisted: 2 }],
+    };
+    const st1 = f.invoke('game-overlay-companions', companions);
+    assert.equal(st1.visible, true);
+    assert.equal(st1.hasCompanionContent, true);
+    assert.equal(f.instances.length, 1);
+    assert.equal(f.instances[0].isVisible(), true);
+
+    // Shop payload clearing during combat MUST NOT wipe companions
+    const st2 = f.invoke('game-overlay-payload', { active: false, shopMarkers: [] });
+    assert.equal(st2.visible, true);
+    assert.equal(st2.hasCompanionContent, true);
+    const lastPush = f.instances[0].sent.filter(s => s.channel === 'game-overlay-payload-push').at(-1);
+    assert.deepEqual(lastPush?.payload?.companions, companions);
+
+    // Disabling shop frames still preserves companion visibility
+    const st3 = f.invoke('game-overlay-prefs', { enabled: false });
+    assert.equal(st3.visible, true);
+
+    // Clearing companions hides the overlay cleanly
+    const st4 = f.invoke('game-overlay-companions', null);
+    assert.equal(st4.hasCompanionContent, false);
+    assert.equal(st4.visible, false);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('HUD 2.0: installHudOverlay supports dock positioning, companion prefs persistence, ribbon sizing, action dispatch, and extended guide context', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-hud-v2-'));
+  const mainSent = [];
+  const mainFrame = { url: 'prts://app/' };
+  const mainWindow = {
+    isDestroyed: () => false,
+    getBounds: () => ({ x: 100, y: 100, width: 1200, height: 800 }),
+    webContents: {
+      mainFrame,
+      send: (channel, payload) => mainSent.push({ channel, payload }),
+    },
+  };
+  const handlers = new Map();
+  const ipcMain = {
+    handle: (ch, fn) => handlers.set(ch, fn),
+    removeHandler: (ch) => handlers.delete(ch),
+  };
+  const actions = [];
+  const { FakeOverlayWindow, instances } = createFakeWindowClass({ autoReady: true });
+  // Extend FakeOverlayWindow with setContentSize/setPosition/setSize used by hud-overlay.cjs
+  FakeOverlayWindow.prototype.setContentSize = function (w, h) {
+    this.bounds = { ...this.bounds, width: w, height: h };
+    this.calls.push({ method: 'setContentSize', args: [w, h] });
+  };
+  FakeOverlayWindow.prototype.setSize = function (w, h) {
+    this.bounds = { ...this.bounds, width: w, height: h };
+    this.calls.push({ method: 'setSize', args: [w, h] });
+  };
+  FakeOverlayWindow.prototype.setPosition = function (x, y) {
+    this.bounds = { ...this.bounds, x, y };
+    this.calls.push({ method: 'setPosition', args: [x, y] });
+  };
+  FakeOverlayWindow.prototype.setResizable = function (flag) {
+    this.resizable = Boolean(flag);
+  };
+  FakeOverlayWindow.prototype.setFocusable = function (flag) {
+    this.focusable = Boolean(flag);
+    this.calls.push({ method: 'setFocusable', args: [flag] });
+  };
+  FakeOverlayWindow.prototype.setMinimumSize = function (w, h) {
+    this.calls.push({ method: 'setMinimumSize', args: [w, h] });
+  };
+  FakeOverlayWindow.prototype.setMaximumSize = function (w, h) {
+    this.calls.push({ method: 'setMaximumSize', args: [w, h] });
+  };
+
+  const gameWorkArea = { x: 1920, y: 0, width: 1920, height: 1040 };
+  const screenApi = {
+    getDisplayMatching: () => ({ id: 2, workArea: gameWorkArea }),
+    getPrimaryDisplay: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }),
+  };
+
+  try {
+    const hud = installHudOverlay({
+      app: { getPath: () => tmpDir, commandLine: { hasSwitch: () => false } },
+      mainWindow,
+      ipcMain,
+      globalShortcut: null,
+      product: { shortName: 'PRTS', mode: 'full' },
+      Window: FakeOverlayWindow,
+      screenApi,
+      getGameBounds: () => ({ x: 1920, y: 0, width: 1920, height: 1080 }),
+      onAction: (action) => actions.push(action),
+    });
+
+    const invoke = (ch, arg) => handlers.get(ch)({ sender: mainWindow.webContents, senderFrame: mainFrame }, arg);
+
+    const init = invoke('hud-overlay-get');
+    assert.equal(init.dock, 'center');
+    assert.equal(init.leftMode, 'auto');
+    assert.equal(init.leftStyle, 'minimal');
+    assert.equal(init.alphaIndex, 0);
+
+    // Open HUD and switch dock to right -> flushes to top edge of gameWorkArea (y = 0)
+    invoke('hud-overlay-open', true);
+    assert.equal(instances.length, 1);
+    const win = instances[0];
+    assert.equal(win.bounds.y, 0);
+
+    const dockedRight = invoke('hud-overlay-dock', 'right');
+    assert.equal(dockedRight.dock, 'right');
+    assert.equal(win.bounds.y, 0);
+    assert.equal(win.bounds.x + win.bounds.width, gameWorkArea.x + gameWorkArea.width - 24);
+
+    // Ribbon content height supports [26, 500] x [320, 760] even when compact
+    const ribSmall = invoke('hud-overlay-content-height', { height: 30, width: 460, ribbon: true });
+    assert.equal(ribSmall.ok, true);
+    assert.equal(ribSmall.height, 30);
+    assert.equal(ribSmall.width, 460);
+    assert.equal(win.bounds.height, 30);
+    assert.equal(win.bounds.width, 460);
+
+    const ribExpanded = invoke('hud-overlay-content-height', { height: 440, width: 416, ribbon: true });
+    assert.equal(ribExpanded.ok, true);
+    assert.equal(ribExpanded.height, 440);
+    assert.equal(win.bounds.height, 440);
+
+    // Companion prefs persist across reload
+    const prefsState = invoke('hud-overlay-companion-prefs', { leftMode: 'dps', leftStyle: 'frosted', alphaIndex: 2 });
+    assert.equal(prefsState.leftMode, 'dps');
+    assert.equal(prefsState.leftStyle, 'frosted');
+    assert.equal(prefsState.alphaIndex, 2);
+
+    // Action dispatch forwards to mainWindow & onAction
+    const actRes = invoke('hud-overlay-action', { type: 'select-comp', compId: 'yan-core' });
+    assert.equal(actRes.ok, true);
+    assert.deepEqual(actions.at(-1), { type: 'select-comp', compId: 'yan-core' });
+    assert.deepEqual(
+      mainSent.filter(m => m.channel === 'hud-overlay-action').at(-1)?.payload,
+      { type: 'select-comp', compId: 'yan-core' },
+    );
+
+    // Extended guide context preserves selectedCompId & bans
+    const guideState = invoke('hud-overlay-guide', {
+      round: 9,
+      compTitle: '炎国核心',
+      paceTip: '升 5 本',
+      selectedCompId: 'yan-core',
+      bannedCovenants: ['精准'],
+      bannedOperators: ['维什戴尔'],
+    });
+    assert.equal(guideState.guide.selectedCompId, 'yan-core');
+    assert.deepEqual(guideState.guide.bannedCovenants, ['精准']);
+    assert.deepEqual(guideState.guide.bannedOperators, ['维什戴尔']);
+
+    hud.flushPersistedPrefs();
+    hud.dispose();
+
+    // Reload from same userData dir and verify dock/leftMode/leftStyle/alphaIndex persisted
+    const handlers2 = new Map();
+    const hud2 = installHudOverlay({
+      app: { getPath: () => tmpDir, commandLine: { hasSwitch: () => false } },
+      mainWindow,
+      ipcMain: { handle: (c, fn) => handlers2.set(c, fn), removeHandler: (c) => handlers2.delete(c) },
+      globalShortcut: null,
+      product: { shortName: 'PRTS', mode: 'full' },
+      Window: FakeOverlayWindow,
+      screenApi,
+    });
+    const reloaded = hud2.getState();
+    assert.equal(reloaded.dock, 'right');
+    assert.equal(reloaded.leftMode, 'dps');
+    assert.equal(reloaded.leftStyle, 'frosted');
+    assert.equal(reloaded.alphaIndex, 2);
+    hud2.dispose();
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

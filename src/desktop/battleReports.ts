@@ -1,5 +1,11 @@
 // 青逝痕 Tenkinoko 制作
 import { mergeBossRound, repairReportDiyOperators, REPORT_SEATS, type BattleReport, type BattleRound } from './battleReportData';
+import type {
+  HudCompanionOverlayPayload,
+  HudDockPosition,
+  HudLeftCompanionMode,
+  HudLeftCompanionStyle,
+} from './hudTelemetryViewModel';
 import type { GameOverlayBridge } from './shopTargetStore';
 
 export type ReportStatus = 'starting' | 'waiting' | 'connecting' | 'listening' | 'permission' | 'paused' | 'unavailable' | 'incompatible' | 'failed';
@@ -107,12 +113,23 @@ export interface CovenantOcrBridge {
 export type HudScale = 'sm' | 'md' | 'lg';
 export type HudPeekKey = 'both' | 'tilde' | 'alt' | 'off';
 
+export interface HudOverlayAction {
+  type: 'select-comp' | 'set-round' | 'scan-covenant' | 'toggle-shop-frame';
+  compId?: string;
+  round?: number;
+  enabled?: boolean;
+}
+
 export interface HudOverlayState {
   open: boolean;
   locked: boolean;
   collapsed?: boolean;
   peeking?: boolean;
   scale?: HudScale;
+  dock?: HudDockPosition;
+  leftMode?: HudLeftCompanionMode;
+  leftStyle?: HudLeftCompanionStyle;
+  alphaIndex?: number;
   shortcut: string;
   shortcutAvailable?: boolean;
   collapseShortcut?: string;
@@ -129,6 +146,9 @@ export interface HudOverlayState {
     compTitle: string;
     paceTip: string;
     suggestedOperators?: string[];
+    selectedCompId?: string;
+    bannedCovenants?: string[];
+    bannedOperators?: string[];
   };
 }
 export interface HudOverlayBridge {
@@ -136,15 +156,37 @@ export interface HudOverlayBridge {
   setOpen(flag: boolean): Promise<HudOverlayState>;
   setLocked(locked: boolean): Promise<HudOverlayState>;
   setPassthrough?(active: boolean): Promise<{ ok: boolean; passthrough: boolean; locked: boolean }>;
-  setContentHeight?(heightPx: number | null): Promise<{ ok: boolean; height: number | null }>;
+  setContentHeight?(
+    heightPx: number | null | { height: number; width?: number; ribbon?: boolean },
+  ): Promise<{ ok: boolean; height: number | null; width?: number | null }>;
   setCollapsed?(collapsed: boolean): Promise<HudOverlayState>;
   setPeeking?(peeking: boolean): Promise<HudOverlayState>;
   setCollapseShortcut?(shortcut: string): Promise<HudOverlayState>;
   setPeekKey?(peekKey: HudPeekKey): Promise<HudOverlayState>;
   setScale?(scale: HudScale): Promise<HudOverlayState>;
+  setDock?(dock: HudDockPosition): Promise<HudOverlayState>;
+  setCompanionPrefs?(patch: {
+    leftMode?: HudLeftCompanionMode;
+    leftStyle?: HudLeftCompanionStyle;
+    alphaIndex?: number;
+  }): Promise<HudOverlayState>;
+  dispatchAction?(action: HudOverlayAction): Promise<{ ok: boolean }>;
   expandDrawer?(): Promise<HudOverlayState>;
-  syncGuide(guide: { round?: number; compTitle?: string; paceTip?: string; suggestedOperators?: string[] }): Promise<HudOverlayState>;
+  syncGuide(guide: {
+    round?: number;
+    compTitle?: string;
+    paceTip?: string;
+    suggestedOperators?: string[];
+    selectedCompId?: string;
+    bannedCovenants?: string[];
+    bannedOperators?: string[];
+  }): Promise<HudOverlayState>;
   onState(callback: (state: HudOverlayState) => void): () => void;
+  onAction?(callback: (action: HudOverlayAction) => void): () => void;
+}
+
+export interface DesktopGameOverlayBridge extends GameOverlayBridge {
+  syncCompanions?(companions: HudCompanionOverlayPayload | null): Promise<unknown>;
 }
 
 export const HUD_AUTO_PASSTHROUGH_STORAGE_KEY = 'prts:hud-auto-passthrough';
@@ -406,7 +448,7 @@ declare global {
       storage?: StorageBridge;
       covenantOcr?: CovenantOcrBridge;
       hud?: HudOverlayBridge;
-      gameOverlay?: GameOverlayBridge;
+      gameOverlay?: DesktopGameOverlayBridge;
       lanSync?: LanSyncBridge;
     };
   }

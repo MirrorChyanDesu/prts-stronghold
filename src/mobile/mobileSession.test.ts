@@ -1,13 +1,31 @@
 // 青逝痕 Tenkinoko 制作
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { META_COMPS } from '../data/strongholdData';
 import { readBattleReport } from '../desktop/battleReportData';
 import { demoReport } from '../desktop/demo/battleReportFixture';
 import { rankCompsByBanState } from '../utils/tacticalLogic';
 import { buildLanJournalImportPayload } from './MobileLanPanel';
 import { isOverlayRuntime } from './RoundSync';
-import { emptySession, mobileReducer, nextOwnershipState, restoreFavorites, restoreSession, toggleFavoriteId } from './mobileSession';
+import { emptySession, MOBILE_SESSION_KEY, mobileReducer, nextOwnershipState, restoreFavorites, restoreSession, toggleFavoriteId } from './mobileSession';
+
+const assetHook = `
+const ASSET_EXTS = ['.css', '.webp', '.png', '.jpg', '.jpeg', '.svg', '.woff2'];
+export async function load(url, context, nextLoad) {
+  const cleanUrl = url.split('?')[0];
+  if (cleanUrl.endsWith('.css')) {
+    return { format: 'module', shortCircuit: true, source: 'export default {};' };
+  }
+  if (ASSET_EXTS.some(ext => cleanUrl.endsWith(ext))) {
+    return { format: 'module', shortCircuit: true, source: 'export default ' + JSON.stringify(cleanUrl) + ';' };
+  }
+  return nextLoad(url, context);
+}
+`;
+register(`data:text/javascript;base64,${Buffer.from(assetHook, 'utf8').toString('base64')}`, import.meta.url);
 
 test('选 Ban 后推荐排除被禁主阵营，清空恢复全部方案', () => {
   let session = mobileReducer(emptySession(), { type: 'ban', group: 'bannedCovenants', name: '乌萨斯' });
@@ -445,4 +463,145 @@ test('移动端支持全量 142 名干员禁选、持久化恢复、LAN/抓包�
 
   assert.deepEqual(mobileReducer(capNewMatch, { type: 'clearBans' }).bans.bannedOperators, []);
   assert.deepEqual(mobileReducer(capNewMatch, { type: 'newMatch' }).bans.bannedOperators, []);
+});
+
+test('HUD 2.0 悬浮抽屉按 ?overlay=1 严格隔离、3.1.2 能力位门控与五页签渲染', async () => {
+  const { default: MobileApp, parseHudPrefsJson } = await import('./MobileApp');
+  const { MobileGuide } = await import('./MobileGuide');
+
+  // 1. parseHudPrefsJson 校验合法 JSON、非法输入与越界兜底
+  const parsed = parseHudPrefsJson(JSON.stringify({
+    dock: 'right',
+    leftMode: 'dps',
+    leftStyle: 'frosted',
+    widePanel: true,
+    alphaIndex: 1,
+    alphaPct: 86,
+    legacyBall: true,
+    theme: 'ursus',
+  }));
+  assert.equal(parsed.dock, 'right');
+  assert.equal(parsed.leftMode, 'dps');
+  assert.equal(parsed.leftStyle, 'frosted');
+  assert.equal(parsed.widePanel, true);
+  assert.equal(parsed.alphaPct, 86);
+  assert.equal(parsed.legacyBall, true);
+  assert.equal(parsed.theme, 'ursus');
+
+  const fallbackPrefs = parseHudPrefsJson('{corrupt', 'protocol');
+  assert.equal(fallbackPrefs.dock, 'center');
+  assert.equal(fallbackPrefs.leftMode, 'auto');
+  assert.equal(fallbackPrefs.leftStyle, 'minimal');
+  assert.equal(fallbackPrefs.alphaPct, 100);
+  assert.equal(fallbackPrefs.theme, 'protocol');
+
+  const withEnv = <T,>(search: string, overlayBridge: unknown, sessionJson: string | null, fn: () => T): T => {
+    const prevWindow = (globalThis as Record<string, unknown>).window;
+    const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+    (globalThis as Record<string, unknown>).window = {
+      location: { search },
+      PRTSOverlay: overlayBridge,
+    };
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: (key: string) => (key === MOBILE_SESSION_KEY ? sessionJson : null),
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    try {
+      return fn();
+    } finally {
+      if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+      else (globalThis as Record<string, unknown>).window = prevWindow;
+      if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+      else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+    }
+  };
+
+  const fullV2Bridge = {
+    updateStrip: () => {},
+    enterStrip: () => {},
+    getHudPrefsJson: () => JSON.stringify({
+      dock: 'center', leftMode: 'auto', leftStyle: 'minimal',
+      widePanel: false, alphaIndex: 0, alphaPct: 100, legacyBall: false, theme: 'closure',
+    }),
+    setRibbonDock: () => {},
+    setLeftCompanionMode: () => {},
+    setLeftCompanionStyle: () => {},
+    setHudTheme: () => {},
+    toggleWidePanel: () => true,
+    cyclePanelAlpha: () => 86,
+    toggleLegacyBall: () => true,
+    collapseDrawer: () => {},
+  };
+
+  const legacy301Bridge = {
+    updateStrip: () => {},
+    enterStrip: () => {},
+  };
+
+  // 2. ?mobile=1&overlay=1 + 3.1.2 bridge -> 展示金色换阵胶囊、5 页签与 3.1.2 原生按钮
+  const v2Html = withEnv('?mobile=1&overlay=1', fullV2Bridge, null, () => renderToStaticMarkup(createElement(MobileApp)));
+  assert.match(v2Html, /is-overlay-hud-v2/);
+  assert.match(v2Html, /⇄ 换阵/);
+  assert.match(v2Html, /本回合跟打/);
+  assert.match(v2Html, /完整阵容/);
+  assert.match(v2Html, /出装/);
+  assert.match(v2Html, /站位·全程/);
+  assert.match(v2Html, /漏兜·DPS/);
+  assert.match(v2Html, /⤢ 宽窗 47%/);
+  assert.match(v2Html, /右缘6dp/);
+  assert.match(v2Html, /100%/);
+  assert.match(v2Html, /顶中/);
+  assert.match(v2Html, /× 收起/);
+
+  // 3. ?mobile=1&overlay=1 + 3.0.1 旧壳 bridge -> 保留换阵与 5 页签，自动隐藏 3.1.2 专属按钮
+  const legacyHtml = withEnv('?mobile=1&overlay=1', legacy301Bridge, null, () => renderToStaticMarkup(createElement(MobileApp)));
+  assert.match(legacyHtml, /⇄ 换阵/);
+  assert.match(legacyHtml, /本回合跟打/);
+  assert.match(legacyHtml, /× 收起/);
+  assert.doesNotMatch(legacyHtml, /⤢ 宽窗 47%/);
+  assert.doesNotMatch(legacyHtml, /右缘6dp/);
+
+  // 4. 非悬浮窗主 App (?mobile=1) 即使注入 3.1.2 PRTSOverlay，也严禁渲染悬浮抽屉壳
+  const mainAppHtml = withEnv('?mobile=1', fullV2Bridge, null, () => renderToStaticMarkup(createElement(MobileApp)));
+  assert.doesNotMatch(mainAppHtml, /is-overlay-hud-v2/);
+  assert.doesNotMatch(mainAppHtml, /m-ov-topbar/);
+  assert.match(mainAppHtml, /m-bottom-nav/);
+
+  // 5. MobileGuide overlayMode 四个攻略页签均正常渲染（三态打卡 + 装备精灵 + 高台/地面 + 全程轴）
+  const sampleComp = META_COMPS[0];
+  const sampleOp = sampleComp.phases[0]?.fieldOperators[0]?.name || '砾';
+  const progressRef = { current: { id: '', handled: '', synchronized: false, pending: null } };
+  const baseProps = {
+    comp: sampleComp,
+    round: 8,
+    bans: { bannedCovenants: [], bannedOperators: [] },
+    ownedMap: { [sampleOp]: 'elite' as const },
+    roundSyncProgress: progressRef,
+    onRound: () => {},
+    onToggleOwned: () => {},
+    onClearOwned: () => {},
+    onBack: () => {},
+    onOpenImage: () => {},
+    overlayMode: true,
+  };
+  const roundTabHtml = withEnv('?mobile=1&overlay=1', fullV2Bridge, null, () =>
+    renderToStaticMarkup(createElement(MobileGuide, { ...baseProps, overlayTab: 'round' })));
+  assert.match(roundTabHtml, /R08 节奏要点/);
+  assert.match(roundTabHtml, /近两波敌情预警/);
+
+  const rosterTabHtml = withEnv('?mobile=1&overlay=1', fullV2Bridge, null, () =>
+    renderToStaticMarkup(createElement(MobileGuide, { ...baseProps, overlayTab: 'roster' })));
+  assert.match(rosterTabHtml, /核心干员/);
+  assert.match(rosterTabHtml, /data-state="elite"/);
+
+  const equipTabHtml = withEnv('?mobile=1&overlay=1', fullV2Bridge, null, () =>
+    renderToStaticMarkup(createElement(MobileGuide, { ...baseProps, overlayTab: 'equip' })));
+  assert.match(equipTabHtml, /核心出装/);
+
+  const boardTabHtml = withEnv('?mobile=1&overlay=1', fullV2Bridge, null, () =>
+    renderToStaticMarkup(createElement(MobileGuide, { ...baseProps, overlayTab: 'board' })));
+  assert.match(boardTabHtml, /高台远程位/);
+  assert.match(boardTabHtml, /地面近战/);
+  assert.match(boardTabHtml, /R01~R15 全程节奏轴/);
 });

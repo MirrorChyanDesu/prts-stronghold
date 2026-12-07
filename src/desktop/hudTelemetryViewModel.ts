@@ -1,8 +1,12 @@
 // 青逝痕 Tenkinoko 制作
 import {
   REPORT_SEATS,
+  defaultBossRound,
   groupEnemyOutcomes,
+  hasBossDamage,
   ownLeakKinds,
+  reportBossRounds,
+  reportLeader,
   roundMetrics,
   type BattleReport,
   type BattleRound,
@@ -10,8 +14,17 @@ import {
 } from './battleReportData';
 import type { LaneMetric } from './battleRoundOutcome';
 import type { HudScale } from './battleReports';
-import { isNonOperatorEnvRow, type CombatTelemetrySnapshot, type EnemyPoolTelemetry } from './combatTelemetry';
-import { normalizeOperatorName, visibleSeatCovenants, type SeatCovenantStatus } from './covenantBonds';
+import { isNonOperatorEnvRow, isSoloMode, type CombatTelemetrySnapshot, type EnemyPoolTelemetry } from './combatTelemetry';
+import {
+  BOND_ID_TO_COVENANT,
+  mapBondIdToCovenant,
+  normalizeOperatorName,
+  visibleSeatCovenants,
+  type SeatCovenantStatus,
+} from './covenantBonds';
+import type { DesktopThemeId } from './desktopTheme';
+import { getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
+import { ALL_CORE_COVENANT_NAMES } from '../data/strongholdData';
 
 type LaneQuality = NonNullable<LaneMetric>['quality'];
 
@@ -1162,4 +1175,345 @@ export function resolveHudLegacySyncLockTransition(params: {
     return { action: 'enter-manual-lock', manualLocked: true, autoPassthrough: false };
   }
   return { action: 'keep', manualLocked: params.manualLocked, autoPassthrough: params.autoPassthrough };
+}
+
+// ============================================================================
+// HUD 2.0 Left 4-Teammate Phase-Aware Companion Overlay ViewModel
+// ============================================================================
+
+export type HudDockPosition = 'center' | 'right' | 'left';
+export type HudLeftCompanionMode = 'auto' | 'bonds' | 'leak' | 'dps' | 'off';
+export type HudLeftCompanionStyle = 'minimal' | 'frosted';
+export type HudCompanionSortMode = 'seat' | 'hp_ko_sink';
+export type HudEffectiveCompanionView = 'bonds' | 'leak' | 'dps' | 'off';
+
+export interface HudCompanionBondChip {
+  name: string;
+  shortName: string;
+  count: number;
+  slug: string | null;
+  clash: boolean;
+}
+
+export interface HudCompanionSeatRow {
+  seat: number;
+  label: string;
+  isSelf: boolean;
+  hp: number | null;
+  ko: boolean;
+  elimRound?: number;
+  shopLevel: number | null;
+  bonds: HudCompanionBondChip[];
+  leaked: number;
+  assisted: number;
+  covered: number;
+  escaped: number;
+  damage: number;
+  damageText: string;
+  sharePct: number;
+  dps: number | null;
+  color: string;
+}
+
+export interface HudCompanionOverlayPayload {
+  visible: boolean;
+  view: HudEffectiveCompanionView;
+  mode: HudLeftCompanionMode;
+  style: HudLeftCompanionStyle;
+  themeId: DesktopThemeId;
+  sortMode: HudCompanionSortMode;
+  round: number;
+  rows: HudCompanionSeatRow[];
+}
+
+const CORE_COVENANT_SET: ReadonlySet<string> = new Set<string>([
+  ...ALL_CORE_COVENANT_NAMES,
+  '拉特兰',
+]);
+
+const COVENANT_NAME_TO_BOND_SLUG: Readonly<Record<string, string>> = (() => {
+  const map: Record<string, string> = {};
+  for (const [bondId, covName] of Object.entries(BOND_ID_TO_COVENANT)) {
+    const slug = bondId.replace(/Ship$/i, '').toLowerCase();
+    if (covName && slug) {
+      map[covName] = slug;
+    }
+  }
+  map['拉特兰'] = 'laterano';
+  return map;
+})();
+
+/**
+ * 独立纯函数：将 4 席伴生条行序对齐游戏原生左侧 4 头像排序。
+ * - 'seat'（默认）：按 seat 升序（1..4）固定席位序；
+ * - 'hp_ko_sink'：未淘汰优先（ko=true 沉底）、同存活状态按 hp 降序、同血量按 seat 升序。
+ */
+export function sortCompanionSeatsToMatchNativeHud<
+  T extends { seat: number; hp?: number | null; ko?: boolean },
+>(
+  seats: readonly T[],
+  sortMode: HudCompanionSortMode = 'seat',
+): T[] {
+  const copy = [...seats];
+  if (sortMode === 'hp_ko_sink') {
+    return copy.sort((a, b) => {
+      const aKo = Boolean(a.ko);
+      const bKo = Boolean(b.ko);
+      if (aKo !== bKo) return aKo ? 1 : -1;
+      const aHp = typeof a.hp === 'number' && Number.isFinite(a.hp) ? a.hp : -1;
+      const bHp = typeof b.hp === 'number' && Number.isFinite(b.hp) ? b.hp : -1;
+      if (bHp !== aHp) return bHp - aHp;
+      return a.seat - b.seat;
+    });
+  }
+  return copy.sort((a, b) => a.seat - b.seat);
+}
+
+const COVENANT_NAMES_BY_LENGTH = Object.keys(COVENANT_NAME_TO_BOND_SLUG)
+  .sort((a, b) => b.length - a.length);
+
+/**
+ * 将中文盟约名（或官方 bondId / 带人数前缀或括号标注如 "3炎 (刚需)"、"6维多利亚（核心）"）精确映射为 /assets/bonds/<slug>.png 图标名。
+ */
+export function resolveCovenantBondSlug(covenantName: string): string | null {
+  if (typeof covenantName !== 'string') return null;
+  const trimmed = covenantName.trim();
+  if (!trimmed) return null;
+  if (Object.hasOwn(COVENANT_NAME_TO_BOND_SLUG, trimmed)) {
+    return COVENANT_NAME_TO_BOND_SLUG[trimmed];
+  }
+  const fromBondId = mapBondIdToCovenant(trimmed);
+  if (fromBondId && Object.hasOwn(COVENANT_NAME_TO_BOND_SLUG, fromBondId)) {
+    return COVENANT_NAME_TO_BOND_SLUG[fromBondId];
+  }
+  const stripped = trimmed
+    .replace(/^\d+\s*/, '')
+    .replace(/(?:\s*[（(][^）)]*[）)])+\s*$/u, '')
+    .replace(/\s*\d+\s*$/, '')
+    .trim();
+  if (stripped && Object.hasOwn(COVENANT_NAME_TO_BOND_SLUG, stripped)) {
+    return COVENANT_NAME_TO_BOND_SLUG[stripped];
+  }
+  for (const name of COVENANT_NAMES_BY_LENGTH) {
+    if (stripped.startsWith(name) || trimmed.includes(name)) {
+      return COVENANT_NAME_TO_BOND_SLUG[name];
+    }
+  }
+  return null;
+}
+
+function countPopulatedMultiSeats(parsed: BattleReport): number {
+  const populated = new Set<number>();
+  for (const seat of REPORT_SEATS) {
+    if (parsed.names[seat]?.trim()) populated.add(seat);
+    if (parsed.hp[seat] !== undefined) populated.add(seat);
+    if (parsed.eliminated[seat] !== undefined) populated.add(seat);
+    if (parsed.lineups[seat]) populated.add(seat);
+  }
+  for (const r of parsed.rounds) {
+    for (const seat of REPORT_SEATS) {
+      if (
+        r.leaks[seat] !== undefined
+        || r.assists[seat] !== undefined
+        || r.bossDamage[seat] !== undefined
+        || r.bossUplink[seat] !== undefined
+        || r.bossPercent[seat] !== undefined
+      ) {
+        populated.add(seat);
+      }
+    }
+  }
+  return populated.size;
+}
+
+/**
+ * 构建 PC/穿透窗左侧 4 队友阶段伴生条同源数据模型。
+ * 严格复用 buildHudLeakData / buildHudBossTeamData / visibleSeatCovenants / formatHudCnNumber，
+ * 确保与 HUD 面板及离线导出战报 100% 数值一致。
+ */
+export function buildHudCompanionOverlayData({
+  parsed,
+  mode = 'auto',
+  style = 'minimal',
+  themeId = 'closure',
+  sortMode = 'seat',
+}: {
+  parsed: BattleReport | null | undefined;
+  mode?: HudLeftCompanionMode;
+  style?: HudLeftCompanionStyle;
+  themeId?: DesktopThemeId;
+  sortMode?: HudCompanionSortMode;
+}): HudCompanionOverlayPayload {
+  const roundNo = parsed?.current || parsed?.rounds.at(-1)?.number || 1;
+  if (
+    !parsed
+    || mode === 'off'
+    || isSoloMode(parsed.mode)
+    || parsed.deckPool?.isSingle === true
+    || countPopulatedMultiSeats(parsed) < 2
+  ) {
+    return {
+      visible: false,
+      view: 'off',
+      mode,
+      style,
+      themeId,
+      sortMode,
+      round: roundNo,
+      rows: [],
+    };
+  }
+
+  const selfSeat = parsed.self ?? null;
+  const bossRounds = reportBossRounds(parsed);
+  const bossRoundNo = defaultBossRound(parsed);
+  const currentRoundRow = parsed.rounds.find(r => r.number === roundNo);
+  const bossRound = parsed.rounds.find(r => r.number === bossRoundNo)
+    ?? (currentRoundRow?.phase === 'boss' ? currentRoundRow : undefined);
+
+  const livePhase = (parsed.livePhase ?? '').toLowerCase();
+  const hasCurrentBossDamage = hasBossDamage(currentRoundRow)
+    || (Boolean(bossRound) && bossRound!.number === roundNo && hasBossDamage(bossRound));
+  const isBossPhase =
+    roundNo >= 14
+    || livePhase === 'boss'
+    || currentRoundRow?.phase === 'boss'
+    || hasCurrentBossDamage
+    || (bossRounds.includes(roundNo) && (hasBossDamage(bossRound) || Boolean(parsed.telemetry?.enemyPool?.boss)));
+
+  const currentRoundHasLeakOrAssist = Boolean(
+    currentRoundRow && (
+      Object.values(currentRoundRow.leaks).some(v => v > 0)
+      || Object.values(currentRoundRow.assists).some(v => v > 0)
+      || currentRoundRow.leaksStatus === 'reported'
+      || currentRoundRow.assistsStatus === 'reported'
+    ),
+  );
+  const isExplicitPrep = livePhase === 'prep' || (!livePhase && currentRoundRow?.phase === 'prep');
+  const isCombatOrLeakPhase =
+    livePhase === 'combat'
+    || livePhase === 'assist'
+    || livePhase === 'settle'
+    || (
+      !isExplicitPrep
+      && (
+        currentRoundRow?.phase === 'combat'
+        || currentRoundRow?.phase === 'assist'
+        || currentRoundRow?.phase === 'settle'
+        || currentRoundHasLeakOrAssist
+      )
+    );
+
+  const view: HudEffectiveCompanionView =
+    mode === 'auto'
+      ? (isBossPhase ? 'dps' : isCombatOrLeakPhase ? 'leak' : 'bonds')
+      : mode;
+
+  const leakData = buildHudLeakData({
+    parsed,
+    leakCumulative: true,
+    leakSelectedRound: roundNo,
+    soloMode: false,
+    selfSeat,
+  });
+
+  const bossTele = (bossRound ? parsed.telemetry?.rounds[bossRound.number] : parsed.telemetry?.rounds[bossRoundNo])
+    ?? parsed.telemetry?.rounds[roundNo]
+    ?? parsed.telemetry
+    ?? null;
+  const bossPool = parsed.telemetry?.enemyPool?.boss ?? bossTele?.enemyPool?.boss ?? null;
+  const bossLeader = reportLeader(parsed, bossRound?.number ?? bossRoundNo);
+  let bossElapsedSec: number | null = null;
+  if (bossTele?.logicSeconds && bossTele.logicSeconds > 0) {
+    bossElapsedSec = bossTele.logicSeconds;
+  } else if (bossTele?.timeline && bossTele.timeline.length >= 2) {
+    const span = bossTele.timeline[bossTele.timeline.length - 1].t - bossTele.timeline[0].t;
+    if (span > 0) bossElapsedSec = span;
+  }
+
+  const bossTeamData = buildHudBossTeamData({
+    parsed,
+    bossRound,
+    bossPool,
+    bossLeader,
+    bossElapsedSec,
+    soloMode: false,
+    selfSeat,
+  });
+
+  // 统计未淘汰席位的核心阵营盟约撞车（>= 2 席同时激活同一核心阵营盟约）
+  const seatBondSnapshots = new Map<number, ReturnType<typeof visibleSeatCovenants>>();
+  const seatKoMap = new Map<number, boolean>();
+  const coreSeatCounts = new Map<string, number>();
+
+  for (const seat of REPORT_SEATS) {
+    const elimRound = parsed.eliminated[seat];
+    const hpRaw = parsed.hp[seat];
+    const ko = elimRound !== undefined || (hpRaw !== undefined && hpRaw <= 0);
+    seatKoMap.set(seat, ko);
+    const bonds = visibleSeatCovenants(parsed.lineups[seat], parsed.deckPool, 3);
+    seatBondSnapshots.set(seat, bonds);
+    if (!ko) {
+      const seenCoreOnSeat = new Set<string>();
+      for (const bond of bonds.all) {
+        if (bond.active && CORE_COVENANT_SET.has(bond.name) && !seenCoreOnSeat.has(bond.name)) {
+          seenCoreOnSeat.add(bond.name);
+          coreSeatCounts.set(bond.name, (coreSeatCounts.get(bond.name) ?? 0) + 1);
+        }
+      }
+    }
+  }
+
+  const clashedCoreCovenants = new Set<string>();
+  for (const [name, cnt] of coreSeatCounts.entries()) {
+    if (cnt >= 2) clashedCoreCovenants.add(name);
+  }
+
+  const palette = getThemeChartPalette(themeId);
+  const rawRows: HudCompanionSeatRow[] = REPORT_SEATS.map(seat => {
+    const card = leakData.cards.find(c => c.seat === seat);
+    const bossRow = bossTeamData.rows.find(r => r.seat === seat);
+    const ko = seatKoMap.get(seat) ?? false;
+    const hpRaw = parsed.hp[seat];
+    const hp = typeof hpRaw === 'number' && Number.isFinite(hpRaw) ? hpRaw : null;
+    const bondsSnap = seatBondSnapshots.get(seat) ?? { shown: [], hiddenCount: 0, all: [] };
+    const bonds: HudCompanionBondChip[] = bondsSnap.shown.map(b => ({
+      name: b.name,
+      shortName: b.shortName,
+      count: b.count,
+      slug: resolveCovenantBondSlug(b.name),
+      clash: !ko && clashedCoreCovenants.has(b.name),
+    }));
+    const damage = bossRow?.damage ?? 0;
+    return {
+      seat,
+      label: card?.label || seatLabel(seat, parsed),
+      isSelf: seat === selfSeat,
+      hp,
+      ko,
+      elimRound: parsed.eliminated[seat],
+      shopLevel: parsed.lineups[seat]?.shopLevel ?? card?.shopLevel ?? null,
+      bonds,
+      leaked: card?.leaked ?? 0,
+      assisted: card?.assisted ?? 0,
+      covered: card?.covered ?? 0,
+      escaped: card?.escaped ?? 0,
+      damage,
+      damageText: formatHudCnNumber(damage),
+      sharePct: bossRow?.sharePct ?? 0,
+      dps: bossRow?.dps ?? null,
+      color: resolveSeatChartColor(palette, seat, seat === selfSeat),
+    };
+  });
+
+  return {
+    visible: true,
+    view,
+    mode,
+    style,
+    themeId,
+    sortMode,
+    round: roundNo,
+    rows: sortCompanionSeatsToMatchNativeHud(rawRows, sortMode),
+  };
 }

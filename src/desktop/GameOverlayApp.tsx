@@ -1,6 +1,8 @@
 // 青逝痕 Tenkinoko 制作
 import React, { useEffect, useMemo, useState } from 'react';
+import { PRODUCT_BRAND } from '../brand/productBrand';
 import { useDesktopTheme } from './desktopTheme';
+import type { HudCompanionOverlayPayload } from './hudTelemetryViewModel';
 import {
   clampUiScalePercent,
   computeShopSlotRect,
@@ -18,12 +20,24 @@ import './shopOverlay.css';
 
 export interface GameOverlayAppProps {
   initialPayload?: GameOverlayRenderPayload | null;
+  initialCompanions?: HudCompanionOverlayPayload | null;
   initialCalibrationPreview?: boolean;
   initialDragging?: boolean;
+  initialShopUiVisible?: boolean;
+  initialShopEnabled?: boolean;
   initialViewport?: { width: number; height: number };
   initialTheme?: OverlayThemeKey;
   demoMode?: boolean;
 }
+
+type GameOverlayExtendedPush = GameOverlayPayloadPush & {
+  companions?: HudCompanionOverlayPayload | null;
+  viewport?: { shopUiVisible?: boolean } | null;
+};
+
+type GameOverlayExtendedState = GameOverlayBridgeState & {
+  shopUiVisible?: boolean;
+};
 
 export function buildDemoOverlayPayload(uiScale = 100): GameOverlayRenderPayload {
   const markers: ShopOverlayCardMarker[] = [
@@ -134,14 +148,18 @@ function resolveInitialViewport(explicit?: { width: number; height: number }): {
 
 export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
   initialPayload,
+  initialCompanions,
   initialCalibrationPreview,
   initialDragging = false,
+  initialShopUiVisible = true,
+  initialShopEnabled = true,
   initialViewport,
   initialTheme,
   demoMode,
 }) => {
   const queryDemo = useMemo(() => readDemoQueryOptions(), []);
   const isDemo = Boolean(demoMode ?? queryDemo.isDemo);
+  const isTelemetryLite = PRODUCT_BRAND.mode === 'telemetry';
 
   const [uiScale, setUiScale] = useState<number>(() =>
     clampUiScalePercent(initialPayload?.uiScale ?? queryDemo.initialScale ?? 100),
@@ -151,6 +169,10 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
     if (isDemo) return buildDemoOverlayPayload(queryDemo.initialScale ?? 100);
     return null;
   });
+  const [companions, setCompanions] = useState<HudCompanionOverlayPayload | null>(() => initialCompanions ?? null);
+  const [syncedThemeId, setSyncedThemeId] = useState<string | null>(() => initialCompanions?.themeId ?? null);
+  const [shopUiVisible, setShopUiVisible] = useState<boolean>(initialShopUiVisible);
+  const [shopEnabled, setShopEnabled] = useState<boolean>(initialShopEnabled);
   const [calibrationPreview, setCalibrationPreview] = useState<boolean>(() =>
     initialCalibrationPreview ?? queryDemo.initialCal,
   );
@@ -159,7 +181,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
     resolveInitialViewport(initialViewport),
   );
   const desktopTheme = useDesktopTheme();
-  const displayTheme = initialTheme ?? queryDemo.initialTheme ?? desktopTheme;
+  const displayTheme = initialTheme ?? queryDemo.initialTheme ?? syncedThemeId ?? desktopTheme;
   const overlayTheme: OverlayThemeKey = normalizeOverlayTheme(displayTheme);
 
   // Ensure completely transparent, non-scrolling document root inside Electron overlay window
@@ -229,13 +251,22 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
       }
     };
 
-    const applyBridgeState = (state: GameOverlayBridgeState | null | undefined) => {
+    const applyBridgeState = (rawState: GameOverlayBridgeState | null | undefined) => {
+      const state = rawState as GameOverlayExtendedState | null | undefined;
       if (!alive || !state) return;
       if (typeof state.calibrationPreview === 'boolean') {
         setCalibrationPreview(state.calibrationPreview);
       }
       if (typeof state.dragging === 'boolean') {
         setIsDragging(state.dragging);
+      }
+      if (typeof state.shopUiVisible === 'boolean') {
+        setShopUiVisible(state.shopUiVisible);
+      }
+      if (typeof state.prefs?.enabled === 'boolean') {
+        setShopEnabled(state.prefs.enabled);
+      } else if (typeof state.enabled === 'boolean') {
+        setShopEnabled(state.enabled);
       }
       const nextScale = state.prefs?.uiScale ?? state.uiScale;
       if (typeof nextScale === 'number' && Number.isFinite(nextScale)) {
@@ -256,9 +287,32 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
         syncViewportFromWindowOrFallback();
         return;
       }
-      const envelope = raw as GameOverlayPayloadPush;
+      const envelope = raw as GameOverlayExtendedPush;
       if ('payload' in envelope) {
         setPayload(envelope.payload ?? null);
+      }
+      if ('companions' in envelope) {
+        const nextCompanions = envelope.companions ?? null;
+        setCompanions(nextCompanions);
+        if (nextCompanions?.themeId) {
+          setSyncedThemeId(nextCompanions.themeId);
+        }
+      } else if (
+        envelope.payload
+        && typeof envelope.payload === 'object'
+        && 'companions' in (envelope.payload as unknown as Record<string, unknown>)
+      ) {
+        const nextCompanions = ((envelope.payload as unknown as Record<string, unknown>).companions as HudCompanionOverlayPayload | null) ?? null;
+        setCompanions(nextCompanions);
+        if (nextCompanions?.themeId) {
+          setSyncedThemeId(nextCompanions.themeId);
+        }
+      }
+      if (typeof envelope.prefs?.enabled === 'boolean') {
+        setShopEnabled(envelope.prefs.enabled);
+      }
+      if (typeof envelope.viewport?.shopUiVisible === 'boolean') {
+        setShopUiVisible(envelope.viewport.shopUiVisible);
       }
       if (typeof envelope.calibrationPreview === 'boolean') {
         setCalibrationPreview(envelope.calibrationPreview);
@@ -287,7 +341,15 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
   const effectiveUiScale = clampUiScalePercent(uiScale);
   const goScale = Math.min(viewport.width / 1920, viewport.height / 1080) * (effectiveUiScale / 90);
   const totalSlots = payload?.totalSlots ?? 5;
-  const activeMarkers = payload?.active ? payload.shopMarkers : [];
+  const showShopCards = Boolean(calibrationPreview || (shopEnabled && shopUiVisible));
+  const activeMarkers = showShopCards && payload?.active ? payload.shopMarkers : [];
+  const showCompanions = Boolean(
+    companions
+    && companions.visible
+    && companions.view !== 'off'
+    && Array.isArray(companions.rows)
+    && companions.rows.length > 0,
+  );
 
   const calTotalSlots = payload?.active ? totalSlots : 6;
   const calFirstSlot = Math.max(0, 6 - calTotalSlots);
@@ -303,8 +365,140 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
       data-demo={isDemo ? '1' : '0'}
       style={{ '--go-scale': goScale.toFixed(4) } as React.CSSProperties}
     >
-      {/* Board layer reserved for upcoming deployment guide overlay (Item 3) */}
-      <div className="go-board-layer" data-layer="board" aria-hidden="true" />
+      {/* Board & Left 4-Teammate Companion Bar layer (100% click-through) */}
+      <div className="go-board-layer" data-layer="board" aria-hidden={!showCompanions || undefined}>
+        {showCompanions && companions && (
+          <div
+            className="go-left-companions"
+            data-testid="overlay-left-companions"
+            data-bar-style={companions.style}
+            data-view={companions.view}
+            data-dragging={isDragging ? '1' : '0'}
+          >
+            {companions.rows.map(row => {
+              if (companions.view === 'bonds') {
+                return (
+                  <div
+                    key={`comp-seat-${row.seat}`}
+                    className={`go-comp-row${row.ko ? ' is-ko' : ''}`}
+                    data-seat={row.seat}
+                    data-self={row.isSelf ? '1' : '0'}
+                  >
+                    <div className="go-cbar-top">
+                      <span className="go-cbar-seat-tag">
+                        {row.seat}席{row.isSelf ? ' 我方' : ''}
+                      </span>
+                      <span className="go-cbar-level-pill">
+                        {row.ko ? '已淘汰' : (row.shopLevel ? `${row.shopLevel}本` : '备战')}
+                      </span>
+                    </div>
+                    <div className="go-cbar-bonds">
+                      {row.bonds.length > 0 ? (
+                        row.bonds.map(bond => (
+                          <span
+                            key={`${row.seat}-${bond.name}`}
+                            className={`go-cbar-bond-chip${bond.clash ? ' is-clash' : ''}`}
+                            data-clash={bond.clash ? '1' : '0'}
+                          >
+                            {!isTelemetryLite && bond.slug && (
+                              <img src={`/assets/bonds/${bond.slug}.png`} alt="" />
+                            )}
+                            <span>{bond.shortName}{bond.count}{bond.clash ? '撞' : ''}</span>
+                          </span>
+                        ))
+                      ) : (
+                        <span className="go-cbar-empty">{row.ko ? '已退场' : '待成型'}</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+              if (companions.view === 'leak') {
+                const isAlert = row.leaked > 0;
+                const pct = isAlert
+                  ? Math.min(100, Math.max(18, row.leaked * 22))
+                  : row.assisted > 0
+                    ? Math.min(100, Math.max(14, row.assisted * 18))
+                    : row.ko
+                      ? 0
+                      : 14;
+                const leakLabel = row.ko
+                  ? (isAlert ? `已淘汰 · 漏-${row.leaked}` : row.assisted > 0 ? `已淘汰 · 兜+${row.assisted}` : '已淘汰')
+                  : (isAlert ? `漏 -${row.leaked}` : row.assisted > 0 ? `兜 +${row.assisted}` : '零漏稳守');
+                const leakValClass = isAlert
+                  ? 'go-cbar-val is-leak'
+                  : row.assisted > 0
+                    ? 'go-cbar-val is-assist'
+                    : row.ko
+                      ? 'go-cbar-val is-ko'
+                      : 'go-cbar-val is-steady';
+                return (
+                  <div
+                    key={`comp-seat-${row.seat}`}
+                    className={`go-comp-row${isAlert ? ' is-leak-alert' : ''}${row.ko ? ' is-ko' : ''}`}
+                    data-seat={row.seat}
+                    data-self={row.isSelf ? '1' : '0'}
+                  >
+                    <div className="go-cbar-top">
+                      <span className="go-cbar-seat-tag">
+                        {row.seat}席{row.isSelf ? ' 我方' : ''}
+                      </span>
+                      <span className={leakValClass}>
+                        {leakLabel}
+                      </span>
+                    </div>
+                    <div className="go-cbar-meter">
+                      <div
+                        className="go-cbar-fill"
+                        style={{
+                          width: `${pct}%`,
+                          background: isAlert ? 'var(--go-comp-danger)' : 'var(--go-comp-ok)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              }
+              const sharePct = Math.round(row.sharePct);
+              const fillPct = Math.min(100, Math.max(row.damage > 0 ? 6 : 0, row.sharePct * 2.1));
+              const dpsLabel = row.ko && row.damage <= 0
+                ? '已淘汰'
+                : row.ko
+                  ? `淘汰 · ${row.damageText} (${sharePct}%)`
+                  : `${row.damageText} · ${sharePct}%`;
+              return (
+                <div
+                  key={`comp-seat-${row.seat}`}
+                  className={`go-comp-row${row.ko ? ' is-ko' : ''}`}
+                  data-seat={row.seat}
+                  data-self={row.isSelf ? '1' : '0'}
+                >
+                  <div className="go-cbar-top">
+                    <span className="go-cbar-seat-tag">
+                      {row.seat}席{row.isSelf ? ' ★' : ''}
+                    </span>
+                    <span
+                      className={`go-cbar-dps${row.ko && row.damage <= 0 ? ' is-ko' : ''}`}
+                      style={row.ko && row.damage <= 0 ? undefined : { color: row.color }}
+                    >
+                      {dpsLabel}
+                    </span>
+                  </div>
+                  <div className="go-cbar-meter">
+                    <div
+                      className="go-cbar-fill"
+                      style={{
+                        width: `${fillPct}%`,
+                        background: row.color,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Shop marker & calibration layer */}
       <div
