@@ -64,8 +64,11 @@ test('manifest returns an empty typed target and rejects invalid selectors', asy
   const { send } = fixture();
   const response = await send('/v1/manifest.json?product=stronghold');
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=60, stale-while-revalidate=300');
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=15, s-maxage=15, must-revalidate');
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
+  const bust = await send('/v1/manifest.json?product=stronghold&_t=123456');
+  assert.equal(bust.status, 200);
+  assert.equal(bust.headers.get('Cache-Control'), 'private, no-store');
   assert.deepEqual(await response.json(), empty);
   const other = await send('/v1/manifest.json?product=telemetry&platform=android&channel=beta');
   assert.deepEqual(await other.json(), { ...empty, product: 'telemetry', platform: 'android', channel: 'beta' });
@@ -121,7 +124,7 @@ test('native-specific UI selection publishes only the public manifest and falls 
     for (const nv of [...versions, '2.1.0', 'toString', '']) {
       const response = await send(`/v1/manifest.json?product=stronghold${nv ? '&native=' + nv : ''}`);
       assert.equal(response.status, 200);
-      assert.equal(response.headers.get('Cache-Control'), 'public, max-age=60, stale-while-revalidate=300');
+      assert.equal(response.headers.get('Cache-Control'), 'public, max-age=15, s-maxage=15, must-revalidate');
       assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
       assert.deepEqual(await response.json(), { ...empty, updatedAt, ui: versions.includes(nv) ? uiByNative[nv] : fallback });
     }

@@ -133,7 +133,10 @@ async function getManifest(url, env) {
     ui: stored.uiByNative && nativeParam && Object.prototype.hasOwnProperty.call(stored.uiByNative, nativeParam)
       ? stored.uiByNative[nativeParam] : stored.ui ?? null,
   };
-  return json(manifest, 200, { 'Cache-Control': 'public, max-age=60, stale-while-revalidate=300' });
+  const cacheControl = url.searchParams.has('_t')
+    ? 'private, no-store'
+    : 'public, max-age=15, s-maxage=15, must-revalidate';
+  return json(manifest, 200, { 'Cache-Control': cacheControl });
 }
 
 async function putManifest(request, env) {

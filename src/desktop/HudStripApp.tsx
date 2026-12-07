@@ -1864,28 +1864,21 @@ export default function HudStripApp({
     };
   }, [isRibbonV2, ribbonExpanded]);
 
-  // HUD 2.0 dynamic window height/width sync + hit-tested passthrough
+  // HUD 2.0 tight window sizing (window strictly hugs visible HUD shell, so cursor clicks & drags immediately on pixel 1;
+  // click-through is enabled ONLY during in-game operator ghost-drag or explicit manual lock)
   useEffect(() => {
     if (!isRibbonV2 || previewState || isSafeGpu || !hudApi || !state.open) return;
     lastRibbonSizeKeyRef.current = '';
 
-    const isInsideInteractive = (pt: { x: number; y: number } | null): boolean => {
-      if (!pt || isGhostDrag) return false;
-      if (isHudPointInsideRect(pt.x, pt.y, shellRef.current?.getBoundingClientRect(), 2)) return true;
-      if (isHudPointInsideRect(pt.x, pt.y, ribbonRef.current?.getBoundingClientRect(), 2)) return true;
-      if (ribbonExpanded && isHudPointInsideRect(pt.x, pt.y, cardRef.current?.getBoundingClientRect(), 2)) return true;
-      return false;
-    };
-
     const syncRibbonBoundsAndHit = () => {
       const sRect = shellRef.current?.getBoundingClientRect() ?? ribbonRef.current?.getBoundingClientRect();
       if (hasNativeContentHeight && sRect && sRect.height > 0) {
-        let targetH = Math.max(32, Math.ceil(sRect.height + 8));
-        let targetW = Math.max(340, Math.ceil(sRect.width + 12));
+        let targetH = Math.max(28, Math.ceil(sRect.height + 2));
+        let targetW = Math.max(320, Math.ceil(sRect.width + 2));
         if (ribbonExpanded) {
-          const minExpandedW = isLiteBrand ? 568 : 668;
+          const minExpandedW = isLiteBrand ? 560 : 660;
           targetW = Math.max(targetW, minExpandedW);
-          targetH = Math.max(targetH, 236);
+          targetH = Math.max(targetH, 120);
         }
         const clampedW = Math.max(320, Math.min(760, targetW));
         const clampedH = Math.max(28, Math.min(496, targetH));
@@ -1896,8 +1889,7 @@ export default function HudStripApp({
         }
       }
       if (!manualLockedRef.current && hasNativePassthrough) {
-        const pass = isGhostDrag || !isInsideInteractive(lastMouseClientRef.current);
-        engageAutoPassthrough(pass);
+        engageAutoPassthrough(isGhostDrag);
       }
     };
 
@@ -1905,21 +1897,6 @@ export default function HudStripApp({
     const rafId = typeof requestAnimationFrame === 'function'
       ? requestAnimationFrame(() => syncRibbonBoundsAndHit())
       : 0;
-
-    const onMouseMove = (event: MouseEvent) => {
-      lastMouseClientRef.current = { x: event.clientX, y: event.clientY };
-      if (manualLockedRef.current || event.buttons !== 0) return;
-      engageAutoPassthrough(isGhostDrag || !isInsideInteractive(lastMouseClientRef.current));
-    };
-
-    const onMouseLeave = (event: MouseEvent) => {
-      if (manualLockedRef.current || event.buttons !== 0) return;
-      lastMouseClientRef.current = null;
-      engageAutoPassthrough(true);
-    };
-
-    window.addEventListener('mousemove', onMouseMove, true);
-    document.addEventListener('mouseleave', onMouseLeave);
 
     const ro = typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(() => syncRibbonBoundsAndHit())
@@ -1932,8 +1909,6 @@ export default function HudStripApp({
 
     return () => {
       if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
-      window.removeEventListener('mousemove', onMouseMove, true);
-      document.removeEventListener('mouseleave', onMouseLeave);
       ro?.disconnect();
     };
   }, [

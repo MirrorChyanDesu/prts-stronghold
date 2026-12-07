@@ -217,7 +217,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide {
 @media (max-height: 820px) {
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-comp-grid {
     grid-template-rows: none;
-    grid-auto-rows: minmax(276px, auto);
+    grid-auto-rows: minmax(204px, auto);
     align-content: start;
   }
 }
@@ -727,7 +727,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-gui
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-comp-grid {
   grid-template-rows: none;
-  grid-auto-rows: minmax(276px, auto);
+  grid-auto-rows: minmax(228px, auto);
   align-content: start;
 }
 
@@ -1362,7 +1362,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-gui
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-comp-grid {
   grid-template-rows: none;
-  grid-auto-rows: minmax(294px, auto);
+  grid-auto-rows: minmax(248px, auto);
   align-content: start;
 }
 

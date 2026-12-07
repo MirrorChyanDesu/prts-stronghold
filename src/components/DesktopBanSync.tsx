@@ -14,6 +14,8 @@ interface Props {
   onScanClipboard?(): void;
 }
 
+const SCAN_STEPS = ['自动监测', '监测新局', '检测Ban位', '检测完毕'] as const;
+
 const STATUS_HINT: Record<string, string> = {
   web: '网页预览模式：直接点选下方盟约标签筛选本局阵容。',
   starting: '正在连接本地采集与开局画面识别服务…',
@@ -41,7 +43,7 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
         })
       );
   const sameAsSynced = synced && sameCovAsSynced && sameOpsAsSynced;
-  const { phase, pill: scanPill } = deriveBanScanDisplay(sync);
+  const { phase, stepIndex, pill: scanPill } = deriveBanScanDisplay(sync);
   const busyScanning = phase === 'detected' || phase === 'scanning';
   const busyManual = sync.ocrStatus === 'scanning' && sync.ocrSource !== 'auto';
   const isPartialOcr = synced && sync.syncSource === 'ocr' && !sync.ocrComplete;
@@ -127,16 +129,66 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
                 </span>
               )}
             </div>
+            {stepIndex >= 0 && (
+              <div className="d-scan-steps" role="list" aria-label="自动 Ban 位检测阶段">
+                {SCAN_STEPS.map((step, idx) => {
+                  const isDone = idx < stepIndex;
+                  const isActive = idx === stepIndex;
+                  const isPending = idx > stepIndex;
+                  const stepClass = [
+                    'd-scan-step',
+                    isDone ? 'is-done' : '',
+                    isActive ? `is-active tone-${phase}` : '',
+                    isPending ? 'is-pending' : '',
+                  ].filter(Boolean).join(' ');
+                  return (
+                    <span
+                      key={step}
+                      role="listitem"
+                      aria-current={isActive ? 'step' : undefined}
+                      className={stepClass}
+                    >
+                      {step}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
             <p className="d-scan-ready-guide">
               直接进游戏开局即可：进入「1/3 确认信息」自动识别禁选，无需手动操作
             </p>
           </>
         ) : isCompleteSynced ? (
-          <div className="d-scan-complete-row">
-            <span className="d-scan-complete-line" title={sync.bannedCovenants.length > 0 ? `受限盟约：${sync.bannedCovenants.join('、')}` : '本局无受限盟约'}>
-              {completeSummaryText}
-            </span>
-          </div>
+          <>
+            <div className="d-scan-complete-row">
+              <span className="d-scan-complete-line" title={sync.bannedCovenants.length > 0 ? `受限盟约：${sync.bannedCovenants.join('、')}` : '本局无受限盟约'}>
+                {completeSummaryText}
+              </span>
+            </div>
+            {stepIndex >= 0 && (
+              <div className="d-scan-steps" role="list" aria-label="自动 Ban 位检测阶段">
+                {SCAN_STEPS.map((step, idx) => {
+                  const isDone = idx < stepIndex || (idx === 3 && (phase === 'complete' || phase === 'verified'));
+                  const isActive = idx === stepIndex;
+                  const stepClass = [
+                    'd-scan-step',
+                    isDone ? 'is-done' : '',
+                    isActive ? `is-active tone-${phase}` : '',
+                  ].filter(Boolean).join(' ');
+                  return (
+                    <span
+                      key={step}
+                      role="listitem"
+                      aria-current={isActive ? 'step' : undefined}
+                      className={stepClass}
+                    >
+                      {step}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </>
         ) : (
           <>
             {scanPill ? (
@@ -151,6 +203,31 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
                 </span>
               </div>
             ) : null}
+            {stepIndex >= 0 && (
+              <div className="d-scan-steps" role="list" aria-label="自动 Ban 位检测阶段">
+                {SCAN_STEPS.map((step, idx) => {
+                  const isDone = idx < stepIndex || (idx === 3 && (phase === 'complete' || phase === 'verified'));
+                  const isActive = idx === stepIndex;
+                  const isPending = idx > stepIndex;
+                  const stepClass = [
+                    'd-scan-step',
+                    isDone ? 'is-done' : '',
+                    isActive ? `is-active tone-${phase}` : '',
+                    isPending ? 'is-pending' : '',
+                  ].filter(Boolean).join(' ');
+                  return (
+                    <span
+                      key={step}
+                      role="listitem"
+                      aria-current={isActive ? 'step' : undefined}
+                      className={stepClass}
+                    >
+                      {step}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
             <p className={toneClass}>
               {!scanPill && <Radio size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />}
               {message}
