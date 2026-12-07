@@ -17,11 +17,15 @@
   - `src/plaza/`（公网网页广场 → `dist-plaza/`）：复用完整版品牌元数据，含首页、阵容广场、在线配阵、卫戍图鉴与共创留言板。
 - 共享代码（前端、Electron、Android Java）必须通过 `src/brand/productBrand.ts`、`products/<id>/product.json` 或 Android 资源读取品牌与路径，**禁止硬编码单一产品名**；切换构建产品不得弄脏已跟踪文件。
 
-## 3. 跨设备接续、四线常驻分工与上下班口令
+## 3. 跨设备接续、五线常驻分工与集中发布总闸
 
-- **双机规则同步与四线隔离**：通用规则与技能沉淀在 `AGENTS.md` 与 `.agents/skills/` 随 `origin/main` 同步（本机全局 `GEMINI.md` 存单机算力配置，复盘禁改）；T3 Code 常驻置顶四条专线（本机 ID 存仓外 `work/t3-threads.local.json`，提交严禁 `git add -A`）：**`01｜总控 & 四端客户端`**（独占 `electron/`、`android/`、`products/`、`scripts/`、`src/desktop|mobile|telemetry|shared|components/`、`dist/` 及热更打包与总调度）、**`02｜网页广场 & 云端服务`**（限 `src/plaza/`、`vite.plaza.config.ts`、`cloudflare/`、`dist-plaza/`）、**`03｜阵容采编 & 图鉴运营`**（森空岛等多源入库生产 D1，临时文件走 `work/` 零源码改动）、**`04｜用户工单 & 社区反馈`**（只读排障、工单结单与合规公告，实锤代码 Bug 转交 `01`/`02`）。
-- **快捷口令「上班」（在 `01｜总控` 触发）**：执行 `git fetch origin && git status --short`，干净则 `git pull --ff-only origin main`，**拉取后重读**最新 `AGENTS.md`、`.agents/skills/`、[docs/HANDOFF.md](docs/HANDOFF.md) 与 `git log -n 10 --oneline`；本机缺专线时自动补建置顶，规则或跨线基线更新时经 `t3_thread_send(freshContext: true)` 刷新子专线上下文，输出 ≤5 行接续简报待拍板。
-- **快捷口令「下班」（在 `01｜总控` 触发）**：经 `t3_thread_list` + `t3_thread_read` 巡检收拢 `02~04` 当日成果并确认无运行中任务，有源码改动时统一跑完 `npm test` 与三端构建（`build:telemetry → build:plaza → build`，`dist/` 留 `stronghold`，按指令一站式合并推双源热更/广场），覆写 [docs/HANDOFF.md](docs/HANDOFF.md) 四线分区快照推送 `origin/main`，返回 commit hash 与 3 行摘要。
+- **双机规则同步与五线隔离**：通用规则与技能沉淀在 `AGENTS.md` 与 `.agents/skills/` 随 `origin/main` 同步（本机全局 `GEMINI.md` 存单机算力配置，复盘禁改）；T3 Code 常驻置顶五条专线（本机 ID 存仓外 `work/t3-threads.local.json`，提交严禁 `git add -A`）：
+  1. **`01｜总控 & 四端客户端`**：独占 `electron/`、`android/`、`products/`、`scripts/`、`src/desktop|mobile|telemetry|shared|components/`、`dist/`、原生底壳打包与上下班总调度；**完成单测并提交 `main` 后不直接推热更，统一向 `05` 投递待推单**。
+  2. **`02｜网页广场 & 云端服务`**：限 `src/plaza/`、`vite.plaza.config.ts`、`cloudflare/`、`dist-plaza/`；**验证通过提交 `main` 后不直接 `wrangler deploy`，统一向 `05` 投递待部署单**。
+  3. **`03｜阵容采编 & 图鉴运营`**：森空岛等多源采集校验后**由本专线直推生产 D1 生效**（免进 `05` 排队，临时文件走 `work/` 零源码改动）。
+  4. **`04｜用户工单 & 社区反馈`**：只读排障；**纯答疑/排障私密工单由本专线直推结单**，**依赖新版本上线的工单结单与全站更新公告统一挂入 `05` 随发版同步推**（实锤代码 Bug 转交 `01`/`02`）。
+  5. **`05｜发布总闸 & 集中推送`**：唯一发版审批台——汇总展示 `01`/`02`/`04` 待推看板（打标 `[前端热更可发]` vs `[涉原生底壳·仅测试]` 并预拟合规 `notes`），**未获用户在 `05` 拍板严禁推送**；开推前必过 `git status` 干净门禁（主目录有他线未提交编辑时用临时 `git worktree` 基于干净 `HEAD` 隔离打包），一站式合并执行双源热更、网页/Worker 部署与联动工单结单/公告。
+- **快捷口令「上班」/「下班」（在 `01｜总控` 触发）**：「上班」执行 `git fetch origin && git status --short` → 干净则 `git pull --ff-only` → **重读**最新 `AGENTS.md`、`.agents/skills/`、[docs/HANDOFF.md](docs/HANDOFF.md) 与近 10 条提交，自动补建/置顶缺失专线并刷新子专线上下文，输出 ≤5 行简报；「下班」巡检收拢 `02~05` 状态并确认无运行中任务，有源码改动时跑完 `npm test` 与三端构建（`dist/` 留 `stronghold`），覆写 [docs/HANDOFF.md](docs/HANDOFF.md) 五线快照（保留未发版的待推批次池）推送 `origin/main`，返回 commit hash 与 3 行摘要。
 
 ## 4. 数据隔离、盲测验收、长青热更与线上铁律
 
