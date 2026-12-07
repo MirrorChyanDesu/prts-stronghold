@@ -14,13 +14,13 @@ description: >-
 ## 执行步骤
 1. **增量采集与已有库去重**：
    - 先用 `curl.exe -4 -sS "https://api.prts325.top/v1/comps/sync"`（经 stdin 管道给 `node -e`）拉取线上已有阵容与 `plaza-skland-*` ID 集合；
-   - 通过 `browser` 子代理打开森空岛攻略站（若未登录则暂停提示用户在原浏览器标签页完成登录后用 `send_message` 续接，不重开子代理），抓取目标时间段阵容详情并剔除已存在 `guideId`。
+   - 优先使用当前宿主共享浏览器工具（如 T3 Code `preview_*`）或浏览器子代理打开森空岛攻略站（若未登录则暂停提示用户在当前标签页完成登录后继续，复用同一会话登录态），抓取目标时间段阵容详情并剔除已存在 `guideId`。
 2. **质量预筛与同质合并**：
    - 剔除仅贴终盘 8 人零运营文字的灌水帖，仅保留点赞/收藏达标或运营说明完整的优质方案；
    - 按「策略家 + 核心阵营/主 C + 终盘骨架」聚类去重，将差异极小的同质变体合并为分支说明；
    - **默认先输出预筛与去重清单请用户确认后再写库**（除非用户已明确指示跳过预筛直接上传）。
 3. **口径补全与数据建模**：
-   - 统一入库字段：`id = 'plaza-skland-<guideId>'`、`source_kind = 'plaza'`、`author_id = NULL`、`author_nickname = '官方'`、`season_id = catalog.seasonId`、`status = 'visible'`；
+   - 统一入库字段：`id = 'plaza-skland-<guideId>'`、`source_kind = 'plaza'`、`author_id = NULL`、`author_nickname = '官方'`、`season_id = catalog.seasonId`（严格锚定当前活跃序列如 `seq1`，严禁混入 `seq0` 历史归档池）、`status = 'visible'`；
    - 依据游戏资料与攻略正文补全前/中/后期 3 阶段（15 回合节奏）、推荐本数、整备区与策略家备注；注意区分策略家名与同名/关联干员名（如 `band_pith` 策略家名为 `Pith` 而非干员名 `盟约·辅助干员`）。
 4. **本地强校验与 SQL 生成**：
    - 在临时脚本（放 `scratch/`，不污染 Git 跟踪目录）中对每条阵容依次通过：`getActiveSeasonCatalog()` 干员/装备/策略家/盟约白名单、`computeLineupAlliances()`、`recomputeDerivedRounds()`、`validLineup()`（`src/shared/lineupValidator.mjs`）与 `workshopLineupToMetaCompGuide()` 零异常校验；
