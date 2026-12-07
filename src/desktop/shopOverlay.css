@@ -45,7 +45,7 @@ html.prts-game-overlay #root {
   background: transparent;
   pointer-events: none;
   user-select: none;
-  font-family: var(--font-sans, "MiSans", "MiSans VF", sans-serif);
+  font-family: var(--font-sans, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
 }
 
 .go-root[data-theme="protocol"],
@@ -424,7 +424,7 @@ html.prts-game-overlay #root {
   background: rgba(5, 8, 14, 0.94);
   border: 1.5px solid var(--go-accent);
   color: #f8fafc;
-  font-family: var(--font-mono, "MiSans", "MiSans VF", sans-serif);
+  font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
   font-size: clamp(9.5px, calc(12px * var(--go-scale, 1)), 14px);
   font-weight: 800;
   line-height: 1.3;
@@ -459,7 +459,7 @@ html.prts-game-overlay #root {
   background: rgba(8, 11, 16, 0.9);
   border: 1px solid color-mix(in srgb, var(--go-cal-accent) 72%, transparent);
   color: var(--go-cal-ink);
-  font-family: var(--font-mono, "MiSans", "MiSans VF", sans-serif);
+  font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.03em;

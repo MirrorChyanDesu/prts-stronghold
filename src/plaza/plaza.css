@@ -7623,7 +7623,7 @@ html[data-motion="off"] .wp-notice-dot {
   color: #f3f4f6;
   caret-color: var(--wp-yellow);
   color-scheme: dark;
-  font-family: var(--font-sans, "MiSans", "MiSans VF", -apple-system, BlinkMacSystemFont, sans-serif);
+  font-family: var(--font-sans, "MiSans", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
   font-size: 13px;
   line-height: 1.6;
   resize: none;

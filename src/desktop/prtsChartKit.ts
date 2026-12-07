@@ -6,8 +6,8 @@
  */
 import type { TerminalThemeId } from '../shared/terminalThemes';
 
-export const PRTS_FONT_NUM = '"MiSans", "MiSans VF", sans-serif';
-export const PRTS_FONT_SANS = '"MiSans", "MiSans VF", sans-serif';
+export const PRTS_FONT_NUM = '"MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif';
+export const PRTS_FONT_SANS = '"MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif';
 
 export interface ThemeChartPalette {
   id: TerminalThemeId;

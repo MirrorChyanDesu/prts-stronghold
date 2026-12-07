@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { brotliDecompressSync } from 'node:zlib';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -927,4 +928,69 @@ test('R6A-P0-1 / P0-2 / P1-2 / P1-3 / P2-2: eliminated seat skipped-assist exact
   const mixedHtml = renderBattleReportHtml(mixedExport, css, STRONGHOLD_REPORT_BRAND);
   assert.match(mixedHtml, /9 名参战/);
   assert.match(mixedHtml, /全队输出/);
+});
+
+test('MiSans webfont slices use calibrated 100..1000 fvar + avar curve without local MiSans VF hijack', () => {
+  const misansCss = readFileSync(new URL('../shared/misansFont.css', import.meta.url), 'utf8');
+  const indexCss = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(misansCss, /local\("MiSans VF"\)/);
+  assert.doesNotMatch(indexCss, /MiSans VF/);
+  assert.doesNotMatch(css, /MiSans VF/);
+  assert.match(indexCss, /font-synthesis:\s*none/);
+  assert.match(css, /font-synthesis:\s*none/);
+
+  const urls = Array.from(misansCss.matchAll(/url\("\/assets\/fonts\/misans\/(MiSansVF\.[0-9a-f]+\.\d+\.woff2)"\)/g), m => m[1]);
+  assert.equal(urls.length, 56);
+  assert.equal((misansCss.match(/font-weight:\s*100\s+1000;/g) ?? []).length, 56);
+
+  for (const fileName of urls) {
+    const fileUrl = new URL(`../../public/assets/fonts/misans/${fileName}`, import.meta.url);
+    assert.ok(existsSync(fileUrl), `missing woff2 slice ${fileName}`);
+  }
+
+  // Verify binary WOFF2 table directory & calibrated fvar/avar on slice 0
+  const buf = readFileSync(new URL(`../../public/assets/fonts/misans/${urls[0]}`, import.meta.url));
+  assert.equal(buf.toString('ascii', 0, 4), 'wOF2');
+  const numTables = buf.readUInt16BE(12);
+  const totalCompSize = buf.readUInt32BE(20);
+  const knownTags = [
+    'cmap','head','hhea','hmtx','maxp','name','OS/2','post','cvt ','fpgm','glyf','loca','prep','CFF ','VORG','EBDT','EBLC','gasp','hdmx','kern','LTSH','PCLT','VDMX','vhea','vmtx','BASE','GDEF','GPOS','GSUB','EBSC','JSTF','MATH','CBDT','CBLC','COLR','CPAL','SVG ','sbix','acnt','avar','bdat','bloc','bsln','cvar','fdsc','feat','fmtx','fvar','gvar','hsty','just','lcar','mort','morx','opbd','prop','trak','Zapf','Silf','Glat','Gloc','Feat','Sill',
+  ];
+  const readBase128 = (b: Buffer, start: number): [number, number] => {
+    let acc = 0;
+    let p = start;
+    for (let i = 0; i < 5; i++) {
+      const c = b[p++];
+      acc = (acc << 7) | (c & 0x7f);
+      if ((c & 0x80) === 0) return [acc, p];
+    }
+    throw new Error('bad base128');
+  };
+  let pos = 48;
+  let uncompOff = 0;
+  const tables: { tag: string; xformLen: number; offset: number }[] = [];
+  for (let i = 0; i < numTables; i++) {
+    const flags = buf[pos++];
+    const tagIdx = flags & 0x3f;
+    const tag = tagIdx === 63 ? buf.toString('ascii', pos, (pos += 4)) : knownTags[tagIdx];
+    const xformVer = (flags >> 6) & 3;
+    let origLen: number;
+    [origLen, pos] = readBase128(buf, pos);
+    let xformLen = origLen;
+    if ((tag === 'glyf' || tag === 'loca') ? xformVer === 0 : xformVer !== 0) {
+      [xformLen, pos] = readBase128(buf, pos);
+    }
+    tables.push({ tag, xformLen, offset: uncompOff });
+    uncompOff += xformLen;
+  }
+  const raw = brotliDecompressSync(buf.subarray(pos, pos + totalCompSize));
+  const avar = tables.find(t => t.tag === 'avar');
+  const fvar = tables.find(t => t.tag === 'fvar');
+  assert.ok(avar, 'expected calibrated avar table in woff2');
+  assert.ok(fvar, 'expected fvar table in woff2');
+  const fv = raw.subarray(fvar.offset, fvar.offset + fvar.xformLen);
+  const axesOff = fv.readUInt16BE(4);
+  assert.equal(fv.readInt32BE(axesOff + 4) / 65536, 100);
+  assert.equal(fv.readInt32BE(axesOff + 8) / 65536, 400);
+  assert.equal(fv.readInt32BE(axesOff + 12) / 65536, 1000);
 });

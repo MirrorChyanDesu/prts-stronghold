@@ -78,7 +78,7 @@ const LOGICAL_WIDTH = 1240;
 const EXPORT_PIXEL_RATIO = 2;
 const PADDING_X = 40;
 const CONTENT_WIDTH = LOGICAL_WIDTH - PADDING_X * 2;
-const FONT_FAMILY = '"MiSans", "MiSans VF", -apple-system, BlinkMacSystemFont, sans-serif';
+const FONT_FAMILY = '"MiSans", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif';
 const STORAGE_MAX_WIDTH = 1600;
 const STORAGE_TARGET_BYTES = 650_000;
 

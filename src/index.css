@@ -7,9 +7,9 @@
 
 @layer base {
   :root {
-    --font-sans: "MiSans", "MiSans VF", -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-display: "MiSans", "MiSans VF", -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: "MiSans", "MiSans VF", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: "MiSans", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+    --font-display: "MiSans", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+    --font-mono: "MiSans", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
     --bg-canvas:#0b0c0e;
     --bg-surface:#131519;
     --bg-elevated:#1a1d23;
@@ -35,8 +35,13 @@
     --protocol-cut:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,8px 100%,0 calc(100% - 8px));
   }
 
+  html {
+    font-synthesis: none;
+  }
+
   body {
     font-family: var(--font-sans);
+    font-synthesis: none;
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum" 1, "lnum" 1;
     background: var(--protocol-dots), var(--bg-canvas);

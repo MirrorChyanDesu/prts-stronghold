@@ -1,18 +1,11 @@
 /* 青逝痕 Tenkinoko 制作 */
-@font-face {
-  font-family:"MiSans";
-  font-style:normal;
-  font-weight:100 900;
-  font-display:swap;
-  src:local("MiSans VF"),local("MiSans");
-}
 :root {
   color-scheme:dark;
   --page:#090c12; --surface:#111621; --surface-hi:#171f2e; --panel-inner:#0c1019; --line:#243044; --line-hi:#354660; --text:#f1f5f9; --muted:#94a3b8; --rule:#ffe600;
   --yellow:#ffe600; --yellow-hi:#fff04d; --red:#ff4d4f; --green:#10e896; --blue:#00e5ff; --orange:#ff9500; --stamp-ink:#090c12;
   --seat-1:#00e5ff; --seat-2:#10e896; --seat-3:#ff6b4a; --seat-4:#a855f7;
-  --sans:"MiSans","MiSans VF",-apple-system,BlinkMacSystemFont,sans-serif;
-  --mono:"MiSans","MiSans VF",-apple-system,BlinkMacSystemFont,sans-serif;
+  --sans:"MiSans",-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif;
+  --mono:"MiSans",-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif;
 }
 [data-theme="protocol"] {
   --page:#081214; --surface:#0f1f23; --surface-hi:#152b30; --panel-inner:#0a1619; --line:#23464c; --line-hi:#2f5e66; --text:#eafaf5; --muted:#92beb6; --rule:#1de2b0;
@@ -30,7 +23,7 @@
   --seat-1:#1cf2ff; --seat-2:#ff2e93; --seat-3:#00f5a0; --seat-4:#a855f7;
 }
 * { box-sizing:border-box; }
-body { margin:0; color:var(--text); background:var(--page); font:14px/1.5 var(--sans); font-variant-numeric:tabular-nums; font-feature-settings:"tnum" 1,"lnum" 1; overflow-wrap:anywhere; }
+body { margin:0; color:var(--text); background:var(--page); font:14px/1.5 var(--sans); font-synthesis:none; font-variant-numeric:tabular-nums; font-feature-settings:"tnum" 1,"lnum" 1; overflow-wrap:anywhere; }
 main { width:100%; max-width:1160px; margin:auto; padding:24px 30px 34px; }
 h1,h2,h3,p,dl,dd,ul { margin:0; }
 footer { margin-top:22px; padding-top:10px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
