@@ -1636,11 +1636,12 @@ test('HUD 2.0: GameOverlayApp renders left 4-teammate companion bars and hides s
   assert.match(leakHtml, /data-bar-style="frosted"/);
   assert.match(leakHtml, /is-leak-alert/);
   assert.match(leakHtml, /go-cbar-meter is-dual/);
-  assert.match(leakHtml, /data-testid="overlay-avatar-frame-1"[^>]*data-streak-tier="2"[^>]*data-win-streak="4"/);
-  assert.match(leakHtml, /data-testid="overlay-avatar-frame-2"[^>]*data-streak-tier="3"[^>]*data-win-streak="5"/);
-  assert.match(leakHtml, /data-testid="overlay-avatar-frame-3"[^>]*data-streak-tier="0"[^>]*data-win-streak="0"/);
-  assert.match(leakHtml, /data-testid="overlay-avatar-frame-4"[^>]*data-streak-tier="4"[^>]*data-win-streak="7"/);
-  assert.doesNotMatch(leakHtml, /go-av-corner is-tr/, 'top-right corner stays open for native win-streak icon');
+  assert.match(leakHtml, /data-testid="overlay-comp-row-1"[^>]*data-streak-tier="2"[^>]*data-win-streak="4"/);
+  assert.match(leakHtml, /data-testid="overlay-comp-row-2"[^>]*data-streak-tier="3"[^>]*data-win-streak="5"/);
+  assert.match(leakHtml, /data-testid="overlay-comp-row-3"[^>]*data-streak-tier="0"[^>]*data-win-streak="0"/);
+  assert.match(leakHtml, /data-testid="overlay-comp-row-4"[^>]*data-streak-tier="4"[^>]*data-win-streak="7"/);
+  assert.match(leakHtml, /data-testid="overlay-avatar-frame-1"[^>]*data-shop-tier="4"/);
+  assert.match(leakHtml, /go-av-corner is-tr/, 'avatar frame retains original shop-tier corner brackets');
   assert.match(leakHtml, /零漏稳守/);
   assert.match(leakHtml, /兜\+10[\s\S]*?漏0/);
   assert.match(leakHtml, /兜0[\s\S]*?漏-6/);

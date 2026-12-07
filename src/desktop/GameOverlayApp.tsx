@@ -629,15 +629,13 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
 
               return (
                 <React.Fragment key={`comp-seat-${row.seat}`}>
-                  {/* 1. Win-Streak-Reactive Native Avatar Frame + Top-Left Shop Level Corner Badge */}
+                  {/* 1. Tier-Reactive Native Avatar Frame + Top-Left Shop Level Corner Badge */}
                   <div
                     className={`go-avatar-frame${row.ko ? ' is-ko' : ''}`}
                     data-testid={`overlay-avatar-frame-${row.seat}`}
                     data-seat={row.seat}
                     data-self={row.isSelf ? '1' : '0'}
                     data-shop-tier={shopTier}
-                    data-streak-tier={streakTier}
-                    data-win-streak={winStreak}
                     style={{
                       left: `${geom.avatar.x}px`,
                       top: `${geom.avatar.y}px`,
@@ -645,9 +643,10 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                       height: `${geom.avatar.height}px`,
                     }}
                   >
-                    {streakTier >= 1 && !row.ko && (
+                    {shopTier >= 3 && !row.ko && (
                       <>
                         <i className="go-av-corner is-tl" aria-hidden="true" />
+                        <i className="go-av-corner is-tr" aria-hidden="true" />
                         <i className="go-av-corner is-bl" aria-hidden="true" />
                         <i className="go-av-corner is-br" aria-hidden="true" />
                       </>
@@ -655,11 +654,14 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                     <span className="go-avatar-lvl-badge">{avatarBadgeText}</span>
                   </div>
 
-                  {/* 2. Top-Aligned Upper-45% Streaming Companion Strip (leaves lower 55% native ●●○ / PERFECT! clear) */}
+                  {/* 2. Top-Aligned Upper-45% Streaming Companion Strip (background gradient reacts to win streak) */}
                   <div
                     className={`go-comp-row${companions.view === 'leak' ? ' is-leak-view' : ''}${isLeakAlert ? ' is-leak-alert' : ''}${row.ko ? ' is-ko' : ''}`}
+                    data-testid={`overlay-comp-row-${row.seat}`}
                     data-seat={row.seat}
                     data-self={row.isSelf ? '1' : '0'}
+                    data-streak-tier={streakTier}
+                    data-win-streak={winStreak}
                     style={{
                       left: `${geom.strip.x}px`,
                       top: `${geom.strip.y}px`,
