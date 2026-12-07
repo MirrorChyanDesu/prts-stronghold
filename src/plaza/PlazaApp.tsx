@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUp,
@@ -406,7 +406,7 @@ export function PlazaApp() {
   const [wikiTab, setWikiTab] = useState<PactReferenceTab>(() =>
     route.view === 'wiki' ? route.tab : 'operators',
   );
-  const [transitionActive, setTransitionActive] = useState(false);
+  const transitionRuleRef = useRef<HTMLDivElement>(null);
   const [showBackTop, setShowBackTop] = useState(false);
   const progressRef = useRef<HTMLDivElement>(null);
   const transitionTimerRef = useRef<number | null>(null);
@@ -467,6 +467,8 @@ export function PlazaApp() {
   const [seasonCatalog, setSeasonCatalog] = useState<SeasonCatalog | null>(null);
   const [workshopModelMod, setWorkshopModelMod] = useState<typeof import('../desktop/lineupWorkshopModel') | null>(null);
   const [plazaSyncMod, setPlazaSyncMod] = useState<typeof import('../shared/plazaSyncStore') | null>(null);
+  const plazaSyncModRef = useRef<typeof import('../shared/plazaSyncStore') | null>(null);
+  plazaSyncModRef.current = plazaSyncMod;
   const catalogBootPromiseRef = useRef<Promise<{
     catalog: SeasonCatalog;
     workshopModel: typeof import('../desktop/lineupWorkshopModel');
@@ -749,11 +751,11 @@ export function PlazaApp() {
 
   const triggerTransitionRule = useCallback(() => {
     if (!motionEnabled) return;
-    setTransitionActive(true);
+    transitionRuleRef.current?.classList.add('is-active');
     if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
     transitionTimerRef.current = window.setTimeout(() => {
       transitionTimerRef.current = null;
-      setTransitionActive(false);
+      transitionRuleRef.current?.classList.remove('is-active');
     }, 320);
   }, [motionEnabled]);
 
@@ -789,7 +791,9 @@ export function PlazaApp() {
       restorePlazaScrollRef.current = false;
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
-    setRoute(nextRoute);
+    startTransition(() => {
+      setRoute(nextRoute);
+    });
     triggerTransitionRule();
   }, [triggerTransitionRule]);
 
@@ -831,7 +835,9 @@ export function PlazaApp() {
       } else if (nextRoute.view !== 'plaza') {
         restorePlazaScrollRef.current = false;
       }
-      setRoute(nextRoute);
+      startTransition(() => {
+        setRoute(nextRoute);
+      });
       triggerTransitionRule();
     };
     window.addEventListener('popstate', onPop);
@@ -1614,8 +1620,57 @@ export function PlazaApp() {
     document.title = nextTitle;
   }, [route.view, activeComp?.title]);
 
-  const effectiveWorkshopEditReq = workshopEditReq
-    ?? (route.view === 'workshop' && route.editLineupId ? { lineupId: route.editLineupId, nonce: 0 } : null);
+  const handleOpenLightboxImage = useCallback((url: string, title: string) => {
+    setLightboxImage({ url, title });
+  }, []);
+
+  const handleWikiTabChange = useCallback((tab: PactReferenceTab) => {
+    navigate(`/wiki?tab=${encodeURIComponent(tab)}`);
+  }, [navigate]);
+
+  const handlePlazaCompPublished = useCallback((item: PlazaCompRecord) => {
+    const mod = plazaSyncModRef.current;
+    void (mod ? Promise.resolve(mod) : loadPlazaSyncStoreModule()).then(syncMod => {
+      setPlazaCache(prev => {
+        const next = syncMod.applyLocalPlazaCompUpsert(prev, item);
+        void syncMod.saveCachedPlazaState(next);
+        return next;
+      });
+    }).catch(() => {});
+  }, []);
+
+  const handlePlazaCompDeleted = useCallback((compId: string) => {
+    const mod = plazaSyncModRef.current;
+    void (mod ? Promise.resolve(mod) : loadPlazaSyncStoreModule()).then(syncMod => {
+      setPlazaCache(prev => {
+        const next = syncMod.applyLocalPlazaCompDelete(prev, compId);
+        void syncMod.saveCachedPlazaState(next);
+        return next;
+      });
+    }).catch(() => {});
+  }, []);
+
+  const handleOpenImportFromShowcase = useCallback(() => {
+    setShareError('');
+    setShareDuplicateId(null);
+    setImportOpen(true);
+  }, []);
+
+  const handleOpenDownloadFromShowcase = useCallback(() => {
+    setDownloadOpen(true);
+  }, []);
+
+  const homeSampleCompId = homeSeqEvaluations[0]?.comp.id ?? plazaSeqEvaluations[0]?.comp.id ?? null;
+  const handleOpenSampleCompFromShowcase = useCallback(() => {
+    if (homeSampleCompId) handleSelectComp(homeSampleCompId);
+    else navigate('/plaza');
+  }, [handleSelectComp, homeSampleCompId, navigate]);
+
+  const routeEditLineupId = route.view === 'workshop' ? route.editLineupId : undefined;
+  const effectiveWorkshopEditReq = useMemo(
+    () => workshopEditReq ?? (routeEditLineupId ? { lineupId: routeEditLineupId, nonce: 0 } : null),
+    [workshopEditReq, routeEditLineupId],
+  );
 
   return (
     <div className="wp-shell">
@@ -1625,7 +1680,7 @@ export function PlazaApp() {
       {/* Top 2px Reading Progress Bar */}
       <div ref={progressRef} className="wp-reading-progress" aria-hidden="true" />
       {/* Route Transition 1px Sweep Rule */}
-      <div className={`wp-transition-rule${transitionActive ? ' is-active' : ''}`} aria-hidden="true" />
+      <div ref={transitionRuleRef} className="wp-transition-rule" aria-hidden="true" />
 
       <header className="wp-header">
         <button type="button" className="wp-brand" aria-label="PRTS Stronghold 首页" onClick={() => navigate('/')}>
@@ -2199,14 +2254,10 @@ export function PlazaApp() {
                 catalog={seasonCatalog}
                 motionEnabled={motionEnabled}
                 compsCount={sequenceCounts.seq1 > 0 ? sequenceCounts.seq1 : 57}
-                onNavigate={path => navigate(path)}
-                onOpenImport={() => { setShareError(''); setShareDuplicateId(null); setImportOpen(true); }}
-                onOpenDownload={() => setDownloadOpen(true)}
-                onOpenSampleComp={() => {
-                  const sample = homeSeqEvaluations[0]?.comp ?? plazaSeqEvaluations[0]?.comp;
-                  if (sample) handleSelectComp(sample.id);
-                  else navigate('/plaza');
-                }}
+                onNavigate={navigate}
+                onOpenImport={handleOpenImportFromShowcase}
+                onOpenDownload={handleOpenDownloadFromShowcase}
+                onOpenSampleComp={handleOpenSampleCompFromShowcase}
               />
 
               {/* 3. Spotlight Comps */}
@@ -3032,29 +3083,13 @@ export function PlazaApp() {
                     savedLineups={savedLocalLineups}
                     onSavedLineupsChange={setSavedLocalLineups}
                     onGoToComp={handleSelectComp}
-                    onOpenImage={(url, title) => setLightboxImage({ url, title })}
+                    onOpenImage={handleOpenLightboxImage}
                     editRequest={effectiveWorkshopEditReq}
                     plazaComps={plazaGuides}
                     plazaSession={plazaSession}
                     onRequireAuth={handleRequireAuth}
-                    onPlazaCompPublished={item => {
-                      void (plazaSyncMod ? Promise.resolve(plazaSyncMod) : loadPlazaSyncStoreModule()).then(syncMod => {
-                        setPlazaCache(prev => {
-                          const next = syncMod.applyLocalPlazaCompUpsert(prev, item);
-                          void syncMod.saveCachedPlazaState(next);
-                          return next;
-                        });
-                      }).catch(() => {});
-                    }}
-                    onPlazaCompDeleted={compId => {
-                      void (plazaSyncMod ? Promise.resolve(plazaSyncMod) : loadPlazaSyncStoreModule()).then(syncMod => {
-                        setPlazaCache(prev => {
-                          const next = syncMod.applyLocalPlazaCompDelete(prev, compId);
-                          void syncMod.saveCachedPlazaState(next);
-                          return next;
-                        });
-                      }).catch(() => {});
-                    }}
+                    onPlazaCompPublished={handlePlazaCompPublished}
+                    onPlazaCompDeleted={handlePlazaCompDeleted}
                   />
                 </Suspense>
               </PlazaChunkBoundary>
@@ -3071,7 +3106,7 @@ export function PlazaApp() {
                   <PactEncyclopediaHub
                     visible={route.view === 'wiki'}
                     activeTab={wikiTab}
-                    onChangeTab={tab => navigate(`/wiki?tab=${encodeURIComponent(tab)}`)}
+                    onChangeTab={handleWikiTabChange}
                     selectedCompId=""
                     onSelectCompId={handleSelectComp}
                     bannedCovenants={banState.bannedCovenants}
@@ -3081,7 +3116,7 @@ export function PlazaApp() {
                     onChangeStageMode={setWikiStageMode}
                     selectedPlacement={wikiPlacement}
                     onSelectPlacement={setWikiPlacement}
-                    onOpenImage={(url, title) => setLightboxImage({ url, title })}
+                    onOpenImage={handleOpenLightboxImage}
                   />
                 </div>
               </Suspense>
@@ -3089,16 +3124,16 @@ export function PlazaApp() {
           </main>
         )}
 
-        {/* 6. COMMUNITY BOARD & PRIVATE TICKETS (/board) */}
-        {route.view === 'board' && (
-          <main className="wp-board-wrap">
+        {/* 6. COMMUNITY BOARD & PRIVATE TICKETS (/board, Keep-Alive) */}
+        {visitedViews.has('board') && (
+          <main className="wp-board-wrap" hidden={route.view !== 'board'}>
             <PlazaChunkBoundary label="共创留言板">
               <Suspense fallback={<div className="d-panel wp-empty">正在加载共创留言板…</div>}>
                 <PlazaBoardView
                   plazaSession={plazaSession}
                   activeTheme={theme}
                   onRequireAuth={handleRequireAuth}
-                  onOpenImage={(url, title) => setLightboxImage({ url, title })}
+                  onOpenImage={handleOpenLightboxImage}
                   onNotify={notify}
                 />
               </Suspense>

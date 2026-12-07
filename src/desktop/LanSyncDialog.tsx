@@ -45,14 +45,18 @@ export function LanSyncDialog({
   }, []);
 
   const hasWebCompanion = Boolean(state.webCompanion);
+  const safeAddresses = useMemo(
+    () => (Array.isArray(state?.addresses) ? state.addresses : []),
+    [state?.addresses],
+  );
 
   const qrCandidates = useMemo(() => {
-    const list = [...state.addresses];
+    const list = [...safeAddresses];
     if (hasWebCompanion && state.usbReverse?.status === 'ready' && !list.includes('127.0.0.1')) {
       list.push('127.0.0.1');
     }
     return list;
-  }, [hasWebCompanion, state.addresses, state.usbReverse?.status]);
+  }, [hasWebCompanion, safeAddresses, state.usbReverse?.status]);
 
   const selectedIp = useMemo(
     () => pickSelectedLanIp(qrCandidates, preferredIp),
@@ -78,7 +82,7 @@ export function LanSyncDialog({
 
   const isTelemetryProduct = productMode === 'telemetry';
   const primaryHost = selectedIp ? `${selectedIp}:${state.port}` : `127.0.0.1:${state.port}`;
-  const legacyPrimaryHost = state.addresses[0] ? `${state.addresses[0]}:${state.port}` : `127.0.0.1:${state.port}`;
+  const legacyPrimaryHost = safeAddresses[0] ? `${safeAddresses[0]}:${state.port}` : `127.0.0.1:${state.port}`;
   const usb = state.usbReverse;
   const loopbackTarget = usb?.loopbackTarget || `127.0.0.1:${state.port}`;
   const usbWebUrl = buildLanCompanionUrl('127.0.0.1', state.port, state.pin);
@@ -321,9 +325,9 @@ export function LanSyncDialog({
           <div className="d-lan-pair-card is-legacy">
             <div className="d-lan-addr-col">
               <span className="d-muted d-lan-addr-label">本机内网地址（任选其一填入手机端）</span>
-              {state.addresses.length > 0 ? (
+              {safeAddresses.length > 0 ? (
                 <div className="d-lan-addr-list">
-                  {state.addresses.map(ip => {
+                  {safeAddresses.map(ip => {
                     const target = `${ip}:${state.port}`;
                     return (
                       <div key={ip} className="d-lan-addr-row">

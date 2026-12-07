@@ -760,6 +760,22 @@ function installStorageManager({
     return null;
   }
 
+  async function resolveCurrentRuntimeCacheDirAsync() {
+    if (bootstrap.runtimeCacheDir) {
+      try {
+        await fs.promises.access(bootstrap.runtimeCacheDir);
+        return bootstrap.runtimeCacheDir;
+      } catch {}
+    }
+    const legacyName = product?.desktop?.productName || (key === 'telemetry' ? 'PRTS Stronghold Lite' : 'PRTS Stronghold');
+    const legacyCache = path.join(localAppData, 'PRTS-Cache', legacyName);
+    try {
+      await fs.promises.access(legacyCache);
+      return legacyCache;
+    } catch {}
+    return null;
+  }
+
   function buildOverview() {
     const profileDir = app.getPath('userData');
     const reportCfg = reportStore?.getConfig ? reportStore.getConfig() : null;
@@ -819,7 +835,7 @@ function installStorageManager({
     const profileDir = app.getPath('userData');
     const reportCfg = reportStore?.getConfig ? reportStore.getConfig() : null;
     const reportDir = reportCfg?.dir || bootstrap.defaultReportDir || '';
-    const runtimeCacheDir = resolveCurrentRuntimeCacheDir();
+    const runtimeCacheDir = await resolveCurrentRuntimeCacheDirAsync();
     const effectiveRoot = bootstrap.dataRoot || profileDir;
 
     const [

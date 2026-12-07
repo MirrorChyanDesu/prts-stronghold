@@ -4522,6 +4522,13 @@ html[data-theme="closure"] .wp-sync-close-btn:hover {
 
 .we-dock-cov-btn.is-active { border-color: #ffe600; background: rgba(255, 230, 0, 0.16); color: #fff3b0; }
 
+.wp-features-sec,
+.wp-matrix-sec,
+.wp-dl-sec {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
+}
+
 .we-dock-grid {
   flex: 1;
   min-height: 0;
@@ -4531,6 +4538,7 @@ html[data-theme="closure"] .wp-sync-close-btn:hover {
   gap: 6px;
   align-content: start;
   padding-right: 4px;
+  contain: layout style;
 }
 
 .we-dock-grid.is-single { grid-template-columns: 1fr; }
@@ -4545,6 +4553,8 @@ html[data-theme="closure"] .wp-sync-close-btn:hover {
   color: #e2e8f0;
   text-align: left;
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: 140px 46px;
 }
 
 .we-dock-op:hover { border-color: rgba(255, 230, 0, 0.45); }

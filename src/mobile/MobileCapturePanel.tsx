@@ -770,7 +770,7 @@ export function MobileNextWavesPanel({
               {idx === 0 ? `下波 R${String(w.round).padStart(2, '0')}` : `预 R${String(w.round).padStart(2, '0')}`}
             </span>
             <div className="mlite-enemy-chips">
-              {w.enemies.map((e, eIdx) => (
+              {(Array.isArray(w.enemies) ? w.enemies : []).map((e, eIdx) => (
                 <span key={`${w.round}-${e.id || e.name}-${eIdx}`} className="mlite-enemy-chip">
                   <MobileEnemyIcon id={e.id} size={waveIconSize} className={iconClassName} />
                   <span>{e.name}</span>

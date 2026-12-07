@@ -1883,8 +1883,17 @@ html.prts-hud-safe-gpu #root {
   color: #a7f3d0;
 }
 
-.d-hud-v2-boss-dmg {
+.d-hud-v2-boss-ico {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.d-hud-v2-boss-dmg {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--font-mono, monospace);
   font-size: 10px;
   font-weight: 800;
@@ -1936,6 +1945,12 @@ html.prts-hud-safe-gpu #root {
   .d-hud-v2-boss-dmg {
     font-size: 9.5px;
     letter-spacing: -0.02em;
+  }
+}
+
+@container (max-width: 148px) {
+  .d-hud-v2-boss-ico {
+    display: none;
   }
 }
 

@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Ban,
@@ -57,7 +57,7 @@ export function computeDeckLabOdds(input: DeckLabInput): DeckLabOutput {
 }
 
 /* ==================== 1. SESSION BOOT SHUTTER OVERLAY ==================== */
-export function PlazaBootOverlay({ motionEnabled }: { motionEnabled: boolean }) {
+export const PlazaBootOverlay = memo(function PlazaBootOverlay({ motionEnabled }: { motionEnabled: boolean }) {
   const [active, setActive] = useState<boolean>(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('prts-booting'),
   );
@@ -156,10 +156,10 @@ export function PlazaBootOverlay({ motionEnabled }: { motionEnabled: boolean }) 
       </div>
     </div>
   );
-}
+});
 
 /* ==================== 2. PERSISTENT VISUAL WORLD BACKDROP ==================== */
-export function PlazaVisualWorld({ isHome, motionEnabled }: { isHome: boolean; motionEnabled: boolean }) {
+export const PlazaVisualWorld = memo(function PlazaVisualWorld({ isHome, motionEnabled }: { isHome: boolean; motionEnabled: boolean }) {
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -208,7 +208,7 @@ export function PlazaVisualWorld({ isHome, motionEnabled }: { isHome: boolean; m
       <div className="wp-vw-orbit is-3" />
     </div>
   );
-}
+});
 
 /* ==================== 3. LIVE TELEMETRY & HYPERGEOMETRIC LAB ==================== */
 interface DemoSeatRow {
@@ -290,7 +290,7 @@ const SHOP_TIER_PRESETS: readonly {
 
 const REMAINING_OPTIONS = [1, 2, 3, 5, 9, 0] as const;
 
-export function LiveTelemetryHudPreview({ catalog: _catalog }: { catalog?: SeasonCatalog | null }) {
+export const LiveTelemetryHudPreview = memo(function LiveTelemetryHudPreview({ catalog: _catalog }: { catalog?: SeasonCatalog | null }) {
   const [presetId, setPresetId] = useState<string>('t3');
   const [targetRemaining, setTargetRemaining] = useState<number>(9);
 
@@ -437,10 +437,10 @@ export function LiveTelemetryHudPreview({ catalog: _catalog }: { catalog?: Seaso
       </div>
     </div>
   );
-}
+});
 
 /* ==================== 4. FIVE-COLUMN TELEMETRY STATS RIBBON ==================== */
-export function PlazaStatsRibbon({
+export const PlazaStatsRibbon = memo(function PlazaStatsRibbon({
   catalog,
   totalCompsCount,
 }: {
@@ -550,7 +550,7 @@ export function PlazaStatsRibbon({
       ))}
     </section>
   );
-}
+});
 
 /* ==================== 5. 5-CHANNEL TACTICAL FEATURES SHOWCASE ==================== */
 const CHANNELS = [
@@ -581,7 +581,7 @@ const CHANNELS = [
   },
 ] as const;
 
-export function PlazaFeaturesShowcase({
+export const PlazaFeaturesShowcase = memo(function PlazaFeaturesShowcase({
   catalog,
   motionEnabled,
   compsCount,
@@ -889,7 +889,7 @@ export function PlazaFeaturesShowcase({
       </div>
     </section>
   );
-}
+});
 
 /* ==================== 6. FOUR-TERMINAL PRODUCT MATRIX ==================== */
 const MATRIX_COLUMNS = [
@@ -947,7 +947,7 @@ const MATRIX_COLUMNS = [
   },
 ] as const;
 
-export function PlazaProductMatrix() {
+export const PlazaProductMatrix = memo(function PlazaProductMatrix() {
   return (
     <section className="wp-matrix-sec wp-reveal" aria-label="四端产品矩阵对比">
       <div className="wp-section-head">
@@ -982,10 +982,10 @@ export function PlazaProductMatrix() {
       </div>
     </section>
   );
-}
+});
 
 /* ==================== 7. DOWNLOAD & QQ GROUP SECTION ==================== */
-export function PlazaDownloadSection({ onCopied }: { onCopied?(msg: string): void }) {
+export const PlazaDownloadSection = memo(function PlazaDownloadSection({ onCopied }: { onCopied?(msg: string): void }) {
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedQq, setCopiedQq] = useState(false);
   const urlTimerRef = useRef<number | null>(null);
@@ -1085,4 +1085,4 @@ export function PlazaDownloadSection({ onCopied }: { onCopied?(msg: string): voi
       </div>
     </section>
   );
-}
+});

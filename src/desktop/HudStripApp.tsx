@@ -2706,7 +2706,11 @@ export default function HudStripApp({
                   setRibbonExpandedAnimated(true);
                 }}
               >
-                {bossTeamData.bossEnemyId && <EnemyAvatar id={bossTeamData.bossEnemyId} size={16} />}
+                {bossTeamData.bossEnemyId && (
+                  <span className="d-hud-v2-boss-ico" aria-hidden="true">
+                    <EnemyAvatar id={bossTeamData.bossEnemyId} size={16} />
+                  </span>
+                )}
                 <span className="d-hud-v2-boss-name">{bossTeamData.bossName || '首领攻坚'}</span>
                 {bossTeamData.defeated ? (
                   <span className="d-hud-v2-boss-hp is-ok">已击破</span>

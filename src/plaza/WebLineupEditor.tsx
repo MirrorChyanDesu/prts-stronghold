@@ -289,7 +289,7 @@ async function copyShareTextWithFallback(text: string): Promise<boolean> {
   return copied;
 }
 
-export function WebLineupEditor({
+export const WebLineupEditor = React.memo(function WebLineupEditor({
   visible = true,
   savedLineups,
   onSavedLineupsChange,
@@ -1179,6 +1179,36 @@ export function WebLineupEditor({
     mapDragCleanupRef.current?.();
     mapDragCleanupRef.current = null;
   }, []);
+
+  const dockOperatorsGrid = useMemo(() => {
+    const prepSet = opPickerTarget === 'prep' ? new Set(lineup.prepZone) : null;
+    const stageSet = opPickerTarget === 'prep' ? null : new Set(activeStage?.units.map(u => u.opId) ?? []);
+    return (
+      <div className="we-dock-grid">
+        {filteredOps.map(op => {
+          const inTarget = prepSet ? prepSet.has(op.name) : Boolean(stageSet?.has(op.name));
+          return (
+            <DockOperatorCard
+              key={op.name}
+              op={op}
+              inTarget={inTarget}
+              onPick={handlePickOp}
+            />
+          );
+        })}
+        {filteredOps.length === 0 && (
+          <div className="we-dock-empty" style={{ gridColumn: '1 / -1', padding: '18px 10px' }}>
+            <p style={{ margin: 0, fontSize: 12 }}>当前筛选下暂无匹配干员</p>
+          </div>
+        )}
+      </div>
+    );
+  }, [activeStage?.units, filteredOps, handlePickOp, lineup.prepZone, opPickerTarget]);
+
+  const activeCatalogOpCount = useMemo(
+    () => catalog.operators.filter(o => !o.retired).length,
+    [catalog.operators],
+  );
 
   const dragGhostInfo = useMemo(() => {
     if (!mapDragState || !activeMap) return null;
@@ -2270,11 +2300,11 @@ export function WebLineupEditor({
               type="button"
               role="tab"
               aria-selected={dockTab === 'operators'}
-              title={`干员库 (${catalog.operators.filter(o => !o.retired).length})`}
+              title={`干员库 (${activeCatalogOpCount})`}
               onClick={() => setDockTab('operators')}
             >
               <Users size={14} />
-              <span>干员库 ({catalog.operators.filter(o => !o.retired).length})</span>
+              <span>干员库 ({activeCatalogOpCount})</span>
             </button>
             <button
               type="button"
@@ -2432,26 +2462,7 @@ export function WebLineupEditor({
                 </label>
               </div>
 
-              <div className="we-dock-grid">
-                {filteredOps.map(op => {
-                  const inTarget = opPickerTarget === 'prep'
-                    ? lineup.prepZone.includes(op.name)
-                    : Boolean(activeStage?.units.some(u => u.opId === op.name));
-                  return (
-                    <DockOperatorCard
-                      key={op.name}
-                      op={op}
-                      inTarget={inTarget}
-                      onPick={handlePickOp}
-                    />
-                  );
-                })}
-                {filteredOps.length === 0 && (
-                  <div className="we-dock-empty" style={{ gridColumn: '1 / -1', padding: '18px 10px' }}>
-                    <p style={{ margin: 0, fontSize: 12 }}>当前筛选下暂无匹配干员</p>
-                  </div>
-                )}
-              </div>
+              {dockOperatorsGrid}
             </div>
           )}
 
@@ -2966,4 +2977,4 @@ export function WebLineupEditor({
       )}
     </div>
   );
-}
+});

@@ -533,7 +533,7 @@ function BoardPostCard({
   );
 }
 
-export function PlazaBoardView({
+export const PlazaBoardView = React.memo(function PlazaBoardView({
   plazaSession,
   activeTheme,
   onRequireAuth,
@@ -1865,4 +1865,4 @@ export function PlazaBoardView({
       )}
     </div>
   );
-}
+});
