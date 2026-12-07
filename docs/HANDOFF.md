@@ -89,13 +89,13 @@ npm run build
 
 ## 4. 当前状态快照（六线分区看板 · 滚动覆写）
 
-- **最后更新**：2026-12-08 01:02（已重编最新版 **`3.1.2` 双端测试 EXE** 落盘 `release/test-3.1.2/`，内置主进程双屏自动 Ban 选修复、手动扫防重扫、`floating` 不遮挡截图层级、顶栏拖动记忆、`&_t=` 查更防缓存与 `3.1.2-p24`/`3.1.2-p22` 最新 UI，`builtinMinUiByNative` 同步升级至 `3.1.2-p24` / `3.1.2-p22`；公开端 `3.0.1-p5` 与网页广场收藏修复保留在 `05` 待拍板）
+- **最后更新**：2026-12-08 01:13（已实装左侧头像描框按连胜阶梯变色发光、交战联防阶段左标仅显示当前回合实时漏兜 `a6521ed`，已双源直推 **`3.1.2-p25`（Full）/ `3.1.2-p23`（Lite）**；`release/test-3.1.2/` 最新双端便携测试 EXE 已含全部主进程修复；公开端 `3.0.1-p5` 与网页广场收藏修复保留在 `05` 待拍板）
 - **同步基线与测试结果**：`origin/main` 实时同步；`$env:PRTS_REQUIRE_JAVA_TESTS='1'; npm test` 全绿（`tsc --noEmit` + TS `352/352` + Node `184/184` + Python `83/83` + Android Java `9/9` 套件）+ `stronghold` / `telemetry` 生产构建与 `3.1.2` 便携 EXE 打包通过（`dist/` 留 `stronghold`）
 - **六条常驻专线生产实时态**：
   - **① `01｜总控 & 四端客户端`（阿里云 OSS `prts-stronghold-hot` + Cloudflare KV `stable` 双源现网基线）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p4`**（`hot-301-p4-w`）｜ `3.1.2` → **`3.1.2-p24`**（`hot-312-p24-w`，`builtinMinUiByNative` 为 `3.1.2-p24`，最新便携测试 EXE 已落盘 `release/test-3.1.2/`）
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p4`**（`hot-301-p4-w`）｜ `3.1.2` → **`3.1.2-p25`**（`hot-312-p25-w`，`builtinMinUiByNative` 为 `3.1.2-p24`，最新便携测试 EXE 已落盘 `release/test-3.1.2/`）
     - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p4`**（`hot-301-p4-a`）
-    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p4`**（`hot-301-p4-lite-w`）｜ `3.1.2` → **`3.1.2-p22`**（`hot-312-p22-lite-w`，`builtinMinUiByNative` 为 `3.1.2-p22`，最新便携测试 EXE 已落盘 `release/test-3.1.2/`）
+    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p4`**（`hot-301-p4-lite-w`）｜ `3.1.2` → **`3.1.2-p23`**（`hot-312-p23-lite-w`，`builtinMinUiByNative` 为 `3.1.2-p22`，最新便携测试 EXE 已落盘 `release/test-3.1.2/`）
     - `telemetry/android`：`3.0.0` → `3.0.0-p6` ｜ `3.0.1` → **`3.0.1-p4`**（`hot-301-p4-lite-a`）
     - *待发正式新底壳独占能力（仅 `3.1.2+` 新底壳生效，已对 `3.0.1` 做能力门控隐藏）*：**双端 HUD 2.0 精简五页签版**（折叠/展开固定统一宽度 `640px/540px` + 机械卷帘动效、折叠顶栏仅显我方漏兜、自由拖动与 `hud-prefs.json` 位置记忆、`floating` 置顶不遮挡截图、窗口像素紧贴可见区取消默认穿透、左标纯开/关、5 页签 `本回合跟打/出装/出怪预告/漏兜·DPS/描框预选`、左侧 1~6 本分阶头像框与交战期同条双段兜+漏比例条、首领自动切 DPS 与 0 伤 `伤害未能达到触发要求` 提示、外挂不裁剪罗马等阶标）、PC/模拟器商店 5 档穿透描框、扫码免装网页实时副屏、双屏无阻 `0.9s` 自动禁选混合识图与防重扫、首领分阶段遥测与热更槽动态目录。
   - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；`prts-stronghold-api` Version **`9baaa3d2`**（`/v1/manifest.json` 改为 `max-age=15, must-revalidate` + `_t` 走 `private, no-store`）；`https://plaza.prts325.top` Version **`964c98df`**。
