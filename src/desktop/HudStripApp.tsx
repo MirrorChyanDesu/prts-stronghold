@@ -1844,11 +1844,11 @@ export default function HudStripApp({
     setStorageTick(t => t + 1);
   };
 
-  // Ghost drag: force passthrough immediately when dragging operator in-game
+  // Ghost drag: keep renderer & main-process passthrough state strictly in sync
   useEffect(() => {
     if (!isRibbonV2) return;
-    if (!previewState && !isSafeGpu && hudApi?.setPassthrough && isGhostDrag) {
-      void hudApi.setPassthrough(true);
+    if (!previewState && !isSafeGpu && hudApi?.setPassthrough) {
+      engageAutoPassthrough(isGhostDrag);
     }
   }, [hudApi, isGhostDrag, isRibbonV2, isSafeGpu, previewState]);
 

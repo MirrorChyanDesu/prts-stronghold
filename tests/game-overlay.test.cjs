@@ -1600,18 +1600,21 @@ test('HUD 2.0: installHudOverlay supports dock positioning, companion prefs pers
     assert.equal(init.leftStyle, 'minimal');
     assert.equal(init.alphaIndex, 0);
 
-    // Open HUD and verify floating z-order (never aggressive screen-saver that occludes screenshots)
+    // Open HUD and verify screen-saver z-order stays above fullscreen/borderless game windows
     invoke('hud-overlay-open', true);
     assert.equal(instances.length, 1);
     const win = instances[0];
     assert.equal(win.bounds.y, 0);
     const onTopCalls = win.calls.filter(c => c.method === 'setAlwaysOnTop');
-    assert.equal(onTopCalls.length, 1);
-    assert.deepEqual(onTopCalls[0].args, [true, 'floating']);
-    // Toggling click-passthrough must NOT re-promote z-order above screenshot overlays
+    assert.ok(onTopCalls.length >= 1);
+    for (const call of onTopCalls) {
+      assert.deepEqual(call.args, [true, 'screen-saver']);
+    }
+    const onTopCountBeforePassthrough = onTopCalls.length;
+    // Toggling click-passthrough must NOT spam extra setAlwaysOnTop calls
     invoke('hud-overlay-passthrough', true);
     invoke('hud-overlay-passthrough', false);
-    assert.equal(win.calls.filter(c => c.method === 'setAlwaysOnTop').length, 1);
+    assert.equal(win.calls.filter(c => c.method === 'setAlwaysOnTop').length, onTopCountBeforePassthrough);
 
     const dockedRight = invoke('hud-overlay-dock', 'right');
     assert.equal(dockedRight.dock, 'right');
@@ -1694,6 +1697,212 @@ test('HUD 2.0: installHudOverlay supports dock positioning, companion prefs pers
     handlers2.get('hud-overlay-dock')({ sender: mainWindow.webContents, senderFrame: mainFrame }, 'left');
     assert.equal(win2.bounds.y, 0);
     hud2.dispose();
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('HUD visibility resilience: stale closed guard, tempHidden reset, mixed-DPI drift filter, cross-display rescue, display-removed clamp, and game focus topmost reassertion', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-hud-resilience-'));
+  const mainFrame = { url: 'prts://app/' };
+  const mainWindow = {
+    isDestroyed: () => false,
+    isMinimized: () => false,
+    getBounds: () => ({ x: 100, y: 100, width: 1200, height: 800 }),
+    webContents: { mainFrame, send: () => {} },
+  };
+  const handlers = new Map();
+  const ipcMain = {
+    handle: (ch, fn) => handlers.set(ch, fn),
+    removeHandler: (ch) => handlers.delete(ch),
+  };
+
+  const display1 = { id: 1, bounds: { x: 0, y: 0, width: 2048, height: 1152 }, workArea: { x: 0, y: 0, width: 2048, height: 1104 } };
+  const display2 = { id: 2, bounds: { x: 2048, y: 0, width: 1280, height: 720 }, workArea: { x: 2048, y: 0, width: 1280, height: 672 } };
+  let connectedDisplays = [display1, display2];
+  const screenEmitter = new EventEmitter();
+  const screenApi = Object.assign(screenEmitter, {
+    getAllDisplays: () => connectedDisplays,
+    getPrimaryDisplay: () => display1,
+    getDisplayMatching: (rect) => {
+      if (connectedDisplays.length > 1 && rect.x >= 2048) return display2;
+      return display1;
+    },
+  });
+
+  // Custom fake window whose close() emits 'closed' asynchronously on demand (matching real Electron)
+  const created = [];
+  class AsyncCloseHudWindow extends EventEmitter {
+    constructor(opts) {
+      super();
+      this.bounds = { x: opts.x ?? 0, y: opts.y ?? 0, width: opts.width ?? 580, height: opts.height ?? 280 };
+      this.visible = Boolean(opts.show);
+      this.destroyed = false;
+      this.calls = [];
+      this.webContents = Object.assign(new EventEmitter(), {
+        mainFrame: { url: 'prts://app/?hud=1' },
+        setWindowOpenHandler: () => {},
+        send: () => {},
+      });
+      created.push(this);
+    }
+    isDestroyed() { return this.destroyed; }
+    isVisible() { return this.visible; }
+    getBounds() { return { ...this.bounds }; }
+    setBounds(b) { this.bounds = { ...this.bounds, ...b }; this.calls.push({ method: 'setBounds', args: [b] }); }
+    setMenu() {}
+    setAlwaysOnTop(...args) { this.calls.push({ method: 'setAlwaysOnTop', args }); }
+    setVisibleOnAllWorkspaces() {}
+    setIgnoreMouseEvents() {}
+    setFocusable() {}
+    showInactive() { this.visible = true; this.calls.push({ method: 'showInactive', args: [] }); }
+    hide() { this.visible = false; this.calls.push({ method: 'hide', args: [] }); }
+    moveTop() { this.calls.push({ method: 'moveTop', args: [] }); }
+    loadURL() {}
+    close() { /* intentionally defer 'closed' emission to simulate async Win32 unload */ }
+    destroy() { this.destroyed = true; }
+  }
+
+  let clock = 10_000;
+  try {
+    // Seed poisoned userPosition on Display 2 while both game & mainWindow are on Display 1
+    fs.writeFileSync(path.join(tmpDir, 'hud-prefs.json'), JSON.stringify({
+      userPosition: { x: 2400, y: 20 },
+      dock: 'center',
+    }), 'utf8');
+
+    const hud = installHudOverlay({
+      app: { getPath: () => tmpDir, commandLine: { hasSwitch: () => false } },
+      mainWindow,
+      ipcMain,
+      globalShortcut: null,
+      product: { shortName: 'PRTS', mode: 'full' },
+      Window: AsyncCloseHudWindow,
+      screenApi,
+      getGameBounds: () => ({ x: 0, y: 0, width: 2048, height: 1152 }),
+      now: () => clock,
+    });
+    const invoke = (ch, arg) => handlers.get(ch)({ sender: mainWindow.webContents, senderFrame: mainFrame }, arg);
+
+    // 1. Cross-display orphan rescue: stale Display 2 userPosition is discarded so HUD opens on Display 1
+    invoke('hud-overlay-open', true);
+    const win1 = created[0];
+    assert.ok(win1.bounds.x >= 0 && win1.bounds.x < 2048, `expected HUD on Display 1, got x=${win1.bounds.x}`);
+    assert.equal(win1.bounds.y, 0);
+    win1.emit('ready-to-show');
+    assert.equal(win1.isVisible(), true);
+
+    // 2. High-DPI ±2px async moved event right after programmatic setBounds must NOT poison userPosition
+    const beforeX = win1.bounds.x;
+    win1.bounds = { ...win1.bounds, x: beforeX + 2, y: 1 };
+    clock += 80;
+    win1.emit('moved');
+    hud.flushPersistedPrefs();
+    const prefsAfterDpiJitter = JSON.parse(fs.readFileSync(path.join(tmpDir, 'hud-prefs.json'), 'utf8'));
+    assert.equal(prefsAfterDpiJitter.userPosition, null);
+
+    // 3. Win32 iconic (-32000, -32000) moved event must be rejected
+    win1.bounds = { ...win1.bounds, x: -32000, y: -32000 };
+    clock += 1000;
+    win1.emit('moved');
+    hud.flushPersistedPrefs();
+    const prefsAfterIconic = JSON.parse(fs.readFileSync(path.join(tmpDir, 'hud-prefs.json'), 'utf8'));
+    assert.equal(prefsAfterIconic.userPosition, null);
+
+    // 4. Genuine user drag on Display 1 IS recorded
+    win1.bounds = { ...win1.bounds, x: 420, y: 48 };
+    win1.emit('moved');
+    hud.flushPersistedPrefs();
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmpDir, 'hud-prefs.json'), 'utf8')).userPosition, { x: 420, y: 48 });
+
+    // 5. tempHidden latch + stale async close race: close(oldWin) -> rapid reopen(newWin) -> oldWin emits 'closed' late
+    assert.equal(hud.setTemporarilyHidden(true), true);
+    assert.equal(win1.isVisible(), false);
+    invoke('hud-overlay-open', false);
+    clock += 500; // within 4000ms rapid toggle -> triggers automatic recall + clears userPosition & tempHidden
+    invoke('hud-overlay-open', true);
+    const win2 = created[1];
+    assert.equal(hud.getWindow(), win2);
+    // Simulate late async 'closed' from win1 — MUST NOT destroy state or wipe win2!
+    win1.emit('closed');
+    assert.equal(hud.getWindow(), win2);
+    assert.equal(hud.getState().open, true);
+    win2.emit('ready-to-show');
+    assert.equal(win2.isVisible(), true);
+    // Rapid OFF->ON reset dragged y=48 back to top-edge dock y=0
+    assert.equal(win2.bounds.y, 0);
+
+    // 6. Focus-regain / Win+D recovery via reassertTopmost({ ensureVisible: true })
+    win2.hide();
+    assert.equal(win2.isVisible(), false);
+    const reasserted = hud.reassertTopmost({ ensureVisible: true });
+    assert.equal(reasserted, true);
+    assert.equal(win2.isVisible(), true);
+    assert.deepEqual(win2.calls.filter(c => c.method === 'setAlwaysOnTop').at(-1).args, [true, 'screen-saver']);
+
+    // 7. Display removed while HUD dragged onto Display 2 -> auto-clamps back onto Display 1
+    win2.bounds = { ...win2.bounds, x: 2400, y: 40 };
+    clock += 1000;
+    win2.emit('moved');
+    connectedDisplays = [display1];
+    screenEmitter.emit('display-removed');
+    assert.ok(win2.bounds.x >= 0 && win2.bounds.x + win2.bounds.width <= 2048);
+
+    // 8. Explicit hud-overlay-recall IPC force-centers onto Display 1 top edge
+    win2.bounds = { ...win2.bounds, x: 300, y: 300 };
+    win2.emit('moved');
+    const recalled = invoke('hud-overlay-recall');
+    assert.equal(recalled.open, true);
+    assert.equal(win2.bounds.y, 0);
+
+    hud.dispose();
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('game-overlay notifies onGameFocusRegained even when shop/companion overlay itself is hidden (lobby focus)', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-go-focus-'));
+  const mainFrame = { url: 'prts://app/' };
+  const mainWindow = {
+    isDestroyed: () => false,
+    webContents: { mainFrame, send: () => {} },
+  };
+  const handlers = new Map();
+  let watcherOnUpdate = null;
+  let focusRegainedCount = 0;
+  try {
+    const go = installGameOverlay({
+      app: { getPath: () => tmpDir, commandLine: { hasSwitch: () => false } },
+      mainWindow,
+      ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: (ch) => handlers.delete(ch) },
+      globalShortcut: null,
+      screenApi: {
+        getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, scaleFactor: 1 }],
+        getDisplayMatching: () => ({ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, scaleFactor: 1 }),
+        getPrimaryDisplay: () => ({ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, scaleFactor: 1 }),
+        screenToDipRect: (_w, r) => r,
+      },
+      product: { shortName: 'PRTS', mode: 'full' },
+      safeGpu: false,
+      userDataDir: tmpDir,
+      onGameFocusRegained: () => { focusRegainedCount += 1; },
+      createViewportWatcher: ({ onUpdate }) => {
+        watcherOnUpdate = onUpdate;
+        return { stop() {}, setShopCheckConfig: () => ({ seq: 1 }) };
+      },
+      Window: createFakeWindowClass({ autoReady: true }).FakeOverlayWindow,
+    });
+    assert.ok(watcherOnUpdate);
+    // Game in background first (no shop / no match -> gameOverlay hidden)
+    watcherOnUpdate({ client: 'pc', x: 0, y: 0, width: 1920, height: 1080, foreground: false, prtsFocused: true, occluded: false, shopUiVisible: false });
+    assert.equal(go.getState().visible, false);
+    assert.equal(focusRegainedCount, 0);
+    // User clicks Arknights lobby -> game becomes foreground while gameOverlay remains hidden
+    watcherOnUpdate({ client: 'pc', x: 0, y: 0, width: 1920, height: 1080, foreground: true, prtsFocused: false, occluded: false, shopUiVisible: false });
+    assert.equal(go.getState().visible, false);
+    assert.equal(focusRegainedCount, 1);
+    go.dispose();
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

@@ -2134,6 +2134,7 @@ function installGameOverlay({
   safeGpu: safeGpuOverride,
   userDataDir,
   getHudWindow,
+  onGameFocusRegained,
   createViewportWatcher,
   Window = BrowserWindow,
   readyShowFallbackMs = 1200,
@@ -2643,6 +2644,7 @@ function installGameOverlay({
     try {
       const hudWin = typeof getHudWindow === 'function' ? getHudWindow() : null;
       if (hudWin && !hudWin.isDestroyed?.() && hudWin.isVisible?.()) {
+        try { hudWin.setAlwaysOnTop?.(true, 'screen-saver'); } catch {}
         hudWin.moveTop?.();
       }
     } catch {
@@ -2999,6 +3001,13 @@ function installGameOverlay({
 
     currentViewport = nextViewport;
     reconcileWindow({ regainedFocus });
+    if (regainedFocus) {
+      if (typeof onGameFocusRegained === 'function') {
+        try { onGameFocusRegained(nextViewport); } catch {}
+      } else {
+        raiseHudAboveOverlay();
+      }
+    }
 
     if (changed || prevVisible !== overlayVisible) {
       pushPayloadToOverlay();

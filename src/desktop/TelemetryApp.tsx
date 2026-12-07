@@ -644,8 +644,17 @@ export default function TelemetryApp({
               className="lite-tool-btn lite-secondary-tool"
               aria-pressed={Boolean(hudState?.open)}
               aria-label={hudState?.open ? '关闭悬浮窗' : '打开悬浮窗'}
-              title="打开置顶小窗（支持一键折叠单行迷你条）"
+              title="打开/关闭置顶悬浮窗（右键强制复位召回当前屏幕顶边）"
               onClick={() => void desktopAPI?.hud?.setOpen(!hudState?.open)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                if (typeof desktopAPI?.hud?.recall === 'function') {
+                  void desktopAPI.hud.recall();
+                } else {
+                  void desktopAPI?.hud?.setDock?.('center');
+                  void desktopAPI?.hud?.setOpen(true);
+                }
+              }}
             >
               <AppWindow size={13} />
               <span>悬浮窗</span>

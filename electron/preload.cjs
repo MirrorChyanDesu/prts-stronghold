@@ -102,6 +102,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     hud: {
       getState: () => ipcRenderer.invoke('hud-overlay-get'),
       setOpen: (flag) => ipcRenderer.invoke('hud-overlay-open', Boolean(flag)),
+      recall: () => ipcRenderer.invoke('hud-overlay-recall'),
       setLocked: (locked) => ipcRenderer.invoke('hud-overlay-lock', Boolean(locked)),
       setPassthrough: (active) => ipcRenderer.invoke('hud-overlay-passthrough', Boolean(active)),
       setContentHeight: (heightPx) => ipcRenderer.invoke('hud-overlay-content-height', heightPx),

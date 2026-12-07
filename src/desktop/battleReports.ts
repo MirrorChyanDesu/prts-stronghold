@@ -154,6 +154,7 @@ export interface HudOverlayState {
 export interface HudOverlayBridge {
   getState(): Promise<HudOverlayState>;
   setOpen(flag: boolean): Promise<HudOverlayState>;
+  recall?(): Promise<HudOverlayState>;
   setLocked(locked: boolean): Promise<HudOverlayState>;
   setPassthrough?(active: boolean): Promise<{ ok: boolean; passthrough: boolean; locked: boolean }>;
   setContentHeight?(

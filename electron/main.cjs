@@ -773,8 +773,14 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         safeGpu: safeGpuMode,
         userDataDir: app.getPath('userData'),
         getHudWindow: () => hudOverlay?.getWindow?.() || null,
+        onGameFocusRegained: () => hudOverlay?.reassertTopmost?.({ ensureVisible: true }),
       })
     : null;
+  if (hudOverlay) {
+    const keepHudVisible = () => hudOverlay?.reassertTopmost?.({ ensureVisible: true });
+    mainWindow.on('blur', keepHudVisible);
+    mainWindow.on('focus', keepHudVisible);
+  }
   const lanSync = process.platform === 'win32'
     ? installLanSync({
         mainWindow,

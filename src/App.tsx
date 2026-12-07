@@ -1430,8 +1430,18 @@ export default function App() {
                 setSysMenuOpen(false);
                 void desktopAPI.hud?.setOpen(!hudState?.open);
               }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setSysMenuOpen(false);
+                if (typeof desktopAPI.hud?.recall === 'function') {
+                  void desktopAPI.hud.recall();
+                } else {
+                  void desktopAPI.hud?.setDock?.('center');
+                  void desktopAPI.hud?.setOpen(true);
+                }
+              }}
               aria-pressed={Boolean(hudState?.open)}
-              title="打开/关闭桌面置顶悬浮窗（支持 30px 折叠迷你条）"
+              title="打开/关闭桌面置顶悬浮窗（右键强制复位召回当前屏幕顶边）"
               className={`d-button d-small d-pin-btn${hudState?.open ? ' is-pinned' : ''}`}
             >
               <AppWindow size={13} />
