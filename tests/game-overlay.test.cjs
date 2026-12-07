@@ -1600,29 +1600,44 @@ test('HUD 2.0: installHudOverlay supports dock positioning, companion prefs pers
     assert.equal(init.leftStyle, 'minimal');
     assert.equal(init.alphaIndex, 0);
 
-    // Open HUD and switch dock to right -> flushes to top edge of gameWorkArea (y = 0)
+    // Open HUD and verify floating z-order (never aggressive screen-saver that occludes screenshots)
     invoke('hud-overlay-open', true);
     assert.equal(instances.length, 1);
     const win = instances[0];
     assert.equal(win.bounds.y, 0);
+    const onTopCalls = win.calls.filter(c => c.method === 'setAlwaysOnTop');
+    assert.equal(onTopCalls.length, 1);
+    assert.deepEqual(onTopCalls[0].args, [true, 'floating']);
+    // Toggling click-passthrough must NOT re-promote z-order above screenshot overlays
+    invoke('hud-overlay-passthrough', true);
+    invoke('hud-overlay-passthrough', false);
+    assert.equal(win.calls.filter(c => c.method === 'setAlwaysOnTop').length, 1);
 
     const dockedRight = invoke('hud-overlay-dock', 'right');
     assert.equal(dockedRight.dock, 'right');
     assert.equal(win.bounds.y, 0);
     assert.equal(win.bounds.x + win.bounds.width, gameWorkArea.x + gameWorkArea.width - 24);
 
-    // Ribbon content height supports [26, 500] x [320, 760] even when compact
+    // User dragging top ribbon persists custom position across restarts
+    win.bounds = { ...win.bounds, x: 2140, y: 54 };
+    win.emit('moved');
+
+    // Ribbon content height supports [26, 500] x [320, 760] and keeps dragged anchor
     const ribSmall = invoke('hud-overlay-content-height', { height: 30, width: 460, ribbon: true });
     assert.equal(ribSmall.ok, true);
     assert.equal(ribSmall.height, 30);
     assert.equal(ribSmall.width, 460);
     assert.equal(win.bounds.height, 30);
     assert.equal(win.bounds.width, 460);
+    assert.equal(win.bounds.x, 2140);
+    assert.equal(win.bounds.y, 54);
 
     const ribExpanded = invoke('hud-overlay-content-height', { height: 440, width: 416, ribbon: true });
     assert.equal(ribExpanded.ok, true);
     assert.equal(ribExpanded.height, 440);
     assert.equal(win.bounds.height, 440);
+    assert.equal(win.bounds.x, 2140);
+    assert.equal(win.bounds.y, 54);
 
     // Companion prefs persist across reload
     const prefsState = invoke('hud-overlay-companion-prefs', { leftMode: 'dps', leftStyle: 'frosted', alphaIndex: 2 });
@@ -1655,7 +1670,7 @@ test('HUD 2.0: installHudOverlay supports dock positioning, companion prefs pers
     hud.flushPersistedPrefs();
     hud.dispose();
 
-    // Reload from same userData dir and verify dock/leftMode/leftStyle/alphaIndex persisted
+    // Reload from same userData dir and verify dock/leftMode/leftStyle/alphaIndex + dragged userPosition persisted
     const handlers2 = new Map();
     const hud2 = installHudOverlay({
       app: { getPath: () => tmpDir, commandLine: { hasSwitch: () => false } },
@@ -1671,6 +1686,13 @@ test('HUD 2.0: installHudOverlay supports dock positioning, companion prefs pers
     assert.equal(reloaded.leftMode, 'dps');
     assert.equal(reloaded.leftStyle, 'frosted');
     assert.equal(reloaded.alphaIndex, 2);
+    handlers2.get('hud-overlay-open')({ sender: mainWindow.webContents, senderFrame: mainFrame }, true);
+    const win2 = instances.at(-1);
+    assert.equal(win2.bounds.x, 2140);
+    assert.equal(win2.bounds.y, 54);
+    // Calling dock snaps back to top-edge dock and clears custom dragged anchor
+    handlers2.get('hud-overlay-dock')({ sender: mainWindow.webContents, senderFrame: mainFrame }, 'left');
+    assert.equal(win2.bounds.y, 0);
     hud2.dispose();
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -1534,10 +1534,18 @@ test('HUD 2.0: GameOverlayApp renders left 4-teammate companion bars and hides s
     initialDragging: true,
   }));
   assert.match(combatHtml, /data-testid="overlay-left-companions"/);
+  assert.match(combatHtml, /data-testid="overlay-avatar-frame-1"/);
+  assert.match(combatHtml, /data-shop-tier="4"/);
+  assert.match(combatHtml, /data-shop-tier="5"/);
+  assert.match(combatHtml, />4本</);
+  assert.match(combatHtml, />5本</);
   assert.match(combatHtml, /data-bar-style="minimal"/);
   assert.match(combatHtml, /data-dragging="1"/);
   assert.match(combatHtml, /\/assets\/bonds\/yan\.png/);
   assert.match(combatHtml, /炎4撞/);
+  assert.match(combatHtml, /兜\+2/);
+  assert.match(combatHtml, /漏-2/);
+  assert.doesNotMatch(combatHtml, /1席|2席/);
   assert.doesNotMatch(combatHtml, /class="go-card-frame"/);
 
   // Leak & DPS companion modes
@@ -1549,13 +1557,14 @@ test('HUD 2.0: GameOverlayApp renders left 4-teammate companion bars and hides s
   assert.match(leakHtml, /is-leak-alert/);
   assert.match(leakHtml, /漏 -2/);
   assert.match(leakHtml, /兜 \+2/);
+  assert.doesNotMatch(leakHtml, /1席|2席/);
 
   const dpsHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
     initialCompanions: { ...companions, view: 'dps' },
     initialShopUiVisible: false,
   }));
   assert.match(dpsHtml, /238万 · 49%/);
-  assert.match(dpsHtml, /1席 ★/);
+  assert.doesNotMatch(dpsHtml, /1席|2席/);
 
   // KO seat in leak/dps views renders explicit 已淘汰 instead of misleading 零漏稳守
   const koRows = companions.rows.map((r, idx) => (idx === companions.rows.length - 1 ? { ...r, ko: true, leaked: 0, assisted: 0, damage: 0, sharePct: 0 } : r));
@@ -1575,9 +1584,60 @@ test('HUD 2.0: GameOverlayApp renders left 4-teammate companion bars and hides s
   assert.equal(resolveCovenantBondSlug('3炎 (刚需)'), 'yan');
   assert.equal(resolveCovenantBondSlug('6维多利亚（刚需）'), 'victoria');
   assert.equal(resolveCovenantBondSlug('2协防干员 (过渡)'), 'empty');
+
+  // Pre-activation intentions ("炎2/3") + strategist + deployed/golden unit count + calibrated 16:9 avatar alignment
+  const { computeCompanionSlotGeometry } = await import('./shopOverlayGeometry');
+  const g0 = computeCompanionSlotGeometry(0, 2000, 1125, 100);
+  const g1 = computeCompanionSlotGeometry(1, 2000, 1125, 100);
+  const g2 = computeCompanionSlotGeometry(2, 2000, 1125, 100);
+  assert.ok(Math.abs(g0.avatar.x - 33.8) <= 2.0, 'avatar x aligns with uncropped 16:9 2000x1125 native x=33');
+  assert.ok(Math.abs(g0.avatar.width - 113.8) <= 2.5, 'avatar square size aligns with native 16:9 114px');
+  assert.ok(Math.abs(g1.avatar.y - 346.1) <= 2.0, 'slot 1 top aligns with uncropped Fig 2 y=346');
+  assert.ok(Math.abs(g2.avatar.y - 478.2) <= 2.0, 'slot 2 top aligns with uncropped Fig 2 y=478');
+  assert.equal(g0.strip.y, g0.avatar.y, 'strip top edge aligns 1:1 with avatar top edge');
+  assert.ok(g0.strip.height <= g0.avatar.height * 0.46, 'strip stays within upper 45% to clear native icons');
+
+  // Alive teammate with 0 Boss damage while teamTotal > 0 renders「伤害未能达到触发要求」instead of 0 · 0%
+  const thresholdRows = [
+    companions.rows[0],
+    { ...companions.rows[1], ko: false, damage: 0, damageText: '0', sharePct: 0, bossBelowThreshold: true },
+  ];
+  const thresholdDpsHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: { ...companions, view: 'dps', rows: thresholdRows },
+    initialShopUiVisible: false,
+  }));
+  assert.match(thresholdDpsHtml, /伤害未能达到触发要求/);
+  assert.doesNotMatch(thresholdDpsHtml, /0 · 0%/);
+
+  const earlyHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: {
+      ...companions,
+      round: 2,
+      rows: [
+        {
+          ...companions.rows[0],
+          shopLevel: 2,
+          strategist: '凯尔希',
+          deployedCount: 3,
+          goldenCount: 1,
+          bonds: [],
+          intentBonds: [{ name: '卡西米尔', shortName: '卡西', count: 2, threshold: 3, slug: 'kazimierz', clash: false, intent: true }],
+          leaked: 0,
+          assisted: 0,
+        },
+      ],
+    },
+    initialShopUiVisible: false,
+  }));
+  assert.match(earlyHtml, />2本</);
+  assert.match(earlyHtml, /凯尔希/);
+  assert.match(earlyHtml, /3人/);
+  assert.match(earlyHtml, /★1/);
+  assert.match(earlyHtml, /卡西2\/3/);
+  assert.doesNotMatch(earlyHtml, /待成型/);
 });
 
-test('HUD 2.0: HudStripApp renders top edge ribbon, [左标 ▾], and expanded 5-tab tactical card with real assets', async () => {
+test('HUD 2.0: HudStripApp renders draggable ribbon, ON/OFF [左标], and streamlined 5-tab tactical card', async () => {
   const { default: HudStripApp } = await import('./HudStripApp');
   const demoComp = META_COMPS.find(c => resolveCompSequence(c.seasonId) === CURRENT_SEQUENCE_ID) ?? META_COMPS[0];
   assert.ok(demoComp, 'should have at least one comp fixture');
@@ -1603,7 +1663,7 @@ test('HUD 2.0: HudStripApp renders top edge ribbon, [左标 ▾], and expanded 5
     report: null,
   };
 
-  // Folded ribbon
+  // Folded ribbon: binary 左标开 toggle, draggable comp title, NO 换阵 button
   const foldedHtml = renderToStaticMarkup(createElement(HudStripApp, {
     previewState,
     ribbonV2: true,
@@ -1611,11 +1671,22 @@ test('HUD 2.0: HudStripApp renders top edge ribbon, [左标 ▾], and expanded 5
   }));
   assert.match(foldedHtml, /data-hud-version="v2"/);
   assert.match(foldedHtml, /data-testid="hud-v2-ribbon"/);
-  assert.match(foldedHtml, /左标:自动 ▾/);
+  assert.match(foldedHtml, /data-testid="hud-v2-comp-title"/);
+  assert.match(foldedHtml, />左标开</);
   assert.match(foldedHtml, /阵容\/详情 ▾/);
+  assert.doesNotMatch(foldedHtml, /换阵/);
+  assert.doesNotMatch(foldedHtml, /左标:自动/);
   assert.doesNotMatch(foldedHtml, /data-testid="hud-v2-card"/);
 
-  // Expanded tactical card (round tab: strips 【推导】, shows golden 换阵 & 5 tabs)
+  // Left toggle OFF state renders 左标关
+  const leftOffHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: { ...previewState, leftMode: 'off' as const },
+    ribbonV2: true,
+    initialExpanded: false,
+  }));
+  assert.match(leftOffHtml, />左标关</);
+
+  // Expanded tactical card (round tab: 5 streamlined tabs, NO 换阵 / 完整阵容 / 站位·全程 / 优先搜牌与主力进度)
   const roundHtml = renderToStaticMarkup(createElement(HudStripApp, {
     previewState,
     ribbonV2: true,
@@ -1623,20 +1694,95 @@ test('HUD 2.0: HudStripApp renders top edge ribbon, [左标 ▾], and expanded 5
     initialRibbonTab: 'round',
   }));
   assert.match(roundHtml, /data-testid="hud-v2-card"/);
-  assert.match(roundHtml, /⇄ 换阵/);
   assert.match(roundHtml, />本回合跟打</);
-  assert.match(roundHtml, />完整阵容</);
   assert.match(roundHtml, />出装</);
-  assert.match(roundHtml, />站位·全程</);
+  assert.match(roundHtml, />出怪预告</);
+  assert.match(roundHtml, />描框预选</);
   assert.match(roundHtml, />漏兜·DPS</);
+  assert.doesNotMatch(roundHtml, /完整阵容/);
+  assert.doesNotMatch(roundHtml, /站位·全程/);
+  assert.doesNotMatch(roundHtml, /优先搜牌与主力进度/);
+  assert.doesNotMatch(roundHtml, /⇄ 换阵/);
   assert.doesNotMatch(roundHtml, /【推导】/);
 
-  // Roster tab renders real /assets/bonds/<slug>.png icons
-  const rosterHtml = renderToStaticMarkup(createElement(HudStripApp, {
+  // Equip tab renders unclipped Roman tier badges (d-hud-v2-eq-tier)
+  const equipHtml = renderToStaticMarkup(createElement(HudStripApp, {
     previewState,
     ribbonV2: true,
     initialExpanded: true,
-    initialRibbonTab: 'roster',
+    initialRibbonTab: 'equip',
   }));
-  assert.match(rosterHtml, /\/assets\/bonds\/[a-z]+\.png/);
+  assert.match(equipHtml, /核心出装与转职合成公式/);
+  assert.match(equipHtml, /d-hud-v2-eq-tier/);
+
+  // Waves tab renders dedicated 出怪预告 panel
+  const wavesHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState,
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'waves',
+  }));
+  assert.match(wavesHtml, /等待对局出怪数据接入|后续波次出怪预告/);
+
+  // Targets tab renders dedicated 描框预选 selector with 干员/装备 & 盯场上未精锐
+  const targetsHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState,
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'targets',
+  }));
+  assert.match(targetsHtml, /data-testid="hud-v2-targets-panel"/);
+  assert.match(targetsHtml, /盯场上未精锐/);
+  assert.match(targetsHtml, />干员</);
+  assert.match(targetsHtml, />装备</);
+
+  // Boss stage (R15 live match): collapsed ribbon switches from shop picks to Boss ticker,
+  // expanding auto-selects「漏兜·DPS → 首领 DPS」, and alive 0-damage teammate shows「伤害未能达到触发要求」
+  const bossPreviewState = {
+    ...previewState,
+    report: {
+      match: 88,
+      current: 15,
+      live_phase: 'boss',
+      self: 1,
+      mode: 'mode_multi_abyss',
+      boss: 'enemy_9035_acspider',
+      players: { 1: '我方', 2: '队友2', 3: '队友3', 4: '队友4' },
+      hp: { 1: 27, 2: 20, 3: 18, 4: 15 },
+      rounds: {
+        15: {
+          phase: 'boss',
+          boss_status: 'combat',
+          boss_hp: 1000000,
+          boss_damage: { 1: 229000, 4: 116000 },
+          boss_percent: { 1: 66, 4: 34 },
+          leaks: { 1: 1, 2: 2, 3: 3, 4: 1 },
+          assists: {},
+          waves: [],
+        },
+      },
+    },
+    guide: {
+      ...previewState.guide,
+      round: 15,
+    },
+  } as unknown as Parameters<typeof HudStripApp>[0]['previewState'];
+
+  const bossFoldedHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: bossPreviewState,
+    ribbonV2: true,
+    initialExpanded: false,
+  }));
+  assert.match(bossFoldedHtml, /data-testid="hud-v2-boss-ticker"/);
+  assert.match(bossFoldedHtml, /首领战况 ▾/);
+  assert.match(bossFoldedHtml, /34\.5万/);
+  assert.doesNotMatch(bossFoldedHtml, /class="d-hud-v2-op-chips"/);
+
+  const bossAutoExpandedHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: bossPreviewState,
+    ribbonV2: true,
+    initialExpanded: true,
+  }));
+  assert.match(bossAutoExpandedHtml, /aria-selected="true"[^>]*>漏兜·DPS</);
+  assert.match(bossAutoExpandedHtml, /伤害未能达到触发要求/);
 });

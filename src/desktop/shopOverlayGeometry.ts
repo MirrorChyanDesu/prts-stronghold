@@ -18,6 +18,11 @@ export interface OverlayRect {
   height: number;
 }
 
+export interface CompanionSlotGeometry {
+  avatar: OverlayRect;
+  strip: OverlayRect;
+}
+
 export interface ResolvedVisualShopGood {
   good: ShopGood;
   visualSlot: number;
@@ -119,6 +124,59 @@ export function computeShopSlotRect(
   const height = (bottom - top) * scale + 36 * anchor;
 
   return { x, y, width, height };
+}
+
+/**
+ * Analytical bounding boxes for the 4 left-side multiplayer teammate portraits (`avatar`)
+ * and their top-aligned upper-half streaming companion strip (`strip`).
+ *
+ * Calibrated from 2560x1425 (2048x1140 DIP @ 1.25x DPR) real-match capture:
+ * - Native square portrait white borders in 1920x1080 Unity reference canvas:
+ *   x = 34.9, width = 106.8, height = 106.8, top0 = 205.8, vertical pitch = 127.33.
+ * - Right-side strip aligns 1:1 with `avatar.y`, starts 8.5 ref-px right of the portrait border,
+ *   and occupies ONLY the upper ~45% (~48 ref-px) so the lower ~55% native status animations
+ *   (●●○ preparing dots, sword combat icon, ✓ PERFECT! clear badge) remain 100% unobstructed.
+ */
+export function computeCompanionSlotGeometry(
+  slotIndex: number,
+  viewportW: number,
+  viewportH: number,
+  uiScalePercent = 100,
+): CompanionSlotGeometry {
+  const safeSlot = Math.max(0, Math.min(3, Number.isFinite(slotIndex) ? Math.trunc(slotIndex) : 0));
+  const safeW = Number.isFinite(viewportW) && viewportW > 0 ? viewportW : 1920;
+  const safeH = Number.isFinite(viewportH) && viewportH > 0 ? viewportH : 1080;
+  const uiFactor = clampUiScalePercent(uiScalePercent) / 100;
+  const scale = Math.min(safeW / 1920, safeH / 1080) * uiFactor;
+
+  // Calibrated against uncropped 2000x1125 (16:9) and 2560x1425 (2K @ 1.25x DPR) real-match captures:
+  // - Native square portrait white borders in 1920x1080 Unity reference canvas:
+  //   x = 32.5, width = 109.2, height = 109.2, top0 = 205.5, vertical pitch = 126.8.
+  // - Right-side strip aligns 1:1 with `avatar.y`, starts 8.5 ref-px right of the portrait border,
+  //   and occupies ONLY the upper ~44% (~48 ref-px) so the lower ~56% native status animations
+  //   (●●○ preparing dots, sword combat icon, ✓ PERFECT! clear badge) remain 100% unobstructed.
+  const avatarX = Math.round(32.5 * scale * 10) / 10;
+  const avatarY = Math.round((205.5 + safeSlot * 126.8) * scale * 10) / 10;
+  const avatarSize = Math.round(109.2 * scale * 10) / 10;
+
+  const stripX = Math.round((32.5 + 109.2 + 8.5) * scale * 10) / 10;
+  const stripWidth = Math.round(232 * scale * 10) / 10;
+  const stripHeight = Math.round(48 * scale * 10) / 10;
+
+  return {
+    avatar: {
+      x: avatarX,
+      y: avatarY,
+      width: avatarSize,
+      height: avatarSize,
+    },
+    strip: {
+      x: stripX,
+      y: avatarY,
+      width: stripWidth,
+      height: stripHeight,
+    },
+  };
 }
 
 /**

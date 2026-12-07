@@ -44,6 +44,14 @@ function normalizeHudAlphaIndex(value) {
   return null;
 }
 
+function normalizeHudUserPosition(value) {
+  if (!value || typeof value !== 'object') return null;
+  const x = Number(value.x);
+  const y = Number(value.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
 function normalizePeekKey(value) {
   return value === 'both' || value === 'tilde' || value === 'alt' || value === 'off' ? value : null;
 }
@@ -293,6 +301,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   const initialLeftMode = normalizeHudLeftMode(currentPrefs.leftMode) || 'auto';
   const initialLeftStyle = normalizeHudLeftStyle(currentPrefs.leftStyle) || 'minimal';
   const initialAlphaIndex = normalizeHudAlphaIndex(currentPrefs.alphaIndex) ?? 0;
+  userAnchorPosition = normalizeHudUserPosition(currentPrefs.userPosition);
   const peekFactory = typeof createPeekWatcher === 'function' ? createPeekWatcher : createWin32PeekWatcher;
   const resolveSafeGpu = () => isSafeGpuMode({ argv: process.argv, commandLine: app?.commandLine });
 
@@ -473,7 +482,6 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     if (appliedLocked !== effectiveIgnore) {
       hudWindow.setIgnoreMouseEvents(effectiveIgnore, { forward: true });
       hudWindow.setFocusable(!effectiveIgnore);
-      hudWindow.setAlwaysOnTop(true, 'screen-saver');
       appliedLocked = effectiveIgnore;
     }
   }
@@ -599,17 +607,21 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       && Number.isFinite(initialBounds.x)
       && Number.isFinite(initialBounds.y),
     );
+    const savedPos = !hasExplicitPos ? userAnchorPosition : null;
+    const posSeed = hasExplicitPos
+      ? { x: Math.round(initialBounds.x), y: Math.round(initialBounds.y) }
+      : savedPos;
     const workArea = resolveHudDisplayWorkArea({
       screenApi: resolvedScreen,
       mainWindow,
-      initialBounds: hasExplicitPos ? initialBounds : null,
-      gameBounds: hasExplicitPos ? null : resolveTargetGameBounds(),
+      initialBounds: posSeed ? { ...posSeed, width: 1, height: 1 } : null,
+      gameBounds: posSeed ? null : resolveTargetGameBounds(),
     });
     const preset = getScaleBounds();
     const width = Number.isFinite(initialBounds?.width) && initialBounds.width > 0 ? Math.round(initialBounds.width) : preset.width;
     const height = Number.isFinite(initialBounds?.height) && initialBounds.height > 0 ? Math.round(initialBounds.height) : preset.height;
-    const clampedInitial = hasExplicitPos
-      ? clampHudBoundsToWorkArea({ x: Math.round(initialBounds.x), y: Math.round(initialBounds.y), width, height }, workArea)
+    const clampedInitial = posSeed
+      ? clampHudBoundsToWorkArea({ x: posSeed.x, y: posSeed.y, width, height }, workArea)
       : computeDockedHudBounds(state.dock, { width, height }, workArea);
     const safeGpu = resolveSafeGpu();
     if (state.safeGpu !== safeGpu) {
@@ -644,7 +656,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
         sandbox: !safeGpu,
       },
     });
-    userAnchorPosition = hasExplicitPos ? { x: Math.round(initialBounds.x), y: Math.round(initialBounds.y) } : null;
+    userAnchorPosition = posSeed ? { x: clampedInitial.x, y: clampedInitial.y } : null;
     programmedPosition = clampedInitial;
     hudWindow.on('moved', () => {
       if (settingBounds || !hudWindow || hudWindow.isDestroyed()) return;
@@ -652,9 +664,10 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       if (programmedPosition?.x === x && programmedPosition.y === y) return;
       programmedPosition = null;
       userAnchorPosition = { x, y };
+      persistPrefs({ userPosition: { x, y } });
     });
     hudWindow.setMenu(null);
-    hudWindow.setAlwaysOnTop(true, 'screen-saver');
+    hudWindow.setAlwaysOnTop(true, 'floating');
     if (process.platform === 'win32' && typeof hudWindow.hookWindowMessage === 'function') {
       try {
         // WM_NCLBUTTONDBLCLK (0x00A3): 双击整条拖拽区直接切换折叠/展开
@@ -881,7 +894,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     if (!normalized) return state;
     userAnchorPosition = null;
     state = { ...state, dock: normalized };
-    persistPrefs({ dock: normalized });
+    persistPrefs({ dock: normalized, userPosition: null });
     applyAnchoredSize();
     return broadcast();
   }

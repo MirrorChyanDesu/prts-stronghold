@@ -1461,12 +1461,11 @@ public class OverlayService extends Service {
 
     private void updateLeftCompanionGeometry() {
         if (leftCompanionParams == null) return;
-        int w = Math.max(dp(118), Math.min(dp(188), Math.round(usableWidth * 0.158f)));
-        int h = Math.max(dp(136), Math.round(usableHeight * 0.41f));
-        leftCompanionParams.width = w;
+        int h = Math.max(dp(152), Math.round(usableHeight * 0.465f));
+        leftCompanionParams.width = WindowManager.LayoutParams.WRAP_CONTENT;
         leftCompanionParams.height = h;
-        leftCompanionParams.x = Math.round(usableWidth * 0.071f);
-        leftCompanionParams.y = Math.round(usableHeight * 0.22f);
+        leftCompanionParams.x = Math.round(usableWidth * 0.079f);
+        leftCompanionParams.y = Math.round(usableHeight * 0.1905f);
         leftCompanionParams.gravity = Gravity.TOP | Gravity.LEFT;
         leftCompanionParams.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -1529,98 +1528,122 @@ public class OverlayService extends Service {
         int[] dpsPeerColors = { 0xff38bdf8, 0xff2ee59d, 0xffc084fc, 0xfffb923c };
 
         int rowLimit = Math.min(4, sortedSeats.size());
+        int slotPitchPx = Math.max(dp(38), Math.round(usableHeight * 0.1179f));
         for (int i = 0; i < rowLimit; i++) {
             BattleCaptureState.SeatLeakRow seatRow = sortedSeats.get(i);
             boolean isKo = seatRow.hp == 0;
             BattleCaptureState.SeatLeakRow leakRow = roundLeakBySeat.containsKey(seatRow.seat)
                 ? roundLeakBySeat.get(seatRow.seat)
                 : seatRow;
+            int cumLeaked = Math.max(0, seatRow.leaked);
+            int cumAssisted = Math.max(0, seatRow.assisted);
             boolean isLeakAlert = "leak".equals(effectiveView) && leakRow != null && leakRow.leaked > 0;
+            int shopTier = isKo ? 0 : (seatRow.shopLevel > 0 ? Math.min(6, seatRow.shopLevel) : (curRound >= 1 ? 1 : 0));
+
+            // Tier-reactive border/badge palette (1=silver, 2=emerald, 3=cyan, 4=violet, 5=gold, 6=crimson-gold)
+            int tierTextCol = 0xfff1f5f9;
+            int tierBgCol = 0xd90f172a;
+            int tierRimCol = 0xa6cbd5e1;
+            if (shopTier == 2) { tierTextCol = 0xffa7f3d0; tierBgCol = 0xe6064e3b; tierRimCol = 0xff34d399; }
+            else if (shopTier == 3) { tierTextCol = 0xffe0f2fe; tierBgCol = 0xe60c4a6e; tierRimCol = 0xff38bdf8; }
+            else if (shopTier == 4) { tierTextCol = 0xfffaf5ff; tierBgCol = 0xeb581c87; tierRimCol = 0xffd8b4fe; }
+            else if (shopTier == 5) { tierTextCol = 0xff171002; tierBgCol = 0xfffacc15; tierRimCol = 0xfffef08a; }
+            else if (shopTier >= 6) { tierTextCol = 0xfffffbeb; tierBgCol = 0xf2ea580c; tierRimCol = 0xfffde047; }
+
+            // Outer slot wrapper aligned 1:1 with native avatar pitch; inner strip hugs TOP (~45%) leaving bottom 55% open!
+            LinearLayout slotHolder = new LinearLayout(this);
+            slotHolder.setOrientation(LinearLayout.VERTICAL);
+            slotHolder.setGravity(Gravity.TOP | Gravity.LEFT);
 
             LinearLayout rowContainer = new LinearLayout(this);
             rowContainer.setOrientation(LinearLayout.HORIZONTAL);
             rowContainer.setGravity(Gravity.CENTER_VERTICAL);
-            if (isKo) rowContainer.setAlpha(0.54f);
+            if (isKo) rowContainer.setAlpha(0.62f);
 
             if (isLeakAlert) {
                 rowContainer.setBackground(gradientFadeBackground(
-                    new int[] { 0xdc581020, 0xa6280a12 },
-                    minimal ? 3 : 6,
-                    0xc0ff4d6d
+                    new int[] { 0xe5581020, 0xaa280a12, 0x24280a12 },
+                    2,
+                    0
                 ));
             } else if (minimal) {
                 rowContainer.setBackground(gradientFadeBackground(
-                    new int[] { 0xd9070c14, 0xbd070c14, 0x8c070c14 },
-                    3,
+                    new int[] { 0xe0060a12, 0xb8060a12, 0x28060a12 },
+                    2,
                     0
                 ));
             } else {
-                rowContainer.setBackground(background(pal.glassBg, 6, pal.line));
+                rowContainer.setBackground(background(pal.glassBg, 3, pal.line));
             }
 
-            if (minimal) {
-                View accentBar = new View(this);
-                accentBar.setBackgroundColor(isLeakAlert ? pal.danger : (seatRow.isSelf ? pal.accent : pal.sec));
-                rowContainer.addView(accentBar, new LinearLayout.LayoutParams(dp(3), -1));
-            }
+            View accentBar = new View(this);
+            accentBar.setBackgroundColor(isLeakAlert ? pal.danger : (seatRow.isSelf ? pal.accent : tierRimCol));
+            rowContainer.addView(accentBar, new LinearLayout.LayoutParams(dp(3), -1));
 
             LinearLayout content = new LinearLayout(this);
             content.setOrientation(LinearLayout.VERTICAL);
             content.setGravity(Gravity.CENTER_VERTICAL);
-            content.setPadding(dp(5), dp(2), dp(5), dp(2));
+            content.setPadding(dp(5), dp(2), dp(7), dp(2));
 
-            // Top line: X席 [我方/★]  +  Right Badge
+            // Top line: Tier-reactive [X本] badge + inline status pills (NO redundant "1席/2席"!)
             LinearLayout topLine = new LinearLayout(this);
             topLine.setOrientation(LinearLayout.HORIZONTAL);
             topLine.setGravity(Gravity.CENTER_VERTICAL);
 
-            TextView seatTv = new TextView(this);
-            String seatPrefix = seatRow.seat + "席";
-            if ("dps".equals(effectiveView)) {
-                seatTv.setText(seatRow.isSelf ? (seatPrefix + " ★") : seatPrefix);
+            TextView lvlBadge = new TextView(this);
+            lvlBadge.setText(isKo ? "淘汰" : (shopTier > 0 ? (shopTier + "本") : "备战"));
+            lvlBadge.setTextSize(8.8f);
+            lvlBadge.setTypeface(prtsNumeric(true));
+            lvlBadge.setSingleLine(true);
+            lvlBadge.setPadding(dp(4), 0, dp(4), 0);
+            if (isKo) {
+                lvlBadge.setTextColor(pal.muted);
+                lvlBadge.setBackground(background(0x380f172a, 2, 0x6694a3b8));
             } else {
-                seatTv.setText(seatRow.isSelf ? (seatPrefix + " 我方") : seatPrefix);
+                lvlBadge.setTextColor(tierTextCol);
+                lvlBadge.setBackground(background(tierBgCol, 2, tierRimCol));
             }
-            seatTv.setTextSize(9.5f);
-            seatTv.setTypeface(prtsNumeric(true));
-            seatTv.setTextColor(seatRow.isSelf ? pal.accent : pal.text);
-            seatTv.setSingleLine(true);
-            if (minimal) seatTv.setShadowLayer(3f, 0f, 1f, 0xf2000000);
-            topLine.addView(seatTv, new LinearLayout.LayoutParams(0, -2, 1f));
+            topLine.addView(lvlBadge);
 
             TextView rightBadge = new TextView(this);
-            rightBadge.setTextSize(9f);
+            rightBadge.setTextSize(8.8f);
             rightBadge.setTypeface(prtsNumeric(true));
             rightBadge.setFontFeatureSettings("tnum");
             rightBadge.setSingleLine(true);
             if (minimal) rightBadge.setShadowLayer(3f, 0f, 1f, 0xf2000000);
 
             if ("bonds".equals(effectiveView)) {
-                if (isKo) {
-                    rightBadge.setText("已淘汰");
-                    rightBadge.setTextColor(pal.muted);
-                    rightBadge.setPadding(dp(4), 0, dp(4), 0);
-                    rightBadge.setBackground(background(0x2894a3b8, 3, 0x5594a3b8));
-                } else if (seatRow.shopLevel > 0) {
-                    rightBadge.setText(seatRow.shopLevel + "本");
-                    rightBadge.setTextColor(0xffffd83d);
-                    rightBadge.setPadding(dp(4), 0, dp(4), 0);
-                    rightBadge.setBackground(background(0x2effd83d, 3, 0x73ffd83d));
-                } else if (seatRow.hp >= 0) {
-                    rightBadge.setText("♥" + seatRow.hp);
-                    rightBadge.setTextColor(seatRow.hp <= 5 ? pal.danger : pal.ok);
-                } else {
-                    rightBadge.setText("—");
-                    rightBadge.setTextColor(pal.muted);
+                if (!isKo && cumLeaked > 0) {
+                    TextView lkPill = new TextView(this);
+                    lkPill.setText("漏-" + cumLeaked);
+                    lkPill.setTextSize(8.2f);
+                    lkPill.setTypeface(prtsNumeric(true));
+                    lkPill.setTextColor(0xfffecdd3);
+                    lkPill.setPadding(dp(3), 0, dp(3), 0);
+                    lkPill.setBackground(background(0x3dff4d6d, 2, 0xa8ff4d6d));
+                    LinearLayout.LayoutParams lkLp = new LinearLayout.LayoutParams(-2, -2);
+                    lkLp.leftMargin = dp(4);
+                    topLine.addView(lkPill, lkLp);
                 }
-                topLine.addView(rightBadge);
+                if (!isKo && cumAssisted > 0) {
+                    TextView asPill = new TextView(this);
+                    asPill.setText("兜+" + cumAssisted);
+                    asPill.setTextSize(8.2f);
+                    asPill.setTypeface(prtsNumeric(true));
+                    asPill.setTextColor(0xffa7f3d0);
+                    asPill.setPadding(dp(3), 0, dp(3), 0);
+                    asPill.setBackground(background(0x332ee59d, 2, 0x8f2ee59d));
+                    LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(-2, -2);
+                    asLp.leftMargin = dp(3);
+                    topLine.addView(asPill, asLp);
+                }
                 content.addView(topLine);
 
-                // Bottom line: active covenant chips (orange clash highlight when >=2 alive seats share core covenant)
+                // Bottom line: active covenant chips + pre-activation intentions ("炎2/3") instead of "备战蓄力中"
                 LinearLayout bondLine = new LinearLayout(this);
                 bondLine.setOrientation(LinearLayout.HORIZONTAL);
                 bondLine.setGravity(Gravity.CENTER_VERTICAL);
-                LinearLayout.LayoutParams blLp = new LinearLayout.LayoutParams(-1, -2);
+                LinearLayout.LayoutParams blLp = new LinearLayout.LayoutParams(-2, -2);
                 blLp.topMargin = dp(2);
 
                 int shown = 0;
@@ -1636,11 +1659,11 @@ public class OverlayService extends Service {
                         bChip.setSingleLine(true);
                         bChip.setPadding(dp(3), 0, dp(3), 0);
                         if (isClash) {
-                            bChip.setTextColor(0xfffdba74);
-                            bChip.setBackground(background(0x38fb923c, 3, 0x8cfb923c));
+                            bChip.setTextColor(0xfffed7aa);
+                            bChip.setBackground(background(0x42fb923c, 2, 0xb8fb923c));
                         } else {
-                            bChip.setTextColor(pal.textSec);
-                            bChip.setBackground(background(0x1affffff, 3, 0x26ffffff));
+                            bChip.setTextColor(pal.text);
+                            bChip.setBackground(background(0x22ffffff, 2, 0x33ffffff));
                         }
                         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(-2, -2);
                         if (shown > 0) cLp.leftMargin = dp(3);
@@ -1648,28 +1671,53 @@ public class OverlayService extends Service {
                         shown++;
                         if (shown >= 3) break;
                     }
+                    // Pre-activation intentions when <2 active bonds
+                    if (!isKo && shown < 2) {
+                        for (BattleCaptureState.BondStatus bs : seatRow.bonds) {
+                            if (bs == null || bs.active || bs.count <= 0 || bs.threshold <= 1) continue;
+                            if ("独行".equals(bs.name) || "调和".equals(bs.name) || "协防干员".equals(bs.name)) continue;
+                            if (shown > 0 && bs.count < 2) continue;
+                            String shortName = bs.name.length() > 2 ? bs.name.substring(0, 2) : bs.name;
+                            TextView iChip = new TextView(this);
+                            iChip.setText(shortName + bs.count + "/" + bs.threshold);
+                            iChip.setTextSize(8.3f);
+                            iChip.setTypeface(prtsSans(true));
+                            iChip.setSingleLine(true);
+                            iChip.setPadding(dp(3), 0, dp(3), 0);
+                            iChip.setTextColor(0xffbae6fd);
+                            iChip.setBackground(background(0x1f38bdf8, 2, 0x7a7dd3fc));
+                            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(-2, -2);
+                            if (shown > 0) cLp.leftMargin = dp(3);
+                            bondLine.addView(iChip, cLp);
+                            shown++;
+                            if (shown >= 2) break;
+                        }
+                    }
                 }
-                if (shown == 0) {
-                    TextView idleTv = new TextView(this);
-                    idleTv.setText(isKo ? "已离场" : "备战蓄力中");
-                    idleTv.setTextSize(8.5f);
-                    idleTv.setTextColor(pal.muted);
-                    idleTv.setSingleLine(true);
-                    bondLine.addView(idleTv);
+                if (shown > 0) {
+                    content.addView(bondLine, blLp);
+                } else if (!isKo) {
+                    TextView pickTv = new TextView(this);
+                    pickTv.setText("选牌中");
+                    pickTv.setTextSize(8.2f);
+                    pickTv.setTextColor(pal.muted);
+                    pickTv.setSingleLine(true);
+                    LinearLayout.LayoutParams pkLp = new LinearLayout.LayoutParams(-2, -2);
+                    pkLp.leftMargin = dp(4);
+                    topLine.addView(pickTv, pkLp);
                 }
-                content.addView(bondLine, blLp);
             } else if ("leak".equals(effectiveView)) {
                 int leaked = leakRow != null ? Math.max(0, leakRow.leaked) : 0;
                 int assisted = leakRow != null ? Math.max(0, leakRow.assisted) : 0;
                 float pct;
                 int barCol;
                 if (leaked > 0) {
-                    rightBadge.setText(isKo ? ("已淘汰 · 漏-" + leaked) : ("漏 -" + leaked));
+                    rightBadge.setText(isKo ? ("淘汰·漏-" + leaked) : ("漏 -" + leaked));
                     rightBadge.setTextColor(0xfffda4af);
                     pct = Math.min(100f, Math.max(18f, leaked * 22f));
                     barCol = 0xffff4d6d;
                 } else if (assisted > 0) {
-                    rightBadge.setText(isKo ? ("已淘汰 · 兜+" + assisted) : ("兜 +" + assisted));
+                    rightBadge.setText(isKo ? ("淘汰·兜+" + assisted) : ("兜 +" + assisted));
                     rightBadge.setTextColor(0xff6ee7b7);
                     pct = Math.min(100f, Math.max(16f, assisted * 18f));
                     barCol = 0xff2ee59d;
@@ -1684,7 +1732,9 @@ public class OverlayService extends Service {
                     pct = 12f;
                     barCol = withAlpha(pal.ok, 0x80);
                 }
-                topLine.addView(rightBadge);
+                LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(-2, -2);
+                rbLp.leftMargin = dp(6);
+                topLine.addView(rightBadge, rbLp);
                 content.addView(topLine);
                 content.addView(buildCompanionMeterBar(pct, barCol));
             } else {
@@ -1693,28 +1743,35 @@ public class OverlayService extends Service {
                 int dmg = bp != null ? Math.max(0, bp.damage) : 0;
                 double share = bp != null ? Math.max(0.0, bp.sharePct) : 0.0;
                 int seatColor = seatRow.isSelf ? 0xffffd83d : dpsPeerColors[(Math.max(1, seatRow.seat) - 1) % dpsPeerColors.length];
+                boolean teamHasBossDmg = snap.boss != null && snap.boss.teamDamage > 0;
                 if (isKo && dmg <= 0) {
                     rightBadge.setText("已淘汰");
                     rightBadge.setTextColor(0xffcbd5e1);
                 } else if (isKo) {
-                    rightBadge.setText(String.format(Locale.US, "淘汰 · %s (%d%%)", formatCompanionDamageCn(dmg), Math.round(share)));
+                    rightBadge.setText(String.format(Locale.US, "%s (%d%%)", formatCompanionDamageCn(dmg), Math.round(share)));
                     rightBadge.setTextColor(seatColor);
+                } else if (dmg > 0) {
+                    rightBadge.setText(String.format(Locale.US, "%s · %d%%", formatCompanionDamageCn(dmg), Math.round(share)));
+                    rightBadge.setTextColor(seatColor);
+                } else if (teamHasBossDmg || "boss".equals(snap.phase)) {
+                    rightBadge.setText("伤害未能达到触发要求");
+                    rightBadge.setTextColor(0xffcbd5e1);
                 } else {
-                    rightBadge.setText(dmg > 0
-                        ? String.format(Locale.US, "%s · %d%%", formatCompanionDamageCn(dmg), Math.round(share))
-                        : "0 · 0%");
-                    rightBadge.setTextColor(seatColor);
+                    rightBadge.setText("待首领交战");
+                    rightBadge.setTextColor(pal.muted);
                 }
-                topLine.addView(rightBadge);
+                LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(-2, -2);
+                rbLp.leftMargin = dp(6);
+                topLine.addView(rightBadge, rbLp);
                 content.addView(topLine);
                 float pct = dmg > 0 ? Math.min(100f, Math.max(6f, (float) (share * 2.1))) : 0f;
                 content.addView(buildCompanionMeterBar(pct, seatColor));
             }
 
-            rowContainer.addView(content, new LinearLayout.LayoutParams(0, -1, 1f));
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, 0, 1f);
-            if (i > 0) rowLp.topMargin = dp(4);
-            leftCompanionView.addView(rowContainer, rowLp);
+            rowContainer.addView(content, new LinearLayout.LayoutParams(-2, -2));
+            slotHolder.addView(rowContainer, new LinearLayout.LayoutParams(-2, -2));
+            LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(-2, i < rowLimit - 1 ? slotPitchPx : -2);
+            leftCompanionView.addView(slotHolder, slotLp);
         }
 
         try {

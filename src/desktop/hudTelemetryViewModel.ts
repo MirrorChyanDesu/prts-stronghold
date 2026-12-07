@@ -17,6 +17,7 @@ import type { HudScale } from './battleReports';
 import { isNonOperatorEnvRow, isSoloMode, type CombatTelemetrySnapshot, type EnemyPoolTelemetry } from './combatTelemetry';
 import {
   BOND_ID_TO_COVENANT,
+  computeSeatCovenantIntentions,
   mapBondIdToCovenant,
   normalizeOperatorName,
   visibleSeatCovenants,
@@ -1191,8 +1192,35 @@ export interface HudCompanionBondChip {
   name: string;
   shortName: string;
   count: number;
+  threshold?: number;
   slug: string | null;
   clash: boolean;
+  intent?: boolean;
+}
+
+export const HUD_BOSS_BELOW_THRESHOLD_TEXT = '伤害未能达到触发要求';
+
+/**
+ * 统一口径：首领战中存活且尚未上报任何伤害的队友（如未达到服务端播报门槛或未进官方 Top-3），
+ * 不得误导性地显示 "0 · 0%"，应统一提示「伤害未能达到触发要求」。
+ */
+export function isBossSeatBelowThreshold({
+  ko,
+  damage,
+  teamTotal,
+  bossStatus,
+  isBossActive = false,
+}: {
+  ko?: boolean;
+  damage: number;
+  teamTotal: number;
+  bossStatus?: string | null;
+  isBossActive?: boolean;
+}): boolean {
+  if (ko || damage > 0) return false;
+  if (teamTotal > 0) return true;
+  const status = (bossStatus ?? '').toLowerCase();
+  return status === 'combat' || status === 'settlement' || isBossActive;
 }
 
 export interface HudCompanionSeatRow {
@@ -1203,7 +1231,12 @@ export interface HudCompanionSeatRow {
   ko: boolean;
   elimRound?: number;
   shopLevel: number | null;
+  strategist?: string;
+  deployedCount?: number;
+  benchCount?: number;
+  goldenCount?: number;
   bonds: HudCompanionBondChip[];
+  intentBonds?: HudCompanionBondChip[];
   leaked: number;
   assisted: number;
   covered: number;
@@ -1212,6 +1245,7 @@ export interface HudCompanionSeatRow {
   damageText: string;
   sharePct: number;
   dps: number | null;
+  bossBelowThreshold?: boolean;
   color: string;
 }
 
@@ -1470,9 +1504,18 @@ export function buildHudCompanionOverlayData({
   }
 
   const palette = getThemeChartPalette(themeId);
+  const compactStrategist = (raw?: string | null): string => {
+    const s = raw?.trim() ?? '';
+    if (!s) return '';
+    if (/^mechanist$/i.test(s)) return 'Mech';
+    if (/^stormeye$/i.test(s)) return 'Storm';
+    if (s === '盟约·辅助干员') return 'Pith';
+    return s.length > 5 ? s.slice(0, 5) : s;
+  };
   const rawRows: HudCompanionSeatRow[] = REPORT_SEATS.map(seat => {
     const card = leakData.cards.find(c => c.seat === seat);
     const bossRow = bossTeamData.rows.find(r => r.seat === seat);
+    const lineup = parsed.lineups[seat];
     const ko = seatKoMap.get(seat) ?? false;
     const hpRaw = parsed.hp[seat];
     const hp = typeof hpRaw === 'number' && Number.isFinite(hpRaw) ? hpRaw : null;
@@ -1481,10 +1524,47 @@ export function buildHudCompanionOverlayData({
       name: b.name,
       shortName: b.shortName,
       count: b.count,
+      threshold: b.threshold,
       slug: resolveCovenantBondSlug(b.name),
       clash: !ko && clashedCoreCovenants.has(b.name),
     }));
+    const hasActiveCore = bondsSnap.all.some(b => b.active && CORE_COVENANT_SET.has(b.name));
+    const activeNameSet = new Set(bondsSnap.all.filter(b => b.active).map(b => b.name));
+    const intentBonds: HudCompanionBondChip[] = (!ko && !hasActiveCore)
+      ? computeSeatCovenantIntentions(
+          lineup,
+          parsed.deckPool,
+          activeNameSet,
+          bonds.length === 0 ? 2 : 1,
+        ).map(b => ({
+          name: b.name,
+          shortName: b.shortName,
+          count: b.count,
+          threshold: b.threshold,
+          slug: resolveCovenantBondSlug(b.name),
+          clash: false,
+          intent: true,
+        }))
+      : [];
+    const deployedList = lineup?.deployed ?? [];
+    const benchList = lineup?.bench ?? [];
+    const deployedCount = Math.max(lineup?.deployedCount ?? 0, deployedList.length);
+    const benchCount = benchList.length;
+    const goldenKeys = new Set<string>();
+    for (const u of [...deployedList, ...benchList]) {
+      if (u.isGolden) {
+        const key = u.charId || u.chessId || normalizeOperatorName(u.name) || String(u.instId);
+        if (key) goldenKeys.add(key);
+      }
+    }
     const damage = bossRow?.damage ?? 0;
+    const bossBelowThreshold = isBossSeatBelowThreshold({
+      ko,
+      damage,
+      teamTotal: bossTeamData.teamTotal,
+      bossStatus: bossRound?.bossStatus,
+      isBossActive: isBossPhase && (bossTeamData.teamTotal > 0 || bossRound?.bossStatus === 'combat' || livePhase === 'boss'),
+    });
     return {
       seat,
       label: card?.label || seatLabel(seat, parsed),
@@ -1492,8 +1572,13 @@ export function buildHudCompanionOverlayData({
       hp,
       ko,
       elimRound: parsed.eliminated[seat],
-      shopLevel: parsed.lineups[seat]?.shopLevel ?? card?.shopLevel ?? null,
+      shopLevel: lineup?.shopLevel ?? card?.shopLevel ?? null,
+      strategist: compactStrategist(lineup?.strategist),
+      deployedCount,
+      benchCount,
+      goldenCount: goldenKeys.size,
       bonds,
+      intentBonds,
       leaked: card?.leaked ?? 0,
       assisted: card?.assisted ?? 0,
       covered: card?.covered ?? 0,
@@ -1502,6 +1587,7 @@ export function buildHudCompanionOverlayData({
       damageText: formatHudCnNumber(damage),
       sharePct: bossRow?.sharePct ?? 0,
       dps: bossRow?.dps ?? null,
+      bossBelowThreshold,
       color: resolveSeatChartColor(palette, seat, seat === selfSeat),
     };
   });

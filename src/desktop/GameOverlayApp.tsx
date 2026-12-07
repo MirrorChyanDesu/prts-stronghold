@@ -2,9 +2,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { useDesktopTheme } from './desktopTheme';
-import type { HudCompanionOverlayPayload } from './hudTelemetryViewModel';
+import {
+  HUD_BOSS_BELOW_THRESHOLD_TEXT,
+  type HudCompanionOverlayPayload,
+} from './hudTelemetryViewModel';
 import {
   clampUiScalePercent,
+  computeCompanionSlotGeometry,
   computeShopSlotRect,
   normalizeOverlayTheme,
   type OverlayThemeKey,
@@ -365,7 +369,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
       data-demo={isDemo ? '1' : '0'}
       style={{ '--go-scale': goScale.toFixed(4) } as React.CSSProperties}
     >
-      {/* Board & Left 4-Teammate Companion Bar layer (100% click-through) */}
+      {/* Board & Left 4-Teammate Avatar Frames + Top-Right Streaming Companion Layer (100% click-through) */}
       <div className="go-board-layer" data-layer="board" aria-hidden={!showCompanions || undefined}>
         {showCompanions && companions && (
           <div
@@ -375,28 +379,86 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
             data-view={companions.view}
             data-dragging={isDragging ? '1' : '0'}
           >
-            {companions.rows.map(row => {
+            {companions.rows.slice(0, 4).map((row, slotIdx) => {
+              const geom = computeCompanionSlotGeometry(
+                slotIdx,
+                viewport.width,
+                viewport.height,
+                effectiveUiScale,
+              );
+              const shopTier = row.ko
+                ? 0
+                : (row.shopLevel && row.shopLevel > 0
+                  ? Math.min(6, Math.max(1, Math.trunc(row.shopLevel)))
+                  : (companions.round >= 1 ? 1 : 0));
+              const avatarBadgeText = row.ko
+                ? '淘汰'
+                : (shopTier > 0 ? `${shopTier}本` : '备战');
+
+              const intentBonds = row.intentBonds ?? [];
+              const leadBond = row.bonds[0] ?? intentBonds[0] ?? null;
+              const isLeakAlert = companions.view === 'leak' && row.leaked > 0;
+
+              let stripContent: React.ReactNode;
               if (companions.view === 'bonds') {
-                return (
-                  <div
-                    key={`comp-seat-${row.seat}`}
-                    className={`go-comp-row${row.ko ? ' is-ko' : ''}`}
-                    data-seat={row.seat}
-                    data-self={row.isSelf ? '1' : '0'}
-                  >
-                    <div className="go-cbar-top">
-                      <span className="go-cbar-seat-tag">
-                        {row.seat}席{row.isSelf ? ' 我方' : ''}
-                      </span>
-                      <span className="go-cbar-level-pill">
-                        {row.ko ? '已淘汰' : (row.shopLevel ? `${row.shopLevel}本` : '备战')}
-                      </span>
-                    </div>
-                    <div className="go-cbar-bonds">
-                      {row.bonds.length > 0 ? (
-                        row.bonds.map(bond => (
+                const deployedCount = row.deployedCount ?? 0;
+                const benchCount = row.benchCount ?? 0;
+                const goldenCount = row.goldenCount ?? 0;
+                const hasBondsRow = row.bonds.length > 0 || intentBonds.length > 0;
+                const hasTopLeftMeta = Boolean(
+                  row.ko
+                  || row.strategist
+                  || deployedCount > 0
+                  || benchCount > 0
+                  || !hasBondsRow,
+                );
+                const hasTopPills = row.leaked > 0 || row.assisted > 0;
+                const showTopLine = hasTopLeftMeta || hasTopPills;
+
+                stripContent = (
+                  <>
+                    {showTopLine && (
+                      <div className="go-cbar-top">
+                        <span className="go-cbar-meta-group">
+                          {row.ko ? (
+                            <span className="go-cbar-ko-txt">
+                              {row.elimRound ? `R${String(row.elimRound).padStart(2, '0')}退场` : '已退场'}
+                            </span>
+                          ) : (
+                            <>
+                              {row.strategist && (
+                                <span className="go-cbar-strat">{row.strategist}</span>
+                              )}
+                              {deployedCount > 0 ? (
+                                <span className="go-cbar-pop">
+                                  {deployedCount}人
+                                  {goldenCount > 0 && <em className="go-cbar-gold">★{goldenCount}</em>}
+                                </span>
+                              ) : benchCount > 0 ? (
+                                <span className="go-cbar-pop is-bench">备{benchCount}人</span>
+                              ) : !hasBondsRow ? (
+                                <span className="go-cbar-idle">选牌中</span>
+                              ) : null}
+                            </>
+                          )}
+                        </span>
+                        {hasTopPills && (
+                          <span className="go-cbar-pills">
+                            {row.leaked > 0 && (
+                              <span className="go-cbar-pill is-leak">漏-{row.leaked}</span>
+                            )}
+                            {row.assisted > 0 && (
+                              <span className="go-cbar-pill is-assist">兜+{row.assisted}</span>
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {hasBondsRow && (
+                      <div className="go-cbar-bonds">
+                        {row.bonds.map(bond => (
                           <span
-                            key={`${row.seat}-${bond.name}`}
+                            key={`${row.seat}-act-${bond.name}`}
                             className={`go-cbar-bond-chip${bond.clash ? ' is-clash' : ''}`}
                             data-clash={bond.clash ? '1' : '0'}
                           >
@@ -405,15 +467,24 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                             )}
                             <span>{bond.shortName}{bond.count}{bond.clash ? '撞' : ''}</span>
                           </span>
-                        ))
-                      ) : (
-                        <span className="go-cbar-empty">{row.ko ? '已退场' : '待成型'}</span>
-                      )}
-                    </div>
-                  </div>
+                        ))}
+                        {intentBonds.map(ib => (
+                          <span
+                            key={`${row.seat}-int-${ib.name}`}
+                            className="go-cbar-bond-chip is-intent"
+                            data-intent="1"
+                          >
+                            {!isTelemetryLite && ib.slug && (
+                              <img src={`/assets/bonds/${ib.slug}.png`} alt="" />
+                            )}
+                            <span>{ib.shortName}{ib.count}/{ib.threshold ?? 3}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 );
-              }
-              if (companions.view === 'leak') {
+              } else if (companions.view === 'leak') {
                 const isAlert = row.leaked > 0;
                 const pct = isAlert
                   ? Math.min(100, Math.max(18, row.leaked * 22))
@@ -432,20 +503,25 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                     : row.ko
                       ? 'go-cbar-val is-ko'
                       : 'go-cbar-val is-steady';
-                return (
-                  <div
-                    key={`comp-seat-${row.seat}`}
-                    className={`go-comp-row${isAlert ? ' is-leak-alert' : ''}${row.ko ? ' is-ko' : ''}`}
-                    data-seat={row.seat}
-                    data-self={row.isSelf ? '1' : '0'}
-                  >
-                    <div className="go-cbar-top">
-                      <span className="go-cbar-seat-tag">
-                        {row.seat}席{row.isSelf ? ' 我方' : ''}
+                stripContent = (
+                  <>
+                    <div className="go-cbar-top is-wide">
+                      <span className="go-cbar-meta-group">
+                        {leadBond ? (
+                          <span className={`go-cbar-bond-chip${leadBond.intent ? ' is-intent' : ''}${leadBond.clash ? ' is-clash' : ''}`}>
+                            {!isTelemetryLite && leadBond.slug && (
+                              <img src={`/assets/bonds/${leadBond.slug}.png`} alt="" />
+                            )}
+                            <span>
+                              {leadBond.shortName}
+                              {leadBond.intent ? `${leadBond.count}/${leadBond.threshold ?? 3}` : leadBond.count}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="go-cbar-strat">{row.strategist || (row.isSelf ? '我方' : '防线')}</span>
+                        )}
                       </span>
-                      <span className={leakValClass}>
-                        {leakLabel}
-                      </span>
+                      <span className={leakValClass}>{leakLabel}</span>
                     </div>
                     <div className="go-cbar-meter">
                       <div
@@ -456,44 +532,103 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                         }}
                       />
                     </div>
-                  </div>
+                  </>
+                );
+              } else {
+                const sharePct = Math.round(row.sharePct);
+                const fillPct = Math.min(100, Math.max(row.damage > 0 ? 6 : 0, row.sharePct * 2.1));
+                const anyTeamBossDmg = companions.rows.some(r => r.damage > 0);
+                const isBelowThreshold = !row.ko && row.damage <= 0 && (row.bossBelowThreshold ?? anyTeamBossDmg);
+                const isAwaitingBoss = !row.ko && row.damage <= 0 && !isBelowThreshold;
+                const dpsLabel = row.ko && row.damage <= 0
+                  ? '已淘汰'
+                  : isBelowThreshold
+                    ? HUD_BOSS_BELOW_THRESHOLD_TEXT
+                    : isAwaitingBoss
+                      ? '待首领交战'
+                      : row.ko
+                        ? `淘汰 · ${row.damageText} (${sharePct}%)`
+                        : `${row.damageText} · ${sharePct}%`;
+                const dpsMuted = (row.ko && row.damage <= 0) || isBelowThreshold || isAwaitingBoss;
+                stripContent = (
+                  <>
+                    <div className="go-cbar-top is-wide">
+                      <span className="go-cbar-meta-group">
+                        {leadBond ? (
+                          <span className={`go-cbar-bond-chip${leadBond.intent ? ' is-intent' : ''}`}>
+                            {!isTelemetryLite && leadBond.slug && (
+                              <img src={`/assets/bonds/${leadBond.slug}.png`} alt="" />
+                            )}
+                            <span>
+                              {leadBond.shortName}
+                              {leadBond.intent ? `${leadBond.count}/${leadBond.threshold ?? 3}` : leadBond.count}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="go-cbar-strat">{row.strategist || (row.isSelf ? '我方' : '攻坚')}</span>
+                        )}
+                      </span>
+                      <span
+                        className={`go-cbar-dps${row.ko && row.damage <= 0 ? ' is-ko' : ''}${isBelowThreshold ? ' is-threshold' : ''}${isAwaitingBoss ? ' is-await' : ''}`}
+                        style={dpsMuted ? undefined : { color: row.color }}
+                      >
+                        {dpsLabel}
+                      </span>
+                    </div>
+                    <div className="go-cbar-meter">
+                      <div
+                        className="go-cbar-fill"
+                        style={{
+                          width: `${fillPct}%`,
+                          background: row.color,
+                        }}
+                      />
+                    </div>
+                  </>
                 );
               }
-              const sharePct = Math.round(row.sharePct);
-              const fillPct = Math.min(100, Math.max(row.damage > 0 ? 6 : 0, row.sharePct * 2.1));
-              const dpsLabel = row.ko && row.damage <= 0
-                ? '已淘汰'
-                : row.ko
-                  ? `淘汰 · ${row.damageText} (${sharePct}%)`
-                  : `${row.damageText} · ${sharePct}%`;
+
               return (
-                <div
-                  key={`comp-seat-${row.seat}`}
-                  className={`go-comp-row${row.ko ? ' is-ko' : ''}`}
-                  data-seat={row.seat}
-                  data-self={row.isSelf ? '1' : '0'}
-                >
-                  <div className="go-cbar-top">
-                    <span className="go-cbar-seat-tag">
-                      {row.seat}席{row.isSelf ? ' ★' : ''}
-                    </span>
-                    <span
-                      className={`go-cbar-dps${row.ko && row.damage <= 0 ? ' is-ko' : ''}`}
-                      style={row.ko && row.damage <= 0 ? undefined : { color: row.color }}
-                    >
-                      {dpsLabel}
-                    </span>
+                <React.Fragment key={`comp-seat-${row.seat}`}>
+                  {/* 1. Tier-Reactive Native Avatar Frame + Top-Left Shop Level Corner Badge */}
+                  <div
+                    className={`go-avatar-frame${row.ko ? ' is-ko' : ''}`}
+                    data-testid={`overlay-avatar-frame-${row.seat}`}
+                    data-seat={row.seat}
+                    data-self={row.isSelf ? '1' : '0'}
+                    data-shop-tier={shopTier}
+                    style={{
+                      left: `${geom.avatar.x}px`,
+                      top: `${geom.avatar.y}px`,
+                      width: `${geom.avatar.width}px`,
+                      height: `${geom.avatar.height}px`,
+                    }}
+                  >
+                    {shopTier >= 3 && !row.ko && (
+                      <>
+                        <i className="go-av-corner is-tl" aria-hidden="true" />
+                        <i className="go-av-corner is-tr" aria-hidden="true" />
+                        <i className="go-av-corner is-bl" aria-hidden="true" />
+                        <i className="go-av-corner is-br" aria-hidden="true" />
+                      </>
+                    )}
+                    <span className="go-avatar-lvl-badge">{avatarBadgeText}</span>
                   </div>
-                  <div className="go-cbar-meter">
-                    <div
-                      className="go-cbar-fill"
-                      style={{
-                        width: `${fillPct}%`,
-                        background: row.color,
-                      }}
-                    />
+
+                  {/* 2. Top-Aligned Upper-45% Streaming Companion Strip (leaves lower 55% native ●●○ / PERFECT! clear) */}
+                  <div
+                    className={`go-comp-row${isLeakAlert ? ' is-leak-alert' : ''}${row.ko ? ' is-ko' : ''}`}
+                    data-seat={row.seat}
+                    data-self={row.isSelf ? '1' : '0'}
+                    style={{
+                      left: `${geom.strip.x}px`,
+                      top: `${geom.strip.y}px`,
+                      maxWidth: `${geom.strip.width}px`,
+                    }}
+                  >
+                    {stripContent}
                   </div>
-                </div>
+                </React.Fragment>
               );
             })}
           </div>
