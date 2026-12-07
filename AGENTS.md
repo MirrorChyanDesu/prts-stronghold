@@ -17,16 +17,16 @@
   - `src/plaza/`（公网网页广场 → `dist-plaza/`）：复用完整版品牌元数据，含首页、阵容广场、在线配阵、卫戍图鉴与共创留言板。
 - 共享代码（前端、Electron、Android Java）必须通过 `src/brand/productBrand.ts`、`products/<id>/product.json` 或 Android 资源读取品牌与路径，**禁止硬编码单一产品名**；切换构建产品不得弄脏已跟踪文件。
 
-## 3. 跨设备接续与上下班口令
+## 3. 跨设备接续、四线常驻分工与上下班口令
 
-- **双机规则同步**：跨设备通用规则与技能统一沉淀在本仓库 `AGENTS.md` 与 `.agents/skills/`，随 `origin/main` 自动双向同步（本机全局 `GEMINI.md` 仅允许存放单机专属模型/算力调度规则，复盘严禁覆写或清空）；里程碑或换机收工前同步覆写 [docs/HANDOFF.md](docs/HANDOFF.md) 精简快照并推送。
-- **快捷口令「上班」**：执行 `git fetch origin && git status --short`，工作区干净则 `git pull --ff-only origin main`（有未提交改动或并发施工先汇报不强覆盖），**拉取后重读**最新 `AGENTS.md`、`.agents/skills/`、[docs/HANDOFF.md](docs/HANDOFF.md) 与 `git log -n 10 --oneline`，输出 ≤5 行接续简报待拍板。
-- **快捷口令「下班」**：核对后台任务与并发会话防误提交（严禁盲目 `git add -A`），有源码改动时跑完 `npm test` 与三端构建（`build:telemetry → build:plaza → build`，`dist/` 留 `stronghold`），覆写精简版 [docs/HANDOFF.md](docs/HANDOFF.md) 快照（含线上服务/热更/底壳与代码差异及下一步），推送 `origin/main` 并返回 commit hash 与 3 行摘要。
+- **双机规则同步与四线隔离**：通用规则与技能沉淀在 `AGENTS.md` 与 `.agents/skills/` 随 `origin/main` 同步（本机全局 `GEMINI.md` 存单机算力配置，复盘禁改）；T3 Code 常驻置顶四条专线（本机 ID 存仓外 `work/t3-threads.local.json`，提交严禁 `git add -A`）：**`01｜总控 & 四端客户端`**（独占 `electron/`、`android/`、`products/`、`scripts/`、`src/desktop|mobile|telemetry|shared|components/`、`dist/` 及热更打包与总调度）、**`02｜网页广场 & 云端服务`**（限 `src/plaza/`、`vite.plaza.config.ts`、`cloudflare/`、`dist-plaza/`）、**`03｜阵容采编 & 图鉴运营`**（森空岛等多源入库生产 D1，临时文件走 `work/` 零源码改动）、**`04｜用户工单 & 社区反馈`**（只读排障、工单结单与合规公告，实锤代码 Bug 转交 `01`/`02`）。
+- **快捷口令「上班」（在 `01｜总控` 触发）**：执行 `git fetch origin && git status --short`，干净则 `git pull --ff-only origin main`，**拉取后重读**最新 `AGENTS.md`、`.agents/skills/`、[docs/HANDOFF.md](docs/HANDOFF.md) 与 `git log -n 10 --oneline`；本机缺专线时自动补建置顶，规则或跨线基线更新时经 `t3_thread_send(freshContext: true)` 刷新子专线上下文，输出 ≤5 行接续简报待拍板。
+- **快捷口令「下班」（在 `01｜总控` 触发）**：经 `t3_thread_list` + `t3_thread_read` 巡检收拢 `02~04` 当日成果并确认无运行中任务，有源码改动时统一跑完 `npm test` 与三端构建（`build:telemetry → build:plaza → build`，`dist/` 留 `stronghold`，按指令一站式合并推双源热更/广场），覆写 [docs/HANDOFF.md](docs/HANDOFF.md) 四线分区快照推送 `origin/main`，返回 commit hash 与 3 行摘要。
 
 ## 4. 数据隔离、盲测验收、长青热更与线上铁律
 
 - **赛季/序列隔离与解包同源校准**：多序列并存时**默认严格仅展示当前活跃序列（如 `seq1`）**，历史归档序列（`seq0`）须经独立开关显式切换且在全端（桌面/MuMu 抽屉/安卓/无线副屏/网页广场/分享码）物理隔离不串池；新增干员或更新解包表时，必须连带单测全量校准衍生静态规则（转职合成底材干员、特殊盟约/策略人数结算、禁选适配评分、首领 DPS 棋子映射）并核验四件套（`public/assets/avatars/` 本地头像 + `--include-assets`、`operatorReference.json`、双端卡片角标、拼音/俗称单测）；大图进 IndexedDB/R2，严禁塞入 `localStorage`。
-- **多模型分流与独立真窗盲测**：跨 `> 3` 文件排查必先派只读侦察；子智能体优先按本机 `GEMINI.md` 调度（未配置则数据/后端/打包交 `Astra`、前端交 `Hydrogen` 白名单串行，契约越界必 `STOP & REPORT`）；UI/图标优先复用仓库既有图鉴资产（禁手绘替代）；大范围 UI/战报改动须拉起**未注入修改思路的独立盲测子智能体**，在四套主题 × 三档字号（`std/lg/xl`）× 关键视口（`1440×900`、`1280×800` 复合顶栏、`1024×700` 弹窗底栏常驻、副屏竖屏 `390×844`）及缺包/中途淘汰边界跑真窗看图盲测；**HUD、实时面板与离线导出（PNG/HTML）必须复用同一数值计算口径**。
+- **双模子智能体调度与独立真窗盲测**：跨 `> 3` 文件排查必先派只读侦察（`DeepSeek` `max` 或 `research`）；**当主对话用 `Carbon` 下发时（满血不省额度），原 `Hydrogen` 承担的前端/视觉/盲测槽位全量改派 `Neon`（按难易度自动配 `thought_level: medium/high/xhigh` 保质保量），后端/数据/原生/打包等擅长项交 `Astra`（`medium/high/xhigh`）；当主对话用 `Neon` 下发时（精算控量保质、可慢工），后端交 `Astra`、前端交 `Hydrogen`（`high/xhigh`）白名单串行，主控 `Neon` 终审**（契约越界必 `STOP & REPORT`）；UI/图标优先复用既有图鉴资产（禁手绘替代）；大范围 UI/战报改动须拉起**未注入修改思路的独立盲测子智能体**，在四套主题 × 三档字号（`std/lg/xl`）× 关键视口（`1440×900`、`1280×800` 复合顶栏、`1024×700` 弹窗底栏常驻、副屏竖屏 `390×844`）及缺包/中途淘汰边界跑真窗看图盲测；**HUD、实时面板与离线导出（PNG/HTML）必须复用同一数值计算口径**。
 - **长青底壳、双源热更与公告保密红线**：可变参数（如识图校准表）优先从活跃热更槽（`getActiveUiDir()`）热读以严控重打底壳频率，确需改 `electron/*.cjs` 主进程或安卓原生层的多项能力攒齐在唯一测试端 **`3.1.2`** 打磨成熟后再合并发正式底壳（严禁拿 UI 热更硬修底层断连）；推包严格遵循 `.agents/skills/prts-kv-hotupdate`（`3.1.2` 验通后，公开端 `3.0.1` 须获用户明确指令放量）；**公开热更说明与网站公告仅描述当前公开底壳实际生效改动，严禁透露未发布测试底壳版本或“需重装新底壳生效”预告**。
 - **线上边缘、网络排障与 D1 增量同步**：现网为**腾讯云 EdgeOne 主通道（`origin-*.prts325.top` 回源）+ Cloudflare（`.ggff.net` 旧壳保底，禁作新数据持久化 URL）**；网页 HTML 路由须配 `public, max-age=0, s-maxage=300, stale-while-revalidate=600`（禁 `no-cache`），校验 `EO_ORIGIN_SECRET` 后采信 `EO-Connecting-IP`，云套餐关自动续费并设日流量封顶熔断；断连按「本地代理残留 vs 线路重置 vs 严控省网未备案拦截（DNS 污染 `127.0.0.1` + TLS SNI `RST`）」分诊，安卓黑盒断连发零隐私诊断包（`release/PRTS-NetDiag-Android.apk`）取证；重试须封顶总超时且外层 `AbortSignal` 不掐死内层回退，非幂等 `POST` 禁超时盲重发；**直写生产 D1 同步表时 `updated_at` 必由 SQL `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')` 生成，验收必实测带 `?since=` 的增量接口**（见 `.agents/skills/skland-import`）。
 
