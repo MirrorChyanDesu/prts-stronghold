@@ -1703,6 +1703,8 @@ test('HUD 2.0: HudStripApp renders draggable ribbon, ON/OFF [左标], and stream
   assert.doesNotMatch(roundHtml, /站位·全程/);
   assert.doesNotMatch(roundHtml, /优先搜牌与主力进度/);
   assert.doesNotMatch(roundHtml, /⇄ 换阵/);
+  assert.doesNotMatch(roundHtml, /左标:半透|左标:磨砂/);
+  assert.doesNotMatch(roundHtml, />100%</);
   assert.doesNotMatch(roundHtml, /【推导】/);
 
   // Equip tab renders unclipped Roman tier badges (d-hud-v2-eq-tier)

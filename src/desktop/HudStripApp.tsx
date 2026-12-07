@@ -51,7 +51,6 @@ import {
   resolveHudLegacySyncLockTransition,
   type HudDockPosition,
   type HudLeftCompanionMode,
-  type HudLeftCompanionStyle,
 } from './hudTelemetryViewModel';
 import { contrastInkForHex, getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
 import {
@@ -99,7 +98,6 @@ const HUD_V2_DOCK_LABELS: Record<HudDockPosition, string> = {
   right: '顶右',
   left: '顶左',
 };
-const HUD_V2_ALPHA_STEPS = [1, 0.86, 0.72] as const;
 const ROMAN_TIER_TO_NUM: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
 const HUD_TARGET_MODE_LABELS: Readonly<Record<ShopTargetTier, string>> = {
   key: '★关键',
@@ -1465,8 +1463,6 @@ export default function HudStripApp({
   );
   const [localDock, setLocalDock] = useState<HudDockPosition>(() => state.dock ?? 'center');
   const [localLeftMode, setLocalLeftMode] = useState<HudLeftCompanionMode>(() => state.leftMode ?? 'auto');
-  const [localLeftStyle, setLocalLeftStyle] = useState<HudLeftCompanionStyle>(() => state.leftStyle ?? 'minimal');
-  const [localAlphaIndex, setLocalAlphaIndex] = useState<number>(() => state.alphaIndex ?? 0);
   const [manualRibbonRound, setManualRibbonRound] = useState<number | null>(null);
   const [localSelectedCompId, setLocalSelectedCompId] = useState<string>(() => state.guide.selectedCompId ?? '');
   const [seasonCatalog, setSeasonCatalog] = useState(() => getActiveSeasonCatalog());
@@ -1486,16 +1482,12 @@ export default function HudStripApp({
   const dock: HudDockPosition = state.dock ?? localDock;
   const leftMode: HudLeftCompanionMode = state.leftMode ?? localLeftMode;
   const leftEnabled = leftMode !== 'off';
-  const leftStyle: HudLeftCompanionStyle = state.leftStyle ?? localLeftStyle;
-  const alphaIndex: number = typeof state.alphaIndex === 'number' ? state.alphaIndex : localAlphaIndex;
   const isGhostDrag = Boolean(gameOverlayState?.dragging);
 
   useEffect(() => {
     if (state.dock) setLocalDock(state.dock);
     if (state.leftMode) setLocalLeftMode(state.leftMode);
-    if (state.leftStyle) setLocalLeftStyle(state.leftStyle);
-    if (typeof state.alphaIndex === 'number') setLocalAlphaIndex(state.alphaIndex);
-  }, [state.alphaIndex, state.dock, state.leftMode, state.leftStyle]);
+  }, [state.dock, state.leftMode]);
 
   useEffect(() => {
     if (typeof state.guide.selectedCompId === 'string') {
@@ -1962,20 +1954,20 @@ export default function HudStripApp({
     telemSubView,
   ]);
 
-  // Sync left 4-teammate companion bars directly from HUD 2.0 (keeps Lite & live pref switches instant)
+  // Sync left 4-teammate companion bars directly from HUD 2.0 (always semi-transparent left-dark -> right-light gradient)
   useEffect(() => {
     if (!isRibbonV2 || previewState || !gameOverlayApi?.syncCompanions) return;
     const companionPayload = buildHudCompanionOverlayData({
       parsed,
       mode: leftEnabled ? 'auto' : 'off',
-      style: leftStyle,
+      style: 'minimal',
       themeId,
     });
     const sig = JSON.stringify(companionPayload);
     if (sig === lastRibbonCompanionSigRef.current) return;
     lastRibbonCompanionSigRef.current = sig;
     void gameOverlayApi.syncCompanions(companionPayload)?.catch(() => {});
-  }, [gameOverlayApi, isRibbonV2, leftEnabled, leftStyle, parsed, previewState, themeId]);
+  }, [gameOverlayApi, isRibbonV2, leftEnabled, parsed, previewState, themeId]);
 
   const handleSelectDock = (nextDock: HudDockPosition) => {
     setLocalDock(nextDock);
@@ -1986,18 +1978,6 @@ export default function HudStripApp({
     const nextMode: HudLeftCompanionMode = leftEnabled ? 'off' : 'auto';
     setLocalLeftMode(nextMode);
     void hudApi?.setCompanionPrefs?.({ leftMode: nextMode });
-  };
-
-  const handleToggleLeftStyle = () => {
-    const nextStyle: HudLeftCompanionStyle = leftStyle === 'minimal' ? 'frosted' : 'minimal';
-    setLocalLeftStyle(nextStyle);
-    void hudApi?.setCompanionPrefs?.({ leftStyle: nextStyle });
-  };
-
-  const handleCycleAlpha = () => {
-    const nextIdx = (alphaIndex + 1) % HUD_V2_ALPHA_STEPS.length;
-    setLocalAlphaIndex(nextIdx);
-    void hudApi?.setCompanionPrefs?.({ alphaIndex: nextIdx });
   };
 
   const handleStepRibbonRound = (delta: number) => {
@@ -2666,7 +2646,6 @@ export default function HudStripApp({
         <div
           ref={shellRef}
           className={`d-hud-v2-shell${ribbonExpanded ? ' is-expanded' : ''}${isGhostDrag ? ' is-ghost-drag' : ''}`}
-          style={ribbonExpanded ? { opacity: HUD_V2_ALPHA_STEPS[alphaIndex] ?? 1 } : undefined}
         >
           {/* Unified Top Header / Collapsed Top-Edge Ribbon (Draggable with Auto Position Memory) */}
           <div
@@ -2917,22 +2896,6 @@ export default function HudStripApp({
                     }}
                   >
                     {HUD_V2_DOCK_LABELS[dock]}
-                  </button>
-                  <button
-                    type="button"
-                    className={`d-hud-v2-tool-btn${leftStyle === 'frosted' ? ' is-active' : ''}`}
-                    title="切换左侧 4 队友伴生条样式（极简半透 / 磨砂卡片）"
-                    onClick={handleToggleLeftStyle}
-                  >
-                    {leftStyle === 'frosted' ? '左标:磨砂' : '左标:半透'}
-                  </button>
-                  <button
-                    type="button"
-                    className="d-hud-v2-tool-btn"
-                    title="切换面板不透明度（100% / 86% / 72%）"
-                    onClick={handleCycleAlpha}
-                  >
-                    {Math.round((HUD_V2_ALPHA_STEPS[alphaIndex] ?? 1) * 100)}%
                   </button>
                   <button
                     type="button"
