@@ -39,6 +39,13 @@ export function saveFavoriteCompIds(ids: readonly string[], storage?: Store): st
   return unique;
 }
 
+export function setFavoriteCompId(compId: string, active: boolean, storage?: Store): string[] {
+  const current = loadFavoriteCompIds(storage);
+  const without = current.filter(id => id !== compId);
+  const next = active ? [compId, ...without] : without;
+  return saveFavoriteCompIds(next, storage);
+}
+
 export function toggleFavoriteCompId(compId: string, storage?: Store): string[] {
   const current = loadFavoriteCompIds(storage);
   const next = current.includes(compId)

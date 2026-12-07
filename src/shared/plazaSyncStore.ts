@@ -24,6 +24,54 @@ export const EMPTY_PLAZA_CACHE: PlazaCacheState = {
 
 let memoryFallback: PlazaCacheState = EMPTY_PLAZA_CACHE;
 
+type PlazaVoteKind = 'upvote' | 'favorite';
+
+interface PlazaVoteMutationEntry {
+  compId: string;
+  kind: PlazaVoteKind;
+  active: boolean;
+  seq: number;
+}
+
+let voteMutationClock = 0;
+const recentVoteMutations = new Map<string, PlazaVoteMutationEntry>();
+
+function voteMutationKey(compId: string, kind: PlazaVoteKind): string {
+  return `${kind}:${compId}`;
+}
+
+export function recordPlazaVoteMutation(
+  compId: string,
+  kind: PlazaVoteKind,
+  active: boolean,
+): number {
+  const seq = ++voteMutationClock;
+  recentVoteMutations.set(voteMutationKey(compId, kind), {
+    compId,
+    kind,
+    active,
+    seq,
+  });
+  return seq;
+}
+
+export function clearPlazaVoteMutationIfCurrent(
+  compId: string,
+  kind: PlazaVoteKind,
+  seq: number,
+): void {
+  const key = voteMutationKey(compId, kind);
+  const current = recentVoteMutations.get(key);
+  if (current && current.seq === seq) {
+    recentVoteMutations.delete(key);
+  }
+}
+
+export function resetPlazaVoteMutationsForTests(): void {
+  voteMutationClock = 0;
+  recentVoteMutations.clear();
+}
+
 function openPlazaDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise(resolve => {
@@ -130,6 +178,7 @@ export async function syncPlazaCacheIncremental(options: {
   forceFull?: boolean;
   signal?: AbortSignal;
 } = {}): Promise<PlazaCacheState> {
+  const syncStartClock = voteMutationClock;
   const current = await loadCachedPlazaState();
   const isFullRefresh = Boolean(options.forceFull || !current.lastSyncAt);
   const delta = await syncPlazaComps({
@@ -137,10 +186,18 @@ export async function syncPlazaCacheIncremental(options: {
     token: options.token,
     signal: options.signal,
   });
-  const merged = mergePlazaSyncDelta(current, delta, {
+  let merged = mergePlazaSyncDelta(current, delta, {
     isFullRefresh,
     hasSession: Boolean(options.token),
   });
+  for (const entry of recentVoteMutations.values()) {
+    if (entry.seq > syncStartClock) {
+      merged = applyLocalPlazaVotePatch(merged, entry.compId, {
+        kind: entry.kind,
+        active: entry.active,
+      });
+    }
+  }
   await saveCachedPlazaState(merged);
   return merged;
 }

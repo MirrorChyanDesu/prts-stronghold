@@ -29,8 +29,10 @@ import {
   applyLocalPlazaCompUpsert,
   applyLocalPlazaVotePatch,
   buildPlazaGuidesAndMaps,
+  clearPlazaVoteMutationIfCurrent,
   EMPTY_PLAZA_CACHE,
   loadCachedPlazaState,
+  recordPlazaVoteMutation,
   saveCachedPlazaState,
   syncPlazaCacheIncremental,
   type PlazaCacheState,
@@ -77,7 +79,7 @@ import { getActiveSeasonCatalog, subscribeSeasonCatalog } from './data/seasonCat
 import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './desktop/lineupWorkshopModel';
 import { deleteSavedWorkshopLineup, importSavedWorkshopLineup, loadSavedWorkshopLineups, upsertSavedWorkshopLineup } from './desktop/lineupWorkshopStorage';
 import { migrateInlineLineupImages } from './desktop/lineupImageStore';
-import { loadFavoriteCompIds, toggleFavoriteCompId } from './desktop/compFavorites';
+import { loadFavoriteCompIds, setFavoriteCompId } from './desktop/compFavorites';
 import { useTacticalRadio } from './desktop/tacticalRadio';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktop/desktopTheme';
 import {
@@ -320,11 +322,47 @@ export default function App() {
     return Array.from(new Set([...favoriteCompIds, ...plazaCache.favoritedIds]));
   }, [favoriteCompIds, plazaCache.favoritedIds, plazaSession]);
 
+  const voteReqSeqRef = useRef<Map<string, number>>(new Map());
+
   const handleToggleFavoriteComp = useCallback((compId: string) => {
-    setFavoriteCompIds(toggleFavoriteCompId(compId));
-    if (!plazaSession?.token) return;
-    if (compId.startsWith('workshop-')) return;
-    void votePlazaComp(plazaSession.token, compId, 'favorite').then(res => {
+    const prevLocalHas = favoriteCompIds.includes(compId);
+    const prevCloudHas = Boolean(plazaSession && plazaCache.favoritedIds.includes(compId));
+    const currentlyFavorited = plazaSession ? (prevLocalHas || prevCloudHas) : prevLocalHas;
+    const desiredActive = !currentlyFavorited;
+
+    setFavoriteCompIds(setFavoriteCompId(compId, desiredActive));
+    if (!plazaSession?.token || compId.startsWith('workshop-')) return;
+
+    const reqKey = `fav:${compId}`;
+    const reqSeq = (voteReqSeqRef.current.get(reqKey) ?? 0) + 1;
+    voteReqSeqRef.current.set(reqKey, reqSeq);
+    const mutSeq = recordPlazaVoteMutation(compId, 'favorite', desiredActive);
+    const prevFavCount = plazaCache.itemsById[compId]?.favoriteCount;
+
+    setPlazaCache(prev => {
+      const existing = prev.itemsById[compId];
+      const nextFavCount = existing && prevCloudHas !== desiredActive
+        ? Math.max(0, existing.favoriteCount + (desiredActive ? 1 : -1))
+        : existing?.favoriteCount;
+      const next = applyLocalPlazaVotePatch(prev, compId, {
+        kind: 'favorite',
+        active: desiredActive,
+        favoriteCount: nextFavCount,
+      });
+      void saveCachedPlazaState(next);
+      return next;
+    });
+
+    if (plazaCache.lastSyncAt !== '' && prevCloudHas === desiredActive) {
+      return;
+    }
+
+    void votePlazaComp(plazaSession.token, compId, 'favorite', desiredActive).then(res => {
+      if (voteReqSeqRef.current.get(reqKey) !== reqSeq) return;
+      if (res.active !== desiredActive) {
+        recordPlazaVoteMutation(compId, 'favorite', res.active);
+      }
+      setFavoriteCompIds(setFavoriteCompId(compId, res.active));
       setPlazaCache(prev => {
         const next = applyLocalPlazaVotePatch(prev, compId, {
           kind: 'favorite',
@@ -335,8 +373,26 @@ export default function App() {
         void saveCachedPlazaState(next);
         return next;
       });
-    }).catch(() => {});
-  }, [plazaSession?.token]);
+    }).catch(err => {
+      if (voteReqSeqRef.current.get(reqKey) !== reqSeq) return;
+      clearPlazaVoteMutationIfCurrent(compId, 'favorite', mutSeq);
+      setFavoriteCompIds(setFavoriteCompId(compId, prevLocalHas));
+      setPlazaCache(prev => {
+        const next = applyLocalPlazaVotePatch(prev, compId, {
+          kind: 'favorite',
+          active: prevCloudHas,
+          favoriteCount: prevFavCount,
+        });
+        void saveCachedPlazaState(next);
+        return next;
+      });
+      if (err instanceof PlazaApiError && err.status === 401) {
+        saveStoredPlazaSession(null);
+        setPlazaSession(null);
+        openAuthModal('登录已过期，请重新登录后同步收藏');
+      }
+    });
+  }, [favoriteCompIds, openAuthModal, plazaCache.favoritedIds, plazaCache.itemsById, plazaCache.lastSyncAt, plazaSession]);
 
   const handleToggleLikeComp = useCallback((compId: string) => {
     if (!plazaSession?.token) {
@@ -344,7 +400,17 @@ export default function App() {
       return;
     }
     if (compId.startsWith('workshop-')) return;
-    void votePlazaComp(plazaSession.token, compId, 'upvote').then(res => {
+    const desiredLike = !plazaCache.likedIds.includes(compId);
+    const reqKey = `like:${compId}`;
+    const reqSeq = (voteReqSeqRef.current.get(reqKey) ?? 0) + 1;
+    voteReqSeqRef.current.set(reqKey, reqSeq);
+    const mutSeq = recordPlazaVoteMutation(compId, 'upvote', desiredLike);
+
+    void votePlazaComp(plazaSession.token, compId, 'upvote', desiredLike).then(res => {
+      if (voteReqSeqRef.current.get(reqKey) !== reqSeq) return;
+      if (res.active !== desiredLike) {
+        recordPlazaVoteMutation(compId, 'upvote', res.active);
+      }
       setPlazaCache(prev => {
         const next = applyLocalPlazaVotePatch(prev, compId, {
           kind: 'upvote',
@@ -356,13 +422,15 @@ export default function App() {
         return next;
       });
     }).catch(err => {
+      if (voteReqSeqRef.current.get(reqKey) !== reqSeq) return;
+      clearPlazaVoteMutationIfCurrent(compId, 'upvote', mutSeq);
       if (err instanceof PlazaApiError && err.status === 401) {
         saveStoredPlazaSession(null);
         setPlazaSession(null);
         openAuthModal('登录已过期，请重新登录后点赞');
       }
     });
-  }, [openAuthModal, plazaSession?.token]);
+  }, [openAuthModal, plazaCache.likedIds, plazaSession?.token]);
 
   const handleCommentCountChange = useCallback((compId: string, count: number) => {
     setPlazaCache(prev => {

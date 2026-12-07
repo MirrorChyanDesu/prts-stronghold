@@ -618,11 +618,12 @@ export async function votePlazaComp(
   token: string,
   compId: string,
   kind: 'upvote' | 'favorite' | 'report',
+  desiredActive?: boolean,
 ): Promise<{ ok: true; kind: string; active: boolean; likeCount: number; favoriteCount: number; status: string }> {
   return requestJson(`/v1/comps/${encodeURIComponent(compId)}/vote`, {
     method: 'POST',
     token,
-    body: { kind },
+    body: typeof desiredActive === 'boolean' ? { kind, active: desiredActive } : { kind },
   });
 }
 

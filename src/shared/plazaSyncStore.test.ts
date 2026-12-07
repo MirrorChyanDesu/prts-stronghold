@@ -8,10 +8,15 @@ import {
   applyLocalPlazaCompDelete,
   applyLocalPlazaVotePatch,
   buildPlazaGuidesAndMaps,
+  clearPlazaVoteMutationIfCurrent,
   EMPTY_PLAZA_CACHE,
   mergePlazaSyncDelta,
+  recordPlazaVoteMutation,
+  resetPlazaVoteMutationsForTests,
+  saveCachedPlazaState,
+  syncPlazaCacheIncremental,
 } from './plazaSyncStore';
-import type { PlazaCompRecord } from './plazaApi';
+import { resetPreferredPlazaApiBaseForTests, type PlazaCompRecord } from './plazaApi';
 
 function makeRecord(id: string, sourceKind: 'builtin' | 'plaza', overrides: Partial<PlazaCompRecord> = {}): PlazaCompRecord {
   const lineup = metaCompGuideToWorkshopLineup(META_COMPS[0]);
@@ -133,4 +138,113 @@ test('mergePlazaSyncDelta and buildPlazaGuidesAndMaps preserve object references
   const newRef2 = built3.plazaGuides.find(g => g.id === 'plaza-ref2');
   assert.equal(newRef2, oldRef2);
   assert.equal(built3.plazaGuides.find(g => g.id === 'plaza-ref1')?.commentCount, 15);
+});
+
+test('syncPlazaCacheIncremental protects in-flight sync from reverting concurrent vote mutations and accepts newer sync afterwards', async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  resetPreferredPlazaApiBaseForTests();
+  resetPlazaVoteMutationsForTests();
+  await saveCachedPlazaState(EMPTY_PLAZA_CACHE);
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = originalWindow;
+    resetPreferredPlazaApiBaseForTests();
+    resetPlazaVoteMutationsForTests();
+    await saveCachedPlazaState(EMPTY_PLAZA_CACHE);
+  });
+
+  const compId = 'plaza-inflight-1';
+  const rec = makeRecord(compId, 'plaza', { favoriteCount: 4 });
+
+  // Round 1: sync is in-flight while user unfavorites compId
+  let resolveRound1!: (res: Response) => void;
+  let fetchCount = 0;
+  globalThis.fetch = (async () => {
+    fetchCount++;
+    if (fetchCount === 1) {
+      return await new Promise<Response>(resolve => {
+        resolveRound1 = resolve;
+      });
+    }
+    return new Response(JSON.stringify({
+      ok: true,
+      serverTime: '2026-12-07T12:05:00.000Z',
+      items: [],
+      deletedIds: [],
+      viewerVotes: { likedIds: [], favoritedIds: [compId] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+
+  const round1Promise = syncPlazaCacheIncremental({ token: 'tok_sync_1', forceFull: true });
+  await new Promise(resolve => setTimeout(resolve, 10));
+
+  // Mutate favorite to false while Round 1 sync is still in flight
+  const mutSeq = recordPlazaVoteMutation(compId, 'favorite', false);
+
+  // Stale Round 1 response arrives claiming compId is still favorited
+  resolveRound1(new Response(JSON.stringify({
+    ok: true,
+    serverTime: '2026-12-07T12:00:00.000Z',
+    items: [rec],
+    deletedIds: [],
+    viewerVotes: { likedIds: [], favoritedIds: [compId] },
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+  const round1State = await round1Promise;
+  assert.deepEqual(round1State.favoritedIds, []);
+
+  // Round 2 starts AFTER the mutation: server state should be trusted normally
+  const round2State = await syncPlazaCacheIncremental({ token: 'tok_sync_1' });
+  assert.deepEqual(round2State.favoritedIds, [compId]);
+
+  // Verify clearPlazaVoteMutationIfCurrent only clears matching sequence
+  let resolveRound3!: (res: Response) => void;
+  globalThis.fetch = (async () => await new Promise<Response>(resolve => {
+    resolveRound3 = resolve;
+  })) as typeof fetch;
+
+  const round3Promise = syncPlazaCacheIncremental({ token: 'tok_sync_1' });
+  await new Promise(resolve => setTimeout(resolve, 10));
+
+  const seqA = recordPlazaVoteMutation(compId, 'favorite', false);
+  const seqB = recordPlazaVoteMutation(compId, 'favorite', true);
+  // Stale rollback for seqA must NOT clear newer seqB
+  clearPlazaVoteMutationIfCurrent(compId, 'favorite', seqA);
+  assert.notEqual(mutSeq, seqB);
+
+  resolveRound3(new Response(JSON.stringify({
+    ok: true,
+    serverTime: '2026-12-07T12:10:00.000Z',
+    items: [],
+    deletedIds: [],
+    viewerVotes: { likedIds: [], favoritedIds: [] },
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+  const round3State = await round3Promise;
+  assert.deepEqual(round3State.favoritedIds, [compId]);
+
+  // Rolling back current seqB clears protection for a new in-flight sync
+  let resolveRound4!: (res: Response) => void;
+  globalThis.fetch = (async () => await new Promise<Response>(resolve => {
+    resolveRound4 = resolve;
+  })) as typeof fetch;
+
+  const round4Promise = syncPlazaCacheIncremental({ token: 'tok_sync_1' });
+  await new Promise(resolve => setTimeout(resolve, 10));
+
+  const seqC = recordPlazaVoteMutation(compId, 'favorite', false);
+  clearPlazaVoteMutationIfCurrent(compId, 'favorite', seqC);
+
+  resolveRound4(new Response(JSON.stringify({
+    ok: true,
+    serverTime: '2026-12-07T12:15:00.000Z',
+    items: [],
+    deletedIds: [],
+    viewerVotes: { likedIds: [], favoritedIds: [compId] },
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+  const round4State = await round4Promise;
+  assert.deepEqual(round4State.favoritedIds, [compId]);
 });

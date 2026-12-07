@@ -387,3 +387,43 @@ test('plazaApi does not replay non-idempotent POST on ECONNRESET, slow (>800ms) 
   ac.abort();
   await assert.rejects(() => bodyAbortPending, (err: unknown) => err instanceof Error && err.name === 'AbortError');
 });
+
+test('votePlazaComp includes explicit active field when desiredActive is provided and omits it otherwise', async (t) => {
+  resetPreferredPlazaApiBaseForTests();
+  const originalFetch = globalThis.fetch;
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = originalWindow;
+    resetPreferredPlazaApiBaseForTests();
+  });
+
+  const bodies: Array<Record<string, unknown>> = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    bodies.push(parsed);
+    const active = typeof parsed.active === 'boolean' ? parsed.active : true;
+    return new Response(JSON.stringify({
+      ok: true,
+      kind: String(parsed.kind ?? 'favorite'),
+      active,
+      likeCount: 3,
+      favoriteCount: active ? 2 : 1,
+      status: 'visible',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+
+  const resTrue = await votePlazaComp('tok_1', 'comp-fav-1', 'favorite', true);
+  assert.equal(resTrue.active, true);
+  const resFalse = await votePlazaComp('tok_1', 'comp-fav-1', 'favorite', false);
+  assert.equal(resFalse.active, false);
+  const resLegacy = await votePlazaComp('tok_1', 'comp-fav-1', 'upvote');
+  assert.equal(resLegacy.active, true);
+
+  assert.deepEqual(bodies, [
+    { kind: 'favorite', active: true },
+    { kind: 'favorite', active: false },
+    { kind: 'upvote' },
+  ]);
+});
