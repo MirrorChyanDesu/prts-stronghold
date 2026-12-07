@@ -36,7 +36,7 @@
 
 1. **安全同步远端**：执行 `git fetch origin && git status --short`。若工作区干净，直接执行 `git pull --ff-only origin main`；若存在未提交改动或检测到并发会话施工，先汇报现状不强覆盖。
 2. **重读最新规则与现状**：在 `git pull` 之后**必须重新读取**最新 [AGENTS.md](../AGENTS.md)、扫描 `.agents/skills/` 清单、阅读下方 §4 快照与 `git log -n 10 --oneline`，确保双机最新规则与技能 100% 生效。
-3. **本机条件核对**：若 `package-lock.json` 有变动先跑 `npm install`；若本轮需执行 KV/D1/Worker 部署，核对仓外 `work/secrets/` 是否齐备（`hot-update-ed25519.pem`、`cloudflare-admin-token.txt`、`cloudflare-api-token.txt`、`aliyun-dm-access-key-id.txt`、`aliyun-dm-access-key-secret.txt`、`code-pepper.txt`、`ip-secret.txt`，均不入 Git）。
+3. **本机条件核对**：若 `package-lock.json` 有变动先跑 `npm install`；若本轮需执行 OSS/KV/D1/Worker 部署，核对仓外 `work/secrets/` 是否齐备（`hot-update-ed25519.pem`、`aliyun-oss.json`、`cloudflare-admin-token.txt`、`cloudflare-api-token.txt`、`aliyun-dm-access-key-id.txt`、`aliyun-dm-access-key-secret.txt`、`code-pepper.txt`、`ip-secret.txt`，均不入 Git）。
 4. **输出接续简报**：用 **≤ 5 行**汇报当前最新 commit、线上服务与热更状态、未完成项及下一步，等用户拍板开干。
 
 ### 3.2 三端验证与构建（改动源码后必跑）
@@ -81,7 +81,7 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-07 09:44（已向公开端 `stronghold/win` 与 `stronghold/android` 推送 **`3.0.1-p3`** 阿里云 OSS + Cloudflare KV 双源热更，并同步部署网页广场 `plaza.prts325.top` 新版本；热更说明与网站公告均严格未透露任何新底壳信息）
+- **最后更新**：2026-12-07 10:05（家里电脑收工归档：公开端 `stronghold/win` 与 `stronghold/android` 已放量 **`3.0.1-p3`** 双源热更，网页广场 `plaza.prts325.top` 已同步上线 `d42b8af8`，公告与热更说明均严格未透露新底壳信息；已完成第 6 轮复盘与规则库瘦身专场）
 - **同步基线提交**：`origin/main` 实时同步（代码基线 `891e2fb`；公开版 `v3.0.1` 底壳基于 `734756a` + **`3.0.1-p3`** 热更；测试版长青底壳 `release/test-3.1.2/` 配合 **`3.1.2-p14`** 运行）
 - **最新验证结果**：`npm test` 全绿（`tsc --noEmit` + TS `328/328` 含 `V3_1_1` 转职配方与序列隔离单测 + Node `176/176` + Python `83/83`）+ 三端构建（`build:telemetry → build:plaza → build`，`dist/` 留 `stronghold`）通过
 - **线上生产实时态**：
@@ -100,6 +100,6 @@ npm run build
   - `19f8ee3` → `82157c4`：连续完成 6 轮独立全链路真机离屏盲测与 174 项缺陷修复（详见 [MORNING_BLIND_QA_REPORT.md](MORNING_BLIND_QA_REPORT.md)）。
   - `891e2fb`：全端严格隔离「序列 I」与「序列 0」阵容池并默认仅展示序列 I（选阵栏独立序列切换并联动来源、修复 MuMu 抽屉/安卓首屏/无线副屏/广场首页与分享码跨序列混排），全量按 `V3_1_1` 解包表校准 18 项盟约转职合成白嫖干员与配方文案，并已随 **`3.0.1-p3`** 与网页广场全量放量。
 - **未完成项 / 代码与底壳差异 / 下次接续第一步**：
-  1. **原生底壳专属能力待后续新安装包释放**：PC 商店精准描框悬浮层、全自动禁选 OCR 零按键轮询、热更槽覆盖 `covenant_ocr_calibration.json`、系统托盘最小化提示及 Python 首领分阶段遥测等主进程/Worker 能力仅内置于 `3.1.2` 测试底壳，待后续规划新正式版底壳时统一发包；工单 `tk-cbb2d0d8adf7` 可在管理后台标记「已解决」。
+  1. **换机公司电脑首检与待发包原生能力积压**：公司电脑若首次执行双源热更须补齐仓外 `work/secrets/aliyun-oss.json`（及按需本地打一份 `3.1.2` 测试壳以拉取线上 `3.1.2-p14`）；PC 商店精准描框悬浮层、全自动禁选 OCR 零按键轮询、热更槽覆盖 `covenant_ocr_calibration.json`、系统托盘最小化提示及 Python 首领分阶段遥测等原生能力目前仅在 `3.1.2` 测试壳生效，待后续规划下一版正式安装包时统一释放；工单 `tk-cbb2d0d8adf7` 已由 `3.0.1-p3` 解决，可在后台标记「已解决」。
   2. **人工网盘与阿里云消欠费**：按需维护夸克网盘安装包；顺手结清阿里云历史 `¥ -0.01` 欠费。
   3. **ICP 备案既定路线（路径 B）与续费提醒**：待 `2027-01-30` 转入国内完成 `prts325.top` ICP 备案；EdgeOne 个人版 `2027-01-03` 到期前续费；`self-retrospective` 当前 `iteration_count = 6`（已完成第 6 轮复盘与规则库瘦身专场，下次瘦身专场顺延至 `12`）。
