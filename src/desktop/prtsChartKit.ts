@@ -213,7 +213,7 @@ export function niceTicks(maxValue: number, segments = 4): { top: number; ticks:
   const norm = roughStep / mag;
   const allowHalf = mag >= 10;
   const niceNorm = norm <= 1 ? 1 : norm <= 2 ? 2 : (allowHalf && norm <= 2.5) ? 2.5 : norm <= 5 ? 5 : 10;
-  const step = niceNorm * mag;
+  const step = Math.max(1, niceNorm * mag);
   const top = Math.max(step, Math.ceil(safeMax / step) * step);
   const count = Math.round(top / step);
   const ticks: number[] = [];

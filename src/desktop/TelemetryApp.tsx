@@ -448,18 +448,6 @@ export default function TelemetryApp({
           ? 'error'
           : 'idle';
 
-  const statusText = replay
-    ? '回放'
-    : npcapInstalled === false
-      ? '未装 Npcap'
-      : restarting
-        ? '自动重连中…'
-        : liveView
-          ? `${isEmulator ? `${emulatorLabel} · ` : ''}${liveRound !== null ? `记录中 R${String(liveRound).padStart(2, '0')}` : '记录中'}`
-          : isEmulator
-            ? (['waiting', 'connecting', 'listening'].includes(status) ? `${emulatorLabel} · 待进局` : `${emulatorLabel} · ${SHORT_STATUS[status]}`)
-            : SHORT_STATUS[status];
-
   const openRecord = (recordKey: string | null) => {
     setOpenedKey(recordKey);
     setPerspective(null);
@@ -484,6 +472,19 @@ export default function TelemetryApp({
   const showUnlockHudBtn = Boolean(desktopAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough);
   const hasMumuTools = showSnapBtn || showCollapseHudBtn || (isEmulator && showWindowModeBtn);
   const hasDenseTools = hasMumuTools || (showHotUpdateBtn && showUnlockHudBtn);
+  const statusText = replay
+    ? '回放'
+    : npcapInstalled === false
+      ? '未装 Npcap'
+      : restarting
+        ? '自动重连中…'
+        : liveView
+          ? (windowMode === 'rail' || hasDenseTools
+              ? `${isEmulator ? `${emulatorLabel} · ` : ''}${liveRound !== null ? `R${String(liveRound).padStart(2, '0')} 记录中` : '记录中'}`
+              : `${isEmulator ? `${emulatorLabel} · ` : ''}${liveRound !== null ? `记录中 R${String(liveRound).padStart(2, '0')}` : '记录中'}`)
+          : isEmulator
+            ? (['waiting', 'connecting', 'listening'].includes(status) ? `${emulatorLabel} · 待进局` : `${emulatorLabel} · ${SHORT_STATUS[status]}`)
+            : SHORT_STATUS[status];
   const hotUpdateShortLabel = hotUpdateSummary?.isReady ? '重启生效' : '有更新';
   const hotUpdateTitle = hotUpdateSummary?.label
     ? `${hotUpdateSummary.label} · 点击查看并应用热更新`

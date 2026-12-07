@@ -366,19 +366,20 @@ export function MobileCaptureToggle({
   const isTelemetry = variant
     ? variant === 'telemetry'
     : (PRODUCT_BRAND.id === 'telemetry' || PRODUCT_BRAND.mode === 'telemetry');
+  const msgSuffix = typeof capture?.messages === 'number' ? ` · ${capture.messages} 帧` : '';
   const statusSubtitle = running
     ? (isTelemetry
       ? (capture?.bansConfirmed
         ? `✓ 已同步对局 · ${capture.round ? `R${capture.round}` : '待开打'}`
         : capture?.round
-          ? `R${capture.round} · ${capture.messages} 帧`
+          ? `R${capture.round}${msgSuffix}`
           : capture?.messages
             ? `已收 ${capture.messages} 帧 · 等待进局同步 · 进入对局自动采集实时血量、漏怪协防与首领伤害`
             : '等待进局同步 · 进入对局自动采集实时血量、漏怪协防与首领伤害')
       : (capture?.bansConfirmed
-        ? `✓ 已自动Ban选(${capture.bannedCovenants.length}) · ${capture.round ? `R${capture.round}` : '待开打'}`
+        ? `✓ 已自动Ban选(${capture.bannedCovenants?.length ?? 0}) · ${capture.round ? `R${capture.round}` : '待开打'}`
         : capture?.round
-          ? `R${capture.round} · ${capture.messages} 帧`
+          ? `R${capture.round}${msgSuffix}`
           : capture?.messages
             ? `已收 ${capture.messages} 帧 · 等待进局同步（1/3选策略前请先点上方「识别盟约」）`
             : '等待进局同步（1/3选策略前请先点上方「识别盟约」）'))

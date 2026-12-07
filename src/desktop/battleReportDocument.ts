@@ -240,16 +240,22 @@ function bossSection(
           .filter(s => (s.damage?.value ?? 0) > 0)
           .sort((a, b) => (b.damage?.value ?? 0) - (a.damage?.value ?? 0))
           .map(s => ({ label: `${s.seat}号`, value: s.damage?.value ?? 0, color: seatPalette(s.seat, selfSeat, chart) }));
-    const centerVal = w.defeated ? '100%'
-      : hpDepletedPct !== null ? `${pctFmt.format(hpDepletedPct)}%`
-        : totalNum > 0 ? formatTelemetryTotal(totalNum) : '—';
-    const centerSub = hpDepletedPct !== null ? '削血进度' : '累计输出';
+    const hasServerTotals = w.seats.some(s => s.source === '服务器结算' || s.source === '服务器记录');
+    const centerVal = !r.solo && totalNum > 0
+      ? formatTelemetryTotal(totalNum)
+      : w.defeated ? '100%'
+        : hpDepletedPct !== null ? `${pctFmt.format(hpDepletedPct)}%`
+          : totalNum > 0 ? formatTelemetryTotal(totalNum) : '—';
+    const centerSub = !r.solo && totalNum > 0
+      ? (hasServerTotals ? '全队输出' : '已观测输出')
+      : hpDepletedPct !== null ? '削血进度' : '累计输出';
 
     // Operator breakdown bars with embedded avatars
     const opMax = Math.max(1, ...ops.map(o => o.damage));
     const opScale = niceTicks(opMax, 3);
+    const totalOpCount = w.totalOperators ?? ops.length;
     const opsHtml = ops.length > 0
-      ? `<div class="boss-ops"><div class="boss-ops-head"><span>参战干员输出排行（Top ${Math.min(6, ops.length)}）</span><small>${ops.length} 名参战</small></div>${ops.slice(0, 6).map((op, i) => {
+      ? `<div class="boss-ops"><div class="boss-ops-head"><span>参战干员输出排行（Top ${Math.min(6, ops.length)}）</span><small>${totalOpCount} 名参战</small></div>${ops.slice(0, 6).map((op, i) => {
           const barW = Math.max(3, (op.damage / opScale.top) * 100);
           const color = r.solo ? chart.series[i % chart.series.length] : seatPalette(op.seat, selfSeat, chart);
           return `<div class="boss-op-row"><span class="op-rank">#0${i + 1}</span>${operatorIconHtml(op.name, opSlots, opCount, 'is-md')}<span class="op-ident"><b>${html(op.name)}</b>${!r.solo ? `<small>${html(seatNames.get(op.seat) || `${op.seat}号`)}</small>` : ''}</span><span class="op-track"><i style="width:${barW.toFixed(1)}%;background:${color}"></i></span><span class="op-nums"><b>${html(op.damageText)}</b><small>${html(op.shareText)}</small></span></div>`;

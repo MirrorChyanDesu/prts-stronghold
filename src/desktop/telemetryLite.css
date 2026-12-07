@@ -1049,7 +1049,7 @@
   padding: 0 6px;
   gap: 3px;
   font-size: 10.5px;
-  max-width: 118px;
+  max-width: 196px;
 }
 .lite-app[data-window-mode="rail"] .lite-status-pill > span:last-child {
   min-width: 0;

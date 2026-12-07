@@ -725,6 +725,13 @@
   border: 1px solid #212936;
   border-radius: 2px;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.ms-core-op-chip > div {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
 }
 .ms-core-op-chip strong { display: block; font-size: 11.5px; color: #eef2f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ms-core-op-chip small { display: block; font-size: 10px; color: #8c98aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2511,6 +2518,14 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
     padding: 8px;
     min-width: 0;
     overflow-x: hidden;
+  }
+  .ms-root .ms-embed-shell .d-match-strip .d-strip-who {
+    border-right: 0;
+    padding-right: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* lg / xl font-scale compact protection inside <= 540px portrait second-screen */

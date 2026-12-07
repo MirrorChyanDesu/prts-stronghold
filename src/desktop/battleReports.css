@@ -222,10 +222,12 @@ html[data-theme="closure"] :is(.d-report-shell, .d-pool-shell) {
 .d-self-clean { padding:0 5px; border:1px solid var(--border-hairline); background:#161c26; color:var(--d-muted); font:600 10.5px var(--font-mono); border-radius:2px; }
 .d-bar-list { display:grid; gap:5px; margin:0; padding:0; list-style:none; }
 .d-bar-list li { display:grid; grid-template-columns:minmax(4.2em,6.8em) minmax(36px,1fr) auto; align-items:center; gap:7px; min-height:22px; }
-.d-bar-list.is-peer-list li { grid-template-columns:minmax(7.5em,11em) minmax(36px,1fr) auto; }
+.d-bar-list.is-peer-list li { grid-template-columns:minmax(7.5em,12.5em) minmax(36px,1fr) auto; }
 .d-bar-who { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; }
-.d-bar-pair { display:inline-flex; align-items:center; gap:4px; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:11.5px; }
-.d-bar-pair > svg { flex:none; color:#38bdf8; }
+.d-bar-pair { display:flex; align-items:center; gap:4px; min-width:0; max-width:100%; white-space:nowrap; overflow:hidden; font-size:11.5px; }
+.d-bar-pair > .d-report-seat,
+.d-bar-pair > span { flex:0 1 auto; min-width:0; max-width:calc(50% - 8px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.d-bar-pair > svg { flex:0 0 auto; color:#38bdf8; }
 .d-bar-track { position:relative; display:block; height:10px; background:repeating-linear-gradient(90deg,var(--rp-track-bg,#0c1118),var(--rp-track-bg,#0c1118) calc(25% - 1px),color-mix(in srgb,var(--rp-card-border,#222e42) 80%,transparent) calc(25% - 1px),color-mix(in srgb,var(--rp-card-border,#222e42) 80%,transparent) 25%); border:1px solid var(--rp-card-border,#283244); border-radius:1px; overflow:hidden; }
 .d-bar-track.d-bar-axis-grid { background:repeating-linear-gradient(90deg,var(--rp-track-bg,#0c1118),var(--rp-track-bg,#0c1118) calc(25% - 1px),color-mix(in srgb,var(--rp-card-border,#222e42) 92%,transparent) calc(25% - 1px),color-mix(in srgb,var(--rp-card-border,#222e42) 92%,transparent) 25%); }
 .d-bar-track > i { display:block; height:100%; border-radius:0; box-shadow:inset -2px 0 0 rgba(255,255,255,.45), 0 0 8px rgba(0,0,0,.25); }

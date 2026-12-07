@@ -69,9 +69,11 @@ function describeRound(row: BattleRound, report: BattleReport, live: boolean) {
     const baseKinds = own && !completeWave ? own : conflict ? [] : wave.kinds;
     const kinds = baseKinds.length ? baseKinds : (!conflict && assisted.length ? assisted : []);
     const pairs = sum(row.assistPairs.filter(p => p.killer === seat && p.owner !== seat).map(p => p.count));
+    const elimRound = report.eliminated[seat];
+    const eliminatedBeforeRound = elimRound !== undefined && elimRound < row.number;
     return { seat, leaks: metric, kinds: enemyList(kinds, metric?.quality === 'estimated' ? undefined : metric?.value), waveCount: wave.count,
       helps: helps ?? (pairs ? { value: pairs, quality: 'minimum' as const }
-        : (outcome.tone === 'clean' && !unassigned.count) || row.assistsStatus === 'skipped' ? exact(0) : undefined) };
+        : !eliminatedBeforeRound && ((outcome.tone === 'clean' && !unassigned.count) || row.assistsStatus === 'skipped') ? exact(0) : undefined) };
   });
   const solo = isSoloMode(report.mode);
   const aliveSeats = solo
@@ -80,11 +82,15 @@ function describeRound(row: BattleRound, report: BattleReport, live: boolean) {
         const elimRound = report.eliminated[seat];
         return elimRound === undefined || elimRound >= row.number;
       }).length;
-  const activeLanesForSum = lanes.filter(lane => {
+  const activeLeakLanes = lanes.filter(lane => {
     const elimRound = report.eliminated[lane.seat];
-    return elimRound === undefined || elimRound >= row.number || Boolean(lane.leaks) || Boolean(lane.helps);
+    return elimRound === undefined || elimRound >= row.number || Boolean(lane.leaks);
   });
-  let gross = sumMetrics(activeLanesForSum.map(lane => lane.leaks));
+  const activeHelpLanes = lanes.filter(lane => {
+    const elimRound = report.eliminated[lane.seat];
+    return elimRound === undefined || elimRound >= row.number || Boolean(lane.helps);
+  });
+  let gross = sumMetrics(activeLeakLanes.map(lane => lane.leaks));
   if (unassigned.count) {
     const waveMinimum = unassigned.count + sum(lanes.map(lane => lane.waveCount));
     if (!gross || waveMinimum > gross.value) gross = { value: waveMinimum, quality: 'minimum' };
@@ -93,8 +99,15 @@ function describeRound(row: BattleRound, report: BattleReport, live: boolean) {
     gross = { value: row.selfLeaks, quality: 'minimum' };
   const skippedInferred = isSkippedAssistInferred(row, report);
   if (outcome.tone === 'breached' && !skippedInferred && (!gross || gross.quality)) {
-    const minimum = sum(lanes.map(lane => Math.max(1, row.leakMinimums[lane.seat] ?? 0,
-      lane.leaks && lane.leaks.quality !== 'estimated' ? lane.leaks.value : 0)));
+    const minimum = sum(activeLeakLanes.map(lane => {
+      const elimRound = report.eliminated[lane.seat];
+      const aliveInRound = elimRound === undefined || elimRound >= row.number;
+      const observed = Math.max(
+        row.leakMinimums[lane.seat] ?? 0,
+        lane.leaks && lane.leaks.quality !== 'estimated' ? lane.leaks.value : 0,
+      );
+      return aliveInRound ? Math.max(1, observed) : observed;
+    }));
     gross = { value: Math.max(minimum, gross?.quality === 'minimum' ? gross.value : 0), quality: 'minimum' };
   }
   const disputedClean = outcome.tone === 'clean' && (gross?.value ?? 0) > 0;
@@ -132,16 +145,35 @@ function describeRound(row: BattleRound, report: BattleReport, live: boolean) {
   return { number: row.number, tone, aliveSeats,
     label: disputedClean ? '队伍战况待确认' : skippedInferred ? '未进协防 · 本路净漏'
       : outcome.tone === 'unknown' ? outcome.label : outcomeLabels[outcome.tone],
-    lanes, gross, net, helps: sumMetrics(activeLanesForSum.map(lane => lane.helps)), links, enemies: enemies.filter(group => group.kinds.length) };
+    lanes, gross, net, helps: sumMetrics(activeHelpLanes.map(lane => lane.helps)), links, enemies: enemies.filter(group => group.kinds.length) };
 }
 
 function describeBoss(row: BattleRound, report: BattleReport) {
   const number = row.number;
   const leader = reportLeader(report, number);
+  const roundTele = report.telemetry?.rounds[number]
+    ?? (report.telemetry
+        && ((report.telemetry.retainedRound ?? report.current) === number)
+        && (report.telemetry.scope === 'coop_boss' || Boolean(report.telemetry.enemyPool?.boss))
+      ? report.telemetry
+      : undefined);
+  const hasProtocolBossHits = row.bossOfficial.length > 0 || row.bossUplinkRows.length > 0;
+  const teleFallbackRows: BattleRound['bossUplinkRows'] = !hasProtocolBossHits && roundTele
+    ? roundTele.operators
+        .filter(op => op.totalDamage > 0)
+        .map((op, idx) => ({
+          seat: op.seat ?? report.self ?? 1,
+          identifier: idx + 1,
+          charId: op.charId || undefined,
+          operatorName: op.name,
+          source: null,
+          damage: op.totalDamage,
+        }))
+    : [];
   const opList = mergeProtocolBossOperatorRows({
     officialHits: row.bossOfficial,
-    uplinkHits: row.bossUplinkRows,
-    bossHp: row.bossHp ?? null,
+    uplinkHits: row.bossUplinkRows.length > 0 ? row.bossUplinkRows : teleFallbackRows,
+    bossHp: row.bossHp ?? roundTele?.enemyPool?.boss?.maxHp ?? null,
     normalizeName: raw => raw,
     resolveOwner: () => undefined,
     selfSeat: report.self,
@@ -192,7 +224,15 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     const local = hasLocal ? Math.max(row.bossUplink[seat] ?? 0, uplinkRowsSum) : undefined;
     const officialSum = official.length ? sum(official.map(hit => hit.damage)) : undefined;
     const seatMergedOpSum = (mergedOpSumBySeat[seat] ?? 0) + (hasPositiveUplink ? envUplinkSum : 0);
-    const observedBest = Math.max(officialSum ?? 0, local ?? 0, seatMergedOpSum);
+    const teleSelfFallback = !hasProtocolBossHits
+      && row.bossDamage[seat] === undefined
+      && row.bossUplink[seat] === undefined
+      && roundTele
+      && roundTele.teamTotalDamage > 0
+      && seat === (report.self ?? 1)
+      ? roundTele.teamTotalDamage
+      : 0;
+    const observedBest = Math.max(officialSum ?? 0, local ?? 0, seatMergedOpSum, teleSelfFallback);
     const pct = row.bossPercent[seat];
     const milestoneFloor = pct !== undefined && pct > 0 && estBossHp && estBossHp > 0
       ? Math.round((estBossHp * pct) / 100)
@@ -263,8 +303,9 @@ function describeBoss(row: BattleRound, report: BattleReport) {
   });
   const hasKnownTotal = Boolean(total && total.value > 0);
   return { number, name: leader?.name ?? '未识别首领', inferred: row.bossRoundInferred, total,
-    bossHp: row.bossHp ?? null,
+    bossHp: estBossHp ?? null,
     defeated: report.defeatedBossRounds.includes(number),
+    totalOperators: opList.length,
     operators,
     seats: seats.map(s => {
       // 采集字段 bossPercent 的分母是 Boss 血量，不是四人总伤。

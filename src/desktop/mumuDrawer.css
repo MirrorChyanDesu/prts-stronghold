@@ -1250,7 +1250,7 @@
 
 @media (max-width: 440px) {
   html:is([data-font-scale="lg"], [data-font-scale="xl"]) .mumu-footer {
-    padding: 3px 6px;
+    padding: 3px 8px;
     gap: 4px;
   }
 
@@ -1259,9 +1259,9 @@
   }
 
   html:is([data-font-scale="lg"], [data-font-scale="xl"]) .mumu-footer .mumu-foot-btn {
-    padding: 2px 4px;
+    padding: 2px 3.5px;
     gap: 0;
-    font-size: 10.5px;
+    font-size: 10px;
     line-height: 1.25;
   }
 

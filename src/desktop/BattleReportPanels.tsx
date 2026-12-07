@@ -345,12 +345,38 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
   const data = report?.rounds.find(row => row.number === number);
   const solo = isSoloMode(report?.mode);
   const seats = solo ? ([1] as const) : REPORT_SEATS;
-  const hasBreakdown = Boolean(data && (data.bossUplinkRows.length > 0 || data.bossOfficial.length > 0
+  const roundTele = report?.telemetry?.rounds[number]
+    ?? (report?.telemetry
+        && ((report.telemetry.retainedRound ?? report.current) === number)
+        && (report.telemetry.scope === 'coop_boss' || Boolean(report.telemetry.enemyPool?.boss))
+      ? report.telemetry
+      : undefined);
+  const hasProtocolBreakdown = Boolean(data && (data.bossUplinkRows.length > 0 || data.bossOfficial.length > 0
     || Object.keys(data.bossUplink).length > 0));
-  const recorded = hasBossDamage(data);
+  const teleFallbackRows: BattleRound['bossUplinkRows'] = !hasProtocolBreakdown && roundTele
+    ? roundTele.operators
+        .filter(op => op.totalDamage > 0)
+        .map((op, idx) => ({
+          seat: op.seat ?? report?.self ?? 1,
+          identifier: idx + 1,
+          charId: op.charId || undefined,
+          operatorName: op.name,
+          source: null,
+          damage: op.totalDamage,
+        }))
+    : [];
+  const hasTeleBossFallback = Boolean(
+    !hasProtocolBreakdown
+    && roundTele
+    && (roundTele.teamTotalDamage > 0 || teleFallbackRows.length > 0 || Boolean(roundTele.enemyPool?.boss)),
+  );
+  const hasBreakdown = hasProtocolBreakdown || teleFallbackRows.length > 0;
+  const recorded = hasBossDamage(data) || hasTeleBossFallback;
   const uplinkOnlyNoDownlink = isBossUplinkOnlyMissingDownlink(report, data);
   const defeated = Boolean(report?.defeatedBossRounds.includes(number));
-  const bossMaxHp = data?.bossHp ?? null;
+  const teleBossPool = roundTele?.enemyPool?.boss ?? null;
+  const bossMaxHp = (data?.bossHp && data.bossHp > 0 ? data.bossHp : null)
+    ?? (teleBossPool && teleBossPool.maxHp > 0 ? teleBossPool.maxHp : null);
 
   const hasServerTotals = Boolean(
     data && (
@@ -360,10 +386,10 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
   );
 
   // Aggregate operator contributions uniformly with HUD via mergeProtocolBossOperatorRows before seat totals
-  const opBars = data
+  const opBars = (data || teleFallbackRows.length > 0)
     ? mergeProtocolBossOperatorRows({
-        officialHits: data.bossOfficial,
-        uplinkHits: data.bossUplinkRows,
+        officialHits: data?.bossOfficial ?? [],
+        uplinkHits: (data?.bossUplinkRows.length ? data.bossUplinkRows : teleFallbackRows),
         bossHp: bossMaxHp,
         normalizeName: raw => normalizeOperatorName(raw) || raw,
         resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
@@ -386,8 +412,15 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
       .filter(h => h.identifier < 0 || h.charId === '__env__')
       .reduce((acc, h) => acc + h.damage, 0);
     const uplinkSum = Math.max(data?.bossUplink[s] ?? 0, uplinkRowsSum);
+    const teleSelfDmg = !hasProtocolBreakdown
+      && data?.bossDamage[s] === undefined
+      && roundTele
+      && roundTele.teamTotalDamage > 0
+      && s === (report?.self ?? 1)
+      ? roundTele.teamTotalDamage
+      : 0;
     const seatMergedOpSum = (mergedOpSumBySeat[s] ?? 0) + (hasPositiveUplink ? envUplinkSum : 0);
-    const observedBest = Math.max(officialSum, uplinkSum, seatMergedOpSum);
+    const observedBest = Math.max(officialSum, uplinkSum, seatMergedOpSum, teleSelfDmg);
     const rawPct = data?.bossPercent[s];
     const candidateMilestoneFloor = rawPct !== undefined && rawPct > 0 && bossMaxHp && bossMaxHp > 0
       ? Math.round((bossMaxHp * rawPct) / 100)
@@ -413,7 +446,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
       ? 'server'
       : useMilestone
         ? 'milestone'
-        : (uplinkSum > 0 && (uplinkSum >= officialSum || seatMergedOpSum > officialSum))
+        : ((uplinkSum > 0 || teleSelfDmg > 0) && (Math.max(uplinkSum, teleSelfDmg) >= officialSum || seatMergedOpSum > officialSum))
           ? 'uplink'
           : officialSum > 0
             ? 'top3'
@@ -483,8 +516,19 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
   const unattributedHp = defeated && !hasServerTotals && bossMaxHp && bossMaxHp > 0 && !canExactResidualFill
     ? Math.max(0, bossMaxHp - teamTotalDamage)
     : 0;
-  const bossDamagePct = bossMaxHp && bossMaxHp > 0 ? Math.min(100, (teamTotalDamage / bossMaxHp) * 100) : null;
-  const bossRemainHp = bossMaxHp !== null ? (defeated ? 0 : Math.max(0, bossMaxHp - teamTotalDamage)) : null;
+  const rawRemainByDamage = bossMaxHp !== null ? Math.max(0, bossMaxHp - teamTotalDamage) : null;
+  const useTeleLiveRemain = Boolean(!defeated && !hasServerTotals && teleBossPool && teleBossPool.maxHp > 0);
+  const bossRemainHp = bossMaxHp !== null
+    ? (defeated
+        ? 0
+        : useTeleLiveRemain
+          ? Math.min(rawRemainByDamage ?? teleBossPool!.hp, Math.max(0, teleBossPool!.hp))
+          : rawRemainByDamage)
+    : null;
+  const effectiveDepletedHp = useTeleLiveRemain && bossMaxHp !== null && bossRemainHp !== null
+    ? Math.max(teamTotalDamage, Math.max(0, bossMaxHp - bossRemainHp))
+    : teamTotalDamage;
+  const bossDamagePct = bossMaxHp && bossMaxHp > 0 ? Math.min(100, (effectiveDepletedHp / bossMaxHp) * 100) : null;
 
   const opTotal = opBars.reduce((acc, item) => acc + item.damage, 0);
   const shareDenom = teamTotalDamage > 0 ? Math.max(teamTotalDamage, opTotal) : opTotal;
@@ -566,7 +610,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
 
     {reference}
 
-    {data && (recorded || bossMaxHp !== null || defeated) && (
+    {(data || hasTeleBossFallback) && (recorded || bossMaxHp !== null || defeated) && (
       <>
         {/* Tier 1: Compact Hero KPI Strip + Multi-Seat Segmented Boss HP Bar */}
         <section className="d-boss-hero" aria-label={`R${number} 首领削血总览`}>
@@ -575,15 +619,16 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
               {defeated ? <span className="d-boss-badge is-win"><Trophy size={12} />已击败首领</span>
                 : <span className="d-boss-badge"><Flame size={12} />R{number} 首领战</span>}
               <span className="d-muted">
-                {data.bossStatus === 'settlement' ? '已取得服务器伤害结算'
-                  : data.bossEnded
+                {data?.bossStatus === 'settlement' ? '已取得服务器伤害结算'
+                  : data?.bossEnded
                     ? (hasServerTotals ? '首领阶段已结束' : '首领已结束（转阶段未下发全员总伤结算，当前为前3干员与本端上报）')
-                    : data.bossStatus === 'reported'
+                    : data?.bossStatus === 'reported'
                       ? (data.bossOfficial.length ? '已同步实时伤害与官方榜单' : '实时伤害快照')
-                      : data.bossOfficial.length
+                      : data?.bossOfficial.length
                         ? (hasLiveBossDamage ? '已同步实时伤害与官方榜单' : '已收到榜单，未取得服务器伤害结算（战斗中仅广播单干员 Top 3，4 人总伤在结算后同步）')
-                        : hasBreakdown ? '实时统计' : '等待伤害入表'}
-                {data.bossRoundInferred ? ' · 回合按最近确认进度关联，等待场景校正' : ''}
+                        : hasTeleBossFallback && teamTotalDamage > 0 ? '实时遥测统计（待服务端首领结算同步）'
+                          : hasBreakdown ? '实时统计' : '等待伤害入表'}
+                {data?.bossRoundInferred ? ' · 回合按最近确认进度关联，等待场景校正' : ''}
               </span>
             </div>
 
@@ -737,10 +782,10 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                   })
                 ) : (
                   activeSeatRows.map(row => {
-                    const teamShare = hasServerTotals && teamTotalDamage > 0 && row.damage !== null
-                      ? (row.damage / teamTotalDamage) * 100
+                    const teamShare = hasServerTotals && teamTotalDamage > 0 && row.effectiveDamage > 0
+                      ? (row.effectiveDamage / teamTotalDamage) * 100
                       : null;
-                    const missingBecauseTop3Only = row.damage === null && row.milestoneFloor === null && !hasServerTotals && (data.bossOfficial.length > 0 || hasBreakdown);
+                    const missingBecauseTop3Only = row.damage === null && row.milestoneFloor === null && !hasServerTotals && ((data?.bossOfficial.length ?? 0) > 0 || hasBreakdown);
                     const partialTag = !hasServerTotals && row.damage !== null
                       ? (row.sourceKind === 'uplink' ? (row.isSelf ? '全队' : '上报') : row.sourceKind === 'top3' ? '单卡' : null)
                       : null;
@@ -827,15 +872,17 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                 <header className="d-tele-subhead">
                   <span><b className="d-prts-slash">//</b>参战干员首领输出排行（Top {Math.min(10, opBars.length)}）</span>
                   <small>
-                    {data.bossOfficial.length && data.bossUplinkRows.length
+                    {(data?.bossOfficial.length ?? 0) > 0 && (data?.bossUplinkRows.length ?? 0) > 0
                       ? (teamTotalDamage > opTotal * 1.01
                           ? `官方榜+本端共${opBars.length}干员合计 ${formatTelemetryTotal(opTotal)}`
                           : `源自官方榜单与本端上报 · 合计 ${formatTelemetryTotal(opTotal)}`)
-                      : data.bossOfficial.length
+                      : (data?.bossOfficial.length ?? 0) > 0
                         ? (teamTotalDamage > opTotal * 1.01
                             ? `官方前${opBars.length}干员合计 ${formatTelemetryTotal(opTotal)}（其余席位见左侧总览）`
                             : `源自官方榜单 · 合计 ${formatTelemetryTotal(opTotal)}`)
-                        : `源自本端上报 · 合计 ${formatTelemetryTotal(opTotal)}`}
+                        : hasTeleBossFallback
+                          ? `源自实时遥测 · 合计 ${formatTelemetryTotal(opTotal)}`
+                          : `源自本端上报 · 合计 ${formatTelemetryTotal(opTotal)}`}
                   </small>
                 </header>
 

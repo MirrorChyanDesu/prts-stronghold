@@ -944,7 +944,7 @@ export function WebCompDetailView({
                     aria-pressed={focusStageIdx === idx}
                     onClick={() => setFocusStageIdx(idx)}
                   >
-                    <strong>{idx + 1} · {p.phaseName}</strong>
+                    <strong>{idx + 1} · {p.phaseName.replace(/^\d+\s*[·.、]\s*/, '')}</strong>
                     <small>{p.rounds} · {p.shopTier}</small>
                   </button>
                 ))}

@@ -415,7 +415,7 @@ export default function MatchReport({
   const roundScale = Math.max(1, ...roundList.flatMap(([, r]) => [r.leaks ?? 0, r.helps ?? 0]));
   const allSpawns = roundList.flatMap(([n, r]) => (r.spawns ?? []).map(sp => ({ round: n, ...sp })));
 
-  const start=()=>{if(!journal?.start()){notify('无法开始记录，请重试');return;}
+  const start=()=>{if(!journal){notify('请在安卓安装版中使用手动记牌');return;}if(!journal.start()){notify('无法开始记录，请重试');return;}
     window.PRTSRound?.stop();setRound(1);select(0);edit(false);notify('已开始记录本局');refresh(true);};
   const save=async(kind:'image'|'document')=>{if(!match||busy)return;setBusy(true);try{notify(await exportMatch(match,kind));}catch{notify('战报导出失败，请重试');}finally{setBusy(false);}};
   const secondScreenOn = !sharedLanSync && isSecondScreenActive(lanSync.lan);

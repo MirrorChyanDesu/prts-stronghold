@@ -4497,6 +4497,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
                 onBack={() => setDialog(null)}
                 onOpenImage={(url, title) => setZoomImage({ url, title: title || previewComp.title || '阵容参考图' })}
                 customMapPositions={lineup.mapPositions}
+                isPreviewMode
               />
             </Suspense>
           </div>

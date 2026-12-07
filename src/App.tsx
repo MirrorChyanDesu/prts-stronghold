@@ -1250,10 +1250,13 @@ export default function App() {
               <span>{telemetryLabel}</span>
             </button>
           )}
-          {hotUpdateSummary?.hasUpdate && (
+            {hotUpdateSummary?.hasUpdate && (
             <button
               type="button"
-              onClick={() => setHotUpdateSignal(s => s + 1)}
+              onClick={() => {
+                setSysMenuOpen(false);
+                setHotUpdateSignal(s => s + 1);
+              }}
               title="发现可用热更新，点击查看详情"
               className={`d-button d-small d-hotupdate-alert-btn${hotUpdateSummary.isReady ? ' is-ready' : ''}`}
             >
@@ -1265,6 +1268,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                setSysMenuOpen(false);
                 if (desktopAPI?.windowLayout) void desktopAPI.windowLayout.setMode('mumu-drawer');
                 else setWindowMode('mumu-drawer');
               }}
@@ -1278,7 +1282,10 @@ export default function App() {
           {desktopAPI?.hud && (
             <button
               type="button"
-              onClick={() => void desktopAPI.hud?.setOpen(!hudState?.open)}
+              onClick={() => {
+                setSysMenuOpen(false);
+                void desktopAPI.hud?.setOpen(!hudState?.open);
+              }}
               aria-pressed={Boolean(hudState?.open)}
               title="打开/关闭桌面置顶悬浮窗（支持 30px 折叠迷你条）"
               className={`d-button d-small d-pin-btn${hudState?.open ? ' is-pinned' : ''}`}
@@ -1291,6 +1298,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                setSysMenuOpen(false);
                 writeHudAutoPassthrough(false);
                 void desktopAPI.hud?.setLocked(false);
               }}
@@ -1304,7 +1312,10 @@ export default function App() {
           {desktopAPI && (
             <button
               type="button"
-              onClick={toggleAlwaysOnTop}
+              onClick={() => {
+                setSysMenuOpen(false);
+                void toggleAlwaysOnTop();
+              }}
               disabled={pinPending}
               aria-pressed={alwaysOnTop}
               aria-label={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
@@ -1317,7 +1328,10 @@ export default function App() {
           <button
             type="button"
             className={`d-button d-small d-ticket-top-btn${adminOpenTickets > 0 ? ' has-alert' : ''}`}
-            onClick={() => setTicketModalOpen(true)}
+            onClick={() => {
+              setSysMenuOpen(false);
+              setTicketModalOpen(true);
+            }}
             title="提交 Bug 反馈与功能建议（支持 Ctrl+V 贴图 / 上传短视频）"
           >
             <MessageSquareWarning size={13} />

@@ -2281,7 +2281,7 @@ export function PlazaApp() {
             {(banPanelOpen || totalBanCount > 0) && (
               <section className="wp-ban-bar d-panel">
                 <div className="wp-ban-bar-head">
-                  <strong style={{ fontSize: 13 }}>本局受限条件筛选（勾选盟约或干员后实时计算适配评分）</strong>
+                  <strong style={{ fontSize: 13, textWrap: 'balance' }}>本局受限条件筛选 · 勾选盟约或干员实时评分</strong>
                   {totalBanCount > 0 && (
                     <div className="wp-active-bans">
                       {banState.bannedCovenants.map(name => (

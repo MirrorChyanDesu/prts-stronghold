@@ -1394,17 +1394,18 @@
 .d-guide .d-ref-tabs button { height:auto; padding:3px 8px; font-size:12px; font-weight:700; border:1px solid var(--border-hairline); background:var(--bg-surface); color:var(--text-secondary); border-radius:2px; }
 .d-guide .d-ref-tabs button[aria-selected=true] { border-color:var(--accent-endfield); background:#ffe6001a; color:var(--accent-endfield); }
 @media (max-height:780px) {
-  .d-phase-header { padding:7px 12px; }
-  .d-phase-body { padding:7px 12px 18px; scroll-padding-bottom:14px; }
-  .d-brief-card { padding:8px 10px; gap:6px; }
-  .d-field-ops { grid-auto-rows:minmax(84px,auto); gap:6px; }
-  .d-field-ops .ak-operator-card { min-height:84px; }
+  .d-phase-header { padding:6px 12px; }
+  .d-phase-body { padding:6px 12px 18px; scroll-padding-bottom:16px; scrollbar-width:thin; scrollbar-color:rgba(148,163,184,0.46) transparent; }
+  .d-brief-card { padding:7px 9px; gap:5px; }
+  .d-field-ops { grid-auto-rows:minmax(74px,auto); gap:5px; }
+  .d-field-ops .ak-operator-card { min-height:74px; }
   .d-field-ops .ak-operator-art { max-height:none; }
-  .d-field-ops .ak-operator-caption { padding:6px 7px 6px 24%; gap:2px; }
-  .d-round-head strong { font-size:31px; }
+  .d-field-ops .ak-operator-caption { padding:5px 6px 5px 23%; gap:2px; }
+  .d-round-head strong { font-size:29px; }
   .d-guide-right,
   .d-guide-right:has(> .d-reference-panel.is-empty) {
     display:flex; flex-direction:column; min-height:0; overflow-y:auto; overflow-x:hidden;
+    scrollbar-width:thin; scrollbar-color:rgba(148,163,184,0.46) transparent;
   }
   .d-guide-right > .d-panel { flex:0 0 auto; padding:7px 10px; }
   .d-guide-right .d-strategy-panel { overflow:visible; }
@@ -2777,20 +2778,33 @@ html[data-font-scale="xl"] .d-guide-right .d-reference-image { height:190px; }
   color: #ffffff;
 }
 
-/* 顶栏 5 导航项在 1024px 窄宽下的紧凑自适应（确保 1024×700 与 1440×900 零截断溢出） */
-@media (max-width: 1260px) {
-  .d-global-header { gap: 8px; padding: 0 10px; }
+/* 顶栏 5 导航项在 1420px / 1280px / 1024px 下的紧凑自适应（确保复合工具态与 lg/xl 字号下 5 主导航零截断溢出） */
+@media (max-width: 1420px) {
+  .d-global-header { gap: 8px; padding: 0 12px; }
   .d-wordmark { font-size: 13.5px; gap: 5px; }
-  .d-global-nav { gap: 2px; overflow-x: auto; overflow-y: hidden; }
+  .d-global-nav { gap: 2px; flex: 0 0 auto; overflow: visible; }
   .d-global-nav :is(a, button) { padding: 5px 8px; gap: 4px; font-size: 12px; }
-  .d-header-tools { gap: 5px; }
-  .d-global-header > .d-header-tools > button { padding: 4px 7px; font-size: 11px; gap: 4px; }
+  .d-header-tools { gap: 4px; min-width: 0; }
+  .d-global-header > .d-header-tools > button,
+  .d-sysmenu-trigger { padding: 4px 7px; font-size: 11px; gap: 4px; }
 }
-@media (max-width: 1080px) {
+@media (max-width: 1340px) {
   .d-wordmark { max-width: none; }
   .d-wordmark > span:not(.d-brand-chip) { display: none; }
-  .d-global-nav :is(a, button) { padding: 5px 7px; font-size: 11.5px; }
-  .d-global-header > .d-header-tools > button { padding: 4px 6px; font-size: 11px; }
+  .d-global-nav :is(a, button) { padding: 5px 7px; font-size: 12px; }
+  .d-global-header > .d-header-tools > .d-pin-btn > span,
+  .d-global-header > .d-header-tools > .d-mumu-switch-btn > span,
+  .d-global-header > .d-header-tools > .d-ticket-top-btn > span:not(.d-ticket-badge) { display: none; }
+  .d-global-header > .d-header-tools > .d-pin-btn,
+  .d-global-header > .d-header-tools > .d-mumu-switch-btn,
+  .d-global-header > .d-header-tools > .d-ticket-top-btn { padding: 4px 6px; min-width: 28px; }
+}
+@media (max-width: 1140px) {
+  .d-global-nav :is(a, button) { padding: 4px 6px; font-size: 11.5px; gap: 3px; }
+  html[data-font-scale="xl"] .d-global-nav .d-nav-code { display: none; }
+  html[data-font-scale="xl"] .d-global-nav :is(a, button) { padding: 4px 6px; font-size: 12px; }
+  .d-global-header > .d-header-tools > button,
+  .d-sysmenu-trigger { padding: 4px 6px; font-size: 11px; }
 }
 
 /* 01 战术跟打：来源多选、排序、检索与收藏样式 */

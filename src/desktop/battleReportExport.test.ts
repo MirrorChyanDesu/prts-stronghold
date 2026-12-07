@@ -10,7 +10,8 @@ import { renderBattleReportHtml } from './battleReportDocument';
 import { exportCount, summarizeBattleReport } from './battleReportExport';
 import { computeExportScales, sanitizeSvgXml } from './battleReportImage';
 import { buildHudLeakData } from './hudTelemetryViewModel';
-import { getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
+import { BossDamage } from './BattleReportPanels';
+import { formatAxisNumber, getThemeChartPalette, niceTicks, resolveSeatChartColor } from './prtsChartKit';
 import { SeatTelemetryStrip } from './SeatTelemetryStrip';
 import { demoReport } from './demo/battleReportFixture';
 
@@ -793,4 +794,137 @@ test('R5A-P1-4 / P2-4 / P0-2: Boss legend drops horizontal track column for wide
   assert.match(liteCss, /\.lite-nav\s*\{[^}]*flex-shrink:\s*0;[^}]*overflow:\s*visible;/s);
   assert.match(liteCss, /@container lite \(max-width: 1480px\)/);
   assert.match(liteCss, /\.lite-app\[data-window-mode="rail"\]\s+\.lite-tools\s*\{[^}]*flex-wrap:\s*wrap;/s);
+});
+
+test('R6A-P0-1 / P0-2 / P1-2 / P1-3 / P2-2: eliminated seat skipped-assist exact leaks, early Boss live telemetry fallback, 9-op count, and unified teamShare', () => {
+  // 1) R6A-P0-1: Seat 2 dies at R6; R8 is all-alive-leaked (1:6, 3:5, 4:4 = 15) with assists_status='skipped'.
+  // Must NOT add +1 ghost leak for dead Seat 2 or degrade exact 15 to ≥16.
+  const elimBreachRaw = {
+    capture: { match: 61, round: 8, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    players: { 1: '一号', 2: '阵亡二号', 3: '三号', 4: '四号' },
+    eliminated: { 2: 6 },
+    rounds: {
+      6: {
+        phase: 'settle',
+        leaks_status: 'reported',
+        leaks: { 1: 0, 2: 10, 3: 0, 4: 0 },
+        self_leaks: 0,
+        assists_status: 'skipped',
+        uncovered_status: 'reported',
+        uncovered_leaks: { 2: 10 },
+      },
+      8: {
+        phase: 'settle',
+        leaks_status: 'reported',
+        leaks: { 1: 6, 3: 5, 4: 4 },
+        self_leaks: 6,
+        all_players_leaked: true,
+        assists_status: 'skipped',
+        uncovered_status: 'reported',
+        uncovered_leaks: {},
+      },
+    },
+  };
+  const elimSummary = summary(elimBreachRaw, false);
+  const r8 = elimSummary.rounds.find(r => r.number === 8)!;
+  assert.equal(exportCount(r8.gross), '15');
+  assert.equal(exportCount(r8.net), '15');
+  assert.equal(exportCount(elimSummary.gross), '25');
+  assert.equal(exportCount(elimSummary.net), '25');
+
+  // 2) R6A-P0-2: Early Boss telemetry arrives before server settlement; niceTicks(1, 4) has unique integer labels.
+  const zeroTicks = niceTicks(1, 4).ticks.map(formatAxisNumber);
+  assert.equal(new Set(zeroTicks).size, zeroTicks.length);
+
+  const earlyBossParsed = readBattleReport({
+    capture: { match: 62, round: 14, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    players: { 1: '战术测试员甲', 2: '霜星护卫', 3: '莱塔尼亚弦手', 4: '炎国岁兽' },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 18_500_000,
+        boss_status: 'unknown',
+      },
+    },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'memory_readonly',
+      coverage: 'full',
+      retained_round: 14,
+      logic_seconds: 24,
+      team_total_damage: 3_680_000,
+      enemy_pool: {
+        active_count: 1,
+        defeated_count: 0,
+        respawn_resets: 0,
+        live_hp: 14_820_000,
+        live_max_hp: 18_500_000,
+        boss: { enemy_id: 'enemy_boss_1', name: '管', hp: 14_820_000, max_hp: 18_500_000 },
+      },
+      operators: [
+        { char_id: 'char_1035_wisdel', name: '维什戴尔', seat: 1, on_field: true, total_damage: 2_180_000, summon_damage: 0, physical: 2_180_000, arts: 0, true: 0, elemental: 0, healing: 0, active_dps: 90_833, pulse_dps: null, span_dps: 90_833, active_seconds: 24, presence_seconds: 24, hits: 18, share_ratio: 0.592, children: [] },
+        { char_id: 'char_4133_logos', name: '逻各斯', seat: 1, on_field: true, total_damage: 1_500_000, summon_damage: 0, physical: 0, arts: 1_500_000, true: 0, elemental: 0, healing: 0, active_dps: 62_500, pulse_dps: null, span_dps: 62_500, active_seconds: 24, presence_seconds: 24, hits: 14, share_ratio: 0.408, children: [] },
+      ],
+      rounds: {},
+    },
+  });
+  const earlyBossMarkup = renderToStaticMarkup(
+    createElement(BossDamage, {
+      report: earlyBossParsed,
+      number: 14,
+      onRound: () => {},
+      reference: null,
+      onPreview: () => {},
+    }),
+  );
+  assert.match(earlyBossMarkup, /368万/);
+  assert.match(earlyBossMarkup, /1,482万/);
+  assert.match(earlyBossMarkup, /维什戴尔/);
+  assert.doesNotMatch(earlyBossMarkup, /尚未采到伤害/);
+
+  // 3) R6A-P1-2, P1-3 & P2-2: 9 operators preserves totalOperators=9, strips “暴躁铁皮” quotes, and milestone seat uses unified 队 X% share
+  const mixedRaw = {
+    capture: { match: 63, round: 14, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    players: { 1: '一号', 2: '阵亡二号', 3: '三号', 4: '四号' },
+    eliminated: { 2: 6 },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 21_500_000,
+        boss_status: 'reported',
+        boss_damage: { 1: 9_120_000 },
+        boss_percent: { 3: 24.8 },
+        boss_uplink: { 4: 3_268_000 },
+        boss_official: Array.from({ length: 9 }, (_, idx) => ({
+          player: idx === 1 ? 3 : idx === 2 ? 4 : 1,
+          identifier: 200 + idx,
+          operator_name: idx === 0 ? '“暴躁铁皮”' : `测试干员${idx + 1}`,
+          damage: 1_500_000 - idx * 100_000,
+        })),
+      },
+    },
+  };
+  const mixedParsed = readBattleReport(mixedRaw);
+  const mixedMarkup = renderToStaticMarkup(
+    createElement(BossDamage, {
+      report: mixedParsed,
+      number: 14,
+      onRound: () => {},
+      reference: null,
+      onPreview: () => {},
+    }),
+  );
+  assert.match(mixedMarkup, /队 51\.5%/);
+  assert.match(mixedMarkup, /队 30\.1%/);
+  assert.match(mixedMarkup, /队 18\.4%/);
+  assert.doesNotMatch(mixedMarkup, />达 24\.8%</);
+
+  const mixedExport = summarizeBattleReport(entry, mixedParsed, false, date);
+  assert.equal(mixedExport.bosses[0].totalOperators, 9);
+  const mixedHtml = renderBattleReportHtml(mixedExport, css, STRONGHOLD_REPORT_BRAND);
+  assert.match(mixedHtml, /9 名参战/);
+  assert.match(mixedHtml, /全队输出/);
 });

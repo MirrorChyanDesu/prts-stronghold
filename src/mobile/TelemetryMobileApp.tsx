@@ -531,22 +531,32 @@ export default function TelemetryMobileApp() {
                           <td style={{ textAlign: 'left', fontWeight: 800, color: r.totalEscaped > 0 ? '#ff8080' : '#cbd5e1' }}>
                             R{String(r.round).padStart(2, '0')}
                           </td>
-                          {r.seats.map(cell => (
-                            <td key={cell.seat}>
-                              {cell.assisted === 0 && cell.leaked === 0 ? (
-                                <span style={{ color: '#475569' }}>0</span>
-                              ) : (
-                                <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '2px 4px', justifyContent: 'center' }}>
-                                  {cell.assisted > 0 && <b style={{ color: '#67e8f9' }}>兜+{cell.assisted}</b>}
-                                  {cell.leaked > 0 && (
-                                    <b style={{ color: cell.escaped > 0 ? '#ff8080' : '#fbbf24' }}>
-                                      漏{cell.leaked}{cell.escaped > 0 ? `(逃${cell.escaped})` : ''}
-                                    </b>
-                                  )}
-                                </span>
-                              )}
-                            </td>
-                          ))}
+                          {(capture?.seats ?? []).map(s => {
+                            const cell = r.seats.find(x => x.seat === s.seat);
+                            if (!cell) {
+                              return (
+                                <td key={s.seat} className="is-elim-cell" title="该回合已淘汰或缺席">
+                                  <span style={{ color: '#64748b' }}>—</span>
+                                </td>
+                              );
+                            }
+                            return (
+                              <td key={s.seat}>
+                                {cell.assisted === 0 && cell.leaked === 0 ? (
+                                  <span style={{ color: '#475569' }}>0</span>
+                                ) : (
+                                  <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '2px 4px', justifyContent: 'center' }}>
+                                    {cell.assisted > 0 && <b style={{ color: '#67e8f9' }}>兜+{cell.assisted}</b>}
+                                    {cell.leaked > 0 && (
+                                      <b style={{ color: cell.escaped > 0 ? '#ff8080' : '#fbbf24' }}>
+                                        漏{cell.leaked}{cell.escaped > 0 ? `(逃${cell.escaped})` : ''}
+                                      </b>
+                                    )}
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          })}
                         </tr>
                       ))}
                     </tbody>

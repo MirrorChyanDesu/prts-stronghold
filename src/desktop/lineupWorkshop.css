@@ -1958,6 +1958,15 @@
   overflow: hidden;
 }
 
+@media (max-height: 760px) {
+  .w-drawer:not(.is-collapsed) {
+    height: clamp(148px, 22vh, 184px);
+  }
+  html[data-font-scale="xl"] .w-drawer:not(.is-collapsed) {
+    height: 138px;
+  }
+}
+
 .w-drawer.is-collapsed {
   height: auto;
 }

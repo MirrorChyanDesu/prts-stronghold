@@ -147,9 +147,10 @@ interface Props {
   onRequireAuth?(hint?: string): void;
   onCommentCountChange?(compId: string, count: number): void;
   shopOverlay?: ShopOverlayBarState;
+  isPreviewMode?: boolean;
 }
 
-export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = true, comp, evaluations, evaluation: precomputedEvaluation, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '全局思路', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange, shopOverlay }: Props) {
+export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = true, comp, evaluations, evaluation: precomputedEvaluation, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '全局思路', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange, shopOverlay, isPreviewMode = false }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [showAllActions, setShowAllActions] = useState(false);
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
@@ -462,8 +463,11 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
 
   return <div className={`d-guide${shopOverlay ? ' has-shop-bar' : ''}`} data-testid="desktop-guide">
     <header className="d-guide-header d-panel">
-      <button data-testid="back-to-ban-select" className="d-button" title="返回列表 (Esc / 鼠标侧键)" onClick={onBack}><ArrowLeft size={15} />返回</button>
+      {!isPreviewMode && (
+        <button data-testid="back-to-ban-select" className="d-button" title="返回列表 (Esc / 鼠标侧键)" onClick={onBack}><ArrowLeft size={15} />返回</button>
+      )}
       <div className="d-guide-title"><h1 title={titleText || '未命名草稿'} className={titleText ? undefined : 'd-guide-placeholder'}>{titleText || '未命名草稿'}</h1></div>
+      {!isPreviewMode && (
       <div className="d-comp-switcher-wrap" ref={switcherWrapRef}>
         <button
           type="button"
@@ -526,6 +530,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
           </div>
         )}
       </div>
+      )}
       <div className="d-tags d-header-covenants">{comp.covenants.map(cov => {
         const hit = bans.bannedCovenants.some(name => cov.includes(name));
         const { count, name, qual, isCore, isRequired } = parseHeaderCovenant(cov);
@@ -550,6 +555,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
         </button>
       )}
       {onToggleFavorite && <button type="button" className={`d-button d-fav-header-btn${isFavorite ? ' is-fav' : ''}`} aria-pressed={isFavorite} title={isFavorite ? '取消收藏' : '收藏阵容'} onClick={onToggleFavorite}><Star size={14} fill={isFavorite ? 'currentColor' : 'none'} />{isFavorite ? '已收藏' : '收藏'}</button>}
+      {!isPreviewMode && (
       <button
         type="button"
         className={`d-button d-share-header-btn${shareFeedback === 'short' || shareFeedback === 'offline' ? ' is-copied' : shareFeedback === 'error' ? ' is-error' : ''}`}
@@ -568,6 +574,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                 : '分享码'}
         </span>
       </button>
+      )}
       {onEditWorkshop && <button type="button" className="d-button" onClick={onEditWorkshop}><Pencil size={14} />编辑阵容</button>}
       {onDeleteOnline && (
         <button
@@ -907,7 +914,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
           </div>
         </section>
         <section className="d-panel d-strategy-panel">
-          <div className="d-guide-tabs" aria-label="战术资料">{guideTabs.map(label => <button key={label} className="ak-skew-tag" aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}</div>
+          <div className="d-guide-tabs" aria-label="战术资料">{(isPreviewMode ? guideTabs.filter(label => label !== '阵容评论') : guideTabs).map(label => <button key={label} className="ak-skew-tag" aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}</div>
           {tab === '全局思路' && (
             <div className="d-guide-tab-content d-idea-tab-content">
               {hasBanConflict && (

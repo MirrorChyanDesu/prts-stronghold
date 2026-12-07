@@ -34,6 +34,8 @@ export function DesktopDialog({
     <dialog
       ref={ref}
       className={dialogClassName ? `desktop-dialog ${dialogClassName}` : 'desktop-dialog'}
+      role="dialog"
+      aria-modal="true"
       aria-label={title}
       onCancel={e => {
         e.preventDefault();
