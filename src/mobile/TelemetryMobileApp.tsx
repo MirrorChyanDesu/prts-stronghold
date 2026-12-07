@@ -474,8 +474,8 @@ export default function TelemetryMobileApp() {
                         {isBoss ? `R${w.round} BOSS` : nextIdx === 0 ? `▶ R${String(w.round).padStart(2, '0')}` : `R${String(w.round).padStart(2, '0')}`}
                       </span>
                       <div className="mlite-enemy-chips">
-                        {w.enemies.map(e => (
-                          <span key={`${w.round}-${e.id}-${e.name}`} className="mlite-enemy-chip">
+                        {(Array.isArray(w.enemies) ? w.enemies : []).map((e, eIdx) => (
+                          <span key={`${w.round}-${e.id || e.name}-${eIdx}`} className="mlite-enemy-chip">
                             <MobileEnemyIcon id={e.id} size={14} className="mlite-enemy-icon" />
                             <span>{e.name}</span>
                             <b>×{e.count}</b>

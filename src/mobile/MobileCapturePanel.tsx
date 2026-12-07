@@ -503,7 +503,7 @@ export function MobileLiveWaveStrip({ capture }: { capture?: MobileCaptureState 
               >
                 <span className="m-all-wave-r">R{String(w.round).padStart(2, '0')}</span>
                 <div className="m-live-chips">
-                  {w.enemies.map((enemy, idx) => (
+                  {(Array.isArray(w.enemies) ? w.enemies : []).map((enemy, idx) => (
                     <span className={`m-enemy-chip${isBoss ? ' is-leak' : ''}`} key={`${w.round}-${enemy.id || enemy.name}-${idx}`}>
                       <MobileEnemyIcon id={enemy.id} size={14} />
                       <span>{enemy.name}</span>

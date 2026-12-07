@@ -265,10 +265,10 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
           </code>
           {overview && (
             <div className="d-storage-mgr-inline-stats">
-              <span>运行缓存 <b>{fmtBytes(overview.sizes.runtimeCacheBytes)}</b></span>
-              <span>{overview.productKey === 'telemetry' ? '配置 / 缓存' : '配置 / BGM'} <b>{fmtBytes(overview.sizes.profileBytes)}</b></span>
-              <span>战报 <b>{fmtBytes(overview.sizes.reportsBytes)}</b></span>
-              <span>C 盘余 <b>{fmtBytes(overview.freeBytesOnCDrive)}</b></span>
+              <span>运行缓存 <b>{fmtBytes(overview.sizes?.runtimeCacheBytes ?? 0)}</b></span>
+              <span>{overview.productKey === 'telemetry' ? '配置 / 缓存' : '配置 / BGM'} <b>{fmtBytes(overview.sizes?.profileBytes ?? 0)}</b></span>
+              <span>战报 <b>{fmtBytes(overview.sizes?.reportsBytes ?? 0)}</b></span>
+              <span>C 盘余 <b>{fmtBytes(overview.freeBytesOnCDrive ?? null)}</b></span>
             </div>
           )}
         </div>
@@ -371,14 +371,14 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
           </div>
         </header>
 
-        {overview && overview.cDriveResidues.length === 0 ? (
+        {overview && (Array.isArray(overview.cDriveResidues) ? overview.cDriveResidues : []).length === 0 ? (
           <div className="d-storage-mgr-clean-ok">
             <CheckCircle2 size={14} />
             <span>C 盘无任何 PRTS 缓存或残留文件。</span>
           </div>
         ) : (
           <div className="d-storage-mgr-list">
-            {(overview?.cDriveResidues ?? []).map(item => {
+            {(Array.isArray(overview?.cDriveResidues) ? overview.cDriveResidues : []).map(item => {
               const checked = selectedResidueIds.includes(item.id);
               return (
                 <label
@@ -427,7 +427,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
             <button
               type="button"
               className={`d-button d-small d-hotupdate-rollback${uninstallArmed ? ' is-armed' : ''}`}
-              disabled={busy !== null || !overview || overview.cDriveResidues.length === 0}
+              disabled={busy !== null || !overview || !(Array.isArray(overview.cDriveResidues) && overview.cDriveResidues.length > 0)}
               onClick={() => void handleUninstallClean()}
             >
               <Trash2 size={13} />
