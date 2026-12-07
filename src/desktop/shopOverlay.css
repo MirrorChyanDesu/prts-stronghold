@@ -180,81 +180,90 @@ html.prts-game-overlay #root {
   opacity: 0.26;
 }
 
-/* 1. Tier-Reactive Portrait Frame wrapping native square avatar + Top-Left Shop Level Corner Tag */
+/* 1. Win-Streak-Reactive Portrait Frame wrapping native square avatar + Top-Left Shop Level Corner Tag */
 .go-avatar-frame {
   position: absolute;
   box-sizing: border-box;
   border-radius: 2px;
   background: transparent;
   pointer-events: none;
-  --av-rim: rgba(203, 213, 225, 0.72);
+  --av-rim: rgba(203, 213, 225, 0.56);
   --av-tick: #e2e8f0;
   border: 1.5px solid var(--av-rim);
   box-shadow:
-    0 0 0 1px rgba(4, 8, 15, 0.88),
-    inset 0 0 0 1px rgba(4, 8, 15, 0.72);
-  transition: border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
+    0 0 0 1px rgba(4, 8, 15, 0.86),
+    inset 0 0 0 1px rgba(4, 8, 15, 0.68);
+  transition: border-color 200ms ease, box-shadow 200ms ease, opacity 180ms ease;
 }
 
-.go-avatar-frame[data-shop-tier="2"] {
-  --av-rim: #34d399;
-  --av-tick: #6ee7b7;
-  border-width: 2px;
-  box-shadow:
-    0 0 0 1px rgba(4, 8, 15, 0.9),
-    inset 0 0 8px rgba(52, 211, 153, 0.18);
-}
-
-.go-avatar-frame[data-shop-tier="3"] {
+/* 2连胜：冰青冷光边框 */
+.go-avatar-frame[data-streak-tier="1"] {
   --av-rim: #38bdf8;
   --av-tick: #bae6fd;
   border-width: 2px;
   box-shadow:
     0 0 0 1px rgba(4, 8, 15, 0.92),
-    inset 0 0 10px rgba(56, 189, 248, 0.24);
+    0 0 6px rgba(56, 189, 248, 0.30),
+    inset 0 0 10px rgba(56, 189, 248, 0.22);
 }
 
-.go-avatar-frame[data-shop-tier="4"] {
-  --av-rim: #c084fc;
-  --av-tick: #f3e8ff;
+/* 3-4连胜：电蓝星辉边框（与游戏原生连胜徽章同色系呼应） */
+.go-avatar-frame[data-streak-tier="2"] {
+  --av-rim: #60a5fa;
+  --av-tick: #dbeafe;
   border-width: 2.5px;
   box-shadow:
     0 0 0 1px rgba(4, 8, 15, 0.94),
-    0 0 6px rgba(192, 132, 252, 0.28),
-    inset 0 0 12px rgba(168, 85, 247, 0.28);
+    0 0 9px rgba(56, 189, 248, 0.48),
+    inset 0 0 13px rgba(99, 102, 241, 0.30);
 }
 
-.go-avatar-frame[data-shop-tier="5"] {
+/* 5-6连胜：耀金炽热边框 + 顶部流光条（右侧让出原生连胜徽章） */
+.go-avatar-frame[data-streak-tier="3"] {
   --av-rim: #ffd83d;
   --av-tick: #fef9c3;
   border-width: 2.5px;
   box-shadow:
     0 0 0 1.2px rgba(5, 8, 14, 0.95),
-    0 0 8px rgba(255, 216, 61, 0.36),
-    inset 0 0 14px rgba(255, 216, 61, 0.3);
+    0 0 10px rgba(255, 216, 61, 0.48),
+    inset 0 0 14px rgba(255, 216, 61, 0.32);
 }
 
-.go-avatar-frame[data-shop-tier="6"] {
+.go-avatar-frame[data-streak-tier="3"]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 22px;
+  height: 2.5px;
+  background: linear-gradient(90deg, #f59e0b 0%, #ffe600 45%, #fffef0 55%, #f59e0b 100%);
+  background-size: 200% 100%;
+  animation: go-shimmer-bar 1.8s linear infinite;
+  pointer-events: none;
+}
+
+/* 7+连胜：炽焰赤金双环流光边框 */
+.go-avatar-frame[data-streak-tier="4"] {
   --av-rim: #ff6b35;
   --av-tick: #fffbeb;
   border-width: 2.5px;
   box-shadow:
     0 0 0 1.2px rgba(5, 8, 14, 0.96),
-    0 0 10px rgba(255, 107, 53, 0.44),
-    inset 0 0 0 1px rgba(255, 216, 61, 0.72),
-    inset 0 0 16px rgba(255, 120, 73, 0.34);
+    0 0 12px rgba(255, 107, 53, 0.54),
+    inset 0 0 0 1px rgba(255, 216, 61, 0.78),
+    inset 0 0 16px rgba(255, 120, 73, 0.36);
 }
 
-.go-avatar-frame[data-shop-tier="6"]::before {
+.go-avatar-frame[data-streak-tier="4"]::before {
   content: '';
   position: absolute;
   top: 0;
   left: 0;
-  right: 0;
+  right: 22px;
   height: 3px;
   background: linear-gradient(90deg, #ff5a36 0%, #ffd83d 42%, #ffffff 50%, #ffd83d 58%, #ff5a36 100%);
   background-size: 200% 100%;
-  animation: go-shimmer-bar 1.6s linear infinite;
+  animation: go-shimmer-bar 1.4s linear infinite;
   pointer-events: none;
 }
 

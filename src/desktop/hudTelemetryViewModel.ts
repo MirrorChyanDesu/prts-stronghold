@@ -1231,6 +1231,7 @@ export interface HudCompanionSeatRow {
   ko: boolean;
   elimRound?: number;
   shopLevel: number | null;
+  winStreak?: number;
   strategist?: string;
   deployedCount?: number;
   benchCount?: number;
@@ -1239,6 +1240,8 @@ export interface HudCompanionSeatRow {
   intentBonds?: HudCompanionBondChip[];
   leaked: number;
   assisted: number;
+  roundLeaked?: number;
+  roundAssisted?: number;
   covered: number;
   escaped: number;
   damage: number;
@@ -1361,6 +1364,63 @@ function countPopulatedMultiSeats(parsed: BattleReport): number {
 }
 
 /**
+ * 根据对局逐回合漏怪真值推导某席位当前连续零漏防（连胜）回合数：
+ * - 历史已结束回合零漏 +1，漏怪归零；
+ * - 当前回合战斗中一旦产生漏怪立刻归零，未漏则待本回合战斗结算（leaksStatus=reported / 进入联防或结算）后 +1。
+ */
+export function computeSeatWinStreak(parsed: BattleReport | null | undefined, seat: number): number {
+  if (!parsed || parsed.rounds.length === 0) return 0;
+  const elimRound = parsed.eliminated[seat];
+  const hpRaw = parsed.hp[seat];
+  if (elimRound !== undefined || (hpRaw !== undefined && hpRaw <= 0)) return 0;
+  const currentNo = parsed.current ?? parsed.rounds.at(-1)?.number ?? 0;
+  const livePhase = (parsed.livePhase ?? '').toLowerCase();
+  const sorted = [...parsed.rounds].sort((a, b) => a.number - b.number);
+  let streak = 0;
+  for (const r of sorted) {
+    const isCurrent = r.number === currentNo;
+    const roundPhase = (r.phase ?? '').toLowerCase();
+    const roundSettled = !isCurrent
+      || r.leaksStatus === 'reported'
+      || r.assistsStatus === 'reported'
+      || r.assistsStatus === 'skipped'
+      || r.allPlayersLeaked
+      || r.bossEnded
+      || livePhase === 'assist'
+      || livePhase === 'settle'
+      || roundPhase === 'assist'
+      || roundPhase === 'settle';
+    const [lk] = roundMetrics(r, seat, parsed.self);
+    const leaked = lk?.value ?? r.leaks[seat];
+    if (typeof leaked === 'number' && leaked > 0) {
+      streak = 0;
+    } else if (roundSettled && (leaked === 0 || (leaked === undefined && r.leaksStatus === 'reported'))) {
+      streak += 1;
+    } else if (!isCurrent && leaked === undefined) {
+      if ((r.hpCosts[seat] ?? 0) > 0 || r.allPlayersLeaked) {
+        streak = 0;
+      } else {
+        streak += 1;
+      }
+    }
+  }
+  return streak;
+}
+
+/**
+ * 将连胜数映射为 5 档头像边框视觉阶梯：
+ * 0 (<2连胜 素银) | 1 (2连胜 冰青) | 2 (3-4连胜 电蓝) | 3 (5-6连胜 耀金) | 4 (7+连胜 炽焰流光)
+ */
+export function resolveWinStreakTier(winStreak: number): 0 | 1 | 2 | 3 | 4 {
+  const n = Number.isFinite(winStreak) ? Math.trunc(winStreak) : 0;
+  if (n >= 7) return 4;
+  if (n >= 5) return 3;
+  if (n >= 3) return 2;
+  if (n >= 2) return 1;
+  return 0;
+}
+
+/**
  * 构建 PC/穿透窗左侧 4 队友阶段伴生条同源数据模型。
  * 严格复用 buildHudLeakData / buildHudBossTeamData / visibleSeatCovenants / formatHudCnNumber，
  * 确保与 HUD 面板及离线导出战报 100% 数值一致。
@@ -1451,6 +1511,14 @@ export function buildHudCompanionOverlayData({
     selfSeat,
   });
 
+  const currentRoundLeakData = buildHudLeakData({
+    parsed,
+    leakCumulative: false,
+    leakSelectedRound: roundNo,
+    soloMode: false,
+    selfSeat,
+  });
+
   const bossTele = (bossRound ? parsed.telemetry?.rounds[bossRound.number] : parsed.telemetry?.rounds[bossRoundNo])
     ?? parsed.telemetry?.rounds[roundNo]
     ?? parsed.telemetry
@@ -1514,9 +1582,11 @@ export function buildHudCompanionOverlayData({
   };
   const rawRows: HudCompanionSeatRow[] = REPORT_SEATS.map(seat => {
     const card = leakData.cards.find(c => c.seat === seat);
+    const roundCard = currentRoundLeakData.cards.find(c => c.seat === seat);
     const bossRow = bossTeamData.rows.find(r => r.seat === seat);
     const lineup = parsed.lineups[seat];
     const ko = seatKoMap.get(seat) ?? false;
+    const winStreak = ko ? 0 : computeSeatWinStreak(parsed, seat);
     const hpRaw = parsed.hp[seat];
     const hp = typeof hpRaw === 'number' && Number.isFinite(hpRaw) ? hpRaw : null;
     const bondsSnap = seatBondSnapshots.get(seat) ?? { shown: [], hiddenCount: 0, all: [] };
@@ -1573,6 +1643,7 @@ export function buildHudCompanionOverlayData({
       ko,
       elimRound: parsed.eliminated[seat],
       shopLevel: lineup?.shopLevel ?? card?.shopLevel ?? null,
+      winStreak,
       strategist: compactStrategist(lineup?.strategist),
       deployedCount,
       benchCount,
@@ -1581,6 +1652,8 @@ export function buildHudCompanionOverlayData({
       intentBonds,
       leaked: card?.leaked ?? 0,
       assisted: card?.assisted ?? 0,
+      roundLeaked: roundCard?.leaked ?? 0,
+      roundAssisted: roundCard?.assisted ?? 0,
       covered: card?.covered ?? 0,
       escaped: card?.escaped ?? 0,
       damage,

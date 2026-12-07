@@ -14,6 +14,8 @@ import {
   HUD_WAVE_ROW_MAX_ITEMS,
   buildHudBossTeamData,
   buildHudCompanionOverlayData,
+  computeSeatWinStreak,
+  resolveWinStreakTier,
   buildHudLeakData,
   buildHudMiniSummary,
   buildHudWavePlan,
@@ -1497,6 +1499,77 @@ test('HUD 2.0: buildHudCompanionOverlayData switches views by phase, detects cor
   });
   assert.equal(lockedDpsInPrep.view, 'dps');
   assert.equal(lockedDpsInPrep.style, 'frosted');
+
+  // 6. Multi-round win streak computation & current-round-only leak/assist separation in combat/assist
+  const baseR = makeBaseParsed().rounds[0];
+  const makeRound = (num: number, phase: string, leaks: Record<number, number>, assists: Record<number, number>, leaksStatus = 'reported') => ({
+    ...baseR,
+    number: num,
+    phase,
+    leaks,
+    leaksStatus,
+    selfLeaks: leaks[1] ?? null,
+    assists,
+    assistsStatus: phase === 'assist' || num < 5 ? 'reported' : '',
+    uncoveredLeaks: {},
+    uncoveredStatus: 'reported',
+    assistPairs: [],
+    hpCosts: {},
+  });
+  const multiRoundParsed = makeBaseParsed({
+    current: 5,
+    livePhase: 'assist',
+    eliminated: {},
+    hp: { 1: 22, 2: 23, 3: 22, 4: 28 },
+    rounds: [
+      makeRound(1, 'settle', { 1: 3, 2: 0, 3: 0, 4: 0 }, { 1: 0, 2: 4, 3: 0, 4: 0 }),
+      makeRound(2, 'settle', { 1: 0, 2: 0, 3: 0, 4: 0 }, { 1: 0, 2: 3, 3: 0, 4: 0 }),
+      makeRound(3, 'settle', { 1: 0, 2: 0, 3: 0, 4: 0 }, { 1: 0, 2: 3, 3: 0, 4: 0 }),
+      makeRound(4, 'settle', { 1: 0, 2: 0, 3: 3, 4: 4 }, { 1: 0, 2: 0, 3: 0, 4: 0 }),
+      // Round 5 assist: Seat 1 & 2 defended cleanly (0 leak); Seat 2 assisted 2 this round; Seat 3 leaked 3, Seat 4 leaked 8
+      makeRound(5, 'assist', { 1: 0, 2: 0, 3: 3, 4: 8 }, { 1: 0, 2: 2, 3: 0, 4: 0 }),
+    ],
+  });
+  assert.equal(computeSeatWinStreak(multiRoundParsed as never, 1), 4, 'seat 1 leaked R1 then 0-leak R2..R5 => 4 streak');
+  assert.equal(computeSeatWinStreak(multiRoundParsed as never, 2), 5, 'seat 2 0-leak R1..R5 => 5 streak');
+  assert.equal(computeSeatWinStreak(multiRoundParsed as never, 3), 0, 'seat 3 leaked R5 => 0 streak');
+  assert.equal(computeSeatWinStreak(multiRoundParsed as never, 4), 0, 'seat 4 leaked R5 => 0 streak');
+  assert.equal(resolveWinStreakTier(0), 0);
+  assert.equal(resolveWinStreakTier(1), 0);
+  assert.equal(resolveWinStreakTier(2), 1);
+  assert.equal(resolveWinStreakTier(4), 2);
+  assert.equal(resolveWinStreakTier(5), 3);
+  assert.equal(resolveWinStreakTier(7), 4);
+
+  // Unsettled R5 combat does not prematurely award R5 +1 to 0-leak seats until settled
+  const r5MidCombat = {
+    ...multiRoundParsed,
+    livePhase: 'combat',
+    rounds: [
+      ...multiRoundParsed.rounds.slice(0, 4),
+      makeRound(5, 'combat', { 1: 0, 2: 0, 3: 2, 4: 0 }, { 1: 0, 2: 0, 3: 0, 4: 0 }, ''),
+    ],
+  };
+  assert.equal(computeSeatWinStreak(r5MidCombat as never, 1), 3, 'unsettled R5 keeps R2..R4 streak = 3');
+  assert.equal(computeSeatWinStreak(r5MidCombat as never, 2), 4, 'unsettled R5 keeps R1..R4 streak = 4');
+  assert.equal(computeSeatWinStreak(r5MidCombat as never, 3), 0, 'mid-combat leak immediately resets streak to 0');
+
+  const multiComp = buildHudCompanionOverlayData({ parsed: multiRoundParsed as never, mode: 'auto' });
+  assert.equal(multiComp.view, 'leak');
+  const s1 = multiComp.rows.find(r => r.seat === 1)!;
+  const s2 = multiComp.rows.find(r => r.seat === 2)!;
+  const s3 = multiComp.rows.find(r => r.seat === 3)!;
+  const s4 = multiComp.rows.find(r => r.seat === 4)!;
+  assert.equal(s1.winStreak, 4);
+  assert.equal(s2.winStreak, 5);
+  assert.equal(s1.leaked, 3, 'cumulative leaked stays 3 for prep pills');
+  assert.equal(s1.roundLeaked, 0, 'R5 current-round leaked is 0');
+  assert.equal(s2.assisted, 12, 'cumulative assisted stays 12');
+  assert.equal(s2.roundAssisted, 2, 'R5 current-round assisted is strictly 2');
+  assert.equal(s3.leaked, 6);
+  assert.equal(s3.roundLeaked, 3, 'R5 current-round leaked is strictly 3');
+  assert.equal(s4.leaked, 12);
+  assert.equal(s4.roundLeaked, 8, 'R5 current-round leaked is strictly 8');
 });
 
 test('HUD 2.0: GameOverlayApp renders left 4-teammate companion bars and hides shop frames independently when shopUiVisible=false', async () => {
@@ -1548,12 +1621,13 @@ test('HUD 2.0: GameOverlayApp renders left 4-teammate companion bars and hides s
   assert.doesNotMatch(combatHtml, /1席|2席/);
   assert.doesNotMatch(combatHtml, /class="go-card-frame"/);
 
-  // Leak & DPS companion modes: combined assist + leak on one dual-segment proportional bar
+  // Leak & DPS companion modes: combined assist + leak on one dual-segment proportional bar,
+  // strictly using current-round (roundLeaked/roundAssisted) when present + win-streak reactive portrait border
   const dualLeakRows = [
-    { ...companions.rows[0], seat: 1, leaked: 17, assisted: 23 },
-    { ...companions.rows[1], seat: 2, leaked: 35, assisted: 8 },
-    { ...companions.rows[1], seat: 3, label: '队友三', leaked: 23, assisted: 0 },
-    { ...companions.rows[0], seat: 4, label: '我方', isSelf: true, leaked: 1, assisted: 25 },
+    { ...companions.rows[0], seat: 1, winStreak: 4, leaked: 30, assisted: 40, roundLeaked: 0, roundAssisted: 0 },
+    { ...companions.rows[1], seat: 2, winStreak: 5, leaked: 35, assisted: 18, roundLeaked: 0, roundAssisted: 10 },
+    { ...companions.rows[1], seat: 3, label: '队友三', winStreak: 0, leaked: 23, assisted: 0, roundLeaked: 6, roundAssisted: 0 },
+    { ...companions.rows[0], seat: 4, label: '我方', isSelf: true, winStreak: 7, leaked: 12, assisted: 25, roundLeaked: 1, roundAssisted: 8 },
   ];
   const leakHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
     initialCompanions: { ...companions, view: 'leak', style: 'frosted', rows: dualLeakRows },
@@ -1562,11 +1636,17 @@ test('HUD 2.0: GameOverlayApp renders left 4-teammate companion bars and hides s
   assert.match(leakHtml, /data-bar-style="frosted"/);
   assert.match(leakHtml, /is-leak-alert/);
   assert.match(leakHtml, /go-cbar-meter is-dual/);
-  assert.match(leakHtml, /兜\+23[\s\S]*?漏-17/);
-  assert.match(leakHtml, /兜\+8[\s\S]*?漏-35/);
-  assert.match(leakHtml, /兜0[\s\S]*?漏-23/);
-  assert.match(leakHtml, /兜\+25[\s\S]*?漏-1/);
-  assert.match(leakHtml, /data-testid="overlay-leak-bar-1"[\s\S]*?data-seg="assist"[\s\S]*?data-seg="leak"/);
+  assert.match(leakHtml, /data-testid="overlay-avatar-frame-1"[^>]*data-streak-tier="2"[^>]*data-win-streak="4"/);
+  assert.match(leakHtml, /data-testid="overlay-avatar-frame-2"[^>]*data-streak-tier="3"[^>]*data-win-streak="5"/);
+  assert.match(leakHtml, /data-testid="overlay-avatar-frame-3"[^>]*data-streak-tier="0"[^>]*data-win-streak="0"/);
+  assert.match(leakHtml, /data-testid="overlay-avatar-frame-4"[^>]*data-streak-tier="4"[^>]*data-win-streak="7"/);
+  assert.doesNotMatch(leakHtml, /go-av-corner is-tr/, 'top-right corner stays open for native win-streak icon');
+  assert.match(leakHtml, /零漏稳守/);
+  assert.match(leakHtml, /兜\+10[\s\S]*?漏0/);
+  assert.match(leakHtml, /兜0[\s\S]*?漏-6/);
+  assert.match(leakHtml, /兜\+8[\s\S]*?漏-1/);
+  assert.doesNotMatch(leakHtml, /漏-30|漏-35|漏-23|兜\+40|兜\+25/, 'leak view must display current-round only, not cumulative');
+  assert.match(leakHtml, /data-testid="overlay-leak-bar-4"[\s\S]*?data-seg="assist"[\s\S]*?data-seg="leak"/);
   assert.doesNotMatch(leakHtml, /1席|2席/);
 
   const dpsHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
