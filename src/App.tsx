@@ -1438,6 +1438,22 @@ export default function App() {
               <span>悬浮窗</span>
             </button>
           )}
+          {desktopAPI?.lanSync && (
+            <button
+              type="button"
+              onClick={() => {
+                setSysMenuOpen(false);
+                setLanDialogOpen(true);
+              }}
+              aria-pressed={lanMenu.isLive}
+              title={lanMenu.isLive ? `${lanMenu.label}（${lanMenu.meta}，点击管理二维码与连接）` : '打开手机/平板无线实时副屏（扫码免装）'}
+              className={`d-button d-small d-lan-top-btn${lanMenu.isLive ? ' is-live' : ''}`}
+            >
+              <Smartphone size={13} />
+              <span>副屏</span>
+              {lanMenu.isLive && <span className="d-lan-live-dot" aria-hidden="true" />}
+            </button>
+          )}
           {desktopAPI?.hud && hudState?.open && hudState?.locked && !hudAutoPassthrough && (
             <button
               type="button"

@@ -234,6 +234,11 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .d-pin-btn.is-pinned {
   background: var(--tt-accent-soft);
   color: var(--tt-accent);
 }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-top-btn.is-live {
+  border-color: var(--tt-accent);
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hotupdate-alert-btn {
   border-color: var(--tt-cta);
   background: var(--tt-cta-soft);

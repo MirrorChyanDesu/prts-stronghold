@@ -44,8 +44,8 @@
   flex-shrink: 0;
 }
 .d-pin-icon-btn {
-  width: 30px;
-  height: 30px;
+  width: var(--d-header-btn-h, 28px);
+  height: var(--d-header-btn-h, 28px);
   padding: 0 !important;
   flex-shrink: 0;
 }
@@ -307,6 +307,11 @@ html[data-theme="closure"] .d-pin-icon-btn.is-pinned {
   border-color: #ff2e93;
   background: rgba(255, 46, 147, 0.22);
   color: #ffd6eb;
+}
+html[data-theme="closure"] .d-lan-top-btn.is-live {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.16);
+  color: #aaf8ff;
 }
 
 .d-ticket-top-btn {

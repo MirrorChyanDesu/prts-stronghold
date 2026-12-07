@@ -651,6 +651,23 @@ export default function TelemetryApp({
               <span>悬浮窗</span>
             </button>
           )}
+          {desktopAPI?.lanSync && lanState && (
+            <button
+              type="button"
+              className={`lite-tool-btn lite-secondary-tool d-lan-top-btn${lanMenu.isLive ? ' is-active is-live' : ''}`}
+              aria-pressed={lanMenu.isLive}
+              aria-label="无线副屏"
+              title={lanMenu.isLive ? `${lanMenu.label}（${lanMenu.meta}，点击管理二维码与连接）` : '打开手机/平板无线实时副屏（扫码免装）'}
+              onClick={() => {
+                setSysMenuOpen(false);
+                setLanDialogOpen(true);
+              }}
+            >
+              <Smartphone size={13} />
+              <span>副屏</span>
+              {lanMenu.isLive && <span className="d-lan-live-dot" aria-hidden="true" />}
+            </button>
+          )}
           {showUnlockHudBtn && (
             <button
               type="button"

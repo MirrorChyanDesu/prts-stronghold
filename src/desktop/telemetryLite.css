@@ -207,6 +207,17 @@
   padding: 0;
   justify-content: center;
 }
+.lite-tool-btn.d-lan-top-btn {
+  position: relative;
+}
+.lite-tool-btn .d-lan-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.85);
+  flex: none;
+}
 .lite-tool-btn.d-sysmenu-trigger .d-sysmenu-trigger-label {
   min-width: 0;
   overflow: hidden;
@@ -1019,7 +1030,14 @@
 
 @container lite (max-width: 820px) {
   .lite-brand-name { display: none; }
-  .lite-tool-btn.lite-secondary-tool > span:not(.d-ticket-badge) { display: none; }
+  .lite-tool-btn.lite-secondary-tool > span:not(.d-ticket-badge):not(.d-lan-live-dot) { display: none; }
+  .lite-tool-btn.d-lan-top-btn > .d-lan-live-dot {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 5px;
+    height: 5px;
+  }
   .lite-tool-btn { padding: 0 6px; }
   .lite-tool-btn.lite-unlock-hud-btn,
   .lite-tool-btn.d-hotupdate-alert-btn { padding: 0 6px; }

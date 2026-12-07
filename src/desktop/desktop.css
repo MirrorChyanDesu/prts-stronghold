@@ -506,14 +506,35 @@
 .d-global-nav :is(a, button)[aria-current] { color:var(--accent-endfield); border-color:var(--accent-endfield); background:#ffe6000d; }
 .d-nav-code { font:700 11px/1 var(--font-mono); opacity:.6; }
 .d-global-nav :is(a, button)[aria-current] .d-nav-code { opacity:1; }
-.d-header-tools { display:flex; align-items:center; gap:8px; flex:none; }
-.d-live-pill { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border:1px solid var(--border-hairline); background:var(--bg-surface); color:var(--text-secondary); font:700 11px/1.2 var(--font-mono); white-space:nowrap; }
+.d-header-tools { --d-header-btn-h: 30px; display:flex; align-items:center; gap:6px; flex:none; }
+.d-global-header > .d-header-tools > button,
+.d-global-header > .d-header-tools > .d-sysmenu-wrap > .d-sysmenu-trigger {
+  height: var(--d-header-btn-h);
+  min-height: var(--d-header-btn-h);
+  padding: 0 9px;
+  line-height: 1;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.d-global-header > .d-header-tools > .d-pin-icon-btn {
+  width: var(--d-header-btn-h);
+  min-width: var(--d-header-btn-h);
+  padding: 0 !important;
+}
+.d-live-pill { display:inline-flex; align-items:center; gap:6px; padding:0 9px; border:1px solid var(--border-hairline); background:var(--bg-surface); color:var(--text-secondary); font:700 11.5px/1 var(--font-mono); white-space:nowrap; }
 .d-live-pill:hover { border-color:var(--accent-prts); color:var(--text-primary); }
 .d-live-pill[data-tone="live"] { border-color:#00e5ff66; color:var(--accent-prts); background:#082026; }
 .d-live-pill[data-tone="warn"] { border-color:#ffe60066; color:var(--accent-endfield); background:#231f0a; }
 .d-live-pill[data-tone="error"] { border-color:#ff3b3066; color:#ff8f89; background:#2c1315; }
 .d-dot { width:6px; height:6px; border-radius:50%; background:currentColor; flex:none; }
 .d-pin-btn.is-pinned { border-color:var(--accent-endfield); color:var(--accent-endfield); background:#ffe60014; }
+.d-lan-top-btn { position: relative; }
+.d-lan-top-btn.is-live { border-color: #00e5ff80; color: var(--accent-prts); background: rgba(0, 229, 255, 0.12); }
+.d-lan-live-dot { width: 6px; height: 6px; border-radius: 999px; background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, 0.85); flex: none; }
 .d-round-badges { display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
 .d-follow-pill { display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border:1px solid var(--border-hairline); background:var(--bg-elevated); color:var(--text-secondary); font:700 11px/1.2 var(--font-mono); }
 .d-follow-pill:hover { border-color:var(--accent-prts); color:var(--text-primary); }
@@ -3435,33 +3456,42 @@ html[data-font-scale="xl"] .d-guide-right .d-reference-image { height:190px; }
   color: #ffffff;
 }
 
-/* 顶栏 5 导航项在 1420px / 1280px / 1024px 下的紧凑自适应（确保复合工具态与 lg/xl 字号下 5 主导航零截断溢出） */
+/* 顶栏 5 导航项在 1420px / 1280px / 1024px 下的紧凑自适应（确保复合工具态与 lg/xl 字号下 5 主导航零截断溢出且右侧所有按钮严格等高齐平） */
 @media (max-width: 1420px) {
   .d-global-header { gap: 8px; padding: 0 12px; }
   .d-wordmark { font-size: 13.5px; gap: 5px; }
   .d-global-nav { gap: 2px; flex: 0 0 auto; overflow: visible; }
   .d-global-nav :is(a, button) { padding: 5px 8px; gap: 4px; font-size: 12px; }
-  .d-header-tools { gap: 4px; min-width: 0; }
+  .d-header-tools { --d-header-btn-h: 28px; gap: 5px; min-width: 0; }
   .d-global-header > .d-header-tools > button,
-  .d-sysmenu-trigger { padding: 4px 7px; font-size: 11px; gap: 4px; }
+  .d-global-header > .d-header-tools > .d-sysmenu-wrap > .d-sysmenu-trigger { padding: 0 8px; font-size: 11px; gap: 4px; }
 }
 @media (max-width: 1340px) {
   .d-wordmark { max-width: none; }
   .d-wordmark > span:not(.d-brand-chip) { display: none; }
   .d-global-nav :is(a, button) { padding: 5px 7px; font-size: 12px; }
   .d-global-header > .d-header-tools > .d-pin-btn > span,
+  .d-global-header > .d-header-tools > .d-lan-top-btn > span:not(.d-lan-live-dot),
   .d-global-header > .d-header-tools > .d-mumu-switch-btn > span,
   .d-global-header > .d-header-tools > .d-ticket-top-btn > span:not(.d-ticket-badge) { display: none; }
   .d-global-header > .d-header-tools > .d-pin-btn,
+  .d-global-header > .d-header-tools > .d-lan-top-btn,
   .d-global-header > .d-header-tools > .d-mumu-switch-btn,
-  .d-global-header > .d-header-tools > .d-ticket-top-btn { padding: 4px 6px; min-width: 28px; }
+  .d-global-header > .d-header-tools > .d-ticket-top-btn:not(.has-alert) { width: var(--d-header-btn-h); min-width: var(--d-header-btn-h); padding: 0; }
+  .d-global-header > .d-header-tools > .d-lan-top-btn > .d-lan-live-dot {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 5px;
+    height: 5px;
+  }
 }
 @media (max-width: 1140px) {
   .d-global-nav :is(a, button) { padding: 4px 6px; font-size: 11.5px; gap: 3px; }
   html[data-font-scale="xl"] .d-global-nav .d-nav-code { display: none; }
   html[data-font-scale="xl"] .d-global-nav :is(a, button) { padding: 4px 6px; font-size: 12px; }
-  .d-global-header > .d-header-tools > button,
-  .d-sysmenu-trigger { padding: 4px 6px; font-size: 11px; }
+  .d-global-header > .d-header-tools > button:not(.d-pin-btn):not(.d-lan-top-btn):not(.d-mumu-switch-btn):not(.d-pin-icon-btn):not(.d-ticket-top-btn),
+  .d-global-header > .d-header-tools > .d-sysmenu-wrap > .d-sysmenu-trigger { padding: 0 7px; font-size: 11px; }
 }
 
 /* 01 战术跟打：来源多选、排序、检索与收藏样式 */
