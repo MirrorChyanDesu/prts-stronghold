@@ -81,26 +81,24 @@ npm run build
 
 ## 4. 当前状态快照（滚动覆写，保持精简）
 
-- **最后更新**：2026-12-07 01:35（全站/全端字体统一切换为小米 `MiSans` 可变字体，四套终端主题战报图表与「导出战报文档」预览/图片/HTML 同步重构为高对比鲜明配色，已推送 **`3.1.2-p12`** 双源测试热更；公开端 `3.0.1-p2` 与现网网页广场保持未动）
-- **同步基线提交**：`origin/main` 实时同步（公开版 `v3.0.1` 底壳仍基于 `734756a` + **`3.0.1-p2`** 热更；测试版长青底壳 `release/test-3.1.2/` 配合 **`3.1.2-p12`** 运行）
-- **最新验证结果**：`npm test` 全绿（`tsc --noEmit` + TS `306/306` + Node `176/176` + Python `83/83`）+ 三端构建（`build:telemetry → build:plaza → build`）通过 + `1440×900` / `1024×700` 四主题战报与导出 PNG 真窗看图验收通过
+- **最后更新**：2026-12-07 08:06（完成全端切换小米 `MiSansVF` + 四主题鲜明战报/导出重构 + **通宵 6 轮全链路真机离屏盲测与 174 项缺陷清零**，详见 [MORNING_BLIND_QA_REPORT.md](MORNING_BLIND_QA_REPORT.md)；已推送 **`3.1.2-p13`** 双源测试热更，公开端 `3.0.1-p2` 与现网网页广场保持未动）
+- **同步基线提交**：`origin/main` 实时同步（代码基线 `82157c4`；公开版 `v3.0.1` 底壳仍基于 `734756a` + **`3.0.1-p2`** 热更；测试版长青底壳 `release/test-3.1.2/` 配合 **`3.1.2-p13`** 运行）
+- **最新验证结果**：`npm test` 全绿（`tsc --noEmit` + TS 全绿含 R1–R6 回归集 + Node `176/176` + Python `83/83`）+ 三端构建（`build:telemetry → build:plaza → build`，`dist/` 留 `stronghold`）通过 + 累计 **1,941 张** 真窗与导出 PNG 看图验收闭环
 - **线上生产实时态**：
   - **公网边缘接入（腾讯云 EdgeOne 个人版 · 异构双云主通道）**：站点 `prts325.top`（`zone-3y5o21bm0ljp` · 有效期至 `2027-01-03` · 自动续费已关 · **5 GB/天 全站流量封顶策略**），Cloudflare DNS 灰云 CNAME 接入 `plaza / api / cdn.prts325.top` → `*.eo.dnse0.com`。
-  - **后端 API & 网页广场**：`prts-stronghold-api`（Version `61b18e03-0df1-4cd1-a0fd-3eb6b2b3b39a`）；`https://plaza.prts325.top`（现网 Version **`454b6ead-d34b-456a-ad6e-6599736ff30d`**，新构建已就绪待 `3.1.2` 验收后一并上线）。
-  - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`（仅 `releases/*` 匿名只读）；旧测试补丁 `hot-312-p1..p11` 已从 KV 清空。
+  - **后端 API & 网页广场**：`prts-stronghold-api`（Version `61b18e03-0df1-4cd1-a0fd-3eb6b2b3b39a`）；`https://plaza.prts325.top`（现网 Version **`454b6ead-d34b-456a-ad6e-6599736ff30d`**，`dist-plaza/` 新构建已就绪待 `3.1.2-p13` 验收后上线）。
+  - **阿里云 OSS 国内镜像桶（热更加速主源）**：`prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com`（仅 `releases/*` 匿名只读）；旧测试补丁 `hot-312-p1..p12` 已从 KV 清空。
   - **D1 阵容库（`prts-stronghold-db`）**：序列 I 共 **57 套**可见线上阵容（50 官方 + 7 社区）+ 序列 0 历史 40 套。
   - **KV + OSS `stable` 热更现网（仅保留 `3.1.2` 唯一活跃测试端，双源实包 `size + sha256 + origin=kv` 已验通）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9`（`hot-300-p9-w`）｜ `3.0.1` → `3.0.1-p2`（`hot-301-p2-w`）｜ `3.1.2` → **`3.1.2-p12`**（`hot-312-p12-w`）
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9`（`hot-300-p9-w`）｜ `3.0.1` → `3.0.1-p2`（`hot-301-p2-w`）｜ `3.1.2` → **`3.1.2-p13`**（`hot-312-p13-w`，`6,881,043 B`，SHA-256 `7f864b75...`）
     - `stronghold/android`：`3.0.0` → `3.0.0-p7`（`hot-300-p7-a`）｜ `3.0.1` → `3.0.1-p2`（`hot-301-p2-a`）
-    - `telemetry/win`：`3.0.0` → `3.0.0-p7`（`hot-300-p8-lite-w`）｜ `3.1.2` → **`3.1.2-p12`**（`hot-312-p12-lite-w`）
+    - `telemetry/win`：`3.0.0` → `3.0.0-p7`（`hot-300-p8-lite-w`）｜ `3.1.2` → **`3.1.2-p13`**（`hot-312-p13-lite-w`，`6,505,606 B`，SHA-256 `c5f93c5b...`）
     - `telemetry/android`：`3.0.0` → `3.0.0-p6`（`hot-300-p7-lite-a3`）
   - **本机长青测试底壳（`release/test-3.1.2/`）**：`PRTS-Stronghold-Full-3.1.2-Win64.exe`（SHA-256 `1374e054...`）与 `PRTS-Stronghold-Lite-3.1.2-Win64.exe`（SHA-256 `e3ccc1af...`），未获用户明确放量指令前不触碰公开版 `3.0.x`。
 - **近期核心改动（12-06 ~ 12-07）**：
-  - `95975fb`：消除主进程 `desktopCapturer` 轮询阻塞与同步 I/O，落地全视图 `hidden` 保活、`Esc`/`Mouse4` 回退栈、新手三态禁选栏、MuMu 跟打翻转布局与长青底壳 `<activeUiDir>/catalog/` 解耦。
-  - `a3128f0`：修复首领战 `attacker=-1` 分场同步总伤占单卡榜与顶栏文案歧义，撤除电脑端冗余全局热键并落地方案 1 全端人机打磨。
-  - `ebab81a`：将 PC 跟打右侧 `全局思路` 改造为可点击模块化卡片 + 四模块详情弹窗，彻底删除商店描框中的升本框（`go-upgrade-frame`）。
-  - 最新（本次提交 · `3.1.2-p12`）：全量替换内置字体为小米 `MiSans`（`public/assets/fonts/misans/` 56 分片按需加载）；重构四套终端主题下 `03 实时战报` 全部图表/席位条/指标卡与「导出战报文档」预览、2× PNG（内联 `MiSans` 子集分片与 `body[data-theme]`）、独立离线 HTML 的鲜明配色同步。
+  - `556c2c3`：全站/全端字体统一切换为小米 `MiSansVF`（56 子集分片），重构四套终端主题下战报面板图表与「导出战报文档」预览/2× PNG/离线 HTML 鲜明配色同步。
+  - `19f8ee3` → `35dd544` → `85209a0` → `52c6670` → `16b6daa` → `82157c4`：连续完成 6 轮独立全链路真机离屏盲测与修复，清零 HUD 漏怪虚增与折叠总伤、首领战缺包下限/早期实时遥测回落/占比归一化、中途淘汰席位净漏与安卓矩阵列对齐、`1280/1024/460/390` 多视口顶栏及弹窗布局、`closure/protocol/ursus` 深度主题适配与离线/失焦剪贴板兜底。
 - **未完成项 / 代码与线上差异 / 下次接续第一步**：
-  1. **通宵全链路盲测迭代与 `3.1.2` 测试通道验证**：持续推进独立盲测闭环清零 P0/P1/核心 P2；待用户白天实测 `3.1.2` 无误后一次性放量公开端 `3.0.1-p3` 与网页广场 `plaza.prts325.top`。
+  1. **`3.1.2-p13` 人工验收与公开端一键放量**：待用户实测 `release/test-3.1.2/` 确认 `3.1.2-p13` 无误后，一次性部署网页广场 `plaza.prts325.top` 并推送公开热更 `3.0.1-p3`。
   2. **人工网盘与阿里云消欠费**：按需上传安装包至夸克网盘及内测群；顺手结清阿里云历史 `¥ -0.01` 欠费。
-  3. **ICP 备案既定路线（路径 B）与续费提醒**：待 `2027-01-30` 转入国内完成 `prts325.top` ICP 备案；EdgeOne 个人版 `2027-01-03` 到期前续费；`self-retrospective` 当前 `iteration_count = 4`。
+  3. **ICP 备案既定路线（路径 B）与续费提醒**：待 `2027-01-30` 转入国内完成 `prts325.top` ICP 备案；EdgeOne 个人版 `2027-01-03` 到期前续费；`self-retrospective` 当前 `iteration_count = 5`（下次里程碑可触发一轮规则精简复盘）。
