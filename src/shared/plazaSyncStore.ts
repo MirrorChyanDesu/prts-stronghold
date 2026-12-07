@@ -273,9 +273,11 @@ export function buildPlazaGuidesAndMaps(
     let convertedEntry = recordCache.get(record);
     if (convertedEntry === undefined) {
       try {
+        const effectiveSeasonId = record.lineup.seasonId || record.seasonId || '';
         const converted = workshopLineupToMetaCompGuide(
           {
             ...record.lineup,
+            seasonId: effectiveSeasonId,
             id: record.id,
             cloudCompId: record.id,
             origin: 'plaza',
@@ -291,6 +293,7 @@ export function buildPlazaGuidesAndMaps(
         convertedEntry = {
           guide: {
             ...converted,
+            seasonId: effectiveSeasonId || converted.seasonId,
             id: record.id,
             cloudCompId: record.id,
             sourceKind: 'plaza',

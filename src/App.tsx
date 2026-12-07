@@ -8,6 +8,7 @@ import {
   TACTICAL_MAPS,
   TacticalMapData,
 } from './data/strongholdData';
+import { CURRENT_SEQUENCE_ID, resolveCompSequence } from './data/seasonMeta';
 import { MetaCompsView } from './components/MetaCompsView';
 import type { PactReferenceTab } from './components/PactEncyclopediaHub';
 import { ESCAPE_PRIORITY, useEscapeLayer } from './shared/escapeStack';
@@ -402,7 +403,13 @@ export default function App() {
     if (!target) return;
     if (deleteSavedWorkshopLineup(target.id)) {
       setSavedWorkshopLineups(loadSavedWorkshopLineups());
-      setSelectedCompId(prev => (prev === compId || prev === target.id || prev === `workshop-${target.id}` ? META_COMPS[0].id : prev));
+      setSelectedCompId(prev => {
+        if (prev === compId || prev === target.id || prev === `workshop-${target.id}`) {
+          setGuideStage('picker');
+          return '';
+        }
+        return prev;
+      });
     }
   }, []);
   const handleDeleteOnlineComp = useCallback(async (compId: string) => {
@@ -422,7 +429,13 @@ export default function App() {
       }
     }
     if (changed) setSavedWorkshopLineups(loadSavedWorkshopLineups());
-    setSelectedCompId(prev => (prev === compId ? META_COMPS[0].id : prev));
+    setSelectedCompId(prev => {
+      if (prev === compId) {
+        setGuideStage('picker');
+        return '';
+      }
+      return prev;
+    });
   }, [handlePlazaCompDeleted, openAuthModal, plazaSession?.token]);
   const [workshopEditRequest, setWorkshopEditRequest] = useState<{ lineupId?: string; useDefaultTemplate?: boolean; nonce: number } | null>(null);
   const switchDomain = useCallback((next: PrimaryDomain) => {
@@ -442,8 +455,8 @@ export default function App() {
   const [selectedMapId, setSelectedMapId] = useState<string>(TACTICAL_MAPS[0].id);
   const [stageMode, setStageMode] = useState<'道中' | 'Boss战'>('Boss战');
 
-  // Shared game companion state across views
-  const [selectedCompId, setSelectedCompId] = useState<string>(META_COMPS[0].id);
+  // Shared game companion state across views (empty string = unlocked; defaults strictly to Sequence I when resolving activeComp)
+  const [selectedCompId, setSelectedCompId] = useState<string>('');
   const [currentRound, setCurrentRound] = useState<number>(1);
   const [autoFollowRound, setAutoFollowRound] = useState<boolean>(true);
   const [banState, setBanState] = useState<BanPickState>({ bannedCovenants: [], bannedOperators: [] });
@@ -683,7 +696,7 @@ export default function App() {
     setMatchSyncSource(action.nextMatchSyncSource);
     if (action.resetCompAndRound) {
       if (!action.preserveSelectedComp) {
-        setSelectedCompId(META_COMPS[0].id);
+        setSelectedCompId('');
       }
       setCurrentRound(nextRound);
       setAutoFollowRound(true);
@@ -765,7 +778,7 @@ export default function App() {
     setMatchSyncId('');
     setMatchSyncSource(null);
     setGuideStage('picker');
-    setSelectedCompId(META_COMPS[0].id);
+    setSelectedCompId('');
     setCurrentRound(1);
     setAutoFollowRound(true);
   }, [clearManualBanDiff, resetBanSync]);
@@ -834,7 +847,14 @@ export default function App() {
     [plazaMapPositions, savedWorkshopLineups],
   );
 
-  const activeComp = allComps.find((c) => c.id === selectedCompId) || allComps[0] || META_COMPS[0];
+  const defaultSeq1Comp = useMemo(
+    () => plazaGuides.find(c => resolveCompSequence(c.seasonId) === CURRENT_SEQUENCE_ID)
+      ?? customComps.find(c => resolveCompSequence(c.seasonId) === CURRENT_SEQUENCE_ID)
+      ?? allComps[0]
+      ?? META_COMPS[0],
+    [allComps, customComps, plazaGuides],
+  );
+  const activeComp = (selectedCompId ? allComps.find((c) => c.id === selectedCompId) : undefined) || defaultSeq1Comp;
   const activeMap: TacticalMapData =
     TACTICAL_MAPS.find((m) => m.id === selectedMapId) || TACTICAL_MAPS[0];
   const currentLayout =

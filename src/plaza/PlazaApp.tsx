@@ -1030,7 +1030,7 @@ export function PlazaApp() {
     return { seq1, seq0 };
   }, [evaluations]);
 
-  const activeHomeSequence: CompSequenceId = heroSequenceManual ?? (sequenceCounts.seq1 > 0 ? 'seq1' : 'seq0');
+  const activeHomeSequence: CompSequenceId = heroSequenceManual ?? CURRENT_SEQUENCE_ID;
 
   const homeSeqEvaluations = useMemo(
     () => evaluations.filter(ev => resolveCompSequence(ev.comp.seasonId) === activeHomeSequence),
@@ -1283,7 +1283,9 @@ export function PlazaApp() {
         ensureCatalogAndWorkshop(),
         loadLineupShareCodeModule(),
       ]);
-      const lineup = workshopModel.metaCompGuideToWorkshopLineup(comp, catalog);
+      const lineup = workshopModel.metaCompGuideToWorkshopLineup(comp, catalog, {
+        targetSeasonId: comp.seasonId || (resolveCompSequence(comp.seasonId) === 'seq0' ? 'seq0' : undefined),
+      });
       shareResult = await shareMod.createPreferredShareCode(lineup);
     } catch {
       notify('生成分享码失败，请稍后重试');
@@ -2022,18 +2024,18 @@ export function PlazaApp() {
 
             <div className="wp-home-body">
               {/* 1. 5-Column Stats Ribbon */}
-              <PlazaStatsRibbon catalog={seasonCatalog} totalCompsCount={allComps.length} />
+              <PlazaStatsRibbon catalog={seasonCatalog} totalCompsCount={sequenceCounts.seq1 > 0 ? sequenceCounts.seq1 : 57} />
 
               {/* 2. 5-Channel Features Showcase */}
               <PlazaFeaturesShowcase
                 catalog={seasonCatalog}
                 motionEnabled={motionEnabled}
-                compsCount={allComps.length}
+                compsCount={sequenceCounts.seq1 > 0 ? sequenceCounts.seq1 : 57}
                 onNavigate={path => navigate(path)}
                 onOpenImport={() => { setShareError(''); setShareDuplicateId(null); setImportOpen(true); }}
                 onOpenDownload={() => setDownloadOpen(true)}
                 onOpenSampleComp={() => {
-                  const sample = allComps[0];
+                  const sample = homeSeqEvaluations[0]?.comp ?? plazaSeqEvaluations[0]?.comp;
                   if (sample) handleSelectComp(sample.id);
                   else navigate('/plaza');
                 }}
@@ -2078,7 +2080,7 @@ export function PlazaApp() {
                         navigate('/plaza', { resetScroll: true });
                       }}
                     >
-                      全部 {allComps.length} 套阵容 <ArrowRight size={12} />
+                      全部 {activeHomeSequence === 'seq1' ? (sequenceCounts.seq1 || 57) : sequenceCounts.seq0} 套{activeHomeSequence === 'seq1' ? '序列 I ' : '序列 0 '}阵容 <ArrowRight size={12} />
                     </button>
                   </div>
                 </div>

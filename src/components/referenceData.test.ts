@@ -1,8 +1,8 @@
 // 青逝痕 Tenkinoko 制作
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { META_COMPS, SUB_COVENANT_GUIDES } from '../data/strongholdData';
+import { existsSync, readFileSync } from 'node:fs';
+import { META_COMPS, SUB_COVENANT_GUIDES, TRANSFER_ITEM_RECIPES } from '../data/strongholdData';
 import { AEGIR_HUNTERS_ID, AEGIR_PITH_ID } from '../data/aegirErosion';
 import { BOSS_ENCOUNTERS } from '../data/bossEncounterData';
 import { NGA_COMMUNITY_COMPS } from '../data/ngaCommunityComps';
@@ -149,5 +149,32 @@ test('Aegir strategies have separate operating plans and manual terminal phases'
     assert.equal(evaluateCompUnderBans(comp, { bannedCovenants: ['阿戈尔'], bannedOperators: [] }).status, 'blocked');
     assert.equal(evaluateCompUnderBans(comp, { bannedCovenants: ['精准', '奥术'], bannedOperators: [] }).score, 100);
     assert.equal(evaluateCompUnderBans(comp, { bannedCovenants: ['灵巧', '突袭'], bannedOperators: [] }).status, 'viable');
+  }
+});
+
+test('TRANSFER_ITEM_RECIPES strictly match active V3_1_1 operators and real equipment-granting traits', () => {
+  const enc = JSON.parse(readFileSync(new URL('../data/pactEncyclopediaData.json', import.meta.url), 'utf8')) as {
+    operators: Array<{ name: string; normalDesc?: string; eliteDesc?: string; isHidden?: boolean }>;
+    weapons: Array<{ name: string; tier: number; giveBond?: string }>;
+  };
+  const romans = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+  const activeOps = enc.operators.filter(op => !op.isHidden);
+  const activeMap = new Map(activeOps.map(op => [op.name, op]));
+  const weaponMap = new Map(enc.weapons.map(w => [w.name, w]));
+
+  for (const recipe of TRANSFER_ITEM_RECIPES) {
+    const weapon = weaponMap.get(recipe.baseEquipmentName);
+    assert.ok(weapon, `missing V3_1_1 weapon ${recipe.baseEquipmentName}`);
+    assert.equal(romans[weapon.tier], recipe.equipmentTier, `tier mismatch on ${recipe.baseEquipmentName}`);
+    assert.equal(weapon.giveBond, recipe.targetCovenant, `bond mismatch on ${recipe.baseEquipmentName}`);
+    for (const giverName of recipe.freeSourceOperators) {
+      const op = activeMap.get(giverName);
+      assert.ok(op, `freeSourceOperator ${giverName} is not in active V3_1_1 pool`);
+      const fullDesc = `${op.normalDesc ?? ''} ${op.eliteDesc ?? ''}`;
+      assert.ok(fullDesc.includes(recipe.baseEquipmentName), `${giverName} does not grant ${recipe.baseEquipmentName} in V3_1_1`);
+    }
+    for (const recipName of recipe.bestRecipients) {
+      assert.ok(activeMap.has(recipName), `bestRecipient ${recipName} is not in active V3_1_1 pool`);
+    }
   }
 });

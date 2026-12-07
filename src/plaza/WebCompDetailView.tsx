@@ -747,7 +747,11 @@ export function WebCompDetailView({
     setGenBusy(true);
     setGenError('');
     try {
-      const rendered = await renderLineupInfographic(metaCompGuideToWorkshopLineup(comp, catalog));
+      const rendered = await renderLineupInfographic(
+        metaCompGuideToWorkshopLineup(comp, catalog, {
+          targetSeasonId: comp.seasonId || (seq === 'seq0' ? 'seq0' : undefined),
+        }),
+      );
       setGeneratedInfo(rendered);
     } catch {
       setGenError('生成一图流失败，请稍后重试');

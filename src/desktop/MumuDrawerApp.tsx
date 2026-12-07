@@ -414,20 +414,17 @@ export default function MumuDrawerApp({
     return merged;
   }, [customComps, plazaComps]);
 
-  const drawerScopedComps = useMemo(() => {
-    if (showLegacySeq0) return allComps;
-    const seq1 = allComps.filter(c => resolveCompSequence(c.seasonId) === CURRENT_SEQUENCE_ID);
-    if (guideStage === 'detail' && selectedCompId && !seq1.some(c => c.id === selectedCompId)) {
-      const explicit = allComps.find(c => c.id === selectedCompId);
-      if (explicit) return [explicit, ...seq1];
-    }
-    return seq1;
-  }, [allComps, guideStage, selectedCompId, showLegacySeq0]);
+  const drawerTargetSeq = showLegacySeq0 ? ('seq0' as const) : CURRENT_SEQUENCE_ID;
+  const drawerScopedComps = useMemo(
+    () => allComps.filter(c => resolveCompSequence(c.seasonId) === drawerTargetSeq),
+    [allComps, drawerTargetSeq],
+  );
 
   const evaluations = useMemo(() => rankCompsByBanState(drawerScopedComps, banState), [drawerScopedComps, banState]);
   const allEvaluations = useMemo(() => rankCompsByBanState(allComps, banState), [allComps, banState]);
-  const activeEval = evaluations.find(ev => ev.comp.id === selectedCompId)
-    ?? allEvaluations.find(ev => ev.comp.id === selectedCompId)
+  const activeEval = (guideStage === 'detail' && selectedCompId
+    ? (evaluations.find(ev => ev.comp.id === selectedCompId) ?? allEvaluations.find(ev => ev.comp.id === selectedCompId))
+    : (selectedCompId ? evaluations.find(ev => ev.comp.id === selectedCompId) : undefined))
     ?? evaluations[0]
     ?? allEvaluations[0];
   const activeComp = activeEval.comp;
@@ -1295,7 +1292,7 @@ export default function MumuDrawerApp({
                 <header className="mumu-card-head">
                   <span className="mumu-card-title">
                     <b className="mumu-slash">//</b>
-                    {showLegacySeq0 ? '全部序列阵容' : '本局推荐阵容'}
+                    {showLegacySeq0 ? '序列 0 历史归档' : '序列 I 推荐阵容'}
                     <small className="mumu-rec-count">({filteredDrawerEvals.length})</small>
                   </span>
                   <div className="mumu-top-actions">
@@ -1315,9 +1312,9 @@ export default function MumuDrawerApp({
                       type="button"
                       className={`mumu-mini-ctrl${showLegacySeq0 ? ' is-active' : ''}`}
                       onClick={() => setShowLegacySeq0(v => !v)}
-                      title={showLegacySeq0 ? '仅看当前序列 I 阵容' : '包含历史序列 0 阵容'}
+                      title={showLegacySeq0 ? '切回当前版本序列 I 阵容池' : '切换到历史序列 0 旧版归档池（不与序列 I 混排）'}
                     >
-                      <span>{showLegacySeq0 ? '仅序列 I' : '历史序列 0'}</span>
+                      <span>{showLegacySeq0 ? '切回序列 I' : '历史序列 0'}</span>
                     </button>
                   </div>
                 </header>

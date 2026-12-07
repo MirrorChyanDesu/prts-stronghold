@@ -358,11 +358,13 @@ test('compFavorites supports exclusive all/local/online/favorite selection, sequ
   );
 });
 
-test('importSavedWorkshopLineup deduplicates repeated imports of identical lineup content', async () => {
+test('importSavedWorkshopLineup deduplicates repeated imports of identical lineup content and preserves seq0 on legacy comps', async () => {
   const catalog = getActiveSeasonCatalog();
-  const base = metaCompGuideToWorkshopLineup(META_COMPS[0], catalog);
+  const base = metaCompGuideToWorkshopLineup(META_COMPS[0], catalog, { targetSeasonId: META_COMPS[0].seasonId || 'seq0' });
+  assert.equal(base.seasonId, 'seq0');
   const code = await encodeLineupShareCode(base);
   const firstDecoded = await decodeLineupShareCode(code, catalog.maps.map(m => m.id));
+  assert.equal(firstDecoded.seasonId, 'seq0');
   const secondDecoded = await decodeLineupShareCode(code, catalog.maps.map(m => m.id));
   assert.notEqual(firstDecoded.id, secondDecoded.id);
 

@@ -18,7 +18,7 @@ export const SEQUENCE_OPTIONS: readonly {
 ];
 
 export function resolveCompSequence(seasonId?: string | null): CompSequenceId {
-  return /v3_1_1|seq1/i.test(seasonId ?? '') ? 'seq1' : 'seq0';
+  return /v3[_.]1[_.]\d+|v3[_.]2|seq[1-9]/i.test(seasonId ?? '') ? 'seq1' : 'seq0';
 }
 
 export const PACT_BOSS_COUNT = 17;

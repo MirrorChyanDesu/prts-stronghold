@@ -3806,6 +3806,24 @@ html[data-theme="closure"] .d-ban-op-modal .d-ban-op-card.is-banned {
   padding: 4px 8px;
   font-size: 11.5px;
 }
+.d-seq-switch-tabs button {
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  gap: 5px;
+}
+.d-seq-switch-tabs .d-seq-count {
+  font: 700 10px/1.1 var(--font-mono);
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.18);
+  color: inherit;
+  opacity: 0.88;
+}
+.d-seq-switch-tabs button[aria-pressed="true"] .d-seq-count {
+  background: rgba(0, 0, 0, 0.22);
+  opacity: 1;
+}
 .d-more-tools-wrap {
   position: relative;
   flex: none;
@@ -4109,7 +4127,8 @@ html[data-theme="ursus"] .d-comp-switcher-popover {
 }
 
 @media (max-width: 1120px) {
-  .d-sort-tabs button { padding: 3px 6px; font-size: 11px; }
+  .d-sort-tabs button,
+  .d-seq-switch-tabs button { padding: 3px 6px; font-size: 11px; }
   .d-comp-switcher-popover { width: min(320px, 72vw); }
 }
 

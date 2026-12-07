@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { META_COMPS, type MetaCompGuide } from '../data/strongholdData';
-import { getActiveSeasonCatalog } from '../data/seasonCatalog';
+import { CURRENT_SEQUENCE_ID, getActiveSeasonCatalog, resolveCompSequence } from '../data/seasonCatalog';
 import { buildPlazaGuidesAndMaps, loadCachedPlazaState } from '../shared/plazaSyncStore';
 import {
   classifyBannedOperators,
@@ -299,8 +299,10 @@ export function MobileSecondScreen({
       const byTitle = mergedComps.find(c => c.title === guide.compTitle);
       if (byTitle) return byTitle;
     }
-    const ranked = rankCompsByBanState(mergedComps, { bannedCovenants, bannedOperators });
-    return ranked.find(item => item.status !== 'blocked')?.comp ?? mergedComps[0] ?? META_COMPS[0];
+    const seq1Pool = mergedComps.filter(c => resolveCompSequence(c.seasonId) === CURRENT_SEQUENCE_ID);
+    const defaultPool = seq1Pool.length > 0 ? seq1Pool : mergedComps;
+    const ranked = rankCompsByBanState(defaultPool, { bannedCovenants, bannedOperators });
+    return ranked.find(item => item.status !== 'blocked')?.comp ?? defaultPool[0] ?? META_COMPS[0];
   }, [guide?.selectedCompId, guide?.compTitle, mergedComps, bannedCovenants, bannedOperators]);
 
   const compEvaluation = useMemo(

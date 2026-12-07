@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES, META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { buildOperatorSearchIndex, matchesOperatorQuery } from '../data/operatorSearchAlias';
-import { getActiveSeasonCatalog } from '../data/seasonCatalog';
+import { CURRENT_SEQUENCE_ID, getActiveSeasonCatalog, resolveCompSequence } from '../data/seasonCatalog';
 import {
   classifyBannedOperators,
   evaluateCompUnderBans,
@@ -409,22 +409,21 @@ export default function MobileApp() {
     return [...viable].sort((a, b) => Number(favSet.has(b.comp.id)) - Number(favSet.has(a.comp.id)));
   }, [ranked, favSet]);
   const s1Pool = useMemo(
-    () => available.filter(item => item.comp.seasonId === seasonCatalog.seasonId && item.comp.sourceKind !== 'custom'),
-    [available, seasonCatalog.seasonId],
+    () => available.filter(item => resolveCompSequence(item.comp.seasonId) === CURRENT_SEQUENCE_ID && item.comp.sourceKind !== 'custom'),
+    [available],
   );
   const s0Pool = useMemo(
-    () => available.filter(item => item.comp.seasonId !== seasonCatalog.seasonId && item.comp.sourceKind !== 'custom'),
-    [available, seasonCatalog.seasonId],
+    () => available.filter(item => resolveCompSequence(item.comp.seasonId) !== CURRENT_SEQUENCE_ID && item.comp.sourceKind !== 'custom'),
+    [available],
   );
   const localPool = useMemo(
     () => available.filter(item => item.comp.sourceKind === 'custom'),
     [available],
   );
-  const banPreviewPool = useMemo(() => {
-    const activeS1 = available.filter(item => item.comp.seasonId === seasonCatalog.seasonId);
-    if (activeS1.length > 0) return activeS1;
-    return s0Pool.length > 0 ? s0Pool : available;
-  }, [available, seasonCatalog.seasonId, s0Pool]);
+  const banPreviewPool = useMemo(
+    () => available.filter(item => resolveCompSequence(item.comp.seasonId) === CURRENT_SEQUENCE_ID),
+    [available],
+  );
   const activePlanPool = planPool === 's1' ? s1Pool : planPool === 's0' ? s0Pool : localPool;
   const filtered = useMemo(() => activePlanPool.filter(item => {
     if (difficulty === '已收藏' && !favSet.has(item.comp.id)) return false;
@@ -447,13 +446,13 @@ export default function MobileApp() {
     if (planPool === 'local') {
       if (item.comp.sourceKind !== 'custom') return false;
     } else if (planPool === 's1') {
-      if (item.comp.seasonId !== seasonCatalog.seasonId || item.comp.sourceKind === 'custom') return false;
+      if (resolveCompSequence(item.comp.seasonId) !== CURRENT_SEQUENCE_ID || item.comp.sourceKind === 'custom') return false;
     } else {
-      if (item.comp.seasonId === seasonCatalog.seasonId || item.comp.sourceKind === 'custom') return false;
+      if (resolveCompSequence(item.comp.seasonId) === CURRENT_SEQUENCE_ID || item.comp.sourceKind === 'custom') return false;
     }
     if (planQuery.trim() && !matchesPlanSearch(item.comp.id, planQuery)) return false;
     return true;
-  }), [ranked, planPool, seasonCatalog.seasonId, planQuery, matchesPlanSearch]);
+  }), [ranked, planPool, planQuery, matchesPlanSearch]);
   const banCount = session.bans.bannedCovenants.length + session.bans.bannedOperators.length;
   const classifiedBannedOps = useMemo(
     () => classifyBannedOperators(session.bans.bannedOperators, session.bans.bannedCovenants),
@@ -732,7 +731,7 @@ export default function MobileApp() {
   }, [secondScreenOn]);
   useEffect(() => {
     if (!lanHost.hostState?.enabled) return;
-    const activeGuideComp = comp || available[0]?.comp || META_COMPS[0];
+    const activeGuideComp = comp || banPreviewPool[0]?.comp || s1Pool[0]?.comp;
     const activeGuideRound = comp ? round : (session.liveRound || session.captureRound || 1);
     const pace = activeGuideComp ? getRecommendedPaceForRound(activeGuideComp, activeGuideRound) : null;
     const rawPaceTip = pace
@@ -1140,15 +1139,20 @@ export default function MobileApp() {
             </button>
           </div>;
         })}</div>
-        {banPreviewPool.length === 0 && <p className="m-notice">当前条件没有可用方案，可校正条件或查看全部方案中的受限说明。</p>}
+        {banPreviewPool.length === 0 && (
+          <p className="m-notice">
+            {plazaSyncing
+              ? '正在同步社区广场最新序列 I 攻略方案…'
+              : '暂未匹配到可用的序列 I 方案，可点下方进入「方案」刷新线上库或查看受限说明。'}
+          </p>
+        )}
         <button
           className="m-text-button m-wide"
           onClick={() => {
-            if (s1Pool.length === 0 && s0Pool.length > 0 && planPool === 's1') setPlanPool('s0');
             dispatch({ type: 'step', step: 'plans' });
           }}
         >
-          查看全部方案 · {banPreviewPool.length} 套候选 <ArrowRight size={16} />
+          查看全部序列 I 方案{banPreviewPool.length > 0 ? ` · ${banPreviewPool.length} 套候选` : ''} <ArrowRight size={16} />
         </button>
         </section></div>
         </div>
@@ -1573,7 +1577,9 @@ export default function MobileApp() {
         aria-current={session.step === step ? 'page' : undefined}
         onClick={() => {
           if (step === 'guide' && !session.compId) {
-            const fallbackId = filtered[0]?.comp.id || banPreviewPool[0]?.comp.id || available[0]?.comp.id || ranked[0]?.comp.id;
+            const fallbackId = filtered[0]?.comp.id
+              || banPreviewPool[0]?.comp.id
+              || (planPool === 's0' ? s0Pool[0]?.comp.id : undefined);
             if (fallbackId) {
               dispatch({ type: 'choose', id: fallbackId });
               return;

@@ -15,6 +15,7 @@ import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
 import { MobileLiveWaveStrip, type MobileCaptureState } from './MobileCapturePanel';
 import type { OperatorOwnership } from './mobileSession';
 import { useResolvedLineupImage } from '../desktop/lineupImageStore';
+import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonCatalog';
 import { metaCompGuideToWorkshopLineup } from '../desktop/lineupWorkshopModel';
 import { renderLineupInfographic } from '../desktop/lineupInfographic';
 import { CompCommentsPanel } from '../components/CompCommentsPanel';
@@ -209,7 +210,11 @@ export const MobileGuide = memo(function MobileGuide({
     if (generatingInfographic) return;
     setGeneratingInfographic(true);
     try {
-      const rendered = await renderLineupInfographic(metaCompGuideToWorkshopLineup(comp));
+      const rendered = await renderLineupInfographic(
+        metaCompGuideToWorkshopLineup(comp, undefined, {
+          targetSeasonId: comp.seasonId || (resolveCompSequence(comp.seasonId) === 'seq0' ? 'seq0' : undefined),
+        }),
+      );
       const url = rendered.previewDataUrl;
       mobileInfographicCache.set(comp.id, url);
       onOpenImage(url, comp.title);
@@ -222,7 +227,10 @@ export const MobileGuide = memo(function MobileGuide({
   return <div className="m-guide-page" data-hud-view={hudView} data-tab={tab}>
     <header className="m-workbar m-guide-workbar">
       <button className="m-icon-button" aria-label="返回选择方案" title="返回选择方案" onClick={onBack}><ArrowLeft size={15} /></button>
-      <strong title={comp.title}>{comp.title}</strong>
+      <strong title={comp.title}>
+        {resolveCompSequence(comp.seasonId) !== CURRENT_SEQUENCE_ID ? '[序列0·历史] ' : ''}
+        {comp.title}
+      </strong>
       <div className="m-round-select" ref={pickRef}>
         <button className="m-round-trigger ak-skew-tag" aria-label={`选择回合，当前 R${round}`} aria-expanded={quickPick} onClick={() => setQuickPick(open => !open)}>R{String(round).padStart(2, '0')}/15 <ChevronDown size={12} /></button>
         {quickPick && <div className="m-round-menu" role="group" aria-label="回合快选">{Array.from({ length: 15 }, (_, i) => i + 1).map(value => <button key={value} aria-pressed={round === value} onClick={() => manualRound(value)}>R{value}</button>)}</div>}

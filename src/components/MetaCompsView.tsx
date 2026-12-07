@@ -275,8 +275,12 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
   const pageCount = Math.max(1, Math.ceil(filtered.length / 6));
   const currentPage = Math.min(page, pageCount - 1);
   const activeComp = useMemo(
-    () => allComps.find(comp => comp.id === selectedCompId) || allComps[0] || META_COMPS[0],
-    [allComps, selectedCompId],
+    () => (selectedCompId ? allComps.find(comp => comp.id === selectedCompId) : undefined)
+      || filtered[0]?.comp
+      || allComps.find(comp => resolveCompSequence(comp.seasonId) === CURRENT_SEQUENCE_ID)
+      || allComps[0]
+      || META_COMPS[0],
+    [allComps, filtered, selectedCompId],
   );
   const activeEvaluation = useMemo(
     () => evaluations.find(ev => ev.comp.id === activeComp.id),
@@ -425,8 +429,30 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
       onClick={() => toggle('bannedCovenants', name)}>{banned && <Ban size={11} />}<span>{name}</span></button>;
   })}</div>;
 
+  const switchSequence = useCallback((nextSeq: CompSequenceId) => {
+    setSequence(nextSeq);
+    if (nextSeq === 'seq0') {
+      setSourceFilter(prev => {
+        if (!prev.all && prev.tags.length === 1 && prev.tags[0] === 'online') {
+          return { all: true, tags: [] };
+        }
+        return prev;
+      });
+    } else {
+      setSourceFilter(prev => (prev.all ? { all: false, tags: ['online'] } : prev));
+    }
+  }, []);
   const onlyOnlineSelected = !sourceFilter.all && sourceFilter.tags.length === 1 && sourceFilter.tags[0] === 'online';
   const onlyFavoriteSelected = !sourceFilter.all && sourceFilter.tags.length === 1 && sourceFilter.tags[0] === 'favorite';
+  const seqCounts = useMemo(() => {
+    let seq1 = 0;
+    let seq0 = 0;
+    for (const c of allComps) {
+      if (resolveCompSequence(c.seasonId) === 'seq1') seq1++;
+      else seq0++;
+    }
+    return { seq1, seq0 };
+  }, [allComps]);
   const seq1OnlineCount = useMemo(
     () => (props.plazaComps ?? []).filter(comp => resolveCompSequence(comp.seasonId) === 'seq1').length,
     [props.plazaComps],
@@ -584,10 +610,10 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                 <button
                   type="button"
                   className="d-seq-return-pill"
-                  onClick={() => setSequence(CURRENT_SEQUENCE_ID)}
-                  title="当前正在查看历史序列 0，点击切回当前版本序列 I"
+                  onClick={() => switchSequence(CURRENT_SEQUENCE_ID)}
+                  title="当前正在查看历史序列 0（旧版归档），点击切回当前版本序列 I"
                 >
-                  <span>历史序列 0</span>
+                  <span>历史序列 0 归档</span>
                   <em>切回序列 I</em>
                 </button>
               )}
@@ -679,7 +705,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                             aria-checked={sequence === opt.id}
                             aria-pressed={sequence === opt.id}
                             title={`${opt.label}（${opt.seasonLabel}）`}
-                            onClick={() => setSequence(opt.id)}
+                            onClick={() => switchSequence(opt.id)}
                           >
                             <span>{opt.label}</span>
                             <small className="d-seq-badge">{opt.badge}</small>
@@ -726,12 +752,33 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
             </div>
           </div>
           <div className="d-picker-filter-row">
-            <div className="d-tabs" role="group" aria-label="阵容难度筛选">
-              {['全部', '新手轮椅', '进阶公式', '高难上限'].map(item => (
-                <button key={item} type="button" aria-pressed={difficulty === item} onClick={() => setDifficulty(item)}>
-                  {item}
-                </button>
-              ))}
+            <div className="d-inline" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <div className="d-tabs d-seq-switch-tabs" role="radiogroup" aria-label="版本序列切换">
+                {SEQUENCE_OPTIONS.map(opt => {
+                  const cnt = opt.id === 'seq1' ? seqCounts.seq1 : seqCounts.seq0;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={sequence === opt.id}
+                      aria-pressed={sequence === opt.id}
+                      title={`${opt.label}（${opt.seasonLabel}）：序列 I 与序列 0 严格分池独立展示`}
+                      onClick={() => switchSequence(opt.id)}
+                    >
+                      <span>{opt.label}</span>
+                      <small className="d-seq-count">{cnt}</small>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="d-tabs" role="group" aria-label="阵容难度筛选">
+                {['全部', '新手轮椅', '进阶公式', '高难上限'].map(item => (
+                  <button key={item} type="button" aria-pressed={difficulty === item} onClick={() => setDifficulty(item)}>
+                    {item}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="d-picker-filter-right">
               {(!sourceFilter.all && sourceFilter.tags.includes('local') && !sourceFilter.tags.includes('online')) && (
@@ -815,6 +862,9 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
           >
             <div className="d-card-kicker">
               <span className="d-card-rank-pill">TOP {currentPage * 6 + index + 1} · {comp.difficulty}</span>
+              {resolveCompSequence(comp.seasonId) === 'seq0' && (
+                <em className="w-seq-pill is-seq0" style={{ fontStyle: 'normal' }} title="历史序列 0 归档公式（上个版本留存，部分干员与装备已在当前赛季调整）">序列 0 · 历史</em>
+              )}
               {isCustom && <em className="w-custom-badge" style={{ fontStyle: 'normal' }}>自建</em>}
               {isOnline && <em className="d-online-badge" style={{ fontStyle: 'normal' }}>线上</em>}
               <div className="d-card-kicker-actions">
@@ -925,7 +975,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
                   <button
                     type="button"
                     className="d-button"
-                    onClick={() => setSequence('seq0')}
+                    onClick={() => switchSequence('seq0')}
                   >
                     <span>查看序列 0 历史公式</span>
                   </button>

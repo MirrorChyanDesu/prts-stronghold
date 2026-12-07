@@ -375,13 +375,11 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
     else if (e.deltaY < 0 && round > 1) selectRound(round - 1);
   }, [round, selectRound]);
 
+  const activeSeq = resolveCompSequence(comp.seasonId);
   const switcherCandidates = useMemo(() => {
-    const activeSeq = resolveCompSequence(comp.seasonId);
-    const targetSeq = activeSeq === CURRENT_SEQUENCE_ID ? CURRENT_SEQUENCE_ID : activeSeq;
-    const seqPool = evaluations.filter(ev => resolveCompSequence(ev.comp.seasonId) === targetSeq);
-    const basePool = seqPool.length > 0 ? seqPool : evaluations;
+    const seqPool = evaluations.filter(ev => resolveCompSequence(ev.comp.seasonId) === activeSeq);
     const kw = switcherQuery.trim().toLowerCase();
-    return basePool
+    return seqPool
       .filter(ev => {
         if (!kw) return true;
         return (
@@ -391,7 +389,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
         );
       })
       .sort((a, b) => b.score - a.score);
-  }, [comp.seasonId, evaluations, switcherQuery]);
+  }, [activeSeq, evaluations, switcherQuery]);
 
   const close = useCallback(() => { setDialog(null); setOperator(null); }, []);
   const firstSentence = (value: string) => cleanMd(value).split(/[。；]/)[0];
@@ -413,7 +411,9 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
       shareTimerRef.current = null;
     }
     try {
-      const lineup = metaCompGuideToWorkshopLineup(comp);
+      const lineup = metaCompGuideToWorkshopLineup(comp, undefined, {
+        targetSeasonId: comp.seasonId || (activeSeq === 'seq0' ? 'seq0' : undefined),
+      });
       const { mode, message } = await createPreferredShareCode(lineup);
       let copied = false;
       if (navigator.clipboard?.writeText) {
@@ -446,7 +446,11 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
     setInfographicError('');
     try {
       const { renderLineupInfographic } = await import('./lineupInfographic');
-      const rendered = await renderLineupInfographic(metaCompGuideToWorkshopLineup(comp));
+      const rendered = await renderLineupInfographic(
+        metaCompGuideToWorkshopLineup(comp, undefined, {
+          targetSeasonId: comp.seasonId || (activeSeq === 'seq0' ? 'seq0' : undefined),
+        }),
+      );
       sessionGeneratedInfographicCache.set(targetCompId, rendered.previewDataUrl);
       if (targetCompId !== activeCompIdRef.current) return;
       setGeneratedInfographic(rendered.previewDataUrl);
@@ -466,7 +470,16 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
       {!isPreviewMode && (
         <button data-testid="back-to-ban-select" className="d-button" title="返回列表 (Esc / 鼠标侧键)" onClick={onBack}><ArrowLeft size={15} />返回</button>
       )}
-      <div className="d-guide-title"><h1 title={titleText || '未命名草稿'} className={titleText ? undefined : 'd-guide-placeholder'}>{titleText || '未命名草稿'}</h1></div>
+      <div className="d-guide-title">
+        <h1 title={titleText || '未命名草稿'} className={titleText ? undefined : 'd-guide-placeholder'}>
+          {activeSeq === 'seq0' && (
+            <span className="w-seq-pill is-seq0" style={{ marginRight: 7, verticalAlign: 'middle' }} title="历史序列 0 归档攻略（旧版本留存，部分干员或装备与当前赛季不同）">
+              序列 0 · 历史归档
+            </span>
+          )}
+          {titleText || '未命名草稿'}
+        </h1>
+      </div>
       {!isPreviewMode && (
       <div className="d-comp-switcher-wrap" ref={switcherWrapRef}>
         <button

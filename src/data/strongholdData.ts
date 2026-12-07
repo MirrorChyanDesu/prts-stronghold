@@ -4479,7 +4479,7 @@ export interface TransferItemRecipe {
 }
 
 export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
-  // ==================== Part 1: 5 Core Covenants (Image 2) ====================
+  // ==================== Part 1: 10 Core Covenants (V3_1_1 序列 I 全量校准) ====================
   {
     id: 'trans-ursus',
     category: '核心盟约转职',
@@ -4487,9 +4487,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '乌萨斯呼吸器',
     equipmentTier: 'III',
     targetCovenant: '乌萨斯',
-    freeSourceOperators: ['怒潮凛冬'],
-    bestRecipients: ['暴躁铁皮', '玛恩纳', '史尔特尔'],
-    tacticalNote: '新增转职！配合变形同构体让大丑或玛恩纳直接吃满999层乌萨斯巨额面板。',
+    freeSourceOperators: ['奥尔佳'],
+    bestRecipients: ['玛恩纳', '史尔特尔', '佩佩'],
+    tacticalNote: '抓奥尔佳白送呼吸器（精锐给2件）；配合变形同构体让外援主C直接吃满高乌萨斯巨额面板加成。',
   },
   {
     id: 'trans-iberia',
@@ -4498,9 +4498,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '伊比利亚骨刺刀',
     equipmentTier: 'III',
     targetCovenant: '伊比利亚',
-    freeSourceOperators: ['温蒂', '旅骨'],
+    freeSourceOperators: [],
     bestRecipients: ['史尔特尔', '逻各斯', '烛煌'],
-    tacticalNote: '新增转职！合成后使外援大C融入伊比利亚高身价叠层体系。',
+    tacticalNote: '三阶商店购买底材；合成后使外援大C融入伊比利亚高身价叠层与爆发体系。',
   },
   {
     id: 'trans-leithanien',
@@ -4510,8 +4510,8 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     equipmentTier: 'IV',
     targetCovenant: '莱塔尼亚',
     freeSourceOperators: ['车尔尼'],
-    bestRecipients: ['霍尔海雅', '空弦', '暴躁铁皮', '塞雷娅'],
-    tacticalNote: '新增版本T0转职！抓车尔尼白送2件小鼓，优先合给【霍尔海雅】和【空弦】或【暴躁铁皮】凑齐6莱塔尼亚！',
+    bestRecipients: ['逻各斯', '塞雷娅', '荒芜拉普兰德'],
+    tacticalNote: '抓车尔尼白送小鼓（精锐给2件），合成后给外援核心补齐6莱塔尼亚法伤体系。',
   },
   {
     id: 'trans-yan',
@@ -4520,9 +4520,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '炎国短刀',
     equipmentTier: 'III',
     targetCovenant: '炎',
-    freeSourceOperators: ['砾', '风絮'],
-    bestRecipients: ['涤火杰西卡', '塞雷娅', '暴躁铁皮'],
-    tacticalNote: '抓砾白送炎国短刀，在炎维或炎坚守体系中可贴给涤火杰西卡/塞雷娅凑高炎盟约。',
+    freeSourceOperators: [],
+    bestRecipients: ['塞雷娅', '酒神', '维娜·维多利亚'],
+    tacticalNote: '三阶商店购买底材；在炎维或炎坚守体系中贴给前排或副C凑齐高炎盟约。',
   },
   {
     id: 'trans-sargon',
@@ -4531,12 +4531,10 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '萨尔贡浓茶',
     equipmentTier: 'II',
     targetCovenant: '萨尔贡',
-    freeSourceOperators: ['至简'],
-    bestRecipients: ['霍尔海雅', '玛恩纳', '艾雅法拉'],
-    tacticalNote: '二阶低门槛底材，在萨尔贡异客/佩佩/鸿雪体系中给外援补齐6萨尔贡。',
+    freeSourceOperators: ['异客'],
+    bestRecipients: ['玛恩纳', '塔露拉', '蕾缪安'],
+    tacticalNote: '二阶低门槛底材（异客进入休整期也有概率产出），在萨尔贡佩佩/鸿雪/真言体系中给外援补齐6萨尔贡。',
   },
-
-  // ==================== Part 2: 5 Core Covenants (Image 3) ====================
   {
     id: 'trans-victoria',
     category: '核心盟约转职',
@@ -4544,9 +4542,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '维式重锤',
     equipmentTier: 'I',
     targetCovenant: '维多利亚',
-    freeSourceOperators: ['凯瑟琳', '维娜·维多利亚'],
-    bestRecipients: ['烛煌', '塔露拉', '余', '塞雷娅'],
-    tacticalNote: 'Pith炎维与奥术坚守维核心！1阶商店或抓凯瑟琳即得，合给主C吃满维多利亚与坚守加成！',
+    freeSourceOperators: ['凯瑟琳'],
+    bestRecipients: ['烛煌', '塔露拉', '塞雷娅'],
+    tacticalNote: '1阶商店或抓凯瑟琳即得，合成维多利亚转职给外援主C吃满维多利亚攻防叠层加成。',
   },
   {
     id: 'trans-kjerag',
@@ -4555,9 +4553,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '谢拉格不融冰',
     equipmentTier: 'IV',
     targetCovenant: '谢拉格',
-    freeSourceOperators: ['耶拉', '寒檀'],
-    bestRecipients: ['空弦', '霍尔海雅', '逻各斯'],
-    tacticalNote: '耶拉获得时给不融冰，可给格雷伊或空弦控场，也可用于谢拉格转职。',
+    freeSourceOperators: ['耶拉'],
+    bestRecipients: ['霍尔海雅', '空弦', '逻各斯'],
+    tacticalNote: '抓耶拉白送不融冰（精锐给2件），既可给法系高频干员挂寒冷控场，也可合出谢拉格转职凑齐7谢拉格。',
   },
   {
     id: 'trans-aegir',
@@ -4566,9 +4564,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '阿戈尔重刃',
     equipmentTier: 'III',
     targetCovenant: '阿戈尔',
-    freeSourceOperators: ['安哲拉', '歌蕾蒂娅'],
-    bestRecipients: ['玛恩纳', '水月', '暴躁铁皮'],
-    tacticalNote: '赋予目标阿戈尔盟约，使其融入深海猎人攻速与生命再生体系。',
+    freeSourceOperators: [],
+    bestRecipients: ['玛恩纳', '锏', '史尔特尔'],
+    tacticalNote: '三阶商店购买底材；赋予目标阿戈尔盟约，使其融入深海猎人高额攻速与生命再生体系。',
   },
   {
     id: 'trans-siracusa',
@@ -4577,9 +4575,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '叙拉古正装',
     equipmentTier: 'III',
     targetCovenant: '叙拉古',
-    freeSourceOperators: ['伺夜', '荒芜拉普兰德'],
-    bestRecipients: ['水灯心', '逻各斯', '空弦'],
-    tacticalNote: '赋予目标叙拉古盟约（单件正装也适合挂给水灯心触发装备叠层）。',
+    freeSourceOperators: [],
+    bestRecipients: ['逻各斯', '溯光星源', '玛恩纳'],
+    tacticalNote: '三阶商店购买底材；合成后赋予外援大C叙拉古盟约，补齐6叙拉古高额增伤。',
   },
   {
     id: 'trans-kazimierz',
@@ -4588,12 +4586,12 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '卡西米尔竞技旗',
     equipmentTier: 'IV',
     targetCovenant: '卡西米尔',
-    freeSourceOperators: ['焰尾', '风丸'],
-    bestRecipients: ['暴躁铁皮', '史尔特尔', '森蚺'],
-    tacticalNote: '在六卡西米尔远牙流或森蚺沙砾机中，让大丑/42姐直接享受6卡西米尔部署后30秒内65%攻击力真实伤害！',
+    freeSourceOperators: [],
+    bestRecipients: ['史尔特尔', '隐德来希', '塞雷娅'],
+    tacticalNote: '四阶商店购买底材；在6卡西米尔骑士团体系中让史尔特尔等外援直接享受部署高额真实伤害加成。',
   },
 
-  // ==================== Part 3: 8 Sub-Covenants (Image 4) ====================
+  // ==================== Part 2: 8 Sub-Covenants (V3_1_1 序列 I 全量校准) ====================
   {
     id: 'trans-convergence',
     category: '附加盟约转职',
@@ -4601,9 +4599,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '聚合急救箱',
     equipmentTier: 'II',
     targetCovenant: '聚合',
-    freeSourceOperators: ['风絮'],
-    bestRecipients: ['哈洛德', '塞雷娅', '余', '涤火杰西卡'],
-    tacticalNote: '新增救命转职！Boss战若差1人开2/3聚合，用二阶急救箱合出聚合转职贴给前排或哈洛德！',
+    freeSourceOperators: [],
+    bestRecipients: ['塞雷娅', '烛煌', '塔露拉'],
+    tacticalNote: '二阶商店购买底材；终盘若差1人开高层聚合，可用急救箱合出聚合转职贴给前排或核心。',
   },
   {
     id: 'trans-dexterous',
@@ -4612,9 +4610,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '灵巧涡轮手套',
     equipmentTier: 'II',
     targetCovenant: '灵巧',
-    freeSourceOperators: ['罗比菈塔', '承曦格雷伊'],
-    bestRecipients: ['水灯心', '暴躁铁皮', '逻各斯', '寒檀'],
-    tacticalNote: '新增T0副盟约转职！让水灯心、大丑或逻各斯直接获得高额灵巧技力回复与技能触发增伤！',
+    freeSourceOperators: ['承曦格雷伊'],
+    bestRecipients: ['逻各斯', '烛煌', '引星棘刺'],
+    tacticalNote: '二阶商店或抓承曦格雷伊随机获得；合出灵巧转职让多段技能主C获得高额技力回复与增伤。',
   },
   {
     id: 'trans-precision',
@@ -4624,8 +4622,8 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     equipmentTier: 'III',
     targetCovenant: '精准',
     freeSourceOperators: ['承曦格雷伊'],
-    bestRecipients: ['逻各斯', '艾雅法拉', '暴躁铁皮', '黑键'],
-    tacticalNote: '精奥远分奴流第一神装！合出精准转职贴给【逻各斯】或【艾雅法拉】吃满几百层精准高额暴击！',
+    bestRecipients: ['逻各斯', '荒芜拉普兰德', '引星棘刺'],
+    tacticalNote: '三阶商店或抓承曦格雷伊随机获得；合出精准转职贴给高频输出主C吃满高额暴击乘区。',
   },
   {
     id: 'trans-swift',
@@ -4634,9 +4632,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '迅捷作战粮',
     equipmentTier: 'III',
     targetCovenant: '迅捷',
-    freeSourceOperators: ['伊桑', '乌啾'],
-    bestRecipients: ['寒檀', '鸿雪', '佩佩', '逻各斯'],
-    tacticalNote: '赋予目标迅捷盟约；技能结束时有机会回技力，优先给能反复开技能的核心。',
+    freeSourceOperators: ['卡涅利安'],
+    bestRecipients: ['佩佩', '逻各斯', '艾丽妮'],
+    tacticalNote: '抓卡涅利安白送作战粮（精锐给2件）；赋予目标迅捷盟约，契合高频回转开技能的核心干员。',
   },
   {
     id: 'trans-bastion',
@@ -4645,9 +4643,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '坚守盾牌',
     equipmentTier: 'I',
     targetCovenant: '坚守',
-    freeSourceOperators: ['泡泡', '蛇屠箱'],
-    bestRecipients: ['塞雷娅', '烛煌', '维娜·维多利亚'],
-    tacticalNote: '1阶极易获取！在奥术坚守维或炎坚守体系中让后排大C也享受600+层坚守的巨额生命防御与固定减伤。',
+    freeSourceOperators: [],
+    bestRecipients: ['烛煌', '维娜·维多利亚', '塔露拉'],
+    tacticalNote: '1阶商店极易获取；在坚守维或炎坚守体系中让核心C位同步享受高层坚守的巨额生命防御与减伤。',
   },
   {
     id: 'trans-assault',
@@ -4656,9 +4654,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '突袭手雷',
     equipmentTier: 'III',
     targetCovenant: '突袭',
-    freeSourceOperators: ['奥尔佳', '历阵锐枪芬'],
-    bestRecipients: ['暴躁铁皮', '耀骑士临光', '玛恩纳'],
-    tacticalNote: '赋予目标突袭盟约，契合大丑高频再部署与耀骑士空降爆发。',
+    freeSourceOperators: [],
+    bestRecipients: ['玛恩纳', '锏', '乌尔比安'],
+    tacticalNote: '三阶商店购买底材；赋予目标突袭盟约，契合卡西米尔或快活再部署爆发体系。',
   },
   {
     id: 'trans-unyielding',
@@ -4667,9 +4665,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '不屈弹射器',
     equipmentTier: 'II',
     targetCovenant: '不屈',
-    freeSourceOperators: ['砾', '折桠'],
-    bestRecipients: ['砾', '暴躁铁皮', '玛恩纳'],
-    tacticalNote: '森蚺自动沙砾机核心配件！既可单独给砾加快再部署，也可合成不屈转职给玛恩纳/大丑凑齐3不屈锁血护盾。',
+    freeSourceOperators: [],
+    bestRecipients: ['玛恩纳', '耀骑士临光', '风丸'],
+    tacticalNote: '二阶商店购买底材；在不屈卡西米尔体系中合给玛恩纳等大C凑齐高不屈锁血护盾与残血增伤。',
   },
   {
     id: 'trans-arcane',
@@ -4678,9 +4676,9 @@ export const TRANSFER_ITEM_RECIPES: TransferItemRecipe[] = [
     baseEquipmentName: '奥术法阵',
     equipmentTier: 'III',
     targetCovenant: '奥术',
-    freeSourceOperators: ['慕斯', 'Miss.Christine'],
-    bestRecipients: ['暴躁铁皮', '霍尔海雅', '空弦', '维什戴尔'],
-    tacticalNote: '精奥远与精聚奥莱核心转职！让大丑、空弦或维什戴尔直接获得奥术高额法伤与法穿乘区。',
+    freeSourceOperators: [],
+    bestRecipients: ['耀骑士临光', '纯烬艾雅法拉', '蕾缪安'],
+    tacticalNote: '三阶商店购买底材；在叙拉古奥术或谢拉格奥术体系中赋予外援高额法术增伤乘区。',
   },
 ];
 
