@@ -28,7 +28,7 @@ function compactPath(full: string): string {
 let cachedOverview: StorageOverview | null = null;
 
 function defaultSelectedResidues(next: StorageOverview | null): string[] {
-  if (!next) return [];
+  if (!next || !Array.isArray(next.cDriveResidues)) return [];
   return next.cDriveResidues
     .filter(item => item.canCleanNow && item.category !== 'reports')
     .map(item => item.id);
@@ -217,7 +217,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
     setSelectedResidueIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
   };
 
-  const selectedBytes = (overview?.cDriveResidues ?? [])
+  const selectedBytes = (Array.isArray(overview?.cDriveResidues) ? overview.cDriveResidues : [])
     .filter(item => selectedResidueIds.includes(item.id))
     .reduce((sum, item) => sum + item.bytes, 0);
 
@@ -316,7 +316,7 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
             onClick={() => void handleClearCache()}
           >
             <Sparkles size={13} />
-            <span>{busy === 'cache' ? '清理中…' : `清缓存 (${fmtBytes(overview?.sizes.browserCacheBytes)})`}</span>
+            <span>{busy === 'cache' ? '清理中…' : `清缓存 (${fmtBytes(overview?.sizes?.browserCacheBytes)})`}</span>
           </button>
         </div>
 
@@ -364,8 +364,8 @@ export function StorageManagerPanel({ active = true }: { active?: boolean }) {
             <Trash2 size={14} />
             <h3>C 盘残留清理</h3>
             {overview && (
-              <span className={`d-storage-mgr-pill${overview.cDriveTotalBytes > 0 ? ' is-warn' : ' is-ok'}`}>
-                {overview.cDriveTotalBytes > 0 ? `共 ${fmtBytes(overview.cDriveTotalBytes)}` : '0 B 无残留'}
+              <span className={`d-storage-mgr-pill${(overview.cDriveTotalBytes ?? 0) > 0 ? ' is-warn' : ' is-ok'}`}>
+                {(overview.cDriveTotalBytes ?? 0) > 0 ? `共 ${fmtBytes(overview.cDriveTotalBytes)}` : '0 B 无残留'}
               </span>
             )}
           </div>

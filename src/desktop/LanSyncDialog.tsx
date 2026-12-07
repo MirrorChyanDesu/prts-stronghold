@@ -148,14 +148,16 @@ export function LanSyncDialog({
       : usb?.status === 'error'
         ? 'error'
         : 'idle';
+  const usbDevicesCount = Array.isArray(usb?.devices) ? usb.devices.length : 0;
+  const usbUnauthCount = Array.isArray(usb?.unauthorized) ? usb.unauthorized.length : 0;
   const usbStatusText = !usb
     ? '当前客户端版本未内置自动 USB 隧道检测，可使用下方免调试或手动 ADB 命令直连'
     : usb.status === 'ready'
       ? hasWebCompanion
-        ? `已自动转发 ${usb.devices.length} 台 USB 真机 → 手机浏览器打开 ${usbWebUrl} 或安卓客户端直连`
-        : `已自动转发 ${usb.devices.length} 台 USB 真机 → 手机端点击「填入 USB 直连 ${loopbackTarget}」输入配对码即连`
+        ? `已自动转发 ${usbDevicesCount} 台 USB 真机 → 手机浏览器打开 ${usbWebUrl} 或安卓客户端直连`
+        : `已自动转发 ${usbDevicesCount} 台 USB 真机 → 手机端点击「填入 USB 直连 ${loopbackTarget}」输入配对码即连`
       : usb.status === 'unauthorized'
-        ? `检测到未授权 USB 设备（${usb.unauthorized.length || 1} 台）：请在手机弹窗点击「允许 USB 调试」后重新检测`
+        ? `检测到未授权 USB 设备（${usbUnauthCount || 1} 台）：请在手机弹窗点击「允许 USB 调试」后重新检测`
         : usb.status === 'no-adb'
           ? hasWebCompanion
             ? '未检测到 ADB：可插线开手机「USB 网络共享」后直接扫上方新网段二维码，或手动执行下方命令'
