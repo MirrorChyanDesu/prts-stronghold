@@ -202,6 +202,7 @@ export interface LanSyncState {
   peerCount: number;
   lastSyncAt: number | null;
   error: string;
+  webCompanion?: boolean;
   usbReverse?: LanSyncUsbReverseState;
 }
 export interface LanSyncBridge {
@@ -216,6 +217,7 @@ export interface LanSyncBridge {
     selectedCompId?: string;
     compTitle?: string;
     paceTip?: string;
+    extra?: Record<string, unknown> | null;
   }): Promise<LanSyncState>;
   onState(callback: (state: LanSyncState) => void): () => void;
 }

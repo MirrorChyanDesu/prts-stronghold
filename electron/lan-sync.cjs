@@ -80,21 +80,87 @@ function isPrivateLanIp(rawAddress) {
   return false;
 }
 
-function listLanAddresses() {
-  const interfaces = os.networkInterfaces();
+function listLanAddresses(rawInterfaces = os.networkInterfaces()) {
+  const interfaces = rawInterfaces || {};
   const candidates = [];
   for (const [name, entries] of Object.entries(interfaces)) {
     const lower = name.toLowerCase();
-    const virtualHint = /vmware|vbox|virtual|wsl|hyper-v|vethernet|docker|loopback/.test(lower);
+    const virtualHint = /vmware|vbox|virtual|wsl|hyper-v|vethernet|docker|loopback|clash|mihomo|meta|sing-box|wintun|wireguard|tailscale|zerotier|tap|tun|radmin|hamachi|npcap/.test(lower);
+    const physicalHint = /wlan|wi-fi|wifi|无线|以太网|ethernet|en\d|eth\d/.test(lower);
     for (const entry of entries || []) {
       if (!entry || entry.internal || entry.family !== 'IPv4') continue;
       if (!isPrivateLanIp(entry.address)) continue;
-      const priority = /rndis|usb/.test(lower) ? 0 : virtualHint ? 3 : entry.address.startsWith('192.168.') ? 0 : entry.address.startsWith('10.') ? 1 : 2;
+      const priority = /rndis|usb/.test(lower)
+        ? 0
+        : virtualHint
+          ? 4
+          : entry.address.startsWith('192.168.') && physicalHint
+            ? 0
+            : entry.address.startsWith('192.168.')
+              ? 1
+              : entry.address.startsWith('10.')
+                ? 2
+                : 3;
       candidates.push({ name, address: entry.address, priority });
     }
   }
   candidates.sort((a, b) => a.priority - b.priority || a.address.localeCompare(b.address));
   return [...new Set(candidates.map(item => item.address))];
+}
+
+function isAllowedLanHostHeader(rawHost) {
+  if (rawHost === undefined || rawHost === null || rawHost === '') return true;
+  if (typeof rawHost !== 'string') return false;
+  const trimmed = rawHost.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('[')) {
+    const endBracket = trimmed.indexOf(']');
+    if (endBracket <= 1) return false;
+    const inner = trimmed.slice(1, endBracket).toLowerCase();
+    const rest = trimmed.slice(endBracket + 1);
+    if (rest && !/^:\d{1,5}$/.test(rest)) return false;
+    return inner === '::1' || isPrivateLanIp(inner);
+  }
+  const colon = trimmed.lastIndexOf(':');
+  const hasPort = colon > 0 && /^\d{1,5}$/.test(trimmed.slice(colon + 1));
+  const hostOnly = (hasPort ? trimmed.slice(0, colon) : trimmed).toLowerCase();
+  if (!hostOnly) return false;
+  return hostOnly === 'localhost' || isPrivateLanIp(hostOnly);
+}
+
+const STATIC_MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+};
+
+function resolveWithinRoot(baseDir, relPath) {
+  if (!baseDir || typeof relPath !== 'string' || relPath.includes('\0')) return null;
+  const segments = relPath.split('/').filter(Boolean);
+  if (segments.some(seg => seg === '.' || seg === '..' || seg.startsWith('.') || seg.includes('\\'))) {
+    return null;
+  }
+  const resolved = path.resolve(baseDir, ...segments);
+  const relative = path.relative(baseDir, resolved);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    return null;
+  }
+  return resolved;
 }
 
 async function resolveAdbExecutable(options = {}) {
@@ -148,12 +214,28 @@ function verifyPin(expectedPin, providedPin) {
   return crypto.timingSafeEqual(Buffer.from(cleanExpected, 'utf8'), Buffer.from(cleanProvided, 'utf8'));
 }
 
-function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
+function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDir, options = {} }) {
+  const fallbackDistDir = builtinDistDir || options.builtinDistDir || path.resolve(__dirname, '..', 'dist');
+  const resolveActiveUiDir = typeof getUiRoot === 'function'
+    ? getUiRoot
+    : typeof options.getUiRoot === 'function'
+      ? options.getUiRoot
+      : () => fallbackDistDir;
+  const nowFn = typeof options.now === 'function' ? options.now : Date.now;
+  const peerTtlMs = Number.isFinite(options.peerTtlMs) && options.peerTtlMs > 0 ? options.peerTtlMs : 15_000;
+  const peerSweepIntervalMs = Number.isFinite(options.peerSweepIntervalMs) && options.peerSweepIntervalMs > 0
+    ? options.peerSweepIntervalMs
+    : 5_000;
+  const shouldManageFirewall = Boolean(options.manageFirewall) && (options.platform || process.platform) === 'win32';
+  const firewallRuleName = `PRTS-LanSync-${product?.id === 'telemetry' ? 'Lite' : 'Full'}`;
+  const firewallExecPath = options.execPath || process.execPath;
   let server = null;
   let starting = null;
   let generation = 0;
   let disposed = false;
   let seq = 1;
+  let peerPruneTimer = null;
+  let firewallApplied = false;
   const authFailures = new Map();
   const activePeers = new Map();
 
@@ -173,6 +255,7 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
 
   let state = {
     enabled: false,
+    webCompanion: true,
     port: DEFAULT_LAN_PORT,
     pin: generatePin(),
     addresses: listLanAddresses(),
@@ -239,17 +322,83 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
     }
   }
 
-  function prunePeers(now = Date.now()) {
+  function runNetsh(args) {
+    const exec = options.execFile || execFile;
+    return new Promise((resolve) => {
+      try {
+        exec('netsh.exe', args, { timeout: 4000, windowsHide: true }, (error) => resolve(!error));
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  async function applyFirewallRule(port) {
+    if (!shouldManageFirewall || !firewallExecPath || !Number.isInteger(port) || port <= 0) return;
+    await runNetsh(['advfirewall', 'firewall', 'delete', 'rule', `name=${firewallRuleName}`]);
+    const ok = await runNetsh([
+      'advfirewall', 'firewall', 'add', 'rule',
+      `name=${firewallRuleName}`,
+      'dir=in',
+      'action=allow',
+      'protocol=TCP',
+      `localport=${port}`,
+      `program=${firewallExecPath}`,
+      'remoteip=LocalSubnet,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,100.64.0.0/10',
+      'profile=private,public,domain',
+      'enable=yes',
+    ]);
+    if (ok) firewallApplied = true;
+  }
+
+  function removeFirewallRule() {
+    if (!shouldManageFirewall || !firewallApplied) return Promise.resolve(false);
+    firewallApplied = false;
+    return runNetsh(['advfirewall', 'firewall', 'delete', 'rule', `name=${firewallRuleName}`]);
+  }
+
+  function clearPeerPruneTimer() {
+    if (peerPruneTimer !== null) {
+      clearInterval(peerPruneTimer);
+      peerPruneTimer = null;
+    }
+  }
+
+  function prunePeers(now = nowFn()) {
     for (const [ip, seenAt] of activePeers.entries()) {
-      if (now - seenAt > 15_000) activePeers.delete(ip);
+      if (now - seenAt > peerTtlMs) activePeers.delete(ip);
     }
     return activePeers.size;
+  }
+
+  function ensurePeerPruneTimer() {
+    if (!server || disposed || activePeers.size === 0) {
+      clearPeerPruneTimer();
+      return;
+    }
+    if (peerPruneTimer !== null) return;
+    peerPruneTimer = setInterval(() => {
+      if (!server || disposed) {
+        clearPeerPruneTimer();
+        return;
+      }
+      const before = activePeers.size;
+      prunePeers(nowFn());
+      if (activePeers.size !== before) {
+        publish();
+      }
+      if (activePeers.size === 0) {
+        clearPeerPruneTimer();
+      }
+    }, peerSweepIntervalMs);
+    peerPruneTimer.unref?.();
   }
 
   function publish(patch = {}) {
     state = {
       ...state,
       ...patch,
+      webCompanion: true,
       addresses: listLanAddresses(),
       peerCount: prunePeers(),
     };
@@ -289,16 +438,92 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
     res.end(raw);
   }
 
+  async function readCandidateFile(candidatePath) {
+    if (!candidatePath) return null;
+    try {
+      const st = await fs.promises.stat(candidatePath);
+      if (!st.isFile()) return null;
+      return await fs.promises.readFile(candidatePath);
+    } catch {
+      return null;
+    }
+  }
+
+  async function serveStaticCompanion(req, res, parsedUrl) {
+    let decodedPath;
+    try {
+      decodedPath = decodeURIComponent(parsedUrl.pathname || '/');
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Bad Request' });
+    }
+    if (decodedPath.includes('\0')) {
+      return sendJson(res, 400, { ok: false, error: 'Bad Request' });
+    }
+
+    const isHtmlEntry = decodedPath === '/' || decodedPath === '/index.html' || decodedPath === '/companion' || decodedPath === '/screen';
+    let relCandidates = [isHtmlEntry ? '/index.html' : decodedPath];
+    if (relCandidates[0].toLowerCase() === '/product.json') {
+      return sendJson(res, 404, { ok: false, error: 'Not Found' });
+    }
+    if (decodedPath === '/favicon.ico') {
+      const iconName = product?.faviconFile || (product?.id === 'telemetry' ? 'favicon.svg' : 'app-icon.svg');
+      relCandidates = ['/favicon.ico', `/${iconName}`];
+    }
+
+    const activeRoot = resolveActiveUiDir() || fallbackDistDir;
+    const roots = activeRoot && activeRoot !== fallbackDistDir
+      ? [activeRoot, fallbackDistDir]
+      : [fallbackDistDir];
+
+    let foundBytes = null;
+    let foundExt = '';
+    for (const rel of relCandidates) {
+      const ext = path.extname(rel).toLowerCase();
+      if (!STATIC_MIME_TYPES[ext]) continue;
+      for (const rootDir of roots) {
+        const fullPath = resolveWithinRoot(rootDir, rel);
+        const bytes = await readCandidateFile(fullPath);
+        if (bytes) {
+          foundBytes = bytes;
+          foundExt = ext;
+          break;
+        }
+      }
+      if (foundBytes) break;
+    }
+
+    if (!foundBytes) {
+      return sendJson(res, 404, { ok: false, error: 'Not Found' });
+    }
+
+    let outBuffer = foundBytes;
+    if (isHtmlEntry) {
+      const rawHtml = foundBytes.toString('utf8');
+      const marker = '<script>window.__PRTS_LAN_WEB__=true;</script>';
+      const injected = rawHtml.includes('</head>')
+        ? rawHtml.replace('</head>', `${marker}</head>`)
+        : `${marker}${rawHtml}`;
+      outBuffer = Buffer.from(injected, 'utf8');
+    }
+
+    const contentType = STATIC_MIME_TYPES[foundExt] || 'application/octet-stream';
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Length': String(outBuffer.length),
+      'Cache-Control': isHtmlEntry ? 'no-store' : 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+    } else {
+      res.end(outBuffer);
+    }
+  }
+
   function handleRequest(req, res) {
     const remoteIp = normalizeIpv4(req.socket.remoteAddress || '');
-    if (!isPrivateLanIp(remoteIp)) {
+    if (!isPrivateLanIp(remoteIp) || !isAllowedLanHostHeader(req.headers.host)) {
       return sendJson(res, 403, { ok: false, error: '仅允许同一局域网私有地址访问' });
-    }
-    if (req.method !== 'GET') {
-      return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
-    }
-    if (isRateLimited(remoteIp)) {
-      return sendJson(res, 429, { ok: false, error: '配对码尝试过多，请稍后再试' });
     }
     let parsedUrl;
     try {
@@ -306,15 +531,46 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
     } catch {
       return sendJson(res, 400, { ok: false, error: 'Bad Request' });
     }
+
+    if (!parsedUrl.pathname.startsWith('/api/')) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+      }
+      serveStaticCompanion(req, res, parsedUrl).catch(() => {
+        if (!res.headersSent) {
+          sendJson(res, 500, { ok: false, error: 'Internal Server Error' });
+        } else {
+          try { res.end(); } catch {}
+        }
+      });
+      return;
+    }
+
+    if (req.method !== 'GET') {
+      return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+    }
+    if (isRateLimited(remoteIp)) {
+      return sendJson(res, 429, { ok: false, error: '配对码尝试过多，请稍后再试' });
+    }
     const providedPin = parsedUrl.searchParams.get('pin') || req.headers['x-prts-pin'] || '';
     if (!verifyPin(state.pin, String(providedPin))) {
       recordAuthFailure(remoteIp);
       return sendJson(res, 401, { ok: false, error: '4位配对码不正确' });
     }
     authFailures.delete(remoteIp);
-    const now = Date.now();
-    const prevPeers = activePeers.size;
+    const now = nowFn();
+
+    if (parsedUrl.pathname === '/api/v1/disconnect') {
+      if (activePeers.delete(remoteIp)) {
+        ensurePeerPruneTimer();
+        publish();
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    const prevPeers = prunePeers(now);
     activePeers.set(remoteIp, now);
+    ensurePeerPruneTimer();
 
     if (parsedUrl.pathname === '/api/v1/pair') {
       publish({ lastSyncAt: now });
@@ -347,7 +603,9 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
   function stopServer() {
     generation++;
     starting = null;
+    clearPeerPruneTimer();
     void cleanupUsbReverse();
+    void removeFirewallRule();
     if (!server) return Promise.resolve(publish({ enabled: false, error: '' }));
     const closing = server;
     server = null;
@@ -363,41 +621,50 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
     if (server) return Promise.resolve(publish({ enabled: true }));
     if (starting) return starting;
     const run = ++generation;
-    starting = new Promise(resolve => {
-      const nextServer = http.createServer(handleRequest);
-      nextServer.keepAliveTimeout = 2000;
-      nextServer.headersTimeout = 4000;
-      const tryListen = (portToTry) => {
-        const onError = (err) => {
-          nextServer.removeListener('listening', onListen);
-          if (run !== generation) return resolve(state);
-          if (err && err.code === 'EADDRINUSE' && portToTry !== 0) {
-            tryListen(0);
-            return;
-          }
-          resolve(publish({
-            enabled: false,
-            error: err instanceof Error ? err.message : '无法启动局域网无线副屏端口',
-          }));
+    starting = (async () => {
+      await applyFirewallRule(preferredPort);
+      if (run !== generation || disposed) return state;
+      return await new Promise(resolve => {
+        const nextServer = http.createServer(handleRequest);
+        nextServer.keepAliveTimeout = 2000;
+        nextServer.headersTimeout = 4000;
+        const tryListen = (portToTry) => {
+          const onError = (err) => {
+            nextServer.removeListener('listening', onListen);
+            if (run !== generation) return resolve(state);
+            if (err && err.code === 'EADDRINUSE' && portToTry !== 0) {
+              tryListen(0);
+              return;
+            }
+            void removeFirewallRule();
+            resolve(publish({
+              enabled: false,
+              error: err instanceof Error ? err.message : '无法启动局域网无线副屏端口',
+            }));
+          };
+          const onListen = () => {
+            nextServer.removeListener('error', onError);
+            if (run !== generation || disposed) {
+              nextServer.close();
+              void removeFirewallRule();
+              return resolve(state);
+            }
+            server = nextServer;
+            const addr = nextServer.address();
+            const boundPort = typeof addr === 'object' && addr ? addr.port : portToTry;
+            if (boundPort !== preferredPort) {
+              void applyFirewallRule(boundPort);
+            }
+            resolve(publish({ enabled: true, port: boundPort, error: '',
+              usbReverse: { ...state.usbReverse, status: 'idle', loopbackTarget: `127.0.0.1:${boundPort}`, message: '正在检测 USB 设备' } }));
+            void setupUsbReverse();
+          };
+          nextServer.once('error', onError);
+          nextServer.listen(portToTry, '0.0.0.0', onListen);
         };
-        const onListen = () => {
-          nextServer.removeListener('error', onError);
-          if (run !== generation || disposed) {
-            nextServer.close();
-            return resolve(state);
-          }
-          server = nextServer;
-          const addr = nextServer.address();
-          const boundPort = typeof addr === 'object' && addr ? addr.port : portToTry;
-          resolve(publish({ enabled: true, port: boundPort, error: '',
-            usbReverse: { ...state.usbReverse, status: 'idle', loopbackTarget: `127.0.0.1:${boundPort}`, message: '正在检测 USB 设备' } }));
-          void setupUsbReverse();
-        };
-        nextServer.once('error', onError);
-        nextServer.listen(portToTry, '0.0.0.0', onListen);
-      };
-      tryListen(preferredPort);
-    }).finally(() => { if (run === generation) starting = null; });
+        tryListen(preferredPort);
+      });
+    })().finally(() => { if (run === generation) starting = null; });
     return starting;
   }
 
@@ -475,11 +742,12 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
     ensureMainSender(event);
     return enabled ? startServer() : stopServer();
   });
-  ipcMain.handle('lan-sync-refresh-pin', (event) => {
-    ensureMainSender(event);
-    activePeers.clear();
-    return publish({ pin: generatePin(), peerCount: 0 });
-  });
+    ipcMain.handle('lan-sync-refresh-pin', (event) => {
+      ensureMainSender(event);
+      activePeers.clear();
+      clearPeerPruneTimer();
+      return publish({ pin: generatePin(), peerCount: 0 });
+    });
   ipcMain.handle('lan-sync-guide', (event, guidePatch) => {
     ensureMainSender(event);
     return updateGuideState(guidePatch);
@@ -496,11 +764,13 @@ function installLanSync({ mainWindow, ipcMain, product, options = {} }) {
     dispose() {
       disposed = true;
       generation++;
+      clearPeerPruneTimer();
       if (server) {
         try { server.close(); } catch {}
         server = null;
       }
       void cleanupUsbReverse();
+      void removeFirewallRule();
       activePeers.clear();
     },
   };
@@ -511,6 +781,7 @@ module.exports = {
   MAX_GUIDE_EXTRA_BYTES,
   sanitizeGuideExtra,
   installLanSync,
+  isAllowedLanHostHeader,
   isPrivateLanIp,
   listLanAddresses,
   normalizeIpv4,

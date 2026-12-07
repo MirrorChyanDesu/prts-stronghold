@@ -910,3 +910,89 @@ test('buildHotPatch --mirror-url-base attaches unsigned mirrorUrls cleanly and u
   assert.equal(requests[1].family, 4);
   assert.equal(requests[1].headers.Authorization, undefined);
 });
+
+test('rebuilding a native shell with a new builtinBuildId discards stale same-version UI slots while preserving matching slots', (t) => {
+  const fixture = workspace(t);
+  fs.mkdirSync(fixture.builtinDistDir, { recursive: true });
+  fs.writeFileSync(path.join(fixture.builtinDistDir, 'index.html'), '<h1>builtin v1</h1>');
+  fs.writeFileSync(path.join(fixture.builtinDistDir, 'product.json'), JSON.stringify({ id: productId, builtinBuildId: 'build-aaaa1111' }));
+
+  const slot = fixture.makeSlot('2.1.0-p17');
+  fixture.writeSaved({ activeUi: { ...slot, builtinBuildId: 'build-aaaa1111' } });
+  assert.equal(resolveActiveUiRoot({ ...fixture, productId, nativeVersion }).uiRoot, slot.slotDir);
+
+  // Simulate reinstalling a newly rebuilt 2.1.0 EXE whose built-in dist has a newer builtinBuildId
+  fs.writeFileSync(path.join(fixture.builtinDistDir, 'product.json'), JSON.stringify({ id: productId, builtinBuildId: 'build-bbbb2222' }));
+  const selected = resolveActiveUiRoot({ ...fixture, productId, nativeVersion });
+  assert.equal(selected.uiRoot, fixture.builtinDistDir);
+  assert.equal(selected.activeKind, 'builtin');
+  assert.equal(fixture.getSaved().activeUi, undefined);
+});
+
+test('builtinMinUiByNative prevents newly rebuilt same-version base shell from downgrading to older online patches while accepting newer patches', async (t) => {
+  const fixture = workspace(t);
+  fs.mkdirSync(fixture.builtinDistDir, { recursive: true });
+  fs.writeFileSync(path.join(fixture.builtinDistDir, 'index.html'), '<h1>builtin 2.1.0 post-p17</h1>');
+  fs.writeFileSync(path.join(fixture.builtinDistDir, 'product.json'), JSON.stringify({
+    id: productId,
+    builtinBuildId: 'build-post-p17',
+    desktop: { builtinMinUiByNative: { [nativeVersion]: '2.1.0-p17' } },
+  }));
+
+  // Even if a slot <= 2.1.0-p17 bears the matching builtinBuildId, validSlot rejects it
+  const staleSlot = fixture.makeSlot('2.1.0-p17');
+  fixture.writeSaved({ activeUi: { ...staleSlot, builtinBuildId: 'build-post-p17' } });
+  const boot = resolveActiveUiRoot({ ...fixture, productId, nativeVersion });
+  assert.equal(boot.activeKind, 'builtin');
+  assert.equal(boot.uiRoot, fixture.builtinDistDir);
+
+  const oldPatchBytes = createZipBuffer([
+    { name: 'index.html', data: '<h1>old p17</h1>' },
+    { name: 'product.json', data: JSON.stringify({ id: productId }) },
+  ]);
+  const newPatchBytes = createZipBuffer([
+    { name: 'index.html', data: '<h1>new p18</h1>' },
+    { name: 'product.json', data: JSON.stringify({ id: productId }) },
+  ]);
+  let servedUi = signEntry('ui', '2.1.0-p17', oldPatchBytes);
+
+  const manager = createHotUpdateManager({
+    product: { id: productId },
+    userDataDir: fixture.userDataDir,
+    builtinDistDir: fixture.builtinDistDir,
+    nativeVersion,
+    publicKeyPem,
+    manifestUrl: `${origin}/v1/manifest.json`,
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.includes('/v1/manifest.json')) {
+        return new Response(JSON.stringify({ schemaVersion: 1, product: productId, ui: servedUi, native: null, data: null }), { status: 200 });
+      }
+      if (u.endsWith('/2.1.0-p18')) {
+        return new Response(newPatchBytes, { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
+    },
+    relaunchApp: () => {},
+  });
+  t.after(() => manager.dispose());
+
+  // 1. Live manifest serving 2.1.0-p17 must NOT be reported as an available update
+  const checkOld = await manager.checkForUpdates();
+  assert.equal(checkOld.status, 'up-to-date');
+  assert.equal(checkOld.availableUi, null);
+
+  // 2. When 2.1.0-p18 is published later, it IS detected, staged, and accepted on restart
+  servedUi = signEntry('ui', '2.1.0-p18', newPatchBytes);
+  const checkNew = await manager.checkForUpdates();
+  assert.equal(checkNew.status, 'available');
+  assert.equal(checkNew.availableUi?.version, '2.1.0-p18');
+
+  const staged = await manager.downloadAndStageUi();
+  assert.equal(staged.status, 'ready-to-restart');
+  assert.equal(staged.stagedUiVersion, '2.1.0-p18');
+
+  const restarted = resolveActiveUiRoot({ ...fixture, productId, nativeVersion });
+  assert.equal(restarted.activeKind, 'pending');
+  assert.equal(restarted.uiVersion, '2.1.0-p18');
+});

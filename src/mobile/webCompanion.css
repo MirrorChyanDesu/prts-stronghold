@@ -1,0 +1,489 @@
+/* 青逝痕 Tenkinoko 制作 */
+/* Browser-Native Wireless Tactical Secondary Screen (iPhone / iPad / Android Web) */
+
+.wc-pair-root {
+  height: 100vh;
+  height: 100dvh;
+  width: 100%;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  padding:
+    max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  background: var(--tt-canvas, var(--bg-canvas, #0b0d11));
+  color: var(--tt-text, var(--text-primary, #eef2f7));
+  font-family: var(--font-sans, "MiSans", sans-serif);
+  overflow-y: auto;
+}
+
+.wc-pair-card {
+  width: min(520px, 100%);
+  box-sizing: border-box;
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--tt-line, var(--border-hairline, #263140));
+  border-top: 3px solid var(--tt-accent, var(--accent-endfield, #ffe600));
+  background: var(--tt-surface, var(--bg-surface, #11151d));
+  border-radius: 3px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+}
+
+.wc-pair-root[data-product="telemetry"] .wc-pair-card {
+  border-top-color: #22d3ee;
+}
+
+.wc-pair-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wc-pair-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wc-pair-chip {
+  flex: none;
+  padding: 3px 8px;
+  background: var(--tt-accent, #ffe600);
+  color: var(--tt-accent-fg, #0b0c0e);
+  font: 800 13px/1.2 var(--font-mono);
+  letter-spacing: 0.06em;
+  border-radius: 2px;
+}
+
+.wc-pair-root[data-product="telemetry"] .wc-pair-chip {
+  background: #22d3ee;
+  color: #061318;
+}
+
+.wc-pair-brand h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.wc-pair-brand small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--tt-text-sec, #94a3b8);
+}
+
+.wc-host-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--tt-line, #2a3444);
+  background: var(--tt-elevated, #161c26);
+  color: var(--tt-info, #38bdf8);
+  border-radius: 2px;
+  font: 650 11.5px/1.3 var(--font-mono);
+}
+
+.wc-connecting-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 14px;
+  border: 1px solid var(--tt-line, #273244);
+  background: var(--tt-elevated, #151b24);
+  border-radius: 2px;
+}
+
+.wc-connecting-box strong {
+  display: block;
+  font-size: 13.5px;
+}
+
+.wc-connecting-box small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--tt-text-sec, #94a3b8);
+}
+
+.wc-pulse-icon {
+  flex: none;
+  color: var(--tt-accent, #ffe600);
+  animation: wc-pulse 1.3s ease-in-out infinite;
+}
+
+@keyframes wc-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.92); }
+}
+
+.wc-pair-form {
+  display: grid;
+  gap: 10px;
+}
+
+.wc-pin-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.wc-pin-label small {
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--tt-text-sec, #94a3b8);
+}
+
+.wc-pin-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wc-pin-input {
+  flex: 1 1 150px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--tt-line, #303c4e);
+  background: var(--tt-canvas, #0b0e14);
+  color: var(--tt-accent, #ffe600);
+  border-radius: 2px;
+  font: 800 22px/1 var(--font-mono);
+  letter-spacing: 0.28em;
+  text-align: center;
+}
+
+.wc-pin-input::placeholder {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.wc-pin-input:focus {
+  outline: 2px solid var(--tt-accent, #ffe600);
+  outline-offset: -1px;
+}
+
+.wc-connect-btn {
+  flex: 1 1 160px;
+  min-height: 44px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--tt-accent, #ffe600);
+  background: var(--tt-accent, #ffe600);
+  color: var(--tt-accent-fg, #0b0d11);
+  border-radius: 2px;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wc-pair-root[data-product="telemetry"] .wc-connect-btn {
+  border-color: #22d3ee;
+  background: #22d3ee;
+  color: #061318;
+}
+
+.wc-connect-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.wc-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  border-left: 3px solid #ef4444;
+  background: rgba(127, 29, 29, 0.24);
+  color: #fecaca;
+  font-size: 12px;
+  line-height: 1.45;
+  border-radius: 2px;
+}
+
+.wc-error-banner svg {
+  flex: none;
+}
+
+.wc-error-banner span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wc-retry-inline {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  background: rgba(239, 68, 68, 0.2);
+  color: #fff1f2;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.wc-tips-grid {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--tt-line, #263140);
+}
+
+.wc-tip-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--tt-text-sec, #94a3b8);
+}
+
+.wc-tip-item svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--tt-accent, #ebd65c);
+}
+
+.wc-tip-item strong {
+  color: var(--tt-text, #e2e8f0);
+}
+
+.wc-pair-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--tt-line, #232d3b);
+}
+
+.wc-foot-themes,
+.wc-foot-fonts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.wc-mini-theme,
+.wc-mini-font {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--tt-line, #2a3444);
+  background: var(--tt-elevated, #151b24);
+  color: var(--tt-text-sec, #94a3b8);
+  font-size: 11px;
+  font-weight: 650;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.wc-mini-theme.is-current,
+.wc-mini-font.is-current {
+  border-color: var(--tt-accent, #d8bf4b);
+  color: var(--tt-text, #f8fafc);
+  background: var(--tt-accent-soft, rgba(216, 191, 75, 0.14));
+}
+
+/* Appearance Popover inside Live MobileSecondScreen */
+@media (max-width: 760px) {
+  .wc-appear-label {
+    display: none;
+  }
+  .wc-appear-trigger {
+    padding: 0 7px;
+  }
+}
+
+.wc-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(4, 7, 13, 0.72);
+}
+
+.wc-appear-sheet {
+  width: min(440px, 100%);
+  max-height: 86dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  border: 1px solid var(--tt-line, #2d3848);
+  border-radius: 4px;
+  background: var(--tt-surface, #11161f);
+  color: var(--tt-text, #e2e8f0);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+.wc-appear-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--tt-line, #242d3a);
+  background: var(--tt-elevated, #161d28);
+}
+
+.wc-appear-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.wc-appear-body {
+  padding: 12px;
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+}
+
+.wc-appear-group {
+  display: grid;
+  gap: 7px;
+}
+
+.wc-appear-group > small,
+.wc-appear-group-head > small {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--tt-text-sec, #94a3b8);
+}
+
+.wc-appear-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wc-follow-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--tt-line, #2d3848);
+  background: var(--tt-elevated, #151c27);
+  color: var(--tt-text-sec, #94a3b8);
+  font-size: 11px;
+  font-weight: 650;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.wc-follow-chip.is-active {
+  border-color: var(--tt-accent, #d8bf4b);
+  color: var(--tt-accent, #ebd65c);
+}
+
+.wc-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wc-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--tt-line, #2b3545);
+  background: var(--tt-elevated, #151b24);
+  color: var(--tt-text, #dce4ee);
+  font-size: 12px;
+  font-weight: 650;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.wc-theme-btn.is-current {
+  border-color: var(--tt-accent, #d8bf4b);
+  background: var(--tt-accent-soft, rgba(216, 191, 75, 0.14));
+}
+
+.wc-font-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wc-font-btn {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--tt-line, #2b3545);
+  background: var(--tt-elevated, #151b24);
+  color: var(--tt-text, #dce4ee);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.wc-font-btn strong {
+  font-size: 12px;
+}
+
+.wc-font-btn small {
+  font-size: 10.5px;
+  color: var(--tt-text-sec, #94a3b8);
+  font-family: var(--font-mono);
+}
+
+.wc-font-btn.is-current {
+  border-color: var(--tt-accent, #d8bf4b);
+  background: var(--tt-accent-soft, rgba(216, 191, 75, 0.14));
+}
+
+/* Closure theme accents for WebCompanionApp pairing card */
+html[data-theme="closure"] .wc-pair-root {
+  background: #080b24;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .wc-pair-card,
+html[data-theme="closure"] .wc-appear-sheet {
+  background: #0e1338;
+  border-color: #3647b8;
+  border-top-color: #1cf2ff;
+}
+html[data-theme="closure"] .wc-pair-chip,
+html[data-theme="closure"] .wc-connect-btn {
+  background: #1cf2ff;
+  border-color: #7df9ff;
+  color: #081026;
+}
+html[data-theme="closure"] .wc-pin-input {
+  background: #090d29;
+  border-color: #3b4ec8;
+  color: #1cf2ff;
+}

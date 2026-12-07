@@ -1,0 +1,339 @@
+// 青逝痕 Tenkinoko 制作
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { META_COMPS } from '../data/strongholdData';
+import type { LanSyncBridge, LanSyncState } from '../desktop/battleReports';
+import { getLanSyncMenuPresentation, LanSyncDialog } from '../desktop/LanSyncDialog';
+import {
+  buildLanCompanionUrl,
+  buildSlimCompSnapshot,
+  extractInitialWebPin,
+  normalizePinDigits,
+  parseLanCompanionInput,
+  pickSelectedLanIp,
+  readGuideExtraComp,
+  readGuideExtraTheme,
+} from './webCompanionModel';
+
+test('buildLanCompanionUrl and parseLanCompanionInput handle multi-NIC IPs, schemes, and PIN extraction', () => {
+  assert.equal(buildLanCompanionUrl('192.168.124.65', 39527, '4829'), 'http://192.168.124.65:39527/?pin=4829');
+  assert.equal(buildLanCompanionUrl('192.168.5.50:39527', 39527, '0042'), 'http://192.168.5.50:39527/?pin=0042');
+  assert.equal(buildLanCompanionUrl('http://127.0.0.1:39527/foo', 39527, 'bad'), 'http://127.0.0.1:39527/');
+
+  assert.deepEqual(parseLanCompanionInput('http://192.168.124.65:39527/?pin=4829'), {
+    hostPort: '192.168.124.65:39527',
+    pin: '4829',
+  });
+  assert.deepEqual(parseLanCompanionInput('192.168.5.50:39527/?p=0731'), {
+    hostPort: '192.168.5.50:39527',
+    pin: '0731',
+  });
+  assert.deepEqual(parseLanCompanionInput('192.168.1.10:39527'), {
+    hostPort: '192.168.1.10:39527',
+    pin: '',
+  });
+  assert.deepEqual(parseLanCompanionInput('192.168.1.10'), {
+    hostPort: '192.168.1.10:39527',
+    pin: '',
+  });
+  assert.deepEqual(parseLanCompanionInput('无线副屏直连链接：http://192.168.124.65:39527/?pin=4829。'), {
+    hostPort: '192.168.124.65:39527',
+    pin: '4829',
+  });
+  assert.equal(parseLanCompanionInput(''), null);
+  assert.equal(parseLanCompanionInput('192.168.1.10:99999'), null);
+});
+
+test('extractInitialWebPin prioritizes URL query over hash over sessionStorage and validates 4 digits', () => {
+  assert.equal(normalizePinDigits('4829'), '4829');
+  assert.equal(normalizePinDigits('482'), '');
+  assert.equal(extractInitialWebPin('?pin=4829', '#pin=1111', '2222'), '4829');
+  assert.equal(extractInitialWebPin('?companion=1', '#pin=3141', '2222'), '3141');
+  assert.equal(extractInitialWebPin('?companion=1', '#9087', '2222'), '9087');
+  assert.equal(extractInitialWebPin('', '', '6543'), '6543');
+  assert.equal(extractInitialWebPin('?pin=abc', '#bad', '99'), '');
+});
+
+test('pickSelectedLanIp preserves user selection across refreshes and falls back cleanly when NIC disappears', () => {
+  const nics = ['192.168.124.65', '192.168.5.50'];
+  assert.equal(pickSelectedLanIp(nics, '192.168.5.50'), '192.168.5.50');
+  assert.equal(pickSelectedLanIp(nics, '10.0.0.5'), '192.168.124.65');
+  assert.equal(pickSelectedLanIp([], '192.168.5.50'), '');
+});
+
+test('buildSlimCompSnapshot strips heavy image data URLs and stays under 16 KB guide.extra budget', () => {
+  const base = META_COMPS[0];
+  const bloated = {
+    ...base,
+    id: 'custom-seq1-test',
+    title: '工坊自建六炎双核测试阵',
+    imageUrl: `data:image/png;base64,${'A'.repeat(250_000)}`,
+    secondaryImageUrl: `data:image/png;base64,${'B'.repeat(250_000)}`,
+    strategistTip: '超长攻略提示'.repeat(120),
+  };
+  const slim = buildSlimCompSnapshot(bloated);
+  assert.equal(slim.imageUrl, '');
+  assert.equal(slim.secondaryImageUrl, undefined);
+  const serialized = JSON.stringify({ theme: 'closure', activeComp: slim });
+  assert.ok(Buffer.byteLength(serialized, 'utf8') < 16 * 1024);
+
+  const guidePayload = { extra: { theme: 'closure', activeComp: slim } };
+  assert.equal(readGuideExtraTheme(guidePayload), 'closure');
+  assert.equal(readGuideExtraTheme({ extra: { theme: 'unknown' } }), null);
+  const parsedComp = readGuideExtraComp(guidePayload);
+  assert.equal(parsedComp?.id, 'custom-seq1-test');
+  assert.equal(parsedComp?.title, '工坊自建六炎双核测试阵');
+  assert.ok((parsedComp?.phases.length ?? 0) > 0);
+
+  // Pathological worst-case 6-phase dense Chinese comp must also stay strictly under 16 KB
+  const maximalUnicode = {
+    ...base,
+    id: 'workshop-maximal-6phase',
+    title: '重'.repeat(80),
+    subtitle: '副'.repeat(80),
+    strategist: '策'.repeat(40),
+    strategistTip: '思'.repeat(400),
+    coreHighlight: '核'.repeat(300),
+    covenants: Array.from({ length: 8 }, () => '盟'.repeat(24)),
+    equipmentTips: Array.from({ length: 6 }, () => '装'.repeat(150)),
+    phases: Array.from({ length: 6 }, (_, idx) => ({
+      phaseName: `阶段${idx + 1}${'名'.repeat(40)}`,
+      rounds: 'R1-R15',
+      shopTier: 'VI本成型',
+      covenantTarget: '标'.repeat(60),
+      fieldOperators: Array.from({ length: 12 }, () => ({
+        name: '干'.repeat(24),
+        tier: 'VI',
+        role: '职'.repeat(36),
+        note: '注'.repeat(48),
+      })),
+      benchOperators: Array.from({ length: 10 }, () => ({
+        name: '备'.repeat(24),
+        tier: 'V',
+        note: '替'.repeat(36),
+      })),
+      keyActions: Array.from({ length: 4 }, () => '动'.repeat(80)),
+    })),
+    roundPace: Array.from({ length: 15 }, (_, i) => ({
+      round: i + 1,
+      tier: 6,
+      action: '节'.repeat(200),
+    })),
+  };
+  const ultraSlim = buildSlimCompSnapshot(maximalUnicode);
+  const ultraBytes = Buffer.byteLength(JSON.stringify({ theme: 'protocol', activeComp: ultraSlim }), 'utf8');
+  assert.ok(ultraBytes < 16 * 1024, `expected worst-case guide.extra (${ultraBytes} B) < 16384 B`);
+});
+
+test('getLanSyncMenuPresentation gates QR/no-install menu copy strictly on Boolean(state?.webCompanion)', () => {
+  assert.deepEqual(getLanSyncMenuPresentation(null), {
+    label: '局域网无线副屏',
+    meta: '未开启',
+    isLive: false,
+  });
+  assert.deepEqual(getLanSyncMenuPresentation({ enabled: false, peerCount: 0 }), {
+    label: '局域网无线副屏',
+    meta: '未开启',
+    isLive: false,
+  });
+  assert.deepEqual(getLanSyncMenuPresentation({ enabled: false, peerCount: 0, webCompanion: false }), {
+    label: '局域网无线副屏',
+    meta: '未开启',
+    isLive: false,
+  });
+  assert.deepEqual(getLanSyncMenuPresentation({ enabled: true, peerCount: 2 }), {
+    label: '局域网无线副屏',
+    meta: '已连 2 台',
+    isLive: true,
+  });
+  assert.deepEqual(getLanSyncMenuPresentation({ enabled: false, peerCount: 0, webCompanion: true }), {
+    label: '无线战术副屏（扫码免装）',
+    meta: '二维码',
+    isLive: false,
+  });
+  assert.deepEqual(getLanSyncMenuPresentation({ enabled: true, peerCount: 3, webCompanion: true }), {
+    label: '无线战术副屏（扫码免装）',
+    meta: '已连 3 台',
+    isLive: true,
+  });
+});
+
+test('LanSyncDialog renders classic Android IP+PIN UI on legacy v3.0.1 shell (!state.webCompanion) and offline QR UI on 3.1.2+ shell (state.webCompanion === true)', () => {
+  const noopState: LanSyncState = {
+    enabled: false,
+    port: 39527,
+    pin: '4829',
+    addresses: ['192.168.124.65', '192.168.5.50'],
+    peerCount: 0,
+    lastSyncAt: null,
+    error: '',
+  };
+  const stubApi: LanSyncBridge = {
+    getState: async () => noopState,
+    setEnabled: async () => noopState,
+    refreshPin: async () => noopState,
+    setupUsbReverse: async () => noopState,
+    syncGuide: async () => noopState,
+    onState: () => () => {},
+  };
+
+  assert.equal(
+    renderToStaticMarkup(createElement(LanSyncDialog, { open: false, state: { ...noopState, webCompanion: true }, api: stubApi, onClose: () => {} })),
+    '',
+  );
+
+  // 1. Legacy v3.0.1 native shell (webCompanion omitted / false): zero QR SVG, zero web-companion copy
+  const forbiddenLegacyTokens = [
+    'd-lan-qr-svg',
+    'd-lan-qr-col',
+    'd-lan-qr-plate',
+    'd-lan-qr-placeholder',
+    'role="radiogroup"',
+    '扫码',
+    '二维码',
+    '免装',
+    '网页',
+    '浏览器',
+    'iPhone',
+    'iPad',
+    '?pin=',
+  ];
+
+  for (const webCompanion of [undefined, false] as const) {
+    for (const productMode of ['full', 'telemetry'] as const) {
+      const legacyIdleHtml = renderToStaticMarkup(
+        createElement(LanSyncDialog, {
+          open: true,
+          productMode,
+          state: {
+            ...noopState,
+            webCompanion,
+            enabled: false,
+            usbReverse: {
+              adbAvailable: false,
+              status: 'no-adb',
+              devices: [],
+              unauthorized: [],
+              loopbackTarget: '127.0.0.1:39527',
+              message: '未找到 ADB',
+            },
+          },
+          api: stubApi,
+          onClose: () => {},
+        }),
+      );
+      assert.ok(legacyIdleHtml.includes('无线战术副屏 · PC ↔ 安卓局域网 / USB 直连'));
+      assert.ok(legacyIdleHtml.includes('d-lan-pair-card is-legacy'));
+      assert.ok(legacyIdleHtml.includes('本机内网地址（任选其一填入手机端）'));
+      assert.ok(legacyIdleHtml.includes('192.168.124.65:39527'));
+      assert.ok(legacyIdleHtml.includes('192.168.5.50:39527'));
+      assert.ok(legacyIdleHtml.includes('4829'));
+      assert.ok(legacyIdleHtml.includes('在手机端打开「无线副屏同步」填入'));
+      for (const token of forbiddenLegacyTokens) {
+        assert.equal(legacyIdleHtml.includes(token), false, `legacy idle (${String(webCompanion)}/${productMode}) leaked "${token}"`);
+      }
+
+      const legacyLiveUsbHtml = renderToStaticMarkup(
+        createElement(LanSyncDialog, {
+          open: true,
+          productMode,
+          state: {
+            ...noopState,
+            webCompanion,
+            enabled: true,
+            peerCount: 1,
+            usbReverse: {
+              adbAvailable: true,
+              status: 'ready',
+              devices: ['SERIAL01'],
+              unauthorized: [],
+              loopbackTarget: '127.0.0.1:39527',
+              message: 'USB 转发已就绪',
+            },
+          },
+          api: stubApi,
+          onClose: () => {},
+        }),
+      );
+      assert.ok(legacyLiveUsbHtml.includes('手机与电脑连接同一 Wi-Fi 后输入下方地址与 4 位配对码'));
+      assert.ok(legacyLiveUsbHtml.includes('手机端点击「填入 USB 直连 127.0.0.1:39527」输入配对码即连'));
+      assert.equal(legacyLiveUsbHtml.includes('127.0.0.1:39527 (USB)'), false);
+      for (const token of forbiddenLegacyTokens) {
+        assert.equal(legacyLiveUsbHtml.includes(token), false, `legacy live (${String(webCompanion)}/${productMode}) leaked "${token}"`);
+      }
+    }
+  }
+
+  // Legacy shell with empty LAN addresses falls back cleanly
+  const legacyNoNicHtml = renderToStaticMarkup(
+    createElement(LanSyncDialog, {
+      open: true,
+      state: { ...noopState, addresses: [], enabled: true },
+      api: stubApi,
+      onClose: () => {},
+    }),
+  );
+  assert.ok(legacyNoNicHtml.includes('未检测到局域网 IPv4，可使用下方 USB 数据线直连'));
+  for (const token of forbiddenLegacyTokens) {
+    assert.equal(legacyNoNicHtml.includes(token), false, `legacy empty-NIC leaked "${token}"`);
+  }
+
+  // 2. New 3.1.2+ native shell (webCompanion === true): renders built-in offline QR code & subnet switcher
+  const newIdleHtml = renderToStaticMarkup(
+    createElement(LanSyncDialog, {
+      open: true,
+      state: { ...noopState, webCompanion: true, enabled: false },
+      api: stubApi,
+      onClose: () => {},
+    }),
+  );
+  assert.ok(newIdleHtml.includes('无线战术副屏 · 手机 / iPad 扫码免装网页直连'));
+  assert.ok(newIdleHtml.includes('d-lan-qr-placeholder'));
+  assert.ok(newIdleHtml.includes('自动生成离线直连二维码'));
+  assert.ok(newIdleHtml.includes('role="radiogroup"'));
+  assert.ok(newIdleHtml.includes('扫码免填 · 安卓 App 手连可用'));
+
+  const newLiveHtml = renderToStaticMarkup(
+    createElement(LanSyncDialog, {
+      open: true,
+      state: {
+        ...noopState,
+        webCompanion: true,
+        enabled: true,
+        peerCount: 2,
+        usbReverse: {
+          adbAvailable: true,
+          status: 'ready',
+          devices: ['SERIAL01'],
+          unauthorized: [],
+          loopbackTarget: '127.0.0.1:39527',
+          message: 'USB 转发已就绪',
+        },
+      },
+      api: stubApi,
+      onClose: () => {},
+    }),
+  );
+  assert.ok(newLiveHtml.includes('d-lan-qr-svg'));
+  assert.ok(newLiveHtml.includes('aria-label="无线战术副屏网页直连二维码：http://192.168.124.65:39527/?pin=4829"'));
+  assert.ok(newLiveHtml.includes('相机 / 微信扫码免装直连'));
+  assert.ok(newLiveHtml.includes('复制网页链接'));
+  assert.ok(newLiveHtml.includes('127.0.0.1:39527 (USB)'));
+  assert.ok(newLiveHtml.includes('http://127.0.0.1:39527/?pin=4829'));
+
+  // New shell with empty LAN addresses and no USB shows empty QR placeholder without throwing
+  const newEmptyNicHtml = renderToStaticMarkup(
+    createElement(LanSyncDialog, {
+      open: true,
+      productMode: 'telemetry',
+      state: { ...noopState, webCompanion: true, enabled: true, addresses: [] },
+      api: stubApi,
+      onClose: () => {},
+    }),
+  );
+  assert.ok(newEmptyNicHtml.includes('d-lan-qr-placeholder is-empty'));
+  assert.ok(newEmptyNicHtml.includes('实时战报副屏'));
+  assert.equal(newEmptyNicHtml.includes('开局 Ban'), false);
+});

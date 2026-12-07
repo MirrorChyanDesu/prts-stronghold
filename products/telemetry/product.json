@@ -34,7 +34,10 @@
     "workerName": "Telemetry-Worker",
     "workerRuntimeDir": "work/windows-telemetry/runtime/Telemetry-Worker",
     "splashTitle": "PRTS Stronghold Lite · 卫戍战报仪",
-    "splashAccent": "#22D3EE"
+    "splashAccent": "#22D3EE",
+    "builtinMinUiByNative": {
+      "3.1.2": "3.1.2-p15"
+    }
   },
   "android": {
     "package": "com.stronghold.telemetry",

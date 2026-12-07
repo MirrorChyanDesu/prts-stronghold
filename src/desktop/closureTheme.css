@@ -1997,6 +1997,43 @@ html[data-theme="closure"] .d-lan-pair-card {
   background: #0c1032;
   border-color: #3647b8;
 }
+html[data-theme="closure"] .d-lan-qr-col {
+  border-color: rgba(91, 110, 225, 0.45);
+}
+html[data-theme="closure"] .d-lan-qr-caption,
+html[data-theme="closure"] .d-lan-pin-sub {
+  color: #b7c8ff;
+}
+html[data-theme="closure"] .d-lan-qr-placeholder {
+  background: #12184a;
+  border-color: #4659d4;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-lan-qr-placeholder:hover:not(:disabled):not(.is-empty) {
+  border-color: #1cf2ff;
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-lan-addr-row {
+  background: #111744;
+  border-color: #3343b0;
+}
+html[data-theme="closure"] .d-lan-addr-row.is-selected {
+  border-color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.11);
+}
+html[data-theme="closure"] .d-lan-addr-row.is-selected .d-lan-addr-dot {
+  border-color: #1cf2ff;
+  background: #1cf2ff;
+}
+html[data-theme="closure"] .d-lan-addr-badge {
+  border-color: #3b4ec8;
+  color: #b7c8ff;
+}
+html[data-theme="closure"] .d-lan-addr-badge.is-active {
+  border-color: rgba(28, 242, 255, 0.65);
+  background: rgba(28, 242, 255, 0.16);
+  color: #7df9ff;
+}
 html[data-theme="closure"] .d-lan-addr-code,
 html[data-theme="closure"] .d-lan-usb-icon,
 html[data-theme="closure"] .d-lan-step-tag.is-secondary {

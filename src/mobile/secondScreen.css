@@ -21,7 +21,7 @@
   justify-content: space-between;
   gap: 8px;
   height: 40px;
-  padding: 0 10px;
+  padding: 0 max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
   background: #10141b;
   border-bottom: 1px solid #242c38;
   border-top: 2px solid #d8bf4b;
@@ -270,7 +270,7 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 8px 10px 12px;
+  padding: 8px max(10px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   overscroll-behavior: contain;
 }
 

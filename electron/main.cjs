@@ -766,8 +766,15 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         getHudWindow: () => hudOverlay?.getWindow?.() || null,
       })
     : null;
-  const lanSync = process.platform === 'win32' && product.mode === 'full'
-    ? installLanSync({ mainWindow, ipcMain, product })
+  const lanSync = process.platform === 'win32'
+    ? installLanSync({
+        mainWindow,
+        ipcMain,
+        product,
+        getUiRoot: () => hotUpdate.getUiRoot(),
+        builtinDistDir,
+        options: { manageFirewall: true },
+      })
     : null;
   const battleReports = process.platform === 'win32'
     ? installBattleReports({

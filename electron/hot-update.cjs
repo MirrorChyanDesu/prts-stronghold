@@ -177,10 +177,29 @@ function isUiForProduct(dir, productId) {
   }
 }
 
-function validSlot(entry, slotsDir, productId, nativeVersion) {
+function readBuiltinMeta(builtinDistDir, nativeVersion) {
+  if (!builtinDistDir) return { builtinBuildId: null, builtinMinUiVersion: null };
+  const manifest = readJsonObject(path.join(builtinDistDir, 'product.json'));
+  const builtinBuildId = typeof manifest?.builtinBuildId === 'string' && manifest.builtinBuildId.trim()
+    ? manifest.builtinBuildId.trim()
+    : null;
+  const floorMap = manifest?.builtinMinUiByNative || manifest?.desktop?.builtinMinUiByNative;
+  const rawFloor = nativeVersion && floorMap && typeof floorMap === 'object' ? floorMap[nativeVersion] : null;
+  let builtinMinUiVersion = null;
+  if (typeof rawFloor === 'string' && VERSION.test(rawFloor)) {
+    try {
+      if (compareVersions(rawFloor, nativeVersion) >= 0) builtinMinUiVersion = rawFloor;
+    } catch {}
+  }
+  return { builtinBuildId, builtinMinUiVersion };
+}
+
+function validSlot(entry, slotsDir, productId, nativeVersion, builtinBuildId = null, builtinMinUiVersion = null) {
   if (!entry || entry.nativeVersion !== nativeVersion) return null;
+  if (builtinBuildId && entry.builtinBuildId !== builtinBuildId) return null;
   try {
     compareVersions(entry.version, entry.version);
+    if (builtinMinUiVersion && compareVersions(entry.version, builtinMinUiVersion) <= 0) return null;
     const candidate = path.resolve(slotsDir, entry.slotDir);
     const relative = path.relative(slotsDir, candidate);
     if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
@@ -196,18 +215,19 @@ function validSlot(entry, slotsDir, productId, nativeVersion) {
 function resolveActiveUiRoot({ userDataDir, builtinDistDir, productId, nativeVersion }) {
   const stateFile = path.join(userDataDir, 'hot-update', 'state.json');
   const slotsDir = path.join(userDataDir, 'hot-update', 'slots');
+  const { builtinBuildId, builtinMinUiVersion } = readBuiltinMeta(builtinDistDir, nativeVersion);
   const state = readJsonObject(stateFile) || {};
   let changed = false;
   let rolledBack = false;
-  const pendingRoot = validSlot(state.pendingUi, slotsDir, productId, nativeVersion);
-  const stableRoot = validSlot(state.activeUi, slotsDir, productId, nativeVersion);
+  const pendingRoot = validSlot(state.pendingUi, slotsDir, productId, nativeVersion, builtinBuildId, builtinMinUiVersion);
+  const stableRoot = validSlot(state.activeUi, slotsDir, productId, nativeVersion, builtinBuildId, builtinMinUiVersion);
   for (const [key, root] of [['pendingUi', pendingRoot], ['activeUi', stableRoot]]) {
     if (state[key] && !root) {
       delete state[key];
       changed = true;
     }
   }
-  if (state.previousUi && !validSlot(state.previousUi, slotsDir, productId, nativeVersion)) {
+  if (state.previousUi && !validSlot(state.previousUi, slotsDir, productId, nativeVersion, builtinBuildId, builtinMinUiVersion)) {
     delete state.previousUi;
     changed = true;
   }
@@ -304,6 +324,7 @@ function createHotUpdateManager({
   const slotsDir = path.join(root, 'slots');
   const dataDir = path.join(root, 'data');
   const selection = { userDataDir, builtinDistDir, productId: product.id, nativeVersion };
+  const { builtinBuildId, builtinMinUiVersion } = readBuiltinMeta(builtinDistDir, nativeVersion);
   let current = resolveActiveUiRoot(selection);
   let state = readJsonObject(stateFile) || {};
   const lifetime = new AbortController();
@@ -333,7 +354,7 @@ function createHotUpdateManager({
   }
 
   function getPublicState() {
-    const previousRoot = validSlot(state.previousUi, slotsDir, product.id, nativeVersion);
+    const previousRoot = validSlot(state.previousUi, slotsDir, product.id, nativeVersion, builtinBuildId, builtinMinUiVersion);
     return {
       nativeVersion, uiVersion: current.uiVersion, activeKind: current.activeKind, ...update,
       lastRollbackReason: state.lastRollbackReason ?? null,
@@ -688,7 +709,13 @@ function createHotUpdateManager({
       const { ui, native, data } = manifest;
       update.lastCheckedAt = new Date().toISOString();
       const staged = state.pendingUi?.version;
-      const effective = staged && compareVersions(staged, current.uiVersion) > 0 ? staged : current.uiVersion;
+      let effective = current.uiVersion;
+      if (builtinMinUiVersion && compareVersions(builtinMinUiVersion, effective) > 0) {
+        effective = builtinMinUiVersion;
+      }
+      if (staged && compareVersions(staged, effective) > 0) {
+        effective = staged;
+      }
       update.availableUi = validPatch(ui, 'ui') && compareVersions(ui.version, effective) > 0 ? ui : null;
       update.nativeUpdate = null;
       if (native && (!native.product || native.product === product.id) && allowed(native.downloadUrl)) {
@@ -727,7 +754,16 @@ function createHotUpdateManager({
       try {
         extractSafeZip(zip, slotDir);
         if (!isUiForProduct(slotDir, product.id)) throw new Error('Invalid UI patch product or entry point');
-        save({ ...state, pendingUi: { slotDir, nativeVersion, version: entry.version, failures: 0 } });
+        save({
+          ...state,
+          pendingUi: {
+            slotDir,
+            nativeVersion,
+            ...(builtinBuildId ? { builtinBuildId } : {}),
+            version: entry.version,
+            failures: 0,
+          },
+        });
       } catch (error) {
         fs.rmSync(slotDir, { recursive: true, force: true });
         throw error;
@@ -780,11 +816,11 @@ function createHotUpdateManager({
   }
 
   function applyAndRestart() {
-    if (current.activeKind !== 'pending' && validSlot(state.pendingUi, slotsDir, product.id, nativeVersion)) return relaunchApp();
+    if (current.activeKind !== 'pending' && validSlot(state.pendingUi, slotsDir, product.id, nativeVersion, builtinBuildId, builtinMinUiVersion)) return relaunchApp();
   }
 
   function rollbackToPrevious() {
-    const previousRoot = validSlot(state.previousUi, slotsDir, product.id, nativeVersion);
+    const previousRoot = validSlot(state.previousUi, slotsDir, product.id, nativeVersion, builtinBuildId, builtinMinUiVersion);
     if (!previousRoot) return rollbackToBuiltin();
     const { pendingUi, activeUi, previousUi, ...rest } = state;
     const restored = { ...previousUi, status: 'stable', failures: 0 };

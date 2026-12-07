@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useMemo, useState } from 'react';
-import { FileDown, Hourglass, ImageDown } from 'lucide-react';
+import { Eye, FileDown, Hourglass, ImageDown } from 'lucide-react';
 import { DesktopDialog } from './DesktopDialog';
 import { renderBattleReportHtml } from './battleReportDocument';
 import { inlineUsedFontSlicesInCss, renderBattleReportPng } from './battleReportImage';
@@ -15,8 +15,20 @@ function download(blob: Blob, filename: string) {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
   link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error || new Error('Failed to read PNG blob'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 function keepInlinedFontFacesOnly(cssText: string): string {
@@ -68,10 +80,22 @@ export function BattleReportExportDialog({ report, onClose }: { report: ReportSu
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [mobilePngDataUrl, setMobilePngDataUrl] = useState('');
+  const isWebBrowser = typeof window !== 'undefined' && !window.electronAPI;
+  useEffect(() => {
+    setMobilePngDataUrl('');
+  }, [previewHtml]);
   const saveImage = async () => {
     setBusy(true);
     setError('');
-    try { download(await renderBattleReportPng(previewHtml), `${report.filename}.png`); }
+    try {
+      const pngBlob = await renderBattleReportPng(previewHtml);
+      if (isWebBrowser) {
+        const dataUrl = await blobToDataUrl(pngBlob);
+        if (dataUrl) setMobilePngDataUrl(dataUrl);
+      }
+      download(pngBlob, `${report.filename}.png`);
+    }
     catch (err) {
       console.error('[PRTS Export PNG]', err);
       setError('长图未能生成，请重试或下载文档。');
@@ -101,10 +125,26 @@ export function BattleReportExportDialog({ report, onClose }: { report: ReportSu
         <button type="button" className="d-button" title="下载离线 HTML 文档"
           onClick={() => void saveHtml()}>
           <FileDown size={15} />下载文档</button>
+        {mobilePngDataUrl && (
+          <button type="button" className="d-button" onClick={() => setMobilePngDataUrl('')}>
+            <Eye size={15} />返回交互预览
+          </button>
+        )}
+        {mobilePngDataUrl && (
+          <span className="d-export-save-tip" role="status">
+            长图已就绪：如微信或浏览器未弹出下载，请直接长按下方图片保存到相册或转发
+          </span>
+        )}
         {error && <span role="alert">{error}</span>}
       </div>
       <div className="d-export-preview">
-        <iframe title="战报 HTML 视觉预览" srcDoc={previewHtml} sandbox="allow-same-origin" />
+        {mobilePngDataUrl ? (
+          <div className="d-export-png-scroll">
+            <img className="d-export-png-img" src={mobilePngDataUrl} alt={`${report.filename}.png（长按保存图片）`} />
+          </div>
+        ) : (
+          <iframe title="战报 HTML 视觉预览" srcDoc={previewHtml} sandbox="allow-same-origin" />
+        )}
       </div>
     </div>
   </DesktopDialog>;

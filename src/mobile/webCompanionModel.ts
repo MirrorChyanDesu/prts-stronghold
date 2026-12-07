@@ -1,0 +1,177 @@
+// 青逝痕 Tenkinoko 制作
+import type { DesktopThemeId } from '../desktop/desktopTheme';
+import type { MetaCompGuide } from '../data/strongholdData';
+import { isTerminalThemeId } from '../shared/terminalThemes';
+
+export const DEFAULT_COMPANION_PORT = 39527;
+const MAX_EXTRA_SAFE_BYTES = 14 * 1024;
+
+export function normalizePinDigits(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const digits = raw.replace(/\D/g, '').slice(0, 4);
+  return digits.length === 4 ? digits : '';
+}
+
+export function buildLanCompanionUrl(host: string, port = DEFAULT_COMPANION_PORT, pin = ''): string {
+  const cleanHost = String(host || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '');
+  const safeHost = cleanHost || '127.0.0.1';
+  const safePort = Number.isInteger(port) && port >= 1 && port <= 65535 ? port : DEFAULT_COMPANION_PORT;
+  const cleanPin = normalizePinDigits(pin);
+  return cleanPin
+    ? `http://${safeHost}:${safePort}/?pin=${cleanPin}`
+    : `http://${safeHost}:${safePort}/`;
+}
+
+export function parseLanCompanionInput(raw: string): { hostPort: string; pin: string } | null {
+  let trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+
+  const embeddedUrl = trimmed.match(/https?:\/\/[^\s\u3000"'<>]+/i);
+  if (embeddedUrl) {
+    trimmed = embeddedUrl[0];
+  }
+  trimmed = trimmed.replace(/[。，、；！）\]】]+$/g, '').trim();
+  if (!trimmed) return null;
+
+  if (/^https?:\/\//i.test(trimmed) || trimmed.includes('/') || trimmed.includes('?')) {
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+    try {
+      const parsed = new URL(withScheme);
+      const hostname = parsed.hostname.trim();
+      if (!hostname) return null;
+      const port = parsed.port ? Number(parsed.port) : DEFAULT_COMPANION_PORT;
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+      const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+      const pin = normalizePinDigits(
+        parsed.searchParams.get('pin')
+        || parsed.searchParams.get('p')
+        || hashParams.get('pin')
+        || '',
+      );
+      return {
+        hostPort: `${hostname}:${port}`,
+        pin,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  const colon = trimmed.lastIndexOf(':');
+  const hostPart = colon > 0 ? trimmed.slice(0, colon).trim() : trimmed;
+  const portPart = colon > 0 ? Number(trimmed.slice(colon + 1).trim()) : DEFAULT_COMPANION_PORT;
+  if (!hostPart || !Number.isInteger(portPart) || portPart < 1 || portPart > 65535) return null;
+  return {
+    hostPort: `${hostPart}:${portPart}`,
+    pin: '',
+  };
+}
+
+export function extractInitialWebPin(
+  search: string,
+  hash = '',
+  storedPin?: string | null,
+): string {
+  const sp = new URLSearchParams(search || '');
+  const fromQuery = normalizePinDigits(sp.get('pin') || sp.get('p') || '');
+  if (fromQuery) return fromQuery;
+
+  const cleanHash = String(hash || '').replace(/^#/, '').trim();
+  if (cleanHash) {
+    const directHashPin = normalizePinDigits(cleanHash);
+    if (directHashPin && /^\d{4}$/.test(cleanHash)) return directHashPin;
+    const hp = new URLSearchParams(cleanHash);
+    const fromHash = normalizePinDigits(hp.get('pin') || hp.get('p') || '');
+    if (fromHash) return fromHash;
+  }
+
+  return normalizePinDigits(storedPin || '');
+}
+
+export function pickSelectedLanIp(addresses: readonly string[], preferredIp: string): string {
+  if (!addresses.length) return '';
+  if (preferredIp && addresses.includes(preferredIp)) return preferredIp;
+  return addresses[0];
+}
+
+export function buildSlimCompSnapshot(comp: MetaCompGuide): MetaCompGuide {
+  const build = (tier: 'normal' | 'compact' | 'ultra'): MetaCompGuide => {
+    const compact = tier !== 'normal';
+    const ultra = tier === 'ultra';
+    return {
+      id: String(comp.id || '').slice(0, 80),
+      title: String(comp.title || '').slice(0, 80),
+      subtitle: String(comp.subtitle || '').slice(0, ultra ? 24 : compact ? 40 : 80),
+      difficulty: comp.difficulty === '新手轮椅' || comp.difficulty === '高难上限' ? comp.difficulty : '进阶公式',
+      strategist: String(comp.strategist || '').slice(0, 40),
+      strategistTip: String(comp.strategistTip || '').slice(0, ultra ? 80 : compact ? 160 : 320),
+      covenants: (comp.covenants ?? []).slice(0, 8).map(c => String(c).slice(0, 24)),
+      imageUrl: '',
+      ...(comp.seasonId ? { seasonId: String(comp.seasonId).slice(0, 24) } : {}),
+      ...(comp.banPolicy
+        ? {
+            banPolicy: {
+              ...(comp.banPolicy.strictCoreOnly !== undefined ? { strictCoreOnly: Boolean(comp.banPolicy.strictCoreOnly) } : {}),
+              ...(comp.banPolicy.criticalOperators ? { criticalOperators: comp.banPolicy.criticalOperators.slice(0, 16).map(x => String(x).slice(0, 24)) } : {}),
+              ...(comp.banPolicy.coreCovenants ? { coreCovenants: comp.banPolicy.coreCovenants.slice(0, 8).map(x => String(x).slice(0, 24)) } : {}),
+            },
+          }
+        : {}),
+      coreHighlight: String(comp.coreHighlight || '').slice(0, ultra ? 60 : compact ? 140 : 260),
+      equipmentTips: (comp.equipmentTips ?? []).slice(0, ultra ? 3 : compact ? 4 : 6).map(t => String(t).slice(0, ultra ? 40 : compact ? 80 : 140)),
+      phases: (comp.phases ?? []).slice(0, 6).map(p => ({
+        phaseName: String(p.phaseName || '').slice(0, ultra ? 20 : 40),
+        rounds: String(p.rounds || '').slice(0, 20),
+        shopTier: String(p.shopTier || '').slice(0, 12),
+        covenantTarget: String(p.covenantTarget || '').slice(0, ultra ? 28 : 60),
+        fieldOperators: (p.fieldOperators ?? []).slice(0, ultra ? 9 : 12).map(op => ({
+          name: String(op.name || '').slice(0, ultra ? 12 : 24),
+          tier: String(op.tier || 'I').slice(0, 6),
+          role: String(op.role || '').slice(0, ultra ? 8 : compact ? 16 : 36),
+          ...(op.note && !compact ? { note: String(op.note).slice(0, 48) } : {}),
+        })),
+        benchOperators: (p.benchOperators ?? []).slice(0, ultra ? 4 : 10).map(op => ({
+          name: String(op.name || '').slice(0, ultra ? 12 : 24),
+          tier: String(op.tier || 'I').slice(0, 6),
+          note: compact ? '' : String(op.note || '').slice(0, 36),
+        })),
+        keyActions: compact ? [] : (p.keyActions ?? []).slice(0, 4).map(a => String(a).slice(0, 80)),
+      })),
+      roundPace: (comp.roundPace ?? []).slice(0, 15).map(rp => ({
+        round: Math.max(1, Math.min(15, Math.trunc(Number(rp.round) || 1))),
+        tier: Math.max(1, Math.min(6, Math.trunc(Number(rp.tier) || 1))),
+        action: String(rp.action || '').slice(0, ultra ? 36 : compact ? 90 : 180),
+      })),
+    };
+  };
+
+  const enc = new TextEncoder();
+  const normal = build('normal');
+  if (enc.encode(JSON.stringify(normal)).byteLength <= MAX_EXTRA_SAFE_BYTES) return normal;
+  const compact = build('compact');
+  if (enc.encode(JSON.stringify(compact)).byteLength <= MAX_EXTRA_SAFE_BYTES) return compact;
+  return build('ultra');
+}
+
+export function readGuideExtraTheme(guide: unknown): DesktopThemeId | null {
+  const extra = (guide as { extra?: { theme?: unknown } } | undefined)?.extra;
+  const raw = extra?.theme;
+  return isTerminalThemeId(raw) ? raw : null;
+}
+
+export function readGuideExtraComp(guide: unknown): MetaCompGuide | null {
+  const raw = (guide as { extra?: { activeComp?: unknown } } | undefined)?.extra?.activeComp;
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || !obj.id || typeof obj.title !== 'string' || !obj.title) {
+    return null;
+  }
+  if (!Array.isArray(obj.phases) || obj.phases.length === 0 || !Array.isArray(obj.roundPace)) {
+    return null;
+  }
+  return buildSlimCompSnapshot(obj as unknown as MetaCompGuide);
+}

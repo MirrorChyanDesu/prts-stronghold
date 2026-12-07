@@ -1,30 +1,80 @@
 // 青逝痕 Tenkinoko 制作
-import { useState } from 'react';
-import { Check, Copy, RefreshCw, Smartphone, Usb, Wifi } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Check, Copy, Link2, QrCode, RefreshCw, Smartphone, Usb, Wifi } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
+import { buildLanCompanionUrl, pickSelectedLanIp } from '../mobile/webCompanionModel';
+import { encodeQrCode, renderQrSvgPath } from '../shared/qrCode';
 import { DesktopDialog } from './DesktopDialog';
 import type { LanSyncBridge, LanSyncState } from './battleReports';
+
+export function getLanSyncMenuPresentation(
+  state?: Pick<LanSyncState, 'enabled' | 'peerCount' | 'webCompanion'> | null,
+): { label: string; meta: string; isLive: boolean } {
+  const hasWebCompanion = Boolean(state?.webCompanion);
+  const isLive = Boolean(state?.enabled);
+  return {
+    label: hasWebCompanion ? '无线战术副屏（扫码免装）' : '局域网无线副屏',
+    meta: isLive ? `已连 ${state?.peerCount ?? 0} 台` : hasWebCompanion ? '二维码' : '未开启',
+    isLive,
+  };
+}
 
 export function LanSyncDialog({
   open,
   state,
   api,
   onClose,
+  productMode = PRODUCT_BRAND.mode,
 }: {
   open: boolean;
   state: LanSyncState;
   api: LanSyncBridge;
   onClose(): void;
+  productMode?: 'full' | 'telemetry';
 }) {
   const [busy, setBusy] = useState(false);
   const [usbBusy, setUsbBusy] = useState(false);
   const [copied, setCopied] = useState('');
+  const [preferredIp, setPreferredIp] = useState('');
+
+  const hasWebCompanion = Boolean(state.webCompanion);
+
+  const qrCandidates = useMemo(() => {
+    const list = [...state.addresses];
+    if (hasWebCompanion && state.usbReverse?.status === 'ready' && !list.includes('127.0.0.1')) {
+      list.push('127.0.0.1');
+    }
+    return list;
+  }, [hasWebCompanion, state.addresses, state.usbReverse?.status]);
+
+  const selectedIp = useMemo(
+    () => pickSelectedLanIp(qrCandidates, preferredIp),
+    [qrCandidates, preferredIp],
+  );
+
+  const companionUrl = useMemo(
+    () => (hasWebCompanion && selectedIp ? buildLanCompanionUrl(selectedIp, state.port, state.pin) : ''),
+    [hasWebCompanion, selectedIp, state.port, state.pin],
+  );
+
+  const qrRender = useMemo(() => {
+    if (!hasWebCompanion || !state.enabled || !companionUrl) return null;
+    try {
+      const matrix = encodeQrCode(companionUrl, 'M');
+      return renderQrSvgPath(matrix.modules, 4);
+    } catch {
+      return null;
+    }
+  }, [hasWebCompanion, state.enabled, companionUrl]);
 
   if (!open) return null;
 
-  const primaryHost = state.addresses[0] ? `${state.addresses[0]}:${state.port}` : `127.0.0.1:${state.port}`;
+  const isTelemetryProduct = productMode === 'telemetry';
+  const primaryHost = selectedIp ? `${selectedIp}:${state.port}` : `127.0.0.1:${state.port}`;
+  const legacyPrimaryHost = state.addresses[0] ? `${state.addresses[0]}:${state.port}` : `127.0.0.1:${state.port}`;
   const usb = state.usbReverse;
   const loopbackTarget = usb?.loopbackTarget || `127.0.0.1:${state.port}`;
+  const usbWebUrl = buildLanCompanionUrl('127.0.0.1', state.port, state.pin);
   const adbReverseCmd = `adb reverse tcp:${state.port} tcp:${state.port}`;
 
   const toggle = async () => {
@@ -80,22 +130,36 @@ export function LanSyncDialog({
   const usbStatusText = !usb
     ? '当前客户端版本未内置自动 USB 隧道检测，可使用下方免调试或手动 ADB 命令直连'
     : usb.status === 'ready'
-      ? `已自动转发 ${usb.devices.length} 台 USB 真机 → 手机端点击「填入 USB 直连 ${loopbackTarget}」输入配对码即连`
+      ? hasWebCompanion
+        ? `已自动转发 ${usb.devices.length} 台 USB 真机 → 手机浏览器打开 ${usbWebUrl} 或安卓客户端直连`
+        : `已自动转发 ${usb.devices.length} 台 USB 真机 → 手机端点击「填入 USB 直连 ${loopbackTarget}」输入配对码即连`
       : usb.status === 'unauthorized'
         ? `检测到未授权 USB 设备（${usb.unauthorized.length || 1} 台）：请在手机弹窗点击「允许 USB 调试」后重新检测`
         : usb.status === 'no-adb'
-          ? '未检测到 ADB：可插线开手机「USB 网络共享」免调试直连，或安装 ADB 后执行下方命令'
+          ? hasWebCompanion
+            ? '未检测到 ADB：可插线开手机「USB 网络共享」后直接扫上方新网段二维码，或手动执行下方命令'
+            : '未检测到 ADB：可插线开手机「USB 网络共享」免调试直连，或安装 ADB 后执行下方命令'
           : usb.status === 'error'
             ? (usb.message || 'USB 转发失败，请重新插拔数据线后再试')
             : usb.status === 'no-device'
               ? '未发现已开启 USB 调试的手机；请确认数据线支持传输且已打开「USB 调试」'
               : (usb.message || '开启广播后将自动探测并打通 USB 调试手机隧道');
 
+  const dialogTitle = hasWebCompanion
+    ? '无线战术副屏 · 手机 / iPad 扫码免装网页直连 & USB'
+    : '无线战术副屏 · PC ↔ 安卓局域网 / USB 直连';
+
   return (
-    <DesktopDialog open={open} title="无线战术副屏 · PC ↔ 安卓局域网 / USB 直连" onClose={onClose}>
+    <DesktopDialog open={open} title={dialogTitle} onClose={onClose}>
       <div className="d-lan-dialog">
         <p className="d-muted d-lan-intro">
-          免 Root 将手机或平板变为 {PRODUCT_BRAND.shortName} 实体战术副屏：电脑全屏打游戏无需切窗，手机实时镜像开局 Ban、自动跟打回合、同步干员算力榜，并支持战报一键存入手机相册。数据仅在家庭/内网或 USB 隧道传输，绝不出公网。
+          {hasWebCompanion
+            ? isTelemetryProduct
+              ? `支持 iPhone / iPad / 安卓手机相机或微信直接扫码，免装软件从浏览器秒开 ${PRODUCT_BRAND.shortName} 实时战报副屏（同步四席血量兜底、牌库概率、出怪预告与首领/干员伤害，支持导出战报长图），同时兼容安卓客户端与 USB 直连。数据仅在局域网或 USB 传输，绝不出公网。`
+              : `支持 iPhone / iPad / 安卓手机相机或微信直接扫码，免装软件从浏览器秒开 ${PRODUCT_BRAND.shortName} 实时战术副屏（同步开局 Ban、回合跟打、牌库概率、四席血量兜底与干员伤害，支持导出战报长图），同时兼容安卓客户端与 USB 直连。数据仅在局域网或 USB 传输，绝不出公网。`
+            : isTelemetryProduct
+              ? `免 Root 将手机或平板变为 ${PRODUCT_BRAND.shortName} 实体战报副屏：电脑全屏打游戏无需切窗，安卓客户端实时同步四席血量兜底、牌库概率、出怪预告与干员伤害，并支持战报一键存入手机相册。数据仅在家庭/内网或 USB 隧道传输，绝不出公网。`
+              : `免 Root 将手机或平板变为 ${PRODUCT_BRAND.shortName} 实体战术副屏：电脑全屏打游戏无需切窗，手机实时镜像开局 Ban、自动跟打回合、同步干员算力榜，并支持战报一键存入手机相册。数据仅在家庭/内网或 USB 隧道传输，绝不出公网。`}
         </p>
 
         <div className={`d-lan-status-card${state.enabled ? ' is-live' : ''}`}>
@@ -105,7 +169,13 @@ export function LanSyncDialog({
               {state.enabled ? `局域网广播运行中（已连 ${state.peerCount} 台设备）` : '局域网广播未开启'}
             </strong>
             <small className="d-muted">
-              {state.enabled ? '手机与电脑连接同一 Wi-Fi 后输入下方地址与 4 位配对码' : '点击右侧开启本机内网配对通道'}
+              {hasWebCompanion
+                ? state.enabled
+                  ? '手机 / iPad 与电脑连同一 Wi-Fi 后，直接扫下方二维码即可免输 IP 和配对码秒连'
+                  : '点击右侧开启广播，立即生成内置离线直连二维码'
+                : state.enabled
+                  ? '手机与电脑连接同一 Wi-Fi 后输入下方地址与 4 位配对码'
+                  : '点击右侧开启本机内网配对通道'}
             </small>
           </div>
           <button
@@ -120,41 +190,153 @@ export function LanSyncDialog({
 
         {state.error && <p className="d-warning d-lan-error">{state.error}</p>}
 
-        <div className="d-lan-pair-card">
-          <div className="d-lan-addr-col">
-            <span className="d-muted d-lan-addr-label">本机内网地址（任选其一填入手机端）</span>
-            {state.addresses.length > 0 ? (
-              state.addresses.map(ip => {
-                const target = `${ip}:${state.port}`;
-                return (
-                  <div key={ip} className="d-lan-addr-row">
-                    <code className="d-lan-addr-code">{target}</code>
-                    <button
-                      type="button"
-                      className="d-button d-small"
-                      onClick={() => void copyText(target, target)}
+        {hasWebCompanion ? (
+          <div className="d-lan-pair-card">
+            <div className="d-lan-qr-col">
+              {state.enabled && qrRender ? (
+                <>
+                  <div className="d-lan-qr-plate" title={companionUrl}>
+                    <svg
+                      className="d-lan-qr-svg"
+                      viewBox={`0 0 ${qrRender.viewBoxSize} ${qrRender.viewBoxSize}`}
+                      shapeRendering="crispEdges"
+                      role="img"
+                      aria-label={`无线战术副屏网页直连二维码：${companionUrl}`}
                     >
-                      {copied === target ? <Check size={12} /> : <Copy size={12} />}
-                      {copied === target ? '已复制' : '复制'}
-                    </button>
+                      <rect width={qrRender.viewBoxSize} height={qrRender.viewBoxSize} fill="#ffffff" />
+                      <path d={qrRender.pathData} fill="#090c12" />
+                    </svg>
                   </div>
-                );
-              })
-            ) : (
-              <span className="d-muted">未检测到局域网 IPv4，可使用下方 USB 数据线直连</span>
-            )}
-          </div>
+                  <span className="d-lan-qr-caption">相机 / 微信扫码免装直连</span>
+                  <button
+                    type="button"
+                    className="d-button d-small d-lan-copy-url-btn"
+                    onClick={() => void copyText(companionUrl, 'qr-url')}
+                    title={companionUrl}
+                  >
+                    {copied === 'qr-url' ? <Check size={11} /> : <Link2 size={11} />}
+                    {copied === 'qr-url' ? '已复制链接' : '复制网页链接'}
+                  </button>
+                </>
+              ) : !state.enabled ? (
+                <button
+                  type="button"
+                  className="d-lan-qr-placeholder"
+                  disabled={busy}
+                  onClick={() => void toggle()}
+                >
+                  <QrCode size={30} />
+                  <strong>点击开启无线副屏</strong>
+                  <small>自动生成离线直连二维码</small>
+                </button>
+              ) : (
+                <div className="d-lan-qr-placeholder is-empty">
+                  <QrCode size={28} />
+                  <strong>未检测到局域网 IPv4</strong>
+                  <small>请连 Wi-Fi 或用下方 USB</small>
+                </div>
+              )}
+            </div>
 
-          <div className="d-lan-pin-box">
-            <span className="d-lan-pin-label">4 位安全配对码</span>
-            <strong className="d-lan-pin-code">
-              {state.pin}
-            </strong>
-            <button type="button" className="d-button d-small" disabled={busy} onClick={() => void refreshPin()}>
-              <RefreshCw size={11} />换码
-            </button>
+            <div className="d-lan-right-col">
+              <div className="d-lan-addr-col">
+                <span className="d-muted d-lan-addr-label">
+                  {qrCandidates.length > 1
+                    ? '检测到多个可用入口（点选切换二维码网段 · 若扫不上请换另一网段）'
+                    : '本机局域网地址（已自动写入左侧二维码）'}
+                </span>
+                {qrCandidates.length > 0 ? (
+                  <div className="d-lan-addr-list" role="radiogroup" aria-label="选择二维码对应的本机局域网地址">
+                    {qrCandidates.map(ip => {
+                      const target = `${ip}:${state.port}`;
+                      const isUsbLoopback = ip === '127.0.0.1';
+                      const isSelected = ip === selectedIp;
+                      return (
+                        <div key={ip} className={`d-lan-addr-row${isSelected ? ' is-selected' : ''}`}>
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            className="d-lan-addr-pick"
+                            onClick={() => setPreferredIp(ip)}
+                            title={isSelected ? `当前二维码使用 ${target}` : `切换二维码至 ${target}`}
+                          >
+                            <span className="d-lan-addr-dot" aria-hidden="true" />
+                            <code className="d-lan-addr-code">{isUsbLoopback ? `${target} (USB)` : target}</code>
+                            <span className={`d-lan-addr-badge${isSelected ? ' is-active' : ''}`}>
+                              {isSelected ? '当前码' : '切换'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="d-button d-small"
+                            onClick={() => void copyText(target, target)}
+                            title={`复制地址 ${target}`}
+                          >
+                            {copied === target ? <Check size={11} /> : <Copy size={11} />}
+                            {copied === target ? '已复制' : '复制'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <span className="d-muted">未检测到局域网 IPv4，可使用下方 USB 数据线直连</span>
+                )}
+              </div>
+
+              <div className="d-lan-pin-box">
+                <div className="d-lan-pin-meta">
+                  <span className="d-lan-pin-label">4 位安全配对码</span>
+                  <small className="d-lan-pin-sub">扫码免填 · 安卓 App 手连可用</small>
+                </div>
+                <div className="d-lan-pin-right">
+                  <strong className="d-lan-pin-code">{state.pin}</strong>
+                  <button type="button" className="d-button d-small" disabled={busy} onClick={() => void refreshPin()}>
+                    <RefreshCw size={11} />换码
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="d-lan-pair-card is-legacy">
+            <div className="d-lan-addr-col">
+              <span className="d-muted d-lan-addr-label">本机内网地址（任选其一填入手机端）</span>
+              {state.addresses.length > 0 ? (
+                <div className="d-lan-addr-list">
+                  {state.addresses.map(ip => {
+                    const target = `${ip}:${state.port}`;
+                    return (
+                      <div key={ip} className="d-lan-addr-row">
+                        <code className="d-lan-addr-code">{target}</code>
+                        <button
+                          type="button"
+                          className="d-button d-small"
+                          onClick={() => void copyText(target, target)}
+                          title={`复制地址 ${target}`}
+                        >
+                          {copied === target ? <Check size={12} /> : <Copy size={12} />}
+                          {copied === target ? '已复制' : '复制'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <span className="d-muted">未检测到局域网 IPv4，可使用下方 USB 数据线直连</span>
+              )}
+            </div>
+
+            <div className="d-lan-pin-box is-legacy">
+              <span className="d-lan-pin-label">4 位安全配对码</span>
+              <strong className="d-lan-pin-code">{state.pin}</strong>
+              <button type="button" className="d-button d-small" disabled={busy} onClick={() => void refreshPin()}>
+                <RefreshCw size={11} />换码
+              </button>
+            </div>
+          </div>
+        )}
 
         <section
           aria-label="电脑无 Wi-Fi USB 数据线直连手机副屏"
@@ -185,14 +367,30 @@ export function LanSyncDialog({
 
           <div className="d-lan-usb-steps">
             <div>
-              <strong className="d-lan-step-tag is-primary">① 免调试：</strong>
-              插线后开启手机「USB 网络共享」，直接用上方列表新出现的内网 IP。
+              {hasWebCompanion ? (
+                <>
+                  <strong className="d-lan-step-tag is-primary">① 免调试（支持 iPhone / 安卓）：</strong>
+                  插线后开启手机「个人热点 / USB 网络共享」，上方列表出现新网段后点选扫码即连。
+                </>
+              ) : (
+                <>
+                  <strong className="d-lan-step-tag is-primary">① 免调试：</strong>
+                  插线后开启手机「USB 网络共享」，直接用上方列表新出现的内网 IP。
+                </>
+              )}
             </div>
             <div className="d-lan-usb-step-row">
-              <span>
-                <strong className="d-lan-step-tag is-secondary">② USB 调试：</strong>
-                开启手机 USB 调试，手机副屏填 <code className="d-lan-inline-code">{loopbackTarget}</code>
-              </span>
+              {hasWebCompanion ? (
+                <span>
+                  <strong className="d-lan-step-tag is-secondary">② 安卓 USB 调试：</strong>
+                  打通隧道后手机浏览器访问 <code className="d-lan-inline-code">{usbWebUrl}</code> 或安卓端填 <code className="d-lan-inline-code">{loopbackTarget}</code>
+                </span>
+              ) : (
+                <span>
+                  <strong className="d-lan-step-tag is-secondary">② USB 调试：</strong>
+                  开启手机 USB 调试，手机副屏填 <code className="d-lan-inline-code">{loopbackTarget}</code>
+                </span>
+              )}
               <button
                 type="button"
                 className="d-button d-small"
@@ -209,7 +407,15 @@ export function LanSyncDialog({
         <div className="d-lan-foot">
           <Smartphone size={14} className="d-lan-foot-icon" />
           <span className="d-muted">
-            在手机端打开「无线副屏同步」填入 <code className="d-lan-inline-code">{primaryHost}</code>（或 USB <code className="d-lan-inline-code">{loopbackTarget}</code>）与配对码 <code className="d-lan-inline-code">{state.pin}</code>
+            {hasWebCompanion ? (
+              <>
+                免装软件：手机 / iPad 扫上方二维码自动打开网页副屏；已装安卓客户端亦可填入 <code className="d-lan-inline-code">{primaryHost}</code> 与配对码 <code className="d-lan-inline-code">{state.pin}</code> 连接
+              </>
+            ) : (
+              <>
+                在手机端打开「无线副屏同步」填入 <code className="d-lan-inline-code">{legacyPrimaryHost}</code>（或 USB <code className="d-lan-inline-code">{loopbackTarget}</code>）与配对码 <code className="d-lan-inline-code">{state.pin}</code>
+              </>
+            )}
           </span>
         </div>
       </div>

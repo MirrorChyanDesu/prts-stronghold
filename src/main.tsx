@@ -11,9 +11,23 @@ initDesktopTheme();
 
 declare const __PRODUCT_MODE__: 'full' | 'telemetry';
 
+declare global {
+  interface Window {
+    __PRTS_LAN_WEB__?: boolean;
+  }
+}
+
 const searchParams = new URLSearchParams(window.location.search);
 const isHud = searchParams.get('hud') === '1';
 const isGameOverlay = searchParams.get('game-overlay') === '1';
+const isWebCompanion =
+  !isHud
+  && !isGameOverlay
+  && (
+    Boolean(window.__PRTS_LAN_WEB__)
+    || searchParams.get('companion') === '1'
+    || (!window.electronAPI && !window.PRTSLan && searchParams.has('pin'))
+  );
 if (isHud || isGameOverlay) {
   document.documentElement.classList.add('prts-hud-transparent');
   if (isGameOverlay) {
@@ -91,6 +105,10 @@ function mountLoadFailure(err: unknown) {
 if (isGameOverlay) {
   void import('./desktop/GameOverlayApp')
     .then(({ default: GameOverlayApp }) => mountWithGuard(<GameOverlayApp />, { silentOnError: true }))
+    .catch(mountLoadFailure);
+} else if (isWebCompanion) {
+  void import('./mobile/WebCompanionApp')
+    .then(({ default: WebCompanionApp }) => mountWithGuard(<WebCompanionApp />))
     .catch(mountLoadFailure);
 } else if (isHud) {
   const hudDemoKey = import.meta.env.DEV ? searchParams.get('hud-demo') : null;

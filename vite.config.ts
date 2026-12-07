@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {defineConfig, type Plugin} from 'vite';
@@ -41,6 +42,7 @@ interface ProductManifest {
     workerRuntimeDir: string;
     splashTitle: string;
     splashAccent: string;
+    builtinMinUiByNative?: Record<string, string>;
   };
   publicAssetDirs: {
     desktop: string[];
@@ -144,6 +146,10 @@ function productFlavorPlugin(product: ProductManifest, mode: string): Plugin {
         fs.copyFileSync(iconSource, path.join(outDir, product.faviconFile));
       }
       // Write a slim runtime manifest for packaged Electron main process.
+      const builtIndexPath = path.join(outDir, 'index.html');
+      const builtinBuildId = fs.existsSync(builtIndexPath)
+        ? crypto.createHash('sha256').update(fs.readFileSync(builtIndexPath)).digest('hex').slice(0, 16)
+        : undefined;
       fs.writeFileSync(
         path.join(outDir, 'product.json'),
         JSON.stringify(
@@ -154,8 +160,10 @@ function productFlavorPlugin(product: ProductManifest, mode: string): Plugin {
             shortName: product.shortName,
             codename: product.codename,
             windowTitle: product.windowTitle,
+            faviconFile: product.faviconFile,
             reportBrand: product.reportBrand,
             desktop: product.desktop,
+            ...(builtinBuildId ? { builtinBuildId } : {}),
           },
           null,
           2,

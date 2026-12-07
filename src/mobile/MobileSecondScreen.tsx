@@ -53,6 +53,7 @@ import { useDesktopTheme } from '../desktop/desktopTheme';
 import { getThemeChartPalette, PRTS_CHART } from '../desktop/prtsChartKit';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import type { MobileLanBridgeState } from './MobileLanPanel';
+import { readGuideExtraComp } from './webCompanionModel';
 import '../desktop/battleReports.css';
 import './secondScreen.css';
 
@@ -167,12 +168,16 @@ export function MobileSecondScreen({
   onImportReport,
   productMode = 'full',
   comps,
+  extraActions,
+  exportButtonLabel = '存战报',
 }: {
   lan: MobileLanBridgeState;
   onDisconnect(): void;
   onImportReport?: (report: BattleReport) => string | boolean | void;
   productMode?: 'full' | 'telemetry';
   comps?: readonly MetaCompGuide[];
+  extraActions?: React.ReactNode;
+  exportButtonLabel?: string;
 }) {
   const themeId = useDesktopTheme();
   const chart = getThemeChartPalette(themeId);
@@ -278,16 +283,18 @@ export function MobileSecondScreen({
     if (bannedOperators.length === 0) setBanOpsSheetOpen(false);
   }, [bannedOperators.length]);
 
+  const syncedHostComp = useMemo(() => readGuideExtraComp(guide), [guide]);
+
   const mergedComps = useMemo(() => {
     const merged: MetaCompGuide[] = [];
     const seen = new Set<string>();
-    for (const item of [...(comps ?? []), ...fallbackExtraComps, ...META_COMPS]) {
+    for (const item of [...(syncedHostComp ? [syncedHostComp] : []), ...(comps ?? []), ...fallbackExtraComps, ...META_COMPS]) {
       if (seen.has(item.id)) continue;
       seen.add(item.id);
       merged.push(item);
     }
     return merged;
-  }, [comps, fallbackExtraComps]);
+  }, [comps, fallbackExtraComps, syncedHostComp]);
 
   const hostCompLocked = Boolean(guide?.selectedCompId || guide?.compTitle);
   const activeComp = useMemo(() => {
@@ -504,11 +511,12 @@ export function MobileSecondScreen({
                 }}
               >
                 <Download size={12} />
-                <span>存战报</span>
+                <span>{exportButtonLabel}</span>
               </button>
               <span className="ms-actions-divider" aria-hidden="true" />
             </>
           )}
+          {extraActions}
           <button
             type="button"
             className={`ms-act-btn is-exit${confirmExit ? ' is-confirming' : ''}`}

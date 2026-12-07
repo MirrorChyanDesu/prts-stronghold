@@ -6,6 +6,7 @@ import { isSeatEliminatedInRound } from '../desktop/battleRoundOutcome';
 import { formatTelemetryRate, formatTelemetryTotal } from '../desktop/combatTelemetry';
 import type { MobileCaptureState } from './MobileCapturePanel';
 import { isOverlayRuntime } from './RoundSync';
+import { parseLanCompanionInput } from './webCompanionModel';
 
 export interface MobileLanPayload {
   seq: number;
@@ -17,10 +18,12 @@ export interface MobileLanPayload {
   reportEnded?: boolean;
   guide?: {
     bannedCovenants?: string[];
+    bannedOperators?: string[];
     currentRound?: number;
     selectedCompId?: string;
     compTitle?: string;
     paceTip?: string;
+    extra?: Record<string, unknown>;
   };
   report?: unknown;
   mobileCapture?: MobileCaptureState | null;
@@ -628,9 +631,20 @@ export function MobileLanPanel({
                   className="m-input"
                   style={{ flex: '1 1 160px', margin: 0 }}
                   aria-label="电脑或平板局域网地址"
-                  placeholder="例如 192.168.1.10:39527"
+                  placeholder="例如 192.168.1.10:39527 或粘贴直连链接"
                   value={hostInput}
-                  onChange={e => setHostInput(e.target.value)}
+                  onChange={e => {
+                    const raw = e.target.value;
+                    if (/https?:\/\//i.test(raw) || raw.includes('?pin=') || raw.includes('?p=')) {
+                      const parsed = parseLanCompanionInput(raw);
+                      if (parsed) {
+                        setHostInput(parsed.hostPort);
+                        if (parsed.pin) setPinInput(parsed.pin);
+                        return;
+                      }
+                    }
+                    setHostInput(raw);
+                  }}
                 />
                 <button
                   type="button"

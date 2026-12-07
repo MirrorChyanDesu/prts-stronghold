@@ -71,7 +71,8 @@ import {
 import { demoReport, type DemoScene } from './desktop/demo/battleReportFixture';
 import { HotUpdateControl, type HotUpdateSummary } from './desktop/HotUpdateControl';
 import { useReportPersistence } from './desktop/useReportPersistence';
-import { LanSyncDialog } from './desktop/LanSyncDialog';
+import { getLanSyncMenuPresentation, LanSyncDialog } from './desktop/LanSyncDialog';
+import { buildSlimCompSnapshot } from './mobile/webCompanionModel';
 import { ShopTargetModal } from './desktop/ShopTargetModal';
 import { extractCanonicalEquipNamesFromTexts } from './desktop/shopTargetStore';
 import { useShopOverlayController } from './desktop/useShopOverlayController';
@@ -1096,6 +1097,7 @@ export default function App() {
   const lastLanGuideSigRef = useRef('');
   const hudIsOpen = Boolean(hudState?.open);
   const lanIsEnabled = Boolean(lanState?.enabled);
+  const lanMenu = getLanSyncMenuPresentation(lanState);
 
   useEffect(() => {
     if (!hudIsOpen) {
@@ -1130,9 +1132,13 @@ export default function App() {
         bannedCovenants: banState.bannedCovenants,
         bannedOperators: banState.bannedOperators,
         currentRound,
-        selectedCompId: hasChosenComp ? selectedCompId : '',
+        selectedCompId: hasChosenComp ? activeComp.id : '',
         compTitle: hasChosenComp ? activeComp.title : '',
         paceTip: hasChosenComp ? paceTip : '',
+        extra: {
+          theme: desktopTheme,
+          ...(hasChosenComp ? { activeComp: buildSlimCompSnapshot(activeComp) } : {}),
+        },
       };
       const lanSig = JSON.stringify(lanPayload);
       if (lanSig !== lastLanGuideSigRef.current) {
@@ -1140,7 +1146,7 @@ export default function App() {
         void desktopAPI.lanSync.syncGuide(lanPayload)?.catch(() => {});
       }
     }
-  }, [activeComp, banState.bannedCovenants, banState.bannedOperators, currentRound, guideStage, hudIsOpen, hudSuggestedOperators, lanIsEnabled, selectedCompId]);
+  }, [activeComp, banState.bannedCovenants, banState.bannedOperators, currentRound, desktopTheme, guideStage, hudIsOpen, hudSuggestedOperators, lanIsEnabled, selectedCompId]);
 
   const battleReportsShared = useMemo(() => ({
     records,
@@ -1563,9 +1569,9 @@ export default function App() {
                       }}
                     >
                       <Smartphone size={14} />
-                      <span className="d-sysmenu-item-text">局域网无线副屏</span>
-                      <span className={`d-sysmenu-item-meta${lanState?.enabled ? ' is-live' : ''}`}>
-                        {lanState?.enabled ? `已连 ${lanState.peerCount} 台` : '未开启'}
+                      <span className="d-sysmenu-item-text">{lanMenu.label}</span>
+                      <span className={`d-sysmenu-item-meta${lanMenu.isLive ? ' is-live' : ''}`}>
+                        {lanMenu.meta}
                       </span>
                     </button>
                   )}

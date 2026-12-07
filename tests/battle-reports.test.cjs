@@ -43,7 +43,15 @@ const {
   looksLikeCovenantScreen,
   pickGameCaptureWindow,
 } = require('../electron/covenant-ocr.cjs');
-const { installLanSync, isPrivateLanIp, verifyPin, parseAdbDevicesOutput, resolveAdbExecutable } = require('../electron/lan-sync.cjs');
+const {
+  installLanSync,
+  isAllowedLanHostHeader,
+  isPrivateLanIp,
+  listLanAddresses,
+  verifyPin,
+  parseAdbDevicesOutput,
+  resolveAdbExecutable,
+} = require('../electron/lan-sync.cjs');
 const { computeMumuDrawerBounds, computeMumuHudBounds } = require('../electron/mumu-layout.cjs');
 const {
   HUD_SCALES,
@@ -307,6 +315,119 @@ test('LAN sync restricts access to RFC1918/loopback IPs and enforces 4-digit PIN
   }
 });
 
+test('LAN sync serves web secondary screen assets with hot-update fallback, blocks DNS rebinding & traversal, and clears peer on disconnect', async (t) => {
+  assert.equal(isAllowedLanHostHeader('192.168.124.65:39527'), true);
+  assert.equal(isAllowedLanHostHeader('127.0.0.1:39527'), true);
+  assert.equal(isAllowedLanHostHeader('localhost:39527'), true);
+  assert.equal(isAllowedLanHostHeader('evil.example.com:39527'), false);
+  assert.equal(isAllowedLanHostHeader('8.8.8.8:39527'), false);
+
+  const orderedIps = listLanAddresses({
+    'Clash Meta': [{ family: 'IPv4', internal: false, address: '198.18.0.1' }, { family: 'IPv4', internal: false, address: '192.168.5.50' }],
+    WLAN: [{ family: 'IPv4', internal: false, address: '192.168.124.65' }],
+    'VMware Network Adapter VMnet8': [{ family: 'IPv4', internal: false, address: '192.168.10.1' }],
+  });
+  assert.deepEqual(orderedIps, ['192.168.124.65', '192.168.10.1', '192.168.5.50']);
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-lan-web-'));
+  t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+  const builtinDir = path.join(tmpRoot, 'builtin-dist');
+  const hotSlotDir = path.join(tmpRoot, 'hot-slot');
+  fs.mkdirSync(path.join(builtinDir, 'assets', 'avatars'), { recursive: true });
+  fs.mkdirSync(path.join(hotSlotDir, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(builtinDir, 'index.html'), '<!doctype html><html><head><title>Old</title></head><body>old</body></html>');
+  fs.writeFileSync(path.join(builtinDir, 'product.json'), '{"id":"stronghold"}');
+  fs.writeFileSync(path.join(builtinDir, 'app-icon.svg'), '<svg id="brand"></svg>');
+  fs.writeFileSync(path.join(builtinDir, 'assets', 'avatars', 'char_002_amiya.png'), Buffer.from([137, 80, 78, 71]));
+  fs.writeFileSync(path.join(hotSlotDir, 'index.html'), '<!doctype html><html><head><title>Hot</title></head><body>hot</body></html>');
+  fs.writeFileSync(path.join(hotSlotDir, 'assets', 'app.js'), 'console.log("web-companion");');
+  fs.writeFileSync(path.join(tmpRoot, 'secret.txt'), 'do-not-expose');
+
+  const handlers = new Map();
+  const stateEvents = [];
+  const webContents = { mainFrame: { url: 'prts://app/' }, send: (_ch, st) => stateEvents.push(st) };
+  const sender = { sender: webContents, senderFrame: webContents.mainFrame };
+  const lan = installLanSync({
+    mainWindow: { isDestroyed: () => false, webContents },
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+    product: loadProduct('stronghold'),
+    getUiRoot: () => hotSlotDir,
+    builtinDistDir: builtinDir,
+    options: { adbOptions: { env: { PATH: '' }, isFile: () => false } },
+  });
+
+  try {
+    assert.equal(lan.getState().webCompanion, true);
+    const initialFromIpc = await handlers.get('lan-sync-get')(sender);
+    assert.equal(initialFromIpc.webCompanion, true);
+    const started = await handlers.get('lan-sync-enable')(sender, true);
+    assert.equal(started.webCompanion, true);
+    assert.equal(stateEvents.at(-1)?.webCompanion, true);
+    const base = `http://127.0.0.1:${started.port}`;
+
+    // 1. QR scan entry serves hot-updated HTML with __PRTS_LAN_WEB__ marker and no-store cache
+    const htmlRes = await fetch(`${base}/?pin=${started.pin}`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.headers.get('content-type') || '', /text\/html/);
+    assert.equal(htmlRes.headers.get('cache-control'), 'no-store');
+    const html = await htmlRes.text();
+    assert.ok(html.includes('<title>Hot</title>'));
+    assert.ok(html.includes('window.__PRTS_LAN_WEB__=true'));
+
+    // 2. JS from hot slot + avatar fallback from builtinDistDir + favicon fallback
+    const jsRes = await fetch(`${base}/assets/app.js`);
+    assert.equal(jsRes.status, 200);
+    assert.match(jsRes.headers.get('content-type') || '', /javascript/);
+    assert.equal(await jsRes.text(), 'console.log("web-companion");');
+
+    const avatarRes = await fetch(`${base}/assets/avatars/char_002_amiya.png`);
+    assert.equal(avatarRes.status, 200);
+    assert.equal(avatarRes.headers.get('content-type'), 'image/png');
+
+    const headRes = await fetch(`${base}/assets/app.js`, { method: 'HEAD' });
+    assert.equal(headRes.status, 200);
+    assert.equal(await headRes.text(), '');
+
+    const favRes = await fetch(`${base}/favicon.ico`);
+    assert.equal(favRes.status, 200);
+    assert.match(favRes.headers.get('content-type') || '', /svg/);
+
+    // 3. Traversal, hidden files, product.json, and DNS rebinding must be blocked
+    for (const unsafePath of ['/../secret.txt', '/%2e%2e/secret.txt', '/.env', '/product.json']) {
+      const blocked = await fetch(`${base}${unsafePath}`);
+      assert.equal(blocked.status, 404, unsafePath);
+    }
+
+    const dnsRebindCode = await new Promise((resolve, reject) => {
+      const req = require('node:http').request(
+        { host: '127.0.0.1', port: started.port, path: '/', headers: { Host: 'evil.attacker.com:39527' } },
+        (res) => { res.resume(); resolve(res.statusCode); },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(dnsRebindCode, 403);
+
+    // 4. Web client state polling increments peerCount, and /api/v1/disconnect clears peerCount immediately
+    const stateRes = await fetch(`${base}/api/v1/state?pin=${started.pin}`);
+    assert.equal(stateRes.status, 200);
+    assert.equal(lan.getState().peerCount, 1);
+
+    const discRes = await fetch(`${base}/api/v1/disconnect?pin=${started.pin}`);
+    assert.equal(discRes.status, 200);
+    assert.equal(lan.getState().peerCount, 0);
+    assert.equal(stateEvents.at(-1)?.peerCount, 0);
+
+    const refreshed = await handlers.get('lan-sync-refresh-pin')(sender);
+    assert.equal(refreshed.webCompanion, true);
+    const stopped = await handlers.get('lan-sync-enable')(sender, false);
+    assert.equal(stopped.enabled, false);
+    assert.equal(stopped.webCompanion, true);
+  } finally {
+    lan.dispose();
+  }
+});
+
 test('ADB discovery preserves SDK, PATH and emulator priority without starting a process', async () => {
   const env = { ANDROID_SDK_ROOT: 'sdk', ANDROID_HOME: 'home', LOCALAPPDATA: 'local', PATH: 'bin' };
   const candidates = ['sdk/platform-tools', 'home/platform-tools', 'local/Android/Sdk/platform-tools', 'bin']
@@ -359,6 +480,59 @@ test('USB setup forwards each authorized phone on the bound port and removes its
     await cleaned;
     assert.deepEqual(commands.filter(cmd => cmd.includes('--remove')), ['alpha', 'beta'].map(id => ['-s', id, 'reverse', '--remove', tcp]));
   } finally { lan.dispose(); }
+});
+
+test('LAN server auto-prunes silent browser peers after TTL and scopes Windows Firewall rules strictly to private LAN subnets', async () => {
+  const handlers = new Map();
+  const stateEvents = [];
+  const netshCalls = [];
+  let fakeNow = 1_000_000;
+  const webContents = { mainFrame: { url: 'prts://app/' }, send: (_ch, s) => stateEvents.push(s) };
+  const sender = { sender: webContents, senderFrame: webContents.mainFrame };
+  const lan = installLanSync({
+    mainWindow: { isDestroyed: () => false, webContents },
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+    product: loadProduct('stronghold'),
+    options: {
+      now: () => fakeNow,
+      peerTtlMs: 80,
+      peerSweepIntervalMs: 25,
+      manageFirewall: true,
+      platform: 'win32',
+      execPath: 'D:\\runtime-cache\\PRTS Stronghold.exe',
+      adbOptions: { env: { PATH: '' }, isFile: () => false },
+      execFile(file, args, _opts, cb) {
+        if (file === 'netsh.exe') netshCalls.push(args);
+        cb(null, '');
+      },
+    },
+  });
+  try {
+    const started = await handlers.get('lan-sync-enable')(sender, true);
+    assert.equal(started.enabled, true);
+    const addCall = netshCalls.find(args => args.includes('add'));
+    assert.ok(addCall, 'expected netsh firewall add rule');
+    assert.ok(addCall.includes('name=PRTS-LanSync-Full'));
+    assert.ok(addCall.includes('program=D:\\runtime-cache\\PRTS Stronghold.exe'));
+    assert.ok(addCall.includes('remoteip=LocalSubnet,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,100.64.0.0/10'));
+    assert.ok(addCall.includes('profile=private,public,domain'));
+
+    const res = await fetch(`http://127.0.0.1:${started.port}/api/v1/state?pin=${started.pin}`);
+    assert.equal(res.status, 200);
+    assert.equal(lan.getState().peerCount, 1);
+
+    // Simulate mobile browser tab closing without calling /api/v1/disconnect
+    fakeNow += 200;
+    await new Promise(resolve => setTimeout(resolve, 75));
+    assert.equal(lan.getState().peerCount, 0);
+    assert.equal(stateEvents.at(-1)?.peerCount, 0);
+
+    netshCalls.length = 0;
+    await handlers.get('lan-sync-enable')(sender, false);
+    assert.ok(netshCalls.some(args => args.includes('delete') && args.includes('name=PRTS-LanSync-Full')));
+  } finally {
+    lan.dispose();
+  }
 });
 
 test('parseSourceMessage validates client source and converts MuMu coordinates to DIP with fallback', () => {

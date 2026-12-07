@@ -19,6 +19,7 @@ import {
   Pin,
   RotateCcw,
   SlidersHorizontal,
+  Smartphone,
   Swords,
   Unlock,
   User,
@@ -50,6 +51,7 @@ import { BattleReportDeckPool } from './BattleReportDeckPool';
 import { BattleReportRoster } from './BattleReportRoster';
 import { BattleReportExportDialog } from './BattleReportExportDialog';
 import { HotUpdateControl, type HotUpdateSummary } from './HotUpdateControl';
+import { getLanSyncMenuPresentation, LanSyncDialog } from './LanSyncDialog';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
 import { ReportStorageButton } from './ReportStorageDialog';
 import { useReportPersistence } from './useReportPersistence';
@@ -68,6 +70,7 @@ import {
   type BattleReportsBridge,
   type ClientSource,
   type HudOverlayState,
+  type LanSyncState,
   type NpcapInstallState,
   type ReportFeed,
   type ReportRecords,
@@ -231,6 +234,8 @@ export default function TelemetryApp({
   const [pinPending, setPinPending] = useState(false);
   const [layoutPending, setLayoutPending] = useState(false);
   const [hudState, setHudState] = useState<HudOverlayState | null>(null);
+  const [lanState, setLanState] = useState<LanSyncState | null>(null);
+  const [lanDialogOpen, setLanDialogOpen] = useState(false);
   const [hudAutoPassthrough, setHudAutoPassthrough] = useState(readHudAutoPassthrough);
   useEffect(() => subscribeHudAutoPassthrough(() => setHudAutoPassthrough(readHudAutoPassthrough())), []);
 
@@ -272,17 +277,31 @@ export default function TelemetryApp({
     const offHud = desktopAPI?.hud?.onState(next => {
       if (mounted) setHudState(prev => (isSameHudCoreState(prev, next) ? prev : next));
     });
+    const offLan = desktopAPI?.lanSync?.onState(next => {
+      if (mounted) setLanState(next);
+    });
     const offLayout = desktopAPI?.windowLayout?.onState?.(applyLayout);
     void desktopAPI?.hud?.getState().then(next => {
       if (mounted) setHudState(prev => (isSameHudCoreState(prev, next) ? prev : next));
+    }).catch(() => {});
+    void desktopAPI?.lanSync?.getState().then(next => {
+      if (mounted) setLanState(next);
     }).catch(() => {});
     void desktopAPI?.windowLayout?.getMode().then(applyLayout).catch(() => {});
     return () => {
       mounted = false;
       offHud?.();
+      offLan?.();
       offLayout?.();
     };
   }, []);
+
+  useEffect(() => {
+    if (!lanState?.enabled || !desktopAPI?.lanSync?.syncGuide) return;
+    void desktopAPI.lanSync.syncGuide({ extra: { theme: desktopTheme } })?.catch(() => {});
+  }, [desktopTheme, lanState?.enabled]);
+
+  const lanMenu = getLanSyncMenuPresentation(lanState);
 
   useEffect(() => {
     if (!reportsApi) return;
@@ -802,6 +821,24 @@ export default function TelemetryApp({
                     </button>
                   )}
 
+                  {desktopAPI?.lanSync && lanState && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="d-sysmenu-item"
+                      onClick={() => {
+                        setSysMenuOpen(false);
+                        setLanDialogOpen(true);
+                      }}
+                    >
+                      <Smartphone size={14} />
+                      <span className="d-sysmenu-item-text">{lanMenu.label}</span>
+                      <span className={`d-sysmenu-item-meta${lanMenu.isLive ? ' is-live' : ''}`}>
+                        {lanMenu.meta}
+                      </span>
+                    </button>
+                  )}
+
                   {desktopAPI?.hotUpdate && (
                     <button
                       type="button"
@@ -1030,6 +1067,14 @@ export default function TelemetryApp({
         onOpenImage={(url, title) => setLightboxImage({ url, title })}
         onAdminOpenCountChange={setAdminOpenTickets}
       />
+      {desktopAPI?.lanSync && lanState && (
+        <LanSyncDialog
+          open={lanDialogOpen}
+          state={lanState}
+          api={desktopAPI.lanSync}
+          onClose={() => setLanDialogOpen(false)}
+        />
+      )}
       {hasShopOverlayUi && (
         <ShopTargetModal
           open={shopOverlay.modalOpen}

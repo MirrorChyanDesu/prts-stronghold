@@ -4790,11 +4790,15 @@ html[data-theme="ursus"] .d-comp-switcher-popover {
 }
 
 /* ==================== LAN / USB SECOND SCREEN DIALOG (.d-lan-*) ==================== */
+.desktop-dialog:has(.d-lan-dialog) {
+  width: min(660px, 94vw);
+  max-width: 94vw;
+}
 .d-lan-dialog {
   display: grid;
-  gap: 12px;
+  gap: 11px;
   font-size: 13px;
-  max-width: 520px;
+  width: 100%;
 }
 .d-dialog-content .d-lan-intro,
 .d-dialog-content .d-lan-error,
@@ -4802,20 +4806,21 @@ html[data-theme="ursus"] .d-comp-switcher-popover {
   margin: 0;
 }
 .d-lan-intro {
-  line-height: 1.6;
+  line-height: 1.55;
 }
 .d-lan-status-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-top: 1px solid var(--border-hairline, #2a323e);
   border-right: 1px solid var(--border-hairline, #2a323e);
   border-bottom: 1px solid var(--border-hairline, #2a323e);
   border-left: 3px solid #64748b;
   background: var(--bg-elevated, #171a21);
   border-radius: 2px;
+  flex-wrap: wrap;
 }
 .d-lan-status-card.is-live {
   border-left-color: #34d399;
@@ -4824,6 +4829,7 @@ html[data-theme="ursus"] .d-comp-switcher-popover {
   display: grid;
   gap: 2px;
   min-width: 0;
+  flex: 1 1 240px;
 }
 .d-lan-status-title {
   display: flex;
@@ -4833,12 +4839,93 @@ html[data-theme="ursus"] .d-comp-switcher-popover {
 }
 .d-lan-pair-card {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 10px;
+  grid-template-columns: 162px minmax(0, 1fr);
+  gap: 12px;
   padding: 12px;
   border: 1px solid var(--border-hairline, #2a323e);
   background: var(--bg-canvas, #0d1015);
   border-radius: 2px;
+  align-items: stretch;
+}
+.d-lan-pair-card.is-legacy {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+.d-lan-qr-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-right: 12px;
+  border-right: 1px dashed var(--border-hairline, #2a323e);
+}
+.d-lan-qr-plate {
+  width: 136px;
+  height: 136px;
+  padding: 4px;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1px solid #d8dee9;
+  border-radius: 3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.d-lan-qr-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.d-lan-qr-caption {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary, #cbd5e1);
+  text-align: center;
+  line-height: 1.3;
+}
+.d-lan-copy-url-btn {
+  width: 100%;
+  justify-content: center;
+}
+.d-lan-qr-placeholder {
+  width: 100%;
+  min-height: 162px;
+  padding: 12px 8px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px dashed var(--border-hairline, #334155);
+  background: var(--bg-elevated, #151922);
+  color: var(--text-primary, #e2e8f0);
+  border-radius: 2px;
+  text-align: center;
+  cursor: pointer;
+}
+.d-lan-qr-placeholder:hover:not(:disabled):not(.is-empty) {
+  border-color: var(--accent-endfield, #ffe600);
+  color: var(--accent-endfield, #ffe600);
+}
+.d-lan-qr-placeholder.is-empty {
+  cursor: default;
+}
+.d-lan-qr-placeholder strong {
+  font-size: 12px;
+  line-height: 1.35;
+}
+.d-lan-qr-placeholder small {
+  font-size: 11px;
+  color: var(--text-secondary, #94a3b8);
+  line-height: 1.35;
+}
+.d-lan-right-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
 }
 .d-lan-addr-col {
   display: grid;
@@ -4847,39 +4934,133 @@ html[data-theme="ursus"] .d-comp-switcher-popover {
 }
 .d-lan-addr-label {
   font-size: 11.5px;
+  line-height: 1.4;
+}
+.d-lan-addr-list {
+  display: grid;
+  gap: 5px;
 }
 .d-lan-addr-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-hairline, #232b36);
+  background: var(--bg-elevated, #141820);
+  border-radius: 2px;
+  min-width: 0;
+}
+.d-lan-addr-row.is-selected {
+  border-color: rgba(0, 229, 255, 0.48);
+  background: rgba(0, 229, 255, 0.06);
+}
+.d-lan-addr-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.d-lan-addr-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid #64748b;
+  background: transparent;
+}
+.d-lan-addr-row.is-selected .d-lan-addr-dot {
+  border-color: var(--accent-prts, #00e5ff);
+  background: var(--accent-prts, #00e5ff);
 }
 .d-lan-addr-code {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   font-family: var(--font-mono);
   color: var(--accent-prts, #00e5ff);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.d-lan-addr-badge {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: 1px solid var(--border-hairline, #2d3748);
+  color: var(--text-secondary, #94a3b8);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.d-lan-addr-badge.is-active {
+  border-color: rgba(255, 230, 0, 0.5);
+  background: rgba(255, 230, 0, 0.12);
+  color: var(--accent-endfield, #ffe600);
 }
 .d-lan-pin-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border: 1px solid rgba(255, 230, 0, 0.42);
+  background: rgba(255, 230, 0, 0.08);
+  border-radius: 2px;
+}
+.d-lan-pin-box.is-legacy {
   display: grid;
   justify-items: center;
   align-content: center;
   gap: 4px;
   padding: 8px 14px;
-  border: 1px solid rgba(255, 230, 0, 0.42);
-  background: rgba(255, 230, 0, 0.08);
-  border-radius: 2px;
+}
+.d-lan-pin-meta {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
 }
 .d-lan-pin-label {
-  font-size: 11px;
-  color: var(--text-secondary, #cbd5e1);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary, #e2e8f0);
+}
+.d-lan-pin-sub {
+  font-size: 10.5px;
+  color: var(--text-secondary, #94a3b8);
+}
+.d-lan-pin-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .d-lan-pin-code {
-  font-size: 22px;
-  line-height: 1.2;
-  letter-spacing: 0.18em;
+  font-size: 21px;
+  line-height: 1.1;
+  letter-spacing: 0.16em;
   font-family: var(--font-mono);
   color: var(--accent-endfield, #ffe600);
+}
+@media (max-width: 560px) {
+  .d-lan-pair-card,
+  .d-lan-pair-card.is-legacy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .d-lan-qr-col {
+    padding-right: 0;
+    padding-bottom: 10px;
+    border-right: 0;
+    border-bottom: 1px dashed var(--border-hairline, #2a323e);
+  }
+  .d-lan-copy-url-btn {
+    max-width: 180px;
+  }
 }
 .d-lan-usb-card {
   display: grid;

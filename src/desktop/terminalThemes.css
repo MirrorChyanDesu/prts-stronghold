@@ -1614,6 +1614,43 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-pair-card {
   background: var(--tt-canvas);
   border-color: var(--tt-line);
 }
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-qr-col {
+  border-color: var(--tt-line-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-qr-caption,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-pin-sub {
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-qr-placeholder {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+  color: var(--tt-text);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-qr-placeholder:hover:not(:disabled):not(.is-empty) {
+  border-color: var(--tt-accent);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-addr-row {
+  background: var(--tt-elevated);
+  border-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-addr-row.is-selected {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-accent-soft);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-addr-row.is-selected .d-lan-addr-dot {
+  border-color: var(--tt-accent);
+  background: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-addr-badge {
+  border-color: var(--tt-line);
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-addr-badge.is-active {
+  border-color: var(--tt-accent-border);
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-addr-code,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-lan-usb-icon {
   color: var(--tt-accent);
