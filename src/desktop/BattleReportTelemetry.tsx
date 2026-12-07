@@ -226,15 +226,23 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
         <path d={smoothArea} fill={`url(#${gradId})`} />
         <path d={smoothLine} fill="none" stroke={chart.blue} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
 
-        {avgY !== null && avgDps !== null && (
-          <g>
-            <line x1={padL} y1={avgY} x2={width - padR} y2={avgY} stroke={chart.ochre} strokeWidth="1.2" strokeDasharray="5 4" opacity="0.9" />
-            <rect x={width - padR - 94} y={avgY - 15} width="92" height="13" rx="1.5" fill={chart.badgeBg} stroke={chart.ochre} strokeOpacity="0.55" strokeWidth="0.8" />
-            <text x={width - padR - 48} y={avgY - 5.5} textAnchor="middle" fill={chart.ochreBright} fontSize="9.2" fontWeight="600" fontFamily={PRTS_FONT_NUM}>
-              均值 {formatAxisNumber(avgDps)}/s
-            </text>
-          </g>
-        )}
+        {avgY !== null && avgDps !== null && (() => {
+          const avgBadgeW = 92;
+          const peakNearRight = peakX > width - padR - avgBadgeW - 42;
+          const peakNearAvgY = Math.abs(peakY - avgY) < 26;
+          const avgBadgeX = (peakNearRight && peakNearAvgY) ? (padL + 6) : (width - padR - avgBadgeW - 2);
+          const avgBadgeBelow = avgY < padT + 18;
+          const avgBadgeY = avgBadgeBelow ? (avgY + 3) : (avgY - 15);
+          return (
+            <g>
+              <line x1={padL} y1={avgY} x2={width - padR} y2={avgY} stroke={chart.ochre} strokeWidth="1.2" strokeDasharray="5 4" opacity="0.9" />
+              <rect x={avgBadgeX} y={avgBadgeY} width={avgBadgeW} height="13" rx="1.5" fill={chart.badgeBg} stroke={chart.ochre} strokeOpacity="0.55" strokeWidth="0.8" />
+              <text x={avgBadgeX + avgBadgeW / 2} y={avgBadgeY + 9.5} textAnchor="middle" fill={chart.ochreBright} fontSize="9.2" fontWeight="600" fontFamily={PRTS_FONT_NUM}>
+                均值 {formatAxisNumber(avgDps)}/s
+              </text>
+            </g>
+          );
+        })()}
 
         {pts.map((pt, idx) => {
           const isPeak = timeline[idx] === peakPt;

@@ -155,7 +155,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     if (relative.startsWith('..') || path.isAbsolute(relative)) return null;
     return resolved;
   };
-  const handlePrtsProtocol = (request) => {
+  const handlePrtsProtocol = async (request) => {
     const url = new URL(request.url);
     if (url.host !== 'app' || request.method !== 'GET') return new Response('Forbidden', { status: 403 });
     let requestedPath;
@@ -165,10 +165,17 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     const activeRoot = hotUpdate.getUiRoot();
     const activeFile = resolveWithinRoot(activeRoot, normalizedPath);
     if (!activeFile) return new Response('Forbidden', { status: 403 });
-    if (activeRoot !== builtinDistDir && !fs.existsSync(activeFile)) {
-      const fallbackFile = resolveWithinRoot(builtinDistDir, normalizedPath);
-      if (!fallbackFile) return new Response('Forbidden', { status: 403 });
-      return net.fetch(pathToFileURL(fallbackFile).href);
+    if (activeRoot !== builtinDistDir) {
+      let existsInActive = false;
+      try {
+        await fs.promises.access(activeFile);
+        existsInActive = true;
+      } catch {}
+      if (!existsInActive) {
+        const fallbackFile = resolveWithinRoot(builtinDistDir, normalizedPath);
+        if (!fallbackFile) return new Response('Forbidden', { status: 403 });
+        return net.fetch(pathToFileURL(fallbackFile).href);
+      }
     }
     return net.fetch(pathToFileURL(activeFile).href);
   };
@@ -363,7 +370,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     && event.sender === mainWindow.webContents
     && event.senderFrame === mainWindow.webContents.mainFrame;
   hotUpdate.installHotUpdateIpc(ipcMain, isTrustedMainSender);
-  installPlazaNetIpc({ ipcMain, isTrustedMainSender, logStartup });
+  const plazaNet = installPlazaNetIpc({ ipcMain, isTrustedMainSender, logStartup });
 
   const getLayoutPublicState = () => ({
     mode: layoutState.mode,
@@ -1044,6 +1051,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     battleReports?.dispose();
     reportStore?.dispose?.();
     storageManager?.dispose?.();
+    plazaNet?.dispose?.();
   });
   // 渲染进程异常自愈：开窗前/沙盒启动失败/60 秒内二次崩溃自动切换兼容模式重启，已处于兼容模式或重启后仍失败再弹窗提示
   let rendererRecoverCount = 0;

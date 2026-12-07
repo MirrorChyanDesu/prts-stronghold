@@ -348,18 +348,37 @@ function createHotUpdateManager({
     nativeUpdate: null,
   };
 
+  let cachedPreviousUiKey = null;
+  let cachedPreviousUiValid = false;
+
   function save(nextState) {
     writeJson(stateFile, nextState);
     state = nextState;
+    cachedPreviousUiKey = null;
+  }
+
+  function hasValidPreviousUi() {
+    const prev = state.previousUi;
+    if (!prev) {
+      cachedPreviousUiKey = null;
+      cachedPreviousUiValid = false;
+      return false;
+    }
+    const key = `${prev.version || ''}|${prev.slotDir || prev.dir || ''}|${prev.sha256 || ''}`;
+    if (cachedPreviousUiKey !== key) {
+      cachedPreviousUiKey = key;
+      cachedPreviousUiValid = Boolean(validSlot(prev, slotsDir, product.id, nativeVersion, builtinBuildId, builtinMinUiVersion));
+    }
+    return cachedPreviousUiValid;
   }
 
   function getPublicState() {
-    const previousRoot = validSlot(state.previousUi, slotsDir, product.id, nativeVersion, builtinBuildId, builtinMinUiVersion);
+    const hasPrev = hasValidPreviousUi();
     return {
       nativeVersion, uiVersion: current.uiVersion, activeKind: current.activeKind, ...update,
       lastRollbackReason: state.lastRollbackReason ?? null,
       stagedUiVersion: state.pendingUi?.version ?? null,
-      previousUiVersion: previousRoot ? state.previousUi.version : null,
+      previousUiVersion: hasPrev ? state.previousUi.version : null,
       activeData, announcement: activeData?.announcement ?? null,
     };
   }
@@ -850,6 +869,8 @@ function createHotUpdateManager({
     if (url && allowed(url)) return openExternal(url);
   }
 
+  let registeredIpcMain = null;
+  let registeredIpcChannels = [];
   const handleRendererGone = () => rollbackPending('renderer-gone');
   function installHotUpdateIpc(ipcMain, isTrustedMainSender) {
     const handlers = {
@@ -861,6 +882,8 @@ function createHotUpdateManager({
       'hot-update-rollback': rollbackToPrevious,
       'hot-update-open-native': openNativeDownload,
     };
+    registeredIpcMain = ipcMain;
+    registeredIpcChannels = Object.keys(handlers);
     for (const [channel, handler] of Object.entries(handlers)) {
       ipcMain.handle(channel, (event) => isTrustedMainSender(event) ? handler() : undefined);
     }
@@ -880,6 +903,13 @@ function createHotUpdateManager({
     dispose() {
       clearTimeout(watchdog);
       lifetime.abort();
+      if (registeredIpcMain && registeredIpcChannels.length > 0) {
+        for (const ch of registeredIpcChannels) {
+          try { registeredIpcMain.removeHandler?.(ch); } catch {}
+        }
+        registeredIpcChannels = [];
+        registeredIpcMain = null;
+      }
     },
   };
 }

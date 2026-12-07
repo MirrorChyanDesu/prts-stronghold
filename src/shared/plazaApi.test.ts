@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createBoardPost,
+  fetchBoardComments,
   fetchMe,
   loginAccount,
   PlazaApiError,
@@ -426,4 +427,30 @@ test('votePlazaComp includes explicit active field when desiredActive is provide
     { kind: 'favorite', active: false },
     { kind: 'upvote' },
   ]);
+});
+
+test('fetchMe rejects missing user payload and fetchBoardComments normalizes null comments without total', async (t) => {
+  resetPreferredPlazaApiBaseForTests();
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    resetPreferredPlazaApiBaseForTests();
+  });
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/v1/auth/me')) {
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, postId: 'p1', comments: null }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  await assert.rejects(() => fetchMe('tok_1'), (err: unknown) => err instanceof PlazaApiError && err.status === 502);
+  const res = await fetchBoardComments('p1');
+  assert.deepEqual(res.comments, []);
+  assert.equal(res.total, 0);
+  assert.equal(res.hasMore, false);
 });

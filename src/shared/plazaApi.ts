@@ -541,7 +541,10 @@ export async function resetPasswordAccount(input: {
 }
 
 export async function fetchMe(token: string): Promise<PlazaUser> {
-  const data = await requestJson<{ ok: true; user: PlazaUser }>('/v1/auth/me', { token });
+  const data = await requestJson<{ ok: true; user?: PlazaUser }>('/v1/auth/me', { token });
+  if (!data?.user || typeof data.user.id !== 'string' || !data.user.id || typeof data.user.nickname !== 'string') {
+    throw new PlazaApiError('账户资料响应异常，请稍后重试', 502, 'INVALID_AUTH_PAYLOAD');
+  }
   return data.user;
 }
 
@@ -1163,10 +1166,12 @@ export async function fetchBoardComments(
     `/v1/board/posts/${encodeURIComponent(postId)}/comments${query ? `?${query}` : ''}`,
     { token },
   );
+  const comments = Array.isArray(res?.comments) ? res.comments : [];
   return {
     ...res,
-    total: typeof res.total === 'number' ? res.total : res.comments.length,
-    hasMore: typeof res.hasMore === 'boolean' ? res.hasMore : false,
+    comments,
+    total: typeof res?.total === 'number' ? res.total : comments.length,
+    hasMore: typeof res?.hasMore === 'boolean' ? res.hasMore : false,
   };
 }
 

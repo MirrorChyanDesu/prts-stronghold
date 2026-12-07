@@ -361,7 +361,7 @@ html.prts-game-overlay #root {
   position: absolute;
   width: max-content;
   min-width: clamp(72px, calc(84px * var(--go-scale, 1)), 98px);
-  padding: clamp(2.5px, calc(3.2px * var(--go-scale, 1)), 4.5px) clamp(10px, calc(13px * var(--go-scale, 1)), 16px) clamp(2.5px, calc(3.2px * var(--go-scale, 1)), 4.5px) clamp(5.5px, calc(7px * var(--go-scale, 1)), 8.5px);
+  padding: clamp(2.5px, calc(3.2px * var(--go-scale, 1)), 4.5px) clamp(7px, calc(9px * var(--go-scale, 1)), 12px) clamp(2.5px, calc(3.2px * var(--go-scale, 1)), 4.5px) clamp(5.5px, calc(7px * var(--go-scale, 1)), 8.5px);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -420,7 +420,7 @@ html.prts-game-overlay #root {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -437,7 +437,7 @@ html.prts-game-overlay #root {
 .go-cbar-meta-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;

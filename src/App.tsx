@@ -308,7 +308,7 @@ export default function App() {
     const stored = loadStoredPlazaSession();
     if (stored?.token) {
       void fetchMe(stored.token).then(user => {
-        if (cancelled) return;
+        if (cancelled || !user?.id) return;
         const next: PlazaSession = { ...stored, user };
         saveStoredPlazaSession(next);
         setPlazaSession(next);

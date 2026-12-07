@@ -1751,8 +1751,7 @@ html.prts-hud-safe-gpu #root {
 /* Draggable PRTS Comp Title Chip (Fills flexible center space identically collapsed & expanded) */
 .d-hud-v2-comp-title {
   flex: 1 1 auto;
-  display: inline-flex;
-  align-items: center;
+  display: block;
   min-width: 0;
   height: 22px;
   padding: 0 7px;
@@ -1762,7 +1761,7 @@ html.prts-hud-safe-gpu #root {
   color: var(--hud2-text);
   font-size: 11px;
   font-weight: 700;
-  line-height: 1;
+  line-height: 20px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

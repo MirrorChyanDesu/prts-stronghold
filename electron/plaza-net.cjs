@@ -429,6 +429,10 @@ function installPlazaNetIpc({
       : '';
     const controller = requestId ? new AbortController() : null;
     if (controller && requestId) {
+      const prevController = activeControllers.get(requestId);
+      if (prevController) {
+        try { prevController.abort(Object.assign(new Error('Superseded'), { name: 'AbortError' })); } catch {}
+      }
       activeControllers.set(requestId, controller);
     }
     try {
@@ -456,6 +460,17 @@ function installPlazaNetIpc({
       }
     }
   });
+
+  return {
+    dispose() {
+      for (const controller of activeControllers.values()) {
+        try { controller.abort(Object.assign(new Error('Disposed'), { name: 'AbortError' })); } catch {}
+      }
+      activeControllers.clear();
+      try { ipcMain?.removeHandler?.('plaza-net-abort'); } catch {}
+      try { ipcMain?.removeHandler?.('plaza-net-request'); } catch {}
+    },
+  };
 }
 
 module.exports = {

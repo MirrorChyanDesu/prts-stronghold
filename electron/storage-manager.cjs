@@ -96,6 +96,29 @@ function getFreeBytesForPath(targetPath) {
   return null;
 }
 
+async function getFreeBytesForPathAsync(targetPath) {
+  try {
+    let probe = path.resolve(targetPath);
+    while (true) {
+      try {
+        await fs.promises.access(probe);
+        break;
+      } catch {
+        const parent = path.dirname(probe);
+        if (parent === probe) return null;
+        probe = parent;
+      }
+    }
+    if (typeof fs.promises.statfs === 'function') {
+      const st = await fs.promises.statfs(probe);
+      return Number(st.bavail) * Number(st.bsize);
+    }
+  } catch {
+    // ignore statfs errors
+  }
+  return null;
+}
+
 function recommendNonSystemRoot({ env = process.env, currentRoot = '', platform = process.platform } = {}) {
   if (platform !== 'win32') return null;
   const sysDrive = (env.SystemDrive || 'C:').replace(/\\+$/, '').toUpperCase();
@@ -111,6 +134,36 @@ function recommendNonSystemRoot({ env = process.env, currentRoot = '', platform 
     if (currentRoot && path.resolve(currentRoot).toLowerCase() === candidate.toLowerCase()) continue;
     if (!best || freeBytes > best.freeBytes) {
       best = { drive: letter, path: candidate, freeBytes };
+    }
+  }
+  return best;
+}
+
+async function recommendNonSystemRootAsync({ env = process.env, currentRoot = '', platform = process.platform } = {}) {
+  if (platform !== 'win32') return null;
+  const sysDrive = (env.SystemDrive || 'C:').replace(/\\+$/, '').toUpperCase();
+  const letters = [];
+  for (let code = 68; code <= 90; code++) {
+    const letter = `${String.fromCharCode(code)}:`;
+    if (letter !== sysDrive) letters.push(letter);
+  }
+  const results = await Promise.all(letters.map(async (letter) => {
+    const driveRoot = `${letter}\\`;
+    try {
+      await fs.promises.access(driveRoot);
+    } catch {
+      return null;
+    }
+    const freeBytes = await getFreeBytesForPathAsync(driveRoot);
+    if (freeBytes === null || freeBytes < MIN_FREE_MARGIN_BYTES) return null;
+    const candidate = path.join(driveRoot, 'PRTS-Stronghold-Data');
+    if (currentRoot && path.resolve(currentRoot).toLowerCase() === candidate.toLowerCase()) return null;
+    return { drive: letter, path: candidate, freeBytes };
+  }));
+  let best = null;
+  for (const item of results) {
+    if (item && (!best || item.freeBytes > best.freeBytes)) {
+      best = item;
     }
   }
   return best;
@@ -799,7 +852,11 @@ function installStorageManager({
     const cDriveCleanableBytes = cDriveResidues.filter((i) => i.canCleanNow).reduce((s, item) => s + item.bytes, 0);
 
     const sysDriveRoot = `${(process.env.SystemDrive || 'C:').replace(/\\+$/, '')}\\`;
-    const recommendedTarget = recommendNonSystemRoot({ env: process.env, currentRoot: effectiveRoot });
+    const [recommendedTarget, freeBytesOnDataDrive, freeBytesOnCDrive] = await Promise.all([
+      recommendNonSystemRootAsync({ env: process.env, currentRoot: effectiveRoot }),
+      getFreeBytesForPathAsync(effectiveRoot),
+      getFreeBytesForPathAsync(sysDriveRoot),
+    ]);
     return {
       productKey: key,
       dataRoot: bootstrap.dataRoot,
@@ -811,8 +868,8 @@ function installStorageManager({
       source: bootstrap.source,
       isOnSystemDrive: isSystemDrivePath(effectiveRoot),
       recommendedTarget,
-      freeBytesOnDataDrive: getFreeBytesForPath(effectiveRoot),
-      freeBytesOnCDrive: getFreeBytesForPath(sysDriveRoot),
+      freeBytesOnDataDrive,
+      freeBytesOnCDrive,
       sizes: {
         runtimeCacheBytes,
         profileBytes,

@@ -355,7 +355,7 @@ export default function MatchReport({
   const lastRawRef=useRef<string | null>(null);
   const refresh=useCallback((force=false)=>{
     if(!force && typeof document!=='undefined' && document.hidden)return;
-    const raw=journal?.snapshot()??'{}';
+    const raw=typeof journal?.snapshot==='function'?journal.snapshot():'{}';
     if(!force && raw===lastRawRef.current)return;
     lastRawRef.current=raw;
     try{setSnap(JSON.parse(raw));}catch{notify('无法读取本机对局');}
