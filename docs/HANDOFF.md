@@ -87,13 +87,14 @@ npm run build
 
 ## 4. 当前状态快照（四线分区看板 · 滚动覆写）
 
-- **最后更新**：2026-12-07 10:45（公司电脑接续：完成 `Carbon/Neon` 双模子智能体调度规则升级、T3 Code 四条常驻置顶专线落地及线上工单 `tk-cbb2d0d8adf7` 结单清零核验）
+- **最后更新**：2026-12-07 11:19（补齐公开端 Lite `telemetry/win` 与 `telemetry/android` **`3.0.1-p3`** 双源热更放量，至此全四端 `v3.0.1` 公开前端已 100% 对齐最新基线）
 - **同步基线与测试结果**：`origin/main` 实时同步（业务源码基线 `891e2fb`）；`npm test` 全绿（`tsc --noEmit` + TS `328/328` + Node `176/176` + Python `83/83`）+ 三端构建通过（`dist/` 留 `stronghold`）
 - **四条常驻专线生产实时态**：
   - **① `01｜总控 & 四端客户端`（阿里云 OSS `prts-stronghold-hot` + Cloudflare KV `stable` 双源已验通）**：
     - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p3`**（`hot-301-p3-w`，SHA-256 `c0438659...`）｜ `3.1.2` → **`3.1.2-p14`**（`hot-312-p14-w`）
     - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p3`**（`hot-301-p3-a`，SHA-256 `c0438659...`）
-    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.1.2` → **`3.1.2-p14`**（`hot-312-p14-lite-w`，SHA-256 `70f9ae94...`）；`telemetry/android`：`3.0.0` → `3.0.0-p6`
+    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p3`**（`hot-301-p3-lite-w`，SHA-256 `48011bd8...`）｜ `3.1.2` → **`3.1.2-p14`**（`hot-312-p14-lite-w`）
+    - `telemetry/android`：`3.0.0` → `3.0.0-p6` ｜ `3.0.1` → **`3.0.1-p3`**（`hot-301-p3-lite-a`，SHA-256 `48011bd8...`）
     - *待发包原生积压（仅 `3.1.2` 测试壳生效）*：PC 商店精准描框悬浮层、全自动禁选 OCR 零按键轮询、热更槽覆盖 `covenant_ocr_calibration.json`、托盘最小化提示与 Python 首领分阶段遥测。
   - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；`prts-stronghold-api` Version `61b18e03`；`https://plaza.prts325.top` Version **`d42b8af8-6f6b-4f78-9843-4a1020c4d66e`**（已上线序列隔离、`V3_1_1` 转职校准、`MiSansVF` 字体，严格未透露未发布测试壳信息）。
   - **③ `03｜阵容采编 & 图鉴运营`**：生产 D1（`prts-stronghold-db`）活跃「序列 I」共 **57 套**可见阵容（50 官方 + 7 社区）+ 历史归档「序列 0」40 套；上次森空岛同步截止 `2026-12-04`。
