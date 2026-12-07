@@ -187,7 +187,7 @@ export function LanSyncDialog({
           <div className="d-lan-status-copy">
             <strong className="d-lan-status-title">
               <Wifi size={15} />
-              {state.enabled ? `局域网广播运行中（已连 ${state.peerCount} 台设备）` : '局域网广播未开启'}
+              {state.enabled ? `局域网广播运行中（已连 ${state.peerCount ?? 0} 台设备）` : '局域网广播未开启'}
             </strong>
             <small className="d-muted">
               {hasWebCompanion

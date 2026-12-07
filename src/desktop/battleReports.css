@@ -1930,7 +1930,7 @@ html.prts-hud-safe-gpu #root {
   }
 }
 
-@container (max-width: 196px) {
+@container (max-width: 228px) {
   .d-hud-v2-boss-dps {
     display: none;
   }

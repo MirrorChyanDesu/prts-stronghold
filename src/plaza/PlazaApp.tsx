@@ -224,7 +224,11 @@ function parsePlazaRoute(pathname: string, search: string): PlazaRoute {
   }
   const compMatch = /^\/comp\/([^/]+)$/.exec(clean);
   if (compMatch) {
-    return { view: 'comp', compId: decodeURIComponent(compMatch[1]) };
+    try {
+      return { view: 'comp', compId: decodeURIComponent(compMatch[1]) };
+    } catch {
+      return { view: 'plaza' };
+    }
   }
   if (clean === '/workshop') {
     const edit = new URLSearchParams(search).get('edit') || undefined;

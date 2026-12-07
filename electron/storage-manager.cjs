@@ -1005,7 +1005,8 @@ function installStorageManager({
     if (!isTrustedSender(event)) return false;
     const dir = typeof targetPath === 'string' && targetPath.trim() ? targetPath.trim() : bootstrap.dataRoot || app.getPath('userData');
     try {
-      if (!fs.statSync(dir).isDirectory()) return false;
+      const st = await fs.promises.stat(dir);
+      if (!st.isDirectory()) return false;
     } catch {
       return false;
     }
