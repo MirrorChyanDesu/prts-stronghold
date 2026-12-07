@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { DesktopDialog } from '../desktop/DesktopDialog';
+import { copyTextWithFallback } from '../shared/clipboard';
 
 export const QUARK_DOWNLOAD_URL = 'https://pan.quark.cn/s/ef6c74639c03';
 export const GITHUB_RELEASE_URL = 'https://github.com/Tenkinoko-Hen/prts-stronghold/releases/latest';
@@ -40,8 +41,8 @@ export function ClientDownloadDialog({
   if (!open) return null;
 
   const handleCopyUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(QUARK_DOWNLOAD_URL);
+    const ok = await copyTextWithFallback(QUARK_DOWNLOAD_URL);
+    if (ok) {
       setCopiedUrl(true);
       onCopied?.('已复制夸克网盘下载地址');
       if (urlTimerRef.current !== null) window.clearTimeout(urlTimerRef.current);
@@ -49,14 +50,14 @@ export function ClientDownloadDialog({
         urlTimerRef.current = null;
         setCopiedUrl(false);
       }, 1600);
-    } catch {
+    } else {
       onCopied?.('复制失败，请手动选中夸克网盘链接复制');
     }
   };
 
   const handleCopyQq = async () => {
-    try {
-      await navigator.clipboard.writeText(OFFICIAL_QQ_GROUP);
+    const ok = await copyTextWithFallback(OFFICIAL_QQ_GROUP);
+    if (ok) {
       setCopiedQq(true);
       onCopied?.(`已复制官方 QQ 群号：${OFFICIAL_QQ_GROUP}`);
       if (qqTimerRef.current !== null) window.clearTimeout(qqTimerRef.current);
@@ -64,7 +65,7 @@ export function ClientDownloadDialog({
         qqTimerRef.current = null;
         setCopiedQq(false);
       }, 1600);
-    } catch {
+    } else {
       onCopied?.(`复制失败，请手动输入群号：${OFFICIAL_QQ_GROUP}`);
     }
   };

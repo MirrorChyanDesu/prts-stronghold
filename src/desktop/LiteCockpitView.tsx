@@ -701,9 +701,10 @@ export function LiteCockpitView({
                         ? `${item.lowerBound ? '≥' : ''}${formatTelemetryTotal(item.dmg)}`
                         : (item.pct > 0 ? `≥${pctFmt.format(item.pct)}%` : '0');
                       return (
-                        <span key={item.seat} data-self={isSelf}>
+                        <span key={item.seat} data-self={isSelf} title={`${seatDisplayText(item.seat, report)} ${dmgText}`}>
                           <i className="lite-boss-dot" style={{ background: seatColor }} aria-hidden="true" />
-                          {seatDisplayText(item.seat, report)} <b>{dmgText}</b>
+                          <em className="lite-boss-name">{seatDisplayText(item.seat, report)}</em>
+                          <b>{dmgText}</b>
                         </span>
                       );
                     })}

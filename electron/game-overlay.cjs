@@ -76,8 +76,8 @@ public static class PrtsGameViewportWatcher {
   const int IDLE_POLL_MS = 450;
   const int REDISCOVERY_MS = 450;
   const int DRAG_HOLD_MS = 140;
-  const int SHOP_CHECK_INTERVAL_MS = 120;
-  const int BLACK_BAR_CHECK_INTERVAL_MS = 350;
+  const int SHOP_CHECK_INTERVAL_MS = 180;
+  const int BLACK_BAR_CHECK_INTERVAL_MS = 2500;
   const int MAX_CAPTURE_W = 4096;
   const int MAX_CAPTURE_H = 1600;
 

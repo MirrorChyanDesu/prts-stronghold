@@ -158,6 +158,7 @@
 }
 
 .lite-tools {
+  --lite-tool-h: 26px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -169,7 +170,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 26px;
+  height: var(--lite-tool-h, 26px);
+  min-height: var(--lite-tool-h, 26px);
   padding: 0 8px;
   border: 1px solid var(--lite-line);
   border-radius: 2px;
@@ -178,6 +180,7 @@
   font-size: 11.5px;
   font-weight: 650;
   white-space: nowrap;
+  box-sizing: border-box;
 }
 .lite-tool-btn:hover:not(:disabled) {
   border-color: #3d4859;
@@ -202,8 +205,12 @@
 .lite-unlock-hud-btn .lite-unlock-label-short {
   display: none;
 }
+.lite-tools > .lite-tool-btn.d-pin-icon-btn,
 .lite-tool-btn.d-pin-icon-btn {
-  width: 28px;
+  width: var(--lite-tool-h, 26px);
+  min-width: var(--lite-tool-h, 26px);
+  height: var(--lite-tool-h, 26px);
+  min-height: var(--lite-tool-h, 26px);
   padding: 0;
   justify-content: center;
 }
@@ -773,11 +780,24 @@
   gap: 6px 12px;
   font-size: 11px;
   color: var(--lite-muted);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
-.lite-boss-legend span {
+.lite-boss-legend > span {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.lite-boss-name {
+  font-style: normal;
+  min-width: 0;
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .lite-boss-dot {
   display: inline-block;
@@ -787,7 +807,7 @@
   flex: none;
 }
 .lite-boss-legend span[data-self="true"] { color: var(--lite-ochre); }
-.lite-boss-legend b { font-family: var(--font-mono); color: var(--lite-text); }
+.lite-boss-legend b { flex: none; white-space: nowrap; font-family: var(--font-mono); color: var(--lite-text); }
 
 .lite-dps-list { display: flex; flex-direction: column; gap: 6px; }
 .lite-dps-row {
@@ -958,7 +978,8 @@
   .lite-nav i { padding: 1px 3px; font-size: 9.5px; }
   .lite-tools { gap: 4px; }
   .lite-tool-btn { padding: 0 6px; gap: 3px; font-size: 11px; }
-  .lite-tool-btn.d-pin-icon-btn { width: 26px; padding: 0; }
+  .lite-tools > .lite-tool-btn.d-pin-icon-btn,
+  .lite-tool-btn.d-pin-icon-btn { width: var(--lite-tool-h, 26px); min-width: var(--lite-tool-h, 26px); height: var(--lite-tool-h, 26px); min-height: var(--lite-tool-h, 26px); padding: 0; }
   .lite-tool-btn.d-sysmenu-trigger { max-width: 92px; }
   .lite-tool-btn.d-sysmenu-trigger .d-sysmenu-trigger-label { max-width: 52px; }
 
@@ -990,12 +1011,12 @@
   .lite-nav button { padding: 0 6.5px; gap: 3.5px; font-size: 12px; }
   .lite-nav button svg { width: 12px; height: 12px; flex-shrink: 0; }
   .lite-nav i { padding: 1px 3px; font-size: 9.5px; }
-  .lite-tools { gap: 3px; }
-  .lite-tool-btn { height: 24px; padding: 0 6px; gap: 3px; font-size: 11px; }
+  .lite-tools { --lite-tool-h: 24px; gap: 3px; }
+  .lite-tool-btn { height: var(--lite-tool-h); min-height: var(--lite-tool-h); padding: 0 6px; gap: 3px; font-size: 11px; }
   .lite-tool-btn svg { width: 12px; height: 12px; flex-shrink: 0; }
   /* Fold secondary right-side buttons (导出 / 吸附 / 侧边栏 / 收起至HUD / 悬浮窗 / 工单) to compact icons + title tooltips so 6 nav tabs never clip at 1024px */
   .lite-tools > .lite-tool-btn.lite-secondary-tool {
-    min-width: 24px;
+    min-width: var(--lite-tool-h);
     padding: 0 5px;
     justify-content: center;
   }
@@ -1008,7 +1029,8 @@
   .lite-tool-btn.lite-unlock-hud-btn .lite-unlock-label-short {
     display: inline;
   }
-  .lite-tool-btn.d-pin-icon-btn { width: 24px; min-width: 24px; padding: 0; }
+  .lite-tools > .lite-tool-btn.d-pin-icon-btn,
+  .lite-tool-btn.d-pin-icon-btn { width: var(--lite-tool-h); min-width: var(--lite-tool-h); height: var(--lite-tool-h); min-height: var(--lite-tool-h); padding: 0; }
   .lite-tool-btn.d-ticket-top-btn .d-ticket-badge {
     min-width: 13px;
     height: 13px;

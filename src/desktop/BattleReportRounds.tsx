@@ -607,7 +607,10 @@ export function RoundMatrix({ report, seat = report?.self ?? null, live = false,
         )}
         <div className="d-match-strip" aria-label="当前视角汇总">
           {effectiveSeat !== null && !solo && (
-            <strong className="d-strip-who">
+            <strong
+              className="d-strip-who"
+              title={`${seatDisplayText(effectiveSeat, report)}${effectiveSeat === report.self ? '（我）' : '（视角）'}${effectiveElimRound !== undefined ? ` · R${effectiveElimRound}阵亡` : ''}`}
+            >
               {seatDisplayText(effectiveSeat, report)}
               {effectiveSeat === report.self ? '（我）' : '（视角）'}
               {effectiveElimRound !== undefined ? ` · R${effectiveElimRound}阵亡` : ''}

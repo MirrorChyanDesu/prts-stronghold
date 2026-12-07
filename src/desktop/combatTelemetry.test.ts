@@ -1129,8 +1129,8 @@ test('R3-Fix-1: LiteCockpit Boss lowerBound, BossContributionDonut spacing, long
       onJumpTab: () => {},
     }),
   );
-  assert.match(cockpitHtml, /冰凌\s*<b>≥242\.7万<\/b>/);
-  assert.doesNotMatch(cockpitHtml, /冰凌\s*<b>0<\/b>/);
+  assert.match(cockpitHtml, /<em class="lite-boss-name">冰凌<\/em>\s*<b>≥242\.7万<\/b>/);
+  assert.doesNotMatch(cockpitHtml, /<em class="lite-boss-name">冰凌<\/em>\s*<b>0<\/b>/);
   assert.match(cockpitHtml, /锏/);
   assert.match(cockpitHtml, /143万/);
 

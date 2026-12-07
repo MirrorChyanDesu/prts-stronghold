@@ -672,13 +672,14 @@ function installBattleReports({
     }).catch(() => {});
   }
 
-  mainWindow.webContents.on('before-input-event', (event, input) => {
+  const onBeforeInputEvent = (event, input) => {
     if (input.type === 'keyDown' && input.key === 'F9' && input.control && input.shift && !input.alt
       && !input.isAutoRepeat && mainWindow.webContents.getURL().split('#', 1)[0] === 'prts://app/') {
       event.preventDefault();
       showDiagnostics();
     }
-  });
+  };
+  mainWindow.webContents.on('before-input-event', onBeforeInputEvent);
   async function installNpcap(local, preferCompat180 = true) {
     if (installingNpcap) return state;
     if (checkNpcap()) return hotSwitchToNpcap('Npcap 已安装，已切换至驱动采集通道。');
@@ -782,7 +783,10 @@ function installBattleReports({
     stopAndWait,
     dispose() {
       disposed = true;
-      if (!mainWindow.isDestroyed()) mainWindow.removeListener('focus', onWindowFocus);
+      if (!mainWindow.isDestroyed()) {
+        mainWindow.removeListener('focus', onWindowFocus);
+        try { mainWindow.webContents?.removeListener?.('before-input-event', onBeforeInputEvent); } catch {}
+      }
       stop();
       for (const channel of Object.keys(handlers)) ipcMain.removeHandler(channel);
     },

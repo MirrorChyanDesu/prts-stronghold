@@ -394,12 +394,27 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
     peerPruneTimer.unref?.();
   }
 
-  function publish(patch = {}) {
+  let cachedAddresses = listLanAddresses();
+  let cachedAddressesAt = nowFn();
+  const ADDRESS_CACHE_TTL_MS = 5_000;
+  let cachedStateSeq = -1;
+  let cachedStateJsonBase = '';
+
+  function getLanAddresses(forceRefresh = false) {
+    const now = nowFn();
+    if (forceRefresh || now - cachedAddressesAt >= ADDRESS_CACHE_TTL_MS) {
+      cachedAddresses = listLanAddresses();
+      cachedAddressesAt = now;
+    }
+    return cachedAddresses;
+  }
+
+  function publish(patch = {}, { refreshAddresses = false } = {}) {
     state = {
       ...state,
       ...patch,
       webCompanion: true,
-      addresses: listLanAddresses(),
+      addresses: getLanAddresses(refreshAddresses),
       peerCount: prunePeers(),
     };
     if (!mainWindow.isDestroyed()) {
@@ -585,17 +600,27 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
     if (parsedUrl.pathname === '/api/v1/state') {
       if (activePeers.size !== prevPeers) publish({ lastSyncAt: now });
       else state.lastSyncAt = now;
-      return sendJson(res, 200, {
-        ok: true,
-        seq,
-        at: now,
-        product: product.id,
-        productName: product.name,
-        status: payload.status,
-        reportEnded: payload.reportEnded,
-        guide: payload.guide,
-        report: payload.report,
+      if (cachedStateSeq !== seq || !cachedStateJsonBase) {
+        cachedStateSeq = seq;
+        cachedStateJsonBase = JSON.stringify({
+          ok: true,
+          seq,
+          product: product.id,
+          productName: product.name,
+          status: payload.status,
+          reportEnded: payload.reportEnded,
+          guide: payload.guide,
+          report: payload.report,
+        });
+      }
+      const jsonText = `{"at":${now},${cachedStateJsonBase.slice(1)}`;
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
       });
+      res.end(jsonText);
+      return;
     }
     return sendJson(res, 404, { ok: false, error: 'Not Found' });
   }
@@ -734,9 +759,17 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
     }
   }
 
+  const lanIpcChannels = [
+    'lan-sync-get',
+    'lan-sync-enable',
+    'lan-sync-refresh-pin',
+    'lan-sync-guide',
+    'lan-sync-usb-reverse',
+  ];
+
   ipcMain.handle('lan-sync-get', (event) => {
     ensureMainSender(event);
-    return publish();
+    return publish({}, { refreshAddresses: true });
   });
   ipcMain.handle('lan-sync-enable', async (event, enabled) => {
     ensureMainSender(event);
@@ -772,6 +805,9 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
       void cleanupUsbReverse();
       void removeFirewallRule();
       activePeers.clear();
+      for (const ch of lanIpcChannels) {
+        try { ipcMain?.removeHandler?.(ch); } catch {}
+      }
     },
   };
 }

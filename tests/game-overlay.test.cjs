@@ -1840,6 +1840,21 @@ test('HUD visibility resilience: stale closed guard, tempHidden reset, mixed-DPI
     assert.equal(win2.isVisible(), true);
     assert.deepEqual(win2.calls.filter(c => c.method === 'setAlwaysOnTop').at(-1).args, [true, 'screen-saver']);
 
+    // 6b. Mixed-DPI width/height drift retry: simulate 1.5x size scaling on first setBounds
+    let driftOnce = true;
+    const origSetBounds = win2.setBounds.bind(win2);
+    win2.setBounds = (b) => {
+      if (driftOnce) {
+        driftOnce = false;
+        origSetBounds({ ...b, width: Math.round(b.width * 1.5), height: Math.round(b.height * 1.5) });
+      } else {
+        origSetBounds(b);
+      }
+    };
+    invoke('hud-overlay-content-height', { height: 320, width: 640, ribbon: true });
+    assert.equal(win2.bounds.width, 640);
+    assert.equal(win2.bounds.height, 320);
+
     // 7. Display removed while HUD dragged onto Display 2 -> auto-clamps back onto Display 1
     win2.bounds = { ...win2.bounds, x: 2400, y: 40 };
     clock += 1000;
@@ -1855,7 +1870,20 @@ test('HUD visibility resilience: stale closed guard, tempHidden reset, mixed-DPI
     assert.equal(recalled.open, true);
     assert.equal(win2.bounds.y, 0);
 
+    // 9. Pre-ready focus-regain must NOT flash blank window before ready-to-show/did-finish-load
+    invoke('hud-overlay-open', false);
+    clock += 5000;
+    invoke('hud-overlay-open', true);
+    const win3 = created[2];
+    assert.equal(win3.isVisible(), false);
+    assert.equal(hud.reassertTopmost({ ensureVisible: true }), false);
+    assert.equal(win3.isVisible(), false);
+    win3.emit('ready-to-show');
+    assert.equal(win3.isVisible(), true);
+
     hud.dispose();
+    // 10. dispose() cleanly unregisters all 16 hud-overlay-* IPC handlers
+    assert.equal(handlers.size, 0);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

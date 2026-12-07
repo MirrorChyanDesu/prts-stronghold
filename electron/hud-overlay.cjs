@@ -380,7 +380,12 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
           after
           && Number.isFinite(after.x)
           && Number.isFinite(after.y)
-          && (Math.abs(after.x - bounds.x) >= 2 || Math.abs(after.y - bounds.y) >= 2)
+          && (
+            Math.abs(after.x - bounds.x) >= 2
+            || Math.abs(after.y - bounds.y) >= 2
+            || (Number.isFinite(after.width) && Math.abs(after.width - bounds.width) >= 2)
+            || (Number.isFinite(after.height) && Math.abs(after.height - bounds.height) >= 2)
+          )
         ) {
           hudWindow.setBounds(bounds);
         }
@@ -394,6 +399,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     }
   }
   let readyShowTimer = null;
+  let hudWindowReady = false;
   let tempHideFailsafeTimer = null;
   let peekWatcher = null;
   let registeredCollapseShortcut = null;
@@ -413,7 +419,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   const initialScale = normalizeHudScale(currentPrefs.scale) || defaultHudScaleForWorkArea(primaryWorkArea);
   const initialCollapsed = Boolean(currentPrefs.collapsed);
   const initialCollapseShortcut = normalizeCollapseShortcut(currentPrefs.collapseShortcut) || HUD_COLLAPSE_SHORTCUT_DEFAULTS[0];
-  const initialPeekKey = normalizePeekKey(currentPrefs.peekKey) || 'both';
+  const initialPeekKey = normalizePeekKey(currentPrefs.peekKey) || 'off';
   const initialDock = normalizeHudDock(currentPrefs.dock) || 'center';
   const initialLeftMode = normalizeHudLeftMode(currentPrefs.leftMode) || 'auto';
   const initialLeftStyle = normalizeHudLeftStyle(currentPrefs.leftStyle) || 'minimal';
@@ -747,6 +753,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   function revealHudWindow() {
     clearReadyShowTimer();
     if (disposed || tempHidden || !hudWindow || hudWindow.isDestroyed() || !state.open) return;
+    hudWindowReady = true;
     clampCurrentHudWindowToSafeWorkArea();
     const wasVisible = hudWindow.isVisible();
     if (!wasVisible) {
@@ -767,7 +774,8 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   function reassertTopmost({ ensureVisible = false } = {}) {
     if (disposed || tempHidden || !state.open || !hudWindow || hudWindow.isDestroyed()) return false;
     clampCurrentHudWindowToSafeWorkArea();
-    if (ensureVisible && !hudWindow.isVisible()) {
+    if (ensureVisible && hudWindowReady && !hudWindow.isVisible()) {
+      clearReadyShowTimer();
       assertHudTopmost(hudWindow);
       try {
         hudWindow.showInactive();
@@ -869,6 +877,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       },
     });
     hudWindow = win;
+    hudWindowReady = false;
     userAnchorPosition = posSeed ? { x: clampedInitial.x, y: clampedInitial.y } : null;
     programmedPosition = { x: clampedInitial.x, y: clampedInitial.y };
     programmedAt = nowFn();
@@ -933,6 +942,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       clearTempHideFailsafeTimer();
       stopPeekWatcher();
       hudWindow = null;
+      hudWindowReady = false;
       tempHidden = false;
       autoPassthrough = false;
       dynamicContentHeight = null;
@@ -946,11 +956,13 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     });
     win.once('ready-to-show', () => {
       if (hudWindow !== win) return;
+      hudWindowReady = true;
       revealHudWindow();
     });
     win.webContents.on('did-finish-load', () => {
       if (hudWindow !== win || win.isDestroyed()) return;
       hudCrashRecoveries = 0;
+      hudWindowReady = true;
       if (state.open) {
         win.webContents.send('hud-overlay-state', state);
         if (!win.isVisible()) {
@@ -960,7 +972,10 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     });
     clearReadyShowTimer();
     readyShowTimer = setTimeout(() => {
-      if (hudWindow === win) revealHudWindow();
+      if (hudWindow === win) {
+        hudWindowReady = true;
+        revealHudWindow();
+      }
     }, 900);
     win.loadURL('prts://app/?hud=1');
     return win;
@@ -1353,6 +1368,25 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     registerCollapseShortcut(state.collapseShortcut);
   }
 
+  const hudIpcChannels = [
+    'hud-overlay-get',
+    'hud-overlay-open',
+    'hud-overlay-recall',
+    'hud-overlay-lock',
+    'hud-overlay-passthrough',
+    'hud-overlay-content-height',
+    'hud-overlay-collapse',
+    'hud-overlay-peek',
+    'hud-overlay-collapse-shortcut',
+    'hud-overlay-peek-key',
+    'hud-overlay-scale',
+    'hud-overlay-dock',
+    'hud-overlay-companion-prefs',
+    'hud-overlay-action',
+    'hud-overlay-guide',
+    'hud-overlay-expand-drawer',
+  ];
+
   ipcMain.handle('hud-overlay-get', (event) => {
     if (!isTrustedSender(event)) throw new Error('Forbidden');
     return state;
@@ -1466,6 +1500,10 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
         hudWindow.destroy();
       }
       hudWindow = null;
+      hudWindowReady = false;
+      for (const ch of hudIpcChannels) {
+        try { ipcMain?.removeHandler?.(ch); } catch {}
+      }
     },
   };
 }

@@ -31,6 +31,7 @@ import { TRANSFER_ITEM_RECIPES } from '../data/strongholdData';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
 import { EquipIcon } from '../desktop/EquipIcon';
+import { copyTextWithFallback } from '../shared/clipboard';
 import { OFFICIAL_QQ_GROUP, QUARK_DOWNLOAD_URL } from './ClientDownloadDialog';
 
 export interface DeckLabInput {
@@ -996,8 +997,8 @@ export function PlazaDownloadSection({ onCopied }: { onCopied?(msg: string): voi
   }, []);
 
   const copyUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(QUARK_DOWNLOAD_URL);
+    const ok = await copyTextWithFallback(QUARK_DOWNLOAD_URL);
+    if (ok) {
       setCopiedUrl(true);
       onCopied?.('已复制夸克网盘下载地址');
       if (urlTimerRef.current !== null) window.clearTimeout(urlTimerRef.current);
@@ -1005,14 +1006,14 @@ export function PlazaDownloadSection({ onCopied }: { onCopied?(msg: string): voi
         urlTimerRef.current = null;
         setCopiedUrl(false);
       }, 1600);
-    } catch {
+    } else {
       onCopied?.('复制失败，请手动复制夸克网盘地址');
     }
   };
 
   const copyQq = async () => {
-    try {
-      await navigator.clipboard.writeText(OFFICIAL_QQ_GROUP);
+    const ok = await copyTextWithFallback(OFFICIAL_QQ_GROUP);
+    if (ok) {
       setCopiedQq(true);
       onCopied?.(`已复制官方 QQ 群号：${OFFICIAL_QQ_GROUP}`);
       if (qqTimerRef.current !== null) window.clearTimeout(qqTimerRef.current);
@@ -1020,7 +1021,7 @@ export function PlazaDownloadSection({ onCopied }: { onCopied?(msg: string): voi
         qqTimerRef.current = null;
         setCopiedQq(false);
       }, 1600);
-    } catch {
+    } else {
       onCopied?.(`复制失败，请手动搜索群号 ${OFFICIAL_QQ_GROUP}`);
     }
   };

@@ -420,7 +420,10 @@ html.prts-game-overlay #root {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   font-size: clamp(9px, calc(10.8px * var(--go-scale, 1)), 12.5px);
   font-weight: 700;
   line-height: 1.15;
@@ -434,23 +437,32 @@ html.prts-game-overlay #root {
 .go-cbar-meta-group {
   display: inline-flex;
   align-items: center;
-  gap: 4.5px;
+  gap: 4px;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .go-cbar-strat {
   color: var(--go-comp-text);
   font-weight: 800;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .go-cbar-pop {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  flex: none;
   color: var(--go-comp-text-sec);
   font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
   font-size: clamp(8.5px, calc(10px * var(--go-scale, 1)), 11.5px);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .go-cbar-pop.is-bench {
@@ -1064,7 +1076,7 @@ html[data-theme="closure"] .d-guide-shop-strip {
   gap: 8px;
   min-width: 0;
   padding: 6px 10px;
-  border-radius: 7px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: var(--st-surface);
   color: var(--st-ink);
@@ -1355,13 +1367,13 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   border-color: var(--st-accent);
 }
 
-/* Toggle pill (shared by inline bar & modal header) */
+/* Toggle pill (shared by inline bar & modal header · PRTS sharp 2px industrial corners) */
 .st-toggle-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: var(--st-elevated);
   color: var(--st-muted);
@@ -1418,8 +1430,9 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   flex-direction: column;
   width: min(860px, calc(100vw - 32px));
   max-height: min(760px, calc(100vh - 36px));
-  border-radius: 11px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
+  border-left: 3px solid var(--st-accent);
   background: var(--st-surface);
   color: var(--st-ink);
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.68);
@@ -1500,7 +1513,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   align-items: center;
   gap: 5px;
   padding: 5px 11px;
-  border-radius: 6px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: var(--st-elevated);
   color: var(--st-ink);
@@ -1521,7 +1534,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: 6px;
+  border-radius: 2px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--st-muted);
@@ -1557,7 +1570,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   display: inline-flex;
   align-items: center;
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: 2px;
   background: color-mix(in srgb, var(--st-accent) 13%, transparent);
   border: 1px solid color-mix(in srgb, var(--st-accent) 40%, transparent);
   color: var(--st-accent);
@@ -1570,7 +1583,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   align-items: center;
   gap: 4px;
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: var(--st-elevated);
   color: var(--st-ink);
@@ -1608,7 +1621,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
 .st-preset-pill {
   display: inline-flex;
   align-items: center;
-  border-radius: 6px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: var(--st-elevated);
   overflow: hidden;
@@ -1668,7 +1681,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: color-mix(in srgb, var(--st-canvas) 78%, var(--st-surface));
   flex: none;
@@ -1711,7 +1724,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
 .st-target-pill {
   display: inline-flex;
   align-items: center;
-  border-radius: 7px;
+  border-radius: 2px;
   border: 1px solid rgba(52, 211, 153, 0.48);
   background: color-mix(in srgb, #10b981 16%, var(--st-canvas));
   overflow: hidden;
@@ -1963,7 +1976,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 6px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: var(--st-canvas);
   flex: none;
@@ -1972,7 +1985,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
 .st-seg-group button {
   padding: 4px 10px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 2px;
   background: transparent;
   color: var(--st-muted);
   font-size: 12px;
@@ -1992,7 +2005,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   align-items: center;
   flex: 1 1 180px;
   min-width: 150px;
-  border-radius: 6px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: var(--st-canvas);
   padding: 0 8px;
@@ -2047,7 +2060,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
 
 .st-tier-pills button {
   padding: 4px 8px;
-  border-radius: 5px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: var(--st-elevated);
   color: var(--st-muted);
@@ -2086,7 +2099,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   align-items: center;
   gap: 5px;
   padding: 6px 4px;
-  border-radius: 7px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: var(--st-elevated);
   color: var(--st-ink);
@@ -2132,7 +2145,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
 }
 
 .st-grid-thumb.is-equip {
-  border-radius: 8px;
+  border-radius: 2px;
   background: var(--st-canvas);
   border: 1px solid var(--st-line);
 }
@@ -2140,7 +2153,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
 .st-op-avatar .w-12 {
   width: 48px;
   height: 48px;
-  border-radius: 8px;
+  border-radius: 2px;
 }
 
 .st-op-avatar .-ml-3 {
@@ -2199,7 +2212,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   bottom: 0;
   inset-inline: 0;
   padding: 1px 0;
-  border-radius: 0 0 7px 7px;
+  border-radius: 0 0 2px 2px;
   background: rgba(127, 29, 29, 0.88);
   color: #fecaca;
   font-size: 9.5px;
@@ -2243,7 +2256,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   flex-direction: column;
   gap: 12px;
   padding: 14px 16px;
-  border-radius: 8px;
+  border-radius: 2px;
   border: 1px solid var(--st-line);
   background: color-mix(in srgb, var(--st-canvas) 78%, var(--st-surface));
 }
@@ -2314,7 +2327,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
-  border-radius: 7px;
+  border-radius: 2px;
   border: 1px solid var(--st-accent);
   background: color-mix(in srgb, var(--st-accent) 16%, transparent);
   color: var(--st-accent);
@@ -2334,7 +2347,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
 
 .st-cal-feedback {
   padding: 7px 11px;
-  border-radius: 6px;
+  border-radius: 2px;
   font-size: 12px;
   font-weight: 650;
   line-height: 1.45;

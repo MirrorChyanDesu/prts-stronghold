@@ -814,15 +814,15 @@
 }
 .d-field-ops .ak-operator-meta-line {
   display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end;
-  gap:3px 4px; max-width:100%;
+  gap:3px 4px; max-width:100%; min-width:0; width:100%;
 }
 .d-field-ops .ak-operator-caption small {
-  display:inline-flex; align-items:center; flex:none;
+  display:inline-block; vertical-align:middle; max-width:100%; box-sizing:border-box;
   font-size:10px; font-weight:700; line-height:1.35; color:#eef2f7;
   padding:1px 5px; border-radius:2px;
   background:rgba(8,12,22,0.86); border:1px solid rgba(203,213,225,0.36);
   box-shadow:0 1px 3px rgba(0,0,0,0.62);
-  white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 .d-field-ops .ak-operator-card[data-core-role="true"] .ak-operator-caption small {
   background:rgba(16,13,6,0.9); border-color:rgba(250,204,21,0.7); color:#fde047;
@@ -4821,14 +4821,56 @@ html[data-theme="ursus"] .d-comp-switcher-popover {
 
 /* ==================== LAN / USB SECOND SCREEN DIALOG (.d-lan-*) ==================== */
 .desktop-dialog:has(.d-lan-dialog) {
-  width: min(660px, 94vw);
+  width: min(680px, 94vw);
   max-width: 94vw;
+  max-height: min(86vh, 660px);
+}
+.desktop-dialog:has(.d-lan-dialog) .d-dialog-content {
+  padding: 12px 16px 16px;
+  scrollbar-gutter: stable;
 }
 .d-lan-dialog {
   display: grid;
-  gap: 11px;
+  gap: 10px;
   font-size: 13px;
   width: 100%;
+}
+@media (max-height: 760px) {
+  .desktop-dialog:has(.d-lan-dialog) {
+    max-height: 92vh;
+  }
+  .desktop-dialog:has(.d-lan-dialog) > header {
+    padding: 9px 14px;
+  }
+  .desktop-dialog:has(.d-lan-dialog) .d-dialog-content {
+    padding: 10px 14px 14px;
+  }
+  .d-lan-dialog {
+    gap: 8px;
+    font-size: 12.5px;
+  }
+  .d-lan-intro {
+    font-size: 12px;
+    line-height: 1.42;
+  }
+  .d-lan-status-card {
+    padding: 7px 10px;
+  }
+  .d-lan-pair-card {
+    grid-template-columns: 142px minmax(0, 1fr);
+    gap: 10px;
+    padding: 9px 10px;
+  }
+  .d-lan-qr-plate {
+    width: 114px;
+    height: 114px;
+  }
+  .d-lan-pin-box {
+    padding: 6px 10px;
+  }
+  .d-lan-pin-code {
+    font-size: 18px;
+  }
 }
 .d-dialog-content .d-lan-intro,
 .d-dialog-content .d-lan-error,

@@ -785,12 +785,18 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                     const teamShare = hasServerTotals && teamTotalDamage > 0 && row.effectiveDamage > 0
                       ? (row.effectiveDamage / teamTotalDamage) * 100
                       : null;
+                    const belowThreshold = !row.eliminated
+                      && teamTotalDamage > 0
+                      && row.effectiveDamage === 0
+                      && row.damage === 0
+                      && row.milestoneFloor === null;
                     const missingBecauseTop3Only = row.damage === null && row.milestoneFloor === null && !hasServerTotals && ((data?.bossOfficial.length ?? 0) > 0 || hasBreakdown);
                     const partialTag = !hasServerTotals && row.damage !== null
                       ? (row.sourceKind === 'uplink' ? (row.isSelf ? '全队' : '上报') : row.sourceKind === 'top3' ? '单卡' : null)
                       : null;
-                    const seatSourceTitle =
-                      row.residualKind === 'exact' && row.residualValue !== null
+                    const seatSourceTitle = belowThreshold
+                      ? '伤害未能达到触发要求（存活但尚未触发首领伤害播报门槛）'
+                      : row.residualKind === 'exact' && row.residualValue !== null
                         ? `首领已击破，其余席位均为全队口径，按剩余血量推算约为 ${formatTelemetryTotal(row.residualValue)}`
                         : row.residualKind === 'cap' && row.residualValue !== null
                           ? `首领已击破，未归因余血 ${formatTelemetryTotal(row.residualValue)} 同时包含该席位与其他席位未入前3的干员，故其伤害上限为 ≤${formatTelemetryTotal(row.residualValue)}`
@@ -826,8 +832,10 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                                   : '—'}
                         </b>
                         <small title={seatSourceTitle}>
-                          {teamShare !== null
-                            ? `队 ${leaderDigits.format(teamShare)}%`
+                          {belowThreshold
+                            ? '未达触发门槛'
+                            : teamShare !== null
+                              ? `队 ${leaderDigits.format(teamShare)}%`
                             : row.residualKind === 'exact' && row.hpPct !== null
                               ? `余血推算 · 血${leaderDigits.format(row.hpPct)}%`
                               : row.residualKind === 'cap'

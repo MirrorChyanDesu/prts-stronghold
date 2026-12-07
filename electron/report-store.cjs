@@ -524,10 +524,20 @@ function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, 
     asyncIo: useAsyncIo,
   });
 
+  const onBeforeQuit = () => store.flushSync();
   if (useAsyncIo) {
     void store.warmCacheAsync().catch(() => {});
-    app?.on?.('before-quit', () => store.flushSync());
+    app?.on?.('before-quit', onBeforeQuit);
   }
+
+  const reportStoreChannels = [
+    'report-store-load',
+    'report-store-save',
+    'report-store-delete',
+    'report-store-reset-dir',
+    'report-store-open-dir',
+    'report-store-choose-dir',
+  ];
 
   ipcMain.handle('report-store-load', (event) => {
     if (!checkSender(event)) return null;
@@ -543,41 +553,57 @@ function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, 
   });
   ipcMain.handle('report-store-reset-dir', (event) => {
     if (!checkSender(event)) return null;
-    return store.resetDirectory();
+    if (!useAsyncIo) return store.resetDirectory();
+    return (async () => {
+      await store.flush();
+      store.resetDirectory();
+      return store.loadRecordsAsync();
+    })();
   });
   ipcMain.handle('report-store-open-dir', async (event) => {
     if (!checkSender(event)) return false;
     const dir = store.activeDir();
-    try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+    try { await fs.promises.mkdir(dir, { recursive: true }); } catch {}
     const errMsg = await shell.openPath(dir);
     return !errMsg;
   });
   ipcMain.handle('report-store-choose-dir', async (event, options = {}) => {
     if (!checkSender(event)) return { canceled: true, migratedCount: 0 };
     const current = store.activeDir();
-    try { fs.mkdirSync(current, { recursive: true }); } catch {}
+    try { await fs.promises.mkdir(current, { recursive: true }); } catch {}
     const res = await dialog.showOpenDialog(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined, {
       title: '选择本地战报保存目录',
       defaultPath: current,
       properties: ['openDirectory', 'createDirectory'],
     });
     if (res.canceled || !res.filePaths || !res.filePaths[0]) {
-      return { canceled: true, ...store.loadRecords(), migratedCount: 0 };
+      const loaded = useAsyncIo ? await store.loadRecordsAsync() : store.loadRecords();
+      return { canceled: true, ...loaded, migratedCount: 0 };
     }
     try {
       const next = store.setCustomDirectory(res.filePaths[0], { migrate: options?.migrate !== false });
       return { canceled: false, ...next };
     } catch (err) {
+      const loaded = useAsyncIo ? await store.loadRecordsAsync() : store.loadRecords();
       return {
         canceled: false,
         error: err instanceof Error ? err.message : '所选目录不可写入，请更换其他文件夹',
-        ...store.loadRecords(),
+        ...loaded,
         migratedCount: 0,
       };
     }
   });
 
-  return store;
+  return {
+    ...store,
+    dispose() {
+      try { store.flushSync(); } catch {}
+      try { app?.removeListener?.('before-quit', onBeforeQuit); } catch {}
+      for (const ch of reportStoreChannels) {
+        try { ipcMain?.removeHandler?.(ch); } catch {}
+      }
+    },
+  };
 }
 
 module.exports = {

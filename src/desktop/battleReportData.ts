@@ -521,10 +521,11 @@ export function extractRawBannedOperators(
 
 export type DetectedReportSeason = 'V3_1_1' | 'V3_1' | 'unknown';
 
+const V31_MARKER_SET = new Set(CHESS_CATALOG.v31SquadMarkers.map(([c, cid]) => `${stripChessGrade(c)}:${cid}`));
+const V311_MARKER_SET = new Set(CHESS_CATALOG.v311SquadMarkers.map(([c, cid]) => `${stripChessGrade(c)}:${cid}`));
+
 export function detectReportSeason(report: BattleReport, options?: ReadBattleReportOptions): DetectedReportSeason {
   if (report.catalogVersion === 'V3_1_1') return 'V3_1_1';
-  const v31MarkerSet = new Set(CHESS_CATALOG.v31SquadMarkers.map(([c, cid]) => `${stripChessGrade(c)}:${cid}`));
-  const v311MarkerSet = new Set(CHESS_CATALOG.v311SquadMarkers.map(([c, cid]) => `${stripChessGrade(c)}:${cid}`));
   for (const s of REPORT_SEATS) {
     const squad = report.lineups[s]?.squad;
     if (!squad?.length) continue;
@@ -533,8 +534,8 @@ export function detectReportSeason(report: BattleReport, options?: ReadBattleRep
       if (V31_ONLY_CHARS.has(slot.charId)) return 'V3_1';
       if (slot.chessId && slot.charId) {
         const key = `${stripChessGrade(slot.chessId)}:${slot.charId}`;
-        if (v311MarkerSet.has(key)) return 'V3_1_1';
-        if (v31MarkerSet.has(key)) return 'V3_1';
+        if (V311_MARKER_SET.has(key)) return 'V3_1_1';
+        if (V31_MARKER_SET.has(key)) return 'V3_1';
       }
     }
   }

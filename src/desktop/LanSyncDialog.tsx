@@ -1,8 +1,9 @@
 // 青逝痕 Tenkinoko 制作
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Link2, QrCode, RefreshCw, Smartphone, Usb, Wifi } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { buildLanCompanionUrl, pickSelectedLanIp } from '../mobile/webCompanionModel';
+import { copyTextWithFallback } from '../shared/clipboard';
 import { encodeQrCode, renderQrSvgPath } from '../shared/qrCode';
 import { DesktopDialog } from './DesktopDialog';
 import type { LanSyncBridge, LanSyncState } from './battleReports';
@@ -35,7 +36,13 @@ export function LanSyncDialog({
   const [busy, setBusy] = useState(false);
   const [usbBusy, setUsbBusy] = useState(false);
   const [copied, setCopied] = useState('');
+  const [copyError, setCopyError] = useState('');
   const [preferredIp, setPreferredIp] = useState('');
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
 
   const hasWebCompanion = Boolean(state.webCompanion);
 
@@ -111,12 +118,22 @@ export function LanSyncDialog({
   };
 
   const copyText = async (value: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
+    const ok = await copyTextWithFallback(value);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    if (ok) {
+      setCopyError('');
       setCopied(label);
-      setTimeout(() => setCopied(''), 1800);
-    } catch {
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied('');
+      }, 1800);
+    } else {
       setCopied('');
+      setCopyError(`剪贴板权限受限，请手动选中复制：${value}`);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopyError('');
+      }, 3600);
     }
   };
 
@@ -189,6 +206,7 @@ export function LanSyncDialog({
         </div>
 
         {state.error && <p className="d-warning d-lan-error">{state.error}</p>}
+        {copyError && <p className="d-warning d-lan-error" role="status">{copyError}</p>}
 
         {hasWebCompanion ? (
           <div className="d-lan-pair-card">

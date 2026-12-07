@@ -1186,6 +1186,11 @@ export default function App() {
   useEffect(() => {
     const syncCompanions = desktopAPI?.gameOverlay?.syncCompanions;
     if (!syncCompanions) return;
+    // When HUD 2.0 is open, HudStripApp owns live companion sync; avoid dual-writer race & duplicate JSON.stringify
+    if (hudIsOpen) {
+      lastCompanionSigRef.current = '';
+      return;
+    }
     const payload = buildHudCompanionOverlayData({
       parsed: isLiveMatch ? liveReportWithNames : null,
       mode: hudState?.leftMode ?? 'auto',
@@ -1196,7 +1201,7 @@ export default function App() {
     if (sig === lastCompanionSigRef.current) return;
     lastCompanionSigRef.current = sig;
     void syncCompanions(payload)?.catch(() => {});
-  }, [desktopTheme, hudState?.leftMode, hudState?.leftStyle, isLiveMatch, liveReportWithNames]);
+  }, [desktopTheme, hudIsOpen, hudState?.leftMode, hudState?.leftStyle, isLiveMatch, liveReportWithNames]);
 
   const battleReportsShared = useMemo(() => ({
     records,
