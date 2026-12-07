@@ -253,12 +253,19 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
     },
   };
 
+  let cachedAddresses = listLanAddresses();
+  let cachedAddressesAt = nowFn();
+  const ADDRESS_CACHE_TTL_MS = 5_000;
+  const MAX_AUTH_FAILURE_IPS = 256;
+  let cachedStateSeq = -1;
+  let cachedStateJsonBase = '';
+
   let state = {
     enabled: false,
     webCompanion: true,
     port: DEFAULT_LAN_PORT,
     pin: generatePin(),
-    addresses: listLanAddresses(),
+    addresses: cachedAddresses,
     peerCount: 0,
     lastSyncAt: null,
     error: '',
@@ -394,12 +401,6 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
     peerPruneTimer.unref?.();
   }
 
-  let cachedAddresses = listLanAddresses();
-  let cachedAddressesAt = nowFn();
-  const ADDRESS_CACHE_TTL_MS = 5_000;
-  let cachedStateSeq = -1;
-  let cachedStateJsonBase = '';
-
   function getLanAddresses(forceRefresh = false) {
     const now = nowFn();
     if (forceRefresh || now - cachedAddressesAt >= ADDRESS_CACHE_TTL_MS) {
@@ -436,6 +437,18 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
   function recordAuthFailure(ip, now = Date.now()) {
     const rec = authFailures.get(ip);
     if (!rec || now - rec.firstAt > AUTH_WINDOW_MS) {
+      if (authFailures.size >= MAX_AUTH_FAILURE_IPS) {
+        for (const [key, entry] of authFailures) {
+          if (now - entry.firstAt > AUTH_WINDOW_MS) {
+            authFailures.delete(key);
+          }
+        }
+        while (authFailures.size >= MAX_AUTH_FAILURE_IPS) {
+          const oldestKey = authFailures.keys().next().value;
+          if (oldestKey === undefined) break;
+          authFailures.delete(oldestKey);
+        }
+      }
       authFailures.set(ip, { firstAt: now, count: 1 });
     } else {
       rec.count += 1;

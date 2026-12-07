@@ -780,6 +780,7 @@ function installBattleReports({
   return {
     start: () => start(false),
     restart: manualRestart,
+    stop,
     stopAndWait,
     dispose() {
       disposed = true;

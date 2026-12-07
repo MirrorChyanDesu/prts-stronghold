@@ -71,6 +71,13 @@ function verifyWritableDir(dirPath) {
   fs.rmSync(probe, { force: true });
 }
 
+async function verifyWritableDirAsync(dirPath) {
+  await fs.promises.mkdir(dirPath, { recursive: true });
+  const probe = path.join(dirPath, `.prts-probe-${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`);
+  await fs.promises.writeFile(probe, 'ok', 'utf8');
+  await fs.promises.rm(probe, { force: true });
+}
+
 function parseStoredRecordPayload(file, rawText) {
   const parsed = JSON.parse(rawText);
   const rec = parsed && typeof parsed === 'object' && parsed.record ? parsed.record : parsed;
@@ -202,9 +209,32 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     return custom || resolvedDefaultDir;
   }
 
+  async function writeCustomDirAsync(customDir) {
+    const resolved = customDir ? path.resolve(customDir) : null;
+    await atomicWriteJsonAsync(configFile, JSON.stringify({
+      schemaVersion: 1,
+      customDir: resolved,
+      updatedAt: new Date().toISOString(),
+    }, null, 2));
+    customDirLoaded = true;
+    cachedCustomDir = resolved;
+  }
+
   function listReportFiles(dir) {
     if (!fs.existsSync(dir)) return [];
     const entries = fs.readdirSync(dir, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isFile() && SAFE_FILE_RE.test(entry.name))
+      .map((entry) => entry.name);
+  }
+
+  async function listReportFilesAsync(dir) {
+    let entries;
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
     return entries
       .filter((entry) => entry.isFile() && SAFE_FILE_RE.test(entry.name))
       .map((entry) => entry.name);
@@ -497,6 +527,48 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     return loadRecords();
   }
 
+  async function setCustomDirectoryAsync(nextDir, { migrate = true } = {}) {
+    if (typeof nextDir !== 'string' || !nextDir.trim()) {
+      throw new Error('请选择有效的保存目录');
+    }
+    await flush();
+    const prevDir = activeDir();
+    const resolvedNext = path.resolve(nextDir.trim());
+    await verifyWritableDirAsync(resolvedNext);
+
+    let migratedCount = 0;
+    if (migrate && prevDir.toLowerCase() !== resolvedNext.toLowerCase()) {
+      const files = await listReportFilesAsync(prevDir);
+      const CONCURRENCY = 8;
+      for (let i = 0; i < files.length; i += CONCURRENCY) {
+        const batch = files.slice(i, i + CONCURRENCY);
+        const copied = await Promise.all(batch.map(async (file) => {
+          const src = path.join(prevDir, file);
+          const dst = path.join(resolvedNext, file);
+          try {
+            await fs.promises.copyFile(src, dst, fs.constants.COPYFILE_EXCL);
+            return 1;
+          } catch {
+            return 0;
+          }
+        }));
+        for (const n of copied) migratedCount += n;
+      }
+    }
+    const isDefault = resolvedNext.toLowerCase() === resolvedDefaultDir.toLowerCase();
+    await writeCustomDirAsync(isDefault ? null : resolvedNext);
+    invalidateCache();
+    const loaded = await loadRecordsAsync();
+    return { ...loaded, migratedCount };
+  }
+
+  async function resetDirectoryAsync() {
+    await flush();
+    await writeCustomDirAsync(null);
+    invalidateCache();
+    return loadRecordsAsync();
+  }
+
   return {
     getConfig,
     loadRecords,
@@ -506,7 +578,9 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     deleteRecord,
     removeRecord: deleteRecord,
     setCustomDirectory,
+    setCustomDirectoryAsync,
     resetDirectory,
+    resetDirectoryAsync,
     activeDir,
     flush,
     flushSync,
@@ -553,12 +627,7 @@ function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, 
   });
   ipcMain.handle('report-store-reset-dir', (event) => {
     if (!checkSender(event)) return null;
-    if (!useAsyncIo) return store.resetDirectory();
-    return (async () => {
-      await store.flush();
-      store.resetDirectory();
-      return store.loadRecordsAsync();
-    })();
+    return useAsyncIo ? store.resetDirectoryAsync() : store.resetDirectory();
   });
   ipcMain.handle('report-store-open-dir', async (event) => {
     if (!checkSender(event)) return false;
@@ -581,7 +650,9 @@ function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, 
       return { canceled: true, ...loaded, migratedCount: 0 };
     }
     try {
-      const next = store.setCustomDirectory(res.filePaths[0], { migrate: options?.migrate !== false });
+      const next = useAsyncIo
+        ? await store.setCustomDirectoryAsync(res.filePaths[0], { migrate: options?.migrate !== false })
+        : store.setCustomDirectory(res.filePaths[0], { migrate: options?.migrate !== false });
       return { canceled: false, ...next };
     } catch (err) {
       const loaded = useAsyncIo ? await store.loadRecordsAsync() : store.loadRecords();

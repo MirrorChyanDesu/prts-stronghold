@@ -141,3 +141,22 @@ test('report-store switches to custom directory with automatic migration and res
   assert.equal(reset.config.dir, path.resolve(defaultDir));
   assert.equal(reset.records.length, 2);
 });
+
+test('report-store async setCustomDirectoryAsync and resetDirectoryAsync migrate and reset cleanly without blocking', async (t) => {
+  const { userDataDir, defaultDir, customDir } = makeTempEnv(t);
+  const store = createReportStore({ userDataDir, defaultDir, asyncIo: true });
+
+  for (let i = 1; i <= 5; i++) {
+    assert.equal(store.saveRecord(sampleRecord(i, 1732780100000 + i * 1000)).ok, true);
+  }
+  const switched = await store.setCustomDirectoryAsync(customDir, { migrate: true });
+  assert.equal(switched.migratedCount, 5);
+  assert.equal(switched.config.isCustom, true);
+  assert.equal(switched.config.dir, path.resolve(customDir));
+  assert.equal(switched.records.length, 5);
+
+  const reset = await store.resetDirectoryAsync();
+  assert.equal(reset.config.isCustom, false);
+  assert.equal(reset.config.dir, path.resolve(defaultDir));
+  assert.equal(reset.records.length, 5);
+});

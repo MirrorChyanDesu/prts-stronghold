@@ -400,6 +400,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   }
   let readyShowTimer = null;
   let hudWindowReady = false;
+  let crashReloadTimer = null;
   let tempHideFailsafeTimer = null;
   let peekWatcher = null;
   let registeredCollapseShortcut = null;
@@ -696,6 +697,13 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     }
   }
 
+  function clearCrashReloadTimer() {
+    if (crashReloadTimer) {
+      clearTimeout(crashReloadTimer);
+      crashReloadTimer = null;
+    }
+  }
+
   function clearTempHideFailsafeTimer() {
     if (tempHideFailsafeTimer) {
       clearTimeout(tempHideFailsafeTimer);
@@ -923,8 +931,11 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       if (hudWindow !== win || win.isDestroyed() || details?.reason === 'clean-exit') return;
       if (hudCrashRecoveries < 2) {
         hudCrashRecoveries += 1;
-        setTimeout(() => {
-          if (hudWindow === win && !win.isDestroyed()) {
+        hudWindowReady = false;
+        clearCrashReloadTimer();
+        crashReloadTimer = setTimeout(() => {
+          crashReloadTimer = null;
+          if (!disposed && hudWindow === win && !win.isDestroyed()) {
             win.loadURL('prts://app/?hud=1');
             clearReadyShowTimer();
             readyShowTimer = setTimeout(() => {
@@ -932,6 +943,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
             }, 900);
           }
         }, 300);
+        crashReloadTimer.unref?.();
       } else {
         setOpen(false);
       }
@@ -939,6 +951,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     win.on('closed', () => {
       if (hudWindow !== win) return;
       clearReadyShowTimer();
+      clearCrashReloadTimer();
       clearTempHideFailsafeTimer();
       stopPeekWatcher();
       hudWindow = null;
@@ -1025,9 +1038,11 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     tempHidden = false;
     clearTempHideFailsafeTimer();
     clearReadyShowTimer();
+    clearCrashReloadTimer();
     stopPeekWatcher();
     const prevWin = hudWindow;
     hudWindow = null;
+    hudWindowReady = false;
     if (prevWin && !prevWin.isDestroyed()) {
       prevWin.close();
     }
@@ -1489,6 +1504,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
         try { resolvedScreen?.removeListener?.(ev, onDisplayChanged); } catch {}
       }
       clearReadyShowTimer();
+      clearCrashReloadTimer();
       clearTempHideFailsafeTimer();
       stopPeekWatcher();
       try { globalShortcut?.unregister(HUD_SHORTCUT); } catch {}

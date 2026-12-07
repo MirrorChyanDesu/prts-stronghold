@@ -438,7 +438,9 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                           ) : (
                             <>
                               {row.strategist && (
-                                <span className="go-cbar-strat">{row.strategist}</span>
+                                <span className="go-cbar-strat" title={row.strategist}>
+                                  {viewport.width <= 1440 ? row.strategist.split(/[·・]/)[0] : row.strategist}
+                                </span>
                               )}
                               {deployedCount > 0 ? (
                                 <span className="go-cbar-pop">

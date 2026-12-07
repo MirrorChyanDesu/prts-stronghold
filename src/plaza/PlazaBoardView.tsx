@@ -939,8 +939,9 @@ export function PlazaBoardView({
     try {
       const res = await fetchBoardComments(postId, plazaSession?.token, 0);
       if (commentsEpochRef.current === epoch) {
-        setCommentsByPostId(prev => ({ ...prev, [postId]: res.comments }));
-        setCommentsHasMoreByPostId(prev => ({ ...prev, [postId]: res.hasMore }));
+        const nextComments = Array.isArray(res?.comments) ? res.comments : [];
+        setCommentsByPostId(prev => ({ ...prev, [postId]: nextComments }));
+        setCommentsHasMoreByPostId(prev => ({ ...prev, [postId]: Boolean(res?.hasMore) }));
       }
     } catch (err) {
       if (commentsEpochRef.current === epoch) {
@@ -964,13 +965,14 @@ export function PlazaBoardView({
     try {
       const res = await fetchBoardComments(postId, plazaSession?.token, existing.length);
       if (commentsEpochRef.current === epoch) {
+        const incoming = Array.isArray(res?.comments) ? res.comments : [];
         setCommentsByPostId(prev => {
           const cur = prev[postId] ?? [];
           const seen = new Set(cur.map(c => c.id));
-          const older = res.comments.filter(c => !seen.has(c.id));
+          const older = incoming.filter(c => !seen.has(c.id));
           return { ...prev, [postId]: [...older, ...cur] };
         });
-        setCommentsHasMoreByPostId(prev => ({ ...prev, [postId]: res.hasMore }));
+        setCommentsHasMoreByPostId(prev => ({ ...prev, [postId]: Boolean(res?.hasMore) }));
       }
     } catch (err) {
       if (commentsEpochRef.current === epoch) {

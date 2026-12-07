@@ -2304,7 +2304,11 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               type="button"
               className="w-btn w-btn-tool"
               title="预览阵容卡片"
-              onClick={() => setDialog('previewCard')}
+              onClick={() => {
+                setJsonMenuOpen(false);
+                setStratMenuOpen(false);
+                setDialog('previewCard');
+              }}
             >
               <Eye size={13} />
               <span>预览卡片</span>
@@ -2314,6 +2318,8 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
               className="w-btn w-btn-tool"
               title="预览实战跟打视图"
               onClick={() => {
+                setJsonMenuOpen(false);
+                setStratMenuOpen(false);
                 setPreviewRound(1);
                 setDialog('previewGuide');
               }}

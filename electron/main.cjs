@@ -969,7 +969,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     defaultDirOverride: storageBootstrap.defaultReportDir,
     isTrustedSender: isTrustedMainSender,
   });
-  installStorageManager({
+  const storageManager = installStorageManager({
     app,
     ipcMain,
     dialog,
@@ -1043,6 +1043,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     covenantOcr?.dispose();
     battleReports?.dispose();
     reportStore?.dispose?.();
+    storageManager?.dispose?.();
   });
   // 渲染进程异常自愈：开窗前/沙盒启动失败/60 秒内二次崩溃自动切换兼容模式重启，已处于兼容模式或重启后仍失败再弹窗提示
   let rendererRecoverCount = 0;

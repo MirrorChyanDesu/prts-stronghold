@@ -1015,7 +1015,7 @@ const ShopTargetModalOpen: React.FC<ShopTargetModalProps> = ({
               <div className="st-active-head">
                 <strong>已盯目标 ({resolvedTargets.length})</strong>
                 <span className="st-active-hint">
-                  点胶囊切换：追踪(青) → ★关键(金) → 卡普(紫·防三连)
+                  点标签切换：追踪(青) → ★关键(金) → 卡普(紫·防三连)
                 </span>
               </div>
 

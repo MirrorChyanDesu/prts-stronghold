@@ -2163,6 +2163,7 @@ function installGameOverlay({
   let lastDisplayId = null;
   let readyShowTimer = null;
   let dpiSettleTimer = null;
+  let crashReloadTimer = null;
   let calibrationTimer = null;
   let persistPrefsTimer = null;
   let prefsDirty = false;
@@ -2199,6 +2200,13 @@ function installGameOverlay({
     if (readyShowTimer) {
       clearTimeout(readyShowTimer);
       readyShowTimer = null;
+    }
+  }
+
+  function clearCrashReloadTimer() {
+    if (crashReloadTimer) {
+      clearTimeout(crashReloadTimer);
+      crashReloadTimer = null;
     }
   }
 
@@ -2599,11 +2607,14 @@ function installGameOverlay({
       if (crashRecoveries < 2) {
         crashRecoveries += 1;
         overlayWindowReady = false;
-        setTimeout(() => {
+        clearCrashReloadTimer();
+        crashReloadTimer = setTimeout(() => {
+          crashReloadTimer = null;
           if (!disposed && overlayWindow === win && !win.isDestroyed()) {
             win.loadURL('prts://app/?game-overlay=1');
           }
         }, 300);
+        crashReloadTimer.unref?.();
       } else {
         try { win.destroy(); } catch {}
       }
@@ -2612,6 +2623,7 @@ function installGameOverlay({
     win.on?.('closed', () => {
       if (overlayWindow !== win) return;
       clearReadyShowTimer();
+      clearCrashReloadTimer();
       clearDpiSettleTimer();
       overlayWindow = null;
       overlayWindowReady = false;
@@ -3139,6 +3151,7 @@ function installGameOverlay({
       disposed = true;
       flushPersistedPrefs();
       clearReadyShowTimer();
+      clearCrashReloadTimer();
       clearDpiSettleTimer();
       clearCalibrationTimer();
       stopWatcher();

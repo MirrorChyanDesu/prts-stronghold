@@ -2717,7 +2717,9 @@ export default function HudStripApp({
                   <>
                     <span className="d-hud-v2-boss-dmg">
                       总伤 {formatHudCnNumber(bossTeamData.teamTotal || liveTelemetryTotal)}
-                      {bossTeamData.teamDps ? ` · ${formatTelemetryRate(bossTeamData.teamDps)}` : ''}
+                      {bossTeamData.teamDps ? (
+                        <span className="d-hud-v2-boss-dps"> · {formatTelemetryRate(bossTeamData.teamDps)}</span>
+                      ) : null}
                     </span>
                     {(() => {
                       const selfBoss = bossTeamData.rows.find(r => r.isSelf);

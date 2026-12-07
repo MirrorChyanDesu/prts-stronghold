@@ -176,7 +176,9 @@ test('Boss provenance is grouped without converting estimates or HP percentages 
   assert.match(mixed, /回合归属待校正/);
   for (const n of ['5,100', '4,500', '0', '≥500', '100']) assert.ok(mixed.includes(`<strong>${n}</strong>`), `expected <strong>${n}</strong>`);
   assert.equal(mixed.match(/class="share">—/g)?.length ?? 0, 0);
-  for (const pct of ['88.2%', '0%', '9.8%', '2%']) assert.ok(mixed.includes(`<span class="share">${pct}</span>`), `expected share ${pct}`);
+  for (const pct of ['88.2%', '9.8%', '2%']) assert.ok(mixed.includes(`<span class="share">${pct}</span>`), `expected share ${pct}`);
+  assert.ok(mixed.includes('<span class="damage-threshold-status">未达触发门槛</span>'), 'surviving 0-damage Boss seat must match live threshold wording');
+  assert.ok(!mixed.includes('<span class="share">0%</span>'), 'surviving 0-damage Boss seat must not emit misleading 0% share');
 });
 
 test('the document keeps text literal, all links, enemy ranks and deterministic product-branded filenames', () => {

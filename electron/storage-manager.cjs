@@ -147,6 +147,47 @@ function measureDirBytes(dirPath, maxEntries = 20000) {
   return total;
 }
 
+async function measureDirBytesAsync(dirPath, maxEntries = 20000) {
+  if (!dirPath) return 0;
+  let total = 0;
+  let count = 0;
+  const stack = [dirPath];
+  const STAT_BATCH = 24;
+  while (stack.length > 0 && count < maxEntries) {
+    const current = stack.pop();
+    let entries;
+    try {
+      entries = await fs.promises.readdir(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const files = [];
+    for (const entry of entries) {
+      if (++count > maxEntries) break;
+      if (entry.isSymbolicLink()) continue;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(full);
+      } else if (entry.isFile()) {
+        files.push(full);
+      }
+    }
+    for (let i = 0; i < files.length; i += STAT_BATCH) {
+      const batch = files.slice(i, i + STAT_BATCH);
+      const sizes = await Promise.all(batch.map(async (filePath) => {
+        try {
+          const st = await fs.promises.stat(filePath);
+          return st.size || 0;
+        } catch {
+          return 0;
+        }
+      }));
+      for (const s of sizes) total += s;
+    }
+  }
+  return total;
+}
+
 function isSameOrSubPath(childPath, parentPath) {
   if (!childPath || !parentPath) return false;
   const c = path.resolve(childPath).toLowerCase();
@@ -428,6 +469,111 @@ function discoverCDriveResidues({
   return items;
 }
 
+async function discoverCDriveResiduesAsync({
+  env = process.env,
+  activeProfileDir = '',
+  activeRuntimeCacheDir = '',
+  activeReportDir = '',
+  execPath = process.execPath,
+}) {
+  const localAppData = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const appData = env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+  const tempDir = env.TEMP || os.tmpdir();
+  const docsDir = path.join(os.homedir(), 'Documents');
+
+  const candidates = [
+    {
+      id: 'prts-cache-full',
+      label: 'C 盘 Full 运行解包缓存',
+      description: '旧版便携 EXE 在 C 盘释放的 Electron 运行时与采集内核（~500 MB）',
+      dir: path.join(localAppData, 'PRTS-Cache', 'PRTS Stronghold'),
+      category: 'cache',
+    },
+    {
+      id: 'prts-cache-lite',
+      label: 'C 盘 Lite 运行解包缓存',
+      description: '旧版 Lite 便携 EXE 在 C 盘释放的运行时缓存（~390 MB）',
+      dir: path.join(localAppData, 'PRTS-Cache', 'PRTS Stronghold Lite'),
+      category: 'cache',
+    },
+    {
+      id: 'prts-temp-cache',
+      label: 'C 盘临时目录解包缓存',
+      description: '临时目录中的 PRTS 历史解包残留',
+      dir: path.join(tempDir, 'PRTS-Cache'),
+      category: 'cache',
+    },
+    {
+      id: 'appdata-full',
+      label: 'C 盘 Full 配置 / 热更 / BGM 数据',
+      description: 'AppData\\Roaming 下的热更槽位、浏览器缓存与本地电台配置',
+      dir: path.join(appData, 'PRTS Stronghold'),
+      category: 'profile',
+    },
+    {
+      id: 'appdata-dev',
+      label: 'C 盘历史/开发配置目录',
+      description: 'AppData\\Roaming\\prts-stronghold 遗留缓存',
+      dir: path.join(appData, 'prts-stronghold'),
+      category: 'profile',
+    },
+    {
+      id: 'appdata-lite',
+      label: 'C 盘 Lite 配置目录',
+      description: 'AppData\\Roaming\\com.stronghold.telemetry 配置文件',
+      dir: path.join(appData, 'com.stronghold.telemetry'),
+      category: 'profile',
+    },
+    {
+      id: 'docs-reports-full',
+      label: '我的文档 · Full 历史战报',
+      description: 'Documents\\PRTS Stronghold 中保存的对局战报 JSON',
+      dir: path.join(docsDir, 'PRTS Stronghold'),
+      category: 'reports',
+    },
+    {
+      id: 'docs-reports-lite',
+      label: '我的文档 · Lite 历史战报',
+      description: 'Documents\\PRTS Stronghold Lite 中保存的对局战报 JSON',
+      dir: path.join(docsDir, 'PRTS Stronghold Lite'),
+      category: 'reports',
+    },
+    {
+      id: 'pointer-dir',
+      label: '路径引导指针（仅彻底卸载时清理）',
+      description: '仅占约 150 字节，用于新版 EXE 记住你选择的数据盘位置',
+      dir: path.join(localAppData, 'PRTS-Stronghold'),
+      category: 'pointer',
+    },
+  ];
+
+  const items = [];
+  for (const c of candidates) {
+    if (!isSystemDrivePath(c.dir, env)) continue;
+    try {
+      await fs.promises.access(c.dir);
+    } catch {
+      continue;
+    }
+    const isActive = isSameOrSubPath(activeProfileDir, c.dir)
+      || isSameOrSubPath(activeRuntimeCacheDir, c.dir)
+      || isSameOrSubPath(activeReportDir, c.dir)
+      || isSameOrSubPath(execPath, c.dir);
+    const bytes = await measureDirBytesAsync(c.dir);
+    items.push({
+      id: c.id,
+      label: c.label,
+      description: c.description,
+      path: c.dir,
+      category: c.category,
+      bytes,
+      isActive,
+      canCleanNow: !isActive && c.category !== 'pointer',
+    });
+  }
+  return items;
+}
+
 function psQuote(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
@@ -616,14 +762,88 @@ function installStorageManager({
     };
   }
 
-  ipcMain.handle('storage-get-overview', (event) => {
+  async function buildOverviewAsync() {
+    const profileDir = app.getPath('userData');
+    const reportCfg = reportStore?.getConfig ? reportStore.getConfig() : null;
+    const reportDir = reportCfg?.dir || bootstrap.defaultReportDir || '';
+    const runtimeCacheDir = resolveCurrentRuntimeCacheDir();
+    const effectiveRoot = bootstrap.dataRoot || profileDir;
+
+    const [
+      runtimeCacheBytes,
+      profileBytes,
+      hotUpdateBytes,
+      cacheBytes,
+      codeCacheBytes,
+      gpuCacheBytes,
+      reportsBytes,
+      cDriveResidues,
+    ] = await Promise.all([
+      runtimeCacheDir ? measureDirBytesAsync(runtimeCacheDir) : Promise.resolve(0),
+      measureDirBytesAsync(profileDir),
+      measureDirBytesAsync(path.join(profileDir, 'hot-update')),
+      measureDirBytesAsync(path.join(profileDir, 'Cache')),
+      measureDirBytesAsync(path.join(profileDir, 'Code Cache')),
+      measureDirBytesAsync(path.join(profileDir, 'GPUCache')),
+      reportDir ? measureDirBytesAsync(reportDir) : Promise.resolve(0),
+      discoverCDriveResiduesAsync({
+        env: process.env,
+        activeProfileDir: profileDir,
+        activeRuntimeCacheDir: runtimeCacheDir || '',
+        activeReportDir: reportDir,
+        execPath: process.execPath,
+      }),
+    ]);
+    const browserCacheBytes = cacheBytes + codeCacheBytes + gpuCacheBytes;
+    const cDriveTotalBytes = cDriveResidues.reduce((s, item) => s + item.bytes, 0);
+    const cDriveCleanableBytes = cDriveResidues.filter((i) => i.canCleanNow).reduce((s, item) => s + item.bytes, 0);
+
+    const sysDriveRoot = `${(process.env.SystemDrive || 'C:').replace(/\\+$/, '')}\\`;
+    const recommendedTarget = recommendNonSystemRoot({ env: process.env, currentRoot: effectiveRoot });
+    return {
+      productKey: key,
+      dataRoot: bootstrap.dataRoot,
+      effectiveRoot,
+      profileDir,
+      runtimeCacheDir,
+      reportDir,
+      portableDir: bootstrap.portableDir,
+      source: bootstrap.source,
+      isOnSystemDrive: isSystemDrivePath(effectiveRoot),
+      recommendedTarget,
+      freeBytesOnDataDrive: getFreeBytesForPath(effectiveRoot),
+      freeBytesOnCDrive: getFreeBytesForPath(sysDriveRoot),
+      sizes: {
+        runtimeCacheBytes,
+        profileBytes,
+        hotUpdateBytes,
+        browserCacheBytes,
+        reportsBytes,
+        totalBytes: runtimeCacheBytes + profileBytes + (isSameOrSubPath(reportDir, profileDir) ? 0 : reportsBytes),
+      },
+      cDriveResidues,
+      cDriveTotalBytes,
+      cDriveCleanableBytes,
+    };
+  }
+
+  const storageChannels = [
+    'storage-get-overview',
+    'storage-choose-root',
+    'storage-migrate-root',
+    'storage-open-dir',
+    'storage-clear-cache',
+    'storage-clean-c-residues',
+  ];
+
+  ipcMain.handle('storage-get-overview', async (event) => {
     if (!isTrustedSender(event)) return null;
-    return buildOverview();
+    return buildOverviewAsync();
   });
 
   ipcMain.handle('storage-choose-root', async (event) => {
     if (!isTrustedSender(event)) return { canceled: true };
-    const overview = buildOverview();
+    const overview = await buildOverviewAsync();
     const win = getMainWindow?.();
     const res = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : undefined, {
       title: '选择应用数据存储根目录（建议非 C 盘，如 D:\\PRTS-Data）',
@@ -651,7 +871,7 @@ function installStorageManager({
     if (!isTrustedSender(event)) return { ok: false, error: '未受信任的调用来源。' };
     const targetDir = typeof options?.targetDir === 'string' ? options.targetDir : '';
     const includeReports = options?.includeReports !== false;
-    const overview = buildOverview();
+    const overview = await buildOverviewAsync();
     const check = validateMigrationTarget({
       currentRoot: overview.dataRoot,
       currentProfileDir: overview.profileDir,
@@ -722,7 +942,8 @@ function installStorageManager({
 
   ipcMain.handle('storage-clear-cache', async (event) => {
     if (!isTrustedSender(event)) return { ok: false, freedBytes: 0 };
-    const before = buildOverview().sizes.browserCacheBytes;
+    const beforeOverview = await buildOverviewAsync();
+    const before = beforeOverview.sizes.browserCacheBytes;
     try {
       if (session?.defaultSession?.clearCache) {
         await session.defaultSession.clearCache();
@@ -731,13 +952,14 @@ function installStorageManager({
         await session.defaultSession.clearCodeCaches({});
       }
     } catch {}
-    const after = buildOverview().sizes.browserCacheBytes;
-    return { ok: true, freedBytes: Math.max(0, before - after), overview: buildOverview() };
+    const afterOverview = await buildOverviewAsync();
+    const after = afterOverview.sizes.browserCacheBytes;
+    return { ok: true, freedBytes: Math.max(0, before - after), overview: afterOverview };
   });
 
   ipcMain.handle('storage-clean-c-residues', async (event, options) => {
     if (!isTrustedSender(event)) return { ok: false, error: '未受信任的调用来源。' };
-    const overview = buildOverview();
+    const overview = await buildOverviewAsync();
     const uninstallAll = Boolean(options?.uninstallAll);
     const includeReports = Boolean(options?.includeReports);
 
@@ -781,8 +1003,13 @@ function installStorageManager({
       if (wantedIds && !wantedIds.has(item.id)) continue;
       if (!wantedIds && item.category === 'reports' && !includeReports) continue;
       try {
-        fs.rmSync(item.path, { recursive: true, force: true });
-        if (!fs.existsSync(item.path)) {
+        await fs.promises.rm(item.path, { recursive: true, force: true });
+        let stillExists = false;
+        try {
+          await fs.promises.access(item.path);
+          stillExists = true;
+        } catch {}
+        if (!stillExists) {
           freedBytes += item.bytes;
           cleanedCount += 1;
         } else {
@@ -798,11 +1025,19 @@ function installStorageManager({
       cleanedCount,
       failed,
       exiting: false,
-      overview: buildOverview(),
+      overview: await buildOverviewAsync(),
     };
   });
 
-  return { buildOverview };
+  return {
+    buildOverview,
+    buildOverviewAsync,
+    dispose() {
+      for (const ch of storageChannels) {
+        try { ipcMain?.removeHandler?.(ch); } catch {}
+      }
+    },
+  };
 }
 
 module.exports = {
@@ -810,11 +1045,13 @@ module.exports = {
   buildMigrationScript,
   buildUninstallCleanupScript,
   discoverCDriveResidues,
+  discoverCDriveResiduesAsync,
   getPointerFilePath,
   installStorageManager,
   isSameOrSubPath,
   isSystemDrivePath,
   measureDirBytes,
+  measureDirBytesAsync,
   productStorageKey,
   readPointerIni,
   recommendNonSystemRoot,

@@ -10,9 +10,11 @@ const {
   buildMigrationScript,
   buildUninstallCleanupScript,
   discoverCDriveResidues,
+  discoverCDriveResiduesAsync,
   installStorageManager,
   isSameOrSubPath,
   isSystemDrivePath,
+  measureDirBytesAsync,
   readPointerIni,
   recommendNonSystemRoot,
   resolveBootstrapStorage,
@@ -227,4 +229,41 @@ test('discoverCDriveResidues distinguishes active vs cleanable directories and s
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('storage-manager async overview, cache clear, and dispose clean all IPC handlers', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-storage-async-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const cacheDir = path.join(tmp, 'Cache');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  fs.writeFileSync(path.join(cacheDir, 'a.bin'), Buffer.alloc(4096));
+  assert.equal(await measureDirBytesAsync(cacheDir), 4096);
+
+  const handles = new Map();
+  const mgr = installStorageManager({
+    app: { getPath: () => tmp },
+    bootstrap: { productKey: 'stronghold', dataRoot: tmp, defaultReportDir: path.join(tmp, 'reports') },
+    ipcMain: {
+      handle: (name, fn) => handles.set(name, fn),
+      removeHandler: (name) => handles.delete(name),
+    },
+    isTrustedSender: (event) => Boolean(event?.trusted),
+    session: {
+      defaultSession: {
+        clearCache: async () => {
+          fs.rmSync(path.join(cacheDir, 'a.bin'), { force: true });
+        },
+        clearCodeCaches: async () => {},
+      },
+    },
+  });
+  assert.equal(handles.size, 6);
+  const overview = await handles.get('storage-get-overview')({ trusted: true });
+  assert.equal(overview.sizes.browserCacheBytes, 4096);
+  const cleared = await handles.get('storage-clear-cache')({ trusted: true });
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.freedBytes, 4096);
+  assert.equal(cleared.overview.sizes.browserCacheBytes, 0);
+  mgr.dispose();
+  assert.equal(handles.size, 0);
 });

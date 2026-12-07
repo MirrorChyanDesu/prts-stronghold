@@ -169,6 +169,10 @@ function bossSection(
   const scopedSeats = (w: ReportSummary['bosses'][number]) => (r.solo ? w.seats.slice(0, 1) : w.seats);
   const isDeadBossSeat = (s: ReportSummary['bosses'][number]['seats'][number]) =>
     s.eliminatedRound !== undefined && !s.damage;
+  const isBelowThresholdBossSeat = (
+    s: ReportSummary['bosses'][number]['seats'][number],
+    w: ReportSummary['bosses'][number],
+  ) => !isDeadBossSeat(s) && (w.total?.value ?? 0) > 0 && s.damage != null && s.damage.value === 0 && (s.share === 0 || s.share === null);
   const sources = new Set(waves.flatMap(w => scopedSeats(w).filter(s => !isDeadBossSeat(s)).map(s => s.source)));
   const note = `数据口径：${sources.size === 1 ? [...sources][0] : sources.size > 1 ? '分席位记录' : '未记录'}`;
   return `<section>${sectionHead(2, 'Boss 伤害剖析', note)}<div class="boss-grid">${waves.map(w => {
@@ -192,7 +196,11 @@ function bossSection(
     } else if (deadNote) {
       notes.push(deadNote);
     }
-    const hp = waveSeats.flatMap(s => s.hpShare === null || isDeadBossSeat(s) ? [] : [`${s.seat}号 ${s.hpShare}`]);
+    const hp = waveSeats.flatMap(s => {
+      if (s.hpShare === null || isDeadBossSeat(s)) return [];
+      if (isBelowThresholdBossSeat(s, w) && s.hpShare === '0%') return [`${s.seat}号 未达触发门槛`];
+      return [`${s.seat}号 ${s.hpShare}`];
+    });
     if (hp.length) notes.push(`占 Boss 血量：${hp.join(' · ')}`);
     if (w.inferred) notes.push('回合归属待校正');
 
@@ -271,6 +279,9 @@ function bossSection(
         : `${s.seat}号`;
       if (isDeadBossSeat(s)) {
         return `<div class="damage is-elim" data-seat="${s.seat}" data-elim="true"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="damage-elim-status">R${s.eliminatedRound}阵亡 · 未参战</span></div>`;
+      }
+      if (isBelowThresholdBossSeat(s, w)) {
+        return `<div class="damage is-below-threshold" data-seat="${s.seat}" data-below-threshold="true"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" style="background:${color}" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="damage-threshold-status">未达触发门槛</span><strong>0</strong></div>`;
       }
       const dmgDisplay = formatBossDamageMetric(s.damage, s.lowerBound);
       const underlineHtml = s.share === null

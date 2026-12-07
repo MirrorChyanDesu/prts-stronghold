@@ -142,6 +142,9 @@ thead th { background:var(--panel-inner); color:var(--muted); font-size:12px; fo
 .damage.is-elim .seat-dot { background:var(--line-hi); }
 .damage.is-elim .damage-seat-name { color:var(--muted); text-decoration:line-through; }
 .damage-elim-status { grid-column:2/-1; justify-self:end; padding:0 6px; border:1px dashed var(--line-hi); border-radius:2px; background:var(--surface); color:var(--muted); font:600 11px/1.45 var(--sans); white-space:nowrap; }
+.damage.is-below-threshold { opacity:.74; }
+.damage.is-below-threshold strong { color:var(--muted); }
+.damage-threshold-status { justify-self:end; padding:0 5px; border:1px dashed var(--line-hi); border-radius:2px; background:var(--surface); color:var(--muted); font:600 10.5px/1.4 var(--sans); white-space:nowrap; }
 .boss-ops { display:grid; gap:5px; padding:8px 10px; background:var(--panel-inner); border:1px solid var(--line); border-radius:2px; }
 .boss-ops-head { display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); margin-bottom:2px; }
 .boss-ops-head span { color:var(--text); font-weight:650; }

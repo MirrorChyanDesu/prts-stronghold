@@ -1072,7 +1072,8 @@ function mergeCovenantScanResult(accumulatedStates, nextResult, { forceReset = f
 
 let cachedBuiltinBanIndex = null;
 let cachedExternalBanIndex = { filePath: '', mtimeMs: -1, index: null };
-let cachedExternalOcrConfig = { filePath: '', mtimeMs: -1, config: null };
+const OCR_CONFIG_STAT_TTL_MS = 5_000;
+let cachedExternalOcrConfig = { filePath: '', mtimeMs: -1, config: null, checkedAt: 0, missing: false };
 
 function clampConfigNum(rawVal, min, max, fallback) {
   if (typeof rawVal === 'boolean' || rawVal === null || rawVal === undefined || rawVal === '') {
@@ -1101,21 +1102,29 @@ function normalizeOcrCvConfig(raw) {
 function loadOcrConfig(activeUiDir) {
   if (typeof activeUiDir === 'string' && activeUiDir.trim()) {
     const filePath = path.join(activeUiDir, 'catalog', 'covenant-ocr-config.json');
+    const now = Date.now();
+    if (cachedExternalOcrConfig.filePath === filePath && cachedExternalOcrConfig.missing && (now - cachedExternalOcrConfig.checkedAt) < OCR_CONFIG_STAT_TTL_MS) {
+      return DEFAULT_OCR_CV_CONFIG;
+    }
     try {
       const st = fs.statSync(filePath);
       if (st.isFile()) {
         if (cachedExternalOcrConfig.filePath === filePath && cachedExternalOcrConfig.mtimeMs === st.mtimeMs && cachedExternalOcrConfig.config) {
+          cachedExternalOcrConfig.checkedAt = now;
+          cachedExternalOcrConfig.missing = false;
           return cachedExternalOcrConfig.config;
         }
         const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           const config = normalizeOcrCvConfig(parsed);
-          cachedExternalOcrConfig = { filePath, mtimeMs: st.mtimeMs, config };
+          cachedExternalOcrConfig = { filePath, mtimeMs: st.mtimeMs, config, checkedAt: now, missing: false };
           return config;
         }
       }
-    } catch {
-      // fall back to built-in CV thresholds
+      cachedExternalOcrConfig = { filePath, mtimeMs: -1, config: null, checkedAt: now, missing: false };
+    } catch (err) {
+      const isNotFound = err && (err.code === 'ENOENT' || err.code === 'ENOTDIR');
+      cachedExternalOcrConfig = { filePath, mtimeMs: -1, config: null, checkedAt: now, missing: Boolean(isNotFound) };
     }
   }
   return DEFAULT_OCR_CV_CONFIG;

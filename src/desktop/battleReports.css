@@ -1832,8 +1832,9 @@ html.prts-hud-safe-gpu #root {
 .d-hud-v2-boss-ticker {
   appearance: none;
   cursor: pointer;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
+  container-type: inline-size;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1857,14 +1858,16 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-boss-name {
+  flex: none;
   font-weight: 800;
   color: #fff1f2;
-  max-width: 112px;
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .d-hud-v2-boss-hp {
+  flex: none;
   padding: 0.5px 4.5px;
   border-radius: 2px;
   background: rgba(255, 77, 109, 0.24);
@@ -1882,6 +1885,7 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-boss-dmg {
+  flex: none;
   font-family: var(--font-mono, monospace);
   font-size: 10px;
   font-weight: 800;
@@ -1889,6 +1893,7 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-boss-rank {
+  flex: none;
   padding: 0.5px 4.5px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--hud2-accent) 18%, transparent);
@@ -1903,6 +1908,43 @@ html.prts-hud-safe-gpu #root {
   background: rgba(148, 163, 184, 0.14);
   border-color: rgba(148, 163, 184, 0.42);
   color: var(--hud2-muted);
+}
+
+@container (max-width: 315px) {
+  .d-hud-v2-boss-name {
+    display: none;
+  }
+}
+
+@container (max-width: 268px) {
+  .d-hud-v2-boss-rank {
+    display: none;
+  }
+}
+
+@container (max-width: 196px) {
+  .d-hud-v2-boss-dps {
+    display: none;
+  }
+}
+
+@container (max-width: 162px) {
+  .d-hud-v2-boss-hp {
+    padding: 0.5px 3.5px;
+    font-size: 9px;
+  }
+
+  .d-hud-v2-boss-dmg {
+    font-size: 9.5px;
+    letter-spacing: -0.02em;
+  }
+}
+
+@media (max-width: 530px) {
+  .d-hud-v2-boss-ticker {
+    gap: 4px;
+    padding: 0 5px;
+  }
 }
 
 .d-hud-v2-boss-await {
@@ -2120,7 +2162,9 @@ html.prts-hud-safe-gpu #root {
 .d-hud-v2-tabs {
   display: inline-flex;
   align-items: stretch;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .d-hud-v2-tab {
@@ -2136,6 +2180,18 @@ html.prts-hud-safe-gpu #root {
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
+}
+
+@media (max-width: 470px) {
+  .d-hud-v2-tab {
+    padding: 6px 5px 5px;
+    font-size: 10px;
+  }
+
+  .d-hud-v2-tool-btn {
+    padding: 2px 4px;
+    font-size: 9px;
+  }
 }
 
 .d-hud-v2-tab:hover {

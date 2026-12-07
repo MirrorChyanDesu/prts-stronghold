@@ -83,9 +83,10 @@ export function CompCommentsPanel({
     }
     const cached = getCachedCompComments(compId, session?.token);
     if (!force && cached) {
-      setItems(cached.items);
+      const cachedItems = Array.isArray(cached.items) ? cached.items : [];
+      setItems(cachedItems);
       setLoadError('');
-      onCountChangeRef.current?.(compId, cached.items.filter(c => !c.isDeleted).length);
+      onCountChangeRef.current?.(compId, cachedItems.filter(c => !c.isDeleted).length);
       if (cached.fresh) {
         setLoading(false);
         return;
@@ -99,9 +100,10 @@ export function CompCommentsPanel({
     setLoadError('');
     try {
       const res = await listCompComments(compId, session?.token, signal);
-      setItems(res.items);
-      setCachedCompComments(compId, res.items, session?.token);
-      const visibleCount = res.items.filter(c => !c.isDeleted).length;
+      const nextItems = Array.isArray(res?.items) ? res.items : [];
+      setItems(nextItems);
+      setCachedCompComments(compId, nextItems, session?.token);
+      const visibleCount = nextItems.filter(c => !c.isDeleted).length;
       onCountChangeRef.current?.(compId, visibleCount);
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
