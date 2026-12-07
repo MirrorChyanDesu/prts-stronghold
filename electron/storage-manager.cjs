@@ -833,7 +833,9 @@ function installStorageManager({
 
   async function buildOverviewAsync() {
     const profileDir = app.getPath('userData');
-    const reportCfg = reportStore?.getConfig ? reportStore.getConfig() : null;
+    const reportCfg = reportStore?.getConfigAsync
+      ? await reportStore.getConfigAsync()
+      : (reportStore?.getConfig ? reportStore.getConfig() : null);
     const reportDir = reportCfg?.dir || bootstrap.defaultReportDir || '';
     const runtimeCacheDir = await resolveCurrentRuntimeCacheDirAsync();
     const effectiveRoot = bootstrap.dataRoot || profileDir;

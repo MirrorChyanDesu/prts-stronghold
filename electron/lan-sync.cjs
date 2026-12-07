@@ -791,6 +791,7 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
     ipcMain.handle('lan-sync-refresh-pin', (event) => {
       ensureMainSender(event);
       activePeers.clear();
+      authFailures.clear();
       clearPeerPruneTimer();
       return publish({ pin: generatePin(), peerCount: 0 });
     });

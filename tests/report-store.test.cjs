@@ -160,3 +160,49 @@ test('report-store async setCustomDirectoryAsync and resetDirectoryAsync migrate
   assert.equal(reset.config.dir, path.resolve(defaultDir));
   assert.equal(reset.records.length, 5);
 });
+
+test('report-store setCustomDirectoryAsync preserves concurrent saveRecord/deleteRecord mutations during migration', async (t) => {
+  const { userDataDir, defaultDir, customDir } = makeTempEnv(t);
+  const store = createReportStore({ userDataDir, defaultDir, asyncIo: true });
+
+  // Seed 24 initial records + 1 record to delete mid-migration
+  const initialIds = [];
+  for (let i = 1; i <= 25; i++) {
+    const res = store.saveRecord(sampleRecord(i, 1732780100000 + i * 1000));
+    assert.equal(res.ok, true);
+    initialIds.push(res.storageId);
+  }
+  await store.flush();
+
+  // Start async migration and fire concurrent saves & a delete while copying is in progress
+  const migratePromise = store.setCustomDirectoryAsync(customDir, { migrate: true });
+  const concurrentIds = [];
+  for (let j = 26; j <= 30; j++) {
+    const res = store.saveRecord(sampleRecord(j, 1732780100000 + j * 1000));
+    assert.equal(res.ok, true);
+    concurrentIds.push(res.storageId);
+  }
+  const deletedId = initialIds[0];
+  assert.equal(store.deleteRecord(deletedId).ok, true);
+
+  const switched = await migratePromise;
+  await store.flush();
+  const reloaded = await store.loadRecordsAsync();
+  const idSet = new Set(reloaded.records.map(r => r.storageId));
+
+  // All 5 mid-migration writes must be present in customDir and active records
+  for (const cid of concurrentIds) {
+    assert.equal(idSet.has(cid), true, `missing mid-migration write ${cid}`);
+    assert.equal(fs.existsSync(path.join(customDir, `${cid}.json`)), true);
+  }
+  // Mid-migration delete must not resurrect in customDir
+  assert.equal(idSet.has(deletedId), false, 'deleted record must not resurrect after migration');
+  assert.equal(fs.existsSync(path.join(customDir, `${deletedId}.json`)), false);
+  assert.equal(switched.config.dir, path.resolve(customDir));
+  assert.equal(reloaded.records.length, 29);
+
+  // Verify async getConfigAsync returns exact count without sync I/O
+  const cfgAsync = await store.getConfigAsync();
+  assert.equal(cfgAsync.count, 29);
+  assert.equal(cfgAsync.dir, path.resolve(customDir));
+});

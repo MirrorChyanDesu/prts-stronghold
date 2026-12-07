@@ -111,6 +111,14 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
   const fileOpQueues = new Map();
   const pendingFileOps = new Map();
   let fileOpSeq = 0;
+  let activeMigrationTracker = null;
+  let migrationChain = Promise.resolve();
+
+  function runSerializedMigration(task) {
+    const next = migrationChain.catch(() => {}).then(task);
+    migrationChain = next;
+    return next;
+  }
 
   function fileKey(filePath) {
     return path.resolve(filePath).toLowerCase();
@@ -209,6 +217,30 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     return custom || resolvedDefaultDir;
   }
 
+  async function readCustomDirAsync() {
+    if (customDirLoaded) return cachedCustomDir;
+    try {
+      const raw = await fs.promises.readFile(configFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      customDirLoaded = true;
+      if (parsed && typeof parsed.customDir === 'string' && parsed.customDir.trim()) {
+        cachedCustomDir = path.resolve(parsed.customDir.trim());
+        return cachedCustomDir;
+      }
+      cachedCustomDir = null;
+      return null;
+    } catch {
+      customDirLoaded = true;
+      cachedCustomDir = null;
+      return null;
+    }
+  }
+
+  async function activeDirAsync() {
+    const custom = await readCustomDirAsync();
+    return custom || resolvedDefaultDir;
+  }
+
   async function writeCustomDirAsync(customDir) {
     const resolved = customDir ? path.resolve(customDir) : null;
     await atomicWriteJsonAsync(configFile, JSON.stringify({
@@ -259,6 +291,18 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     let count = 0;
     try {
       count = listReportFiles(dir).length;
+    } catch {}
+    return buildConfig(dir, count);
+  }
+
+  async function getConfigAsync() {
+    const dir = await activeDirAsync();
+    if (cachedRecords !== null && cachedRecordsDir === dir) {
+      return buildConfig(dir, cachedRecords.length);
+    }
+    let count = 0;
+    try {
+      count = (await listReportFilesAsync(dir)).length;
     } catch {}
     return buildConfig(dir, count);
   }
@@ -332,6 +376,14 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
         const pending = pendingFileOps.get(key);
         if (pending && pending.kind === 'delete') continue;
         byId.set(rec.storageId, rec);
+      }
+      const dirNorm = path.resolve(dir).toLowerCase();
+      for (const [, pending] of pendingFileOps.entries()) {
+        if (pending.kind !== 'write' || typeof pending.serialized !== 'string') continue;
+        if (path.resolve(path.dirname(pending.filePath)).toLowerCase() !== dirNorm) continue;
+        const fname = path.basename(pending.filePath);
+        const parsed = parseStoredRecordPayload(fname, pending.serialized);
+        if (parsed) byId.set(parsed.storageId, parsed);
       }
       if (cachedRecords !== null && cachedRecordsDir === dir) {
         for (const rec of cachedRecords) {
@@ -453,6 +505,17 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     }
     const targetPath = path.join(dir, filename);
     const evicted = upsertInMemoryRecord(dir, storedRecord);
+    if (activeMigrationTracker) {
+      activeMigrationTracker.writes.set(filename, serialized);
+      activeMigrationTracker.deletes.delete(filename);
+      for (const victim of evicted) {
+        const victimFile = filenameFromStorageId(victim.storageId);
+        if (victimFile) {
+          activeMigrationTracker.deletes.add(victimFile);
+          activeMigrationTracker.writes.delete(victimFile);
+        }
+      }
+    }
 
     if (asyncIo) {
       enqueueFileOp(targetPath, { kind: 'write', serialized });
@@ -477,6 +540,10 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     const storageId = filename.replace(/\.json$/, '');
     if (cachedRecords !== null && cachedRecordsDir === dir) {
       cachedRecords = cachedRecords.filter((item) => item.storageId !== storageId);
+    }
+    if (activeMigrationTracker) {
+      activeMigrationTracker.deletes.add(filename);
+      activeMigrationTracker.writes.delete(filename);
     }
     const fullPath = path.join(dir, filename);
     if (asyncIo) {
@@ -531,48 +598,97 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     if (typeof nextDir !== 'string' || !nextDir.trim()) {
       throw new Error('请选择有效的保存目录');
     }
-    await flush();
-    const prevDir = activeDir();
-    const resolvedNext = path.resolve(nextDir.trim());
-    await verifyWritableDirAsync(resolvedNext);
+    return runSerializedMigration(async () => {
+      const prevDir = await activeDirAsync();
+      const resolvedNext = path.resolve(nextDir.trim());
+      await verifyWritableDirAsync(resolvedNext);
 
-    let migratedCount = 0;
-    if (migrate && prevDir.toLowerCase() !== resolvedNext.toLowerCase()) {
-      const files = await listReportFilesAsync(prevDir);
-      const CONCURRENCY = 8;
-      for (let i = 0; i < files.length; i += CONCURRENCY) {
-        const batch = files.slice(i, i + CONCURRENCY);
-        const copied = await Promise.all(batch.map(async (file) => {
-          const src = path.join(prevDir, file);
-          const dst = path.join(resolvedNext, file);
-          try {
-            const st = await fs.promises.stat(src);
-            if (!st.isFile() || st.size <= 0 || st.size > MAX_RECORD_BYTES) return 0;
-            await fs.promises.copyFile(src, dst, fs.constants.COPYFILE_EXCL);
-            return 1;
-          } catch {
-            return 0;
+      const tracker = { writes: new Map(), deletes: new Set() };
+      activeMigrationTracker = tracker;
+      try {
+        await flush();
+
+        let migratedCount = 0;
+        const copiedFiles = new Set();
+        if (migrate && prevDir.toLowerCase() !== resolvedNext.toLowerCase()) {
+          const files = await listReportFilesAsync(prevDir);
+          const CONCURRENCY = 8;
+          for (let i = 0; i < files.length; i += CONCURRENCY) {
+            const batch = files.slice(i, i + CONCURRENCY);
+            const copied = await Promise.all(batch.map(async (file) => {
+              const src = path.join(prevDir, file);
+              const dst = path.join(resolvedNext, file);
+              try {
+                const st = await fs.promises.stat(src);
+                if (!st.isFile() || st.size <= 0 || st.size > MAX_RECORD_BYTES) return null;
+                await fs.promises.copyFile(src, dst, fs.constants.COPYFILE_EXCL);
+                return file;
+              } catch {
+                return null;
+              }
+            }));
+            for (const f of copied) {
+              if (f) {
+                copiedFiles.add(f);
+                migratedCount += 1;
+              }
+            }
           }
-        }));
-        for (const n of copied) migratedCount += n;
+        }
+
+        const isDefault = resolvedNext.toLowerCase() === resolvedDefaultDir.toLowerCase();
+        await writeCustomDirAsync(isDefault ? null : resolvedNext);
+
+        // Detach tracker and replay all mid-migration mutations synchronously in the same turn
+        // so zero writes/deletes can strand in prevDir between config switch and handoff.
+        activeMigrationTracker = null;
+        if (prevDir.toLowerCase() !== resolvedNext.toLowerCase()) {
+          for (const [file, serialized] of tracker.writes.entries()) {
+            const dst = path.join(resolvedNext, file);
+            if (asyncIo) {
+              enqueueFileOp(dst, { kind: 'write', serialized });
+            } else {
+              atomicWriteJson(dst, serialized);
+            }
+            if (!copiedFiles.has(file)) {
+              copiedFiles.add(file);
+              migratedCount += 1;
+            }
+          }
+          for (const file of tracker.deletes.values()) {
+            const dst = path.join(resolvedNext, file);
+            if (asyncIo) {
+              enqueueFileOp(dst, { kind: 'delete' });
+            } else {
+              try { fs.rmSync(dst, { force: true }); } catch {}
+            }
+          }
+        }
+
+        await flush();
+        invalidateCache();
+        const loaded = await loadRecordsAsync();
+        return { ...loaded, migratedCount };
+      } finally {
+        if (activeMigrationTracker === tracker) {
+          activeMigrationTracker = null;
+        }
       }
-    }
-    const isDefault = resolvedNext.toLowerCase() === resolvedDefaultDir.toLowerCase();
-    await writeCustomDirAsync(isDefault ? null : resolvedNext);
-    invalidateCache();
-    const loaded = await loadRecordsAsync();
-    return { ...loaded, migratedCount };
+    });
   }
 
   async function resetDirectoryAsync() {
-    await flush();
-    await writeCustomDirAsync(null);
-    invalidateCache();
-    return loadRecordsAsync();
+    return runSerializedMigration(async () => {
+      await flush();
+      await writeCustomDirAsync(null);
+      invalidateCache();
+      return loadRecordsAsync();
+    });
   }
 
   return {
     getConfig,
+    getConfigAsync,
     loadRecords,
     loadRecordsAsync,
     warmCacheAsync,
