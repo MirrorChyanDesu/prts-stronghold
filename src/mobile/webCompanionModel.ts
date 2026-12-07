@@ -4,7 +4,63 @@ import type { MetaCompGuide } from '../data/strongholdData';
 import { isTerminalThemeId } from '../shared/terminalThemes';
 
 export const DEFAULT_COMPANION_PORT = 39527;
+export const WEB_COMPANION_ORIENT_KEY = 'prts-web-companion-orient-v1';
 const MAX_EXTRA_SAFE_BYTES = 14 * 1024;
+
+export type WebCompanionOrientationMode = 'landscape' | 'landscape-ccw' | 'portrait';
+export type WebCompanionStageRotation = 'none' | 'cw' | 'ccw';
+
+export function normalizeCompanionOrientation(raw: unknown): WebCompanionOrientationMode {
+  if (raw === 'landscape' || raw === 'landscape-ccw' || raw === 'portrait') {
+    return raw;
+  }
+  return 'landscape';
+}
+
+export function toggleCompanionOrientation(current: WebCompanionOrientationMode): WebCompanionOrientationMode {
+  return current === 'portrait' ? 'landscape' : 'portrait';
+}
+
+export function resolveCompanionStageLayout(
+  mode: WebCompanionOrientationMode,
+  viewportWidth: number,
+  viewportHeight: number,
+): {
+  rotation: WebCompanionStageRotation;
+  stageWidth: number;
+  stageHeight: number;
+  isLandscapeStage: boolean;
+} {
+  const safeW = typeof viewportWidth === 'number' && Number.isFinite(viewportWidth) ? viewportWidth : 1;
+  const safeH = typeof viewportHeight === 'number' && Number.isFinite(viewportHeight) ? viewportHeight : 1;
+  const vw = Math.max(1, Math.round(safeW || 1));
+  const vh = Math.max(1, Math.round(safeH || 1));
+
+  if (mode === 'portrait') {
+    return {
+      rotation: 'none',
+      stageWidth: vw,
+      stageHeight: vh,
+      isLandscapeStage: vw >= vh,
+    };
+  }
+
+  if (vw >= vh) {
+    return {
+      rotation: 'none',
+      stageWidth: vw,
+      stageHeight: vh,
+      isLandscapeStage: true,
+    };
+  }
+
+  return {
+    rotation: mode === 'landscape-ccw' ? 'ccw' : 'cw',
+    stageWidth: vh,
+    stageHeight: vw,
+    isLandscapeStage: true,
+  };
+}
 
 export function normalizePinDigits(raw: unknown): string {
   if (typeof raw !== 'string') return '';

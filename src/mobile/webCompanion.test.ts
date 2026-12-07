@@ -7,14 +7,18 @@ import { META_COMPS } from '../data/strongholdData';
 import type { LanSyncBridge, LanSyncState } from '../desktop/battleReports';
 import { getLanSyncMenuPresentation, LanSyncDialog } from '../desktop/LanSyncDialog';
 import {
+  WEB_COMPANION_ORIENT_KEY,
   buildLanCompanionUrl,
   buildSlimCompSnapshot,
   extractInitialWebPin,
+  normalizeCompanionOrientation,
   normalizePinDigits,
   parseLanCompanionInput,
   pickSelectedLanIp,
   readGuideExtraComp,
   readGuideExtraTheme,
+  resolveCompanionStageLayout,
+  toggleCompanionOrientation,
 } from './webCompanionModel';
 
 test('buildLanCompanionUrl and parseLanCompanionInput handle multi-NIC IPs, schemes, and PIN extraction', () => {
@@ -336,4 +340,78 @@ test('LanSyncDialog renders classic Android IP+PIN UI on legacy v3.0.1 shell (!s
   assert.ok(newEmptyNicHtml.includes('d-lan-qr-placeholder is-empty'));
   assert.ok(newEmptyNicHtml.includes('实时战报副屏'));
   assert.equal(newEmptyNicHtml.includes('开局 Ban'), false);
+});
+
+test('web companion orientation helpers default to landscape, toggle cleanly, and compute stage rotation without double-rotating landscape viewports', () => {
+  assert.equal(WEB_COMPANION_ORIENT_KEY, 'prts-web-companion-orient-v1');
+
+  // normalizeCompanionOrientation defaults to 'landscape' on unset/invalid inputs
+  assert.equal(normalizeCompanionOrientation(undefined), 'landscape');
+  assert.equal(normalizeCompanionOrientation(null), 'landscape');
+  assert.equal(normalizeCompanionOrientation(''), 'landscape');
+  assert.equal(normalizeCompanionOrientation('auto'), 'landscape');
+  assert.equal(normalizeCompanionOrientation(42), 'landscape');
+  assert.equal(normalizeCompanionOrientation({}), 'landscape');
+  assert.equal(normalizeCompanionOrientation('landscape'), 'landscape');
+  assert.equal(normalizeCompanionOrientation('landscape-ccw'), 'landscape-ccw');
+  assert.equal(normalizeCompanionOrientation('portrait'), 'portrait');
+
+  // toggleCompanionOrientation flips between landscape variants and portrait
+  assert.equal(toggleCompanionOrientation('landscape'), 'portrait');
+  assert.equal(toggleCompanionOrientation('landscape-ccw'), 'portrait');
+  assert.equal(toggleCompanionOrientation('portrait'), 'landscape');
+
+  // Portrait physical viewport (390x844, e.g. portrait-locked phone scanning QR)
+  assert.deepEqual(resolveCompanionStageLayout('landscape', 390, 844), {
+    rotation: 'cw',
+    stageWidth: 844,
+    stageHeight: 390,
+    isLandscapeStage: true,
+  });
+  assert.deepEqual(resolveCompanionStageLayout('landscape-ccw', 390, 844), {
+    rotation: 'ccw',
+    stageWidth: 844,
+    stageHeight: 390,
+    isLandscapeStage: true,
+  });
+  assert.deepEqual(resolveCompanionStageLayout('portrait', 390, 844), {
+    rotation: 'none',
+    stageWidth: 390,
+    stageHeight: 844,
+    isLandscapeStage: false,
+  });
+
+  // Native landscape physical viewports (phone unlocked sideways / iPad landscape) must never double-rotate
+  assert.deepEqual(resolveCompanionStageLayout('landscape', 844, 390), {
+    rotation: 'none',
+    stageWidth: 844,
+    stageHeight: 390,
+    isLandscapeStage: true,
+  });
+  assert.deepEqual(resolveCompanionStageLayout('landscape', 1180, 820), {
+    rotation: 'none',
+    stageWidth: 1180,
+    stageHeight: 820,
+    isLandscapeStage: true,
+  });
+  assert.deepEqual(resolveCompanionStageLayout('landscape-ccw', 844, 390), {
+    rotation: 'none',
+    stageWidth: 844,
+    stageHeight: 390,
+    isLandscapeStage: true,
+  });
+  assert.deepEqual(resolveCompanionStageLayout('portrait', 844, 390), {
+    rotation: 'none',
+    stageWidth: 844,
+    stageHeight: 390,
+    isLandscapeStage: true,
+  });
+
+  // Defensive viewport clamping for degenerate/invalid dimensions
+  assert.deepEqual(resolveCompanionStageLayout('landscape', 0, Number.NaN), {
+    rotation: 'none',
+    stageWidth: 1,
+    stageHeight: 1,
+    isLandscapeStage: true,
+  });
 });

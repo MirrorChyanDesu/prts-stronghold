@@ -7,6 +7,7 @@ import {
   QrCode,
   Radio,
   RefreshCw,
+  RotateCw,
   ShieldAlert,
   Smartphone,
   Wifi,
@@ -35,10 +36,15 @@ import type { MobileLanBridgeState, MobileLanPayload } from './MobileLanPanel';
 import { MobileSecondScreen } from './MobileSecondScreen';
 import {
   DEFAULT_COMPANION_PORT,
+  WEB_COMPANION_ORIENT_KEY,
   extractInitialWebPin,
+  normalizeCompanionOrientation,
   normalizePinDigits,
   parseLanCompanionInput,
   readGuideExtraTheme,
+  resolveCompanionStageLayout,
+  toggleCompanionOrientation,
+  type WebCompanionOrientationMode,
 } from './webCompanionModel';
 import '../desktop/desktop.css';
 import '../desktop/battleReports.css';
@@ -54,6 +60,16 @@ declare const __PRODUCT_MODE__: 'full' | 'telemetry';
 
 const PIN_SESSION_KEY = 'prts-web-companion-pin-v1';
 const THEME_OVERRIDE_SESSION_KEY = 'prts-web-companion-theme-override-v1';
+
+const ORIENTATION_OPTIONS: readonly {
+  id: WebCompanionOrientationMode;
+  label: string;
+  sub: string;
+}[] = [
+  { id: 'landscape', label: '横屏', sub: '默认横握' },
+  { id: 'landscape-ccw', label: '反向横屏', sub: '翻转180°' },
+  { id: 'portrait', label: '竖屏', sub: '单手浏览' },
+];
 
 function safeSessionGet(key: string): string {
   try {
@@ -71,6 +87,36 @@ function safeSessionSet(key: string, value: string): void {
   } catch {
     // ignore private browsing storage errors
   }
+}
+
+function safeOrientationGet(): WebCompanionOrientationMode {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem(WEB_COMPANION_ORIENT_KEY);
+      if (stored) return normalizeCompanionOrientation(stored);
+    }
+  } catch {
+    // fall back to sessionStorage when localStorage is blocked
+  }
+  return normalizeCompanionOrientation(safeSessionGet(WEB_COMPANION_ORIENT_KEY));
+}
+
+function safeOrientationSet(mode: WebCompanionOrientationMode): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(WEB_COMPANION_ORIENT_KEY, mode);
+    }
+  } catch {
+    // fall back to sessionStorage when localStorage is blocked
+  }
+  safeSessionSet(WEB_COMPANION_ORIENT_KEY, mode);
+}
+
+function readViewportSize(): { vw: number; vh: number } {
+  if (typeof window === 'undefined') return { vw: 844, vh: 390 };
+  const vw = Math.max(1, Math.round(window.innerWidth || document.documentElement.clientWidth || 1));
+  const vh = Math.max(1, Math.round(window.innerHeight || document.documentElement.clientHeight || 1));
+  return { vw, vh };
 }
 
 function resolveInitialEndpoint(): { origin: string; host: string; port: number } {
@@ -120,6 +166,8 @@ export default function WebCompanionApp() {
   const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
   const [fontScale, setFontScale] = useState<FontScaleId>(readFontScale);
   const [followHostTheme, setFollowHostTheme] = useState<boolean>(() => safeSessionGet(THEME_OVERRIDE_SESSION_KEY) !== '1');
+  const [orientationMode, setOrientationMode] = useState<WebCompanionOrientationMode>(safeOrientationGet);
+  const [viewport, setViewport] = useState<{ vw: number; vh: number }>(readViewportSize);
 
   const inFlightRef = useRef(false);
   const hasConnectedRef = useRef(false);
@@ -133,6 +181,39 @@ export default function WebCompanionApp() {
 
   useEffect(() => {
     document.title = `${PRODUCT_BRAND.shortName} · 无线战术副屏`;
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-wc-active', 'true');
+    return () => {
+      document.documentElement.removeAttribute('data-wc-active');
+    };
+  }, []);
+
+  useEffect(() => {
+    let rafId: number | null = null;
+    const syncViewport = () => {
+      const next = readViewportSize();
+      setViewport(prev => (prev.vw === next.vw && prev.vh === next.vh ? prev : next));
+    };
+    const onResize = () => {
+      syncViewport();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        syncViewport();
+      });
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    syncViewport();
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+    };
   }, []);
 
   // Keep mobile / tablet screen awake when supported by browser context
@@ -445,253 +526,328 @@ export default function WebCompanionApp() {
     }
   };
 
+  const handleSelectOrientation = useCallback((next: WebCompanionOrientationMode) => {
+    const normalized = normalizeCompanionOrientation(next);
+    setOrientationMode(normalized);
+    safeOrientationSet(normalized);
+  }, []);
+
+  const handleToggleOrientation = useCallback(() => {
+    setOrientationMode(prev => {
+      const next = toggleCompanionOrientation(prev);
+      safeOrientationSet(next);
+      return next;
+    });
+  }, []);
+
+  const stageLayout = useMemo(
+    () => resolveCompanionStageLayout(orientationMode, viewport.vw, viewport.vh),
+    [orientationMode, viewport.vw, viewport.vh],
+  );
+  const isLandscapePref = orientationMode !== 'portrait';
   const showLiveScreen = active && (lan.status === 'connected' || (lan.status === 'reconnecting' && Boolean(lan.payload)));
-
-  if (showLiveScreen) {
-    return (
-      <>
-        <MobileSecondScreen
-          lan={lan}
-          onDisconnect={disconnect}
-          onImportReport={handleExportReport}
-          exportButtonLabel="导战报"
-          productMode={effectiveProductMode}
-          extraActions={
-            <button
-              type="button"
-              className="ms-act-btn wc-appear-trigger"
-              aria-label="切换副屏主题与字号"
-              aria-expanded={appearanceOpen}
-              title="切换副屏主题与字号大小"
-              onClick={() => setAppearanceOpen(v => !v)}
-            >
-              <Palette size={12} />
-              <span className="wc-appear-label">外观</span>
-            </button>
-          }
-        />
-
-        {appearanceOpen && (
-          <div className="wc-sheet-backdrop" role="presentation" onClick={() => setAppearanceOpen(false)}>
-            <section
-              className="wc-appear-sheet"
-              role="dialog"
-              aria-modal="true"
-              aria-label="无线副屏外观与字号设置"
-              onClick={e => e.stopPropagation()}
-            >
-              <header className="wc-appear-head">
-                <strong>
-                  <Palette size={14} />
-                  <span>无线副屏外观与字号</span>
-                </strong>
-                <button
-                  type="button"
-                  className="ms-ban-ops-close"
-                  aria-label="关闭外观设置"
-                  onClick={() => setAppearanceOpen(false)}
-                >
-                  <X size={14} />
-                </button>
-              </header>
-
-              <div className="wc-appear-body">
-                <div className="wc-appear-group">
-                  <div className="wc-appear-group-head">
-                    <small>终端主题</small>
-                    <button
-                      type="button"
-                      className={`wc-follow-chip${followHostTheme ? ' is-active' : ''}`}
-                      onClick={handleEnableFollowTheme}
-                    >
-                      {followHostTheme ? <Check size={11} /> : null}
-                      <span>跟随电脑端</span>
-                    </button>
-                  </div>
-                  <div className="wc-theme-grid" role="radiogroup" aria-label="选择终端主题">
-                    {TERMINAL_THEMES.map(t => {
-                      const checked = !followHostTheme && themeId === t.id;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={checked}
-                          className={`wc-theme-btn${themeId === t.id ? ' is-current' : ''}`}
-                          onClick={() => handleSelectManualTheme(t.id)}
-                        >
-                          <span className={`d-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
-                          <span>{t.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="wc-appear-group">
-                  <small>显示字号</small>
-                  <div className="wc-font-grid" role="radiogroup" aria-label="选择字号大小">
-                    {FONT_SCALES.map(f => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={fontScale === f.id}
-                        className={`wc-font-btn${fontScale === f.id ? ' is-current' : ''}`}
-                        onClick={() => setFontScale(applyFontScale(f.id))}
-                      >
-                        <strong>{f.label}</strong>
-                        <small>{f.percentLabel}</small>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {exportedReport && (
-          <BattleReportExportDialog
-            report={exportedReport}
-            onClose={() => setExportedReport(null)}
-          />
-        )}
-      </>
-    );
-  }
-
   const isConnecting = active && lan.status === 'connecting';
   const isLite = effectiveProductMode === 'telemetry';
 
   return (
-    <div className="wc-pair-root" data-product={isLite ? 'telemetry' : 'full'}>
-      <main className="wc-pair-card" aria-label="无线战术副屏网页直连配对">
-        <header className="wc-pair-head">
-          <div className="wc-pair-brand">
-            <span className="wc-pair-chip">{isLite ? 'LITE' : PRODUCT_BRAND.shortName}</span>
-            <div>
-              <h1>无线战术副屏 · 网页直连</h1>
-              <small>免安装客户端 · 支持 iPhone / iPad / 安卓浏览器实时同步</small>
-            </div>
-          </div>
-          <span className="wc-host-badge" title="当前连接的电脑局域网地址">
-            <Wifi size={12} />
-            <code>{endpoint.host}:{endpoint.port}</code>
-          </span>
-        </header>
-
-        {isConnecting ? (
-          <div className="wc-connecting-box" role="status">
-            <Radio size={20} className="wc-pulse-icon" />
-            <div>
-              <strong>正在连接电脑端实时战术副屏…</strong>
-              <small>正在校验安全配对码并拉取对局态势（{endpoint.host}:{endpoint.port}）</small>
-            </div>
-          </div>
-        ) : (
-          <form
-            className="wc-pair-form"
-            onSubmit={e => {
-              e.preventDefault();
-              connectWithPin(pinInput);
-            }}
-          >
-            <label className="wc-pin-label" htmlFor="wc-pin-input">
-              <span>输入电脑端 4 位安全配对码</span>
-              <small>重新扫电脑二维码可免输自动连接</small>
-            </label>
-
-            <div className="wc-pin-row">
-              <input
-                id="wc-pin-input"
-                className="wc-pin-input"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                autoComplete="one-time-code"
-                maxLength={4}
-                placeholder="4位配对码"
-                value={pinInput}
-                onChange={e => {
-                  const next = e.target.value.replace(/\D/g, '').slice(0, 4);
-                  setPinInput(next);
-                  if (next.length === 4 && next !== activePin) {
-                    connectWithPin(next);
-                  }
-                }}
-              />
-              <button
-                type="submit"
-                className="wc-connect-btn"
-                disabled={pinInput.length !== 4}
-              >
-                <Link2 size={15} />
-                <span>连接实时副屏</span>
-              </button>
-            </div>
-
-            {lan.error && (
-              <div className="wc-error-banner" role="alert">
-                <ShieldAlert size={15} />
-                <span>{lan.error}</span>
-                {pinInput.length === 4 && (
+    <div
+      className="wc-orient-viewport"
+      style={{
+        ['--wc-vw' as string]: `${viewport.vw}px`,
+        ['--wc-vh' as string]: `${viewport.vh}px`,
+        ['--wc-stage-w' as string]: `${stageLayout.stageWidth}px`,
+        ['--wc-stage-h' as string]: `${stageLayout.stageHeight}px`,
+      }}
+    >
+      <div
+        className="wc-orient-stage"
+        data-rot={stageLayout.rotation}
+        data-orient-mode={orientationMode}
+      >
+        {showLiveScreen ? (
+          <>
+            <MobileSecondScreen
+              lan={lan}
+              onDisconnect={disconnect}
+              onImportReport={handleExportReport}
+              exportButtonLabel="导战报"
+              productMode={effectiveProductMode}
+              extraActions={
+                <>
                   <button
                     type="button"
-                    className="wc-retry-inline"
-                    onClick={() => connectWithPin(pinInput)}
+                    className="ms-act-btn wc-orient-trigger"
+                    aria-label={isLandscapePref ? '切换为竖屏模式' : '切换为横屏模式'}
+                    title={isLandscapePref ? '当前为横屏模式，点击切换为竖屏浏览' : '当前为竖屏模式，点击切换为横屏驾驶舱'}
+                    onClick={handleToggleOrientation}
                   >
-                    <RefreshCw size={12} />重试
+                    <RotateCw size={12} />
+                    <span className="wc-orient-label">{isLandscapePref ? '竖屏' : '横屏'}</span>
                   </button>
-                )}
+                  <button
+                    type="button"
+                    className="ms-act-btn wc-appear-trigger"
+                    aria-label="切换副屏主题与字号"
+                    aria-expanded={appearanceOpen}
+                    title="切换副屏主题与字号大小"
+                    onClick={() => setAppearanceOpen(v => !v)}
+                  >
+                    <Palette size={12} />
+                    <span className="wc-appear-label">外观</span>
+                  </button>
+                </>
+              }
+            />
+
+            {appearanceOpen && (
+              <div className="wc-sheet-backdrop" role="presentation" onClick={() => setAppearanceOpen(false)}>
+                <section
+                  className="wc-appear-sheet"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="无线副屏外观与字号设置"
+                  onClick={e => e.stopPropagation()}
+                >
+                  <header className="wc-appear-head">
+                    <strong>
+                      <Palette size={14} />
+                      <span>无线副屏外观与字号</span>
+                    </strong>
+                    <button
+                      type="button"
+                      className="ms-ban-ops-close"
+                      aria-label="关闭外观设置"
+                      onClick={() => setAppearanceOpen(false)}
+                    >
+                      <X size={14} />
+                    </button>
+                  </header>
+
+                  <div className="wc-appear-body">
+                    <div className="wc-appear-group">
+                      <small>屏幕方向</small>
+                      <div className="wc-orient-grid" role="radiogroup" aria-label="选择屏幕方向">
+                        {ORIENTATION_OPTIONS.map(opt => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={orientationMode === opt.id}
+                            className={`wc-orient-btn${orientationMode === opt.id ? ' is-current' : ''}`}
+                            onClick={() => handleSelectOrientation(opt.id)}
+                          >
+                            <strong>{opt.label}</strong>
+                            <small>{opt.sub}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="wc-appear-group">
+                      <div className="wc-appear-group-head">
+                        <small>终端主题</small>
+                        <button
+                          type="button"
+                          className={`wc-follow-chip${followHostTheme ? ' is-active' : ''}`}
+                          onClick={handleEnableFollowTheme}
+                        >
+                          {followHostTheme ? <Check size={11} /> : null}
+                          <span>跟随电脑端</span>
+                        </button>
+                      </div>
+                      <div className="wc-theme-grid" role="radiogroup" aria-label="选择终端主题">
+                        {TERMINAL_THEMES.map(t => {
+                          const checked = !followHostTheme && themeId === t.id;
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={checked}
+                              className={`wc-theme-btn${themeId === t.id ? ' is-current' : ''}`}
+                              onClick={() => handleSelectManualTheme(t.id)}
+                            >
+                              <span className={`d-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
+                              <span>{t.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="wc-appear-group">
+                      <small>显示字号</small>
+                      <div className="wc-font-grid" role="radiogroup" aria-label="选择字号大小">
+                        {FONT_SCALES.map(f => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={fontScale === f.id}
+                            className={`wc-font-btn${fontScale === f.id ? ' is-current' : ''}`}
+                            onClick={() => setFontScale(applyFontScale(f.id))}
+                          >
+                            <strong>{f.label}</strong>
+                            <small>{f.percentLabel}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </section>
               </div>
             )}
 
-            <div className="wc-tips-grid">
-              <div className="wc-tip-item">
-                <QrCode size={15} />
-                <span>在电脑端打开「无线战术副屏」，用手机相机或微信扫二维码即可<strong>免输 IP 与配对码</strong>秒连。</span>
-              </div>
-              <div className="wc-tip-item">
-                <Smartphone size={15} />
-                <span>横握手机或使用 iPad 体验最佳，支持竖屏自适应浏览与高清战报长图直接下载保存。</span>
-              </div>
-            </div>
-          </form>
-        )}
+            {exportedReport && (
+              <BattleReportExportDialog
+                report={exportedReport}
+                onClose={() => setExportedReport(null)}
+              />
+            )}
+          </>
+        ) : (
+          <div className="wc-pair-root" data-product={isLite ? 'telemetry' : 'full'}>
+            <main className="wc-pair-card" aria-label="无线战术副屏网页直连配对">
+              <header className="wc-pair-head">
+                <div className="wc-pair-brand">
+                  <span className="wc-pair-chip">{isLite ? 'LITE' : PRODUCT_BRAND.shortName}</span>
+                  <div>
+                    <h1>无线战术副屏 · 网页直连</h1>
+                    <small>免安装客户端 · 支持 iPhone / iPad / 安卓浏览器实时同步</small>
+                  </div>
+                </div>
+                <div className="wc-pair-head-tools">
+                  <span className="wc-host-badge" title="当前连接的电脑局域网地址">
+                    <Wifi size={12} />
+                    <code>{endpoint.host}:{endpoint.port}</code>
+                  </span>
+                  <button
+                    type="button"
+                    className="wc-pair-orient-btn"
+                    aria-label={isLandscapePref ? '切换为竖屏模式' : '切换为横屏模式'}
+                    title={isLandscapePref ? '当前为横屏模式，点击切换为竖屏浏览' : '当前为竖屏模式，点击切换为横屏驾驶舱'}
+                    onClick={handleToggleOrientation}
+                  >
+                    <RotateCw size={12} />
+                    <span>{isLandscapePref ? '竖屏' : '横屏'}</span>
+                  </button>
+                </div>
+              </header>
 
-        <footer className="wc-pair-foot">
-          <div className="wc-foot-themes" role="radiogroup" aria-label="界面主题">
-            {TERMINAL_THEMES.map(t => (
-              <button
-                key={t.id}
-                type="button"
-                role="radio"
-                aria-checked={themeId === t.id}
-                className={`wc-mini-theme${themeId === t.id ? ' is-current' : ''}`}
-                onClick={() => handleSelectManualTheme(t.id)}
-              >
-                <span className={`d-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
-                <span>{t.label}</span>
-              </button>
-            ))}
+              {isConnecting ? (
+                <div className="wc-connecting-box" role="status">
+                  <Radio size={20} className="wc-pulse-icon" />
+                  <div>
+                    <strong>正在连接电脑端实时战术副屏…</strong>
+                    <small>正在校验安全配对码并拉取对局态势（{endpoint.host}:{endpoint.port}）</small>
+                  </div>
+                </div>
+              ) : (
+                <form
+                  className="wc-pair-form"
+                  onSubmit={e => {
+                    e.preventDefault();
+                    connectWithPin(pinInput);
+                  }}
+                >
+                  <label className="wc-pin-label" htmlFor="wc-pin-input">
+                    <span>输入电脑端 4 位安全配对码</span>
+                    <small>重新扫电脑二维码可免输自动连接</small>
+                  </label>
+
+                  <div className="wc-pin-row">
+                    <input
+                      id="wc-pin-input"
+                      className="wc-pin-input"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="one-time-code"
+                      maxLength={4}
+                      placeholder="4位配对码"
+                      value={pinInput}
+                      onChange={e => {
+                        const next = e.target.value.replace(/\D/g, '').slice(0, 4);
+                        setPinInput(next);
+                        if (next.length === 4 && next !== activePin) {
+                          connectWithPin(next);
+                        }
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      className="wc-connect-btn"
+                      disabled={pinInput.length !== 4}
+                    >
+                      <Link2 size={15} />
+                      <span>连接实时副屏</span>
+                    </button>
+                  </div>
+
+                  {lan.error && (
+                    <div className="wc-error-banner" role="alert">
+                      <ShieldAlert size={15} />
+                      <span>{lan.error}</span>
+                      {pinInput.length === 4 && (
+                        <button
+                          type="button"
+                          className="wc-retry-inline"
+                          onClick={() => connectWithPin(pinInput)}
+                        >
+                          <RefreshCw size={12} />重试
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="wc-tips-grid">
+                    <div className="wc-tip-item">
+                      <QrCode size={15} />
+                      <span>在电脑端打开「无线战术副屏」，用手机相机或微信扫二维码即可<strong>免输 IP 与配对码</strong>秒连。</span>
+                    </div>
+                    <div className="wc-tip-item">
+                      <Smartphone size={15} />
+                      <span>默认横屏双栏展示，顶栏可随时一键切换横屏 / 竖屏，支持高清战报长图直接下载保存。</span>
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              <footer className="wc-pair-foot">
+                <div className="wc-foot-themes" role="radiogroup" aria-label="界面主题">
+                  {TERMINAL_THEMES.map(t => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={themeId === t.id}
+                      className={`wc-mini-theme${themeId === t.id ? ' is-current' : ''}`}
+                      onClick={() => handleSelectManualTheme(t.id)}
+                    >
+                      <span className={`d-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
+                      <span>{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="wc-foot-fonts" role="radiogroup" aria-label="字号大小">
+                  {FONT_SCALES.map(f => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={fontScale === f.id}
+                      className={`wc-mini-font${fontScale === f.id ? ' is-current' : ''}`}
+                      onClick={() => setFontScale(applyFontScale(f.id))}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </footer>
+            </main>
           </div>
-          <div className="wc-foot-fonts" role="radiogroup" aria-label="字号大小">
-            {FONT_SCALES.map(f => (
-              <button
-                key={f.id}
-                type="button"
-                role="radio"
-                aria-checked={fontScale === f.id}
-                className={`wc-mini-font${fontScale === f.id ? ' is-current' : ''}`}
-                onClick={() => setFontScale(applyFontScale(f.id))}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </footer>
-      </main>
+        )}
+      </div>
     </div>
   );
 }
