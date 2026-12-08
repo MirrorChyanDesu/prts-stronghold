@@ -107,6 +107,7 @@ import {
   PlazaStatsRibbon,
   PlazaVisualWorld,
 } from './plazaHomeSections';
+import { PlazaSponsorMarquee } from './PlazaSponsorMarquee';
 import { WebCompCard } from './WebCompCard';
 import {
   TERMINAL_THEMES,
@@ -2248,6 +2249,9 @@ export function PlazaApp() {
                 </div>
               </div>
             </section>
+
+            {/* Full-Bleed Sponsor Appreciation Marquee Ribbon */}
+            <PlazaSponsorMarquee afdianUrl={AFDIAN_URL} motionEnabled={motionEnabled} />
 
             <div className="wp-home-body">
               {/* 1. 5-Column Stats Ribbon */}

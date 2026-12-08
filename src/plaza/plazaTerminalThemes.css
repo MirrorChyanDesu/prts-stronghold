@@ -526,6 +526,173 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-stats-ribbon {
   border: 2px solid var(--wpt-line);
   background: var(--wpt-surface);
 }
+
+/* Sponsor Appreciation Marquee (Protocol & Ursus) */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-marquee-band {
+  border-bottom: 2px solid var(--wpt-line);
+  background:
+    linear-gradient(90deg, var(--wpt-accent-soft) 0%, transparent 45%, var(--wpt-accent-soft) 100%),
+    var(--wpt-surface);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-marquee-anchor {
+  border-color: var(--wpt-line);
+  border-left: 3px solid var(--wpt-accent);
+  background: var(--wpt-canvas);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-anchor-dot {
+  background: var(--wpt-accent);
+  box-shadow: 0 0 8px var(--wpt-accent-border);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-anchor-icon {
+  color: var(--wpt-accent);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-anchor-title {
+  color: var(--wpt-text);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-anchor-count {
+  color: var(--wpt-text-sec);
+  border-left-color: var(--wpt-line);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-sep {
+  color: var(--wpt-accent);
+  opacity: 0.78;
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-item.is-tier-spark .wp-sponsor-name {
+  color: var(--wpt-text);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-item.is-tier-spark .wp-sponsor-amount {
+  border-color: var(--wpt-line);
+  background: var(--wpt-canvas);
+  color: var(--wpt-text-sec);
+}
+
+html[data-theme="protocol"] .wp-sponsor-item.is-tier-surge .wp-sponsor-name {
+  background-image: linear-gradient(100deg, #98fce0 0%, #1de2b0 50%, #dffef4 100%);
+  filter: drop-shadow(0 0 8px rgba(29, 226, 176, 0.45));
+}
+
+html[data-theme="protocol"] .wp-sponsor-item.is-tier-surge .wp-sponsor-amount {
+  border-color: rgba(29, 226, 176, 0.5);
+  border-left-color: #1de2b0;
+  background: rgba(29, 226, 176, 0.14);
+  color: #b8fce9;
+}
+
+html[data-theme="protocol"] .wp-sponsor-item.is-tier-amber .wp-sponsor-sigil {
+  color: #ebb935;
+}
+
+html[data-theme="protocol"] .wp-sponsor-item.is-tier-amber .wp-sponsor-name {
+  background-image: linear-gradient(110deg, #e0a624 0%, #fff0b3 38%, #ebb935 66%, #ffd966 100%);
+  filter: drop-shadow(0 0 10px rgba(235, 185, 53, 0.46));
+}
+
+html[data-theme="protocol"] .wp-sponsor-item.is-tier-amber .wp-sponsor-amount {
+  border-color: rgba(235, 185, 53, 0.58);
+  border-left-color: #ebb935;
+  background: rgba(235, 185, 53, 0.16);
+  color: #fce7a2;
+}
+
+html[data-theme="protocol"] .wp-sponsor-item.is-tier-originium .wp-sponsor-sigil {
+  color: #ffd966;
+  filter: drop-shadow(0 0 8px rgba(29, 226, 176, 0.72));
+}
+
+html[data-theme="protocol"] .wp-sponsor-item.is-tier-originium .wp-sponsor-name {
+  background-image: linear-gradient(
+    90deg,
+    #f7ca4d 0%,
+    #ffffff 22%,
+    #1de2b0 48%,
+    #ffd966 74%,
+    #f7ca4d 100%
+  );
+  filter:
+    drop-shadow(0 0 8px rgba(235, 185, 53, 0.52))
+    drop-shadow(0 0 16px rgba(29, 226, 176, 0.34));
+}
+
+html[data-theme="protocol"] .wp-sponsor-item.is-tier-originium .wp-sponsor-amount {
+  border-color: #f7ca4d;
+  background: #ebb935;
+  color: #081312;
+  box-shadow: 0 0 12px rgba(235, 185, 53, 0.34);
+}
+
+html[data-theme="ursus"] .wp-sponsor-item.is-tier-surge .wp-sponsor-name {
+  background-image: linear-gradient(100deg, #b9ede6 0%, #7ec4bc 50%, #ecfaf8 100%);
+  filter: drop-shadow(0 0 8px rgba(126, 196, 188, 0.44));
+}
+
+html[data-theme="ursus"] .wp-sponsor-item.is-tier-surge .wp-sponsor-amount {
+  border-color: rgba(126, 196, 188, 0.54);
+  border-left-color: #7ec4bc;
+  background: rgba(56, 132, 136, 0.2);
+  color: #d6f5f1;
+}
+
+html[data-theme="ursus"] .wp-sponsor-item.is-tier-amber .wp-sponsor-sigil {
+  color: #f29b24;
+}
+
+html[data-theme="ursus"] .wp-sponsor-item.is-tier-amber .wp-sponsor-name {
+  background-image: linear-gradient(110deg, #ea8415 0%, #ffe6b3 38%, #f29b24 68%, #ffc96b 100%);
+  filter: drop-shadow(0 0 10px rgba(242, 155, 36, 0.48));
+}
+
+html[data-theme="ursus"] .wp-sponsor-item.is-tier-amber .wp-sponsor-amount {
+  border-color: rgba(242, 155, 36, 0.62);
+  border-left-color: #f29b24;
+  background: rgba(242, 155, 36, 0.18);
+  color: #ffe3b0;
+}
+
+html[data-theme="ursus"] .wp-sponsor-item.is-tier-originium .wp-sponsor-sigil {
+  color: #ffc96b;
+  filter: drop-shadow(0 0 8px rgba(255, 90, 54, 0.72));
+}
+
+html[data-theme="ursus"] .wp-sponsor-item.is-tier-originium .wp-sponsor-name {
+  background-image: linear-gradient(
+    90deg,
+    #ffba49 0%,
+    #fff7e8 22%,
+    #ff6f47 48%,
+    #ffd173 74%,
+    #ffba49 100%
+  );
+  filter:
+    drop-shadow(0 0 8px rgba(242, 155, 36, 0.56))
+    drop-shadow(0 0 16px rgba(255, 90, 54, 0.34));
+}
+
+html[data-theme="ursus"] .wp-sponsor-item.is-tier-originium .wp-sponsor-amount {
+  border-color: #ffba49;
+  background: #f29b24;
+  color: #180f0a;
+  box-shadow: 0 0 12px rgba(242, 155, 36, 0.36);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-marquee-cta {
+  border-color: var(--wpt-accent-border);
+  background: var(--wpt-accent-soft);
+  color: var(--wpt-accent);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-sponsor-marquee-cta:hover {
+  border-color: var(--wpt-accent);
+  background: var(--wpt-accent);
+  color: var(--wpt-accent-fg);
+}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-stat-col,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-stat-cell {
   border-left-color: var(--wpt-line);
@@ -1818,4 +1985,38 @@ html[data-theme="endfield"] .wp-shell .desktop-dialog .w-textarea:focus,
 html[data-theme="endfield"] .wp-share-textarea:focus {
   border-color: #ffe600;
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45), 0 0 0 2px rgba(255, 230, 0, 0.24);
+}
+
+html[data-theme="endfield"] .wp-sponsor-marquee-band {
+  border-bottom: 1px solid #35373c;
+  background:
+    linear-gradient(90deg, rgba(255, 230, 0, 0.05) 0%, rgba(24, 209, 255, 0.025) 50%, rgba(255, 230, 0, 0.05) 100%),
+    #111216;
+}
+
+html[data-theme="endfield"] .wp-sponsor-marquee-anchor {
+  border-color: #3c3f46;
+  border-left: 3px solid #ffe600;
+  background: #17191e;
+}
+
+html[data-theme="endfield"] .wp-sponsor-anchor-dot,
+html[data-theme="endfield"] .wp-sponsor-sep {
+  color: #ffe600;
+}
+
+html[data-theme="endfield"] .wp-sponsor-anchor-dot {
+  background: #ffe600;
+}
+
+html[data-theme="endfield"] .wp-sponsor-marquee-cta {
+  border-color: rgba(255, 230, 0, 0.48);
+  background: rgba(255, 230, 0, 0.1);
+  color: #fff59d;
+}
+
+html[data-theme="endfield"] .wp-sponsor-marquee-cta:hover {
+  border-color: #ffe600;
+  background: #ffe600;
+  color: #141518;
 }

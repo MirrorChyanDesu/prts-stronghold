@@ -1694,6 +1694,392 @@ html[data-motion="on"] .wp-afdian-card:hover .wp-afdian-mascot {
 }
 .wp-decklab-metric.is-accent strong { color: var(--wp-yellow); }
 
+/* ==================== SPONSOR APPRECIATION MARQUEE BAND ==================== */
+.wp-sponsor-marquee-band {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  border-bottom: 1px solid var(--wp-border);
+  background:
+    linear-gradient(90deg, rgba(255, 250, 0, 0.035) 0%, rgba(24, 209, 255, 0.025) 50%, rgba(255, 250, 0, 0.035) 100%),
+    rgba(15, 16, 19, 0.94);
+  overflow: hidden;
+}
+
+.wp-sponsor-marquee-band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
+  background-size: 32px 32px;
+  opacity: 0.7;
+}
+
+.wp-sponsor-marquee-inner {
+  position: relative;
+  z-index: 1;
+  width: min(1320px, 100%);
+  margin: 0 auto;
+  padding: 11px 24px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.wp-sponsor-marquee-head {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.wp-sponsor-marquee-anchor {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px 5px 10px;
+  border: 1px solid var(--wp-border);
+  border-left: 3px solid var(--wp-yellow);
+  border-radius: 2px;
+  background: rgba(19, 20, 24, 0.92);
+  white-space: nowrap;
+}
+
+.wp-sponsor-anchor-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--wp-yellow);
+  box-shadow: 0 0 8px rgba(255, 250, 0, 0.65);
+  flex-shrink: 0;
+}
+
+.wp-sponsor-anchor-icon {
+  color: var(--wp-yellow);
+  flex-shrink: 0;
+}
+
+.wp-sponsor-anchor-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #f3f6fb;
+}
+
+.wp-sponsor-anchor-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #9ba7b8;
+  padding-left: 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.wp-sponsor-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 42px, #000 calc(100% - 42px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 42px, #000 calc(100% - 42px), transparent 100%);
+}
+
+.wp-sponsor-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+}
+
+.wp-sponsor-marquee-band.is-animated .wp-sponsor-track[data-ready="true"] {
+  animation: wp-sponsor-marquee var(--wp-marquee-duration, 32s) linear infinite;
+}
+
+.wp-sponsor-marquee-band:hover .wp-sponsor-track,
+.wp-sponsor-marquee-band:focus-within .wp-sponsor-track {
+  animation-play-state: paused;
+}
+
+@keyframes wp-sponsor-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(calc(-1 * var(--wp-marquee-distance, 0px)), 0, 0);
+  }
+}
+
+@keyframes wp-sponsor-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 240% 50%;
+  }
+}
+
+@keyframes wp-sponsor-sigil-pulse {
+  0%, 100% {
+    opacity: 0.85;
+    transform: scale(0.94) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12) rotate(18deg);
+  }
+}
+
+.wp-sponsor-unit {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 24px;
+  padding: 3px 24px 3px 0;
+  white-space: nowrap;
+}
+
+.wp-sponsor-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.wp-sponsor-sep {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--wp-yellow);
+  opacity: 0.72;
+}
+
+.wp-sponsor-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: default;
+  transition: transform 0.2s var(--wp-ease);
+}
+
+.wp-sponsor-item:hover {
+  transform: translateY(-1px);
+}
+
+.wp-sponsor-name {
+  display: inline-block;
+  line-height: 1.28;
+  letter-spacing: 0.015em;
+}
+
+.wp-sponsor-amount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.wp-sponsor-sigil {
+  flex-shrink: 0;
+}
+
+/* Tier 1 (< ¥10 / ¥5): 星辉银白 — 清爽克制 */
+.wp-sponsor-item.is-tier-spark .wp-sponsor-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: #dce4ef;
+}
+
+.wp-sponsor-item.is-tier-spark .wp-sponsor-amount {
+  padding: 1px 5px;
+  font-size: 10.5px;
+  border: 1px solid rgba(203, 213, 225, 0.26);
+  background: rgba(148, 163, 184, 0.1);
+  color: #b4c2d4;
+}
+
+/* Tier 2 (¥10 ~ ¥19): 高频电青 — 清晰冷光渐变 */
+.wp-sponsor-item.is-tier-surge .wp-sponsor-name {
+  font-size: 15px;
+  font-weight: 700;
+  background-image: linear-gradient(100deg, #9cf4ff 0%, #24dcff 48%, #e4fbff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 8px rgba(24, 209, 255, 0.42));
+}
+
+.wp-sponsor-item.is-tier-surge .wp-sponsor-amount {
+  border: 1px solid rgba(24, 209, 255, 0.48);
+  border-left: 2px solid var(--wp-cyan);
+  background: rgba(24, 209, 255, 0.13);
+  color: #a8f4ff;
+}
+
+/* Tier 3 (¥20 ~ ¥29): 琥珀鎏金 — 金属暖金扫光 */
+.wp-sponsor-item.is-tier-amber .wp-sponsor-sigil {
+  color: #ffc94a;
+  filter: drop-shadow(0 0 6px rgba(255, 196, 54, 0.65));
+}
+
+.wp-sponsor-item.is-tier-amber .wp-sponsor-name {
+  font-size: 16px;
+  font-weight: 800;
+  background-image: linear-gradient(110deg, #ffb43b 0%, #fff0a8 36%, #ffbf3f 64%, #ffe588 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 10px rgba(255, 189, 54, 0.45));
+  animation: wp-sponsor-flow 6.4s linear infinite;
+}
+
+.wp-sponsor-item.is-tier-amber .wp-sponsor-amount {
+  padding: 1.5px 6.5px;
+  font-size: 11.5px;
+  border: 1px solid rgba(255, 196, 61, 0.62);
+  border-left: 2px solid #ffc94a;
+  background: linear-gradient(135deg, rgba(255, 192, 48, 0.22), rgba(255, 145, 0, 0.14));
+  color: #ffe89e;
+  box-shadow: 0 0 10px rgba(255, 192, 48, 0.16);
+}
+
+/* Tier 4 (≥ ¥30): 源石金虹 — 全息流光扫频尊享 */
+.wp-sponsor-item.is-tier-originium .wp-sponsor-sigil {
+  color: var(--wp-yellow);
+  filter: drop-shadow(0 0 8px rgba(255, 250, 0, 0.8));
+  animation: wp-sponsor-sigil-pulse 2.8s ease-in-out infinite;
+}
+
+.wp-sponsor-item.is-tier-originium .wp-sponsor-name {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.025em;
+  background-image: linear-gradient(
+    90deg,
+    #fff46b 0%,
+    #ffffff 22%,
+    #35eeff 46%,
+    #ffd633 72%,
+    #fff46b 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter:
+    drop-shadow(0 0 8px rgba(255, 240, 82, 0.56))
+    drop-shadow(0 0 18px rgba(24, 209, 255, 0.3));
+  animation: wp-sponsor-flow 4.2s linear infinite;
+}
+
+.wp-sponsor-item.is-tier-originium .wp-sponsor-amount {
+  padding: 1.5px 7px;
+  font-size: 12px;
+  border: 1px solid var(--wp-yellow-edge);
+  background: var(--wp-yellow);
+  color: var(--wp-yellow-ink);
+  font-weight: 800;
+  box-shadow: 0 0 14px rgba(255, 245, 0, 0.34);
+}
+
+/* Right CTA Link */
+.wp-sponsor-marquee-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--wp-border);
+  border-radius: 2px;
+  background: rgba(255, 250, 0, 0.08);
+  color: #f4ee9e;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.16s var(--wp-ease), background 0.16s var(--wp-ease), color 0.16s var(--wp-ease);
+}
+
+.wp-sponsor-marquee-cta:hover {
+  border-color: var(--wp-yellow);
+  background: var(--wp-yellow);
+  color: var(--wp-yellow-ink);
+}
+
+.wp-sponsor-cta-mobile {
+  display: none;
+}
+
+/* Static / Motion-Off Fallback: Show all sponsors cleanly without clipping */
+.wp-sponsor-marquee-band.is-static .wp-sponsor-marquee-inner {
+  align-items: flex-start;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.wp-sponsor-marquee-band.is-static .wp-sponsor-viewport {
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.wp-sponsor-marquee-band.is-static .wp-sponsor-track {
+  display: block;
+  width: 100%;
+  transform: none !important;
+  animation: none !important;
+}
+
+.wp-sponsor-marquee-band.is-static .wp-sponsor-unit {
+  width: 100%;
+  max-width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  white-space: normal;
+  gap: 8px 16px;
+  padding: 2px 0;
+}
+
+.wp-sponsor-marquee-band.is-static .wp-sponsor-slot {
+  gap: 16px;
+}
+
+/* Font Scale Support (lg / xl) */
+html[data-font-scale="lg"] .wp-sponsor-anchor-title { font-size: 13.5px; }
+html[data-font-scale="lg"] .wp-sponsor-anchor-count { font-size: 12px; }
+html[data-font-scale="lg"] .wp-sponsor-item.is-tier-spark .wp-sponsor-name { font-size: 15.5px; }
+html[data-font-scale="lg"] .wp-sponsor-item.is-tier-surge .wp-sponsor-name { font-size: 16.5px; }
+html[data-font-scale="lg"] .wp-sponsor-item.is-tier-amber .wp-sponsor-name { font-size: 17.5px; }
+html[data-font-scale="lg"] .wp-sponsor-item.is-tier-originium .wp-sponsor-name { font-size: 18.5px; }
+html[data-font-scale="lg"] .wp-sponsor-item.is-tier-spark .wp-sponsor-amount { font-size: 11.5px; }
+html[data-font-scale="lg"] .wp-sponsor-item.is-tier-surge .wp-sponsor-amount { font-size: 12px; }
+html[data-font-scale="lg"] .wp-sponsor-item.is-tier-amber .wp-sponsor-amount { font-size: 12.5px; }
+html[data-font-scale="lg"] .wp-sponsor-item.is-tier-originium .wp-sponsor-amount { font-size: 13px; }
+html[data-font-scale="lg"] .wp-sponsor-marquee-cta { font-size: 12.5px; }
+
+html[data-font-scale="xl"] .wp-sponsor-anchor-title { font-size: 14.5px; }
+html[data-font-scale="xl"] .wp-sponsor-anchor-count { font-size: 13px; }
+html[data-font-scale="xl"] .wp-sponsor-item.is-tier-spark .wp-sponsor-name { font-size: 17px; }
+html[data-font-scale="xl"] .wp-sponsor-item.is-tier-surge .wp-sponsor-name { font-size: 18px; }
+html[data-font-scale="xl"] .wp-sponsor-item.is-tier-amber .wp-sponsor-name { font-size: 19px; }
+html[data-font-scale="xl"] .wp-sponsor-item.is-tier-originium .wp-sponsor-name { font-size: 20px; }
+html[data-font-scale="xl"] .wp-sponsor-item.is-tier-spark .wp-sponsor-amount { font-size: 12.5px; }
+html[data-font-scale="xl"] .wp-sponsor-item.is-tier-surge .wp-sponsor-amount { font-size: 13px; }
+html[data-font-scale="xl"] .wp-sponsor-item.is-tier-amber .wp-sponsor-amount { font-size: 13.5px; }
+html[data-font-scale="xl"] .wp-sponsor-item.is-tier-originium .wp-sponsor-amount { font-size: 14px; }
+html[data-font-scale="xl"] .wp-sponsor-marquee-cta { font-size: 13px; }
+
 /* ==================== HOME BODY & 5-COL STATS RIBBON ==================== */
 .wp-home-body {
   width: min(1320px, 100%);
@@ -4793,7 +5179,11 @@ html[data-motion="off"] .wp-reveal {
 html[data-motion="off"] .wp-afdian-card,
 html[data-motion="off"] .wp-afdian-mascot,
 html[data-motion="off"] .wp-afdian-card:hover,
-html[data-motion="off"] .wp-afdian-card:hover .wp-afdian-mascot {
+html[data-motion="off"] .wp-afdian-card:hover .wp-afdian-mascot,
+html[data-motion="off"] .wp-sponsor-track,
+html[data-motion="off"] .wp-sponsor-name,
+html[data-motion="off"] .wp-sponsor-sigil {
+  animation: none !important;
   transform: none !important;
   transition: none !important;
 }
@@ -4802,7 +5192,10 @@ html[data-motion="off"] .wp-afdian-card:hover .wp-afdian-mascot {
   .wp-vw-orbit,
   .wp-cov-pulse-item.is-pulsing,
   .wp-transition-rule.is-active,
-  .wp-view-stage {
+  .wp-view-stage,
+  .wp-sponsor-track,
+  .wp-sponsor-name,
+  .wp-sponsor-sigil {
     animation: none !important;
     filter: none !important;
     transform: none !important;
@@ -5135,6 +5528,29 @@ html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock .we-d
   .wp-main,
   .wp-detail-wrap,
   .wp-wiki-wrap { padding: 14px 12px 28px; }
+  .wp-sponsor-marquee-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .wp-sponsor-marquee-head {
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .wp-sponsor-cta-desktop { display: none; }
+  .wp-sponsor-cta-mobile { display: inline-flex; }
+  .wp-sponsor-viewport {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 30px, #000 calc(100% - 30px), transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0, #000 30px, #000 calc(100% - 30px), transparent 100%);
+  }
+  .wp-sponsor-unit {
+    gap: 18px;
+    padding-right: 18px;
+  }
+  .wp-sponsor-slot {
+    gap: 18px;
+  }
   .wp-stats-ribbon,
   .wp-grid,
   .wp-wiki-grid,
@@ -6021,6 +6437,120 @@ html[data-theme="closure"] .wp-cov-pulse-item.is-core.is-pulsing {
   background: rgba(255, 46, 147, 0.18);
   color: #ffe3f1;
   box-shadow: 0 0 12px rgba(255, 46, 147, 0.28);
+}
+
+/* Sponsor Appreciation Marquee (Closure Neon Terminal) */
+html[data-theme="closure"] .wp-sponsor-marquee-band {
+  border-bottom: 2px solid #2b3ef0;
+  background:
+    linear-gradient(90deg, rgba(35, 53, 240, 0.14) 0%, rgba(28, 242, 255, 0.08) 50%, rgba(255, 46, 147, 0.12) 100%),
+    rgba(11, 14, 42, 0.96);
+}
+
+html[data-theme="closure"] .wp-sponsor-marquee-anchor {
+  border-color: rgba(73, 96, 255, 0.56);
+  border-left: 3px solid var(--wp-closure-pink);
+  background: rgba(17, 20, 56, 0.94);
+}
+
+html[data-theme="closure"] .wp-sponsor-anchor-dot {
+  background: var(--wp-cyan);
+  box-shadow: 0 0 8px rgba(28, 242, 255, 0.8);
+}
+
+html[data-theme="closure"] .wp-sponsor-anchor-icon {
+  color: var(--wp-closure-pink);
+}
+
+html[data-theme="closure"] .wp-sponsor-anchor-title {
+  color: #f4f7ff;
+}
+
+html[data-theme="closure"] .wp-sponsor-anchor-count {
+  color: #b4c3f2;
+  border-left-color: rgba(120, 142, 255, 0.35);
+}
+
+html[data-theme="closure"] .wp-sponsor-sep {
+  color: var(--wp-closure-pink);
+  opacity: 0.85;
+}
+
+html[data-theme="closure"] .wp-sponsor-item.is-tier-spark .wp-sponsor-name {
+  color: #e4ecff;
+}
+
+html[data-theme="closure"] .wp-sponsor-item.is-tier-spark .wp-sponsor-amount {
+  border-color: rgba(114, 138, 255, 0.45);
+  background: rgba(59, 82, 255, 0.16);
+  color: #c2d1ff;
+}
+
+html[data-theme="closure"] .wp-sponsor-item.is-tier-surge .wp-sponsor-name {
+  background-image: linear-gradient(100deg, #b8fbff 0%, #1cf2ff 48%, #f0feff 100%);
+  filter: drop-shadow(0 0 9px rgba(28, 242, 255, 0.55));
+}
+
+html[data-theme="closure"] .wp-sponsor-item.is-tier-surge .wp-sponsor-amount {
+  border-color: rgba(28, 242, 255, 0.58);
+  border-left-color: var(--wp-cyan);
+  background: rgba(28, 242, 255, 0.16);
+  color: #d6fcff;
+}
+
+html[data-theme="closure"] .wp-sponsor-item.is-tier-amber .wp-sponsor-sigil {
+  color: #ffd83d;
+  filter: drop-shadow(0 0 7px rgba(255, 216, 61, 0.72));
+}
+
+html[data-theme="closure"] .wp-sponsor-item.is-tier-amber .wp-sponsor-name {
+  background-image: linear-gradient(110deg, #ffbd38 0%, #fff4b8 38%, #ffd83d 66%, #ff82c4 100%);
+  filter: drop-shadow(0 0 11px rgba(255, 216, 61, 0.52));
+}
+
+html[data-theme="closure"] .wp-sponsor-item.is-tier-amber .wp-sponsor-amount {
+  border-color: rgba(255, 216, 61, 0.65);
+  border-left-color: #ffd83d;
+  background: rgba(255, 216, 61, 0.18);
+  color: #fff2b2;
+}
+
+html[data-theme="closure"] .wp-sponsor-item.is-tier-originium .wp-sponsor-sigil {
+  color: #ffd83d;
+  filter: drop-shadow(0 0 9px rgba(255, 46, 147, 0.85));
+}
+
+html[data-theme="closure"] .wp-sponsor-item.is-tier-originium .wp-sponsor-name {
+  background-image: linear-gradient(
+    90deg,
+    #ffd83d 0%,
+    #ffffff 20%,
+    #1cf2ff 45%,
+    #ff5ab2 72%,
+    #ffd83d 100%
+  );
+  filter:
+    drop-shadow(0 0 8px rgba(255, 216, 61, 0.6))
+    drop-shadow(0 0 18px rgba(255, 46, 147, 0.42));
+}
+
+html[data-theme="closure"] .wp-sponsor-item.is-tier-originium .wp-sponsor-amount {
+  border-color: #ffe566;
+  background: linear-gradient(135deg, #ffd83d 0%, #ffef8a 100%);
+  color: #10112a;
+  box-shadow: 0 0 14px rgba(255, 216, 61, 0.42);
+}
+
+html[data-theme="closure"] .wp-sponsor-marquee-cta {
+  border-color: rgba(255, 46, 147, 0.56);
+  background: rgba(255, 46, 147, 0.14);
+  color: #ffd9ec;
+}
+
+html[data-theme="closure"] .wp-sponsor-marquee-cta:hover {
+  border-color: var(--wp-closure-pink);
+  background: var(--wp-closure-pink);
+  color: #ffffff;
 }
 
 /* Home Body Sections (Stats, Showcase, Spotlight, Wiki, Matrix, Download) */
