@@ -17,16 +17,17 @@
   - `src/plaza/`（公网网页广场 → `dist-plaza/`）：复用完整版品牌元数据，含首页、阵容广场、在线配阵、卫戍图鉴与共创留言板。
 - 共享代码（前端、Electron、Android Java）必须通过 `src/brand/productBrand.ts`、`products/<id>/product.json` 或 Android 资源读取品牌与路径，**禁止硬编码单一产品名**；切换构建产品不得弄脏已跟踪文件。
 
-## 3. 跨设备接续、六线常驻分工与集中发布总闸
+## 3. 跨设备接续、七线常驻分工与集中发布总闸
 
-- **双机规则同步与六线隔离**：通用规则与技能沉淀在 `AGENTS.md` 与 `.agents/skills/` 随 `origin/main` 同步（本机全局 `GEMINI.md` 存单机算力配置，复盘禁改）；T3 Code 常驻置顶六条专线（本机 ID 存仓外 `work/t3-threads.local.json`，提交严禁 `git add -A`）：
+- **双机规则同步与七线隔离**：通用规则与技能沉淀在 `AGENTS.md` 与 `.agents/skills/` 随 `origin/main` 同步（本机全局 `GEMINI.md` 存单机算力配置，复盘禁改）；T3 Code 常驻置顶七条专线（本机 ID 存仓外 `work/t3-threads.local.json`，提交严禁 `git add -A`）：
   1. **`01｜总控 & 四端客户端`**：独占 `electron/`、`android/`、`products/`、`scripts/`、`src/desktop|mobile|telemetry|shared|components/`、`dist/`、原生底壳打包与上下班总调度；**完成单测并提交 `main` 后不直接推热更，统一向 `05` 投递待推单**。
   2. **`02｜网页广场 & 云端服务`**：限 `src/plaza/`、`vite.plaza.config.ts`、`cloudflare/`、`dist-plaza/`；**验证通过提交 `main` 后不直接 `wrangler deploy`，统一向 `05` 投递待部署单**。
   3. **`03｜阵容采编 & 图鉴运营`**：森空岛等多源采集校验后**由本专线直推生产 D1 生效**（免进 `05` 排队，临时文件走 `work/` 零源码改动）。
   4. **`04｜用户工单 & 社区反馈`**：只读排障；**纯答疑/排障私密工单由本专线直推结单**，**依赖新版本上线的工单结单与全站更新公告统一挂入 `05` 随发版同步推**（实锤代码 Bug 转交 `01`/`02`）。
   5. **`05｜发布总闸 & 集中推送`**：唯一发版审批台——汇总展示 `01`/`02`/`04` 待推看板（打标 `[前端热更可发]` vs `[涉原生底壳·仅测试]` 并预拟合规 `notes`），**未获用户在 `05` 拍板严禁推送**；开推前必过 `git status` 干净门禁（主目录有他线未提交编辑时用临时 `git worktree` 基于干净 `HEAD` 隔离打包），一站式合并执行双源热更、网页/Worker 部署与联动工单结单/公告。
   6. **`06｜需求预演 & 产品想法`**：独立脑暴与交互原型沙盒——只读主仓源码，在仓外 `scratch/` 输出浏览器可打开的 HTML 原型验证手感（不污染仓库），阶段结论沉淀至 `docs/*_DESIGN.md`，定型后输出规格单转交 `01`/`02` 实装（**HTML 原型仅锁定坐标泊位与交互状态机，实装必须 100% 重绘为 PRTS 原生 `2px` 锐角、`3px` 主题色左边框、顶底全宽齐平与桌面双列工业终端语言，严禁照搬原型圆角胶囊窄卡或外露 `6dp/48dp` 等规格术语**）。
-- **快捷口令「上班」/「下班」（在 `01｜总控` 触发）**：「上班」执行 `git fetch origin && git status --short` → 干净则 `git pull --ff-only` → **重读**最新 `AGENTS.md`、`.agents/skills/`、[docs/HANDOFF.md](docs/HANDOFF.md) 与近 10 条提交，自动补建/置顶缺失的 `02~06` 专线并刷新子专线上下文，输出 ≤5 行简报；「下班」巡检收拢 `02~06` 状态（将 `06` 未完预演归档进 `docs/`）并确认无运行中任务，有源码改动时跑完 `npm test` 与三端构建（`dist/` 留 `stronghold`），覆写 [docs/HANDOFF.md](docs/HANDOFF.md) 六线快照（保留 `05` 未发版待推池）推送 `origin/main`，返回 commit hash 与 3 行摘要。
+  7. **`07｜宣发视频 & 物料制作`**：抖音（`9:16` 竖屏 / `3:4` 主页安全区 `y=232..1662`）与 B 站/小红书（`16:9` 横屏）`60fps` 推荐/教程视频、双端封面、SRT 字幕与零外链三平台文案制作——只读主仓源码，录屏渲染管线与成片走仓外或忽略目录（`work/promo-*`、`release/`），零源码改动且严禁将音视频或临时脚本入 Git。
+- **快捷口令「上班」/「下班」（在 `01｜总控` 触发）**：「上班」执行 `git fetch origin && git status --short` → 干净则 `git pull --ff-only` → **重读**最新 `AGENTS.md`、`.agents/skills/`、[docs/HANDOFF.md](docs/HANDOFF.md) 与近 10 条提交，自动补建/置顶缺失的 `02~07` 专线并刷新子专线上下文，输出 ≤5 行简报；「下班」巡检收拢 `02~07` 状态（将 `06` 未完预演归档进 `docs/`）并确认无运行中任务，有源码改动时跑完 `npm test` 与三端构建（`dist/` 留 `stronghold`），覆写 [docs/HANDOFF.md](docs/HANDOFF.md) 七线快照（保留 `05` 未发版待推池）推送 `origin/main`，返回 commit hash 与 3 行摘要。
 
 ## 4. 数据隔离、盲测验收、长青热更与线上铁律
 
