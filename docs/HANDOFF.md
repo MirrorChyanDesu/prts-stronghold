@@ -90,26 +90,26 @@ npm run build
 
 ## 4. 当前状态快照（七线分区看板 · 滚动覆写）
 
-- **最后更新**：2026-12-08 12:00（恢复归档的抖音/B站宣发视频对话并置顶为 **`07｜宣发视频 & 物料制作`** 纳入七线常驻同步；`05` 已部署公网网页广场 **`623237c3`** 含赞助鸣谢跑马灯，公开四端 **`3.0.1-p5`** 双源热更已上线；隔夜 12 轮盲测详报见 [MORNING_BLIND_QA_REPORT.md](MORNING_BLIND_QA_REPORT.md)）
-- **同步基线与测试结果**：`origin/main` 实时同步（`0` 超前/`0` 落后）；`$env:PRTS_REQUIRE_JAVA_TESTS='1'; npm test` + `cloudflare/worker.test.mjs` 全绿，三端构建通过且 `dist/` 停留在 `stronghold`
+- **最后更新**：2026-12-08 17:50（完成 **`3.1.2` 新底壳双端热更三项升级** 与 **跨网端到端加密扫码网页副屏（模块 C）** 全链路实装 + `Neon (xhigh)` 红队终审清零，并重打 `release/test-3.1.2/` Windows & Android × Full & Lite 四件套测试底壳；云端配套 DO 中继与 `/companion` 广场路由已挂入 `05` 待拍板部署）
+- **同步基线与测试结果**：`origin/main` 实时同步（`0` 超前/`0` 落后）；`$env:PRTS_REQUIRE_JAVA_TESTS='1'; npm test`（TS + Node 195 项 + Python 83 项 + Android Java 9 套）全绿，三端构建通过且 `dist/` 停留在 `stronghold`
 - **七条常驻专线生产实时态**：
   - **① `01｜总控 & 四端客户端`（阿里云 OSS `prts-stronghold-hot` + Cloudflare KV `stable` 双源现网基线）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-w`，`6,958,094 B`，已过 OSS/KV/EdgeOne 直连验包）｜ `3.1.2` → **`3.1.2-p28`**（`hot-312-p28-w`，`6,958,116 B`）
-    - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-a`，`6,958,094 B`，已过 OSS/KV/EdgeOne 直连验包）
-    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-lite-w`，`6,585,455 B`，已过 OSS/KV/EdgeOne 直连验包）｜ `3.1.2` → **`3.1.2-p26`**（`hot-312-p26-lite-w`，`6,585,496 B`）
-    - `telemetry/android`：`3.0.0` → `3.0.0-p6` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-lite-a`，`6,585,455 B`，已过 OSS/KV/EdgeOne 直连验包）
-  - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；`prts-stronghold-api` Version **`9baaa3d2`**；`https://plaza.prts325.top` 已部署 Version **`623237c3`**（`df3281b` / `plaza-18ReZi5R.js` + `plaza-4kDtIQrx.css`，含首屏下方赞助鸣谢无缝跑马灯与 4 档分档流光特效，回源与静态资源验收通过）。
-  - **③ `03｜阵容采编 & 图鉴运营`（直推豁免）**：生产 D1（`prts-stronghold-db`）活跃「序列 I」**76 套**（68 套 `@官方` + 8 套社区）+ 归档「序列 0」40 套物理隔离。
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-w`，`6,958,094 B`）｜ `3.1.2` → **`3.1.2-p28`**（新编 `3.1.2` 底壳已抬升 `builtinMinUiByNative` 下限至 `3.1.2-p28` 防旧补丁降级）
+    - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-a`，`6,958,094 B`）｜ 已出 `3.1.2` 测试 APK
+    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-lite-w`，`6,585,455 B`）｜ `3.1.2` → **`3.1.2-p26`**（新编 `3.1.2` 底壳已抬升下限至 `3.1.2-p26`）
+    - `telemetry/android`：`3.0.0` → `3.0.0-p6` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-lite-a`，`6,585,455 B`）｜ 已出 `3.1.2` 测试 APK
+  - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；现网 `prts-stronghold-api` Version **`9baaa3d2`**，`https://plaza.prts325.top` Version **`623237c3`**；源码已新增 `CompanionRelayRoom` 纯内存 DO 中继（WS + HTTPS 双通道、`0` KV/D1 写入、15 分钟自动清房）与 `/companion` 独立按需入口，待 `05` 拍板部署。
+  - **③ `03｜阵容采编 & 图鉴运营`（直推豁免）**：生产 D1（`prts-stronghold-db`）活跃「序列 I」**76 套**（68 套 `@官方` + 8 套社区）+ 归档「序列 0」40 套物理隔离；已接入发送「确定」一键全自动精筛优化入库闭环。
   - **④ `04｜用户工单 & 社区反馈`（纯答疑直推 / 版本联动进 `05`）**：当前生产库未结工单为 **`0` 条**。
   - **⑤ `05｜发布总闸 & 集中推送`（待推批次池 · 跨机保留待用户在 `05` 拍板）**：
-    - 公开热更与网页广场待推池已于 12-08 11:23 **全部清零上线**（`plaza` `623237c3` + 公开四端 `3.0.1-p5`，`3.0.0` / `3.1.2` 原样锁死）；
-    - `[涉原生底壳·仅 3.1.2 测试 · 需公司重编 3.1.2 EXE 生效]`：`860b3c4`..`f0a409d` 中 `electron/*.cjs` 主进程修复（HUD 悬浮窗消失 6 层根治、全模块冷态→热路径 `0` 同步 FS、`report-store` 异步迁移并发追平、`lan-sync` 换码清限流与 256 上限、全 IPC/监听 `dispose()` 100% 归零；需由 `01` 运行 `scripts/build-windows.ps1` 重打 `release/test-3.1.2/` EXE 生效）。
-  - **⑥ `06｜需求预演 & 产品想法`**：[HUD_RIBBON_V2_DESIGN.md](HUD_RIBBON_V2_DESIGN.md) v9 已完成实装；本夜 HUD 2.0 响应式窄条防裁切、`'screen-saver'` 置顶防消失与混合 DPI 0px 漂移与该规格 **100% 兼容增强无冲突**，沙盒空闲待接新议题。
-  - **⑦ `07｜宣发视频 & 物料制作`**：原归档宣发视频对话已恢复置顶并同步最新基线；公司机 `D:\download\prts-v300-promo-v2\` 60fps 弹簧运镜渲染管线、`release/v3.0.0-promo-assets/`、`EP01~03` 成片/双端封面/三平台文案与 `release/下一代新底壳大版本功能全景与预热方案.md` 均已就绪，随时可录制新版特辑。
-- **隔夜核心进展（12-08 01:53 ~ 07:00）**：
-  - **HUD 悬浮窗消失 P0 根治（`860b3c4`）**：真机双屏异 DPI（`1.25× ↔ 2.0×`）连点/跨屏迁移/隐身恢复/崩溃熔断 10 轮实测 **`0 px` 漂移**、`dispose()` IPC `16 → 0`。
-  - **12 轮纯 Gemini 4 全端盲测清零（`c0194b7`..`f0a409d`）**：36/36 子代理 0% Claude 调用，R10→R11→R12 达成 **`0 P0 / 0 P1 / 0 高优 P2`**（R12B/R12C 达 `0/0/0/0`），90s 浸泡主进程堆增 `0.00 MB`、四端 300 包洪峰 `0` 长帧 `DOM Delta = 0`。
+    - `[云端配套部署 · 零公开老壳影响 · 待用户在 05 拍板部署以开启真机跨网副屏联调]`：① `cloudflare/wrangler.toml`（`prts-stronghold-api` 新增 `CompanionRelayRoom` DO 中继与 `ui-delta` 清单校验，完全向后兼容 `3.0.0`/`3.0.1`）；② `cloudflare/wrangler.plaza.toml`（`plaza.prts325.top` 新增 `/companion` 独立按需副屏入口）；③ 首次同步四端 `manifests/<product>-<platform>-stable.json` 至杭州 OSS 静态清单兜底镜像。
+    - `[3.1.2 测试端四件套 · 已于 release/test-3.1.2/ 全新重编就绪]`：已合入 `860b3c4..HEAD` 全部主进程修复、杭州 OSS 静态签名清单三级回退、`ui-delta` 跨槽位内容寻址增量热更、Android `Range` 续传/清单 `gzip` 及跨网 `PRTSCP01` `AES-256-GCM` 双模扫码副屏。
+  - **⑥ `06｜需求预演 & 产品想法`**：[HUD_RIBBON_V2_DESIGN.md](HUD_RIBBON_V2_DESIGN.md) v9 已完成实装，沙盒空闲待接新议题。
+  - **⑦ `07｜宣发视频 & 物料制作`**：公司机 `D:\download\prts-v300-promo-v2\` 60fps 弹簧运镜渲染管线、`release/v3.0.0-promo-assets/`、`EP01~03` 成片/双端封面/三平台文案与 `release/下一代新底壳大版本功能全景与预热方案.md` 均已就绪。
+- **本轮核心进展（12-08 下午）**：
+  - **`3.1.2` 热更底座三大升级**：① 杭州 OSS 静态签名清单兜底（主 API 超时/省网阻断 `3.5s` 自动切 OSS `30ms` 秒检，OSS `403/404` 继续回退 `.ggff.net`）；② `ui-delta` `Ed25519` 内容寻址跨槽位文件复用（缺失/哈希不符无感回退全量包）；③ Android 补丁 `Range` 续传与清单 `gzip` 解压限长 + 双端平台专属 `builtinMinUiByNative` 物理隔离。
+  - **校园网 / 5G 跨网 E2EE 扫码网页副屏（模块 C）**：自研 `PRTSCP01` 二进制加密帧（`AES-256-GCM` + `60B AAD` + `#fragment` 离线密钥擦除 + 防压缩炸弹）、WS 主通道 + HTTPS 二进制回退双模工业风二维码弹窗与 `/companion` 独立按需挂载，经 `Neon (xhigh)` 独立红队终审清零。
 - **下一步待办**：
-  1. **`3.1.2` 新底壳跨网副屏实装与重编实测**：公开四端 `3.0.1-p5` 与网页广场 `623237c3` 已上线；已排入 [BJS4_OPS_RADAR_AND_RELAY_DESIGN.md](BJS4_OPS_RADAR_AND_RELAY_DESIGN.md) **模块 C（校园网 / AP 隔离 / 5G 跨网段端到端加密扫码副屏）** 进 `3.1.2` 新底壳开发清单，完成后连同 `860b3c4`..`f0a409d` 的 `electron/*.cjs` 主进程修复一并重打 `release/test-3.1.2/` 便携 EXE 实测。
-  2. **北京四运维与三源采编中枢（`prts-bjs4` 已上线）**：每日 `04:10` `RSA-4096 + AES-256-GCM` 非对称加密冷备、每 `5` 分钟全链路拨测/私密工单巡检（`90GB/100GB` 硬熔断）及每日 **`08:30`** 森空岛/贴吧/NGA 三源卫戍新阵早报（经同机大肥鲸 OneBot 私聊投递；用户在 `01` 或 `03` 直接发 **「确定」** 即由 `03` 调 `prts-ops candidates-pending` 全自动精筛优化入库并经 `candidates-resolve` 结案归档）；待 **`2027-01-30`** 域名转回国内直接借该包年节点办理 `prts325.top` 华为云免费 ICP 备案。
+  1. **`3.1.2` 新底壳真机实测与云中继激活**：本机 `release/test-3.1.2/` 四件套（Win64 Full/Lite EXE + Android Full/Lite APK）已就绪；用户在 `05｜发布总闸` 拍板部署 `prts-stronghold-api` + `prts-stronghold-plaza` 并同步 OSS 静态清单后即可在 5G / 校园网真机实测跨网扫码副屏与 OSS 清单兜底。
+  2. **北京四运维与三源采编中枢（`prts-bjs4` 已上线）**：每日 `04:10` `PRTSENC2` 非对称加密冷备、每 `5` 分钟拨测/工单巡检及每日 `08:30` 三源早报；用户在 `01` 或 `03` 直接发 **「确定」** 即由 `03` 免挑拣全自动精筛优化入库；**`2027-01-30`** 域名转回国内后办理华为云 ICP 备案。
   3. **周期与账户维护**：EdgeOne 个人版 **`2027-01-03`** 到期前续费；结清阿里云深圳旧桶 `¥ -0.01` 欠费；`self-retrospective` 当前 `iteration_count = 7`（下次瘦身专场 `12`）。

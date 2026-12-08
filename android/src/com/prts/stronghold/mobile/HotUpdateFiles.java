@@ -6,6 +6,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 final class HotUpdateFiles {
     static final int LIMIT = 30 * 1024 * 1024;
@@ -93,15 +94,19 @@ final class HotUpdateFiles {
 
     static byte[] download(String raw, int limit, Progress progress) throws IOException {
         List<String> candidates = buildCandidateUrls(raw);
-        long totalBudgetNs = limit <= 256 * 1024 ? 25_000_000_000L : 90_000_000_000L;
-        long totalDeadline = System.nanoTime() + totalBudgetNs;
-        int attemptsPerHost = candidates.size() > 1 ? 1 : 2;
+        long totalDeadline = System.nanoTime() + 90_000_000_000L;
         IOException lastError = null;
-        for (String candidate : candidates) {
+        for (int i = 0; i < candidates.size(); i++) {
+            String candidate = candidates.get(i);
             if (System.nanoTime() >= totalDeadline) break;
             try {
-                return downloadWithRetry(() -> downloadOnce(candidate, limit, progress, totalDeadline), attemptsPerHost, 800L, progress);
+                if (lastError != null && progress != null) progress.bytes(0);
+                return downloadCandidate(candidate, limit, progress, totalDeadline, false, url -> (HttpURLConnection) url.openConnection());
             } catch (NonRetryableException e) {
+                if (i + 1 < candidates.size() && e.getMessage() != null && e.getMessage().startsWith("更新请求失败 (HTTP ")) {
+                    lastError = e;
+                    continue;
+                }
                 throw e;
             } catch (IOException e) {
                 lastError = e;
@@ -110,36 +115,71 @@ final class HotUpdateFiles {
         throw lastError != null ? lastError : new IOException("下载超时，请重试");
     }
 
-    private static byte[] downloadOnce(String raw, int limit, Progress progress, long totalDeadline) throws IOException {
+    static byte[] downloadManifest(String raw, int limit) throws IOException {
+        return downloadCandidate(raw, limit, null, System.nanoTime() + 3_500_000_000L, true, url -> (HttpURLConnection) url.openConnection());
+    }
+
+    interface ConnectionFactory { HttpURLConnection open(URL url) throws IOException; }
+    static byte[] downloadCandidate(String raw, int limit, Progress progress, long deadline, boolean manifest, ConnectionFactory connections) throws IOException {
         if (!allowed(raw)) throw new NonRetryableException("更新地址不受信任");
         URL url = new URL(raw);
-        long deadline = Math.min(totalDeadline, System.nanoTime() + (limit <= 256 * 1024 ? 12_000_000_000L : 60_000_000_000L));
-        for (int redirects = 0; redirects <= 5; redirects++) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int redirects = 0, resumes = 0;
+        long expectedTotal = -1;
+        boolean retriedFromZero = false;
+        while (true) {
             long remainingMs = (deadline - System.nanoTime()) / 1_000_000L;
             if (remainingMs <= 0) throw new IOException("下载超时，请重试");
             if (!allowed(url.toString())) throw new NonRetryableException("更新地址不受信任");
-            HttpURLConnection c = (HttpURLConnection) url.openConnection();
+            HttpURLConnection c = connections.open(url);
+            int offset = out.size();
             try {
                 c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout((int) Math.max(1500L, Math.min(8000L, remainingMs)));
-                c.setReadTimeout((int) Math.max(2000L, Math.min(15000L, remainingMs)));
-                c.setRequestProperty("Accept-Encoding", "identity");
+                c.setConnectTimeout((int)Math.min(8000L, remainingMs));
+                c.setReadTimeout((int)Math.min(15000L, remainingMs));
+                c.setRequestProperty("Accept-Encoding", manifest ? "gzip" : "identity");
+                if (!manifest && offset > 0) c.setRequestProperty("Range", "bytes=" + offset + "-");
                 int status = c.getResponseCode();
                 if (status >= 300 && status < 400) {
                     String location = c.getHeaderField("Location");
                     if (location == null) throw new NonRetryableException("重定向缺少地址");
+                    if (++redirects > 5) throw new NonRetryableException("更新地址重定向过多");
                     url = new URL(url, location);
                     continue;
                 }
-                if (status != 200) {
+                long length = c.getContentLengthLong();
+                if (status == 206 && !manifest && offset > 0) {
+                    Matcher range = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)").matcher(Objects.toString(c.getHeaderField("Content-Range"), ""));
+                    if (!range.matches()) throw new NonRetryableException("无效的续传范围");
+                    try {
+                        long start = Long.parseLong(range.group(1)), end = Long.parseLong(range.group(2)), total = Long.parseLong(range.group(3));
+                        if (start != offset || end < start || end >= total || total > limit || (expectedTotal >= 0 && expectedTotal != total)
+                            || (length >= 0 && length != end - start + 1)) throw new NonRetryableException("无效的续传范围");
+                        expectedTotal = total;
+                        length = end - start + 1;
+                    } catch (NumberFormatException invalid) { throw new NonRetryableException("无效的续传范围"); }
+                } else if (status == 200) {
+                    if (offset > 0) {
+                        out.reset(); offset = 0;
+                        if (progress != null) progress.bytes(0);
+                    }
+                    expectedTotal = manifest ? -1 : length;
+                } else if (status == 416 && !manifest && offset > 0 && ++resumes <= 2) {
+                    out.reset();
+                    if (progress != null) progress.bytes(0);
+                    continue;
+                } else {
                     String message = "更新请求失败 (HTTP " + status + ")";
                     if (status >= 400 && status < 500 && status != 408 && status != 429) {
                         throw new NonRetryableException(message);
                     }
                     throw new IOException(message);
                 }
-                if (c.getContentLengthLong() > limit) throw new NonRetryableException("下载超过大小限制");
-                try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                if (!manifest && length > limit - offset) throw new NonRetryableException("下载超过大小限制");
+                String encoding = Objects.toString(c.getContentEncoding(), "").toLowerCase(Locale.ROOT);
+                if (!manifest && !encoding.isEmpty() && !encoding.equals("identity")) throw new NonRetryableException("非法补丁编码");
+                try (InputStream rawStream = c.getInputStream();
+                     InputStream in = manifest && encoding.contains("gzip") ? new GZIPInputStream(rawStream) : rawStream) {
                     byte[] buffer = new byte[16384];
                     int n;
                     while ((n = in.read(buffer)) != -1) {
@@ -148,11 +188,23 @@ final class HotUpdateFiles {
                         out.write(buffer, 0, n);
                         if (progress != null) progress.bytes(out.size());
                     }
+                    if (!manifest && ((length >= 0 && out.size() - offset != length) || (expectedTotal >= 0 && out.size() != expectedTotal))) {
+                        throw new EOFException("下载中断");
+                    }
                     return out.toByteArray();
+                }
+            } catch (NonRetryableException error) {
+                throw error;
+            } catch (IOException interrupted) {
+                if (manifest || System.nanoTime() >= deadline || Thread.currentThread().isInterrupted()) throw interrupted;
+                if (out.size() > 0) {
+                    if (++resumes > 2) throw interrupted;
+                } else {
+                    if (retriedFromZero || resumes > 0) throw interrupted;
+                    retriedFromZero = true;
                 }
             } finally { c.disconnect(); }
         }
-        throw new NonRetryableException("更新地址重定向过多");
     }
 
     static File child(File root, String name) throws IOException {

@@ -597,6 +597,7 @@ test('hot update falls back to directFetchImpl on ERR_CONNECTION_REFUSED and fro
   assert.deepEqual(calls3, [
     ['primary', 'https://api.prts325.top/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
     ['direct', 'https://api.prts325.top/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
+    ...['primary', 'direct'].map(via => [via, 'https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/manifests/telemetry-' + (process.platform === 'win32' ? 'win' : process.platform) + '-stable.json']),
     ['primary', 'https://api.arknightsprts.ggff.net/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
     ['direct', 'https://api.arknightsprts.ggff.net/v1/manifest.json?product=telemetry&platform=' + (process.platform === 'win32' ? 'win' : process.platform) + '&native=' + nativeVersion],
     ['primary', 'https://api.prts325.top/releases/hot-test/ui.zip'],
@@ -909,6 +910,110 @@ test('buildHotPatch --mirror-url-base attaches unsigned mirrorUrls cleanly and u
   assert.equal(requests[1].method, 'GET');
   assert.equal(requests[1].family, 4);
   assert.equal(requests[1].headers.Authorization, undefined);
+  await uploadPatchToOss({ filePath: path.join(out, 'PRTS-HotUI-stronghold-p4.manifest.json'),
+    key: 'manifests/stronghold-win-stable.json', verify: false, httpsModule: mockHttps,
+    config: { accessKeyId: 'test', accessKeySecret: 'test' } });
+  assert.equal(requests[2].headers['Content-Type'], 'application/json; charset=utf-8');
+  assert.equal(requests[2].headers['Cache-Control'], 'public, max-age=15, must-revalidate');
+  assert.throws(() => validateOssObjectKey('manifests/../x.json'), /Invalid/);
+});
+
+test('signed delta builder accepts directory and stored/deflated ZIP bases without changing the full artifact', t => {
+  const { buildHotPatch, key, dist, tmp } = patchWorkspace(t);
+  fs.writeFileSync(path.join(dist, 'sample.bin'), crypto.randomBytes(10000));
+  fs.writeFileSync(path.join(dist, 'text.js'), 'a'.repeat(10000));
+  const options = { key, product: 'stronghold', dist, out: tmp, nativeVersions: '3.1.2', patch: 30, defaultNative: '3.1.2',
+    mirrorUrlBase: 'https://api.prts325.top/releases/test' };
+  const full = buildHotPatch(options);
+  const original = fs.readFileSync(full.zipPath);
+  assert.equal(full.deltaZipPath, null);
+  for (const base of [dist, full.zipPath]) {
+    const result = buildHotPatch({ ...options, deltaBase: base });
+    const { delta, ...entry } = result.manifest.ui;
+    assert.deepEqual(entry, full.manifest.ui);
+    assert.deepEqual(fs.readFileSync(result.zipPath), original);
+    const bytes = fs.readFileSync(result.deltaZipPath);
+    assert.ok(bytes.length < original.length);
+    assert.equal(delta.sha256, crypto.hash('sha256', bytes));
+    assert.ok(delta.url.endsWith('.delta.zip') && delta.mirrorUrls[0].endsWith('.delta.zip'));
+    assert.equal(verifyEd25519Payload(buildCanonicalSignPayload(delta), delta.signature, publicKeyPem), true);
+    const dir = fs.mkdtempSync(path.join(tmp, 'extracted-'));
+    extractSafeZip(bytes, dir);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['__prts_delta_manifest__.json', 'index.html', 'product.json']);
+    const meta = JSON.parse(fs.readFileSync(path.join(dir, '__prts_delta_manifest__.json')));
+    assert.deepEqual(meta.reuseFiles.map(f => f.path), ['sample.bin', 'text.js']);
+  }
+  const empty = fs.mkdtempSync(path.join(tmp, 'empty-'));
+  assert.equal(buildHotPatch({ ...options, deltaBase: empty }).deltaZipPath, null);
+});
+
+test('static manifest selects native entry and delta reuses active, previous and builtin resources or stages only full fallback', async t => {
+  for (const fault of ['', 'hash', 'missing', 'path', 'collision', 'size', 'count', 'product', 'transport', 'signature', 'symlink']) {
+    const f = workspace(t);
+    const active = f.makeSlot('2.1.0-p1'), previous = f.makeSlot('2.1.0-p0');
+    f.writeSaved({ activeUi: active, previousUi: previous });
+    fs.mkdirSync(f.builtinDistDir);
+    const reuse = [active.slotDir, previous.slotDir, f.builtinDistDir].map((root, i) => {
+      const name = 'file' + i;
+      fs.writeFileSync(path.join(root, name), name);
+      return { path: name, size: name.length, sha256: crypto.hash('sha256', name) };
+    });
+    fs.writeFileSync(path.join(active.slotDir, 'file1'), 'wrong');
+    if (fault === 'hash') reuse[0].sha256 = '0'.repeat(64);
+    if (fault === 'missing') reuse[0].path = 'missing';
+    if (fault === 'path') reuse[0].path = '../missing';
+    if (fault === 'symlink') {
+      const outside = fs.mkdtempSync(path.join(f.userDataDir, 'outside-'));
+      fs.writeFileSync(path.join(outside, 'file0'), 'file0');
+      fs.symlinkSync(outside, path.join(active.slotDir, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+      reuse[0].path = 'linked/file0';
+    }
+    if (fault === 'collision') reuse[0].path = 'INDEX.HTML';
+    if (fault === 'size') reuse[0].size = 30 * 1024 * 1024;
+    if (fault === 'count') reuse.push(...Array(500).fill(reuse[0]));
+    const core = [{ name: 'product.json', data: JSON.stringify({ id: productId }) }, { name: 'index.html', data: 'UI' }];
+    const delta = createZipBuffer([...core, { name: '__prts_delta_manifest__.json',
+      data: JSON.stringify({ schemaVersion: 1, product: fault === 'product' ? 'wrong' : productId, reuseFiles: reuse }) }]);
+    const full = createZipBuffer([...core, ...['file0', 'file1', 'file2'].map(name => ({ name, data: name }))]);
+    const ui = signEntry('ui', '2.1.0-p5', full);
+    ui.delta = signEntry('ui-delta', ui.version, delta);
+    if (fault === 'signature') ui.delta.signature = ui.signature;
+    const calls = [];
+    const manager = createHotUpdateManager({ ...f, product: { id: productId }, nativeVersion, publicKeyPem, retryDelayMs: 0,
+      fetchImpl: async raw => {
+        const u = new URL(raw);
+        calls.push(u.pathname);
+        if (u.pathname === '/v1/manifest.json') return new Response(null, { status: 503 });
+        if (u.pathname.startsWith('/manifests/')) {
+          assert.ok(u.searchParams.has('_t'));
+          return Response.json({ schemaVersion: 1, product: productId, ui: null, uiByNative: { [nativeVersion]: ui } });
+        }
+        if (u.pathname.startsWith('/ui-delta/')) return fault === 'transport' ? new Response(null, { status: 404 }) : new Response(delta);
+        return new Response(full);
+      } });
+    t.after(() => manager.dispose());
+    assert.equal((await manager.checkForUpdates({ manual: true })).status, 'available');
+    assert.equal((await manager.downloadAndStageUi()).status, 'ready-to-restart', fault);
+    assert.equal(calls.includes('/ui/' + ui.version), Boolean(fault), fault);
+    assert.deepEqual(fs.readdirSync(f.getSaved().pendingUi.slotDir).sort(), ['file0', 'file1', 'file2', 'index.html', 'product.json']);
+    assert.equal(fs.readFileSync(path.join(f.getSaved().pendingUi.slotDir, 'file1'), 'utf8'), 'file1');
+  }
+});
+
+test('localhost manifest checks stay local, and an explicit OSS base can serve a static manifest', async t => {
+  for (const custom of [false, true]) {
+    const calls = [];
+    const manager = createHotUpdateManager({ ...workspace(t), product: { id: productId }, nativeVersion, publicKeyPem,
+      allowLocalhost: true, manifestUrl: 'http://localhost:4949/v1/manifest.json', retryDelayMs: 0,
+      ossManifestBaseUrl: custom ? 'http://localhost:4950' : undefined,
+      fetchImpl: async raw => {
+        calls.push(new URL(raw));
+        return calls.at(-1).port === '4950' ? Response.json({ schemaVersion: 1, product: productId }) : new Response(null, { status: 503 });
+      } });
+    t.after(() => manager.dispose());
+    assert.equal((await manager.checkForUpdates()).status, custom ? 'up-to-date' : 'error');
+    assert.deepEqual(calls.map(url => url.host), ['localhost:4949', custom ? 'localhost:4950' : 'localhost:4949']);
+  }
 });
 
 test('rebuilding a native shell with a new builtinBuildId discards stale same-version UI slots while preserving matching slots', (t) => {

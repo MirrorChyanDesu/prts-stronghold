@@ -5,6 +5,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
+const { createCloudRoomCredentials, encryptCompanionFrame } = require('./companion-crypto.cjs');
 
 const DEFAULT_LAN_PORT = 39527;
 const MAX_AUTH_FAILURES = 8;
@@ -259,9 +260,16 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
   const MAX_AUTH_FAILURE_IPS = 256;
   let cachedStateSeq = -1;
   let cachedStateJsonBase = '';
+  const plazaOrigin = options.cloudPlazaOrigin || 'https://plaza.prts325.top';
+  const idleCloud = { enabled: false, status: 'idle', transport: 'none', roomId: '', keyBase64Url: '',
+    plazaOrigin, peerCount: 0, lastPushAt: null, error: null };
+  const cloudBases = options.cloudApiBases || ['https://api.prts325.top', 'https://api.arknightsprts.ggff.net'];
+  const fetchCloud = options.cloudFetchImpl || globalThis.fetch;
+  let room = null;
 
   let state = {
     enabled: false,
+    cloudRelay: idleCloud,
     webCompanion: true,
     port: DEFAULT_LAN_PORT,
     pin: generatePin(),
@@ -421,6 +429,121 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
     if (!mainWindow.isDestroyed()) {
       mainWindow.webContents.send('lan-sync-state', state);
     }
+    return state;
+  }
+
+  function cloudState(current, patch) {
+    if (room === current && !disposed) publish({ cloudRelay: { ...state.cloudRelay, ...patch } });
+  }
+  function closeSocket(current) {
+    clearTimeout(current.connectTimer);
+    for (const remove of current.listeners.splice(0)) remove();
+    try { current.ws?.close(); } catch {}
+    current.ws = null;
+  }
+  function closeCloud() {
+    if (!room) return;
+    const current = room;
+    room = null;
+    closeSocket(current);
+    current.controller.abort();
+    clearTimeout(current.pushTimer);
+    clearTimeout(current.httpTimer);
+    clearInterval(current.heartbeat);
+    // 主机关闭时让旧二维码立即失效，离线时由中继空闲闹钟清房。
+    void Promise.resolve().then(() => fetchCloud(new URL(`/v1/companion/room/${current.roomId}/disconnect`, cloudBases[current.baseIndex]), {
+      method: 'POST', headers: { 'X-PRTS-Host-Token': current.hostToken }, signal: AbortSignal.timeout(3000),
+    })).catch(() => {});
+  }
+  function scheduleCloud() {
+    const current = room;
+    if (!current || disposed) return;
+    current.dirty = true;
+    if (current.pushTimer || current.pushing || state.cloudRelay.status === 'connecting') return;
+    current.pushTimer = setTimeout(() => {
+      current.pushTimer = null;
+      void pushCloud(current);
+    }, Math.max(0, current.lastAttempt + 500 - Date.now()));
+  }
+  function fallback(current) {
+    if (current !== room) return;
+    closeSocket(current);
+    cloudState(current, { status: 'fallback-http', transport: 'http', error: null });
+    scheduleCloud();
+  }
+  async function pushCloud(current) {
+    if (current !== room || disposed) return;
+    current.lastAttempt = Date.now();
+    current.dirty = false;
+    current.pushing = true;
+    try {
+      const snapshot = { ok: true, seq, at: nowFn(), product: product.id, productName: product.name, ...payload };
+      const frame = encryptCompanionFrame({ ...current, frameSeq: ++current.frameSeq, snapshot });
+      if (current.ws) {
+        try { current.ws.send(frame); }
+        catch { fallback(current); return; }
+        cloudState(current, { status: 'live', lastPushAt: nowFn(), error: null });
+      } else {
+        const controller = new AbortController();
+        current.httpTimer = setTimeout(() => controller.abort(), 5000);
+        const response = await fetchCloud(new URL(`/v1/companion/room/${current.roomId}/frame`, cloudBases[current.baseIndex]), {
+          method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-PRTS-Host-Token': current.hostToken },
+          body: frame, signal: AbortSignal.any([controller.signal, current.controller.signal]),
+        });
+        if (!response.ok) throw new Error(`Cloud relay HTTP ${response.status}`);
+        const count = Number(response.headers?.get('X-PRTS-Peer-Count') ?? 0);
+        current.failoverTried = false;
+        cloudState(current, { status: 'fallback-http', transport: 'http', peerCount: [0, 1, 2].includes(count) ? count : 0, lastPushAt: nowFn(), error: null });
+      }
+    } catch (error) {
+      if (current === room) {
+        cloudState(current, { status: 'error', error: error.message });
+        current.baseIndex = (current.baseIndex + 1) % cloudBases.length;
+        if (cloudBases.length > 1 && !current.failoverTried) {
+          current.failoverTried = true;
+          current.dirty = true;
+          current.lastAttempt = Date.now() - 450;
+        }
+      }
+    } finally {
+      clearTimeout(current.httpTimer);
+      current.pushing = false;
+      if (current === room && current.dirty) scheduleCloud();
+    }
+  }
+  function enableCloud(enabled, refresh = false) {
+    if (enabled && room && !refresh) return state;
+    closeCloud();
+    if (!enabled) return publish({ cloudRelay: idleCloud });
+    const current = room = { ...createCloudRoomCredentials(), frameSeq: 0n, lastAttempt: 0, baseIndex: 0,
+      controller: new AbortController(), listeners: [], ws: null };
+    publish({ cloudRelay: { ...idleCloud, enabled: true, status: 'connecting', roomId: current.roomId, keyBase64Url: current.keyBase64Url } });
+    current.heartbeat = setInterval(scheduleCloud, 10_000);
+    current.heartbeat.unref?.();
+    try {
+      const url = new URL('/v1/companion/ws', cloudBases[0]);
+      url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
+      url.search = new URLSearchParams({ room: current.roomId, role: 'host', token: current.hostToken }).toString();
+      const socket = current.ws = options.cloudWebSocketFactory ? options.cloudWebSocketFactory(url.href) : new WebSocket(url.href);
+      const listen = (type, callback) => {
+        socket.addEventListener(type, callback);
+        current.listeners.push(() => socket.removeEventListener(type, callback));
+      };
+      listen('open', () => {
+        clearTimeout(current.connectTimer);
+        cloudState(current, { status: 'live', transport: 'ws', error: null });
+        scheduleCloud();
+      });
+      listen('message', event => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'peers' && [0, 1, 2].includes(msg.peerCount)) cloudState(current, { peerCount: msg.peerCount });
+        } catch {}
+      });
+      listen('close', () => fallback(current));
+      listen('error', () => fallback(current));
+      current.connectTimer = setTimeout(() => fallback(current), 3000);
+    } catch { fallback(current); }
     return state;
   }
 
@@ -717,6 +840,7 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
       report: hasIncomingReport ? feed.report : payload.report,
       reportEnded: hasIncomingReport ? false : Boolean(payload.report),
     };
+    scheduleCloud();
   }
 
   function updateGuideState(guidePatch) {
@@ -758,6 +882,7 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
       ...payload,
       guide: nextGuide,
     };
+    scheduleCloud();
     return state;
   }
 
@@ -775,6 +900,8 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
   const lanIpcChannels = [
     'lan-sync-get',
     'lan-sync-enable',
+    'lan-sync-cloud-enable',
+    'lan-sync-cloud-refresh',
     'lan-sync-refresh-pin',
     'lan-sync-guide',
     'lan-sync-usb-reverse',
@@ -783,6 +910,14 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
   ipcMain.handle('lan-sync-get', (event) => {
     ensureMainSender(event);
     return publish({}, { refreshAddresses: true });
+  });
+  ipcMain.handle('lan-sync-cloud-enable', (event, enabled) => {
+    ensureMainSender(event);
+    return enableCloud(Boolean(enabled));
+  });
+  ipcMain.handle('lan-sync-cloud-refresh', event => {
+    ensureMainSender(event);
+    return enableCloud(true, true);
   });
   ipcMain.handle('lan-sync-enable', async (event, enabled) => {
     ensureMainSender(event);
@@ -806,10 +941,12 @@ function installLanSync({ mainWindow, ipcMain, product, getUiRoot, builtinDistDi
 
   return {
     getState: () => state,
+    getPublicState: () => state,
     updateBattleFeed,
     updateGuideState,
     dispose() {
       disposed = true;
+      closeCloud();
       generation++;
       clearPeerPruneTimer();
       if (server) {

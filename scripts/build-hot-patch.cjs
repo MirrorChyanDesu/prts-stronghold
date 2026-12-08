@@ -5,7 +5,7 @@ const { deflateRawSync } = require('node:zlib');
 const { parseArgs } = require('node:util');
 const { publicKeyPem, keyId } = require('../electron/hot-update-pubkey.cjs');
 const {
-  buildCanonicalSignPayload, compareVersions, crc32, isAllowedUpdateUrl, verifyEd25519Payload,
+  buildCanonicalSignPayload, compareVersions, crc32, isAllowedUpdateUrl, verifyEd25519Payload, readZipEntries,
 } = require('../electron/hot-update.cjs');
 
 function createZipBuffer(files) {
@@ -64,9 +64,40 @@ const STATIC_OVERLAY_EXCLUDED_DIRS = new Set([
 
 const BASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 
+const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+
+function buildDelta(files, deltaBase, product, fullSize) {
+  const base = new Map();
+  function index(name, bytes) { base.set(name, { path: name, size: bytes.length, sha256: digest(bytes) }); }
+  function walk(dir, prefix) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const name = prefix + entry.name, file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file, name + '/');
+      else if (entry.isFile()) index(name, fs.readFileSync(file));
+      else throw new Error('Unsupported delta base entry: ' + name);
+    }
+  }
+  if (fs.lstatSync(deltaBase).isDirectory()) walk(deltaBase, '');
+  else for (const entry of readZipEntries(fs.readFileSync(deltaBase))) {
+    if (!entry.directory) index(entry.parts.join('/'), entry.bytes);
+  }
+  const changed = [], reuseFiles = [];
+  for (const file of files) {
+    if (file.name.toLowerCase() === '__prts_delta_manifest__.json') throw new Error('Reserved delta manifest name');
+    const prev = base.get(file.name);
+    if (file.name !== 'index.html' && file.name !== 'product.json' && prev?.size === file.data.length && prev.sha256 === digest(file.data)) reuseFiles.push(prev);
+    else changed.push(file);
+  }
+  if (!reuseFiles.length) return null;
+  const metadata = Buffer.from(JSON.stringify({ schemaVersion: 1, product, reuseFiles }));
+  if (changed.reduce((n, file) => n + file.data.length, metadata.length) > 30 * 1024 * 1024) return null;
+  const zip = createZipBuffer([...changed, { name: '__prts_delta_manifest__.json', data: metadata }]);
+  return zip.length < fullSize ? zip : null;
+}
+
 function buildHotPatch({
   product, platform = 'win', version, minNativeVersion, maxNativeVersion, notes = '', dist = 'dist',
-  nativeVersions, patch, defaultNative, out = 'work/hot-patches', urlBase, mirrorUrlBase,
+  nativeVersions, patch, defaultNative, out = 'work/hot-patches', urlBase, mirrorUrlBase, deltaBase,
   key = 'work/secrets/hot-update-ed25519.pem', includeStaticDirs = false, includeAssets = [], allowLocalhost = false,
 }) {
   if (!['stronghold', 'telemetry'].includes(product)) throw new Error('Expected --product stronghold or telemetry');
@@ -171,6 +202,8 @@ function buildHotPatch({
     }))];
   }
   const sha256 = crypto.createHash('sha256').update(zip).digest('hex');
+  const deltaZip = deltaBase ? buildDelta(files, deltaBase, product, zip.length) : null;
+  const deltaSha256 = deltaZip && digest(deltaZip);
   const privateKey = crypto.createPrivateKey(fs.readFileSync(key));
   if (privateKey.asymmetricKeyType !== 'ed25519') throw new Error('Expected an Ed25519 private key');
   function signUi(version, minNativeVersion, maxNativeVersion) {
@@ -181,8 +214,16 @@ function buildHotPatch({
     const payload = buildCanonicalSignPayload(ui);
     const signature = crypto.sign(null, Buffer.from(payload, 'utf8'), privateKey).toString('base64');
     if (!verifyEd25519Payload(payload, signature, publicKeyPem)) throw new Error('Signing key does not match packaged public key');
+    let delta;
+    if (deltaZip) {
+      delta = { ...ui, kind: 'ui-delta', url: base.href.replace(/\.zip$/, '.delta.zip'),
+        size: deltaZip.length, sha256: deltaSha256, keyId };
+      if (mirrorUrls) delta.mirrorUrls = mirrorUrls.map(url => url.replace(/\.zip$/, '.delta.zip'));
+      delta.signature = crypto.sign(null, Buffer.from(buildCanonicalSignPayload(delta)), privateKey).toString('base64');
+    }
     return {
       ...ui,
+      ...(delta && { delta }),
       ...(mirrorUrls ? { mirrorUrls } : {}),
       signature,
       keyId,
@@ -199,15 +240,17 @@ function buildHotPatch({
   const manifestPath = path.join(out, `${basename}.manifest.json`);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(zipPath, zip);
+  const deltaZipPath = deltaZip ? path.join(out, `${basename}.delta.zip`) : null;
+  if (deltaZipPath) fs.writeFileSync(deltaZipPath, deltaZip);
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-  return { zipPath, manifestPath, manifest };
+  return { zipPath, deltaZipPath, manifestPath, manifest };
 }
 
 if (require.main === module) {
   try {
     const { values } = parseArgs({
       options: Object.fromEntries(['product', 'platform', 'version', 'min-native', 'max-native', 'native-versions',
-        'patch', 'default-native', 'notes', 'dist', 'out', 'url-base', 'mirror-url-base', 'key', 'include-assets']
+        'patch', 'default-native', 'notes', 'dist', 'out', 'url-base', 'mirror-url-base', 'key', 'include-assets', 'delta-base']
         .map((flag) => [flag, { type: 'string' }])),
     });
     const result = buildHotPatch({
@@ -215,6 +258,7 @@ if (require.main === module) {
       urlBase: values['url-base'], mirrorUrlBase: values['mirror-url-base'],
       nativeVersions: values['native-versions'], defaultNative: values['default-native'],
       includeAssets: values['include-assets'],
+      deltaBase: values['delta-base'],
     });
     console.log(result.zipPath);
     console.log(result.manifestPath);

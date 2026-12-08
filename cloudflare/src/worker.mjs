@@ -1,3 +1,5 @@
+import { relayRequest } from './companionRelay.mjs';
+export { CompanionRelayRoom } from './companionRelay.mjs';
 import {
   handleAdminBanUser,
   handleAdminDeleteComment,
@@ -95,7 +97,10 @@ function validPatch(entry, kind, product) {
     && Number.isSafeInteger(entry.size) && entry.size > 0 && entry.size <= 30 * 1024 * 1024
     && matches(entry.sha256, /^[a-f0-9]{64}$/i) && matches(entry.signature, /^[A-Za-z0-9+/]{86}==$/)
     && validUrl(entry.url)
-    && validMirrorUrls(entry.mirrorUrls));
+    && validMirrorUrls(entry.mirrorUrls)
+    && (kind !== 'ui-delta' || entry.delta === undefined)
+    && (kind !== 'ui' || entry.delta == null || (validPatch(entry.delta, 'ui-delta', product)
+      && entry.delta.version === entry.version && entry.delta.minNativeVersion === entry.minNativeVersion)));
 }
 
 function validUiByNative(value, product) {
@@ -290,12 +295,13 @@ export default {
           headers: {
             ...CORS,
             'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range, If-None-Match',
-            'Access-Control-Expose-Headers': 'ETag, X-PRTS-Cache, X-PRTS-Asset-Origin',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range, If-None-Match, X-PRTS-Host-Token, X-PRTS-Peer-Id',
+            'Access-Control-Expose-Headers': 'ETag, X-PRTS-Cache, X-PRTS-Asset-Origin, X-PRTS-Frame-Seq, X-PRTS-Room-Status, X-PRTS-Peer-Count',
             'Access-Control-Max-Age': '86400',
           },
         });
       }
+      if (pathname.startsWith('/v1/companion/')) return await relayRequest(request, env);
       if ((method === 'GET' || method === 'HEAD') && pathname === '/health') {
         return method === 'HEAD'
           ? new Response(null, { status: 200, headers: { ...CORS, 'Content-Type': 'application/json' } })

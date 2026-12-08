@@ -6,6 +6,75 @@ import { isTerminalThemeId } from '../shared/terminalThemes';
 export const DEFAULT_COMPANION_PORT = 39527;
 export const WEB_COMPANION_ORIENT_KEY = 'prts-web-companion-orient-v1';
 const MAX_EXTRA_SAFE_BYTES = 14 * 1024;
+const CLOUD_ROOM_ID_RE = /^[0-9a-f]{32}$/;
+const CLOUD_KEY_B64U_RE = /^[A-Za-z0-9_-]{43}$/;
+
+export interface CloudCompanionCredentials {
+  roomId: string;
+  keyBase64Url: string;
+}
+
+export function isValidCloudRoomId(raw: unknown): raw is string {
+  return typeof raw === 'string' && CLOUD_ROOM_ID_RE.test(raw);
+}
+
+export function isValidCloudKeyBase64Url(raw: unknown): raw is string {
+  return typeof raw === 'string' && CLOUD_KEY_B64U_RE.test(raw);
+}
+
+export function buildCloudCompanionUrl(
+  plazaOrigin: string,
+  roomId: string,
+  keyBase64Url: string,
+): string {
+  const cleanOrigin = String(plazaOrigin || '').trim().replace(/\/+$/, '');
+  if (!cleanOrigin || !isValidCloudRoomId(roomId) || !isValidCloudKeyBase64Url(keyBase64Url)) {
+    return '';
+  }
+  return `${cleanOrigin}/companion#room=${roomId}&k=${keyBase64Url}`;
+}
+
+export function extractCloudCompanionCredentials(
+  hash: string,
+  sessionJsonFallback?: string,
+): CloudCompanionCredentials | null {
+  const raw = typeof hash === 'string' ? hash.trim() : '';
+  if (raw) {
+    const hashIdx = raw.indexOf('#');
+    // Key `k` is strictly forbidden in ?query — only parse from #fragment or bare fragment params
+    const canParse = hashIdx >= 0 || (!/^https?:\/\//i.test(raw) && !raw.startsWith('?'));
+    if (canParse) {
+      const frag = (hashIdx >= 0 ? raw.slice(hashIdx + 1) : raw)
+        .split(/[\s。，、；！）\]】"'<>]/)[0]
+        .trim();
+      if (frag) {
+        const params = new URLSearchParams(frag);
+        const roomId = params.get('room') || '';
+        const keyBase64Url = params.get('k') || '';
+        if (isValidCloudRoomId(roomId) && isValidCloudKeyBase64Url(keyBase64Url)) {
+          return { roomId, keyBase64Url };
+        }
+      }
+    }
+  }
+
+  const fallback = typeof sessionJsonFallback === 'string' ? sessionJsonFallback.trim() : '';
+  if (fallback) {
+    try {
+      const parsed = JSON.parse(fallback) as { roomId?: unknown; keyBase64Url?: unknown } | null;
+      if (parsed && isValidCloudRoomId(parsed.roomId) && isValidCloudKeyBase64Url(parsed.keyBase64Url)) {
+        return {
+          roomId: parsed.roomId,
+          keyBase64Url: parsed.keyBase64Url,
+        };
+      }
+    } catch {
+      // ignore malformed sessionStorage fallback
+    }
+  }
+
+  return null;
+}
 
 export type WebCompanionOrientationMode = 'landscape' | 'landscape-ccw' | 'portrait';
 export type WebCompanionStageRotation = 'none' | 'cw' | 'ccw';

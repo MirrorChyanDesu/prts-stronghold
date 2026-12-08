@@ -44,6 +44,9 @@ interface ProductManifest {
     splashAccent: string;
     builtinMinUiByNative?: Record<string, string>;
   };
+  android?: {
+    builtinMinUiByNative?: Record<string, string>;
+  };
   publicAssetDirs: {
     desktop: string[];
     android: string[];
@@ -163,6 +166,9 @@ function productFlavorPlugin(product: ProductManifest, mode: string): Plugin {
             faviconFile: product.faviconFile,
             reportBrand: product.reportBrand,
             desktop: product.desktop,
+            ...(product.android?.builtinMinUiByNative
+              ? { android: { builtinMinUiByNative: product.android.builtinMinUiByNative } }
+              : {}),
             ...(builtinBuildId ? { builtinBuildId } : {}),
           },
           null,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import worker from './src/worker.mjs';
+import worker, { CompanionRelayRoom } from './src/worker.mjs';
 import { getClientIp, hashClientIp } from './src/cryptoAuth.mjs';
 import { buildAliyunDirectMailRequest } from './src/mailer.mjs';
 
@@ -1275,8 +1275,12 @@ test('manifest validates and preserves optional Aliyun OSS mirrorUrls while reje
   assert.equal(okResp.status, 200);
   const fetched = await (await send('/v1/manifest.json?product=stronghold&native=3.0.0')).json();
   assert.deepEqual(fetched.ui.mirrorUrls, [ossUrl]);
+  const delta = { ...uiWithMirrors, kind: 'ui-delta' };
+  assert.equal((await send('/v1/admin/manifest', put({ ...empty, ui: { ...uiWithMirrors, delta } }))).status, 200);
 
   const invalidEntries = [
+    ...[{ ...delta, kind: 'ui' }, { ...delta, version: '3.0.0-p5' }, { ...delta, minNativeVersion: '3.1.2' },
+      { ...delta, delta: {} }].map(delta => ({ ...uiWithMirrors, delta })),
     { ...uiWithMirrors, mirrorUrls: ['https://evil-bucket.oss-cn-hangzhou.aliyuncs.com/releases/a.zip'] },
     { ...uiWithMirrors, mirrorUrls: ['http://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/a.zip'] },
     { ...uiWithMirrors, mirrorUrls: [] },
@@ -1294,6 +1298,98 @@ test('manifest validates and preserves optional Aliyun OSS mirrorUrls while reje
     assert.deepEqual(await badResp.json(), { error: 'invalid_manifest' });
   }
   assert.equal(rows.size, 1);
+});
+
+test('companion relay admits one host and two mixed peers, delivers latest ciphertext and expires idle rooms', async t => {
+  const alarms = [];
+  const room = new CompanionRelayRoom({ storage: { setAlarm: async at => alarms.push(at) } });
+  const id = '1'.repeat(32), owner = '2'.repeat(32), key = { 'X-PRTS-Host-Token': owner };
+  const path = '/v1/companion/room/' + id;
+  const { env, send } = fixture();
+  env.COMPANION_RELAY = { idFromName: s => s, get: () => room };
+  const putFrame = (body, headers = key) => send(path + '/frame', { method: 'POST', body, headers });
+  const buf = Buffer.alloc(58);
+  buf.write('PRTSCP01'); buf.writeBigUInt64BE(17n, 8);
+  assert.equal((await putFrame(buf, {})).status, 403);
+  assert.equal((await putFrame(buf)).status, 200);
+  assert.equal((await putFrame(buf)).status, 409);
+  assert.equal((await putFrame(buf, { 'X-PRTS-Host-Token': '3'.repeat(32) })).status, 403);
+  for (const bad of [Buffer.alloc(46), Buffer.alloc(32769), Buffer.alloc(50)]) assert.equal((await putFrame(bad)).status, 400);
+  const first = await send(path + '/frame?since=0&peer=phone');
+  assert.equal(first.headers.get('X-PRTS-Frame-Seq'), '17');
+  assert.deepEqual(Buffer.from(await first.arrayBuffer()), buf);
+  assert.equal((await send(path + '/frame?since=17&peer=phone')).status, 204);
+  const preflight = await send(path + '/frame', { method: 'OPTIONS' });
+  assert.match(preflight.headers.get('Access-Control-Allow-Headers'), /X-PRTS-Host-Token/);
+  assert.match(first.headers.get('Access-Control-Expose-Headers'), /X-PRTS-Frame-Seq/);
+  // Node Response disallows 101. Model only the Cloudflare upgrade and socket primitives.
+  const NativeResponse = globalThis.Response, priorPair = globalThis.WebSocketPair;
+  class Socket extends EventTarget {
+    sent = [];
+    accept() {}
+    send(body) { this.sent.push(body); }
+    close(code) { this.closed = code; this.dispatchEvent(new Event('close')); }
+  }
+  globalThis.WebSocketPair = class { constructor() { this[0] = {}; this[1] = this[0].server = new Socket(); } };
+  globalThis.Response = class extends NativeResponse {
+    constructor(body, init) {
+      if (init?.status !== 101) return super(body, init);
+      super(null);
+      Object.defineProperties(this, { status: { value: 101 }, webSocket: { value: init.webSocket } });
+    }
+  };
+  t.after(() => { room.clear(); globalThis.Response = NativeResponse;
+    if (priorPair) globalThis.WebSocketPair = priorPair; else delete globalThis.WebSocketPair; });
+  const socket = async role => (await send('/v1/companion/ws?room=' + id + '&role=' + role + '&token=' + owner, { headers: { Upgrade: 'websocket' } })).webSocket.server;
+  const host = await socket('host'), peer = await socket('peer');
+  assert.deepEqual(Buffer.from(peer.sent[0]), buf);
+  assert.equal(JSON.parse(host.sent.at(-1)).peerCount, 2);
+  assert.equal((await socket('peer')).closed, 4429);
+  assert.equal((await socket('host')).closed, 4429);
+  assert.equal((await send(path + '/frame?peer=tablet')).status, 429);
+  assert.equal((await send(path + '/disconnect?peer=phone', { method: 'POST' })).status, 204);
+  assert.equal(JSON.parse(host.sent.at(-1)).peerCount, 1);
+  buf.writeBigUInt64BE(18n, 8);
+  host.dispatchEvent(new MessageEvent('message', { data: Uint8Array.from(buf).buffer }));
+  assert.deepEqual(Buffer.from(peer.sent.at(-1)), buf);
+  await send(path + '/frame?peer=tablet');
+  room.httpPeers.set('tablet', Date.now() - 1);
+  assert.equal((await send(path + '/frame?peer=phone')).status, 200);
+  peer.close(1000);
+  assert.equal(JSON.parse(host.sent.at(-1)).peerCount, 1);
+  assert.equal(alarms.length, 1);
+  // Authenticated host HTTP fallback supersedes half-open WS without 409 deadlock
+  buf.writeBigUInt64BE(19n, 8);
+  assert.equal((await putFrame(buf)).status, 200);
+  assert.equal(host.closed, 1000);
+  // Explicit host disconnect marks room closed (410 for HTTP peers, 4410 for WS peers)
+  const peerBeforeClose = await socket('peer');
+  assert.equal((await send(path + '/disconnect', { method: 'POST', headers: key })).status, 204);
+  assert.equal(peerBeforeClose.closed, 4410);
+  const closedPoll = await send(path + '/frame?since=19&peer=phone');
+  assert.equal(closedPoll.status, 410);
+  assert.equal(closedPoll.headers.get('X-PRTS-Room-Status'), 'closed');
+  assert.equal((await socket('peer')).closed, 4410);
+  // Re-establish via fresh host WS and verify idle alarm cleanup
+  const hostReopen = await socket('host');
+  room.lastActivity = Date.now() - 900001;
+  await room.alarm();
+  assert.equal(hostReopen.closed, 1000);
+  assert.equal(room.latestFrame, null);
+  assert.equal(room.hostTokenSha256, null);
+});
+
+test('worker limits each IP to ten distinct companion rooms per rolling minute', async () => {
+  const { env, send } = fixture();
+  let calls = 0;
+  env.COMPANION_RELAY = { idFromName: s => s, get: () => ({ fetch: () => { calls++; return new Response(null, { status: 204 }); } }) };
+  const visit = (room, ip = '192.0.2.10') => send('/v1/companion/room/' + room.toString(16).padStart(32, '0') + '/frame',
+    { headers: { 'CF-Connecting-IP': ip } });
+  for (let i = 0; i < 10; i++) assert.equal((await visit(i)).status, 204);
+  assert.equal((await visit(0)).status, 204);
+  assert.equal((await visit(10)).status, 429);
+  assert.equal((await visit(10, '192.0.2.11')).status, 204);
+  assert.equal(calls, 12);
 });
 
 test('getClientIp and hashClientIp validate EdgeOne origin secret before trusting EO-Connecting-IP', async (t) => {

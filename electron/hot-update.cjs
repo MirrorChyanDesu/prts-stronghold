@@ -63,7 +63,14 @@ function crc32(buffer) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function extractSafeZip(zipBuffer, destDir, { maxFiles = 500, maxTotalBytes = MAX_PATCH_BYTES } = {}) {
+function safeParts(name) {
+  const parts = name.split('/');
+  if (parts.some(part => !part || part === '.' || part.includes('..')
+    || /[\\\x00-\x1f:<>"|?*]|[. ]$|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part))) throw new Error('Unsafe ZIP path');
+  return parts;
+}
+
+function readZipEntries(zipBuffer, { maxFiles = 500, maxTotalBytes = MAX_PATCH_BYTES } = {}) {
   let end = zipBuffer.length - 22;
   const minEnd = Math.max(0, end - 0xffff);
   for (; end >= minEnd; end--) {
@@ -82,6 +89,7 @@ function extractSafeZip(zipBuffer, destDir, { maxFiles = 500, maxTotalBytes = MA
   let totalBytes = 0;
   const entries = [];
   const names = new Set();
+  const spellings = new Map();
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   for (let i = 0; i < entryCount; i++) {
     if (cursor + 46 > end || zipBuffer.readUInt32LE(cursor) !== 0x02014b50) throw new Error('Invalid ZIP entry');
@@ -103,11 +111,8 @@ function extractSafeZip(zipBuffer, destDir, { maxFiles = 500, maxTotalBytes = MA
 
     const name = decoder.decode(nameBytes).replaceAll('\\', '/');
     const directory = name.endsWith('/');
-    const parts = (directory ? name.slice(0, -1) : name).split('/');
-    if (parts.some((part) => !part || part === '.' || part.includes('..')
-      || /[\x00-\x1f:<>"|?*]|[. ]$|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part))) {
-      throw new Error('Unsafe ZIP path');
-    }
+    const parts = safeParts(directory ? name.slice(0, -1) : name);
+    registerSpelling(spellings, parts);
     const normalizedName = parts.join('/').toLowerCase();
     if (names.has(normalizedName)) throw new Error('Duplicate ZIP path');
     names.add(normalizedName);
@@ -134,7 +139,21 @@ function extractSafeZip(zipBuffer, destDir, { maxFiles = 500, maxTotalBytes = MA
     entries.push({ parts, directory, bytes });
   }
   if (cursor !== end) throw new Error('Invalid ZIP central directory length');
+  return entries;
+}
 
+function registerSpelling(spellings, parts) {
+  let prefix = '';
+  for (const part of parts) {
+    prefix += '/' + part;
+    const key = prefix.toLowerCase();
+    if (spellings.has(key) && spellings.get(key) !== prefix) throw new Error('Duplicate ZIP path spelling');
+    spellings.set(key, prefix);
+  }
+}
+
+function extractSafeZip(zipBuffer, destDir, options) {
+  const entries = readZipEntries(zipBuffer, options);
   fs.mkdirSync(destDir, { recursive: true });
   if (!fs.lstatSync(destDir).isDirectory()) throw new Error('Unsafe ZIP destination');
   for (const { parts, directory, bytes } of entries) {
@@ -145,6 +164,53 @@ function extractSafeZip(zipBuffer, destDir, { maxFiles = 500, maxTotalBytes = MA
       if (!fs.lstatSync(folder).isDirectory()) throw new Error('Unsafe ZIP destination directory');
     }
     if (!directory) fs.writeFileSync(path.join(folder, parts.at(-1)), bytes, { flag: 'wx' });
+  }
+  return entries;
+}
+
+function restoreDelta(zip, slotDir, roots, productId) {
+  const entries = extractSafeZip(zip, slotDir);
+  const manifestName = '__prts_delta_manifest__.json';
+  const manifestPath = path.join(slotDir, manifestName);
+  const manifest = readJsonObject(manifestPath);
+  if (manifest?.schemaVersion !== 1 || manifest.product !== productId || !Array.isArray(manifest.reuseFiles)
+    || !isUiForProduct(slotDir, productId)) throw new Error('Invalid delta manifest');
+  fs.unlinkSync(manifestPath);
+  if (entries.length - 1 + manifest.reuseFiles.length > 500) throw new Error('Delta file limit exceeded');
+  const used = new Set();
+  const spellings = new Map();
+  let total = 0;
+  for (const { parts, bytes } of entries) {
+    registerSpelling(spellings, parts);
+    used.add(parts.join('/').toLowerCase());
+    if (parts.join('/') !== manifestName) total += bytes.length;
+  }
+  for (const { path: name, sha256, size } of manifest.reuseFiles) {
+    const parts = safeParts(name);
+    registerSpelling(spellings, parts);
+    if (used.has(name.toLowerCase()) || !Number.isSafeInteger(size) || size < 0 || size > MAX_PATCH_BYTES - total
+      || !/^[a-f0-9]{64}$/.test(sha256)) throw new Error('Invalid delta file');
+    used.add(name.toLowerCase());
+    total += size;
+    let bytes;
+    for (const root of roots) {
+      try {
+        if (!fs.lstatSync(root).isDirectory()) continue;
+        const file = path.join(fs.realpathSync(root), ...parts);
+        if (file !== fs.realpathSync(file)) continue;
+        const stat = fs.lstatSync(file);
+        if (!stat.isFile() || stat.size !== size) continue;
+        const candidate = fs.readFileSync(file);
+        if (candidate.length === size && crypto.createHash('sha256').update(candidate).digest('hex') === sha256) {
+          bytes = candidate;
+          break;
+        }
+      } catch {}
+    }
+    if (!bytes) throw new Error('Missing matching delta base file');
+    const target = path.join(slotDir, ...parts);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, bytes, { flag: 'wx' });
   }
 }
 
@@ -315,7 +381,7 @@ function waitAbortable(ms, signal) {
 
 function createHotUpdateManager({
   product, userDataDir, builtinDistDir, nativeVersion, publicKeyPem,
-  manifestUrl = DEFAULT_MANIFEST_URL, fetchImpl = globalThis.fetch, directFetchImpl = null,
+  manifestUrl = DEFAULT_MANIFEST_URL, ossManifestBaseUrl, fetchImpl = globalThis.fetch, directFetchImpl = null,
   retryDelayMs = 800, stallTimeoutMs = 15_000, openExternal,
   getMainWindow = () => null, relaunchApp, logStartup = () => {}, watchdogMs = 15000, allowLocalhost = false,
 }) {
@@ -599,7 +665,7 @@ function createHotUpdateManager({
   }
 
   async function getBytes(rawUrl, limit, timeoutMs, onProgress, {
-    mirrorUrls = [],
+    mirrorUrls = [], manifestMirror, decode,
     stallTimeoutMs: attemptStallTimeoutMs = stallTimeoutMs,
     maxRangeResumes = 2,
   } = {}) {
@@ -613,8 +679,9 @@ function createHotUpdateManager({
     if (Array.isArray(mirrorUrls)) {
       for (const mirrorUrl of mirrorUrls) pushCandidate(mirrorUrl, true);
     }
-    for (const fallbackUrl of buildCandidateUrls(rawUrl)) {
+    for (const [index, fallbackUrl] of buildCandidateUrls(rawUrl).entries()) {
       pushCandidate(fallbackUrl, false);
+      if (index === 0 && manifestMirror) pushCandidate(manifestMirror, true);
     }
 
     const attempts = [];
@@ -642,10 +709,11 @@ function createHotUpdateManager({
         }
       }
       try {
-        return await getBytesOnce(attempt.url, limit, timeoutMs, onProgress, attempt.fetcher, {
+        const bytes = await getBytesOnce(attempt.url, limit, timeoutMs, onProgress, attempt.fetcher, {
           stallTimeoutMs: attemptStallTimeoutMs,
           maxRangeResumes,
         });
+        return decode ? decode(bytes) : bytes;
       } catch (error) {
         lastError = error;
         const hasFallbackUrl = attempts.slice(i + 1).some((next) => next.url !== attempt.url);
@@ -653,7 +721,7 @@ function createHotUpdateManager({
           && hasFallbackUrl
           && Number.isInteger(error?.status)
           && (error.status === 403 || error.status === 404 || error.status >= 400);
-        if (lifetime.signal.aborted || (!isRetryableNetworkError(error) && !canMirrorHttpFallback)) {
+        if (lifetime.signal.aborted || (!isRetryableNetworkError(error) && !canMirrorHttpFallback && !(decode && hasFallbackUrl))) {
           throw error;
         }
         if (isProxyOrRefusedError(error)) {
@@ -721,12 +789,25 @@ function createHotUpdateManager({
       url.searchParams.set('platform', process.platform === 'win32' ? 'win' : process.platform);
       url.searchParams.set('native', nativeVersion);
       if (manual) url.searchParams.set('_t', String(Date.now()));
-      const manifest = JSON.parse((await getBytes(url, 1024 * 1024, 10_000, undefined, {
+      const official = ['api.prts325.top', 'api.arknightsprts.ggff.net'].includes(url.hostname);
+      const ossBase = ossManifestBaseUrl ?? (official ? 'https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com' : null);
+      const mirror = ossBase && new URL(`manifests/${product.id}-${url.searchParams.get('platform')}-stable.json`, ossBase.replace(/\/+$/, '') + '/');
+      if (mirror && manual) mirror.searchParams.set('_t', url.searchParams.get('_t'));
+      const manifest = await getBytes(url, 1024 * 1024, 3500, undefined, {
+        manifestMirror: mirror?.href,
+        decode(bytes) {
+          const value = JSON.parse(bytes.toString('utf8'));
+          const expectedPlatform = url.searchParams.get('platform');
+          if (value?.schemaVersion !== 1 || value.product !== product.id || (value.platform && value.platform !== expectedPlatform)) {
+            throw new Error('Invalid hot update manifest');
+          }
+          return value;
+        },
         stallTimeoutMs: 0,
         maxRangeResumes: 0,
-      })).toString('utf8'));
-      if (!manifest || manifest.schemaVersion !== 1 || manifest.product !== product.id) throw new Error('Invalid hot update manifest');
-      const { ui, native, data } = manifest;
+      });
+      const { native, data, uiByNative } = manifest;
+      const ui = (uiByNative && typeof uiByNative === 'object' && !Array.isArray(uiByNative) ? uiByNative[nativeVersion] : undefined) ?? manifest.ui;
       update.lastCheckedAt = new Date().toISOString();
       const staged = state.pendingUi?.version;
       let effective = current.uiVersion;
@@ -761,18 +842,31 @@ function createHotUpdateManager({
     if (!entry || current.activeKind === 'pending') return Promise.resolve(getPublicState());
     return run('downloading', async () => {
       update.downloadProgress = 0;
-      const zip = await downloadPatch(entry, 'ui', (length) => {
-        const progress = Math.floor(100 * length / entry.size);
+      const progressFor = size => length => {
+        const progress = Math.floor(100 * length / size);
         if (progress === update.downloadProgress) return;
         update.downloadProgress = progress;
         publish();
-      });
+      };
       fs.mkdirSync(slotsDir, { recursive: true });
       if (!fs.lstatSync(slotsDir).isDirectory()) throw new Error('Unsafe hot update slots directory');
       const safeVersion = entry.version.replace(/[^a-z0-9.-]/gi, '_');
       const slotDir = fs.mkdtempSync(path.join(slotsDir, `ui-${safeVersion}-${Date.now()}-`));
       try {
-        extractSafeZip(zip, slotDir);
+        const delta = entry.delta;
+        let restored = false;
+        if (delta?.version === entry.version && delta.minNativeVersion === entry.minNativeVersion && validPatch(delta, 'ui-delta')) {
+          try {
+            const zip = await downloadPatch(delta, 'ui-delta', progressFor(delta.size));
+            const roots = [state.activeUi, state.previousUi].map(slot => validSlot(slot, slotsDir, product.id, nativeVersion, builtinBuildId, builtinMinUiVersion));
+            restoreDelta(zip, slotDir, [...roots, builtinDistDir].filter(Boolean), product.id);
+            restored = true;
+          } catch {
+            fs.rmSync(slotDir, { recursive: true, force: true });
+            progressFor(entry.size)(0);
+          }
+        }
+        if (!restored) extractSafeZip(await downloadPatch(entry, 'ui', progressFor(entry.size)), slotDir);
         if (!isUiForProduct(slotDir, product.id)) throw new Error('Invalid UI patch product or entry point');
         save({
           ...state,
@@ -916,5 +1010,5 @@ function createHotUpdateManager({
 
 module.exports = {
   DEFAULT_MANIFEST_URL, ALLOWED_DOWNLOAD_HOSTS, compareVersions, buildCanonicalSignPayload,
-  verifyEd25519Payload, isAllowedUpdateUrl, crc32, extractSafeZip, resolveActiveUiRoot, createHotUpdateManager,
+  verifyEd25519Payload, isAllowedUpdateUrl, crc32, readZipEntries, extractSafeZip, resolveActiveUiRoot, createHotUpdateManager,
 };

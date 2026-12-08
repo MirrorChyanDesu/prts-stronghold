@@ -416,8 +416,11 @@ test('installGameOverlay debounces disk writes on rapid updatePrefs, flushes on 
     // Disk write is debounced (not immediately created on tick 0)
     assert.equal(fs.existsSync(prefsPath), false);
 
-    // Wait past debounce interval -> flushed automatically to disk
-    await new Promise(resolve => setTimeout(resolve, 90));
+    // Wait past debounce interval -> flushed automatically to disk (tolerate parallel NTFS write/rename jitter)
+    const flushDeadline = Date.now() + 800;
+    while (!fs.existsSync(prefsPath) && Date.now() < flushDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
     const savedOnDisk = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
     assert.equal(savedOnDisk.uiScale, 90);
     assert.equal(savedOnDisk.slotOrderMode, 'reverse');

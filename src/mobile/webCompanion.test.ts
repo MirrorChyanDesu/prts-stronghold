@@ -6,10 +6,22 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { META_COMPS } from '../data/strongholdData';
 import type { LanSyncBridge, LanSyncState } from '../desktop/battleReports';
 import { getLanSyncMenuPresentation, LanSyncDialog } from '../desktop/LanSyncDialog';
+import { encodeQrCode } from '../shared/qrCode';
+import {
+  PRTS_COMPANION_FLAG_GZIP,
+  PRTS_COMPANION_FLAG_RAW,
+  PRTS_COMPANION_HEADER_BYTES,
+  PRTS_COMPANION_MAGIC,
+  decryptCompanionFrameWeb,
+  encodeBase64UrlBytes,
+  encryptCompanionFrameWeb,
+} from './cloudCompanionCrypto';
 import {
   WEB_COMPANION_ORIENT_KEY,
+  buildCloudCompanionUrl,
   buildLanCompanionUrl,
   buildSlimCompSnapshot,
+  extractCloudCompanionCredentials,
   extractInitialWebPin,
   normalizeCompanionOrientation,
   normalizePinDigits,
@@ -414,4 +426,304 @@ test('web companion orientation helpers default to landscape, toggle cleanly, an
     stageHeight: 1,
     isLandscapeStage: true,
   });
+});
+
+test('buildCloudCompanionUrl and extractCloudCompanionCredentials enforce fragment-only key, validate formats, and encode cleanly as QR V7 ECC M', () => {
+  const roomId = '0123456789abcdef0123456789abcdef';
+  const keyBytes = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) keyBytes[i] = (i * 7 + 13) & 0xff;
+  const keyBase64Url = encodeBase64UrlBytes(keyBytes);
+  assert.equal(keyBase64Url.length, 43);
+
+  const cloudUrl = buildCloudCompanionUrl('https://plaza.prts325.top///', roomId, keyBase64Url);
+  assert.equal(cloudUrl, `https://plaza.prts325.top/companion#room=${roomId}&k=${keyBase64Url}`);
+  assert.equal(cloudUrl.includes('?'), false);
+  const urlBytes = new TextEncoder().encode(cloudUrl).byteLength;
+  assert.ok(urlBytes >= 116 && urlBytes <= 122, `expected cloud companion URL byteLength (${urlBytes}) within V7 M window`);
+
+  // Verify QR encoder encodes the cloud URL directly into ISO/IEC 18004 Version 7 ECC M
+  const qrMatrix = encodeQrCode(cloudUrl, 'M');
+  assert.equal(qrMatrix.version, 7);
+  assert.equal(qrMatrix.ecc, 'M');
+  assert.equal(qrMatrix.size, 45);
+
+  // Invalid inputs must return empty string
+  assert.equal(buildCloudCompanionUrl('', roomId, keyBase64Url), '');
+  assert.equal(buildCloudCompanionUrl('https://plaza.prts325.top', 'UPPERCASE0123456789abcdef0123456', keyBase64Url), '');
+  assert.equal(buildCloudCompanionUrl('https://plaza.prts325.top', 'too-short', keyBase64Url), '');
+  assert.equal(buildCloudCompanionUrl('https://plaza.prts325.top', roomId, 'invalid-key'), '');
+
+  // Credential extraction: with '#', without '#', full URL, and sessionStorage JSON fallback
+  assert.deepEqual(extractCloudCompanionCredentials(`#room=${roomId}&k=${keyBase64Url}`), {
+    roomId,
+    keyBase64Url,
+  });
+  assert.deepEqual(extractCloudCompanionCredentials(`room=${roomId}&k=${keyBase64Url}`), {
+    roomId,
+    keyBase64Url,
+  });
+  assert.deepEqual(extractCloudCompanionCredentials(`跨网副屏链接：${cloudUrl}。`), {
+    roomId,
+    keyBase64Url,
+  });
+
+  // Security invariant: key in ?query (no #fragment) MUST be rejected
+  assert.equal(extractCloudCompanionCredentials(`?room=${roomId}&k=${keyBase64Url}`), null);
+  assert.equal(
+    extractCloudCompanionCredentials(`https://plaza.prts325.top/companion?room=${roomId}&k=${keyBase64Url}`),
+    null,
+  );
+
+  // Fallback to sessionStorage JSON backup when hash is empty (browser pull-to-refresh continuity)
+  const sessionBackup = JSON.stringify({ roomId, keyBase64Url });
+  assert.deepEqual(extractCloudCompanionCredentials('', sessionBackup), { roomId, keyBase64Url });
+  assert.equal(extractCloudCompanionCredentials('', '{"roomId":"bad","keyBase64Url":"bad"}'), null);
+  assert.equal(extractCloudCompanionCredentials('', 'not-json'), null);
+});
+
+test('PRTSCP01 WebCrypto encrypt/decrypt round-trips raw & gzip frames and rejects AAD tamper, cross-room, replay, and gzip bombs', async () => {
+  const roomA = 'a0b1c2d3e4f5061728394a5b6c7d8e9f';
+  const roomB = 'f9e8d7c6b5a4938271605f4e3d2c1b0a';
+  const keyBytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(keyBytes);
+  const keyBase64Url = encodeBase64UrlBytes(keyBytes);
+
+  const samplePayload = {
+    seq: 12,
+    at: 1730000000000,
+    product: 'stronghold',
+    productName: 'PRTS Stronghold',
+    guide: {
+      currentRound: 8,
+      compTitle: '六炎双核测试',
+      bannedCovenants: ['精准'],
+      extra: { theme: 'protocol' },
+    },
+  };
+
+  // 1. Raw (0x00) frame round-trip + wire-format header verification
+  const rawFrame = await encryptCompanionFrameWeb(samplePayload, {
+    roomId: roomA,
+    keyBase64Url,
+    frameSeq: 7,
+    compress: false,
+  });
+  assert.deepEqual(rawFrame.subarray(0, 8), PRTS_COMPANION_MAGIC);
+  assert.equal(new DataView(rawFrame.buffer, rawFrame.byteOffset, rawFrame.byteLength).getBigUint64(8, false), 7n);
+  const decRaw = await decryptCompanionFrameWeb<typeof samplePayload>(rawFrame, roomA, keyBase64Url);
+  assert.equal(decRaw.frameSeq, 7);
+  assert.deepEqual(decRaw.payload, samplePayload);
+
+  // 2. Gzip (0x01) frame round-trip
+  const largePayload = {
+    ...samplePayload,
+    guide: {
+      ...samplePayload.guide,
+      paceTip: '稳定存钱吃利息并补齐核心盟约'.repeat(30),
+    },
+  };
+  const gzFrame = await encryptCompanionFrameWeb(largePayload, {
+    roomId: roomA,
+    keyBase64Url,
+    frameSeq: 8,
+    compress: true,
+  });
+  assert.ok(gzFrame.byteLength < new TextEncoder().encode(JSON.stringify(largePayload)).byteLength);
+  const decGz = await decryptCompanionFrameWeb<typeof largePayload>(gzFrame, roomA, keyBase64Url);
+  assert.equal(decGz.frameSeq, 8);
+  assert.deepEqual(decGz.payload, largePayload);
+
+  // 3. Tampering AAD (modifying frameSeq bytes in header) must fail AES-GCM authentication
+  const tamperedHeader = new Uint8Array(rawFrame);
+  tamperedHeader[15] ^= 0x01;
+  await assert.rejects(() => decryptCompanionFrameWeb(tamperedHeader, roomA, keyBase64Url));
+
+  // 4. Cross-room replay (decrypting roomA frame with roomB AAD) must fail authentication
+  await assert.rejects(() => decryptCompanionFrameWeb(rawFrame, roomB, keyBase64Url));
+
+  // 5. Wrong key must fail authentication
+  const wrongKeyBytes = new Uint8Array(32).fill(0x5a);
+  const wrongKey = encodeBase64UrlBytes(wrongKeyBytes);
+  await assert.rejects(() => decryptCompanionFrameWeb(rawFrame, roomA, wrongKey));
+
+  // 6. Frame length & replay sequence checks
+  assert.equal(PRTS_COMPANION_HEADER_BYTES, 28);
+  assert.equal(PRTS_COMPANION_FLAG_RAW, 0x00);
+  assert.equal(PRTS_COMPANION_FLAG_GZIP, 0x01);
+  await assert.rejects(() => decryptCompanionFrameWeb(new Uint8Array(46), roomA, keyBase64Url), /INVALID_FRAME_LENGTH/);
+  await assert.rejects(() => decryptCompanionFrameWeb(new Uint8Array(32769), roomA, keyBase64Url), /INVALID_FRAME_LENGTH/);
+
+  // Simulate strict monotonic frameSeq replay guard (matching WebCompanionApp receiver invariant)
+  let lastAcceptedSeq = 0;
+  const acceptIfNewer = (seq: number) => {
+    if (seq <= lastAcceptedSeq) return false;
+    lastAcceptedSeq = seq;
+    return true;
+  };
+  assert.equal(acceptIfNewer(decRaw.frameSeq), true); // 7 > 0
+  assert.equal(acceptIfNewer(decGz.frameSeq), true); // 8 > 7
+  assert.equal(acceptIfNewer(decGz.frameSeq), false); // 8 <= 8 rejected
+  assert.equal(acceptIfNewer(decRaw.frameSeq), false); // 7 <= 8 rejected
+
+  // 7. Gzip decompression bomb (> 512 KB decompressed plaintext inside small < 32 KB ciphertext frame) MUST be rejected
+  const bombFrame = await encryptCompanionFrameWeb(
+    { bomb: 'A'.repeat(600 * 1024) },
+    { roomId: roomA, keyBase64Url, frameSeq: 9, compress: true },
+  );
+  assert.ok(bombFrame.byteLength < 4096, `expected highly compressed bomb frame (${bombFrame.byteLength} B)`);
+  await assert.rejects(
+    () => decryptCompanionFrameWeb(bombFrame, roomA, keyBase64Url),
+    /PLAINTEXT_TOO_LARGE/,
+  );
+});
+
+test('getLanSyncMenuPresentation and LanSyncDialog support dual-mode LAN + Cross-Network E2EE without regressing legacy shells', () => {
+  const roomId = '0123456789abcdef0123456789abcdef';
+  const keyBytes = new Uint8Array(32).fill(0x3c);
+  const keyBase64Url = encodeBase64UrlBytes(keyBytes);
+
+  // Menu presentation aggregates LAN and cloudRelay live states & peer counts
+  assert.deepEqual(
+    getLanSyncMenuPresentation({
+      enabled: false,
+      peerCount: 0,
+      webCompanion: true,
+      cloudRelay: {
+        enabled: true,
+        status: 'live',
+        transport: 'ws',
+        roomId,
+        keyBase64Url,
+        plazaOrigin: 'https://plaza.prts325.top',
+        peerCount: 2,
+        lastPushAt: 1730000000000,
+        error: null,
+      },
+    }),
+    {
+      label: '无线战术副屏（扫码免装）',
+      meta: '已连 2 台',
+      isLive: true,
+    },
+  );
+
+  assert.deepEqual(
+    getLanSyncMenuPresentation({
+      enabled: true,
+      peerCount: 1,
+      webCompanion: true,
+      cloudRelay: {
+        enabled: true,
+        status: 'fallback-http',
+        transport: 'http',
+        roomId,
+        keyBase64Url,
+        plazaOrigin: 'https://plaza.prts325.top',
+        peerCount: 2,
+        lastPushAt: 1730000000000,
+        error: null,
+      },
+    }),
+    {
+      label: '无线战术副屏（扫码免装）',
+      meta: '已连 3 台',
+      isLive: true,
+    },
+  );
+
+  assert.deepEqual(
+    getLanSyncMenuPresentation({
+      enabled: false,
+      peerCount: 0,
+      webCompanion: true,
+      cloudRelay: {
+        enabled: false,
+        status: 'idle',
+        transport: 'none',
+        roomId: '',
+        keyBase64Url: '',
+        plazaOrigin: 'https://plaza.prts325.top',
+        peerCount: 0,
+        lastPushAt: null,
+        error: null,
+      },
+    }),
+    {
+      label: '无线战术副屏（扫码免装）',
+      meta: '二维码',
+      isLive: false,
+    },
+  );
+
+  const cloudActiveState: LanSyncState = {
+    enabled: false,
+    port: 39527,
+    pin: '4829',
+    addresses: ['192.168.124.65'],
+    peerCount: 0,
+    lastSyncAt: null,
+    error: '',
+    webCompanion: true,
+    cloudRelay: {
+      enabled: true,
+      status: 'live',
+      transport: 'ws',
+      roomId,
+      keyBase64Url,
+      plazaOrigin: 'https://plaza.prts325.top',
+      peerCount: 1,
+      lastPushAt: 1730000000000,
+      error: null,
+    },
+  };
+  const stubApi: LanSyncBridge = {
+    getState: async () => cloudActiveState,
+    setEnabled: async () => cloudActiveState,
+    refreshPin: async () => cloudActiveState,
+    setCloudEnabled: async () => cloudActiveState,
+    refreshCloudRoom: async () => cloudActiveState,
+    syncGuide: async () => cloudActiveState,
+    onState: () => () => {},
+  };
+
+  // When cloudRelay is enabled & LAN disabled, dialog opens directly on Cloud tab with QR + controls
+  const cloudLiveHtml = renderToStaticMarkup(
+    createElement(LanSyncDialog, {
+      open: true,
+      state: cloudActiveState,
+      api: stubApi,
+      onClose: () => {},
+    }),
+  );
+  assert.ok(cloudLiveHtml.includes('role="tablist"'));
+  assert.ok(cloudLiveHtml.includes('同 Wi-Fi / USB 直连'));
+  assert.ok(cloudLiveHtml.includes('校园网 / 5G 跨网直连'));
+  assert.ok(cloudLiveHtml.includes('跨网加密同步运行中（已连 1 台 · 实时通道）'));
+  assert.ok(cloudLiveHtml.includes('d-lan-qr-svg'));
+  assert.ok(cloudLiveHtml.includes('端到端 AES-256-GCM 硬件级加密'));
+  assert.ok(cloudLiveHtml.includes('复制跨网副屏链接'));
+  assert.ok(cloudLiveHtml.includes('重置密钥换码'));
+  assert.ok(cloudLiveHtml.includes('停止跨网同步'));
+
+  // HTTPS fallback transport & error rendering
+  const cloudFallbackHtml = renderToStaticMarkup(
+    createElement(LanSyncDialog, {
+      open: true,
+      state: {
+        ...cloudActiveState,
+        cloudRelay: {
+          ...cloudActiveState.cloudRelay!,
+          status: 'fallback-http',
+          transport: 'http',
+          peerCount: 2,
+          error: '实时通道受限，已自动切入 HTTPS 兼容通道',
+        },
+      },
+      api: stubApi,
+      onClose: () => {},
+    }),
+  );
+  assert.ok(cloudFallbackHtml.includes('跨网加密同步运行中（已连 2 台 · HTTPS 兼容通道）'));
+  assert.ok(cloudFallbackHtml.includes('d-warning d-lan-error'));
+  assert.ok(cloudFallbackHtml.includes('实时通道受限，已自动切入 HTTPS 兼容通道'));
 });

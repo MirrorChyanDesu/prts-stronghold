@@ -146,6 +146,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
     lanSync: {
       getState: () => ipcRenderer.invoke('lan-sync-get'),
+      setCloudEnabled: (enabled) => ipcRenderer.invoke('lan-sync-cloud-enable', Boolean(enabled)),
+      refreshCloudRoom: () => ipcRenderer.invoke('lan-sync-cloud-refresh'),
       setEnabled: (enabled) => ipcRenderer.invoke('lan-sync-enable', Boolean(enabled)),
       refreshPin: () => ipcRenderer.invoke('lan-sync-refresh-pin'),
       setupUsbReverse: () => ipcRenderer.invoke('lan-sync-usb-reverse'),

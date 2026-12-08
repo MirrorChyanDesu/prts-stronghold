@@ -17,7 +17,7 @@ function validateOssObjectKey(rawKey) {
     throw new Error('Invalid OSS object key: expected a string');
   }
   const key = rawKey.trim();
-  if (!key || key !== rawKey || !OSS_OBJECT_KEY_PATTERN.test(key) || key.includes('..')) {
+  if (!key || key !== rawKey || (!OSS_OBJECT_KEY_PATTERN.test(key) && !/^manifests\/[a-zA-Z0-9._-]+\.json$/.test(key)) || key.includes('..')) {
     throw new Error('Invalid OSS object key: expected releases/<tag>/<filename> without ".."');
   }
   return key;
@@ -173,11 +173,13 @@ async function uploadPatchToOss({
   const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
   const { accessKeyId, accessKeySecret, bucket, host } = resolveOssConfig({ configPath, config });
   const objectUrl = `https://${host}/${cleanKey}`;
+  const manifest = cleanKey.startsWith('manifests/');
+  const contentType = manifest ? 'application/json; charset=utf-8' : CONTENT_TYPE_ZIP;
   const date = new Date().toUTCString();
   const authorization = buildOssAuthHeader({
     method: 'PUT',
     contentMd5: '',
-    contentType: CONTENT_TYPE_ZIP,
+    contentType,
     date,
     bucket,
     key: cleanKey,
@@ -192,9 +194,9 @@ async function uploadPatchToOss({
     headers: {
       Host: host,
       Date: date,
-      'Content-Type': CONTENT_TYPE_ZIP,
+      'Content-Type': contentType,
       'Content-Length': String(size),
-      'Cache-Control': IMMUTABLE_CACHE_CONTROL,
+      'Cache-Control': manifest ? 'public, max-age=15, must-revalidate' : IMMUTABLE_CACHE_CONTROL,
       Authorization: authorization,
     },
     body: bytes,

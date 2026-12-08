@@ -20,12 +20,12 @@ description: >-
    `git -c core.quotepath=false diff --name-only --diff-filter=AM 9c42bbf..HEAD -- public/assets/aistudio public/assets/avatars public/assets/battlefields public/assets/bgm public/assets/bonds public/assets/fonts public/assets/strategies`
    去掉 `public/` 前缀后完整拼入 `--include-assets`（每次发包均须全量携带如 `assets/fonts/misans/*` 等增量资源，防止槽位替换丢字体/丢图；同时确认 ZIP 体积 `≤ 24 MB`、解压总大小 `≤ 30 MB`、文件总数 `≤ 500`）。
 3. **构建、防缓存冲突命名与公开说明保密**：
-   - 执行对应产品构建后调用 `node scripts/build-hot-patch.cjs`，使用从未被边缘缓存过的全新 URL 路径（`3.0.1+` / `3.1.2` 新壳主 `ui.url` 走 `https://api.prts325.top/releases/<url-tag>`，存量 `v3.0.0` 老壳走 `https://api.arknightsprts.ggff.net/releases/<url-tag>`；国内双源加速统一传 `--mirror-url-base https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/<url-tag>` 生成可选 `mirrorUrls` 且不改动 Ed25519 签名）。
+   - 执行对应产品构建后调用 `node scripts/build-hot-patch.cjs`，使用从未被边缘缓存过的全新 URL 路径（`3.0.1+` / `3.1.2` 新壳主 `ui.url` 走 `https://api.prts325.top/releases/<url-tag>`，存量 `v3.0.0` 老壳走 `https://api.arknightsprts.ggff.net/releases/<url-tag>`；国内双源加速统一传 `--mirror-url-base https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com/releases/<url-tag>` 生成可选 `mirrorUrls` 且不改动 Ed25519 签名；面向 `3.1.2+` 新底壳推包时可额外传 `--delta-base <基线dist或上一版zip>` 同步产出 `Ed25519` 签名的 `<basename>.delta.zip` 与 `ui.delta` 内容寻址跨槽增量包）。
    - **公开端 `notes` 保密红线**：向公开端（如 `3.0.1`）发包时，`notes` 仅描述该公开底壳实际生效的更新内容，**严禁透露未发布的测试底壳版本（如 `3.1.2`）、未生效原生功能或“需重装新底壳才生效”预告**（仅在正式新安装包已发布、停更旧底壳末版补丁时才写换包引导）。
-4. **双源上传（OSS 镜像 + KV 主源）与合并清单**：
-   - 先运行 `node scripts/upload-oss-patch.cjs --file <zipPath> --key releases/<url-tag>/<zip>` 同步至阿里云杭州 OSS（默认读 `work/secrets/aliyun-oss.json`，自动做 IPv4 匿名 `GET` 长度/SHA-256/`Accept-Ranges` 校验，严禁回显 AK/SK）；
+4. **双源上传（OSS 镜像 + KV 主源 + OSS 静态签名清单兜底）与合并清单**：
+   - 先运行 `node scripts/upload-oss-patch.cjs --file <zipPath> --key releases/<url-tag>/<zip>` 同步至阿里云杭州 OSS（若生成了 `<deltaZipPath>`，同步上传 `releases/<url-tag>/<deltaZip>` 与 KV `PUT /v1/admin/releases/<url-tag>/<deltaZip>`；默认读 `work/secrets/aliyun-oss.json`，自动做 IPv4 匿名 `GET` 长度/SHA-256/`Accept-Ranges` 校验，严禁回显 AK/SK）；
    - 再向 Cloudflare KV `PUT /v1/admin/releases/<url-tag>/<zip>` 上传同份包体作为保底主源（始终保留 `ui.url` 兼容老壳）；
-   - 将新签名条目与第 1 步锁定的其余版本条目合并后 `PUT /v1/admin/manifest`（仅写入 `uiByNative`，顶层 `ui`、`native`、`data` 均置 `null` 避免跨底壳串版）。
+   - 将新签名条目与第 1 步锁定的其余版本条目合并后 `PUT /v1/admin/manifest`（仅写入 `uiByNative`，顶层 `ui`、`native`、`data` 均置 `null` 避免跨底壳串版），并同步调用 `node scripts/upload-oss-patch.cjs --file <mergedManifest.json> --key manifests/<product>-<platform>-stable.json` 更新杭州 OSS 静态签名清单镜像（供 `3.1.2+` 底壳在严控省网主 API 受阻时 `30ms` 无感回退秒检）。
    - **一键熔断应急预案**：遇阿里云 OSS 异常刷流可在控制台开启 Bucket「阻止公共访问」（返回 HTTP `403`），客户端自动熔断并无缝回退 `ui.url` 完成热更。
 5. **端到端闭环校验与复位**：
    - 轮询请求 `3.1.2` / `3.0.1` / `3.0.0` 线上 manifest（先带时间戳验源站落库，**再必须使用 `curl.exe --noproxy "*" -4` 直连国内 EdgeOne 节点请求客户端同款无 `_t` / 无 `channel` 地址 `GET /v1/manifest.json?product=<p>&platform=<pl>&native=<ver>`，禁止只经本机代理验海外 POP，确认直连 `EO-Cache-Status` 已刷新为新补丁号后再通知用户点检查更新**），断言目标通道与保留通道的 `version`、`min/maxNativeVersion`、`sha256`、`signature`、`mirrorUrls` 及 `native === null`；

@@ -4874,7 +4874,8 @@ html[data-theme="ursus"] .d-comp-switcher-popover {
 }
 .d-dialog-content .d-lan-intro,
 .d-dialog-content .d-lan-error,
-.d-dialog-content .d-lan-usb-status {
+.d-dialog-content .d-lan-usb-status,
+.d-dialog-content .d-lan-cloud-info-desc {
   margin: 0;
 }
 .d-lan-intro {
@@ -5228,4 +5229,199 @@ html[data-theme="ursus"] .d-comp-switcher-popover {
   flex-shrink: 0;
   margin-top: 2px;
   color: var(--text-secondary, #94a3b8);
+}
+
+/* Dual-mode switcher & Cross-network E2EE panel (industrial 2px corners + 3px accent left bar, full-width flush) */
+.d-lan-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.d-lan-mode-tab {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 8px 11px;
+  border-top: 1px solid var(--tt-line, var(--border-hairline, #2a323e));
+  border-right: 1px solid var(--tt-line, var(--border-hairline, #2a323e));
+  border-bottom: 1px solid var(--tt-line, var(--border-hairline, #2a323e));
+  border-left: 3px solid var(--tt-line, var(--border-hairline, #3b4657));
+  background: var(--tt-elevated, var(--bg-elevated, #151922));
+  color: var(--tt-text-sec, var(--text-secondary, #94a3b8));
+  border-radius: 2px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+.d-lan-mode-tab:hover {
+  border-top-color: var(--tt-accent-border, rgba(255, 230, 0, 0.45));
+  border-right-color: var(--tt-accent-border, rgba(255, 230, 0, 0.45));
+  border-bottom-color: var(--tt-accent-border, rgba(255, 230, 0, 0.45));
+  color: var(--tt-text, var(--text-primary, #f1f5f9));
+}
+.d-lan-mode-tab.is-active {
+  border-top-color: var(--tt-accent-border, rgba(255, 230, 0, 0.48));
+  border-right-color: var(--tt-accent-border, rgba(255, 230, 0, 0.48));
+  border-bottom-color: var(--tt-accent-border, rgba(255, 230, 0, 0.48));
+  border-left-color: var(--tt-accent, var(--accent-endfield, #ffe600));
+  background: var(--tt-accent-soft, rgba(255, 230, 0, 0.1));
+  color: var(--tt-text, var(--text-primary, #f8fafc));
+}
+.d-lan-mode-tab-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.d-lan-mode-tab-head strong {
+  font-size: 12.5px;
+  font-weight: 750;
+  line-height: 1.3;
+  color: inherit;
+}
+.d-lan-mode-tab small {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--tt-text-sec, var(--text-secondary, #94a3b8));
+}
+.d-lan-mode-tab.is-active .d-lan-mode-tab-head svg {
+  color: var(--tt-accent, var(--accent-endfield, #ffe600));
+}
+.d-lan-mode-live-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
+}
+.d-lan-cloud-info {
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  border-top: 1px solid var(--tt-line, var(--border-hairline, #2a323e));
+  border-right: 1px solid var(--tt-line, var(--border-hairline, #2a323e));
+  border-bottom: 1px solid var(--tt-line, var(--border-hairline, #2a323e));
+  border-left: 3px solid var(--tt-accent, var(--accent-prts, #00e5ff));
+  background: var(--tt-elevated, var(--bg-elevated, #141820));
+  border-radius: 2px;
+}
+.d-lan-cloud-info-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 750;
+  color: var(--tt-text, var(--text-primary, #f1f5f9));
+}
+.d-lan-cloud-info-title svg {
+  flex: none;
+  color: var(--tt-accent, var(--accent-prts, #00e5ff));
+}
+.d-lan-cloud-info-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--tt-text-sec, var(--text-secondary, #cbd5e1));
+}
+.d-lan-cloud-actions-box {
+  display: grid;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 1px solid var(--tt-line, var(--border-hairline, #2a323e));
+  background: var(--tt-elevated, var(--bg-elevated, #141820));
+  border-radius: 2px;
+}
+.d-lan-cloud-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.d-lan-cloud-reset-hint {
+  font-size: 11px;
+  line-height: 1.4;
+}
+html[data-font-scale="lg"] .d-lan-mode-tab-head strong,
+html[data-font-scale="lg"] .d-lan-cloud-info-title {
+  font-size: 13.5px;
+}
+html[data-font-scale="lg"] .d-lan-cloud-info-desc {
+  font-size: 12.5px;
+}
+html[data-font-scale="xl"] .d-lan-mode-tab-head strong,
+html[data-font-scale="xl"] .d-lan-cloud-info-title {
+  font-size: 14.5px;
+}
+html[data-font-scale="xl"] .d-lan-cloud-info-desc {
+  font-size: 13.5px;
+}
+@media (max-height: 760px) {
+  .d-lan-mode-tab {
+    padding: 6px 8px;
+  }
+  .d-lan-cloud-info {
+    padding: 7px 9px;
+    gap: 4px;
+  }
+}
+@media (max-width: 520px) {
+  .d-lan-mode-tabs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Web Companion pairing screen: cross-network E2EE link input & waiting actions */
+.wc-pair-forms {
+  display: grid;
+  gap: 10px;
+}
+.wc-cloud-form {
+  padding-top: 8px;
+  border-top: 1px dashed var(--tt-line, var(--border-hairline, #263140));
+}
+.wc-pair-forms > .wc-cloud-form:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.wc-cloud-link-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--tt-line, var(--border-hairline, #303c4e));
+  background: var(--tt-canvas, var(--bg-canvas, #0b0e14));
+  color: var(--tt-text, var(--text-primary, #eef2f7));
+  border-radius: 2px;
+  font: 550 12px/1.2 var(--font-mono);
+}
+.wc-cloud-link-input::placeholder {
+  color: var(--tt-text-muted, #64748b);
+}
+.wc-cloud-link-input:focus {
+  outline: 2px solid var(--tt-accent, var(--accent-endfield, #ffe600));
+  outline-offset: -1px;
+}
+.wc-cloud-connect-btn {
+  min-height: 40px;
+  flex: 0 1 auto;
+}
+.wc-connecting-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wc-cancel-inline {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--tt-line, var(--border-hairline, #334155));
+  background: var(--tt-surface, var(--bg-surface, #11151d));
+  color: var(--tt-text-sec, var(--text-secondary, #cbd5e1));
+  border-radius: 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.wc-cancel-inline:hover {
+  border-color: var(--tt-accent, var(--accent-endfield, #ffe600));
+  color: var(--tt-text, var(--text-primary, #f8fafc));
 }

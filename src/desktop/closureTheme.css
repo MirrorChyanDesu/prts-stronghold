@@ -2098,6 +2098,71 @@ html[data-theme="closure"] .d-lan-inline-code {
 html[data-theme="closure"] .d-lan-foot-icon {
   color: #9eb0ec;
 }
+html[data-theme="closure"] .d-lan-mode-tab {
+  background: #111744;
+  border-top-color: #3343b0;
+  border-right-color: #3343b0;
+  border-bottom-color: #3343b0;
+  border-left-color: #5b6ee1;
+  color: #b7c8ff;
+}
+html[data-theme="closure"] .d-lan-mode-tab:hover {
+  border-top-color: #1cf2ff;
+  border-right-color: #1cf2ff;
+  border-bottom-color: #1cf2ff;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-lan-mode-tab.is-active {
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.36), rgba(28, 242, 255, 0.14));
+  border-top-color: rgba(28, 242, 255, 0.62);
+  border-right-color: rgba(28, 242, 255, 0.62);
+  border-bottom-color: rgba(28, 242, 255, 0.62);
+  border-left-color: #1cf2ff;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-lan-mode-tab.is-active .d-lan-mode-tab-head svg {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-lan-mode-tab small {
+  color: #a8bcfa;
+}
+html[data-theme="closure"] .d-lan-cloud-info {
+  background: #111744;
+  border-top-color: #3647b8;
+  border-right-color: #3647b8;
+  border-bottom-color: #3647b8;
+  border-left-color: #1cf2ff;
+}
+html[data-theme="closure"] .d-lan-cloud-info-title {
+  color: #eef3ff;
+}
+html[data-theme="closure"] .d-lan-cloud-info-title svg {
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-lan-cloud-info-desc {
+  color: #c7d5ff;
+}
+html[data-theme="closure"] .d-lan-cloud-actions-box {
+  background: #10153d;
+  border-color: #3343b0;
+}
+html[data-theme="closure"] .wc-cloud-link-input {
+  background: #090d29;
+  border-color: #3b4ec8;
+  color: #eef3ff;
+}
+html[data-theme="closure"] .wc-cloud-link-input:focus {
+  outline-color: #1cf2ff;
+}
+html[data-theme="closure"] .wc-cancel-inline {
+  background: #13194a;
+  border-color: #3b4ec8;
+  color: #c8d6ff;
+}
+html[data-theme="closure"] .wc-cancel-inline:hover {
+  border-color: #1cf2ff;
+  color: #eef3ff;
+}
 html[data-theme="closure"] .d-hotupdate-verbar {
   background: rgba(11, 14, 42, 0.92);
   border-color: #3647b8;

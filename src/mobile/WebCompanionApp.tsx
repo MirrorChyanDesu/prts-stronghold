@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  Globe,
   Link2,
+  Lock,
   Palette,
   QrCode,
   Radio,
@@ -32,11 +34,15 @@ import {
   subscribeFontScale,
   type FontScaleId,
 } from '../shared/fontScale';
+import { FALLBACK_API_BASE, PLAZA_WEB_DEFAULT_ORIGIN, PRIMARY_API_BASE } from '../shared/prtsEndpoints';
+import { decryptCompanionFrameWeb } from './cloudCompanionCrypto';
 import type { MobileLanBridgeState, MobileLanPayload } from './MobileLanPanel';
 import { MobileSecondScreen } from './MobileSecondScreen';
 import {
   DEFAULT_COMPANION_PORT,
   WEB_COMPANION_ORIENT_KEY,
+  buildCloudCompanionUrl,
+  extractCloudCompanionCredentials,
   extractInitialWebPin,
   normalizeCompanionOrientation,
   normalizePinDigits,
@@ -44,6 +50,7 @@ import {
   readGuideExtraTheme,
   resolveCompanionStageLayout,
   toggleCompanionOrientation,
+  type CloudCompanionCredentials,
   type WebCompanionOrientationMode,
 } from './webCompanionModel';
 import '../desktop/desktop.css';
@@ -59,7 +66,39 @@ import './webCompanion.css';
 declare const __PRODUCT_MODE__: 'full' | 'telemetry';
 
 const PIN_SESSION_KEY = 'prts-web-companion-pin-v1';
+const CLOUD_SESSION_KEY = 'prts-cloud-companion-cred-v1';
+const CLOUD_PEER_ID_SESSION_KEY = 'prts-cloud-companion-peer-v1';
 const THEME_OVERRIDE_SESSION_KEY = 'prts-web-companion-theme-override-v1';
+const CLOUD_API_BASES = [PRIMARY_API_BASE, FALLBACK_API_BASE] as const;
+const CLOUD_WS_BASE = PRIMARY_API_BASE.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+const CLOUD_WS_CONNECT_TIMEOUT_MS = 3500;
+const CLOUD_HTTP_TIMEOUT_MS = 4200;
+
+function getOrCreateCloudPeerId(): string {
+  const existing = safeSessionGet(CLOUD_PEER_ID_SESSION_KEY);
+  if (/^[0-9a-f]{32}$/.test(existing)) return existing;
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let hex = '';
+  for (let i = 0; i < 16; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  safeSessionSet(CLOUD_PEER_ID_SESSION_KEY, hex);
+  return hex;
+}
+
+function scrubHashFromLocation(): void {
+  try {
+    if (typeof window === 'undefined' || !window.location.hash) return;
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  } catch {
+    // ignore history errors in restricted WebViews
+  }
+}
 
 const ORIENTATION_OPTIONS: readonly {
   id: WebCompanionOrientationMode;
@@ -143,19 +182,37 @@ function resolveInitialEndpoint(): { origin: string; host: string; port: number 
 
 export default function WebCompanionApp() {
   const endpoint = useMemo(resolveInitialEndpoint, []);
-  const initialPin = useMemo(
-    () => extractInitialWebPin(window.location.search, window.location.hash, safeSessionGet(PIN_SESSION_KEY)),
+  const isCloudOrigin = useMemo(
+    () => typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/companion',
     [],
+  );
+  const hasExplicitLanHostOverride = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const sp = new URLSearchParams(window.location.search);
+    return Boolean((sp.get('host') || sp.get('target') || '').trim());
+  }, []);
+  const showLanPinForm = !isCloudOrigin || hasExplicitLanHostOverride;
+  const initialCloudCreds = useMemo(
+    () => extractCloudCompanionCredentials(window.location.hash, safeSessionGet(CLOUD_SESSION_KEY)),
+    [],
+  );
+  const initialPin = useMemo(
+    () => (initialCloudCreds ? '' : extractInitialWebPin(window.location.search, window.location.hash, safeSessionGet(PIN_SESSION_KEY))),
+    [initialCloudCreds],
   );
 
   const [pinInput, setPinInput] = useState<string>(initialPin);
+  const [cloudLinkInput, setCloudLinkInput] = useState<string>('');
   const [activePin, setActivePin] = useState<string>(initialPin);
-  const [active, setActive] = useState<boolean>(() => Boolean(initialPin));
+  const [activeCloudCreds, setActiveCloudCreds] = useState<CloudCompanionCredentials | null>(initialCloudCreds);
+  const [cloudTransport, setCloudTransport] = useState<'ws' | 'http'>('ws');
+  const [cloudWaitingRoom, setCloudWaitingRoom] = useState<boolean>(false);
+  const [active, setActive] = useState<boolean>(() => Boolean(initialCloudCreds || initialPin));
   const [lan, setLan] = useState<MobileLanBridgeState>(() => ({
-    active: Boolean(initialPin),
-    status: initialPin ? 'connecting' : 'idle',
-    host: endpoint.host,
-    port: endpoint.port,
+    active: Boolean(initialCloudCreds || initialPin),
+    status: initialCloudCreds || initialPin ? 'connecting' : 'idle',
+    host: initialCloudCreds ? '跨网加密 · 实时' : endpoint.host,
+    port: initialCloudCreds ? 443 : endpoint.port,
     error: '',
     lastSyncAt: 0,
     peerProduct: '',
@@ -174,6 +231,11 @@ export default function WebCompanionApp() {
   const latestPayloadRef = useRef<MobileLanPayload | null>(null);
   const latestSeqRef = useRef<number | null>(null);
   const latestAtRef = useRef<number | null>(null);
+  const cloudLastFrameSeqRef = useRef<number>(0);
+  const cloudHasPayloadRef = useRef<boolean>(false);
+  const cloudTransportRef = useRef<'ws' | 'http'>('ws');
+  const cloudBaseIndexRef = useRef<number>(0);
+  const cloudWsRef = useRef<WebSocket | null>(null);
   const followHostThemeRef = useRef(followHostTheme);
   followHostThemeRef.current = followHostTheme;
 
@@ -301,7 +363,79 @@ export default function WebCompanionApp() {
     }
   }, []);
 
+  const connectWithCloudCredentials = useCallback((creds: CloudCompanionCredentials) => {
+    if (typeof window !== 'undefined' && !globalThis.crypto?.subtle) {
+      const httpsTarget = buildCloudCompanionUrl(PLAZA_WEB_DEFAULT_ORIGIN, creds.roomId, creds.keyBase64Url);
+      if (httpsTarget) {
+        window.location.assign(httpsTarget);
+        return;
+      }
+    }
+    safeSessionSet(CLOUD_SESSION_KEY, JSON.stringify(creds));
+    scrubHashFromLocation();
+    hasConnectedRef.current = false;
+    latestPayloadRef.current = null;
+    latestSeqRef.current = null;
+    latestAtRef.current = null;
+    cloudLastFrameSeqRef.current = 0;
+    cloudHasPayloadRef.current = false;
+    cloudTransportRef.current = 'ws';
+    setCloudTransport('ws');
+    setCloudWaitingRoom(false);
+    setActivePin('');
+    setCloudLinkInput('');
+    setActiveCloudCreds(creds);
+    setActive(true);
+    setLan({
+      active: true,
+      status: 'connecting',
+      host: '跨网加密 · 实时',
+      port: 443,
+      error: '',
+      lastSyncAt: 0,
+      peerProduct: '',
+      payload: null,
+    });
+  }, []);
+
+  const connectWithCloudLink = useCallback((rawLink: string) => {
+    const creds = extractCloudCompanionCredentials(rawLink);
+    if (!creds) {
+      setLan(prev => ({
+        ...prev,
+        active: false,
+        status: 'error',
+        error: '无法识别跨网加密副屏链接（请粘贴电脑端复制的完整 #room=...&k=... 链接）',
+      }));
+      return false;
+    }
+    connectWithCloudCredentials(creds);
+    return true;
+  }, [connectWithCloudCredentials]);
+
+  // Persist initial hash credentials to sessionStorage and wipe plaintext #room=&k= from address bar
+  useEffect(() => {
+    const fromHash = extractCloudCompanionCredentials(window.location.hash);
+    if (fromHash) {
+      safeSessionSet(CLOUD_SESSION_KEY, JSON.stringify(fromHash));
+      scrubHashFromLocation();
+    }
+    const onHashChange = () => {
+      const next = extractCloudCompanionCredentials(window.location.hash);
+      if (next) {
+        connectWithCloudCredentials(next);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [connectWithCloudCredentials]);
+
   const connectWithPin = useCallback((rawPin: string) => {
+    const cloudFromInput = extractCloudCompanionCredentials(rawPin);
+    if (cloudFromInput) {
+      connectWithCloudCredentials(cloudFromInput);
+      return;
+    }
     const clean = normalizePinDigits(rawPin);
     if (!clean) {
       setLan(prev => ({
@@ -312,45 +446,506 @@ export default function WebCompanionApp() {
       }));
       return;
     }
+    safeSessionSet(CLOUD_SESSION_KEY, '');
+    setActiveCloudCreds(null);
+    setCloudWaitingRoom(false);
     setPinInput(clean);
     setActivePin(clean);
     setActive(true);
     setLan(prev => ({
       ...prev,
       active: true,
+      host: endpoint.host,
+      port: endpoint.port,
       status: prev.payload ? 'reconnecting' : 'connecting',
       error: '',
     }));
-  }, []);
+  }, [connectWithCloudCredentials, endpoint.host, endpoint.port]);
 
   const disconnect = useCallback(() => {
     const pinToDisconnect = activePin;
+    const cloudToDisconnect = activeCloudCreds;
     setActive(false);
     setActivePin('');
+    setActiveCloudCreds(null);
+    setCloudWaitingRoom(false);
     hasConnectedRef.current = false;
     latestPayloadRef.current = null;
     latestSeqRef.current = null;
     latestAtRef.current = null;
+    cloudLastFrameSeqRef.current = 0;
+    cloudHasPayloadRef.current = false;
     setAppearanceOpen(false);
+    if (cloudWsRef.current) {
+      try {
+        cloudWsRef.current.close();
+      } catch {
+        // ignore close errors
+      }
+      cloudWsRef.current = null;
+    }
+    safeSessionSet(CLOUD_SESSION_KEY, '');
+    scrubHashFromLocation();
     setLan(prev => ({
       ...prev,
       active: false,
+      host: isCloudOrigin ? '跨网加密 · 实时' : endpoint.host,
+      port: isCloudOrigin ? 443 : endpoint.port,
       status: 'idle',
       error: '',
       payload: null,
     }));
-    if (pinToDisconnect) {
+    if (cloudToDisconnect) {
+      const peerId = getOrCreateCloudPeerId();
+      const base = CLOUD_API_BASES[cloudBaseIndexRef.current] || PRIMARY_API_BASE;
+      void fetch(
+        `${base}/v1/companion/room/${encodeURIComponent(cloudToDisconnect.roomId)}/disconnect?peer=${encodeURIComponent(peerId)}`,
+        {
+          method: 'POST',
+          cache: 'no-store',
+          keepalive: true,
+        },
+      ).catch(() => {});
+    } else if (pinToDisconnect) {
       void fetch(`${endpoint.origin}/api/v1/disconnect?pin=${encodeURIComponent(pinToDisconnect)}`, {
         method: 'GET',
         cache: 'no-store',
         keepalive: true,
       }).catch(() => {});
     }
-  }, [activePin, endpoint.origin]);
+  }, [activeCloudCreds, activePin, endpoint.host, endpoint.origin, endpoint.port, isCloudOrigin]);
+
+  // Cross-network E2EE receiver: WS primary channel (3.5s connect budget) -> HTTPS binary polling fallback
+  useEffect(() => {
+    if (!active || !activeCloudCreds) return;
+    let disposed = false;
+    const creds = activeCloudCreds;
+    const peerId = getOrCreateCloudPeerId();
+    let ws: WebSocket | null = null;
+    let wsConnectTimer: number | null = null;
+    let httpTimer: number | null = null;
+    let httpActive = false;
+    let settledToHttp = false;
+    let httpFailures = 0;
+    let decryptFailures = 0;
+    let frameQueue: Promise<void> = Promise.resolve();
+
+    const clearWsTimer = () => {
+      if (wsConnectTimer !== null) {
+        window.clearTimeout(wsConnectTimer);
+        wsConnectTimer = null;
+      }
+    };
+
+    const scheduleHttp = (delayMs: number) => {
+      if (disposed || !httpActive) return;
+      if (httpTimer !== null) window.clearTimeout(httpTimer);
+      httpTimer = window.setTimeout(() => {
+        httpTimer = null;
+        void pollHttpOnce();
+      }, delayMs);
+    };
+
+    const enqueueBinaryFrame = (rawBuf: ArrayBuffer | Uint8Array) => {
+      frameQueue = frameQueue.then(async () => {
+        if (disposed) return;
+        try {
+          const { frameSeq, payload } = await decryptCompanionFrameWeb<MobileLanPayload>(
+            rawBuf,
+            creds.roomId,
+            creds.keyBase64Url,
+          );
+          if (disposed) return;
+          if (frameSeq <= cloudLastFrameSeqRef.current) {
+            return;
+          }
+          if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+            throw new Error('INVALID_COMPANION_PAYLOAD');
+          }
+
+          cloudLastFrameSeqRef.current = frameSeq;
+          decryptFailures = 0;
+          httpFailures = 0;
+          cloudHasPayloadRef.current = true;
+          hasConnectedRef.current = true;
+          latestPayloadRef.current = payload;
+          setCloudWaitingRoom(false);
+
+          if (followHostThemeRef.current) {
+            const hostTheme = readGuideExtraTheme(payload.guide);
+            if (hostTheme) {
+              setThemeId(applyDesktopTheme(hostTheme));
+            }
+          }
+
+          setLan({
+            active: true,
+            status: 'connected',
+            host: cloudTransportRef.current === 'ws' ? '跨网加密 · 实时' : '跨网加密 · HTTPS',
+            port: 443,
+            error: '',
+            lastSyncAt: Date.now(),
+            peerProduct: payload.productName || '',
+            payload,
+          });
+        } catch (err) {
+          if (disposed) return;
+          const errCode = err instanceof Error ? err.message : '';
+          if (errCode === 'WEBCRYPTO_UNAVAILABLE' || errCode === 'DECOMPRESSION_STREAM_UNAVAILABLE') {
+            safeSessionSet(CLOUD_SESSION_KEY, '');
+            setCloudWaitingRoom(false);
+            setActiveCloudCreds(null);
+            setActive(false);
+            setLan(prev => ({
+              ...prev,
+              active: false,
+              status: 'error',
+              error: errCode === 'WEBCRYPTO_UNAVAILABLE'
+                ? '当前非 HTTPS 安全上下文无法启用端到端解密，请直接扫码打开 https://plaza.prts325.top/companion'
+                : '当前浏览器版本过旧（缺少流式解压支持），请使用系统自带 Safari / Chrome 现代浏览器打开',
+              payload: null,
+            }));
+            return;
+          }
+          decryptFailures += 1;
+          if (!cloudHasPayloadRef.current && decryptFailures >= 2) {
+            safeSessionSet(CLOUD_SESSION_KEY, '');
+            setCloudWaitingRoom(false);
+            setActiveCloudCreds(null);
+            setActive(false);
+            setLan(prev => ({
+              ...prev,
+              active: false,
+              status: 'error',
+              error: '端到端密钥校验失败或电脑端已换码重置，请重新扫电脑端最新二维码',
+              payload: null,
+            }));
+          }
+        }
+      });
+    };
+
+    const stopForClosedRoom = () => {
+      if (disposed) return;
+      disposed = true;
+      httpActive = false;
+      clearWsTimer();
+      if (httpTimer !== null) {
+        window.clearTimeout(httpTimer);
+        httpTimer = null;
+      }
+      safeSessionSet(CLOUD_SESSION_KEY, '');
+      setCloudWaitingRoom(false);
+      setActiveCloudCreds(null);
+      setActive(false);
+      setLan(prev => ({
+        ...prev,
+        active: false,
+        status: 'error',
+        error: '电脑端已停止跨网副屏或已重置密钥换码，请重新扫电脑端最新二维码',
+        payload: null,
+      }));
+    };
+
+    const stopForRoomFull = () => {
+      if (disposed) return;
+      disposed = true;
+      httpActive = false;
+      clearWsTimer();
+      if (httpTimer !== null) {
+        window.clearTimeout(httpTimer);
+        httpTimer = null;
+      }
+      setCloudWaitingRoom(false);
+      setActive(false);
+      setLan(prev => ({
+        ...prev,
+        active: false,
+        status: 'error',
+        error: '当前加密房间已达 2 台副屏上限，请先断开其他闲置副屏或让电脑端重置密钥',
+      }));
+    };
+
+    const pollHttpOnce = async () => {
+      if (disposed || !httpActive) return;
+      if (inFlightRef.current) {
+        scheduleHttp(500);
+        return;
+      }
+      inFlightRef.current = true;
+      try {
+        const startIdx = cloudBaseIndexRef.current % CLOUD_API_BASES.length;
+        for (let attempt = 0; attempt < CLOUD_API_BASES.length; attempt++) {
+          if (disposed || !httpActive) return;
+          const candidateIdx = (startIdx + attempt) % CLOUD_API_BASES.length;
+          const base = CLOUD_API_BASES[candidateIdx];
+          const controller = new AbortController();
+          const timeout = window.setTimeout(() => controller.abort(), CLOUD_HTTP_TIMEOUT_MS);
+          try {
+            const url = `${base}/v1/companion/room/${encodeURIComponent(creds.roomId)}/frame?since=${cloudLastFrameSeqRef.current}&peer=${encodeURIComponent(peerId)}`;
+            const res = await fetch(url, {
+              method: 'GET',
+              cache: 'no-store',
+              signal: controller.signal,
+            });
+            window.clearTimeout(timeout);
+            if (disposed || !httpActive) return;
+
+            if (res.status === 204) {
+              cloudBaseIndexRef.current = candidateIdx;
+              httpFailures = 0;
+              const roomStatus = (res.headers.get('X-PRTS-Room-Status') || '').toLowerCase();
+              const remoteSeqRaw = res.headers.get('X-PRTS-Frame-Seq');
+              const remoteSeq = remoteSeqRaw !== null ? Number(remoteSeqRaw) : cloudLastFrameSeqRef.current;
+              if (
+                roomStatus === 'closed'
+                || (cloudHasPayloadRef.current && (roomStatus === 'waiting' || (Number.isFinite(remoteSeq) && remoteSeq < cloudLastFrameSeqRef.current)))
+              ) {
+                stopForClosedRoom();
+                return;
+              }
+              if (!cloudHasPayloadRef.current) {
+                setCloudWaitingRoom(true);
+                setLan(prev => ({
+                  ...prev,
+                  active: true,
+                  status: 'connecting',
+                  host: '跨网加密 · HTTPS',
+                  port: 443,
+                  error: '',
+                }));
+              } else {
+                setLan(prev => ({
+                  ...prev,
+                  active: true,
+                  status: 'connected',
+                  host: '跨网加密 · HTTPS',
+                  port: 443,
+                  error: '',
+                }));
+              }
+              scheduleHttp(document.hidden ? 3500 : 1100);
+              return;
+            }
+
+            if (res.status === 200) {
+              cloudBaseIndexRef.current = candidateIdx;
+              httpFailures = 0;
+              const buf = await res.arrayBuffer();
+              if (disposed || !httpActive) return;
+              enqueueBinaryFrame(buf);
+              scheduleHttp(document.hidden ? 3500 : 1100);
+              return;
+            }
+
+            if (res.status === 400) {
+              safeSessionSet(CLOUD_SESSION_KEY, '');
+              setCloudWaitingRoom(false);
+              setActiveCloudCreds(null);
+              setActive(false);
+              setLan(prev => ({
+                ...prev,
+                active: false,
+                status: 'error',
+                error: '加密房间链接无效，请重新扫码接入',
+                payload: null,
+              }));
+              return;
+            }
+
+            if (res.status === 410) {
+              stopForClosedRoom();
+              return;
+            }
+
+            if (res.status === 404) {
+              cloudBaseIndexRef.current = candidateIdx;
+              if (!cloudHasPayloadRef.current) {
+                setCloudWaitingRoom(true);
+                setLan(prev => ({
+                  ...prev,
+                  active: true,
+                  status: 'connecting',
+                  error: '',
+                }));
+                scheduleHttp(document.hidden ? 4000 : 1800);
+              } else {
+                setLan(prev => ({
+                  ...prev,
+                  active: true,
+                  status: 'reconnecting',
+                  error: '电脑端暂停推送或网络切换中，正在自动重连…',
+                }));
+                scheduleHttp(document.hidden ? 4000 : 2200);
+              }
+              return;
+            }
+
+            if (res.status === 429) {
+              stopForRoomFull();
+              return;
+            }
+          } catch {
+            window.clearTimeout(timeout);
+          }
+        }
+
+        if (disposed || !httpActive) return;
+        httpFailures += 1;
+        if (cloudHasPayloadRef.current) {
+          setLan(prev => ({
+            ...prev,
+            active: true,
+            status: 'reconnecting',
+            error: '跨网中继网络波动，正在自动切换线路重连…',
+          }));
+          scheduleHttp(document.hidden ? 4000 : 1800);
+        } else if (httpFailures < 3) {
+          scheduleHttp(1200);
+        } else {
+          setCloudWaitingRoom(false);
+          setActive(false);
+          setLan(prev => ({
+            ...prev,
+            active: false,
+            status: 'error',
+            error: '无法连接跨网加密中继（请检查手机网络后点击重试，或重新扫码）',
+          }));
+        }
+      } finally {
+        inFlightRef.current = false;
+      }
+    };
+
+    const startHttpPolling = () => {
+      if (disposed || httpActive) return;
+      httpActive = true;
+      cloudTransportRef.current = 'http';
+      setCloudTransport('http');
+      void pollHttpOnce();
+    };
+
+    const fallbackToHttp = () => {
+      if (disposed || settledToHttp) return;
+      settledToHttp = true;
+      clearWsTimer();
+      if (ws) {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        try {
+          ws.close();
+        } catch {
+          // ignore close errors
+        }
+        if (cloudWsRef.current === ws) cloudWsRef.current = null;
+        ws = null;
+      }
+      if (cloudHasPayloadRef.current) {
+        setLan(prev => ({
+          ...prev,
+          active: true,
+          status: 'reconnecting',
+          error: '实时通道受限，已自动切入 HTTPS 兼容通道…',
+        }));
+      }
+      startHttpPolling();
+    };
+
+    if (typeof WebSocket === 'function') {
+      cloudTransportRef.current = 'ws';
+      setCloudTransport('ws');
+      try {
+        const wsUrl = `${CLOUD_WS_BASE}/v1/companion/ws?room=${encodeURIComponent(creds.roomId)}&role=peer`;
+        ws = new WebSocket(wsUrl);
+        ws.binaryType = 'arraybuffer';
+        cloudWsRef.current = ws;
+
+        wsConnectTimer = window.setTimeout(() => {
+          if (!disposed && ws && ws.readyState !== WebSocket.OPEN) {
+            fallbackToHttp();
+          }
+        }, CLOUD_WS_CONNECT_TIMEOUT_MS);
+
+        ws.onopen = () => {
+          if (disposed || settledToHttp) return;
+          clearWsTimer();
+          if (!cloudHasPayloadRef.current) {
+            setCloudWaitingRoom(true);
+          }
+        };
+
+        ws.onmessage = event => {
+          if (disposed || settledToHttp) return;
+          const raw = event.data;
+          if (raw instanceof ArrayBuffer) {
+            enqueueBinaryFrame(raw);
+          } else if (ArrayBuffer.isView(raw)) {
+            enqueueBinaryFrame(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
+          } else if (typeof Blob !== 'undefined' && raw instanceof Blob) {
+            void raw.arrayBuffer().then(buf => {
+              if (!disposed && !settledToHttp) enqueueBinaryFrame(buf);
+            }).catch(() => {});
+          }
+        };
+
+        ws.onerror = () => {
+          fallbackToHttp();
+        };
+
+        ws.onclose = (ev) => {
+          if (ev.code === 4410 || (ev.code === 1000 && ev.reason === 'Room closed')) {
+            stopForClosedRoom();
+            return;
+          }
+          if (ev.code === 4429) {
+            stopForRoomFull();
+            return;
+          }
+          fallbackToHttp();
+        };
+      } catch {
+        fallbackToHttp();
+      }
+    } else {
+      startHttpPolling();
+    }
+
+    const onWake = () => {
+      if (!document.hidden && !disposed && httpActive) {
+        void pollHttpOnce();
+      }
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('online', onWake);
+    window.addEventListener('focus', onWake);
+
+    return () => {
+      disposed = true;
+      clearWsTimer();
+      if (httpTimer !== null) window.clearTimeout(httpTimer);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('online', onWake);
+      window.removeEventListener('focus', onWake);
+      if (ws) {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        try {
+          ws.close();
+        } catch {
+          // ignore close errors
+        }
+        if (cloudWsRef.current === ws) cloudWsRef.current = null;
+      }
+    };
+  }, [active, activeCloudCreds]);
 
   // Live 1s polling state machine with visibility wake-up, initial retry budget, and non-overlapping guard
   useEffect(() => {
-    if (!active || !activePin) return;
+    if (!active || !activePin || activeCloudCreds) return;
     let disposed = false;
     let timerId: number | null = null;
     let initialFailures = 0;
@@ -519,7 +1114,7 @@ export default function WebCompanionApp() {
       window.removeEventListener('online', onWake);
       window.removeEventListener('focus', onWake);
     };
-  }, [active, activePin, clearPinFromUrl, endpoint.host, endpoint.origin, endpoint.port, syncPinToUrlAndSession]);
+  }, [active, activeCloudCreds, activePin, clearPinFromUrl, endpoint.host, endpoint.origin, endpoint.port, syncPinToUrlAndSession]);
 
   const effectiveProductMode: 'full' | 'telemetry' = lan.payload?.product === 'telemetry'
     ? 'telemetry'
@@ -749,9 +1344,12 @@ export default function WebCompanionApp() {
                   </div>
                 </div>
                 <div className="wc-pair-head-tools">
-                  <span className="wc-host-badge" title="当前连接的电脑局域网地址">
-                    <Wifi size={12} />
-                    <code>{endpoint.host}:{endpoint.port}</code>
+                  <span
+                    className="wc-host-badge"
+                    title={activeCloudCreds || isCloudOrigin ? '跨网端到端 AES-256-GCM 加密通道' : '当前连接的电脑局域网地址'}
+                  >
+                    {activeCloudCreds || isCloudOrigin ? <Lock size={12} /> : <Wifi size={12} />}
+                    <code>{activeCloudCreds || isCloudOrigin ? 'E2EE 跨网加密' : `${endpoint.host}:${endpoint.port}`}</code>
                   </span>
                   <button
                     type="button"
@@ -769,58 +1367,191 @@ export default function WebCompanionApp() {
               {isConnecting ? (
                 <div className="wc-connecting-box" role="status">
                   <Radio size={20} className="wc-pulse-icon" />
-                  <div>
-                    <strong>正在连接电脑端实时战术副屏…</strong>
-                    <small>正在校验安全配对码并拉取对局态势（{endpoint.host}:{endpoint.port}）</small>
+                  <div className="wc-connecting-copy">
+                    {activeCloudCreds ? (
+                      cloudWaitingRoom ? (
+                        <>
+                          <strong>已连入加密房间 · 等待电脑端推送对局态势…</strong>
+                          <small>
+                            端到端 AES-256-GCM 加密就绪（{cloudTransport === 'ws' ? '实时通道' : 'HTTPS 兼容通道'}），电脑端推送后将自动进入战术副屏
+                          </small>
+                        </>
+                      ) : (
+                        <>
+                          <strong>正在连接跨网加密战术副屏…</strong>
+                          <small>正在建立端到端加密通道并拉取对局态势…</small>
+                        </>
+                      )
+                    ) : (
+                      <>
+                        <strong>正在连接电脑端实时战术副屏…</strong>
+                        <small>正在校验安全配对码并拉取对局态势（{endpoint.host}:{endpoint.port}）</small>
+                      </>
+                    )}
                   </div>
+                  {activeCloudCreds && (
+                    <button
+                      type="button"
+                      className="wc-cancel-inline"
+                      onClick={disconnect}
+                    >
+                      更换配对
+                    </button>
+                  )}
                 </div>
               ) : (
-                <form
-                  className="wc-pair-form"
-                  onSubmit={e => {
-                    e.preventDefault();
-                    connectWithPin(pinInput);
-                  }}
-                >
-                  <label className="wc-pin-label" htmlFor="wc-pin-input">
-                    <span>输入电脑端 4 位安全配对码</span>
-                    <small>重新扫电脑二维码可免输自动连接</small>
-                  </label>
-
-                  <div className="wc-pin-row">
-                    <input
-                      id="wc-pin-input"
-                      className="wc-pin-input"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      autoComplete="one-time-code"
-                      maxLength={4}
-                      placeholder="4位配对码"
-                      value={pinInput}
-                      onChange={e => {
-                        const next = e.target.value.replace(/\D/g, '').slice(0, 4);
-                        setPinInput(next);
-                        if (next.length === 4 && next !== activePin) {
-                          connectWithPin(next);
-                        }
+                <div className="wc-pair-forms">
+                  {isCloudOrigin && (
+                    <form
+                      className="wc-pair-form wc-cloud-form"
+                      onSubmit={e => {
+                        e.preventDefault();
+                        connectWithCloudLink(cloudLinkInput);
                       }}
-                    />
-                    <button
-                      type="submit"
-                      className="wc-connect-btn"
-                      disabled={pinInput.length !== 4}
                     >
-                      <Link2 size={15} />
-                      <span>连接实时副屏</span>
-                    </button>
-                  </div>
+                      <label className="wc-pin-label" htmlFor="wc-cloud-link-input">
+                        <span>粘贴跨网加密副屏链接（校园网 / 5G）</span>
+                        <small>密钥仅留本地解密，不经过服务器</small>
+                      </label>
+                      <div className="wc-pin-row">
+                        <input
+                          id="wc-cloud-link-input"
+                          className="wc-cloud-link-input"
+                          type="text"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="https://plaza.prts325.top/companion#room=...&k=..."
+                          value={cloudLinkInput}
+                          onChange={e => setCloudLinkInput(e.target.value)}
+                          onPaste={e => {
+                            const text = e.clipboardData?.getData('text') || '';
+                            const parsed = extractCloudCompanionCredentials(text);
+                            if (parsed) {
+                              e.preventDefault();
+                              connectWithCloudCredentials(parsed);
+                            }
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          className="wc-connect-btn"
+                          disabled={!cloudLinkInput.trim()}
+                        >
+                          <Globe size={15} />
+                          <span>加密接入</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {showLanPinForm && (
+                  <form
+                    className="wc-pair-form"
+                    onSubmit={e => {
+                      e.preventDefault();
+                      connectWithPin(pinInput);
+                    }}
+                  >
+                    <label className="wc-pin-label" htmlFor="wc-pin-input">
+                      <span>输入电脑端 4 位安全配对码（同 Wi-Fi）</span>
+                      <small>重新扫电脑二维码可免输自动连接</small>
+                    </label>
+
+                    <div className="wc-pin-row">
+                      <input
+                        id="wc-pin-input"
+                        className="wc-pin-input"
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        autoComplete="one-time-code"
+                        maxLength={4}
+                        placeholder="4位配对码"
+                        value={pinInput}
+                        onPaste={e => {
+                          const text = e.clipboardData?.getData('text') || '';
+                          const parsed = extractCloudCompanionCredentials(text);
+                          if (parsed) {
+                            e.preventDefault();
+                            connectWithCloudCredentials(parsed);
+                          }
+                        }}
+                        onChange={e => {
+                          const next = e.target.value.replace(/\D/g, '').slice(0, 4);
+                          setPinInput(next);
+                          if (next.length === 4 && next !== activePin) {
+                            connectWithPin(next);
+                          }
+                        }}
+                      />
+                      <button
+                        type="submit"
+                        className="wc-connect-btn"
+                        disabled={pinInput.length !== 4}
+                      >
+                        <Link2 size={15} />
+                        <span>连接实时副屏</span>
+                      </button>
+                    </div>
+                  </form>
+                  )}
+
+                  {!isCloudOrigin && (
+                    <form
+                      className="wc-pair-form wc-cloud-form"
+                      onSubmit={e => {
+                        e.preventDefault();
+                        connectWithCloudLink(cloudLinkInput);
+                      }}
+                    >
+                      <label className="wc-pin-label" htmlFor="wc-cloud-link-input">
+                        <span>或粘贴跨网加密副屏链接（校园网 / 5G）</span>
+                        <small>支持免同网段扫码/粘贴一键接入</small>
+                      </label>
+                      <div className="wc-pin-row">
+                        <input
+                          id="wc-cloud-link-input"
+                          className="wc-cloud-link-input"
+                          type="text"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="粘贴 #room=...&k=... 跨网链接"
+                          value={cloudLinkInput}
+                          onChange={e => setCloudLinkInput(e.target.value)}
+                          onPaste={e => {
+                            const text = e.clipboardData?.getData('text') || '';
+                            const parsed = extractCloudCompanionCredentials(text);
+                            if (parsed) {
+                              e.preventDefault();
+                              connectWithCloudCredentials(parsed);
+                            }
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          className="wc-connect-btn wc-cloud-connect-btn"
+                          disabled={!cloudLinkInput.trim()}
+                        >
+                          <Globe size={14} />
+                          <span>跨网接入</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   {lan.error && (
                     <div className="wc-error-banner" role="alert">
                       <ShieldAlert size={15} />
                       <span>{lan.error}</span>
-                      {pinInput.length === 4 && (
+                      {activeCloudCreds ? (
+                        <button
+                          type="button"
+                          className="wc-retry-inline"
+                          onClick={() => connectWithCloudCredentials(activeCloudCreds)}
+                        >
+                          <RefreshCw size={12} />重试
+                        </button>
+                      ) : pinInput.length === 4 ? (
                         <button
                           type="button"
                           className="wc-retry-inline"
@@ -828,21 +1559,21 @@ export default function WebCompanionApp() {
                         >
                           <RefreshCw size={12} />重试
                         </button>
-                      )}
+                      ) : null}
                     </div>
                   )}
 
                   <div className="wc-tips-grid">
                     <div className="wc-tip-item">
                       <QrCode size={15} />
-                      <span>在电脑端打开「无线战术副屏」，用手机相机或微信扫二维码即可<strong>免输 IP 与配对码</strong>秒连。</span>
+                      <span>在电脑端打开「无线战术副屏」，同 Wi-Fi 或校园网 / 5G 均可用手机相机或微信扫码<strong>免输直连</strong>。</span>
                     </div>
                     <div className="wc-tip-item">
                       <Smartphone size={15} />
                       <span>默认横屏双栏展示，顶栏可随时一键切换横屏 / 竖屏，支持高清战报长图直接下载保存。</span>
                     </div>
                   </div>
-                </form>
+                </div>
               )}
 
               <footer className="wc-pair-foot">

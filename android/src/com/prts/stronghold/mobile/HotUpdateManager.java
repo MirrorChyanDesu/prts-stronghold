@@ -25,11 +25,15 @@ final class HotUpdateManager {
     private static final Pattern VERSION = Pattern.compile("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-p(0|[1-9][0-9]*))?");
     private static HotUpdateManager instance;
     interface Fetch { byte[] get(String url, int limit, HotUpdateFiles.Progress progress) throws IOException; }
+    interface ManifestFetch { byte[] get(String url, int limit) throws IOException; }
     interface Assets { InputStream open(String name) throws IOException; }
     private final File slots, dataDir, stateFile;
     private final String product, nativeVersion, manifest;
     private final byte[] publicKey;
     private final Fetch fetch;
+    private final ManifestFetch manifestFetch;
+    private final Assets builtin;
+    private final String ossManifestBase, builtinBuildId, builtinFloor;
     private final Runnable reload;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "ui-health"); t.setDaemon(true); return t;
@@ -48,14 +52,34 @@ final class HotUpdateManager {
             try {
                 String version = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName;
                 instance = new HotUpdateManager(app.getFilesDir(), app.getString(R.string.product_id), version,
-                    MANIFEST, PUBLIC_KEY_PEM, HotUpdateFiles::download, GuideWebView::reloadActive);
+                    MANIFEST, PUBLIC_KEY_PEM, HotUpdateFiles::download, GuideWebView::reloadActive,
+                    app.getAssets()::open, HotUpdateFiles::downloadManifest, null);
             } catch (PackageManager.NameNotFoundException impossible) { throw new IllegalStateException(impossible); }
         }
         return instance;
     }
 
     HotUpdateManager(File files, String product, String nativeVersion, String manifest, String pem, Fetch fetch, Runnable reload) {
+        this(files, product, nativeVersion, manifest, pem, fetch, reload, null, (url, limit) -> fetch.get(url, limit, null), null);
+    }
+
+    HotUpdateManager(File files, String product, String nativeVersion, String manifest, String pem, Fetch fetch, Runnable reload,
+                     Assets builtin, ManifestFetch manifestFetch, String ossManifestBase) {
         this.product = product; this.nativeVersion = nativeVersion; this.manifest = manifest;
+        this.builtin = builtin; this.manifestFetch = manifestFetch; this.ossManifestBase = ossManifestBase;
+        JSONObject meta = null;
+        if (builtin != null) {
+            try (InputStream in = builtin.open("product.json")) { meta = json(readLimited(in, 1024 * 1024)); }
+            catch (Exception ignored) {}
+        }
+        String buildId = null, floor = null;
+        if (meta != null) for (JSONObject part : Arrays.asList(meta, meta.optJSONObject("android"))) {
+            if (part == null) continue;
+            if (buildId == null && !optStr(part, "builtinBuildId", "").trim().isEmpty()) buildId = part.optString("builtinBuildId").trim();
+            String candidate = optStr(part.optJSONObject("builtinMinUiByNative"), nativeVersion, "");
+            if (floor == null && VERSION.matcher(candidate).matches() && compareVersions(candidate, nativeVersion) >= 0) floor = candidate;
+        }
+        builtinBuildId = buildId; builtinFloor = floor;
         this.publicKey = Ed25519Verify.parseSpkiPublicKeyPem(pem); this.fetch = fetch; this.reload = reload;
         File root = new File(files, "hot-update");
         slots = new File(root, "slots"); dataDir = new File(root, "data"); stateFile = new File(root, "state.json");
@@ -117,9 +141,11 @@ final class HotUpdateManager {
         return new File(root, "index.html").isFile() && metadata != null && product.equals(metadata.opt("id"));
     }
     private File slot(JSONObject entry) {
-        if (entry == null || !nativeVersion.equals(entry.optString("nativeVersion"))) return null;
+        if (entry == null || Files.isSymbolicLink(slots.toPath()) || !nativeVersion.equals(entry.optString("nativeVersion"))) return null;
         String version = entry.optString("version"), name = entry.optString("slotDir");
         if (!VERSION.matcher(version).matches() || !name.startsWith("ui-" + version + "-") || name.contains("/")) return null;
+        if ((builtinBuildId != null && !builtinBuildId.equals(entry.optString("builtinBuildId")))
+            || (builtinFloor != null && compareVersions(version, builtinFloor) <= 0)) return null;
         try {
             File file = HotUpdateFiles.child(slots, name);
             return matchesProduct(file) ? file : null;
@@ -131,6 +157,7 @@ final class HotUpdateManager {
     }
 
     private void cleanSlots() {
+        if (Files.isSymbolicLink(slots.toPath())) return;
         Set<String> keep = new HashSet<>();
         for (String key : Arrays.asList("pendingUi", "activeUi", "previousUi")) {
             JSONObject entry = saved.optJSONObject(key);
@@ -326,15 +353,33 @@ final class HotUpdateManager {
     private void check(int ticket, boolean manual) throws Exception {
         String url = manifest + "?product=" + URLEncoder.encode(product, "UTF-8") + "&platform=android&native=" + URLEncoder.encode(nativeVersion, "UTF-8")
             + (manual ? "&_t=" + System.currentTimeMillis() : "");
-        JSONObject m = json(fetch.get(url, 1024 * 1024, null));
-        if (m.optInt("schemaVersion") != 1 || !product.equals(m.opt("product")) || !"android".equals(m.opt("platform")))
-            throw new IOException("更新清单与当前产品不匹配");
-        JSONObject ui = m.optJSONObject("ui"), apk = m.optJSONObject("native"), info = m.optJSONObject("data");
+        List<String> urls = HotUpdateFiles.buildCandidateUrls(url);
+        String host = java.net.URI.create(manifest).getHost();
+        String oss = ossManifestBase;
+        if (oss == null && ("api.prts325.top".equals(host) || "api.arknightsprts.ggff.net".equals(host)))
+            oss = "https://prts-stronghold-hot.oss-cn-hangzhou.aliyuncs.com";
+        if (oss != null) urls.add(1, oss.replaceAll("/+$", "") + "/manifests/" + product + "-android-stable.json"
+            + (manual ? "?_t=" + System.currentTimeMillis() : ""));
+        JSONObject m = null;
+        for (String candidate : urls) {
+            try {
+                m = json(manifestFetch.get(candidate, 1024 * 1024));
+                if (m.optInt("schemaVersion") != 1 || !product.equals(m.opt("product")) || !"android".equals(m.opt("platform")))
+                    throw new IOException("更新清单与当前产品不匹配");
+                break;
+            } catch (Exception failure) {
+                if (candidate.equals(urls.get(urls.size() - 1)) || Thread.currentThread().isInterrupted()) throw failure;
+            }
+        }
+        JSONObject versions = m.optJSONObject("uiByNative");
+        JSONObject ui = versions == null || versions.isNull(nativeVersion) ? m.optJSONObject("ui") : versions.optJSONObject(nativeVersion);
+        JSONObject apk = m.optJSONObject("native"), info = m.optJSONObject("data");
         boolean hasUi = valid(ui, "ui"), hasData = valid(info, "data");
         synchronized (this) {
             if (generation != ticket) return;
             JSONObject staged = saved.optJSONObject("pendingUi");
             String version = uiVersion();
+            if (builtinFloor != null && compareVersions(builtinFloor, version) > 0) version = builtinFloor;
             if (staged != null && compareVersions(staged.getString("version"), version) > 0) version = staged.getString("version");
             availableUi = hasUi && compareVersions(ui.getString("version"), version) > 0 ? ui : null;
             nativeUpdate = null;
@@ -364,23 +409,118 @@ final class HotUpdateManager {
         final JSONObject entry = availableUi;
         if (entry == null || "pending".equals(kind)) return;
         start("downloading", ticket -> {
-            int size = entry.getInt("size");
-            byte[] bytes = payload(entry, count -> progress = (int)(100L * count / size));
+            if (Files.isSymbolicLink(slots.toPath())) throw new IOException("非法补丁目录");
             Files.createDirectories(slots.toPath());
             String version = entry.getString("version");
             File dir = Files.createTempDirectory(slots.toPath(), "ui-" + version + "-" + System.currentTimeMillis() + "-").toFile();
             boolean kept = false;
             try {
-                extractSafeZip(bytes, dir);
+                JSONObject delta = entry.optJSONObject("delta");
+                boolean restored = false;
+                if (valid(delta, "ui-delta") && version.equals(delta.optString("version"))
+                    && entry.getString("minNativeVersion").equals(delta.optString("minNativeVersion"))) {
+                    try {
+                        extractSafeZip(downloadUi(delta), dir);
+                        restoreDelta(dir);
+                        restored = true;
+                    } catch (Exception unusable) {
+                        HotUpdateFiles.removeSlot(dir);
+                        if (dir.exists()) throw new IOException("增量补丁清理失败");
+                        progress = 0;
+                    }
+                }
+                if (!restored) extractSafeZip(downloadUi(entry), dir);
                 synchronized (this) {
                     if (generation != ticket) return;
                     JSONObject pending = new JSONObject().put("version", version).put("nativeVersion", nativeVersion)
                         .put("slotDir", dir.getName()).put("failures", 0);
+                    if (builtinBuildId != null) pending.put("builtinBuildId", builtinBuildId);
                     save(copySaved().put("pendingUi", pending)); kept = true;
                     availableUi = null; status = "ready-to-restart"; cleanSlots();
                 }
             } finally { if (!kept) HotUpdateFiles.removeSlot(dir); }
         });
+    }
+
+    private byte[] downloadUi(JSONObject entry) throws Exception {
+        int size = entry.getInt("size");
+        return payload(entry, count -> progress = (int)(100L * count / size));
+    }
+    private static byte[] readLimited(InputStream in, int limit) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[16384];
+        for (int n; (n = in.read(buffer)) != -1;) {
+            if (n > limit - out.size()) throw new IOException("资源超过大小限制");
+            out.write(buffer, 0, n);
+        }
+        return out.toByteArray();
+    }
+    private static void registerPath(Map<String,String> spellings, String name) throws IOException {
+        String prefix = "";
+        for (String part : name.split("/")) {
+            prefix += "/" + part;
+            String old = spellings.put(prefix.toLowerCase(Locale.ROOT), prefix);
+            if (old != null && !old.equals(prefix)) throw new IOException("补丁路径大小写冲突");
+        }
+    }
+    private void restoreDelta(File dir) throws Exception {
+        String reserved = "__prts_delta_manifest__.json";
+        File manifestFile = HotUpdateFiles.child(dir, reserved);
+        JSONObject delta = read(manifestFile);
+        if (delta == null || !Integer.valueOf(1).equals(delta.opt("schemaVersion")) || !product.equals(delta.opt("product"))) throw new IOException("无效增量清单");
+        JSONArray reuse = delta.getJSONArray("reuseFiles");
+        Files.delete(manifestFile.toPath());
+        Set<String> used = new HashSet<>();
+        used.add(reserved);
+        Map<String,String> spellings = new HashMap<>();
+        long total = 0;
+        int count = reuse.length();
+        try (java.util.stream.Stream<java.nio.file.Path> paths = Files.walk(dir.toPath())) {
+            Iterator<java.nio.file.Path> it = paths.iterator();
+            while (it.hasNext()) {
+                java.nio.file.Path p = it.next();
+                if (p.equals(dir.toPath())) continue;
+                String name = dir.toPath().relativize(p).toString().replace(File.separatorChar, '/');
+                registerPath(spellings, name); used.add(name.toLowerCase(Locale.ROOT));
+                if (Files.isRegularFile(p)) { total += Files.size(p); count++; }
+            }
+        }
+        if (count > 500) throw new IOException("增量补丁文件过多");
+        File[] roots;
+        synchronized (this) { roots = new File[]{slot(saved.optJSONObject("activeUi")), slot(saved.optJSONObject("previousUi"))}; }
+        for (int i = 0; i < reuse.length(); i++) {
+            JSONObject item = reuse.getJSONObject(i);
+            String name = item.getString("path"), hash = item.getString("sha256");
+            File target = HotUpdateFiles.child(dir, name);
+            registerPath(spellings, name);
+            long size = item.getLong("size");
+            if (!(item.get("size") instanceof Number) || item.getDouble("size") != size || size < 0 || size > HotUpdateFiles.LIMIT - total
+                || !used.add(name.toLowerCase(Locale.ROOT)) || !hash.matches("[a-f0-9]{64}")) throw new IOException("无效复用资源");
+            total += size;
+            byte[] bytes = null;
+            for (int source = 0; source <= roots.length; source++) {
+                try {
+                    InputStream stream;
+                    if (source == roots.length) {
+                        if (builtin == null) break;
+                        stream = builtin.open(name);
+                    } else {
+                        if (roots[source] == null) continue;
+                        File f = HotUpdateFiles.child(roots[source], name);
+                        if (!f.isFile() || f.length() != size) continue;
+                        stream = new FileInputStream(f);
+                    }
+                    try (InputStream in = stream) {
+                        byte[] candidate = readLimited(in, (int)size);
+                        String actual = String.format(Locale.ROOT, "%064x", new BigInteger(1, MessageDigest.getInstance("SHA-256").digest(candidate)));
+                        if (candidate.length == size && actual.equals(hash)) { bytes = candidate; break; }
+                    }
+                } catch (IOException unavailable) {}
+            }
+            if (bytes == null) throw new IOException("找不到匹配的复用资源");
+            Files.createDirectories(target.toPath().getParent());
+            Files.write(target.toPath(), bytes, java.nio.file.StandardOpenOption.CREATE_NEW);
+        }
     }
 
     synchronized void openNativeUpdate(Context ctx) {

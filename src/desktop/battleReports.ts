@@ -237,6 +237,18 @@ export interface LanSyncUsbReverseState {
   message: string;
 }
 
+export interface CloudCompanionState {
+  enabled: boolean;
+  status: 'idle' | 'connecting' | 'live' | 'fallback-http' | 'error';
+  transport: 'none' | 'ws' | 'http';
+  roomId: string;
+  keyBase64Url: string;
+  plazaOrigin: string;
+  peerCount: number;
+  lastPushAt: number | null;
+  error: string | null;
+}
+
 export interface LanSyncState {
   enabled: boolean;
   port: number;
@@ -247,12 +259,15 @@ export interface LanSyncState {
   error: string;
   webCompanion?: boolean;
   usbReverse?: LanSyncUsbReverseState;
+  cloudRelay?: CloudCompanionState;
 }
 export interface LanSyncBridge {
   getState(): Promise<LanSyncState>;
   setEnabled(enabled: boolean): Promise<LanSyncState>;
   refreshPin(): Promise<LanSyncState>;
   setupUsbReverse?(): Promise<LanSyncState>;
+  setCloudEnabled?(enabled: boolean): Promise<LanSyncState>;
+  refreshCloudRoom?(): Promise<LanSyncState>;
   syncGuide(guide: {
     bannedCovenants?: string[];
     bannedOperators?: string[];

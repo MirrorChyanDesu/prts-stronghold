@@ -35,3 +35,11 @@ MAX_TOTAL_FREE_EMAILS = "1900"
 WARN_REPORT_THRESHOLD = "3"
 HIDE_REPORT_THRESHOLD = "10"
 SUPER_ADMIN_EMAILS = "qingshihen@gmail.com"
+
+[[durable_objects.bindings]]
+name = "COMPANION_RELAY"
+class_name = "CompanionRelayRoom"
+
+[[migrations]]
+tag = "companion-relay-v1"
+new_sqlite_classes = ["CompanionRelayRoom"]

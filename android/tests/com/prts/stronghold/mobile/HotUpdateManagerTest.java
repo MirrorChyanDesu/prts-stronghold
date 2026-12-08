@@ -2,6 +2,9 @@ package com.prts.stronghold.mobile;
 
 import java.io.*;
 import java.net.SocketTimeoutException;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.*;
@@ -338,11 +341,162 @@ public final class HotUpdateManagerTest {
         }
     }
 
+    private static final class Reply extends HttpURLConnection {
+        final int status;
+        final byte[] body;
+        final int length;
+        final String range, encoding;
+        Reply(URL url, int status, byte[] body, int length, String range, String encoding) {
+            super(url); this.status = status; this.body = body; this.length = length; this.range = range; this.encoding = encoding;
+        }
+        public int getResponseCode() { return status; }
+        public long getContentLengthLong() { return length; }
+        public String getHeaderField(String name) { return name.equalsIgnoreCase("Content-Range") ? range : null; }
+        public String getContentEncoding() { return encoding; }
+        public InputStream getInputStream() { return new ByteArrayInputStream(body); }
+        public void disconnect() {}
+        public boolean usingProxy() { return false; }
+        public void connect() {}
+    }
+    private static void rangeAndGzip() throws Exception {
+        byte[] zip = new byte[81920]; new Random(7).nextBytes(zip);
+        for (String behavior : Arrays.asList("206", "200", "wrong", "limit")) {
+            List<Reply> calls = new ArrayList<>();
+            try {
+                byte[] result = HotUpdateFiles.downloadCandidate("https://github.com/delta.zip", zip.length, null,
+                    System.nanoTime() + 3_000_000_000L, false, url -> {
+                        int attempt = calls.size(), offset = attempt * 100;
+                        Reply response;
+                        if (attempt == 0) response = new Reply(url, 200, Arrays.copyOf(zip, 100), zip.length, null, null);
+                        else if (behavior.equals("200")) response = new Reply(url, 200, zip, zip.length, null, null);
+                        else {
+                            byte[] rest = Arrays.copyOfRange(zip, offset, behavior.equals("limit") ? offset + 100 : zip.length);
+                            String range = "bytes " + (behavior.equals("wrong") ? offset + 1 : offset) + "-81919/81920";
+                            response = new Reply(url, 206, rest, zip.length - offset, range, null);
+                        }
+                        calls.add(response); return response;
+                    });
+                check(Arrays.equals(result, zip) && (behavior.equals("200") || behavior.equals("206")), "resume or restart exact bytes");
+            } catch (IOException expected) {
+                check(behavior.equals("wrong") || behavior.equals("limit"), "invalid range or exhausted retries rejected");
+            }
+            check(calls.size() == (behavior.equals("limit") ? 3 : 2), "at most two range resumes");
+            check(calls.get(0).getRequestProperty("Range") == null && "bytes=100-".equals(calls.get(1).getRequestProperty("Range")),
+                "80 KiB patch resumes at actual offset");
+            for (Reply r : calls) check("identity".equals(r.getRequestProperty("Accept-Encoding")), "patch identity encoding");
+        }
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(compressed)) { gzip.write(new byte[4096]); }
+        for (int limit : Arrays.asList(4096, 1024)) {
+            Reply r = new Reply(new URL("https://github.com/manifest"), 200, compressed.toByteArray(), compressed.size(), null, "gzip");
+            try {
+                byte[] result = HotUpdateFiles.downloadCandidate(r.getURL().toString(), limit, null,
+                    System.nanoTime() + 3_000_000_000L, true, url -> r);
+                check(result.length == 4096 && limit == 4096, "manifest gzip decoded");
+            } catch (HotUpdateFiles.NonRetryableException tooLarge) { check(limit == 1024, "gzip expansion capped"); }
+            check("gzip".equals(r.getRequestProperty("Accept-Encoding")) && r.getRequestProperty("Range") == null, "gzip manifest never ranged");
+        }
+    }
+    private static JSONObject signed(KeyPair pair, byte[] bytes, String kind, String version) throws Exception {
+        String hash = String.format(Locale.ROOT, "%064x", new java.math.BigInteger(1, MessageDigest.getInstance("SHA-256").digest(bytes)));
+        Signature signer = Signature.getInstance("Ed25519");
+        signer.initSign(pair.getPrivate());
+        signer.update(utf(String.join("\n", "prts-hot-update-v1", kind, "fixture", version, "2.4.0", hash, String.valueOf(bytes.length))));
+        return new JSONObject().put("kind", kind).put("version", version).put("minNativeVersion", "2.4.0").put("product", "fixture")
+            .put("url", "https://github.com/" + kind).put("size", bytes.length).put("sha256", hash)
+            .put("signature", Base64.getEncoder().encodeToString(signer.sign()));
+    }
+    private static byte[] archive(Map<String,byte[]> files) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (Map.Entry<String,byte[]> entry : files.entrySet()) {
+                zip.putNextEntry(new ZipEntry(entry.getKey()));
+                zip.write(entry.getValue()); zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
+    }
+    private static void deltaAndManifest(File root) throws Exception {
+        KeyPair pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        String pem = "-----BEGIN PUBLIC KEY-----\n" + Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()) + "\n-----END PUBLIC KEY-----";
+        JSONObject metadata = new JSONObject().put("android", new JSONObject().put("builtinBuildId", "buildA")
+            .put("builtinMinUiByNative", new JSONObject().put("2.4.0", "2.4.0-p1")));
+        byte[] asset = utf("shared asset");
+        String hash = String.format("%064x", new java.math.BigInteger(1, MessageDigest.getInstance("SHA-256").digest(asset)));
+        for (String fault : Arrays.asList("", "hash", "traversal", "duplicate", "size", "missing")) {
+            File base = new File(root, "case-" + fault);
+            Map<String,byte[]> core = new LinkedHashMap<>();
+            core.put("index.html", utf("delta")); core.put("product.json", utf("{\"id\":\"fixture\"}"));
+            JSONArray reuse = new JSONArray();
+            for (String name : Arrays.asList("active", "previous", "builtin")) {
+                JSONObject item = new JSONObject().put("path", name).put("size", asset.length).put("sha256", hash);
+                if (name.equals("builtin")) {
+                    if (fault.equals("hash")) item.put("sha256", hash.replaceFirst(".", hash.startsWith("0") ? "1" : "0"));
+                    if (fault.equals("traversal")) item.put("path", "../asset");
+                    if (fault.equals("duplicate")) item.put("path", "ACTIVE");
+                    if (fault.equals("size")) item.put("size", HotUpdateFiles.LIMIT);
+                    if (fault.equals("missing")) item.put("path", "absent");
+                }
+                reuse.put(item);
+            }
+            Map<String,byte[]> changed = new LinkedHashMap<>(core);
+            changed.put("__prts_delta_manifest__.json", utf(new JSONObject().put("product", "fixture").put("schemaVersion", 1)
+                .put("reuseFiles", reuse).toString()));
+            byte[] delta = archive(changed);
+            for (String name : Arrays.asList("active", "previous", "builtin")) core.put(name, asset);
+            byte[] full = archive(core);
+            JSONObject saved = new JSONObject();
+            for (String slot : Arrays.asList("active", "previous")) {
+                String version = slot.equals("active") ? "2.4.0-p3" : "2.4.0-p2";
+                String dirName = "ui-" + version + "-test";
+                File dir = new File(base, "hot-update/slots/" + dirName);
+                dir.mkdirs();
+                for (String name : Arrays.asList("index.html", "product.json", slot)) Files.write(new File(dir, name).toPath(), core.get(name));
+                saved.put(slot + "Ui", new JSONObject().put("nativeVersion", "2.4.0").put("version", version).put("slotDir", dirName).put("builtinBuildId", "buildA"));
+            }
+            Files.write(new File(base, "hot-update/state.json").toPath(), utf(saved.toString()));
+            JSONObject ui = signed(pair, full, "ui", "2.4.0-p4").put("delta", signed(pair, delta, "ui-delta", "2.4.0-p4"));
+            JSONObject manifest = new JSONObject().put("schemaVersion", 1).put("product", "fixture").put("platform", "android")
+                .put("ui", JSONObject.NULL).put("uiByNative", new JSONObject().put("2.4.0", ui));
+            List<String> stages = new ArrayList<>(), urls = new ArrayList<>();
+            HotUpdateManager.Assets assets = name -> {
+                if (name.equals("product.json")) return new ByteArrayInputStream(utf(metadata.toString()));
+                if (name.equals("builtin")) return new ByteArrayInputStream(asset);
+                throw new FileNotFoundException(name);
+            };
+            HotUpdateManager.ManifestFetch fetchManifest = (url, limit) -> {
+                urls.add(url);
+                if (url.startsWith("https://api.prts325.top") || (url.contains("/manifests/") && fault.equals("missing"))) throw new IOException("HTTP 403");
+                return utf(manifest.toString());
+            };
+            HotUpdateManager.Fetch fetch = (url, limit, progress) -> {
+                stages.add(url); return url.endsWith("ui-delta") ? delta : full;
+            };
+            String api = "https://api.prts325.top/v1/manifest.json";
+            HotUpdateManager m = new HotUpdateManager(base, "fixture", "2.4.0", api, pem, fetch, () -> {}, assets, fetchManifest, null);
+            stage(m);
+            check(urls.get(1).endsWith("/manifests/fixture-android-stable.json"), "OSS is second manifest source");
+            if (fault.equals("missing")) check(urls.get(2).startsWith("https://api.arknightsprts.ggff.net"), "legacy API follows OSS failure");
+            check(stages.size() == (fault.isEmpty() ? 1 : 2) && stages.get(0).endsWith("ui-delta"), "delta or full fallback " + fault);
+            m.applyPendingAndReload(); m.confirmHealthy();
+            for (String name : Arrays.asList("active", "previous", "builtin"))
+                check(Arrays.equals(asset, Files.readAllBytes(new File(m.currentSlot(), name).toPath())), "assembled slot contains " + name);
+            check(!new File(m.currentSlot(), "__prts_delta_manifest__.json").exists(), "internal manifest removed");
+            metadata.getJSONObject("android").put("builtinBuildId", "buildB").getJSONObject("builtinMinUiByNative").put("2.4.0", "2.4.0-p4");
+            HotUpdateManager rebuilt = new HotUpdateManager(base, "fixture", "2.4.0", api, pem, fetch, () -> {}, assets, fetchManifest, null);
+            rebuilt.checkForUpdates();
+            check("builtin".equals(state(rebuilt).getString("activeKind")) && settled(rebuilt).isNull("availableUi"), "rebuild clears old slots and applies floor");
+            metadata.getJSONObject("android").put("builtinBuildId", "buildA").getJSONObject("builtinMinUiByNative").put("2.4.0", "2.4.0-p1");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         File root = Files.createTempDirectory("hot-update-tests-").toFile();
         try {
             signatures();
             downloadRetries();
+            rangeAndGzip();
+            deltaAndManifest(new File(root, "delta"));
             explicitNullManifestFields(new File(root, "explicit-null"));
             mirrorUrlsFallbackAndValidation(new File(root, "mirrors"));
             check(HotUpdateManager.compareVersions("2.4.0", "2.2.3") > 0 && HotUpdateManager.compareVersions("2.2.3", "2.2.0") > 0, "rollout ordering");

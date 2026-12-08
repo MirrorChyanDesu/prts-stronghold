@@ -5,6 +5,83 @@ const os = require('node:os');
 const path = require('node:path');
 const { PassThrough } = require('node:stream');
 const test = require('node:test');
+const { createCloudRoomCredentials, encryptCompanionFrame, decryptCompanionFrame } = require('../electron/companion-crypto.cjs');
+
+test('PRTSCP01 authenticates room and header and interoperates with the mobile WebCrypto decoder', async () => {
+  const { decryptCompanionFrameWeb } = await import('../src/mobile/cloudCompanionCrypto.ts');
+  const creds = createCloudRoomCredentials();
+  assert.match(creds.roomId, /^[a-f0-9]{32}$/);
+  assert.match(creds.hostToken, /^[a-f0-9]{32}$/);
+  assert.match(creds.keyBase64Url, /^[A-Za-z0-9_-]{43}$/);
+  for (const [i, snapshot] of [{ ok: true }, { guide: '中文'.repeat(10000) }].entries()) {
+    const frame = encryptCompanionFrame({ ...creds, frameSeq: i + 1, snapshot });
+    assert.equal(frame.toString('ascii', 0, 8), 'PRTSCP01');
+    assert.deepEqual(frame.subarray(16, 20), creds.noncePrefix);
+    assert.deepEqual(frame.subarray(8, 16), frame.subarray(20, 28));
+    assert.deepEqual(await decryptCompanionFrameWeb(frame, creds.roomId, creds.keyBase64Url), { frameSeq: i + 1, payload: snapshot });
+    assert.deepEqual(decryptCompanionFrame({ ...creds, frame }), snapshot);
+    assert.throws(() => decryptCompanionFrame({ ...creds, frame, roomId: '0'.repeat(32) }));
+    frame[frame.length - 1] ^= 1;
+    assert.throws(() => decryptCompanionFrame({ ...creds, frame }));
+  }
+  const snapshot = { guide: 'current', report: { match: 4, rounds: { 1: 'x'.repeat(600000), 2: { hp: 4 } } } };
+  const frame = encryptCompanionFrame({ ...creds, frameSeq: 3, snapshot });
+  assert.ok(frame.length <= 32768);
+  assert.deepEqual(decryptCompanionFrame({ ...creds, frame }), { guide: 'current', report: { match: 4, rounds: { 2: { hp: 4 } } } });
+  assert.equal(snapshot.report.rounds[1].length, 600000);
+});
+
+test('cloud IPC pushes encrypted snapshots over WS, coalesces updates, falls back to HTTP and rotates credentials', async t => {
+  const main = { isDestroyed: () => false, webContents: { mainFrame: { url: 'prts://app/' }, send() {} } };
+  const sender = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  const handlers = new Map(), sockets = [], requests = [];
+  class Socket extends EventTarget {
+    frames = [];
+    send(bytes) { this.frames.push(bytes); }
+    close() { this.closed = true; }
+  }
+  const service = installLanSync({ mainWindow: main, product: { id: 'stronghold', name: 'unit' },
+    ipcMain: { handle: (k, v) => handlers.set(k, v), removeHandler: k => handlers.delete(k) },
+    options: { cloudApiBases: ['https://relay.example'], cloudPlazaOrigin: 'https://plaza.example',
+      cloudWebSocketFactory(url) { const s = new Socket(); sockets.push({ s, url }); return s; },
+      async cloudFetchImpl(url, init) { requests.push({ url, init }); return new Response(null, { headers: { 'X-PRTS-Peer-Count': '1' } }); } } });
+  t.after(() => service.dispose());
+  const enable = handlers.get('lan-sync-cloud-enable'), refresh = handlers.get('lan-sync-cloud-refresh');
+  assert.throws(() => enable({}, true), /Forbidden/);
+  assert.throws(() => refresh({}), /Forbidden/);
+  const { cloudRelay: first } = enable(sender, true);
+  assert.equal(first.status, 'connecting');
+  assert.equal(first.plazaOrigin, 'https://plaza.example');
+  const { s, url } = sockets[0];
+  assert.equal(new URL(url).protocol, 'wss:');
+  s.dispatchEvent(new Event('open'));
+  s.dispatchEvent(new MessageEvent('message', { data: '{"type":"peers","peerCount":2}' }));
+  assert.equal(service.getState().cloudRelay.peerCount, 2);
+  const waitFor = async fn => {
+    const deadline = Date.now() + 4500;
+    while (!fn() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(fn());
+  };
+  await waitFor(() => s.frames.length === 1);
+  for (const round of [3, 4, 5]) service.updateGuideState({ currentRound: round });
+  await waitFor(() => s.frames.length === 2);
+  const key = Buffer.from(first.keyBase64Url, 'base64url');
+  assert.equal(decryptCompanionFrame({ roomId: first.roomId, keyBytes: key, frame: s.frames[1] }).guide.currentRound, 5);
+  s.dispatchEvent(new Event('close'));
+  await waitFor(() => requests.length === 1);
+  assert.equal(requests[0].init.headers['X-PRTS-Host-Token'], new URL(url).searchParams.get('token'));
+  assert.equal(requests[0].init.body.readBigUInt64BE(8), 3n);
+  assert.equal(service.getState().cloudRelay.transport, 'http');
+  const second = refresh(sender).cloudRelay;
+  assert.notEqual(second.roomId, first.roomId);
+  assert.notEqual(second.keyBase64Url, first.keyBase64Url);
+  await waitFor(() => requests.some(r => r.url.pathname.includes(second.roomId) && r.url.pathname.endsWith('/frame')));
+  assert.equal(service.getState().cloudRelay.status, 'fallback-http');
+  assert.equal(enable(sender, false).cloudRelay.enabled, false);
+  service.dispose();
+  assert.equal(handlers.size, 0);
+  assert.ok(sockets.every(({ s }) => s.closed));
+});
 
 const {
   diagnosticsDialogTitle,
