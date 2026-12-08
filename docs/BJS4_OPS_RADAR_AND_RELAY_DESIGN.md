@@ -66,9 +66,9 @@ flowchart LR
    - 将候选帖的「只看楼主文字 + 最多 2 张站位/结算截图」连同仓库活跃序列（`seq1`）标准干员/策略家/盟约/装备白名单发给多模态模型（可复用同机已通的 LLM 接口）：
      - 还原标准干员 ID（自动把 `ew`→维什戴尔、`老鲤`→老鲤等黑话对齐标准 ID）、策略家、核心装备与前/中/后期过渡思路；
      - 与现网活跃 `seq1` 阵容库计算「策略家 + 盟约 + 终盘核心干员骨架」加权重合度：重合度 `≥ 58%` 标为 `[同体系变体]`，`< 58%` 高亮标为 **`[新体系候选]`**，同时严格校验发帖时间戳与序列标识杜绝历史 `seq0` 老帖串池。
-3. **L3 大肥鲸推送待审卡 → `03｜阵容采编` 一键强校验入库**：
-   - 服务器把筛出的候选草稿写入 `/opt/prts-ops/radar/candidates/YYYY-MM-DD.json`，并由大肥鲸发一条精简摘要卡到你 QQ（含来源、热度、体系概括、原帖链接与候选编号）；
-   - 你看中某套后，在 `03｜阵容采编` 说一句“入库今日候选 #1”，由 `03` 拉取草稿跑完本地强校验四件套（`getActiveSeasonCatalog` → `computeLineupAlliances` → `validLineup` → `workshopLineupToMetaCompGuide`）并以 D1 服务端时间戳安全写库。
+3. **L3 大肥鲸推送早报 → 发送「确定」触发 `03｜阵容采编` 免挑拣全自动精筛优化入库**：
+   - 服务器把筛出的候选草稿（含森空岛完整阶段配置、贴吧/NGA 只看楼主多楼层全文与高清图链）写入 `/opt/prts-ops/radar/candidates/YYYY-MM-DD.json`，每日 `08:30` 由大肥鲸发精简早报卡到你 QQ；
+   - **全程免人工筛稿**：你无需逐条点开挑拣编号，只需在 T3（`01｜总控` 或 `03｜阵容采编`）直接发一句 **「确定」**，`03` 即通过 `prts-ops candidates-pending` 自动拉取全部未审候选，由 AI 深度剔除灌水/重复帖、融合跨源细节补全优化 15 回合三阶段运营节奏，过完本地强校验四件套（`getActiveSeasonCatalog` → `computeLineupAlliances` → `validLineup` → `workshopLineupToMetaCompGuide`）后以 D1 服务端时间戳直推上线，并调用 `prts-ops candidates-resolve` 将已入库（`imported`）与已淘汰（`rejected`）条目同步归档防重。
 
 ---
 
