@@ -89,24 +89,24 @@ npm run build
 
 ## 4. 当前状态快照（六线分区看板 · 滚动覆写）
 
-- **最后更新**：2026-12-08 10:12（`05` 已完成公网网页广场 **`570b5b16`** 部署与公开正式端四端 **`3.0.1-p5`** OSS + KV 双源热更放量，全量通过国内 EdgeOne `--noproxy` 无参直连与双源实包 SHA-256 校验；终态源码基线 **`f0a409d`**；隔夜 12 轮全端盲测详报见 [MORNING_BLIND_QA_REPORT.md](MORNING_BLIND_QA_REPORT.md)）
-- **同步基线与测试结果**：`origin/main` 实时同步（`0` 超前/`0` 落后）；`$env:PRTS_REQUIRE_JAVA_TESTS='1'; npm test` + `cloudflare/worker.test.mjs` 共 **`665/665`** 全绿（`tsc --noEmit` + TS `354` + Node `189` + Python `83` + Android Java `9` + Worker `30`），三端构建通过且 `dist/` 停留在 `stronghold`
+- **最后更新**：2026-12-08 11:23（`05` 已部署公网网页广场 **`623237c3`** 含 `df3281b` 首屏下方赞助鸣谢无缝跑马灯；10:12 已完成公开正式端四端 **`3.0.1-p5`** OSS + KV 双源热更放量并过国内 EdgeOne `--noproxy` 无参直连校验；隔夜 12 轮全端盲测详报见 [MORNING_BLIND_QA_REPORT.md](MORNING_BLIND_QA_REPORT.md)）
+- **同步基线与测试结果**：`origin/main` 实时同步（`0` 超前/`0` 落后）；`$env:PRTS_REQUIRE_JAVA_TESTS='1'; npm test` + `cloudflare/worker.test.mjs` 全绿，三端构建通过且 `dist/` 停留在 `stronghold`
 - **六条常驻专线生产实时态**：
   - **① `01｜总控 & 四端客户端`（阿里云 OSS `prts-stronghold-hot` + Cloudflare KV `stable` 双源现网基线）**：
     - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-w`，`6,958,094 B`，已过 OSS/KV/EdgeOne 直连验包）｜ `3.1.2` → **`3.1.2-p28`**（`hot-312-p28-w`，`6,958,116 B`）
     - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-a`，`6,958,094 B`，已过 OSS/KV/EdgeOne 直连验包）
     - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-lite-w`，`6,585,455 B`，已过 OSS/KV/EdgeOne 直连验包）｜ `3.1.2` → **`3.1.2-p26`**（`hot-312-p26-lite-w`，`6,585,496 B`）
     - `telemetry/android`：`3.0.0` → `3.0.0-p6` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-lite-a`，`6,585,455 B`，已过 OSS/KV/EdgeOne 直连验包）
-  - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；`prts-stronghold-api` Version **`9baaa3d2`**；`https://plaza.prts325.top` 已部署 Version **`570b5b16`**（`plaza-DsZnw8RD.js`，含收藏防回弹、切页 5.1× 提速与留言板/评论/畸形 URL/剪贴板容错，回源与静态资源验收通过）。
+  - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；`prts-stronghold-api` Version **`9baaa3d2`**；`https://plaza.prts325.top` 已部署 Version **`623237c3`**（`df3281b` / `plaza-18ReZi5R.js` + `plaza-4kDtIQrx.css`，含首屏下方赞助鸣谢无缝跑马灯与 4 档分档流光特效，回源与静态资源验收通过）。
   - **③ `03｜阵容采编 & 图鉴运营`（直推豁免）**：生产 D1（`prts-stronghold-db`）活跃「序列 I」**76 套**（68 套 `@官方` + 8 套社区）+ 归档「序列 0」40 套物理隔离。
   - **④ `04｜用户工单 & 社区反馈`（纯答疑直推 / 版本联动进 `05`）**：当前生产库未结工单为 **`0` 条**。
   - **⑤ `05｜发布总闸 & 集中推送`（待推批次池 · 跨机保留待用户在 `05` 拍板）**：
-    - 公开热更与网页广场待推池已于 12-08 10:12 **全部清零上线**（`plaza` `570b5b16` + 公开四端 `3.0.1-p5`，`3.0.0` / `3.1.2` 原样锁死）；
+    - 公开热更与网页广场待推池已于 12-08 11:23 **全部清零上线**（`plaza` `623237c3` + 公开四端 `3.0.1-p5`，`3.0.0` / `3.1.2` 原样锁死）；
     - `[涉原生底壳·仅 3.1.2 测试 · 需公司重编 3.1.2 EXE 生效]`：`860b3c4`..`f0a409d` 中 `electron/*.cjs` 主进程修复（HUD 悬浮窗消失 6 层根治、全模块冷态→热路径 `0` 同步 FS、`report-store` 异步迁移并发追平、`lan-sync` 换码清限流与 256 上限、全 IPC/监听 `dispose()` 100% 归零；需由 `01` 运行 `scripts/build-windows.ps1` 重打 `release/test-3.1.2/` EXE 生效）。
   - **⑥ `06｜需求预演 & 产品想法`**：[HUD_RIBBON_V2_DESIGN.md](HUD_RIBBON_V2_DESIGN.md) v9 已完成实装；本夜 HUD 2.0 响应式窄条防裁切、`'screen-saver'` 置顶防消失与混合 DPI 0px 漂移与该规格 **100% 兼容增强无冲突**，沙盒空闲待接新议题。
 - **隔夜核心进展（12-08 01:53 ~ 07:00）**：
   - **HUD 悬浮窗消失 P0 根治（`860b3c4`）**：真机双屏异 DPI（`1.25× ↔ 2.0×`）连点/跨屏迁移/隐身恢复/崩溃熔断 10 轮实测 **`0 px` 漂移**、`dispose()` IPC `16 → 0`。
   - **12 轮纯 Gemini 4 全端盲测清零（`c0194b7`..`f0a409d`）**：36/36 子代理 0% Claude 调用，R10→R11→R12 达成 **`0 P0 / 0 P1 / 0 高优 P2`**（R12B/R12C 达 `0/0/0/0`），90s 浸泡主进程堆增 `0.00 MB`、四端 300 包洪峰 `0` 长帧 `DOM Delta = 0`。
 - **下一步待办**：
-  1. **测试底壳重编实测**：公开四端 `3.0.1-p5` 与网页广场 `570b5b16` 已放量上线；按需在 `01` 重打 `3.1.2` 便携 EXE 实测 `electron/*.cjs` 主进程修复（纯前端修复已随 `3.1.2-p28`/`p26` 在现有测试壳直检生效）。
+  1. **测试底壳重编实测**：公开四端 `3.0.1-p5` 与网页广场 `623237c3` 已放量上线；按需在 `01` 重打 `3.1.2` 便携 EXE 实测 `electron/*.cjs` 主进程修复（纯前端修复已随 `3.1.2-p28`/`p26` 在现有测试壳直检生效）。
   2. **周期与账户维护**：EdgeOne 个人版 **`2027-01-03`** 到期前续费；待 **`2027-01-30`** 转入国内办理 `prts325.top` ICP 备案；结清阿里云深圳旧桶 `¥ -0.01` 欠费；`self-retrospective` 当前 `iteration_count = 7`（下次瘦身专场 `12`）。
