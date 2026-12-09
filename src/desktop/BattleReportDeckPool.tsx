@@ -108,7 +108,7 @@ function ProbGauge({ prob, label, sub, chart }: { prob: number; label: string; s
         <text x="42" y="40.5" textAnchor="middle" fill={chart.labelStrong} fontSize="13.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
           {fmtPct(prob)}
         </text>
-        <text x="42" y="53" textAnchor="middle" fill={chart.labelMuted} fontSize="8.5" fontFamily={PRTS_FONT_SANS}>
+        <text x="42" y="53" textAnchor="middle" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_SANS}>
           {sub}
         </text>
       </svg>

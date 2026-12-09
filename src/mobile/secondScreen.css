@@ -2096,7 +2096,7 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
 /* Portrait / narrow fallback viewport (<= 540px, incl. 390x844 std & xl): zero clipping for Telemetry, Boss & Rounds */
 @container msstage (max-width: 540px) {
   .ms-root .ms-body {
-    padding: 7px 8px 12px;
+    padding: 7px max(8px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
   }
   .ms-root .ms-tab-pane,
   .ms-root .ms-embed-shell.d-report-shell {

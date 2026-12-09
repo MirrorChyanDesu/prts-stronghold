@@ -240,7 +240,18 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
       return;
     }
     const vpHeight = vp.clientHeight;
-    if (vpHeight <= 0) return;
+    if (vpHeight <= 0) {
+      const parentH = vp.parentElement?.clientHeight ?? 0;
+      if (parentH > 0 && vp.clientWidth > 0) {
+        const fontScale = document.documentElement.dataset.fontScale || 'std';
+        const zeroKey = `0|${fontScale}|${loadoutListSignature}`;
+        if (force || zeroKey !== lastMeasuredKeyRef.current) {
+          lastMeasuredKeyRef.current = zeroKey;
+          setVisibleLoadoutCount(prev => (prev === 0 ? prev : 0));
+        }
+      }
+      return;
+    }
     const fontScale = document.documentElement.dataset.fontScale || 'std';
     const measureKey = `${vpHeight}|${fontScale}|${loadoutListSignature}`;
     if (!force && measureKey === lastMeasuredKeyRef.current) return;

@@ -211,12 +211,15 @@ function BossContributionDonut({
   centerSub: string;
   chart: ThemeChartPalette;
 }) {
+  const { factor: fontScale } = useChartFontScale();
   const total = slices.reduce((s, d) => s + d.value, 0);
   const r = 47;
   const strokeWidth = 9;
   const circ = 2 * Math.PI * r;
   const valueLen = centerValue.length;
-  const centerFontSize = valueLen <= 5 ? 15 : valueLen <= 7 ? 13 : valueLen <= 8 ? 11.5 : 10.5;
+  const baseCenterFont = valueLen <= 5 ? 15 : valueLen <= 7 ? 13 : valueLen <= 8 ? 11.5 : 10.5;
+  const centerFontSize = Math.round(baseCenterFont * Math.min(1.12, fontScale) * 10) / 10;
+  const centerSubFontSize = Math.round(10.5 * Math.min(1.18, fontScale) * 10) / 10;
   let offset = 0;
 
   return (
@@ -250,7 +253,7 @@ function BossContributionDonut({
       <text x="60" y="57" textAnchor="middle" fill={chart.labelStrong} fontSize={centerFontSize} fontWeight="700" fontFamily={PRTS_FONT_NUM}>
         {centerValue}
       </text>
-      <text x="60" y="71" textAnchor="middle" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_SANS}>
+      <text x="60" y="71.5" textAnchor="middle" fill={chart.labelMuted} fontSize={centerSubFontSize} fontFamily={PRTS_FONT_SANS}>
         {centerSub}
       </text>
     </svg>

@@ -429,7 +429,11 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-tier-chip,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-bars {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-bars,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-boss-axis-ticks small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-pool-card-foot small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-pool-cmp-scale small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-pool-cmp-row small {
   font-size: 11.5px;
 }
 
@@ -1027,7 +1031,11 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d
 }
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-tier-chip,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-bars {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-bars,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-boss-axis-ticks small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-pool-card-foot small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-pool-cmp-scale small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-pool-cmp-row small {
   font-size: 12.5px;
 }
 
@@ -1254,6 +1262,12 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-rou
   }
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-field-ops .ak-operator-card {
     min-height: 76px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-guide-preview-host .d-field-ops {
+    grid-auto-rows: minmax(66px, auto);
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-guide-preview-host .d-field-ops .ak-operator-card {
+    min-height: 66px;
   }
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tactical-brief {
     min-height: 0;

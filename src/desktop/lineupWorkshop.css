@@ -3942,6 +3942,38 @@
   height: 100%;
 }
 
+@media (max-height: 760px) {
+  html .desktop-dialog:has(.w-guide-preview-host) {
+    height: min(880px, 98vh);
+    max-height: 98vh;
+  }
+  html .desktop-dialog:has(.w-guide-preview-host) .d-dialog-header {
+    padding: 3px 10px;
+  }
+  html .desktop-dialog:has(.w-guide-preview-host) .d-dialog-header h2 {
+    font-size: 13px;
+  }
+  html .desktop-dialog:has(.w-guide-preview-host) .d-dialog-content {
+    padding: 4px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .w-guide-preview-host .d-guide {
+    grid-template-rows: minmax(42px, auto) minmax(0, 1fr) minmax(36px, auto);
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .w-guide-preview-host .d-guide-header {
+    padding: 4px 10px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .w-guide-preview-host .d-phase-header {
+    padding: 4px 12px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .w-guide-preview-host .d-phase-body {
+    padding: 6px 12px;
+    gap: 5px;
+  }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .w-guide-preview-host .d-round-foot {
+    padding: 4px 10px;
+  }
+}
+
 .w-modal-stack {
   display: flex;
   flex-direction: column;
