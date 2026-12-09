@@ -1,8 +1,8 @@
 // 青逝痕 Tenkinoko 制作
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, CheckCheck, ChevronDown, ChevronRight, CircleHelp, Clock3, Info, Repeat, ShieldAlert, ShieldCheck, ShieldOff, Skull } from 'lucide-react';
-import { REPORT_SEATS, confirmedCurrent, groupEnemyOutcomes, roundMetrics, visibleSpawnRows, waveOwner, type BattleReport,
-  type BattleRound, type EnemyOutcome, type ReportRoundFilter } from './battleReportData';
+import { REPORT_SEATS, confirmedCurrent, groupEnemyOutcomes, roundMetrics, visibleSpawnRows, waveOwner, type BattlePrepPace, type BattleReport,
+  type BattleRound, type EnemyOutcome, type PrepPaceSeatStat, type ReportRoundFilter, type ReportSeat } from './battleReportData';
 import { isSeatEliminatedInRound, laneKinds, laneLeaks, metricText, roundDisplayEnemies, roundOutcome, roundTeamKinds, sumMetrics, type LaneMetric } from './battleRoundOutcome';
 import { seatDisplayText, seatName } from './BattleReportPanels';
 import { batchName, EnemyLabel, SpawnRounds } from './BattleReportSpawns';
@@ -547,6 +547,111 @@ export function WaveDetails({ report, round, seat = report.self, live = false }:
   </section>;
 }
 
+function PrepPaceReviewPanel({
+  report,
+  prepPace,
+}: {
+  report: BattleReport;
+  prepPace: BattlePrepPace;
+}) {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    setOpen(false);
+  }, [report.match]);
+
+  const rows = REPORT_SEATS
+    .map((s): { seat: ReportSeat; stat: PrepPaceSeatStat } | null => {
+      const stat = prepPace.seats[s];
+      return stat ? { seat: s, stat } : null;
+    })
+    .filter((item): item is { seat: ReportSeat; stat: PrepPaceSeatStat } => item !== null)
+    .sort((a, b) =>
+      b.stat.soloWaitSec - a.stat.soloWaitSec
+      || b.stat.lastReadyCount - a.stat.lastReadyCount
+      || a.seat - b.seat,
+    );
+
+  if (rows.length === 0) return null;
+
+  const totalSolo = Math.max(0, prepPace.totalSoloWaitSec);
+  const topBottleneck = rows.find(r => r.stat.soloWaitSec > 0) ?? null;
+  const maxSoloWait = Math.max(0.1, ...rows.map(r => r.stat.soloWaitSec));
+
+  const summaryText = totalSolo > 0 && topBottleneck
+    ? `// 整备节奏复盘 · 3等1累计 ${totalSolo.toFixed(1)}s · 主要卡点 ${seatDisplayText(topBottleneck.seat, report)}（${topBottleneck.stat.soloWaitSec.toFixed(1)}s）`
+    : '// 整备节奏复盘 · 全队同步就绪（0.0s 独等）';
+
+  return (
+    <section
+      className="d-prep-pace-panel"
+      data-testid="prep-pace-panel"
+      data-open={open ? 'true' : 'false'}
+      aria-label="整备节奏复盘"
+    >
+      <div className="d-prep-pace-bar">
+        <span className="d-prep-pace-summary" title={summaryText}>{summaryText}</span>
+        <button
+          type="button"
+          className="d-prep-pace-toggle"
+          data-testid="prep-pace-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen(v => !v)}
+        >
+          {open ? '收起明细 ▴' : '展开明细 ▾'}
+        </button>
+      </div>
+
+      {open && (
+        <div className="d-prep-pace-table-wrap" data-testid="prep-pace-table">
+          <table className="d-prep-pace-table">
+            <thead>
+              <tr>
+                <th>席位</th>
+                <th>3等1独等全队</th>
+                <th>最后就绪 / 超时未点</th>
+                <th>取消准备</th>
+                <th>均耗时</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ seat, stat }) => {
+                const isSelf = seat === report.self;
+                const barPct = stat.soloWaitSec > 0
+                  ? Math.max(4, Math.min(100, (stat.soloWaitSec / maxSoloWait) * 100))
+                  : 0;
+                const lastReadyText = stat.timeoutCount > 0
+                  ? `${stat.lastReadyCount}次 (含超时${stat.timeoutCount}次)`
+                  : `${stat.lastReadyCount}次`;
+                return (
+                  <tr key={seat} className={isSelf ? 'is-self' : undefined} data-seat={seat}>
+                    <td className="is-seat">
+                      <span className="d-prep-pace-seat-name">
+                        {seatDisplayText(seat, report)}{isSelf ? '（我）' : ''}
+                      </span>
+                    </td>
+                    <td className="is-solo">
+                      <div className="d-prep-pace-solo-cell">
+                        <span className="d-prep-pace-solo-num">{stat.soloWaitSec.toFixed(1)}s</span>
+                        <span className="d-prep-pace-bar-track" aria-hidden="true">
+                          {barPct > 0 && <i className="d-prep-pace-bar-fill" style={{ width: `${barPct.toFixed(1)}%` }} />}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="is-num">{lastReadyText}</td>
+                    <td className="is-num">{stat.cancelCount}次</td>
+                    <td className="is-num">{stat.avgReadySec.toFixed(1)}s</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function RoundMatrix({ report, seat = report?.self ?? null, live = false, onPreview, theme }: {
   report?: BattleReport; seat?: number | null; live?: boolean; onPreview(): void; theme?: DesktopThemeId | string | null;
 }) {
@@ -595,7 +700,12 @@ export function RoundMatrix({ report, seat = report?.self ?? null, live = false,
     const highest = rows.at(-1)?.number ?? 0;
     for (let n = 1; n < highest; n++) if (!present.has(n)) missingRounds.push(n);
 
-    content = <div className="d-report-workbench" data-compact={compact}>
+    const showPrepPace = !solo && Boolean(report.prepPace && report.prepPace.validRounds > 0);
+    content = <>
+      {showPrepPace && report.prepPace && (
+        <PrepPaceReviewPanel report={report} prepPace={report.prepPace} />
+      )}
+      <div className="d-report-workbench" data-compact={compact}>
       <section className="d-round-master" aria-label="回合记录">
         <header className="d-report-heading"><h2>{solo ? '单兵承压记录' : '回合记录'} <small>{rows.length}</small></h2>
           <button className="d-button d-small" type="button" onClick={() => choose('all')} aria-pressed={selection === 'all'}>全局累计</button></header>
@@ -664,7 +774,8 @@ export function RoundMatrix({ report, seat = report?.self ?? null, live = false,
         })}
       </section>
       {!compact && detail}
-    </div>;
+    </div>
+    </>;
   }
   return <div ref={host}>{content}</div>;
 }

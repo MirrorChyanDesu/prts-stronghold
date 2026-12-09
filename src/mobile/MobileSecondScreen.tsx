@@ -50,6 +50,7 @@ import { BattleReportTelemetry, CompactOperatorBadge } from '../desktop/BattleRe
 import { EquipIcon } from '../desktop/EquipIcon';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode } from '../desktop/combatTelemetry';
 import { formatCovenantChipLabel, formatCovenantChipTitle, visibleSeatCovenants } from '../desktop/covenantBonds';
+import { computeMobilePrepReadyState, computePrepReadyState } from '../desktop/hudTelemetryViewModel';
 import { formatModuleBadgeLabel, resolveUniequipModule } from '../data/uniequipModuleMap';
 import { formatMobileBondLabel, formatMobileBondTitle, visibleMobileBonds } from './MobileCapturePanel';
 import { useDesktopTheme } from '../desktop/desktopTheme';
@@ -426,6 +427,12 @@ export function MobileSecondScreen({
     : PRODUCT_BRAND.name;
   const isReconnecting = lan.status === 'reconnecting';
   const reportEnded = Boolean(lan.payload?.reportEnded);
+  const isLiveSecondScreen = Boolean(report && !reportEnded && lan.status === 'connected');
+  const prepReady = useMemo(() => {
+    if (!isLiveSecondScreen) return null;
+    return computePrepReadyState(report, { live: true })
+      ?? computeMobilePrepReadyState(mobileCapture, { live: true });
+  }, [isLiveSecondScreen, mobileCapture, report]);
   const statusText = isReconnecting
     ? '重连中…'
     : !report
@@ -789,12 +796,25 @@ export function MobileSecondScreen({
                   <section className="ms-card">
                     <header className="ms-card-head">
                       <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>{solo ? '单兵实时态势' : '四席实时态势'}</span>
-                      <small>{report.rounds.length} 回合已录</small>
+                      <span className="ms-head-right">
+                        {prepReady && (
+                          <span
+                            className="ms-prep-progress"
+                            data-testid="ms-prep-summary"
+                            data-solo={prepReady.soloBottleneckSeat !== null ? 'true' : undefined}
+                          >
+                            准备进度 {prepReady.readyCount}/{prepReady.aliveCount}
+                            {prepReady.soloBottleneckSeat !== null ? ` · ${prepReady.soloBottleneckSeat}席未准备` : ''}
+                          </span>
+                        )}
+                        <small>{report.rounds.length} 回合已录</small>
+                      </span>
                     </header>
                     <div className="ms-seat-list">
                       {seatSummaries.map(({ seat, elim, hp, lineup, leaks, assists }) => {
                         const isSelf = seat === report.self;
                         const eliminated = elim !== undefined;
+                        const seatPrep = !eliminated ? (prepReady?.bySeat[seat] ?? null) : null;
                         const deployed = lineup?.deployed ?? [];
                         const isExpanded = Boolean(expandedSeats[seat]);
                         const hasOverflow = deployed.length > SEAT_UNIT_COLLAPSE_LIMIT;
@@ -806,13 +826,28 @@ export function MobileSecondScreen({
                           .map(u => `${u.name}${u.isGolden ? '★' : ''}`)
                           .join('、');
                         return (
-                          <div key={seat} className="ms-seat-item" data-self={isSelf} data-elim={eliminated}>
+                          <div
+                            key={seat}
+                            className="ms-seat-item"
+                            data-self={isSelf}
+                            data-elim={eliminated}
+                            data-prep-solo={seatPrep?.isSoloBottleneck ? 'true' : undefined}
+                          >
                             <div className="ms-seat-top">
                               <span className="ms-seat-name" title={seatDisplayText(seat, report)}>
                                 <span className="ms-seat-name-text">{seatDisplayText(seat, report)}</span>
                                 {isSelf && <em>我</em>}
                               </span>
                               <div className="ms-seat-nums">
+                                {seatPrep && (
+                                  <small
+                                    className={`ms-prep-badge is-${seatPrep.state}`}
+                                    data-testid={`ms-prep-badge-${seat}`}
+                                    data-prep-state={seatPrep.state}
+                                  >
+                                    {seatPrep.label}
+                                  </small>
+                                )}
                                 {lineup?.shopLevel && <small className="is-tier">{lineup.shopLevel}本</small>}
                                 {eliminated ? (
                                   <small className="is-dead"><Skull size={10} />R{elim}阵亡</small>

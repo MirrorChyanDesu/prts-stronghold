@@ -1,5 +1,13 @@
 // 青逝痕 Tenkinoko 制作
-import { mergeBossRound, repairReportDiyOperators, REPORT_SEATS, type BattleReport, type BattleRound } from './battleReportData';
+import {
+  mergeBossRound,
+  repairReportDiyOperators,
+  REPORT_SEATS,
+  type BattleReport,
+  type BattleRound,
+  type BondStackCurve,
+  type ReportSeat,
+} from './battleReportData';
 import type {
   HudCompanionOverlayPayload,
   HudDockPosition,
@@ -470,8 +478,8 @@ declare global {
   }
 }
 
-export type ManualNames = Partial<Record<(typeof REPORT_SEATS)[number], string>>;
-export type ReportSeat = (typeof REPORT_SEATS)[number];
+export type ManualNames = Partial<Record<ReportSeat, string>>;
+export type { ReportSeat };
 export interface ReportRecord {
   key: string;
   storageId?: string;
@@ -484,6 +492,16 @@ export interface ReportRecord {
 export interface ReportRecords { live?: ReportRecord; history: ReportRecord[] }
 export const MAX_REPORT_HISTORY = 60;
 export const MAX_MANUAL_NAME_LENGTH = 80;
+
+const archivedHistoryReports = new WeakSet<BattleReport>();
+
+export function markArchivedBattleReport(report: BattleReport | null | undefined): void {
+  if (report) archivedHistoryReports.add(report);
+}
+
+export function isArchivedBattleReport(report: BattleReport | null | undefined): boolean {
+  return Boolean(report && archivedHistoryReports.has(report));
+}
 
 export function recordStorageId(entry: ReportRecord): string {
   if (entry.storageId) return entry.storageId;
@@ -502,6 +520,7 @@ export function mergeLoadedHistory(current: ReportRecords, loaded: ReportRecord[
     if (seenIds.has(id)) continue;
     seenIds.add(id);
     const repairedReport = repairReportDiyOperators(item.report, { seenAt: item.seenAt });
+    archivedHistoryReports.add(repairedReport);
     const nextItem = repairedReport !== item.report ? { ...item, report: repairedReport } : item;
     merged.push(nextItem.storageId ? nextItem : { ...nextItem, storageId: id });
   }
@@ -550,7 +569,11 @@ export function reportWithPlayerNames(entry: ReportRecord): BattleReport {
   for (const seat of REPORT_SEATS) if (!names[seat]) {
     names[seat] = entry.manualNames?.[seat] ?? '';
   }
-  return { ...entry.report, names, self: entry.report.self ?? entry.manualSelfSeat ?? null, selfManual: manualSelf };
+  const derived: BattleReport = { ...entry.report, names, self: entry.report.self ?? entry.manualSelfSeat ?? null, selfManual: manualSelf };
+  if (archivedHistoryReports.has(entry.report)) {
+    archivedHistoryReports.add(derived);
+  }
+  return derived;
 }
 
 const hasAssistResult = (row: BattleRound) => (row.assistsStatus !== '' && row.assistsStatus !== 'unknown')
@@ -695,6 +718,51 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
     telemetry = previous.telemetry;
     changed = true;
   }
+  let playerGameStates = incoming.playerGameStates;
+  if ((!playerGameStates || Object.keys(playerGameStates).length === 0) && previous.playerGameStates && Object.keys(previous.playerGameStates).length > 0) {
+    playerGameStates = previous.playerGameStates;
+    changed = true;
+  }
+  let playerConnStates = incoming.playerConnStates;
+  if ((!playerConnStates || Object.keys(playerConnStates).length === 0) && previous.playerConnStates && Object.keys(previous.playerConnStates).length > 0) {
+    playerConnStates = previous.playerConnStates;
+    changed = true;
+  }
+  let prepForceEndTs = incoming.prepForceEndTs;
+  if (prepForceEndTs === undefined && previous.prepForceEndTs !== undefined) {
+    prepForceEndTs = previous.prepForceEndTs;
+    changed = true;
+  }
+  let prepPace = incoming.prepPace;
+  if ((!prepPace || (prepPace.validRounds <= 0 && Object.keys(prepPace.seats).length === 0)) && previous.prepPace) {
+    prepPace = previous.prepPace;
+    changed = true;
+  }
+  let prepReminders = incoming.prepReminders;
+  if (prepReminders === undefined && previous.prepReminders !== undefined) {
+    prepReminders = previous.prepReminders;
+    changed = true;
+  }
+  let bondStackCurves = incoming.bondStackCurves ?? [];
+  if (bondStackCurves.length === 0 && (previous.bondStackCurves?.length ?? 0) > 0) {
+    bondStackCurves = previous.bondStackCurves;
+    changed = true;
+  }
+  let seatBondStacks = incoming.seatBondStacks;
+  if (previous.seatBondStacks) {
+    const mergedStacks: Partial<Record<ReportSeat, BondStackCurve[]>> = { ...(incoming.seatBondStacks ?? {}) };
+    let seatStacksChanged = false;
+    for (const s of REPORT_SEATS) {
+      if ((!mergedStacks[s] || mergedStacks[s]!.length === 0) && previous.seatBondStacks[s]?.length) {
+        mergedStacks[s] = previous.seatBondStacks[s];
+        seatStacksChanged = true;
+      }
+    }
+    if (seatStacksChanged) {
+      seatBondStacks = mergedStacks;
+      changed = true;
+    }
+  }
   const catalogVersion = incoming.catalogVersion ?? previous.catalogVersion;
   if (!changed) return incoming;
   return repairReportDiyOperators({
@@ -707,6 +775,13 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
     eliminated,
     ...(streaks ? { streaks } : {}),
     ...(shopLevels ? { shopLevels } : {}),
+    ...(playerGameStates ? { playerGameStates } : {}),
+    ...(playerConnStates ? { playerConnStates } : {}),
+    ...(prepForceEndTs !== undefined ? { prepForceEndTs } : {}),
+    ...(prepPace ? { prepPace } : {}),
+    ...(prepReminders !== undefined ? { prepReminders } : {}),
+    bondStackCurves,
+    ...(seatBondStacks ? { seatBondStacks } : {}),
     bossRounds,
     bannedCovenants,
     bannedOperators,
@@ -723,13 +798,16 @@ export function updateLiveReport(records: ReportRecords, report: BattleReport | 
   const { live, history } = records;
   if (!report) {
     if (!live) return records;
+    archivedHistoryReports.add(live.report);
     return { history: [live, ...history.filter(entry => entry.key !== live.key)].slice(0, MAX_REPORT_HISTORY) };
   }
   const key = `${run}:${report.match ?? 'unknown'}`;
   const sameLive = live?.key === key ? live : undefined;
   const previous = sameLive ?? history.find(entry => entry.key === key);
   const next = previous && report.match !== null ? mergeSameMatch(previous.report, report) : report;
+  archivedHistoryReports.delete(next);
   if (sameLive) return { live: { ...sameLive, manualSelfSeat: next.self === null ? sameLive.manualSelfSeat : undefined, report: next }, history };
+  if (live) archivedHistoryReports.add(live.report);
   const rest = history.filter(entry => entry.key !== key && entry.key !== live?.key);
   return {
     live: { manualNames: previous?.manualNames, manualSelfSeat: next.self === null ? previous?.manualSelfSeat : undefined,

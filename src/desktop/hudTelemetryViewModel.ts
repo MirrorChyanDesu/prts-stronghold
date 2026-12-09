@@ -11,9 +11,10 @@ import {
   type BattleReport,
   type BattleRound,
   type EnemyOutcome,
+  type ReportSeat,
 } from './battleReportData';
 import type { LaneMetric } from './battleRoundOutcome';
-import type { HudScale } from './battleReports';
+import { isArchivedBattleReport, type HudScale } from './battleReports';
 import { isNonOperatorEnvRow, isSoloMode, type CombatTelemetrySnapshot, type EnemyPoolTelemetry } from './combatTelemetry';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
@@ -1005,6 +1006,7 @@ export interface HudCompanionSeatRow {
   capBossHpPct?: number | null;
   dps: number | null;
   bossBelowThreshold?: boolean;
+  prepReady?: PrepReadySeatBadge | null;
   color: string;
 }
 
@@ -1016,6 +1018,11 @@ export interface HudCompanionOverlayPayload {
   themeId: DesktopThemeId;
   sortMode: HudCompanionSortMode;
   round: number;
+  prepReadySummary?: {
+    readyCount: number;
+    aliveCount: number;
+    soloBottleneckSeat: ReportSeat | null;
+  } | null;
   rows: HudCompanionSeatRow[];
 }
 
@@ -1245,13 +1252,15 @@ export function buildHudCompanionOverlayData({
   );
   const isExplicitPrep = livePhase === 'prep' || (!livePhase && currentRoundRow?.phase === 'prep');
   const isCombatOrLeakPhase =
-    livePhase === 'combat'
+    livePhase === 'self'
+    || livePhase === 'combat'
     || livePhase === 'assist'
     || livePhase === 'settle'
     || (
       !isExplicitPrep
       && (
-        currentRoundRow?.phase === 'combat'
+        currentRoundRow?.phase === 'self'
+        || currentRoundRow?.phase === 'combat'
         || currentRoundRow?.phase === 'assist'
         || currentRoundRow?.phase === 'settle'
         || currentRoundHasLeakOrAssist
@@ -1262,6 +1271,8 @@ export function buildHudCompanionOverlayData({
     mode === 'auto'
       ? (isBossPhase ? 'dps' : isCombatOrLeakPhase ? 'leak' : 'bonds')
       : mode;
+
+  const prepReadyState = view === 'bonds' ? computePrepReadyState(parsed, { live: true }) : null;
 
   const leakData = buildHudLeakData({
     parsed,
@@ -1442,6 +1453,7 @@ export function buildHudCompanionOverlayData({
       capBossHpPct,
       dps: bossRow?.dps ?? null,
       bossBelowThreshold,
+      ...(prepReadyState?.bySeat[seat] ? { prepReady: prepReadyState.bySeat[seat] } : {}),
       color: resolveSeatChartColor(palette, seat, seat === selfSeat),
     };
   });
@@ -1454,6 +1466,15 @@ export function buildHudCompanionOverlayData({
     themeId,
     sortMode,
     round: roundNo,
+    ...(prepReadyState
+      ? {
+          prepReadySummary: {
+            readyCount: prepReadyState.readyCount,
+            aliveCount: prepReadyState.aliveCount,
+            soloBottleneckSeat: prepReadyState.soloBottleneckSeat,
+          },
+        }
+      : {}),
     rows: sortCompanionSeatsToMatchNativeHud(rawRows, sortMode),
   };
 }
@@ -1605,4 +1626,286 @@ export function computeR1LoadoutMismatches(params: {
   }
 
   return mismatches;
+}
+
+// ============================================================================
+// Prep Ready 4-State Tracker (Real-Time Prep Only · Zero Seconds Noise)
+// ============================================================================
+
+export type PrepReadyBadgeKind = 'ready' | 'unready' | 'unready_solo' | 'disconnected' | 'quit';
+
+export interface PrepReadySeatBadge {
+  seat: ReportSeat;
+  state: PrepReadyBadgeKind;
+  label: string;
+  isSoloBottleneck: boolean;
+}
+
+export interface PrepReadySummary {
+  readyCount: number;
+  aliveCount: number;
+  soloBottleneckSeat: ReportSeat | null;
+  bySeat: Partial<Record<ReportSeat, PrepReadySeatBadge>>;
+}
+
+function computePrepReadyFromMaps(params: {
+  aliveSeats: readonly ReportSeat[];
+  gameStates: Partial<Record<ReportSeat, number>>;
+  connStates: Partial<Record<ReportSeat, number>>;
+}): PrepReadySummary | null {
+  const { aliveSeats, gameStates, connStates } = params;
+  if (aliveSeats.length < 2) return null;
+
+  const hasAnySignal = aliveSeats.some(
+    s => gameStates[s] !== undefined || connStates[s] !== undefined,
+  );
+  if (!hasAnySignal) return null;
+
+  let readyCount = 0;
+  const notReadySeats: ReportSeat[] = [];
+
+  for (const s of aliveSeats) {
+    const conn = connStates[s] ?? 1;
+    const gs = gameStates[s];
+    if (conn === 1 && gs === 3) {
+      readyCount += 1;
+    } else {
+      notReadySeats.push(s);
+    }
+  }
+
+  const soloBottleneckSeat: ReportSeat | null =
+    aliveSeats.length - readyCount === 1
+    && notReadySeats.length === 1
+    && (connStates[notReadySeats[0]] ?? 1) === 1
+      ? notReadySeats[0]
+      : null;
+
+  const bySeat: Partial<Record<ReportSeat, PrepReadySeatBadge>> = {};
+  for (const s of aliveSeats) {
+    const conn = connStates[s] ?? 1;
+    const gs = gameStates[s];
+    if (conn === 2) {
+      bySeat[s] = { seat: s, state: 'disconnected', label: '断线中', isSoloBottleneck: false };
+    } else if (conn === 3) {
+      bySeat[s] = { seat: s, state: 'quit', label: '已退出', isSoloBottleneck: false };
+    } else if (conn === 1 && gs === 3) {
+      bySeat[s] = { seat: s, state: 'ready', label: '✓ 就绪', isSoloBottleneck: false };
+    } else if (soloBottleneckSeat === s) {
+      bySeat[s] = { seat: s, state: 'unready_solo', label: '未准备', isSoloBottleneck: true };
+    } else {
+      bySeat[s] = { seat: s, state: 'unready', label: '未准备', isSoloBottleneck: false };
+    }
+  }
+
+  return {
+    readyCount,
+    aliveCount: aliveSeats.length,
+    soloBottleneckSeat,
+    bySeat,
+  };
+}
+
+/**
+ * 统一四态准备徽标计算（严格限定非单人模式 + livePhase === 'prep' + 存活席位 >= 2 + 存在有效连接/准备态）。
+ * 离开备战进入 self / combat / assist / boss / settle / end 或历史回放立刻返回 null 干净退场。
+ */
+export function computePrepReadyState(
+  report: BattleReport | null | undefined,
+  options?: { live?: boolean } | boolean,
+): PrepReadySummary | null {
+  const explicitLive = typeof options === 'boolean' ? options : options?.live;
+  if (!report || explicitLive === false || (explicitLive === undefined && isArchivedBattleReport(report))) return null;
+  if (isSoloMode(report.mode) || report.deckPool?.isSingle === true) return null;
+
+  const livePhase = (report.livePhase ?? '').toLowerCase();
+  const latestRound = report.rounds.at(-1);
+  if (livePhase === 'end' || (latestRound?.phase ?? '').toLowerCase() === 'end') return null;
+
+  const roundNo = report.current || latestRound?.number || 0;
+  const currentRow = roundNo > 0 ? report.rounds.find(r => r.number === roundNo) : latestRound;
+  const effectivePhase = livePhase || (currentRow?.phase ?? '').toLowerCase();
+  if (effectivePhase !== 'prep') return null;
+
+  const gameStates = report.playerGameStates ?? {};
+  const connStates = report.playerConnStates ?? {};
+  if (Object.keys(gameStates).length === 0 && Object.keys(connStates).length === 0) return null;
+
+  const knownSeats = REPORT_SEATS.filter(
+    s =>
+      gameStates[s] !== undefined
+      || connStates[s] !== undefined
+      || Boolean(report.names[s]?.trim())
+      || report.hp[s] !== undefined
+      || report.eliminated[s] !== undefined
+      || Boolean(report.lineups[s]),
+  );
+  const aliveSeats = knownSeats.filter(s => {
+    const elim = report.eliminated[s];
+    const hp = report.hp[s];
+    return elim === undefined && (hp === undefined || hp > 0);
+  });
+
+  return computePrepReadyFromMaps({ aliveSeats, gameStates, connStates });
+}
+
+export interface MobilePrepReadyInput {
+  running?: boolean;
+  phase?: string;
+  seats?: ReadonlyArray<{
+    seat: number;
+    hp?: number;
+    eliminated?: boolean;
+    gameState?: number;
+    connState?: number;
+  }>;
+  player_game_states?: Record<string, number>;
+  player_conn_states?: Record<string, number>;
+}
+
+export function computeMobilePrepReadyState(
+  capture: MobilePrepReadyInput | null | undefined,
+  options?: { live?: boolean },
+): PrepReadySummary | null {
+  if (!capture || options?.live === false || capture.running === false) return null;
+  if ((capture.phase ?? '').toLowerCase() !== 'prep') return null;
+
+  const gameStates: Partial<Record<ReportSeat, number>> = {};
+  const connStates: Partial<Record<ReportSeat, number>> = {};
+  const readInt = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined;
+
+  for (const s of REPORT_SEATS) {
+    const gTop = readInt(capture.player_game_states?.[String(s)]);
+    const cTop = readInt(capture.player_conn_states?.[String(s)]);
+    if (gTop !== undefined) gameStates[s] = gTop;
+    if (cTop !== undefined) connStates[s] = cTop;
+  }
+
+  const seatsList = Array.isArray(capture.seats) ? capture.seats : [];
+  const elimSet = new Set<ReportSeat>();
+  const seenSeats = new Set<ReportSeat>();
+  for (const item of seatsList) {
+    if (item.seat !== 1 && item.seat !== 2 && item.seat !== 3 && item.seat !== 4) continue;
+    const s = item.seat as ReportSeat;
+    seenSeats.add(s);
+    const gSeat = readInt(item.gameState);
+    const cSeat = readInt(item.connState);
+    if (gSeat !== undefined) gameStates[s] = gSeat;
+    if (cSeat !== undefined) connStates[s] = cSeat;
+    if (item.eliminated === true || item.hp === 0) elimSet.add(s);
+  }
+
+  const candidateSeats = REPORT_SEATS.filter(
+    s => seenSeats.has(s) || gameStates[s] !== undefined || connStates[s] !== undefined,
+  );
+  const aliveSeats = candidateSeats.filter(s => !elimSet.has(s));
+
+  return computePrepReadyFromMaps({ aliveSeats, gameStates, connStates });
+}
+
+// ============================================================================
+// In-Game Prep Foolproof Micro-Reminders (Prep Only · 100% Packet Self-Contained)
+// ============================================================================
+
+export type HudPrepReminderId = 'active-skill' | 'free-refresh' | 'skill-unlock-near';
+
+export interface HudPrepReminderItem {
+  id: HudPrepReminderId;
+  icon: '⚡' | '↻' | '◆';
+  shortLabel: string;
+  label: string;
+  tone: 'amber' | 'cyan';
+}
+
+export const HUD_PREP_REMINDERS_STORAGE_KEY = 'prts.hud.prepReminders.v1';
+
+export function readHudPrepRemindersEnabled(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    return localStorage.getItem(HUD_PREP_REMINDERS_STORAGE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function writeHudPrepRemindersEnabled(enabled: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(HUD_PREP_REMINDERS_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * 局内备战期防呆微提醒（最多 3 条，严格仅在 livePhase === 'prep' 且报文自包含条件命中时触发；
+ * 进入 self / combat / assist / boss / settle / end 毫秒级返回空数组退场）。
+ */
+export function computePrepReminders(
+  report: BattleReport | null | undefined,
+  options?: { live?: boolean } | boolean,
+): HudPrepReminderItem[] {
+  const explicitLive = typeof options === 'boolean' ? options : options?.live;
+  if (!report || !report.prepReminders || explicitLive === false || (explicitLive === undefined && isArchivedBattleReport(report))) return [];
+
+  const livePhase = (report.livePhase ?? '').toLowerCase();
+  const latestRound = report.rounds.at(-1);
+  if (livePhase === 'end' || (latestRound?.phase ?? '').toLowerCase() === 'end') return [];
+
+  const roundNo = report.current || latestRound?.number || 0;
+  const currentRow = roundNo > 0 ? report.rounds.find(r => r.number === roundNo) : latestRound;
+  const effectivePhase = livePhase || (currentRow?.phase ?? '').toLowerCase();
+  if (effectivePhase !== 'prep') return [];
+
+  const rem = report.prepReminders;
+  const currentRound = rem.round > 0 ? rem.round : roundNo;
+  const ss = rem.skillStatus;
+  const items: HudPrepReminderItem[] = [];
+
+  if (
+    ss
+    && ss.isActive
+    && ss.limitedCount > 0
+    && ss.usedCount < ss.limitedCount
+    && rem.coin >= ss.cost
+    && currentRound >= ss.availableRound
+  ) {
+    items.push({
+      id: 'active-skill',
+      icon: '⚡',
+      shortLabel: '⚡ 主动技未用',
+      label: `⚡ 策略主动技可用（${ss.cost}费 · ${ss.usedCount}/${ss.limitedCount}）`,
+      tone: 'amber',
+    });
+  }
+
+  if (rem.freeRefreshCnt > 0) {
+    items.push({
+      id: 'free-refresh',
+      icon: '↻',
+      shortLabel: `↻ 免费刷新 ×${rem.freeRefreshCnt}`,
+      label: `↻ 免费刷新 ×${rem.freeRefreshCnt}`,
+      tone: 'cyan',
+    });
+  }
+
+  if (
+    ss
+    && !ss.isActive
+    && ss.unlockTar > 1
+    && ss.unlockCur > 0
+    && ss.unlockCur < ss.unlockTar
+    && ss.unlockTar - ss.unlockCur === 1
+  ) {
+    items.push({
+      id: 'skill-unlock-near',
+      icon: '◆',
+      shortLabel: `◆ 主动技将解锁 (${ss.unlockCur}/${ss.unlockTar})`,
+      label: `◆ 主动技即将解锁（${ss.unlockCur}/${ss.unlockTar}）`,
+      tone: 'amber',
+    });
+  }
+
+  return items.slice(0, 3);
 }

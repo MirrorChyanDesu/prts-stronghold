@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -30,6 +31,7 @@ final class StrongholdWireDecoder {
     private static final Map<Integer, String> PHASES = new HashMap<>();
 
     static {
+        DOWN_MIN.put(802, 24);
         DOWN_MIN.put(300, 52);
         DOWN_MIN.put(302, 33);
         DOWN_MIN.put(306, 4);
@@ -43,6 +45,7 @@ final class StrongholdWireDecoder {
         UP_MIN.put(303, 2);
         UP_MIN.put(311, 10);
         UP_MIN.put(313, 6);
+        UP_MIN.put(339, 8);
         UP_MIN.put(341, 7);
         UP_MIN.put(335, 9);
         UP_MIN.put(337, 5);
@@ -122,6 +125,10 @@ final class StrongholdWireDecoder {
         }
     }
 
+    static String bondId(int identifier) {
+        return identifier > 0 && identifier < BOND_IDENT_TO_ID.length ? BOND_IDENT_TO_ID[identifier] : null;
+    }
+
     private static final String[] BOND_IDENT_TO_ID = {
         "",
         "yanShip", "sargonShip", "victoriaShip", "kjeragShip", "egirShip",
@@ -143,8 +150,8 @@ final class StrongholdWireDecoder {
         }
         WireBond(String bondId, int baseStacks, int tempStacks, int stacks, int opCount, boolean active) {
             this.bondId = bondId;
-            this.baseStacks = Math.min(999, Math.max(0, baseStacks));
-            this.tempStacks = Math.min(999, Math.max(0, tempStacks));
+            this.baseStacks = Math.max(0, baseStacks);
+            this.tempStacks = Math.max(0, tempStacks);
             this.stacks = Math.min(999, Math.max(0, stacks));
             this.opCount = Math.min(999, Math.max(0, opCount));
             this.active = active;
@@ -215,9 +222,29 @@ final class StrongholdWireDecoder {
         Step(int seq) { this.seq = seq; }
     }
 
+    static final class BondObservation {
+        final int seat, round;
+        final List<WireBond> bonds;
+        BondObservation(int seat, int round, List<WireBond> bonds) {
+            this.seat = seat;
+            this.round = round;
+            this.bonds = bonds;
+        }
+    }
+
     static final class Event {
+        final List<BondObservation> bondObservations = new ArrayList<>();
         final String kind; // phase | preparation | runtime | spawn_plan | self_finish | help_finish | help_kill
         int messageId;
+        long forceEndTs;
+        int sourceInstId;
+        int reqSeq;
+        final List<int[]> stackUpdates = new ArrayList<>();
+        final Map<String, List<Integer>> bannedUnits = new LinkedHashMap<>();
+        final Map<Integer, Integer> connStateBySeat = new HashMap<>();
+        final Map<Integer, Integer> gameStateBySeat = new HashMap<>();
+        final Map<Integer, Boolean> finishedBySeat = new HashMap<>();
+        final Map<Integer, int[]> reminders = new HashMap<>();
         int round;
         String phase = "other";
         int selfUid;
@@ -397,10 +424,12 @@ final class StrongholdWireDecoder {
         Reader r = new Reader(buf, off, len);
         Event ev = null;
         if (dir == DIR_DOWN) {
-            if (msgId == 300) {
+            if (msgId == 802) {
+                ev = parseTeamStatus(r);
+            } else if (msgId == 300) {
                 ev = parseFullState(r);
             } else if (msgId == 302) {
-                ev = parseScene(r, -1, -1);
+                ev = parseScene(r, -1, -1, 0);
                 r.finish();
             } else if (msgId == 306) {
                 ev = parsePreparationEvent(r);
@@ -491,6 +520,16 @@ final class StrongholdWireDecoder {
                 if (enemy <= 0 || token > 1) throw new WireException("invalid escape");
                 ev.escapedEnemies.add(new EscapedEnemy(0, enemy, token == 1, "", false));
                 r.finish();
+            } else if (msgId == 339) {
+                ev = new Event("bond_stack");
+                ev.sourceInstId = r.i32();
+                ev.reqSeq = r.u16();
+                int count = r.u16();
+                if (count > 64) throw new WireException("too many bond updates");
+                r.ensure(count * 6);
+                for (int i = 0; i < count; i++)
+                    ev.stackUpdates.add(new int[] {r.u8(), r.u8(), r.u16(), r.u16()});
+                r.finish();
             } else if (msgId == 341) {
                 ev = new Event("uplink");
                 int seq = r.i32();
@@ -533,6 +572,58 @@ final class StrongholdWireDecoder {
     private static void readCharStatus(Reader r, Event ev) throws WireException {
         int count = r.count();
         for (int i = 0; i < count; i++) ev.charStatus.put(r.i32(), new int[] {r.u8(), r.u8(), r.u8()});
+    }
+
+    private static void readBannedUnit(Reader r, Map<String, List<Integer>> units) throws WireException {
+        String bond = r.str();
+        List<Integer> ids = units.computeIfAbsent(bond, k -> new ArrayList<>());
+        int count = r.count();
+        for (int i = 0; i < count; i++) {
+            int id = r.u16();
+            if (!ids.contains(id)) ids.add(id);
+        }
+    }
+
+    private static Event parseTeamStatus(Reader r) throws WireException {
+        Event ev = new Event("team_status");
+        r.skip(11);
+        ev.modeId = r.str();
+        r.skipStr();
+        int monsters = r.count();
+        for (int i = 0; i < monsters; i++) r.skipStr();
+        r.skipStr();
+        int players = r.count();
+        if (players > 8) throw new WireException("team exceeds eight players");
+        for (int i = 0; i < players; i++) {
+            for (int k = 0; k < 7; k++) r.skipStr();
+            r.skip(1);
+            r.skipStr();
+            r.skip(1);
+            int titles = r.count();
+            for (int k = 0; k < titles; k++) r.skipStr();
+            r.skipStr();
+            r.skip(15);
+            int current = r.u8();
+            Map<String, List<Integer>> selected = null, fallback = null;
+            int options = r.count();
+            for (int k = 0; k < options; k++) {
+                int option = r.u8();
+                int count = r.count();
+                Map<String, List<Integer>> rows = new LinkedHashMap<>();
+                for (int n = 0; n < count; n++) readBannedUnit(r, rows);
+                if (!rows.isEmpty() && fallback == null) fallback = rows;
+                if (!rows.isEmpty() && option == current && selected == null) selected = rows;
+            }
+            r.skipFixedList(2);
+            if (selected == null) selected = fallback;
+            if (selected == null) continue;
+            for (Map.Entry<String, List<Integer>> row : selected.entrySet()) {
+                List<Integer> ids = ev.bannedUnits.computeIfAbsent(row.getKey(), k -> new ArrayList<>());
+                for (Integer id : row.getValue()) if (!ids.contains(id)) ids.add(id);
+                if (!row.getKey().isEmpty() && !ev.bannedBonds.contains(row.getKey())) ev.bannedBonds.add(row.getKey());
+            }
+        }
+        return ev;
     }
 
     private static Event parseFullState(Reader r) throws WireException {
@@ -609,17 +700,13 @@ final class StrongholdWireDecoder {
                 // banned_units list: 顺带提取 bond_id 兜底
                 int buCnt = r.count();
                 for (int u = 0; u < buCnt; u++) {
-                    String bId = r.str();
-                    if (!bId.isEmpty() && !partial.bannedUnitBonds.contains(bId)) {
-                        partial.bannedUnitBonds.add(bId);
-                    }
-                    int idCnt = r.count();
-                    r.skip(idCnt * 2);
+                    readBannedUnit(r, partial.bannedUnits);
                 }
             }
 
-            int[] header = parseSceneHeader(r);
-            Event scene = parseScene(r, header[0], header[1]);
+            partial.bannedUnitBonds.addAll(partial.bannedUnits.keySet());
+            long[] header = parseSceneHeader(r);
+            Event scene = parseScene(r, (int)header[0], (int)header[1], header[2]);
             // trailing enemy_types list(str)
             int etCnt = r.count();
             for (int i = 0; i < etCnt; i++) r.skipStr();
@@ -630,6 +717,7 @@ final class StrongholdWireDecoder {
             scene.stageSeed = partial.stageSeed;
             scene.selfUid = partial.selfUid;
             scene.bannedBonds.addAll(partial.bannedBonds);
+            scene.bannedUnits.putAll(partial.bannedUnits);
             scene.bannedUnitBonds.addAll(partial.bannedUnitBonds);
             scene.players.putAll(partial.players);
             scene.squadBondsBySeat.putAll(partial.squadBondsBySeat);
@@ -641,25 +729,27 @@ final class StrongholdWireDecoder {
         }
     }
 
-    private static int[] parseSceneHeader(Reader r) throws WireException {
+    private static long[] parseSceneHeader(Reader r) throws WireException {
         r.skip(1); // signed byte
         int state = r.u8();
         int round = r.u8();
-        r.skip(8); // int64 timestamp/seq
+        long deadline = r.i64();
         if (round > 15) throw new WireException("scene round out of range");
         if (!isValidState(state)) throw new WireException("unknown scene state");
-        return new int[] { state, round };
+        return new long[] { state, round, deadline };
     }
 
-    private static Event parseScene(Reader r, int stateArg, int roundArg) throws WireException {
+    private static Event parseScene(Reader r, int stateArg, int roundArg, long deadline) throws WireException {
         int state = stateArg;
         int round = roundArg;
         if (state < 0) {
-            int[] hdr = parseSceneHeader(r);
-            state = hdr[0];
-            round = hdr[1];
+            long[] hdr = parseSceneHeader(r);
+            state = (int)hdr[0];
+            round = (int)hdr[1];
+            deadline = hdr[2];
         }
         Event ev = new Event("phase");
+        ev.forceEndTs = Math.max(0L, deadline);
         ev.round = round;
         ev.phase = PHASES.containsKey(state) ? PHASES.get(state) : "other";
 
@@ -742,14 +832,17 @@ final class StrongholdWireDecoder {
         for (int i = 0; i < count; i++) {
             int uid = r.u8();
             boolean finished = r.bool();
-            r.skip(1);
+            int conn = r.u8();
             int shopLv = r.u8();
             int hp = r.i16();
-            r.skip(1);
+            int state = r.u8();
             int streak = r.u8();
             r.skip(2);
             int bossDmg = r.i32();
             if (uid >= 1 && uid <= 4) {
+                ev.connStateBySeat.put(uid, conn);
+                ev.gameStateBySeat.put(uid, state);
+                ev.finishedBySeat.put(uid, finished);
                 ev.hpBySeat.put(uid, hp);
                 ev.bossDamageBySeat.put(uid, bossDmg);
                 ev.runtimeShopLevels.put(uid, shopLv);
@@ -786,24 +879,27 @@ final class StrongholdWireDecoder {
             if (level >= 1 && level <= 6) ev.shopLevelBySeat.put(ev.seat, level);
             if (ev.hp >= 0) ev.hpBySeat.put(ev.seat, ev.hp);
         }
-        parsePreparationBodyAfterLevel(r, ev.seat, ev);
+        parsePreparationBodyAfterLevel(r, ev.seat, ev.round, ev);
         return ev;
     }
 
     private static void parsePreparationInto(Reader r, Event ev) throws WireException {
         int seat = r.u8();
         int hp = r.i16();
-        r.skip(1); // number(B)
+        int round = r.u8();
         int level = r.u8();
         if (seat >= 1 && seat <= 4) {
             if (level >= 1 && level <= 6) ev.shopLevelBySeat.put(seat, level);
             if (hp >= 0 && !ev.hpBySeat.containsKey(seat)) ev.hpBySeat.put(seat, hp);
         }
-        parsePreparationBodyAfterLevel(r, seat, ev);
+        parsePreparationBodyAfterLevel(r, seat, round, ev);
     }
 
-    private static void parsePreparationBodyAfterLevel(Reader r, int seat, Event ev) throws WireException {
-        r.skip(6); // remaining 6 of 7 bytes after shop level
+    private static void parsePreparationBodyAfterLevel(Reader r, int seat, int round, Event ev) throws WireException {
+        int coin = r.u8();
+        r.skip(3);
+        int free = r.u8();
+        r.skip(1);
         r.skipFixedList(5); // goods
         r.skip(1); // sequence
         // pieces: inst(i32) + ints(attached equip inst_ids) + chessIdent(u16) + 3 bytes
@@ -895,7 +991,7 @@ final class StrongholdWireDecoder {
             ev.benchPiecesBySeat.put(seat, benchPieces);
         }
         // 7-byte server bond records: b0=active, b1..b2(>H)=baseStacks, b3..b4(>H)=tempStacks, b5=identifier(1..26), b6=opCount
-        storeBonds(ev, seat, readWireBonds(r));
+        storeBonds(ev, seat, round, readWireBonds(r));
         // _PREPARATION_BEFORE_ENEMIES[-2:] = (('list', (('list', _SP_PREPARE_SLOT), 'str')), 1)
         int outer = r.count();
         for (int i = 0; i < outer; i++) {
@@ -921,10 +1017,11 @@ final class StrongholdWireDecoder {
         }
         skipSpecialEffects(r);
         String skillId = r.str();
-        if (seat >= 1 && seat <= 4 && !skillId.isEmpty()) {
+        if (seat >= 1 && seat <= 4) {
             ev.skillIdBySeat.put(seat, skillId);
         }
-        r.skip(13);
+        int[] reminder = {round, coin, free, r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.i32(), r.i32()};
+        if (seat >= 1 && seat <= 4) ev.reminders.put(seat, reminder);
     }
 
     private static void skipSpPrepareSlots(Reader r) throws WireException {
@@ -956,13 +1053,16 @@ final class StrongholdWireDecoder {
             int id = r.u8(), ops = r.u8();
             if (raw != null) raw.add(String.format(java.util.Locale.ROOT, "%02x%04x%04x%02x%02x", activeFlag, base, temp, id, ops));
             if (id >= 1 && id < BOND_IDENT_TO_ID.length && (active || stacks > 0 || ops > 0))
-                bonds.add(new WireBond(BOND_IDENT_TO_ID[id], Math.min(999, base), Math.min(999, temp), Math.min(999, stacks), ops, active));
+                bonds.add(new WireBond(BOND_IDENT_TO_ID[id], base, temp, Math.min(999, stacks), ops, active));
         }
         return bonds;
     }
 
-    private static void storeBonds(Event ev, int seat, List<WireBond> bonds) {
-        if (seat >= 1 && seat <= 4 && !bonds.isEmpty()) ev.wireBondsBySeat.put(seat, bonds);
+    private static void storeBonds(Event ev, int seat, int round, List<WireBond> bonds) {
+        if (seat >= 1 && seat <= 4 && !bonds.isEmpty()) {
+            ev.wireBondsBySeat.put(seat, bonds);
+            ev.bondObservations.add(new BondObservation(seat, round, bonds));
+        }
     }
 
     private static void parseDeploymentBonds(Reader r, Event ev) throws WireException {
@@ -976,7 +1076,7 @@ final class StrongholdWireDecoder {
         r.skipFixedList(6);
         r.skipFixedList(6);
         r.skipFixedList(10);
-        storeBonds(ev, seat, readWireBonds(r));
+        storeBonds(ev, seat, ev.round, readWireBonds(r));
     }
 
     private static void parseBossRound(Reader r, Event ev) throws WireException {
@@ -1082,6 +1182,7 @@ final class StrongholdWireDecoder {
             pos += 2;
             return v;
         }
+        long i64() throws WireException { return ((long)i32() << 32) | (i32() & 0xFFFFFFFFL); }
         int i32() throws WireException {
             ensure(4);
             int v = ((buf[pos] & 0xFF) << 24) | ((buf[pos + 1] & 0xFF) << 16)

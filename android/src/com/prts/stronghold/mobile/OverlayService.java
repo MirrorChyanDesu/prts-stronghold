@@ -389,7 +389,7 @@ public class OverlayService extends Service {
         if ("prep".equals(p) || "special_prep".equals(p) || "loading".equals(p)) {
             return "bonds";
         }
-        if ("battle".equals(p) || "combat".equals(p) || "assist".equals(p) || "settle".equals(p) || "result".equals(p)) {
+        if ("self".equals(p) || "battle".equals(p) || "combat".equals(p) || "assist".equals(p) || "settle".equals(p) || "result".equals(p)) {
             return "leak";
         }
         return currentRound >= 1 ? "bonds" : "off";
@@ -1527,11 +1527,17 @@ public class OverlayService extends Service {
         leftCompanionView.removeAllViews();
         int[] dpsPeerColors = { 0xff38bdf8, 0xff2ee59d, 0xffc084fc, 0xfffb923c };
 
+        int alive = 0, unready = 0;
+        for (BattleCaptureState.SeatLeakRow row : sortedSeats) {
+            if (row.gameState < 0 || row.eliminated) continue;
+            alive++;
+            if (row.connState != 1 || row.gameState != 3) unready++;
+        }
         int rowLimit = Math.min(4, sortedSeats.size());
         int slotPitchPx = Math.max(dp(38), Math.round(usableHeight * 0.1179f));
         for (int i = 0; i < rowLimit; i++) {
             BattleCaptureState.SeatLeakRow seatRow = sortedSeats.get(i);
-            boolean isKo = seatRow.hp == 0;
+            boolean isKo = seatRow.gameState >= 0 ? seatRow.eliminated : seatRow.hp == 0;
             BattleCaptureState.SeatLeakRow leakRow = roundLeakBySeat.containsKey(seatRow.seat)
                 ? roundLeakBySeat.get(seatRow.seat)
                 : seatRow;
@@ -1576,8 +1582,15 @@ public class OverlayService extends Service {
                 rowContainer.setBackground(background(pal.glassBg, 3, pal.line));
             }
 
+            boolean isPrepSoloRow = "bonds".equals(effectiveView)
+                && "prep".equals(snap.phase)
+                && alive >= 2
+                && !seatRow.eliminated
+                && seatRow.connState == 1
+                && seatRow.gameState != 3
+                && unready == 1;
             View accentBar = new View(this);
-            accentBar.setBackgroundColor(isLeakAlert ? pal.danger : (seatRow.isSelf ? pal.accent : tierRimCol));
+            accentBar.setBackgroundColor(isLeakAlert ? pal.danger : (isPrepSoloRow ? 0xfff59e0b : (seatRow.isSelf ? pal.accent : tierRimCol)));
             rowContainer.addView(accentBar, new LinearLayout.LayoutParams(dp(3), -1));
 
             LinearLayout content = new LinearLayout(this);
@@ -1636,6 +1649,19 @@ public class OverlayService extends Service {
                     LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(-2, -2);
                     asLp.leftMargin = dp(3);
                     topLine.addView(asPill, asLp);
+                }
+                if ("prep".equals(snap.phase) && alive >= 2 && !seatRow.eliminated && seatRow.connState >= 1 && seatRow.connState <= 3) {
+                    boolean online = seatRow.connState == 1;
+                    boolean ready = online && seatRow.gameState == 3;
+                    boolean last = online && !ready && unready == 1;
+                    rightBadge.setText(!online ? (seatRow.connState == 2 ? "断线中" : "已退出") : ready ? "✓ 就绪" : "未准备");
+                    int color = ready ? pal.ok : last ? 0xffd6ac67 : pal.muted;
+                    rightBadge.setTextColor(color);
+                    rightBadge.setPadding(dp(3), 0, dp(3), 0);
+                    rightBadge.setBackground(background(withAlpha(color, last ? 0x33 : 0x18), 2, withAlpha(color, last ? 0xa0 : 0x55)));
+                    LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(-2, -2);
+                    badgeParams.leftMargin = dp(3);
+                    topLine.addView(rightBadge, badgeParams);
                 }
                 content.addView(topLine);
 

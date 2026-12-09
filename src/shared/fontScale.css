@@ -1874,3 +1874,76 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-clo
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-clone-stages {
   max-height: min(215px, 32vh);
 }
+
+/* ==================== 准备就绪四态徽标与赛后整备节奏复盘字号提档 ==================== */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-prep-pace-summary,
+  .d-prep-pace-table td
+) {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-prep-pace-toggle,
+  .d-prep-pace-table th
+) {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-unified-prep-bar {
+  font-size: 12px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .ms-prep-progress,
+  .mlite-prep-summary
+) {
+  font-size: 11.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-prep-badge,
+  .ms-prep-badge
+) {
+  font-size: 11px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .mlite-prep-badge {
+  font-size: 10.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-prep-pace-summary,
+  .d-prep-pace-table td
+) {
+  font-size: 14.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-prep-pace-toggle,
+  .d-prep-pace-table th
+) {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-unified-prep-bar {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .ms-prep-progress,
+  .mlite-prep-summary
+) {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-prep-badge,
+  .ms-prep-badge
+) {
+  font-size: 12px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-prep-badge {
+  font-size: 11.5px;
+}

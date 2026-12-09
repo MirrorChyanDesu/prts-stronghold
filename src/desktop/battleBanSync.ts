@@ -550,8 +550,30 @@ export function decideBanSyncAction(
     && incoming.ocrSource !== 'auto'
     && current.currentRound <= 1;
 
+  // R0 (down 802, capture.round=0 -> liveRound=null) -> R1 (down 300, liveRound=1) 平滑交接：
+  // 同一局在 R0 期间已通过数据包同步禁选且玩家选定攻略阵容，进入 R1 即使 matchKey 由 :live/:0 补正为正式局号或补充自队禁选干员，也绝不触发 resetCompAndRound。
+  const isR0ToR1PacketHandoff =
+    current.matchSyncSource === 'packet'
+    && incoming.source === 'packet'
+    && incoming.liveRound === 1
+    && current.currentRound <= 1
+    && sameBans
+    && (
+      !matchKeyChanged
+      || current.matchSyncId.endsWith(':live')
+      || current.matchSyncId.endsWith(':0')
+    )
+    && (
+      !hasIncomingOps
+      || sameOps
+      || current.banState.bannedOperators.every(op => {
+        const key = normalizeOperatorName(op) || op;
+        return normalizedIncomingOps.some(item => (normalizeOperatorName(item) || item) === key);
+      })
+    );
+
   let isNewMatch = false;
-  if (!incoming.manualResync && matchKeyChanged && !isOcrToPacketHandoff && !isPacketToOcrOverride && !isSameOcrSupplement) {
+  if (!incoming.manualResync && matchKeyChanged && !isOcrToPacketHandoff && !isPacketToOcrOverride && !isSameOcrSupplement && !isR0ToR1PacketHandoff) {
     const bansDiffer = !sameBans || (hasIncomingOps && !sameOps);
     if (incoming.source === 'packet') {
       if (incoming.liveRound !== null && incoming.liveRound >= 2) {

@@ -274,15 +274,37 @@ export function buildSmoothSplinePath(points: readonly ChartPoint[]): string {
     }
   }
 
+  // Fritsch-Carlson monotonicity enforcement:
+  // 1) Zero both tangents on flat segments (e.g. 0 -> 0 -> N) so flat baselines stay strictly flat.
+  // 2) Rescale alpha/beta when alpha^2 + beta^2 > 9 so cubic segments remain strictly monotone.
+  for (let i = 0; i < n - 1; i++) {
+    const delta = slopes[i];
+    if (Math.abs(delta) < 1e-12) {
+      tangents[i] = 0;
+      tangents[i + 1] = 0;
+    } else {
+      const alpha = tangents[i] / delta;
+      const beta = tangents[i + 1] / delta;
+      const hyp = alpha * alpha + beta * beta;
+      if (hyp > 9) {
+        const tau = 3 / Math.sqrt(hyp);
+        tangents[i] = tau * alpha * delta;
+        tangents[i + 1] = tau * beta * delta;
+      }
+    }
+  }
+
+  const clampY = (y: number, a: number, b: number) => Math.min(Math.max(a, b), Math.max(Math.min(a, b), y));
+
   let d = `M ${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
   for (let i = 0; i < n - 1; i++) {
     const p0 = points[i];
     const p1 = points[i + 1];
     const h = dx[i];
     const cp1x = p0.x + h / 3;
-    const cp1y = p0.y + (tangents[i] * h) / 3;
+    const cp1y = clampY(p0.y + (tangents[i] * h) / 3, p0.y, p1.y);
     const cp2x = p1.x - h / 3;
-    const cp2y = p1.y - (tangents[i + 1] * h) / 3;
+    const cp2y = clampY(p1.y - (tangents[i + 1] * h) / 3, p0.y, p1.y);
     d += ` C ${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)}`;
   }
   return d;

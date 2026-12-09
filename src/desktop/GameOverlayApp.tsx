@@ -415,6 +415,8 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
               const currentRoundLeaked = finiteNonNeg(row.roundLeaked ?? row.leaked);
               const currentRoundAssisted = finiteNonNeg(row.roundAssisted ?? row.assisted);
               const isLeakAlert = companions.view === 'leak' && currentRoundLeaked > 0 && currentRoundLeaked > currentRoundAssisted;
+              const prepBadge = companions.view === 'bonds' && !row.ko ? (row.prepReady ?? null) : null;
+              const isPrepSolo = Boolean(prepBadge?.isSoloBottleneck);
 
               let stripContent: React.ReactNode;
               if (companions.view === 'bonds') {
@@ -429,7 +431,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                   || benchCount > 0
                   || !hasBondsRow,
                 );
-                const hasTopPills = safeLeaked > 0 || safeAssisted > 0;
+                const hasTopPills = safeLeaked > 0 || safeAssisted > 0 || Boolean(prepBadge);
                 const showTopLine = hasTopLeftMeta || hasTopPills;
 
                 stripContent = (
@@ -463,6 +465,15 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                         </span>
                         {hasTopPills && (
                           <span className="go-cbar-pills">
+                            {prepBadge && (
+                              <span
+                                className={`go-cbar-pill go-cbar-prep is-${prepBadge.state}`}
+                                data-testid={`overlay-prep-badge-${row.seat}`}
+                                data-prep-state={prepBadge.state}
+                              >
+                                {prepBadge.label}
+                              </span>
+                            )}
                             {safeLeaked > 0 && (
                               <span className="go-cbar-pill is-leak">漏-{safeLeaked}</span>
                             )}
@@ -692,12 +703,13 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
 
                   {/* 2. Top-Aligned Upper-45% Streaming Companion Strip (background gradient reacts to win streak) */}
                   <div
-                    className={`go-comp-row${companions.view === 'leak' ? ' is-leak-view' : ''}${isLeakAlert ? ' is-leak-alert' : ''}${row.ko ? ' is-ko' : ''}`}
+                    className={`go-comp-row${companions.view === 'leak' ? ' is-leak-view' : ''}${isLeakAlert ? ' is-leak-alert' : ''}${isPrepSolo ? ' is-prep-solo' : ''}${row.ko ? ' is-ko' : ''}`}
                     data-testid={`overlay-comp-row-${row.seat}`}
                     data-seat={row.seat}
                     data-self={row.isSelf ? '1' : '0'}
                     data-streak-tier={streakTier}
                     data-win-streak={winStreak}
+                    data-prep-solo={isPrepSolo ? '1' : undefined}
                     style={{
                       left: `${geom.strip.x}px`,
                       top: `${geom.strip.y}px`,

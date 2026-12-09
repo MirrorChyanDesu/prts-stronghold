@@ -1278,3 +1278,88 @@ test('bannedOperators sync state machine: [♟]-first, [⊞]->[♟] same-session
     bannedOperators: ['蕾缪安'],
   });
 });
+
+test('R0 zero-OCR sync emits bans immediately and transitions smoothly into R1 without resetting comp', () => {
+  // 1. R0 down-802 arrival: capture.round = 0 (current = null), banned_bonds + raw_banned_units populated
+  const r0Raw = {
+    capture: { match: 77, round: 0, self: 1, phase: 'prep' },
+    battle_config: {
+      mode_id: 'mode_multi_hard',
+      banned_bonds: ['yanShip', 'preciShip'],
+      raw_banned_units: [
+        '空弦',
+        { bond_id: 'iberiaShip', chess_identifiers: [23] },
+      ],
+    },
+    players: {},
+    rounds: {},
+  };
+
+  const r0Meta = readLightBattleSyncMeta(r0Raw);
+  assert.ok(r0Meta);
+  assert.equal(r0Meta.current, null);
+  assert.equal(r0Meta.hasMatchActivity, true);
+  assert.deepEqual(r0Meta.bannedCovenants, ['炎', '精准']);
+  assert.deepEqual(r0Meta.bannedOperators, ['空弦', '蓝毒']);
+
+  const r0Decision = resolvePacketSyncSnapshot({
+    status: 'listening',
+    reportRun: 1,
+    npcapInstalled: true,
+    report: r0Raw,
+  });
+  assert.equal(r0Decision.matchKey, '1:77');
+  assert.equal(r0Decision.hasLivePacketMatch, true);
+  assert.equal(r0Decision.hasDownlink, true);
+  assert.equal(r0Decision.liveRound, null);
+  assert.equal(r0Decision.shouldPauseAutoPoll, true);
+  assert.deepEqual(r0Decision.packetBans, ['炎', '精准']);
+  assert.deepEqual(r0Decision.packetBannedOperators, ['空弦', '蓝毒']);
+
+  // 2. Player picks a comp during R0 (stage === 'detail', currentRound === 1), then R1 arrives with same bans
+  const r0State: CurrentGuideSyncState = {
+    matchSyncId: '1:77',
+    matchSyncSource: 'packet',
+    banState: { bannedCovenants: ['炎', '精准'], bannedOperators: ['空弦', '蓝毒'] },
+    currentRound: 1,
+    stage: 'detail',
+  };
+  const sameKeyR1 = decideBanSyncAction(
+    {
+      matchKey: '1:77',
+      bannedCovenants: ['炎', '精准'],
+      bannedOperators: ['空弦', '蓝毒'],
+      source: 'packet',
+      liveRound: 1,
+    },
+    r0State,
+  );
+  assert.equal(sameKeyR1.isNewMatch, false);
+  assert.equal(sameKeyR1.resetCompAndRound, false);
+  assert.equal(sameKeyR1.nextStage, 'detail');
+
+  // Even when R0 used provisional matchKey ('1:0' / '1:live') and R1 assigns concrete match id with superset ops
+  const provisionalR0ToR1 = decideBanSyncAction(
+    {
+      matchKey: '1:77',
+      bannedCovenants: ['精准', '炎'],
+      bannedOperators: ['空弦', '蓝毒', '锏'],
+      source: 'packet',
+      liveRound: 1,
+    },
+    {
+      ...r0State,
+      matchSyncId: '1:0',
+    },
+  );
+  assert.equal(provisionalR0ToR1.isNewMatch, false);
+  assert.equal(provisionalR0ToR1.resetCompAndRound, false);
+  assert.equal(provisionalR0ToR1.nextStage, 'detail');
+  assert.equal(provisionalR0ToR1.nextMatchSyncId, '1:77');
+  assert.deepEqual(provisionalR0ToR1.nextBanState.bannedOperators, ['空弦', '蓝毒', '锏']);
+
+  // Smooth liveRound advance from R0 (null) -> R1 (1) via reconcileLiveGuideRound
+  const advanced = reconcileLiveGuideRound({ currentRound: 1, autoFollowRound: true }, null, 1);
+  assert.equal(advanced.currentRound, 1);
+  assert.equal(advanced.autoFollowRound, true);
+});

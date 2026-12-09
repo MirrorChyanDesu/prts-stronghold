@@ -4,10 +4,11 @@ import { ChevronLeft, ChevronRight, Heart, Skull } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { REPORT_SEATS, roundMetrics, type BattleReport } from './battleReportData';
 import { seatDisplayText } from './BattleReportPanels';
-import type { ReportSeat } from './battleReports';
+import { isArchivedBattleReport, type ReportSeat } from './battleReports';
 import { isSoloMode } from './combatTelemetry';
 import { formatCovenantChipLabel, formatCovenantChipTitle, formatCovenantsTooltip, visibleSeatCovenants } from './covenantBonds';
 import { useDesktopTheme } from './desktopTheme';
+import { computePrepReadyState } from './hudTelemetryViewModel';
 import { contrastInkForHex, getThemeChartPalette } from './prtsChartKit';
 
 export interface SeatTelemetryStripProps {
@@ -19,6 +20,7 @@ export interface SeatTelemetryStripProps {
   compact?: boolean;
   showScopeBar?: boolean;
   title?: string;
+  live?: boolean;
 }
 
 export function SeatTelemetryStrip({
@@ -30,8 +32,14 @@ export function SeatTelemetryStrip({
   compact = false,
   showScopeBar = true,
   title,
+  live,
 }: SeatTelemetryStripProps) {
   const solo = isSoloMode(report.mode);
+  const isLiveReport = live ?? !isArchivedBattleReport(report);
+  const prepReady = useMemo(
+    () => computePrepReadyState(report, { live: isLiveReport }),
+    [isLiveReport, report],
+  );
   const maxRound = Math.max(1, Math.min(15, report.current || report.rounds.at(-1)?.number || 1));
   const [cumulative, setCumulative] = useState(true);
   const [selectedRound, setSelectedRound] = useState(maxRound);
@@ -217,11 +225,25 @@ export function SeatTelemetryStrip({
         </header>
       )}
 
+      {prepReady && (
+        <div
+          className="d-unified-prep-bar"
+          data-testid="seat-prep-summary"
+          data-solo={prepReady.soloBottleneckSeat !== null ? 'true' : undefined}
+        >
+          <span>
+            准备进度 {prepReady.readyCount}/{prepReady.aliveCount}
+            {prepReady.soloBottleneckSeat !== null ? ` · ${prepReady.soloBottleneckSeat}席未准备` : ''}
+          </span>
+        </div>
+      )}
+
       <div className="d-unified-seats-grid">
         {cards.map(card => {
           const assistPct = (card.assists / maxMetric) * 100;
           const coveredPct = (card.covered / maxMetric) * 100;
           const escapedPct = (card.escaped / maxMetric) * 100;
+          const seatPrep = !card.eliminated ? (prepReady?.bySeat[card.seat] ?? null) : null;
           const interactive = Boolean(onSelectSeat && !solo);
           const Tag = interactive ? 'button' : 'div';
           return (
@@ -233,6 +255,7 @@ export function SeatTelemetryStrip({
               data-focus={card.isFocus}
               data-escaped={card.escaped > 0 && !card.eliminated}
               data-eliminated={card.eliminated}
+              data-prep-solo={seatPrep?.isSoloBottleneck ? 'true' : undefined}
               title={interactive ? '点击切换主视角席位' : undefined}
             >
               <div className="d-unified-seat-top">
@@ -248,6 +271,15 @@ export function SeatTelemetryStrip({
                     </span>
                   ) : (
                     <>
+                      {seatPrep && (
+                        <span
+                          className={`d-prep-badge is-${seatPrep.state}`}
+                          data-testid={`seat-prep-badge-${card.seat}`}
+                          data-prep-state={seatPrep.state}
+                        >
+                          {seatPrep.label}
+                        </span>
+                      )}
                       <span className="d-unified-hp" data-low={(card.hp ?? 99) <= 5}>
                         <Heart size={10} />
                         <b>{card.hp ?? '—'}</b>

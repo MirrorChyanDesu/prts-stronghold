@@ -52,6 +52,14 @@ public final class LanSyncBridgeTest {
             event.hpBySeat.put(2, 9);
             event.shopLevelBySeat.put(2, 4);
             event.bannedBonds.add("yanShip");
+            event.gameStateBySeat.put(2, 3);
+            event.connStateBySeat.put(2, 1);
+            event.finishedBySeat.put(2, false);
+            event.forceEndTs = 1L << 35;
+            event.reminders.put(2, new int[]{8, 7, 1, 1, 0, 1, 2, 3, -2, 12});
+            event.skillIdBySeat.put(2, "skill_synthetic");
+            event.bannedUnits.put("yanShip", java.util.Arrays.asList(88));
+            StrongholdEnemyCatalog.registerOperatorCovenantsForTest(88, "砾", java.util.Collections.emptyList());
             BattleCaptureState.accept(event);
             JSONObject live = request(port, "state", pin, 200);
             JSONObject report = live.getJSONObject("report");
@@ -61,6 +69,15 @@ public final class LanSyncBridgeTest {
                 "guide, cleaned paceTip, and capture updates");
             check(report.getJSONObject("capture").getInt("self") == 2 && live.getJSONObject("mobileCapture").getInt("round") == 8, "capture seat and round");
             JSONObject config = report.getJSONObject("battle_config");
+            JSONObject mobile = live.getJSONObject("mobileCapture");
+            for (String key : new String[]{"prep_reminders", "prep_pace", "player_game_states", "player_conn_states",
+                    "prep_force_end_ts", "seat_bond_stacks", "bond_stack_curves"})
+                check(report.get(key).toString().equals(mobile.get(key).toString()), "LAN and capture agree for " + key);
+            check(report.getJSONObject("player_game_states").getInt("2") == 3 && report.getLong("prep_force_end_ts") == (1L << 35),
+                "LAN ready state and int64 deadline");
+            check(config.getJSONArray("banned_operators").getString(0).equals("砾") &&
+                config.getJSONArray("raw_banned_units").getJSONObject(0).getJSONArray("chess_identifiers").getInt(0) == 88,
+                "LAN resolves and preserves ban identifiers");
             check("mode_multi".equals(config.getString("mode_id")) && "yanShip".equals(config.getJSONArray("banned_bonds").getString(0)), "report mode and bans");
             check(report.getJSONObject("lineups").length() == 2, "observed seats only");
             check("Seat B".equals(report.getJSONObject("players").getString("2"))

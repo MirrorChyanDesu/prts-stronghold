@@ -412,6 +412,11 @@ html.prts-game-overlay #root {
   background: linear-gradient(90deg, rgba(88, 16, 32, 0.92) 0%, rgba(44, 10, 20, 0.68) 60%, rgba(44, 10, 20, 0.10) 100%) !important;
 }
 
+.go-comp-row.is-prep-solo {
+  border-left-color: #f59e0b !important;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.42);
+}
+
 .go-comp-row.is-ko {
   opacity: 0.68;
 }
@@ -522,6 +527,37 @@ html.prts-game-overlay #root {
   background: rgba(46, 229, 157, 0.2);
   border: 1px solid rgba(46, 229, 157, 0.56);
   color: #a7f3d0;
+}
+
+.go-cbar-pill.go-cbar-prep {
+  border-radius: 2px;
+  font-weight: 800;
+}
+
+.go-cbar-pill.go-cbar-prep.is-ready {
+  background: rgba(16, 185, 129, 0.24);
+  border: 1px solid rgba(52, 211, 153, 0.66);
+  color: #a7f3d0;
+}
+
+.go-cbar-pill.go-cbar-prep.is-unready {
+  background: rgba(100, 116, 139, 0.22);
+  border: 1px solid rgba(148, 163, 184, 0.46);
+  color: #cbd5e1;
+}
+
+.go-cbar-pill.go-cbar-prep.is-unready_solo {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(245, 158, 11, 0.78);
+  border-left: 2px solid #f59e0b;
+  color: #fde68a;
+}
+
+.go-cbar-pill.go-cbar-prep.is-disconnected,
+.go-cbar-pill.go-cbar-prep.is-quit {
+  background: rgba(71, 85, 105, 0.28);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  color: #cbd5e1;
 }
 
 .go-cbar-bonds {

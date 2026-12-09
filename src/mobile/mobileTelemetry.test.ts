@@ -27,13 +27,18 @@ import type { MobileCaptureState } from './MobileCapturePanel';
 
 const {
   MobileEnemyIcon,
+  MobileSeatCards,
+  buildMobileAutoSyncKey,
   clampBondCount,
   formatMobileBondLabel,
   formatMobileBondTitle,
   resolveEnemyPortraitIndex,
   resolveMobileLeakEnemies,
+  shouldEmitMobileAutoSync,
   visibleMobileBonds,
 } = await import('./MobileCapturePanel');
+const { computeMobilePrepReadyState } = await import('../desktop/hudTelemetryViewModel');
+const { MobileSecondScreen } = await import('./MobileSecondScreen');
 const { default: TelemetryMobileApp } = await import('./TelemetryMobileApp');
 const { default: MobileApp } = await import('./MobileApp');
 const { syncManualReportOverlayStrip } = await import('./MatchReport');
@@ -410,4 +415,96 @@ test('Mobile Boss rank cards prefer floored bossHpPct and fall back to Math.floo
   assert.match(html, /边界席位.*?19%/);
   assert.match(html, /旧壳席位.*?19%/);
   assert.doesNotMatch(html, /80\.4%|19\.6%|19\.9%|19\.8%|20%/);
+});
+
+test('Mobile R0 auto-sync key includes bannedOperators and triggers at round 0', () => {
+  const cap = buildTestCaptureState();
+  cap.round = 0;
+  cap.bansConfirmed = false;
+  cap.bannedCovenants = [];
+  cap.bannedOperators = [];
+  assert.equal(shouldEmitMobileAutoSync(cap), false);
+
+  cap.bannedOperators = ['空弦', '华法琳'];
+  assert.equal(shouldEmitMobileAutoSync(cap), true);
+  const k1 = buildMobileAutoSyncKey(cap);
+  const k2 = buildMobileAutoSyncKey({ ...cap, bannedOperators: ['空弦', '华法琳', '锏'] });
+  assert.notEqual(k1, k2);
+  assert.match(k1, /空弦,华法琳$/);
+});
+
+test('MobileSeatCards and MobileSecondScreen render 4-state prep badges only in live prep and exit on combat/ended', () => {
+  const cap = buildTestCaptureState();
+  cap.phase = 'prep';
+  cap.player_game_states = { '1': 3, '2': 2, '3': 3, '4': 3 };
+  cap.player_conn_states = { '1': 1, '2': 1, '3': 1, '4': 1 };
+
+  const prepReady = computeMobilePrepReadyState(cap);
+  assert.ok(prepReady);
+  assert.equal(prepReady.readyCount, 3);
+  assert.equal(prepReady.aliveCount, 4);
+  assert.equal(prepReady.soloBottleneckSeat, 2);
+
+  // Unknown hp (-1) is NOT treated as eliminated; phase='self' returns null
+  const unknownHpCap: MobileCaptureState = {
+    ...cap,
+    seats: (cap.seats ?? []).map(s => (s.seat === 4 ? { ...s, hp: -1 } : s)),
+  };
+  assert.equal(computeMobilePrepReadyState(unknownHpCap)?.aliveCount, 4);
+  assert.equal(computeMobilePrepReadyState({ ...cap, phase: 'self' }), null);
+  assert.equal(computeMobilePrepReadyState({ ...cap, running: false }), null);
+
+  const cardsHtml = renderToStaticMarkup(createElement(MobileSeatCards, {
+    seats: cap.seats ?? [],
+    maxMetric: 5,
+    prepReady,
+  }));
+  assert.match(cardsHtml, /data-testid="mobile-prep-summary"[^>]*data-solo="true"/);
+  assert.match(cardsHtml, /准备进度 3\/4 · 2席未准备/);
+  assert.match(cardsHtml, /data-testid="mobile-prep-badge-1"[^>]*data-prep-state="ready"[^>]*>✓ 就绪/);
+  assert.match(cardsHtml, /data-testid="mobile-prep-badge-2"[^>]*data-prep-state="unready_solo"[^>]*>未准备</);
+
+  const reportPayload = {
+    capture: { match: 810, round: 5, self: 1, phase: 'prep' },
+    battle_config: { mode_id: 'mode_multi_hard' },
+    players: { 1: '本机一', 2: '慢手二', 3: '队友三', 4: '队友四' },
+    hp: { 1: 24, 2: 20, 3: 18, 4: 22 },
+    player_game_states: { '1': 3, '2': 2, '3': 3, '4': 3 },
+    player_conn_states: { '1': 1, '2': 1, '3': 1, '4': 1 },
+    rounds: { 5: { phase: 'prep' } },
+  };
+  const liveSecondScreenHtml = renderToStaticMarkup(createElement(MobileSecondScreen, {
+    lan: {
+      status: 'connected',
+      url: 'http://127.0.0.1:1',
+      pin: '0000',
+      payload: {
+        seq: 1,
+        ts: Date.now(),
+        reportEnded: false,
+        report: reportPayload,
+      },
+    } as never,
+    onDisconnect: () => {},
+  }));
+  assert.match(liveSecondScreenHtml, /data-testid="ms-prep-summary"/);
+  assert.match(liveSecondScreenHtml, /准备进度 3\/4 · 2席未准备/);
+  assert.match(liveSecondScreenHtml, /data-testid="ms-prep-badge-2"[^>]*data-prep-state="unready_solo"[^>]*>未准备</);
+
+  // Ended match replay on second screen must hide all prep badges
+  const endedSecondScreenHtml = renderToStaticMarkup(createElement(MobileSecondScreen, {
+    lan: {
+      status: 'connected',
+      url: 'http://127.0.0.1:1',
+      pin: '0000',
+      payload: {
+        seq: 2,
+        ts: Date.now(),
+        reportEnded: true,
+        report: reportPayload,
+      },
+    } as never,
+    onDisconnect: () => {},
+  }));
+  assert.doesNotMatch(endedSecondScreenHtml, /ms-prep-summary|ms-prep-badge/);
 });

@@ -933,6 +933,7 @@ export default function MumuDrawerApp({
               <SeatTelemetryStrip
                 report={report}
                 focusSeat={seat}
+                live={liveView}
                 onSelectSeat={s => {
                   if (solo) return;
                   setPerspective(prev => (prev?.key === entryKey && prev.seat === s ? null : { key: entryKey, seat: s }));

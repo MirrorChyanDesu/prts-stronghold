@@ -439,6 +439,7 @@ export function LiteCockpitView({
       <SeatTelemetryStrip
         report={report}
         focusSeat={focusSeat}
+        live={live}
         onSelectSeat={onSelectSeat}
         onResetPerspective={onResetPerspective}
         title={solo ? '单兵态势' : '四席实时态势'}

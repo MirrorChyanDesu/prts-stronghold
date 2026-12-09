@@ -90,25 +90,25 @@ npm run build
 
 ## 4. 当前状态快照（七线分区看板 · 滚动覆写）
 
-- **最后更新**：2026-12-09 17:42（`01` 完成 `3.1.2` T0+T1 战报配装与复刻工坊全栈升级并通过 18 图独立真窗盲测与 456 怪跨语言公式零误差核验，全新重编 `release/test-3.1.2/` 双端 Windows EXE + Android APK 四件套；公网线上维持 13:33 已发布的 `plaza` `7973f3a9` 与 `3.0.1-p7`/`p6`）
-- **同步基线与测试结果**：`origin/main` 实时同步（`0` 超前/`0` 落后）；`$env:PRTS_REQUIRE_JAVA_TESTS='1'; npm test`（`tsc --noEmit` + TS 26 套 + Node 196 项 + Python 92 项 + Android Java 9 套/2223 项）全绿，三端构建通过且 `dist/` 停留在 `stronghold`
+- **最后更新**：2026-12-09 19:25（`01` 完成 `3.1.2` 第二波全栈实装——R0 `down 802` 零 OCR 自动禁选、`down 302/310` 四态准备徽标与赛后四席整备汇总表、`down 306/354` 一键开关局内防呆微提醒、`up 339 + 341 op=12 + 7B` HUD 双层 Area「叠层曲线」页签；通过 `8,757` 帧黄金回放、两轮 18 图独立真窗盲测与全量单测，并同步重编 `release/test-3.1.2/` 四件套）
+- **同步基线与测试结果**：`origin/main` 实时同步（`0` 超前/`0` 落后）；`$env:PRTS_REQUIRE_JAVA_TESTS='1'; npm test`（`tsc --noEmit` + TS 26 套/381 项 + Node 197 项 + Python 97 项 + Android Java 9 套/2243 项）全绿，构建收尾 `dist/` 停留在 `stronghold`
 - **七条常驻专线生产实时态**：
   - **① `01｜总控 & 四端客户端`（阿里云 OSS `prts-stronghold-hot` + Cloudflare KV `stable` 双源现网基线，OSS 静态签名清单兜底已上线）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p7`**（`hot-301-p7-w`，`6,984,331 B`，已过 OSS/KV/EdgeOne 直连验包）｜ `3.1.2` → **`3.1.2-p28`**（`release/test-3.1.2/PRTS-Stronghold-Full-3.1.2-Win64.exe` 已内置最新 T0+T1 全栈底座）
-    - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p7`**（`hot-301-p7-a`，`6,984,331 B`，已过 OSS/KV/EdgeOne 直连验包）｜ `release/test-3.1.2/PRTS-Stronghold-3.1.2-Android.apk` 已同步重编
-    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-lite-w`，`6,602,237 B`）｜ `3.1.2` → **`3.1.2-p26`**（`release/test-3.1.2/PRTS-Stronghold-Lite-3.1.2-Win64.exe` 已内置最新 T0+T1 战报底座）
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p7`**（`hot-301-p7-w`，`6,984,331 B`）｜ `3.1.2` → **`3.1.2-p28`**（`release/test-3.1.2/` 已内置 T0+T1 + 备战追踪/R0禁选/防呆微提醒/叠层曲线全栈底座）
+    - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p7`**（`hot-301-p7-a`，`6,984,331 B`）｜ `release/test-3.1.2/PRTS-Stronghold-3.1.2-Android.apk` 已同步重编
+    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-lite-w`，`6,602,237 B`）｜ `3.1.2` → **`3.1.2-p26`**（`release/test-3.1.2/PRTS-Stronghold-Lite-3.1.2-Win64.exe` 已内置同源新底座）
     - `telemetry/android`：`3.0.0` → `3.0.0-p6` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-lite-a`，`6,602,237 B`）｜ `release/test-3.1.2/卫戍战报仪-Android-3.1.2.apk` 已同步重编
-  - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；现网 `prts-stronghold-api` Version **`9a319128`**（`CompanionRelayRoom` DO 中继）；`https://plaza.prts325.top` 已部署 Version **`7973f3a9`**（`78874d1` / `plaza-Tp6yTdKd.js` + `/wiki` 17 位首领完整机制，国内 EdgeOne Brotli 验活全过）。
+  - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；现网 `prts-stronghold-api` Version **`9a319128`**；`https://plaza.prts325.top` Version **`7973f3a9`**（含 `/wiki` 17 位首领完整机制）。
   - **③ `03｜阵容采编 & 图鉴运营`（直推豁免）**：生产 D1（`prts-stronghold-db`）活跃「序列 I」**76 套**（68 套 `@官方` + 8 套社区）+ 归档「序列 0」40 套物理隔离；支持在 `01` 或 `03` 直接发「确定」一键全自动精筛优化入库。
   - **④ `04｜用户工单 & 社区反馈`（纯答疑直推 / 版本联动进 `05`）**：当前生产库未结工单为 **`0` 条**。
   - **⑤ `05｜发布总闸 & 集中推送`（待推批次池 · 跨机保留待用户在 `05` 拍板）**：
-    - `[前端热更可发 3.0.1 · 待用户在 05 拍板是否顺带下放]`：盟约芯片去 `N人·` 减密优化、战报总览道中/协防双卡上移、干员已穿戴装备归属芯片与离线导出 HTML/PNG 同步（注：公开端 `notes` 须严守保密红线，零提及 `3.1.2`）；
-    - `[涉原生底壳·仅 3.1.2 测试 · 已于 release/test-3.1.2/ 全新重编就绪]`：在 10Hz 首领血量/2v2 半场归因/跨网 E2EE 副屏基础上，新增 `down 300` 四席 `skill_index/uniequip_id/potential` 与 `stage_id` 解封（932 条官方模组表精准映射 `X/Y/Δ`）、`[站位]` 默认收起的 10×4/10×6 真实战场微缩沙盘（支持召唤系 `伺夜/Mon3tr` 实格还原）、R1–R13 本机养成巅峰折线 + 四席协防救场斩杀 TOP3 双列工业卡、完整版 R1 锁定攻略技能/模组防呆提醒（主端 + HUD），以及战报一键生成 15 回合三阶段 `8/8` 满格站位带证攻略复刻至阵容工坊（Windows Python 与 Android Java 456 种敌怪战力公式零误差同构）。
-  - **⑥ `06｜需求预演 & 产品想法`**：[HUD_RIBBON_V2_DESIGN.md](HUD_RIBBON_V2_DESIGN.md) v9 已完成实装，本机 `PREP_READY_TRACKER_DESIGN.md` 草稿预演中（未入库）。
-  - **⑦ `07｜宣发视频 & 物料制作`**：公司机 `D:\download\prts-v300-promo-v2\` 60fps 弹簧运镜渲染管线、`release/v3.0.0-promo-assets/`、`EP01~03` 成片/双端封面/三平台文案与 `release/下一代新底壳大版本功能全景与预热方案.md` 均已就绪。
-- **本轮核心进展（12-09 下午）**：
-  - **`3.1.2` T0+T1 战报配装沙盘与 15 回合带证复刻工坊全栈闭环**：Python `wire/stats/analyzer`、Android `StrongholdWireDecoder/BattleCaptureState/StrongholdEnemyCatalog` 与桌面/HUD/副屏/离线导出全端打通四席技能模组潜能、穿戴装备归属、默认收起微缩站位沙盘、道中养成与协防斩杀 TOP3 上置面板、R1 跟打配装防呆及一键带证复刻工坊；经两轮 18 图独立真窗盲测验收并重编 `release/test-3.1.2/` 四件套。
+    - `[前端热更可发 3.0.1 · 待用户在 05 拍板是否顺带下放]`：盟约芯片去 `N人·` 减密优化、战报总览道中/协防双卡上移、干员已穿戴装备归属芯片与离线导出 HTML/PNG 同步（公开端 `notes` 严守保密红线，零提及 `3.1.2`）；
+    - `[涉原生底壳·仅 3.1.2 测试 · 已于 release/test-3.1.2/ 全新重编就绪]`：10Hz 首领血量与 2v2 半场归因 + 跨网 E2EE 副屏 + `down 300` 四席技能/模组/潜能与默认收起微缩站位沙盘 + 道中养成/协防斩杀 TOP3 + R1 跟打配装防呆 + 一键 15 回合 `8/8` 站位带证复刻工坊 + **R0 `down 802` 零 OCR 自动禁选（双连接无缝局号继承）+ 四端实时准备四态徽标（`3等1` 温和琥珀高亮、进 `self` 秒退）与赛后默认收起 4 席整备汇总表 + 局内备战防呆微提醒（一键开关记忆）+ Full/Lite HUD 展开双层 Area「叠层曲线」与本机产层发动机 Top 4**。
+  - **⑥ `06｜需求预演 & 产品想法`**：[HUD_RIBBON_V2_DESIGN.md](HUD_RIBBON_V2_DESIGN.md)、[PREP_READY_TRACKER_DESIGN.md](PREP_READY_TRACKER_DESIGN.md) 与 [R0_REMINDER_STACKS_DESIGN.md](R0_REMINDER_STACKS_DESIGN.md) 均已定型归档并由 `01` 完成双端实装。
+  - **⑦ `07｜宣发视频 & 物料制作`**：公司机 `D:\download\prts-v300-promo-v2\` 60fps 渲染管线、`release/v3.0.0-promo-assets/`、`EP01~03` 成片与 `release/下一代新底壳大版本功能全景与预热方案.md` 均已就绪。
+- **本轮核心进展（12-09 傍晚）**：
+  - **`3.1.2` 备战就绪追踪、R0 零 OCR 自动禁选、局内防呆微提醒与 HUD 叠层曲线全栈闭环**：Python `windows_capture/wire/stats/analyzer/live`、Electron `battle-reports.cjs`、Android `StrongholdWireDecoder/BattleCaptureState/LanHostServer/OverlayService` 与全端 UI 100% 同构实装；实局 `8,757` 帧回放 `parse_errors = 0`（精确复现 `244.2s / 205.0s` 独等、R0 10 盟约/55 干员禁选、R2/R3 主动技漏放与四席分席叠层归因），通过两轮 18 图独立真窗盲测。
 - **下一步待办**：
-  1. **`3.1.2` 新底壳真机全链路实测**：使用最新 `release/test-3.1.2/` 四件套实测四席配装角标、微缩站位沙盘、道中/协防归因、15 回合带证复刻工坊及 10Hz 首领血量，打磨稳定后合入正式大版本安装包。
-  2. **北京四运维与三源采编中枢（`prts-bjs4` 已上线）**：每日 `04:10` `PRTSENC2` 非对称加密冷备、每 `5` 分钟拨测/工单巡检及每日 `08:30` 三源早报；**`2027-01-30`** 域名转回国内后办理华为云 ICP 备案。
+  1. **`3.1.2` 新底壳真机全链路实测**：使用最新 `release/test-3.1.2/` 四件套实测 R0 自动禁选、四态准备徽标、防呆微提醒、HUD 叠层曲线、四席配装沙盘与 15 回合带证复刻工坊，稳定后合入正式大版本底壳。
+  2. **北京四运维与三源采编中枢（`prts-bjs4` 已上线）**：每日 `04:10` `PRTSENC2` 加密冷备、5 分钟巡检及 `08:30` 三源早报；**`2027-01-30`** 域名转回国内后办理华为云 ICP 备案。
   3. **周期与账户维护**：EdgeOne 个人版 **`2027-01-03`** 到期前续费；结清阿里云深圳旧桶 `¥ -0.01` 欠费；`self-retrospective` 当前 `iteration_count = 7`（下次瘦身专场 `12`）。

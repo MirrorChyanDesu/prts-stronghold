@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
+  markArchivedBattleReport,
   mergeLoadedHistory,
   recordStorageId,
   removeHistoryRecord,
@@ -211,6 +212,7 @@ export function useReportPersistence({
       } else if (!res.canceled) {
         savedFingerprintsRef.current.clear();
         for (const item of res.records) {
+          markArchivedBattleReport(item.report);
           savedFingerprintsRef.current.set(recordStorageId(item), fingerprintRecord(item));
         }
         setRecords(prev => ({ live: prev.live, history: res.records }));
@@ -235,6 +237,7 @@ export function useReportPersistence({
       setConfig(res.config);
       savedFingerprintsRef.current.clear();
       for (const item of res.records) {
+        markArchivedBattleReport(item.report);
         savedFingerprintsRef.current.set(recordStorageId(item), fingerprintRecord(item));
       }
       setRecords(prev => ({ live: prev.live, history: res.records }));

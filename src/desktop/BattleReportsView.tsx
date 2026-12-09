@@ -367,6 +367,7 @@ function BattleReportsViewInner({
                   <SeatTelemetryStrip
                     report={report}
                     focusSeat={seat}
+                    live={liveView}
                     onSelectSeat={s => setPerspective({ key, seat: s })}
                     onResetPerspective={() => setPerspective(null)}
                     title="四席实时态势"

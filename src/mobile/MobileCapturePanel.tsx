@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, AlertTriangle, ListTree, Radio, ShieldAlert, Square, Swords } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
+import type { ReportSeat } from '../desktop/battleReportData';
+import type { PrepReadySummary } from '../desktop/hudTelemetryViewModel';
 import { isOverlayRuntime } from './RoundSync';
 import enemyPortraitsJson from '../desktop/enemyPortraits.json';
 import enemyPortraitsUrl from '../desktop/enemyPortraits.webp';
@@ -120,6 +122,9 @@ export interface MobileCaptureSeat {
   assisted: number;
   covered: number;
   escaped: number;
+  gameState?: number;
+  connState?: number;
+  eliminated?: boolean;
   bonds?: MobileCaptureBond[];
 }
 
@@ -188,6 +193,13 @@ export interface MobileCaptureState {
   bossTotalDamage: number;
   bansConfirmed: boolean;
   bannedCovenants: string[];
+  bannedOperators?: string[];
+  player_game_states?: Record<string, number>;
+  player_conn_states?: Record<string, number>;
+  prep_force_end_ts?: number | null;
+  prep_pace?: Record<string, unknown> | null;
+  prep_reminders?: Record<string, unknown> | null;
+  bond_stack_curves?: unknown[];
   forecastRound: number;
   forecastEnemies: MobileCaptureEnemy[];
   forecastText: string;
@@ -226,8 +238,28 @@ function buildCaptureBusinessSignature(state: MobileCaptureState): string {
   });
 }
 
+export function buildMobileAutoSyncKey(next: MobileCaptureState): string {
+  return `${next.matchSerial}|${next.bansConfirmed ? 1 : 0}|${next.round}|${(next.bannedCovenants || []).join(',')}|${(next.bannedOperators || []).join(',')}`;
+}
+
+export function shouldEmitMobileAutoSync(next: MobileCaptureState | null | undefined): boolean {
+  if (!next || !next.running) return false;
+  return Boolean(
+    next.bansConfirmed
+    || (next.bannedCovenants?.length ?? 0) > 0
+    || (next.bannedOperators?.length ?? 0) > 0
+    || next.round > 0,
+  );
+}
+
 export function useMobileCaptureSync(
-  onAutoSync?: (data: { matchSerial: number; bansConfirmed: boolean; bannedCovenants: string[]; round: number }) => void,
+  onAutoSync?: (data: {
+    matchSerial: number;
+    bansConfirmed: boolean;
+    bannedCovenants: string[];
+    bannedOperators: string[];
+    round: number;
+  }) => void,
 ) {
   const bridge = typeof window !== 'undefined' ? window.PRTSCapture : undefined;
   const initialParsedRef = useRef<{ raw: string; state: MobileCaptureState | null } | null>(null);
@@ -260,15 +292,15 @@ export function useMobileCaptureSync(
   const pollIntervalMs = overlayRuntime && docHidden && !isCapturing ? 1400 : 350;
 
   const emitAutoSyncIfNeeded = useCallback((next: MobileCaptureState | null) => {
-    if (!onAutoSync || !next || !next.running) return;
-    if (!(next.bansConfirmed || (next.bannedCovenants?.length ?? 0) > 0 || next.round > 0)) return;
-    const key = `${next.matchSerial}|${next.bansConfirmed ? 1 : 0}|${next.round}|${(next.bannedCovenants || []).join(',')}`;
+    if (!onAutoSync || !shouldEmitMobileAutoSync(next) || !next) return;
+    const key = buildMobileAutoSyncKey(next);
     if (key !== lastSyncKey.current) {
       lastSyncKey.current = key;
       onAutoSync({
         matchSerial: next.matchSerial || 1,
         bansConfirmed: Boolean(next.bansConfirmed),
         bannedCovenants: next.bannedCovenants || [],
+        bannedOperators: next.bannedOperators || [],
         round: next.round || 0,
       });
     }
@@ -651,41 +683,68 @@ function fmtTelemetryWan(n: number): string {
 export function MobileSeatCards({
   seats,
   maxMetric,
+  prepReady,
 }: {
   seats: MobileCaptureSeat[];
   maxMetric: number;
+  prepReady?: PrepReadySummary | null;
 }) {
   return (
-    <section className="mlite-seat-grid" aria-label="4人实时兜漏与盟约态势">
-      {seats.map(s => {
-        const safeMax = Math.max(1, maxMetric);
-        const safeAssisted = Math.max(0, s.assisted || 0);
-        const safeLeaked = Math.max(0, s.leaked || 0);
-        const clampedEscaped = safeLeaked > 0 ? Math.min(safeLeaked, Math.max(0, s.escaped || 0)) : 0;
-        const clampedCovered = safeLeaked > 0
-          ? Math.min(Math.max(0, safeLeaked - clampedEscaped), Math.min(safeLeaked, Math.max(0, s.covered || 0)))
-          : 0;
-        const aPct = Math.min(100, (safeAssisted / safeMax) * 100);
-        const cPct = safeLeaked > 0 ? Math.min(100, (clampedCovered / safeMax) * 100) : 0;
-        const ePct = safeLeaked > 0 ? Math.min(Math.max(0, 100 - cPct), (clampedEscaped / safeMax) * 100) : 0;
-        const bonds = visibleMobileBonds(s.bonds, 4);
-        return (
-          <div
-            key={s.seat}
-            className={`mlite-seat-card${s.isSelf ? ' is-self' : ''}${clampedEscaped > 0 ? ' is-escaped' : ''}`}
-          >
-            <div className="mlite-seat-top">
-              <span className="mlite-seat-name" title={s.name}>
-                {s.isSelf && <b className="mlite-me-tag">我</b>}
-                <span className="mlite-seat-name-text">{s.name}</span>
-              </span>
-              <span className="mlite-hp-tier">
-                <b style={{ color: s.hp >= 0 && s.hp <= 5 ? '#ff7875' : '#34d399' }}>
-                  ♥{s.hp >= 0 ? s.hp : '—'}
-                </b>
-                {s.shopLevel > 0 && <span className="mlite-tier-badge">{s.shopLevel}本</span>}
-              </span>
-            </div>
+    <>
+      {prepReady && (
+        <div
+          className="mlite-prep-summary"
+          data-testid="mobile-prep-summary"
+          data-solo={prepReady.soloBottleneckSeat !== null ? 'true' : undefined}
+        >
+          <span>
+            准备进度 {prepReady.readyCount}/{prepReady.aliveCount}
+            {prepReady.soloBottleneckSeat !== null ? ` · ${prepReady.soloBottleneckSeat}席未准备` : ''}
+          </span>
+        </div>
+      )}
+      <section className="mlite-seat-grid" aria-label="4人实时兜漏与盟约态势">
+        {seats.map(s => {
+          const safeMax = Math.max(1, maxMetric);
+          const safeAssisted = Math.max(0, s.assisted || 0);
+          const safeLeaked = Math.max(0, s.leaked || 0);
+          const clampedEscaped = safeLeaked > 0 ? Math.min(safeLeaked, Math.max(0, s.escaped || 0)) : 0;
+          const clampedCovered = safeLeaked > 0
+            ? Math.min(Math.max(0, safeLeaked - clampedEscaped), Math.min(safeLeaked, Math.max(0, s.covered || 0)))
+            : 0;
+          const aPct = Math.min(100, (safeAssisted / safeMax) * 100);
+          const cPct = safeLeaked > 0 ? Math.min(100, (clampedCovered / safeMax) * 100) : 0;
+          const ePct = safeLeaked > 0 ? Math.min(Math.max(0, 100 - cPct), (clampedEscaped / safeMax) * 100) : 0;
+          const bonds = visibleMobileBonds(s.bonds, 4);
+          const isElim = s.eliminated === true || s.hp === 0;
+          const seatPrep = !isElim ? (prepReady?.bySeat[s.seat as ReportSeat] ?? null) : null;
+          return (
+            <div
+              key={s.seat}
+              className={`mlite-seat-card${s.isSelf ? ' is-self' : ''}${clampedEscaped > 0 ? ' is-escaped' : ''}${seatPrep?.isSoloBottleneck ? ' is-prep-solo' : ''}`}
+              data-prep-solo={seatPrep?.isSoloBottleneck ? 'true' : undefined}
+            >
+              <div className="mlite-seat-top">
+                <span className="mlite-seat-name" title={s.name}>
+                  {s.isSelf && <b className="mlite-me-tag">我</b>}
+                  <span className="mlite-seat-name-text">{s.name}</span>
+                </span>
+                <span className="mlite-hp-tier">
+                  {seatPrep && (
+                    <span
+                      className={`mlite-prep-badge is-${seatPrep.state}`}
+                      data-testid={`mobile-prep-badge-${s.seat}`}
+                      data-prep-state={seatPrep.state}
+                    >
+                      {seatPrep.label}
+                    </span>
+                  )}
+                  <b style={{ color: s.hp >= 0 && s.hp <= 5 ? '#ff7875' : '#34d399' }}>
+                    ♥{s.hp >= 0 ? s.hp : '—'}
+                  </b>
+                  {s.shopLevel > 0 && <span className="mlite-tier-badge">{s.shopLevel}本</span>}
+                </span>
+              </div>
 
             {bonds.shown.length > 0 && (
               <div className="mlite-bonds-row" aria-label="当前盟约" title={bonds.title}>
@@ -743,7 +802,8 @@ export function MobileSeatCards({
           </div>
         );
       })}
-    </section>
+      </section>
+    </>
   );
 }
 

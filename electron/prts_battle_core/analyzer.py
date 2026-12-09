@@ -103,7 +103,7 @@ class Analyzer:
                 self._invalidate_phase(conn)
             return
         self._note_gap(conn, direction, previous_seq, segment.time)
-        self._consume(conn, key, direction, data)
+        self._consume(conn, key, direction, data, timestamp=segment.time)
         if direction == 'up' and segment.fin:
             conn.client_finished = True
         if segment.rst or (direction == 'down' and segment.fin):
@@ -158,7 +158,7 @@ class Analyzer:
                 conn.shop_pending = None
                 conn.shop_states.clear()
                 self._note_gap(conn, direction, previous_seq, now)
-                self._consume(conn, key, direction, data, recovered=True)
+                self._consume(conn, key, direction, data, recovered=True, timestamp=now)
 
     @staticmethod
     def _invalidate_phase(conn: Connection, *, broken: bool = False) -> None:
@@ -170,7 +170,7 @@ class Analyzer:
         if broken:
             conn.phase_broken = True
 
-    def _consume(self, conn, key, direction, data, *, recovered=False):
+    def _consume(self, conn, key, direction, data, *, recovered=False, timestamp=None):
         if not data:
             return
         rejected = conn.decoder.scene_candidate_rejections
@@ -208,7 +208,7 @@ class Analyzer:
                         'escaped_players': None,
                         **exc.roster,
                     }
-                    self._record_event(conn, key, msg.message_id, partial_event, recovered=recovered)
+                    self._record_event(conn, key, msg.message_id, partial_event, recovered=recovered, timestamp=timestamp)
                     continue
                 self.parse_errors += 1
                 error_key = f'{direction} {msg.message_id}'
@@ -224,7 +224,7 @@ class Analyzer:
                 if msg.message_id > 2:
                     self.unknown[f'{direction} {msg.message_id}'] += 1
                 continue
-            self._record_event(conn, key, msg.message_id, event, recovered=recovered)
+            self._record_event(conn, key, msg.message_id, event, recovered=recovered, timestamp=timestamp)
 
     @staticmethod
     def _loading(event: dict) -> bool:
@@ -239,7 +239,7 @@ class Analyzer:
         conn.local_finishes.clear()
         conn.shop_states.clear()
 
-    def _record_event(self, conn: Connection, key: tuple, message_id: int, event: dict, *, recovered=False) -> None:
+    def _record_event(self, conn: Connection, key: tuple, message_id: int, event: dict, *, recovered=False, timestamp=None) -> None:
         self.message_count += 1
         if message_id in (300, 302, 303, 311, 313):
             self.report_events[message_id] += 1
@@ -249,8 +249,12 @@ class Analyzer:
             elif event['phase'] in ('settle', 'end'):
                 self.boss_events['terminal'] += 1
         first_full = message_id == 300 and conn.match_key is None
+        team_update = event['kind'] == 'team_status' and bool(event['banned_bonds'] or event['banned_units'])
         loading = self._loading(event)
         active = self.current[1] if self.current else None
+        if (team_update and active is not None and active is not conn and conn.serial is not None
+                and (active.match_key is not None or active.model.current_round)):
+            self._reset_match(conn)
         opening_finish = event['kind'] == 'self_finish' and event['round'] == 1 and not event['from_rejoin']
         opening_scene = (event['kind'] == 'phase' and event['round'] == 1 and 'stage_seed' not in event
                          and event['phase'] in ('prep', 'special_prep', 'self'))
@@ -270,7 +274,16 @@ class Analyzer:
                                               source, seen_round)
         if event['kind'] == 'phase' and not self._identify_match(conn, event):
             return
-        self._apply(conn, event)
+        if (first_full and active is not None and active is not conn and not active.model.rounds
+                and active.match_key is None and active.last_phase is None and active.serial is not None
+                and conn.match_key is not None and conn.serial is None
+                and (not active.model.banned_bonds or not event.get('banned_bonds')
+                     or set(active.model.banned_bonds) == set(event['banned_bonds']))):
+            conn.serial = active.serial
+            conn.model.banned_bonds = active.model.banned_bonds
+            if 0 in active.model.banned_units:
+                conn.model.banned_units[0] = active.model.banned_units[0]
+        self._apply(conn, event, timestamp)
         if conn.serial is None and (conn.model.rounds or conn.model.spawn_plan or conn.model.battle_config or conn.model.banned_bonds or conn.model.banned_units):
             self.match_serial += 1
             conn.serial = self.match_serial
@@ -288,7 +301,7 @@ class Analyzer:
         # identify the next match even while the previous TCP socket still exists.
         replaces_on_opening = opening and (opening_scene or (active.last_phase is None and conn.match_key is None))
         if not conn.closed and (has_report or loading) and (
-                active is None or replaces_partial or (conn.generation > active.generation and (
+                active is None or replaces_partial or team_update or (conn.generation > active.generation and (
                     active.closed or active.client_finished or replaces_on_opening or (has_report and active.serial is None)
                     or (active.last_phase is not None and active.last_phase[1] == 'end')
                     or (conn.match_key is not None and conn.match_key == active.match_key)
@@ -366,7 +379,7 @@ class Analyzer:
             # to an older run. Keep only evidence compatible with the confirmed round.
             number = event['round']
             provisional = conn.model
-            if provisional.rounds or provisional.spawn_plan or provisional.battle_config:
+            if provisional.rounds or provisional.spawn_plan or (provisional.battle_config and not provisional.banned_units.get(0)):
                 model = MatchStats()
                 model.rounds = {round_number: row for round_number, row in provisional.rounds.items()
                                 if round_number <= number}
@@ -494,8 +507,20 @@ class Analyzer:
             return inferred_round, True
         return None, False
 
-    def _apply(self, conn, event):
+    def _apply(self, conn, event, timestamp=None):
         kind = event['kind']
+        if kind == 'team_status':
+            if event['banned_bonds'] or event['banned_units']:
+                if conn.match_key or conn.model.current_round:
+                    self._reset_match(conn)
+                conn.model.banned_bonds = tuple(event['banned_bonds'])
+                conn.model.banned_units[0] = event['banned_units']
+                if event['mode_id']:
+                    conn.model.battle_config['mode_id'] = event['mode_id']
+            return
+        if kind == 'bond_stack':
+            conn.model.add_bond_updates(event['source_inst_id'], event['updates'], conn.player)
+            return
         if kind == 'spawn_plan':
             source = f"上行 {event['message_id']}"
             previous_rounds = [number for number in conn.model.rounds if number > 1]
@@ -566,6 +591,8 @@ class Analyzer:
                 if kind == 'phase':
                     number = event['round']
                     phase = event['phase']
+                    conn.model.prep_phase(number, phase, timestamp, has_runtime=bool(event.get('player_status')))
+                    conn.model.prep_force_end_ts = event.get('force_end_ts')
                     if event.get('players'):
                         conn.model.set_players(event['players'])
                     if event.get('stage_id'):
@@ -581,6 +608,8 @@ class Analyzer:
                     for plan in event.get('boss_plans', ()):
                         if any(group.get('seats') for group in plan.get('group_sizes', ())) or plan['hidden'] not in conn.model.known_boss_plans:
                             conn.model.known_boss_plans[plan['hidden']] = plan
+                    for seat, raw in event.get('earlier_deployments', ()):
+                        conn.model.raw_stack_peaks(seat, number, raw)
                     if event.get('scene_bonds'):
                         conn.model.set_scene_bonds(number, event['scene_bonds'])
                     if event.get('boss_records_raw'):
@@ -671,7 +700,7 @@ class Analyzer:
                                 conn.model.finish_boss_round(number)
                 model = conn.model
                 if kind in ('phase', 'runtime') and event.get('player_status'):
-                        model.set_player_status(model.current_round, event['player_status'], phase=event.get('phase', '') if kind == 'phase' else '')
+                        model.set_player_status(model.current_round, event['player_status'], phase=event.get('phase', '') if kind == 'phase' else '', timestamp=timestamp)
                 if kind in ('phase', 'runtime') and event.get('runtime'):
                         model.set_players(dict.fromkeys(event['runtime'], ''))
                         has_damage = any(damage > 0 for damage in event['runtime'].values())
@@ -722,6 +751,9 @@ class Analyzer:
                             self.boss_events['unassigned'] += 1
                         elif inferred:
                             self.boss_events['inferred'] += 1
+                    if uplink and boss_round is None:
+                        for _, actions in event['steps']:
+                            model.record_stack_steps(model.current_round, actions)
                     if boss_round is not None:
                         if uplink and inferred:
                             self.boss_events['inferred'] += 1

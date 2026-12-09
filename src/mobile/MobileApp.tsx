@@ -52,6 +52,7 @@ import {
   useOverlayInputFocus,
 } from './MobileLanPanel';
 import { readBattleReport, type BattleReport } from '../desktop/battleReportData';
+import { computeMobilePrepReadyState } from '../desktop/hudTelemetryViewModel';
 import {
   MobileBossRankCard,
   MobileCaptureToggle,
@@ -1213,7 +1214,7 @@ export default function MobileApp() {
                 <span className={`mlite-pill${totEsc > 0 ? ' is-escape' : ''}`}>{totEsc > 0 ? `逃 ${totEsc}` : '零逃'}</span>
               </div>
             </div>
-            <MobileSeatCards seats={dispSeats} maxMetric={maxM} />
+            <MobileSeatCards seats={dispSeats} maxMetric={maxM} prepReady={computeMobilePrepReadyState(cap)} />
             <MobileLeakEnemiesPanel
               enemies={leakEnemies}
               cumulative={reportCum}
@@ -1952,7 +1953,7 @@ export default function MobileApp() {
                     <span className={`mlite-pill${totEsc > 0 ? ' is-escape' : ''}`}>{totEsc > 0 ? `逃 ${totEsc}` : '零逃'}</span>
                   </div>
                 </div>
-                <MobileSeatCards seats={dispSeats} maxMetric={maxM} />
+                <MobileSeatCards seats={dispSeats} maxMetric={maxM} prepReady={computeMobilePrepReadyState(cap)} />
               </>
             )}
             <MobileLeakEnemiesPanel

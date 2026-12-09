@@ -17,6 +17,7 @@ import {
 } from './BattleReportTelemetry';
 import { BossDamage } from './BattleReportPanels';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
+import { updateLiveReport } from './battleReports';
 import { SeatTelemetryStrip } from './SeatTelemetryStrip';
 import {
   formatTelemetryRate,
@@ -1760,4 +1761,131 @@ test('3.1.2: SeatLineupsStrip binds worn equips, collapses micro-board by defaul
   assert.match(expandedHtml, />收起站位<\/span>/);
   assert.match(expandedHtml, /d-micro-unit-dir[^>]*>→<\/i>/);
   assert.match(expandedHtml, /is-device/);
+});
+
+test('buildSmoothSplinePath enforces strict Fritsch-Carlson monotonicity with zero X-axis undershoot on 0 -> 0 -> N curves', () => {
+  const baselineY = 120;
+  const values = [0, 0, 0, 45, 45, 180, 180, 320];
+  const maxV = 320;
+  const plotH = 100;
+  const pts = values.map((v, i) => ({
+    x: 40 + i * 60,
+    y: baselineY - (v / maxV) * plotH,
+  }));
+
+  const path = buildSmoothSplinePath(pts);
+  assert.ok(path.startsWith('M '));
+
+  const segRegex = /C\s*([-\d.]+),([-\d.]+)\s+([-\d.]+),([-\d.]+)\s+([-\d.]+),([-\d.]+)/g;
+  const segs: Array<[number, number, number, number, number, number]> = [];
+  let match: RegExpExecArray | null;
+  while ((match = segRegex.exec(path)) !== null) {
+    segs.push([
+      Number(match[1]),
+      Number(match[2]),
+      Number(match[3]),
+      Number(match[4]),
+      Number(match[5]),
+      Number(match[6]),
+    ]);
+  }
+  assert.equal(segs.length, pts.length - 1);
+
+  for (let i = 0; i < segs.length; i++) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const [, cp1y, , cp2y, , endY] = segs[i];
+    const lo = Math.min(p0.y, p1.y) - 0.15;
+    const hi = Math.max(p0.y, p1.y) + 0.15;
+    assert.ok(cp1y >= lo && cp1y <= hi, `segment ${i} cp1y=${cp1y} must stay inside [${lo}, ${hi}]`);
+    assert.ok(cp2y >= lo && cp2y <= hi, `segment ${i} cp2y=${cp2y} must stay inside [${lo}, ${hi}]`);
+    assert.ok(cp1y <= baselineY + 0.05 && cp2y <= baselineY + 0.05, `segment ${i} must never dip below X-axis baseline`);
+    assert.ok(Math.abs(endY - p1.y) <= 0.15);
+
+    // Sample cubic Bezier along t in [0, 1] and verify zero undershoot below baselineY
+    for (let step = 0; step <= 20; step++) {
+      const t = step / 20;
+      const omt = 1 - t;
+      const y = omt ** 3 * p0.y + 3 * omt ** 2 * t * cp1y + 3 * omt * t ** 2 * cp2y + t ** 3 * p1.y;
+      assert.ok(y <= baselineY + 0.05, `segment ${i} t=${t} y=${y} dipped below baselineY=${baselineY}`);
+      assert.ok(y >= lo && y <= hi, `segment ${i} t=${t} y=${y} overshot [${lo}, ${hi}]`);
+    }
+  }
+});
+
+test('SeatTelemetryStrip renders 4-state prep badges only during live prep and exits on self phase or archived history', () => {
+  const prepReport = readBattleReport({
+    capture: { match: 501, round: 5, self: 1, phase: 'prep' },
+    battle_config: { mode_id: 'mode_multi_hard' },
+    players: { 1: '本机一', 2: '队友二', 3: '断线三', 4: '退场四' },
+    hp: { 1: 24, 2: 20, 3: 18, 4: 0 },
+    eliminated: { 4: 4 },
+    player_game_states: { '1': 3, '2': 2, '3': 2, '4': 2 },
+    player_conn_states: { '1': 1, '2': 1, '3': 2, '4': 1 },
+    rounds: { 5: { phase: 'prep' } },
+  });
+
+  // Live prep: 3 alive (seat 4 eliminated), seat 1 ready, seat 3 disconnected -> seat 2 is sole online unready (1/3 -> wait: ready=1, alive=3, unreadyOnline=[2] so soloBottleneck is null because alive-ready=2)
+  // Wait: test explicit 3等1 with all 4 alive (3 ready + 1 online unready)
+  const threeWaitOne = readBattleReport({
+    capture: { match: 502, round: 5, self: 1, phase: 'prep' },
+    battle_config: { mode_id: 'mode_multi_hard' },
+    players: { 1: '本机一', 2: '慢手二', 3: '队友三', 4: '队友四' },
+    hp: { 1: 24, 2: 20, 3: 18, 4: 22 },
+    player_game_states: { '1': 3, '2': 2, '3': 3, '4': 3 },
+    player_conn_states: { '1': 1, '2': 1, '3': 1, '4': 1 },
+    rounds: { 5: { phase: 'prep' } },
+  });
+
+  const liveHtml = renderToStaticMarkup(createElement(SeatTelemetryStrip, {
+    report: threeWaitOne,
+    focusSeat: 1,
+    live: true,
+  }));
+  assert.match(liveHtml, /准备进度 3\/4 · 2席未准备/);
+  assert.match(liveHtml, /data-testid="seat-prep-badge-1"[^>]*data-prep-state="ready"[^>]*>✓ 就绪/);
+  assert.match(liveHtml, /data-testid="seat-prep-badge-2"[^>]*data-prep-state="unready_solo"[^>]*>未准备</);
+  assert.match(liveHtml, /data-prep-solo="true"/);
+
+  // Disconnected badge overrides unready; eliminated seat shows no prep badge
+  const connHtml = renderToStaticMarkup(createElement(SeatTelemetryStrip, {
+    report: prepReport,
+    focusSeat: 1,
+    live: true,
+  }));
+  assert.match(connHtml, /data-testid="seat-prep-badge-3"[^>]*data-prep-state="disconnected"[^>]*>断线中/);
+  assert.doesNotMatch(connHtml, /data-testid="seat-prep-badge-4"/);
+
+  // Explicit history replay (live=false) hides all prep badges
+  const replayHtml = renderToStaticMarkup(createElement(SeatTelemetryStrip, {
+    report: threeWaitOne,
+    focusSeat: 1,
+    live: false,
+  }));
+  assert.doesNotMatch(replayHtml, /seat-prep-badge|seat-prep-summary/);
+
+  // Archived report in history store also auto-hides prep badges even without explicit live prop
+  let store = updateLiveReport({ history: [] }, threeWaitOne, 1, 100);
+  store = updateLiveReport(store, null, 1, 110);
+  const archivedHtml = renderToStaticMarkup(createElement(SeatTelemetryStrip, {
+    report: store.history[0].report,
+    focusSeat: 1,
+  }));
+  assert.doesNotMatch(archivedHtml, /seat-prep-badge|seat-prep-summary/);
+
+  // Entering 'self' defense wave immediately hides prep badges
+  const selfWaveReport = readBattleReport({
+    capture: { match: 502, round: 5, self: 1, phase: 'self' },
+    battle_config: { mode_id: 'mode_multi_hard' },
+    players: { 1: '本机一', 2: '慢手二', 3: '队友三', 4: '队友四' },
+    player_game_states: { '1': 3, '2': 2, '3': 3, '4': 3 },
+    player_conn_states: { '1': 1, '2': 1, '3': 1, '4': 1 },
+    rounds: { 5: { phase: 'self' } },
+  });
+  const selfHtml = renderToStaticMarkup(createElement(SeatTelemetryStrip, {
+    report: selfWaveReport,
+    focusSeat: 1,
+    live: true,
+  }));
+  assert.doesNotMatch(selfHtml, /seat-prep-badge|seat-prep-summary/);
 });

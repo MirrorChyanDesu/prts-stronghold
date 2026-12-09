@@ -6,8 +6,8 @@ from typing import NamedTuple
 _HEADER = struct.Struct('!II')
 _MAX_BODY = 131072
 _BOSS_HIT_RATIOS = {7: 0.2, 8: 0.5, 9: 0.8}
-_DOWN_MIN_BODY = {300: 52, 302: 33, 306: 4, 310: 2, 328: 5, 344: 2, 348: 10, 354: 11, 366: 7}
-_UP_MIN_BODY = {303: 2, 311: 10, 313: 6, 335: 9, 337: 5, 341: 7, 367: 11, 369: 5, 371: 5}
+_DOWN_MIN_BODY = {300: 52, 302: 33, 306: 4, 310: 2, 328: 5, 344: 2, 348: 10, 354: 11, 366: 7, 802: 24}
+_UP_MIN_BODY = {303: 2, 311: 10, 313: 6, 335: 9, 337: 5, 339: 8, 341: 7, 367: 11, 369: 5, 371: 5}
 _PHASES = {1: 'loading', 2: 'special_prep', 3: 'prep', 4: 'self', 5: 'assist', 6: 'boss', 7: 'settle', 8: 'end', 9: 'pause', 100: 'battle_wait', 101: 'boss_wait', 102: 'prep', 103: 'special_prep', 104: 'boss'}
 _STATES = (*range(10), *range(100, 105))
 class SpawnPreview(NamedTuple):
@@ -239,7 +239,7 @@ def _special_effects(reader: _Reader) -> tuple[tuple[str, int], ...]:
     return tuple(((reader.string(), reader.read('i')[0]) for _ in range(reader.count())))
 def _preparation(reader: _Reader, shops=None) -> tuple:
     player, hp, number = reader.read('BhB')
-    level, _, _, _, goods_type, _, special = reader.read('7B')
+    level, coin, _, _, goods_type, free_refresh_cnt, special = reader.read('7B')
     goods = [dict(zip(('slot', 'price', 'chess_id', 'frozen'), reader.read('BBHB'))) for _ in range(reader.count())]
     sequence, = reader.read('B')
     pieces = {}
@@ -275,7 +275,7 @@ def _preparation(reader: _Reader, shops=None) -> tuple:
     _skip(reader, _PREPARATION_AFTER_ENEMIES)
     effects = _special_effects(reader)
     skill_id = reader.string()
-    reader.take(13)
+    active, cost, used, limit, available, cur, target = reader.read('BBBBBii')
     if shops is not None:
         shops.append(dict(
             seat=player,
@@ -292,7 +292,9 @@ def _preparation(reader: _Reader, shops=None) -> tuple:
             effects=effects,
             goods_type=goods_type,
             special_refresh=special,
-            skill_id=skill_id,
+            skill_id=skill_id, coin=coin, free_refresh_cnt=free_refresh_cnt,
+            skill_status=dict(is_active=bool(active), cost=cost, used_count=used, limited_count=limit,
+                              available_round=available, unlock_cur=cur, unlock_tar=target),
             raw_bonds=[bond.hex() for bond in bonds],
             miracle_inactive=[bond.hex() for bond in bonds if bond[5] == 17] == ['00000000001100'],
         ))
@@ -308,13 +310,13 @@ def _boss_round(reader: _Reader) -> dict:
     return {'id': boss_id, 'hidden': hidden, 'group_sizes': [
         {'group': group, 'players': len(players), 'seats': [s for s in players if 1 <= s <= 4]}
         for group, players in sorted(groups.items())]}
-def _scene_header(reader: _Reader) -> tuple[int, int]:
-    _, state, round_number, _ = reader.read('bBBq')
+def _scene_header(reader: _Reader) -> tuple[int, int, int]:
+    _, state, round_number, deadline = reader.read('bBBq')
     if round_number > 15:
         raise WireError('scene round out of range')
     if state not in _STATES:
         raise WireError('unknown scene state')
-    return (state, round_number)
+    return (state, round_number, deadline)
 
 
 def _deployment_bonds(reader: _Reader) -> tuple[int, list[str]]:
@@ -324,8 +326,8 @@ def _deployment_bonds(reader: _Reader) -> tuple[int, list[str]]:
     return seat, bonds
 
 
-def _scene(reader: _Reader, header: tuple[int, int] | None = None) -> dict:
-    state, round_number = header if header is not None else _scene_header(reader)
+def _scene(reader: _Reader, header: tuple[int, int, int] | None = None) -> dict:
+    state, round_number, deadline = header if header is not None else _scene_header(reader)
     runtime, player_status = _runtime(reader)
     spawn_preview = tuple((_spawn_preview(reader) for _ in range(reader.count())))
     _skip(reader, (('list', _SP_PREPARATION),))
@@ -335,12 +337,15 @@ def _scene(reader: _Reader, header: tuple[int, int] | None = None) -> dict:
     spawn_groups = _spawn_groups(reader)
     escaped_enemies = None
     scene_bonds: dict[int, list[str]] = {}
+    earlier_deployments = []
     for _ in range(reader.count()):
         escaped_enemies = tuple((_escaped_enemy(reader) for _ in range(reader.count())))
         for _ in range(reader.count()):
             seat, bonds = _deployment_bonds(reader)
             _skip(reader, (('list', _CHAR_BATTLE_STATUS),))
             if seat in range(1, 5) and bonds:
+                if seat in scene_bonds:
+                    earlier_deployments.append((seat, scene_bonds[seat]))
                 scene_bonds[seat] = bonds
     boss_hp = None
     boss_spawns = []
@@ -350,6 +355,8 @@ def _scene(reader: _Reader, header: tuple[int, int] | None = None) -> dict:
         for _ in range(reader.count()):
             seat, bonds = _deployment_bonds(reader)
             if seat in range(1, 5) and bonds:
+                if seat in scene_bonds:
+                    earlier_deployments.append((seat, scene_bonds[seat]))
                 scene_bonds[seat] = bonds
     last_hp_cost = dict((reader.read('Bh') for _ in range(reader.count())))
     boss_record_rounds = []
@@ -374,7 +381,7 @@ def _scene(reader: _Reader, header: tuple[int, int] | None = None) -> dict:
         escaped_enemies_tuples = tuple((enemy.owner, enemy.instance, enemy.is_token) for enemy in escaped_enemies)
         escaped_players = tuple(enemy.owner for enemy in escaped_enemies)
     return {
-        'kind': 'phase',
+        'kind': 'phase', 'force_end_ts': deadline if deadline > 0 else None,
         'round': round_number,
         'state': state,
         'phase': _PHASES.get(state, 'other'),
@@ -390,6 +397,7 @@ def _scene(reader: _Reader, header: tuple[int, int] | None = None) -> dict:
         'global_effects': global_effects,
         'shops': shops,
         'scene_bonds': scene_bonds,
+        'earlier_deployments': earlier_deployments,
         'boss_plan': next((plan for plan in boss_rounds if plan['hidden'] == (round_number == 15)), boss_rounds[0] if boss_rounds else None),
         'boss_plans': boss_rounds,
         'spawn_groups': spawn_groups,
@@ -507,11 +515,53 @@ def _help_finish(reader: _Reader) -> dict:
     return {'kind': 'help_finish', 'round': round_number, 'kills': tuple(kills),
             'escaped_enemies': escaped_enemies, 'from_rejoin': rejoin, 'kill_attackers': tuple(attackers),
             'kill_details': tuple(kill_details)}
+def _team_status(reader: _Reader) -> dict:
+    reader.read('qBH')
+    mode_id = reader.string()
+    reader.string()
+    for _ in range(reader.count()):
+        reader.string()
+    reader.string()
+    count = reader.count()
+    if count > 8:
+        raise WireError('team exceeds eight players')
+    units = {}
+    for _ in range(count):
+        for _ in range(7):
+            reader.string()
+        reader.take(1)
+        reader.string()
+        reader.take(1)
+        for _ in range(reader.count()):
+            reader.string()
+        reader.string()
+        current = reader.read('iBBiiBB')[-1]
+        selected = fallback = None
+        for _ in range(reader.count()):
+            option, = reader.read('B')
+            rows = []
+            for _ in range(reader.count()):
+                bond = reader.string()
+                rows.append((bond, [reader.read('H')[0] for _ in range(reader.count())]))
+            if rows and fallback is None:
+                fallback = rows
+            if rows and option == current and selected is None:
+                selected = rows
+        reader.take(reader.count() * 2)
+        for bond, identifiers in selected or fallback or ():
+            bucket = units.setdefault(bond, {})
+            bucket.update(dict.fromkeys(identifiers))
+    return dict(kind='team_status', mode_id=mode_id, banned_bonds=[b for b in units if b],
+                banned_units=[dict(bond_id=b, chess_identifiers=list(ids)) for b, ids in units.items()])
+
+
 def decode_message(message: Message) -> dict | None:
     """Decode battle messages needed by the statistics model."""
     message_id = message.message_id
     reader = _Reader(message.body)
     if message.direction == 'down':
+        if message_id == 802:
+            return _team_status(reader)
         if message_id == 300:
             result = _full_state(reader)
         elif message_id == 302:
@@ -578,6 +628,12 @@ def decode_message(message: Message) -> dict | None:
                 raise WireError('invalid escape')
             result = {'kind': 'self_escape' if message_id == 337 else 'help_escape',
                       'enemy_inst_id': enemy, 'is_token': bool(token)}
+        elif message_id == 339:
+            inst, seq, count = reader.read('iHH')
+            if count > 64:
+                raise WireError('too many bond updates')
+            result = dict(kind='bond_stack', source_inst_id=inst, req_seq=seq,
+                          updates=[reader.read('BBHH') for _ in range(count)])
         elif message_id == 341:
             seq, uid = reader.read('iB')
             result = {'kind': 'step', 'steps': ((seq, _actions(reader)),), 'uid': uid, 'uplink': True}

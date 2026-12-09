@@ -655,7 +655,7 @@ test('parseSourceMessage validates client source and converts MuMu coordinates t
   });
 });
 
-test('boss HP coalesces for 100ms while structural board and leak changes publish immediately', (t) => {
+test('boss HP coalesces for 100ms while structural board and leak changes publish immediately', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
   const child = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill() {},
@@ -699,6 +699,24 @@ test('boss HP coalesces for 100ms while structural board and leak changes publis
       emit();
       assert.equal(reports.length, before + 1);
     }
+    await t.test('prep states, reminders and stack changes publish without advancing the clock', () => {
+      report.capture.phase = 'prep';
+      emit();
+      for (const change of [
+        () => { report.player_game_states = { 1: 3 }; },
+        () => { report.player_conn_states = { 1: 2 }; },
+        () => { report.prep_force_end_ts = 123456; },
+        () => { report.prep_reminders = { seat: 1, free_refresh_cnt: 1 }; },
+        () => { report.bond_stack_curves = [{ bond_id: 'yanShip', current_base: 2, current_temp: 1, generators: [] }]; },
+        () => { report.bond_stack_curves[0].current_temp = 3; },
+        () => { report.bond_stack_curves[0].generators.push({ total_added: 2 }); },
+      ]) {
+        const before = reports.length;
+        change();
+        emit();
+        assert.equal(reports.length, before + 1);
+      }
+    });
   } finally {
     br.dispose();
   }

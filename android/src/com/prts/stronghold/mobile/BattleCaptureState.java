@@ -75,6 +75,8 @@ final class BattleCaptureState {
         final String name;
         final boolean isSelf;
         final int hp;
+        final int gameState, connState;
+        final boolean eliminated;
         final int shopLevel; // 1..6, 0 if unknown
         final int leaked;    // 本人漏出总数
         final int assisted;  // 帮队友兜底击杀数
@@ -86,6 +88,9 @@ final class BattleCaptureState {
             this.name = name;
             this.isSelf = isSelf;
             this.hp = hp;
+            this.gameState = playerGameStates.getOrDefault(seat, -1);
+            this.connState = playerConnStates.getOrDefault(seat, 0);
+            this.eliminated = hp <= 0 && finishedBySeat.getOrDefault(seat, false);
             this.shopLevel = shopLevel;
             this.leaked = leaked;
             this.assisted = assisted;
@@ -515,7 +520,237 @@ final class BattleCaptureState {
         pushToOverlay();
     }
 
+    private static final Map<Integer, Integer> playerGameStates = new HashMap<>(), playerConnStates = new HashMap<>();
+    private static final Map<Integer, Boolean> finishedBySeat = new HashMap<>();
+    private static final Map<Integer, Integer> runtimeHp = new HashMap<>();
+    private static final Map<Integer, int[]> reminders = new HashMap<>();
+    private static final Map<Integer, String> reminderSkills = new HashMap<>();
+    private static final Map<String, List<Integer>> rawBans = new LinkedHashMap<>();
+    private static final List<String> bannedIds = new ArrayList<>();
+    private static String modeId = "";
+    private static long prepForceEndTs;
+    private static int prepRound, validRounds;
+    private static final List<PrepFrame> prepHistory = new ArrayList<>();
+    private static Pace[] pace = newPace();
+
+    private static class Pace {
+        long solo, elapsed;
+        int last, timeout, cancel, rounds;
+    }
+
+    private static Pace[] newPace() {
+        return new Pace[] {null, new Pace(), new Pace(), new Pace(), new Pace()};
+    }
+
+    private static class PrepFrame {
+        final long time;
+        final int[] states = {-1,-1,-1,-1,-1};
+        final boolean[] online = new boolean[5], alive = new boolean[5];
+        PrepFrame(long time) {
+            this.time = time;
+            for (int s = 1; s <= 4; s++) {
+                states[s] = playerGameStates.getOrDefault(s, -1);
+                online[s] = playerConnStates.getOrDefault(s, 0) == 1;
+                alive[s] = runtimeHp.containsKey(s) && !(runtimeHp.get(s) <= 0 && finishedBySeat.getOrDefault(s, false));
+            }
+        }
+    }
+
+    private static void recordPrep(long now) {
+        if (prepRound == 0) return;
+        PrepFrame f = new PrepFrame(now);
+        if (!prepHistory.isEmpty()) {
+            PrepFrame p = prepHistory.get(prepHistory.size()-1);
+            if (java.util.Arrays.equals(p.states, f.states) && java.util.Arrays.equals(p.online, f.online)
+                    && java.util.Arrays.equals(p.alive, f.alive)) return;
+        }
+        prepHistory.add(f);
+    }
+
+    private static void closePrep(long end) {
+        if (prepHistory.isEmpty()) return;
+        long start = prepHistory.get(0).time;
+        long duration = end - start;
+        if (duration < 1000) return;
+        long[] ready = new long[5];
+        int last = 0;
+        for (int i = 0; i < prepHistory.size(); i++) {
+            PrepFrame f = prepHistory.get(i);
+            int alive = 0, unready = 0, waiting = 0;
+            for (int s = 1; s <= 4; s++) {
+                if (f.alive[s]) {
+                    alive++;
+                    if (f.states[s] != 3) { unready++; waiting = s; }
+                }
+                if (i == 0) continue;
+                int old = prepHistory.get(i-1).states[s];
+                if (old == 3 && f.states[s] == 2) { pace[s].cancel++; ready[s] = 0; }
+                if (old >= 0 && old != 3 && f.states[s] == 3) { ready[s] = f.time - start; last = s; }
+            }
+            long stop = i+1 < prepHistory.size() ? prepHistory.get(i+1).time : end;
+            if (alive >= 2 && unready == 1 && f.online[waiting]) pace[waiting].solo += Math.max(0, stop-f.time);
+            if (i+1 != prepHistory.size() || alive < 2) continue;
+            validRounds++;
+            for (int s = 1; s <= 4; s++) if (f.alive[s]) {
+                pace[s].rounds++;
+                if (f.states[s] != 3) { pace[s].timeout++; pace[s].last++; pace[s].elapsed += duration; }
+                else pace[s].elapsed += ready[s];
+            }
+            if (unready == 0 && last > 0) pace[last].last++;
+        }
+    }
+
+    private static double tenth(double v) {
+        return new java.math.BigDecimal(v).setScale(1, java.math.RoundingMode.HALF_EVEN).doubleValue();
+    }
+
+    private static Object paceJson() throws org.json.JSONException {
+        if (validRounds == 0) return JSONObject.NULL;
+        JSONObject seats = new JSONObject();
+        long total = 0;
+        for (int s = 1; s <= 4; s++) {
+            Pace p = pace[s];
+            total += p.solo;
+            seats.put(String.valueOf(s), new JSONObject().put("solo_wait_sec", tenth(p.solo / 1000.0))
+                .put("last_ready_count", p.last).put("timeout_count", p.timeout).put("cancel_count", p.cancel)
+                .put("avg_ready_sec", tenth(p.elapsed / (1000.0 * Math.max(1, p.rounds)))).put("valid_rounds", p.rounds));
+        }
+        return new JSONObject().put("total_solo_wait_sec", tenth(total / 1000.0)).put("valid_rounds", validRounds).put("seats", seats);
+    }
+
+    private static Object reminderJson() throws org.json.JSONException {
+        int[] r = reminders.get(selfSeat);
+        if (r == null) return JSONObject.NULL;
+        return new JSONObject().put("seat", selfSeat).put("round", r[0]).put("coin", r[1]).put("free_refresh_cnt", r[2])
+            .put("skill_id", reminderSkills.get(selfSeat)).put("skill_status", new JSONObject()
+                .put("is_active", r[3] != 0).put("cost", r[4]).put("used_count", r[5]).put("limited_count", r[6])
+                .put("available_round", r[7]).put("unlock_cur", r[8]).put("unlock_tar", r[9]));
+    }
+
+    private static class Generator {
+        String id, name;
+        boolean equip;
+        long base, temp;
+        long total() { return base + temp; }
+    }
+
+    private static class StackCurve {
+        final int[][] peaks = new int[16][2];
+        final Map<String, Generator> generators = new LinkedHashMap<>();
+    }
+
+    private static final Map<Integer, int[]> owners = new HashMap<>();
+    private static final Map<Integer, Map<String, StackCurve>> stacks = new HashMap<>();
+    private static int maxStackRound;
+
+    private static StackCurve stackPeak(int seat, int round, String bond, int temp, int total) {
+        if (seat < 1 || seat > 4 || round < 1 || round > 15 || bond == null) return null;
+        maxStackRound = Math.max(maxStackRound, round);
+        StackCurve c = stacks.computeIfAbsent(seat, k -> new java.util.TreeMap<>()).computeIfAbsent(bond, k -> new StackCurve());
+        int i = temp == 0 ? 0 : 1;
+        c.peaks[round][i] = Math.max(c.peaks[round][i], total);
+        return c;
+    }
+
+    private static void recordBondPeaks(int seat, int round, List<StrongholdWireDecoder.WireBond> bonds) {
+        for (StrongholdWireDecoder.WireBond bond : bonds) {
+            if (bond.baseStacks > 0) stackPeak(seat, round, bond.bondId, 0, bond.baseStacks);
+            if (bond.tempStacks > 0) stackPeak(seat, round, bond.bondId, 1, bond.tempStacks);
+        }
+    }
+
+    private static void recordStacks(StrongholdWireDecoder.Event ev) {
+        maxStackRound = Math.max(maxStackRound, currentRound);
+        ev.pieceIds.forEach((seat, ids) -> ids.forEach((inst, ident) -> owners.put(inst, new int[] {seat, ident, 0})));
+        ev.equipInstToIdentBySeat.forEach((seat, ids) -> ids.forEach((inst, ident) -> owners.put(inst, new int[] {seat, ident, 1})));
+        if (ev.bondObservations.isEmpty()) {
+            ev.wireBondsBySeat.forEach((seat, bonds) -> recordBondPeaks(seat, ev.round > 0 ? ev.round : currentRound, bonds));
+        } else {
+            for (StrongholdWireDecoder.BondObservation row : ev.bondObservations)
+                recordBondPeaks(row.seat, row.round, row.bonds);
+        }
+        if ("uplink".equals(ev.kind)) {
+            for (StrongholdWireDecoder.Step step : ev.steps) for (int i = 0; i < step.ops.size(); i++) {
+                List<Integer> p = step.params.get(i);
+                if (step.ops.get(i) == 12 && p.size() >= 5)
+                    stackPeak(p.get(0), currentRound, StrongholdWireDecoder.bondId(p.get(1)), p.get(2), p.get(4));
+            }
+        }
+        if (ev.stackUpdates.isEmpty()) return;
+        int[] owner = owners.get(ev.sourceInstId);
+        int seat = owner == null ? selfSeat : owner[0];
+        for (int[] u : ev.stackUpdates) {
+            StackCurve c = stackPeak(seat, currentRound, StrongholdWireDecoder.bondId(u[1]), u[0], u[3]);
+            if (c == null || owner == null || u[2] == 0) continue;
+            boolean equip = owner[2] == 1;
+            String id = equip ? StrongholdEnemyCatalog.trapIdForIdent(owner[1]) : StrongholdEnemyCatalog.charIdForIdent(owner[1]);
+            if (id.isEmpty()) continue;
+            Generator g = c.generators.computeIfAbsent(id, k -> new Generator());
+            g.id = id;
+            g.name = StrongholdEnemyCatalog.nameForIdent(owner[1]);
+            g.equip = equip;
+            if (u[0] == 0) g.base += u[2]; else g.temp += u[2];
+        }
+    }
+
+    private static void writeStacks(JSONObject obj) throws org.json.JSONException {
+        JSONObject seats = new JSONObject();
+        JSONArray selected = new JSONArray();
+        long best = -1;
+        for (int s = 1; s <= 4; s++) {
+            List<JSONObject> curves = new ArrayList<>();
+            long sum = 0;
+            for (Map.Entry<String, StackCurve> entry : stacks.getOrDefault(s, Collections.emptyMap()).entrySet()) {
+                String bond = entry.getKey();
+                StackCurve c = entry.getValue();
+                JSONArray series = new JSONArray(), gens = new JSONArray();
+                int base = 0, temp = 0, total = 0, peak = 0, peakRound = 1;
+                for (int r = 1; r <= maxStackRound; r++) {
+                    base = Math.max(base, c.peaks[r][0]);
+                    temp = c.peaks[r][1];
+                    int delta = base + temp - total;
+                    total = base + temp;
+                    if (delta > peak) { peak = delta; peakRound = r; }
+                    series.put(new JSONObject().put("round", r).put("base", base).put("temp", temp).put("total", total).put("delta", delta));
+                }
+                if (peak <= 0) continue;
+                List<Generator> ranked = new ArrayList<>(c.generators.values());
+                ranked.sort((a,b) -> Long.compare(b.total(), a.total()));
+                long added = 0;
+                for (Generator g : ranked) added += g.total();
+                for (Generator g : ranked) gens.put(new JSONObject().put("char_id", g.id).put("name", g.name)
+                    .put("is_equip", g.equip).put("perm_added", g.base).put("temp_added", g.temp)
+                    .put("total_added", g.total()).put("share_pct", tenth(g.total()*100.0/added)));
+                curves.add(new JSONObject().put("seat", s).put("bond_id", bond).put("name", StrongholdEnemyCatalog.covenantName(bond))
+                    .put("current_base", base).put("current_temp", temp).put("current_total", total).put("peak_delta", peak)
+                    .put("peak_delta_round", peakRound).put("series", series).put("generators", gens));
+                sum += total;
+            }
+            curves.sort((a,b) -> Integer.compare(b.optInt("current_total"), a.optInt("current_total")));
+            JSONArray rows = new JSONArray(curves);
+            seats.put(String.valueOf(s), rows);
+            if (s == selfSeat || (selfSeat == 0 && sum > best)) { selected = rows; best = sum; }
+        }
+        obj.put("seat_bond_stacks", seats).put("bond_stack_curves", selected);
+    }
+
     private static void clearProtocolState() {
+        stacks.clear();
+        owners.clear();
+        maxStackRound = 0;
+        playerGameStates.clear();
+        playerConnStates.clear();
+        finishedBySeat.clear();
+        runtimeHp.clear();
+        reminders.clear();
+        reminderSkills.clear();
+        rawBans.clear();
+        bannedIds.clear();
+        modeId = "";
+        prepForceEndTs = 0;
+        prepRound = validRounds = 0;
+        prepHistory.clear();
+        pace = newPace();
         bossFrames = new BossFrames();
         previousBossReports.clear();
         bossGroups.clear();
@@ -534,6 +769,12 @@ final class BattleCaptureState {
     }
 
     static synchronized void resetMatch() {
+        clearMatch();
+        lastUpdateAt = System.currentTimeMillis();
+        pushToOverlay();
+    }
+
+    private static void clearMatch() {
         clearProtocolState();
         matchSerial = 0;
         currentRound = 0;
@@ -561,8 +802,6 @@ final class BattleCaptureState {
         leaksByRound.clear();
         eventLogs.clear();
         seenEventLogKeys.clear();
-        lastUpdateAt = System.currentTimeMillis();
-        pushToOverlay();
     }
 
     static synchronized void notePacket() { packetCount++; LanHostServer.onCaptureUpdated(); }
@@ -578,44 +817,27 @@ final class BattleCaptureState {
     }
 
     static synchronized void accept(StrongholdWireDecoder.Event ev) {
+        accept(ev, System.currentTimeMillis());
+    }
+
+    static synchronized void accept(StrongholdWireDecoder.Event ev, long now) {
         if (ev == null) return;
         messageCount++;
-        long now = System.currentTimeMillis();
         lastUpdateAt = now;
         int prevRound = currentRound;
         boolean shouldPushOverlay = true;
 
-        if ("phase".equals(ev.kind)) {
-            boolean newSeed = ev.messageId == 300 && ev.stageSeed != 0 && ev.stageSeed != stageSeed;
+        boolean team = "team_status".equals(ev.kind);
+        if (team && ev.bannedBonds.isEmpty() && ev.bannedUnits.isEmpty()) return;
+        if (team && (stageSeed != 0 || currentRound > 0)) clearMatch();
+        if ("phase".equals(ev.kind) || team) {
+            boolean newSeed = ev.messageId == 300 && ev.stageSeed != 0 && stageSeed != 0 && ev.stageSeed != stageSeed;
             boolean openingReset = ev.round == 1 && currentRound > 1 && ("prep".equals(ev.phase) || "special_prep".equals(ev.phase));
             if (newSeed || openingReset) {
-                clearProtocolState();
+                clearMatch();
                 matchSerial = ++lastMatchSerial;
-                currentRound = 0;
                 phase = "loading";
-                selfSeat = 0;
-                stageId = "";
-                bossIdRaw = "";
-                bossHp = -1;
-                bossMaxHp = 0;
-                bossStartMs = 0;
-                bossLastMs = 0;
-                playerNames.clear();
-                hpBySeat.clear();
-                shopLevelBySeat.clear();
-                bossDamageBySeat.clear();
-                bossDefeated = false;
-                bossRoundNumber = 0;
-                bossMilestonePctBySeat.clear();
-                squadBondsBySeat.clear();
-                activeBondsBySeat.clear();
-                bannedCovenants.clear();
-                bansConfirmed = false;
-                spawnPlanByRound.clear();
-                leaksByRound.clear();
-                eventLogs.clear();
-                seenEventLogKeys.clear();
-                if (ev.stageSeed != 0) stageSeed = ev.stageSeed;
+                stageSeed = ev.stageSeed;
                 appendLog("match:" + matchSerial, now, 1, "match", 0, 0, "", 0, "新对局开始 · 抓包同步已就绪");
             } else if (ev.stageSeed != 0 && stageSeed == 0) {
                 stageSeed = ev.stageSeed;
@@ -623,6 +845,20 @@ final class BattleCaptureState {
                 appendLog("match:" + matchSerial, now, Math.max(1, ev.round), "match", 0, 0, "", 0, "对局已连接 · 实时抓包同步中");
             }
 
+            if (!ev.modeId.isEmpty()) modeId = ev.modeId;
+            if (!ev.bannedUnits.isEmpty()) {
+                rawBans.clear();
+                rawBans.putAll(ev.bannedUnits);
+            }
+            if ("phase".equals(ev.kind)) {
+                prepForceEndTs = ev.forceEndTs;
+                int next = "prep".equals(ev.phase) ? ev.round : 0;
+                if (next != prepRound) {
+                    if (prepRound != 0) closePrep(now);
+                    prepHistory.clear();
+                    prepRound = next;
+                }
+            }
             if (ev.selfUid >= 1 && ev.selfUid <= 4 && selfSeat == 0) selfSeat = ev.selfUid;
             if (ev.stageId != null && !ev.stageId.isEmpty()) stageId = ev.stageId;
             if (ev.bossId != null && !ev.bossId.isEmpty()) bossIdRaw = ev.bossId;
@@ -642,9 +878,13 @@ final class BattleCaptureState {
                 }
             }
 
-            if (ev.messageId == 300 || !ev.bannedBonds.isEmpty() || !ev.bannedUnitBonds.isEmpty()) {
+            if (team || ev.messageId == 300 || !ev.bannedBonds.isEmpty() || !ev.bannedUnitBonds.isEmpty()) {
                 List<String> srcBonds = !ev.bannedBonds.isEmpty() ? ev.bannedBonds : ev.bannedUnitBonds;
-                bannedCovenants.clear();
+                if (!srcBonds.isEmpty() || bannedIds.isEmpty()) {
+                    bannedIds.clear();
+                    bannedIds.addAll(srcBonds);
+                    bannedCovenants.clear();
+                }
                 for (String bond : srcBonds) {
                     String cn = StrongholdEnemyCatalog.covenantName(bond);
                     if (cn != null && !bannedCovenants.contains(cn)) bannedCovenants.add(cn);
@@ -670,7 +910,7 @@ final class BattleCaptureState {
                 }
                 currentRound = ev.round;
             }
-            if (ev.phase != null && !ev.phase.isEmpty()) {
+            if (!team && ev.phase != null && !ev.phase.isEmpty()) {
                 if ("boss".equals(ev.phase) && bossStartMs == 0) {
                     bossStartMs = now;
                     bossLastMs = now;
@@ -885,6 +1125,23 @@ final class BattleCaptureState {
             }
         }
 
+        for (int seat : ev.finishedBySeat.keySet()) runtimeHp.put(seat, ev.hpBySeat.get(seat));
+        boolean stateChanged = !playerGameStates.entrySet().containsAll(ev.gameStateBySeat.entrySet())
+            || !playerConnStates.entrySet().containsAll(ev.connStateBySeat.entrySet())
+            || !finishedBySeat.entrySet().containsAll(ev.finishedBySeat.entrySet());
+        playerGameStates.putAll(ev.gameStateBySeat);
+        playerConnStates.putAll(ev.connStateBySeat);
+        finishedBySeat.putAll(ev.finishedBySeat);
+        if ("phase".equals(ev.kind) || !ev.gameStateBySeat.isEmpty()) recordPrep(now);
+        shouldPushOverlay |= stateChanged;
+        recordStacks(ev);
+        for (Map.Entry<Integer, int[]> row : ev.reminders.entrySet()) {
+            int s = row.getKey();
+            if (!reminders.containsKey(s) || reminders.get(s)[0] <= row.getValue()[0]) {
+                reminders.put(s, row.getValue());
+                reminderSkills.put(s, ev.skillIdBySeat.getOrDefault(s, ""));
+            }
+        }
         if (currentRound > 0 && currentRound != prevRound) {
             try { OverlayService.notifyObservedRound(currentRound); } catch (Throwable ignored) {}
         }
@@ -2232,6 +2489,25 @@ final class BattleCaptureState {
             obj.put("round", currentRound);
             obj.put("phase", phase);
             obj.put("selfSeat", selfSeat);
+            obj.put("player_game_states", seatValues(playerGameStates));
+            obj.put("player_conn_states", seatValues(playerConnStates));
+            obj.put("prep_force_end_ts", prepForceEndTs > 0 ? prepForceEndTs : JSONObject.NULL);
+            obj.put("prep_pace", paceJson());
+            writeStacks(obj);
+            obj.put("prep_reminders", reminderJson());
+            obj.put("mode_id", modeId);
+            obj.put("banned_bonds", new JSONArray(bannedIds));
+            List<String> operators = new ArrayList<>();
+            JSONArray units = new JSONArray();
+            for (Map.Entry<String, List<Integer>> row : rawBans.entrySet()) {
+                units.put(new JSONObject().put("bond_id", row.getKey()).put("chess_identifiers", new JSONArray(row.getValue())));
+                for (int id : row.getValue()) {
+                    String name = StrongholdEnemyCatalog.nameForIdent(id);
+                    if (name != null && !name.isEmpty() && !operators.contains(name)) operators.add(name);
+                }
+            }
+            obj.put("rawBannedUnits", units);
+            obj.put("bannedOperators", new JSONArray(operators));
             obj.put("selfHp", snap.selfHp);
             obj.put("bossHp", snap.boss.bossHp);
             obj.put("bossTotalDamage", snap.boss.teamDamage);
@@ -2285,6 +2561,7 @@ final class BattleCaptureState {
                     .put("seat", sr.seat)
                     .put("name", sr.name)
                     .put("isSelf", sr.isSelf)
+                    .put("gameState", sr.gameState).put("connState", sr.connState).put("eliminated", sr.eliminated)
                     .put("hp", sr.hp)
                     .put("shopLevel", sr.shopLevel)
                     .put("leaked", sr.leaked)

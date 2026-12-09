@@ -13,10 +13,14 @@ import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonMeta';
 import { computeFlooredBossHpPct } from './bossAttribution';
 import { readBattleReport } from './battleReportData';
 import {
+  HUD_PREP_REMINDERS_STORAGE_KEY,
   HUD_WAVE_ROW_MAX_ITEMS,
   buildHudBossTeamData,
   buildHudCompanionOverlayData,
+  computePrepReadyState,
+  computePrepReminders,
   computeSeatWinStreak,
+  readHudPrepRemindersEnabled,
   resolveWinStreakTier,
   buildHudLeakData,
   buildHudMiniSummary,
@@ -28,6 +32,7 @@ import {
   resolveHudChosenWaveRound,
   resolveHudLegacySyncLockTransition,
   sortCompanionSeatsToMatchNativeHud,
+  writeHudPrepRemindersEnabled,
 } from './hudTelemetryViewModel';
 
 test('formatHudCnNumber formats 10M+ and 10K+ values cleanly matching HUD compact style', () => {
@@ -659,6 +664,7 @@ test('buildHudBossTeamData preserves 100% of attacker=-1 remote sub-room & local
     names: { 1: '席位一', 2: '席位二', 3: '席位三', 4: '席位四' },
     hp: {},
     eliminated: {},
+    bondStackCurves: [],
     rounds: [],
     preview: [
       { round: 14, action: 0, kind: 'plan' as const, id: 'enemy_9013_acstmk', name: '假想敌：胄', count: 1, boss: true as const },
@@ -842,6 +848,7 @@ test('buildHudLeakData stays 100% consistent with main window totals (46 leak / 
     preview: [],
     lineups: {},
     deckPool: null,
+    bondStackCurves: [],
     telemetry: null,
   };
 
@@ -1060,6 +1067,7 @@ test('R4A-P1-6b: buildHudBossTeamData marks pre-Boss eliminated seats and preser
     names: { 1: '测试博士', 2: '阵亡二号', 3: '三号队员', 4: '四号队员' },
     hp: { 1: 15, 2: 0, 3: 10, 4: 0 },
     eliminated: { 2: 10, 4: 14 }, // Seat 2 died before R14; Seat 4 died ON R14 (participated!)
+    bondStackCurves: [],
     rounds: [],
     preview: [],
     lineups: {},
@@ -1241,6 +1249,7 @@ test('R5A-P0-5: buildHudLeakData counts all alive leaks as escaped on all-player
     preview: [],
     lineups: {},
     deckPool: null,
+    bondStackCurves: [],
     telemetry: null,
   };
 
@@ -2383,4 +2392,335 @@ test('3.1.2: computeR1LoadoutMismatches triggers only in full mode + guideLocked
   assert.deepEqual(computeR1LoadoutMismatches({ report: r1Report, liveView: true, guideLocked: true, workshopLineup: lineup, productMode: 'telemetry' }), []);
   assert.deepEqual(computeR1LoadoutMismatches({ report: r1Report, liveView: true, guideLocked: false, workshopLineup: lineup, productMode: 'full' }), []);
   assert.deepEqual(computeR1LoadoutMismatches({ report: r1Report, liveView: false, guideLocked: true, workshopLineup: lineup, productMode: 'full' }), []);
+});
+
+test('prep ready 4-state badges, self-phase exit, and companion overlay integration', async () => {
+  const makePrepReport = (overrides: Record<string, unknown> = {}) => readBattleReport({
+    capture: { match: 700, round: 6, self: 1, phase: 'prep' },
+    battle_config: { mode_id: 'mode_multi_hard' },
+    players: { 1: '本机一', 2: '慢手二', 3: '队友三', 4: '队友四' },
+    hp: { 1: 24, 2: 20, 3: 18, 4: 22 },
+    player_game_states: { '1': 3, '2': 2, '3': 3, '4': 3 },
+    player_conn_states: { '1': 1, '2': 1, '3': 1, '4': 1 },
+    rounds: { 6: { phase: 'prep' } },
+    ...overrides,
+  });
+
+  // 1. 3等1: exact 1 online unready -> unready_solo with label strictly '未准备' (zero seconds)
+  const r3w1 = makePrepReport();
+  const s3w1 = computePrepReadyState(r3w1, { live: true });
+  assert.ok(s3w1);
+  assert.equal(s3w1.readyCount, 3);
+  assert.equal(s3w1.aliveCount, 4);
+  assert.equal(s3w1.soloBottleneckSeat, 2);
+  assert.equal(s3w1.bySeat[1]?.state, 'ready');
+  assert.equal(s3w1.bySeat[1]?.label, '✓ 就绪');
+  assert.equal(s3w1.bySeat[2]?.state, 'unready_solo');
+  assert.equal(s3w1.bySeat[2]?.label, '未准备');
+  assert.equal(s3w1.bySeat[2]?.isSoloBottleneck, true);
+
+  // 2. >=2 unready -> calm gray 'unready', soloBottleneckSeat is null
+  const r2w2 = makePrepReport({
+    player_game_states: { '1': 3, '2': 2, '3': 2, '4': 3 },
+  });
+  const s2w2 = computePrepReadyState(r2w2, { live: true });
+  assert.ok(s2w2);
+  assert.equal(s2w2.soloBottleneckSeat, null);
+  assert.equal(s2w2.bySeat[2]?.state, 'unready');
+  assert.equal(s2w2.bySeat[2]?.isSoloBottleneck, false);
+
+  // 3. Disconnected (conn=2) & Quit (conn=3) override unready and NEVER trigger false solo bottleneck
+  const rConn = makePrepReport({
+    player_game_states: { '1': 3, '2': 2, '3': 2, '4': 3 },
+    player_conn_states: { '1': 1, '2': 2, '3': 3, '4': 1 },
+  });
+  const sConn = computePrepReadyState(rConn, { live: true });
+  assert.ok(sConn);
+  assert.equal(sConn.bySeat[2]?.state, 'disconnected');
+  assert.equal(sConn.bySeat[2]?.label, '断线中');
+  assert.equal(sConn.bySeat[3]?.state, 'quit');
+  assert.equal(sConn.bySeat[3]?.label, '已退出');
+  assert.equal(sConn.soloBottleneckSeat, null);
+
+  // 4. Eliminated seat excluded from denominator (2等1 among 3 alive)
+  const rElim = makePrepReport({
+    hp: { 1: 24, 2: 20, 3: 18, 4: 0 },
+    eliminated: { 4: 4 },
+    player_game_states: { '1': 3, '2': 2, '3': 3, '4': 2 },
+  });
+  const sElim = computePrepReadyState(rElim, { live: true });
+  assert.ok(sElim);
+  assert.equal(sElim.aliveCount, 3);
+  assert.equal(sElim.readyCount, 2);
+  assert.equal(sElim.soloBottleneckSeat, 2);
+  assert.equal(sElim.bySeat[4], undefined);
+
+  // 5. Exits immediately on 'self', 'assist', 'boss', 'settle', 'end', solo mode, or replay (live: false)
+  for (const phase of ['self', 'combat', 'assist', 'boss', 'settle', 'end']) {
+    const rPhase = makePrepReport({
+      capture: { match: 700, round: 6, self: 1, phase },
+      rounds: { 6: { phase } },
+    });
+    assert.equal(computePrepReadyState(rPhase, { live: true }), null, `must exit in phase=${phase}`);
+  }
+  assert.equal(computePrepReadyState(r3w1, { live: false }), null);
+  assert.equal(
+    computePrepReadyState(makePrepReport({ battle_config: { mode_id: 'mode_solo_stage' } }), { live: true }),
+    null,
+  );
+
+  // 6. Companion overlay view switches to 'leak' immediately on 'self' phase and populates prepReady only in 'prep' bonds view
+  const compPrep = buildHudCompanionOverlayData({ parsed: r3w1, mode: 'auto' });
+  assert.equal(compPrep.view, 'bonds');
+  assert.equal(compPrep.prepReadySummary?.soloBottleneckSeat, 2);
+  assert.equal(compPrep.rows.find(r => r.seat === 2)?.prepReady?.state, 'unready_solo');
+
+  const rSelf = makePrepReport({
+    capture: { match: 700, round: 6, self: 1, phase: 'self' },
+    rounds: { 6: { phase: 'self' } },
+  });
+  const compSelf = buildHudCompanionOverlayData({ parsed: rSelf, mode: 'auto' });
+  assert.equal(compSelf.view, 'leak');
+  assert.equal(compSelf.prepReadySummary ?? null, null);
+  assert.equal(compSelf.rows.some(r => Boolean(r.prepReady)), false);
+
+  // GameOverlayApp renders sharp prep pill inside .go-cbar-pills during bonds view
+  const { default: GameOverlayApp } = await import('./GameOverlayApp');
+  const overlayHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: compPrep,
+  }));
+  assert.match(overlayHtml, /data-testid="overlay-prep-badge-1"[^>]*data-prep-state="ready"[^>]*>✓ 就绪/);
+  assert.match(overlayHtml, /data-testid="overlay-prep-badge-2"[^>]*data-prep-state="unready_solo"[^>]*>未准备</);
+  assert.match(overlayHtml, /data-prep-solo="1"/);
+});
+
+test('computePrepReminders matches 3 self-contained conditions only in prep, exits on self/combat, and persists toggle', () => {
+  const makeRemReport = (phase: string, prepReminders: Record<string, unknown>) => readBattleReport({
+    capture: { match: 710, round: 5, self: 1, phase },
+    battle_config: { mode_id: 'mode_multi_hard' },
+    players: { 1: '本机' },
+    prep_reminders: prepReminders,
+    rounds: { 5: { phase } },
+  });
+
+  // 1. Active skill ready + free refresh
+  const activeAndRefresh = computePrepReminders(makeRemReport('prep', {
+    seat: 1,
+    round: 5,
+    coin: 4,
+    free_refresh_cnt: 2,
+    skill_id: 'sk_1',
+    skill_status: {
+      is_active: true,
+      cost: 3,
+      used_count: 0,
+      limited_count: 1,
+      available_round: 4,
+      unlock_cur: 3,
+      unlock_tar: 3,
+    },
+  }));
+  assert.deepEqual(activeAndRefresh.map(i => i.id), ['active-skill', 'free-refresh']);
+  assert.equal(activeAndRefresh[0].label, '⚡ 策略主动技可用（3费 · 0/1）');
+  assert.equal(activeAndRefresh[1].label, '↻ 免费刷新 ×2');
+
+  // 2. Skill unlock near (unlockTar - unlockCur === 1, unlockTar > 1)
+  const unlockNear = computePrepReminders(makeRemReport('prep', {
+    seat: 1,
+    round: 5,
+    coin: 2,
+    free_refresh_cnt: 0,
+    skill_id: 'sk_2',
+    skill_status: {
+      is_active: false,
+      cost: 0,
+      used_count: 0,
+      limited_count: 1,
+      available_round: 1,
+      unlock_cur: 2,
+      unlock_tar: 3,
+    },
+  }));
+  assert.deepEqual(unlockNear.map(i => i.id), ['skill-unlock-near']);
+  assert.equal(unlockNear[0].label, '◆ 主动技即将解锁（2/3）');
+
+  // 3. Boundary negatives: coin < cost, used >= limited, round < availableRound, unlockTar === 1
+  const noneMatched = computePrepReminders(makeRemReport('prep', {
+    seat: 1,
+    round: 3,
+    coin: 2,
+    free_refresh_cnt: 0,
+    skill_id: 'sk_3',
+    skill_status: {
+      is_active: true,
+      cost: 3,
+      used_count: 0,
+      limited_count: 1,
+      available_round: 4,
+      unlock_cur: 0,
+      unlock_tar: 1,
+    },
+  }));
+  assert.deepEqual(noneMatched, []);
+
+  // 4. Exits immediately on non-prep phases
+  for (const phase of ['self', 'combat', 'assist', 'boss', 'settle', 'end']) {
+    const out = computePrepReminders(makeRemReport(phase, {
+      seat: 1,
+      round: 5,
+      coin: 10,
+      free_refresh_cnt: 3,
+      skill_id: 'sk_1',
+      skill_status: { is_active: true, cost: 1, used_count: 0, limited_count: 2, available_round: 1, unlock_cur: 2, unlock_tar: 2 },
+    }));
+    assert.deepEqual(out, [], `reminders must vanish in phase=${phase}`);
+  }
+
+  // 5. localStorage persistence under 'prts.hud.prepReminders.v1'
+  const storeMap = new Map<string, string>();
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  try {
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: (k: string) => storeMap.get(k) ?? null,
+      setItem: (k: string, v: string) => { storeMap.set(k, v); },
+    };
+    assert.equal(HUD_PREP_REMINDERS_STORAGE_KEY, 'prts.hud.prepReminders.v1');
+    assert.equal(readHudPrepRemindersEnabled(), true);
+    writeHudPrepRemindersEnabled(false);
+    assert.equal(storeMap.get(HUD_PREP_REMINDERS_STORAGE_KEY), '0');
+    assert.equal(readHudPrepRemindersEnabled(), false);
+    writeHudPrepRemindersEnabled(true);
+    assert.equal(storeMap.get(HUD_PREP_REMINDERS_STORAGE_KEY), '1');
+    assert.equal(readHudPrepRemindersEnabled(), true);
+  } finally {
+    if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+    else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
+
+test('HudStripApp v2 renders 3-waiting-1 ribbon chip, prep reminder bar, and stacks dual-layer area tab (Full & Lite tab contracts)', async () => {
+  const { default: HudStripApp, HUD_V2_TABS_FULL, HUD_V2_TABS_LITE, resolveHudV2EffectiveTab } = await import('./HudStripApp');
+
+  // Verify Full (6 tabs) & Lite (3 tabs) contracts
+  assert.deepEqual(HUD_V2_TABS_LITE.map(t => t[0]), ['intel', 'telem', 'stacks']);
+  assert.deepEqual(HUD_V2_TABS_LITE.map(t => t[1]), ['牌池·出怪', '漏兜·DPS', '叠层曲线']);
+  assert.deepEqual(HUD_V2_TABS_FULL.map(t => t[0]), ['round', 'equip', 'waves', 'telem', 'targets', 'stacks']);
+  assert.deepEqual(HUD_V2_TABS_FULL.map(t => t[1]), ['本回合跟打', '出装', '出怪预告', '漏兜·DPS', '描框预选', '叠层曲线']);
+  assert.equal(resolveHudV2EffectiveTab('stacks', true), 'stacks');
+  assert.equal(resolveHudV2EffectiveTab('stacks', false), 'stacks');
+  assert.equal(resolveHudV2EffectiveTab('round', true), 'intel');
+  assert.equal(resolveHudV2EffectiveTab('intel', false), 'round');
+
+  const rawPrep = {
+    capture: { match: 720, round: 7, self: 1, phase: 'prep' },
+    battle_config: { mode_id: 'mode_multi_hard' },
+    players: { 1: '本机一', 2: '慢手二', 3: '队友三', 4: '队友四' },
+    hp: { 1: 24, 2: 20, 3: 18, 4: 22 },
+    player_game_states: { '1': 3, '2': 2, '3': 3, '4': 3 },
+    player_conn_states: { '1': 1, '2': 1, '3': 1, '4': 1 },
+    prep_reminders: {
+      seat: 1,
+      round: 7,
+      coin: 6,
+      free_refresh_cnt: 2,
+      skill_id: 'sk_test',
+      skill_status: { is_active: true, cost: 3, used_count: 0, limited_count: 1, available_round: 4, unlock_cur: 3, unlock_tar: 3 },
+    },
+    bond_stack_curves: [
+      {
+        bond_id: 'iberiaShip',
+        name: '伊比利亚',
+        seat: 1,
+        current_base: 290,
+        current_temp: 44,
+        current_total: 334,
+        peak_delta: 88,
+        peak_delta_round: 6,
+        series: [
+          { round: 1, base: 0, temp: 0, total: 0, delta: 0 },
+          { round: 2, base: 0, temp: 0, total: 0, delta: 0 },
+          { round: 6, base: 202, temp: 30, total: 232, delta: 88 },
+          { round: 7, base: 290, temp: 44, total: 334, delta: 102 },
+        ],
+        generators: [
+          { char_id: 'char_4009_irene', name: '艾丽妮', is_equip: false, perm_added: 168, temp_added: 24, total_added: 192, share_pct: 57.5 },
+        ],
+      },
+    ],
+    rounds: { 7: { phase: 'prep' } },
+  };
+
+  const basePreview = {
+    open: true,
+    locked: false,
+    dock: 'center' as const,
+    leftMode: 'auto' as const,
+    shortcut: 'Alt+H',
+    status: 'listening' as const,
+    report: rawPrep,
+    guide: { round: 7, compTitle: '', paceTip: '', suggestedOperators: [] },
+  };
+
+  const stacksHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: basePreview,
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'stacks',
+  }));
+  assert.match(stacksHtml, /data-testid="hud-v2-prep-solo"[^>]*>3\/4 · 2席未准备/);
+  assert.match(stacksHtml, /data-testid="hud-v2-prep-reminders-toggle"[^>]*>⚡ 主动技未用 \+1 ▴/);
+  assert.match(stacksHtml, /data-testid="hud-v2-prep-reminders-bar"/);
+  assert.match(stacksHtml, /⚡ 策略主动技可用（3费 · 0\/1）/);
+  assert.match(stacksHtml, /↻ 免费刷新 ×2/);
+  assert.match(stacksHtml, /✕ 关闭提示/);
+  assert.match(stacksHtml, /叠层曲线/);
+  assert.match(stacksHtml, /data-testid="hud-v2-stacks-panel"/);
+  assert.match(stacksHtml, /伊比利亚/);
+  assert.match(stacksHtml, /显示临时层包络/);
+  assert.match(stacksHtml, /stroke-dasharray="4 3"/);
+  assert.match(stacksHtml, /\/\/ 本机产层发动机 TOP 4（本机实测归因）/);
+  assert.match(stacksHtml, /艾丽妮/);
+  assert.match(stacksHtml, /\+168永 \/ \+24临 · 57\.5%/);
+  assert.match(stacksHtml, /R07 · 总计 334 层（永久 290 \/ 临时 44） · 本回合净增 \+102/);
+
+  // Empty bond_stack_curves renders clean empty state
+  const emptyStacksHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: { ...basePreview, report: { ...rawPrep, bond_stack_curves: [] } },
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'stacks',
+  }));
+  assert.match(emptyStacksHtml, /data-testid="hud-v2-stacks-empty"/);
+  assert.match(emptyStacksHtml, /\/\/ 暂无盟约叠层采样 · 进入战斗触发叠层后实时绘制/);
+
+  // Settlement-driven curve (generators = []) renders honest '回合结算驱动' copy
+  const settleGenHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: {
+      ...basePreview,
+      report: {
+        ...rawPrep,
+        bond_stack_curves: [{ ...rawPrep.bond_stack_curves[0], generators: [] }],
+      },
+    },
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'stacks',
+  }));
+  assert.match(settleGenHtml, /回合结算驱动/);
+  assert.match(settleGenHtml, /本盟约层数由备战\/回合结算自动增长，无战斗内干员独立触发帧/);
+
+  // Switching to 'self' defense wave removes prep-solo badge and prep reminder bar immediately
+  const selfPhaseHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: {
+      ...basePreview,
+      report: {
+        ...rawPrep,
+        capture: { ...rawPrep.capture, phase: 'self' },
+        rounds: { 7: { phase: 'self' } },
+      },
+    },
+    ribbonV2: true,
+    initialExpanded: false,
+  }));
+  assert.doesNotMatch(selfPhaseHtml, /hud-v2-prep-solo|hud-v2-prep-reminders-bar|hud-v2-prep-reminders-toggle/);
 });

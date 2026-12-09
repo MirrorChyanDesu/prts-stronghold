@@ -209,6 +209,13 @@ function buildReportStructuralSignature(report, status) {
     report.eliminated || null,
     report.streaks || null,
     report.shop_levels || null,
+    report.player_game_states || null,
+    report.player_conn_states || null,
+    report.prep_force_end_ts ?? null,
+    report.prep_reminders || null,
+    Array.isArray(report.bond_stack_curves)
+      ? report.bond_stack_curves.map(c => `${c?.bond_id}:${c?.current_base}:${c?.current_temp}:${c?.generators?.length ?? 0}`).join(',')
+      : '',
   ]);
 }
 

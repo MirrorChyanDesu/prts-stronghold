@@ -31,6 +31,7 @@ import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_TH
 import { applyFontScale, FONT_SCALES, readFontScale, subscribeFontScale, type FontScaleId } from '../shared/fontScale';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import type { BattleReport } from '../desktop/battleReportData';
+import { computeMobilePrepReadyState } from '../desktop/hudTelemetryViewModel';
 import {
   buildLanJournalImportPayload,
   isSecondScreenActive,
@@ -397,7 +398,7 @@ export default function TelemetryMobileApp() {
 
             {/* 2. 2x2 Four-Player Dual-Track Cards (+ HP + Shop Tier + Active Covenants) */}
             {displaySeats.length > 0 ? (
-              <MobileSeatCards seats={displaySeats} maxMetric={maxMetric} />
+              <MobileSeatCards seats={displaySeats} maxMetric={maxMetric} prepReady={computeMobilePrepReadyState(capture)} />
             ) : (
               <section className="mlite-panel">
                 <div className="mlite-empty">开启上方「本机实时抓包」进入对局后，自动显示 4 人双轨兜漏、本数与实时激活盟约</div>

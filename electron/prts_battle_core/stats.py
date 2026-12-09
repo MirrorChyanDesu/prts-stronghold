@@ -316,6 +316,143 @@ class MatchStats:
         self.seat_piece_history: dict[int, dict[int, int]] = {}
         self.self_battle_peaks: dict[int, dict[int, tuple[int, int]]] = {}
         self.loadout_revision: int = 0
+        self.player_game_states = {}
+        self.player_conn_states = {}
+        self.runtime_alive = {}
+        self.prep_force_end_ts = None
+        self.prep_window = None
+        self.prep_history = []
+        self.prep_rounds = 0
+        self.pace = {s: Counter() for s in range(1, 5)}
+        self.reminders = {}
+        self.instance_owners = {}
+        self.stack_peaks = {}
+        self.stack_generators = {}
+        self.bond_stacks_revision = 0
+
+    def prep_phase(self, number, phase, timestamp, *, has_runtime=False):
+        if timestamp is None:
+            return
+        target = number if phase == 'prep' and number > 0 else None
+        if self.prep_window == target:
+            return
+        if self.prep_window is not None and self.prep_history:
+            self.close_prep(timestamp)
+        self.prep_window = target
+        self.prep_history = []
+        if target and not has_runtime:
+            self.record_prep(timestamp)
+
+    def record_prep(self, timestamp):
+        if timestamp is None or self.prep_window is None:
+            return
+        states = {s: (self.runtime_alive[s], self.player_game_states.get(s), self.player_conn_states.get(s))
+                  for s in sorted(self.runtime_alive)}
+        if not self.prep_history or self.prep_history[-1][1] != states:
+            self.prep_history.append((timestamp, states))
+
+    def close_prep(self, end):
+        start = self.prep_history[0][0]
+        duration = end - start
+        if duration < 1:
+            return
+        ready_at = {}
+        last = None
+        previous = {}
+        for index, (time, states) in enumerate(self.prep_history):
+            stop = self.prep_history[index + 1][0] if index + 1 < len(self.prep_history) else end
+            alive = [s for s, (live, _, _) in states.items() if live]
+            unready = [s for s in alive if states[s][1] != 3]
+            if len(alive) >= 2 and len(unready) == 1 and states[unready[0]][2] == 1:
+                self.pace[unready[0]]['solo'] += max(0, stop - time)
+            for s, (_, state, _) in states.items():
+                old = previous.get(s)
+                if old is None:
+                    continue
+                if old[1] == 3 and state == 2:
+                    self.pace[s]['cancel'] += 1
+                    ready_at.pop(s, None)
+                elif old[1] != 3 and state == 3:
+                    ready_at[s] = time - start
+                    last = s
+            previous = states
+        if len(alive) >= 2:
+            self.prep_rounds += 1
+            for s in alive:
+                p = self.pace[s]
+                p['rounds'] += 1
+                p['elapsed'] += duration if s in unready else ready_at.get(s, 0)
+                p['timeout'] += int(s in unready)
+            for s in unready or ([last] if last is not None else []):
+                self.pace[s]['last'] += 1
+
+    def pace_snapshot(self):
+        if not self.prep_rounds:
+            return None
+        return dict(valid_rounds=self.prep_rounds, total_solo_wait_sec=round(sum(p['solo'] for p in self.pace.values()), 1),
+                    seats={str(s): dict(solo_wait_sec=round(p['solo'], 1), last_ready_count=p['last'],
+                                        timeout_count=p['timeout'], cancel_count=p['cancel'], valid_rounds=p['rounds'],
+                                        avg_ready_sec=round(p['elapsed'] / max(1, p['rounds']), 1))
+                           for s, p in self.pace.items()})
+
+    def stack_peak(self, seat, number, identifier, temp, total):
+        bond = BOND_IDENTIFIER_TO_ID.get(identifier)
+        if seat not in range(1, 5) or number not in range(1, 16) or not bond or total <= 0:
+            return
+        pair = self.stack_peaks.setdefault((seat, bond), {}).setdefault(number, [0, 0])
+        index = int(bool(temp))
+        if total > pair[index]:
+            pair[index] = total
+            self.bond_stacks_revision += 1
+
+    def raw_stack_peaks(self, seat, number, rows):
+        for row in rows or ():
+            try:
+                _, base, temp, ident, _ = struct.unpack('>BHHBB', bytes.fromhex(row))
+            except (ValueError, TypeError, struct.error):
+                continue
+            self.stack_peak(seat, number, ident, False, base)
+            self.stack_peak(seat, number, ident, True, temp)
+
+    def add_bond_updates(self, source, updates, self_seat):
+        seat, ident, equip = self.instance_owners.get(source, (self_seat, None, False))
+        if seat not in range(1, 5) or not self.current_round:
+            return
+        info = resolve_trap_identifier(ident) if equip else resolve_chess_identifier(ident)
+        for temp, identifier, added, total in updates:
+            self.stack_peak(seat, self.current_round, identifier, temp, total)
+            bond = BOND_IDENTIFIER_TO_ID.get(identifier)
+            if not info or not bond or not added:
+                continue
+            key = (info['trap_id' if equip else 'char_id'], info['name'], equip)
+            counts = self.stack_generators.setdefault((seat, bond), {}).setdefault(key, [0, 0])
+            counts[int(bool(temp))] += added
+            self.bond_stacks_revision += 1
+
+    def stack_snapshot(self):
+        seats = {str(s): [] for s in range(1, 5)}
+        max_round = max([self.current_round, *self.rounds, *(r for rounds in self.stack_peaks.values() for r in rounds)])
+        for (seat, bond), peaks in sorted(self.stack_peaks.items()):
+            base = previous = 0
+            series = []
+            for number in range(1, max_round + 1):
+                observed, temp = peaks.get(number, (0, 0))
+                base = max(base, observed)
+                total = base + temp
+                series.append(dict(round=number, base=base, temp=temp, total=total, delta=total - previous))
+                previous = total
+            peak = max(series, key=lambda row: row['delta'])
+            generators = self.stack_generators.get((seat, bond), {})
+            added = sum(sum(pair) for pair in generators.values())
+            ranked = [dict(char_id=char, name=name, is_equip=equip, perm_added=p, temp_added=t,
+                           total_added=p+t, share_pct=round((p+t)*100/added, 1))
+                      for (char, name, equip), (p, t) in sorted(generators.items(), key=lambda item: -sum(item[1]))]
+            seats[str(seat)].append(dict(bond_id=bond, name=BOND_ID_TO_NAME.get(bond, bond), seat=seat,
+                                         current_base=base, current_temp=temp, current_total=total,
+                                         peak_delta=peak['delta'], peak_delta_round=peak['round'], series=series, generators=ranked))
+        for curves in seats.values():
+            curves.sort(key=lambda c: -c['current_total'])
+        return seats
 
     def expected_boss_rounds(self) -> tuple[int, ...]:
         mode_id = str(self.battle_config.get("mode_id") or "")
@@ -480,7 +617,13 @@ class MatchStats:
                 "raw_bonds": raw_bonds,
                 "chess_ids": sorted({int(cid) for cid in pieces.values() if isinstance(cid, int) and cid > 0}),
             }
+            for entries, equip in ((pieces, False), (equips, True), (traps, True)):
+                for inst, ident in entries.items():
+                    self.instance_owners[inst] = (seat, ident, equip)
+            self.raw_stack_peaks(seat, round_no, raw_bonds)
             prev = self.seat_loadouts.get(seat)
+            if 'skill_status' in shop and (prev is None or summary['round'] >= prev.get('round', 0)):
+                self.reminders[seat] = {key: shop[key] for key in ('seat', 'round', 'coin', 'free_refresh_cnt', 'skill_id', 'skill_status')}
             if prev is None or summary["round"] >= prev.get("round", 0):
                 self.seat_loadouts[seat] = summary
                 self.loadout_revision += 1
@@ -494,6 +637,7 @@ class MatchStats:
         eff_round = round_no if isinstance(round_no, int) and 1 <= round_no <= 15 else int(prev.get('round') or 0)
         if eff_round < prev.get('round', 0):
             return
+        self.raw_stack_peaks(seat, eff_round, raw_bonds)
         has_packed = _has_packed_board_positions(positions)
         prev_pieces = prev.get('pieces') or {}
         if prev_pieces:
@@ -545,6 +689,7 @@ class MatchStats:
             if not cleaned:
                 continue
             eff_round = round_no if isinstance(round_no, int) and 1 <= round_no <= 15 else self.current_round
+            self.raw_stack_peaks(seat, eff_round, cleaned)
             prev = self.seat_loadouts.get(seat)
             if prev is None:
                 self.seat_loadouts[seat] = {
@@ -1056,12 +1201,18 @@ class MatchStats:
             if data.skipped_hp_costs is not None:
                 data.skipped_hp_costs[player] = max(data.skipped_hp_costs.get(player, 0), cost)
 
-    def set_player_status(self, round_number: int, status: Mapping[int, Mapping], *, phase: str = "") -> None:
+    def set_player_status(self, round_number: int, status: Mapping[int, Mapping], *, phase: str = "", timestamp=None) -> None:
         """未结算的零血不覆盖观测值；后续正血量撤销淘汰标记。"""
         for player, entry in status.items():
             if not 1 <= player <= 4:
                 continue
             hp = entry['hp']
+            if 'state' in entry:
+                self.player_game_states[player] = int(entry['state'])
+            if 'connection' in entry:
+                self.player_conn_states[player] = int(entry['connection'])
+            if 'finished' in entry:
+                self.runtime_alive[player] = not (hp <= 0 and entry['finished'])
             if 'shop_lv' in entry:
                 level = self.shop_levels[player] = entry['shop_lv']
                 loadout = self.seat_loadouts.get(player)
@@ -1081,6 +1232,8 @@ class MatchStats:
                 elim_round = max(1, round_number - 1) if phase in ('prep', 'special_prep') and round_number > 1 else round_number
                 self.eliminated.setdefault(player, elim_round)
                 self.streaks[player] = 0
+        self.record_prep(timestamp)
+
     def set_help_skipped(self, round_number: int, hp_costs: Mapping[int, int]) -> None:
         # irreducible cflow, using cdg fallback
         data = self.rounds[round_number]
@@ -1133,7 +1286,16 @@ class MatchStats:
         self.observed_boss_rounds.add(round_number)
         self.rounds.setdefault(round_number, RoundStats()).boss_ended = True
 
+    def record_stack_steps(self, round_number, actions):
+        for op, params in actions:
+            if op == 12 and len(params) >= 5:
+                seat, ident, temp, _, total = params[:5]
+                self.stack_peak(seat, round_number, ident, temp, total)
+
     def add_step(self, round_number: int, seq: int, actions: Iterable[StepAction], *, uplink: bool=False, uid: int | None=None, inferred: bool=False) -> None:
+        if uplink:
+            actions = tuple(actions)
+            self.record_stack_steps(self.current_round or round_number, actions)
         data = self.rounds.get(round_number)
         if not self.is_boss_round(round_number) or data is None or (uplink and not inferred and data.phase != 'boss'):
             return None
@@ -1266,7 +1428,7 @@ class MatchStats:
                     for ident in (item.get("chess_identifiers") or ())
                     if isinstance(ident, int) and not isinstance(ident, bool)
                 ]
-                if not idents:
+                if not idents and seat != 0:
                     continue
                 dedup_key = (bond_id, tuple(idents))
                 if dedup_key in seen:
@@ -1885,17 +2047,17 @@ class MatchStats:
             battle_config["mode_name"] = mode_info["name"]
         if mode_info.get("max_round"):
             battle_config["max_round"] = int(mode_info["max_round"])
-        if self.banned_bonds:
+        if self.banned_bonds or 0 in self.banned_units:
             battle_config["banned_bonds"] = list(self.banned_bonds)
         banned_operators, banned_char_ids, banned_operators_by_bond = self._resolve_banned_operators(self_seat=self_seat)
-        if banned_operators:
+        if banned_operators or 0 in self.banned_units:
             battle_config["banned_operators"] = banned_operators
-        if banned_char_ids:
+        if banned_char_ids or 0 in self.banned_units:
             battle_config["banned_char_ids"] = banned_char_ids
-        if banned_operators_by_bond:
+        if banned_operators_by_bond or 0 in self.banned_units:
             battle_config["banned_operators_by_bond"] = banned_operators_by_bond
         raw_banned_units = self._extract_raw_banned_units(self_seat=self_seat)
-        if raw_banned_units:
+        if raw_banned_units or 0 in self.banned_units:
             battle_config["raw_banned_units"] = raw_banned_units
         self_operator_peaks, peaks_by_char, peaks_by_name, peaks_by_inst = self._compute_self_operator_peaks(self_seat)
         lineups = {}
@@ -2071,7 +2233,15 @@ class MatchStats:
             battle_config["catalog_version"] = _op_catalog.CATALOG_VERSION
             battle_config.setdefault("stage_id", "")
         round_lineups = self._build_round_lineups()
+        stacks = self.stack_snapshot()
         return {
+            "player_game_states": {str(s): v for s, v in self.player_game_states.items()},
+            "player_conn_states": {str(s): v for s, v in self.player_conn_states.items()},
+            "prep_force_end_ts": self.prep_force_end_ts,
+            "prep_pace": self.pace_snapshot(),
+            "prep_reminders": self.reminders.get(self_seat),
+            "seat_bond_stacks": stacks,
+            "bond_stack_curves": stacks.get(str(self_seat), max(stacks.values(), key=lambda rows: sum(r['current_total'] for r in rows))),
             "stage_id": stage_id,
             "players": players,
             "rounds": rounds,

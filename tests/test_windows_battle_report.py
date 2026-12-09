@@ -129,6 +129,120 @@ def phase(number, name='prep', *, seed=None, escaped=None, costs=None):
     return event
 
 
+class PreparationTelemetryTests(unittest.TestCase):
+    def test_team_options_and_cross_connection_handoff(self):
+        def team(options):
+            header = bytes(11) + wire_text('mode_multi') + wire_text('') + bytes(2) + wire_text('') + struct.pack('!H', 1)
+            player = wire_text('') + wire_text('博士A') + bytes(10) + bytes(1) + wire_text('') + bytes(3) + wire_text('')
+            player += struct.pack('!iBBiiBBH', 1, 0, 1, 0, 0, 0, 2, len(options))
+            for option, bond, ids in options:
+                player += struct.pack('!BH', option, 1) + wire_text(bond) + struct.pack(f'!H{len(ids)}H', len(ids), *ids)
+            return frame(802, header + player + bytes(2) + b'ext')
+        from electron.prts_battle_core.wire import Message, decode_message
+        fallback = team([(1, 'yanShip', [7]), (3, 'swiftShip', [88])])[8:]
+        self.assertEqual(['yanShip'], decode_message(Message(802, fallback, 'down'))['banned_bonds'])
+        analyzer = Analyzer()
+        both = team([(1, 'yanShip', [6]), (2, 'swiftShip', [88, 88])])
+        analyzer.accept(segment(OLD[::-1], 1, both), 'down')
+        first = analyzer.snapshot()
+        self.assertEqual(['swiftShip'], first['battle_config']['banned_bonds'])
+        self.assertEqual([88], first['battle_config']['raw_banned_units'][0]['chess_identifiers'])
+        self.assertTrue(first['battle_config']['banned_operators'])
+        self.assertEqual(0, first['capture']['round'])
+        analyzer.accept(segment(OLD[::-1], 1 + len(both), team([])), 'down')
+        self.assertEqual(first['battle_config'], analyzer.snapshot()['battle_config'])
+        analyzer.accept(segment(NEW[::-1], 1, roster_frame(1, {1:'博士A'}, scene_round=1)), 'down')
+        last = analyzer.snapshot()
+        self.assertEqual(first['capture']['match'], last['capture']['match'])
+        self.assertEqual(first['battle_config']['raw_banned_units'], last['battle_config']['raw_banned_units'])
+        self.assertEqual(1, analyzer.match_serial)
+        next_seq = 1 + len(both) + len(team([]))
+        analyzer.accept(segment(OLD[::-1], next_seq, both), 'down')
+        self.assertEqual((2, 0), tuple(analyzer.snapshot()['capture'][k] for k in ('match', 'round')))
+
+    def test_timestamped_ready_pace_with_disconnect_cancel_and_flash(self):
+        analyzer = Analyzer()
+        seq = 10
+        def send(time, message):
+            nonlocal seq
+            analyzer.accept(Segment(time, *OLD[::-1], message, seq, False, True, False, False), 'down')
+            seq += len(message)
+        def status(a, b, conn=1):
+            rows = [(1, 0, conn, 0, 10, a), (2, 0, 1, 0, 10, b), (3, 1, 1, 0, 0, 2)]
+            return frame(310, struct.pack('!H', len(rows)) + b''.join(struct.pack('!BBBBhBBBBi', *row, 0, 0, 0, 0) for row in rows))
+        send(0, boss_scene_frame(1, 2))
+        send(1, status(2, 3))
+        send(10, boss_scene_frame(1, 3))
+        send(12, status(2, 3, 2))
+        send(15, status(3, 3))
+        send(16, status(2, 3))
+        send(17, boss_scene_frame(1, 4))
+        p = analyzer.snapshot()['prep_pace']
+        self.assertEqual(1, p['valid_rounds'])
+        self.assertEqual(dict(solo_wait_sec=3, last_ready_count=1, timeout_count=1, cancel_count=1,
+                              avg_ready_sec=7, valid_rounds=1), p['seats']['1'])
+        self.assertEqual(0, p['seats']['3']['valid_rounds'])
+        send(20, boss_scene_frame(2, 3))
+        send(20.4, status(3, 2))
+        send(20.9, boss_scene_frame(2, 4))
+        self.assertEqual(p, analyzer.snapshot()['prep_pace'])
+        send(22, boss_scene_frame(3, 3))
+        send(24, status(3, 3))
+        send(25, boss_scene_frame(3, 4))
+        self.assertEqual(1, analyzer.snapshot()['prep_pace']['seats']['2']['last_ready_count'])
+
+    def test_pace_reports_multiple_timeouts_and_excludes_single_survivor(self):
+        model = MatchStats()
+        model.prep_phase(1, 'prep', 10)
+        model.set_player_status(1, {s: dict(hp=5, finished=False, state=2, connection=1) for s in (1, 2)}, timestamp=10)
+        model.prep_phase(2, 'prep', 11)
+        model.set_player_status(2, {2: dict(hp=0, finished=True, state=2, connection=1)}, timestamp=11)
+        model.prep_phase(2, 'self', 15)
+        pace = model.pace_snapshot()
+        self.assertEqual(1, pace['valid_rounds'])
+        self.assertEqual(0, pace['total_solo_wait_sec'])
+        for seat in ('1', '2'):
+            self.assertEqual((1, 1, 1), tuple(pace['seats'][seat][k] for k in ('valid_rounds', 'timeout_count', 'last_ready_count')))
+
+    def test_shop_reminders_and_deadline_decode(self):
+        from electron.prts_battle_core.wire import Message, decode_message
+        body = struct.pack('!BhB7B', 2, 24, 2, 3, 7, 0, 0, 0, 4, 0) + bytes(25)
+        body += wire_text('aceffect_band_90') + struct.pack('!BBBBBii', 1, 0, 0, 1, 0, -2, 123456)
+        model = MatchStats()
+        for mid, prefix in [(306, b''), (354, bytes(6)+bytes([1]))]:
+            decoded = decode_message(Message(mid, prefix + body, 'down'))
+            model.set_shops(decoded['shops'])
+            reminder = model.snapshot(self_seat=2)['prep_reminders']
+            self.assertEqual((7, 4, -2, 123456), (reminder['coin'], reminder['free_refresh_cnt'],
+                             reminder['skill_status']['unlock_cur'], reminder['skill_status']['unlock_tar']))
+            self.assertIsNone(model.snapshot()['prep_reminders'])
+        scene = bytearray(boss_scene_frame(1, 3)[8:])
+        struct.pack_into('!q', scene, 3, 2**36)
+        self.assertEqual(2**36, decode_message(Message(302, scene, 'down'))['force_end_ts'])
+
+    def test_stack_frame_ownership_raw_peaks_and_non_boss_step(self):
+        from electron.prts_battle_core.wire import Message, decode_message, WireError
+        analyzer = Analyzer()
+        analyzer.accept(segment(OLD[::-1], 1, boss_scene_frame(1, 3)), 'down')
+        conn = analyzer.current[1]
+        conn.player = 1
+        conn.model.set_shops([dict(seat=2, round=1, pieces={77:88}, raw_bonds=['01000500040102'])])
+        raw = struct.pack('!iHHBBHH', 77, 4, 1, 0, 1, 7, 10)
+        analyzer.accept(segment(OLD, 1, frame(339, raw)), 'up')
+        step = frame(341, struct.pack('!iBHB', 8, 2, 1, 12) + wire_ints([2, 1, 1, 3, 9]))
+        analyzer.accept(segment(OLD, 1 + len(frame(339, raw)), step), 'up')
+        conn.model.set_phase(2, 'prep')
+        result = analyzer.snapshot()
+        self.assertEqual([], result['bond_stack_curves'])
+        curve = result['seat_bond_stacks']['2'][0]
+        self.assertEqual([19, 10], [r['total'] for r in curve['series']])
+        self.assertEqual([-9, 7, 100], [curve['series'][1]['delta'], curve['generators'][0]['perm_added'], curve['generators'][0]['share_pct']])
+        self.assertEqual([curve], conn.model.snapshot()['bond_stack_curves'])
+        for payload in (raw[:-1], struct.pack('!iHH', 77, 4, 65) + bytes(390)):
+            with self.assertRaises(WireError):
+                decode_message(Message(339, payload, 'up'))
+
+
 class MatchStatsTests(unittest.TestCase):
     def test_zero_refresh_does_not_erase_positive_hp_cost_across_updates_or_reconnects(self):
         report = MatchStats()

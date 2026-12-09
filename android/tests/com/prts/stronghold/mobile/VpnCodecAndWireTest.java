@@ -808,7 +808,134 @@ public final class VpnCodecAndWireTest {
         testRealtimeBoardAndEscapes();
         testOwnVpnNetworkDetection();
         testV312ProtocolUnsealingPeaksAssistsAndRoundLineups();
+        testPrepPace();
+        testTeamHandoff();
+        testPrepReminder();
+        testStackOwnership();
         System.out.println("VpnCodecAndWire: " + checks + " checks passed");
+    }
+
+    private static StrongholdWireDecoder.Event singleFrame(int dir, byte[] bytes) {
+        return new StrongholdWireDecoder().feed(dir, bytes, 0, bytes.length).get(0);
+    }
+
+    private static org.json.JSONObject snapshot() throws Exception {
+        return new org.json.JSONObject(BattleCaptureState.json());
+    }
+
+    private static void sceneAt(int round, int state, long now) throws Exception {
+        byte[] body = buildMinimalSceneBody(state, round, 10, null, 0, 0, null, -1, null);
+        BattleCaptureState.accept(singleFrame(1, wrapFrame(302, body)), now);
+    }
+
+    private static void runtimeAt(int a, int b, int conn, long now) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeShort(3);
+        for (int s = 1; s <= 3; s++) {
+            out.writeByte(s); out.writeByte(s == 3 ? 1 : 0); out.writeByte(s == 1 ? conn : 1);
+            out.writeByte(0); out.writeShort(s == 3 ? 0 : 10); out.writeByte(s == 1 ? a : b);
+            out.write(new byte[7]);
+        }
+        BattleCaptureState.accept(singleFrame(1, wrapFrame(310, bytes.toByteArray())), now);
+    }
+
+    private static void testPrepPace() throws Exception {
+        BattleCaptureState.resetMatch();
+        sceneAt(1, 2, 1000);
+        sceneAt(1, 3, 10000);
+        runtimeAt(2, 3, 1, 10000);
+        runtimeAt(2, 3, 2, 12000);
+        runtimeAt(3, 3, 1, 15000);
+        runtimeAt(2, 3, 1, 16000);
+        check(snapshot().getLong("prep_force_end_ts") == 123456, "scene deadline");
+        sceneAt(1, 4, 17000);
+        org.json.JSONObject pace = snapshot().getJSONObject("prep_pace");
+        org.json.JSONObject seat = pace.getJSONObject("seats").getJSONObject("1");
+        check(seat.getDouble("solo_wait_sec") == 3 && seat.getDouble("avg_ready_sec") == 7, "pause offline; exclude special prep");
+        check(seat.getInt("last_ready_count") == 1 && seat.getInt("cancel_count") == 1 && seat.getInt("timeout_count") == 1, "cancel and timeout assigned");
+        check(pace.getJSONObject("seats").getJSONObject("3").getInt("valid_rounds") == 0, "eliminated seat excluded");
+        sceneAt(2, 3, 20000);
+        runtimeAt(3, 2, 1, 20400);
+        sceneAt(2, 4, 20900);
+        check(snapshot().getJSONObject("prep_pace").toString().equals(pace.toString()), "discard flash round completely");
+        check("leak".equals(OverlayService.resolveEffectiveLeftCompanionView("auto","self",2,true,false)), "self battle uses leak view");
+    }
+
+    private static byte[] teamFrame(boolean bans) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.write(new byte[11]); writeStr(out, "mode_multi"); writeStr(out, ""); out.writeShort(0); writeStr(out, "");
+        out.writeShort(1);
+        writeStr(out, ""); writeStr(out, "博士A"); out.write(new byte[10]);
+        out.writeByte(0); writeStr(out, ""); out.writeByte(0); out.writeShort(0); writeStr(out, "");
+        out.write(new byte[15]); out.writeByte(2); out.writeShort(bans ? 2 : 0);
+        if (bans) for (int option = 1; option <= 2; option++) {
+            out.writeByte(option); out.writeShort(1); writeStr(out, option == 2 ? "swiftShip" : "yanShip");
+            out.writeShort(2); out.writeShort(88); out.writeShort(88);
+        }
+        out.writeShort(0); out.writeInt(12345);
+        return wrapFrame(802, bytes.toByteArray());
+    }
+
+    private static void testTeamHandoff() throws Exception {
+        BattleCaptureState.resetMatch();
+        StrongholdEnemyCatalog.registerOperatorCovenantsForTest(88, "砾", java.util.Collections.emptyList());
+        StrongholdWireDecoder.Event team = singleFrame(1, teamFrame(true));
+        BattleCaptureState.accept(team);
+        org.json.JSONObject r0 = snapshot();
+        int serial = r0.getInt("matchSerial");
+        check(serial > 0 && r0.getInt("round") == 0 && r0.getJSONArray("bannedOperators").getString(0).equals("砾"), "R0 banned operator");
+        check(r0.getJSONArray("rawBannedUnits").getJSONObject(0).getJSONArray("chess_identifiers").length() == 1, "ban identifiers deduplicated");
+        check(r0.getJSONArray("banned_bonds").getString(0).equals("swiftShip"), "selected option takes priority");
+        BattleCaptureState.accept(singleFrame(1, teamFrame(false)));
+        check(snapshot().getJSONArray("bannedOperators").length() == 1, "empty team does not clear bans");
+        BattleCaptureState.accept(singleFrame(1, buildFrame300(77, new String[]{"swiftShip"},3,1,null,0,0)));
+        check(snapshot().getInt("matchSerial") == serial, "300 adopts team serial");
+        BattleCaptureState.accept(team);
+        check(snapshot().getInt("matchSerial") == serial+1 && snapshot().getInt("round") == 0, "subsequent team opens next match");
+    }
+
+    private static void testPrepReminder() throws Exception {
+        BattleCaptureState.resetMatch();
+        check(snapshot().isNull("prep_reminders"), "unknown self reminder");
+        byte[] frame = buildPrep306(2, 2, new int[0], new int[0], new int[0][], new int[0], new int[0], new int[0]);
+        frame[13] = 3; frame[17] = 4;
+        java.nio.ByteBuffer tail = java.nio.ByteBuffer.wrap(frame, frame.length-13, 13);
+        tail.put(new byte[]{1,0,0,1,0}).putInt(-2).putInt(123456);
+        BattleCaptureState.accept(singleFrame(1, frame));
+        org.json.JSONObject r = snapshot().getJSONObject("prep_reminders");
+        check(r.getInt("seat") == 2 && r.getInt("coin") == 3 && r.getInt("free_refresh_cnt") == 4, "reminder shop offsets");
+        org.json.JSONObject skill = r.getJSONObject("skill_status");
+        check(skill.getBoolean("is_active") && skill.getInt("limited_count") == 1 && skill.getInt("unlock_cur") == -2
+            && skill.getInt("unlock_tar") == 123456, "strategy tail");
+    }
+
+    private static void testStackOwnership() throws Exception {
+        BattleCaptureState.resetMatch();
+        StrongholdEnemyCatalog.registerCatalogForTest(88, "chess_synthetic", "char_synthetic");
+        StrongholdEnemyCatalog.registerOperatorCovenantsForTest(88, "砾", java.util.Collections.emptyList());
+        BattleCaptureState.accept(singleFrame(1, buildPrep306(1,1,new int[0],new int[0],new int[0][],new int[0],new int[0],new int[0])));
+        BattleCaptureState.accept(singleFrame(1, buildPrep306(2,1,new int[]{77},new int[]{88},new int[][]{{}},new int[]{0},new int[0],new int[0])));
+        java.nio.ByteBuffer updates = java.nio.ByteBuffer.allocate(14);
+        updates.putInt(77).putShort((short)8).putShort((short)1).put((byte)0).put((byte)1).putShort((short)7).putShort((short)10);
+        BattleCaptureState.accept(singleFrame(0, wrapFrame(339, updates.array())));
+        check(StrongholdWireDecoder.decodeSafe(0,339,updates.array(),0,13) == null, "short stack frame rejected");
+        StrongholdWireDecoder.Event step = new StrongholdWireDecoder.Event("uplink");
+        StrongholdWireDecoder.Step op = new StrongholdWireDecoder.Step(8);
+        op.ops.add(12); op.params.add(Arrays.asList(2,1,1,3,9)); step.steps.add(op);
+        BattleCaptureState.accept(step);
+        StrongholdWireDecoder.Event board = new StrongholdWireDecoder.Event("board_position");
+        board.seat = 2;
+        board.wireBondsBySeat.put(2, Arrays.asList(new StrongholdWireDecoder.WireBond("yanShip", 12, 3, 15, 2, true)));
+        BattleCaptureState.accept(board);
+        sceneAt(2,3,2000);
+        org.json.JSONObject result = snapshot();
+        check(result.getJSONArray("bond_stack_curves").length() == 0, "peer generator excluded from self");
+        org.json.JSONObject c = result.getJSONObject("seat_bond_stacks").getJSONArray("2").getJSONObject(0);
+        check(c.getInt("peak_delta") == 21 && c.getInt("current_base") == 12 && c.getInt("current_temp") == 0, "round-local temp, persistent base");
+        check(c.getJSONArray("series").getJSONObject(1).getInt("delta") == -9, "negative delta after temporary stacks expire");
+        check(c.getJSONArray("generators").getJSONObject(0).getInt("perm_added") == 7, "peer generator receives additions");
     }
 
     private static void testOwnVpnNetworkDetection() {

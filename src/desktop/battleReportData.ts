@@ -17,6 +17,7 @@ import {
 import { mapBannedBondsToCovenants, mapBondIdToCovenant, normalizeOperatorName } from './covenantBonds';
 
 export const REPORT_SEATS = [1, 2, 3, 4] as const;
+export type ReportSeat = (typeof REPORT_SEATS)[number];
 export const REPORT_ROUNDS = Array.from({ length: 15 }, (_, i) => i + 1);
 export type ReportRoundFilter = number | 'all';
 export type PreviewRoundFilter = ReportRoundFilter | 'follow';
@@ -236,6 +237,71 @@ export interface BattleRound {
   waveConfirmed: number[];
   rows: WaveRow[];
 }
+export interface PrepPaceSeatStat {
+  soloWaitSec: number;
+  lastReadyCount: number;
+  timeoutCount: number;
+  cancelCount: number;
+  avgReadySec: number;
+  validRounds: number;
+}
+
+export interface BattlePrepPace {
+  totalSoloWaitSec: number;
+  validRounds: number;
+  seats: Partial<Record<ReportSeat, PrepPaceSeatStat>>;
+}
+
+export interface BattlePrepSkillStatus {
+  isActive: boolean;
+  cost: number;
+  usedCount: number;
+  limitedCount: number;
+  availableRound: number;
+  unlockCur: number;
+  unlockTar: number;
+}
+
+export interface BattlePrepReminders {
+  seat: ReportSeat;
+  round: number;
+  coin: number;
+  freeRefreshCnt: number;
+  skillId: string;
+  skillStatus: BattlePrepSkillStatus | null;
+}
+
+export interface BondStackRoundPoint {
+  round: number;
+  base: number;
+  temp: number;
+  total: number;
+  delta: number;
+}
+
+export interface BondStackGenerator {
+  charId: string;
+  name: string;
+  isEquip: boolean;
+  permAdded: number;
+  tempAdded: number;
+  totalAdded: number;
+  sharePct: number;
+}
+
+export interface BondStackCurve {
+  bondId: string;
+  name: string;
+  seat: ReportSeat;
+  currentBase: number;
+  currentTemp: number;
+  currentTotal: number;
+  peakDelta: number;
+  peakDeltaRound: number;
+  series: BondStackRoundPoint[];
+  generators: BondStackGenerator[];
+}
+
 export interface BattleReport {
   match: number | null;
   current: number | null;
@@ -260,6 +326,13 @@ export interface BattleReport {
   eliminated: Record<number, number>;
   streaks?: Record<number, number>;
   shopLevels?: Record<number, number>;
+  playerGameStates?: Partial<Record<ReportSeat, number>>;
+  playerConnStates?: Partial<Record<ReportSeat, number>>;
+  prepForceEndTs?: number | null;
+  prepPace?: BattlePrepPace | null;
+  prepReminders?: BattlePrepReminders | null;
+  bondStackCurves: BondStackCurve[];
+  seatBondStacks?: Partial<Record<ReportSeat, BondStackCurve[]>>;
   rounds: BattleRound[];
   preview: Spawn[];
   lineups: Record<number, SeatLineup>;
@@ -319,6 +392,192 @@ function bossHits(value: unknown, official: boolean): BossHit[] {
       ...(operatorName ? { operatorName } : {}),
     }];
   });
+}
+
+function readSeatIntMap(value: unknown): Partial<Record<ReportSeat, number>> | undefined {
+  const src = object(value);
+  if (!src) return undefined;
+  const out: Partial<Record<ReportSeat, number>> = {};
+  let hasAny = false;
+  for (const s of REPORT_SEATS) {
+    const raw = src[s] ?? src[String(s)];
+    if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0) {
+      out[s] = raw;
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
+}
+
+function readPrepPace(value: unknown): BattlePrepPace | null {
+  const raw = object(value);
+  if (!raw) return null;
+  const rawSeats = object(raw.seats);
+  const seats: Partial<Record<ReportSeat, PrepPaceSeatStat>> = {};
+  let maxSeatRounds = 0;
+  let sumSoloWait = 0;
+  if (rawSeats) {
+    for (const s of REPORT_SEATS) {
+      const entry = object(rawSeats[s] ?? rawSeats[String(s)]);
+      if (!entry) continue;
+      const soloWaitSec = number(entry.solo_wait_sec ?? entry.soloWaitSec) ?? 0;
+      const lastReadyCount = Math.trunc(number(entry.last_ready_count ?? entry.lastReadyCount) ?? 0);
+      const timeoutCount = Math.trunc(number(entry.timeout_count ?? entry.timeoutCount) ?? 0);
+      const cancelCount = Math.trunc(number(entry.cancel_count ?? entry.cancelCount) ?? 0);
+      const avgReadySec = number(entry.avg_ready_sec ?? entry.avgReadySec) ?? 0;
+      const validRounds = Math.trunc(number(entry.valid_rounds ?? entry.validRounds) ?? 0);
+      seats[s] = {
+        soloWaitSec,
+        lastReadyCount,
+        timeoutCount,
+        cancelCount,
+        avgReadySec,
+        validRounds,
+      };
+      if (validRounds > maxSeatRounds) maxSeatRounds = validRounds;
+      sumSoloWait += soloWaitSec;
+    }
+  }
+  const explicitValidRounds = number(raw.valid_rounds ?? raw.validRounds);
+  const validRounds = explicitValidRounds !== null ? Math.trunc(explicitValidRounds) : maxSeatRounds;
+  const explicitTotalSolo = number(raw.total_solo_wait_sec ?? raw.totalSoloWaitSec);
+  const totalSoloWaitSec = explicitTotalSolo !== null ? explicitTotalSolo : Math.round(sumSoloWait * 10) / 10;
+  if (validRounds <= 0 && Object.keys(seats).length === 0 && totalSoloWaitSec <= 0) return null;
+  return { totalSoloWaitSec, validRounds, seats };
+}
+
+function readPrepReminders(value: unknown, fallbackSeat: number | null, fallbackRound: number | null): BattlePrepReminders | null {
+  const raw = object(value);
+  if (!raw) return null;
+  const parsedSeat = seat(raw.seat) ?? (fallbackSeat !== null ? seat(fallbackSeat) : null) ?? 1;
+  const rawRound = number(raw.round);
+  const parsedRound = rawRound !== null ? Math.trunc(rawRound) : (fallbackRound ?? 0);
+  const coin = Math.trunc(number(raw.coin) ?? 0);
+  const freeRefreshCnt = Math.trunc(number(raw.free_refresh_cnt ?? raw.freeRefreshCnt) ?? 0);
+  const skillId = text(raw.skill_id ?? raw.skillId);
+  const rawStatus = object(raw.skill_status ?? raw.skillStatus);
+  const skillStatus: BattlePrepSkillStatus | null = rawStatus
+    ? {
+        isActive: rawStatus.is_active === true || rawStatus.isActive === true,
+        cost: Math.trunc(number(rawStatus.cost) ?? 0),
+        usedCount: Math.trunc(number(rawStatus.used_count ?? rawStatus.usedCount) ?? 0),
+        limitedCount: Math.trunc(number(rawStatus.limited_count ?? rawStatus.limitedCount) ?? 0),
+        availableRound: Math.trunc(number(rawStatus.available_round ?? rawStatus.availableRound) ?? 0),
+        unlockCur: Math.trunc(number(rawStatus.unlock_cur ?? rawStatus.unlockCur ?? rawStatus.unlock_cur_value ?? rawStatus.unlockCurValue) ?? 0),
+        unlockTar: Math.trunc(number(rawStatus.unlock_tar ?? rawStatus.unlockTar ?? rawStatus.unlock_tar_value ?? rawStatus.unlockTarValue) ?? 0),
+      }
+    : null;
+  return {
+    seat: parsedSeat as ReportSeat,
+    round: parsedRound,
+    coin,
+    freeRefreshCnt,
+    skillId,
+    skillStatus,
+  };
+}
+
+function readBondStackCurve(value: unknown, fallbackSeat: ReportSeat): BondStackCurve | null {
+  const raw = object(value);
+  if (!raw) return null;
+  const bondId = text(raw.bond_id ?? raw.bondId).trim();
+  const mappedName = bondId ? mapBondIdToCovenant(bondId) : '';
+  const name = text(raw.name).trim() || mappedName || bondId;
+  if (!bondId && !name) return null;
+  const parsedSeat = (seat(raw.seat) ?? fallbackSeat) as ReportSeat;
+
+  const seriesByRound = new Map<number, BondStackRoundPoint>();
+  for (const item of array(raw.series)) {
+    const pt = object(item);
+    if (!pt) continue;
+    const rNo = round(pt.round);
+    if (rNo === null) continue;
+    const base = Math.trunc(number(pt.base) ?? 0);
+    const temp = Math.trunc(number(pt.temp) ?? 0);
+    const rawTotal = number(pt.total);
+    const total = rawTotal !== null ? Math.max(base, Math.trunc(rawTotal)) : base + temp;
+    const rawDelta = pt.delta;
+    const delta = typeof rawDelta === 'number' && Number.isFinite(rawDelta) ? Math.trunc(rawDelta) : 0;
+    seriesByRound.set(rNo, { round: rNo, base, temp, total, delta });
+  }
+  const series = [...seriesByRound.values()].sort((a, b) => a.round - b.round);
+
+  const generators: BondStackGenerator[] = array(raw.generators).flatMap(item => {
+    const g = object(item);
+    if (!g) return [];
+    const charId = text(g.char_id ?? g.charId).trim();
+    const isEquip = g.is_equip === true || g.isEquip === true;
+    const gName = text(g.name).trim() || (charId ? resolveOperatorNameFromCatalog(charId) : '') || charId;
+    if (!charId && !gName) return [];
+    const permAdded = Math.trunc(number(g.perm_added ?? g.permAdded) ?? 0);
+    const tempAdded = Math.trunc(number(g.temp_added ?? g.tempAdded) ?? 0);
+    const totalAdded = Math.trunc(number(g.total_added ?? g.totalAdded) ?? (permAdded + tempAdded));
+    const sharePct = number(g.share_pct ?? g.sharePct) ?? 0;
+    return [{
+      charId,
+      name: gName || charId,
+      isEquip,
+      permAdded,
+      tempAdded,
+      totalAdded,
+      sharePct,
+    }];
+  });
+
+  const lastPt = series.at(-1);
+  const currentBase = Math.trunc(number(raw.current_base ?? raw.currentBase) ?? lastPt?.base ?? 0);
+  const currentTemp = Math.trunc(number(raw.current_temp ?? raw.currentTemp) ?? lastPt?.temp ?? 0);
+  const rawCurTotal = number(raw.current_total ?? raw.currentTotal);
+  const currentTotal = rawCurTotal !== null
+    ? Math.max(currentBase, Math.trunc(rawCurTotal))
+    : (lastPt?.total ?? (currentBase + currentTemp));
+  const computedPeakPt = series.reduce<BondStackRoundPoint | null>(
+    (best, pt) => (pt.delta > (best?.delta ?? 0) ? pt : best),
+    null,
+  );
+  const peakDelta = Math.trunc(number(raw.peak_delta ?? raw.peakDelta) ?? computedPeakPt?.delta ?? 0);
+  const peakDeltaRound = Math.trunc(
+    number(raw.peak_delta_round ?? raw.peakDeltaRound) ?? (peakDelta > 0 ? (computedPeakPt?.round ?? 0) : 0),
+  );
+
+  return {
+    bondId: bondId || name,
+    name: name || bondId,
+    seat: parsedSeat,
+    currentBase,
+    currentTemp,
+    currentTotal,
+    peakDelta,
+    peakDeltaRound,
+    series,
+    generators,
+  };
+}
+
+function readBondStackCurves(value: unknown, fallbackSeat: ReportSeat): BondStackCurve[] {
+  return array(value)
+    .flatMap(item => {
+      const curve = readBondStackCurve(item, fallbackSeat);
+      return curve ? [curve] : [];
+    })
+    .sort((a, b) => b.currentTotal - a.currentTotal || a.bondId.localeCompare(b.bondId));
+}
+
+function readSeatBondStacks(value: unknown): Partial<Record<ReportSeat, BondStackCurve[]>> | undefined {
+  const raw = object(value);
+  if (!raw) return undefined;
+  const out: Partial<Record<ReportSeat, BondStackCurve[]>> = {};
+  let hasAny = false;
+  for (const s of REPORT_SEATS) {
+    const rawList = raw[s] ?? raw[String(s)];
+    if (!Array.isArray(rawList)) continue;
+    const curves = readBondStackCurves(rawList, s);
+    if (curves.length > 0) {
+      out[s] = curves;
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
 }
 
 export interface ReadBattleReportOptions {
@@ -636,6 +895,18 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
       }
     }
   }
+  const playerGameStates = readSeatIntMap(root.player_game_states ?? root.playerGameStates);
+  const playerConnStates = readSeatIntMap(root.player_conn_states ?? root.playerConnStates);
+  const rawForceEnd = root.prep_force_end_ts ?? root.prepForceEndTs;
+  const prepForceEndTs = rawForceEnd === null
+    ? null
+    : (typeof rawForceEnd === 'number' && Number.isFinite(rawForceEnd) && rawForceEnd >= 0 ? rawForceEnd : undefined);
+  const prepPace = readPrepPace(root.prep_pace ?? root.prepPace);
+  const rawCurrentRound = round(capture?.round);
+  const prepReminders = readPrepReminders(root.prep_reminders ?? root.prepReminders, self, rawCurrentRound);
+  const fallbackStackSeat: ReportSeat = (self !== null ? seat(self) : null) as ReportSeat || 1;
+  const bondStackCurves = readBondStackCurves(root.bond_stack_curves ?? root.bondStackCurves, fallbackStackSeat);
+  const seatBondStacks = readSeatBondStacks(root.seat_bond_stacks ?? root.seatBondStacks);
   const stageId = text(config?.stage_id) || text(root.stage_id);
   const declaredBossRounds = [...new Set(array(root.boss_rounds).flatMap(v => {
     const r = round(v);
@@ -653,7 +924,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     ...observedBossRounds,
     ...defeatedBossRounds,
   ])].sort((a, b) => a - b);
-  if (!result.length && !preview.length && !mode && !bannedCovenants.length && !bannedOperators.length && !bannedCharIds.length && !telemetry && !Object.keys(lineups).length && !deckPool && !selfOperatorPeaks.length && !Object.keys(roundLineups).length) {
+  if (!result.length && !preview.length && !mode && !bannedCovenants.length && !bannedOperators.length && !bannedCharIds.length && !telemetry && !Object.keys(lineups).length && !deckPool && !selfOperatorPeaks.length && !Object.keys(roundLineups).length && !bondStackCurves.length && !prepPace) {
     throw new Error('战报里没有对局数据。');
   }
   const single = /^mode_single_(\d+)$/.exec(mode);
@@ -665,7 +936,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
   const liveState = typeof liveStateRaw === 'number' && Number.isInteger(liveStateRaw) && liveStateRaw >= 0
     ? liveStateRaw
     : null;
-  return repairReportDiyOperators({ match: number(capture?.match), current: round(capture?.round),
+  return repairReportDiyOperators({ match: number(capture?.match), current: rawCurrentRound,
     livePhase, liveState, self, mode, stageId,
     selfBySettlement: self !== null && capture?.self_basis === 'help',
     selfManual: false,
@@ -678,6 +949,13 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     hp: numberTable(root.hp), eliminated: numberTable(root.eliminated),
     ...(streaks ? { streaks } : {}),
     ...(shopLevels ? { shopLevels } : {}),
+    ...(playerGameStates ? { playerGameStates } : {}),
+    ...(playerConnStates ? { playerConnStates } : {}),
+    ...(prepForceEndTs !== undefined ? { prepForceEndTs } : {}),
+    ...(prepPace ? { prepPace } : {}),
+    ...(prepReminders ? { prepReminders } : {}),
+    bondStackCurves,
+    ...(seatBondStacks ? { seatBondStacks } : {}),
     rounds: result,
     preview: preview.sort((a, b) => a.round - b.round),
     lineups,
@@ -784,6 +1062,68 @@ export function extractRawBannedOperators(
     bannedCharIds.push(trimmed);
   };
 
+  const pushChessIdentifier = (ident: number) => {
+    if (!Number.isInteger(ident) || ident < 0) return;
+    const entry = CHESS_CATALOG.chess[String(ident)];
+    if (!entry) return;
+    const [, vCharId, vName] = entry;
+    if (vCharId) pushCharId(vCharId);
+    const resolved = (vName && !isPlaceholderOperatorName(vName) ? vName : resolveOperatorNameFromCatalog(vCharId)).trim();
+    if (resolved) pushOpName(resolved);
+  };
+
+  const pushRawBannedUnit = (raw: unknown) => {
+    if (typeof raw === 'number' && Number.isInteger(raw)) {
+      pushChessIdentifier(raw);
+      return;
+    }
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      if (/^\d+$/.test(trimmed)) {
+        pushChessIdentifier(Number(trimmed));
+        return;
+      }
+      if (/^(?:char|token)_/i.test(trimmed)) {
+        pushCharId(trimmed);
+        const catalogName = resolveOperatorNameFromCatalog(trimmed);
+        if (catalogName) pushOpName(catalogName);
+        return;
+      }
+      const byChess = V311_CHESS_BY_CHESS_ID.get(trimmed);
+      if (byChess) {
+        if (byChess[1]) pushCharId(byChess[1]);
+        if (byChess[2]) pushOpName(byChess[2]);
+        return;
+      }
+      pushOpName(trimmed);
+      return;
+    }
+    const row = object(raw);
+    if (!row) return;
+    for (const item of array(row.chess_identifiers ?? row.chessIdentifiers ?? row.identifiers)) {
+      pushRawBannedUnit(item);
+    }
+    const ident = number(row.identifier ?? row.chess_identifier ?? row.chessIdentifier);
+    if (ident !== null) pushChessIdentifier(Math.trunc(ident));
+    const chessId = text(row.chess_id ?? row.chessId).trim();
+    if (chessId) {
+      const byChess = V311_CHESS_BY_CHESS_ID.get(chessId);
+      if (byChess) {
+        if (byChess[1]) pushCharId(byChess[1]);
+        if (byChess[2]) pushOpName(byChess[2]);
+      }
+    }
+    const cid = text(row.char_id ?? row.charId).trim();
+    if (cid) {
+      pushCharId(cid);
+      const catalogName = resolveOperatorNameFromCatalog(cid);
+      if (catalogName) pushOpName(catalogName);
+    }
+    const nm = text(row.name).trim();
+    if (nm && nm !== cid) pushOpName(nm);
+  };
+
   for (const raw of array(config?.banned_operators)) {
     pushOpName(text(raw));
   }
@@ -793,6 +1133,12 @@ export function extractRawBannedOperators(
     pushCharId(cid);
     const catalogName = resolveOperatorNameFromCatalog(cid);
     if (catalogName) pushOpName(catalogName);
+  }
+  for (const raw of array(config?.raw_banned_units)) {
+    pushRawBannedUnit(raw);
+  }
+  for (const raw of array(root.raw_banned_units)) {
+    pushRawBannedUnit(raw);
   }
 
   const rawLineups = object(root.lineups);

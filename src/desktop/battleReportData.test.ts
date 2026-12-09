@@ -12,7 +12,7 @@ import { demoReport } from './demo/battleReportFixture';
 import { BattleReportRoster } from './BattleReportRoster';
 import { defaultBossRound, detectWorkerCatalogOrigin, hasBossDamage, ownLeakKinds, ownLeakPower, ownRoundLeaks, readBattleReport, repairReportDiyOperators, reportProgress, resolvePreviewRound,
   roundMetrics, visibleSpawnRows, type BattleReport, type ReportRoundFilter } from './battleReportData';
-import { reportWithPlayerNames, setReportPlayerNames, setReportSelfSeat, updateLiveReport } from './battleReports';
+import { isArchivedBattleReport, reportWithPlayerNames, setReportPlayerNames, setReportSelfSeat, updateLiveReport } from './battleReports';
 import { BOND_ID_TO_COVENANT, mapBannedBondsToCovenants } from './covenantBonds';
 import { ALL_CORE_COVENANT_NAMES, ALL_SUB_COVENANT_NAMES } from '../data/strongholdData';
 import portraits from './enemyPortraits.json';
@@ -2416,4 +2416,159 @@ test('3.1.2: readBattleReport parses stageId, selfOperatorPeaks, assistKillsByOp
   assert.match(panelHtml, /协防 11 杀/);
   // Default Top 3 hides #4 (砾) until expanded
   assert.doesNotMatch(panelHtml, />砾</);
+});
+
+test('readBattleReport parses prep states, prep_pace, prep_reminders, bond_stack_curves, raw_banned_units and preserves across mergeSameMatch', () => {
+  const fullPayload = {
+    capture: { match: 88, round: 7, self: 2, phase: 'prep' },
+    battle_config: {
+      mode_id: 'mode_multi_hard',
+      banned_bonds: ['yanShip', 'preciShip'],
+      raw_banned_units: [
+        '空弦',
+        { bond_id: 'iberiaShip', chess_identifiers: [23, 24] },
+      ],
+    },
+    players: { 1: '甲席', 2: '我自己', 3: '丙席', 4: '丁席' },
+    player_game_states: { '1': 2, '2': 3, '3': 3, '4': 3 },
+    player_conn_states: { '1': 1, '2': 1, '3': 1, '4': 1 },
+    prep_force_end_ts: 1733730090,
+    prep_pace: {
+      total_solo_wait_sec: 244.2,
+      valid_rounds: 9,
+      seats: {
+        '1': { solo_wait_sec: 205.0, last_ready_count: 5, timeout_count: 1, cancel_count: 2, avg_ready_sec: 97.7, valid_rounds: 9 },
+        '2': { solo_wait_sec: 25.0, last_ready_count: 2, timeout_count: 0, cancel_count: 1, avg_ready_sec: 48.2, valid_rounds: 9 },
+        '3': { solo_wait_sec: 14.2, last_ready_count: 2, timeout_count: 0, cancel_count: 0, avg_ready_sec: 35.1, valid_rounds: 9 },
+        '4': { solo_wait_sec: 0, last_ready_count: 0, timeout_count: 0, cancel_count: 0, avg_ready_sec: 22.4, valid_rounds: 9 },
+      },
+    },
+    prep_reminders: {
+      seat: 2,
+      round: 7,
+      coin: 6,
+      free_refresh_cnt: 2,
+      skill_id: 'skill_test',
+      skill_status: {
+        is_active: true,
+        cost: 3,
+        used_count: 0,
+        limited_count: 1,
+        available_round: 4,
+        unlock_cur: 3,
+        unlock_tar: 3,
+      },
+    },
+    bond_stack_curves: [
+      {
+        bond_id: 'iberiaShip',
+        name: '伊比利亚',
+        seat: 2,
+        current_base: 290,
+        current_temp: 44,
+        current_total: 334,
+        peak_delta: 88,
+        peak_delta_round: 6,
+        series: [
+          { round: 1, base: 0, temp: 0, total: 0, delta: 0 },
+          { round: 2, base: 0, temp: 0, total: 0, delta: 0 },
+          { round: 6, base: 202, temp: 30, total: 232, delta: 88 },
+          { round: 7, base: 290, temp: 44, total: 334, delta: 102 },
+        ],
+        generators: [
+          { char_id: 'char_4009_irene', name: '艾丽妮', is_equip: false, perm_added: 168, temp_added: 24, total_added: 192, share_pct: 57.5 },
+        ],
+      },
+    ],
+    rounds: {
+      7: { phase: 'prep', self_leaks: 0 },
+    },
+  };
+
+  const parsed = readBattleReport(fullPayload);
+  assert.deepEqual(parsed.bannedCovenants, ['炎', '精准']);
+  assert.ok(parsed.bannedOperators.includes('空弦'));
+  assert.ok(parsed.bannedOperators.includes('蓝毒'));
+  assert.ok(parsed.bannedOperators.includes('海沫'));
+  assert.deepEqual(parsed.playerGameStates, { 1: 2, 2: 3, 3: 3, 4: 3 });
+  assert.deepEqual(parsed.playerConnStates, { 1: 1, 2: 1, 3: 1, 4: 1 });
+  assert.equal(parsed.prepForceEndTs, 1733730090);
+  assert.equal(parsed.prepPace?.totalSoloWaitSec, 244.2);
+  assert.equal(parsed.prepPace?.validRounds, 9);
+  assert.equal(parsed.prepPace?.seats[1]?.soloWaitSec, 205);
+  assert.equal(parsed.prepPace?.seats[1]?.timeoutCount, 1);
+  assert.equal(parsed.prepReminders?.freeRefreshCnt, 2);
+  assert.equal(parsed.prepReminders?.skillStatus?.cost, 3);
+  assert.equal(parsed.bondStackCurves.length, 1);
+  assert.equal(parsed.bondStackCurves[0].bondId, 'iberiaShip');
+  assert.equal(parsed.bondStackCurves[0].generators[0].sharePct, 57.5);
+
+  // Sparse same-match update preserves prepPace, states, reminders and bondStackCurves
+  let store = updateLiveReport({ history: [] }, parsed, 1, 100);
+  assert.equal(isArchivedBattleReport(store.live!.report), false);
+  const sparseNext = readBattleReport({
+    capture: { match: 88, round: 8, self: 2, phase: 'prep' },
+    players: {},
+    rounds: { 8: { phase: 'prep' } },
+  });
+  store = updateLiveReport(store, sparseNext, 1, 110);
+  const merged = store.live!.report;
+  assert.equal(merged.prepPace?.totalSoloWaitSec, 244.2);
+  assert.equal(merged.prepReminders?.freeRefreshCnt, 2);
+  assert.equal(merged.bondStackCurves.length, 1);
+  assert.equal(merged.playerGameStates?.[1], 2);
+
+  // Archiving to history marks the archived report without mutating its data properties
+  const archivedStore = updateLiveReport(store, null, 1, 120);
+  assert.equal(archivedStore.history.length, 1);
+  assert.equal(isArchivedBattleReport(archivedStore.history[0].report), true);
+
+  // RoundMatrix renders default-collapsed post-match Prep Pace Review above .d-report-workbench
+  const matrixHtml = renderToStaticMarkup(createElement(RoundMatrix, {
+    report: parsed,
+    seat: 2,
+    live: false,
+    onPreview: () => {},
+  }));
+  assert.match(matrixHtml, /data-testid="prep-pace-panel"/);
+  assert.match(matrixHtml, /data-open="false"/);
+  assert.match(matrixHtml, /\/\/ 整备节奏复盘 · 3等1累计 244\.2s · 主要卡点 甲席（205\.0s）/);
+  assert.match(matrixHtml, /展开明细 ▾/);
+  assert.doesNotMatch(matrixHtml, /data-testid="prep-pace-table"/, 'must be collapsed by default');
+  assert.ok(
+    matrixHtml.indexOf('data-testid="prep-pace-panel"') < matrixHtml.indexOf('class="d-report-workbench"'),
+    'prep pace panel must mount directly above .d-report-workbench',
+  );
+
+  // Zero solo-wait summary copy
+  const zeroPaceReport = readBattleReport({
+    ...fullPayload,
+    prep_pace: {
+      total_solo_wait_sec: 0,
+      valid_rounds: 6,
+      seats: {
+        '1': { solo_wait_sec: 0, last_ready_count: 0, timeout_count: 0, cancel_count: 0, avg_ready_sec: 18.0, valid_rounds: 6 },
+      },
+    },
+  });
+  const zeroHtml = renderToStaticMarkup(createElement(RoundMatrix, {
+    report: zeroPaceReport,
+    seat: 2,
+    live: false,
+    onPreview: () => {},
+  }));
+  assert.match(zeroHtml, /\/\/ 整备节奏复盘 · 全队同步就绪（0\.0s 独等）/);
+
+  // Hidden in solo mode
+  const soloReport = readBattleReport({
+    ...fullPayload,
+    battle_config: { mode_id: 'mode_solo_stage' },
+  });
+  const soloHtml = renderToStaticMarkup(createElement(RoundMatrix, {
+    report: soloReport,
+    seat: 1,
+    live: false,
+    onPreview: () => {},
+  }));
+  assert.doesNotMatch(soloHtml, /data-testid="prep-pace-panel"/);
 });
