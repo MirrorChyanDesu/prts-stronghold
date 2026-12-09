@@ -136,7 +136,7 @@
 .d-preview-ops .w-12 { width:40px; height:40px; border-radius:7px; }
 .d-preview-ops > div > span { width:100%; max-width:none; font-size:10.5px; line-height:1.25; margin-top:3px; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .d-preview-ops .-ml-3 { display:none; }
-.d-preview-ops [class*="-top-"] { font-size:9px; }
+.d-preview-ops [class*="-top-"] { font-size:10px; }
 .d-tags { display:flex; flex-wrap:wrap; align-items:center; gap:4px; flex:none; max-height:46px; overflow:hidden; }
 .d-tags > span { font-size:10.5px; padding:2px 6px; border:1px solid #2b3a50; border-radius:5px; background:#172335; color:#dbe4ef; line-height:1.35; white-space:nowrap; }
 .d-tags > .is-hit { color:#f8c472; border-color:#77552a; background:#322719; }

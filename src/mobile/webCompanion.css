@@ -560,7 +560,7 @@ html[data-wc-active="true"] .ms-root .ms-actions .ms-act-btn.wc-orient-trigger {
 /* Portrait ultra-narrow width safeguard (<= 420px, incl. 360px + xl): keep 2-char orientation label visible with zero overflow */
 @container msstage (max-width: 420px) {
   .ms-topbar {
-    padding: 5px 6px;
+    padding: max(5px, env(safe-area-inset-top, 0px)) max(6px, env(safe-area-inset-right, 0px)) 5px max(6px, env(safe-area-inset-left, 0px));
     gap: 4px;
   }
   .ms-brand {

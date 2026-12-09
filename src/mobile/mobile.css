@@ -428,9 +428,9 @@
 }
 .m-correction-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr); }
 .m-correction-dialog::backdrop { background:#0009; }
-.m-correction-dialog > header { display:flex; justify-content:space-between; align-items:center; padding:calc(6px + env(safe-area-inset-top, 0px)) 10px 6px; border-bottom:1px solid var(--m-line); }
+.m-correction-dialog > header { display:flex; justify-content:space-between; align-items:center; padding:calc(6px + env(safe-area-inset-top, 0px)) 10px 6px max(10px, env(safe-area-inset-left, 0px)); border-bottom:1px solid var(--m-line); }
 .m-correction-dialog > header button { width:36px; height:36px; }
-.m-correction-content { overflow:auto; overscroll-behavior:contain; padding:0 9px 9px; }
+.m-correction-content { overflow:auto; overscroll-behavior:contain; padding:0 9px max(9px, env(safe-area-inset-bottom, 0px)) max(9px, env(safe-area-inset-left, 0px)); }
 .m-correction-content .m-ban-sections { display:block; }
 .m-correction-content .m-ban-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .m-correction-content .m-ban { font-size:11px!important; min-height:34px; white-space:nowrap; }

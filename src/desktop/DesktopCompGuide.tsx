@@ -926,7 +926,9 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                           className="d-brief-more-loadouts"
                           onClick={openOverflowLoadoutsDialog}
                         >
-                          +其余 {extraLoadoutsCount} 项关联配装（点击查看）
+                          {visibleLoadoutCount === 0
+                            ? `查看全部 ${allLoadouts.length} 项关联配装（点击查看）`
+                            : `+其余 ${extraLoadoutsCount} 项关联配装（点击查看）`}
                         </button>
                       </div>
                     )}

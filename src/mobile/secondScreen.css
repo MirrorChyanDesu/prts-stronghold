@@ -1960,7 +1960,7 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
     flex-wrap: wrap;
     height: auto;
     min-height: 40px;
-    padding: 3px 6px 4px;
+    padding: max(3px, env(safe-area-inset-top, 0px)) max(6px, env(safe-area-inset-right, 0px)) 4px max(6px, env(safe-area-inset-left, 0px));
     gap: 3px 6px;
   }
   html:is([data-font-scale="lg"], [data-font-scale="xl"]) .ms-brand {
@@ -2238,8 +2238,8 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
     padding-top: 2px;
   }
   .ms-root .ms-embed-shell .d-donut-svg {
-    width: 92px;
-    height: 92px;
+    width: 112px;
+    height: 112px;
     margin: 0 auto;
   }
   .ms-root .ms-embed-shell .d-donut-legend {

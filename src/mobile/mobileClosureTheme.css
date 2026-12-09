@@ -216,7 +216,7 @@
 .mlite-topbar {
   height: auto;
   min-height: calc(40px + env(safe-area-inset-top, 0px));
-  padding: calc(4px + env(safe-area-inset-top, 0px)) 10px 4px;
+  padding: calc(4px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) 4px max(10px, env(safe-area-inset-left, 0px));
   box-sizing: border-box;
   display: flex;
   align-items: center;

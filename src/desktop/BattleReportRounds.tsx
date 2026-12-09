@@ -213,17 +213,24 @@ function RoundTrendBarChart({
                     )}
                   </>
                 )}
-                <text
-                  x={cx}
-                  y={height - 4}
-                  textAnchor="middle"
-                  fill={active ? chart.ochreBright : chart.labelMuted}
-                  fontSize={axisFont}
-                  fontWeight={active ? '700' : '500'}
-                  fontFamily={PRTS_FONT_NUM}
-                >
-                  R{pt.round}
-                </text>
+                {(() => {
+                  const denseX = slotW < axisFont * 2.55;
+                  const showLabel = !denseX || active || idx === 0 || idx === points.length - 1 || idx % 2 === 0;
+                  if (!showLabel) return null;
+                  return (
+                    <text
+                      x={cx}
+                      y={height - 4}
+                      textAnchor="middle"
+                      fill={active ? chart.ochreBright : chart.labelMuted}
+                      fontSize={axisFont}
+                      fontWeight={active ? '700' : '500'}
+                      fontFamily={PRTS_FONT_NUM}
+                    >
+                      R{pt.round}
+                    </text>
+                  );
+                })()}
               </g>
             );
           })}

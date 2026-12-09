@@ -301,5 +301,7 @@ test('computeFittingLoadoutCount 仅在真实超出视口高度时预留底部�
   // 9 rows in 280px -> reserve 28px -> budget 252px -> 6 rows need 6*36 + 5*6 = 246px <= 252px -> show 6, hide 3
   assert.equal(computeFittingLoadoutCount(Array(9).fill(36), 280, 6, 28), 6);
   // Extreme cramped height still keeps at least 1 row
-  assert.equal(computeFittingLoadoutCount([40, 40], 20, 6, 28), 1);
+  // 视口极窄不足完整放下第 1 条（扣除 footerReserve）时退让为 0，由底部按钮一键查看全部，严禁半截裁切
+  assert.equal(computeFittingLoadoutCount([40, 40], 20, 6, 28), 0);
+  assert.equal(computeFittingLoadoutCount([36, 36], 64, 6, 28), 1);
 });

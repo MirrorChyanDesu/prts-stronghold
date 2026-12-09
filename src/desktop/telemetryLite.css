@@ -809,6 +809,7 @@
 }
 .lite-boss-legend span[data-self="true"] { color: var(--lite-ochre); }
 .lite-boss-legend b { flex: none; white-space: nowrap; font-family: var(--font-mono); color: var(--lite-text); }
+.lite-boss-legend small { flex: none; white-space: nowrap; font-size: 10.5px; }
 
 .lite-dps-list { display: flex; flex-direction: column; gap: 6px; }
 .lite-dps-row {
@@ -963,7 +964,7 @@
     min-width: 13px;
     height: 13px;
     padding: 0 3px;
-    font-size: 9px;
+    font-size: 10px;
   }
 }
 
@@ -976,7 +977,7 @@
   .lite-status-pill > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .lite-nav { gap: 1px; }
   .lite-nav button { padding: 0 7px; gap: 4px; font-size: 12px; }
-  .lite-nav i { padding: 1px 3px; font-size: 9.5px; }
+  .lite-nav i { padding: 1px 3px; font-size: 10px; }
   .lite-tools { gap: 4px; }
   .lite-tool-btn { padding: 0 6px; gap: 3px; font-size: 11px; }
   .lite-tools > .lite-tool-btn.d-pin-icon-btn,
@@ -1011,7 +1012,7 @@
   .lite-nav { flex-shrink: 0; overflow: visible; gap: 1px; }
   .lite-nav button { padding: 0 6.5px; gap: 3.5px; font-size: 12px; }
   .lite-nav button svg { width: 12px; height: 12px; flex-shrink: 0; }
-  .lite-nav i { padding: 1px 3px; font-size: 9.5px; }
+  .lite-nav i { padding: 1px 3px; font-size: 10px; }
   .lite-tools { --lite-tool-h: 24px; gap: 3px; }
   .lite-tool-btn { height: var(--lite-tool-h); min-height: var(--lite-tool-h); padding: 0 6px; gap: 3px; font-size: 11px; }
   .lite-tool-btn svg { width: 12px; height: 12px; flex-shrink: 0; }
@@ -1036,7 +1037,7 @@
     min-width: 13px;
     height: 13px;
     padding: 0 3px;
-    font-size: 9px;
+    font-size: 10px;
   }
   .lite-tool-btn.d-sysmenu-trigger { max-width: 78px; }
   .lite-tool-btn.d-sysmenu-trigger .d-sysmenu-trigger-label { max-width: 42px; }
@@ -1069,7 +1070,7 @@
     min-width: 13px;
     height: 13px;
     padding: 0 3px;
-    font-size: 9px;
+    font-size: 10px;
   }
   .lite-cockpit-grid { grid-template-columns: minmax(0, 1fr); }
   .lite-standby { grid-template-columns: minmax(0, 1fr); }

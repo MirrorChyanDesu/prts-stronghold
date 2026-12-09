@@ -524,7 +524,7 @@ export function MobileLanPanel({
           <button
             type="button"
             className="m-text-button"
-            style={{ minHeight: '30px', padding: '2px 0' }}
+            style={{ minHeight: '30px', padding: '2px 0', flexShrink: 0, whiteSpace: 'nowrap' }}
             onClick={() => setExpanded(!expanded)}
           >
             {toggleLabel}

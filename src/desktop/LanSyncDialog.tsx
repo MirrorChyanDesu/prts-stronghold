@@ -111,12 +111,13 @@ export function LanSyncDialog({
   if (!open) return null;
 
   const isTelemetryProduct = productMode === 'telemetry';
-  const primaryHost = selectedIp ? `${selectedIp}:${state.port}` : `127.0.0.1:${state.port}`;
-  const legacyPrimaryHost = safeAddresses[0] ? `${safeAddresses[0]}:${state.port}` : `127.0.0.1:${state.port}`;
+  const safePort = Number.isFinite(Number(state.port)) && Number(state.port) > 0 ? Number(state.port) : 39527;
+  const primaryHost = selectedIp ? `${selectedIp}:${safePort}` : `127.0.0.1:${safePort}`;
+  const legacyPrimaryHost = safeAddresses[0] ? `${safeAddresses[0]}:${safePort}` : `127.0.0.1:${safePort}`;
   const usb = state.usbReverse;
-  const loopbackTarget = usb?.loopbackTarget || `127.0.0.1:${state.port}`;
-  const usbWebUrl = buildLanCompanionUrl('127.0.0.1', state.port, state.pin);
-  const adbReverseCmd = `adb reverse tcp:${state.port} tcp:${state.port}`;
+  const loopbackTarget = usb?.loopbackTarget || `127.0.0.1:${safePort}`;
+  const usbWebUrl = buildLanCompanionUrl('127.0.0.1', safePort, state.pin);
+  const adbReverseCmd = `adb reverse tcp:${safePort} tcp:${safePort}`;
 
   const toggle = async () => {
     if (busy) return;

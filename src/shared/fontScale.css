@@ -1255,6 +1255,10 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-rou
     min-height: 0;
     gap: 8px;
   }
+  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-guide-preview-host .d-tactical-brief {
+    flex: 1 0 auto;
+    min-height: 210px;
+  }
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-card {
     padding: 7px 9px;
     gap: 5px;
@@ -1998,6 +2002,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
   .d-hcov-count,
   .d-round-track button,
+  .d-ban-grid button,
+  .d-scan-status,
   .d-ind-tab,
   .w-btn
 ) {
@@ -2031,6 +2037,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
   .d-report-shell .d-boss-op-name small,
   .d-report-shell .d-boss-op-val small,
+  .d-preview-ops > div > span,
+  .lite-app .lite-boss-legend small,
   .pe-bond-cnt
 ) {
   font-size: 12px;
@@ -2041,6 +2049,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
   .d-hcov-qual,
   .d-field-ops .ak-cov-pill,
   .d-field-ops .ak-assist-badge,
+  .d-preview-ops [class*="-top-"],
+  .lite-app .lite-nav i,
   .w-cov-pill
 ) {
   font-size: 11.5px;
@@ -2081,6 +2091,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
   .d-hcov-count,
+  .d-ban-grid button,
+  .d-scan-status,
   .d-ind-tab,
   .w-btn,
   .lite-app .lite-nav button
@@ -2115,6 +2127,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
   .d-report-shell .d-boss-op-name small,
   .d-report-shell .d-boss-op-val small,
+  .d-preview-ops > div > span,
+  .lite-app .lite-boss-legend small,
   .lite-app .lite-status-pill
 ) {
   font-size: 13.5px;
@@ -2131,6 +2145,8 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
   .d-hcov-qual,
   .d-field-ops .ak-cov-pill,
   .d-field-ops .ak-assist-badge,
+  .d-preview-ops [class*="-top-"],
+  .lite-app .lite-nav i,
   .w-cov-pill
 ) {
   font-size: 12.5px;

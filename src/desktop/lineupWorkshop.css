@@ -3913,6 +3913,21 @@
   max-width: 94vw;
 }
 
+.desktop-dialog:has(.w-guide-preview-host) {
+  width: min(1260px, 96vw);
+  max-width: 96vw;
+  height: min(880px, 95vh);
+  max-height: 95vh;
+}
+
+.desktop-dialog:has(.w-guide-preview-host) .d-dialog-header {
+  padding: 6px 12px;
+}
+
+.desktop-dialog:has(.w-guide-preview-host) .d-dialog-content {
+  padding: 6px;
+}
+
 .w-guide-preview-host {
   position: relative;
   flex: 1;
@@ -3925,6 +3940,11 @@
   flex: 1;
   min-height: 0;
   height: 100%;
+}
+
+.w-guide-preview-host .d-tactical-brief {
+  flex: 1 0 auto;
+  min-height: 204px;
 }
 
 .w-modal-stack {

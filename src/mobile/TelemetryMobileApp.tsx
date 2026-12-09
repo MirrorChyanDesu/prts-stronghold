@@ -404,7 +404,9 @@ export default function TelemetryMobileApp() {
                 <div className="mlite-empty">
                   {supported
                     ? '开启上方「本机实时抓包」进入对局后，自动显示 4 人双轨兜漏、本数与实时激活盟约'
-                    : '当前环境未检测到安卓原生抓包桥（需在 Android 客户端 APK 内开启本机实时抓包）；可点击顶部「副屏」连接电脑端同步实时战报'}
+                    : lanSync.supported
+                      ? '当前环境未检测到安卓原生抓包桥（需在 Android 客户端 APK 内开启本机实时抓包）；可点击顶部「副屏」连接电脑端同步实时战报'
+                      : '当前环境未检测到安卓原生抓包桥（需在 Android 客户端 APK 内开启本机实时抓包）；若需同步电脑对局，可在电脑端开启「副屏」扫码连接网页副屏'}
                 </div>
               </section>
             )}
@@ -574,7 +576,9 @@ export default function TelemetryMobileApp() {
                 <div className="mlite-empty">
                   {supported
                     ? '开启「实况」页本机抓包进入对局后，此处自动生成 R01–R15 回合漏兜汇总矩阵'
-                    : '当前环境未接入安卓本机抓包桥；可点击顶部「副屏」同步电脑端数据，或展开下方手动记牌备用战报'}
+                    : lanSync.supported
+                      ? '当前环境未接入安卓本机抓包桥；可点击顶部「副屏」同步电脑端数据，或展开下方手动记牌备用战报'
+                      : '当前环境未接入安卓本机抓包桥；可展开下方手动记牌备用战报，或在安装 Android APK / 连接电脑网页副屏后自动生成 R01–R15 矩阵'}
                 </div>
               </section>
             )}

@@ -413,7 +413,7 @@ export function buildCompGuideTacticalBrief(input: BuildCompGuideBriefInput): Co
 /**
  * 计算在给定视口高度内能完整展示的核心配装条数：
  * - 全部条目都能完整放进视口时，返回 rowHeights.length（零隐藏、不显示「+其余 N 项」按钮）；
- * - 仅在真实超出一屏高度时预留底部按钮高度 footerReserve，至少保留 1 条并隐藏后续超出项。
+ * - 超出一屏高度时预留底部按钮高度 footerReserve，仅展示能完整落入剩余预算的条目（不足首行时返回 0 避免拦腰半截裁切）。
  */
 export function computeFittingLoadoutCount(
   rowHeights: readonly number[],
@@ -435,12 +435,12 @@ export function computeFittingLoadoutCount(
   let count = 0;
   for (let i = 0; i < total; i++) {
     const nextUsed = used + (i > 0 ? gapPx : 0) + Math.max(0, rowHeights[i]);
-    if (i === 0 || nextUsed <= budget + 1) {
+    if (nextUsed <= budget + 1) {
       used = nextUsed;
       count += 1;
     } else {
       break;
     }
   }
-  return Math.max(1, count);
+  return count;
 }
