@@ -107,38 +107,10 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-shell {
 }
 
 /* ==================== BOOT OVERLAY & PERSISTENT WORLD ==================== */
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-shutter {
-  background: linear-gradient(180deg, var(--wpt-canvas) 0%, var(--wpt-surface) 100%);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-shutter.is-top {
-  border-bottom: 2px solid var(--wpt-line);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-shutter.is-bottom {
-  border-top: 2px solid var(--wpt-accent);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-ruler {
-  background: repeating-linear-gradient(90deg, var(--wpt-accent-border) 0 1px, transparent 1px 8px);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-hazard {
-  background: repeating-linear-gradient(-45deg, var(--wpt-accent-soft) 0 3px, transparent 3px 6px);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-laser {
-  background: linear-gradient(90deg, transparent 4%, var(--wpt-info) 24%, var(--wpt-accent) 50%, var(--wpt-info) 76%, transparent 96%);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-plate {
-  border: 2px solid var(--wpt-line);
-  border-left: 5px solid var(--wpt-accent);
-  background: var(--wpt-surface);
-  box-shadow: 0 20px 60px var(--wpt-shadow);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-eyebrow {
-  color: var(--wpt-info);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-title {
-  color: var(--wpt-accent);
-}
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-skip {
-  color: var(--wpt-text-sec);
+  border-color: var(--wpt-line);
+  background: rgba(12, 16, 18, 0.72);
+  color: var(--wpt-text);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-vw-grid {
   background-image: var(--wpt-grid-bg);
