@@ -6,6 +6,7 @@ import { CovenantEmblemSvg, TransferEquipmentSvg } from '../components/Stronghol
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { matchesOperatorQuery } from '../data/operatorSearchAlias';
 import { PACT_ALL_OPERATORS, PACT_WEAPONS, ROMAN_TIER } from '../data/pactEncyclopedia';
+import { strategiesFor } from '../data/operatorReferenceMeta';
 import { META_COMPS, type MetaCompGuide } from '../data/strongholdData';
 import { getPrimaryOperatorAvatar, resolveOperatorAvatars } from '../data/prtsAvatars';
 import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonMeta';
@@ -75,7 +76,7 @@ import {
   type HudOverlayState,
   type HudScale,
 } from './battleReports';
-import { applyDesktopTheme, nextTerminalTheme, readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
+import { readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import {
   cleanEquipName,
   collectBoardTrackableOperators,
@@ -100,7 +101,7 @@ import './closureTheme.css';
 import './terminalThemes.css';
 
 export type HudNormalPage = 'intel' | 'peers' | 'leak' | 'dps';
-export type HudRibbonTab = 'round' | 'equip' | 'waves' | 'telem' | 'targets' | 'intel' | 'stacks';
+export type HudRibbonTab = 'round' | 'global' | 'equip' | 'waves' | 'telem' | 'targets' | 'intel' | 'stacks';
 type HudTab = 'intel' | 'leak' | 'dps';
 type HudDpsSub = 'team' | 'ops';
 
@@ -112,6 +113,7 @@ export const HUD_V2_TABS_LITE: ReadonlyArray<readonly [HudRibbonTab, string]> = 
 
 export const HUD_V2_TABS_FULL: ReadonlyArray<readonly [HudRibbonTab, string]> = [
   ['round', '本回合跟打'],
+  ['global', '全局跟打'],
   ['equip', '出装'],
   ['waves', '出怪预告'],
   ['telem', '漏兜·DPS'],
@@ -1517,7 +1519,7 @@ export default function HudStripApp({
   );
   const [localDock, setLocalDock] = useState<HudDockPosition>(() => state.dock ?? 'center');
   const [localLeftMode, setLocalLeftMode] = useState<HudLeftCompanionMode>(() => state.leftMode ?? 'auto');
-  const [manualRibbonRound, setManualRibbonRound] = useState<number | null>(null);
+  const [globalPhaseOverride, setGlobalPhaseOverride] = useState<number | null>(null);
   const [localSelectedCompId, setLocalSelectedCompId] = useState<string>(() => state.guide.selectedCompId ?? '');
   const [seasonCatalog, setSeasonCatalog] = useState(() => getActiveSeasonCatalog());
   const [savedWorkshopLineups, setSavedWorkshopLineups] = useState<WorkshopLineup[]>(() => (
@@ -1550,8 +1552,8 @@ export default function HudStripApp({
   }, [state.guide.selectedCompId]);
 
   useEffect(() => {
-    setManualRibbonRound(null);
-  }, [parsed?.current, state.guide.round, localSelectedCompId]);
+    setGlobalPhaseOverride(null);
+  }, [localSelectedCompId]);
 
   useEffect(() => {
     if (isLiteBrand) return;
@@ -1671,12 +1673,11 @@ export default function HudStripApp({
     setPinnedStackRound(null);
   }, [activeStackCurve?.bondId, matchKey]);
 
-  const effectiveRibbonRound = Math.max(1, Math.min(15, manualRibbonRound ?? roundNo));
+  const effectiveRibbonRound = Math.max(1, Math.min(15, roundNo));
   const isRibbonBossRound = effectiveRibbonRound >= 14 || activeRound?.phase === 'boss' || bossRoundSet.has(effectiveRibbonRound);
   const livePhaseLower = (parsed?.livePhase ?? '').toLowerCase();
   const isLiveBossRibbon = Boolean(
     parsed
-    && manualRibbonRound === null
     && (
       isRibbonBossRound
       || livePhaseLower === 'boss'
@@ -1686,7 +1687,6 @@ export default function HudStripApp({
   );
   const isLiveCombatLeakRibbon = Boolean(
     parsed
-    && manualRibbonRound === null
     && !isLiveBossRibbon
     && (livePhaseLower === 'self' || livePhaseLower === 'combat' || livePhaseLower === 'assist'),
   );
@@ -2098,12 +2098,6 @@ export default function HudStripApp({
     const nextMode: HudLeftCompanionMode = leftEnabled ? 'off' : 'auto';
     setLocalLeftMode(nextMode);
     void hudApi?.setCompanionPrefs?.({ leftMode: nextMode });
-  };
-
-  const handleStepRibbonRound = (delta: number) => {
-    const nextRound = Math.max(1, Math.min(15, effectiveRibbonRound + delta));
-    setManualRibbonRound(nextRound);
-    void hudApi?.dispatchAction?.({ type: 'set-round', round: nextRound });
   };
 
   const ribbonOpChips = useMemo(() => {
@@ -3152,28 +3146,8 @@ export default function HudStripApp({
               <span className="d-hud-v2-grip" aria-hidden="true">⋮⋮</span>
               <span>{isLiteBrand ? 'LITE' : 'PRTS'}</span>
             </span>
-            <span className={`d-hud-v2-round-step${isRibbonBossRound ? ' is-boss' : ''}`}>
-              {!isLiteBrand && (
-                <button
-                  type="button"
-                  className="d-hud-v2-mini-arrow"
-                  aria-label="上一回合"
-                  onClick={() => handleStepRibbonRound(-1)}
-                >
-                  ◀
-                </button>
-              )}
+            <span className={`d-hud-v2-round-step${isRibbonBossRound ? ' is-boss' : ''}`} data-testid="hud-v2-round-badge">
               <span>{ribbonRoundLabel}</span>
-              {!isLiteBrand && (
-                <button
-                  type="button"
-                  className="d-hud-v2-mini-arrow"
-                  aria-label="下一回合"
-                  onClick={() => handleStepRibbonRound(1)}
-                >
-                  ▶
-                </button>
-              )}
             </span>
 
             {!ribbonExpanded && isLiveBossRibbon ? (
@@ -3453,18 +3427,6 @@ export default function HudStripApp({
                   >
                     {HUD_V2_DOCK_LABELS[dock]}
                   </button>
-                  <button
-                    type="button"
-                    className="d-hud-v2-tool-btn"
-                    title="切换四套终端主题"
-                    onClick={() => {
-                      const next = nextTerminalTheme(themeId);
-                      setThemeId(next);
-                      if (!previewState) applyDesktopTheme(next);
-                    }}
-                  >
-                    主题
-                  </button>
                   {hudApi?.expandDrawer && (
                     <button
                       type="button"
@@ -3519,6 +3481,187 @@ export default function HudStripApp({
                     </div>
                   )
                 )}
+
+                {effectiveTabV2 === 'global' && !isLiteBrand && (() => {
+                  if (!activeRibbonComp) {
+                    return (
+                      <div className="d-hud-v2-empty" data-testid="hud-v2-global-empty">
+                        尚未锁定序列 I 阵容 · 请在主窗口选择阵容后自动同步全局阶段规划与干员要点
+                      </div>
+                    );
+                  }
+                  const phases = activeRibbonComp.phases ?? [];
+                  const selectedIdx = globalPhaseOverride !== null && globalPhaseOverride >= 0 && globalPhaseOverride < phases.length
+                    ? globalPhaseOverride
+                    : Math.min(activeCompPhaseIndex, Math.max(0, phases.length - 1));
+                  const selectedPhase = phases[selectedIdx] ?? null;
+                  const stratEntries = strategiesFor(activeRibbonComp.strategist || '');
+                  const stratAvatar = stratEntries[0]?.image || '';
+                  const coreOpSet = new Set<string>(
+                    [
+                      ...(activeRibbonComp.coverOps ?? []),
+                      ...(activeRibbonComp.banPolicy?.criticalOperators ?? []),
+                    ].map(normalizeOpName).filter(Boolean),
+                  );
+                  const stageGlyphs = ['①', '②', '③', '④', '⑤'];
+                  const phaseActions = (selectedPhase?.keyActions ?? [])
+                    .map(s => stripDerivedPrefix(s).replace(/[；;]+$/, ''))
+                    .filter(Boolean);
+                  const phaseActionsText = phaseActions
+                    .map((s, idx) => (idx < phaseActions.length - 1 && !/[。！？!]$/.test(s) ? `${s}；` : s))
+                    .join(' ');
+                  const coreHighlightText = stripDerivedPrefix(activeRibbonComp.coreHighlight || '');
+                  const stratTipText = stripDerivedPrefix(activeRibbonComp.strategistTip || '');
+                  const prepWarnings = (activeCompBrief?.prepWarnings ?? []).map(stripDerivedPrefix).filter(Boolean).slice(0, 2);
+
+                  return (
+                    <div className="d-hud-v2-global" data-testid="hud-v2-global-panel">
+                      <div className="d-hud-v2-global-meta">
+                        {stratAvatar && (
+                          <img src={stratAvatar} alt={activeRibbonComp.strategist} className="d-hud-v2-global-strat-av" />
+                        )}
+                        <span className="d-hud-v2-global-strat-name" title={activeRibbonComp.strategist}>
+                          策略家 · {activeRibbonComp.strategist || '按来牌选择'}
+                        </span>
+                        <div className="d-hud-v2-global-covs">
+                          {(activeRibbonComp.covenants ?? []).slice(0, 4).map((cov, idx) => (
+                            <span key={`g-cov-${idx}-${cov}`} className="d-hud-v2-global-cov-chip">{cov}</span>
+                          ))}
+                        </div>
+                        {activeRibbonComp.difficulty && (
+                          <span className="d-hud-v2-global-diff">{activeRibbonComp.difficulty}</span>
+                        )}
+                      </div>
+
+                      {phases.length > 0 && (
+                        <div
+                          className="d-hud-v2-global-stages"
+                          role="tablist"
+                          aria-label="阵容阶段切换"
+                          style={{ gridTemplateColumns: `repeat(${Math.min(Math.max(phases.length, 1), 4)}, minmax(0, 1fr))` }}
+                        >
+                          {phases.map((ph, idx) => {
+                            const isSelected = idx === selectedIdx;
+                            const isLiveCurrent = idx === activeCompPhaseIndex;
+                            const subText = [ph.rounds, ph.shopTier].filter(Boolean).join(' · ');
+                            return (
+                              <button
+                                key={`g-stage-${idx}-${ph.phaseName}`}
+                                type="button"
+                                role="tab"
+                                aria-selected={isSelected}
+                                data-testid={`hud-v2-global-stage-${idx}`}
+                                className={`d-hud-v2-global-stage-btn${isSelected ? ' is-active' : ''}${isLiveCurrent ? ' is-current' : ''}`}
+                                onClick={() => setGlobalPhaseOverride(idx)}
+                              >
+                                <span className="d-hud-v2-global-stage-title">
+                                  <strong>{stageGlyphs[idx] ?? `${idx + 1}.`} {ph.phaseName}</strong>
+                                  {isLiveCurrent && <em className="d-hud-v2-global-now">当前</em>}
+                                </span>
+                                {subText && <small title={subText}>{subText}</small>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {selectedPhase && (selectedPhase.fieldOperators?.length ?? 0) > 0 && (
+                        <div className="d-hud-v2-global-ops" data-testid="hud-v2-global-ops">
+                          {selectedPhase.fieldOperators.map((op, idx) => {
+                            const cleanName = normalizeOpName(op.name);
+                            const avatar = cleanName ? getPrimaryOperatorAvatar(cleanName) : null;
+                            const isCore = coreOpSet.has(cleanName) || /核心|主C/.test(op.role || '');
+                            const noteText = stripDerivedPrefix(op.note || '');
+                            const mono = (Array.from(cleanName || op.name || '?')[0] || '?');
+                            return (
+                              <div
+                                key={`g-op-${selectedIdx}-${idx}-${op.name}`}
+                                className={`d-hud-v2-global-op${isCore ? ' is-core' : ''}`}
+                              >
+                                {avatar ? (
+                                  <img src={avatar} alt={op.name} className="d-hud-v2-global-op-av" />
+                                ) : (
+                                  <span className="d-hud-v2-global-op-av is-fallback" aria-hidden="true">{mono}</span>
+                                )}
+                                <div className="d-hud-v2-global-op-body">
+                                  <div className="d-hud-v2-global-op-top">
+                                    <span className="d-hud-v2-global-op-name">{op.name}</span>
+                                    {op.tier && <span className="d-hud-v2-global-op-tier">{op.tier}</span>}
+                                  </div>
+                                  {op.role && <div className="d-hud-v2-global-op-role">{op.role}</div>}
+                                  {noteText && (
+                                    <div className="d-hud-v2-global-op-note">
+                                      <DerivedText text={noteText} />
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {selectedPhase && (selectedPhase.benchOperators?.length ?? 0) > 0 && (
+                        <div className="d-hud-v2-global-bench">
+                          <span className="d-hud-v2-global-bench-tag">整备摇摆</span>
+                          <div className="d-hud-v2-global-bench-list">
+                            {selectedPhase.benchOperators.map((op, idx) => {
+                              const cleanName = normalizeOpName(op.name);
+                              const avatar = cleanName ? getPrimaryOperatorAvatar(cleanName) : null;
+                              const noteText = stripDerivedPrefix(op.note || '');
+                              return (
+                                <span
+                                  key={`g-bench-${selectedIdx}-${idx}-${op.name}`}
+                                  className="d-hud-v2-global-bench-chip"
+                                  title={noteText ? `${op.name}：${noteText}` : op.name}
+                                >
+                                  {avatar && <img src={avatar} alt={op.name} />}
+                                  <b>{op.name}</b>
+                                  {op.tier && <em>{op.tier}</em>}
+                                  {noteText && <span>{noteText}</span>}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="d-hud-v2-global-notes" data-testid="hud-v2-global-notes">
+                        {selectedPhase?.covenantTarget && (
+                          <div className="d-hud-v2-global-note-line">
+                            <b>目标盟约：</b>
+                            <span><DerivedText text={stripDerivedPrefix(selectedPhase.covenantTarget)} /></span>
+                          </div>
+                        )}
+                        {phaseActionsText && (
+                          <div className="d-hud-v2-global-note-line">
+                            <b>阶段运营：</b>
+                            <span><DerivedText text={phaseActionsText} /></span>
+                          </div>
+                        )}
+                        {coreHighlightText && (
+                          <div className="d-hud-v2-global-note-line">
+                            <b>全局思路：</b>
+                            <span><DerivedText text={coreHighlightText} /></span>
+                          </div>
+                        )}
+                        {stratTipText && (
+                          <div className="d-hud-v2-global-note-line">
+                            <b>策略要点：</b>
+                            <span><DerivedText text={stratTipText} /></span>
+                          </div>
+                        )}
+                      </div>
+
+                      {prepWarnings.length > 0 && (
+                        <div className="d-hud-v2-global-warn" role="note">
+                          <b>避坑</b>
+                          <span><DerivedText text={prepWarnings.join(' · ')} /></span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {effectiveTabV2 === 'equip' && !isLiteBrand && (
                   activeRibbonComp ? (

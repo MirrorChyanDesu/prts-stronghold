@@ -2601,13 +2601,15 @@ test('computePrepReminders matches 3 self-contained conditions only in prep, exi
 test('HudStripApp v2 renders 3-waiting-1 ribbon chip, prep reminder bar, and stacks dual-layer area tab (Full & Lite tab contracts)', async () => {
   const { default: HudStripApp, HUD_V2_TABS_FULL, HUD_V2_TABS_LITE, resolveHudV2EffectiveTab } = await import('./HudStripApp');
 
-  // Verify Full (6 tabs) & Lite (3 tabs) contracts
+  // Verify Full (7 tabs with 全局跟打) & Lite (3 tabs) contracts
   assert.deepEqual(HUD_V2_TABS_LITE.map(t => t[0]), ['intel', 'telem', 'stacks']);
   assert.deepEqual(HUD_V2_TABS_LITE.map(t => t[1]), ['牌池·出怪', '漏兜·DPS', '叠层曲线']);
-  assert.deepEqual(HUD_V2_TABS_FULL.map(t => t[0]), ['round', 'equip', 'waves', 'telem', 'targets', 'stacks']);
-  assert.deepEqual(HUD_V2_TABS_FULL.map(t => t[1]), ['本回合跟打', '出装', '出怪预告', '漏兜·DPS', '描框预选', '叠层曲线']);
+  assert.deepEqual(HUD_V2_TABS_FULL.map(t => t[0]), ['round', 'global', 'equip', 'waves', 'telem', 'targets', 'stacks']);
+  assert.deepEqual(HUD_V2_TABS_FULL.map(t => t[1]), ['本回合跟打', '全局跟打', '出装', '出怪预告', '漏兜·DPS', '描框预选', '叠层曲线']);
   assert.equal(resolveHudV2EffectiveTab('stacks', true), 'stacks');
   assert.equal(resolveHudV2EffectiveTab('stacks', false), 'stacks');
+  assert.equal(resolveHudV2EffectiveTab('global', true), 'intel');
+  assert.equal(resolveHudV2EffectiveTab('global', false), 'global');
   assert.equal(resolveHudV2EffectiveTab('round', true), 'intel');
   assert.equal(resolveHudV2EffectiveTab('intel', false), 'round');
 
@@ -2723,4 +2725,44 @@ test('HudStripApp v2 renders 3-waiting-1 ribbon chip, prep reminder bar, and sta
     initialExpanded: false,
   }));
   assert.doesNotMatch(selfPhaseHtml, /hud-v2-prep-solo|hud-v2-prep-reminders-bar|hud-v2-prep-reminders-toggle/);
+
+  // Top ribbon has no ◀/▶ round stepper buttons, and subbar has no 主题 button
+  assert.doesNotMatch(stacksHtml, /d-hud-v2-mini-arrow|aria-label="上一回合"|aria-label="下一回合"/);
+  assert.doesNotMatch(stacksHtml, /title="切换四套终端主题"/);
+
+  // 全局跟打 (Scheme C) renders empty state when unlocked, and full stage switcher + op cards + notes when locked
+  const globalEmptyHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: basePreview,
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'global',
+  }));
+  assert.match(globalEmptyHtml, /data-testid="hud-v2-global-empty"/);
+
+  const globalLockedHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: {
+      ...basePreview,
+      guide: {
+        round: 7,
+        selectedCompId: 'aegir-clemencia-erosion',
+        compTitle: '阿戈尔 · Pith 稳场',
+        paceTip: '',
+        suggestedOperators: [],
+      },
+    },
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'global',
+  }));
+  assert.match(globalLockedHtml, /data-testid="hud-v2-global-panel"/);
+  assert.match(globalLockedHtml, /data-testid="hud-v2-global-stage-0"/);
+  assert.match(globalLockedHtml, /data-testid="hud-v2-global-stage-1"/);
+  assert.match(globalLockedHtml, /data-testid="hud-v2-global-stage-2"/);
+  assert.match(globalLockedHtml, /data-testid="hud-v2-global-ops"/);
+  assert.match(globalLockedHtml, /data-testid="hud-v2-global-notes"/);
+  assert.match(globalLockedHtml, /策略家 · Pith/);
+  assert.match(globalLockedHtml, /四本稳场/);
+  assert.match(globalLockedHtml, /目标盟约：/);
+  assert.match(globalLockedHtml, /阶段运营：/);
+  assert.match(globalLockedHtml, /全局思路：/);
 });
