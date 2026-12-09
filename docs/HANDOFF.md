@@ -90,19 +90,19 @@ npm run build
 
 ## 4. 当前状态快照（七线分区看板 · 滚动覆写）
 
-- **最后更新**：2026-12-09 12:20（已向公开四端 `3.0.1` 全量放量 **`3.0.1-p6`** 阿里云杭州 OSS + Cloudflare KV 双源热更并同步 OSS 静态签名清单，国内 EdgeOne 直连与双源实包 SHA-256 验签全绿，公开 `notes` 严格零透露测试底壳；`release/test-3.1.2/` 四件套测试安装包已就绪）
-- **同步基线与测试结果**：`origin/main` 实时同步（`0` 超前/`0` 落后）；`$env:PRTS_REQUIRE_JAVA_TESTS='1'; npm test`（`tsc --noEmit` + TS 全套 + Node 196 项 + Python 91 项 + Android Java 9 套/2203 项）全绿，双端构建通过且 `dist/` 停留在 `stronghold`
+- **最后更新**：2026-12-09 13:33（`05` 已上线公网网页广场 **`7973f3a9`**（`78874d1` 全部 17 位首领官方技能与 R15 隐秘强化机制、可被沉默标识、控制抗性及随行能力）并向完整版双端 `stronghold/win` + `stronghold/android` 放量 **`3.0.1-p7`** 阿里云 OSS + Cloudflare KV 双源热更与杭州 OSS 静态清单同步，国内 EdgeOne 直连、Brotli 与双源 SHA-256 验包全绿；`telemetry` Lite 不含图鉴维持 `3.0.1-p6` 未动）
+- **同步基线与测试结果**：`origin/main` 实时同步（`0` 超前/`0` 落后）；`$env:PRTS_REQUIRE_JAVA_TESTS='1'; npm test`（`tsc --noEmit` + TS 全套 + Node 196 项 + Python 91 项 + Android Java 9 套/2203 项）全绿，三端构建通过且 `dist/` 停留在 `stronghold`
 - **七条常驻专线生产实时态**：
   - **① `01｜总控 & 四端客户端`（阿里云 OSS `prts-stronghold-hot` + Cloudflare KV `stable` 双源现网基线，OSS 静态签名清单兜底已上线）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-w`，`6,973,557 B`）｜ `3.1.2` → **`3.1.2-p28`**（OSS 静态清单 `manifests/stronghold-win-stable.json` 已同步验签）
-    - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-a`，`6,973,557 B`）｜ OSS 静态清单 `manifests/stronghold-android-stable.json` 已同步验签，已编最新 `3.1.2` 测试 APK
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p7`**（`hot-301-p7-w`，`6,984,331 B`，已过 OSS/KV/EdgeOne 直连验包）｜ `3.1.2` → **`3.1.2-p28`**（OSS 静态清单 `manifests/stronghold-win-stable.json` 已同步验签）
+    - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p7`**（`hot-301-p7-a`，`6,984,331 B`，已过 OSS/KV/EdgeOne 直连验包）｜ OSS 静态清单 `manifests/stronghold-android-stable.json` 已同步验签，已编最新 `3.1.2` 测试 APK
     - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-lite-w`，`6,602,237 B`）｜ `3.1.2` → **`3.1.2-p26`**（OSS 静态清单 `manifests/telemetry-win-stable.json` 已同步验签）
     - `telemetry/android`：`3.0.0` → `3.0.0-p6` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-lite-a`，`6,602,237 B`）｜ OSS 静态清单 `manifests/telemetry-android-stable.json` 已同步验签，已编最新 `3.1.2` 测试 APK
-  - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；现网 `prts-stronghold-api` Version **`9a319128`**（`CompanionRelayRoom` DO 中继）；`https://plaza.prts325.top` Version **`588b5d25`**（`/companion` 按需拆包）。
+  - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；现网 `prts-stronghold-api` Version **`9a319128`**（`CompanionRelayRoom` DO 中继）；`https://plaza.prts325.top` 已部署 Version **`7973f3a9`**（`78874d1` / `plaza-Tp6yTdKd.js` + `/wiki` 首领最新技能/抗性/随行机制，`data-encyclopedia` 按需懒加载，国内 EdgeOne Brotli 验活全过）。
   - **③ `03｜阵容采编 & 图鉴运营`（直推豁免）**：生产 D1（`prts-stronghold-db`）活跃「序列 I」**76 套**（68 套 `@官方` + 8 套社区）+ 归档「序列 0」40 套物理隔离；支持在 `01` 或 `03` 直接发「确定」一键全自动精筛优化入库。
   - **④ `04｜用户工单 & 社区反馈`（纯答疑直推 / 版本联动进 `05`）**：当前生产库未结工单为 **`0` 条**。
   - **⑤ `05｜发布总闸 & 集中推送`（待推批次池 · 跨机保留待用户在 `05` 拍板）**：
-    - `[前端热更可发 3.0.1]`：**已清空**（`3.0.1-p6` 已双源全量上线并直连验签通过）；
+    - `[网页广场 & 前端热更可发 3.0.1]`：**已清空**（`plaza` `7973f3a9` 与完整版双端 `3.0.1-p7` 已于 12-09 13:33 上线并同步杭州 OSS 静态清单，公开 `notes` 零透露测试底壳；`3.0.0` / `3.1.2` / `telemetry` 原样锁死）；
     - `[涉原生底壳·仅 3.1.2 测试 · 已于 release/test-3.1.2/ 全新重编就绪]`：在 OSS 静态清单回退/`ui-delta`/跨网 E2EE 副屏基础上，新增卫戍全量协议解封（`10Hz` `op=8` 权威首领剩余血量/`op=9` 倒计时、2v2 双半场减法归因与连续性覆盖率、`down 328` 实时摆位、`up 335/337/369/371` 实时漏怪与攻速攻击面板、`_runtime` 官方连胜/升本、`<100ms` Boss 极速通道及 Android Java VPN 同构）。
   - **⑥ `06｜需求预演 & 产品想法`**：[HUD_RIBBON_V2_DESIGN.md](HUD_RIBBON_V2_DESIGN.md) v9 已完成实装，沙盒空闲待接新议题。
   - **⑦ `07｜宣发视频 & 物料制作`**：公司机 `D:\download\prts-v300-promo-v2\` 60fps 弹簧运镜渲染管线、`release/v3.0.0-promo-assets/`、`EP01~03` 成片/双端封面/三平台文案与 `release/下一代新底壳大版本功能全景与预热方案.md` 均已就绪。
