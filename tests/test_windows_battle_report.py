@@ -3103,6 +3103,58 @@ class MumuCaptureDetectionTests(unittest.TestCase):
             collect_reports(overflow_segments, Event(), statuses.append, inspector=None)
         self.assertNotIn('incompatible', statuses)
 
+    def test_unresolved_diy_uses_chinese_placeholder_and_reconnect_300_salvages_roster(self):
+        from electron.prts_battle_core.operator_catalog import CHESS_BY_CHESS_ID, resolve_chess_identifier
+
+        diy3_b = CHESS_BY_CHESS_ID['chess_char_5_diy3_b']['identifier']
+        # Without squads, resolve_chess_identifier must return readable placeholder rather than raw chess_char_5_diy3_b
+        unresolved = resolve_chess_identifier(diy3_b)
+        self.assertIsNotNone(unresolved)
+        self.assertEqual(unresolved['char_id'], '')
+        self.assertEqual(unresolved['name'], '自选外援（5本#3）')
+
+        # round_lineups must also store readable placeholder when midstream capture misses down 300
+        match = MatchStats()
+        match.set_shops([{
+            'seat': 4, 'round': 14, 'shop_level': 5, 'refresh_seq': 1, 'shop': [],
+            'pieces': {1359: diy3_b}, 'equips': {}, 'traps': {},
+            'positions': {1359: 196614}, 'pos_meta': {1359: (1, 0)},
+            'effects': (), 'goods_type': 0, 'special_refresh': 0, 'skill_id': '',
+        }])
+        snap = match.snapshot()
+        self.assertEqual(snap['round_lineups']['14']['4']['deployed'][0]['name'], '自选外援（5本#3）')
+
+        # Mid-match (round 14) reconnect down 300 whose scene tail triggers WireError must STILL salvage roster squads & players
+        def s(v: str) -> bytes:
+            b = v.encode('utf-8')
+            return struct.pack('!H', len(b)) + b
+
+        roster = bytearray()
+        for field in ('mode_multi_abyss', 'stage_test', 'boss_13', 'boss_14'):
+            roster += s(field)
+        roster += struct.pack('!iBH', 42, 2, 1) + s('bond_yan')
+        # 1 player roster entry for seat 4 carrying chess_char_5_diy3_a -> char_1050_chen3
+        roster += struct.pack('!H', 1)
+        roster += s('acc4') + struct.pack('!bH', 4, 1)
+        for field in ('chess_char_5_diy3_a', 'char_1050_chen3', '', '', '', ''):
+            roster += s(field)
+        roster += struct.pack('!BBBH', 4, 0, 2, 0) + struct.pack('!B', 0)  # slot_type, pot, skill, bonds=0, is_banned=0
+        roster += s('') + s('四号队友')
+        # _skip(('str','str','str','str','str',5,'str',1,'str')) + banned_units=0
+        roster += (s('') * 5) + bytes(5) + s('') + bytes(1) + s('') + struct.pack('!H', 0)
+        # Truncated round-14 scene header -> triggers WireError after _roster succeeds (scene_round=14, NOT 0/1)
+        corrupted_scene = struct.pack('!bBBq', 0, 6, 14, 0) + b'\xff\xff'
+        analyzer = Analyzer()
+        conn_key = (('10.0.0.2', 50000), ('10.0.0.1', 30000))
+        # First align decoder with a valid R14 boss scene, then feed the corrupted reconnect 300 frame
+        analyzer.accept(Segment(1.0, conn_key[1], conn_key[0], boss_scene_frame(14, 6, hp=13_894_650), 100, False, True, False, False), 'down')
+        rec_frame = frame(300, bytes(roster) + corrupted_scene)
+        analyzer.accept(Segment(2.0, conn_key[1], conn_key[0], rec_frame, 100 + len(boss_scene_frame(14, 6, hp=13_894_650)), False, True, False, False), 'down')
+        conn = analyzer.connections[conn_key]
+        self.assertEqual(conn.model.players.get(4), '四号队友')
+        self.assertEqual(conn.model.battle_config.get('mode_id'), 'mode_multi_abyss')
+        self.assertEqual(conn.model.resolve_boss_attacker(4, diy3_b, official=True), ('char_1050_chen3', '赤刃明霄陈'))
+
 
 if __name__ == '__main__':
     unittest.main()

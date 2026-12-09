@@ -4,7 +4,15 @@ import { Check, ChevronDown, ChevronUp, Flame, Skull, Trophy } from 'lucide-reac
 import type { BossEncounter } from '../data/bossEncounterData';
 import { formatModuleBadgeLabel, resolveUniequipModule } from '../data/uniequipModuleMap';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
-import { REPORT_SEATS, isHiddenBossRound, reportBossRounds, type BattleReport, type BattleRound } from './battleReportData';
+import {
+  REPORT_SEATS,
+  hasOpeningSquadRoster,
+  isHiddenBossRound,
+  isUnresolvedDiyOperatorName,
+  reportBossRounds,
+  type BattleReport,
+  type BattleRound,
+} from './battleReportData';
 import {
   buildBossHpBarLayout,
   computeBossAttribution,
@@ -435,6 +443,8 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
   const deadSeatRows = seatDamages.filter(r => r.eliminated && r.effectiveDamage <= 0);
   const seatColorBySeat = new Map<number, string>(seatDamages.map(r => [r.seat, r.color]));
   const halfFieldDisplay = halfFieldSummary ? formatHalfFieldReconciliationLabel(halfFieldSummary) : null;
+  const missingOpeningRoster = Boolean(report && !hasOpeningSquadRoster(report) && !report.mode);
+  const earliestObservedRound = report?.rounds.length ? Math.min(...report.rounds.map(r => r.number)) : null;
 
   return <div className="d-boss-shell">
     <div className="d-section-head">
@@ -565,7 +575,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                     }
                   >
                     {unattributedWidthPct >= 10 ? (
-                      <em data-pct={`${hpBar.unattributedPctText}%`}>未归因 {hpBar.unattributedPctText}%</em>
+                      <em data-pct={`${hpBar.unattributedPctText}%`}>{hpBar.unattributedSegmentLabel}</em>
                     ) : unattributedWidthPct >= 4.5 ? (
                       <em>{hpBar.unattributedPctText}%</em>
                     ) : null}
@@ -670,6 +680,10 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                       ? (row.sourceKind === 'uplink' ? (row.isSelf ? '实测' : '上报') : row.sourceKind === 'top3' ? '单卡' : null)
                       : null;
                     const floorPct = row.flooredBossHpPct;
+                    const hasRangeCap = row.upperBoundDamage !== null
+                      && row.upperBoundFlooredPct !== null
+                      && floorPct !== null
+                      && row.upperBoundFlooredPct > floorPct;
                     const lbPrefix = row.isLowerBound && row.residualKind !== 'exact' ? '≥' : '';
                     const seatSourceTitle = belowThreshold
                       ? '伤害未能达到触发要求（存活但尚未触发首领伤害播报门槛）'
@@ -682,13 +696,17 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                               ? `2v2 异侧半场余血上限：扣除本半场实测与异侧已知单卡后，异侧剩余 ${formatTelemetryTotal(row.residualValue)} 同时包含该席位与异侧队友未入前3干员，故其上限 ≤${formatTelemetryTotal(row.residualValue)}`
                               : `首领已击破，未归因余血 ${formatTelemetryTotal(row.residualValue)} 同时包含该席位与其他席位未入前3的干员，故其伤害上限为 ≤${formatTelemetryTotal(row.residualValue)}`)
                           : row.milestonePct !== null
-                            ? `已触发服务端 ${Math.floor(row.milestonePct)}% 削血达标信号${row.milestoneFloor ? `（下限 ≥ ${formatTelemetryTotal(row.milestoneFloor)}）` : ''}，精确总伤待首领结算同步`
+                            ? (hasRangeCap
+                                ? `已触发服务端 ${Math.floor(row.milestonePct)}% 削血达标信号，结合 2v2 半场扣除，区间锁定在 ${formatTelemetryTotal(row.effectiveDamage)} ~ ${formatTelemetryTotal(row.upperBoundDamage!)}（血 ${floorPct}% ~ ${row.upperBoundFlooredPct}%）；R14 转隐藏关时服务端不下发异侧各自精确总伤`
+                                : `已触发服务端 ${Math.floor(row.milestonePct)}% 削血达标信号${row.milestoneFloor ? `（下限 ≥ ${formatTelemetryTotal(row.milestoneFloor)}）` : ''}，精确总伤待首领结算同步`)
                             : row.sourceKind === 'uplink'
                               ? (row.isSelf
                                 ? '同屏首领房本地实测上行伤害（含本机全部干员及灼燃/策略效果；异侧队友未收到全员结算前仅显示单卡前3）'
                                 : '同屏首领房本地实测上行伤害（同屏队友观测合计；最终以服务端全员结算为准）')
                               : row.sourceKind === 'top3'
-                                ? '异侧首领房仅可见服务端单卡前3快照；隐藏关转场不发R14总伤结算，其余输出计入未归因'
+                                ? (hasRangeCap
+                                    ? `异侧首领房单卡前3下限 ${formatTelemetryTotal(row.effectiveDamage)}，结合 2v2 半场扣除，区间锁定在 ${formatTelemetryTotal(row.effectiveDamage)} ~ ${formatTelemetryTotal(row.upperBoundDamage!)}（血 ${floorPct}% ~ ${row.upperBoundFlooredPct}%）；隐藏关转场不下发 R14 全员总伤结算`
+                                    : '异侧首领房仅可见服务端单卡前3快照；隐藏关转场不发R14总伤结算，其余输出计入未归因')
                                 : missingBecauseTop3Only
                                   ? '异侧首领房仅可见服务端单卡前3快照，该席位暂未进入前3且未收到全员总伤结算包'
                                   : undefined;
@@ -722,11 +740,15 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                                 : row.residualKind === 'cap'
                                   ? (row.fromHalfField ? '异侧余血上限' : '未入前3 · 余血上限')
                                   : partialTag && floorPct !== null
-                                    ? `${partialTag} · 血${lbPrefix}${floorPct}%`
+                                    ? (hasRangeCap
+                                        ? `${partialTag} · 血${floorPct}%~${row.upperBoundFlooredPct}%`
+                                        : `${partialTag} · 血${lbPrefix}${floorPct}%`)
                                     : partialTag
                                       ? partialTag
                                       : row.milestonePct !== null
-                                        ? `达 ${floorPct ?? Math.floor(row.milestonePct)}%`
+                                        ? (hasRangeCap
+                                            ? `血${floorPct}%~${row.upperBoundFlooredPct}%`
+                                            : `达 ${floorPct ?? Math.floor(row.milestonePct)}%`)
                                         : missingBecauseTop3Only
                                           ? '未入前3'
                                           : floorPct !== null && (row.effectiveDamage > 0 || hasServerTotals)
@@ -782,18 +804,24 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                     const barColor = solo
                       ? chart.series[idx % chart.series.length]
                       : (seatColorBySeat.get(op.seat) ?? (idx === 0 ? chart.ochre : chart.blue));
+                    const unresolvedDiyMidstream = missingOpeningRoster && !op.charId && isUnresolvedDiyOperatorName(op.name);
+                    const opNameTitle = unresolvedDiyMidstream
+                      ? `${op.name}（本局从 ${earliestObservedRound ? `R${earliestObservedRound}` : '中途'} 接入，错过了开局编队包 down 300，协议后续仅下发槽位号，无法还原他人自选外援具体干员）`
+                      : op.name;
                     return (
                       <div key={op.key} className="d-boss-op-row" data-top={idx === 0}>
                         <span className="d-tele-rank">#{String(idx + 1).padStart(2, '0')}</span>
                         <CompactOperatorBadge name={op.name} charId={op.charId} size={24} />
                         <span className="d-boss-op-name">
-                          <strong title={op.name}>{op.name}</strong>
+                          <strong title={opNameTitle}>{op.name}</strong>
                           {!solo && (() => {
                             const ownerLabel = seatDisplayText(op.seat, report);
                             return (
-                              <small title={ownerLabel}>
+                              <small title={unresolvedDiyMidstream ? opNameTitle : ownerLabel}>
                                 <em className="d-seat-dot" style={{ background: barColor }} />
-                                <span className="d-boss-op-owner">{ownerLabel}</span>
+                                <span className="d-boss-op-owner">
+                                  {ownerLabel}{unresolvedDiyMidstream ? ' · 中途缺编队表' : ''}
+                                </span>
                               </small>
                             );
                           })()}

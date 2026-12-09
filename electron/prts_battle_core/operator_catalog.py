@@ -415,7 +415,11 @@ def resolve_chess_identifier(
             char_id = _lookup_diy_char_in_slots(chess_id, squad_slots)
             if not char_id and fallback_squad_slots:
                 char_id = _lookup_diy_char_in_slots(chess_id, fallback_squad_slots)
-        name = resolve_operator_name(char_id) if char_id else (str(entry.get("name") or "") or chess_id)
+        name = (
+            resolve_operator_name(char_id)
+            if char_id
+            else (format_diy_placeholder(chess_id) or str(entry.get("name") or "") or chess_id)
+        )
         return {
             "identifier": identifier,
             "chess_id": chess_id,

@@ -210,6 +210,21 @@ class Analyzer:
                     }
                     self._record_event(conn, key, msg.message_id, partial_event, recovered=recovered, timestamp=timestamp)
                     continue
+                if direction == 'down' and msg.message_id == 300 and exc.roster:
+                    # 即使重连 300 帧在场景尾部触发 WireError，也先抢救已完整解出的 roster（昵称/自选外援编队表/模式/禁选）
+                    roster = exc.roster
+                    if roster.get('players'):
+                        conn.model.set_players(roster['players'])
+                    if roster.get('stage_id') and not conn.model.stage_id:
+                        conn.model.stage_id = str(roster['stage_id'])
+                    if roster.get('mode_id') and not conn.model.battle_config.get('mode_id'):
+                        conn.model.battle_config = {
+                            k: roster[k] for k in ('mode_id', 'boss_id', 'hidden_boss_id') if k in roster
+                        }
+                    if roster.get('banned_bonds') and not conn.model.banned_bonds:
+                        conn.model.banned_bonds = tuple(dict.fromkeys(roster['banned_bonds']))
+                    if roster.get('squads') or roster.get('banned_units'):
+                        conn.model.set_roster_squads(roster.get('squads'), roster.get('banned_units'))
                 self.parse_errors += 1
                 error_key = f'{direction} {msg.message_id}'
                 previous = self.parse_error_details.pop(error_key, None)

@@ -2144,9 +2144,9 @@ test('Phase 2 10Hz boss_live_hp + 2v2 dual half-field attribution: 4-alive lock,
   assert.match(liveHtml4, /异侧余血上限/);
   assert.match(liveHtml4, /实测 · 血13%/);
   assert.match(liveHtml4, /上报 · 血21%/);
-  assert.match(liveHtml4, /单卡 · 血≥53%/);
-  assert.match(liveHtml4, /未归因 11\.2%/);
-  assert.match(liveHtml4, /已记录 88\.8% · 已击破/);
+  assert.match(liveHtml4, /单卡 · 血53%~65%/);
+  assert.match(liveHtml4, /1·4席待拆 11\.2%/);
+  assert.match(liveHtml4, /已拆分 88\.8% · 已击破/);
 
   // 3. Case B (Screenshot 3 style 3-alive game): Seat 1 eliminated R10 -> sole alive Seat 4 gets 100% exact attribution, unattributedHp === 0
   const threeAlive = readBattleReport({
@@ -2571,4 +2571,169 @@ test('readBattleReport parses prep states, prep_pace, prep_reminders, bond_stack
     onPreview: () => {},
   }));
   assert.doesNotMatch(soloHtml, /data-testid="prep-pace-panel"/);
+});
+
+test('2v2 R14 milestone bounds, roundLineups DIY calibration, mergeSameMatch squad preservation, and midstream UX cues', async () => {
+  const { computeBossAttribution, buildBossHpBarLayout } = await import('./bossAttribution');
+  const { BattleReportTelemetry } = await import('./BattleReportTelemetry');
+
+  // 1. 2v2 R14 with 20%/50% opposite-half-field milestones & 0.9725 coverage -> tight upper-bound intervals + "1·4席待拆 15.4%"
+  const midstreamReport = readBattleReport({
+    capture: { match: 901, round: 15, self: 2 },
+    battle_config: { catalog_version: 'V3_1_1' },
+    players: { 1: '', 2: '', 3: '', 4: '' },
+    defeated_boss_rounds: [14, 15],
+    lineups: {
+      4: {
+        seat: 4,
+        round: 15,
+        deployed: [
+          { inst_id: 1359, identifier: 302, chess_id: 'chess_char_5_diy3_b', char_id: '', name: 'chess_char_5_diy3_b', tier: 5, is_golden: true },
+        ],
+        bench: [],
+      },
+    },
+    round_lineups: {
+      14: {
+        4: {
+          shop_level: 5,
+          deployed: [
+            { name: 'chess_char_5_diy3_b', char_id: '', tier: 5, is_golden: true, equip_names: [] },
+          ],
+          bench: ['chess_char_5_diy3_a'],
+          active_bonds: [],
+        },
+      },
+    },
+    rounds: {
+      3: { phase: 'prep' },
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 13_894_650,
+        boss_live_hp: 0,
+        boss_dealt_hp: 13_894_650,
+        boss_plan: {
+          id: 'boss_13',
+          group_sizes: [
+            { group: 1, players: 2, seats: [1, 4] },
+            { group: 2, players: 2, seats: [2, 3] },
+          ],
+        },
+        boss_group_coverage: { 1: 0, 2: 0.9725 },
+        boss_percent: { 1: 20, 4: 50 },
+        boss_uplink: { 2: 1_524_553, 3: 509_774 },
+        boss_official: [
+          { player: 4, identifier: 302, damage: 5_105_229 },
+          { player: 4, identifier: 128, char_id: 'char_1019_siege2', operator_name: '维娜·维多利亚', damage: 1_224_056 },
+          { player: 2, identifier: 23, char_id: 'char_129_bluep', operator_name: '蓝毒', damage: 1_130_228 },
+        ],
+      },
+    },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'protocol_wire',
+      coverage: 'protocol',
+      team_total_damage: 13_894_650,
+      logic_seconds: 60,
+      operators: [
+        { char_id: 'slot_302', name: '自选外援（5本#3）', seat: 4, total_damage: 5_105_229, hits: 1 },
+        { char_id: 'char_1019_siege2', name: '维娜·维多利亚', seat: 4, total_damage: 1_224_056, hits: 1 },
+        { char_id: 'char_129_bluep', name: '蓝毒', seat: 2, total_damage: 1_130_228, hits: 1 },
+      ],
+    },
+  });
+
+  // Raw chess_char_5_diy3_b in roundLineups must format cleanly to 自选外援（5本#3）
+  assert.equal(midstreamReport.roundLineups?.[14]?.[4]?.deployed[0]?.name, '自选外援（5本#3）');
+  assert.equal(midstreamReport.roundLineups?.[14]?.[4]?.bench[0], '自选外援（5本#3）');
+
+  // Tight upper-bound intervals & half-field split label on R14
+  const r14 = midstreamReport.rounds.find(r => r.number === 14)!;
+  const attr = computeBossAttribution({ report: midstreamReport, round: r14, roundNo: 14, selfSeat: 2 });
+  const seat1 = attr.seats.find(s => s.seat === 1)!;
+  const seat4 = attr.seats.find(s => s.seat === 4)!;
+  assert.equal(seat1.flooredBossHpPct, 20);
+  assert.equal(seat1.upperBoundDamage, 4_912_998);
+  assert.equal(seat1.upperBoundFlooredPct, 35);
+  assert.equal(seat4.flooredBossHpPct, 50);
+  assert.equal(seat4.upperBoundDamage, 9_081_393);
+  assert.equal(seat4.upperBoundFlooredPct, 65);
+  const hpBar = buildBossHpBarLayout(attr)!;
+  assert.equal(hpBar.unattributedIsHalfFieldSplit, true);
+  assert.equal(hpBar.unattributedSegmentLabel, '1·4席待拆 15.4%');
+  assert.equal(hpBar.headerRightText, '已拆分 84.6% · 已击破');
+
+  // BossDamage & BattleReportTelemetry render half-field split, ranges, midstream DIY cue, and 非榜单/异侧
+  const bossHtml = renderToStaticMarkup(createElement(BossDamage, {
+    report: midstreamReport, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
+  }));
+  assert.match(bossHtml, /1·4席待拆 15\.4%/);
+  assert.match(bossHtml, /已拆分 84\.6% · 已击破/);
+  assert.match(bossHtml, /血20%~35%/);
+  assert.match(bossHtml, /血50%~65%/);
+  assert.match(bossHtml, /中途缺编队表/);
+
+  const teleHtml = renderToStaticMarkup(createElement(BattleReportTelemetry, { report: midstreamReport }));
+  assert.match(teleHtml, /非榜单\/异侧/);
+  assert.doesNotMatch(teleHtml, /未归因\/其余/);
+  assert.match(teleHtml, /中途缺编队表/);
+
+  // 2. mergeSameMatch preserves opening squad & mode when a later snapshot arrives without squad, re-resolving DIY everywhere including roundLineups
+  const openingSnap = readBattleReport({
+    capture: { match: 902, round: 1, self: 2 },
+    players: { 1: '甲', 2: '乙', 3: '丙', 4: '丁' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_13', catalog_version: 'V3_1_1' },
+    lineups: {
+      4: {
+        seat: 4,
+        round: 1,
+        squad: [{ chess_id: 'chess_char_5_diy3_a', char_id: 'char_1050_chen3', name: '赤刃明霄陈', bonds: [], is_banned: false }],
+        deployed: [],
+        bench: [],
+      },
+    },
+    rounds: { 1: { phase: 'prep' } },
+  });
+  const laterWithoutSquad = readBattleReport({
+    capture: { match: 902, round: 14, self: 2 },
+    battle_config: { catalog_version: 'V3_1_1' },
+    players: { 1: '', 2: '', 3: '', 4: '' },
+    lineups: {
+      4: {
+        seat: 4,
+        round: 14,
+        deployed: [
+          { inst_id: 1359, identifier: 302, chess_id: 'chess_char_5_diy3_b', char_id: '', name: '自选外援（5本#3）', tier: 5, is_golden: true },
+        ],
+        bench: [],
+      },
+    },
+    round_lineups: {
+      14: {
+        4: {
+          shop_level: 5,
+          deployed: [{ name: '自选外援（5本#3）', char_id: '', tier: 5, is_golden: true, equip_names: [] }],
+          bench: ['chess_char_5_diy3_a'],
+          active_bonds: [],
+        },
+      },
+    },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_official: [{ player: 4, identifier: 302, damage: 5_105_229 }],
+      },
+    },
+  });
+  const st1 = updateLiveReport({ history: [] }, openingSnap, 1, 1000);
+  const st2 = updateLiveReport(st1, laterWithoutSquad, 1, 2000);
+  const merged = st2.live!.report;
+  assert.equal(merged.mode, 'mode_multi_abyss');
+  assert.equal(merged.lineups[4]?.squad?.[0]?.charId, 'char_1050_chen3');
+  assert.equal(merged.lineups[4]?.deployed[0]?.charId, 'char_1050_chen3');
+  assert.equal(merged.lineups[4]?.deployed[0]?.name, '赤刃明霄陈');
+  assert.equal(merged.rounds.find(r => r.number === 14)?.bossOfficial[0]?.operatorName, '赤刃明霄陈');
+  assert.equal(merged.roundLineups?.[14]?.[4]?.deployed[0]?.name, '赤刃明霄陈');
+  assert.equal(merged.roundLineups?.[14]?.[4]?.bench[0], '赤刃明霄陈');
 });

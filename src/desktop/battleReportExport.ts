@@ -223,7 +223,9 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         eliminatedRound,
         residualKind: null as 'exact' | 'cap' | null,
         residualValue: null as number | null,
-        fromHalfField: false,
+        fromHalfField: s.fromHalfField,
+        upperBoundDamage: s.upperBoundDamage,
+        upperBoundFlooredPct: s.upperBoundFlooredPct,
         flooredBossHpPct: s.flooredBossHpPct,
         rawBossPercent: s.rawBossPercent,
       };
@@ -237,7 +239,9 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         eliminatedRound,
         residualKind: null as 'exact' | 'cap' | null,
         residualValue: null as number | null,
-        fromHalfField: false,
+        fromHalfField: s.fromHalfField,
+        upperBoundDamage: s.upperBoundDamage,
+        upperBoundFlooredPct: s.upperBoundFlooredPct,
         flooredBossHpPct: s.flooredBossHpPct,
         rawBossPercent: s.rawBossPercent,
       };
@@ -330,6 +334,13 @@ function describeBoss(row: BattleRound, report: BattleReport) {
             ? (s.damage.value / total!.value) * 100
             : null);
       const hpPctInt = eliminatedNonParticipant ? null : s.flooredBossHpPct;
+      const upperPctInt = !eliminatedNonParticipant
+        && 'upperBoundFlooredPct' in s
+        && typeof s.upperBoundFlooredPct === 'number'
+        && hpPctInt !== null
+        && s.upperBoundFlooredPct > hpPctInt
+        ? s.upperBoundFlooredPct
+        : null;
       const shareText = allowTeamShare
         ? (share === null ? '—' : `${ratio.format(share)}%`)
         : s.residualKind === 'exact' && hpPctInt !== null
@@ -337,7 +348,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
           : s.residualKind === 'cap'
             ? (s.fromHalfField ? '异侧余血上限' : '余血上限')
             : hpPctInt !== null && (s.damage !== undefined || s.rawBossPercent !== undefined)
-              ? `血${s.lowerBound ? '≥' : ''}${hpPctInt}%`
+              ? (upperPctInt !== null ? `血${hpPctInt}%~${upperPctInt}%` : `血${s.lowerBound ? '≥' : ''}${hpPctInt}%`)
               : '—';
       const showHpNote = !eliminatedNonParticipant
         && hpPctInt !== null
@@ -346,7 +357,9 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         ...s,
         share,
         shareText,
-        hpShare: showHpNote ? `${s.lowerBound ? '≥' : ''}${hpPctInt}%` : null,
+        hpShare: showHpNote
+          ? (upperPctInt !== null ? `${hpPctInt}%~${upperPctInt}%` : `${s.lowerBound ? '≥' : ''}${hpPctInt}%`)
+          : null,
       };
     }),
   };

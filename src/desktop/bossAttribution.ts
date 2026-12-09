@@ -265,6 +265,10 @@ export interface BossSeatAttribution {
   residualValue: number | null;
   /** True when residualKind came from 2v2 half-field subtraction */
   fromHalfField: boolean;
+  /** Mathematically guaranteed upper-bound damage when confined by 2v2 half-field subtraction */
+  upperBoundDamage: number | null;
+  /** Floored Boss HP percentage corresponding to upperBoundDamage (exact max in-game integer %) */
+  upperBoundFlooredPct: number | null;
   /** Raw float percentage of bossMaxHp (0..100) */
   bossHpPct: number | null;
   /** Official IEEE-754 float32 floored integer percentage of bossMaxHp (0..100) */
@@ -356,6 +360,10 @@ export interface BossHpBarLayout {
   attributedWidthPct: number;
   unattributedWidthPct: number;
   unattributedPctText: string;
+  /** True when the entire unattributed gap is confined inside the 2v2 opposite half-field */
+  unattributedIsHalfFieldSplit: boolean;
+  /** Unified segment label (e.g. "1·4席待拆 15.4%" when 2v2 half-field locked, else "未归因 15.4%") */
+  unattributedSegmentLabel: string;
   remainPct: number;
   remainPctText: string;
   dealtPct: number;
@@ -586,6 +594,8 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
         residualKind: null,
         residualValue: null,
         fromHalfField: false,
+        upperBoundDamage: null,
+        upperBoundFlooredPct: null,
         bossHpPct: null,
         flooredBossHpPct: null,
         displayPct: 0,
@@ -643,6 +653,8 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
       residualKind: null,
       residualValue: null,
       fromHalfField: false,
+      upperBoundDamage: null,
+      upperBoundFlooredPct: null,
       bossHpPct: null,
       flooredBossHpPct: null,
       displayPct: 0,
@@ -770,6 +782,14 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
             candidate.residualKind = 'cap';
             candidate.residualValue = otherGroupResidual;
             candidate.fromHalfField = true;
+            candidate.upperBoundDamage = bossMaxHp && bossMaxHp > 0
+              ? Math.min(bossMaxHp, otherGroupResidual)
+              : otherGroupResidual;
+          } else if (candidate.effectiveDamage > 0 && candidate.isLowerBound && otherGroupResidual > 0) {
+            // 2v2 半场不等式：seat_actual <= otherGroupTotal - other_floors = seat_floor + otherGroupResidual
+            const rawCap = candidate.effectiveDamage + otherGroupResidual;
+            candidate.upperBoundDamage = bossMaxHp && bossMaxHp > 0 ? Math.min(bossMaxHp, rawCap) : rawCap;
+            candidate.fromHalfField = true;
           }
         }
       }
@@ -854,6 +874,7 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
     if (row.eliminated) {
       row.bossHpPct = null;
       row.flooredBossHpPct = null;
+      row.upperBoundFlooredPct = null;
       row.teamSharePct = 0;
       row.displayPct = 0;
       row.belowThreshold = false;
@@ -868,6 +889,9 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
       : (!bossMaxHp && row.effectiveDamage <= 0 && (row.rawBossPercent ?? 0) > 0 ? row.rawBossPercent : null);
 
     row.flooredBossHpPct = computeFlooredBossHpPct(row.effectiveDamage, bossMaxHp, milestoneProtectionPct);
+    row.upperBoundFlooredPct = row.upperBoundDamage !== null && row.upperBoundDamage > 0
+      ? computeFlooredBossHpPct(row.upperBoundDamage, bossMaxHp)
+      : null;
     row.bossHpPct = bossMaxHp && bossMaxHp > 0 && row.effectiveDamage > 0
       ? Math.min(100, (row.effectiveDamage * 100) / bossMaxHp)
       : (row.sourceKind === 'milestone' ? row.milestonePct : (row.effectiveDamage <= 0 && row.rawBossPercent !== undefined ? row.rawBossPercent : null));
@@ -1004,10 +1028,26 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
     : 0;
   const unattributedPctText = unattributedTenths > 0 ? pctOneDecimalFmt.format(unattributedTenths / 10) : '0';
 
+  const unattributedIsHalfFieldSplit = Boolean(
+    unattributedWidthPct > 0
+    && attr.halfFieldSummary
+    && attr.halfFieldSummary.otherGroupSeats.length >= 2
+    && attr.halfFieldSummary.otherGroupResidual > 0
+    && attr.unattributedHp <= attr.halfFieldSummary.otherGroupResidual + 1,
+  );
+  const otherSeatsTag = attr.halfFieldSummary
+    ? `${attr.halfFieldSummary.otherGroupSeats.join('·')}席`
+    : '异侧';
+  const unattributedSegmentLabel = unattributedIsHalfFieldSplit
+    ? `${otherSeatsTag}待拆 ${unattributedPctText}%`
+    : `未归因 ${unattributedPctText}%`;
+
   const headerRightText = attr.defeated
     ? (attributedPct >= 99.5 && attr.unattributedHp <= 0
         ? '100% · 已击破'
-        : `已记录 ${attributedPctText}% · 已击破`)
+        : unattributedIsHalfFieldSplit
+          ? `已拆分 ${attributedPctText}% · 已击破`
+          : `已记录 ${attributedPctText}% · 已击破`)
     : `已削血 ${dealtPctText}% · 剩余 ${remainPctText}%`;
 
   return {
@@ -1018,6 +1058,8 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
     attributedWidthPct,
     unattributedWidthPct,
     unattributedPctText,
+    unattributedIsHalfFieldSplit,
+    unattributedSegmentLabel,
     remainPct,
     remainPctText,
     dealtPct,

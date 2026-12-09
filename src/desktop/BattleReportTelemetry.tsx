@@ -8,6 +8,8 @@ import { formatModuleBadgeLabel, resolveUniequipModule } from '../data/uniequipM
 import {
   decodePiecePosition,
   defaultBossRound,
+  hasOpeningSquadRoster,
+  isUnresolvedDiyOperatorName,
   mapStageIdToBattlefieldId,
   reportLeader,
   REPORT_SEATS,
@@ -795,17 +797,18 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
   );
 }
 
-function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstream = false, chart }: {
+function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstream = false, isProtocolPartial = false, chart }: {
   operators: OperatorTelemetry[];
   totalDamage: number;
   shareDenom?: number;
   metric: TelemetryMetricMode;
   midstream?: boolean;
+  isProtocolPartial?: boolean;
   chart: ThemeChartPalette;
 }) {
   if (totalDamage <= 0 || !operators.length) return null;
   const hasChannels = metric === 'damage' && operators.some(o => o.physical > 0 || o.arts > 0 || o.trueDamage > 0 || o.elemental > 0);
-  const slices: { label: string; value: number; color: string }[] = [];
+  const slices: { label: string; value: number; color: string; title?: string }[] = [];
 
   if (hasChannels) {
     const phys = operators.reduce((s, o) => s + o.physical, 0);
@@ -828,10 +831,17 @@ function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstrea
       if (val > 0) slices.push({ label: op.name, value: val, color: chart.series[idx % chart.series.length] });
     });
     const rest = operators.slice(5).reduce((s, o) => s + (metric === 'healing' ? o.healing : o.totalDamage), 0);
-    if (rest > 0) slices.push({ label: '其余干员', value: rest, color: chart.slate });
+    if (rest > 0) slices.push({ label: '其余干员', value: rest, color: chart.slateLight });
     const slicedSum = slices.reduce((s, x) => s + x.value, 0);
     if (metric === 'damage' && shareDenom && shareDenom > slicedSum) {
-      slices.push({ label: '未归因/其余', value: shareDenom - slicedSum, color: chart.slate });
+      slices.push({
+        label: isProtocolPartial ? '非榜单/异侧' : '未归因/其余',
+        value: shareDenom - slicedSum,
+        color: chart.slate,
+        title: isProtocolPartial
+          ? '多人首领协议仅广播全局单卡前3与同半场明细，异侧第4名及以下干员与非单卡伤害汇总于此'
+          : undefined,
+      });
     }
   }
 
@@ -889,7 +899,7 @@ function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstrea
           {slices.map(sl => {
             const pct = (sl.value / sum) * 100;
             return (
-              <li key={sl.label}>
+              <li key={sl.label} title={sl.title}>
                 <i style={{ background: sl.color }} />
                 <span className="d-donut-name">{sl.label}</span>
                 <span className="d-donut-mini-bar" aria-hidden="true">
@@ -1506,6 +1516,8 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
         ? Math.max(0, displayBossMaxHp - serverBossDamageTotal)
         : (pool?.boss ? pool.boss.hp : (pool?.liveHp ?? 0));
   const bossBarUnknownRemain = Boolean(isProtocolBossBar && !isBossDefeated && !hasServerBossTotals && !hasLiveBossHp);
+  const missingOpeningRoster = !hasOpeningSquadRoster(report) && !report.mode;
+  const earliestObservedRound = report.rounds.length ? Math.min(...report.rounds.map(r => r.number)) : null;
 
   return (
     <div className="d-tele-shell">
@@ -1649,7 +1661,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
       {visibleOps.length > 0 && (
         <div className="d-tele-charts-grid">
           <DpsAreaChart timeline={timeline} operators={visibleOps} avgDps={chartAvgDps} chart={chart} />
-          <CompositionDonut operators={visibleOps} totalDamage={totalMetricSum} shareDenom={operatorShareDenom} metric={metric} midstream={midstream} chart={chart} />
+          <CompositionDonut operators={visibleOps} totalDamage={totalMetricSum} shareDenom={operatorShareDenom} metric={metric} midstream={midstream} isProtocolPartial={isCoopBossProtocolTele} chart={chart} />
         </div>
       )}
 
@@ -1716,6 +1728,12 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
               const summonPct = op.totalDamage > 0 && op.summonDamage > 0
                 ? Math.round((op.summonDamage / op.totalDamage) * 100)
                 : 0;
+              const unresolvedDiyMidstream = missingOpeningRoster
+                && (!op.charId || /^slot_\d+$/.test(op.charId))
+                && isUnresolvedDiyOperatorName(op.name);
+              const opTitle = unresolvedDiyMidstream
+                ? `${op.name}（本局从 ${earliestObservedRound ? `R${earliestObservedRound}` : '中途'} 接入，错过了开局编队包 down 300，协议后续仅下发槽位号，无法还原他人自选外援具体干员；整局从开局抓包可自动还原）`
+                : op.name;
 
               return (
                 <div key={rowKey} className="d-tele-item" data-expanded={expanded}>
@@ -1729,11 +1747,12 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
                     <CompactOperatorBadge name={op.name} charId={op.charId} size={30} />
                     <span className="d-tele-ident">
                       <strong>
-                        <span className="d-op-name-clip" title={op.name}>{op.name}</span>
+                        <span className="d-op-name-clip" title={opTitle}>{op.name}</span>
                         {op.onField && <i className="d-tele-onfield" title="当前在场" />}
                       </strong>
-                      <small>
+                      <small title={unresolvedDiyMidstream ? opTitle : undefined}>
                         {!solo && op.seat ? `${seatDisplayText(op.seat, report)} · ` : ''}
+                        {unresolvedDiyMidstream ? '中途缺编队表 · ' : ''}
                         {summonPct > 0 ? `召唤物 ${summonPct}%` : op.hits ? `有效记录 ${op.hits} 次` : '参战干员'}
                       </small>
                     </span>

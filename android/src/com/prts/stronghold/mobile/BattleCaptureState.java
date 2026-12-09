@@ -1213,22 +1213,26 @@ final class BattleCaptureState {
         if (chessId == null || chessId.isEmpty()) return "";
         String base = stripChessGrade(chessId);
         List<StrongholdWireDecoder.SquadSlot> own = squadSlotsBySeat.get(seat);
+        String bannedFallback = "";
         if (own != null) {
             for (StrongholdWireDecoder.SquadSlot s : own) {
                 if (!s.charId.isEmpty() && (chessId.equals(s.chessId) || base.equals(stripChessGrade(s.chessId)))) {
-                    return s.charId;
+                    if (!s.isBanned) return s.charId;
+                    if (bannedFallback.isEmpty()) bannedFallback = s.charId;
                 }
             }
+            if (!bannedFallback.isEmpty()) return bannedFallback;
         }
         for (Map.Entry<Integer, List<StrongholdWireDecoder.SquadSlot>> entry : squadSlotsBySeat.entrySet()) {
             if (entry.getKey() == seat || entry.getValue() == null) continue;
             for (StrongholdWireDecoder.SquadSlot s : entry.getValue()) {
                 if (!s.charId.isEmpty() && (chessId.equals(s.chessId) || base.equals(stripChessGrade(s.chessId)))) {
-                    return s.charId;
+                    if (!s.isBanned) return s.charId;
+                    if (bannedFallback.isEmpty()) bannedFallback = s.charId;
                 }
             }
         }
-        return "";
+        return bannedFallback;
     }
 
     private static StrongholdWireDecoder.SquadSlot matchOwnSquadSlot(int seat, String charId, String chessId, String name) {

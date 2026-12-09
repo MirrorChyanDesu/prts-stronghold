@@ -290,6 +290,7 @@ export function LiteCockpitView({
       barScale,
       unattributedHp,
       unattributedWidthPct,
+      halfFieldSummary: attr.halfFieldSummary,
       topOps,
     };
   }, [bossRoundNo, report, solo]);
@@ -673,7 +674,14 @@ export function LiteCockpitView({
                           width: `${Math.max(2, bossData.unattributedWidthPct)}%`,
                           background: 'repeating-linear-gradient(-45deg, rgba(148, 163, 184, 0.28) 0 4px, rgba(148, 163, 184, 0.1) 4px 8px)',
                         }}
-                        title={`未归因余血 ${formatTelemetryTotal(bossData.unattributedHp)}`}
+                        title={
+                          bossData.halfFieldSummary
+                          && bossData.halfFieldSummary.otherGroupSeats.length >= 2
+                          && bossData.halfFieldSummary.otherGroupResidual > 0
+                          && bossData.unattributedHp <= bossData.halfFieldSummary.otherGroupResidual + 1
+                            ? `${bossData.halfFieldSummary.otherGroupSeats.join('·')}席待拆余血 ${formatTelemetryTotal(bossData.unattributedHp)}`
+                            : `未归因余血 ${formatTelemetryTotal(bossData.unattributedHp)}`
+                        }
                       />
                     )}
                   </div>

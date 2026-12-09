@@ -849,7 +849,8 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
           const u = object(item);
           if (!u) return [];
           const charId = text(u.char_id ?? u.charId);
-          const name = text(u.name) || (charId ? resolveOperatorNameFromCatalog(charId) : '') || charId;
+          const rawName = text(u.name) || (charId ? resolveOperatorNameFromCatalog(charId) : '') || charId;
+          const name = (!charId ? formatDiyPlaceholder(rawName) : '') || rawName;
           if (!name && !charId) return [];
           const tier = Math.trunc(number(u.tier) ?? 0);
           const position = typeof u.position === 'number' && Number.isFinite(u.position)
@@ -876,7 +877,10 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
           }];
         });
         const bench = array(sObj.bench)
-          .map(b => (typeof b === 'string' ? b.trim() : text(object(b)?.name).trim()))
+          .map(b => {
+            const rawBench = typeof b === 'string' ? b.trim() : text(object(b)?.name).trim();
+            return rawBench ? (formatDiyPlaceholder(rawBench) || rawBench) : '';
+          })
           .filter(Boolean);
         const activeBonds: CompactRoundActiveBond[] = array(sObj.active_bonds ?? sObj.activeBonds).flatMap(item => {
           const b = object(item);
@@ -1011,6 +1015,16 @@ const DIY_CHESS_NAME_RE = /^chess_char_(\d+)_diy(\d+)(?:_[ab])?$/i;
 export function formatDiyPlaceholder(chessId: string): string {
   const m = DIY_CHESS_NAME_RE.exec(chessId.trim());
   return m ? `自选外援（${m[1]}本#${m[2]}）` : '';
+}
+
+export function isUnresolvedDiyOperatorName(name: string): boolean {
+  const clean = name.trim();
+  return /^自选外援（\d+本#\d+）$/.test(clean) || DIY_CHESS_NAME_RE.test(clean);
+}
+
+export function hasOpeningSquadRoster(report: BattleReport | null | undefined): boolean {
+  if (!report) return false;
+  return REPORT_SEATS.some(s => (report.lineups[s]?.squad?.length ?? 0) > 0);
 }
 
 const isPlaceholderOperatorName = (name: string) =>
@@ -1220,6 +1234,8 @@ function extractUnresolvedDiyBase(charId: string, name: string, identifier?: num
   }
   const chessMatch = /^(chess_char_\d+_diy\d+)(?:_[ab])?$/i.exec(name) || /^(chess_char_\d+_diy\d+)(?:_[ab])?$/i.exec(charId);
   if (chessMatch) return chessMatch[1].toLowerCase();
+  const zhDiyMatch = /^自选外援（(\d+)本#(\d+)）$/.exec(name.trim());
+  if (zhDiyMatch) return `chess_char_${zhDiyMatch[1]}_diy${zhDiyMatch[2]}`;
   return null;
 }
 
@@ -1372,6 +1388,71 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
     return hit ? { charId: hit.charId, name: hit.name } : null;
   };
 
+  const repairRoundLineups = (
+    raw: Record<number, Record<number, CompactRoundSeatLineup>> | undefined,
+  ): Record<number, Record<number, CompactRoundSeatLineup>> | undefined => {
+    if (!raw || !Object.keys(raw).length) return raw;
+    let anyRlChanged = false;
+    const nextRl: Record<number, Record<number, CompactRoundSeatLineup>> = {};
+    for (const [rKey, seatMap] of Object.entries(raw)) {
+      const rNo = Number(rKey);
+      let seatMapChanged = false;
+      const nextSeatMap: Record<number, CompactRoundSeatLineup> = {};
+      for (const [sKey, entry] of Object.entries(seatMap)) {
+        const seatNo = Number(sKey);
+        let entryChanged = false;
+        const deployed = entry.deployed.map(u => {
+          if (u.charId && !isPlaceholderOperatorName(u.name)) return u;
+          const base = extractUnresolvedDiyBase(u.charId, u.name);
+          if (!base) return u;
+          const resolved = lookup(seatNo, base);
+          if (resolved) {
+            entryChanged = true;
+            return { ...u, charId: resolved.charId, name: resolved.name };
+          }
+          const placeholder = formatDiyPlaceholder(u.name || base);
+          if (placeholder && placeholder !== u.name) {
+            entryChanged = true;
+            return { ...u, name: placeholder };
+          }
+          return u;
+        });
+        const bench = entry.bench.map(bName => {
+          const base = extractUnresolvedDiyBase('', bName);
+          if (!base) return bName;
+          const resolved = lookup(seatNo, base);
+          if (resolved) {
+            entryChanged = true;
+            return resolved.name;
+          }
+          const placeholder = formatDiyPlaceholder(bName);
+          if (placeholder && placeholder !== bName) {
+            entryChanged = true;
+            return placeholder;
+          }
+          return bName;
+        });
+        if (entryChanged) {
+          seatMapChanged = true;
+          nextSeatMap[seatNo] = { ...entry, deployed, bench };
+        } else {
+          nextSeatMap[seatNo] = entry;
+        }
+      }
+      if (seatMapChanged) {
+        anyRlChanged = true;
+        nextRl[rNo] = nextSeatMap;
+      } else {
+        nextRl[rNo] = seatMap;
+      }
+    }
+    if (anyRlChanged) {
+      changed = true;
+      return nextRl;
+    }
+    return raw;
+  };
+
   if (season !== 'V3_1_1') {
     if (!shared.size) return changed ? { ...report, lineups } : report;
 
@@ -1460,7 +1541,8 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
     };
 
     const telemetry = report.telemetry ? repairLegacyTelemetrySnap(report.telemetry) : null;
-    return changed ? { ...report, rounds, lineups, telemetry } : report;
+    const roundLineups = repairRoundLineups(report.roundLineups);
+    return changed ? { ...report, rounds, lineups, telemetry, ...(roundLineups ? { roundLineups } : {}) } : report;
   }
 
   // --- V3_1_1 Full Idempotent Calibration ---
@@ -1871,6 +1953,7 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
   };
 
   const telemetry = report.telemetry ? calibrateTelemetrySnapV311(report.telemetry) : null;
+  const roundLineups = repairRoundLineups(report.roundLineups);
   if (!changed) return report;
   const nextCatalogVersion = workerOrigin === 'unknown' ? report.catalogVersion : 'V3_1_1';
   return {
@@ -1879,6 +1962,7 @@ export function repairReportDiyOperators(report: BattleReport, options?: ReadBat
     rounds,
     lineups,
     telemetry,
+    ...(roundLineups ? { roundLineups } : {}),
   };
 }
 

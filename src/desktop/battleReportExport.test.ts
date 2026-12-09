@@ -1044,21 +1044,21 @@ test('Phase 1 & 2 export parity: offline HTML matches live BossDamage 100% on 2v
   assert.equal(boss4.seats[2].share, null);
   assert.equal(boss4.seats[2].shareText, '血13%');
   assert.equal(boss4.seats[1].shareText, '血21%');
-  assert.equal(boss4.seats[3].shareText, '血≥53%');
+  assert.equal(boss4.seats[3].shareText, '血53%~65%');
   assert.equal(boss4.seats[0].residualKind, 'cap');
   assert.equal(boss4.seats[0].shareText, '异侧余血上限');
 
-  // Both live BossDamage and offline HTML export render identical header, unattributed stripe, cap, >= lower bound, and half-field note
+  // Both live BossDamage and offline HTML export render identical header, half-field split stripe, cap, >= lower bound, and half-field note
   for (const doc of [liveHtml4, exportHtml4]) {
-    assert.match(doc, /已记录 88\.8% · 已击破/);
+    assert.match(doc, /已拆分 88\.8% · 已击破/);
     assert.match(doc, /data-kind="unattributed"/);
-    assert.match(doc, /未归因 11\.2%/);
+    assert.match(doc, /1·4席待拆 11\.2%/);
     assert.match(doc, /≤293\.1万/);
     assert.match(doc, /同场实测 \(2·3席\) 916\.4万/);
     assert.match(doc, /异侧合计 \(1·4席\) 1,712\.2万/);
     assert.match(doc, /≥53%/);
   }
-  assert.match(exportHtml4, /占 Boss 血量：2号 21% · 3号 13% · 4号 ≥53%/);
+  assert.match(exportHtml4, /占 Boss 血量：2号 21% · 3号 13% · 4号 53%~65%/);
   assert.match(exportHtml4, /<span class="seg-name">异侧四<\/span><b class="seg-pct">≥53%<\/b>/);
   assert.match(exportHtml4, /class="seg-rem" data-kind="unattributed"/);
   assert.doesNotMatch(exportHtml4, /100% · 已击破/);

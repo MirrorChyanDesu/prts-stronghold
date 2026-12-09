@@ -693,6 +693,40 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
   if (!Object.keys(lineups).length && Object.keys(previous.lineups).length) {
     lineups = previous.lineups;
     changed = true;
+  } else if (Object.keys(previous.lineups).length) {
+    let mergedLineupsChanged = false;
+    const nextLineups = { ...lineups };
+    for (const s of REPORT_SEATS) {
+      const prevLu = previous.lineups[s];
+      const nextLu = nextLineups[s];
+      if (!prevLu) continue;
+      if (!nextLu) {
+        nextLineups[s] = prevLu;
+        mergedLineupsChanged = true;
+      } else if ((!nextLu.squad || nextLu.squad.length === 0) && prevLu.squad && prevLu.squad.length > 0) {
+        // 保留开局 down 300 同步的四席编队表，防止中途重连/新快照覆盖掉自选外援映射
+        nextLineups[s] = { ...nextLu, squad: prevLu.squad };
+        mergedLineupsChanged = true;
+      }
+    }
+    if (mergedLineupsChanged) {
+      lineups = nextLineups;
+      changed = true;
+    }
+  }
+  const mode = incoming.mode || previous.mode;
+  const stageId = incoming.stageId || previous.stageId;
+  const difficulty = incoming.difficulty || previous.difficulty;
+  const boss = incoming.boss || previous.boss;
+  const hiddenBoss = incoming.hiddenBoss || previous.hiddenBoss;
+  if (
+    mode !== incoming.mode
+    || stageId !== incoming.stageId
+    || difficulty !== incoming.difficulty
+    || boss !== incoming.boss
+    || hiddenBoss !== incoming.hiddenBoss
+  ) {
+    changed = true;
   }
   if (shopLevels) {
     let filledShopLevel = false;
@@ -770,6 +804,11 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
   return repairReportDiyOperators({
     ...incoming,
     ...(catalogVersion ? { catalogVersion } : {}),
+    mode,
+    stageId,
+    difficulty,
+    boss,
+    hiddenBoss,
     self,
     selfBySettlement,
     names,

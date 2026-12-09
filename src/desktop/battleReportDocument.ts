@@ -235,7 +235,7 @@ function bossSection(
       }).join('');
       const unattrPct = w.hpBar.unattributedWidthPct;
       const unattrInner = unattrPct >= 10
-        ? `<em>未归因 ${w.hpBar.unattributedPctText}%</em>`
+        ? `<em>${html(w.hpBar.unattributedSegmentLabel)}</em>`
         : unattrPct >= 4.5
           ? `<em>${w.hpBar.unattributedPctText}%</em>`
           : '';
