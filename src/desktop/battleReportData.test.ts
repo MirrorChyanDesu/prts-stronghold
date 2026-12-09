@@ -1120,9 +1120,10 @@ test('Boss milestone 20% upgrades smaller Top-3 card, keeps duplicate official T
     report: r14Defeated, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
   }));
   assert.match(html, /Top 3/, 'Two duplicate 暴躁铁皮 cards in official Top-3 must not collapse into Top 2');
-  assert.match(html, /≤211\.9万/, 'Missing seat on defeated partial R14 should show residual HP upper bound');
-  assert.match(html, /未入前3 · 余血上限/);
-  assert.match(html, /未归因 13\.1%/, 'Boss HP segmented bar should show unattributed residual segment');
+  assert.match(html, /已击破 · 含比例分配/, 'Defeated partial R14 distributes residual proportionally across non-exact seats');
+  assert.match(html, /data-split="true"/, 'Proportional split segments render solid + striped dual layer');
+  assert.match(html, /未上榜 \/ 分配伤害补齐/, 'Allocated seat rows appear below real operators');
+  assert.match(html, /分配伤害/);
   assert.match(html, /上报 · 血6%/, 'Teammate uplink should be labeled 上报 with floored Boss HP share instead of misleading 全队');
 });
 
@@ -2015,7 +2016,7 @@ test('readBattleReport preserves attacker=-1 env damage in boss_uplink_rows and 
   assert.match(html, /分场同步总伤/, 'non-self attacker=-1 row is labeled accurately in raw breakdown table');
   assert.match(html, /448,000|44\.8万/, '44.8万 burn/strategist damage must remain visible in raw breakdown');
   assert.match(html, /454\.8万/, 'seat total must never be smaller than merged operator sum + local env damage');
-  assert.match(html, /异侧首领房仅可见服务端单卡前3快照；隐藏关转场不发R14总伤结算，其余输出计入未归因/);
+  assert.match(html, /比例分配/);
   assert.match(html, /同屏首领房本地实测上行伤害/);
 });
 
@@ -2140,13 +2141,17 @@ test('Phase 2 10Hz boss_live_hp + 2v2 dual half-field attribution: 4-alive lock,
   }));
   assert.match(liveHtml4, /同场实测 \(2·3席\) 916\.4万/);
   assert.match(liveHtml4, /异侧合计 \(1·4席\) 1,712\.2万/);
-  assert.match(liveHtml4, /≤293\.1万/);
-  assert.match(liveHtml4, /异侧余血上限/);
+  assert.match(liveHtml4, /异侧按占比分配 293\.1万/);
   assert.match(liveHtml4, /实测 · 血13%/);
   assert.match(liveHtml4, /上报 · 血21%/);
-  assert.match(liveHtml4, /单卡 · 血53%~65%/);
-  assert.match(liveHtml4, /1·4席待拆 11\.2%/);
-  assert.match(liveHtml4, /已拆分 88\.8% · 已击破/);
+  assert.match(liveHtml4, /估63% · 53~65%/);
+  assert.match(liveHtml4, /估1% · ≤11%/);
+  assert.match(liveHtml4, /已击破 · 含比例分配/);
+  assert.match(liveHtml4, /data-split="true"/);
+  assert.match(liveHtml4, /未上榜 \/ 分配伤害补齐/);
+  assert.match(liveHtml4, /4席<\/span>/);
+  assert.match(liveHtml4, /1席<\/span>/);
+  assert.doesNotMatch(liveHtml4, /data-kind="unattributed"/);
 
   // 3. Case B (Screenshot 3 style 3-alive game): Seat 1 eliminated R10 -> sole alive Seat 4 gets 100% exact attribution, unattributedHp === 0
   const threeAlive = readBattleReport({
@@ -2648,7 +2653,7 @@ test('2v2 R14 milestone bounds, roundLineups DIY calibration, mergeSameMatch squ
   assert.equal(midstreamReport.roundLineups?.[14]?.[4]?.deployed[0]?.name, '自选外援（5本#3）');
   assert.equal(midstreamReport.roundLineups?.[14]?.[4]?.bench[0], '自选外援（5本#3）');
 
-  // Tight upper-bound intervals & half-field split label on R14
+  // Tight upper-bound intervals & constrained proportional split on R14
   const r14 = midstreamReport.rounds.find(r => r.number === 14)!;
   const attr = computeBossAttribution({ report: midstreamReport, round: r14, roundNo: 14, selfSeat: 2 });
   const seat1 = attr.seats.find(s => s.seat === 1)!;
@@ -2656,27 +2661,48 @@ test('2v2 R14 milestone bounds, roundLineups DIY calibration, mergeSameMatch squ
   assert.equal(seat1.flooredBossHpPct, 20);
   assert.equal(seat1.upperBoundDamage, 4_912_998);
   assert.equal(seat1.upperBoundFlooredPct, 35);
+  assert.equal(seat1.allocatedDelta, 609_734);
+  assert.equal(seat1.estimatedTotalDamage, 3_388_664);
+  assert.equal(seat1.estimatedFlooredBossHpPct, 24);
   assert.equal(seat4.flooredBossHpPct, 50);
   assert.equal(seat4.upperBoundDamage, 9_081_393);
   assert.equal(seat4.upperBoundFlooredPct, 65);
+  assert.equal(seat4.allocatedDelta, 1_524_334);
+  assert.equal(seat4.estimatedTotalDamage, 8_471_659);
+  assert.equal(seat4.estimatedFlooredBossHpPct, 60);
+  assert.equal(attr.estimatedTeamTotalDamage, 13_894_650);
+  assert.equal(attr.remainingUnattributedHp, 0);
+  assert.equal(attr.allocatedOpRows.length, 2);
+  assert.equal(attr.allocatedOpRows[0].seat, 1);
+  assert.equal(attr.allocatedOpRows[0].damage, 3_388_664);
+  assert.equal(attr.allocatedOpRows[0].label, '分配伤害');
+  assert.equal(attr.allocatedOpRows[1].seat, 4);
+  assert.equal(attr.allocatedOpRows[1].damage, 2_142_374);
   const hpBar = buildBossHpBarLayout(attr)!;
-  assert.equal(hpBar.unattributedIsHalfFieldSplit, true);
-  assert.equal(hpBar.unattributedSegmentLabel, '1·4席待拆 15.4%');
-  assert.equal(hpBar.headerRightText, '已拆分 84.6% · 已击破');
+  assert.equal(hpBar.hasProportionalSplit, true);
+  assert.equal(hpBar.unattributedWidthPct, 0);
+  assert.equal(hpBar.headerRightText, '已击破 · 含比例分配');
 
-  // BossDamage & BattleReportTelemetry render half-field split, ranges, midstream DIY cue, and 非榜单/异侧
+  // BossDamage & BattleReportTelemetry render solid+striped split, ranges, seat-colored allocated rows, midstream DIY cue, and 分配/其余单卡
   const bossHtml = renderToStaticMarkup(createElement(BossDamage, {
     report: midstreamReport, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
   }));
-  assert.match(bossHtml, /1·4席待拆 15\.4%/);
-  assert.match(bossHtml, /已拆分 84\.6% · 已击破/);
-  assert.match(bossHtml, /血20%~35%/);
-  assert.match(bossHtml, /血50%~65%/);
+  assert.match(bossHtml, /已击破 · 含比例分配/);
+  assert.match(bossHtml, /异侧按占比分配 213\.4万/);
+  assert.match(bossHtml, /≈338\.9万/);
+  assert.match(bossHtml, /≈847\.2万/);
+  assert.match(bossHtml, /估24% · 20~35%/);
+  assert.match(bossHtml, /估60% · 50~65%/);
+  assert.match(bossHtml, /未上榜 \/ 分配伤害补齐/);
+  assert.match(bossHtml, /1席<\/span>/);
+  assert.match(bossHtml, /4席<\/span>/);
   assert.match(bossHtml, /中途缺编队表/);
+  assert.doesNotMatch(bossHtml, /data-kind="unattributed"/);
 
   const teleHtml = renderToStaticMarkup(createElement(BattleReportTelemetry, { report: midstreamReport }));
-  assert.match(teleHtml, /非榜单\/异侧/);
+  assert.match(teleHtml, /分配\/其余单卡/);
   assert.doesNotMatch(teleHtml, /未归因\/其余/);
+  assert.match(teleHtml, /未上榜 \/ 分配伤害补齐/);
   assert.match(teleHtml, /中途缺编队表/);
 
   // 2. mergeSameMatch preserves opening squad & mode when a later snapshot arrives without squad, re-resolving DIY everywhere including roundLineups
@@ -2736,4 +2762,192 @@ test('2v2 R14 milestone bounds, roundLineups DIY calibration, mergeSameMatch squ
   assert.equal(merged.rounds.find(r => r.number === 14)?.bossOfficial[0]?.operatorName, '赤刃明霄陈');
   assert.equal(merged.roundLineups?.[14]?.[4]?.deployed[0]?.name, '赤刃明霄陈');
   assert.equal(merged.roundLineups?.[14]?.[4]?.bench[0], '赤刃明霄陈');
+});
+
+test('constrained proportional split strictly obeys untriggered <20% / <50% / <80% milestone ceilings and generates exact R15 remainder rows', async () => {
+  const { computeBossAttribution, buildBossHpBarLayout } = await import('./bossAttribution');
+
+  // Case 1: Seat 1 did NOT trigger 20%, Seat 4 triggered 20% (not 50%); pool = 4,500,000 (45% of 10M)
+  // Without clamping, 1:2 weighting would push Seat 4 to 50% (=5,000,000). Must clamp Seat 4 strictly <50% (<=49%) and spill to Seat 1 (<20%)!
+  const reportLt50 = readBattleReport({
+    capture: { match: 910, round: 14, self: 2 },
+    players: { 1: '一', 2: '二', 3: '三', 4: '四' },
+    battle_config: { mode_id: 'mode_multi_abyss', catalog_version: 'V3_1_1' },
+    defeated_boss_rounds: [14],
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 10_000_000,
+        boss_live_hp: 0,
+        boss_dealt_hp: 10_000_000,
+        boss_plan: {
+          id: 'boss_13',
+          group_sizes: [
+            { group: 1, players: 2, seats: [1, 4] },
+            { group: 2, players: 2, seats: [2, 3] },
+          ],
+        },
+        boss_group_coverage: { 1: 0, 2: 1.0 },
+        boss_percent: { 4: 20 },
+        boss_uplink: { 2: 2_000_000, 3: 1_500_000 },
+        boss_official: [{ player: 4, identifier: 128, char_id: 'char_1019_siege2', operator_name: '维娜·维多利亚', damage: 1_800_000 }],
+      },
+    },
+  });
+  const a1 = computeBossAttribution({ report: reportLt50, round: reportLt50.rounds[0], roundNo: 14, selfSeat: 2 });
+  const s1 = a1.seats.find(s => s.seat === 1)!;
+  const s4 = a1.seats.find(s => s.seat === 4)!;
+  assert.ok((s1.estimatedFlooredBossHpPct ?? 99) < 20, `untriggered <20% seat must stay strictly <20%, got ${s1.estimatedFlooredBossHpPct}%`);
+  assert.ok((s4.estimatedFlooredBossHpPct ?? 99) < 50, `untriggered <50% seat must stay strictly <50%, got ${s4.estimatedFlooredBossHpPct}%`);
+  assert.equal(s1.upperBoundFlooredPct, 19, 'upper bound of <20% seat must tighten to 19%');
+  assert.equal(s4.upperBoundFlooredPct, 49, 'upper bound of <50% seat must tighten to 49%');
+  assert.equal(s1.estimatedTotalDamage + s4.estimatedTotalDamage, 6_500_000, 'opposite half-field sum must remain exact');
+  assert.equal(a1.remainingUnattributedHp, 0);
+
+  // Case 2: Seat 1 did NOT trigger 20% (cap 19.99%), Seat 4 triggered 50% (not 80%, cap 79.99%), opposite total = 9,500,000
+  // Raw 1:5 split would push Seat 4 to 87.5% (>80%!). Must clamp Seat 4 strictly <80% (79%) and overflow to Seat 1 (<20%, 15%)!
+  const reportLt80 = readBattleReport({
+    capture: { match: 911, round: 14, self: 2 },
+    players: { 1: '一', 2: '二', 3: '三', 4: '四' },
+    battle_config: { mode_id: 'mode_multi_abyss', catalog_version: 'V3_1_1' },
+    defeated_boss_rounds: [14],
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 10_000_000,
+        boss_live_hp: 0,
+        boss_dealt_hp: 10_000_000,
+        boss_plan: {
+          id: 'boss_13',
+          group_sizes: [
+            { group: 1, players: 2, seats: [1, 4] },
+            { group: 2, players: 2, seats: [2, 3] },
+          ],
+        },
+        boss_group_coverage: { 1: 0, 2: 1.0 },
+        boss_percent: { 4: 50 },
+        boss_uplink: { 2: 300_000, 3: 200_000 },
+        boss_official: [{ player: 4, identifier: 128, char_id: 'char_1019_siege2', operator_name: '维娜·维多利亚', damage: 4_500_000 }],
+      },
+    },
+  });
+  const a2 = computeBossAttribution({ report: reportLt80, round: reportLt80.rounds[0], roundNo: 14, selfSeat: 2 });
+  const s2_1 = a2.seats.find(s => s.seat === 1)!;
+  const s2_4 = a2.seats.find(s => s.seat === 4)!;
+  assert.ok((s2_1.estimatedFlooredBossHpPct ?? 99) < 20, `Seat 1 must stay <20%, got ${s2_1.estimatedFlooredBossHpPct}%`);
+  assert.ok((s2_4.estimatedFlooredBossHpPct ?? 99) < 80, `Seat 4 must stay <80%, got ${s2_4.estimatedFlooredBossHpPct}%`);
+  assert.equal(s2_4.estimatedFlooredBossHpPct, 79);
+  assert.equal(s2_1.estimatedFlooredBossHpPct, 15);
+  assert.equal(s2_1.estimatedTotalDamage + s2_4.estimatedTotalDamage, 9_500_000);
+
+  // Case 3: Both opposite seats <20% and <50% respectively, yet opposite total = 7,500,000 (75% > 19.99% + 49.99% = 69.98%)
+  // Must NEVER breach either ceiling; excess (~5%) stays honestly in remainingUnattributedHp!
+  const reportOverflow = readBattleReport({
+    capture: { match: 912, round: 14, self: 2 },
+    players: { 1: '一', 2: '二', 3: '三', 4: '四' },
+    battle_config: { mode_id: 'mode_multi_abyss', catalog_version: 'V3_1_1' },
+    defeated_boss_rounds: [14],
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 10_000_000,
+        boss_live_hp: 0,
+        boss_dealt_hp: 10_000_000,
+        boss_plan: {
+          id: 'boss_13',
+          group_sizes: [
+            { group: 1, players: 2, seats: [1, 4] },
+            { group: 2, players: 2, seats: [2, 3] },
+          ],
+        },
+        boss_group_coverage: { 1: 0, 2: 0.9 },
+        boss_percent: { 4: 20 },
+        boss_uplink: { 2: 1_500_000, 3: 1_000_000 },
+        boss_official: [{ player: 4, identifier: 128, char_id: 'char_1019_siege2', operator_name: '维娜·维多利亚', damage: 1_500_000 }],
+      },
+    },
+  });
+  const a3 = computeBossAttribution({ report: reportOverflow, round: reportOverflow.rounds[0], roundNo: 14, selfSeat: 2 });
+  assert.ok((a3.seats.find(s => s.seat === 1)!.estimatedFlooredBossHpPct ?? 99) < 20);
+  assert.ok((a3.seats.find(s => s.seat === 4)!.estimatedFlooredBossHpPct ?? 99) < 50);
+  assert.ok(a3.remainingUnattributedHp > 500_000, 'irreducible excess past milestone ceilings stays honestly unattributed');
+  const bar3 = buildBossHpBarLayout(a3)!;
+  assert.ok(bar3.unattributedWidthPct > 4, 'bar renders residual tail when ceilings cap allocation');
+
+  // Case 3b: Seat 4 has top3 = 18% (<20%, did NOT trigger 20% milestone) & Seat 1 has 0% (<20%);
+  // residual = 17% (opposite total 35%). Unconstrained 18:10 split would push Seat 4 to ~29% (>=20%!).
+  // Must clamp Seat 4 strictly <20% (19%) and spill the overflow to Seat 1 (15%, also <20%).
+  const reportLt20 = readBattleReport({
+    capture: { match: 9125, round: 14, self: 2 },
+    players: { 1: '一', 2: '二', 3: '三', 4: '四' },
+    battle_config: { mode_id: 'mode_multi_abyss', catalog_version: 'V3_1_1' },
+    defeated_boss_rounds: [14],
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 10_000_000,
+        boss_live_hp: 0,
+        boss_dealt_hp: 10_000_000,
+        boss_plan: {
+          id: 'boss_13',
+          group_sizes: [
+            { group: 1, players: 2, seats: [1, 4] },
+            { group: 2, players: 2, seats: [2, 3] },
+          ],
+        },
+        boss_group_coverage: { 1: 0, 2: 1.0 },
+        boss_percent: { 2: 40, 3: 25, 4: 18 },
+        boss_uplink: { 2: 4_000_000, 3: 2_500_000 },
+        boss_official: [{ player: 4, identifier: 128, char_id: 'char_1019_siege2', operator_name: '维娜·维多利亚', damage: 1_800_000 }],
+      },
+    },
+  });
+  const a20 = computeBossAttribution({ report: reportLt20, round: reportLt20.rounds[0], roundNo: 14, selfSeat: 2 });
+  const s20_1 = a20.seats.find(s => s.seat === 1)!;
+  const s20_4 = a20.seats.find(s => s.seat === 4)!;
+  assert.equal(s20_4.estimatedFlooredBossHpPct, 19, 'Seat 4 (<20% milestone) must clamp at 19% instead of breaching 20%');
+  assert.equal(s20_1.estimatedFlooredBossHpPct, 15, 'Overflow must spill to Seat 1 while staying <20%');
+  assert.equal(s20_1.estimatedTotalDamage + s20_4.estimatedTotalDamage, 3_500_000);
+  assert.equal(a20.remainingUnattributedHp, 0);
+
+  // Case 4: R15 exact settlement produces exact (non-estimated) 其余单卡 rows for opposite-field unranked damage
+  const reportR15 = readBattleReport({
+    capture: { match: 913, round: 15, self: 2 },
+    players: { 1: '一', 2: '二', 3: '三', 4: '四' },
+    battle_config: { mode_id: 'mode_multi_abyss', catalog_version: 'V3_1_1' },
+    defeated_boss_rounds: [15],
+    rounds: {
+      15: {
+        phase: 'settle',
+        boss_status: 'settlement',
+        boss_ended: true,
+        boss_hp: 32_999_793,
+        boss_live_hp: 0,
+        boss_dealt_hp: 32_999_793,
+        boss_damage: { 1: 3_576_422, 2: 2_854_324, 3: 815_486, 4: 25_758_292 },
+        boss_uplink: { 1: 3_586_396, 2: 2_854_367 },
+        boss_uplink_rows: [
+          { player: 1, attacker: 101, source: 1, damage: 3_500_000, char_id: 'char_4009_irene', operator_name: '艾丽妮' },
+          { player: 2, attacker: 102, source: 1, damage: 2_800_000, char_id: 'char_129_bluep', operator_name: '蓝毒' },
+        ],
+        boss_official: [
+          { player: 4, identifier: 44, char_id: 'char_1040_blaze2', operator_name: '烛煌', damage: 21_648_005 },
+        ],
+      },
+    },
+  });
+  const a15 = computeBossAttribution({ report: reportR15, round: reportR15.rounds[0], roundNo: 15, selfSeat: 2 });
+  assert.equal(a15.hasProportionalSplit, false);
+  assert.equal(a15.allocatedOpRows.length, 2);
+  assert.equal(a15.allocatedOpRows[0].seat, 4);
+  assert.equal(a15.allocatedOpRows[0].damage, 4_110_287);
+  assert.equal(a15.allocatedOpRows[0].isEstimated, false);
+  assert.equal(a15.allocatedOpRows[0].label, '其余单卡');
+  assert.equal(a15.allocatedOpRows[1].seat, 3);
+  assert.equal(a15.allocatedOpRows[1].damage, 815_486);
+  assert.equal(a15.allocatedOpRows[1].isEstimated, false);
 });

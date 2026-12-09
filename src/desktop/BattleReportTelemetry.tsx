@@ -39,13 +39,16 @@ import { normalizeOperatorName } from './covenantBonds';
 import { useDesktopTheme } from './desktopTheme';
 import {
   buildSmoothSplinePath,
+  contrastInkForHex,
   formatAxisNumber,
   getThemeChartPalette,
   niceTicks,
   PRTS_FONT_NUM,
   PRTS_FONT_SANS,
+  resolveSeatChartColor,
   type ThemeChartPalette,
 } from './prtsChartKit';
+import { computeTelemetryAllocatedRows } from './bossAttribution';
 
 const pctFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const secFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
@@ -835,11 +838,11 @@ function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstrea
     const slicedSum = slices.reduce((s, x) => s + x.value, 0);
     if (metric === 'damage' && shareDenom && shareDenom > slicedSum) {
       slices.push({
-        label: isProtocolPartial ? '非榜单/异侧' : '未归因/其余',
+        label: isProtocolPartial ? '分配/其余单卡' : '未归因/其余',
         value: shareDenom - slicedSum,
         color: chart.slate,
         title: isProtocolPartial
-          ? '多人首领协议仅广播全局单卡前3与同半场明细，异侧第4名及以下干员与非单卡伤害汇总于此'
+          ? '多人首领协议仅广播全局单卡前3与同半场明细，异侧未上榜单卡与比例分配伤害汇总于此（下方排行按席位色块拆列）'
           : undefined,
       });
     }
@@ -1518,6 +1521,16 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
   const bossBarUnknownRemain = Boolean(isProtocolBossBar && !isBossDefeated && !hasServerBossTotals && !hasLiveBossHp);
   const missingOpeningRoster = !hasOpeningSquadRoster(report) && !report.mode;
   const earliestObservedRound = report.rounds.length ? Math.min(...report.rounds.map(r => r.number)) : null;
+  const allocatedRows = metric === 'damage' && activeSnap?.coverage === 'protocol'
+    ? computeTelemetryAllocatedRows({
+        report,
+        selectedRound,
+        seatFilter,
+        shareDenom: operatorShareDenom,
+        resolveOwner: seat => seatDisplayText(seat, report),
+      })
+    : [];
+  const rowMaxPrimary = Math.max(maxPrimary, ...allocatedRows.map(a => a.damage));
 
   return (
     <div className="d-tele-shell">
@@ -1756,7 +1769,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
                         {summonPct > 0 ? `召唤物 ${summonPct}%` : op.hits ? `有效记录 ${op.hits} 次` : '参战干员'}
                       </small>
                     </span>
-                    <SegmentedEnergyBar op={op} maxValue={maxPrimary} metric={metric} rank={index} chart={chart} />
+                    <SegmentedEnergyBar op={op} maxValue={rowMaxPrimary} metric={metric} rank={index} chart={chart} />
                     <span className="d-tele-total">
                       <b>{formatTelemetryTotal(primaryVal, midstream)}</b>
                       <small>{pctFmt.format(share)}%</small>
@@ -1814,6 +1827,60 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
                 </div>
               );
             })}
+            {allocatedRows.length > 0 && (
+              <>
+                <div className="d-boss-alloc-divider is-tele">
+                  <span>未上榜 / 分配伤害补齐</span>
+                  <small>按席位色块归集 · 不占干员排位</small>
+                </div>
+                {allocatedRows.map(alloc => {
+                  const seatColor = resolveSeatChartColor(chart, alloc.seat, alloc.isSelf);
+                  const ink = contrastInkForHex(seatColor);
+                  const ownerLabel = seatDisplayText(alloc.seat, report);
+                  const share = operatorShareDenom > 0 ? (alloc.damage / operatorShareDenom) * 100 : 0;
+                  const barW = Math.max(2.5, (alloc.damage / Math.max(1, rowMaxPrimary)) * 100);
+                  const estRate = durationSec && durationSec > 0 ? alloc.damage / durationSec : null;
+                  const barBg = alloc.isEstimated
+                    ? `repeating-linear-gradient(-45deg, color-mix(in srgb, ${seatColor} 68%, transparent) 0 5px, color-mix(in srgb, ${seatColor} 32%, transparent) 5px 10px)`
+                    : `linear-gradient(90deg, color-mix(in srgb, ${seatColor} 58%, transparent), color-mix(in srgb, ${seatColor} 88%, transparent))`;
+                  return (
+                    <div
+                      key={alloc.key}
+                      className="d-tele-item"
+                      data-allocated="true"
+                      title={`${ownerLabel} · ${alloc.label}（${alloc.sublabel}）：${alloc.isEstimated ? '≈' : ''}${formatTelemetryTotal(alloc.damage)}`}
+                    >
+                      <div className="d-tele-row is-static">
+                        <span className="d-tele-rank">{alloc.isEstimated ? '~' : '+'}</span>
+                        <span
+                          className="d-seat-color-avatar"
+                          style={{ width: 30, height: 30, background: seatColor, color: ink }}
+                          aria-label={`${ownerLabel}色块`}
+                        >
+                          {alloc.seat}席
+                        </span>
+                        <span className="d-tele-ident">
+                          <strong><span className="d-op-name-clip">{alloc.label}</span></strong>
+                          <small>{ownerLabel} · {alloc.sublabel}</small>
+                        </span>
+                        <span className="d-tele-bar-track" aria-hidden="true">
+                          <span className="d-tele-bar-fill" style={{ width: `${barW}%`, background: barBg }} />
+                        </span>
+                        <span className="d-tele-total">
+                          <b>{alloc.isEstimated ? '≈' : ''}{formatTelemetryTotal(alloc.damage)}</b>
+                          <small>{pctFmt.format(share)}%</small>
+                        </span>
+                        <span className="d-tele-rate">
+                          <b>{formatTelemetryRate(estRate)}</b>
+                          <small>{alloc.isEstimated ? '估算 DPS' : '余量 DPS'}</small>
+                        </span>
+                        <span aria-hidden="true" style={{ width: 14 }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
+            )}
           </div>
 
           {activeSnap.stageDevices.length > 0 && (

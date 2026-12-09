@@ -172,6 +172,14 @@ function describeBoss(row: BattleRound, report: BattleReport) {
 
   const seats = attr.seats.map(s => {
     const eliminatedRound = s.eliminated ? s.elimRound : undefined;
+    const splitExtra = {
+      allocatedDelta: s.allocatedDelta,
+      estimatedTotalDamage: s.estimatedTotalDamage,
+      estimatedFlooredBossHpPct: s.estimatedFlooredBossHpPct,
+      isProportionalSplit: s.isProportionalSplit,
+      upperBoundDamage: s.upperBoundDamage,
+      upperBoundFlooredPct: s.upperBoundFlooredPct,
+    };
     if (s.eliminated) {
       return {
         seat: s.seat,
@@ -182,6 +190,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         residualKind: null as 'exact' | 'cap' | null,
         residualValue: null as number | null,
         fromHalfField: false,
+        ...splitExtra,
         flooredBossHpPct: null as number | null,
         rawBossPercent: undefined as number | undefined,
       };
@@ -196,6 +205,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         residualKind: null as 'exact' | 'cap' | null,
         residualValue: null as number | null,
         fromHalfField: false,
+        ...splitExtra,
         flooredBossHpPct: s.flooredBossHpPct,
         rawBossPercent: s.rawBossPercent,
       };
@@ -210,6 +220,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         residualKind: 'exact' as const,
         residualValue: s.residualValue,
         fromHalfField: s.fromHalfField,
+        ...splitExtra,
         flooredBossHpPct: s.flooredBossHpPct,
         rawBossPercent: s.rawBossPercent,
       };
@@ -217,15 +228,14 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     if (s.sourceKind === 'milestone') {
       return {
         seat: s.seat,
-        damage: { value: s.effectiveDamage, quality: 'partial' as const },
-        lowerBound: true,
-        source: '血量占比下限',
+        damage: { value: s.isProportionalSplit ? s.estimatedTotalDamage : s.effectiveDamage, quality: s.isProportionalSplit ? ('estimated' as const) : ('partial' as const) },
+        lowerBound: !s.isProportionalSplit,
+        source: s.isProportionalSplit ? '比例分配估算' : '血量占比下限',
         eliminatedRound,
         residualKind: null as 'exact' | 'cap' | null,
         residualValue: null as number | null,
         fromHalfField: s.fromHalfField,
-        upperBoundDamage: s.upperBoundDamage,
-        upperBoundFlooredPct: s.upperBoundFlooredPct,
+        ...splitExtra,
         flooredBossHpPct: s.flooredBossHpPct,
         rawBossPercent: s.rawBossPercent,
       };
@@ -233,15 +243,14 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     if (s.sourceKind === 'top3') {
       return {
         seat: s.seat,
-        damage: { value: s.effectiveDamage, quality: 'partial' as const },
-        lowerBound: true,
-        source: '榜单明细',
+        damage: { value: s.isProportionalSplit ? s.estimatedTotalDamage : s.effectiveDamage, quality: s.isProportionalSplit ? ('estimated' as const) : ('partial' as const) },
+        lowerBound: !s.isProportionalSplit,
+        source: s.isProportionalSplit ? '比例分配估算' : '榜单明细',
         eliminatedRound,
         residualKind: null as 'exact' | 'cap' | null,
         residualValue: null as number | null,
         fromHalfField: s.fromHalfField,
-        upperBoundDamage: s.upperBoundDamage,
-        upperBoundFlooredPct: s.upperBoundFlooredPct,
+        ...splitExtra,
         flooredBossHpPct: s.flooredBossHpPct,
         rawBossPercent: s.rawBossPercent,
       };
@@ -256,6 +265,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         residualKind: null as 'exact' | 'cap' | null,
         residualValue: null as number | null,
         fromHalfField: false,
+        ...splitExtra,
         flooredBossHpPct: s.flooredBossHpPct,
         rawBossPercent: s.rawBossPercent,
       };
@@ -263,26 +273,28 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     if (s.residualKind === 'cap' && s.residualValue !== null) {
       return {
         seat: s.seat,
-        damage: undefined as LaneMetric,
+        damage: s.isProportionalSplit ? ({ value: s.estimatedTotalDamage, quality: 'estimated' as const } as LaneMetric) : (undefined as LaneMetric),
         lowerBound: false,
-        source: s.fromHalfField ? '异侧余血上限' : '余血上限',
+        source: s.isProportionalSplit ? '比例分配估算' : (s.fromHalfField ? '异侧余血上限' : '余血上限'),
         eliminatedRound,
         residualKind: 'cap' as const,
         residualValue: s.residualValue,
         fromHalfField: s.fromHalfField,
+        ...splitExtra,
         flooredBossHpPct: s.flooredBossHpPct,
         rawBossPercent: s.rawBossPercent,
       };
     }
     return {
       seat: s.seat,
-      damage: undefined as LaneMetric,
+      damage: s.isProportionalSplit ? ({ value: s.estimatedTotalDamage, quality: 'estimated' as const } as LaneMetric) : (undefined as LaneMetric),
       lowerBound: false,
-      source: s.rawBossPercent !== undefined ? '仅血量比例' : '未记录',
+      source: s.isProportionalSplit ? '比例分配估算' : (s.rawBossPercent !== undefined ? '仅血量比例' : '未记录'),
       eliminatedRound,
       residualKind: null as 'exact' | 'cap' | null,
       residualValue: null as number | null,
       fromHalfField: false,
+      ...splitExtra,
       flooredBossHpPct: s.flooredBossHpPct,
       rawBossPercent: s.rawBossPercent,
     };
@@ -293,7 +305,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     .map(s => s.damage);
   const total = sumMetrics(activeSeatDamages);
   const officialSum = opList.reduce((acc, op) => acc + op.damage, 0);
-  const opShareDenom = attr.teamTotalDamage > 0 ? Math.max(attr.teamTotalDamage, officialSum) : officialSum;
+  const opShareDenom = Math.max(attr.teamTotalDamage, attr.estimatedTeamTotalDamage, officialSum);
   const operators = opList.slice(0, 8).map(op => {
     const share = opShareDenom > 0 ? (op.damage / opShareDenom) * 100 : 0;
     return {
@@ -301,6 +313,20 @@ function describeBoss(row: BattleRound, report: BattleReport) {
       seat: op.seat,
       damage: op.damage,
       damageText: formatTelemetryTotal(op.damage),
+      share,
+      shareText: `${ratio.format(share)}%`,
+    };
+  });
+  const allocatedOperators = attr.allocatedOpRows.map(alloc => {
+    const share = opShareDenom > 0 ? (alloc.damage / opShareDenom) * 100 : 0;
+    return {
+      seat: alloc.seat,
+      label: alloc.label,
+      sublabel: alloc.sublabel,
+      isEstimated: alloc.isEstimated,
+      kind: alloc.kind,
+      damage: alloc.damage,
+      damageText: `${alloc.isEstimated ? '≈' : ''}${formatTelemetryTotal(alloc.damage)}`,
       share,
       shareText: `${ratio.format(share)}%`,
     };
@@ -318,6 +344,8 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     bossHp: estBossHp ?? null,
     bossRemainHp: attr.bossRemainHp,
     unattributedHp: attr.unattributedHp,
+    remainingUnattributedHp: attr.remainingUnattributedHp,
+    hasProportionalSplit: attr.hasProportionalSplit,
     hasServerTotals: attr.hasServerTotals,
     allSeatsExact: attr.allSeatsExact,
     halfFieldSummary: attr.halfFieldSummary,
@@ -326,6 +354,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     defeated: attr.defeated,
     totalOperators: opList.length,
     operators,
+    allocatedOperators,
     seats: seats.map(s => {
       const eliminatedNonParticipant = s.eliminatedRound !== undefined && !s.damage;
       const share = allowTeamShare && s.damage
@@ -334,31 +363,40 @@ function describeBoss(row: BattleRound, report: BattleReport) {
             ? (s.damage.value / total!.value) * 100
             : null);
       const hpPctInt = eliminatedNonParticipant ? null : s.flooredBossHpPct;
+      const estPctInt = eliminatedNonParticipant ? null : s.estimatedFlooredBossHpPct;
       const upperPctInt = !eliminatedNonParticipant
-        && 'upperBoundFlooredPct' in s
         && typeof s.upperBoundFlooredPct === 'number'
-        && hpPctInt !== null
-        && s.upperBoundFlooredPct > hpPctInt
+        && s.upperBoundFlooredPct > (hpPctInt ?? -1)
         ? s.upperBoundFlooredPct
         : null;
       const shareText = allowTeamShare
         ? (share === null ? '—' : `${ratio.format(share)}%`)
-        : s.residualKind === 'exact' && hpPctInt !== null
-          ? `${s.fromHalfField ? '跨场推算' : '余血推算'} · 血${hpPctInt}%`
-          : s.residualKind === 'cap'
-            ? (s.fromHalfField ? '异侧余血上限' : '余血上限')
-            : hpPctInt !== null && (s.damage !== undefined || s.rawBossPercent !== undefined)
-              ? (upperPctInt !== null ? `血${hpPctInt}%~${upperPctInt}%` : `血${s.lowerBound ? '≥' : ''}${hpPctInt}%`)
-              : '—';
+        : s.isProportionalSplit && estPctInt !== null
+          ? (upperPctInt !== null && hpPctInt !== null && hpPctInt > 0
+              ? `估${estPctInt}% · ${hpPctInt}~${upperPctInt}%`
+              : upperPctInt !== null
+                ? `估${estPctInt}% · ≤${upperPctInt}%`
+                : `比例分配 · 血${estPctInt}%`)
+          : s.residualKind === 'exact' && hpPctInt !== null
+            ? `${s.fromHalfField ? '跨场推算' : '余血推算'} · 血${hpPctInt}%`
+            : s.residualKind === 'cap'
+              ? (s.fromHalfField ? '异侧余血上限' : '余血上限')
+              : hpPctInt !== null && (s.damage !== undefined || s.rawBossPercent !== undefined)
+                ? (upperPctInt !== null ? `血${hpPctInt}%~${upperPctInt}%` : `血${s.lowerBound ? '≥' : ''}${hpPctInt}%`)
+                : '—';
       const showHpNote = !eliminatedNonParticipant
-        && hpPctInt !== null
-        && (s.rawBossPercent !== undefined || (s.damage !== undefined && s.damage.value > 0));
+        && (estPctInt !== null || hpPctInt !== null)
+        && (s.isProportionalSplit || s.rawBossPercent !== undefined || (s.damage !== undefined && s.damage.value > 0));
       return {
         ...s,
         share,
         shareText,
         hpShare: showHpNote
-          ? (upperPctInt !== null ? `${hpPctInt}%~${upperPctInt}%` : `${s.lowerBound ? '≥' : ''}${hpPctInt}%`)
+          ? (s.isProportionalSplit && estPctInt !== null
+              ? `≈${estPctInt}%`
+              : upperPctInt !== null && hpPctInt !== null
+                ? `${hpPctInt}%~${upperPctInt}%`
+                : `${s.lowerBound ? '≥' : ''}${hpPctInt}%`)
           : null,
       };
     }),

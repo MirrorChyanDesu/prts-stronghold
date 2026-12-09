@@ -273,6 +273,16 @@ export interface BossSeatAttribution {
   bossHpPct: number | null;
   /** Official IEEE-754 float32 floored integer percentage of bossMaxHp (0..100) */
   flooredBossHpPct: number | null;
+  /** Unattributed/half-field residual allocated to this seat by constrained proportional split (0 for exact seats) */
+  allocatedDelta: number;
+  /** effectiveDamage + allocatedDelta (equals effectiveDamage when exact or no split occurred) */
+  estimatedTotalDamage: number;
+  /** Raw float percentage of estimatedTotalDamage over bossMaxHp (0..100) */
+  estimatedBossHpPct: number | null;
+  /** Official IEEE-754 float32 floored integer percentage of estimatedTotalDamage (never exceeds untriggered milestone ceiling) */
+  estimatedFlooredBossHpPct: number | null;
+  /** True when allocatedDelta > 0 */
+  isProportionalSplit: boolean;
   /** Display integer percentage: flooredBossHpPct when bossMaxHp > 0 or milestone, else Math.floor(teamSharePct) */
   displayPct: number;
   /** Share of attributed team total (0..100) */
@@ -298,7 +308,24 @@ export interface BossHalfFieldSummary {
   otherGroupObserved: number;
   otherGroupTotal: number;
   otherGroupResidual: number;
+  otherGroupAllocated: number;
   otherSingleExact: boolean;
+}
+
+export interface BossAllocatedOpRow {
+  key: string;
+  seat: number;
+  owner?: string;
+  isSelf: boolean;
+  damage: number;
+  /** True when seat total includes constrained proportional split estimation */
+  isEstimated: boolean;
+  /** 'allocated' = contains proportional split residual; 'unranked' = exact seat total minus ranked operators */
+  kind: 'allocated' | 'unranked';
+  label: string;
+  sublabel: string;
+  bossHpPct: number | null;
+  share: number;
 }
 
 export interface BossAttributionInput {
@@ -328,8 +355,17 @@ export interface BossAttributionResult {
   hasAuthoritativeBossHp: boolean;
   authoritativeDealtHp: number | null;
   attributedTotalDamage: number;
+  /** Total damage across all seats after constrained proportional allocation */
+  estimatedTeamTotalDamage: number;
+  /** Total damage allocated by constrained proportional split */
+  allocatedTotalDamage: number;
+  /** True when at least one seat received constrained proportional allocation */
+  hasProportionalSplit: boolean;
   teamTotalDamage: number;
+  /** Raw unattributed HP before proportional allocation */
   unattributedHp: number;
+  /** Remaining unattributed HP after constrained proportional allocation (0 when fully allocated) */
+  remainingUnattributedHp: number;
   bossDealtPct: number | null;
   bossRemainPct: number | null;
   countdownSec: number | null;
@@ -340,13 +376,21 @@ export interface BossAttributionResult {
   seats: BossSeatAttribution[];
   halfFieldSummary: BossHalfFieldSummary | null;
   opRows: ReturnType<typeof mergeProtocolBossOperatorRows>;
+  /** Per-seat remainder / allocated-damage rows shown in a dedicated section below ranked real operators */
+  allocatedOpRows: BossAllocatedOpRow[];
 }
 
 export interface BossHpBarSegment {
   seat: number;
   row: BossSeatAttribution;
   truePct: number;
+  /** Total widthPct (confirmedWidthPct + allocatedWidthPct) */
   widthPct: number;
+  /** Solid confirmed / lower-bound widthPct */
+  confirmedWidthPct: number;
+  /** Translucent striped proportional-allocation widthPct */
+  allocatedWidthPct: number;
+  hasAllocatedSplit: boolean;
   labelPct: number;
   labelPctText: string;
   normalizedForDefeat: boolean;
@@ -355,6 +399,7 @@ export interface BossHpBarSegment {
 export interface BossHpBarLayout {
   bossMaxHp: number;
   segments: BossHpBarSegment[];
+  hasProportionalSplit: boolean;
   attributedPct: number;
   attributedPctText: string;
   attributedWidthPct: number;
@@ -598,6 +643,11 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
         upperBoundFlooredPct: null,
         bossHpPct: null,
         flooredBossHpPct: null,
+        allocatedDelta: 0,
+        estimatedTotalDamage: 0,
+        estimatedBossHpPct: null,
+        estimatedFlooredBossHpPct: null,
+        isProportionalSplit: false,
         displayPct: 0,
         teamSharePct: 0,
         rawBossPercent: undefined,
@@ -657,6 +707,11 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
       upperBoundFlooredPct: null,
       bossHpPct: null,
       flooredBossHpPct: null,
+      allocatedDelta: 0,
+      estimatedTotalDamage: effectiveDamage,
+      estimatedBossHpPct: null,
+      estimatedFlooredBossHpPct: null,
+      isProportionalSplit: false,
       displayPct: 0,
       teamSharePct: 0,
       rawBossPercent: p.rawPct,
@@ -805,6 +860,7 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
         otherGroupObserved,
         otherGroupTotal,
         otherGroupResidual,
+        otherGroupAllocated: 0,
         otherSingleExact,
       };
     }
@@ -869,17 +925,206 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
     ),
   );
 
+  // Constrained water-filling proportional split of unattributed/opposite-half-field residual:
+  // - Never contaminates exact local half-field (uplink) or server-settled seats.
+  // - Strictly respects untriggered down-366 milestone ceilings (<20% / <50% / <80%) whenever 366 is reliable.
+  const maxDamageStrictlyBelowMilestone = (maxHp: number, milestonePct: number): number => {
+    let cap = Math.max(0, Math.floor((maxHp * milestonePct) / 100) - 1);
+    while (cap > 0 && (computeFlooredBossHpPct(cap, maxHp) ?? 0) >= milestonePct) {
+      cap -= 1;
+    }
+    return cap;
+  };
+
+  const hasAnyMilestoneSignal = seats.some(s => (s.rawBossPercent ?? 0) > 0);
+  const milestoneStreamConsistent = bossMaxHp !== null && bossMaxHp > 0 && seats.every(s => {
+    if (s.eliminated || s.sourceKind === 'uplink' || s.sourceKind === 'server') return true;
+    const pct = computeFlooredBossHpPct(s.effectiveDamage, bossMaxHp) ?? 0;
+    if (pct >= 80) return (s.rawBossPercent ?? 0) >= 80;
+    if (pct >= 50) return (s.rawBossPercent ?? 0) >= 50;
+    if (pct >= 20) return (s.rawBossPercent ?? 0) >= 20;
+    return true;
+  });
+  const hasReliableMilestoneCeilings = Boolean(
+    bossMaxHp && bossMaxHp > 0
+    && milestoneStreamConsistent
+    && (hasAnyMilestoneSignal || seats.every(s => s.eliminated || (computeFlooredBossHpPct(s.effectiveDamage, bossMaxHp) ?? 0) < 20)),
+  );
+
+  const milestoneCeilingForSeat = (row: BossSeatAttribution): number | null => {
+    if (!hasReliableMilestoneCeilings || !bossMaxHp || bossMaxHp <= 0) return null;
+    const knownPct = Math.max(row.rawBossPercent ?? 0, computeFlooredBossHpPct(row.effectiveDamage, bossMaxHp) ?? 0);
+    if (knownPct < 20 && (row.rawBossPercent === undefined || row.rawBossPercent < 20)) {
+      return maxDamageStrictlyBelowMilestone(bossMaxHp, 20);
+    }
+    if (knownPct < 50 && (row.rawBossPercent === undefined || row.rawBossPercent < 50)) {
+      return maxDamageStrictlyBelowMilestone(bossMaxHp, 50);
+    }
+    if (knownPct < 80 && (row.rawBossPercent === undefined || row.rawBossPercent < 80)) {
+      return maxDamageStrictlyBelowMilestone(bossMaxHp, 80);
+    }
+    return bossMaxHp;
+  };
+
+  // Also tighten upperBoundDamage by milestone ceiling whenever reliable
+  if (hasReliableMilestoneCeilings && bossMaxHp && bossMaxHp > 0) {
+    for (const row of seats) {
+      if (row.eliminated || row.upperBoundDamage === null) continue;
+      const mCeil = milestoneCeilingForSeat(row);
+      if (mCeil !== null && mCeil < row.upperBoundDamage) {
+        row.upperBoundDamage = Math.max(row.effectiveDamage, mCeil);
+        if (row.residualKind === 'cap' && row.residualValue !== null && row.upperBoundDamage < row.residualValue) {
+          row.residualValue = row.upperBoundDamage;
+        }
+      }
+    }
+  }
+
+  let allocatedTotalDamage = 0;
+  const canSplitResidual = Boolean(
+    !solo
+    && !hasServerTotals
+    && unattributedHp > 0
+    && bossMaxHp && bossMaxHp > 0
+    && (hasBreakdown || attributedTotalDamage > 0 || defeated),
+  );
+  if (canSplitResidual && bossMaxHp && bossMaxHp > 0) {
+    let splitPool = 0;
+    let eligibleSeats: BossSeatAttribution[] = [];
+    if (halfFieldSummary && halfFieldSummary.otherGroupResidual > 0) {
+      eligibleSeats = halfFieldSummary.otherGroupSeats
+        .map(s => seatById.get(s))
+        .filter((row): row is BossSeatAttribution => Boolean(row && !row.eliminated));
+      splitPool = Math.min(unattributedHp, halfFieldSummary.otherGroupResidual);
+    } else if (defeated) {
+      eligibleSeats = seats.filter(
+        r => !r.eliminated
+          && r.sourceKind !== 'server'
+          && r.sourceKind !== 'uplink'
+          && r.sourceKind !== 'half_field_exact'
+          && r.sourceKind !== 'residual_exact',
+      );
+      splitPool = unattributedHp;
+    }
+
+    if (splitPool > 0 && eligibleSeats.length > 0) {
+      const capBySeat = new Map<number, number>();
+      for (const s of eligibleSeats) {
+        const mCeil = milestoneCeilingForSeat(s);
+        const upperLimit = mCeil !== null ? Math.min(bossMaxHp, mCeil) : bossMaxHp;
+        capBySeat.set(s.seat, Math.max(0, Math.min(splitPool, upperLimit - s.effectiveDamage)));
+      }
+      const hasPositiveObs = eligibleSeats.some(s => s.effectiveDamage > 0);
+      const weightBySeat = new Map<number, number>();
+      for (const s of eligibleSeats) {
+        const cap = capBySeat.get(s.seat) ?? 0;
+        if (cap <= 0) {
+          weightBySeat.set(s.seat, 0);
+        } else if (s.effectiveDamage > 0) {
+          weightBySeat.set(s.seat, s.effectiveDamage);
+        } else if (hasPositiveObs) {
+          // 0-observation seat under <20% milestone gets midpoint anchor (10% of boss HP, capped by headroom)
+          const zeroAnchor = Math.max(1, Math.min(cap, Math.round(bossMaxHp * 0.1)));
+          weightBySeat.set(s.seat, zeroAnchor);
+        } else {
+          weightBySeat.set(s.seat, 1);
+        }
+      }
+
+      const allocFloat = new Map<number, number>(eligibleSeats.map(s => [s.seat, 0]));
+      let remaining = splitPool;
+      let active = eligibleSeats.filter(s => (capBySeat.get(s.seat) ?? 0) > 0 && (weightBySeat.get(s.seat) ?? 0) > 0);
+      for (let iter = 0; iter < 8 && remaining > 1e-6 && active.length > 0; iter++) {
+        const wSum = active.reduce((acc, s) => acc + (weightBySeat.get(s.seat) ?? 0), 0);
+        if (wSum <= 0) break;
+        let overflow = 0;
+        const nextActive: BossSeatAttribution[] = [];
+        for (const s of active) {
+          const cur = allocFloat.get(s.seat) ?? 0;
+          const cap = capBySeat.get(s.seat) ?? 0;
+          const headroom = Math.max(0, cap - cur);
+          const share = remaining * ((weightBySeat.get(s.seat) ?? 0) / wSum);
+          if (share >= headroom - 1e-6) {
+            allocFloat.set(s.seat, cap);
+            overflow += share - headroom;
+          } else {
+            allocFloat.set(s.seat, cur + share);
+            nextActive.push(s);
+          }
+        }
+        remaining = overflow;
+        active = nextActive;
+      }
+
+      // Integer reconciliation: preserve exact total without breaching any seat cap
+      const maxAllocatable = Math.min(
+        splitPool,
+        eligibleSeats.reduce((acc, s) => acc + (capBySeat.get(s.seat) ?? 0), 0),
+      );
+      const allocInt = new Map<number, number>();
+      let intSum = 0;
+      for (const s of eligibleSeats) {
+        const cap = capBySeat.get(s.seat) ?? 0;
+        const val = Math.min(cap, Math.max(0, Math.floor(allocFloat.get(s.seat) ?? 0)));
+        allocInt.set(s.seat, val);
+        intSum += val;
+      }
+      let diff = maxAllocatable - intSum;
+      if (diff > 0) {
+        const byFrac = [...eligibleSeats]
+          .filter(s => (allocInt.get(s.seat) ?? 0) < (capBySeat.get(s.seat) ?? 0))
+          .sort((a, b) =>
+            ((allocFloat.get(b.seat) ?? 0) - (allocInt.get(b.seat) ?? 0))
+            - ((allocFloat.get(a.seat) ?? 0) - (allocInt.get(a.seat) ?? 0))
+            || a.seat - b.seat,
+          );
+        for (const s of byFrac) {
+          if (diff <= 0) break;
+          const cur = allocInt.get(s.seat) ?? 0;
+          const cap = capBySeat.get(s.seat) ?? 0;
+          const add = Math.min(diff, cap - cur);
+          if (add > 0) {
+            allocInt.set(s.seat, cur + add);
+            diff -= add;
+          }
+        }
+      }
+
+      for (const s of eligibleSeats) {
+        const delta = allocInt.get(s.seat) ?? 0;
+        if (delta > 0) {
+          s.allocatedDelta = delta;
+          s.isProportionalSplit = true;
+          allocatedTotalDamage += delta;
+        }
+      }
+      if (halfFieldSummary && allocatedTotalDamage > 0) {
+        halfFieldSummary.otherGroupAllocated = allocatedTotalDamage;
+      }
+    }
+  }
+
+  const remainingUnattributedHp = Math.max(0, unattributedHp - allocatedTotalDamage);
+  const estimatedTeamTotalDamage = attributedTotalDamage + allocatedTotalDamage;
+  const hasProportionalSplit = allocatedTotalDamage > 0;
+
   // Finalize per-seat percentages (strictly floored Boss HP % as primary displayPct)
   for (const row of seats) {
     if (row.eliminated) {
       row.bossHpPct = null;
       row.flooredBossHpPct = null;
       row.upperBoundFlooredPct = null;
+      row.allocatedDelta = 0;
+      row.estimatedTotalDamage = 0;
+      row.estimatedBossHpPct = null;
+      row.estimatedFlooredBossHpPct = null;
+      row.isProportionalSplit = false;
       row.teamSharePct = 0;
       row.displayPct = 0;
       row.belowThreshold = false;
       continue;
     }
+    row.estimatedTotalDamage = row.effectiveDamage + row.allocatedDelta;
     row.teamSharePct = attributedTotalDamage > 0
       ? (row.effectiveDamage * 100) / attributedTotalDamage
       : (row.rawBossPercent ?? 0);
@@ -896,6 +1141,13 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
       ? Math.min(100, (row.effectiveDamage * 100) / bossMaxHp)
       : (row.sourceKind === 'milestone' ? row.milestonePct : (row.effectiveDamage <= 0 && row.rawBossPercent !== undefined ? row.rawBossPercent : null));
 
+    row.estimatedBossHpPct = bossMaxHp && bossMaxHp > 0 && row.estimatedTotalDamage > 0
+      ? Math.min(100, (row.estimatedTotalDamage * 100) / bossMaxHp)
+      : row.bossHpPct;
+    row.estimatedFlooredBossHpPct = row.estimatedTotalDamage > 0
+      ? computeFlooredBossHpPct(row.estimatedTotalDamage, bossMaxHp, row.isProportionalSplit ? null : milestoneProtectionPct)
+      : row.flooredBossHpPct;
+
     row.displayPct = row.flooredBossHpPct !== null
       ? row.flooredBossHpPct
       : Math.max(0, Math.min(100, Math.floor(row.teamSharePct)));
@@ -905,7 +1157,53 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
       && row.effectiveDamage === 0
       && row.directDamage === 0
       && row.milestoneFloor === null
-      && row.residualKind === null;
+      && row.residualKind === null
+      && row.allocatedDelta === 0;
+  }
+
+  // Build per-seat remainder / allocated-damage rows (shown below ranked named operators)
+  const allocatedOpRows: BossAllocatedOpRow[] = [];
+  if (!solo && opRows.length > 0) {
+    const opSumBySeat = new Map<number, number>();
+    for (const op of opRows) {
+      opSumBySeat.set(op.seat, (opSumBySeat.get(op.seat) ?? 0) + op.damage);
+    }
+    const opDenom = Math.max(teamTotalDamage, estimatedTeamTotalDamage, opRows.reduce((s, o) => s + o.damage, 0));
+    const minVisibleRem = Math.max(10_000, Math.round((bossMaxHp ?? 0) * 0.005));
+    const resolveOwner = input.resolveOwner ?? (() => undefined);
+
+    for (const row of seats) {
+      if (row.eliminated) continue;
+      // Local uplink seats already report every operator hit; skip tiny env-only differences unless split applied
+      if (row.sourceKind === 'uplink' && !row.isProportionalSplit) continue;
+      if (row.hasLocalUplink && row.sourceKind === 'server' && (opSumBySeat.get(row.seat) ?? 0) >= row.estimatedTotalDamage * 0.92) {
+        continue;
+      }
+      const rankedSum = opSumBySeat.get(row.seat) ?? 0;
+      const rem = Math.round(row.estimatedTotalDamage - rankedSum);
+      if (rem <= 0) continue;
+      if (!row.isProportionalSplit && rem < minVisibleRem) continue;
+      const isEstimated = row.isProportionalSplit || row.isLowerBound;
+      const kind: 'allocated' | 'unranked' = row.isProportionalSplit ? 'allocated' : 'unranked';
+      const label = kind === 'allocated' ? '分配伤害' : '其余单卡';
+      const sublabel = kind === 'allocated'
+        ? (rankedSum > 0 ? '其余单卡 · 比例分配' : '未上榜单卡 · 比例分配')
+        : (rankedSum > 0 ? '未入前3单卡 · 精确余量' : '未入前3席位 · 精确余量');
+      allocatedOpRows.push({
+        key: `${kind}:${row.seat}`,
+        seat: row.seat,
+        owner: resolveOwner(row.seat),
+        isSelf: row.isSelf,
+        damage: rem,
+        isEstimated,
+        kind,
+        label,
+        sublabel,
+        bossHpPct: bossMaxHp && bossMaxHp > 0 ? Math.min(100, (rem * 100) / bossMaxHp) : null,
+        share: opDenom > 0 ? rem / opDenom : 0,
+      });
+    }
+    allocatedOpRows.sort((a, b) => b.damage - a.damage || a.seat - b.seat);
   }
 
   const effectiveDepletedForPct = authoritativeDealtHp !== null
@@ -935,8 +1233,12 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
     hasAuthoritativeBossHp,
     authoritativeDealtHp,
     attributedTotalDamage,
+    estimatedTeamTotalDamage,
+    allocatedTotalDamage,
+    hasProportionalSplit,
     teamTotalDamage,
     unattributedHp,
+    remainingUnattributedHp,
     bossDealtPct,
     bossRemainPct,
     countdownSec,
@@ -947,6 +1249,7 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
     seats,
     halfFieldSummary,
     opRows,
+    allocatedOpRows,
   };
 }
 
@@ -958,30 +1261,43 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
   if (!bossMaxHp || bossMaxHp <= 0) return null;
 
   const rawSegTotalPct = attr.seats.reduce(
-    (sum, r) => sum + (r.effectiveDamage > 0 ? (r.effectiveDamage / bossMaxHp) * 100 : 0),
+    (sum, r) => sum + (r.estimatedTotalDamage > 0 ? (r.estimatedTotalDamage / bossMaxHp) * 100 : 0),
     0,
   );
   const normalizeDefeatedServer = Boolean(attr.defeated && attr.hasServerTotals && rawSegTotalPct > 0);
   const segScale = rawSegTotalPct > 100 || normalizeDefeatedServer ? 100 / rawSegTotalPct : 1;
 
   const segments: BossHpBarSegment[] = attr.seats
-    .filter(r => r.effectiveDamage > 0)
-    .sort((a, b) => b.effectiveDamage - a.effectiveDamage || a.seat - b.seat)
+    .filter(r => r.estimatedTotalDamage > 0)
+    .sort((a, b) => b.estimatedTotalDamage - a.estimatedTotalDamage || a.seat - b.seat)
     .map(r => {
-      const truePct = (r.effectiveDamage / bossMaxHp) * 100;
-      const widthPct = truePct * segScale;
+      const confirmedTruePct = (r.effectiveDamage / bossMaxHp) * 100;
+      const allocatedTruePct = (r.allocatedDelta / bossMaxHp) * 100;
+      const truePct = confirmedTruePct + allocatedTruePct;
+      const confirmedWidthPct = confirmedTruePct * segScale;
+      const allocatedWidthPct = allocatedTruePct * segScale;
+      const widthPct = confirmedWidthPct + allocatedWidthPct;
+      const hasAllocatedSplit = allocatedWidthPct > 0.01;
       const normalizedForDefeat = normalizeDefeatedServer && rawSegTotalPct < 99.5;
       const labelPct = normalizedForDefeat ? widthPct : truePct;
       const flooredSegPct = normalizedForDefeat
         ? Math.min(100, Math.max(0, Math.floor(widthPct)))
-        : (r.flooredBossHpPct ?? Math.min(100, Math.max(0, Math.floor(truePct))));
+        : hasAllocatedSplit
+          ? (r.estimatedFlooredBossHpPct ?? Math.min(100, Math.max(0, Math.floor(truePct))))
+          : (r.flooredBossHpPct ?? Math.min(100, Math.max(0, Math.floor(truePct))));
+      const labelPctText = hasAllocatedSplit
+        ? `≈${flooredSegPct}%`
+        : `${!normalizedForDefeat && r.isLowerBound ? '≥' : ''}${flooredSegPct}%`;
       return {
         seat: r.seat,
         row: r,
         truePct,
         widthPct,
+        confirmedWidthPct,
+        allocatedWidthPct,
+        hasAllocatedSplit,
         labelPct,
-        labelPctText: `${!normalizedForDefeat && r.isLowerBound ? '≥' : ''}${flooredSegPct}%`,
+        labelPctText,
         normalizedForDefeat,
       };
     });
@@ -990,11 +1306,11 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
   const attributedWidthPct = Math.min(100, segments.reduce((s, seg) => s + seg.widthPct, 0));
 
   let unattributedWidthPct = 0;
-  if (attr.unattributedHp > 0) {
+  if (attr.remainingUnattributedHp > 0) {
     unattributedWidthPct = attr.defeated
       ? Math.max(0, 100 - attributedWidthPct)
-      : Math.min(Math.max(0, 100 - attributedWidthPct), (attr.unattributedHp / bossMaxHp) * 100);
-  } else if (attr.defeated && !normalizeDefeatedServer && attributedWidthPct < 99.9) {
+      : Math.min(Math.max(0, 100 - attributedWidthPct), (attr.remainingUnattributedHp / bossMaxHp) * 100);
+  } else if (attr.defeated && !normalizeDefeatedServer && !attr.hasProportionalSplit && attributedWidthPct < 99.9) {
     unattributedWidthPct = Math.max(0, 100 - attributedWidthPct);
   }
 
@@ -1004,14 +1320,15 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
 
   const dealtPct = attr.authoritativeDealtHp !== null
     ? Math.min(100, (attr.authoritativeDealtHp / bossMaxHp) * 100)
-    : attributedPct;
+    : Math.min(100, (attr.estimatedTeamTotalDamage / bossMaxHp) * 100);
 
   const floorTenths = (pct: number): number => {
     if (!Number.isFinite(pct) || pct <= 0) return 0;
     const clamped = Math.min(100, Math.max(0, pct));
     return Math.floor(clamped * 10 + 1e-7);
   };
-  const attributedTenths = floorTenths(attributedPct);
+  const coveredPct = Math.min(100, (attr.estimatedTeamTotalDamage / bossMaxHp) * 100);
+  const coveredTenths = floorTenths(coveredPct);
   const dealtTenths = floorTenths(dealtPct);
   const attributedPctText = formatFlooredPctOneDecimal(attributedPct);
   const dealtPctText = formatFlooredPctOneDecimal(dealtPct);
@@ -1023,8 +1340,8 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
 
   const unattributedTenths = unattributedWidthPct > 0
     ? (remainTenths > 0
-        ? Math.max(1, 1000 - attributedTenths - remainTenths)
-        : Math.max(1, 1000 - attributedTenths))
+        ? Math.max(1, 1000 - coveredTenths - remainTenths)
+        : Math.max(1, 1000 - coveredTenths))
     : 0;
   const unattributedPctText = unattributedTenths > 0 ? pctOneDecimalFmt.format(unattributedTenths / 10) : '0';
 
@@ -1033,7 +1350,7 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
     && attr.halfFieldSummary
     && attr.halfFieldSummary.otherGroupSeats.length >= 2
     && attr.halfFieldSummary.otherGroupResidual > 0
-    && attr.unattributedHp <= attr.halfFieldSummary.otherGroupResidual + 1,
+    && attr.remainingUnattributedHp <= attr.halfFieldSummary.otherGroupResidual + 1,
   );
   const otherSeatsTag = attr.halfFieldSummary
     ? `${attr.halfFieldSummary.otherGroupSeats.join('·')}席`
@@ -1043,16 +1360,19 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
     : `未归因 ${unattributedPctText}%`;
 
   const headerRightText = attr.defeated
-    ? (attributedPct >= 99.5 && attr.unattributedHp <= 0
-        ? '100% · 已击破'
-        : unattributedIsHalfFieldSplit
-          ? `已拆分 ${attributedPctText}% · 已击破`
-          : `已记录 ${attributedPctText}% · 已击破`)
+    ? (attr.hasProportionalSplit && attr.remainingUnattributedHp <= 0
+        ? '已击破 · 含比例分配'
+        : attributedPct >= 99.5 && attr.remainingUnattributedHp <= 0
+          ? '100% · 已击破'
+          : unattributedIsHalfFieldSplit
+            ? `已拆分 ${attributedPctText}% · 已击破`
+            : `已记录 ${attributedPctText}% · 已击破`)
     : `已削血 ${dealtPctText}% · 剩余 ${remainPctText}%`;
 
   return {
     bossMaxHp,
     segments,
+    hasProportionalSplit: attr.hasProportionalSplit,
     attributedPct,
     attributedPctText,
     attributedWidthPct,
@@ -1087,9 +1407,95 @@ export function formatHalfFieldReconciliationLabel(summary: BossHalfFieldSummary
   const otherText = `${otherTag} (${otherSeats}) ${formatTelemetryTotal(summary.otherGroupTotal)}`;
   const residualText = summary.otherSingleExact
     ? '未归因 0%'
-    : summary.otherGroupResidual > 0
-      ? `异侧未拆分 ${formatTelemetryTotal(summary.otherGroupResidual)}`
-      : '';
+    : summary.otherGroupAllocated > 0 && summary.otherGroupAllocated >= summary.otherGroupResidual
+      ? `异侧按占比分配 ${formatTelemetryTotal(summary.otherGroupAllocated)}`
+      : summary.otherGroupAllocated > 0
+        ? `异侧分配 ${formatTelemetryTotal(summary.otherGroupAllocated)} · 待拆 ${formatTelemetryTotal(summary.otherGroupResidual - summary.otherGroupAllocated)}`
+        : summary.otherGroupResidual > 0
+          ? `异侧未拆分 ${formatTelemetryTotal(summary.otherGroupResidual)}`
+          : '';
   const fullText = [myText, otherText, residualText].filter(Boolean).join(' · ');
   return { myText, otherText, residualText, fullText };
+}
+
+/**
+ * 汇总「伤害统计」页（单回合或全部累计）下各席位的分配伤害 / 其余单卡余量行，与 Boss 伤害面板 100% 同源。
+ */
+export function computeTelemetryAllocatedRows(params: {
+  report: BattleReport | null | undefined;
+  selectedRound: number | 'live';
+  seatFilter: number | 'all';
+  shareDenom: number;
+  resolveOwner?: (seat: number) => string | undefined;
+}): BossAllocatedOpRow[] {
+  const { report, selectedRound, seatFilter, shareDenom, resolveOwner } = params;
+  if (!report || isSoloMode(report.mode)) return [];
+  const targetRounds = selectedRound === 'live'
+    ? report.rounds.filter(r => report.bossRounds.includes(r.number) || hasBossDamage(r))
+    : report.rounds.filter(r => r.number === selectedRound);
+  if (!targetRounds.length) return [];
+
+  const bySeat = new Map<number, {
+    seat: number;
+    damage: number;
+    hasAllocated: boolean;
+    hasUnranked: boolean;
+    rounds: number;
+  }>();
+
+  for (const r of targetRounds) {
+    const attr = computeBossAttribution({
+      report,
+      round: r,
+      roundNo: r.number,
+      solo: false,
+      selfSeat: report.self,
+      resolveOwner,
+    });
+    for (const row of attr.allocatedOpRows) {
+      if (seatFilter !== 'all' && row.seat !== seatFilter) continue;
+      const prev = bySeat.get(row.seat);
+      if (!prev) {
+        bySeat.set(row.seat, {
+          seat: row.seat,
+          damage: row.damage,
+          hasAllocated: row.kind === 'allocated',
+          hasUnranked: row.kind === 'unranked',
+          rounds: 1,
+        });
+      } else {
+        prev.damage += row.damage;
+        if (row.kind === 'allocated') prev.hasAllocated = true;
+        if (row.kind === 'unranked') prev.hasUnranked = true;
+        prev.rounds += 1;
+      }
+    }
+  }
+
+  const out: BossAllocatedOpRow[] = [];
+  for (const agg of bySeat.values()) {
+    if (agg.damage <= 0) continue;
+    const kind: 'allocated' | 'unranked' = agg.hasAllocated ? 'allocated' : 'unranked';
+    const label = kind === 'allocated' ? '分配伤害' : '其余单卡';
+    const sublabel = agg.hasAllocated && agg.hasUnranked
+      ? '含比例分配与结算未入榜余量'
+      : agg.hasAllocated
+        ? '未上榜单卡 · 比例分配'
+        : '未入前3单卡 · 精确余量';
+    out.push({
+      key: `tele-${kind}:${agg.seat}`,
+      seat: agg.seat,
+      owner: resolveOwner ? resolveOwner(agg.seat) : undefined,
+      isSelf: report.self !== null && agg.seat === report.self,
+      damage: agg.damage,
+      isEstimated: agg.hasAllocated,
+      kind,
+      label,
+      sublabel,
+      bossHpPct: null,
+      share: shareDenom > 0 ? agg.damage / shareDenom : 0,
+    });
+  }
+  out.sort((a, b) => b.damage - a.damage || a.seat - b.seat);
+  return out;
 }

@@ -1038,29 +1038,33 @@ test('Phase 1 & 2 export parity: offline HTML matches live BossDamage 100% on 2v
   assert.equal(sum4.players.find(p => p.seat === 3)?.shopLevel, 6);
   assert.equal(sum4.players.find(p => p.seat === 1)?.shopLevel, 5);
 
-  // Partial non-server totals must NOT fabricate misleading local team share
+  // Partial non-server totals must NOT fabricate misleading local team share; 2v2 opposite half-field splits proportionally with ≈ and strict range
   const boss4 = sum4.bosses[0];
   assert.equal(boss4.unattributedHp, 2_930_700);
+  assert.equal(boss4.remainingUnattributedHp, 0);
+  assert.equal(boss4.hasProportionalSplit, true);
   assert.equal(boss4.seats[2].share, null);
   assert.equal(boss4.seats[2].shareText, '血13%');
   assert.equal(boss4.seats[1].shareText, '血21%');
-  assert.equal(boss4.seats[3].shareText, '血53%~65%');
+  assert.equal(boss4.seats[3].shareText, '估63% · 53~65%');
   assert.equal(boss4.seats[0].residualKind, 'cap');
-  assert.equal(boss4.seats[0].shareText, '异侧余血上限');
+  assert.equal(boss4.seats[0].shareText, '估1% · ≤11%');
+  assert.equal(boss4.allocatedOperators.length, 2);
 
-  // Both live BossDamage and offline HTML export render identical header, half-field split stripe, cap, >= lower bound, and half-field note
+  // Both live BossDamage and offline HTML export render identical header, solid+striped dual segments, ≈ totals, seat-colored allocated rows, and half-field note
   for (const doc of [liveHtml4, exportHtml4]) {
-    assert.match(doc, /已拆分 88\.8% · 已击破/);
-    assert.match(doc, /data-kind="unattributed"/);
-    assert.match(doc, /1·4席待拆 11\.2%/);
-    assert.match(doc, /≤293\.1万/);
+    assert.match(doc, /已击破 · 含比例分配/);
+    assert.match(doc, /data-split="true"/);
     assert.match(doc, /同场实测 \(2·3席\) 916\.4万/);
     assert.match(doc, /异侧合计 \(1·4席\) 1,712\.2万/);
-    assert.match(doc, /≥53%/);
+    assert.match(doc, /异侧按占比分配 293\.1万/);
+    assert.match(doc, /≈63%/);
+    assert.match(doc, /未上榜 \/ 分配伤害补齐/);
+    assert.match(doc, /分配伤害/);
+    assert.doesNotMatch(doc, /data-kind="unattributed"/);
   }
-  assert.match(exportHtml4, /占 Boss 血量：2号 21% · 3号 13% · 4号 53%~65%/);
-  assert.match(exportHtml4, /<span class="seg-name">异侧四<\/span><b class="seg-pct">≥53%<\/b>/);
-  assert.match(exportHtml4, /class="seg-rem" data-kind="unattributed"/);
+  assert.match(exportHtml4, /占 Boss 血量：1号 ≈1% · 2号 21% · 3号 13% · 4号 ≈63%/);
+  assert.match(exportHtml4, /<span class="seg-name">异侧四<\/span><b class="seg-pct">≈63%<\/b>/);
   assert.doesNotMatch(exportHtml4, /100% · 已击破/);
 
   // Case B: 3-alive R14 -> sole alive Seat 4 gets exact ≈1,712.2万 (65%), unattributed = 0, no unattributed .seg-rem stripe
@@ -1134,7 +1138,7 @@ test('Phase 1 & 2 export parity: offline HTML matches live BossDamage 100% on 2v
   assert.equal(sumParity.telemetryCoopBossFullDenom, true);
   const htmlParity = renderBattleReportHtml(sumParity, css);
   assert.match(htmlParity, /联机首领战按全队实削血量折算占比/);
-  assert.match(htmlParity, /<span class="seg-name">异侧四<\/span><b class="seg-pct">≥53%<\/b>/);
+  assert.match(htmlParity, /<span class="seg-name">异侧四<\/span><b class="seg-pct">≈63%<\/b>/);
 
   // Mid-fight Boss HP bar anti-rounding: 19.99% floors strictly to 19.9% & complementary remain is 80.1%
   const midFloorSum = summary({

@@ -2326,8 +2326,8 @@ test('P0-2 / P1-1 / P1-2 / P1-5: companion width & prefixes, cap/exact across HU
     onJumpTab: () => {},
   }));
   assert.match(liteHtml, />6本</);
-  assert.match(liteHtml, /data-kind="unattributed"/);
-  assert.match(liteHtml, /title="1·4席待拆余血 394\.9万"/);
+  assert.match(liteHtml, /data-split="true"/);
+  assert.doesNotMatch(liteHtml, /data-kind="unattributed"/);
   const barStart = liteHtml.indexOf('class="lite-boss-bar"');
   const barEnd = liteHtml.indexOf('class="lite-boss-legend"');
   const barSlice = liteHtml.slice(barStart, barEnd);

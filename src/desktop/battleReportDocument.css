@@ -126,8 +126,11 @@ thead th { background:var(--panel-inner); color:var(--muted); font-size:12px; fo
 .boss-hp-head { display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); }
 .boss-hp-head b { color:var(--yellow-hi); font:700 12px var(--mono); }
 .seg-track { display:flex; height:20px; background:var(--panel-inner); border:1px solid var(--line-hi); border-radius:2px; overflow:hidden; }
-.seg-fill { display:flex; align-items:center; justify-content:center; height:100%; border-right:1px solid var(--page); padding:0 4px 1px; overflow:hidden; }
-.seg-fill em { display:inline-flex; align-items:center; justify-content:center; gap:3px; min-width:0; max-width:100%; font:700 10px/1.35 var(--sans); font-style:normal; color:#0b0e13; white-space:nowrap; overflow:hidden; }
+.seg-fill { position:relative; display:flex; align-items:center; justify-content:center; height:100%; border-right:1px solid var(--page); padding:0 4px 1px; overflow:hidden; }
+.seg-fill .seg-solid,.seg-fill .seg-est { position:absolute; top:0; bottom:0; pointer-events:none; }
+.seg-fill .seg-solid { left:0; }
+.seg-fill em { position:relative; z-index:1; display:inline-flex; align-items:center; justify-content:center; gap:3px; min-width:0; max-width:100%; font:700 10px/1.35 var(--sans); font-style:normal; color:#0b0e13; white-space:nowrap; overflow:hidden; }
+.seg-fill[data-split="true"] em { text-shadow:0 1px 2px rgba(0,0,0,.42); }
 .seg-name { min-width:0; flex:0 1 auto; padding-bottom:1px; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .seg-pct { flex-shrink:0; font:700 10px var(--mono); white-space:nowrap; }
 .seg-fill em.is-compact { gap:0; }
@@ -158,6 +161,10 @@ thead th { background:var(--panel-inner); color:var(--muted); font-size:12px; fo
 .boss-ops-head { display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); margin-bottom:2px; }
 .boss-ops-head span { color:var(--text); font-weight:650; }
 .boss-op-row { display:grid; grid-template-columns:2em 24px minmax(5.5em,8.2em) 1fr 4.8em; align-items:center; gap:7px; }
+.boss-op-row.is-allocated { padding:3px 0; }
+.boss-alloc-divider { display:flex; align-items:center; justify-content:space-between; margin-top:4px; padding-top:5px; border-top:1px dashed var(--line-hi); font-size:10.5px; color:var(--muted); }
+.boss-alloc-divider span { font-weight:650; color:var(--text); }
+.seat-color-ico { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:2px; font:800 10px/1 var(--mono); letter-spacing:-.02em; box-shadow:inset 0 0 0 1px rgba(255,255,255,.22); }
 .op-rank { color:var(--muted); font:600 11px var(--mono); }
 .op-ident { display:grid; min-width:0; line-height:1.28; }
 .op-ident b { font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

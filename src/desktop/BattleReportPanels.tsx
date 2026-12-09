@@ -375,6 +375,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
   const bossMaxHp = attr.bossMaxHp;
   const hasServerTotals = attr.hasServerTotals;
   const opBars = attr.opRows;
+  const allocatedOpRows = attr.allocatedOpRows;
   const halfFieldSummary = attr.halfFieldSummary;
   const seatDamages = attr.seats.map(row => ({
     ...row,
@@ -383,17 +384,24 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
     damage: row.directDamage,
   }));
   const attributedTotalDamage = attr.attributedTotalDamage;
+  const displayTeamTotal = attr.hasProportionalSplit ? attr.estimatedTeamTotalDamage : attributedTotalDamage;
   const teamTotalDamage = attr.hasServerTotals || attr.allSeatsExact
     ? attributedTotalDamage
-    : (!defeated && attr.authoritativeDealtHp !== null ? attr.teamTotalDamage : attributedTotalDamage);
-  const unattributedHp = attr.unattributedHp;
+    : attr.hasProportionalSplit
+      ? attr.estimatedTeamTotalDamage
+      : (!defeated && attr.authoritativeDealtHp !== null ? attr.teamTotalDamage : attributedTotalDamage);
+  const unattributedHp = attr.remainingUnattributedHp;
   const bossRemainHp = attr.bossRemainHp;
   const bossDamagePct = attr.bossDealtPct;
   const hpBar = buildBossHpBarLayout(attr);
 
   const opTotal = opBars.reduce((acc, item) => acc + item.damage, 0);
-  const shareDenom = attr.teamTotalDamage > 0 ? Math.max(attr.teamTotalDamage, opTotal) : opTotal;
-  const opMax = Math.max(1, ...opBars.map(item => item.damage));
+  const shareDenom = Math.max(attr.teamTotalDamage, attr.estimatedTeamTotalDamage, opTotal);
+  const opMax = Math.max(
+    1,
+    ...opBars.map(item => item.damage),
+    ...allocatedOpRows.map(item => item.damage),
+  );
   const opScale = niceTicks(opMax, 4);
   const mvpOp = opBars[0] ?? null;
   const hasLiveBossDamage = Boolean(
@@ -430,17 +438,17 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
         return top;
       })()
     : seatDamages
-        .filter(r => r.effectiveDamage > 0)
-        .sort((a, b) => b.effectiveDamage - a.effectiveDamage)
+        .filter(r => r.estimatedTotalDamage > 0)
+        .sort((a, b) => b.estimatedTotalDamage - a.estimatedTotalDamage)
         .map(r => ({
           key: `seat-${r.seat}`,
           label: r.label,
-          value: r.effectiveDamage,
+          value: r.estimatedTotalDamage,
           color: r.color,
         }));
 
-  const activeSeatRows = seatDamages.filter(r => !r.eliminated || r.effectiveDamage > 0);
-  const deadSeatRows = seatDamages.filter(r => r.eliminated && r.effectiveDamage <= 0);
+  const activeSeatRows = seatDamages.filter(r => !r.eliminated || r.estimatedTotalDamage > 0);
+  const deadSeatRows = seatDamages.filter(r => r.eliminated && r.estimatedTotalDamage <= 0);
   const seatColorBySeat = new Map<number, string>(seatDamages.map(r => [r.seat, r.color]));
   const halfFieldDisplay = halfFieldSummary ? formatHalfFieldReconciliationLabel(halfFieldSummary) : null;
   const missingOpeningRoster = Boolean(report && !hasOpeningSquadRoster(report) && !report.mode);
@@ -493,8 +501,8 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
 
             <div className="d-boss-kpi-strip">
               <div className="d-boss-kpi is-primary">
-                <small>{solo ? '累计输出' : (hasServerTotals || attr.allSeatsExact ? '全队输出' : (!defeated && attr.authoritativeDealtHp !== null ? '全队削血' : '已观测输出'))}</small>
-                <b>{formatTelemetryTotal(teamTotalDamage)}</b>
+                <small>{solo ? '累计输出' : (hasServerTotals || attr.allSeatsExact ? '全队输出' : attr.hasProportionalSplit ? '全队估算' : (!defeated && attr.authoritativeDealtHp !== null ? '全队削血' : '已观测输出'))}</small>
+                <b>{attr.hasProportionalSplit && !hasServerTotals && !attr.allSeatsExact ? `≈${formatTelemetryTotal(teamTotalDamage)}` : formatTelemetryTotal(teamTotalDamage)}</b>
               </div>
               {bossMaxHp !== null && (
                 <div className="d-boss-kpi">
@@ -537,19 +545,34 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
               </div>
               <div className="d-boss-seg-track" role="img" aria-label={`首领削血 ${hpBar.dealtPctText}%`}>
                 {hpSegments.map(seg => {
-                  const ink = contrastInkForHex(seg.color);
+                  const solidRatio = seg.widthPct > 0 ? Math.min(100, Math.max(0, (seg.confirmedWidthPct / seg.widthPct) * 100)) : 100;
+                  const estRatio = Math.max(0, 100 - solidRatio);
+                  const ink = seg.hasAllocatedSplit && solidRatio < 35 ? '#f4f7fb' : contrastInkForHex(seg.color);
                   const pctText = seg.labelPctText;
                   const segFloorPct = seg.flooredBossHpPct ?? Math.floor(seg.truePct);
+                  const estFloorPct = seg.estimatedFlooredBossHpPct ?? segFloorPct;
                   const segTitle = seg.normalizedForDefeat
                     ? `${seg.label}: ${formatTelemetryTotal(seg.effectiveDamage)}（占已记录 ${pctText} · 削血 ${segFloorPct}%）`
-                    : `${seg.label}: ${seg.residualKind === 'exact' ? '≈' : seg.isLowerBound ? '≥' : ''}${formatTelemetryTotal(seg.effectiveDamage)}（削血 ${seg.isLowerBound ? '≥' : ''}${segFloorPct}%）`;
+                    : seg.hasAllocatedSplit
+                      ? `${seg.label}: ≈${formatTelemetryTotal(seg.estimatedTotalDamage)}（实心铁证 ${formatTelemetryTotal(seg.effectiveDamage)} + 斜纹比例分配 ${formatTelemetryTotal(seg.allocatedDelta)}，估算削血 ≈${estFloorPct}%${seg.upperBoundFlooredPct !== null ? ` · 区间 ${seg.effectiveDamage > 0 ? `${segFloorPct}%~` : '≤'}${seg.upperBoundFlooredPct}%` : ''}）`
+                      : `${seg.label}: ${seg.residualKind === 'exact' ? '≈' : seg.isLowerBound ? '≥' : ''}${formatTelemetryTotal(seg.effectiveDamage)}（削血 ${seg.isLowerBound ? '≥' : ''}${segFloorPct}%）`;
+                  const estStripeBg = `repeating-linear-gradient(-45deg, color-mix(in srgb, ${seg.color} 56%, var(--rp-track-bg)) 0 5px, color-mix(in srgb, ${seg.color} 24%, var(--rp-track-bg)) 5px 10px)`;
                   return (
                     <span
                       key={seg.seat}
                       className="d-boss-seg-fill"
-                      style={{ width: `${seg.widthPct}%`, background: seg.color }}
+                      data-split={seg.hasAllocatedSplit ? 'true' : undefined}
+                      style={{ width: `${seg.widthPct}%`, background: seg.hasAllocatedSplit ? 'var(--rp-track-bg)' : seg.color }}
                       title={segTitle}
                     >
+                      {seg.hasAllocatedSplit && (
+                        <>
+                          {solidRatio > 0 && (
+                            <i className="d-boss-seg-solid" aria-hidden="true" style={{ width: `${solidRatio}%`, background: seg.color }} />
+                          )}
+                          <i className="d-boss-seg-est" aria-hidden="true" style={{ left: `${solidRatio}%`, width: `${estRatio}%`, background: estStripeBg }} />
+                        </>
+                      )}
                       {seg.widthPct >= 10 ? (
                         <em className="d-boss-seg-label" style={{ color: ink }}>
                           <span className="d-boss-seg-name">{seg.label}</span>
@@ -643,15 +666,15 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                 slices={donutSlices}
                 chart={chart}
                 centerValue={
-                  !useSoloOpDonut && attributedTotalDamage > 0
-                    ? formatTelemetryTotal(attributedTotalDamage)
+                  !useSoloOpDonut && displayTeamTotal > 0
+                    ? `${attr.hasProportionalSplit && !hasServerTotals && !attr.allSeatsExact ? '≈' : ''}${formatTelemetryTotal(displayTeamTotal)}`
                     : defeated ? '100%'
                       : bossDamagePct !== null ? `${leaderDigits.format(bossDamagePct)}%`
                         : formatTelemetryTotal(attributedTotalDamage)
                 }
                 centerSub={
-                  !useSoloOpDonut && attributedTotalDamage > 0
-                    ? (hasServerTotals || attr.allSeatsExact ? '全队输出' : '已观测输出')
+                  !useSoloOpDonut && displayTeamTotal > 0
+                    ? (hasServerTotals || attr.allSeatsExact ? '全队输出' : attr.hasProportionalSplit ? '全队估算' : '已观测输出')
                     : bossDamagePct !== null ? '削血进度' : '累计输出'
                 }
               />
@@ -680,14 +703,18 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                       ? (row.sourceKind === 'uplink' ? (row.isSelf ? '实测' : '上报') : row.sourceKind === 'top3' ? '单卡' : null)
                       : null;
                     const floorPct = row.flooredBossHpPct;
-                    const hasRangeCap = row.upperBoundDamage !== null
+                    const estFloorPct = row.estimatedFlooredBossHpPct;
+                    const hasRangeCap = row.effectiveDamage > 0
+                      && row.upperBoundDamage !== null
                       && row.upperBoundFlooredPct !== null
                       && floorPct !== null
                       && row.upperBoundFlooredPct > floorPct;
                     const lbPrefix = row.isLowerBound && row.residualKind !== 'exact' ? '≥' : '';
                     const seatSourceTitle = belowThreshold
                       ? '伤害未能达到触发要求（存活但尚未触发首领伤害播报门槛）'
-                      : row.residualKind === 'exact' && row.residualValue !== null
+                      : row.isProportionalSplit
+                        ? `按2v2异侧已知占比约束拆分：铁证下限 ${formatTelemetryTotal(row.effectiveDamage)} + 比例分配 ${formatTelemetryTotal(row.allocatedDelta)} = ≈${formatTelemetryTotal(row.estimatedTotalDamage)}${estFloorPct !== null ? `（估 ${estFloorPct}%` : ''}${row.upperBoundDamage !== null && row.upperBoundFlooredPct !== null ? ` · 严格区间 ${row.effectiveDamage > 0 && floorPct !== null ? `${formatTelemetryTotal(row.effectiveDamage)}~${formatTelemetryTotal(row.upperBoundDamage)} / ${floorPct}%~${row.upperBoundFlooredPct}%` : `≤${formatTelemetryTotal(row.upperBoundDamage)} / ≤${row.upperBoundFlooredPct}%`}` : ''}${estFloorPct !== null ? '）' : ''}`
+                        : row.residualKind === 'exact' && row.residualValue !== null
                         ? (row.fromHalfField
                             ? `2v2 跨场单活精确推算：本半场覆盖率完整，对侧仅该席参战，推算伤害 ≈${formatTelemetryTotal(row.residualValue)}`
                             : `首领已击破，其余席位均为全队口径，按剩余血量推算约为 ${formatTelemetryTotal(row.residualValue)}`)
@@ -715,45 +742,56 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                         key={row.seat}
                         className="d-boss-contrib-item"
                         data-self={row.isSelf}
+                        data-estimated={row.isProportionalSplit ? 'true' : undefined}
                         title={seatSourceTitle}
                       >
                         <i style={{ background: row.color }} />
                         <span className="d-boss-contrib-name">{seatName(row.seat, report, perspective)}</span>
-                        <b title={row.damage !== null && row.damage >= 10_000 ? `${row.sourceKind === 'server' ? '精确伤害' : '已观测下限'} ${formatReportNumber(row.damage)}` : undefined}>
-                          {row.residualKind === 'exact' && row.residualValue !== null
-                            ? `≈${formatTelemetryTotal(row.residualValue)}`
-                            : row.damage !== null
-                              ? `${row.sourceKind === 'top3' || (hasServerTotals && row.sourceKind !== 'server') ? '≥' : ''}${formatTelemetryTotal(row.damage)}`
-                              : row.milestoneFloor !== null
-                                ? `≥${formatTelemetryTotal(row.milestoneFloor)}`
-                                : row.residualKind === 'cap' && row.residualValue !== null
-                                  ? `≤${formatTelemetryTotal(row.residualValue)}`
-                                  : '—'}
+                        <b title={row.isProportionalSplit ? seatSourceTitle : (row.damage !== null && row.damage >= 10_000 ? `${row.sourceKind === 'server' ? '精确伤害' : '已观测下限'} ${formatReportNumber(row.damage)}` : undefined)}>
+                          {row.isProportionalSplit
+                            ? `≈${formatTelemetryTotal(row.estimatedTotalDamage)}`
+                            : row.residualKind === 'exact' && row.residualValue !== null
+                              ? `≈${formatTelemetryTotal(row.residualValue)}`
+                              : row.damage !== null
+                                ? `${row.sourceKind === 'top3' || (hasServerTotals && row.sourceKind !== 'server') ? '≥' : ''}${formatTelemetryTotal(row.damage)}`
+                                : row.milestoneFloor !== null
+                                  ? `≥${formatTelemetryTotal(row.milestoneFloor)}`
+                                  : row.residualKind === 'cap' && row.residualValue !== null
+                                    ? `≤${formatTelemetryTotal(row.residualValue)}`
+                                    : '—'}
                         </b>
                         <small title={seatSourceTitle}>
                           {belowThreshold
                             ? '未达触发门槛'
-                            : row.residualKind === 'exact' && floorPct !== null
-                              ? `${row.fromHalfField ? '跨场推算' : '余血推算'} · 血${floorPct}%`
-                              : teamShare !== null
-                                ? (floorPct !== null ? `血${lbPrefix}${floorPct}% · 队 ${leaderDigits.format(teamShare)}%` : `队 ${leaderDigits.format(teamShare)}%`)
-                                : row.residualKind === 'cap'
-                                  ? (row.fromHalfField ? '异侧余血上限' : '未入前3 · 余血上限')
-                                  : partialTag && floorPct !== null
-                                    ? (hasRangeCap
-                                        ? `${partialTag} · 血${floorPct}%~${row.upperBoundFlooredPct}%`
-                                        : `${partialTag} · 血${lbPrefix}${floorPct}%`)
-                                    : partialTag
-                                      ? partialTag
-                                      : row.milestonePct !== null
-                                        ? (hasRangeCap
-                                            ? `血${floorPct}%~${row.upperBoundFlooredPct}%`
-                                            : `达 ${floorPct ?? Math.floor(row.milestonePct)}%`)
-                                        : missingBecauseTop3Only
-                                          ? '未入前3'
-                                          : floorPct !== null && (row.effectiveDamage > 0 || hasServerTotals)
-                                            ? `血${lbPrefix}${floorPct}%`
-                                            : '—'}
+                            : row.isProportionalSplit
+                              ? (estFloorPct !== null && hasRangeCap
+                                  ? `估${estFloorPct}% · ${floorPct}~${row.upperBoundFlooredPct}%`
+                                  : estFloorPct !== null && row.upperBoundFlooredPct !== null && row.effectiveDamage <= 0
+                                    ? `估${estFloorPct}% · ≤${row.upperBoundFlooredPct}%`
+                                    : estFloorPct !== null
+                                      ? `比例分配 · 血${estFloorPct}%`
+                                      : '比例分配')
+                              : row.residualKind === 'exact' && floorPct !== null
+                                ? `${row.fromHalfField ? '跨场推算' : '余血推算'} · 血${floorPct}%`
+                                : teamShare !== null
+                                  ? (floorPct !== null ? `血${lbPrefix}${floorPct}% · 队 ${leaderDigits.format(teamShare)}%` : `队 ${leaderDigits.format(teamShare)}%`)
+                                  : row.residualKind === 'cap'
+                                    ? (row.fromHalfField ? '异侧余血上限' : '未入前3 · 余血上限')
+                                    : partialTag && floorPct !== null
+                                      ? (hasRangeCap
+                                          ? `${partialTag} · 血${floorPct}%~${row.upperBoundFlooredPct}%`
+                                          : `${partialTag} · 血${lbPrefix}${floorPct}%`)
+                                      : partialTag
+                                        ? partialTag
+                                        : row.milestonePct !== null
+                                          ? (hasRangeCap
+                                              ? `血${floorPct}%~${row.upperBoundFlooredPct}%`
+                                              : `达 ${floorPct ?? Math.floor(row.milestonePct)}%`)
+                                          : missingBecauseTop3Only
+                                            ? '未入前3'
+                                            : floorPct !== null && (row.effectiveDamage > 0 || hasServerTotals)
+                                              ? `血${lbPrefix}${floorPct}%`
+                                              : '—'}
                         </small>
                       </div>
                     );
@@ -845,6 +883,60 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                       </div>
                     );
                   })}
+
+                  {allocatedOpRows.length > 0 && (
+                    <>
+                      <div className="d-boss-alloc-divider">
+                        <span>未上榜 / 分配伤害补齐</span>
+                        <small>按席位色块归集 · 不占干员排位</small>
+                      </div>
+                      {allocatedOpRows.map(alloc => {
+                        const pct = shareDenom > 0 ? (alloc.damage / shareDenom) * 100 : 0;
+                        const barW = Math.max(2.5, (alloc.damage / opScale.top) * 100);
+                        const seatColor = seatColorBySeat.get(alloc.seat) ?? resolveSeatChartColor(chart, alloc.seat, alloc.isSelf);
+                        const ink = contrastInkForHex(seatColor);
+                        const ownerLabel = seatDisplayText(alloc.seat, report);
+                        const barBg = alloc.isEstimated
+                          ? `repeating-linear-gradient(-45deg, color-mix(in srgb, ${seatColor} 68%, transparent) 0 5px, color-mix(in srgb, ${seatColor} 32%, transparent) 5px 10px)`
+                          : `linear-gradient(90deg, color-mix(in srgb, ${seatColor} 58%, transparent), color-mix(in srgb, ${seatColor} 88%, transparent))`;
+                        return (
+                          <div
+                            key={alloc.key}
+                            className="d-boss-op-row"
+                            data-allocated="true"
+                            data-estimated={alloc.isEstimated ? 'true' : undefined}
+                            title={`${ownerLabel} · ${alloc.label}（${alloc.sublabel}）：${alloc.isEstimated ? '≈' : ''}${formatTelemetryTotal(alloc.damage)}`}
+                          >
+                            <span className="d-tele-rank">{alloc.isEstimated ? '~' : '+'}</span>
+                            <span
+                              className="d-seat-color-avatar"
+                              style={{ width: 24, height: 24, background: seatColor, color: ink }}
+                              aria-label={`${ownerLabel}色块`}
+                            >
+                              {alloc.seat}席
+                            </span>
+                            <span className="d-boss-op-name">
+                              <strong>{alloc.label}</strong>
+                              <small>
+                                <em className="d-seat-dot" style={{ background: seatColor }} />
+                                <span className="d-boss-op-owner">{ownerLabel} · {alloc.sublabel}</span>
+                              </small>
+                            </span>
+                            <span className="d-boss-grid-track" aria-hidden="true">
+                              {opScale.ticks.slice(1, -1).map(t => (
+                                <s key={t} className="d-grid-vtick" style={{ left: `${(t / opScale.top) * 100}%` }} />
+                              ))}
+                              <i className="d-boss-op-fill" style={{ width: `${barW}%`, background: barBg }} />
+                            </span>
+                            <span className="d-boss-op-val">
+                              <b>{alloc.isEstimated ? '≈' : ''}{formatTelemetryTotal(alloc.damage)}</b>
+                              <small>{leaderDigits.format(pct)}%</small>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
 
                   <div className="d-boss-axis-scale" aria-hidden="true">
                     <span /><span /><span />

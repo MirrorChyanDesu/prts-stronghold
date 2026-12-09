@@ -263,18 +263,18 @@ export function LiteCockpitView({
       resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
     });
     const seatDmg = attr.seats.filter(
-      item => !item.eliminated && (item.effectiveDamage > 0 || (item.flooredBossHpPct ?? 0) > 0 || item.residualKind !== null),
+      item => !item.eliminated && (item.estimatedTotalDamage > 0 || (item.flooredBossHpPct ?? 0) > 0 || item.residualKind !== null),
     );
     const barSeats = [...seatDmg]
-      .filter(item => item.effectiveDamage > 0 || (item.flooredBossHpPct ?? 0) > 0)
-      .sort((a, b) => b.effectiveDamage - a.effectiveDamage || a.seat - b.seat);
+      .filter(item => item.estimatedTotalDamage > 0 || (item.flooredBossHpPct ?? 0) > 0)
+      .sort((a, b) => b.estimatedTotalDamage - a.estimatedTotalDamage || a.seat - b.seat);
     const bossMaxHp = attr.bossMaxHp;
     const rawPctSum = bossMaxHp && bossMaxHp > 0
-      ? barSeats.reduce((s, item) => s + (item.effectiveDamage > 0 ? (item.effectiveDamage / bossMaxHp) * 100 : 0), 0)
+      ? barSeats.reduce((s, item) => s + (item.estimatedTotalDamage > 0 ? (item.estimatedTotalDamage / bossMaxHp) * 100 : 0), 0)
       : 0;
     const barScale = rawPctSum > 100 ? 100 / rawPctSum : 1;
     const attributedWidthPct = Math.min(100, rawPctSum * barScale);
-    const unattributedHp = attr.unattributedHp;
+    const unattributedHp = attr.remainingUnattributedHp;
     const unattributedWidthPct = unattributedHp > 0 && bossMaxHp && bossMaxHp > 0
       ? (attr.defeated
           ? Math.max(0, 100 - attributedWidthPct)
@@ -285,7 +285,8 @@ export function LiteCockpitView({
       roundNo: bossRoundNo,
       seatDmg,
       barSeats,
-      totalDmg: attr.attributedTotalDamage,
+      totalDmg: attr.hasProportionalSplit ? attr.estimatedTeamTotalDamage : attr.attributedTotalDamage,
+      hasProportionalSplit: attr.hasProportionalSplit,
       bossMaxHp,
       barScale,
       unattributedHp,
@@ -647,24 +648,43 @@ export function LiteCockpitView({
                   <div className="lite-boss-bar">
                     {bossData.barSeats.map(item => {
                       const widthPct = bossData.bossMaxHp && bossData.bossMaxHp > 0
-                        ? ((item.effectiveDamage / bossData.bossMaxHp) * 100) * bossData.barScale
-                        : (bossData.totalDmg > 0 ? (item.effectiveDamage / bossData.totalDmg) * 100 : item.displayPct);
+                        ? ((item.estimatedTotalDamage / bossData.bossMaxHp) * 100) * bossData.barScale
+                        : (bossData.totalDmg > 0 ? (item.estimatedTotalDamage / bossData.totalDmg) * 100 : item.displayPct);
                       const isSelf = item.seat === report.self;
-                      const dmgText = item.residualKind === 'exact' && item.residualValue !== null
-                        ? `≈${formatTelemetryTotal(item.residualValue)}`
-                        : item.effectiveDamage > 0
-                          ? `${item.isLowerBound ? '≥' : ''}${formatTelemetryTotal(item.effectiveDamage)}`
-                          : (item.flooredBossHpPct !== null && item.flooredBossHpPct > 0 ? `≥${item.flooredBossHpPct}%` : '0');
-                      const pctLabel = `${item.isLowerBound ? '≥' : ''}${item.displayPct}%`;
+                      const seatColor = resolveSeatChartColor(chart, item.seat, isSelf);
+                      const solidRatio = item.isProportionalSplit && item.estimatedTotalDamage > 0
+                        ? Math.min(100, Math.max(0, (item.effectiveDamage / item.estimatedTotalDamage) * 100))
+                        : 100;
+                      const dmgText = item.isProportionalSplit
+                        ? `≈${formatTelemetryTotal(item.estimatedTotalDamage)}`
+                        : item.residualKind === 'exact' && item.residualValue !== null
+                          ? `≈${formatTelemetryTotal(item.residualValue)}`
+                          : item.effectiveDamage > 0
+                            ? `${item.isLowerBound ? '≥' : ''}${formatTelemetryTotal(item.effectiveDamage)}`
+                            : (item.flooredBossHpPct !== null && item.flooredBossHpPct > 0 ? `≥${item.flooredBossHpPct}%` : '0');
+                      const pctLabel = item.isProportionalSplit && item.estimatedFlooredBossHpPct !== null
+                        ? `≈${item.estimatedFlooredBossHpPct}%`
+                        : `${item.isLowerBound ? '≥' : ''}${item.displayPct}%`;
+                      const estBg = `repeating-linear-gradient(-45deg, color-mix(in srgb, ${seatColor} 58%, transparent) 0 4px, color-mix(in srgb, ${seatColor} 24%, transparent) 4px 8px)`;
                       return (
                         <div
                           key={item.seat}
+                          data-split={item.isProportionalSplit ? 'true' : undefined}
                           style={{
+                            position: 'relative',
                             width: `${Math.max(2, widthPct)}%`,
-                            background: resolveSeatChartColor(chart, item.seat, isSelf),
+                            background: item.isProportionalSplit ? 'transparent' : seatColor,
+                            overflow: 'hidden',
                           }}
                           title={`${seatDisplayText(item.seat, report)} ${dmgText} (${pctLabel})`}
-                        />
+                        >
+                          {item.isProportionalSplit && (
+                            <>
+                              {solidRatio > 0 && <span style={{ position: 'absolute', inset: 0, width: `${solidRatio}%`, background: seatColor }} />}
+                              <span style={{ position: 'absolute', top: 0, bottom: 0, left: `${solidRatio}%`, width: `${100 - solidRatio}%`, background: estBg }} />
+                            </>
+                          )}
+                        </div>
                       );
                     })}
                     {bossData.unattributedHp > 0 && bossData.bossMaxHp && bossData.unattributedWidthPct > 0 && (
@@ -689,22 +709,26 @@ export function LiteCockpitView({
                     {bossData.seatDmg.map(item => {
                       const isSelf = item.seat === report.self;
                       const seatColor = resolveSeatChartColor(chart, item.seat, isSelf);
-                      const dmgText = item.residualKind === 'exact' && item.residualValue !== null
-                        ? `≈${formatTelemetryTotal(item.residualValue)}`
-                        : item.effectiveDamage > 0
-                          ? `${item.isLowerBound ? '≥' : ''}${formatTelemetryTotal(item.effectiveDamage)}`
-                          : item.residualKind === 'cap' && item.residualValue !== null
-                            ? `≤${formatTelemetryTotal(item.residualValue)}`
-                            : (item.flooredBossHpPct !== null && item.flooredBossHpPct > 0 ? `≥${item.flooredBossHpPct}%` : '0');
-                      const capPct = item.residualKind === 'cap' && item.residualValue !== null && item.residualValue > 0 && bossData.bossMaxHp
+                      const dmgText = item.isProportionalSplit
+                        ? `≈${formatTelemetryTotal(item.estimatedTotalDamage)}`
+                        : item.residualKind === 'exact' && item.residualValue !== null
+                          ? `≈${formatTelemetryTotal(item.residualValue)}`
+                          : item.effectiveDamage > 0
+                            ? `${item.isLowerBound ? '≥' : ''}${formatTelemetryTotal(item.effectiveDamage)}`
+                            : item.residualKind === 'cap' && item.residualValue !== null
+                              ? `≤${formatTelemetryTotal(item.residualValue)}`
+                              : (item.flooredBossHpPct !== null && item.flooredBossHpPct > 0 ? `≥${item.flooredBossHpPct}%` : '0');
+                      const capPct = !item.isProportionalSplit && item.residualKind === 'cap' && item.residualValue !== null && item.residualValue > 0 && bossData.bossMaxHp
                         ? computeFlooredBossHpPct(item.residualValue, bossData.bossMaxHp)
                         : null;
-                      const pctText = item.effectiveDamage > 0 && bossData.bossMaxHp
-                        ? `${item.isLowerBound ? '≥' : ''}${item.displayPct}%`
-                        : capPct !== null
-                          ? `≤${capPct}%`
-                          : null;
-                      const below20 = !solo && item.effectiveDamage > 0 && item.displayPct > 0 && item.displayPct < 20;
+                      const pctText = item.isProportionalSplit && item.estimatedFlooredBossHpPct !== null
+                        ? `≈${item.estimatedFlooredBossHpPct}%`
+                        : item.effectiveDamage > 0 && bossData.bossMaxHp
+                          ? `${item.isLowerBound ? '≥' : ''}${item.displayPct}%`
+                          : capPct !== null
+                            ? `≤${capPct}%`
+                            : null;
+                      const below20 = !solo && item.estimatedTotalDamage > 0 && (item.estimatedFlooredBossHpPct ?? item.displayPct) > 0 && (item.estimatedFlooredBossHpPct ?? item.displayPct) < 20;
                       return (
                         <span key={item.seat} data-self={isSelf} title={`${seatDisplayText(item.seat, report)} ${dmgText}${pctText ? ` (${pctText})` : ''}`}>
                           <i className="lite-boss-dot" style={{ background: seatColor }} aria-hidden="true" />

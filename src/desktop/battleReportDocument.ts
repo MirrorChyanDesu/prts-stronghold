@@ -224,13 +224,20 @@ function bossSection(
         const rawName = seatNames.get(seg.seat)?.trim() || '';
         const label = rawName && rawName !== '未记录昵称' ? rawName : `${seg.seat}号`;
         const segColor = seatPalette(seg.seat, selfSeat, chart);
-        const ink = contrastInkForHex(segColor);
+        const solidRatio = seg.widthPct > 0 ? Math.min(100, Math.max(0, (seg.confirmedWidthPct / seg.widthPct) * 100)) : 100;
+        const estRatio = Math.max(0, 100 - solidRatio);
+        const ink = seg.hasAllocatedSplit && solidRatio < 35 ? '#f4f7fb' : contrastInkForHex(segColor);
         const pctText = seg.labelPctText;
         const inner = seg.widthPct >= 10
           ? `<em style="color:${ink}"><span class="seg-name">${html(label)}</span><b class="seg-pct">${pctText}</b></em>`
           : seg.widthPct >= 4.5
             ? `<em class="is-compact" style="color:${ink}"><b class="seg-pct">${pctText}</b></em>`
             : '';
+        if (seg.hasAllocatedSplit) {
+          const estStripe = `repeating-linear-gradient(-45deg,color-mix(in srgb,${segColor} 56%,var(--panel-inner)) 0 5px,color-mix(in srgb,${segColor} 24%,var(--panel-inner)) 5px 10px)`;
+          const layers = `${solidRatio > 0 ? `<i class="seg-solid" style="width:${solidRatio.toFixed(2)}%;background:${segColor}"></i>` : ''}<i class="seg-est" style="left:${solidRatio.toFixed(2)}%;width:${estRatio.toFixed(2)}%;background:${estStripe}"></i>`;
+          return `<span class="seg-fill" data-split="true" style="width:${seg.widthPct.toFixed(2)}%" title="${html(label)} ${pctText}">${layers}${inner}</span>`;
+        }
         return `<span class="seg-fill" style="width:${seg.widthPct.toFixed(2)}%;background:${segColor}" title="${html(label)} ${pctText}">${inner}</span>`;
       }).join('');
       const unattrPct = w.hpBar.unattributedWidthPct;
@@ -267,24 +274,36 @@ function bossSection(
           .map(s => ({ label: `${s.seat}号`, value: s.damage?.value ?? 0, color: seatPalette(s.seat, selfSeat, chart) }));
     const hasServerTotals = w.hasServerTotals || w.seats.some(s => s.source === '服务器结算' || s.source === '服务器记录');
     const centerVal = !r.solo && totalNum > 0
-      ? formatTelemetryTotal(totalNum)
+      ? `${w.hasProportionalSplit && !hasServerTotals && !w.allSeatsExact ? '≈' : ''}${formatTelemetryTotal(totalNum)}`
       : w.defeated ? '100%'
         : hpDepletedPct !== null ? `${pctFmt.format(hpDepletedPct)}%`
           : totalNum > 0 ? formatTelemetryTotal(totalNum) : '—';
     const centerSub = !r.solo && totalNum > 0
-      ? (hasServerTotals || w.allSeatsExact ? '全队输出' : '已观测输出')
+      ? (hasServerTotals || w.allSeatsExact ? '全队输出' : w.hasProportionalSplit ? '全队估算' : '已观测输出')
       : hpDepletedPct !== null ? '削血进度' : '累计输出';
 
-    // Operator breakdown bars with embedded avatars
-    const opMax = Math.max(1, ...ops.map(o => o.damage));
+    // Operator breakdown bars with embedded avatars + dedicated allocated/remainder section below
+    const allocOps = w.allocatedOperators ?? [];
+    const opMax = Math.max(1, ...ops.map(o => o.damage), ...allocOps.map(a => a.damage));
     const opScale = niceTicks(opMax, 3);
     const totalOpCount = w.totalOperators ?? ops.length;
+    const allocOpsHtml = allocOps.length > 0
+      ? `<div class="boss-alloc-divider"><span>未上榜 / 分配伤害补齐</span><small>按席位色块归集</small></div>${allocOps.map(alloc => {
+          const barW = Math.max(3, (alloc.damage / opScale.top) * 100);
+          const color = seatPalette(alloc.seat, selfSeat, chart);
+          const ink = contrastInkForHex(color);
+          const barBg = alloc.isEstimated
+            ? `repeating-linear-gradient(-45deg,color-mix(in srgb,${color} 68%,transparent) 0 5px,color-mix(in srgb,${color} 32%,transparent) 5px 10px)`
+            : color;
+          return `<div class="boss-op-row is-allocated"><span class="op-rank">${alloc.isEstimated ? '~' : '+'}</span><span class="seat-color-ico" style="background:${color};color:${ink}">${alloc.seat}席</span><span class="op-ident"><b>${html(alloc.label)}</b><small>${html(seatNames.get(alloc.seat) || `${alloc.seat}号`)} · ${html(alloc.sublabel)}</small></span><span class="op-track"><i style="width:${barW.toFixed(1)}%;background:${barBg}"></i></span><span class="op-nums"><b>${html(alloc.damageText)}</b><small>${html(alloc.shareText)}</small></span></div>`;
+        }).join('')}`
+      : '';
     const opsHtml = ops.length > 0
       ? `<div class="boss-ops"><div class="boss-ops-head"><span>参战干员输出排行（Top ${Math.min(6, ops.length)}）</span><small>${totalOpCount} 名参战</small></div>${ops.slice(0, 6).map((op, i) => {
           const barW = Math.max(3, (op.damage / opScale.top) * 100);
           const color = r.solo ? chart.series[i % chart.series.length] : seatPalette(op.seat, selfSeat, chart);
           return `<div class="boss-op-row"><span class="op-rank">#0${i + 1}</span>${operatorIconHtml(op.name, opSlots, opCount, 'is-md')}<span class="op-ident"><b>${html(op.name)}</b>${!r.solo ? `<small>${html(seatNames.get(op.seat) || `${op.seat}号`)}</small>` : ''}</span><span class="op-track"><i style="width:${barW.toFixed(1)}%;background:${color}"></i></span><span class="op-nums"><b>${html(op.damageText)}</b><small>${html(op.shareText)}</small></span></div>`;
-        }).join('')}</div>`
+        }).join('')}${allocOpsHtml}</div>`
       : '';
 
     const visibleSeats = waveSeats;
@@ -300,19 +319,25 @@ function bossSection(
       if (isBelowThresholdBossSeat(s, w)) {
         return `<div class="damage is-below-threshold" data-seat="${s.seat}" data-below-threshold="true"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" style="background:${color}" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="damage-threshold-status">未达触发门槛</span><strong>0</strong></div>`;
       }
-      const dmgDisplay = s.residualKind === 'cap' && s.residualValue !== null
-        ? `≤${formatTelemetryTotal(s.residualValue)}`
-        : formatBossDamageMetric(s.damage, s.lowerBound);
+      const dmgDisplay = s.isProportionalSplit && s.damage
+        ? `≈${formatTelemetryTotal(s.damage.value)}`
+        : s.residualKind === 'cap' && s.residualValue !== null
+          ? `≤${formatTelemetryTotal(s.residualValue)}`
+          : formatBossDamageMetric(s.damage, s.lowerBound);
       const barPct = s.share !== null
         ? s.share
-        : (s.flooredBossHpPct !== null && (s.damage?.value ?? 0) > 0 ? s.flooredBossHpPct : null);
+        : s.isProportionalSplit && s.estimatedFlooredBossHpPct !== null
+          ? s.estimatedFlooredBossHpPct
+          : (s.flooredBossHpPct !== null && (s.damage?.value ?? 0) > 0 ? s.flooredBossHpPct : null);
       const underlineHtml = barPct === null
         ? ''
         : `<span class="damage-underline" aria-hidden="true"><i style="width:${Math.min(100, barPct).toFixed(1)}%;background:${color}"></i></span>`;
       return `<div class="damage" data-seat="${s.seat}"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" style="background:${color}" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="share">${html(s.shareText)}</span><strong>${html(dmgDisplay)}</strong>${underlineHtml}</div>`;
     }).join('');
 
-    const totalTitle = w.total?.quality === 'partial' ? '已观测输出' : '全队总伤';
+    const totalTitle = w.hasProportionalSplit && !hasServerTotals && !w.allSeatsExact
+      ? '全队估算'
+      : w.total?.quality === 'partial' ? '已观测输出' : '全队总伤';
     return `<article class="boss-wave${ops.length ? ' has-ops' : ''}"><header><h3><span class="wave-no">R${w.number}</span>${html(w.name)}${w.defeated ? '<small class="win-mark">已击破</small>' : ''}</h3><span>${totalTitle} <strong>${html(formatBossDamageMetric(w.total))}</strong></span></header>
 ${hpBarHtml}
 <div class="boss-body"><div class="boss-seat-panel">${donutSlices.length > 0 ? bossDonutSvg(donutSlices, centerVal, centerSub, chart) : ''}<div class="boss-seat-list">${seatRowsHtml}</div></div>${opsHtml}</div>
