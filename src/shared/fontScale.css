@@ -1773,3 +1773,104 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .wp-dl
     letter-spacing: 0.04em;
   }
 }
+
+/* ==================== 3.1.2 战报配装砖块、道中战功双卡、R1防呆条与复刻工坊弹窗字号提档 ==================== */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-tele-op-brick-name,
+  .d-midgame-head,
+  .d-midgame-name-line,
+  .d-midgame-metric b,
+  .d-r1-loadout-guard,
+  .d-clone-seat-top,
+  .d-clone-proof-bar,
+  .d-clone-stage-head,
+  .d-clone-feedback
+) {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-tele-op-stats,
+  .d-tele-op-eq-chip,
+  .d-midgame-sub,
+  .d-midgame-metric small,
+  .d-midgame-more-btn,
+  .d-r1-loadout-guard-tag,
+  .d-r1-loadout-guard-dismiss,
+  .d-clone-seat-meta,
+  .d-clone-map-pill,
+  .d-clone-field,
+  .d-clone-cat-btn,
+  .d-clone-stage-head span,
+  .d-clone-op-chip,
+  .d-clone-summary-strip
+) {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-op-skill-chip,
+  .d-op-mod-chip,
+  .d-op-pot-tag,
+  .d-op-inline-meta,
+  .d-midgame-loadout-tag,
+  .d-midgame-badge,
+  .d-clone-op-tag,
+  .d-clone-op-eq
+) {
+  font-size: 11px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-tele-op-brick-name,
+  .d-midgame-head,
+  .d-midgame-name-line,
+  .d-midgame-metric b,
+  .d-r1-loadout-guard,
+  .d-clone-seat-top,
+  .d-clone-proof-bar,
+  .d-clone-stage-head,
+  .d-clone-feedback
+) {
+  font-size: 14.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-tele-op-stats,
+  .d-tele-op-eq-chip,
+  .d-midgame-sub,
+  .d-midgame-metric small,
+  .d-midgame-more-btn,
+  .d-r1-loadout-guard-tag,
+  .d-r1-loadout-guard-dismiss,
+  .d-clone-seat-meta,
+  .d-clone-map-pill,
+  .d-clone-field,
+  .d-clone-cat-btn,
+  .d-clone-stage-head span,
+  .d-clone-op-chip,
+  .d-clone-summary-strip
+) {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-op-skill-chip,
+  .d-op-mod-chip,
+  .d-op-pot-tag,
+  .d-op-inline-meta,
+  .d-midgame-loadout-tag,
+  .d-midgame-badge,
+  .d-clone-op-tag,
+  .d-clone-op-eq
+) {
+  font-size: 11.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-clone-field input {
+  font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-clone-stages {
+  max-height: min(215px, 32vh);
+}

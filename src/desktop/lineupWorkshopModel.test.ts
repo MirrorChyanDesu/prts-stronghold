@@ -1757,3 +1757,142 @@ test('workshop round rows render equal-width reset spacer on derived rows', () =
   assert.equal((workshopHtml.match(/class="w-round-reset"/g) ?? []).length, 1);
   assert.equal((workshopHtml.match(/class="w-round-reset-spacer"/g) ?? []).length, 14);
 });
+
+test('3.1.2: buildWorkshopLineupFromReport generates valid 15-round 3-stage certified lineups (both roundLineups and legacy fallback)', async () => {
+  const { readBattleReport } = await import('./battleReportData');
+  const { buildWorkshopLineupFromReport, pickDefaultCloneSeat } = await import('./WorkshopCloneFromReportModal');
+  const { validLineup } = await import('../shared/lineupSchema');
+
+  // Find 3 real deployable tiles on bf-05 so encoded positions land cleanly inside map bounds
+  const bf05 = catalog.maps.find(m => m.id === 'bf-05')!;
+  assert.ok(bf05);
+  const deployableTiles = bf05.tiles.flatMap((row, y) =>
+    row.map((tile, x) => ({ x, y, tile })),
+  ).filter(t => w.isTileDeployable(t.tile));
+  assert.ok(deployableTiles.length >= 3);
+  const encodePos = (x: number, y: number) => (((5 - y) << 16) | (x + 2));
+
+  const richReport = readBattleReport({
+    capture: { match: 960, round: 15, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss', stage_id: 'act3autochess_m05', boss_id: 'boss_1', hidden_boss_id: 'boss_8' },
+    defeated_boss_rounds: [14, 15],
+    players: { 1: '本机一号', 2: '队友二号', 3: '队友三号', 4: 'MVP四号' },
+    rounds: {
+      15: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 33_000_000,
+        boss_status: 'settlement',
+        boss_damage: { 1: 8_000_000, 2: 4_000_000, 3: 2_747_000, 4: 18_253_000 },
+      },
+    },
+    round_lineups: {
+      2: {
+        4: {
+          shop_level: 2,
+          deployed: [
+            { name: '砾', char_id: 'char_237_gravel', tier: 2, is_golden: false, equip_names: [] },
+            { name: '折桠', char_id: 'char_4144_zya', tier: 1, is_golden: false, equip_names: [] },
+          ],
+          bench: [],
+          active_bonds: [],
+        },
+      },
+      7: {
+        4: {
+          shop_level: 4,
+          deployed: [
+            { name: '砾', char_id: 'char_237_gravel', tier: 2, is_golden: false, equip_names: [] },
+            { name: '灰喉', char_id: 'char_367_swllow', tier: 3, is_golden: true, equip_names: ['精准狙击镜'] },
+            { name: '艾丽妮', char_id: 'char_4009_irene', tier: 5, is_golden: false, equip_names: ['炎国短刀'] },
+          ],
+          bench: [],
+          active_bonds: [{ bond_id: 'preciShip', name: '精准', count: 2, stacks: 0, active: true }],
+        },
+      },
+      14: {
+        4: {
+          shop_level: 6,
+          deployed: [
+            { name: '艾丽妮', char_id: 'char_4009_irene', tier: 5, is_golden: true, position: encodePos(deployableTiles[0].x, deployableTiles[0].y), pos_meta: [1, 1], equip_names: ['炎国短刀'] },
+            { name: '斥罪', char_id: 'char_4065_judge', tier: 5, is_golden: true, position: encodePos(deployableTiles[1].x, deployableTiles[1].y), pos_meta: [2, 1], equip_names: ['维式重锤'] },
+            { name: '温蒂', char_id: 'char_400_weedy', tier: 5, is_golden: false, position: encodePos(deployableTiles[2].x, deployableTiles[2].y), pos_meta: [0, 1], equip_names: [] },
+          ],
+          bench: ['砾'],
+          active_bonds: [{ bond_id: 'siracusaShip', name: '叙拉古', count: 4, stacks: 120, active: true }],
+        },
+      },
+    },
+    lineups: {
+      4: {
+        round: 15,
+        shop_level: 6,
+        strategist: '维什戴尔',
+        piece_count: 4,
+        deployed_count: 3,
+        deployed: [
+          { inst_id: 1, char_id: 'char_4009_irene', name: '艾丽妮', tier: 5, is_golden: true, skill_index: 3, uniequip_id: 'uniequip_002_irene', equip_ids: [801], position: encodePos(deployableTiles[0].x, deployableTiles[0].y), pos_meta: [1, 1] },
+          { inst_id: 2, char_id: 'char_4065_judge', name: '斥罪', tier: 5, is_golden: true, skill_index: 2, uniequip_id: 'uniequip_002_judge', equip_ids: [802], position: encodePos(deployableTiles[1].x, deployableTiles[1].y), pos_meta: [2, 1] },
+          { inst_id: 3, char_id: 'char_400_weedy', name: '温蒂', tier: 5, is_golden: false, skill_index: 3, uniequip_id: 'uniequip_003_weedy', equip_ids: [], position: encodePos(deployableTiles[2].x, deployableTiles[2].y), pos_meta: [0, 1] },
+        ],
+        bench: [
+          { inst_id: 4, char_id: 'char_237_gravel', name: '砾', tier: 2, is_golden: false, equip_ids: [] },
+        ],
+        equips: [
+          { inst_id: 801, identifier: 1, chess_id: '', trap_id: 'trap_1040_acarm040', name: '炎国短刀', tier: 3, is_golden: true, item_type: 'EQUIP' },
+          { inst_id: 802, identifier: 2, chess_id: '', trap_id: 'trap_1041_acarm041', name: '维式重锤', tier: 2, is_golden: false, item_type: 'EQUIP' },
+        ],
+        shop_goods: [],
+        squad: [],
+      },
+    },
+  });
+
+  assert.equal(pickDefaultCloneSeat(richReport, catalog), 4);
+  const cloned = buildWorkshopLineupFromReport(richReport, 4, { catalog });
+  assert.equal(validLineup(cloned), true, 'cloned lineup must strictly pass validLineup()');
+  assert.equal(w.validateWorkshopLineup(cloned).valid, true, 'cloned lineup must pass validateWorkshopLineup()');
+  assert.equal(cloned.stages.length, 3);
+  assert.equal(cloned.stages[0].startRound, 1);
+  assert.equal(cloned.stages[2].endRound, 15);
+  assert.equal(cloned.rounds.length, 15);
+  assert.equal(cloned.rounds[1].level, 2);
+  assert.equal(cloned.rounds[6].level, 4);
+  assert.equal(cloned.rounds[13].level, 6);
+  const irene = cloned.stages[2].units.find(u => u.opId === '艾丽妮')!;
+  assert.equal(irene.skill, 3);
+  assert.equal(irene.module, 'Y');
+  assert.equal(irene.elite, 2);
+  assert.deepEqual(irene.equips, ['炎国短刀']);
+  assert.equal(cloned.mapPositions['bf-05'][0].placements.length, 3);
+  assert.match(cloned.strategistNote, /【PRTS实局认证】.*R15 隐藏首领.*单人削血 55% \(1,825\.3万\)/);
+  assert.match(cloned.summary.tempo, /【PRTS实局认证】/);
+
+  // Legacy history report WITHOUT roundLineups gracefully derives 3 stages by tier and passes validation
+  const legacyReport = readBattleReport({
+    capture: { match: 961, round: 14, self: 1 },
+    battle_config: { mode_id: 'mode_multi_hard' },
+    players: { 1: '历史测试席' },
+    rounds: { 14: { phase: 'settle', self_leaks: 0 } },
+    lineups: {
+      1: {
+        round: 14,
+        shop_level: 5,
+        deployed: [
+          { inst_id: 1, char_id: 'char_237_gravel', name: '砾', tier: 2, is_golden: false },
+          { inst_id: 2, char_id: 'char_367_swllow', name: '灰喉', tier: 3, is_golden: false },
+          { inst_id: 3, char_id: 'char_4009_irene', name: '艾丽妮', tier: 5, is_golden: true, skill_index: 3, uniequip_id: 'uniequip_002_irene' },
+        ],
+        bench: [],
+        equips: [],
+        shop_goods: [],
+        squad: [],
+      },
+    },
+  });
+  const legacyCloned = buildWorkshopLineupFromReport(legacyReport, 1, { catalog });
+  assert.equal(validLineup(legacyCloned), true, 'legacy fallback lineup must pass validLineup()');
+  assert.equal(w.validateWorkshopLineup(legacyCloned).valid, true, 'legacy fallback lineup must pass validateWorkshopLineup()');
+  assert.ok(legacyCloned.stages[0].units.some(u => u.opId === '砾'));
+  assert.equal(legacyCloned.stages[2].units.length, 3);
+});

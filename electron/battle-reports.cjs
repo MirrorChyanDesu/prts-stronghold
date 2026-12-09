@@ -162,6 +162,12 @@ function buildReportStructuralSignature(report, status) {
   const rounds = report.rounds && typeof report.rounds === 'object' ? report.rounds : {};
   const roundParts = Object.keys(rounds).sort().map(rk => {
     const row = rounds[rk] || {};
+    const selfKills = Array.isArray(row.self_kills_by_operator)
+      ? row.self_kills_by_operator.map(k => `${k?.char_id ?? k?.operator_name ?? ''}:${k?.kills ?? 0}`).join(',')
+      : '';
+    const assistKills = Array.isArray(row.assist_kills_by_operator)
+      ? row.assist_kills_by_operator.map(k => `${k?.seat ?? ''}:${k?.char_id ?? k?.name ?? ''}:${k?.kills ?? 0}:${k?.elite_kills ?? 0}`).join(',')
+      : '';
     return [
       rk,
       row.phase ?? '',
@@ -174,8 +180,15 @@ function buildReportStructuralSignature(report, status) {
       Object.keys(row.boss_damage || {}).length,
       Object.keys(row.boss_percent || {}).length,
       Array.isArray(row.boss_official) ? row.boss_official.length : 0,
+      selfKills,
+      assistKills,
     ].join(':');
   });
+  const peaksSummary = Array.isArray(report.self_operator_peaks)
+    ? report.self_operator_peaks
+        .map(p => `${p?.char_id ?? p?.name ?? ''}:${p?.peak_atk ?? 0}:${p?.peak_atk_speed ?? 0}:${p?.peak_round ?? 0}:${Array.isArray(p?.series) ? p.series.length : 0}`)
+        .join(',')
+    : '';
   return JSON.stringify([
     status || '',
     capture.match ?? null,
@@ -184,12 +197,14 @@ function buildReportStructuralSignature(report, status) {
     capture.self ?? null,
     capture.ended ?? null,
     bc.mode_id ?? null,
+    bc.stage_id ?? report.stage_id ?? null,
     bc.banned_bonds || null,
     bc.banned_operators || null,
     bc.raw_banned_units || null,
     topShopGoods,
     shopParts,
     roundParts,
+    peaksSummary,
     report.hp || null,
     report.eliminated || null,
     report.streaks || null,

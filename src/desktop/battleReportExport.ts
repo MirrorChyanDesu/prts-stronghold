@@ -8,6 +8,8 @@ import {
   computeBossAttribution,
   formatHalfFieldReconciliationLabel,
 } from './bossAttribution';
+import { formatCovenantChipLabel, formatCovenantChipTitle, visibleSeatCovenants } from './covenantBonds';
+import { formatModuleBadgeLabel, resolveUniequipModule } from '../data/uniequipModuleMap';
 import { REPORT_BRAND, type ReportBrand } from '../brand/productBrand';
 import type { ReportRecord } from './battleReports';
 
@@ -373,12 +375,46 @@ export function summarizeBattleReport(
     const confirmed = activeLanes.filter(lane => lane.leaks && !lane.leaks.quality);
     const clean = confirmed.filter(lane => lane.leaks!.value === 0).length;
     const lineup = report.lineups[seat];
+    const equipByInstId = new Map((lineup?.equips ?? []).map(eq => [eq.instId, eq]));
     const allDeployed = [...(lineup?.deployed ?? [])]
       .sort((a, b) => Number(b.isGolden) - Number(a.isGolden) || b.tier - a.tier);
     const deployedTotal = Math.max(allDeployed.length, lineup?.deployedCount ?? 0);
     const deployed = allDeployed
       .slice(0, 8)
-      .map(u => ({ name: u.name, isGolden: u.isGolden }));
+      .map(u => {
+        const skillTag = u.skillIndex && u.skillIndex >= 1 && u.skillIndex <= 3 ? `S${u.skillIndex}` : '';
+        const modTag = u.uniequipId ? formatModuleBadgeLabel(resolveUniequipModule(u.uniequipId)) : '';
+        const equips = (u.equipIds ?? [])
+          .map(eid => equipByInstId.get(eid))
+          .filter((eq): eq is NonNullable<typeof eq> => Boolean(eq && eq.name))
+          .map(eq => `${eq.name}${eq.isGolden && !eq.name.endsWith('★') ? '★' : ''}`);
+        const skillModPart = [skillTag, modTag].filter(Boolean).join('·');
+        const equipPart = equips.join('、');
+        const loadoutDetail = [skillModPart, equipPart].filter(Boolean).join(' | ');
+        const summaryText = `${u.name}${u.isGolden ? '★' : ''}${loadoutDetail ? ` [${loadoutDetail}]` : ''}`;
+        return {
+          name: u.name,
+          isGolden: u.isGolden,
+          skillTag,
+          modTag,
+          equips,
+          loadoutDetail,
+          summaryText,
+        };
+      });
+    const covenants = lineup
+      ? visibleSeatCovenants(lineup, report.deckPool).all.map(b => ({
+          name: b.name,
+          label: formatCovenantChipLabel(b, 'full'),
+          title: formatCovenantChipTitle(b),
+          active: b.active,
+          tierTone: b.tierTone ?? 'normal',
+          opCount: b.opCount,
+          stacks: b.stacks,
+          baseStacks: b.baseStacks,
+          tempStacks: b.tempStacks,
+        }))
+      : [];
     const activeBossSeats = bosses.filter(
       boss => boss.seats[i].eliminatedRound === undefined || boss.seats[i].damage !== undefined,
     );
@@ -389,6 +425,7 @@ export function summarizeBattleReport(
       strategist: lineup?.strategist || '',
       deployed,
       deployedTotal,
+      covenants,
       leaks: sumMetrics(activeLanes.map(lane => lane.leaks)),
       helps: sumMetrics(activeLanes.map(lane => lane.helps)),
       boss: sumMetrics(activeBossSeats.map(boss => boss.seats[i].damage)),

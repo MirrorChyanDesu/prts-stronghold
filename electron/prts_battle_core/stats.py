@@ -57,8 +57,96 @@ BOND_IDENTIFIER_TO_ID: dict[int, str] = {
     26: "arcaneShip",
 }
 
+BOND_ID_TO_NAME: dict[str, str] = {
+    "yanShip": "炎",
+    "sargonShip": "萨尔贡",
+    "victoriaShip": "维多利亚",
+    "kjeragShip": "谢拉格",
+    "egirShip": "阿戈尔",
+    "aegirShip": "阿戈尔",
+    "siracusaShip": "叙拉古",
+    "kazimierzShip": "卡西米尔",
+    "ursusShip": "乌萨斯",
+    "iberiaShip": "伊比利亚",
+    "lethaniaShip": "莱塔尼亚",
+    "leithanienShip": "莱塔尼亚",
+    "preciShip": "精准",
+    "swiftShip": "迅捷",
+    "skillfulShip": "灵巧",
+    "steadShip": "坚守",
+    "deputShip": "助力",
+    "visiShip": "远见",
+    "miraShip": "奇迹",
+    "investShip": "投资人",
+    "raidShip": "突袭",
+    "indomShip": "不屈",
+    "maniShip": "调和",
+    "emptyShip": "协防干员",
+    "soloShip": "独行",
+    "suntShip": "绝技",
+    "docShip": "聚合",
+    "arcaneShip": "奥术",
+}
 
-def decode_raw_bonds(raw_bonds) -> list[dict]:
+
+def _has_packed_board_positions(positions: Mapping | None) -> bool:
+    if not positions:
+        return False
+    return any(isinstance(p, int) and not isinstance(p, bool) and p >= 65536 for p in positions.values())
+
+
+def _is_deployed_position(pos_val, has_packed_board: bool) -> bool:
+    if not isinstance(pos_val, (int, float)) or isinstance(pos_val, bool):
+        return False
+    return pos_val > 0 if has_packed_board else pos_val >= 0
+
+
+def _strip_chess_grade(chess_id: str) -> str:
+    clean = (chess_id or "").strip()
+    if clean.endswith("_a") or clean.endswith("_b"):
+        return clean[:-2]
+    return clean
+
+
+def _match_own_squad_slot(
+    slots: Iterable[Mapping],
+    char_id: str,
+    chess_id: str,
+    name: str,
+) -> Mapping | None:
+    """Match a piece strictly against its OWN seat's squad slots (never cross-seat)."""
+    slot_list = tuple(slots or ())
+    if not slot_list:
+        return None
+    clean_char = (char_id or "").strip()
+    has_real_char = bool(clean_char and not clean_char.startswith("piece_"))
+    clean_chess = (chess_id or "").strip()
+    base_chess = _strip_chess_grade(clean_chess) if clean_chess else ""
+    clean_name = (name or "").strip()
+
+    if has_real_char:
+        for slot in slot_list:
+            if str(slot.get("char_id") or "").strip() == clean_char:
+                return slot
+    if clean_chess:
+        for slot in slot_list:
+            s_chess = str(slot.get("chess_id") or "").strip()
+            s_char = str(slot.get("char_id") or "").strip()
+            if has_real_char and s_char and s_char != clean_char:
+                continue
+            if s_chess and (s_chess == clean_chess or _strip_chess_grade(s_chess) == base_chess):
+                return slot
+    if clean_name:
+        for slot in slot_list:
+            s_char = str(slot.get("char_id") or "").strip()
+            if has_real_char and s_char and s_char != clean_char:
+                continue
+            if s_char and resolve_operator_name(s_char) == clean_name:
+                return slot
+    return None
+
+
+def decode_raw_bonds(raw_bonds, *, detailed: bool = False) -> list[dict]:
     """解析 7 字节盟约帧：b0=激活态，b1..b2(>H)=永久层数，b3..b4(>H)=附加/临时层数，b5=官方1..26枚举号，b6=人数。"""
     decoded: list[dict] = []
     for item in raw_bonds or ():
@@ -80,14 +168,25 @@ def decode_raw_bonds(raw_bonds) -> list[dict]:
         op_count = raw[6]
         if not active and total_stacks <= 0 and op_count <= 0:
             continue
-        entry = {
-            "bond_id": bond_id,
-            "stacks": min(999, max(0, total_stacks)),
-            "count": op_count,
-            "active": active,
-        }
-        if temp_stacks > 0:
-            entry["temp_stacks"] = min(999, temp_stacks)
+        if detailed:
+            entry = {
+                "bond_id": bond_id,
+                "name": BOND_ID_TO_NAME.get(bond_id, bond_id),
+                "active": active,
+                "count": op_count,
+                "base_stacks": min(999, max(0, base_stacks)),
+                "temp_stacks": min(999, max(0, temp_stacks)),
+                "stacks": min(999, max(0, total_stacks)),
+            }
+        else:
+            entry = {
+                "bond_id": bond_id,
+                "stacks": min(999, max(0, total_stacks)),
+                "count": op_count,
+                "active": active,
+            }
+            if temp_stacks > 0:
+                entry["temp_stacks"] = min(999, temp_stacks)
         decoded.append(entry)
     return decoded
 
@@ -134,11 +233,13 @@ class RoundStats:
     spawn_groups: tuple[SpawnGroup, ...] = ()
     boss_spawns: tuple[SpawnGroup, ...] = ()
     escaped_details: tuple[EscapedEnemy, ...] | None = None
+    escaped_special: dict[tuple[int, bool], bool] = field(default_factory=dict)
     local_escaped: dict[int, tuple[EscapedEnemy, ...]] = field(default_factory=dict)
     spawn_instances: set[tuple[int, int]] = field(default_factory=set)
     enemy_ids: dict[EnemyInstance, set[str]] = field(default_factory=dict)
     owners: dict[tuple[int, bool], int | None] = field(default_factory=dict)
     help_kills: dict[tuple[int, bool, int], HelpKill] = field(default_factory=dict)
+    help_kill_records: dict[tuple[int, bool], dict] = field(default_factory=dict)
     help_finish: tuple[HelpKill, ...] | None = None
     help_escaped: tuple[EscapedEnemy, ...] = ()
     help_finish_partial: bool = False
@@ -204,6 +305,7 @@ class MatchStats:
         self.known_boss_plans: dict[bool, dict] = {}
         self.eliminated = {}
         self.enemy_types = ()
+        self.stage_id: str = ""
         self.battle_config = {}
         self.banned_bonds: tuple[str, ...] = ()
         self.defeated_boss_rounds: set[int] = set()
@@ -211,6 +313,8 @@ class MatchStats:
         self.squads: dict[int, list[dict]] = {}
         self.banned_units: dict[int, list[dict]] = {}
         self.seat_loadouts: dict[int, dict] = {}
+        self.seat_piece_history: dict[int, dict[int, int]] = {}
+        self.self_battle_peaks: dict[int, dict[int, tuple[int, int]]] = {}
         self.loadout_revision: int = 0
 
     def expected_boss_rounds(self) -> tuple[int, ...]:
@@ -268,16 +372,41 @@ class MatchStats:
         if squads:
             for seat, slots in squads.items():
                 if seat in range(1, 5) and slots:
-                    self.squads[seat] = [
-                        {
+                    cleaned_slots = []
+                    for slot in slots:
+                        if not (slot.get("char_id") or slot.get("chess_id")):
+                            continue
+                        raw_skill = slot.get("skill_index")
+                        skill_index = (
+                            int(raw_skill)
+                            if isinstance(raw_skill, int) and not isinstance(raw_skill, bool) and 0 <= raw_skill <= 3
+                            else 0
+                        )
+                        raw_pot = slot.get("potential")
+                        potential = (
+                            int(raw_pot)
+                            if isinstance(raw_pot, int) and not isinstance(raw_pot, bool) and 0 <= raw_pot <= 6
+                            else 0
+                        )
+                        raw_stype = slot.get("slot_type")
+                        slot_type = (
+                            int(raw_stype)
+                            if isinstance(raw_stype, int) and not isinstance(raw_stype, bool)
+                            else 0
+                        )
+                        cleaned_slots.append({
                             "chess_id": str(slot.get("chess_id") or ""),
                             "char_id": str(slot.get("char_id") or ""),
+                            "tmpl_id": str(slot.get("tmpl_id") or ""),
+                            "cultivate_id": str(slot.get("cultivate_id") or ""),
+                            "uniequip_id": str(slot.get("uniequip_id") or ""),
+                            "slot_type": slot_type,
+                            "potential": potential,
+                            "skill_index": skill_index,
                             "bonds": tuple(slot.get("bonds") or ()),
                             "is_banned": bool(slot.get("is_banned")),
-                        }
-                        for slot in slots
-                        if slot.get("char_id") or slot.get("chess_id")
-                    ]
+                        })
+                    self.squads[seat] = cleaned_slots
         if banned_units:
             for seat, items in banned_units.items():
                 if seat in range(1, 5) and items:
@@ -320,13 +449,17 @@ class MatchStats:
             traps = dict(shop.get("traps") or {})
             goods = list(shop.get("shop") or ())
             skill_id = str(shop.get("skill_id") or "")
+            has_packed = _has_packed_board_positions(positions)
             deployed_piece_count = sum(
                 1
                 for inst_id in pieces
-                if isinstance(positions.get(inst_id), (int, float))
-                and not isinstance(positions.get(inst_id), bool)
-                and positions[inst_id] >= 0
+                if _is_deployed_position(positions.get(inst_id), has_packed)
             )
+            if pieces:
+                hist = self.seat_piece_history.setdefault(seat, {})
+                for p_inst, p_ident in pieces.items():
+                    if isinstance(p_inst, int) and not isinstance(p_inst, bool) and isinstance(p_ident, int) and not isinstance(p_ident, bool):
+                        hist[p_inst] = p_ident
             summary = {
                 "round": int(round_no) if isinstance(round_no, int) and 1 <= round_no <= 15 else self.current_round,
                 "shop_level": int(shop.get("shop_level") or 0),
@@ -352,21 +485,56 @@ class MatchStats:
                 self.seat_loadouts[seat] = summary
                 self.loadout_revision += 1
             if isinstance(round_no, int) and 1 <= round_no <= 15:
-                self.rounds.setdefault(round_no, RoundStats()).seat_loadouts[seat] = summary
+                self.rounds.setdefault(round_no, RoundStats()).seat_loadouts[seat] = dict(summary)
 
     def update_board_status(self, round_no, seat, positions, pos_meta, raw_bonds) -> None:
-        prev = self.seat_loadouts.get(seat, {})
-        if round_no < prev.get('round', 0):
+        if seat not in range(1, 5):
             return
-        loadout = {**prev, 'round': round_no, 'positions': positions, 'pos_meta': pos_meta,
-                   'deployed_count': max(sum(isinstance(pos, int) and pos >= 0 for pos in positions.values()),
-                                         sum(positions.get(inst, -1) >= 0 for inst in prev.get('pieces', {}))),
-                   'shop_level': prev.get('shop_level') or self.shop_levels.get(seat, 0),
-                   'raw_bonds': raw_bonds}
+        prev = self.seat_loadouts.get(seat, {})
+        eff_round = round_no if isinstance(round_no, int) and 1 <= round_no <= 15 else int(prev.get('round') or 0)
+        if eff_round < prev.get('round', 0):
+            return
+        has_packed = _has_packed_board_positions(positions)
+        prev_pieces = prev.get('pieces') or {}
+        if prev_pieces:
+            deployed_count = sum(
+                1 for inst in prev_pieces if _is_deployed_position(positions.get(inst), has_packed)
+            )
+        else:
+            deployed_count = sum(
+                1 for pos in positions.values() if _is_deployed_position(pos, has_packed)
+            )
+        loadout = {
+            **prev,
+            'round': eff_round,
+            'positions': dict(positions),
+            'pos_meta': dict(pos_meta),
+            'deployed_count': deployed_count,
+            'shop_level': prev.get('shop_level') or self.shop_levels.get(seat, 0),
+            'raw_bonds': list(raw_bonds),
+        }
         self.seat_loadouts[seat] = loadout
-        if round_no in self.rounds:
-            self.rounds[round_no].seat_loadouts[seat] = loadout
+        if 1 <= eff_round <= 15:
+            self.rounds.setdefault(eff_round, RoundStats()).seat_loadouts[seat] = dict(loadout)
         self.loadout_revision += 1
+
+    def record_self_battle_info(self, round_number: int, char_info: Iterable[tuple[int, int, int]]) -> None:
+        """Persist intra-round and cross-round peak ATK/ASPD samples for local player's units."""
+        if not 1 <= round_number <= 15:
+            return
+        bucket = self.self_battle_peaks.setdefault(round_number, {})
+        for inst_id, final_atk, final_atk_speed in char_info or ():
+            if (
+                not isinstance(inst_id, int) or isinstance(inst_id, bool)
+                or not isinstance(final_atk, int) or isinstance(final_atk, bool)
+                or not isinstance(final_atk_speed, int) or isinstance(final_atk_speed, bool)
+            ):
+                continue
+            if final_atk <= 0:
+                continue
+            prev = bucket.get(inst_id)
+            if prev is None or final_atk > prev[0] or (final_atk == prev[0] and final_atk_speed > prev[1]):
+                bucket[inst_id] = (final_atk, final_atk_speed)
 
     def set_scene_bonds(self, round_no: int, scene_bonds: Mapping[int, Iterable[str]] | None) -> None:
         """从 302 协防/Boss 部署帧补齐并更新各席 7 字节盟约快照（含 b3..b4 临时层数探针）。"""
@@ -405,6 +573,8 @@ class MatchStats:
                 if eff_round > prev.get("round", 0):
                     prev["round"] = eff_round
                 self.loadout_revision += 1
+            if 1 <= eff_round <= 15 and eff_round in self.rounds and seat in self.rounds[eff_round].seat_loadouts:
+                self.rounds[eff_round].seat_loadouts[seat]["raw_bonds"] = list(cleaned)
 
     def _fallback_squad_slots(self, exclude_seat: int | None = None) -> list[dict]:
         merged: list[dict] = []
@@ -528,6 +698,8 @@ class MatchStats:
         self.streaks.update(observed.streaks)
         self.shop_levels.update(observed.shop_levels)
         self.known_boss_plans.update(observed.known_boss_plans)
+        if observed.stage_id and not self.stage_id:
+            self.stage_id = observed.stage_id
         if observed.banned_bonds and not self.banned_bonds:
             self.banned_bonds = observed.banned_bonds
         self.defeated_boss_rounds.update(observed.defeated_boss_rounds)
@@ -541,6 +713,16 @@ class MatchStats:
             self.squads.setdefault(seat, slots)
         for seat, items in observed.banned_units.items():
             self.banned_units.setdefault(seat, items)
+        for seat, hist in observed.seat_piece_history.items():
+            target_hist = self.seat_piece_history.setdefault(seat, {})
+            for inst_id, cid in hist.items():
+                target_hist.setdefault(inst_id, cid)
+        for rno, peaks in observed.self_battle_peaks.items():
+            target_peaks = self.self_battle_peaks.setdefault(rno, {})
+            for inst_id, (atk, spd) in peaks.items():
+                cur = target_peaks.get(inst_id)
+                if cur is None or atk > cur[0] or (atk == cur[0] and spd > cur[1]):
+                    target_peaks[inst_id] = (atk, spd)
         for seat, loadout in observed.seat_loadouts.items():
             current = self.seat_loadouts.get(seat)
             if current is None or loadout.get("round", 0) >= current.get("round", 0):
@@ -598,6 +780,11 @@ class MatchStats:
                                   (row.seat_loadouts, incoming.seat_loadouts)):
                 for key, value in extra.items():
                     stored.setdefault(key, value)
+            for key, is_sp in incoming.escaped_special.items():
+                if is_sp:
+                    row.escaped_special[key] = True
+            for key, rec in incoming.help_kill_records.items():
+                self._merge_help_kill_record(row, key, rec)
             for uid, ratio in incoming.boss_ratios.items():
                 row.boss_ratios[uid] = max(row.boss_ratios.get(uid, 0.0), ratio)
             for player, cost in incoming.hp_costs.items():
@@ -727,10 +914,12 @@ class MatchStats:
         return [_enemy_outcome(enemy_id, count) for enemy_id, count in sorted(counts.items())]
 
     def set_leaks(self, round_number: int, escaped_players: Iterable[int] | Mapping[int, int], *, escaped_enemies: Iterable[tuple[int, int, bool]]=(), escaped_details: tuple[EscapedEnemy, ...] | None=None) -> None:
-        """Record the server\'s list of monsters entering the cooperative stage."""
+        """Record the server's list of monsters entering the cooperative stage."""
         data = self.rounds.setdefault(round_number, RoundStats())
         for enemy in escaped_details or ():
             data.observe_enemy_id(enemy.owner, enemy.instance, enemy.is_token, enemy.enemy_id)
+            if enemy.is_special:
+                data.escaped_special[(enemy.instance, bool(enemy.is_token))] = True
         if data.leaks is None:
             data.leaks = Counter(escaped_players)
             data.escaped_details = escaped_details
@@ -747,14 +936,62 @@ class MatchStats:
                 if escaped_ids is not None:
                     data.local_escaped[player] = tuple((EscapedEnemy(player, instance, is_token, '', False) for ids, is_token in ((escaped_ids, False), (token_ids, True)) for instance in ids))
                 self.set_players({player: ''})
-    def add_help_kill(self, enemy_inst_id: int, is_token: bool, credited_uid: int, *, round_number: int | None=None) -> None:
+    @staticmethod
+    def _merge_help_kill_record(data: RoundStats, key: tuple[int, bool], incoming: Mapping) -> None:
+        existing = data.help_kill_records.get(key)
+        if existing is None:
+            data.help_kill_records[key] = {
+                "credited_uid": incoming.get("credited_uid") if incoming.get("credited_uid") in range(1, 5) else 0,
+                "attacker_inst_id": int(incoming.get("attacker_inst_id") or 0),
+                "damage_src": int(incoming.get("damage_src") or 0),
+                "owner": incoming.get("owner") if incoming.get("owner") in range(1, 5) else None,
+                "enemy_id": str(incoming.get("enemy_id") or ""),
+                "is_special": bool(incoming.get("is_special")),
+            }
+            return
+        if incoming.get("credited_uid") in range(1, 5):
+            existing["credited_uid"] = int(incoming["credited_uid"])
+        inc_attacker = int(incoming.get("attacker_inst_id") or 0)
+        if inc_attacker > 0:
+            existing["attacker_inst_id"] = inc_attacker
+            existing["damage_src"] = int(incoming.get("damage_src") or existing.get("damage_src") or 0)
+        if incoming.get("owner") in range(1, 5):
+            existing["owner"] = int(incoming["owner"])
+        if incoming.get("enemy_id"):
+            existing["enemy_id"] = str(incoming["enemy_id"])
+        if incoming.get("is_special"):
+            existing["is_special"] = True
+
+    def add_help_kill(
+        self,
+        enemy_inst_id: int,
+        is_token: bool,
+        credited_uid: int,
+        *,
+        round_number: int | None=None,
+        attacker_inst_id: int = 0,
+        damage_src: int = 0,
+    ) -> None:
         data = self.rounds.get(self.current_round if round_number is None else round_number)
         if data is not None and (round_number is not None or data.phase == 'assist'):
                 key = (enemy_inst_id, is_token, credited_uid)
                 data.help_kills.setdefault(key, key)
+                dedup_key = (enemy_inst_id, bool(is_token))
+                owner = data.owners.get(dedup_key)
+                enemy_id = data.enemy_id(owner, enemy_inst_id, bool(is_token)) if owner in range(1, 5) else ""
+                self._merge_help_kill_record(data, dedup_key, {
+                    "credited_uid": credited_uid,
+                    "attacker_inst_id": attacker_inst_id,
+                    "damage_src": damage_src,
+                    "owner": owner,
+                    "enemy_id": enemy_id,
+                    "is_special": bool(data.escaped_special.get(dedup_key)),
+                })
                 self.set_players({credited_uid: ''})
     def set_help_finish(self, round_number: int, kills: Iterable[HelpKill], *, from_rejoin: bool=False,
-                        escaped_enemies: tuple[EscapedEnemy, ...]=()) -> None:
+                        escaped_enemies: tuple[EscapedEnemy, ...]=(),
+                        kill_attackers: Iterable[tuple]=(),
+                        kill_details: Iterable[tuple]=()) -> None:
         current = self.rounds.get(round_number)
         previous = self.rounds.get(round_number - 1)
         if current and current.phase in ('prep', 'special_prep'):
@@ -764,10 +1001,40 @@ class MatchStats:
         rows = tuple(kills)
         for enemy in escaped_enemies:
             data.observe_enemy_id(enemy.owner, enemy.instance, enemy.is_token, enemy.enemy_id)
+            if enemy.is_special:
+                data.escaped_special[(enemy.instance, bool(enemy.is_token))] = True
         for instance, is_token, _killer, *detail in rows:
             if len(detail) == 2:
                 owner, enemy_id = detail
                 data.observe_enemy_id(owner, instance, is_token, enemy_id)
+        if kill_details:
+            for inst_id, is_token, player, owner, enemy_id, is_special, attacker, source in kill_details:
+                dedup_key = (inst_id, bool(is_token))
+                if is_special:
+                    data.escaped_special[dedup_key] = True
+                self._merge_help_kill_record(data, dedup_key, {
+                    "credited_uid": player,
+                    "attacker_inst_id": attacker,
+                    "damage_src": source,
+                    "owner": owner if owner in range(1, 5) else data.owners.get(dedup_key),
+                    "enemy_id": enemy_id or "",
+                    "is_special": bool(is_special) or bool(data.escaped_special.get(dedup_key)),
+                })
+        elif kill_attackers:
+            row_by_key = {(r[0], bool(r[1])): r for r in rows}
+            for inst_id, is_token, player, attacker, source in kill_attackers:
+                dedup_key = (inst_id, bool(is_token))
+                matched_row = row_by_key.get(dedup_key)
+                owner = matched_row[3] if matched_row and len(matched_row) >= 4 else data.owners.get(dedup_key)
+                enemy_id = matched_row[4] if matched_row and len(matched_row) >= 5 else ""
+                self._merge_help_kill_record(data, dedup_key, {
+                    "credited_uid": player,
+                    "attacker_inst_id": attacker,
+                    "damage_src": source,
+                    "owner": owner,
+                    "enemy_id": enemy_id or "",
+                    "is_special": bool(data.escaped_special.get(dedup_key)),
+                })
         if from_rejoin:
             for row in rows:
                 key = (row[0], row[1], row[2])
@@ -801,6 +1068,8 @@ class MatchStats:
                 if level > 0 and loadout is not None and loadout.get('shop_level') != level:
                     loadout['shop_level'] = level
                     self.loadout_revision += 1
+                if level > 0 and round_number in self.rounds and player in self.rounds[round_number].seat_loadouts:
+                    self.rounds[round_number].seat_loadouts[player]['shop_level'] = level
             if 'streak' in entry:
                 self.streaks[player] = 0 if hp <= 0 and player in self.eliminated else entry['streak']
             if hp <= 0 and entry.get('finished') is False:
@@ -1009,6 +1278,337 @@ class MatchStats:
                 })
         return raw_items
 
+    def _resolve_seat_instance_operator(
+        self,
+        seat: int,
+        inst_id: int,
+        *,
+        round_number: int | None = None,
+        include_equips: bool = False,
+    ) -> tuple[str, str, bool]:
+        """Resolve (char_id, name, is_golden) for a board instance ID owned by `seat`."""
+        if seat not in range(1, 5) or inst_id <= 0:
+            return ("", "", False)
+        slots = self.squads.get(seat) or ()
+        fallback_slots = self._fallback_squad_slots(seat)
+        loadout_chain: list[dict] = []
+        if round_number is not None:
+            for rno in sorted((r for r in self.rounds if r <= round_number), reverse=True):
+                r_loadout = self.rounds[rno].seat_loadouts.get(seat)
+                if r_loadout:
+                    loadout_chain.append(r_loadout)
+        cur_loadout = self.seat_loadouts.get(seat)
+        if cur_loadout:
+            loadout_chain.append(cur_loadout)
+        for rno in sorted(self.rounds):
+            if round_number is not None and rno <= round_number:
+                continue
+            r_loadout = self.rounds[rno].seat_loadouts.get(seat)
+            if r_loadout:
+                loadout_chain.append(r_loadout)
+
+        piece_ident = None
+        for loadout in loadout_chain:
+            pieces = loadout.get("pieces") or {}
+            if inst_id in pieces:
+                piece_ident = pieces[inst_id]
+                break
+        if piece_ident is None:
+            hist = self.seat_piece_history.get(seat) or {}
+            if inst_id in hist:
+                piece_ident = hist[inst_id]
+
+        if piece_ident is not None:
+            info = resolve_chess_identifier(piece_ident, slots, fallback_slots)
+            if info is not None:
+                if info.get("char_id") and info.get("name"):
+                    return (str(info["char_id"]), str(info["name"]), bool(info.get("is_golden")))
+                return ("", "", False)
+            tinfo = resolve_trap_identifier(piece_ident)
+            if include_equips and tinfo is not None and tinfo.get("name"):
+                return (str(tinfo["trap_id"] or tinfo["chess_id"]), str(tinfo["name"]), bool(tinfo.get("is_golden")))
+            squad_chars = tuple(s["char_id"] for s in slots if s.get("char_id"))
+            cid, cname = resolve_char_by_numeric_id(piece_ident, squad_chars)
+            if cid and cname:
+                return (cid, cname, False)
+            return ("", "", False)
+
+        if include_equips:
+            for map_key in ("traps", "equips"):
+                for loadout in loadout_chain:
+                    mapping = loadout.get(map_key) or {}
+                    if inst_id in mapping:
+                        tinfo = resolve_trap_identifier(mapping[inst_id])
+                        if tinfo is not None and tinfo.get("name"):
+                            return (
+                                str(tinfo["trap_id"] or tinfo["chess_id"]),
+                                str(tinfo["name"]),
+                                bool(tinfo.get("is_golden")),
+                            )
+                        return ("", "", False)
+        return ("", "", False)
+
+    def _find_unique_piece_seat(self, inst_id: int) -> int | None:
+        matched: set[int] = set()
+        for seat in range(1, 5):
+            if inst_id in (self.seat_piece_history.get(seat) or {}):
+                matched.add(seat)
+                continue
+            cur = self.seat_loadouts.get(seat)
+            if cur and inst_id in (cur.get("pieces") or {}):
+                matched.add(seat)
+                continue
+            for row in self.rounds.values():
+                r_loadout = row.seat_loadouts.get(seat)
+                if r_loadout and inst_id in (r_loadout.get("pieces") or {}):
+                    matched.add(seat)
+                    break
+        return next(iter(matched)) if len(matched) == 1 else None
+
+    def _compute_self_operator_peaks(
+        self,
+        self_seat: int | None,
+    ) -> tuple[list[dict], dict[str, dict], dict[str, dict], dict[int, dict]]:
+        merged_samples: dict[int, dict[int, tuple[int, int]]] = {}
+        for rno, bucket in self.self_battle_peaks.items():
+            if 1 <= rno <= 15:
+                merged_samples[rno] = dict(bucket)
+        for rno, row in self.rounds.items():
+            if not (1 <= rno <= 15) or not row.char_info:
+                continue
+            target = merged_samples.setdefault(rno, {})
+            for inst_id, (atk, spd) in row.char_info.items():
+                if atk <= 0:
+                    continue
+                cur = target.get(inst_id)
+                if cur is None or atk > cur[0] or (atk == cur[0] and spd > cur[1]):
+                    target[inst_id] = (int(atk), int(spd))
+
+        peaks_by_inst: dict[int, dict] = {}
+        by_op: dict[str, dict] = {}
+        for rno, inst_map in sorted(merged_samples.items()):
+            for inst_id, (atk, spd) in inst_map.items():
+                if atk <= 0:
+                    continue
+                inst_rec = peaks_by_inst.get(inst_id)
+                if (
+                    inst_rec is None
+                    or atk > inst_rec["peak_atk"]
+                    or (atk == inst_rec["peak_atk"] and spd > inst_rec["peak_atk_speed"])
+                ):
+                    peaks_by_inst[inst_id] = {
+                        "peak_atk": int(atk),
+                        "peak_atk_speed": int(spd),
+                        "peak_round": int(rno),
+                    }
+                seat = self_seat if self_seat in range(1, 5) else self._find_unique_piece_seat(inst_id)
+                if seat is None:
+                    continue
+                char_id, name, _ = self._resolve_seat_instance_operator(seat, inst_id, round_number=rno)
+                if not char_id and not name:
+                    continue
+                op_key = char_id or name
+                entry = by_op.get(op_key)
+                if entry is None:
+                    entry = {
+                        "char_id": char_id,
+                        "name": name or char_id,
+                        "peak_atk": int(atk),
+                        "peak_atk_speed": int(spd),
+                        "peak_round": int(rno),
+                        "rounds": {int(rno): (int(atk), int(spd))},
+                    }
+                    by_op[op_key] = entry
+                else:
+                    if not entry["char_id"] and char_id:
+                        entry["char_id"] = char_id
+                    if (not entry["name"] or entry["name"] == entry["char_id"]) and name:
+                        entry["name"] = name
+                    prev_r = entry["rounds"].get(int(rno))
+                    if prev_r is None or atk > prev_r[0] or (atk == prev_r[0] and spd > prev_r[1]):
+                        entry["rounds"][int(rno)] = (int(atk), int(spd))
+                    if (
+                        atk > entry["peak_atk"]
+                        or (atk == entry["peak_atk"] and spd > entry["peak_atk_speed"])
+                    ):
+                        entry["peak_atk"] = int(atk)
+                        entry["peak_atk_speed"] = int(spd)
+                        entry["peak_round"] = int(rno)
+
+        peaks_list: list[dict] = []
+        peaks_by_char: dict[str, dict] = {}
+        peaks_by_name: dict[str, dict] = {}
+        for entry in sorted(by_op.values(), key=lambda x: (-x["peak_atk"], x["name"])):
+            summary = {
+                "char_id": entry["char_id"],
+                "name": entry["name"],
+                "peak_atk": entry["peak_atk"],
+                "peak_atk_speed": entry["peak_atk_speed"],
+                "peak_round": entry["peak_round"],
+                "series": [
+                    [int(rno), int(r_atk), int(r_spd)]
+                    for rno, (r_atk, r_spd) in sorted(entry["rounds"].items())
+                ],
+            }
+            peaks_list.append(summary)
+            if entry["char_id"]:
+                peaks_by_char[entry["char_id"]] = summary
+            if entry["name"]:
+                peaks_by_name[entry["name"]] = summary
+        return peaks_list, peaks_by_char, peaks_by_name, peaks_by_inst
+
+    def _build_assist_kills_by_operator(self, round_number: int, data: RoundStats) -> list[dict]:
+        if not data.help_kill_records:
+            return []
+        agg: dict[tuple[int, str], dict] = {}
+        for (enemy_inst_id, is_token), rec in data.help_kill_records.items():
+            seat = rec.get("credited_uid")
+            attacker_inst_id = int(rec.get("attacker_inst_id") or 0)
+            if seat not in range(1, 5) or attacker_inst_id <= 0:
+                continue
+            char_id, name, is_golden = self._resolve_seat_instance_operator(
+                seat,
+                attacker_inst_id,
+                round_number=round_number,
+                include_equips=True,
+            )
+            if not char_id or not name:
+                continue
+            owner = rec.get("owner")
+            if owner not in range(1, 5):
+                owner = data.owners.get((enemy_inst_id, is_token))
+            enemy_id = str(rec.get("enemy_id") or "")
+            if not enemy_id:
+                enemy_id = data.enemy_id(owner, enemy_inst_id, is_token)
+            is_special = bool(rec.get("is_special")) or bool(data.escaped_special.get((enemy_inst_id, is_token)))
+            unit_power = None
+            if enemy_id:
+                _ename, raw, factor = _enemy(enemy_id)
+                if raw is not None:
+                    unit_power = _power(raw, factor)
+            is_elite = is_special or (unit_power is not None and unit_power >= 50000.0)
+            key = (seat, char_id)
+            entry = agg.get(key)
+            if entry is None:
+                entry = {
+                    "seat": int(seat),
+                    "name": name,
+                    "char_id": char_id,
+                    "is_golden": bool(is_golden),
+                    "kills": 0,
+                    "elite_kills": 0,
+                    "victim_seats": set(),
+                }
+                agg[key] = entry
+            elif is_golden:
+                entry["is_golden"] = True
+            entry["kills"] += 1
+            if is_elite:
+                entry["elite_kills"] += 1
+            if owner in range(1, 5) and owner != seat:
+                entry["victim_seats"].add(int(owner))
+
+        out = [
+            {
+                "seat": item["seat"],
+                "name": item["name"],
+                "char_id": item["char_id"],
+                "is_golden": item["is_golden"],
+                "kills": item["kills"],
+                "elite_kills": item["elite_kills"],
+                "victim_seats": sorted(item["victim_seats"]),
+            }
+            for item in agg.values()
+        ]
+        out.sort(key=lambda item: (-item["kills"], -item["elite_kills"], item["seat"], item["name"]))
+        return out
+
+    def _build_round_lineups(self) -> dict[str, dict[str, dict]]:
+        round_lineups: dict[str, dict[str, dict]] = {}
+        for round_number, data in sorted(self.rounds.items()):
+            if not (1 <= round_number <= 15) or not data.seat_loadouts:
+                continue
+            per_seat: dict[str, dict] = {}
+            for seat, loadout in sorted(data.seat_loadouts.items()):
+                if seat not in range(1, 5) or not isinstance(loadout, Mapping):
+                    continue
+                slots = self.squads.get(seat) or ()
+                fallback_slots = self._fallback_squad_slots(seat)
+                pieces = loadout.get("pieces") or {}
+                piece_equips = loadout.get("piece_equips") or {}
+                positions = loadout.get("positions") or {}
+                pos_meta = loadout.get("pos_meta") or {}
+                raw_equips = loadout.get("equips") or {}
+                raw_traps = loadout.get("traps") or {}
+
+                equip_names_by_inst: dict[int, str] = {}
+                for eq_inst, eq_ident in (*raw_equips.items(), *raw_traps.items()):
+                    tinfo = resolve_trap_identifier(eq_ident)
+                    if tinfo and tinfo.get("name"):
+                        equip_names_by_inst[int(eq_inst)] = str(tinfo["name"])
+
+                has_packed = _has_packed_board_positions(positions)
+                deployed_compact: list[dict] = []
+                bench_names: list[str] = []
+                for inst_id, chess_ident in pieces.items():
+                    resolved = resolve_chess_identifier(chess_ident, slots, fallback_slots)
+                    if resolved is None:
+                        cid, cname = self.resolve_boss_attacker(seat, inst_id, round_number=round_number)
+                        if not cid and isinstance(chess_ident, int) and chess_ident > 0:
+                            cid, cname = resolve_char_by_numeric_id(
+                                chess_ident, tuple(s["char_id"] for s in slots if s.get("char_id"))
+                            )
+                        resolved = {
+                            "char_id": cid or f"piece_{chess_ident}",
+                            "name": cname or f"干员 #{chess_ident}",
+                            "tier": 0,
+                            "is_golden": False,
+                        }
+                    pos_val = positions.get(inst_id)
+                    if _is_deployed_position(pos_val, has_packed):
+                        eq_names = [
+                            equip_names_by_inst[int(eq_id)]
+                            for eq_id in piece_equips.get(inst_id, ())
+                            if int(eq_id) in equip_names_by_inst
+                        ]
+                        dep_entry: dict = {
+                            "name": str(resolved["name"]),
+                            "char_id": str(resolved["char_id"]),
+                            "tier": int(resolved["tier"] or 0),
+                            "is_golden": bool(resolved["is_golden"]),
+                            "position": int(pos_val),
+                        }
+                        meta_val = pos_meta.get(inst_id)
+                        if isinstance(meta_val, (tuple, list)) and len(meta_val) == 2:
+                            dep_entry["pos_meta"] = [int(meta_val[0]), int(meta_val[1])]
+                        dep_entry["equip_names"] = eq_names
+                        deployed_compact.append(dep_entry)
+                    else:
+                        bench_names.append(str(resolved["name"]))
+
+                active_bonds_compact = [
+                    {
+                        "bond_id": b["bond_id"],
+                        "name": b["name"],
+                        "count": b["count"],
+                        "stacks": b["stacks"],
+                        "active": b["active"],
+                    }
+                    for b in decode_raw_bonds(loadout.get("raw_bonds"), detailed=True)
+                ]
+                shop_level = int(loadout.get("shop_level") or 0)
+                if not deployed_compact and not bench_names and not active_bonds_compact and shop_level <= 0:
+                    continue
+                per_seat[str(seat)] = {
+                    "shop_level": shop_level,
+                    "deployed": deployed_compact,
+                    "bench": bench_names,
+                    "active_bonds": active_bonds_compact,
+                }
+            if per_seat:
+                round_lineups[str(round_number)] = per_seat
+        return round_lineups
+
     def snapshot(self, self_seat: int | None = None) -> dict:
         players = dict(sorted(self.players.items()))
         rounds = {}
@@ -1164,6 +1764,9 @@ class MatchStats:
                 result["self_kills_by_operator"] = [
                     {"char_id": cid, "operator_name": name, "kills": count}
                     for (cid, name), count in sorted(counts.items(), key=lambda item: (-item[1], item[0])) if cid]
+            assist_kills_by_op = self._build_assist_kills_by_operator(round_number, data)
+            if assist_kills_by_op:
+                result["assist_kills_by_operator"] = assist_kills_by_op
             if data.global_effects is not None:
                 result["global_effects"] = [list(effect) for effect in data.global_effects]
             if data.player_effects:
@@ -1273,6 +1876,9 @@ class MatchStats:
                 }
             )
         battle_config = dict(self.battle_config)
+        stage_id = str(self.stage_id or battle_config.get("stage_id") or "")
+        if stage_id:
+            battle_config["stage_id"] = stage_id
         mode_id = str(battle_config.get("mode_id") or "")
         mode_info = resolve_mode_info(mode_id) if mode_id else {}
         if mode_info.get("name"):
@@ -1291,6 +1897,7 @@ class MatchStats:
         raw_banned_units = self._extract_raw_banned_units(self_seat=self_seat)
         if raw_banned_units:
             battle_config["raw_banned_units"] = raw_banned_units
+        self_operator_peaks, peaks_by_char, peaks_by_name, peaks_by_inst = self._compute_self_operator_peaks(self_seat)
         lineups = {}
         for seat in sorted(set(self.squads) | set(self.seat_loadouts)):
             loadout = self.seat_loadouts.get(seat) or {}
@@ -1303,6 +1910,7 @@ class MatchStats:
             raw_equips = loadout.get("equips") or {}
             raw_traps = loadout.get("traps") or {}
             raw_shop = loadout.get("shop") or ()
+            has_packed = _has_packed_board_positions(positions)
 
             deployed = []
             bench = []
@@ -1331,6 +1939,13 @@ class MatchStats:
                     "is_golden": resolved["is_golden"],
                     "equip_ids": [int(x) for x in piece_equips.get(inst_id, ())],
                 }
+                own_slot = _match_own_squad_slot(slots, resolved["char_id"], resolved["chess_id"], resolved["name"])
+                if own_slot is not None:
+                    item["skill_index"] = int(own_slot.get("skill_index") or 0)
+                    item["uniequip_id"] = str(own_slot.get("uniequip_id") or "")
+                    item["potential"] = int(own_slot.get("potential") or 0)
+                    item["tmpl_id"] = str(own_slot.get("tmpl_id") or "")
+                    item["cultivate_id"] = str(own_slot.get("cultivate_id") or "")
                 pos_val = positions.get(inst_id)
                 has_pos = isinstance(pos_val, (int, float)) and not isinstance(pos_val, bool)
                 if has_pos:
@@ -1338,13 +1953,23 @@ class MatchStats:
                 meta_val = pos_meta.get(inst_id)
                 if isinstance(meta_val, (tuple, list)) and len(meta_val) == 2:
                     item["pos_meta"] = [int(meta_val[0]), int(meta_val[1])]
-                if has_pos and pos_val >= 0:
-                    current = self.rounds.get(self.current_round)
-                    if seat == self_seat and current:
-                        if inst_id in current.char_status:
-                            item.update(zip(('hp_pct', 'sp_pct', 'respawn_pct'), current.char_status[inst_id]))
-                        if inst_id in current.char_info:
-                            item.update(zip(('final_atk', 'final_atk_speed'), current.char_info[inst_id]))
+                if _is_deployed_position(pos_val, has_packed):
+                    if seat == self_seat:
+                        current = self.rounds.get(self.current_round)
+                        if current:
+                            if inst_id in current.char_status:
+                                item.update(zip(('hp_pct', 'sp_pct', 'respawn_pct'), current.char_status[inst_id]))
+                            if inst_id in current.char_info:
+                                item.update(zip(('final_atk', 'final_atk_speed'), current.char_info[inst_id]))
+                        peak = (
+                            peaks_by_char.get(resolved["char_id"])
+                            or peaks_by_name.get(resolved["name"])
+                            or peaks_by_inst.get(inst_id)
+                        )
+                        if peak and peak["peak_atk"] > 0:
+                            item["peak_atk"] = int(peak["peak_atk"])
+                            item["peak_atk_speed"] = int(peak["peak_atk_speed"])
+                            item["peak_round"] = int(peak["peak_round"])
                     deployed.append(item)
                 else:
                     bench.append(item)
@@ -1406,7 +2031,7 @@ class MatchStats:
                         **({"give_bond_id": tinfo["give_bond_id"]} if tinfo.get("give_bond_id") else {}),
                     })
 
-            active_bonds = decode_raw_bonds(loadout.get("raw_bonds"))
+            active_bonds = decode_raw_bonds(loadout.get("raw_bonds"), detailed=True)
             lineups[seat] = {
                 "round": loadout.get("round") or None,
                 "shop_level": loadout.get("shop_level") or None,
@@ -1416,7 +2041,7 @@ class MatchStats:
                 "skill_id": loadout.get("skill_id") or "",
                 "strategist": loadout.get("strategist") or "",
                 "piece_count": len(deployed) + len(bench),
-                "deployed_count": max(len(deployed), loadout.get("deployed_count", 0)),
+                "deployed_count": len(deployed) if pieces else int(loadout.get("deployed_count") or 0),
                 "deployed": deployed,
                 "bench": bench,
                 "equips": seat_equips,
@@ -1428,6 +2053,12 @@ class MatchStats:
                         "name": resolve_operator_name(slot["char_id"]),
                         "bonds": list(slot["bonds"]),
                         "is_banned": slot["is_banned"],
+                        "skill_index": int(slot.get("skill_index") or 0),
+                        "uniequip_id": str(slot.get("uniequip_id") or ""),
+                        "potential": int(slot.get("potential") or 0),
+                        "slot_type": int(slot.get("slot_type") or 0),
+                        "tmpl_id": str(slot.get("tmpl_id") or ""),
+                        "cultivate_id": str(slot.get("cultivate_id") or ""),
                     }
                     for slot in slots
                 ],
@@ -1438,7 +2069,10 @@ class MatchStats:
         deck_pool = self._build_deck_pool(lineups, mode_id)
         if battle_config or rounds or plan or lineups or self.banned_bonds or self.banned_units:
             battle_config["catalog_version"] = _op_catalog.CATALOG_VERSION
+            battle_config.setdefault("stage_id", "")
+        round_lineups = self._build_round_lineups()
         return {
+            "stage_id": stage_id,
             "players": players,
             "rounds": rounds,
             "spawn_plan": plan,
@@ -1451,6 +2085,8 @@ class MatchStats:
             "boss_rounds": boss_rounds,
             "defeated_boss_rounds": sorted(self.defeated_boss_rounds),
             "lineups": lineups,
+            "self_operator_peaks": self_operator_peaks,
+            "round_lineups": round_lineups,
             **({"deck_pool": deck_pool} if deck_pool is not None else {}),
         }
 

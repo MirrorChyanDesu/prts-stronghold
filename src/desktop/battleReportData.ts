@@ -14,7 +14,7 @@ import {
   type SeatLineup,
   type ShopGood,
 } from './combatTelemetry';
-import { mapBannedBondsToCovenants, normalizeOperatorName } from './covenantBonds';
+import { mapBannedBondsToCovenants, mapBondIdToCovenant, normalizeOperatorName } from './covenantBonds';
 
 export const REPORT_SEATS = [1, 2, 3, 4] as const;
 export const REPORT_ROUNDS = Array.from({ length: 15 }, (_, i) => i + 1);
@@ -108,6 +108,92 @@ export interface SelfOperatorKill {
   operatorName: string;
   kills: number;
 }
+export interface AssistOperatorKill {
+  seat: number;
+  name: string;
+  charId: string;
+  isGolden: boolean;
+  kills: number;
+  eliteKills: number;
+  victimSeats: number[];
+}
+export interface SelfOperatorPeak {
+  charId: string;
+  name: string;
+  peakAtk: number;
+  peakAtkSpeed: number;
+  peakRound: number;
+  series: Array<[number, number, number]>;
+}
+export interface CompactRoundDeployedUnit {
+  name: string;
+  charId: string;
+  tier: number;
+  isGolden: boolean;
+  position?: number;
+  posMeta?: [number, number];
+  equipNames: string[];
+}
+export interface CompactRoundActiveBond {
+  bondId: string;
+  name: string;
+  count: number;
+  stacks: number;
+  active: boolean;
+}
+export interface CompactRoundSeatLineup {
+  shopLevel: number;
+  deployed: CompactRoundDeployedUnit[];
+  bench: string[];
+  activeBonds: CompactRoundActiveBond[];
+}
+export interface DecodedBoardCoord {
+  x: number;
+  y: number;
+  dir: 'up' | 'right' | 'down' | 'left';
+  isDevice: boolean;
+  rawEncoded: boolean;
+}
+
+export function mapStageIdToBattlefieldId(stageId?: string | null): string {
+  if (!stageId) return '';
+  const clean = stageId.trim();
+  if (!clean) return '';
+  if (/^bf-\d{2}$/i.test(clean)) return clean.toLowerCase();
+  const match = /act3autochess_m(\d+)/i.exec(clean);
+  return match ? `bf-${match[1].padStart(2, '0')}` : '';
+}
+
+export function decodePiecePosition(
+  position: number | null | undefined,
+  posMeta?: [number, number],
+  unitMeta?: { charId?: string; chessId?: string; itemType?: string },
+): DecodedBoardCoord | null {
+  if (typeof position !== 'number' || !Number.isFinite(position) || position < 0) return null;
+  const pos = Math.trunc(position);
+  const dirCode = posMeta?.[0];
+  const dir: DecodedBoardCoord['dir'] =
+    dirCode === 0 ? 'up' : dirCode === 1 ? 'right' : dirCode === 2 ? 'down' : dirCode === 3 ? 'left' : 'right';
+  const isRealOperator = Boolean(
+    unitMeta?.charId?.startsWith('char_')
+    || unitMeta?.chessId?.startsWith('chess_char_'),
+  );
+  const isExplicitDevice = Boolean(
+    unitMeta?.itemType === 'EQUIP'
+    || unitMeta?.charId?.startsWith('trap_')
+    || unitMeta?.chessId?.startsWith('chess_equip_')
+    || unitMeta?.chessId?.startsWith('chess_item_'),
+  );
+  // Note: summoners/tacticians (e.g. char_427_vigil / char_4179_monstr) carry posMeta[1] === 3 in SetPiecePosDown;
+  // never treat a real char_*/chess_char_* operator as a non-operator device!
+  const isDevice = isExplicitDevice || (!isRealOperator && posMeta?.[1] === 3);
+  if (pos >= 65536) {
+    const rawRow = pos >>> 16;
+    const rawCol = pos & 0xffff;
+    return { x: rawCol - 2, y: 5 - rawRow, dir, isDevice, rawEncoded: true };
+  }
+  return { x: pos % 10, y: Math.floor(pos / 10), dir, isDevice, rawEncoded: false };
+}
 export interface BattleRound {
   number: number;
   phase: string;
@@ -144,6 +230,7 @@ export interface BattleRound {
   bossClearedEnemies: number | null;
   bossGroupSeats: BossGroupSeatInfo[];
   selfKillsByOperator?: SelfOperatorKill[];
+  assistKillsByOperator?: AssistOperatorKill[];
   bossPlanId: string;
   bossGroups: boolean;
   waveConfirmed: number[];
@@ -158,6 +245,7 @@ export interface BattleReport {
   selfBySettlement: boolean;
   selfManual: boolean;
   mode: string;
+  stageId?: string;
   difficulty: string;
   catalogVersion?: string;
   boss: string;
@@ -175,6 +263,8 @@ export interface BattleReport {
   rounds: BattleRound[];
   preview: Spawn[];
   lineups: Record<number, SeatLineup>;
+  roundLineups?: Record<number, Record<number, CompactRoundSeatLineup>>;
+  selfOperatorPeaks?: SelfOperatorPeak[];
   deckPool: DeckPoolSnapshot | null;
   telemetry: CombatTelemetrySnapshot | null;
 }
@@ -298,13 +388,53 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
         bossGroupSeats.push({ group, players: 0, seats: [], coverage });
       }
     }
-    const selfKillsByOperator: SelfOperatorKill[] = array(row.self_kills_by_operator).flatMap(item => {
+    const rawSelfKills = row.self_kills_by_operator ?? row.selfKillsByOperator;
+    const selfKillsByOperator: SelfOperatorKill[] = Array.isArray(rawSelfKills)
+      ? rawSelfKills.flatMap(item => {
+          const entry = object(item);
+          const charId = text(entry?.char_id ?? entry?.charId);
+          const operatorName = text(entry?.operator_name ?? entry?.operatorName ?? entry?.name)
+            || (charId ? resolveOperatorNameFromCatalog(charId) : '');
+          const kills = leakCount(entry?.kills);
+          if ((!charId && !operatorName) || kills === null) return [];
+          return [{ charId, operatorName: operatorName || charId, kills }];
+        })
+      : object(rawSelfKills)
+        ? Object.entries(object(rawSelfKills)!).flatMap(([k, v]) => {
+            const kills = leakCount(v);
+            if (!k || kills === null || kills <= 0) return [];
+            const isId = /^(?:char|token)_/i.test(k);
+            const charId = isId ? k : '';
+            const operatorName = isId ? (resolveOperatorNameFromCatalog(k) || k) : k;
+            return [{ charId, operatorName, kills }];
+          })
+        : [];
+    const assistKillsByOperator: AssistOperatorKill[] = array(row.assist_kills_by_operator ?? row.assistKillsByOperator).flatMap(item => {
       const entry = object(item);
-      const charId = text(entry?.char_id);
-      const operatorName = text(entry?.operator_name);
-      const kills = leakCount(entry?.kills);
-      if ((!charId && !operatorName) || kills === null) return [];
-      return [{ charId, operatorName, kills }];
+      const seatNo = seat(entry?.seat);
+      if (!entry || seatNo === null) return [];
+      const charId = text(entry.char_id ?? entry.charId);
+      const name = text(entry.name ?? entry.operator_name ?? entry.operatorName)
+        || (charId ? resolveOperatorNameFromCatalog(charId) : '')
+        || charId;
+      const kills = leakCount(entry.kills) ?? 0;
+      const eliteKills = leakCount(entry.elite_kills ?? entry.eliteKills) ?? 0;
+      if (!name || (kills <= 0 && eliteKills <= 0)) return [];
+      const victimSeats = [...new Set(
+        array(entry.victim_seats ?? entry.victimSeats).flatMap(v => {
+          const s = seat(v);
+          return s === null ? [] : [s];
+        }),
+      )].sort((a, b) => a - b);
+      return [{
+        seat: seatNo,
+        name,
+        charId,
+        isGolden: entry.is_golden === true || entry.isGolden === true,
+        kills,
+        eliteKills,
+        victimSeats,
+      }];
     });
     const isBossCandidate = index >= 14 || row.phase === 'boss' || row.boss_ended === true || Boolean(bossPlanId);
     const encounter = isBossCandidate ? bossEncounter(bossPlanId, index === 15) : undefined;
@@ -391,6 +521,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
       bossClearedEnemies: number(row.boss_cleared_enemies),
       bossGroupSeats,
       ...(selfKillsByOperator.length ? { selfKillsByOperator } : {}),
+      ...(assistKillsByOperator.length ? { assistKillsByOperator } : {}),
       bossPlanId, bossGroups,
       waveConfirmed: array(waveReport?.confirmed_players).flatMap(value => seat(value) ?? []), rows: lines,
     });
@@ -423,6 +554,89 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
   }
   const deckPool = readDeckPool(root.deck_pool);
   const telemetry = readCombatTelemetry(root.telemetry);
+  const selfOperatorPeaks: SelfOperatorPeak[] = array(root.self_operator_peaks ?? root.selfOperatorPeaks).flatMap(item => {
+    const row = object(item);
+    if (!row) return [];
+    const charId = text(row.char_id ?? row.charId);
+    const name = text(row.name) || (charId ? resolveOperatorNameFromCatalog(charId) : '') || charId;
+    if (!name && !charId) return [];
+    const peakAtk = number(row.peak_atk ?? row.peakAtk) ?? 0;
+    const peakAtkSpeed = number(row.peak_atk_speed ?? row.peakAtkSpeed) ?? 0;
+    const peakRound = round(row.peak_round ?? row.peakRound) ?? 0;
+    const series: Array<[number, number, number]> = array(row.series).flatMap(pt => {
+      if (!Array.isArray(pt) || pt.length < 3) return [];
+      const a = typeof pt[0] === 'number' && Number.isFinite(pt[0]) ? pt[0] : null;
+      const b = typeof pt[1] === 'number' && Number.isFinite(pt[1]) ? pt[1] : null;
+      const c = typeof pt[2] === 'number' && Number.isFinite(pt[2]) ? pt[2] : null;
+      return a !== null && b !== null && c !== null ? [[a, b, c]] : [];
+    });
+    if (peakAtk <= 0 && peakAtkSpeed <= 0 && series.length === 0) return [];
+    return [{ charId, name, peakAtk, peakAtkSpeed, peakRound, series }];
+  });
+  const roundLineups: Record<number, Record<number, CompactRoundSeatLineup>> = {};
+  const rawRoundLineups = object(root.round_lineups ?? root.roundLineups);
+  if (rawRoundLineups) {
+    for (const [rKey, rVal] of Object.entries(rawRoundLineups)) {
+      const rNo = round(Number(rKey));
+      const seatMapObj = object(rVal);
+      if (rNo === null || !seatMapObj) continue;
+      const perSeat: Record<number, CompactRoundSeatLineup> = {};
+      for (const sId of REPORT_SEATS) {
+        const sObj = object(seatMapObj[sId] ?? seatMapObj[String(sId)]);
+        if (!sObj) continue;
+        const slRaw = number(sObj.shop_level ?? sObj.shopLevel);
+        const shopLevel = slRaw !== null && slRaw >= 1 ? Math.min(6, Math.max(1, Math.trunc(slRaw))) : 1;
+        const deployed: CompactRoundDeployedUnit[] = array(sObj.deployed).flatMap(item => {
+          const u = object(item);
+          if (!u) return [];
+          const charId = text(u.char_id ?? u.charId);
+          const name = text(u.name) || (charId ? resolveOperatorNameFromCatalog(charId) : '') || charId;
+          if (!name && !charId) return [];
+          const tier = Math.trunc(number(u.tier) ?? 0);
+          const position = typeof u.position === 'number' && Number.isFinite(u.position)
+            ? Math.trunc(u.position)
+            : undefined;
+          const rawPm = u.pos_meta ?? u.posMeta;
+          const posMeta: [number, number] | undefined = Array.isArray(rawPm)
+            && rawPm.length === 2
+            && typeof rawPm[0] === 'number' && Number.isFinite(rawPm[0])
+            && typeof rawPm[1] === 'number' && Number.isFinite(rawPm[1])
+            ? [Math.trunc(rawPm[0]), Math.trunc(rawPm[1])]
+            : undefined;
+          const equipNames = array(u.equip_names ?? u.equipNames)
+            .map(e => (typeof e === 'string' ? e.trim() : text(object(e)?.name).trim()))
+            .filter(Boolean);
+          return [{
+            name,
+            charId,
+            tier,
+            isGolden: u.is_golden === true || u.isGolden === true,
+            ...(position !== undefined ? { position } : {}),
+            ...(posMeta !== undefined ? { posMeta } : {}),
+            equipNames,
+          }];
+        });
+        const bench = array(sObj.bench)
+          .map(b => (typeof b === 'string' ? b.trim() : text(object(b)?.name).trim()))
+          .filter(Boolean);
+        const activeBonds: CompactRoundActiveBond[] = array(sObj.active_bonds ?? sObj.activeBonds).flatMap(item => {
+          const b = object(item);
+          if (!b) return [];
+          const bondId = text(b.bond_id ?? b.bondId);
+          const name = text(b.name) || (bondId ? mapBondIdToCovenant(bondId) : '');
+          if (!bondId && !name) return [];
+          const count = Math.trunc(number(b.count) ?? 0);
+          const stacks = Math.trunc(number(b.stacks) ?? 0);
+          return [{ bondId, name: name || bondId, count, stacks, active: b.active === true }];
+        });
+        perSeat[sId] = { shopLevel, deployed, bench, activeBonds };
+      }
+      if (Object.keys(perSeat).length > 0) {
+        roundLineups[rNo] = perSeat;
+      }
+    }
+  }
+  const stageId = text(config?.stage_id) || text(root.stage_id);
   const declaredBossRounds = [...new Set(array(root.boss_rounds).flatMap(v => {
     const r = round(v);
     return r === null ? [] : [r];
@@ -439,7 +653,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     ...observedBossRounds,
     ...defeatedBossRounds,
   ])].sort((a, b) => a - b);
-  if (!result.length && !preview.length && !mode && !bannedCovenants.length && !bannedOperators.length && !bannedCharIds.length && !telemetry && !Object.keys(lineups).length && !deckPool) {
+  if (!result.length && !preview.length && !mode && !bannedCovenants.length && !bannedOperators.length && !bannedCharIds.length && !telemetry && !Object.keys(lineups).length && !deckPool && !selfOperatorPeaks.length && !Object.keys(roundLineups).length) {
     throw new Error('战报里没有对局数据。');
   }
   const single = /^mode_single_(\d+)$/.exec(mode);
@@ -452,7 +666,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     ? liveStateRaw
     : null;
   return repairReportDiyOperators({ match: number(capture?.match), current: round(capture?.round),
-    livePhase, liveState, self, mode,
+    livePhase, liveState, self, mode, stageId,
     selfBySettlement: self !== null && capture?.self_basis === 'help',
     selfManual: false,
     difficulty: modeName || (single ? `单人规程 Lv.${single[1]}` : stageName || (Object.hasOwn(modes, mode) ? modes[mode] : '')),
@@ -467,6 +681,8 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     rounds: result,
     preview: preview.sort((a, b) => a.round - b.round),
     lineups,
+    roundLineups,
+    selfOperatorPeaks,
     deckPool,
     telemetry,
   }, options);
@@ -1471,6 +1687,9 @@ export function mergeBossRound(old: BattleRound, row: BattleRound, defeated = fa
   const selfKillsByOperator = row.selfKillsByOperator?.length
     ? row.selfKillsByOperator
     : old.selfKillsByOperator;
+  const assistKillsByOperator = row.assistKillsByOperator?.length
+    ? row.assistKillsByOperator
+    : old.assistKillsByOperator;
   if (
     totals === row
     && uplink === row
@@ -1485,6 +1704,7 @@ export function mergeBossRound(old: BattleRound, row: BattleRound, defeated = fa
     && bossClearedEnemies === (row.bossClearedEnemies ?? null)
     && bossGroupSeats === row.bossGroupSeats
     && selfKillsByOperator === row.selfKillsByOperator
+    && assistKillsByOperator === row.assistKillsByOperator
   ) {
     return row;
   }
@@ -1506,6 +1726,7 @@ export function mergeBossRound(old: BattleRound, row: BattleRound, defeated = fa
     bossClearedEnemies,
     bossGroupSeats,
     ...(selfKillsByOperator?.length ? { selfKillsByOperator } : {}),
+    ...(assistKillsByOperator?.length ? { assistKillsByOperator } : {}),
   };
 }
 

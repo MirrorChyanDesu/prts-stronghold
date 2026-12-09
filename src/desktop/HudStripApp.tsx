@@ -32,7 +32,7 @@ import { loadSavedWorkshopLineups } from './lineupWorkshopStorage';
 import { formatTelemetryRate, formatTelemetryTotal, isNonOperatorEnvRow, isSoloMode, type DeckPoolOperator } from './combatTelemetry';
 import { computeFlooredBossHpPct } from './bossAttribution';
 import { maxRoundForMode } from './battleBanSync';
-import { formatCovenantsTooltip, normalizeOperatorName } from './covenantBonds';
+import { formatCovenantChipLabel, formatCovenantChipTitle, formatCovenantsTooltip, normalizeOperatorName } from './covenantBonds';
 import { computeOperatorOdds } from './deckPoolMath';
 import {
   HUD_BOSS_BELOW_THRESHOLD_TEXT,
@@ -43,6 +43,7 @@ import {
   buildHudLeakData,
   buildHudMiniSummary,
   buildHudWavePlan,
+  computeR1LoadoutMismatches,
   formatHudCnNumber,
   isBossSeatBelowThreshold,
   isHudPointInsideRect,
@@ -1473,7 +1474,7 @@ export default function HudStripApp({
   const [localSelectedCompId, setLocalSelectedCompId] = useState<string>(() => state.guide.selectedCompId ?? '');
   const [seasonCatalog, setSeasonCatalog] = useState(() => getActiveSeasonCatalog());
   const [savedWorkshopLineups, setSavedWorkshopLineups] = useState<WorkshopLineup[]>(() => (
-    !isLiteBrand && isRibbonV2 ? loadSavedWorkshopLineups() : []
+    !isLiteBrand ? loadSavedWorkshopLineups() : []
   ));
   const [plazaCache, setPlazaCache] = useState<PlazaCacheState>(EMPTY_PLAZA_CACHE);
 
@@ -1506,7 +1507,7 @@ export default function HudStripApp({
   }, [parsed?.current, state.guide.round, localSelectedCompId]);
 
   useEffect(() => {
-    if (!isRibbonV2 || isLiteBrand) return;
+    if (isLiteBrand) return;
     const unsub = subscribeSeasonCatalog(() => setSeasonCatalog(getActiveSeasonCatalog()));
     setSavedWorkshopLineups(loadSavedWorkshopLineups());
     let alive = true;
@@ -1517,10 +1518,10 @@ export default function HudStripApp({
       alive = false;
       unsub();
     };
-  }, [isLiteBrand, isRibbonV2]);
+  }, [isLiteBrand]);
 
   const { seq1Comps, workshopByCompId } = useMemo(() => {
-    if (!isRibbonV2 || isLiteBrand) {
+    if (isLiteBrand) {
       return { seq1Comps: [] as MetaCompGuide[], workshopByCompId: new Map<string, WorkshopLineup>() };
     }
     const wsMap = new Map<string, WorkshopLineup>();
@@ -1547,7 +1548,7 @@ export default function HudStripApp({
       merged.push(comp);
     }
     return { seq1Comps: merged, workshopByCompId: wsMap };
-  }, [isLiteBrand, isRibbonV2, plazaCache, savedWorkshopLineups, seasonCatalog]);
+  }, [isLiteBrand, plazaCache, savedWorkshopLineups, seasonCatalog]);
 
   const activeRibbonComp = useMemo<MetaCompGuide | null>(() => {
     if (isLiteBrand) return null;
@@ -1570,6 +1571,19 @@ export default function HudStripApp({
     () => (activeRibbonComp ? (workshopByCompId.get(activeRibbonComp.id) ?? null) : null),
     [activeRibbonComp, workshopByCompId],
   );
+
+  const [r1GuardDismissedKey, setR1GuardDismissedKey] = useState<string | null>(null);
+  const r1LoadoutMismatches = useMemo(
+    () => computeR1LoadoutMismatches({
+      report: parsed,
+      liveView: Boolean(parsed) && (Boolean(previewState) || state.status === 'listening'),
+      guideLocked: Boolean(activeRibbonComp),
+      workshopLineup: activeRibbonWorkshop,
+      comp: activeRibbonComp,
+    }),
+    [activeRibbonComp, activeRibbonWorkshop, parsed, previewState, state.status],
+  );
+  const showR1LoadoutGuard = !isLiteBrand && r1LoadoutMismatches.length > 0 && r1GuardDismissedKey !== matchKey;
 
   const effectiveRibbonRound = Math.max(1, Math.min(15, manualRibbonRound ?? roundNo));
   const isRibbonBossRound = effectiveRibbonRound >= 14 || activeRound?.phase === 'boss' || bossRoundSet.has(effectiveRibbonRound);
@@ -1960,6 +1974,7 @@ export default function HudStripApp({
     ribbonCardMounted,
     ribbonExpanded,
     ribbonTab,
+    showR1LoadoutGuard,
     state.open,
     targetCatalogKind,
     targetTierFilter,
@@ -2460,9 +2475,13 @@ export default function HudStripApp({
                           {card.bonds.shown.map((b) => {
                             const slug = resolveCovenantBondSlug(b.name);
                             return (
-                              <span key={`${card.seat}-${b.name}`} className={`d-hud-v2-mini-bond${b.active ? ' is-on' : ''}`}>
+                              <span
+                                key={`${card.seat}-${b.name}`}
+                                className={`d-hud-v2-mini-bond${b.active ? ' is-on' : ''}`}
+                                title={formatCovenantChipTitle(b)}
+                              >
                                 {!isLiteBrand && slug && <img src={`/assets/bonds/${slug}.png`} alt="" />}
-                                <span>{b.shortName}{b.count}</span>
+                                <span>{formatCovenantChipLabel(b, 'compact')}</span>
                               </span>
                             );
                           })}
@@ -2883,6 +2902,27 @@ export default function HudStripApp({
               </button>
             )}
           </div>
+
+          {showR1LoadoutGuard && (
+            <div className="d-hud-v2-r1-guard" role="alert" data-testid="hud-v2-r1-loadout-guard">
+              <span className="d-hud-v2-r1-guard-tag">R1 技能/模组提示</span>
+              <span
+                className="d-hud-v2-r1-guard-text"
+                title={r1LoadoutMismatches.map(m => m.reasonText).join('；')}
+              >
+                {r1LoadoutMismatches.map(m => m.reasonText).join(' · ')}
+              </span>
+              <button
+                type="button"
+                className="d-hud-v2-r1-guard-close"
+                aria-label="关闭开局技能模组提醒"
+                title="我知道了（本局不再提示）"
+                onClick={() => setR1GuardDismissedKey(matchKey)}
+              >
+                <X size={10} />
+              </button>
+            </div>
+          )}
 
           {/* Flush Full-Width PRTS Tactical Body with Mechanical Shutter Fold/Unfold Motion */}
           {ribbonCardMounted && (
@@ -3531,6 +3571,51 @@ export default function HudStripApp({
             fontFamily: 'var(--font-sans)',
           }}
         >
+          {showR1LoadoutGuard && parsed && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '3px 8px',
+                background: 'color-mix(in srgb, var(--partial, #f59e0b) 16%, transparent)',
+                borderBottom: `1px solid color-mix(in srgb, var(--partial, #f59e0b) 48%, transparent)`,
+                borderLeft: '3px solid var(--partial, #f59e0b)',
+                fontSize: fs(11),
+                lineHeight: 1.25,
+                color: hudTheme.text,
+                flexShrink: 0,
+              }}
+            >
+              <b style={{ color: hudTheme.warn, flexShrink: 0 }}>R1 提示</b>
+              <span
+                style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                title={r1LoadoutMismatches.map(m => m.reasonText).join('；')}
+              >
+                {r1LoadoutMismatches.map(m => m.reasonText).join(' · ')}
+              </span>
+              {!isUiLocked && (
+                <button
+                  type="button"
+                  aria-label="关闭开局技能模组提醒"
+                  onClick={() => setR1GuardDismissedKey(matchKey)}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: hudTheme.textSec,
+                    cursor: 'pointer',
+                    padding: '0 2px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+          )}
           {!parsed ? (
             !isLiteBrand && state.guide?.compTitle ? (
               <div
@@ -4175,7 +4260,7 @@ export default function HudStripApp({
                                 <span
                                   key={b.name}
                                   data-tier={b.tierTone ?? 'normal'}
-                                  title={`${b.name} ${b.count}/${b.threshold}${b.active ? '（已激活）' : ''}`}
+                                  title={formatCovenantChipTitle(b)}
                                   style={{
                                     padding: bondPad,
                                     fontFamily: 'var(--font-sans)',
@@ -4203,7 +4288,7 @@ export default function HudStripApp({
                                     color: isMax ? chart.ochreBright : isHigh ? chart.ochre : b.active ? hudTheme.secondary : hudTheme.textSec,
                                   }}
                                 >
-                                  {b.shortName}{b.count}
+                                  {formatCovenantChipLabel(b, 'narrow')}
                                 </span>
                               );
                             })}
@@ -4283,6 +4368,7 @@ export default function HudStripApp({
                             {card.bonds.all.map(b => (
                               <span
                                 key={b.name}
+                                title={formatCovenantChipTitle(b)}
                                 style={{
                                   padding: '0 4px',
                                   borderRadius: '2px',
@@ -4300,7 +4386,7 @@ export default function HudStripApp({
                                   color: b.tierTone === 'max' ? chart.ochreBright : b.tierTone === 'high' ? chart.ochre : hudTheme.secondary,
                                 }}
                               >
-                                {b.name}{b.count}
+                                {formatCovenantChipLabel(b, 'full')}
                               </span>
                             ))}
                           </div>

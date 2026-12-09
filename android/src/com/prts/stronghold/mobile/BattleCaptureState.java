@@ -42,16 +42,29 @@ final class BattleCaptureState {
     }
 
     static final class BondStatus {
+        final String bondId;
         final String name;
-        final int count;
+        final int count;      // 兼容既有 HUD/单测展示口径（叠层盟约为 stacks，否则为 opCount）
+        final int opCount;    // 真实在场人数（raw[6] 或客户端推算人数）
+        final int baseStacks;
+        final int tempStacks;
+        final int stacks;
         final int threshold;
         final boolean active;
         BondStatus(String name, int count, int threshold) {
             this(name, count, threshold, "独行".equals(name) ? (count == 1) : (count >= threshold));
         }
         BondStatus(String name, int count, int threshold, boolean active) {
+            this(bondIdForCovenantName(name), name, count, count, 0, 0, 0, threshold, active);
+        }
+        BondStatus(String bondId, String name, int displayCount, int opCount, int baseStacks, int tempStacks, int stacks, int threshold, boolean active) {
+            this.bondId = bondId != null ? bondId : "";
             this.name = name;
-            this.count = Math.min(999, Math.max(0, count));
+            this.count = Math.min(999, Math.max(0, displayCount));
+            this.opCount = Math.min(999, Math.max(0, opCount));
+            this.baseStacks = Math.min(999, Math.max(0, baseStacks));
+            this.tempStacks = Math.min(999, Math.max(0, tempStacks));
+            this.stacks = Math.min(999, Math.max(0, stacks));
             this.threshold = threshold;
             this.active = active;
         }
@@ -221,6 +234,151 @@ final class BattleCaptureState {
         }
     }
 
+    private static final class HelpKillRecord {
+        int killerUid;
+        int attackerInstId;
+        int damageSrc;
+        int ownerUid;
+        String enemyId = "";
+        boolean isSpecial;
+    }
+
+    private static final class SeatBoardSnapshot {
+        int shopLevel;
+        final Map<Integer, Integer> pieces = new LinkedHashMap<>();
+        final Map<Integer, List<Integer>> pieceEquips = new HashMap<>();
+        final Map<Integer, Integer> equipInstToIdent = new HashMap<>();
+        final Map<Integer, Integer> positions = new HashMap<>();
+        final Map<Integer, int[]> posMeta = new HashMap<>();
+        List<BondStatus> bonds = Collections.emptyList();
+    }
+
+    private static final class SelfPeakSummary {
+        final JSONArray selfOperatorPeaks;
+        final Map<String, int[]> peaksByChar;
+        final Map<String, int[]> peaksByName;
+        final Map<Integer, int[]> peaksByInst;
+        SelfPeakSummary(
+            JSONArray selfOperatorPeaks,
+            Map<String, int[]> peaksByChar,
+            Map<String, int[]> peaksByName,
+            Map<Integer, int[]> peaksByInst
+        ) {
+            this.selfOperatorPeaks = selfOperatorPeaks;
+            this.peaksByChar = peaksByChar;
+            this.peaksByName = peaksByName;
+            this.peaksByInst = peaksByInst;
+        }
+    }
+
+    private static final Map<String, String> COVENANT_NAME_TO_BOND_ID = buildCovenantNameToBondId();
+    private static final Map<String, String> STRATEGIST_NAMES = buildStrategistNames();
+
+    private static Map<String, String> buildCovenantNameToBondId() {
+        String[] ids = {
+            "yanShip", "sargonShip", "victoriaShip", "kjeragShip", "egirShip",
+            "siracusaShip", "kazimierzShip", "ursusShip", "iberiaShip", "lethaniaShip",
+            "preciShip", "swiftShip", "skillfulShip", "steadShip", "deputShip",
+            "visiShip", "miraShip", "investShip", "raidShip", "indomShip",
+            "maniShip", "emptyShip", "soloShip", "suntShip", "docShip", "arcaneShip"
+        };
+        Map<String, String> map = new HashMap<>();
+        for (String id : ids) {
+            String cn = StrongholdEnemyCatalog.covenantName(id);
+            if (cn != null && !cn.isEmpty()) map.put(cn, id);
+        }
+        return Collections.unmodifiableMap(map);
+    }
+
+    private static String bondIdForCovenantName(String cn) {
+        if (cn == null || cn.isEmpty()) return "";
+        String id = COVENANT_NAME_TO_BOND_ID.get(cn);
+        return id != null ? id : "";
+    }
+
+    private static Map<String, String> buildStrategistNames() {
+        Map<String, String> m = new HashMap<>();
+        m.put("band_kalts", "凯尔希"); m.put("band_logos", "逻各斯"); m.put("band_agoat", "艾雅法拉");
+        m.put("band_mechan", "Mechanist"); m.put("band_duyaoy", "杜遥夜"); m.put("band_jesca", "杰西卡");
+        m.put("band_zumama", "森蚺"); m.put("band_lisa", "铃兰"); m.put("band_bison", "拜松");
+        m.put("band_silent", "赫默"); m.put("band_closure", "可露希尔"); m.put("band_lin", "林");
+        m.put("band_swire", "诗怀雅"); m.put("band_amiya", "阿米娅"); m.put("aceffect_band_22", "阿米娅·众志合一");
+        m.put("aceffect_band_7", "歌利亚·坚不可摧"); m.put("aceffect_band_8", "老鲤·得闲饮茶");
+        m.put("aceffect_band_9", "克莱门莎·崇高牺牲"); m.put("aceffect_band_10", "大帝·加急调派");
+        m.put("aceffect_band_11", "卡莱莎·食腐之蝶"); m.put("aceffect_band_12", "陈·以己之长");
+        m.put("aceffect_band_13", "“变形者集群”·变形同构"); m.put("aceffect_band_14", "Pith·优等生");
+        m.put("aceffect_band_15", "坎诺特·利滚利"); m.put("aceffect_band_16", "鸭爵·“神秘顾客”");
+        m.put("aceffect_band_17", "伊奥莱塔·罗素·统御号令"); m.put("aceffect_band_18", "杰西卡·集结指示");
+        m.put("aceffect_band_19", "芬·协力共进"); m.put("aceffect_band_20", "玛恩纳·业务指标");
+        m.put("aceffect_band_29", "佩佩·博学多通"); m.put("aceffect_band_30", "哈洛德·人才盲盒");
+        m.put("aceffect_band_31", "华法琳·重点监护"); m.put("aceffect_band_37", "桑葚·药枚实验");
+        m.put("aceffect_band_53", "琳琅诗怀雅·最佳品味"); m.put("aceffect_band_61", "Touch·外勤医疗");
+        m.put("aceffect_band_62", "焰尾·骑士团长"); m.put("aceffect_band_65", "裁度·量体裁衣");
+        m.put("aceffect_band_66", "洛洛·自发制造"); m.put("aceffect_band_67", "歌蕾蒂娅·猎人战法");
+        m.put("aceffect_band_69", "娜仁图亚·沙洲梦魇"); m.put("aceffect_band_70", "车尔尼·流动乐章");
+        m.put("aceffect_band_71", "怒潮凛冬·无惧风雪"); m.put("aceffect_band_72", "“追随者们”·好多委托！");
+        m.put("aceffect_band_73", "天空盒·内部货源"); m.put("aceffect_band_74", "雅拉·人才锁定");
+        m.put("aceffect_band_75", "拜松·打包速递"); m.put("aceffect_band_76", "复奏·二重奏");
+        m.put("aceffect_band_77", "奥达·全力熔铸"); m.put("aceffect_band_78", "Mechanist·精巧设计");
+        m.put("aceffect_band_79", "杜遥夜·广交豪杰"); m.put("aceffect_band_80", "小贾斯汀·私募基金");
+        m.put("aceffect_band_81", "休露丝·雪域礼赠"); m.put("aceffect_band_82", "贾维·团伙行动");
+        m.put("aceffect_band_83", "望·黑白相易"); m.put("aceffect_band_84", "引星棘刺·出航时刻");
+        m.put("aceffect_band_86", "布丁·电气化！"); m.put("aceffect_band_87", "坚雷·正直教官");
+        m.put("aceffect_band_88", "但书·条文修正"); m.put("aceffect_band_90", "苏苏洛·强制休整");
+        m.put("aceffect_band_91", "Misery·消解空间"); m.put("aceffect_band_92", "风丸·纸片替身");
+        m.put("aceffect_band_93", "信仰搅拌机·献身护卫"); m.put("aceffect_band_96", "夕·幻画为真");
+        m.put("aceffect_band_97", "铃兰·御守之力"); m.put("aceffect_band_98", "巫恋·替身娃娃");
+        m.put("aceffect_band_99", "缪尔赛思·至纯凝结"); m.put("aceffect_band_100", "寻宝人·宝藏探机");
+        m.put("aceffect_band_101", "百炼嘉维尔·意志鼓舞"); m.put("aceffect_band_102", "大嘴莫布·全场聚焦");
+        m.put("aceffect_band_103", "森蚺·暴躁铁皮"); m.put("aceffect_band_104", "耶拉·不融信念");
+        m.put("aceffect_band_105", "三船光平·东之极道"); m.put("aceffect_band_106", "渡桥·专享情报");
+        m.put("aceffect_band_107", "妮芙·溃心领域"); m.put("aceffect_band_111", "昆图斯·不稳定要素");
+        return Collections.unmodifiableMap(m);
+    }
+
+    private static String resolveStrategistName(String skillId) {
+        if (skillId == null) return "";
+        String clean = skillId.trim();
+        if (clean.isEmpty()) return "";
+        String exact = STRATEGIST_NAMES.get(clean);
+        if (exact != null) return exact;
+        String lower = clean.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("aceffect_band_")) {
+            String suffix = lower.substring("aceffect_band_".length());
+            boolean allDigits = !suffix.isEmpty();
+            for (int i = 0; i < suffix.length(); i++) {
+                if (!Character.isDigit(suffix.charAt(i))) { allDigits = false; break; }
+            }
+            if (allDigits) return "策略家 #" + suffix;
+        }
+        return clean;
+    }
+
+    private static int parseTierFromChessId(String chessId) {
+        if (chessId == null || chessId.isEmpty()) return 0;
+        String rest = null;
+        if (chessId.startsWith("chess_char_")) rest = chessId.substring("chess_char_".length());
+        else if (chessId.startsWith("chess_item_")) rest = chessId.substring("chess_item_".length());
+        if (rest == null || rest.isEmpty()) return 0;
+        int sep = rest.indexOf('_');
+        String num = sep > 0 ? rest.substring(0, sep) : rest;
+        try {
+            int t = Integer.parseInt(num);
+            return (t >= 1 && t <= 6) ? t : 0;
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private static String stripChessGrade(String chessId) {
+        if (chessId == null) return "";
+        String clean = chessId.trim();
+        if (clean.endsWith("_a") || clean.endsWith("_b")) {
+            return clean.substring(0, clean.length() - 2);
+        }
+        return clean;
+    }
+
     private static final class RoundLeakRecord {
         final int[] leakedBySeat = new int[5];
         final int[] assistedBySeat = new int[5];
@@ -230,10 +388,13 @@ final class BattleCaptureState {
         int selfLeaksRaw = -1;
         final Set<String> selfEscapes = new HashSet<>(), helpEscapes = new HashSet<>();
         final Map<String, Integer> escapeOwners = new HashMap<>();
+        final Map<String, String> escapeEnemyIds = new HashMap<>();
+        final Map<String, Boolean> escapeSpecial = new HashMap<>();
         final Map<Integer, Integer> killOperators = new HashMap<>();
         final Map<Integer, int[]> charStatus = new HashMap<>(), charInfo = new HashMap<>();
         final LinkedHashMap<String, Integer> leakedEnemyIds = new LinkedHashMap<>();
         final Set<String> seenHelpKillKeys = new HashSet<>();
+        final Map<String, HelpKillRecord> helpKillRecords = new LinkedHashMap<>();
     }
 
     private static final class BossFrames {
@@ -254,6 +415,14 @@ final class BattleCaptureState {
     private static final Map<Boolean, Map<Integer, List<Integer>>> bossGroups = new HashMap<>();
     private static final Map<Integer, Integer> streakBySeat = new HashMap<>();
     private static final Map<Integer, Map<Integer, Integer>> positions = new HashMap<>(), pieceIds = new HashMap<>();
+    private static final Map<Integer, Map<Integer, int[]>> posMeta = new HashMap<>();
+    private static final Map<Integer, Map<Integer, List<Integer>>> pieceEquipsBySeat = new HashMap<>();
+    private static final Map<Integer, Map<Integer, Integer>> equipInstToIdentBySeat = new HashMap<>();
+    private static final Map<Integer, String> skillIdBySeat = new HashMap<>();
+    private static final Map<Integer, Map<Integer, Integer>> pieceHistoryBySeat = new HashMap<>();
+    private static final Map<Integer, Map<Integer, int[]>> selfBattlePeaksByRound = new HashMap<>();
+    private static final Map<Integer, Map<Integer, SeatBoardSnapshot>> roundLineupSnapshots = new LinkedHashMap<>();
+    private static final Map<Integer, List<StrongholdWireDecoder.SquadSlot>> squadSlotsBySeat = new HashMap<>();
     private static volatile boolean running = false;
     private static String status = "idle";
     private static String message = "未开启本机抓包（开启后可自动 Ban 选并实时显示出怪图标、4人漏兜与 Boss DPS）";
@@ -267,6 +436,7 @@ final class BattleCaptureState {
     private static String phase = "idle";
     private static int selfSeat = 0;
     private static int stageSeed = 0;
+    private static String stageId = "";
     private static String bossIdRaw = "";
     private static int bossHp = -1;
     private static int bossMaxHp = 0;
@@ -352,7 +522,15 @@ final class BattleCaptureState {
         defeatedBossRounds.clear();
         streakBySeat.clear();
         positions.clear();
+        posMeta.clear();
         pieceIds.clear();
+        pieceEquipsBySeat.clear();
+        equipInstToIdentBySeat.clear();
+        skillIdBySeat.clear();
+        pieceHistoryBySeat.clear();
+        selfBattlePeaksByRound.clear();
+        roundLineupSnapshots.clear();
+        squadSlotsBySeat.clear();
     }
 
     static synchronized void resetMatch() {
@@ -362,6 +540,7 @@ final class BattleCaptureState {
         phase = "idle";
         selfSeat = 0;
         stageSeed = 0;
+        stageId = "";
         bossIdRaw = "";
         bossHp = -1;
         bossMaxHp = 0;
@@ -415,6 +594,7 @@ final class BattleCaptureState {
                 currentRound = 0;
                 phase = "loading";
                 selfSeat = 0;
+                stageId = "";
                 bossIdRaw = "";
                 bossHp = -1;
                 bossMaxHp = 0;
@@ -444,6 +624,7 @@ final class BattleCaptureState {
             }
 
             if (ev.selfUid >= 1 && ev.selfUid <= 4 && selfSeat == 0) selfSeat = ev.selfUid;
+            if (ev.stageId != null && !ev.stageId.isEmpty()) stageId = ev.stageId;
             if (ev.bossId != null && !ev.bossId.isEmpty()) bossIdRaw = ev.bossId;
             for (Map.Entry<Integer, String> p : ev.players.entrySet()) {
                 if (p.getKey() >= 1 && p.getKey() <= 4 && p.getValue() != null && !p.getValue().trim().isEmpty()) {
@@ -453,6 +634,11 @@ final class BattleCaptureState {
             for (Map.Entry<Integer, Map<String, List<String>>> sb : ev.squadBondsBySeat.entrySet()) {
                 if (sb.getKey() >= 1 && sb.getKey() <= 4 && sb.getValue() != null && !sb.getValue().isEmpty()) {
                     squadBondsBySeat.put(sb.getKey(), sb.getValue());
+                }
+            }
+            for (Map.Entry<Integer, List<StrongholdWireDecoder.SquadSlot>> ss : ev.squadSlotsBySeat.entrySet()) {
+                if (ss.getKey() >= 1 && ss.getKey() <= 4 && ss.getValue() != null && !ss.getValue().isEmpty()) {
+                    squadSlotsBySeat.put(ss.getKey(), new ArrayList<>(ss.getValue()));
                 }
             }
 
@@ -502,14 +688,19 @@ final class BattleCaptureState {
                 int[] counts = new int[5];
                 rec.leakedEnemyIds.clear();
                 for (StrongholdWireDecoder.EscapedEnemy ee : ev.escapedEnemies) {
+                    String eKey = ee.instanceId + ":" + ee.isToken;
                     if (ee.owner >= 1 && ee.owner <= 4) {
                         counts[ee.owner]++;
-                        rec.escapeOwners.put(ee.instanceId + ":" + ee.isToken, ee.owner);
+                        rec.escapeOwners.put(eKey, ee.owner);
                     }
                     String eid = resolveEnemyId(ee.enemyId, ee.instanceId, ee.isToken);
                     if (!eid.isEmpty()) {
+                        rec.escapeEnemyIds.put(eKey, eid);
                         Integer prev = rec.leakedEnemyIds.get(eid);
                         rec.leakedEnemyIds.put(eid, prev == null ? 1 : prev + 1);
+                    }
+                    if (ee.isSpecial) {
+                        rec.escapeSpecial.put(eKey, Boolean.TRUE);
                     }
                     if (ee.owner >= 1 && ee.owner <= 4) {
                         appendLog(
@@ -545,7 +736,11 @@ final class BattleCaptureState {
             if (shouldPushOverlay) bossLastMs = now;
         } else if ("board_position".equals(ev.kind)) {
             positions.putAll(ev.positions);
+            posMeta.putAll(ev.posMeta);
             updateSeatBonds(ev);
+            if (currentRound >= 1 && currentRound <= 15 && ev.seat >= 1 && ev.seat <= 4) {
+                captureRoundSeatSnapshot(currentRound, ev.seat);
+            }
         } else if ("boss_ratio".equals(ev.kind)) {
             for (Map.Entry<Integer, Integer> e : ev.bossMilestonePctBySeat.entrySet())
                 bossMilestonePctBySeat.merge(e.getKey(), e.getValue(), Math::max);
@@ -588,10 +783,21 @@ final class BattleCaptureState {
         } else if ("self_kill".equals(ev.kind) && "self".equals(phase) && currentRound > 0 && seatHp(selfSeat) != 0) {
             RoundLeakRecord rec = leakRecord(currentRound);
             if (rec.selfLeaksRaw < 0) recordKillOperators(rec, ev);
-        } else if ("self_battle_info".equals(ev.kind) && ev.round == currentRound && seatHp(selfSeat) != 0) {
-            RoundLeakRecord rec = leakRecord(currentRound);
-            rec.charInfo.putAll(ev.charInfo);
-            rec.charStatus.putAll(ev.charStatus);
+        } else if ("self_battle_info".equals(ev.kind) && ev.round >= 1 && ev.round <= 15 && seatHp(selfSeat) != 0) {
+            if (ev.round == currentRound) {
+                RoundLeakRecord rec = leakRecord(currentRound);
+                rec.charInfo.putAll(ev.charInfo);
+                rec.charStatus.putAll(ev.charStatus);
+            }
+            Map<Integer, int[]> roundPeaks = selfBattlePeaksByRound.computeIfAbsent(ev.round, k -> new HashMap<>());
+            for (Map.Entry<Integer, int[]> e : ev.charInfo.entrySet()) {
+                int[] v = e.getValue();
+                if (v == null || v.length < 2 || v[0] <= 0) continue;
+                int[] cur = roundPeaks.get(e.getKey());
+                if (cur == null || v[0] > cur[0] || (v[0] == cur[0] && v[1] > cur[1])) {
+                    roundPeaks.put(e.getKey(), new int[] { v[0], v[1] });
+                }
+            }
         } else if ("self_finish".equals(ev.kind)) {
             if (ev.round >= 1 && ev.round <= 15 && !ev.fromRejoin) {
                 boolean selfEliminated = selfSeat >= 1 && selfSeat <= 4 && seatHp(selfSeat) == 0;
@@ -616,6 +822,7 @@ final class BattleCaptureState {
                     if (hk.killerUid >= 1 && hk.killerUid <= 4) rec.assistedBySeat[hk.killerUid]++;
                     if (hk.ownerUid >= 1 && hk.ownerUid <= 4) rec.coveredForSeat[hk.ownerUid]++;
                 }
+                mergeHelpKillRecord(rec, key, hk);
                 if (hk.killerUid >= 1 && hk.killerUid <= 4) {
                     appendLog(
                         "assist:" + r + ":" + hk.instanceId + ":" + hk.isToken,
@@ -632,7 +839,9 @@ final class BattleCaptureState {
                 int[] covSeat = new int[5];
                 int[] escSeat = new int[5];
                 for (StrongholdWireDecoder.HelpKill hk : ev.helpKills) {
-                    rec.seenHelpKillKeys.add(hk.instanceId + ":" + hk.isToken);
+                    String key = hk.instanceId + ":" + hk.isToken;
+                    rec.seenHelpKillKeys.add(key);
+                    mergeHelpKillRecord(rec, key, hk);
                     if (hk.killerUid >= 1 && hk.killerUid <= 4) assistSeat[hk.killerUid]++;
                     if (hk.ownerUid >= 1 && hk.ownerUid <= 4) covSeat[hk.ownerUid]++;
                     if (hk.enemyId != null && !hk.enemyId.isEmpty() && rec.leakedEnemyIds.isEmpty()) {
@@ -647,9 +856,15 @@ final class BattleCaptureState {
                     }
                 }
                 for (StrongholdWireDecoder.EscapedEnemy ee : ev.escapedEnemies) {
-                    if (ee.owner >= 1 && ee.owner <= 4) escSeat[ee.owner]++;
+                    String eKey = ee.instanceId + ":" + ee.isToken;
+                    if (ee.owner >= 1 && ee.owner <= 4) {
+                        escSeat[ee.owner]++;
+                        rec.escapeOwners.put(eKey, ee.owner);
+                    }
+                    if (ee.isSpecial) rec.escapeSpecial.put(eKey, Boolean.TRUE);
                     String eid = resolveEnemyId(ee.enemyId, ee.instanceId, ee.isToken);
                     if (!eid.isEmpty()) {
+                        rec.escapeEnemyIds.put(eKey, eid);
                         Integer prev = rec.leakedEnemyIds.get(eid);
                         if (prev == null) rec.leakedEnemyIds.put(eid, 1);
                     }
@@ -676,6 +891,471 @@ final class BattleCaptureState {
         if (shouldPushOverlay) {
             pushToOverlay();
         } else LanHostServer.onCaptureUpdated();
+    }
+
+    private static void mergeHelpKillRecord(RoundLeakRecord rec, String key, StrongholdWireDecoder.HelpKill hk) {
+        HelpKillRecord cur = rec.helpKillRecords.get(key);
+        if (cur == null) {
+            cur = new HelpKillRecord();
+            rec.helpKillRecords.put(key, cur);
+        }
+        if (hk.killerUid >= 1 && hk.killerUid <= 4) cur.killerUid = hk.killerUid;
+        if (hk.attackerInstId > 0) {
+            cur.attackerInstId = hk.attackerInstId;
+            cur.damageSrc = hk.damageSrc;
+        }
+        if (hk.ownerUid >= 1 && hk.ownerUid <= 4) {
+            cur.ownerUid = hk.ownerUid;
+        } else if (cur.ownerUid == 0) {
+            Integer knownOwner = rec.escapeOwners.get(key);
+            if (knownOwner != null && knownOwner >= 1 && knownOwner <= 4) cur.ownerUid = knownOwner;
+        }
+        if (hk.enemyId != null && !hk.enemyId.isEmpty()) {
+            cur.enemyId = hk.enemyId;
+        } else if (cur.enemyId.isEmpty()) {
+            String knownEid = rec.escapeEnemyIds.get(key);
+            if (knownEid != null && !knownEid.isEmpty()) cur.enemyId = knownEid;
+        }
+        if (hk.isSpecial || Boolean.TRUE.equals(rec.escapeSpecial.get(key))) {
+            cur.isSpecial = true;
+        }
+    }
+
+    private static void captureRoundSeatSnapshot(int roundNo, int seat) {
+        if (roundNo < 1 || roundNo > 15 || seat < 1 || seat > 4) return;
+        SeatBoardSnapshot snap = new SeatBoardSnapshot();
+        snap.shopLevel = seatShopLevel(seat);
+        Map<Integer, Integer> curPieces = pieceIds.get(seat);
+        if (curPieces != null) snap.pieces.putAll(curPieces);
+        Map<Integer, List<Integer>> curPieceEquips = pieceEquipsBySeat.get(seat);
+        if (curPieceEquips != null) {
+            for (Map.Entry<Integer, List<Integer>> e : curPieceEquips.entrySet()) {
+                if (e.getValue() != null) snap.pieceEquips.put(e.getKey(), new ArrayList<>(e.getValue()));
+            }
+        }
+        Map<Integer, Integer> curEquips = equipInstToIdentBySeat.get(seat);
+        if (curEquips != null) snap.equipInstToIdent.putAll(curEquips);
+        Map<Integer, Integer> curPos = positions.get(seat);
+        if (curPos != null) snap.positions.putAll(curPos);
+        Map<Integer, int[]> curMeta = posMeta.get(seat);
+        if (curMeta != null) {
+            for (Map.Entry<Integer, int[]> e : curMeta.entrySet()) {
+                if (e.getValue() != null && e.getValue().length == 2) {
+                    snap.posMeta.put(e.getKey(), new int[] { e.getValue()[0], e.getValue()[1] });
+                }
+            }
+        }
+        snap.bonds = getSeatBonds(seat);
+        if (snap.pieces.isEmpty() && snap.positions.isEmpty() && snap.bonds.isEmpty() && snap.shopLevel <= 0) {
+            return;
+        }
+        roundLineupSnapshots.computeIfAbsent(roundNo, k -> new LinkedHashMap<>()).put(seat, snap);
+    }
+
+    private static String lookupDiyCharIdForChess(int seat, String chessId) {
+        if (chessId == null || chessId.isEmpty()) return "";
+        String base = stripChessGrade(chessId);
+        List<StrongholdWireDecoder.SquadSlot> own = squadSlotsBySeat.get(seat);
+        if (own != null) {
+            for (StrongholdWireDecoder.SquadSlot s : own) {
+                if (!s.charId.isEmpty() && (chessId.equals(s.chessId) || base.equals(stripChessGrade(s.chessId)))) {
+                    return s.charId;
+                }
+            }
+        }
+        for (Map.Entry<Integer, List<StrongholdWireDecoder.SquadSlot>> entry : squadSlotsBySeat.entrySet()) {
+            if (entry.getKey() == seat || entry.getValue() == null) continue;
+            for (StrongholdWireDecoder.SquadSlot s : entry.getValue()) {
+                if (!s.charId.isEmpty() && (chessId.equals(s.chessId) || base.equals(stripChessGrade(s.chessId)))) {
+                    return s.charId;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static StrongholdWireDecoder.SquadSlot matchOwnSquadSlot(int seat, String charId, String chessId, String name) {
+        List<StrongholdWireDecoder.SquadSlot> own = squadSlotsBySeat.get(seat);
+        if (own == null || own.isEmpty()) return null;
+        String cleanChar = charId != null ? charId.trim() : "";
+        boolean hasRealChar = !cleanChar.isEmpty() && !cleanChar.startsWith("piece_");
+        String cleanChess = chessId != null ? chessId.trim() : "";
+        String baseChess = !cleanChess.isEmpty() ? stripChessGrade(cleanChess) : "";
+        String cleanName = name != null ? name.trim() : "";
+
+        if (hasRealChar) {
+            for (StrongholdWireDecoder.SquadSlot s : own) {
+                if (cleanChar.equals(s.charId)) return s;
+            }
+        }
+        if (!cleanChess.isEmpty()) {
+            for (StrongholdWireDecoder.SquadSlot s : own) {
+                if (hasRealChar && !s.charId.isEmpty() && !cleanChar.equals(s.charId)) continue;
+                if (!s.chessId.isEmpty() && (cleanChess.equals(s.chessId) || baseChess.equals(stripChessGrade(s.chessId)))) {
+                    return s;
+                }
+            }
+        }
+        if (!cleanName.isEmpty()) {
+            String normTarget = StrongholdEnemyCatalog.normalizeOperatorName(cleanName);
+            for (StrongholdWireDecoder.SquadSlot s : own) {
+                if (hasRealChar && !s.charId.isEmpty() && !cleanChar.equals(s.charId)) continue;
+                String sName = resolveNameByCharId(s.charId);
+                if (!sName.isEmpty() && normTarget.equals(StrongholdEnemyCatalog.normalizeOperatorName(sName))) {
+                    return s;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String resolveNameByCharId(String charId) {
+        if (charId == null || charId.isEmpty()) return "";
+        for (Map<Integer, Integer> seatMap : pieceHistoryBySeat.values()) {
+            for (Integer ident : seatMap.values()) {
+                if (ident != null && charId.equals(StrongholdEnemyCatalog.charIdForIdent(ident))) {
+                    String n = StrongholdEnemyCatalog.nameForIdent(ident);
+                    if (!n.isEmpty()) return n;
+                }
+            }
+        }
+        for (int ident = 0; ident <= 620; ident++) {
+            if (charId.equals(StrongholdEnemyCatalog.charIdForIdent(ident))) {
+                String n = StrongholdEnemyCatalog.nameForIdent(ident);
+                if (!n.isEmpty()) return n;
+            }
+        }
+        return "";
+    }
+
+    private static String[] resolvePieceMeta(int seat, int ident) {
+        String chessId = StrongholdEnemyCatalog.chessIdForIdent(ident);
+        String charId = StrongholdEnemyCatalog.charIdForIdent(ident);
+        String name = StrongholdEnemyCatalog.nameForIdent(ident);
+        if (charId.isEmpty() && !chessId.isEmpty()) {
+            charId = lookupDiyCharIdForChess(seat, chessId);
+        }
+        if (name.isEmpty() && !charId.isEmpty()) {
+            name = resolveNameByCharId(charId);
+        }
+        int tier = parseTierFromChessId(chessId);
+        boolean isGolden = chessId.endsWith("_b");
+        return new String[] { chessId, charId, name, String.valueOf(tier), isGolden ? "1" : "0" };
+    }
+
+    private static Integer findSeatInstanceIdent(int seat, int instId, int roundNo, boolean includeEquips) {
+        if (seat < 1 || seat > 4 || instId <= 0) return null;
+        List<Integer> roundsDesc = new ArrayList<>(roundLineupSnapshots.keySet());
+        Collections.sort(roundsDesc, Collections.reverseOrder());
+        for (int r : roundsDesc) {
+            if (roundNo > 0 && r > roundNo) continue;
+            Map<Integer, SeatBoardSnapshot> rm = roundLineupSnapshots.get(r);
+            SeatBoardSnapshot snap = rm != null ? rm.get(seat) : null;
+            if (snap != null && snap.pieces.containsKey(instId)) return snap.pieces.get(instId);
+        }
+        Map<Integer, Integer> cur = pieceIds.get(seat);
+        if (cur != null && cur.containsKey(instId)) return cur.get(instId);
+        Map<Integer, Integer> hist = pieceHistoryBySeat.get(seat);
+        if (hist != null && hist.containsKey(instId)) return hist.get(instId);
+        if (includeEquips) {
+            for (int r : roundsDesc) {
+                if (roundNo > 0 && r > roundNo) continue;
+                Map<Integer, SeatBoardSnapshot> rm = roundLineupSnapshots.get(r);
+                SeatBoardSnapshot snap = rm != null ? rm.get(seat) : null;
+                if (snap != null && snap.equipInstToIdent.containsKey(instId)) return snap.equipInstToIdent.get(instId);
+            }
+            Map<Integer, Integer> eq = equipInstToIdentBySeat.get(seat);
+            if (eq != null && eq.containsKey(instId)) return eq.get(instId);
+        }
+        return null;
+    }
+
+    private static int findUniquePieceSeat(int instId) {
+        int found = 0;
+        for (int s = 1; s <= 4; s++) {
+            Map<Integer, Integer> hist = pieceHistoryBySeat.get(s);
+            Map<Integer, Integer> cur = pieceIds.get(s);
+            boolean has = (hist != null && hist.containsKey(instId)) || (cur != null && cur.containsKey(instId));
+            if (has) {
+                if (found != 0) return 0;
+                found = s;
+            }
+        }
+        return found;
+    }
+
+    private static SelfPeakSummary computeSelfOperatorPeaks() throws org.json.JSONException {
+        Map<Integer, Map<Integer, int[]>> merged = new java.util.TreeMap<>();
+        for (Map.Entry<Integer, Map<Integer, int[]>> e : selfBattlePeaksByRound.entrySet()) {
+            int r = e.getKey();
+            if (r < 1 || r > 15 || e.getValue() == null) continue;
+            Map<Integer, int[]> copy = new HashMap<>();
+            for (Map.Entry<Integer, int[]> ie : e.getValue().entrySet()) {
+                int[] v = ie.getValue();
+                if (v != null && v.length >= 2 && v[0] > 0) copy.put(ie.getKey(), new int[] { v[0], v[1] });
+            }
+            if (!copy.isEmpty()) merged.put(r, copy);
+        }
+        for (Map.Entry<Integer, RoundLeakRecord> e : leaksByRound.entrySet()) {
+            int r = e.getKey();
+            RoundLeakRecord rec = e.getValue();
+            if (r < 1 || r > 15 || rec == null || rec.charInfo.isEmpty()) continue;
+            Map<Integer, int[]> target = merged.computeIfAbsent(r, k -> new HashMap<>());
+            for (Map.Entry<Integer, int[]> ie : rec.charInfo.entrySet()) {
+                int[] v = ie.getValue();
+                if (v == null || v.length < 2 || v[0] <= 0) continue;
+                int[] cur = target.get(ie.getKey());
+                if (cur == null || v[0] > cur[0] || (v[0] == cur[0] && v[1] > cur[1])) {
+                    target.put(ie.getKey(), new int[] { v[0], v[1] });
+                }
+            }
+        }
+
+        Map<Integer, int[]> peaksByInst = new HashMap<>();
+        class OpPeak {
+            String charId = "";
+            String name = "";
+            int peakAtk;
+            int peakSpd;
+            int peakRound;
+            final Map<Integer, int[]> rounds = new java.util.TreeMap<>();
+        }
+        Map<String, OpPeak> byOp = new LinkedHashMap<>();
+
+        for (Map.Entry<Integer, Map<Integer, int[]>> re : merged.entrySet()) {
+            int rno = re.getKey();
+            for (Map.Entry<Integer, int[]> ie : re.getValue().entrySet()) {
+                int instId = ie.getKey();
+                int atk = ie.getValue()[0];
+                int spd = ie.getValue()[1];
+                if (atk <= 0) continue;
+                int[] ip = peaksByInst.get(instId);
+                if (ip == null || atk > ip[0] || (atk == ip[0] && spd > ip[1])) {
+                    peaksByInst.put(instId, new int[] { atk, spd, rno });
+                }
+                int seat = (selfSeat >= 1 && selfSeat <= 4) ? selfSeat : findUniquePieceSeat(instId);
+                if (seat < 1 || seat > 4) continue;
+                Integer ident = findSeatInstanceIdent(seat, instId, rno, false);
+                if (ident == null) continue;
+                String[] meta = resolvePieceMeta(seat, ident);
+                String charId = meta[1];
+                String name = !meta[2].isEmpty() ? meta[2] : charId;
+                if (charId.isEmpty() && name.isEmpty()) continue;
+                String opKey = !charId.isEmpty() ? charId : name;
+                OpPeak op = byOp.get(opKey);
+                if (op == null) {
+                    op = new OpPeak();
+                    op.charId = charId;
+                    op.name = name;
+                    op.peakAtk = atk;
+                    op.peakSpd = spd;
+                    op.peakRound = rno;
+                    op.rounds.put(rno, new int[] { atk, spd });
+                    byOp.put(opKey, op);
+                } else {
+                    if (op.charId.isEmpty() && !charId.isEmpty()) op.charId = charId;
+                    if ((op.name.isEmpty() || op.name.equals(op.charId)) && !name.isEmpty()) op.name = name;
+                    int[] rCur = op.rounds.get(rno);
+                    if (rCur == null || atk > rCur[0] || (atk == rCur[0] && spd > rCur[1])) {
+                        op.rounds.put(rno, new int[] { atk, spd });
+                    }
+                    if (atk > op.peakAtk || (atk == op.peakAtk && spd > op.peakSpd)) {
+                        op.peakAtk = atk;
+                        op.peakSpd = spd;
+                        op.peakRound = rno;
+                    }
+                }
+            }
+        }
+
+        List<OpPeak> sorted = new ArrayList<>(byOp.values());
+        Collections.sort(sorted, (a, b) -> {
+            int c = Integer.compare(b.peakAtk, a.peakAtk);
+            return c != 0 ? c : a.name.compareTo(b.name);
+        });
+        JSONArray arr = new JSONArray();
+        Map<String, int[]> peaksByChar = new HashMap<>();
+        Map<String, int[]> peaksByName = new HashMap<>();
+        for (OpPeak op : sorted) {
+            JSONArray series = new JSONArray();
+            for (Map.Entry<Integer, int[]> se : op.rounds.entrySet()) {
+                series.put(new JSONArray().put(se.getKey()).put(se.getValue()[0]).put(se.getValue()[1]));
+            }
+            arr.put(new JSONObject()
+                .put("char_id", op.charId)
+                .put("name", op.name)
+                .put("peak_atk", op.peakAtk)
+                .put("peak_atk_speed", op.peakSpd)
+                .put("peak_round", op.peakRound)
+                .put("series", series));
+            int[] tuple = new int[] { op.peakAtk, op.peakSpd, op.peakRound };
+            if (!op.charId.isEmpty()) peaksByChar.put(op.charId, tuple);
+            if (!op.name.isEmpty()) peaksByName.put(op.name, tuple);
+        }
+        return new SelfPeakSummary(arr, peaksByChar, peaksByName, peaksByInst);
+    }
+
+    private static JSONArray assistKillsByOperator(int roundNo, RoundLeakRecord rec) throws org.json.JSONException {
+        JSONArray rows = new JSONArray();
+        if (rec == null || rec.helpKillRecords.isEmpty()) return rows;
+        class Agg {
+            int seat;
+            String name;
+            String charId;
+            boolean isGolden;
+            int kills;
+            int eliteKills;
+            final Set<Integer> victims = new java.util.TreeSet<>();
+        }
+        Map<String, Agg> map = new LinkedHashMap<>();
+        for (HelpKillRecord hk : rec.helpKillRecords.values()) {
+            if (hk.killerUid < 1 || hk.killerUid > 4 || hk.attackerInstId <= 0) continue;
+            Integer ident = findSeatInstanceIdent(hk.killerUid, hk.attackerInstId, roundNo, true);
+            if (ident == null) continue;
+            String[] meta = resolvePieceMeta(hk.killerUid, ident);
+            String trapId = StrongholdEnemyCatalog.trapIdForIdent(ident);
+            String effCharId = !meta[1].isEmpty() ? meta[1] : (!trapId.isEmpty() ? trapId : meta[0]);
+            String name = meta[2];
+            if (effCharId.isEmpty() || name.isEmpty()) continue;
+            boolean isGolden = "1".equals(meta[4]);
+            String aggKey = hk.killerUid + "|" + effCharId;
+            Agg a = map.get(aggKey);
+            if (a == null) {
+                a = new Agg();
+                a.seat = hk.killerUid;
+                a.name = name;
+                a.charId = effCharId;
+                a.isGolden = isGolden;
+                map.put(aggKey, a);
+            } else if (isGolden) {
+                a.isGolden = true;
+            }
+            a.kills++;
+            if (hk.isSpecial || StrongholdEnemyCatalog.enemyPower(hk.enemyId) >= 50000.0) a.eliteKills++;
+            if (hk.ownerUid >= 1 && hk.ownerUid <= 4 && hk.ownerUid != hk.killerUid) {
+                a.victims.add(hk.ownerUid);
+            }
+        }
+        List<Agg> sorted = new ArrayList<>(map.values());
+        Collections.sort(sorted, (x, y) -> {
+            int c = Integer.compare(y.kills, x.kills);
+            if (c != 0) return c;
+            c = Integer.compare(y.eliteKills, x.eliteKills);
+            if (c != 0) return c;
+            c = Integer.compare(x.seat, y.seat);
+            return c != 0 ? c : x.name.compareTo(y.name);
+        });
+        for (Agg a : sorted) {
+            rows.put(new JSONObject()
+                .put("seat", a.seat)
+                .put("name", a.name)
+                .put("char_id", a.charId)
+                .put("is_golden", a.isGolden)
+                .put("kills", a.kills)
+                .put("elite_kills", a.eliteKills)
+                .put("victim_seats", new JSONArray(a.victims)));
+        }
+        return rows;
+    }
+
+    private static JSONArray bondsToJsonArray(List<BondStatus> bonds, boolean includeThreshold) throws org.json.JSONException {
+        JSONArray arr = new JSONArray();
+        if (bonds == null) return arr;
+        for (BondStatus bs : bonds) {
+            if (bs == null) continue;
+            String bid = !bs.bondId.isEmpty() ? bs.bondId : bondIdForCovenantName(bs.name);
+            JSONObject obj = new JSONObject()
+                .put("bond_id", bid)
+                .put("name", bs.name)
+                .put("active", bs.active)
+                .put("count", bs.opCount)
+                .put("base_stacks", bs.baseStacks)
+                .put("temp_stacks", bs.tempStacks)
+                .put("stacks", bs.stacks);
+            if (includeThreshold) obj.put("threshold", bs.threshold);
+            arr.put(obj);
+        }
+        return arr;
+    }
+
+    private static JSONObject roundLineupsJson() throws org.json.JSONException {
+        JSONObject out = new JSONObject();
+        List<Integer> rounds = new ArrayList<>(roundLineupSnapshots.keySet());
+        Collections.sort(rounds);
+        for (int r : rounds) {
+            Map<Integer, SeatBoardSnapshot> seatsMap = roundLineupSnapshots.get(r);
+            if (seatsMap == null || seatsMap.isEmpty()) continue;
+            JSONObject perSeat = new JSONObject();
+            List<Integer> seatKeys = new ArrayList<>(seatsMap.keySet());
+            Collections.sort(seatKeys);
+            for (int seat : seatKeys) {
+                SeatBoardSnapshot snap = seatsMap.get(seat);
+                if (snap == null) continue;
+                boolean hasPacked = StrongholdWireDecoder.hasPackedBoardPositions(snap.positions);
+                JSONArray deployedArr = new JSONArray();
+                JSONArray benchArr = new JSONArray();
+                for (Map.Entry<Integer, Integer> pe : snap.pieces.entrySet()) {
+                    int inst = pe.getKey();
+                    int ident = pe.getValue();
+                    String[] meta = resolvePieceMeta(seat, ident);
+                    String charId = !meta[1].isEmpty() ? meta[1] : ("piece_" + ident);
+                    String name = !meta[2].isEmpty() ? meta[2] : ("干员 #" + ident);
+                    int tier = Integer.parseInt(meta[3]);
+                    boolean isGolden = "1".equals(meta[4]);
+                    Integer posObj = snap.positions.get(inst);
+                    if (StrongholdWireDecoder.isDeployedPosition(posObj, hasPacked)) {
+                        JSONArray eqNames = new JSONArray();
+                        List<Integer> eqInsts = snap.pieceEquips.get(inst);
+                        if (eqInsts != null) {
+                            for (Integer eqInst : eqInsts) {
+                                if (eqInst == null) continue;
+                                Integer eqIdent = snap.equipInstToIdent.get(eqInst);
+                                if (eqIdent == null) continue;
+                                String eqName = StrongholdEnemyCatalog.nameForIdent(eqIdent);
+                                if (eqName != null && !eqName.isEmpty()) eqNames.put(eqName);
+                            }
+                        }
+                        JSONObject unit = new JSONObject()
+                            .put("name", name)
+                            .put("char_id", charId)
+                            .put("tier", tier)
+                            .put("is_golden", isGolden)
+                            .put("position", posObj.intValue());
+                        int[] pm = snap.posMeta.get(inst);
+                        if (pm != null && pm.length == 2) {
+                            unit.put("pos_meta", new JSONArray().put(pm[0]).put(pm[1]));
+                        }
+                        unit.put("equip_names", eqNames);
+                        deployedArr.put(unit);
+                    } else {
+                        benchArr.put(name);
+                    }
+                }
+                JSONArray bondsArr = new JSONArray();
+                for (BondStatus bs : snap.bonds) {
+                    if (bs == null) continue;
+                    String bid = !bs.bondId.isEmpty() ? bs.bondId : bondIdForCovenantName(bs.name);
+                    bondsArr.put(new JSONObject()
+                        .put("bond_id", bid)
+                        .put("name", bs.name)
+                        .put("count", bs.opCount)
+                        .put("stacks", bs.stacks)
+                        .put("active", bs.active));
+                }
+                if (deployedArr.length() == 0 && benchArr.length() == 0 && bondsArr.length() == 0 && snap.shopLevel <= 0) {
+                    continue;
+                }
+                perSeat.put(String.valueOf(seat), new JSONObject()
+                    .put("shop_level", snap.shopLevel)
+                    .put("deployed", deployedArr)
+                    .put("bench", benchArr)
+                    .put("active_bonds", bondsArr));
+            }
+            if (perSeat.length() > 0) {
+                out.put(String.valueOf(r), perSeat);
+            }
+        }
+        return out;
     }
 
     private static void recordKillOperators(RoundLeakRecord round, StrongholdWireDecoder.Event ev) {
@@ -759,7 +1439,21 @@ final class BattleCaptureState {
 
     private static boolean updateShopLevels(StrongholdWireDecoder.Event ev) {
         positions.putAll(ev.positions);
+        posMeta.putAll(ev.posMeta);
         pieceIds.putAll(ev.pieceIds);
+        for (Map.Entry<Integer, Map<Integer, Integer>> se : ev.pieceIds.entrySet()) {
+            int seat = se.getKey();
+            if (seat >= 1 && seat <= 4 && se.getValue() != null && !se.getValue().isEmpty()) {
+                pieceHistoryBySeat.computeIfAbsent(seat, k -> new HashMap<>()).putAll(se.getValue());
+            }
+        }
+        pieceEquipsBySeat.putAll(ev.pieceEquipsBySeat);
+        equipInstToIdentBySeat.putAll(ev.equipInstToIdentBySeat);
+        for (Map.Entry<Integer, String> sk : ev.skillIdBySeat.entrySet()) {
+            if (sk.getKey() >= 1 && sk.getKey() <= 4 && sk.getValue() != null && !sk.getValue().isEmpty()) {
+                skillIdBySeat.put(sk.getKey(), sk.getValue());
+            }
+        }
         for (Map.Entry<Integer, Integer> level : ev.runtimeShopLevels.entrySet())
             if (level.getValue() > 0) ev.shopLevelBySeat.put(level.getKey(), level.getValue());
         long now = System.currentTimeMillis();
@@ -780,6 +1474,16 @@ final class BattleCaptureState {
             }
         }
         if (updateSeatBonds(ev)) changed = true;
+        int snapRound = ev.round > 0 ? ev.round : currentRound;
+        if (snapRound >= 1 && snapRound <= 15) {
+            Set<Integer> touchedSeats = new HashSet<>();
+            touchedSeats.addAll(ev.pieceIds.keySet());
+            touchedSeats.addAll(ev.positions.keySet());
+            touchedSeats.addAll(ev.wireBondsBySeat.keySet());
+            for (int seat : touchedSeats) {
+                if (seat >= 1 && seat <= 4) captureRoundSeatSnapshot(snapRound, seat);
+            }
+        }
         return changed;
     }
 
@@ -830,7 +1534,11 @@ final class BattleCaptureState {
         for (int i = 0; i < a.size(); i++) {
             BondStatus x = a.get(i);
             BondStatus y = b.get(i);
-            if (x.count != y.count || x.active != y.active || !x.name.equals(y.name)) return false;
+            if (x.count != y.count || x.opCount != y.opCount || x.baseStacks != y.baseStacks
+                || x.tempStacks != y.tempStacks || x.stacks != y.stacks
+                || x.active != y.active || !x.name.equals(y.name) || !x.bondId.equals(y.bondId)) {
+                return false;
+            }
         }
         return true;
     }
@@ -853,13 +1561,25 @@ final class BattleCaptureState {
                     String cn = StrongholdEnemyCatalog.covenantName(wb.bondId);
                     if (cn == null || cn.isEmpty()) continue;
                     int displayCount = wb.stacks > 0 ? wb.stacks : wb.opCount;
-                    if (displayCount <= 0 && !wb.active) continue;
+                    if (displayCount <= 0 && wb.opCount <= 0 && !wb.active) continue;
                     int th = StrongholdEnemyCatalog.covenantThreshold(cn);
                     BondStatus prev = merged.get(cn);
                     if (prev == null) {
-                        merged.put(cn, new BondStatus(cn, displayCount, th, wb.active));
+                        merged.put(cn, new BondStatus(
+                            wb.bondId, cn, displayCount, wb.opCount, wb.baseStacks, wb.tempStacks, wb.stacks, th, wb.active
+                        ));
                     } else {
-                        merged.put(cn, new BondStatus(cn, Math.max(prev.count, displayCount), th, prev.active || wb.active));
+                        String bid = !prev.bondId.isEmpty() ? prev.bondId : wb.bondId;
+                        merged.put(cn, new BondStatus(
+                            bid, cn,
+                            Math.max(prev.count, displayCount),
+                            Math.max(prev.opCount, wb.opCount),
+                            Math.max(prev.baseStacks, wb.baseStacks),
+                            Math.max(prev.tempStacks, wb.tempStacks),
+                            Math.max(prev.stacks, wb.stacks),
+                            th,
+                            prev.active || wb.active
+                        ));
                     }
                 }
                 List<BondStatus> list = new ArrayList<>(merged.values());
@@ -1363,25 +2083,136 @@ final class BattleCaptureState {
         }
     }
 
-    private static JSONObject boardLineups() throws org.json.JSONException {
+    private static JSONObject boardLineups(SelfPeakSummary peaks) throws org.json.JSONException {
         JSONObject out = new JSONObject();
-        for (Map.Entry<Integer, Map<Integer, Integer>> seat : pieceIds.entrySet()) {
+        Set<Integer> seats = new java.util.TreeSet<>();
+        seats.addAll(pieceIds.keySet());
+        seats.addAll(squadSlotsBySeat.keySet());
+        seats.addAll(equipInstToIdentBySeat.keySet());
+        seats.addAll(activeBondsBySeat.keySet());
+        seats.addAll(skillIdBySeat.keySet());
+        for (int seatId : seats) {
+            if (seatId < 1 || seatId > 4) continue;
             JSONArray field = new JSONArray(), bench = new JSONArray();
-            Map<Integer, Integer> board = positions.getOrDefault(seat.getKey(), Collections.emptyMap());
-            RoundLeakRecord stats = seat.getKey() == selfSeat ? leaksByRound.get(currentRound) : null;
-            for (Map.Entry<Integer, Integer> piece : seat.getValue().entrySet()) {
-                int inst = piece.getKey(), id = piece.getValue(), pos = board.getOrDefault(inst, -1);
-                JSONObject unit = new JSONObject().put("inst_id", inst).put("identifier", id).put("position", pos)
-                    .put("char_id", StrongholdEnemyCatalog.charIdForIdent(id)).put("name", StrongholdEnemyCatalog.nameForIdent(id));
-                if (stats != null && pos >= 0) {
-                    int[] status = stats.charStatus.get(inst), info = stats.charInfo.get(inst);
-                    if (status != null) unit.put("hp_pct", status[0]).put("sp_pct", status[1]).put("respawn_pct", status[2]);
-                    if (info != null) unit.put("final_atk", info[0]).put("final_atk_speed", info[1]);
+            Map<Integer, Integer> seatPieces = pieceIds.getOrDefault(seatId, Collections.<Integer, Integer>emptyMap());
+            Map<Integer, Integer> board = positions.getOrDefault(seatId, Collections.<Integer, Integer>emptyMap());
+            Map<Integer, int[]> metaMap = posMeta.getOrDefault(seatId, Collections.<Integer, int[]>emptyMap());
+            Map<Integer, List<Integer>> pEquips = pieceEquipsBySeat.getOrDefault(seatId, Collections.<Integer, List<Integer>>emptyMap());
+            boolean hasPacked = StrongholdWireDecoder.hasPackedBoardPositions(board);
+            RoundLeakRecord stats = seatId == selfSeat ? leaksByRound.get(currentRound) : null;
+
+            for (Map.Entry<Integer, Integer> piece : seatPieces.entrySet()) {
+                int inst = piece.getKey(), id = piece.getValue();
+                String[] meta = resolvePieceMeta(seatId, id);
+                String chessId = meta[0];
+                String charId = meta[1];
+                String opName = meta[2];
+                int tier = Integer.parseInt(meta[3]);
+                boolean isGolden = "1".equals(meta[4]);
+                List<Integer> eqIds = pEquips.get(inst);
+                JSONObject unit = new JSONObject()
+                    .put("inst_id", inst)
+                    .put("identifier", id)
+                    .put("chess_id", chessId)
+                    .put("char_id", charId)
+                    .put("name", opName)
+                    .put("tier", tier)
+                    .put("is_golden", isGolden)
+                    .put("equip_ids", eqIds != null ? new JSONArray(eqIds) : new JSONArray());
+                StrongholdWireDecoder.SquadSlot ownSlot = matchOwnSquadSlot(seatId, charId, chessId, opName);
+                if (ownSlot != null) {
+                    unit.put("skill_index", ownSlot.skillIndex)
+                        .put("uniequip_id", ownSlot.uniequipId)
+                        .put("potential", ownSlot.potential)
+                        .put("tmpl_id", ownSlot.tmplId)
+                        .put("cultivate_id", ownSlot.cultivateId);
                 }
-                (pos >= 0 ? field : bench).put(unit);
+                Integer posObj = board.get(inst);
+                if (posObj != null) unit.put("position", posObj.intValue());
+                int[] pm = metaMap.get(inst);
+                if (pm != null && pm.length == 2) {
+                    unit.put("pos_meta", new JSONArray().put(pm[0]).put(pm[1]));
+                }
+                boolean deployed = StrongholdWireDecoder.isDeployedPosition(posObj, hasPacked);
+                if (deployed && seatId == selfSeat) {
+                    if (stats != null) {
+                        int[] st = stats.charStatus.get(inst), info = stats.charInfo.get(inst);
+                        if (st != null) unit.put("hp_pct", st[0]).put("sp_pct", st[1]).put("respawn_pct", st[2]);
+                        if (info != null) unit.put("final_atk", info[0]).put("final_atk_speed", info[1]);
+                    }
+                    int[] peak = null;
+                    if (!charId.isEmpty()) peak = peaks.peaksByChar.get(charId);
+                    if (peak == null && !opName.isEmpty()) peak = peaks.peaksByName.get(opName);
+                    if (peak == null) peak = peaks.peaksByInst.get(inst);
+                    if (peak != null && peak[0] > 0) {
+                        unit.put("peak_atk", peak[0])
+                            .put("peak_atk_speed", peak[1])
+                            .put("peak_round", peak[2]);
+                    }
+                }
+                (deployed ? field : bench).put(unit);
             }
-            out.put(String.valueOf(seat.getKey()), new JSONObject().put("deployed", field).put("field", field)
-                .put("bench", bench).put("piece_count", field.length() + bench.length()).put("deployed_count", field.length()));
+
+            JSONArray equipsArr = new JSONArray();
+            Map<Integer, Integer> seatEquips = equipInstToIdentBySeat.getOrDefault(seatId, Collections.<Integer, Integer>emptyMap());
+            for (Map.Entry<Integer, Integer> eq : seatEquips.entrySet()) {
+                int eqInst = eq.getKey();
+                int eqIdent = eq.getValue();
+                String eqChessId = StrongholdEnemyCatalog.chessIdForIdent(eqIdent);
+                String eqTrapId = StrongholdEnemyCatalog.trapIdForIdent(eqIdent);
+                String eqItemType = StrongholdEnemyCatalog.itemTypeForIdent(eqIdent);
+                String eqName = StrongholdEnemyCatalog.nameForIdent(eqIdent);
+                String giveBond = StrongholdEnemyCatalog.equipGiveBond(eqIdent);
+                JSONObject eqObj = new JSONObject()
+                    .put("inst_id", eqInst)
+                    .put("identifier", eqIdent)
+                    .put("chess_id", eqChessId)
+                    .put("trap_id", eqTrapId)
+                    .put("name", !eqName.isEmpty() ? eqName : ("装备 #" + eqIdent))
+                    .put("tier", parseTierFromChessId(eqChessId))
+                    .put("is_golden", eqChessId.endsWith("_b"))
+                    .put("item_type", !eqItemType.isEmpty() ? eqItemType : "EQUIP");
+                if (!giveBond.isEmpty()) eqObj.put("give_bond_id", giveBond);
+                Integer eqPos = board.get(eqInst);
+                if (eqPos != null) eqObj.put("position", eqPos.intValue());
+                equipsArr.put(eqObj);
+            }
+
+            JSONArray squadArr = new JSONArray();
+            List<StrongholdWireDecoder.SquadSlot> slots = squadSlotsBySeat.get(seatId);
+            if (slots != null) {
+                for (StrongholdWireDecoder.SquadSlot slot : slots) {
+                    String sName = resolveNameByCharId(slot.charId);
+                    squadArr.put(new JSONObject()
+                        .put("chess_id", slot.chessId)
+                        .put("char_id", slot.charId)
+                        .put("name", !sName.isEmpty() ? sName : slot.charId)
+                        .put("bonds", new JSONArray(slot.bonds))
+                        .put("is_banned", slot.isBanned)
+                        .put("skill_index", slot.skillIndex)
+                        .put("uniequip_id", slot.uniequipId)
+                        .put("potential", slot.potential)
+                        .put("slot_type", slot.slotType)
+                        .put("tmpl_id", slot.tmplId)
+                        .put("cultivate_id", slot.cultivateId));
+                }
+            }
+
+            String skillId = skillIdBySeat.getOrDefault(seatId, "");
+            JSONObject seatObj = new JSONObject()
+                .put("skill_id", skillId)
+                .put("strategist", resolveStrategistName(skillId))
+                .put("deployed", field)
+                .put("field", field)
+                .put("bench", bench)
+                .put("equips", equipsArr)
+                .put("squad", squadArr)
+                .put("active_bonds", bondsToJsonArray(getSeatBonds(seatId), false))
+                .put("piece_count", field.length() + bench.length())
+                .put("deployed_count", field.length());
+            int lv = seatShopLevel(seatId);
+            if (lv > 0) seatObj.put("shop_level", lv);
+            out.put(String.valueOf(seatId), seatObj);
         }
         return out;
     }
@@ -1389,6 +2220,7 @@ final class BattleCaptureState {
     static synchronized String json() {
         try {
             TelemetrySnapshot snap = buildTelemetrySnapshot();
+            SelfPeakSummary peakSummary = computeSelfOperatorPeaks();
             JSONObject obj = new JSONObject();
             obj.put("running", running);
             obj.put("status", status);
@@ -1396,6 +2228,7 @@ final class BattleCaptureState {
             obj.put("packets", packetCount);
             obj.put("messages", messageCount);
             obj.put("matchSerial", matchSerial);
+            obj.put("stage_id", stageId != null ? stageId : "");
             obj.put("round", currentRound);
             obj.put("phase", phase);
             obj.put("selfSeat", selfSeat);
@@ -1435,7 +2268,9 @@ final class BattleCaptureState {
             }
             obj.put("shopLevels", tiers);
             obj.put("streaks", seatValues(streakBySeat));
-            obj.put("lineups", boardLineups());
+            obj.put("lineups", boardLineups(peakSummary));
+            obj.put("self_operator_peaks", peakSummary.selfOperatorPeaks);
+            obj.put("round_lineups", roundLineupsJson());
             JSONObject bossReports = new JSONObject();
             for (Map.Entry<Integer, JSONObject> e : previousBossReports.entrySet()) bossReports.put(String.valueOf(e.getKey()), e.getValue());
             if (bossRoundNumber > 0) bossReports.put(String.valueOf(bossRoundNumber), bossReport());
@@ -1445,14 +2280,7 @@ final class BattleCaptureState {
             // 4 席累计双轨态势 + 实时已激活盟约（供安卓 Lite 战报仪直读）
             JSONArray seatsArr = new JSONArray();
             for (SeatLeakRow sr : snap.cumulativeLeak.seats) {
-                JSONArray bArr = new JSONArray();
-                for (BondStatus bs : sr.bonds) {
-                    bArr.put(new JSONObject()
-                        .put("name", bs.name)
-                        .put("count", bs.count)
-                        .put("threshold", bs.threshold)
-                        .put("active", bs.active));
-                }
+                JSONArray bArr = bondsToJsonArray(sr.bonds, true);
                 seatsArr.put(new JSONObject()
                     .put("seat", sr.seat)
                     .put("name", sr.name)
@@ -1486,8 +2314,10 @@ final class BattleCaptureState {
                 for (EnemyCount ec : rs.enemies) {
                     rEnemies.put(new JSONObject().put("id", ec.enemyId).put("name", ec.name).put("count", ec.count));
                 }
+                RoundLeakRecord rec = leaksByRound.get(r);
                 roundsArr.put(new JSONObject()
-                    .put("self_kills_by_operator", killsByOperator(leaksByRound.get(r)))
+                    .put("self_kills_by_operator", killsByOperator(rec))
+                    .put("assist_kills_by_operator", assistKillsByOperator(r, rec))
                     .put("round", r)
                     .put("totalLeaks", rs.totalLeaks)
                     .put("totalAssisted", rs.totalAssisted)

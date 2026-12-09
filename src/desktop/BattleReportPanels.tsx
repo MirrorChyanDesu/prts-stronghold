@@ -1,7 +1,8 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, Flame, Skull, Trophy } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Flame, Skull, Trophy } from 'lucide-react';
 import type { BossEncounter } from '../data/bossEncounterData';
+import { formatModuleBadgeLabel, resolveUniequipModule } from '../data/uniequipModuleMap';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { REPORT_SEATS, isHiddenBossRound, reportBossRounds, type BattleReport, type BattleRound } from './battleReportData';
 import {
@@ -11,7 +12,7 @@ import {
 } from './bossAttribution';
 import { EnemyAvatar } from './BattleReportSpawns';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
-import { formatTelemetryTotal, isSoloMode } from './combatTelemetry';
+import { formatCompactAtk, formatTelemetryTotal, isSoloMode } from './combatTelemetry';
 import { normalizeOperatorName } from './covenantBonds';
 import { useDesktopTheme } from './desktopTheme';
 import {
@@ -925,4 +926,362 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
       </details>
     )}
   </div>;
+}
+
+export interface SelfMidgameGrowthRow {
+  key: string;
+  charId: string;
+  name: string;
+  skillIndex?: number;
+  uniequipId?: string;
+  peakAtk: number;
+  peakAtkSpeed: number;
+  peakRound: number;
+  series: Array<[number, number, number]>;
+  totalKills: number;
+}
+
+export interface AssistRescueRow {
+  key: string;
+  seat: number;
+  charId: string;
+  name: string;
+  isGolden: boolean;
+  kills: number;
+  eliteKills: number;
+  victimSeats: number[];
+}
+
+export function aggregateSelfMidgameGrowth(report: BattleReport): SelfMidgameGrowthRow[] {
+  const byKey = new Map<string, SelfMidgameGrowthRow>();
+  const keyByCharId = new Map<string, string>();
+  const keyByNormName = new Map<string, string>();
+
+  const selfLineup = report.self !== null ? report.lineups[report.self] : undefined;
+  const metaByCharId = new Map<string, { skillIndex?: number; uniequipId?: string }>();
+  const metaByNormName = new Map<string, { skillIndex?: number; uniequipId?: string }>();
+  if (selfLineup) {
+    const collectMeta = (charId?: string, name?: string, skillIndex?: number, uniequipId?: string) => {
+      if (!skillIndex && !uniequipId) return;
+      if (charId) {
+        const prev = metaByCharId.get(charId) ?? {};
+        metaByCharId.set(charId, {
+          skillIndex: prev.skillIndex || skillIndex,
+          uniequipId: prev.uniequipId || uniequipId,
+        });
+      }
+      const norm = normalizeOperatorName(name || '');
+      if (norm) {
+        const prev = metaByNormName.get(norm) ?? {};
+        metaByNormName.set(norm, {
+          skillIndex: prev.skillIndex || skillIndex,
+          uniequipId: prev.uniequipId || uniequipId,
+        });
+      }
+    };
+    for (const u of selfLineup.deployed) collectMeta(u.charId, u.name, u.skillIndex, u.uniequipId);
+    for (const u of selfLineup.bench) collectMeta(u.charId, u.name, u.skillIndex, u.uniequipId);
+    for (const s of selfLineup.squad) collectMeta(s.charId, s.name, s.skillIndex, s.uniequipId);
+  }
+
+  const ensureRow = (charId: string, rawName: string): SelfMidgameGrowthRow | null => {
+    const cleanName = normalizeOperatorName(rawName) || rawName.trim() || charId;
+    if (!cleanName && !charId) return null;
+    const norm = normalizeOperatorName(cleanName) || cleanName;
+    let existingKey = (charId ? keyByCharId.get(charId) : undefined) || (norm ? keyByNormName.get(norm) : undefined);
+    if (!existingKey) {
+      existingKey = charId || norm;
+      const meta = (charId ? metaByCharId.get(charId) : undefined) ?? (norm ? metaByNormName.get(norm) : undefined);
+      byKey.set(existingKey, {
+        key: existingKey,
+        charId,
+        name: cleanName,
+        ...(meta?.skillIndex ? { skillIndex: meta.skillIndex } : {}),
+        ...(meta?.uniequipId ? { uniequipId: meta.uniequipId } : {}),
+        peakAtk: 0,
+        peakAtkSpeed: 0,
+        peakRound: 0,
+        series: [],
+        totalKills: 0,
+      });
+    }
+    const row = byKey.get(existingKey)!;
+    if (charId && !row.charId) row.charId = charId;
+    if (cleanName && (!row.name || row.name === row.charId)) row.name = cleanName;
+    if (charId) keyByCharId.set(charId, existingKey);
+    if (norm) keyByNormName.set(norm, existingKey);
+    if (!row.skillIndex || !row.uniequipId) {
+      const meta = (row.charId ? metaByCharId.get(row.charId) : undefined) ?? (norm ? metaByNormName.get(norm) : undefined);
+      if (meta?.skillIndex && !row.skillIndex) row.skillIndex = meta.skillIndex;
+      if (meta?.uniequipId && !row.uniequipId) row.uniequipId = meta.uniequipId;
+    }
+    return row;
+  };
+
+  for (const peak of report.selfOperatorPeaks ?? []) {
+    const row = ensureRow(peak.charId, peak.name);
+    if (!row) continue;
+    if (peak.peakAtk > row.peakAtk) {
+      row.peakAtk = peak.peakAtk;
+      row.peakRound = peak.peakRound || row.peakRound;
+    }
+    if (peak.peakAtkSpeed > row.peakAtkSpeed) {
+      row.peakAtkSpeed = peak.peakAtkSpeed;
+    }
+    if (peak.series.length > row.series.length) {
+      row.series = peak.series;
+    }
+  }
+
+  for (const r of report.rounds) {
+    if (!r.selfKillsByOperator) continue;
+    for (const item of r.selfKillsByOperator) {
+      if (item.kills <= 0) continue;
+      const row = ensureRow(item.charId, item.operatorName);
+      if (!row) continue;
+      row.totalKills += item.kills;
+    }
+  }
+
+  return [...byKey.values()].sort(
+    (a, b) =>
+      b.totalKills - a.totalKills
+      || b.peakAtk - a.peakAtk
+      || b.peakAtkSpeed - a.peakAtkSpeed
+      || a.name.localeCompare(b.name, 'zh-CN'),
+  );
+}
+
+export function aggregateAssistRescues(report: BattleReport): AssistRescueRow[] {
+  const byKey = new Map<string, AssistRescueRow>();
+  for (const r of report.rounds) {
+    if (!r.assistKillsByOperator) continue;
+    for (const item of r.assistKillsByOperator) {
+      const cleanName = normalizeOperatorName(item.name) || item.name.trim() || item.charId;
+      if (!cleanName || (item.kills <= 0 && item.eliteKills <= 0)) continue;
+      const key = `${item.seat}:${item.charId || cleanName}`;
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, {
+          key,
+          seat: item.seat,
+          charId: item.charId,
+          name: cleanName,
+          isGolden: item.isGolden,
+          kills: item.kills,
+          eliteKills: item.eliteKills,
+          victimSeats: [...item.victimSeats].sort((a, b) => a - b),
+        });
+      } else {
+        existing.kills += item.kills;
+        existing.eliteKills += item.eliteKills;
+        if (item.isGolden) existing.isGolden = true;
+        if (item.charId && !existing.charId) existing.charId = item.charId;
+        const merged = new Set([...existing.victimSeats, ...item.victimSeats]);
+        existing.victimSeats = [...merged].sort((a, b) => a - b);
+      }
+    }
+  }
+  return [...byKey.values()].sort(
+    (a, b) =>
+      b.kills - a.kills
+      || b.eliteKills - a.eliteKills
+      || a.seat - b.seat
+      || a.name.localeCompare(b.name, 'zh-CN'),
+  );
+}
+
+function MidgamePeakSparkline({
+  series,
+  color,
+  gridColor,
+}: {
+  series: Array<[number, number, number]>;
+  color: string;
+  gridColor: string;
+}) {
+  if (series.length < 2) return null;
+  const w = 56;
+  const h = 22;
+  const padX = 2;
+  const padY = 3;
+  const vals = series.map(pt => pt[1]);
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  const span = Math.max(1, maxV - minV);
+  const pts = series.map((pt, idx) => {
+    const x = padX + (idx / Math.max(1, series.length - 1)) * (w - padX * 2);
+    const y = padY + (1 - (pt[1] - minV) / span) * (h - padY * 2);
+    return { x, y, r: pt[0], atk: pt[1] };
+  });
+  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const areaPath = `${linePath} L${pts[pts.length - 1].x.toFixed(1)},${(h - 1).toFixed(1)} L${pts[0].x.toFixed(1)},${(h - 1).toFixed(1)} Z`;
+  const peakPt = pts.reduce((best, p) => (p.atk >= best.atk ? p : best), pts[0]);
+  return (
+    <svg
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      className="d-midgame-sparkline"
+      role="img"
+      aria-label={`道中攻击成长曲线，峰值 ${Math.round(maxV)}`}
+    >
+      <line x1={padX} y1={h - 1.5} x2={w - padX} y2={h - 1.5} stroke={gridColor} strokeWidth="0.8" />
+      <path d={areaPath} fill={color} fillOpacity="0.18" />
+      <path d={linePath} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={peakPt.x} cy={peakPt.y} r="2" fill={color} />
+    </svg>
+  );
+}
+
+export function MidgameGrowthAndAssistPanel({ report }: { report: BattleReport }) {
+  const desktopThemeId = useDesktopTheme();
+  const [showAllGrowth, setShowAllGrowth] = useState(false);
+  const [showAllAssist, setShowAllAssist] = useState(false);
+
+  const growthRows = aggregateSelfMidgameGrowth(report);
+  const assistRows = aggregateAssistRescues(report);
+  if (growthRows.length === 0 && assistRows.length === 0) return null;
+
+  const chart = getThemeChartPalette(desktopThemeId);
+  const visibleGrowth = showAllGrowth ? growthRows : growthRows.slice(0, 3);
+  const visibleAssist = showAllAssist ? assistRows : assistRows.slice(0, 3);
+
+  return (
+    <section className="d-midgame-dual" aria-label="R1-R13 道中养成巅峰与协防救场">
+      <div className="d-midgame-col">
+        <header className="d-midgame-head">
+          <span>
+            <b className="d-prts-slash">//</b>
+            R1-R13 道中养成巅峰与防守战功
+          </span>
+          <span className="d-midgame-badge">[本机实测]</span>
+        </header>
+        {growthRows.length === 0 ? (
+          <p className="d-midgame-empty">本局暂未采集到本机道中养成巅峰或防守击杀记录</p>
+        ) : (
+          <>
+            <div className="d-midgame-list">
+              {visibleGrowth.map((row, idx) => {
+                const modLabel = row.uniequipId ? formatModuleBadgeLabel(resolveUniequipModule(row.uniequipId)) : '';
+                const tagParts = [
+                  row.skillIndex && row.skillIndex >= 1 && row.skillIndex <= 3 ? `S${row.skillIndex}` : '',
+                  modLabel,
+                ].filter(Boolean);
+                const statParts = [
+                  row.peakAtk > 0 ? `巅峰 ATK ${formatCompactAtk(row.peakAtk)}` : '',
+                  row.peakAtkSpeed > 0 ? `ASPD ${Math.round(row.peakAtkSpeed)}` : '',
+                ].filter(Boolean);
+                return (
+                  <div key={row.key} className="d-midgame-row" data-top={idx === 0 || undefined}>
+                    <CompactOperatorBadge name={row.name} charId={row.charId} size={26} />
+                    <div className="d-midgame-main">
+                      <div className="d-midgame-name-line">
+                        <strong>{row.name}</strong>
+                        {tagParts.length > 0 && (
+                          <span className="d-midgame-loadout-tag">{tagParts.join('·')}</span>
+                        )}
+                      </div>
+                      {statParts.length > 0 && (
+                        <div
+                          className="d-midgame-sub"
+                          title={row.peakRound > 0 ? `R${row.peakRound} 达到峰值` : undefined}
+                        >
+                          {statParts.join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                    {row.series.length >= 2 && (
+                      <MidgamePeakSparkline
+                        series={row.series}
+                        color={idx === 0 ? chart.ochre : chart.blue}
+                        gridColor={chart.gridLine}
+                      />
+                    )}
+                    <div className="d-midgame-metric">
+                      {row.totalKills > 0 ? (
+                        <b>道中 {row.totalKills} 杀</b>
+                      ) : row.peakRound > 0 ? (
+                        <small>R{row.peakRound} 巅峰</small>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {growthRows.length > 3 && (
+              <button
+                type="button"
+                className="d-midgame-more-btn"
+                onClick={() => setShowAllGrowth(v => !v)}
+              >
+                {showAllGrowth ? (
+                  <>收起 <ChevronUp size={12} /></>
+                ) : (
+                  <>展开全部 {growthRows.length} 名 <ChevronDown size={12} /></>
+                )}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="d-midgame-col">
+        <header className="d-midgame-head">
+          <span>
+            <b className="d-prts-slash">//</b>
+            同屏协防救场斩杀归因
+          </span>
+          <span className="d-midgame-badge">[四席同屏可见]</span>
+        </header>
+        {assistRows.length === 0 ? (
+          <p className="d-midgame-empty">本局暂无同屏协防斩杀记录</p>
+        ) : (
+          <>
+            <div className="d-midgame-list">
+              {visibleAssist.map((row, idx) => {
+                const seatColor = resolveSeatChartColor(chart, row.seat, report.self === row.seat);
+                const victimText = row.victimSeats.length > 0
+                  ? `替 ${row.victimSeats.map(s => `${s}席`).join('/')} 兜底斩杀漏怪`
+                  : '同屏协防斩杀漏怪';
+                return (
+                  <div key={row.key} className="d-midgame-row" data-top={idx === 0 || undefined}>
+                    <CompactOperatorBadge name={row.name} charId={row.charId} size={26} />
+                    <div className="d-midgame-main">
+                      <div className="d-midgame-name-line">
+                        <em className="d-seat-dot" style={{ background: seatColor }} />
+                        <strong>
+                          {row.seat}席 · {row.name}{row.isGolden ? '★' : ''}
+                        </strong>
+                      </div>
+                      <div className="d-midgame-sub">
+                        {victimText}
+                        {row.eliteKills > 0 ? `（含高危 ${row.eliteKills}）` : ''}
+                      </div>
+                    </div>
+                    <div className="d-midgame-metric is-assist">
+                      <b>协防 {row.kills} 杀</b>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {assistRows.length > 3 && (
+              <button
+                type="button"
+                className="d-midgame-more-btn"
+                onClick={() => setShowAllAssist(v => !v)}
+              >
+                {showAllAssist ? (
+                  <>收起 <ChevronUp size={12} /></>
+                ) : (
+                  <>展开全部 {assistRows.length} 名 <ChevronDown size={12} /></>
+                )}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
 }

@@ -372,6 +372,14 @@ class Analyzer:
                                 if round_number <= number}
                 model.spawn_plan = {key: row for key, row in provisional.spawn_plan.items()
                                     if key[0] >= number}
+                model.self_battle_peaks = {
+                    rno: dict(entries)
+                    for rno, entries in provisional.self_battle_peaks.items()
+                    if rno <= number
+                }
+                model.seat_piece_history = {
+                    s: dict(entries) for s, entries in provisional.seat_piece_history.items()
+                }
                 conn.model = model
                 conn.serial = None
                 conn.local_finishes = {round_number: finish for round_number, finish in conn.local_finishes.items()
@@ -560,6 +568,8 @@ class Analyzer:
                     phase = event['phase']
                     if event.get('players'):
                         conn.model.set_players(event['players'])
+                    if event.get('stage_id'):
+                        conn.model.stage_id = str(event['stage_id'])
                     if event.get('mode_id'):
                         conn.model.battle_config = {key: event[key] for key in ['mode_id', 'boss_id', 'hidden_boss_id']}
                     if event.get('banned_bonds') and not conn.model.banned_bonds:
@@ -733,14 +743,31 @@ class Analyzer:
                             model.set_self_leaks(number, conn.player, len(data.realtime_self_escapes))
                 if kind == 'help_escape' and data and conn.last_phase == (number, 'assist') and data.help_finish is None:
                     data.realtime_help_escapes.add((event['enemy_inst_id'], event['is_token']))
-                if kind == 'self_battle_info' and event['round'] == number and data and local_active:
-                    data.char_status.update((inst, (hp, sp, respawn)) for inst, hp, sp, respawn in event['char_status'])
-                    data.char_info.update((inst, (atk, speed)) for inst, atk, speed in event['char_info'])
+                if kind == 'self_battle_info' and 1 <= event['round'] <= 15:
+                    info_round = event['round']
+                    info_active = conn.player not in model.eliminated or info_round <= model.eliminated[conn.player]
+                    if info_active:
+                        if info_round == number and data:
+                            data.char_status.update((inst, (hp, sp, respawn)) for inst, hp, sp, respawn in event['char_status'])
+                            data.char_info.update((inst, (atk, speed)) for inst, atk, speed in event['char_info'])
+                        model.record_self_battle_info(info_round, event['char_info'])
                 if kind == 'help_kill':
-                    model.add_help_kill(event['enemy_inst_id'], event['is_token'], event['credited_uid'])
+                    model.add_help_kill(
+                        event['enemy_inst_id'],
+                        event['is_token'],
+                        event['credited_uid'],
+                        attacker_inst_id=event.get('attacker_inst_id', 0),
+                        damage_src=event.get('damage_src', 0),
+                    )
                 if kind == 'help_finish':
-                    model.set_help_finish(event['round'], event['kills'], from_rejoin=event['from_rejoin'],
-                                          escaped_enemies=event.get('escaped_enemies', ()))
+                    model.set_help_finish(
+                        event['round'],
+                        event['kills'],
+                        from_rejoin=event['from_rejoin'],
+                        escaped_enemies=event.get('escaped_enemies', ()),
+                        kill_attackers=event.get('kill_attackers', ()),
+                        kill_details=event.get('kill_details', ()),
+                    )
                 if kind == 'self_finish' and 1 <= event['round'] <= 15:
                     number = event['round']
                     # Once local player is eliminated in an earlier round, ignore spectator-mode self_finish packets

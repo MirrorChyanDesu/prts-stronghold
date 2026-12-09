@@ -511,7 +511,7 @@ export default function App() {
       return prev;
     });
   }, [handlePlazaCompDeleted, openAuthModal, plazaSession?.token]);
-  const [workshopEditRequest, setWorkshopEditRequest] = useState<{ lineupId?: string; useDefaultTemplate?: boolean; nonce: number } | null>(null);
+  const [workshopEditRequest, setWorkshopEditRequest] = useState<{ lineupId?: string; lineup?: WorkshopLineup; useDefaultTemplate?: boolean; nonce: number } | null>(null);
   const switchDomain = useCallback((next: PrimaryDomain) => {
     prewarmDomainChunk(next);
     setPendingDomain(next);
@@ -888,6 +888,25 @@ export default function App() {
     prewarmDomainChunk('workshop');
     setPendingDomain('workshop');
     setWorkshopEditRequest(prev => ({ useDefaultTemplate: true, nonce: (prev?.nonce ?? 0) + 1 }));
+    startTransition(() => {
+      setHasOpenedWorkshop(true);
+      setActiveDomain('workshop');
+    });
+  }, []);
+
+  const handleCloneLineupSaved = useCallback(() => {
+    setSavedWorkshopLineups(loadSavedWorkshopLineups());
+  }, []);
+
+  const handleCloneLineupEdit = useCallback((lineup: WorkshopLineup) => {
+    setSavedWorkshopLineups(loadSavedWorkshopLineups());
+    prewarmDomainChunk('workshop');
+    setPendingDomain('workshop');
+    setWorkshopEditRequest(prev => ({
+      lineupId: lineup.id,
+      lineup,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
     startTransition(() => {
       setHasOpenedWorkshop(true);
       setActiveDomain('workshop');
@@ -1736,11 +1755,16 @@ export default function App() {
               visible={windowMode !== 'mumu-drawer' && activeDomain === 'reports'}
               compTitle={guideStage === 'detail' ? activeComp.title : ''}
               activeCompId={activeCompIdForSync}
+              guideLocked={guideStage === 'detail'}
+              activeComp={guideStage === 'detail' ? activeComp : undefined}
+              activeWorkshopLineup={guideStage === 'detail' ? activeWorkshopLineup : null}
               suggestedOperatorNames={guideStage === 'detail' ? suggestedOperatorNames : EMPTY_STRING_LIST}
               suggestedEquipNames={guideStage === 'detail' ? suggestedEquipNames : EMPTY_STRING_LIST}
               compTargetIds={hasShopOverlayUi ? shopOverlay.compTargetIds : undefined}
               resolvedTargetIds={resolvedTargetIdsForSync}
               onOpenShopTargets={hasShopOverlayUi ? handleOpenShopTargets : undefined}
+              onCloneLineupSaved={handleCloneLineupSaved}
+              onCloneLineupEdit={handleCloneLineupEdit}
               shared={battleReportsShared}
             />
           </Suspense>

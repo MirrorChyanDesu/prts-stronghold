@@ -217,7 +217,7 @@ export interface LineupWorkshopViewProps {
   onSavedLineupsChange?: (lineups: WorkshopLineup[]) => void;
   onGoToGuide?: (compId: string) => void;
   onOpenImage?: (url: string, title: string) => void;
-  editRequest?: { lineupId?: string; useDefaultTemplate?: boolean; nonce: number } | null;
+  editRequest?: { lineupId?: string; lineup?: WorkshopLineup; useDefaultTemplate?: boolean; nonce: number } | null;
   plazaComps?: readonly MetaCompGuide[];
   plazaSession?: PlazaSession | null;
   onRequireAuth?: (hint?: string) => void;
@@ -873,12 +873,18 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
       }
       return;
     }
+    if (editRequest.lineup) {
+      const target = editRequest.lineup;
+      if (target.id === lineup.id && target.updatedAt === lineup.updatedAt) return;
+      requestSwitch(target, `已载入「${target.title || '未命名阵容'}」进行编辑`, target.title || '未命名阵容');
+      return;
+    }
     if (editRequest.lineupId) {
-      const target = savedLineups.find(
-        item => item.id === editRequest.lineupId || toCompId(item.id) === editRequest.lineupId,
-      );
+      const matchTarget = (item: WorkshopLineup) =>
+        item.id === editRequest.lineupId || toCompId(item.id) === editRequest.lineupId;
+      const target = savedLineups.find(matchTarget) ?? loadSavedWorkshopLineups().find(matchTarget);
       if (target) {
-        if (target.id === lineup.id) return;
+        if (target.id === lineup.id && target.updatedAt === lineup.updatedAt) return;
         requestSwitch(target, `已载入「${target.title || '未命名阵容'}」进行编辑`, target.title || '未命名阵容');
       } else {
         showToast('未在本地自建阵容库找到目标方案', 'warn');
@@ -888,7 +894,7 @@ export const LineupWorkshopView = React.memo(function LineupWorkshopView({
     if (!hasUnsavedEdits && savedLineups.some(item => item.id === lineup.id)) {
       loadLineupIntoEditor(createDefaultWorkshopLineup(catalog), '已创建空白阵容草稿');
     }
-  }, [catalog, editRequest, hasUnsavedEdits, lineup.id, loadLineupIntoEditor, savedLineups, showToast]);
+  }, [catalog, editRequest, hasUnsavedEdits, lineup.id, lineup.updatedAt, loadLineupIntoEditor, savedLineups, showToast]);
 
   const deferredLineup = useDeferredValue(lineup);
   const deferredOpQuery = useDeferredValue(opQuery);

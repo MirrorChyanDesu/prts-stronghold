@@ -807,6 +807,7 @@ public final class VpnCodecAndWireTest {
         testGroupCoverageAndFixedAnchors();
         testRealtimeBoardAndEscapes();
         testOwnVpnNetworkDetection();
+        testV312ProtocolUnsealingPeaksAssistsAndRoundLineups();
         System.out.println("VpnCodecAndWire: " + checks + " checks passed");
     }
 
@@ -836,6 +837,275 @@ public final class VpnCodecAndWireTest {
             "non-positive myUid never matches ownerUid");
         check(!StrongholdVpnService.isOwnVpnNetwork(33, -1, -1, false, true),
             "negative myUid never matches ownerUid");
+    }
+
+    private static void testV312ProtocolUnsealingPeaksAssistsAndRoundLineups() throws Exception {
+        // Register synthetic catalog entries (no real player names)
+        StrongholdEnemyCatalog.loadStrongholdCatalogJson("{\"chess_by_id\":{"
+            + "\"701\":{\"chess_id\":\"chess_char_5_03_a\",\"char_id\":\"char_4009_irene\",\"name\":\"艾丽妮\"},"
+            + "\"702\":{\"chess_id\":\"chess_char_5_03_b\",\"char_id\":\"char_4009_irene\",\"name\":\"艾丽妮\"},"
+            + "\"703\":{\"chess_id\":\"chess_char_5_04_a\",\"char_id\":\"char_293_thorns\",\"name\":\"棘刺\"},"
+            + "\"704\":{\"chess_id\":\"chess_char_5_diy1_a\",\"char_id\":\"\",\"name\":\"自选外援\"},"
+            + "\"750\":{\"chess_id\":\"chess_item_3_01_e_a\",\"char_id\":\"\",\"name\":\"维式重锤\"}"
+            + "}}");
+        StrongholdEnemyCatalog.registerEquipBondForTest(750, "victoriaShip");
+
+        BattleCaptureState.resetMatch();
+        StrongholdWireDecoder decoder = new StrongholdWireDecoder();
+
+        // 1. Frame 300 with stage_id='act3autochess_m05' and unsealed squad metadata on seat 1 & seat 2
+        ByteArrayOutputStream b300 = new ByteArrayOutputStream();
+        DataOutputStream d300 = new DataOutputStream(b300);
+        writeStr(d300, "mode_multi_abyss");
+        writeStr(d300, "act3autochess_m05");
+        writeStr(d300, "boss_4");
+        writeStr(d300, "boss_16");
+        d300.writeInt(556677);
+        d300.writeByte(2); // self_uid = 2
+        d300.writeShort(1); writeStr(d300, "yanShip");
+        d300.writeShort(2); // 2 players
+        // Seat 1 squad: Irene (skill=1, pot=6, uni=uniequip_002_irene, slotType=2) + DIY Logos (skill=3, pot=2)
+        writeStr(d300, "acc_1"); d300.writeByte(1);
+        d300.writeShort(2);
+        writeStr(d300, "chess_char_5_03_a"); writeStr(d300, "char_4009_irene");
+        writeStr(d300, "tmpl_s1"); writeStr(d300, "aceffect_char_1"); writeStr(d300, "uniequip_002_irene"); writeStr(d300, "skin_1");
+        d300.writeByte(2); d300.writeByte(5); d300.writeByte(0); // slot_type=2, pot=6, skill=1
+        d300.writeShort(1); writeStr(d300, "iberiaShip"); d300.writeByte(0);
+        writeStr(d300, "chess_char_5_diy1_a"); writeStr(d300, "char_4133_logos");
+        writeStr(d300, ""); writeStr(d300, "aceffect_char_4"); writeStr(d300, "uniequip_002_logos"); writeStr(d300, "skin_2");
+        d300.writeByte(4); d300.writeByte(1); d300.writeByte(2); // slot_type=4, pot=2, skill=3
+        d300.writeShort(1); writeStr(d300, "arcaneShip"); d300.writeByte(0);
+        writeStr(d300, ""); writeStr(d300, "SeatAlpha");
+        for (int k = 0; k < 5; k++) writeStr(d300, "");
+        d300.write(new byte[5]); writeStr(d300, ""); d300.writeByte(0); writeStr(d300, ""); d300.writeShort(0);
+
+        // Seat 2 squad: Irene (skill=3, pot=1, uni=uniequip_003_irene) + Thorns (out-of-range raw skill/pot -> 0)
+        writeStr(d300, "acc_2"); d300.writeByte(2);
+        d300.writeShort(2);
+        writeStr(d300, "chess_char_5_03_a"); writeStr(d300, "char_4009_irene");
+        writeStr(d300, ""); writeStr(d300, "aceffect_char_2"); writeStr(d300, "uniequip_003_irene"); writeStr(d300, "skin_3");
+        d300.writeByte(0); d300.writeByte(0); d300.writeByte(2); // slot_type=0, pot=1, skill=3
+        d300.writeShort(1); writeStr(d300, "iberiaShip"); d300.writeByte(0);
+        writeStr(d300, "chess_char_5_04_a"); writeStr(d300, "char_293_thorns");
+        writeStr(d300, ""); writeStr(d300, ""); writeStr(d300, ""); writeStr(d300, "");
+        d300.writeByte(0); d300.writeByte(9); d300.writeByte(255); // out of range -> pot=0, skill=0
+        d300.writeShort(1); writeStr(d300, "iberiaShip"); d300.writeByte(0);
+        writeStr(d300, ""); writeStr(d300, "SeatBeta");
+        for (int k = 0; k < 5; k++) writeStr(d300, "");
+        d300.write(new byte[5]); writeStr(d300, ""); d300.writeByte(0); writeStr(d300, ""); d300.writeShort(0);
+
+        d300.write(buildMinimalSceneBody(3, 3, 28, null, 0, 0, null, 0, null));
+        d300.writeShort(0);
+        byte[] f300 = wrapFrame(300, b300.toByteArray());
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f300, 0, f300.length)) {
+            BattleCaptureState.accept(e);
+        }
+
+        // 2. R3 Prep for Seat 1 & Seat 2 with packed board positions (>=65536), bench pos=0, pos_meta, equips, skill_id, and 7B bond
+        ByteArrayOutputStream b306s2 = new ByteArrayOutputStream();
+        DataOutputStream d306s2 = new DataOutputStream(b306s2);
+        d306s2.writeByte(2); d306s2.writeShort(28); d306s2.writeByte(3); d306s2.writeByte(4);
+        d306s2.write(new byte[6]); d306s2.writeShort(0); d306s2.writeByte(1);
+        d306s2.writeShort(3);
+        d306s2.writeInt(201); d306s2.writeShort(1); d306s2.writeInt(9001); d306s2.writeShort(701); d306s2.write(new byte[3]); // Irene normal + equip 9001
+        d306s2.writeInt(202); d306s2.writeShort(0); d306s2.writeShort(703); d306s2.write(new byte[3]); // Thorns at bench pos=0
+        d306s2.writeInt(203); d306s2.writeShort(0); d306s2.writeShort(704); d306s2.write(new byte[3]); // Seat 1's DIY Logos on Seat 2 bench
+        d306s2.writeShort(1); d306s2.writeInt(9001); d306s2.writeShort(750); // equips
+        d306s2.writeShort(0); // traps
+        d306s2.writeShort(3);
+        d306s2.writeInt(201); d306s2.writeInt(196615); d306s2.writeByte(2); d306s2.writeByte(0); // packed board pos + pos_meta=[2,0]
+        d306s2.writeInt(202); d306s2.writeInt(0); d306s2.writeByte(0); d306s2.writeByte(1); // bench slot 0!
+        d306s2.writeInt(203); d306s2.writeInt(-1); d306s2.writeByte(0); d306s2.writeByte(0); // bench slot -1
+        d306s2.writeShort(1); d306s2.write(new byte[] { 1, 0, 40, 0, 10, 5, 4 }); // egirShip active, base=40, temp=10, stacks=50, opCount=4
+        d306s2.writeShort(0); d306s2.writeByte(0); d306s2.writeShort(0);
+        d306s2.writeShort(0); d306s2.writeByte(0); d306s2.writeShort(0);
+        d306s2.writeShort(0); writeStr(d306s2, "aceffect_band_90"); d306s2.write(new byte[13]);
+        byte[] f306s2 = wrapFrame(306, b306s2.toByteArray());
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f306s2, 0, f306s2.length)) {
+            BattleCaptureState.accept(e);
+        }
+
+        // Seat 1 prep with golden Irene at 131079 and Thorns at pos=0
+        ByteArrayOutputStream b306s1 = new ByteArrayOutputStream();
+        DataOutputStream d306s1 = new DataOutputStream(b306s1);
+        d306s1.writeByte(1); d306s1.writeShort(28); d306s1.writeByte(3); d306s1.writeByte(4);
+        d306s1.write(new byte[6]); d306s1.writeShort(0); d306s1.writeByte(1);
+        d306s1.writeShort(2);
+        d306s1.writeInt(101); d306s1.writeShort(0); d306s1.writeShort(702); d306s1.write(new byte[3]); // golden Irene
+        d306s1.writeInt(102); d306s1.writeShort(0); d306s1.writeShort(703); d306s1.write(new byte[3]); // Thorns
+        d306s1.writeShort(0); d306s1.writeShort(0);
+        d306s1.writeShort(2);
+        d306s1.writeInt(101); d306s1.writeInt(131079); d306s1.writeByte(1); d306s1.writeByte(0);
+        d306s1.writeInt(102); d306s1.writeInt(0); d306s1.writeByte(0); d306s1.writeByte(0);
+        d306s1.writeShort(1); d306s1.write(new byte[] { 1, 0, 40, 0, 10, 5, 4 });
+        d306s1.writeShort(0); d306s1.writeByte(0); d306s1.writeShort(0);
+        d306s1.writeShort(0); d306s1.writeByte(0); d306s1.writeShort(0);
+        d306s1.writeShort(0); writeStr(d306s1, "aceffect_band_22"); d306s1.write(new byte[13]);
+        byte[] f306s1 = wrapFrame(306, b306s1.toByteArray());
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f306s1, 0, f306s1.length)) {
+            BattleCaptureState.accept(e);
+        }
+
+        // 3. R3 self_battle_info (371) fluctuates: 500 -> peak 920/120 -> 500
+        byte[] f302r3 = wrapFrame(302, buildMinimalSceneBody(4, 3, 28, null, 0, 0, null, 0, null));
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f302r3, 0, f302r3.length)) BattleCaptureState.accept(e);
+        for (int[] sample : new int[][] { { 500, 100 }, { 920, 120 }, { 500, 100 } }) {
+            ByteArrayOutputStream b371 = new ByteArrayOutputStream();
+            DataOutputStream d371 = new DataOutputStream(b371);
+            d371.writeByte(3); d371.writeShort(0); d371.writeShort(1);
+            d371.writeInt(201); d371.writeInt(sample[0]); d371.writeInt(sample[1]);
+            byte[] f371 = wrapFrame(371, b371.toByteArray());
+            for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_UP, f371, 0, f371.length)) BattleCaptureState.accept(e);
+        }
+
+        // 4. R4: down 328 refreshes Seat 1 position & bonds; then assist 367 + 313 deduplicated
+        byte[] f302r4 = wrapFrame(302, buildMinimalSceneBody(5, 4, 28, null, 0, 0, "enemy_1006_shield_2", 0, null));
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f302r4, 0, f302r4.length)) BattleCaptureState.accept(e);
+        ByteArrayOutputStream b328 = new ByteArrayOutputStream();
+        DataOutputStream d328 = new DataOutputStream(b328);
+        d328.writeByte(1); d328.writeShort(2);
+        d328.writeInt(101); d328.writeInt(196616); d328.writeByte(3); d328.writeByte(1);
+        d328.writeInt(102); d328.writeInt(0); d328.writeByte(0); d328.writeByte(0);
+        d328.writeShort(1); d328.write(new byte[] { 1, 0, 48, 0, 16, 5, 4 }); // egirShip base=48, temp=16, stacks=64, opCount=4
+        byte[] f328 = wrapFrame(328, b328.toByteArray());
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f328, 0, f328.length)) BattleCaptureState.accept(e);
+
+        // 367 realtime kill of enemy 501 by Seat 1 golden Irene (inst 101)
+        ByteArrayOutputStream b367 = new ByteArrayOutputStream();
+        DataOutputStream d367 = new DataOutputStream(b367);
+        d367.writeInt(501); d367.writeByte(0); d367.writeByte(1); d367.writeInt(101); d367.writeByte(1);
+        byte[] f367 = wrapFrame(367, b367.toByteArray());
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_UP, f367, 0, f367.length)) BattleCaptureState.accept(e);
+        // 313 settlement: load real enemy_power.json 7-tuple formula (hp + atk*5 + def*3 + res*3)/factor so enemy_1045_hammer_2 -> 55833.33 >= 50000 without test bypass!
+        String realEnemyPowerJson = new String(
+            java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("electron/prts_battle_core/enemy_power.json")),
+            java.nio.charset.StandardCharsets.UTF_8
+        );
+        StrongholdEnemyCatalog.loadFromJson(realEnemyPowerJson);
+        check(StrongholdEnemyCatalog.enemyPower("enemy_1045_hammer_2") >= 50000.0
+            && StrongholdEnemyCatalog.enemyPower("enemy_10003_trwlpl") >= 50000.0
+            && StrongholdEnemyCatalog.enemyPower("enemy_10122_uacann_2") >= 50000.0
+            && StrongholdEnemyCatalog.enemyPower("enemy_1043_zomsbr") < 50000.0,
+            "loadFromJson computes 7-tuple float32 unit_power matching Python wave_power.py");
+        StrongholdEnemyCatalog.registerTrapForTest(750, "chess_item_3_01_e_a", "trap_1055_hammer", "维式重锤", "EQUIP");
+        ByteArrayOutputStream b313 = new ByteArrayOutputStream();
+        DataOutputStream d313 = new DataOutputStream(b313);
+        d313.writeByte(4); d313.writeByte(0); d313.writeShort(0);
+        d313.writeShort(4);
+        d313.writeByte(1); d313.writeByte(2); writeStr(d313, "enemy_1006_shield_2"); d313.writeInt(501); d313.writeByte(0); d313.writeByte(1); d313.writeInt(101); d313.writeByte(1);
+        d313.writeByte(1); d313.writeByte(2); writeStr(d313, "enemy_1006_shield_2"); d313.writeInt(502); d313.writeByte(0); d313.writeByte(0); d313.writeInt(0); d313.writeByte(0);
+        d313.writeByte(1); d313.writeByte(1); writeStr(d313, "enemy_1045_hammer_2"); d313.writeInt(503); d313.writeByte(0); d313.writeByte(0); d313.writeInt(101); d313.writeByte(1);
+        d313.writeByte(2); d313.writeByte(1); writeStr(d313, "enemy_1006_shield_2"); d313.writeInt(504); d313.writeByte(0); d313.writeByte(0); d313.writeInt(9001); d313.writeByte(2);
+        byte[] f313 = wrapFrame(313, b313.toByteArray());
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_UP, f313, 0, f313.length)) BattleCaptureState.accept(e);
+
+        // 5. R7: Seat 2 triples Irene to golden (new inst=251) & peaks at 1450/160, then enters R14 Boss (no 371!)
+        ByteArrayOutputStream b306r7 = new ByteArrayOutputStream();
+        DataOutputStream d306r7 = new DataOutputStream(b306r7);
+        d306r7.writeByte(2); d306r7.writeShort(28); d306r7.writeByte(7); d306r7.writeByte(5);
+        d306r7.write(new byte[6]); d306r7.writeShort(0); d306r7.writeByte(2);
+        d306r7.writeShort(2);
+        d306r7.writeInt(251); d306r7.writeShort(1); d306r7.writeInt(9001); d306r7.writeShort(702); d306r7.write(new byte[3]); // golden Irene
+        d306r7.writeInt(202); d306r7.writeShort(0); d306r7.writeShort(703); d306r7.write(new byte[3]);
+        d306r7.writeShort(1); d306r7.writeInt(9001); d306r7.writeShort(750);
+        d306r7.writeShort(0);
+        d306r7.writeShort(2);
+        d306r7.writeInt(251); d306r7.writeInt(196615); d306r7.writeByte(2); d306r7.writeByte(0);
+        d306r7.writeInt(202); d306r7.writeInt(0); d306r7.writeByte(0); d306r7.writeByte(0);
+        d306r7.writeShort(1); d306r7.write(new byte[] { 1, 0, 40, 0, 10, 5, 4 });
+        d306r7.writeShort(0); d306r7.writeByte(0); d306r7.writeShort(0);
+        d306r7.writeShort(0); d306r7.writeByte(0); d306r7.writeShort(0);
+        d306r7.writeShort(0); writeStr(d306r7, "aceffect_band_90"); d306r7.write(new byte[13]);
+        byte[] f306r7 = wrapFrame(306, b306r7.toByteArray());
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f306r7, 0, f306r7.length)) BattleCaptureState.accept(e);
+        ByteArrayOutputStream b371r7 = new ByteArrayOutputStream();
+        DataOutputStream d371r7 = new DataOutputStream(b371r7);
+        d371r7.writeByte(7); d371r7.writeShort(0); d371r7.writeShort(1);
+        d371r7.writeInt(251); d371r7.writeInt(1450); d371r7.writeInt(160);
+        byte[] f371r7 = wrapFrame(371, b371r7.toByteArray());
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_UP, f371r7, 0, f371r7.length)) BattleCaptureState.accept(e);
+
+        byte[] f302r14 = wrapFrame(302, buildMinimalSceneBody(6, 14, 28, null, 0, 0, null, 500000, new int[] { 1000, 2000 }));
+        for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f302r14, 0, f302r14.length)) BattleCaptureState.accept(e);
+
+        org.json.JSONObject capture = new org.json.JSONObject(BattleCaptureState.json());
+        java.lang.reflect.Method reportMethod = LanHostServer.class.getDeclaredMethod("report", org.json.JSONObject.class);
+        reportMethod.setAccessible(true);
+        org.json.JSONObject report = (org.json.JSONObject) reportMethod.invoke(null, capture);
+
+        // Check Req 1: stage_id & squad & own-seat isolation
+        check("act3autochess_m05".equals(capture.getString("stage_id")), "capture top-level stage_id");
+        check("act3autochess_m05".equals(report.getString("stage_id"))
+            && "act3autochess_m05".equals(report.getJSONObject("battle_config").getString("stage_id")), "LAN report stage_id");
+        org.json.JSONObject s1Lu = report.getJSONObject("lineups").getJSONObject("1");
+        org.json.JSONObject s2Lu = report.getJSONObject("lineups").getJSONObject("2");
+        check(s1Lu.getInt("deployed_count") == 1 && s1Lu.getJSONArray("bench").length() == 1, "packed board moves pos=0 to bench on seat 1");
+        check(s2Lu.getInt("deployed_count") == 1 && s2Lu.getJSONArray("bench").length() == 1, "packed board moves pos=0 to bench on seat 2");
+        org.json.JSONObject s1Dep = s1Lu.getJSONArray("deployed").getJSONObject(0);
+        org.json.JSONObject s2Dep = s2Lu.getJSONArray("deployed").getJSONObject(0);
+        check(s1Dep.getInt("skill_index") == 1 && s1Dep.getInt("potential") == 6 && "uniequip_002_irene".equals(s1Dep.getString("uniequip_id")),
+            "seat 1 own squad metadata applied");
+        check(s2Dep.getInt("skill_index") == 3 && s2Dep.getInt("potential") == 1 && "uniequip_003_irene".equals(s2Dep.getString("uniequip_id")),
+            "seat 2 own squad metadata isolated from seat 1");
+        check("chess_char_5_03_b".equals(s2Dep.getString("chess_id")) && s2Dep.getInt("tier") == 5 && s2Dep.getBoolean("is_golden")
+            && s2Dep.getJSONArray("equip_ids").getInt(0) == 9001 && s2Dep.getJSONArray("pos_meta").getInt(0) == 2,
+            "boardLineups enriched with chess_id/tier/is_golden/equip_ids/pos_meta");
+        check("苏苏洛·强制休整".equals(s2Lu.getString("strategist")) && s2Lu.getJSONArray("equips").length() == 1
+            && s2Lu.getJSONArray("squad").length() == 2, "boardLineups includes strategist/equips/squad");
+
+        // Check Req 3: persistent peaks in R14 + non-self seat exclusion
+        check(s2Dep.getInt("peak_atk") == 1450 && s2Dep.getInt("peak_atk_speed") == 160 && s2Dep.getInt("peak_round") == 7,
+            "self seat peak persists in R14 across golden upgrade");
+        check(!s1Dep.has("peak_atk") && !s1Dep.has("peak_atk_speed") && !s1Dep.has("peak_round"),
+            "non-self seat omits peak fields");
+        org.json.JSONArray peaksArr = report.getJSONArray("self_operator_peaks");
+        check(peaksArr.length() == 1 && peaksArr.getJSONObject(0).getInt("peak_atk") == 1450
+            && peaksArr.getJSONObject(0).getJSONArray("series").length() == 2
+            && peaksArr.getJSONObject(0).getJSONArray("series").getJSONArray(0).getInt(1) == 920,
+            "self_operator_peaks tracks intra-round max and multi-round series");
+
+        // Check Req 4: assist_kills_by_operator dedup & power>=50000 elite & equip/trap fallback & victim_seats
+        org.json.JSONArray assistOps = report.getJSONObject("rounds").getJSONObject("4").getJSONArray("assist_kills_by_operator");
+        check(assistOps.length() == 2, "R4 assist killers include operator + trap/equip fallback: " + assistOps);
+        org.json.JSONObject aOp = assistOps.getJSONObject(0);
+        check(aOp.getInt("seat") == 1 && "char_4009_irene".equals(aOp.getString("char_id")) && aOp.getBoolean("is_golden")
+            && aOp.getInt("kills") == 2 && aOp.getInt("elite_kills") == 2
+            && aOp.getJSONArray("victim_seats").length() == 1 && aOp.getJSONArray("victim_seats").getInt(0) == 2,
+            "assist_kills_by_operator counts power>=50000 as elite_kills: " + aOp);
+        org.json.JSONObject aTrap = assistOps.getJSONObject(1);
+        check(aTrap.getInt("seat") == 2 && "trap_1055_hammer".equals(aTrap.getString("char_id"))
+            && "维式重锤".equals(aTrap.getString("name")) && aTrap.getInt("kills") == 1 && aTrap.getInt("elite_kills") == 0
+            && aTrap.getJSONArray("victim_seats").getInt(0) == 1,
+            "assist_kills_by_operator preserves equip/trap assist kills with trap_id fallback: " + aTrap);
+
+        // Check Req 5: active_bonds base_stacks/temp_stacks/stacks/count alignment
+        org.json.JSONObject s1Bond = s1Lu.getJSONArray("active_bonds").getJSONObject(0);
+        check("egirShip".equals(s1Bond.getString("bond_id")) && "阿戈尔".equals(s1Bond.getString("name"))
+            && s1Bond.getBoolean("active") && s1Bond.getInt("count") == 4
+            && s1Bond.getInt("base_stacks") == 48 && s1Bond.getInt("temp_stacks") == 16 && s1Bond.getInt("stacks") == 64,
+            "LAN active_bonds aligned with Python: " + s1Bond);
+        // Existing BondStatus.count stays 64 (stacks) for HUD compat while opCount=4
+        BattleCaptureState.BondStatus rawBs = BattleCaptureState.getSeatBonds(1).get(0);
+        check(rawBs.count == 64 && rawBs.opCount == 4 && rawBs.baseStacks == 48 && rawBs.tempStacks == 16 && rawBs.stacks == 64,
+            "BondStatus preserves compat count while exposing opCount/baseStacks/tempStacks/stacks");
+
+        // Check Req 6: round_lineups snapshots & 328 refresh
+        org.json.JSONObject rl = report.getJSONObject("round_lineups");
+        org.json.JSONObject rl3s2 = rl.getJSONObject("3").getJSONObject("2");
+        check(rl3s2.getInt("shop_level") == 4
+            && "艾丽妮".equals(rl3s2.getJSONArray("deployed").getJSONObject(0).getString("name"))
+            && "维式重锤".equals(rl3s2.getJSONArray("deployed").getJSONObject(0).getJSONArray("equip_names").getString(0))
+            && rl3s2.getJSONArray("bench").length() == 2,
+            "R3 round_lineups captures equip_names and bench");
+        org.json.JSONObject rl4s1 = rl.getJSONObject("4").getJSONObject("1");
+        check(rl4s1.getJSONArray("deployed").getJSONObject(0).getInt("position") == 196616
+            && rl4s1.getJSONArray("deployed").getJSONObject(0).getJSONArray("pos_meta").getInt(0) == 3
+            && rl4s1.getJSONArray("active_bonds").getJSONObject(0).getInt("stacks") == 64,
+            "R4 down 328 refreshes round_lineups position, pos_meta, and active_bonds");
+
+        // Reset clears stage_id
+        BattleCaptureState.resetMatch();
+        check("".equals(new org.json.JSONObject(BattleCaptureState.json()).getString("stage_id")), "resetMatch clears stage_id");
     }
 
     private static void testDownstreamWindowAndResets() {

@@ -28,6 +28,8 @@ import type { MobileCaptureState } from './MobileCapturePanel';
 const {
   MobileEnemyIcon,
   clampBondCount,
+  formatMobileBondLabel,
+  formatMobileBondTitle,
   resolveEnemyPortraitIndex,
   resolveMobileLeakEnemies,
   visibleMobileBonds,
@@ -262,6 +264,22 @@ test('clampBondCount, visibleMobileBonds and resolveMobileLeakEnemies handle 999
   assert.equal(bonds.hiddenCount, 2);
   assert.equal(bonds.all.some(b => !b.active), false);
   assert.match(bonds.title, /奥术 999.*迅捷 4.*灵巧 2/);
+
+  // Android BattleCaptureState.json() sends count=opCount alongside snake_case base_stacks/temp_stacks/stacks;
+  // visibleMobileBonds sorts by effective stacks/count descending and strips N人· from chip label (keeping it in title)
+  const androidNativeBonds = visibleMobileBonds([
+    { name: '协防干员', count: 2, stacks: 0, base_stacks: 0, temp_stacks: 0, threshold: 2, active: true },
+    { name: '迅捷', count: 3, stacks: 83, base_stacks: 83, temp_stacks: 0, threshold: 2, active: true },
+    { name: '伊比利亚', count: 0, stacks: 120, base_stacks: 100, temp_stacks: 20, threshold: 3, active: true },
+    { name: '叙拉古', count: 6, stacks: 269, base_stacks: 259, temp_stacks: 10, threshold: 3, active: true },
+  ], 4);
+  assert.equal(androidNativeBonds.shown[0].name, '叙拉古');
+  assert.equal(formatMobileBondLabel(androidNativeBonds.shown[0]), '叙拉古 269层');
+  assert.equal(formatMobileBondTitle(androidNativeBonds.shown[0]), '叙拉古 6人 · 共269层（永久259 + 临时10）');
+  assert.equal(formatMobileBondLabel(androidNativeBonds.shown[1]), '伊比利亚 120层');
+  assert.equal(formatMobileBondTitle(androidNativeBonds.shown[1]), '伊比利亚 共120层（永久100 + 临时20）');
+  assert.equal(formatMobileBondLabel(androidNativeBonds.shown[3]), '协防干员2');
+  assert.equal(formatMobileBondTitle(androidNativeBonds.shown[3]), '协防干员 2');
 
   const cap = buildTestCaptureState();
   assert.equal(resolveMobileLeakEnemies(cap, true, 0, 8).length, 2);

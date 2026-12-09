@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { covenantThreshold, mapBannedBondsToCovenants, mapBondIdToCovenant } from './covenantBonds';
+import { covenantThreshold, mapBannedBondsToCovenants, mapBondIdToCovenant, normalizeOperatorName } from './covenantBonds';
 
 export type TelemetryCaliber = 'active' | 'pulse' | 'span';
 export type TelemetryMetricMode = 'damage' | 'healing';
@@ -77,6 +77,11 @@ export interface SquadSlot {
   name: string;
   covenants: string[];
   isBanned: boolean;
+  skillIndex?: number;
+  uniequipId?: string;
+  potential?: number;
+  tmplId?: string;
+  cultivateId?: string;
 }
 
 export interface PieceUnit {
@@ -90,6 +95,28 @@ export interface PieceUnit {
   equipIds?: number[];
   position?: number | null;
   posMeta?: [number, number];
+  skillIndex?: number;
+  uniequipId?: string;
+  potential?: number;
+  tmplId?: string;
+  cultivateId?: string;
+  hpPct?: number;
+  spPct?: number;
+  respawnPct?: number;
+  finalAtk?: number;
+  finalAtkSpeed?: number;
+  peakAtk?: number;
+  peakAtkSpeed?: number;
+  peakRound?: number;
+}
+
+export interface SeatActiveBond {
+  bondId: string;
+  stacks: number;
+  opCount?: number;
+  baseStacks?: number;
+  tempStacks?: number;
+  active: boolean;
 }
 
 export interface EquipUnit {
@@ -137,7 +164,7 @@ export interface SeatLineup {
   equips: EquipUnit[];
   shopGoods: ShopGood[];
   squad: SquadSlot[];
-  activeBonds?: Array<{ bondId: string; stacks: number; opCount?: number; active: boolean }>;
+  activeBonds?: SeatActiveBond[];
 }
 
 export interface TimelinePoint {
@@ -382,16 +409,28 @@ export function readCombatTelemetry(raw: unknown, allowNested = true): CombatTel
   };
 }
 
+const asSkillIndex = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 3 ? v : undefined;
+const asPotential = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 6 ? v : undefined;
+const asPositiveNum = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
+const asRoundNo = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 15 ? v : undefined;
+const clampBondCount = (v: number): number =>
+  Number.isFinite(v) ? Math.min(999, Math.max(0, Math.trunc(v))) : 0;
+
 function readPieces(raw: unknown): PieceUnit[] {
   return asArr(raw).flatMap(item => {
     const row = asObj(item);
-    const charId = asStr(row?.char_id);
-    const chessId = asStr(row?.chess_id);
+    const charId = asStr(row?.char_id) || asStr(row?.charId);
+    const chessId = asStr(row?.chess_id) || asStr(row?.chessId);
     if (!row || (!charId && !chessId)) return [];
     const identifierRaw = asNum(row.identifier);
     const identifier = identifierRaw !== null && Number.isInteger(identifierRaw) ? identifierRaw : undefined;
-    const equipIds = Array.isArray(row.equip_ids)
-      ? row.equip_ids
+    const rawEquipIds = row.equip_ids ?? row.equipIds;
+    const equipIds = Array.isArray(rawEquipIds)
+      ? rawEquipIds
           .map(v => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null))
           .filter((v): v is number => v !== null)
       : undefined;
@@ -400,24 +439,50 @@ function readPieces(raw: unknown): PieceUnit[] {
       : typeof row.position === 'number' && Number.isFinite(row.position)
         ? Math.trunc(row.position)
         : undefined;
-    const rawPosMeta = row.pos_meta;
+    const rawPosMeta = row.pos_meta ?? row.posMeta;
     const posMeta: [number, number] | undefined = Array.isArray(rawPosMeta)
       && rawPosMeta.length === 2
       && typeof rawPosMeta[0] === 'number' && Number.isFinite(rawPosMeta[0])
       && typeof rawPosMeta[1] === 'number' && Number.isFinite(rawPosMeta[1])
       ? [Math.trunc(rawPosMeta[0]), Math.trunc(rawPosMeta[1])]
       : undefined;
+    const skillIndex = asSkillIndex(row.skill_index ?? row.skillIndex);
+    const uniequipId = asStr(row.uniequip_id ?? row.uniequipId);
+    const potential = asPotential(row.potential);
+    const tmplId = asStr(row.tmpl_id ?? row.tmplId);
+    const cultivateId = asStr(row.cultivate_id ?? row.cultivateId);
+    const hpPct = asNum(row.hp_pct ?? row.hpPct);
+    const spPct = asNum(row.sp_pct ?? row.spPct);
+    const respawnPct = asNum(row.respawn_pct ?? row.respawnPct);
+    const finalAtk = asPositiveNum(row.final_atk ?? row.finalAtk);
+    const finalAtkSpeed = asPositiveNum(row.final_atk_speed ?? row.finalAtkSpeed);
+    const peakAtk = asPositiveNum(row.peak_atk ?? row.peakAtk);
+    const peakAtkSpeed = asPositiveNum(row.peak_atk_speed ?? row.peakAtkSpeed);
+    const peakRound = asRoundNo(row.peak_round ?? row.peakRound);
     return [{
-      instId: Math.trunc(asNum(row.inst_id) ?? 0),
+      instId: Math.trunc(asNum(row.inst_id ?? row.instId) ?? 0),
       ...(identifier !== undefined ? { identifier } : {}),
       chessId,
       charId,
       name: asStr(row.name) || charId || chessId,
       tier: Math.trunc(asNum(row.tier) ?? 0),
-      isGolden: row.is_golden === true,
+      isGolden: row.is_golden === true || row.isGolden === true,
       ...(equipIds !== undefined ? { equipIds } : {}),
       ...(position !== undefined ? { position } : {}),
       ...(posMeta !== undefined ? { posMeta } : {}),
+      ...(skillIndex !== undefined ? { skillIndex } : {}),
+      ...(uniequipId ? { uniequipId } : {}),
+      ...(potential !== undefined ? { potential } : {}),
+      ...(tmplId ? { tmplId } : {}),
+      ...(cultivateId ? { cultivateId } : {}),
+      ...(hpPct !== null ? { hpPct } : {}),
+      ...(spPct !== null ? { spPct } : {}),
+      ...(respawnPct !== null ? { respawnPct } : {}),
+      ...(finalAtk !== undefined ? { finalAtk } : {}),
+      ...(finalAtkSpeed !== undefined ? { finalAtkSpeed } : {}),
+      ...(peakAtk !== undefined ? { peakAtk } : {}),
+      ...(peakAtkSpeed !== undefined ? { peakAtkSpeed } : {}),
+      ...(peakRound !== undefined ? { peakRound } : {}),
     }];
   });
 }
@@ -489,39 +554,101 @@ export function readSeatLineups(raw: unknown): Record<number, SeatLineup> {
     if (!entry) continue;
     const squad: SquadSlot[] = asArr(entry.squad).flatMap(item => {
       const slot = asObj(item);
-      const charId = asStr(slot?.char_id);
+      const charId = asStr(slot?.char_id) || asStr(slot?.charId);
       if (!slot || !charId) return [];
+      const skillIndex = asSkillIndex(slot.skill_index ?? slot.skillIndex);
+      const uniequipId = asStr(slot.uniequip_id ?? slot.uniequipId);
+      const potential = asPotential(slot.potential);
+      const tmplId = asStr(slot.tmpl_id ?? slot.tmplId);
+      const cultivateId = asStr(slot.cultivate_id ?? slot.cultivateId);
       return [{
-        chessId: asStr(slot.chess_id),
+        chessId: asStr(slot.chess_id ?? slot.chessId),
         charId,
         name: asStr(slot.name) || charId,
         covenants: mapBannedBondsToCovenants(slot.bonds),
-        isBanned: slot.is_banned === true,
+        isBanned: slot.is_banned === true || slot.isBanned === true,
+        ...(skillIndex !== undefined ? { skillIndex } : {}),
+        ...(uniequipId ? { uniequipId } : {}),
+        ...(potential !== undefined ? { potential } : {}),
+        ...(tmplId ? { tmplId } : {}),
+        ...(cultivateId ? { cultivateId } : {}),
       }];
     });
-    const activeBonds = Array.isArray(entry.active_bonds)
+    const squadByCharId = new Map<string, SquadSlot>();
+    const squadByName = new Map<string, SquadSlot>();
+    for (const s of squad) {
+      if (s.charId && !squadByCharId.has(s.charId)) squadByCharId.set(s.charId, s);
+      const norm = normalizeOperatorName(s.name);
+      if (norm && !squadByName.has(norm)) squadByName.set(norm, s);
+    }
+    const enrichFromSquad = (unit: PieceUnit): PieceUnit => {
+      const match = (unit.charId ? squadByCharId.get(unit.charId) : undefined)
+        ?? squadByName.get(normalizeOperatorName(unit.name));
+      if (!match) return unit;
+      const skillIndex = unit.skillIndex ?? match.skillIndex;
+      const uniequipId = unit.uniequipId || match.uniequipId;
+      const potential = unit.potential ?? match.potential;
+      const tmplId = unit.tmplId || match.tmplId;
+      const cultivateId = unit.cultivateId || match.cultivateId;
+      if (
+        skillIndex === unit.skillIndex
+        && uniequipId === unit.uniequipId
+        && potential === unit.potential
+        && tmplId === unit.tmplId
+        && cultivateId === unit.cultivateId
+      ) {
+        return unit;
+      }
+      return {
+        ...unit,
+        ...(skillIndex !== undefined ? { skillIndex } : {}),
+        ...(uniequipId ? { uniequipId } : {}),
+        ...(potential !== undefined ? { potential } : {}),
+        ...(tmplId ? { tmplId } : {}),
+        ...(cultivateId ? { cultivateId } : {}),
+      };
+    };
+    const activeBonds: SeatActiveBond[] | undefined = Array.isArray(entry.active_bonds)
       ? entry.active_bonds.flatMap(item => {
           const row = asObj(item);
           const bondId = asStr(row?.bond_id) || asStr(row?.bondId);
           if (!row || !bondId) return [];
-          const rawStacks = typeof row.stacks === 'number' && Number.isFinite(row.stacks)
-            ? row.stacks
-            : typeof row.count === 'number' && Number.isFinite(row.count)
-              ? row.count
+          const baseStacks = typeof row.base_stacks === 'number' && Number.isFinite(row.base_stacks)
+            ? clampBondCount(row.base_stacks)
+            : typeof row.baseStacks === 'number' && Number.isFinite(row.baseStacks)
+              ? clampBondCount(row.baseStacks)
+              : 0;
+          const tempStacks = typeof row.temp_stacks === 'number' && Number.isFinite(row.temp_stacks)
+            ? clampBondCount(row.temp_stacks)
+            : typeof row.tempStacks === 'number' && Number.isFinite(row.tempStacks)
+              ? clampBondCount(row.tempStacks)
               : 0;
           const rawOpCount = typeof row.count === 'number' && Number.isFinite(row.count)
-            ? Math.min(999, Math.max(0, Math.trunc(row.count)))
-            : undefined;
-          const stacks = Math.min(999, Math.max(0, Math.trunc(rawStacks)));
+            ? clampBondCount(row.count)
+            : typeof row.op_count === 'number' && Number.isFinite(row.op_count)
+              ? clampBondCount(row.op_count)
+              : typeof row.opCount === 'number' && Number.isFinite(row.opCount)
+                ? clampBondCount(row.opCount)
+                : undefined;
+          const rawStacks = typeof row.stacks === 'number' && Number.isFinite(row.stacks)
+            ? clampBondCount(row.stacks)
+            : (baseStacks + tempStacks > 0 ? clampBondCount(baseStacks + tempStacks) : 0);
           const mappedName = mapBondIdToCovenant(bondId);
           const threshold = mappedName ? covenantThreshold(mappedName) : 2;
-          const effectiveCount = stacks > 0 ? stacks : (rawOpCount ?? 0);
+          const thresholdCheckCount = rawOpCount !== undefined && rawOpCount > 0 ? rawOpCount : rawStacks;
           const active = typeof row.active === 'boolean'
             ? row.active
             : mappedName === '独行'
-              ? effectiveCount === 1
-              : effectiveCount >= threshold;
-          return [{ bondId, stacks, ...(rawOpCount !== undefined ? { opCount: rawOpCount } : {}), active }];
+              ? thresholdCheckCount === 1
+              : thresholdCheckCount >= threshold;
+          return [{
+            bondId,
+            stacks: rawStacks,
+            ...(rawOpCount !== undefined ? { opCount: rawOpCount } : {}),
+            baseStacks,
+            tempStacks,
+            active,
+          }];
         })
       : undefined;
     const roundNo = asNum(entry.round);
@@ -540,8 +667,8 @@ export function readSeatLineups(raw: unknown): Record<number, SeatLineup> {
       strategist: asStr(entry.strategist),
       pieceCount: Math.trunc(asNum(entry.piece_count) ?? 0),
       deployedCount: Math.trunc(asNum(entry.deployed_count) ?? 0),
-      deployed: readPieces(entry.deployed),
-      bench: readPieces(entry.bench),
+      deployed: readPieces(entry.deployed).map(enrichFromSquad),
+      bench: readPieces(entry.bench).map(enrichFromSquad),
       equips: readEquips(entry.equips),
       shopGoods: readShopGoods(entry.shop_goods),
       squad,
@@ -657,6 +784,13 @@ export function operatorRateForCaliber(
 
 const fullFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 });
 const decFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+
+export function formatCompactAtk(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value) || value <= 0) return '—';
+  if (value >= 100_000_000) return `${decFmt.format(value / 100_000_000)}亿`;
+  if (value >= 10_000) return `${decFmt.format(value / 10_000)}万`;
+  return fullFmt.format(Math.round(value));
+}
 
 export function formatTelemetryTotal(value: number | null | undefined, midstream = false): string {
   if (value == null) return '—';

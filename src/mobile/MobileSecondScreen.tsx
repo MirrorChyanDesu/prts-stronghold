@@ -49,6 +49,9 @@ import { RoundMatrix } from '../desktop/BattleReportRounds';
 import { BattleReportTelemetry, CompactOperatorBadge } from '../desktop/BattleReportTelemetry';
 import { EquipIcon } from '../desktop/EquipIcon';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode } from '../desktop/combatTelemetry';
+import { formatCovenantChipLabel, formatCovenantChipTitle, visibleSeatCovenants } from '../desktop/covenantBonds';
+import { formatModuleBadgeLabel, resolveUniequipModule } from '../data/uniequipModuleMap';
+import { formatMobileBondLabel, formatMobileBondTitle, visibleMobileBonds } from './MobileCapturePanel';
 import { useDesktopTheme } from '../desktop/desktopTheme';
 import { getThemeChartPalette, PRTS_CHART } from '../desktop/prtsChartKit';
 import { PRODUCT_BRAND } from '../brand/productBrand';
@@ -934,7 +937,8 @@ export function MobileSecondScreen({
                   {(solo ? [1] : REPORT_SEATS).filter(s => report.lineups[s]).map(s => {
                     const info = report.lineups[s];
                     const elim = report.eliminated[s];
-                    const mobileBonds = (mobileCapture?.seats?.find(ms => ms.seat === s)?.bonds ?? []).filter(b => b.active);
+                    const seatBonds = visibleSeatCovenants(info, report.deckPool, 8);
+                    const mobileBonds = visibleMobileBonds(mobileCapture?.seats?.find(ms => ms.seat === s)?.bonds, 8);
                     return (
                       <article key={s} className="ms-board-card" data-self={s === report.self} data-elim={elim !== undefined}>
                         <div className="ms-board-head">
@@ -948,19 +952,40 @@ export function MobileSecondScreen({
                             {elim !== undefined && <span className="ms-tag is-dead">R{elim}阵亡</span>}
                           </div>
                         </div>
-                        {info.deployed.length === 0 && mobileBonds.length > 0 && (
+                        {seatBonds.shown.length > 0 ? (
                           <div className="ms-board-row">
                             <small>盟约</small>
                             <div>
-                              {mobileBonds.slice(0, 8).map(b => (
-                                <span key={b.name} className="ms-tag is-ochre">{b.name}{b.count}</span>
+                              {seatBonds.shown.map(b => (
+                                <span key={b.name} className="ms-tag is-ochre" title={formatCovenantChipTitle(b)}>
+                                  {formatCovenantChipLabel(b, 'full')}
+                                </span>
                               ))}
-                              {mobileBonds.length > 8 && (
+                              {seatBonds.hiddenCount > 0 && (
                                 <span
                                   className="ms-seat-units-more"
-                                  title={`其余激活盟约：${mobileBonds.slice(8).map(b => `${b.name}${b.count}`).join('、')}`}
+                                  title={`其余激活盟约：${seatBonds.all.slice(8).map(b => formatCovenantChipLabel(b, 'full')).join('、')}`}
                                 >
-                                  +{mobileBonds.length - 8}
+                                  +{seatBonds.hiddenCount}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ) : info.deployed.length === 0 && mobileBonds.shown.length > 0 && (
+                          <div className="ms-board-row">
+                            <small>盟约</small>
+                            <div>
+                              {mobileBonds.shown.map(b => (
+                                <span key={b.name} className="ms-tag is-ochre" title={formatMobileBondTitle(b)}>
+                                  {formatMobileBondLabel(b)}
+                                </span>
+                              ))}
+                              {mobileBonds.hiddenCount > 0 && (
+                                <span
+                                  className="ms-seat-units-more"
+                                  title={`其余激活盟约：${mobileBonds.all.slice(8).map(formatMobileBondLabel).join('、')}`}
+                                >
+                                  +{mobileBonds.hiddenCount}
                                 </span>
                               )}
                             </div>
@@ -970,12 +995,18 @@ export function MobileSecondScreen({
                           <div className="ms-board-row">
                             <small>在场</small>
                             <div>
-                              {info.deployed.map(u => (
-                                <span key={u.instId} className={`ms-unit-pill${u.isGolden ? ' is-gold' : ''}`}>
-                                  <CompactOperatorBadge name={u.name} size={18} />
-                                  {u.name}{u.isGolden ? '★' : ''}
-                                </span>
-                              ))}
+                              {info.deployed.map(u => {
+                                const sk = u.skillIndex && u.skillIndex >= 1 && u.skillIndex <= 3 ? `S${u.skillIndex}` : '';
+                                const mod = formatModuleBadgeLabel(resolveUniequipModule(u.uniequipId));
+                                const meta = [sk, mod].filter(Boolean).join('·');
+                                return (
+                                  <span key={u.instId} className={`ms-unit-pill${u.isGolden ? ' is-gold' : ''}`}>
+                                    <CompactOperatorBadge name={u.name} size={18} />
+                                    {u.name}{u.isGolden ? '★' : ''}
+                                    {meta && <small style={{ opacity: 0.78, marginLeft: 3 }}>{meta}</small>}
+                                  </span>
+                                );
+                              })}
                             </div>
                           </div>
                         )}

@@ -97,8 +97,15 @@ export interface MobileCaptureLeak {
 }
 
 export interface MobileCaptureBond {
+  bond_id?: string;
   name: string;
   count: number;
+  opCount?: number;
+  stacks?: number;
+  baseStacks?: number;
+  tempStacks?: number;
+  base_stacks?: number;
+  temp_stacks?: number;
   threshold: number;
   active: boolean;
 }
@@ -548,19 +555,62 @@ export interface VisibleMobileBondsResult {
   title: string;
 }
 
+export function formatMobileBondLabel(b: MobileCaptureBond): string {
+  const stacks = b.stacks !== undefined ? clampBondCount(b.stacks) : 0;
+  if (stacks > 0) {
+    return `${b.name} ${stacks}层`;
+  }
+  return `${b.name}${clampBondCount(b.count)}`;
+}
+
+export function formatMobileBondTitle(b: MobileCaptureBond): string {
+  const stacks = b.stacks !== undefined ? clampBondCount(b.stacks) : 0;
+  const opCount = b.opCount !== undefined
+    ? clampBondCount(b.opCount)
+    : stacks > 0
+      ? clampBondCount(b.count)
+      : 0;
+  const rawBase = b.baseStacks ?? b.base_stacks;
+  const rawTemp = b.tempStacks ?? b.temp_stacks;
+  const baseStacks = rawBase !== undefined ? clampBondCount(rawBase) : 0;
+  const tempStacks = rawTemp !== undefined ? clampBondCount(rawTemp) : 0;
+  const breakdown = baseStacks > 0 || tempStacks > 0 ? `（永久${baseStacks} + 临时${tempStacks}）` : '';
+  const inactiveSuffix = b.active ? '' : b.threshold ? `/${b.threshold}（未激活）` : '（未激活）';
+  if (stacks > 0) {
+    const opPart = opCount > 0 ? `${opCount}人 · ` : '';
+    return `${b.name} ${opPart}共${stacks}层${breakdown}${inactiveSuffix}`;
+  }
+  return `${b.name} ${clampBondCount(b.count)}${inactiveSuffix}`;
+}
+
 export function visibleMobileBonds(
   bonds: MobileCaptureBond[] | undefined,
   maxShown = 4,
 ): VisibleMobileBondsResult {
   const all = (bonds ?? [])
-    .map(b => ({ ...b, count: clampBondCount(b.count) }))
-    .filter(b => b.active);
+    .map(b => {
+      const rawBase = b.baseStacks ?? b.base_stacks;
+      const rawTemp = b.tempStacks ?? b.temp_stacks;
+      return {
+        ...b,
+        count: clampBondCount(b.count),
+        ...(b.opCount !== undefined ? { opCount: clampBondCount(b.opCount) } : {}),
+        ...(b.stacks !== undefined ? { stacks: clampBondCount(b.stacks) } : {}),
+        ...(rawBase !== undefined ? { baseStacks: clampBondCount(rawBase) } : {}),
+        ...(rawTemp !== undefined ? { tempStacks: clampBondCount(rawTemp) } : {}),
+      };
+    })
+    .filter(b => b.active)
+    .sort((a, b) => {
+      const aVal = (a.stacks ?? 0) > 0 ? a.stacks! : a.count;
+      const bVal = (b.stacks ?? 0) > 0 ? b.stacks! : b.count;
+      if (bVal !== aVal) return bVal - aVal;
+      return a.name.localeCompare(b.name, 'zh-CN');
+    });
   const limit = Math.max(0, Math.trunc(maxShown));
   const shown = all.slice(0, limit);
   const hiddenCount = Math.max(0, all.length - limit);
-  const title = all
-    .map(b => `${b.name} ${b.count}${b.active ? '' : b.threshold ? `/${b.threshold}（未激活）` : '（未激活）'}`)
-    .join(' · ');
+  const title = all.map(formatMobileBondTitle).join(' · ');
   return { shown, hiddenCount, all, title };
 }
 
@@ -640,15 +690,16 @@ export function MobileSeatCards({
             {bonds.shown.length > 0 && (
               <div className="mlite-bonds-row" aria-label="当前盟约" title={bonds.title}>
                 {bonds.shown.map(b => {
-                  const tierCls = b.count >= 500 ? ' is-max' : b.count >= 100 ? ' is-high' : '';
-                  const chipTitle = `${b.name} ${b.count}${b.threshold ? `/${b.threshold}` : ''}${b.active ? '（已激活）' : ''}`;
+                  const stackNum = (b.stacks ?? 0) > 0 ? b.stacks! : b.count;
+                  const tierCls = stackNum >= 500 ? ' is-max' : stackNum >= 100 ? ' is-high' : '';
+                  const chipTitle = formatMobileBondTitle(b);
                   return (
                     <span
                       key={b.name}
                       className={`mlite-bond-chip${b.active ? ' is-active' : ''}${tierCls}`}
                       title={chipTitle}
                     >
-                      {b.name}{b.count}
+                      {formatMobileBondLabel(b)}
                     </span>
                   );
                 })}

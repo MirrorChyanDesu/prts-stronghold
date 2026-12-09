@@ -1,25 +1,39 @@
 // 青逝痕 Tenkinoko 制作
 import { useEffect, useId, useState } from 'react';
-import { Activity, ChevronDown, ChevronRight, Cpu, Flame, HeartPulse, Shield, Skull, Sparkles, Swords, Users } from 'lucide-react';
+import { Activity, ChevronDown, ChevronRight, Cpu, Flame, Grid3X3, HeartPulse, Shield, Skull, Sparkles, Swords, Users } from 'lucide-react';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
-import { defaultBossRound, reportLeader, REPORT_SEATS, type BattleReport } from './battleReportData';
+import type { TileKind } from '../data/strongholdData';
+import { formatModuleBadgeLabel, resolveUniequipModule } from '../data/uniequipModuleMap';
+import {
+  decodePiecePosition,
+  defaultBossRound,
+  mapStageIdToBattlefieldId,
+  reportLeader,
+  REPORT_SEATS,
+  type BattleReport,
+  type SelfOperatorPeak,
+} from './battleReportData';
 import { DarkSelectMenu, seatDisplayText, seatName } from './BattleReportPanels';
 import { EquipIcon } from './EquipIcon';
 import {
   CALIBER_LABELS,
+  formatCompactAtk,
   formatTelemetryRate,
   formatTelemetryTotal,
   isSoloMode,
   operatorRateForCaliber,
   SCOPE_LABELS,
   type CombatTelemetrySnapshot,
+  type EquipUnit,
   type OperatorTelemetry,
+  type PieceUnit,
   type SeatLineup,
   type TelemetryCaliber,
   type TelemetryMetricMode,
   type TimelinePoint,
 } from './combatTelemetry';
+import { normalizeOperatorName } from './covenantBonds';
 import { useDesktopTheme } from './desktopTheme';
 import {
   buildSmoothSplinePath,
@@ -948,14 +962,188 @@ function SegmentedEnergyBar({ op, maxValue, metric, rank = 0, chart }: {
   );
 }
 
-export function SeatLineupsStrip({ report, lineups, solo }: {
+export const MICRO_BOARD_STORAGE_KEY = 'prts.telemetry.showMicroBoard.v1';
+
+const DIR_GLYPHS: Readonly<Record<'up' | 'right' | 'down' | 'left', { arrow: string; label: string }>> = {
+  up: { arrow: '↑', label: '上' },
+  right: { arrow: '→', label: '右' },
+  down: { arrow: '↓', label: '下' },
+  left: { arrow: '←', label: '左' },
+};
+
+function readSavedMicroBoardPref(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(MICRO_BOARD_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export interface MicroBoardCellUnit {
+  instId: number;
+  name: string;
+  shortLabel: string;
+  charId: string;
+  isGolden: boolean;
+  dir: 'up' | 'right' | 'down' | 'left';
+  arrow: string;
+  isDevice: boolean;
+  x: number;
+  y: number;
+}
+
+export interface MicroBoardModel {
+  mapId: string;
+  mapLabel: string;
+  rows: number;
+  cols: number;
+  tiles: TileKind[][];
+  unitsByCell: Map<string, MicroBoardCellUnit>;
+  placedCount: number;
+}
+
+export function buildMicroBoardModel(stageId: string, deployed: readonly PieceUnit[]): MicroBoardModel | null {
+  const decodedEntries: Array<{ unit: PieceUnit; x: number; y: number; dir: 'up' | 'right' | 'down' | 'left'; isDevice: boolean }> = [];
+  for (const unit of deployed) {
+    const coord = decodePiecePosition(unit.position, unit.posMeta, {
+      charId: unit.charId,
+      chessId: unit.chessId,
+    });
+    if (!coord) continue;
+    decodedEntries.push({ unit, x: coord.x, y: coord.y, dir: coord.dir, isDevice: coord.isDevice });
+  }
+  if (decodedEntries.length === 0) return null;
+
+  const bfId = mapStageIdToBattlefieldId(stageId);
+  const catalogMap = bfId ? getActiveSeasonCatalog().maps.find(m => m.id === bfId) : undefined;
+  let rows: number;
+  let cols: number;
+  let tiles: TileKind[][];
+  let offsetX = 0;
+  let offsetY = 0;
+  if (catalogMap && catalogMap.tiles.length > 0 && catalogMap.tiles[0]?.length) {
+    rows = catalogMap.tiles.length;
+    cols = catalogMap.tiles[0].length;
+    tiles = catalogMap.tiles;
+  } else {
+    const minX = Math.min(...decodedEntries.map(e => e.x));
+    const maxX = Math.max(...decodedEntries.map(e => e.x));
+    const minY = Math.min(...decodedEntries.map(e => e.y));
+    const maxY = Math.max(...decodedEntries.map(e => e.y));
+    offsetX = minX < 0 ? -minX : 0;
+    offsetY = minY < 0 ? -minY : 0;
+    cols = Math.max(6, Math.min(10, maxX + offsetX + 1));
+    rows = Math.max(4, Math.min(6, maxY + offsetY + 1));
+    tiles = Array.from({ length: rows }, () => Array.from({ length: cols }, () => 'ground' as TileKind));
+  }
+
+  const unitsByCell = new Map<string, MicroBoardCellUnit>();
+  for (const entry of decodedEntries) {
+    const x = Math.max(0, Math.min(cols - 1, entry.x + offsetX));
+    const y = Math.max(0, Math.min(rows - 1, entry.y + offsetY));
+    const cellKey = `${x},${y}`;
+    if (unitsByCell.has(cellKey)) continue;
+    const clean = normalizeOperatorName(entry.unit.name) || entry.unit.name;
+    const shortLabel = /^[A-Za-z0-9]/.test(clean)
+      ? clean.slice(0, 4)
+      : Array.from(clean).slice(0, 2).join('');
+    unitsByCell.set(cellKey, {
+      instId: entry.unit.instId,
+      name: entry.unit.name,
+      shortLabel,
+      charId: entry.unit.charId,
+      isGolden: entry.unit.isGolden,
+      dir: entry.dir,
+      arrow: DIR_GLYPHS[entry.dir].arrow,
+      isDevice: entry.isDevice,
+      x,
+      y,
+    });
+  }
+
+  return {
+    mapId: catalogMap?.id ?? '',
+    mapLabel: catalogMap?.shortName || catalogMap?.name || `${cols}×${rows} 战术网格`,
+    rows,
+    cols,
+    tiles,
+    unitsByCell,
+    placedCount: unitsByCell.size,
+  };
+}
+
+function MicroTacticalBoard({ model }: { model: MicroBoardModel }) {
+  return (
+    <div className="d-micro-board" aria-label={`微缩站位沙盘 ${model.mapLabel}`}>
+      <div className="d-micro-board-head">
+        <span>{model.mapLabel}</span>
+        <small>{model.placedCount} 枚在场定位</small>
+      </div>
+      <div
+        className="d-micro-board-grid"
+        style={{ gridTemplateColumns: `repeat(${model.cols}, minmax(0, 1fr))` }}
+      >
+        {model.tiles.map((rowTiles, y) =>
+          rowTiles.map((tileKind, x) => {
+            const placed = model.unitsByCell.get(`${x},${y}`);
+            const dirInfo = placed ? DIR_GLYPHS[placed.dir] : null;
+            return (
+              <div
+                key={`${x},${y}`}
+                className={`d-micro-cell is-${tileKind}${placed ? ' has-unit' : ''}${placed?.isGolden ? ' is-gold' : ''}${placed?.isDevice ? ' is-device' : ''}`}
+                title={placed
+                  ? `${placed.name} (${x},${y}) 朝向${dirInfo?.label ?? ''}${placed.isDevice ? ' · 装置/陷阱' : ''}`
+                  : undefined}
+              >
+                {placed && (
+                  <>
+                    <span className="d-micro-unit-name">{placed.shortLabel}</span>
+                    <i className="d-micro-unit-dir" aria-hidden="true">{placed.arrow}</i>
+                  </>
+                )}
+              </div>
+            );
+          }),
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SeatLineupsStrip({ report, lineups, solo, defaultShowMicroBoard }: {
   report: BattleReport;
   lineups: Record<number, SeatLineup>;
   solo: boolean;
+  defaultShowMicroBoard?: boolean;
 }) {
+  const [showMicroBoard, setShowMicroBoard] = useState<boolean>(() =>
+    defaultShowMicroBoard !== undefined ? defaultShowMicroBoard : readSavedMicroBoardPref(),
+  );
+  const toggleMicroBoard = () => {
+    setShowMicroBoard(prev => {
+      const next = !prev;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(MICRO_BOARD_STORAGE_KEY, next ? '1' : '0');
+        }
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const seats = solo ? ([1] as const) : REPORT_SEATS;
   const activeSeats = seats.filter(s => lineups[s]);
   if (!activeSeats.length) return null;
+
+  const selfPeakByChar = new Map<string, SelfOperatorPeak>();
+  const selfPeakByName = new Map<string, SelfOperatorPeak>();
+  for (const peak of report.selfOperatorPeaks ?? []) {
+    if (peak.charId && !selfPeakByChar.has(peak.charId)) selfPeakByChar.set(peak.charId, peak);
+    const norm = normalizeOperatorName(peak.name);
+    if (norm && !selfPeakByName.has(norm)) selfPeakByName.set(norm, peak);
+  }
 
   return (
     <section className="d-tele-lineups" aria-label="当前场内阵容与策略家">
@@ -966,11 +1154,40 @@ export function SeatLineupsStrip({ report, lineups, solo }: {
       <div className="d-tele-lineup-grid" data-solo={solo}>
         {activeSeats.map(s => {
           const info = lineups[s]!;
+          const isSelfSeat = report.self === s;
           const effShopLevel = Math.max(info.shopLevel ?? 0, report.shopLevels?.[s] ?? 0) || null;
           const elimRound = report.eliminated[s];
           const isEliminated = elimRound !== undefined;
+          const equipByInstId = new Map<number, EquipUnit>();
+          for (const eq of info.equips) {
+            if (eq.instId > 0) equipByInstId.set(eq.instId, eq);
+          }
+          const attachedEquipIds = new Set<number>();
+          const resolveUnitEquips = (unit: PieceUnit): EquipUnit[] => {
+            if (!unit.equipIds?.length) return [];
+            const list: EquipUnit[] = [];
+            for (const eid of unit.equipIds) {
+              const found = equipByInstId.get(eid);
+              if (found) {
+                attachedEquipIds.add(found.instId);
+                list.push(found);
+              }
+            }
+            return list;
+          };
+          const deployedWithMeta = info.deployed.map(unit => ({
+            unit,
+            wornEquips: resolveUnitEquips(unit),
+          }));
+          const benchWithMeta = info.bench.map(unit => ({
+            unit,
+            wornEquips: resolveUnitEquips(unit),
+          }));
+          const unattachedEquips = info.equips.filter(eq => !attachedEquipIds.has(eq.instId));
+          const microBoard = buildMicroBoardModel(report.stageId ?? '', info.deployed);
+
           return (
-            <article key={s} className="d-tele-lineup-card" data-self={report.self === s} data-eliminated={isEliminated}>
+            <article key={s} className="d-tele-lineup-card" data-self={isSelfSeat} data-eliminated={isEliminated}>
               <div className="d-tele-lineup-top">
                 {solo ? <strong>本机单兵席</strong> : seatName(s, report)}
                 <div className="d-tele-badges">
@@ -986,44 +1203,144 @@ export function SeatLineupsStrip({ report, lineups, solo }: {
                           : `在场 ${info.deployedCount}/${info.pieceCount}`}
                     </span>
                   )}
+                  {microBoard && (
+                    <button
+                      type="button"
+                      className={`d-tele-board-toggle${showMicroBoard ? ' is-open' : ''}`}
+                      aria-expanded={showMicroBoard}
+                      onClick={toggleMicroBoard}
+                      title={showMicroBoard ? '收起微缩站位沙盘' : '展开在场干员微缩站位沙盘'}
+                    >
+                      <Grid3X3 size={11} />
+                      <span>{showMicroBoard ? '收起站位' : '站位'}</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {info.deployed.length > 0 && (
+              {showMicroBoard && microBoard && <MicroTacticalBoard model={microBoard} />}
+
+              {deployedWithMeta.length > 0 && (
                 <div className="d-lineup-row-group">
                   <small className="d-lineup-label">在场</small>
-                  <div className="d-tele-squad-chips">
-                    {info.deployed.map(unit => (
-                      <span key={unit.instId} className={`d-tele-op-pill${unit.isGolden ? ' is-gold' : ''}`} title={unit.isGolden ? `${unit.name}（进阶金卡）` : unit.name}>
-                        <CompactOperatorBadge name={unit.name} charId={unit.charId} size={18} />
-                        <span>{unit.name}</span>
-                        {unit.isGolden && <b className="d-gold-star">★</b>}
-                      </span>
-                    ))}
+                  <div className="d-tele-op-bricks">
+                    {deployedWithMeta.map(({ unit, wornEquips }) => {
+                      const skillTag = unit.skillIndex && unit.skillIndex >= 1 && unit.skillIndex <= 3
+                        ? `S${unit.skillIndex}`
+                        : '';
+                      const modLabel = formatModuleBadgeLabel(resolveUniequipModule(unit.uniequipId));
+                      const peak = isSelfSeat
+                        ? ((unit.charId ? selfPeakByChar.get(unit.charId) : undefined)
+                          ?? selfPeakByName.get(normalizeOperatorName(unit.name)))
+                        : undefined;
+                      const selfAtk = isSelfSeat
+                        ? (unit.peakAtk && unit.peakAtk > 0
+                            ? unit.peakAtk
+                            : unit.finalAtk && unit.finalAtk > 0
+                              ? unit.finalAtk
+                              : peak?.peakAtk && peak.peakAtk > 0
+                                ? peak.peakAtk
+                                : 0)
+                        : 0;
+                      const selfSpd = isSelfSeat
+                        ? (unit.peakAtkSpeed && unit.peakAtkSpeed > 0
+                            ? unit.peakAtkSpeed
+                            : unit.finalAtkSpeed && unit.finalAtkSpeed > 0
+                              ? unit.finalAtkSpeed
+                              : peak?.peakAtkSpeed && peak.peakAtkSpeed > 0
+                                ? peak.peakAtkSpeed
+                                : 0)
+                        : 0;
+                      const showSelfStats = isSelfSeat && (selfAtk > 0 || selfSpd > 0);
+                      const showTeammatePotential = !isSelfSeat && unit.potential !== undefined && unit.potential >= 2;
+                      const titleParts = [
+                        `${unit.name}${unit.isGolden ? '（进阶金卡）' : ''}`,
+                        [skillTag, modLabel].filter(Boolean).join('·'),
+                        unit.potential && unit.potential >= 2 ? `潜能${unit.potential}` : '',
+                        wornEquips.length ? `装备：${wornEquips.map(e => `${e.name}${e.isGolden ? '★' : ''}`).join('、')}` : '',
+                      ].filter(Boolean);
+
+                      return (
+                        <div
+                          key={unit.instId}
+                          className={`d-tele-op-brick${unit.isGolden ? ' is-gold' : ''}${showSelfStats || wornEquips.length > 0 ? ' is-rich' : ''}`}
+                          title={titleParts.join(' · ')}
+                        >
+                          <div className="d-tele-op-brick-main">
+                            <span className="d-tele-op-av-wrap">
+                              <CompactOperatorBadge name={unit.name} charId={unit.charId} size={28} />
+                            </span>
+                            <div className="d-tele-op-brick-body">
+                              <div className="d-tele-op-brick-name">
+                                <span>{unit.name}</span>
+                                {unit.isGolden && <b className="d-gold-star">★</b>}
+                                {skillTag && <i className="d-op-skill-chip">{skillTag}</i>}
+                                {modLabel && <i className="d-op-mod-chip">{modLabel}</i>}
+                                {showTeammatePotential && (
+                                  <small className="d-op-pot-tag">潜能{unit.potential}</small>
+                                )}
+                              </div>
+                              {wornEquips.length > 0 && (
+                                <div className="d-tele-op-equips">
+                                  {wornEquips.map(eq => (
+                                    <span key={eq.instId} className={`d-tele-op-eq-chip${eq.isGolden ? ' is-gold' : ''}`}>
+                                      <EquipIcon trapId={eq.trapId} name={eq.name} size={13} />
+                                      <span>{eq.name}{eq.isGolden ? '★' : ''}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {showSelfStats && (
+                                <div className="d-tele-op-stats">
+                                  {selfAtk > 0 && <span>巅峰 {formatCompactAtk(selfAtk)}</span>}
+                                  {selfAtk > 0 && selfSpd > 0 && <em aria-hidden="true">·</em>}
+                                  {selfSpd > 0 && <span>+{Math.round(selfSpd)}速</span>}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              {info.bench.length > 0 && (
+              {benchWithMeta.length > 0 && (
                 <div className="d-lineup-row-group">
                   <small className="d-lineup-label">整备</small>
                   <div className="d-tele-squad-chips">
-                    {info.bench.map(unit => (
-                      <span key={unit.instId} className={`d-tele-op-pill is-bench${unit.isGolden ? ' is-gold' : ''}`}>
-                        <CompactOperatorBadge name={unit.name} charId={unit.charId} size={16} />
-                        <span>{unit.name}</span>
-                        {unit.isGolden && <b className="d-gold-star">★</b>}
-                      </span>
-                    ))}
+                    {benchWithMeta.map(({ unit, wornEquips }) => {
+                      const skillTag = unit.skillIndex && unit.skillIndex >= 1 && unit.skillIndex <= 3
+                        ? `S${unit.skillIndex}`
+                        : '';
+                      const modLabel = formatModuleBadgeLabel(resolveUniequipModule(unit.uniequipId));
+                      return (
+                        <span key={unit.instId} className={`d-tele-op-pill is-bench${unit.isGolden ? ' is-gold' : ''}`}>
+                          <CompactOperatorBadge name={unit.name} charId={unit.charId} size={16} />
+                          <span>{unit.name}</span>
+                          {unit.isGolden && <b className="d-gold-star">★</b>}
+                          {(skillTag || modLabel) && (
+                            <small className="d-op-inline-meta">{[skillTag, modLabel].filter(Boolean).join('·')}</small>
+                          )}
+                          {wornEquips.map(eq => (
+                            <span key={eq.instId} className={`d-tele-op-eq-chip${eq.isGolden ? ' is-gold' : ''}`}>
+                              <EquipIcon trapId={eq.trapId} name={eq.name} size={12} />
+                              <span>{eq.name}{eq.isGolden ? '★' : ''}</span>
+                            </span>
+                          ))}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              {info.equips.length > 0 && (
+              {unattachedEquips.length > 0 && (
                 <div className="d-lineup-row-group">
-                  <small className="d-lineup-label">装备</small>
+                  <small className="d-lineup-label">{attachedEquipIds.size > 0 ? '未穿戴' : '装备'}</small>
                   <div className="d-tele-squad-chips">
-                    {info.equips.map(eq => (
+                    {unattachedEquips.map(eq => (
                       <span key={eq.instId} className={`d-tele-equip-pill${eq.isGolden ? ' is-gold' : ''}`}>
                         <EquipIcon trapId={eq.trapId} name={eq.name} size={16} />
                         <span>{eq.name}{eq.isGolden ? '★' : ''}</span>

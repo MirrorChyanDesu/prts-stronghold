@@ -15,17 +15,26 @@ import {
 import type { LaneMetric } from './battleRoundOutcome';
 import type { HudScale } from './battleReports';
 import { isNonOperatorEnvRow, isSoloMode, type CombatTelemetrySnapshot, type EnemyPoolTelemetry } from './combatTelemetry';
+import { PRODUCT_BRAND } from '../brand/productBrand';
+import { getActiveSeasonCatalog } from '../data/seasonCatalog';
+import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
+import {
+  formatModuleBadgeLabel,
+  resolveUniequipModule,
+  type OperatorModuleCode,
+} from '../data/uniequipModuleMap';
 import {
   BOND_ID_TO_COVENANT,
   computeSeatCovenantIntentions,
+  formatCovenantChipLabel,
   mapBondIdToCovenant,
   normalizeOperatorName,
   visibleSeatCovenants,
   type SeatCovenantStatus,
 } from './covenantBonds';
 import type { DesktopThemeId } from './desktopTheme';
+import { metaCompGuideToWorkshopLineup, type WorkshopLineup } from './lineupWorkshopModel';
 import { getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
-import { ALL_CORE_COVENANT_NAMES } from '../data/strongholdData';
 import {
   computeBossAttribution,
   computeFlooredBossHpPct,
@@ -598,7 +607,7 @@ export function buildHudMiniSummary({
         value: [hpPart, selfStatus].filter(Boolean).join(' '),
         tone: 'white',
       });
-      const topBonds = selfCard.bonds.shown.slice(0, 2).map(b => `${b.shortName || b.name}${b.count}`).join(' · ');
+      const topBonds = selfCard.bonds.shown.slice(0, 2).map(b => formatCovenantChipLabel(b, 'compact')).join(' · ');
       const topEnemy = leakData.enemies[0];
       if (topEnemy) {
         segments.push({
@@ -929,6 +938,10 @@ export interface HudCompanionBondChip {
   name: string;
   shortName: string;
   count: number;
+  opCount?: number;
+  stacks?: number;
+  baseStacks?: number;
+  tempStacks?: number;
   threshold?: number;
   slug: string | null;
   clash: boolean;
@@ -1341,6 +1354,10 @@ export function buildHudCompanionOverlayData({
       name: b.name,
       shortName: b.shortName,
       count: b.count,
+      opCount: b.opCount,
+      stacks: b.stacks,
+      baseStacks: b.baseStacks,
+      tempStacks: b.tempStacks,
       threshold: b.threshold,
       slug: resolveCovenantBondSlug(b.name),
       clash: !ko && clashedCoreCovenants.has(b.name),
@@ -1439,4 +1456,153 @@ export function buildHudCompanionOverlayData({
     round: roundNo,
     rows: sortCompanionSeatsToMatchNativeHud(rawRows, sortMode),
   };
+}
+
+// ============================================================================
+// R1 Loadout (Skill / Module) Guard against Active Guide
+// ============================================================================
+
+export interface LoadoutMismatchItem {
+  charId: string;
+  name: string;
+  expectedSkill?: 1 | 2 | 3;
+  actualSkill?: number;
+  expectedModule?: 'X' | 'Y' | 'Δ' | 'none';
+  actualModule?: OperatorModuleCode;
+  reasonText: string;
+}
+
+function formatExpectedModuleText(mod: 'X' | 'Y' | 'Δ' | 'none'): string {
+  return mod === 'none' ? '卸模组' : `${mod}模`;
+}
+
+function formatActualModuleText(mod: OperatorModuleCode): string {
+  if (mod === 'none') return '卸模组';
+  return formatModuleBadgeLabel(mod) || mod;
+}
+
+function extractExplicitModuleFromText(note?: string): 'X' | 'Y' | 'Δ' | 'none' | undefined {
+  if (!note) return undefined;
+  if (/卸模组|不带模组|无模组/.test(note)) return 'none';
+  const match = /(?:^|[\s·、，,;；(（])([XYΔ])模(?=$|[\s·、，,;；)）])/.exec(note)
+    ?? /([XYΔ])模/.exec(note);
+  if (match) return match[1] as 'X' | 'Y' | 'Δ';
+  return undefined;
+}
+
+/**
+ * R1 开局技能/模组防呆：
+ * 严格仅在 full 完整版 + 用户主动挂载跟打攻略（guideLocked）+ 实时对局 R1 非结算态 + 攻略明确指定技能/模组且与我方编队实配不符时触发；
+ * 进 R2 自动返回空数组；攻略未指定（skill=0 / module=''）或实配未知绝不误报。
+ */
+export function computeR1LoadoutMismatches(params: {
+  report: BattleReport | null | undefined;
+  liveView: boolean;
+  guideLocked: boolean;
+  workshopLineup?: WorkshopLineup | null;
+  comp?: MetaCompGuide | null;
+  productMode?: 'full' | 'telemetry';
+}): LoadoutMismatchItem[] {
+  const mode = params.productMode ?? PRODUCT_BRAND.mode;
+  if (mode !== 'full') return [];
+  if (!params.guideLocked || !params.liveView || !params.report) return [];
+
+  const report = params.report;
+  if (report.current !== 1) return [];
+
+  const livePhase = (report.livePhase ?? '').toLowerCase();
+  const r1 = report.rounds.find(r => r.number === 1);
+  const r1Phase = (r1?.phase ?? '').toLowerCase();
+  if (livePhase === 'settle' || livePhase === 'end' || r1Phase === 'settle' || r1Phase === 'end') {
+    return [];
+  }
+
+  const selfSeat = report.self;
+  if (selfSeat === null) return [];
+  const squad = report.lineups[selfSeat]?.squad;
+  if (!squad || squad.length === 0) return [];
+
+  const catalog = getActiveSeasonCatalog();
+  const expectedByOp = new Map<string, { skill?: 1 | 2 | 3; module?: 'X' | 'Y' | 'Δ' | 'none' }>();
+  const recordExpectation = (
+    rawName: string,
+    skill?: number,
+    mod?: string,
+  ) => {
+    const clean = normalizeOperatorName(rawName);
+    if (!clean) return;
+    const validSkill = skill === 1 || skill === 2 || skill === 3 ? skill : undefined;
+    const validMod = mod === 'X' || mod === 'Y' || mod === 'Δ' || mod === 'none' ? mod : undefined;
+    if (!validSkill && !validMod) return;
+    const prev = expectedByOp.get(clean) ?? {};
+    expectedByOp.set(clean, {
+      skill: validSkill ?? prev.skill,
+      module: validMod ?? prev.module,
+    });
+  };
+
+  if (params.workshopLineup) {
+    for (const stage of params.workshopLineup.stages) {
+      for (const unit of stage.units) {
+        recordExpectation(unit.opId, unit.skill, unit.module);
+      }
+    }
+  } else if (params.comp) {
+    const derived = metaCompGuideToWorkshopLineup(params.comp, catalog);
+    for (const stage of derived.stages) {
+      for (const unit of stage.units) {
+        recordExpectation(unit.opId, unit.skill, unit.module);
+      }
+    }
+    for (const phase of params.comp.phases) {
+      for (const op of phase.fieldOperators) {
+        const parsedMod = extractExplicitModuleFromText(op.note);
+        if (parsedMod) recordExpectation(op.name, undefined, parsedMod);
+      }
+    }
+  }
+
+  if (expectedByOp.size === 0) return [];
+
+  const mismatches: LoadoutMismatchItem[] = [];
+  const seen = new Set<string>();
+  for (const slot of squad) {
+    if (slot.isBanned) continue;
+    const canonicalName = (slot.charId ? catalog.charIdToOperator[slot.charId] : '') || slot.name;
+    const normName = normalizeOperatorName(canonicalName) || normalizeOperatorName(slot.name);
+    if (!normName || seen.has(normName)) continue;
+    const expected = expectedByOp.get(normName) ?? expectedByOp.get(normalizeOperatorName(slot.name));
+    if (!expected) continue;
+    seen.add(normName);
+
+    const actualSkill = slot.skillIndex === 1 || slot.skillIndex === 2 || slot.skillIndex === 3
+      ? slot.skillIndex
+      : undefined;
+    const actualMod = slot.uniequipId ? resolveUniequipModule(slot.uniequipId) : '';
+
+    const skillMismatch = Boolean(expected.skill && actualSkill && actualSkill !== expected.skill);
+    const moduleMismatch = Boolean(expected.module && actualMod !== '' && actualMod !== expected.module);
+    if (!skillMismatch && !moduleMismatch) continue;
+
+    const expParts: string[] = [];
+    const actParts: string[] = [];
+    if (skillMismatch && expected.skill && actualSkill) {
+      expParts.push(`S${expected.skill}`);
+      actParts.push(`S${actualSkill}`);
+    }
+    if (moduleMismatch && expected.module && actualMod !== '') {
+      expParts.push(formatExpectedModuleText(expected.module));
+      actParts.push(formatActualModuleText(actualMod));
+    }
+    const displayName = canonicalName || slot.name;
+    mismatches.push({
+      charId: slot.charId,
+      name: displayName,
+      ...(skillMismatch ? { expectedSkill: expected.skill, actualSkill } : {}),
+      ...(moduleMismatch ? { expectedModule: expected.module, actualModule: actualMod } : {}),
+      reasonText: `${displayName}：推 ${expParts.join('·')}（当前 ${actParts.join('·')}）`,
+    });
+  }
+
+  return mismatches;
 }

@@ -1582,3 +1582,182 @@ test('buildDpsAreaChartModel buckets 800-point 10Hz telemetry into dual-layer su
   assert.match(htmlUnattr, />2,433\.3万<\/text>/);
   assert.match(htmlUnattr, /干员输出排行 · 已归因 <strong>2,149万<\/strong>/);
 });
+
+test('3.1.2: uniequipModuleMap resolves official X/Y/none modules and covenantBonds keeps opCount alongside base/temp stacks', async () => {
+  const { formatModuleBadgeLabel, resolveUniequipModule, toWorkshopModuleCode } = await import('../data/uniequipModuleMap');
+  const { formatCovenantChipLabel, formatCovenantChipTitle } = await import('./covenantBonds');
+
+  assert.equal(resolveUniequipModule('uniequip_002_irene'), 'Y');
+  assert.equal(resolveUniequipModule('uniequip_002_judge'), 'X');
+  assert.equal(resolveUniequipModule('uniequip_003_weedy'), 'Y');
+  assert.equal(resolveUniequipModule('uniequip_001_irene'), 'none');
+  assert.equal(formatModuleBadgeLabel('Y'), 'Y模');
+  assert.equal(formatModuleBadgeLabel('X'), 'X模');
+  assert.equal(formatModuleBadgeLabel('none'), '');
+  assert.equal(toWorkshopModuleCode('Y'), 'Y');
+  assert.equal(toWorkshopModuleCode('A'), '');
+
+  const lineups = readSeatLineups({
+    1: {
+      round: 10,
+      shop_level: 5,
+      piece_count: 6,
+      deployed_count: 6,
+      deployed: [],
+      bench: [],
+      equips: [],
+      shop_goods: [],
+      squad: [],
+      active_bonds: [
+        { bond_id: 'siracusaShip', count: 6, base_stacks: 140, temp_stacks: 45, stacks: 185, active: true },
+        { bond_id: 'preciShip', count: 4, base_stacks: 0, temp_stacks: 0, stacks: 0, active: true },
+      ],
+    },
+  });
+  const covs = computeSeatCovenants(lineups[1], null);
+  const siracusa = covs.find(c => c.name === '叙拉古')!;
+  const precise = covs.find(c => c.name === '精准')!;
+  assert.ok(siracusa);
+  assert.equal(siracusa.opCount, 6);
+  assert.equal(siracusa.baseStacks, 140);
+  assert.equal(siracusa.tempStacks, 45);
+  assert.equal(siracusa.stacks, 185);
+  assert.equal(formatCovenantChipLabel(siracusa, 'full'), '叙拉古 185层');
+  assert.equal(formatCovenantChipLabel(siracusa, 'compact'), '叙拉185层');
+  assert.equal(formatCovenantChipLabel(siracusa, 'narrow'), '叙185层');
+  assert.match(formatCovenantChipTitle(siracusa), /叙拉古 6人 · 共185层（永久140 \+ 临时45）/);
+  assert.equal(formatCovenantChipLabel(precise, 'full'), '精准 4');
+  assert.equal(formatCovenantChipLabel(precise, 'narrow'), '精4');
+});
+
+test('3.1.2: SeatLineupsStrip binds worn equips, collapses micro-board by default, isolates self vs teammate peak stats, and enriches from squad', () => {
+  const report = readBattleReport({
+    capture: { match: 930, round: 12, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss', stage_id: 'act3autochess_m05' },
+    players: { 1: '本机测试席', 2: '队友测试席' },
+    rounds: { 12: { phase: 'prep', self_leaks: 0 } },
+    lineups: {
+      1: {
+        round: 12,
+        shop_level: 5,
+        piece_count: 2,
+        deployed_count: 2,
+        deployed: [
+          {
+            inst_id: 101,
+            chess_id: 'chess_char_5_01_b',
+            char_id: 'char_4009_irene',
+            name: '艾丽妮',
+            tier: 5,
+            is_golden: true,
+            equip_ids: [501],
+            position: (3 << 16) | 4, // x = 2, y = 2
+            pos_meta: [1, 1],
+            peak_atk: 5280,
+            peak_atk_speed: 145,
+            peak_round: 11,
+          },
+          {
+            inst_id: 102,
+            chess_id: 'chess_char_5_02_a',
+            char_id: 'char_4065_judge',
+            name: '斥罪',
+            tier: 5,
+            is_golden: false,
+            equip_ids: [],
+            position: (4 << 16) | 5, // x = 3, y = 1
+            pos_meta: [2, 3], // summoner-like pos_meta[1]=3 on real char_* operator -> NOT is-device
+          },
+          {
+            inst_id: 103,
+            chess_id: 'chess_equip_01',
+            char_id: 'trap_1040_acarm040',
+            name: '战术地雷',
+            tier: 1,
+            is_golden: false,
+            equip_ids: [],
+            position: (5 << 16) | 5, // x = 3, y = 0
+            pos_meta: [2, 3], // true trap/device -> dashed is-device marker
+          },
+        ],
+        bench: [],
+        equips: [
+          { inst_id: 501, identifier: 10, chess_id: '', trap_id: 'trap_1040_acarm040', name: '炎国短刀', tier: 3, is_golden: true, item_type: 'EQUIP' },
+          { inst_id: 502, identifier: 11, chess_id: '', trap_id: 'trap_1041_acarm041', name: '维式重锤', tier: 2, is_golden: false, item_type: 'EQUIP' },
+        ],
+        shop_goods: [],
+        squad: [
+          { chess_id: 'chess_char_5_01_a', char_id: 'char_4009_irene', name: '艾丽妮', bonds: [], is_banned: false, skill_index: 3, uniequip_id: 'uniequip_002_irene', potential: 5 },
+          { chess_id: 'chess_char_5_02_a', char_id: 'char_4065_judge', name: '斥罪', bonds: [], is_banned: false, skill_index: 2, uniequip_id: 'uniequip_002_judge', potential: 3 },
+        ],
+      },
+      2: {
+        round: 12,
+        shop_level: 5,
+        piece_count: 1,
+        deployed_count: 1,
+        deployed: [
+          {
+            inst_id: 201,
+            chess_id: 'chess_char_5_03_a',
+            char_id: 'char_400_weedy',
+            name: '温蒂',
+            tier: 5,
+            is_golden: false,
+            equip_ids: [601],
+            skill_index: 3,
+            uniequip_id: 'uniequip_003_weedy',
+            potential: 6,
+            peak_atk: 9999, // Even if maliciously present, teammate card must NEVER render self-only stats
+          },
+        ],
+        bench: [],
+        equips: [
+          { inst_id: 601, identifier: 12, chess_id: '', trap_id: 'trap_1063_acarm063', name: '精准狙击镜', tier: 3, is_golden: false, item_type: 'EQUIP' },
+        ],
+        shop_goods: [],
+        squad: [],
+      },
+    },
+  });
+
+  // Squad fallback enrichment populated deployed unit skillIndex & uniequipId
+  assert.equal(report.lineups[1].deployed[0].skillIndex, 3);
+  assert.equal(report.lineups[1].deployed[0].uniequipId, 'uniequip_002_irene');
+
+  // Default collapsed: no .d-micro-board rendered; button shows 站位
+  const collapsedHtml = renderToStaticMarkup(createElement(SeatLineupsStrip, {
+    report,
+    lineups: report.lineups,
+    solo: false,
+  }));
+  assert.doesNotMatch(collapsedHtml, /class="d-micro-board"/);
+  assert.match(collapsedHtml, />站位<\/span>/);
+  assert.match(collapsedHtml, /class="d-op-skill-chip">S3<\/i>/);
+  assert.match(collapsedHtml, /class="d-op-mod-chip">Y模<\/i>/);
+  assert.match(collapsedHtml, /class="d-op-mod-chip">X模<\/i>/);
+  assert.match(collapsedHtml, /炎国短刀★/);
+  assert.match(collapsedHtml, /class="d-lineup-label">未穿戴<\/small>[\s\S]*?维式重锤/);
+  assert.match(collapsedHtml, /巅峰 5,280/);
+  assert.match(collapsedHtml, /\+145速/);
+  assert.match(collapsedHtml, /class="d-op-pot-tag">潜能6<\/small>/);
+
+  // Strict teammate data isolation: seat 2 card must NOT contain d-tele-op-stats or fake 0攻 / 9,999
+  const seat2Chunk = collapsedHtml.slice(collapsedHtml.indexOf('队友测试席'));
+  assert.doesNotMatch(seat2Chunk, /d-tele-op-stats/);
+  assert.doesNotMatch(seat2Chunk, /巅峰|9,999|0攻/);
+  // Seat 2 has all equips worn -> must NOT render bottom 未穿戴/装备 row
+  assert.doesNotMatch(seat2Chunk, /class="d-lineup-label">(?:未穿戴|装备)<\/small>/);
+
+  // Expanded micro tactical board renders bf-05 grid, arrows & dashed device marker
+  const expandedHtml = renderToStaticMarkup(createElement(SeatLineupsStrip, {
+    report,
+    lineups: report.lineups,
+    solo: false,
+    defaultShowMicroBoard: true,
+  }));
+  assert.match(expandedHtml, /class="d-micro-board"/);
+  assert.match(expandedHtml, />收起站位<\/span>/);
+  assert.match(expandedHtml, /d-micro-unit-dir[^>]*>→<\/i>/);
+  assert.match(expandedHtml, /is-device/);
+});

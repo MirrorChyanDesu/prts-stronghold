@@ -86,10 +86,16 @@ export interface SeatCovenantStatus {
   name: string;
   shortName: string;
   count: number;
+  opCount: number;
+  stacks: number;
+  baseStacks: number;
+  tempStacks: number;
   threshold: number;
   active: boolean;
   tierTone?: CovenantTierTone;
 }
+
+export type SeatCovenantChip = SeatCovenantStatus;
 
 export function covenantTierTone(count: number): CovenantTierTone {
   if (count >= 500) return 'max';
@@ -169,20 +175,34 @@ export function computeSeatCovenants(
   if (!lineup) return [];
 
   if (lineup.activeBonds && lineup.activeBonds.length > 0) {
-    const byName = new Map<string, { count: number; active: boolean }>();
+    const byName = new Map<string, {
+      count: number;
+      opCount: number;
+      stacks: number;
+      baseStacks: number;
+      tempStacks: number;
+      active: boolean;
+    }>();
     for (const item of lineup.activeBonds) {
       const name = mapBondIdToCovenant(item.bondId);
       if (!name) continue;
-      const stacks = clampBondStacks(item.stacks);
+      const baseStacks = item.baseStacks !== undefined ? clampBondStacks(item.baseStacks) : 0;
+      const tempStacks = item.tempStacks !== undefined ? clampBondStacks(item.tempStacks) : 0;
+      const rawStacks = clampBondStacks(item.stacks);
+      const stacks = rawStacks > 0 ? rawStacks : clampBondStacks(baseStacks + tempStacks);
       const opCount = item.opCount !== undefined ? clampBondStacks(item.opCount) : 0;
       const count = stacks > 0 ? stacks : opCount;
       if (count <= 0 && !item.active) continue;
       const prev = byName.get(name);
       if (!prev) {
-        byName.set(name, { count, active: Boolean(item.active) });
+        byName.set(name, { count, opCount, stacks, baseStacks, tempStacks, active: Boolean(item.active) });
       } else {
         byName.set(name, {
           count: clampBondStacks(Math.max(prev.count, count)),
+          opCount: clampBondStacks(Math.max(prev.opCount, opCount)),
+          stacks: clampBondStacks(Math.max(prev.stacks, stacks)),
+          baseStacks: clampBondStacks(Math.max(prev.baseStacks, baseStacks)),
+          tempStacks: clampBondStacks(Math.max(prev.tempStacks, tempStacks)),
           active: prev.active || Boolean(item.active),
         });
       }
@@ -193,9 +213,13 @@ export function computeSeatCovenants(
         name,
         shortName: shortCovenantName(name),
         count: entry.count,
+        opCount: entry.opCount,
+        stacks: entry.stacks,
+        baseStacks: entry.baseStacks,
+        tempStacks: entry.tempStacks,
         threshold: covenantThreshold(name),
         active: entry.active,
-        tierTone: covenantTierTone(entry.count),
+        tierTone: covenantTierTone(entry.stacks > 0 ? entry.stacks : entry.count),
       });
     }
     return sortSeatCovenants(directList);
@@ -354,6 +378,10 @@ export function computeSeatCovenants(
       name,
       shortName: shortCovenantName(name),
       count,
+      opCount: count,
+      stacks: 0,
+      baseStacks: 0,
+      tempStacks: 0,
       threshold,
       active,
       tierTone: covenantTierTone(count),
@@ -377,10 +405,59 @@ export function visibleSeatCovenants(
   };
 }
 
+export function formatCovenantChipLabel(
+  b: Pick<SeatCovenantStatus, 'name' | 'shortName' | 'count' | 'opCount' | 'stacks'>
+    & Partial<Pick<SeatCovenantStatus, 'baseStacks' | 'tempStacks'>>,
+  mode: 'full' | 'compact' | 'narrow' = 'full',
+): string {
+  const opCount = b.opCount > 0 ? b.opCount : 0;
+  const stacks = b.stacks > 0 ? b.stacks : 0;
+  const hasStackBreakdown = opCount > 0 || (b.baseStacks ?? 0) > 0 || (b.tempStacks ?? 0) > 0;
+  if (stacks > 0 && hasStackBreakdown) {
+    if (mode === 'narrow') {
+      const leadChar = Array.from(b.name)[0] ?? b.shortName;
+      return `${leadChar}${stacks}层`;
+    }
+    if (mode === 'compact') {
+      return `${b.shortName}${stacks}层`;
+    }
+    return `${b.name} ${stacks}层`;
+  }
+  if (stacks > 0) {
+    if (mode === 'narrow') {
+      const leadChar = Array.from(b.name)[0] ?? b.shortName;
+      return `${leadChar}${stacks}`;
+    }
+    return mode === 'full' ? `${b.name}${stacks}` : `${b.shortName}${stacks}`;
+  }
+  const n = opCount > 0 ? opCount : b.count;
+  if (mode === 'narrow') {
+    const leadChar = Array.from(b.name)[0] ?? b.shortName;
+    return `${leadChar}${n}`;
+  }
+  if (mode === 'compact') {
+    return `${b.shortName}${n}`;
+  }
+  return `${b.name} ${n}`;
+}
+
+export function formatCovenantChipTitle(b: SeatCovenantStatus): string {
+  const opCount = b.opCount > 0 ? b.opCount : 0;
+  const stacks = b.stacks > 0 ? b.stacks : 0;
+  const hasBreakdown = b.baseStacks > 0 || b.tempStacks > 0;
+  const breakdown = hasBreakdown ? `（永久${b.baseStacks} + 临时${b.tempStacks}）` : '';
+  if (stacks > 0 && opCount > 0) {
+    return `${b.name} ${opCount}人 · 共${stacks}层${breakdown}${b.active ? '' : ` / 阈值${b.threshold}（未激活）`}`;
+  }
+  if (stacks > 0) {
+    return `${b.name} 共${stacks}层${breakdown}${b.active ? '' : ` / ${b.threshold}（未激活）`}`;
+  }
+  const n = opCount > 0 ? opCount : b.count;
+  return `${b.name} ${n}人${b.active ? '' : `/${b.threshold}（未激活）`}`;
+}
+
 export function formatCovenantsTooltip(bonds: SeatCovenantStatus[]): string {
-  return bonds
-    .map(b => `${b.name} ${b.count}${b.active ? '' : `/${b.threshold}（未激活）`}`)
-    .join(' · ');
+  return bonds.map(formatCovenantChipTitle).join(' | ');
 }
 
 const TRIVIAL_SINGLE_SUB_COVENANTS: ReadonlySet<string> = new Set<string>(['独行', '调和', '协防干员']);
@@ -510,6 +587,10 @@ export function computeSeatCovenantIntentions(
       name,
       shortName: shortCovenantName(name),
       count,
+      opCount: count,
+      stacks: 0,
+      baseStacks: 0,
+      tempStacks: 0,
       threshold,
       active: false,
       tierTone: 'normal',

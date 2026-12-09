@@ -424,9 +424,27 @@ def _roster(reader: _Reader) -> dict:
         for _ in range(reader.count()):
             chess_id = reader.string()
             char_id = reader.string()
-            _skip(reader, ('str', 'str', 'str', 'str', 3))
+            tmpl_id = reader.string()
+            cultivate_id = reader.string()
+            uniequip_id = reader.string()
+            skin_id = reader.string()
+            slot_type, potential_rank, raw_skill_index = reader.read('BBB')
+            skill_index = raw_skill_index + 1 if 0 <= raw_skill_index <= 2 else 0
+            potential = potential_rank + 1 if 0 <= potential_rank <= 5 else 0
             bonds = tuple(reader.string() for _ in range(reader.count()))
-            slots.append(dict(chess_id=chess_id, char_id=char_id, bonds=bonds, is_banned=reader.boolean()))
+            slots.append(dict(
+                chess_id=chess_id,
+                char_id=char_id,
+                tmpl_id=tmpl_id,
+                cultivate_id=cultivate_id,
+                uniequip_id=uniequip_id,
+                skin_id=skin_id,
+                slot_type=slot_type,
+                potential=potential,
+                skill_index=skill_index,
+                bonds=bonds,
+                is_banned=reader.boolean(),
+            ))
         squads[uid] = slots
         _skip(reader, ('str',))
         players[uid] = reader.string()
@@ -478,14 +496,17 @@ def _help_finish(reader: _Reader) -> dict:
     escaped_enemies = tuple(_escaped_enemy(reader) for _ in range(reader.count()))
     kills = []
     attackers = []
+    kill_details = []
     for _ in range(reader.count()):
         player, = reader.read('B')
         enemy = _escaped_enemy(reader)
         attacker, source = reader.read('iB')
         attackers.append((enemy.instance, enemy.is_token, player, attacker, source))
         kills.append((enemy.instance, enemy.is_token, player, enemy.owner, enemy.enemy_id))
+        kill_details.append((enemy.instance, enemy.is_token, player, enemy.owner, enemy.enemy_id, enemy.is_special, attacker, source))
     return {'kind': 'help_finish', 'round': round_number, 'kills': tuple(kills),
-            'escaped_enemies': escaped_enemies, 'from_rejoin': rejoin, 'kill_attackers': tuple(attackers)}
+            'escaped_enemies': escaped_enemies, 'from_rejoin': rejoin, 'kill_attackers': tuple(attackers),
+            'kill_details': tuple(kill_details)}
 def decode_message(message: Message) -> dict | None:
     """Decode battle messages needed by the statistics model."""
     message_id = message.message_id

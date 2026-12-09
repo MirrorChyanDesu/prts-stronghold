@@ -28,6 +28,7 @@ final class StrongholdEnemyCatalog {
     );
 
     private static final Map<String, String> ENEMY_NAMES = new HashMap<>();
+    private static final Map<String, Double> ENEMY_POWERS = new HashMap<>();
     private static final Map<Integer, String> TOKEN_ENEMY_IDS = new HashMap<>();
     private static final Map<String, String> BOND_TO_COVENANT = new HashMap<>();
     private static final Map<String, Integer> COVENANT_THRESHOLDS = new HashMap<>();
@@ -36,6 +37,8 @@ final class StrongholdEnemyCatalog {
     private static final Map<Integer, String> CHESS_IDENT_TO_NAME = new HashMap<>();
     private static final Map<String, List<String>> OPERATOR_NAME_TO_COVENANTS = new HashMap<>();
     private static final Map<Integer, String> TRAP_IDENT_TO_BOND = new HashMap<>();
+    private static final Map<Integer, String> TRAP_IDENT_TO_TRAP_ID = new HashMap<>();
+    private static final Map<Integer, String> TRAP_IDENT_TO_ITEM_TYPE = new HashMap<>();
     private static volatile boolean loaded = false;
     private static volatile boolean catalogLoaded = false;
     private static volatile boolean operatorRefLoaded = false;
@@ -183,7 +186,19 @@ final class StrongholdEnemyCatalog {
                         int ident = Integer.parseInt(k);
                         JSONObject item = trapMap.optJSONObject(k);
                         if (item != null) {
+                            String chessId = item.optString("chess_id", "").trim();
+                            String trapId = item.optString("trap_id", "").trim();
+                            String trapName = item.optString("name", "").trim();
+                            String itemType = item.optString("item_type", "").trim();
                             String bondId = item.optString("give_bond_id", "").trim();
+                            if (!chessId.isEmpty() && !CHESS_IDENT_TO_CHESS_ID.containsKey(ident)) {
+                                CHESS_IDENT_TO_CHESS_ID.put(ident, chessId);
+                            }
+                            if (!trapName.isEmpty() && !CHESS_IDENT_TO_NAME.containsKey(ident)) {
+                                CHESS_IDENT_TO_NAME.put(ident, trapName);
+                            }
+                            if (!trapId.isEmpty()) TRAP_IDENT_TO_TRAP_ID.put(ident, trapId);
+                            if (!itemType.isEmpty()) TRAP_IDENT_TO_ITEM_TYPE.put(ident, itemType);
                             if (!bondId.isEmpty()) TRAP_IDENT_TO_BOND.put(ident, bondId);
                         }
                     } catch (NumberFormatException ignored) {}
@@ -253,6 +268,23 @@ final class StrongholdEnemyCatalog {
         if (giveBondId != null && !giveBondId.isEmpty()) TRAP_IDENT_TO_BOND.put(trapIdent, giveBondId);
     }
 
+    static synchronized void registerTrapForTest(int trapIdent, String chessId, String trapId, String name, String itemType) {
+        if (chessId != null && !chessId.isEmpty()) CHESS_IDENT_TO_CHESS_ID.put(trapIdent, chessId);
+        if (trapId != null && !trapId.isEmpty()) TRAP_IDENT_TO_TRAP_ID.put(trapIdent, trapId);
+        if (name != null && !name.isEmpty()) CHESS_IDENT_TO_NAME.put(trapIdent, name);
+        if (itemType != null && !itemType.isEmpty()) TRAP_IDENT_TO_ITEM_TYPE.put(trapIdent, itemType);
+    }
+
+    static synchronized String trapIdForIdent(int trapIdent) {
+        String s = TRAP_IDENT_TO_TRAP_ID.get(trapIdent);
+        return s != null ? s : "";
+    }
+
+    static synchronized String itemTypeForIdent(int trapIdent) {
+        String s = TRAP_IDENT_TO_ITEM_TYPE.get(trapIdent);
+        return s != null ? s : "";
+    }
+
     static synchronized String chessIdForIdent(int chessIdent) {
         String s = CHESS_IDENT_TO_CHESS_ID.get(chessIdent);
         return s != null ? s : "";
@@ -305,6 +337,23 @@ final class StrongholdEnemyCatalog {
                     if (arr != null && arr.length() > 0) {
                         String name = arr.optString(0, "").trim();
                         if (!name.isEmpty()) ENEMY_NAMES.put(id, name);
+                        if (arr.length() >= 6) {
+                            double hp = arr.optDouble(1, 0.0);
+                            double attack = arr.optDouble(2, 0.0);
+                            double defense = arr.optDouble(3, 0.0);
+                            double magic = arr.optDouble(4, 0.0);
+                            double factor = arr.optDouble(5, 1.0);
+                            float raw = (float) (hp + attack * 5.0);
+                            raw = (float) (raw + defense * 3.0);
+                            raw = (float) (raw + magic * 3.0);
+                            float pwr = factor > 0.0 ? (float) (raw / factor) : raw;
+                            if (!Float.isNaN(pwr) && pwr > 0f) {
+                                ENEMY_POWERS.put(id, (double) pwr);
+                            }
+                        } else if (arr.length() > 1) {
+                            double pwr = arr.optDouble(1, 0.0);
+                            if (!Double.isNaN(pwr) && pwr > 0.0) ENEMY_POWERS.put(id, pwr);
+                        }
                     }
                 }
             }
@@ -328,6 +377,18 @@ final class StrongholdEnemyCatalog {
         if (enemyId != null && displayName != null) {
             ENEMY_NAMES.put(enemyId, displayName);
         }
+    }
+
+    static synchronized void registerEnemyPowerForTest(String enemyId, double power) {
+        if (enemyId != null && !enemyId.isEmpty()) {
+            ENEMY_POWERS.put(enemyId, power);
+        }
+    }
+
+    static double enemyPower(String enemyId) {
+        if (enemyId == null || enemyId.isEmpty()) return 0.0;
+        Double p = ENEMY_POWERS.get(enemyId);
+        return p != null ? p.doubleValue() : 0.0;
     }
 
     static String enemyName(String enemyId) {

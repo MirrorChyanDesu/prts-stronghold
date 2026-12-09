@@ -6,7 +6,7 @@ import { REPORT_SEATS, roundMetrics, type BattleReport } from './battleReportDat
 import { seatDisplayText } from './BattleReportPanels';
 import type { ReportSeat } from './battleReports';
 import { isSoloMode } from './combatTelemetry';
-import { formatCovenantsTooltip, visibleSeatCovenants } from './covenantBonds';
+import { formatCovenantChipLabel, formatCovenantChipTitle, formatCovenantsTooltip, visibleSeatCovenants } from './covenantBonds';
 import { useDesktopTheme } from './desktopTheme';
 import { contrastInkForHex, getThemeChartPalette } from './prtsChartKit';
 
@@ -272,9 +272,9 @@ export function SeatTelemetryStrip({
                       className="d-unified-bond-chip"
                       data-active={b.active}
                       data-tier={b.tierTone ?? 'normal'}
-                      title={`${b.name} ${b.count}/${b.threshold}${b.active ? '（已激活）' : ''}`}
+                      title={formatCovenantChipTitle(b)}
                     >
-                      {compact ? b.shortName : b.name}{b.count}
+                      {formatCovenantChipLabel(b, compact ? 'compact' : 'full')}
                     </span>
                   ))}
                   {card.bonds.hiddenCount > 0 && (

@@ -304,6 +304,7 @@ final class LanHostServer {
             String id = BOND_IDS.get(banned.optString(i));
             if (id != null) bans.put(id);
         }
+        String stageId = capture.optString("stage_id", "");
         JSONObject players = new JSONObject();
         JSONObject hp = new JSONObject();
         JSONObject lineups = new JSONObject();
@@ -321,16 +322,45 @@ final class LanHostServer {
             JSONArray bonds = seat.getJSONArray("bonds");
             for (int j = 0; j < bonds.length(); j++) {
                 JSONObject bond = bonds.getJSONObject(j);
-                String id = BOND_IDS.get(bond.getString("name"));
-                if (id != null) active.put(new JSONObject().put("bond_id", id)
-                    .put("stacks", bond.getInt("count")).put("active", bond.getBoolean("active")));
+                String bName = bond.optString("name", "");
+                String id = bond.optString("bond_id", "");
+                if (id.isEmpty()) id = BOND_IDS.getOrDefault(bName, "");
+                if (id != null && !id.isEmpty()) {
+                    int opCount = bond.optInt("count", 0);
+                    int baseStacks = bond.optInt("base_stacks", 0);
+                    int tempStacks = bond.optInt("temp_stacks", 0);
+                    int stacks = bond.has("stacks") ? bond.optInt("stacks", 0) : (baseStacks + tempStacks);
+                    active.put(new JSONObject()
+                        .put("bond_id", id)
+                        .put("name", bName)
+                        .put("active", bond.optBoolean("active", false))
+                        .put("count", opCount)
+                        .put("base_stacks", baseStacks)
+                        .put("temp_stacks", tempStacks)
+                        .put("stacks", stacks));
+                }
             }
             JSONObject lineup = capture.getJSONObject("lineups").optJSONObject(key);
-            if (lineup == null) lineup = new JSONObject().put("field", new JSONArray()).put("deployed", new JSONArray()).put("bench", new JSONArray());
-            lineups.put(key, lineup.put("shop_level", level).put("equips", new JSONArray()).put("active_bonds", active));
+            if (lineup == null) {
+                lineup = new JSONObject()
+                    .put("field", new JSONArray())
+                    .put("deployed", new JSONArray())
+                    .put("bench", new JSONArray())
+                    .put("equips", new JSONArray())
+                    .put("squad", new JSONArray());
+            } else {
+                if (!lineup.has("equips")) lineup.put("equips", new JSONArray());
+                if (!lineup.has("squad")) lineup.put("squad", new JSONArray());
+            }
+            lineups.put(key, lineup.put("shop_level", level).put("active_bonds", active));
         }
-        report.put("players", players).put("hp", hp).put("lineups", lineups)
-            .put("battle_config", new JSONObject().put("mode_id", players.length() == 1 ? "mode_single_1" : "mode_multi").put("banned_bonds", bans));
+        report.put("stage_id", stageId).put("players", players).put("hp", hp).put("lineups", lineups)
+            .put("self_operator_peaks", capture.optJSONArray("self_operator_peaks") != null ? capture.getJSONArray("self_operator_peaks") : new JSONArray())
+            .put("round_lineups", capture.optJSONObject("round_lineups") != null ? capture.getJSONObject("round_lineups") : new JSONObject())
+            .put("battle_config", new JSONObject()
+                .put("mode_id", players.length() == 1 ? "mode_single_1" : "mode_multi")
+                .put("stage_id", stageId)
+                .put("banned_bonds", bans));
         JSONObject rounds = new JSONObject();
         JSONArray history = capture.getJSONArray("rounds");
         for (int i = 0; i < history.length(); i++) {
@@ -340,6 +370,8 @@ final class LanHostServer {
                 .put("seats", source.getJSONArray("seats"));
             JSONArray kills = source.optJSONArray("self_kills_by_operator");
             if (kills != null && kills.length() > 0) row.put("self_kills_by_operator", kills);
+            JSONArray assistKills = source.optJSONArray("assist_kills_by_operator");
+            if (assistKills != null && assistKills.length() > 0) row.put("assist_kills_by_operator", assistKills);
             JSONObject leaks = new JSONObject(), assists = new JSONObject(), escaped = new JSONObject();
             JSONArray rows = source.getJSONArray("seats");
             for (int j = 0; j < rows.length(); j++) {

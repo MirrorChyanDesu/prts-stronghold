@@ -1,8 +1,9 @@
 // 青逝痕 Tenkinoko 制作
-import React, { useEffect, useRef, useState } from 'react';
-import { Activity, BarChart3, Crosshair, FileDown, Layers, ListTree, Radio, RotateCcw, ShieldCheck, Swords } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, AlertTriangle, BarChart3, Crosshair, FileDown, Layers, ListTree, Radio, RotateCcw, ShieldCheck, Sparkles, Swords, X } from 'lucide-react';
+import type { MetaCompGuide } from '../data/strongholdData';
 import { defaultBossRound, isHiddenBossRound, readBattleReport, reportLeader, reportProgress, type PreviewRoundFilter } from './battleReportData';
-import { BossDamage, DarkSelectMenu, LeaderInlineBar } from './BattleReportPanels';
+import { BossDamage, DarkSelectMenu, LeaderInlineBar, MidgameGrowthAndAssistPanel } from './BattleReportPanels';
 import { RoundMatrix } from './BattleReportRounds';
 import { SpawnPreview } from './BattleReportSpawns';
 import { BattleReportTelemetry } from './BattleReportTelemetry';
@@ -15,6 +16,9 @@ import { ReportStorageButton } from './ReportStorageDialog';
 import { useReportPersistence, type ReportStorageController } from './useReportPersistence';
 import { isSoloStageMode } from './combatTelemetry';
 import { isCombatRound, summarizeBattleReport, type ReportSummary } from './battleReportExport';
+import { computeR1LoadoutMismatches } from './hudTelemetryViewModel';
+import type { WorkshopLineup } from './lineupWorkshopModel';
+import { hasCloneableSeat, WorkshopCloneFromReportModal } from './WorkshopCloneFromReportModal';
 import { reportWithPlayerNames, setReportPlayerNames, setReportSelfSeat, updateLiveReport, type BattleReportsBridge, type NpcapInstallState, type ReportFeed,
   type ReportRecords, type ReportSeat, type ReportStatus } from './battleReports';
 import { PRODUCT_BRAND } from '../brand/productBrand';
@@ -63,9 +67,14 @@ function BattleReportsViewInner({
   suggestedEquipNames = [],
   compTitle = '',
   activeCompId,
+  guideLocked = false,
+  activeComp,
+  activeWorkshopLineup,
   compTargetIds,
   resolvedTargetIds,
   onOpenShopTargets,
+  onCloneLineupSaved,
+  onCloneLineupEdit,
   shared,
 }: {
   api: BattleReportsBridge;
@@ -75,9 +84,14 @@ function BattleReportsViewInner({
   suggestedEquipNames?: string[];
   compTitle?: string;
   activeCompId?: string;
+  guideLocked?: boolean;
+  activeComp?: MetaCompGuide;
+  activeWorkshopLineup?: WorkshopLineup | null;
   compTargetIds?: readonly string[];
   resolvedTargetIds?: readonly string[];
   onOpenShopTargets?: () => void;
+  onCloneLineupSaved?: (lineup: WorkshopLineup) => void;
+  onCloneLineupEdit?: (lineup: WorkshopLineup) => void;
   shared?: {
     records: ReportRecords;
     setRecords: React.Dispatch<React.SetStateAction<ReportRecords>>;
@@ -107,6 +121,8 @@ function BattleReportsViewInner({
   const [perspective, setPerspective] = useState<{ key: string; seat: ReportSeat } | null>(null);
   const [bossFilter, setBossFilter] = useState<{ key: string; round: number } | null>(null);
   const [exported, setExported] = useState<ReportSummary | null>(null);
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const [r1GuardDismissedKey, setR1GuardDismissedKey] = useState<string | null>(null);
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<Tab>>(() => new Set<Tab>([tab]));
   const prevLiveKeyRef = useRef<string | undefined>(undefined);
   const reportPageRef = useRef<HTMLElement>(null);
@@ -172,6 +188,20 @@ function BattleReportsViewInner({
   const liveView = status === 'listening' && Boolean(records.live && entry?.key === records.live.key);
   const canExport = Boolean(report && (report.rounds.some(isCombatRound) || (report.telemetry?.operators.length ?? 0) > 0));
   const exportReason = '尚无实战回合，不能导出战报文档。';
+  const isFullMode = PRODUCT_BRAND.mode === 'full';
+  const canClone = isFullMode && hasCloneableSeat(report);
+  const cloneReason = '需至少有 1 个席位含 3 名及以上干员后才可复刻。';
+  const r1LoadoutMismatches = useMemo(
+    () => computeR1LoadoutMismatches({
+      report,
+      liveView,
+      guideLocked: Boolean(guideLocked),
+      workshopLineup: activeWorkshopLineup,
+      comp: activeComp,
+    }),
+    [activeComp, activeWorkshopLineup, guideLocked, liveView, report],
+  );
+  const showR1LoadoutGuard = isFullMode && r1LoadoutMismatches.length > 0 && r1GuardDismissedKey !== key;
   const soloStage = isSoloStageMode(report?.mode);
   const activeTab: Tab = soloStage ? 'telemetry' : tab;
   const visibleTabs = soloStage
@@ -258,6 +288,20 @@ function BattleReportsViewInner({
               if (entry && report && canExport) setExported(summarizeBattleReport(entry, report, liveView, new Date()));
             }}><FileDown size={15} />导出战报文档</button>
         </span>
+        {isFullMode && (
+          <span className="d-export-trigger" title={canClone ? undefined : cloneReason} tabIndex={canClone ? undefined : 0}
+            aria-label={canClone ? undefined : cloneReason}>
+            <button
+              type="button"
+              className="d-button d-clone-workshop-btn"
+              disabled={!canClone}
+              title={canClone ? '从本局战报一键提取 15 回合带证攻略至阵容工坊' : cloneReason}
+              onClick={() => { if (report && canClone) setCloneOpen(true); }}
+            >
+              <Sparkles size={14} />复刻至阵容工坊
+            </button>
+          </span>
+        )}
         <span className="d-report-status" role="status" data-live={liveView} title={replay ? entry?.label : sourceLabel ?? STATUS[status]}>
           <Radio size={14} />{replay ? '历史回放' : sourceLabel ?? shortStatus[status]}</span>
         {report && <span className="d-report-progress" title={[report.difficulty, progressLabel].filter(Boolean).join(' · ')}>{progressLabel}</span>}
@@ -267,6 +311,22 @@ function BattleReportsViewInner({
           onSave={names => setRecords(previous => setReportPlayerNames(previous, entry.key, names))}
           onSetSelfSeat={value => { setRecords(previous => setReportSelfSeat(previous, entry.key, value)); setPerspective(null); }} />}
       </header>
+      {showR1LoadoutGuard && (
+        <div className="d-r1-loadout-guard" role="alert" data-testid="r1-loadout-guard">
+          <AlertTriangle size={14} className="d-r1-loadout-guard-ico" aria-hidden="true" />
+          <strong className="d-r1-loadout-guard-tag">R1 开局技能/模组核对</strong>
+          <span className="d-r1-loadout-guard-text">
+            {r1LoadoutMismatches.map(item => item.reasonText).join(' · ')}
+          </span>
+          <button
+            type="button"
+            className="d-r1-loadout-guard-dismiss"
+            onClick={() => setR1GuardDismissedKey(key)}
+          >
+            我知道了 <X size={12} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {!sourceLabel && (restarting || ['failed', 'permission', 'unavailable', 'incompatible'].includes(status)) && (
         <div className="d-warning d-report-error" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
           <span>{failureReason || STATUS[status]}</span>
@@ -312,6 +372,7 @@ function BattleReportsViewInner({
                     title="四席实时态势"
                   />
                 )}
+                {!soloStage && <MidgameGrowthAndAssistPanel report={report} />}
                 <RoundMatrix key={key} report={report} seat={seat} live={liveView} onPreview={() => showPreview('all')} />
               </>
             ) : (
@@ -405,6 +466,14 @@ function BattleReportsViewInner({
         )}
       </div>
       {exported && <BattleReportExportDialog report={exported} onClose={() => setExported(null)} />}
+      {isFullMode && cloneOpen && report && (
+        <WorkshopCloneFromReportModal
+          report={report}
+          onClose={() => setCloneOpen(false)}
+          onSaved={onCloneLineupSaved}
+          onSaveAndEdit={onCloneLineupEdit}
+        />
+      )}
     </section>
   </main>;
 }

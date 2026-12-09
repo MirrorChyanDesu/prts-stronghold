@@ -2323,5 +2323,64 @@ test('P0-2 / P1-1 / P1-2 / P1-5: companion width & prefixes, cap/exact across HU
   const barEnd = liteHtml.indexOf('class="lite-boss-legend"');
   const barSlice = liteHtml.slice(barStart, barEnd);
   assert.ok(barSlice.indexOf('异侧四') < barSlice.indexOf('同场二'), 'bar must place highest damage seat first');
-  assert.ok(barSlice.indexOf('同场二') < barSlice.indexOf('本机三'), 'bar must sort segments strictly descending by effectiveDamage');
+  assert.equal(barSlice.indexOf('同场二') < barSlice.indexOf('本机三'), true, 'bar must sort segments strictly descending by effectiveDamage');
+});
+
+test('3.1.2: computeR1LoadoutMismatches triggers only in full mode + guideLocked + live R1 with explicit mismatch and hides on R2', async () => {
+  const { computeR1LoadoutMismatches } = await import('./hudTelemetryViewModel');
+  const { createDefaultWorkshopLineup, addUnitToStage, updateStageUnit } = await import('./lineupWorkshopModel');
+
+  let lineup = createDefaultWorkshopLineup();
+  const stageId = lineup.stages[2].id;
+  lineup = addUnitToStage(lineup, stageId, '艾丽妮').lineup;
+  lineup = updateStageUnit(lineup, stageId, '艾丽妮', { skill: 3, module: 'Y' });
+  lineup = addUnitToStage(lineup, stageId, '斥罪').lineup;
+  lineup = updateStageUnit(lineup, stageId, '斥罪', { skill: 0, module: '' }); // Unspecified -> must never warn
+  lineup = addUnitToStage(lineup, stageId, '温蒂').lineup;
+  lineup = updateStageUnit(lineup, stageId, '温蒂', { skill: 3, module: 'Y' });
+
+  const makeReport = (roundNo: number, phase = 'prep') => readBattleReport({
+    capture: { match: 950, round: roundNo, self: 1, phase },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    players: { 1: '本机测试席' },
+    rounds: { [roundNo]: { phase } },
+    lineups: {
+      1: {
+        round: roundNo,
+        shop_level: 1,
+        deployed: [],
+        bench: [],
+        equips: [],
+        shop_goods: [],
+        squad: [
+          { chess_id: '', char_id: 'char_4009_irene', name: '艾丽妮', bonds: [], is_banned: false, skill_index: 2, uniequip_id: 'uniequip_001_irene' },
+          { chess_id: '', char_id: 'char_4065_judge', name: '斥罪', bonds: [], is_banned: false, skill_index: 1, uniequip_id: 'uniequip_002_judge' },
+          { chess_id: '', char_id: 'char_400_weedy', name: '温蒂', bonds: [], is_banned: false, skill_index: 3, uniequip_id: 'uniequip_003_weedy' },
+        ],
+      },
+    },
+  });
+
+  const r1Report = makeReport(1, 'prep');
+  const hit = computeR1LoadoutMismatches({
+    report: r1Report,
+    liveView: true,
+    guideLocked: true,
+    workshopLineup: lineup,
+    productMode: 'full',
+  });
+  assert.equal(hit.length, 1);
+  assert.equal(hit[0].name, '艾丽妮');
+  assert.equal(hit[0].expectedSkill, 3);
+  assert.equal(hit[0].actualSkill, 2);
+  assert.equal(hit[0].expectedModule, 'Y');
+  assert.equal(hit[0].actualModule, 'none');
+  assert.match(hit[0].reasonText, /艾丽妮：推 S3·Y模（当前 S2·卸模组）/);
+
+  // Auto-hides on R2, settle phase, telemetry Lite mode, unlocked guide, or replay
+  assert.deepEqual(computeR1LoadoutMismatches({ report: makeReport(2, 'prep'), liveView: true, guideLocked: true, workshopLineup: lineup, productMode: 'full' }), []);
+  assert.deepEqual(computeR1LoadoutMismatches({ report: makeReport(1, 'settle'), liveView: true, guideLocked: true, workshopLineup: lineup, productMode: 'full' }), []);
+  assert.deepEqual(computeR1LoadoutMismatches({ report: r1Report, liveView: true, guideLocked: true, workshopLineup: lineup, productMode: 'telemetry' }), []);
+  assert.deepEqual(computeR1LoadoutMismatches({ report: r1Report, liveView: true, guideLocked: false, workshopLineup: lineup, productMode: 'full' }), []);
+  assert.deepEqual(computeR1LoadoutMismatches({ report: r1Report, liveView: false, guideLocked: true, workshopLineup: lineup, productMode: 'full' }), []);
 });

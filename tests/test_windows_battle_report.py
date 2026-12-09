@@ -2673,6 +2673,241 @@ class MumuCaptureDetectionTests(unittest.TestCase):
         clean_stats.set_players({1: 'Doctor'})
         self.assertNotIn('raw_banned_units', clean_stats.snapshot(self_seat=1)['battle_config'])
 
+    def test_v312_t0_t1_protocol_unsealing_peaks_assists_and_round_lineups(self):
+        from electron.prts_battle_core.wire import Message, decode_message
+        from electron.prts_battle_core import operator_catalog as oc
+
+        # Locate deterministic real chess identifiers for Irene (normal/golden), Thorns (normal), and a 5-cost DIY slot
+        irene_a = oc.CHESS_BY_CHESS_ID['chess_char_5_03_a']['identifier']
+        irene_b = oc.CHESS_BY_CHESS_ID['chess_char_5_03_b']['identifier']
+        thorns_a = oc.CHESS_BY_CHESS_ID['chess_char_5_04_a']['identifier']
+        diy5_a = oc.CHESS_BY_CHESS_ID['chess_char_5_diy1_a']['identifier']
+        equip_hammer = next(k for k, v in oc.TRAP_BY_IDENTIFIER.items() if v.get('name') == '维式重锤')
+
+        def build_full_300(stage_id='act3autochess_m05', self_seat=2):
+            body = b''.join(wire_text(v) for v in ('mode_multi_abyss', stage_id, 'boss_4', 'boss_16'))
+            body += struct.pack('!iBH', 778899, self_seat, 1) + wire_text('yanShip')
+            squad_by_seat = {
+                1: [
+                    # Seat 1: Irene with skill_index=1 (raw=0), potential=6 (raw=5), uni_s1, slot_type=2
+                    ('chess_char_5_03_a', 'char_4009_irene', 'tmpl_s1', 'aceffect_char_1', 'uniequip_002_irene', 'skin_1', 2, 5, 0, ('iberiaShip',), False),
+                    # Seat 1 personal DIY: Logos with skill=3 (raw=2), pot=2 (raw=1)
+                    ('chess_char_5_diy1_a', 'char_4133_logos', '', 'aceffect_char_4', 'uniequip_002_logos', 'skin_2', 4, 1, 2, ('arcaneShip',), False),
+                    # Out-of-range raw skill/potential -> 0
+                    ('chess_char_5_04_a', 'char_293_thorns', '', '', '', '', 0, 9, 255, ('iberiaShip',), False),
+                ],
+                2: [
+                    # Seat 2: Irene with DIFFERENT skill_index=3 (raw=2), potential=1 (raw=0), uni_s2, slot_type=0
+                    ('chess_char_5_03_a', 'char_4009_irene', '', 'aceffect_char_2', 'uniequip_003_irene', 'skin_3', 0, 0, 2, ('iberiaShip',), False),
+                    ('chess_char_5_04_a', 'char_293_thorns', '', 'aceffect_char_3', 'uniequip_002_thorns', 'skin_4', 0, 3, 1, ('iberiaShip',), False),
+                ],
+            }
+            body += struct.pack('!H', 2)
+            for seat, label in ((1, 'SeatAlpha'), (2, 'SeatBeta')):
+                body += wire_text(f'acc_{seat}') + struct.pack('!b', seat)
+                slots = squad_by_seat[seat]
+                body += struct.pack('!H', len(slots))
+                for chess_id, char_id, tmpl_id, cult_id, uni_id, skin_id, stype, pot_rank, raw_sk, bonds, banned in slots:
+                    body += (
+                        wire_text(chess_id) + wire_text(char_id) + wire_text(tmpl_id)
+                        + wire_text(cult_id) + wire_text(uni_id) + wire_text(skin_id)
+                        + struct.pack('!BBB', stype, pot_rank, raw_sk)
+                        + struct.pack('!H', len(bonds)) + b''.join(wire_text(b) for b in bonds)
+                        + struct.pack('!B', 1 if banned else 0)
+                    )
+                body += wire_text('') + wire_text(label) + bytes(20) + struct.pack('!H', 0)
+            body += struct.pack('!bBBq', 0, 3, 3, 0) + bytes(24)
+            return frame(300, body)
+
+        def build_prep(seat, round_no, shop_lv, pieces, equips, positions, bonds=(), skill_id='aceffect_band_90'):
+            body = bytearray()
+            body += struct.pack('!BhB', seat, 28, round_no)
+            body += struct.pack('!7B', shop_lv, 0, 0, 0, 0, 0, 0)
+            body += struct.pack('!HB', 0, 1)
+            body += struct.pack('!H', len(pieces))
+            for inst, eqs, ident in pieces:
+                body += struct.pack('!i', inst) + wire_ints(eqs) + struct.pack('!HBBB', ident, 0, 0, 0)
+            body += struct.pack('!H', len(equips))
+            for eq_inst, eq_ident in equips:
+                body += struct.pack('!iH', eq_inst, eq_ident)
+            body += struct.pack('!H', 0)
+            body += struct.pack('!H', len(positions))
+            for inst, pos, b0, b1 in positions:
+                body += struct.pack('!iiBB', inst, pos, b0, b1)
+            body += struct.pack('!H', len(bonds)) + b''.join(bonds)
+            body += struct.pack('!HBH', 0, 0, 0)
+            body += struct.pack('!HBH', 0, 0, 0)
+            body += struct.pack('!H', 0) + wire_text(skill_id) + bytes(13)
+            return frame(306, bytes(body))
+
+        a = Analyzer()
+        a.accept(segment(OLD, 1, syn=True), 'up')
+        dseq = 10
+        useq = 2
+
+        def feed_down(pkt):
+            nonlocal dseq
+            a.accept(segment(OLD[::-1], dseq, pkt), 'down')
+            dseq += len(pkt)
+
+        def feed_up(pkt):
+            nonlocal useq
+            a.accept(segment(OLD, useq, pkt), 'up')
+            useq += len(pkt)
+
+        # 1) Full 300 with stage_id & unsealed squad metadata
+        feed_down(build_full_300())
+        # R3 prep: Seat 1 & Seat 2 with packed coords (>= 65536) + bench slot 0 + bench slot -1
+        # Seat 2 also holds Seat 1's DIY Logos (inst=203) -> must NOT inherit Seat 1's skill/uni/pot!
+        bond_egir = bytes.fromhex('010028000a0504')  # egirShip active, base=40, temp=10, stacks=50, count=4
+        feed_down(build_prep(
+            1, 3, 4,
+            pieces=[(101, (), irene_a), (102, (), thorns_a)],
+            equips=[],
+            positions=[(101, 131079, 2, 0), (102, 0, 0, 1)],
+            bonds=(bond_egir,),
+        ))
+        feed_down(build_prep(
+            2, 3, 4,
+            pieces=[(201, (9001,), irene_a), (202, (), thorns_a), (203, (), diy5_a)],
+            equips=[(9001, equip_hammer)],
+            positions=[(201, 196615, 3, 0), (202, 0, 0, 0), (203, -1, 0, 0)],
+            bonds=(bond_egir,),
+        ))
+
+        # 2) R3 self battle: up 371 fluctuates (500 -> peak 920/120 -> drops to 500/100)
+        feed_down(boss_scene_frame(3, 4))
+        for atk, spd in ((500, 100), (920, 120), (500, 100)):
+            feed_up(frame(371, struct.pack('!BHHiii', 3, 0, 1, 201, atk, spd)))
+
+        # 3) R4 prep + 328 same-round update + assist phase (367 + 313 dedup & attribution)
+        feed_down(boss_scene_frame(4, 3))
+        feed_down(build_prep(
+            1, 4, 5,
+            pieces=[(101, (), irene_b), (102, (), thorns_a)],
+            equips=[],
+            positions=[(101, 131079, 2, 0), (102, 0, 0, 0)],
+            bonds=(bond_egir,),
+        ))
+        # Down 328 refreshes R4 seat 1 position & bonds (base=48, temp=16 -> stacks=64, opCount=4)
+        bond_egir_r4 = bytes.fromhex('01003000100504')
+        f328_r4 = frame(328, struct.pack('!BHiiBBiiBBH', 1, 2, 101, 196616, 1, 0, 102, 0, 0, 0, 1) + bond_egir_r4)
+        feed_down(f328_r4)
+        # Enter R4 assist with 3 escaped enemies (seat 2: 501, 502; seat 1: 503)
+        feed_down(boss_scene_frame(4, 5, cooperative=[(2, 501, False, 'enemy_1045_hammer_2'), (2, 502, False, 'enemy_1043_zomsbr'), (1, 503, False, 'enemy_1043_zomsbr')]))
+        # Realtime 367: seat 1 golden Irene (inst 101) kills 501 (will also be in 313 -> must dedup!)
+        feed_up(frame(367, struct.pack('!iBBiB', 501, 0, 1, 101, 1)))
+        # Settlement 313: 501 (dup of 367, is_special=True), 502 (attacker=0 -> skipped from operator table), 503 (self-owned by seat 1 -> victim_seats excludes 1!)
+        b313 = bytearray(struct.pack('!BBH', 4, 0, 0))
+        b313 += struct.pack('!H', 3)
+        b313 += struct.pack('!BB', 1, 2) + wire_text('enemy_1045_hammer_2') + struct.pack('!iBBiB', 501, 0, 1, 101, 1)
+        b313 += struct.pack('!BB', 1, 2) + wire_text('enemy_1043_zomsbr') + struct.pack('!iBBiB', 502, 0, 0, 0, 0)
+        b313 += struct.pack('!BB', 1, 1) + wire_text('enemy_1043_zomsbr') + struct.pack('!iBBiB', 503, 0, 0, 101, 1)
+        feed_up(frame(313, bytes(b313)))
+
+        # 4) R7: Seat 2 triples Irene into golden (new inst=251) & hits higher peak 1450/160
+        feed_down(boss_scene_frame(7, 3))
+        feed_down(build_prep(
+            2, 7, 5,
+            pieces=[(251, (9001,), irene_b), (202, (), thorns_a)],
+            equips=[(9001, equip_hammer)],
+            positions=[(251, 196615, 2, 0), (202, 0, 0, 0)],
+            bonds=(bond_egir,),
+        ))
+        feed_down(boss_scene_frame(7, 4))
+        feed_up(frame(371, struct.pack('!BHHiii', 7, 0, 1, 251, 1450, 160)))
+
+        # 5) R14 Boss phase (NO up 371 sent; seat 2 keeps golden Irene on board)
+        feed_down(boss_scene_frame(14, 6, hp=1000000))
+
+        snap = a.snapshot()
+        self.assertEqual(a.parse_errors, 0)
+        # Req 1 assertions: stage_id + squad metadata + strict own-seat isolation
+        self.assertEqual(snap['stage_id'], 'act3autochess_m05')
+        self.assertEqual(snap['battle_config']['stage_id'], 'act3autochess_m05')
+        s1_squad = {s['char_id']: s for s in snap['lineups'][1]['squad']}
+        self.assertEqual((s1_squad['char_4009_irene']['skill_index'], s1_squad['char_4009_irene']['potential'],
+                          s1_squad['char_4009_irene']['uniequip_id'], s1_squad['char_4009_irene']['slot_type'],
+                          s1_squad['char_4009_irene']['tmpl_id'], s1_squad['char_4009_irene']['cultivate_id']),
+                         (1, 6, 'uniequip_002_irene', 2, 'tmpl_s1', 'aceffect_char_1'))
+        self.assertEqual((s1_squad['char_293_thorns']['skill_index'], s1_squad['char_293_thorns']['potential']), (0, 0))
+
+        # Req 2 assertions: pos == 0 in bench when packed board present
+        self.assertEqual(snap['lineups'][1]['deployed_count'], 1)
+        self.assertEqual([u['char_id'] for u in snap['lineups'][1]['deployed']], ['char_4009_irene'])
+        self.assertEqual([u['char_id'] for u in snap['lineups'][1]['bench']], ['char_293_thorns'])
+        self.assertEqual(snap['lineups'][2]['deployed_count'], 1)
+        self.assertEqual([u['char_id'] for u in snap['lineups'][2]['deployed']], ['char_4009_irene'])
+        self.assertEqual([u['char_id'] for u in snap['lineups'][2]['bench']], ['char_293_thorns'])
+
+        # Own-seat isolation: Seat 1 Irene has skill=1/pot=6, Seat 2 Irene has skill=3/pot=1
+        s1_irene = snap['lineups'][1]['deployed'][0]
+        s2_irene = snap['lineups'][2]['deployed'][0]
+        self.assertEqual((s1_irene['skill_index'], s1_irene['potential'], s1_irene['uniequip_id']), (1, 6, 'uniequip_002_irene'))
+        self.assertEqual((s2_irene['skill_index'], s2_irene['potential'], s2_irene['uniequip_id']), (3, 1, 'uniequip_003_irene'))
+        # Check teammate DIY piece on R3 seat 2 did NOT steal Seat 1's squad metadata
+        s2_only_stats = MatchStats()
+        s2_only_stats.set_roster_squads(a.current[1].model.squads)
+        s2_only_stats.set_shops([{'seat': 2, 'round': 3, 'shop_level': 4, 'pieces': {203: diy5_a}, 'positions': {203: 131079}}])
+        s2_diy = s2_only_stats.snapshot(self_seat=2)['lineups'][2]['deployed'][0]
+        self.assertEqual(s2_diy['char_id'], 'char_4133_logos')
+        self.assertNotIn('skill_index', s2_diy)
+        self.assertNotIn('uniequip_id', s2_diy)
+        self.assertNotIn('potential', s2_diy)
+
+        # Req 3 assertions: R14 persistent peaks + golden inst inheritance + non-self exclusion
+        self.assertEqual((s2_irene['peak_atk'], s2_irene['peak_atk_speed'], s2_irene['peak_round']), (1450, 160, 7))
+        self.assertNotIn('peak_atk', s1_irene)
+        self.assertNotIn('peak_atk_speed', s1_irene)
+        self.assertNotIn('peak_round', s1_irene)
+        self.assertEqual(snap['self_operator_peaks'], [{
+            'char_id': 'char_4009_irene',
+            'name': '艾丽妮',
+            'peak_atk': 1450,
+            'peak_atk_speed': 160,
+            'peak_round': 7,
+            'series': [[3, 920, 120], [7, 1450, 160]],
+        }])
+
+        # Req 4 assertions: assist_kills_by_operator dedup (501 once + 503 once = 2), attacker=0 skipped, victim_seats excludes self seat 1
+        r4 = snap['rounds'][4]
+        self.assertEqual(r4['assists'][1], 3)
+        self.assertEqual(r4['assist_kills_by_operator'], [{
+            'seat': 1,
+            'name': '艾丽妮',
+            'char_id': 'char_4009_irene',
+            'is_golden': True,
+            'kills': 2,
+            'elite_kills': 1,
+            'victim_seats': [2],
+        }])
+
+        # Req 5 assertions: active_bonds detailed fields
+        s1_bond = snap['lineups'][1]['active_bonds'][0]
+        self.assertEqual(s1_bond, {
+            'bond_id': 'egirShip',
+            'name': '阿戈尔',
+            'active': True,
+            'count': 4,
+            'base_stacks': 48,
+            'temp_stacks': 16,
+            'stacks': 64,
+        })
+
+        # Req 6 assertions: round_lineups snapshots & down 328 same-round refresh without mutating earlier rounds
+        rl = snap['round_lineups']
+        self.assertEqual(rl['3']['2']['shop_level'], 4)
+        self.assertEqual(rl['3']['2']['deployed'][0]['name'], '艾丽妮')
+        self.assertEqual(rl['3']['2']['deployed'][0]['equip_names'], ['维式重锤'])
+        self.assertEqual(rl['3']['2']['deployed'][0]['pos_meta'], [3, 0])
+        self.assertEqual(rl['3']['2']['bench'], ['棘刺', '逻各斯'])
+        self.assertEqual(rl['3']['1']['deployed'][0]['position'], 131079)
+        # R4 seat 1 reflects down 328 updated position 196616, pos_meta [1, 0], stacks 64!
+        self.assertEqual(rl['4']['1']['deployed'][0]['position'], 196616)
+        self.assertEqual(rl['4']['1']['deployed'][0]['pos_meta'], [1, 0])
+        self.assertEqual(rl['4']['1']['bench'], ['棘刺'])
+        self.assertEqual(rl['4']['1']['active_bonds'], [{'bond_id': 'egirShip', 'name': '阿戈尔', 'count': 4, 'stacks': 64, 'active': True}])
+
 
 if __name__ == '__main__':
     unittest.main()

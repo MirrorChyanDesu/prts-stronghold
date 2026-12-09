@@ -103,12 +103,17 @@ final class StrongholdWireDecoder {
         final int ownerUid;
         final String enemyId;
         final int attackerInstId, damageSrc;
+        final boolean isSpecial;
         HelpKill(int instanceId, boolean isToken, int killerUid, int ownerUid, String enemyId) {
-            this(instanceId, isToken, killerUid, ownerUid, enemyId, -1, 0);
+            this(instanceId, isToken, killerUid, ownerUid, enemyId, -1, 0, false);
         }
         HelpKill(int instanceId, boolean isToken, int killerUid, int ownerUid, String enemyId, int attackerInstId, int damageSrc) {
+            this(instanceId, isToken, killerUid, ownerUid, enemyId, attackerInstId, damageSrc, false);
+        }
+        HelpKill(int instanceId, boolean isToken, int killerUid, int ownerUid, String enemyId, int attackerInstId, int damageSrc, boolean isSpecial) {
             this.attackerInstId = attackerInstId;
             this.damageSrc = damageSrc;
+            this.isSpecial = isSpecial;
             this.instanceId = instanceId;
             this.isToken = isToken;
             this.killerUid = killerUid;
@@ -128,15 +133,68 @@ final class StrongholdWireDecoder {
 
     static final class WireBond {
         final String bondId;
+        final int baseStacks;
+        final int tempStacks;
         final int stacks;
         final int opCount;
         final boolean active;
         WireBond(String bondId, int stacks, int opCount, boolean active) {
+            this(bondId, stacks, 0, stacks, opCount, active);
+        }
+        WireBond(String bondId, int baseStacks, int tempStacks, int stacks, int opCount, boolean active) {
             this.bondId = bondId;
-            this.stacks = stacks;
-            this.opCount = opCount;
+            this.baseStacks = Math.min(999, Math.max(0, baseStacks));
+            this.tempStacks = Math.min(999, Math.max(0, tempStacks));
+            this.stacks = Math.min(999, Math.max(0, stacks));
+            this.opCount = Math.min(999, Math.max(0, opCount));
             this.active = active;
         }
+    }
+
+    static final class SquadSlot {
+        final String chessId;
+        final String charId;
+        final String tmplId;
+        final String cultivateId;
+        final String uniequipId;
+        final String skinId;
+        final int slotType;
+        final int potential;
+        final int skillIndex;
+        final List<String> bonds;
+        final boolean isBanned;
+        SquadSlot(
+            String chessId, String charId, String tmplId, String cultivateId,
+            String uniequipId, String skinId, int slotType, int potential,
+            int skillIndex, List<String> bonds, boolean isBanned
+        ) {
+            this.chessId = chessId != null ? chessId : "";
+            this.charId = charId != null ? charId : "";
+            this.tmplId = tmplId != null ? tmplId : "";
+            this.cultivateId = cultivateId != null ? cultivateId : "";
+            this.uniequipId = uniequipId != null ? uniequipId : "";
+            this.skinId = skinId != null ? skinId : "";
+            this.slotType = slotType;
+            this.potential = potential;
+            this.skillIndex = skillIndex;
+            this.bonds = bonds != null && !bonds.isEmpty()
+                ? Collections.unmodifiableList(new ArrayList<>(bonds))
+                : Collections.<String>emptyList();
+            this.isBanned = isBanned;
+        }
+    }
+
+    static boolean hasPackedBoardPositions(Map<Integer, Integer> positions) {
+        if (positions == null || positions.isEmpty()) return false;
+        for (Integer p : positions.values()) {
+            if (p != null && p >= 65536) return true;
+        }
+        return false;
+    }
+
+    static boolean isDeployedPosition(Integer pos, boolean hasPackedBoard) {
+        if (pos == null) return false;
+        return hasPackedBoard ? (pos > 0) : (pos >= 0);
     }
 
     static final class SeatPiece {
@@ -167,6 +225,7 @@ final class StrongholdWireDecoder {
         int hp;
         int bossHp = -1;
         String modeId = "";
+        String stageId = "";
         String bossId = "";
         int stageSeed;
         final List<String> bannedBonds = new ArrayList<>();
@@ -180,7 +239,11 @@ final class StrongholdWireDecoder {
         final Map<Boolean, Map<Integer, List<Integer>>> bossGroups = new HashMap<>();
         final List<Step> steps = new ArrayList<>();
         final Map<Integer, Map<Integer, Integer>> positions = new HashMap<>();
+        final Map<Integer, Map<Integer, int[]>> posMeta = new HashMap<>();
         final Map<Integer, Map<Integer, Integer>> pieceIds = new HashMap<>();
+        final Map<Integer, Map<Integer, List<Integer>>> pieceEquipsBySeat = new HashMap<>();
+        final Map<Integer, Map<Integer, Integer>> equipInstToIdentBySeat = new HashMap<>();
+        final Map<Integer, String> skillIdBySeat = new HashMap<>();
         final List<String> rawBonds = new ArrayList<>();
         final Map<Integer, Integer> selfKillAttackers = new HashMap<>();
         final Map<Integer, int[]> charStatus = new HashMap<>();
@@ -189,6 +252,7 @@ final class StrongholdWireDecoder {
         final List<Integer> defeatedBossRounds = new ArrayList<>();
         boolean anyBossDefeated = false;
         final Map<Integer, Map<String, List<String>>> squadBondsBySeat = new HashMap<>();
+        final Map<Integer, List<SquadSlot>> squadSlotsBySeat = new HashMap<>();
         final Map<Integer, List<Integer>> deployedChessBySeat = new HashMap<>();
         final Map<Integer, List<Integer>> equipIdentsBySeat = new HashMap<>();
         final Map<Integer, List<SeatPiece>> deployedPiecesBySeat = new HashMap<>();
@@ -356,11 +420,17 @@ final class StrongholdWireDecoder {
                 if (ev.seat < 1 || ev.seat > 4) throw new WireException("invalid board seat");
                 int count = r.count();
                 Map<Integer, Integer> positions = new HashMap<>();
+                Map<Integer, int[]> posMetaMap = new HashMap<>();
                 for (int i = 0; i < count; i++) {
-                    positions.put(r.i32(), r.i32());
-                    r.skip(2);
+                    int inst = r.i32();
+                    int pos = r.i32();
+                    int b0 = r.u8();
+                    int b1 = r.u8();
+                    positions.put(inst, pos);
+                    posMetaMap.put(inst, new int[] { b0, b1 });
                 }
                 ev.positions.put(ev.seat, positions);
+                ev.posMeta.put(ev.seat, posMetaMap);
                 ev.wireBondsBySeat.put(ev.seat, readWireBonds(r, ev.rawBonds));
                 r.finish();
             } else if (msgId == 344 || msgId == 348) {
@@ -470,7 +540,7 @@ final class StrongholdWireDecoder {
         partial.messageId = 300;
         // _roster
         partial.modeId = r.str();
-        r.skipStr(); // stage_id
+        partial.stageId = r.str();
         partial.bossId = r.str();
         r.skipStr(); // hidden_boss_id
         partial.stageSeed = r.i32();
@@ -489,26 +559,43 @@ final class StrongholdWireDecoder {
                 }
                 int slotCnt = r.count();
                 Map<String, List<String>> seatBonds = new HashMap<>();
+                List<SquadSlot> seatSlots = new ArrayList<>(slotCnt);
                 for (int j = 0; j < slotCnt; j++) {
-                    // _SQUAD_SLOT: chess_id, char_id, 4 strings, 3 bytes, list(str bonds), 1 bool
+                    // _SQUAD_SLOT: chess_id, char_id, tmpl_id, cultivate_id, uniequip_id, skin_id, slot_type, potential_rank, raw_skill_index, list(str bonds), is_banned
                     String chessId = r.str();
                     String charId = r.str();
-                    for (int k = 0; k < 4; k++) r.skipStr();
-                    r.skip(3);
+                    String tmplId = r.str();
+                    String cultivateId = r.str();
+                    String uniequipId = r.str();
+                    String skinId = r.str();
+                    int slotType = r.u8();
+                    int potentialRank = r.u8();
+                    int rawSkillIndex = r.u8();
+                    int skillIndex = (rawSkillIndex >= 0 && rawSkillIndex <= 2) ? (rawSkillIndex + 1) : 0;
+                    int potential = (potentialRank >= 0 && potentialRank <= 5) ? (potentialRank + 1) : 0;
                     int bCnt = r.count();
-                    List<String> bList = bCnt > 0 ? new ArrayList<String>(bCnt) : null;
+                    List<String> bList = bCnt > 0 ? new ArrayList<String>(bCnt) : Collections.<String>emptyList();
                     for (int b = 0; b < bCnt; b++) {
                         String bid = r.str();
-                        if (bList != null && !bid.isEmpty()) bList.add(bid);
+                        if (bCnt > 0 && !bid.isEmpty()) bList.add(bid);
                     }
-                    r.skip(1);
-                    if (bList != null && !bList.isEmpty()) {
+                    boolean isBanned = r.bool();
+                    if (!charId.isEmpty() || !chessId.isEmpty()) {
+                        seatSlots.add(new SquadSlot(
+                            chessId, charId, tmplId, cultivateId, uniequipId, skinId,
+                            slotType, potential, skillIndex, bList, isBanned
+                        ));
+                    }
+                    if (!bList.isEmpty()) {
                         if (!chessId.isEmpty()) seatBonds.put(chessId, bList);
                         if (!charId.isEmpty()) seatBonds.put(charId, bList);
                     }
                 }
                 if (!seatBonds.isEmpty()) {
                     partial.squadBondsBySeat.put(uid, seatBonds);
+                }
+                if (!seatSlots.isEmpty()) {
+                    partial.squadSlotsBySeat.put(uid, seatSlots);
                 }
                 r.skipStr();
                 String nickname = r.str();
@@ -538,6 +625,7 @@ final class StrongholdWireDecoder {
             for (int i = 0; i < etCnt; i++) r.skipStr();
             r.finish();
             scene.modeId = partial.modeId;
+            scene.stageId = partial.stageId;
             scene.bossId = partial.bossId;
             scene.stageSeed = partial.stageSeed;
             scene.selfUid = partial.selfUid;
@@ -545,6 +633,7 @@ final class StrongholdWireDecoder {
             scene.bannedUnitBonds.addAll(partial.bannedUnitBonds);
             scene.players.putAll(partial.players);
             scene.squadBondsBySeat.putAll(partial.squadBondsBySeat);
+            scene.squadSlotsBySeat.putAll(partial.squadSlotsBySeat);
             return scene;
         } catch (WireException ex) {
             ex.partialEvent = partial;
@@ -752,23 +841,28 @@ final class StrongholdWireDecoder {
             equips.add(ident);
             equipIdentByInst.put(inst, ident);
         }
-        // positions: inst(i32) + position(i32) + 2 bytes -> deployed pieces (pos >= 0，排除 pos < 0 与未入 positions 的整备区)
+        // positions: inst(i32) + position(i32) + b0(u8) + b1(u8)
         int posCnt = r.count();
-        List<Integer> deployed = new ArrayList<>();
         Map<Integer, Integer> posByInst = posCnt > 0 ? new HashMap<Integer, Integer>(posCnt * 2) : Collections.<Integer, Integer>emptyMap();
+        Map<Integer, int[]> posMetaByInst = posCnt > 0 ? new HashMap<Integer, int[]>(posCnt * 2) : Collections.<Integer, int[]>emptyMap();
         for (int i = 0; i < posCnt; i++) {
             int inst = r.i32();
             int pos = r.i32();
-            r.skip(2);
-            if (posCnt > 0) posByInst.put(inst, pos);
-            if (pos >= 0 && pieceByInst != null) {
-                Integer cid = pieceByInst.get(inst);
-                if (cid != null) deployed.add(cid);
+            int b0 = r.u8();
+            int b1 = r.u8();
+            if (posCnt > 0) {
+                posByInst.put(inst, pos);
+                posMetaByInst.put(inst, new int[] { b0, b1 });
             }
         }
+        boolean hasPackedBoard = hasPackedBoardPositions(posByInst);
+        List<Integer> deployed = new ArrayList<>();
         if (seat >= 1 && seat <= 4) {
             ev.positions.put(seat, posByInst);
+            ev.posMeta.put(seat, posMetaByInst);
             ev.pieceIds.put(seat, pieceByInst != null ? pieceByInst : Collections.<Integer, Integer>emptyMap());
+            ev.pieceEquipsBySeat.put(seat, pieceEquipsByInst != null ? pieceEquipsByInst : Collections.<Integer, List<Integer>>emptyMap());
+            ev.equipInstToIdentBySeat.put(seat, equipIdentByInst);
             List<SeatPiece> deployedPieces = new ArrayList<>();
             List<SeatPiece> benchPieces = new ArrayList<>();
             for (int i = 0; i < pieceOrder.size(); i++) {
@@ -788,7 +882,8 @@ final class StrongholdWireDecoder {
                 }
                 SeatPiece sp = new SeatPiece(cid, attachedIdents);
                 Integer posVal = posByInst.get(inst);
-                if (posVal != null && posVal >= 0) {
+                if (isDeployedPosition(posVal, hasPackedBoard)) {
+                    deployed.add(cid);
                     deployedPieces.add(sp);
                 } else {
                     benchPieces.add(sp);
@@ -799,7 +894,7 @@ final class StrongholdWireDecoder {
             ev.deployedPiecesBySeat.put(seat, deployedPieces);
             ev.benchPiecesBySeat.put(seat, benchPieces);
         }
-        // 7-byte server bond records: b0=active, b1..b2(>H)=stacks, b3..b4=reserved, b5=identifier(1..26), b6=opCount
+        // 7-byte server bond records: b0=active, b1..b2(>H)=baseStacks, b3..b4(>H)=tempStacks, b5=identifier(1..26), b6=opCount
         storeBonds(ev, seat, readWireBonds(r));
         // _PREPARATION_BEFORE_ENEMIES[-2:] = (('list', (('list', _SP_PREPARE_SLOT), 'str')), 1)
         int outer = r.count();
@@ -825,7 +920,10 @@ final class StrongholdWireDecoder {
             r.skipFixedList(4);
         }
         skipSpecialEffects(r);
-        r.skipStr(); // skill_id
+        String skillId = r.str();
+        if (seat >= 1 && seat <= 4 && !skillId.isEmpty()) {
+            ev.skillIdBySeat.put(seat, skillId);
+        }
         r.skip(13);
     }
 
@@ -858,7 +956,7 @@ final class StrongholdWireDecoder {
             int id = r.u8(), ops = r.u8();
             if (raw != null) raw.add(String.format(java.util.Locale.ROOT, "%02x%04x%04x%02x%02x", activeFlag, base, temp, id, ops));
             if (id >= 1 && id < BOND_IDENT_TO_ID.length && (active || stacks > 0 || ops > 0))
-                bonds.add(new WireBond(BOND_IDENT_TO_ID[id], Math.min(999, stacks), ops, active));
+                bonds.add(new WireBond(BOND_IDENT_TO_ID[id], Math.min(999, base), Math.min(999, temp), Math.min(999, stacks), ops, active));
         }
         return bonds;
     }
@@ -934,7 +1032,7 @@ final class StrongholdWireDecoder {
         for (int i = 0; i < killCnt; i++) {
             int killer = r.u8();
             EscapedEnemy ee = parseEscapedEnemy(r);
-            ev.helpKills.add(new HelpKill(ee.instanceId, ee.isToken, killer, ee.owner, ee.enemyId, r.i32(), r.u8()));
+            ev.helpKills.add(new HelpKill(ee.instanceId, ee.isToken, killer, ee.owner, ee.enemyId, r.i32(), r.u8(), ee.isSpecial));
         }
         return ev;
     }

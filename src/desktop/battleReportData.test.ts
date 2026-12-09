@@ -2299,3 +2299,121 @@ test('Phase 2 10Hz boss_live_hp + 2v2 dual half-field attribution: 4-alive lock,
   assert.match(liveHpTeleHtml, /剩余生命 <b>1,000万<\/b>/, '10Hz bossLiveHp must drive remaining HP directly');
   assert.doesNotMatch(liveHpTeleHtml, /非实时剩余血量/);
 });
+
+test('3.1.2: readBattleReport parses stageId, selfOperatorPeaks, assistKillsByOperator, roundLineups and renders MidgameGrowthAndAssistPanel Top 3', async () => {
+  const { decodePiecePosition, mapStageIdToBattlefieldId } = await import('./battleReportData');
+  const {
+    MidgameGrowthAndAssistPanel,
+    aggregateAssistRescues,
+    aggregateSelfMidgameGrowth,
+  } = await import('./BattleReportPanels');
+
+  assert.equal(mapStageIdToBattlefieldId('act3autochess_m05'), 'bf-05');
+  assert.equal(mapStageIdToBattlefieldId('act3autochess_m12'), 'bf-12');
+  assert.deepEqual(decodePiecePosition((2 << 16) | 5, [0, 1]), {
+    x: 3, y: 3, dir: 'up', isDevice: false, rawEncoded: true,
+  });
+  assert.deepEqual(decodePiecePosition((3 << 16) | 6, [3, 3]), {
+    x: 4, y: 2, dir: 'left', isDevice: true, rawEncoded: true,
+  });
+  // Summoner/tactician operators (e.g. Vigil / Mon3tr) carry posMeta[1] === 3 but char_* / chess_char_* MUST stay isDevice=false
+  assert.deepEqual(decodePiecePosition((3 << 16) | 6, [3, 3], { charId: 'char_4179_monstr', chessId: 'chess_char_5_20_b' }), {
+    x: 4, y: 2, dir: 'left', isDevice: false, rawEncoded: true,
+  });
+  assert.deepEqual(decodePiecePosition((3 << 16) | 6, [1, 0], { charId: 'trap_1040_acarm040', itemType: 'EQUIP' }), {
+    x: 4, y: 2, dir: 'right', isDevice: true, rawEncoded: true,
+  });
+  assert.deepEqual(decodePiecePosition(24, [1, 1]), {
+    x: 4, y: 2, dir: 'right', isDevice: false, rawEncoded: false,
+  });
+
+  const parsed = readBattleReport({
+    capture: { match: 940, round: 13, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss', stage_id: 'act3autochess_m05' },
+    players: { 1: '本机一号', 2: '队友二号', 3: '队友三号', 4: '队友四号' },
+    self_operator_peaks: [
+      { char_id: 'char_4009_irene', name: '艾丽妮', peak_atk: 6120, peak_atk_speed: 180, peak_round: 12, series: [[3, 1800, 100], [8, 3900, 140], [12, 6120, 180]] },
+      { char_id: 'char_4065_judge', name: '斥罪', peak_atk: 3420, peak_atk_speed: 120, peak_round: 11, series: [[5, 2100, 100], [11, 3420, 120]] },
+      { char_id: 'char_400_weedy', name: '温蒂', peak_atk: 2680, peak_atk_speed: 110, peak_round: 10, series: [[4, 1500, 100], [10, 2680, 110]] },
+      { char_id: 'char_237_gravel', name: '砾', peak_atk: 1180, peak_atk_speed: 100, peak_round: 6, series: [[2, 900, 100], [6, 1180, 100]] },
+    ],
+    round_lineups: {
+      10: {
+        1: {
+          shop_level: 5,
+          deployed: [
+            { name: '艾丽妮', char_id: 'char_4009_irene', tier: 5, is_golden: true, position: (3 << 16) | 4, pos_meta: [1, 1], equip_names: ['炎国短刀'] },
+          ],
+          bench: ['砾'],
+          active_bonds: [{ bond_id: 'siracusaShip', name: '叙拉古', count: 6, stacks: 185, active: true }],
+        },
+      },
+    },
+    lineups: {
+      1: {
+        round: 13,
+        shop_level: 5,
+        deployed: [
+          { inst_id: 1, char_id: 'char_4009_irene', name: '艾丽妮', tier: 5, is_golden: true, skill_index: 3, uniequip_id: 'uniequip_002_irene' },
+        ],
+        bench: [],
+        equips: [],
+        shop_goods: [],
+        squad: [],
+      },
+    },
+    rounds: {
+      8: {
+        phase: 'settle',
+        self_leaks: 0,
+        self_kills_by_operator: { char_4009_irene: 14, char_4065_judge: 9, char_400_weedy: 6, char_237_gravel: 2 },
+        assist_kills_by_operator: [
+          { seat: 4, name: '贝洛内', char_id: 'char_4145_belone', is_golden: true, kills: 7, elite_kills: 2, victim_seats: [1] },
+        ],
+      },
+      11: {
+        phase: 'settle',
+        self_leaks: 0,
+        self_kills_by_operator: [{ char_id: 'char_4009_irene', operator_name: '艾丽妮', kills: 8 }],
+        assist_kills_by_operator: [
+          { seat: 4, name: '贝洛内', char_id: 'char_4145_belone', is_golden: true, kills: 4, elite_kills: 2, victim_seats: [3] },
+          { seat: 2, name: '维什戴尔', char_id: 'char_1035_wisdel', is_golden: false, kills: 5, elite_kills: 1, victim_seats: [1] },
+        ],
+      },
+    },
+  });
+
+  assert.equal(parsed.stageId, 'act3autochess_m05');
+  assert.equal(parsed.selfOperatorPeaks?.length, 4);
+  assert.equal(parsed.roundLineups?.[10]?.[1]?.shopLevel, 5);
+  assert.deepEqual(parsed.roundLineups?.[10]?.[1]?.deployed[0].equipNames, ['炎国短刀']);
+
+  const growth = aggregateSelfMidgameGrowth(parsed);
+  assert.equal(growth.length, 4);
+  assert.equal(growth[0].name, '艾丽妮');
+  assert.equal(growth[0].totalKills, 22);
+  assert.equal(growth[0].peakAtk, 6120);
+  assert.equal(growth[0].skillIndex, 3);
+  assert.equal(growth[0].uniequipId, 'uniequip_002_irene');
+
+  const rescues = aggregateAssistRescues(parsed);
+  assert.equal(rescues.length, 2);
+  assert.equal(rescues[0].seat, 4);
+  assert.equal(rescues[0].kills, 11);
+  assert.equal(rescues[0].eliteKills, 4);
+  assert.deepEqual(rescues[0].victimSeats, [1, 3]);
+
+  const panelHtml = renderToStaticMarkup(createElement(MidgameGrowthAndAssistPanel, { report: parsed }));
+  assert.match(panelHtml, /R1-R13 道中养成巅峰与防守战功/);
+  assert.match(panelHtml, /\[本机实测\]/);
+  assert.match(panelHtml, /\[四席同屏可见\]/);
+  assert.match(panelHtml, /S3·Y模/);
+  assert.match(panelHtml, /巅峰 ATK 6,120 · ASPD 180/);
+  assert.match(panelHtml, /道中 22 杀/);
+  assert.match(panelHtml, /展开全部 4 名/);
+  assert.match(panelHtml, /4席 · 贝洛内★/);
+  assert.match(panelHtml, /替 1席\/3席 兜底斩杀漏怪（含高危 4）/);
+  assert.match(panelHtml, /协防 11 杀/);
+  // Default Top 3 hides #4 (砾) until expanded
+  assert.doesNotMatch(panelHtml, />砾</);
+});

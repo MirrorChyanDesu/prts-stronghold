@@ -122,13 +122,19 @@ function playerTable(r: ReportSummary, opSlots: Map<string, number>, opCount: nu
     const deployedShown = p.deployed?.length ?? 0;
     const deployedTotal = Math.max(deployedShown, p.deployedTotal ?? 0);
     const overflowCount = Math.max(0, deployedTotal - deployedShown);
+    const hasRichLoadout = p.deployed.some(u => Boolean(u.loadoutDetail));
     const lineupHtml = deployedShown
-      ? `<div class="player-lineup">${p.deployed.map(u => operatorIconHtml(u.name, opSlots, opCount, 'is-sm', u.isGolden)).join('')}${overflowCount > 0 ? `<span class="op-overflow" title="另有 ${overflowCount} 名在场干员（共 ${deployedTotal} 人）">+${overflowCount}</span>` : ''}</div>`
+      ? hasRichLoadout
+        ? `<div class="player-lineup is-detailed">${p.deployed.map(u => `<span class="op-loadout-chip${u.isGolden ? ' is-gold' : ''}">${operatorIconHtml(u.name, opSlots, opCount, 'is-sm', u.isGolden)}<span class="op-loadout-txt">${html(u.summaryText)}</span></span>`).join('')}${overflowCount > 0 ? `<span class="op-overflow" title="另有 ${overflowCount} 名在场干员（共 ${deployedTotal} 人）">+${overflowCount}</span>` : ''}</div>`
+        : `<div class="player-lineup">${p.deployed.map(u => operatorIconHtml(u.name, opSlots, opCount, 'is-sm', u.isGolden)).join('')}${overflowCount > 0 ? `<span class="op-overflow" title="另有 ${overflowCount} 名在场干员（共 ${deployedTotal} 人）">+${overflowCount}</span>` : ''}</div>`
+      : '';
+    const bondsHtml = p.covenants?.length
+      ? `<div class="player-bonds">${p.covenants.map(b => `<span class="bond-chip" data-active="${b.active}" data-tier="${b.tierTone}" title="${html(b.title)}">${html(b.label)}</span>`).join('')}</div>`
       : '';
     const ratioBar = p.cleanPct !== null
       ? `<span class="mini-bar" aria-hidden="true"><i style="width:${Math.min(100, p.cleanPct).toFixed(1)}%"></i></span>`
       : '';
-    return `<tr data-seat="${p.seat}"${p.self ? ' data-self="true"' : ''}${p.eliminatedRound !== undefined ? ' data-elim="true"' : ''}><th scope="row"><div class="identity"><span class="seat-index">${p.seat}号</span><bdi title="${html(p.name)}">${html(p.name)}</bdi>${p.self ? '<small class="self-mark">我</small>' : ''}${p.eliminatedRound !== undefined ? `<small class="elim-mark">R${p.eliminatedRound}阵亡</small>` : ''}${p.top ? `<small class="top-mark">${html(p.top)}</small>` : ''}</div>${metaParts.length || lineupHtml ? `<div class="identity-sub">${lineupHtml}${metaParts.length ? `<span class="identity-meta">${html(metaParts.join(' · '))}</span>` : ''}</div>` : ''}</th>
+    return `<tr data-seat="${p.seat}"${p.self ? ' data-self="true"' : ''}${p.eliminatedRound !== undefined ? ' data-elim="true"' : ''}><th scope="row"><div class="identity"><span class="seat-index">${p.seat}号</span><bdi title="${html(p.name)}">${html(p.name)}</bdi>${p.self ? '<small class="self-mark">我</small>' : ''}${p.eliminatedRound !== undefined ? `<small class="elim-mark">R${p.eliminatedRound}阵亡</small>` : ''}${p.top ? `<small class="top-mark">${html(p.top)}</small>` : ''}</div>${metaParts.length || lineupHtml || bondsHtml ? `<div class="identity-sub">${bondsHtml}${lineupHtml}${metaParts.length ? `<span class="identity-meta">${html(metaParts.join(' · '))}</span>` : ''}</div>` : ''}</th>
 <td>${leakValue(p.leaks)}</td><td>${exportCount(p.helps)}</td><td><div class="ratio-cell"><span>${html(p.cleanRatio).replace(/（\d+\/\d+）$/, '<wbr><span class="ratio-base">$&</span>')}</span>${ratioBar}</div></td>${showBoss ? `<td>${html(formatBossDamageMetric(p.boss, p.bossLowerBound))}</td>` : ''}</tr>`;
   }).join('')}</tbody></table>`;
 }

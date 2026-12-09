@@ -1154,3 +1154,68 @@ test('Phase 1 & 2 export parity: offline HTML matches live BossDamage 100% on 2v
   assert.equal(midFloorSum.bosses[0].hpBar?.headerRightText, '已削血 19.9% · 剩余 80.1%');
   assert.equal(midFloorSum.bosses[0].hpBar?.remainPctText, '80.1');
 });
+
+test('3.1.2: offline export summary and HTML include skill/module/equip loadout chips and covenant opCount + stacks', () => {
+  const richExportSum = summary({
+    capture: { match: 970, round: 14, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss', stage_id: 'act3autochess_m05' },
+    players: { 1: '本机导出席', 2: '队友二号', 3: '队友三号', 4: '队友四号' },
+    rounds: {
+      10: { phase: 'settle', leaks_status: 'reported', leaks: { 1: 0, 2: 0, 3: 0, 4: 0 }, self_leaks: 0 },
+    },
+    lineups: {
+      1: {
+        round: 14,
+        shop_level: 6,
+        strategist: '维什戴尔',
+        piece_count: 2,
+        deployed_count: 2,
+        deployed: [
+          {
+            inst_id: 1,
+            char_id: 'char_4009_irene',
+            name: '艾丽妮',
+            tier: 5,
+            is_golden: true,
+            skill_index: 3,
+            uniequip_id: 'uniequip_002_irene',
+            equip_ids: [701],
+          },
+          {
+            inst_id: 2,
+            char_id: 'char_4065_judge',
+            name: '斥罪',
+            tier: 5,
+            is_golden: false,
+            skill_index: 2,
+            uniequip_id: 'uniequip_002_judge',
+            equip_ids: [],
+          },
+        ],
+        bench: [],
+        equips: [
+          { inst_id: 701, identifier: 1, chess_id: '', trap_id: 'trap_1040_acarm040', name: '伊比利亚骨刺刀', tier: 5, is_golden: true, item_type: 'EQUIP' },
+        ],
+        shop_goods: [],
+        squad: [],
+        active_bonds: [
+          { bond_id: 'siracusaShip', count: 6, base_stacks: 140, temp_stacks: 45, stacks: 185, active: true },
+        ],
+      },
+    },
+  }, false);
+
+  const p1 = richExportSum.players[0];
+  assert.equal(p1.deployed[0].summaryText, '艾丽妮★ [S3·Y模 | 伊比利亚骨刺刀★]');
+  assert.equal(p1.deployed[1].summaryText, '斥罪 [S2·X模]');
+  assert.equal(p1.covenants[0].label, '叙拉古 185层');
+  assert.equal(p1.covenants[0].opCount, 6);
+  assert.equal(p1.covenants[0].stacks, 185);
+
+  const exportedHtml = renderBattleReportHtml(richExportSum, css, STRONGHOLD_REPORT_BRAND);
+  assert.match(exportedHtml, /艾丽妮★ \[S3·Y模 \| 伊比利亚骨刺刀★\]/);
+  assert.match(exportedHtml, /斥罪 \[S2·X模\]/);
+  assert.match(exportedHtml, /叙拉古 185层/);
+  assert.match(exportedHtml, /class="bond-chip"/);
+  assert.match(exportedHtml, /class="op-loadout-chip is-gold"/);
+});
