@@ -5,6 +5,7 @@ import type { CompPhase, MetaCompGuide } from '../data/strongholdData';
 import { readBattleReport } from './battleReportData';
 import {
   buildCompGuideTacticalBrief,
+  computeFittingLoadoutCount,
   filterSupplementalEquipmentTips,
   isRedundantEquipmentTip,
   type BuildCompGuideBriefInput,
@@ -124,7 +125,7 @@ test('无阶段时保留终局建议与策士提示', () => {
   assert.deepEqual(buildCompGuideTacticalBrief(request), {
     covenantChips: [], actionBullets: [], allActionBullets: [], hasMoreActions: false,
     transitionCard: { kind: 'endgame', pivotAdvice: '转型建议', benchFlexOps: [], livePoolWatch: [], bossRoundTip: '策士提示' },
-    featuredLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
+    featuredLoadouts: [], allFeaturedLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
     prepWarnings: [], matchedTransferRecipeIds: [],
     bannedStageOperators: [], bannedStageOperatorsSummary: '',
   });
@@ -155,6 +156,7 @@ test('长攻略限制条数，优先基础装备并消耗完整装备名', () =>
   assert.equal(brief.transitionCard.incomingOps[0].tier, '5');
   assert.equal(brief.transitionCard.overflowIncomingCount, 3);
   assert.equal(brief.featuredLoadouts.length, 4);
+  assert.equal(brief.allFeaturedLoadouts.length, 7);
   assert.equal(brief.equipmentBullets.length, 5);
   assert.equal(brief.totalEquipmentTipsCount, 10);
   request.comp.equipmentTips = [];
@@ -287,4 +289,17 @@ test('prepWarnings 从多句长段落中精准抽取核心避坑/错题本警示
     '千万别提前卖掉整备区奇迹干员。',
     '【避坑】不要在三本空刷搜五费卡',
   ]);
+});
+
+test('computeFittingLoadoutCount 仅在真实超出视口高度时预留底部按钮并隐藏后续配装', () => {
+  // 4 rows × 36px + 3 × 6px = 162px -> fits completely in 180px (0 hidden)
+  assert.equal(computeFittingLoadoutCount([36, 36, 36, 36], 180, 6, 28), 4);
+  // Exact boundary 162px -> still fits all 4
+  assert.equal(computeFittingLoadoutCount([36, 36, 36, 36], 162, 6, 28), 4);
+  // 160px < 162px -> reserve 28px -> budget 132px -> 3 rows need 120px <= 132px -> show 3, hide 1
+  assert.equal(computeFittingLoadoutCount([36, 36, 36, 36], 160, 6, 28), 3);
+  // 9 rows in 280px -> reserve 28px -> budget 252px -> 6 rows need 6*36 + 5*6 = 246px <= 252px -> show 6, hide 3
+  assert.equal(computeFittingLoadoutCount(Array(9).fill(36), 280, 6, 28), 6);
+  // Extreme cramped height still keeps at least 1 row
+  assert.equal(computeFittingLoadoutCount([40, 40], 20, 6, 28), 1);
 });

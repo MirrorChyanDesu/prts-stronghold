@@ -17,7 +17,7 @@
   --rp-accent-1:#ffe600; --rp-accent-2:#00e5ff; --rp-accent-3:#10e896; --rp-slash:#00e5ff; --rp-text:#eef2f7;
   --rp-seat-1:#00e5ff; --rp-seat-2:#10e896; --rp-seat-3:#ff6b4a; --rp-seat-4:#a855f7; --rp-seat-self:#ffe600;
 }
-.d-report-shell { container:report / inline-size; width:min(100%,1440px); min-height:100%; margin:0 auto; }
+.d-report-shell { container:report / inline-size; width:100%; min-height:100%; margin:0; }
 
 /* 4-Theme Token Bridge for Standalone Report / DeckPool Embeds (MuMu Drawer, Wireless Second Screen, PC Full & Lite) */
 html[data-theme="endfield"],
@@ -686,6 +686,13 @@ html[data-font-scale="xl"] .d-report-seat-cards > div { padding:7px 9px; }
 .d-hud-scroll::-webkit-scrollbar-thumb { background:#334155; border-radius:2px; }
 .d-hud-scroll::-webkit-scrollbar-thumb:hover { background:#64748b; }
 
+@container report (min-width:1560px) {
+  .d-boss-charts-grid { grid-template-columns:clamp(420px, 33%, 540px) minmax(0, 1fr); gap:12px; }
+  .d-boss-op-row, .d-boss-axis-scale { grid-template-columns:2.1em 24px minmax(8em, 12em) minmax(80px, 1fr) 5.6em; }
+  .d-tele-charts-grid { grid-template-columns:minmax(0, 1fr) clamp(380px, 32%, 520px); gap:10px; }
+  .d-spawn-rounds { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+  .d-pool-grid { max-height:clamp(360px, 48vh, 580px); }
+}
 @container report (max-width:1140px) {
   .d-report-context { gap:8px; padding-inline:12px; }
   .d-dark-select.d-match-select { flex:0 1 150px; min-width:112px; max-width:176px; }

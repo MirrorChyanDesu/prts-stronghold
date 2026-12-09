@@ -534,7 +534,7 @@ export const MobileGuide = memo(function MobileGuide({
                     item.kind === 'transfer' ? (
                       <div key={item.id} className="m-ov-loadout-row is-transfer">
                         <div className="m-ov-formula">
-                          <TransferEquipmentSvg itemKey="变形同构体" tier="VI" size={22} />
+                          <TransferEquipmentSvg itemKey="变形同构体" size={22} />
                           <span className="m-ov-formula-op">+</span>
                           {item.baseTrapId
                             ? <EquipIcon trapId={item.baseTrapId} name={item.baseEquipName} size={22} />

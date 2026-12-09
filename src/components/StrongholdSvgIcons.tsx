@@ -797,6 +797,7 @@ export const TransferEquipmentSvg: React.FC<TransferEquipmentSvgProps> = ({
     }
   };
 
+  const showTierBadge = Boolean(tier && itemKey !== '变形同构体');
   const badgeStyle =
     (tier && ITEM_TIER_BADGE_COLORS[tier]) ||
     'bg-slate-800 text-slate-200 border-slate-600';
@@ -818,8 +819,8 @@ export const TransferEquipmentSvg: React.FC<TransferEquipmentSvgProps> = ({
         </svg>
       </div>
 
-      {/* Top-Right Roman Numeral Tier Badge (Exact match to infographics) */}
-      {tier && (
+      {/* Top-Right Roman Numeral Tier Badge (omitted for 变形同构体 catalyst orb) */}
+      {showTierBadge && (
         <span
           className={`absolute z-10 text-[10px] font-mono-tabular font-extrabold border shadow ${badgeStyle} ${
             compact

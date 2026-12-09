@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Search, Share2, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { ALL_CORE_COVENANT_NAMES, TRANSFER_ITEM_RECIPES, type MetaCompGuide, type TransferItemRecipe } from '../data/strongholdData';
 import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonCatalog';
@@ -18,7 +18,7 @@ import { prefetchCompComments, type PlazaSession } from '../shared/plazaApi';
 import { createPreferredShareCode } from '../shared/lineupShareCode';
 import { ESCAPE_PRIORITY, hasBlockingEscapeLayer, useEscapeLayer } from '../shared/escapeStack';
 import type { BattleReport } from './battleReportData';
-import { buildCompGuideTransitionCard, buildStaticCompGuideTacticalBrief } from './compGuideTacticalBrief';
+import { buildCompGuideTransitionCard, buildStaticCompGuideTacticalBrief, computeFittingLoadoutCount } from './compGuideTacticalBrief';
 import { metaCompGuideToWorkshopLineup, type WorkshopFormation } from './lineupWorkshopModel';
 import { getConfiguredWorkshopMaps, WorkshopMapPreview } from './WorkshopMapPreview';
 import { useResolvedLineupImage } from './lineupImageStore';
@@ -90,7 +90,7 @@ function TransferRecipeModalCard({ recipe: r, matched }: { recipe: TransferItemR
         </div>
       </div>
       <div className="d-transfer-modal-formula">
-        <TransferEquipmentSvg itemKey="变形同构体" tier="VI" size={34} />
+        <TransferEquipmentSvg itemKey="变形同构体" size={34} />
         <span className="d-formula-op">+</span>
         <span className="d-transfer-modal-part">
           <TransferEquipmentSvg itemKey={r.baseEquipmentName} tier={r.equipmentTier} size={34} />
@@ -152,7 +152,6 @@ interface Props {
 
 export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = true, comp, evaluations, evaluation: precomputedEvaluation, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '全局思路', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange, shopOverlay, isPreviewMode = false }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
-  const [showAllActions, setShowAllActions] = useState(false);
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
   const [dialog, setDialog] = useState<'strategy' | 'equipment' | 'transfers' | 'mapPositions' | null>(null);
@@ -223,9 +222,63 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
     const parts = rawName.split('/').map(s => normalizeBanOperatorName(s)).filter(Boolean);
     return parts.length > 0 && parts.every(p => bannedOpNormSet.has(p));
   };
-  const visibleActionBullets = showAllActions ? brief.allActionBullets : brief.allActionBullets.slice(0, 2);
-  const shownLoadouts = brief.featuredLoadouts.slice(0, 2);
-  const extraLoadoutsCount = Math.max(0, brief.featuredLoadouts.length - 2);
+  const allLoadouts = brief.allFeaturedLoadouts;
+  const loadoutViewportRef = useRef<HTMLDivElement>(null);
+  const loadoutFooterRef = useRef<HTMLDivElement>(null);
+  const [visibleLoadoutCount, setVisibleLoadoutCount] = useState<number>(() => allLoadouts.length);
+  const extraLoadoutsCount = Math.max(0, allLoadouts.length - visibleLoadoutCount);
+  const loadoutListSignature = useMemo(
+    () => allLoadouts.map(item => (item.kind === 'transfer' ? `t:${item.id}` : `e:${item.trapId || item.name}`)).join('|'),
+    [allLoadouts],
+  );
+  const remeasureLoadouts = useCallback(() => {
+    const vp = loadoutViewportRef.current;
+    if (!vp || allLoadouts.length === 0) {
+      setVisibleLoadoutCount(allLoadouts.length);
+      return;
+    }
+    const vpHeight = vp.clientHeight;
+    if (vpHeight <= 0) return;
+    const footerEl = loadoutFooterRef.current;
+    const cardGap = 7;
+    const footerContrib = footerEl ? footerEl.offsetHeight + cardGap : 0;
+    const fullAvailHeight = vpHeight + footerContrib;
+    const style = window.getComputedStyle(vp);
+    const gapPx = Number.parseFloat(style.rowGap || style.gap || '6') || 6;
+    const footerReservePx = footerEl ? footerEl.offsetHeight + cardGap : 28;
+    vp.classList.add('is-measuring');
+    const rows = Array.from(vp.querySelectorAll<HTMLElement>(':scope > .d-brief-loadout-row'));
+    const heights = rows.map(r => r.getBoundingClientRect().height);
+    vp.classList.remove('is-measuring');
+    if (heights.length === 0 || heights.every(h => h <= 0)) return;
+    const next = computeFittingLoadoutCount(heights, fullAvailHeight, gapPx, footerReservePx);
+    setVisibleLoadoutCount(prev => (prev === next ? prev : next));
+  }, [allLoadouts.length]);
+  useLayoutEffect(() => {
+    setVisibleLoadoutCount(allLoadouts.length);
+  }, [allLoadouts.length, comp.id, phaseIndex, loadoutListSignature]);
+  useLayoutEffect(() => {
+    if (!active || typeof window === 'undefined') return;
+    remeasureLoadouts();
+    const vp = loadoutViewportRef.current;
+    if (!vp) return;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => remeasureLoadouts()) : null;
+    ro?.observe(vp);
+    if (vp.parentElement) ro?.observe(vp.parentElement);
+    const mo = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(() => remeasureLoadouts())
+      : null;
+    mo?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-font-scale'] });
+    return () => {
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }, [active, remeasureLoadouts, loadoutListSignature, phase.fieldOperators.length, brief.prepWarnings.length]);
+  const openOverflowLoadoutsDialog = useCallback(() => {
+    const hiddenItems = allLoadouts.slice(visibleLoadoutCount);
+    const hasNonTransfer = hiddenItems.some(item => item.kind !== 'transfer');
+    setDialog(hasNonTransfer ? 'equipment' : 'transfers');
+  }, [allLoadouts, visibleLoadoutCount]);
   const isLocalCommentsOnly = comp.sourceKind === 'custom' && !comp.cloudCompId;
   const unitTiers = useMemo(() => {
     const map = new Map<string, string>();
@@ -238,7 +291,6 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
   }, [comp.phases]);
   useEffect(() => {
     setPhaseOverride(null);
-    setShowAllActions(false);
     setDialog(null);
     setOperator(null);
     setSwitcherOpen(false);
@@ -273,9 +325,6 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
       confirmUnpublishTimerRef.current = null;
     }
   }, [active]);
-  useEffect(() => {
-    setShowAllActions(false);
-  }, [comp.id, phaseIndex]);
   useEffect(() => () => {
     if (shareTimerRef.current !== null) {
       window.clearTimeout(shareTimerRef.current);
@@ -683,26 +732,17 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                     )}
                   </div>
                 </div>
-                {visibleActionBullets.length > 0 ? (
-                  <>
+                <div className="d-brief-ops-scroll">
+                  {brief.allActionBullets.length > 0 ? (
                     <ul className="d-key-actions">
-                      {visibleActionBullets.map((line, index) => (
+                      {brief.allActionBullets.map((line, index) => (
                         <li key={index}><DerivedText text={cleanMd(line)} /></li>
                       ))}
                     </ul>
-                    {brief.allActionBullets.length > 2 && (
-                      <button
-                        type="button"
-                        className="d-text-button d-brief-fold-btn"
-                        onClick={() => setShowAllActions(v => !v)}
-                      >
-                        {showAllActions ? '收起多余要点' : `展开全部 ${brief.allActionBullets.length} 条`}
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <p className="d-brief-empty-note">按当前推荐本数平稳搜牌过渡</p>
-                )}
+                  ) : (
+                    <p className="d-brief-empty-note">按当前推荐本数平稳搜牌过渡</p>
+                  )}
+                </div>
                 {brief.transitionCard.kind === 'next-phase' ? (() => {
                   const tc = brief.transitionCard;
                   const shownIncoming = tc.incomingOps.slice(0, 4);
@@ -806,75 +846,88 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                     )}
                   </div>
                 </div>
-                {shownLoadouts.length > 0 ? (
-                  <div className="d-brief-loadout-list">
-                    {shownLoadouts.map(item => item.kind === 'transfer' ? (
-                      <div
-                        key={item.id}
-                        className="d-brief-loadout-row is-transfer"
-                        title={`变形同构体 + ${item.baseEquipName}（${item.equipTier}阶）→ ${item.targetCovenant}转 · 推荐给：${item.recipients.join(' / ')}${item.freeSources.length ? ` · 抓${item.freeSources.join('/')}白送` : ''}`}
-                      >
-                        <div className="d-brief-formula-row">
-                          <TransferEquipmentSvg itemKey="变形同构体" tier="VI" size={22} />
-                          <span className="d-formula-op">+</span>
-                          {item.baseTrapId
-                            ? <EquipIcon trapId={item.baseTrapId} name={item.baseEquipName} size={22} />
-                            : <TransferEquipmentSvg itemKey={item.baseEquipName} tier={item.equipTier as 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI'} size={22} />}
-                          <span className="d-formula-op">→</span>
-                          <span className="d-formula-cov">
-                            <CovenantEmblemSvg name={item.targetCovenant} size={13} />
-                            {item.targetCovenant}转
-                          </span>
-                        </div>
-                        <span className="d-brief-loadout-desc">
-                          给 {item.recipients.slice(0, 2).join('/')}
-                          {item.freeSources.length ? ` · ${item.freeSources[0]}送` : ''}
-                        </span>
-                      </div>
-                    ) : (
-                      <div
-                        key={item.trapId || item.name}
-                        className="d-brief-loadout-row is-equip"
-                        title={`${item.name}（${item.tier}阶）${item.holderOp ? `给 ${item.holderOp}` : ''}${item.summary ? ` · ${item.summary}` : ''}`}
-                      >
-                        <div className="d-brief-equip-badge">
-                          <EquipIcon trapId={item.trapId} name={item.name} size={24} />
-                          <strong>{item.name}</strong>
-                          <span className="d-brief-eq-tier">{item.tier}阶</span>
-                        </div>
-                        <span className="d-brief-loadout-desc">
-                          {item.holderOp ? `给 ${item.holderOp}` : item.summary}
-                        </span>
-                      </div>
-                    ))}
+                {allLoadouts.length > 0 ? (
+                  <>
+                    <div className="d-brief-loadout-list d-brief-loadout-viewport" ref={loadoutViewportRef}>
+                      {allLoadouts.map((item, idx) => {
+                        const isHidden = idx >= visibleLoadoutCount;
+                        return item.kind === 'transfer' ? (
+                          <div
+                            key={item.id}
+                            className={`d-brief-loadout-row is-transfer${isHidden ? ' is-overflow-hidden' : ''}`}
+                            aria-hidden={isHidden || undefined}
+                            title={`变形同构体 + ${item.baseEquipName}（${item.equipTier}阶）→ ${item.targetCovenant}转 · 推荐给：${item.recipients.join(' / ')}${item.freeSources.length ? ` · 抓${item.freeSources.join('/')}白送` : ''}`}
+                          >
+                            <div className="d-brief-formula-row">
+                              <TransferEquipmentSvg itemKey="变形同构体" size={22} />
+                              <span className="d-formula-op">+</span>
+                              {item.baseTrapId
+                                ? <EquipIcon trapId={item.baseTrapId} name={item.baseEquipName} size={22} />
+                                : <TransferEquipmentSvg itemKey={item.baseEquipName} tier={item.equipTier as 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI'} size={22} />}
+                              <span className="d-formula-op">→</span>
+                              <span className="d-formula-cov">
+                                <CovenantEmblemSvg name={item.targetCovenant} size={13} />
+                                {item.targetCovenant}转
+                              </span>
+                            </div>
+                            <span className="d-brief-loadout-desc">
+                              给 {item.recipients.slice(0, 2).join('/')}
+                              {item.freeSources.length ? ` · ${item.freeSources[0]}送` : ''}
+                            </span>
+                          </div>
+                        ) : (
+                          <div
+                            key={item.trapId || item.name}
+                            className={`d-brief-loadout-row is-equip${isHidden ? ' is-overflow-hidden' : ''}`}
+                            aria-hidden={isHidden || undefined}
+                            title={`${item.name}（${item.tier}阶）${item.holderOp ? `给 ${item.holderOp}` : ''}${item.summary ? ` · ${item.summary}` : ''}`}
+                          >
+                            <div className="d-brief-equip-badge">
+                              <EquipIcon trapId={item.trapId} name={item.name} size={24} />
+                              <strong>{item.name}</strong>
+                              <span className="d-brief-eq-tier">{item.tier}阶</span>
+                            </div>
+                            <span className="d-brief-loadout-desc">
+                              {item.holderOp ? `给 ${item.holderOp}` : item.summary}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
                     {extraLoadoutsCount > 0 && (
-                      <button
-                        type="button"
-                        className="d-brief-more-loadouts"
-                        onClick={() => setDialog('transfers')}
-                      >
-                        +其余 {extraLoadoutsCount} 项关联配装（点击查看）
-                      </button>
+                      <div className="d-brief-loadout-footer" ref={loadoutFooterRef}>
+                        <button
+                          type="button"
+                          className="d-brief-more-loadouts"
+                          onClick={openOverflowLoadoutsDialog}
+                        >
+                          +其余 {extraLoadoutsCount} 项关联配装（点击查看）
+                        </button>
+                      </div>
                     )}
-                  </div>
+                  </>
                 ) : brief.equipmentBullets.length > 0 ? (
-                  <ul className="d-key-actions d-brief-equip-bullets">
-                    {brief.equipmentBullets.slice(0, 2).map((tip, index) => (
-                      <li key={index} title={cleanMd(tip)}>
-                        <span className="d-brief-clamp-2"><EquipmentText text={tip} /></span>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="d-brief-ops-scroll">
+                    <ul className="d-key-actions d-brief-equip-bullets">
+                      {brief.equipmentBullets.map((tip, index) => (
+                        <li key={index} title={cleanMd(tip)}>
+                          <EquipmentText text={tip} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ) : (
-                  <p className="d-brief-empty-note">
-                    <EquipmentText text={loadoutSummary(comp)} />
-                    {onEditWorkshop && (
-                      <>
-                        {' '}
-                        <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊补充</button>
-                      </>
-                    )}
-                  </p>
+                  <div className="d-brief-ops-scroll">
+                    <p className="d-brief-empty-note">
+                      <EquipmentText text={loadoutSummary(comp)} />
+                      {onEditWorkshop && (
+                        <>
+                          {' '}
+                          <button type="button" className="d-text-button" onClick={onEditWorkshop}>去工坊补充</button>
+                        </>
+                      )}
+                    </p>
+                  </div>
                 )}
                 {brief.prepWarnings.length > 0 && (
                   <div className="d-brief-warnings" role="note" aria-label="局外整备与避坑提醒">
@@ -1155,6 +1208,55 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
       )}
       {dialog === 'equipment' && (
         <div className="d-equipment-list">
+          {allLoadouts.length > 0 && (
+            <section className="d-equipment-modal-loadouts" aria-label="本阵容全部关联配装">
+              <div className="d-transfers-section-head">
+                <h4>本阵容全部关联配装</h4>
+                <span className="d-transfers-match-badge">共 {allLoadouts.length} 项</span>
+              </div>
+              <div className="d-brief-loadout-list">
+                {allLoadouts.map(item => item.kind === 'transfer' ? (
+                  <div
+                    key={item.id}
+                    className="d-brief-loadout-row is-transfer"
+                    title={`变形同构体 + ${item.baseEquipName}（${item.equipTier}阶）→ ${item.targetCovenant}转`}
+                  >
+                    <div className="d-brief-formula-row">
+                      <TransferEquipmentSvg itemKey="变形同构体" size={22} />
+                      <span className="d-formula-op">+</span>
+                      {item.baseTrapId
+                        ? <EquipIcon trapId={item.baseTrapId} name={item.baseEquipName} size={22} />
+                        : <TransferEquipmentSvg itemKey={item.baseEquipName} tier={item.equipTier as 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI'} size={22} />}
+                      <span className="d-formula-op">→</span>
+                      <span className="d-formula-cov">
+                        <CovenantEmblemSvg name={item.targetCovenant} size={13} />
+                        {item.targetCovenant}转
+                      </span>
+                    </div>
+                    <span className="d-brief-loadout-desc">
+                      给 {item.recipients.slice(0, 2).join('/')}
+                      {item.freeSources.length ? ` · ${item.freeSources[0]}送` : ''}
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    key={item.trapId || item.name}
+                    className="d-brief-loadout-row is-equip"
+                    title={`${item.name}（${item.tier}阶）${item.holderOp ? `给 ${item.holderOp}` : ''}${item.summary ? ` · ${item.summary}` : ''}`}
+                  >
+                    <div className="d-brief-equip-badge">
+                      <EquipIcon trapId={item.trapId} name={item.name} size={24} />
+                      <strong>{item.name}</strong>
+                      <span className="d-brief-eq-tier">{item.tier}阶</span>
+                    </div>
+                    <span className="d-brief-loadout-desc">
+                      {item.holderOp ? `给 ${item.holderOp}` : item.summary}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           {comp.equipmentTips.length > 0 ? comp.equipmentTips.map((tip, index) => (
             <article key={index} className={isCorrection(tip) ? 'is-correction' : ''}>
               <div>{mentionedOperators(tip).slice(0, 2).map(name => <OperatorAvatar key={name} name={name} size="sm" />)}</div>

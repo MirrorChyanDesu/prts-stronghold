@@ -67,7 +67,7 @@ export const TransferItemsView: React.FC<TransferItemsViewProps> = ({
             </h1>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <div className="flex items-center gap-1.5">
-                <TransferEquipmentSvg itemKey="变形同构体" tier="VI" size={28} />
+                <TransferEquipmentSvg itemKey="变形同构体" size={28} />
                 <span className="text-[#ffe600] font-bold">变形同构体</span>
               </div>
               <span className="px-2 py-0.5 bg-[#0f2622] border border-[#34d39955] text-[#6ee7b7]">
@@ -156,7 +156,7 @@ export const TransferItemsView: React.FC<TransferItemsViewProps> = ({
 
                 <div className="grid grid-cols-[minmax(max-content,1fr)_auto_minmax(0,1.4fr)_auto_minmax(0,1fr)] items-start gap-x-1 text-center text-xs leading-4 font-semibold">
                   <div className="min-w-0 flex flex-col items-center gap-1">
-                    <TransferEquipmentSvg itemKey="变形同构体" tier="VI" size={RECIPE_ICON_SIZE} />
+                    <TransferEquipmentSvg itemKey="变形同构体" size={RECIPE_ICON_SIZE} />
                     <span className="max-w-full text-[#d1d5db]">变形同构体</span>
                   </div>
 

@@ -419,7 +419,7 @@ test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站�
   assert.doesNotMatch(withMapsHtml, /d-reference-panel is-empty/);
   assert.doesNotMatch(withImageAndMapsHtml, /d-reference-panel is-empty/);
 
-  // 极端多转职阵容（4 项转职配装）主屏仅渲染前 2 项并显示 "+其余 2 项关联配装"，且不再复述 equipmentBullets，被禁选盟约展示红色短签
+  // 多转职阵容（4 项转职配装）主屏全量渲染（由真实容器高度动态裁切溢出，不写死 2 项），砖石球去 VI 标，且本阶要点全部进独立可滚区、被禁选盟约展示红色短签
   const multiTransferComp = {
     ...META_COMPS[0],
     id: 'multi-transfer-test',
@@ -440,11 +440,14 @@ test('DesktopCompGuide streamlines redundant buttons, conditionally renders 站�
     comp: multiTransferComp,
     bans: { bannedCovenants: ['谢拉格'], bannedOperators: [] },
   }));
-  assert.equal((multiHtml.match(/class="d-brief-loadout-row/g) ?? []).length, 2);
-  assert.match(multiHtml, /\+其余 2 项关联配装（点击查看）/);
+  assert.equal((multiHtml.match(/class="d-brief-loadout-row/g) ?? []).length, 4);
+  assert.doesNotMatch(multiHtml, /\+其余 2 项关联配装（点击查看）/);
+  assert.doesNotMatch(multiHtml, />VI<\/span>/, '变形同构体（砖石球）不得渲染 VI 阶标');
   assert.doesNotMatch(multiHtml, /避免重复长列表占满屏幕/);
   assert.match(multiHtml, /class="d-brief-banned-tag"[^>]*>禁选：谢拉格<\/span>/);
-  assert.match(multiHtml, /展开全部 3 条/);
+  assert.match(multiHtml, /class="d-brief-ops-scroll"/);
+  assert.match(multiHtml, /要点3/);
+  assert.doesNotMatch(multiHtml, /展开全部 3 条/);
 });
 
 test('TacticalOperatorCard condenses multiline workshop notes to X技能 + <=10 char high-priority tag and preserves full note in title', () => {
@@ -504,4 +507,11 @@ test('CSS contract keeps PlanAPortrait visible outside .d-field-ops while preser
   assert.doesNotMatch(indexCss, /\.ak-operator-plan-a-portrait[^{]*\{[^}]*display\s*:\s*none/);
   assert.match(indexCss, /\.ak-operator-plan-a-portrait\s*\{[^}]*display\s*:\s*flex/);
   assert.match(desktopCss, /\.d-field-ops\s+\.ak-operator-plan-a-img\s*\{[^}]*max-width\s*:\s*none/);
+  assert.match(desktopCss, /\.d-tactical-brief\s*\{[^}]*flex:\s*1 1 auto/);
+  assert.match(desktopCss, /\.d-ref-inner\s*\{[^}]*width:\s*100%/);
+  const reportsCss = readFileSync(new URL('../desktop/battleReports.css', import.meta.url), 'utf8');
+  assert.match(reportsCss, /\.d-report-shell\s*\{[^}]*width:\s*100%/);
+  assert.match(reportsCss, /@container report \(min-width:\s*1560px\)/);
+  const liteCss = readFileSync(new URL('../desktop/telemetryLite.css', import.meta.url), 'utf8');
+  assert.match(liteCss, /\.lite-main-inner\s*\{[^}]*width:\s*100%/);
 });

@@ -76,6 +76,7 @@ export interface CompGuideTacticalBrief {
   hasMoreActions: boolean;
   transitionCard: GuideTransitionCard;
   featuredLoadouts: GuideFeaturedLoadoutItem[];
+  allFeaturedLoadouts: GuideFeaturedLoadoutItem[];
   equipmentBullets: string[];
   totalEquipmentTipsCount: number;
   isSynthesizedEquipmentFallback: boolean;
@@ -281,7 +282,12 @@ function loadouts(comp: MetaCompGuide, phase: Phase, catalog: SeasonCatalog) {
     equips.push({ kind: 'equip', trapId: eq.trapId, name, tier: eq.tier, category: eq.category,
       covenant: eq.covenant ?? '', holderOp, summary: eq.normalDesc.split(/[。；\n]/)[0].trim(), stageBound });
   }
-  return { featuredLoadouts: [...transfers, ...equips].sort(stageFirst).slice(0, 4), matchedTransferRecipeIds: transfers.map(t => t.id) };
+  const allFeaturedLoadouts = [...transfers, ...equips].sort(stageFirst);
+  return {
+    featuredLoadouts: allFeaturedLoadouts.slice(0, 4),
+    allFeaturedLoadouts,
+    matchedTransferRecipeIds: transfers.map(t => t.id),
+  };
 }
 
 /**
@@ -356,7 +362,7 @@ export function buildStaticCompGuideTacticalBrief(
     return {
       covenantChips: [], bannedStageOperators: [], bannedStageOperatorsSummary: '',
       actionBullets: [], allActionBullets: [], hasMoreActions: false,
-      featuredLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
+      featuredLoadouts: [], allFeaturedLoadouts: [], equipmentBullets: [], totalEquipmentTipsCount: 0, isSynthesizedEquipmentFallback: false,
       prepWarnings: [], matchedTransferRecipeIds: [],
     };
   }
@@ -402,4 +408,39 @@ export function buildCompGuideTacticalBrief(input: BuildCompGuideBriefInput): Co
     ...buildStaticCompGuideTacticalBrief(input),
     transitionCard: buildCompGuideTransitionCard(input),
   };
+}
+
+/**
+ * 计算在给定视口高度内能完整展示的核心配装条数：
+ * - 全部条目都能完整放进视口时，返回 rowHeights.length（零隐藏、不显示「+其余 N 项」按钮）；
+ * - 仅在真实超出一屏高度时预留底部按钮高度 footerReserve，至少保留 1 条并隐藏后续超出项。
+ */
+export function computeFittingLoadoutCount(
+  rowHeights: readonly number[],
+  viewportHeight: number,
+  gapPx = 6,
+  footerReservePx = 28,
+): number {
+  const total = rowHeights.length;
+  if (total === 0 || !Number.isFinite(viewportHeight) || viewportHeight <= 0) return total;
+
+  let usedAll = 0;
+  for (let i = 0; i < total; i++) {
+    usedAll += (i > 0 ? gapPx : 0) + Math.max(0, rowHeights[i]);
+  }
+  if (usedAll <= viewportHeight + 1) return total;
+
+  const budget = Math.max(0, viewportHeight - Math.max(0, footerReservePx));
+  let used = 0;
+  let count = 0;
+  for (let i = 0; i < total; i++) {
+    const nextUsed = used + (i > 0 ? gapPx : 0) + Math.max(0, rowHeights[i]);
+    if (i === 0 || nextUsed <= budget + 1) {
+      used = nextUsed;
+      count += 1;
+    } else {
+      break;
+    }
+  }
+  return Math.max(1, count);
 }
