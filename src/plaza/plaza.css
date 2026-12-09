@@ -60,288 +60,134 @@ html.prts-booting body {
   flex-direction: column;
 }
 
-/* ==================== 2.5D PARALLAX ENTRANCE GATE OVERLAY ==================== */
+/* ==================== BOOT SHUTTER OVERLAY ==================== */
 .wp-boot-overlay {
   position: fixed;
   inset: 0;
   z-index: 200;
-  overflow: hidden;
-  --boot-bg: #0a1017;
-  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   pointer-events: auto;
   cursor: pointer;
   touch-action: manipulation;
-  user-select: none;
-  --boot-mx: 0;
-  --boot-my: 0;
-  --boot-veil: rgba(255, 250, 0, 0.10);
-  --boot-accent: var(--wp-yellow);
-  --boot-accent-fg: #111317;
-  --boot-accent-ring: rgba(255, 250, 0, 0.45);
 }
 
-.wp-boot-overlay[data-phase="opening"] {
-  pointer-events: none;
-}
-
-.wp-boot-stage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-
-.wp-boot-plane {
+.wp-boot-shutter {
   position: absolute;
-  inset: -4%;
-  width: 108%;
-  height: 108%;
-  pointer-events: none;
-  opacity: 1;
-  will-change: transform, opacity;
+  left: 0;
+  right: 0;
+  height: 50%;
+  background: linear-gradient(180deg, #0d0e11 0%, #131315 100%);
+  transition: transform 440ms var(--wp-ease);
+  will-change: transform;
 }
 
-.wp-boot-plane img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center center;
-  display: block;
-  -webkit-user-drag: none;
+.wp-boot-shutter.is-top {
+  top: 0;
+  border-bottom: 1px solid rgba(255, 250, 0, 0.22);
 }
 
-.wp-boot-plane.is-far {
-  z-index: 1;
-  background: var(--boot-bg);
-  transform: translate3d(calc(var(--boot-mx) * -14px), calc(var(--boot-my) * -8px), 0) scale(1.03);
+.wp-boot-shutter.is-bottom {
+  bottom: 0;
+  border-top: 1px solid rgba(24, 209, 255, 0.24);
 }
 
-.wp-boot-sky-veil {
+.wp-boot-overlay[data-phase="opening"] .wp-boot-shutter.is-top {
+  transform: translateY(-102%);
+}
+
+.wp-boot-overlay[data-phase="opening"] .wp-boot-shutter.is-bottom {
+  transform: translateY(102%);
+}
+
+.wp-boot-ruler {
   position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse 74% 44% at 50% 24%, rgba(9, 14, 24, 0.48) 0%, rgba(9, 14, 24, 0.10) 70%, transparent 100%),
-    linear-gradient(180deg, var(--boot-veil) 0%, transparent 46%, rgba(8, 12, 18, 0.56) 100%);
-  opacity: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  background: repeating-linear-gradient(90deg, rgba(24, 209, 255, 0.36) 0 1px, transparent 1px 8px);
 }
 
-.wp-boot-overlay[data-phase="opening"] .wp-boot-sky-veil {
+.wp-boot-hazard {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 6px;
+  background: repeating-linear-gradient(-45deg, rgba(255, 250, 0, 0.28) 0 3px, transparent 3px 6px);
+}
+
+.wp-boot-laser {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: linear-gradient(90deg, transparent 4%, var(--wp-cyan) 24%, var(--wp-yellow) 50%, var(--wp-cyan) 76%, transparent 96%);
+  transform-origin: center;
+  transform: scaleX(0);
+  opacity: 0.95;
+  transition: transform 640ms var(--wp-ease), opacity 220ms ease;
+}
+
+.wp-boot-overlay[data-phase="armed"] .wp-boot-laser {
+  transform: scaleX(1);
+}
+
+.wp-boot-overlay[data-phase="opening"] .wp-boot-laser {
+  transform: scaleX(1);
   opacity: 0;
-  transition: opacity 300ms ease 60ms;
 }
 
-/* Monumental Title sandwiched in Z-order between far citadel (1) and midground radar spire (3) */
-.wp-boot-title-layer {
-  position: absolute;
-  inset: 0;
+.wp-boot-plate {
+  position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  padding: clamp(72px, 14.5vh, 152px) 4vw 0;
-  text-align: center;
-  pointer-events: none;
+  gap: 8px;
+  padding: 18px 28px;
+  border: 1px solid rgba(255, 250, 0, 0.36);
+  border-left: 4px solid var(--wp-yellow);
+  background: rgba(19, 19, 21, 0.94);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
   opacity: 0;
-  transform: translate3d(calc(var(--boot-mx) * 9px), calc(var(--boot-my) * 5px + 12px), 0);
-  will-change: transform, opacity;
-  transition: opacity 360ms var(--wp-ease), transform 360ms var(--wp-ease);
+  transform: translateY(8px);
+  transition: opacity 280ms var(--wp-ease), transform 280ms var(--wp-ease);
 }
 
-.wp-boot-overlay[data-phase="armed"] .wp-boot-title-layer {
+.wp-boot-overlay[data-phase="armed"] .wp-boot-plate {
   opacity: 1;
-  transform: translate3d(calc(var(--boot-mx) * 9px), calc(var(--boot-my) * 5px), 0);
-  transition: opacity 360ms var(--wp-ease);
+  transform: translateY(0);
 }
 
-.wp-boot-monumental {
-  display: block;
-  font-family: var(--font-sans);
-  font-size: clamp(2.8rem, min(9vw, 14vh), 8.6rem);
-  font-weight: 900;
-  line-height: 0.96;
-  letter-spacing: 0.06em;
-  color: #f3f7fa;
-  text-shadow: 0 12px 44px rgba(5, 9, 18, 0.62), 0 2px 10px rgba(5, 9, 18, 0.52);
+.wp-boot-overlay[data-phase="opening"] .wp-boot-plate {
+  opacity: 0;
+  transform: scale(0.97);
+}
+
+.wp-boot-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--wp-cyan);
 }
 
 .wp-boot-title {
-  margin-top: 14px;
   font-family: var(--font-mono);
-  font-size: clamp(13.5px, 1.55vw, 20px);
-  font-weight: 800;
-  letter-spacing: 0.22em;
-  color: rgba(240, 247, 252, 0.94);
-  text-shadow: 0 4px 18px rgba(5, 9, 18, 0.85);
-}
-
-.wp-boot-plane.is-mid {
-  z-index: 3;
-  transform: translate3d(calc(var(--boot-mx) * 26px), calc(var(--boot-my) * 12px), 0) scale(1.02);
-}
-
-.wp-boot-plane.is-near-left,
-.wp-boot-plane.is-near-right {
-  z-index: 4;
-  transform: translate3d(calc(var(--boot-mx) * 44px), calc(var(--boot-my) * 18px), 0) scale(1.02);
-}
-
-.wp-boot-cta-dock {
-  position: absolute;
-  left: 50%;
-  bottom: clamp(28px, 6.2vh, 62px);
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 9px;
-  transform: translate3d(-50%, 10px, 0);
-  opacity: 0;
-  will-change: transform, opacity;
-  transition: opacity 380ms var(--wp-ease) 100ms, transform 380ms var(--wp-ease) 100ms;
-}
-
-.wp-boot-overlay[data-phase="armed"] .wp-boot-cta-dock {
-  opacity: 1;
-  transform: translate3d(-50%, 0, 0);
-}
-
-.wp-boot-enter-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 26px;
-  border: 1px solid var(--boot-accent);
-  border-radius: 2px;
-  background: var(--boot-accent);
-  color: var(--boot-accent-fg);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 900;
+  font-size: clamp(14px, 2vw, 19px);
   letter-spacing: 0.08em;
-  cursor: pointer;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px var(--boot-accent-ring);
-  transition: transform 150ms var(--wp-ease), filter 150ms ease, box-shadow 150ms ease;
-}
-
-.wp-boot-enter-btn:hover {
-  transform: translateY(-2px);
-  filter: brightness(1.06);
-  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.58), 0 0 22px var(--boot-accent-ring);
-}
-
-.wp-boot-enter-btn:focus-visible {
-  outline: 2px solid #ffffff;
-  outline-offset: 3px;
+  color: var(--wp-yellow);
 }
 
 .wp-boot-skip {
-  padding: 3px 11px;
-  border-radius: 2px;
-  background: rgba(8, 12, 18, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(6px);
   font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  color: #d6e2ee;
-  white-space: nowrap;
-}
-
-/* Click-Triggered 4-Layer Cinema Hangar Opening Exit */
-.wp-boot-overlay[data-phase="opening"] .wp-boot-plane.is-far {
-  transform: scale(1.14) translate3d(0, -2%, 0);
-  opacity: 0;
-  transition: transform 680ms var(--wp-ease), opacity 460ms ease 90ms;
-}
-
-.wp-boot-overlay[data-phase="opening"] .wp-boot-title-layer {
-  transform: translate3d(0, -8vh, 0) scale(0.95);
-  opacity: 0;
-  transition: transform 380ms var(--wp-ease), opacity 240ms ease;
-}
-
-.wp-boot-overlay[data-phase="opening"] .wp-boot-plane.is-mid {
-  transform: translate3d(0, 22vh, 0) scale(1.24);
-  opacity: 0;
-  transition: transform 640ms var(--wp-ease), opacity 360ms ease 110ms;
-}
-
-.wp-boot-overlay[data-phase="opening"] .wp-boot-plane.is-near-left {
-  transform: translate3d(-44vw, 0, 0) scale(1.32);
-  opacity: 0;
-  transition: transform 660ms var(--wp-ease), opacity 300ms ease 240ms;
-}
-
-.wp-boot-overlay[data-phase="opening"] .wp-boot-plane.is-near-right {
-  transform: translate3d(44vw, 0, 0) scale(1.32);
-  opacity: 0;
-  transition: transform 660ms var(--wp-ease), opacity 300ms ease 240ms;
-}
-
-.wp-boot-overlay[data-phase="opening"] .wp-boot-cta-dock {
-  transform: translate3d(-50%, 26px, 0);
-  opacity: 0;
-  transition: transform 280ms var(--wp-ease), opacity 180ms ease;
-}
-
-html[data-motion="off"] .wp-boot-overlay[data-phase="opening"] .wp-boot-plane,
-html[data-motion="off"] .wp-boot-overlay[data-phase="opening"] .wp-boot-title-layer,
-html[data-motion="off"] .wp-boot-overlay[data-phase="opening"] .wp-boot-cta-dock,
-html[data-motion="off"] .wp-boot-overlay[data-phase="opening"] .wp-boot-sky-veil {
-  transform: none;
-  opacity: 0;
-  transition: opacity 180ms ease;
-}
-
-/* Protocol & Ursus Theme Accents for 2.5D Boot Gate */
-html[data-theme="protocol"] .wp-boot-overlay {
-  --boot-bg: #091214;
-  --boot-veil: rgba(0, 235, 173, 0.16);
-  --boot-accent: #1de2b0;
-  --boot-accent-fg: #071411;
-  --boot-accent-ring: rgba(29, 226, 176, 0.48);
-}
-
-html[data-theme="ursus"] .wp-boot-overlay {
-  --boot-bg: #14100d;
-  --boot-veil: rgba(242, 155, 36, 0.18);
-  --boot-accent: #f29b24;
-  --boot-accent-fg: #1a1009;
-  --boot-accent-ring: rgba(242, 155, 36, 0.5);
-}
-
-@media (max-width: 640px) {
-  .wp-boot-title-layer {
-    padding-top: 15vh;
-  }
-  .wp-boot-monumental {
-    font-size: clamp(2.1rem, 11vw, 3.6rem);
-    letter-spacing: 0.04em;
-  }
-  .wp-boot-title {
-    margin-top: 10px;
-    font-size: 13px;
-    letter-spacing: 0.14em;
-  }
-  .wp-boot-cta-dock {
-    bottom: calc(28px + env(safe-area-inset-bottom, 0px));
-    width: min(92vw, 340px);
-  }
-  .wp-boot-enter-btn {
-    min-height: 46px;
-    padding: 0 24px;
-    font-size: 14px;
-  }
-  .wp-boot-skip {
-    font-size: 10.5px;
-    letter-spacing: 0.06em;
-  }
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: #8b95a5;
 }
 
 /* ==================== PERSISTENT VISUAL WORLD ==================== */
@@ -6046,28 +5892,41 @@ html[data-theme="closure"] .wp-shell {
   color: #eef3ff;
 }
 
-/* 2.5D Boot Entrance Gate (Closure Theme Accent) */
-html[data-theme="closure"] .wp-boot-overlay {
-  --boot-bg: var(--wp-closure-bg);
-  --boot-veil: rgba(35, 53, 240, 0.24);
-  --boot-accent: #1cf2ff;
-  --boot-accent-fg: #08102c;
-  --boot-accent-ring: rgba(28, 242, 255, 0.52);
+/* Boot Overlay */
+html[data-theme="closure"] .wp-boot-shutter {
+  background: linear-gradient(180deg, #090b24 0%, #11143a 100%);
 }
 
-html[data-theme="closure"] .wp-boot-enter-btn {
-  box-shadow: 4px 4px 0 rgba(255, 46, 147, 0.78), 0 12px 32px rgba(8, 10, 32, 0.65);
+html[data-theme="closure"] .wp-boot-shutter.is-top {
+  border-bottom: 2px solid var(--wp-closure-blue-hi);
 }
 
-html[data-theme="closure"] .wp-boot-enter-btn:hover {
-  box-shadow: 5px 5px 0 #ff2e93, 0 16px 36px rgba(28, 242, 255, 0.28);
+html[data-theme="closure"] .wp-boot-shutter.is-bottom {
+  border-top: 2px solid var(--wp-cyan);
 }
 
-html[data-theme="closure"] .wp-boot-skip {
-  border-color: rgba(92, 114, 255, 0.42);
-  background: rgba(14, 17, 52, 0.78);
-  color: #d6e2ff;
+html[data-theme="closure"] .wp-boot-ruler {
+  background: repeating-linear-gradient(90deg, rgba(28, 242, 255, 0.48) 0 1px, transparent 1px 8px);
 }
+
+html[data-theme="closure"] .wp-boot-hazard {
+  background: repeating-linear-gradient(-45deg, rgba(255, 46, 147, 0.42) 0 3px, transparent 3px 6px);
+}
+
+html[data-theme="closure"] .wp-boot-laser {
+  background: linear-gradient(90deg, transparent 4%, var(--wp-cyan) 22%, var(--wp-closure-blue-hi) 50%, var(--wp-closure-pink) 78%, transparent 96%);
+}
+
+html[data-theme="closure"] .wp-boot-plate {
+  border: 2px solid var(--wp-closure-blue-hi);
+  border-left: 5px solid var(--wp-cyan);
+  background: rgba(14, 17, 52, 0.96);
+  box-shadow: 6px 6px 0 rgba(35, 53, 240, 0.65);
+}
+
+html[data-theme="closure"] .wp-boot-eyebrow { color: var(--wp-cyan); }
+html[data-theme="closure"] .wp-boot-title { color: #ffd83d; }
+html[data-theme="closure"] .wp-boot-skip { color: #b6c4f0; }
 
 /* Persistent Visual World */
 html[data-theme="closure"] .wp-vw-grid {

@@ -33,10 +33,6 @@ import { CovenantEmblemSvg } from '../components/StrongholdSvgIcons';
 import { EquipIcon } from '../desktop/EquipIcon';
 import { copyTextWithFallback } from '../shared/clipboard';
 import { OFFICIAL_QQ_GROUP, QUARK_DOWNLOAD_URL } from './ClientDownloadDialog';
-import bootFarUrl from './assets/boot/layer1-scene-far.webp';
-import bootMidUrl from './assets/boot/layer2-midground.webp';
-import bootNearLeftUrl from './assets/boot/layer3-near-left.webp';
-import bootNearRightUrl from './assets/boot/layer3-near-right.webp';
 
 export interface DeckLabInput {
   poolTotal: number;
@@ -60,46 +56,39 @@ export function computeDeckLabOdds(input: DeckLabInput): DeckLabOutput {
   return { perRollProb, fiveRollProb, tripleDiscoverProb, expectedRolls };
 }
 
-/* ==================== 1. SESSION 2.5D PARALLAX ENTRANCE GATE ==================== */
+/* ==================== 1. SESSION BOOT SHUTTER OVERLAY ==================== */
 export const PlazaBootOverlay = memo(function PlazaBootOverlay({ motionEnabled }: { motionEnabled: boolean }) {
   const [active, setActive] = useState<boolean>(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('prts-booting'),
   );
   const [phase, setPhase] = useState<'idle' | 'armed' | 'opening'>('idle');
-  const rootRef = useRef<HTMLDivElement>(null);
-  const enteringRef = useRef(false);
-  const triggerEnterRef = useRef<(() => void) | null>(null);
+  const skippedRef = useRef(false);
+  const triggerSkipRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!active || typeof document === 'undefined') return;
+    try {
+      sessionStorage.setItem('prts-plaza-boot', '1');
+    } catch {
+      // ignore storage errors
+    }
 
-    const isForced = typeof window !== 'undefined' && /[?&]boot\b/.test(window.location.search);
-    if (!motionEnabled && !isForced) {
-      try {
-        sessionStorage.setItem('prts-plaza-boot', '1');
-      } catch {
-        // ignore storage errors
-      }
+    if (!motionEnabled) {
       document.documentElement.classList.remove('prts-booting');
       setActive(false);
       return;
     }
 
     let armTimer: number | null = null;
+    let openTimer: number | null = null;
     let doneTimer: number | null = null;
-    let rafId: number | null = null;
-    let targetMx = 0;
-    let targetMy = 0;
-    let curMx = 0;
-    let curMy = 0;
+    let skipTimer: number | null = null;
 
-    const cleanup = () => {
+    const cleanupTimers = () => {
       if (armTimer !== null) window.clearTimeout(armTimer);
+      if (openTimer !== null) window.clearTimeout(openTimer);
       if (doneTimer !== null) window.clearTimeout(doneTimer);
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-      armTimer = null;
-      doneTimer = null;
-      rafId = null;
+      if (skipTimer !== null) window.clearTimeout(skipTimer);
     };
 
     const finish = () => {
@@ -107,58 +96,37 @@ export const PlazaBootOverlay = memo(function PlazaBootOverlay({ motionEnabled }
       setActive(false);
     };
 
-    const triggerEnter = () => {
-      if (enteringRef.current) return;
-      enteringRef.current = true;
-      cleanup();
-      try {
-        sessionStorage.setItem('prts-plaza-boot', '1');
-      } catch {
-        // ignore storage errors
-      }
+    const triggerSkip = () => {
+      if (skippedRef.current) return;
+      skippedRef.current = true;
+      cleanupTimers();
       setPhase('opening');
-      doneTimer = window.setTimeout(finish, motionEnabled ? 700 : 200);
+      skipTimer = window.setTimeout(finish, 240);
     };
-    triggerEnterRef.current = triggerEnter;
+    triggerSkipRef.current = triggerSkip;
 
-    armTimer = window.setTimeout(() => setPhase('armed'), 32);
+    armTimer = window.setTimeout(() => setPhase('armed'), 40);
+    openTimer = window.setTimeout(() => {
+      skippedRef.current = true;
+      setPhase('opening');
+    }, 860);
+    doneTimer = window.setTimeout(finish, 1340);
 
-    const stepParallax = () => {
-      rafId = null;
-      if (enteringRef.current || !motionEnabled) return;
-      const el = rootRef.current;
-      if (!el) return;
-      curMx += (targetMx - curMx) * 0.085;
-      curMy += (targetMy - curMy) * 0.085;
-      el.style.setProperty('--boot-mx', curMx.toFixed(4));
-      el.style.setProperty('--boot-my', curMy.toFixed(4));
-      if (Math.abs(targetMx - curMx) > 0.002 || Math.abs(targetMy - curMy) > 0.002) {
-        rafId = window.requestAnimationFrame(stepParallax);
-      }
-    };
-
-    const onPointerMove = (ev: PointerEvent) => {
-      if (enteringRef.current || !motionEnabled) return;
-      targetMx = (ev.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
-      targetMy = (ev.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
-      if (rafId === null) rafId = window.requestAnimationFrame(stepParallax);
-    };
-
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Escape') {
-        ev.preventDefault();
-        triggerEnter();
-      }
-    };
-
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('keydown', onKeyDown);
+    const onSkipEvent = () => triggerSkip();
+    window.addEventListener('keydown', onSkipEvent, { passive: true });
+    window.addEventListener('wheel', onSkipEvent, { passive: true });
+    window.addEventListener('pointerdown', onSkipEvent, { passive: true });
+    window.addEventListener('touchstart', onSkipEvent, { passive: true });
+    window.addEventListener('click', onSkipEvent, { passive: true });
 
     return () => {
-      triggerEnterRef.current = null;
-      cleanup();
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('keydown', onKeyDown);
+      triggerSkipRef.current = null;
+      cleanupTimers();
+      window.removeEventListener('keydown', onSkipEvent);
+      window.removeEventListener('wheel', onSkipEvent);
+      window.removeEventListener('pointerdown', onSkipEvent);
+      window.removeEventListener('touchstart', onSkipEvent);
+      window.removeEventListener('click', onSkipEvent);
     };
   }, [active, motionEnabled]);
 
@@ -166,56 +134,25 @@ export const PlazaBootOverlay = memo(function PlazaBootOverlay({ motionEnabled }
 
   return (
     <div
-      ref={rootRef}
       className="wp-boot-overlay"
       data-phase={phase}
       role="dialog"
       aria-modal="true"
-      aria-label="PRTS Stronghold 进入战术终端"
-      onClick={() => triggerEnterRef.current?.()}
+      aria-label="PRTS Stronghold 启动自检"
+      onPointerDown={() => triggerSkipRef.current?.()}
+      onTouchStart={() => triggerSkipRef.current?.()}
     >
-      <div className="wp-boot-stage">
-        {/* Plane 1: Far Arknights Mobile Citadel */}
-        <div className="wp-boot-plane is-far" aria-hidden="true">
-          <img src={bootFarUrl} alt="" decoding="async" fetchPriority="high" />
-        </div>
-
-        <div className="wp-boot-sky-veil" aria-hidden="true" />
-
-        {/* Plane 2: Monumental Z-Sandwiched Title behind Midground Radar Spire */}
-        <div className="wp-boot-title-layer">
-          <strong className="wp-boot-monumental">PRTS STRONGHOLD</strong>
-          <span className="wp-boot-title">明日方舟 · 卫戍协议 · 序列 I</span>
-        </div>
-
-        {/* Plane 3: Transparent Midground Parapet & Radar Spire */}
-        <div className="wp-boot-plane is-mid" aria-hidden="true">
-          <img src={bootMidUrl} alt="" decoding="async" />
-        </div>
-
-        {/* Plane 4: Transparent Near-Lens Symmetrical Parting Hangar Blast Doors */}
-        <div className="wp-boot-plane is-near-left" aria-hidden="true">
-          <img src={bootNearLeftUrl} alt="" decoding="async" />
-        </div>
-        <div className="wp-boot-plane is-near-right" aria-hidden="true">
-          <img src={bootNearRightUrl} alt="" decoding="async" />
-        </div>
-
-        {/* Entry CTA Dock */}
-        <div className="wp-boot-cta-dock">
-          <button
-            type="button"
-            className="wp-boot-enter-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              triggerEnterRef.current?.();
-            }}
-          >
-            <span>进入战术终端</span>
-            <ArrowRight size={15} />
-          </button>
-          <span className="wp-boot-skip">点击屏幕任意位置或按 Enter 开启闸门</span>
-        </div>
+      <div className="wp-boot-shutter is-top">
+        <div className="wp-boot-ruler" />
+      </div>
+      <div className="wp-boot-shutter is-bottom">
+        <div className="wp-boot-hazard" />
+      </div>
+      <div className="wp-boot-laser" />
+      <div className="wp-boot-plate">
+        <span className="wp-boot-eyebrow">PRTS STRONGHOLD</span>
+        <strong className="wp-boot-title">明日方舟 · 卫戍协议 · 序列 I</strong>
+        <span className="wp-boot-skip">点击任意位置跳过</span>
       </div>
     </div>
   );
