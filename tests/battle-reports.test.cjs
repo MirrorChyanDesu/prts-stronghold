@@ -2497,3 +2497,110 @@ test('HUD overlay exposes canFocusMain and live safeGpu state flags across init 
     overlaySafe.dispose();
   }
 });
+
+test('R1 regressions (B-P2-3/4/5/6): mumu-layout rejects Win32 -32000 sentinel, hud-overlay clamps openAtBounds anchor, supports safeGpu ribbon sizing, and suppresses closing-window IPC Forbidden', async () => {
+  // B-P2-4: Win32 minimized sentinel (-32000, -32000) falls back to screen-right inside workArea
+  const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
+  const minimizedRes = computeMumuDrawerBounds({
+    mumuWindow: { x: -32000, y: -32000, width: 160, height: 28 },
+    workArea,
+    drawerWidth: 416,
+  });
+  assert.equal(minimizedRes.placement, 'screen-right');
+  assert.ok(minimizedRes.bounds.x >= 0 && minimizedRes.bounds.y >= 0);
+
+  // B-P2-3, B-P2-5, B-P2-6: hud-overlay openAtBounds clamp + safeGpu ribbon sizing + closing-window IPC silence
+  const handlers = new Map();
+  const fakeIpc = {
+    handle: (ch, fn) => handlers.set(ch, fn),
+    removeHandler: (ch) => handlers.delete(ch),
+  };
+  const mainFrame = { url: 'prts://app/' };
+  const fakeMain = {
+    isDestroyed: () => false,
+    isMinimized: () => false,
+    getBounds: () => ({ x: 100, y: 100, width: 1280, height: 800 }),
+    webContents: { mainFrame, send: () => {} },
+  };
+  const created = [];
+  class FakeHudWin {
+    constructor(opts) {
+      this._bounds = { x: opts.x ?? 0, y: opts.y ?? 0, width: opts.width ?? 520, height: opts.height ?? 120 };
+      this._destroyed = false;
+      this._visible = false;
+      this._hooks = new Map();
+      this.webContents = {
+        mainFrame: { url: 'prts://app/?hud=1' },
+        send: () => {},
+        setWindowOpenHandler: () => {},
+        on: () => {},
+      };
+      created.push(this);
+    }
+    isDestroyed() { return this._destroyed; }
+    isVisible() { return this._visible; }
+    getBounds() { return { ...this._bounds }; }
+    setBounds(b) { this._bounds = { ...b }; }
+    setContentSize(w, h) { this._bounds.width = w; this._bounds.height = h; }
+    setPosition(x, y) { this._bounds.x = x; this._bounds.y = y; }
+    setSize(w, h) { this._bounds.width = w; this._bounds.height = h; }
+    setMenu() {}
+    setAlwaysOnTop() {}
+    setVisibleOnAllWorkspaces() {}
+    setIgnoreMouseEvents() {}
+    setFocusable() {}
+    showInactive() { this._visible = true; }
+    show() { this._visible = true; }
+    hide() { this._visible = false; }
+    loadURL() { return Promise.resolve(); }
+    on() {}
+    once() {}
+    hookWindowMessage(msg, cb) { this._hooks.set(msg, cb); }
+    close() { this._destroyed = true; }
+    destroy() { this._destroyed = true; }
+  }
+  const fakeScreen = {
+    getPrimaryDisplay: () => ({ id: 1, workArea }),
+    getAllDisplays: () => [{ id: 1, workArea }],
+    getDisplayMatching: () => ({ id: 1, workArea }),
+  };
+  const overlay = installHudOverlay({
+    app: { commandLine: { hasSwitch: (sw) => sw === 'disable-gpu' }, on: () => {}, removeListener: () => {} },
+    mainWindow: fakeMain,
+    ipcMain: fakeIpc,
+    globalShortcut: null,
+    product: loadProduct('stronghold'),
+    Window: FakeHudWin,
+    screenApi: fakeScreen,
+  });
+  try {
+    // B-P2-3: openAtBounds with out-of-workArea y=960 clamps bounds & anchor so collapse doesn't jump
+    overlay.openAtBounds({ x: 1400, y: 960, width: 520, height: 320 });
+    const win = created[0];
+    const afterOpen = win.getBounds();
+    assert.ok(afterOpen.y + afterOpen.height <= workArea.y + workArea.height);
+    const hudEvt = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    // B-P2-5: safeGpu ribbon setContentHeight updates dimensions dynamically
+    const ribRes = await handlers.get('hud-overlay-content-height')(hudEvt, { height: 220, width: 640, ribbon: true });
+    assert.equal(ribRes.ok, true);
+    assert.equal(win.getBounds().height, 220);
+    // B-P2-5: WM_NCLBUTTONDBLCLK does not toggle legacy collapsed during dynamicRibbonSizing
+    const dbl = win._hooks.get(0x00A3);
+    if (dbl) {
+      const before = overlay.getState().collapsed;
+      dbl();
+      assert.equal(overlay.getState().collapsed, before);
+    }
+    // B-P2-6: closing HUD suppresses in-flight passthrough/content-height IPC instead of throwing Forbidden
+    overlay.setOpen(false);
+    const ptAfterClose = await handlers.get('hud-overlay-passthrough')(hudEvt, false);
+    assert.equal(ptAfterClose.ok, false);
+    const chAfterClose = await handlers.get('hud-overlay-content-height')(hudEvt, { height: 40, width: 640, ribbon: true });
+    assert.equal(chAfterClose.ok, false);
+    // Untrusted external sender still throws Forbidden
+    const rogue = { sender: {}, senderFrame: { url: 'https://evil.example/' } };
+    assert.throws(() => handlers.get('hud-overlay-passthrough')(rogue, true), /Forbidden/);
+  } finally {
+    overlay.dispose();
+  }
+});

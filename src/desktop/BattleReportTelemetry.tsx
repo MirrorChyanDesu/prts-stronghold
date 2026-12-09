@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Activity, ChevronDown, ChevronRight, Cpu, Flame, Grid3X3, HeartPulse, Shield, Skull, Sparkles, Swords, Users } from 'lucide-react';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
@@ -49,6 +49,7 @@ import {
   type ThemeChartPalette,
 } from './prtsChartKit';
 import { computeTelemetryAllocatedRows } from './bossAttribution';
+import { useChartFontScale, useChartHostWidth } from './useChartViewport';
 
 const pctFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const secFmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
@@ -368,27 +369,35 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
   chart: ThemeChartPalette;
 }) {
   const uid = useId();
+  const plotHostRef = useRef<HTMLDivElement>(null);
+  const { factor: fontFactor } = useChartFontScale();
+  const measuredW = useChartHostWidth(plotHostRef, DPS_CHART_WIDTH, { min: 280, max: 1680 });
   const barGradId = `prts-dps-bar-${uid}`;
   const sustainedGradId = `prts-dps-sustained-${uid}`;
   const pulseGradId = `prts-dps-pulse-${uid}`;
   const gridId = `prts-dps-grid-${uid}`;
   const hasCurve = timeline.length >= 2;
 
+  const axisFont = Math.round(10.5 * fontFactor * 10) / 10;
+  const badgeFont = Math.round(10 * fontFactor * 10) / 10;
+
   if (!hasCurve) {
     if (!operators.length) return null;
     const top = operators.slice(0, 8);
     const maxDmg = Math.max(1, ...top.map(o => o.totalDamage));
     const { top: yTop, ticks } = niceTicks(maxDmg, 3);
-    const width = 560;
-    const height = 164;
-    const padL = 50;
+    const width = measuredW;
+    const height = Math.round(172 + (fontFactor - 1) * 32);
+    const maxTickW = Math.max(...ticks.map(t => estimateSvgTextWidth(formatAxisNumber(t), axisFont)));
+    const padL = Math.max(46, maxTickW + 14);
     const padR = 14;
-    const padT = 18;
-    const padB = 26;
-    const innerW = width - padL - padR;
-    const innerH = height - padT - padB;
+    const padT = Math.round(18 + (fontFactor - 1) * 8);
+    const padB = Math.round(24 + (fontFactor - 1) * 10);
+    const innerW = Math.max(120, width - padL - padR);
+    const innerH = Math.max(72, height - padT - padB);
     const slotW = innerW / top.length;
-    const barW = Math.min(28, Math.max(14, slotW * 0.46));
+    const barW = Math.min(34, Math.max(14, slotW * 0.46));
+    const maxNameChars = slotW < 46 ? 3 : slotW < 62 ? 4 : 5;
 
     return (
       <section className="d-chart-card" aria-label="干员输出柱状对比图">
@@ -396,53 +405,61 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
           <span><b className="d-prts-slash">//</b>干员输出分布对比</span>
           <small>Top {top.length}</small>
         </header>
-        <svg className="d-prts-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="干员输出柱状对比图">
-          <defs>
-            <pattern id={gridId} width="24" height="24" patternUnits="userSpaceOnUse">
-              <path d="M 24 0 L 0 0 0 24" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
-            </pattern>
-            {top.map((_, i) => {
-              const c = chart.series[i % chart.series.length];
+        <div ref={plotHostRef} className="d-chart-svg-host">
+          <svg
+            className="d-prts-svg"
+            viewBox={`0 0 ${width} ${height}`}
+            style={{ height: `${height}px` }}
+            role="img"
+            aria-label="干员输出柱状对比图"
+          >
+            <defs>
+              <pattern id={gridId} width="24" height="24" patternUnits="userSpaceOnUse">
+                <path d="M 24 0 L 0 0 0 24" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
+              </pattern>
+              {top.map((_, i) => {
+                const c = chart.series[i % chart.series.length];
+                return (
+                  <linearGradient key={i} id={`${barGradId}-${i}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={c} stopOpacity="0.98" />
+                    <stop offset="100%" stopColor={c} stopOpacity="0.62" />
+                  </linearGradient>
+                );
+              })}
+            </defs>
+            <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
+            <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#${gridId})`} />
+            {ticks.map((tick, idx) => {
+              const y = padT + innerH - (tick / yTop) * innerH;
               return (
-                <linearGradient key={i} id={`${barGradId}-${i}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={c} stopOpacity="0.98" />
-                  <stop offset="100%" stopColor={c} stopOpacity="0.62" />
-                </linearGradient>
+                <g key={tick}>
+                  <line x1={padL} y1={y} x2={width - padR} y2={y} stroke={idx === 0 ? chart.axisLine : chart.gridLine} strokeDasharray={idx === 0 ? undefined : '3 3'} />
+                  <text x={padL - 6} y={y + axisFont * 0.35} textAnchor="end" fill={chart.labelMuted} fontSize={axisFont} fontFamily={PRTS_FONT_NUM}>
+                    {formatAxisNumber(tick)}
+                  </text>
+                </g>
               );
             })}
-          </defs>
-          <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
-          <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#${gridId})`} />
-          {ticks.map((tick, idx) => {
-            const y = padT + innerH - (tick / yTop) * innerH;
-            return (
-              <g key={tick}>
-                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke={idx === 0 ? chart.axisLine : chart.gridLine} strokeDasharray={idx === 0 ? undefined : '3 3'} />
-                <text x={padL - 6} y={y + 3.5} textAnchor="end" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_NUM}>
-                  {formatAxisNumber(tick)}
-                </text>
-              </g>
-            );
-          })}
-          {top.map((op, i) => {
-            const cx = padL + slotW * (i + 0.5);
-            const h = Math.max(2, (op.totalDamage / yTop) * innerH);
-            const y = padT + innerH - h;
-            const c = chart.series[i % chart.series.length];
-            return (
-              <g key={`${op.seat ?? 0}:${op.charId}`}>
-                <rect x={cx - barW / 2} y={y} width={barW} height={h} fill={`url(#${barGradId}-${i})`} rx="1.5" />
-                <rect x={cx - barW / 2} y={y} width={barW} height={Math.min(2.5, h)} fill={c} />
-                <text x={cx} y={y - 4} textAnchor="middle" fill={chart.labelStrong} fontSize="9.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
-                  {formatAxisNumber(op.totalDamage)}
-                </text>
-                <text x={cx} y={height - 8} textAnchor="middle" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_SANS}>
-                  {op.name.slice(0, 5)}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+            {top.map((op, i) => {
+              const cx = padL + slotW * (i + 0.5);
+              const h = Math.max(2, (op.totalDamage / yTop) * innerH);
+              const y = padT + innerH - h;
+              const c = chart.series[i % chart.series.length];
+              return (
+                <g key={`${op.seat ?? 0}:${op.charId}`}>
+                  <rect x={cx - barW / 2} y={y} width={barW} height={h} fill={`url(#${barGradId}-${i})`} rx="1.5" />
+                  <rect x={cx - barW / 2} y={y} width={barW} height={Math.min(2.5, h)} fill={c} />
+                  <text x={cx} y={y - 4} textAnchor="middle" fill={chart.labelStrong} fontSize={badgeFont} fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+                    {formatAxisNumber(op.totalDamage)}
+                  </text>
+                  <text x={cx} y={height - 6} textAnchor="middle" fill={chart.labelMuted} fontSize={axisFont} fontFamily={PRTS_FONT_SANS}>
+                    {op.name.slice(0, maxNameChars)}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
       </section>
     );
   }
@@ -451,18 +468,20 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
   const { peakPt, sustainedPoints, envelopePoints, showPointMarkers, maxT } = model;
   const hasEnvelope = Boolean(envelopePoints && envelopePoints.length >= 2);
 
-  const width = DPS_CHART_WIDTH;
-  const height = DPS_CHART_HEIGHT;
-  const padL = DPS_CHART_PAD_L;
-  const padR = DPS_CHART_PAD_R;
-  const padT = DPS_CHART_PAD_T;
-  const padB = DPS_CHART_PAD_B;
-  const innerW = DPS_CHART_INNER_W;
-  const innerH = DPS_CHART_INNER_H;
-  const baseY = padT + innerH;
-
   const rawMaxDps = Math.max(10, model.maxDps, avgDps ?? 0);
   const { top: yTop, ticks } = niceTicks(rawMaxDps * 1.06, 4);
+
+  const width = measuredW;
+  const baseH = width < 440 ? 168 : 186;
+  const height = Math.round(baseH + (fontFactor - 1) * 34);
+  const maxTickW = Math.max(...ticks.map(t => estimateSvgTextWidth(formatAxisNumber(t), axisFont)));
+  const padL = Math.max(48, maxTickW + 14);
+  const padR = 16;
+  const padT = Math.round(24 + (fontFactor - 1) * 10);
+  const padB = Math.round(24 + (fontFactor - 1) * 10);
+  const innerW = Math.max(120, width - padL - padR);
+  const innerH = Math.max(76, height - padT - padB);
+  const baseY = padT + innerH;
 
   const toX = (t: number) => Math.min(width - padR, Math.max(padL, padL + (Math.max(0, t) / maxT) * innerW));
   const toY = (v: number) => Math.min(baseY, Math.max(padT, padT + innerH - (Math.max(0, v) / yTop) * innerH));
@@ -481,21 +500,21 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
   const peakY = toY(peakPt.dps);
   const lastPt = sustainedPts[sustainedPts.length - 1];
   const avgY = avgDps !== null && avgDps > 0 ? toY(avgDps) : null;
-  const xTicks = [0, 0.25, 0.5, 0.75, 1];
+  const xTicks = width < 380 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
 
   const badgeMinX = padL + 4;
   const badgeMaxX = width - padR - 4;
   const peakLabel = `${formatAxisNumber(peakPt.dps)}/s`;
-  const peakBadgeW = Math.min(badgeMaxX - badgeMinX, Math.max(52, estimateSvgTextWidth(peakLabel, 9.5) + 12));
-  const peakBadgeH = 15;
+  const peakBadgeW = Math.min(badgeMaxX - badgeMinX, Math.max(54, estimateSvgTextWidth(peakLabel, badgeFont) + 14));
+  const peakBadgeH = Math.round(badgeFont + 6.5);
   const peakBadgeX = Math.min(badgeMaxX - peakBadgeW, Math.max(badgeMinX, peakX - peakBadgeW / 2));
   const peakBadgeY = Math.max(2, peakY - peakBadgeH - 7);
 
   let avgBadgeLayout: { x: number; y: number; w: number; h: number; label: string } | null = null;
   if (avgY !== null && avgDps !== null && avgDps > 0) {
     const avgLabel = `均值 ${formatAxisNumber(avgDps)}/s`;
-    const avgBadgeW = Math.min(badgeMaxX - badgeMinX, Math.max(82, estimateSvgTextWidth(avgLabel, 9.2) + 14));
-    const avgBadgeH = 15;
+    const avgBadgeW = Math.min(badgeMaxX - badgeMinX, Math.max(82, estimateSvgTextWidth(avgLabel, badgeFont) + 14));
+    const avgBadgeH = Math.round(badgeFont + 6.5);
     const rightX = badgeMaxX - avgBadgeW;
     const leftX = badgeMinX;
     const aboveY = avgY - avgBadgeH - 3;
@@ -581,221 +600,229 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
           <small>峰值 {formatTelemetryRate(peakPt.dps)} @ {secFmt.format(peakPt.t)}s</small>
         </div>
       </header>
-      <svg className="d-prts-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="实时秒伤趋势曲线图">
-        <defs>
-          <pattern id={gridId} width="24" height="24" patternUnits="userSpaceOnUse">
-            <path d="M 24 0 L 0 0 0 24" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
-          </pattern>
-          {hasEnvelope && (
-            <linearGradient id={pulseGradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={chart.blue} stopOpacity="0.20" />
-              <stop offset="55%" stopColor={chart.ochre} stopOpacity="0.08" />
-              <stop offset="100%" stopColor={chart.blueFill} stopOpacity="0.01" />
+      <div ref={plotHostRef} className="d-chart-svg-host">
+        <svg
+          className="d-prts-svg"
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ height: `${height}px` }}
+          role="img"
+          aria-label="实时秒伤趋势曲线图"
+        >
+          <defs>
+            <pattern id={gridId} width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M 24 0 L 0 0 0 24" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
+            </pattern>
+            {hasEnvelope && (
+              <linearGradient id={pulseGradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={chart.blue} stopOpacity="0.20" />
+                <stop offset="55%" stopColor={chart.ochre} stopOpacity="0.08" />
+                <stop offset="100%" stopColor={chart.blueFill} stopOpacity="0.01" />
+              </linearGradient>
+            )}
+            <linearGradient id={sustainedGradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={chart.blue} stopOpacity="0.54" />
+              <stop offset="48%" stopColor={chart.blueFill} stopOpacity="0.24" />
+              <stop offset="100%" stopColor={chart.blueFill} stopOpacity="0.03" />
             </linearGradient>
-          )}
-          <linearGradient id={sustainedGradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={chart.blue} stopOpacity="0.54" />
-            <stop offset="48%" stopColor={chart.blueFill} stopOpacity="0.24" />
-            <stop offset="100%" stopColor={chart.blueFill} stopOpacity="0.03" />
-          </linearGradient>
-        </defs>
+          </defs>
 
-        <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
-        <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#${gridId})`} />
+          <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
+          <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#${gridId})`} />
 
-        {ticks.map((tick, idx) => {
-          const y = toY(tick);
-          return (
-            <g key={tick}>
-              <line
-                x1={padL}
-                y1={y}
-                x2={width - padR}
-                y2={y}
-                stroke={idx === 0 ? chart.axisLine : chart.gridLine}
-                strokeWidth={idx === 0 ? 1.2 : 1}
-                strokeDasharray={idx === 0 ? undefined : '3 3'}
+          {ticks.map((tick, idx) => {
+            const y = toY(tick);
+            return (
+              <g key={tick}>
+                <line
+                  x1={padL}
+                  y1={y}
+                  x2={width - padR}
+                  y2={y}
+                  stroke={idx === 0 ? chart.axisLine : chart.gridLine}
+                  strokeWidth={idx === 0 ? 1.2 : 1}
+                  strokeDasharray={idx === 0 ? undefined : '3 3'}
+                />
+                <text x={padL - 7} y={y + axisFont * 0.35} textAnchor="end" fill={chart.labelMuted} fontSize={axisFont} fontFamily={PRTS_FONT_NUM}>
+                  {formatAxisNumber(tick)}
+                </text>
+              </g>
+            );
+          })}
+
+          {xTicks.map(f => {
+            const x = padL + innerW * f;
+            return (
+              <g key={`t-${f}`}>
+                <line x1={x} y1={baseY} x2={x} y2={baseY + 4} stroke={chart.axisLine} />
+                <text
+                  x={x}
+                  y={height - 5}
+                  textAnchor={f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}
+                  fill={chart.labelMuted}
+                  fontSize={axisFont}
+                  fontFamily={PRTS_FONT_NUM}
+                >
+                  {secFmt.format(maxT * f)}s
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Back layer: semi-transparent instantaneous pulse envelope */}
+          {hasEnvelope && pulseArea && pulseLine && (
+            <g data-layer="pulse-envelope">
+              <path d={pulseArea} fill={`url(#${pulseGradId})`} />
+              <path
+                d={pulseLine}
+                fill="none"
+                stroke={chart.blue}
+                strokeOpacity="0.42"
+                strokeWidth="1.05"
+                strokeDasharray="3 2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
-              <text x={padL - 7} y={y + 3.5} textAnchor="end" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_NUM}>
-                {formatAxisNumber(tick)}
-              </text>
             </g>
-          );
-        })}
+          )}
 
-        {xTicks.map(f => {
-          const x = padL + innerW * f;
-          return (
-            <g key={`t-${f}`}>
-              <line x1={x} y1={baseY} x2={x} y2={baseY + 4} stroke={chart.axisLine} />
-              <text
-                x={x}
-                y={height - 6}
-                textAnchor={f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}
-                fill={chart.labelMuted}
-                fontSize="10"
-                fontFamily={PRTS_FONT_NUM}
-              >
-                {secFmt.format(maxT * f)}s
-              </text>
-            </g>
-          );
-        })}
-
-        {/* Back layer: semi-transparent instantaneous pulse envelope */}
-        {hasEnvelope && pulseArea && pulseLine && (
-          <g data-layer="pulse-envelope">
-            <path d={pulseArea} fill={`url(#${pulseGradId})`} />
+          {/* Front layer: sustained DPS main area + glow + crisp stroke */}
+          <g data-layer="sustained-area">
+            <path d={sustainedArea} fill={`url(#${sustainedGradId})`} />
             <path
-              d={pulseLine}
+              d={sustainedLine}
               fill="none"
               stroke={chart.blue}
-              strokeOpacity="0.42"
-              strokeWidth="1.05"
-              strokeDasharray="3 2"
+              strokeOpacity="0.22"
+              strokeWidth="4.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={sustainedLine}
+              fill="none"
+              stroke={chart.blue}
+              strokeWidth="2.1"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           </g>
-        )}
 
-        {/* Front layer: sustained DPS main area + glow + crisp stroke */}
-        <g data-layer="sustained-area">
-          <path d={sustainedArea} fill={`url(#${sustainedGradId})`} />
-          <path
-            d={sustainedLine}
-            fill="none"
-            stroke={chart.blue}
-            strokeOpacity="0.22"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d={sustainedLine}
-            fill="none"
-            stroke={chart.blue}
-            strokeWidth="2.1"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </g>
+          {/* Sparse-only point markers (never rendered for high-frequency streams) */}
+          {showPointMarkers && sustainedPts.map((pt, idx) => {
+            if (idx === sustainedPts.length - 1) return null;
+            if (Math.hypot(pt.x - peakX, pt.y - peakY) < 5.5) return null;
+            return (
+              <circle
+                key={idx}
+                cx={pt.x}
+                cy={pt.y}
+                r="2.4"
+                fill={chart.plotBg}
+                stroke={chart.blue}
+                strokeWidth="1.4"
+              />
+            );
+          })}
 
-        {/* Sparse-only point markers (never rendered for high-frequency streams) */}
-        {showPointMarkers && sustainedPts.map((pt, idx) => {
-          if (idx === sustainedPts.length - 1) return null;
-          if (Math.hypot(pt.x - peakX, pt.y - peakY) < 5.5) return null;
-          return (
+          {/* Sustained curve terminal anchor */}
+          {showTerminalAnchor && lastPt && (
             <circle
-              key={idx}
-              cx={pt.x}
-              cy={pt.y}
-              r="2.4"
-              fill={chart.plotBg}
-              stroke={chart.blue}
-              strokeWidth="1.4"
-            />
-          );
-        })}
-
-        {/* Sustained curve terminal anchor */}
-        {showTerminalAnchor && lastPt && (
-          <circle
-            cx={lastPt.x}
-            cy={lastPt.y}
-            r="2.6"
-            fill={chart.blue}
-            stroke={chart.plotBg}
-            strokeWidth="1.2"
-          />
-        )}
-
-        {/* Top-layer annotations: rendered strictly last to guarantee zero occlusion */}
-        <g data-layer="annotations">
-          {avgY !== null && (
-            <line
-              x1={padL}
-              y1={avgY}
-              x2={width - padR}
-              y2={avgY}
-              stroke={chart.ochre}
+              cx={lastPt.x}
+              cy={lastPt.y}
+              r="2.6"
+              fill={chart.blue}
+              stroke={chart.plotBg}
               strokeWidth="1.2"
-              strokeDasharray="5 4"
-              opacity="0.92"
             />
           )}
 
-          {baseY - peakY > 6 && (
-            <line
-              x1={peakX}
-              y1={Math.min(baseY, peakY + 4.5)}
-              x2={peakX}
-              y2={baseY}
-              stroke={chart.ochre}
-              strokeWidth="1"
-              strokeDasharray="2 3"
-              opacity="0.55"
-            />
-          )}
+          {/* Top-layer annotations: rendered strictly last to guarantee zero occlusion */}
+          <g data-layer="annotations">
+            {avgY !== null && (
+              <line
+                x1={padL}
+                y1={avgY}
+                x2={width - padR}
+                y2={avgY}
+                stroke={chart.ochre}
+                strokeWidth="1.2"
+                strokeDasharray="5 4"
+                opacity="0.92"
+              />
+            )}
 
-          <circle cx={peakX} cy={peakY} r="4.2" fill={chart.plotBg} stroke={chart.ochreBright} strokeWidth="1.8" />
-          <circle cx={peakX} cy={peakY} r="1.7" fill={chart.ochreBright} />
+            {baseY - peakY > 6 && (
+              <line
+                x1={peakX}
+                y1={Math.min(baseY, peakY + 4.5)}
+                x2={peakX}
+                y2={baseY}
+                stroke={chart.ochre}
+                strokeWidth="1"
+                strokeDasharray="2 3"
+                opacity="0.55"
+              />
+            )}
 
-          {avgBadgeLayout && (
+            <circle cx={peakX} cy={peakY} r="4.2" fill={chart.plotBg} stroke={chart.ochreBright} strokeWidth="1.8" />
+            <circle cx={peakX} cy={peakY} r="1.7" fill={chart.ochreBright} />
+
+            {avgBadgeLayout && (
+              <g>
+                <rect
+                  x={avgBadgeLayout.x}
+                  y={avgBadgeLayout.y}
+                  width={avgBadgeLayout.w}
+                  height={avgBadgeLayout.h}
+                  rx="2"
+                  fill={chart.badgeBg}
+                  fillOpacity="0.94"
+                  stroke={chart.ochre}
+                  strokeOpacity="0.65"
+                  strokeWidth="0.9"
+                />
+                <text
+                  x={avgBadgeLayout.x + avgBadgeLayout.w / 2}
+                  y={avgBadgeLayout.y + avgBadgeLayout.h * 0.72}
+                  textAnchor="middle"
+                  fill={chart.ochreBright}
+                  fontSize={badgeFont}
+                  fontWeight="600"
+                  fontFamily={PRTS_FONT_NUM}
+                >
+                  {avgBadgeLayout.label}
+                </text>
+              </g>
+            )}
+
             <g>
               <rect
-                x={avgBadgeLayout.x}
-                y={avgBadgeLayout.y}
-                width={avgBadgeLayout.w}
-                height={avgBadgeLayout.h}
+                x={peakBadgeX}
+                y={peakBadgeY}
+                width={peakBadgeW}
+                height={peakBadgeH}
                 rx="2"
                 fill={chart.badgeBg}
-                fillOpacity="0.94"
-                stroke={chart.ochre}
-                strokeOpacity="0.65"
+                fillOpacity="0.92"
+                stroke={chart.ochreBright}
+                strokeOpacity="0.72"
                 strokeWidth="0.9"
               />
               <text
-                x={avgBadgeLayout.x + avgBadgeLayout.w / 2}
-                y={avgBadgeLayout.y + 10.6}
+                x={peakBadgeX + peakBadgeW / 2}
+                y={peakBadgeY + peakBadgeH * 0.72}
                 textAnchor="middle"
                 fill={chart.ochreBright}
-                fontSize="9.2"
-                fontWeight="600"
+                fontSize={badgeFont}
+                fontWeight="700"
                 fontFamily={PRTS_FONT_NUM}
               >
-                {avgBadgeLayout.label}
+                {peakLabel}
               </text>
             </g>
-          )}
-
-          <g>
-            <rect
-              x={peakBadgeX}
-              y={peakBadgeY}
-              width={peakBadgeW}
-              height={peakBadgeH}
-              rx="2"
-              fill={chart.badgeBg}
-              fillOpacity="0.92"
-              stroke={chart.ochreBright}
-              strokeOpacity="0.72"
-              strokeWidth="0.9"
-            />
-            <text
-              x={peakBadgeX + peakBadgeW / 2}
-              y={peakBadgeY + 10.6}
-              textAnchor="middle"
-              fill={chart.ochreBright}
-              fontSize="9.5"
-              fontWeight="700"
-              fontFamily={PRTS_FONT_NUM}
-            >
-              {peakLabel}
-            </text>
           </g>
-        </g>
-      </svg>
+        </svg>
+      </div>
     </section>
   );
 }
@@ -851,15 +878,15 @@ function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstrea
   const sum = slices.reduce((s, x) => s + x.value, 0);
   if (sum <= 0) return null;
 
-  const r = 40;
-  const cx = 52;
-  const cy = 52;
+  const r = 45;
+  const cx = 58;
+  const cy = 58;
   const circ = 2 * Math.PI * r;
   const centerTotal = !hasChannels && metric === 'damage' && shareDenom && shareDenom > totalDamage
     ? sum
     : totalDamage;
   const centerLabel = formatTelemetryTotal(centerTotal, midstream);
-  const centerFontSize = centerLabel.length <= 5 ? 12.5 : centerLabel.length <= 7 ? 11 : centerLabel.length <= 8 ? 10 : 9;
+  const centerFontSize = centerLabel.length <= 5 ? 14 : centerLabel.length <= 7 ? 12.5 : centerLabel.length <= 8 ? 11.5 : 10.5;
   let acc = 0;
 
   return (
@@ -869,8 +896,8 @@ function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstrea
         <small>{slices.length} 项</small>
       </header>
       <div className="d-donut-body">
-        <svg viewBox="0 0 104 104" className="d-donut-svg" role="img" aria-label="构成环形图">
-          <circle cx={cx} cy={cy} r={r} fill="none" stroke={chart.ringTrack} strokeWidth="9" />
+        <svg viewBox="0 0 116 116" className="d-donut-svg" role="img" aria-label="构成环形图">
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke={chart.ringTrack} strokeWidth="9.5" />
           {slices.map(sl => {
             const frac = sl.value / sum;
             const len = frac * circ;
@@ -884,7 +911,7 @@ function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstrea
                 r={r}
                 fill="none"
                 stroke={sl.color}
-                strokeWidth="9"
+                strokeWidth="9.5"
                 strokeDasharray={`${Math.max(1.5, len - 1.5)} ${circ}`}
                 strokeDashoffset={offset}
                 transform={`rotate(-90 ${cx} ${cy})`}
@@ -894,7 +921,7 @@ function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstrea
           <text x={cx} y={cy - 2} textAnchor="middle" fill={chart.labelStrong} fontSize={centerFontSize} fontWeight="700" fontFamily={PRTS_FONT_NUM}>
             {centerLabel}
           </text>
-          <text x={cx} y={cy + 12} textAnchor="middle" fill={chart.labelMuted} fontSize="8.5" fontFamily={PRTS_FONT_SANS}>
+          <text x={cx} y={cy + 14} textAnchor="middle" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_SANS}>
             {metric === 'healing' ? '累计治疗' : '累计输出'}
           </text>
         </svg>

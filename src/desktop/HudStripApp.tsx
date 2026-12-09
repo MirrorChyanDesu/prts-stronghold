@@ -948,9 +948,21 @@ export default function HudStripApp({
     document.addEventListener('mouseleave', onMouseLeave);
 
     const observedEl = panelRef.current;
+    let layoutRafId = 0;
+    const scheduleLayoutSync = () => {
+      if (layoutRafId) return;
+      if (typeof requestAnimationFrame === 'function') {
+        layoutRafId = requestAnimationFrame(() => {
+          layoutRafId = 0;
+          syncLayoutAndHitTest();
+        });
+      } else {
+        syncLayoutAndHitTest();
+      }
+    };
     const ro = typeof ResizeObserver !== 'undefined' && observedEl
       ? new ResizeObserver(() => {
-          syncLayoutAndHitTest();
+          scheduleLayoutSync();
         })
       : null;
     if (ro && observedEl) {
@@ -958,6 +970,9 @@ export default function HudStripApp({
     }
 
     return () => {
+      if (layoutRafId && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(layoutRafId);
+      }
       window.removeEventListener('mousemove', onMouseMove, true);
       document.removeEventListener('mouseleave', onMouseLeave);
       ro?.disconnect();
@@ -2005,7 +2020,7 @@ export default function HudStripApp({
   // HUD 2.0 unified-width tight window sizing (identical width collapsed & expanded so buttons never shift;
   // click-through is enabled ONLY during in-game operator ghost-drag or explicit manual lock)
   useEffect(() => {
-    if (!isRibbonV2 || previewState || isSafeGpu || !hudApi || !state.open) return;
+    if (!isRibbonV2 || previewState || !hudApi || !state.open) return;
     lastRibbonSizeKeyRef.current = '';
 
     const syncRibbonBoundsAndHit = () => {
@@ -2024,18 +2039,30 @@ export default function HudStripApp({
           void hudApi.setContentHeight!({ height: clampedH, width: clampedW, ribbon: true });
         }
       }
-      if (!manualLockedRef.current && hasNativePassthrough) {
+      if (!isSafeGpu && !manualLockedRef.current && hasNativePassthrough) {
         engageAutoPassthrough(isGhostDrag);
       }
     };
 
     syncRibbonBoundsAndHit();
+    let roRafId = 0;
+    const scheduleRibbonSync = () => {
+      if (roRafId) return;
+      if (typeof requestAnimationFrame === 'function') {
+        roRafId = requestAnimationFrame(() => {
+          roRafId = 0;
+          syncRibbonBoundsAndHit();
+        });
+      } else {
+        syncRibbonBoundsAndHit();
+      }
+    };
     const rafId = typeof requestAnimationFrame === 'function'
       ? requestAnimationFrame(() => syncRibbonBoundsAndHit())
       : 0;
 
     const ro = typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => syncRibbonBoundsAndHit())
+      ? new ResizeObserver(() => scheduleRibbonSync())
       : null;
     if (ro) {
       if (shellRef.current) ro.observe(shellRef.current);
@@ -2045,6 +2072,7 @@ export default function HudStripApp({
 
     return () => {
       if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+      if (roRafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(roRafId);
       ro?.disconnect();
     };
   }, [
@@ -2247,8 +2275,8 @@ export default function HudStripApp({
                 className={`d-hud-v2-tool-btn${shopOverlayEnabled ? ' is-active' : ''}`}
                 onClick={() => void gameOverlayApi.updatePrefs({ enabled: !shopOverlayEnabled })}
               >
-                <Crosshair size={10} style={{ marginRight: 3, verticalAlign: '-1px' }} />
-                {shopOverlayEnabled ? '描框已开' : '描框已关'}
+                <Crosshair size={10} aria-hidden="true" />
+                <span>{shopOverlayEnabled ? '描框已开' : '描框已关'}</span>
               </button>
             )}
             <button
@@ -2258,8 +2286,8 @@ export default function HudStripApp({
               title={boardTrackableOps.length > 0 ? `一键追踪场上 ${boardTrackableOps.length} 名未精锐干员` : '进入对局且场上有未精锐干员时可用'}
               onClick={handleTrackBoardNonGolden}
             >
-              <Zap size={10} style={{ marginRight: 2, verticalAlign: '-1px' }} />
-              盯场上未精锐{boardTrackableOps.length > 0 ? ` (${boardTrackableOps.length})` : ''}
+              <Zap size={10} aria-hidden="true" />
+              <span>盯场上未精锐{boardTrackableOps.length > 0 ? ` (${boardTrackableOps.length})` : ''}</span>
             </button>
             <button
               type="button"
@@ -2267,8 +2295,8 @@ export default function HudStripApp({
               title="恢复默认推荐目标并清空自定义屏蔽"
               onClick={handleResetTargetOverrides}
             >
-              <RotateCcw size={10} style={{ marginRight: 2, verticalAlign: '-1px' }} />
-              重置默认
+              <RotateCcw size={10} aria-hidden="true" />
+              <span>重置默认</span>
             </button>
           </div>
           <span className="d-hud-v2-targets-count">已生效 {resolvedShopTargets.length} 项</span>

@@ -210,24 +210,37 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
   // Track window viewport resize + documentElement ResizeObserver so hidden-to-shown transitions never retain stale geometry
   useEffect(() => {
     if (typeof window === 'undefined' || initialViewport) return;
+    let rafId = 0;
     const syncSize = () => {
+      rafId = 0;
       const nextW = window.innerWidth;
       const nextH = window.innerHeight;
       if (nextW > 0 && nextH > 0) {
         setViewport(prev => (prev.width === nextW && prev.height === nextH ? prev : { width: nextW, height: nextH }));
       }
     };
+    const scheduleSync = () => {
+      if (rafId) return;
+      if (typeof window.requestAnimationFrame === 'function') {
+        rafId = window.requestAnimationFrame(syncSize);
+      } else {
+        syncSize();
+      }
+    };
     syncSize();
-    window.addEventListener('resize', syncSize);
+    window.addEventListener('resize', scheduleSync);
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined' && typeof document !== 'undefined' && document.documentElement) {
       observer = new ResizeObserver(() => {
-        syncSize();
+        scheduleSync();
       });
       observer.observe(document.documentElement);
     }
     return () => {
-      window.removeEventListener('resize', syncSize);
+      if (rafId && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+      }
+      window.removeEventListener('resize', scheduleSync);
       observer?.disconnect();
     };
   }, [initialViewport]);

@@ -1049,7 +1049,10 @@ test('Phase 1 & 2 export parity: offline HTML matches live BossDamage 100% on 2v
   assert.equal(boss4.seats[3].shareText, '估63% · 53~65%');
   assert.equal(boss4.seats[0].residualKind, 'cap');
   assert.equal(boss4.seats[0].shareText, '估1% · ≤11%');
-  assert.equal(boss4.allocatedOperators.length, 2);
+  assert.equal(boss4.allocatedOperators.length, 4);
+  const boss4ClosedTotal = boss4.operators.reduce((s, o) => s + o.damage, 0)
+    + boss4.allocatedOperators.reduce((s, a) => s + a.damage, 0);
+  assert.equal(boss4ClosedTotal, 26_285_500);
 
   // Both live BossDamage and offline HTML export render identical header, solid+striped dual segments, ≈ totals, seat-colored allocated rows, and half-field note
   for (const doc of [liveHtml4, exportHtml4]) {
@@ -1222,4 +1225,111 @@ test('3.1.2: offline export summary and HTML include skill/module/equip loadout 
   assert.match(exportedHtml, /叙拉古 185层/);
   assert.match(exportedHtml, /class="bond-chip"/);
   assert.match(exportedHtml, /class="op-loadout-chip is-gold"/);
+});
+
+test('R1 regressions: 2v2 uplink remainder closure (A-P1-3), Top-10 export & #11+ folding parity (A-P1-4), and split-bar dark scrim contrast (A-P1-5)', () => {
+  const date = new Date('2026-12-10T10:00:00.000Z');
+  const entry = {
+    label: '2026-12-10 R1',
+    seenAt: date.getTime(),
+  };
+  const css = readFileSync(new URL('./battleReportDocument.css', import.meta.url), 'utf8');
+
+  // 1. A-P1-3 & A-P1-5: 2v2 local uplink seat with 55万 remainder + proportional split contrast scrim
+  const rawUplink = {
+    capture: { match: 941, round: 14, self: 1 },
+    players: { 1: '本机一', 2: '同场二', 3: '异侧三', 4: '异侧四' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    defeated_boss_rounds: [14],
+    eliminated: { 2: 8 },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 10_000_000,
+        boss_live_hp: 0,
+        boss_dealt_hp: 10_000_000,
+        boss_plan: {
+          id: 'boss_1',
+          group_sizes: [
+            { group: 1, players: 2, seats: [1, 2] },
+            { group: 2, players: 2, seats: [3, 4] },
+          ],
+        },
+        boss_group_coverage: { 1: 1, 2: 0 },
+        boss_uplink: { 1: 4_200_000 },
+        boss_official: [
+          { player: 3, identifier: 1, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 2_600_000 },
+          { player: 1, identifier: 2, char_id: 'char_1035_wisdel', operator_name: '维什戴尔', damage: 2_400_000 },
+          { player: 1, identifier: 3, char_id: 'char_129_bluep', operator_name: '蓝毒', damage: 1_250_000 },
+          { player: 3, identifier: 4, char_id: 'char_4133_logos', operator_name: '逻各斯', damage: 950_000 },
+          { player: 4, identifier: 5, char_id: 'char_1040_blaze2', operator_name: '烛煌', damage: 800_000 },
+        ],
+      },
+    },
+  };
+  const parsedUplink = readBattleReport(rawUplink);
+  const sumUplink = summarizeBattleReport(entry, parsedUplink, false, date);
+  const b14 = sumUplink.bosses[0];
+  const seat1Rem = b14.allocatedOperators.find(a => a.seat === 1);
+  assert.ok(seat1Rem, 'expected seat 1 uplink remainder row');
+  assert.equal(seat1Rem.damage, 550_000);
+  const closedSum14 = b14.operators.reduce((s, o) => s + o.damage, 0)
+    + b14.allocatedOperators.reduce((s, a) => s + a.damage, 0);
+  assert.equal(closedSum14, 10_000_000);
+
+  const exportHtml14 = renderBattleReportHtml(sumUplink, css);
+  const liveHtml14 = renderToStaticMarkup(createElement(BossDamage, {
+    report: parsedUplink, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
+  }));
+  assert.match(exportHtml14, /data-split="true"[^>]*>.*?<em[^>]*style="color:#f8fafc"/);
+  assert.match(liveHtml14, /data-split="true"[^>]*>.*?<em class="d-boss-seg-label" style="color:#f8fafc"/);
+  assert.match(css, /\.seg-fill\[data-split="true"\]\s+em\s*\{[^}]*background:\s*rgba\(7,10,18,\.8\)/);
+
+  // 2. A-P1-4: 11 operators -> Live & Offline Export both render Top 10 (#01..#10) and fold #11 into allocatedOperators
+  const opNames = ['玛恩纳', '维什戴尔', '逻各斯', '烛煌', '蓝毒', '艾丽妮', '复奏', '铃兰', '空弦', '初雪', '安哲拉'];
+  const opDamages = [2_000_000, 1_800_000, 1_500_000, 1_300_000, 1_100_000, 900_000, 800_000, 700_000, 600_000, 500_000, 800_000];
+  // Put #11 as 400_000 so it sorts strictly last (#11)
+  opDamages[10] = 400_000;
+  const seat1Sum = opDamages.reduce((a, b) => a + b, 0); // 11_600_000
+  const rawTop11 = {
+    capture: { match: 942, round: 15, self: 1 },
+    players: { 1: '本机一', 2: '二席', 3: '三席', 4: '四席' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    defeated_boss_rounds: [15],
+    rounds: {
+      15: {
+        phase: 'settle',
+        boss_status: 'settlement',
+        boss_ended: true,
+        boss_hp: seat1Sum + 400_000,
+        boss_live_hp: 0,
+        boss_dealt_hp: seat1Sum + 400_000,
+        boss_damage: { 1: seat1Sum, 2: 400_000, 3: 0, 4: 0 },
+        boss_uplink: { 1: seat1Sum },
+        boss_uplink_rows: opNames.map((name, i) => ({
+          player: 1,
+          attacker: 100 + i,
+          source: 1,
+          damage: opDamages[i],
+          char_id: `char_test_${i}`,
+          operator_name: name,
+        })),
+      },
+    },
+  };
+  const parsed11 = readBattleReport(rawTop11);
+  const sum11 = summarizeBattleReport(entry, parsed11, false, date);
+  const b15 = sum11.bosses[0];
+  assert.equal(b15.operators.length, 10);
+  const s1Folded = b15.allocatedOperators.find(a => a.seat === 1);
+  assert.ok(s1Folded, 'expected #11 truncated operator folded into seat 1 remainder');
+  assert.equal(s1Folded.damage, 400_000);
+  const closedSum15 = b15.operators.reduce((s, o) => s + o.damage, 0)
+    + b15.allocatedOperators.reduce((s, a) => s + a.damage, 0);
+  assert.equal(closedSum15, seat1Sum + 400_000);
+  const exportHtml15 = renderBattleReportHtml(sum11, css);
+  assert.match(exportHtml15, /参战干员输出排行（Top 10）/);
+  assert.match(exportHtml15, /#10/);
+  assert.match(exportHtml15, /复奏/);
 });

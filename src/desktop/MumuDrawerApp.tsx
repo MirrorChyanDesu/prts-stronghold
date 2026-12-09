@@ -1862,7 +1862,11 @@ export default function MumuDrawerApp({
               type="button"
               className={`mumu-foot-btn${hudState?.open ? ' is-active' : ''}`}
               onClick={() => void toggleHudWindow()}
-              title="开关游戏悬浮窗（支持一键折叠单行迷你条）"
+              onContextMenu={(event) => {
+                event.preventDefault();
+                void window.electronAPI?.hud?.recall?.();
+              }}
+              title="开关游戏悬浮窗（支持一键折叠单行迷你条；右键强制召回至当前屏幕）"
             >
               <AppWindow size={10} className="mumu-foot-ico" aria-hidden="true" />
               <span>悬浮窗</span>

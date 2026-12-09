@@ -14,6 +14,7 @@ import {
   type BattleRound,
 } from './battleReportData';
 import {
+  BOSS_TOP_OPERATORS_LIMIT,
   buildBossHpBarLayout,
   computeBossAttribution,
   formatHalfFieldReconciliationLabel,
@@ -33,6 +34,7 @@ import {
   resolveSeatChartColor,
   type ThemeChartPalette,
 } from './prtsChartKit';
+import { useChartFontScale, useChartHostWidth } from './useChartViewport';
 
 const PHASES: Record<string, string> = {
   loading: '载入', special_prep: '特殊准备', prep: '准备', self: '防守', assist: '协防', boss: 'Boss 战',
@@ -248,7 +250,7 @@ function BossContributionDonut({
       <text x="60" y="57" textAnchor="middle" fill={chart.labelStrong} fontSize={centerFontSize} fontWeight="700" fontFamily={PRTS_FONT_NUM}>
         {centerValue}
       </text>
-      <text x="60" y="71" textAnchor="middle" fill={chart.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_SANS}>
+      <text x="60" y="71" textAnchor="middle" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_SANS}>
         {centerSub}
       </text>
     </svg>
@@ -262,53 +264,65 @@ function BossSeatColumnSvg({
   rows: Array<{ seat: number; label: string; damage: number; color: string; eliminated: boolean }>;
   chart: ThemeChartPalette;
 }) {
+  const plotHostRef = useRef<HTMLDivElement>(null);
+  const { factor: fontFactor } = useChartFontScale();
+  const measuredW = useChartHostWidth(plotHostRef, 440, { min: 260, max: 1120 });
   const maxVal = Math.max(1, ...rows.map(r => r.damage));
   const scale = niceTicks(maxVal, 4);
-  const w = 440;
-  const h = 148;
-  const padL = 50;
+  const axisFont = Math.max(10, Math.round(10 * fontFactor * 10) / 10);
+  const w = measuredW;
+  const h = Math.round(154 + (fontFactor - 1) * 28);
+  const padL = Math.round(52 + (fontFactor - 1) * 12);
   const padR = 14;
-  const padT = 18;
-  const padB = 26;
-  const plotW = w - padL - padR;
-  const plotH = h - padT - padB;
+  const padT = Math.round(18 + (fontFactor - 1) * 6);
+  const padB = Math.round(26 + (fontFactor - 1) * 8);
+  const plotW = Math.max(120, w - padL - padR);
+  const plotH = Math.max(68, h - padT - padB);
   const slotW = plotW / Math.max(1, rows.length);
-  const barW = Math.min(40, Math.max(16, slotW * 0.44));
+  const barW = Math.min(44, Math.max(16, slotW * 0.44));
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="d-prts-svg d-boss-col-svg" role="img" aria-label="各席位首领伤害柱状对比">
-      {scale.ticks.map(t => {
-        const y = padT + plotH - (t / scale.top) * plotH;
-        return (
-          <g key={t}>
-            <line x1={padL} y1={y} x2={w - padR} y2={y} stroke={t === 0 ? chart.axisLine : chart.gridLine} strokeWidth="1" strokeDasharray={t === 0 ? undefined : '2 3'} />
-            <text x={padL - 6} y={y + 3.5} textAnchor="end" fill={chart.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_NUM}>
-              {formatAxisNumber(t)}
-            </text>
-          </g>
-        );
-      })}
-      {rows.map((row, idx) => {
-        const cx = padL + slotW * (idx + 0.5);
-        const bh = row.damage > 0 ? Math.max(3, (row.damage / scale.top) * plotH) : 0;
-        const y = padT + plotH - bh;
-        return (
-          <g key={row.seat} opacity={row.eliminated && row.damage <= 0 ? 0.45 : 1}>
-            {bh > 0 && (
-              <>
-                <rect x={cx - barW / 2} y={y} width={barW} height={bh} fill={row.color} rx="1.5" />
-                <text x={cx} y={y - 4} textAnchor="middle" fill={chart.labelStrong} fontSize="10" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
-                  {formatTelemetryTotal(row.damage)}
-                </text>
-              </>
-            )}
-            <text x={cx} y={h - 9} textAnchor="middle" fill={chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_SANS}>
-              {row.label.length > 7 ? `${row.label.slice(0, 6)}…` : row.label}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
+    <div ref={plotHostRef} className="d-chart-svg-host">
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        className="d-prts-svg d-boss-col-svg"
+        style={{ height: `${h}px` }}
+        role="img"
+        aria-label="各席位首领伤害柱状对比"
+      >
+        {scale.ticks.map(t => {
+          const y = padT + plotH - (t / scale.top) * plotH;
+          return (
+            <g key={t}>
+              <line x1={padL} y1={y} x2={w - padR} y2={y} stroke={t === 0 ? chart.axisLine : chart.gridLine} strokeWidth="1" strokeDasharray={t === 0 ? undefined : '2 3'} />
+              <text x={padL - 6} y={y + axisFont * 0.35} textAnchor="end" fill={chart.labelMuted} fontSize={axisFont} fontFamily={PRTS_FONT_NUM}>
+                {formatAxisNumber(t)}
+              </text>
+            </g>
+          );
+        })}
+        {rows.map((row, idx) => {
+          const cx = padL + slotW * (idx + 0.5);
+          const bh = row.damage > 0 ? Math.max(3, (row.damage / scale.top) * plotH) : 0;
+          const y = padT + plotH - bh;
+          return (
+            <g key={row.seat} opacity={row.eliminated && row.damage <= 0 ? 0.45 : 1}>
+              {bh > 0 && (
+                <>
+                  <rect x={cx - barW / 2} y={y} width={barW} height={bh} fill={row.color} rx="1.5" />
+                  <text x={cx} y={y - 4} textAnchor="middle" fill={chart.labelStrong} fontSize={axisFont} fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+                    {formatTelemetryTotal(row.damage)}
+                  </text>
+                </>
+              )}
+              <text x={cx} y={h - 7} textAnchor="middle" fill={chart.labelMuted} fontSize={axisFont} fontFamily={PRTS_FONT_SANS}>
+                {row.label.length > 7 ? `${row.label.slice(0, 6)}…` : row.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 
@@ -547,7 +561,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                 {hpSegments.map(seg => {
                   const solidRatio = seg.widthPct > 0 ? Math.min(100, Math.max(0, (seg.confirmedWidthPct / seg.widthPct) * 100)) : 100;
                   const estRatio = Math.max(0, 100 - solidRatio);
-                  const ink = seg.hasAllocatedSplit && solidRatio < 35 ? '#f4f7fb' : contrastInkForHex(seg.color);
+                  const ink = seg.hasAllocatedSplit ? '#f8fafc' : contrastInkForHex(seg.color);
                   const pctText = seg.labelPctText;
                   const segFloorPct = seg.flooredBossHpPct ?? Math.floor(seg.truePct);
                   const estFloorPct = seg.estimatedFlooredBossHpPct ?? segFloorPct;
@@ -819,7 +833,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
             {opBars.length > 0 ? (
               <>
                 <header className="d-tele-subhead">
-                  <span><b className="d-prts-slash">//</b>参战干员首领输出排行（Top {Math.min(10, opBars.length)}）</span>
+                  <span><b className="d-prts-slash">//</b>参战干员首领输出排行（Top {Math.min(BOSS_TOP_OPERATORS_LIMIT, opBars.length)}）</span>
                   <small>
                     {(data?.bossOfficial.length ?? 0) > 0 && (data?.bossUplinkRows.length ?? 0) > 0
                       ? (teamTotalDamage > opTotal * 1.01
@@ -836,7 +850,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                 </header>
 
                 <div className="d-boss-op-chart-body">
-                  {opBars.slice(0, 10).map((op, idx) => {
+                  {opBars.slice(0, BOSS_TOP_OPERATORS_LIMIT).map((op, idx) => {
                     const pct = shareDenom > 0 ? (op.damage / shareDenom) * 100 : 0;
                     const barW = Math.max(2.5, (op.damage / opScale.top) * 100);
                     const barColor = solo

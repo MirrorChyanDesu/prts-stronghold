@@ -231,14 +231,20 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
     () => allLoadouts.map(item => (item.kind === 'transfer' ? `t:${item.id}` : `e:${item.trapId || item.name}`)).join('|'),
     [allLoadouts],
   );
-  const remeasureLoadouts = useCallback(() => {
+  const lastMeasuredKeyRef = useRef('');
+  const remeasureLoadouts = useCallback((force = false) => {
     const vp = loadoutViewportRef.current;
     if (!vp || allLoadouts.length === 0) {
+      lastMeasuredKeyRef.current = '';
       setVisibleLoadoutCount(allLoadouts.length);
       return;
     }
     const vpHeight = vp.clientHeight;
     if (vpHeight <= 0) return;
+    const fontScale = document.documentElement.dataset.fontScale || 'std';
+    const measureKey = `${vpHeight}|${fontScale}|${loadoutListSignature}`;
+    if (!force && measureKey === lastMeasuredKeyRef.current) return;
+    lastMeasuredKeyRef.current = measureKey;
     const footerEl = loadoutFooterRef.current;
     const cardGap = 7;
     const footerContrib = footerEl ? footerEl.offsetHeight + cardGap : 0;
@@ -253,23 +259,42 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
     if (heights.length === 0 || heights.every(h => h <= 0)) return;
     const next = computeFittingLoadoutCount(heights, fullAvailHeight, gapPx, footerReservePx);
     setVisibleLoadoutCount(prev => (prev === next ? prev : next));
-  }, [allLoadouts.length]);
+  }, [allLoadouts.length, loadoutListSignature]);
   useLayoutEffect(() => {
+    lastMeasuredKeyRef.current = '';
     setVisibleLoadoutCount(allLoadouts.length);
   }, [allLoadouts.length, comp.id, phaseIndex, loadoutListSignature]);
   useLayoutEffect(() => {
     if (!active || typeof window === 'undefined') return;
-    remeasureLoadouts();
+    let rafId = 0;
+    const scheduleMeasure = (force = false) => {
+      if (rafId) {
+        if (!force) return;
+        window.cancelAnimationFrame(rafId);
+      }
+      if (typeof window.requestAnimationFrame === 'function') {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          remeasureLoadouts(force);
+        });
+      } else {
+        remeasureLoadouts(force);
+      }
+    };
+    remeasureLoadouts(true);
     const vp = loadoutViewportRef.current;
     if (!vp) return;
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => remeasureLoadouts()) : null;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => scheduleMeasure(false)) : null;
     ro?.observe(vp);
     if (vp.parentElement) ro?.observe(vp.parentElement);
     const mo = typeof MutationObserver !== 'undefined'
-      ? new MutationObserver(() => remeasureLoadouts())
+      ? new MutationObserver(() => scheduleMeasure(true))
       : null;
     mo?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-font-scale'] });
     return () => {
+      if (rafId && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+      }
       ro?.disconnect();
       mo?.disconnect();
     };

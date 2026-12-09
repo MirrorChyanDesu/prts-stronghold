@@ -4,6 +4,7 @@ import { groupEnemyOutcomes, hasBossDamage, REPORT_SEATS, reportLeader, roundMet
 import { isSkippedAssistInferred, laneKinds, roundOutcome, sumMetrics, type LaneMetric } from './battleRoundOutcome';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode, isSoloStageMode } from './combatTelemetry';
 import {
+  BOSS_TOP_OPERATORS_LIMIT,
   buildBossHpBarLayout,
   computeBossAttribution,
   formatHalfFieldReconciliationLabel,
@@ -306,7 +307,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
   const total = sumMetrics(activeSeatDamages);
   const officialSum = opList.reduce((acc, op) => acc + op.damage, 0);
   const opShareDenom = Math.max(attr.teamTotalDamage, attr.estimatedTeamTotalDamage, officialSum);
-  const operators = opList.slice(0, 8).map(op => {
+  const operators = opList.slice(0, BOSS_TOP_OPERATORS_LIMIT).map(op => {
     const share = opShareDenom > 0 ? (op.damage / opShareDenom) * 100 : 0;
     return {
       name: op.name,

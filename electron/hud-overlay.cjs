@@ -353,6 +353,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   const resolvedScreen = screenApi || screen;
   const nowFn = typeof now === 'function' ? now : Date.now;
   let hudWindow = null;
+  const closingHudSenders = new WeakSet();
   let userAnchorPosition = null;
   let programmedPosition = null;
   let programmedAt = 0;
@@ -647,7 +648,6 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   function getEffectiveHudDimensions() {
     const collapsed = isEffectivelyCollapsed();
     const base = getHudDimensions(state.scale, collapsed);
-    if (state.safeGpu) return base;
     if (dynamicRibbonSizing && Number.isFinite(dynamicContentHeight) && dynamicContentHeight > 0) {
       const w = Number.isFinite(dynamicContentWidth) && dynamicContentWidth > 0
         ? Math.max(HUD_RIBBON_MIN_WIDTH, Math.min(HUD_RIBBON_MAX_WIDTH, Math.ceil(dynamicContentWidth)))
@@ -655,6 +655,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       const h = Math.max(HUD_RIBBON_MIN_HEIGHT, Math.min(HUD_RIBBON_MAX_HEIGHT, Math.ceil(dynamicContentHeight)));
       return { width: w, height: h };
     }
+    if (state.safeGpu) return base;
     if (collapsed || !Number.isFinite(dynamicContentHeight) || dynamicContentHeight <= 0) {
       return base;
     }
@@ -926,9 +927,9 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     win.setAlwaysOnTop(true, HUD_ALWAYS_ON_TOP_LEVEL);
     if (process.platform === 'win32' && typeof win.hookWindowMessage === 'function') {
       try {
-        // WM_NCLBUTTONDBLCLK (0x00A3): 双击整条拖拽区直接切换折叠/展开
+        // WM_NCLBUTTONDBLCLK (0x00A3): 双击整条拖拽区直接切换折叠/展开（仅旧版非 HUD 2.0 丝带模式）
         win.hookWindowMessage(0x00A3, () => {
-          if (!disposed && hudWindow === win && state.open && !state.locked) {
+          if (!disposed && hudWindow === win && state.open && !state.locked && !dynamicRibbonSizing) {
             setCollapsed(!state.collapsed);
           }
         });
@@ -1062,16 +1063,21 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     clearCrashReloadTimer();
     stopPeekWatcher();
     const prevWin = hudWindow;
+    if (prevWin && !prevWin.isDestroyed() && prevWin.webContents) {
+      closingHudSenders.add(prevWin.webContents);
+    }
     hudWindow = null;
     hudWindowReady = false;
     if (prevWin && !prevWin.isDestroyed()) {
       prevWin.close();
     }
     autoPassthrough = false;
+    autoPassthroughForward = true;
     dynamicContentHeight = null;
     dynamicContentWidth = null;
     dynamicRibbonSizing = false;
     appliedLocked = null;
+    appliedForward = null;
     state = { ...state, open: false, locked: false, peeking: false, drawerCollapsed: false };
     if (wasDrawerCollapsed) onCloseWhileCollapsed?.();
     return broadcast();
@@ -1106,12 +1112,12 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       let height = Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : preset.height;
       if (isEffectivelyCollapsed()) {
         height = HUD_COLLAPSED_HEIGHT;
-      } else if (!state.safeGpu && Number.isFinite(dynamicContentHeight) && dynamicContentHeight > 0) {
+      } else if ((dynamicRibbonSizing || !state.safeGpu) && Number.isFinite(dynamicContentHeight) && dynamicContentHeight > 0) {
         height = getEffectiveHudDimensions().height;
       }
       const workArea = resolveHudDisplayWorkArea({ screenApi: resolvedScreen, mainWindow, initialBounds: bounds });
       const clamped = clampHudBoundsToWorkArea({ x: Math.round(bounds.x), y: Math.round(bounds.y), width, height }, workArea);
-      userAnchorPosition = { x: Math.round(bounds.x), y: Math.round(bounds.y) };
+      userAnchorPosition = { x: clamped.x, y: clamped.y };
       setHudBounds(clamped);
       if (existed || win.isVisible()) {
         revealHudWindow();
@@ -1440,11 +1446,17 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     return applyLockState(locked);
   });
   ipcMain.handle('hud-overlay-passthrough', (event, active) => {
-    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    if (!isTrustedSender(event)) {
+      if (closingHudSenders.has(event.sender)) return { ok: false, passthrough: false, locked: state.locked };
+      throw new Error('Forbidden');
+    }
     return setPassthrough(active);
   });
   ipcMain.handle('hud-overlay-content-height', (event, heightPx) => {
-    if (!isTrustedSender(event)) throw new Error('Forbidden');
+    if (!isTrustedSender(event)) {
+      if (closingHudSenders.has(event.sender)) return { ok: false, height: null };
+      throw new Error('Forbidden');
+    }
     return setContentHeight(heightPx);
   });
   ipcMain.handle('hud-overlay-collapse', (event, collapsed) => {

@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Crosshair, Layers, Lock, RefreshCw, Search, Sparkles, Star, Store } from 'lucide-react';
 import { buildOperatorSearchIndex, matchesOperatorQuery } from '../data/operatorSearchAlias';
 import { REPORT_SEATS, type BattleReport } from './battleReportData';
@@ -11,6 +11,7 @@ import { computeEquipOdds, computeOperatorOdds, computeWishlistSummary } from '.
 import { EquipIcon } from './EquipIcon';
 import { useDesktopTheme } from './desktopTheme';
 import { formatAxisNumber, getThemeChartPalette, niceTicks, PRTS_FONT_NUM, PRTS_FONT_SANS, type ThemeChartPalette } from './prtsChartKit';
+import { useChartFontScale, useChartHostWidth } from './useChartViewport';
 import {
   buildDeckMatchKey,
   hasPersistedWishlist,
@@ -167,6 +168,9 @@ export function BattleReportDeckPool({
     ?? 1;
 
   const gridId = useId();
+  const tierChartHostRef = useRef<HTMLDivElement>(null);
+  const { factor: tierChartFontFactor } = useChartFontScale();
+  const tierChartWidth = useChartHostWidth(tierChartHostRef, 420, { min: 260, max: 1120 });
   const matchKey = buildDeckMatchKey(report);
   const scopedCompId = activeCompId?.trim() || '';
   const readEffectiveWishlist = (mk: string): PersistedWishlist => {
@@ -633,87 +637,96 @@ export function BattleReportDeckPool({
               <span><i className="is-taken" style={{ background: chart.ochre }} />已抽消耗</span>
             </div>
           </header>
-          {(() => {
-            const { top: yTop, ticks } = niceTicks(Math.max(5, maxTierCopies), 3);
-            const w = 360;
-            const h = 132;
-            const padL = 28;
-            const padR = 10;
-            const padT = 18;
-            const padB = 22;
-            const innerW = w - padL - padR;
-            const innerH = h - padT - padB;
-            const baseY = padT + innerH;
-            const colW = innerW / 6;
-            const barW = 22;
-            return (
-              <svg className="d-prts-svg d-tier-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="各阶干员池余量与消耗堆叠柱状图">
-                <defs>
-                  <pattern id={`tier-grid-${gridId}`} width="20" height="20" patternUnits="userSpaceOnUse">
-                    <path d="M 20 0 L 0 0 0 20" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
-                  </pattern>
-                </defs>
-                <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
-                <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#tier-grid-${gridId})`} />
-                {ticks.map((tick, idx) => {
-                  const y = baseY - (tick / yTop) * innerH;
-                  return (
-                    <g key={tick}>
-                      <line
-                        x1={padL}
-                        y1={y}
-                        x2={w - padR}
-                        y2={y}
-                        stroke={idx === 0 ? chart.axisLine : chart.gridLine}
-                        strokeWidth={idx === 0 ? 1.2 : 1}
-                        strokeDasharray={idx === 0 ? undefined : '3 3'}
-                      />
-                      <text x={padL - 5} y={y + 3.5} textAnchor="end" fill={chart.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_NUM}>
-                        {formatAxisNumber(tick)}
-                      </text>
-                    </g>
-                  );
-                })}
-                {pool.tierSummary.map((ts, idx) => {
-                  const unlocked = ts.tier <= shopLevel;
-                  const active = tierFilter === ts.tier;
-                  const x0 = padL + idx * colW;
-                  const cx = x0 + colW / 2;
-                  const remH = ts.remainingCopies > 0 ? Math.max(2, (ts.remainingCopies / yTop) * innerH) : 0;
-                  const takenH = ts.takenCopies > 0 ? Math.max(2, (ts.takenCopies / yTop) * innerH) : 0;
-                  const totalH = remH + takenH;
-                  return (
-                    <g
-                      key={ts.tier}
-                      className="d-trend-svg-col"
-                      opacity={unlocked ? 1 : 0.45}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`${TIER_ROMAN[ts.tier]}本，池内剩余 ${ts.remainingCopies} 张，已抽 ${ts.takenCopies} 张`}
-                      onClick={() => setTierFilter(prev => (prev === ts.tier ? 'all' : ts.tier))}
-                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTierFilter(prev => (prev === ts.tier ? 'all' : ts.tier)); } }}
-                    >
-                      <title>{`${TIER_ROMAN[ts.tier]} 阶（${ts.tier}本）· ${ts.operatorKinds} 名干员 · 剩余 ${ts.remainingCopies}/${ts.totalCopies} 张（已抽 ${ts.takenCopies}）`}</title>
-                      <rect x={x0 + 3} y={padT} width={colW - 6} height={innerH} fill={active ? chart.ochreSoft : 'transparent'} />
-                      {active && <rect x={x0 + 3} y={padT} width={colW - 6} height="2" fill={chart.ochreBright} />}
-                      {remH > 0 && (
-                        <rect x={cx - barW / 2} y={baseY - remH} width={barW} height={remH} fill={chart.blue} />
-                      )}
-                      {takenH > 0 && (
-                        <rect x={cx - barW / 2} y={baseY - totalH - (remH > 0 ? 1 : 0)} width={barW} height={takenH} fill={chart.ochre} />
-                      )}
-                      <text x={cx} y={baseY - totalH - 5} textAnchor="middle" fill={chart.labelStrong} fontSize="9.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
-                        {ts.remainingCopies}/{ts.totalCopies}
-                      </text>
-                      <text x={cx} y={h - 6} textAnchor="middle" fill={active ? chart.ochreBright : chart.labelMuted} fontSize="10" fontFamily={PRTS_FONT_NUM}>
-                        {unlocked ? `${TIER_ROMAN[ts.tier]}本` : `🔒${TIER_ROMAN[ts.tier]}`}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-            );
-          })()}
+          <div ref={tierChartHostRef} className="d-chart-svg-host">
+            {(() => {
+              const { top: yTop, ticks } = niceTicks(Math.max(5, maxTierCopies), 3);
+              const axisFont = Math.max(10, Math.round(10 * tierChartFontFactor * 10) / 10);
+              const w = tierChartWidth;
+              const h = Math.round(138 + (tierChartFontFactor - 1) * 26);
+              const padL = Math.round(30 + (tierChartFontFactor - 1) * 8);
+              const padR = 10;
+              const padT = Math.round(18 + (tierChartFontFactor - 1) * 6);
+              const padB = Math.round(22 + (tierChartFontFactor - 1) * 8);
+              const innerW = Math.max(120, w - padL - padR);
+              const innerH = Math.max(60, h - padT - padB);
+              const baseY = padT + innerH;
+              const colW = innerW / 6;
+              const barW = Math.min(34, Math.max(16, colW * 0.44));
+              return (
+                <svg
+                  className="d-prts-svg d-tier-svg"
+                  viewBox={`0 0 ${w} ${h}`}
+                  style={{ height: `${h}px` }}
+                  role="img"
+                  aria-label="各阶干员池余量与消耗堆叠柱状图"
+                >
+                  <defs>
+                    <pattern id={`tier-grid-${gridId}`} width="20" height="20" patternUnits="userSpaceOnUse">
+                      <path d="M 20 0 L 0 0 0 20" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
+                    </pattern>
+                  </defs>
+                  <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
+                  <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#tier-grid-${gridId})`} />
+                  {ticks.map((tick, idx) => {
+                    const y = baseY - (tick / yTop) * innerH;
+                    return (
+                      <g key={tick}>
+                        <line
+                          x1={padL}
+                          y1={y}
+                          x2={w - padR}
+                          y2={y}
+                          stroke={idx === 0 ? chart.axisLine : chart.gridLine}
+                          strokeWidth={idx === 0 ? 1.2 : 1}
+                          strokeDasharray={idx === 0 ? undefined : '3 3'}
+                        />
+                        <text x={padL - 5} y={y + axisFont * 0.35} textAnchor="end" fill={chart.labelMuted} fontSize={axisFont} fontFamily={PRTS_FONT_NUM}>
+                          {formatAxisNumber(tick)}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {pool.tierSummary.map((ts, idx) => {
+                    const unlocked = ts.tier <= shopLevel;
+                    const active = tierFilter === ts.tier;
+                    const x0 = padL + idx * colW;
+                    const cx = x0 + colW / 2;
+                    const remH = ts.remainingCopies > 0 ? Math.max(2, (ts.remainingCopies / yTop) * innerH) : 0;
+                    const takenH = ts.takenCopies > 0 ? Math.max(2, (ts.takenCopies / yTop) * innerH) : 0;
+                    const totalH = remH + takenH;
+                    return (
+                      <g
+                        key={ts.tier}
+                        className="d-trend-svg-col"
+                        opacity={unlocked ? 1 : 0.45}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`${TIER_ROMAN[ts.tier]}本，池内剩余 ${ts.remainingCopies} 张，已抽 ${ts.takenCopies} 张`}
+                        onClick={() => setTierFilter(prev => (prev === ts.tier ? 'all' : ts.tier))}
+                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTierFilter(prev => (prev === ts.tier ? 'all' : ts.tier)); } }}
+                      >
+                        <title>{`${TIER_ROMAN[ts.tier]} 阶（${ts.tier}本）· ${ts.operatorKinds} 名干员 · 剩余 ${ts.remainingCopies}/${ts.totalCopies} 张（已抽 ${ts.takenCopies}）`}</title>
+                        <rect x={x0 + 3} y={padT} width={colW - 6} height={innerH} fill={active ? chart.ochreSoft : 'transparent'} />
+                        {active && <rect x={x0 + 3} y={padT} width={colW - 6} height="2" fill={chart.ochreBright} />}
+                        {remH > 0 && (
+                          <rect x={cx - barW / 2} y={baseY - remH} width={barW} height={remH} fill={chart.blue} />
+                        )}
+                        {takenH > 0 && (
+                          <rect x={cx - barW / 2} y={baseY - totalH - (remH > 0 ? 1 : 0)} width={barW} height={takenH} fill={chart.ochre} />
+                        )}
+                        <text x={cx} y={baseY - totalH - 5} textAnchor="middle" fill={chart.labelStrong} fontSize={axisFont} fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+                          {ts.remainingCopies}/{ts.totalCopies}
+                        </text>
+                        <text x={cx} y={h - 5} textAnchor="middle" fill={active ? chart.ochreBright : chart.labelMuted} fontSize={axisFont} fontFamily={PRTS_FONT_NUM}>
+                          {unlocked ? `${TIER_ROMAN[ts.tier]}本` : `🔒${TIER_ROMAN[ts.tier]}`}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              );
+            })()}
+          </div>
         </section>
       </div>
 

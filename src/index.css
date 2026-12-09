@@ -10,6 +10,12 @@
     --font-sans: "MiSans", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
     --font-display: "MiSans", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
     --font-mono: "MiSans", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+    /* 5-Tier MiSans Typographic Scale */
+    --prts-fs-display: 24px;
+    --prts-fs-h1: 18px;
+    --prts-fs-h2: 14px;
+    --prts-fs-body: 13px;
+    --prts-fs-caption: 11px;
     --bg-canvas:#0b0c0e;
     --bg-surface:#131519;
     --bg-elevated:#1a1d23;

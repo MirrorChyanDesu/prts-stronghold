@@ -51,10 +51,15 @@ html[data-wc-active="true"] body {
 }
 
 /* Safe-area inset mapping for rotated landscape stages (notch / Dynamic Island / home indicator) */
-html[data-wc-active="true"] .wc-orient-stage[data-rot="cw"] .ms-topbar,
+html[data-wc-active="true"] .wc-orient-stage[data-rot="cw"] .ms-topbar {
+  padding-top: 3px;
+  padding-bottom: 4px;
+  padding-left: max(8px, env(safe-area-inset-top, 0px));
+  padding-right: max(8px, env(safe-area-inset-bottom, 0px));
+}
 html[data-wc-active="true"] .wc-orient-stage[data-rot="cw"] .ms-body {
-  padding-left: max(8px, env(safe-area-inset-top));
-  padding-right: max(8px, env(safe-area-inset-bottom));
+  padding-left: max(8px, env(safe-area-inset-top, 0px));
+  padding-right: max(8px, env(safe-area-inset-bottom, 0px));
 }
 
 .wc-orient-stage[data-rot="cw"] .wc-pair-root {
@@ -65,10 +70,15 @@ html[data-wc-active="true"] .wc-orient-stage[data-rot="cw"] .ms-body {
     max(14px, env(safe-area-inset-top));
 }
 
-html[data-wc-active="true"] .wc-orient-stage[data-rot="ccw"] .ms-topbar,
+html[data-wc-active="true"] .wc-orient-stage[data-rot="ccw"] .ms-topbar {
+  padding-top: 3px;
+  padding-bottom: 4px;
+  padding-left: max(8px, env(safe-area-inset-bottom, 0px));
+  padding-right: max(8px, env(safe-area-inset-top, 0px));
+}
 html[data-wc-active="true"] .wc-orient-stage[data-rot="ccw"] .ms-body {
-  padding-left: max(8px, env(safe-area-inset-bottom));
-  padding-right: max(8px, env(safe-area-inset-top));
+  padding-left: max(8px, env(safe-area-inset-bottom, 0px));
+  padding-right: max(8px, env(safe-area-inset-top, 0px));
 }
 
 .wc-orient-stage[data-rot="ccw"] .wc-pair-root {

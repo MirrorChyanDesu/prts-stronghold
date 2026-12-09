@@ -10,6 +10,7 @@ import { CompactOperatorBadge } from './BattleReportTelemetry';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode } from './combatTelemetry';
 import { useDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import { formatAxisNumber, getThemeChartPalette, niceTicks, PRTS_FONT_NUM } from './prtsChartKit';
+import { useChartFontScale, useChartHostWidth } from './useChartViewport';
 
 const icons = { clean: ShieldCheck, assisting: Clock3, covered: CheckCheck, partial: ShieldAlert, breached: ShieldOff, unknown: CircleHelp };
 function OutcomeLabel({ tone, label, note }: ReturnType<typeof roundOutcome>) {
@@ -87,6 +88,9 @@ function RoundTrendBarChart({
   useEffect(() => observeDocumentTheme(() => desktopThemeRef.current, setDomThemeId), []);
   const chart = getThemeChartPalette(theme ?? domThemeId);
   if (rows.length < 2) return null;
+  const plotHostRef = useRef<HTMLDivElement>(null);
+  const { factor: fontFactor } = useChartFontScale();
+  const measuredW = useChartHostWidth(plotHostRef, 640, { min: 280, max: 1600 });
   const points = rows.map(row => {
     const leak = laneLeaks(row, report, seat)?.value ?? 0;
     const help = !solo && seat !== null ? (roundMetrics(row, seat, report.self)[1]?.value ?? 0) : 0;
@@ -98,18 +102,20 @@ function RoundTrendBarChart({
   if (!hasAny) return null;
 
   const { top: yTop, ticks } = niceTicks(maxVal, 2);
-  const width = 640;
-  const height = 84;
-  const padL = 26;
+  const axisFont = Math.max(10, Math.round(10 * fontFactor * 10) / 10);
+  const valFont = Math.max(10, Math.round(10 * fontFactor * 10) / 10);
+  const width = measuredW;
+  const height = Math.round(88 + (fontFactor - 1) * 24);
+  const padL = Math.round(28 + (fontFactor - 1) * 8);
   const padR = 10;
-  const padT = 14;
-  const padB = 18;
-  const innerW = width - padL - padR;
-  const innerH = height - padT - padB;
+  const padT = Math.round(15 + (fontFactor - 1) * 6);
+  const padB = Math.round(18 + (fontFactor - 1) * 8);
+  const innerW = Math.max(120, width - padL - padR);
+  const innerH = Math.max(42, height - padT - padB);
   const baseY = padT + innerH;
   const slotW = innerW / points.length;
-  const bandW = Math.min(44, Math.max(18, slotW - 4));
-  const barW = solo ? Math.min(13, Math.max(7, bandW * 0.36)) : Math.min(10, Math.max(5, bandW * 0.28));
+  const bandW = Math.min(48, Math.max(18, slotW - 4));
+  const barW = solo ? Math.min(16, Math.max(7, bandW * 0.36)) : Math.min(12, Math.max(5, bandW * 0.28));
   const barGap = 2.5;
 
   return (
@@ -121,100 +127,108 @@ function RoundTrendBarChart({
           {!solo && <span><i className="is-help" style={{ background: chart.blue }} />我方兜底</span>}
         </div>
       </header>
-      <svg className="d-prts-svg d-trend-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="各回合漏怪与兜底柱状图">
-        <defs>
-          <pattern id={`trend-grid-${gridId}`} width="20" height="20" patternUnits="userSpaceOnUse">
-            <path d="M 20 0 L 0 0 0 20" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
-          </pattern>
-        </defs>
-        <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
-        <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#trend-grid-${gridId})`} />
+      <div ref={plotHostRef} className="d-chart-svg-host">
+        <svg
+          className="d-prts-svg d-trend-svg"
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ height: `${height}px` }}
+          role="img"
+          aria-label="各回合漏怪与兜底柱状图"
+        >
+          <defs>
+            <pattern id={`trend-grid-${gridId}`} width="20" height="20" patternUnits="userSpaceOnUse">
+              <path d="M 20 0 L 0 0 0 20" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
+            </pattern>
+          </defs>
+          <rect x={padL} y={padT} width={innerW} height={innerH} fill={chart.plotBg} />
+          <rect x={padL} y={padT} width={innerW} height={innerH} fill={`url(#trend-grid-${gridId})`} />
 
-        {ticks.map((tick, idx) => {
-          const y = baseY - (tick / yTop) * innerH;
-          return (
-            <g key={tick}>
-              <line
-                x1={padL}
-                y1={y}
-                x2={width - padR}
-                y2={y}
-                stroke={idx === 0 ? chart.axisLine : chart.gridLine}
-                strokeWidth={idx === 0 ? 1.2 : 1}
-                strokeDasharray={idx === 0 ? undefined : '3 3'}
-              />
-              <text x={padL - 6} y={y + 3.5} textAnchor="end" fill={chart.labelMuted} fontSize="9.5" fontFamily={PRTS_FONT_NUM}>
-                {formatAxisNumber(tick)}
-              </text>
-            </g>
-          );
-        })}
+          {ticks.map((tick, idx) => {
+            const y = baseY - (tick / yTop) * innerH;
+            return (
+              <g key={tick}>
+                <line
+                  x1={padL}
+                  y1={y}
+                  x2={width - padR}
+                  y2={y}
+                  stroke={idx === 0 ? chart.axisLine : chart.gridLine}
+                  strokeWidth={idx === 0 ? 1.2 : 1}
+                  strokeDasharray={idx === 0 ? undefined : '3 3'}
+                />
+                <text x={padL - 6} y={y + axisFont * 0.35} textAnchor="end" fill={chart.labelMuted} fontSize={axisFont} fontFamily={PRTS_FONT_NUM}>
+                  {formatAxisNumber(tick)}
+                </text>
+              </g>
+            );
+          })}
 
-        {points.map((pt, idx) => {
-          const x0 = padL + idx * slotW;
-          const cx = x0 + slotW / 2;
-          const active = selected === pt.round;
-          const leakH = pt.leak > 0 ? Math.max(3, (pt.leak / yTop) * innerH) : 0;
-          const helpH = pt.help > 0 ? Math.max(3, (pt.help / yTop) * innerH) : 0;
-          const leakX = solo ? cx - barW / 2 : cx - barW - barGap / 2;
-          const helpX = cx + barGap / 2;
-          return (
-            <g
-              key={pt.round}
-              className="d-trend-svg-col"
-              role="button"
-              tabIndex={0}
-              aria-label={`选择 R${pt.round}${pt.elim ? '（已淘汰）' : `，漏怪 ${pt.leak}${!solo ? `，兜底 ${pt.help}` : ''}`}`}
-              onClick={() => onSelect(pt.round)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(pt.round); } }}
-            >
-              <title>{`R${pt.round}${pt.elim ? '（已淘汰）' : ` · 漏 ${pt.leak}${!solo ? ` / 兜 +${pt.help}` : ''}`}`}</title>
-              <rect
-                x={cx - bandW / 2}
-                y={padT}
-                width={bandW}
-                height={innerH}
-                fill={active ? chart.blueSoft : 'transparent'}
-              />
-              {active && <rect x={cx - bandW / 2} y={padT} width={bandW} height="2" fill={chart.ochreBright} />}
-
-              {pt.elim ? (
-                <line x1={cx - 5} y1={baseY - 4} x2={cx + 5} y2={baseY - 4} stroke={chart.slate} strokeWidth="2" />
-              ) : (
-                <>
-                  {leakH > 0 && (
-                    <>
-                      <rect x={leakX} y={baseY - leakH} width={barW} height={leakH} fill={chart.crimson} rx="1" />
-                      <text x={leakX + barW / 2} y={baseY - leakH - 2.5} textAnchor="middle" fill={chart.crimsonBright} fontSize="9" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
-                        {pt.leak}
-                      </text>
-                    </>
-                  )}
-                  {!solo && helpH > 0 && (
-                    <>
-                      <rect x={helpX} y={baseY - helpH} width={barW} height={helpH} fill={chart.blue} rx="1" />
-                      <text x={helpX + barW / 2} y={baseY - helpH - 2.5} textAnchor="middle" fill={chart.blue} fontSize="9" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
-                        +{pt.help}
-                      </text>
-                    </>
-                  )}
-                </>
-              )}
-              <text
-                x={cx}
-                y={height - 4}
-                textAnchor="middle"
-                fill={active ? chart.ochreBright : chart.labelMuted}
-                fontSize="9.5"
-                fontWeight={active ? '700' : '500'}
-                fontFamily={PRTS_FONT_NUM}
+          {points.map((pt, idx) => {
+            const x0 = padL + idx * slotW;
+            const cx = x0 + slotW / 2;
+            const active = selected === pt.round;
+            const leakH = pt.leak > 0 ? Math.max(3, (pt.leak / yTop) * innerH) : 0;
+            const helpH = pt.help > 0 ? Math.max(3, (pt.help / yTop) * innerH) : 0;
+            const leakX = solo ? cx - barW / 2 : cx - barW - barGap / 2;
+            const helpX = cx + barGap / 2;
+            return (
+              <g
+                key={pt.round}
+                className="d-trend-svg-col"
+                role="button"
+                tabIndex={0}
+                aria-label={`选择 R${pt.round}${pt.elim ? '（已淘汰）' : `，漏怪 ${pt.leak}${!solo ? `，兜底 ${pt.help}` : ''}`}`}
+                onClick={() => onSelect(pt.round)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(pt.round); } }}
               >
-                R{pt.round}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+                <title>{`R${pt.round}${pt.elim ? '（已淘汰）' : ` · 漏 ${pt.leak}${!solo ? ` / 兜 +${pt.help}` : ''}`}`}</title>
+                <rect
+                  x={cx - bandW / 2}
+                  y={padT}
+                  width={bandW}
+                  height={innerH}
+                  fill={active ? chart.blueSoft : 'transparent'}
+                />
+                {active && <rect x={cx - bandW / 2} y={padT} width={bandW} height="2" fill={chart.ochreBright} />}
+
+                {pt.elim ? (
+                  <line x1={cx - 5} y1={baseY - 4} x2={cx + 5} y2={baseY - 4} stroke={chart.slate} strokeWidth="2" />
+                ) : (
+                  <>
+                    {leakH > 0 && (
+                      <>
+                        <rect x={leakX} y={baseY - leakH} width={barW} height={leakH} fill={chart.crimson} rx="1" />
+                        <text x={leakX + barW / 2} y={baseY - leakH - 2.5} textAnchor="middle" fill={chart.crimsonBright} fontSize={valFont} fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+                          {pt.leak}
+                        </text>
+                      </>
+                    )}
+                    {!solo && helpH > 0 && (
+                      <>
+                        <rect x={helpX} y={baseY - helpH} width={barW} height={helpH} fill={chart.blue} rx="1" />
+                        <text x={helpX + barW / 2} y={baseY - helpH - 2.5} textAnchor="middle" fill={chart.blue} fontSize={valFont} fontWeight="700" fontFamily={PRTS_FONT_NUM}>
+                          +{pt.help}
+                        </text>
+                      </>
+                    )}
+                  </>
+                )}
+                <text
+                  x={cx}
+                  y={height - 4}
+                  textAnchor="middle"
+                  fill={active ? chart.ochreBright : chart.labelMuted}
+                  fontSize={axisFont}
+                  fontWeight={active ? '700' : '500'}
+                  fontFamily={PRTS_FONT_NUM}
+                >
+                  R{pt.round}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
     </section>
   );
 }
@@ -660,13 +674,31 @@ export function RoundMatrix({ report, seat = report?.self ?? null, live = false,
   const [compact, setCompact] = useState(false);
   const [selected, setSelected] = useState<ReportRoundFilter | null>();
   useLayoutEffect(() => {
-    const element = host.current?.closest('.d-report-shell') ?? host.current;
+    const element = host.current;
     if (!element) return;
-    const resize = () => setCompact(element.getBoundingClientRect().width <= 760);
+    let rafId = 0;
+    const resize = () => {
+      rafId = 0;
+      const w = element.getBoundingClientRect().width;
+      if (w <= 0) return;
+      const next = w <= 760;
+      setCompact(prev => (prev === next ? prev : next));
+    };
+    const schedule = () => {
+      if (rafId) return;
+      rafId = typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+        ? window.requestAnimationFrame(resize)
+        : (resize(), 0);
+    };
     resize();
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(schedule);
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      if (rafId && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+      }
+      observer.disconnect();
+    };
   }, []);
   const rows = report?.rounds ?? [];
   const current = live ? confirmedCurrent(report) : null;

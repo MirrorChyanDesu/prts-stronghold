@@ -1933,6 +1933,13 @@ export default function MobileApp() {
               onStop={captureSync.stop}
               onRestart={captureSync.restart}
             />
+            {!captureSync.supported && dispSeats.length === 0 && (
+              <section className="mlite-panel" role="note" aria-label="本机抓包环境提示">
+                <div className="mlite-empty">
+                  当前环境未检测到安卓原生抓包桥（本机实时战报需在 Android 客户端 APK 中启用）。可在右上角菜单连接电脑端「无线副屏」，或使用下方手动记牌战报。
+                </div>
+              </section>
+            )}
             {dispSeats.length > 0 && (
               <>
                 <div className="mlite-scope-bar">

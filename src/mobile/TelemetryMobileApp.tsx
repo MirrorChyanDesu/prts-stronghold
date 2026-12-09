@@ -401,7 +401,11 @@ export default function TelemetryMobileApp() {
               <MobileSeatCards seats={displaySeats} maxMetric={maxMetric} prepReady={computeMobilePrepReadyState(capture)} />
             ) : (
               <section className="mlite-panel">
-                <div className="mlite-empty">开启上方「本机实时抓包」进入对局后，自动显示 4 人双轨兜漏、本数与实时激活盟约</div>
+                <div className="mlite-empty">
+                  {supported
+                    ? '开启上方「本机实时抓包」进入对局后，自动显示 4 人双轨兜漏、本数与实时激活盟约'
+                    : '当前环境未检测到安卓原生抓包桥（需在 Android 客户端 APK 内开启本机实时抓包）；可点击顶部「副屏」连接电脑端同步实时战报'}
+                </div>
               </section>
             )}
 
@@ -567,7 +571,11 @@ export default function TelemetryMobileApp() {
               </section>
             ) : (
               <section className="mlite-panel">
-                <div className="mlite-empty">开启「实况」页本机抓包进入对局后，此处自动生成 R01–R15 回合漏兜汇总矩阵</div>
+                <div className="mlite-empty">
+                  {supported
+                    ? '开启「实况」页本机抓包进入对局后，此处自动生成 R01–R15 回合漏兜汇总矩阵'
+                    : '当前环境未接入安卓本机抓包桥；可点击顶部「副屏」同步电脑端数据，或展开下方手动记牌备用战报'}
+                </div>
               </section>
             )}
             <details className="mlite-legacy-manual-report">

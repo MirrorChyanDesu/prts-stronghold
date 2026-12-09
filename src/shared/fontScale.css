@@ -1252,6 +1252,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-rou
     min-height: 76px;
   }
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tactical-brief {
+    min-height: 0;
     gap: 8px;
   }
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-card {
@@ -1946,4 +1947,196 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
 
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .mlite-prep-badge {
   font-size: 11.5px;
+}
+
+/* ==================== 5-Tier MiSans 字阶令牌与全模块补充覆盖 ==================== */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] {
+  --prts-fs-display: 27px;
+  --prts-fs-h1: 20.5px;
+  --prts-fs-h2: 16px;
+  --prts-fs-body: 15px;
+  --prts-fs-caption: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] {
+  --prts-fs-display: 30px;
+  --prts-fs-h1: 23px;
+  --prts-fs-h2: 18px;
+  --prts-fs-body: 16.5px;
+  --prts-fs-caption: 14px;
+}
+
+/* lg (114%) 补充覆盖：跟打标题/盟约、工坊按钮/盟约、战报 KPI/图例、图鉴统计/筛选、Lite 顶栏 */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-guide-title h1 {
+  font-size: 22px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .pe-stat-num {
+  font-size: 20.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-tele-kpi strong {
+  font-size: 18px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .pe-stat-title-label,
+  .lite-app .lite-brand-name,
+  .d-report-shell .d-boss-kpi b
+) {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .pe-stat-headline,
+  .d-ref-tabs button,
+  .lite-app .lite-nav button
+) {
+  font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-hcov-count,
+  .d-round-track button,
+  .d-ind-tab,
+  .w-btn
+) {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-header-covenants > span.d-hcov-pill,
+  .d-report-shell .d-donut-legend b,
+  .w-btn-tool,
+  .w-seg-btn,
+  .pe-pill-btn,
+  .pe-bond-btn,
+  .pe-check-pill,
+  .lite-app .lite-tool-btn
+) {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-report-shell .d-tele-subhead small,
+  .d-report-shell .d-chart-head small,
+  .d-report-shell .d-round-trend-legend,
+  .w-btn-xs,
+  .pe-side-clear,
+  .lite-app .lite-status-pill
+) {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-report-shell .d-boss-op-name small,
+  .d-report-shell .d-boss-op-val small,
+  .pe-bond-cnt
+) {
+  font-size: 12px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(
+  .d-report-shell .d-boss-kpi small,
+  .d-hcov-qual,
+  .d-field-ops .ak-cov-pill,
+  .d-field-ops .ak-assist-badge,
+  .w-cov-pill
+) {
+  font-size: 11.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-report-shell .d-donut-svg {
+  width: 124px;
+  height: 124px;
+}
+
+/* xl (128%) 补充覆盖 */
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-guide-title h1 {
+  font-size: 24.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .pe-stat-num {
+  font-size: 23px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-tele-kpi strong {
+  font-size: 20px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .pe-stat-title-label,
+  .lite-app .lite-brand-name,
+  .d-report-shell .d-boss-kpi b
+) {
+  font-size: 16.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .pe-stat-headline,
+  .d-ref-tabs button
+) {
+  font-size: 15.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-hcov-count,
+  .d-ind-tab,
+  .w-btn,
+  .lite-app .lite-nav button
+) {
+  font-size: 15px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-header-covenants > span.d-hcov-pill,
+  .d-round-track button,
+  .d-report-shell .d-donut-legend b,
+  .w-btn-tool,
+  .w-seg-btn,
+  .pe-pill-btn,
+  .pe-bond-btn,
+  .pe-check-pill
+) {
+  font-size: 14.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-report-shell .d-tele-subhead small,
+  .d-report-shell .d-chart-head small,
+  .d-report-shell .d-round-trend-legend,
+  .w-btn-xs,
+  .pe-side-clear,
+  .lite-app .lite-tool-btn
+) {
+  font-size: 14px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-report-shell .d-boss-op-name small,
+  .d-report-shell .d-boss-op-val small,
+  .lite-app .lite-status-pill
+) {
+  font-size: 13.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-report-shell .d-boss-kpi small,
+  .pe-bond-cnt
+) {
+  font-size: 13px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(
+  .d-hcov-qual,
+  .d-field-ops .ak-cov-pill,
+  .d-field-ops .ak-assist-badge,
+  .w-cov-pill
+) {
+  font-size: 12.5px;
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-report-shell .d-donut-svg {
+  width: 132px;
+  height: 132px;
 }

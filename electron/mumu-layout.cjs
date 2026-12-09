@@ -33,6 +33,8 @@ function isValidRect(rect) {
     && Number.isFinite(rect.y)
     && Number.isFinite(rect.width)
     && Number.isFinite(rect.height)
+    && Math.abs(rect.x) < 10000
+    && Math.abs(rect.y) < 10000
     && rect.width > 0
     && rect.height > 0,
   );

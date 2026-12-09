@@ -312,6 +312,8 @@ export interface BossHalfFieldSummary {
   otherSingleExact: boolean;
 }
 
+export const BOSS_TOP_OPERATORS_LIMIT = 10;
+
 export interface BossAllocatedOpRow {
   key: string;
   seat: number;
@@ -1164,9 +1166,15 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
   // Build per-seat remainder / allocated-damage rows (shown below ranked named operators)
   const allocatedOpRows: BossAllocatedOpRow[] = [];
   if (!solo && opRows.length > 0) {
+    const displayedOps = opRows.slice(0, BOSS_TOP_OPERATORS_LIMIT);
+    const truncatedOps = opRows.slice(BOSS_TOP_OPERATORS_LIMIT);
     const opSumBySeat = new Map<number, number>();
-    for (const op of opRows) {
+    for (const op of displayedOps) {
       opSumBySeat.set(op.seat, (opSumBySeat.get(op.seat) ?? 0) + op.damage);
+    }
+    const truncatedSumBySeat = new Map<number, number>();
+    for (const op of truncatedOps) {
+      truncatedSumBySeat.set(op.seat, (truncatedSumBySeat.get(op.seat) ?? 0) + op.damage);
     }
     const opDenom = Math.max(teamTotalDamage, estimatedTeamTotalDamage, opRows.reduce((s, o) => s + o.damage, 0));
     const minVisibleRem = Math.max(10_000, Math.round((bossMaxHp ?? 0) * 0.005));
@@ -1174,12 +1182,18 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
 
     for (const row of seats) {
       if (row.eliminated) continue;
-      // Local uplink seats already report every operator hit; skip tiny env-only differences unless split applied
-      if (row.sourceKind === 'uplink' && !row.isProportionalSplit) continue;
-      if (row.hasLocalUplink && row.sourceKind === 'server' && (opSumBySeat.get(row.seat) ?? 0) >= row.estimatedTotalDamage * 0.92) {
+      const rankedSum = opSumBySeat.get(row.seat) ?? 0;
+      const hasTruncatedForSeat = (truncatedSumBySeat.get(row.seat) ?? 0) > 0;
+      // Local uplink seats with complete per-operator rows skip tiny env-only differences (<=8%),
+      // unless proportional split applied, uplink operator detail is incomplete (<92%), or Top 10 truncated operators.
+      if (
+        !row.isProportionalSplit
+        && !hasTruncatedForSeat
+        && (row.sourceKind === 'uplink' || (row.hasLocalUplink && row.sourceKind === 'server'))
+        && rankedSum >= row.estimatedTotalDamage * 0.92
+      ) {
         continue;
       }
-      const rankedSum = opSumBySeat.get(row.seat) ?? 0;
       const rem = Math.round(row.estimatedTotalDamage - rankedSum);
       if (rem <= 0) continue;
       if (!row.isProportionalSplit && rem < minVisibleRem) continue;
@@ -1188,7 +1202,11 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
       const label = kind === 'allocated' ? '分配伤害' : '其余单卡';
       const sublabel = kind === 'allocated'
         ? (rankedSum > 0 ? '其余单卡 · 比例分配' : '未上榜单卡 · 比例分配')
-        : (rankedSum > 0 ? '未入前3单卡 · 精确余量' : '未入前3席位 · 精确余量');
+        : hasTruncatedForSeat
+          ? '未入Top10单卡 · 精确余量'
+          : row.sourceKind === 'uplink'
+            ? (rankedSum > 0 ? '其余单卡 · 本端实测余量' : '同场席位 · 本端实测')
+            : (rankedSum > 0 ? '未入前3单卡 · 精确余量' : '未入前3席位 · 精确余量');
       allocatedOpRows.push({
         key: `${kind}:${row.seat}`,
         seat: row.seat,

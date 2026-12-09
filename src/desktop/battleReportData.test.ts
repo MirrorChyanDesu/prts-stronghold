@@ -2672,12 +2672,21 @@ test('2v2 R14 milestone bounds, roundLineups DIY calibration, mergeSameMatch squ
   assert.equal(seat4.estimatedFlooredBossHpPct, 60);
   assert.equal(attr.estimatedTeamTotalDamage, 13_894_650);
   assert.equal(attr.remainingUnattributedHp, 0);
-  assert.equal(attr.allocatedOpRows.length, 2);
+  assert.equal(attr.allocatedOpRows.length, 4);
   assert.equal(attr.allocatedOpRows[0].seat, 1);
   assert.equal(attr.allocatedOpRows[0].damage, 3_388_664);
   assert.equal(attr.allocatedOpRows[0].label, '分配伤害');
   assert.equal(attr.allocatedOpRows[1].seat, 4);
   assert.equal(attr.allocatedOpRows[1].damage, 2_142_374);
+  assert.equal(attr.allocatedOpRows[2].seat, 3);
+  assert.equal(attr.allocatedOpRows[2].damage, 509_774);
+  assert.equal(attr.allocatedOpRows[2].label, '其余单卡');
+  assert.equal(attr.allocatedOpRows[3].seat, 2);
+  assert.equal(attr.allocatedOpRows[3].damage, 394_325);
+  assert.equal(attr.allocatedOpRows[3].label, '其余单卡');
+  const rightPanelClosedTotal = attr.opRows.reduce((s, o) => s + o.damage, 0)
+    + attr.allocatedOpRows.reduce((s, a) => s + a.damage, 0);
+  assert.equal(rightPanelClosedTotal, 13_894_650);
   const hpBar = buildBossHpBarLayout(attr)!;
   assert.equal(hpBar.hasProportionalSplit, true);
   assert.equal(hpBar.unattributedWidthPct, 0);

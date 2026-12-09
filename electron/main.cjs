@@ -608,13 +608,11 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
   ipcMain.handle('window-layout-collapse-mumu', (event) => {
     if (!isTrustedMainSender(event)) return getLayoutPublicState();
     drawerCollapsed = true;
-    const display = latestMumuWindow
-      ? screen.getDisplayMatching(latestMumuWindow)
-      : screen.getDisplayMatching(mainWindow.getBounds());
+    const workArea = safeDisplayWorkArea(latestMumuWindow || mainWindow.getBounds());
     const hudSize = hudOverlay?.getScaleBounds?.();
     const hudBounds = computeMumuHudBounds({
       mumuWindow: latestMumuWindow,
-      workArea: display.workArea,
+      workArea,
       hudWidth: hudSize?.width,
       hudHeight: hudSize?.height,
     });
@@ -787,6 +785,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     const keepHudVisible = () => hudOverlay?.reassertTopmost?.({ ensureVisible: true });
     mainWindow.on('blur', keepHudVisible);
     mainWindow.on('focus', keepHudVisible);
+    mainWindow.on('restore', keepHudVisible);
   }
   const lanSync = process.platform === 'win32'
     ? installLanSync({

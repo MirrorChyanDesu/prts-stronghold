@@ -1212,18 +1212,28 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
       }
     };
 
+    let resizeRafId = 0;
+    const scheduleScrollHints = () => {
+      if (resizeRafId) return;
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = 0;
+        updateScrollHints();
+      });
+    };
+
     const rafId = window.requestAnimationFrame(updateScrollHints);
-    nav.addEventListener('scroll', updateScrollHints, { passive: true });
+    nav.addEventListener('scroll', scheduleScrollHints, { passive: true });
     nav.addEventListener('wheel', handleWheel, { passive: false });
-    window.addEventListener('resize', updateScrollHints);
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateScrollHints) : null;
+    window.addEventListener('resize', scheduleScrollHints);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleScrollHints) : null;
     observer?.observe(nav);
 
     return () => {
       window.cancelAnimationFrame(rafId);
-      nav.removeEventListener('scroll', updateScrollHints);
+      if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
+      nav.removeEventListener('scroll', scheduleScrollHints);
       nav.removeEventListener('wheel', handleWheel);
-      window.removeEventListener('resize', updateScrollHints);
+      window.removeEventListener('resize', scheduleScrollHints);
       observer?.disconnect();
     };
   }, [activeTab, visible]);

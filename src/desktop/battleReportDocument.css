@@ -130,7 +130,8 @@ thead th { background:var(--panel-inner); color:var(--muted); font-size:12px; fo
 .seg-fill .seg-solid,.seg-fill .seg-est { position:absolute; top:0; bottom:0; pointer-events:none; }
 .seg-fill .seg-solid { left:0; }
 .seg-fill em { position:relative; z-index:1; display:inline-flex; align-items:center; justify-content:center; gap:3px; min-width:0; max-width:100%; font:700 10px/1.35 var(--sans); font-style:normal; color:#0b0e13; white-space:nowrap; overflow:hidden; }
-.seg-fill[data-split="true"] em { text-shadow:0 1px 2px rgba(0,0,0,.42); }
+.seg-fill[data-split="true"] em { padding:0 5px; border-radius:2px; background:rgba(7,10,18,.8); box-shadow:0 0 0 1px rgba(255,255,255,.16); color:#f8fafc; text-shadow:none; }
+.seg-fill[data-split="true"] em.is-compact { padding:0 3px; }
 .seg-name { min-width:0; flex:0 1 auto; padding-bottom:1px; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .seg-pct { flex-shrink:0; font:700 10px var(--mono); white-space:nowrap; }
 .seg-fill em.is-compact { gap:0; }
@@ -244,5 +245,6 @@ thead th { background:var(--panel-inner); color:var(--muted); font-size:12px; fo
   .mast,.boss-wave,.chart-card,tr { break-inside:avoid; } thead { display:table-header-group; break-after:avoid; }
   th,td { padding:3pt 5pt; }
   .outcome.breached { color:#fff; }
+  .seg-fill[data-split="true"] em { background:rgba(15,23,42,.88); color:#fff !important; }
   .loss { color:#a12f2d; }
 }

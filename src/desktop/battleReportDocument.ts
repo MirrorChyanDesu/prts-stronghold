@@ -1,5 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { exportCount, type ReportSummary } from './battleReportExport';
+import { BOSS_TOP_OPERATORS_LIMIT } from './bossAttribution';
 import { REPORT_BRAND, type ReportBrand } from '../brand/productBrand';
 import type { TerminalThemeId } from '../shared/terminalThemes';
 import {
@@ -226,7 +227,7 @@ function bossSection(
         const segColor = seatPalette(seg.seat, selfSeat, chart);
         const solidRatio = seg.widthPct > 0 ? Math.min(100, Math.max(0, (seg.confirmedWidthPct / seg.widthPct) * 100)) : 100;
         const estRatio = Math.max(0, 100 - solidRatio);
-        const ink = seg.hasAllocatedSplit && solidRatio < 35 ? '#f4f7fb' : contrastInkForHex(segColor);
+        const ink = seg.hasAllocatedSplit ? '#f8fafc' : contrastInkForHex(segColor);
         const pctText = seg.labelPctText;
         const inner = seg.widthPct >= 10
           ? `<em style="color:${ink}"><span class="seg-name">${html(label)}</span><b class="seg-pct">${pctText}</b></em>`
@@ -299,10 +300,10 @@ function bossSection(
         }).join('')}`
       : '';
     const opsHtml = ops.length > 0
-      ? `<div class="boss-ops"><div class="boss-ops-head"><span>参战干员输出排行（Top ${Math.min(6, ops.length)}）</span><small>${totalOpCount} 名参战</small></div>${ops.slice(0, 6).map((op, i) => {
+      ? `<div class="boss-ops"><div class="boss-ops-head"><span>参战干员输出排行（Top ${Math.min(BOSS_TOP_OPERATORS_LIMIT, ops.length)}）</span><small>${totalOpCount} 名参战</small></div>${ops.slice(0, BOSS_TOP_OPERATORS_LIMIT).map((op, i) => {
           const barW = Math.max(3, (op.damage / opScale.top) * 100);
           const color = r.solo ? chart.series[i % chart.series.length] : seatPalette(op.seat, selfSeat, chart);
-          return `<div class="boss-op-row"><span class="op-rank">#0${i + 1}</span>${operatorIconHtml(op.name, opSlots, opCount, 'is-md')}<span class="op-ident"><b>${html(op.name)}</b>${!r.solo ? `<small>${html(seatNames.get(op.seat) || `${op.seat}号`)}</small>` : ''}</span><span class="op-track"><i style="width:${barW.toFixed(1)}%;background:${color}"></i></span><span class="op-nums"><b>${html(op.damageText)}</b><small>${html(op.shareText)}</small></span></div>`;
+          return `<div class="boss-op-row"><span class="op-rank">#${String(i + 1).padStart(2, '0')}</span>${operatorIconHtml(op.name, opSlots, opCount, 'is-md')}<span class="op-ident"><b>${html(op.name)}</b>${!r.solo ? `<small>${html(seatNames.get(op.seat) || `${op.seat}号`)}</small>` : ''}</span><span class="op-track"><i style="width:${barW.toFixed(1)}%;background:${color}"></i></span><span class="op-nums"><b>${html(op.damageText)}</b><small>${html(op.shareText)}</small></span></div>`;
         }).join('')}${allocOpsHtml}</div>`
       : '';
 

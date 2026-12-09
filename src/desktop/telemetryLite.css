@@ -373,6 +373,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  contain: layout style;
   background: var(--lite-canvas);
 }
 
