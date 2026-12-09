@@ -1031,8 +1031,10 @@ test('PS_VIEWPORT_WATCHER_SCRIPT and createWin32ViewportWatcher cover v2 DPI awa
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /MSCTFIME UI/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /TaskListThumbnailWnd/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /Shell_InputSwitchTopLevelWindow/);
-  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /ACTIVE_POLL_MS = 65/);
-  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /IDLE_POLL_MS = 450/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /ACTIVE_POLL_MS = 100/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /IDLE_POLL_MS = 1000/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /REDISCOVERY_MS = 2500/);
+  assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /SHOP_STEADY_INTERVAL_MS = 450/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /DRAG_HOLD_MS = 140/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /ShopStripCapture : IDisposable/);
   assert.match(PS_VIEWPORT_WATCHER_SCRIPT, /CreateDIBSection/);
@@ -1935,6 +1937,61 @@ test('game-overlay notifies onGameFocusRegained even when shop/companion overlay
     assert.equal(focusRegainedCount, 1);
     go.dispose();
   } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('game-overlay swallows rejected setVisualZoomLevelLimits promise without unhandledRejection', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prts-go-zoom-reject-'));
+  const mainFrame = { url: 'prts://app/' };
+  const mainWindow = {
+    isDestroyed: () => false,
+    webContents: { mainFrame, send: () => {} },
+  };
+  const handlers = new Map();
+  let watcherOnUpdate = null;
+  const rejections = [];
+  const onReject = (reason) => rejections.push(reason);
+  process.on('unhandledRejection', onReject);
+  try {
+    const { FakeOverlayWindow } = createFakeWindowClass({ autoReady: true });
+    class RejectingZoomWindow extends FakeOverlayWindow {
+      constructor(opts) {
+        super(opts);
+        this.webContents.setVisualZoomLevelLimits = () => Promise.reject(new Error('Render frame was disposed before WebFrameMain could be accessed'));
+      }
+    }
+    const go = installGameOverlay({
+      app: { getPath: () => tmpDir, commandLine: { hasSwitch: () => false } },
+      mainWindow,
+      ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: (ch) => handlers.delete(ch) },
+      globalShortcut: null,
+      screenApi: {
+        getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, scaleFactor: 1 }],
+        getDisplayMatching: () => ({ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, scaleFactor: 1 }),
+        getPrimaryDisplay: () => ({ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, scaleFactor: 1 }),
+        screenToDipRect: (_w, r) => r,
+      },
+      product: { shortName: 'PRTS', mode: 'full' },
+      safeGpu: false,
+      userDataDir: tmpDir,
+      createViewportWatcher: ({ onUpdate }) => {
+        watcherOnUpdate = onUpdate;
+        return { stop() {}, setShopCheckConfig: () => ({ seq: 1 }) };
+      },
+      Window: RejectingZoomWindow,
+    });
+    go.syncCompanions({
+      visible: true,
+      view: 'bonds',
+      rows: [{ seat: 1, name: '博士', level: 2, activeBonds: [] }],
+    });
+    watcherOnUpdate({ client: 'pc', x: 0, y: 0, width: 1920, height: 1080, foreground: true, prtsFocused: false, occluded: false, shopUiVisible: false });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(rejections.length, 0, 'lockOverlayZoom must catch rejected setVisualZoomLevelLimits promise');
+    go.dispose();
+  } finally {
+    process.removeListener('unhandledRejection', onReject);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

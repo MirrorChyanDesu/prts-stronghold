@@ -267,7 +267,7 @@ def collect_reports(results, stopped: Event, status, *, inspector: PcBattleInspe
     try:
         for result in results:
             messages = analyzer.message_count
-            errors = analyzer.parse_errors + analyzer.reassembly_errors
+            parse_errors_before = analyzer.parse_errors
             try:
                 if result is None:
                     now = monotonic()
@@ -288,7 +288,8 @@ def collect_reports(results, stopped: Event, status, *, inspector: PcBattleInspe
             else:
                 if analyzer.message_count > messages:
                     failures = 0
-                failures += analyzer.parse_errors + analyzer.reassembly_errors - errors
+                # 仅累计已对齐卫戍帧的协议解析错误，避免非卫戍连接（HTTPS/本地代理）TCP 缓冲重置误判为协议不兼容并杀死采集进程。
+                failures += analyzer.parse_errors - parse_errors_before
             if failures >= 20:
                 status("incompatible")
                 break

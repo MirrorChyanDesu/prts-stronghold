@@ -914,6 +914,8 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
         globalShortcut,
         getGameWindowState: () => gameOverlay?.getTargetWindowInfo?.() ?? null,
         getActiveUiDir: () => hotUpdate?.getActiveUiDir?.() ?? null,
+        // R0 抓包（down 802 / down 300）为主通道，OCR 仅作兜底；按需惰性拉起 WinRT PowerShell，避免开机常驻 200MB 闲置进程
+        warmupMs: 0,
         getExcludedWindowHandles: () => [
           hudOverlay?.getMediaSourceId?.().split(':')[1],
           gameOverlay?.getMediaSourceId?.().split(':')[1],

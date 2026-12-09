@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import struct
 import sys
+from time import monotonic
 from typing import Protocol
 
 from .combat_meter import BattleFrameSample, EnemySample, UnitSample
@@ -431,6 +432,7 @@ class PcBattleInspector:
         self._source_factory = source_factory or Win32ReadOnlyProcess.attach_arknights
         self._process: MemorySource | None = None
         self._active_layout: FieldLayout | None = None
+        self._attach_cooldown_until: float = 0.0
         self.status: str = "standby"
         self.build_tag: str = ""
         self.torn_reads: int = 0
@@ -447,11 +449,19 @@ class PcBattleInspector:
         self.status = "standby"
 
     def poll(self) -> BattleFrameSample | None:
+        if not self._layouts:
+            self.status = "standby"
+            return None
         if self._process is None:
+            now = monotonic()
+            if now < self._attach_cooldown_until:
+                return None
             proc = self._source_factory()
             if proc is None:
+                self._attach_cooldown_until = now + 2.0
                 self.status = "standby"
                 return None
+            self._attach_cooldown_until = 0.0
             self._process = proc
             exe_path = getattr(proc, "exe_path", None)
             if isinstance(exe_path, Path):

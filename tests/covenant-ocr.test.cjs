@@ -3327,10 +3327,10 @@ test('covenant-ocr skips desktopCapturer on idle/minimized game window, eliminat
   try {
     assert.equal(ocr.getPollIntervalMs(), 900);
 
-    // 1. Game not running (detected: false) -> 0 desktopCapturer calls + 4500ms idle backoff
+    // 1. Game not running (detected: false) -> 0 desktopCapturer calls + 5000ms idle backoff
     await ocr.pollOnce();
     assert.equal(calls.length, 0);
-    assert.equal(ocr.getPollIntervalMs(), 4500);
+    assert.equal(ocr.getPollIntervalMs(), 5000);
 
     // 2. Game minimized -> 0 desktopCapturer calls
     winState = { detected: true, minimized: true, occluded: false };
@@ -3346,16 +3346,19 @@ test('covenant-ocr skips desktopCapturer on idle/minimized game window, eliminat
     assert.deepEqual(calls, ['screen', 'screen', 'screen']);
     // After 5 total non-gate misses (1 idle + 1 minimized + 3 dark screens), interval steps up to 2200ms
     assert.equal(ocr.getPollIntervalMs(), 2200);
+    // After 15 total non-gate misses, interval steps up to 5000ms deep backoff
+    for (let i = 0; i < 10; i++) await ocr.pollOnce();
+    assert.equal(ocr.getPollIntervalMs(), 5000);
 
     // 4. Reset immediately restores fast 900ms poll cadence
     handlers.get('covenant-ocr-reset')({ sender: webContents, senderFrame: mainFrame });
     assert.equal(ocr.getPollIntervalMs(), 900);
 
-    // 5. Game detected AND occluded -> permitted to fall back to types:['window']
+    // 5. Game detected AND occluded -> background auto-poll NEVER falls back to heavy Win11 types:['window']!
     calls.length = 0;
     winState = { detected: true, minimized: false, occluded: true };
     await ocr.pollOnce();
-    assert.deepEqual(calls, ['screen', 'window']);
+    assert.deepEqual(calls, ['screen']);
   } finally {
     ocr.dispose();
   }
@@ -3522,7 +3525,10 @@ test('Track 2A shell decoupling: hotUpdate.getActiveUiDir, gameOverlay.getTarget
         detected: true,
         client: 'pc',
         hwnd: 54321,
+        foreground: false,
+        prtsFocused: false,
         occluded: true,
+        prtsOccluded: false,
         minimized: false,
         clientBounds: { x: 100, y: 50, width: 1920, height: 1080 },
       });
@@ -3753,7 +3759,8 @@ test('covenant-ocr falls back to window when game display is excluded on dual-mo
     });
     try {
       await ocr.pollOnce();
-      assert.ok(calls.includes('window'), 'should fall back to game window when gameDisplayId is excluded');
+      assert.equal(calls.includes('window'), false, 'background auto-poll must NOT enumerate all Win11 windows when game is foreground & unoccluded on same display');
+      assert.ok(calls.includes('screen'), 'should scan foreground unoccluded game display directly via fast screen capture');
       const finalState = sent.filter(e => e.ch === 'covenant-ocr-state').at(-1)?.payload;
       assert.equal(finalState?.status, 'ready');
       assert.equal(finalState?.source, 'auto');

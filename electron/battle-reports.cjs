@@ -241,6 +241,7 @@ function installBattleReports({
   restartBaseDelayMs = 1_500,
   maxAutoRestarts = 3,
   healthyResetMs = 20_000,
+  backgroundRecoveryMs = 20_000,
 }) {
   const spawnWorker = spawnFn || spawn;
   const checkNpcap = typeof hasNpcapFn === 'function' ? hasNpcapFn : hasNpcap;
@@ -261,12 +262,14 @@ function installBattleReports({
   let worker;
   let startupTimer;
   let restartTimer;
+  let recoveryTimer;
   let healthyTimer;
   let telemetryCoalesceTimer = null;
   let pendingCoalescedReport = null;
   let lastReportStructuralSig = '';
   let lastReportPublishedAt = 0;
   let autoRestartCount = 0;
+  let backgroundRecoveryAttempts = 0;
   let lastStderrErrors = [];
   let diagnostics;
   let details;
@@ -377,6 +380,7 @@ function installBattleReports({
     worker = undefined;
     clearTimeout(startupTimer);
     clearTimeout(restartTimer);
+    clearTimeout(recoveryTimer);
     clearTimeout(healthyTimer);
     flushTelemetryCoalesce();
     clearTelemetryCoalesce();
@@ -436,11 +440,28 @@ function installBattleReports({
       : '本地战报采集进程意外中断（游戏本体不受影响），点击「立即重启采集」即可恢复。';
   }
 
+  function scheduleBackgroundRecovery() {
+    clearTimeout(recoveryTimer);
+    if (disposed || worker || state.status === 'paused' || !(backgroundRecoveryMs > 0)) return;
+    backgroundRecoveryAttempts += 1;
+    const delay = Math.min(60_000, backgroundRecoveryMs * Math.min(3, backgroundRecoveryAttempts));
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = null;
+      if (!disposed && !worker && state.status !== 'paused' && state.status !== 'permission') {
+        autoRestartCount = 0;
+        start(true);
+      }
+    }, delay);
+    if (typeof recoveryTimer.unref === 'function') recoveryTimer.unref();
+  }
+
   function start(isAutoRetry = false) {
     if (disposed || worker) return state;
     clearTimeout(restartTimer);
+    clearTimeout(recoveryTimer);
     if (!isAutoRetry) {
       autoRestartCount = 0;
+      backgroundRecoveryAttempts = 0;
     }
     const { command, args, cwd } = windowsWorkerLaunch(app, product);
     const hotCatalogDir = resolveHotCatalogDir();
@@ -482,7 +503,12 @@ function installBattleReports({
       const errCode = errOrReason && typeof errOrReason === 'object' ? errOrReason.code : '';
       const timedOut = errOrReason === 'timeout';
       stop();
-      if (disposed || ['permission', 'unavailable', 'incompatible', 'paused'].includes(state.status)) {
+      if (disposed || ['permission', 'incompatible', 'paused'].includes(state.status)) {
+        return;
+      }
+      if (state.status === 'unavailable') {
+        // 网卡/代理隧道瞬断导致 worker 退至 unavailable 时，后台定期温和自愈拉起，避免整局断采。
+        scheduleBackgroundRecovery();
         return;
       }
       // 缺失可执行文件或权限拒绝无法靠重试自愈，直接给出明确排障提示
@@ -518,6 +544,7 @@ function installBattleReports({
         autoRestartCount,
         failureReason: buildFailureAdvice(errCode, timedOut),
       });
+      scheduleBackgroundRecovery();
     };
 
     child.on('error', (err) => fail(err));
@@ -562,7 +589,10 @@ function installBattleReports({
           clearTimeout(healthyTimer);
           if (['waiting', 'connecting', 'listening'].includes(message.status)) {
             healthyTimer = setTimeout(() => {
-              if (worker === child) autoRestartCount = 0;
+              if (worker === child) {
+                autoRestartCount = 0;
+                backgroundRecoveryAttempts = 0;
+              }
             }, healthyResetMs);
             if (typeof healthyTimer.unref === 'function') healthyTimer.unref();
           }

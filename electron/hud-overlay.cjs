@@ -595,7 +595,9 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   }
 
   let appliedLocked = null;
+  let appliedForward = null;
   let autoPassthrough = false;
+  let autoPassthroughForward = true;
   let dynamicContentHeight = null;
   let dynamicContentWidth = null;
   let dynamicRibbonSizing = false;
@@ -603,10 +605,21 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
   function syncWindowLockFlags() {
     if (!hudWindow || hudWindow.isDestroyed()) return;
     const effectiveIgnore = Boolean(state.locked || (!state.safeGpu && autoPassthrough));
-    if (appliedLocked !== effectiveIgnore) {
-      hudWindow.setIgnoreMouseEvents(effectiveIgnore, { forward: true });
+    // Windows 上 setIgnoreMouseEvents(true, { forward: true }) 会在 Electron 主线程挂载全局 WH_MOUSE_LL 钩子，
+    // 导致主线程短暂繁忙时全系统鼠标周期性微卡。HUD 2.0（dynamicRibbonSizing）与手动锁定均只需纯 WS_EX_TRANSPARENT，
+    // 严禁挂载 WH_MOUSE_LL；仅旧版非锁定悬浮留白穿透且显式请求 forward 时才启用转发。
+    const needsForward = Boolean(
+      effectiveIgnore && !state.locked && autoPassthrough && autoPassthroughForward && !dynamicRibbonSizing,
+    );
+    if (appliedLocked !== effectiveIgnore || appliedForward !== needsForward) {
+      if (effectiveIgnore && needsForward) {
+        hudWindow.setIgnoreMouseEvents(true, { forward: true });
+      } else {
+        hudWindow.setIgnoreMouseEvents(effectiveIgnore);
+      }
       hudWindow.setFocusable(!effectiveIgnore);
       appliedLocked = effectiveIgnore;
+      appliedForward = needsForward;
     }
   }
 
@@ -616,11 +629,16 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
     return broadcast();
   }
 
-  function setPassthrough(flag) {
+  function setPassthrough(input) {
     if (disposed) return { ok: false, passthrough: false, locked: state.locked };
-    const nextPassthrough = Boolean(flag) && !state.safeGpu;
-    if (autoPassthrough !== nextPassthrough) {
+    const rawFlag = input && typeof input === 'object' ? input.passthrough : input;
+    const nextPassthrough = Boolean(rawFlag) && !state.safeGpu;
+    const nextForward = input && typeof input === 'object' && typeof input.forward === 'boolean'
+      ? input.forward
+      : !dynamicRibbonSizing;
+    if (autoPassthrough !== nextPassthrough || autoPassthroughForward !== nextForward) {
       autoPassthrough = nextPassthrough;
+      autoPassthroughForward = nextForward;
       syncWindowLockFlags();
     }
     return { ok: true, passthrough: autoPassthrough, locked: state.locked };
@@ -670,6 +688,7 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
         }
       }
       applyAnchoredSize();
+      if (appliedForward) syncWindowLockFlags();
       return { ok: true, height: dynamicContentHeight, width: dynamicContentWidth };
     }
     dynamicRibbonSizing = false;
@@ -958,10 +977,12 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
       hudWindowReady = false;
       tempHidden = false;
       autoPassthrough = false;
+      autoPassthroughForward = true;
       dynamicContentHeight = null;
       dynamicContentWidth = null;
       dynamicRibbonSizing = false;
       appliedLocked = null;
+      appliedForward = null;
       if (!disposed) {
         state = { ...state, open: false, locked: false, peeking: false, drawerCollapsed: false };
         broadcast();

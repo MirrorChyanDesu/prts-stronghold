@@ -104,7 +104,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
       setOpen: (flag) => ipcRenderer.invoke('hud-overlay-open', Boolean(flag)),
       recall: () => ipcRenderer.invoke('hud-overlay-recall'),
       setLocked: (locked) => ipcRenderer.invoke('hud-overlay-lock', Boolean(locked)),
-      setPassthrough: (active) => ipcRenderer.invoke('hud-overlay-passthrough', Boolean(active)),
+      setPassthrough: (active) => ipcRenderer.invoke(
+        'hud-overlay-passthrough',
+        (active && typeof active === 'object')
+          ? { passthrough: Boolean(active.passthrough), ...(typeof active.forward === 'boolean' ? { forward: active.forward } : {}) }
+          : Boolean(active),
+      ),
       setContentHeight: (heightPx) => ipcRenderer.invoke('hud-overlay-content-height', heightPx),
       setCollapsed: (collapsed) => ipcRenderer.invoke('hud-overlay-collapse', Boolean(collapsed)),
       setPeeking: (peeking) => ipcRenderer.invoke('hud-overlay-peek', Boolean(peeking)),

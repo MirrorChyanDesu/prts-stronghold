@@ -45,8 +45,10 @@ const UNIQUE_SINGLE_CHAR_MAP = {
 const SHORTCUT = 'CommandOrControl+Shift+F8';
 const AUTO_POLL_MS = 900;
 const AUTO_POLL_BACKOFF_MS = 2200;
-const AUTO_POLL_IDLE_MS = 4500;
+const AUTO_POLL_DEEP_BACKOFF_MS = 5000;
+const AUTO_POLL_IDLE_MS = 5000;
 const AUTO_POLL_BACKOFF_STREAK = 5;
+const AUTO_POLL_DEEP_BACKOFF_STREAK = 15;
 const MAX_STDOUT = 2 * 1024 * 1024;
 
 const DEFAULT_OCR_CV_CONFIG = Object.freeze({
@@ -2458,6 +2460,9 @@ function installCovenantOcr({
     if (lastGameWindowIdle) {
       return Math.max(autoPollMs, AUTO_POLL_IDLE_MS);
     }
+    if (nonGateStreak >= AUTO_POLL_DEEP_BACKOFF_STREAK) {
+      return Math.max(autoPollMs, AUTO_POLL_DEEP_BACKOFF_MS);
+    }
     if (nonGateStreak >= AUTO_POLL_BACKOFF_STREAK) {
       return Math.max(autoPollMs, AUTO_POLL_BACKOFF_MS);
     }
@@ -2804,11 +2809,32 @@ function installCovenantOcr({
     }
     const gameDisplayExcluded = Boolean(gameDisplayId && excludedDisplayIds.has(gameDisplayId));
     if (typeof isSingleDisplay !== 'function' || Boolean(isSingleDisplay())) {
-      // 单屏或未提供多屏探针：直接抓取游戏窗口，仅在无游戏窗口且无 PRTS 可见屏幕时才回退抓屏，彻底避免自识别污染
+      // 有游戏窗口探针时严禁后台自动轮询走 types:['window']（Win11 遍历全系统 30+ 窗口耗时 1.5~3.5s 且会引发全局鼠标微卡）；
+      // 仅当游戏处于前台且未被遮挡时走极速整屏抓取（~30ms），游戏被遮挡或切出时直接跳过，手动按钮仍可随时触发窗口抓取。
+      if (typeof getGameWindowState === 'function') {
+        const info = winInfo !== undefined ? winInfo : safeGetGameWindowState();
+        if (!info?.detected || info.minimized || info.occluded || info.prtsOccluded || info.prtsFocused === true || info.foreground === false) {
+          return null;
+        }
+        return capturePrimaryScreen(thumbnailSize);
+      }
+      // 未注入 getGameWindowState 时的兼容回退
       return captureGameOrScreen(excludedDisplayIds.size === 0, thumbnailSize);
     }
-    // 多屏快路径：Win11 下遍历 30+ 窗口需 1.5~3.5s，而抓屏仅 ~40ms；排除 PRTS 所在屏并逐屏扫描避免前屏遮蔽后屏
+    // 多屏快路径：Win11 下遍历 30+ 窗口需 1.5~3.5s 且会触发 DWM/鼠标卡顿，后台轮询严禁回退 types:['window']；
+    // 仅扫描未被 PRTS 覆盖的屏幕（若游戏在 PRTS 同屏但游戏本身处于前台未遮挡，仍可直扫游戏屏）。
     const ocrConfig = loadOcrConfig(resolveActiveUiDir());
+    const info = typeof getGameWindowState === 'function'
+      ? (winInfo !== undefined ? winInfo : safeGetGameWindowState())
+      : null;
+    const gameForegroundUnoccluded = Boolean(
+      info?.detected === true
+      && !info.minimized
+      && !info.occluded
+      && !info.prtsOccluded
+      && info.foreground !== false
+      && !info.prtsFocused,
+    );
     const screens = await desktopCapturer.getSources({
       types: ['screen'],
       thumbnailSize,
@@ -2818,7 +2844,8 @@ function installCovenantOcr({
       const s = screens[i];
       if (!s) continue;
       const displayId = s.display_id !== undefined && s.display_id !== null ? String(s.display_id).trim() : '';
-      if (displayId && excludedDisplayIds.has(displayId)) continue;
+      const allowSameDisplay = Boolean(gameDisplayExcluded && displayId === gameDisplayId && gameForegroundUnoccluded);
+      if (displayId && excludedDisplayIds.has(displayId) && !allowSameDisplay) continue;
       const sourceKey = s.id || (displayId ? `display:${displayId}` : `screen:${i}`);
       candidates.push({ s, sourceKey });
     }
@@ -2859,12 +2886,8 @@ function installCovenantOcr({
     if (validSuppressed) return validSuppressed;
     if (disposed) return null;
     if (typeof getGameWindowState === 'function') {
-      const info = winInfo !== undefined ? winInfo : safeGetGameWindowState();
-      // 仅当游戏窗口被遮挡、所有屏幕均被排除，或游戏所在屏被主窗口排除时，才回退抓取游戏窗口；
-      // 否则游戏所在屏已进入上方 candidates 整屏快扫，无需耗时遍历全系统窗口。
-      if (info?.detected === true && (info?.occluded === true || candidates.length === 0 || gameDisplayExcluded)) {
-        return captureGameOrScreen(false, thumbnailSize);
-      }
+      // 后台自动轮询绝不回退全系统 types:['window'] 遍历，彻底避免 DWM 阻塞与全局鼠标微卡顿；
+      // 玩家被遮挡且确需 OCR 时，点击「识别当前画面」或快捷键会走 captureForManualWindowScan 精确抓窗。
       return null;
     }
     // 无屏幕直接命中时回退至游戏窗口抓帧（未注入 getGameWindowState 时的兼容回退）

@@ -72,12 +72,13 @@ public static class PrtsGameViewportWatcher {
   const uint SRCCOPY = 0x00CC0020;
   const uint DIB_RGB_COLORS = 0;
   const uint BI_RGB = 0;
-  const int ACTIVE_POLL_MS = 65;
-  const int IDLE_POLL_MS = 450;
-  const int REDISCOVERY_MS = 450;
+  const int ACTIVE_POLL_MS = 100;
+  const int IDLE_POLL_MS = 1000;
+  const int REDISCOVERY_MS = 2500;
   const int DRAG_HOLD_MS = 140;
-  const int SHOP_CHECK_INTERVAL_MS = 180;
-  const int BLACK_BAR_CHECK_INTERVAL_MS = 2500;
+  const int SHOP_CHECK_INTERVAL_MS = 220;
+  const int SHOP_STEADY_INTERVAL_MS = 450;
+  const int BLACK_BAR_CHECK_INTERVAL_MS = 3500;
   const int MAX_CAPTURE_W = 4096;
   const int MAX_CAPTURE_H = 1600;
 
@@ -928,7 +929,7 @@ public static class PrtsGameViewportWatcher {
     int guard = 0;
     while (cur != IntPtr.Zero && guard < 512) {
       guard++;
-      if (IsWindowVisible(cur) && !IsIconic(cur) && !IsCloaked(cur)) {
+      if (IsWindowVisible(cur) && !IsIconic(cur)) {
         long exStyle = GetExStyle(cur);
         bool skipByStyle = (exStyle & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW)) != 0;
         if (!skipByStyle && (exStyle & WS_EX_LAYERED) != 0) {
@@ -945,7 +946,7 @@ public static class PrtsGameViewportWatcher {
           bool ownProcess = (pid == gamePid) || (renderPid != 0 && pid == renderPid);
           if (!ownProcess) {
             string cls = GetWindowClass(cur);
-            if (!IgnoredShellClasses.Contains(cls)) {
+            if (!IgnoredShellClasses.Contains(cls) && !IsCloaked(cur)) {
               RECT wr;
               if (GetVisibleFrameRect(cur, out wr)) {
                 int ww = wr.Right - wr.Left;
@@ -1314,6 +1315,7 @@ public static class PrtsGameViewportWatcher {
     int lastCheckedSeq = -1;
     long lastShopCheckMs = -10000;
     int shopNegStreak = 0;
+    int shopSteadyTicks = 0;
     int gdiFailStreak = 0;
 
     bool hasEmitted = false;
@@ -1341,6 +1343,7 @@ public static class PrtsGameViewportWatcher {
           _shopResetPending = false;
           shopUiVisible = false;
           shopNegStreak = 0;
+          shopSteadyTicks = 0;
           gdiFailStreak = 0;
           lastShopCheckMs = -10000;
         }
@@ -1397,6 +1400,7 @@ public static class PrtsGameViewportWatcher {
               lastTargetRenderHwnd = current.RenderHwnd;
               shopUiVisible = false;
               shopNegStreak = 0;
+              shopSteadyTicks = 0;
               gdiFailStreak = 0;
               lastShopCheckMs = -10000;
             }
@@ -1461,12 +1465,13 @@ public static class PrtsGameViewportWatcher {
 
             if (checkShopUi && foreground && !occluded) {
               bool seqChanged = (seenCfgSeq != lastCheckedSeq);
+              int shopIntervalMs = (shopSteadyTicks >= 2 && shopNegStreak == 0) ? SHOP_STEADY_INTERVAL_MS : SHOP_CHECK_INTERVAL_MS;
               if (dragging && shopUiVisible) {
                 if (seqChanged) {
                   lastCheckedSeq = seenCfgSeq;
                   shopCheckSeq = seenCfgSeq;
                 }
-              } else if (seqChanged || (nowMs - lastShopCheckMs >= SHOP_CHECK_INTERVAL_MS)) {
+              } else if (seqChanged || (nowMs - lastShopCheckMs >= shopIntervalMs)) {
                 lastShopCheckMs = nowMs;
                 int stripTopOffset = (int)(height * 0.66);
                 int stripH = height - stripTopOffset;
@@ -1474,6 +1479,7 @@ public static class PrtsGameViewportWatcher {
                 if (stripW <= 0 || stripH <= 0 || stripW > MAX_CAPTURE_W || stripH > MAX_CAPTURE_H) {
                   shopUiVisible = true;
                   shopNegStreak = 0;
+                  shopSteadyTicks = 2;
                   gdiFailStreak = 0;
                   lastCheckedSeq = seenCfgSeq;
                   shopCheckSeq = seenCfgSeq;
@@ -1481,23 +1487,29 @@ public static class PrtsGameViewportWatcher {
                   byte[] stripBuf;
                   if (stripCapture.Capture(cr.Left, cr.Top + stripTopOffset, stripW, stripH, out stripBuf)) {
                     gdiFailStreak = 0;
+                    bool prevShopVisible = shopUiVisible;
                     bool rawVisible = EvaluateShopUi(stripBuf, stripW, stripH, width, height, stripTopOffset, uiScale, totalSlots, minAnchorsRequired);
                     if (rawVisible) {
                       shopUiVisible = true;
                       shopNegStreak = 0;
+                      shopSteadyTicks = prevShopVisible ? Math.Min(10, shopSteadyTicks + 1) : 1;
                     } else if (!shopUiVisible) {
                       shopUiVisible = false;
                       shopNegStreak = hideConfirmTicks;
+                      shopSteadyTicks = Math.Min(10, shopSteadyTicks + 1);
                     } else {
                       shopNegStreak++;
+                      shopSteadyTicks = 0;
                       if (shopNegStreak >= hideConfirmTicks) {
                         shopUiVisible = false;
+                        shopSteadyTicks = 1;
                       }
                     }
                     lastCheckedSeq = seenCfgSeq;
                     shopCheckSeq = seenCfgSeq;
                   } else {
                     gdiFailStreak++;
+                    shopSteadyTicks = 0;
                     if (gdiFailStreak >= 3) {
                       shopUiVisible = true;
                       shopNegStreak = 0;
@@ -1510,6 +1522,7 @@ public static class PrtsGameViewportWatcher {
             } else if (!checkShopUi) {
               shopUiVisible = false;
               shopNegStreak = 0;
+              shopSteadyTicks = 0;
               gdiFailStreak = 0;
               lastShopCheckMs = -10000;
               lastCheckedSeq = seenCfgSeq;
@@ -1517,6 +1530,7 @@ public static class PrtsGameViewportWatcher {
             } else {
               shopUiVisible = false;
               shopNegStreak = 0;
+              shopSteadyTicks = 0;
               lastShopCheckMs = -10000;
             }
           }
@@ -2584,7 +2598,12 @@ function installGameOverlay({
 
     const lockOverlayZoom = () => {
       try { win.webContents?.setZoomFactor?.(1.0); } catch {}
-      try { win.webContents?.setVisualZoomLevelLimits?.(1, 1); } catch {}
+      try {
+        const maybePromise = win.webContents?.setVisualZoomLevelLimits?.(1, 1);
+        if (maybePromise && typeof maybePromise.catch === 'function') {
+          maybePromise.catch(() => {});
+        }
+      } catch {}
     };
 
     try { win.setMenu?.(null); } catch {}
@@ -3114,7 +3133,10 @@ function installGameOverlay({
         detected: true,
         client: currentViewport.client,
         ...(currentViewport.hwnd ? { hwnd: currentViewport.hwnd } : {}),
+        foreground: Boolean(currentViewport.foreground),
+        prtsFocused: Boolean(currentViewport.prtsFocused),
         occluded: Boolean(currentViewport.occluded),
+        prtsOccluded: Boolean(currentViewport.prtsOccluded),
         minimized: Boolean(lastRawMinimized),
         ...(currentViewport.dipRect ? { clientBounds: { ...currentViewport.dipRect } } : {}),
       };

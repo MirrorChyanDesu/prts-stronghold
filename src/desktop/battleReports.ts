@@ -164,7 +164,9 @@ export interface HudOverlayBridge {
   setOpen(flag: boolean): Promise<HudOverlayState>;
   recall?(): Promise<HudOverlayState>;
   setLocked(locked: boolean): Promise<HudOverlayState>;
-  setPassthrough?(active: boolean): Promise<{ ok: boolean; passthrough: boolean; locked: boolean }>;
+  setPassthrough?(
+    active: boolean | { passthrough: boolean; forward?: boolean },
+  ): Promise<{ ok: boolean; passthrough: boolean; locked: boolean }>;
   setContentHeight?(
     heightPx: number | null | { height: number; width?: number; ribbon?: boolean },
   ): Promise<{ ok: boolean; height: number | null; width?: number | null }>;

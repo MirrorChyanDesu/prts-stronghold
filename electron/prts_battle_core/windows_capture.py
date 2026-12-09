@@ -364,13 +364,15 @@ def game_connections(pids: set[int], *, exclude_mumu_control: bool = False) -> s
     size = wt.DWORD()
     # The table may grow between the size query and the read.
     buffer = None
-    for _ in range(3):
+    for _ in range(6):
         code = table(buffer, ct.byref(size), False, socket.AF_INET, 4, 0)  # TCP_TABLE_OWNER_PID_CONNECTIONS
         if code == 0 and buffer is not None:
             break
         if code != 122 or not 4 <= size.value <= 4 * 1024 * 1024:
             raise OSError("TCP table unavailable")
-        buffer = ct.create_string_buffer(size.value)
+        alloc_size = min(4 * 1024 * 1024, size.value + 4096)
+        size.value = alloc_size
+        buffer = ct.create_string_buffer(alloc_size)
     else:
         raise OSError("TCP table changed during read")
     return _parse_tcp_table(buffer, pids, exclude_mumu_control=exclude_mumu_control)
@@ -479,6 +481,8 @@ def segments(
     client = 'none'
     mumu_window: dict | None = None
     game_servers = set()
+    unavailable_streak = 0
+    table_error_streak = 0
 
     def defer_game(segment: Segment) -> None:
         if (segment.src in game_servers or segment.dst in game_servers
@@ -494,8 +498,9 @@ def segments(
                     process_map = {pid: "arknights.exe" for pid in game_pids()}
                 else:
                     process_map = list_process_map()
-                detected_mumu_window = find_mumu_arknights_window(process_map)
-                detected_ldplayer_window = find_ldplayer_arknights_window(process_map)
+                has_pc_pid = any(exe.casefold() in PC_PROCESS_NAMES for exe in process_map.values())
+                detected_mumu_window = None if has_pc_pid else find_mumu_arknights_window(process_map)
+                detected_ldplayer_window = None if has_pc_pid else find_ldplayer_arknights_window(process_map)
                 has_mumu_traffic = client == "mumu" and any(
                     _is_likely_stronghold_port(server[1]) for _, server in connections
                 )
@@ -512,11 +517,18 @@ def segments(
             checked = refresh_receivers or (bool(deferred) and now >= next_connection_check)
             if checked:
                 previous = connections
-                connections = (
-                    game_connections(pids, exclude_mumu_control=True)
-                    if client in ("mumu", "ldplayer")
-                    else game_connections(pids)
-                )
+                try:
+                    connections = (
+                        game_connections(pids, exclude_mumu_control=True)
+                        if client in ("mumu", "ldplayer")
+                        else game_connections(pids)
+                    )
+                    table_error_streak = 0
+                except OSError:
+                    table_error_streak += 1
+                    if table_error_streak > 5:
+                        raise
+                    connections = previous
                 game_servers = {server for _, server in connections}
                 next_connection_check = now + _CONNECTION_INTERVAL
                 if retired := previous - connections:
@@ -527,7 +539,9 @@ def segments(
                     last_client = client
                     last_window = dict(mumu_window) if mumu_window is not None else None
                 connected = {client_ep[0] for client_ep, _ in connections}
-                addresses = connected or ((set(receivers) or local_ipv4()) if pids else set())
+                non_loopback_connected = {ip for ip in connected if not ip.startswith("127.")}
+                effective_connected = non_loopback_connected or connected
+                addresses = effective_connected or ((set(receivers) or local_ipv4()) if pids else set())
                 for address in list(receivers.keys() - addresses):
                     receivers.pop(address).close()
                 for address in addresses - receivers.keys():
@@ -535,10 +549,14 @@ def segments(
                         receivers[address] = open_receiver(address)
                     except OSError:
                         continue
-                if not receivers and connected:
-                    raise OSError("Game connection capture unavailable")
-                on_status("listening" if connected and receivers else "connecting" if pids else "waiting")
-                next_refresh = now + (0.25 if pids else 0.75)
+                if not receivers and effective_connected:
+                    unavailable_streak += 1
+                    # 网卡/Clash TUN 瞬时切换或建连初期回环地址暂不可抓时不自杀，持续重探并在恢复后自愈。
+                    on_status("unavailable" if unavailable_streak >= 8 else "connecting")
+                else:
+                    unavailable_streak = 0
+                    on_status("listening" if effective_connected and receivers else "connecting" if pids else "waiting")
+                next_refresh = now + (1.0 if unavailable_streak >= 8 else (0.25 if pids else 0.75))
             if checked:
                 # 首包可能早于连接表缓存刷新。最多留一轮，只处理已确认的游戏连接。
                 while deferred:
@@ -548,7 +566,7 @@ def segments(
             if not receivers:
                 last_backend = ''
                 yield None
-                stopped.wait(0.25)
+                stopped.wait(1.0 if unavailable_streak >= 8 else 0.25)
                 continue
             timeout = max(0, next_connection_check - monotonic()) if deferred else 0.25
             drivers = [(addr, r) for addr, r in receivers.items() if isinstance(r, NpcapReceiver)]
@@ -572,12 +590,12 @@ def segments(
                     driver.close()
                     del receivers[address]
                     try:
-                        receivers[address] = open_raw_receiver(address)
+                        # 优先重试 Npcap（如 Clash TUN / Wintun 适配器重建），失败再回退 Winsock，均失败时交外层重探自愈。
+                        receivers[address] = open_receiver(address)
                     except OSError:
-                        if not receivers:
-                            raise
+                        next_refresh = 0.0
             if drivers:
-                timeout = 0 if received else min(timeout, 0.01)
+                timeout = 0 if received else min(timeout, 0.02)
             ready = select(raw, [], [], timeout)[0] if raw else []
             if not raw and timeout:
                 stopped.wait(timeout)

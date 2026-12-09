@@ -110,7 +110,11 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
     progressLabel = sync.ocrStageLabel || `已识别 ${sync.ocrSeenCount}/26`;
   }
 
-  const completeSummaryText = `✓ 已自动识别本局禁选 · ${sync.bannedCovenants.length} 盟约${syncedOpCount > 0 ? ` / ${syncedOpCount} 干员` : ''}`;
+  const isPacketSynced = sync.syncSource === 'packet';
+  const packetChannelReady = sync.npcapInstalled !== false && ['waiting', 'connecting', 'listening'].includes(sync.status);
+  const completeSummaryText = isPacketSynced
+    ? `✓ 协议实时同步 · ${sync.bannedCovenants.length} 盟约${syncedOpCount > 0 ? ` / ${syncedOpCount} 干员` : ''}`
+    : `✓ 画面识别已录入 · ${sync.bannedCovenants.length} 盟约${syncedOpCount > 0 ? ` / ${syncedOpCount} 干员` : ''}`;
 
   return (
     <section className="d-scan" aria-label="对局盟约自动同步与OCR兜底">
@@ -120,7 +124,7 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
             <div className="d-scan-ready-head">
               <span className="d-scan-ready-badge">
                 <CheckCircle2 size={13} aria-hidden="true" />
-                <strong>自动识别已就绪</strong>
+                <strong>{packetChannelReady ? '实时同步已就绪' : '自动识别已就绪'}</strong>
               </span>
               {scanPill && (
                 <span className={`d-scan-pill ${scanPill.tone}`}>
@@ -155,7 +159,9 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
               </div>
             )}
             <p className="d-scan-ready-guide">
-              直接进游戏开局即可：进入「1/3 确认信息」自动识别禁选，无需手动操作
+              {packetChannelReady
+                ? '进局后将自动实时同步本局禁选（无需切屏）；未命中时可点下方画面识别兜底'
+                : '直接进游戏开局即可：进入「1/3 确认信息」自动识别禁选，无需手动操作'}
             </p>
           </>
         ) : isCompleteSynced ? (
@@ -164,8 +170,13 @@ export function DesktopBanSync({ sync, currentBanned, currentBannedOperators, on
               <span className="d-scan-complete-line" title={sync.bannedCovenants.length > 0 ? `受限盟约：${sync.bannedCovenants.join('、')}` : '本局无受限盟约'}>
                 {completeSummaryText}
               </span>
+              {scanPill && (
+                <span className={`d-scan-pill ${scanPill.tone}`}>
+                  {isPacketSynced ? '协议直连' : '画面识别'}
+                </span>
+              )}
             </div>
-            {stepIndex >= 0 && (
+            {!isPacketSynced && stepIndex >= 0 && (
               <div className="d-scan-steps" role="list" aria-label="自动 Ban 位检测阶段">
                 {SCAN_STEPS.map((step, idx) => {
                   const isDone = idx < stepIndex || (idx === 3 && (phase === 'complete' || phase === 'verified'));

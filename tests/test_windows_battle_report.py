@@ -3022,6 +3022,87 @@ class MumuCaptureDetectionTests(unittest.TestCase):
         self.assertEqual(rl['4']['1']['bench'], ['棘刺'])
         self.assertEqual(rl['4']['1']['active_bonds'], [{'bond_id': 'egirShip', 'name': '阿戈尔', 'count': 4, 'stacks': 64, 'active': True}])
 
+    def test_empty_layout_inspector_skips_process_attach_completely(self):
+        from electron.prts_battle_core.pc_inspector import PcBattleInspector
+
+        called = []
+        inspector = PcBattleInspector(layout_registry={}, source_factory=lambda: called.append(1) or None)
+        for _ in range(5):
+            self.assertIsNone(inspector.poll())
+        self.assertEqual(called, [])
+        self.assertEqual(inspector.status, 'standby')
+
+    def test_segments_self_heals_transient_open_and_npcap_reset_and_skips_pc_loopback(self):
+        from electron.prts_battle_core.npcap_input import NpcapReceiver
+
+        class _FlakyNpcap(NpcapReceiver):
+            def __init__(self, fail_recv=False):
+                self.fail_recv = fail_recv
+                self.closed = False
+
+            def recv(self):
+                if self.fail_recv:
+                    raise OSError('Meta Tunnel reset')
+                return None
+
+            def close(self):
+                self.closed = True
+
+        pc_conns = {
+            (('127.0.0.1', 50857), ('127.0.0.1', 7897)),
+            (('198.18.0.1', 64944), ('106.14.143.69', 6100)),
+        }
+        opened_ips = []
+        flaky = _FlakyNpcap(fail_recv=True)
+        healthy = _FlakyNpcap(fail_recv=False)
+        open_plan = iter([OSError('TUN initializing'), flaky, healthy])
+
+        def fake_open(addr):
+            opened_ips.append(addr)
+            nxt = next(open_plan)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt
+
+        stopped = Event()
+        statuses = []
+        times = iter([0.0, 0.3, 0.35, 0.65, 0.7])
+        with patch('electron.prts_battle_core.windows_capture.list_process_map', return_value={101: 'arknights.exe'}), \
+             patch('electron.prts_battle_core.windows_capture.game_connections', return_value=pc_conns), \
+             patch('electron.prts_battle_core.windows_capture.monotonic', side_effect=lambda: next(times, 1.0)), \
+             patch('electron.prts_battle_core.windows_capture.open_receiver', side_effect=fake_open), \
+             patch.object(stopped, 'wait', return_value=False), \
+             redirect_stderr(io.StringIO()):
+            stream = segments(stopped, statuses.append)
+            try:
+                # Tick 1: open_receiver fails transiently -> stays connecting (does NOT raise OSError/exit!)
+                self.assertIsNone(next(stream))
+                self.assertEqual(statuses[-1], 'connecting')
+                # Tick 2: open_receiver returns flaky Npcap -> listening -> recv raises OSError -> immediately recovers via open_receiver(healthy)!
+                self.assertIsNone(next(stream))
+                self.assertEqual(statuses[-1], 'listening')
+                self.assertTrue(flaky.closed)
+                # Tick 3: healthy receiver continues normally
+                self.assertIsNone(next(stream))
+            finally:
+                stream.close()
+        # Never opened 127.0.0.1 when non-loopback 198.18.0.1 existed
+        self.assertEqual(opened_ips, ['198.18.0.1', '198.18.0.1', '198.18.0.1'])
+        self.assertTrue(healthy.closed)
+
+    def test_non_stronghold_reassembly_overflow_does_not_kill_worker_as_incompatible(self):
+        from electron.prts_battle_core.live import collect_reports
+
+        https_conn = (('198.18.0.1', 53340), ('198.18.0.19', 443))
+        overflow_segments = [
+            (Segment(0.1 * i, https_conn[0], https_conn[1], b'X' * 16, 1000 + i * 9_000_000, False, True, False, False), 'up')
+            for i in range(25)
+        ]
+        statuses = []
+        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            collect_reports(overflow_segments, Event(), statuses.append, inspector=None)
+        self.assertNotIn('incompatible', statuses)
+
 
 if __name__ == '__main__':
     unittest.main()

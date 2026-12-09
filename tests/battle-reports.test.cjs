@@ -2291,17 +2291,38 @@ test('HUD automatic passthrough changes window flags silently and respects manua
   invoke('hud-overlay-lock', true);
   passthrough(true);
   invoke('hud-overlay-lock', false);
-  const expectedIgnore = [false, true, false, true, false, true];
-  assert.deepEqual(win.setIgnoreMouseEvents.mock.calls.map(call => call.arguments),
-    expectedIgnore.map(ignore => [ignore, { forward: true }]));
-  assert.deepEqual(win.setFocusable.mock.calls.map(call => call.arguments),
-    expectedIgnore.map(ignore => [!ignore]));
+  assert.deepEqual(win.setIgnoreMouseEvents.mock.calls.map(call => call.arguments), [
+    [false],
+    [true, { forward: true }],
+    [false],
+    [true],
+    [false],
+    [true],
+    [true, { forward: true }],
+  ]);
+  assert.deepEqual(win.setFocusable.mock.calls.map(call => call.arguments), [
+    [true],
+    [false],
+    [true],
+    [false],
+    [true],
+    [false],
+    [false],
+  ]);
+
+  // HUD 2.0 dynamic ribbon sizing NEVER installs Windows WH_MOUSE_LL ({ forward: true }) during Ghost Drag passthrough
+  win.setIgnoreMouseEvents.mock.resetCalls();
+  invoke('hud-overlay-content-height', { height: 34, width: 500, ribbon: true }, win.webContents);
+  assert.deepEqual(win.setIgnoreMouseEvents.mock.calls.map(call => call.arguments), [[true]]);
+  passthrough(false);
+  passthrough(true);
+  assert.deepEqual(win.setIgnoreMouseEvents.mock.calls.map(call => call.arguments), [[true], [false], [true]]);
 
   win.close();
   overlay.setOpen(true);
   const reopened = overlay.getWindow();
   reopened.emit('ready-to-show');
-  assert.deepEqual(reopened.setIgnoreMouseEvents.mock.calls[0].arguments, [false, { forward: true }]);
+  assert.deepEqual(reopened.setIgnoreMouseEvents.mock.calls[0].arguments, [false]);
 });
 
 test('HUD content height resizes at the user anchor through collapse, peek and scale changes', (t) => {
@@ -2366,7 +2387,58 @@ test('HUD safe GPU mode keeps the preset size and manual mouse handling', (t) =>
   assert.deepEqual(overlay.setPassthrough(true), { ok: true, passthrough: false, locked: false });
   assert.deepEqual(overlay.setContentHeight(76), { ok: true, height: 76 });
   assert.equal(win.getBounds().height, HUD_SCALES.sm.height);
-  assert.deepEqual(win.setIgnoreMouseEvents.mock.calls.map(call => call.arguments), [[false, { forward: true }]]);
+  assert.deepEqual(win.setIgnoreMouseEvents.mock.calls.map(call => call.arguments), [[false]]);
+});
+
+test('battle-reports schedules background recovery after unavailable exit and stops cleanly on pause', async () => {
+  const { PassThrough } = require('node:stream');
+  const { EventEmitter } = require('node:events');
+  const children = [];
+  const published = [];
+  const mainFrame = { url: 'prts://app/' };
+  const webContents = { mainFrame, send: (_ch, st) => published.push(st), on: () => {}, removeListener: () => {} };
+  const mainWindow = { webContents, isDestroyed: () => false, on: () => {}, removeListener: () => {} };
+  const handlers = new Map();
+  const ipcMain = { handle: (ch, fn) => handlers.set(ch, fn), removeHandler: ch => handlers.delete(ch) };
+  const reports = installBattleReports({
+    app: { isPackaged: false, getAppPath: () => process.cwd() },
+    mainWindow,
+    ipcMain,
+    product: { desktop: { workerName: 'PRTS-Worker' } },
+    spawnFn: () => {
+      const child = new EventEmitter();
+      child.stdin = Object.assign(new EventEmitter(), { destroy: () => {} });
+      child.stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      child.stderr = new PassThrough();
+      child.kill = () => {};
+      children.push(child);
+      return child;
+    },
+    hasNpcapFn: () => true,
+    startupTimeoutMs: 5000,
+    restartBaseDelayMs: 10,
+    maxAutoRestarts: 1,
+    backgroundRecoveryMs: 25,
+  });
+  try {
+    reports.start();
+    assert.equal(children.length, 1);
+    children[0].stdout.emit('data', '{"kind":"status","status":"unavailable"}\n');
+    children[0].emit('close', 0);
+    assert.equal(published.at(-1).status, 'unavailable');
+
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(children.length, 2, 'unavailable worker should automatically self-heal in background');
+    children[1].stdout.emit('data', '{"kind":"status","status":"listening"}\n');
+    assert.equal(published.at(-1).status, 'listening');
+
+    // Pausing stops worker and prevents further background recovery spawns
+    handlers.get('battle-reports-enable')({ sender: webContents, senderFrame: mainFrame }, false);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(children.length, 2);
+  } finally {
+    reports.dispose();
+  }
 });
 
 test('HUD overlay exposes canFocusMain and live safeGpu state flags across init and broadcasts', async (t) => {
