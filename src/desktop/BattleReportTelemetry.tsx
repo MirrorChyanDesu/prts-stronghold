@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { Activity, ChevronDown, ChevronRight, Cpu, Flame, HeartPulse, Shield, Skull, Sparkles, Swords, Users } from 'lucide-react';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
-import { defaultBossRound, REPORT_SEATS, type BattleReport } from './battleReportData';
+import { defaultBossRound, reportLeader, REPORT_SEATS, type BattleReport } from './battleReportData';
 import { DarkSelectMenu, seatDisplayText, seatName } from './BattleReportPanels';
 import { EquipIcon } from './EquipIcon';
 import {
@@ -70,6 +70,278 @@ export function CompactOperatorBadge({ name, charId, size = 28 }: { name: string
   );
 }
 
+export interface DpsSeriesPoint {
+  t: number;
+  dps: number;
+}
+
+export interface DpsAreaChartModel {
+  mode: 'sparse' | 'high_freq';
+  peakPt: TimelinePoint;
+  sustainedPoints: DpsSeriesPoint[];
+  envelopePoints: DpsSeriesPoint[] | null;
+  showPointMarkers: boolean;
+  maxT: number;
+  maxDps: number;
+}
+
+const DPS_CHART_WIDTH = 580;
+const DPS_CHART_HEIGHT = 176;
+const DPS_CHART_PAD_L = 50;
+const DPS_CHART_PAD_R = 16;
+const DPS_CHART_PAD_T = 24;
+const DPS_CHART_PAD_B = 26;
+const DPS_CHART_INNER_W = DPS_CHART_WIDTH - DPS_CHART_PAD_L - DPS_CHART_PAD_R;
+const DPS_CHART_INNER_H = DPS_CHART_HEIGHT - DPS_CHART_PAD_T - DPS_CHART_PAD_B;
+
+function interpolateTimelineAt(
+  sorted: readonly TimelinePoint[],
+  t: number,
+  pick: (pt: TimelinePoint) => number,
+): number {
+  const n = sorted.length;
+  if (n === 0) return 0;
+  if (t <= sorted[0].t) return pick(sorted[0]);
+  if (t >= sorted[n - 1].t) return pick(sorted[n - 1]);
+  let lo = 0;
+  let hi = n - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid].t <= t) lo = mid;
+    else hi = mid;
+  }
+  const a = sorted[lo];
+  const b = sorted[hi];
+  const dt = b.t - a.t;
+  if (dt <= 1e-9) return pick(b);
+  const ratio = (t - a.t) / dt;
+  return pick(a) + (pick(b) - pick(a)) * ratio;
+}
+
+function smoothThreePoint(values: readonly number[], sideWeight: number, centerWeight: number): number[] {
+  const n = values.length;
+  if (n <= 2) return [...values];
+  const out = new Array<number>(n);
+  out[0] = values[0];
+  out[n - 1] = values[n - 1];
+  for (let i = 1; i < n - 1; i++) {
+    out[i] = sideWeight * values[i - 1] + centerWeight * values[i] + sideWeight * values[i + 1];
+  }
+  return out;
+}
+
+export function buildDpsAreaChartModel(
+  timeline: TimelinePoint[],
+  targetBuckets?: number,
+): DpsAreaChartModel {
+  if (!timeline.length) {
+    return {
+      mode: 'sparse',
+      peakPt: { t: 0, dps: 0, total: 0 },
+      sustainedPoints: [],
+      envelopePoints: null,
+      showPointMarkers: false,
+      maxT: 1,
+      maxDps: 0,
+    };
+  }
+
+  const peakPt = timeline.reduce((best, p) => (p.dps > best.dps ? p : best), timeline[0]);
+  const sorted = [...timeline].sort((a, b) => a.t - b.t);
+  const firstT = Math.max(0, sorted[0].t);
+  const lastT = Math.max(firstT, sorted[sorted.length - 1].t);
+  const maxT = Math.max(1, lastT);
+
+  if (sorted.length <= 20) {
+    const sustainedPoints: DpsSeriesPoint[] = sorted.map(p => ({
+      t: Math.max(0, p.t),
+      dps: Math.max(0, p.dps),
+    }));
+    let minPixelGap = Number.POSITIVE_INFINITY;
+    for (let i = 1; i < sustainedPoints.length; i++) {
+      const gapPx = ((sustainedPoints[i].t - sustainedPoints[i - 1].t) / maxT) * DPS_CHART_INNER_W;
+      if (gapPx < minPixelGap) minPixelGap = gapPx;
+    }
+    const maxDps = Math.max(Math.max(0, peakPt.dps), ...sustainedPoints.map(p => p.dps));
+    return {
+      mode: 'sparse',
+      peakPt,
+      sustainedPoints,
+      envelopePoints: null,
+      showPointMarkers: sustainedPoints.length === 1 || minPixelGap >= 16,
+      maxT,
+      maxDps,
+    };
+  }
+
+  const span = lastT - firstT;
+  if (span <= 1e-6) {
+    const avgVal = sorted.reduce((acc, p) => acc + Math.max(0, p.dps), 0) / sorted.length;
+    const maxVal = Math.max(avgVal, Math.max(0, peakPt.dps));
+    const startT = Math.max(0, firstT - 1);
+    return {
+      mode: 'sparse',
+      peakPt,
+      sustainedPoints: [
+        { t: startT, dps: startT < firstT ? 0 : avgVal },
+        { t: firstT, dps: maxVal },
+      ],
+      envelopePoints: null,
+      showPointMarkers: false,
+      maxT,
+      maxDps: maxVal,
+    };
+  }
+
+  const requestedBuckets = targetBuckets !== undefined && Number.isFinite(targetBuckets)
+    ? Math.round(targetBuckets)
+    : 44;
+  const bucketCount = Math.min(52, Math.max(28, requestedBuckets));
+  const bucketWidth = span / bucketCount;
+  const hasLeadIn = firstT > 1.8;
+
+  let totalMonotonic =
+    Number.isFinite(sorted[0].total)
+    && Number.isFinite(sorted[sorted.length - 1].total)
+    && sorted[sorted.length - 1].total > sorted[0].total;
+  if (totalMonotonic) {
+    for (let i = 1; i < sorted.length; i++) {
+      if (!Number.isFinite(sorted[i].total) || sorted[i].total < sorted[i - 1].total - 1e-6) {
+        totalMonotonic = false;
+        break;
+      }
+    }
+  }
+
+  const bucketDpsSum = new Array<number>(bucketCount).fill(0);
+  const bucketSampleCount = new Array<number>(bucketCount).fill(0);
+  const bucketMaxDps = new Array<number>(bucketCount).fill(0);
+  for (const pt of sorted) {
+    const k = Math.min(bucketCount - 1, Math.max(0, Math.floor(((pt.t - firstT) / span) * bucketCount)));
+    const d = Math.max(0, pt.dps);
+    bucketDpsSum[k] += d;
+    bucketSampleCount[k] += 1;
+    if (d > bucketMaxDps[k]) bucketMaxDps[k] = d;
+  }
+
+  const peakBucketIdx = Math.min(
+    bucketCount - 1,
+    Math.max(0, Math.floor(((peakPt.t - firstT) / span) * bucketCount)),
+  );
+
+  const rawSustained = new Array<number>(bucketCount);
+  const rawPulse = new Array<number>(bucketCount);
+  const bucketTimes = new Array<number>(bucketCount);
+
+  for (let k = 0; k < bucketCount; k++) {
+    const bStart = firstT + k * bucketWidth;
+    const bEnd = k === bucketCount - 1 ? lastT : firstT + (k + 1) * bucketWidth;
+    const bMid = (bStart + bEnd) / 2;
+    const dt = Math.max(1e-6, bEnd - bStart);
+
+    let sustainedVal: number;
+    if (totalMonotonic) {
+      const totStart = interpolateTimelineAt(sorted, bStart, p => p.total);
+      const totEnd = interpolateTimelineAt(sorted, bEnd, p => p.total);
+      sustainedVal = Math.max(0, (totEnd - totStart) / dt);
+    } else if (bucketSampleCount[k] > 0) {
+      sustainedVal = bucketDpsSum[k] / bucketSampleCount[k];
+    } else {
+      sustainedVal = Math.max(0, interpolateTimelineAt(sorted, bMid, p => p.dps));
+    }
+
+    const pulseVal = bucketSampleCount[k] > 0
+      ? bucketMaxDps[k]
+      : Math.max(sustainedVal, interpolateTimelineAt(sorted, bMid, p => p.dps));
+
+    rawSustained[k] = sustainedVal;
+    rawPulse[k] = Math.max(sustainedVal, pulseVal);
+
+    if (k === peakBucketIdx) {
+      bucketTimes[k] = Math.max(0, peakPt.t);
+    } else if (k === bucketCount - 1) {
+      bucketTimes[k] = lastT;
+    } else if (k === 0 && !hasLeadIn) {
+      bucketTimes[k] = firstT;
+    } else {
+      bucketTimes[k] = bMid;
+    }
+  }
+
+  const smoothedSustained = smoothThreePoint(rawSustained, 0.22, 0.56);
+  const smoothedPulse = smoothThreePoint(rawPulse, 0.15, 0.70);
+  const envelopeValues = smoothedPulse.map((val, idx) => Math.max(smoothedSustained[idx], val));
+  envelopeValues[peakBucketIdx] = Math.max(Math.max(0, peakPt.dps), smoothedSustained[peakBucketIdx]);
+
+  const sustainedPoints: DpsSeriesPoint[] = [];
+  const envelopePoints: DpsSeriesPoint[] = [];
+  if (hasLeadIn) {
+    const leadInT = Math.max(0, firstT - Math.min(2.0, bucketWidth));
+    sustainedPoints.push({ t: leadInT, dps: 0 });
+    envelopePoints.push({ t: leadInT, dps: 0 });
+  }
+  for (let k = 0; k < bucketCount; k++) {
+    sustainedPoints.push({ t: bucketTimes[k], dps: smoothedSustained[k] });
+    envelopePoints.push({ t: bucketTimes[k], dps: envelopeValues[k] });
+  }
+  if (peakBucketIdx === bucketCount - 1 && lastT - peakPt.t > 1e-4) {
+    const tailSustained = smoothedSustained[bucketCount - 1];
+    const tailPulse = Math.max(tailSustained, Math.max(0, sorted[sorted.length - 1].dps));
+    sustainedPoints.push({ t: lastT, dps: tailSustained });
+    envelopePoints.push({ t: lastT, dps: tailPulse });
+  }
+
+  const maxDps = Math.max(
+    Math.max(0, peakPt.dps),
+    ...sustainedPoints.map(p => p.dps),
+    ...envelopePoints.map(p => p.dps),
+  );
+
+  return {
+    mode: 'high_freq',
+    peakPt,
+    sustainedPoints,
+    envelopePoints,
+    showPointMarkers: false,
+    maxT,
+    maxDps,
+  };
+}
+
+function estimateSvgTextWidth(text: string, fontSize: number): number {
+  let units = 0;
+  for (const ch of text) {
+    units += ch.charCodeAt(0) > 127 ? 1.02 : 0.6;
+  }
+  return Math.ceil(units * fontSize);
+}
+
+function rectsOverlap(
+  ax: number,
+  ay: number,
+  aw: number,
+  ah: number,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+  margin = 0,
+): boolean {
+  return (
+    ax - margin < bx + bw
+    && ax + aw + margin > bx
+    && ay - margin < by + bh
+    && ay + ah + margin > by
+  );
+}
+
+function closeAreaPath(linePath: string, pts: readonly { x: number; y: number }[], baseY: number): string {
+  if (!linePath || pts.length < 2) return '';
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  return `${linePath} L ${last.x.toFixed(1)},${baseY.toFixed(1)} L ${first.x.toFixed(1)},${baseY.toFixed(1)} Z`;
+}
+
 function DpsAreaChart({ timeline, operators, avgDps, chart }: {
   timeline: TimelinePoint[];
   operators: OperatorTelemetry[];
@@ -77,7 +349,9 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
   chart: ThemeChartPalette;
 }) {
   const uid = useId();
-  const gradId = `prts-dps-area-${uid}`;
+  const barGradId = `prts-dps-bar-${uid}`;
+  const sustainedGradId = `prts-dps-sustained-${uid}`;
+  const pulseGradId = `prts-dps-pulse-${uid}`;
   const gridId = `prts-dps-grid-${uid}`;
   const hasCurve = timeline.length >= 2;
 
@@ -111,7 +385,7 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
             {top.map((_, i) => {
               const c = chart.series[i % chart.series.length];
               return (
-                <linearGradient key={i} id={`${gradId}-bar-${i}`} x1="0" y1="0" x2="0" y2="1">
+                <linearGradient key={i} id={`${barGradId}-${i}`} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={c} stopOpacity="0.98" />
                   <stop offset="100%" stopColor={c} stopOpacity="0.62" />
                 </linearGradient>
@@ -138,7 +412,7 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
             const c = chart.series[i % chart.series.length];
             return (
               <g key={`${op.seat ?? 0}:${op.charId}`}>
-                <rect x={cx - barW / 2} y={y} width={barW} height={h} fill={`url(#${gradId}-bar-${i})`} rx="1.5" />
+                <rect x={cx - barW / 2} y={y} width={barW} height={h} fill={`url(#${barGradId}-${i})`} rx="1.5" />
                 <rect x={cx - barW / 2} y={y} width={barW} height={Math.min(2.5, h)} fill={c} />
                 <text x={cx} y={y - 4} textAnchor="middle" fill={chart.labelStrong} fontSize="9.5" fontWeight="700" fontFamily={PRTS_FONT_NUM}>
                   {formatAxisNumber(op.totalDamage)}
@@ -154,37 +428,136 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
     );
   }
 
-  const width = 580;
-  const height = 176;
-  const padL = 50;
-  const padR = 16;
-  const padT = 22;
-  const padB = 26;
-  const innerW = width - padL - padR;
-  const innerH = height - padT - padB;
-  const maxT = Math.max(1, timeline[timeline.length - 1].t);
-  const rawMaxDps = Math.max(10, ...timeline.map(p => p.dps), avgDps ?? 0);
-  const { top: yTop, ticks } = niceTicks(rawMaxDps * 1.06, 4);
-  const peakPt = timeline.reduce((best, p) => (p.dps > best.dps ? p : best), timeline[0]);
+  const model = buildDpsAreaChartModel(timeline);
+  const { peakPt, sustainedPoints, envelopePoints, showPointMarkers, maxT } = model;
+  const hasEnvelope = Boolean(envelopePoints && envelopePoints.length >= 2);
 
-  const toX = (t: number) => padL + (t / maxT) * innerW;
-  const toY = (v: number) => padT + innerH - (Math.max(0, v) / yTop) * innerH;
-
-  const pts = timeline.map(p => ({ x: toX(p.t), y: toY(p.dps) }));
-  const smoothLine = buildSmoothSplinePath(pts);
+  const width = DPS_CHART_WIDTH;
+  const height = DPS_CHART_HEIGHT;
+  const padL = DPS_CHART_PAD_L;
+  const padR = DPS_CHART_PAD_R;
+  const padT = DPS_CHART_PAD_T;
+  const padB = DPS_CHART_PAD_B;
+  const innerW = DPS_CHART_INNER_W;
+  const innerH = DPS_CHART_INNER_H;
   const baseY = padT + innerH;
-  const smoothArea = `${smoothLine} L ${pts[pts.length - 1].x.toFixed(1)},${baseY.toFixed(1)} L ${pts[0].x.toFixed(1)},${baseY.toFixed(1)} Z`;
+
+  const rawMaxDps = Math.max(10, model.maxDps, avgDps ?? 0);
+  const { top: yTop, ticks } = niceTicks(rawMaxDps * 1.06, 4);
+
+  const toX = (t: number) => Math.min(width - padR, Math.max(padL, padL + (Math.max(0, t) / maxT) * innerW));
+  const toY = (v: number) => Math.min(baseY, Math.max(padT, padT + innerH - (Math.max(0, v) / yTop) * innerH));
+
+  const sustainedPts = sustainedPoints.map(p => ({ x: toX(p.t), y: toY(p.dps) }));
+  const sustainedLine = buildSmoothSplinePath(sustainedPts);
+  const sustainedArea = closeAreaPath(sustainedLine, sustainedPts, baseY);
+
+  const envelopePts = hasEnvelope && envelopePoints
+    ? envelopePoints.map(p => ({ x: toX(p.t), y: toY(p.dps) }))
+    : null;
+  const pulseLine = envelopePts ? buildSmoothSplinePath(envelopePts) : '';
+  const pulseArea = envelopePts ? closeAreaPath(pulseLine, envelopePts, baseY) : '';
+
   const peakX = toX(peakPt.t);
   const peakY = toY(peakPt.dps);
-  const avgY = avgDps && avgDps > 0 ? toY(avgDps) : null;
+  const lastPt = sustainedPts[sustainedPts.length - 1];
+  const avgY = avgDps !== null && avgDps > 0 ? toY(avgDps) : null;
   const xTicks = [0, 0.25, 0.5, 0.75, 1];
+
+  const badgeMinX = padL + 4;
+  const badgeMaxX = width - padR - 4;
+  const peakLabel = `${formatAxisNumber(peakPt.dps)}/s`;
+  const peakBadgeW = Math.min(badgeMaxX - badgeMinX, Math.max(52, estimateSvgTextWidth(peakLabel, 9.5) + 12));
+  const peakBadgeH = 15;
+  const peakBadgeX = Math.min(badgeMaxX - peakBadgeW, Math.max(badgeMinX, peakX - peakBadgeW / 2));
+  const peakBadgeY = Math.max(2, peakY - peakBadgeH - 7);
+
+  let avgBadgeLayout: { x: number; y: number; w: number; h: number; label: string } | null = null;
+  if (avgY !== null && avgDps !== null && avgDps > 0) {
+    const avgLabel = `均值 ${formatAxisNumber(avgDps)}/s`;
+    const avgBadgeW = Math.min(badgeMaxX - badgeMinX, Math.max(82, estimateSvgTextWidth(avgLabel, 9.2) + 14));
+    const avgBadgeH = 15;
+    const rightX = badgeMaxX - avgBadgeW;
+    const leftX = badgeMinX;
+    const aboveY = avgY - avgBadgeH - 3;
+    const belowY = avgY + 3;
+
+    const candidates: Array<{ x: number; y: number; basePenalty: number }> = [
+      { x: rightX, y: aboveY, basePenalty: 0 },
+      { x: rightX, y: belowY, basePenalty: 2 },
+      { x: leftX, y: aboveY, basePenalty: 5 },
+      { x: leftX, y: belowY, basePenalty: 7 },
+    ];
+
+    let best = candidates[0];
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (const cand of candidates) {
+      let score = cand.basePenalty;
+      if (cand.y < padT + 1 || cand.y + avgBadgeH > baseY - 2) score += 1000;
+      if (rectsOverlap(cand.x, cand.y, avgBadgeW, avgBadgeH, peakBadgeX, peakBadgeY, peakBadgeW, peakBadgeH, 6)) {
+        score += 500;
+      }
+      if (rectsOverlap(cand.x, cand.y, avgBadgeW, avgBadgeH, peakX - 6, peakY - 6, 12, 12, 4)) {
+        score += 400;
+      }
+      if (lastPt && rectsOverlap(cand.x, cand.y, avgBadgeW, avgBadgeH, lastPt.x - 5, lastPt.y - 5, 10, 10, 4)) {
+        score += 220;
+      }
+      if (peakX >= cand.x - 2 && peakX <= cand.x + avgBadgeW + 2 && cand.y + avgBadgeH >= peakY) {
+        score += 35;
+      }
+      for (const pt of sustainedPts) {
+        if (pt.x >= cand.x - 4 && pt.x <= cand.x + avgBadgeW + 4) {
+          if (pt.y >= cand.y - 3 && pt.y <= cand.y + avgBadgeH + 3) {
+            score += 80;
+          } else if (pt.y < cand.y) {
+            score += 8;
+          }
+        }
+      }
+      if (envelopePts) {
+        for (const pt of envelopePts) {
+          if (pt.x >= cand.x - 4 && pt.x <= cand.x + avgBadgeW + 4 && pt.y >= cand.y - 2 && pt.y <= cand.y + avgBadgeH + 2) {
+            score += 30;
+          }
+        }
+      }
+      if (score < bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+
+    const clampedAvgY = Math.min(baseY - avgBadgeH - 1, Math.max(padT + 1, best.y));
+    avgBadgeLayout = { x: best.x, y: clampedAvgY, w: avgBadgeW, h: avgBadgeH, label: avgLabel };
+  }
+
+  const showTerminalAnchor = Boolean(
+    lastPt && Math.hypot(lastPt.x - peakX, lastPt.y - peakY) >= 5.5,
+  );
 
   return (
     <section className="d-chart-card" aria-label="实时 DPS 输出趋势简报">
       <header className="d-chart-head">
         <span><b className="d-prts-slash">//</b>实时 DPS 走势</span>
         <div className="d-round-trend-legend">
-          <span><i style={{ background: chart.blue }} />瞬时 DPS</span>
+          {hasEnvelope ? (
+            <>
+              <span><i style={{ background: chart.blue }} />持续秒伤</span>
+              <span>
+                <i
+                  style={{
+                    background: `linear-gradient(180deg, ${chart.blueSoft}, transparent)`,
+                    border: `1px solid ${chart.blue}`,
+                    boxSizing: 'border-box',
+                  }}
+                />
+                脉冲包络
+              </span>
+            </>
+          ) : (
+            <span><i style={{ background: chart.blue }} />瞬时 DPS</span>
+          )}
           {avgY !== null && <span><i style={{ background: chart.ochre }} />全程均值</span>}
           <small>峰值 {formatTelemetryRate(peakPt.dps)} @ {secFmt.format(peakPt.t)}s</small>
         </div>
@@ -194,9 +567,17 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
           <pattern id={gridId} width="24" height="24" patternUnits="userSpaceOnUse">
             <path d="M 24 0 L 0 0 0 24" fill="none" stroke={chart.gridSubtle} strokeWidth="1" />
           </pattern>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={chart.blue} stopOpacity="0.40" />
-            <stop offset="100%" stopColor={chart.blueFill} stopOpacity="0.04" />
+          {hasEnvelope && (
+            <linearGradient id={pulseGradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={chart.blue} stopOpacity="0.20" />
+              <stop offset="55%" stopColor={chart.ochre} stopOpacity="0.08" />
+              <stop offset="100%" stopColor={chart.blueFill} stopOpacity="0.01" />
+            </linearGradient>
+          )}
+          <linearGradient id={sustainedGradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={chart.blue} stopOpacity="0.54" />
+            <stop offset="48%" stopColor={chart.blueFill} stopOpacity="0.24" />
+            <stop offset="100%" stopColor={chart.blueFill} stopOpacity="0.03" />
           </linearGradient>
         </defs>
 
@@ -223,55 +604,6 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
           );
         })}
 
-        <path d={smoothArea} fill={`url(#${gradId})`} />
-        <path d={smoothLine} fill="none" stroke={chart.blue} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-
-        {avgY !== null && avgDps !== null && (() => {
-          const avgBadgeW = 92;
-          const peakNearRight = peakX > width - padR - avgBadgeW - 42;
-          const peakNearAvgY = Math.abs(peakY - avgY) < 26;
-          const avgBadgeX = (peakNearRight && peakNearAvgY) ? (padL + 6) : (width - padR - avgBadgeW - 2);
-          const avgBadgeBelow = avgY < padT + 18;
-          const avgBadgeY = avgBadgeBelow ? (avgY + 3) : (avgY - 15);
-          return (
-            <g>
-              <line x1={padL} y1={avgY} x2={width - padR} y2={avgY} stroke={chart.ochre} strokeWidth="1.2" strokeDasharray="5 4" opacity="0.9" />
-              <rect x={avgBadgeX} y={avgBadgeY} width={avgBadgeW} height="13" rx="1.5" fill={chart.badgeBg} stroke={chart.ochre} strokeOpacity="0.55" strokeWidth="0.8" />
-              <text x={avgBadgeX + avgBadgeW / 2} y={avgBadgeY + 9.5} textAnchor="middle" fill={chart.ochreBright} fontSize="9.2" fontWeight="600" fontFamily={PRTS_FONT_NUM}>
-                均值 {formatAxisNumber(avgDps)}/s
-              </text>
-            </g>
-          );
-        })()}
-
-        {pts.map((pt, idx) => {
-          const isPeak = timeline[idx] === peakPt;
-          return (
-            <circle
-              key={idx}
-              cx={pt.x}
-              cy={pt.y}
-              r={isPeak ? 4 : 2.6}
-              fill={chart.plotBg}
-              stroke={isPeak ? chart.ochreBright : chart.blue}
-              strokeWidth={isPeak ? 2 : 1.5}
-            />
-          );
-        })}
-
-        <line x1={peakX} y1={peakY + 4} x2={peakX} y2={baseY} stroke={chart.ochre} strokeWidth="1" strokeDasharray="2 3" opacity="0.5" />
-        <text
-          x={Math.min(width - padR - 26, Math.max(padL + 26, peakX))}
-          y={Math.max(13, peakY - 7)}
-          textAnchor="middle"
-          fill={chart.ochreBright}
-          fontSize="10"
-          fontWeight="700"
-          fontFamily={PRTS_FONT_NUM}
-        >
-          {formatAxisNumber(peakPt.dps)}/s
-        </text>
-
         {xTicks.map(f => {
           const x = padL + innerW * f;
           return (
@@ -290,14 +622,169 @@ function DpsAreaChart({ timeline, operators, avgDps, chart }: {
             </g>
           );
         })}
+
+        {/* Back layer: semi-transparent instantaneous pulse envelope */}
+        {hasEnvelope && pulseArea && pulseLine && (
+          <g data-layer="pulse-envelope">
+            <path d={pulseArea} fill={`url(#${pulseGradId})`} />
+            <path
+              d={pulseLine}
+              fill="none"
+              stroke={chart.blue}
+              strokeOpacity="0.42"
+              strokeWidth="1.05"
+              strokeDasharray="3 2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        )}
+
+        {/* Front layer: sustained DPS main area + glow + crisp stroke */}
+        <g data-layer="sustained-area">
+          <path d={sustainedArea} fill={`url(#${sustainedGradId})`} />
+          <path
+            d={sustainedLine}
+            fill="none"
+            stroke={chart.blue}
+            strokeOpacity="0.22"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={sustainedLine}
+            fill="none"
+            stroke={chart.blue}
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+
+        {/* Sparse-only point markers (never rendered for high-frequency streams) */}
+        {showPointMarkers && sustainedPts.map((pt, idx) => {
+          if (idx === sustainedPts.length - 1) return null;
+          if (Math.hypot(pt.x - peakX, pt.y - peakY) < 5.5) return null;
+          return (
+            <circle
+              key={idx}
+              cx={pt.x}
+              cy={pt.y}
+              r="2.4"
+              fill={chart.plotBg}
+              stroke={chart.blue}
+              strokeWidth="1.4"
+            />
+          );
+        })}
+
+        {/* Sustained curve terminal anchor */}
+        {showTerminalAnchor && lastPt && (
+          <circle
+            cx={lastPt.x}
+            cy={lastPt.y}
+            r="2.6"
+            fill={chart.blue}
+            stroke={chart.plotBg}
+            strokeWidth="1.2"
+          />
+        )}
+
+        {/* Top-layer annotations: rendered strictly last to guarantee zero occlusion */}
+        <g data-layer="annotations">
+          {avgY !== null && (
+            <line
+              x1={padL}
+              y1={avgY}
+              x2={width - padR}
+              y2={avgY}
+              stroke={chart.ochre}
+              strokeWidth="1.2"
+              strokeDasharray="5 4"
+              opacity="0.92"
+            />
+          )}
+
+          {baseY - peakY > 6 && (
+            <line
+              x1={peakX}
+              y1={Math.min(baseY, peakY + 4.5)}
+              x2={peakX}
+              y2={baseY}
+              stroke={chart.ochre}
+              strokeWidth="1"
+              strokeDasharray="2 3"
+              opacity="0.55"
+            />
+          )}
+
+          <circle cx={peakX} cy={peakY} r="4.2" fill={chart.plotBg} stroke={chart.ochreBright} strokeWidth="1.8" />
+          <circle cx={peakX} cy={peakY} r="1.7" fill={chart.ochreBright} />
+
+          {avgBadgeLayout && (
+            <g>
+              <rect
+                x={avgBadgeLayout.x}
+                y={avgBadgeLayout.y}
+                width={avgBadgeLayout.w}
+                height={avgBadgeLayout.h}
+                rx="2"
+                fill={chart.badgeBg}
+                fillOpacity="0.94"
+                stroke={chart.ochre}
+                strokeOpacity="0.65"
+                strokeWidth="0.9"
+              />
+              <text
+                x={avgBadgeLayout.x + avgBadgeLayout.w / 2}
+                y={avgBadgeLayout.y + 10.6}
+                textAnchor="middle"
+                fill={chart.ochreBright}
+                fontSize="9.2"
+                fontWeight="600"
+                fontFamily={PRTS_FONT_NUM}
+              >
+                {avgBadgeLayout.label}
+              </text>
+            </g>
+          )}
+
+          <g>
+            <rect
+              x={peakBadgeX}
+              y={peakBadgeY}
+              width={peakBadgeW}
+              height={peakBadgeH}
+              rx="2"
+              fill={chart.badgeBg}
+              fillOpacity="0.92"
+              stroke={chart.ochreBright}
+              strokeOpacity="0.72"
+              strokeWidth="0.9"
+            />
+            <text
+              x={peakBadgeX + peakBadgeW / 2}
+              y={peakBadgeY + 10.6}
+              textAnchor="middle"
+              fill={chart.ochreBright}
+              fontSize="9.5"
+              fontWeight="700"
+              fontFamily={PRTS_FONT_NUM}
+            >
+              {peakLabel}
+            </text>
+          </g>
+        </g>
       </svg>
     </section>
   );
 }
 
-function CompositionDonut({ operators, totalDamage, metric, midstream = false, chart }: {
+function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstream = false, chart }: {
   operators: OperatorTelemetry[];
   totalDamage: number;
+  shareDenom?: number;
   metric: TelemetryMetricMode;
   midstream?: boolean;
   chart: ThemeChartPalette;
@@ -328,6 +815,10 @@ function CompositionDonut({ operators, totalDamage, metric, midstream = false, c
     });
     const rest = operators.slice(5).reduce((s, o) => s + (metric === 'healing' ? o.healing : o.totalDamage), 0);
     if (rest > 0) slices.push({ label: '其余干员', value: rest, color: chart.slate });
+    const slicedSum = slices.reduce((s, x) => s + x.value, 0);
+    if (metric === 'damage' && shareDenom && shareDenom > slicedSum) {
+      slices.push({ label: '未归因/其余', value: shareDenom - slicedSum, color: chart.slate });
+    }
   }
 
   const sum = slices.reduce((s, x) => s + x.value, 0);
@@ -337,7 +828,10 @@ function CompositionDonut({ operators, totalDamage, metric, midstream = false, c
   const cx = 52;
   const cy = 52;
   const circ = 2 * Math.PI * r;
-  const centerLabel = formatTelemetryTotal(totalDamage, midstream);
+  const centerTotal = !hasChannels && metric === 'damage' && shareDenom && shareDenom > totalDamage
+    ? sum
+    : totalDamage;
+  const centerLabel = formatTelemetryTotal(centerTotal, midstream);
   const centerFontSize = centerLabel.length <= 5 ? 12.5 : centerLabel.length <= 7 ? 11 : centerLabel.length <= 8 ? 10 : 9;
   let acc = 0;
 
@@ -472,6 +966,7 @@ export function SeatLineupsStrip({ report, lineups, solo }: {
       <div className="d-tele-lineup-grid" data-solo={solo}>
         {activeSeats.map(s => {
           const info = lineups[s]!;
+          const effShopLevel = Math.max(info.shopLevel ?? 0, report.shopLevels?.[s] ?? 0) || null;
           const elimRound = report.eliminated[s];
           const isEliminated = elimRound !== undefined;
           return (
@@ -480,7 +975,7 @@ export function SeatLineupsStrip({ report, lineups, solo }: {
                 {solo ? <strong>本机单兵席</strong> : seatName(s, report)}
                 <div className="d-tele-badges">
                   {isEliminated && <span className="d-seat-elim-tag"><Skull size={10} />R{elimRound}阵亡</span>}
-                  {info.shopLevel && <span className="d-tele-chip is-accent">{info.shopLevel}本</span>}
+                  {effShopLevel && <span className="d-tele-chip is-accent">{effShopLevel}本</span>}
                   {info.strategist && <span className="d-tele-chip">{info.strategist}</span>}
                   {info.pieceCount > 0 && (
                     <span className="d-tele-chip">
@@ -626,10 +1121,38 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
     (s, op) => s + (metric === 'healing' ? op.healing : op.totalDamage),
     0,
   );
+  const allOperatorDamageSum = allOperators.reduce((acc, item) => acc + Math.max(0, item.totalDamage), 0);
+  const stageDeviceDamage = (activeSnap?.stageDevices ?? []).reduce((acc, dev) => acc + Math.max(0, dev.totalDamage), 0);
+  const isCoopBossProtocolTele = Boolean(
+    metric === 'damage'
+    && seatFilter === 'all'
+    && activeSnap
+    && activeSnap.scope === 'coop_boss'
+    && (activeSnap.coverage === 'protocol' || activeSnap.source === 'protocol_wire')
+    && activeSnap.teamTotalDamage > 0,
+  );
+  const operatorShareDenom = isCoopBossProtocolTele
+    ? Math.max(allOperatorDamageSum, activeSnap!.teamTotalDamage - stageDeviceDamage)
+    : totalMetricSum;
+  const effectiveDisplayTotal = isCoopBossProtocolTele
+    ? Math.max(totalMetricSum, activeSnap!.teamTotalDamage)
+    : totalMetricSum;
   const pool = activeSnap?.enemyPool;
   const timeline = activeSnap?.timeline ?? [];
   const durationSec = activeSnap?.logicSeconds ?? null;
-  const avgDps = durationSec && durationSec > 0 ? totalMetricSum / durationSec : null;
+  const avgDps = durationSec && durationSec > 0 ? effectiveDisplayTotal / durationSec : null;
+  const latestRoundSnap = selectedRound === 'live' && roundNumbers.length > 1
+    ? report.telemetry?.rounds[roundNumbers[roundNumbers.length - 1]]
+    : undefined;
+  const chartAvgDps = (() => {
+    if (latestRoundSnap && timeline.length > 0) {
+      const lastPt = timeline[timeline.length - 1];
+      const dur = latestRoundSnap.logicSeconds && latestRoundSnap.logicSeconds > 0 ? latestRoundSnap.logicSeconds : lastPt.t;
+      const tot = lastPt.total > 0 ? lastPt.total : latestRoundSnap.teamTotalDamage;
+      if (dur > 0 && tot > 0) return tot / dur;
+    }
+    return avgDps;
+  })();
   const peakDps = timeline.length > 0 ? Math.max(...timeline.map(p => p.dps)) : avgDps;
   const currentDps = timeline.length > 0 ? timeline[timeline.length - 1].dps : avgDps;
   const activeBossRoundNo = selectedRound !== 'live'
@@ -657,12 +1180,15 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
     ? (activeBossRow.bossOfficial.reduce((s, h) => s + h.damage, 0)
         || Object.values(activeBossRow.bossUplink).reduce((s, v) => s + v, 0))
     : totalMetricSum;
+  const hasLiveBossHp = activeBossRow?.bossLiveHp !== null && activeBossRow?.bossLiveHp !== undefined;
   const displayBossRemainHp = isBossDefeated
     ? 0
-    : isProtocolBossBar && serverBossDamageTotal !== null
-      ? Math.max(0, displayBossMaxHp - serverBossDamageTotal)
-      : (pool?.boss ? pool.boss.hp : (pool?.liveHp ?? 0));
-  const bossBarUnknownRemain = Boolean(isProtocolBossBar && !isBossDefeated && !hasServerBossTotals);
+    : hasLiveBossHp
+      ? Math.max(0, activeBossRow!.bossLiveHp!)
+      : isProtocolBossBar && serverBossDamageTotal !== null
+        ? Math.max(0, displayBossMaxHp - serverBossDamageTotal)
+        : (pool?.boss ? pool.boss.hp : (pool?.liveHp ?? 0));
+  const bossBarUnknownRemain = Boolean(isProtocolBossBar && !isBossDefeated && !hasServerBossTotals && !hasLiveBossHp);
 
   return (
     <div className="d-tele-shell">
@@ -797,7 +1323,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
           </div>
           <div className="d-tele-kpi">
             <small>累计{metric === 'healing' ? '治疗' : '总伤'}</small>
-            <strong>{formatTelemetryTotal(totalMetricSum, midstream)}</strong>
+            <strong>{formatTelemetryTotal(effectiveDisplayTotal, midstream)}</strong>
           </div>
         </section>
       )}
@@ -805,8 +1331,8 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
       {/* Dual Visual Charts: Trend Area SVG + Composition Donut SVG */}
       {visibleOps.length > 0 && (
         <div className="d-tele-charts-grid">
-          <DpsAreaChart timeline={timeline} operators={visibleOps} avgDps={avgDps} chart={chart} />
-          <CompositionDonut operators={visibleOps} totalDamage={totalMetricSum} metric={metric} midstream={midstream} chart={chart} />
+          <DpsAreaChart timeline={timeline} operators={visibleOps} avgDps={chartAvgDps} chart={chart} />
+          <CompositionDonut operators={visibleOps} totalDamage={totalMetricSum} shareDenom={operatorShareDenom} metric={metric} midstream={midstream} chart={chart} />
         </div>
       )}
 
@@ -815,7 +1341,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
           <div className="d-tele-enemy-meta">
             <span>
               <Flame size={13} />
-              {pool.boss ? `首领 · ${pool.boss.name}` : '战场敌方实时血池'}
+              {pool.boss ? `首领 · ${(pool.boss.name && pool.boss.name !== '本局首领' && pool.boss.name !== '首领单位' ? pool.boss.name : '') || (activeBossRoundNo !== null ? reportLeader(report, activeBossRoundNo)?.name : '') || pool.boss.name}` : '战场敌方实时血池'}
             </span>
             <span>
               {isBossDefeated ? (
@@ -852,7 +1378,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
       {activeSnap && visibleOps.length > 0 && (
         <section className="d-tele-matrix" aria-label="干员伤害明细">
           <div className="d-tele-legend">
-            <span>干员输出排行 · 合计 <strong>{formatTelemetryTotal(totalMetricSum, midstream)}</strong></span>
+            <span>干员输出排行 · {effectiveDisplayTotal > totalMetricSum + 1 ? '已归因' : '合计'} <strong>{formatTelemetryTotal(totalMetricSum, midstream)}</strong></span>
             {metric === 'damage' && activeSnap.coverage !== 'protocol' && (
               <div className="d-tele-channel-key">
                 <span><i className="is-phys" style={{ background: '#E2E8F0' }} />物理</span>
@@ -868,7 +1394,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
               const rowKey = `${op.seat ?? 0}:${op.charId}`;
               const expanded = expandedKey === rowKey;
               const primaryVal = metric === 'healing' ? op.healing : op.totalDamage;
-              const share = totalMetricSum > 0 ? (primaryVal / totalMetricSum) * 100 : 0;
+              const share = operatorShareDenom > 0 ? (primaryVal / operatorShareDenom) * 100 : 0;
               const rate = operatorRateForCaliber(op, caliber, metric);
               const summonPct = op.totalDamage > 0 && op.summonDamage > 0
                 ? Math.round((op.summonDamage / op.totalDamage) * 100)

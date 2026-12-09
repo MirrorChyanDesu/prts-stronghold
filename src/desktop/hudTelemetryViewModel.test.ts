@@ -10,6 +10,8 @@ import { formatTelemetryTotal } from './combatTelemetry';
 import { BOND_ID_TO_COVENANT } from './covenantBonds';
 import { META_COMPS } from '../data/strongholdData';
 import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonMeta';
+import { computeFlooredBossHpPct } from './bossAttribution';
+import { readBattleReport } from './battleReportData';
 import {
   HUD_WAVE_ROW_MAX_ITEMS,
   buildHudBossTeamData,
@@ -99,8 +101,8 @@ test('buildHudMiniSummary covers Boss, Leak, Intel, and Idle stages with priorit
       bossMaxHp: 23_243_000,
       teamTotal: 7_043_000,
       rows: [
-        { rank: 1, seat: 1, label: '乌尔比福的安水', isSelf: true, damage: 3_035_533, dps: 79882, sharePct: 43.1, bossHpPct: 13.1, sourceKind: 'server' },
-        { rank: 2, seat: 2, label: '队友二号', isSelf: false, damage: 2_100_000, dps: 55263, sharePct: 29.8, bossHpPct: 9.0, sourceKind: 'server' },
+        { rank: 1, seat: 1, label: '测试博士', isSelf: true, damage: 3_035_533, dps: 79882, sharePct: 43.1, bossHpPct: 13.1, displayPct: 13, isLowerBound: false, sourceKind: 'server' },
+        { rank: 2, seat: 2, label: '队友二号', isSelf: false, damage: 2_100_000, dps: 55263, sharePct: 29.8, bossHpPct: 9.0, displayPct: 9, isLowerBound: false, sourceKind: 'server' },
       ],
     },
     leakData: emptyLeak,
@@ -112,7 +114,7 @@ test('buildHudMiniSummary covers Boss, Leak, Intel, and Idle stages with priorit
   assert.equal(boss.tone, 'boss');
   assert.deepEqual(
     boss.segments.map(s => `${s.prefix ?? ''}${s.prefix ? ' ' : ''}${s.value}${s.suffix ? ` ${s.suffix}` : ''}`),
-    ['BOSS 1,620万', '总伤害 704.3万', '00:38', '#1 乌尔比福的安水 (43.1%)'],
+    ['BOSS 1,620万', '总伤害 704.3万', '00:38', '#1 测试博士 (13%)'],
   );
 
   // 2b. High-total Boss stage (> 10M) keeps 1-decimal precision matching expanded HUD (2,007.5万, not 2,008万)
@@ -134,7 +136,7 @@ test('buildHudMiniSummary covers Boss, Leak, Intel, and Idle stages with priorit
       defeated: true,
       teamTotal: 20_075_000,
       rows: [
-        { rank: 1, seat: 1, label: '乌尔比福的安水', isSelf: true, damage: 8_588_000, dps: 190_844, sharePct: 42.8, bossHpPct: 42.5, sourceKind: 'server' },
+        { rank: 1, seat: 1, label: '测试博士', isSelf: true, damage: 8_588_000, dps: 190_844, sharePct: 42.8, bossHpPct: 42.5, displayPct: 42, isLowerBound: false, sourceKind: 'server' },
       ],
     },
     leakData: emptyLeak,
@@ -702,6 +704,11 @@ test('buildHudBossTeamData preserves 100% of attacker=-1 remote sub-room & local
     bossRoundInferred: false,
     bossEnded: false,
     bossHp: 10000000,
+    bossLiveHp: null,
+    bossDealtHp: null,
+    bossCountdownSec: null,
+    bossClearedEnemies: null,
+    bossGroupSeats: [],
     bossPlanId: '',
     bossGroups: true,
     waveConfirmed: [],
@@ -774,6 +781,11 @@ test('buildHudLeakData stays 100% consistent with main window totals (46 leak / 
     bossRoundInferred: false,
     bossEnded: false,
     bossHp: null,
+    bossLiveHp: null,
+    bossDealtHp: null,
+    bossCountdownSec: null,
+    bossClearedEnemies: null,
+    bossGroupSeats: [],
     bossPlanId: '',
     bossGroups: false,
     waveConfirmed: [],
@@ -877,10 +889,10 @@ test('R4A-P0-2: buildHudMiniSummary uses live telemetry team total when bossTeam
     bossHp: 15_720_000,
     bossMaxHp: 20_000_000,
     rows: [
-      { rank: 1, seat: 1, label: '乌尔比福的安水', isSelf: true, damage: 0, dps: null, sharePct: 0, bossHpPct: null, sourceKind: 'none' as const },
-      { rank: 2, seat: 2, label: '队友二号', isSelf: false, damage: 0, dps: null, sharePct: 0, bossHpPct: null, sourceKind: 'none' as const },
-      { rank: 3, seat: 3, label: '冰凌', isSelf: false, damage: 0, dps: null, sharePct: 0, bossHpPct: null, sourceKind: 'none' as const },
-      { rank: 4, seat: 4, label: '四号队员', isSelf: false, damage: 0, dps: null, sharePct: 0, bossHpPct: null, sourceKind: 'none' as const },
+      { rank: 1, seat: 1, label: '测试博士', isSelf: true, damage: 0, dps: null, sharePct: 0, bossHpPct: null, displayPct: 0, isLowerBound: false, sourceKind: 'none' as const },
+      { rank: 2, seat: 2, label: '队友二号', isSelf: false, damage: 0, dps: null, sharePct: 0, bossHpPct: null, displayPct: 0, isLowerBound: false, sourceKind: 'none' as const },
+      { rank: 3, seat: 3, label: '三号队员', isSelf: false, damage: 0, dps: null, sharePct: 0, bossHpPct: null, displayPct: 0, isLowerBound: false, sourceKind: 'none' as const },
+      { rank: 4, seat: 4, label: '四号队员', isSelf: false, damage: 0, dps: null, sharePct: 0, bossHpPct: null, displayPct: 0, isLowerBound: false, sourceKind: 'none' as const },
     ],
   };
   const emptyLeak = buildHudLeakData({
@@ -982,7 +994,7 @@ test('R4A-P0-2: buildHudMiniSummary uses live telemetry team total when bossTeam
     trackedOps: [],
   });
   assert.equal(liveMultiSeat.segments.find(s => s.key === 'total')?.value, '428万');
-  assert.equal(liveMultiSeat.segments.find(s => s.key === 'self')?.value, '#1 乌尔比福的安水');
+  assert.equal(liveMultiSeat.segments.find(s => s.key === 'self')?.value, '#1 测试博士');
   assert.equal(liveMultiSeat.segments.find(s => s.key === 'self')?.suffix, '(43.5%)');
 
   // 3. Unknown team total denominator: NEVER falls back to topOp.damage and NEVER emits contradictory (0.0%)
@@ -1045,7 +1057,7 @@ test('R4A-P1-6b: buildHudBossTeamData marks pre-Boss eliminated seats and preser
     bannedOperators: [],
     bannedCharIds: [],
     defeatedBossRounds: [],
-    names: { 1: '乌尔比福的安水', 2: '阵亡二号', 3: '冰凌', 4: '四号队员' },
+    names: { 1: '测试博士', 2: '阵亡二号', 3: '三号队员', 4: '四号队员' },
     hp: { 1: 15, 2: 0, 3: 10, 4: 0 },
     eliminated: { 2: 10, 4: 14 }, // Seat 2 died before R14; Seat 4 died ON R14 (participated!)
     rounds: [],
@@ -1086,6 +1098,11 @@ test('R4A-P1-6b: buildHudBossTeamData marks pre-Boss eliminated seats and preser
     bossRoundInferred: false,
     bossEnded: true,
     bossHp: 10_000_000,
+    bossLiveHp: null,
+    bossDealtHp: null,
+    bossCountdownSec: null,
+    bossClearedEnemies: null,
+    bossGroupSeats: [],
     bossPlanId: '',
     bossGroups: true,
     waveConfirmed: [],
@@ -1170,6 +1187,11 @@ test('R5A-P0-5: buildHudLeakData counts all alive leaks as escaped on all-player
         bossRoundInferred: false,
         bossEnded: false,
         bossHp: null,
+        bossLiveHp: null,
+        bossDealtHp: null,
+        bossCountdownSec: null,
+        bossClearedEnemies: null,
+        bossGroupSeats: [],
         bossPlanId: '',
         bossGroups: false,
         waveConfirmed: [],
@@ -1205,6 +1227,11 @@ test('R5A-P0-5: buildHudLeakData counts all alive leaks as escaped on all-player
         bossRoundInferred: false,
         bossEnded: false,
         bossHp: null,
+        bossLiveHp: null,
+        bossDealtHp: null,
+        bossCountdownSec: null,
+        bossClearedEnemies: null,
+        bossGroupSeats: [],
         bossPlanId: '',
         bossGroups: false,
         waveConfirmed: [],
@@ -1396,6 +1423,11 @@ test('HUD 2.0: buildHudCompanionOverlayData switches views by phase, detects cor
         bossRoundInferred: false,
         bossEnded: false,
         bossHp: null,
+        bossLiveHp: null,
+        bossDealtHp: null,
+        bossCountdownSec: null,
+        bossClearedEnemies: null,
+        bossGroupSeats: [],
         bossPlanId: '',
         bossGroups: false,
         waveConfirmed: [],
@@ -1931,4 +1963,365 @@ test('HUD 2.0: HudStripApp renders draggable ribbon, ON/OFF [左标], and stream
   }));
   assert.match(combatSteadyHtml, /data-testid="hud-v2-combat-ticker"[^>]*>我兜\+12 稳守</);
   assert.doesNotMatch(combatSteadyHtml, /d-hud-v2-combat-chip is-alert/);
+});
+
+test('Phase 1 Boss % fix: Screenshot 1 exact repro (330.7万 / 2496.2万 -> 13%, 1355.9万 -> 54%, NEVER fake 20%/80%) across HUD, companion overlay, and GameOverlayApp', async () => {
+  const rawReport = {
+    capture: { match: 910, round: 14, self: 4 },
+    live_phase: 'combat',
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    players: { 1: '一号大佬', 2: '二号队友', 3: '三号队友', 4: '我自己' },
+    hp: { 1: 20, 2: 18, 3: 15, 4: 20 },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 24_962_250,
+        boss_status: 'unknown',
+        boss_official: [
+          { player: 1, identifier: 101, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 13_559_000 },
+        ],
+        boss_uplink: { 4: 3_307_000 },
+      },
+    },
+  };
+  const parsed = readBattleReport(rawReport);
+  const bossRound = parsed.rounds.find(r => r.number === 14)!;
+  const bossTeam = buildHudBossTeamData({
+    parsed,
+    bossRound,
+    bossPool: null,
+    bossLeader: null,
+    bossElapsedSec: 42,
+    soloMode: false,
+    selfSeat: 4,
+  });
+
+  const seat1 = bossTeam.rows.find(r => r.seat === 1)!;
+  const seat4 = bossTeam.rows.find(r => r.seat === 4)!;
+  assert.equal(seat4.displayPct, 13, 'Seat 4 (330.7万 / 2496.2万) must be 13%, never fake 20%');
+  assert.equal(seat4.flooredBossHpPct, 13);
+  assert.equal(seat1.displayPct, 54, 'Seat 1 (1355.9万 / 2496.2万) must be 54%, never fake 80%');
+  assert.equal(seat1.flooredBossHpPct, 54);
+  assert.notEqual(seat4.displayPct, 20);
+  assert.notEqual(seat1.displayPct, 80);
+
+  const companion = buildHudCompanionOverlayData({
+    parsed,
+    mode: 'auto',
+    style: 'minimal',
+  });
+  assert.ok(companion && companion.visible);
+  assert.equal(companion.view, 'dps');
+  const compSeat1 = companion.rows.find(r => r.seat === 1)!;
+  const compSeat4 = companion.rows.find(r => r.seat === 4)!;
+  assert.equal(compSeat4.sharePct, 13);
+  assert.equal(compSeat4.bossHpPct, 13);
+  assert.equal(compSeat4.below20Pct, true, 'Seat 4 at 13% must be flagged below20Pct');
+  assert.equal(compSeat1.sharePct, 54);
+  assert.equal(compSeat1.bossHpPct, 54);
+  assert.equal(compSeat1.below20Pct, false);
+
+  const { default: GameOverlayApp } = await import('./GameOverlayApp');
+  const overlayHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: companion,
+    initialShopUiVisible: false,
+  }));
+  assert.match(overlayHtml, /330\.7万 · 13%/);
+  assert.match(overlayHtml, /1,355\.9万 · ≥54%/);
+  assert.match(overlayHtml, /data-below-20="1"/);
+  assert.doesNotMatch(overlayHtml, /20%|80%/);
+
+  const { LiteCockpitView } = await import('./LiteCockpitView');
+  const liteHtml = renderToStaticMarkup(createElement(LiteCockpitView, {
+    report: parsed,
+    seat: 4,
+    live: true,
+    status: 'listening',
+    history: [],
+    onSelectRecord: () => {},
+    onSelectSeat: () => {},
+    onJumpTab: () => {},
+  }));
+  assert.match(liteHtml, /13%/);
+  assert.match(liteHtml, /54%/);
+  assert.doesNotMatch(liteHtml, /20%|80%/);
+
+  const { default: HudStripApp } = await import('./HudStripApp');
+  const previewState = {
+    open: true,
+    locked: false,
+    collapsed: false,
+    scale: 'md' as const,
+    shortcut: '',
+    shortcutAvailable: false,
+    status: 'listening' as const,
+    report: rawReport,
+    guide: { round: 14, compTitle: '', paceTip: '' },
+  };
+  const v2FoldedHtml = renderToStaticMarkup(createElement(HudStripApp, { previewState, ribbonV2: true, initialExpanded: false }));
+  assert.match(v2FoldedHtml, /#2 我 13%/);
+  assert.doesNotMatch(v2FoldedHtml, /20%|80%/);
+
+  const v2ExpandedHtml = renderToStaticMarkup(createElement(HudStripApp, { previewState, ribbonV2: true, initialExpanded: true }));
+  assert.match(v2ExpandedHtml, /13%/);
+  assert.match(v2ExpandedHtml, /≥54%/);
+  assert.doesNotMatch(v2ExpandedHtml, /20%|80%/);
+
+  const v1ExpandedHtml = renderToStaticMarkup(createElement(HudStripApp, { previewState, initialPage: 'dps' }));
+  assert.match(v1ExpandedHtml, /血13%/);
+  assert.match(v1ExpandedHtml, /血≥54%/);
+  assert.doesNotMatch(v1ExpandedHtml, /血20%|80%/);
+});
+
+test('Phase 1 Boss % boundary: 19.999996% floors strictly to 19% (never 20%), while official 366 20% milestone stays 20%', async () => {
+  const bossMaxHp = 24_962_250;
+  assert.equal(computeFlooredBossHpPct(3_307_000, bossMaxHp), 13);
+  assert.equal(computeFlooredBossHpPct(4_992_449, bossMaxHp), 19, '4,992,449 / 24,962,250 (19.999996%) must floor to 19%');
+  assert.equal(computeFlooredBossHpPct(4_992_450, bossMaxHp), 20, 'Exact 20.0% must be 20%');
+
+  // Even when Math.round(bossMaxHp * 0.2) loses 0.4 HP on bossMaxHp=24_962_252, milestone protection preserves 20%
+  const roundDownHp = 24_962_252;
+  const milestoneFloorDamage = Math.round(roundDownHp * 0.2); // 4,992,450 -> 19.999998%
+  assert.equal(computeFlooredBossHpPct(milestoneFloorDamage, roundDownHp), 19, 'Unprotected direct damage still floors to 19%');
+  assert.equal(computeFlooredBossHpPct(milestoneFloorDamage, roundDownHp, 20), 20, 'Official 366 milestone floor preserves 20%');
+
+  const parsed = readBattleReport({
+    capture: { match: 911, round: 14, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    players: { 1: '差一血', 2: '官方达标', 3: '刚好满20', 4: '未达标' },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: roundDownHp,
+        boss_status: 'unknown',
+        boss_uplink: { 1: 4_992_449, 3: 4_992_451 },
+        boss_percent: { 2: 20 },
+      },
+    },
+  });
+  const team = buildHudBossTeamData({
+    parsed,
+    bossRound: parsed.rounds[0],
+    bossPool: null,
+    bossLeader: null,
+    bossElapsedSec: 30,
+    soloMode: false,
+    selfSeat: 1,
+  });
+  assert.equal(team.rows.find(r => r.seat === 1)?.displayPct, 19);
+  assert.equal(team.rows.find(r => r.seat === 2)?.displayPct, 20);
+  assert.equal(team.rows.find(r => r.seat === 2)?.sourceKind, 'milestone');
+  assert.equal(team.rows.find(r => r.seat === 3)?.displayPct, 20);
+
+  const companion = buildHudCompanionOverlayData({
+    parsed,
+    mode: 'auto',
+    style: 'minimal',
+  })!;
+  assert.equal(companion.rows.find(r => r.seat === 1)?.sharePct, 19);
+  assert.equal(companion.rows.find(r => r.seat === 1)?.below20Pct, true);
+  assert.equal(companion.rows.find(r => r.seat === 2)?.sharePct, 20);
+  assert.equal(companion.rows.find(r => r.seat === 2)?.below20Pct, false);
+
+  const { default: GameOverlayApp } = await import('./GameOverlayApp');
+  const overlayHtml = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: companion,
+    initialShopUiVisible: false,
+  }));
+  assert.match(overlayHtml, /499\.2万 · 19%/);
+  assert.match(overlayHtml, /≥499\.2万 · ≥20%/);
+});
+
+test('Phase 2 streaks & shop_levels: computeSeatWinStreak prefers server streaks over missing-round leak derivation and shop_levels backfills missing shopLevel', () => {
+  const withStreaks = readBattleReport({
+    capture: { match: 912, round: 9, self: 4 },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    players: { 1: '一席', 2: '二席', 3: '三席', 4: '四席' },
+    hp: { 1: 14, 2: 0, 3: 18, 4: 20 },
+    eliminated: { 2: 8 },
+    streaks: { 1: 0, 2: 1, 3: 1, 4: 6 },
+    shop_levels: { 1: 5, 2: 4, 3: 5, 4: 6 },
+    // Intentionally omit rounds 1..7 and give Seat 4 a missing-status round to prove server streaks take priority
+    rounds: {
+      8: { phase: 'settle', leaks_status: 'unknown' },
+    },
+  });
+  assert.equal(computeSeatWinStreak(withStreaks, 1), 0);
+  assert.equal(computeSeatWinStreak(withStreaks, 2), 0, 'KO seat must always return 0 streak');
+  assert.equal(computeSeatWinStreak(withStreaks, 3), 1);
+  assert.equal(computeSeatWinStreak(withStreaks, 4), 6, 'Server official streak 6 must override incomplete rounds');
+
+  // Legacy snapshot without streaks still derives from rounds
+  const legacy = readBattleReport({
+    capture: { match: 913, round: 3, self: 4 },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    players: { 1: '一席', 2: '二席', 3: '三席', 4: '四席' },
+    hp: { 1: 20, 2: 20, 3: 20, 4: 20 },
+    rounds: {
+      1: { phase: 'settle', leaks_status: 'reported', leaks: { 1: 0, 2: 1, 3: 0, 4: 0 } },
+      2: { phase: 'settle', leaks_status: 'reported', leaks: { 1: 0, 2: 0, 3: 0, 4: 0 } },
+      3: { phase: 'settle', leaks_status: 'reported', leaks: { 1: 2, 2: 0, 3: 0, 4: 0 } },
+    },
+  });
+  assert.equal(computeSeatWinStreak(legacy, 1), 0);
+  assert.equal(computeSeatWinStreak(legacy, 2), 2);
+  assert.equal(computeSeatWinStreak(legacy, 4), 3);
+
+  // shop_levels backfills companion & leak cards when lineups[seat].shopLevel is absent
+  const leakData = buildHudLeakData({ parsed: withStreaks, leakCumulative: true, leakSelectedRound: 8, soloMode: false, selfSeat: 4 });
+  assert.equal(leakData.cards.find(c => c.seat === 1)?.shopLevel, 5);
+  assert.equal(leakData.cards.find(c => c.seat === 4)?.shopLevel, 6);
+
+  const companion = buildHudCompanionOverlayData({
+    parsed: withStreaks,
+    mode: 'auto',
+    style: 'minimal',
+  })!;
+  assert.equal(companion.rows.find(r => r.seat === 4)?.shopLevel, 6);
+  assert.equal(companion.rows.find(r => r.seat === 4)?.winStreak, 6);
+  assert.equal(companion.rows.find(r => r.seat === 1)?.shopLevel, 5);
+});
+
+test('P0-2 / P1-1 / P1-2 / P1-5: companion width & prefixes, cap/exact across HUD+Lite+Overlay, shopLevel max, and enemy_* boss avatar priority', async () => {
+  const { default: GameOverlayApp } = await import('./GameOverlayApp');
+  const { default: HudStripApp } = await import('./HudStripApp');
+  const { LiteCockpitView } = await import('./LiteCockpitView');
+
+  const raw4Alive = {
+    capture: { match: 920, round: 14, self: 3, phase: 'boss' },
+    live_phase: 'boss',
+    players: { 1: '异侧一', 2: '同场二', 3: '本机三', 4: '异侧四' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_4' },
+    hp: { 1: 18, 2: 20, 3: 15, 4: 20 },
+    defeated_boss_rounds: [14],
+    shop_levels: { 1: 5, 2: 5, 3: 6, 4: 5 },
+    lineups: {
+      3: { round: 14, shop_level: 5, deployed: [], bench: [], equips: [], shop_goods: [], squad: [] },
+    },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 26_285_550,
+        boss_live_hp: 0,
+        boss_dealt_hp: 26_285_550,
+        boss_plan: {
+          id: 'boss_4',
+          group_sizes: [
+            { group: 1, players: 2, seats: [4, 1] },
+            { group: 2, players: 2, seats: [3, 2] },
+          ],
+        },
+        boss_group_coverage: { 1: 0, 2: 1.0 },
+        boss_uplink: { 2: 5_543_100, 3: 3_620_700 },
+        boss_official: [
+          { player: 4, identifier: 101, char_id: 'char_4064_mlynar', operator_name: '贝洛内', damage: 13_173_000 },
+        ],
+      },
+    },
+  };
+  const parsed4 = readBattleReport(raw4Alive);
+
+  // P1-1: shopLevel takes Math.max(lineup=5, shopLevels=6) = 6
+  const leak4 = buildHudLeakData({ parsed: parsed4, leakCumulative: true, leakSelectedRound: 14, soloMode: false, selfSeat: 3 });
+  assert.equal(leak4.cards.find(c => c.seat === 3)?.shopLevel, 6);
+
+  // P1-5: bossPool.enemyId='boss_4' must NOT shadow valid bossLeader.id='enemy_1521_dslily'
+  const teamWithBoss4 = buildHudBossTeamData({
+    parsed: parsed4,
+    bossRound: parsed4.rounds[0],
+    bossPool: { enemyId: 'boss_4', name: '本局首领', hp: 0, maxHp: 26_285_550 },
+    bossLeader: { id: 'enemy_1521_dslily', name: '海沫' },
+    bossElapsedSec: 60,
+    soloMode: false,
+    selfSeat: 3,
+  });
+  assert.equal(teamWithBoss4.bossEnemyId, 'enemy_1521_dslily');
+
+  // P0-2: Companion data sets capBossHpPct & bossBelowThreshold=false for cap seat
+  const comp4 = buildHudCompanionOverlayData({ parsed: parsed4, mode: 'auto', style: 'minimal' })!;
+  const compSeat1 = comp4.rows.find(r => r.seat === 1)!;
+  const compSeat3 = comp4.rows.find(r => r.seat === 3)!;
+  const compSeat4 = comp4.rows.find(r => r.seat === 4)!;
+  assert.equal(compSeat3.shopLevel, 6);
+  assert.equal(compSeat1.residualKind, 'cap');
+  assert.equal(compSeat1.bossBelowThreshold, false);
+  assert.equal(compSeat1.capBossHpPct, 15);
+  assert.equal(compSeat4.isLowerBound, true);
+
+  // P0-2: GameOverlayApp maxWidth at 1280x720 (>=214px), 1440x810 (>=219px), 1920x1080 (>=292px) + >= / <= prefixes
+  const html720 = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: comp4,
+    initialShopUiVisible: false,
+    initialViewport: { width: 1280, height: 720 },
+  }));
+  assert.match(html720, /max-width:214px/);
+  assert.match(html720, /≥1,317\.3万 · ≥50%/);
+  assert.match(html720, /≤394\.9万 · ≤15%/);
+  assert.doesNotMatch(html720, /伤害未能达到触发要求/);
+
+  const html810 = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: comp4,
+    initialShopUiVisible: false,
+    initialViewport: { width: 1440, height: 810 },
+  }));
+  assert.match(html810, /max-width:219px/);
+
+  const html1080 = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: comp4,
+    initialShopUiVisible: false,
+    initialViewport: { width: 1920, height: 1080 },
+  }));
+  assert.match(html1080, /max-width:292px/);
+
+  // 3-alive exact seat renders ≈ prefix in GameOverlayApp & HUD
+  const raw3Alive = { ...raw4Alive, capture: { match: 921, round: 14, self: 3, phase: 'boss' }, eliminated: { 1: 10 } };
+  const parsed3 = readBattleReport(raw3Alive);
+  const comp3 = buildHudCompanionOverlayData({ parsed: parsed3, mode: 'auto', style: 'minimal' })!;
+  const htmlExact = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: comp3,
+    initialShopUiVisible: false,
+  }));
+  assert.match(htmlExact, /≈1,712\.2万 · 65%/);
+
+  // P1-2: HUD 2.0 & HUD 1.0 render cap seat with <= damage + <= pct instead of 伤害未能达到触发要求
+  const preview4 = {
+    open: true,
+    locked: false,
+    collapsed: false,
+    scale: 'md' as const,
+    shortcut: '',
+    shortcutAvailable: false,
+    status: 'listening' as const,
+    report: raw4Alive,
+    guide: { round: 14, compTitle: '', paceTip: '' },
+  };
+  const hudV2Html = renderToStaticMarkup(createElement(HudStripApp, { previewState: preview4, ribbonV2: true, initialExpanded: true }));
+  assert.match(hudV2Html, /≤394\.9万/);
+  assert.match(hudV2Html, /≤15%/);
+  assert.doesNotMatch(hudV2Html, /伤害未能达到触发要求/);
+
+  const hudV1Html = renderToStaticMarkup(createElement(HudStripApp, { previewState: preview4, initialPage: 'dps' }));
+  assert.match(hudV1Html, /≤394\.9万/);
+  assert.match(hudV1Html, /≤15%/);
+
+  // P1-2: LiteCockpitView sorts .lite-boss-bar segments descending & appends unattributed stripe + uses max shopLevel 6本
+  const liteHtml = renderToStaticMarkup(createElement(LiteCockpitView, {
+    report: parsed4,
+    seat: 3,
+    live: true,
+    status: 'listening',
+    history: [],
+    onSelectRecord: () => {},
+    onSelectSeat: () => {},
+    onJumpTab: () => {},
+  }));
+  assert.match(liteHtml, />6本</);
+  assert.match(liteHtml, /data-kind="unattributed"/);
+  assert.match(liteHtml, /title="未归因余血 394\.9万"/);
+  const barStart = liteHtml.indexOf('class="lite-boss-bar"');
+  const barEnd = liteHtml.indexOf('class="lite-boss-legend"');
+  const barSlice = liteHtml.slice(barStart, barEnd);
+  assert.ok(barSlice.indexOf('异侧四') < barSlice.indexOf('同场二'), 'bar must place highest damage seat first');
+  assert.ok(barSlice.indexOf('同场二') < barSlice.indexOf('本机三'), 'bar must sort segments strictly descending by effectiveDamage');
 });

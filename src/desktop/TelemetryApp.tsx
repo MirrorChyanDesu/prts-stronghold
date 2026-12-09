@@ -79,6 +79,7 @@ import {
   type WindowLayoutState,
 } from './battleReports';
 import { LiteCockpitView, type LiteTab } from './LiteCockpitView';
+import { buildHudCompanionOverlayData } from './hudTelemetryViewModel';
 import { ShopTargetModal } from './ShopTargetModal';
 import { useShopOverlayController } from './useShopOverlayController';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktopTheme';
@@ -138,6 +139,8 @@ function isSameHudCoreState(prev: HudOverlayState | null, next: HudOverlayState 
     && prev.scale === next.scale
     && prev.collapsed === next.collapsed
     && prev.drawerCollapsed === next.drawerCollapsed
+    && prev.leftMode === next.leftMode
+    && prev.leftStyle === next.leftStyle
     && prev.shortcutAvailable === next.shortcutAvailable
     && prev.shortcut === next.shortcut
   );
@@ -398,10 +401,32 @@ export default function TelemetryApp({
     () => (records.live ? reportWithPlayerNames(records.live) : null),
     [records.live],
   );
+  const isLiveMatch = status === 'listening' && Boolean(records.live?.report);
+  const hudIsOpen = Boolean(hudState?.open);
+  const lastCompanionSigRef = useRef('');
+  useEffect(() => {
+    const syncCompanions = desktopAPI?.gameOverlay?.syncCompanions;
+    if (!syncCompanions) return;
+    // When HUD 2.0 is open, HudStripApp owns live companion sync; avoid dual-writer race & duplicate JSON.stringify
+    if (hudIsOpen) {
+      lastCompanionSigRef.current = '';
+      return;
+    }
+    const payload = buildHudCompanionOverlayData({
+      parsed: isLiveMatch ? liveReport : null,
+      mode: hudState?.leftMode ?? 'auto',
+      style: hudState?.leftStyle ?? 'minimal',
+      themeId: desktopTheme,
+    });
+    const sig = JSON.stringify(payload);
+    if (sig === lastCompanionSigRef.current) return;
+    lastCompanionSigRef.current = sig;
+    void syncCompanions(payload)?.catch(() => {});
+  }, [desktopTheme, hudIsOpen, hudState?.leftMode, hudState?.leftStyle, isLiveMatch, liveReport]);
   const hasShopOverlayUi = Boolean(desktopAPI?.gameOverlay || previewApi);
   const shopOverlay = useShopOverlayController({
     liveReport,
-    isLive: status === 'listening' && Boolean(records.live?.report),
+    isLive: isLiveMatch,
     hasExplicitComp: false,
     comp: null,
     round: liveReport?.current ?? undefined,

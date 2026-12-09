@@ -120,6 +120,12 @@ class RoundStats:
     phase: str = 'other'
     leaks: Counter[int] | None = None
     local_leaks: dict[int, int] = field(default_factory=dict)
+    realtime_self_escapes: set[tuple[int, bool]] = field(default_factory=set)
+    realtime_help_escapes: set[tuple[int, bool]] = field(default_factory=set)
+    self_finish_seen: bool = False
+    self_kills: dict[int, int] = field(default_factory=dict)
+    char_status: dict[int, tuple[int, int, int]] = field(default_factory=dict)
+    char_info: dict[int, tuple[int, int]] = field(default_factory=dict)
     spawn_preview: tuple[SpawnPreview, ...] = ()
     prep_extras: dict[int, tuple] = field(default_factory=dict)
     boss_plan: dict | None = None
@@ -143,6 +149,15 @@ class RoundStats:
     boss_ended: bool = False
     boss_round_basis: str = ""
     boss_hp: int | None = None
+    boss_live_hp: int | None = None
+    boss_live_hp_sequence: tuple[int, int] = (-1, -1)
+    boss_countdown_sec: int | None = None
+    boss_cleared_enemies: int | None = None
+    boss_countdown_sequence: tuple[int, int] = (-1, -1)
+    boss_uplink_seqs: set[int] = field(default_factory=set)
+    boss_acked_seqs_by_group: dict[int, set[int]] = field(default_factory=dict)
+    boss_max_step_seq: int = 0
+    boss_observed_step_seqs: set[int] = field(default_factory=set)
     boss_ratios: dict[int, float] = field(default_factory=dict)
     boss_official: list[dict[str, int]] = field(default_factory=list)
     boss_rank_sequence: tuple[int, int] = ((-1), (-1))
@@ -184,6 +199,9 @@ class MatchStats:
         self.current_round = 0
         self.spawn_plan = {}
         self.hp = {}
+        self.streaks: dict[int, int] = {}
+        self.shop_levels: dict[int, int] = {}
+        self.known_boss_plans: dict[bool, dict] = {}
         self.eliminated = {}
         self.enemy_types = ()
         self.battle_config = {}
@@ -204,10 +222,12 @@ class MatchStats:
     def is_boss_round(self, round_number: int) -> bool:
         if not 1 <= round_number <= 15:
             return False
-        if round_number in self.observed_boss_rounds or round_number in self.expected_boss_rounds():
-            return True
         row = self.rounds.get(round_number)
-        return bool(row and (row.phase == "boss" or row.boss_ended or row.boss_plan or row.boss_spawns))
+        is_boss = round_number in self.expected_boss_rounds() or bool(
+            row and (row.phase == "boss" or row.boss_ended or row.boss_plan or row.boss_spawns))
+        if is_boss and row is not None and row.boss_plan is None:
+            row.boss_plan = self.known_boss_plans.get(round_number == self.resolve_boss_record_round(True))
+        return is_boss
 
     def resolve_boss_record_round(self, is_hidden: bool) -> int:
         mode_id = str(self.battle_config.get("mode_id") or "")
@@ -223,23 +243,26 @@ class MatchStats:
         if data.boss_started_at is None:
             data.boss_started_at = now
         data.boss_last_at = now
-        elapsed = max(0.0, round(now - data.boss_started_at, 2))
+        wall_elapsed = max(0.0, round(now - data.boss_started_at, 2))
+        step_elapsed = round(data.boss_max_step_seq * 0.1, 2) if data.boss_max_step_seq > 0 else 0.0
+        elapsed = step_elapsed if step_elapsed > 0 else wall_elapsed
         total_official = sum(int(r.get("damage") or 0) for r in data.boss_official)
         total_uplink = sum(data.boss_uplink.values())
         total_runtime = sum(data.boss_totals.values())
         total_settle = sum(data.boss_settlement.values())
-        current_total = float(max(total_settle, total_runtime, total_official, total_uplink))
+        dealt = data.boss_hp - data.boss_live_hp if data.boss_hp and data.boss_live_hp is not None else 0
+        current_total = float(max(total_settle, total_runtime, total_official, total_uplink, dealt))
         if current_total <= 0:
             return
         if not data.boss_timeline:
             data.boss_timeline.append((elapsed, current_total))
-        elif elapsed - data.boss_timeline[-1][0] >= 0.75:
-            if len(data.boss_timeline) < 90:
-                data.boss_timeline.append((elapsed, current_total))
-            else:
-                data.boss_timeline[-1] = (elapsed, current_total)
+        elif int(elapsed * 10) > int(data.boss_timeline[-1][0] * 10):
+            if len(data.boss_timeline) >= 900:
+                # 压缩较早的点，后续 10Hz 更新仍保留完整时间顺序。
+                data.boss_timeline[1:-1] = data.boss_timeline[2:-1:2]
+            data.boss_timeline.append((elapsed, current_total))
         elif current_total > data.boss_timeline[-1][1]:
-            data.boss_timeline[-1] = (elapsed, current_total)
+            data.boss_timeline[-1] = (data.boss_timeline[-1][0], current_total)
 
     def set_roster_squads(self, squads: Mapping | None, banned_units: Mapping | None = None) -> None:
         if squads:
@@ -330,6 +353,20 @@ class MatchStats:
                 self.loadout_revision += 1
             if isinstance(round_no, int) and 1 <= round_no <= 15:
                 self.rounds.setdefault(round_no, RoundStats()).seat_loadouts[seat] = summary
+
+    def update_board_status(self, round_no, seat, positions, pos_meta, raw_bonds) -> None:
+        prev = self.seat_loadouts.get(seat, {})
+        if round_no < prev.get('round', 0):
+            return
+        loadout = {**prev, 'round': round_no, 'positions': positions, 'pos_meta': pos_meta,
+                   'deployed_count': max(sum(isinstance(pos, int) and pos >= 0 for pos in positions.values()),
+                                         sum(positions.get(inst, -1) >= 0 for inst in prev.get('pieces', {}))),
+                   'shop_level': prev.get('shop_level') or self.shop_levels.get(seat, 0),
+                   'raw_bonds': raw_bonds}
+        self.seat_loadouts[seat] = loadout
+        if round_no in self.rounds:
+            self.rounds[round_no].seat_loadouts[seat] = loadout
+        self.loadout_revision += 1
 
     def set_scene_bonds(self, round_no: int, scene_bonds: Mapping[int, Iterable[str]] | None) -> None:
         """从 302 协防/Boss 部署帧补齐并更新各席 7 字节盟约快照（含 b3..b4 临时层数探针）。"""
@@ -488,6 +525,9 @@ class MatchStats:
     def merge_reconnect(self, observed: 'MatchStats') -> None:
         """同一局的新连接可能先收到结算，随后才收到能确认对局身份的场景。"""
         self.set_players(observed.players)
+        self.streaks.update(observed.streaks)
+        self.shop_levels.update(observed.shop_levels)
+        self.known_boss_plans.update(observed.known_boss_plans)
         if observed.banned_bonds and not self.banned_bonds:
             self.banned_bonds = observed.banned_bonds
         self.defeated_boss_rounds.update(observed.defeated_boss_rounds)
@@ -509,10 +549,40 @@ class MatchStats:
         for number, incoming in observed.rounds.items():
             row = self.rounds.setdefault(number, incoming)
             if row is incoming:
+                if number in self.defeated_boss_rounds:
+                    row.boss_live_hp = 0
                 continue
             if row.leaks is None and incoming.leaks is not None:
                 row.leaks, row.escaped_details = incoming.leaks, incoming.escaped_details
             row.spawn_instances.update(incoming.spawn_instances)
+            row.realtime_self_escapes.update(incoming.realtime_self_escapes)
+            row.realtime_help_escapes.update(incoming.realtime_help_escapes)
+            if incoming.self_finish_seen:
+                row.local_leaks.update(incoming.local_leaks)
+                row.local_escaped.update(incoming.local_escaped)
+                row.self_finish_seen = True
+            if not row.self_finish_seen and row.realtime_self_escapes:
+                for seat in row.local_leaks.keys() | incoming.local_leaks.keys():
+                    row.local_leaks[seat] = len(row.realtime_self_escapes)
+            row.self_kills.update(incoming.self_kills)
+            row.char_status.update(incoming.char_status)
+            row.char_info.update(incoming.char_info)
+            row.boss_uplink_seqs.update(incoming.boss_uplink_seqs)
+            for group, acks in incoming.boss_acked_seqs_by_group.items():
+                row.boss_acked_seqs_by_group.setdefault(group, set()).update(acks)
+            row.boss_max_step_seq = max(row.boss_max_step_seq, incoming.boss_max_step_seq)
+            row.boss_observed_step_seqs |= incoming.boss_observed_step_seqs
+            if number in self.defeated_boss_rounds or 0 in (row.boss_live_hp, incoming.boss_live_hp):
+                row.boss_live_hp = 0
+            elif incoming.boss_live_hp is not None and incoming.boss_live_hp_sequence >= row.boss_live_hp_sequence:
+                row.boss_live_hp = incoming.boss_live_hp
+            row.boss_live_hp_sequence = max(row.boss_live_hp_sequence, incoming.boss_live_hp_sequence)
+            if incoming.boss_plan is not None:
+                row.boss_plan = incoming.boss_plan
+            if incoming.boss_countdown_sequence > row.boss_countdown_sequence:
+                row.boss_countdown_sequence = incoming.boss_countdown_sequence
+                row.boss_countdown_sec = incoming.boss_countdown_sec
+                row.boss_cleared_enemies = incoming.boss_cleared_enemies
             for key, ids in incoming.enemy_ids.items():
                 row.enemy_ids.setdefault(key, set()).update(ids)
             if incoming.help_finish is not None:
@@ -725,6 +795,14 @@ class MatchStats:
             if not 1 <= player <= 4:
                 continue
             hp = entry['hp']
+            if 'shop_lv' in entry:
+                level = self.shop_levels[player] = entry['shop_lv']
+                loadout = self.seat_loadouts.get(player)
+                if level > 0 and loadout is not None and loadout.get('shop_level') != level:
+                    loadout['shop_level'] = level
+                    self.loadout_revision += 1
+            if 'streak' in entry:
+                self.streaks[player] = 0 if hp <= 0 and player in self.eliminated else entry['streak']
             if hp <= 0 and entry.get('finished') is False:
                 continue
             self.hp[player] = hp
@@ -733,6 +811,7 @@ class MatchStats:
             elif round_number > 0:
                 elim_round = max(1, round_number - 1) if phase in ('prep', 'special_prep') and round_number > 1 else round_number
                 self.eliminated.setdefault(player, elim_round)
+                self.streaks[player] = 0
     def set_help_skipped(self, round_number: int, hp_costs: Mapping[int, int]) -> None:
         # irreducible cflow, using cdg fallback
         data = self.rounds[round_number]
@@ -791,6 +870,13 @@ class MatchStats:
             return None
         else:
             if uplink:
+                previous = self.rounds.get(round_number - 1)
+                recovered_combat = inferred and data.boss_official and self.current_round == 0
+                if data.phase in ('prep', 'special_prep') and previous and previous.boss_ended and not recovered_combat:
+                    return
+                data.boss_uplink_seqs.add(seq)
+                if 0 <= seq <= 36000:
+                    data.boss_max_step_seq = max(data.boss_max_step_seq, seq)
                 hits = tuple(((op, tuple(params)) for op, params in actions if op == 3 and len(params) == 4))
                 key = (seq, uid, hits)
                 if hits and key not in data.boss_uplink_seen:
@@ -807,8 +893,26 @@ class MatchStats:
                         self._note_boss_progress(data)
                 return None
             else:
+                if 0 < seq <= 36000:
+                    data.boss_observed_step_seqs.add(seq)
+                    data.boss_max_step_seq = max(data.boss_max_step_seq, seq)
                 for index, (op, params) in enumerate(actions):
                     sequence = (seq, index)
+                    if op == 8 and len(params) >= 2:
+                        remain, group = params[:2]
+                        if group in (1, 2) and len(params) > 2:
+                            data.boss_acked_seqs_by_group.setdefault(group, set()).update(s for s in params[2:] if s >= 0)
+                        if sequence >= data.boss_live_hp_sequence and remain >= 0 and (not data.boss_hp or remain <= data.boss_hp):
+                            data.boss_live_hp_sequence = sequence
+                            data.boss_live_hp = 0 if round_number in self.defeated_boss_rounds else remain
+                            if remain == 0:
+                                data.boss_ended = True
+                                self.defeated_boss_rounds.add(round_number)
+                            self._note_boss_progress(data)
+                    if op == 9 and len(params) >= 2 and sequence > data.boss_countdown_sequence:
+                        data.boss_countdown_sec = max(0, params[0])
+                        data.boss_cleared_enemies = max(0, params[1])
+                        data.boss_countdown_sequence = sequence
                     if op != 20 or not params or len(params) % 3 or (sequence <= data.boss_rank_sequence):
                         continue
                     else:
@@ -947,6 +1051,11 @@ class MatchStats:
                     enemy_id = data.enemy_id(enemy.owner, enemy.instance, enemy.is_token) or enemy.enemy_id
                     if enemy_id:
                         uncovered_enemies[enemy.owner, enemy_id] += 1
+            if not help_recorded:
+                for instance, token in data.realtime_help_escapes:
+                    owner = data.owners.get((instance, token))
+                    if owner in range(1, 5):
+                        uncovered_leaks[owner] += 1
             kills = data.help_finish if data.help_finish is not None else data.help_kills.values()
             assist = Counter((row[2] for row in kills))
             assisted_others = Counter()
@@ -1002,7 +1111,7 @@ class MatchStats:
                 "leaks_status": leaks_status,
                 "leak_minimums": leak_minimums,
                 "uncovered_leaks": dict(uncovered_leaks),
-                "uncovered_status": "reported" if help_leaks_complete else ("observed" if help_recorded else "unknown"),
+                "uncovered_status": "reported" if help_leaks_complete else ("observed" if help_recorded or data.realtime_help_escapes else "unknown"),
                 "assists": {p: assist[p] for p in players if complete_or_skipped or p in assist},
                 "assists_status": "reported" if help_complete else ("skipped" if help_skipped else ("observed" if help_recorded or kills else "unknown")),
                 "assists_others": {p: assisted_others[p] for p in players if assisted_others[p] or (complete_or_skipped and not unknown_owner[p])},
@@ -1046,8 +1155,15 @@ class MatchStats:
                 ],
             }
             result = rounds[round_number]
+            is_boss = self.is_boss_round(round_number)
             if data.boss_plan:
                 result["boss_plan"] = data.boss_plan
+            if self_seat and data.self_kills:
+                counts = Counter(self.resolve_boss_attacker(self_seat, attacker, round_number=round_number)
+                                 for attacker in data.self_kills.values() if attacker >= 0)
+                result["self_kills_by_operator"] = [
+                    {"char_id": cid, "operator_name": name, "kills": count}
+                    for (cid, name), count in sorted(counts.items(), key=lambda item: (-item[1], item[0])) if cid]
             if data.global_effects is not None:
                 result["global_effects"] = [list(effect) for effect in data.global_effects]
             if data.player_effects:
@@ -1093,14 +1209,42 @@ class MatchStats:
                 result["all_players_leaked"] = (not is_single_mode) and bool(active_seats) and all(
                     exact.get(p, minimums.get(p, 0)) > 0 for p in active_seats
                 )
-            if not self.is_boss_round(round_number):
+            if not is_boss:
                 continue
+            live_hp = 0 if round_number in self.defeated_boss_rounds else data.boss_live_hp
+            result["boss_live_hp"] = live_hp
+            result["boss_dealt_hp"] = max(0, data.boss_hp - live_hp) if data.boss_hp and live_hp is not None else None
+            result["boss_countdown_sec"] = data.boss_countdown_sec
+            result["boss_cleared_enemies"] = data.boss_cleared_enemies
+            steps = sorted(data.boss_observed_step_seqs)
+            continuity = 0.0
+            if steps and data.boss_max_step_seq > 0:
+                last = max(data.boss_max_step_seq, steps[-1])
+                missing_prefix = steps[0] - 1 if steps[0] > 30 else 0
+                missing_mid = sum(b - a - 1 for a, b in zip(steps, steps[1:]) if b - a > 30)
+                continuity = max(0.0, (last - max(missing_prefix, missing_mid)) / last)
+            group_seats = {g['group']: set(g.get('seats') or ()) for g in (data.boss_plan or {}).get('group_sizes', ())}
+            uplink_seats = {seat for seat, _, _ in data.boss_uplink}
+            coverage = {}
+            for group, acked in sorted(data.boss_acked_seqs_by_group.items()):
+                if not acked:
+                    continue
+                seats = group_seats.get(group)
+                if seats:
+                    local = self_seat in seats if self_seat in range(1, 5) else bool(uplink_seats) and uplink_seats <= seats
+                else:
+                    local = len(data.boss_acked_seqs_by_group) == 1 and bool(uplink_seats)
+                coverage[str(group)] = round(len(acked & data.boss_uplink_seqs) / len(acked) * continuity, 4) if local else 0.0
+            result["boss_group_coverage"] = coverage
             result["boss_settlement"] = dict(data.boss_settlement)
             result["boss_ended"] = data.boss_ended
             result["boss_round_basis"] = data.boss_round_basis
             result["boss_hp"] = data.boss_hp
             result["boss_ratios"] = dict(data.boss_ratios)
-            if data.boss_started_at is not None and data.boss_last_at is not None:
+            step_duration = round(data.boss_max_step_seq * 0.1, 2) if data.boss_max_step_seq > 0 else 0.0
+            if step_duration > 0:
+                result["boss_duration"] = round(max(1.0, step_duration), 2)
+            elif data.boss_started_at is not None and data.boss_last_at is not None:
                 result["boss_duration"] = round(max(1.0, data.boss_last_at - data.boss_started_at), 2)
             if data.boss_timeline:
                 result["boss_timeline"] = [[t, d] for t, d in data.boss_timeline]
@@ -1195,6 +1339,12 @@ class MatchStats:
                 if isinstance(meta_val, (tuple, list)) and len(meta_val) == 2:
                     item["pos_meta"] = [int(meta_val[0]), int(meta_val[1])]
                 if has_pos and pos_val >= 0:
+                    current = self.rounds.get(self.current_round)
+                    if seat == self_seat and current:
+                        if inst_id in current.char_status:
+                            item.update(zip(('hp_pct', 'sp_pct', 'respawn_pct'), current.char_status[inst_id]))
+                        if inst_id in current.char_info:
+                            item.update(zip(('final_atk', 'final_atk_speed'), current.char_info[inst_id]))
                     deployed.append(item)
                 else:
                     bench.append(item)
@@ -1266,7 +1416,7 @@ class MatchStats:
                 "skill_id": loadout.get("skill_id") or "",
                 "strategist": loadout.get("strategist") or "",
                 "piece_count": len(deployed) + len(bench),
-                "deployed_count": len(deployed),
+                "deployed_count": max(len(deployed), loadout.get("deployed_count", 0)),
                 "deployed": deployed,
                 "bench": bench,
                 "equips": seat_equips,
@@ -1294,6 +1444,8 @@ class MatchStats:
             "spawn_plan": plan,
             "enemy_types": list(self.enemy_types),
             "hp": dict(sorted(self.hp.items())),
+            "streaks": dict(sorted(self.streaks.items())),
+            "shop_levels": dict(sorted(self.shop_levels.items())),
             "eliminated": dict(sorted(self.eliminated.items())),
             "battle_config": battle_config,
             "boss_rounds": boss_rounds,

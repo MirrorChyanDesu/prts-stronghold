@@ -142,6 +142,7 @@ export interface MobileCaptureBoss {
     damage: number;
     dps: number;
     sharePct: number;
+    bossHpPct?: number;
   }>;
 }
 
@@ -815,16 +816,22 @@ export function MobileBossRankCard({
         </span>
       </div>
       <div className="mlite-boss-rows">
-        {players.map(p => (
-          <div key={p.seat} className="mlite-boss-row">
-            <b style={{ color: p.rank === 1 ? '#fde047' : '#94a3b8', minWidth: 20 }}>#{p.rank}</b>
-            <span className={`mlite-boss-name${p.isSelf ? ' is-self' : ''}`}>
-              {p.isSelf ? '我·' : ''}{p.name}
-            </span>
-            <b style={{ color: '#ffffff' }}>{fmtTelemetryWan(p.damage ?? 0)}</b>
-            <span className="mlite-boss-share">{(p.sharePct ?? 0).toFixed(1)}%</span>
-          </div>
-        ))}
+        {players.map(p => {
+          const rawPct = typeof p.bossHpPct === 'number' && Number.isFinite(p.bossHpPct)
+            ? p.bossHpPct
+            : (Number.isFinite(p.sharePct) ? p.sharePct : 0);
+          const pct = Math.max(0, Math.min(100, Math.floor(rawPct)));
+          return (
+            <div key={p.seat} className="mlite-boss-row">
+              <b style={{ color: p.rank === 1 ? '#fde047' : '#94a3b8', minWidth: 20 }}>#{p.rank}</b>
+              <span className={`mlite-boss-name${p.isSelf ? ' is-self' : ''}`}>
+                {p.isSelf ? '我·' : ''}{p.name}
+              </span>
+              <b style={{ color: '#ffffff' }}>{fmtTelemetryWan(p.damage ?? 0)}</b>
+              <span className="mlite-boss-share">{pct}%</span>
+            </div>
+          );
+        })}
       </div>
     </section>
   );

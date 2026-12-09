@@ -278,7 +278,7 @@ public final class VpnCodecAndWireTest {
             "cumulative leak snapshot aggregates R4+R5");
 
         // 4. R14 Boss 阶段 MMO 排行与 DPS 校验
-        byte[] f302boss = wrapFrame(302, buildMinimalSceneBody(7, 14, 21, null, 0, 0, null, 180000, new int[] { 85000, 127000, 62000, 28000 }));
+        byte[] f302boss = wrapFrame(302, buildMinimalSceneBody(7, 14, 21, null, 0, 0, null, 400000, new int[] { 85000, 127000, 62000, 28000 }));
         for (StrongholdWireDecoder.Event e : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f302boss, 0, f302boss.length)) {
             BattleCaptureState.accept(e);
         }
@@ -290,9 +290,9 @@ public final class VpnCodecAndWireTest {
             && bossSnap.players.get(1).seat == 1 && bossSnap.players.get(1).isSelf && bossSnap.players.get(1).rank == 2
             && bossSnap.players.get(3).seat == 4 && bossSnap.players.get(3).rank == 4,
             "boss MMO ranking sorted #1->#4");
-        double shareSum = 0;
-        for (BattleCaptureState.BossPlayerRow row : bossSnap.players) shareSum += row.sharePct;
-        check(Math.abs(shareSum - 100.0) < 0.2, "boss sharePct sums to 100%: " + shareSum);
+        int[] seatPct = {0, 21, 31, 15, 7};
+        for (BattleCaptureState.BossPlayerRow row : bossSnap.players)
+            check(row.sharePct == seatPct[row.seat] && row.bossHpPct == seatPct[row.seat], "floored share of boss HP");
 
         // 5. 校验 306/354 备战商店本数解析 -> SeatLeakRow.shopLevel & buildAllWaves()
         ByteArrayOutputStream b306 = new ByteArrayOutputStream();
@@ -803,6 +803,9 @@ public final class VpnCodecAndWireTest {
 
         testDownstreamWindowAndResets();
         testBossMilestonesAndSceneBonds();
+        testRealtimeFrames();
+        testGroupCoverageAndFixedAnchors();
+        testRealtimeBoardAndEscapes();
         testOwnVpnNetworkDetection();
         System.out.println("VpnCodecAndWire: " + checks + " checks passed");
     }
@@ -874,6 +877,150 @@ public final class VpnCodecAndWireTest {
         }
     }
 
+    private static void testRealtimeFrames() throws Exception {
+        BattleCaptureState.resetMatch();
+        byte[] scene = buildMinimalSceneBody(6, 14, 20, null, 0, 0, null, 10000, new int[]{1999});
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 302, scene, 0, scene.length));
+        check(BattleCaptureState.buildBossSnapshot().players.get(0).bossHpPct == 19, "19.99% stays below milestone");
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeInt(7); out.writeByte(2); out.writeShort(1);
+        out.writeByte(3); out.writeShort(4);
+        for (int p : new int[]{450, 998, 0, 2}) out.writeInt(p);
+        byte[] up = bytes.toByteArray();
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(0, 341, up, 0, up.length));
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(0, 341, up, 0, up.length));
+
+        bytes.reset();
+        out.writeInt(8); out.writeInt(100); out.writeShort(3);
+        out.writeByte(8); out.writeShort(4);
+        for (int p : new int[]{7000, 2, 7, 6}) out.writeInt(p);
+        out.writeByte(9); out.writeShort(2); out.writeInt(35); out.writeInt(4);
+        out.writeByte(20); out.writeShort(3); out.writeInt(2); out.writeInt(4); out.writeInt(450);
+        byte[] down = bytes.toByteArray();
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 348, down, 0, down.length));
+        check(BattleCaptureState.buildBossSnapshot().bossHp == 7000, "authoritative live HP");
+        check(BattleCaptureState.buildBossSnapshot().teamDamage == 3000, "team damage from live HP");
+
+        org.json.JSONObject capture = new org.json.JSONObject(BattleCaptureState.json());
+        java.lang.reflect.Method reportMethod = LanHostServer.class.getDeclaredMethod("report", org.json.JSONObject.class);
+        reportMethod.setAccessible(true);
+        org.json.JSONObject report = (org.json.JSONObject)reportMethod.invoke(null, capture);
+        org.json.JSONObject row = report.getJSONObject("rounds").getJSONObject("14");
+        check(row.getInt("boss_dealt_hp") == 3000 && row.getInt("boss_countdown_sec") == 35, "LAN HP and countdown");
+        check(row.getJSONObject("boss_uplink").getInt("2") == 450 && row.getJSONObject("boss_group_coverage").getDouble("2") == 0.5,
+            "replayed hits deduplicated and group receipts tracked");
+        check(row.getJSONArray("boss_official").getJSONObject(0).getInt("identifier") == 4, "LAN official rank");
+        check(StrongholdWireDecoder.decodeSafe(0, 369, new byte[]{0,0,0,1,2}, 0, 5) == null, "strict escape token");
+        check(StrongholdWireDecoder.decodeSafe(1, 328, new byte[5], 0, 5) == null, "strict board seat");
+
+        for (int phase : new int[]{3, 6}) {
+            scene = buildMinimalSceneBody(phase, 15, 20, null, 0, 0, null, phase == 6 ? 20000 : -1, null);
+            BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 302, scene, 0, scene.length));
+            if (phase == 3) BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(0, 341, up, 0, up.length));
+        }
+        org.json.JSONObject history = new org.json.JSONObject(BattleCaptureState.json()).getJSONObject("bossRounds");
+        check(history.getJSONObject("14").getInt("boss_live_hp") == 7000, "retains old round");
+        check(history.getJSONObject("15").getJSONObject("boss_uplink").length() == 0, "prep tail excluded");
+    }
+
+    private static void testGroupCoverageAndFixedAnchors() throws Exception {
+        for (int id : new int[]{335, 337, 369}) {
+            StrongholdWireDecoder decoder = new StrongholdWireDecoder();
+            byte[] frame = wrapFrame(id, id == 335 ? new byte[]{0,0,0,1,0,0,0,2,0} : new byte[]{0,0,0,1,0});
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeInt(4096); out.writeInt(id); out.write(frame, 0, frame.length - 1);
+            byte[] fragment = bytes.toByteArray();
+            check(decoder.feed(0, fragment, 0, fragment.length).isEmpty(), "wait for real fragment " + id);
+            check(decoder.feed(0, frame, frame.length - 1, 1).size() == 1, "recover fixed anchor " + id);
+        }
+        BattleCaptureState.resetMatch();
+        byte[] sceneBody = buildMinimalSceneBody(6, 14, 20, null, 0, 0, null, 1000, null);
+        StrongholdWireDecoder.Event scene = StrongholdWireDecoder.decodeMessage(1, 302, sceneBody, 0, sceneBody.length);
+        scene.selfUid = 2;
+        java.util.Map<Integer, List<Integer>> groups = new java.util.HashMap<>();
+        groups.put(1, Arrays.asList(1, 3));
+        groups.put(2, Arrays.asList(2, 4));
+        scene.bossGroups.put(false, groups);
+        BattleCaptureState.accept(scene);
+        byte[] uplink = {0,0,0,7,2,0,0};
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(0, 341, uplink, 0, uplink.length));
+        for (int[] sample : new int[][]{{40, 500}, {100, 750}, {39, 0}}) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeInt(sample[0]); out.writeInt(100); out.writeShort(3);
+            for (int group : new int[]{1, 2}) {
+                out.writeByte(8); out.writeShort(3); out.writeInt(sample[1]); out.writeInt(group); out.writeInt(7);
+            }
+            out.writeByte(20); out.writeShort(3); out.writeInt(3); out.writeInt(40); out.writeInt(200);
+            byte[] body = bytes.toByteArray();
+            BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 348, body, 0, body.length));
+            org.json.JSONObject row = new org.json.JSONObject(BattleCaptureState.json()).getJSONObject("bossRounds").getJSONObject("14");
+            org.json.JSONObject coverage = row.getJSONObject("boss_group_coverage");
+            check(coverage.getDouble("1") == 0 && coverage.getDouble("2") == (sample[0] == 40 ? 0.025 : 0.41), "local group and continuity");
+            check(row.getInt("boss_live_hp") == (sample[0] == 40 ? 500 : 750), "healing and stale zero");
+            check(row.getDouble("boss_duration") == (sample[0] == 40 ? 4 : 10), "step-based duration");
+            check(!row.getJSONObject("boss_percent").has("3"), "official damage excluded from milestones");
+            for (BattleCaptureState.BossPlayerRow player : BattleCaptureState.buildBossSnapshot().players)
+                if (player.seat == 3) check(player.isLowerBound, "official-only player");
+        }
+    }
+
+    private static void testRealtimeBoardAndEscapes() throws Exception {
+        BattleCaptureState.resetMatch();
+        byte[] body = buildMinimalSceneBody(4, 3, 20, null, 0, 0, null, -1, null);
+        StrongholdWireDecoder.Event scene = StrongholdWireDecoder.decodeMessage(1, 302, body, 0, body.length);
+        scene.selfUid = 1;
+        StrongholdEnemyCatalog.loadStrongholdCatalogJson("{\"chess_by_id\":{\"501\":{\"char_id\":\"char_fixture\",\"name\":\"fixture\",\"chess_id\":\"chess_fixture\"}}}");
+        scene.pieceIds.put(1, java.util.Collections.singletonMap(99, 501));
+        BattleCaptureState.accept(scene);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeByte(1); out.writeShort(1); out.writeInt(99); out.writeInt(2); out.writeShort(0);
+        out.writeShort(1); out.write(new byte[]{1,0,2,0,1,1,4});
+        body = bytes.toByteArray();
+        StrongholdWireDecoder.Event board = StrongholdWireDecoder.decodeMessage(1, 328, body, 0, body.length);
+        BattleCaptureState.accept(board);
+        check(board.rawBonds.equals(Arrays.asList("01000200010104")), "exact seven-byte bonds");
+        check(BattleCaptureState.getSeatBonds(1).get(0).count == 3, "temporary stacks included");
+        bytes.reset();
+        out.writeShort(1); out.write(new byte[]{1,0,1,5,0,20,4,3,2,1}); out.writeInt(0);
+        body = bytes.toByteArray();
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 310, body, 0, body.length));
+        byte[] kill = {0,0,0,42,0,0,0,99,1};
+        byte[] escape = {0,0,0,43,0};
+        for (int i = 0; i < 2; i++) {
+            BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(0, 337, escape, 0, escape.length));
+            BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(0, 335, kill, 0, kill.length));
+        }
+        check(BattleCaptureState.buildLeakSnapshot(3).totalLeaks == 1, "self escape deduplicated before settlement");
+        bytes.reset();
+        out.writeByte(3); out.writeShort(1); out.writeInt(99); out.write(new byte[]{75,50,10});
+        out.writeShort(1); out.writeInt(99); out.writeInt(500); out.writeInt(125);
+        body = bytes.toByteArray();
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(0, 371, body, 0, body.length));
+        org.json.JSONObject capture = new org.json.JSONObject(BattleCaptureState.json());
+        org.json.JSONObject unit = capture.getJSONObject("lineups").getJSONObject("1").getJSONArray("deployed").getJSONObject(0);
+        check(unit.getInt("position") == 2 && unit.getInt("hp_pct") == 75 && unit.getInt("final_atk") == 500, "live position and battle status");
+        check(capture.getJSONObject("streaks").getInt("1") == 3 && capture.getJSONObject("shopLevels").getInt("1") == 5, "runtime official fields");
+        bytes.reset();
+        out.writeByte(3); out.writeByte(0); out.writeShort(0); out.writeShort(0);
+        out.writeShort(1); out.write(kill); out.writeShort(0);
+        body = bytes.toByteArray();
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(0, 311, body, 0, body.length));
+        check(BattleCaptureState.buildLeakSnapshot(3).totalLeaks == 0, "311 replaces real-time observations");
+        capture = new org.json.JSONObject(BattleCaptureState.json());
+        check(capture.getJSONArray("rounds").getJSONObject(0).getJSONArray("self_kills_by_operator").getJSONObject(0).getInt("kills") == 1,
+            "311 and 335 attribute the same enemy once");
+        body = new byte[]{1,0,0,0,0};
+        BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 328, body, 0, body.length));
+        capture = new org.json.JSONObject(BattleCaptureState.json());
+        check(BattleCaptureState.getSeatBonds(1).isEmpty() && capture.getJSONObject("lineups").getJSONObject("1").getInt("deployed_count") == 0,
+            "empty board clears bonds and moves unit to bench");
+    }
+
     private static void testBossMilestonesAndSceneBonds() throws Exception {
         BattleCaptureState.resetMatch();
         byte[] body = buildSceneBody(6, 14, 20, null, 0, 0, "enemy", 1000, new int[]{0,0,0,0}, true, 0);
@@ -893,7 +1040,14 @@ public final class VpnCodecAndWireTest {
         body = buildSceneBody(7, 14, 20, null, 0, 0, null, 1000, new int[]{910}, false, 14);
         BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 302, body, 0, body.length));
         BattleCaptureState.BossSnapshot dead = BattleCaptureState.buildBossSnapshot();
-        check(dead.bossHp == 0 && dead.hpPct == 0 && dead.teamDamage == 910, "defeated boss and higher settlement damage");
+        check(dead.bossHp == 0 && dead.hpPct == 0 && dead.teamDamage == 1000 && dead.players.get(0).damage == 910,
+            "defeat confirms full team damage and preserves attributed settlement damage");
+        org.json.JSONObject capture = new org.json.JSONObject(BattleCaptureState.json());
+        java.lang.reflect.Method reportMethod = LanHostServer.class.getDeclaredMethod("report", org.json.JSONObject.class);
+        reportMethod.setAccessible(true);
+        org.json.JSONObject report = (org.json.JSONObject)reportMethod.invoke(null, capture);
+        check(report.getJSONArray("defeated_boss_rounds").getInt(0) == 14, "LAN defeated rounds");
+        check(report.has("shop_levels") && report.has("streaks"), "LAN player status fields");
         body = buildSceneBody(6, 15, 20, null, 0, 0, null, 2000, new int[]{0}, false, 14);
         BattleCaptureState.accept(StrongholdWireDecoder.decodeMessage(1, 302, body, 0, body.length));
         BattleCaptureState.BossSnapshot hidden = BattleCaptureState.buildBossSnapshot();

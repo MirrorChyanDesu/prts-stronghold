@@ -30,6 +30,7 @@ import { EquipIcon } from './EquipIcon';
 import { workshopLineupToMetaCompGuide, type WorkshopLineup } from './lineupWorkshopModel';
 import { loadSavedWorkshopLineups } from './lineupWorkshopStorage';
 import { formatTelemetryRate, formatTelemetryTotal, isNonOperatorEnvRow, isSoloMode, type DeckPoolOperator } from './combatTelemetry';
+import { computeFlooredBossHpPct } from './bossAttribution';
 import { maxRoundForMode } from './battleBanSync';
 import { formatCovenantsTooltip, normalizeOperatorName } from './covenantBonds';
 import { computeOperatorOdds } from './deckPoolMath';
@@ -985,8 +986,10 @@ export default function HudStripApp({
   const soloMode = isSoloMode(parsed?.mode);
   const selfSeat = parsed?.self ?? (soloMode ? 1 : null);
   const selfLineup = selfSeat !== null ? parsed?.lineups[selfSeat] : undefined;
-  const liveShopLevel = selfLineup?.shopLevel
-    ?? Object.values(parsed?.lineups ?? {}).find(l => l.shopLevel)?.shopLevel
+  const resolveSeatShopLevel = (s: number | null) =>
+    s !== null ? (Math.max(parsed?.lineups[s]?.shopLevel ?? 0, parsed?.shopLevels?.[s] ?? 0) || undefined) : undefined;
+  const liveShopLevel = (selfSeat !== null ? (Math.max(selfLineup?.shopLevel ?? 0, parsed?.shopLevels?.[selfSeat] ?? 0) || undefined) : undefined)
+    ?? REPORT_SEATS.map(resolveSeatShopLevel).find((v): v is number => v !== undefined)
     ?? 1;
 
   // 1. Per-operator DPS / damage rows (PC exclusive)
@@ -2532,8 +2535,8 @@ export default function HudStripApp({
                     {bossTeamData.defeated
                       ? `${bossTeamData.bossName} · 已击破`
                       : bossTeamData.hpPct !== null
-                        ? `${bossTeamData.bossName} · HP ${bossTeamData.hpPct}%`
-                        : bossTeamData.bossName || '首领伤害实时监测'}
+                        ? `${bossTeamData.bossName} · HP ${bossTeamData.hpPct}%${bossTeamData.countdownSec !== null ? ` · 剩${Math.ceil(bossTeamData.countdownSec)}s` : ''}`
+                        : `${bossTeamData.bossName || '首领伤害实时监测'}${bossTeamData.countdownSec !== null ? ` · 剩${Math.ceil(bossTeamData.countdownSec)}s` : ''}`}
                   </span>
                   <span className="d-hud-v2-boss-hp-right">
                     {bossTeamData.teamTotal > 0
@@ -2552,19 +2555,27 @@ export default function HudStripApp({
                       row.eliminated
                       || (parsed && (parsed.eliminated[row.seat] !== undefined || (parsed.hp[row.seat] !== undefined && parsed.hp[row.seat] <= 0))),
                     );
+                    const hasResidualCap = !isKo && row.residualKind === 'cap' && row.residualValue !== null && row.residualValue !== undefined && row.residualValue > 0;
+                    const capPct = hasResidualCap
+                      ? computeFlooredBossHpPct(row.residualValue!, bossTeamData.bossMaxHp)
+                      : null;
                     const seatColor = resolveSeatChartColor(chart, row.seat, row.isSelf);
-                    const sharePct = bossTeamData.teamTotal > 0 ? Math.round(row.sharePct) : 0;
+                    const displayPct = Math.max(0, Math.min(100, Math.floor(row.displayPct)));
+                    const isLowerBound = Boolean(row.isLowerBound);
+                    const below20 = !isKo && !hasResidualCap && !soloMode && row.damage > 0 && displayPct > 0 && displayPct < 20;
                     const pct = !isKo && row.damage > 0 && maxTeamDamage > 0
                       ? Math.min(100, Math.max(5, (row.damage / maxTeamDamage) * 100))
                       : (!isKo ? 0 : (row.damage > 0 && maxTeamDamage > 0 ? Math.min(100, Math.max(4, (row.damage / maxTeamDamage) * 100)) : 0));
                     const lk = leakData.cards.find(c => c.seat === row.seat);
-                    const belowThreshold = isBossSeatBelowThreshold({
-                      ko: isKo,
-                      damage: row.damage,
-                      teamTotal: bossTeamData.teamTotal,
-                      bossStatus: bossRound?.bossStatus,
-                      isBossActive: isLiveBossRibbon && (bossTeamData.teamTotal > 0 || bossRound?.bossStatus === 'combat' || livePhaseLower === 'boss'),
-                    });
+                    const belowThreshold = hasResidualCap
+                      ? false
+                      : isBossSeatBelowThreshold({
+                          ko: isKo,
+                          damage: row.damage,
+                          teamTotal: bossTeamData.teamTotal,
+                          bossStatus: bossRound?.bossStatus,
+                          isBossActive: isLiveBossRibbon && (bossTeamData.teamTotal > 0 || bossRound?.bossStatus === 'combat' || livePhaseLower === 'boss'),
+                        });
                     return (
                       <div key={`v2-dps-seat-${row.seat}`} className={`d-hud-v2-dps-row${isKo ? ' is-ko' : ''}`}>
                         {pct > 0 && (
@@ -2586,12 +2597,27 @@ export default function HudStripApp({
                           <span className="d-hud-v2-dps-threshold">{HUD_BOSS_BELOW_THRESHOLD_TEXT}</span>
                         ) : (isKo && row.damage <= 0) ? (
                           <span className="d-hud-v2-dps-threshold is-ko">—</span>
+                        ) : hasResidualCap ? (
+                          <>
+                            <b className="d-hud-v2-dps-num" style={{ color: 'var(--hud2-muted)' }}>
+                              ≤{formatHudCnNumber(row.residualValue!)}
+                            </b>
+                            <span className="d-hud-v2-dps-pct" style={{ color: 'var(--hud2-muted)' }}>
+                              {bossTeamData.bossMaxHp && capPct !== null ? `≤${capPct}%` : '上限'}
+                            </span>
+                          </>
                         ) : (
                           <>
                             <b className="d-hud-v2-dps-num" style={{ color: row.damage > 0 ? '#f8fafc' : 'var(--hud2-muted)' }}>
-                              {row.damage > 0 ? formatHudCnNumber(row.damage) : '待交战'}
+                              {row.damage > 0 ? `${row.residualKind === 'exact' ? '≈' : isLowerBound ? '≥' : ''}${formatHudCnNumber(row.damage)}` : '待交战'}
                             </b>
-                            <span className="d-hud-v2-dps-pct">{row.damage > 0 ? `${sharePct}%` : '—'}</span>
+                            <span
+                              className="d-hud-v2-dps-pct"
+                              data-below-20={below20 ? '1' : undefined}
+                              style={below20 ? { color: hudTheme.warn } : undefined}
+                            >
+                              {row.damage > 0 ? `${isLowerBound ? '≥' : ''}${displayPct}%` : '—'}
+                            </span>
                           </>
                         )}
                       </div>
@@ -2729,9 +2755,18 @@ export default function HudStripApp({
                       const selfBoss = bossTeamData.rows.find(r => r.isSelf);
                       if (!selfBoss || soloMode) return null;
                       if (selfBoss.damage > 0) {
+                        const selfPct = Math.max(0, Math.min(100, Math.floor(selfBoss.displayPct)));
                         return (
                           <span className="d-hud-v2-boss-rank">
-                            #{selfBoss.rank} 我 {Math.round(selfBoss.sharePct)}%
+                            #{selfBoss.rank} 我 {selfBoss.isLowerBound ? '≥' : ''}{selfPct}%
+                          </span>
+                        );
+                      }
+                      if (selfBoss.residualKind === 'cap' && selfBoss.residualValue !== null && selfBoss.residualValue !== undefined && selfBoss.residualValue > 0) {
+                        const selfCapPct = computeFlooredBossHpPct(selfBoss.residualValue, bossTeamData.bossMaxHp);
+                        return (
+                          <span className="d-hud-v2-boss-rank is-muted">
+                            #{selfBoss.rank} 我 {selfCapPct !== null ? `≤${selfCapPct}%` : `≤${formatHudCnNumber(selfBoss.residualValue)}`}
                           </span>
                         );
                       }
@@ -3645,9 +3680,9 @@ export default function HudStripApp({
                     {bossTeamData.defeated
                       ? 'BOSS 已击破 · 0%'
                       : bossTeamData.hpPct !== null
-                        ? `BOSS HP ${bossTeamData.hpPct}% · 余 ${formatTelemetryTotal(bossTeamData.bossHp ?? 0)}`
+                        ? `BOSS HP ${bossTeamData.hpPct}% · 余 ${formatTelemetryTotal(bossTeamData.bossHp ?? 0)}${bossTeamData.countdownSec !== null ? ` · 剩${Math.ceil(bossTeamData.countdownSec)}s` : ''}`
                         : bossTeamData.bossMaxHp !== null
-                          ? `BOSS 总血 ${formatTelemetryTotal(bossTeamData.bossMaxHp)}${bossTeamData.observedPct > 0 ? ` · 已打${bossTeamData.observedPct}%` : ''}`
+                          ? `BOSS 总血 ${formatTelemetryTotal(bossTeamData.bossMaxHp)}${bossTeamData.observedPct > 0 ? ` · 已打${bossTeamData.observedPct}%` : ''}${bossTeamData.countdownSec !== null ? ` · 剩${Math.ceil(bossTeamData.countdownSec)}s` : ''}`
                           : 'BOSS 伤害统计'}
                   </span>
                   <span style={{ position: 'relative', color: '#e0f2fe', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textShadow: HUD_BAR_TEXT_SHADOW }}>
@@ -3725,10 +3760,16 @@ export default function HudStripApp({
                     const rowH = Math.round(30 * scaleSpec.ratio);
                     return bossTeamData.rows.map(row => {
                       const isElim = Boolean(row.eliminated);
+                      const hasResidualCap = !isElim && row.residualKind === 'cap' && row.residualValue !== null && row.residualValue !== undefined && row.residualValue > 0;
+                      const capPct = hasResidualCap
+                        ? computeFlooredBossHpPct(row.residualValue!, bossTeamData.bossMaxHp)
+                        : null;
                       const pct = !isElim && row.damage > 0 ? Math.max(4, (row.damage / maxTeamDamage) * 100) : 0;
                       const seatHex = resolveSeatChartColor(chart, row.seat, row.isSelf);
                       const barBg = hudBarFill(seatHex, hudTheme.trackBg);
-                      const isLowerBound = row.sourceKind === 'milestone' || row.sourceKind === 'top3';
+                      const isLowerBound = Boolean(row.isLowerBound ?? (row.sourceKind === 'milestone' || row.sourceKind === 'top3'));
+                      const displayPct = Math.max(0, Math.min(100, Math.floor(row.displayPct)));
+                      const below20 = !isElim && !hasResidualCap && !soloMode && row.damage > 0 && displayPct > 0 && displayPct < 20;
                       return (
                         <div
                           key={row.seat}
@@ -3811,22 +3852,35 @@ export default function HudStripApp({
                             <>
                               {!bossTeamData.hasServerTotals && row.sourceKind !== 'none' && (
                                 <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(10.5), color: row.sourceKind === 'uplink' && row.isSelf ? '#f8fafc' : row.sourceKind === 'milestone' ? '#bae6fd' : '#e2e8f0', textShadow: HUD_BAR_TEXT_SHADOW, padding: '0 4px', borderRadius: '2px', border: `1px solid ${hudTheme.cardBorder}`, background: 'rgba(6, 10, 16, 0.78)', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                                  {row.sourceKind === 'uplink' ? (row.isSelf ? '本家' : '实时') : row.sourceKind === 'top3' ? '前3单卡' : '达标'}
+                                  {row.sourceKind === 'uplink'
+                                    ? (row.isSelf ? '本家' : '实时')
+                                    : row.sourceKind === 'top3'
+                                      ? '前3单卡'
+                                      : row.sourceKind === 'half_field_exact' || row.sourceKind === 'residual_exact'
+                                        ? '推算'
+                                        : '达标'}
                                 </span>
                               )}
                               <b style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(12.5), fontWeight: 800, color: row.damage > 0 ? '#f8fafc' : hudTheme.textMuted, textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '54px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                {row.damage > 0 ? `${isLowerBound ? '≥' : ''}${formatTelemetryTotal(row.damage)}` : (bossTeamData.hasServerTotals ? '0' : '待结算')}
+                                {hasResidualCap
+                                  ? `≤${formatHudCnNumber(row.residualValue!)}`
+                                  : row.damage > 0
+                                    ? `${row.residualKind === 'exact' ? '≈' : isLowerBound ? '≥' : ''}${formatTelemetryTotal(row.damage)}`
+                                    : (bossTeamData.hasServerTotals ? '0' : '待结算')}
                               </b>
                               {row.dps !== null && (
                                 <span style={{ position: 'relative', fontFamily: 'var(--font-sans)', fontSize: fs(11.5), fontWeight: row.isSelf ? 700 : 600, color: row.isSelf ? '#bae6fd' : '#e2e8f0', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '58px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                   {formatTelemetryRate(row.dps)}
                                 </span>
                               )}
-                              <span style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: '#f8fafc', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '48px', textAlign: 'right' }}>
-                                {bossTeamData.hasServerTotals
-                                  ? `${row.sharePct.toFixed(1)}%`
-                                  : row.bossHpPct !== null
-                                    ? `血${isLowerBound ? '≥' : ''}${row.bossHpPct.toFixed(0)}%`
+                              <span
+                                data-below-20={below20 ? '1' : undefined}
+                                style={{ position: 'relative', fontFamily: 'var(--font-mono)', fontSize: fs(12), fontWeight: 700, color: hasResidualCap ? hudTheme.textMuted : below20 ? hudTheme.warn : '#f8fafc', textShadow: HUD_BAR_TEXT_SHADOW, minWidth: '48px', textAlign: 'right' }}
+                              >
+                                {hasResidualCap
+                                  ? (bossTeamData.bossMaxHp && capPct !== null ? `≤${capPct}%` : '上限')
+                                  : row.damage > 0 || row.flooredBossHpPct !== null
+                                    ? `${bossTeamData.bossMaxHp ? '血' : ''}${isLowerBound ? '≥' : ''}${displayPct}%`
                                     : '—'}
                               </span>
                             </>
@@ -3908,7 +3962,7 @@ export default function HudStripApp({
                           {op.dps !== null
                             ? formatTelemetryRate(op.dps)
                             : op.bossHpPct !== null && op.bossHpPct !== undefined
-                              ? `血${op.bossHpPct.toFixed(0)}%`
+                              ? `血${Math.max(0, Math.min(100, Math.floor(op.bossHpPct)))}%`
                               : `${(op.share * 100).toFixed(1)}%`}
                         </span>
                         {op.dps !== null && (

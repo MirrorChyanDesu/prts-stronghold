@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import React, { useEffect, useMemo, useState } from 'react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
+import { formatTelemetryTotal } from './combatTelemetry';
 import { useDesktopTheme } from './desktopTheme';
 import {
   HUD_BOSS_BELOW_THRESHOLD_TEXT,
@@ -344,6 +345,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
   }, [isDemo, initialViewport]);
 
   const effectiveUiScale = clampUiScalePercent(uiScale);
+  const overlayScale = Math.min(viewport.width / 1920, viewport.height / 1080) * (effectiveUiScale / 100);
   const goScale = Math.min(viewport.width / 1920, viewport.height / 1080) * (effectiveUiScale / 90);
   const totalSlots = payload?.totalSlots ?? 5;
   const showShopCards = Boolean(calibrationPreview || (shopEnabled && shopUiVisible));
@@ -582,24 +584,45 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
               } else {
                 const safeDamage = finiteNonNeg(row.damage);
                 const safeShareRaw = Number.isFinite(row.sharePct) ? Math.max(0, Math.min(100, row.sharePct)) : 0;
-                const sharePct = Math.round(safeShareRaw);
-                const fillPct = Math.min(100, Math.max(safeDamage > 0 ? 6 : 0, safeShareRaw * 2.1));
+                const pct = Math.floor(
+                  Number.isFinite(row.bossHpPct as number)
+                    ? Math.max(0, Math.min(100, row.bossHpPct as number))
+                    : safeShareRaw,
+                );
+                const hasResidualCap = !row.ko && row.residualKind === 'cap' && typeof row.residualValue === 'number' && Number.isFinite(row.residualValue) && row.residualValue > 0;
+                const hasResidualExact = !row.ko && row.residualKind === 'exact' && safeDamage > 0;
+                const isBelow20 = !row.ko && !hasResidualCap && safeDamage > 0 && (row.below20Pct ?? (pct > 0 && pct < 20));
+                const pctPrefix = row.isLowerBound ? '≥' : '';
+                const capPct = hasResidualCap && typeof row.capBossHpPct === 'number' && Number.isFinite(row.capBossHpPct)
+                  ? Math.max(0, Math.min(100, Math.floor(row.capBossHpPct)))
+                  : null;
+                const fillPct = hasResidualCap
+                  ? (capPct !== null && capPct > 0 ? Math.min(100, Math.max(4, capPct * 2.1)) : 0)
+                  : Math.min(100, Math.max(safeDamage > 0 ? 6 : 0, pct * 2.1));
                 const anyTeamBossDmg = companions.rows.some(r => finiteNonNeg(r.damage) > 0);
-                const isBelowThreshold = !row.ko && safeDamage <= 0 && (row.bossBelowThreshold ?? anyTeamBossDmg);
-                const isAwaitingBoss = !row.ko && safeDamage <= 0 && !isBelowThreshold;
+                const isBelowThreshold = !row.ko && !hasResidualCap && safeDamage <= 0 && (row.bossBelowThreshold ?? anyTeamBossDmg);
+                const isAwaitingBoss = !row.ko && !hasResidualCap && safeDamage <= 0 && !isBelowThreshold;
                 const safeDamageText = typeof row.damageText === 'string' && row.damageText.trim() && !/NaN|Infinity|undefined/i.test(row.damageText)
-                  ? row.damageText
+                  ? row.damageText.trim()
                   : (safeDamage >= 10000 ? `${(safeDamage / 10000).toFixed(1)}万` : `${Math.round(safeDamage)}`);
+                const cleanDmgText = safeDamageText.replace(/^[≥≤≈]\s*/, '');
+                const formattedDamageText = hasResidualExact
+                  ? `≈${cleanDmgText}`
+                  : row.isLowerBound
+                    ? (/^[≥≤≈]/.test(safeDamageText) ? safeDamageText : `≥${safeDamageText}`)
+                    : safeDamageText;
                 const dpsLabel = row.ko && safeDamage <= 0
                   ? '已淘汰'
-                  : isBelowThreshold
-                    ? HUD_BOSS_BELOW_THRESHOLD_TEXT
-                    : isAwaitingBoss
-                      ? '待首领交战'
-                      : row.ko
-                        ? `淘汰 · ${safeDamageText} (${sharePct}%)`
-                        : `${safeDamageText} · ${sharePct}%`;
-                const dpsMuted = (row.ko && safeDamage <= 0) || isBelowThreshold || isAwaitingBoss;
+                  : hasResidualCap
+                    ? `≤${formatTelemetryTotal(row.residualValue!)}${capPct !== null ? ` · ≤${capPct}%` : ''}`
+                    : isBelowThreshold
+                      ? HUD_BOSS_BELOW_THRESHOLD_TEXT
+                      : isAwaitingBoss
+                        ? '待首领交战'
+                        : row.ko
+                          ? `淘汰 · ${formattedDamageText} (${pctPrefix}${pct}%)`
+                          : `${formattedDamageText} · ${pctPrefix}${pct}%`;
+                const dpsMuted = (row.ko && safeDamage <= 0) || hasResidualCap || isBelowThreshold || isAwaitingBoss;
                 stripContent = (
                   <>
                     <div className="go-cbar-top is-wide">
@@ -619,8 +642,9 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                         )}
                       </span>
                       <span
-                        className={`go-cbar-dps${row.ko && row.damage <= 0 ? ' is-ko' : ''}${isBelowThreshold ? ' is-threshold' : ''}${isAwaitingBoss ? ' is-await' : ''}`}
-                        style={dpsMuted ? undefined : { color: row.color }}
+                        className={`go-cbar-dps${row.ko && row.damage <= 0 ? ' is-ko' : ''}${hasResidualCap ? ' is-cap' : ''}${isBelowThreshold ? ' is-threshold' : ''}${isAwaitingBoss ? ' is-await' : ''}`}
+                        data-below-20={isBelow20 ? '1' : undefined}
+                        style={dpsMuted ? undefined : { color: isBelow20 ? '#fbbf24' : row.color }}
                       >
                         {dpsLabel}
                       </span>
@@ -631,6 +655,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                         style={{
                           width: `${fillPct}%`,
                           background: row.color,
+                          opacity: hasResidualCap ? 0.42 : undefined,
                         }}
                       />
                     </div>
@@ -676,7 +701,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                     style={{
                       left: `${geom.strip.x}px`,
                       top: `${geom.strip.y}px`,
-                      maxWidth: `${geom.strip.width}px`,
+                      maxWidth: `${Math.max(geom.strip.width, Math.round(292 * overlayScale), 214)}px`,
                     }}
                   >
                     {stripContent}

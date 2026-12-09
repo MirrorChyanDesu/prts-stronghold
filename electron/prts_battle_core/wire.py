@@ -6,8 +6,8 @@ from typing import NamedTuple
 _HEADER = struct.Struct('!II')
 _MAX_BODY = 131072
 _BOSS_HIT_RATIOS = {7: 0.2, 8: 0.5, 9: 0.8}
-_DOWN_MIN_BODY = {300: 52, 302: 33, 306: 4, 310: 2, 344: 2, 348: 10, 354: 11, 366: 7}
-_UP_MIN_BODY = {303: 2, 311: 10, 313: 6, 341: 7, 367: 11}
+_DOWN_MIN_BODY = {300: 52, 302: 33, 306: 4, 310: 2, 328: 5, 344: 2, 348: 10, 354: 11, 366: 7}
+_UP_MIN_BODY = {303: 2, 311: 10, 313: 6, 335: 9, 337: 5, 341: 7, 367: 11, 369: 5, 371: 5}
 _PHASES = {1: 'loading', 2: 'special_prep', 3: 'prep', 4: 'self', 5: 'assist', 6: 'boss', 7: 'settle', 8: 'end', 9: 'pause', 100: 'battle_wait', 101: 'boss_wait', 102: 'prep', 103: 'special_prep', 104: 'boss'}
 _STATES = (*range(10), *range(100, 105))
 class SpawnPreview(NamedTuple):
@@ -92,6 +92,9 @@ class WireDecoder:
             if not stream.aligned:
                 is_heartbeat = message_id == heartbeat and length == 12
                 minimum = anchor_ids.get(message_id)
+                if direction == "up" and message_id in (335, 337, 369) and length != minimum:
+                    offset += 1
+                    continue
                 if not is_heartbeat and (minimum is None or length < minimum):
                     offset += 1
                     continue
@@ -206,9 +209,11 @@ def _runtime(reader: _Reader) -> tuple[dict[int, int], dict[int, dict]]:
         raise WireError('player runtime list exceeds four slots')
     else:
         for _ in range(count):
-            uid, finished, connection, _, hp, state, _, _, _, boss = reader.read('BBBBhBBBBi')
+            uid, finished, connection, shop_lv, hp, state, streak, unchanged, changed, boss = reader.read('BBBBhBBBBi')
             damage[uid] = boss
-            status[uid] = {'hp': hp, 'finished': bool(finished), 'connection': connection, 'state': state}
+            status[uid] = {'hp': hp, 'finished': bool(finished), 'connection': connection, 'state': state,
+                           'shop_lv': shop_lv, 'streak': streak, 'hp_unchanged_streak': unchanged,
+                           'hp_changed_streak': changed}
         return (damage, status)
 def _spawn_preview(reader: _Reader) -> SpawnPreview:
     enemy_type, = reader.read('B')
@@ -300,7 +305,9 @@ def _boss_round(reader: _Reader) -> dict:
     for _ in range(reader.count()):
         group, = reader.read('B')
         groups[group] = tuple(reader.take(reader.count()))
-    return {'id': boss_id, 'hidden': hidden, 'group_sizes': [{'group': group, 'players': len(players)} for group, players in sorted(groups.items())]}
+    return {'id': boss_id, 'hidden': hidden, 'group_sizes': [
+        {'group': group, 'players': len(players), 'seats': [s for s in players if 1 <= s <= 4]}
+        for group, players in sorted(groups.items())]}
 def _scene_header(reader: _Reader) -> tuple[int, int]:
     _, state, round_number, _ = reader.read('bBBq')
     if round_number > 15:
@@ -459,8 +466,9 @@ def _actions(reader: _Reader) -> tuple[tuple[int, tuple[int, ...]], ...]:
         op, = reader.read('B')
         actions.append((op, reader.ints()))
     return tuple(actions)
-def _down_step(reader: _Reader) -> tuple:
-    seq, _ = reader.read('ii')
+def _down_step(reader: _Reader, durations: dict) -> tuple:
+    seq, duration = reader.read('ii')
+    durations[seq] = duration
     return (seq, _actions(reader))
 def _help_finish(reader: _Reader) -> dict:
     round_number, = reader.read('B')
@@ -469,13 +477,15 @@ def _help_finish(reader: _Reader) -> dict:
     rejoin = reader.boolean()
     escaped_enemies = tuple(_escaped_enemy(reader) for _ in range(reader.count()))
     kills = []
+    attackers = []
     for _ in range(reader.count()):
         player, = reader.read('B')
         enemy = _escaped_enemy(reader)
-        reader.take(5)
+        attacker, source = reader.read('iB')
+        attackers.append((enemy.instance, enemy.is_token, player, attacker, source))
         kills.append((enemy.instance, enemy.is_token, player, enemy.owner, enemy.enemy_id))
     return {'kind': 'help_finish', 'round': round_number, 'kills': tuple(kills),
-            'escaped_enemies': escaped_enemies, 'from_rejoin': rejoin}
+            'escaped_enemies': escaped_enemies, 'from_rejoin': rejoin, 'kill_attackers': tuple(attackers)}
 def decode_message(message: Message) -> dict | None:
     """Decode battle messages needed by the statistics model."""
     message_id = message.message_id
@@ -483,78 +493,89 @@ def decode_message(message: Message) -> dict | None:
     if message.direction == 'down':
         if message_id == 300:
             result = _full_state(reader)
+        elif message_id == 302:
+            result = _scene(reader)
+        elif message_id == 306 or (message_id == 354 and message.body[4:7] == b'\x00\x00\x01'):
+            if message_id == 354:
+                reader.take(7)
+            shops = []
+            result = {'kind': 'preparation' if message_id == 306 else 'shop_purchase_result',
+                      'preparation': _preparation(reader, shops), 'shops': shops}
+        elif message_id == 310:
+            runtime, player_status = _runtime(reader)
+            result = {'kind': 'runtime', 'runtime': runtime, 'player_status': player_status}
+        elif message_id == 328:
+            seat, = reader.read('B')
+            if not 1 <= seat <= 4:
+                raise WireError('board seat out of range')
+            positions, pos_meta = {}, {}
+            for _ in range(reader.count()):
+                inst, pos, b0, b1 = reader.read('iiBB')
+                positions[inst], pos_meta[inst] = pos, (b0, b1)
+            result = {'kind': 'board_position', 'seat': seat, 'positions': positions,
+                      'pos_meta': pos_meta, 'raw_bonds': [reader.take(7).hex() for _ in range(reader.count())]}
+        elif message_id in (344, 348):
+            durations = {}
+            count = reader.count() if message_id == 344 else 1
+            result = {'kind': 'step', 'steps': tuple(_down_step(reader, durations) for _ in range(count)),
+                      'step_durations': durations}
+        elif message_id == 366:
+            uid, code = reader.read('Bh')
+            if uid not in range(1, 5) or code not in _BOSS_HIT_RATIOS:
+                return None
+            _skip(reader, (('list', ('str',)), ('list', (4,))))
+            result = {'kind': 'boss_ratio', 'uid': uid, 'ratio': _BOSS_HIT_RATIOS[code]}
         else:
-            if message_id == 302:
-                result = _scene(reader)
-            else:
-                if message_id == 306:
-                    shops = []
-                    result = {'kind': 'preparation', 'preparation': _preparation(reader, shops), 'shops': shops}
-                else:
-                    if message_id == 354 and message.body[4:7] == b'\x00\x00\x01':
-                        reader.take(7)
-                        shops = []
-                        result = {'kind': 'shop_purchase_result', 'preparation': _preparation(reader, shops), 'shops': shops}
-                    else:
-                        if message_id == 310:
-                            runtime, player_status = _runtime(reader)
-                            result = {'kind': 'runtime', 'runtime': runtime, 'player_status': player_status}
-                        else:
-                            if message_id == 366:
-                                uid, code = reader.read('Bh')
-                                if uid not in range(1, 5) or code not in _BOSS_HIT_RATIOS:
-                                    return
-                                else:
-                                    _skip(reader, (('list', ('str',)), ('list', (4,))))
-                                    result = {'kind': 'boss_ratio', 'uid': uid, 'ratio': _BOSS_HIT_RATIOS[code]}
-                            else:
-                                if message_id == 344:
-                                    result = {'kind': 'step', 'steps': tuple((_down_step(reader) for _ in range(reader.count())))}
-                                else:
-                                    if message_id == 348:
-                                        result = {'kind': 'step', 'steps': (_down_step(reader),)}
-                                    else:
-                                        return None
+            return None
+    elif message.direction == 'up':
+        if message_id == 315:
+            result = {'kind': 'shop_refresh'}
+        elif message_id in (317, 323, 376):
+            reader.take(len(message.body))
+            result = {'kind': {317: 'shop_purchase', 323: 'shop_equip', 376: 'shop_skill'}[message_id]}
+        elif message_id == 303:
+            result = {'kind': 'spawn_plan', 'previews': tuple(_spawn_preview(reader) for _ in range(reader.count())),
+                      'message_id': message_id}
+        elif message_id == 311:
+            number, = reader.read('B')
+            rejoin = reader.boolean()
+            escaped, tokens = reader.ints(), reader.ints()
+            result = {'kind': 'self_finish', 'round': number, 'escaped_count': len(escaped) + len(tokens),
+                      'from_rejoin': rejoin, 'escaped_ids': escaped, 'escaped_token_ids': tokens,
+                      'killed_records': tuple(reader.read('iiB') for _ in range(reader.count())),
+                      'char_status': tuple(reader.read('iBBB') for _ in range(reader.count()))}
+        elif message_id == 313:
+            result = _help_finish(reader)
+        elif message_id == 335:
+            enemy, attacker, source = reader.read('iiB')
+            if enemy <= 0 or source > 32:
+                raise WireError('invalid self kill')
+            result = {'kind': 'self_kill', 'enemy_inst_id': enemy, 'attacker_inst_id': attacker, 'damage_src': source}
+        elif message_id in (337, 369):
+            enemy, token = reader.read('iB')
+            if enemy <= 0 or token not in (0, 1):
+                raise WireError('invalid escape')
+            result = {'kind': 'self_escape' if message_id == 337 else 'help_escape',
+                      'enemy_inst_id': enemy, 'is_token': bool(token)}
+        elif message_id == 341:
+            seq, uid = reader.read('iB')
+            result = {'kind': 'step', 'steps': ((seq, _actions(reader)),), 'uid': uid, 'uplink': True}
+        elif message_id == 367:
+            inst_id, = reader.read('i')
+            token = reader.boolean()
+            player, attacker, source = reader.read('BiB')
+            result = {'kind': 'help_kill', 'enemy_inst_id': inst_id, 'is_token': token, 'credited_uid': player,
+                      'attacker_inst_id': attacker, 'damage_src': source}
+        elif message_id == 371:
+            number, = reader.read('B')
+            if not 1 <= number <= 15:
+                raise WireError('battle info round out of range')
+            result = {'kind': 'self_battle_info', 'round': number,
+                      'char_status': tuple(reader.read('iBBB') for _ in range(reader.count())),
+                      'char_info': tuple(reader.read('iii') for _ in range(reader.count()))}
+        else:
+            return None
     else:
-        if message.direction == 'up':
-            if message_id == 315:
-                result = {'kind': 'shop_refresh'}
-            else:
-                if message_id == 376:
-                    reader.take(len(message.body))
-                    result = {'kind': 'shop_skill'}
-                else:
-                    if message_id in (317, 323):
-                        reader.take(len(message.body))
-                        result = {'kind': 'shop_purchase' if message_id == 317 else 'shop_equip'}
-                    else:
-                        if message_id == 303:
-                            previews = tuple((_spawn_preview(reader) for _ in range(reader.count())))
-                            result = {'kind': 'spawn_plan', 'previews': previews, 'message_id': message_id}
-                        else:
-                            if message_id == 311:
-                                round_number, = reader.read('B')
-                                rejoin = reader.boolean()
-                                escaped = reader.ints()
-                                tokens = reader.ints()
-                                _skip(reader, (('list', (9,)), ('list', _CHAR_BATTLE_STATUS)))
-                                result = {'kind': 'self_finish', 'round': round_number, 'escaped_count': len(escaped) + len(tokens), 'from_rejoin': rejoin, 'escaped_ids': escaped, 'escaped_token_ids': tokens}
-                            else:
-                                if message_id == 313:
-                                    result = _help_finish(reader)
-                                else:
-                                    if message_id == 341:
-                                        seq, uid = reader.read('iB')
-                                        result = {'kind': 'step', 'steps': ((seq, _actions(reader)),), 'uid': uid, 'uplink': True}
-                                    else:
-                                        if message_id == 367:
-                                            inst_id, = reader.read('i')
-                                            token = reader.boolean()
-                                            player, _, _ = reader.read('BiB')
-                                            result = {'kind': 'help_kill', 'enemy_inst_id': inst_id, 'is_token': token, 'credited_uid': player}
-                                        else:
-                                            return None
-        else:
-            raise WireError('unknown message direction')
+        raise WireError('unknown message direction')
     reader.finish()
     return result

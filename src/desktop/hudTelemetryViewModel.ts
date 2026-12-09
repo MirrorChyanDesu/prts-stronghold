@@ -26,6 +26,16 @@ import {
 import type { DesktopThemeId } from './desktopTheme';
 import { getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
 import { ALL_CORE_COVENANT_NAMES } from '../data/strongholdData';
+import {
+  computeBossAttribution,
+  computeFlooredBossHpPct,
+  mergeProtocolBossOperatorRows,
+  type BossHalfFieldSummary,
+  type BossSeatSourceKind,
+  type RawOfficialOpHit,
+} from './bossAttribution';
+
+export { mergeProtocolBossOperatorRows, type RawOfficialOpHit };
 
 type LaneQuality = NonNullable<LaneMetric>['quality'];
 
@@ -105,7 +115,12 @@ export interface BossTeamRow {
   dps: number | null;
   sharePct: number;
   bossHpPct: number | null;
-  sourceKind: 'server' | 'uplink' | 'top3' | 'milestone' | 'none';
+  flooredBossHpPct?: number | null;
+  displayPct: number;
+  isLowerBound?: boolean;
+  sourceKind: BossSeatSourceKind;
+  residualKind?: 'exact' | 'cap' | null;
+  residualValue?: number | null;
   eliminated?: boolean;
   elimRound?: number;
 }
@@ -135,7 +150,8 @@ export function collectRoundLeakedEnemies(row: BattleRound, report: BattleReport
 }
 
 /**
- * 合并四席 Boss 实时总伤、官方干员榜与百分比反推估算，避免局部字段先行到达时把第 3/4 席屏蔽。
+ * 合并四席 Boss 实时总伤、10Hz 权威剩余血量、2v2 半场减法归因、官方干员榜与向下取整削血百分比，
+ * 与战报面板及离线导出严格共用 bossAttribution.ts 同一数值口径。
  */
 export function buildHudBossTeamData({
   parsed,
@@ -154,160 +170,58 @@ export function buildHudBossTeamData({
   soloMode: boolean;
   selfSeat: number | null;
 }) {
-  const seats = soloMode ? ([1] as const) : REPORT_SEATS;
-  const effectiveBossRound = bossRound?.number ?? (parsed?.current && parsed.current > 0 ? parsed.current : null);
-  const elimRoundFor = (seat: number): number | undefined => {
-    const elim = parsed?.eliminated[seat];
-    return elim !== undefined && effectiveBossRound !== null && effectiveBossRound > elim ? elim : undefined;
-  };
-  const hasServerTotals = Boolean(
-    bossRound && (
-      bossRound.bossStatus === 'settlement'
-      || Object.values(bossRound.bossDamage).some(v => v > 0)
-    ),
+  const attr = computeBossAttribution({
+    report: parsed,
+    round: bossRound,
+    bossPool,
+    solo: soloMode,
+    selfSeat,
+    normalizeOpName: raw => normalizeOperatorName(raw) || raw,
+    resolveOwner: () => undefined,
+  });
+
+  const rankedSeats = [...attr.seats].sort((a, b) =>
+    Number(a.eliminated) - Number(b.eliminated)
+    || b.effectiveDamage - a.effectiveDamage
+    || a.seat - b.seat,
   );
-  const defeated = Boolean(
-    parsed && bossRound && parsed.defeatedBossRounds.includes(bossRound.number),
-  );
-  const dmgBySeat: Record<number, number> = {};
-  const sourceBySeat: Record<number, BossTeamRow['sourceKind']> = {};
-  let selfUplinkTotal = 0;
-  if (bossRound) {
-    const officialSum: Record<number, number> = {};
-    for (const h of bossRound.bossOfficial) {
-      if (h.damage > 0) officialSum[h.seat] = (officialSum[h.seat] ?? 0) + h.damage;
-    }
-    const uplinkSum: Record<number, number> = {};
-    const envUplinkSum: Record<number, number> = {};
-    const positiveUplinkCount: Record<number, number> = {};
-    for (const h of bossRound.bossUplinkRows) {
-      if (h.damage <= 0) continue;
-      uplinkSum[h.seat] = (uplinkSum[h.seat] ?? 0) + h.damage;
-      if (h.identifier < 0 || h.charId === '__env__') {
-        envUplinkSum[h.seat] = (envUplinkSum[h.seat] ?? 0) + h.damage;
-      } else {
-        positiveUplinkCount[h.seat] = (positiveUplinkCount[h.seat] ?? 0) + 1;
-      }
-    }
-    const mergedOpRows = mergeProtocolBossOperatorRows({
-      officialHits: bossRound.bossOfficial,
-      uplinkHits: bossRound.bossUplinkRows,
-      bossHp: bossRound.bossHp,
-      normalizeName: raw => normalizeOperatorName(raw) || raw,
-      resolveOwner: () => undefined,
-      selfSeat,
-    });
-    const mergedOpSum: Record<number, number> = {};
-    for (const op of mergedOpRows) {
-      if (op.damage > 0) mergedOpSum[op.seat] = (mergedOpSum[op.seat] ?? 0) + op.damage;
-    }
-    for (const s of seats) {
-      const serverDmg = bossRound.bossDamage[s] ?? 0;
-      const up = Math.max(bossRound.bossUplink[s] ?? 0, uplinkSum[s] ?? 0);
-      const off = officialSum[s] ?? 0;
-      const seatMerged = (mergedOpSum[s] ?? 0) + ((positiveUplinkCount[s] ?? 0) > 0 ? (envUplinkSum[s] ?? 0) : 0);
-      const observedBest = Math.max(off, up, seatMerged);
-      if (s === selfSeat && up > 0) selfUplinkTotal = up;
-      if (hasServerTotals && serverDmg > 0) {
-        dmgBySeat[s] = serverDmg;
-        sourceBySeat[s] = 'server';
-      } else if (observedBest > 0) {
-        dmgBySeat[s] = observedBest;
-        sourceBySeat[s] = (up > 0 && (up >= off || seatMerged > off))
-          ? 'uplink'
-          : off > 0
-            ? 'top3'
-            : 'uplink';
-      } else {
-        sourceBySeat[s] = 'none';
-      }
-    }
-    const knownTotal = seats.reduce((sum, s) => sum + (dmgBySeat[s] ?? 0), 0);
-    const bossHpRaw = bossRound.bossHp ?? bossPool?.maxHp ?? bossPool?.hp ?? null;
-    let estMaxHp = (bossRound.bossHp && bossRound.bossHp > 0 ? bossRound.bossHp : null)
-      ?? (bossPool?.maxHp && bossPool.maxHp > 0 ? bossPool.maxHp : null);
-    if (!estMaxHp) {
-      for (const s of seats) {
-        const d = dmgBySeat[s] ?? 0;
-        const pct = bossRound.bossPercent[s] ?? 0;
-        if (d > 0 && pct > 0) {
-          estMaxHp = Math.round((d * 100) / pct);
-          break;
-        }
-      }
-    }
-    if (!estMaxHp && bossHpRaw !== null) {
-      estMaxHp = bossHpRaw + knownTotal;
-    }
-    if (estMaxHp && estMaxHp > 0) {
-      for (const s of seats) {
-        if (sourceBySeat[s] === 'server') continue;
-        if (elimRoundFor(s) !== undefined && (dmgBySeat[s] ?? 0) <= 0) continue;
-        const pct = bossRound.bossPercent[s] ?? 0;
-        if (pct > 0) {
-          const est = Math.round((estMaxHp * pct) / 100);
-          if (est > (dmgBySeat[s] ?? 0)) {
-            dmgBySeat[s] = est;
-            sourceBySeat[s] = 'milestone';
-          }
-        }
-      }
-    }
-  }
-  const bossMaxHp = (bossRound?.bossHp && bossRound.bossHp > 0 ? bossRound.bossHp : null)
-    ?? (bossPool?.maxHp && bossPool.maxHp > 0 ? bossPool.maxHp : null)
-    ?? (bossPool?.hp !== undefined && bossPool.hp !== null ? Math.max(bossPool.hp, 0) : null);
-  const teamTotal = seats.reduce((sum, s) => sum + (dmgBySeat[s] ?? 0), 0);
-  const isDeadSeat = (s: number) => elimRoundFor(s) !== undefined && (dmgBySeat[s] ?? 0) <= 0;
-  const ranked = [...seats].sort((a, b) =>
-    Number(isDeadSeat(a)) - Number(isDeadSeat(b))
-    || (dmgBySeat[b] ?? 0) - (dmgBySeat[a] ?? 0)
-    || a - b,
-  );
-  const rows: BossTeamRow[] = ranked.map((seat, idx) => {
-    const damage = dmgBySeat[seat] ?? 0;
-    const elimRound = elimRoundFor(seat);
-    const eliminated = elimRound !== undefined && damage <= 0;
-    const pctFallback = eliminated ? undefined : bossRound?.bossPercent[seat];
-    const sharePct = eliminated ? 0 : (teamTotal > 0 ? (damage * 100) / teamTotal : (pctFallback ?? 0));
-    const bossHpPct = eliminated
-      ? null
-      : bossMaxHp && bossMaxHp > 0 && damage > 0
-        ? Math.min(100, (damage * 100) / bossMaxHp)
-        : (pctFallback ?? null);
-    const dps = !eliminated && damage > 0 && bossElapsedSec && bossElapsedSec > 0 ? damage / bossElapsedSec : null;
+  const rows: BossTeamRow[] = rankedSeats.map((s, idx) => {
+    const dps = !s.eliminated && s.effectiveDamage > 0 && bossElapsedSec && bossElapsedSec > 0
+      ? s.effectiveDamage / bossElapsedSec
+      : null;
     return {
       rank: idx + 1,
-      seat,
-      label: parsed ? seatLabel(seat, parsed) : `${seat}P`,
-      isSelf: seat === selfSeat,
-      damage,
+      seat: s.seat,
+      label: parsed ? seatLabel(s.seat, parsed) : `${s.seat}P`,
+      isSelf: s.isSelf,
+      damage: s.effectiveDamage,
       dps,
-      sharePct,
-      bossHpPct,
-      sourceKind: eliminated ? 'none' : (sourceBySeat[seat] ?? 'none'),
-      eliminated,
-      elimRound,
+      sharePct: s.teamSharePct,
+      bossHpPct: s.bossHpPct,
+      flooredBossHpPct: s.flooredBossHpPct,
+      displayPct: s.displayPct,
+      isLowerBound: s.isLowerBound,
+      sourceKind: s.sourceKind,
+      residualKind: s.residualKind,
+      residualValue: s.residualValue,
+      eliminated: s.eliminated,
+      elimRound: s.elimRound,
     };
   });
+
+  const bossMaxHp = attr.bossMaxHp;
+  const teamTotal = attr.teamTotalDamage;
   const teamDps = teamTotal > 0 && bossElapsedSec && bossElapsedSec > 0 ? teamTotal / bossElapsedSec : null;
-  const hasRealBossHp = Boolean(defeated || hasServerTotals || (bossPool && parsed?.telemetry?.coverage && parsed.telemetry.coverage !== 'protocol'));
-  const bossHp = defeated
+  const bossHp = attr.defeated
     ? 0
-    : hasServerTotals && bossMaxHp !== null
-      ? Math.max(0, bossMaxHp - teamTotal)
-      : hasRealBossHp
-        ? (bossPool?.hp ?? bossMaxHp)
-        : bossMaxHp;
-  const hpPct = defeated
-    ? 0
-    : hasRealBossHp && bossHp !== null && bossMaxHp && bossMaxHp > 0
-      ? Math.max(0, Math.min(100, Math.round((bossHp * 100) / bossMaxHp)))
-      : null;
+    : attr.hasAuthoritativeBossHp
+      ? attr.bossRemainHp
+      : bossMaxHp;
+  const hpPct = attr.bossRemainPct;
   const observedPct = bossMaxHp && bossMaxHp > 0 && teamTotal > 0
     ? Math.min(100, Math.round((teamTotal * 100) / bossMaxHp))
     : 0;
-  const estRemainPct = defeated
+  const estRemainPct = attr.defeated
     ? 0
     : hpPct !== null
       ? hpPct
@@ -316,7 +230,8 @@ export function buildHudBossTeamData({
         : null;
   const previewBoss = parsed?.preview.find(p => p.boss && (!bossRound || p.round === bossRound.number))
     ?? parsed?.preview.find(p => p.boss);
-  const bossEnemyId = bossPool?.enemyId || bossLeader?.id || previewBoss?.id || '';
+  const validPoolEnemyId = bossPool?.enemyId && /^enemy_/i.test(bossPool.enemyId) ? bossPool.enemyId : '';
+  const bossEnemyId = validPoolEnemyId || bossLeader?.id || previewBoss?.id || bossPool?.enemyId || '';
   const poolBossName = bossPool?.name && bossPool.name !== '本局首领' && bossPool.name !== '首领单位'
     ? bossPool.name
     : '';
@@ -333,9 +248,12 @@ export function buildHudBossTeamData({
     hpPct,
     observedPct,
     estRemainPct,
-    defeated,
-    hasServerTotals,
-    selfUplinkTotal,
+    defeated: attr.defeated,
+    hasServerTotals: attr.hasServerTotals,
+    selfUplinkTotal: attr.selfUplinkTotal,
+    countdownSec: attr.countdownSec,
+    unattributedHp: attr.unattributedHp,
+    halfFieldSummary: attr.halfFieldSummary as BossHalfFieldSummary | null,
     bossEnemyId,
     bossName,
   };
@@ -425,7 +343,7 @@ export function buildHudLeakData({
       label: seatLabel(seat, parsed),
       isSelf: seat === selfSeat,
       hp: parsed.hp[seat],
-      shopLevel: parsed.lineups[seat]?.shopLevel ?? null,
+      shopLevel: Math.max(parsed.lineups[seat]?.shopLevel ?? 0, parsed.shopLevels?.[seat] ?? 0) || null,
       elimRound: parsed.eliminated[seat],
       eliminated: parsed.eliminated[seat] !== undefined,
       leaked: leakedMap[seat],
@@ -584,17 +502,19 @@ export function buildHudMiniSummary({
         shrink: true,
       });
     } else {
-      const activeSeatRow = bossTeamData.rows.find(r => !r.eliminated && r.isSelf && (r.damage > 0 || r.sharePct > 0))
-        ?? bossTeamData.rows.find(r => !r.eliminated && (r.damage > 0 || r.sharePct > 0));
+      const activeSeatRow = bossTeamData.rows.find(r => !r.eliminated && r.isSelf && (r.damage > 0 || r.displayPct > 0))
+        ?? bossTeamData.rows.find(r => !r.eliminated && (r.damage > 0 || r.displayPct > 0));
       if (activeSeatRow) {
-        let pctVal = Number.isFinite(activeSeatRow.sharePct) ? activeSeatRow.sharePct : 0;
-        if (pctVal <= 0 && activeSeatRow.damage > 0 && totalDmg > 0) {
-          pctVal = (activeSeatRow.damage * 100) / totalDmg;
-        }
+        const flooredPct = Number.isFinite(activeSeatRow.displayPct)
+          ? Math.max(0, Math.min(100, Math.floor(activeSeatRow.displayPct)))
+          : (computeFlooredBossHpPct(activeSeatRow.damage, bossTeamData.bossMaxHp) ?? 0);
+        const pctSuffix = activeSeatRow.damage > 0 || flooredPct > 0
+          ? `(${activeSeatRow.isLowerBound ? '≥' : ''}${flooredPct}%)`
+          : undefined;
         segments.push({
           key: 'self',
           value: `#${activeSeatRow.rank} ${activeSeatRow.label}`,
-          suffix: formatShareSuffix(pctVal),
+          suffix: pctSuffix,
           tone: 'gold',
           shrink: true,
         });
@@ -951,189 +871,6 @@ export function buildHudWavePlan(params: {
   return { enrichedWaves, displayRows, isEndgameExpanded: false };
 }
 
-export interface RawOfficialOpHit {
-  seat: number;
-  identifier: number;
-  charId?: string;
-  operatorName?: string;
-  damage: number;
-}
-
-export function mergeProtocolBossOperatorRows(params: {
-  officialHits: RawOfficialOpHit[];
-  uplinkHits: RawOfficialOpHit[];
-  bossHp: number | null;
-  normalizeName: (raw: string) => string;
-  resolveOwner: (seat: number) => string | undefined;
-  selfSeat: number | null;
-}): Array<{
-  key: string;
-  seat: number;
-  identifier: number;
-  charId: string;
-  name: string;
-  owner?: string;
-  isSelf: boolean;
-  damage: number;
-  dps: null;
-  share: number;
-  bossHpPct: number | null;
-}> {
-  const { officialHits, uplinkHits, bossHp, normalizeName, resolveOwner, selfSeat } = params;
-  const merged: Array<{
-    key: string;
-    seat: number;
-    identifier: number;
-    charId: string;
-    name: string;
-    damage: number;
-  }> = [];
-
-  const isEnvHit = (h: RawOfficialOpHit) =>
-    h.identifier < 0
-    || h.charId === '__env__'
-    || h.operatorName === '灼燃/策略效果'
-    || h.operatorName === '非单卡/同步伤害';
-
-  const sortedOfficial = [...officialHits]
-    .filter(h => h.damage > 0 && !isEnvHit(h))
-    .sort((a, b) => b.damage - a.damage);
-  sortedOfficial.forEach((h, idx) => {
-    const rawName = h.operatorName || `干员 #${h.identifier}`;
-    const name = normalizeName(rawName) || rawName;
-    merged.push({
-      key: `official:${idx}:${h.seat}:${h.identifier}`,
-      seat: h.seat,
-      identifier: h.identifier,
-      charId: h.charId || '',
-      name,
-      damage: h.damage,
-    });
-  });
-
-  // 按棋盘实例粒度聚合上行伤害（h.identifier 为 instId；officialHits.identifier 为 chessId 模板编号，严禁跨命名空间判等）。
-  // attacker < 0 / __env__ 既可能是本地场地策略伤，也可能是异侧分场队友整队同步扣血，绝不进入单卡排行（仍计入 4 人总伤）。
-  const officialCount = merged.length;
-  const isSlotPlaceholder = (s: string) => /^干员\s*#/.test(s);
-  const isUnresolvedPlaceholder = (s: string) =>
-    isSlotPlaceholder(s) || /^自选外援（\d+本#\d+）$/.test(s) || /^chess_char_\d+_diy\d+/i.test(s);
-  const uplinkAgg = new Map<string, { seat: number; identifier: number; charId: string; name: string; damage: number }>();
-  for (const h of uplinkHits) {
-    if (h.damage <= 0 || isEnvHit(h)) continue;
-    const rawName = h.operatorName || `干员 #${h.identifier}`;
-    const name = normalizeName(rawName) || rawName;
-    const charId = h.charId || '';
-    const aggKey = h.identifier > 0
-      ? `${h.seat}:inst:${h.identifier}`
-      : `${h.seat}:char:${charId || name}`;
-    const prev = uplinkAgg.get(aggKey);
-    if (!prev) {
-      uplinkAgg.set(aggKey, {
-        seat: h.seat,
-        identifier: h.identifier,
-        charId,
-        name,
-        damage: h.damage,
-      });
-    } else {
-      prev.damage += h.damage;
-      if (!prev.charId && charId) prev.charId = charId;
-      if (isSlotPlaceholder(prev.name) && !isSlotPlaceholder(name)) prev.name = name;
-    }
-  }
-
-  const stripQuoteChars = (s: string) => s.replace(/[“”"]/g, '');
-  const sortedUplink = [...uplinkAgg.entries()].sort((a, b) => b[1].damage - a[1].damage);
-  const consumedOfficialIdx = new Set<number>();
-  const matchedUplinkIdx = new Set<number>();
-
-  // Pass 1: 精确按 charId 或非占位名称对齐官方前 3，防止未解析占位行抢占已具名干员的槽位
-  for (let uIdx = 0; uIdx < sortedUplink.length; uIdx++) {
-    const [, up] = sortedUplink[uIdx];
-    const dupIdx = merged.findIndex((m, idx) => {
-      if (idx >= officialCount || consumedOfficialIdx.has(idx)) return false;
-      if (m.seat !== up.seat) return false;
-      if (up.charId && m.charId) return m.charId === up.charId;
-      return !isSlotPlaceholder(m.name) && !isSlotPlaceholder(up.name) && stripQuoteChars(m.name) === stripQuoteChars(up.name);
-    });
-    if (dupIdx >= 0) {
-      consumedOfficialIdx.add(dupIdx);
-      matchedUplinkIdx.add(uIdx);
-      if (up.damage > merged[dupIdx].damage) {
-        merged[dupIdx].damage = up.damage;
-      }
-    }
-  }
-
-  // Pass 2: 仅对缺少 charId 且为未解析占位名的上行行做兜底去重，避免同席位双计且绝不误并具名不同干员
-  const officialCountBySeat = new Map<number, number>();
-  for (let idx = 0; idx < officialCount; idx++) {
-    const m = merged[idx];
-    officialCountBySeat.set(m.seat, (officialCountBySeat.get(m.seat) ?? 0) + 1);
-  }
-  for (let uIdx = 0; uIdx < sortedUplink.length; uIdx++) {
-    if (matchedUplinkIdx.has(uIdx)) continue;
-    const [aggKey, up] = sortedUplink[uIdx];
-    let dupIdx = -1;
-    if (!up.charId && isUnresolvedPlaceholder(up.name)) {
-      const unconsumedOnSeat: number[] = [];
-      for (let idx = 0; idx < officialCount; idx++) {
-        if (consumedOfficialIdx.has(idx)) continue;
-        const m = merged[idx];
-        if (m.seat !== up.seat) continue;
-        unconsumedOnSeat.push(idx);
-      }
-      if (unconsumedOnSeat.length > 0) {
-        const closeMatch = unconsumedOnSeat.find(idx =>
-          Math.abs(up.damage - merged[idx].damage) <= Math.max(1000, merged[idx].damage * 0.05),
-        );
-        if (closeMatch !== undefined) {
-          dupIdx = closeMatch;
-        } else if (
-          officialCountBySeat.get(up.seat) === 1
-          && unconsumedOnSeat.length === 1
-          && up.damage >= merged[unconsumedOnSeat[0]].damage * 0.5
-        ) {
-          dupIdx = unconsumedOnSeat[0];
-        }
-      }
-    }
-    if (dupIdx >= 0) {
-      consumedOfficialIdx.add(dupIdx);
-      if (up.damage > merged[dupIdx].damage) {
-        merged[dupIdx].damage = up.damage;
-      }
-      continue;
-    }
-    merged.push({
-      key: `uplink:${aggKey}`,
-      seat: up.seat,
-      identifier: up.identifier,
-      charId: up.charId,
-      name: up.name,
-      damage: up.damage,
-    });
-  }
-
-  merged.sort((a, b) => b.damage - a.damage);
-  const total = merged.reduce((s, r) => s + r.damage, 0);
-  const refHp = bossHp && bossHp > 0 ? bossHp : null;
-
-  return merged.map(r => ({
-    key: r.key,
-    seat: r.seat,
-    identifier: r.identifier,
-    charId: r.charId,
-    name: r.name,
-    owner: resolveOwner(r.seat),
-    isSelf: selfSeat !== null && r.seat === selfSeat,
-    damage: r.damage,
-    dps: null,
-    share: total > 0 ? r.damage / total : 0,
-    bossHpPct: refHp ? Math.min(100, (r.damage * 100) / refHp) : null,
-  }));
-}
-
 export function isHudPointInsideRect(
   clientX: number,
   clientY: number,
@@ -1247,6 +984,12 @@ export interface HudCompanionSeatRow {
   damage: number;
   damageText: string;
   sharePct: number;
+  bossHpPct?: number | null;
+  below20Pct?: boolean;
+  isLowerBound?: boolean;
+  residualKind?: 'exact' | 'cap' | null;
+  residualValue?: number | null;
+  capBossHpPct?: number | null;
   dps: number | null;
   bossBelowThreshold?: boolean;
   color: string;
@@ -1364,15 +1107,19 @@ function countPopulatedMultiSeats(parsed: BattleReport): number {
 }
 
 /**
- * 根据对局逐回合漏怪真值推导某席位当前连续零漏防（连胜）回合数：
- * - 历史已结束回合零漏 +1，漏怪归零；
- * - 当前回合战斗中一旦产生漏怪立刻归零，未漏则待本回合战斗结算（leaksStatus=reported / 进入联防或结算）后 +1。
+ * 优先直读服务端官方实时连胜 `parsed.streaks[seat]`；
+ * 仅在历史旧战报缺失 `streaks` 字段时，回退逐回合漏怪真值推导当前连续零漏防回合数。
  */
 export function computeSeatWinStreak(parsed: BattleReport | null | undefined, seat: number): number {
-  if (!parsed || parsed.rounds.length === 0) return 0;
+  if (!parsed) return 0;
   const elimRound = parsed.eliminated[seat];
   const hpRaw = parsed.hp[seat];
   if (elimRound !== undefined || (hpRaw !== undefined && hpRaw <= 0)) return 0;
+  const officialStreak = parsed.streaks?.[seat];
+  if (typeof officialStreak === 'number' && Number.isFinite(officialStreak) && officialStreak >= 0) {
+    return Math.trunc(officialStreak);
+  }
+  if (parsed.rounds.length === 0) return 0;
   const currentNo = parsed.current ?? parsed.rounds.at(-1)?.number ?? 0;
   const livePhase = (parsed.livePhase ?? '').toLowerCase();
   const sorted = [...parsed.rounds].sort((a, b) => a.number - b.number);
@@ -1628,13 +1375,24 @@ export function buildHudCompanionOverlayData({
       }
     }
     const damage = bossRow?.damage ?? 0;
-    const bossBelowThreshold = isBossSeatBelowThreshold({
-      ko,
-      damage,
-      teamTotal: bossTeamData.teamTotal,
-      bossStatus: bossRound?.bossStatus,
-      isBossActive: isBossPhase && (bossTeamData.teamTotal > 0 || bossRound?.bossStatus === 'combat' || livePhase === 'boss'),
-    });
+    const displayPct = bossRow?.displayPct ?? 0;
+    const bossHpPct = bossRow?.flooredBossHpPct ?? null;
+    const residualKind = bossRow?.residualKind ?? null;
+    const residualValue = bossRow?.residualValue ?? null;
+    const hasResidualCap = !ko && residualKind === 'cap' && residualValue !== null && residualValue > 0;
+    const capBossHpPct = hasResidualCap
+      ? computeFlooredBossHpPct(residualValue, bossTeamData.bossMaxHp)
+      : null;
+    const below20Pct = !ko && !hasResidualCap && damage > 0 && displayPct > 0 && displayPct < 20;
+    const bossBelowThreshold = hasResidualCap
+      ? false
+      : isBossSeatBelowThreshold({
+          ko,
+          damage,
+          teamTotal: bossTeamData.teamTotal,
+          bossStatus: bossRound?.bossStatus,
+          isBossActive: isBossPhase && (bossTeamData.teamTotal > 0 || bossRound?.bossStatus === 'combat' || livePhase === 'boss'),
+        });
     return {
       seat,
       label: card?.label || seatLabel(seat, parsed),
@@ -1642,7 +1400,7 @@ export function buildHudCompanionOverlayData({
       hp,
       ko,
       elimRound: parsed.eliminated[seat],
-      shopLevel: lineup?.shopLevel ?? card?.shopLevel ?? null,
+      shopLevel: Math.max(lineup?.shopLevel ?? 0, parsed.shopLevels?.[seat] ?? 0, card?.shopLevel ?? 0) || null,
       winStreak,
       strategist: compactStrategist(lineup?.strategist),
       deployedCount,
@@ -1658,7 +1416,13 @@ export function buildHudCompanionOverlayData({
       escaped: card?.escaped ?? 0,
       damage,
       damageText: formatHudCnNumber(damage),
-      sharePct: bossRow?.sharePct ?? 0,
+      sharePct: displayPct,
+      bossHpPct,
+      below20Pct,
+      isLowerBound: bossRow?.isLowerBound ?? false,
+      residualKind,
+      residualValue,
+      capBossHpPct,
       dps: bossRow?.dps ?? null,
       bossBelowThreshold,
       color: resolveSeatChartColor(palette, seat, seat === selfSeat),

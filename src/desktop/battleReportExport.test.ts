@@ -116,8 +116,8 @@ test('Boss shares use team damage, not boss HP, and never double count independe
   assert.deepEqual(r.bosses[0].seats.map(s => s.shareText), ['45%', '25%', '20%', '10%']);
   assert.equal(r.bosses[0].inferred, true);
   assert.equal(exportCount(r.bosses[1].total), '500');
-  assert.equal(r.bosses[1].seats[1].share, 100);
-  assert.equal(r.bosses[1].seats[1].shareText, '100%');
+  assert.equal(r.bosses[1].seats[1].share, null, 'Partial Boss round without server totals must not fabricate 100% local team share');
+  assert.equal(r.bosses[1].seats[1].shareText, '—');
   assert.equal(r.bosses[1].seats[1].lowerBound, true);
   assert.equal(exportCount(r.players[1].boss), '3,000');
   assert.equal(r.hasPartial, true);
@@ -430,10 +430,10 @@ test('export retains 10-operator deployedTotal (+N badge), splits Boss HP labels
   // +2 overflow badge for 10 deployed operators
   assert.match(html, /<span class="op-overflow" title="另有 2 名在场干员（共 10 人）">\+2<\/span>/);
 
-  // Boss HP bar: 15.5% (>=10%) splits name & pct; 6.5% (4.5%..10%) shows compact pct; 2.0% (<4.5%) omits text
-  assert.match(html, /<span class="seg-name">二十四字符超级无敌战术指挥官二号玩家测试<\/span><b class="seg-pct">15\.5%<\/b>/);
-  assert.match(html, /<em class="is-compact" style="color:[^"]+"><b class="seg-pct">6\.5%<\/b><\/em>/);
-  assert.doesNotMatch(html, />2\.0%<\/b>/);
+  // Boss HP bar: 15% (>=10%) splits name & pct; 6% (4.5%..10%) shows compact pct; 2% (<4.5%) omits text (strict downward integer floor)
+  assert.match(html, /<span class="seg-name">二十四字符超级无敌战术指挥官二号玩家测试<\/span><b class="seg-pct">15%<\/b>/);
+  assert.match(html, /<em class="is-compact" style="color:[^"]+"><b class="seg-pct">6%<\/b><\/em>/);
+  assert.doesNotMatch(html, />2%<\/b>/);
 
   // Protocol swatch-help / swatch-leak strictly match SVG chart.blue / chart.crimson
   assert.ok(html.includes(`<i class="swatch-leak" style="background:${protocolPalette.crimson}"></i>`));
@@ -454,9 +454,9 @@ test('R3-Fix-1: partial boss_damage fills missing seat lowerBound with player ni
   const r = summary({
     capture: { self: 1 },
     players: {
-      1: '乌尔比福的安水',
+      1: '测试博士',
       2: '三十六字符超级无敌战术指挥官二号玩家终极测试昵称超长截断验收',
-      3: '冰凌',
+      3: '三号队员',
       4: '四号队员',
     },
     battle_config: { boss_id: 'boss_1' },
@@ -501,10 +501,10 @@ test('R3-Fix-1: partial boss_damage fills missing seat lowerBound with player ni
   assert.equal(r.telemetryOperators[1].activeDpsText, '1.4万/s');
 
   const html = renderBattleReportHtml(r, css, STRONGHOLD_REPORT_BRAND);
-  // P1-3 & P1-5: Unified 万 units in Section 02 header & seat legend + real nicknames + zero missing tracks
-  assert.match(html, /全队总伤 <strong>2,007\.5万<\/strong>/);
-  assert.match(html, /1号 · 乌尔比福的安水/);
-  assert.match(html, /3号 · 冰凌/);
+  // P1-3 & P1-5: Unified 万 units in Section 02 header (labeled 已观测输出 when partial) & seat legend + real nicknames + zero missing tracks
+  assert.match(html, /已观测输出 <strong>≥?2,007\.5万<\/strong>/);
+  assert.match(html, /1号 · 测试博士/);
+  assert.match(html, /3号 · 三号队员/);
   assert.match(html, /<strong>858\.8万<\/strong>/);
   assert.match(html, /<strong>≥242\.7万<\/strong>/);
   assert.doesNotMatch(html, /class="track missing"/);
@@ -527,7 +527,7 @@ test('R4A-P0-1 / P1-6a / P2-5a: export Boss operator share matches full team den
   const r = summary({
     capture: { self: 1 },
     battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
-    players: { 1: '乌尔比福的安水', 2: '阵亡二号', 3: '冰凌', 4: '四号队员' },
+    players: { 1: '测试博士', 2: '阵亡二号', 3: '三号队员', 4: '四号队员' },
     eliminated: { 2: 10, 4: 12 },
     rounds: {
       9: {
@@ -581,7 +581,7 @@ test('R4A-P0-1 / P1-6a / P2-5a: export Boss operator share matches full team den
   const bossCase = summary({
     capture: { self: 1 },
     battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
-    players: { 1: '乌尔比福的安水', 2: '阵亡二号', 3: '冰凌', 4: '四号队员' },
+    players: { 1: '测试博士', 2: '阵亡二号', 3: '三号队员', 4: '四号队员' },
     eliminated: { 2: 10 },
     rounds: {
       9: { phase: 'settle', leaks_status: 'reported', leaks: { 1: 0, 2: 0, 3: 0, 4: 0 }, self_leaks: 0, assists_status: 'skipped' },
@@ -654,7 +654,7 @@ test('R5A-P0-4: export operator shares normalize by operator damage sum excludin
   const rawWithEnv = {
     capture: { match: 51, round: 14, self: 1 },
     battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
-    players: { 1: '乌尔比福的安水', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
+    players: { 1: '测试博士', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
     rounds: {
       14: {
         phase: 'boss',
@@ -715,7 +715,7 @@ test('R5A-P0-5: all-players-leaked rounds with uncovered_status=reported and emp
   const raw = {
     capture: { match: 52, round: 7, self: 1 },
     battle_config: { mode_id: 'mode_multi_abyss' },
-    players: { 1: '乌尔比福的安水', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
+    players: { 1: '测试博士', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
     rounds: {
       4: {
         phase: 'settle',
@@ -774,7 +774,7 @@ test('R5A-P1-4 / P2-4 / P0-2: Boss legend drops horizontal track column for wide
   const r = summary({
     capture: { self: 1 },
     battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
-    players: { 1: '乌尔比福的安水测试十二字', 2: '常规中文玩家昵称八字', 3: '冰凌', 4: '四号队员' },
+    players: { 1: '测试博士测试十二字', 2: '常规中文玩家昵称八字', 3: '三号队员', 4: '四号队员' },
     rounds: {
       14: {
         phase: 'boss',
@@ -995,4 +995,162 @@ test('MiSans webfont slices use calibrated 100..1000 fvar + avar curve without l
   assert.equal(fv.readInt32BE(axesOff + 4) / 65536, 100);
   assert.equal(fv.readInt32BE(axesOff + 8) / 65536, 400);
   assert.equal(fv.readInt32BE(axesOff + 12) / 65536, 1000);
+});
+
+test('Phase 1 & 2 export parity: offline HTML matches live BossDamage 100% on 2v2 half-field attribution, unattributed .seg-rem stripe, floored % and shop_levels', () => {
+  // Case A: 4-alive R14 defeated without server totals -> Group 2 [3,2] 916.4万, Group 1 [4,1] 1,712.2万, 11.1% unattributed stripe
+  const raw4Alive = {
+    capture: { match: 880, round: 14, self: 3 },
+    players: { 1: '异侧一', 2: '同场二', 3: '本机三', 4: '异侧四' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    defeated_boss_rounds: [14],
+    shop_levels: { 1: 5, 2: 5, 3: 6, 4: 5 },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 26_285_500,
+        boss_live_hp: 0,
+        boss_dealt_hp: 26_285_500,
+        boss_plan: {
+          id: 'boss_1',
+          group_sizes: [
+            { group: 1, players: 2, seats: [4, 1] },
+            { group: 2, players: 2, seats: [3, 2] },
+          ],
+        },
+        boss_group_coverage: { 1: 0, 2: 1.0 },
+        boss_uplink: { 2: 5_543_100, 3: 3_620_700 },
+        boss_official: [
+          { player: 4, identifier: 101, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 14_191_000 },
+        ],
+      },
+    },
+  };
+  const parsed4 = readBattleReport(raw4Alive);
+  const sum4 = summarizeBattleReport(entry, parsed4, false, date);
+  const exportHtml4 = renderBattleReportHtml(sum4, css);
+  const liveHtml4 = renderToStaticMarkup(createElement(BossDamage, {
+    report: parsed4, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
+  }));
+
+  // Shop levels backfilled on players even without lineups
+  assert.equal(sum4.players.find(p => p.seat === 3)?.shopLevel, 6);
+  assert.equal(sum4.players.find(p => p.seat === 1)?.shopLevel, 5);
+
+  // Partial non-server totals must NOT fabricate misleading local team share
+  const boss4 = sum4.bosses[0];
+  assert.equal(boss4.unattributedHp, 2_930_700);
+  assert.equal(boss4.seats[2].share, null);
+  assert.equal(boss4.seats[2].shareText, '血13%');
+  assert.equal(boss4.seats[1].shareText, '血21%');
+  assert.equal(boss4.seats[3].shareText, '血≥53%');
+  assert.equal(boss4.seats[0].residualKind, 'cap');
+  assert.equal(boss4.seats[0].shareText, '异侧余血上限');
+
+  // Both live BossDamage and offline HTML export render identical header, unattributed stripe, cap, >= lower bound, and half-field note
+  for (const doc of [liveHtml4, exportHtml4]) {
+    assert.match(doc, /已记录 88\.8% · 已击破/);
+    assert.match(doc, /data-kind="unattributed"/);
+    assert.match(doc, /未归因 11\.2%/);
+    assert.match(doc, /≤293\.1万/);
+    assert.match(doc, /同场实测 \(2·3席\) 916\.4万/);
+    assert.match(doc, /异侧合计 \(1·4席\) 1,712\.2万/);
+    assert.match(doc, /≥53%/);
+  }
+  assert.match(exportHtml4, /占 Boss 血量：2号 21% · 3号 13% · 4号 ≥53%/);
+  assert.match(exportHtml4, /<span class="seg-name">异侧四<\/span><b class="seg-pct">≥53%<\/b>/);
+  assert.match(exportHtml4, /class="seg-rem" data-kind="unattributed"/);
+  assert.doesNotMatch(exportHtml4, /100% · 已击破/);
+
+  // Case B: 3-alive R14 -> sole alive Seat 4 gets exact ≈1,712.2万 (65%), unattributed = 0, no unattributed .seg-rem stripe
+  const raw3Alive = {
+    ...raw4Alive,
+    capture: { match: 881, round: 14, self: 3 },
+    eliminated: { 1: 10 },
+  };
+  const parsed3 = readBattleReport(raw3Alive);
+  const sum3 = summarizeBattleReport(entry, parsed3, false, date);
+  const exportHtml3 = renderBattleReportHtml(sum3, css);
+  const liveHtml3 = renderToStaticMarkup(createElement(BossDamage, {
+    report: parsed3, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
+  }));
+
+  assert.equal(sum3.bosses[0].unattributedHp, 0);
+  assert.equal(sum3.bosses[0].allSeatsExact, true);
+  assert.equal(sum3.bosses[0].seats[3].residualKind, 'exact');
+  assert.equal(sum3.bosses[0].seats[3].shareText, '跨场推算 · 血65%');
+
+  for (const doc of [liveHtml3, exportHtml3]) {
+    assert.match(doc, /100% · 已击破/);
+    assert.match(doc, /≈1,712\.2万/);
+    assert.match(doc, /跨场推算 · 血65%/);
+    assert.doesNotMatch(doc, /data-kind="unattributed"/);
+  }
+
+  // Case C: Section 02 & Section 03 operator share parity (41.2%) under coop_boss protocol telemetry + floored mid-fight Boss HP bar (19.9% / 80.1%)
+  const rawShareParity = {
+    capture: { match: 882, round: 14, self: 2 },
+    players: { 1: '异侧一', 2: '本机二', 3: '同场三', 4: '异侧四' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    defeated_boss_rounds: [14],
+    shop_levels: { 2: 6 },
+    lineups: {
+      2: { round: 14, shop_level: 5, deployed: [], bench: [], equips: [], shop_goods: [], squad: [] },
+    },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 26_285_550,
+        boss_live_hp: 0,
+        boss_dealt_hp: 26_285_550,
+        boss_uplink: { 2: 5_543_100, 3: 3_620_700 },
+        boss_official: [
+          { player: 4, identifier: 101, char_id: 'char_4145_belone', operator_name: '贝洛内', damage: 10_841_000 },
+          { player: 4, identifier: 102, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 3_350_000 },
+        ],
+      },
+    },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'protocol_wire',
+      coverage: 'protocol',
+      logic_seconds: 80,
+      team_total_damage: 26_285_550,
+      operators: [
+        { char_id: 'char_4145_belone', name: '贝洛内', seat: 4, on_field: true, total_damage: 10_841_000, active_dps: 135_512, share_ratio: 0.412 },
+        { char_id: 'char_2', name: '本机主C', seat: 2, on_field: true, total_damage: 5_543_100, active_dps: 69_289, share_ratio: 0.211 },
+        { char_id: 'char_3', name: '同场副C', seat: 3, on_field: true, total_damage: 3_620_700, active_dps: 45_259, share_ratio: 0.138 },
+        { char_id: 'char_4064_mlynar', name: '玛恩纳', seat: 4, on_field: true, total_damage: 3_350_000, active_dps: 41_875, share_ratio: 0.127 },
+      ],
+      rounds: {},
+    },
+  };
+  const sumParity = summary(rawShareParity, false);
+  assert.equal(sumParity.players.find(p => p.seat === 2)?.shopLevel, 6, 'export player shopLevel takes max(lineup, shopLevels)');
+  assert.equal(sumParity.bosses[0].operators[0].shareText, '41.2%');
+  assert.equal(sumParity.telemetryOperators[0].shareText, '41.2%');
+  assert.equal(sumParity.telemetryCoopBossFullDenom, true);
+  const htmlParity = renderBattleReportHtml(sumParity, css);
+  assert.match(htmlParity, /联机首领战按全队实削血量折算占比/);
+  assert.match(htmlParity, /<span class="seg-name">异侧四<\/span><b class="seg-pct">≥53%<\/b>/);
+
+  // Mid-fight Boss HP bar anti-rounding: 19.99% floors strictly to 19.9% & complementary remain is 80.1%
+  const midFloorSum = summary({
+    capture: { match: 883, round: 14, self: 1 },
+    players: { 1: '一号', 2: '二号', 3: '三号', 4: '四号' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 10_000_000,
+        boss_live_hp: 8_001_000,
+        boss_dealt_hp: 1_999_000,
+        boss_uplink: { 1: 1_999_000 },
+      },
+    },
+  }, true);
+  assert.equal(midFloorSum.bosses[0].hpBar?.headerRightText, '已削血 19.9% · 剩余 80.1%');
+  assert.equal(midFloorSum.bosses[0].hpBar?.remainPctText, '80.1');
 });

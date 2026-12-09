@@ -106,8 +106,14 @@ final class BattleCaptureState {
         final boolean isSelf;
         final int damage;
         final int dps;
-        final double sharePct;
-        BossPlayerRow(int rank, int seat, String name, boolean isSelf, int damage, int dps, double sharePct) {
+        final int sharePct;
+        final int bossHpPct;
+        final boolean isLowerBound;
+        BossPlayerRow(int rank, int seat, String name, boolean isSelf, int damage, int dps, int bossHpPct, int sharePct) {
+            this(rank, seat, name, isSelf, damage, dps, bossHpPct, sharePct, false);
+        }
+        BossPlayerRow(int rank, int seat, String name, boolean isSelf, int damage, int dps, int bossHpPct, int sharePct, boolean isLowerBound) {
+            this.isLowerBound = isLowerBound;
             this.rank = rank;
             this.seat = seat;
             this.name = name;
@@ -115,6 +121,7 @@ final class BattleCaptureState {
             this.damage = damage;
             this.dps = dps;
             this.sharePct = sharePct;
+            this.bossHpPct = bossHpPct;
         }
     }
 
@@ -221,10 +228,32 @@ final class BattleCaptureState {
         final int[] escapedBySeat = new int[5];
         boolean helpSettled = false;
         int selfLeaksRaw = -1;
+        final Set<String> selfEscapes = new HashSet<>(), helpEscapes = new HashSet<>();
+        final Map<String, Integer> escapeOwners = new HashMap<>();
+        final Map<Integer, Integer> killOperators = new HashMap<>();
+        final Map<Integer, int[]> charStatus = new HashMap<>(), charInfo = new HashMap<>();
         final LinkedHashMap<String, Integer> leakedEnemyIds = new LinkedHashMap<>();
         final Set<String> seenHelpKillKeys = new HashSet<>();
     }
 
+    private static final class BossFrames {
+        Integer liveHp, countdown, cleared;
+        long countdownOrder = Long.MIN_VALUE, rankOrder = Long.MIN_VALUE;
+        int maxStepSeq;
+        long liveHpOrder = Long.MIN_VALUE;
+        final Set<Integer> observedStepSeqs = new HashSet<>();
+        final Set<Integer> uplinkSeqs = new HashSet<>();
+        final Set<String> hitFrames = new HashSet<>();
+        final Map<Integer, Set<Integer>> acks = new HashMap<>();
+        final Map<Integer, Integer> uplink = new HashMap<>();
+        List<Integer> official = Collections.emptyList();
+    }
+
+    private static BossFrames bossFrames = new BossFrames();
+    private static final Map<Integer, JSONObject> previousBossReports = new HashMap<>();
+    private static final Map<Boolean, Map<Integer, List<Integer>>> bossGroups = new HashMap<>();
+    private static final Map<Integer, Integer> streakBySeat = new HashMap<>();
+    private static final Map<Integer, Map<Integer, Integer>> positions = new HashMap<>(), pieceIds = new HashMap<>();
     private static volatile boolean running = false;
     private static String status = "idle";
     private static String message = "未开启本机抓包（开启后可自动 Ban 选并实时显示出怪图标、4人漏兜与 Boss DPS）";
@@ -242,6 +271,7 @@ final class BattleCaptureState {
     private static int bossHp = -1;
     private static int bossMaxHp = 0;
     private static boolean bossDefeated;
+    private static final Set<Integer> defeatedBossRounds = new java.util.TreeSet<>();
     private static int bossRoundNumber;
     private static final Map<Integer, Integer> bossMilestonePctBySeat = new HashMap<>();
     private static long bossStartMs = 0;
@@ -315,7 +345,18 @@ final class BattleCaptureState {
         pushToOverlay();
     }
 
+    private static void clearProtocolState() {
+        bossFrames = new BossFrames();
+        previousBossReports.clear();
+        bossGroups.clear();
+        defeatedBossRounds.clear();
+        streakBySeat.clear();
+        positions.clear();
+        pieceIds.clear();
+    }
+
     static synchronized void resetMatch() {
+        clearProtocolState();
         matchSerial = 0;
         currentRound = 0;
         phase = "idle";
@@ -369,6 +410,7 @@ final class BattleCaptureState {
             boolean newSeed = ev.messageId == 300 && ev.stageSeed != 0 && ev.stageSeed != stageSeed;
             boolean openingReset = ev.round == 1 && currentRound > 1 && ("prep".equals(ev.phase) || "special_prep".equals(ev.phase));
             if (newSeed || openingReset) {
+                clearProtocolState();
                 matchSerial = ++lastMatchSerial;
                 currentRound = 0;
                 phase = "loading";
@@ -425,8 +467,12 @@ final class BattleCaptureState {
                 if (matchSerial == 0) matchSerial = ++lastMatchSerial;
             }
 
+            bossGroups.putAll(ev.bossGroups);
             if (ev.round >= 1 && ev.round <= 15) {
-                if ("boss".equals(ev.phase) && ev.round != bossRoundNumber) {
+                boolean bossScene = "boss".equals(ev.phase) || (ev.bossHp > 0 && ("settle".equals(ev.phase) || "end".equals(ev.phase)));
+                if (bossScene && ev.round != bossRoundNumber) {
+                    if (bossRoundNumber > 0) previousBossReports.put(bossRoundNumber, bossReport());
+                    bossFrames = new BossFrames();
                     bossRoundNumber = ev.round;
                     bossDefeated = false;
                     bossMilestonePctBySeat.clear();
@@ -456,7 +502,10 @@ final class BattleCaptureState {
                 int[] counts = new int[5];
                 rec.leakedEnemyIds.clear();
                 for (StrongholdWireDecoder.EscapedEnemy ee : ev.escapedEnemies) {
-                    if (ee.owner >= 1 && ee.owner <= 4) counts[ee.owner]++;
+                    if (ee.owner >= 1 && ee.owner <= 4) {
+                        counts[ee.owner]++;
+                        rec.escapeOwners.put(ee.instanceId + ":" + ee.isToken, ee.owner);
+                    }
                     String eid = resolveEnemyId(ee.enemyId, ee.instanceId, ee.isToken);
                     if (!eid.isEmpty()) {
                         Integer prev = rec.leakedEnemyIds.get(eid);
@@ -484,7 +533,19 @@ final class BattleCaptureState {
             }
             if (ev.anyBossDefeated && ((bossRoundNumber > 0 && (bossRoundNumber < 14
                 || ev.defeatedBossRounds.contains(bossRoundNumber))) || ev.defeatedBossRounds.contains(ev.round))) bossDefeated = true;
-            if (bossDefeated) bossHp = 0;
+            if (bossDefeated) {
+                bossHp = 0;
+                if (bossRoundNumber > 0) defeatedBossRounds.add(bossRoundNumber);
+            }
+        } else if ("step".equals(ev.kind) || "uplink".equals(ev.kind)) {
+            boolean uplink = "uplink".equals(ev.kind);
+            boolean combat = currentRound == bossRoundNumber && "boss".equals(phase);
+            boolean terminal = currentRound == bossRoundNumber && ("settle".equals(phase) || "end".equals(phase));
+            shouldPushOverlay = (combat || (!uplink && terminal)) && applyBossSteps(ev, uplink);
+            if (shouldPushOverlay) bossLastMs = now;
+        } else if ("board_position".equals(ev.kind)) {
+            positions.putAll(ev.positions);
+            updateSeatBonds(ev);
         } else if ("boss_ratio".equals(ev.kind)) {
             for (Map.Entry<Integer, Integer> e : ev.bossMilestonePctBySeat.entrySet())
                 bossMilestonePctBySeat.merge(e.getKey(), e.getValue(), Math::max);
@@ -512,6 +573,25 @@ final class BattleCaptureState {
                 }
             }
             mergeSpawns(ev.spawnPreviews);
+        } else if (currentRound > 0 && ("self_escape".equals(ev.kind) || "help_escape".equals(ev.kind))) {
+            RoundLeakRecord rec = leakRecord(currentRound);
+            StrongholdWireDecoder.EscapedEnemy enemy = ev.escapedEnemies.get(0);
+            String key = enemy.instanceId + ":" + enemy.isToken;
+            if ("self_escape".equals(ev.kind) && "self".equals(phase) && selfSeat > 0 && seatHp(selfSeat) != 0
+                    && rec.selfLeaksRaw < 0 && rec.selfEscapes.add(key)) {
+                rec.leakedBySeat[selfSeat] = rec.selfEscapes.size();
+                rec.escapeOwners.put(key, selfSeat);
+            } else if ("help_escape".equals(ev.kind) && "assist".equals(phase) && !rec.helpSettled && rec.helpEscapes.add(key)) {
+                Integer owner = rec.escapeOwners.get(key);
+                if (owner != null) rec.escapedBySeat[owner]++;
+            }
+        } else if ("self_kill".equals(ev.kind) && "self".equals(phase) && currentRound > 0 && seatHp(selfSeat) != 0) {
+            RoundLeakRecord rec = leakRecord(currentRound);
+            if (rec.selfLeaksRaw < 0) recordKillOperators(rec, ev);
+        } else if ("self_battle_info".equals(ev.kind) && ev.round == currentRound && seatHp(selfSeat) != 0) {
+            RoundLeakRecord rec = leakRecord(currentRound);
+            rec.charInfo.putAll(ev.charInfo);
+            rec.charStatus.putAll(ev.charStatus);
         } else if ("self_finish".equals(ev.kind)) {
             if (ev.round >= 1 && ev.round <= 15 && !ev.fromRejoin) {
                 boolean selfEliminated = selfSeat >= 1 && selfSeat <= 4 && seatHp(selfSeat) == 0;
@@ -520,9 +600,9 @@ final class BattleCaptureState {
                     RoundLeakRecord rec = leakRecord(ev.round);
                     rec.selfLeaksRaw = Math.max(0, ev.selfEscapedCount);
                     int seat = selfSeat >= 1 && selfSeat <= 4 ? selfSeat : 1;
-                    if (rec.selfLeaksRaw > rec.leakedBySeat[seat]) {
-                        rec.leakedBySeat[seat] = rec.selfLeaksRaw;
-                    }
+                    rec.leakedBySeat[seat] = rec.selfLeaksRaw;
+                    recordKillOperators(rec, ev);
+                    rec.charStatus.putAll(ev.charStatus);
                 } else {
                     shouldPushOverlay = false;
                 }
@@ -598,7 +678,90 @@ final class BattleCaptureState {
         } else LanHostServer.onCaptureUpdated();
     }
 
+    private static void recordKillOperators(RoundLeakRecord round, StrongholdWireDecoder.Event ev) {
+        Map<Integer, Integer> ids = pieceIds.get(selfSeat);
+        if (ids == null) return;
+        for (Map.Entry<Integer, Integer> kill : ev.selfKillAttackers.entrySet()) {
+            Integer operator = ids.get(kill.getValue());
+            if (operator != null) round.killOperators.put(kill.getKey(), operator);
+        }
+    }
+
+    private static JSONArray killsByOperator(RoundLeakRecord round) throws org.json.JSONException {
+        Map<String, Integer> counts = new HashMap<>();
+        Map<String, String> names = new HashMap<>();
+        for (int id : round.killOperators.values()) {
+            String cid = StrongholdEnemyCatalog.charIdForIdent(id);
+            if (cid == null || cid.isEmpty()) continue;
+            counts.merge(cid, 1, Integer::sum);
+            names.put(cid, StrongholdEnemyCatalog.nameForIdent(id));
+        }
+        List<String> order = new ArrayList<>(counts.keySet());
+        Collections.sort(order, (a, b) -> {
+            int cmp = Integer.compare(counts.get(b), counts.get(a));
+            return cmp != 0 ? cmp : a.compareTo(b);
+        });
+        JSONArray rows = new JSONArray();
+        for (String cid : order) rows.put(new JSONObject().put("char_id", cid)
+            .put("operator_name", names.get(cid)).put("kills", counts.get(cid)));
+        return rows;
+    }
+
+    private static boolean applyBossSteps(StrongholdWireDecoder.Event ev, boolean uplink) {
+        boolean changed = false;
+        for (StrongholdWireDecoder.Step step : ev.steps) {
+            if (uplink) bossFrames.uplinkSeqs.add(step.seq);
+            else if (step.seq > 0 && step.seq <= 36000) {
+                changed |= bossFrames.observedStepSeqs.add(step.seq);
+                bossFrames.maxStepSeq = Math.max(bossFrames.maxStepSeq, step.seq);
+            }
+            for (int i = 0; i < step.ops.size(); i++) {
+                int op = step.ops.get(i);
+                List<Integer> p = step.params.get(i);
+                long order = ((long)step.seq << 32) + i;
+                if (uplink) {
+                    if (op != 3 || p.size() != 4) continue;
+                    int damage = p.get(0), seat = p.get(3);
+                    if (seat >= 1 && seat <= 4 && damage > 0 && damage < 20000000
+                            && bossFrames.hitFrames.add(step.seq + ":" + ev.seat + ":" + i + ":" + p)) {
+                        bossFrames.uplink.merge(seat, damage, Integer::sum);
+                        changed = true;
+                    }
+                } else if (op == 8 && p.size() >= 2) {
+                    int hp = p.get(0), group = p.get(1);
+                    if (order >= bossFrames.liveHpOrder && hp >= 0 && (bossMaxHp <= 0 || hp <= bossMaxHp)) {
+                        bossFrames.liveHpOrder = order;
+                        if (hp == 0) {
+                            bossDefeated = true;
+                            defeatedBossRounds.add(bossRoundNumber);
+                        }
+                        bossFrames.liveHp = defeatedBossRounds.contains(bossRoundNumber) ? 0 : hp;
+                        changed = true;
+                    }
+                    if (group == 1 || group == 2) {
+                        Set<Integer> acked = bossFrames.acks.computeIfAbsent(group, k -> new HashSet<>());
+                        for (int j = 2; j < p.size(); j++) if (p.get(j) >= 0) acked.add(p.get(j));
+                    }
+                } else if (op == 9 && p.size() >= 2 && order > bossFrames.countdownOrder) {
+                    bossFrames.countdown = Math.max(0, p.get(0));
+                    bossFrames.cleared = Math.max(0, p.get(1));
+                    bossFrames.countdownOrder = order;
+                    changed = true;
+                } else if (op == 20 && !p.isEmpty() && p.size() % 3 == 0 && order > bossFrames.rankOrder) {
+                    bossFrames.official = p;
+                    bossFrames.rankOrder = order;
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
     private static boolean updateShopLevels(StrongholdWireDecoder.Event ev) {
+        positions.putAll(ev.positions);
+        pieceIds.putAll(ev.pieceIds);
+        for (Map.Entry<Integer, Integer> level : ev.runtimeShopLevels.entrySet())
+            if (level.getValue() > 0) ev.shopLevelBySeat.put(level.getKey(), level.getValue());
         long now = System.currentTimeMillis();
         int r = ev.round > 0 ? ev.round : Math.max(1, currentRound);
         boolean changed = false;
@@ -683,7 +846,7 @@ final class BattleCaptureState {
         boolean changed = false;
         for (int s = 1; s <= 4; s++) {
             List<StrongholdWireDecoder.WireBond> wireBonds = ev.wireBondsBySeat.get(s);
-            if (wireBonds != null && !wireBonds.isEmpty()) {
+            if (wireBonds != null) {
                 Map<String, BondStatus> merged = new LinkedHashMap<>();
                 for (StrongholdWireDecoder.WireBond wb : wireBonds) {
                     if (wb == null) continue;
@@ -841,6 +1004,9 @@ final class BattleCaptureState {
 
     private static boolean updateRuntimeMaps(StrongholdWireDecoder.Event ev, long now) {
         boolean changed = updateShopLevels(ev);
+        for (Map.Entry<Integer, Integer> entry : ev.streakBySeat.entrySet()) {
+            if (!entry.getValue().equals(streakBySeat.put(entry.getKey(), entry.getValue()))) changed = true;
+        }
         for (Map.Entry<Integer, Integer> e : ev.hpBySeat.entrySet()) {
             if (e.getKey() >= 1 && e.getKey() <= 4 && e.getValue() != null) {
                 Integer prevHp = hpBySeat.put(e.getKey(), e.getValue());
@@ -1014,7 +1180,7 @@ final class BattleCaptureState {
                     leaked[s] = rec.leakedBySeat[s];
                     assisted[s] = rec.assistedBySeat[s];
                     covered[s] = rec.coveredForSeat[s];
-                    escaped[s] = rec.helpSettled ? rec.escapedBySeat[s] : Math.max(0, rec.leakedBySeat[s] - rec.coveredForSeat[s]);
+                    escaped[s] = rec.helpSettled || !rec.helpEscapes.isEmpty() ? rec.escapedBySeat[s] : Math.max(0, rec.leakedBySeat[s] - rec.coveredForSeat[s]);
                 }
                 enemyCounts.putAll(rec.leakedEnemyIds);
             }
@@ -1024,7 +1190,7 @@ final class BattleCaptureState {
                     leaked[s] += rec.leakedBySeat[s];
                     assisted[s] += rec.assistedBySeat[s];
                     covered[s] += rec.coveredForSeat[s];
-                    escaped[s] += rec.helpSettled ? rec.escapedBySeat[s] : Math.max(0, rec.leakedBySeat[s] - rec.coveredForSeat[s]);
+                    escaped[s] += rec.helpSettled || !rec.helpEscapes.isEmpty() ? rec.escapedBySeat[s] : Math.max(0, rec.leakedBySeat[s] - rec.coveredForSeat[s]);
                 }
                 for (Map.Entry<String, Integer> e : rec.leakedEnemyIds.entrySet()) {
                     Integer prev = enemyCounts.get(e.getKey());
@@ -1055,19 +1221,27 @@ final class BattleCaptureState {
         String bName = !resolvedId.isEmpty() ? StrongholdEnemyCatalog.enemyName(resolvedId) : "终局首领";
         int teamDmg = 0;
         List<int[]> rawSeats = new ArrayList<>();
+        Map<Integer, Integer> official = new HashMap<>();
+        for (int i = 0; i < bossFrames.official.size(); i += 3)
+            official.merge(bossFrames.official.get(i), bossFrames.official.get(i + 2), Integer::sum);
         for (int s = 1; s <= 4; s++) {
             int floor = (int)((long)bossMaxHp * bossMilestonePctBySeat.getOrDefault(s, 0) / 100);
-            int damage = Math.max(bossDamageBySeat.getOrDefault(s, 0), floor);
+            int observed = Math.max(official.getOrDefault(s, 0), bossFrames.uplink.getOrDefault(s, 0));
+            int damage = Math.max(bossDamageBySeat.getOrDefault(s, observed), floor);
             teamDmg = (int)Math.min(Integer.MAX_VALUE, (long)teamDmg + damage);
             rawSeats.add(new int[] {s, damage});
         }
         long elapsedMs = (bossStartMs > 0 && bossLastMs >= bossStartMs) ? (bossLastMs - bossStartMs) : 0;
-        int elapsedSec = Math.max(1, (int) Math.round(elapsedMs / 1000.0));
+        int elapsedSec = bossFrames.maxStepSeq > 0 ? Math.max(1, (int) Math.round(bossFrames.maxStepSeq * 0.1))
+            : Math.max(1, (int) Math.round(elapsedMs / 1000.0));
+        int attributed = teamDmg;
+        if (bossFrames.liveHp != null && bossMaxHp > 0) teamDmg = bossMaxHp - bossFrames.liveHp;
+        if (bossDefeated && bossMaxHp > 0) teamDmg = Math.max(teamDmg, bossMaxHp);
         int teamDps = teamDmg > 0 ? Math.round((float) teamDmg / elapsedSec) : 0;
 
-        int effMaxHp = Math.max(bossMaxHp, teamDmg);
-        int effectiveBossHp = bossDefeated ? 0 : bossHp;
-        if (!bossDefeated && effMaxHp > 0 && teamDmg > 0 && bossHp >= effMaxHp)
+        int effMaxHp = bossMaxHp;
+        int effectiveBossHp = bossDefeated ? 0 : bossFrames.liveHp != null ? bossFrames.liveHp : bossHp;
+        if (!bossDefeated && bossFrames.liveHp == null && effMaxHp > 0 && teamDmg > 0 && bossHp >= effMaxHp)
             effectiveBossHp = Math.max(0, effMaxHp - teamDmg);
         int hpPct = bossDefeated ? 0 : (effMaxHp > 0 && effectiveBossHp >= 0)
             ? Math.max(0, Math.min(100, Math.round(effectiveBossHp * 100f / effMaxHp))) : -1;
@@ -1082,8 +1256,12 @@ final class BattleCaptureState {
             int s = rawSeats.get(i)[0];
             int d = rawSeats.get(i)[1];
             int dps = d > 0 ? Math.round((float) d / elapsedSec) : 0;
-            double share = teamDmg > 0 ? (d * 100.0 / teamDmg) : 0.0;
-            players.add(new BossPlayerRow(i + 1, s, seatLabel(s), s == effectiveSelf, d, dps, share));
+            int bossHpPct = effMaxHp > 0 ? (int)Math.min(100, Math.max(0, Math.floor(((float)d / (float)effMaxHp) * 100.0f))) : 0;
+            bossHpPct = Math.max(bossHpPct, bossMilestonePctBySeat.getOrDefault(s, 0));
+            int share = effMaxHp > 0 ? bossHpPct : attributed > 0 ? (int)((long)d * 100 / attributed) : 0;
+            boolean lowerBound = !bossDamageBySeat.containsKey(s) && !bossFrames.uplink.containsKey(s)
+                && (official.containsKey(s) || bossMilestonePctBySeat.containsKey(s));
+            players.add(new BossPlayerRow(i + 1, s, seatLabel(s), s == effectiveSelf, d, dps, bossHpPct, share, lowerBound));
         }
         return new BossSnapshot(resolvedId, bName, effectiveBossHp, effMaxHp, hpPct, teamDmg, teamDps, elapsedSec, players);
     }
@@ -1121,6 +1299,91 @@ final class BattleCaptureState {
         try {
             OverlayService.updateTelemetrySnapshot(snap);
         } catch (Throwable ignored) {}
+    }
+
+    private static JSONObject seatValues(Map<Integer, Integer> values) throws org.json.JSONException {
+        JSONObject obj = new JSONObject();
+        for (Map.Entry<Integer, Integer> e : values.entrySet()) obj.put(String.valueOf(e.getKey()), e.getValue());
+        return obj;
+    }
+
+    private static JSONObject bossReport() {
+        try {
+            JSONObject row = new JSONObject(), coverage = new JSONObject();
+            boolean hidden = bossRoundNumber == 15;
+            Map<Integer, List<Integer>> groups = bossGroups.get(hidden);
+            Set<Integer> uplinkSeats = bossFrames.uplink.keySet();
+            List<Integer> steps = new ArrayList<>(bossFrames.observedStepSeqs);
+            Collections.sort(steps);
+            double continuity = 0;
+            if (!steps.isEmpty() && bossFrames.maxStepSeq > 0) {
+                int last = Math.max(bossFrames.maxStepSeq, steps.get(steps.size() - 1));
+                int prefix = steps.get(0) > 30 ? steps.get(0) - 1 : 0;
+                int gaps = 0;
+                for (int i = 1; i < steps.size(); i++) {
+                    int delta = steps.get(i) - steps.get(i - 1);
+                    if (delta > 30) gaps += delta - 1;
+                }
+                continuity = Math.max(0.0, (last - Math.max(prefix, gaps)) / (double)last);
+            }
+            JSONArray official = new JSONArray();
+            for (int i = 0; i < bossFrames.official.size(); i += 3) {
+                official.put(new JSONObject().put("player", bossFrames.official.get(i))
+                    .put("identifier", bossFrames.official.get(i + 1)).put("damage", bossFrames.official.get(i + 2)));
+            }
+            for (Map.Entry<Integer, Set<Integer>> e : bossFrames.acks.entrySet()) {
+                if (e.getValue().isEmpty()) continue;
+                int matched = 0;
+                for (int seq : e.getValue()) if (bossFrames.uplinkSeqs.contains(seq)) matched++;
+                List<Integer> seats = groups == null ? null : groups.get(e.getKey());
+                boolean local;
+                if (seats == null || seats.isEmpty()) local = bossFrames.acks.size() == 1 && !uplinkSeats.isEmpty();
+                else if (selfSeat >= 1 && selfSeat <= 4) local = seats.contains(selfSeat);
+                else local = !uplinkSeats.isEmpty() && seats.containsAll(uplinkSeats);
+                coverage.put(String.valueOf(e.getKey()), local ? Math.round(matched * continuity * 10000 / e.getValue().size()) / 10000.0 : 0.0);
+            }
+            if (groups != null) {
+                JSONArray sizes = new JSONArray();
+                for (Map.Entry<Integer, List<Integer>> e : groups.entrySet())
+                    sizes.put(new JSONObject().put("group", e.getKey()).put("players", e.getValue().size()).put("seats", new JSONArray(e.getValue())));
+                row.put("boss_plan", new JSONObject().put("hidden", hidden).put("group_sizes", sizes));
+            }
+            Integer live = bossDefeated ? Integer.valueOf(0) : bossFrames.liveHp;
+            return row.put("boss_hp", bossMaxHp > 0 ? bossMaxHp : JSONObject.NULL)
+                .put("boss_live_hp", live == null ? JSONObject.NULL : live)
+                .put("boss_dealt_hp", live != null && bossMaxHp > 0 ? Math.max(0, bossMaxHp - live) : JSONObject.NULL)
+                .put("boss_countdown_sec", bossFrames.countdown == null ? JSONObject.NULL : bossFrames.countdown)
+                .put("boss_cleared_enemies", bossFrames.cleared == null ? JSONObject.NULL : bossFrames.cleared)
+                .put("boss_duration", bossFrames.maxStepSeq > 0 ? Math.max(1.0, Math.round(bossFrames.maxStepSeq * 10.0) / 100.0) : buildBossSnapshot().elapsedSec)
+                .put("boss_damage", seatValues(bossDamageBySeat)).put("boss_percent", seatValues(bossMilestonePctBySeat))
+                .put("boss_official", official).put("boss_uplink", seatValues(bossFrames.uplink))
+                .put("boss_group_coverage", coverage).put("boss_ended", bossDefeated || currentRound > bossRoundNumber || "settle".equals(phase) || "end".equals(phase));
+        } catch (org.json.JSONException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private static JSONObject boardLineups() throws org.json.JSONException {
+        JSONObject out = new JSONObject();
+        for (Map.Entry<Integer, Map<Integer, Integer>> seat : pieceIds.entrySet()) {
+            JSONArray field = new JSONArray(), bench = new JSONArray();
+            Map<Integer, Integer> board = positions.getOrDefault(seat.getKey(), Collections.emptyMap());
+            RoundLeakRecord stats = seat.getKey() == selfSeat ? leaksByRound.get(currentRound) : null;
+            for (Map.Entry<Integer, Integer> piece : seat.getValue().entrySet()) {
+                int inst = piece.getKey(), id = piece.getValue(), pos = board.getOrDefault(inst, -1);
+                JSONObject unit = new JSONObject().put("inst_id", inst).put("identifier", id).put("position", pos)
+                    .put("char_id", StrongholdEnemyCatalog.charIdForIdent(id)).put("name", StrongholdEnemyCatalog.nameForIdent(id));
+                if (stats != null && pos >= 0) {
+                    int[] status = stats.charStatus.get(inst), info = stats.charInfo.get(inst);
+                    if (status != null) unit.put("hp_pct", status[0]).put("sp_pct", status[1]).put("respawn_pct", status[2]);
+                    if (info != null) unit.put("final_atk", info[0]).put("final_atk_speed", info[1]);
+                }
+                (pos >= 0 ? field : bench).put(unit);
+            }
+            out.put(String.valueOf(seat.getKey()), new JSONObject().put("deployed", field).put("field", field)
+                .put("bench", bench).put("piece_count", field.length() + bench.length()).put("deployed_count", field.length()));
+        }
+        return out;
     }
 
     static synchronized String json() {
@@ -1171,6 +1434,13 @@ final class BattleCaptureState {
                 tiers.put(String.valueOf(e.getKey()), e.getValue());
             }
             obj.put("shopLevels", tiers);
+            obj.put("streaks", seatValues(streakBySeat));
+            obj.put("lineups", boardLineups());
+            JSONObject bossReports = new JSONObject();
+            for (Map.Entry<Integer, JSONObject> e : previousBossReports.entrySet()) bossReports.put(String.valueOf(e.getKey()), e.getValue());
+            if (bossRoundNumber > 0) bossReports.put(String.valueOf(bossRoundNumber), bossReport());
+            obj.put("bossRounds", bossReports);
+            obj.put("defeatedBossRounds", new JSONArray(defeatedBossRounds));
 
             // 4 席累计双轨态势 + 实时已激活盟约（供安卓 Lite 战报仪直读）
             JSONArray seatsArr = new JSONArray();
@@ -1217,6 +1487,7 @@ final class BattleCaptureState {
                     rEnemies.put(new JSONObject().put("id", ec.enemyId).put("name", ec.name).put("count", ec.count));
                 }
                 roundsArr.put(new JSONObject()
+                    .put("self_kills_by_operator", killsByOperator(leaksByRound.get(r)))
                     .put("round", r)
                     .put("totalLeaks", rs.totalLeaks)
                     .put("totalAssisted", rs.totalAssisted)
@@ -1245,6 +1516,7 @@ final class BattleCaptureState {
                     .put("isSelf", bp.isSelf)
                     .put("damage", bp.damage)
                     .put("dps", bp.dps)
+                    .put("bossHpPct", bp.bossHpPct)
                     .put("sharePct", bp.sharePct));
             }
             bossObj.put("players", bpArr);

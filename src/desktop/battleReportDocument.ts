@@ -202,42 +202,53 @@ function bossSection(
       return [`${s.seat}号 ${s.hpShare}`];
     });
     if (hp.length) notes.push(`占 Boss 血量：${hp.join(' · ')}`);
+    if (w.halfFieldText) notes.push(`2v2 半场归因：${w.halfFieldText}`);
     if (w.inferred) notes.push('回合归属待校正');
 
     const totalNum = w.total?.value ?? 0;
     const bossHp = w.bossHp ?? null;
-    const hpDepletedPct = bossHp && bossHp > 0 ? Math.min(100, (totalNum / bossHp) * 100) : null;
+    const hpDepletedPct = w.hpBar
+      ? w.hpBar.dealtPct
+      : (bossHp && bossHp > 0 ? Math.min(100, (totalNum / bossHp) * 100) : null);
 
-    // Segmented Boss HP bar
+    // Segmented Boss HP bar (shared 100% with live BossDamage via buildBossHpBarLayout)
     let hpBarHtml = '';
-    if (bossHp && bossHp > 0 && hpDepletedPct !== null) {
-      const rawSegs = w.seats
-        .filter(s => (s.damage?.value ?? 0) > 0)
-        .sort((a, b) => (b.damage?.value ?? 0) - (a.damage?.value ?? 0));
-      const rawPctSum = rawSegs.reduce((acc, s) => acc + ((s.damage?.value ?? 0) / bossHp) * 100, 0);
-      const scale = rawPctSum > 100 ? 100 / rawPctSum : 1;
-      const segsHtml = rawSegs.map(s => {
-        const truePct = ((s.damage?.value ?? 0) / bossHp) * 100;
-        const wPct = truePct * scale;
-        const rawName = seatNames.get(s.seat)?.trim() || '';
-        const label = rawName && rawName !== '未记录昵称' ? rawName : `${s.seat}号`;
-        const segColor = seatPalette(s.seat, selfSeat, chart);
+    if (w.hpBar) {
+      const segsHtml = w.hpBar.segments.map(seg => {
+        const rawName = seatNames.get(seg.seat)?.trim() || '';
+        const label = rawName && rawName !== '未记录昵称' ? rawName : `${seg.seat}号`;
+        const segColor = seatPalette(seg.seat, selfSeat, chart);
         const ink = contrastInkForHex(segColor);
-        const pctText = `${pctFmt.format(truePct)}%`;
-        const inner = wPct >= 10
+        const pctText = seg.labelPctText;
+        const inner = seg.widthPct >= 10
           ? `<em style="color:${ink}"><span class="seg-name">${html(label)}</span><b class="seg-pct">${pctText}</b></em>`
-          : wPct >= 4.5
+          : seg.widthPct >= 4.5
             ? `<em class="is-compact" style="color:${ink}"><b class="seg-pct">${pctText}</b></em>`
             : '';
-        return `<span class="seg-fill" style="width:${wPct.toFixed(2)}%;background:${segColor}" title="${html(label)} ${pctText}">${inner}</span>`;
+        return `<span class="seg-fill" style="width:${seg.widthPct.toFixed(2)}%;background:${segColor}" title="${html(label)} ${pctText}">${inner}</span>`;
       }).join('');
-      const remPct = w.defeated ? 0 : Math.max(0, 100 - Math.min(100, rawPctSum * scale));
-      const remInner = remPct >= 10
-        ? `<em>剩余 ${pctFmt.format(remPct)}%</em>`
-        : remPct >= 4.5
-          ? `<em>${pctFmt.format(remPct)}%</em>`
+      const unattrPct = w.hpBar.unattributedWidthPct;
+      const unattrInner = unattrPct >= 10
+        ? `<em>未归因 ${w.hpBar.unattributedPctText}%</em>`
+        : unattrPct >= 4.5
+          ? `<em>${w.hpBar.unattributedPctText}%</em>`
           : '';
-      hpBarHtml = `<div class="boss-hp-wrap"><div class="boss-hp-head"><span>首领削血分布</span><b>${w.defeated ? '100% · 已击破' : `已削血 ${pctFmt.format(hpDepletedPct)}% · 首领血量 ${formatTelemetryTotal(bossHp)}`}</b></div><div class="seg-track">${segsHtml}${remPct > 0 ? `<span class="seg-rem" style="width:${remPct.toFixed(2)}%">${remInner}</span>` : ''}</div><div class="seg-ruler"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div></div>`;
+      const unattrHtml = unattrPct > 0
+        ? `<span class="seg-rem" data-kind="unattributed" style="width:${unattrPct.toFixed(2)}%">${unattrInner}</span>`
+        : '';
+      const remPct = w.hpBar.remainPct;
+      const remInner = remPct >= 10
+        ? `<em>剩余 ${w.hpBar.remainPctText}%</em>`
+        : remPct >= 4.5
+          ? `<em>${w.hpBar.remainPctText}%</em>`
+          : '';
+      const remHtml = remPct > 0
+        ? `<span class="seg-rem" data-kind="remain" style="width:${remPct.toFixed(2)}%">${remInner}</span>`
+        : '';
+      const headRight = w.defeated
+        ? w.hpBar.headerRightText
+        : `${w.hpBar.headerRightText} · 首领血量 ${formatTelemetryTotal(w.hpBar.bossMaxHp)}`;
+      hpBarHtml = `<div class="boss-hp-wrap"><div class="boss-hp-head"><span>首领削血分布</span><b>${html(headRight)}</b></div><div class="seg-track">${segsHtml}${unattrHtml}${remHtml}</div><div class="seg-ruler"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div></div>`;
     }
 
     // Donut slices (solo with operators -> operator donut; coop -> seat donut)
@@ -248,14 +259,14 @@ function bossSection(
           .filter(s => (s.damage?.value ?? 0) > 0)
           .sort((a, b) => (b.damage?.value ?? 0) - (a.damage?.value ?? 0))
           .map(s => ({ label: `${s.seat}号`, value: s.damage?.value ?? 0, color: seatPalette(s.seat, selfSeat, chart) }));
-    const hasServerTotals = w.seats.some(s => s.source === '服务器结算' || s.source === '服务器记录');
+    const hasServerTotals = w.hasServerTotals || w.seats.some(s => s.source === '服务器结算' || s.source === '服务器记录');
     const centerVal = !r.solo && totalNum > 0
       ? formatTelemetryTotal(totalNum)
       : w.defeated ? '100%'
         : hpDepletedPct !== null ? `${pctFmt.format(hpDepletedPct)}%`
           : totalNum > 0 ? formatTelemetryTotal(totalNum) : '—';
     const centerSub = !r.solo && totalNum > 0
-      ? (hasServerTotals ? '全队输出' : '已观测输出')
+      ? (hasServerTotals || w.allSeatsExact ? '全队输出' : '已观测输出')
       : hpDepletedPct !== null ? '削血进度' : '累计输出';
 
     // Operator breakdown bars with embedded avatars
@@ -283,14 +294,20 @@ function bossSection(
       if (isBelowThresholdBossSeat(s, w)) {
         return `<div class="damage is-below-threshold" data-seat="${s.seat}" data-below-threshold="true"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" style="background:${color}" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="damage-threshold-status">未达触发门槛</span><strong>0</strong></div>`;
       }
-      const dmgDisplay = formatBossDamageMetric(s.damage, s.lowerBound);
-      const underlineHtml = s.share === null
+      const dmgDisplay = s.residualKind === 'cap' && s.residualValue !== null
+        ? `≤${formatTelemetryTotal(s.residualValue)}`
+        : formatBossDamageMetric(s.damage, s.lowerBound);
+      const barPct = s.share !== null
+        ? s.share
+        : (s.flooredBossHpPct !== null && (s.damage?.value ?? 0) > 0 ? s.flooredBossHpPct : null);
+      const underlineHtml = barPct === null
         ? ''
-        : `<span class="damage-underline" aria-hidden="true"><i style="width:${Math.min(100, s.share).toFixed(1)}%;background:${color}"></i></span>`;
+        : `<span class="damage-underline" aria-hidden="true"><i style="width:${Math.min(100, barPct).toFixed(1)}%;background:${color}"></i></span>`;
       return `<div class="damage" data-seat="${s.seat}"><span class="damage-seat" title="${html(seatLabel)}"><i class="seat-dot" style="background:${color}" aria-hidden="true"></i><span class="damage-seat-name">${html(seatLabel)}</span></span><span class="share">${html(s.shareText)}</span><strong>${html(dmgDisplay)}</strong>${underlineHtml}</div>`;
     }).join('');
 
-    return `<article class="boss-wave${ops.length ? ' has-ops' : ''}"><header><h3><span class="wave-no">R${w.number}</span>${html(w.name)}${w.defeated ? '<small class="win-mark">已击破</small>' : ''}</h3><span>全队总伤 <strong>${html(formatBossDamageMetric(w.total))}</strong></span></header>
+    const totalTitle = w.total?.quality === 'partial' ? '已观测输出' : '全队总伤';
+    return `<article class="boss-wave${ops.length ? ' has-ops' : ''}"><header><h3><span class="wave-no">R${w.number}</span>${html(w.name)}${w.defeated ? '<small class="win-mark">已击破</small>' : ''}</h3><span>${totalTitle} <strong>${html(formatBossDamageMetric(w.total))}</strong></span></header>
 ${hpBarHtml}
 <div class="boss-body"><div class="boss-seat-panel">${donutSlices.length > 0 ? bossDonutSvg(donutSlices, centerVal, centerSub, chart) : ''}<div class="boss-seat-list">${seatRowsHtml}</div></div>${opsHtml}</div>
 ${notes.map(n => `<p class="wave-note">${html(n)}</p>`).join('')}</article>`;
@@ -308,9 +325,14 @@ function telemetrySection(
   const selfSeat = r.players.find(p => p.self)?.seat ?? null;
   const showChannels = r.telemetryOperators.some(op => op.channelsText && op.channelsText !== '—');
   const baseNote = '按局内实际交战帧计算秒伤，自动排除暂停与倍速影响';
-  const note = r.telemetryStageDeviceDamage > 0 && r.telemetryStageDeviceText
-    ? `${baseNote} · 另含场地/策略伤害 ${r.telemetryStageDeviceText}`
-    : baseNote;
+  const noteParts = [baseNote];
+  if (r.telemetryCoopBossFullDenom) {
+    noteParts.push('联机首领战按全队实削血量折算占比');
+  }
+  if (r.telemetryStageDeviceDamage > 0 && r.telemetryStageDeviceText) {
+    noteParts.push(`另含场地/策略伤害 ${r.telemetryStageDeviceText}`);
+  }
+  const note = noteParts.join(' · ');
   return `<section>${sectionHead(sectionNumber, '干员伤害统计明细', note)}<table class="tele-table" aria-label="干员伤害统计明细">
 <thead><tr><th scope="col">干员</th>${showChannels ? '<th scope="col" class="tele-chan">属性构成</th>' : ''}<th scope="col">输出占比</th><th scope="col">激战秒伤</th><th scope="col">累计输出</th></tr></thead>
 <tbody>${r.telemetryOperators.map(op => {

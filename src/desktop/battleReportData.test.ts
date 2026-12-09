@@ -701,7 +701,7 @@ test('all 26 V3_1 bond IDs map cleanly to covenant names and defeated Boss round
 test('full player IDs omit seat number prefix unless missing, zero estimate becomes clean, no asterisks in totals, and covered/uncovered enemy kinds always show', () => {
   const data = readBattleReport({
     capture: { match: 1, round: 4, self: 3 },
-    players: { 1: 'Shika', 2: '冰茶', 3: '乌尔比福的安水', 4: '' },
+    players: { 1: '一号队员', 2: '二号队员', 3: '测试博士', 4: '' },
     battle_config: { mode_id: 'mode_multi_hard', boss_id: 'enemy_9032_aclionk' },
     rounds: {
       1: {
@@ -732,14 +732,14 @@ test('full player IDs omit seat number prefix unless missing, zero estimate beco
   assert.match(matrixHtml, /青瓷茶器.*×7/);
   // R2 未兜住的怪种同样显示
   assert.match(matrixHtml, /未兜住怪.*×2/);
-  // 有玩家名字时直接全量显示 ID（不拼接“3号 · 乌尔比福的安水”），无名字才回退“4号”
-  assert.match(matrixHtml, /d-strip-who.*乌尔比福的安水/);
-  assert.doesNotMatch(matrixHtml, /3号累计漏怪|<bdi>3号<\/bdi>|· 乌尔比福的安水/);
+  // 有玩家名字时直接全量显示 ID（不拼接“3号 · 测试博士”），无名字才回退“4号”
+  assert.match(matrixHtml, /d-strip-who.*测试博士/);
+  assert.doesNotMatch(matrixHtml, /3号累计漏怪|<bdi>3号<\/bdi>|· 测试博士/);
 
   const allHtml = detailView(data, 'all');
   // 跳过协防且 0 扣血应判为“无漏”而非“≈0 只”，且全局累计不出现星号“*”，怪种明细排在底部
   assert.doesNotMatch(allHtml, /≈0|\*/);
-  assert.match(allHtml, /队友互兜.*4号.*冰茶.*7.*d-bottom-enemies.*青瓷茶器/);
+  assert.match(allHtml, /队友互兜.*4号.*二号队员.*7.*d-bottom-enemies.*青瓷茶器/);
 
   const leader = { id: 'enemy_9032_aclionk', name: '阿利斯泰尔，帝国余晖', rounds: {
     14: { stats: [3700000, 1889.72116, 1030, 20, 8.2, 0] as const, attendants: [] },
@@ -753,7 +753,7 @@ test('full player IDs omit seat number prefix unless missing, zero estimate beco
   // 验证图形化双栏条形图（我给谁兜 / 谁给我兜）排在上方，四席漏/兜微缩条形图居中，怪种折叠块沉底且无冗余句式
   const visualMatch = readBattleReport({
     capture: { match: 2, round: 13, self: 3 },
-    players: { 1: 'Shika', 2: '冰茶', 3: '乌尔比福的安水', 4: '雪月六' },
+    players: { 1: '一号队员', 2: '二号队员', 3: '测试博士', 4: '四号队员' },
     battle_config: { mode_id: 'mode_multi_hard' },
     rounds: {
       13: {
@@ -789,7 +789,7 @@ test('full player IDs omit seat number prefix unless missing, zero estimate beco
 test('R15 BossDamage strips smart quotes, uses unified team denominator, and updates donut/subtitle cleanly', () => {
   const r15Report = readBattleReport({
     capture: { match: 7, round: 15, self: 1 },
-    players: { 1: '乌尔比福的安水', 2: '冰茶', 3: '雪月六', 4: '星极' },
+    players: { 1: '测试博士', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
     battle_config: { mode_id: 'mode_multi_hard' },
     boss_rounds: [14, 15],
     rounds: {
@@ -937,8 +937,8 @@ test('Boss view prefers full own uplink sum over single Top-3 operator and label
     report: partialBoss, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
   }));
   assert.match(html, /410万/, 'Seat 2 should display full uplink total (410万) rather than single Top-3 operator (257.9万)');
-  assert.match(html, /全队 · 血25\.3%/, 'Seat 2 uplink should be labeled 全队 + Boss HP share rather than misleading team share');
-  assert.match(html, /单卡 · 血13\.5%/, 'Seat 1 Top-3 single op should be labeled 单卡 + Boss HP share');
+  assert.match(html, /实测 · 血25%/, 'Seat 2 uplink should be labeled 实测 + floored Boss HP share rather than misleading 全队/team share');
+  assert.match(html, /单卡 · 血≥13%/, 'Seat 1 Top-3 single op should be labeled 单卡 + lower-bound floored Boss HP share');
   assert.match(html, /≥324万/, 'Seat 3 with 20% milestone should display floor ≥324万');
   assert.match(html, /达 20%/);
   assert.match(html, /未入前3/, 'Seat 4 outside Top-3 with no milestone should display clear 未入前3 label');
@@ -1062,7 +1062,7 @@ test('Boss milestone 20% upgrades smaller Top-3 card, keeps duplicate official T
   // 1. Mid-combat R15: Seat 2 has Top-3 single card 294.5万 (10%) AND 366 milestone 20% (579万) -> must upgrade to milestone!
   const midR15 = readBattleReport({
     capture: { match: 1, round: 15, self: 1 },
-    players: { 1: '乌尔比福的安水', 2: '歌蕾蒂精的雅液', 3: '克莱红莎的龙门', 4: '晶梅' },
+    players: { 1: '测试博士', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
     battle_config: { mode_id: 'mode_multi_abyss' },
     rounds: {
       15: {
@@ -1098,7 +1098,7 @@ test('Boss milestone 20% upgrades smaller Top-3 card, keeps duplicate official T
   // 2. Defeated R14 without server totals: duplicate Top-3 cards stay as Top 3 + missing Seat 3 shows residual upper bound (≤211.9万)
   const r14Defeated = readBattleReport({
     capture: { match: 1, round: 15, self: 1 },
-    players: { 1: '乌尔比福的安水', 2: '歌蕾蒂精的雅液', 3: '克莱红莎的龙门', 4: '晶梅' },
+    players: { 1: '测试博士', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
     battle_config: { mode_id: 'mode_multi_abyss' },
     defeated_boss_rounds: [14],
     rounds: {
@@ -1123,7 +1123,7 @@ test('Boss milestone 20% upgrades smaller Top-3 card, keeps duplicate official T
   assert.match(html, /≤211\.9万/, 'Missing seat on defeated partial R14 should show residual HP upper bound');
   assert.match(html, /未入前3 · 余血上限/);
   assert.match(html, /未归因 13\.1%/, 'Boss HP segmented bar should show unattributed residual segment');
-  assert.match(html, /上报 · 血6\.8%/, 'Teammate uplink should be labeled 上报 instead of misleading 全队');
+  assert.match(html, /上报 · 血6%/, 'Teammate uplink should be labeled 上报 with floored Boss HP share instead of misleading 全队');
 });
 
 test('readBattleReport repairs unresolved DIY #286/#298 placeholders from own and cross-seat squads', () => {
@@ -2017,4 +2017,285 @@ test('readBattleReport preserves attacker=-1 env damage in boss_uplink_rows and 
   assert.match(html, /454\.8万/, 'seat total must never be smaller than merged operator sum + local env damage');
   assert.match(html, /异侧首领房仅可见服务端单卡前3快照；隐藏关转场不发R14总伤结算，其余输出计入未归因/);
   assert.match(html, /同屏首领房本地实测上行伤害/);
+});
+
+test('Phase 2 10Hz boss_live_hp + 2v2 dual half-field attribution: 4-alive lock, 3-alive exact subtraction (0% unattributed), and mergeSameMatch', async () => {
+  const { computeBossAttribution } = await import('./bossAttribution');
+  const { buildHudBossTeamData } = await import('./hudTelemetryViewModel');
+
+  // 1. Incremental mergeSameMatch preserves min bossLiveHp (0 on defeated), max bossDealtHp, seats + latest coverage, streaks & shop_levels
+  const snap1 = readBattleReport({
+    capture: { match: 777, round: 14, self: 3 },
+    players: { 1: '异侧一', 2: '同场二', 3: '本机三', 4: '异侧四' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    streaks: { 1: 0, 2: 2, 3: 4, 4: 1 },
+    shop_levels: { 1: 5, 2: 5, 3: 6, 4: 5 },
+    lineups: {
+      3: { seat: 3, round: 14, shop_level: 0, deployed: [], bench: [], equips: [], shop_goods: [] },
+    },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 26_285_500,
+        boss_live_hp: 10_000_000,
+        boss_dealt_hp: 16_285_500,
+        boss_countdown_sec: 48,
+        boss_cleared_enemies: 12,
+        boss_plan: {
+          id: 'boss_1',
+          group_sizes: [
+            { group: 1, players: 2, seats: [4, 1] },
+            { group: 2, players: 2, seats: [3, 2] },
+          ],
+        },
+        boss_group_coverage: { 1: 0, 2: 0.85 },
+        boss_uplink: { 2: 4_000_000, 3: 2_500_000 },
+        self_kills_by_operator: [{ char_id: 'char_4064_mlynar', operator_name: '玛恩纳', kills: 9 }],
+      },
+    },
+  });
+  assert.equal(snap1.lineups[3]?.shopLevel, 6, 'shop_levels should backfill missing lineup shopLevel');
+  assert.equal(snap1.streaks?.[3], 4);
+  assert.equal(snap1.rounds[0].bossLiveHp, 10_000_000);
+  assert.equal(snap1.rounds[0].bossCountdownSec, 48);
+  assert.equal(snap1.rounds[0].selfKillsByOperator?.[0]?.kills, 9);
+
+  // Mid-fight 10Hz op=8 drives HUD teamTotal & bossHp even before settlement
+  const midHud = buildHudBossTeamData({
+    parsed: snap1,
+    bossRound: snap1.rounds[0],
+    bossPool: null,
+    bossLeader: null,
+    bossElapsedSec: 40,
+    soloMode: false,
+    selfSeat: 3,
+  });
+  assert.equal(midHud.bossHp, 10_000_000);
+  assert.equal(midHud.teamTotal, 16_285_500, '10Hz op=8 authoritative dealt HP drives HUD teamTotal');
+  assert.equal(midHud.countdownSec, 48);
+
+  // Sparse update with defeated=true & updated coverage=1.0 merges cleanly without losing seats
+  const snap2 = readBattleReport({
+    capture: { match: 777, round: 14, self: 3 },
+    players: { 1: '异侧一', 2: '同场二', 3: '本机三', 4: '异侧四' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    defeated_boss_rounds: [14],
+    streaks: { 3: 5 },
+    shop_levels: { 4: 6 },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 26_285_500,
+        boss_live_hp: 0,
+        boss_dealt_hp: 26_285_500,
+        boss_countdown_sec: 19,
+        boss_plan: {
+          id: 'boss_1',
+          group_sizes: [
+            { group: 1, players: 2 },
+            { group: 2, players: 2 },
+          ],
+        },
+        boss_group_coverage: { 1: 0, 2: 1.0 },
+        boss_uplink: { 2: 5_543_100, 3: 3_620_700 },
+        boss_official: [
+          { player: 4, identifier: 101, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 14_191_000 },
+        ],
+      },
+    },
+  });
+  const live1 = updateLiveReport({ history: [] }, snap1, 1, 1000);
+  const live2 = updateLiveReport(live1, snap2, 1, 2000);
+  const merged = live2.live!.report;
+  const mergedR14 = merged.rounds.find(r => r.number === 14)!;
+  assert.equal(mergedR14.bossLiveHp, 0);
+  assert.equal(mergedR14.bossDealtHp, 26_285_500);
+  assert.equal(mergedR14.bossCountdownSec, 19);
+  assert.deepEqual(mergedR14.bossGroupSeats.find(g => g.group === 1)?.seats, [4, 1], 'mergeBossRound must preserve non-empty seats');
+  assert.deepEqual(mergedR14.bossGroupSeats.find(g => g.group === 2)?.seats, [3, 2]);
+  assert.equal(mergedR14.bossGroupSeats.find(g => g.group === 2)?.coverage, 1.0, 'mergeBossRound must update latest coverage');
+  assert.equal(merged.streaks?.[3], 5);
+  assert.equal(merged.streaks?.[2], 2, 'mergeSameMatch preserves prior streak keys');
+  assert.equal(merged.shopLevels?.[4], 6);
+
+  // 2. Case A (4-alive real R14): Group 2 [3,2] locked at 916.38万, Group 1 [4,1] locked at 1,712.17万, Seat 1 capped at <=293.07万, Seat 3 floored 13%
+  const attr4 = computeBossAttribution({ report: merged, round: mergedR14, roundNo: 14, selfSeat: 3 });
+  assert.ok(attr4.halfFieldSummary);
+  assert.equal(attr4.halfFieldSummary.myGroupDamage, 9_163_800);
+  assert.equal(attr4.halfFieldSummary.myGroupExact, true);
+  assert.equal(attr4.halfFieldSummary.otherGroupTotal, 17_121_700);
+  assert.equal(attr4.halfFieldSummary.otherGroupResidual, 2_930_700);
+  assert.equal(attr4.unattributedHp, 2_930_700);
+  assert.equal(attr4.seats.find(s => s.seat === 3)?.flooredBossHpPct, 13, '362.07万 / 2628.55万 -> 13%');
+  assert.equal(attr4.seats.find(s => s.seat === 2)?.flooredBossHpPct, 21);
+  assert.equal(attr4.seats.find(s => s.seat === 4)?.flooredBossHpPct, 53, '1419.1万 / 2628.55万 (53.9879%) floors strictly to 53%');
+  const seat1Cap = attr4.seats.find(s => s.seat === 1)!;
+  assert.equal(seat1Cap.residualKind, 'cap');
+  assert.equal(seat1Cap.residualValue, 2_930_700);
+  assert.equal(seat1Cap.fromHalfField, true);
+
+  const liveHtml4 = renderToStaticMarkup(createElement(BossDamage, {
+    report: merged, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
+  }));
+  assert.match(liveHtml4, /同场实测 \(2·3席\) 916\.4万/);
+  assert.match(liveHtml4, /异侧合计 \(1·4席\) 1,712\.2万/);
+  assert.match(liveHtml4, /≤293\.1万/);
+  assert.match(liveHtml4, /异侧余血上限/);
+  assert.match(liveHtml4, /实测 · 血13%/);
+  assert.match(liveHtml4, /上报 · 血21%/);
+  assert.match(liveHtml4, /单卡 · 血≥53%/);
+  assert.match(liveHtml4, /未归因 11\.2%/);
+  assert.match(liveHtml4, /已记录 88\.8% · 已击破/);
+
+  // 3. Case B (Screenshot 3 style 3-alive game): Seat 1 eliminated R10 -> sole alive Seat 4 gets 100% exact attribution, unattributedHp === 0
+  const threeAlive = readBattleReport({
+    capture: { match: 778, round: 14, self: 3 },
+    players: { 1: '已淘汰一', 2: '同场二', 3: '本机三', 4: '异侧单活四' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_1' },
+    eliminated: { 1: 10 },
+    defeated_boss_rounds: [14],
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 26_285_500,
+        boss_live_hp: 0,
+        boss_dealt_hp: 26_285_500,
+        boss_plan: {
+          id: 'boss_1',
+          group_sizes: [
+            { group: 1, players: 2, seats: [4, 1] },
+            { group: 2, players: 2, seats: [3, 2] },
+          ],
+        },
+        boss_group_coverage: { 1: 0, 2: 1.0 },
+        boss_uplink: { 2: 5_543_100, 3: 3_620_700 },
+        boss_official: [
+          { player: 4, identifier: 101, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 14_191_000 },
+        ],
+      },
+    },
+  });
+  const attr3 = computeBossAttribution({ report: threeAlive, round: threeAlive.rounds[0], roundNo: 14, selfSeat: 3 });
+  assert.equal(attr3.unattributedHp, 0, '3-alive half-field subtraction must zero out unattributed HP');
+  assert.equal(attr3.allSeatsExact, true);
+  assert.equal(attr3.halfFieldSummary?.otherSingleExact, true);
+  const seat4Exact = attr3.seats.find(s => s.seat === 4)!;
+  assert.equal(seat4Exact.effectiveDamage, 17_121_700);
+  assert.equal(seat4Exact.residualKind, 'exact');
+  assert.equal(seat4Exact.sourceKind, 'half_field_exact');
+  assert.equal(seat4Exact.flooredBossHpPct, 65);
+
+  const liveHtml3 = renderToStaticMarkup(createElement(BossDamage, {
+    report: threeAlive, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
+  }));
+  assert.match(liveHtml3, /≈1,712\.2万/);
+  assert.match(liveHtml3, /跨场推算 · 血65%/);
+  assert.match(liveHtml3, /100% · 已击破/);
+  assert.doesNotMatch(liveHtml3, /data-kind="unattributed"/);
+
+  // 4. Multiplayer race window: early op=8 dealt HP in protocol_wire telemetry before local uplink/op=20 arrives MUST NOT be mis-credited to selfSeat
+  const earlyOp8BeforeHits = readBattleReport({
+    capture: { match: 1, round: 14, phase: 'boss', self: 2 },
+    players: { 1: '甲', 2: '乙', 3: '丙', 4: '丁' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_4' },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_hp: 26_285_550,
+        boss_live_hp: 25_785_550,
+        boss_dealt_hp: 500_000,
+      },
+    },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'protocol_wire',
+      coverage: 'protocol',
+      team_total_damage: 500_000,
+      operators: [],
+      rounds: {
+        14: {
+          scope: 'coop_boss',
+          source: 'protocol_wire',
+          coverage: 'protocol',
+          team_total_damage: 500_000,
+          operators: [],
+        },
+      },
+    },
+  });
+  const attrEarly = computeBossAttribution({ report: earlyOp8BeforeHits, roundNo: 14 });
+  assert.equal(attrEarly.teamTotalDamage, 500_000);
+  assert.equal(attrEarly.seats.find(s => s.seat === 2)?.effectiveDamage, 0, 'protocol_wire global op=8 dealt HP must never be mis-credited to selfSeat');
+
+  // 5. P1-2 & P1-5: BossDamage & BattleReportTelemetry align operator share denom to full team dealt HP (41.2%) + 10Hz bossLiveHp replaces 非实时剩余血量
+  const { BattleReportTelemetry } = await import('./BattleReportTelemetry');
+  const rawCoopShare = {
+    capture: { match: 779, round: 14, self: 2 },
+    players: { 1: '异侧一', 2: '本机二', 3: '同场三', 4: '异侧四' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_4' },
+    defeated_boss_rounds: [14],
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_ended: true,
+        boss_hp: 26_285_550,
+        boss_live_hp: 0,
+        boss_dealt_hp: 26_285_550,
+        boss_uplink: { 2: 5_543_100, 3: 3_620_700 },
+        boss_official: [
+          { player: 4, identifier: 101, char_id: 'char_4145_belone', operator_name: '贝洛内', damage: 10_841_000 },
+          { player: 4, identifier: 102, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 3_350_000 },
+        ],
+      },
+    },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'protocol_wire',
+      coverage: 'protocol',
+      logic_seconds: 80,
+      team_total_damage: 26_285_550,
+      operators: [
+        { char_id: 'char_4145_belone', name: '贝洛内', seat: 4, on_field: true, total_damage: 10_841_000, active_dps: 135_512, share_ratio: 0.412 },
+        { char_id: 'char_2', name: '本机主C', seat: 2, on_field: true, total_damage: 5_543_100, active_dps: 69_289, share_ratio: 0.211 },
+        { char_id: 'char_3', name: '同场副C', seat: 3, on_field: true, total_damage: 3_620_700, active_dps: 45_259, share_ratio: 0.138 },
+        { char_id: 'char_4064_mlynar', name: '玛恩纳', seat: 4, on_field: true, total_damage: 3_350_000, active_dps: 41_875, share_ratio: 0.127 },
+      ],
+      enemy_pool: {
+        active_count: 1,
+        defeated_count: 0,
+        respawn_resets: 0,
+        live_hp: 0,
+        live_max_hp: 26_285_550,
+        boss: { enemy_id: 'enemy_1521_dslily', name: '海沫', hp: 0, max_hp: 26_285_550 },
+      },
+      rounds: {},
+    },
+  };
+  const coopParsed = readBattleReport(rawCoopShare);
+  const bossViewHtml = renderToStaticMarkup(createElement(BossDamage, {
+    report: coopParsed, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
+  }));
+  const teleViewHtml = renderToStaticMarkup(createElement(BattleReportTelemetry, { report: coopParsed }));
+  assert.match(bossViewHtml, /41\.2%/, 'BossDamage must divide operator damage by attr.teamTotalDamage (26,285,550)');
+  assert.match(teleViewHtml, /41\.2%/, 'BattleReportTelemetry must divide operator damage by coop_boss full teamTotalDamage');
+  assert.doesNotMatch(teleViewHtml, /46\.4%|46\.5%/);
+
+  // Mid-fight 10Hz bossLiveHp directly drives remaining HP bar without bogus 非实时剩余血量
+  const liveHpParsed = readBattleReport({
+    ...rawCoopShare,
+    defeated_boss_rounds: [],
+    rounds: {
+      14: {
+        ...rawCoopShare.rounds[14],
+        boss_ended: false,
+        boss_live_hp: 10_000_000,
+        boss_dealt_hp: 16_285_550,
+      },
+    },
+  });
+  const liveHpTeleHtml = renderToStaticMarkup(createElement(BattleReportTelemetry, { report: liveHpParsed }));
+  assert.match(liveHpTeleHtml, /剩余生命 <b>1,000万<\/b>/, '10Hz bossLiveHp must drive remaining HP directly');
+  assert.doesNotMatch(liveHpTeleHtml, /非实时剩余血量/);
 });

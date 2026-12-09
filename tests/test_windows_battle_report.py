@@ -687,6 +687,168 @@ class AnalyzerTests(unittest.TestCase):
         self.assertNotIn('self_leaks', snap2['rounds'][9])
 
 
+class RealtimeFrameTests(unittest.TestCase):
+    def setUp(self):
+        self.analyzer = Analyzer()
+        self.offset = {'up': 2, 'down': 100}
+        self.analyzer.accept(segment(OLD, 1, syn=True), 'up')
+
+    def feed(self, direction, packet):
+        self.analyzer.accept(segment(OLD if direction == 'up' else OLD[::-1], self.offset[direction], packet), direction)
+        self.offset[direction] += len(packet)
+
+    def test_fixed_uplink_anchors_skip_false_length_before_fragment(self):
+        from electron.prts_battle_core.wire import WireDecoder
+        for message_id in (335, 337, 369):
+            with self.subTest(message_id=message_id):
+                stream = WireDecoder()
+                body = struct.pack('!iiB', 100, 200, 0) if message_id == 335 else struct.pack('!iB', 100, 0)
+                valid = frame(message_id, body)
+                self.assertEqual(stream.feed('up', struct.pack('!II', 4096, message_id) + valid[:-1]), [])
+                self.assertEqual([msg.message_id for msg in stream.feed('up', valid[-1:])], [message_id])
+
+    def test_reconnect_coverage_and_ordered_health(self):
+        match, reconnect = MatchStats(), MatchStats()
+        for model in (match, reconnect):
+            model.set_phase(14, 'boss')
+        match.set_boss_plan(14, {'group_sizes': [{'group': 1, 'seats': [1, 3]}, {'group': 2, 'seats': [2, 4]}]})
+        match.add_step(14, 3, [(3, (100, 42, 0, 1))], uplink=True)
+        match.add_step(14, 40, [(8, (500, 1, 3)), (8, (500, 2, 3))])
+        self.assertEqual(match.snapshot()['rounds'][14]['boss_group_coverage'], {'1': 0.025, '2': 0.0})
+        reconnect.add_step(14, 100, [(8, (750, 1, 3))])
+        match.merge_reconnect(reconnect)
+        match.add_step(14, 39, [(8, (0, 1))])
+        result = match.snapshot(self_seat=1)['rounds'][14]
+        self.assertEqual((result['boss_live_hp'], result['boss_duration']), (750, 10))
+        self.assertEqual(result['boss_group_coverage'], {'1': 0.41, '2': 0.0})
+        self.assertEqual(match.snapshot(self_seat=2)['rounds'][14]['boss_group_coverage'], {'1': 0.0, '2': 0.41})
+        match.add_step(14, 101, [(8, (0, 1)), (8, (900, 1))])
+        match.merge_reconnect(reconnect)
+        self.assertEqual(match.snapshot()['rounds'][14]['boss_live_hp'], 0)
+
+    def test_instant_dps_uses_one_step_minimum(self):
+        from electron.prts_battle_core.combat_meter import build_protocol_telemetry
+        telemetry = build_protocol_telemetry({'rounds': {14: {'boss_hp': 1000, 'boss_timeline': [[1, 100], [1.01, 110]]}}})
+        self.assertEqual(telemetry['timeline'][-1]['dps'], 100)
+
+    def test_live_shop_upgrade_and_board_without_piece_ids(self):
+        match = MatchStats()
+        match.update_board_status(4, 1, {100: 0, 101: 2, 102: -1}, {}, ())
+        before = match.loadout_revision
+        for level in (2, 4, 4):
+            match.set_player_status(4, {1: {'hp': 10, 'shop_lv': level}})
+        lineup = match.snapshot()['lineups'][1]
+        self.assertEqual((lineup['deployed_count'], lineup['shop_level'], match.loadout_revision - before), (2, 4, 2))
+
+    def test_scene_prefers_current_group_seats_and_keeps_them_on_partial_replay(self):
+        scene = boss_scene_frame(14, 6, hp=1000)[8:]
+        def feed_plan(hidden, seats):
+            groups = struct.pack('!HBH', 1, 1, len(seats)) + bytes(seats)
+            plan = bytes([hidden]) + wire_text('fixture') + bytes(2) + groups
+            self.feed('down', frame(302, scene[:19] + bytes([0, 1]) + plan + scene[21:]))
+            return self.analyzer.snapshot()['rounds'][14]['boss_plan']['group_sizes'][0]['seats']
+        self.assertEqual(feed_plan(0, [1, 3]), [1, 3])
+        self.assertEqual(feed_plan(0, [2, 4]), [2, 4])
+        self.assertEqual(feed_plan(0, []), [2, 4])
+        self.assertEqual(feed_plan(1, [1, 3]), [2, 4])
+
+    def test_boss_health_ack_countdown_and_round_boundary(self):
+        from electron.prts_battle_core.combat_meter import ArenaTelemetryCoordinator, build_protocol_telemetry
+        from electron.prts_battle_core.wire import decode_message, Message
+
+        # Insert both plans into an otherwise empty synthetic scene.
+        scene = boss_scene_frame(14, 6, hp=1000)[8:]
+        groups = struct.pack('!HBH2BBH2B', 2, 1, 2, 4, 1, 2, 2, 3, 2)
+        plans = b''.join(bytes([hidden]) + wire_text('fixture') + bytes(2) + groups for hidden in (0, 1))
+        self.feed('down', frame(302, scene[:19] + bytes([0, 2]) + plans + scene[21:]))
+        self.assertNotIn(15, self.analyzer.snapshot()['rounds'])
+        self.feed('up', frame(341, struct.pack('!iBH', 7, 2, 0)))
+        def step(seq, remain, seconds, cleared):
+            return (struct.pack('!iiHB', seq, 100, 2, 8) + wire_ints((remain, 2, 7, 8))
+                    + bytes([9]) + wire_ints((seconds, cleared)))
+        body = step(9, 600, 12, 7)
+        decoded = decode_message(Message(348, body, 'down'))
+        self.assertEqual(decoded['step_durations'], {9: 100})
+        self.assertEqual(decoded['steps'][0][0], 9)
+        self.feed('down', frame(348, body))
+        self.feed('down', frame(344, struct.pack('!H', 2) + step(8, 700, 15, 2) + step(7, 1001, 20, 1)))
+        snap = self.analyzer.snapshot()
+        r = snap['rounds'][14]
+        self.assertEqual((r['boss_live_hp'], r['boss_dealt_hp'], r['boss_countdown_sec'], r['boss_cleared_enemies']), (600, 400, 12, 7))
+        self.assertEqual(r['boss_group_coverage'], {'2': 0.5})
+        self.assertEqual([g['seats'] for g in r['boss_plan']['group_sizes']], [[4, 1], [3, 2]])
+        telemetry = build_protocol_telemetry(snap)
+        for pool in (telemetry['enemy_pool'], telemetry['rounds']['14']['enemy_pool']):
+            self.assertEqual(pool['boss']['hp'], 600)
+        self.assertEqual(r['boss_timeline'][-1][1], 400)
+        self.assertEqual(telemetry['team_total_damage'], 400)
+        coordinator = ArenaTelemetryCoordinator()
+        coordinator._round_archives[14] = {'operators': [{'char_id': 'fixture'}], 'enemy_pool': {'boss': {'hp': 999}}}
+        from unittest.mock import Mock
+        coordinator._active_meter = Mock()
+        coordinator._active_meter.snapshot.return_value = dict(coordinator._round_archives[14])
+        enriched = coordinator.enrich_report(snap)['telemetry']
+        self.assertEqual(enriched['enemy_pool']['boss']['hp'], 600)
+        self.assertEqual(enriched['rounds']['14']['enemy_pool']['boss']['hp'], 600)
+        self.assertEqual(enriched['operators'], [{'char_id': 'fixture'}])
+        self.feed('down', frame(348, step(10, 0, 0, 8)))
+        self.assertIn(14, self.analyzer.snapshot()['defeated_boss_rounds'])
+        self.feed('down', boss_scene_frame(15, 3))
+        self.feed('up', uplink_boss_hit_frame(80, seat=3, seq=861))
+        r15 = self.analyzer.snapshot()['rounds'][15]
+        self.assertTrue(r15['boss_plan']['hidden'])
+        self.assertEqual(r15['boss_uplink'], {})
+
+    def test_board_runtime_self_assist_and_settlements(self):
+        from electron.prts_battle_core.wire import decode_message, Message
+        self.feed('down', roster_frame(1, {1: 'fixture'}))
+        self.feed('down', boss_scene_frame(4, 4))
+        model = self.analyzer.current[1].model
+        model.set_shops([{'round': 4, 'seat': 1, 'pieces': {801: 266, 802: 4}}])
+        runtime = struct.pack('!HBBBBhBBBBi', 1, 1, 0, 1, 5, 20, 4, 3, 2, 1, 0)
+        self.feed('down', frame(310, runtime))
+        self.assertEqual(decode_message(Message(310, runtime, 'down'))['player_status'][1]['hp_changed_streak'], 1)
+        board = struct.pack('!BHiiBBH', 1, 1, 801, 9, 2, 3, 1) + bytes.fromhex('01000200000503')
+        self.feed('down', frame(328, board))
+        info = struct.pack('!BHiBBB Hiii', 4, 1, 801, 90, 55, 0, 1, 801, 623, 140)
+        self.feed('up', frame(371, info))
+        kill = struct.pack('!iiB', 88, 801, 0)
+        self.feed('up', frame(335, kill) * 2 + frame(337, struct.pack('!iB', 77, 0)) * 2)
+        snap = self.analyzer.snapshot()
+        self.assertEqual((snap['streaks'], snap['shop_levels']), ({1: 3}, {1: 5}))
+        lineup = snap['lineups'][1]
+        op = lineup['deployed'][0]
+        self.assertEqual((lineup['deployed_count'], lineup['shop_level'], lineup['active_bonds'][0]['bond_id']), (1, 5, 'egirShip'))
+        self.assertEqual((op['position'], op['pos_meta'], op['hp_pct'], op['sp_pct'], op['respawn_pct'], op['final_atk'], op['final_atk_speed']),
+                         (9, [2, 3], 90, 55, 0, 623, 140))
+        self.assertEqual(snap['rounds'][4]['self_leaks'], 1)
+        self.assertEqual(snap['rounds'][4]['self_kills_by_operator'][0]['kills'], 1)
+        finish = bytes([4, 0]) + wire_ints([77, 78]) + wire_ints([]) + struct.pack('!H', 2) + kill + struct.pack('!iiB', 89, 801, 0)
+        self.feed('up', frame(311, finish + struct.pack('!HiBBB', 1, 801, 80, 60, 0)))
+        self.feed('up', frame(337, struct.pack('!iB', 99, 0)))
+        snap = self.analyzer.snapshot()
+        self.assertEqual((snap['rounds'][4]['self_leaks'], snap['rounds'][4]['self_kills_by_operator'][0]['kills']), (2, 2))
+        self.assertEqual(snap['lineups'][1]['deployed'][0]['hp_pct'], 80)
+        self.feed('down', boss_scene_frame(4, 5, cooperative=[(1, 77), (1, 78)]))
+        self.feed('up', frame(369, struct.pack('!iB', 77, 0)) * 2)
+        self.assertEqual(self.analyzer.snapshot()['rounds'][4]['uncovered_leaks'], {1: 1})
+        finished = help_frame(4, [(2, 1, 78)], remaining=[(1, 77)])
+        self.assertEqual(decode_message(Message(313, finished[8:], 'up'))['kill_attackers'], ((78, False, 2, 0, 0),))
+        self.feed('up', finished)
+        self.assertEqual(self.analyzer.snapshot()['rounds'][4]['uncovered_leaks'], {1: 1})
+        self.assertEqual(self.analyzer.parse_errors, 0)
+
+    def test_invalid_anchors_reject_and_resynchronize(self):
+        from electron.prts_battle_core.wire import decode_message, WireDecoder, WireError, Message
+        for mid, body in ((328, bytes(5)), (335, struct.pack('!iiB', 1, 7, 33)),
+                          (337, struct.pack('!iB', 3, 2)), (369, struct.pack('!iB', 0, 1)), (371, bytes(5))):
+            direction = 'down' if mid == 328 else 'up'
+            with self.subTest(mid=mid), self.assertRaises(WireError):
+                decode_message(Message(mid, body, direction))
+            good = frame(310, runtime_body({1: 0})) if direction == 'down' else settle_frame(4, 0)
+            self.assertEqual(len(WireDecoder().feed(direction, frame(mid, body) + good)), 1)
+
+
 class BossCaptureTests(unittest.TestCase):
     def setUp(self):
         self.analyzer = Analyzer()

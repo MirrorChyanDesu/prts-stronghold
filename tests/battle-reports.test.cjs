@@ -655,6 +655,55 @@ test('parseSourceMessage validates client source and converts MuMu coordinates t
   });
 });
 
+test('boss HP coalesces for 100ms while structural board and leak changes publish immediately', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill() {},
+  });
+  const win = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false,
+    webContents: Object.assign(new EventEmitter(), { mainFrame: { url: 'prts://app/' }, send() {} }),
+  });
+  const reports = [];
+  const br = installBattleReports({
+    app: { isPackaged: false, getAppPath: () => path.resolve(__dirname, '..') },
+    mainWindow: win, ipcMain: { handle() {}, removeHandler() {} }, product: loadProduct('stronghold'),
+    hasNpcapFn: () => true, spawnFn: () => child, telemetryCoalesceMs: 400,
+    onPublish: state => { if (state.report) reports.push(state.report); },
+  });
+  try {
+    br.start();
+    const row = { phase: 'boss', boss_live_hp: 1000 };
+    const lineup = { deployed: [{ inst_id: 1, position: 3 }], active_bonds: [], shop_goods: [{ slot: 1 }] };
+    const report = { capture: { match: 1, round: 14, phase: 'boss' }, rounds: { 14: row }, lineups: { 1: lineup } };
+    const emit = () => child.stdout.write(JSON.stringify({ kind: 'report', report }) + '\n');
+    emit();
+    row.boss_live_hp = 800;
+    emit();
+    t.mock.timers.tick(99);
+    assert.equal(reports.length, 1);
+    t.mock.timers.tick(1);
+    assert.equal(reports.at(-1).rounds[14].boss_live_hp, 800);
+    for (const change of [
+      () => { lineup.deployed[0].position = 7; },
+      () => { lineup.active_bonds = [{ bond_id: 'swiftShip', count: 3, stacks: 1 }]; },
+      () => { lineup.shop_goods[0].frozen = true; },
+      () => { row.leaks = { 1: 2 }; },
+      () => { row.uncovered_leaks = { 1: 1 }; },
+      () => { report.streaks = { 1: 2 }; },
+      () => { report.shop_levels = { 1: 4 }; },
+      () => { row.boss_ended = true; },
+    ]) {
+      const before = reports.length;
+      change();
+      emit();
+      assert.equal(reports.length, before + 1);
+    }
+  } finally {
+    br.dispose();
+  }
+});
+
 test('installBattleReports syncs worker source events and resets clientSource on pause', async () => {
   const published = [];
   const sentStates = [];

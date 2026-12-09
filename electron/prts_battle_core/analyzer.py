@@ -478,6 +478,10 @@ class Analyzer:
             return None, False
         inferred_round = cls._infer_boss_round_without_phase(conn)
         if inferred_round is not None:
+            row = conn.model.rounds.get(inferred_round)
+            prev = conn.model.rounds.get(inferred_round - 1)
+            if row and row.phase in ('prep', 'special_prep') and prev and prev.boss_ended and not row.boss_official:
+                return None, False
             conn.model.observe_round(inferred_round)
             return inferred_round, True
         return None, False
@@ -564,6 +568,9 @@ class Analyzer:
                         conn.model.set_roster_squads(event.get('squads'), event.get('banned_units'))
                     if event.get('shops'):
                         conn.model.set_shops(event['shops'])
+                    for plan in event.get('boss_plans', ()):
+                        if any(group.get('seats') for group in plan.get('group_sizes', ())) or plan['hidden'] not in conn.model.known_boss_plans:
+                            conn.model.known_boss_plans[plan['hidden']] = plan
                     if event.get('scene_bonds'):
                         conn.model.set_scene_bonds(number, event['scene_bonds'])
                     if event.get('boss_records_raw'):
@@ -622,7 +629,12 @@ class Analyzer:
                             for preparation in event['preparations']:
                                 conn.model.set_prep_extras(number, preparation, event['player_status'])
                         if (phase == 'boss' or conn.model.is_boss_round(number)) and event.get('boss_plan'):
-                            conn.model.set_boss_plan(number, event['boss_plan'])
+                            hidden = number == conn.model.resolve_boss_record_round(True)
+                            plan = event['boss_plan']
+                            if plan.get('hidden') == hidden and any(group.get('seats') for group in plan.get('group_sizes', ())):
+                                conn.model.known_boss_plans[hidden] = plan
+                            if hidden in conn.model.known_boss_plans:
+                                conn.model.set_boss_plan(number, conn.model.known_boss_plans[hidden])
                         if event.get('escaped_players') is not None:
                             conn.model.set_leaks(number, event['escaped_players'], escaped_enemies=event['escaped_enemies'], escaped_details=event['escaped_details'])
                         if previous_boss is not None and (number != previous_boss or terminal):
@@ -689,8 +701,10 @@ class Analyzer:
                             conn.player = event['uid']
                     rank = not uplink and any(op == 20 and params and len(params) % 3 == 0
                                               for _, actions in event['steps'] for op, params in actions)
+                    has_boss_step_op = rank or any(op in (8, 9) and len(params) >= 2
+                                                   for _, actions in event['steps'] for op, params in actions)
                     boss_round, inferred = (self._boss_uplink_context(conn, event['steps'])
-                                            if uplink else self._boss_data_context(conn, allow_gap_infer=rank))
+                                            if uplink else self._boss_data_context(conn, allow_gap_infer=has_boss_step_op))
                     # Official Boss results can be tied to the nearest confirmed Boss round.
                     if rank:
                         self.boss_events['rank'] += 1
@@ -701,10 +715,27 @@ class Analyzer:
                     if boss_round is not None:
                         if uplink and inferred:
                             self.boss_events['inferred'] += 1
-                        if rank and inferred:
+                        if has_boss_step_op and inferred:
                             model.observe_round(boss_round)
                         for seq, actions in event['steps']:
                             model.add_step(boss_round, seq, actions, uplink=uplink, uid=event.get('uid'), inferred=inferred)
+                number = model.current_round
+                data = model.rounds.get(number)
+                local_active = conn.player not in model.eliminated or number <= model.eliminated[conn.player]
+                if kind == 'board_position':
+                    model.update_board_status(number, event['seat'], event['positions'], event['pos_meta'], event['raw_bonds'])
+                if data and conn.last_phase == (number, 'self') and local_active and not data.self_finish_seen:
+                    if kind == 'self_kill':
+                        data.self_kills[event['enemy_inst_id']] = event['attacker_inst_id']
+                    elif kind == 'self_escape':
+                        data.realtime_self_escapes.add((event['enemy_inst_id'], event['is_token']))
+                        if conn.player:
+                            model.set_self_leaks(number, conn.player, len(data.realtime_self_escapes))
+                if kind == 'help_escape' and data and conn.last_phase == (number, 'assist') and data.help_finish is None:
+                    data.realtime_help_escapes.add((event['enemy_inst_id'], event['is_token']))
+                if kind == 'self_battle_info' and event['round'] == number and data and local_active:
+                    data.char_status.update((inst, (hp, sp, respawn)) for inst, hp, sp, respawn in event['char_status'])
+                    data.char_info.update((inst, (atk, speed)) for inst, atk, speed in event['char_info'])
                 if kind == 'help_kill':
                     model.add_help_kill(event['enemy_inst_id'], event['is_token'], event['credited_uid'])
                 if kind == 'help_finish':
@@ -719,6 +750,10 @@ class Analyzer:
                                       and number > max(model.rounds) and number not in conn.local_finishes)
                     if not event['from_rejoin'] or forward_rejoin:
                         model.observe_round(number)
+                        data = model.rounds[number]
+                        data.self_finish_seen = True
+                        data.self_kills.update((enemy, attacker) for enemy, attacker, _ in event.get('killed_records', ()))
+                        data.char_status.update((inst, (hp, sp, respawn)) for inst, hp, sp, respawn in event.get('char_status', ()))
                         conn.local_finishes[number] = event
                 if conn.player is None and conn.local_finishes and kind in ('phase', 'self_finish'):
                     # Actual spawn instances may arrive after the local result, even without a help stage.

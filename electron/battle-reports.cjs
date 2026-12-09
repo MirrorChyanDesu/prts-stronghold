@@ -148,7 +148,11 @@ function buildReportStructuralSignature(report, status) {
       lu.shop_level ?? '',
       lu.refresh_seq ?? '',
       lu.gold ?? '',
-      goods.map(g => `${g?.slot ?? ''}:${g?.identifier ?? g?.id ?? g?.name ?? ''}:${g?.bought ? 1 : 0}:${g?.locked ? 1 : 0}`).join(','),
+      lu.piece_count ?? '',
+      lu.deployed_count ?? '',
+      Array.isArray(lu.deployed) ? lu.deployed.map(u => `${u?.inst_id ?? ''}:${u?.position ?? ''}`).join(',') : '',
+      Array.isArray(lu.active_bonds) ? lu.active_bonds.map(b => `${b?.id ?? b?.bond_id ?? b?.name ?? ''}:${b?.count ?? ''}:${b?.level ?? b?.stacks ?? ''}:${b?.active ?? ''}`).join(',') : '',
+      goods.map(g => `${g?.slot ?? ''}:${g?.identifier ?? g?.id ?? g?.name ?? ''}:${g?.bought ? 1 : 0}:${(g?.locked || g?.frozen) ? 1 : 0}`).join(','),
       pieces.length,
     ].join(':'));
   }
@@ -162,6 +166,8 @@ function buildReportStructuralSignature(report, status) {
       rk,
       row.phase ?? '',
       row.self_leaks ?? '',
+      JSON.stringify(row.leaks || null),
+      JSON.stringify(row.uncovered_leaks || null),
       row.assists_status ?? '',
       row.boss_ended ? 1 : 0,
       row.boss_status ?? '',
@@ -186,6 +192,8 @@ function buildReportStructuralSignature(report, status) {
     roundParts,
     report.hp || null,
     report.eliminated || null,
+    report.streaks || null,
+    report.shop_levels || null,
   ]);
 }
 
@@ -287,6 +295,7 @@ function installBattleReports({
   function emitReportUpdate(report, childRun) {
     if (report) lastBossSummary = bossSummary(report);
     const coalesceWindow = Number.isFinite(telemetryCoalesceMs) && telemetryCoalesceMs > 0 ? telemetryCoalesceMs : 0;
+    const effectiveWindow = report?.capture?.phase === 'boss' ? Math.min(coalesceWindow, 100) : coalesceWindow;
     const nextSig = buildReportStructuralSignature(report, state.status);
     const now = Date.now();
     const elapsed = now - lastReportPublishedAt;
@@ -294,7 +303,7 @@ function installBattleReports({
       || state.report === null
       || nextSig !== lastReportStructuralSig;
 
-    if (coalesceWindow <= 0 || structuralChanged || elapsed >= coalesceWindow) {
+    if (effectiveWindow <= 0 || structuralChanged || elapsed >= effectiveWindow) {
       clearTelemetryCoalesce();
       lastReportStructuralSig = nextSig;
       lastReportPublishedAt = now;
@@ -304,7 +313,7 @@ function installBattleReports({
 
     pendingCoalescedReport = { report, reportRun: childRun, sig: nextSig };
     if (!telemetryCoalesceTimer) {
-      const waitMs = Math.max(1, coalesceWindow - elapsed);
+      const waitMs = Math.max(1, effectiveWindow - elapsed);
       telemetryCoalesceTimer = setTimeout(() => {
         telemetryCoalesceTimer = null;
         flushTelemetryCoalesce();

@@ -9,7 +9,12 @@ import { defaultBossRound, readBattleReport, reportBossRounds, reportLeader } fr
 import { renderBattleReportHtml } from './battleReportDocument';
 import { summarizeBattleReport } from './battleReportExport';
 import { isSeatEliminatedInRound, roundOutcome } from './battleRoundOutcome';
-import { BattleReportTelemetry, CompactOperatorBadge, SeatLineupsStrip } from './BattleReportTelemetry';
+import {
+  BattleReportTelemetry,
+  buildDpsAreaChartModel,
+  CompactOperatorBadge,
+  SeatLineupsStrip,
+} from './BattleReportTelemetry';
 import { BossDamage } from './BattleReportPanels';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
 import { SeatTelemetryStrip } from './SeatTelemetryStrip';
@@ -1103,7 +1108,7 @@ test('R3-Fix-1: LiteCockpit Boss lowerBound, BossContributionDonut spacing, long
   const cockpitReport = readBattleReport({
     capture: { match: 701, round: 14, self: 1 },
     battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
-    players: { 1: '乌尔比福的安水', 2: '二号队员', 3: '冰凌', 4: '四号队员' },
+    players: { 1: '测试博士', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
     rounds: {
       14: {
         phase: 'boss',
@@ -1129,8 +1134,8 @@ test('R3-Fix-1: LiteCockpit Boss lowerBound, BossContributionDonut spacing, long
       onJumpTab: () => {},
     }),
   );
-  assert.match(cockpitHtml, /<em class="lite-boss-name">冰凌<\/em>\s*<b>≥242\.7万<\/b>/);
-  assert.doesNotMatch(cockpitHtml, /<em class="lite-boss-name">冰凌<\/em>\s*<b>0<\/b>/);
+  assert.match(cockpitHtml, /<em class="lite-boss-name">三号队员<\/em>\s*<b>≥242\.7万<\/b>/);
+  assert.doesNotMatch(cockpitHtml, /<em class="lite-boss-name">三号队员<\/em>\s*<b>0<\/b>/);
   assert.match(cockpitHtml, /锏/);
   assert.match(cockpitHtml, /143万/);
 
@@ -1316,11 +1321,11 @@ test('R4A-P1-3 / R4B-P1-6a / R4A-P0-2 / R4A-P1-6b / R4A-P1-5: WCAG contrast ink,
       documentElement: { dataset: { theme: 'ursus' } },
     };
 
-    // Collapsed mini bar with live telemetry before round settlement (428万 total, 维什戴尔 186万 = 43.5%)
+    // Collapsed mini bar with live telemetry before round settlement (428万 / 2,000万 Boss HP -> floored 21%)
     const liveTeleBossReport = {
       capture: { match: 801, round: 14, self: 1 },
       battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
-      players: { 1: '乌尔比福的安水', 2: '队友二号', 3: '冰凌', 4: '四号队员' },
+      players: { 1: '测试博士', 2: '队友二号', 3: '三号队员', 4: '四号队员' },
       rounds: { 14: { phase: 'boss' } },
       telemetry: {
         scope: 'coop_boss',
@@ -1356,7 +1361,7 @@ test('R4A-P1-3 / R4B-P1-6a / R4A-P0-2 / R4A-P1-6b / R4A-P1-5: WCAG contrast ink,
       }),
     );
     assert.match(miniHtml, /428万/);
-    assert.match(miniHtml, /\(43\.5%\)/);
+    assert.match(miniHtml, /#1 测试博士.*?21%/);
     assert.doesNotMatch(miniHtml, /186万/);
     assert.doesNotMatch(miniHtml, /\(0\.0%\)/);
 
@@ -1364,7 +1369,7 @@ test('R4A-P1-3 / R4B-P1-6a / R4A-P0-2 / R4A-P1-6b / R4A-P1-5: WCAG contrast ink,
     const elimBossReport = {
       capture: { match: 802, round: 14, self: 1 },
       battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
-      players: { 1: '乌尔比福的安水', 2: '阵亡二号', 3: '冰凌', 4: '四号队员' },
+      players: { 1: '测试博士', 2: '阵亡二号', 3: '三号队员', 4: '四号队员' },
       eliminated: { 2: 10 },
       rounds: {
         14: {
@@ -1397,7 +1402,7 @@ test('R4A-P1-3 / R4B-P1-6a / R4A-P0-2 / R4A-P1-6b / R4A-P1-5: WCAG contrast ink,
     );
     assert.match(expandedDpsHtml, /data-eliminated="true"[^>]*>.*?阵亡二号.*?R10阵亡/);
     assert.doesNotMatch(expandedDpsHtml, /阵亡二号.*?0\.0%/);
-    assert.match(expandedDpsHtml, /冰凌.*?≥174\.7万/);
+    assert.match(expandedDpsHtml, /三号队员.*?≥174\.7万/);
   } finally {
     if (prevDoc === undefined) {
       delete (globalThis as Record<string, unknown>).document;
@@ -1416,4 +1421,164 @@ test('R4A-P1-3 / R4B-P1-6a / R4A-P0-2 / R4A-P1-6b / R4A-P1-5: WCAG contrast ink,
   assert.match(reportsCss, /html\[data-font-scale="xl"\]\s+\.d-report-seat-cards:not\(\[data-solo="true"\]\)\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(reportsCss, /@media\s*\(max-width:1180px\)\s*\{[^}]*\.d-report-seat-cards:not\(\[data-solo="true"\]\)\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(reportsCss, /\.d-seat-eliminated-body\s*\{[^}]*min-width:0[^}]*white-space:nowrap/);
+});
+
+test('buildDpsAreaChartModel buckets 800-point 10Hz telemetry into dual-layer sustained + pulse envelope without dot clutter', () => {
+  // 800 samples at 10Hz from t=7.0s..86.9s (simulating 7s boss walk-in gap + periodic skill bursts + 971,000/s peak @ 71.0s)
+  const timeline: Array<{ t: number; dps: number; total: number }> = [];
+  let runningTotal = 0;
+  for (let i = 0; i < 800; i++) {
+    const t = Math.round((7.0 + i * 0.1) * 10) / 10;
+    let dps = 210_000 + Math.round(65_000 * Math.sin(i * 0.08));
+    // Periodic skill burst windows every ~18s
+    if (i % 180 >= 90 && i % 180 <= 112) {
+      dps += 260_000;
+    }
+    if (t === 71.0) {
+      dps = 971_000;
+    }
+    runningTotal += Math.round(dps * 0.1);
+    timeline.push({ t, dps, total: runningTotal });
+  }
+
+  const model = buildDpsAreaChartModel(timeline);
+  assert.equal(model.mode, 'high_freq');
+  assert.equal(model.showPointMarkers, false);
+  assert.ok(
+    model.sustainedPoints.length >= 28 && model.sustainedPoints.length <= 56,
+    `expected 28..56 bucketed points, got ${model.sustainedPoints.length}`,
+  );
+  assert.ok(model.envelopePoints !== null);
+  assert.equal(model.envelopePoints.length, model.sustainedPoints.length);
+  assert.equal(model.peakPt.dps, 971_000);
+  assert.equal(model.peakPt.t, 71.0);
+
+  // Lead-in anchor smoothly rises from baseline before firstT=7.0s
+  assert.ok(model.sustainedPoints[0].t < 7.0 && model.sustainedPoints[0].dps === 0);
+  assert.equal(model.envelopePoints[0].dps, 0);
+
+  // Strictly monotonic timestamps & envelope >= sustained everywhere
+  for (let i = 0; i < model.sustainedPoints.length; i++) {
+    assert.ok(
+      model.envelopePoints[i].dps >= model.sustainedPoints[i].dps,
+      `envelope[${i}]=${model.envelopePoints[i].dps} must be >= sustained[${i}]=${model.sustainedPoints[i].dps}`,
+    );
+    assert.equal(model.envelopePoints[i].t, model.sustainedPoints[i].t);
+    if (i > 0) {
+      assert.ok(
+        model.sustainedPoints[i].t > model.sustainedPoints[i - 1].t,
+        `timestamps must strictly increase at index ${i}`,
+      );
+    }
+  }
+  // Peak envelope vertex locked exactly at (peakPt.t, peakPt.dps)
+  assert.equal(
+    model.envelopePoints.some(p => p.t === 71.0 && p.dps === 971_000),
+    true,
+    'pulse envelope must lock peak vertex at (71.0s, 971,000/s)',
+  );
+
+  // Fallback when total is all 0 still yields valid sustained & envelope >= sustained
+  const zeroTotalModel = buildDpsAreaChartModel(timeline.map(p => ({ ...p, total: 0 })), 36);
+  assert.equal(zeroTotalModel.mode, 'high_freq');
+  assert.ok(zeroTotalModel.sustainedPoints.length >= 28 && zeroTotalModel.sustainedPoints.length <= 56);
+  assert.ok(zeroTotalModel.envelopePoints !== null);
+  assert.ok(zeroTotalModel.sustainedPoints.some(p => p.dps > 100_000));
+  for (let i = 0; i < zeroTotalModel.sustainedPoints.length; i++) {
+    assert.ok(zeroTotalModel.envelopePoints[i].dps >= zeroTotalModel.sustainedPoints[i].dps);
+  }
+
+  // Sparse timeline (<= 20 pts) preserves raw points without dual envelope
+  const sparseModel = buildDpsAreaChartModel([
+    { t: 5, dps: 12_000, total: 60_000 },
+    { t: 15, dps: 48_000, total: 540_000 },
+    { t: 30, dps: 29_000, total: 975_000 },
+    { t: 45, dps: 36_000, total: 1_515_000 },
+  ]);
+  assert.equal(sparseModel.mode, 'sparse');
+  assert.equal(sparseModel.envelopePoints, null);
+  assert.equal(sparseModel.sustainedPoints.length, 4);
+  assert.equal(sparseModel.showPointMarkers, true);
+
+  // Tightly clustered sparse points (< 16px apart) suppress point markers
+  const clusteredSparse = buildDpsAreaChartModel(
+    Array.from({ length: 12 }, (_, i) => ({ t: 90 + i * 0.1, dps: 10_000 + i * 500, total: (i + 1) * 1000 })),
+  );
+  assert.equal(clusteredSparse.mode, 'sparse');
+  assert.equal(clusteredSparse.showPointMarkers, false);
+
+  // SSR render BattleReportTelemetry with 800-point 10Hz timeline
+  const report800 = readBattleReport({
+    capture: { match: 910, round: 14, self: 1 },
+    battle_config: { mode_id: 'mode_multi_hard', boss_id: 'boss_1' },
+    players: { 1: '测试指挥官', 2: '二号队员', 3: '三号队员', 4: '四号队员' },
+    rounds: { 14: { phase: 'boss', boss_hp: 30_000_000 } },
+    telemetry: {
+      scope: 'coop_boss',
+      coverage: 'protocol',
+      logic_seconds: 87,
+      team_total_damage: 23_229_000,
+      operators: [
+        { char_id: 'char_1035_wisdel', name: '维什戴尔', seat: 1, on_field: true, total_damage: 14_229_000, active_dps: 163_551, share_ratio: 0.61 },
+        { char_id: 'char_4046_ebnhlz', name: '黑键', seat: 1, on_field: true, total_damage: 9_000_000, active_dps: 103_448, share_ratio: 0.39 },
+      ],
+      timeline,
+      rounds: {},
+    },
+  });
+
+  const html = renderToStaticMarkup(createElement(BattleReportTelemetry, { report: report800 }));
+  assert.match(html, /持续秒伤/);
+  assert.match(html, /脉冲包络/);
+  assert.match(html, /全程均值/);
+  assert.match(html, /峰值 97\.1万\/s @ 71s/);
+
+  const svgMatch = html.match(/<svg[^>]*aria-label="实时秒伤趋势曲线图"[\s\S]*?<\/svg>/);
+  assert.ok(svgMatch, 'must render DPS trend SVG');
+  const dpsSvg = svgMatch[0];
+
+  // Dual-layer gradient definitions and filled area paths
+  assert.match(dpsSvg, /<linearGradient[^>]*id="prts-dps-pulse-/);
+  assert.match(dpsSvg, /<linearGradient[^>]*id="prts-dps-sustained-/);
+  assert.match(dpsSvg, /<path[^>]*fill="url\(#prts-dps-pulse-/);
+  assert.match(dpsSvg, /<path[^>]*fill="url\(#prts-dps-sustained-/);
+
+  // Zero dot-flooding: <= 4 <circle elements in DPS trend SVG (dual-ring peak reticle + terminal anchor)
+  const circles = dpsSvg.match(/<circle\b/g) ?? [];
+  assert.ok(circles.length <= 4, `expected <= 4 <circle elements in 800-pt DPS SVG, got ${circles.length}`);
+
+  // Average & peak text rendered completely and strictly after both area layers (top Z-order)
+  assert.match(dpsSvg, /均值 26\.7万\/s/);
+  assert.match(dpsSvg, /97\.1万\/s/);
+  const sustainedLayerIdx = dpsSvg.indexOf('data-layer="sustained-area"');
+  const annotationsLayerIdx = dpsSvg.indexOf('data-layer="annotations"');
+  assert.ok(sustainedLayerIdx > 0 && annotationsLayerIdx > sustainedLayerIdx, 'annotations must render after area curves');
+
+  // P1-A conservation: when coop_boss protocol team_total_damage > sum(operators) (2,433.3万 vs 2,149万 over 80.6s),
+  // KPI 累计总伤, 全程平均 DPS, DpsAreaChart 均值 (30.2万/s), and CompositionDonut center (2,433.3万) stay 100% consistent!
+  const reportUnattr = readBattleReport({
+    capture: { match: 911, round: 14, self: 2 },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: 'boss_4' },
+    players: { 1: '一号队员', 2: '测试博士', 3: '三号队员', 4: '异侧四' },
+    rounds: { 14: { phase: 'boss', boss_hp: 26_285_550, boss_live_hp: 1_952_213, boss_dealt_hp: 24_333_337 } },
+    telemetry: {
+      scope: 'coop_boss',
+      source: 'protocol_wire',
+      coverage: 'protocol',
+      logic_seconds: 80.6,
+      team_total_damage: 24_333_337,
+      operators: [
+        { char_id: 'char_4145_belone', name: '贝洛内', seat: 4, on_field: true, total_damage: 9_966_000, active_dps: 123_648, share_ratio: 0.41 },
+        { char_id: 'char_2', name: '蓝毒', seat: 2, on_field: true, total_damage: 11_524_000, active_dps: 142_978, share_ratio: 0.47 },
+      ],
+      timeline: timeline.map(p => ({ ...p, total: Math.round(p.total * (24_333_337 / 23_229_000)) })),
+      rounds: {},
+    },
+  });
+  const htmlUnattr = renderToStaticMarkup(createElement(BattleReportTelemetry, { report: reportUnattr }));
+  assert.match(htmlUnattr, /全程平均 DPS<\/small><strong>30\.2万\/s<\/strong>/);
+  assert.match(htmlUnattr, /累计总伤<\/small><strong>2,433\.3万<\/strong>/);
+  assert.match(htmlUnattr, /均值 30\.2万\/s/);
+  assert.match(htmlUnattr, />2,433\.3万<\/text>/);
+  assert.match(htmlUnattr, /干员输出排行 · 已归因 <strong>2,149万<\/strong>/);
 });

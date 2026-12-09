@@ -15,12 +15,12 @@ import {
 import {
   defaultBossRound,
   hasBossDamage,
-  REPORT_SEATS,
   reportBossRounds,
   roundMetrics,
   type BattleReport,
   type BattleRound,
 } from './battleReportData';
+import { computeBossAttribution, computeFlooredBossHpPct } from './bossAttribution';
 import {
   buildDeckMatchKey,
   hasPersistedWishlist,
@@ -41,7 +41,6 @@ import {
 } from './combatTelemetry';
 import { computeEquipOdds, computeOperatorOdds } from './deckPoolMath';
 import { normalizeOperatorName } from './covenantBonds';
-import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
 import { EquipIcon } from './EquipIcon';
 import { useDesktopTheme } from './desktopTheme';
 import { getThemeChartPalette, resolveSeatChartColor } from './prtsChartKit';
@@ -147,9 +146,11 @@ export function LiteCockpitView({
   const focusSeat = seat ?? selfSeat;
   const liveRound = report?.current || report?.rounds.at(-1)?.number || 1;
   const activeRound = report?.rounds.find(r => r.number === liveRound) ?? report?.rounds.at(-1);
-  const liveShopLevel = (focusSeat !== null ? report?.lineups[focusSeat]?.shopLevel : undefined)
-    ?? (selfSeat !== null ? report?.lineups[selfSeat]?.shopLevel : undefined)
-    ?? Object.values(report?.lineups ?? {}).find(l => l.shopLevel)?.shopLevel
+  const resolveSeatShopLevel = (s: number | null) =>
+    s !== null ? (Math.max(report?.lineups[s]?.shopLevel ?? 0, report?.shopLevels?.[s] ?? 0) || undefined) : undefined;
+  const liveShopLevel = resolveSeatShopLevel(focusSeat)
+    ?? resolveSeatShopLevel(selfSeat)
+    ?? [1, 2, 3, 4].map(resolveSeatShopLevel).find((v): v is number => v !== undefined)
     ?? 1;
 
   // 2. Current & next wave spawn preview
@@ -252,78 +253,45 @@ export function LiteCockpitView({
     if (!report || bossRoundNo === null) return null;
     const row = report.rounds.find(r => r.number === bossRoundNo);
     if (!row) return null;
-    const seats = solo ? ([1] as const) : REPORT_SEATS;
-    const mergedOps = mergeProtocolBossOperatorRows({
-      officialHits: row.bossOfficial,
-      uplinkHits: row.bossUplinkRows,
-      bossHp: row.bossHp && row.bossHp > 0 ? row.bossHp : null,
-      normalizeName: raw => normalizeOperatorName(raw) || raw,
-      resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
+    const attr = computeBossAttribution({
+      report,
+      round: row,
+      roundNo: bossRoundNo,
+      solo,
       selfSeat: report.self,
+      normalizeOpName: raw => normalizeOperatorName(raw) || raw,
+      resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
     });
-    const mergedOpSumBySeat: Record<number, number> = {};
-    for (const op of mergedOps) {
-      if (op.damage > 0) mergedOpSumBySeat[op.seat] = (mergedOpSumBySeat[op.seat] ?? 0) + op.damage;
-    }
-    const prelimSeats = seats.map(s => {
-      const rawServer = row.bossDamage[s];
-      const serverDmg = rawServer !== undefined && rawServer > 0 ? rawServer : 0;
-      const seatUplinkRows = row.bossUplinkRows.filter(h => h.seat === s && h.damage > 0);
-      const uplinkRowsSum = seatUplinkRows.reduce((acc, h) => acc + h.damage, 0);
-      const hasPositiveUplink = seatUplinkRows.some(h => h.identifier >= 0 && h.charId !== '__env__');
-      const envUplinkSum = seatUplinkRows
-        .filter(h => h.identifier < 0 || h.charId === '__env__')
-        .reduce((acc, h) => acc + h.damage, 0);
-      const uplinkSum = Math.max(row.bossUplink[s] ?? 0, uplinkRowsSum);
-      const officialSum = row.bossOfficial
-        .filter(h => h.seat === s && h.damage > 0)
-        .reduce((acc, h) => acc + h.damage, 0);
-      const seatMergedOpSum = (mergedOpSumBySeat[s] ?? 0) + (hasPositiveUplink ? envUplinkSum : 0);
-      const observedBest = Math.max(officialSum, uplinkSum, seatMergedOpSum);
-      const pct = row.bossPercent[s] ?? 0;
-      return { seat: s, serverDmg, uplinkSum, officialSum, observedBest, pct };
-    });
-    const teleRoundBossHp = report.telemetry?.rounds[bossRoundNo]?.enemyPool?.boss?.maxHp;
-    const teleRootBossHp = report.telemetry?.enemyPool?.boss?.maxHp;
-    let estBossHp = (row.bossHp && row.bossHp > 0 ? row.bossHp : null)
-      ?? (teleRoundBossHp && teleRoundBossHp > 0 ? teleRoundBossHp : null)
-      ?? (teleRootBossHp && teleRootBossHp > 0 ? teleRootBossHp : null);
-    if (!estBossHp) {
-      for (const item of prelimSeats) {
-        if (item.serverDmg > 0 && item.pct > 0) {
-          estBossHp = Math.round((item.serverDmg * 100) / item.pct);
-          break;
-        }
-      }
-    }
-    if (!estBossHp) {
-      for (const item of prelimSeats) {
-        if (item.observedBest > 0 && item.pct > 0) {
-          estBossHp = Math.round((item.observedBest * 100) / item.pct);
-          break;
-        }
-      }
-    }
-    const seatDmg = prelimSeats
-      .map(item => {
-        if (item.serverDmg > 0) {
-          return { seat: item.seat, dmg: item.serverDmg, pct: item.pct, lowerBound: false };
-        }
-        const milestoneFloor = item.pct > 0 && estBossHp && estBossHp > 0
-          ? Math.round((estBossHp * item.pct) / 100)
-          : 0;
-        const dmg = Math.max(item.observedBest, milestoneFloor);
-        const lowerBound = dmg > 0 && (
-          milestoneFloor > item.observedBest
-          || item.uplinkSum <= 0
-          || item.officialSum > item.uplinkSum
-        );
-        return { seat: item.seat, dmg, pct: item.pct, lowerBound };
-      })
-      .filter(item => item.dmg > 0 || item.pct > 0);
-    const totalDmg = seatDmg.reduce((s, item) => s + item.dmg, 0);
-    const topOps = mergedOps.slice(0, 5);
-    return { roundNo: bossRoundNo, seatDmg, totalDmg, bossHp: row.bossHp, topOps };
+    const seatDmg = attr.seats.filter(
+      item => !item.eliminated && (item.effectiveDamage > 0 || (item.flooredBossHpPct ?? 0) > 0 || item.residualKind !== null),
+    );
+    const barSeats = [...seatDmg]
+      .filter(item => item.effectiveDamage > 0 || (item.flooredBossHpPct ?? 0) > 0)
+      .sort((a, b) => b.effectiveDamage - a.effectiveDamage || a.seat - b.seat);
+    const bossMaxHp = attr.bossMaxHp;
+    const rawPctSum = bossMaxHp && bossMaxHp > 0
+      ? barSeats.reduce((s, item) => s + (item.effectiveDamage > 0 ? (item.effectiveDamage / bossMaxHp) * 100 : 0), 0)
+      : 0;
+    const barScale = rawPctSum > 100 ? 100 / rawPctSum : 1;
+    const attributedWidthPct = Math.min(100, rawPctSum * barScale);
+    const unattributedHp = attr.unattributedHp;
+    const unattributedWidthPct = unattributedHp > 0 && bossMaxHp && bossMaxHp > 0
+      ? (attr.defeated
+          ? Math.max(0, 100 - attributedWidthPct)
+          : Math.min(Math.max(0, 100 - attributedWidthPct), (unattributedHp / bossMaxHp) * 100))
+      : 0;
+    const topOps = attr.opRows.slice(0, 5);
+    return {
+      roundNo: bossRoundNo,
+      seatDmg,
+      barSeats,
+      totalDmg: attr.attributedTotalDamage,
+      bossMaxHp,
+      barScale,
+      unattributedHp,
+      unattributedWidthPct,
+      topOps,
+    };
   }, [bossRoundNo, report, solo]);
 
   const topDpsOps = useMemo(() => {
@@ -675,36 +643,69 @@ export function LiteCockpitView({
               {bossData.seatDmg.length > 0 && (
                 <div className="lite-boss-bar-wrap">
                   <div className="lite-boss-bar">
-                    {bossData.seatDmg.map(item => {
-                      const pct = bossData.totalDmg > 0 ? (item.dmg / bossData.totalDmg) * 100 : item.pct;
+                    {bossData.barSeats.map(item => {
+                      const widthPct = bossData.bossMaxHp && bossData.bossMaxHp > 0
+                        ? ((item.effectiveDamage / bossData.bossMaxHp) * 100) * bossData.barScale
+                        : (bossData.totalDmg > 0 ? (item.effectiveDamage / bossData.totalDmg) * 100 : item.displayPct);
                       const isSelf = item.seat === report.self;
-                      const dmgText = item.dmg > 0
-                        ? `${item.lowerBound ? '≥' : ''}${formatTelemetryTotal(item.dmg)}`
-                        : (item.pct > 0 ? `≥${pctFmt.format(item.pct)}%` : '0');
+                      const dmgText = item.residualKind === 'exact' && item.residualValue !== null
+                        ? `≈${formatTelemetryTotal(item.residualValue)}`
+                        : item.effectiveDamage > 0
+                          ? `${item.isLowerBound ? '≥' : ''}${formatTelemetryTotal(item.effectiveDamage)}`
+                          : (item.flooredBossHpPct !== null && item.flooredBossHpPct > 0 ? `≥${item.flooredBossHpPct}%` : '0');
+                      const pctLabel = `${item.isLowerBound ? '≥' : ''}${item.displayPct}%`;
                       return (
                         <div
                           key={item.seat}
                           style={{
-                            width: `${Math.max(2, pct)}%`,
+                            width: `${Math.max(2, widthPct)}%`,
                             background: resolveSeatChartColor(chart, item.seat, isSelf),
                           }}
-                          title={`${seatDisplayText(item.seat, report)} ${dmgText} (${pct.toFixed(1)}%)`}
+                          title={`${seatDisplayText(item.seat, report)} ${dmgText} (${pctLabel})`}
                         />
                       );
                     })}
+                    {bossData.unattributedHp > 0 && bossData.bossMaxHp && bossData.unattributedWidthPct > 0 && (
+                      <div
+                        data-kind="unattributed"
+                        style={{
+                          width: `${Math.max(2, bossData.unattributedWidthPct)}%`,
+                          background: 'repeating-linear-gradient(-45deg, rgba(148, 163, 184, 0.28) 0 4px, rgba(148, 163, 184, 0.1) 4px 8px)',
+                        }}
+                        title={`未归因余血 ${formatTelemetryTotal(bossData.unattributedHp)}`}
+                      />
+                    )}
                   </div>
                   <div className="lite-boss-legend">
                     {bossData.seatDmg.map(item => {
                       const isSelf = item.seat === report.self;
                       const seatColor = resolveSeatChartColor(chart, item.seat, isSelf);
-                      const dmgText = item.dmg > 0
-                        ? `${item.lowerBound ? '≥' : ''}${formatTelemetryTotal(item.dmg)}`
-                        : (item.pct > 0 ? `≥${pctFmt.format(item.pct)}%` : '0');
+                      const dmgText = item.residualKind === 'exact' && item.residualValue !== null
+                        ? `≈${formatTelemetryTotal(item.residualValue)}`
+                        : item.effectiveDamage > 0
+                          ? `${item.isLowerBound ? '≥' : ''}${formatTelemetryTotal(item.effectiveDamage)}`
+                          : item.residualKind === 'cap' && item.residualValue !== null
+                            ? `≤${formatTelemetryTotal(item.residualValue)}`
+                            : (item.flooredBossHpPct !== null && item.flooredBossHpPct > 0 ? `≥${item.flooredBossHpPct}%` : '0');
+                      const capPct = item.residualKind === 'cap' && item.residualValue !== null && item.residualValue > 0 && bossData.bossMaxHp
+                        ? computeFlooredBossHpPct(item.residualValue, bossData.bossMaxHp)
+                        : null;
+                      const pctText = item.effectiveDamage > 0 && bossData.bossMaxHp
+                        ? `${item.isLowerBound ? '≥' : ''}${item.displayPct}%`
+                        : capPct !== null
+                          ? `≤${capPct}%`
+                          : null;
+                      const below20 = !solo && item.effectiveDamage > 0 && item.displayPct > 0 && item.displayPct < 20;
                       return (
-                        <span key={item.seat} data-self={isSelf} title={`${seatDisplayText(item.seat, report)} ${dmgText}`}>
+                        <span key={item.seat} data-self={isSelf} title={`${seatDisplayText(item.seat, report)} ${dmgText}${pctText ? ` (${pctText})` : ''}`}>
                           <i className="lite-boss-dot" style={{ background: seatColor }} aria-hidden="true" />
                           <em className="lite-boss-name">{seatDisplayText(item.seat, report)}</em>
                           <b>{dmgText}</b>
+                          {pctText && (
+                            <small style={{ color: below20 ? '#f59e0b' : 'var(--lite-muted)', fontFamily: 'var(--font-mono)' }}>
+                              {pctText}
+                            </small>
+                          )}
                         </span>
                       );
                     })}

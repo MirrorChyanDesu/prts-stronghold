@@ -603,11 +603,9 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
     operator_totals: dict[tuple[int, str], dict] = {}
     round_snaps: dict[str, dict] = {}
     latest_duration: float | None = None
+    total_duration: float = 0.0
     latest_timeline: list[dict] = []
-    latest_boss_hp: float | None = None
-    latest_boss_round: int | None = None
-    latest_boss_round_dmg: float = 0.0
-    latest_boss_server_total: float = 0.0
+    enemy_pool = None
     defeated_rounds = {int(r) for r in (match_snapshot.get("defeated_boss_rounds") or ()) if str(r).isdigit()}
 
     for round_no in sorted(boss_round_candidates):
@@ -619,14 +617,6 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
         raw_tl = row.get("boss_timeline") or ()
         if dur_sec is not None:
             latest_duration = dur_sec
-        if isinstance(row.get("boss_hp"), (int, float)) and row["boss_hp"] > 0:
-            latest_boss_hp = float(row["boss_hp"])
-            latest_boss_round = round_no
-            srv = row.get("boss_damage") or row.get("boss_settlement") or row.get("boss_totals") or {}
-            srv_sum = float(sum(v for v in srv.values() if isinstance(v, (int, float)) and v > 0)) if isinstance(srv, Mapping) else 0.0
-            uplink_map = row.get("boss_uplink") or {}
-            uplink_sum = float(sum(v for v in uplink_map.values() if isinstance(v, (int, float)) and v > 0)) if isinstance(uplink_map, Mapping) else 0.0
-            latest_boss_server_total = max(srv_sum, uplink_sum)
 
         # Build per-round timeline points (t, dps, total)
         round_tl: list[dict] = []
@@ -634,7 +624,7 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
         for pt in raw_tl:
             if isinstance(pt, (list, tuple)) and len(pt) >= 2:
                 t, v = float(pt[0]), float(pt[1])
-                dt = max(0.5, t - prev_t) if round_tl else max(1.0, t)
+                dt = max(0.1, t - prev_t) if round_tl else max(0.1, t)
                 inst_dps = round(max(0.0, (v - prev_v) / dt), 1)
                 round_tl.append({"t": round(t, 1), "dps": inst_dps, "total": round(v, 1)})
                 prev_t, prev_v = t, v
@@ -730,6 +720,8 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
             dmg = item["damage"]
             hits_count = item["hits"]
             for target_map in (operator_totals, round_ops):
+                is_cum_map = target_map is operator_totals
+                existed = (seat, char_id) in target_map
                 entry = target_map.setdefault(
                     (seat, char_id),
                     {
@@ -750,8 +742,8 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
                         "active_hps": None,
                         "pulse_hps": None,
                         "span_hps": None,
-                        "active_seconds": dur_sec,
-                        "presence_seconds": dur_sec,
+                        "active_seconds": None,
+                        "presence_seconds": None,
                         "shield_guarded": None,
                         "overkill_trimmed": None,
                         "skill_damage": None,
@@ -764,18 +756,21 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
                 entry["total_damage"] = round(entry["total_damage"] + dmg, 1)
                 entry["hits"] = (entry["hits"] or 0) + hits_count
                 if dur_sec and dur_sec > 0:
-                    est_dps = round(entry["total_damage"] / dur_sec, 1)
+                    eff_dur = round((entry["active_seconds"] or 0.0) + dur_sec, 2) if (is_cum_map and existed) else dur_sec
+                    entry["active_seconds"] = eff_dur
+                    entry["presence_seconds"] = eff_dur
+                    est_dps = round(entry["total_damage"] / eff_dur, 1)
                     entry["active_dps"] = est_dps
                     entry["span_dps"] = est_dps
 
-        if round_ops:
+        r_boss_hp = row.get("boss_hp")
+        if not isinstance(r_boss_hp, (float, int)) or r_boss_hp <= 0:
+            r_boss_hp = None
+        if round_ops or r_boss_hp:
             r_list = sorted(round_ops.values(), key=lambda r: (-r["total_damage"], r["char_id"], r["seat"]))
             r_total = round(sum(r["total_damage"] for r in r_list), 1)
-            if round_no == latest_boss_round:
-                latest_boss_round_dmg = r_total
             for r in r_list:
                 r["share_ratio"] = round(r["total_damage"] / r_total, 4) if r_total > 0 else 0.0
-            r_boss_hp = float(row["boss_hp"]) if isinstance(row.get("boss_hp"), (int, float)) and row["boss_hp"] > 0 else None
             r_pool = None
             if r_boss_hp:
                 r_defeated = round_no in defeated_rounds
@@ -783,8 +778,11 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
                 r_srv_total = float(sum(v for v in r_srv.values() if isinstance(v, (int, float)) and v > 0)) if isinstance(r_srv, Mapping) else 0.0
                 r_uplink = row.get("boss_uplink") or {}
                 r_uplink_total = float(sum(v for v in r_uplink.values() if isinstance(v, (int, float)) and v > 0)) if isinstance(r_uplink, Mapping) else 0.0
-                r_eff = max(r_total, r_srv_total, r_uplink_total)
-                r_remain = 0.0 if r_defeated else max(0.0, r_boss_hp - r_eff)
+                r_eff = max(r_total, r_srv_total, r_uplink_total, float(row.get("boss_dealt_hp") or 0))
+                live_hp = row.get("boss_live_hp")
+                r_remain = float(live_hp) if live_hp is not None else max(0.0, r_boss_hp - r_eff)
+                if r_defeated:
+                    r_remain = 0.0
                 r_pool = {
                     "active_count": 0 if r_defeated or r_remain <= 0 else 1,
                     "defeated_count": 1 if r_defeated or (r_remain <= 0 and r_eff > 0) else 0,
@@ -798,13 +796,16 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
                         "max_hp": round(r_boss_hp, 1),
                     },
                 }
+                enemy_pool = r_pool
+            if dur_sec and dur_sec > 0:
+                total_duration = round(total_duration + dur_sec, 2)
             round_snaps[str(round_no)] = {
                 "scope": scope,
                 "source": "protocol_wire",
                 "coverage": "protocol",
                 "retained_round": None,
                 "logic_seconds": dur_sec,
-                "team_total_damage": r_total,
+                "team_total_damage": row["boss_dealt_hp"] if row.get("boss_dealt_hp") is not None else r_total,
                 "team_total_healing": None,
                 "operators": r_list,
                 "stage_devices": [],
@@ -813,7 +814,7 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
                 "rounds": {},
             }
 
-    if not operator_totals and not lineups:
+    if not operator_totals and not lineups and not round_snaps:
         return None
 
     operators = sorted(operator_totals.values(), key=lambda r: (-r["total_damage"], r["char_id"], r["seat"]))
@@ -821,32 +822,14 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
     for r in operators:
         r["share_ratio"] = round(r["total_damage"] / total_dmg, 4) if total_dmg > 0 else 0.0
 
-    enemy_pool = None
-    if latest_boss_hp and latest_boss_hp > 0:
-        boss_defeated = latest_boss_round is not None and latest_boss_round in defeated_rounds
-        effective_dmg = max(latest_boss_round_dmg, latest_boss_server_total)
-        remain = 0.0 if boss_defeated else max(0.0, latest_boss_hp - effective_dmg)
-        enemy_pool = {
-            "active_count": 0 if boss_defeated or remain <= 0 else 1,
-            "defeated_count": 1 if boss_defeated or (remain <= 0 and effective_dmg > 0) else 0,
-            "respawn_resets": 0,
-            "live_hp": round(remain, 1),
-            "live_max_hp": round(latest_boss_hp, 1),
-            "boss": {
-                "enemy_id": str(config.get("hidden_boss_id" if latest_boss_round == 15 else "boss_id") or config.get("boss_id") or ""),
-                "name": "本局首领",
-                "hp": round(remain, 1),
-                "max_hp": round(latest_boss_hp, 1),
-            },
-        }
 
     return {
         "scope": scope,
         "source": "protocol_wire",
         "coverage": "protocol",
         "retained_round": None,
-        "logic_seconds": latest_duration,
-        "team_total_damage": total_dmg,
+        "logic_seconds": total_duration if total_duration > 0 else latest_duration,
+        "team_total_damage": sum(r["team_total_damage"] for r in round_snaps.values()),
         "team_total_healing": None,
         "operators": operators,
         "stage_devices": [],
@@ -964,18 +947,22 @@ class ArenaTelemetryCoordinator:
                     "retained_round": ret_round,
                 }
 
-        if live_snap and (live_snap.get("operators") or live_snap.get("enemy_pool")):
-            live_snap["inspector_status"] = inspector_status
-            live_snap["rounds"] = {str(k): v for k, v in sorted(self._round_archives.items())}
-            report["telemetry"] = live_snap
-            return report
-
-        proto = build_protocol_telemetry(report)
-        if proto is not None:
-            proto["inspector_status"] = inspector_status
-            if self._round_archives:
-                proto["rounds"] = {**(proto.get("rounds") or {}), **{str(k): v for k, v in sorted(self._round_archives.items())}}
-            report["telemetry"] = proto
+        use_live = live_snap and (live_snap.get("operators") or live_snap.get("enemy_pool"))
+        authoritative = {str(k) for k, row in rounds.items() if row.get("boss_live_hp") is not None}
+        proto = build_protocol_telemetry(report) if authoritative or not use_live else None
+        telemetry = live_snap if use_live else proto
+        if telemetry is not None:
+            telemetry["inspector_status"] = inspector_status
+            protocol_rounds = proto["rounds"] if proto else {}
+            history = {**protocol_rounds, **{str(k): v for k, v in self._round_archives.items()}}
+            for key in authoritative & protocol_rounds.keys():
+                wire = protocol_rounds[key]
+                fields = {field: wire[field] for field in ("enemy_pool", "timeline", "team_total_damage")}
+                history[key] = {**history[key], **fields}
+                if use_live and str(round_no) == key:
+                    telemetry.update(fields)
+            telemetry["rounds"] = history
+            report["telemetry"] = telemetry
         return report
 
     def build_solo_report(self, inspector_status: str = "active") -> dict | None:

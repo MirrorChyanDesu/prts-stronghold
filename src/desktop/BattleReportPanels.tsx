@@ -3,12 +3,16 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, Flame, Skull, Trophy } from 'lucide-react';
 import type { BossEncounter } from '../data/bossEncounterData';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
-import { REPORT_SEATS, hasBossDamage, isHiddenBossRound, reportBossRounds, type BattleReport, type BattleRound } from './battleReportData';
+import { REPORT_SEATS, isHiddenBossRound, reportBossRounds, type BattleReport, type BattleRound } from './battleReportData';
+import {
+  buildBossHpBarLayout,
+  computeBossAttribution,
+  formatHalfFieldReconciliationLabel,
+} from './bossAttribution';
 import { EnemyAvatar } from './BattleReportSpawns';
 import { CompactOperatorBadge } from './BattleReportTelemetry';
 import { formatTelemetryTotal, isSoloMode } from './combatTelemetry';
 import { normalizeOperatorName } from './covenantBonds';
-import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
 import { useDesktopTheme } from './desktopTheme';
 import {
   contrastInkForHex,
@@ -345,193 +349,41 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
   const data = report?.rounds.find(row => row.number === number);
   const solo = isSoloMode(report?.mode);
   const seats = solo ? ([1] as const) : REPORT_SEATS;
-  const roundTele = report?.telemetry?.rounds[number]
-    ?? (report?.telemetry
-        && ((report.telemetry.retainedRound ?? report.current) === number)
-        && (report.telemetry.scope === 'coop_boss' || Boolean(report.telemetry.enemyPool?.boss))
-      ? report.telemetry
-      : undefined);
-  const hasProtocolBreakdown = Boolean(data && (data.bossUplinkRows.length > 0 || data.bossOfficial.length > 0
-    || Object.keys(data.bossUplink).length > 0));
-  const teleFallbackRows: BattleRound['bossUplinkRows'] = !hasProtocolBreakdown && roundTele
-    ? roundTele.operators
-        .filter(op => op.totalDamage > 0)
-        .map((op, idx) => ({
-          seat: op.seat ?? report?.self ?? 1,
-          identifier: idx + 1,
-          charId: op.charId || undefined,
-          operatorName: op.name,
-          source: null,
-          damage: op.totalDamage,
-        }))
-    : [];
-  const hasTeleBossFallback = Boolean(
-    !hasProtocolBreakdown
-    && roundTele
-    && (roundTele.teamTotalDamage > 0 || teleFallbackRows.length > 0 || Boolean(roundTele.enemyPool?.boss)),
-  );
-  const hasBreakdown = hasProtocolBreakdown || teleFallbackRows.length > 0;
-  const recorded = hasBossDamage(data) || hasTeleBossFallback;
+  const attr = computeBossAttribution({
+    report,
+    round: data,
+    roundNo: number,
+    solo,
+    selfSeat: report?.self ?? null,
+    normalizeOpName: raw => normalizeOperatorName(raw) || raw,
+    resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
+  });
+  const hasTeleBossFallback = attr.hasTeleBossFallback;
+  const hasBreakdown = attr.hasBreakdown;
+  const recorded = attr.recorded;
   const uplinkOnlyNoDownlink = isBossUplinkOnlyMissingDownlink(report, data);
-  const defeated = Boolean(report?.defeatedBossRounds.includes(number));
-  const teleBossPool = roundTele?.enemyPool?.boss ?? null;
-  const bossMaxHp = (data?.bossHp && data.bossHp > 0 ? data.bossHp : null)
-    ?? (teleBossPool && teleBossPool.maxHp > 0 ? teleBossPool.maxHp : null);
-
-  const hasServerTotals = Boolean(
-    data && (
-      data.bossStatus === 'settlement'
-      || Object.values(data.bossDamage).some(v => v > 0)
-    ),
-  );
-
-  // Aggregate operator contributions uniformly with HUD via mergeProtocolBossOperatorRows before seat totals
-  const opBars = (data || teleFallbackRows.length > 0)
-    ? mergeProtocolBossOperatorRows({
-        officialHits: data?.bossOfficial ?? [],
-        uplinkHits: (data?.bossUplinkRows.length ? data.bossUplinkRows : teleFallbackRows),
-        bossHp: bossMaxHp,
-        normalizeName: raw => normalizeOperatorName(raw) || raw,
-        resolveOwner: seat => (solo ? undefined : seatDisplayText(seat, report)),
-        selfSeat: report?.self ?? null,
-      })
-    : [];
-  const mergedOpSumBySeat: Record<number, number> = {};
-  for (const op of opBars) {
-    if (op.damage > 0) mergedOpSumBySeat[op.seat] = (mergedOpSumBySeat[op.seat] ?? 0) + op.damage;
-  }
-
-  // Aggregate per-seat damage (prefer server bossDamage, else max(official Top-3 sum, uplink sum, merged operator sum, 366 milestone floor))
-  const baseSeatDamages = seats.map(s => {
-    const rawServerDmg = data?.bossDamage[s];
-    const seatUplinkRows = (data?.bossUplinkRows ?? []).filter(h => h.seat === s && h.damage > 0);
-    const officialSum = (data?.bossOfficial ?? []).filter(h => h.seat === s).reduce((acc, h) => acc + h.damage, 0);
-    const uplinkRowsSum = seatUplinkRows.reduce((acc, h) => acc + h.damage, 0);
-    const hasPositiveUplink = seatUplinkRows.some(h => h.identifier >= 0 && h.charId !== '__env__');
-    const envUplinkSum = seatUplinkRows
-      .filter(h => h.identifier < 0 || h.charId === '__env__')
-      .reduce((acc, h) => acc + h.damage, 0);
-    const uplinkSum = Math.max(data?.bossUplink[s] ?? 0, uplinkRowsSum);
-    const teleSelfDmg = !hasProtocolBreakdown
-      && data?.bossDamage[s] === undefined
-      && roundTele
-      && roundTele.teamTotalDamage > 0
-      && s === (report?.self ?? 1)
-      ? roundTele.teamTotalDamage
-      : 0;
-    const seatMergedOpSum = (mergedOpSumBySeat[s] ?? 0) + (hasPositiveUplink ? envUplinkSum : 0);
-    const observedBest = Math.max(officialSum, uplinkSum, seatMergedOpSum, teleSelfDmg);
-    const rawPct = data?.bossPercent[s];
-    const candidateMilestoneFloor = rawPct !== undefined && rawPct > 0 && bossMaxHp && bossMaxHp > 0
-      ? Math.round((bossMaxHp * rawPct) / 100)
-      : null;
-    const serverDmg = rawServerDmg !== undefined && (rawServerDmg > 0 || (observedBest <= 0 && (candidateMilestoneFloor ?? 0) <= 0))
-      ? rawServerDmg
-      : undefined;
-    const rawMilestoneFloor = serverDmg === undefined ? candidateMilestoneFloor : null;
-    const useMilestone = rawMilestoneFloor !== null && rawMilestoneFloor > observedBest;
-    const milestonePct = useMilestone ? rawPct! : null;
-    const milestoneFloor = useMilestone ? rawMilestoneFloor : null;
-    const damage = serverDmg !== undefined
-      ? serverDmg
-      : useMilestone
-        ? null
-        : (observedBest > 0 ? observedBest : null);
-    const effectiveDamage = serverDmg !== undefined
-      ? serverDmg
-      : useMilestone
-        ? rawMilestoneFloor!
-        : observedBest;
-    const sourceKind: 'server' | 'uplink' | 'top3' | 'milestone' | 'none' = serverDmg !== undefined
-      ? 'server'
-      : useMilestone
-        ? 'milestone'
-        : ((uplinkSum > 0 || teleSelfDmg > 0) && (Math.max(uplinkSum, teleSelfDmg) >= officialSum || seatMergedOpSum > officialSum))
-          ? 'uplink'
-          : officialSum > 0
-            ? 'top3'
-            : seatMergedOpSum > 0
-              ? 'uplink'
-              : 'none';
-    // Avoid mixing stale boss_ratio (366) with newer official rank sum when server settlement hasn't arrived
-    const hpPct = serverDmg !== undefined && rawPct !== undefined
-      ? rawPct
-      : (effectiveDamage > 0 && bossMaxHp && bossMaxHp > 0 ? (effectiveDamage / bossMaxHp) * 100 : (rawPct ?? null));
-    const elimRound = report?.eliminated[s];
-    const eliminated = elimRound !== undefined && number > elimRound;
-    const isSelf = report?.self === s;
-    return {
-      seat: s,
-      isSelf,
-      color: resolveSeatChartColor(chart, s, isSelf),
-      label: seatDisplayText(s, report),
-      damage,
-      effectiveDamage,
-      sourceKind,
-      hpPct,
-      milestonePct,
-      milestoneFloor,
-      residualKind: null as 'exact' | 'cap' | null,
-      residualValue: null as number | null,
-      eliminated,
-      elimRound,
-    };
-  });
-
-  // 首领已击破但转阶段未下发全员总伤结算时，检查未归因余血：
-  // 1) 其余参战席位均为全队口径且仅缺 1 席 -> 余血推算 (≈X万)
-  // 2) 其余席位含单卡/达标局部口径且仅缺 1 席 -> 余血上限 (≤X万)，避免把队友非前3干员伤害误算进单人
-  const observedTotalDamage = baseSeatDamages.reduce((acc, row) => acc + row.effectiveDamage, 0);
-  const residualHp = defeated && !hasServerTotals && bossMaxHp && bossMaxHp > 0
-    ? Math.max(0, bossMaxHp - observedTotalDamage)
-    : 0;
-  const missingActiveSeats = baseSeatDamages.filter(r => !r.eliminated && r.effectiveDamage <= 0);
-  const knownActiveSeats = baseSeatDamages.filter(r => r.effectiveDamage > 0);
-  const canExactResidualFill = residualHp > 0
-    && missingActiveSeats.length === 1
-    && knownActiveSeats.length > 0
-    && knownActiveSeats.every(r => r.sourceKind === 'server' || (r.sourceKind === 'uplink' && r.isSelf));
-  const canCapResidualFill = residualHp > 0 && missingActiveSeats.length === 1 && !canExactResidualFill;
-  const residualSeat = (canExactResidualFill || canCapResidualFill) ? missingActiveSeats[0].seat : null;
-
-  const seatDamages = baseSeatDamages.map(row => {
-    if (row.seat !== residualSeat) return row;
-    if (canExactResidualFill) {
-      return {
-        ...row,
-        effectiveDamage: residualHp,
-        hpPct: bossMaxHp && bossMaxHp > 0 ? (residualHp / bossMaxHp) * 100 : null,
-        residualKind: 'exact' as const,
-        residualValue: residualHp,
-      };
-    }
-    return {
-      ...row,
-      residualKind: 'cap' as const,
-      residualValue: residualHp,
-    };
-  });
-
-  const teamTotalDamage = seatDamages.reduce((acc, row) => acc + row.effectiveDamage, 0);
-  const unattributedHp = defeated && !hasServerTotals && bossMaxHp && bossMaxHp > 0 && !canExactResidualFill
-    ? Math.max(0, bossMaxHp - teamTotalDamage)
-    : 0;
-  const rawRemainByDamage = bossMaxHp !== null ? Math.max(0, bossMaxHp - teamTotalDamage) : null;
-  const useTeleLiveRemain = Boolean(!defeated && !hasServerTotals && teleBossPool && teleBossPool.maxHp > 0);
-  const bossRemainHp = bossMaxHp !== null
-    ? (defeated
-        ? 0
-        : useTeleLiveRemain
-          ? Math.min(rawRemainByDamage ?? teleBossPool!.hp, Math.max(0, teleBossPool!.hp))
-          : rawRemainByDamage)
-    : null;
-  const effectiveDepletedHp = useTeleLiveRemain && bossMaxHp !== null && bossRemainHp !== null
-    ? Math.max(teamTotalDamage, Math.max(0, bossMaxHp - bossRemainHp))
-    : teamTotalDamage;
-  const bossDamagePct = bossMaxHp && bossMaxHp > 0 ? Math.min(100, (effectiveDepletedHp / bossMaxHp) * 100) : null;
+  const defeated = attr.defeated;
+  const bossMaxHp = attr.bossMaxHp;
+  const hasServerTotals = attr.hasServerTotals;
+  const opBars = attr.opRows;
+  const halfFieldSummary = attr.halfFieldSummary;
+  const seatDamages = attr.seats.map(row => ({
+    ...row,
+    color: resolveSeatChartColor(chart, row.seat, row.isSelf),
+    label: seatDisplayText(row.seat, report),
+    damage: row.directDamage,
+  }));
+  const attributedTotalDamage = attr.attributedTotalDamage;
+  const teamTotalDamage = attr.hasServerTotals || attr.allSeatsExact
+    ? attributedTotalDamage
+    : (!defeated && attr.authoritativeDealtHp !== null ? attr.teamTotalDamage : attributedTotalDamage);
+  const unattributedHp = attr.unattributedHp;
+  const bossRemainHp = attr.bossRemainHp;
+  const bossDamagePct = attr.bossDealtPct;
+  const hpBar = buildBossHpBarLayout(attr);
 
   const opTotal = opBars.reduce((acc, item) => acc + item.damage, 0);
-  const shareDenom = teamTotalDamage > 0 ? Math.max(teamTotalDamage, opTotal) : opTotal;
+  const shareDenom = attr.teamTotalDamage > 0 ? Math.max(attr.teamTotalDamage, opTotal) : opTotal;
   const opMax = Math.max(1, ...opBars.map(item => item.damage));
   const opScale = niceTicks(opMax, 4);
   const mvpOp = opBars[0] ?? null;
@@ -540,30 +392,19 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
       Object.values(data.bossDamage).some(v => v > 0)
       || Object.values(data.bossUplink).some(v => v > 0)
       || Object.values(data.bossPercent).some(v => v > 0)
+      || (data.bossDealtHp !== null && data.bossDealtHp > 0)
     ),
   );
 
-  // Segmented Boss HP Bar slices (proportional to Boss Max HP; normalized cleanly across 100% on overkill or defeated server settlement so no empty black gap remains)
-  const rawSegTotalPct = bossMaxHp && bossMaxHp > 0
-    ? seatDamages.reduce((sum, r) => sum + (r.effectiveDamage > 0 ? (r.effectiveDamage / bossMaxHp) * 100 : 0), 0)
-    : 0;
-  const normalizeDefeatedServer = Boolean(defeated && hasServerTotals && rawSegTotalPct > 0);
-  const segScale = rawSegTotalPct > 100 || normalizeDefeatedServer ? 100 / rawSegTotalPct : 1;
-  const hpSegments = bossMaxHp && bossMaxHp > 0
-    ? seatDamages
-        .filter(r => r.effectiveDamage > 0)
-        .sort((a, b) => b.effectiveDamage - a.effectiveDamage)
-        .map(r => {
-          const truePct = (r.effectiveDamage / bossMaxHp) * 100;
-          return { ...r, truePct, widthPct: truePct * segScale };
-        })
+  const seatById = new Map(seatDamages.map(r => [r.seat, r]));
+  const hpSegments = hpBar
+    ? hpBar.segments.map(seg => {
+        const uiRow = seatById.get(seg.seat)!;
+        return { ...uiRow, ...seg };
+      })
     : [];
-  const attributedWidthPct = Math.min(100, hpSegments.reduce((s, seg) => s + seg.widthPct, 0));
-  const unattributedWidthPct = unattributedHp > 0
-    ? Math.max(0, 100 - attributedWidthPct)
-    : (defeated && attributedWidthPct < 99.9 ? Math.max(0, 100 - attributedWidthPct) : 0);
-  const usedWidthPct = defeated ? 100 : attributedWidthPct;
-  const remainPct = defeated ? 0 : Math.max(0, 100 - usedWidthPct);
+  const unattributedWidthPct = hpBar?.unattributedWidthPct ?? 0;
+  const remainPct = hpBar?.remainPct ?? 0;
 
   // Donut data: in solo mode with operator data -> operator share donut; in coop -> seat contribution donut
   const useSoloOpDonut = solo && opBars.length > 0;
@@ -592,6 +433,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
   const activeSeatRows = seatDamages.filter(r => !r.eliminated || r.effectiveDamage > 0);
   const deadSeatRows = seatDamages.filter(r => r.eliminated && r.effectiveDamage <= 0);
   const seatColorBySeat = new Map<number, string>(seatDamages.map(r => [r.seat, r.color]));
+  const halfFieldDisplay = halfFieldSummary ? formatHalfFieldReconciliationLabel(halfFieldSummary) : null;
 
   return <div className="d-boss-shell">
     <div className="d-section-head">
@@ -621,7 +463,13 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
               <span className="d-muted">
                 {data?.bossStatus === 'settlement' ? '已取得服务器伤害结算'
                   : data?.bossEnded
-                    ? (hasServerTotals ? '首领阶段已结束' : '首领已结束（转阶段未下发全员总伤结算，当前为前3干员与本端上报）')
+                    ? (hasServerTotals
+                        ? '首领阶段已结束'
+                        : halfFieldSummary?.otherSingleExact
+                          ? '首领已结束（2v2 半场减法已精确归因全部参战席位）'
+                          : halfFieldSummary
+                            ? '首领已结束（已锁定 2v2 双半场归因区间）'
+                            : '首领已结束（转阶段未下发全员总伤结算，当前为前3干员与本端上报）')
                     : data?.bossStatus === 'reported'
                       ? (data.bossOfficial.length ? '已同步实时伤害与官方榜单' : '实时伤害快照')
                       : data?.bossOfficial.length
@@ -634,7 +482,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
 
             <div className="d-boss-kpi-strip">
               <div className="d-boss-kpi is-primary">
-                <small>{solo ? '累计输出' : (hasServerTotals ? '全队输出' : '已观测输出')}</small>
+                <small>{solo ? '累计输出' : (hasServerTotals || attr.allSeatsExact ? '全队输出' : (!defeated && attr.authoritativeDealtHp !== null ? '全队削血' : '已观测输出'))}</small>
                 <b>{formatTelemetryTotal(teamTotalDamage)}</b>
               </div>
               {bossMaxHp !== null && (
@@ -648,6 +496,7 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                   <small>首领剩余</small>
                   <b className={defeated ? 'is-win' : 'is-alert'}>
                     {defeated ? '已击破' : formatTelemetryTotal(bossRemainHp)}
+                    {!defeated && attr.countdownSec !== null && <em>剩{Math.ceil(attr.countdownSec)}s</em>}
                   </b>
                 </div>
               )}
@@ -669,27 +518,20 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
             </div>
           )}
 
-          {bossDamagePct !== null && (
+          {hpBar && bossDamagePct !== null && (
             <div className="d-boss-hp-segmented">
               <div className="d-boss-hp-labels">
                 <small><b className="d-prts-slash">//</b>首领削血分布（按席位归因）</small>
-                <b>
-                  {defeated
-                    ? (bossDamagePct >= 99.5
-                        ? '100% · 已击破'
-                        : `已记录 ${leaderDigits.format(bossDamagePct)}% · 已击破`)
-                    : `已削血 ${leaderDigits.format(bossDamagePct)}% · 剩余 ${leaderDigits.format(remainPct)}%`}
-                </b>
+                <b>{hpBar.headerRightText}</b>
               </div>
-              <div className="d-boss-seg-track" role="img" aria-label={`首领削血 ${leaderDigits.format(bossDamagePct)}%`}>
+              <div className="d-boss-seg-track" role="img" aria-label={`首领削血 ${hpBar.dealtPctText}%`}>
                 {hpSegments.map(seg => {
                   const ink = contrastInkForHex(seg.color);
-                  const normalizedForDefeat = normalizeDefeatedServer && rawSegTotalPct < 99.5;
-                  const displayPct = normalizedForDefeat ? seg.widthPct : seg.truePct;
-                  const pctText = `${leaderDigits.format(displayPct)}%`;
-                  const segTitle = normalizedForDefeat
-                    ? `${seg.label}: ${formatTelemetryTotal(seg.effectiveDamage)}（占已记录 ${leaderDigits.format(seg.widthPct)}% · 削血 ${leaderDigits.format(seg.truePct)}%）`
-                    : `${seg.label}: ${seg.residualKind === 'exact' ? '≈' : seg.sourceKind === 'milestone' ? '≥' : ''}${formatTelemetryTotal(seg.effectiveDamage)}（削血 ${leaderDigits.format(seg.truePct)}%）`;
+                  const pctText = seg.labelPctText;
+                  const segFloorPct = seg.flooredBossHpPct ?? Math.floor(seg.truePct);
+                  const segTitle = seg.normalizedForDefeat
+                    ? `${seg.label}: ${formatTelemetryTotal(seg.effectiveDamage)}（占已记录 ${pctText} · 削血 ${segFloorPct}%）`
+                    : `${seg.label}: ${seg.residualKind === 'exact' ? '≈' : seg.isLowerBound ? '≥' : ''}${formatTelemetryTotal(seg.effectiveDamage)}（削血 ${seg.isLowerBound ? '≥' : ''}${segFloorPct}%）`;
                   return (
                     <span
                       key={seg.seat}
@@ -713,22 +555,27 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                 {unattributedWidthPct > 0 && (
                   <span
                     className="d-boss-seg-remain"
+                    data-kind="unattributed"
                     style={{ width: `${unattributedWidthPct}%` }}
-                    title={`首领已击破，未归因余血 ${formatTelemetryTotal(unattributedHp > 0 ? unattributedHp : Math.max(0, (bossMaxHp ?? 0) - teamTotalDamage))}（含未入前3席位与其余席位非前3干员伤害）`}
+                    title={
+                      halfFieldSummary && halfFieldSummary.otherGroupResidual > 0
+                        ? `异侧未拆分余血 ${formatTelemetryTotal(unattributedHp > 0 ? unattributedHp : halfFieldSummary.otherGroupResidual)}（锁定在 ${halfFieldSummary.otherGroupSeats.join('·')}席 区间内）`
+                        : `首领已击破，未归因余血 ${formatTelemetryTotal(unattributedHp > 0 ? unattributedHp : Math.max(0, (bossMaxHp ?? 0) - attributedTotalDamage))}（含未入前3席位与其余席位非前3干员伤害）`
+                    }
                   >
                     {unattributedWidthPct >= 10 ? (
-                      <em>未归因 {leaderDigits.format(unattributedWidthPct)}%</em>
+                      <em data-pct={`${hpBar.unattributedPctText}%`}>未归因 {hpBar.unattributedPctText}%</em>
                     ) : unattributedWidthPct >= 4.5 ? (
-                      <em>{leaderDigits.format(unattributedWidthPct)}%</em>
+                      <em>{hpBar.unattributedPctText}%</em>
                     ) : null}
                   </span>
                 )}
                 {remainPct > 0 && (
-                  <span className="d-boss-seg-remain" style={{ width: `${remainPct}%` }}>
+                  <span className="d-boss-seg-remain" data-kind="remain" style={{ width: `${remainPct}%` }}>
                     {remainPct >= 10 ? (
-                      <em>剩余 {leaderDigits.format(remainPct)}%</em>
+                      <em data-pct={`${hpBar.remainPctText}%`}>剩余 {hpBar.remainPctText}%</em>
                     ) : remainPct >= 4.5 ? (
-                      <em>{leaderDigits.format(remainPct)}%</em>
+                      <em>{hpBar.remainPctText}%</em>
                     ) : null}
                   </span>
                 )}
@@ -736,6 +583,37 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
               <div className="d-boss-seg-ruler" aria-hidden="true">
                 <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
               </div>
+              {halfFieldDisplay && (
+                <div
+                  className="d-boss-half-field-bar"
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: '4px 10px',
+                    marginTop: '3px',
+                    padding: '4px 8px',
+                    background: 'var(--rp-card-inner)',
+                    border: '1px solid var(--rp-card-border)',
+                    borderLeft: '3px solid var(--rp-accent-2)',
+                    borderRadius: '2px',
+                    fontSize: '11px',
+                    color: 'var(--d-muted)',
+                    fontFamily: 'var(--font-mono)',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  <span style={{ color: 'var(--rp-accent-2)', fontWeight: 700 }}>{halfFieldDisplay.myText}</span>
+                  <span aria-hidden="true">·</span>
+                  <span style={{ color: 'var(--rp-accent-1)', fontWeight: 700 }}>{halfFieldDisplay.otherText}</span>
+                  {halfFieldDisplay.residualText && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{halfFieldDisplay.residualText}</span>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -754,15 +632,15 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                 slices={donutSlices}
                 chart={chart}
                 centerValue={
-                  !useSoloOpDonut && teamTotalDamage > 0
-                    ? formatTelemetryTotal(teamTotalDamage)
+                  !useSoloOpDonut && attributedTotalDamage > 0
+                    ? formatTelemetryTotal(attributedTotalDamage)
                     : defeated ? '100%'
                       : bossDamagePct !== null ? `${leaderDigits.format(bossDamagePct)}%`
-                        : formatTelemetryTotal(teamTotalDamage)
+                        : formatTelemetryTotal(attributedTotalDamage)
                 }
                 centerSub={
-                  !useSoloOpDonut && teamTotalDamage > 0
-                    ? (hasServerTotals || canExactResidualFill ? '全队输出' : '已观测输出')
+                  !useSoloOpDonut && attributedTotalDamage > 0
+                    ? (hasServerTotals || attr.allSeatsExact ? '全队输出' : '已观测输出')
                     : bossDamagePct !== null ? '削血进度' : '累计输出'
                 }
               />
@@ -782,26 +660,28 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                   })
                 ) : (
                   activeSeatRows.map(row => {
-                    const teamShare = hasServerTotals && teamTotalDamage > 0 && row.effectiveDamage > 0
-                      ? (row.effectiveDamage / teamTotalDamage) * 100
+                    const teamShare = hasServerTotals && attr.hasCompleteTeamTotals && attributedTotalDamage > 0 && row.effectiveDamage > 0
+                      ? (row.effectiveDamage / attributedTotalDamage) * 100
                       : null;
-                    const belowThreshold = !row.eliminated
-                      && teamTotalDamage > 0
-                      && row.effectiveDamage === 0
-                      && row.damage === 0
-                      && row.milestoneFloor === null;
-                    const missingBecauseTop3Only = row.damage === null && row.milestoneFloor === null && !hasServerTotals && ((data?.bossOfficial.length ?? 0) > 0 || hasBreakdown);
+                    const belowThreshold = row.belowThreshold;
+                    const missingBecauseTop3Only = row.damage === null && row.milestoneFloor === null && row.residualKind === null && !hasServerTotals && ((data?.bossOfficial.length ?? 0) > 0 || hasBreakdown);
                     const partialTag = !hasServerTotals && row.damage !== null
-                      ? (row.sourceKind === 'uplink' ? (row.isSelf ? '全队' : '上报') : row.sourceKind === 'top3' ? '单卡' : null)
+                      ? (row.sourceKind === 'uplink' ? (row.isSelf ? '实测' : '上报') : row.sourceKind === 'top3' ? '单卡' : null)
                       : null;
+                    const floorPct = row.flooredBossHpPct;
+                    const lbPrefix = row.isLowerBound && row.residualKind !== 'exact' ? '≥' : '';
                     const seatSourceTitle = belowThreshold
                       ? '伤害未能达到触发要求（存活但尚未触发首领伤害播报门槛）'
                       : row.residualKind === 'exact' && row.residualValue !== null
-                        ? `首领已击破，其余席位均为全队口径，按剩余血量推算约为 ${formatTelemetryTotal(row.residualValue)}`
+                        ? (row.fromHalfField
+                            ? `2v2 跨场单活精确推算：本半场覆盖率完整，对侧仅该席参战，推算伤害 ≈${formatTelemetryTotal(row.residualValue)}`
+                            : `首领已击破，其余席位均为全队口径，按剩余血量推算约为 ${formatTelemetryTotal(row.residualValue)}`)
                         : row.residualKind === 'cap' && row.residualValue !== null
-                          ? `首领已击破，未归因余血 ${formatTelemetryTotal(row.residualValue)} 同时包含该席位与其他席位未入前3的干员，故其伤害上限为 ≤${formatTelemetryTotal(row.residualValue)}`
+                          ? (row.fromHalfField
+                              ? `2v2 异侧半场余血上限：扣除本半场实测与异侧已知单卡后，异侧剩余 ${formatTelemetryTotal(row.residualValue)} 同时包含该席位与异侧队友未入前3干员，故其上限 ≤${formatTelemetryTotal(row.residualValue)}`
+                              : `首领已击破，未归因余血 ${formatTelemetryTotal(row.residualValue)} 同时包含该席位与其他席位未入前3的干员，故其伤害上限为 ≤${formatTelemetryTotal(row.residualValue)}`)
                           : row.milestonePct !== null
-                            ? `已触发服务端 ${row.milestonePct}% 削血达标信号${row.milestoneFloor ? `（下限 ≥ ${formatTelemetryTotal(row.milestoneFloor)}）` : ''}，精确总伤待首领结算同步`
+                            ? `已触发服务端 ${Math.floor(row.milestonePct)}% 削血达标信号${row.milestoneFloor ? `（下限 ≥ ${formatTelemetryTotal(row.milestoneFloor)}）` : ''}，精确总伤待首领结算同步`
                             : row.sourceKind === 'uplink'
                               ? (row.isSelf
                                 ? '同屏首领房本地实测上行伤害（含本机全部干员及灼燃/策略效果；异侧队友未收到全员结算前仅显示单卡前3）'
@@ -821,12 +701,12 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                         <i style={{ background: row.color }} />
                         <span className="d-boss-contrib-name">{seatName(row.seat, report, perspective)}</span>
                         <b title={row.damage !== null && row.damage >= 10_000 ? `${row.sourceKind === 'server' ? '精确伤害' : '已观测下限'} ${formatReportNumber(row.damage)}` : undefined}>
-                          {row.damage !== null
-                            ? `${row.sourceKind === 'top3' || (hasServerTotals && row.sourceKind !== 'server') ? '≥' : ''}${formatTelemetryTotal(row.damage)}`
-                            : row.milestoneFloor !== null
-                              ? `≥${formatTelemetryTotal(row.milestoneFloor)}`
-                              : row.residualKind === 'exact' && row.residualValue !== null
-                                ? `≈${formatTelemetryTotal(row.residualValue)}`
+                          {row.residualKind === 'exact' && row.residualValue !== null
+                            ? `≈${formatTelemetryTotal(row.residualValue)}`
+                            : row.damage !== null
+                              ? `${row.sourceKind === 'top3' || (hasServerTotals && row.sourceKind !== 'server') ? '≥' : ''}${formatTelemetryTotal(row.damage)}`
+                              : row.milestoneFloor !== null
+                                ? `≥${formatTelemetryTotal(row.milestoneFloor)}`
                                 : row.residualKind === 'cap' && row.residualValue !== null
                                   ? `≤${formatTelemetryTotal(row.residualValue)}`
                                   : '—'}
@@ -834,23 +714,23 @@ export function BossDamage({ report, seat: perspective = report?.self, number, o
                         <small title={seatSourceTitle}>
                           {belowThreshold
                             ? '未达触发门槛'
-                            : teamShare !== null
-                              ? `队 ${leaderDigits.format(teamShare)}%`
-                            : row.residualKind === 'exact' && row.hpPct !== null
-                              ? `余血推算 · 血${leaderDigits.format(row.hpPct)}%`
-                              : row.residualKind === 'cap'
-                                ? '未入前3 · 余血上限'
-                                : partialTag && row.hpPct !== null
-                                  ? `${partialTag} · 血${leaderDigits.format(row.hpPct)}%`
-                                  : partialTag
-                                    ? partialTag
-                                    : row.milestonePct !== null
-                                      ? `达 ${row.milestonePct}%`
-                                      : row.hpPct !== null
-                                        ? `血 ${leaderDigits.format(row.hpPct)}%`
+                            : row.residualKind === 'exact' && floorPct !== null
+                              ? `${row.fromHalfField ? '跨场推算' : '余血推算'} · 血${floorPct}%`
+                              : teamShare !== null
+                                ? (floorPct !== null ? `血${lbPrefix}${floorPct}% · 队 ${leaderDigits.format(teamShare)}%` : `队 ${leaderDigits.format(teamShare)}%`)
+                                : row.residualKind === 'cap'
+                                  ? (row.fromHalfField ? '异侧余血上限' : '未入前3 · 余血上限')
+                                  : partialTag && floorPct !== null
+                                    ? `${partialTag} · 血${lbPrefix}${floorPct}%`
+                                    : partialTag
+                                      ? partialTag
+                                      : row.milestonePct !== null
+                                        ? `达 ${floorPct ?? Math.floor(row.milestonePct)}%`
                                         : missingBecauseTop3Only
                                           ? '未入前3'
-                                          : '—'}
+                                          : floorPct !== null && (row.effectiveDamage > 0 || hasServerTotals)
+                                            ? `血${lbPrefix}${floorPct}%`
+                                            : '—'}
                         </small>
                       </div>
                     );

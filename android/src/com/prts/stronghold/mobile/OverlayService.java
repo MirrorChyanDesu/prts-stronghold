@@ -1741,18 +1741,19 @@ public class OverlayService extends Service {
                 // R14+ Boss FFXIV ACT style 4-player DPS bar
                 BattleCaptureState.BossPlayerRow bp = bossBySeat.get(seatRow.seat);
                 int dmg = bp != null ? Math.max(0, bp.damage) : 0;
-                double share = bp != null ? Math.max(0.0, bp.sharePct) : 0.0;
+                int bossHpPct = bp != null ? bp.bossHpPct : 0;
+                String pfx = bp != null && bp.isLowerBound ? "≥" : "";
                 int seatColor = seatRow.isSelf ? 0xffffd83d : dpsPeerColors[(Math.max(1, seatRow.seat) - 1) % dpsPeerColors.length];
                 boolean teamHasBossDmg = snap.boss != null && snap.boss.teamDamage > 0;
                 if (isKo && dmg <= 0) {
                     rightBadge.setText("已淘汰");
                     rightBadge.setTextColor(0xffcbd5e1);
                 } else if (isKo) {
-                    rightBadge.setText(String.format(Locale.US, "%s (%d%%)", formatCompanionDamageCn(dmg), Math.round(share)));
+                    rightBadge.setText(String.format(Locale.US, "%s%s (%s%d%%)", pfx, formatCompanionDamageCn(dmg), pfx, bossHpPct));
                     rightBadge.setTextColor(seatColor);
                 } else if (dmg > 0) {
-                    rightBadge.setText(String.format(Locale.US, "%s · %d%%", formatCompanionDamageCn(dmg), Math.round(share)));
-                    rightBadge.setTextColor(seatColor);
+                    rightBadge.setText(String.format(Locale.US, "%s%s · %s%d%%", pfx, formatCompanionDamageCn(dmg), pfx, bossHpPct));
+                    rightBadge.setTextColor(bossHpPct < 20 ? 0xfffbbf24 : seatColor);
                 } else if (teamHasBossDmg || "boss".equals(snap.phase)) {
                     rightBadge.setText("伤害未能达到触发要求");
                     rightBadge.setTextColor(0xffcbd5e1);
@@ -1764,7 +1765,7 @@ public class OverlayService extends Service {
                 rbLp.leftMargin = dp(6);
                 topLine.addView(rightBadge, rbLp);
                 content.addView(topLine);
-                float pct = dmg > 0 ? Math.min(100f, Math.max(6f, (float) (share * 2.1))) : 0f;
+                float pct = dmg > 0 ? Math.max(6f, Math.min(100f, bossHpPct * 2.1f)) : 0f;
                 content.addView(buildCompanionMeterBar(pct, seatColor));
             }
 

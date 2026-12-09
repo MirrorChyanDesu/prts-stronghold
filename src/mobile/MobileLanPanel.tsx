@@ -570,14 +570,20 @@ export function MobileLanPanel({
           <small className="m-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
             <Swords size={12} />{mobileBoss?.name || 'Boss'} · 4人伤害排行
           </small>
-          {mobileBossPlayers.slice(0, 4).map(p => (
-            <div key={p.seat} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
-              <span style={{ color: p.isSelf ? '#ffe600' : undefined }}>#{p.rank} <strong>{p.isSelf ? '我·' : ''}{p.name}</strong></span>
-              <span style={{ fontFamily: 'var(--font-mono)', color: '#ebd65c' }}>
-                {formatTelemetryTotal(p.damage)} ({p.sharePct.toFixed(1)}%)
-              </span>
-            </div>
-          ))}
+          {mobileBossPlayers.slice(0, 4).map(p => {
+            const rawPct = typeof p.bossHpPct === 'number' && Number.isFinite(p.bossHpPct)
+              ? p.bossHpPct
+              : (Number.isFinite(p.sharePct) ? p.sharePct : 0);
+            const pct = Math.max(0, Math.min(100, Math.floor(rawPct)));
+            return (
+              <div key={p.seat} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
+                <span style={{ color: p.isSelf ? '#ffe600' : undefined }}>#{p.rank} <strong>{p.isSelf ? '我·' : ''}{p.name}</strong></span>
+                <span style={{ fontFamily: 'var(--font-mono)', color: '#ebd65c' }}>
+                  {formatTelemetryTotal(p.damage)} ({pct}%)
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
 

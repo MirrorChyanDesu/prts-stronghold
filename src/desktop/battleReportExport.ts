@@ -3,7 +3,11 @@ import { groupEnemyOutcomes, hasBossDamage, REPORT_SEATS, reportLeader, roundMet
   type BattleReport, type BattleRound, type EnemyOutcome } from './battleReportData';
 import { isSkippedAssistInferred, laneKinds, roundOutcome, sumMetrics, type LaneMetric } from './battleRoundOutcome';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode, isSoloStageMode } from './combatTelemetry';
-import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
+import {
+  buildBossHpBarLayout,
+  computeBossAttribution,
+  formatHalfFieldReconciliationLabel,
+} from './bossAttribution';
 import { REPORT_BRAND, type ReportBrand } from '../brand/productBrand';
 import type { ReportRecord } from './battleReports';
 
@@ -151,145 +155,139 @@ function describeRound(row: BattleRound, report: BattleReport, live: boolean) {
 function describeBoss(row: BattleRound, report: BattleReport) {
   const number = row.number;
   const leader = reportLeader(report, number);
-  const roundTele = report.telemetry?.rounds[number]
-    ?? (report.telemetry
-        && ((report.telemetry.retainedRound ?? report.current) === number)
-        && (report.telemetry.scope === 'coop_boss' || Boolean(report.telemetry.enemyPool?.boss))
-      ? report.telemetry
-      : undefined);
-  const hasProtocolBossHits = row.bossOfficial.length > 0 || row.bossUplinkRows.length > 0;
-  const teleFallbackRows: BattleRound['bossUplinkRows'] = !hasProtocolBossHits && roundTele
-    ? roundTele.operators
-        .filter(op => op.totalDamage > 0)
-        .map((op, idx) => ({
-          seat: op.seat ?? report.self ?? 1,
-          identifier: idx + 1,
-          charId: op.charId || undefined,
-          operatorName: op.name,
-          source: null,
-          damage: op.totalDamage,
-        }))
-    : [];
-  const opList = mergeProtocolBossOperatorRows({
-    officialHits: row.bossOfficial,
-    uplinkHits: row.bossUplinkRows.length > 0 ? row.bossUplinkRows : teleFallbackRows,
-    bossHp: row.bossHp ?? roundTele?.enemyPool?.boss?.maxHp ?? null,
-    normalizeName: raw => raw,
-    resolveOwner: () => undefined,
+  const attr = computeBossAttribution({
+    report,
+    round: row,
+    roundNo: number,
+    solo: false,
     selfSeat: report.self,
+    normalizeOpName: raw => raw,
+    resolveOwner: () => undefined,
   });
-  const mergedOpSumBySeat: Record<number, number> = {};
-  for (const op of opList) {
-    if (op.damage > 0) mergedOpSumBySeat[op.seat] = (mergedOpSumBySeat[op.seat] ?? 0) + op.damage;
-  }
-  const teleRoundBossHp = report.telemetry?.rounds[number]?.enemyPool?.boss?.maxHp;
-  const teleRootBossHp = report.telemetry?.enemyPool?.boss?.maxHp;
-  let estBossHp = (row.bossHp && row.bossHp > 0 ? row.bossHp : null)
-    ?? (teleRoundBossHp && teleRoundBossHp > 0 ? teleRoundBossHp : null)
-    ?? (teleRootBossHp && teleRootBossHp > 0 ? teleRootBossHp : null);
-  if (!estBossHp) {
-    for (const seat of REPORT_SEATS) {
-      const d = row.bossDamage[seat];
-      const p = row.bossPercent[seat];
-      if (d !== undefined && d > 0 && p !== undefined && p > 0) {
-        estBossHp = Math.round((d * 100) / p);
-        break;
-      }
-    }
-  }
-  if (!estBossHp) {
-    for (const seat of REPORT_SEATS) {
-      const d = row.bossUplink[seat];
-      const p = row.bossPercent[seat];
-      if (d !== undefined && d > 0 && p !== undefined && p > 0) {
-        estBossHp = Math.round((d * 100) / p);
-        break;
-      }
-    }
-  }
-  const seats = REPORT_SEATS.map(seat => {
-    const elimRound = report.eliminated[seat];
-    const eliminatedBeforeBoss = elimRound !== undefined && number > elimRound;
-    const eliminatedRound = eliminatedBeforeBoss ? elimRound : undefined;
-    const server = row.bossDamage[seat];
-    // 榜单、上报和服务器数据可能是同一笔伤害，不跨来源相加。
-    const official = row.bossOfficial.filter(hit => hit.seat === seat && hit.damage > 0);
-    const uplinkHits = row.bossUplinkRows.filter(hit => hit.seat === seat && hit.damage > 0);
-    const uplinkRowsSum = uplinkHits.length ? sum(uplinkHits.map(hit => hit.damage)) : 0;
-    const hasPositiveUplink = uplinkHits.some(hit => hit.identifier >= 0 && hit.charId !== '__env__');
-    const envUplinkSum = uplinkHits
-      .filter(hit => hit.identifier < 0 || hit.charId === '__env__')
-      .reduce((acc, hit) => acc + hit.damage, 0);
-    const hasLocal = row.bossUplink[seat] !== undefined || uplinkRowsSum > 0;
-    const local = hasLocal ? Math.max(row.bossUplink[seat] ?? 0, uplinkRowsSum) : undefined;
-    const officialSum = official.length ? sum(official.map(hit => hit.damage)) : undefined;
-    const seatMergedOpSum = (mergedOpSumBySeat[seat] ?? 0) + (hasPositiveUplink ? envUplinkSum : 0);
-    const teleSelfFallback = !hasProtocolBossHits
-      && row.bossDamage[seat] === undefined
-      && row.bossUplink[seat] === undefined
-      && roundTele
-      && roundTele.teamTotalDamage > 0
-      && seat === (report.self ?? 1)
-      ? roundTele.teamTotalDamage
-      : 0;
-    const observedBest = Math.max(officialSum ?? 0, local ?? 0, seatMergedOpSum, teleSelfFallback);
-    const pct = row.bossPercent[seat];
-    const milestoneFloor = pct !== undefined && pct > 0 && estBossHp && estBossHp > 0
-      ? Math.round((estBossHp * pct) / 100)
-      : 0;
-    const fallbackBest = Math.max(observedBest, milestoneFloor);
-    if (eliminatedBeforeBoss && !(server !== undefined && server > 0) && fallbackBest <= 0) {
+  const opList = attr.opRows;
+  const estBossHp = attr.bossMaxHp;
+  const hpBar = buildBossHpBarLayout(attr);
+
+  const seats = attr.seats.map(s => {
+    const eliminatedRound = s.eliminated ? s.elimRound : undefined;
+    if (s.eliminated) {
       return {
-        seat,
-        damage: undefined,
+        seat: s.seat,
+        damage: undefined as LaneMetric,
         lowerBound: false,
         source: '未参战',
         eliminatedRound,
+        residualKind: null as 'exact' | 'cap' | null,
+        residualValue: null as number | null,
+        fromHalfField: false,
+        flooredBossHpPct: null as number | null,
+        rawBossPercent: undefined as number | undefined,
       };
     }
-    if (server !== undefined && (server > 0 || fallbackBest <= 0)) {
+    if (s.sourceKind === 'server') {
       return {
-        seat,
-        damage: exact(server),
+        seat: s.seat,
+        damage: exact(s.effectiveDamage),
         lowerBound: false,
         source: row.bossStatus === 'settlement' ? '服务器结算' : '服务器记录',
         eliminatedRound,
+        residualKind: null as 'exact' | 'cap' | null,
+        residualValue: null as number | null,
+        fromHalfField: false,
+        flooredBossHpPct: s.flooredBossHpPct,
+        rawBossPercent: s.rawBossPercent,
       };
     }
-    if (milestoneFloor > observedBest && milestoneFloor > 0) {
+    if (s.residualKind === 'exact' && s.residualValue !== null) {
       return {
-        seat,
-        damage: { value: milestoneFloor, quality: 'partial' as const },
+        seat: s.seat,
+        damage: { value: s.effectiveDamage, quality: 'estimated' as const },
+        lowerBound: false,
+        source: s.fromHalfField ? '跨场推算' : '余血推算',
+        eliminatedRound,
+        residualKind: 'exact' as const,
+        residualValue: s.residualValue,
+        fromHalfField: s.fromHalfField,
+        flooredBossHpPct: s.flooredBossHpPct,
+        rawBossPercent: s.rawBossPercent,
+      };
+    }
+    if (s.sourceKind === 'milestone') {
+      return {
+        seat: s.seat,
+        damage: { value: s.effectiveDamage, quality: 'partial' as const },
         lowerBound: true,
         source: '血量占比下限',
         eliminatedRound,
+        residualKind: null as 'exact' | 'cap' | null,
+        residualValue: null as number | null,
+        fromHalfField: false,
+        flooredBossHpPct: s.flooredBossHpPct,
+        rawBossPercent: s.rawBossPercent,
       };
     }
-    if (observedBest > 0 || local !== undefined) {
-      const fromOfficial = officialSum !== undefined && (local === undefined || officialSum > local);
+    if (s.sourceKind === 'top3') {
       return {
-        seat,
-        damage: { value: observedBest, quality: 'partial' as const },
-        lowerBound: fromOfficial || (local === undefined && observedBest > 0),
-        source: fromOfficial ? '榜单明细' : '本端上报',
+        seat: s.seat,
+        damage: { value: s.effectiveDamage, quality: 'partial' as const },
+        lowerBound: true,
+        source: '榜单明细',
         eliminatedRound,
+        residualKind: null as 'exact' | 'cap' | null,
+        residualValue: null as number | null,
+        fromHalfField: false,
+        flooredBossHpPct: s.flooredBossHpPct,
+        rawBossPercent: s.rawBossPercent,
+      };
+    }
+    if (s.sourceKind === 'uplink' || (s.directDamage === 0 && s.hasLocalUplink)) {
+      return {
+        seat: s.seat,
+        damage: { value: s.effectiveDamage, quality: 'partial' as const },
+        lowerBound: false,
+        source: '本端上报',
+        eliminatedRound,
+        residualKind: null as 'exact' | 'cap' | null,
+        residualValue: null as number | null,
+        fromHalfField: false,
+        flooredBossHpPct: s.flooredBossHpPct,
+        rawBossPercent: s.rawBossPercent,
+      };
+    }
+    if (s.residualKind === 'cap' && s.residualValue !== null) {
+      return {
+        seat: s.seat,
+        damage: undefined as LaneMetric,
+        lowerBound: false,
+        source: s.fromHalfField ? '异侧余血上限' : '余血上限',
+        eliminatedRound,
+        residualKind: 'cap' as const,
+        residualValue: s.residualValue,
+        fromHalfField: s.fromHalfField,
+        flooredBossHpPct: s.flooredBossHpPct,
+        rawBossPercent: s.rawBossPercent,
       };
     }
     return {
-      seat,
-      damage: undefined,
+      seat: s.seat,
+      damage: undefined as LaneMetric,
       lowerBound: false,
-      source: pct !== undefined ? '仅血量比例' : '未记录',
+      source: s.rawBossPercent !== undefined ? '仅血量比例' : '未记录',
       eliminatedRound,
+      residualKind: null as 'exact' | 'cap' | null,
+      residualValue: null as number | null,
+      fromHalfField: false,
+      flooredBossHpPct: s.flooredBossHpPct,
+      rawBossPercent: s.rawBossPercent,
     };
   });
+
   const activeSeatDamages = seats
     .filter(s => !(s.eliminatedRound !== undefined && !s.damage))
     .map(s => s.damage);
   const total = sumMetrics(activeSeatDamages);
-  const knownTotalDamage = total?.value ?? 0;
   const officialSum = opList.reduce((acc, op) => acc + op.damage, 0);
-  const opShareDenom = knownTotalDamage > 0 ? Math.max(knownTotalDamage, officialSum) : officialSum;
+  const opShareDenom = attr.teamTotalDamage > 0 ? Math.max(attr.teamTotalDamage, officialSum) : officialSum;
   const operators = opList.slice(0, 8).map(op => {
     const share = opShareDenom > 0 ? (op.damage / opShareDenom) * 100 : 0;
     return {
@@ -302,22 +300,54 @@ function describeBoss(row: BattleRound, report: BattleReport) {
     };
   });
   const hasKnownTotal = Boolean(total && total.value > 0);
-  return { number, name: leader?.name ?? '未识别首领', inferred: row.bossRoundInferred, total,
+  const allowTeamShare = attr.hasServerTotals && attr.hasCompleteTeamTotals;
+  const halfFieldText = attr.halfFieldSummary
+    ? formatHalfFieldReconciliationLabel(attr.halfFieldSummary).fullText
+    : null;
+  return {
+    number,
+    name: leader?.name ?? '未识别首领',
+    inferred: row.bossRoundInferred,
+    total,
     bossHp: estBossHp ?? null,
-    defeated: report.defeatedBossRounds.includes(number),
+    bossRemainHp: attr.bossRemainHp,
+    unattributedHp: attr.unattributedHp,
+    hasServerTotals: attr.hasServerTotals,
+    allSeatsExact: attr.allSeatsExact,
+    halfFieldSummary: attr.halfFieldSummary,
+    halfFieldText,
+    hpBar,
+    defeated: attr.defeated,
     totalOperators: opList.length,
     operators,
     seats: seats.map(s => {
-      // 采集字段 bossPercent 的分母是 Boss 血量，不是四人总伤。
-      // 只要全队已知总伤 > 0，就正常渲染各席位占比条与百分比，不再因单席缺失而退化为全灭横线。
       const eliminatedNonParticipant = s.eliminatedRound !== undefined && !s.damage;
-      const share = s.damage
+      const share = allowTeamShare && s.damage
         ? (hasKnownTotal ? (s.damage.value / total!.value) * 100 : (total && !total.quality ? 0 : null))
-        : null;
-      const percent = eliminatedNonParticipant ? undefined : row.bossPercent[s.seat];
-      return { ...s, share, shareText: share === null ? '—' : `${ratio.format(share)}%`,
-        hpShare: percent === undefined ? null : `${digits.format(percent)}%` };
-    }) };
+        : (attr.allSeatsExact && !attr.hasServerTotals && s.damage && hasKnownTotal
+            ? (s.damage.value / total!.value) * 100
+            : null);
+      const hpPctInt = eliminatedNonParticipant ? null : s.flooredBossHpPct;
+      const shareText = allowTeamShare
+        ? (share === null ? '—' : `${ratio.format(share)}%`)
+        : s.residualKind === 'exact' && hpPctInt !== null
+          ? `${s.fromHalfField ? '跨场推算' : '余血推算'} · 血${hpPctInt}%`
+          : s.residualKind === 'cap'
+            ? (s.fromHalfField ? '异侧余血上限' : '余血上限')
+            : hpPctInt !== null && (s.damage !== undefined || s.rawBossPercent !== undefined)
+              ? `血${s.lowerBound ? '≥' : ''}${hpPctInt}%`
+              : '—';
+      const showHpNote = !eliminatedNonParticipant
+        && hpPctInt !== null
+        && (s.rawBossPercent !== undefined || (s.damage !== undefined && s.damage.value > 0));
+      return {
+        ...s,
+        share,
+        shareText,
+        hpShare: showHpNote ? `${s.lowerBound ? '≥' : ''}${hpPctInt}%` : null,
+      };
+    }),
+  };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -355,7 +385,7 @@ export function summarizeBattleReport(
     return { seat, name: report.names[seat] || '未记录昵称', self: seat === report.self,
       eliminatedRound: elimRound,
       hp: report.hp[seat] ?? null,
-      shopLevel: lineup?.shopLevel ?? null,
+      shopLevel: Math.max(lineup?.shopLevel ?? 0, report.shopLevels?.[seat] ?? 0) || null,
       strategist: lineup?.strategist || '',
       deployed,
       deployedTotal,
@@ -378,16 +408,27 @@ export function summarizeBattleReport(
   const midstream = report.telemetry?.coverage === 'midstream';
   const allTeleOps = [...(report.telemetry?.operators ?? [])]
     .sort((a, b) => b.totalDamage - a.totalDamage || b.healing - a.healing);
-  // 与实时「伤害统计」面板严格统一口径：干员输出占比统一以全量干员总伤害之和为分母，不含场地/策略装置伤害。
+  // 与实时「伤害统计」面板严格统一口径：干员输出占比统一以全量干员总伤害之和为分母，不含场地/策略装置伤害；
+  // 联机协议首领态（coop_boss + protocol/protocol_wire）下若已知全队实削总伤，则按扣除装置伤后的全队总伤折算占比以与第 02 节对齐。
   const allOperatorDamageSum = allTeleOps.reduce((acc, item) => acc + Math.max(0, item.totalDamage), 0);
   const telemetryStageDeviceDamage = (report.telemetry?.stageDevices ?? [])
     .reduce((acc, dev) => acc + Math.max(0, dev.totalDamage), 0);
   const telemetryStageDeviceText = telemetryStageDeviceDamage > 0
     ? formatTelemetryTotal(telemetryStageDeviceDamage, midstream)
     : '';
+  const isCoopBossProtocolTele = Boolean(
+    report.telemetry
+    && report.telemetry.scope === 'coop_boss'
+    && (report.telemetry.coverage === 'protocol' || report.telemetry.source === 'protocol_wire')
+    && report.telemetry.teamTotalDamage > 0,
+  );
+  const telemetryShareDenom = isCoopBossProtocolTele
+    ? Math.max(allOperatorDamageSum, report.telemetry!.teamTotalDamage - telemetryStageDeviceDamage)
+    : allOperatorDamageSum;
+  const telemetryCoopBossFullDenom = Boolean(isCoopBossProtocolTele && telemetryShareDenom > allOperatorDamageSum);
   const telemetryOperators = allTeleOps.slice(0, 16).map(op => {
-    const effectiveShare = allOperatorDamageSum > 0
-      ? op.totalDamage / allOperatorDamageSum
+    const effectiveShare = telemetryShareDenom > 0
+      ? op.totalDamage / telemetryShareDenom
       : 0;
     return {
       name: op.name,
@@ -413,7 +454,7 @@ export function summarizeBattleReport(
     : '卫戍协议 · 局内详情战报';
   return { title, name: entry.label, difficulty: report.difficulty || '', start: localTime(new Date(entry.seenAt)), exported: localTime(at),
     filename: `${brand.exportPrefix}_${safeName}_${year}${month}${day}-${hour}${minute}`, rounds, bosses, hasPartial,
-    solo, soloStage, telemetryOperators, telemetryStageDeviceDamage, telemetryStageDeviceText,
+    solo, soloStage, telemetryOperators, telemetryStageDeviceDamage, telemetryStageDeviceText, telemetryCoopBossFullDenom,
     players: players.map(p => ({ ...p, top: most > 0 && p.helps?.value === most ? (allHelpsKnown ? '协防最多' : '已记录协防最多') : '' })),
     clean: rounds.filter(row => row.tone === 'clean').length, gross, helps, net };
 }

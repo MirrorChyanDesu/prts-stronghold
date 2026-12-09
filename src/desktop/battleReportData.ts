@@ -97,6 +97,17 @@ export interface BossHit {
   charId?: string;
   operatorName?: string;
 }
+export interface BossGroupSeatInfo {
+  group: number;
+  players: number;
+  seats: number[];
+  coverage: number | null;
+}
+export interface SelfOperatorKill {
+  charId: string;
+  operatorName: string;
+  kills: number;
+}
 export interface BattleRound {
   number: number;
   phase: string;
@@ -127,6 +138,12 @@ export interface BattleRound {
   bossRoundInferred: boolean;
   bossEnded: boolean;
   bossHp: number | null;
+  bossLiveHp: number | null;
+  bossDealtHp: number | null;
+  bossCountdownSec: number | null;
+  bossClearedEnemies: number | null;
+  bossGroupSeats: BossGroupSeatInfo[];
+  selfKillsByOperator?: SelfOperatorKill[];
   bossPlanId: string;
   bossGroups: boolean;
   waveConfirmed: number[];
@@ -153,6 +170,8 @@ export interface BattleReport {
   names: Record<number, string>;
   hp: Record<number, number>;
   eliminated: Record<number, number>;
+  streaks?: Record<number, number>;
+  shopLevels?: Record<number, number>;
   rounds: BattleRound[];
   preview: Spawn[];
   lineups: Record<number, SeatLineup>;
@@ -247,7 +266,46 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
         planned: number(wave.planned), leaked: number(wave.leaked), power: number(wave.power),
         unpriced: number(wave.unpriced) ?? 0, enemies: array(wave.enemies).flatMap(value => readEnemy(value) ?? []) }];
     });
-    const bossPlanId = text(object(row.boss_plan)?.id);
+    const bossPlanObj = object(row.boss_plan);
+    const bossPlanId = text(bossPlanObj?.id);
+    const rawGroupCoverage = object(row.boss_group_coverage);
+    const coverageByGroup = new Map<number, number>();
+    if (rawGroupCoverage) {
+      for (const [k, v] of Object.entries(rawGroupCoverage)) {
+        const gid = Number(k);
+        const cov = number(v);
+        if (Number.isInteger(gid) && gid >= 0 && cov !== null) {
+          coverageByGroup.set(gid, Math.min(1, cov));
+        }
+      }
+    }
+    const bossGroupSeats: BossGroupSeatInfo[] = array(bossPlanObj?.group_sizes).flatMap(item => {
+      const g = object(item);
+      const group = number(g?.group);
+      if (group === null || !Number.isInteger(group)) return [];
+      const seatsList = [...new Set(array(g?.seats).flatMap(s => seat(s) ?? []))];
+      const playersRaw = number(g?.players);
+      const players = playersRaw !== null ? Math.trunc(playersRaw) : seatsList.length;
+      return [{
+        group,
+        players,
+        seats: seatsList,
+        coverage: coverageByGroup.has(group) ? coverageByGroup.get(group)! : null,
+      }];
+    });
+    if (bossGroupSeats.length === 0 && coverageByGroup.size > 0) {
+      for (const [group, coverage] of [...coverageByGroup.entries()].sort((a, b) => a[0] - b[0])) {
+        bossGroupSeats.push({ group, players: 0, seats: [], coverage });
+      }
+    }
+    const selfKillsByOperator: SelfOperatorKill[] = array(row.self_kills_by_operator).flatMap(item => {
+      const entry = object(item);
+      const charId = text(entry?.char_id);
+      const operatorName = text(entry?.operator_name);
+      const kills = leakCount(entry?.kills);
+      if ((!charId && !operatorName) || kills === null) return [];
+      return [{ charId, operatorName, kills }];
+    });
     const isBossCandidate = index >= 14 || row.phase === 'boss' || row.boss_ended === true || Boolean(bossPlanId);
     const encounter = isBossCandidate ? bossEncounter(bossPlanId, index === 15) : undefined;
     if (encounter) {
@@ -326,7 +384,14 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
       bossDamage: numberTable(row.boss_damage), bossPercent: numberTable(row.boss_percent), bossUplink: numberTable(row.boss_uplink),
       bossUplinkRows: bossHits(row.boss_uplink_rows, false), bossOfficial: bossHits(row.boss_official, true),
       bossStatus: text(row.boss_status), bossRoundInferred: inferred, ...(confirmed ? confirmedBossRound : {}),
-      bossEnded: row.boss_ended === true, bossHp: number(row.boss_hp), bossPlanId, bossGroups,
+      bossEnded: row.boss_ended === true, bossHp: number(row.boss_hp),
+      bossLiveHp: number(row.boss_live_hp),
+      bossDealtHp: number(row.boss_dealt_hp),
+      bossCountdownSec: number(row.boss_countdown_sec),
+      bossClearedEnemies: number(row.boss_cleared_enemies),
+      bossGroupSeats,
+      ...(selfKillsByOperator.length ? { selfKillsByOperator } : {}),
+      bossPlanId, bossGroups,
       waveConfirmed: array(waveReport?.confirmed_players).flatMap(value => seat(value) ?? []), rows: lines,
     });
   }
@@ -339,6 +404,23 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
       return r === null ? [] : [r];
     }))].sort((a, b) => a - b);
   const lineups = readSeatLineups(root.lineups);
+  const streaksTable = numberTable(root.streaks);
+  const streaks = Object.keys(streaksTable).length
+    ? Object.fromEntries(Object.entries(streaksTable).map(([k, v]) => [Number(k), Math.trunc(v)])) as Record<number, number>
+    : undefined;
+  const shopLevelsTable = numberTable(root.shop_levels);
+  const shopLevels = Object.keys(shopLevelsTable).length
+    ? Object.fromEntries(Object.entries(shopLevelsTable).map(([k, v]) => [Number(k), Math.trunc(v)])) as Record<number, number>
+    : undefined;
+  if (shopLevels) {
+    for (const s of REPORT_SEATS) {
+      const lu = lineups[s];
+      const sl = shopLevels[s];
+      if (lu && sl !== undefined && sl > (lu.shopLevel ?? 0)) {
+        lineups[s] = { ...lu, shopLevel: sl };
+      }
+    }
+  }
   const deckPool = readDeckPool(root.deck_pool);
   const telemetry = readCombatTelemetry(root.telemetry);
   const declaredBossRounds = [...new Set(array(root.boss_rounds).flatMap(v => {
@@ -379,7 +461,10 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     bossRounds,
     bannedCovenants, bannedOperators, bannedCharIds, defeatedBossRounds,
     names: Object.fromEntries(REPORT_SEATS.map(id => [id, text(players[id]).trim()])),
-    hp: numberTable(root.hp), eliminated: numberTable(root.eliminated), rounds: result,
+    hp: numberTable(root.hp), eliminated: numberTable(root.eliminated),
+    ...(streaks ? { streaks } : {}),
+    ...(shopLevels ? { shopLevels } : {}),
+    rounds: result,
     preview: preview.sort((a, b) => a.round - b.round),
     lineups,
     deckPool,
@@ -1300,7 +1385,12 @@ const hasServerTotals = (row: BattleRound) => hasValues(row.bossDamage) || hasVa
 const hasUplink = (row: BattleRound) => hasValues(row.bossUplink) || row.bossUplinkRows.length > 0;
 
 export function hasBossDamage(row: BattleRound | undefined) {
-  return !!row && (hasServerTotals(row) || hasUplink(row) || row.bossOfficial.length > 0);
+  return !!row && (
+    hasServerTotals(row)
+    || hasUplink(row)
+    || row.bossOfficial.length > 0
+    || (row.bossDealtHp !== null && row.bossDealtHp !== undefined && row.bossDealtHp > 0)
+  );
 }
 
 function resolveBossTotals(source: BattleRound, official: BossHit[]) {
@@ -1319,19 +1409,104 @@ function resolveBossTotals(source: BattleRound, official: BossHit[]) {
   return { bossDamage, bossPercent, bossStatus: hasValues(bossDamage) ? source.bossStatus : 'unknown' };
 }
 
-export function mergeBossRound(old: BattleRound, row: BattleRound): BattleRound {
+function mergeBossGroupSeats(
+  oldList: BossGroupSeatInfo[] | undefined,
+  newList: BossGroupSeatInfo[] | undefined,
+): BossGroupSeatInfo[] {
+  const prev = Array.isArray(oldList) ? oldList : [];
+  const next = Array.isArray(newList) ? newList : [];
+  if (!prev.length) return next;
+  if (!next.length) return prev;
+  const byGroup = new Map<number, BossGroupSeatInfo>();
+  for (const g of prev) {
+    byGroup.set(g.group, g);
+  }
+  let differsFromNext = prev.some(g => !next.some(n => n.group === g.group));
+  for (const g of next) {
+    const oldG = byGroup.get(g.group);
+    if (!oldG) {
+      byGroup.set(g.group, g);
+      continue;
+    }
+    const seats = g.seats.length > 0 ? g.seats : oldG.seats;
+    const players = g.seats.length > 0 ? Math.max(g.players, g.seats.length) : (oldG.players || g.players);
+    const coverage = g.coverage !== null && g.coverage !== undefined ? g.coverage : oldG.coverage;
+    if (seats !== g.seats || players !== g.players || coverage !== g.coverage) {
+      differsFromNext = true;
+      byGroup.set(g.group, { group: g.group, players, seats, coverage });
+    } else {
+      byGroup.set(g.group, g);
+    }
+  }
+  if (!differsFromNext) return next;
+  return [...byGroup.values()].sort((a, b) => a.group - b.group);
+}
+
+export function mergeBossRound(old: BattleRound, row: BattleRound, defeated = false): BattleRound {
   const official = !row.bossOfficial.length && old.bossOfficial.length ? old.bossOfficial : row.bossOfficial;
   const totals = resolveBossTotals(!hasServerTotals(row) && hasServerTotals(old) ? old : row, official);
   const uplink = !hasUplink(row) && hasUplink(old) ? old : row;
   const keepConfirmation = confirmedBossBasis in old && !(confirmedBossBasis in row);
   const inferred = !(confirmedBossBasis in row) && !keepConfirmation && (row.bossRoundInferred || old.bossRoundInferred);
   const ended = row.bossEnded || old.bossEnded, hp = row.bossHp ?? old.bossHp;
-  if (totals === row && uplink === row && official === row.bossOfficial && !keepConfirmation && inferred === row.bossRoundInferred
-      && ended === row.bossEnded && hp === row.bossHp) return row;
-  return { ...row, ...(keepConfirmation ? confirmedBossRound : {}),
-    bossDamage: totals.bossDamage, bossPercent: totals.bossPercent, bossStatus: totals.bossStatus,
-    bossUplink: uplink.bossUplink, bossUplinkRows: uplink.bossUplinkRows, bossOfficial: official,
-    bossRoundInferred: inferred, bossEnded: ended, bossHp: hp };
+  const oldLiveHp = old.bossLiveHp ?? null;
+  const newLiveHp = row.bossLiveHp ?? null;
+  const bossLiveHp = defeated || newLiveHp === 0 || oldLiveHp === 0
+    ? 0
+    : newLiveHp !== null && oldLiveHp !== null
+      ? Math.min(oldLiveHp, newLiveHp)
+      : (newLiveHp ?? oldLiveHp);
+  const oldDealtHp = old.bossDealtHp ?? null;
+  const newDealtHp = row.bossDealtHp ?? null;
+  const bossDealtHp = newDealtHp !== null && oldDealtHp !== null
+    ? Math.max(oldDealtHp, newDealtHp)
+    : (newDealtHp ?? oldDealtHp);
+  const bossCountdownSec = row.bossCountdownSec ?? old.bossCountdownSec ?? null;
+  const oldCleared = old.bossClearedEnemies ?? null;
+  const newCleared = row.bossClearedEnemies ?? null;
+  const bossClearedEnemies = newCleared !== null && oldCleared !== null
+    ? Math.max(oldCleared, newCleared)
+    : (newCleared ?? oldCleared);
+  const bossGroupSeats = mergeBossGroupSeats(old.bossGroupSeats, row.bossGroupSeats);
+  const selfKillsByOperator = row.selfKillsByOperator?.length
+    ? row.selfKillsByOperator
+    : old.selfKillsByOperator;
+  if (
+    totals === row
+    && uplink === row
+    && official === row.bossOfficial
+    && !keepConfirmation
+    && inferred === row.bossRoundInferred
+    && ended === row.bossEnded
+    && hp === row.bossHp
+    && bossLiveHp === (row.bossLiveHp ?? null)
+    && bossDealtHp === (row.bossDealtHp ?? null)
+    && bossCountdownSec === (row.bossCountdownSec ?? null)
+    && bossClearedEnemies === (row.bossClearedEnemies ?? null)
+    && bossGroupSeats === row.bossGroupSeats
+    && selfKillsByOperator === row.selfKillsByOperator
+  ) {
+    return row;
+  }
+  return {
+    ...row,
+    ...(keepConfirmation ? confirmedBossRound : {}),
+    bossDamage: totals.bossDamage,
+    bossPercent: totals.bossPercent,
+    bossStatus: totals.bossStatus,
+    bossUplink: uplink.bossUplink,
+    bossUplinkRows: uplink.bossUplinkRows,
+    bossOfficial: official,
+    bossRoundInferred: inferred,
+    bossEnded: ended,
+    bossHp: hp,
+    bossLiveHp,
+    bossDealtHp,
+    bossCountdownSec,
+    bossClearedEnemies,
+    bossGroupSeats,
+    ...(selfKillsByOperator?.length ? { selfKillsByOperator } : {}),
+  };
 }
 
 export function reportBossRounds(report: BattleReport | undefined): number[] {

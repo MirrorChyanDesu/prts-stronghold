@@ -23,6 +23,8 @@ export async function load(url, context, nextLoad) {
 `;
 register(`data:text/javascript;base64,${Buffer.from(assetHook, 'utf8').toString('base64')}`, import.meta.url);
 
+import type { MobileCaptureState } from './MobileCapturePanel';
+
 const {
   MobileEnemyIcon,
   clampBondCount,
@@ -34,7 +36,7 @@ const { default: TelemetryMobileApp } = await import('./TelemetryMobileApp');
 const { default: MobileApp } = await import('./MobileApp');
 const { syncManualReportOverlayStrip } = await import('./MatchReport');
 
-function buildTestCaptureState() {
+function buildTestCaptureState(): MobileCaptureState {
   return {
     running: true,
     status: 'running' as const,
@@ -266,9 +268,9 @@ test('clampBondCount, visibleMobileBonds and resolveMobileLeakEnemies handle 999
   assert.equal(resolveMobileLeakEnemies(cap, false, 7, 8)[0].id, 'enemy_1008_ghost_2');
 
   // Single-round fallback to capture.leak.enemies when rounds[curRound].enemies is empty
-  const fallbackCap = {
+  const fallbackCap: MobileCaptureState = {
     ...cap,
-    rounds: [{ ...cap.rounds[1], enemies: [] }],
+    rounds: [{ ...cap.rounds![1], enemies: [] }],
   };
   assert.equal(resolveMobileLeakEnemies(fallbackCap, false, 8, 8).length, 2);
   assert.equal(resolveMobileLeakEnemies(fallbackCap, false, 6, 8).length, 0);
@@ -355,4 +357,39 @@ test('MatchReport skips PRTSOverlay.updateStrip when PRTSCapture is running or m
     if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
     else (globalThis as Record<string, unknown>).window = prevWindow;
   }
+});
+
+test('Mobile Boss rank cards prefer floored bossHpPct and fall back to Math.floor(sharePct) without rounding 19.9% up to 20%', () => {
+  const cap = buildTestCaptureState();
+  cap.phase = 'boss';
+  cap.boss = {
+    enemyId: 'boss_1',
+    name: '假想敌：胄',
+    hp: 8_096_250,
+    maxHp: 24_962_250,
+    hpPct: 32,
+    teamDamage: 16_866_000,
+    teamDps: 421_650,
+    elapsedSec: 40,
+    players: [
+      { rank: 1, seat: 1, name: '一号大佬', isSelf: false, damage: 13_559_000, dps: 338_975, sharePct: 80.4, bossHpPct: 54 },
+      { rank: 2, seat: 4, name: '我自己', isSelf: true, damage: 3_307_000, dps: 82_675, sharePct: 19.6, bossHpPct: 13 },
+      { rank: 3, seat: 2, name: '边界席位', isSelf: false, damage: 4_992_449, dps: 124_811, sharePct: 19.99, bossHpPct: 19.9 },
+      // Legacy Android bridge payload without bossHpPct falls back strictly to Math.floor(sharePct)
+      { rank: 4, seat: 3, name: '旧壳席位', isSelf: false, damage: 1_500_000, dps: 37_500, sharePct: 19.8 },
+    ],
+  };
+
+  const reportSession = JSON.stringify({
+    step: 'report',
+    compId: null,
+    bans: { bannedCovenants: [], bannedOperators: [] },
+    rounds: {},
+  });
+  const html = withMockBrowser(cap, reportSession, () => renderToStaticMarkup(createElement(MobileApp)));
+  assert.match(html, /一号大佬.*?54%/);
+  assert.match(html, /我自己.*?13%/);
+  assert.match(html, /边界席位.*?19%/);
+  assert.match(html, /旧壳席位.*?19%/);
+  assert.doesNotMatch(html, /80\.4%|19\.6%|19\.9%|19\.8%|20%/);
 });

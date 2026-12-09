@@ -574,6 +574,11 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
     names[seat] = previous.names[seat];
     changed = true;
   }
+  const defeatedSet = new Set([...previous.defeatedBossRounds, ...incoming.defeatedBossRounds]);
+  const defeatedBossRounds = defeatedSet.size > incoming.defeatedBossRounds.length
+    ? [...defeatedSet].sort((a, b) => a - b)
+    : incoming.defeatedBossRounds;
+  if (defeatedBossRounds !== incoming.defeatedBossRounds) changed = true;
   for (const old of previous.rounds) {
     let row = rounds.get(old.number);
     const oldKinds = self === previous.self ? old.selfLeakEnemies : old.selfLeakEnemies && [];
@@ -603,7 +608,7 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
       const isBossRow = row.number >= 14 || row.phase === 'boss' || old.phase === 'boss'
         || row.bossEnded || old.bossEnded
         || incoming.bossRounds.includes(row.number) || previous.bossRounds.includes(row.number);
-      if (isBossRow) row = mergeBossRound(old, row);
+      if (isBossRow) row = mergeBossRound(old, row, defeatedSet.has(row.number));
     }
     if (rounds.get(old.number) !== row) {
       rounds.set(old.number, row);
@@ -647,15 +652,38 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
   if (bannedOperators !== incoming.bannedOperators) changed = true;
   const bannedCharIds = mergeUniqueStrings(previous.bannedCharIds ?? [], incoming.bannedCharIds ?? []);
   if (bannedCharIds !== incoming.bannedCharIds) changed = true;
-  const defeatedSet = new Set([...previous.defeatedBossRounds, ...incoming.defeatedBossRounds]);
-  const defeatedBossRounds = defeatedSet.size > incoming.defeatedBossRounds.length
-    ? [...defeatedSet].sort((a, b) => a - b)
-    : incoming.defeatedBossRounds;
-  if (defeatedBossRounds !== incoming.defeatedBossRounds) changed = true;
+  const streaks = (previous.streaks || incoming.streaks)
+    ? { ...(previous.streaks ?? {}), ...(incoming.streaks ?? {}) }
+    : undefined;
+  if (streaks && REPORT_SEATS.some(s => streaks[s] !== incoming.streaks?.[s])) {
+    changed = true;
+  }
+  const shopLevels = (previous.shopLevels || incoming.shopLevels)
+    ? { ...(previous.shopLevels ?? {}), ...(incoming.shopLevels ?? {}) }
+    : undefined;
+  if (shopLevels && REPORT_SEATS.some(s => shopLevels[s] !== incoming.shopLevels?.[s])) {
+    changed = true;
+  }
   let lineups = incoming.lineups;
   if (!Object.keys(lineups).length && Object.keys(previous.lineups).length) {
     lineups = previous.lineups;
     changed = true;
+  }
+  if (shopLevels) {
+    let filledShopLevel = false;
+    const nextLineups = { ...lineups };
+    for (const s of REPORT_SEATS) {
+      const lu = nextLineups[s];
+      const sl = shopLevels[s];
+      if (lu && sl !== undefined && sl > (lu.shopLevel ?? 0)) {
+        nextLineups[s] = { ...lu, shopLevel: sl };
+        filledShopLevel = true;
+      }
+    }
+    if (filledShopLevel) {
+      lineups = nextLineups;
+      changed = true;
+    }
   }
   let deckPool = incoming.deckPool;
   if (!deckPool && previous.deckPool) {
@@ -677,6 +705,8 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
     names,
     hp,
     eliminated,
+    ...(streaks ? { streaks } : {}),
+    ...(shopLevels ? { shopLevels } : {}),
     bossRounds,
     bannedCovenants,
     bannedOperators,

@@ -103,7 +103,7 @@ export function demoReport(scene: DemoScene) {
     };
     return {
       capture: { match: 1, round: 9, self: 1 },
-      players: { 1: '乌尔比福的安水' },
+      players: { 1: '测试博士' },
       hp: { 1: 25 },
       eliminated: {},
       boss_rounds: [9],
@@ -195,7 +195,7 @@ export function demoReport(scene: DemoScene) {
     };
     return {
       capture: { match: 2, round: 7, self: 1 },
-      players: { 1: '乌尔比福的安水', 2: '荒芜拉普兰德', 3: '威龙我爱你老婆', 4: 'hvvn' },
+      players: { 1: '测试博士', 2: '二号协防员', 3: '三号协防员', 4: '四号队员' },
       hp: { 1: 3, 2: 0, 3: 8, 4: 13 },
       eliminated: { 2: 5 },
       boss_rounds: [14, 15],
@@ -282,7 +282,7 @@ export function demoReport(scene: DemoScene) {
     };
     return {
       capture: { match: 3, round: 14, self: 2 },
-      players: { 1: '冰凌', 2: '乌尔比福的安水', 3: '补药迫害冰淇淋', 4: '几许愁' },
+      players: { 1: '一号先锋', 2: '测试博士', 3: '三号先锋', 4: '四号先锋' },
       hp: { 1: 0, 2: 14, 3: 0, 4: 9 },
       eliminated: { 1: 10, 3: 10 },
       boss_rounds: [14, 15],

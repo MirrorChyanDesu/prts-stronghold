@@ -292,6 +292,7 @@ final class LanHostServer {
         int round = capture.optInt("round");
         int self = capture.optInt("selfSeat");
         JSONObject position = new JSONObject().put("match", capture.optInt("matchSerial")).put("round", round);
+        position.put("phase", capture.optString("phase"));
         JSONObject report = new JSONObject().put("capture", position);
         if (self >= 1 && self <= 4) {
             position.put("self", self);
@@ -324,8 +325,9 @@ final class LanHostServer {
                 if (id != null) active.put(new JSONObject().put("bond_id", id)
                     .put("stacks", bond.getInt("count")).put("active", bond.getBoolean("active")));
             }
-            lineups.put(key, new JSONObject().put("shop_level", level).put("field", new JSONArray())
-                .put("bench", new JSONArray()).put("equips", new JSONArray()).put("active_bonds", active));
+            JSONObject lineup = capture.getJSONObject("lineups").optJSONObject(key);
+            if (lineup == null) lineup = new JSONObject().put("field", new JSONArray()).put("deployed", new JSONArray()).put("bench", new JSONArray());
+            lineups.put(key, lineup.put("shop_level", level).put("equips", new JSONArray()).put("active_bonds", active));
         }
         report.put("players", players).put("hp", hp).put("lineups", lineups)
             .put("battle_config", new JSONObject().put("mode_id", players.length() == 1 ? "mode_single_1" : "mode_multi").put("banned_bonds", bans));
@@ -336,6 +338,8 @@ final class LanHostServer {
             int index = source.getInt("round");
             JSONObject row = new JSONObject().put("phase", index == round ? capture.optString("phase") : "")
                 .put("seats", source.getJSONArray("seats"));
+            JSONArray kills = source.optJSONArray("self_kills_by_operator");
+            if (kills != null && kills.length() > 0) row.put("self_kills_by_operator", kills);
             JSONObject leaks = new JSONObject(), assists = new JSONObject(), escaped = new JSONObject();
             JSONArray rows = source.getJSONArray("seats");
             for (int j = 0; j < rows.length(); j++) {
@@ -347,6 +351,20 @@ final class LanHostServer {
                 if (seat.getInt("seat") == self) row.put("self_leaks", seat.getInt("leaked"));
             }
             rounds.put(String.valueOf(index), row.put("leaks", leaks).put("assists_others", assists).put("uncovered_leaks", escaped));
+        }
+        report.put("streaks", capture.optJSONObject("streaks") != null ? capture.getJSONObject("streaks") : new JSONObject());
+        report.put("shop_levels", capture.optJSONObject("shopLevels") != null ? capture.getJSONObject("shopLevels") : new JSONObject());
+        report.put("defeated_boss_rounds", capture.optJSONArray("defeatedBossRounds") != null ? capture.getJSONArray("defeatedBossRounds") : new JSONArray());
+        JSONObject bosses = capture.getJSONObject("bossRounds");
+        for (java.util.Iterator<String> it = bosses.keys(); it.hasNext();) {
+            String key = it.next();
+            JSONObject row = rounds.optJSONObject(key), boss = bosses.getJSONObject(key);
+            if (row == null) row = new JSONObject().put("phase", key.equals(String.valueOf(round)) ? capture.optString("phase") : "settle");
+            for (java.util.Iterator<String> fields = boss.keys(); fields.hasNext();) {
+                String field = fields.next();
+                row.put(field, boss.get(field));
+            }
+            rounds.put(key, row);
         }
         JSONArray plan = new JSONArray();
         JSONArray waves = capture.getJSONArray("allWaves");

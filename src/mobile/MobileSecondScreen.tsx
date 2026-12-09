@@ -128,23 +128,29 @@ function MobileBossPlayersCard({
         </div>
       )}
       <div className="ms-op-bars">
-        {players.map((p, idx) => (
-          <div key={p.seat} className="ms-boss-player-row">
-            <small>#{p.rank}</small>
-            <strong data-self={p.isSelf}>{p.isSelf ? '我·' : ''}{p.name}</strong>
-            <span className="ms-bar-track">
-              <i
-                style={{
-                  width: `${Math.max(5, ((p.damage || 0) / maxDmg) * 100)}%`,
-                  background: p.isSelf ? chart.ochre : idx === 0 ? (themeId === 'ursus' ? '#d97706' : chart.sage) : secondaryBarColor,
-                }}
-              />
-            </span>
-            <b>{formatTelemetryTotal(p.damage || 0)}</b>
-            <em>{p.dps > 0 ? formatTelemetryRate(p.dps) : ''}</em>
-            <span className="ms-share">{(p.sharePct ?? 0).toFixed(1)}%</span>
-          </div>
-        ))}
+        {players.map((p, idx) => {
+          const rawPct = typeof p.bossHpPct === 'number' && Number.isFinite(p.bossHpPct)
+            ? p.bossHpPct
+            : (Number.isFinite(p.sharePct) ? p.sharePct : 0);
+          const pct = Math.max(0, Math.min(100, Math.floor(rawPct)));
+          return (
+            <div key={p.seat} className="ms-boss-player-row">
+              <small>#{p.rank}</small>
+              <strong data-self={p.isSelf}>{p.isSelf ? '我·' : ''}{p.name}</strong>
+              <span className="ms-bar-track">
+                <i
+                  style={{
+                    width: `${Math.max(5, ((p.damage || 0) / maxDmg) * 100)}%`,
+                    background: p.isSelf ? chart.ochre : idx === 0 ? (themeId === 'ursus' ? '#d97706' : chart.sage) : secondaryBarColor,
+                  }}
+                />
+              </span>
+              <b>{formatTelemetryTotal(p.damage || 0)}</b>
+              <em>{p.dps > 0 ? formatTelemetryRate(p.dps) : ''}</em>
+              <span className="ms-share">{pct}%</span>
+            </div>
+          );
+        })}
       </div>
     </section>
   );
