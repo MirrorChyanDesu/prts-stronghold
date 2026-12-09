@@ -90,25 +90,26 @@ npm run build
 
 ## 4. 当前状态快照（七线分区看板 · 滚动覆写）
 
-- **最后更新**：2026-12-09 11:50（全量落地卫戍协议破译与首领实时伤害同源方案并通过 51 分钟四人实局日志两轮 23 图真窗盲测验零 `0 P0 / 0 P1`；已重编双产品 Python Worker 与 `release/test-3.1.2/` 四件套测试端安装包，并向 `05` 投递 `3.0.1` 纯前端热更待推单）
+- **最后更新**：2026-12-09 12:20（已向公开四端 `3.0.1` 全量放量 **`3.0.1-p6`** 阿里云杭州 OSS + Cloudflare KV 双源热更并同步 OSS 静态签名清单，国内 EdgeOne 直连与双源实包 SHA-256 验签全绿，公开 `notes` 严格零透露测试底壳；`release/test-3.1.2/` 四件套测试安装包已就绪）
 - **同步基线与测试结果**：`origin/main` 实时同步（`0` 超前/`0` 落后）；`$env:PRTS_REQUIRE_JAVA_TESTS='1'; npm test`（`tsc --noEmit` + TS 全套 + Node 196 项 + Python 91 项 + Android Java 9 套/2203 项）全绿，双端构建通过且 `dist/` 停留在 `stronghold`
 - **七条常驻专线生产实时态**：
   - **① `01｜总控 & 四端客户端`（阿里云 OSS `prts-stronghold-hot` + Cloudflare KV `stable` 双源现网基线，OSS 静态签名清单兜底已上线）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-w`，`6,958,094 B`）｜ `3.1.2` → **`3.1.2-p28`**（OSS 静态清单 `manifests/stronghold-win-stable.json` 已同步验签）
-    - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-a`，`6,958,094 B`）｜ OSS 静态清单已同步验签，已刷最新 `3.1.2` 测试 APK
-    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-lite-w`，`6,585,455 B`）｜ `3.1.2` → **`3.1.2-p26`**（OSS 静态清单 `manifests/telemetry-win-stable.json` 已同步验签）
-    - `telemetry/android`：`3.0.0` → `3.0.0-p6` ｜ `3.0.1` → **`3.0.1-p5`**（`hot-301-p5-lite-a`，`6,585,455 B`）｜ OSS 静态清单已同步验签，已刷最新 `3.1.2` 测试 APK
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-w`，`6,973,557 B`）｜ `3.1.2` → **`3.1.2-p28`**（OSS 静态清单 `manifests/stronghold-win-stable.json` 已同步验签）
+    - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-a`，`6,973,557 B`）｜ OSS 静态清单 `manifests/stronghold-android-stable.json` 已同步验签，已编最新 `3.1.2` 测试 APK
+    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-lite-w`，`6,602,237 B`）｜ `3.1.2` → **`3.1.2-p26`**（OSS 静态清单 `manifests/telemetry-win-stable.json` 已同步验签）
+    - `telemetry/android`：`3.0.0` → `3.0.0-p6` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-lite-a`，`6,602,237 B`）｜ OSS 静态清单 `manifests/telemetry-android-stable.json` 已同步验签，已编最新 `3.1.2` 测试 APK
   - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；现网 `prts-stronghold-api` Version **`9a319128`**（`CompanionRelayRoom` DO 中继）；`https://plaza.prts325.top` Version **`588b5d25`**（`/companion` 按需拆包）。
   - **③ `03｜阵容采编 & 图鉴运营`（直推豁免）**：生产 D1（`prts-stronghold-db`）活跃「序列 I」**76 套**（68 套 `@官方` + 8 套社区）+ 归档「序列 0」40 套物理隔离；支持在 `01` 或 `03` 直接发「确定」一键全自动精筛优化入库。
   - **④ `04｜用户工单 & 社区反馈`（纯答疑直推 / 版本联动进 `05`）**：当前生产库未结工单为 **`0` 条**。
   - **⑤ `05｜发布总闸 & 集中推送`（待推批次池 · 跨机保留待用户在 `05` 拍板）**：
-    - `[前端热更可发 3.0.1 · 待 05 审批]`（预拟合规 `notes`：`修复联机首领削血百分比四舍五入误进位与局部残缺总伤口径偏差，统一悬浮窗/战报/离线导出未归因与干员占比分母，并升级实时 DPS 双层半透明面积走势图`）：纯 `src/` 同源归因引擎 `bossAttribution.ts`（IEEE-754 向下取整防 `19.x%→20%` 越线）、伴生条 `1280×720`/`1440×810` 防裁切、离线导出未归因斜纹段对齐及 `DpsAreaChart` 双层半透明 Area 叠加重构；
+    - `[前端热更可发 3.0.1]`：**已清空**（`3.0.1-p6` 已双源全量上线并直连验签通过）；
     - `[涉原生底壳·仅 3.1.2 测试 · 已于 release/test-3.1.2/ 全新重编就绪]`：在 OSS 静态清单回退/`ui-delta`/跨网 E2EE 副屏基础上，新增卫戍全量协议解封（`10Hz` `op=8` 权威首领剩余血量/`op=9` 倒计时、2v2 双半场减法归因与连续性覆盖率、`down 328` 实时摆位、`up 335/337/369/371` 实时漏怪与攻速攻击面板、`_runtime` 官方连胜/升本、`<100ms` Boss 极速通道及 Android Java VPN 同构）。
   - **⑥ `06｜需求预演 & 产品想法`**：[HUD_RIBBON_V2_DESIGN.md](HUD_RIBBON_V2_DESIGN.md) v9 已完成实装，沙盒空闲待接新议题。
   - **⑦ `07｜宣发视频 & 物料制作`**：公司机 `D:\download\prts-v300-promo-v2\` 60fps 弹簧运镜渲染管线、`release/v3.0.0-promo-assets/`、`EP01~03` 成片/双端封面/三平台文案与 `release/下一代新底壳大版本功能全景与预热方案.md` 均已就绪。
 - **本轮核心进展（12-09 上午）**：
-  - **全端首领削血比向下取整收口 + 2v2 双半场归因 + 10Hz 权威血量**：新建 `src/desktop/bossAttribution.ts` 收口 7 处展示与离线导出；Python `electron/prts_battle_core/*`、Electron `battle-reports.cjs`（Boss 态 `100ms` 节流）与 Android `StrongholdWireDecoder`/`BattleCaptureState`/`OverlayService`/`LanHostServer` 同步解封 `328/335/337/369/371`、`_runtime` 10 字段与 `10Hz` 步进时钟；`BattleReportTelemetry` 升级双层半透明渐变 Area 秒伤走势图（51 分钟实局 6,228 条消息零解析错误、R15 `27,390,080` 零误差闭合）。
+  - **公开四端 `3.0.1-p6` 双源热更上线**：向 `stronghold` / `telemetry` × `win` / `android` 四通道推送 `3.0.1-p6`（存量 `3.0.1` 用户立即获得首领削血比向下取整防误进位、实时/副屏/离线导出未归因与占比分母同源、实时 DPS 双层半透明渐变 Area 面积图、720p/810p 伴生条防裁切及悬浮窗首领头像修复，公开 `notes` 零透露测试底壳）。
+  - **全端首领协议解封与 `3.1.2` 四件套测试底壳重编**：Python `electron/prts_battle_core/*`、Electron `battle-reports.cjs`（Boss 态 `100ms` 节流）与 Android Java VPN 同步解封 `328/335/337/369/371`、`_runtime` 10 字段、`op=8/9` 与 2v2 双半场减法归因（51 分钟实局 6,228 条消息零解析错误、R15 `27,390,080` 零误差闭合）。
 - **下一步待办**：
-  1. **`3.1.2` 新底壳真机全链路实测与 `3.0.1-p6` 放量审批**：使用最新 `release/test-3.1.2/` 四件套实测 10Hz 首领血量、2v2 半场归因与跨网扫码副屏；如需向存量 `3.0.1` 玩家先行下发纯前端向下取整与双层 Area 走势图修复，可在 `05` 拍板推送。
+  1. **`3.1.2` 新底壳真机全链路实测**：使用最新 `release/test-3.1.2/` 四件套实测 10Hz 首领血量、2v2 半场归因与跨网扫码副屏，打磨稳定后择机合入正式大版本安装包。
   2. **北京四运维与三源采编中枢（`prts-bjs4` 已上线）**：每日 `04:10` `PRTSENC2` 非对称加密冷备、每 `5` 分钟拨测/工单巡检及每日 `08:30` 三源早报；**`2027-01-30`** 域名转回国内后办理华为云 ICP 备案。
   3. **周期与账户维护**：EdgeOne 个人版 **`2027-01-03`** 到期前续费；结清阿里云深圳旧桶 `¥ -0.01` 欠费；`self-retrospective` 当前 `iteration_count = 7`（下次瘦身专场 `12`）。
