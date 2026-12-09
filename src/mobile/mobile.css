@@ -646,8 +646,8 @@ html[data-theme="closure"] .m-card-check.is-elite .m-card-check-badge { backgrou
 .m-capture-title { display:inline-flex; align-items:center; gap:5px; min-width:0; font-size:11.5px; color:var(--accent-prts); flex-wrap:wrap; }
 .m-capture-title strong { color:var(--text-primary); font-size:12px; }
 .m-capture-title small { color:var(--text-secondary); font-size:10.5px; }
-.m-capture-start { flex:none; display:inline-flex; align-items:center; gap:4px; min-height:28px; padding:3px 9px; background:var(--accent-prts); color:#0b0d11; border:1px solid var(--accent-prts); font-size:11.5px; font-weight:800; }
-.m-capture-row .m-secondary { min-height:28px; padding:3px 9px; font-size:11.5px; }
+.m-capture-start { flex:none; display:inline-flex; align-items:center; gap:4px; min-height:28px; padding:3px 9px; background:var(--accent-prts); color:#0b0d11; border:1px solid var(--accent-prts); font-size:11.5px; font-weight:800; white-space:nowrap; }
+.m-capture-row .m-secondary { flex:none; min-height:28px; padding:3px 9px; font-size:11.5px; white-space:nowrap; }
 .m-capture-err { display:flex; align-items:center; gap:4px; margin:5px 0 0; font-size:11px; color:#fca5a5; }
 
 .m-live-wave { display:flex; flex-direction:column; gap:3px; margin:3px 0 5px; }

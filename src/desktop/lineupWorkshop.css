@@ -3942,11 +3942,6 @@
   height: 100%;
 }
 
-.w-guide-preview-host .d-tactical-brief {
-  flex: 1 0 auto;
-  min-height: 204px;
-}
-
 .w-modal-stack {
   display: flex;
   flex-direction: column;

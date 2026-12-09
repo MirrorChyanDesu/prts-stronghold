@@ -422,7 +422,9 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .lite-app .lite-history-list span,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-hp,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-hp b,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-recycled {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-recycled,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-boss-hp-labels small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-round-fold summary small {
   font-size: 12.5px;
 }
 
@@ -1018,7 +1020,9 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .lite-app .lite-history-list span,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-hp,
 html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-hp b,
-html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-recycled {
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-unified-recycled,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-boss-hp-labels small,
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] :is(.d-report-shell, .lite-app, .mumu-drawer) .d-round-fold summary small {
   font-size: 13.5px;
 }
 
@@ -1254,10 +1258,6 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-rou
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-tactical-brief {
     min-height: 0;
     gap: 8px;
-  }
-  html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .w-guide-preview-host .d-tactical-brief {
-    flex: 1 0 auto;
-    min-height: 210px;
   }
   html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-brief-card {
     padding: 7px 9px;

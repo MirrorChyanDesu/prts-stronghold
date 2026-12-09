@@ -1936,7 +1936,9 @@ export default function MobileApp() {
             {!captureSync.supported && dispSeats.length === 0 && (
               <section className="mlite-panel" role="note" aria-label="本机抓包环境提示">
                 <div className="mlite-empty">
-                  当前环境未检测到安卓原生抓包桥（本机实时战报需在 Android 客户端 APK 中启用）。可在右上角菜单连接电脑端「无线副屏」，或使用下方手动记牌战报。
+                  {(lanSync.supported || lanHost.supported)
+                    ? '当前环境未检测到安卓原生抓包桥（本机实时战报需在 Android 客户端 APK 中启用）。可在右上角菜单连接电脑端「无线副屏」，或使用下方手动记牌战报。'
+                    : '当前环境未检测到安卓原生抓包桥（本机实时战报需在 Android 客户端 APK 中启用）。可使用下方手动记牌战报，或在电脑端开启「副屏」扫码连接网页副屏。'}
                 </div>
               </section>
             )}
