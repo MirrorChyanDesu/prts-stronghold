@@ -1416,7 +1416,7 @@ html[data-theme="ursus"] .pe-tactical-shell::after {
   cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease;
   content-visibility: auto;
-  contain-intrinsic-size: auto 172px;
+  contain-intrinsic-size: auto 196px;
 }
 
 .pe-boss-card:hover {
@@ -1493,6 +1493,422 @@ html[data-theme="ursus"] .pe-tactical-shell::after {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
+}
+
+.pe-boss-diff-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.pe-boss-diff-btn:hover {
+  border-color: rgba(255, 230, 0, 0.5);
+  background: #141a24;
+}
+
+.pe-boss-code-chip {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono, "MiSans", monospace);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.pe-boss-dmg-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.pe-boss-dmg-chip.is-phys {
+  color: #fdba74;
+  background: rgba(249, 115, 22, 0.14);
+  border: 1px solid rgba(251, 146, 60, 0.38);
+}
+
+.pe-boss-dmg-chip.is-arts {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.pe-boss-card-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pe-boss-card-skill-chip {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #ffe89e;
+  background: rgba(255, 230, 0, 0.08);
+  border: 1px solid rgba(255, 230, 0, 0.28);
+  line-height: 1.4;
+}
+
+.pe-boss-card-ctrl-chip {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  line-height: 1.4;
+}
+
+.pe-boss-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+}
+
+.pe-boss-block-head h4 {
+  margin: 0;
+}
+
+.pe-boss-block-meta {
+  font-size: 11px;
+  color: #8b95a5;
+  white-space: nowrap;
+}
+
+.pe-drawer-block.is-active-wave {
+  border-left: 3px solid #ffe600;
+}
+
+.pe-boss-ability-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pe-boss-ability-card {
+  padding: 8px 10px;
+  background: #13171f;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 3px solid rgba(148, 163, 184, 0.48);
+  border-radius: 2px;
+}
+
+.pe-boss-ability-card.is-named {
+  border-left-color: #ffe600;
+}
+
+.pe-boss-ability-card.is-silenceable {
+  border-left-color: #34d399;
+}
+
+.pe-boss-ability-card.is-hidden-phase {
+  background: rgba(168, 85, 247, 0.08);
+  border-color: rgba(192, 132, 252, 0.26);
+  border-left-color: #c084fc;
+}
+
+.pe-boss-ability-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.pe-boss-ability-title {
+  font-size: 12.2px;
+  font-weight: 800;
+  color: #ffe600;
+  letter-spacing: 0.02em;
+}
+
+.pe-boss-ability-card.is-hidden-phase .pe-boss-ability-title {
+  color: #e9d5ff;
+}
+
+.pe-boss-silence-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+  line-height: 1.35;
+}
+
+.pe-boss-silence-chip.is-inline {
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+
+.pe-boss-ability-text {
+  font-size: 12.2px;
+  color: #dce4f0;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.pe-bm-entity {
+  color: #7cf3ff;
+  font-weight: 700;
+}
+
+.pe-bm-skill {
+  color: #ffe600;
+  font-weight: 800;
+}
+
+.pe-bm-status {
+  color: #ff9b95;
+  font-weight: 700;
+}
+
+.pe-bm-num {
+  font-family: var(--font-mono, "MiSans", monospace);
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.pe-boss-hidden-group {
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(192, 132, 252, 0.34);
+}
+
+.pe-boss-phase-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 9px;
+  margin-bottom: 8px;
+  border-radius: 2px;
+  border: 1px solid rgba(192, 132, 252, 0.34);
+  background: rgba(168, 85, 247, 0.12);
+}
+
+.pe-boss-phase-banner.is-active-phase {
+  border-color: rgba(192, 132, 252, 0.62);
+  background: rgba(168, 85, 247, 0.2);
+}
+
+.pe-boss-phase-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e9d5ff;
+  letter-spacing: 0.03em;
+}
+
+.pe-boss-phase-pill {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #f3e8ff;
+  background: rgba(168, 85, 247, 0.28);
+  border: 1px solid rgba(216, 180, 254, 0.45);
+}
+
+.pe-boss-phase-banner.is-preview-phase .pe-boss-phase-pill {
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.32);
+}
+
+.pe-boss-summon-section {
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+}
+
+.pe-boss-subhead {
+  font-size: 11px;
+  font-weight: 800;
+  color: #7cf3ff;
+  letter-spacing: 0.03em;
+  margin-bottom: 7px;
+}
+
+.pe-boss-summon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pe-boss-summon-card {
+  padding: 8px 10px;
+  background: #13171f;
+  border: 1px solid rgba(124, 243, 255, 0.24);
+  border-left: 3px solid #00e5ff;
+  border-radius: 2px;
+}
+
+.pe-boss-summon-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pe-boss-summon-name {
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+.pe-boss-inline-abilities {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  list-style: square;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.8px;
+  color: #d2dce9;
+  line-height: 1.55;
+}
+
+.pe-boss-inline-abilities li::marker {
+  color: rgba(148, 163, 184, 0.72);
+}
+
+.pe-boss-inline-abilities.is-attendant {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.09);
+}
+
+.pe-boss-combat-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pe-boss-stat-val.is-compact {
+  font-size: 12px;
+}
+
+.pe-boss-ctrl-matrix {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pe-boss-ctrl-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pe-boss-ctrl-label {
+  flex-shrink: 0;
+  width: 68px;
+  padding-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #8b95a5;
+}
+
+.pe-boss-ctrl-label.is-vuln {
+  color: #6ee7b7;
+}
+
+.pe-boss-ctrl-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pe-boss-ctrl-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 2px;
+  line-height: 1.45;
+}
+
+.pe-boss-ctrl-chip.is-vuln {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.pe-boss-ctrl-chip.is-immune {
+  color: #94a3b8;
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.pe-boss-ctrl-chip.is-all-immune {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.34);
+}
+
+.pe-boss-att-card {
+  padding: 8px 10px;
+}
+
+.pe-boss-att-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pe-boss-att-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pe-boss-att-count {
+  font-size: 11px;
+  color: #7cf3ff;
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.pe-boss-lore {
+  margin: 0;
+  padding: 8px 10px;
+  background: #13171f;
+  border-left: 3px solid rgba(148, 163, 184, 0.45);
+  border-radius: 2px;
+  font-size: 12px;
+  color: #b7c4d6;
+  line-height: 1.65;
 }
 
 .pe-grade-compare-grid {
@@ -1731,6 +2147,10 @@ html[data-theme="ursus"] .pe-tactical-shell::after {
 
 .pe-drawer.is-wide {
   width: min(560px, 94vw);
+}
+
+.pe-drawer.is-boss-drawer {
+  width: min(620px, 94vw);
 }
 
 .pe-drawer-head {
@@ -2170,6 +2590,106 @@ html[data-theme="closure"] .pe-boss-stat.is-active-diff {
   background: color-mix(in srgb, #1cf2ff 14%, #141a4a);
 }
 
+html[data-theme="closure"] .pe-boss-diff-btn:hover {
+  border-color: #1cf2ff;
+  background: #1b2462;
+}
+
+html[data-theme="closure"] .pe-drawer-block.is-active-wave {
+  border-left-color: #1cf2ff;
+}
+
+html[data-theme="closure"] .pe-boss-block-meta,
+html[data-theme="closure"] .pe-boss-ctrl-label {
+  color: #a4b4e8;
+}
+
+html[data-theme="closure"] .pe-boss-ctrl-label.is-vuln {
+  color: #5ef2c6;
+}
+
+html[data-theme="closure"] .pe-boss-ability-card,
+html[data-theme="closure"] .pe-boss-summon-card,
+html[data-theme="closure"] .pe-boss-lore {
+  background: #161e4c;
+  border-color: rgba(92, 114, 255, 0.38);
+}
+
+html[data-theme="closure"] .pe-boss-ability-card.is-named {
+  border-left-color: #1cf2ff;
+}
+
+html[data-theme="closure"] .pe-boss-ability-card.is-silenceable {
+  border-left-color: #46f0b9;
+}
+
+html[data-theme="closure"] .pe-boss-ability-card.is-hidden-phase {
+  background: rgba(255, 46, 147, 0.11);
+  border-color: rgba(255, 110, 174, 0.42);
+  border-left-color: #ff4fa8;
+}
+
+html[data-theme="closure"] .pe-boss-ability-title,
+html[data-theme="closure"] .pe-bm-skill {
+  color: #ffd83d;
+}
+
+html[data-theme="closure"] .pe-boss-ability-card.is-hidden-phase .pe-boss-ability-title {
+  color: #ff9cd0;
+}
+
+html[data-theme="closure"] .pe-boss-ability-text,
+html[data-theme="closure"] .pe-boss-inline-abilities {
+  color: #e6edff;
+}
+
+html[data-theme="closure"] .pe-boss-lore {
+  border-left-color: #4960ff;
+  color: #c8d6ff;
+}
+
+html[data-theme="closure"] .pe-boss-phase-banner {
+  background: rgba(255, 46, 147, 0.14);
+  border-color: rgba(255, 110, 174, 0.45);
+}
+
+html[data-theme="closure"] .pe-boss-phase-banner.is-active-phase {
+  background: rgba(255, 46, 147, 0.22);
+  border-color: #ff4fa8;
+}
+
+html[data-theme="closure"] .pe-boss-phase-title {
+  color: #ffb8dc;
+}
+
+html[data-theme="closure"] .pe-boss-phase-pill {
+  background: rgba(255, 46, 147, 0.3);
+  border-color: rgba(255, 130, 190, 0.56);
+  color: #ffe6f2;
+}
+
+html[data-theme="closure"] .pe-boss-summon-card {
+  border-left-color: #1cf2ff;
+}
+
+html[data-theme="closure"] .pe-boss-subhead,
+html[data-theme="closure"] .pe-boss-att-count,
+html[data-theme="closure"] .pe-bm-entity {
+  color: #1cf2ff;
+}
+
+html[data-theme="closure"] .pe-boss-card-skill-chip {
+  color: #1cf2ff;
+  background: rgba(28, 242, 255, 0.12);
+  border-color: rgba(28, 242, 255, 0.36);
+}
+
+html[data-theme="closure"] .pe-boss-ctrl-chip.is-immune {
+  color: #b4c3f0;
+  background: rgba(59, 82, 255, 0.18);
+  border-color: rgba(92, 114, 255, 0.36);
+}
+
 html[data-theme="closure"] .pe-table-wrap {
   background: #10153d;
   border-color: #3b49b8;
@@ -2353,6 +2873,77 @@ html[data-theme="protocol"] .pe-table-wrap {
   border-color: var(--tt-line, #244348);
 }
 
+html[data-theme="protocol"] .pe-boss-diff-btn:hover {
+  border-color: var(--tt-accent, #1de2b0);
+  background: var(--tt-surface-2, #122226);
+}
+
+html[data-theme="protocol"] .pe-drawer-block.is-active-wave {
+  border-left-color: var(--tt-accent, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-boss-block-meta,
+html[data-theme="protocol"] .pe-boss-ctrl-label {
+  color: var(--tt-text-sec, #95beb5);
+}
+
+html[data-theme="protocol"] .pe-boss-ctrl-label.is-vuln {
+  color: var(--tt-accent, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-boss-ability-card,
+html[data-theme="protocol"] .pe-boss-summon-card,
+html[data-theme="protocol"] .pe-boss-lore {
+  background: var(--tt-elevated, #15272b);
+  border-color: var(--tt-line, #244348);
+}
+
+html[data-theme="protocol"] .pe-boss-ability-card.is-named {
+  border-left-color: var(--tt-accent, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-boss-ability-card.is-hidden-phase {
+  background: rgba(168, 85, 247, 0.11);
+  border-color: rgba(192, 132, 252, 0.32);
+  border-left-color: #c084fc;
+}
+
+html[data-theme="protocol"] .pe-boss-ability-title,
+html[data-theme="protocol"] .pe-bm-skill {
+  color: #5ef2cb;
+}
+
+html[data-theme="protocol"] .pe-boss-ability-card.is-hidden-phase .pe-boss-ability-title {
+  color: #e9d5ff;
+}
+
+html[data-theme="protocol"] .pe-boss-summon-card {
+  border-left-color: var(--tt-accent, #1de2b0);
+}
+
+html[data-theme="protocol"] .pe-boss-subhead,
+html[data-theme="protocol"] .pe-boss-att-count,
+html[data-theme="protocol"] .pe-bm-entity {
+  color: #5ef2cb;
+}
+
+html[data-theme="protocol"] .pe-boss-card-skill-chip {
+  color: #5ef2cb;
+  background: rgba(29, 226, 176, 0.12);
+  border-color: rgba(29, 226, 176, 0.36);
+}
+
+html[data-theme="protocol"] .pe-boss-lore {
+  border-left-color: var(--tt-accent, #1de2b0);
+  color: var(--tt-text-sec, #b8dbd2);
+}
+
+html[data-theme="protocol"] .pe-boss-ctrl-chip.is-immune {
+  color: #9dc2ba;
+  background: rgba(36, 67, 72, 0.45);
+  border-color: var(--tt-line, #244348);
+}
+
 /* Ursus（乌萨斯齐心团）主题统一：桌面 04 & 网页 /wiki 通用（琥珀暖碳表面、去冷蓝黑补丁） */
 html[data-theme="ursus"] .pe-drawer,
 html[data-theme="ursus"] .pe-modal {
@@ -2454,6 +3045,81 @@ html[data-theme="ursus"] .pe-detail-link:hover {
   color: var(--tt-accent-hi, #ffba49);
 }
 
+html[data-theme="ursus"] .pe-boss-diff-btn:hover {
+  border-color: var(--tt-accent, #f29b24);
+  background: var(--tt-surface-2, #221a17);
+}
+
+html[data-theme="ursus"] .pe-drawer-block.is-active-wave {
+  border-left-color: var(--tt-accent, #f29b24);
+}
+
+html[data-theme="ursus"] .pe-boss-block-meta,
+html[data-theme="ursus"] .pe-boss-ctrl-label {
+  color: var(--tt-text-sec, #c8b09c);
+}
+
+html[data-theme="ursus"] .pe-boss-ctrl-label.is-vuln {
+  color: #6ee7b7;
+}
+
+html[data-theme="ursus"] .pe-boss-ability-card,
+html[data-theme="ursus"] .pe-boss-summon-card,
+html[data-theme="ursus"] .pe-boss-lore {
+  background: var(--tt-elevated, #271e1a);
+  border-color: var(--tt-line, #4d352b);
+}
+
+html[data-theme="ursus"] .pe-boss-ability-card.is-named {
+  border-left-color: var(--tt-accent, #f29b24);
+}
+
+html[data-theme="ursus"] .pe-boss-ability-card.is-hidden-phase {
+  background: rgba(192, 132, 252, 0.11);
+  border-color: rgba(192, 132, 252, 0.34);
+  border-left-color: #d8b4fe;
+}
+
+html[data-theme="ursus"] .pe-boss-ability-title,
+html[data-theme="ursus"] .pe-bm-skill {
+  color: #ffba49;
+}
+
+html[data-theme="ursus"] .pe-boss-ability-card.is-hidden-phase .pe-boss-ability-title {
+  color: #f3e8ff;
+}
+
+html[data-theme="ursus"] .pe-boss-ability-text,
+html[data-theme="ursus"] .pe-boss-inline-abilities {
+  color: #f3e8dc;
+}
+
+html[data-theme="ursus"] .pe-boss-summon-card {
+  border-left-color: var(--tt-accent, #f29b24);
+}
+
+html[data-theme="ursus"] .pe-boss-subhead,
+html[data-theme="ursus"] .pe-boss-att-count {
+  color: #ffba49;
+}
+
+html[data-theme="ursus"] .pe-boss-card-skill-chip {
+  color: #ffcf75;
+  background: rgba(242, 155, 36, 0.13);
+  border-color: rgba(242, 155, 36, 0.38);
+}
+
+html[data-theme="ursus"] .pe-boss-lore {
+  border-left-color: var(--tt-accent, #f29b24);
+  color: #d8c2af;
+}
+
+html[data-theme="ursus"] .pe-boss-ctrl-chip.is-immune {
+  color: #c7b09d;
+  background: rgba(77, 53, 43, 0.45);
+  border-color: var(--tt-line, #4d352b);
+}
+
 /* 1024×700 窄屏兼容 */
 @media (max-width: 1120px) {
   .pe-sidebar {
@@ -2539,6 +3205,9 @@ html[data-theme="ursus"] .pe-detail-link:hover {
   .pe-drawer.is-wide {
     width: min(560px, 92vw);
   }
+  .pe-drawer.is-boss-drawer {
+    width: min(620px, 94vw);
+  }
   .pe-drawer-head {
     align-items: flex-start;
     padding: calc(14px + env(safe-area-inset-top, 0px)) 14px 12px;
@@ -2573,8 +3242,17 @@ html[data-theme="ursus"] .pe-detail-link:hover {
   .pe-grade-compare-grid {
     grid-template-columns: 1fr;
   }
-  .pe-boss-diff-grid {
+  .pe-boss-diff-grid,
+  .pe-boss-combat-strip {
     grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  }
+  .pe-boss-ctrl-row {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pe-boss-ctrl-label {
+    width: auto;
+    padding-top: 0;
   }
   .pe-mobile-scroll-hint {
     display: flex;
@@ -2603,5 +3281,12 @@ html[data-theme="ursus"] .pe-detail-link:hover {
   }
   .pe-table.is-enemies .pe-enemy-hp-cell {
     white-space: nowrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .pe-drawer.is-boss-drawer {
+    width: 100vw;
+    border-left: none;
   }
 }

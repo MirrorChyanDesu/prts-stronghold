@@ -57,6 +57,35 @@ export interface PactStrategy {
   image: string;
 }
 
+export interface PactBossSimpleAbility {
+  title: string;
+  text: string;
+  silenceable?: boolean;
+}
+
+export interface PactBossAbility extends PactBossSimpleAbility {
+  phase: 'normal' | 'hidden';
+}
+
+export interface PactBossSummon {
+  enemyId: string;
+  name: string;
+  abilities: PactBossSimpleAbility[];
+}
+
+export interface PactBossCombatProfile {
+  enemyIndex: string;
+  damageTypes: string[];
+  description: string;
+  attackInterval: number | null;
+  moveSpeed: number | null;
+  massLevel: number | null;
+  rangeRadius: number | null;
+  lifePointReduce: number | null;
+  immunities: string[];
+  vulnerabilities: string[];
+}
+
 export interface PactBoss {
   bossId: string;
   enemyId: string;
@@ -70,6 +99,9 @@ export interface PactBoss {
     single20: number;
     single15: number;
   };
+  profile?: PactBossCombatProfile;
+  abilities?: PactBossAbility[];
+  summons?: PactBossSummon[];
 }
 
 export interface PactEnemy {
@@ -92,6 +124,7 @@ export interface PactEncyclopediaDataset {
   strategies: PactStrategy[];
   bosses: PactBoss[];
   enemies: PactEnemy[];
+  bossAttendantAbilities?: Record<string, PactBossSimpleAbility[]>;
 }
 
 export const PACT_ENCYCLOPEDIA = rawData as PactEncyclopediaDataset;
@@ -120,6 +153,8 @@ export const PACT_COVENANTS: readonly PactCovenant[] = PACT_ENCYCLOPEDIA.covenan
 export const PACT_WEAPONS: readonly PactWeapon[] = PACT_ENCYCLOPEDIA.weapons;
 export const PACT_STRATEGIES: readonly PactStrategy[] = PACT_ENCYCLOPEDIA.strategies;
 export const PACT_BOSSES: readonly PactBoss[] = PACT_ENCYCLOPEDIA.bosses;
+export const PACT_BOSS_ATTENDANT_ABILITIES: Readonly<Record<string, readonly PactBossSimpleAbility[]>> =
+  PACT_ENCYCLOPEDIA.bossAttendantAbilities ?? {};
 export const PACT_ENEMIES: readonly PactEnemy[] = PACT_ENCYCLOPEDIA.enemies;
 
 export const ROMAN_TIER: Record<number, string> = {
@@ -281,6 +316,94 @@ export function filterPactEnemies(
   return [...filtered].sort((a, b) => b[options.sortBy] - a[options.sortBy]);
 }
 
+export function formatBossRange(rangeRadius: number | null | undefined): string {
+  if (rangeRadius == null || !Number.isFinite(rangeRadius) || rangeRadius <= 0) return '近战 / 技能';
+  if (rangeRadius >= 50) return '全场';
+  return `${Number(rangeRadius.toFixed(2))} 格`;
+}
+
+export function formatBossMetric(value: number | null | undefined, suffix = ''): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return `${Number(value.toFixed(2))}${suffix}`;
+}
+
+export type BossMechanicTokenKind = 'text' | 'entity' | 'skill' | 'status' | 'number';
+
+export interface BossMechanicToken {
+  kind: BossMechanicTokenKind;
+  value: string;
+}
+
+const BOSS_MECHANIC_TOKEN_RE = /(<[^<>\n]{1,22}>|【[^【】\n]{1,14}】|神经损伤|侵蚀损伤|凋亡损伤|元素损伤|真实伤害|法术伤害|物理伤害|晕眩|寒冷|冻结|沉睡|恐惧|隐匿|伪装|无法被阻挡|永久无敌|初始无敌|免疫伤害|无视隐匿|无视目标一定防御力|无视目标一定护甲|无视防御|无法被治疗|中毒|寄生|酸雨|雷暴天气|[+-]?\d+(?:\.\d+)?(?:%|格|名|个|次|秒|连击)?)/g;
+const bossMechanicTokenCache = new Map<string, BossMechanicToken[]>();
+
+export function tokenizeBossMechanicText(text: string): BossMechanicToken[] {
+  if (!text) return [];
+  const cached = bossMechanicTokenCache.get(text);
+  if (cached) return cached;
+
+  const tokens: BossMechanicToken[] = [];
+  let lastIndex = 0;
+  for (const match of text.matchAll(BOSS_MECHANIC_TOKEN_RE)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIndex) {
+      tokens.push({ kind: 'text', value: text.slice(lastIndex, idx) });
+    }
+    const raw = match[0];
+    if (raw.startsWith('<') && raw.endsWith('>')) {
+      tokens.push({ kind: 'entity', value: raw });
+    } else if (raw.startsWith('【') && raw.endsWith('】')) {
+      tokens.push({ kind: 'skill', value: raw });
+    } else if (/^[+-]?\d/.test(raw)) {
+      tokens.push({ kind: 'number', value: raw });
+    } else {
+      tokens.push({ kind: 'status', value: raw });
+    }
+    lastIndex = idx + raw.length;
+  }
+  if (lastIndex < text.length) {
+    tokens.push({ kind: 'text', value: text.slice(lastIndex) });
+  }
+  if (bossMechanicTokenCache.size < 1000) {
+    bossMechanicTokenCache.set(text, tokens);
+  }
+  return tokens;
+}
+
+const bossSearchCache = new WeakMap<PactBoss, string>();
+function getPactBossSearchIndex(b: PactBoss): string {
+  const cached = bossSearchCache.get(b);
+  if (cached !== undefined) return cached;
+  const parts: string[] = [b.name, b.bossId, b.enemyId];
+  if (b.profile) {
+    parts.push(b.profile.enemyIndex, b.profile.damageTypes.join(' '), b.profile.description);
+    if (b.profile.vulnerabilities.length > 0) {
+      parts.push(b.profile.vulnerabilities.join(' '));
+      if (b.profile.vulnerabilities.includes('沉默')) parts.push('可沉默 可被沉默');
+    }
+  }
+  if (b.abilities) {
+    for (const a of b.abilities) {
+      if (a.title) parts.push(a.title);
+      parts.push(a.text);
+      if (a.silenceable) parts.push('可沉默 可被沉默');
+    }
+  }
+  if (b.summons) {
+    for (const s of b.summons) {
+      parts.push(s.name, s.enemyId);
+      for (const a of s.abilities) {
+        if (a.title) parts.push(a.title);
+        parts.push(a.text);
+        if (a.silenceable) parts.push('可沉默 可被沉默');
+      }
+    }
+  }
+  const index = parts.join(' ').toLowerCase();
+  bossSearchCache.set(b, index);
+  return index;
+}
+
 export function filterPactBosses(
   bosses: readonly PactBoss[],
   options: { query: string; visibility: 'all' | 'normal' | 'hidden' },
@@ -289,7 +412,7 @@ export function filterPactBosses(
   return bosses.filter((b) => {
     if (options.visibility === 'normal' && b.isHidden) return false;
     if (options.visibility === 'hidden' && !b.isHidden) return false;
-    if (q && !`${b.name} ${b.bossId} ${b.enemyId}`.toLowerCase().includes(q)) return false;
+    if (q && !getPactBossSearchIndex(b).includes(q)) return false;
     return true;
   });
 }

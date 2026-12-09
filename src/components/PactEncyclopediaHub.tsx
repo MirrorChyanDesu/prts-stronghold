@@ -33,6 +33,7 @@ import {
   PACT_ALL_OPERATORS,
   PACT_ASSIST_OPERATORS,
   PACT_BOSSES,
+  PACT_BOSS_ATTENDANT_ABILITIES,
   PACT_COVENANTS,
   PACT_COVENANT_SECTIONS,
   PACT_ENEMIES,
@@ -46,13 +47,18 @@ import {
   filterPactOperators,
   filterPactStrategies,
   filterPactWeapons,
+  formatBossMetric,
+  formatBossRange,
   getAllOperatorsByCovenant,
   parseStrategyMeta,
   toggleBondSelection,
+  tokenizeBossMechanicText,
   tokenizeRichEffect,
   type BondMatchMode,
   type OperatorPoolScope,
   type PactBoss,
+  type PactBossAbility,
+  type PactBossSimpleAbility,
   type PactCovenant,
   type PactEnemy,
   type PactOperator,
@@ -170,6 +176,21 @@ const ENCOUNTER_BY_ENEMY_ID = new Map<string, (typeof BOSS_ENCOUNTERS)[number]>(
 const BOSS_BY_ENEMY_ID = new Map<string, PactBoss>(
   PACT_BOSSES.map((b) => [b.enemyId, b]),
 );
+
+const ENEMY_PORTRAIT_ID_BY_NAME = (() => {
+  const map = new Map<string, string>();
+  for (const e of PACT_ENEMIES) {
+    if (!map.has(e.name) || enemySlotMap.has(e.id)) {
+      map.set(e.name, e.id);
+    }
+  }
+  return map;
+})();
+
+function resolveAttendantEnemyId(attendantName: string): string | undefined {
+  return ENEMY_PORTRAIT_ID_BY_NAME.get(attendantName)
+    ?? ENEMY_PORTRAIT_ID_BY_NAME.get(attendantName.split('/')[0]);
+}
 
 const WEAPON_COUNT_BY_BOND = (() => {
   const map = new Map<string, number>();
@@ -836,6 +857,54 @@ const StrategyCard = React.memo(function StrategyCard({
   );
 });
 
+const BossMechanicRichText = React.memo(function BossMechanicRichText({ text }: { text: string }) {
+  const tokens = tokenizeBossMechanicText(text);
+  return (
+    <>
+      {tokens.map((tk, idx) => {
+        if (tk.kind === 'entity') {
+          return <span key={idx} className="pe-bm-entity">{tk.value}</span>;
+        }
+        if (tk.kind === 'skill') {
+          return <span key={idx} className="pe-bm-skill">{tk.value}</span>;
+        }
+        if (tk.kind === 'status') {
+          return <span key={idx} className="pe-bm-status">{tk.value}</span>;
+        }
+        if (tk.kind === 'number') {
+          return <span key={idx} className="pe-bm-num">{tk.value}</span>;
+        }
+        return <React.Fragment key={idx}>{tk.value}</React.Fragment>;
+      })}
+    </>
+  );
+});
+
+const BossAbilityItem = React.memo(function BossAbilityItem({
+  ability,
+  isHiddenPhase = false,
+}: {
+  ability: PactBossAbility | PactBossSimpleAbility;
+  isHiddenPhase?: boolean;
+}) {
+  const hasHeader = Boolean(ability.title || ability.silenceable);
+  return (
+    <div
+      className={`pe-boss-ability-card${isHiddenPhase ? ' is-hidden-phase' : ''}${ability.silenceable ? ' is-silenceable' : ''}${ability.title ? ' is-named' : ''}`}
+    >
+      {hasHeader && (
+        <div className="pe-boss-ability-head">
+          {ability.title && <span className="pe-boss-ability-title">【{ability.title}】</span>}
+          {ability.silenceable && <span className="pe-boss-silence-chip">可被沉默</span>}
+        </div>
+      )}
+      <div className="pe-boss-ability-text">
+        <BossMechanicRichText text={ability.text} />
+      </div>
+    </div>
+  );
+});
+
 const BossCard = React.memo(function BossCard({
   b,
   bossDiff,
@@ -854,6 +923,26 @@ const BossCard = React.memo(function BossCard({
   const atk = wave ? Math.round(wave.stats[1]) : b.baseStats?.atk ?? null;
   const def = wave ? Math.round(wave.stats[2]) : b.baseStats?.def ?? null;
   const res = wave ? Math.round(wave.stats[3]) : b.baseStats?.res ?? null;
+
+  const damageTypes = b.profile?.damageTypes ?? [];
+  const skillTitles: string[] = [];
+  for (const ab of b.abilities ?? []) {
+    if (ab.title && !skillTitles.includes(ab.title)) {
+      if (b.isHidden || ab.phase !== 'hidden') {
+        skillTitles.push(ab.title);
+      }
+    }
+    if (skillTitles.length >= 2) break;
+  }
+  const hasSilenceHint = Boolean(
+    b.abilities?.some((ab) => ab.silenceable) || b.profile?.vulnerabilities.includes('沉默'),
+  );
+  const firstControlHint = hasSilenceHint
+    ? '可沉默'
+    : b.profile?.vulnerabilities[0]
+      ? `可${b.profile.vulnerabilities[0]}`
+      : '';
+  const abilityCount = b.abilities?.length ?? 0;
 
   return (
     <article
@@ -876,17 +965,43 @@ const BossCard = React.memo(function BossCard({
             <span className={b.isHidden ? 'pe-boss-tag-hidden' : 'pe-boss-tag-normal'}>
               {b.isHidden ? '隐秘首领 · R15' : '常规首领 · R14'}
             </span>
+            {damageTypes.map((dt) => (
+              <span
+                key={dt}
+                className={`pe-boss-dmg-chip ${dt === '法术' ? 'is-arts' : 'is-phys'}`}
+              >
+                {dt}
+              </span>
+            ))}
           </div>
           <div style={{ fontSize: 11.5, color: '#8b95a5', marginTop: 3 }}>
             {wave && wave.attendants.length > 0
               ? `随行：${wave.attendants.map(([aName]) => aName).slice(0, 3).join(' / ')}`
               : hasModeHp
-                ? '点击查看全难度血量与首领档案'
-                : '隐藏档案 · 多难度血量待实测收录（以下为基础面板）'}
+                ? '点击查看技能机制、抗性与全难度档案'
+                : '隐藏档案 · 点击查看技能机制与基础面板'}
           </div>
         </div>
         <ChevronRight size={15} style={{ color: '#64748b', flexShrink: 0 }} />
       </div>
+
+      {(skillTitles.length > 0 || firstControlHint || abilityCount > 0) && (
+        <div className="pe-boss-card-tags">
+          {skillTitles.map((title) => (
+            <span key={title} className="pe-boss-card-skill-chip">
+              【{title}】
+            </span>
+          ))}
+          {skillTitles.length === 0 && abilityCount > 0 && (
+            <span className="pe-boss-card-skill-chip">
+              {abilityCount} 项官方机制
+            </span>
+          )}
+          {firstControlHint && (
+            <span className="pe-boss-card-ctrl-chip">{firstControlHint}</span>
+          )}
+        </div>
+      )}
 
       <div className="pe-boss-stats">
         <div className="pe-boss-stat">
@@ -1678,9 +1793,11 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                         ? '搜武器 / 转职 / 效果…'
                         : activeTab === 'strategies'
                           ? '搜策略家 / 盟约 / 效果…'
-                          : activeTab === 'enemies'
-                            ? '搜敌怪名称…'
-                            : '搜资料…'
+                          : activeTab === 'bosses'
+                            ? '搜首领 / 技能机制 / 损伤 / 可沉默…'
+                            : activeTab === 'enemies'
+                              ? '搜敌怪名称…'
+                              : '搜资料…'
                 }
                 aria-label="全局检索战术资料"
               />
@@ -2513,6 +2630,7 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
                       type="button"
                       className={`pe-pill-btn is-cyan ${bossDiff === id ? 'is-active' : ''}`}
                       onClick={() => setBossDiff(id)}
+                      aria-pressed={bossDiff === id}
                     >
                       {label}
                     </button>
@@ -2998,145 +3116,342 @@ export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.mem
 
       {/* 右侧侧边抽屉：Boss 首领全量档案（Portal 至 body） */}
       {visible && detailBoss && (typeof document !== 'undefined' ? createPortal(
-        <div
-          className="pe-drawer-backdrop"
-          onClick={() => setDetailBoss(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${detailBoss.name}首领档案`}
-        >
-          <div className="pe-drawer is-wide" onClick={(e) => e.stopPropagation()}>
-            <div className="pe-drawer-head">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
-                <EnemyPortraitBadge id={detailBoss.enemyId} size={52} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: 16.5, color: '#f8fafc' }}>{detailBoss.name}</strong>
-                    <span className={detailBoss.isHidden ? 'pe-boss-tag-hidden' : 'pe-boss-tag-normal'}>
-                      {detailBoss.isHidden ? '隐秘首领 · R15' : '常规首领 · R14'}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 11, color: '#8b95a5', marginTop: 3 }}>
-                    {detailBoss.isHidden ? '第 15 回合隐秘首领 · 多难度数值与随行档案' : '第 14 回合常规首领 · 多难度数值与随行档案'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="pe-action-btn pe-close-btn"
-                onClick={() => setDetailBoss(null)}
-                aria-label="关闭首领档案"
-              >
-                <X size={14} /> 关闭
-              </button>
-            </div>
-
-            <div className="pe-drawer-body">
-              <div className="pe-drawer-block">
-                <h4>全难度血量档位对比</h4>
-                <div className="pe-boss-diff-grid">
-                  {BOSS_DIFF_LABELS.map(([key, label]) => {
-                    const diffHp = detailBoss.hpByMode[key];
-                    return (
-                      <div
-                        key={key}
-                        className={`pe-boss-stat${bossDiff === key ? ' is-active-diff' : ''}`}
-                      >
-                        <div className="pe-boss-stat-label">{label}</div>
-                        <div
-                          className={`pe-boss-stat-val${diffHp > 0 ? '' : ' is-pending'}`}
-                          style={diffHp > 0 ? { color: '#ff6b63', fontSize: 12.5 } : undefined}
-                        >
-                          {diffHp > 0 ? formatWan(diffHp) : '待收录'}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {detailBossEnc ? (
-                <>
-                  {([14, 15] as const).map((rd) => {
-                    const wave = detailBossEnc.rounds[rd];
-                    if (!wave) return null;
-                    return (
-                      <div key={rd} className="pe-drawer-block">
-                        <h4>{rd === 14 ? 'R14 常规首领面板与随行' : 'R15 隐秘首领面板与部件'}</h4>
-                        <div className="pe-boss-stats" style={{ marginBottom: 10 }}>
-                          <div className="pe-boss-stat">
-                            <div className="pe-boss-stat-label">配置血量</div>
-                            <div className="pe-boss-stat-val" style={{ color: '#ff6b63' }}>{formatWan(wave.stats[0])}</div>
-                          </div>
-                          <div className="pe-boss-stat">
-                            <div className="pe-boss-stat-label">开场攻击</div>
-                            <div className="pe-boss-stat-val">{Math.round(wave.stats[1])}</div>
-                          </div>
-                          <div className="pe-boss-stat">
-                            <div className="pe-boss-stat-label">防御</div>
-                            <div className="pe-boss-stat-val" style={{ color: '#fbbf24' }}>{Math.round(wave.stats[2])}</div>
-                          </div>
-                          <div className="pe-boss-stat">
-                            <div className="pe-boss-stat-label">法抗</div>
-                            <div className="pe-boss-stat-val" style={{ color: '#7cf3ff' }}>{Math.round(wave.stats[3])}</div>
-                          </div>
-                        </div>
-
-                        {wave.attendants.length > 0 && (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            {wave.attendants.map(([aName, cat, solo, pair, stats]) => (
-                              <div
-                                key={`${rd}-${aName}-${cat}`}
-                                className="pe-drawer-subcard"
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                                  <div>
-                                    <strong style={{ color: '#f8fafc' }}>{aName}</strong>
-                                    <span className="pe-skill-chip" style={{ marginLeft: 6 }}>{cat}</span>
-                                  </div>
-                                  <span className="pe-num" style={{ fontSize: 11, color: '#7cf3ff' }}>
-                                    单人 {solo} / 双人 {pair}
-                                  </span>
-                                </div>
-                                <div className="pe-num" style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>
-                                  血 {formatWan(stats[0])} · 攻 {Math.round(stats[1])} · 防 {Math.round(stats[2])} · 法抗 {Math.round(stats[3])}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
+        (() => {
+          const bossProfile = detailBoss.profile;
+          const bossAbilities = detailBoss.abilities ?? [];
+          const normalAbilities = bossAbilities.filter((ab) => ab.phase !== 'hidden');
+          const hiddenAbilities = bossAbilities.filter((ab) => ab.phase === 'hidden');
+          const bossSummons = detailBoss.summons ?? [];
+          return (
+            <div
+              className="pe-drawer-backdrop"
+              onClick={() => setDetailBoss(null)}
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${detailBoss.name}首领档案`}
+            >
+              <div className="pe-drawer is-wide is-boss-drawer" onClick={(e) => e.stopPropagation()}>
+                <div className="pe-drawer-head">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
+                    <EnemyPortraitBadge id={detailBoss.enemyId} size={54} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 16.5, color: '#f8fafc' }}>{detailBoss.name}</strong>
+                        <span className={detailBoss.isHidden ? 'pe-boss-tag-hidden' : 'pe-boss-tag-normal'}>
+                          {detailBoss.isHidden ? '隐秘首领 · R15' : '常规首领 · R14'}
+                        </span>
+                        {bossProfile?.enemyIndex && (
+                          <span className="pe-boss-code-chip">{bossProfile.enemyIndex}</span>
                         )}
+                        {(bossProfile?.damageTypes ?? []).map((dt) => (
+                          <span
+                            key={dt}
+                            className={`pe-boss-dmg-chip ${dt === '法术' ? 'is-arts' : 'is-phys'}`}
+                          >
+                            {dt}伤害
+                          </span>
+                        ))}
                       </div>
-                    );
-                  })}
-                </>
-              ) : (
-                detailBoss.baseStats && (
-                  <div className="pe-drawer-block">
-                    <h4>基础属性面板</h4>
-                    <div className="pe-boss-stats">
-                      <div className="pe-boss-stat">
-                        <div className="pe-boss-stat-label">基础血量</div>
-                        <div className="pe-boss-stat-val" style={{ color: '#ff6b63' }}>{formatWan(detailBoss.baseStats.hp)}</div>
-                      </div>
-                      <div className="pe-boss-stat">
-                        <div className="pe-boss-stat-label">攻击</div>
-                        <div className="pe-boss-stat-val">{detailBoss.baseStats.atk}</div>
-                      </div>
-                      <div className="pe-boss-stat">
-                        <div className="pe-boss-stat-label">防御</div>
-                        <div className="pe-boss-stat-val" style={{ color: '#fbbf24' }}>{detailBoss.baseStats.def}</div>
-                      </div>
-                      <div className="pe-boss-stat">
-                        <div className="pe-boss-stat-label">法抗</div>
-                        <div className="pe-boss-stat-val" style={{ color: '#7cf3ff' }}>{detailBoss.baseStats.res}</div>
+                      <div style={{ fontSize: 11.5, color: '#8b95a5', marginTop: 3 }}>
+                        {detailBoss.isHidden
+                          ? '第 15 回合隐秘首领 · 官方技能机制、控制抗性与多难度数值'
+                          : '第 14 回合常规首领 · 官方技能机制、控制抗性与多难度数值'}
                       </div>
                     </div>
                   </div>
-                )
-              )}
+                  <button
+                    type="button"
+                    className="pe-action-btn pe-close-btn"
+                    onClick={() => setDetailBoss(null)}
+                    aria-label="关闭首领档案"
+                  >
+                    <X size={14} /> 关闭
+                  </button>
+                </div>
+
+                <div className="pe-drawer-body" key={detailBoss.bossId}>
+                  {/* 1. 官方技能与机制解析（置顶） */}
+                  {(bossAbilities.length > 0 || bossSummons.length > 0) && (
+                    <div className="pe-drawer-block">
+                      <div className="pe-boss-block-head">
+                        <h4>首领技能与机制解析</h4>
+                        <span className="pe-boss-block-meta">
+                          {hiddenAbilities.length > 0
+                            ? `常规 ${normalAbilities.length} 项 · 隐秘强化 ${hiddenAbilities.length} 项`
+                            : `共 ${normalAbilities.length} 项官方机制`}
+                        </span>
+                      </div>
+
+                      {normalAbilities.length > 0 && (
+                        <div className="pe-boss-ability-list">
+                          {normalAbilities.map((ab, idx) => (
+                            <BossAbilityItem key={`norm-${idx}`} ability={ab} />
+                          ))}
+                        </div>
+                      )}
+
+                      {hiddenAbilities.length > 0 && (
+                        <div className="pe-boss-hidden-group">
+                          <div className={`pe-boss-phase-banner${detailBoss.isHidden ? ' is-active-phase' : ' is-preview-phase'}`}>
+                            <span className="pe-boss-phase-title">隐秘核心 · R15 强化机制</span>
+                            <span className="pe-boss-phase-pill">
+                              {detailBoss.isHidden ? '当前形态已激活' : '进入 R15 隐秘回合后激活'}
+                            </span>
+                          </div>
+                          <div className="pe-boss-ability-list">
+                            {hiddenAbilities.map((ab, idx) => (
+                              <BossAbilityItem key={`hid-${idx}`} ability={ab} isHiddenPhase />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {bossSummons.length > 0 && (
+                        <div className="pe-boss-summon-section">
+                          <div className="pe-boss-subhead">
+                            衍生召唤物 / 战场实体 ({bossSummons.length})
+                          </div>
+                          <div className="pe-boss-summon-list">
+                            {bossSummons.map((summon) => (
+                              <div key={summon.enemyId} className="pe-boss-summon-card">
+                                <div className="pe-boss-summon-head">
+                                  <EnemyPortraitBadge id={summon.enemyId} size={30} />
+                                  <strong className="pe-boss-summon-name">{summon.name}</strong>
+                                  <span className="pe-skill-chip">召唤物</span>
+                                </div>
+                                <ul className="pe-boss-inline-abilities">
+                                  {summon.abilities.map((ab, sIdx) => (
+                                    <li key={sIdx}>
+                                      {ab.title && <strong className="pe-bm-skill">【{ab.title}】</strong>}
+                                      {ab.silenceable && (
+                                        <span className="pe-boss-silence-chip is-inline">可被沉默</span>
+                                      )}
+                                      <BossMechanicRichText text={ab.text} />
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 2. 战斗参数与控制抗性 */}
+                  {bossProfile && (
+                    <div className="pe-drawer-block">
+                      <div className="pe-boss-block-head">
+                        <h4>战斗参数与控制抗性</h4>
+                        {bossProfile.enemyIndex && (
+                          <span className="pe-boss-block-meta">图鉴编号 {bossProfile.enemyIndex}</span>
+                        )}
+                      </div>
+                      <div className="pe-boss-combat-strip">
+                        <div className="pe-boss-stat">
+                          <div className="pe-boss-stat-label">攻击间隔</div>
+                          <div className="pe-boss-stat-val">{formatBossMetric(bossProfile.attackInterval, 's')}</div>
+                        </div>
+                        <div className="pe-boss-stat">
+                          <div className="pe-boss-stat-label">移动速度</div>
+                          <div className="pe-boss-stat-val">{formatBossMetric(bossProfile.moveSpeed)}</div>
+                        </div>
+                        <div className="pe-boss-stat">
+                          <div className="pe-boss-stat-label">重量等级</div>
+                          <div className="pe-boss-stat-val">{formatBossMetric(bossProfile.massLevel)}</div>
+                        </div>
+                        <div className="pe-boss-stat">
+                          <div className="pe-boss-stat-label">攻击范围</div>
+                          <div className="pe-boss-stat-val is-compact">{formatBossRange(bossProfile.rangeRadius)}</div>
+                        </div>
+                        <div className="pe-boss-stat">
+                          <div className="pe-boss-stat-label">进点扣血</div>
+                          <div className="pe-boss-stat-val" style={{ color: '#ff6b63' }}>
+                            {formatBossMetric(bossProfile.lifePointReduce, ' 点')}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pe-boss-ctrl-matrix">
+                        <div className="pe-boss-ctrl-row">
+                          <span className="pe-boss-ctrl-label is-vuln">可生效控制</span>
+                          <div className="pe-boss-ctrl-chips">
+                            {bossProfile.vulnerabilities.length > 0 ? (
+                              bossProfile.vulnerabilities.map((ctrl) => (
+                                <span key={ctrl} className="pe-boss-ctrl-chip is-vuln">{ctrl}</span>
+                              ))
+                            ) : (
+                              <span className="pe-boss-ctrl-chip is-all-immune">常规硬控全免疫</span>
+                            )}
+                          </div>
+                        </div>
+                        {bossProfile.immunities.length > 0 && (
+                          <div className="pe-boss-ctrl-row">
+                            <span className="pe-boss-ctrl-label">免疫控制</span>
+                            <div className="pe-boss-ctrl-chips">
+                              {bossProfile.immunities.map((ctrl) => (
+                                <span key={ctrl} className="pe-boss-ctrl-chip is-immune">{ctrl}</span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3. 全难度血量档位对比（支持点击切换） */}
+                  <div className="pe-drawer-block">
+                    <div className="pe-boss-block-head">
+                      <h4>全难度血量档位对比</h4>
+                      <span className="pe-boss-block-meta">点击档位可同步列表展示</span>
+                    </div>
+                    <div className="pe-boss-diff-grid">
+                      {BOSS_DIFF_LABELS.map(([key, label]) => {
+                        const diffHp = detailBoss.hpByMode[key];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            className={`pe-boss-stat pe-boss-diff-btn${bossDiff === key ? ' is-active-diff' : ''}`}
+                            onClick={() => setBossDiff(key)}
+                            aria-pressed={bossDiff === key}
+                          >
+                            <div className="pe-boss-stat-label">{label}</div>
+                            <div
+                              className={`pe-boss-stat-val${diffHp > 0 ? '' : ' is-pending'}`}
+                              style={diffHp > 0 ? { color: '#ff6b63', fontSize: 12.5 } : undefined}
+                            >
+                              {diffHp > 0 ? formatWan(diffHp) : '待收录'}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 4. R14 / R15 面板与随行机制 */}
+                  {detailBossEnc ? (
+                    <>
+                      {([14, 15] as const).map((rd) => {
+                        const wave = detailBossEnc.rounds[rd];
+                        if (!wave) return null;
+                        const isActiveWave = (rd === 15 && detailBoss.isHidden) || (rd === 14 && !detailBoss.isHidden);
+                        return (
+                          <div key={rd} className={`pe-drawer-block${isActiveWave ? ' is-active-wave' : ''}`}>
+                            <div className="pe-boss-block-head">
+                              <h4>{rd === 14 ? 'R14 常规首领面板与随行' : 'R15 隐秘首领面板与部件'}</h4>
+                              {Number.isFinite(wave.stats[4]) && Number.isFinite(wave.stats[5]) && (
+                                <span className="pe-boss-block-meta pe-num">
+                                  攻速 {wave.stats[4]}s · 移速 {wave.stats[5]}
+                                </span>
+                              )}
+                            </div>
+                            <div className="pe-boss-stats" style={{ marginBottom: 10 }}>
+                              <div className="pe-boss-stat">
+                                <div className="pe-boss-stat-label">配置血量</div>
+                                <div className="pe-boss-stat-val" style={{ color: '#ff6b63' }}>{formatWan(wave.stats[0])}</div>
+                              </div>
+                              <div className="pe-boss-stat">
+                                <div className="pe-boss-stat-label">开场攻击</div>
+                                <div className="pe-boss-stat-val">{Math.round(wave.stats[1])}</div>
+                              </div>
+                              <div className="pe-boss-stat">
+                                <div className="pe-boss-stat-label">防御</div>
+                                <div className="pe-boss-stat-val" style={{ color: '#fbbf24' }}>{Math.round(wave.stats[2])}</div>
+                              </div>
+                              <div className="pe-boss-stat">
+                                <div className="pe-boss-stat-label">法抗</div>
+                                <div className="pe-boss-stat-val" style={{ color: '#7cf3ff' }}>{Math.round(wave.stats[3])}</div>
+                              </div>
+                            </div>
+
+                            {wave.attendants.length > 0 && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                                {wave.attendants.map(([aName, cat, solo, pair, stats]) => {
+                                  const attEnemyId = resolveAttendantEnemyId(aName);
+                                  const attAbilities = PACT_BOSS_ATTENDANT_ABILITIES[aName] ?? [];
+                                  return (
+                                    <div
+                                      key={`${rd}-${aName}-${cat}`}
+                                      className="pe-drawer-subcard pe-boss-att-card"
+                                    >
+                                      <div className="pe-boss-att-head">
+                                        <div className="pe-boss-att-title-wrap">
+                                          {attEnemyId && <EnemyPortraitBadge id={attEnemyId} size={30} />}
+                                          <div style={{ minWidth: 0 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                              <strong style={{ color: '#f8fafc' }}>{aName}</strong>
+                                              <span className="pe-skill-chip">{cat}</span>
+                                            </div>
+                                            <div className="pe-num" style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
+                                              血 {formatWan(stats[0])} · 攻 {Math.round(stats[1])} · 防 {Math.round(stats[2])} · 法抗 {Math.round(stats[3])}
+                                            </div>
+                                          </div>
+                                        </div>
+                                        <span className="pe-num pe-boss-att-count">
+                                          单人 {solo} / 双人 {pair}
+                                        </span>
+                                      </div>
+                                      {attAbilities.length > 0 && (
+                                        <ul className="pe-boss-inline-abilities is-attendant">
+                                          {attAbilities.map((ab, aIdx) => (
+                                            <li key={aIdx}>
+                                              {ab.title && <strong className="pe-bm-skill">【{ab.title}】</strong>}
+                                              {ab.silenceable && (
+                                                <span className="pe-boss-silence-chip is-inline">可被沉默</span>
+                                              )}
+                                              <BossMechanicRichText text={ab.text} />
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    detailBoss.baseStats && (
+                      <div className="pe-drawer-block">
+                        <h4>基础属性面板</h4>
+                        <div className="pe-boss-stats">
+                          <div className="pe-boss-stat">
+                            <div className="pe-boss-stat-label">基础血量</div>
+                            <div className="pe-boss-stat-val" style={{ color: '#ff6b63' }}>{formatWan(detailBoss.baseStats.hp)}</div>
+                          </div>
+                          <div className="pe-boss-stat">
+                            <div className="pe-boss-stat-label">攻击</div>
+                            <div className="pe-boss-stat-val">{detailBoss.baseStats.atk}</div>
+                          </div>
+                          <div className="pe-boss-stat">
+                            <div className="pe-boss-stat-label">防御</div>
+                            <div className="pe-boss-stat-val" style={{ color: '#fbbf24' }}>{detailBoss.baseStats.def}</div>
+                          </div>
+                          <div className="pe-boss-stat">
+                            <div className="pe-boss-stat-label">法抗</div>
+                            <div className="pe-boss-stat-val" style={{ color: '#7cf3ff' }}>{detailBoss.baseStats.res}</div>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  )}
+
+                  {/* 5. 官方背景档案 */}
+                  {bossProfile?.description && (
+                    <div className="pe-drawer-block">
+                      <h4>官方背景档案</h4>
+                      <p className="pe-boss-lore">{bossProfile.description}</p>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-        </div>,
+          );
+        })(),
         document.body,
       ) : null)}
 

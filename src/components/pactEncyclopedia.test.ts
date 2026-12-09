@@ -9,6 +9,7 @@ import {
   getAllOperatorsByCovenant,
   type OperatorFilterOptions,
   PACT_BOSSES,
+  PACT_BOSS_ATTENDANT_ABILITIES,
   PACT_COVENANTS,
   PACT_COVENANT_SECTIONS,
   PACT_ENEMIES,
@@ -20,9 +21,12 @@ import {
   filterPactOperators,
   filterPactStrategies,
   filterPactWeapons,
+  formatBossMetric,
+  formatBossRange,
   getOperatorsByCovenant,
   parseCovenantSections,
   parseStrategyMeta,
+  tokenizeBossMechanicText,
   tokenizeRichEffect,
 } from '../data/pactEncyclopedia';
 import { TRANSFER_ITEM_RECIPES } from '../data/strongholdData';
@@ -310,4 +314,65 @@ test('seasonMeta HOME_CATALOG_SUMMARY and PACT_BOSS_COUNT stay in sync with acti
       image: s.image,
     })),
   );
+});
+
+test('all 17 bosses include official combat profile, abilities, summons, attendant mechanics, and mechanic search', () => {
+  assert.equal(PACT_BOSSES.length, 17);
+  for (const boss of PACT_BOSSES) {
+    assert.ok(boss.profile, `${boss.bossId} missing combat profile`);
+    assert.ok(boss.profile.enemyIndex.length > 0, `${boss.bossId} missing enemyIndex`);
+    assert.ok(boss.profile.damageTypes.length > 0, `${boss.bossId} missing damageTypes`);
+    assert.ok(boss.profile.description.length > 0, `${boss.bossId} missing official description`);
+    assert.ok(Array.isArray(boss.abilities) && boss.abilities.length >= 2, `${boss.bossId} missing abilities`);
+    for (const ab of boss.abilities) {
+      assert.ok(ab.text.length > 0, `${boss.bossId} empty ability text`);
+      assert.ok(ab.phase === 'normal' || ab.phase === 'hidden', `${boss.bossId} invalid ability phase`);
+      assert.ok(!/<[@$][^>]*>|<\/>/.test(ab.text), `${boss.bossId} unstripped rich tag in ability`);
+    }
+  }
+
+  // 假想敌：鳍 (R15) — silenceable 离子环波 + R15 hidden phase + 沉默/浮空 vulnerability
+  const finR15 = PACT_BOSSES.find((b) => b.bossId === 'boss_16')!;
+  assert.equal(finR15.name, '假想敌：鳍');
+  assert.equal(finR15.profile!.enemyIndex, 'SP31');
+  assert.deepEqual(finR15.profile!.damageTypes, ['法术']);
+  assert.ok(finR15.profile!.vulnerabilities.includes('沉默'));
+  assert.ok(finR15.profile!.vulnerabilities.includes('浮空'));
+  assert.ok(finR15.abilities!.some((a) => a.title === '离子环波' && a.silenceable === true));
+  assert.ok(finR15.abilities!.some((a) => a.phase === 'hidden' && a.text.includes('雷暴天气')));
+
+  // 假想敌：械 (R15) — 冲击之械 & 量变之械 summons with clean non-broken titles
+  const mechR15 = PACT_BOSSES.find((b) => b.bossId === 'boss_14')!;
+  assert.equal(mechR15.summons?.length, 2);
+  const shockSummon = mechR15.summons!.find((s) => s.name === '冲击之械')!;
+  assert.ok(shockSummon.abilities.some((a) => a.title === '' && a.text.startsWith('【威光冲击】结束后')));
+  assert.ok(shockSummon.abilities.some((a) => a.title === '威光冲击' && a.text.startsWith('向两侧快速飞行')));
+
+  // Attendant abilities coverage (19 official entries including 假想敌：淤困 & 纤核漂游者)
+  assert.equal(Object.keys(PACT_BOSS_ATTENDANT_ABILITIES).length, 19);
+  assert.ok((PACT_BOSS_ATTENDANT_ABILITIES['纤核漂游者']?.length ?? 0) >= 3);
+  assert.ok((PACT_BOSS_ATTENDANT_ABILITIES['假想敌：淤困']?.length ?? 0) >= 3);
+  assert.ok(PACT_BOSS_ATTENDANT_ABILITIES['“萨科塔昂首”']!.some((a) => a.title === '祈祷邀约' && a.silenceable));
+
+  // Boss mechanic search matches skill names, statuses, and silenceable bosses without returning silence-immune bosses
+  const silenceMatches = filterPactBosses(PACT_BOSSES, { query: '可沉默', visibility: 'all' });
+  assert.ok(silenceMatches.some((b) => b.bossId === 'boss_16'));
+  assert.ok(!silenceMatches.some((b) => b.bossId === 'boss_2'));
+  const ionWave = filterPactBosses(PACT_BOSSES, { query: '离子环波', visibility: 'all' });
+  assert.ok(ionWave.length === 2 && ionWave.every((b) => b.name === '假想敌：鳍'));
+  const acidRain = filterPactBosses(PACT_BOSSES, { query: '酸雨', visibility: 'all' });
+  assert.ok(acidRain.length === 2 && acidRain.every((b) => b.name === '假想敌：茧'));
+
+  // Formatters & tokenizer
+  assert.equal(formatBossRange(99), '全场');
+  assert.equal(formatBossRange(8), '8 格');
+  assert.equal(formatBossRange(null), '近战 / 技能');
+  assert.equal(formatBossMetric(5, 's'), '5s');
+  assert.equal(formatBossMetric(null, 's'), '—');
+
+  const tokens = tokenizeBossMechanicText('对<淤困之茧>触发【悲惨之雨】造成神经损伤与50%减速');
+  assert.ok(tokens.some((t) => t.kind === 'entity' && t.value === '<淤困之茧>'));
+  assert.ok(tokens.some((t) => t.kind === 'skill' && t.value === '【悲惨之雨】'));
+  assert.ok(tokens.some((t) => t.kind === 'status' && t.value === '神经损伤'));
+  assert.ok(tokens.some((t) => t.kind === 'number' && t.value === '50%'));
 });
