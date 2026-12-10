@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Crosshair, Lock, PanelRightOpen, RotateCcw, Skull, Unlock, X, Zap } from 'lucide-react';
 import { DerivedText } from '../components/DerivedText';
 import { CovenantEmblemSvg, TransferEquipmentSvg } from '../components/StrongholdSvgIcons';
@@ -46,6 +46,8 @@ import {
   HUD_V2_GUIDE_FONT_MIN_PX,
   HUD_V2_GUIDE_FONT_STEP_PX,
   HUD_V2_GUIDE_FONT_STORAGE_KEY,
+  HUD_V2_GUIDE_HOLD_DELAY_MS,
+  HUD_V2_GUIDE_HOLD_INTERVAL_MS,
   buildHudBossTeamData,
   buildHudCompanionOverlayData,
   buildHudLeakData,
@@ -67,6 +69,7 @@ import {
   resolveHudV2BossStageTransition,
   shouldAutoSwitchDpsOnHudV2Expand,
   stepHudV2GuideFontPx,
+  tokenizeHudTacticalText,
   writeHudPrepRemindersEnabled,
   writeHudV2GuideFontPx,
   type HudDockPosition,
@@ -541,6 +544,20 @@ function readSavedHudTab(fallback: HudTab): HudTab {
     // ignore storage errors
   }
   return fallback;
+}
+
+function HudTacticalText({ text }: { text: string }) {
+  const segments = useMemo(() => tokenizeHudTacticalText(text), [text]);
+  if (segments.length === 0) return null;
+  return (
+    <>
+      {segments.map((seg, idx) => (
+        seg.tone === 'plain'
+          ? <React.Fragment key={idx}>{seg.text}</React.Fragment>
+          : <span key={idx} className={`d-hud-v2-hl-${seg.tone}`} data-hl-tone={seg.tone}>{seg.text}</span>
+      ))}
+    </>
+  );
 }
 
 export default function HudStripApp({
@@ -1465,6 +1482,20 @@ export default function HudStripApp({
   const [guideFontPx, setGuideFontPx] = useState<number>(() => (
     previewState ? HUD_V2_GUIDE_FONT_DEFAULT_PX : readHudV2GuideFontPx()
   ));
+  const guideFontHoldDelayRef = useRef<number | null>(null);
+  const guideFontHoldIntervalRef = useRef<number | null>(null);
+  const guideFontPointerHandledRef = useRef(false);
+  const stopGuideFontHold = useCallback(() => {
+    if (guideFontHoldDelayRef.current !== null) {
+      window.clearTimeout(guideFontHoldDelayRef.current);
+      guideFontHoldDelayRef.current = null;
+    }
+    if (guideFontHoldIntervalRef.current !== null) {
+      window.clearInterval(guideFontHoldIntervalRef.current);
+      guideFontHoldIntervalRef.current = null;
+    }
+  }, []);
+  useEffect(() => () => stopGuideFontHold(), [stopGuideFontHold]);
   const [selectedStackBondId, setSelectedStackBondId] = useState<string>('');
   const [showTempEnvelope, setShowTempEnvelope] = useState<boolean>(true);
   const [hoveredStackRound, setHoveredStackRound] = useState<number | null>(null);
@@ -3240,17 +3271,53 @@ export default function HudStripApp({
     );
     const hasPoolAlertConcurrency = deckPoolAlerts.length > 0 && (showPrepSoloChip || prepReminders.length > 0);
     const showCompTitleInRibbon = !isLiteBrand && !hasPoolAlertConcurrency;
-    const isGuideLockedBody = !isLiteBrand && Boolean(activeRibbonComp) && (effectiveTabV2 === 'global' || effectiveTabV2 === 'round');
-    const handleStepGuideFontPx = (delta: number) => {
+    const isGuideLockedBody = !isLiteBrand
+      && Boolean(activeRibbonComp)
+      && (effectiveTabV2 === 'global' || effectiveTabV2 === 'round' || effectiveTabV2 === 'equip');
+    const stepGuideFontPxOnce = (delta: number) => {
       if (isUiLocked) return;
       setGuideFontPx((prev) => {
         const next = stepHudV2GuideFontPx(prev, delta);
+        if (next === prev) {
+          stopGuideFontHold();
+          return prev;
+        }
         if (!previewState) writeHudV2GuideFontPx(next);
         return next;
       });
     };
+    const handleGuideFontPointerDown = (delta: number) => (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (isUiLocked) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if ((delta < 0 && guideFontPx <= HUD_V2_GUIDE_FONT_MIN_PX) || (delta > 0 && guideFontPx >= HUD_V2_GUIDE_FONT_MAX_PX)) {
+        return;
+      }
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore synthetic pointer events without active pointerId
+      }
+      stopGuideFontHold();
+      guideFontPointerHandledRef.current = true;
+      stepGuideFontPxOnce(delta);
+      guideFontHoldDelayRef.current = window.setTimeout(() => {
+        guideFontHoldDelayRef.current = null;
+        guideFontHoldIntervalRef.current = window.setInterval(() => {
+          stepGuideFontPxOnce(delta);
+        }, HUD_V2_GUIDE_HOLD_INTERVAL_MS);
+      }, HUD_V2_GUIDE_HOLD_DELAY_MS);
+    };
+    const handleGuideFontClick = (delta: number) => () => {
+      if (guideFontPointerHandledRef.current) {
+        guideFontPointerHandledRef.current = false;
+        return;
+      }
+      stepGuideFontPxOnce(delta);
+    };
     const handleResetGuideFontPx = () => {
       if (isUiLocked) return;
+      stopGuideFontHold();
       setGuideFontPx(() => {
         if (!previewState) writeHudV2GuideFontPx(HUD_V2_GUIDE_FONT_DEFAULT_PX);
         return HUD_V2_GUIDE_FONT_DEFAULT_PX;
@@ -3268,9 +3335,13 @@ export default function HudStripApp({
           className="d-hud-v2-font-btn"
           data-testid={`${scopeTestId}-dec`}
           disabled={guideFontPx <= HUD_V2_GUIDE_FONT_MIN_PX}
-          title={`缩小字号（最小 ${HUD_V2_GUIDE_FONT_MIN_PX}px）`}
+          title={`缩小字号（最小 ${HUD_V2_GUIDE_FONT_MIN_PX}px，支持长按连调）`}
           aria-label="缩小字号"
-          onClick={() => handleStepGuideFontPx(-HUD_V2_GUIDE_FONT_STEP_PX)}
+          onPointerDown={handleGuideFontPointerDown(-HUD_V2_GUIDE_FONT_STEP_PX)}
+          onPointerUp={stopGuideFontHold}
+          onPointerCancel={stopGuideFontHold}
+          onLostPointerCapture={stopGuideFontHold}
+          onClick={handleGuideFontClick(-HUD_V2_GUIDE_FONT_STEP_PX)}
         >
           A-
         </button>
@@ -3288,9 +3359,13 @@ export default function HudStripApp({
           className="d-hud-v2-font-btn"
           data-testid={`${scopeTestId}-inc`}
           disabled={guideFontPx >= HUD_V2_GUIDE_FONT_MAX_PX}
-          title={`放大字号（最大 ${HUD_V2_GUIDE_FONT_MAX_PX}px）`}
+          title={`放大字号（最大 ${HUD_V2_GUIDE_FONT_MAX_PX}px，支持长按连调）`}
           aria-label="放大字号"
-          onClick={() => handleStepGuideFontPx(HUD_V2_GUIDE_FONT_STEP_PX)}
+          onPointerDown={handleGuideFontPointerDown(HUD_V2_GUIDE_FONT_STEP_PX)}
+          onPointerUp={stopGuideFontHold}
+          onPointerCancel={stopGuideFontHold}
+          onLostPointerCapture={stopGuideFontHold}
+          onClick={handleGuideFontClick(HUD_V2_GUIDE_FONT_STEP_PX)}
         >
           A+
         </button>
@@ -3705,13 +3780,13 @@ export default function HudStripApp({
                         <div className="d-hud-v2-directive-scroll" data-testid="hud-v2-directive-scroll">
                           <div className="d-hud-v2-directive-main">
                             <span className="d-hud-v2-directive-txt">
-                              <DerivedText text={stripDerivedPrefix(primaryRoundDirective)} />
+                              <HudTacticalText text={stripDerivedPrefix(primaryRoundDirective)} />
                             </span>
                           </div>
                           {secondaryPhaseNote && (
                             <div className="d-hud-v2-directive-sub">
                               <span>阶段要点：</span>
-                              <DerivedText text={stripDerivedPrefix(secondaryPhaseNote)} />
+                              <HudTacticalText text={stripDerivedPrefix(secondaryPhaseNote)} />
                             </div>
                           )}
                         </div>
@@ -3839,7 +3914,7 @@ export default function HudStripApp({
                                   {op.role && <div className="d-hud-v2-global-op-role">{op.role}</div>}
                                   {noteText && (
                                     <div className="d-hud-v2-global-op-note">
-                                      <DerivedText text={noteText} />
+                                      <HudTacticalText text={noteText} />
                                     </div>
                                   )}
                                 </div>
@@ -3889,31 +3964,31 @@ export default function HudStripApp({
                           {selectedPhase?.covenantTarget && (
                             <div className="d-hud-v2-global-note-line">
                               <b>目标盟约：</b>
-                              <span><DerivedText text={stripDerivedPrefix(selectedPhase.covenantTarget)} /></span>
+                              <span><HudTacticalText text={stripDerivedPrefix(selectedPhase.covenantTarget)} /></span>
                             </div>
                           )}
                           {phaseActionsText && (
                             <div className="d-hud-v2-global-note-line">
                               <b>阶段运营：</b>
-                              <span><DerivedText text={phaseActionsText} /></span>
+                              <span><HudTacticalText text={phaseActionsText} /></span>
                             </div>
                           )}
                           {coreHighlightText && (
                             <div className="d-hud-v2-global-note-line">
                               <b>全局思路：</b>
-                              <span><DerivedText text={coreHighlightText} /></span>
+                              <span><HudTacticalText text={coreHighlightText} /></span>
                             </div>
                           )}
                           {stratTipText && (
                             <div className="d-hud-v2-global-note-line">
                               <b>策略要点：</b>
-                              <span><DerivedText text={stratTipText} /></span>
+                              <span><HudTacticalText text={stratTipText} /></span>
                             </div>
                           )}
                           {prepWarnings.length > 0 && (
                             <div className="d-hud-v2-global-warn" role="note">
                               <b>避坑</b>
-                              <span><DerivedText text={prepWarnings.join(' · ')} /></span>
+                              <span><HudTacticalText text={prepWarnings.join(' · ')} /></span>
                             </div>
                           )}
                           {!selectedPhase?.covenantTarget && !phaseActionsText && !coreHighlightText && !stratTipText && prepWarnings.length === 0 && (
@@ -4020,12 +4095,18 @@ export default function HudStripApp({
                       )}
 
                       {(activeCompBrief?.equipmentBullets?.length ?? 0) > 0 && (
-                        <div className="d-hud-v2-equip-notes">
-                          {activeCompBrief!.equipmentBullets.slice(0, 3).map((tip, idx) => (
-                            <div key={`eq-tip-${idx}`} className="d-hud-v2-equip-note">
-                              <DerivedText text={stripDerivedPrefix(tip)} />
-                            </div>
-                          ))}
+                        <div className="d-hud-v2-equip-notes" data-testid="hud-v2-equip-notes">
+                          <div className="d-hud-v2-equip-notes-head">
+                            <span className="d-hud-v2-equip-notes-title">// 出装要点与避坑</span>
+                            {renderGuideFontStepper('hud-v2-equip-font')}
+                          </div>
+                          <div className="d-hud-v2-equip-notes-scroll" data-testid="hud-v2-equip-notes-scroll">
+                            {activeCompBrief!.equipmentBullets.map((tip, idx) => (
+                              <div key={`eq-tip-${idx}`} className="d-hud-v2-equip-note">
+                                <HudTacticalText text={stripDerivedPrefix(tip)} />
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </>

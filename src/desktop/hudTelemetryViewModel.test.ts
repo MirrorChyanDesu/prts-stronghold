@@ -42,6 +42,7 @@ import {
   shouldAutoSwitchDpsOnHudV2Expand,
   sortCompanionSeatsToMatchNativeHud,
   stepHudV2GuideFontPx,
+  tokenizeHudTacticalText,
   writeHudPrepRemindersEnabled,
   writeHudV2GuideFontPx,
 } from './hudTelemetryViewModel';
@@ -3099,7 +3100,7 @@ test('HUD v2 guide font size helpers clamp cleanly and persist in storage', () =
   assert.equal(normalizeHudV2GuideFontPx('14.6'), 15);
 
   assert.equal(stepHudV2GuideFontPx(12, 1), 13);
-  assert.equal(stepHudV2GuideFontPx(16, 1), 16);
+  assert.equal(stepHudV2GuideFontPx(20, 1), 20);
   assert.equal(stepHudV2GuideFontPx(10, -1), 10);
   assert.equal(stepHudV2GuideFontPx(12, -2), 10);
 
@@ -3176,4 +3177,43 @@ test('HudStripApp v2 renders Plan-B guide font stepper and locked inner-scroll l
     initialRibbonTab: 'telem',
   }));
   assert.doesNotMatch(telemHtml, /class="d-hud-v2-body is-guide-locked"/);
+
+  const equipHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: lockedGuidePreview,
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'equip',
+  }));
+  assert.match(equipHtml, /class="d-hud-v2-body is-guide-locked"/);
+  assert.match(equipHtml, /data-testid="hud-v2-equip-notes"/);
+  assert.match(equipHtml, /data-testid="hud-v2-equip-font"/);
+  assert.match(equipHtml, /data-testid="hud-v2-equip-notes-scroll"/);
+  assert.match(globalHtml, /class="d-hud-v2-hl-(?:danger|quote|timing|action)"/);
+});
+
+test('tokenizeHudTacticalText highlights redline prohibitions, quoted terms, round/tier timings, and key actions losslessly', () => {
+  const sampleA = 'R1 抓野鬃、摆渡人等一阶守线干员；固定 R2 升二本全力搜砾并同步留对子碰瑕光，找齐两人立刻准备上三本，严禁对砾使用大嘴莫布技能。';
+  const segsA = tokenizeHudTacticalText(sampleA);
+  assert.equal(segsA.map((s) => s.text).join(''), sampleA);
+  assert.ok(segsA.some((s) => s.tone === 'timing' && s.text === 'R1'));
+  assert.ok(segsA.some((s) => s.tone === 'timing' && s.text === '固定 R2 升二本'));
+  assert.ok(segsA.some((s) => s.tone === 'action' && s.text === '全力搜'));
+  assert.ok(segsA.some((s) => s.tone === 'action' && s.text === '留对子'));
+  assert.ok(segsA.some((s) => s.tone === 'timing' && s.text === '准备上三本'));
+  assert.ok(segsA.some((s) => s.tone === 'danger' && s.text === '严禁对砾使用大嘴莫布技能'));
+
+  const sampleB = '商店见「卡西米尔竞技旗」必买入，配合「不屈弹射器」叠不屈。严禁在休整期最后 2 秒压哨三合一携带变形同构体的核心，防止跨战斗吞装；刚需「6 卡西米尔 + 4 不屈」与「玛恩纳」（3 技能）绝对主输出。';
+  const segsB = tokenizeHudTacticalText(sampleB);
+  assert.equal(segsB.map((s) => s.text).join(''), sampleB);
+  assert.ok(segsB.some((s) => s.tone === 'quote' && s.text === '「卡西米尔竞技旗」'));
+  assert.ok(segsB.some((s) => s.tone === 'action' && s.text === '必买入'));
+  assert.ok(segsB.some((s) => s.tone === 'danger' && s.text === '严禁在休整期最后 2 秒压哨三合一携带变形同构体的核心'));
+  assert.ok(segsB.some((s) => s.tone === 'danger' && s.text === '防止跨战斗吞装'));
+  assert.ok(segsB.some((s) => s.tone === 'action' && s.text === '刚需'));
+  assert.ok(segsB.some((s) => s.tone === 'quote' && s.text === '「6 卡西米尔 + 4 不屈」'));
+  assert.ok(segsB.some((s) => s.tone === 'quote' && s.text === '「玛恩纳」'));
+  assert.ok(segsB.some((s) => s.tone === 'timing' && s.text === '3 技能'));
+  assert.ok(segsB.some((s) => s.tone === 'action' && s.text === '绝对主输出'));
+
+  assert.deepEqual(tokenizeHudTacticalText(''), []);
 });
