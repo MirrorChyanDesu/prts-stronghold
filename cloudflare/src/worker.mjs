@@ -1,3 +1,4 @@
+import { submitMeta, summaryMeta } from './metaRoutes.mjs';
 import { relayRequest } from './companionRelay.mjs';
 export { CompanionRelayRoom } from './companionRelay.mjs';
 import {
@@ -301,6 +302,8 @@ export default {
           },
         });
       }
+      if (method === 'POST' && (pathname === '/api/v1/meta/submit' || pathname === '/v1/meta/submit')) return await submitMeta(request, env, json);
+      if (method === 'GET' && (pathname === '/api/v1/meta/summary' || pathname === '/v1/meta/summary')) return await summaryMeta(url, env, json);
       if (pathname.startsWith('/v1/companion/')) return await relayRequest(request, env);
       if ((method === 'GET' || method === 'HEAD') && pathname === '/health') {
         return method === 'HEAD'

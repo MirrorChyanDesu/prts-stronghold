@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUp,
   Ban,
+  BarChart3,
   BookOpen,
   Check,
   ChevronDown,
@@ -133,12 +134,15 @@ import {
 } from './PlazaAnnouncement';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import { lazyWithRetry, PlazaChunkBoundary } from './lazyWithRetry';
+import { parsePlazaFilterQuery, type MetaPlazaJumpTarget } from './metaApi';
 import closureChibiUrl from './assets/closure-chibi.webp';
 
 const loadPactEncyclopediaHub = () =>
   import('../components/PactEncyclopediaHub').then(m => ({ default: m.PactEncyclopediaHub }));
 const loadPlazaBoardView = () =>
   import('./PlazaBoardView').then(m => ({ default: m.PlazaBoardView }));
+const loadPlazaMetaView = () =>
+  import('./PlazaMetaView').then(m => ({ default: m.PlazaMetaView }));
 const loadSeasonCatalogModule = () => import('../data/seasonCatalog');
 const loadWorkshopModelModule = () => import('../desktop/lineupWorkshopModel');
 const loadPlazaSyncStoreModule = () => import('../shared/plazaSyncStore');
@@ -179,6 +183,7 @@ const WebLineupEditor = lazyWithRetry(() =>
 );
 const PactEncyclopediaHub = lazyWithRetry(loadPactEncyclopediaHub);
 const PlazaBoardView = lazyWithRetry(loadPlazaBoardView);
+const PlazaMetaView = lazyWithRetry(loadPlazaMetaView);
 const WebCompDetailView = lazyWithRetry(() =>
   import('./WebCompDetailView').then(m => ({ default: m.WebCompDetailView })),
 );
@@ -209,6 +214,7 @@ const WIKI_TABS = new Set<PactReferenceTab>([
 type PlazaRoute =
   | { view: 'home' }
   | { view: 'plaza' }
+  | { view: 'meta' }
   | { view: 'wiki'; tab: PactReferenceTab }
   | { view: 'board' }
   | { view: 'comp'; compId: string }
@@ -217,6 +223,7 @@ type PlazaRoute =
 function parsePlazaRoute(pathname: string, search: string): PlazaRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/plaza') return { view: 'plaza' };
+  if (clean === '/meta') return { view: 'meta' };
   if (clean === '/board') return { view: 'board' };
   if (clean === '/wiki') {
     const rawTab = new URLSearchParams(search).get('tab') as PactReferenceTab | null;
@@ -549,10 +556,14 @@ export function PlazaApp() {
   const [homeSpotlightTab, setHomeSpotlightTab] = useState<'hot' | 'easy' | 'mid' | 'hard' | 'community'>('hot');
   const [sequence, setSequence] = useState<CompSequenceId>(CURRENT_SEQUENCE_ID);
   const [sourceFilter, setSourceFilter] = useState<CompSourceFilterState>(INITIAL_PLAZA_SOURCE_FILTER);
-  const [coreCovFilter, setCoreCovFilter] = useState<string>('');
+  const [coreCovFilter, setCoreCovFilter] = useState<string>(() =>
+    route.view === 'plaza' ? parsePlazaFilterQuery(window.location.search).covenant : '',
+  );
   const [difficulty, setDifficulty] = useState('全部');
   const [sortMode, setSortMode] = useState<CompSortMode>('likes');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() =>
+    route.view === 'plaza' ? parsePlazaFilterQuery(window.location.search).query : '',
+  );
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [visibleCompCount, setVisibleCompCount] = useState(PLAZA_BATCH_SIZE);
@@ -729,6 +740,12 @@ export function PlazaApp() {
     void loadPlazaBoardView().catch(() => {});
   }, []);
 
+  const prefetchMetaChunk = useCallback(() => {
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return;
+    void loadPlazaMetaView().catch(() => {});
+  }, []);
+
   const notify = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 2800);
@@ -835,6 +852,14 @@ export function PlazaApp() {
       }
       const nextRoute = parsePlazaRoute(window.location.pathname, window.location.search);
       routeRef.current = nextRoute;
+      if (nextRoute.view === 'plaza') {
+        const parsedQuery = parsePlazaFilterQuery(window.location.search);
+        if (parsedQuery.covenant || parsedQuery.query) {
+          setCoreCovFilter(parsedQuery.covenant);
+          setSearchQuery(parsedQuery.query);
+          setDifficulty('全部');
+        }
+      }
       if (nextRoute.view === 'plaza' && prevView === 'comp') {
         restorePlazaScrollRef.current = true;
       } else if (nextRoute.view !== 'plaza') {
@@ -936,6 +961,7 @@ export function PlazaApp() {
   useEffect(() => {
     if (
       route.view === 'plaza'
+      || route.view === 'meta'
       || route.view === 'comp'
       || route.view === 'workshop'
       || route.view === 'wiki'
@@ -1603,6 +1629,20 @@ export function PlazaApp() {
     navigate('/plaza', { resetScroll: true });
   }, [navigate]);
 
+  const handleJumpToPlazaFromMeta = useCallback((target: MetaPlazaJumpTarget) => {
+    const covenant = target.covenant?.trim() ?? '';
+    const query = target.query?.trim() ?? '';
+    setCoreCovFilter(covenant);
+    setSearchQuery(query);
+    setDifficulty('全部');
+    setSourceFilter(sequence === 'seq0' ? LOCAL_SOURCE_FILTER : INITIAL_PLAZA_SOURCE_FILTER);
+    const params = new URLSearchParams();
+    if (covenant) params.set('covenant', covenant);
+    if (query) params.set('q', query);
+    const qs = params.toString();
+    navigate(qs ? `/plaza?${qs}` : '/plaza', { resetScroll: true });
+  }, [navigate, sequence]);
+
   const activeComp = route.view === 'comp'
     ? allComps.find(c => c.id === route.compId) ?? null
     : null;
@@ -1611,6 +1651,8 @@ export function PlazaApp() {
     let nextTitle = 'PRTS Stronghold · 明日方舟卫戍协议战术门户与阵容广场';
     if (route.view === 'plaza') {
       nextTitle = '阵容广场 · PRTS Stronghold';
+    } else if (route.view === 'meta') {
+      nextTitle = '全服环境周报 · PRTS Stronghold';
     } else if (route.view === 'comp') {
       nextTitle = activeComp?.title
         ? `${activeComp.title} · PRTS Stronghold`
@@ -1767,6 +1809,18 @@ export function PlazaApp() {
             <em className="wp-nav-idx">05</em>
             <MessageSquare size={13} />
             <span>留言板</span>
+          </button>
+          <button
+            type="button"
+            aria-current={route.view === 'meta' ? 'page' : undefined}
+            onMouseEnter={prefetchMetaChunk}
+            onFocus={prefetchMetaChunk}
+            onClick={() => navigate('/meta')}
+          >
+            <em className="wp-nav-idx">06</em>
+            <BarChart3 size={13} />
+            <span className="wp-label-full">环境周报</span>
+            <span className="wp-label-short">周报</span>
           </button>
         </nav>
 
@@ -3143,6 +3197,23 @@ export function PlazaApp() {
                   onRequireAuth={handleRequireAuth}
                   onOpenImage={handleOpenLightboxImage}
                   onNotify={notify}
+                />
+              </Suspense>
+            </PlazaChunkBoundary>
+          </main>
+        )}
+
+        {/* 7. GLOBAL ANONYMOUS META REPORT (/meta, Keep-Alive) */}
+        {visitedViews.has('meta') && (
+          <main className="wp-meta-wrap" hidden={route.view !== 'meta'}>
+            <PlazaChunkBoundary label="全服环境周报">
+              <Suspense fallback={<div className="d-panel wp-empty">正在加载全服环境周报…</div>}>
+                <PlazaMetaView
+                  sequence={sequence}
+                  onChangeSequence={setSequence}
+                  catalog={seasonCatalog}
+                  onJumpToPlaza={handleJumpToPlazaFromMeta}
+                  onOpenDownload={() => setDownloadOpen(true)}
                 />
               </Suspense>
             </PlazaChunkBoundary>

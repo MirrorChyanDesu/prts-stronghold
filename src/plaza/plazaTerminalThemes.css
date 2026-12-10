@@ -2020,3 +2020,116 @@ html[data-theme="endfield"] .wp-sponsor-marquee-cta:hover {
   background: #ffe600;
   color: #141518;
 }
+
+/* ==================== GLOBAL ANONYMOUS META REPORT (/meta .wm-*) ==================== */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-header,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-kpi-card,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-board-panel {
+  background: var(--wpt-surface);
+  border-color: var(--wpt-line);
+  color: var(--wpt-text);
+  box-shadow: 0 8px 22px var(--wpt-shadow);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-header {
+  border-left: 3px solid var(--wpt-accent);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-board-head {
+  background: var(--wpt-surface-2);
+  border-bottom-color: var(--wpt-line);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-eyebrow {
+  border-color: var(--wpt-accent-border);
+  background: var(--wpt-accent-soft);
+  color: var(--wpt-accent);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-seq-pill,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-diff-btn,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-view-tab,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-rank,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-cov-icon-box,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-strat-thumb,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-op-avatar,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-equip-chip {
+  background: var(--wpt-surface-2);
+  border-color: var(--wpt-line);
+  color: var(--wpt-text-sec);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-diff-btn:hover,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-view-tab:hover {
+  border-color: var(--wpt-accent);
+  color: var(--wpt-text);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-diff-btn.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-view-tab.is-active,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-rank.is-top-1 {
+  background: var(--wp-yellow);
+  border-color: var(--wp-yellow-edge);
+  color: var(--wp-yellow-ink);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-rank.is-top-2 {
+  background: var(--wpt-accent-soft);
+  border-color: var(--wpt-accent);
+  color: var(--wpt-accent);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-title-group h1,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-kpi-value,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-name-line strong,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-metric strong,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-state-box strong {
+  color: var(--wpt-text);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-filter-label,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-kpi-label,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-notice-copy,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-updated-tag,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-board-meta,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-identity-text small,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-kpi-sub,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-state-box p {
+  color: var(--wpt-text-sec);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-metric strong.wm-rate-hi,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-kpi-card.is-accent .wm-kpi-value,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-equip-chip em {
+  color: var(--wp-yellow);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-metric strong.wm-rate-accent,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-kpi-card.is-info .wm-kpi-value,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-sub-r15 {
+  color: var(--wpt-accent);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-row {
+  border-bottom-color: var(--wpt-line-soft);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-row:hover {
+  background: var(--wpt-accent-soft);
+}
+
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-row.is-low-sample {
+  background: rgba(0, 0, 0, 0.22);
+}
+
+html[data-theme="ursus"] .wm-low-badge {
+  border-color: rgba(242, 155, 36, 0.55);
+  background: rgba(242, 155, 36, 0.16);
+  color: #ffd394;
+}
+
+html[data-theme="protocol"] .wm-low-badge {
+  border-color: rgba(235, 185, 53, 0.52);
+  background: rgba(235, 185, 53, 0.14);
+  color: #fce28b;
+}

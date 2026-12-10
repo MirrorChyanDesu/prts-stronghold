@@ -2551,3 +2551,124 @@ test('Plaza Round 2B hardening: orphan R2/media_objects safety, hidden comment/c
   assert.equal(racedUpdateComp.status, 404);
   assert.equal(db.prepare('SELECT status FROM comps WHERE id = ?').get(compId).status, 'deleted');
 });
+
+function metaFixture(env) {
+  const { db, send } = sqlitePlazaFixture(env);
+  let sequence = 0;
+  const hash = n => n.toString(16).padStart(32, '0');
+  const submit = (patch = {}, headers = {}) => {
+    const id = ++sequence;
+    return send('/api/v1/meta/submit', { method: 'POST', headers, body: JSON.stringify({
+      matchDedupeHash: hash(id), seatDedupeHash: hash(id), catalogVersion: 'seq1', playType: 'ally',
+      modeId: 'mode_multi_abyss', maxRound: 15, clearedR14: false, clearedR15: true,
+      primaryArchetype: '先锋', strategyBandId: '先锋策略', coreOperators: [
+        { operatorId: 'op1', bossDamageShare: 0.5, equips: ['eq1', 'eq1'] },
+        { operatorId: 'op1', equips: ['eq2'] },
+      ], ...patch,
+    }) });
+  };
+  const summary = (query = '') => send('/api/v1/meta/summary?' + query);
+  return { db, submit, summary, hash };
+}
+
+test('meta rejects unexpected fields, invalid types, modes and oversized bodies before writes', async () => {
+  const { db, submit, summary } = metaFixture();
+  for (const patch of [{ nickname: 'name' }, { coreOperators: [{ operatorId: 'op', uid: 1 }] }]) {
+    const response = await submit(patch);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { ok: false, error: 'unexpected_field' });
+  }
+  for (const patch of [{ matchDedupeHash: 'a' }, { seatDedupeHash: 3 }, { maxRound: 21 }, { clearedR14: 1 },
+    { primaryArchetype: ' ' }, { strategyBandId: 'x\ny' }, { catalogVersion: 'seq2' }, { playType: 'solo' },
+    { modeId: 'mode_multi_other' }, { coreOperators: null }, ...[
+      { skillIndex: 4 }, { bossDamageShare: -1 }, { moduleType: 1 }, { equips: [''] },
+    ].map(op => ({ coreOperators: [{ operatorId: 'x', ...op }] }))]) assert.equal((await submit(patch)).status, 400);
+  assert.equal((await submit({ primaryArchetype: '中'.repeat(6000) })).status, 413);
+  for (const query of ['season=no', 'playType=no', 'difficulty=solo_1_4', 'window=8d']) {
+    assert.equal((await summary(query)).status, 400);
+  }
+  for (const modeId of ['mode_training_2', 'mode_solo_stage']) {
+    const response = await submit({ modeId });
+    assert.equal(response.status, 202);
+    assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+    assert.deepEqual(await response.json(), { ok: true, ignored: true, reason: 'excluded_mode' });
+  }
+  for (const table of ['rate_limits','meta_daily_rollup','meta_match_dedupe']) {
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ' + table).get().n, 0);
+  }
+});
+
+test('meta counts one allied match and four distinct seats including their equipment and strategies', async () => {
+  const { submit, summary, hash } = metaFixture();
+  for (let i = 1; i <= 4; i++) {
+    const res = await submit({ matchDedupeHash: hash(110).toUpperCase(), seatDedupeHash: hash(i) });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, accepted: true, matchCounted: i === 1, bucket: 'mode_multi_abyss' });
+  }
+  const duplicate = await submit({ matchDedupeHash: hash(110), seatDedupeHash: hash(2) });
+  assert.deepEqual(await duplicate.json(), { ok: true, accepted: false, duplicate: true });
+  const response = await summary();
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300, s-maxage=3600, stale-while-revalidate=7200');
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
+  const { overview, archetypes, operators, strategies } = await response.json();
+  assert.deepEqual(overview, { totalMatches: 1, totalSeats: 4, clearRate: 1, r14ClearRate: 1, r15ClearRate: 1,
+    avgMaxRound: 15, avgBossDamageShare: 0.5, lowSample: true });
+  for (const list of [archetypes, operators, strategies]) {
+    assert.equal(list[0].sampleCount, 4);
+    assert.equal(list[0].pickRate, 1);
+  }
+  assert.deepEqual(operators[0].topEquips, [{ equipId: 'eq1', count: 4, share: 1 }]);
+});
+
+test('meta isolates catalogs and official solo and ally round eligibility', async () => {
+  const { submit, summary } = metaFixture();
+  for (const [playType,modeId,bucket,r14,r15,maxRound] of [
+    ['ally','mode_multi_funny','mode_multi_funny',1,null,14],
+    ['solo','mode_single_1','solo_1_4',1,null,14], ['solo','mode_single_funny','mode_single_funny',null,null,9],
+    ['solo','mode_single_14','solo_5_14',1,1,15], ['solo','mode_single_20','solo_15_20',1,1,15],
+  ]) {
+    const res = await submit({ playType, modeId, catalogVersion: 'seq0', maxRound, clearedR14: maxRound === 14 });
+    assert.equal((await res.json()).bucket, bucket);
+    const query = 'playType=' + playType + '&difficulty=' + modeId;
+    const old = (await (await summary(query + '&season=seq0')).json()).overview;
+    assert.deepEqual([old.totalMatches,old.clearRate,old.r14ClearRate,old.r15ClearRate], [1,1,r14,r15]);
+    assert.equal((await (await summary(query)).json()).overview.totalSeats, 0);
+  }
+});
+
+test('meta limits verified edge IPs, ignores spoofed edge headers and gracefully caps global writes', async () => {
+  const { submit, db } = metaFixture({ EO_ORIGIN_SECRET: 'edge', MAX_DAILY_META_PER_IP: '1' });
+  const headers = (ip, secret) => ({ 'CF-Connecting-IP': '192.0.2.1', 'EO-Connecting-IP': ip,
+    ...(secret ? { 'X-PRTS-EO-Secret': secret } : {}) });
+  for (const [ip,secret,status] of [['192.0.2.2','edge',200],['192.0.2.2','edge',429],['192.0.2.3','edge',200],
+    ['192.0.2.4','',200],['192.0.2.5','wrong',429]]) assert.equal((await submit({}, headers(ip,secret))).status,status);
+  const actors = db.prepare("SELECT DISTINCT actor_id FROM rate_limits WHERE actor_id <> 'meta_global'").all();
+  assert.equal(actors.length,3);
+  assert.ok(actors.every(row => /^[a-f0-9]{64}$/.test(row.actor_id)));
+  const minute = metaFixture({ MAX_MINUTE_META_PER_IP: '0' });
+  assert.equal((await minute.submit()).status, 429);
+  const capped = metaFixture({ MAX_DAILY_META: '2' });
+  assert.equal((await capped.submit()).status,200);
+  assert.equal((await capped.submit()).status,200);
+  const third = await capped.submit();
+  assert.equal(third.status,202);
+  assert.deepEqual(await third.json(), { ok: true, accepted: false, throttled: true, reason: 'daily_cap_reached' });
+  assert.equal((await (await capped.summary()).json()).overview.totalSeats,2);
+});
+
+test('meta ranks eligible samples before sparse samples and returns more than five entries', async () => {
+  const { submit, summary } = metaFixture({ MAX_MINUTE_META_PER_IP: '60' });
+  for (let i = 0; i < 36; i++) {
+    const key = i < 30 ? 'regular' : String(i);
+    const res = await submit({ primaryArchetype: key, coreOperators: [{ operatorId: key }],
+      strategyBandId: key, clearedR15: i >= 30 });
+    assert.equal(res.status,200);
+  }
+  const body = await (await summary('difficulty=all')).json();
+  for (const list of [body.archetypes, body.operators, body.strategies]) {
+    assert.equal(list.length,7);
+    assert.equal(list[0].sampleCount,30);
+    assert.equal(list[0].lowSample,false);
+    assert.ok(list.slice(1).every(row => row.lowSample && row.clearRate === 1));
+  }
+});

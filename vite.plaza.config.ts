@@ -128,7 +128,7 @@ function plazaPagesPlugin(): Plugin {
         fs.copyFileSync(iconSource, path.join(outDir, STRONGHOLD_MANIFEST.faviconFile));
       }
       const htmlCacheControl = 'Cache-Control: public, max-age=0, s-maxage=300, stale-while-revalidate=600';
-      const htmlRoutes = ['/', '/index.html', '/plaza', '/workshop', '/wiki', '/board', '/companion', '/comp/*'];
+      const htmlRoutes = ['/', '/index.html', '/plaza', '/meta', '/workshop', '/wiki', '/board', '/companion', '/comp/*'];
       fs.writeFileSync(
         path.join(outDir, '_headers'),
         `${htmlRoutes.map(route => `${route}\n  ${htmlCacheControl}`).join('\n')}\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n`,
