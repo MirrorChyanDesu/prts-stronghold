@@ -91,6 +91,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  min-height: 22px;
   padding: 2px 6px;
   border: 1px solid #242d3a;
   background: #131820;
@@ -98,6 +99,9 @@
   font: 650 11px/1.2 var(--font-mono);
   border-radius: 2px;
   white-space: nowrap;
+}
+button.ms-meta-tag {
+  min-height: 24px;
 }
 .ms-meta-tag.is-ochre {
   border-color: rgba(216, 191, 75, 0.45);
@@ -1826,8 +1830,8 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
 
 .ms-toast {
   position: fixed;
-  right: 12px;
-  bottom: 10px;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
   z-index: 50;
   display: inline-flex;
   align-items: center;
@@ -1864,10 +1868,9 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
   }
   .ms-meta-tag {
     gap: 2px;
-    padding: 1px 4px;
+    padding: 2px 5px;
     font-size: 10px;
   }
-  .ms-meta-tag.is-diff,
   .ms-ban-ops-word {
     display: none;
   }
@@ -1885,7 +1888,7 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
   }
   .ms-tab em {
     padding: 0 3px;
-    font-size: 9.5px;
+    font-size: 10px;
   }
   .ms-actions {
     gap: 4px;
@@ -1905,8 +1908,8 @@ html[data-theme="endfield"] .ms-tab[aria-pressed="true"] {
   }
 }
 
-/* Compact landscape (<= 880px, e.g. 844x390 / 740x360 / rotated 390x844) -> sleek two-row topbar with full-width equal-column clickable tabs */
-@container msstage (max-width: 880px) and (min-width: 641px) and (min-aspect-ratio: 1/1) {
+/* Medium & compact wide stages (641px..1180px, covering tablet 1024x768, 768x1024 & phone landscape 844x390) -> two-row full-width equal-column tabs with zero clipping */
+@container msstage (max-width: 1180px) and (min-width: 641px) {
   .ms-topbar {
     flex-wrap: wrap;
     height: auto;

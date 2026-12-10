@@ -263,7 +263,8 @@ html[data-wc-active="true"] .wc-orient-stage[data-rot="ccw"] .ms-body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
+  min-height: 28px;
+  padding: 4px 10px;
   border: 1px solid var(--tt-accent-border, rgba(216, 191, 75, 0.52));
   background: var(--tt-accent-soft, rgba(216, 191, 75, 0.14));
   color: var(--tt-accent, #ebd65c);

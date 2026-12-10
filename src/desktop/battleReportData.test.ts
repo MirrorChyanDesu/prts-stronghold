@@ -3030,3 +3030,71 @@ test('readBattleReport parses broadcast_milestones (code=1/2) with sanitization 
   });
   assert.deepEqual(camelParsed.broadcastMilestones, [{ code: 2, seat: 4, round: 8, args: [] }]);
 });
+
+test('buildBossHpBarLayout never emits 100% dealt + 0.1% remaining contradiction when undefeated', async () => {
+  const { buildBossHpBarLayout, computeBossAttribution } = await import('./bossAttribution');
+  const parsed = readBattleReport({
+    capture: { match: 305, round: 14, self: 1, phase: 'boss' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: '乌萨斯的怒火' },
+    boss_rounds: [14, 15],
+    defeated_boss_rounds: [],
+    players: { 1: '一席', 2: '二席', 3: '三席', 4: '四席' },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_status: 'combat',
+        boss_ended: false,
+        boss_hp: 20_000_000,
+        boss_live_hp: 100,
+        boss_damage: { 1: 6_000_000, 2: 5_500_000, 3: 5_000_000, 4: 4_388_000 },
+      },
+    },
+  });
+  const r14 = parsed.rounds.find(r => r.number === 14)!;
+  const attr = computeBossAttribution({
+    report: parsed,
+    round: r14,
+    roundNo: 14,
+    solo: false,
+    selfSeat: 1,
+    normalizeOpName: s => s,
+    resolveOwner: () => undefined,
+  });
+  const bar = buildBossHpBarLayout(attr);
+  assert.ok(bar);
+  // Boss still has 100 live HP -> must strictly reconcile to 99.9% dealt + 0.1% remaining (never 100% + 0.1% or 99.9% + 0%)
+  assert.equal(bar.dealtPctText, '99.9');
+  assert.equal(bar.remainPctText, '0.1');
+  assert.ok(Number(bar.dealtPctText) + Number(bar.remainPctText) <= 100.0001);
+
+  // When no live_hp and total boss_damage >= boss_hp while undefeated -> dealt + remain strictly <= 100%
+  const parsedNoLive = readBattleReport({
+    capture: { match: 306, round: 14, self: 1, phase: 'boss' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: '乌萨斯的怒火' },
+    boss_rounds: [14, 15],
+    defeated_boss_rounds: [],
+    players: { 1: '一席', 2: '二席', 3: '三席', 4: '四席' },
+    rounds: {
+      14: {
+        phase: 'boss',
+        boss_status: 'combat',
+        boss_ended: false,
+        boss_hp: 20_000_000,
+        boss_damage: { 1: 6_000_000, 2: 5_500_000, 3: 5_000_000, 4: 4_388_000 },
+      },
+    },
+  });
+  const r14NoLive = parsedNoLive.rounds.find(r => r.number === 14)!;
+  const attrNoLive = computeBossAttribution({
+    report: parsedNoLive,
+    round: r14NoLive,
+    roundNo: 14,
+    solo: false,
+    selfSeat: 1,
+    normalizeOpName: s => s,
+    resolveOwner: () => undefined,
+  });
+  const barNoLive = buildBossHpBarLayout(attrNoLive);
+  assert.ok(barNoLive);
+  assert.ok(Number(barNoLive.dealtPctText) + Number(barNoLive.remainPctText) <= 100.0001);
+});

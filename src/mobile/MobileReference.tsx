@@ -1361,8 +1361,8 @@ export const MobileReference = React.memo(function MobileReference({
               </div>
             )}
 
-            {/* 第三行：等阶 + 实局受限排除，机制独立成行防小屏硬切 */}
-            <div className="m-ref-scroll-pills m-scroll-fade" onScroll={(e) => syncRefScrollFade(e.currentTarget)}>
+            {/* 第三行：等阶 + 实局受限排除，窄屏自然折行防右贴边裁切 */}
+            <div className="m-ref-scroll-pills is-wrap-pair">
               <div className="m-ref-seg is-compact" role="group" aria-label="按等阶筛选">
                 <button
                   type="button"

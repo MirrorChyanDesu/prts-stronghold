@@ -424,7 +424,7 @@
 .mobile-app .badge-derived.ak-skew-tag { background:none; color:#ffba61; border:0; }
 .m-correction-dialog {
   position:fixed; inset:0 auto 0 0; margin:0; width:min(100%,576px); height:100dvh; max-height:none; max-width:none;
-  padding:0; background:var(--bg-surface); color:var(--text-primary); border:0; border-right:1px solid var(--accent-prts);
+  box-sizing:border-box; padding:0 0 env(safe-area-inset-bottom, 0px) 0; background:var(--bg-surface); color:var(--text-primary); border:0; border-right:1px solid var(--accent-prts);
 }
 .m-correction-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr); }
 .m-correction-dialog::backdrop { background:#0009; }
@@ -517,7 +517,7 @@
   .m-scroll.is-guide { grid-row:1 / 3; }
   .m-guide-workbar { min-height:38px; height:auto; }
   .m-guide-tabs { margin-left:2px; }
-  .m-round-controls { grid-column:1; grid-row:2; align-self:end; flex-direction:column; z-index:1; width:44px; min-width:0; border:0; padding:3px; gap:3px; }
+  .m-round-controls { grid-column:1; grid-row:2; align-self:end; justify-self:end; flex-direction:column; z-index:1; width:44px; min-width:0; border:0; padding:3px 3px max(3px, env(safe-area-inset-bottom, 0px)) 3px; gap:3px; }
   .m-round-controls button { flex:none; width:100%; min-height:29px; padding:2px; }
   .m-round-controls button span { display:none; }
   .m-guide-layout { display:grid; grid-template-columns:minmax(0,40fr) minmax(0,60fr); grid-template-rows:minmax(0,1fr); padding:5px; gap:5px; }
@@ -788,6 +788,7 @@ html[data-theme="closure"] .m-card-check.is-elite .m-card-check-badge { backgrou
 .m-ref-seg-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px; }
 .m-ref-filter-row { display:flex; flex-wrap:wrap; align-items:center; gap:5px; min-width:0; }
 .m-ref-scroll-pills { display:flex; align-items:center; gap:5px; overflow-x:auto; scrollbar-width:none; max-width:100%; padding-bottom:1px; }
+.m-ref-scroll-pills.is-wrap-pair { flex-wrap:wrap; overflow-x:visible; }
 .m-ref-scroll-pills::-webkit-scrollbar { display:none; }
 .m-ref-seg {
   display:inline-flex; align-items:center; flex-wrap:nowrap; gap:2px; padding:2px;
@@ -854,9 +855,9 @@ html[data-theme="closure"] .m-card-check.is-elite .m-card-check-badge { backgrou
 .m-ref-tier-tag {
   position:absolute; left:-2px; bottom:-2px; min-width:18px; height:15px; padding:0 4px;
   display:inline-flex; align-items:center; justify-content:center;
-  font:800 9.5px/1 var(--font-mono); color:#0b0c0e; background:var(--tier-color, #d4d4d8); border-radius:2px;
+  font:800 10px/1 var(--font-mono); color:#0b0c0e; background:var(--tier-color, #d4d4d8); border-radius:2px;
 }
-.m-ref-tier-tag.is-assist { background:linear-gradient(135deg,#fbbf24 0%,#22d3ee 100%); color:#071318; font-size:8.5px; }
+.m-ref-tier-tag.is-assist { background:linear-gradient(135deg,#fbbf24 0%,#22d3ee 100%); color:#071318; font-size:10px; }
 
 .m-ref-op-body { flex:1; min-width:0; display:flex; flex-direction:column; gap:5px; }
 .m-ref-op-top { display:flex; align-items:flex-start; justify-content:space-between; gap:6px; }

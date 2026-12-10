@@ -3218,6 +3218,15 @@ export default function HudStripApp({
       return raw;
     })();
 
+    const showPrepSoloChip = Boolean(
+      prepReadyState
+      && prepReadyState.soloBottleneckSeat !== null
+      && !isLiveBossRibbon
+      && !isLiveCombatLeakRibbon,
+    );
+    const hasPoolAlertConcurrency = deckPoolAlerts.length > 0 && (showPrepSoloChip || prepReminders.length > 0);
+    const showCompTitleInRibbon = !isLiteBrand && !hasPoolAlertConcurrency;
+
     return (
       <div
         className="d-hud-v2-root"
@@ -3307,7 +3316,7 @@ export default function HudStripApp({
                   </span>
                 )}
               </button>
-            ) : !isLiteBrand ? (
+            ) : showCompTitleInRibbon ? (
               <span
                 className={`d-hud-v2-comp-title${activeRibbonComp ? '' : ' is-unpicked'}`}
                 data-testid="hud-v2-comp-title"
@@ -3315,7 +3324,7 @@ export default function HudStripApp({
               >
                 {activeRibbonComp ? activeRibbonComp.title : '未锁阵 · 主窗选阵'}
               </span>
-            ) : deckPoolAlerts.length === 0 ? (
+            ) : isLiteBrand && deckPoolAlerts.length === 0 ? (
               <span className="d-hud-v2-lite-head">卫戍战报仪 · 实时战术遥测终端</span>
             ) : null}
 
@@ -3378,32 +3387,42 @@ export default function HudStripApp({
               </button>
             )}
 
-            {isLiteBrand && deckPoolAlerts.length > 0 && (
+            {isLiteBrand && deckPoolAlerts.length > 0 && !hasPoolAlertConcurrency && (
               <span className="d-hud-v2-ribbon-spacer" aria-hidden="true" />
             )}
 
-            {prepReadyState && prepReadyState.soloBottleneckSeat !== null && !isLiveBossRibbon && !isLiveCombatLeakRibbon && (
+            {showPrepSoloChip && prepReadyState && (
               <span
-                className="d-hud-v2-prep-solo"
+                className={`d-hud-v2-prep-solo${hasPoolAlertConcurrency ? ' is-compact' : ''}`}
                 data-testid="hud-v2-prep-solo"
                 title={`当前 ${prepReadyState.readyCount}/${prepReadyState.aliveCount} 席已就绪，仅剩 ${prepReadyState.soloBottleneckSeat}席未准备`}
               >
-                {prepReadyState.readyCount}/{prepReadyState.aliveCount} · {prepReadyState.soloBottleneckSeat}席未准备
+                {hasPoolAlertConcurrency
+                  ? `${prepReadyState.readyCount}/${prepReadyState.aliveCount}·等${prepReadyState.soloBottleneckSeat}席`
+                  : `${prepReadyState.readyCount}/${prepReadyState.aliveCount} · ${prepReadyState.soloBottleneckSeat}席未准备`}
               </span>
             )}
 
             {prepReminders.length > 0 && (
               <button
                 type="button"
-                className={`d-hud-v2-prep-rem-btn${prepRemindersEnabled ? ' is-on' : ' is-muted'}`}
+                className={`d-hud-v2-prep-rem-btn${prepRemindersEnabled ? ' is-on' : ' is-muted'}${hasPoolAlertConcurrency ? ' is-compact' : ''}`}
                 data-testid="hud-v2-prep-reminders-toggle"
                 aria-expanded={showPrepRemindersBar}
-                title={prepRemindersEnabled ? '点击静默关闭备战微提醒' : '点击重新展开备战微提醒'}
+                title={
+                  prepRemindersEnabled
+                    ? `${prepReminders.map(r => r.label).join(' / ')}（点击静默关闭备战微提醒）`
+                    : '点击重新展开备战微提醒'
+                }
                 onClick={() => handleTogglePrepReminders(!prepRemindersEnabled)}
               >
-                {prepRemindersEnabled
-                  ? `${prepReminders[0].shortLabel}${prepReminders.length > 1 ? ` +${prepReminders.length - 1}` : ''} ▴`
-                  : `提醒已关 (${prepReminders.length}) ▾`}
+                {hasPoolAlertConcurrency
+                  ? (prepRemindersEnabled
+                    ? `${prepReminders[0].icon}×${prepReminders.length} ▴`
+                    : `提醒(${prepReminders.length}) ▾`)
+                  : (prepRemindersEnabled
+                    ? `${prepReminders[0].shortLabel}${prepReminders.length > 1 ? ` +${prepReminders.length - 1}` : ''} ▴`
+                    : `提醒已关 (${prepReminders.length}) ▾`)}
               </button>
             )}
 

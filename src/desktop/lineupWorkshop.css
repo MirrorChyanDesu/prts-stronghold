@@ -535,9 +535,10 @@
 
 .w-topbar-secondary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 5px 10px;
   padding: 5px 12px;
   background: #0f1116;
   border-bottom: 1px solid var(--w-line);
@@ -547,9 +548,11 @@
 .w-topbar-files,
 .w-topbar-utils {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  flex: none;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .w-topbar-views {
@@ -1451,15 +1454,17 @@
 
 .w-brief-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
+  gap: 2px 8px;
 }
 
 .w-brief-card-head h3 {
   margin: 0;
   font-size: 12.5px;
   font-weight: 800;
+  white-space: nowrap;
 }
 
 .w-brief-card-head small {
@@ -3913,6 +3918,11 @@
   max-width: 94vw;
 }
 
+.w-preview-card-wrap .d-card-kicker small {
+  font-size: calc(10.5px * var(--prts-font-scale, 1));
+  line-height: 1.25;
+}
+
 .desktop-dialog:has(.w-guide-preview-host) {
   width: min(1260px, 96vw);
   max-width: 96vw;
@@ -4511,7 +4521,7 @@
 
   .w-topbar-secondary {
     padding: 4px 8px;
-    gap: 6px;
+    gap: 4px 6px;
   }
 
   .w-topbar-files,

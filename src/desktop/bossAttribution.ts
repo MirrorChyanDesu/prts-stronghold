@@ -1347,13 +1347,17 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
   };
   const coveredPct = Math.min(100, (attr.estimatedTeamTotalDamage / bossMaxHp) * 100);
   const coveredTenths = floorTenths(coveredPct);
-  const dealtTenths = floorTenths(dealtPct);
-  const attributedPctText = formatFlooredPctOneDecimal(attributedPct);
-  const dealtPctText = formatFlooredPctOneDecimal(dealtPct);
-
-  const remainTenths = remainPct > 0
-    ? Math.max(1, 1000 - dealtTenths)
+  const hasPositiveRemain = !attr.defeated && (
+    remainPct > 0
+    || (attr.bossRemainHp !== null && attr.bossRemainHp > 0)
+  );
+  const rawDealtTenths = floorTenths(dealtPct);
+  const remainTenths = hasPositiveRemain
+    ? Math.max(1, 1000 - Math.min(999, rawDealtTenths))
     : 0;
+  const dealtTenths = remainTenths > 0 ? Math.min(999, rawDealtTenths) : rawDealtTenths;
+  const attributedPctText = formatFlooredPctOneDecimal(attributedPct);
+  const dealtPctText = dealtTenths > 0 ? pctOneDecimalFmt.format(dealtTenths / 10) : '0';
   const remainPctText = remainTenths > 0 ? pctOneDecimalFmt.format(remainTenths / 10) : '0';
 
   const unattributedTenths = unattributedWidthPct > 0

@@ -3014,3 +3014,69 @@ test('HUD 2.0 auto-switches to「漏兜·DPS -> 首领 DPS」on Boss round entry
   assert.match(r15Html, /aria-selected="true"[^>]*>漏兜·DPS<\/button>/);
   assert.match(r15Html, /aria-selected="true"[^>]*>首领 DPS<\/button>/);
 });
+
+test('HUD 2.0 prioritizes pool-alert chip when deck alerts concur with 3-waiting-1 and prep reminders without squashing labels', async () => {
+  const { default: HudStripApp } = await import('./HudStripApp');
+  const concurrentReport = {
+    capture: { match: 912, round: 8, self: 1, phase: 'prep' },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    players: { 1: '本机', 2: '队友乙', 3: '队友丙', 4: '队友丁' },
+    hp: { 1: 22, 2: 20, 3: 18, 4: 19 },
+    player_game_states: { '1': 3, '2': 3, '3': 2, '4': 3 },
+    player_conn_states: { '1': 1, '2': 1, '3': 1, '4': 1 },
+    prep_reminders: {
+      seat: 1,
+      round: 8,
+      coin: 6,
+      free_refresh_cnt: 2,
+      skill_id: 'skill_test',
+      skill_status: { is_active: true, cost: 2, used_count: 0, limited_count: 1, available_round: 4, unlock_cur: 3, unlock_tar: 3 },
+    },
+    rounds: { 8: { phase: 'prep' } },
+    lineups: {
+      1: {
+        round: 8,
+        shop_level: 6,
+        deployed: [
+          { inst_id: 1, chess_id: 'c1', char_id: 'char_1035_wisdel', name: '维什戴尔', tier: 6, is_golden: false },
+        ],
+        bench: [],
+        equips: [],
+        shop_goods: [],
+        squad: [],
+      },
+    },
+    deck_pool: {
+      mode_id: 'mode_multi_abyss',
+      is_single: false,
+      operators: [
+        { char_id: 'char_1035_wisdel', name: '维什戴尔', tier: 6, bonds: [], total_copies: 5, taken_total: 5, remaining: 0, taken_by: { 2: 5 }, in_shop_seats: [] },
+        { char_id: 'char_4046_ebnhlz', name: '黑键', tier: 6, bonds: [], total_copies: 5, taken_total: 4, remaining: 1, taken_by: { 3: 4 }, in_shop_seats: [] },
+      ],
+      equips: [],
+    },
+  };
+  const html = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: {
+      open: true,
+      locked: false,
+      scale: 'md',
+      dock: 'center',
+      leftMode: 'auto',
+      collapsed: false,
+      shortcut: '',
+      shortcutAvailable: false,
+      status: 'listening',
+      guide: { compTitle: '森蚺佩佩超长测试阵容名称', round: 8, paceTip: '', suggestedOperators: ['维什戴尔', '黑键'] },
+      report: concurrentReport,
+    },
+    ribbonV2: true,
+    initialExpanded: false,
+  }));
+  // Under 3-way concurrency, comp-title yields to pool alert chip and secondary badges compact cleanly
+  assert.doesNotMatch(html, /data-testid="hud-v2-comp-title"/);
+  assert.match(html, /data-testid="hud-v2-pool-alert-chip"/);
+  assert.match(html, /✕ 维什戴尔 库空\(0\/5\)/);
+  assert.match(html, /data-testid="hud-v2-prep-solo"[^>]*>3\/4·等3席/);
+  assert.match(html, /data-testid="hud-v2-prep-reminders-toggle"[^>]*>⚡×2 ▴/);
+});

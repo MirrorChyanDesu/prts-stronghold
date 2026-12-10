@@ -80,6 +80,8 @@ export function CompactOperatorBadge({ name, charId, size = 28 }: { name: string
         <img
           src={activeSrc}
           alt=""
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFallbackState({ key, idx: activeIdx + 1 })}
         />

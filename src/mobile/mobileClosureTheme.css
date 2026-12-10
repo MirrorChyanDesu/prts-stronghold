@@ -8,12 +8,23 @@
   gap: 10px;
   max-width: 390px;
   width: 100%;
+  max-height: calc(100dvh - max(16px, env(safe-area-inset-top, 0px)) - max(16px, env(safe-area-inset-bottom, 0px)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 16px;
   border-radius: 14px;
   background: #121c25;
   border: 1px solid #2c4152;
   color: #edf4f5;
   box-shadow: 0 20px 56px rgba(0, 0, 0, 0.72);
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .m-sysmenu-card {
+    max-width: min(460px, calc(100vw - max(24px, env(safe-area-inset-left, 0px)) - max(24px, env(safe-area-inset-right, 0px))));
+    padding: 12px 14px;
+    gap: 7px;
+  }
 }
 .m-sysmenu-head {
   display: flex;

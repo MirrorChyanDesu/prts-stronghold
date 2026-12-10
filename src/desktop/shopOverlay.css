@@ -310,7 +310,7 @@ html.prts-game-overlay #root {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.78);
   color: #f1f5f9;
   font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
-  font-size: clamp(9px, calc(10.5px * var(--go-scale, 1)), 12px);
+  font-size: clamp(10px, calc(10.5px * var(--go-scale, 1)), 12px);
   font-weight: 900;
   line-height: 1.15;
   letter-spacing: 0.2px;
@@ -429,7 +429,7 @@ html.prts-game-overlay #root {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  font-size: clamp(9px, calc(10.8px * var(--go-scale, 1)), 12.5px);
+  font-size: clamp(10px, calc(10.8px * var(--go-scale, 1)), 12.5px);
   font-weight: 700;
   line-height: 1.15;
   white-space: nowrap;
@@ -477,7 +477,7 @@ html.prts-game-overlay #root {
   flex: none;
   color: var(--go-comp-text-sec);
   font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
-  font-size: clamp(8.5px, calc(10px * var(--go-scale, 1)), 11.5px);
+  font-size: clamp(10px, calc(10px * var(--go-scale, 1)), 11.5px);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -495,7 +495,7 @@ html.prts-game-overlay #root {
 .go-cbar-idle,
 .go-cbar-ko-txt {
   color: var(--go-comp-muted);
-  font-size: clamp(8.5px, calc(10px * var(--go-scale, 1)), 11px);
+  font-size: clamp(10px, calc(10px * var(--go-scale, 1)), 11px);
   font-weight: 700;
 }
 
@@ -511,7 +511,7 @@ html.prts-game-overlay #root {
   padding: 0.5px 4px;
   border-radius: 2px;
   font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
-  font-size: clamp(8px, calc(9.5px * var(--go-scale, 1)), 11px);
+  font-size: clamp(10px, calc(10px * var(--go-scale, 1)), 11px);
   font-weight: 800;
   line-height: 1.25;
   white-space: nowrap;
@@ -576,7 +576,7 @@ html.prts-game-overlay #root {
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  font-size: clamp(8.5px, calc(10px * var(--go-scale, 1)), 11.5px);
+  font-size: clamp(10px, calc(10px * var(--go-scale, 1)), 11.5px);
   font-weight: 700;
   color: var(--go-comp-text);
   white-space: nowrap;
@@ -650,21 +650,21 @@ html.prts-game-overlay #root {
 }
 
 .go-cbar-dps.is-cap {
-  font-size: clamp(8.5px, calc(10px * var(--go-scale, 1)), 11.5px);
+  font-size: clamp(10px, calc(10px * var(--go-scale, 1)), 11.5px);
   font-weight: 700;
   color: var(--go-comp-text-sec);
   opacity: 0.94;
 }
 
 .go-cbar-dps.is-threshold {
-  font-size: clamp(8.2px, calc(9.6px * var(--go-scale, 1)), 11px);
+  font-size: clamp(10px, calc(10px * var(--go-scale, 1)), 11px);
   font-weight: 700;
   color: #cbd5e1;
   opacity: 0.92;
 }
 
 .go-cbar-dps.is-await {
-  font-size: clamp(8.5px, calc(10px * var(--go-scale, 1)), 11px);
+  font-size: clamp(10px, calc(10px * var(--go-scale, 1)), 11px);
   font-weight: 600;
   color: var(--go-comp-muted);
 }
@@ -1007,7 +1007,7 @@ html.prts-game-overlay #root {
   border: 1.5px solid var(--go-accent);
   color: #f8fafc;
   font-family: var(--font-mono, "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif);
-  font-size: clamp(9px, calc(11.5px * var(--go-scale, 1)), 13.5px);
+  font-size: clamp(10px, calc(11.5px * var(--go-scale, 1)), 13.5px);
   font-weight: 800;
   line-height: 1.3;
   letter-spacing: -0.01em;
@@ -1985,7 +1985,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   border-radius: 3px;
   background: rgba(248, 113, 113, 0.24);
   color: #fecaca;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 800;
   line-height: 1.3;
   text-decoration: none;
@@ -2275,7 +2275,7 @@ html:not(.prts-hud-transparent, .prts-hud-safe-gpu) .d-guide.has-shop-bar,
   border-radius: 0 0 2px 2px;
   background: rgba(127, 29, 29, 0.88);
   color: #fecaca;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 800;
   text-align: center;
   line-height: 1.25;
