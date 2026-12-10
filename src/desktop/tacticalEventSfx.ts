@@ -112,7 +112,7 @@ export function getEventSfxRuleDisplay(
 
 export function defaultEventSfxConfig(): EventSfxConfig {
   return {
-    enabled: true,
+    enabled: false,
     volume: 0.8,
     cooldownSec: 3,
     duckBgm: true,

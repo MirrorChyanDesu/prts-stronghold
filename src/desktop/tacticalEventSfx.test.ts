@@ -76,7 +76,7 @@ function makeSnapshot(overrides: {
 
 test('defaultEventSfxConfig and restoreEventSfxConfig sanitize values and preserve custom metadata safely', () => {
   const def = defaultEventSfxConfig();
-  assert.equal(def.enabled, true);
+  assert.equal(def.enabled, false);
   assert.equal(def.volume, 0.8);
   assert.equal(def.cooldownSec, 3);
   assert.equal(def.duckBgm, true);
@@ -110,7 +110,7 @@ test('defaultEventSfxConfig and restoreEventSfxConfig sanitize values and preser
 });
 
 test('Rule 1 (shop_target_hit) triggers on wishlist and 2/3 chase-gold in prep, deduplicates refresh & buys, and ignores wishlist in Lite mode', () => {
-  const cfg = defaultEventSfxConfig();
+  const cfg = { ...defaultEventSfxConfig(), enabled: true };
   const targetKeys = new Set<string>(['char_1035_wisdel', '维什戴尔']);
 
   // Frame 1: baseline prep (no matching shop goods)
@@ -222,7 +222,7 @@ test('Rule 1 (shop_target_hit) triggers on wishlist and 2/3 chase-gold in prep, 
 });
 
 test('Rule 2 (prep_urgent_ready) triggers on 3-wait-1 solo bottleneck and <=10s unready countdown, at most once per round', () => {
-  const cfg = defaultEventSfxConfig();
+  const cfg = { ...defaultEventSfxConfig(), enabled: true };
   let state = createEventSfxRuntimeState();
 
   // Frame 1: R4 prep, nobody ready yet (state 2 = unready, state 3 = ready), countdown > 10s
@@ -279,7 +279,7 @@ test('Rule 2 (prep_urgent_ready) triggers on 3-wait-1 solo bottleneck and <=10s 
 });
 
 test('Rule 3 (self_gold_merge), Rule 4 (boss_damage_milestone), Rule 5 (assist_elite_kill), and Rule 6 (teammate_milestone) detect exact edges', () => {
-  const cfg = defaultEventSfxConfig();
+  const cfg = { ...defaultEventSfxConfig(), enabled: true };
   let state = createEventSfxRuntimeState();
 
   // Frame 1: baseline
@@ -466,7 +466,7 @@ test('Rule 3 (self_gold_merge), Rule 4 (boss_damage_milestone), Rule 5 (assist_e
 });
 
 test('First-frame baseline, non-live/archived silence, 3s cooldown throttling, and missing broadcastMilestones silence', () => {
-  const cfg = defaultEventSfxConfig();
+  const cfg = { ...defaultEventSfxConfig(), enabled: true };
   const targetKeys = new Set(['char_1035_wisdel']);
 
   // 1. Mid-match first frame already containing gold + boss 85% + elite kill + broadcast + shop hit -> ZERO triggers!

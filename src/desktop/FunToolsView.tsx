@@ -58,7 +58,7 @@ import {
 } from './tacticalRadio';
 
 type FunToolTab = 'radio' | 'storage';
-type RadioSubTab = 'phase' | 'operator';
+type RadioSubTab = 'phase' | 'sfx' | 'operator';
 
 type TrackPickerTarget =
   | { kind: 'slot'; slotId: RadioSlotId }
@@ -607,7 +607,7 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
             </p>
           )}
 
-          {/* Dual Mode Sub-Tabs (Default: 01 阶段底曲) */}
+          {/* 3-Tab Radio Configuration (Default: 01 阶段底曲 | 02 关键事件提示音 | 03 干员专属处决曲) */}
           <div className="d-radio-subtabs" role="tablist" aria-label="战术电台配置页签">
             <button
               type="button"
@@ -621,10 +621,23 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
             <button
               type="button"
               role="tab"
+              aria-selected={radioSubTab === 'sfx'}
+              onClick={() => setRadioSubTab('sfx')}
+            >
+              <span className="d-radio-subtab-title">02 关键事件提示音</span>
+              <span className={`d-radio-subtab-pill${radio.eventSfx.config.enabled ? ' is-on' : ''}`}>
+                {radio.eventSfx.config.enabled
+                  ? `已开启 · ${Object.values(radio.eventSfx.config.rules).filter(r => r.enabled).length}/6`
+                  : '默认关闭'}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={radioSubTab === 'operator'}
               onClick={() => setRadioSubTab('operator')}
             >
-              <span className="d-radio-subtab-title">02 干员专属处决曲</span>
+              <span className="d-radio-subtab-title">03 干员专属处决曲</span>
               <span className={`d-radio-subtab-pill${config.operatorBgmEnabled ? ' is-on' : ''}`}>
                 {config.operatorBgmEnabled ? `已开启 · ${config.operatorEntries.length} 人` : '默认关闭'}
               </span>
@@ -839,15 +852,18 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
                 })}
               </section>
 
-              <TacticalEventSfxPanel controller={radio.eventSfx} hasBgm />
-
               <p className="d-radio-foot-note">
                 外置对局阶段联动播放器，不修改任何游戏文件 · 支持直接将 MP3 / WAV / OGG / FLAC 拖入任意槽位
               </p>
             </>
           )}
 
-          {/* Sub-Tab 2: Operator Exclusive Execution Tracks */}
+          {/* Sub-Tab 2: Key Match Event SFX Triggers (Default OFF) */}
+          {radioSubTab === 'sfx' && (
+            <TacticalEventSfxPanel controller={radio.eventSfx} hasBgm />
+          )}
+
+          {/* Sub-Tab 3: Operator Exclusive Execution Tracks */}
           {radioSubTab === 'operator' && (
             <>
               <section className="d-panel d-radio-op-bar" aria-label="干员专属处决曲宏观控制">
