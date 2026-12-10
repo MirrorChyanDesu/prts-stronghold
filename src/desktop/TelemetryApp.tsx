@@ -57,6 +57,7 @@ import { getLanSyncMenuPresentation, LanSyncDialog } from './LanSyncDialog';
 import { NpcapSetupBanner } from './NpcapSetupBanner';
 import { ReportStorageButton } from './ReportStorageDialog';
 import { useReportPersistence } from './useReportPersistence';
+import { useMetaTelemetryReporter } from './useMetaTelemetryReporter';
 import { isSoloStageMode } from './combatTelemetry';
 import { isCombatRound, summarizeBattleReport, type ReportSummary } from './battleReportExport';
 import {
@@ -247,6 +248,7 @@ export default function TelemetryApp({
 
   const [records, setRecords] = useState<ReportRecords>({ history: [] });
   const reportStorage = useReportPersistence({ records, setRecords, disabled: Boolean(previewApi) });
+  useMetaTelemetryReporter({ records, disabled: Boolean(previewApi) });
   const [openedKey, setOpenedKey] = useState<string | null>(null);
   const [roundSubMode, setRoundSubMode] = useState<'match' | 'career'>('match');
   const [tab, setTab] = useState<LiteTab>('cockpit');

@@ -55,6 +55,7 @@ import { readBattleReport, type BattleReport } from '../desktop/battleReportData
 import { CareerArchiveView } from '../desktop/CareerArchiveView';
 import { extractCareerEntryFromMobileCapture } from '../desktop/careerLedger';
 import { useCareerLedger } from '../desktop/useCareerLedger';
+import { useMobileMetaTelemetryReporter } from '../desktop/useMetaTelemetryReporter';
 import { computeMobilePrepReadyState } from '../desktop/hudTelemetryViewModel';
 import {
   MobileBossRankCard,
@@ -843,6 +844,7 @@ export default function MobileApp() {
   const lanHost = useMobileLanHost();
   const captureSync = useMobileCaptureSync(handleCaptureSync);
   const careerLedger = useCareerLedger();
+  useMobileMetaTelemetryReporter(captureSync.capture);
   const captureCareerAnchorRef = useRef<{ serial: number; startedAt: number }>({ serial: -1, startedAt: 0 });
   const lastCareerSigRef = useRef<string>('');
   const currentCaptureMatchKey = useMemo(() => {

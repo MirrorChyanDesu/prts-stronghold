@@ -72,6 +72,7 @@ import {
 import { demoReport, type DemoScene } from './desktop/demo/battleReportFixture';
 import { HotUpdateControl, type HotUpdateSummary } from './desktop/HotUpdateControl';
 import { useReportPersistence } from './desktop/useReportPersistence';
+import { useMetaTelemetryReporter } from './desktop/useMetaTelemetryReporter';
 import { getLanSyncMenuPresentation, LanSyncDialog } from './desktop/LanSyncDialog';
 import { buildSlimCompSnapshot } from './mobile/webCompanionModel';
 import { ShopTargetModal } from './desktop/ShopTargetModal';
@@ -653,6 +654,7 @@ export default function App() {
     }
   });
   const reportStorage = useReportPersistence({ records, setRecords, disabled: isMumuDemo });
+  useMetaTelemetryReporter({ records, disabled: isMumuDemo });
 
   useEffect(() => {
     if (isMumuDemo) return;

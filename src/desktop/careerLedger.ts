@@ -261,7 +261,7 @@ function isPlaceholderOperatorName(name: string): boolean {
   return !trimmed || /^干员\s*#\d+$/.test(trimmed) || /^自选外援（\d+本#\d+）$/.test(trimmed);
 }
 
-function resolveReportSelfSeat(report: BattleReport): ReportSeat | null {
+export function resolveReportSelfSeat(report: BattleReport): ReportSeat | null {
   if (report.self !== null && REPORT_SEATS.includes(report.self as ReportSeat)) {
     return report.self as ReportSeat;
   }
@@ -281,7 +281,7 @@ function computeRoundSelfLeaks(row: BattleRound, report: BattleReport, selfSeat:
   return null;
 }
 
-function extractActivatedBonds(report: BattleReport, selfSeat: ReportSeat | null): CareerActivatedBond[] {
+export function extractActivatedBonds(report: BattleReport, selfSeat: ReportSeat | null): CareerActivatedBond[] {
   const byName = new Map<string, { peakStacks: number; opCount: number; active: boolean }>();
   const recordBond = (rawName: string, stacks: number, opCount: number, active: boolean) => {
     const clean = rawName.trim();

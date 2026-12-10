@@ -1315,3 +1315,50 @@ export function updateBoardPostAdmin(token: string, postId: string, patch: {
 export function deleteBoardPost(token: string, postId: string): Promise<{ ok: true; id: string }> {
   return requestJson(`/v1/board/posts/${encodeURIComponent(postId)}`, { method: 'DELETE', token });
 }
+
+export interface AnonymousMetaCoreOperator {
+  operatorId: string;
+  skillIndex?: number;
+  moduleType?: string;
+  equips?: string[];
+  bossDamageShare?: number;
+}
+
+export interface AnonymousMetaSubmitPayload {
+  matchDedupeHash: string;
+  seatDedupeHash: string;
+  catalogVersion: 'seq0' | 'seq1';
+  playType: 'ally' | 'solo';
+  modeId: string;
+  maxRound: number;
+  clearedR14: boolean;
+  clearedR15: boolean;
+  strategyBandId?: string;
+  primaryArchetype: string;
+  coreOperators?: AnonymousMetaCoreOperator[];
+}
+
+export interface AnonymousMetaSubmitResponse {
+  ok: boolean;
+  accepted?: boolean;
+  duplicate?: boolean;
+  ignored?: boolean;
+  throttled?: boolean;
+  matchCounted?: boolean;
+  bucket?: string;
+  reason?: string;
+  error?: string;
+}
+
+export function submitAnonymousMetaTelemetry(
+  payload: AnonymousMetaSubmitPayload,
+  options?: { timeoutMs?: number; baseUrl?: string; signal?: AbortSignal },
+): Promise<AnonymousMetaSubmitResponse> {
+  return requestJson<AnonymousMetaSubmitResponse>('/api/v1/meta/submit', {
+    method: 'POST',
+    body: payload,
+    timeoutMs: options?.timeoutMs ?? 8000,
+    baseUrl: options?.baseUrl,
+    signal: options?.signal,
+  });
+}

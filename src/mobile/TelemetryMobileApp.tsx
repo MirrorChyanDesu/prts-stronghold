@@ -34,6 +34,7 @@ import type { BattleReport } from '../desktop/battleReportData';
 import { CareerArchiveView } from '../desktop/CareerArchiveView';
 import { extractCareerEntryFromMobileCapture } from '../desktop/careerLedger';
 import { useCareerLedger } from '../desktop/useCareerLedger';
+import { useMobileMetaTelemetryReporter } from '../desktop/useMetaTelemetryReporter';
 import { computeMobilePrepReadyState } from '../desktop/hudTelemetryViewModel';
 import {
   buildLanJournalImportPayload,
@@ -72,6 +73,7 @@ type LiteMobileTab = 'live' | 'waves' | 'report';
 export default function TelemetryMobileApp() {
   const { capture, supported, start, stop, restart, poll: pollCapture } = useMobileCaptureSync();
   const careerLedger = useCareerLedger();
+  useMobileMetaTelemetryReporter(capture);
   const captureCareerAnchorRef = useRef<{ serial: number; startedAt: number }>({ serial: -1, startedAt: 0 });
   const lastCareerSigRef = useRef<string>('');
   const currentCaptureMatchKey = useMemo(() => {
