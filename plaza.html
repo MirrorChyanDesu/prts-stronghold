@@ -79,9 +79,7 @@
       (function(){try{
         var path=location.pathname.replace(/\/+$/,'')||'/';
         var isCompanion=path==='/companion';
-        var isHome=path==='/'||path==='/index.html'||path==='/plaza.html';
         var force=/[?&]boot\b/.test(location.search);
-        var seen=sessionStorage.getItem('prts-plaza-boot');
         var motion=localStorage.getItem('prts-plaza-motion');
         var reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
         var off=motion==='off'||(motion===null&&reduced);
@@ -94,7 +92,7 @@
         root.dataset.theme=theme;
         if(metaTheme)metaTheme.setAttribute('content',colors[theme]);
         if(isCompanion)return;
-        if(force||(isHome&&!seen&&!off)){
+        if(force||!off){
           root.dataset.bootMode='full';
           root.classList.add('prts-booting');
         }else{

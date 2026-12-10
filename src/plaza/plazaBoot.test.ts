@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  BOOT_MIN_WEAVE_MS,
   computeBootGridCounts,
   computeBootLineDelayMs,
   resetPlazaBootReadyForTest,
@@ -13,47 +14,18 @@ import {
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..', '..');
 
-test('resolvePlazaBootMode：首页首访全屏网格开屏、次访与深链走轻量细条、副屏彻底跳过', () => {
-  assert.equal(
-    resolvePlazaBootMode({ pathname: '/', search: '', seen: false, motionOff: false }),
-    'full',
-  );
-  assert.equal(
-    resolvePlazaBootMode({ pathname: '/index.html', search: '', seen: false, motionOff: false }),
-    'full',
-  );
-  assert.equal(
-    resolvePlazaBootMode({ pathname: '/', search: '', seen: true, motionOff: false }),
-    'bar',
-  );
-  assert.equal(
-    resolvePlazaBootMode({ pathname: '/', search: '', seen: false, motionOff: true }),
-    'bar',
-  );
-  assert.equal(
-    resolvePlazaBootMode({ pathname: '/plaza', search: '', seen: false, motionOff: false }),
-    'bar',
-  );
-  assert.equal(
-    resolvePlazaBootMode({ pathname: '/meta', search: '', seen: false, motionOff: false }),
-    'bar',
-  );
-  assert.equal(
-    resolvePlazaBootMode({ pathname: '/comp/yan-1', search: '?boot', seen: true, motionOff: true }),
-    'full',
-  );
-  assert.equal(
-    resolvePlazaBootMode({ pathname: '/plaza', search: '?covenant=炎&boot=1', seen: true, motionOff: false }),
-    'full',
-  );
-  assert.equal(
-    resolvePlazaBootMode({ pathname: '/companion', search: '?boot', seen: false, motionOff: false }),
-    'none',
-  );
-  assert.equal(
-    resolvePlazaBootMode({ pathname: '/companion/', search: '', seen: false, motionOff: false }),
-    'none',
-  );
+test('resolvePlazaBootMode：广场任意页面开启动效时必播完整动画，动效关闭走细条，副屏彻底跳过', () => {
+  assert.equal(resolvePlazaBootMode({ pathname: '/', search: '', motionOff: false }), 'full');
+  assert.equal(resolvePlazaBootMode({ pathname: '/index.html', search: '', motionOff: false }), 'full');
+  assert.equal(resolvePlazaBootMode({ pathname: '/plaza', search: '', motionOff: false }), 'full');
+  assert.equal(resolvePlazaBootMode({ pathname: '/meta', search: '', motionOff: false }), 'full');
+  assert.equal(resolvePlazaBootMode({ pathname: '/comp/yan-1', search: '', motionOff: false }), 'full');
+  assert.equal(resolvePlazaBootMode({ pathname: '/wiki', search: '?tab=boss', motionOff: false }), 'full');
+  assert.equal(resolvePlazaBootMode({ pathname: '/', search: '', motionOff: true }), 'bar');
+  assert.equal(resolvePlazaBootMode({ pathname: '/plaza', search: '', motionOff: true }), 'bar');
+  assert.equal(resolvePlazaBootMode({ pathname: '/comp/yan-1', search: '?boot', motionOff: true }), 'full');
+  assert.equal(resolvePlazaBootMode({ pathname: '/companion', search: '?boot', motionOff: false }), 'none');
+  assert.equal(resolvePlazaBootMode({ pathname: '/companion/', search: '', motionOff: false }), 'none');
 });
 
 test('computeBootGridCounts：按视口自适应间距并在超宽 4K 屏下安全封顶', () => {
@@ -76,10 +48,11 @@ test('computeBootGridCounts：按视口自适应间距并在超宽 4K 屏下安�
   assert.ok(fallback.cols >= 12 && fallback.rows >= 10);
 });
 
-test('computeBootLineDelayMs：网格线错峰延迟稳定分布在合理节奏区间', () => {
+test('computeBootLineDelayMs 与 BOOT_MIN_WEAVE_MS：确保网格完整织完后再扫屏掀幕', () => {
+  assert.ok(BOOT_MIN_WEAVE_MS >= 1200, `最低编织节拍过短: ${BOOT_MIN_WEAVE_MS}`);
   const delays = Array.from({ length: 40 }, (_, i) => computeBootLineDelayMs(i, 0));
   for (const d of delays) {
-    assert.ok(d >= 140 && d <= 404, `意外延迟值: ${d}`);
+    assert.ok(d >= 180 && d <= 420, `意外延迟值: ${d}`);
   }
   assert.notEqual(computeBootLineDelayMs(0, 0), computeBootLineDelayMs(0, 5));
 });
@@ -104,8 +77,9 @@ test('signalPlazaAppReady / waitForPlazaAppReady：支持先等待后触发与�
   assert.equal(immediate, true);
 });
 
-test('静态源码门禁：plaza.html 四主题零闪内联与 CSS 网格/扫屏关键帧完整且无旧快门残留', () => {
+test('静态源码门禁：无 sessionStorage 跳过拦截、无提前跳过提示，四主题与扫屏关键帧完整', () => {
   const html = fs.readFileSync(path.join(ROOT_DIR, 'plaza.html'), 'utf8');
+  const overlaySrc = fs.readFileSync(path.join(ROOT_DIR, 'src/plaza/PlazaBootOverlay.tsx'), 'utf8');
   const plazaCss = fs.readFileSync(path.join(ROOT_DIR, 'src/plaza/plaza.css'), 'utf8');
   const termCss = fs.readFileSync(path.join(ROOT_DIR, 'src/plaza/plazaTerminalThemes.css'), 'utf8');
 
@@ -114,6 +88,9 @@ test('静态源码门禁：plaza.html 四主题零闪内联与 CSS 网格/扫屏
   }
   assert.ok(html.includes('wp-boot-shell') && html.includes('wp-boot-mark') && html.includes('wp-boot-cursor'));
   assert.ok(html.includes("path==='/companion'"), 'plaza.html 必须显式排除 /companion');
+  assert.equal(html.includes('prts-plaza-boot'), false, 'plaza.html 不应再用 sessionStorage 跳过刷新重播');
+  assert.equal(overlaySrc.includes('prts-plaza-boot'), false, 'PlazaBootOverlay 不应再写 sessionStorage 拦截');
+  assert.equal(overlaySrc.includes('点击任意位置跳过'), false, '不应提供提前跳过提示');
 
   assert.ok(plazaCss.includes('@keyframes wpBootCurtainWipe'));
   assert.ok(plazaCss.includes('clip-path: inset(100% 0 0 0)'));
