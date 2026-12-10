@@ -174,25 +174,168 @@ const BOND_ID_FALLBACK: Readonly<Record<string, string>> = {
   emptyShip: '协防干员',
 };
 
+export const STRATEGY_EFFECT_TO_BAND: Readonly<Record<string, string>> = {
+  aceffect_band_7: 'band_sarkazb',
+  aceffect_band_8: 'band_lmlee',
+  aceffect_band_9: 'band_clementia',
+  aceffect_band_10: 'band_emperor',
+  aceffect_band_11: 'band_qalaisa',
+  aceffect_band_12: 'band_weakness',
+  aceffect_band_13: 'band_damaztic',
+  aceffect_band_14: 'band_pith',
+  aceffect_band_15: 'band_cannot',
+  aceffect_band_16: 'band_ducklord',
+  aceffect_band_17: 'band_ioleta',
+  aceffect_band_18: 'band_jesica',
+  aceffect_band_19: 'band_fang',
+  aceffect_band_20: 'band_mlynar',
+  aceffect_band_22: 'band_amiya',
+  aceffect_band_29: 'band_pepe',
+  aceffect_band_30: 'band_harold',
+  aceffect_band_31: 'band_takecare',
+  aceffect_band_32: 'band_takecare',
+  aceffect_band_33: 'band_takecare',
+  aceffect_band_37: 'band_shield',
+  aceffect_band_38: 'band_shield',
+  aceffect_band_53: 'band_rich',
+  aceffect_band_54: 'band_rich',
+  aceffect_band_55: 'band_rich',
+  aceffect_band_61: 'band_amedic',
+  aceffect_band_62: 'band_kazimier',
+  aceffect_band_65: 'band_siracusa',
+  aceffect_band_66: 'band_victoria',
+  aceffect_band_67: 'band_egir',
+  aceffect_band_68: 'band_egir',
+  aceffect_band_69: 'band_sargon',
+  aceffect_band_70: 'band_lethania',
+  aceffect_band_71: 'band_ursus',
+  aceffect_band_72: 'band_random',
+  aceffect_band_73: 'band_price',
+  aceffect_band_74: 'band_support',
+  aceffect_band_75: 'band_closeout',
+  aceffect_band_76: 'band_bonus',
+  aceffect_band_77: 'band_smith',
+  aceffect_band_78: 'band_equipment',
+  aceffect_band_79: 'band_yan',
+  aceffect_band_80: 'band_fund',
+  aceffect_band_81: 'band_kjerag',
+  aceffect_band_82: 'band_bond',
+  aceffect_band_83: 'band_yan2',
+  aceffect_band_84: 'band_iberia',
+  aceffect_band_85: 'band_iberia',
+  aceffect_band_86: 'band_pudd',
+  aceffect_band_87: 'band_limit',
+  aceffect_band_88: 'band_jenga',
+  aceffect_band_89: 'band_jenga',
+  aceffect_band_90: 'band_prepfin',
+  aceffect_band_91: 'band_breakaway',
+  aceffect_band_92: 'band_transfer',
+  aceffect_band_93: 'band_protect',
+  aceffect_band_94: 'band_protect',
+  aceffect_band_96: 'band_copy',
+  aceffect_band_97: 'band_gain',
+  aceffect_band_98: 'band_substitute',
+  aceffect_band_99: 'band_upgrade',
+  aceffect_band_100: 'band_treasure',
+  aceffect_band_101: 'band_survive',
+  aceffect_band_102: 'band_evolve',
+  aceffect_band_103: 'band_mech',
+  aceffect_band_104: 'band_kjerag2',
+  aceffect_band_105: 'band_sell',
+  aceffect_band_106: 'band_high',
+  aceffect_band_107: 'band_dance',
+  aceffect_band_108: 'band_dance',
+  aceffect_band_109: 'band_dance',
+  aceffect_band_110: 'band_dance',
+  aceffect_band_111: 'band_mess',
+  aceffect_band_112: 'band_mess',
+  band_mechan: 'band_equipment',
+  band_duyaoy: 'band_yan',
+  band_jesca: 'band_jesica',
+  band_zumama: 'band_mech',
+  band_lisa: 'band_gain',
+  band_bison: 'band_closeout',
+  band_swire: 'band_rich',
+};
+
 const STRATEGY_BAND_FALLBACK: Readonly<Record<string, { name: string; title?: string }>> = {
   band_amiya: { name: '阿米娅', title: '众志合一' },
   band_sarkazb: { name: '歌利亚', title: '坚不可摧' },
   band_emperor: { name: '大帝', title: '加急调派' },
   band_qalaisa: { name: '卡莱莎', title: '食腐之蝶' },
+  band_ioleta: { name: '伊奥莱塔·罗素', title: '统御号令' },
+  band_survive: { name: '百炼嘉维尔', title: '意志鼓舞' },
+  band_price: { name: '天空盒', title: '内部货源' },
+  band_transfer: { name: '风丸', title: '纸片替身' },
+  band_dance: { name: '妮芙', title: '溃心领域' },
+  band_copy: { name: '夕', title: '幻画为真' },
+  band_jenga: { name: '但书', title: '条文修正' },
+  band_evolve: { name: '大嘴莫布', title: '全场聚焦' },
+  band_jesica: { name: '杰西卡', title: '集结指示' },
+  band_takecare: { name: '华法琳', title: '重点监护' },
+  band_shield: { name: '桑葚', title: '药枚实验' },
+  band_smith: { name: '奥达', title: '全力熔铸' },
+  band_weakness: { name: '陈', title: '以己之长' },
+  band_lmlee: { name: '老鲤', title: '得闲饮茶' },
+  band_fang: { name: '芬', title: '协力共进' },
+  band_amedic: { name: 'Touch', title: '外勤医疗' },
+  band_mech: { name: '森蚺', title: '暴躁铁皮' },
+  band_treasure: { name: '寻宝人', title: '宝藏探机' },
+  band_upgrade: { name: '缪尔赛思', title: '至纯凝结' },
+  band_breakaway: { name: 'Misery', title: '消解空间' },
+  band_damaztic: { name: '“变形者集群”', title: '变形同构' },
+  band_fund: { name: '小贾斯汀', title: '私募基金' },
+  band_gain: { name: '铃兰', title: '御守之力' },
+  band_prepfin: { name: '苏苏洛', title: '强制休整' },
+  band_mess: { name: '昆图斯', title: '不稳定要素' },
+  band_protect: { name: '信仰搅拌机', title: '献身护卫' },
+  band_random: { name: '“追随者们”', title: '好多委托！' },
+  band_cannot: { name: '坎诺特', title: '利滚利' },
+  band_ducklord: { name: '鸭爵', title: '“神秘顾客”' },
+  band_rich: { name: '琳琅诗怀雅', title: '最佳品味' },
+  band_substitute: { name: '巫恋', title: '替身娃娃' },
+  band_sell: { name: '三船光平', title: '东之极道' },
+  band_support: { name: '雅拉', title: '人才锁定' },
+  band_high: { name: '渡桥', title: '专享情报' },
+  band_equipment: { name: 'Mechanist', title: '精巧设计' },
+  band_pudd: { name: '布丁', title: '电气化！' },
+  band_closeout: { name: '拜松', title: '打包速递' },
+  band_pith: { name: 'Pith', title: '优等生' },
+  band_limit: { name: '坚雷', title: '正直教官' },
+  band_bonus: { name: '复奏', title: '二重奏' },
+  band_yan2: { name: '望', title: '黑白相易' },
+  band_yan: { name: '杜遥夜', title: '广交豪杰' },
+  band_sargon: { name: '娜仁图亚', title: '沙洲梦魇' },
+  band_pepe: { name: '佩佩', title: '博学多通' },
+  band_victoria: { name: '洛洛', title: '自发制造' },
+  band_harold: { name: '哈洛德', title: '人才盲盒' },
+  band_egir: { name: '歌蕾蒂娅', title: '猎人战法' },
+  band_clementia: { name: '克莱门莎', title: '崇高牺牲' },
+  band_kazimier: { name: '焰尾', title: '骑士团长' },
+  band_mlynar: { name: '玛恩纳', title: '业务指标' },
+  band_kjerag2: { name: '耶拉', title: '不融信念' },
+  band_kjerag: { name: '休露丝', title: '雪域礼赠' },
+  band_siracusa: { name: '裁度', title: '量体裁衣' },
+  band_bond: { name: '贾维', title: '团伙行动' },
+  band_lethania: { name: '车尔尼', title: '流动乐章' },
+  band_ursus: { name: '怒潮凛冬', title: '无惧风雪' },
+  band_iberia: { name: '引星棘刺', title: '出航时刻' },
   band_kalts: { name: '凯尔希' },
   band_logos: { name: '逻各斯' },
   band_agoat: { name: '艾雅法拉' },
-  band_mechan: { name: 'Mechanist' },
-  band_duyaoy: { name: '杜遥夜' },
-  band_jesca: { name: '杰西卡' },
-  band_zumama: { name: '森蚺' },
-  band_lisa: { name: '铃兰' },
-  band_bison: { name: '拜松' },
   band_silent: { name: '赫默' },
   band_closure: { name: '可露希尔' },
   band_lin: { name: '林' },
-  band_swire: { name: '诗怀雅' },
 };
+
+export function canonicalizeStrategyBandId(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return '';
+  const lower = clean.toLowerCase();
+  return Object.prototype.hasOwnProperty.call(STRATEGY_EFFECT_TO_BAND, lower)
+    ? STRATEGY_EFFECT_TO_BAND[lower]
+    : clean;
+}
 
 export function getDefaultDifficulty(playType: MetaPlayType): string {
   return playType === 'ally' ? 'mode_multi_abyss' : 'solo_15_20';
@@ -556,6 +699,27 @@ export interface StrategyListEntry {
   image?: string;
 }
 
+function stripOuterQuotes(value: string): string {
+  return value.replace(/^[“”"'「」『』]+|[“”"'「」『』]+$/g, '').trim();
+}
+
+function matchesStrategyEntry(entry: { name: string; title?: string }, candidate: string): boolean {
+  if (entry.name === candidate || (entry.title && entry.title === candidate)) return true;
+  const normCandidate = stripOuterQuotes(candidate);
+  const normName = stripOuterQuotes(entry.name);
+  if (normName && normName === normCandidate) return true;
+  if (entry.title) {
+    if (candidate === `${entry.name}·${entry.title}` || candidate === `${entry.name} · ${entry.title}`) {
+      return true;
+    }
+    const normTitle = stripOuterQuotes(entry.title);
+    if (normCandidate === `${normName}·${normTitle}` || normCandidate === `${normName} · ${normTitle}`) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function resolveStrategyMeta(
   strategyBandId: string,
   catalog?: SeasonCatalog | null,
@@ -570,8 +734,10 @@ export function resolveStrategyMeta(
   if (!clean) {
     return { name: '未知策略家', title: '', displayName: '未知策略家' };
   }
+  const canonicalId = canonicalizeStrategyBandId(clean);
+
   const catMatch = catalog?.strategists.find(
-    s => s.id === clean || s.name === clean || s.title === clean,
+    s => s.id === canonicalId || s.id === clean || matchesStrategyEntry(s, clean),
   );
   if (catMatch) {
     return {
@@ -581,7 +747,23 @@ export function resolveStrategyMeta(
       image: catMatch.image,
     };
   }
-  const fbMatch = fallbackList?.find(s => s.name === clean || s.title === clean);
+
+  const staticEntry = STRATEGY_BAND_FALLBACK[canonicalId] ?? STRATEGY_BAND_FALLBACK[clean];
+  if (staticEntry) {
+    const fbForStatic = fallbackList?.find(
+      s => matchesStrategyEntry(s, staticEntry.name)
+        || (staticEntry.title ? matchesStrategyEntry(s, staticEntry.title) : false),
+    );
+    const title = staticEntry.title ?? fbForStatic?.title ?? '';
+    return {
+      name: staticEntry.name,
+      title,
+      displayName: title ? `${staticEntry.name} · ${title}` : staticEntry.name,
+      image: fbForStatic?.image,
+    };
+  }
+
+  const fbMatch = fallbackList?.find(s => matchesStrategyEntry(s, clean));
   if (fbMatch) {
     return {
       name: fbMatch.name,
@@ -590,14 +772,7 @@ export function resolveStrategyMeta(
       image: fbMatch.image,
     };
   }
-  const staticEntry = STRATEGY_BAND_FALLBACK[clean];
-  if (staticEntry) {
-    return {
-      name: staticEntry.name,
-      title: staticEntry.title ?? '',
-      displayName: staticEntry.title ? `${staticEntry.name} · ${staticEntry.title}` : staticEntry.name,
-    };
-  }
+
   const numMatch = /^aceffect_band_(\d+)$/i.exec(clean);
   if (numMatch) {
     return {
@@ -625,7 +800,7 @@ export function buildStrategyPlazaTarget(
   fallbackList?: readonly StrategyListEntry[],
 ): MetaPlazaJumpTarget {
   const { name } = resolveStrategyMeta(strategyBandId, catalog, fallbackList);
-  return { query: name };
+  return { query: stripOuterQuotes(name) || name };
 }
 
 export function parsePlazaFilterQuery(search: string): { covenant: string; query: string } {

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import worker, { CompanionRelayRoom } from './src/worker.mjs';
 import { getClientIp, hashClientIp } from './src/cryptoAuth.mjs';
 import { buildAliyunDirectMailRequest } from './src/mailer.mjs';
+import { canonicalizeStrategyId } from './src/metaRoutes.mjs';
 
 const origin = 'https://api.arknightsprts.ggff.net';
 const token = 'unit-test-token';
@@ -2674,5 +2675,56 @@ test('meta ranks eligible samples before sparse samples and returns more than fi
     assert.equal(list[0].sampleCount,30);
     assert.equal(list[0].lowSample,false);
     assert.ok(list.slice(1).every(row => row.lowSample && row.clearRate === 1));
+  }
+});
+
+test('meta canonicalizes aceffect_band_* and upgraded skill variants on submit and merges legacy rollup rows', async () => {
+  const { db, submit, summary } = metaFixture({ MAX_MINUTE_META_PER_IP: '60' });
+  // Submit base & R4/R8/R12 upgraded effect IDs for the same strategist (华法琳 · 重点监护)
+  assert.equal((await submit({ strategyBandId: 'aceffect_band_31', clearedR14: true, clearedR15: false, maxRound: 14 })).status, 200);
+  assert.equal((await submit({ strategyBandId: 'aceffect_band_33', clearedR14: true, clearedR15: true, maxRound: 15 })).status, 200);
+  assert.equal((await submit({ strategyBandId: 'band_takecare', clearedR14: false, clearedR15: false, maxRound: 9 })).status, 200);
+
+  // Seed legacy pre-canonicalized rollup rows (歌蕾蒂娅 base + upgraded) directly into D1
+  const today = new Date().toISOString().slice(0, 10);
+  const stamp = new Date().toISOString();
+  for (const [legacyKey, clears, r14, r15, maxR] of [
+    ['aceffect_band_67', 0, 0, 0, 10],
+    ['aceffect_band_68', 1, 1, 1, 15],
+  ]) {
+    db.prepare(
+      `INSERT INTO meta_daily_rollup
+        (day_utc, catalog_version, play_type, difficulty_bucket, dim_type, dim_key,
+         sample_count, clear_count, r14_clear_count, r15_clear_count, boss_damage_sum, max_round_sum, updated_at)
+       VALUES (?, 'seq1', 'ally', 'mode_multi_abyss', 'strategy', ?, 1, ?, ?, ?, 0.2, ?, ?)`,
+    ).run(today, legacyKey, clears, r14, r15, maxR, stamp);
+  }
+
+  const body = await (await summary()).json();
+  const byId = new Map(body.strategies.map(s => [s.strategyBandId, s]));
+  assert.equal(byId.size, 2);
+
+  const warf = byId.get('band_takecare');
+  assert.ok(warf);
+  assert.equal(warf.sampleCount, 3);
+  assert.equal(warf.clearRate, 2 / 3);
+  assert.equal(warf.r15ClearRate, 1 / 3);
+  assert.equal(warf.avgMaxRound, (14 + 15 + 9) / 3);
+
+  const glady = byId.get('band_egir');
+  assert.ok(glady);
+  assert.equal(glady.sampleCount, 2);
+  assert.equal(glady.clearRate, 0.5);
+  assert.equal(glady.r15ClearRate, 0.5);
+  assert.equal(glady.avgMaxRound, 12.5);
+
+  // Every official aceffect_band_* in stronghold_catalog.json must canonicalize to a band_* ID
+  const catalogJson = JSON.parse(
+    fs.readFileSync(new URL('../electron/prts_battle_core/stronghold_catalog.json', import.meta.url), 'utf8'),
+  );
+  const effectIds = Object.keys(catalogJson.strategists).filter(k => k.startsWith('aceffect_band_'));
+  assert.ok(effectIds.length >= 73);
+  for (const effectId of effectIds) {
+    assert.match(canonicalizeStrategyId(effectId), /^band_[a-z0-9_]+$/, `unmapped ${effectId}`);
   }
 });

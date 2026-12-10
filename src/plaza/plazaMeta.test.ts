@@ -7,6 +7,7 @@ import {
   buildMetaSummaryPath,
   buildOperatorPlazaTarget,
   buildStrategyPlazaTarget,
+  canonicalizeStrategyBandId,
   fetchMetaSummary,
   getDefaultDifficulty,
   getDifficultyMeta,
@@ -18,9 +19,11 @@ import {
   META_DIFFICULTY_OPTIONS,
   MetaApiError,
   parsePlazaFilterQuery,
+  resolveStrategyMeta,
   sortMetaRows,
   type MetaSummaryResponse,
 } from './metaApi';
+import { REFERENCE_STRATEGIES } from '../data/operatorReferenceMeta';
 
 test('official difficulty options cover ally and solo rules and exclude non-standard modes', () => {
   assert.equal(getDefaultDifficulty('ally'), 'mode_multi_abyss');
@@ -180,6 +183,10 @@ test('jump-to-plaza target builders and URL query parser round-trip cleanly', ()
   assert.deepEqual(buildOperatorPlazaTarget('char_1035_wisdel'), { query: '维什戴尔' });
   assert.deepEqual(buildOperatorPlazaTarget('玛恩纳'), { query: '玛恩纳' });
   assert.deepEqual(buildStrategyPlazaTarget('band_amiya'), { query: '阿米娅' });
+  assert.deepEqual(buildStrategyPlazaTarget('aceffect_band_76'), { query: '复奏' });
+  assert.deepEqual(buildStrategyPlazaTarget('aceffect_band_13'), { query: '变形者集群' });
+  assert.deepEqual(buildStrategyPlazaTarget('aceffect_band_33'), { query: '华法琳' });
+  assert.deepEqual(buildStrategyPlazaTarget('aceffect_band_68'), { query: '歌蕾蒂娅' });
 
   assert.deepEqual(
     parsePlazaFilterQuery('?covenant=%E7%82%8E&q=%E7%8E%9B%E6%81%A9%E7%BA%B3'),
@@ -311,4 +318,44 @@ test('meta frontend files contain zero internal technical jargon and zero static
 
   assert.equal(combined.includes('operatorReference.json'), false);
   assert.equal(combined.includes('pactEncyclopediaData.json'), false);
+});
+
+test('all official aceffect_band_* and band_* IDs resolve to real strategist names and portraits', () => {
+  const catalogJson = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), 'electron/prts_battle_core/stronghold_catalog.json'), 'utf8'),
+  ) as { strategists: Record<string, string> };
+  const pactJson = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), 'src/data/pactEncyclopediaData.json'), 'utf8'),
+  ) as { strategies: { id: string; name: string; title: string; image: string }[] };
+
+  const validBandIds = new Set(pactJson.strategies.map(s => s.id));
+  const effectIds = Object.keys(catalogJson.strategists).filter(k => k.startsWith('aceffect_band_'));
+  assert.ok(effectIds.length >= 73);
+
+  for (const effectId of effectIds) {
+    const canonical = canonicalizeStrategyBandId(effectId);
+    assert.ok(validBandIds.has(canonical), `${effectId} canonicalized to unknown band ${canonical}`);
+    const resolved = resolveStrategyMeta(effectId, null, REFERENCE_STRATEGIES);
+    assert.equal(resolved.name.startsWith('策略分队 #'), false, `${effectId} fell back to numeric label`);
+    assert.ok(resolved.title.length > 0, `${effectId} missing strategy title`);
+    assert.match(resolved.image ?? '', /^\/assets\/strategies\/\d+\.png$/, `${effectId} missing portrait image`);
+  }
+
+  // Upgraded R4/R8/R12 effect IDs unify under the same canonical band ID
+  assert.equal(canonicalizeStrategyBandId('aceffect_band_31'), 'band_takecare');
+  assert.equal(canonicalizeStrategyBandId('aceffect_band_33'), 'band_takecare');
+  assert.equal(canonicalizeStrategyBandId('aceffect_band_67'), 'band_egir');
+  assert.equal(canonicalizeStrategyBandId('aceffect_band_68'), 'band_egir');
+  assert.equal(canonicalizeStrategyBandId('aceffect_band_107'), 'band_dance');
+  assert.equal(canonicalizeStrategyBandId('aceffect_band_110'), 'band_dance');
+  assert.equal(canonicalizeStrategyBandId('aceffect_band_85'), 'band_iberia');
+
+  // Quoted strategist names & middle-dot text fallbacks resolve cleanly with portrait
+  const damaztic = resolveStrategyMeta('aceffect_band_13', null, REFERENCE_STRATEGIES);
+  assert.equal(damaztic.displayName, '“变形者集群” · 变形同构');
+  assert.equal(damaztic.image, '/assets/strategies/24.png');
+
+  const ioletaText = resolveStrategyMeta('伊奥莱塔·罗素·统御号令', null, REFERENCE_STRATEGIES);
+  assert.equal(ioletaText.name, '伊奥莱塔·罗素');
+  assert.equal(ioletaText.image, '/assets/strategies/04.png');
 });

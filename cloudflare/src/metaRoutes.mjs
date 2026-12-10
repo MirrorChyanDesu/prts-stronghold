@@ -38,6 +38,100 @@ const TOP_KEYS = new Set([
 const OP_KEYS = new Set(['operatorId', 'skillIndex', 'moduleType', 'equips', 'bossDamageShare']);
 const EXCLUDED_MODES = new Set(['mode_training_2', 'mode_solo_stage']);
 
+const STRATEGY_ALIAS_TO_BAND = {
+  // Official aceffect_band_* -> canonical band_* (including R4/R8/R12 upgraded effect IDs)
+  aceffect_band_7: 'band_sarkazb',
+  aceffect_band_8: 'band_lmlee',
+  aceffect_band_9: 'band_clementia',
+  aceffect_band_10: 'band_emperor',
+  aceffect_band_11: 'band_qalaisa',
+  aceffect_band_12: 'band_weakness',
+  aceffect_band_13: 'band_damaztic',
+  aceffect_band_14: 'band_pith',
+  aceffect_band_15: 'band_cannot',
+  aceffect_band_16: 'band_ducklord',
+  aceffect_band_17: 'band_ioleta',
+  aceffect_band_18: 'band_jesica',
+  aceffect_band_19: 'band_fang',
+  aceffect_band_20: 'band_mlynar',
+  aceffect_band_22: 'band_amiya',
+  aceffect_band_29: 'band_pepe',
+  aceffect_band_30: 'band_harold',
+  aceffect_band_31: 'band_takecare',
+  aceffect_band_32: 'band_takecare',
+  aceffect_band_33: 'band_takecare',
+  aceffect_band_37: 'band_shield',
+  aceffect_band_38: 'band_shield',
+  aceffect_band_53: 'band_rich',
+  aceffect_band_54: 'band_rich',
+  aceffect_band_55: 'band_rich',
+  aceffect_band_61: 'band_amedic',
+  aceffect_band_62: 'band_kazimier',
+  aceffect_band_65: 'band_siracusa',
+  aceffect_band_66: 'band_victoria',
+  aceffect_band_67: 'band_egir',
+  aceffect_band_68: 'band_egir',
+  aceffect_band_69: 'band_sargon',
+  aceffect_band_70: 'band_lethania',
+  aceffect_band_71: 'band_ursus',
+  aceffect_band_72: 'band_random',
+  aceffect_band_73: 'band_price',
+  aceffect_band_74: 'band_support',
+  aceffect_band_75: 'band_closeout',
+  aceffect_band_76: 'band_bonus',
+  aceffect_band_77: 'band_smith',
+  aceffect_band_78: 'band_equipment',
+  aceffect_band_79: 'band_yan',
+  aceffect_band_80: 'band_fund',
+  aceffect_band_81: 'band_kjerag',
+  aceffect_band_82: 'band_bond',
+  aceffect_band_83: 'band_yan2',
+  aceffect_band_84: 'band_iberia',
+  aceffect_band_85: 'band_iberia',
+  aceffect_band_86: 'band_pudd',
+  aceffect_band_87: 'band_limit',
+  aceffect_band_88: 'band_jenga',
+  aceffect_band_89: 'band_jenga',
+  aceffect_band_90: 'band_prepfin',
+  aceffect_band_91: 'band_breakaway',
+  aceffect_band_92: 'band_transfer',
+  aceffect_band_93: 'band_protect',
+  aceffect_band_94: 'band_protect',
+  aceffect_band_96: 'band_copy',
+  aceffect_band_97: 'band_gain',
+  aceffect_band_98: 'band_substitute',
+  aceffect_band_99: 'band_upgrade',
+  aceffect_band_100: 'band_treasure',
+  aceffect_band_101: 'band_survive',
+  aceffect_band_102: 'band_evolve',
+  aceffect_band_103: 'band_mech',
+  aceffect_band_104: 'band_kjerag2',
+  aceffect_band_105: 'band_sell',
+  aceffect_band_106: 'band_high',
+  aceffect_band_107: 'band_dance',
+  aceffect_band_108: 'band_dance',
+  aceffect_band_109: 'band_dance',
+  aceffect_band_110: 'band_dance',
+  aceffect_band_111: 'band_mess',
+  aceffect_band_112: 'band_mess',
+  // Legacy band_* aliases -> canonical band_*
+  band_mechan: 'band_equipment',
+  band_duyaoy: 'band_yan',
+  band_jesca: 'band_jesica',
+  band_zumama: 'band_mech',
+  band_lisa: 'band_gain',
+  band_bison: 'band_closeout',
+  band_swire: 'band_rich',
+};
+
+export function canonicalizeStrategyId(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  return Object.hasOwn(STRATEGY_ALIAS_TO_BAND, lower) ? STRATEGY_ALIAS_TO_BAND[lower] : trimmed;
+}
+
 function bucketFor(mode, play) {
   if (typeof mode !== 'string' || !Object.hasOwn(DIFFICULTY_META, play)) return null;
   if (mode.startsWith('mode_') && Object.hasOwn(DIFFICULTY_META[play], mode)) return mode;
@@ -115,7 +209,9 @@ function normalizeSubmitPayload(input) {
   check(isIntInRange(maxRound, 1, 20) && typeof clearedR14 === 'boolean' && typeof clearedR15 === 'boolean');
 
   const archetype = readCleanString(input.primaryArchetype, 1, 64);
-  const strategy = readCleanString(input.strategyBandId === undefined ? '' : input.strategyBandId, 0, 48);
+  const strategy = canonicalizeStrategyId(
+    readCleanString(input.strategyBandId === undefined ? '' : input.strategyBandId, 0, 48),
+  );
   const ops = input.coreOperators === undefined ? [] : input.coreOperators;
   check(Array.isArray(ops) && ops.length <= 6);
 
@@ -368,7 +464,36 @@ export async function summaryMeta(url, env, json) {
     .sort(sortByClear)
     .slice(0, MAX_RANKING_ROWS);
 
-  const strategies = ofType('strategy')
+  const mergedStrategies = new Map();
+  for (const row of ofType('strategy')) {
+    const key = canonicalizeStrategyId(row.dim_key);
+    if (!key) continue;
+    const prev = mergedStrategies.get(key);
+    if (!prev) {
+      mergedStrategies.set(key, {
+        dim_key: key,
+        n: Number(row.n || 0),
+        clears: Number(row.clears || 0),
+        r14: Number(row.r14 || 0),
+        r15: Number(row.r15 || 0),
+        n14: Number(row.n14 || 0),
+        n15: Number(row.n15 || 0),
+        roundSum: Number(row.roundSum || 0),
+        damage: Number(row.damage || 0),
+      });
+    } else {
+      prev.n += Number(row.n || 0);
+      prev.clears += Number(row.clears || 0);
+      prev.r14 += Number(row.r14 || 0);
+      prev.r15 += Number(row.r15 || 0);
+      prev.n14 += Number(row.n14 || 0);
+      prev.n15 += Number(row.n15 || 0);
+      prev.roundSum += Number(row.roundSum || 0);
+      prev.damage += Number(row.damage || 0);
+    }
+  }
+
+  const strategies = [...mergedStrategies.values()]
     .map(row => ({
       strategyBandId: row.dim_key,
       ...commonFields(row),
