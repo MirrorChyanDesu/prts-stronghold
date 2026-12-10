@@ -11,7 +11,8 @@ import { CovenantEmblemSvg, TransferEquipmentSvg } from '../components/Stronghol
 import { DesktopDialog } from './DesktopDialog';
 import { EquipIcon } from './EquipIcon';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
-import { DerivedText } from '../components/DerivedText';
+import { TacticalRichText } from '../components/TacticalRichText';
+import { tokenizeTacticalText } from '../shared/tacticalTextHighlight';
 import { TacticalOperatorCard } from '../components/TacticalOperatorCard';
 import { CompCommentsPanel } from '../components/CompCommentsPanel';
 import { prefetchCompComments, type PlazaSession } from '../shared/plazaApi';
@@ -68,7 +69,27 @@ function copyTextFallback(text: string): boolean {
 
 function EquipmentText({ text }: { text: string }) {
   const cleaned = cleanMd(text);
-  return <>{cleaned.split(EQUIPMENT_SPLIT_RE).map((part, index) => EQUIPMENT_NAME_SET.has(part) ? <mark key={index}>{part}</mark> : part)}</>;
+  const segs = tokenizeTacticalText(cleaned);
+  return (
+    <>
+      {segs.map((seg, segIdx) => {
+        if (seg.tone !== 'plain') {
+          return (
+            <span key={`s-${segIdx}`} className={`prts-hl-${seg.tone}`} data-hl-tone={seg.tone}>
+              {seg.text}
+            </span>
+          );
+        }
+        return (
+          <React.Fragment key={`s-${segIdx}`}>
+            {seg.text.split(EQUIPMENT_SPLIT_RE).map((part, index) => (
+              EQUIPMENT_NAME_SET.has(part) ? <mark key={index}>{part}</mark> : part
+            ))}
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
 }
 
 function parsePhaseRoundBounds(roundsText: string): { start: number; end: number } | null {
@@ -772,7 +793,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                   {brief.allActionBullets.length > 0 ? (
                     <ul className="d-key-actions">
                       {brief.allActionBullets.map((line, index) => (
-                        <li key={index}><DerivedText text={cleanMd(line)} /></li>
+                        <li key={index}><TacticalRichText text={cleanMd(line)} /></li>
                       ))}
                     </ul>
                   ) : (
@@ -858,7 +879,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                           <>
                             <span className="d-brief-transition-lead">终局决战</span>
                             <span className="d-brief-pivot-inline" title={tc.pivotAdvice || tc.bossRoundTip}>
-                              <DerivedText text={endgameTip} />
+                              <TacticalRichText text={endgameTip} />
                             </span>
                           </>
                         )}
@@ -1006,7 +1027,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
             <div className="d-round-action-scroll">
               <strong>R{round} · 本回合指令</strong>
               {action ? (
-                <p className="round-signal" key={round}><DerivedText text={action} /></p>
+                <p className="round-signal" key={round}><TacticalRichText text={action} /></p>
               ) : (
                 <p className="round-signal is-placeholder" key={round}>暂未填写本回合指令</p>
               )}
@@ -1052,7 +1073,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                     <small>点开看全文 <ChevronRight size={11} /></small>
                   </span>
                   <p className={coreHighlightText ? undefined : 'd-guide-placeholder'}>
-                    {coreHighlightText || '暂未填写核心构筑'}
+                    {coreHighlightText ? <TacticalRichText text={coreHighlightText} /> : '暂未填写核心构筑'}
                   </p>
                 </button>
                 <button
@@ -1065,7 +1086,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                     <small>点开看全文 <ChevronRight size={11} /></small>
                   </span>
                   <p className={subtitleText ? undefined : 'd-guide-placeholder'}>
-                    {subtitleText || '暂未填写运营节奏'}
+                    {subtitleText ? <TacticalRichText text={subtitleText} /> : '暂未填写运营节奏'}
                   </p>
                 </button>
               </div>
@@ -1094,7 +1115,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
             <div className="d-guide-tab-content">
               <ol className="d-timeline">{comp.roundPace.map(item => {
                 const stepAction = cleanMd(item.action);
-                return <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span>{stepAction ? <DerivedText text={stepAction} /> : <em className="d-guide-placeholder">暂未填写指令</em>}</span></button></li>;
+                return <li key={item.round} className={item.round === round ? 'is-active' : ''}><button ref={item.round === round ? activeRound : null} className="d-button d-timeline-row" aria-current={item.round === round ? 'step' : undefined} onClick={() => selectRound(item.round)}><span>R{item.round} · {item.tier} 本</span><span>{stepAction ? <TacticalRichText text={stepAction} /> : <em className="d-guide-placeholder">暂未填写指令</em>}</span></button></li>;
               })}</ol>
             </div>
           )}
@@ -1196,7 +1217,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                 <h4>核心构筑与成型条件</h4>
               </div>
               <p className={coreHighlightText ? undefined : 'd-guide-placeholder'}>
-                {coreHighlightText || '暂未填写核心构筑与成型条件'}
+                {coreHighlightText ? <TacticalRichText text={coreHighlightText} /> : '暂未填写核心构筑与成型条件'}
               </p>
             </section>
             <section className="d-strategy-modal-card is-pace">
@@ -1205,7 +1226,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                 <h4>全局运营与升本节奏</h4>
               </div>
               <p className={subtitleText ? undefined : 'd-guide-placeholder'}>
-                {subtitleText || '暂未填写全局运营与升本节奏'}
+                {subtitleText ? <TacticalRichText text={subtitleText} /> : '暂未填写全局运营与升本节奏'}
               </p>
             </section>
             <section className="d-strategy-modal-card is-strategist">
@@ -1219,7 +1240,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                 <p className="d-guide-placeholder">未指定策略家（按对局策略灵活选择）</p>
               )}
               {comp.strategistTip && comp.strategistTip !== comp.subtitle && (
-                <p>{cleanMd(comp.strategistTip)}</p>
+                <p><TacticalRichText text={cleanMd(comp.strategistTip)} /></p>
               )}
             </section>
             {(comp.phases.length > 0 || evaluation.pivotAdvice) && (
@@ -1229,7 +1250,7 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
                   <h4>阶段演进与变阵预案</h4>
                 </div>
                 {evaluation.pivotAdvice && (
-                  <p className="d-strategy-pivot-tip"><strong>变阵建议：</strong>{cleanMd(evaluation.pivotAdvice)}</p>
+                  <p className="d-strategy-pivot-tip"><strong>变阵建议：</strong><TacticalRichText text={cleanMd(evaluation.pivotAdvice)} /></p>
                 )}
                 <div className="d-strategy-phase-list">
                   {comp.phases.map((ph, idx) => (

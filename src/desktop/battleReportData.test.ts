@@ -1120,10 +1120,10 @@ test('Boss milestone 20% upgrades smaller Top-3 card, keeps duplicate official T
     report: r14Defeated, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
   }));
   assert.match(html, /Top 3/, 'Two duplicate 暴躁铁皮 cards in official Top-3 must not collapse into Top 2');
-  assert.match(html, /已击破 · 含比例分配/, 'Defeated partial R14 distributes residual proportionally across non-exact seats');
-  assert.match(html, /data-split="true"/, 'Proportional split segments render solid + striped dual layer');
-  assert.match(html, /未上榜 \/ 分配伤害补齐/, 'Allocated seat rows appear below real operators');
-  assert.match(html, /分配伤害/);
+  assert.match(html, /100% · 已击破/, 'Defeated partial R14 displays identical normal 100% · 已击破 header');
+  assert.doesNotMatch(html, /含比例分配|data-split="true"|repeating-linear-gradient|全队估算/, 'Proportional split renders seamlessly like normal damage without stripes or proportional jargon');
+  assert.match(html, /其余未上榜干员/, 'Unranked seat rows appear cleanly below real operators');
+  assert.match(html, /其余单卡/);
   assert.match(html, /上报 · 血6%/, 'Teammate uplink should be labeled 上报 with floored Boss HP share instead of misleading 全队');
 });
 
@@ -2016,7 +2016,7 @@ test('readBattleReport preserves attacker=-1 env damage in boss_uplink_rows and 
   assert.match(html, /分场同步总伤/, 'non-self attacker=-1 row is labeled accurately in raw breakdown table');
   assert.match(html, /448,000|44\.8万/, '44.8万 burn/strategist damage must remain visible in raw breakdown');
   assert.match(html, /454\.8万/, 'seat total must never be smaller than merged operator sum + local env damage');
-  assert.match(html, /比例分配/);
+  assert.doesNotMatch(html, /比例分配|含比例分配|全队估算/);
   assert.match(html, /同屏首领房本地实测上行伤害/);
 });
 
@@ -2141,14 +2141,13 @@ test('Phase 2 10Hz boss_live_hp + 2v2 dual half-field attribution: 4-alive lock,
   }));
   assert.match(liveHtml4, /同场实测 \(2·3席\) 916\.4万/);
   assert.match(liveHtml4, /异侧合计 \(1·4席\) 1,712\.2万/);
-  assert.match(liveHtml4, /异侧按占比分配 293\.1万/);
+  assert.doesNotMatch(liveHtml4, /异侧按占比分配|含比例分配|全队估算|data-split="true"|repeating-linear-gradient/);
   assert.match(liveHtml4, /实测 · 血13%/);
   assert.match(liveHtml4, /上报 · 血21%/);
-  assert.match(liveHtml4, /估63% · 53~65%/);
-  assert.match(liveHtml4, /估1% · ≤11%/);
-  assert.match(liveHtml4, /已击破 · 含比例分配/);
-  assert.match(liveHtml4, /data-split="true"/);
-  assert.match(liveHtml4, /未上榜 \/ 分配伤害补齐/);
+  assert.match(liveHtml4, /血63%/);
+  assert.match(liveHtml4, /血1%/);
+  assert.match(liveHtml4, /100% · 已击破/);
+  assert.match(liveHtml4, /其余未上榜干员/);
   assert.match(liveHtml4, /4席<\/span>/);
   assert.match(liveHtml4, /1席<\/span>/);
   assert.doesNotMatch(liveHtml4, /data-kind="unattributed"/);
@@ -2675,7 +2674,7 @@ test('2v2 R14 milestone bounds, roundLineups DIY calibration, mergeSameMatch squ
   assert.equal(attr.allocatedOpRows.length, 4);
   assert.equal(attr.allocatedOpRows[0].seat, 1);
   assert.equal(attr.allocatedOpRows[0].damage, 3_388_664);
-  assert.equal(attr.allocatedOpRows[0].label, '分配伤害');
+  assert.equal(attr.allocatedOpRows[0].label, '其余单卡');
   assert.equal(attr.allocatedOpRows[1].seat, 4);
   assert.equal(attr.allocatedOpRows[1].damage, 2_142_374);
   assert.equal(attr.allocatedOpRows[2].seat, 3);
@@ -2690,28 +2689,28 @@ test('2v2 R14 milestone bounds, roundLineups DIY calibration, mergeSameMatch squ
   const hpBar = buildBossHpBarLayout(attr)!;
   assert.equal(hpBar.hasProportionalSplit, true);
   assert.equal(hpBar.unattributedWidthPct, 0);
-  assert.equal(hpBar.headerRightText, '已击破 · 含比例分配');
+  assert.equal(hpBar.headerRightText, '100% · 已击破');
 
-  // BossDamage & BattleReportTelemetry render solid+striped split, ranges, seat-colored allocated rows, midstream DIY cue, and 分配/其余单卡
+  // BossDamage & BattleReportTelemetry render normal solid segments and clean seat-colored unranked rows without stripes or proportional jargon
   const bossHtml = renderToStaticMarkup(createElement(BossDamage, {
     report: midstreamReport, number: 14, onRound: () => {}, onPreview: () => {}, reference: null,
   }));
-  assert.match(bossHtml, /已击破 · 含比例分配/);
-  assert.match(bossHtml, /异侧按占比分配 213\.4万/);
-  assert.match(bossHtml, /≈338\.9万/);
-  assert.match(bossHtml, /≈847\.2万/);
-  assert.match(bossHtml, /估24% · 20~35%/);
-  assert.match(bossHtml, /估60% · 50~65%/);
-  assert.match(bossHtml, /未上榜 \/ 分配伤害补齐/);
+  assert.match(bossHtml, /100% · 已击破/);
+  assert.doesNotMatch(bossHtml, /含比例分配|异侧按占比分配|全队估算|data-split="true"|repeating-linear-gradient/);
+  assert.match(bossHtml, /338\.9万/);
+  assert.match(bossHtml, /847\.2万/);
+  assert.match(bossHtml, /血24%/);
+  assert.match(bossHtml, /血60%/);
+  assert.match(bossHtml, /其余未上榜干员/);
   assert.match(bossHtml, /1席<\/span>/);
   assert.match(bossHtml, /4席<\/span>/);
   assert.match(bossHtml, /中途缺编队表/);
   assert.doesNotMatch(bossHtml, /data-kind="unattributed"/);
 
   const teleHtml = renderToStaticMarkup(createElement(BattleReportTelemetry, { report: midstreamReport }));
-  assert.match(teleHtml, /分配\/其余单卡/);
-  assert.doesNotMatch(teleHtml, /未归因\/其余/);
-  assert.match(teleHtml, /未上榜 \/ 分配伤害补齐/);
+  assert.match(teleHtml, /其余单卡/);
+  assert.doesNotMatch(teleHtml, /未归因\/其余|分配\/其余单卡|比例分配|repeating-linear-gradient/);
+  assert.match(teleHtml, /其余未上榜干员/);
   assert.match(teleHtml, /中途缺编队表/);
 
   // 2. mergeSameMatch preserves opening squad & mode when a later snapshot arrives without squad, re-resolving DIY everywhere including roundLineups

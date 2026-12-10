@@ -231,7 +231,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         seat: s.seat,
         damage: { value: s.isProportionalSplit ? s.estimatedTotalDamage : s.effectiveDamage, quality: s.isProportionalSplit ? ('estimated' as const) : ('partial' as const) },
         lowerBound: !s.isProportionalSplit,
-        source: s.isProportionalSplit ? '比例分配估算' : '血量占比下限',
+        source: s.isProportionalSplit ? '对局统计' : '血量占比下限',
         eliminatedRound,
         residualKind: null as 'exact' | 'cap' | null,
         residualValue: null as number | null,
@@ -246,7 +246,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         seat: s.seat,
         damage: { value: s.isProportionalSplit ? s.estimatedTotalDamage : s.effectiveDamage, quality: s.isProportionalSplit ? ('estimated' as const) : ('partial' as const) },
         lowerBound: !s.isProportionalSplit,
-        source: s.isProportionalSplit ? '比例分配估算' : '榜单明细',
+        source: s.isProportionalSplit ? '对局统计' : '榜单明细',
         eliminatedRound,
         residualKind: null as 'exact' | 'cap' | null,
         residualValue: null as number | null,
@@ -276,7 +276,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         seat: s.seat,
         damage: s.isProportionalSplit ? ({ value: s.estimatedTotalDamage, quality: 'estimated' as const } as LaneMetric) : (undefined as LaneMetric),
         lowerBound: false,
-        source: s.isProportionalSplit ? '比例分配估算' : (s.fromHalfField ? '异侧余血上限' : '余血上限'),
+        source: s.isProportionalSplit ? '对局统计' : (s.fromHalfField ? '异侧余血上限' : '余血上限'),
         eliminatedRound,
         residualKind: 'cap' as const,
         residualValue: s.residualValue,
@@ -290,7 +290,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
       seat: s.seat,
       damage: s.isProportionalSplit ? ({ value: s.estimatedTotalDamage, quality: 'estimated' as const } as LaneMetric) : (undefined as LaneMetric),
       lowerBound: false,
-      source: s.isProportionalSplit ? '比例分配估算' : (s.rawBossPercent !== undefined ? '仅血量比例' : '未记录'),
+      source: s.isProportionalSplit ? '对局统计' : (s.rawBossPercent !== undefined ? '仅血量比例' : '未记录'),
       eliminatedRound,
       residualKind: null as 'exact' | 'cap' | null,
       residualValue: null as number | null,
@@ -327,7 +327,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
       isEstimated: alloc.isEstimated,
       kind: alloc.kind,
       damage: alloc.damage,
-      damageText: `${alloc.isEstimated ? '≈' : ''}${formatTelemetryTotal(alloc.damage)}`,
+      damageText: formatTelemetryTotal(alloc.damage),
       share,
       shareText: `${ratio.format(share)}%`,
     };
@@ -373,11 +373,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
       const shareText = allowTeamShare
         ? (share === null ? '—' : `${ratio.format(share)}%`)
         : s.isProportionalSplit && estPctInt !== null
-          ? (upperPctInt !== null && hpPctInt !== null && hpPctInt > 0
-              ? `估${estPctInt}% · ${hpPctInt}~${upperPctInt}%`
-              : upperPctInt !== null
-                ? `估${estPctInt}% · ≤${upperPctInt}%`
-                : `比例分配 · 血${estPctInt}%`)
+          ? `血${estPctInt}%`
           : s.residualKind === 'exact' && hpPctInt !== null
             ? `${s.fromHalfField ? '跨场推算' : '余血推算'} · 血${hpPctInt}%`
             : s.residualKind === 'cap'
@@ -394,7 +390,7 @@ function describeBoss(row: BattleRound, report: BattleReport) {
         shareText,
         hpShare: showHpNote
           ? (s.isProportionalSplit && estPctInt !== null
-              ? `≈${estPctInt}%`
+              ? `${estPctInt}%`
               : upperPctInt !== null && hpPctInt !== null
                 ? `${hpPctInt}%~${upperPctInt}%`
                 : `${s.lowerBound ? '≥' : ''}${hpPctInt}%`)

@@ -172,3 +172,41 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #ffe60088;
 }
+
+/* Unified 4-Tier Tactical Text Semantic Highlights (Theme-Aware Across All Clients) */
+.prts-hl-danger {
+  display: inline;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-danger, #ff4d6d) 20%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-danger, #ff4d6d) 64%, transparent);
+  color: #ffe4e6;
+  font-weight: 800;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.prts-hl-quote {
+  display: inline;
+  padding: 0 3px;
+  margin: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-endfield, var(--d-gold, #ffd83d)) 14%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent-endfield, var(--d-gold, #ffd83d)) 56%, transparent);
+  color: var(--accent-endfield, var(--d-gold, #ffd83d));
+  font-weight: 800;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.prts-hl-timing {
+  color: var(--accent-prts, var(--d-teal, #1cf2ff));
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.prts-hl-action {
+  color: color-mix(in srgb, var(--accent-endfield, #ff9f1c) 58%, #ffae52);
+  font-weight: 800;
+}

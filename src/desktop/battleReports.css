@@ -504,13 +504,13 @@ html[data-theme="closure"] :is(.d-report-shell, .d-pool-shell) {
 .d-boss-op-chart-body { display:grid; gap:6px; }
 .d-boss-op-row { display:grid; grid-template-columns:2.1em 24px minmax(6.2em,8.8em) minmax(80px,1fr) 5.4em; align-items:center; gap:8px; padding:5px 8px; background:var(--rp-card-inner); border:1px solid var(--rp-card-border); border-radius:2px; }
 .d-boss-op-row[data-top="true"] { border-left:2px solid var(--rp-accent-1); background:color-mix(in srgb, var(--rp-accent-1) 8%, var(--rp-card-inner)); }
-.d-boss-op-row[data-allocated="true"] { border-style:dashed; background:color-mix(in srgb, var(--rp-card-hover) 58%, var(--rp-card-inner)); }
-.d-boss-alloc-divider { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:4px; padding-top:6px; border-top:1px dashed var(--rp-card-border); font-size:11px; color:var(--d-muted); }
+.d-boss-op-row[data-allocated="true"] { border-style:solid; background:color-mix(in srgb, var(--rp-card-hover) 58%, var(--rp-card-inner)); }
+.d-boss-alloc-divider { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:4px; padding-top:6px; border-top:1px solid var(--rp-card-border); font-size:11px; color:var(--d-muted); }
 .d-boss-alloc-divider span { font-weight:650; color:var(--rp-accent-2); }
 .d-boss-alloc-divider small { font-size:10px; opacity:.85; }
 .d-boss-alloc-divider.is-tele { padding:6px 4px 2px; }
 .d-seat-color-avatar { display:inline-flex; align-items:center; justify-content:center; flex:none; border-radius:2px; font:800 10px/1 var(--font-mono); letter-spacing:-.02em; box-shadow:inset 0 0 0 1px rgba(255,255,255,.22); user-select:none; }
-.d-tele-item[data-allocated="true"] .d-tele-row.is-static { cursor:default; border-style:dashed; background:color-mix(in srgb, var(--rp-card-hover) 52%, var(--rp-card-inner)); }
+.d-tele-item[data-allocated="true"] .d-tele-row.is-static { cursor:default; border-style:solid; background:color-mix(in srgb, var(--rp-card-hover) 52%, var(--rp-card-inner)); }
 .d-boss-op-name { display:grid; min-width:0; line-height:1.25; }
 .d-boss-op-name strong { font-size:12.5px; color:#f4f7fb; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .d-boss-op-name small { display:flex; align-items:center; gap:4px; min-width:0; max-width:100%; font-size:10.5px; color:var(--d-muted); overflow:hidden; }

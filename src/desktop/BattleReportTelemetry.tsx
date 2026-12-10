@@ -867,11 +867,11 @@ function CompositionDonut({ operators, totalDamage, shareDenom, metric, midstrea
     const slicedSum = slices.reduce((s, x) => s + x.value, 0);
     if (metric === 'damage' && shareDenom && shareDenom > slicedSum) {
       slices.push({
-        label: isProtocolPartial ? '分配/其余单卡' : '未归因/其余',
+        label: isProtocolPartial ? '其余单卡' : '未归因/其余',
         value: shareDenom - slicedSum,
         color: chart.slate,
         title: isProtocolPartial
-          ? '多人首领协议仅广播全局单卡前3与同半场明细，异侧未上榜单卡与比例分配伤害汇总于此（下方排行按席位色块拆列）'
+          ? '其余未上榜干员伤害汇总于此（下方排行按席位色块拆列）'
           : undefined,
       });
     }
@@ -1859,7 +1859,7 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
             {allocatedRows.length > 0 && (
               <>
                 <div className="d-boss-alloc-divider is-tele">
-                  <span>未上榜 / 分配伤害补齐</span>
+                  <span>其余未上榜干员</span>
                   <small>按席位色块归集 · 不占干员排位</small>
                 </div>
                 {allocatedRows.map(alloc => {
@@ -1869,18 +1869,16 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
                   const share = operatorShareDenom > 0 ? (alloc.damage / operatorShareDenom) * 100 : 0;
                   const barW = Math.max(2.5, (alloc.damage / Math.max(1, rowMaxPrimary)) * 100);
                   const estRate = durationSec && durationSec > 0 ? alloc.damage / durationSec : null;
-                  const barBg = alloc.isEstimated
-                    ? `repeating-linear-gradient(-45deg, color-mix(in srgb, ${seatColor} 68%, transparent) 0 5px, color-mix(in srgb, ${seatColor} 32%, transparent) 5px 10px)`
-                    : `linear-gradient(90deg, color-mix(in srgb, ${seatColor} 58%, transparent), color-mix(in srgb, ${seatColor} 88%, transparent))`;
+                  const barBg = `linear-gradient(90deg, color-mix(in srgb, ${seatColor} 58%, transparent), color-mix(in srgb, ${seatColor} 88%, transparent))`;
                   return (
                     <div
                       key={alloc.key}
                       className="d-tele-item"
                       data-allocated="true"
-                      title={`${ownerLabel} · ${alloc.label}（${alloc.sublabel}）：${alloc.isEstimated ? '≈' : ''}${formatTelemetryTotal(alloc.damage)}`}
+                      title={`${ownerLabel} · ${alloc.label}（${alloc.sublabel}）：${formatTelemetryTotal(alloc.damage)}`}
                     >
                       <div className="d-tele-row is-static">
-                        <span className="d-tele-rank">{alloc.isEstimated ? '~' : '+'}</span>
+                        <span className="d-tele-rank">+</span>
                         <span
                           className="d-seat-color-avatar"
                           style={{ width: 30, height: 30, background: seatColor, color: ink }}
@@ -1896,12 +1894,12 @@ export function BattleReportTelemetry({ report }: { report?: BattleReport }) {
                           <span className="d-tele-bar-fill" style={{ width: `${barW}%`, background: barBg }} />
                         </span>
                         <span className="d-tele-total">
-                          <b>{alloc.isEstimated ? '≈' : ''}{formatTelemetryTotal(alloc.damage)}</b>
+                          <b>{formatTelemetryTotal(alloc.damage)}</b>
                           <small>{pctFmt.format(share)}%</small>
                         </span>
                         <span className="d-tele-rate">
                           <b>{formatTelemetryRate(estRate)}</b>
-                          <small>{alloc.isEstimated ? '估算 DPS' : '余量 DPS'}</small>
+                          <small>余量 DPS</small>
                         </span>
                         <span aria-hidden="true" style={{ width: 14 }} />
                       </div>

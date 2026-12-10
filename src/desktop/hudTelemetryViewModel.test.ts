@@ -2416,7 +2416,7 @@ test('P0-2 / P1-1 / P1-2 / P1-5: companion width & prefixes, cap/exact across HU
     onJumpTab: () => {},
   }));
   assert.match(liteHtml, />6本</);
-  assert.match(liteHtml, /data-split="true"/);
+  assert.doesNotMatch(liteHtml, /data-split="true"|repeating-linear-gradient/);
   assert.doesNotMatch(liteHtml, /data-kind="unattributed"/);
   const barStart = liteHtml.indexOf('class="lite-boss-bar"');
   const barEnd = liteHtml.indexOf('class="lite-boss-legend"');
@@ -3214,6 +3214,14 @@ test('tokenizeHudTacticalText highlights redline prohibitions, quoted terms, rou
   assert.ok(segsB.some((s) => s.tone === 'quote' && s.text === '「玛恩纳」'));
   assert.ok(segsB.some((s) => s.tone === 'timing' && s.text === '3 技能'));
   assert.ok(segsB.some((s) => s.tone === 'action' && s.text === '绝对主输出'));
+
+  const sampleC = '【禁忌】低本严禁把大嘴莫布技能套给「砾」——最迟 R5 强制上三本，务必在 R8 前落地精锐化玛恩纳。';
+  const segsC = tokenizeHudTacticalText(sampleC);
+  assert.equal(segsC.map((s) => s.text).join(''), sampleC);
+  assert.ok(segsC.some((s) => s.tone === 'danger' && s.text === '【禁忌】低本严禁把大嘴莫布技能套给「砾」'));
+  assert.ok(segsC.some((s) => s.tone === 'timing' && s.text === '最迟 R5 强制上三本'));
+  assert.ok(segsC.some((s) => s.tone === 'action' && s.text === '务必'));
+  assert.ok(segsC.some((s) => s.tone === 'action' && s.text === '精锐化'));
 
   assert.deepEqual(tokenizeHudTacticalText(''), []);
 });

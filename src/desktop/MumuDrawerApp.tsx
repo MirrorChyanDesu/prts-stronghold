@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { WindowTitleBarControls } from './WindowTitleBarControls';
-import { DerivedText } from '../components/DerivedText';
+import { TacticalRichText } from '../components/TacticalRichText';
 import { loadoutSummary } from '../components/guidePresentation';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import {
@@ -882,7 +882,7 @@ export default function MumuDrawerApp({
                   <span className="mumu-pace-comp">{activeComp.title}</span>
                 </div>
                 <p className="mumu-pace-text">
-                  <DerivedText text={paceActionText} />
+                  <TacticalRichText text={paceActionText} />
                 </p>
               </button>
             ) : (
@@ -1533,7 +1533,7 @@ export default function MumuDrawerApp({
 
                   <div className="mumu-pace-banner" style={{ cursor: 'default' }}>
                     <p className="mumu-pace-text">
-                      <DerivedText text={paceActionText} />
+                      <TacticalRichText text={paceActionText} />
                     </p>
                   </div>
                 </section>

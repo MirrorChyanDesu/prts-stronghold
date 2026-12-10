@@ -652,39 +652,27 @@ export function LiteCockpitView({
                         : (bossData.totalDmg > 0 ? (item.estimatedTotalDamage / bossData.totalDmg) * 100 : item.displayPct);
                       const isSelf = item.seat === report.self;
                       const seatColor = resolveSeatChartColor(chart, item.seat, isSelf);
-                      const solidRatio = item.isProportionalSplit && item.estimatedTotalDamage > 0
-                        ? Math.min(100, Math.max(0, (item.effectiveDamage / item.estimatedTotalDamage) * 100))
-                        : 100;
                       const dmgText = item.isProportionalSplit
-                        ? `≈${formatTelemetryTotal(item.estimatedTotalDamage)}`
+                        ? formatTelemetryTotal(item.estimatedTotalDamage)
                         : item.residualKind === 'exact' && item.residualValue !== null
                           ? `≈${formatTelemetryTotal(item.residualValue)}`
                           : item.effectiveDamage > 0
                             ? `${item.isLowerBound ? '≥' : ''}${formatTelemetryTotal(item.effectiveDamage)}`
                             : (item.flooredBossHpPct !== null && item.flooredBossHpPct > 0 ? `≥${item.flooredBossHpPct}%` : '0');
                       const pctLabel = item.isProportionalSplit && item.estimatedFlooredBossHpPct !== null
-                        ? `≈${item.estimatedFlooredBossHpPct}%`
+                        ? `${item.estimatedFlooredBossHpPct}%`
                         : `${item.isLowerBound ? '≥' : ''}${item.displayPct}%`;
-                      const estBg = `repeating-linear-gradient(-45deg, color-mix(in srgb, ${seatColor} 58%, transparent) 0 4px, color-mix(in srgb, ${seatColor} 24%, transparent) 4px 8px)`;
                       return (
                         <div
                           key={item.seat}
-                          data-split={item.isProportionalSplit ? 'true' : undefined}
                           style={{
                             position: 'relative',
                             width: `${Math.max(2, widthPct)}%`,
-                            background: item.isProportionalSplit ? 'transparent' : seatColor,
+                            background: seatColor,
                             overflow: 'hidden',
                           }}
                           title={`${seatDisplayText(item.seat, report)} ${dmgText} (${pctLabel})`}
-                        >
-                          {item.isProportionalSplit && (
-                            <>
-                              {solidRatio > 0 && <span style={{ position: 'absolute', inset: 0, width: `${solidRatio}%`, background: seatColor }} />}
-                              <span style={{ position: 'absolute', top: 0, bottom: 0, left: `${solidRatio}%`, width: `${100 - solidRatio}%`, background: estBg }} />
-                            </>
-                          )}
-                        </div>
+                        />
                       );
                     })}
                     {bossData.unattributedHp > 0 && bossData.bossMaxHp && bossData.unattributedWidthPct > 0 && (
@@ -710,7 +698,7 @@ export function LiteCockpitView({
                       const isSelf = item.seat === report.self;
                       const seatColor = resolveSeatChartColor(chart, item.seat, isSelf);
                       const dmgText = item.isProportionalSplit
-                        ? `≈${formatTelemetryTotal(item.estimatedTotalDamage)}`
+                        ? formatTelemetryTotal(item.estimatedTotalDamage)
                         : item.residualKind === 'exact' && item.residualValue !== null
                           ? `≈${formatTelemetryTotal(item.residualValue)}`
                           : item.effectiveDamage > 0
@@ -722,7 +710,7 @@ export function LiteCockpitView({
                         ? computeFlooredBossHpPct(item.residualValue, bossData.bossMaxHp)
                         : null;
                       const pctText = item.isProportionalSplit && item.estimatedFlooredBossHpPct !== null
-                        ? `≈${item.estimatedFlooredBossHpPct}%`
+                        ? `${item.estimatedFlooredBossHpPct}%`
                         : item.effectiveDamage > 0 && bossData.bossMaxHp
                           ? `${item.isLowerBound ? '≥' : ''}${item.displayPct}%`
                           : capPct !== null

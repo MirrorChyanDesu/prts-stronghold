@@ -1199,9 +1199,9 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
       if (!row.isProportionalSplit && rem < minVisibleRem) continue;
       const isEstimated = row.isProportionalSplit || row.isLowerBound;
       const kind: 'allocated' | 'unranked' = row.isProportionalSplit ? 'allocated' : 'unranked';
-      const label = kind === 'allocated' ? '分配伤害' : '其余单卡';
+      const label = '其余单卡';
       const sublabel = kind === 'allocated'
-        ? (rankedSum > 0 ? '其余单卡 · 比例分配' : '未上榜单卡 · 比例分配')
+        ? (rankedSum > 0 ? '其余未上榜单卡' : '未上榜单卡')
         : hasTruncatedForSeat
           ? '未入Top10单卡 · 精确余量'
           : row.sourceKind === 'uplink'
@@ -1304,7 +1304,7 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
           ? (r.estimatedFlooredBossHpPct ?? Math.min(100, Math.max(0, Math.floor(truePct))))
           : (r.flooredBossHpPct ?? Math.min(100, Math.max(0, Math.floor(truePct))));
       const labelPctText = hasAllocatedSplit
-        ? `≈${flooredSegPct}%`
+        ? `${flooredSegPct}%`
         : `${!normalizedForDefeat && r.isLowerBound ? '≥' : ''}${flooredSegPct}%`;
       return {
         seat: r.seat,
@@ -1382,13 +1382,11 @@ export function buildBossHpBarLayout(attr: BossAttributionResult): BossHpBarLayo
     : `未归因 ${unattributedPctText}%`;
 
   const headerRightText = attr.defeated
-    ? (attr.hasProportionalSplit && attr.remainingUnattributedHp <= 0
-        ? '已击破 · 含比例分配'
-        : attributedPct >= 99.5 && attr.remainingUnattributedHp <= 0
-          ? '100% · 已击破'
-          : unattributedIsHalfFieldSplit
-            ? `已拆分 ${attributedPctText}% · 已击破`
-            : `已记录 ${attributedPctText}% · 已击破`)
+    ? ((attr.hasProportionalSplit && attr.remainingUnattributedHp <= 0) || (attributedPct >= 99.5 && attr.remainingUnattributedHp <= 0)
+        ? '100% · 已击破'
+        : unattributedIsHalfFieldSplit
+          ? `已拆分 ${attributedPctText}% · 已击破`
+          : `已记录 ${attributedPctText}% · 已击破`)
     : `已削血 ${dealtPctText}% · 剩余 ${remainPctText}%`;
 
   return {
@@ -1430,9 +1428,9 @@ export function formatHalfFieldReconciliationLabel(summary: BossHalfFieldSummary
   const residualText = summary.otherSingleExact
     ? '未归因 0%'
     : summary.otherGroupAllocated > 0 && summary.otherGroupAllocated >= summary.otherGroupResidual
-      ? `异侧按占比分配 ${formatTelemetryTotal(summary.otherGroupAllocated)}`
+      ? ''
       : summary.otherGroupAllocated > 0
-        ? `异侧分配 ${formatTelemetryTotal(summary.otherGroupAllocated)} · 待拆 ${formatTelemetryTotal(summary.otherGroupResidual - summary.otherGroupAllocated)}`
+        ? `异侧待补 ${formatTelemetryTotal(summary.otherGroupResidual - summary.otherGroupAllocated)}`
         : summary.otherGroupResidual > 0
           ? `异侧未拆分 ${formatTelemetryTotal(summary.otherGroupResidual)}`
           : '';
@@ -1498,12 +1496,10 @@ export function computeTelemetryAllocatedRows(params: {
   for (const agg of bySeat.values()) {
     if (agg.damage <= 0) continue;
     const kind: 'allocated' | 'unranked' = agg.hasAllocated ? 'allocated' : 'unranked';
-    const label = kind === 'allocated' ? '分配伤害' : '其余单卡';
-    const sublabel = agg.hasAllocated && agg.hasUnranked
-      ? '含比例分配与结算未入榜余量'
-      : agg.hasAllocated
-        ? '未上榜单卡 · 比例分配'
-        : '未入前3单卡 · 精确余量';
+    const label = '其余单卡';
+    const sublabel = agg.hasAllocated
+      ? '未上榜单卡合计'
+      : '未入前3单卡 · 精确余量';
     out.push({
       key: `tele-${kind}:${agg.seat}`,
       seat: agg.seat,
