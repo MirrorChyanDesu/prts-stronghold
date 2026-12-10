@@ -116,3 +116,31 @@ test('入口脚本断链自愈看门狗：防部署交替期旧 HTML 卡死在�
   assert.ok(mainSrc.includes("cleaned.searchParams.delete('_r')"), 'main.tsx 需清理一次性 _r 刷新参数');
   assert.ok(lazySrc.includes('tryAutoReloadForStaleChunk'), 'lazyWithRetry.tsx 需支持懒加载分块失效自动刷新');
 });
+
+test('首页切页首帧挂载与滚动显影防黑屏门禁', () => {
+  const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/plaza/PlazaApp.tsx'), 'utf8');
+  const plazaCss = fs.readFileSync(path.join(ROOT_DIR, 'src/plaza/plaza.css'), 'utf8');
+
+  assert.ok(
+    appSrc.includes("const isViewMounted = (view: PlazaRoute['view']) => route.view === view || visitedViews.has(view);"),
+    'PlazaApp 必须在首帧同步挂载目标视图，防止 visitedViews 晚一拍导致 .wp-reveal 永久停留在 opacity: 0',
+  );
+  assert.equal(appSrc.includes("{visitedViews.has('home') && ("), false, '首页挂载不得仅依赖延迟更新的 visitedViews');
+  assert.ok(appSrc.includes('threshold: 0'), '.wp-reveal IntersectionObserver 必须使用 threshold: 0 避免长区块漏触发');
+  assert.ok(appSrc.includes('[motionEnabled, route.view, visitedViews]'), '.wp-reveal effect 必须追踪 visitedViews');
+  assert.equal(
+    /\.wp-features-sec[\s\S]{0,120}content-visibility:\s*auto/.test(plazaCss),
+    false,
+    '首页 .wp-features-sec 不得与 .wp-reveal 叠加 content-visibility: auto 导致滚动黑屏',
+  );
+});
+
+test('周报榜单行默认正常高亮且悬停选中仅走边框特效', () => {
+  const plazaCss = fs.readFileSync(path.join(ROOT_DIR, 'src/plaza/plaza.css'), 'utf8');
+  const termCss = fs.readFileSync(path.join(ROOT_DIR, 'src/plaza/plazaTerminalThemes.css'), 'utf8');
+
+  assert.equal(plazaCss.includes('.wm-row.is-low-sample'), false, 'plaza.css 不得对低样本行加灰蒙蒙半透明蒙层');
+  assert.equal(termCss.includes('.wm-row.is-low-sample'), false, 'plazaTerminalThemes.css 不得对低样本行加深色暗底');
+  assert.ok(plazaCss.includes('.wm-row::after'), 'plaza.css 应通过 ::after 提供零抖动内嵌边框特效');
+  assert.ok(plazaCss.includes('.wm-row.is-selected::after'), 'plaza.css 应支持点击选中行的边框特效');
+});

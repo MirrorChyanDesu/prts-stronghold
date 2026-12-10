@@ -415,6 +415,7 @@ export function PlazaApp() {
   const [visitedViews, setVisitedViews] = useState<ReadonlySet<PlazaRoute['view']>>(
     () => new Set([route.view]),
   );
+  const isViewMounted = (view: PlazaRoute['view']) => route.view === view || visitedViews.has(view);
   const [wikiTab, setWikiTab] = useState<PactReferenceTab>(() =>
     route.view === 'wiki' ? route.tab : 'operators',
   );
@@ -687,10 +688,13 @@ export function PlazaApp() {
     };
   }, [route.view]);
 
-  // Scroll reveal for .wp-reveal elements
+  // Scroll reveal for .wp-reveal elements (with immediate viewport check + scroll fallback so
+  // keep-alive mounts or fast scrolling can never leave sections stuck at opacity: 0)
   useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const nodes = Array.from(document.querySelectorAll<HTMLElement>('.wp-reveal'));
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>('.wp-reveal')).filter(
+      node => !node.closest('[hidden]'),
+    );
     if (!nodes.length) return;
 
     if (!motionEnabled || typeof IntersectionObserver === 'undefined') {
@@ -698,16 +702,32 @@ export function PlazaApp() {
       return;
     }
 
+    const revealInViewport = (): boolean => {
+      const thresholdY = window.innerHeight + 140;
+      let pending = 0;
+      for (const node of nodes) {
+        if (node.classList.contains('is-visible')) continue;
+        const rect = node.getBoundingClientRect();
+        if (rect.height > 0 && rect.top <= thresholdY) {
+          node.classList.add('is-visible');
+          observer.unobserve(node);
+        } else {
+          pending += 1;
+        }
+      }
+      return pending === 0;
+    };
+
     const observer = new IntersectionObserver(
       entries => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
+          if (entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight + 140) {
             entry.target.classList.add('is-visible');
             observer.unobserve(entry.target);
           }
         }
       },
-      { threshold: 0.05, rootMargin: '0px 0px -24px 0px' },
+      { threshold: 0, rootMargin: '120px 0px 140px 0px' },
     );
 
     for (const node of nodes) {
@@ -715,8 +735,32 @@ export function PlazaApp() {
         observer.observe(node);
       }
     }
-    return () => observer.disconnect();
-  }, [motionEnabled, route.view]);
+
+    let rafId: number | null = null;
+    const scheduleSweep = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (revealInViewport()) {
+          window.removeEventListener('scroll', scheduleSweep);
+          window.removeEventListener('resize', scheduleSweep);
+        }
+      });
+    };
+
+    if (!revealInViewport()) {
+      scheduleSweep();
+      window.addEventListener('scroll', scheduleSweep, { passive: true });
+      window.addEventListener('resize', scheduleSweep, { passive: true });
+    }
+
+    return () => {
+      observer.disconnect();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', scheduleSweep);
+      window.removeEventListener('resize', scheduleSweep);
+    };
+  }, [motionEnabled, route.view, visitedViews]);
 
   // 26-covenant bottom strip pulse rotation (every 2400ms)
   useEffect(() => {
@@ -1973,7 +2017,7 @@ export function PlazaApp() {
 
       <div className="wp-view-stage">
         {/* 1. HOME LANDING PAGE (Keep-Alive) */}
-        {visitedViews.has('home') && (
+        {isViewMounted('home') && (
           <main className="wp-home" hidden={route.view !== 'home'}>
             <section className="wp-landing-hero">
               {heroBgUrl && <div className="wp-hero-bg" style={{ backgroundImage: `url(${heroBgUrl})` }} aria-hidden="true" />}
@@ -2502,7 +2546,7 @@ export function PlazaApp() {
         )}
 
         {/* 2. PLAZA BROWSE PAGE (Keep-Alive) */}
-        {visitedViews.has('plaza') && (
+        {isViewMounted('plaza') && (
           <main className="wp-main" hidden={route.view !== 'plaza'}>
             <section className="wp-plaza-banner">
               {heroBgUrl && <div className="wp-plaza-banner-bg" style={{ backgroundImage: `url(${heroBgUrl})` }} aria-hidden="true" />}
@@ -3126,7 +3170,7 @@ export function PlazaApp() {
         )}
 
         {/* 4. WEB-NATIVE SPLIT LINEUP BUILDER (/workshop, Keep-Alive) */}
-        {visitedViews.has('workshop') && (
+        {isViewMounted('workshop') && (
           <main className="wp-workshop-wrap" hidden={route.view !== 'workshop'}>
             {!isDesktopViewport ? (
               <div className="d-panel wp-desktop-only-gate">
@@ -3163,7 +3207,7 @@ export function PlazaApp() {
         )}
 
         {/* 5. WEB ENCYCLOPEDIA (/wiki, Keep-Alive) */}
-        {visitedViews.has('wiki') && (
+        {isViewMounted('wiki') && (
           <main className="wp-wiki-wrap" hidden={route.view !== 'wiki'}>
             <PlazaChunkBoundary label="卫戍协议全资料图鉴">
               <Suspense fallback={<div className="d-panel wp-empty">正在加载卫戍协议全资料图鉴…</div>}>
@@ -3190,7 +3234,7 @@ export function PlazaApp() {
         )}
 
         {/* 6. COMMUNITY BOARD & PRIVATE TICKETS (/board, Keep-Alive) */}
-        {visitedViews.has('board') && (
+        {isViewMounted('board') && (
           <main className="wp-board-wrap" hidden={route.view !== 'board'}>
             <PlazaChunkBoundary label="共创留言板">
               <Suspense fallback={<div className="d-panel wp-empty">正在加载共创留言板…</div>}>
@@ -3207,7 +3251,7 @@ export function PlazaApp() {
         )}
 
         {/* 7. GLOBAL ANONYMOUS META REPORT (/meta, Keep-Alive) */}
-        {visitedViews.has('meta') && (
+        {isViewMounted('meta') && (
           <main className="wp-meta-wrap" hidden={route.view !== 'meta'}>
             <PlazaChunkBoundary label="全服环境周报">
               <Suspense fallback={<div className="d-panel wp-empty">正在加载全服环境周报…</div>}>

@@ -122,6 +122,7 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
   const [activeTab, setActiveTab] = useState<MetaLeaderboardTab>('archetypes');
   const [userSortKey, setUserSortKey] = useState<MetaSortKey | null>(null);
   const [sortDir, setSortDir] = useState<MetaSortDirection>('desc');
+  const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
   const [manualRefresh, setManualRefresh] = useState<{ nonce: number; key: string }>({ nonce: 0, key: '' });
 
   const [data, setData] = useState<MetaSummaryResponse | null>(null);
@@ -129,6 +130,17 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
   const [error, setError] = useState<string | null>(null);
 
   const filterKey = `${sequence}|${playType}|${difficulty}|${windowRange}`;
+
+  useEffect(() => {
+    setSelectedRowKey(null);
+  }, [activeTab, filterKey]);
+
+  const handleToggleRowSelect = useCallback((rowKey: string, event: React.MouseEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea')) return;
+    if (typeof window !== 'undefined' && window.getSelection()?.toString()) return;
+    setSelectedRowKey(prev => (prev === rowKey ? null : rowKey));
+  }, []);
 
   const handleSelectPlayType = useCallback((next: MetaPlayType) => {
     setPlayType(next);
@@ -624,10 +636,12 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
                 const cov = resolveArchetypeMeta(row.key, catalog);
                 const mainClear = hasR14 && row.r14ClearRate !== null ? row.r14ClearRate : row.clearRate;
                 const pickPct = Math.max(0, Math.min(100, row.pickRate * 100));
+                const rowKey = `arch:${row.key}`;
                 return (
                   <article
                     key={row.key}
-                    className={`wm-row is-archetype${hasR15 ? ' has-r15' : ''}${low ? ' is-low-sample' : ''}`}
+                    className={`wm-row is-archetype${hasR15 ? ' has-r15' : ''}${low ? ' is-low-sample' : ''}${selectedRowKey === rowKey ? ' is-selected' : ''}`}
+                    onClick={e => handleToggleRowSelect(rowKey, e)}
                   >
                     <div className={`wm-rank${idx < 3 && !low ? ` is-top-${idx + 1}` : ''}`}>
                       {idx + 1}
@@ -733,10 +747,12 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
                 const mainClear = hasR14 && row.r14ClearRate !== null ? row.r14ClearRate : row.clearRate;
                 const pickPct = Math.max(0, Math.min(100, row.pickRate * 100));
                 const topEquips = row.topEquips.slice(0, 4);
+                const rowKey = `op:${row.operatorId}`;
                 return (
                   <article
                     key={row.operatorId}
-                    className={`wm-row is-operator${low ? ' is-low-sample' : ''}`}
+                    className={`wm-row is-operator${low ? ' is-low-sample' : ''}${selectedRowKey === rowKey ? ' is-selected' : ''}`}
+                    onClick={e => handleToggleRowSelect(rowKey, e)}
                   >
                     <div className={`wm-rank${idx < 3 && !low ? ` is-top-${idx + 1}` : ''}`}>
                       {idx + 1}
@@ -870,10 +886,12 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
                 const strat = resolveStrategyMeta(row.strategyBandId, catalog, REFERENCE_STRATEGIES);
                 const mainClear = hasR14 && row.r14ClearRate !== null ? row.r14ClearRate : row.clearRate;
                 const pickPct = Math.max(0, Math.min(100, row.pickRate * 100));
+                const rowKey = `strat:${row.strategyBandId}`;
                 return (
                   <article
                     key={row.strategyBandId}
-                    className={`wm-row is-strategy${hasR15 ? ' has-r15' : ''}${low ? ' is-low-sample' : ''}`}
+                    className={`wm-row is-strategy${hasR15 ? ' has-r15' : ''}${low ? ' is-low-sample' : ''}${selectedRowKey === rowKey ? ' is-selected' : ''}`}
+                    onClick={e => handleToggleRowSelect(rowKey, e)}
                   >
                     <div className={`wm-rank${idx < 3 && !low ? ` is-top-${idx + 1}` : ''}`}>
                       {idx + 1}
