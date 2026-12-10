@@ -58,6 +58,7 @@ const {
   onDeckPoolBatchAddWish,
   onDeckPoolClearAllWish,
   onDeckPoolToggleWish,
+  readLocalShopOverlayPrefs,
   readShopTargetUserState,
   removeOrMuteShopTarget,
   resetCompTargetOverrides,
@@ -70,7 +71,9 @@ const {
   toggleShopTargetCovenant,
   toggleShopTargetEntry,
   trackBoardNonGoldenOperators,
+  writeLocalShopOverlayPrefs,
 } = await import('./shopTargetStore');
+const { computeOperatorOdds } = await import('./deckPoolMath');
 const { filterActiveCovenantsByBans, resolveCompTransitionResetId } = await import('./useShopOverlayController');
 const { GameOverlayApp, buildDemoOverlayPayload, resolveOverlayEnvelopeUiScale } = await import('./GameOverlayApp');
 const { CATALOG_EQUIPS, ShopTargetInlineBar, ShopTargetModal } = await import('./ShopTargetModal');
@@ -991,26 +994,30 @@ test('buildGameOverlayPayload enforces prep gate, autoTriple, stopOnGold, hold, 
   assert.equal(byName.get('终极维式重锤')?.tier, 'key');
   assert.equal(byName.get('终极维式重锤')?.badge, '★ 核心');
 
-  // 风絮: 2 normal copies + autoTriple -> triple!
+  // 风絮: 2 normal copies + autoTriple -> triple! (tier 4 locked at shopLevel 3 -> no prob suffix)
   assert.equal(byName.get('风絮')?.visualSlot, 5);
   assert.equal(byName.get('风絮')?.tier, 'triple');
   assert.equal(byName.get('风絮')?.badge, '★ 差1精锐');
-  assert.equal(byName.get('风絮')?.subtag, '已有2 · 余6');
+  assert.equal(byName.get('风絮')?.subtag, '已有2 · 余6/16');
 
-  // 砾: 2 normal copies + mode='hold' -> hold guard!
+  // 砾: 2 normal copies + mode='hold' -> hold guard! (tier 2 unlocked at shopLevel 3 -> includes prob)
+  const gravelOp = prepReport.deckPool!.operators.find(o => o.name === '砾')!;
+  const gravelPct = (computeOperatorOdds(prepReport.deckPool!, gravelOp, 3).perRollProb * 100).toFixed(1);
   assert.equal(byName.get('砾')?.visualSlot, 4);
   assert.equal(byName.get('砾')?.tier, 'hold');
   assert.equal(byName.get('砾')?.badge, '勿合');
-  assert.equal(byName.get('砾')?.subtag, '已有2 · 余8');
+  assert.equal(byName.get('砾')?.subtag, `已有2 · 余8/14 · ${gravelPct}%`);
 
   // 仇白: already golden + stopOnGold=true -> suppressed!
   assert.equal(byName.has('仇白'), false);
 
   // 幽灵鲨: non-targeted, non-banned, non-golden sharing 阿戈尔 -> covenant transition!
+  const ghostOp = prepReport.deckPool!.operators.find(o => o.name === '幽灵鲨')!;
+  const ghostPct = (computeOperatorOdds(prepReport.deckPool!, ghostOp, 3).perRollProb * 100).toFixed(1);
   assert.equal(byName.get('幽灵鲨')?.visualSlot, 2);
   assert.equal(byName.get('幽灵鲨')?.tier, 'covenant');
   assert.equal(byName.get('幽灵鲨')?.badge, '凑·阿戈尔');
-  assert.equal(byName.get('幽灵鲨')?.subtag, '余9');
+  assert.equal(byName.get('幽灵鲨')?.subtag, `余9/12 · ${ghostPct}%`);
 
   // 2b. special_prep phase MUST ALSO activate overlay (e.g. bonus/event prep phases)
   const specialPrepReport = makeLiveReport({ livePhase: 'special_prep', shopLevel: 3, shopGoods });
@@ -2126,16 +2133,19 @@ test('P1-6 & P1-7: upgraded ★ golden equip subtag, stopOnGold=false golden op 
   });
 
   const bySlot = new Map(payload.shopMarkers.map(m => [m.visualSlot, m]));
+  const hodrerPct = (computeOperatorOdds(report.deckPool!, report.deckPool!.operators[0], 6).perRollProb * 100).toFixed(1);
+  const diy5Pct = (computeOperatorOdds(report.deckPool!, report.deckPool!.operators[1], 6).perRollProb * 100).toFixed(1);
+  const diy6Pct = (computeOperatorOdds(report.deckPool!, report.deckPool!.operators[2], 6).perRollProb * 100).toFixed(1);
   // slot 0 -> visual 5 (终极维式重锤, 1★ golden)
   assert.equal(bySlot.get(5)?.subtag, '已有1★');
   // slot 1 -> visual 4 (维式重锤, 1★ golden + 1 normal)
   assert.equal(bySlot.get(4)?.subtag, '已有1★+1');
-  // slot 2 -> visual 3 (仇白, stopOnGold=false, 1★ golden + 余10)
-  assert.equal(bySlot.get(3)?.subtag, '已有1★ · 余10');
-  // slot 3 -> visual 2 (维什戴尔 Tier 5 pool remaining = 6)
-  assert.equal(bySlot.get(2)?.subtag, '余6');
-  // slot 4 -> visual 1 (维什戴尔 Tier 6 pool remaining = 2 — NOT overwritten by Tier 5!)
-  assert.equal(bySlot.get(1)?.subtag, '余2');
+  // slot 2 -> visual 3 (仇白, stopOnGold=false, 1★ golden + 余10/16 · X.X%)
+  assert.equal(bySlot.get(3)?.subtag, `已有1★ · 余10/16 · ${hodrerPct}%`);
+  // slot 3 -> visual 2 (维什戴尔 Tier 5 pool remaining = 6/8 · X.X%)
+  assert.equal(bySlot.get(2)?.subtag, `余6/8 · ${diy5Pct}%`);
+  // slot 4 -> visual 1 (维什戴尔 Tier 6 pool remaining = 2/5 · X.X% — NOT overwritten by Tier 5!)
+  assert.equal(bySlot.get(1)?.subtag, `余2/5 · ${diy6Pct}%`);
 });
 
 test('P1-5: BattleReportDeckPool exact canonical matching eliminates operator & equip substring collisions and batches storage writes', () => {
@@ -2493,4 +2503,75 @@ test('R2-Fix-1: unified CN axis units, ursus 4-seat contrast, telemetry donut to
   const shopCss = readFileSync(new URL('./shopOverlay.css', import.meta.url), 'utf8');
   assert.match(shopCss, /0 -1\.5px 4px 0 var\(--go-triple-glow\)/);
   assert.doesNotMatch(shopCss, /0 0 14px 1\.5px var\(--go-triple-halo\)/);
+});
+
+test('showSubtagProb defaults to true, formats 余N/M · X.X% vs 余N/M when off, and survives legacy main-process state packets', () => {
+  resetSlotLayoutHintCache();
+  assert.equal(DEFAULT_SHOP_OVERLAY_PREFS.showSubtagProb, true);
+
+  const report = makeLiveReport({
+    livePhase: 'prep',
+    shopLevel: 3,
+    deployed: [{ char_id: 'char_237_gravel', name: '砾', tier: 2, is_golden: false }],
+    bench: [{ char_id: 'char_237_gravel', name: '砾', tier: 2, is_golden: false }],
+    shopGoods: [
+      { kind: 'operator', slot: 0, price: 2, frozen: false, char_id: 'char_237_gravel', name: '砾', tier: 2 },
+      { kind: 'operator', slot: 1, price: 1, frozen: false, char_id: 'char_143_ghost', name: '幽灵鲨', tier: 1 },
+    ],
+  });
+  const targets: ShopTargetEntry[] = [
+    { id: 'char_237_gravel', kind: 'operator', name: '砾', tier: 2, mode: 'key' },
+    { id: 'char_143_ghost', kind: 'operator', name: '幽灵鲨', tier: 1, mode: 'track' },
+  ];
+
+  const withProb = buildGameOverlayPayload({
+    report,
+    live: true,
+    prefs: { ...DEFAULT_SHOP_OVERLAY_PREFS },
+    targets,
+    productMode: 'full',
+  });
+  const withProbByName = new Map(withProb.shopMarkers.map(m => [m.name, m]));
+  const gravelPct = (computeOperatorOdds(report.deckPool!, report.deckPool!.operators[2], 3).perRollProb * 100).toFixed(1);
+  assert.equal(withProbByName.get('砾')?.subtag, `已有2 · 余8/14 · ${gravelPct}%`);
+
+  const withoutProb = buildGameOverlayPayload({
+    report,
+    live: true,
+    prefs: { ...DEFAULT_SHOP_OVERLAY_PREFS, showSubtagProb: false },
+    targets,
+    productMode: 'full',
+  });
+  const withoutProbByName = new Map(withoutProb.shopMarkers.map(m => [m.name, m]));
+  assert.equal(withoutProbByName.get('砾')?.subtag, '已有2 · 余8/14');
+  assert.equal(withoutProbByName.get('幽灵鲨')?.subtag, '余9/12');
+
+  // Legacy main-process IPC packet without showSubtagProb must preserve local false preference
+  withMockBrowser(() => {
+    writeLocalShopOverlayPrefs({ showSubtagProb: false });
+    const legacyMainReply = {
+      enabled: true,
+      uiScale: 100,
+      autoTriple: true,
+      stopOnGold: true,
+      showSubtag: true,
+      suggestUpgrade: true,
+      slotOrderMode: 'auto',
+      shortcut: '',
+    };
+    const merged = normalizeShopOverlayPrefs(legacyMainReply, readLocalShopOverlayPrefs());
+    assert.equal(merged.showSubtagProb, false);
+
+    // Calibration modal renders checkbox unchecked and disabled when showSubtag is false
+    const calOffHtml = renderToStaticMarkup(
+      createElement(ShopTargetModal, {
+        open: true,
+        onClose: () => {},
+        initialView: 'calibrate',
+        prefs: { ...DEFAULT_SHOP_OVERLAY_PREFS, showSubtag: false, showSubtagProb: false },
+      }),
+    );
+    assert.match(calOffHtml, /副标显示单刷概率/);
+    assert.match(calOffHtml, /<input type="checkbox" disabled=""\s*\/><span>副标显示单刷概率/);
+  });
 });

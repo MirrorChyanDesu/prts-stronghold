@@ -342,11 +342,15 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     fullscreen: false,
     show: false,
     autoHideMenuBar: true,
+    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' } : {}),
     backgroundColor: '#090B0F',
     icon: brandingAssetPath(app, product, 'app.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
-      additionalArguments: [`--prts-mode=${product.mode}`],
+      additionalArguments: [
+        `--prts-mode=${product.mode}`,
+        ...(process.platform === 'win32' ? ['--prts-merged-titlebar=1'] : []),
+      ],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: !safeGpuMode,
@@ -571,6 +575,49 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     persistWindowLayout();
     sendLayoutState();
     return actual;
+  });
+  const sendWindowMaximized = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.webContents.send('window-maximized-changed', mainWindow.isMaximized());
+  };
+  mainWindow.on('maximize', sendWindowMaximized);
+  mainWindow.on('unmaximize', sendWindowMaximized);
+  ipcMain.handle('window-controls-get-state', (event) => {
+    if (!isTrustedMainSender(event) || !mainWindow || mainWindow.isDestroyed()) {
+      return { mergedTitleBar: false, maximized: false };
+    }
+    return {
+      mergedTitleBar: process.platform === 'win32',
+      maximized: mainWindow.isMaximized(),
+    };
+  });
+  ipcMain.handle('window-controls-minimize', (event) => {
+    if (!isTrustedMainSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    mainWindow.minimize();
+    return true;
+  });
+  ipcMain.handle('window-controls-toggle-maximize', (event) => {
+    if (!isTrustedMainSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+    return mainWindow.isMaximized();
+  });
+  ipcMain.handle('window-controls-close', (event) => {
+    if (!isTrustedMainSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    mainWindow.close();
+    return true;
+  });
+  ipcMain.handle('window-controls-set-theme', (event, payload) => {
+    if (!isTrustedMainSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    const bg = payload && typeof payload === 'object' ? payload.backgroundColor : null;
+    if (typeof bg === 'string' && /^#[0-9a-fA-F]{6}$/.test(bg)) {
+      try {
+        mainWindow.setBackgroundColor(bg);
+      } catch {
+        // ignore unsupported platform color
+      }
+    }
+    return true;
   });
   ipcMain.handle('window-layout-get', (event) => {
     if (!isTrustedMainSender(event)) {

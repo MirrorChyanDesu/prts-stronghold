@@ -50,6 +50,7 @@ import { BattleReportTelemetry, CompactOperatorBadge } from '../desktop/BattleRe
 import { EquipIcon } from '../desktop/EquipIcon';
 import { formatTelemetryRate, formatTelemetryTotal, isSoloMode } from '../desktop/combatTelemetry';
 import { formatCovenantChipLabel, formatCovenantChipTitle, visibleSeatCovenants } from '../desktop/covenantBonds';
+import { computeDeckPoolAlerts } from '../desktop/deckPoolAlerts';
 import { computeMobilePrepReadyState, computePrepReadyState } from '../desktop/hudTelemetryViewModel';
 import { formatModuleBadgeLabel, resolveUniequipModule } from '../data/uniequipModuleMap';
 import { formatMobileBondLabel, formatMobileBondTitle, visibleMobileBonds } from './MobileCapturePanel';
@@ -433,6 +434,26 @@ export function MobileSecondScreen({
     return computePrepReadyState(report, { live: true })
       ?? computeMobilePrepReadyState(mobileCapture, { live: true });
   }, [isLiveSecondScreen, mobileCapture, report]);
+  const lanPoolTargets = useMemo<string[]>(() => {
+    if (isTelemetryBrand) return [];
+    const raw = guide?.extra && typeof guide.extra === 'object'
+      ? (guide.extra as { poolTargets?: unknown }).poolTargets
+      : undefined;
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map(item => item.trim())
+      .slice(0, 24);
+  }, [guide?.extra, isTelemetryBrand]);
+  const poolAlerts = useMemo(
+    () => computeDeckPoolAlerts({
+      report,
+      live: Boolean(lan.payload && !reportEnded),
+      targetKeys: lanPoolTargets,
+      isLiteBrand: isTelemetryBrand,
+    }),
+    [isTelemetryBrand, lan.payload, lanPoolTargets, report, reportEnded],
+  );
   const statusText = isReconnecting
     ? '重连中…'
     : !report
@@ -810,6 +831,24 @@ export function MobileSecondScreen({
                         <small>{report.rounds.length} 回合已录</small>
                       </span>
                     </header>
+                    {poolAlerts.length > 0 && (
+                      <div
+                        className={`ms-pool-alert-strip is-${poolAlerts[0].severity}`}
+                        data-severity={poolAlerts[0].severity}
+                        data-testid="ms-pool-alert-strip"
+                        role="status"
+                      >
+                        {poolAlerts.slice(0, 2).map((alert) => (
+                          <div key={`ms-pa-${alert.charId}-${alert.tier}`} className={`ms-pool-alert-row is-${alert.severity}`}>
+                            <span className="ms-pool-alert-tag">{alert.severity === 'empty' ? '库空' : '告急'}</span>
+                            <span className="ms-pool-alert-text">{alert.detailLabel}</span>
+                          </div>
+                        ))}
+                        {poolAlerts.length > 2 && (
+                          <small className="ms-pool-alert-more">另有 {poolAlerts.length - 2} 项牌池告警</small>
+                        )}
+                      </div>
+                    )}
                     <div className="ms-seat-list">
                       {seatSummaries.map(({ seat, elim, hp, lineup, leaks, assists }) => {
                         const isSelf = seat === report.self;

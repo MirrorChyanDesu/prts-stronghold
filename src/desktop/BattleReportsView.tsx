@@ -19,10 +19,13 @@ import { isCombatRound, summarizeBattleReport, type ReportSummary } from './batt
 import { computeR1LoadoutMismatches } from './hudTelemetryViewModel';
 import type { WorkshopLineup } from './lineupWorkshopModel';
 import { hasCloneableSeat, WorkshopCloneFromReportModal } from './WorkshopCloneFromReportModal';
-import { reportWithPlayerNames, setReportPlayerNames, setReportSelfSeat, updateLiveReport, type BattleReportsBridge, type NpcapInstallState, type ReportFeed,
+import { recordStorageId, reportWithPlayerNames, setReportPlayerNames, setReportSelfSeat, updateLiveReport, type BattleReportsBridge, type NpcapInstallState, type ReportFeed,
   type ReportRecords, type ReportSeat, type ReportStatus } from './battleReports';
+import { CareerArchiveView } from './CareerArchiveView';
+import { useCareerLedger } from './useCareerLedger';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import './battleReports.css';
+import './careerArchive.css';
 
 const STATUS: Record<ReportStatus, string> = {
   starting: '正在启动本地战报…',
@@ -111,6 +114,7 @@ function BattleReportsViewInner({
   const localStorageCtrl = useReportPersistence({ records: localRecords, setRecords: setLocalRecords, disabled: Boolean(shared) });
   const storage = shared?.storage ?? localStorageCtrl;
   const [openedKey, setOpenedKey] = useState<string | null>(null);
+  const [domainMode, setDomainMode] = useState<'match' | 'career'>('match');
   const [tab, setTab] = useState<Tab>('rounds');
   const [previewFilter, setPreviewFilter] = useState<{ key: string; round: PreviewRoundFilter } | null>(null);
   const [localStatus, setLocalStatus] = useState<ReportStatus>('starting');
@@ -131,6 +135,13 @@ function BattleReportsViewInner({
 
   const records = shared ? shared.records : localRecords;
   const setRecords = shared ? shared.setRecords : setLocalRecords;
+  const careerLedger = useCareerLedger({ records, storageDir: storage.config?.dir });
+  const availableReportIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (records.live) ids.add(recordStorageId(records.live));
+    for (const item of records.history) ids.add(recordStorageId(item));
+    return ids;
+  }, [records.history, records.live]);
   const status = shared ? shared.status : localStatus;
   const failureReason = shared ? (shared.failureReason ?? '') : localFailureReason;
   const restarting = shared ? Boolean(shared.restarting) : localRestarting;
@@ -228,6 +239,14 @@ function BattleReportsViewInner({
     setPreviewFilter(null);
     setTab(nextTab);
   };
+  const handleJumpToReport = (sourceReportId: string) => {
+    const matched = (records.live && recordStorageId(records.live) === sourceReportId)
+      ? records.live
+      : records.history.find(item => recordStorageId(item) === sourceReportId);
+    if (!matched) return;
+    openRecord(matched.key === records.live?.key ? null : matched.key, 'rounds');
+    setDomainMode('match');
+  };
   useEffect(() => {
     setVisitedTabs(prev => {
       if (prev.has(activeTab)) return prev;
@@ -261,6 +280,33 @@ function BattleReportsViewInner({
     onScroll={saveCurrentScroll}
   >
     <section className="d-report-shell" aria-label="本地战报">
+      <div className="d-report-domain-switch" role="tablist" aria-label="战报域视图">
+        <div className="d-report-domain-tabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={domainMode === 'match'}
+            className={domainMode === 'match' ? 'is-active' : undefined}
+            onClick={() => setDomainMode('match')}
+          >
+            单局战报
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={domainMode === 'career'}
+            className={domainMode === 'career' ? 'is-active' : undefined}
+            onClick={() => setDomainMode('career')}
+          >
+            生涯档案
+            {careerLedger.activeCount > 0 && <i>{careerLedger.activeCount}</i>}
+          </button>
+        </div>
+        <span className="d-report-domain-hint">
+          {domainMode === 'career' ? '跨局永久生涯归档与车队默契统计' : '实时采集与本地对局复盘'}
+        </span>
+      </div>
+      <div hidden={domainMode !== 'match'}>
       <header className="d-report-context">
         <DarkSelectMenu
           className="d-match-select"
@@ -466,6 +512,18 @@ function BattleReportsViewInner({
           </ReportTabPanel>
         )}
       </div>
+      </div>
+      {domainMode === 'career' && (
+        <div className="d-report-body">
+          <CareerArchiveView
+            entries={careerLedger.entries}
+            loading={careerLedger.loading}
+            backfillCount={careerLedger.backfillCount}
+            availableReportIds={availableReportIds}
+            onJumpToReport={handleJumpToReport}
+          />
+        </div>
+      )}
       {exported && <BattleReportExportDialog report={exported} onClose={() => setExported(null)} />}
       {isFullMode && cloneOpen && report && (
         <WorkshopCloneFromReportModal

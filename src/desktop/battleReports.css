@@ -1679,7 +1679,7 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-root[data-brand="lite"] .d-hud-v2-shell {
-  width: min(540px, 100vw);
+  width: min(580px, 100vw);
 }
 
 .d-hud-v2-shell.is-ghost-drag {
@@ -1760,7 +1760,7 @@ html.prts-hud-safe-gpu #root {
 
 /* Draggable PRTS Comp Title Chip (Fills flexible center space identically collapsed & expanded) */
 .d-hud-v2-comp-title {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   display: block;
   min-width: 0;
   height: 22px;
@@ -1785,7 +1785,7 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-lite-head {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   font-size: 11px;
   font-weight: 700;
@@ -1793,6 +1793,14 @@ html.prts-hud-safe-gpu #root {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: grab;
+  -webkit-app-region: drag;
+}
+
+.d-hud-v2-ribbon-spacer {
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: stretch;
   cursor: grab;
   -webkit-app-region: drag;
 }
@@ -4652,6 +4660,148 @@ html.prts-hud-safe-gpu #root {
   border-color: var(--hud2-warn);
   color: var(--hud2-text);
   background: color-mix(in srgb, var(--hud2-warn) 18%, var(--hud2-track-bg));
+}
+
+/* 公共牌库库空/告急 HUD 丝带标记与展开态轻提示条（充裕时零渲染） */
+.d-hud-v2-pool-alert-chip {
+  appearance: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 248px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--hud2-warn) 62%, var(--hud2-line));
+  border-left: 3px solid var(--hud2-warn);
+  background: color-mix(in srgb, var(--hud2-warn) 16%, var(--hud2-card-bg));
+  color: var(--hud2-text);
+  font-family: var(--font-mono, "MiSans", monospace);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.d-hud-v2-pool-alert-chip.is-empty {
+  border-color: color-mix(in srgb, var(--hud2-danger) 68%, var(--hud2-line));
+  border-left-color: var(--hud2-danger);
+  background: color-mix(in srgb, var(--hud2-danger) 18%, var(--hud2-card-bg));
+}
+
+.d-hud-v2-pool-alert-chip:hover {
+  border-color: var(--hud2-warn);
+}
+
+.d-hud-v2-pool-alert-chip.is-empty:hover {
+  border-color: var(--hud2-danger);
+}
+
+.d-hud-v2-pool-alert-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.d-hud-v2-pool-alert-chip-count {
+  flex: none;
+  font-style: normal;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--hud2-warn) 24%, var(--hud2-track-bg));
+  color: var(--hud2-warn);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.d-hud-v2-pool-alert-chip.is-empty .d-hud-v2-pool-alert-chip-count {
+  background: color-mix(in srgb, var(--hud2-danger) 24%, var(--hud2-track-bg));
+  color: var(--hud2-danger);
+}
+
+.d-hud-v2-pool-alert-bar {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  background: color-mix(in srgb, var(--hud2-warn) 10%, var(--hud2-card-bg));
+  border-bottom: 1px solid var(--hud2-line);
+  border-left: 3px solid var(--hud2-warn);
+  border-radius: 2px;
+  color: var(--hud2-text);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.d-hud-v2-pool-alert-bar.is-empty {
+  background: color-mix(in srgb, var(--hud2-danger) 11%, var(--hud2-card-bg));
+  border-left-color: var(--hud2-danger);
+}
+
+.d-hud-v2-pool-alert-rows {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.d-hud-v2-pool-alert-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.d-hud-v2-pool-alert-tag {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--hud2-warn) 58%, var(--hud2-line));
+  background: color-mix(in srgb, var(--hud2-warn) 16%, var(--hud2-track-bg));
+  color: var(--hud2-warn);
+  font-family: var(--font-mono, "MiSans", monospace);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.d-hud-v2-pool-alert-row.is-empty .d-hud-v2-pool-alert-tag {
+  border-color: color-mix(in srgb, var(--hud2-danger) 64%, var(--hud2-line));
+  background: color-mix(in srgb, var(--hud2-danger) 18%, var(--hud2-track-bg));
+  color: var(--hud2-danger);
+}
+
+.d-hud-v2-pool-alert-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--hud2-text-sec);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.d-hud-v2-pool-alert-more {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: 1px solid var(--hud2-line);
+  background: var(--hud2-track-bg);
+  color: var(--hud2-muted);
+  font-family: var(--font-mono, "MiSans", monospace);
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 /* HUD v2 Stacks Dual-Layer Area Tab */

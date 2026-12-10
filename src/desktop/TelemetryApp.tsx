@@ -5,6 +5,8 @@ import {
   AlertTriangle,
   AppWindow,
   BarChart3,
+  Bell,
+  BellOff,
   ChevronDown,
   Crosshair,
   Download,
@@ -61,6 +63,7 @@ import {
   emulatorShortLabel,
   isEmulatorClientSource,
   readHudAutoPassthrough,
+  recordStorageId,
   reportWithPlayerNames,
   setReportPlayerNames,
   setReportSelfSeat,
@@ -81,19 +84,19 @@ import {
 import { LiteCockpitView, type LiteTab } from './LiteCockpitView';
 import { buildHudCompanionOverlayData } from './hudTelemetryViewModel';
 import { ShopTargetModal } from './ShopTargetModal';
+import { DesktopDialog } from './DesktopDialog';
+import { TacticalEventSfxPanel } from './TacticalEventSfxPanel';
+import { useTacticalEventSfx } from './tacticalRadio';
 import { useShopOverlayController } from './useShopOverlayController';
 import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktopTheme';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
-import {
-  applyFontScale,
-  applyFontScaleKeyboardEvent,
-  FONT_SCALES,
-  readFontScale,
-  subscribeFontScale,
-  type FontScaleId,
-} from '../shared/fontScale';
+import { applyFontScale, applyFontScaleKeyboardEvent, FONT_SCALES, readFontScale, subscribeFontScale, type FontScaleId } from '../shared/fontScale';
+import { CareerArchiveView } from './CareerArchiveView';
+import { useCareerLedger } from './useCareerLedger';
+import { WindowTitleBarControls } from './WindowTitleBarControls';
 import './desktop.css';
 import './battleReports.css';
+import './careerArchive.css';
 import './telemetryLite.css';
 import './closureTheme.css';
 import './terminalThemes.css';
@@ -245,7 +248,15 @@ export default function TelemetryApp({
   const [records, setRecords] = useState<ReportRecords>({ history: [] });
   const reportStorage = useReportPersistence({ records, setRecords, disabled: Boolean(previewApi) });
   const [openedKey, setOpenedKey] = useState<string | null>(null);
+  const [roundSubMode, setRoundSubMode] = useState<'match' | 'career'>('match');
   const [tab, setTab] = useState<LiteTab>('cockpit');
+  const careerLedger = useCareerLedger({ records, storageDir: reportStorage.config?.dir });
+  const availableReportIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (records.live) ids.add(recordStorageId(records.live));
+    for (const item of records.history) ids.add(recordStorageId(item));
+    return ids;
+  }, [records.history, records.live]);
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<LiteTab>>(() => new Set<LiteTab>(['cockpit']));
   const liteMainRef = useRef<HTMLElement>(null);
   const tabScrollTopRef = useRef<Partial<Record<LiteTab, number>>>({});
@@ -440,6 +451,12 @@ export default function TelemetryApp({
   const key = entry?.key ?? '';
   const replay = Boolean(entry && entry.key !== records.live?.key);
   const liveView = status === 'listening' && Boolean(records.live && entry?.key === records.live.key);
+  const [eventSfxDialogOpen, setEventSfxDialogOpen] = useState(false);
+  const eventSfx = useTacticalEventSfx({
+    report: liveReport,
+    live: liveView,
+    isLiteBrand: true,
+  });
   const canExport = Boolean(report && (report.rounds.some(isCombatRound) || (report.telemetry?.operators.length ?? 0) > 0));
   const soloStage = isSoloStageMode(report?.mode);
   const activeTab: LiteTab = soloStage ? 'telemetry' : tab;
@@ -498,6 +515,16 @@ export default function TelemetryApp({
     setBossFilter(null);
     setPreviewFilter(null);
   };
+
+  const handleJumpToReport = useCallback((sourceReportId: string) => {
+    const matched = (records.live && recordStorageId(records.live) === sourceReportId)
+      ? records.live
+      : records.history.find(item => recordStorageId(item) === sourceReportId);
+    if (!matched) return;
+    openRecord(matched.key === records.live?.key ? null : matched.key);
+    setRoundSubMode('match');
+    setTab('rounds');
+  }, [records.history, records.live]);
 
   const showPreview = (round: PreviewRoundFilter) => {
     setPreviewFilter({ key, round });
@@ -613,6 +640,21 @@ export default function TelemetryApp({
           >
             <FileDown size={13} />
             <span>导出</span>
+          </button>
+
+          <button
+            type="button"
+            className={`lite-tool-btn lite-secondary-tool${eventSfx.activeRuleId ? ' is-highlight' : ''}`}
+            aria-pressed={eventSfxDialogOpen}
+            aria-label="关键事件提示音"
+            title={eventSfx.config.enabled ? '关键事件提示音设置（已开启）' : '关键事件提示音设置（已关闭）'}
+            onClick={() => {
+              setSysMenuOpen(false);
+              setEventSfxDialogOpen(true);
+            }}
+          >
+            {eventSfx.config.enabled ? <Bell size={13} /> : <BellOff size={13} />}
+            <span>提示音</span>
           </button>
 
           {showSnapBtn && (
@@ -912,6 +954,7 @@ export default function TelemetryApp({
             )}
           </div>
         </div>
+        <WindowTitleBarControls compact hideMaximize={windowMode === 'rail'} className="lite-win-controls" />
       </header>
 
       {/* Row 2: 34px Compact Context Strip (History + Ban Covenants + 4-Seat Roster) */}
@@ -1056,7 +1099,43 @@ export default function TelemetryApp({
               )}
               {(activeTab === 'rounds' || visitedTabs.has('rounds')) && (
                 <LiteTabPanel active={activeTab === 'rounds'}>
-                  <RoundMatrix key={key} report={report} seat={seat} live={liveView} onPreview={() => showPreview('all')} />
+                  <div className="d-report-domain-switch is-lite" role="tablist" aria-label="战报子视图">
+                    <div className="d-report-domain-tabs">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={roundSubMode === 'match'}
+                        className={roundSubMode === 'match' ? 'is-active' : undefined}
+                        onClick={() => setRoundSubMode('match')}
+                      >
+                        单局战报
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={roundSubMode === 'career'}
+                        className={roundSubMode === 'career' ? 'is-active' : undefined}
+                        onClick={() => setRoundSubMode('career')}
+                      >
+                        生涯档案
+                        {careerLedger.activeCount > 0 && <i>{careerLedger.activeCount}</i>}
+                      </button>
+                    </div>
+                    <span className="d-report-domain-hint">
+                      {roundSubMode === 'career' ? '个人卫戍生涯档案与默契统计' : '逐回合实时态势'}
+                    </span>
+                  </div>
+                  {roundSubMode === 'career' ? (
+                    <CareerArchiveView
+                      entries={careerLedger.entries}
+                      loading={careerLedger.loading}
+                      backfillCount={careerLedger.backfillCount}
+                      availableReportIds={availableReportIds}
+                      onJumpToReport={handleJumpToReport}
+                    />
+                  ) : (
+                    <RoundMatrix key={key} report={report} seat={seat} live={liveView} onPreview={() => showPreview('all')} />
+                  )}
                 </LiteTabPanel>
               )}
               {(activeTab === 'deck' || visitedTabs.has('deck')) && (
@@ -1141,6 +1220,15 @@ export default function TelemetryApp({
           productMode="telemetry"
           initialView={shopOverlay.modalInitialView}
         />
+      )}
+      {eventSfxDialogOpen && (
+        <DesktopDialog
+          title="关键事件提示音"
+          dialogClassName="d-sfx-lite-dialog"
+          onClose={() => setEventSfxDialogOpen(false)}
+        >
+          <TacticalEventSfxPanel controller={eventSfx} isLiteBrand hasBgm={false} />
+        </DesktopDialog>
       )}
     </div>
   );

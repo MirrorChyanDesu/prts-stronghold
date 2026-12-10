@@ -592,10 +592,17 @@ def decode_message(message: Message) -> dict | None:
                       'step_durations': durations}
         elif message_id == 366:
             uid, code = reader.read('Bh')
-            if uid not in range(1, 5) or code not in _BOSS_HIT_RATIOS:
+            if uid not in range(1, 5):
                 return None
-            _skip(reader, (('list', ('str',)), ('list', (4,))))
-            result = {'kind': 'boss_ratio', 'uid': uid, 'ratio': _BOSS_HIT_RATIOS[code]}
+            if code in _BOSS_HIT_RATIOS:
+                _skip(reader, (('list', ('str',)), ('list', (4,))))
+                result = {'kind': 'boss_ratio', 'uid': uid, 'ratio': _BOSS_HIT_RATIOS[code]}
+            elif code in (1, 2):
+                args = tuple(reader.string() for _ in range(reader.count()))
+                _skip(reader, (('list', (4,)),))
+                result = {'kind': 'broadcast_milestone', 'uid': uid, 'code': code, 'args': args}
+            else:
+                return None
         else:
             return None
     elif message.direction == 'up':

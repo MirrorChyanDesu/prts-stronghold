@@ -2105,3 +2105,25 @@ html[data-theme="closure"] .mumu-rec-card:hover {
   border-color: #1cf2ff;
   background: #1b2260;
 }
+
+/* 一体化融合 Windows 顶栏（MuMu 战术抽屉 38px 顶栏） */
+html[data-merged-titlebar="1"] .mumu-topbar {
+  -webkit-app-region: drag;
+  padding-right: 0;
+}
+html[data-merged-titlebar="1"] .mumu-topbar button,
+html[data-merged-titlebar="1"] .mumu-topbar a,
+html[data-merged-titlebar="1"] .mumu-topbar input,
+html[data-merged-titlebar="1"] .mumu-topbar .d-win-controls {
+  -webkit-app-region: no-drag;
+}
+html[data-merged-titlebar="1"] .mumu-top-actions {
+  align-self: stretch;
+}
+html[data-merged-titlebar="1"] .mumu-topbar .d-win-controls {
+  margin-left: 2px;
+  border-left-color: var(--mumu-line);
+}
+html[data-merged-titlebar="1"] .mumu-topbar .d-win-ctrl-btn {
+  width: 28px;
+}

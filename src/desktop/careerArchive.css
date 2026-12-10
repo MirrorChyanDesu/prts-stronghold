@@ -1,0 +1,913 @@
+/* 青逝痕 Tenkinoko 制作 */
+/* PRTS Stronghold 卫戍生涯档案 · 四主题统一工业终端样式（桌面 + 移动双端复用） */
+
+.d-report-domain-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 16px;
+  background: var(--bg-panel, var(--tt-topbar, var(--mtt-topbar, #0e131d)));
+  border-bottom: 1px solid var(--border-hairline, var(--tt-line, var(--mtt-line, #263244)));
+  min-width: 0;
+}
+
+.d-report-domain-switch.is-lite {
+  padding: 5px 10px;
+  border: 1px solid var(--border-hairline, var(--lite-line, #242b35));
+  border-left: 3px solid var(--report-active, var(--rp-accent-1, var(--lite-cyan, #22d3ee)));
+  border-radius: 2px;
+  background: var(--bg-panel, var(--lite-surface, #11151c));
+}
+
+.d-report-domain-switch.is-mobile {
+  padding: 5px 8px;
+  border: 1px solid var(--mtt-line, var(--m-line, #293b47));
+  border-left: 3px solid var(--mtt-accent, var(--m-accent, #ffe600));
+  border-radius: 2px;
+  background: var(--mtt-surface, var(--m-card, #111824));
+}
+
+.d-report-domain-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--rp-track-bg, var(--tt-canvas, var(--mtt-canvas, #080b12)));
+  border: 1px solid var(--rp-card-border, var(--tt-line, var(--mtt-line, #243044)));
+  border-radius: 2px;
+  min-width: 0;
+}
+
+.d-report-domain-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--d-muted, var(--tt-text-sec, var(--mtt-text-sec, #9eb0c7)));
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.d-report-domain-tabs button:hover {
+  color: var(--rp-text, var(--tt-text, var(--mtt-text, #eef2f7)));
+  background: var(--rp-card-hover, var(--tt-elevated, #151d2b));
+}
+
+.d-report-domain-tabs button.is-active,
+.d-report-domain-tabs button[aria-selected="true"] {
+  background: color-mix(in srgb, var(--report-active, var(--rp-accent-1, var(--mtt-accent, #ffe600))) 18%, var(--rp-card-inner, #0c1019));
+  border-color: color-mix(in srgb, var(--report-active, var(--rp-accent-1, var(--mtt-accent, #ffe600))) 62%, transparent);
+  color: var(--report-active, var(--rp-accent-1, var(--mtt-accent, #ffe600)));
+}
+
+.d-report-domain-tabs button i {
+  font-style: normal;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--rp-accent-2, var(--mtt-info, #00e5ff)) 18%, transparent);
+  color: var(--rp-accent-2, var(--mtt-info, #00e5ff));
+  font: 700 10.5px/1.4 var(--font-mono);
+}
+
+.d-report-domain-hint {
+  font-size: 11.5px;
+  color: var(--d-muted, var(--tt-text-muted, var(--mtt-text-muted, #94a3b8)));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== Career Root Tokens (4 Themes) ==================== */
+.d-career-root {
+  --ca-scale: 1;
+  --ca-surface: var(--bg-panel, var(--tt-surface, var(--mtt-surface, #111621)));
+  --ca-card: var(--rp-card-inner, var(--tt-surface-2, var(--mtt-elevated, #0c1019)));
+  --ca-card-hover: var(--rp-card-hover, var(--tt-elevated, #151d2b));
+  --ca-track: var(--rp-track-bg, var(--tt-canvas, var(--mtt-canvas, #080b12)));
+  --ca-border: var(--rp-card-border, var(--border-hairline, var(--tt-line, var(--mtt-line, #222e42))));
+  --ca-accent: var(--report-active, var(--rp-accent-1, var(--tt-cta, var(--mtt-accent, #ffe600))));
+  --ca-accent-2: var(--rp-accent-2, var(--tt-info, var(--mtt-info, #00e5ff)));
+  --ca-accent-3: var(--rp-accent-3, var(--tt-accent, var(--mtt-cta, #10e896)));
+  --ca-clean: var(--clean, #10e896);
+  --ca-partial: var(--partial, #ff9500);
+  --ca-danger: var(--breached, var(--tt-danger, var(--mtt-danger, #ff4d4f)));
+  --ca-text: var(--rp-text, var(--tt-text, var(--mtt-text, #eef2f7)));
+  --ca-muted: var(--d-muted, var(--tt-text-sec, var(--mtt-text-sec, #9eb0c7)));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  color: var(--ca-text);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+html[data-theme="protocol"] .d-career-root {
+  --ca-surface: var(--bg-panel, var(--tt-surface, var(--mtt-surface, #0f1e22)));
+  --ca-card: var(--rp-card-inner, var(--mtt-elevated, #0a1619));
+  --ca-card-hover: var(--rp-card-hover, #142b30);
+  --ca-track: var(--rp-track-bg, var(--mtt-canvas, #060f11));
+  --ca-border: var(--rp-card-border, var(--mtt-line, #1e3f45));
+  --ca-accent: var(--report-active, var(--mtt-accent, #1de2b0));
+  --ca-accent-2: var(--rp-accent-2, var(--mtt-info, #38bdf8));
+  --ca-accent-3: var(--rp-accent-3, var(--mtt-cta, #ffd43b));
+  --ca-clean: var(--clean, #34d399);
+  --ca-danger: var(--breached, var(--mtt-danger, #ff5c5c));
+  --ca-text: var(--rp-text, var(--mtt-text, #eafaf5));
+  --ca-muted: var(--d-muted, var(--mtt-text-sec, #92beb6));
+}
+
+html[data-theme="ursus"] .d-career-root {
+  --ca-surface: var(--bg-panel, var(--tt-surface, var(--mtt-surface, #1e1613)));
+  --ca-card: var(--rp-card-inner, var(--mtt-elevated, #16100d));
+  --ca-card-hover: var(--rp-card-hover, #281c17);
+  --ca-track: var(--rp-track-bg, var(--mtt-canvas, #0f0a08));
+  --ca-border: var(--rp-card-border, var(--mtt-line, #462f26));
+  --ca-accent: var(--report-active, var(--mtt-accent, #ff9f1c));
+  --ca-accent-2: var(--rp-accent-2, var(--mtt-info, #2dd4bf));
+  --ca-accent-3: var(--rp-accent-3, #ffd13b);
+  --ca-clean: var(--clean, #2dd4bf);
+  --ca-danger: var(--breached, var(--mtt-danger, #ff5a36));
+  --ca-text: var(--rp-text, var(--mtt-text, #fff4e8));
+  --ca-muted: var(--d-muted, var(--mtt-text-sec, #cfb9a5));
+}
+
+html[data-theme="closure"] .d-career-root {
+  --ca-surface: var(--bg-panel, var(--tt-surface, #11153d));
+  --ca-card: var(--rp-card-inner, #0c1032);
+  --ca-card-hover: var(--rp-card-hover, #171f59);
+  --ca-track: var(--rp-track-bg, #070a22);
+  --ca-border: var(--rp-card-border, #2c3da8);
+  --ca-accent: var(--report-active, #ffd83d);
+  --ca-accent-2: var(--rp-accent-2, #1cf2ff);
+  --ca-accent-3: var(--rp-accent-3, #ff2e93);
+  --ca-clean: var(--clean, #00f5a0);
+  --ca-danger: var(--breached, #ff2e93);
+  --ca-text: var(--rp-text, #f2f6ff);
+  --ca-muted: var(--d-muted, #9eb0ec);
+}
+
+html[data-theme="endfield"] .d-career-root {
+  --ca-surface: var(--bg-panel, #111621);
+  --ca-card: var(--rp-card-inner, #0c1019);
+  --ca-card-hover: var(--rp-card-hover, #151d2b);
+  --ca-track: var(--rp-track-bg, #080b12);
+  --ca-border: var(--rp-card-border, #222e42);
+  --ca-accent: var(--report-active, #ffe600);
+  --ca-accent-2: var(--rp-accent-2, #00e5ff);
+  --ca-accent-3: var(--rp-accent-3, #10e896);
+  --ca-clean: var(--clean, #10e896);
+  --ca-danger: var(--breached, #ff4d4f);
+  --ca-text: var(--rp-text, #eef2f7);
+  --ca-muted: var(--d-muted, #9eb0c7);
+}
+
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="lg"] .d-career-root {
+  --ca-scale: 1.12;
+}
+html:not(.prts-hud-transparent, .prts-hud-safe-gpu)[data-font-scale="xl"] .d-career-root {
+  --ca-scale: 1.24;
+}
+
+/* ==================== 1. Toolbar & Filters ==================== */
+.d-career-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  background: var(--ca-surface);
+  border: 1px solid var(--ca-border);
+  border-left: 3px solid var(--ca-accent);
+  border-radius: 2px;
+  min-width: 0;
+}
+
+.d-career-filter-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 480px;
+  min-width: 0;
+}
+
+.d-career-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.d-career-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 2px;
+  gap: 2px;
+  background: var(--ca-track);
+  border: 1px solid var(--ca-border);
+  border-radius: 2px;
+  max-width: 100%;
+}
+
+.d-career-seg button {
+  min-height: 27px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ca-muted);
+  font-size: calc(12px * var(--ca-scale));
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.d-career-seg button:hover {
+  color: var(--ca-text);
+  background: var(--ca-card-hover);
+}
+
+.d-career-seg button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ca-accent) 18%, var(--ca-card));
+  border-color: color-mix(in srgb, var(--ca-accent) 56%, transparent);
+  color: var(--ca-accent);
+}
+
+.d-career-diff-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.d-career-chip {
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 1px solid var(--ca-border);
+  border-radius: 2px;
+  background: var(--ca-card);
+  color: var(--ca-muted);
+  font-size: calc(11.5px * var(--ca-scale));
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.d-career-chip:hover {
+  border-color: color-mix(in srgb, var(--ca-accent-2) 60%, transparent);
+  color: var(--ca-text);
+}
+
+.d-career-chip.is-active,
+.d-career-chip[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ca-accent-2) 16%, var(--ca-card));
+  border-color: color-mix(in srgb, var(--ca-accent-2) 64%, transparent);
+  color: var(--ca-accent-2);
+}
+
+.d-career-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.d-career-export-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 31px;
+  padding: 5px 12px;
+  border: 1px solid color-mix(in srgb, var(--ca-accent) 68%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ca-accent) 16%, var(--ca-card));
+  color: var(--ca-accent);
+  font-size: calc(12.5px * var(--ca-scale));
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.d-career-export-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ca-accent) 26%, var(--ca-card));
+  border-color: var(--ca-accent);
+}
+
+.d-career-notices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  font-size: calc(11.5px * var(--ca-scale));
+}
+
+.d-career-notice-tag {
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--ca-accent-2) 48%, transparent);
+  border-left: 3px solid var(--ca-accent-2);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ca-accent-2) 10%, var(--ca-card));
+  color: var(--ca-accent-2);
+}
+
+.d-career-notice-ok {
+  color: var(--ca-clean);
+}
+
+.d-career-notice-err {
+  color: var(--ca-danger);
+}
+
+/* ==================== 2. 4-Column KPI Strip ==================== */
+.d-career-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
+}
+
+.d-career-kpi {
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--ca-surface);
+  border: 1px solid var(--ca-border);
+  border-left: 3px solid var(--ca-accent-2);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.d-career-kpi.is-primary {
+  border-left-color: var(--ca-accent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ca-accent) 8%, var(--ca-surface)) 0%, var(--ca-surface) 70%);
+}
+
+.d-career-kpi dt {
+  margin: 0;
+  font-size: calc(11.5px * var(--ca-scale));
+  font-weight: 650;
+  color: var(--ca-muted);
+}
+
+.d-career-kpi dd {
+  margin: 0;
+  font: 800 calc(21px * var(--ca-scale))/1.15 var(--font-mono);
+  color: var(--ca-text);
+  overflow-wrap: anywhere;
+}
+
+.d-career-kpi.is-primary dd {
+  color: var(--ca-accent);
+}
+
+.d-career-kpi small {
+  font-size: calc(11px * var(--ca-scale));
+  color: var(--ca-muted);
+  line-height: 1.4;
+}
+
+/* ==================== 3. Sections & 2-Col Record Wall ==================== */
+.d-career-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.d-career-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--ca-border);
+}
+
+.d-career-section-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: calc(14.5px * var(--ca-scale));
+  font-weight: 800;
+  color: var(--ca-text);
+}
+
+.d-career-slash {
+  color: var(--ca-accent);
+  font: 800 calc(13px * var(--ca-scale)) var(--font-mono);
+}
+
+.d-career-section-head small {
+  font-size: calc(11.5px * var(--ca-scale));
+  color: var(--ca-muted);
+}
+
+.d-career-records-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.d-career-record-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-width: 0;
+  padding: 11px 13px;
+  background: var(--ca-card);
+  border: 1px solid var(--ca-border);
+  border-left: 3px solid var(--ca-accent);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.d-career-record-card.is-empty {
+  border-left-color: var(--ca-border);
+}
+
+.d-career-record-backdrop {
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+  user-select: none;
+}
+
+.d-career-record-backdrop.is-operator {
+  top: -6px;
+  bottom: -6px;
+  right: 0;
+  width: 46%;
+  max-width: 184px;
+  overflow: hidden;
+}
+
+.d-career-record-backdrop.is-operator img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  opacity: 0.34;
+  filter: saturate(1.06) contrast(1.04);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.24) 26%, rgba(0, 0, 0, 0.86) 72%, rgba(0, 0, 0, 0.68) 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.24) 26%, rgba(0, 0, 0, 0.86) 72%, rgba(0, 0, 0, 0.68) 100%);
+  transition: opacity 160ms ease, transform 200ms ease;
+}
+
+.d-career-record-card:hover .d-career-record-backdrop.is-operator img {
+  opacity: 0.44;
+  transform: scale(1.02);
+}
+
+.d-career-record-backdrop.is-operator::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, var(--ca-card) 0%, transparent 46%),
+    linear-gradient(0deg, color-mix(in srgb, var(--ca-card) 74%, transparent) 0%, transparent 44%);
+}
+
+.d-career-record-backdrop.is-bond {
+  top: 50%;
+  right: 16px;
+  width: 112px;
+  height: 112px;
+  transform: translateY(-50%);
+  opacity: 0.5;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--ca-accent) 48%, transparent) 0%,
+    color-mix(in srgb, var(--ca-accent-2) 26%, transparent) 62%,
+    transparent 100%
+  );
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  transition: opacity 160ms ease, transform 200ms ease;
+}
+
+.d-career-record-card:hover .d-career-record-backdrop.is-bond {
+  opacity: 0.64;
+  transform: translateY(-50%) scale(1.03);
+}
+
+.d-career-record-top,
+.d-career-record-val,
+.d-career-record-subj,
+.d-career-record-foot {
+  position: relative;
+  z-index: 2;
+}
+
+.d-career-record-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.d-career-record-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(12px * var(--ca-scale));
+  font-weight: 700;
+  color: var(--ca-muted);
+}
+
+.d-career-record-title svg {
+  color: var(--ca-accent-2);
+  flex: none;
+}
+
+.d-career-record-meta {
+  font-size: calc(11px * var(--ca-scale));
+  color: var(--ca-muted);
+  font-family: var(--font-mono);
+}
+
+.d-career-record-val {
+  font: 800 calc(20px * var(--ca-scale))/1.2 var(--font-mono);
+  color: var(--ca-accent);
+  overflow-wrap: anywhere;
+}
+
+.d-career-record-card.is-empty .d-career-record-val {
+  color: var(--ca-muted);
+}
+
+.d-career-record-subj {
+  font-size: calc(13px * var(--ca-scale));
+  font-weight: 700;
+  color: var(--ca-text);
+  overflow-wrap: anywhere;
+}
+
+.d-career-record-foot {
+  margin-top: auto;
+  padding-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.d-career-record-sub {
+  font-size: calc(11.5px * var(--ca-scale));
+  color: var(--ca-muted);
+}
+
+.d-career-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 25px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--ca-accent-2) 56%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ca-accent-2) 12%, var(--ca-surface));
+  color: var(--ca-accent-2);
+  font-size: calc(11px * var(--ca-scale));
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.d-career-jump-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ca-accent-2) 22%, var(--ca-surface));
+  border-color: var(--ca-accent-2);
+}
+
+.d-career-jump-btn.is-archived,
+.d-career-jump-btn:disabled {
+  border-color: var(--ca-border);
+  background: var(--ca-surface);
+  color: var(--ca-muted);
+  opacity: 0.72;
+  cursor: default;
+}
+
+/* ==================== 4. Bottom Dual Tabs & Tables ==================== */
+.d-career-subtabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  border-bottom: 1px solid var(--ca-border);
+  min-width: 0;
+}
+
+.d-career-subtabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ca-muted);
+  font-size: calc(13px * var(--ca-scale));
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.d-career-subtabs button:hover {
+  color: var(--ca-text);
+  background: color-mix(in srgb, var(--ca-card-hover) 50%, transparent);
+}
+
+.d-career-subtabs button.is-active,
+.d-career-subtabs button[aria-selected="true"] {
+  color: var(--ca-accent);
+  border-bottom-color: var(--ca-accent);
+}
+
+.d-career-tab-badge,
+.d-career-tab-count {
+  font-style: normal;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ca-accent-2) 14%, var(--ca-card));
+  border: 1px solid color-mix(in srgb, var(--ca-accent-2) 38%, transparent);
+  color: var(--ca-accent-2);
+  font: 700 calc(10.5px * var(--ca-scale))/1.35 var(--font-mono);
+}
+
+.d-career-empty-guide {
+  padding: 16px 14px;
+  background: var(--ca-surface);
+  border: 1px solid var(--ca-border);
+  border-left: 3px solid var(--ca-accent-2);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.d-career-empty-guide p {
+  margin: 0;
+  font-size: calc(12.5px * var(--ca-scale));
+  color: var(--ca-muted);
+  line-height: 1.55;
+}
+
+.d-career-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.d-career-guide-btn {
+  min-height: 29px;
+  padding: 4px 11px;
+  border: 1px solid var(--ca-border);
+  border-radius: 2px;
+  background: var(--ca-card);
+  color: var(--ca-text);
+  font-size: calc(12px * var(--ca-scale));
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.d-career-guide-btn.is-primary {
+  border-color: color-mix(in srgb, var(--ca-accent) 65%, transparent);
+  background: color-mix(in srgb, var(--ca-accent) 16%, var(--ca-card));
+  color: var(--ca-accent);
+}
+
+.d-career-table-wrap {
+  width: 100%;
+  min-width: 0;
+  background: var(--ca-surface);
+  border: 1px solid var(--ca-border);
+  border-left: 3px solid var(--ca-accent-2);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.d-career-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: calc(12.5px * var(--ca-scale));
+  background: transparent;
+}
+
+.d-career-table th,
+.d-career-table td {
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--ca-border);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.d-career-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.d-career-table thead th {
+  background: var(--ca-card);
+  color: var(--ca-muted);
+  font-size: calc(11.5px * var(--ca-scale));
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.d-career-table th:not(:first-child),
+.d-career-table td:not(:first-child) {
+  text-align: right;
+  font-family: var(--font-mono);
+}
+
+.d-career-peer-name,
+.d-career-arch-name {
+  color: var(--ca-text);
+  font-weight: 750;
+}
+
+.d-career-table td.is-win,
+.d-career-table td.is-clean {
+  color: var(--ca-clean);
+  font-weight: 700;
+}
+
+.d-career-table td.is-assist {
+  color: var(--ca-accent-2);
+  font-weight: 700;
+}
+
+.d-career-td-sub {
+  display: block;
+  font-size: calc(10.5px * var(--ca-scale));
+  font-weight: 500;
+  color: var(--ca-muted);
+}
+
+/* ==================== Responsive Breakpoints ==================== */
+@media (max-width: 1024px) {
+  .d-career-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.d-career-root.is-compact .d-career-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.d-career-root.is-compact .d-career-records-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 640px) {
+  .d-report-domain-switch {
+    padding: 5px 10px;
+  }
+  .d-report-domain-hint {
+    display: none;
+  }
+  .d-career-toolbar {
+    padding: 9px 10px;
+  }
+  .d-career-toolbar-actions {
+    width: 100%;
+  }
+  .d-career-export-btn {
+    width: 100%;
+  }
+  .d-career-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .d-career-records-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .d-career-table,
+  .d-career-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .d-career-table thead {
+    display: none;
+  }
+  .d-career-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 10px;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--ca-border);
+  }
+  .d-career-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .d-career-table tbody td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 2px 0;
+    border: 0;
+    text-align: right;
+  }
+  .d-career-table tbody td:first-child {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    padding-bottom: 4px;
+    border-bottom: 1px dashed color-mix(in srgb, var(--ca-border) 75%, transparent);
+    text-align: left;
+  }
+  .d-career-table tbody td:not(:first-child)::before {
+    content: attr(data-label);
+    color: var(--ca-muted);
+    font-size: calc(11px * var(--ca-scale));
+    font-family: var(--font-sans);
+    font-weight: 600;
+    text-align: left;
+  }
+}
+
+.d-career-root.is-compact .d-career-record-backdrop.is-operator {
+  width: 44%;
+  max-width: 132px;
+}
+.d-career-root.is-compact .d-career-record-backdrop.is-operator img {
+  opacity: 0.28;
+}
+.d-career-root.is-compact .d-career-record-backdrop.is-bond {
+  right: 10px;
+  width: 84px;
+  height: 84px;
+  opacity: 0.4;
+}
+
+.d-career-root.is-compact .d-career-table,
+.d-career-root.is-compact .d-career-table tbody {
+  display: block;
+  width: 100%;
+}
+.d-career-root.is-compact .d-career-table thead {
+  display: none;
+}
+.d-career-root.is-compact .d-career-table tbody tr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--ca-border);
+}
+.d-career-root.is-compact .d-career-table tbody tr:last-child {
+  border-bottom: 0;
+}
+.d-career-root.is-compact .d-career-table tbody td {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  text-align: right;
+}
+.d-career-root.is-compact .d-career-table tbody td:first-child {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--ca-border) 75%, transparent);
+  text-align: left;
+}
+.d-career-root.is-compact .d-career-table tbody td:not(:first-child)::before {
+  content: attr(data-label);
+  color: var(--ca-muted);
+  font-size: calc(11px * var(--ca-scale));
+  font-family: var(--font-sans);
+  font-weight: 600;
+  text-align: left;
+}

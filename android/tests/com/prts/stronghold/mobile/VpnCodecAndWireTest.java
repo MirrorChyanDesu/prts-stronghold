@@ -1427,6 +1427,20 @@ public final class VpnCodecAndWireTest {
             check(scene.wireBondsBySeat.get(s).get(0).stacks == s && BattleCaptureState.getSeatBonds(s).get(0).count == s,
                 "302 deployment updates seat " + s);
         }
+        for (int code : new int[]{1, 1, 2}) {
+            byte[] milestone = {2, 0, (byte)code, 0, 2, 0, 1, 'x', 0, 1, 'y', 0, 1, 0, 0, 0, 12};
+            StrongholdWireDecoder.Event ev = StrongholdWireDecoder.decodeMessage(1, 366, milestone, 0, milestone.length);
+            check("broadcast_milestone".equals(ev.kind) && ev.milestoneCode == code && ev.seat == 2,
+                "366 broadcast code and seat");
+            BattleCaptureState.accept(ev);
+        }
+        org.json.JSONArray milestones = new org.json.JSONObject(BattleCaptureState.json()).getJSONArray("broadcast_milestones");
+        check(milestones.length() == 2, "duplicate broadcasts are ignored");
+        for (int i = 0; i < milestones.length(); i++) {
+            org.json.JSONObject row = milestones.getJSONObject(i);
+            check(row.getInt("code") == i + 1 && row.getInt("seat") == 2 && row.getInt("round") == 14
+                && row.getJSONArray("args").toString().equals("[\"x\",\"y\"]"), "broadcast snapshot");
+        }
         int[] codes = {7,8,7,9}, expected = {200,500,500,800};
         for (int i = 0; i < codes.length; i++) {
             byte[] ratio = {1, 0, (byte)codes[i], 0, 1, 0, 1, 'x', 0, 1, 0, 0, 0, 1};

@@ -2259,3 +2259,26 @@ html[data-theme="closure"] .d-hud-mini-action-btn.is-pass-on {
 html[data-theme="closure"] .d-hud-scroll::-webkit-scrollbar-thumb {
   background: rgba(92, 114, 255, 0.52);
 }
+
+/* 一体化窗口控制按钮 · 可露希尔主题 */
+html[data-theme="closure"] .d-win-controls {
+  border-left-color: rgba(43, 62, 240, 0.68);
+}
+html[data-theme="closure"] .d-win-ctrl-btn {
+  color: #c8d4fc;
+}
+html[data-theme="closure"] .d-win-ctrl-btn:hover {
+  background: rgba(28, 242, 255, 0.16);
+  color: #1cf2ff;
+}
+html[data-theme="closure"] .d-win-ctrl-btn:active {
+  background: rgba(28, 242, 255, 0.26);
+}
+html[data-theme="closure"] .d-win-ctrl-btn.is-close:hover {
+  background: linear-gradient(135deg, #e11d48 0%, #ff2e93 100%);
+  color: #ffffff;
+}
+html[data-theme="closure"] .d-win-ctrl-btn.is-close:active {
+  background: #be123c;
+  color: #ffffff;
+}

@@ -996,6 +996,17 @@ class BossCaptureTests(unittest.TestCase):
         self.assertTrue(row['boss_ended'])
         self.assertEqual(row['boss_damage'], {2: 2000})
 
+    def test_broadcast_milestones_and_boss_ratios_share_down_366(self):
+        self.down(boss_scene_frame(14, 6, hp=10000))
+        for code in (1, 1, 2):
+            self.down(frame(366, struct.pack('!BhH', 2, code, 2) + b'\x00\x01x\x00\x01y' + struct.pack('!Hi', 1, 12)))
+        for seat, code in enumerate((7, 8, 9), 1):
+            self.down(boss_ratio_frame(seat=seat, tier=code))
+        report = self.analyzer.snapshot()
+        self.assertEqual(report['broadcast_milestones'], [
+            {'seat': 2, 'round': 14, 'code': code, 'args': ['x', 'y']} for code in (1, 2)])
+        self.assertEqual(report['rounds'][14]['boss_ratios'], {1: 0.2, 2: 0.5, 3: 0.8})
+
     def test_runtime_after_confirmed_boss_end_is_kept_in_that_round(self):
         self.down(boss_scene_frame(14, 6, hp=10000))
         self.down(boss_scene_frame(14, 8, records=(14,), hp=10000))

@@ -255,6 +255,8 @@ final class StrongholdWireDecoder {
         String stageId = "";
         String bossId = "";
         int stageSeed;
+        int milestoneCode;
+        List<String> milestoneArgs = Collections.emptyList();
         final List<String> bannedBonds = new ArrayList<>();
         final List<String> bannedUnitBonds = new ArrayList<>();
         final Map<Integer, String> players = new HashMap<>();
@@ -473,13 +475,24 @@ final class StrongholdWireDecoder {
                 r.finish();
             } else if (msgId == 366) {
                 int uid = r.u8(), code = r.i16();
-                if (uid < 1 || uid > 4 || code < 7 || code > 9) return null;
-                int strings = r.count();
-                for (int i = 0; i < strings; i++) r.skipStr();
+                if (uid < 1 || uid > 4) return null;
+                if (code == 1 || code == 2) {
+                    ev = new Event("broadcast_milestone");
+                    ev.seat = uid;
+                    ev.milestoneCode = code;
+                    int strings = r.count();
+                    ev.milestoneArgs = new ArrayList<>(strings);
+                    for (int i = 0; i < strings; i++) ev.milestoneArgs.add(r.str());
+                } else if (code >= 7 && code <= 9) {
+                    ev = new Event("boss_ratio");
+                    ev.bossMilestonePctBySeat.put(uid, code == 7 ? 20 : code == 8 ? 50 : 80);
+                    int strings = r.count();
+                    for (int i = 0; i < strings; i++) r.skipStr();
+                } else {
+                    return null;
+                }
                 r.skipFixedList(4);
                 r.finish();
-                ev = new Event("boss_ratio");
-                ev.bossMilestonePctBySeat.put(uid, code == 7 ? 20 : code == 8 ? 50 : 80);
             } else {
                 return null;
             }

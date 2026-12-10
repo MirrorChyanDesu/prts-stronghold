@@ -1,6 +1,10 @@
 // 青逝痕 Tenkinoko 制作
 const { contextBridge, ipcRenderer } = require('electron');
 
+const hasMergedTitleBar = process.platform === 'win32'
+  && Array.isArray(process.argv)
+  && process.argv.includes('--prts-merged-titlebar=1');
+
 contextBridge.exposeInMainWorld('electronAPI', {
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('set-always-on-top', Boolean(flag)),
   relaunchApp: () => ipcRenderer.invoke('app-relaunch'),
@@ -49,6 +53,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => ipcRenderer.removeListener('window-close-requested', listener);
     },
   },
+  ...(hasMergedTitleBar ? {
+    windowControls: {
+      mergedTitleBar: true,
+      getState: () => ipcRenderer.invoke('window-controls-get-state'),
+      minimize: () => ipcRenderer.invoke('window-controls-minimize'),
+      toggleMaximize: () => ipcRenderer.invoke('window-controls-toggle-maximize'),
+      close: () => ipcRenderer.invoke('window-controls-close'),
+      setTheme: (payload) => ipcRenderer.invoke('window-controls-set-theme', payload),
+      onMaximizedChange: (callback) => {
+        const listener = (_event, maximized) => callback(Boolean(maximized));
+        ipcRenderer.on('window-maximized-changed', listener);
+        return () => ipcRenderer.removeListener('window-maximized-changed', listener);
+      },
+    },
+  } : {}),
   ...(process.platform === 'win32' ? {
     battleReports: {
       getState: () => ipcRenderer.invoke('battle-reports-get'),
@@ -72,6 +91,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       },
     },
     reportStore: {
+      loadCareerLedger: () => ipcRenderer.invoke('report-store-career-load'),
+      upsertCareerEntries: (entries) => ipcRenderer.invoke('report-store-career-upsert', entries),
+      clearCareerLedger: () => ipcRenderer.invoke('report-store-career-clear'),
       load: () => ipcRenderer.invoke('report-store-load'),
       save: (record) => ipcRenderer.invoke('report-store-save', record),
       remove: (keyOrId) => ipcRenderer.invoke('report-store-delete', keyOrId),

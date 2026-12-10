@@ -302,6 +302,13 @@ export interface BondStackCurve {
   generators: BondStackGenerator[];
 }
 
+export interface BroadcastMilestone {
+  code: number;
+  seat: number;
+  round: number;
+  args: string[];
+}
+
 export interface BattleReport {
   match: number | null;
   current: number | null;
@@ -331,6 +338,7 @@ export interface BattleReport {
   prepForceEndTs?: number | null;
   prepPace?: BattlePrepPace | null;
   prepReminders?: BattlePrepReminders | null;
+  broadcastMilestones?: BroadcastMilestone[];
   bondStackCurves: BondStackCurve[];
   seatBondStacks?: Partial<Record<ReportSeat, BondStackCurve[]>>;
   rounds: BattleRound[];
@@ -578,6 +586,27 @@ function readSeatBondStacks(value: unknown): Partial<Record<ReportSeat, BondStac
     }
   }
   return hasAny ? out : undefined;
+}
+
+const finiteInt = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) ? value : null;
+
+function readBroadcastMilestones(value: unknown): BroadcastMilestone[] {
+  const out: BroadcastMilestone[] = [];
+  for (const item of array(value)) {
+    if (out.length >= 24) break;
+    const row = object(item);
+    if (!row) continue;
+    const code = finiteInt(row.code);
+    const seatNo = finiteInt(row.seat);
+    const roundNo = finiteInt(row.round);
+    if (code === null || seatNo === null || roundNo === null) continue;
+    const args = array(row.args)
+      .filter((arg): arg is string => typeof arg === 'string')
+      .map(arg => arg.slice(0, 200));
+    out.push({ code, seat: seatNo, round: roundNo, args });
+  }
+  return out;
 }
 
 export interface ReadBattleReportOptions {
@@ -908,6 +937,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
   const prepPace = readPrepPace(root.prep_pace ?? root.prepPace);
   const rawCurrentRound = round(capture?.round);
   const prepReminders = readPrepReminders(root.prep_reminders ?? root.prepReminders, self, rawCurrentRound);
+  const broadcastMilestones = readBroadcastMilestones(root.broadcast_milestones ?? root.broadcastMilestones);
   const fallbackStackSeat: ReportSeat = (self !== null ? seat(self) : null) as ReportSeat || 1;
   const bondStackCurves = readBondStackCurves(root.bond_stack_curves ?? root.bondStackCurves, fallbackStackSeat);
   const seatBondStacks = readSeatBondStacks(root.seat_bond_stacks ?? root.seatBondStacks);
@@ -958,6 +988,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     ...(prepForceEndTs !== undefined ? { prepForceEndTs } : {}),
     ...(prepPace ? { prepPace } : {}),
     ...(prepReminders ? { prepReminders } : {}),
+    ...(broadcastMilestones.length ? { broadcastMilestones } : {}),
     bondStackCurves,
     ...(seatBondStacks ? { seatBondStacks } : {}),
     rounds: result,

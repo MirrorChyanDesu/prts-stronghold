@@ -4,6 +4,8 @@ import { PACT_ALL_OPERATORS, PACT_WEAPONS, type PactOperator, type PactWeapon } 
 import type { MetaCompGuide } from '../data/strongholdData';
 import type { WorkshopLineup, WorkshopStage, WorkshopUnit } from '../shared/lineupSchema';
 import type { BattleReport } from './battleReportData';
+import type { DeckPoolOperator } from './combatTelemetry';
+import { computeOperatorOdds } from './deckPoolMath';
 import {
   buildDeckMatchKey,
   hasPersistedWishlist,
@@ -72,6 +74,7 @@ export interface ShopOverlayPrefs {
   autoTriple: boolean;
   stopOnGold: boolean;
   showSubtag: boolean;
+  showSubtagProb: boolean;
   suggestUpgrade: boolean;
   slotOrderMode: ShopSlotOrderMode;
   shortcut: string;
@@ -122,6 +125,7 @@ export interface GameOverlayBridgeState {
   autoTriple: boolean;
   stopOnGold: boolean;
   showSubtag: boolean;
+  showSubtagProb?: boolean;
   suggestUpgrade: boolean;
   slotOrderMode: ShopSlotOrderMode;
   prefs?: ShopOverlayPrefs;
@@ -175,6 +179,7 @@ export const DEFAULT_SHOP_OVERLAY_PREFS: Readonly<ShopOverlayPrefs> = Object.fre
   autoTriple: true,
   stopOnGold: true,
   showSubtag: true,
+  showSubtagProb: true,
   suggestUpgrade: true,
   slotOrderMode: 'auto',
   shortcut: '',
@@ -405,6 +410,7 @@ export function normalizeShopOverlayPrefs(
     autoTriple: typeof src.autoTriple === 'boolean' ? src.autoTriple : fallback.autoTriple,
     stopOnGold: typeof src.stopOnGold === 'boolean' ? src.stopOnGold : fallback.stopOnGold,
     showSubtag: typeof src.showSubtag === 'boolean' ? src.showSubtag : fallback.showSubtag,
+    showSubtagProb: typeof src.showSubtagProb === 'boolean' ? src.showSubtagProb : fallback.showSubtagProb,
     suggestUpgrade: typeof src.suggestUpgrade === 'boolean' ? src.suggestUpgrade : fallback.suggestUpgrade,
     slotOrderMode: src.slotOrderMode !== undefined
       ? normalizeSlotOrderMode(src.slotOrderMode)
@@ -2159,12 +2165,13 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
   }
 
   // Pool remaining & covenant lookup for operators, keyed primarily by (charId, tier) to isolate DIY tier pools
-  const poolOpByCharTier = new Map<string, { remaining: number; covenants: string[] }>();
-  const poolOpByChar = new Map<string, { remaining: number; covenants: string[] }>();
-  const poolOpByNameTier = new Map<string, { remaining: number; covenants: string[] }>();
-  const poolOpByName = new Map<string, { remaining: number; covenants: string[] }>();
+  type PoolOpMeta = { remaining: number; totalCopies: number; covenants: string[]; poolOp: DeckPoolOperator };
+  const poolOpByCharTier = new Map<string, PoolOpMeta>();
+  const poolOpByChar = new Map<string, PoolOpMeta>();
+  const poolOpByNameTier = new Map<string, PoolOpMeta>();
+  const poolOpByName = new Map<string, PoolOpMeta>();
   for (const op of report.deckPool?.operators ?? []) {
-    const info = { remaining: op.remaining, covenants: op.covenants };
+    const info: PoolOpMeta = { remaining: op.remaining, totalCopies: op.totalCopies, covenants: op.covenants, poolOp: op };
     if (op.charId) {
       poolOpByCharTier.set(`${op.charId}:${op.tier}`, info);
       if (!poolOpByChar.has(op.charId)) poolOpByChar.set(op.charId, info);
@@ -2197,7 +2204,13 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
   );
   const selectedCovenants = (input.covenants ?? []).filter(c => Boolean(c) && !bannedCovSet.has(c));
 
-  const formatSubtag = (ownedNormal: number, poolRemaining?: number, ownedGolden = 0): string => {
+  const formatSubtag = (
+    ownedNormal: number,
+    poolRemaining?: number,
+    ownedGolden = 0,
+    poolTotal?: number,
+    perRollProb?: number | null,
+  ): string => {
     if (!prefs.showSubtag) return '';
     const parts: string[] = [];
     if (ownedGolden > 0 && ownedNormal > 0) {
@@ -2207,7 +2220,18 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
     } else if (ownedNormal > 0) {
       parts.push(`已有${ownedNormal}`);
     }
-    if (poolRemaining !== undefined) parts.push(`余${poolRemaining}`);
+    if (poolRemaining !== undefined) {
+      if (poolTotal !== undefined && poolTotal > 0) {
+        const base = `余${poolRemaining}/${poolTotal}`;
+        if (prefs.showSubtagProb && perRollProb !== null && perRollProb !== undefined) {
+          parts.push(`${base} · ${(perRollProb * 100).toFixed(1)}%`);
+        } else {
+          parts.push(base);
+        }
+      } else {
+        parts.push(`余${poolRemaining}`);
+      }
+    }
     return parts.join(' · ');
   };
 
@@ -2280,7 +2304,14 @@ export function buildGameOverlayPayload(input: BuildGameOverlayPayloadInput): Ga
       && ((good.charId && t.id === good.charId) || (normName && normalizeOperatorName(t.name) === normName)),
     );
 
-    const subtag = formatSubtag(ownedNormal, poolInfo?.remaining, ownedGolden);
+    let perRollProb: number | null = null;
+    if (prefs.showSubtag && prefs.showSubtagProb && report.deckPool && poolInfo?.poolOp) {
+      const odds = computeOperatorOdds(report.deckPool, poolInfo.poolOp, liveShopLevel);
+      if (odds.unlocked) {
+        perRollProb = odds.perRollProb;
+      }
+    }
+    const subtag = formatSubtag(ownedNormal, poolInfo?.remaining, ownedGolden, poolInfo?.totalCopies, perRollProb);
 
     if (target) {
       let tier: ShopOverlayMarkerTier;

@@ -4,6 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const MAX_STORED_REPORTS = 100;
+const CAREER_LEDGER_FILENAME = 'career-ledger.json';
+const MAX_CAREER_LEDGER_BYTES = 16 * 1024 * 1024;
+const MAX_CAREER_ENTRIES = 10000;
+const MAX_CAREER_ENTRY_BYTES = 16 * 1024;
 const MAX_RECORD_BYTES = 8 * 1024 * 1024;
 const SAFE_FILE_RE = /^report-[A-Za-z0-9._-]{1,88}\.json$/;
 
@@ -76,6 +80,68 @@ async function verifyWritableDirAsync(dirPath) {
   const probe = path.join(dirPath, `.prts-probe-${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`);
   await fs.promises.writeFile(probe, 'ok', 'utf8');
   await fs.promises.rm(probe, { force: true });
+}
+
+function sanitizeCareerEntry(value) {
+  if (!value || (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) return null;
+  if (typeof value.matchKey !== 'string' || !value.matchKey.trim() || value.matchKey.length > 160) return null;
+  if (value.endedAt !== undefined && !Number.isFinite(value.endedAt)) return null;
+  try {
+    const serialized = JSON.stringify({ ...value, endedAt: value.endedAt ?? Date.now() }, (key, item) =>
+      ['__proto__', 'constructor', 'prototype'].includes(key) ? undefined : item);
+    if (Buffer.byteLength(serialized) > MAX_CAREER_ENTRY_BYTES) return null;
+    return JSON.parse(serialized);
+  } catch {
+    return null;
+  }
+}
+
+function parseCareerLedger(raw) {
+  try {
+    const data = JSON.parse(raw);
+    if (data?.schemaVersion === 1 && Array.isArray(data.entries)) {
+      return data.entries.slice(0, MAX_CAREER_ENTRIES).map(sanitizeCareerEntry).filter(Boolean);
+    }
+  } catch {}
+  return [];
+}
+
+function readCareerLedger(dir) {
+  const file = path.join(dir, CAREER_LEDGER_FILENAME);
+  try {
+    if (fs.statSync(file).size > MAX_CAREER_LEDGER_BYTES) return [];
+    return parseCareerLedger(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }
+}
+
+async function readCareerLedgerAsync(dir) {
+  const file = path.join(dir, CAREER_LEDGER_FILENAME);
+  try {
+    if ((await fs.promises.stat(file)).size > MAX_CAREER_LEDGER_BYTES) return [];
+    return parseCareerLedger(await fs.promises.readFile(file, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }
+}
+
+function buildCareerLedger(existing, incoming) {
+  const byKey = new Map(existing.map(entry => [entry.matchKey, entry]));
+  for (const value of incoming) {
+    const entry = sanitizeCareerEntry(value);
+    if (entry) byKey.set(entry.matchKey, entry);
+  }
+  const ledger = { schemaVersion: 1, updatedAt: Date.now(), entries: [] };
+  let bytes = Buffer.byteLength(JSON.stringify(ledger));
+  for (const entry of [...byKey.values()].sort((a, b) => b.endedAt - a.endedAt)) {
+    bytes += Buffer.byteLength(JSON.stringify(entry)) + (ledger.entries.length ? 1 : 0);
+    if (bytes > MAX_CAREER_LEDGER_BYTES || ledger.entries.length >= MAX_CAREER_ENTRIES) break;
+    ledger.entries.push(entry);
+  }
+  return ledger;
 }
 
 function parseStoredRecordPayload(file, rawText) {
@@ -558,6 +624,50 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
     }
   }
 
+  function loadCareerLedger() {
+    const dir = activeDir();
+    return { dir, entries: readCareerLedger(dir) };
+  }
+
+  function loadCareerLedgerAsync() {
+    return runSerializedMigration(async () => {
+      const dir = await activeDirAsync();
+      return { dir, entries: await readCareerLedgerAsync(dir) };
+    });
+  }
+
+  function upsertCareerEntries(entries, dir = activeDir()) {
+    if (!Array.isArray(entries)) return { ok: false, count: 0, dir };
+    const ledger = buildCareerLedger(readCareerLedger(dir), entries);
+    atomicWriteJson(path.join(dir, CAREER_LEDGER_FILENAME), ledger);
+    return { ok: true, count: ledger.entries.length, dir };
+  }
+
+  async function writeCareerEntriesAsync(dir, entries) {
+    if (!Array.isArray(entries)) return { ok: false, count: 0, dir };
+    const ledger = buildCareerLedger(await readCareerLedgerAsync(dir), entries);
+    await atomicWriteJsonAsync(path.join(dir, CAREER_LEDGER_FILENAME), ledger);
+    return { ok: true, count: ledger.entries.length, dir };
+  }
+
+  function upsertCareerEntriesAsync(entries) {
+    return runSerializedMigration(async () => writeCareerEntriesAsync(await activeDirAsync(), entries));
+  }
+
+  function clearCareerLedger() {
+    const dir = activeDir();
+    fs.rmSync(path.join(dir, CAREER_LEDGER_FILENAME), { force: true });
+    return { ok: true, dir };
+  }
+
+  function clearCareerLedgerAsync() {
+    return runSerializedMigration(async () => {
+      const dir = await activeDirAsync();
+      await fs.promises.rm(path.join(dir, CAREER_LEDGER_FILENAME), { force: true });
+      return { ok: true, dir };
+    });
+  }
+
   function setCustomDirectory(nextDir, { migrate = true } = {}) {
     if (typeof nextDir !== 'string' || !nextDir.trim()) {
       throw new Error('请选择有效的保存目录');
@@ -569,6 +679,9 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
 
     let migratedCount = 0;
     if (migrate && prevDir.toLowerCase() !== resolvedNext.toLowerCase() && fs.existsSync(prevDir)) {
+      if (fs.existsSync(path.join(prevDir, CAREER_LEDGER_FILENAME))) {
+        upsertCareerEntries(readCareerLedger(prevDir), resolvedNext);
+      }
       for (const file of listReportFiles(prevDir)) {
         const src = path.join(prevDir, file);
         const dst = path.join(resolvedNext, file);
@@ -611,6 +724,10 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
         let migratedCount = 0;
         const copiedFiles = new Set();
         if (migrate && prevDir.toLowerCase() !== resolvedNext.toLowerCase()) {
+          const sourceLedger = await readCareerLedgerAsync(prevDir);
+          if (sourceLedger.length || fs.existsSync(path.join(prevDir, CAREER_LEDGER_FILENAME))) {
+            await writeCareerEntriesAsync(resolvedNext, sourceLedger);
+          }
           const files = await listReportFilesAsync(prevDir);
           const CONCURRENCY = 8;
           for (let i = 0; i < files.length; i += CONCURRENCY) {
@@ -687,6 +804,12 @@ function createReportStore({ userDataDir, defaultDir, maxReports = MAX_STORED_RE
   }
 
   return {
+    loadCareerLedger,
+    loadCareerLedgerAsync,
+    upsertCareerEntries,
+    upsertCareerEntriesAsync,
+    clearCareerLedger,
+    clearCareerLedgerAsync,
     getConfig,
     getConfigAsync,
     loadRecords,
@@ -723,6 +846,9 @@ function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, 
   }
 
   const reportStoreChannels = [
+    'report-store-career-load',
+    'report-store-career-upsert',
+    'report-store-career-clear',
     'report-store-load',
     'report-store-save',
     'report-store-delete',
@@ -731,6 +857,18 @@ function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, 
     'report-store-choose-dir',
   ];
 
+  ipcMain.handle('report-store-career-load', (event) => {
+    if (!checkSender(event)) return null;
+    return useAsyncIo ? store.loadCareerLedgerAsync() : store.loadCareerLedger();
+  });
+  ipcMain.handle('report-store-career-upsert', (event, entries) => {
+    if (!checkSender(event)) return { ok: false, error: 'untrusted' };
+    return useAsyncIo ? store.upsertCareerEntriesAsync(entries) : store.upsertCareerEntries(entries);
+  });
+  ipcMain.handle('report-store-career-clear', (event) => {
+    if (!checkSender(event)) return { ok: false, error: 'untrusted' };
+    return useAsyncIo ? store.clearCareerLedgerAsync() : store.clearCareerLedger();
+  });
   ipcMain.handle('report-store-load', (event) => {
     if (!checkSender(event)) return null;
     return useAsyncIo ? store.loadRecordsAsync() : store.loadRecords();
@@ -796,6 +934,9 @@ function installReportStore({ app, ipcMain, dialog, shell, mainWindow, product, 
 }
 
 module.exports = {
+  CAREER_LEDGER_FILENAME,
+  MAX_CAREER_LEDGER_BYTES,
+  MAX_CAREER_ENTRIES,
   MAX_STORED_REPORTS,
   storageIdFromRecord,
   filenameFromStorageId,

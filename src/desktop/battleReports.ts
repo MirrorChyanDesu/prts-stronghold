@@ -89,6 +89,9 @@ export interface ReportStoreBridge {
   chooseDir(options?: { migrate?: boolean }): Promise<ReportStoreChooseResult>;
   resetDir(): Promise<ReportStoreLoadResult>;
   openDir(): Promise<boolean>;
+  loadCareerLedger?(): Promise<{ dir?: string; entries?: unknown[] } | null>;
+  upsertCareerEntries?(entries: unknown): Promise<{ ok: boolean; count?: number; dir?: string }>;
+  clearCareerLedger?(): Promise<{ ok: boolean; dir?: string }>;
 }
 
 export interface CovenantOcrState {
@@ -461,6 +464,16 @@ export interface PlazaNetBridge {
   abort?(requestId: string): Promise<boolean>;
 }
 
+export interface WindowControlsBridge {
+  mergedTitleBar?: boolean;
+  getState(): Promise<{ mergedTitleBar: boolean; maximized: boolean }>;
+  minimize(): Promise<boolean>;
+  toggleMaximize(): Promise<boolean>;
+  close(): Promise<boolean>;
+  setTheme?(payload: { backgroundColor?: string }): Promise<boolean>;
+  onMaximizedChange(callback: (maximized: boolean) => void): () => void;
+}
+
 declare global {
   interface Window {
     electronAPI?: {
@@ -469,6 +482,7 @@ declare global {
       hotUpdate?: HotUpdateBridge;
       windowLayout?: WindowLayoutBridge;
       windowClose?: WindowCloseBridge;
+      windowControls?: WindowControlsBridge;
       battleReports?: BattleReportsBridge;
       reportStore?: ReportStoreBridge;
       storage?: StorageBridge;

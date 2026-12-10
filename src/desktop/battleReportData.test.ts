@@ -2981,3 +2981,52 @@ test('readBattleReport maps official mode IDs and single-tier fallback to canoni
     assert.equal(parsed.difficulty, label, `${modeId} should map to ${label}`);
   }
 });
+
+test('readBattleReport parses broadcast_milestones (code=1/2) with sanitization and leaves missing snapshots undefined', () => {
+  const withoutMilestones = readBattleReport({
+    capture: { match: 201, round: 5, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    players: { 1: '甲', 2: '乙' },
+    rounds: { 5: { phase: 'prep' } },
+  });
+  assert.equal(withoutMilestones.broadcastMilestones, undefined);
+
+  const manyInvalidAndValid = [
+    { code: 1, seat: 2, round: 6, args: ['char_1035_wisdel', 999, '维什戴尔'] },
+    { code: 2, seat: 3, round: 7, args: ['6'] },
+    { code: 1.5, seat: 2, round: 6, args: [] }, // invalid non-integer code -> dropped
+    { code: 1, seat: '2', round: 6, args: [] }, // invalid non-integer seat -> dropped
+    null,
+    ...Array.from({ length: 30 }, (_, i) => ({ code: 2, seat: (i % 4) + 1, round: i + 1, args: [`arg-${i}`] })),
+  ];
+  const parsed = readBattleReport({
+    capture: { match: 202, round: 7, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    players: { 1: '甲', 2: '乙', 3: '丙' },
+    rounds: { 7: { phase: 'prep' } },
+    broadcast_milestones: manyInvalidAndValid,
+  });
+  assert.ok(Array.isArray(parsed.broadcastMilestones));
+  assert.equal(parsed.broadcastMilestones.length, 24);
+  assert.deepEqual(parsed.broadcastMilestones[0], {
+    code: 1,
+    seat: 2,
+    round: 6,
+    args: ['char_1035_wisdel', '维什戴尔'],
+  });
+  assert.deepEqual(parsed.broadcastMilestones[1], {
+    code: 2,
+    seat: 3,
+    round: 7,
+    args: ['6'],
+  });
+
+  const camelParsed = readBattleReport({
+    capture: { match: 203, round: 8, self: 1 },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    players: { 1: '甲', 2: '乙' },
+    rounds: { 8: { phase: 'prep' } },
+    broadcastMilestones: [{ code: 2, seat: 4, round: 8, args: [] }],
+  });
+  assert.deepEqual(camelParsed.broadcastMilestones, [{ code: 2, seat: 4, round: 8, args: [] }]);
+});

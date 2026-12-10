@@ -2,9 +2,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BattleBanSyncState } from './battleBanSync';
 import { REPORT_SEATS, type BattleReport, type BattleRound } from './battleReportData';
+import { isArchivedBattleReport } from './battleReports';
 import { isSoloMode } from './combatTelemetry';
 import { normalizeOperatorName } from './covenantBonds';
 import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
+import {
+  EVENT_SFX_DUCK_ATTACK_MS,
+  EVENT_SFX_DUCK_FACTOR,
+  EVENT_SFX_DUCK_HOLD_MS,
+  EVENT_SFX_DUCK_RELEASE_MS,
+  EVENT_SFX_STORAGE_KEY,
+  createEventSfxRuntimeState,
+  defaultEventSfxConfig,
+  evaluateEventSfxTriggers,
+  getBuiltinEventChimeUrl,
+  restoreEventSfxConfig,
+  type EventSfxConfig,
+  type EventSfxRuleId,
+  type EventSfxRuntimeState,
+} from './tacticalEventSfx';
 
 export type RadioPresetId = 'clip1' | 'clip2' | 'clip3' | 'clip4';
 export type RadioSlotId = 'bp' | 'prep' | 'boss' | 'combat';
@@ -1373,21 +1389,422 @@ async function deleteCustomTrackBlob(storageKey: string): Promise<void> {
   db.close();
 }
 
-async function clearAllCustomTrackBlobs(): Promise<void> {
+async function clearRadioCustomTrackBlobs(): Promise<void> {
   const db = await openRadioDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, 'readwrite');
-    tx.objectStore(IDB_STORE).clear();
+    const store = tx.objectStore(IDB_STORE);
+    const req = store.openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return;
+      if (typeof cursor.key !== 'string' || !cursor.key.startsWith('sfx:')) {
+        cursor.delete();
+      }
+      cursor.continue();
+    };
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error || new Error('IndexedDB clear failed'));
   });
   db.close();
 }
 
+function validateAudioUploadFile(file: File): string | null {
+  if (!file) return '未选择音频文件';
+  if (file.size <= 0 || file.size > RADIO_MAX_UPLOAD_BYTES) {
+    return `音频文件体积需在 40 MB 以内（当前 ${(file.size / (1024 * 1024)).toFixed(1)} MB）`;
+  }
+  const isAudioMime = file.type.startsWith('audio/');
+  const isAudioExt = /\.(mp3|wav|ogg|flac|m4a|aac|webm)$/i.test(file.name);
+  if (!isAudioMime && !isAudioExt) {
+    return '仅支持音频文件（MP3 / WAV / OGG / FLAC / M4A / WEBM）';
+  }
+  return null;
+}
+
 function buildPresetUrl(assetPath: string): string {
   const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
   const normalizedBase = base.endsWith('/') ? base : `${base}/`;
   return `${normalizedBase}${assetPath.replace(/^\/+/, '')}`;
+}
+
+export interface EventSfxLastTriggered {
+  ruleId: EventSfxRuleId;
+  detail: string;
+  atMs: number;
+}
+
+export interface EventSfxController {
+  config: EventSfxConfig;
+  setEnabled(enabled: boolean): void;
+  setVolume(volume: number): void;
+  setCooldownSec(sec: number): void;
+  setDuckBgm(duckBgm: boolean): void;
+  setRuleEnabled(ruleId: EventSfxRuleId, enabled: boolean): void;
+  uploadRuleAudio(ruleId: EventSfxRuleId, file: File): Promise<boolean>;
+  resetRuleAudio(ruleId: EventSfxRuleId): Promise<void>;
+  previewRule(ruleId: EventSfxRuleId): void;
+  lastTriggered: EventSfxLastTriggered | null;
+  activeRuleId: EventSfxRuleId | null;
+  isDuckingBgm?: boolean;
+  error: string;
+}
+
+export function useTacticalEventSfx({
+  report,
+  live,
+  targetKeys,
+  isLiteBrand = false,
+  onDuckRequest,
+  isDuckingBgm = false,
+}: {
+  report: BattleReport | null;
+  live: boolean;
+  targetKeys?: ReadonlySet<string>;
+  isLiteBrand?: boolean;
+  onDuckRequest?: (shouldDuck: boolean, holdMs: number) => void;
+  isDuckingBgm?: boolean;
+}): EventSfxController {
+  const [config, setConfig] = useState<EventSfxConfig>(() => {
+    try {
+      return restoreEventSfxConfig(window.localStorage.getItem(EVENT_SFX_STORAGE_KEY));
+    } catch {
+      return defaultEventSfxConfig();
+    }
+  });
+  const [lastTriggered, setLastTriggered] = useState<EventSfxLastTriggered | null>(null);
+  const [activeRuleId, setActiveRuleId] = useState<EventSfxRuleId | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(EVENT_SFX_STORAGE_KEY, JSON.stringify(config));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [config]);
+
+  const sfxAudioRef = useRef<HTMLAudioElement | null>(null);
+  const sfxCustomUrlsRef = useRef<Map<string, string>>(new Map());
+  const runtimeStateRef = useRef<EventSfxRuntimeState>(createEventSfxRuntimeState());
+  const playSeqRef = useRef(0);
+  const activeClearTimerRef = useRef<number | null>(null);
+  const activeMaxTimerRef = useRef<number | null>(null);
+
+  const configRef = useRef(config);
+  configRef.current = config;
+  const onDuckRequestRef = useRef(onDuckRequest);
+  onDuckRequestRef.current = onDuckRequest;
+
+  const clearActiveTimers = useCallback(() => {
+    if (activeClearTimerRef.current !== null) {
+      window.clearTimeout(activeClearTimerRef.current);
+      activeClearTimerRef.current = null;
+    }
+    if (activeMaxTimerRef.current !== null) {
+      window.clearTimeout(activeMaxTimerRef.current);
+      activeMaxTimerRef.current = null;
+    }
+  }, []);
+
+  const ensureSfxAudio = useCallback(() => {
+    if (!sfxAudioRef.current) {
+      const a = new Audio();
+      a.loop = false;
+      a.preload = 'auto';
+      sfxAudioRef.current = a;
+    }
+    return sfxAudioRef.current;
+  }, []);
+
+  useEffect(() => {
+    const audio = sfxAudioRef.current;
+    if (audio && !audio.paused) {
+      audio.volume = Math.max(0, Math.min(1, config.volume));
+    }
+  }, [config.volume]);
+
+  const resolveRuleAudioUrl = useCallback(async (ruleId: EventSfxRuleId): Promise<string> => {
+    const ruleCfg = configRef.current.rules[ruleId];
+    if (ruleCfg?.customTrackName) {
+      const storageKey = `sfx:${ruleId}`;
+      const cached = sfxCustomUrlsRef.current.get(storageKey);
+      if (cached) return cached;
+      try {
+        const blob = await getCustomTrackBlob(storageKey);
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          sfxCustomUrlsRef.current.set(storageKey, url);
+          return url;
+        }
+      } catch {
+        // fall through to built-in chime
+      }
+    }
+    return getBuiltinEventChimeUrl(ruleId);
+  }, []);
+
+  const playRuleAudio = useCallback(async (ruleId: EventSfxRuleId, isPreview: boolean) => {
+    if (isPreview) setError('');
+    const seq = ++playSeqRef.current;
+    clearActiveTimers();
+    setActiveRuleId(ruleId);
+
+    const cfg = configRef.current;
+    const willDuck = Boolean(cfg.duckBgm && onDuckRequestRef.current);
+    if (willDuck) {
+      onDuckRequestRef.current?.(true, EVENT_SFX_DUCK_HOLD_MS);
+    }
+
+    const minHoldUntil = Date.now() + (willDuck ? EVENT_SFX_DUCK_HOLD_MS : 900);
+    let url = '';
+    try {
+      url = await resolveRuleAudioUrl(ruleId);
+    } catch {
+      url = getBuiltinEventChimeUrl(ruleId);
+    }
+    if (playSeqRef.current !== seq || !url) {
+      if (playSeqRef.current === seq) setActiveRuleId(null);
+      return;
+    }
+
+    const audio = ensureSfxAudio();
+    const finishUiPulse = () => {
+      if (playSeqRef.current !== seq) return;
+      audio.onended = null;
+      audio.onerror = null;
+      if (activeMaxTimerRef.current !== null) {
+        window.clearTimeout(activeMaxTimerRef.current);
+        activeMaxTimerRef.current = null;
+      }
+      const waitMs = Math.max(0, minHoldUntil - Date.now());
+      if (waitMs <= 20) {
+        setActiveRuleId(curr => (curr === ruleId ? null : curr));
+      } else {
+        activeClearTimerRef.current = window.setTimeout(() => {
+          activeClearTimerRef.current = null;
+          if (playSeqRef.current === seq) {
+            setActiveRuleId(curr => (curr === ruleId ? null : curr));
+          }
+        }, waitMs);
+      }
+    };
+
+    audio.onended = finishUiPulse;
+    audio.onerror = finishUiPulse;
+    audio.loop = false;
+    audio.src = url;
+    audio.currentTime = 0;
+    audio.volume = Math.max(0, Math.min(1, cfg.volume));
+
+    activeMaxTimerRef.current = window.setTimeout(() => {
+      activeMaxTimerRef.current = null;
+      if (playSeqRef.current === seq) {
+        setActiveRuleId(curr => (curr === ruleId ? null : curr));
+      }
+    }, 8000);
+
+    try {
+      await audio.play();
+    } catch (playErr) {
+      clearActiveTimers();
+      audio.onended = null;
+      audio.onerror = null;
+      if (playSeqRef.current === seq) {
+        setActiveRuleId(null);
+      }
+      if (willDuck) {
+        onDuckRequestRef.current?.(false, 0);
+      }
+      if (isPreview) {
+        setError(playErr instanceof Error ? `提示音播放失败：${playErr.message}` : '提示音播放失败，请确认音频权限');
+      }
+    }
+  }, [clearActiveTimers, ensureSfxAudio, resolveRuleAudioUrl]);
+
+  const latestEvalRef = useRef({ report, live, targetKeys, config, isLiteBrand });
+  latestEvalRef.current = { report, live, targetKeys, config, isLiteBrand };
+
+  const evaluateNow = useCallback((nowMs: number) => {
+    const inputs = latestEvalRef.current;
+    const res = evaluateEventSfxTriggers(runtimeStateRef.current, {
+      ...inputs,
+      nowMs,
+    });
+    runtimeStateRef.current = res.nextState;
+    if (res.triggers.length > 0) {
+      const primary = res.triggers[0];
+      setLastTriggered({
+        ruleId: primary.ruleId,
+        detail: primary.detail,
+        atMs: nowMs,
+      });
+      void playRuleAudio(primary.ruleId, false);
+    }
+  }, [playRuleAudio]);
+
+  useEffect(() => {
+    evaluateNow(Date.now());
+  }, [report, live, targetKeys, config, isLiteBrand, evaluateNow]);
+
+  // 1s countdown ticker ONLY during live prep when prepForceEndTs is active
+  useEffect(() => {
+    if (!config.enabled || !config.rules.prep_urgent_ready.enabled || !live || !report || isArchivedBattleReport(report)) {
+      return;
+    }
+    const latestRound = report.rounds.at(-1);
+    const activeNo = report.current || latestRound?.number || 0;
+    const activeRound = activeNo > 0
+      ? (report.rounds.find(r => r.number === activeNo) ?? latestRound)
+      : latestRound;
+    const phase = (report.livePhase || activeRound?.phase || '').toLowerCase();
+    if ((phase !== 'prep' && phase !== 'special_prep') || !report.prepForceEndTs || report.prepForceEndTs <= 0) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      evaluateNow(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [config.enabled, config.rules.prep_urgent_ready.enabled, live, report, evaluateNow]);
+
+  useEffect(() => {
+    return () => {
+      clearActiveTimers();
+      if (sfxAudioRef.current) {
+        sfxAudioRef.current.onended = null;
+        sfxAudioRef.current.onerror = null;
+        sfxAudioRef.current.pause();
+      }
+      for (const u of sfxCustomUrlsRef.current.values()) URL.revokeObjectURL(u);
+      sfxCustomUrlsRef.current.clear();
+    };
+  }, [clearActiveTimers]);
+
+  const setEnabled = useCallback((enabled: boolean) => {
+    setError('');
+    setConfig(prev => ({ ...prev, enabled }));
+  }, []);
+
+  const setVolume = useCallback((volume: number) => {
+    const clamped = Math.max(0, Math.min(1, volume));
+    setConfig(prev => ({ ...prev, volume: clamped }));
+  }, []);
+
+  const setCooldownSec = useCallback((sec: number) => {
+    const clamped = Number.isFinite(sec) ? Math.max(0, Math.min(60, Math.round(sec))) : 3;
+    setConfig(prev => ({ ...prev, cooldownSec: clamped }));
+  }, []);
+
+  const setDuckBgm = useCallback((duckBgm: boolean) => {
+    setConfig(prev => ({ ...prev, duckBgm }));
+    if (!duckBgm) {
+      onDuckRequestRef.current?.(false, 0);
+    }
+  }, []);
+
+  const setRuleEnabled = useCallback((ruleId: EventSfxRuleId, enabled: boolean) => {
+    setError('');
+    setConfig(prev => ({
+      ...prev,
+      rules: {
+        ...prev.rules,
+        [ruleId]: {
+          ...prev.rules[ruleId],
+          enabled,
+        },
+      },
+    }));
+  }, []);
+
+  const uploadRuleAudio = useCallback(async (ruleId: EventSfxRuleId, file: File): Promise<boolean> => {
+    setError('');
+    const errMsg = validateAudioUploadFile(file);
+    if (errMsg) {
+      setError(errMsg);
+      return false;
+    }
+    const storageKey = `sfx:${ruleId}`;
+    try {
+      await putCustomTrackBlob(storageKey, file);
+      const prevUrl = sfxCustomUrlsRef.current.get(storageKey);
+      if (prevUrl) URL.revokeObjectURL(prevUrl);
+      sfxCustomUrlsRef.current.set(storageKey, URL.createObjectURL(file));
+      const cleanName = file.name.slice(0, 120);
+      setConfig(prev => ({
+        ...prev,
+        rules: {
+          ...prev.rules,
+          [ruleId]: {
+            enabled: true,
+            customTrackId: storageKey,
+            customTrackName: cleanName,
+          },
+        },
+      }));
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? `保存本地音效失败：${err.message}` : '保存本地音效失败');
+      return false;
+    }
+  }, []);
+
+  const resetRuleAudio = useCallback(async (ruleId: EventSfxRuleId): Promise<void> => {
+    setError('');
+    const storageKey = `sfx:${ruleId}`;
+    try {
+      await deleteCustomTrackBlob(storageKey);
+    } catch {
+      // ignore delete errors
+    }
+    const prevUrl = sfxCustomUrlsRef.current.get(storageKey);
+    if (prevUrl) {
+      URL.revokeObjectURL(prevUrl);
+      sfxCustomUrlsRef.current.delete(storageKey);
+    }
+    setConfig(prev => ({
+      ...prev,
+      rules: {
+        ...prev.rules,
+        [ruleId]: {
+          enabled: prev.rules[ruleId].enabled,
+        },
+      },
+    }));
+  }, []);
+
+  const previewRule = useCallback((ruleId: EventSfxRuleId) => {
+    void playRuleAudio(ruleId, true);
+  }, [playRuleAudio]);
+
+  return useMemo(() => ({
+    config,
+    setEnabled,
+    setVolume,
+    setCooldownSec,
+    setDuckBgm,
+    setRuleEnabled,
+    uploadRuleAudio,
+    resetRuleAudio,
+    previewRule,
+    lastTriggered,
+    activeRuleId,
+    isDuckingBgm,
+    error,
+  }), [
+    config,
+    setEnabled,
+    setVolume,
+    setCooldownSec,
+    setDuckBgm,
+    setRuleEnabled,
+    uploadRuleAudio,
+    resetRuleAudio,
+    previewRule,
+    lastTriggered,
+    activeRuleId,
+    isDuckingBgm,
+    error,
+  ]);
 }
 
 export interface TacticalRadioController {
@@ -1402,7 +1819,10 @@ export interface TacticalRadioController {
   activeTrackLabel: string;
   isPlaying: boolean;
   isDucking: boolean;
+  isAllyKoDucking: boolean;
+  isSfxDucking: boolean;
   error: string;
+  eventSfx: EventSfxController;
   getPlaybackClock(): { currentTime: number; duration: number };
   setEnabled(enabled: boolean): void;
   setVolume(volume: number): void;
@@ -1441,9 +1861,13 @@ export interface TacticalRadioController {
 export function useTacticalRadio({
   report,
   banSync,
+  poolTargetKeys,
+  isLiveReport,
 }: {
   report: BattleReport | null;
   banSync: BattleBanSyncState;
+  poolTargetKeys?: ReadonlySet<string>;
+  isLiveReport?: boolean;
 }): TacticalRadioController {
   const [config, setConfig] = useState<TacticalRadioConfig>(() => {
     try {
@@ -1455,7 +1879,9 @@ export function useTacticalRadio({
   const [previewTarget, setPreviewTarget] = useState<RadioPreviewTarget | null>(null);
   const previewSlot: RadioSlotId | null = previewTarget?.kind === 'slot' ? (previewTarget.id as RadioSlotId) : null;
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isDucking, setIsDucking] = useState(false);
+  const [isAllyKoDucking, setIsAllyKoDucking] = useState(false);
+  const [isSfxDucking, setIsSfxDucking] = useState(false);
+  const isDucking = isAllyKoDucking || isSfxDucking;
   const [error, setError] = useState('');
   const [customRev, setCustomRev] = useState(0);
 
@@ -1483,6 +1909,11 @@ export function useTacticalRadio({
   const fadeTimerRef = useRef<number | null>(null);
   const duckRampTimerRef = useRef<number | null>(null);
   const duckMaxTimeoutRef = useRef<number | null>(null);
+  const sfxDuckTimeoutRef = useRef<number | null>(null);
+  const allyKoDuckingRef = useRef(false);
+  const sfxDuckingRef = useRef(false);
+  const isBgmPlayingRef = useRef(false);
+  isBgmPlayingRef.current = isPlaying;
   const duckMultiplierRef = useRef<number>(1);
   const volumeRef = useRef(config.volume);
   const crossfadeRef = useRef(config.crossfadeMs);
@@ -1543,6 +1974,10 @@ export function useTacticalRadio({
       window.clearTimeout(duckMaxTimeoutRef.current);
       duckMaxTimeoutRef.current = null;
     }
+    if (sfxDuckTimeoutRef.current !== null) {
+      window.clearTimeout(sfxDuckTimeoutRef.current);
+      sfxDuckTimeoutRef.current = null;
+    }
   }, []);
 
   const applyEffectiveMainVolume = useCallback(() => {
@@ -1580,6 +2015,43 @@ export function useTacticalRadio({
     step();
     duckRampTimerRef.current = window.setInterval(step, 50);
   }, [applyEffectiveMainVolume]);
+
+  const syncDuckMultiplier = useCallback((durationMs: number, onComplete?: () => void) => {
+    const targetFactor = allyKoDuckingRef.current
+      ? ALLY_KO_DUCK_FACTOR
+      : sfxDuckingRef.current
+        ? EVENT_SFX_DUCK_FACTOR
+        : 1;
+    rampDuckMultiplier(targetFactor, durationMs, onComplete);
+  }, [rampDuckMultiplier]);
+
+  const handleSfxDuckRequest = useCallback((shouldDuck: boolean, holdMs: number) => {
+    if (sfxDuckTimeoutRef.current !== null) {
+      window.clearTimeout(sfxDuckTimeoutRef.current);
+      sfxDuckTimeoutRef.current = null;
+    }
+    if (!shouldDuck) {
+      if (sfxDuckingRef.current) {
+        sfxDuckingRef.current = false;
+        setIsSfxDucking(false);
+        syncDuckMultiplier(EVENT_SFX_DUCK_RELEASE_MS);
+      }
+      return;
+    }
+    const activeDeck = activeDeckRef.current === 'A' ? deckARef.current : deckBRef.current;
+    const bgmPlaying = isBgmPlayingRef.current || Boolean(activeDeck && !activeDeck.paused);
+    if (!bgmPlaying) return;
+
+    sfxDuckingRef.current = true;
+    setIsSfxDucking(true);
+    syncDuckMultiplier(EVENT_SFX_DUCK_ATTACK_MS);
+    sfxDuckTimeoutRef.current = window.setTimeout(() => {
+      sfxDuckTimeoutRef.current = null;
+      sfxDuckingRef.current = false;
+      setIsSfxDucking(false);
+      syncDuckMultiplier(EVENT_SFX_DUCK_RELEASE_MS);
+    }, Math.max(200, holdMs));
+  }, [syncDuckMultiplier]);
 
   const resolveTrackBlobUrl = useCallback(async (spec: RadioTrackSourceSpec): Promise<string> => {
     if (spec.kind === 'custom') {
@@ -1623,15 +2095,18 @@ export function useTacticalRadio({
       if (!stinger.paused) stinger.pause();
       stinger.currentTime = 0;
     }
+    allyKoDuckingRef.current = false;
+    setIsAllyKoDucking(false);
     if (smooth) {
-      rampDuckMultiplier(1, ALLY_KO_RESTORE_MS, () => setIsDucking(false));
+      syncDuckMultiplier(ALLY_KO_RESTORE_MS);
     } else {
       cancelDuckTimers();
+      sfxDuckingRef.current = false;
+      setIsSfxDucking(false);
       duckMultiplierRef.current = 1;
       applyEffectiveMainVolume();
-      setIsDucking(false);
     }
-  }, [applyEffectiveMainVolume, cancelDuckTimers, rampDuckMultiplier]);
+  }, [applyEffectiveMainVolume, cancelDuckTimers, syncDuckMultiplier]);
 
   const triggerAllyKoStinger = useCallback(async (slot: RadioOptionalSlotConfig) => {
     if (!isOptionalSlotPlayable(slot)) return;
@@ -1668,11 +2143,14 @@ export function useTacticalRadio({
       }
       stinger.onended = null;
       stinger.onerror = null;
-      rampDuckMultiplier(1, ALLY_KO_RESTORE_MS, () => setIsDucking(false));
+      allyKoDuckingRef.current = false;
+      setIsAllyKoDucking(false);
+      syncDuckMultiplier(ALLY_KO_RESTORE_MS);
     };
 
-    setIsDucking(true);
-    rampDuckMultiplier(ALLY_KO_DUCK_FACTOR, 120);
+    allyKoDuckingRef.current = true;
+    setIsAllyKoDucking(true);
+    syncDuckMultiplier(120);
 
     stinger.onended = finish;
     stinger.onerror = finish;
@@ -1691,7 +2169,7 @@ export function useTacticalRadio({
     } catch {
       finish();
     }
-  }, [ensureStingerDeck, rampDuckMultiplier, resolveTrackBlobUrl]);
+  }, [ensureStingerDeck, resolveTrackBlobUrl, syncDuckMultiplier]);
 
   const latestInputsRef = useRef({ report, banSync, config, previewTarget, customRev });
   latestInputsRef.current = { report, banSync, config, previewTarget, customRev };
@@ -1743,12 +2221,33 @@ export function useTacticalRadio({
     return () => window.clearTimeout(id);
   }, [arbitration.nextOpLockExpiryMs, config.enabled, config.operatorBgmEnabled, evaluateArbitration]);
 
-  // Stop stinger immediately if master radio is turned off
+  // Stop stinger immediately if master radio is turned off without an active preview, or clear SFX ducking when BGM stops
   useEffect(() => {
-    if (!config.enabled && isDucking) {
+    if (!config.enabled && !previewTarget && isDucking) {
       stopStingerAndRestore(false);
     }
-  }, [config.enabled, isDucking, stopStingerAndRestore]);
+  }, [config.enabled, previewTarget, isDucking, stopStingerAndRestore]);
+
+  useEffect(() => {
+    if (!isPlaying && sfxDuckingRef.current) {
+      if (sfxDuckTimeoutRef.current !== null) {
+        window.clearTimeout(sfxDuckTimeoutRef.current);
+        sfxDuckTimeoutRef.current = null;
+      }
+      sfxDuckingRef.current = false;
+      setIsSfxDucking(false);
+      duckMultiplierRef.current = allyKoDuckingRef.current ? ALLY_KO_DUCK_FACTOR : 1;
+    }
+  }, [isPlaying]);
+
+  const eventSfx = useTacticalEventSfx({
+    report,
+    live: isLiveReport ?? Boolean(report && !isArchivedBattleReport(report)),
+    targetKeys: poolTargetKeys,
+    isLiteBrand: false,
+    onDuckRequest: handleSfxDuckRequest,
+    isDuckingBgm: isSfxDucking,
+  });
 
   const activeSelection = arbitration.playback;
   const activeSlot: RadioSlotId | null = activeSelection?.slotId ?? null;
@@ -1952,15 +2451,9 @@ export function useTacticalRadio({
   // Shared local file validation & IndexedDB upload helper
   const storeUploadedFile = useCallback(async (file: File): Promise<CustomTrackMeta | null> => {
     setError('');
-    if (!file) return null;
-    if (file.size <= 0 || file.size > RADIO_MAX_UPLOAD_BYTES) {
-      setError(`音频文件体积需在 40 MB 以内（当前 ${(file.size / (1024 * 1024)).toFixed(1)} MB）`);
-      return null;
-    }
-    const isAudioMime = file.type.startsWith('audio/');
-    const isAudioExt = /\.(mp3|wav|ogg|flac|m4a|aac|webm)$/i.test(file.name);
-    if (!isAudioMime && !isAudioExt) {
-      setError('仅支持音频文件（MP3 / WAV / OGG / FLAC / M4A）');
+    const errMsg = validateAudioUploadFile(file);
+    if (errMsg) {
+      setError(errMsg);
       return null;
     }
     try {
@@ -2118,7 +2611,7 @@ export function useTacticalRadio({
     setPreviewTarget(null);
     stopStingerAndRestore(false);
     try {
-      await clearAllCustomTrackBlobs();
+      await clearRadioCustomTrackBlobs();
     } catch {
       // ignore IndexedDB clear errors
     }
@@ -2423,7 +2916,10 @@ export function useTacticalRadio({
     activeTrackLabel,
     isPlaying,
     isDucking,
+    isAllyKoDucking,
+    isSfxDucking,
     error,
+    eventSfx,
     getPlaybackClock,
     setEnabled,
     setVolume,
@@ -2467,7 +2963,10 @@ export function useTacticalRadio({
     activeTrackLabel,
     isPlaying,
     isDucking,
+    isAllyKoDucking,
+    isSfxDucking,
     error,
+    eventSfx,
     getPlaybackClock,
     setEnabled,
     setVolume,

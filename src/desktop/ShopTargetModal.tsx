@@ -38,7 +38,6 @@ import {
   clearAllShopTargets,
   collectBoardTrackableOperators,
   cycleShopTargetMode,
-  DEFAULT_SHOP_OVERLAY_PREFS,
   deleteShopTargetPreset,
   deriveCompShopTargets,
   getGameOverlayBridge,
@@ -421,7 +420,7 @@ const ShopTargetModalOpen: React.FC<ShopTargetModalProps> = ({
   const presetInputRef = useRef<HTMLInputElement>(null);
 
   const effectivePrefs = useMemo(
-    () => normalizeShopOverlayPrefs(prefsProp ?? localPrefs, DEFAULT_SHOP_OVERLAY_PREFS),
+    () => normalizeShopOverlayPrefs(prefsProp ?? localPrefs, readLocalShopOverlayPrefs()),
     [prefsProp, localPrefs],
   );
 
@@ -454,12 +453,12 @@ const ShopTargetModalOpen: React.FC<ShopTargetModalProps> = ({
     let alive = true;
     void bridge.getState().then(state => {
       if (!alive || !state) return;
-      const next = normalizeShopOverlayPrefs(state.prefs ?? state, DEFAULT_SHOP_OVERLAY_PREFS);
+      const next = normalizeShopOverlayPrefs(state.prefs ?? state, readLocalShopOverlayPrefs());
       setLocalPrefs(next);
     }).catch(() => {});
     const off = bridge.onState(state => {
       if (!alive || !state) return;
-      const next = normalizeShopOverlayPrefs(state.prefs ?? state, DEFAULT_SHOP_OVERLAY_PREFS);
+      const next = normalizeShopOverlayPrefs(state.prefs ?? state, readLocalShopOverlayPrefs());
       setLocalPrefs(next);
     });
     return () => {
@@ -1384,6 +1383,16 @@ const ShopTargetModalOpen: React.FC<ShopTargetModalProps> = ({
                     onChange={e => applyPrefPatch({ showSubtag: e.target.checked })}
                   />
                   <span>显示右下角持有数与牌池余量</span>
+                </label>
+
+                <label className="st-check-item">
+                  <input
+                    type="checkbox"
+                    checked={effectivePrefs.showSubtagProb}
+                    disabled={!effectivePrefs.showSubtag}
+                    onChange={e => applyPrefPatch({ showSubtagProb: e.target.checked })}
+                  />
+                  <span>副标显示单刷概率</span>
                 </label>
               </div>
 

@@ -41,6 +41,23 @@ export function readDesktopTheme(): DesktopThemeId {
   return DEFAULT_TERMINAL_THEME;
 }
 
+function syncNativeWindowTheme(theme: DesktopThemeId): void {
+  if (typeof window === 'undefined') return;
+  const ctrl = window.electronAPI?.windowControls;
+  if (typeof document !== 'undefined') {
+    if (ctrl?.mergedTitleBar) {
+      document.documentElement.dataset.mergedTitlebar = '1';
+    } else {
+      delete document.documentElement.dataset.mergedTitlebar;
+    }
+  }
+  if (ctrl?.setTheme) {
+    void ctrl.setTheme({
+      backgroundColor: getTerminalThemeMeta(theme).metaThemeColor,
+    }).catch(() => {});
+  }
+}
+
 export function applyDesktopTheme(theme: DesktopThemeId): DesktopThemeId {
   const normalized = normalizeDesktopTheme(theme);
   if (typeof document !== 'undefined') {
@@ -48,6 +65,7 @@ export function applyDesktopTheme(theme: DesktopThemeId): DesktopThemeId {
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     metaTheme?.setAttribute('content', getTerminalThemeMeta(normalized).metaThemeColor);
   }
+  syncNativeWindowTheme(normalized);
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(DESKTOP_THEME_STORAGE_KEY, normalized);
@@ -65,7 +83,10 @@ export function initDesktopTheme(): DesktopThemeId {
   const initial = readDesktopTheme();
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.theme = initial;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    metaTheme?.setAttribute('content', getTerminalThemeMeta(initial).metaThemeColor);
   }
+  syncNativeWindowTheme(initial);
   return initial;
 }
 

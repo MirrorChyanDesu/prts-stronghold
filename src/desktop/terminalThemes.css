@@ -1791,3 +1791,27 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-mini-action-btn:ho
 html:is([data-theme="protocol"], [data-theme="ursus"]) .d-hud-scroll::-webkit-scrollbar-thumb {
   background: var(--tt-line);
 }
+
+/* 一体化窗口控制按钮 · 卫戍终端 / 乌萨斯齐心团主题 */
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-win-controls {
+  border-left-color: var(--tt-line);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-win-ctrl-btn {
+  color: var(--tt-text-sec);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-win-ctrl-btn:hover {
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-win-ctrl-btn:active {
+  background: var(--tt-brand);
+  color: var(--tt-brand-fg);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-win-ctrl-btn.is-close:hover {
+  background: var(--tt-danger);
+  color: #ffffff;
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .d-win-ctrl-btn.is-close:active {
+  background: color-mix(in srgb, var(--tt-danger) 82%, #000000);
+  color: #ffffff;
+}

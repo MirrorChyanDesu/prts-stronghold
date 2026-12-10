@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
+import { WindowTitleBarControls } from './WindowTitleBarControls';
 import { DerivedText } from '../components/DerivedText';
 import { loadoutSummary } from '../components/guidePresentation';
 import { OperatorAvatar } from '../components/OperatorAvatar';
@@ -803,6 +804,7 @@ export default function MumuDrawerApp({
               <span>收起</span>
             </button>
           )}
+          <WindowTitleBarControls compact hideMaximize />
         </div>
       </header>
 

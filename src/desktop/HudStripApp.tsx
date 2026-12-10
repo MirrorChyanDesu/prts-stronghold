@@ -34,6 +34,7 @@ import { formatTelemetryRate, formatTelemetryTotal, isNonOperatorEnvRow, isSoloM
 import { computeFlooredBossHpPct } from './bossAttribution';
 import { maxRoundForMode } from './battleBanSync';
 import { formatCovenantChipLabel, formatCovenantChipTitle, formatCovenantsTooltip, normalizeOperatorName } from './covenantBonds';
+import { computeDeckPoolAlerts } from './deckPoolAlerts';
 import { computeOperatorOdds } from './deckPoolMath';
 import {
   HUD_BOSS_BELOW_THRESHOLD_TEXT,
@@ -1435,71 +1436,6 @@ export default function HudStripApp({
       void hudApi.setScale(next);
     }
   };
-  const miniSummary = useMemo(() => {
-    const miniOps = trackedOps.slice(0, 2).map(op => {
-      const odds = parsed?.deckPool ? computeOperatorOdds(parsed.deckPool, op, liveShopLevel) : null;
-      return {
-        name: op.name,
-        remaining: op.remaining,
-        oddsText: odds && odds.status !== 'locked' && odds.status !== 'empty' && odds.perRollProb > 0
-          ? fmtHudPct(odds.perRollProb)
-          : undefined,
-      };
-    });
-    const firstWave = firstUpcomingWave
-      ? {
-          round: firstUpcomingWave.round,
-          enemies: firstUpcomingWave.enemies.map(e => ({ name: e.name, count: e.count, boss: e.boss })),
-        }
-      : null;
-    const topOp = opRows[0] ? { name: opRows[0].name, damage: opRows[0].damage, share: opRows[0].share } : null;
-    const selfHp = selfSeat !== null ? parsed?.hp[selfSeat] : undefined;
-    return buildHudMiniSummary({
-      hasReport: Boolean(parsed),
-      effectiveTab,
-      isBossContext,
-      soloMode,
-      isLiteBrand,
-      roundNo,
-      liveShopLevel,
-      selfSeat,
-      selfHp,
-      compTitle: state.guide.compTitle,
-      bossRoundNo: bossRound?.number ?? bossRoundNo,
-      bossElapsedSec,
-      bossTeamData,
-      topOp,
-      telemetry: bossTele,
-      telemetryTeamTotal: liveTelemetryTotal > 0 ? liveTelemetryTotal : null,
-      leakData,
-      leakCumulative,
-      leakSelectedRound,
-      trackedOps: miniOps,
-      nextWave: firstWave,
-    });
-  }, [
-    bossElapsedSec,
-    bossRound?.number,
-    bossRoundNo,
-    bossTeamData,
-    bossTele,
-    effectiveTab,
-    isBossContext,
-    isLiteBrand,
-    leakCumulative,
-    leakData,
-    leakSelectedRound,
-    liveShopLevel,
-    liveTelemetryTotal,
-    firstUpcomingWave,
-    opRows,
-    parsed,
-    roundNo,
-    selfSeat,
-    soloMode,
-    state.guide.compTitle,
-    trackedOps,
-  ]);
   const avatarOpSize = Math.round(18 * scaleSpec.ratio);
   const avatarEnemySize = Math.round(15 * scaleSpec.ratio);
 
@@ -1847,6 +1783,115 @@ export default function HudStripApp({
     });
   }, [activeRibbonComp, compShopTargets, matchKey, parsed, previewState, storageTick]);
 
+  const poolAlertTargetKeys = useMemo(() => {
+    if (isLiteBrand) return [];
+    const userState = previewState ? null : readShopTargetUserState();
+    const scopedId = activeRibbonComp?.id?.trim() || '';
+    const mutedIds = new Set<string>(
+      userState
+        ? (scopedId ? (userState.compOverrides?.[scopedId]?.mutedIds ?? []) : userState.mutedIds)
+        : [],
+    );
+    const keys = new Set<string>();
+    for (const t of resolvedShopTargets) {
+      if (t.kind !== 'operator') continue;
+      if (t.id) keys.add(t.id);
+      if (t.name) keys.add(t.name);
+    }
+    if (!previewState && matchKey && matchKey !== 'none') {
+      const wl = readPersistedWishlist(matchKey, storageTick >= 0);
+      for (const charId of wl.chars) {
+        if (charId && !mutedIds.has(charId)) keys.add(charId);
+      }
+    }
+    for (const name of state.guide.suggestedOperators ?? []) {
+      if (!name || mutedIds.has(name)) continue;
+      const norm = normalizeOpName(name);
+      if (norm && mutedIds.has(norm)) continue;
+      keys.add(name);
+    }
+    return [...keys];
+  }, [activeRibbonComp?.id, isLiteBrand, matchKey, previewState, resolvedShopTargets, state.guide.suggestedOperators, storageTick]);
+
+  const deckPoolAlerts = useMemo(
+    () =>
+      computeDeckPoolAlerts({
+        report: parsed,
+        live: isLiveHudReport,
+        targetKeys: poolAlertTargetKeys,
+        isLiteBrand,
+      }),
+    [isLiteBrand, isLiveHudReport, parsed, poolAlertTargetKeys],
+  );
+
+  const miniSummary = useMemo(() => {
+    const miniOps = trackedOps.slice(0, 2).map(op => {
+      const odds = parsed?.deckPool ? computeOperatorOdds(parsed.deckPool, op, liveShopLevel) : null;
+      return {
+        name: op.name,
+        remaining: op.remaining,
+        oddsText: odds && odds.status !== 'locked' && odds.status !== 'empty' && odds.perRollProb > 0
+          ? fmtHudPct(odds.perRollProb)
+          : undefined,
+      };
+    });
+    const firstWave = firstUpcomingWave
+      ? {
+          round: firstUpcomingWave.round,
+          enemies: firstUpcomingWave.enemies.map(e => ({ name: e.name, count: e.count, boss: e.boss })),
+        }
+      : null;
+    const topOp = opRows[0] ? { name: opRows[0].name, damage: opRows[0].damage, share: opRows[0].share } : null;
+    const selfHp = selfSeat !== null ? parsed?.hp[selfSeat] : undefined;
+    return buildHudMiniSummary({
+      hasReport: Boolean(parsed),
+      effectiveTab,
+      isBossContext,
+      soloMode,
+      isLiteBrand,
+      roundNo,
+      liveShopLevel,
+      selfSeat,
+      selfHp,
+      compTitle: state.guide.compTitle,
+      bossRoundNo: bossRound?.number ?? bossRoundNo,
+      bossElapsedSec,
+      bossTeamData,
+      topOp,
+      telemetry: bossTele,
+      telemetryTeamTotal: liveTelemetryTotal > 0 ? liveTelemetryTotal : null,
+      leakData,
+      leakCumulative,
+      leakSelectedRound,
+      trackedOps: miniOps,
+      poolAlerts: deckPoolAlerts,
+      nextWave: firstWave,
+    });
+  }, [
+    bossElapsedSec,
+    bossRound?.number,
+    bossRoundNo,
+    bossTeamData,
+    bossTele,
+    deckPoolAlerts,
+    effectiveTab,
+    isBossContext,
+    isLiteBrand,
+    leakCumulative,
+    leakData,
+    leakSelectedRound,
+    liveShopLevel,
+    liveTelemetryTotal,
+    firstUpcomingWave,
+    opRows,
+    parsed,
+    roundNo,
+    selfSeat,
+    soloMode,
+    state.guide.compTitle,
+    trackedOps,
+  ]);
+
   const selectedTargetModeByKey = useMemo(() => {
     const map = new Map<string, ShopTargetTier>();
     for (const entry of resolvedShopTargets) {
@@ -2026,7 +2071,7 @@ export default function HudStripApp({
     const syncRibbonBoundsAndHit = () => {
       const sRect = shellRef.current?.getBoundingClientRect() ?? ribbonRef.current?.getBoundingClientRect();
       if (hasNativeContentHeight && sRect && sRect.height > 0) {
-        const unifiedW = isLiteBrand ? 540 : 640;
+        const unifiedW = isLiteBrand ? 580 : 640;
         let targetH = Math.max(30, Math.ceil(sRect.height + 2));
         if (ribbonCardMounted) {
           targetH = Math.max(targetH, 120);
@@ -2077,6 +2122,7 @@ export default function HudStripApp({
     };
   }, [
     bondStackCurves.length,
+    deckPoolAlerts.length,
     dock,
     hasNativeContentHeight,
     hasNativePassthrough,
@@ -3247,9 +3293,9 @@ export default function HudStripApp({
               >
                 {activeRibbonComp ? activeRibbonComp.title : '未锁阵 · 主窗选阵'}
               </span>
-            ) : (
+            ) : deckPoolAlerts.length === 0 ? (
               <span className="d-hud-v2-lite-head">卫戍战报仪 · 实时战术遥测终端</span>
-            )}
+            ) : null}
 
             {!isLiteBrand && !ribbonExpanded && !isLiveBossRibbon && isLiveCombatLeakRibbon && (
               <button
@@ -3273,7 +3319,7 @@ export default function HudStripApp({
               </button>
             )}
 
-            {!isLiteBrand && !ribbonExpanded && !isLiveBossRibbon && !isLiveCombatLeakRibbon && ribbonOpChips.length > 0 && prepReminders.length === 0 && !prepReadyState?.soloBottleneckSeat && (
+            {!isLiteBrand && !ribbonExpanded && !isLiveBossRibbon && !isLiveCombatLeakRibbon && ribbonOpChips.length > 0 && prepReminders.length === 0 && !prepReadyState?.soloBottleneckSeat && deckPoolAlerts.length === 0 && (
               <span className="d-hud-v2-op-chips">
                 {ribbonOpChips.map((opName, idx) => {
                   const avatar = getPrimaryOperatorAvatar(opName);
@@ -3289,6 +3335,28 @@ export default function HudStripApp({
                   );
                 })}
               </span>
+            )}
+
+            {deckPoolAlerts.length > 0 && (
+              <button
+                type="button"
+                className={`d-hud-v2-pool-alert-chip is-${deckPoolAlerts[0].severity}`}
+                data-severity={deckPoolAlerts[0].severity}
+                data-testid="hud-v2-pool-alert-chip"
+                title={deckPoolAlerts.map(a => a.detailLabel).join('\n')}
+                onClick={() => {
+                  if (!ribbonExpanded) setRibbonExpandedAnimated(true);
+                }}
+              >
+                <span className="d-hud-v2-pool-alert-chip-label">{deckPoolAlerts[0].ribbonLabel}</span>
+                {deckPoolAlerts.length > 1 && (
+                  <em className="d-hud-v2-pool-alert-chip-count">+{deckPoolAlerts.length - 1}</em>
+                )}
+              </button>
+            )}
+
+            {isLiteBrand && deckPoolAlerts.length > 0 && (
+              <span className="d-hud-v2-ribbon-spacer" aria-hidden="true" />
             )}
 
             {prepReadyState && prepReadyState.soloBottleneckSeat !== null && !isLiveBossRibbon && !isLiveCombatLeakRibbon && (
@@ -3426,6 +3494,31 @@ export default function HudStripApp({
               data-testid="hud-v2-card"
               data-dock={dock}
             >
+              {deckPoolAlerts.length > 0 && (
+                <div
+                  className={`d-hud-v2-pool-alert-bar is-${deckPoolAlerts[0].severity}`}
+                  data-severity={deckPoolAlerts[0].severity}
+                  data-testid="hud-v2-pool-alert-bar"
+                  role="status"
+                >
+                  <div className="d-hud-v2-pool-alert-rows">
+                    {deckPoolAlerts.slice(0, 2).map((alert) => (
+                      <div key={`pool-alert-${alert.charId}-${alert.tier}`} className={`d-hud-v2-pool-alert-row is-${alert.severity}`}>
+                        <span className="d-hud-v2-pool-alert-tag">
+                          {alert.severity === 'empty' ? '库空' : '告急'}
+                        </span>
+                        <span className="d-hud-v2-pool-alert-text" title={alert.detailLabel}>
+                          {alert.detailLabel}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {deckPoolAlerts.length > 2 && (
+                    <span className="d-hud-v2-pool-alert-more">+{deckPoolAlerts.length - 2}</span>
+                  )}
+                </div>
+              )}
+
               {/* Unified Single-Row Sub-Navigation: Direct Tabs on Left + Terminal Micro-Controls on Right */}
               <div className="d-hud-v2-subbar">
                 <div className="d-hud-v2-tabs" role="tablist">

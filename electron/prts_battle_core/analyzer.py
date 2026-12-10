@@ -738,6 +738,8 @@ class Analyzer:
                                 model.set_boss_totals(boss_round, event['runtime'], inferred=inferred)
                             if inferred and has_damage:
                                 self.boss_events['inferred'] += 1
+                if kind == 'broadcast_milestone':
+                    model.record_broadcast_milestone(event['uid'], event['code'], model.current_round, event['args'])
                 if kind == 'boss_ratio':
                     self.boss_events['ratio'] += 1
                     boss_round, inferred = self._boss_data_context(conn, allow_gap_infer=True)

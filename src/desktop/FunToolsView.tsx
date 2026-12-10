@@ -32,6 +32,7 @@ import { resolveOperatorAvatars } from '../data/prtsAvatars';
 import { normalizeOperatorName } from './covenantBonds';
 import { DesktopDialog } from './DesktopDialog';
 import { StorageManagerPanel } from './StorageManagerPanel';
+import { TacticalEventSfxPanel } from './TacticalEventSfxPanel';
 import {
   BOSS_TOP1_HOLD_OPTIONS,
   OPERATOR_SLOT_METAS,
@@ -500,9 +501,14 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
                       {radio.activeSourceBadge}
                     </span>
                   )}
-                  {radio.isDucking && (
+                  {radio.isAllyKoDucking && (
                     <span className="d-radio-duck-chip">
                       闪避压音 25%
+                    </span>
+                  )}
+                  {!radio.isAllyKoDucking && radio.isSfxDucking && (
+                    <span className="d-radio-duck-chip">
+                      提示压音 50%
                     </span>
                   )}
                   {radio.previewTarget && (
@@ -610,7 +616,7 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
               onClick={() => setRadioSubTab('phase')}
             >
               <span className="d-radio-subtab-title">01 阶段底曲</span>
-              <span className="d-radio-subtab-pill">01~04 + E1/E2</span>
+              <span className="d-radio-subtab-pill">01~04 + 事件音</span>
             </button>
             <button
               type="button"
@@ -733,11 +739,11 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
                   );
                   const isPreviewing = radio.previewTarget?.kind === 'event' && radio.previewTarget.id === meta.id;
                   const isLiveActive = (meta.id === 'selfKo' && radio.activeEventSlot === 'selfKo' && radio.isPlaying)
-                    || (meta.id === 'allyKo' && radio.isDucking)
+                    || (meta.id === 'allyKo' && radio.isAllyKoDucking)
                     || (isPreviewing && radio.isPlaying);
                   const liveBadgeText = isPreviewing
                     ? '试听中'
-                    : meta.id === 'allyKo' && radio.isDucking
+                    : meta.id === 'allyKo' && radio.isAllyKoDucking
                       ? '闪避提示'
                       : '播放中';
                   const dragKey = `event:${meta.id}`;
@@ -832,6 +838,8 @@ export const FunToolsView = React.memo(function FunToolsView({ visible, radio }:
                   );
                 })}
               </section>
+
+              <TacticalEventSfxPanel controller={radio.eventSfx} hasBgm />
 
               <p className="d-radio-foot-note">
                 外置对局阶段联动播放器，不修改任何游戏文件 · 支持直接将 MP3 / WAV / OGG / FLAC 拖入任意槽位

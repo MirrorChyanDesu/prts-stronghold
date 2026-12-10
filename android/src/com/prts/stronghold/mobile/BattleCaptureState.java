@@ -437,6 +437,7 @@ final class BattleCaptureState {
     private static int matchSerial = 0;
     private static int lastMatchSerial = 0;
 
+    private static final List<JSONObject> broadcastMilestones = new ArrayList<>();
     private static int currentRound = 0;
     private static String phase = "idle";
     private static int selfSeat = 0;
@@ -774,7 +775,22 @@ final class BattleCaptureState {
         pushToOverlay();
     }
 
+    private static void recordBroadcastMilestone(StrongholdWireDecoder.Event ev) {
+        if (broadcastMilestones.size() >= 24) return;
+        for (JSONObject row : broadcastMilestones) {
+            if (row.optInt("code") == ev.milestoneCode && row.optInt("seat") == ev.seat
+                    && row.optInt("round") == currentRound) return;
+        }
+        try {
+            broadcastMilestones.add(new JSONObject().put("code", ev.milestoneCode).put("seat", ev.seat)
+                .put("round", currentRound).put("args", new JSONArray(ev.milestoneArgs)));
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static void clearMatch() {
+        broadcastMilestones.clear();
         clearProtocolState();
         matchSerial = 0;
         currentRound = 0;
@@ -981,6 +997,8 @@ final class BattleCaptureState {
             if (currentRound >= 1 && currentRound <= 15 && ev.seat >= 1 && ev.seat <= 4) {
                 captureRoundSeatSnapshot(currentRound, ev.seat);
             }
+        } else if ("broadcast_milestone".equals(ev.kind)) {
+            recordBroadcastMilestone(ev);
         } else if ("boss_ratio".equals(ev.kind)) {
             for (Map.Entry<Integer, Integer> e : ev.bossMilestonePctBySeat.entrySet())
                 bossMilestonePctBySeat.merge(e.getKey(), e.getValue(), Math::max);
@@ -2496,6 +2514,7 @@ final class BattleCaptureState {
             obj.put("player_game_states", seatValues(playerGameStates));
             obj.put("player_conn_states", seatValues(playerConnStates));
             obj.put("prep_force_end_ts", prepForceEndTs > 0 ? prepForceEndTs : JSONObject.NULL);
+            obj.put("broadcast_milestones", new JSONArray(broadcastMilestones));
             obj.put("prep_pace", paceJson());
             writeStacks(obj);
             obj.put("prep_reminders", reminderJson());

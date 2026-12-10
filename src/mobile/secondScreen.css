@@ -2787,3 +2787,63 @@ html[data-theme] .ms-seat-item[data-prep-solo="true"],
   background: var(--rp-track-bg, #080b12);
   color: var(--d-muted, #9eb0c7);
 }
+
+/* Wireless Second Screen Deck-Pool Empty / Scarce Alert Strip (Prep Only, Silent When Healthy) */
+.ms-pool-alert-strip {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--partial, #ff9500) 58%, var(--rp-card-border, #222e42));
+  border-left: 3px solid var(--partial, #ff9500);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--partial, #ff9500) 12%, var(--rp-card-inner, #0c1019));
+  color: var(--rp-text, #eef2f7);
+}
+
+.ms-pool-alert-strip.is-empty {
+  border-color: color-mix(in srgb, var(--breached, #ff4d4f) 62%, var(--rp-card-border, #222e42));
+  border-left-color: var(--breached, #ff4d4f);
+  background: color-mix(in srgb, var(--breached, #ff4d4f) 14%, var(--rp-card-inner, #0c1019));
+}
+
+.ms-pool-alert-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ms-pool-alert-tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--partial, #ff9500) 64%, var(--rp-card-border, #222e42));
+  background: color-mix(in srgb, var(--partial, #ff9500) 18%, var(--rp-card-inner, #0c1019));
+  color: var(--partial, #ff9500);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ms-pool-alert-row.is-empty .ms-pool-alert-tag {
+  border-color: color-mix(in srgb, var(--breached, #ff4d4f) 68%, var(--rp-card-border, #222e42));
+  background: color-mix(in srgb, var(--breached, #ff4d4f) 20%, var(--rp-card-inner, #0c1019));
+  color: var(--breached, #ff4d4f);
+}
+
+.ms-pool-alert-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 650;
+  color: var(--rp-text, #eef2f7);
+  overflow-wrap: anywhere;
+}
+
+.ms-pool-alert-more {
+  color: var(--d-muted, #9eb0c7);
+  font-size: 10.5px;
+  font-weight: 600;
+}

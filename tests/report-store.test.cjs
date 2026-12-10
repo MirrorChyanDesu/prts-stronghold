@@ -37,15 +37,61 @@ function sampleRecord(match, seenAt, roundsCount = 4) {
   };
 }
 
-test('report-store IPC gates all six operations before accessing reports, shell or dialogs', async (t) => {
+test('career ledger survives full report rotation and restart', (t) => {
+  const env = makeTempEnv(t);
+  const store = createReportStore(env);
+  const entries = [];
+  for (let i = 1; i <= 105; i++) {
+    store.saveRecord(sampleRecord(i, i));
+    entries.push({ matchKey: String(i), endedAt: i });
+  }
+  store.upsertCareerEntries(entries);
+  store.saveRecord(sampleRecord(106, 106));
+  const fresh = createReportStore(env);
+  assert.equal(fresh.loadRecords().records.length, 100);
+  assert.deepEqual(fresh.loadCareerLedger().entries, entries.reverse());
+});
+
+test('career upserts replace duplicate keys, sanitize entries and tolerate corrupted JSON', async (t) => {
+  const env = makeTempEnv(t);
+  const store = createReportStore(env);
+  await Promise.all([
+    store.upsertCareerEntriesAsync([{ matchKey: 'a', endedAt: 1 }, { matchKey: 'b', endedAt: 2 }]),
+    store.upsertCareerEntriesAsync([JSON.parse('{"matchKey":"a","endedAt":4,"rows":[{"__proto__":{},"prototype":1,"constructor":2,"score":3}]}'),
+      { matchKey: ' ' }, { matchKey: 'x', data: '界'.repeat(6000) }]),
+  ]);
+  assert.deepEqual((await store.loadCareerLedgerAsync()).entries, [
+    { matchKey: 'a', endedAt: 4, rows: [{ score: 3 }] }, { matchKey: 'b', endedAt: 2 },
+  ]);
+  fs.writeFileSync(path.join(env.defaultDir, 'career-ledger.json'), '{');
+  assert.deepEqual(store.loadCareerLedger().entries, []);
+});
+
+test('async directory migration merges career ledgers and keeps both files on reset', async (t) => {
+  const env = makeTempEnv(t);
+  const store = createReportStore(env);
+  store.setCustomDirectory(env.customDir, { migrate: false });
+  store.upsertCareerEntries([{ matchKey: 'destination', endedAt: 1 }, { matchKey: 'both', endedAt: 2 }]);
+  store.resetDirectory();
+  store.upsertCareerEntries([{ matchKey: 'source', endedAt: 3 }, { matchKey: 'both', endedAt: 4 }]);
+  await store.setCustomDirectoryAsync(env.customDir);
+  const entries = store.loadCareerLedger().entries;
+  assert.deepEqual(entries.map(e => e.endedAt), [4, 3, 1]);
+  await store.resetDirectoryAsync();
+  assert.equal(store.loadCareerLedger().entries.length, 2);
+  await store.setCustomDirectoryAsync(env.customDir, { migrate: false });
+  assert.deepEqual(store.loadCareerLedger().entries, entries);
+});
+
+test('report-store IPC gates operations before accessing reports, shell or dialogs', async (t) => {
   const { userDataDir, defaultDir, customDir } = makeTempEnv(t);
   const handlers = new Map();
   const opened = [];
   let choices = 0;
   const trusted = {};
-  installReportStore({
+  const installed = installReportStore({
     app: { getPath: () => userDataDir }, defaultDirOverride: defaultDir,
-    ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) },
     isTrustedSender: event => event === trusted,
     shell: { openPath: async dir => { opened.push(dir); return ''; } },
     dialog: { showOpenDialog: async () => { choices++; return { filePaths: [customDir] }; } },
@@ -53,6 +99,18 @@ test('report-store IPC gates all six operations before accessing reports, shell 
   const call = (name, event, ...args) => handlers.get('report-store-' + name)(event, ...args);
   const record = sampleRecord(1, 1732780100000);
   const denied = { ok: false, error: 'untrusted' };
+  const entries = [{ matchKey: 'one', endedAt: 1 }];
+  assert.deepEqual(call('career-upsert', {}, entries), denied);
+  assert.deepEqual(call('career-upsert', trusted, entries), { ok: true, count: 1, dir: defaultDir });
+  assert.equal(call('career-load', {}), null);
+  assert.deepEqual(call('career-clear', {}), denied);
+  assert.deepEqual(call('career-load', trusted), { dir: defaultDir, entries });
+  assert.deepEqual(call('career-clear', trusted), { ok: true, dir: defaultDir });
+  assert.deepEqual(call('career-load', trusted).entries, []);
+  t.after(() => {
+    installed.dispose();
+    assert.equal(handlers.size, 0);
+  });
   assert.deepEqual(call('save', {}, record), denied);
   assert.equal(call('load', trusted).records.length, 0);
   const { storageId } = call('save', trusted, record);

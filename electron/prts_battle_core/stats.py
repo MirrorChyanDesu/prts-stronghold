@@ -298,6 +298,7 @@ class MatchStats:
         self.players = {}
         self.rounds = {}
         self.current_round = 0
+        self.broadcast_milestones: list[dict] = []
         self.spawn_plan = {}
         self.hp = {}
         self.streaks: dict[int, int] = {}
@@ -839,6 +840,8 @@ class MatchStats:
 
     def merge_reconnect(self, observed: 'MatchStats') -> None:
         """同一局的新连接可能先收到结算，随后才收到能确认对局身份的场景。"""
+        for row in observed.broadcast_milestones:
+            self.record_broadcast_milestone(row['seat'], row['code'], row['round'], tuple(row['args']))
         self.set_players(observed.players)
         self.streaks.update(observed.streaks)
         self.shop_levels.update(observed.shop_levels)
@@ -1272,6 +1275,14 @@ class MatchStats:
         if hp > 0:
             self.observed_boss_rounds.add(round_number)
             self.rounds.setdefault(round_number, RoundStats()).boss_hp = hp
+
+    def record_broadcast_milestone(self, uid: int, code: int, round_number: int, args: tuple[str, ...] = ()) -> None:
+        if len(self.broadcast_milestones) >= 24:
+            return
+        if any((row['code'], row['seat'], row['round']) == (code, uid, round_number)
+               for row in self.broadcast_milestones):
+            return
+        self.broadcast_milestones.append({'code': code, 'seat': uid, 'round': round_number, 'args': list(args)})
 
     def set_boss_ratio(self, round_number: int, uid: int, ratio: float, *, inferred: bool = False) -> None:
         if self.is_boss_round(round_number):
@@ -2238,6 +2249,7 @@ class MatchStats:
             "player_game_states": {str(s): v for s, v in self.player_game_states.items()},
             "player_conn_states": {str(s): v for s, v in self.player_conn_states.items()},
             "prep_force_end_ts": self.prep_force_end_ts,
+            "broadcast_milestones": list(self.broadcast_milestones),
             "prep_pace": self.pace_snapshot(),
             "prep_reminders": self.reminders.get(self_seat),
             "seat_bond_stacks": stacks,

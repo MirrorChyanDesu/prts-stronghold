@@ -16,6 +16,7 @@ import {
 import type { LaneMetric } from './battleRoundOutcome';
 import { isArchivedBattleReport, type HudScale } from './battleReports';
 import { isNonOperatorEnvRow, isSoloMode, type CombatTelemetrySnapshot, type EnemyPoolTelemetry } from './combatTelemetry';
+import type { DeckPoolAlertItem } from './deckPoolAlerts';
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { getActiveSeasonCatalog } from '../data/seasonCatalog';
 import { ALL_CORE_COVENANT_NAMES, type MetaCompGuide } from '../data/strongholdData';
@@ -408,7 +409,8 @@ export function buildHudMiniSummary({
   leakData,
   leakCumulative,
   leakSelectedRound,
-  trackedOps,
+  trackedOps = [],
+  poolAlerts,
   nextWave,
 }: {
   hasReport: boolean;
@@ -430,7 +432,8 @@ export function buildHudMiniSummary({
   leakData: ReturnType<typeof buildHudLeakData>;
   leakCumulative: boolean;
   leakSelectedRound: number;
-  trackedOps: HudMiniTrackedOp[];
+  trackedOps?: HudMiniTrackedOp[];
+  poolAlerts?: DeckPoolAlertItem[];
   nextWave?: HudMiniNextWave | null;
 }): HudMiniSummary {
   if (!hasReport) {
@@ -633,7 +636,7 @@ export function buildHudMiniSummary({
     };
   }
 
-  // 3. 常规情报阶段（回合/本数 + 生命 + 关键牌池余量/池空告警 + 下波出怪）
+  // 3. 常规情报阶段（回合/本数 + 生命 + 库空/告急告警[充裕静默] + 下波出怪）
   const stageBadge = soloMode
     ? `SOLO·R${String(roundNo).padStart(2, '0')}`
     : `R${String(roundNo).padStart(2, '0')}${liveShopLevel ? `·${liveShopLevel}本` : ''}`;
@@ -641,21 +644,24 @@ export function buildHudMiniSummary({
     { key: 'round', value: stageBadge, tone: 'brand' },
   ];
 
-  const emptyOp = trackedOps.find(op => op.remaining === 0);
-  if (emptyOp) {
+  const primaryPoolAlert = poolAlerts && poolAlerts.length > 0 ? poolAlerts[0] : null;
+  const fallbackAlertOp = poolAlerts === undefined
+    ? (trackedOps.find(op => op.remaining === 0) ?? trackedOps.find(op => op.remaining === 1))
+    : undefined;
+
+  if (primaryPoolAlert) {
     segments.push({
       key: 'pool',
-      prefix: '池空',
-      value: emptyOp.name,
-      tone: 'danger',
+      value: primaryPoolAlert.ribbonLabel,
+      tone: primaryPoolAlert.severity === 'empty' ? 'danger' : 'gold',
     });
-  } else if (trackedOps.length > 0) {
-    const primary = trackedOps[0];
+  } else if (fallbackAlertOp) {
     segments.push({
       key: 'pool',
-      value: `${primary.name} 余${primary.remaining}`,
-      suffix: primary.oddsText ? `(${primary.oddsText})` : undefined,
-      tone: 'gold',
+      value: fallbackAlertOp.remaining === 0
+        ? `✕ ${fallbackAlertOp.name} 库空`
+        : `⚠ ${fallbackAlertOp.name} 告急(余1${fallbackAlertOp.oddsText ? ` · ${fallbackAlertOp.oddsText}` : ''})`,
+      tone: fallbackAlertOp.remaining === 0 ? 'danger' : 'gold',
     });
   } else if (compTitle?.trim()) {
     segments.push({
@@ -682,15 +688,6 @@ export function buildHudMiniSummary({
       prefix: `R${String(nextWave.round).padStart(2, '0')}`,
       value: lead.count ? `${lead.name}×${lead.count}` : lead.name,
       tone: isBossEnemy ? 'danger' : 'muted',
-      shrink: true,
-    });
-  } else if (trackedOps.length > 1) {
-    const second = trackedOps[1];
-    segments.push({
-      key: 'pool2',
-      value: `${second.name} 余${second.remaining}`,
-      suffix: second.oddsText ? `(${second.oddsText})` : undefined,
-      tone: 'muted',
       shrink: true,
     });
   }

@@ -52,6 +52,9 @@ import {
   useOverlayInputFocus,
 } from './MobileLanPanel';
 import { readBattleReport, type BattleReport } from '../desktop/battleReportData';
+import { CareerArchiveView } from '../desktop/CareerArchiveView';
+import { extractCareerEntryFromMobileCapture } from '../desktop/careerLedger';
+import { useCareerLedger } from '../desktop/useCareerLedger';
 import { computeMobilePrepReadyState } from '../desktop/hudTelemetryViewModel';
 import {
   MobileBossRankCard,
@@ -100,6 +103,7 @@ import { applyDesktopTheme, getTerminalThemeMeta, nextTerminalTheme, readDesktop
 import { applyFontScale, FONT_SCALES, readFontScale, subscribeFontScale, type FontScaleId } from '../shared/fontScale';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import './mobile.css';
+import '../desktop/careerArchive.css';
 import { MobileHotUpdateControl, type MobileHotUpdateSummary } from './MobileHotUpdateControl';
 import './telemetryMobile.css';
 import './mobileClosureTheme.css';
@@ -390,6 +394,7 @@ export default function MobileApp() {
   const [correcting, setCorrecting] = useState(false);
   const [reportCum, setReportCum] = useState(true);
   const [reportRound, setReportRound] = useState(1);
+  const [reportSubTab, setReportSubTab] = useState<'match' | 'career'>('match');
   const [visitedSteps, setVisitedSteps] = useState<ReadonlySet<MobileStep>>(
     () => new Set<MobileStep>([session.step]),
   );
@@ -837,6 +842,36 @@ export default function MobileApp() {
   const lanSync = useMobileLanSync(handleLanSync);
   const lanHost = useMobileLanHost();
   const captureSync = useMobileCaptureSync(handleCaptureSync);
+  const careerLedger = useCareerLedger();
+  const captureCareerAnchorRef = useRef<{ serial: number; startedAt: number }>({ serial: -1, startedAt: 0 });
+  const lastCareerSigRef = useRef<string>('');
+  const currentCaptureMatchKey = useMemo(() => {
+    const cap = captureSync.capture;
+    if (!cap) return null;
+    if (captureCareerAnchorRef.current.serial !== cap.matchSerial || captureCareerAnchorRef.current.startedAt === 0) {
+      captureCareerAnchorRef.current = {
+        serial: cap.matchSerial,
+        startedAt: cap.updatedAt > 0 ? cap.updatedAt : Date.now(),
+      };
+    }
+    const entry = extractCareerEntryFromMobileCapture(cap, captureCareerAnchorRef.current.startedAt);
+    return entry?.matchKey ?? null;
+  }, [captureSync.capture]);
+  useEffect(() => {
+    const cap = captureSync.capture;
+    if (!cap) return;
+    const anchor = captureCareerAnchorRef.current.startedAt || cap.updatedAt || Date.now();
+    const entry = extractCareerEntryFromMobileCapture(cap, anchor);
+    if (!entry) return;
+    const sig = JSON.stringify(entry);
+    if (sig === lastCareerSigRef.current) return;
+    lastCareerSigRef.current = sig;
+    void careerLedger.upsertEntries([entry]);
+  }, [captureSync.capture, careerLedger.upsertEntries]);
+  const availableMobileReportIds = useMemo(
+    () => (currentCaptureMatchKey ? new Set([currentCaptureMatchKey]) : new Set<string>()),
+    [currentCaptureMatchKey],
+  );
   const lastLanOpsSeqRef = useRef<number>(0);
   useEffect(() => {
     const payload = lanSync.lan?.status === 'connected' ? lanSync.lan.payload : null;
@@ -1897,6 +1932,41 @@ export default function MobileApp() {
 
       {visitedSteps.has('report') && (
         <div className="m-step-panel" hidden={session.step !== 'report'}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="d-report-domain-switch is-mobile" role="tablist" aria-label="战报视图切换">
+              <div className="d-report-domain-tabs">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={reportSubTab === 'match'}
+                  className={reportSubTab === 'match' ? 'is-active' : undefined}
+                  onClick={() => setReportSubTab('match')}
+                >
+                  单局战报
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={reportSubTab === 'career'}
+                  className={reportSubTab === 'career' ? 'is-active' : undefined}
+                  onClick={() => setReportSubTab('career')}
+                >
+                  生涯档案
+                  {careerLedger.activeCount > 0 && <i>{careerLedger.activeCount}</i>}
+                </button>
+              </div>
+            </div>
+            {reportSubTab === 'career' && (
+              <CareerArchiveView
+                compact
+                entries={careerLedger.entries}
+                loading={careerLedger.loading}
+                backfillCount={careerLedger.backfillCount}
+                availableReportIds={availableMobileReportIds}
+                onJumpToReport={() => setReportSubTab('match')}
+              />
+            )}
+            <div hidden={reportSubTab !== 'match'}>
           {(() => {
         const cap = captureSync.capture;
         const capRound = Math.max(1, Math.min(15, cap?.round || round || 1));
@@ -2052,6 +2122,8 @@ export default function MobileApp() {
           </div>
         );
       })()}
+            </div>
+          </div>
         </div>
       )}
       {visitedSteps.has('library') && (

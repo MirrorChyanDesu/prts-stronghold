@@ -181,7 +181,7 @@ def collect_reports(results, stopped: Event, status, *, inspector: PcBattleInspe
                     banned_units_sig, tuple(sorted(model.shop_levels.items())), tuple(sorted(model.streaks.items())),
                     len(active.realtime_self_escapes) if active else 0,
                     len(active.realtime_help_escapes) if active else 0, bool(active and active.boss_ended),
-                    tuple(sorted(model.defeated_boss_rounds)),
+                    tuple(sorted(model.defeated_boss_rounds)), len(model.broadcast_milestones),
                     analyzer.report_events[311], analyzer.report_events[313],
                     len(model.squads), len(model.seat_loadouts), model.loadout_revision, tuple(sorted(model.player_game_states.items())),
                     tuple(sorted(model.player_conn_states.items())), model.prep_force_end_ts,

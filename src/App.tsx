@@ -2,6 +2,7 @@
 import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, ChevronDown, Crosshair, Download, MessageSquareWarning, PanelRight, Pin, Settings2, Smartphone, Unlock, User } from 'lucide-react';
 import { PRODUCT_BRAND } from './brand/productBrand';
+import { WindowTitleBarControls } from './desktop/WindowTitleBarControls';
 import {
   META_COMPS,
   OperatorPlacement,
@@ -74,6 +75,7 @@ import { useReportPersistence } from './desktop/useReportPersistence';
 import { getLanSyncMenuPresentation, LanSyncDialog } from './desktop/LanSyncDialog';
 import { buildSlimCompSnapshot } from './mobile/webCompanionModel';
 import { ShopTargetModal } from './desktop/ShopTargetModal';
+import { buildDeckMatchKey, readPersistedWishlist } from './desktop/deckWishlistStorage';
 import { extractCanonicalEquipNamesFromTexts } from './desktop/shopTargetStore';
 import { buildHudCompanionOverlayData } from './desktop/hudTelemetryViewModel';
 import { useShopOverlayController } from './desktop/useShopOverlayController';
@@ -796,11 +798,6 @@ export default function App() {
     setGuideStage(nextStage);
   }, []);
 
-  const tacticalRadio = useTacticalRadio({
-    report: records.live?.report ?? null,
-    banSync,
-  });
-
   const prevLiveRoundRef = useRef<number | null>(null);
   const roundFollowRef = useRef({ currentRound, autoFollowRound });
   roundFollowRef.current = { currentRound, autoFollowRound };
@@ -1143,6 +1140,61 @@ export default function App() {
     return suggestedOperatorNames;
   }, [guideStage, hasShopOverlayUi, shopOverlay.resolvedTargets, suggestedOperatorNames]);
 
+  const lanPoolTargets = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const push = (raw?: string | null) => {
+      const clean = typeof raw === 'string' ? raw.trim() : '';
+      if (!clean || seen.has(clean) || out.length >= 24) return;
+      seen.add(clean);
+      out.push(clean);
+    };
+    for (const target of shopOverlay.resolvedTargets) {
+      if (target.kind === 'operator') push(target.id || target.name);
+    }
+    const wlMatchKey = buildDeckMatchKey(liveReportWithNames);
+    if (wlMatchKey !== 'none') {
+      for (const charId of readPersistedWishlist(wlMatchKey, true).chars) {
+        push(charId);
+      }
+    }
+    if (guideStage === 'detail') {
+      for (const name of hudSuggestedOperators) push(name);
+    }
+    for (const target of shopOverlay.resolvedTargets) {
+      if (target.kind === 'operator' && target.name) push(target.name);
+    }
+    return out;
+  }, [guideStage, hudSuggestedOperators, liveReportWithNames, shopOverlay.resolvedTargets]);
+
+  const radioPoolTargetKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const target of shopOverlay.resolvedTargets) {
+      if (target.kind !== 'operator') continue;
+      if (target.id) keys.add(target.id);
+      if (target.name) keys.add(target.name);
+    }
+    const wlMatchKey = buildDeckMatchKey(liveReportWithNames);
+    if (wlMatchKey !== 'none') {
+      for (const charId of readPersistedWishlist(wlMatchKey, true).chars) {
+        if (charId) keys.add(charId);
+      }
+    }
+    if (guideStage === 'detail') {
+      for (const name of hudSuggestedOperators) {
+        if (name) keys.add(name);
+      }
+    }
+    return keys;
+  }, [guideStage, hudSuggestedOperators, liveReportWithNames, shopOverlay.resolvedTargets]);
+
+  const tacticalRadio = useTacticalRadio({
+    report: liveReportWithNames,
+    banSync,
+    poolTargetKeys: radioPoolTargetKeys,
+    isLiveReport: isLiveMatch,
+  });
+
   const lastHudGuideSigRef = useRef('');
   const lastLanGuideSigRef = useRef('');
   const hudIsOpen = Boolean(hudState?.open);
@@ -1191,6 +1243,7 @@ export default function App() {
         extra: {
           theme: desktopTheme,
           ...(hasChosenComp ? { activeComp: buildSlimCompSnapshot(activeComp) } : {}),
+          poolTargets: lanPoolTargets,
         },
       };
       const lanSig = JSON.stringify(lanPayload);
@@ -1199,7 +1252,7 @@ export default function App() {
         void desktopAPI.lanSync.syncGuide(lanPayload)?.catch(() => {});
       }
     }
-  }, [activeComp, banState.bannedCovenants, banState.bannedOperators, currentRound, desktopTheme, guideStage, hudIsOpen, hudSuggestedOperators, lanIsEnabled, selectedCompId]);
+  }, [activeComp, banState.bannedCovenants, banState.bannedOperators, currentRound, desktopTheme, guideStage, hudIsOpen, hudSuggestedOperators, lanIsEnabled, lanPoolTargets, selectedCompId]);
 
   const lastCompanionSigRef = useRef('');
   useEffect(() => {
@@ -1697,6 +1750,7 @@ export default function App() {
               </div>
             )}
           </div>
+          <WindowTitleBarControls />
         </div>
       </header>
 

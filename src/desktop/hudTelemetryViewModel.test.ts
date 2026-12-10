@@ -151,7 +151,23 @@ test('buildHudMiniSummary covers Boss, Leak, Intel, and Idle stages with priorit
   });
   assert.equal(boss20m.segments.find(s => s.key === 'total')?.value, '2,007.5万');
 
-  // 3. Intel stage with empty-pool alert and next wave
+  // 3. Intel stage with empty/scarce poolAlerts and strict silence when healthy
+  const emptyPoolAlert = {
+    charId: 'char_4046_ebnhlz',
+    name: '黑键',
+    tier: 6,
+    severity: 'empty' as const,
+    remaining: 0,
+    totalCopies: 5,
+    perRollProb: 0,
+    fiveRollProb: 0,
+    expectedRolls: null,
+    selfOwned: 2,
+    peers: [],
+    reason: 'chase-gold' as const,
+    ribbonLabel: '✕ 黑键 库空(0/5)',
+    detailLabel: '黑键 公共池已空 (0/5) · 建议停 D',
+  };
   const intel = buildHudMiniSummary({
     hasReport: true,
     effectiveTab: 'intel',
@@ -169,14 +185,76 @@ test('buildHudMiniSummary covers Boss, Leak, Intel, and Idle stages with priorit
     leakCumulative: true,
     leakSelectedRound: 4,
     trackedOps: [{ name: '黑键', remaining: 0, oddsText: '0%' }],
+    poolAlerts: [emptyPoolAlert],
     nextWave: { round: 5, enemies: [{ name: '控潮术师', count: 2 }] },
   });
   assert.equal(intel.stage, 'intel');
   assert.equal(intel.segments[0].value, 'R04·3本');
-  assert.equal(intel.segments[1].prefix, '池空');
-  assert.equal(intel.segments[1].value, '黑键');
+  assert.equal(intel.segments[1].key, 'pool');
+  assert.equal(intel.segments[1].tone, 'danger');
+  assert.equal(intel.segments[1].value, '✕ 黑键 库空(0/5)');
   assert.equal(intel.segments[2].value, '♥20');
   assert.equal(intel.segments[3].value, '控潮术师×2');
+
+  const intelScarce = buildHudMiniSummary({
+    hasReport: true,
+    effectiveTab: 'intel',
+    isBossContext: false,
+    soloMode: false,
+    isLiteBrand: false,
+    roundNo: 6,
+    liveShopLevel: 6,
+    selfSeat: 1,
+    selfHp: 18,
+    bossRoundNo: 14,
+    bossElapsedSec: null,
+    bossTeamData: emptyBoss,
+    leakData: emptyLeak,
+    leakCumulative: true,
+    leakSelectedRound: 6,
+    trackedOps: [],
+    poolAlerts: [{
+      ...emptyPoolAlert,
+      name: '维什戴尔',
+      severity: 'scarce',
+      remaining: 1,
+      ribbonLabel: '⚠ 维什戴尔 告急(余1/5 · 7.4%)',
+      detailLabel: '维什戴尔 牌池告急 (余1/5 · 单刷 7.4% / 5刷 31.9%) · 注意防抢完',
+    }],
+  });
+  assert.equal(intelScarce.segments[1].key, 'pool');
+  assert.equal(intelScarce.segments[1].tone, 'gold');
+  assert.equal(intelScarce.segments[1].value, '⚠ 维什戴尔 告急(余1/5 · 7.4%)');
+
+  // Healthy pool (remaining >= 2, poolAlerts = []) must NOT emit any 余N pool segment
+  const intelHealthy = buildHudMiniSummary({
+    hasReport: true,
+    effectiveTab: 'intel',
+    isBossContext: false,
+    soloMode: false,
+    isLiteBrand: false,
+    roundNo: 5,
+    liveShopLevel: 4,
+    selfSeat: 1,
+    selfHp: 22,
+    compTitle: '森蚺沙砾机',
+    bossRoundNo: 14,
+    bossElapsedSec: null,
+    bossTeamData: emptyBoss,
+    leakData: emptyLeak,
+    leakCumulative: true,
+    leakSelectedRound: 5,
+    trackedOps: [
+      { name: '砾', remaining: 8, oddsText: '24.0%' },
+      { name: '森蚺', remaining: 5, oddsText: '12.0%' },
+    ],
+    poolAlerts: [],
+    nextWave: null,
+  });
+  assert.equal(intelHealthy.segments.some(s => s.key === 'pool' || s.key === 'pool2'), false);
+  assert.equal(intelHealthy.segments.some(s => s.value.includes('余')), false);
+  assert.equal(intelHealthy.segments[1].key, 'comp');
+  assert.equal(intelHealthy.segments[1].value, '森蚺沙砾机');
 
   // 4. Leak stage with active escapes
   const leak = buildHudMiniSummary({
@@ -2765,4 +2843,108 @@ test('HudStripApp v2 renders 3-waiting-1 ribbon chip, prep reminder bar, and sta
   assert.match(globalLockedHtml, /目标盟约：/);
   assert.match(globalLockedHtml, /阶段运营：/);
   assert.match(globalLockedHtml, /全局思路：/);
+});
+
+test('HudStripApp v2 renders deck-pool alert chip & bar only in prep when empty/scarce, stays completely silent when healthy, and exits on combat', async () => {
+  const { default: HudStripApp } = await import('./HudStripApp');
+
+  const makePoolReport = (phase: string, operators: Array<Record<string, unknown>>) => ({
+    capture: { match: 890, round: 8, self: 1, phase },
+    battle_config: { mode_id: 'mode_multi_abyss' },
+    players: { 1: '本机', 2: '队友甲', 3: '队友乙' },
+    hp: { 1: 22, 2: 20, 3: 18 },
+    rounds: { 8: { phase } },
+    lineups: {
+      1: {
+        round: 8,
+        shop_level: 6,
+        deployed: [
+          { inst_id: 1, chess_id: 'c1', char_id: 'char_4046_ebnhlz', name: '黑键', tier: 6, is_golden: false },
+          { inst_id: 2, chess_id: 'c2', char_id: 'char_4046_ebnhlz', name: '黑键', tier: 6, is_golden: false },
+        ],
+        bench: [],
+        equips: [],
+        shop_goods: [],
+        squad: [],
+      },
+    },
+    deck_pool: {
+      mode_id: 'mode_multi_abyss',
+      is_single: false,
+      operators,
+      equips: [],
+    },
+  });
+
+  const makePreview = (report: Record<string, unknown>, suggestedOperators: string[] = ['维什戴尔', '仇白', '艾丽妮']) => ({
+    open: true,
+    locked: false,
+    dock: 'center' as const,
+    leftMode: 'auto' as const,
+    shortcut: '',
+    shortcutAvailable: false,
+    status: 'listening' as const,
+    report,
+    guide: { round: 8, compTitle: '', paceTip: '', suggestedOperators },
+  });
+
+  // 1. Healthy pool (remaining >= 2) -> ZERO chip & bar DOM in both collapsed and expanded HUD
+  const healthyReport = makePoolReport('prep', [
+    { char_id: 'char_4046_ebnhlz', name: '黑键', tier: 6, bonds: [], total_copies: 5, taken_total: 2, remaining: 3, taken_by: { 1: 2 }, in_shop_seats: [] },
+    { char_id: 'char_1035_wisdel', name: '维什戴尔', tier: 6, bonds: [], total_copies: 5, taken_total: 3, remaining: 2, taken_by: { 2: 3 }, in_shop_seats: [] },
+  ]);
+  const healthyFolded = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: makePreview(healthyReport),
+    ribbonV2: true,
+    initialExpanded: false,
+  }));
+  const healthyExpanded = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: makePreview(healthyReport),
+    ribbonV2: true,
+    initialExpanded: true,
+  }));
+  assert.doesNotMatch(healthyFolded, /hud-v2-pool-alert-chip|hud-v2-pool-alert-bar|库空|告急/);
+  assert.doesNotMatch(healthyExpanded, /hud-v2-pool-alert-chip|hud-v2-pool-alert-bar|库空|告急/);
+
+  // 2. Empty + Scarce in prep -> ribbon chip + expanded bar (capped at 2 detail rows + overflow badge)
+  const alertReport = makePoolReport('prep', [
+    { char_id: 'char_4046_ebnhlz', name: '黑键', tier: 6, bonds: [], total_copies: 5, taken_total: 5, remaining: 0, taken_by: { 1: 2, 2: 3 }, in_shop_seats: [] },
+    { char_id: 'char_1035_wisdel', name: '维什戴尔', tier: 6, bonds: [], total_copies: 5, taken_total: 4, remaining: 1, taken_by: { 3: 4 }, in_shop_seats: [] },
+    { char_id: 'char_4009_irene', name: '艾丽妮', tier: 5, bonds: [], total_copies: 8, taken_total: 7, remaining: 1, taken_by: { 2: 7 }, in_shop_seats: [] },
+  ]);
+  const alertFolded = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: makePreview(alertReport),
+    ribbonV2: true,
+    initialExpanded: false,
+  }));
+  assert.match(alertFolded, /data-testid="hud-v2-pool-alert-chip"/);
+  assert.match(alertFolded, /✕ 黑键 库空\(0\/5\)/);
+  assert.match(alertFolded, /\+2/);
+  assert.doesNotMatch(alertFolded, /data-testid="hud-v2-pool-alert-bar"/);
+
+  const alertExpanded = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: makePreview(alertReport),
+    ribbonV2: true,
+    initialExpanded: true,
+  }));
+  assert.match(alertExpanded, /data-testid="hud-v2-pool-alert-chip"/);
+  assert.match(alertExpanded, /data-testid="hud-v2-pool-alert-bar"/);
+  const barStart = alertExpanded.indexOf('data-testid="hud-v2-pool-alert-bar"');
+  const barEnd = alertExpanded.indexOf('class="d-hud-v2-subbar"');
+  const barSlice = alertExpanded.slice(barStart, barEnd);
+  assert.match(barSlice, /黑键 公共池已空 \(0\/5\) · 队友持有 队友甲×3 · 建议停 D/);
+  assert.match(barSlice, /维什戴尔 牌池告急 \(余1\/5/);
+  assert.doesNotMatch(barSlice, /艾丽妮 牌池告急/);
+  assert.match(barSlice, /d-hud-v2-pool-alert-more">\+1</);
+
+  // 3. Entering combat clears both chip and bar immediately
+  const combatReport = makePoolReport('combat', [
+    { char_id: 'char_4046_ebnhlz', name: '黑键', tier: 6, bonds: [], total_copies: 5, taken_total: 5, remaining: 0, taken_by: { 1: 2, 2: 3 }, in_shop_seats: [] },
+  ]);
+  const combatExpanded = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: makePreview(combatReport),
+    ribbonV2: true,
+    initialExpanded: true,
+  }));
+  assert.doesNotMatch(combatExpanded, /hud-v2-pool-alert-chip|hud-v2-pool-alert-bar/);
 });

@@ -31,6 +31,9 @@ import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_TH
 import { applyFontScale, FONT_SCALES, readFontScale, subscribeFontScale, type FontScaleId } from '../shared/fontScale';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../shared/escapeStack';
 import type { BattleReport } from '../desktop/battleReportData';
+import { CareerArchiveView } from '../desktop/CareerArchiveView';
+import { extractCareerEntryFromMobileCapture } from '../desktop/careerLedger';
+import { useCareerLedger } from '../desktop/useCareerLedger';
 import { computeMobilePrepReadyState } from '../desktop/hudTelemetryViewModel';
 import {
   buildLanJournalImportPayload,
@@ -55,6 +58,7 @@ import {
 import './telemetryMobile.css';
 import './mobileClosureTheme.css';
 import './mobileTerminalThemes.css';
+import '../desktop/careerArchive.css';
 import { MobileHotUpdateControl, type MobileHotUpdateSummary } from './MobileHotUpdateControl';
 import { isOverlayRuntime } from './RoundSync';
 
@@ -67,9 +71,38 @@ type LiteMobileTab = 'live' | 'waves' | 'report';
 
 export default function TelemetryMobileApp() {
   const { capture, supported, start, stop, restart, poll: pollCapture } = useMobileCaptureSync();
+  const careerLedger = useCareerLedger();
+  const captureCareerAnchorRef = useRef<{ serial: number; startedAt: number }>({ serial: -1, startedAt: 0 });
+  const lastCareerSigRef = useRef<string>('');
+  const currentCaptureMatchKey = useMemo(() => {
+    if (!capture) return null;
+    if (captureCareerAnchorRef.current.serial !== capture.matchSerial || captureCareerAnchorRef.current.startedAt === 0) {
+      captureCareerAnchorRef.current = {
+        serial: capture.matchSerial,
+        startedAt: capture.updatedAt > 0 ? capture.updatedAt : Date.now(),
+      };
+    }
+    const entry = extractCareerEntryFromMobileCapture(capture, captureCareerAnchorRef.current.startedAt);
+    return entry?.matchKey ?? null;
+  }, [capture]);
+  useEffect(() => {
+    if (!capture) return;
+    const anchor = captureCareerAnchorRef.current.startedAt || capture.updatedAt || Date.now();
+    const entry = extractCareerEntryFromMobileCapture(capture, anchor);
+    if (!entry) return;
+    const sig = JSON.stringify(entry);
+    if (sig === lastCareerSigRef.current) return;
+    lastCareerSigRef.current = sig;
+    void careerLedger.upsertEntries([entry]);
+  }, [capture, careerLedger.upsertEntries]);
+  const availableMobileReportIds = useMemo(
+    () => (currentCaptureMatchKey ? new Set([currentCaptureMatchKey]) : new Set<string>()),
+    [currentCaptureMatchKey],
+  );
   const lanSync = useMobileLanSync();
   const overlay = new URLSearchParams(window.location.search).get('overlay') === '1';
   const [tab, setTab] = useState<LiteMobileTab>(() => (window.PRTSCapture ? 'live' : 'report'));
+  const [reportSubTab, setReportSubTab] = useState<'match' | 'career'>('match');
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<LiteMobileTab>>(
     () => new Set<LiteMobileTab>([window.PRTSCapture ? 'live' : 'report']),
   );
@@ -510,6 +543,40 @@ export default function TelemetryMobileApp() {
           onScroll={e => { tabScrollRef.current.report = e.currentTarget.scrollTop; }}
         >
           <div className="mlite-body">
+            <div className="d-report-domain-switch is-mobile" role="tablist" aria-label="战报视图切换">
+              <div className="d-report-domain-tabs">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={reportSubTab === 'match'}
+                  className={reportSubTab === 'match' ? 'is-active' : undefined}
+                  onClick={() => setReportSubTab('match')}
+                >
+                  单局战报
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={reportSubTab === 'career'}
+                  className={reportSubTab === 'career' ? 'is-active' : undefined}
+                  onClick={() => setReportSubTab('career')}
+                >
+                  生涯档案
+                  {careerLedger.activeCount > 0 && <i>{careerLedger.activeCount}</i>}
+                </button>
+              </div>
+            </div>
+            {reportSubTab === 'career' && (
+              <CareerArchiveView
+                compact
+                entries={careerLedger.entries}
+                loading={careerLedger.loading}
+                backfillCount={careerLedger.backfillCount}
+                availableReportIds={availableMobileReportIds}
+                onJumpToReport={() => setReportSubTab('match')}
+              />
+            )}
+            <div hidden={reportSubTab !== 'match'} style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             {rounds.length > 0 ? (
               <section className="mlite-panel" aria-label="本局回合漏兜矩阵">
                 <div className="mlite-panel-head">
@@ -590,6 +657,7 @@ export default function TelemetryMobileApp() {
                 </Suspense>
               </div>
             </details>
+            </div>
           </div>
         </section>
       )}

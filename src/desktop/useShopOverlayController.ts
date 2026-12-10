@@ -8,7 +8,6 @@ import { buildDeckMatchKey, readPersistedWishlist, seedWishlistFromShopTargets }
 import type { GuideFeaturedLoadoutItem } from './compGuideTacticalBrief';
 import {
   buildGameOverlayPayload,
-  DEFAULT_SHOP_OVERLAY_PREFS,
   deriveCompShopTargets,
   getGameOverlayBridge,
   mergeShopTargets,
@@ -106,6 +105,7 @@ function isSameOverlayBridgeUiState(
     && prev.autoTriple === next.autoTriple
     && prev.stopOnGold === next.stopOnGold
     && prev.showSubtag === next.showSubtag
+    && prev.showSubtagProb === next.showSubtagProb
     && prev.suggestUpgrade === next.suggestUpgrade
     && prev.slotOrderMode === next.slotOrderMode
     && prev.calibrationPreview === next.calibrationPreview
@@ -151,9 +151,9 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
         void bridge.updatePrefs({ shortcut: '' }).catch(() => {});
       }
       setBridgeState(prev => (isSameOverlayBridgeUiState(prev, state) ? prev : state));
-      const nextPrefs = normalizeShopOverlayPrefs(state.prefs ?? state, DEFAULT_SHOP_OVERLAY_PREFS);
-      setPrefs(prev => (JSON.stringify(prev) === JSON.stringify(nextPrefs) ? prev : nextPrefs));
       const localPrefs = readLocalShopOverlayPrefs();
+      const nextPrefs = normalizeShopOverlayPrefs(state.prefs ?? state, localPrefs);
+      setPrefs(prev => (JSON.stringify(prev) === JSON.stringify(nextPrefs) ? prev : nextPrefs));
       if (localPrefs.enabled !== nextPrefs.enabled || localPrefs.shortcut !== nextPrefs.shortcut) {
         writeLocalShopOverlayPrefs({ enabled: nextPrefs.enabled, shortcut: nextPrefs.shortcut });
       }
@@ -170,9 +170,11 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
   useEffect(() => {
     return subscribeShopTargets(() => {
       setUserState(readShopTargetUserState());
+      const nextLocal = readLocalShopOverlayPrefs();
       if (!bridge) {
-        const nextLocal = readLocalShopOverlayPrefs();
         setPrefs(prev => (JSON.stringify(prev) === JSON.stringify(nextLocal) ? prev : nextLocal));
+      } else {
+        setPrefs(prev => (prev.showSubtagProb === nextLocal.showSubtagProb ? prev : { ...prev, showSubtagProb: nextLocal.showSubtagProb }));
       }
       setWishTick(t => t + 1);
     });
@@ -364,7 +366,7 @@ export function useShopOverlayController(options: UseShopOverlayControllerOption
         const nextState = await bridge.updatePrefs(patch);
         if (nextState) {
           setBridgeState(prev => (isSameOverlayBridgeUiState(prev, nextState) ? prev : nextState));
-          setPrefs(normalizeShopOverlayPrefs(nextState.prefs ?? nextState, DEFAULT_SHOP_OVERLAY_PREFS));
+          setPrefs(normalizeShopOverlayPrefs(nextState.prefs ?? nextState, readLocalShopOverlayPrefs()));
         }
         return nextState ?? null;
       } catch {
