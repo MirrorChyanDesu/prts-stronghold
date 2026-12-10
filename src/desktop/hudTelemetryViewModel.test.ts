@@ -14,6 +14,10 @@ import { computeFlooredBossHpPct } from './bossAttribution';
 import { readBattleReport } from './battleReportData';
 import {
   HUD_PREP_REMINDERS_STORAGE_KEY,
+  HUD_V2_GUIDE_FONT_DEFAULT_PX,
+  HUD_V2_GUIDE_FONT_MAX_PX,
+  HUD_V2_GUIDE_FONT_MIN_PX,
+  HUD_V2_GUIDE_FONT_STORAGE_KEY,
   HUD_WAVE_ROW_MAX_ITEMS,
   buildHudBossTeamData,
   buildHudCompanionOverlayData,
@@ -21,7 +25,9 @@ import {
   computePrepReadyState,
   computePrepReminders,
   computeSeatWinStreak,
+  normalizeHudV2GuideFontPx,
   readHudPrepRemindersEnabled,
+  readHudV2GuideFontPx,
   resolveWinStreakTier,
   buildHudLeakData,
   buildHudMiniSummary,
@@ -35,7 +41,9 @@ import {
   resolveHudV2BossStageTransition,
   shouldAutoSwitchDpsOnHudV2Expand,
   sortCompanionSeatsToMatchNativeHud,
+  stepHudV2GuideFontPx,
   writeHudPrepRemindersEnabled,
+  writeHudV2GuideFontPx,
 } from './hudTelemetryViewModel';
 
 test('formatHudCnNumber formats 10M+ and 10K+ values cleanly matching HUD compact style', () => {
@@ -3079,4 +3087,93 @@ test('HUD 2.0 prioritizes pool-alert chip when deck alerts concur with 3-waiting
   assert.match(html, /✕ 维什戴尔 库空\(0\/5\)/);
   assert.match(html, /data-testid="hud-v2-prep-solo"[^>]*>3\/4·等3席/);
   assert.match(html, /data-testid="hud-v2-prep-reminders-toggle"[^>]*>⚡×2 ▴/);
+});
+
+test('HUD v2 guide font size helpers clamp cleanly and persist in storage', () => {
+  assert.equal(normalizeHudV2GuideFontPx(null), HUD_V2_GUIDE_FONT_DEFAULT_PX);
+  assert.equal(normalizeHudV2GuideFontPx(''), HUD_V2_GUIDE_FONT_DEFAULT_PX);
+  assert.equal(normalizeHudV2GuideFontPx('invalid'), HUD_V2_GUIDE_FONT_DEFAULT_PX);
+  assert.equal(normalizeHudV2GuideFontPx(7), HUD_V2_GUIDE_FONT_MIN_PX);
+  assert.equal(normalizeHudV2GuideFontPx(22), HUD_V2_GUIDE_FONT_MAX_PX);
+  assert.equal(normalizeHudV2GuideFontPx('14.4'), 14);
+  assert.equal(normalizeHudV2GuideFontPx('14.6'), 15);
+
+  assert.equal(stepHudV2GuideFontPx(12, 1), 13);
+  assert.equal(stepHudV2GuideFontPx(16, 1), 16);
+  assert.equal(stepHudV2GuideFontPx(10, -1), 10);
+  assert.equal(stepHudV2GuideFontPx(12, -2), 10);
+
+  const mem = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => { mem.set(k, v); },
+  };
+  assert.equal(readHudV2GuideFontPx(mockStorage), 12);
+  assert.equal(writeHudV2GuideFontPx(15, mockStorage), 15);
+  assert.equal(mem.get(HUD_V2_GUIDE_FONT_STORAGE_KEY), '15');
+  assert.equal(readHudV2GuideFontPx(mockStorage), 15);
+  assert.equal(writeHudV2GuideFontPx(99, mockStorage), HUD_V2_GUIDE_FONT_MAX_PX);
+  assert.equal(readHudV2GuideFontPx(mockStorage), HUD_V2_GUIDE_FONT_MAX_PX);
+
+  const brokenStorage = {
+    getItem: () => { throw new Error('blocked'); },
+    setItem: () => { throw new Error('blocked'); },
+  };
+  assert.equal(readHudV2GuideFontPx(brokenStorage), 12);
+  assert.equal(writeHudV2GuideFontPx(14, brokenStorage), 14);
+});
+
+test('HudStripApp v2 renders Plan-B guide font stepper and locked inner-scroll layout for global & round tabs', async () => {
+  const { default: HudStripApp } = await import('./HudStripApp');
+  const lockedGuidePreview = {
+    open: true,
+    locked: false,
+    scale: 'md' as const,
+    dock: 'center' as const,
+    leftMode: 'auto' as const,
+    collapsed: false,
+    shortcut: '',
+    shortcutAvailable: false,
+    status: 'listening' as const,
+    guide: {
+      round: 7,
+      selectedCompId: 'aegir-clemencia-erosion',
+      compTitle: '阿戈尔 · Pith 稳场',
+      paceTip: '',
+      suggestedOperators: [],
+    },
+    report: null,
+  };
+
+  const globalHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: lockedGuidePreview,
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'global',
+  }));
+  assert.match(globalHtml, /--hud2-guide-fs:12px/);
+  assert.match(globalHtml, /--hud2-guide-op-fs:11px/);
+  assert.match(globalHtml, /--hud2-guide-op-name-fs:11\.5px/);
+  assert.match(globalHtml, /class="d-hud-v2-body is-guide-locked"/);
+  assert.match(globalHtml, /data-testid="hud-v2-global-font"/);
+  assert.match(globalHtml, /data-testid="hud-v2-global-font-val"[^>]*>12px<\/button>/);
+  assert.match(globalHtml, /data-testid="hud-v2-global-notes-scroll"/);
+
+  const roundHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: lockedGuidePreview,
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'round',
+  }));
+  assert.match(roundHtml, /class="d-hud-v2-body is-guide-locked"/);
+  assert.match(roundHtml, /data-testid="hud-v2-round-font"/);
+  assert.match(roundHtml, /data-testid="hud-v2-directive-scroll"/);
+
+  const telemHtml = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: lockedGuidePreview,
+    ribbonV2: true,
+    initialExpanded: true,
+    initialRibbonTab: 'telem',
+  }));
+  assert.doesNotMatch(telemHtml, /class="d-hud-v2-body is-guide-locked"/);
 });

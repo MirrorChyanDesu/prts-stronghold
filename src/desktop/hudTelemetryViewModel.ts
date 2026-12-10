@@ -1954,3 +1954,49 @@ export function shouldAutoSwitchDpsOnHudV2Expand(params: {
 }): boolean {
   return !params.wasExpanded && params.nextExpanded && params.isBossRibbon && !params.preserveTab;
 }
+
+export const HUD_V2_GUIDE_FONT_STORAGE_KEY = 'prts:hud-v2-guide-font-px:v1';
+export const HUD_V2_GUIDE_FONT_MIN_PX = 10;
+export const HUD_V2_GUIDE_FONT_MAX_PX = 16;
+export const HUD_V2_GUIDE_FONT_DEFAULT_PX = 12;
+export const HUD_V2_GUIDE_FONT_STEP_PX = 1;
+
+export function normalizeHudV2GuideFontPx(raw: unknown): number {
+  const num = typeof raw === 'number'
+    ? raw
+    : (typeof raw === 'string' && raw.trim() !== '' ? Number(raw.trim()) : Number.NaN);
+  if (!Number.isFinite(num)) return HUD_V2_GUIDE_FONT_DEFAULT_PX;
+  return Math.max(HUD_V2_GUIDE_FONT_MIN_PX, Math.min(HUD_V2_GUIDE_FONT_MAX_PX, Math.round(num)));
+}
+
+export function stepHudV2GuideFontPx(current: number, delta: number): number {
+  const base = normalizeHudV2GuideFontPx(current);
+  const step = Number.isFinite(delta) ? Math.trunc(delta) : 0;
+  return normalizeHudV2GuideFontPx(base + step);
+}
+
+export function readHudV2GuideFontPx(
+  storage?: Pick<Storage, 'getItem'> | null,
+): number {
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (!store) return HUD_V2_GUIDE_FONT_DEFAULT_PX;
+    return normalizeHudV2GuideFontPx(store.getItem(HUD_V2_GUIDE_FONT_STORAGE_KEY));
+  } catch {
+    return HUD_V2_GUIDE_FONT_DEFAULT_PX;
+  }
+}
+
+export function writeHudV2GuideFontPx(
+  px: number,
+  storage?: Pick<Storage, 'setItem'> | null,
+): number {
+  const normalized = normalizeHudV2GuideFontPx(px);
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    store?.setItem(HUD_V2_GUIDE_FONT_STORAGE_KEY, String(normalized));
+  } catch {
+    // ignore storage quota / privacy mode failures
+  }
+  return normalized;
+}

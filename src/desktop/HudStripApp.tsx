@@ -41,6 +41,11 @@ import {
   HUD_COLLAPSED_WINDOW_HEIGHT,
   HUD_PREP_REMINDERS_STORAGE_KEY,
   HUD_SCALE_SPECS,
+  HUD_V2_GUIDE_FONT_DEFAULT_PX,
+  HUD_V2_GUIDE_FONT_MAX_PX,
+  HUD_V2_GUIDE_FONT_MIN_PX,
+  HUD_V2_GUIDE_FONT_STEP_PX,
+  HUD_V2_GUIDE_FONT_STORAGE_KEY,
   buildHudBossTeamData,
   buildHudCompanionOverlayData,
   buildHudLeakData,
@@ -55,12 +60,15 @@ import {
   isHudPointInsideRect,
   mergeProtocolBossOperatorRows,
   readHudPrepRemindersEnabled,
+  readHudV2GuideFontPx,
   resolveCovenantBondSlug,
   resolveHudChosenWaveRound,
   resolveHudLegacySyncLockTransition,
   resolveHudV2BossStageTransition,
   shouldAutoSwitchDpsOnHudV2Expand,
+  stepHudV2GuideFontPx,
   writeHudPrepRemindersEnabled,
+  writeHudV2GuideFontPx,
   type HudDockPosition,
   type HudLeftCompanionMode,
 } from './hudTelemetryViewModel';
@@ -994,6 +1002,9 @@ export default function HudStripApp({
       if (event.key === HUD_PREP_REMINDERS_STORAGE_KEY) {
         setPrepRemindersEnabled(readHudPrepRemindersEnabled());
       }
+      if (event.key === HUD_V2_GUIDE_FONT_STORAGE_KEY) {
+        setGuideFontPx(readHudV2GuideFontPx());
+      }
       if (!event.key || event.key.startsWith(WISHLIST_STORAGE_PREFIX) || event.key === SHOP_TARGETS_STORAGE_KEY) {
         bump();
       }
@@ -1451,6 +1462,9 @@ export default function HudStripApp({
   const [targetTierFilter, setTargetTierFilter] = useState<number>(0);
   const [targetSearch, setTargetSearch] = useState<string>('');
   const [prepRemindersEnabled, setPrepRemindersEnabled] = useState<boolean>(() => readHudPrepRemindersEnabled());
+  const [guideFontPx, setGuideFontPx] = useState<number>(() => (
+    previewState ? HUD_V2_GUIDE_FONT_DEFAULT_PX : readHudV2GuideFontPx()
+  ));
   const [selectedStackBondId, setSelectedStackBondId] = useState<string>('');
   const [showTempEnvelope, setShowTempEnvelope] = useState<boolean>(true);
   const [hoveredStackRound, setHoveredStackRound] = useState<number | null>(null);
@@ -3226,6 +3240,62 @@ export default function HudStripApp({
     );
     const hasPoolAlertConcurrency = deckPoolAlerts.length > 0 && (showPrepSoloChip || prepReminders.length > 0);
     const showCompTitleInRibbon = !isLiteBrand && !hasPoolAlertConcurrency;
+    const isGuideLockedBody = !isLiteBrand && Boolean(activeRibbonComp) && (effectiveTabV2 === 'global' || effectiveTabV2 === 'round');
+    const handleStepGuideFontPx = (delta: number) => {
+      if (isUiLocked) return;
+      setGuideFontPx((prev) => {
+        const next = stepHudV2GuideFontPx(prev, delta);
+        if (!previewState) writeHudV2GuideFontPx(next);
+        return next;
+      });
+    };
+    const handleResetGuideFontPx = () => {
+      if (isUiLocked) return;
+      setGuideFontPx(() => {
+        if (!previewState) writeHudV2GuideFontPx(HUD_V2_GUIDE_FONT_DEFAULT_PX);
+        return HUD_V2_GUIDE_FONT_DEFAULT_PX;
+      });
+    };
+    const renderGuideFontStepper = (scopeTestId: string) => (
+      <div
+        className="d-hud-v2-font-ctrl"
+        role="group"
+        aria-label="攻略文本字号调节"
+        data-testid={scopeTestId}
+      >
+        <button
+          type="button"
+          className="d-hud-v2-font-btn"
+          data-testid={`${scopeTestId}-dec`}
+          disabled={guideFontPx <= HUD_V2_GUIDE_FONT_MIN_PX}
+          title={`缩小字号（最小 ${HUD_V2_GUIDE_FONT_MIN_PX}px）`}
+          aria-label="缩小字号"
+          onClick={() => handleStepGuideFontPx(-HUD_V2_GUIDE_FONT_STEP_PX)}
+        >
+          A-
+        </button>
+        <button
+          type="button"
+          className="d-hud-v2-font-val"
+          data-testid={`${scopeTestId}-val`}
+          title={`当前 ${guideFontPx}px（已自动记忆，点击恢复默认 ${HUD_V2_GUIDE_FONT_DEFAULT_PX}px）`}
+          onClick={handleResetGuideFontPx}
+        >
+          {guideFontPx}px
+        </button>
+        <button
+          type="button"
+          className="d-hud-v2-font-btn"
+          data-testid={`${scopeTestId}-inc`}
+          disabled={guideFontPx >= HUD_V2_GUIDE_FONT_MAX_PX}
+          title={`放大字号（最大 ${HUD_V2_GUIDE_FONT_MAX_PX}px）`}
+          aria-label="放大字号"
+          onClick={() => handleStepGuideFontPx(HUD_V2_GUIDE_FONT_STEP_PX)}
+        >
+          A+
+        </button>
+      </div>
+    );
 
     return (
       <div
@@ -3234,6 +3304,11 @@ export default function HudStripApp({
         data-theme={themeId}
         data-brand={isLiteBrand ? 'lite' : 'full'}
         data-dock={dock}
+        style={{
+          '--hud2-guide-fs': `${guideFontPx}px`,
+          '--hud2-guide-op-fs': `${Math.max(10, guideFontPx - 1)}px`,
+          '--hud2-guide-op-name-fs': `${Math.max(10.5, guideFontPx - 0.5)}px`,
+        } as React.CSSProperties}
       >
         {/* Unified PRTS Tactical HUD Terminal Shell (Compact Ribbon when collapsed, Full-Width Flush Panel when expanded) */}
         <div
@@ -3600,7 +3675,11 @@ export default function HudStripApp({
               </div>
 
               {/* Full-Width PRTS Tactical Tab Body */}
-              <div key={effectiveTabV2} className="d-hud-v2-body">
+              <div
+                key={effectiveTabV2}
+                className={`d-hud-v2-body${isGuideLockedBody ? ' is-guide-locked' : ''}`}
+                data-testid="hud-v2-body"
+              >
                 {effectiveTabV2 === 'intel' && isLiteBrand && (
                   <>
                     {renderTrackedDeckBox() ?? (
@@ -3615,21 +3694,27 @@ export default function HudStripApp({
                 {effectiveTabV2 === 'round' && !isLiteBrand && (
                   activeRibbonComp ? (
                     <>
-                      <div className="d-hud-v2-directive">
-                        <div className="d-hud-v2-directive-main">
+                      <div className="d-hud-v2-directive" data-testid="hud-v2-directive">
+                        <div className="d-hud-v2-directive-head">
                           <span className="d-hud-v2-directive-tag">
                             R{String(effectiveRibbonRound).padStart(2, '0')} · 参考{ribbonLevelNum}本
                           </span>
-                          <span className="d-hud-v2-directive-txt">
-                            <DerivedText text={stripDerivedPrefix(primaryRoundDirective)} />
-                          </span>
+                          <span className="d-hud-v2-directive-head-label">// 本回合指引</span>
+                          {renderGuideFontStepper('hud-v2-round-font')}
                         </div>
-                        {secondaryPhaseNote && (
-                          <div className="d-hud-v2-directive-sub">
-                            <span>阶段要点：</span>
-                            <DerivedText text={stripDerivedPrefix(secondaryPhaseNote)} />
+                        <div className="d-hud-v2-directive-scroll" data-testid="hud-v2-directive-scroll">
+                          <div className="d-hud-v2-directive-main">
+                            <span className="d-hud-v2-directive-txt">
+                              <DerivedText text={stripDerivedPrefix(primaryRoundDirective)} />
+                            </span>
                           </div>
-                        )}
+                          {secondaryPhaseNote && (
+                            <div className="d-hud-v2-directive-sub">
+                              <span>阶段要点：</span>
+                              <DerivedText text={stripDerivedPrefix(secondaryPhaseNote)} />
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       {renderTrackedDeckBox()}
@@ -3725,7 +3810,11 @@ export default function HudStripApp({
                       )}
 
                       {selectedPhase && (selectedPhase.fieldOperators?.length ?? 0) > 0 && (
-                        <div className="d-hud-v2-global-ops" data-testid="hud-v2-global-ops">
+                        <div
+                          key={`g-ops-${selectedIdx}`}
+                          className="d-hud-v2-global-ops"
+                          data-testid="hud-v2-global-ops"
+                        >
                           {selectedPhase.fieldOperators.map((op, idx) => {
                             const cleanName = normalizeOpName(op.name);
                             const avatar = cleanName ? getPrimaryOperatorAvatar(cleanName) : null;
@@ -3786,38 +3875,52 @@ export default function HudStripApp({
                       )}
 
                       <div className="d-hud-v2-global-notes" data-testid="hud-v2-global-notes">
-                        {selectedPhase?.covenantTarget && (
-                          <div className="d-hud-v2-global-note-line">
-                            <b>目标盟约：</b>
-                            <span><DerivedText text={stripDerivedPrefix(selectedPhase.covenantTarget)} /></span>
-                          </div>
-                        )}
-                        {phaseActionsText && (
-                          <div className="d-hud-v2-global-note-line">
-                            <b>阶段运营：</b>
-                            <span><DerivedText text={phaseActionsText} /></span>
-                          </div>
-                        )}
-                        {coreHighlightText && (
-                          <div className="d-hud-v2-global-note-line">
-                            <b>全局思路：</b>
-                            <span><DerivedText text={coreHighlightText} /></span>
-                          </div>
-                        )}
-                        {stratTipText && (
-                          <div className="d-hud-v2-global-note-line">
-                            <b>策略要点：</b>
-                            <span><DerivedText text={stratTipText} /></span>
-                          </div>
-                        )}
-                      </div>
-
-                      {prepWarnings.length > 0 && (
-                        <div className="d-hud-v2-global-warn" role="note">
-                          <b>避坑</b>
-                          <span><DerivedText text={prepWarnings.join(' · ')} /></span>
+                        <div className="d-hud-v2-global-notes-head">
+                          <span className="d-hud-v2-global-notes-title">
+                            // 运营要点{selectedPhase?.phaseName ? ` · ${selectedPhase.phaseName}` : ''}
+                          </span>
+                          {renderGuideFontStepper('hud-v2-global-font')}
                         </div>
-                      )}
+                        <div
+                          key={`g-notes-${selectedIdx}`}
+                          className="d-hud-v2-global-notes-scroll"
+                          data-testid="hud-v2-global-notes-scroll"
+                        >
+                          {selectedPhase?.covenantTarget && (
+                            <div className="d-hud-v2-global-note-line">
+                              <b>目标盟约：</b>
+                              <span><DerivedText text={stripDerivedPrefix(selectedPhase.covenantTarget)} /></span>
+                            </div>
+                          )}
+                          {phaseActionsText && (
+                            <div className="d-hud-v2-global-note-line">
+                              <b>阶段运营：</b>
+                              <span><DerivedText text={phaseActionsText} /></span>
+                            </div>
+                          )}
+                          {coreHighlightText && (
+                            <div className="d-hud-v2-global-note-line">
+                              <b>全局思路：</b>
+                              <span><DerivedText text={coreHighlightText} /></span>
+                            </div>
+                          )}
+                          {stratTipText && (
+                            <div className="d-hud-v2-global-note-line">
+                              <b>策略要点：</b>
+                              <span><DerivedText text={stratTipText} /></span>
+                            </div>
+                          )}
+                          {prepWarnings.length > 0 && (
+                            <div className="d-hud-v2-global-warn" role="note">
+                              <b>避坑</b>
+                              <span><DerivedText text={prepWarnings.join(' · ')} /></span>
+                            </div>
+                          )}
+                          {!selectedPhase?.covenantTarget && !phaseActionsText && !coreHighlightText && !stratTipText && prepWarnings.length === 0 && (
+                            <div className="d-hud-v2-global-note-empty">暂无阶段运营备注</div>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   );
                 })()}

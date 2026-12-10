@@ -2284,7 +2284,7 @@ html.prts-hud-safe-gpu #root {
   color: var(--hud2-sec);
 }
 
-/* Scrollable Body (Natural Content-Hugging Height, Max 382px) */
+/* Scrollable Body (Natural Content-Hugging Height, Max 382px; Locked Inner-Scroll Mode for Guide Tabs) */
 .d-hud-v2-body {
   padding: 7px 9px 8px;
   overflow-y: auto;
@@ -2292,37 +2292,158 @@ html.prts-hud-safe-gpu #root {
   flex-direction: column;
   gap: 6px;
   max-height: 382px;
+  box-sizing: border-box;
+}
+
+.d-hud-v2-body.is-guide-locked {
+  overflow: hidden;
+  max-height: 408px;
+}
+
+.d-hud-v2-body.is-guide-locked > .d-hud-v2-panel-box {
+  flex: none;
 }
 
 .d-hud-v2-body::-webkit-scrollbar,
-.d-hud-v2-targets-grid::-webkit-scrollbar {
+.d-hud-v2-targets-grid::-webkit-scrollbar,
+.d-hud-v2-global-ops::-webkit-scrollbar,
+.d-hud-v2-global-bench::-webkit-scrollbar,
+.d-hud-v2-global-notes-scroll::-webkit-scrollbar,
+.d-hud-v2-directive-scroll::-webkit-scrollbar {
   width: 5px;
 }
 
+.d-hud-v2-global-ops::-webkit-scrollbar-track,
+.d-hud-v2-global-bench::-webkit-scrollbar-track,
+.d-hud-v2-global-notes-scroll::-webkit-scrollbar-track,
+.d-hud-v2-directive-scroll::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--hud2-track-bg) 82%, transparent);
+}
+
 .d-hud-v2-body::-webkit-scrollbar-thumb,
-.d-hud-v2-targets-grid::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--hud2-border) 85%, transparent);
+.d-hud-v2-targets-grid::-webkit-scrollbar-thumb,
+.d-hud-v2-global-ops::-webkit-scrollbar-thumb,
+.d-hud-v2-global-bench::-webkit-scrollbar-thumb,
+.d-hud-v2-global-notes-scroll::-webkit-scrollbar-thumb,
+.d-hud-v2-directive-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--hud2-border) 88%, transparent);
   border-radius: 2px;
 }
 
-/* Tactical Directive Banner (Single Cohesive Callout, Zero Redundant Duplicate Boxes) */
+.d-hud-v2-global-ops::-webkit-scrollbar-thumb:hover,
+.d-hud-v2-global-bench::-webkit-scrollbar-thumb:hover,
+.d-hud-v2-global-notes-scroll::-webkit-scrollbar-thumb:hover,
+.d-hud-v2-directive-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--hud2-accent) 78%, var(--hud2-border));
+}
+
+/* Guide Text Font-Size Stepper (Inline Industrial PRTS Control) */
+.d-hud-v2-font-ctrl {
+  flex: none;
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 2px;
+  border: 1px solid var(--hud2-line);
+  background: var(--hud2-card-bg);
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+
+.d-hud-v2-font-btn,
+.d-hud-v2-font-val {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--hud2-text-sec);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  min-height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.d-hud-v2-font-val {
+  border-left: 1px solid var(--hud2-line);
+  border-right: 1px solid var(--hud2-line);
+  min-width: 34px;
+  color: var(--hud2-accent);
+  background: color-mix(in srgb, var(--hud2-accent) 9%, transparent);
+}
+
+.d-hud-v2-font-btn:hover:not(:disabled),
+.d-hud-v2-font-val:hover {
+  background: color-mix(in srgb, var(--hud2-accent) 18%, var(--hud2-card-bg));
+  color: var(--hud2-text);
+}
+
+.d-hud-v2-font-val:hover {
+  color: var(--hud2-accent);
+}
+
+.d-hud-v2-font-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+/* Tactical Directive Banner (Fixed Header + Internal Scrollable Text) */
 .d-hud-v2-directive {
-  padding: 5px 8px;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 0;
   border-radius: 2px;
   background: color-mix(in srgb, var(--hud2-accent) 7%, var(--hud2-card-bg));
   border: 1px solid var(--hud2-line);
   border-left: 3px solid var(--hud2-accent);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  overflow: hidden;
+}
+
+.d-hud-v2-directive-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--hud2-line) 75%, transparent);
+  background: color-mix(in srgb, var(--hud2-accent) 10%, var(--hud2-track-bg));
+}
+
+.d-hud-v2-directive-head-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--hud2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.d-hud-v2-directive-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .d-hud-v2-directive-main {
   display: flex;
   align-items: baseline;
   gap: 7px;
-  font-size: 11.5px;
-  line-height: 1.4;
+  font-size: var(--hud2-guide-fs, 12px);
+  line-height: 1.46;
   color: var(--hud2-text);
 }
 
@@ -2344,10 +2465,10 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-directive-sub {
-  padding-top: 3px;
+  padding-top: 4px;
   border-top: 1px dashed var(--hud2-line);
-  font-size: 10.5px;
-  line-height: 1.35;
+  font-size: max(10px, calc(var(--hud2-guide-fs, 12px) - 0.5px));
+  line-height: 1.44;
   color: var(--hud2-text-sec);
 }
 
@@ -2368,13 +2489,18 @@ html.prts-hud-safe-gpu #root {
 
 /* Global Guide Tab (Scheme C: Interactive Stage Switcher + Detailed Operator Note Board) */
 .d-hud-v2-global {
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
 }
 
 .d-hud-v2-global-meta {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2441,6 +2567,7 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-global-stages {
+  flex: none;
   display: grid;
   gap: 4px;
 }
@@ -2517,9 +2644,13 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-global-ops {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
+  max-height: 152px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 @media (max-width: 470px) {
@@ -2579,7 +2710,7 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-global-op-name {
-  font-size: 10.5px;
+  font-size: var(--hud2-guide-op-name-fs, 11.5px);
   font-weight: 800;
   color: var(--hud2-text);
   white-space: nowrap;
@@ -2601,19 +2732,20 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-global-op-role {
-  font-size: 10px;
+  font-size: var(--hud2-guide-op-fs, 11px);
   font-weight: 700;
   color: var(--hud2-sec);
-  line-height: 1.3;
+  line-height: 1.34;
 }
 
 .d-hud-v2-global-op-note {
-  font-size: 10px;
-  line-height: 1.34;
+  font-size: var(--hud2-guide-op-fs, 11px);
+  line-height: 1.4;
   color: var(--hud2-text-sec);
 }
 
 .d-hud-v2-global-bench {
+  flex: none;
   display: flex;
   align-items: flex-start;
   gap: 6px;
@@ -2621,6 +2753,9 @@ html.prts-hud-safe-gpu #root {
   border-radius: 2px;
   background: var(--hud2-track-bg);
   border: 1px dashed var(--hud2-line);
+  max-height: 48px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .d-hud-v2-global-bench-tag {
@@ -2687,15 +2822,51 @@ html.prts-hud-safe-gpu #root {
 }
 
 .d-hud-v2-global-notes {
-  padding: 5px 7px;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 0;
   border-radius: 2px;
   background: var(--hud2-track-bg);
   border: 1px solid var(--hud2-line);
+  border-left: 3px solid var(--hud2-accent);
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  font-size: 10px;
-  line-height: 1.38;
+  overflow: hidden;
+}
+
+.d-hud-v2-global-notes-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--hud2-line) 80%, transparent);
+  background: color-mix(in srgb, var(--hud2-card-bg) 76%, var(--hud2-track-bg));
+}
+
+.d-hud-v2-global-notes-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--hud2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.d-hud-v2-global-notes-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px 7px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--hud2-guide-fs, 12px);
+  line-height: 1.48;
   color: var(--hud2-text-sec);
 }
 
@@ -2704,7 +2875,14 @@ html.prts-hud-safe-gpu #root {
   font-weight: 800;
 }
 
+.d-hud-v2-global-note-empty {
+  color: var(--hud2-muted);
+  font-size: 11px;
+}
+
 .d-hud-v2-global-warn {
+  flex: none;
+  margin-top: 2px;
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -2713,8 +2891,8 @@ html.prts-hud-safe-gpu #root {
   background: color-mix(in srgb, var(--hud2-warn) 10%, var(--hud2-track-bg));
   border: 1px solid color-mix(in srgb, var(--hud2-warn) 44%, var(--hud2-line));
   border-left: 3px solid var(--hud2-warn);
-  font-size: 10px;
-  line-height: 1.36;
+  font-size: max(10px, calc(var(--hud2-guide-fs, 12px) - 0.5px));
+  line-height: 1.42;
   color: var(--hud2-text-sec);
 }
 
