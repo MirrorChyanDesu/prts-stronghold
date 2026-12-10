@@ -3,18 +3,108 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b0d2c" />
+    <meta name="theme-color" content="#06081a" />
     <meta name="description" content="PRTS Stronghold 明日方舟卫戍协议战术门户：开局禁选模拟、流派阵容广场、逐回合跟打攻略、在线可视化配阵与全图鉴百科。" />
     <link rel="preconnect" href="https://api.prts325.top" crossorigin />
     <link rel="dns-prefetch" href="https://cdn.prts325.top" />
     <link rel="icon" type="image/svg+xml" href="/app-icon.svg" />
     <title>PRTS Stronghold · 明日方舟卫戍协议战术门户与阵容广场</title>
+    <style>
+      html[data-theme="endfield"] { --wp-boot-bg: #08090b; --wp-boot-fg: #f4f6f8; --wp-boot-sub: rgba(237, 242, 247, 0.54); --wp-boot-accent: #fffa00; --wp-boot-track: rgba(237, 242, 247, 0.14); }
+      html[data-theme="protocol"] { --wp-boot-bg: #060e10; --wp-boot-fg: #eafaf5; --wp-boot-sub: rgba(164, 203, 195, 0.64); --wp-boot-accent: #1de2b0; --wp-boot-track: rgba(164, 203, 195, 0.16); }
+      html[data-theme="ursus"] { --wp-boot-bg: #0e0a09; --wp-boot-fg: #f7efe6; --wp-boot-sub: rgba(207, 185, 165, 0.62); --wp-boot-accent: #f29b24; --wp-boot-track: rgba(207, 185, 165, 0.16); }
+      html[data-theme="closure"] { --wp-boot-bg: #06081a; --wp-boot-fg: #eef3ff; --wp-boot-sub: rgba(182, 196, 240, 0.66); --wp-boot-accent: #1cf2ff; --wp-boot-track: rgba(130, 150, 255, 0.22); }
+      html.prts-booting, html.prts-booting body { background: var(--wp-boot-bg, #06081a); overflow: hidden; margin: 0; }
+      .wp-boot-shell { display: none; }
+      html[data-boot-mode] .wp-boot-shell {
+        position: fixed; inset: 0; z-index: 200;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+        background: var(--wp-boot-bg, #06081a); color: var(--wp-boot-fg, #eef3ff);
+        font-family: "MiSans VF", "MiSans", "Segoe UI", "PingFang SC", system-ui, sans-serif;
+        user-select: none; opacity: 0;
+        animation: wpBootShellIn 0.36s 0.22s forwards;
+      }
+      html[data-boot-mode="bar"] .wp-boot-mark-group { display: flex; flex-direction: column; align-items: center; }
+      html[data-boot-mode="bar"] .wp-boot-mark {
+        display: inline-flex; align-items: center;
+        font-size: clamp(18px, 2.2vw, 22px); font-weight: 800; letter-spacing: 0.08em; line-height: 1; white-space: nowrap;
+      }
+      html[data-boot-mode="bar"] .wp-boot-cursor {
+        display: inline-block; width: 7px; height: 7px; margin: 0 0 1px 6px; align-self: flex-end;
+        background: var(--wp-boot-accent, #1cf2ff); animation: wpBootCursorBlink 1.05s step-end infinite;
+      }
+      html[data-boot-mode="bar"] .wp-boot-subtitle { display: none; }
+      html[data-boot-mode="bar"] .wp-boot-bar {
+        position: relative; width: 132px; height: 2px; overflow: hidden; background: var(--wp-boot-track, rgba(255, 255, 255, 0.15));
+      }
+      html[data-boot-mode="bar"] .wp-boot-bar i {
+        position: absolute; inset: 0 auto 0 0; width: 38%; background: var(--wp-boot-accent, #1cf2ff);
+        animation: wpBootBarSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      html[data-boot-mode="full"] .wp-boot-shell { opacity: 1; animation: none; gap: 0; }
+      html[data-boot-mode="full"] .wp-boot-mark-group {
+        display: flex; flex-direction: column; align-items: center; gap: 14px;
+        opacity: 1; transform: scale(0.985);
+        animation: wpBootMarkIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      html[data-boot-mode="full"] .wp-boot-mark {
+        display: inline-flex; align-items: center;
+        font-size: clamp(1.65rem, 4.2vw, 3.35rem); font-weight: 800; letter-spacing: 0.08em; line-height: 1; white-space: nowrap;
+      }
+      html[data-boot-mode="full"] .wp-boot-cursor {
+        display: inline-block; width: 0.2em; height: 0.2em; margin: 0 0 0.06em 0.16em; align-self: flex-end;
+        background: var(--wp-boot-accent, #1cf2ff); animation: wpBootCursorBlink 1.05s step-end infinite;
+      }
+      html[data-boot-mode="full"] .wp-boot-subtitle {
+        margin: 0; font-size: clamp(11px, 1.05vw, 13px); font-weight: 500;
+        letter-spacing: 0.26em; text-indent: 0.26em; color: var(--wp-boot-sub, rgba(182, 196, 240, 0.66));
+      }
+      html[data-boot-mode="full"] .wp-boot-bar { display: none; }
+      @media (max-width: 480px) {
+        html[data-boot-mode="full"] .wp-boot-mark { font-size: clamp(1.38rem, 6.4vw, 1.85rem); letter-spacing: 0.06em; }
+      }
+      @keyframes wpBootShellIn { to { opacity: 1; } }
+      @keyframes wpBootMarkIn { to { opacity: 1; transform: scale(1); } }
+      @keyframes wpBootCursorBlink { 50% { opacity: 0; } }
+      @keyframes wpBootBarSlide { 0% { transform: translateX(-100%); } to { transform: translateX(265%); } }
+      @media (prefers-reduced-motion: reduce) {
+        html[data-boot-mode] .wp-boot-shell { opacity: 1; animation: none; }
+        html[data-boot-mode] .wp-boot-mark-group { opacity: 1; transform: none; animation: none; }
+        html[data-boot-mode] .wp-boot-cursor, html[data-boot-mode] .wp-boot-bar i { animation: none; }
+      }
+      html[data-motion="off"][data-boot-mode] .wp-boot-cursor,
+      html[data-motion="off"][data-boot-mode] .wp-boot-bar i { animation: none; }
+    </style>
     <script>
-      (function(){try{var force=/[?&]boot\b/.test(location.search),seen=sessionStorage.getItem('prts-plaza-boot'),motion=localStorage.getItem('prts-plaza-motion'),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,off=motion==='off'||(motion===null&&reduced),raw=localStorage.getItem('prts-plaza-theme-v2'),colors={protocol:'#091214',ursus:'#14100d',closure:'#0b0d2c',endfield:'#0b0c0e'},theme=Object.prototype.hasOwnProperty.call(colors,raw)?raw:'closure',metaTheme=document.querySelector('meta[name="theme-color"]');document.documentElement.dataset.motion=off?'off':'on';document.documentElement.dataset.theme=theme;if(metaTheme)metaTheme.setAttribute('content',colors[theme]);if(force||(!seen&&!off))document.documentElement.classList.add('prts-booting');}catch(e){}})();
+      (function(){try{
+        var path=location.pathname.replace(/\/+$/,'')||'/';
+        var isCompanion=path==='/companion';
+        var isHome=path==='/'||path==='/index.html'||path==='/plaza.html';
+        var force=/[?&]boot\b/.test(location.search);
+        var seen=sessionStorage.getItem('prts-plaza-boot');
+        var motion=localStorage.getItem('prts-plaza-motion');
+        var reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var off=motion==='off'||(motion===null&&reduced);
+        var raw=localStorage.getItem('prts-plaza-theme-v2');
+        var colors={protocol:'#060e10',ursus:'#0e0a09',closure:'#06081a',endfield:'#08090b'};
+        var theme=Object.prototype.hasOwnProperty.call(colors,raw)?raw:'closure';
+        var metaTheme=document.querySelector('meta[name="theme-color"]');
+        var root=document.documentElement;
+        root.dataset.motion=off?'off':'on';
+        root.dataset.theme=theme;
+        if(metaTheme)metaTheme.setAttribute('content',colors[theme]);
+        if(isCompanion)return;
+        if(force||(isHome&&!seen&&!off)){
+          root.dataset.bootMode='full';
+          root.classList.add('prts-booting');
+        }else{
+          root.dataset.bootMode='bar';
+        }
+      }catch(e){}})();
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="wp-boot-shell" role="status" aria-label="PRTS Stronghold 正在加载"><div class="wp-boot-mark-group"><div class="wp-boot-mark"><span>PRTS STRONGHOLD</span><i class="wp-boot-cursor" aria-hidden="true"></i></div><p class="wp-boot-subtitle">明日方舟 · 卫戍协议 · 序列 I</p></div><div class="wp-boot-bar" aria-hidden="true"><i></i></div></div></div>
     <script type="module" src="/src/plaza/main.tsx"></script>
   </body>
 </html>

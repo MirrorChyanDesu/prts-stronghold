@@ -10,14 +10,23 @@ import './plazaTerminalThemes.css';
 import '../shared/fontScale.css';
 import { initFontScale } from '../shared/fontScale';
 import { PlazaChunkBoundary, lazyWithRetry } from './lazyWithRetry';
+import { PlazaBootBarFallback, PlazaBootOverlay, signalPlazaAppReady } from './PlazaBootOverlay';
 
 initFontScale();
 
 const isCompanionRoute =
   typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/companion';
 
-if (isCompanionRoute && typeof document !== 'undefined') {
-  document.documentElement.classList.remove('prts-booting');
+if (typeof document !== 'undefined') {
+  if (isCompanionRoute) {
+    document.documentElement.classList.remove('prts-booting');
+    delete document.documentElement.dataset.bootMode;
+  } else {
+    const staticMark = document.querySelector<HTMLElement>('.wp-boot-shell .wp-boot-mark-group');
+    if (staticMark && Number.parseFloat(getComputedStyle(staticMark).opacity) > 0.05) {
+      document.documentElement.dataset.bootShown = 'true';
+    }
+  }
 }
 
 const LazyWebCompanionApp = isCompanionRoute
@@ -53,11 +62,14 @@ createRoot(document.getElementById('root')!).render(
         </Suspense>
       </PlazaChunkBoundary>
     ) : LazyPlazaApp ? (
-      <PlazaChunkBoundary label="卫戍协议阵容广场">
-        <Suspense fallback={null}>
-          <LazyPlazaApp />
-        </Suspense>
-      </PlazaChunkBoundary>
+      <>
+        <PlazaBootOverlay />
+        <PlazaChunkBoundary label="卫戍协议阵容广场" onError={signalPlazaAppReady}>
+          <Suspense fallback={<PlazaBootBarFallback />}>
+            <LazyPlazaApp />
+          </Suspense>
+        </PlazaChunkBoundary>
+      </>
     ) : null}
   </StrictMode>,
 );

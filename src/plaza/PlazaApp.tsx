@@ -101,13 +101,13 @@ import {
 } from './plazaFavoriteSync';
 import {
   LiveTelemetryHudPreview,
-  PlazaBootOverlay,
   PlazaDownloadSection,
   PlazaFeaturesShowcase,
   PlazaProductMatrix,
   PlazaStatsRibbon,
   PlazaVisualWorld,
 } from './plazaHomeSections';
+import { signalPlazaAppReady } from './PlazaBootOverlay';
 import { PlazaSponsorMarquee } from './PlazaSponsorMarquee';
 import { WebCompCard } from './WebCompCard';
 import {
@@ -507,6 +507,10 @@ export function PlazaApp() {
         });
     }
     return catalogBootPromiseRef.current;
+  }, []);
+
+  useEffect(() => {
+    signalPlazaAppReady();
   }, []);
 
   useEffect(() => () => {
@@ -1721,7 +1725,6 @@ export function PlazaApp() {
 
   return (
     <div className="wp-shell">
-      <PlazaBootOverlay motionEnabled={motionEnabled} />
       <PlazaVisualWorld isHome={route.view === 'home'} motionEnabled={motionEnabled} />
 
       {/* Top 2px Reading Progress Bar */}

@@ -23,6 +23,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
 
 interface BoundaryProps {
   label?: string;
+  onError?: () => void;
   children: ReactNode;
 }
 
@@ -35,6 +36,10 @@ export class PlazaChunkBoundary extends Component<BoundaryProps, BoundaryState> 
 
   static getDerivedStateFromError(): BoundaryState {
     return { hasError: true };
+  }
+
+  componentDidCatch() {
+    this.props.onError?.();
   }
 
   private handleRetry = () => {

@@ -107,38 +107,31 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-shell {
 }
 
 /* ==================== BOOT OVERLAY & PERSISTENT WORLD ==================== */
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-shutter {
-  background: linear-gradient(180deg, var(--wpt-canvas) 0%, var(--wpt-surface) 100%);
+html[data-theme="protocol"] .wp-boot-overlay {
+  --wp-boot-bg: #060e10;
+  --wp-boot-vignette: radial-gradient(ellipse 72% 54% at 50% 48%, rgba(29, 226, 176, 0.075) 0%, transparent 66%);
+  --wp-boot-fg: #eafaf5;
+  --wp-boot-sub: rgba(164, 203, 195, 0.66);
+  --wp-boot-accent: #1de2b0;
+  --wp-boot-grid-line: rgba(164, 203, 195, 0.10);
+  --wp-boot-grid-major: rgba(29, 226, 176, 0.20);
+  --wp-boot-corner: rgba(29, 226, 176, 0.50);
+  --wp-boot-scan-glow: rgba(29, 226, 176, 0.54);
+  --wp-boot-scan-wake: linear-gradient(180deg, rgba(29, 226, 176, 0.20) 0%, rgba(14, 107, 88, 0.08) 52%, transparent 100%);
+  --wp-boot-skip: rgba(164, 203, 195, 0.54);
 }
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-shutter.is-top {
-  border-bottom: 2px solid var(--wpt-line);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-shutter.is-bottom {
-  border-top: 2px solid var(--wpt-accent);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-ruler {
-  background: repeating-linear-gradient(90deg, var(--wpt-accent-border) 0 1px, transparent 1px 8px);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-hazard {
-  background: repeating-linear-gradient(-45deg, var(--wpt-accent-soft) 0 3px, transparent 3px 6px);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-laser {
-  background: linear-gradient(90deg, transparent 4%, var(--wpt-info) 24%, var(--wpt-accent) 50%, var(--wpt-info) 76%, transparent 96%);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-plate {
-  border: 2px solid var(--wpt-line);
-  border-left: 5px solid var(--wpt-accent);
-  background: var(--wpt-surface);
-  box-shadow: 0 20px 60px var(--wpt-shadow);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-eyebrow {
-  color: var(--wpt-info);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-title {
-  color: var(--wpt-accent);
-}
-html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-boot-skip {
-  color: var(--wpt-text-sec);
+html[data-theme="ursus"] .wp-boot-overlay {
+  --wp-boot-bg: #0e0a09;
+  --wp-boot-vignette: radial-gradient(ellipse 72% 54% at 50% 48%, rgba(242, 155, 36, 0.07) 0%, transparent 66%);
+  --wp-boot-fg: #f7efe6;
+  --wp-boot-sub: rgba(207, 185, 165, 0.64);
+  --wp-boot-accent: #f29b24;
+  --wp-boot-grid-line: rgba(207, 185, 165, 0.10);
+  --wp-boot-grid-major: rgba(242, 155, 36, 0.20);
+  --wp-boot-corner: rgba(242, 155, 36, 0.50);
+  --wp-boot-scan-glow: rgba(242, 155, 36, 0.52);
+  --wp-boot-scan-wake: linear-gradient(180deg, rgba(242, 155, 36, 0.20) 0%, rgba(158, 49, 27, 0.10) 52%, transparent 100%);
+  --wp-boot-skip: rgba(207, 185, 165, 0.54);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wp-vw-grid {
   background-image: var(--wpt-grid-bg);
