@@ -5941,7 +5941,7 @@ html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock .we-d
     display: inline-flex;
     align-items: center;
     padding: 0 2.5px;
-    font-size: 9.5px;
+    font-size: 10px;
     line-height: 1.25;
   }
   .wp-theme-btn .wp-font-pill-full { display: none; }
@@ -5953,7 +5953,7 @@ html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock .we-d
 
 @media (max-width: 368px) {
   .wp-header-tools .d-button { padding: 3px 4px; font-size: 10px; gap: 2px; }
-  .wp-theme-btn .wp-font-pill { padding: 0 2px; font-size: 9px; }
+  .wp-theme-btn .wp-font-pill { padding: 0 2px; font-size: 10px; }
   .wp-nav button { padding: 3px 4.5px; font-size: 10.5px; }
 }
 
